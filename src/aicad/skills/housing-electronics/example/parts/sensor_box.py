@@ -62,15 +62,19 @@ class SensorBoard(Part):
         # its own holes, drilled (process "none"): ISO 273's close M3, bare, 3.2mm
         self.holes = Holes(hole.clearance(M3, "close"), at=corners(self.hole_dx, self.hole_dy)).through(self.board.top)
         # on top: u +x, v +y. The socket at the middle of the +y edge; the components' envelope behind it.
-        self.socket = Box(8.94 * mm, 7.4 * mm, 3.26 * mm).on(
+        self.socket = Box(USB_C.socket_w, 7.4 * mm, USB_C.socket_h).on(
             self.board.top, offset=(0 * mm, self.depth / 2 + self.overhang - 3.7 * mm))
         self.components = Box(self.width - 6 * mm, self.depth - 12 * mm, self.parts_h).on(
             self.board.top, offset=(0 * mm, -3 * mm))
         self.port("mount", self.holes, face=self.board.bottom, hardware=M3)
         self.port("underside", self.board.bottom, load="up")  # its weight: the standoffs push up on it
-        self.mouth = Datum.frame(at=(0 * mm, self.depth / 2 + self.overhang, self.thickness + 1.63 * mm), normal="+y")
+        self.mouth = Datum.frame(at=(0 * mm, self.depth / 2 + self.overhang, self.socket_z()), normal="+y")
         self.port("usb", self.mouth, hardware=USB_C)  # the socket's mouth, n out of it
         self.port("socket_face", self.socket.back)  # the mouth's face, for gap() to the case's outside
+
+    def socket_z(self):
+        """The socket's centre above the board's underside: it stands on the board's top, USB_C.socket_h tall."""
+        return self.thickness + USB_C.socket_h / 2
 
 
 class Case(Part):
@@ -158,17 +162,19 @@ class SensorBox(Assembly):
     back_gap: Length = 2 * mm  # its other long side to the inner wall
     end_gap: Length = 8 * mm  # its short ends to the inner walls: room for the corner bosses
     standoff: Length = 7 * mm
-    headroom: Length = 12.4 * mm  # above the board: the components, and the lid's lip over them
+    lid_room: Length = 4.4 * mm  # over the components: the lid's 3mm lip and 1.4mm clear
 
     def build(self):
         self.pcb = SensorBoard(overhang=self.usb_gap + self.wall - self.web)  # the socket reaches the web
         width = self.pcb.width + 2 * (self.end_gap + self.wall)
         depth = self.pcb.depth + self.usb_gap + self.back_gap + 2 * self.wall
-        levels = Stack(floor=self.wall, standoff=self.standoff, board=self.pcb.thickness, headroom=self.headroom)
-        self.case = Case(width=width, depth=depth, height=levels.height, wall=self.wall, web=self.web,
+        # a level per thing in the case, bottom to top: the board's level holds its components too, as it spans them
+        self.levels = Stack(floor=self.wall, standoff=self.standoff, pcb=self.pcb.thickness + self.pcb.parts_h,
+                            lid_room=self.lid_room)
+        self.case = Case(width=width, depth=depth, height=self.levels.height, wall=self.wall, web=self.web,
                          standoff=self.standoff, hole_dx=self.pcb.hole_dx, hole_dy=self.pcb.hole_dy,
                          board_y=depth / 2 - self.wall - self.usb_gap - self.pcb.depth / 2,  # by its socket side
-                         socket_at=levels.top("board") + 1.63 * mm)  # the socket's centre, 1.63mm over the board
+                         socket_at=self.levels.bottom("pcb") + self.pcb.socket_z())  # the socket's centre
         self.lid = Lid(width=width, depth=depth, wall=self.wall)
         joint(self.case.board, self.pcb.mount, turn=0 * deg)  # a rectangle fits at 0 or 180deg: the socket at +y
         joint(self.case.rim, self.lid.seat)
@@ -178,6 +184,7 @@ class SensorBox(Assembly):
         self.usb = Cut(self.case, by=self.plug)
 
     def checks(self):
+        yield self.levels.check("pcb", self.pcb)  # the board sits on its standoffs, its parts under the lid's room
         yield no_interference(self.pcb, self.case)
         yield no_interference(self.lid, self.case)
         yield no_interference(self.lid, self.pcb)  # the lid and its lip clear the components' envelope

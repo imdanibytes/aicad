@@ -232,7 +232,7 @@ check designing-an-object (every build):
   [ ] measured: Each size the user gave is measured on the built model (aicad measure) and matches.
   [ ] explained: The answer says where the design departs from a skill's convention, and why.
 check designing-for-fdm (process fdm):
-  [ ] orientation: The docstring says which face lies on the bed and why (the load along the layers, a flat face down, no support); the part is modelled that way up, or [fdm] print_direction says how it prints.
+  [ ] orientation: The docstring says which face lies on the bed and why (the load along the layers, a flat face down, no support); the part is modelled that way up, or its class's print_direction (else the project's [fdm] print_direction) says how it prints.
   [ ] layers: A part that bends, hooks, clamps or flexes has the bend in the layers' plane (a hook, a clip or a bracket prints on its side), and the build has no load-across-layers warning; the lint reads a load's direction, not the bending it causes, so the docstring's orientation is the evidence for a bend.
   [ ] bed-face: The face on the bed is flat and large enough to hold the part down, and no other feature reaches below it (a render along the print direction shows it).
   [ ] overhangs: No face faces down more than 45deg from vertical (no potential-overhang warning): a ledge gets a 45deg chamfer or cone under it, or the part is turned; no allow() for it.
@@ -468,7 +468,7 @@ State a relation once and read it everywhere (`aicad help layout`). A `Stack` na
 
 ```python
 """A tray whose heights come from one Stack, its USB opening placed in its own axes."""
-from aicad import Box, Extrude, Part, Sketch, Stack, mm, xyz
+from aicad import USB_C, Box, Extrude, Part, Sketch, Stack, mm, xyz
 
 LEVELS = Stack(floor=2 * mm, standoff=5 * mm, board=1.6 * mm, headroom=8 * mm)
 
@@ -479,7 +479,7 @@ class Tray(Part):
         self.pocket = Extrude(Sketch.rect(46 * mm, 36 * mm).on(self.body.top),
                               LEVELS.height - LEVELS.thickness("floor"), cut=True)
         self.usb = Extrude(Sketch.circle(1.5 * mm).on(
-            self.body.left, offset=xyz(y=0 * mm, z=LEVELS.top("board") + 1.6 * mm)), 3 * mm, cut=True)
+            self.body.left, offset=xyz(y=0 * mm, z=LEVELS.top("board") + USB_C.socket_h / 2)), 3 * mm, cut=True)
 
 
 __main_part__ = Tray
@@ -556,7 +556,7 @@ Placement of a sketch, a `Box` or `Cylinder`, or a child part: `.on(ref, offset=
 | datums in a loop (a datum is never made inline in .on()) | `self.levels = Datum.offsets(self.origin, [10*mm, 20*mm, 30*mm]); for i, h in enumerate(self.HEIGHTS): self.add(f"shelf_{i}", Box(w, d, t).on(self.levels[i]))` |
 | features that differ in size, one per key | `for i, size in enumerate(self.SIZES): self.add(f"pocket_{i}", Extrude(Sketch.polygon(6, across_flats=size).at(i * pitch, 0*mm), depth, cut=True)); self.add(name, node) assigns and returns it` |
 | one instance of a pattern differs | `a subclass for the odd one: class Divider(Rail): notch = True, placed on its own beside the pattern (self.rails = Rail().at_each(...); self.divider = Divider().at(...))` |
-| a feature at a height on a side wall | `a face's offset (u, v) runs from its centre: a vent h above the floor of a wall H tall is .on(self.body.front, offset=(0*mm, h - H/2)); or place it on a level: self.vent_level = Datum.offset(self.origin, h)` |
+| a feature at a height on a side wall | `give the point in the part's own axes: a vent h above the part's base is .on(self.body.front, offset=xyz(x=0*mm, z=h)), on a shell's inner face too (.on(self.cavity.inner(self.body.front), offset=xyz(x=0*mm, z=h))); inspect shows the (u, v) it resolved to; or place it on a level: self.vent_level = Datum.offset(self.origin, h)` |
 | a flat end of a full Revolve (360deg has no start or end) | `its faces are side[0..n], one per profile segment in drawing order (or the key= given): a bun foot whose profile starts with the flat bottom has it as self.foot.side[0]` |
 
 Default-pose frames (on the part's origin, no `.on()`):

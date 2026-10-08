@@ -18,11 +18,16 @@ _LINES = (
     "failure names both ends and the fix: \"board spans z 7.5..9.1mm, its level is 7..8.6mm: 0.5mm above its "
     "bottom and 0.5mm proud of its top; move board by -0.5mm along z\", or, when its thickness differs, "
     "levels.with_(board=1.8*mm) or the part",
+    "  a level is everything the child spans: a board with parts on it spans board and parts, so give it one level "
+    "(pcb=board_t + parts_h) or check a child that fills its level (a bare board, a spacer, a holder)",
+    "  checks() reads the stack where build() made it: a module constant (LEVELS) or self.levels = Stack(...) in "
+    "build(), then yield self.levels.check(\"pcb\", self.pcb)",
     "  an unknown layer, a negative thickness or a bad axis is bad-stack",
     "",
     "Points in the part's own axes: xyz, wherever a face offset (u, v) is taken",
-    "  Sketch.circle(1.5 * mm).on(self.body.left, offset=xyz(y=0 * mm, z=LEVELS.top(\"board\") + 1.6 * mm))  a "
-    "feature's or sketch's .on(), and a child part's .on() (in the assembly's axes)",
+    "  Sketch.circle(1.5 * mm).on(self.body.left, offset=xyz(y=0 * mm, z=LEVELS.top(\"board\") + USB_C.socket_h / 2))  "
+    "a USB socket's centre over the board; a feature's or sketch's .on(), and a child part's .on() (in the "
+    "assembly's axes)",
     "  Holes(hole.clearance(M3), at=[xyz(x=-20 * mm, y=15 * mm), xyz(x=20 * mm, y=-15 * mm)])  holes at points of "
     "the part, on one face (a pattern of faces takes (u, v))",
     "  the point is projected onto the face along its normal: leave out only the coordinate along the normal (z on a "
@@ -39,8 +44,10 @@ _LINES = (
     "  .diameter and .radius of a D-bore read its arc (diameter of its arc; 1 flat face not counted); .axis is the "
     "point and direction its cylinders turn about; .center is the centroid of the faces as cut (a hole shifts it), "
     ".bbox_center the middle of their box",
-    "  yield gap(self.tray.seat, self.board.top, at_least=1.5 * mm)  a datum or frame port is its infinite plane: "
-    "the distance from the other end's nearest point, along its normal; two parallel planes, their separation",
+    "  yield gap(self.board.top, self.lid.lip_end, at_least=5 * mm)  room for the board's parts under the lid's "
+    "lip: lip_end is a datum port (Datum.offset(self.plate.bottom, 2 * mm)), and a datum or frame port is its "
+    "infinite plane: the distance from the other end's nearest point, along its normal; two parallel planes, their "
+    "separation",
     "  a failing gap names the nearest points and the face each lies on; a failing no_interference the overlap's "
     "box, centre and bounding faces (in the checking part's frame; render --highlight diagnostics shows them); a "
     "failed fillet or chamfer its failing edges and the size that works on all of them",
@@ -49,7 +56,8 @@ _LINES = (
     "",
     "Each part prints its own way up",
     "  print_direction = (0, 0, -1)  a class attribute, as process is: the part's own, else its nearest "
-    "ancestor's, else [fdm] print_direction; model each part as assembled",
+    "ancestor's, else [fdm] print_direction; a part modelled in its print pose (bed face on z = 0) needs none, one "
+    "modelled as assembled that prints another way up (a lid modelled plate up, printed plate down) sets it",
     "  the print lints, max_overhang(), teardrops, the hole checks and export --each read it; aicad render FILE "
     "--part kit.lid --print draws the part in its print pose",
     "",

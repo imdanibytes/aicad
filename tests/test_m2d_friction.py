@@ -401,7 +401,7 @@ def test_35_38_the_reference_lists_the_idioms():
     text = features_text()
     idioms = text.split("\nIdioms\n", 1)[1].split("\n\n", 1)[0]
     assert "self.add(f\"pocket_{i}\"" in idioms and "class Divider(Rail)" in idioms
-    assert "offset=(0*mm, h - H/2)" in idioms
+    assert "offset=xyz(x=0*mm, z=h)" in idioms and "h - H/2" not in idioms  # L1: a point, not a hand (u, v)
     assert "| idiom | how |" in features_markdown()
 
 

@@ -34,8 +34,8 @@ class Pcb(Part):
     hole_dy: Length = 23 * mm
     bolt: Bolt = M3
     overhang: Length = 1.3 * mm  # the socket's mouth past the board's left edge
-    socket_w: Length = 8.94 * mm  # the USB-C receptacle's shell, across the board's edge
-    socket_h: Length = 3.26 * mm  # and its height above the board
+    socket_w: Length = USB_C.socket_w  # the USB-C receptacle's shell, across the board's edge (8.94mm)
+    socket_h: Length = USB_C.socket_h  # and its height above the board (3.26mm)
     socket_l: Length = 7.4 * mm  # into the board
     pot_x: Length = 12 * mm  # the pot's centre along the board, from its centre (clear of the right-hand holes)
     pot_h: Length = 7 * mm  # its body above the board (assumed: a PTV09-class pot)

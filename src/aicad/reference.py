@@ -158,9 +158,10 @@ IDIOMS = (
      "a subclass for the odd one: class Divider(Rail): notch = True, placed on its own beside the pattern "
      "(self.rails = Rail().at_each(...); self.divider = Divider().at(...))"),
     ("a feature at a height on a side wall",
-     "a face's offset (u, v) runs from its centre: a vent h above the floor of a wall H tall is "
-     ".on(self.body.front, offset=(0*mm, h - H/2)); or place it on a level: self.vent_level = "
-     "Datum.offset(self.origin, h)"),
+     "give the point in the part's own axes: a vent h above the part's base is .on(self.body.front, "
+     "offset=xyz(x=0*mm, z=h)), on a shell's inner face too (.on(self.cavity.inner(self.body.front), "
+     "offset=xyz(x=0*mm, z=h))); inspect shows the (u, v) it resolved to; or place it on a level: "
+     "self.vent_level = Datum.offset(self.origin, h)"),
     ("a flat end of a full Revolve (360deg has no start or end)",
      "its faces are side[0..n], one per profile segment in drawing order (or the key= given): a bun foot whose profile "
      "starts with the flat bottom has it as self.foot.side[0]"),
@@ -380,8 +381,10 @@ JOINT_WORKED = (
     "    b's frame is laid against a's: n opposed, v along v, u reversed, so b turns about the shared v: the lid "
     "lands upside down, its top at z=10 facing -z and its right (+x) face at x=-10 facing -x; measure which face "
     "is where (aicad measure lid.body.right.center) before naming one in a gap()",
-    "    a point on a face from its edge: a face's frame is at its centre, so a place e from the -u edge of a face "
-    "W wide is offset u = e - W/2 (a vent h above the floor on a wall H tall: v = h - H/2)",
+    "    a point on a face from its edge: give it in the part's own axes, offset=xyz(x=..., z=h); by hand, a "
+    "face's frame is at its centre, so a place e from the -u edge of a face W wide is offset u = e - W/2, except on "
+    "a Shell's inner face (its frame is the outer face's, moved the wall in: level with the outer face's centre, "
+    "not its own)",
     "    a pattern's [i] counts in the part's own axes: turned or turned over, [0] may sit at the other end in the "
     "world (aicad measure box.back.slots[0].center says where)",
     "  gap(a, b) and distance(a, b) read the nearest distance between the two faces as placed, whichever way "
@@ -415,6 +418,9 @@ def frames_text() -> str:
         "Where a face's (u, v) starts",
         "  a face's frame is at the centroid of the face's area: offset=(0, 0) is that point, not the middle of the "
         "part or of the outline. On a rectangle it is the middle; on any other face it is not",
+        "  a Shell's inner(face) is the exception: its frame is the outer face's frame moved the wall in along n, so "
+        "on a box H tall opened at the top, inner(front)'s origin is at z = H/2, the outer face's centre, not the "
+        "middle of the inner face (which starts at the floor, a wall up); xyz avoids the question",
         "  e.g. an L-shaped plate of 100 x 60mm with arms 20mm wide: its end face's centroid is (38.6, 18.6)mm, "
         "11.4mm each way from the bounding box's middle (50, 30); a notch, one rounded corner or a hole off to one "
         "side shifts it the same way, so .on(plate.body.end, offset=(40*mm, 10*mm)) lands 40mm and 10mm from there, "

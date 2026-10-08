@@ -13,7 +13,7 @@ support. A part that builds is not yet a part that prints.
 
 ## Check
 
-- [ ] orientation: The docstring says which face lies on the bed and why (the load along the layers, a flat face down, no support); the part is modelled that way up, or [fdm] print_direction says how it prints.
+- [ ] orientation: The docstring says which face lies on the bed and why (the load along the layers, a flat face down, no support); the part is modelled that way up, or its class's print_direction (else the project's [fdm] print_direction) says how it prints.
 - [ ] layers: A part that bends, hooks, clamps or flexes has the bend in the layers' plane (a hook, a clip or a bracket prints on its side), and the build has no load-across-layers warning; the lint reads a load's direction, not the bending it causes, so the docstring's orientation is the evidence for a bend.
 - [ ] bed-face: The face on the bed is flat and large enough to hold the part down, and no other feature reaches below it (a render along the print direction shows it).
 - [ ] overhangs: No face faces down more than 45deg from vertical (no potential-overhang warning): a ledge gets a 45deg chamfer or cone under it, or the part is turned; no allow() for it.
@@ -47,12 +47,14 @@ Rules in `resources/decisions.md`; the numbers in `resources/numbers.md`.
 1. **Find the load and choose the bed face.** Say where the force goes
    (`designing-an-object`), then turn the part so it bends along the layers
    and a flat face is down. Write the choice and its reason in the docstring.
-2. **Model it as used, and say how it prints.** A part prints
-   `[fdm] print_direction` up (`[0, 0, 1]` by default; `[0, 1, 0]` on its
-   side), unless its class says its own: `print_direction = (0, 0, -1)` for
-   a lid printed plate down. Model every part as assembled; the lints,
-   `max_overhang()`, teardrops and `export --each` read each part's own
-   direction, and `aicad render FILE --part P --print` shows it.
+2. **Model it in its print pose, or as used and say how it prints.** A
+   part prints `[fdm] print_direction` up (`[0, 0, 1]` by default; `[0, 1,
+   0]` on its side). Modelled in its print pose, bed face on z = 0, it needs
+   nothing more. Modelled as assembled but printed another way up (a lid
+   modelled plate up, printed plate down), its class says so:
+   `print_direction = (0, 0, -1)`. The lints, `max_overhang()`, teardrops
+   and `export --each` read each part's own direction, and `aicad render
+   FILE --part P --print` shows it.
 3. **Build and read the fdm lints.** Each warning names its feature.
    `potential-overhang` on a face: chamfer it or turn the part. On a round
    top ("round top 14mm across"): a teardrop, `turn=` on the face so its

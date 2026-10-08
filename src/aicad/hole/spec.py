@@ -179,6 +179,9 @@ class HoleSpec:
             lines.append(f"  fit: {fit_class} (ISO 286)")
         if self.thread is not None:
             lines.append(f"  thread: {self.thread} (cosmetic: the tap drill is modelled, not the thread)")
+        if self.purpose == "pilot" and not fdm:
+            lines.append(f"  note: a pilot is sized for a print; on a {process} part this is a tap drill (machine) or "
+                         f"a thread-forming screw's hole; hole.tapped({_who(self.item)}) records the thread")
         lines += [f"  check {c.kind}: {_bounds(c)}" for c in self.checks]
         teardrop = fdm and len(segments) == 1 and segments[0].shape == "circle"
         if teardrop:
@@ -238,13 +241,22 @@ def _bounds(c: CheckSpec) -> str:
     return f"{c.minimum} to {c.maximum} ({c.why})"
 
 
+def _who(item) -> str:
+    """How the user imports `item` (`M3`), else its own name."""
+    from aicad.catalog import import_name
+
+    return import_name(item) or item.name
+
+
 def _tapped_on_fdm(bolt) -> str:
-    """The refusal of a tapped hole on FDM, naming the insert of the bolt's thread when the catalog has one."""
+    """The refusal of a tapped hole on FDM, at every size (modelled threads are out of scope), naming the insert of
+    the bolt's thread when the catalog has one."""
     from aicad.catalog import Insert, import_name
     from aicad.catalog.data import ITEMS
 
     name = import_name(bolt) or bolt.name
     insert = next((i for i in ITEMS if isinstance(i, Insert) and i.bolt.d == bolt.d), None)
-    use = f"hole.insert({import_name(insert) or insert.name})" if insert is not None else "a heat-set insert"
-    return (f"printed threads below M6 fail; use {use} or hole.pilot({name}, kind='machine') (hole.tapped is for a "
-            "machined part: aicad models no threads)")
+    use = f"hole.insert({import_name(insert) or insert.name})" if insert is not None else \
+        "a heat-set insert of your own, hole.insert(Insert(...))"
+    return (f"aicad models no printed threads yet; use {use} or hole.pilot({name}, kind='machine') (hole.tapped is "
+            "for a machined part: the tap drill, its thread as metadata)")

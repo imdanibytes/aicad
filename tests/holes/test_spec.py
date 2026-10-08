@@ -99,8 +99,27 @@ def test_a_tapped_hole_is_refused_on_fdm():
     with pytest.raises(HoleError) as exc:
         hole.tapped(M3).resolve("fdm", FDM)
     assert exc.value.code == "bad-hole"
-    assert "printed threads below M6 fail; use hole.insert(M3_HEATSET) or hole.pilot(M3, kind='machine')" in \
-        exc.value.message
+    assert "aicad models no printed threads yet; use hole.insert(M3_HEATSET) or hole.pilot(M3, kind='machine')" \
+        in exc.value.message
+
+
+def test_the_fdm_tapped_refusal_reads_true_at_every_size():
+    """Minor 7: the refusal holds at every size, so it never says threads fail only below M6."""
+    from aicad import M6
+
+    with pytest.raises(HoleError) as exc:
+        hole.tapped(M6).resolve("fdm", FDM)
+    message = exc.value.message
+    assert "below M6" not in message and "aicad models no printed threads yet" in message
+    assert "a heat-set insert of your own" in message and "hole.pilot(M6, kind='machine')" in message
+
+
+def test_a_pilot_on_a_machined_part_says_what_it_is_there():
+    """Minor 8: a pilot's sizes are for a print; explain() on another process says so, without refusing."""
+    text = hole.pilot(M3, kind="machine").explain("cnc", NONE)
+    assert "note: a pilot is sized for a print" in text and "hole.tapped(M3)" in text
+    assert "note:" not in hole.pilot(M3, kind="machine").explain("fdm", FDM)
+    assert hole.pilot(M3, kind="forming").resolve("cnc", NONE).segments[0].d == pytest.approx(2.4)
 
 
 def test_a_panel_hole_is_its_makers_with_the_allowance_on_fdm():
@@ -189,7 +208,7 @@ def test_explain_gives_each_number_its_derivation_and_source():
 
 
 def test_explain_says_a_refusal_instead_of_raising():
-    assert "refused (bad-hole): printed threads below M6 fail" in hole.tapped(M3).explain("fdm")
+    assert "refused (bad-hole): aicad models no printed threads yet" in hole.tapped(M3).explain("fdm")
 
 
 def test_from_aicad_import_hole():

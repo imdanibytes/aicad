@@ -17,7 +17,8 @@ _LINES = (
     "  hole.tapped(screw)  a thread in a machined part: the tap drill d - P (M3 2.5mm), the thread (M3x0.5) as "
     "metadata (aicad models no threads); refused on an FDM part",
     "  hole.pilot(screw, kind)  a screw makes its own thread in a print: kind=\"forming\" 0.8·d (EJOT), "
-    "kind=\"machine\" the tap drill + 0.1mm",
+    "kind=\"machine\" the tap drill + 0.1mm (on a machined part the same sizes: a tap drill or a thread-forming "
+    "screw's hole, which explain() notes; hole.tapped records the thread)",
     "  hole.insert(insert)  a heat-set insert (M3_HEATSET): its hole, blind, its length + 1mm deep",
     "  hole.bore(shaft, fit=\"snug\")  a Shaft (D_SHAFT_6, with its flat: a D-bore; SHAFT_1_4), a Bearing's OD or a "
     "diameter (6*mm); fit press, snug or slide",
@@ -62,7 +63,8 @@ _LINES = (
     "  unknown-hardware: an unknown fit name (it lists them); a size with no table (no counterbore for an inch screw: "
     "cut your own); a screw with no pitch for hole.tapped or a machine pilot (Bolt(..., pitch=0.5*mm))",
     "  bad-hole: a seat that does not match the head (M3 is a socket head: M3_FLAT for a countersink); hole.tapped on "
-    "FDM (printed threads below M6 fail: hole.insert(M3_HEATSET) or hole.pilot(M3, kind='machine')); a negative "
+    "FDM, at every size (aicad models no printed threads yet: hole.insert(M3_HEATSET) or hole.pilot(M3, "
+    "kind='machine')); a negative "
     "recess, or one with no seat; a pilot kind or bore fit aicad has none of; a depth= no deeper than the seat",
     "  bad-check-args: a screw_fits hole not for the screw's diameter, a seat not for its head, or not a clearance "
     "(through=) or insert, pilot or tapped (into=) hole",

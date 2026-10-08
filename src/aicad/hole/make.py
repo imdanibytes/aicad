@@ -175,7 +175,7 @@ def clearance(screw: Bolt, fit: str = "normal", seat: str | None = None, recess:
 def tapped(screw: Bolt) -> HoleSpec:
     """A thread cut in a machined part (M6a spec §1): the tap drill, d − P, and the thread's designation as
     metadata (a cosmetic thread: aicad models none). On an FDM part it is refused when the part is built
-    (`bad-hole`: printed threads below M6 fail; an insert or a pilot instead)."""
+    (`bad-hole`: aicad models no printed threads yet; an insert or a pilot instead, at every size)."""
     source = caller_source()
     bolt = _bolt(screw, "hole.tapped", source)
     drill = tap_drill(bolt, "hole.tapped", source)
@@ -189,7 +189,8 @@ def pilot(screw: Bolt, kind: str) -> HoleSpec:
     """A hole a screw cuts or forms its own thread in, in a print (M6a spec §1): `kind="forming"`, a thread-forming
     screw for plastic, 0.8·d (EJOT DELTA PT); `kind="machine"`, a machine screw, the tap drill + 0.1mm (the Bambu
     community's PETG figure). Both are as-printed values: FDM adds nothing. Checks: `pilot wall`, at least 0.5·d
-    of material round it (EJOT's boss is about 2·d)."""
+    of material round it (EJOT's boss is about 2·d). On a machined part it cuts the same sizes, a tap drill or a
+    thread-forming screw's hole, and `explain()` says so (`hole.tapped` records a thread)."""
     source = caller_source()
     bolt = _bolt(screw, "hole.pilot", source)
     if kind not in PILOT_KINDS:

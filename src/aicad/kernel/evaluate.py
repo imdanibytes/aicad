@@ -27,12 +27,14 @@ from aicad.core.directions import direction_name
 from aicad.core.graph import Feature, ModelError, Ref, SelectorRef
 from aicad.core.placement import Placement, instances
 from aicad.core.part import Assembly, Joint, Part, Port, moved_child, relative_name
+from aicad.core.units import Quantity
 from aicad.kernel.datums import datum_frames, datum_keys
 from aicad.kernel.faces import bounds, centroid, edges_of_keys, is_planar, pierced_at, plane_normal, shared_edges, smooth_edges
 from aicad.kernel.frames import (
     WORLD, Frame, any_turn, candidate_turns, face_frame, facing_points, joint_transform, placement_transform,
     spacing_text, turn_fits, turn_text, turns_text,
 )
+from aicad.kernel.points import hole_offsets, resolved_points, uv_of
 from aicad.kernel.ops import (
     DERIVED_ROLES, _instance_named, _note_tool, _overlapping_groups, chamfer, compound, extrude, extrude_cut, fillet,
     fuse, holes, loft_cut, moved, revolve_cut, shell, tool_boxes,
@@ -82,7 +84,9 @@ class Built:
     holds, by child name, how this part placed each placed child (the §4.3
     placement record, `placement_of`). `drilled` holds, by `(holes, index)`,
     the frame each `Holes` was drilled on when it was cut, in the part's own
-    frame (`LocalBody.drilled`, `drilled_frames`)."""
+    frame (`LocalBody.drilled`, `drilled_frames`). `points` holds, by
+    feature, each `xyz` its placement or holes resolved and the (u, v) it
+    resolved to (`LocalBody.points`; L1), what inspect shows."""
 
     part: Part
     body: TaggedShape | None
@@ -104,6 +108,8 @@ class Built:
     meetings: dict = field(default_factory=dict)
     # each Holes' drilled face frames as cut, in the part's own frame (`LocalBody.drilled`; M6a frames fix)
     drilled: dict = field(default_factory=dict)
+    # each xyz a feature's placement or holes resolved, and its (u, v), by feature (`LocalBody.points`; L1)
+    points: dict = field(default_factory=dict)
 
     def __post_init__(self):
         if self.local_body is None:
@@ -237,6 +243,7 @@ class Built:
             self.own_key,
             self.meetings,
             self.drilled,
+            self.points,
         )
 
     def placement_of(self, child_name: str) -> dict:
@@ -688,7 +695,11 @@ def placement_frame(
             if base is None:  # the timeline check at record time rules this out
                 raise ModelError(f"{owner.path} is placed on {ref}, which has no frame yet", path=owner.path,
                                  code="timeline-order", source=owner._source)
-    return base.placed(placement.offset, placement.lift, placement.turn)
+    offset = placement.offset
+    if placement.point is not None:  # L1: xyz, projected onto this frame
+        u, v = uv_of(placement.point, base, str(placement.ref), owner.path, owner)
+        offset = (offset[0] + u, offset[1] + v)
+    return base.placed(offset, placement.lift, placement.turn)
 
 
 def _negated(n) -> tuple:
@@ -1045,9 +1056,10 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
             from aicad.kernel.holes import spec_holes
 
             return spec_holes(body, frames if feature.pattern else frames[0], feature, active_profile(), notes)
+        at = hole_offsets(feature, frames[0])  # L1: an xyz resolved (refused on a pattern when recorded)
         if not feature.pattern:
-            return holes(body, frames[0], feature.r, feature.at, feature, depth=feature.depth)
-        return holes(body, frames, feature.r, feature.at, feature, depth=feature.depth)
+            return holes(body, frames[0], feature.r, at, feature, depth=feature.depth)
+        return holes(body, frames, feature.r, at, feature, depth=feature.depth)
     if isinstance(feature, _EdgeFeature):
         if feature.edges_of is not None:
             around = edges_of_keys(_nonempty(_face(body, feature.edges_of, feature, roles)))
@@ -1361,7 +1373,7 @@ def _pattern_frame(built: Built, port: Port) -> PortFrame:
             where = ", ".join(f"{r} at {_level_text(f, n)}" if _dot(f.n, n) >= 1 - 1e-9 else f"{r} facing {_shown(f.n)}"
                               for r, f in [frames[0], (ref, frame)])
             raise bad(f"the holes of {holes.path} are not on one plane ({where})")
-    centres = [frame.point(u, v) for _, frame in frames for u, v in holes.at]
+    centres = [frame.point(u, v) for _, frame in frames for u, v in hole_offsets(holes, frame)]
     centre = tuple(sum(c[i] for c in centres) / len(centres) for i in range(3))
     layout = _layout_frame(owner, frames[0][0], first) if holes.pattern else first
     frame = Frame(centre, layout.u, layout.v, n)
@@ -1546,8 +1558,10 @@ def _own_body(part: Part) -> LocalBody:
     notes: list = []
     tools: dict = {}
     drilled: dict = {}
+    points: dict = {}
     hook = on_feature.get()
     token = tool_boxes.set(tools)
+    points_token = resolved_points.set(points)
     try:
         for feature in part.features:
             if isinstance(part, Assembly):
@@ -1567,9 +1581,11 @@ def _own_body(part: Part) -> LocalBody:
                 raise err.for_consumer(feature).with_traceback(err.__traceback__) from None
     finally:
         tool_boxes.reset(token)
+        resolved_points.reset(points_token)
     ported = {id(port.ref.node) for port in part.ports.values()
               if port.via is None and port.kind == "face" and getattr(port.ref, "node", None) is not None}
-    return LocalBody(body, datums, roles, tuple(notes), _shared_tool_solids(body, tools, ported), drilled)
+    return LocalBody(body, datums, roles, tuple(notes), _shared_tool_solids(body, tools, ported), drilled,
+                     {f: tuple((p, *uv) for p, uv in d.items()) for f, d in points.items()})
 
 
 def _shared_tool_solids(body: TaggedShape | None, tools: dict, ported: set = frozenset()) -> dict:
@@ -1629,7 +1645,7 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> tuple[Loc
         local = _own_body(part)
         if local.body is not None:
             local = LocalBody(prune_frames(local.body), local.datums, local.roles, local.notes, local.tools,
-                              local.drilled)
+                              local.drilled, local.points)
         if key is not None:
             cache.store(part, key, local)
     return local, key
@@ -1660,7 +1676,8 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
         _memo = {} if _memo is None else _memo
         local, key = _cached_body(part, cache, stats, _memo)
     built = Built(part, local.body, datums=dict(local.datums), roles=dict(local.roles), notes=tuple(local.notes),
-                  tools=dict(local.tools), key=key, drilled=dict(local.drilled))
+                  tools=dict(local.tools), key=key, drilled=dict(local.drilled),
+                  points=dict(local.points))
     for name, child in part.children.items():
         built.children[name] = evaluate(child) if cache is None else evaluate(child, cache, stats=stats, _memo=_memo)
     for kind, what in _placement_order(part):
@@ -1671,9 +1688,18 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
         elif kind == "place":
             placement = what._placement
             target = WORLD if placement.ref is None else _frame_in(built, placement.ref, what)
-            target = target.placed(placement.offset, placement.lift, placement.turn)
+            offset = placement.offset
+            if placement.point is not None:  # L1: xyz in the assembly's axes
+                u, v = uv_of(placement.point, target, str(placement.ref), what.path)
+                offset = (offset[0] + u, offset[1] + v)
+            target = target.placed(offset, placement.lift, placement.turn)
             built.children[what.name] = built.children[what.name].moved(placement_transform(target))
-            built.placed_by[what.name] = _placement_record(placement)
+            record = _placement_record(placement)
+            if placement.point is not None:
+                record = {**record, "point": str(placement.point),
+                          "offset": [Quantity(offset[0], "length").to_plain(),
+                                     Quantity(offset[1], "length").to_plain()]}
+            built.placed_by[what.name] = record
         elif kind == "datum":
             if hook_feature := on_feature.get():
                 hook_feature(what)

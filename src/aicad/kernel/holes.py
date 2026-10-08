@@ -24,6 +24,7 @@ from OCP.gp import gp_Pln
 from aicad.hole.spec import TEARDROP_CLIP, TEARDROP_WITHIN, HoleError, ResolvedSegment
 from aicad.kernel.faces import bounds
 from aicad.kernel.frames import Frame
+from aicad.kernel.points import hole_offsets
 from aicad.kernel.ops import _ceiling, _fuse_tools, _note_tool, _overlapping_groups, _prism, compound, cut
 from aicad.kernel.sketch import SketchFace, _arc, _line
 from aicad.kernel.sweeps import revolve
@@ -79,7 +80,7 @@ def spec_holes(target: TaggedShape, frame, feature, profile, notes: list | None 
         turned = _turned_flat(f, outline, feature)
         if turned is not None:
             said.setdefault(FLAT_CODE, turned)
-        for u, v in feature.at:
+        for u, v in hole_offsets(feature, f):
             centre = f.point(u, v)
             if not blind:
                 length, note = _through_length(target, f, centre, resolved.segments, everything, feature)

@@ -18,10 +18,12 @@ from OCP.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Vec
 from aicad.checks import FAIL, PASS
 from aicad.core.graph import EncapsulationError, ModelError
 from aicad.core.units import Bound, mm
+from aicad.core.xyz import PartPoint
 from aicad.hole.checks import bearing_depth, fitting_length, min_engagement, size_name
 from aicad.kernel.evaluate import Built, drilled_frames
 from aicad.kernel.frames import Frame
 from aicad.kernel.holes import Outline, hole_outline
+from aicad.kernel.points import hole_offsets
 from aicad.process import process_of
 
 RAY_ANGLES = 36  # radial rays round a hole, every 10deg
@@ -61,8 +63,9 @@ class HoleAxis:
         name = holes.path if self.index is None else f"{holes.path}[{self.index}]"
         if len(holes.at) == 1:
             return name
-        u, v = holes.at[self.number]
-        return f"{name} hole {self.number} at ({u:g}mm, {v:g}mm)"
+        item = holes.at[self.number]
+        where = str(item) if isinstance(item, PartPoint) else f"({item[0]:g}mm, {item[1]:g}mm)"
+        return f"{name} hole {self.number} at {where}"
 
 
 def hole_axes(owner: Built, holes) -> list[HoleAxis]:
@@ -70,7 +73,7 @@ def hole_axes(owner: Built, holes) -> list[HoleAxis]:
     frame recorded at the cut, never re-read from the finished body), instance by instance, each in `at` order."""
     out = []
     for i, frame in enumerate(drilled_frames(owner, holes)):
-        for number, (u, v) in enumerate(holes.at):
+        for number, (u, v) in enumerate(hole_offsets(holes, frame)):
             out.append(HoleAxis(i if holes.pattern else None, number, frame.point(u, v),
                                 tuple(-c for c in frame.n), frame.u, frame.v))
     return out

@@ -138,6 +138,13 @@ def _q_text(values: list) -> str:
     return "(" + ", ".join(_num(v["value"]) for v in values) + f"){unit}"
 
 
+def _point_text(point: dict) -> str:
+    """`xyz(x=6.2mm, y=-11.55mm) at (u, v) (6.2, -11.55)mm`: an xyz a feature took and where it resolved (L1)."""
+    given = ", ".join(f"{a}={_num(v)}mm" for a, v in zip("xyz", point["xyz"]) if v is not None)
+    u, v = (round(float(c), 6) for c in point["uv"])
+    return f"xyz({given}) at (u, v) ({_num(u)}, {_num(v)})mm"
+
+
 def _placement_text(placement: dict) -> str:
     """How a part was placed, as a short phrase (spec §4.3's record); paths
     are full, so they paste back into any tool."""
@@ -149,6 +156,8 @@ def _placement_text(placement: dict) -> str:
         return f"placed at {_q_text(placement['at'])} {turn}"
     if by == "on":
         text = f"placed on {placement['ref']}"
+        if placement.get("point"):  # L1: an xyz, and below the offset it resolved to
+            text += f" at {placement['point']}"
         if any(c["value"] for c in placement["offset"]):
             text += f" offset {_q_text(placement['offset'])}"
         if placement["lift"]["value"]:
@@ -347,7 +356,8 @@ def inspect_text(out: dict, root) -> list[str]:
                                               for d in node.get("frames", [])]
     if kind == "feature":
         cuts = [f"  cuts {node['cuts']}"] if node.get("cuts") else []
-        return [_feature_line(node, root), f"  roles  {_roles_text(node)}", *_args_lines(node), *cuts,
+        return [_feature_line(node, root), f"  roles  {_roles_text(node)}",
+                *[f"  point {_point_text(p)}" for p in node.get("points", [])], *_args_lines(node), *cuts,
                 *_face_lines(node)]
     if kind == "instance":
         count = node["count"]

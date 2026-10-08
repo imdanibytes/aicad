@@ -206,7 +206,8 @@ def _geometry(built, found) -> dict:
     instance's `faces`; a datum's or origin's `frame`; a face ref's `frame`
     (or why it has no face), and a selector's `selects` (the role it
     resolves to); a datum, frame or pattern port's `frame` (and a pattern's
-    `points` and `spacing`)."""
+    `points` and `spacing`); a feature placed or drilled by `xyz` its
+    `points`, each as given and the (u, v) it resolved to (L1)."""
     from aicad.core.datums import Datum, DatumRef
     from aicad.core.graph import Feature, FeatureInstance, Ref, SelectorRef
     from aicad.core.part import Port
@@ -222,11 +223,18 @@ def _geometry(built, found) -> dict:
         from aicad.core.features import Extrude
         from aicad.kernel.evaluate import cut_direction_of
 
+        from aicad.kernel.measure_expr import _find
+
         out = {"faces": feature_faces(built, found)}
         if isinstance(found, Extrude) and found.cut:
             direction = cut_direction_of(built, found)
             if direction is not None:
                 out["cuts"] = direction
+        owner = _find(built, found.owner)
+        resolved = owner.points.get(found) if owner is not None else None
+        if resolved:  # L1: each xyz the feature took, and the (u, v) it resolved to
+            out["points"] = [{"xyz": list(p.coords), "uv": [round(u, 6) + 0.0, round(v, 6) + 0.0]}
+                             for p, u, v in resolved]
         return out
     if isinstance(found, SelectorRef):
         detail = ref_detail(built, found)

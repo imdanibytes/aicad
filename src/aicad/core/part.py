@@ -18,6 +18,7 @@ from aicad.core.graph import (
 from aicad.core.pattern import PatternMixin, Pose, poses as _poses
 from aicad.core.placement import Placement, _offset, pattern_targets
 from aicad.core.units import Angle, Length, Quantity, deg, mm, require, to_mm, value_text
+from aicad.core.xyz import PATTERN, PartPoint, PointError
 from aicad.diagnostics import ADVISORY, ALLOWABLE, SCOPABLE, STOPPING, WARNING, Diagnostic
 from aicad.errors import UnknownRoleError, caller_source, kit_recording
 from aicad.profile import active_profile, recording_reads
@@ -518,9 +519,12 @@ class Part(Node):
                 "them, got None", code="bad-feature-args", source=source,
             )
         targets = pattern_targets(list(ref) if isinstance(ref, tuple) else ref, source)
+        point = offset if isinstance(offset, PartPoint) else None
+        if point is not None and targets is not None:
+            raise PointError(PATTERN.format(point=point, ref=ref), source=source)
         placement = Placement(
-            ref, _offset(offset, source), to_mm(lift, "lift", source), require(turn, "angle", "turn", source).value,
-            source, targets=targets,
+            ref, (0.0, 0.0) if point is not None else _offset(offset, source), to_mm(lift, "lift", source),
+            require(turn, "angle", "turn", source).value, source, targets=targets, point=point,
         )
         if targets is not None:
             return self._pattern_of(placement, ".on()")

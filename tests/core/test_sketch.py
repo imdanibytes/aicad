@@ -100,7 +100,8 @@ def test_clockwise_polygon_points_are_invalid_sketch():
     pts = [(0 * mm, 0 * mm), (0 * mm, 10 * mm), (10 * mm, 0 * mm)]
     err = _sketch_error(lambda: Sketch.polygon(points=pts))
     assert str(err) == (
-        "polygon points run clockwise; list them counterclockwise (edges are numbered counterclockwise)"
+        "polygon points run clockwise; list them counterclockwise (edges are numbered counterclockwise); "
+        "reversed: points=[(10*mm, 0*mm), (0*mm, 10*mm), (0*mm, 0*mm)]"
     )
 
 

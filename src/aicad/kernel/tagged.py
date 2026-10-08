@@ -126,7 +126,9 @@ class LocalBody:
     as it was when the holes were cut: each hole's centre is
     `frame.point(u, v)` and its axis runs along -n. What the hole checks,
     `screw_fits` and a hole-pattern port read (M6a frames fix): a derived
-    face anchors at its centroid, which the holes move once cut."""
+    face anchors at its centroid, which the holes move once cut. `points`
+    holds, by feature, each `xyz` its placement or holes resolved and the
+    (u, v) it resolved to (L1), so inspect shows them on a cache hit too."""
 
     body: TaggedShape | None
     datums: Mapping[tuple[Hashable, int | None], Frame] = field(default_factory=dict)
@@ -134,6 +136,7 @@ class LocalBody:
     notes: tuple = ()
     tools: Mapping[tuple[Hashable, int | None], tuple] = field(default_factory=dict)
     drilled: Mapping[tuple[Hashable, int | None], Frame] = field(default_factory=dict)
+    points: Mapping[Hashable, tuple] = field(default_factory=dict)
 
 
 def frame_lies_on(ts: TaggedShape, tag: Tag, frame: Frame) -> bool:

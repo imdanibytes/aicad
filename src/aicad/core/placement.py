@@ -30,6 +30,7 @@ from typing import Self
 from aicad.core.graph import FeatureInstance, ModelError, Ref, SelectorRef
 from aicad.core.pattern import Pose, poses as _poses
 from aicad.core.units import Quantity, deg, mm, require, to_mm, value_text
+from aicad.core.xyz import PATTERN, PartPoint, PointError
 from aicad.errors import AicadError, caller_source
 
 
@@ -39,7 +40,10 @@ class Placement:
     `DatumRef`, an `Origin`; None for the owner's origin), `offset` (u, v)
     and `lift` in mm, `turn` in degrees, and the user's line (`source`).
     A pattern has `poses` (from `.at_each()`) or `targets` (from
-    `.on(pattern)`: one frame ref per instance), never both."""
+    `.on(pattern)`: one frame ref per instance), never both. `point` is an
+    `xyz` given as the offset (L1): a point in the owner's own axes,
+    resolved to (u, v) on `ref`'s frame at evaluation and added to `offset`
+    (which is then (0, 0), plus any pose's)."""
 
     ref: object
     offset: tuple[float, float] = (0.0, 0.0)
@@ -48,6 +52,7 @@ class Placement:
     source: str | None = None
     poses: tuple[Pose, ...] | None = None
     targets: tuple | None = None
+    point: object = None  # L1: an xyz (aicad.core.xyz.PartPoint), resolved on ref's frame at evaluation
 
     @property
     def count(self) -> int | None:
@@ -167,9 +172,13 @@ class Placeable:
     ) -> Self:
         source = caller_source()
         self._not_after_poses("on", source)
+        targets = pattern_targets(ref, source)
+        point = offset if isinstance(offset, PartPoint) else None
+        if point is not None and targets is not None:
+            raise PointError(PATTERN.format(point=point, ref=ref), source=source)
         placement = Placement(
-            ref, _offset(offset, source), to_mm(lift, "lift", source),
-            require(turn, "angle", "turn", source).value, source, targets=pattern_targets(ref, source),
+            ref, (0.0, 0.0) if point is not None else _offset(offset, source), to_mm(lift, "lift", source),
+            require(turn, "angle", "turn", source).value, source, targets=targets, point=point,
         )
         return self._set_placement(placement)
 

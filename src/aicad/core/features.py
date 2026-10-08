@@ -6,9 +6,10 @@ from aicad.core.placement import Placeable, Placement, pattern_targets
 from aicad.core.sketch import InvalidSketchError, Sketch
 from aicad.core.sketch_path import SketchPath
 from aicad.core.units import Bound, Quantity, UnitError, deg, mm, positive, require, to_mm, value_text
+from aicad.core.xyz import PATTERN, PartPoint, PointError
 from aicad.errors import UnknownRoleError, caller_source
 
-Offset = tuple[Quantity, Quantity]
+Offset = tuple[Quantity, Quantity] | PartPoint
 
 
 def _face_refs(feature: Feature, value: object) -> list[Ref]:
@@ -78,7 +79,11 @@ def _face_on(placement: Placement | None) -> Ref | None:
 
 def _hole_offset(item, src) -> tuple[float, float]:
     """One `Holes(at=)` item, `(u, v)` or a `Pose` (from `polar()` or
-    `grid()`: its u and v; a round hole has no turn), as (u, v) in mm."""
+    `grid()`: its u and v; a round hole has no turn), as (u, v) in mm. An
+    `xyz` (L1) is kept as given, resolved on the drilled face's frame at
+    evaluation (`aicad.kernel.points.hole_offsets`)."""
+    if isinstance(item, PartPoint):
+        return item
     from aicad.core.pattern import Pose
 
     if isinstance(item, Pose):
@@ -187,6 +192,8 @@ class Holes(Feature):
             raise ModelError(f"Holes teardrop= must be True or False, got {value_text(teardrop)}",
                              code="bad-feature-args", source=src)
         self.teardrop = teardrop is not False  # a spec's teardrop is on unless turned off
+        if isinstance(at, PartPoint):
+            raise ModelError(f"Holes at= takes a list of positions: at=[{at}]", code="bad-feature-args", source=src)
         self.at = [_hole_offset(item, src) for item in (at or [(0 * mm, 0 * mm)])]
         # as given to .through() (1d's `face`, renamed so `holes.face(d)` is the selector, spec §3.4)
         self.target: Ref | list | None = None
@@ -199,6 +206,9 @@ class Holes(Feature):
         instances in that order."""
         self._check_mutable()
         targets = pattern_targets(face, caller_source(), "through")
+        if targets is not None and any(isinstance(item, PartPoint) for item in self.at):
+            point = next(item for item in self.at if isinstance(item, PartPoint))
+            raise PointError(PATTERN.format(point=point, ref=face), source=caller_source())
         self.target = face
         self.faces = (face,) if targets is None else targets
         self.pattern = targets is not None

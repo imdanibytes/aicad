@@ -102,6 +102,9 @@ STOPPING = frozenset({
     "bad-hole",
     # a Stack misused (L1, aicad.core.stack): an unknown layer, a negative thickness, a bad axis
     "bad-stack",
+    # an xyz that cannot be placed on its face (L1, aicad.core.xyz): an in-plane coordinate left out, off the plane,
+    # or a pattern of faces
+    "bad-point",
 })
 # Info diagnostics that advise and never stop the build, and that `allow()`
 # refuses: `unused-allow` (an allow that suppressed nothing in its scope

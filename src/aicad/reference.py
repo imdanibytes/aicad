@@ -421,7 +421,9 @@ def frames_text() -> str:
         "not from the corner",
         "  so for a feature at a place on such a face: measure the face's centre first (aicad measure "
         "plate.body.end.center) and offset from it, or put a Datum.frame(at=(x, y, z), normal=\"+z\") at the "
-        "point you know (a corner, the outline's middle) and place .on() that",
+        "point you know (a corner, the outline's middle) and place .on() that, "
+        "or give the point in the part's own axes: .on(face, offset=xyz(x=6.2*mm, y=-11.55*mm)); inspect shows "
+        "the (u, v) it resolved to",
         "",
         "Directions",
         '  "+x" ... "-z" are the node\'s own axes (a part\'s or an assembly\'s); a general direction is (x, y, z) '

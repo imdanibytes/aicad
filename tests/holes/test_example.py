@@ -60,7 +60,7 @@ def test_each_printed_piece_lies_on_its_bed_face(built, tmp_path):
 REPO = EXAMPLE.parents[1]
 DOCS = [REPO / "README.md", REPO / "src" / "aicad" / "guides" / "fdm-enclosures.md",
         *sorted((REPO / "src" / "aicad" / "skills").rglob("*.md"))]
-PLACEHOLDERS = ("...", "=)", "=,", "self.", "screw", "shaft", "depth")  # a signature or a call inside a part
+PLACEHOLDERS = ("...", "=)", "=,", "self.", "screw", "shaft", "bearing", "depth")  # a signature or a call inside a part
 
 
 def _hole_calls(text: str) -> list[str]:
@@ -115,3 +115,36 @@ def test_a_printed_board_ports_its_spec_holes_on_its_far_face(tmp_path):
     result = build_file("parts/enclosure.py", root=root)
     assert not [d for d in result.diagnostics if d.code == "bad-port"], str(result)
     assert result.ok, str(result)
+
+
+# --- R-I2: one rule for a bearing seat -------------------------------------------------------------------------
+
+SKILL = REPO / "src" / "aicad" / "skills" / "fitting-parts"
+
+
+def test_the_fitting_parts_skill_gives_a_printed_bearing_seat_one_rule():
+    """A printed seat is hole.bore(bearing, fit="press") (a 608: 22.1mm, never under the ring); fit() is the old
+    helper, for a machined seat or an explicit allowance whose interference is declared with allow=. No line says
+    a printed seat is fit(bearing, "press")."""
+    skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+    [seat] = [line for line in skill.splitlines() if line.startswith("- [ ] bearing-seat:")]
+    assert 'hole.bore(bearing, fit="press")' in seat and "allow=" in seat
+    [row] = [line for line in skill.splitlines() if line.startswith("| a bearing's outer ring")]
+    assert 'hole.bore(BEARING_608, fit="press")' in row
+    for path in (SKILL / "resources" / "decisions.md", SKILL / "resources" / "sounds-like.md", REPO / "README.md"):
+        text = " ".join(path.read_text(encoding="utf-8").split())
+        assert 'hole.bore(BEARING_608, fit="press")' in text or 'hole.bore(bearing, fit="press")' in text, path
+    from aicad.hole import holes_text
+
+    assert 'hole.bore(BEARING_608, fit="press")' in holes_text() and "fit()" in holes_text()
+
+
+def test_the_skills_bearing_block_declares_its_modelled_interference(tmp_path):
+    """The skill's example draws its seat in a turned section at an explicit [fits] press (fit()), so its
+    interference is declared: no_interference(block, bearing, allow=) passes, the overlap reported."""
+    root = Path(shutil.copytree(SKILL / "example", tmp_path / "example",
+                                ignore=shutil.ignore_patterns("out", ".aicad", "__pycache__")))
+    result = build_file("parts/bearing_block.py", root=root)
+    assert result.ok, str(result)
+    [c] = [c for c in result.checks if c.name == "no_interference(block, bearing)"]
+    assert c.passed and c.measured.value > 0, c.message

@@ -16,9 +16,9 @@ never "does a hole exist".
 - [ ] from-mating-part: Every hole and opening is sized from its mating part: a hole spec (hole.clearance, hole.insert, hole.pilot, hole.bore, hole.panel; aicad help holes), clearance(), fit() or a Plug, never a bare round number.
 - [ ] plug-envelope: A connector's opening is cut by its Plug's envelope (Cut(case, by=plug)), not sized to the socket.
 - [ ] reach: The build has no opening-too-small warning: each plug reaches its seat.
-- [ ] bearing-seat: A bearing seat is fit(bearing, "press"), as deep as the bearing is wide, with a shoulder that stops the outer ring and clears the inner ring, and an inside corner no rounder than the bearing's edge chamfer (a check()).
+- [ ] bearing-seat: A printed bearing seat is hole.bore(bearing, fit="press") (a 608: 22.1mm, never under the ring, so no_interference holds), as deep as the bearing is wide, with a shoulder that stops the outer ring and clears the inner ring, and an inside corner no rounder than the bearing's edge chamfer (a check()); fit(bearing, "press") is the old helper, for a machined seat or a seat drawn at an explicit [fits] press, its modelled interference declared with no_interference(allow=).
 - [ ] insert-boss: A boss round a heat-set insert passes its hole's insert wall check (hole.insert: the insert's min wall, an M3's 1.6mm, so an 8mm boss), and its hole stays blind; a pilot's boss passes its pilot wall check (0.5·d).
-- [ ] press-stated: Each printed press fit is hole.bore(..., fit="press"), never smaller than the part pressed in, so no_interference holds; a machined overlap is declared with no_interference(a, b, allow=...).
+- [ ] press-stated: Each printed press fit is hole.bore(..., fit="press"), never smaller than the part pressed in, so no_interference holds; a modelled overlap (a machined fit, a seat sized with fit()) is declared with no_interference(a, b, allow=...).
 - [ ] sliding-fit: Each part that slides or drops in (a sliding lid, a lid's lip, a board in a case) has its clearance as a param and measured: a gap() from its lip or edge to the wall it clears (a face port on each), and no_interference between the two parts.
 
 ## Decide first
@@ -30,7 +30,7 @@ never "does a hole exist".
 | a socket head below the surface | a DIN 974-1 counterbore, the head + 0.2mm deep | `Holes(hole.clearance(M3, seat="counterbore"))` |
 | a screw forming or cutting its own thread in plastic | a pilot: 0.8·d (thread-forming), the tap drill + 0.1mm (a machine screw), in a boss | `Holes(hole.pilot(M3, kind="forming"), depth)` |
 | a heat-set insert | the insert's hole, 1mm deeper than the insert, blind | `Holes(hole.insert(M3_HEATSET))` |
-| a bearing's outer ring | a press seat, a shoulder behind it | `fit(BEARING_608, "press")` |
+| a bearing's outer ring | a press seat, a shoulder behind it | printed: `Holes(hole.bore(BEARING_608, fit="press"), depth=BEARING_608.width)`; machined: `fit(BEARING_608, "press")` and `no_interference(allow=)` |
 | a shaft or pin pressed in | a press bore, printed 0.1mm over | `hole.bore(8*mm, fit="press")` |
 | a shaft that turns, a pin that slides | a slide bore | `hole.bore(8*mm, fit="slide")` |
 | a D-shaft (a knob) | a D-bore, flat and round both | `hole.bore(D_SHAFT_6)` |

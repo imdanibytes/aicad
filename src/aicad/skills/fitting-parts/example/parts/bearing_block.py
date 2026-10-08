@@ -2,8 +2,14 @@
 7mm wide) on a panel, its shaft square to the panel.
 
 Every hole is sized from the part that goes in it:
-- the seat is `fit(BEARING_608, "press")`: the 608's 22mm, plus the
-  project's press allowance (-0.1mm), so 21.9mm, as deep as the bearing is wide;
+- the seat is drawn in the boss's turned section with its shoulder, so it
+  takes `fit(BEARING_608, "press")`, the old helper with an explicit
+  allowance: the 608's 22mm plus the project's `[fits] press` (-0.1mm,
+  stated in project.toml), so 21.9mm, as deep as the bearing is wide. The
+  interference is modelled, so the assembly declares it:
+  `no_interference(..., allow=)`. A plain printed seat (no shoulder in the
+  section) is `Holes(hole.bore(BEARING_608, fit="press"), depth=...)`:
+  22.1mm, never under the ring, and no `allow` (`aicad help holes`);
 - behind the seat a 16mm shoulder: smaller than the outer ring (it stops the
   bearing) and larger than the inner ring (about 12mm across), so the
   turning inner ring clears it;
@@ -15,11 +21,11 @@ Every hole is sized from the part that goes in it:
   shoulder;
 - the two M4 holes are `clearance(M4)`.
 
-aicad has no press-fit check yet, so the interference is stated in a
-`check()`. The block prints seat up, so the seat and the shoulder are
+The interference is also stated in a `check()`, against the typical
+range for PETG. The block prints seat up, so the seat and the shoulder are
 round holes standing on the bed, with no overhang."""
 from aicad import (BEARING_608, M4, Assembly, Bearing, Bolt, Cylinder, Datum, Extrude, Holes, Length, Part, Revolve,
-                   Sketch, check, clearance, fit, joint, min_wall, mm)
+                   Sketch, check, clearance, fit, joint, min_wall, mm, mm3, no_interference)
 
 
 class Block(Part):
@@ -67,8 +73,8 @@ class Block(Part):
     def checks(self):
         yield min_wall()
         press = self.bearing.od - fit(self.bearing, "press")
-        yield check("press fit: the seat is 0.05 to 0.15mm under the bearing's OD (typical for PETG; "
-                    "aicad has no press-fit check)", 0.05 * mm <= press <= 0.15 * mm)
+        yield check("press fit: the seat is 0.05 to 0.15mm under the bearing's OD (typical for PETG)",
+                    0.05 * mm <= press <= 0.15 * mm)
         yield check("the shoulder stops the outer ring and clears the inner ring (608: about 12.1mm)",
                     12.1 * mm < self.shoulder_d < self.bearing.od - 2 * mm)
         yield check("the seat's corner round is under the 608's 0.3mm chamfer (typical: see its datasheet)",
@@ -96,12 +102,17 @@ class Bearing608(Part):
 
 class Mounted(Assembly):
     """The block with its bearing pressed in. The bearing overlaps the seat by
-    the press fit's 0.05mm a side, on purpose: so no no_interference here."""
+    the press fit's 0.05mm a side, on purpose (a seat drawn at an explicit
+    `[fits] press`), so the overlap is declared: about 24mm³ (the 0.05mm ring
+    over the 7mm-wide bearing), allowed up to 30mm³."""
 
     def build(self):
         self.block = Block()
         self.bearing = Bearing608()
         joint(self.block.seat, self.bearing.face)
+
+    def checks(self):
+        yield no_interference(self.block, self.bearing, allow=30 * mm3)
 
 
 __main_part__ = Mounted

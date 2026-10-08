@@ -61,9 +61,14 @@ fdm-enclosures guide's fasteners and inserts, which these rules replace.
 
 ## Bearings
 
-- The seat is `fit(bearing, "press")`, as deep as the bearing is wide. A
-  printed seat is about 0.1mm under the outer ring (calibrate `[fits]
-  press`). A machined seat for a pressed outer ring is N7/M7-type (about 0
+- A printed seat is `hole.bore(bearing, fit="press")`, as deep as the
+  bearing is wide: `hole.bore(BEARING_608, fit="press")` models 22.1mm,
+  0.1mm over the outer ring, never under it, so `no_interference` holds
+  (the slicer's undersize makes the press). `fit(bearing, "press")` is the
+  old helper with an explicit allowance (`[fits] press`, -0.1mm: 21.9mm):
+  for a machined seat, or a seat drawn in a section, its modelled
+  interference declared with `no_interference(a, b, allow=)` (the skill's
+  bearing block). A machined seat for a pressed outer ring is N7/M7-type (about 0
   to −28µm at 22mm), with the project's `[fits] press` at about −0.015mm
   (`machining-parts`), not H7: against a 608's outer ring (0 to −9µm) an H7
   bore slides or barely touches, so it suits only a seat the ring slides

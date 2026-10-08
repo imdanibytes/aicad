@@ -546,6 +546,18 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Found:** slat bed practice article, 2026-10-03.
 - **Upstream:** no.
 
+### OCCT-041: `BRepFilletAPI_MakeChamfer` reports no failing edge, and fails at a size just above ones that work
+
+- **Operation / API:** `BRepFilletAPI_MakeChamfer::Build` (through `ops.chamfer`).
+- **Class:** misleading error.
+- **Symptom:** a failed chamfer is `IsDone()=False` and nothing else: unlike `MakeFillet` (`NbFaultyContours`, `FaultyContour`), the chamfer builder has no faulty-edge API in OCP 8.0.1 (`dir(BRepFilletAPI_MakeChamfer)` has no `Faulty*`, `StripeStatus` or `HasResult`). On the L1 probe's rim (`gadget.Base`'s top, 18 edges) 0.4mm fails while every size bisected below it passes up to 0.3984mm; alone, 4 of the 18 edges fail at 0.4mm (two 0.227mm edges where the bosses meet the end wall, and the two boss arcs). Whether an edge fails depends on the edges chamfered with it: the 9 edges holding one short edge and one boss arc that each fail alone pass together at 0.4mm (the other 9, holding the other two, fail), so halving the edge set misses half the edges that fail alone.
+- **Trigger:** `tests/layout/test_edge_retry.py::test_the_probes_rim_chamfer_names_its_failing_edges_and_the_size_that_works` (the fixture `tests/fixtures/projects/l1_gadget`, its four `edges_between` chamfers replaced by `Chamfer(0.4 * mm, edges_of=self.body.top)`).
+- **Cause:** unknown; the failing edges are shorter than the chamfer or end where a 4-edge vertex meets, the cases the `MakeFillet` header calls unhandled.
+- **aicad's handling:** `kernel/edge_retry.py`: on failure only, retry edge by edge to name each edge that fails alone (midpoint, length, its two faces), then the rest together (halving a set that fails until each piece works: those fail only together), and bisect the size on a 0.01mm grid (8 tries, 64 builds at most), so the message names the edges and a size that works (0.39mm here).
+- **Status:** handled.
+- **Found:** L1 planning, 2026-10-08 (the probe's stuck point 13).
+- **Upstream:** no.
+
 ## H. Curves
 
 ### OCCT-040: `GeomAPI_Interpolate::Load(..., Scale=True)` rescales unit end tangents unevenly
@@ -612,3 +624,4 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-038 | Cut with a coincident face leaves slivers | misleading error | open |
 | OCCT-039 | `Common` does not finish on coincident faces | misleading error | open |
 | OCCT-040 | `GeomAPI_Interpolate` `Scale=True` rescales end tangents unevenly | wrong geometry (silent) | handled |
+| OCCT-041 | `MakeChamfer` reports no failing edge | misleading error | handled |

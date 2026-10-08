@@ -39,7 +39,7 @@ def test_a_too_large_fillet_on_a_3mm_plate_names_the_limiting_face_and_its_width
     err = raised(fillet, plate, edges_of_keys(plate.ref("plate", "top")), 5, "round")
     assert err.code == "feature-failed"
     assert re.fullmatch(rf"adjacent face {SIDE} is only 3mm wide", err.cause), err.cause
-    assert err.message == f"fillet r=5mm failed: {err.cause}"
+    assert err.message.startswith("fillet r=5mm failed on ") and f"; {err.cause}" in err.message
     assert err.to_dict()["cause"] == err.cause
 
 
@@ -57,7 +57,7 @@ def test_a_fillet_failure_without_a_cause_keeps_todays_message(monkeypatch):
     monkeypatch.setattr(explain, "explain_fillet", broken)
     plate = box("plate", 40, 30, 3)
     err = raised(fillet, plate, edges_of_keys(plate.ref("plate", "top")), 5, "round")
-    assert err.message == "fillet r=5mm failed" and err.cause is None
+    assert err.message.startswith("fillet r=5mm failed on ") and err.cause is None
     assert "cause" not in err.to_dict()
 
 
@@ -277,7 +277,7 @@ class ThinPlateFillet(Part):
 
 def test_the_cause_reaches_the_diagnostic():
     [d] = build(ThinPlateFillet()).diagnostics
-    assert d.cause is not None and d.message == f"fillet r=5mm failed: {d.cause}"
+    assert d.cause is not None and d.message.startswith("fillet r=5mm failed on ") and f"; {d.cause}" in d.message
     assert re.fullmatch(r"adjacent face thin_plate_fillet\.base\.\w+ is only 3mm wide", d.cause), d.cause
     assert d.to_dict()["cause"] == d.cause
 

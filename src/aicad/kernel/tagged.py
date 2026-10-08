@@ -28,11 +28,16 @@ class KernelOpError(AicadError):
     `builder_status` is what the OCCT builder reported when it was not done
     (`BRepFilletAPI_MakeFillet: IsDone()=False, NbFaultyContours()=2, ...`):
     such a builder raises no exception, so this is the only trace of it. A
-    debug build shows it in the diagnostic's `detail` (spec §5.5)."""
+    debug build shows it in the diagnostic's `detail` (spec §5.5).
+
+    `edges` is the edge-by-edge report of a failed fillet or chamfer
+    (`kernel.edge_retry`, L1); the message then names the failing edges and
+    the size that works."""
 
     code = "feature-failed"
     cause: str | None = None
     builder_status: str | None = None
+    edges = None
 
     def __init__(self, feature: Hashable, message: str, code: str = "feature-failed", *, source: str | None = None):
         self.feature = feature
@@ -49,6 +54,14 @@ class KernelOpError(AicadError):
             self.cause = cause
             self.message = f"{head}: {cause}"
             self.args = (self.message,)
+        return self
+
+    def with_edges(self, head: str, report) -> "KernelOpError":
+        """Record a fillet's or chamfer's edge report and reword the message to it (`EdgeReport.text`), keeping
+        `cause` (in place, so the exception chain is kept)."""
+        self.edges = report
+        self.message = report.text(head, self.cause)
+        self.args = (self.message,)
         return self
 
     def to_dict(self) -> dict:

@@ -26,8 +26,8 @@ _LINES = (
     "",
     "Points in the part's own axes: xyz, wherever a face offset (u, v) is taken",
     "  Sketch.circle(1.5 * mm).on(self.body.left, offset=xyz(y=0 * mm, z=LEVELS.top(\"board\") + USB_C.socket_h / 2))  "
-    "a USB socket's centre over the board; a feature's or sketch's .on(), and a child part's .on() (in the "
-    "assembly's axes)",
+    "a USB socket's centre over the board; a feature's or sketch's .on(), each pose of .at_each([xyz(...), ...]) "
+    "(after .on(face), with no offset), and a child part's .on() and .at_each() (in the assembly's axes)",
     "  Holes(hole.clearance(M3), at=[xyz(x=-20 * mm, y=15 * mm), xyz(x=20 * mm, y=-15 * mm)])  holes at points of "
     "the part, on one face (a pattern of faces takes (u, v))",
     "  the point is projected onto the face along its normal: leave out only the coordinate along the normal (z on a "

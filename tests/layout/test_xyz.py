@@ -338,3 +338,79 @@ def test_a_gear_bore_given_by_xyz_is_cut_there_and_counted():
     box = measure(result, "bbox(off.gear.hole.side)")["value"]  # cut at the point: x 2 to 6mm
     assert box["min"][0]["value"] == pytest.approx(2.0, abs=1e-3), box
     assert box["max"][0]["value"] == pytest.approx(6.0, abs=1e-3), box
+
+
+# --- L1 final fixes: at_each() takes xyz in every pose position (after-probe stuck point 3) ---
+
+POST_POINTS = [(15.0, 6.0), (-15.0, 6.0), (-15.0, -6.0), (10.0, -6.0)]  # not mirror-symmetric: a flip would show
+
+
+def test_at_each_places_four_posts_by_xyz_on_a_bottom_face_where_u_is_minus_x():
+    class Tray(Part):
+        def build(self):
+            self.base = Box(40 * mm, 20 * mm, 2 * mm)
+            self.posts = Box(2 * mm, 2 * mm, 3 * mm).on(self.base.bottom).at_each(
+                [xyz(x=x * mm, y=y * mm) for x, y in POST_POINTS])
+
+    result = build(Tray())
+    assert result.ok, str(result)
+    ends = [centroid(f) for f in faces_of(result.built.body.shape) if abs(centroid(f)[2] + 3.0) < 1e-6]
+    assert sorted((round(c[0], 6), round(c[1], 6)) for c in ends) == sorted(POST_POINTS)
+    rows = result.built.points[result.built.part.posts]
+    assert sorted((round(u, 6), round(v, 6)) for _, u, v in rows) == sorted((-x, y) for x, y in POST_POINTS)
+
+
+def test_at_each_on_a_sketch_and_on_a_child_part_takes_xyz():
+    class Plate(Part):
+        def build(self):
+            self.base = Box(40 * mm, 20 * mm, 4 * mm)
+            self.pockets = Extrude(Sketch.rect(2 * mm, 2 * mm).on(self.base.bottom).at_each(
+                [xyz(x=12 * mm, y=5 * mm), (0 * mm, 0 * mm)]), 1 * mm, cut=True)
+            self.port("top", self.base.top)
+
+    class Peg(Part):
+        def build(self):
+            self.body = Box(2 * mm, 2 * mm, 5 * mm)
+
+    class Kit(Assembly):
+        def build(self):
+            self.plate = Plate()
+            self.pegs = Peg().on(self.plate.top).at_each([xyz(x=12 * mm, y=-5 * mm), xyz(x=-8 * mm, y=3 * mm)])
+
+    result = build(Kit())
+    assert result.ok, str(result)
+    floors = [centroid(f) for f in faces_of(result.built.children["plate"].body.shape)
+              if abs(centroid(f)[2] - 1.0) < 1e-6]
+    assert sorted((round(c[0], 6), round(c[1], 6)) for c in floors) == [(0.0, 0.0), (12.0, 5.0)]
+    at = [[round(v, 6) for v in result.built.children[f"pegs[{i}]"].to_world((0, 0, 0))] for i in range(2)]
+    assert at == [[12.0, -5.0, 4.0], [-8.0, 3.0, 4.0]]
+
+
+def test_an_xyz_pose_takes_no_on_offset_and_a_bad_pose_names_xyz():
+    with pytest.raises(ModelError, match="an xyz pose is a point in the part's own axes") as info:
+        Box(1 * mm, 1 * mm, 1 * mm).on(Box(1 * mm, 1 * mm, 1 * mm).top, offset=(5 * mm, 0 * mm)).at_each(
+            [xyz(x=0 * mm, y=0 * mm)])
+    assert info.value.code == "bad-feature-args"
+    with pytest.raises(ModelError, match=r"must be \(u, v\), \(u, v, n\), Pose\(u, v, n, turn\) or xyz\(\.\.\.\)"):
+        Sketch.rect(1 * mm, 1 * mm).at_each([5 * mm])
+
+
+def test_an_xyz_pose_off_its_face_is_a_bad_point_at_its_line():
+    class Off(Part):
+        def build(self):
+            self.base = Box(40 * mm, 20 * mm, 2 * mm)
+            self.lugs = Box(2 * mm, 2 * mm, 3 * mm).on(self.base.top).at_each(
+                [xyz(x=0 * mm, y=0 * mm), xyz(x=5 * mm, y=0 * mm, z=4 * mm)])
+
+    [e] = errors(build(Off()))
+    assert e.code == "bad-point" and "is 2mm off off.base.top's plane" in e.message
+
+
+def test_xyz_poses_alone_are_on_the_owners_origin_plane():
+    class Loose(Part):
+        def build(self):
+            self.base = Box(40 * mm, 20 * mm, 2 * mm)
+            self.lugs = Box(2 * mm, 2 * mm, 3 * mm).at_each([xyz(x=4 * mm, y=0 * mm, z=5 * mm)])
+
+    [e] = errors(build(Loose()))
+    assert "is 5mm off loose.origin's plane" in e.message, e.message

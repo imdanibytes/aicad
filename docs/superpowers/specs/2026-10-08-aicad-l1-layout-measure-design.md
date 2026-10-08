@@ -77,7 +77,7 @@ print(levels.explain())                                        # a table: name, 
 
 ## 3. Part-frame points: `xyz(x=, y=, z=)`
 
-Wherever a face offset `(u, v)` is taken (`Holes(at=[...])`, `.on(face, offset=)`, a sketch's placement), `xyz(...)` gives a point in the part's own coordinates instead:
+Wherever a face offset `(u, v)` is taken (`Holes(at=[...])`, `.on(face, offset=)`, a sketch's placement, each pose of `.at_each()` after an `.on()` with no offset), `xyz(...)` gives a point in the part's own coordinates instead:
 - **The point** is projected onto the face along the face's normal. A coordinate may be left out only when it lies along the face's normal (`xyz(x=6.2*mm, y=-11.55*mm)` on a top face). Leaving out an in-plane coordinate is refused, naming the face's axes.
 - **Off the face.** A point given off the face's plane by more than 0.01mm along the normal is refused too, with how far off it is.
 - **Inspection** shows the resolved (u, v) as well, so the agent learns the frame without converting.

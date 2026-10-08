@@ -40,7 +40,8 @@ class Placement:
     `DatumRef`, an `Origin`; None for the owner's origin), `offset` (u, v)
     and `lift` in mm, `turn` in degrees, and the user's line (`source`).
     A pattern has `poses` (from `.at_each()`) or `targets` (from
-    `.on(pattern)`: one frame ref per instance), never both. `point` is an
+    `.on(pattern)`: one frame ref per instance), never both; a pose may be
+    an `xyz`, which places its instance as `point` does. `point` is an
     `xyz` given as the offset (L1): a point in the owner's own axes,
     resolved to (u, v) on `ref`'s frame at evaluation and added to `offset`
     (which is then (0, 0), plus any pose's)."""
@@ -74,6 +75,9 @@ class Placement:
         if self.poses is not None:
             out = []
             for i, pose in enumerate(self.poses):
+                if isinstance(pose, PartPoint):  # L1: resolved on the ref's frame, as `.on(offset=xyz(...))` is
+                    out.append((i, dataclasses.replace(self, point=pose, poses=None)))
+                    continue
                 u, v, n, turn = pose.mm()
                 out.append((i, dataclasses.replace(
                     self, offset=(self.offset[0] + u, self.offset[1] + v), lift=self.lift + n, turn=self.turn + turn,
@@ -137,6 +141,20 @@ def pattern_targets(ref: object, source: str | None = None, what: str = "on") ->
                 return tuple(dataclasses.replace(ref, index=i, whole=ref) for i in range(n))
             return tuple(dataclasses.replace(ref, index=i) for i in range(n))
     return None
+
+
+def point_poses_alone(base: Placement | None, poses: tuple, source: str | None) -> None:
+    """An `xyz` pose is a point in the owner's own axes, so the placement it follows gives a frame (and any lift
+    and turn), never an offset or a point of its own: that is `bad-feature-args`."""
+    i, point = next(((i, p) for i, p in enumerate(poses) if isinstance(p, PartPoint)), (None, None))
+    if point is None or base is None or (base.point is None and base.offset == (0.0, 0.0)):
+        return
+    given = base.point if base.point is not None else f"({base.offset[0]:g}, {base.offset[1]:g})mm"
+    raise ModelError(
+        f"at_each() pose {i} {point}: an xyz pose is a point in the part's own axes, so the placement before it "
+        f"takes no offset (it has {given}); give the face alone, as .on(face).at_each([xyz(...), ...])",
+        code="bad-feature-args", source=source,
+    )
 
 
 def _offset(offset: object, source: str | None) -> tuple[float, float]:
@@ -207,7 +225,8 @@ class Placeable:
 
     def at_each(self, poses: list) -> Self:
         """One instance per pose (spec §3.5): `(u, v)`, `(u, v, n)` or
-        `Pose(u, v, n, turn)`, relative to the placement so far (after
+        `Pose(u, v, n, turn)`, or an `xyz` point in the owner's own axes
+        (L1: resolved as `.on(face, offset=xyz(...))` is), relative to the placement so far (after
         `.on(ref)`, in `ref`'s frame from the `.on()` point; alone, in the
         owner's origin frame). It makes this a pattern, indexed in list
         order from 0."""
@@ -223,6 +242,7 @@ class Placeable:
                 "it (use .on(one frame).at_each(poses))",
                 code="bad-feature-args", source=source,
             )
+        point_poses_alone(current, got, source)
         base = current if current is not None else Placement(None, source=source)
         return self._set_placement(dataclasses.replace(base, poses=got), again=True)
 

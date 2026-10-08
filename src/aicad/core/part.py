@@ -16,7 +16,7 @@ from aicad.core.graph import (
     ModelError, Node, Ref, _made, note_made, reserved_name_error,
 )
 from aicad.core.pattern import PatternMixin, Pose, poses as _poses
-from aicad.core.placement import Placement, _offset, pattern_targets
+from aicad.core.placement import Placement, _offset, pattern_targets, point_poses_alone
 from aicad.core.units import Angle, Length, Quantity, deg, mm, require, to_mm, value_text
 from aicad.core.xyz import PATTERN, PartPoint, PointError
 from aicad.diagnostics import ADVISORY, ALLOWABLE, SCOPABLE, STOPPING, WARNING, Diagnostic
@@ -535,12 +535,13 @@ class Part(Node):
 
     def at_each(self, poses: list) -> "PartPattern":
         """A pattern of this part (spec §3.5): one instance per pose, `(u,
-        v)`, `(u, v, n)` or `Pose(u, v, n, turn)`, in the owner's origin
+        v)`, `(u, v, n)`, `Pose(u, v, n, turn)` or an `xyz` in the owner's axes, in the owner's origin
         frame, or after `.on(ref)` in `ref`'s frame from the `.on()` point.
         Assigning it (`self.posts = Post().at_each(poses)`) adds instances
         `posts[0]` ... `posts[n-1]`, copies of this part (its prototype)."""
         source = caller_source()
         got = tuple(_poses(poses, "at_each", source))
+        point_poses_alone(self.__dict__.get("_placement"), got, source)
         base = self.__dict__.get("_placement") or Placement(None, source=source)
         return self._pattern_of(dataclasses.replace(base, poses=got, source=source), ".at_each()")
 

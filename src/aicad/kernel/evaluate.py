@@ -705,7 +705,8 @@ def placement_frame(
                                  code="timeline-order", source=owner._source)
     offset = placement.offset
     if placement.point is not None:  # L1: xyz, projected onto this frame
-        u, v = uv_of(placement.point, base, str(placement.ref), owner.path, owner)
+        face = str(placement.ref) if placement.ref is not None else str(owner.owner.origin)  # alone: at_each(xyz)
+        u, v = uv_of(placement.point, base, face, owner.path, owner)
         offset = (offset[0] + u, offset[1] + v)
     return base.placed(offset, placement.lift, placement.turn)
 
@@ -1698,7 +1699,8 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
             target = WORLD if placement.ref is None else _frame_in(built, placement.ref, what)
             offset = placement.offset
             if placement.point is not None:  # L1: xyz in the assembly's axes
-                u, v = uv_of(placement.point, target, str(placement.ref), what.path)
+                face = str(placement.ref) if placement.ref is not None else str(part.origin)
+                u, v = uv_of(placement.point, target, face, what.path)
                 offset = (offset[0] + u, offset[1] + v)
             target = target.placed(offset, placement.lift, placement.turn)
             built.children[what.name] = built.children[what.name].moved(placement_transform(target))

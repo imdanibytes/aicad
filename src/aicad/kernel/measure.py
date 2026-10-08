@@ -40,8 +40,9 @@ screw stack from the placed holes (`kernel.hole_checks`).
 Failures say where (L1): a `gap` end may be a datum or frame port, or a datum of the checking part (its infinite
 plane: `plane_distance`, `frame_separation`), and a failing gap names its nearest points and the face each lies on
 (`face_at`, which `aicad measure`'s `distance()` names them with too); a failing `no_interference` gives the overlap's
-box and centre in the checking part's frame and the faces of each part that bound it, and puts a world point on each
-of those faces in `CheckResult.marks` for `render --highlight diagnostics`. A failed result's location is also given
+box and centre in the checking part's frame (each piece's, largest first, when it is in pieces) and the faces of
+each part that bound it, and puts a world point on each of those faces in `CheckResult.marks` for `render
+--highlight diagnostics`. A failed result's location is also given
 in the checking part's frame (`CheckResult.local_location`) for the text form.
 
 All lengths are in mm; `location` and `marks` are world points, and the points a message names are in the checking
@@ -269,24 +270,18 @@ def _units(built: Built) -> list[Built]:
 
 
 def _result(node: Built, decl: Declaration, status: str, message: str, measured=None, expected=None, *,
-            code: str | None = None, location=None, marks=()) -> CheckResult:
+            code: str | None = None, location=None, marks=(), said: bool = False) -> CheckResult:
+    """A check's result. `said`: the message already says where (a gap's nearest points), so the text form adds
+    no location line (`local_location` is left unset)."""
     ports = tuple(p for p in (decl.a, decl.b) if isinstance(p, Port)) if isinstance(decl, Gap) else ()
     return CheckResult(decl.label, node.part.path, status, message, measured, expected, decl.source,
                        code=code, location=location, ports=ports, marks=tuple(marks),
-                       local_location=None if location is None else _local(node, location))
-
-
-def _local(node: Built, point) -> tuple[float, float, float]:
-    """A world point in `node`'s own frame."""
-    p = gp_Pnt(*(float(c) for c in point))
-    if node.placement is not None:
-        p = p.Transformed(node.placement.Inverted())
-    return (p.X(), p.Y(), p.Z())
+                       local_location=None if location is None or said else node.to_local(location))
 
 
 def _local_text(node: Built, point) -> str:
     """`(x, y, z)mm`: a world point in `node`'s own frame, rounded to 0.01mm (L1: what a failure names)."""
-    return point_text(_local(node, point))
+    return point_text(node.to_local(point))
 
 
 def _placed_bodies(node: Built):
@@ -469,8 +464,9 @@ _FACES_SHOWN = 4  # an overlap names at most this many faces of each part, then 
 
 def _bounding(op, unit: Built, result) -> tuple[list[str], list[tuple]]:
     """The faces of `unit`'s placed bodies that bound the overlap `result` of `op` (a `BRepAlgoAPI_Common`): each
-    one the boolean split into a face of the result (`Modified`) or kept whole, named by its tags; and a world
-    point on each (its image's centroid), for `render --highlight diagnostics`."""
+    one the boolean split into faces of the result (`Modified`) or kept whole, named by its tags; and a world
+    point on each of its images (its centroid: every piece of an overlap in pieces), for `render --highlight
+    diagnostics`."""
     kept = ShapeMap()
     TopExp.MapShapes_s(result, TopAbs_FACE, kept)
     names, marks = [], []
@@ -480,8 +476,11 @@ def _bounding(op, unit: Built, result) -> tuple[list[str], list[tuple]]:
             if images or kept.Contains(face):
                 if name not in names:
                     names.append(name)
-                marks.append(centroid(images[0] if images else face))
+                marks += [centroid(image) for image in images or [face]]
     return names, marks
+
+
+_PIECES_SHOWN = 3  # an overlap in pieces names at most this many, largest first, then "and N more pieces"
 
 
 def _faces_text(names: list[str]) -> str:
@@ -489,9 +488,17 @@ def _faces_text(names: list[str]) -> str:
     return shown + (f" and {len(names) - _FACES_SHOWN} more" if len(names) > _FACES_SHOWN else "")
 
 
+def _box_text(node: Built, shape) -> str:
+    """`x 2..5, y -2..5, z 4..10mm`: `shape`'s tight box in `node`'s frame, to 0.01mm."""
+    b = _tight_bounds(_in_frame_of(node, shape))
+    return ", ".join(f"{axis} {coord_text(b[i])}..{coord_text(b[i + 3])}" for i, axis in enumerate("xyz")) + "mm"
+
+
 def _overlap(node: Built, x: Built, y: Built, sx, sy) -> tuple[float, tuple | None, str, tuple]:
-    """`(volume, world centroid, where, marks)` of the overlap of units `x` and `y` (their shapes `sx`, `sy`):
-    `where` its box and centre in `node`'s frame and the faces of each that bound it (L1 spec §4)."""
+    """`(volume, world point, where, marks)` of the overlap of units `x` and `y` (their shapes `sx`, `sy`): `where`
+    its box and centre in `node`'s frame and the faces of each that bound it (L1 spec §4). An overlap in several
+    pieces (separate solids) names each piece's volume, box and centre, largest first, and its point is the
+    largest piece's centre: one box round them all would span clear space, its centre perhaps in none."""
     op = BRepAlgoAPI_Common(sx, sy)
     if not op.IsDone():
         raise _KernelFailure("boolean common did not finish")
@@ -500,15 +507,35 @@ def _overlap(node: Built, x: Built, y: Built, sx, sy) -> tuple[float, tuple | No
     v = max(props.Mass(), 0.0)
     if v <= _EPS:
         return 0.0, None, "", ()
-    c = props.CentreOfMass()
-    centre = (c.X(), c.Y(), c.Z())
-    b = _tight_bounds(_in_frame_of(node, shape))
-    box = ", ".join(f"{axis} {coord_text(b[i])}..{coord_text(b[i + 3])}" for i, axis in enumerate("xyz"))
+    pieces = []
+    for solid in solids_of(shape):
+        p = volume_props(solid)
+        if p.Mass() > _EPS:
+            c = p.CentreOfMass()
+            pieces.append((p.Mass(), (c.X(), c.Y(), c.Z()), solid))
+    pieces.sort(key=lambda piece: -piece[0])
+    if len(pieces) > 1:
+        shown = [f"{_volume(pv)} in {_box_text(node, solid)} (centre {_local_text(node, pc)})"
+                 for pv, pc, solid in pieces[:_PIECES_SHOWN]]
+        rest = len(pieces) - _PIECES_SHOWN
+        more = f", and {rest} more piece{'' if rest == 1 else 's'}" if rest > 0 else ""
+        point = pieces[0][1]
+        box = f"in {len(pieces)} pieces: {', and '.join(shown)}{more}"
+    else:
+        c = props.CentreOfMass()
+        point = (c.X(), c.Y(), c.Z())
+        box = f"in {_box_text(node, shape)} (centre {_local_text(node, point)})"
     names_x, marks_x = _bounding(op, x, shape)
     names_y, marks_y = _bounding(op, y, shape)
-    where = (f" in {box}mm (centre {_local_text(node, centre)}), bounded by {_faces_text(names_x)} and "
+    where = (f" {box}, bounded by {_unit_name(node, x)}: {_faces_text(names_x)}; {_unit_name(node, y)}: "
              f"{_faces_text(names_y)}")
-    return v, centre, where, tuple(marks_x + marks_y)
+    return v, point, where, tuple(marks_x + marks_y)
+
+
+def _unit_name(node: Built, unit: Built) -> str:
+    """A unit as an overlap's face lists head it: its path below `node` (`a`, `pegs[2]`), else its full path."""
+    path = unit.part.path
+    return path.removeprefix(f"{node.part.path}.") if path.startswith(f"{node.part.path}.") else path
 
 
 def _solutions(a, b) -> tuple[float, list[tuple[tuple, tuple]]]:
@@ -777,7 +804,8 @@ def _gap(node: Built, decl: Gap) -> CheckResult:
             where_a, where_b = face_at(p, *a, na), face_at(q, *b, nb)
     except FramesMeet:
         return _result(node, decl, FAIL, f"{decl.label}: {decl.a} and {decl.b} are not parallel planes: they meet, "
-                       "so there is no gap between them", code="not-measurable")
+                       "so there is no gap between them; gap() to a plane needs a parallel plane or a face: measure "
+                       "angle(a, b), or gap two faces", code="not-measurable")
     value = 0.0 if value <= _EPS else value
     location = tuple((i + j) / 2 for i, j in zip(p, q))
     measured = value * mm
@@ -792,7 +820,7 @@ def _gap(node: Built, decl: Gap) -> CheckResult:
         joint = ", and" if where_a.startswith("the ") and " and " in where_a else " and"  # after an edge's own "and"
         where = f"nearest points {_local_text(node, p)} on {where_a}{joint} {_local_text(node, q)} on {where_b}"
         return _result(node, decl, FAIL, f"{decl.label} is {measured}, {'; '.join(problems)}; {where}", measured,
-                       expected, location=location)
+                       expected, location=location, said=True)
     return _result(node, decl, PASS, f"{decl.label} is {measured}", measured, expected, location=location)
 
 

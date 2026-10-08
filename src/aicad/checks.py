@@ -450,8 +450,10 @@ def gap(a: "Port | Ref", b: "Port | Ref", *, at_least: Quantity | None = None, a
     `at_least` and at most `at_most` (give one or both). Each end is a face
     port of a direct child (`self.wheel.flange`, forwarded ports too), a
     datum or frame port (its infinite plane: the distance from the other
-    end's nearest point, along its normal; between two parallel planes,
-    their separation), or a face or datum of the checking part itself
+    end's nearest point, along its normal, on either side: it has no sign,
+    so a face 1mm above the plane and one 1mm below both read 1mm; between
+    two parallel planes, their separation), or a face or datum of the
+    checking part itself
     (`self.base.top`); a child's face named other than through a port is
     `encapsulation`. Touching faces are 0mm apart. A failure names the
     nearest points (in the checking part's frame) and the face each lies

@@ -125,6 +125,13 @@ class Built:
         p = gp_Pnt(*point).Transformed(self.placement)
         return (p.X(), p.Y(), p.Z())
 
+    def to_local(self, point) -> tuple[float, float, float]:
+        """A world point in this part's own frame (the inverse of `to_world`)."""
+        if self.placement is None:
+            return tuple(float(c) for c in point)
+        p = gp_Pnt(*(float(c) for c in point)).Transformed(self.placement.Inverted())
+        return (p.X(), p.Y(), p.Z())
+
     def owner_of(self, ref: Ref) -> "Built":
         built = self._find_owner(ref)
         if built is None:

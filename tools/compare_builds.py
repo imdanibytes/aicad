@@ -9,13 +9,22 @@ showing a performance change changes no verdict:
 `dump` builds every `parts/*.py` of each ROOT given (a project: a directory
 holding project.toml), by default the corpus of the 2026-10-08 performance
 review, each in a fresh in-memory cache, with the aicad it imports (the
-base's, under `PYTHONPATH`); the part files are always this checkout's.
+base's, under `PYTHONPATH`); the part files are always this checkout's. It
+builds from a copy of each root in a temporary directory: some corpus projects
+live inside the aicad package (`src/aicad/skills/*/example`), and aicad treats
+files under its own package as library code, not user code, so built in place
+they would be judged differently by this checkout's aicad than by the base's
+(a different directory). Records are keyed by the part file's path relative to
+the repo (absolute for a root outside it).
 `compare` prints a row per part file with both times and exits 1 when any
 differs: geometry, or a check or diagnostic (numbers within `--tol`,
 relative above 1; text exactly; `--ignore-location` leaves locations out)."""
 import argparse
 import json
+import math
+import shutil
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -33,6 +42,14 @@ def roots(given: list[str]) -> list[Path]:
     return sorted(p for pattern in CORPUS for p in REPO.glob(pattern) if (p / "project.toml").is_file())
 
 
+def _key(file: Path) -> str:
+    """The part file's path relative to the repo, or absolute outside it."""
+    try:
+        return file.relative_to(REPO).as_posix()
+    except ValueError:
+        return file.as_posix()
+
+
 def dump(out: str, given: list[str]) -> None:
     from aicad.worker import quiet_fatal_signals
 
@@ -44,25 +61,33 @@ def dump(out: str, given: list[str]) -> None:
 
     builds = {}
     for root in roots(given):
-        for file in sorted((root / "parts").glob("*.py")):
-            start = time.perf_counter()
-            result = build_file(str(file.relative_to(root)), root=root, cache=BuildCache(None))
-            seconds = time.perf_counter() - start
-            data = result.to_dict()
-            builds[file.relative_to(REPO).as_posix()] = {
-                "seconds": round(seconds, 3), "ok": data["ok"],
-                "geometry": fingerprint(result.built) if result.built is not None else None,
-                "checks": [{k: c.get(k) for k in CHECK_KEYS} for c in data["checks"]],
-                "diagnostics": [{k: d.get(k) for k in DIAGNOSTIC_KEYS} for d in data["diagnostics"]],
-            }
-            print(f"{seconds:7.2f}s  {file.relative_to(REPO)}", file=sys.stderr)
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = Path(tmp) / root.name
+            shutil.copytree(root, copy, ignore=shutil.ignore_patterns(".aicad", "out", "__pycache__"))
+            for file in sorted((root / "parts").glob("*.py")):
+                start = time.perf_counter()
+                result = build_file(str(file.relative_to(root)), root=copy, cache=BuildCache(None))
+                seconds = time.perf_counter() - start
+                data = result.to_dict()
+                key = _key(file)
+                builds[key] = {
+                    "seconds": round(seconds, 3), "ok": data["ok"],
+                    "geometry": fingerprint(result.built) if result.built is not None else None,
+                    "checks": [{k: c.get(k) for k in CHECK_KEYS} for c in data["checks"]],
+                    "diagnostics": [{k: d.get(k) for k in DIAGNOSTIC_KEYS} for d in data["diagnostics"]],
+                }
+                print(f"{seconds:7.2f}s  {key}", file=sys.stderr)
     Path(out).write_text(json.dumps({"aicad": aicad.__file__, "builds": builds}, indent=1, sort_keys=True))
     print(f"aicad from {aicad.__file__}", file=sys.stderr)
 
 
 def close(a, b, tol: float) -> bool:
-    """`a == b`, but numbers within `tol` (relative, above 1)."""
+    """`a == b`, but numbers within `tol` (relative, above 1); NaN equals NaN."""
+    if a == b:
+        return True
     if isinstance(a, (int, float)) and isinstance(b, (int, float)) and not isinstance(a, bool):
+        if math.isnan(a) and math.isnan(b):
+            return True
         return abs(a - b) <= tol * max(1.0, abs(a), abs(b))
     if isinstance(a, list) and isinstance(b, list):
         return len(a) == len(b) and all(close(x, y, tol) for x, y in zip(a, b))
@@ -79,6 +104,8 @@ def differences(base: dict, new: dict, tol: float, ignore_location: bool) -> dic
             out[name] = ["missing from one run"]
             continue
         problems = []
+        if x["ok"] != y["ok"]:
+            problems.append("ok differs")
         if x["geometry"] != y["geometry"]:
             problems.append("geometry differs")
         for kind in ("checks", "diagnostics"):

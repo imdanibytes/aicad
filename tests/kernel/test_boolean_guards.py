@@ -13,7 +13,9 @@
 - the constants and the "not done" checks are pinned.
 """
 import pytest
+from OCP.BOPAlgo import BOPAlgo_GlueEnum
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
+from OCP.collections import List_TopoDS_Shape
 
 from aicad import Box, Extrude, Part, Sketch, mm
 from aicad.kernel import evaluate as evaluate_module
@@ -359,3 +361,29 @@ def test_the_guard_volumes_read_tool_sized_freeform_shapes_well_within_the_noise
             assert 0.05 * s ** 3 < exact_volume(part) < 0.95 * s ** 3
             worst = max(worst, abs(ops._guard_volume(part) - exact_volume(part)) / s ** 3)
     assert worst < 0.1 * ops.TOOL_NOISE
+
+
+def test_a_glued_common_reads_zero_where_shapes_cross():
+    """OCCT-041, why the guard never reads its defect boolean glued.
+
+    `BOPAlgo_GlueShift` is ~6x faster (a gear ring's cut: 3.6s to 0.6s) and
+    assumes the shapes meet only by coincidence. Where a result's faces cross
+    the tool's, as a cut that returned the plate unchanged under a through tool
+    does, glued `Common(result, tool)` reads 0 and reports success, where the
+    4000mm3 left inside the tool is the defect the guard exists to see. If this
+    fails (an OCCT upgrade), re-run `tools/probe_guard_glue.py` (seed 20261008:
+    436 of 1354 injected defects read 0) before considering glue again."""
+    plate = box("plate", 100, 100, 10)
+    tool = box("tool", 20, 20, 30, at=(40, 40, -10))
+    arguments, tools = List_TopoDS_Shape(), List_TopoDS_Shape()
+    arguments.Append(plate.shape)  # the unchanged plate, as a cut's "result"
+    tools.Append(tool.shape)
+    glued = BRepAlgoAPI_Common()
+    glued.SetArguments(arguments)
+    glued.SetTools(tools)
+    glued.SetGlue(BOPAlgo_GlueEnum.BOPAlgo_GlueShift)
+    glued.Build()
+
+    assert glued.IsDone()
+    assert ops._guard_volume(glued.Shape()) == 0
+    assert ops._guard_volume(BRepAlgoAPI_Common(plate.shape, tool.shape).Shape()) == pytest.approx(4000)

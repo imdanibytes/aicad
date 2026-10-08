@@ -546,6 +546,18 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Found:** slat bed practice article, 2026-10-03.
 - **Upstream:** no.
 
+### OCCT-041: a glued boolean reads 0 where the shapes cross
+
+- **Operation / API:** `BRepAlgoAPI_Common` and `BRepAlgoAPI_Cut` with `SetGlue(BOPAlgo_GlueEnum.BOPAlgo_GlueShift)`, as the boolean guard's defect reading (`Common(after, tool)` for a cut, `Cut(tool, after)` for a fuse) would use it.
+- **Class:** wrong geometry (silent). The glued boolean reports done and returns an empty result, where the unglued one returns the overlap.
+- **Symptom:** glued `Common(plate, tool)` of a 100x100x10 plate and a 20x20x30 tool through it reads 0mm³; unglued reads 4000mm³. The guard would pass a "cut" that returned the plate unchanged (4000mm³ left inside the tool) and one that stopped 1mm short (400mm³). Glue is exact when the defect's faces lie on or strictly inside the tool's; it reads 0 when they cross.
+- **Trigger:** `tests/kernel/test_boolean_guards.py::test_a_glued_common_reads_zero_where_shapes_cross`, and `tools/probe_guard_glue.py --seed 20261008` (OCCT 8.0.1): 1543 injected defects over 16 families, 1354 real defects, glue read 0 for 436 of them. Missed: a cut that returned the body unchanged (99 of 99), stopped short (99 of 99), applied one tool of two (100 of 100), a result cut by a slightly shifted or tilted tool (95 of 95), a fuse notch straddling the tool's wall (5 of 61) and a perturbed fuse (38 of 96). Never missed: islands, slabs, slivers, membranes, body faces and voids, where the defect's faces lie on or inside the tool's.
+- **Cause:** glue assumes the shapes meet only by coincidence (same faces, or none), which OCCT documents as its precondition; where faces cross, the intersection it skips is the one that matters.
+- **aicad's handling:** glue is never used. The guard's defect boolean stays unglued (`ops._require_sound`), and the ~6x speed (3.6s to 0.6s on a gear ring's cut) is foregone. A glued path (ed94d62, off by default, with an audit file) was built to adopt glue if it never misread a defect, and reverted when the probe showed it does.
+- **Status:** open (nothing in aicad is exposed; this entry is the reason not to try glue again).
+- **Found:** performance review round 2 (2026-10-08), the commit of this change.
+- **Upstream:** not a defect (documented precondition); note only.
+
 ## H. Curves
 
 ### OCCT-040: `GeomAPI_Interpolate::Load(..., Scale=True)` rescales unit end tangents unevenly
@@ -612,3 +624,4 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-038 | Cut with a coincident face leaves slivers | misleading error | open |
 | OCCT-039 | `Common` does not finish on coincident faces | misleading error | open |
 | OCCT-040 | `GeomAPI_Interpolate` `Scale=True` rescales end tangents unevenly | wrong geometry (silent) | handled |
+| OCCT-041 | Glued boolean reads 0 where shapes cross | wrong geometry (silent) | open |

@@ -71,7 +71,8 @@ _LINES = (
     "  in an assembly's checks(), the holes of two direct children (or of a pattern's instance, self.lids[0].screws):",
     "    yield screw_fits(M3_FLAT, 8*mm, through=self.lid.screws, into=self.case.inserts)  coaxial within 0.2mm as "
     "placed; engages at least the insert's length - 1mm (a pilot 2·d, a tapped hole 1·d); does not bottom out; a "
-    "failure names the stock length that fits",
+    "failure names the stock length that fits, or, when none does, the nearest stock lengths and what each lacks "
+    "or exceeds",
     "      the length is a socket head's under its head (ISO 4762), a flat head's overall (ISO 10642)",
     "    yield no_interference(self.pin, self.hub, allow=8*mm3)  an intended overlap (a machined press fit modelled "
     "with its interference) passes up to that volume; the overlap is always reported",

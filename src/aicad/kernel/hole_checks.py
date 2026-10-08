@@ -19,7 +19,8 @@ from aicad.checks import FAIL, PASS
 from aicad.core.graph import EncapsulationError, ModelError
 from aicad.core.units import Bound, mm
 from aicad.core.xyz import PartPoint
-from aicad.hole.checks import bearing_depth, fitting_length, min_engagement, size_name
+from aicad.hole.checks import (STOCK_MM, bearing_depth, fitting_length, min_engagement, nearest_lengths,
+                               size_name)
 from aicad.kernel.evaluate import Built, drilled_frames
 from aicad.kernel.frames import Frame
 from aicad.kernel.holes import Outline, hole_outline
@@ -483,7 +484,7 @@ def measure_screw_fits(node: Built, decl, profile) -> Outcome:
                                  f"{ta.name(through)}, along the screw: a screw passes through= first, then into= "
                                  f"(place {i_built.part.path} beyond {t_built.part.path})", None, None, ip)
         grip, widest = along - bear, max(widest, off)
-        grips.append(grip)
+        grips.append((grip, ia.name(into)))
         engaged = length - grip
         margin = min(engaged - lo, (hi - engaged) if hi is not None else math.inf)
         if worst is None or margin < worst[0]:
@@ -493,8 +494,8 @@ def measure_screw_fits(node: Built, decl, profile) -> Outcome:
     if margin >= -1e-6:
         return Outcome(PASS, f"{size}x{length:g} engages {engaged:.1f}mm in {hole_text} (needs {lo:g}mm), coaxial "
                              f"within {widest:.2f}mm", measured, expected, where)
-    fits = _fitting(decl.screw, size, min(grips), max(grips), lo, hi, hole_text)
-    uneven = max(grips) - min(grips) > 1e-6
+    fits = _fitting(decl.screw, size, min(grips), max(grips), lo, hi, hole_text, kind)
+    uneven = max(grips)[0] - min(grips)[0] > 1e-6
     worst_pair = f" (worst: {pair})" if uneven else ""
     if engaged < lo - 1e-6:
         message = f"{size}x{length:g} engages only {engaged:.1f}mm < {lo:g}mm ({why}){fits}{worst_pair}"
@@ -504,9 +505,13 @@ def measure_screw_fits(node: Built, decl, profile) -> Outcome:
     return Outcome(FAIL, message, measured, expected, where)
 
 
-def _fitting(screw, size: str, low: float, high: float, lo: float, hi: float | None, hole_text: str) -> str:
+def _fitting(screw, size: str, shallowest: tuple, deepest: tuple, lo: float, hi: float | None, hole_text: str,
+             kind: str) -> str:
     """What a failure suggests: the shortest stock length that engages `lo` to `hi` past every pair's grip (the
-    pairs' grips span `low` to `high`), else the range of lengths that would, else why no one length does."""
+    pairs' grips span `shallowest` to `deepest`, each `(grip, into hole's name)`), else, for a metric screw, the
+    nearest stock lengths either side and what each lacks or exceeds, else the range of lengths that would, else
+    why no one length does."""
+    (low, low_hole), (high, _) = shallowest, deepest
     room = None if hi is None else hi - (high - low)
     if room is not None and room < lo - 1e-9:
         return (f"; no one length fits every pair, since their grips differ by {high - low:.1f}mm, more than the "
@@ -515,7 +520,21 @@ def _fitting(screw, size: str, low: float, high: float, lo: float, hi: float | N
     if best is not None:
         reach = f"{best - high:.1f}mm" if high - low <= 1e-6 else f"{best - high:.1f}mm to {best - low:.1f}mm"
         return f"; {size}x{best:g} engages {reach} in {hole_text}"
-    return f"; a length from {high + lo:.1f}mm" + (f" to {low + hi:.1f}mm" if hi is not None else "") + " fits"
+    fits = f"a length from {high + lo:.1f}mm" + (f" to {low + hi:.1f}mm" if hi is not None else "") + " fits"
+    short, long = nearest_lengths(low, high, lo, hi) if size.startswith("M") else (None, None)
+    if short is None and long is None:
+        return f"; {fits}"
+    said = []
+    if short is not None:
+        said.append(f"{size}x{short:g} engages {short - high:.1f}mm < {lo:g}mm")
+    if long is not None:
+        over = round(long - low - hi, 2) + 0.0
+        hole_name = "the pilot" if kind == "pilot" else f"the {kind} hole"
+        said.append(f"{size}x{long:g} bottoms out {over:g}mm in {low_hole} — deepen {hole_name} {over:g}mm or "
+                    "raise the post")
+    else:
+        said.append(f"the stock lengths stop at {size}x{STOCK_MM[-1]:g}: {fits}")
+    return "; no stock length fits: " + "; ".join(said)
 
 
 def _move(node: Built, tp: tuple, td: tuple, ip: tuple) -> tuple:

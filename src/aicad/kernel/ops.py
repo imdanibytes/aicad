@@ -747,7 +747,7 @@ def _reach_below(shape, frame: Frame) -> float:
 
 
 def extrude(feature: Hashable, sf: SketchFace, depth: float, *, index: int | None = None,
-            taper: float = 0.0, twist: float = 0.0) -> TaggedShape:
+            taper: float = 0.0, twist: float = 0.0, herringbone: bool = False) -> TaggedShape:
     """A prism of the sketch `sf` swept `depth` along its frame's +n (spec
     §3.4). Faces: `start` (the sketch's face), `end` (the far face) and
     `side[key]` for each sketch edge key (a circle's one side is plain
@@ -761,13 +761,14 @@ def extrude(feature: Hashable, sf: SketchFace, depth: float, *, index: int | Non
     `depth` is refused first (`_require_open`).
 
     With a `twist` (degrees; > 0 turns the section right-handed about n) it
-    is `sweeps.twisted_prism`: exact helicoid sides (G2a)."""
+    is `sweeps.twisted_prism`: exact helicoid sides (G2a); with `herringbone`
+    too, twisted over the first half and back over the second."""
     _require_positive(feature, depth=depth)
     if twist:
         from aicad.kernel import sweeps  # sweeps builds on this module
 
         with _instance_named(feature, index):
-            return sweeps.twisted_prism(feature, sf, depth, twist, index=index)
+            return sweeps.twisted_prism(feature, sf, depth, twist, index=index, herringbone=herringbone)
     if taper:
         from aicad.kernel import sweeps  # sweeps builds on this module
 

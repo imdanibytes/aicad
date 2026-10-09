@@ -801,6 +801,12 @@ def _placed_frames(
     return TaggedShape(new.shape, new.table, frames)
 
 
+def _end_turn(feature: Extrude) -> float:
+    """How far an extrude's `end` is turned from its sketch (degrees): its twist; 0 for a herringbone, whose
+    second half turns the section back."""
+    return 0.0 if feature.herringbone else feature.twist
+
+
 # Whether a pattern's instances are joined to the body in one boolean
 # (`_apply_extrude`); False applies them one at a time, the reference the
 # batching tests compare against.
@@ -855,8 +861,8 @@ def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict, rol
                 body = extrude_cut(body, sf, feature.depth, feature, index=index, taper=feature.taper)
                 continue
             new = _placed_frames(extrude(feature, sf, feature.depth, index=index, taper=feature.taper,
-                                         twist=feature.twist), feature, frame, feature.depth, "start", "end", index,
-                                 turn=feature.twist)
+                                         twist=feature.twist, herringbone=feature.herringbone), feature, frame,
+                                 feature.depth, "start", "end", index, turn=_end_turn(feature))
             _note_tool(feature, index, new.shape)
             record_roles(roles, new, feature)
             body = new if body is None else fuse(body, new, feature)
@@ -877,8 +883,8 @@ def _apply_batch(feature: Extrude, body: TaggedShape | None, datums: dict, roles
         return extrude_cut(body, [(_sketch_face(feature, f), i) for i, f in frames], feature.depth, feature,
                            taper=feature.taper)
     tools = [_placed_frames(extrude(feature, _sketch_face(feature, f), feature.depth, index=i, taper=feature.taper,
-                                    twist=feature.twist), feature, f, feature.depth, "start", "end", i,
-                            turn=feature.twist) for i, f in frames]
+                                    twist=feature.twist, herringbone=feature.herringbone), feature, f, feature.depth,
+                            "start", "end", i, turn=_end_turn(feature)) for i, f in frames]
     return _fuse_batch(feature, body, tools, roles)
 
 

@@ -15,9 +15,9 @@ from OCP.GeomAbs import (
 )
 from OCP.GProp import GProp_GProps
 from OCP.gp import gp_Pnt
-from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_OUT, TopAbs_REVERSED, TopAbs_SOLID, TopAbs_VERTEX
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_OUT, TopAbs_REVERSED, TopAbs_SHELL, TopAbs_SOLID, TopAbs_VERTEX
 from OCP.TopExp import TopExp
-from OCP.TopoDS import TopoDS, TopoDS_Edge, TopoDS_Face, TopoDS_Shape, TopoDS_Solid, TopoDS_Vertex
+from OCP.TopoDS import TopoDS, TopoDS_Edge, TopoDS_Face, TopoDS_Shape, TopoDS_Shell, TopoDS_Solid, TopoDS_Vertex
 
 from aicad.errors import AicadError
 
@@ -52,6 +52,10 @@ def vertices_of(shape: TopoDS_Shape) -> list[TopoDS_Vertex]:
 
 def solids_of(shape: TopoDS_Shape) -> list[TopoDS_Solid]:
     return _unique(shape, TopAbs_SOLID, TopoDS.Solid)
+
+
+def shells_of(shape: TopoDS_Shape) -> list[TopoDS_Shell]:
+    return _unique(shape, TopAbs_SHELL, TopoDS.Shell)
 
 
 def edges_of_keys(keys) -> list[TopoDS_Edge]:

@@ -30,7 +30,10 @@ from OCP.BOPAlgo import BOPAlgo_SelfIntersect
 from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Check
-from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace
+from OCP.BRepBuilderAPI import (
+    BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeSolid, BRepBuilderAPI_Sewing,
+    BRepBuilderAPI_Transform,
+)
 from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.BRepFill import BRepFill_TypeOfContact
 from OCP.BRepLib import BRepLib
@@ -41,14 +44,14 @@ from OCP.Geom import Geom_Plane
 from OCP.GeomAbs import GeomAbs_BSplineSurface, GeomAbs_Cylinder, GeomAbs_Line, GeomAbs_Plane
 from OCP.GeomLProp import GeomLProp_SLProps
 from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap
-from OCP.gp import gp_Ax1, gp_Dir, gp_Pln, gp_Pnt, gp_Trsf, gp_Vec
+from OCP.gp import gp_Ax1, gp_Ax2, gp_Dir, gp_Pln, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.ShapeFix import ShapeFix_Shape
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_FORWARD, TopAbs_REVERSED
 from OCP.TopExp import TopExp
 from OCP.TopoDS import TopoDS, TopoDS_Edge, TopoDS_Face, TopoDS_Iterator, TopoDS_Wire
 
 from aicad.kernel.faces import (
-    FaceKey, centroid, edges_of, faces_of, is_planar, is_valid, plane_normal, solids_of, volume,
+    FaceKey, centroid, edges_of, faces_of, is_planar, is_valid, plane_normal, shells_of, solids_of, volume,
 )
 from aicad.kernel.frames import cap_frame, face_frame  # noqa: F401  (cap_frame: sweeps' public name for it)
 from aicad.kernel.history import shapes_of
@@ -91,6 +94,11 @@ class _Names:
 
 def _faces(shapes) -> list:
     return [TopoDS.Face(s) for s in shapes_of(shapes) if s.ShapeType() == TopAbs_FACE]
+
+
+# A herringbone's halves are sewn at this tolerance (mm): the mirror makes their middle edges identical, so only
+# float rounding separates them (`_herringbone`).
+SEW_TOL = 1e-6
 
 
 # `BRepOffsetAPI_DraftAngle` leaves a face untouched (no image at all) for a
@@ -165,36 +173,103 @@ def tapered_prism(
 
 
 def twisted_prism(feature: Hashable, sf: SketchFace, depth: float, twist: float, *,
-                  index: int | None = None) -> TaggedShape:
+                  index: int | None = None, herringbone: bool = False) -> TaggedShape:
     """The sketch `sf` swept `depth` along its frame's n while turning uniformly by `twist` degrees about n
     through the frame's origin (right-handed for a positive twist): `BRepOffsetAPI_MakePipeShell` along a straight
     spine, its trihedron set by an auxiliary helix of lead depth·360/|twist| (`SetMode(aux, False,
     BRepFill_NoContact)`: CurvilinearEquivalence off, so each section is the spine's plane through the helix: exact
     and 100x faster than with it on, G2a planning). Faces from the builder's history, each named once: the swept
     face `start` (`FirstShape`), the far face `end` (`LastShape`), `side[key]` the one face `Generated` from each
-    keyed sketch edge (a circle's: `side`)."""
-    from aicad.kernel.helix import helix_wire, straight_wire  # helix builds on this module's neighbours
+    keyed sketch edge (a circle's: `side`).
 
-    head = f"extrude depth={depth:g}mm twist={twist:g}deg failed"
-    f = sf.frame
+    `herringbone`: the section turns `twist` over the first half of `depth` and back over the second
+    (`_herringbone`), so `end` is the section unturned and each `side[key]` is two faces, one per half."""
+    head = f"extrude depth={depth:g}mm twist={twist:g}deg{' herringbone' if herringbone else ''} failed"
     with _kernel_errors(feature, head):
-        op = BRepOffsetAPI_MakePipeShell(straight_wire(f.origin, f.n, depth))
-        op.SetMode(helix_wire(f.origin, f.n, f.u, 1.0, depth * 360.0 / abs(twist), 0.0, depth, right=twist > 0),
-                   False, BRepFill_TypeOfContact.BRepFill_NoContact)
-        op.Add(BRepTools.OuterWire_s(sf.face), False, False)
-        op.Build()
-        if not op.IsDone() or not op.MakeSolid():
-            raise KernelOpError(feature, f"{head}: the sweep did not close into a solid")
+        if herringbone:
+            return _herringbone(feature, sf, depth, twist, index, head)
+        op = _twist_sweep(feature, sf, depth, twist, head)
         shape = _shape_or_raise(op, feature, head, build=False)
         names = _Names(feature, head, "twisted extrude")
         names.name(op.FirstShape(), Tag(feature, "start", index=index))
         names.name(op.LastShape(), Tag(feature, "end", index=index))
-        for key, edge in sf.edges.items():
-            images = _faces(op.Generated(edge))
-            if len(images) != 1:
-                raise KernelOpError(feature, f"{head}: sketch edge {key!r} swept {len(images)} faces, expected 1")
-            names.name(images[0], Tag(feature, "side", key=key, index=index))
+        for key, face in _swept_sides(feature, op, sf, head):
+            names.name(face, Tag(feature, "side", key=key, index=index))
         return names.tagged(shape)
+
+
+def _twist_sweep(feature: Hashable, sf: SketchFace, depth: float, twist: float, head: str):
+    """`twisted_prism`'s built and closed `MakePipeShell`."""
+    from aicad.kernel.helix import helix_wire, straight_wire  # helix builds on this module's neighbours
+
+    f = sf.frame
+    op = BRepOffsetAPI_MakePipeShell(straight_wire(f.origin, f.n, depth))
+    # the auxiliary helix only sets each section's angle about n: any fixed radius does (1mm)
+    op.SetMode(helix_wire(f.origin, f.n, f.u, 1.0, depth * 360.0 / abs(twist), 0.0, depth, right=twist > 0),
+               False, BRepFill_TypeOfContact.BRepFill_NoContact)
+    op.Add(BRepTools.OuterWire_s(sf.face), False, False)
+    op.Build()
+    if not op.IsDone() or not op.MakeSolid():
+        raise KernelOpError(feature, f"{head}: the sweep did not close into a solid")
+    return op
+
+
+def _swept_sides(feature: Hashable, op, sf: SketchFace, head: str) -> list:
+    """`(key, face)`: the one face `op` `Generated` from each keyed sketch edge."""
+    out = []
+    for key, edge in sf.edges.items():
+        images = _faces(op.Generated(edge))
+        if len(images) != 1:
+            raise KernelOpError(feature, f"{head}: sketch edge {key!r} swept {len(images)} faces, expected 1")
+        out.append((key, images[0]))
+    return out
+
+
+def _herringbone(feature: Hashable, sf: SketchFace, depth: float, twist: float, index: int | None,
+                 head: str) -> TaggedShape:
+    """A herringbone: the lower half swept turning `twist` over depth/2 (`_twist_sweep`), the upper half its
+    mirror in the middle plane (a section at height z turned twist·z/(depth/2) lands at depth − z: the law turned
+    back), the two shells sewn along their middle edges, which the mirror makes identical, into one solid with no
+    middle face. Names: `start` the sweep's `FirstShape`, `end` its mirror, `side[key]` the `Generated` face and
+    its mirror. Not one sweep along a kinked auxiliary helix: OCCT approximates every face after the kink (degree
+    10, 12 spans: volumes 50x slower), nor a fuse of two sweeps (their ~160 coincident B-spline edges took 15s with
+    the guards); this takes 0.1s, every face exact (G2a Task 1, fix round 1)."""
+    f = sf.frame
+    half = depth / 2
+    op = _twist_sweep(feature, sf, half, twist, head)
+    lower = op.Shape()
+    mirror = gp_Trsf()
+    mirror.SetMirror(gp_Ax2(gp_Pnt(*f.point(dn=half)), gp_Dir(*f.n)))
+    mirrored = BRepBuilderAPI_Transform(lower, mirror, True)
+    upper = mirrored.Shape()
+    middle = (FaceKey(TopoDS.Face(op.LastShape())), FaceKey(TopoDS.Face(mirrored.ModifiedShape(op.LastShape()))))
+    sewing = BRepBuilderAPI_Sewing(SEW_TOL)
+    for face in faces_of(lower) + faces_of(upper):
+        if FaceKey(face) not in middle:
+            sewing.Add(face)
+    sewing.Perform()
+    shells = shells_of(sewing.SewedShape())
+    if len(shells) != 1 or sewing.NbFreeEdges() or sewing.NbMultipleEdges():
+        raise KernelOpError(feature, f"{head}: the halves did not sew into one closed shell")
+    solid = BRepBuilderAPI_MakeSolid(shells[0]).Solid()
+    expected = 2 * volume(lower)
+    if not is_valid(solid) or abs(volume(solid) - expected) > 1e-6 * expected:
+        raise KernelOpError(feature, f"{head}: the sewn halves are not one valid solid of twice the half's volume")
+
+    def sewn(face):
+        return sewing.Modified(face) if sewing.IsModified(face) else face
+
+    def both(face):
+        return sewn(face), sewn(mirrored.ModifiedShape(face))
+
+    names = _Names(feature, head, "herringbone")
+    start, end = both(op.FirstShape())
+    names.name(start, Tag(feature, "start", index=index))
+    names.name(end, Tag(feature, "end", index=index))
+    for key, face in _swept_sides(feature, op, sf, head):
+        for image in both(face):
+            names.name(image, Tag(feature, "side", key=key, index=index))
+    return names.tagged(solid)
 
 
 def _tapered_circle(feature: Hashable, sf: SketchFace, depth: float, taper: float, direction: int,

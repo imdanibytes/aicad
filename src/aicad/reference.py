@@ -41,8 +41,9 @@ DERIVED_METHODS = {"inner": "inner(ref)", "face": "between(a, b)", "below": "bel
 METHODS = {
     Extrude: ("taper > 0 narrows toward end; a taper that closes the section before depth is feature-failed; "
               "twist turns the section right-handed about n over depth (at most 360deg, an add, no taper): exact "
-              "helicoid sides, a helical gear's teeth; end's frame turns with it, so .on(x.end) continues the section "
-              "(a herringbone); "
+              "helicoid sides, a helical gear's teeth; end's frame turns with it, so .on(x.end) continues the section; "
+              "herringbone=True turns it by twist over the first half and back over the second, one solid with no "
+              "middle face (end unturned; each side[key] two faces, one per half); "
               "cut=True runs against its plane's n, into the face it sits on (from a datum: "
               "Datum.frame(at=(0*mm, -10*mm, 5*mm), normal=\"-y\") on a box's front cuts along +y, into the box); "
               "a sketch with no .on() lies on the part's origin (z=0, n +z) and cuts down; inspect says which way "

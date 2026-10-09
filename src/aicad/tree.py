@@ -120,7 +120,8 @@ def _feature(feature: Feature) -> dict:
 
 def feature_args(feature: Feature) -> dict:
     """The arguments that shape an M2b feature, as the tree records them
-    (additive, spec §4.3): an `Extrude`'s `taper` and `twist` when not zero; a
+    (additive, spec §4.3): an `Extrude`'s `taper` and `twist` when not zero
+    and `herringbone` when true; a
     `Revolve`'s `axis` (`"u"` or `"v"`), its `offset` when not zero, and
     its `angle`; a `Loft`'s `sections` (the count) and its effective `ruled`
     (a two-section loft is always built ruled, so it reads true); a `Split`'s
@@ -133,6 +134,8 @@ def feature_args(feature: Feature) -> dict:
         out = {"taper": _q(feature.taper, "deg")} if feature.taper else {}
         if feature.twist:
             out["twist"] = _q(feature.twist, "deg")
+        if feature.herringbone:
+            out["herringbone"] = True
         return _with_kit(out, feature.sketch)
     if isinstance(feature, Revolve):
         out = {"axis": feature.axis}

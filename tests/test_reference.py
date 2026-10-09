@@ -34,7 +34,7 @@ def test_help_features_lists_each_feature_with_its_roles_and_aliases(capsys):
     text = capsys.readouterr().out
     assert text == reference.features_text() + "\n"
     extrude = _block(text, "Extrude(")
-    assert extrude.splitlines()[0].strip() == "Extrude(sketch, depth=None, taper=0*deg, cut=False, twist=0*deg)"
+    assert extrude.splitlines()[0].strip() == "Extrude(sketch, depth=None, taper=0*deg, cut=False, twist=0*deg, herringbone=False)"
     assert "roles  start, end, side[key]" in extrude
     box = _block(text, "Box(")
     assert box.splitlines()[0].strip() == "Box(dx, dy, dz)  = Extrude(Sketch.rect(dx, dy), dz)"
@@ -98,13 +98,14 @@ def test_the_mcp_resource_text_equals_the_cli_text():
 
 def test_help_features_lists_the_m2b_features(capsys):
     """M2b Task 7: Revolve, Loft, Split and Draft with their signatures,
-    roles, derived refs and notes; Extrude's signature unchanged."""
+    roles, derived refs and notes; Extrude's signature (G2a's twist and
+    herringbone since)."""
     assert main(["help", "features"]) == 0
     text = capsys.readouterr().out
     assert reference.FEATURES == (aicad.Extrude, aicad.Box, aicad.Cylinder, aicad.Revolve, aicad.Loft, aicad.Holes,
                                   aicad.Fillet, aicad.Chamfer, aicad.Shell, aicad.Split, aicad.Draft)
     extrude = _block(text, "Extrude(")
-    assert extrude.splitlines()[0].strip() == "Extrude(sketch, depth=None, taper=0*deg, cut=False, twist=0*deg)"
+    assert extrude.splitlines()[0].strip() == "Extrude(sketch, depth=None, taper=0*deg, cut=False, twist=0*deg, herringbone=False)"
     assert "taper > 0 narrows toward end" in extrude
     revolve = _block(text, "Revolve(")
     assert revolve.splitlines()[0].strip() == 'Revolve(sketch, angle=360*deg, axis="v", offset=0*mm, cut=False)'

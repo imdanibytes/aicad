@@ -259,12 +259,15 @@ class Extrude(Feature):
     uniformly about the sketch's n through its origin over `depth`,
     right-handed for a positive twist: exact helicoid sides (a helical
     gear's teeth); `end`'s frame is turned with it, so a sketch
-    `.on(x.end)` continues the section (a herringbone's second half)."""
+    `.on(x.end)` continues the section. `herringbone=True` (with a twist)
+    turns the section by `twist` over the first half of `depth` and back
+    over the second, one solid with no middle face: `end`'s frame is
+    unturned, and each `side[key]` is two faces, one per half."""
 
     ROLES = ("start", "end", "side")
 
     def __init__(self, sketch: Sketch, depth: Quantity | None = None, taper: Quantity = 0 * deg, cut: bool = False,
-                 twist: Quantity = 0 * deg):
+                 twist: Quantity = 0 * deg, herringbone: bool = False):
         super().__init__()
         src = self._source
         if isinstance(sketch, SketchPath):
@@ -281,6 +284,19 @@ class Extrude(Feature):
         if not isinstance(cut, bool):
             raise ModelError(f"Extrude cut= must be True or False, got {value_text(cut)}", code="bad-feature-args", source=src)
         turned = float(require(twist, "angle", "Extrude twist", src).value)
+        if not isinstance(herringbone, bool):
+            raise ModelError(f"Extrude herringbone= must be True or False, got {value_text(herringbone)}",
+                             code="bad-feature-args", source=src)
+        if herringbone and not turned:
+            raise ModelError("Extrude herringbone=True needs a twist: the section turns by twist over the first half "
+                             "and back over the second, as in Extrude(sketch, depth, twist=10*deg, herringbone=True)",
+                             code="bad-feature-args", source=src)
+        if herringbone and cut:
+            raise ModelError("a herringbone cut is not supported: a herringbone is an add Extrude (a gear's teeth)",
+                             code="bad-feature-args", source=src)
+        if herringbone and angle:
+            raise ModelError("Extrude herringbone and taper together are not supported: give one of them",
+                             code="bad-feature-args", source=src)
         if abs(turned) > 360:
             raise ModelError(f"Extrude twist must be a twist of at most 360deg over the depth, got {turned:g}deg: a "
                              "helical gear twists a few degrees", code="bad-feature-args", source=src)
@@ -300,6 +316,7 @@ class Extrude(Feature):
         self.cut = cut
         self.taper = angle  # degrees; > 0 narrows toward `end` (a cut's floor)
         self.twist = turned  # degrees; > 0 turns the section right-handed about n over depth
+        self.herringbone = herringbone  # twist over the first half, back over the second
 
     @property
     def placement(self) -> Placement | None:

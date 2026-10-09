@@ -698,6 +698,95 @@ def _one_placement(section: Sketch, source: str | None) -> None:
         )
 
 
+HANDS = ("right", "left")
+
+
+class HelicalSweep(Feature, Placeable):
+    """A profile swept along a true helix (G2a spec §1.2): the primitive of threads and worms.
+
+    `profile` is a closed `Sketch` drawn in the axial half-plane: u the radius from the axis (every point at u >
+    0), v along the axis; `.at(u, v)` may move it within that plane. Placed `.on(face)` or `.at(x, y, z,
+    turn=)` like any feature, the axis is the frame's n through its origin and the profile's half-plane holds
+    the frame's +u. The solid is the profile turned about the axis while it rises `pitch` per turn (right-
+    handed for `hand="right"`), `starts` copies a turn apart over 360deg/starts; it runs `length` along +n
+    (`cut=True`: along -n, into the body, and cuts).
+
+    Robust by construction (OCCT-043): the kernel clips the sweep 0.01mm inside the body's material along the
+    axis, and checks the boolean against the profile's Pappus volume; a failure rebuilds the tool one turn per
+    solid and tries again, then fails `feature-failed` naming the guard.
+
+    Faces (derived: no nominal frame): `flank`, every helical face; `ends`, the profile's faces where the sweep
+    starts and stops."""
+
+    ROLES = ("flank", "ends")
+
+    def __init__(self, profile: Sketch, pitch: Quantity, length: Quantity, hand: str = "right", cut: bool = False,
+                 starts: int = 1):
+        super().__init__()
+        src = self._source
+        if isinstance(profile, SketchPath):
+            raise profile.not_closed(src)
+        if not isinstance(profile, Sketch):
+            raise ModelError(f"HelicalSweep needs a Sketch, its profile in the axial half-plane (u the radius, v "
+                             f"along the axis), got {value_text(profile)}", code="bad-feature-args", source=src)
+        placed = profile.placement
+        if placed is not None and (placed.ref is not None or placed.poses is not None or placed.targets is not None
+                                   or placed.lift or placed.turn or placed.point is not None):
+            raise ModelError("a HelicalSweep profile may only move .at(u, v) within its half-plane, no turn, lift, "
+                             ".on() or pattern: place the HelicalSweep itself, HelicalSweep(...).on(face)",
+                             code="bad-feature-args", source=src)
+        self.pitch = positive(pitch, "HelicalSweep pitch", src)
+        self.length = positive(length, "HelicalSweep length", src)
+        if hand not in HANDS:
+            raise ModelError(f'HelicalSweep hand is "right" or "left", got {value_text(hand)}',
+                             code="bad-feature-args", source=src)
+        if isinstance(starts, bool) or not isinstance(starts, int) or starts < 1:
+            raise ModelError(f"HelicalSweep starts is a whole number, at least 1, got {value_text(starts)}",
+                             code="bad-feature-args", source=src)
+        if not isinstance(cut, bool):
+            raise ModelError(f"HelicalSweep cut= must be True or False, got {value_text(cut)}",
+                             code="bad-feature-args", source=src)
+        du, dv = placed.offset if placed is not None else (0.0, 0.0)
+        u0, u1 = (x + du for x in profile.span("v"))  # span("v"): the u coordinates (across a line along v)
+        v0, v1 = (x + dv for x in profile.span("u"))  # span("u"): the v coordinates
+        if u0 <= 0:
+            raise ModelError(f"the HelicalSweep profile reaches the axis: it spans u {_mm(u0)} to {_mm(u1)}; draw it "
+                             f"at u > 0 (u is the radius from the axis)", code="bad-feature-args", source=src)
+        if v1 - v0 >= self.pitch / starts:
+            raise ModelError(f"the HelicalSweep profile is {_mm(v1 - v0)} along the axis, at least the pitch per "
+                             f"start ({_mm(self.pitch / starts)}): its turns would overlap; a smaller profile or a "
+                             f"larger pitch", code="bad-feature-args", source=src)
+        self.profile, self.hand, self.cut, self.starts = profile, hand, cut, starts
+        self.span_u, self.span_v = (u0, u1), (v0, v1)  # mm, the profile as placed in its half-plane
+        self._placement: Placement | None = None
+
+    @property
+    def placement(self) -> Placement | None:
+        return self._placement
+
+    @property
+    def on_ref(self) -> Ref | None:
+        return _face_on(self._placement)
+
+    @property
+    def pattern_count(self) -> int | None:
+        return None
+
+    def _set_placement(self, p: Placement, again: bool = False) -> "HelicalSweep":
+        self._check_mutable()
+        if again or p.poses is not None or p.targets is not None:
+            raise ModelError("a HelicalSweep is never a pattern: one sweep per feature (repeat it in a Part pattern)",
+                             path=self.path, code="bad-feature-args", source=p.source)
+        if self._placement is not None and _recording.get() is not None:
+            raise ModelError(f"HelicalSweep is already placed (at {self._placement.source}); place it once",
+                             path=self.path, code="bad-feature-args", source=p.source)
+        self._placement = p
+        return self
+
+    def inputs(self) -> list[Ref]:
+        return _targets(self, self._placement)
+
+
 class Placed(Extrude, Placeable):
     """The shared base of `Box` and `Cylinder`: an `Extrude` of a fixed sketch, placed like a feature (spec §3.3,
     §3.4): without a placement it sits on the owner's origin, centred;

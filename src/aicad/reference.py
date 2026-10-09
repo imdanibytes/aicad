@@ -20,7 +20,9 @@ import inspect
 
 from aicad.core.boolean import Cut, meeting
 from aicad.core.datums import Datum
-from aicad.core.features import Box, Chamfer, Cylinder, Draft, Extrude, Fillet, Holes, Loft, Revolve, Shell, Split
+from aicad.core.features import (
+    Box, Chamfer, Cylinder, Draft, Extrude, Fillet, HelicalSweep, Holes, Loft, Revolve, Shell, Split,
+)
 from aicad.core.graph import Feature
 from aicad.core.placement import Placeable
 from aicad.core.sketch import Sketch
@@ -29,7 +31,8 @@ from aicad.paths import _derived_roles
 
 # The public features, in the order the reference lists them (`tests/test_reference.py` checks
 # that every feature `aicad` exports is here).
-FEATURES: tuple[type[Feature], ...] = (Extrude, Box, Cylinder, Revolve, Loft, Holes, Fillet, Chamfer, Shell, Split, Draft)
+FEATURES: tuple[type[Feature], ...] = (Extrude, Box, Cylinder, Revolve, Loft, HelicalSweep, Holes, Fillet, Chamfer, Shell,
+                                        Split, Draft)
 
 # What a shorthand is (spec §3.4).
 SHORTHANDS = {Box: "Extrude(Sketch.rect(dx, dy), dz)", Cylinder: "Extrude(Sketch.circle(r), h)"}
@@ -66,6 +69,12 @@ METHODS = {
            "(rect -> rect), else only side; a 2-section loft is ruled; features join the body in the order build() "
            "assigns them, so a loft that only touches the body through a later feature (two feet joined by the "
            "bin above them) comes after that feature"),
+    HelicalSweep: ("profile: a Sketch in the axial half-plane (u the radius > 0, v along the axis; .at(u, v) moves it "
+                   "there); placed .on(face) or .at(x, y, z, turn=): the axis is the frame's n through its origin, the "
+                   "profile's half-plane at its +u; pitch per turn, right or left hand, starts copies; length along +n "
+                   "(cut=True: along -n, into the body); clipped 0.01mm inside the body's material along the axis and "
+                   "checked against the profile's Pappus volume (OCCT-043); never a pattern; aicad.thread's Thread and "
+                   "hole.tapped and the mech kit's Worm are built on it"),
     Split: ("at: a datum, an origin or one planar face; above is the plane's n side; the body is unchanged; every "
             "face must cross the plane (no-effect names those it misses); below and above are every piece on that "
             "side, and a curved or non-convex face can give several"),

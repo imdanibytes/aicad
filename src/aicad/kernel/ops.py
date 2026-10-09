@@ -74,6 +74,7 @@ DERIVED_ROLES: dict[str, frozenset[str]] = {
     "split": frozenset({"below", "above"}),  # the pieces of a split face, by the side of the plane
     "draft": frozenset({"faces"}),  # every drafted face
     "cut_body": frozenset({"cut_by"}),  # the faces another part's cut makes on a part (M2d Task 1)
+    "helical": frozenset({"flank", "ends"}),  # a helical sweep's faces, added or cut (G2a): no nominal frame
 }
 
 
@@ -307,7 +308,7 @@ def _require_within(before, tool, after, feature: Hashable, what: str) -> None:
 
 
 @timed("guard.sound")
-def _require_sound(before, tool, after, feature: Hashable, what: str, pave=None) -> None:
+def _require_sound(before, tool, after, feature: Hashable, what: str, pave=None, *, defect: bool = True) -> float:
     """`feature-failed` when the boolean `what` ("fuse" or "cut") of `tool`
     into `before` did not do it to `after` (a result reaching outside them,
     a fuse that lost part of the tool, a cut that left material inside
@@ -315,26 +316,33 @@ def _require_sound(before, tool, after, feature: Hashable, what: str, pave=None)
     must not overlap itself (a compound of apart solids). `pave` is the
     boolean's own intersection of `before` and `tool` (`_intersected`), which
     the material boolean reuses; the defect boolean, which checks the
-    boolean's result, always intersects afresh."""
+    boolean's result, always intersects afresh. Returns the material,
+    vol(tool − before) for a fuse, vol(before ∩ tool) for a cut: the helical
+    guard compares the body's change with it (G2a). `defect=False` skips the
+    defect boolean: the helical guard's own check (the body changed by the
+    material, `helix._check`) stands in for it, as the defect boolean of a
+    helical tool against its result, whose flanks coincide with the tool's,
+    is slow (12s of an M10x30 thread's 13s, G2a Task 2)."""
     _require_within(before, tool, after, feature, what)
     tool_volume = _guard_volume(tool)
     # the defect booleans are never glued: glue reads 0 where the defect's faces cross the tool's (OCCT-042)
     if what == "fuse":
         material = _cut_volume(tool, before, feature, what, pave)
-        defect = _cut_volume(tool, after, feature, what)
+        lost = _cut_volume(tool, after, feature, what) if defect else 0.0
     else:
         material = _common_volume(before, tool, feature, what, pave)
-        defect = _common_volume(after, tool, feature, what)
+        lost = _common_volume(after, tool, feature, what) if defect else 0.0
     effect_noise = _noise(tool_volume)
     noise = _noise(material) if material > effect_noise else effect_noise
-    if what == "fuse" and defect > noise:
+    if what == "fuse" and lost > noise:
         raise KernelOpError(feature, f"boolean fuse failed: the fuse lost part of the tool "
-                                     f"({defect:.3g}mm3 of {tool_volume:.3g}mm3)")
-    if what == "cut" and defect > noise:
+                                     f"({lost:.3g}mm3 of {tool_volume:.3g}mm3)")
+    if what == "cut" and lost > noise:
         raise KernelOpError(feature, f"boolean cut failed: the cut left material inside the tool "
-                                     f"({defect:.3g}mm3 of {tool_volume:.3g}mm3)")
+                                     f"({lost:.3g}mm3 of {tool_volume:.3g}mm3)")
     if material <= effect_noise:
         raise KernelOpError(feature, f"{what} had no effect", code="no-effect")
+    return material
 
 
 @contextmanager
@@ -1077,7 +1085,9 @@ def _require_through(result: TaggedShape, pockets, feature: Hashable, head: str)
             raise err
 
 
-def cut(target: TaggedShape, tool: TaggedShape, feature: Hashable) -> TaggedShape:
+def cut(target: TaggedShape, tool: TaggedShape, feature: Hashable, *, sound=None) -> TaggedShape:
+    """`target` less `tool`, guarded (`_require_sound`, or `sound(before, tool, after, feature, what, pave=None)`
+    in its place: the helical guard's, G2a)."""
     with _kernel_errors(feature, "boolean cut failed"):
         pave = _intersected(target.shape, tool.shape)
         op = (BRepAlgoAPI_Cut(target.shape, tool.shape) if pave is None
@@ -1085,18 +1095,20 @@ def cut(target: TaggedShape, tool: TaggedShape, feature: Hashable) -> TaggedShap
         shape = _shape_or_raise(op, feature, "boolean cut failed", build=False, kind="cut")
         with _explained("cut had no effect", ("no-effect",), explain.explain_no_effect,
                         target.shape, tool.shape, "cut"):
-            _require_sound(target.shape, tool.shape, shape, feature, "cut", pave)
+            (sound or _require_sound)(target.shape, tool.shape, shape, feature, "cut", pave)
         table = propagate(target.table.union(tool.table), op, shape, feature)
         return TaggedShape(shape, table, {**target.frames, **tool.frames})
 
 
-def fuse(a: TaggedShape, b: "TaggedShape | list[TaggedShape]", feature: Hashable) -> TaggedShape:
+def fuse(a: TaggedShape, b: "TaggedShape | list[TaggedShape]", feature: Hashable, *, sound=None) -> TaggedShape:
     """Union, then merge coplanar faces so one logical surface is one face.
     If the merge produces an invalid shape, or one the guards refuse (it
     changed the solid), keep the valid un-merged union.
     `b` may be a list of shapes (an add pattern's instances, spec §3.5):
     all join `a` in one multi-argument boolean and one history pass, so
-    the cost stays linear in their number."""
+    the cost stays linear in their number. `sound(before, tool, after,
+    feature, what, pave=None)`, when given, guards the result in place of
+    `_require_sound` (the helical guard's, G2a)."""
     tools = b if isinstance(b, list) else [b]
     with _kernel_errors(feature, "boolean fuse failed"):
         pave = None
@@ -1135,7 +1147,7 @@ def fuse(a: TaggedShape, b: "TaggedShape | list[TaggedShape]", feature: Hashable
         def require_sound(result):
             with _explained("fuse had no effect", ("no-effect",), explain.explain_no_effect, a.shape, tool_shape,
                             "fuse"):
-                _require_sound(a.shape, apart, result, feature, "fuse", pave)
+                (sound or _require_sound)(a.shape, apart, result, feature, "fuse", pave)
 
         # The shape returned is the one guarded: a merge that changed the solid is refused
         # like an invalid one, keeping the un-merged union (M2 decision, 2026-09-30).

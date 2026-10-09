@@ -22,7 +22,9 @@ from OCP.gp import gp_Pnt, gp_Trsf
 
 from aicad.core.boolean import Cut, Meeting, MeetingFrame, RegionRef
 from aicad.core.datums import Datum, DatumRef, FrameRef, Origin, frame_refs
-from aicad.core.features import Chamfer, Draft, Extrude, Fillet, Holes, Loft, Revolve, Shell, Split, _EdgeFeature
+from aicad.core.features import (
+    Chamfer, Draft, Extrude, Fillet, HelicalSweep, Holes, Loft, Revolve, Shell, Split, _EdgeFeature,
+)
 from aicad.core.directions import direction_name
 from aicad.core.graph import Feature, ModelError, Ref, SelectorRef
 from aicad.core.placement import Placement, instances
@@ -38,7 +40,7 @@ from aicad.kernel.ops import (
     DERIVED_ROLES, _instance_named, _note_tool, _overlapping_groups, chamfer, compound, extrude, extrude_cut, fillet,
     fuse, holes, loft_cut, moved, revolve_cut, shell, tool_boxes,
 )
-from aicad.kernel import faceops, sweeps
+from aicad.kernel import faceops, helix, sweeps
 from aicad.kernel.boolean import apply_cut, edge_frame, evaluate_meeting
 from aicad.kernel.sketch import sketch_face
 from aicad.kernel.serialize import prune_frames
@@ -567,7 +569,8 @@ def _nonempty(faces: FaceSet) -> FaceSet:
 # The op (a `DERIVED_ROLES` key) that evaluates each derived feature type;
 # an `Extrude` is derived only as a cut (`_derived_op`).
 _DERIVED_OPS = {Holes: "holes", Fillet: "fillet", Chamfer: "chamfer", Shell: "shell", Extrude: "extrude_cut",
-                Revolve: "revolve_cut", Loft: "loft_cut", Split: "split", Draft: "draft", Cut: "cut_body"}
+                Revolve: "revolve_cut", Loft: "loft_cut", Split: "split", Draft: "draft", Cut: "cut_body",
+                HelicalSweep: "helical"}
 
 
 def _derived_op(feature) -> str | None:
@@ -980,6 +983,45 @@ def _apply_loft(feature: Loft, body: TaggedShape | None, datums: dict, roles: di
     return new if body is None else fuse(body, new, feature)
 
 
+def _apply_helical(feature: HelicalSweep, body: TaggedShape | None, datums: dict, roles: dict) -> TaggedShape:
+    """A `HelicalSweep` (G2a spec §1.2): the profile in its frame's axial half-plane, the run [0, length] along +n
+    (a cut's [-length, 0]) shrunk to the body's material along the axis in the annulus the profile sweeps, less
+    0.01mm at each end (OCCT-043), swept and joined under the volume guard (`helix.join`)."""
+    if feature.cut and body is None:
+        raise ModelError("a cut HelicalSweep needs an existing body to cut into", path=feature.path,
+                         code="needs-body", source=feature._source)
+    frame = placement_frame(body, datums, feature.placement, feature, roles)
+    profile = feature.profile
+    placed = profile.placement
+    plane = helix.meridian(frame).placed(placed.offset if placed is not None else (0.0, 0.0))
+    try:
+        sf = sketch_face(profile.kind, profile.dims, plane, owner=str(feature))
+    except AicadError as err:
+        raise KernelOpError(feature, err.message, code=err.code) from err
+    area, r_c = helix.profile_area(sf, frame)
+    (r0, r1), (v0, v1) = feature.span_u, feature.span_v
+    lo, hi = (-feature.length, 0.0) if feature.cut else (0.0, feature.length)
+    found = None if body is None else helix.axial_range(body, frame, r0, r1)
+    if found is not None:
+        lo, hi = max(lo, found[0]), min(hi, found[1])
+    lo, hi = lo + helix.MARGIN, hi - helix.MARGIN
+    s0, s1 = lo - v0, hi - v1
+    if s1 <= s0:
+        raise KernelOpError(feature, f"helical sweep failed: its run along the axis, {lo:.3g} to {hi:.3g}mm (the "
+                                     f"length and the body's material, less 0.01mm at each end), is shorter than "
+                                     f"its profile ({v1 - v0:.3g}mm along the axis)")
+    right = feature.hand == "right"
+    vt = helix.pappus(area, r_c, feature.pitch, s0, s1, feature.starts)
+
+    def build(per_turn: bool) -> TaggedShape:
+        tool = helix.swept_tool(feature, sf, frame, feature.pitch, right, s0, s1, starts=feature.starts,
+                                per_turn=per_turn)
+        record_roles(roles, tool, feature)
+        return tool
+
+    return helix.join(body, feature, build, cut=feature.cut, vt=vt)
+
+
 def _label_order(tag: Tag) -> tuple:
     """How a split lists the faces one ref names: by instance, then by path."""
     return (-1 if tag.index is None else tag.index, str(tag))
@@ -1075,6 +1117,8 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
         return _apply_revolve(feature, body, datums, roles)
     if isinstance(feature, Loft):
         return _apply_loft(feature, body, datums, roles)
+    if isinstance(feature, HelicalSweep):
+        return _apply_helical(feature, body, datums, roles)
     if isinstance(feature, Holes):
         frames = [_flat_frame_on(body, face, feature, roles) for face in feature.faces]
         if drilled is not None:

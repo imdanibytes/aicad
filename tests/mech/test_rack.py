@@ -332,6 +332,9 @@ def test_back_holes_drill_each_piece_that_covers_them_and_stop_above_the_roots()
     assert len(walls) == 2 and all(c.status == "pass" for c in walls), [c.message for c in walls]
 
 
+SHAPE = "back_holes is (a hole spec or a diameter, [x positions along the rack])"
+
+
 def test_back_holes_are_refused_at_the_line_where_they_cannot_go():
     limit = BAR - Profile().min_wall.value
     for kwargs, words in (
@@ -339,8 +342,8 @@ def test_back_holes_are_refused_at_the_line_where_they_cannot_go():
              f"at most {limit:.2f}mm (the {BAR:g}mm of bar under the tooth roots less min_wall"),
             (dict(back_holes=(PILOT, [61.26 * mm]), segments=2), "crosses the joint between piece_0 and piece_1"),
             (dict(back_holes=(PILOT, [0.5 * mm])), "runs off the rack's end"),
-            (dict(back_holes=(PILOT, 40 * mm)), "back_holes is (a hole spec or a diameter, [x positions along the rack])"),
-            (dict(back_holes=("M3", [40 * mm])), "back_holes is (a hole spec or a diameter, [x positions along the rack])")):
+            (dict(back_holes=(PILOT, 40 * mm)), SHAPE),
+            (dict(back_holes=("M3", [40 * mm])), SHAPE)):
         with pytest.raises(GearError) as exc:
             mech.Rack(PINION, 120 * mm, 10 * mm, **kwargs)
         assert words in exc.value.message, exc.value.message

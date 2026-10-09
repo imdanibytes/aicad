@@ -252,8 +252,8 @@ def measure_threads_mate(node, decl) -> Outcome:
         built_at = screw.placement.turn if screw.placement is not None else 0.0
         turn = _turn(built_at + (0.0 if run == PHASES else middle * STEP))
         build_at = ("" if run == PHASES else
-                    f"; build the screw at its middle, Thread(...).on(face, turn={turn:g}deg) (now {_turn(built_at):g}deg)"
-                    + ("" if clear[0] else ": as built its thread overlaps the nut"))
+                    f"; build the screw at its middle, Thread(...).on(face, turn={turn:g}deg) "
+                    f"(now {_turn(built_at):g}deg)" + ("" if clear[0] else ": as built its thread overlaps the nut"))
         return Outcome(PASS, f"{t.label}: coaxial within {off:.2f}mm, engaged {engaged:.1f}mm (>= {need:g}mm, 0.8·d, "
                              f"typical) and {radial:.2f}mm radially, clear over {window:g}deg of a turn ({n_clear} of "
                              f"{PHASES} phases){build_at}", window * deg, expected, hp,

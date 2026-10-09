@@ -203,12 +203,25 @@ class Slide(Assembly):
         yield mech.turns(self, self.train())
 
 
-def _slide():
-    return build(Slide()).built.part
+@pytest.fixture(scope="module")
+def built_slide():
+    """One built slide, shared by the tests that read its recorded parts or its checks (a Train is pure: G2a final
+    review M2)."""
+    return build(Slide())
 
 
-def test_a_trains_numbers():
-    s = _slide()
+@pytest.fixture(scope="module")
+def slide(built_slide):
+    return built_slide.built.part
+
+
+@pytest.fixture(scope="module")
+def spur():
+    return build(Spur()).built.part
+
+
+def test_a_trains_numbers(slide):
+    s = slide
     t = s.train()
     assert t.input is s.worm and t.members == (s.worm, s.wheel, s.pinion, s.rack)
     # mm of rack per worm turn: a right-hand worm turns its wheel back, so the rack runs toward -x
@@ -228,18 +241,18 @@ def test_a_trains_numbers():
     assert t.input_at(s.worm, 30 * deg) == 30 * deg
 
 
-def test_a_trains_default_period_is_its_longest_link():
+def test_a_trains_default_period_is_its_longest_link(slide):
     """A worm's lead is 360deg of input, a pinion's tooth on the rack 15deg x 30 = 450deg: the default covers both."""
-    s = _slide()
+    s = slide
     assert s.train().period.value == pytest.approx(450.0)
     sweep = mech.turns(s, s.train())
     assert sweep.steps[-1][0] == "worm +360deg (rack -3.77mm)"
 
 
-def test_a_trains_poses_follow_its_motion_past_a_whole_turn():
+def test_a_trains_poses_follow_its_motion_past_a_whole_turn(slide):
     """A rack's place reads its pinion's whole turn, not one reduced mod 360deg: 150mm of travel is 1.33 wheel
     turns."""
-    s = _slide()
+    s = slide
     t = s.train()
     i = t.input_for(s.rack, -150 * mm)
     p0, p1 = t.poses(0 * deg), t.poses(i)
@@ -248,8 +261,8 @@ def test_a_trains_poses_follow_its_motion_past_a_whole_turn():
     assert p1[s.worm].turn == i
 
 
-def test_a_gear_train_of_one_pair():
-    s = build(Spur()).built.part
+def test_a_gear_train_of_one_pair(spur):
+    s = spur
     t = mech.Train([(SPUR, s.a, s.b)])
     assert t.ratio == pytest.approx(-20 / 30) and t.period == 18 * deg
     pose = t.poses(5 * deg)[s.b]
@@ -314,8 +327,8 @@ def test_a_stroke_longer_than_its_rack_fails_where_it_runs_off():
     assert -90 < travel < -66, check.message  # the contact past 91mm along a 100mm rack
 
 
-def test_a_train_refuses_what_it_cannot_reach():
-    s = _slide()
+def test_a_train_refuses_what_it_cannot_reach(slide):
+    s = slide
     with pytest.raises(GearError) as exc:
         mech.Train([(DRIVE, s.worm, s.wheel), (RACK, s.pinion, s.rack)])
     assert "pinion is reached from no link of the input worm" in exc.value.message
@@ -324,16 +337,16 @@ def test_a_train_refuses_what_it_cannot_reach():
     assert "a rack drives nothing" in exc.value.message
 
 
-def test_turns_without_a_mesh_names_the_call():
-    s = build(Spur()).built.part
+def test_turns_without_a_mesh_names_the_call(spur):
+    s = spur
     with pytest.raises(Exception) as exc:
         mech.turns(s.a, s.b)
     assert getattr(exc.value, "code", None) == "bad-check-args"
     assert "mech.turns(self.a, self.b, mesh)" in exc.value.message
 
 
-def test_turns_refuses_arguments_that_do_not_apply():
-    s = build(Spur()).built.part
+def test_turns_refuses_arguments_that_do_not_apply(spur):
+    s = spur
     train = mech.Train([(SPUR, s.a, s.b)])
     for call, words in ((lambda: mech.turns(s.a, s.b, SPUR, crank=5 * deg), "crank"),
                         (lambda: mech.turns(s.a, s.b, SPUR, also=[(s.a, s.b)]), "also"),
@@ -345,22 +358,22 @@ def test_turns_refuses_arguments_that_do_not_apply():
         assert getattr(exc.value, "code", None) == "bad-check-args" and words in exc.value.message, exc.value.message
 
 
-def test_a_train_sweeps_extra_pairs_it_is_given():
-    s = _slide()
+def test_a_train_sweeps_extra_pairs_it_is_given(slide):
+    s = slide
     sweep = mech.turns(s, s.train(), also=[(s.worm, s.rack)])
     assert sweep.pairs == ((s.worm, s.wheel), (s.pinion, s.rack), (s.worm, s.rack))
 
 
-def test_poses_refuses_a_worm_driven_through_a_shaft():
-    s = _slide()
+def test_poses_refuses_a_worm_driven_through_a_shaft(slide):
+    s = slide
     t = mech.Train([(SPUR, s.pinion, s.wheel), (DRIVE, s.worm, s.rack)], same_shaft=[(s.wheel, s.worm)])
     with pytest.raises(GearError) as exc:
         t.poses(0 * deg)
     assert "make the worm the train's input" in exc.value.message
 
 
-def test_turns_of_a_planetary_needs_its_gears():
-    s = build(Spur()).built.part
+def test_turns_of_a_planetary_needs_its_gears(spur):
+    s = spur
     gb = mech.Planetary(sun=12, planet=15, ring=42, module=1.5 * mm, planets=3)
     with pytest.raises(Exception) as exc:
         mech.turns(s, gb)
@@ -371,13 +384,13 @@ def test_turns_of_a_planetary_needs_its_gears():
 # --- G2a Task 10 fix round 1: a given over samples its end; parts carried by a member -----------------------------
 
 
-def test_a_given_over_is_sampled_at_both_ends():
-    s = build(Spur()).built.part
+def test_a_given_over_is_sampled_at_both_ends(spur, slide):
+    s = spur
     sweep = mech.turns(s.a, s.b, SPUR, over=9 * deg, steps=3)
     assert [label for label, _ in sweep.steps] == ["a +0deg", "a +3deg", "a +6deg", "a +9deg"]
     period = mech.turns(s.a, s.b, SPUR, steps=3)  # one period repeats: its end is its start, not sampled twice
     assert [label for label, _ in period.steps] == ["a +0deg", "a +6deg", "a +12deg"]
-    t = _slide().train()
+    t = slide.train()
     sl = t.links[-1].b.owner
     stroke = mech.turns(sl, t, over=t.input_for(sl.rack, 20 * mm), steps=4)
     assert len(stroke.steps) == 5 and stroke.steps[-1][0].endswith("(rack +20mm)"), stroke.steps[-1][0]
@@ -482,8 +495,8 @@ def test_a_train_refuses_what_it_cannot_carry():
         assert words in exc.value.message, exc.value.message
 
 
-def test_a_racks_own_checks_are_at_the_line_that_made_it():
-    result = build(Slide())
+def test_a_racks_own_checks_are_at_the_line_that_made_it(built_slide):
+    result = built_slide
     lines = [c for c in result.checks if c.name.startswith("rack m1.5mm")]
     assert lines and all(c.source.endswith("test_train.py:" + str(_RACK_LINE)) for c in lines), \
         [c.source for c in lines]
@@ -491,3 +504,47 @@ def test_a_racks_own_checks_are_at_the_line_that_made_it():
 
 _RACK_LINE = next(i for i, line in enumerate(open(__file__, encoding="utf-8"), 1)
                   if "self.rack = mech.Rack(PINION, self.rack_length, 10 * mm)" in line)
+
+
+# --- G2a final review I1: a pair's members the wrong way round are refused at the line, naming the order ---------
+
+
+def test_turns_and_meshes_refuse_a_rack_given_first(slide):
+    s = slide
+    for call, words in ((lambda: mech.turns(s.rack, s.pinion, RACK), "mech.turns(self.pinion, self.rack, mesh)"),
+                        (lambda: mech.meshes(s.rack, s.pinion, RACK), "mech.meshes(self.pinion, self.rack, mesh)")):
+        with pytest.raises(Exception) as exc:
+            call()
+        assert getattr(exc.value, "code", None) == "bad-check-args", exc.value
+        assert "a rack pair is Mesh(pinion, rack): the pinion first" in exc.value.message and words in \
+            exc.value.message, exc.value.message
+        assert exc.value.source.endswith(f"test_train.py:{call.__code__.co_firstlineno}"), exc.value.source
+
+
+def test_turns_and_meshes_refuse_a_wheel_given_before_its_worm(slide):
+    s = slide
+    for call, words in ((lambda: mech.turns(s.wheel, s.worm, DRIVE), "mech.turns(self.worm, self.wheel, mesh)"),
+                        (lambda: mech.meshes(s.wheel, s.worm, DRIVE), "mech.meshes(self.worm, self.wheel, mesh)"),
+                        (lambda: mech.turns(s.pinion, s.worm, DRIVE), "the worm first")):
+        with pytest.raises(Exception) as exc:
+            call()
+        assert getattr(exc.value, "code", None) == "bad-check-args", exc.value
+        assert "the worm first" in exc.value.message and words in exc.value.message, exc.value.message
+
+
+def test_turns_refuses_a_gear_pair_given_the_wrong_way_round(spur):
+    with pytest.raises(Exception) as exc:
+        mech.turns(spur.b, spur.a, SPUR)
+    assert getattr(exc.value, "code", None) == "bad-check-args"
+    assert "its a (" in exc.value.message and "mech.turns(self.a, self.b, mesh)" in exc.value.message
+    assert mech.turns(spur.a, spur.b, SPUR).pairs == ((spur.a, spur.b),)  # the right way round still declares
+
+
+def test_a_train_refuses_a_link_the_wrong_way_round(slide):
+    s = slide
+    for links, words in (([(DRIVE, s.worm, s.wheel), (RACK, s.rack, s.pinion, -90 * deg)],
+                          "the pinion first, (rack, self.pinion, self.rack, at)"),
+                         ([(DRIVE, s.wheel, s.worm)], "the worm first, (drive, self.worm, self.wheel)")):
+        with pytest.raises(GearError) as exc:
+            mech.Train(links, same_shaft=[(s.wheel, s.pinion, 6 * mm)])
+        assert words in exc.value.message, exc.value.message

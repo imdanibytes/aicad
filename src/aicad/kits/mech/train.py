@@ -18,11 +18,12 @@ import math
 from dataclasses import dataclass
 
 from aicad.checks import short_name
-from aicad.core.part import Part
+from aicad.core.part import Part, PartPattern
 from aicad.core.pattern import Pose
 from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.mesh import Mesh
+from aicad.kits.mech.rack import RackSpec
 from aicad.kits.mech.spec import GearError
 from aicad.kits.mech.worm import WormPair
 
@@ -43,6 +44,40 @@ def pair_relation(pair, source=None) -> tuple[str, float, float, Quantity]:
         return "turn", sign * pair.a.teeth / pair.b.teeth, period, pair.a.module
     raise GearError(f"turns mesh takes a mech.Mesh (a gear or rack pair) or a mech.WormPair, got {value_text(pair)}",
                     source=source)
+
+
+def _spec(member):
+    """A member's `spec` param (a pattern's prototype's), or None."""
+    part = member.prototype if isinstance(member, PartPattern) else member
+    return getattr(part, "spec", None) if isinstance(part, Part) else None
+
+
+def order_fault(pair, a, b) -> str | None:
+    """Why `a` and `b` are the wrong way round for `pair`, where the kit's parts make their roles known, else None
+    (G2a final review I1: swapped, a sweep turns the rack about its own z and fails `gear-interference` with advice
+    to re-place parts placed right). A rack pair's rack is b: a part whose `spec` is a `RackSpec` (a `Rack`, a
+    `RackPiece`); a worm pair's worm is a (`Worm`), its wheel b (`WormWheel`); a gear pair's members carry its
+    specs in its order (a part whose `spec` is the mesh's b given as a, and b's its a)."""
+    from aicad.kits.mech.parts import Worm, WormWheel  # parts imports nothing of this module
+
+    if isinstance(pair, WormPair):
+        if isinstance(a, WormWheel) or isinstance(b, Worm):
+            return "a worm pair's worm is a and its wheel b: the worm first"
+        return None
+    if not isinstance(pair, Mesh):
+        return None
+    if pair.rack:
+        if isinstance(_spec(a), RackSpec):
+            return "a rack pair is Mesh(pinion, rack): the pinion first"
+        return None
+    sa, sb = _spec(a), _spec(b)
+    if pair.a != pair.b and sa == pair.b and sb == pair.a:
+        return f"the pair is Mesh({pair.a.label}, {pair.b.label}): its a ({pair.a.label}) first"
+    return None
+
+
+def _pair_name(pair) -> str:
+    return "drive" if isinstance(pair, WormPair) else "rack" if pair.rack else "mesh"
 
 
 @dataclass(frozen=True, eq=False)
@@ -87,6 +122,10 @@ class Train:
             if a is b:
                 raise GearError(f"a Train link's a and b are both {short_name(a)}: give the two members that mesh",
                                 source=source)
+            fault = order_fault(pair, a, b)
+            if fault:
+                raise GearError(f"a Train link is (pair, a, b): {fault}, ({_pair_name(pair)}, self.{short_name(b)}, "
+                                f"self.{short_name(a)}{', at' if rest else ''})", source=source)
             at = require(rest[0], "angle", "Train link at", source) if rest else 0 * deg
             made.append(Link(pair, a, b, at))
         if not isinstance(same_shaft, (list, tuple)):

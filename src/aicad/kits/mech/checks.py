@@ -50,7 +50,7 @@ from aicad.errors import caller_source
 from aicad.kits.mech.mesh import Mesh, planar_motion
 from aicad.kits.mech.planetary import Planetary
 from aicad.kits.mech.spec import GearError
-from aicad.kits.mech.train import Train, pair_relation
+from aicad.kits.mech.train import Train, order_fault, pair_relation
 from aicad.kits.mech.worm import WormPair
 
 MESH_TOL = 0.02 * mm  # meshes' default tolerance on the flank gap
@@ -89,6 +89,13 @@ def _bad(message: str, source: str | None) -> ModelError:
     return ModelError(message, code="bad-check-args", source=source)
 
 
+def _order(call: str, mesh, a, b, source: str | None) -> None:
+    """Refuse a pair's members given the wrong way round (`order_fault`), naming the call with them swapped."""
+    fault = order_fault(mesh, a, b)
+    if fault:
+        raise _bad(f"{call}: {fault}, mech.{call}(self.{short_name(b)}, self.{short_name(a)}, mesh)", source)
+
+
 def _angle(value: object, what: str, source: str | None) -> Quantity:
     if not isinstance(value, Quantity) or value.dim != "angle":
         raise _bad(f"{what}: expected an angle like 30*deg, got {value_text(value)}", source)
@@ -118,6 +125,7 @@ def meshes(a, b, mesh, *, tol=MESH_TOL, name: str | None = None) -> PartDistance
                         f"or mech.WormPair(...), got {value_text(mesh)}", source=source)
     if not isinstance(tol, Quantity) or tol.dim != "length" or not tol.value > 0:
         raise _bad(f"meshes tol: expected a length above 0 like 0.02*mm, got {value_text(tol)}", source)
+    _order("meshes", mesh, a, b, source)
     worm = isinstance(mesh, WormPair)
     slack = slack_for(mesh.module if worm else mesh.a.module)
     return PartDistance(a=a, b=b, expected=mesh.flank_gap, tol=tol, slack=slack, slack_along=_along(mesh),
@@ -241,6 +249,7 @@ def _pair_turns(a, b, mesh, steps, over, name, source) -> RigidSweep:
     if a is b:
         raise _bad(f"turns: a and b are both {a.path}; give the two members that mesh", source)
     kind, factor, period, module = pair_relation(mesh, source)
+    _order("turns", mesh, a, b, source)
     steps, span = _steps(steps, source), _span(over, period, source)
     run = []
     for d in _samples(steps, span, over is not None):

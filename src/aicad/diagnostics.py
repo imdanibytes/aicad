@@ -102,8 +102,9 @@ STOPPING = frozenset({
     "bad-thread",
     # the gear checks' failures (G1, mech.meshes and mech.turns), as follows-rule is a card rule's
     "gear-mesh-gap", "gear-interference",
-    # a threads_mate with no zero-overlap window (G2a, aicad.thread)
-    "threads-interfere",
+    # a threads_mate with no zero-overlap window, and one whose pair cannot mate before it is turned: another thread,
+    # a cosmetic nut, off the axis, too little engagement along the axis or radially (G2a, aicad.thread)
+    "threads-interfere", "threads-misfit",
     # a hole spec misused (M6a, aicad.hole): a seat that does not match the head, hole.tapped(modelled=False) on FDM,
     # a negative recess, an unknown pilot kind or bore fit, a depth= no deeper than the seat
     "bad-hole",

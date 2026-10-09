@@ -1,24 +1,42 @@
-"""`threads_mate` measured (G2a spec §2.3): on the placed assembly, the screw's `Thread` and the nut's tapped
-hole are of one thread and coaxial (analytic: the thread's recorded frame, the hole's drilled one), engaged at least
-0.8·d along the axis (the thread's span against the nut's material, read along a ray beside the hole), and clear
-of each other over a window of a turn: the screw rotated rigidly about its thread's axis at 36 phases
-(`TopoDS_Shape.Moved`, G1's `RigidSweep` way: never rebuilt, never a boolean), the distance read between only the
-faces each thread made (a head pressed on the nut does not count), `BRepExtrema_DistShapeShape` threaded (7.3s
-against 53s single-threaded for an M10 pair, G2a planning; only `Value()` is read, so the threads' order of
-solutions does not matter). A failure names where the nut is met at its worst phase in the checking part's frame,
-on the face holding it (`measure.face_at`, L1)."""
-import math
-from dataclasses import dataclass
+"""`threads_mate` measured (G2a spec §2.3) on the placed assembly, in this order:
 
+1. **One thread, a modelled nut, coaxial** (analytic: the thread's recorded frame, the hole's drilled one).
+2. **Radial engagement**: the screw's crest at least a quarter of the basic thread depth over the nut's bore (aicad's
+   judgement, typical; below it a turn finds them clear, the threads holding nothing).
+3. **Axial engagement**, at least 0.8·d: the thread's span along the axis against the tapped hole's, read from the
+   hole's own faces along the axis (the hole as cut, its countersinks included; never a ray beside it, which a slim
+   nut's walls or a pocket would miss).
+4. **A zero-overlap window**: the screw rotated rigidly about its thread's axis at 36 phases (`TopoDS_Shape.Moved`,
+   G1's `RigidSweep` way: never rebuilt, never a boolean). The search reads the distance between every face of the
+   screw part reaching into the hole's span and every face of the nut part reaching into the span of the thread or
+   the hole, so a plain shank in the nut is measured too. A face that only lies on the span's end plane (a head
+   seated on the nut) is not. `BRepExtrema_DistShapeShape` is threaded: 7.3s against 53s for an M10 pair (G2a
+   planning). Only `Value()` is read, so the threads' order of solutions does not matter.
+
+A machined pair (neither part printed) is two basic profiles with no axial play, so it fails without a search. A
+full turn found clear passes only because radial engagement was proved first: threads that do not engage are clear
+at every phase.
+
+Pre-search failures carry `threads-misfit`, the search's `threads-interfere`. A failure names the **worst phase**,
+the middle of the longest overlapping run, not the worst overlap: a distance cannot rank overlaps, and spec §2.3's
+"worst overlap" is read so (a recorded deviation, Task 5 fix round 1). It also says where the screw meets the nut
+there, in the checking part's frame and on the face holding it (`measure.face_at`, L1). The fix is given per
+part's process. On FDM it is `[fits] thread`, a side when both parts are printed and all on the printed one when
+only one is. A machined pair's modelled basic profiles always touch: they are toleranced by class, never by
+`[fits] thread`."""
+import math
+
+from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+from OCP.Bnd import Bnd_Box
 from OCP.TopLoc import TopLoc_Location
-from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
+from OCP.gp import gp_Ax1, gp_Ax3, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 
 from aicad.checks import FAIL, PASS
 from aicad.core.graph import EncapsulationError
 from aicad.core.units import Bound, deg, mm
-from aicad.kernel.faces import FaceKey
-from aicad.kernel.hole_checks import Rays, _move, _off_axis, _shown, _world, hole_axes
+from aicad.kernel.faces import FaceKey, faces_of
+from aicad.kernel.hole_checks import Outcome, _move, _off_axis, _shown, _world, hole_axes
 from aicad.kernel.measure import _compound, _local_text, face_at
 from aicad.kernel.threads import form_for
 from aicad.process import process_of
@@ -31,20 +49,12 @@ STEP = 360.0 / PHASES  # deg
 WINDOW = 20.0  # deg: the least zero-overlap window (spec §2.3)
 COAXIAL = 0.05  # mm (spec §2.3)
 ENGAGEMENT = 0.8  # of d: aicad's judgement for printed nuts, typical (spec §2.3)
+RADIAL = 0.25  # of the basic thread depth: the least radial overlap of crest over bore, aicad's judgement, typical
 CLEAR = 1e-6  # mm: closer is touching, a clash (as RigidSweep's `clear`)
+INSIDE = 1e-3  # mm: a face reaches into a span when it passes the span's end planes by more than this
 PARALLEL = 1 - 1e-9
-
-
-@dataclass(frozen=True)
-class Outcome:
-    """What `threads_mate` measured, for `kernel.measure._result`."""
-
-    status: str
-    message: str
-    measured: object = None
-    expected: object = None
-    location: tuple | None = None
-    code: str | None = None
+MISFIT = "threads-misfit"
+INTERFERE = "threads-interfere"
 
 
 def _child(node, feature, what: str, decl):
@@ -57,11 +67,6 @@ def _child(node, feature, what: str, decl):
                                  f"self.nut.tapped, in the checks() of the assembly holding both parts",
                                  path=node.part.path, source=decl.source)
     return child
-
-
-def _faces_of(built, feature) -> list:
-    """The faces of `built`'s placed body that `feature` made (its tags), each once."""
-    return [key.face for key, tags in built.body.table.faces.items() if any(t.feature is feature for t in tags)]
 
 
 def _direction(built, d) -> tuple:
@@ -88,9 +93,31 @@ def _runs(flags: list[bool], value: bool) -> tuple[int, int]:
     return best, best_mid
 
 
-def _distance(screw, nut, axis, angle: float, *, solutions: bool = False):
-    """The screw's faces turned by `angle` (deg) about `axis` against the nut's: the distance (None: OCCT did not
-    finish), and with `solutions` the first closest point on the nut too."""
+def _placed(built, frame: gp_Trsf) -> list:
+    """`(face, lo, hi, r, far)` for each face of `built`'s placed body: its extent along the screw's axis, and its
+    least and most distance from it (of its box in the axis frame `frame`: tight for planes, cylinders and cones;
+    `far` the box's farthest corner, never under the face's)."""
+    loc = TopLoc_Location(frame)
+    out = []
+    for face in faces_of(built.body.shape):
+        box = Bnd_Box()
+        BRepBndLib.AddOptimal_s(face.Moved(loc), box, False, False)
+        if box.IsVoid():
+            continue
+        lo, hi = box.CornerMin(), box.CornerMax()
+        x0, y0, z0, x1, y1, z1 = lo.X(), lo.Y(), lo.Z(), hi.X(), hi.Y(), hi.Z()
+        dx, dy = (0.0 if lo <= 0 <= hi else min(abs(lo), abs(hi)) for lo, hi in ((x0, x1), (y0, y1)))
+        out.append((face, z0, z1, math.hypot(dx, dy), math.hypot(max(abs(x0), abs(x1)), max(abs(y0), abs(y1)))))
+    return out
+
+
+def _within(lo: float, hi: float, span: tuple) -> bool:
+    return hi > span[0] + INSIDE and lo < span[1] - INSIDE
+
+
+def _distance(screw, nut, axis, angle: float):
+    """The screw's faces turned by `angle` (deg) about `axis` against the nut's: `(distance, point on the screw
+    turned back to as placed, point on the nut)`; `(None, None, None)` when OCCT did not finish."""
     trsf = gp_Trsf()
     trsf.SetRotation(axis, math.radians(angle))
     dist = BRepExtrema_DistShapeShape()
@@ -99,29 +126,50 @@ def _distance(screw, nut, axis, angle: float, *, solutions: bool = False):
     dist.LoadS2(nut)
     dist.Perform()
     if not dist.IsDone():
-        return (None, None) if solutions else None
-    if not solutions:
-        return dist.Value()
-    q = dist.PointOnShape2(1) if dist.NbSolution() >= 1 else None
-    return dist.Value(), None if q is None else (q.X(), q.Y(), q.Z())
+        return None, None, None
+    if dist.NbSolution() < 1:
+        return dist.Value(), None, None
+    p = dist.PointOnShape1(1).Transformed(trsf.Inverted())
+    q = dist.PointOnShape2(1)
+    return dist.Value(), (p.X(), p.Y(), p.Z()), (q.X(), q.Y(), q.Z())
+
+
+def _label_of(built, fallback: str):
+    table = built.body.table.faces
+    return lambda f: face_label(table.get(FaceKey(f), ())) or fallback
+
+
+def _printed(s_process: str, n_process: str) -> tuple[str | None, str]:
+    """Which side `[fits] thread` acts on: `"both"` (a side each), `"screw"` or `"nut"` (only the printed one), or
+    None (neither printed); and, for one side, what the clause says of the other."""
+    s_fdm, n_fdm = s_process == "fdm", n_process == "fdm"
+    if s_fdm and n_fdm:
+        return "both", ""
+    if s_fdm:
+        return "screw", f": it thins only the printed screw; the {n_process} nut takes the basic profile"
+    if n_fdm:
+        return "nut", f": it widens only the printed nut; the {s_process} screw takes the basic profile"
+    return None, ""
 
 
 def measure_threads_mate(node, decl) -> Outcome:
-    """`decl` (a `ThreadsMate`) on `node`'s placed children: one thread; coaxial; engaged; then the 36 phases of
-    the screw searched for the longest run of clear phases, which must span at least `WINDOW`."""
+    """`decl` (a `ThreadsMate`) on `node`'s placed children: one thread, a modelled nut, coaxial, engaged radially
+    and along the axis; then the 36 phases of the screw searched for the longest run of clear phases, which must
+    span at least `WINDOW`."""
     screw, nut = decl.screw, decl.nut
     s_built, n_built = _child(node, screw, "screw", decl), _child(node, nut, "nut", decl)
     t = screw.spec
     h = nut.spec.thread_spec if nut.spec.thread_spec is not None else thread_of(nut.spec.item)
     if (t.designation, t.hand) != (h.designation, h.hand):
         return Outcome(FAIL, f"the screw is {t.label} and the nut {h.label}: they mate only on one thread; give both "
-                             f"{t.label}")
+                             f"{t.label}", None, None, None, MISFIT)
     profile = active_profile()
-    n_process = process_of(nut.owner, profile).value
+    s_process, n_process = process_of(screw.owner, profile).value, process_of(nut.owner, profile).value
     n_form = nut.spec.resolve(n_process, profile).thread
     if n_form is None:
         return Outcome(FAIL, f"{nut.path} is a cosmetic tapped hole on a {n_process} part (the tap drill, its thread "
-                             f"only metadata): there is no thread to mate; give hole.tapped(..., modelled=True)")
+                             f"only metadata): there is no thread to mate; give hole.tapped(..., modelled=True)",
+                       None, None, None, MISFIT)
     s_form = form_for(screw, external=True)
     frame = s_built.drilled[(screw, None)]
     sp, sd = s_built.to_world(frame.origin), _direction(s_built, frame.n)
@@ -130,32 +178,64 @@ def measure_threads_mate(node, decl) -> Outcome:
     if abs(cos) < PARALLEL:
         return Outcome(FAIL, f"{t.label}: the nut's hole {ha.name(nut)} is "
                              f"{math.degrees(math.acos(max(-1.0, min(1.0, abs(cos))))):.1f}deg off the screw's axis: "
-                             f"turn the nut to line its hole up with the screw", None, None, hp)
+                             f"turn the nut to line its hole up with the screw", None, None, hp, MISFIT)
     off = _off_axis(sp, sd, hp)
     if off > COAXIAL + 1e-9:
         move = _move(node, sp, sd, hp)
         return Outcome(FAIL, f"{t.label}: the nut's hole {ha.name(nut)} is {off:.2f}mm off the screw's axis (at most "
                              f"{COAXIAL:g}mm): move {n_built.part.path} by {_shown(tuple(-c for c in move))} onto it",
-                       round(off, 6) * mm, Bound("<=", COAXIAL * mm), hp)
-    # the nut's material along the hole: a ray parallel to the axis, just outside the countersinks' mouth
-    reach = n_form.crest_r + t.pitch.value + 0.1
-    start = tuple(p - d + reach * u for p, d, u in zip(hp, hd, _direction(n_built, ha.u)))
-    crossings = Rays(n_built.body.shape).params(start, hd)
-    span = (crossings[0] - 1.0, crossings[1] - 1.0) if len(crossings) >= 2 else (0.0, 0.0)
-    a = sum((s - p) * d for s, p, d in zip(sp, hp, hd))
-    b = a + screw.length * cos
-    engaged = max(0.0, min(max(a, b), span[1]) - max(min(a, b), span[0]))
+                       round(off, 6) * mm, Bound("<=", COAXIAL * mm), hp, MISFIT)
+    # radial engagement: the screw's crest over the nut's bore, by at least RADIAL of the basic depth
+    depth = t.depth.value
+    radial, least = s_form.crest_r - n_form.root_r, RADIAL * depth
+    if radial < least - 1e-9:
+        printed, other = _printed(s_process, n_process)  # never None: basic profiles overlap by the whole depth
+        now = s_form.clearance if printed != "nut" else n_form.clearance
+        most = math.floor((depth - least) / (2 if printed == "both" else 1) * 100 + 1e-9) / 100
+        fix = (f"reduce [fits] thread to at most {most:g}mm a side ({now:g}mm now)" if printed == "both" else
+               f"reduce [fits] thread to at most {most:g}mm ({now:g}mm now){other}")
+        said = (f"the threads don't engage: the screw's crest radius {s_form.crest_r:.3g}mm is inside the nut's bore "
+                f"radius {n_form.root_r:.3g}mm" if radial <= 0 else
+                f"the threads engage only {radial:.2f}mm radially (the screw's crest radius {s_form.crest_r:.3g}mm "
+                f"over the nut's bore radius {n_form.root_r:.3g}mm), under {least:.2f}mm, a quarter of the thread's "
+                f"depth (aicad's judgement, typical)")
+        return Outcome(FAIL, f"{t.label}: {said}: {fix}", round(radial, 6) * mm, Bound(">=", round(least, 6) * mm),
+                       hp, MISFIT)
+    # axial engagement: the thread's span [0, length] along the screw's axis against the tapped hole's faces'
+    axis_frame = gp_Trsf()
+    axis_frame.SetTransformation(gp_Ax3(gp_Pnt(*sp), gp_Dir(*sd)))  # world -> the screw's axis frame
+    s_faces, n_faces = _placed(s_built, axis_frame), _placed(n_built, axis_frame)
+    near = n_form.crest_r + t.pitch.value + 0.5  # the countersinks' mouth: the hole's own faces lie inside it
+    hole = [(lo, hi) for f, lo, hi, r, _ in n_faces
+            if r <= near and any(tag.feature is nut for tag in n_built.body.table.faces.get(FaceKey(f), ()))]
+    span = (min(lo for lo, _ in hole), max(hi for _, hi in hole)) if hole else (0.0, 0.0)
+    thread_span = (0.0, screw.length)
+    engaged = max(0.0, min(thread_span[1], span[1]) - max(thread_span[0], span[0]))
     need = ENGAGEMENT * t.major_d.value
     if engaged < need - 1e-6:
         return Outcome(FAIL, f"{t.label} engages {engaged:.1f}mm of the nut, under {need:g}mm (0.8·d, typical for a "
                              f"printed nut): a longer thread, or a thicker nut (thread.nut_hex(t) is ISO 4032's)",
-                       round(engaged, 6) * mm, Bound(">=", need * mm), hp)
-    s_faces, n_list = _compound(_faces_of(s_built, screw)), _faces_of(n_built, nut)
-    n_faces = _compound(n_list)
+                       round(engaged, 6) * mm, Bound(">=", need * mm), hp, MISFIT)
+    if _printed(s_process, n_process)[0] is None:
+        # neither part printed: both are the basic profile, with no axial play, so they touch at every phase (no
+        # search needed to say so) and only a tolerance class, never [fits] thread, parts them
+        return Outcome(FAIL, f"{t.label}: no zero-overlap window of {WINDOW:g}deg in a turn of the screw: the modelled "
+                             f"basic profiles touch: machined threads are toleranced by class ({s_form.tolerance}/"
+                             f"{n_form.tolerance} on the drawing), not by [fits] thread, so no setting here clears "
+                             f"them; keep the nut's hole.tapped(...) without modelled=True (cosmetic) and drop this "
+                             f"check, or print the pair (process='fdm')", 0 * deg, Bound(">=", WINDOW * deg), hp,
+                       INTERFERE)
+    # the search: every face of the screw part in the hole's span, every face of the nut part in either span
+    s_near = [(f, far) for f, lo, hi, _, far in s_faces if _within(lo, hi, span)]
+    s_in = [f for f, _ in s_near]
+    reach = max((far for _, far in s_near), default=0.0) + 0.01  # the screw turns within this of its axis
+    both = (min(span[0], thread_span[0]), max(span[1], thread_span[1]))
+    n_in = [f for f, lo, hi, r, _ in n_faces if _within(lo, hi, both) and r <= reach]
+    s_compound, n_compound = _compound(s_in), _compound(n_in)
     axis = gp_Ax1(gp_Pnt(*sp), gp_Dir(*sd))
     clear = []
     for k in range(PHASES):
-        value = _distance(s_faces, n_faces, axis, k * STEP)
+        value, _, _ = _distance(s_compound, n_compound, axis, k * STEP)
         clear.append(value is not None and value > CLEAR)
     run, _ = _runs(clear, True)
     window = 360.0 if run == PHASES else max(run - 1, 0) * STEP
@@ -163,23 +243,36 @@ def measure_threads_mate(node, decl) -> Outcome:
     expected = Bound(">=", WINDOW * deg)
     if window >= WINDOW - 1e-9:
         return Outcome(PASS, f"{t.label}: coaxial within {off:.2f}mm, engaged {engaged:.1f}mm (>= {need:g}mm, 0.8·d, "
-                             f"typical), clear over {window:g}deg of a turn ({n_clear} of {PHASES} phases)",
-                       window * deg, expected, hp)
-    # the worst phase: the middle of the longest overlapping run (a distance cannot rank overlaps), and where the
-    # screw meets the nut there, in the checking part's frame, on the face holding it (L1)
+                             f"typical) and {radial:.2f}mm radially, clear over {window:g}deg of a turn ({n_clear} of "
+                             f"{PHASES} phases)", window * deg, expected, hp)
+    # the worst phase (the middle of the longest overlapping run), and what of the screw meets the nut there
     _, worst = _runs(clear, False)
-    _, met = _distance(s_faces, n_faces, axis, worst * STEP, solutions=True)
-    table = n_built.body.table.faces
     at = (f"overlapping at every phase, at {worst * STEP:g}deg" if n_clear == 0 else
           f"overlapping at {PHASES - n_clear}, worst at {worst * STEP:g}deg")
-    where = at if met is None else (
-        f"{at} meeting the nut at {_local_text(node, met)} on "
-        f"{face_at(met, n_list, lambda f: face_label(table.get(FaceKey(f), ())), nut.path)}")
-    delta = s_form.clearance + n_form.clearance
+    stats = (f"no zero-overlap window of {WINDOW:g}deg in a turn of the screw: clear over {window:g}deg ({n_clear} of "
+             f"{PHASES} phases), {at}")
+    s_name, n_name = _label_of(s_built, s_built.part.path), _label_of(n_built, nut.path)
+    plain = [f for f in s_in if not any(tag.feature is screw
+                                        for tag in s_built.body.table.faces.get(FaceKey(f), ()))]
+    if plain:
+        value, p, q = _distance(_compound(plain), n_compound, axis, worst * STEP)
+        if value is not None and value <= CLEAR and p is not None:
+            return Outcome(FAIL, f"{t.label}: {stats}: {face_at(p, plain, s_name, s_built.part.path)} meets the nut "
+                                 f"at {_local_text(node, q)} on {face_at(q, n_in, n_name, nut.path)}, not its thread, "
+                                 f"so no clearance clears it: the nut sits over {s_built.part.path}'s plain part; move "
+                                 f"the nut onto the thread, or start the thread where the nut sits", window * deg,
+                           expected, q, INTERFERE)
+    _, _, q = _distance(s_compound, n_compound, axis, worst * STEP)
+    where = "" if q is None else f" meeting the nut at {_local_text(node, q)} on {face_at(q, n_in, n_name, nut.path)}"
     flank = math.radians(t.flank_angle.value)
-    add = max(0.0, (t.pitch.value * (WINDOW + STEP) / 360 / (2 * math.tan(flank)) - delta) / 2)
-    add = math.ceil(add * 100 - 1e-9) / 100
-    return Outcome(FAIL, f"{t.label}: no zero-overlap window of {WINDOW:g}deg in a turn of the screw: clear over "
-                         f"{window:g}deg ({n_clear} of {PHASES} phases), {where}; add about {add:.2f}mm a side of "
-                         f"clearance ([fits] thread, {delta / 2:g}mm a side now; 0.2mm suits FDM)", window * deg,
-                   expected, met if met is not None else hp, code="threads-interfere")
+    # the two clearances' sum whose axial play (2·c·tan θ) spans a window and a step of a pitch
+    play = t.pitch.value * (WINDOW + STEP) / 360 / (2 * math.tan(flank))
+    delta = s_form.clearance + n_form.clearance
+    printed, other = _printed(s_process, n_process)  # one side printed at least: a machined pair returned above
+    now = s_form.clearance if printed != "nut" else n_form.clearance
+    add = max(play - delta, 0.0) / (2 if printed == "both" else 1)
+    add = max(math.ceil(add * 100 - 1e-9) / 100, 0.01)
+    advice = (f"add about {add:.2f}mm a side of clearance ([fits] thread, {now:g}mm a side now; 0.2mm suits FDM)"
+              if printed == "both" else f"add about {add:.2f}mm to [fits] thread ({now:g}mm now){other}")
+    return Outcome(FAIL, f"{t.label}: {stats}{where}; {advice}", window * deg, expected, q if q is not None else hp,
+                   INTERFERE)

@@ -3,10 +3,11 @@ one thread, engaged at least 0.8·d, and clear over a window of at least 20deg o
 searched by rigid rotations of the evaluated solids. At [fits] thread 0.2mm the M10 pair mates; at 0 it does not."""
 import pytest
 
-from aicad import Assembly, Length, build, deg, mm, thread, threads_mate
+from aicad import (Assembly, Cylinder, Extrude, Holes, Length, Part, Sketch, Thread, build, deg, hole, mm, thread,
+                   threads_mate)
 from aicad.core.graph import ModelError
 from aicad.profile import Profile
-from tests.threads.parts import Nut, Screw
+from tests.threads.parts import M10, Nut, Screw
 
 
 class Clamp(Assembly):
@@ -51,20 +52,17 @@ def test_at_zero_clearance_there_is_no_window():
 
 def test_off_axis_fails_naming_how_far():
     check = _check(build(Clamp(nut_off=0.3 * mm), Profile(process="fdm")))
-    assert check.status == "fail" and "0.30mm off the screw's axis (at most 0.05mm)" in check.message
+    assert check.status == "fail" and check.code == "threads-misfit"
+    assert "0.30mm off the screw's axis (at most 0.05mm)" in check.message
 
 
 def test_too_little_engagement_fails():
     check = _check(build(Clamp(nut_at=12 * mm), Profile(process="fdm")))  # the nut 12 to 20.4: 6mm of thread in it
-    assert check.status == "fail"
+    assert check.status == "fail" and check.code == "threads-misfit"
     assert "engages 6.0mm of the nut, under 8mm (0.8·d, typical for a printed nut)" in check.message
 
 
 def test_another_thread_fails_by_name():
-    class Other(Clamp):
-        def checks(self):
-            yield threads_mate(self.screw.thread, self.nut.tapped)
-
     class M8Nut(Nut):
         def build(self):
             from aicad import Extrude, Holes, Sketch, hole
@@ -72,13 +70,14 @@ def test_another_thread_fails_by_name():
             self.body = Extrude(Sketch.polygon(6, across_flats=16 * mm), self.thickness)
             self.tapped = Holes(hole.tapped(thread.metric("M8"))).through(self.body.end)
 
-    class Mixed(Other):
+    class Mixed(Clamp):
         def build(self):
             self.screw = Screw().at(0 * mm, 0 * mm, -2 * mm)
             self.nut = M8Nut().at(0 * mm, 0 * mm, 5 * mm)
 
     check = _check(build(Mixed(), Profile(process="fdm")))
-    assert check.status == "fail" and "the screw is M10x1.5 and the nut M8x1.25" in check.message
+    assert check.status == "fail" and check.code == "threads-misfit"
+    assert "the screw is M10x1.5 and the nut M8x1.25" in check.message
 
 
 def test_its_arguments_are_checked_at_the_line():
@@ -112,3 +111,152 @@ def test_the_longest_clear_run_wraps_round_the_turn():
     assert _runs(flags, True) == (3, 0)  # 5, 0, 1: its middle at 0
     assert _runs(flags, False) == (3, 3)
     assert _runs([False] * 4, True) == (0, 0) and _runs([False] * 4, False) == (4, 0)
+
+
+# --- fix round 1 (Task 5 review): the whole screw in the nut, radial engagement, machined pairs, the span ---------
+
+
+class Bolt(Part):
+    """An M10 bolt: a head (z 0 to 5), a 6mm plain shank of the major diameter, then 15mm of thread."""
+
+    process = "fdm"
+
+    def build(self):
+        self.head = Cylinder(8 * mm, 5 * mm)
+        self.shank = Cylinder(5 * mm, 6 * mm).on(self.head.top)
+        self.thread = Thread(M10, 15 * mm).on(self.shank.top)
+
+
+class ThickNut(Nut):
+    thickness: Length = 12 * mm
+
+
+class Shanked(Clamp):
+    """The bolt's shank z 3 to 9, its thread 9 to 24; a 12mm nut 5 to 17: 4mm of it over the shank, 8mm threaded."""
+
+    def build(self):
+        self.screw = Bolt().at(0 * mm, 0 * mm, -2 * mm)
+        self.nut = ThickNut().at(0 * mm, 0 * mm, 5 * mm)
+
+
+def test_a_plain_shank_in_the_nut_fails_naming_it():
+    check = _check(build(Shanked(), Profile(process="fdm")))
+    assert check.status == "fail" and check.code == "threads-interfere", check.message
+    assert check.message.split(" meets the nut")[0].endswith("shanked.screw.shank.side")
+    assert "not its thread" in check.message and "move the nut onto the thread" in check.message
+    assert "add about" not in check.message
+
+
+def test_too_much_clearance_leaves_the_threads_unengaged():
+    """[fits] thread 0.5mm: the screw's crest (R - 0.5) inside the nut's bore (R - h + 0.5): no thread holds, and no
+    turn finds them touching (the search would read 360deg clear)."""
+    check = _check(build(Clamp(), Profile(process="fdm", thread_clearance=0.5 * mm)))
+    assert check.status == "fail" and check.code == "threads-misfit"
+    assert ("the threads don't engage: the screw's crest radius 4.5mm is inside the nut's bore radius 4.69mm: "
+            "reduce [fits] thread to at most 0.3mm a side (0.5mm now)") in check.message
+
+
+class Across13(Nut):
+    """An M10 nut 13mm across flats: its walls (1.3mm at the flats) inside the countersinks' mouth."""
+
+    def build(self):
+        self.body = Extrude(Sketch.polygon(6, across_flats=13 * mm), self.thickness)
+        self.tapped = Holes(hole.tapped(M10)).through(self.body.end)
+
+
+class Turned(Clamp):
+    def build(self):
+        self.screw = Screw().at(0 * mm, 0 * mm, -2 * mm, turn=137 * deg)
+        self.nut = Across13().at(0 * mm, 0 * mm, 5 * mm)
+
+
+def test_the_suggested_clearance_passes_whatever_the_screws_phase_in_a_slim_nut():
+    """At 0 the check says add about 0.06mm a side; at 0.06mm it passes (a 30deg window: the clamp's unturned, Task 5
+    review), the screw turned 137deg as assembled, in a 13mm nut whose engagement is read along the axis, not by a
+    ray beside the hole."""
+    check = _check(build(Turned(), Profile(process="fdm", thread_clearance=0.06 * mm)))
+    assert check.status == "pass", check.message
+    assert "engaged 8.4mm" in check.message and check.measured.value in (20, 30)  # 33deg of play, sampled per 10
+
+
+M10_LH, TR10 = thread.metric("M10", hand="left"), thread.trapezoidal("Tr10x2")
+
+
+def _screw(t, process="fdm"):
+    class S(Screw):
+        def build(self):
+            self.head = Cylinder(8 * mm, 5 * mm)
+            self.thread = Thread(t, self.length).on(self.head.top)
+
+    S.process = process
+    return S
+
+
+def _nut(t, process="fdm", modelled=None):
+    class N(Nut):
+        def build(self):
+            self.body = Extrude(Sketch.polygon(6, across_flats=16 * mm), self.thickness)
+            self.tapped = Holes(hole.tapped(t, modelled=modelled)).through(self.body.end)
+
+    N.process = process
+    return N
+
+
+class Hands(Assembly):
+    """A left-hand M10 pair and a Tr10x2 pair, side by side."""
+
+    def build(self):
+        self.lh_screw = _screw(M10_LH)().at(0 * mm, 0 * mm, -2 * mm)
+        self.lh_nut = _nut(M10_LH)().at(0 * mm, 0 * mm, 5 * mm)
+        self.tr_screw = _screw(TR10)().at(40 * mm, 0 * mm, -2 * mm)
+        self.tr_nut = _nut(TR10)().at(40 * mm, 0 * mm, 5 * mm)
+
+    def checks(self):
+        yield threads_mate(self.lh_screw.thread, self.lh_nut.tapped)
+        yield threads_mate(self.tr_screw.thread, self.tr_nut.tapped)
+
+
+def test_left_hand_and_trapezoidal_pairs_mate():
+    """At 0.2mm: the left hand as the right (100deg); Tr10x2 narrower, its 15deg flanks taking a third of the axial
+    play (30deg)."""
+    result = build(Hands(), Profile(process="fdm"))
+    lh, tr = (c for c in result.checks if c.name.startswith("threads_mate"))
+    assert lh.status == "pass" and lh.measured.value == 100, lh.message
+    assert tr.status == "pass" and tr.measured.value == 30, tr.message
+
+
+class Machined(Assembly):
+    """Two modelled pairs with a machined nut: a machined screw (both basic profiles), and a printed one."""
+
+    def build(self):
+        self.cnc_screw = _screw(M10, "cnc")().at(0 * mm, 0 * mm, -2 * mm)
+        self.cnc_nut = _nut(M10, "cnc", modelled=True)().at(0 * mm, 0 * mm, 5 * mm)
+        self.fdm_screw = Screw().at(40 * mm, 0 * mm, -2 * mm)
+        self.fdm_nut = _nut(M10, "cnc", modelled=True)().at(40 * mm, 0 * mm, 5 * mm)
+
+    def checks(self):
+        yield threads_mate(self.cnc_screw.thread, self.cnc_nut.tapped)
+        yield threads_mate(self.fdm_screw.thread, self.fdm_nut.tapped)
+
+
+@pytest.fixture(scope="module")
+def machined():
+    result = build(Machined(), Profile(process="fdm", thread_clearance=0.05 * mm))
+    return {c.name: c for c in result.checks if c.name.startswith("threads_mate")}
+
+
+def test_a_machined_pair_is_never_told_to_change_fits_thread(machined):
+    check = machined["threads_mate(cnc_screw.thread, cnc_nut.tapped)"]
+    assert check.status == "fail" and check.code == "threads-interfere"
+    assert ("the modelled basic profiles touch: machined threads are toleranced by class (6g/6H on the drawing), "
+            "not by [fits] thread") in check.message
+    assert "hole.tapped(...) without modelled=True" in check.message and "process='fdm'" in check.message
+    assert "add about" not in check.message
+
+
+def test_a_printed_screw_in_a_machined_nut_takes_the_clearance_on_its_own_side(machined):
+    """Only the printed screw is thinned: the 0.108mm of play a 20deg window needs (plus a step) all on its side."""
+    check = machined["threads_mate(fdm_screw.thread, fdm_nut.tapped)"]
+    assert check.status == "fail" and check.code == "threads-interfere"
+    assert ("add about 0.06mm to [fits] thread (0.05mm now): it thins only the printed screw; the cnc nut takes "
+            "the basic profile") in check.message

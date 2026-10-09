@@ -11,10 +11,15 @@ from aicad.thread.feature import Thread
 def threads_mate(screw, nut, *, name: str | None = None) -> ThreadsMate:
     """The screw's thread mates with the nut's (G2a spec §2.3): `screw` a `Thread` of one direct child
     (`self.screw.thread`), `nut` a `Holes` made from `hole.tapped(...)` of another (`self.nut.tapped`). Measured
-    on the placed assembly: coaxial within 0.05mm and one thread; engaged at least 0.8·d (typical, for a printed
-    nut); and clear of each other over a window of at least 20deg of a turn of the screw, 36 rotations of the
-    evaluated screw about its axis searched (no phase to compute by hand): else `threads-interfere`, naming the
-    window, the worst phase and the clearance to add."""
+    on the placed assembly: coaxial within 0.05mm and one thread; the screw's crest at least a quarter of the
+    thread's depth over the nut's bore, and at least 0.8·d of thread in the tapped hole along the axis (both aicad's
+    judgement, typical, for a printed pair); else `threads-misfit`, naming the fix. Then clear of each other over a
+    window of at least 20deg of a turn of the screw: 36 rotations of the evaluated screw about its axis are searched
+    (no phase to compute by hand), measuring the whole screw where it lies in the nut, so a plain shank there is
+    named. Else `threads-interfere`, naming the window, the worst phase (the middle of the longest overlapping run)
+    and the fix: `[fits] thread` on a printed part, a tolerance class on a machined pair. A trapezoidal thread's
+    window is about a third of a metric one's at one clearance (its 15deg flanks: Tr10x2 30deg at 0.2mm, M10x1.5
+    100deg)."""
     source = caller_source()
     if not isinstance(screw, Thread):
         raise ModelError(f"threads_mate screw: expected a Thread feature of a child part, like self.screw.thread, "

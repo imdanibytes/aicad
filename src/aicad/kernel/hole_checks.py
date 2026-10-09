@@ -110,13 +110,15 @@ class Rays:
 
 @dataclass(frozen=True)
 class Outcome:
-    """What a hole check measured, for `kernel.measure._result`."""
+    """What a hole check (or `threads_mate`, `kernel.thread_checks`) measured, for `kernel.measure._result`; `code`
+    a failure's code, when it has one."""
 
     status: str
     message: str
     measured: object
     expected: object
     location: tuple | None
+    code: str | None = None
 
 
 @dataclass(frozen=True)

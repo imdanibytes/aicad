@@ -49,3 +49,17 @@ def test_a_tapped_hole_of_another_pitch_is_refused_at_the_line():
     assert c.message == ("screw_fits: the into hole is tapped M6x0.75, but M6_FLAT's thread is M6x1: tap it "
                          "hole.tapped(M6_FLAT), or thread.metric(\"M6\")")
     assert c.source.endswith("test_screw_fits.py:30")
+
+
+def test_a_left_hand_or_trapezoidal_tapped_hole_is_refused():
+    """Called as an assembly's checks() would (the declaration needs no build)."""
+    import pytest
+
+    from aicad.core.graph import ModelError
+
+    lid = Holes(hole.clearance(M6_FLAT, seat="countersink"))
+    for t, shown in ((thread.metric("M6", hand="left"), "M6x1 LH"), (thread.trapezoidal("Tr6x1"), "Tr6x1")):
+        with pytest.raises(ModelError) as err:
+            screw_fits(M6_FLAT, 12 * mm, through=lid, into=Holes(hole.tapped(t)))
+        assert err.value.code == "bad-check-args"
+        assert str(err.value).startswith(f"screw_fits: the into hole is tapped {shown}, but M6_FLAT's thread is M6x1")

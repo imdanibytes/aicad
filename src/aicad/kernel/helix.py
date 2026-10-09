@@ -83,6 +83,14 @@ def profile_area(sf: SketchFace, frame: Frame) -> tuple[float, float]:
     return props.Mass(), sum((p - o) * u for p, o, u in zip((c.X(), c.Y(), c.Z()), frame.origin, frame.u))
 
 
+def _profile_height(sf: SketchFace, frame: Frame) -> float:
+    """The profile's centroid along the axis (mm: its v in the half-plane, from the frame's origin)."""
+    props = GProp_GProps()
+    BRepGProp.SurfaceProperties_s(sf.face, props)
+    c = props.CentreOfMass()
+    return sum((p - o) * n for p, o, n in zip((c.X(), c.Y(), c.Z()), frame.origin, frame.n))
+
+
 def pappus(area: float, r_c: float, pitch: float, s0: float, s1: float, starts: int = 1) -> float:
     """The swept volume: area × centroid radius × the angle swept, 2π(s1 − s0)/pitch, per start."""
     return area * r_c * 2 * math.pi * (s1 - s0) / pitch * starts
@@ -159,9 +167,15 @@ def swept_tool(feature, sf: SketchFace, frame: Frame, pitch: float, right: bool,
     axial half-plane), or with `per_turn` one per turn of each start (bd_warehouse's method, measured robust
     where one long sweep is not: G2a planning). Each sweep's two caps are `ends`, every other face `flank`: the
     role names given (a `Thread`'s caps are `flank` too, a tapped hole's every face `wall`), with `index` (a hole
-    pattern's instance, G2a Task 4). A last piece shorter than `FOLD` of a turn is folded into the one before it."""
+    pattern's instance, G2a Task 4). A last piece shorter than `FOLD` of a turn is folded into the one before it.
+
+    Each spine is the helix through the profile's centroid, lifted by its height along the axis (OCCT-044:
+    `MakePipeShell` sweeps a lone profile from the spine point nearest it, so a profile drawn a turn or more up the
+    axis from a spine at its frame's origin, as a worm's thread centred on its mid-length, swept from the wrong
+    turn: the per-turn pieces then failed to sew). The screw motion is the same, so the solid is too."""
     hand = 1.0 if right else -1.0
     _, r_c = profile_area(sf, frame)
+    lifted = tuple(o + _profile_height(sf, frame) * n for o, n in zip(frame.origin, frame.n))
     cuts = [s0]
     while per_turn and cuts[-1] + pitch < s1 - FOLD * pitch:
         cuts.append(cuts[-1] + pitch)
@@ -177,7 +191,7 @@ def swept_tool(feature, sf: SketchFace, frame: Frame, pitch: float, right: bool,
             turn, lift = gp_Trsf(), gp_Trsf()
             turn.SetRotation(axis, hand * 2 * math.pi * a / pitch + phase)
             lift.SetTranslation(gp_Vec(*(a * n for n in frame.n)))
-            op = BRepOffsetAPI_MakePipeShell(helix_wire(frame.origin, frame.n, x_dir, r_c, pitch, a, b, right=right))
+            op = BRepOffsetAPI_MakePipeShell(helix_wire(lifted, frame.n, x_dir, r_c, pitch, a, b, right=right))
             op.SetMode(True)  # Frenet
             op.Add(BRepBuilderAPI_Transform(wire, lift.Multiplied(turn), True).Shape(), False, False)
             op.Build()

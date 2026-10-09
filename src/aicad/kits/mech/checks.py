@@ -30,6 +30,7 @@ from aicad.errors import caller_source
 from aicad.kits.mech.mesh import Mesh, planar_motion
 from aicad.kits.mech.planetary import Planetary
 from aicad.kits.mech.spec import GearError
+from aicad.kits.mech.worm import WormPair
 
 MESH_TOL = 0.02 * mm  # meshes' default tolerance on the flank gap
 # The slack: above the splines' overlap at zero backlash (about 2.9µm at module 1.5, about 0.002·module; G1 Task 3
@@ -46,6 +47,8 @@ def slack_for(module: Quantity) -> Quantity:
 MESHES_FIX = ("the gears are misplaced or misphased: place each at the gearbox's pose for one crank "
               "(gb.sun_pose(crank), gb.planet_poses(crank), gb.ring_pose()) or mesh.pose_b(), built from the same "
               "GearSpecs")
+WORM_FIX = ("the worm and wheel are misplaced or misphased: place the worm on pair.worm_frame() turned the worm "
+            "angle a (.on(axis, turn=a)) and the wheel at pair.pose_wheel(a), built from the same WormPair")
 TURNS_FIX = ("the train binds as it turns: build each gear from gb's GearSpecs and place it at gb's pose for the "
              "assembly's crank; gb.checks() names a rule that fails")
 
@@ -69,19 +72,23 @@ def meshes(a, b, mesh, *, tol=MESH_TOL, name: str | None = None) -> PartDistance
     must part under a shift of `slack_for(module)` along its line of centres,
     else it overlaps and fails (at zero backlash the gap expected is 0mm).
     Name only gears that mesh (`a` is not `b`), as `gb.sun_planet` and
-    `gb.planet_ring` pair them: two planets of one pattern do not."""
+    `gb.planet_ring` pair them: two planets of one pattern do not. `mesh`
+    may be a `WormPair`: a the worm, b the wheel (its slack at the axial
+    module, along the line from the worm's axis to the wheel's)."""
     source = caller_source()
     a, b = check_part(a, "meshes a", source), check_part(b, "meshes b", source)
     if a is b:
         raise _bad(f"meshes: a and b are both {getattr(a, 'path', a)}; give the two gears that mesh, as "
                    f"meshes(self.sun, self.planets, gb.sun_planet)", source)
-    if not isinstance(mesh, Mesh):
-        raise GearError(f"meshes mesh takes a mech.Mesh, like gb.sun_planet or mech.Mesh(sun, planet), got "
-                        f"{value_text(mesh)}", source=source)
+    if not isinstance(mesh, (Mesh, WormPair)):
+        raise GearError(f"meshes mesh takes a mech.Mesh or mech.WormPair, like gb.sun_planet, mech.Mesh(sun, planet) "
+                        f"or mech.WormPair(...), got {value_text(mesh)}", source=source)
     if not isinstance(tol, Quantity) or tol.dim != "length" or not tol.value > 0:
         raise _bad(f"meshes tol: expected a length above 0 like 0.02*mm, got {value_text(tol)}", source)
-    return PartDistance(a=a, b=b, expected=mesh.flank_gap, tol=tol, slack=slack_for(mesh.a.module),
-                        code="gear-mesh-gap", fix=MESHES_FIX,
+    worm = isinstance(mesh, WormPair)
+    slack = slack_for(mesh.module if worm else mesh.a.module)
+    return PartDistance(a=a, b=b, expected=mesh.flank_gap, tol=tol, slack=slack,
+                        code="gear-mesh-gap", fix=WORM_FIX if worm else MESHES_FIX,
                         name=name if name is not None else f"meshes({short_name(a)}, {short_name(b)})", source=source)
 
 

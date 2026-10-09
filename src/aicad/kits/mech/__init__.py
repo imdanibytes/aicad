@@ -57,6 +57,18 @@ Ready-made parts (§2.5) for a plain gear: `SpurGear(spec, width, bore=None)`
     self.sun = mech.SpurGear(gb.sun, 6 * mm, bore=5 * mm).at(gb.sun_pose(self.crank))
     self.ring = mech.RingGear(gb.ring, 6 * mm, gb.rim_d).at(gb.ring_pose())
 
+A worm pair (G2a §3.2) is `mech.WormPair(module=1.5*mm, starts=1,
+wheel_teeth=30, worm_d=14*mm)` (the worm's axial module; or lead_angle=):
+ratio, lead angle, lead, centre distance, self-locking, the wheel a helical
+GearSpec; `mech.Worm(pair, length).on(pair.worm_frame(), turn=a)`,
+`mech.WormWheel(pair, width).at(pair.pose_wheel(a))`:
+
+    self.axis = pair.worm_frame()
+    self.worm = mech.Worm(pair, 30 * mm).on(self.axis, turn=self.crank)
+    self.wheel = mech.WormWheel(pair, 8 * mm).at(pair.pose_wheel(self.crank))
+    yield from pair.checks()
+    yield mech.meshes(self.worm, self.wheel, pair)
+
 `aicad help gears` (`gears_text()`, the MCP resource
 `aicad://reference/gears`) is the kit's reference; examples/gearbox the
 whole planetary gearbox.
@@ -65,11 +77,12 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 from aicad.kits.mech.checks import meshes, turns
 from aicad.kits.mech.help import gears_text
 from aicad.kits.mech.mesh import Mesh, planar_motion
-from aicad.kits.mech.parts import RingGear, SpurGear
+from aicad.kits.mech.parts import RingGear, SpurGear, Worm, WormWheel
 from aicad.kits.mech.planetary import MODULES, Options, Planetary, Rejected
 from aicad.kits.mech.spec import GearError, GearSpec, check_of, inv, inv_inverse
 from aicad.kits.mech.tooth import flank_start, gear_sketch, ring_sketch
+from aicad.kits.mech.worm import WormPair, WormSpec
 
 __all__ = ["GearError", "GearSpec", "MODULES", "Mesh", "Options", "Planetary", "Rejected", "RingGear", "SpurGear",
-           "check_of", "flank_start", "gear_sketch", "gears_text", "inv", "inv_inverse", "meshes", "planar_motion",
-           "ring_sketch", "turns"]
+           "Worm", "WormPair", "WormSpec", "WormWheel", "check_of", "flank_start", "gear_sketch", "gears_text", "inv",
+           "inv_inverse", "meshes", "planar_motion", "ring_sketch", "turns"]

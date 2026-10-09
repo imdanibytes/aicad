@@ -9,18 +9,25 @@ axis). Place one at a gearbox's pose:
         GB.sun_pose(self.crank))
     self.ring = mech.RingGear(GB.ring, 6 * mm, GB.rim_d).at(GB.ring_pose())
 
+A worm pair's `Worm` and `WormWheel` (G2a §3.2) are placed by the pair:
+
+    self.axis = pair.worm_frame()
+    self.worm = mech.Worm(pair, 30 * mm).on(self.axis, turn=self.crank)
+    self.wheel = mech.WormWheel(pair, 8 * mm).at(pair.pose_wheel(self.crank))
+
 A part that needs more (a hub, a flange, spokes) draws `gear_sketch` or
 `ring_sketch` itself. Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 
 from aicad.checks import Check
-from aicad.core.features import Extrude
+from aicad.core.features import Extrude, HelicalSweep
 from aicad.core.part import Part
 from aicad.core.sketch import Sketch
 from aicad.core.units import Length, Quantity, deg, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.spec import GearError, GearSpec
 from aicad.kits.mech.tooth import gear_sketch, ring_sketch
+from aicad.kits.mech.worm import WormPair
 from aicad.profile import active_profile
 
 RING_WALL = 2.4 * mm  # a RingGear's wall outside its root circle when no rim_d is given (as Planetary's ring_wall)
@@ -231,3 +238,83 @@ class RingGear(Part):
         rim = (self._rim().value - self.spec.root_d.value) / 2
         yield Check(rim >= wall.value - 1e-9, rim * mm, f">= {wall} (min_wall)", name="rim wall",
                     source=self._call_source, fix=RIM_FIX)
+
+
+def _bore_check(part: Part, bore: "Quantity | Sketch", root_d: Quantity):
+    """`bore inside the root`: the bore's largest radius plus the profile's `min_wall` at most the root radius."""
+    wall = active_profile().min_wall
+    radius, root = _largest_radius(bore), root_d.value / 2
+    return Check(radius + wall.value <= root + 1e-9, radius * mm,
+                 f"<= {root - wall.value:.3f}mm (the root radius {root:.3f}mm less min_wall {wall})",
+                 name="bore inside the root", source=part._call_source, fix=BORE_FIX)
+
+
+class Worm(Part):
+    """A worm (G2a spec §3.2): a core at the root diameter and the axial tooth swept along a true helix
+    (`HelicalSweep`, `starts` of them), `length` long. Its own origin is its mid-length on its axis (own z), so
+    `.on(pair.worm_frame(), turn=...)` places it: at turn 0 a thread is centred on its +x (toward the wheel) at
+    its mid-length. An optional `bore`, as `SpurGear`'s, cut through. Ports `start`, `end` (the core's faces),
+    `axis` (its origin). Printed axis-vertical, its flanks overhang by 90deg less the axial pressure angle: allow
+    potential-overhang on its thread with that reason.
+
+    Its check, with a bore: `bore inside the root`, as `SpurGear`'s, against the worm's root diameter."""
+
+    pair: WormPair = WormPair(1.5 * mm, 1, 30, 14 * mm)
+    length: Length = 30 * mm
+
+    def __init__(self, pair=None, length=None, bore=None, **params):
+        if pair is not None:
+            params["pair"] = pair
+        if length is not None:
+            params["length"] = length
+        super().__init__(**params)
+        self.bore = _bore(bore, caller_source())
+
+    def build(self):
+        worm, half = self.pair.worm, self.length / 2
+        self.core = Extrude(Sketch.circle(worm.root_d / 2).at(0 * mm, 0 * mm, -half), self.length)
+        self.thread = HelicalSweep(worm.profile(v=half), worm.lead, self.length, hand=worm.hand,
+                                   starts=worm.starts).at(0 * mm, 0 * mm, -half)
+        if self.bore is not None:
+            self.hole = Extrude(_bore_sketch(self.bore, self.core.end), cut=True)
+        self.port("start", self.core.start)
+        self.port("end", self.core.end)
+        self.port("axis", self.origin)
+
+    def checks(self):
+        if self.bore is not None:
+            yield _bore_check(self, self.bore, self.pair.worm.root_d)
+
+
+class WormWheel(Part):
+    """A worm's wheel (G2a spec §3.2): `pair.wheel` (a helical gear of the worm's lead angle and hand)
+    extruded `width` and twisted about its mid-plane (the section there is `gear_sketch` at turn 0, tooth 0 on
+    +x), its own origin there on its axis, so `.at(pair.pose_wheel(worm_angle))` places it. Non-throated: point
+    contact with the worm (a throated wheel is later). Ports `bottom`, `top`, `axis`; a `bore` as `SpurGear`'s,
+    cut in the wheel's own (untwisted) axes, and its check."""
+
+    pair: WormPair = WormPair(1.5 * mm, 1, 30, 14 * mm)
+    width: Length = 8 * mm
+
+    def __init__(self, pair=None, width=None, bore=None, **params):
+        if pair is not None:
+            params["pair"] = pair
+        if width is not None:
+            params["width"] = width
+        super().__init__(**params)
+        self.bore = _bore(bore, caller_source())
+
+    def build(self):
+        spec = self.pair.wheel
+        twist = spec.twist(self.width)
+        self.teeth = Extrude(gear_sketch(spec).at(0 * mm, 0 * mm, -self.width / 2, turn=-twist / 2), self.width,
+                             twist=twist)
+        if self.bore is not None:  # the top face's frame is turned by half the twist: the bore is turned back
+            self.hole = Extrude(_bore_sketch(self.bore, self.teeth.end, self.teeth.twist / 2), cut=True)
+        self.port("bottom", self.teeth.start)
+        self.port("top", self.teeth.end)
+        self.port("axis", self.origin)
+
+    def checks(self):
+        if self.bore is not None:
+            yield _bore_check(self, self.bore, self.pair.wheel.root_d)

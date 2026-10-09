@@ -583,6 +583,18 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Found:** G2 research (2026-10-09), `helical_and_threads.md`.
 - **Upstream:** known (#1543).
 
+### OCCT-044: `MakePipeShell` sweeps a lone profile from the spine point nearest it, not from the spine's start
+
+- **Operation / API:** `BRepOffsetAPI_MakePipeShell(spine)` with one profile added `Add(profile, WithContact=False, WithCorrection=False)`, Frenet mode, along a helix (`helix.swept_tool`), the profile not on the spine.
+- **Class:** wrong geometry (detected).
+- **Symptom:** a `HelicalSweep` whose profile is drawn more than about half a pitch along the axis from its frame's origin (a worm's axial tooth centred on its mid-length, 15mm up a 30mm worm of lead 4.712mm) is swept from the spine point nearest the profile, a whole number of turns from where the sweep starts. Every full-turn piece of a per-turn tool is shifted alike, so they sew; the last, shorter piece is not, and the pieces fail to sew ("its turns did not sew into one closed shell": 8 free edges, 2 shells, the last junction a pitch apart). Swept whole, the tool lands turns away from the body and the join is refused. A coil of a 0.6mm circle on a 5mm core, pitch 4.712mm: right at v = 0 and 2mm, refused at 5mm and 15mm.
+- **Trigger:** `tests/helix/test_profile_off_its_spine.py` (fails without the guard at v = 5 and 15mm, per turn and swept whole); `tests/mech/test_worm.py::test_a_worm_is_a_core_and_a_helical_tooth_inside_it`.
+- **Cause:** documented placement (`BRepFill_SectionPlacement`): a profile not at the spine's start is located by its nearest point on the spine, and a helix passes near it once per turn.
+- **aicad's handling:** `kernel/helix.py` `swept_tool` lifts each spine along the axis by the profile's centroid height (`_profile_height`), so the profile sits at the spine's start: the screw motion, so the solid, is the same. Every thread and helical sweep test passes unchanged.
+- **Status:** handled (every profile now starts on its spine; the volume guard still checks each join).
+- **Found:** G2a Task 7 (the worm, 2026-10-09).
+- **Upstream:** not a defect (documented placement); note only.
+
 ## H. Curves
 
 ### OCCT-040: `GeomAPI_Interpolate::Load(..., Scale=True)` rescales unit end tangents unevenly
@@ -652,3 +664,4 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-041 | `MakeChamfer` reports no failing edge | misleading error | handled |
 | OCCT-042 | Glued boolean reads 0 where shapes cross | wrong geometry (silent) | open |
 | OCCT-043 | Helical sweep crossing a planar face booleans wrongly by seam phase | wrong geometry (silent) | handled |
+| OCCT-044 | `MakePipeShell` sweeps a lone profile from the spine point nearest it | wrong geometry (detected) | handled |

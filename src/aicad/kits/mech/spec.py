@@ -127,7 +127,11 @@ class GearSpec:
     **normal** module (BOSL2's, FreeCAD's and hobbing's): its pitch diameter
     is z·m_n/cosβ and every dimension is the transverse one
     (`transverse_module`, `transverse_pressure_angle`); `hand` `"right"` or
-    `"left"`; `herringbone=True` two halves of opposite hand (`SpurGear`)."""
+    `"left"`; `herringbone=True` two halves of opposite hand (`SpurGear`).
+    A helical gear's backlash thins its tooth in the transverse plane, so
+    the flanks part by cos a_t cos b_b of it, not a spur gear's cos a: a
+    little less clearance from the same `[fits] gear_backlash` (6% less at
+    20deg, 13% at 30deg; `Mesh.flank_gap`)."""
 
     kind: ClassVar[str] = "gear"  # a Part param type, as catalog items are (`core.part` reads `kind`)
 
@@ -311,7 +315,8 @@ class GearSpec:
 
     @property
     def backlash(self) -> Quantity:
-        """The tooth thinning in force: the one given, else the project's `[fits] gear_backlash` (read now)."""
+        """The tooth thinning in force: the one given, else the project's `[fits] gear_backlash` (read now); a
+        helical gear's in its transverse plane (its flanks part a little less than a spur gear's: `Mesh.flank_gap`)."""
         return self.given_backlash if self.given_backlash is not None else gear_backlash_for()
 
     @property

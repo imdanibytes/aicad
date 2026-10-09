@@ -45,7 +45,8 @@ class Mesh:
     A pair that cannot mesh is refused at its line (`bad-gear`), naming
     the fix: different modules or pressure angles, a ring as a, two rings,
     a ring no larger than its mate, shifts that leave no working angle;
-    helical gears of different helix angles, or (external) of one hand."""
+    helical gears of different helix angles, of one hand, or a herringbone
+    with a plain helical gear."""
 
     def __init__(self, a: GearSpec, b: GearSpec):
         source = caller_source()
@@ -67,6 +68,9 @@ class Mesh:
             other = "left" if a.hand == "right" else "right"
             raise GearError(f"{a.label} and {b.label} are both {a.hand}-handed: on parallel shafts their hands are "
                             f"opposite: b needs hand='{other}'", source=source)
+        if a.herringbone != b.herringbone:
+            raise GearError(f"{a.label} and {b.label}: a herringbone meshes only with a herringbone: give both "
+                            f"herringbone=True, or neither", source=source)
         if a.internal and b.internal:
             raise GearError(f"{a.label} and {b.label}: two internal gears do not mesh; mesh each ring with an "
                             f"external gear", source=source)
@@ -118,8 +122,8 @@ class Mesh:
     def contact_ratio(self) -> float:
         """The teeth in contact on average: the line of action's working length over the base pitch, pi m cos a
         (external: s1 + s2 - a sin a_w; internal: s1 - s2 + a sin a_w; s = sqrt(r_a^2 - r_b^2), each gear's own
-        tip); a helical pair's is the transverse ratio, over pi m_t cos a_t (no overlap ratio added). A tip that passes a mate's interference point (where the line of action touches its base circle) is
-        clipped there: no involute takes contact past it (the ring tip and flank checks fail those pairs)."""
+        tip); a helical pair's is the transverse ratio, over pi m_t cos a_t (no overlap ratio added). A tip that
+        passes a mate's interference point (where the line of action touches its base circle) is clipped there: no involute takes contact past it (the ring tip and flank checks fail those pairs)."""
         (_, rb1, ra1, _), (_, rb2, ra2, _) = self.a.radii(), self.b.radii()
         m, alpha = self.a._t()[:2]
         s1, s2 = math.sqrt(max(ra1 ** 2 - rb1 ** 2, 0)), math.sqrt(max(ra2 ** 2 - rb2 ** 2, 0))

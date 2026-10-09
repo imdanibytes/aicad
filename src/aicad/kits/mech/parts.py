@@ -78,16 +78,22 @@ def _largest_radius(bore: "Quantity | Sketch") -> float:
     return r + math.hypot(*offset)
 
 
-def _bore_sketch(bore: "Quantity | Sketch", face) -> Sketch:
-    """The bore's section on `face` (the gear's top), at its `.at()` offset (or its `xyz` point, L1) and turn."""
+def _bore_sketch(bore: "Quantity | Sketch", face, turned: float = 0.0) -> Sketch:
+    """The bore's section on `face` (the gear's top), at its `.at()` offset (or its `xyz` point, L1) and turn, in
+    the gear's own (untwisted) axes: `face`'s frame turned `turned` deg (a helical gear's twisted top) is turned
+    back, the offset and the sketch's turn with it (an `xyz` point is projected in the gear's axes already)."""
     if isinstance(bore, Quantity):
         return Sketch.circle(bore / 2).on(face)
     placed = bore.placement
     if placed is None:
-        return bore.on(face)
+        return bore.on(face, turn=-turned * deg)
     if placed.point is not None:
-        return bore.on(face, offset=placed.point, turn=placed.turn * deg)
-    return bore.on(face, offset=(placed.offset[0] * mm, placed.offset[1] * mm), turn=placed.turn * deg)
+        return bore.on(face, offset=placed.point, turn=(placed.turn - turned) * deg)
+    u, v = placed.offset
+    if not turned:  # a spur gear's or a herringbone's top: G1's placement, untouched
+        return bore.on(face, offset=(u * mm, v * mm), turn=placed.turn * deg)
+    c, s = math.cos(math.radians(turned)), math.sin(math.radians(turned))
+    return bore.on(face, offset=((c * u + s * v) * mm, (c * v - s * u) * mm), turn=(placed.turn - turned) * deg)
 
 
 class SpurGear(Part):
@@ -104,7 +110,11 @@ class SpurGear(Part):
     (the section there is `gear_sketch` at turn 0, so `Mesh.pose_b` holds
     for two gears on one plane); a herringbone is one `Extrude(...,
     herringbone=True)`, the section turning by half that over the lower half
-    and back over the upper (its top section unturned).
+    and back over the upper (its top section unturned). The bore is cut in
+    the gear's own axes, as on a spur gear, whatever the twist; the `top`
+    port is the top face's own frame (a helical gear's turned by the twist).
+    A twist over 360deg (a long, steep gear) is `bad-gear` at the
+    constructing line.
 
     Its check, with a bore: `bore inside the root`, the bore's largest radius
     from the axis (a rect's or polygon's corners, its offset included) plus
@@ -125,18 +135,35 @@ class SpurGear(Part):
         source = caller_source()
         if self.spec.internal:
             raise GearError(f"{self.spec.label} is a ring: use mech.RingGear", source=source)
+        self._twist_fits(source)
         self.bore = _bore(bore, source)
+
+    def _twist_fits(self, source: str | None) -> None:
+        """A helical spec's twist over `width` within `Extrude`'s 360deg (a herringbone's turn out, half of it),
+        else `bad-gear` naming the widest width that fits."""
+        spec = self.spec
+        if not spec.helical:
+            return
+        per_mm = abs(spec.twist(1 * mm).value) / (2 if spec.herringbone else 1)
+        turn = per_mm * self.width.value
+        if turn > 360:
+            how = "turns out and back" if spec.herringbone else "twists"
+            raise GearError(f"{spec.label} {how} {turn:.4g}deg over its {self.width} width, more than 360deg: give "
+                            f"width <= {math.floor(360 / per_mm * 100) / 100:.2f}mm, or a smaller helix_angle",
+                            source=source)
 
     def build(self):
         spec = self.spec
+        turned = 0.0  # the top face frame's turn: a plain helical gear's twist (a herringbone's turns back)
         if spec.herringbone:
             self.teeth = Extrude(gear_sketch(spec), self.width, twist=spec.twist(self.width) / 2, herringbone=True)
         elif spec.helical:
             self.teeth = Extrude(gear_sketch(spec), self.width, twist=spec.twist(self.width))
+            turned = self.teeth.twist
         else:
             self.teeth = Extrude(gear_sketch(spec), self.width)
         if self.bore is not None:
-            self.hole = Extrude(_bore_sketch(self.bore, self.teeth.end), cut=True)
+            self.hole = Extrude(_bore_sketch(self.bore, self.teeth.end, turned), cut=True)
         self.port("bottom", self.teeth.start)
         self.port("top", self.teeth.end)
         self.port("axis", self.origin)

@@ -570,6 +570,19 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Found:** performance review round 2 (2026-10-08), 5151543 (the glued path it reverted: ed94d62).
 - **Upstream:** not a defect (documented precondition); note only.
 
+### OCCT-043: a multi-turn helical sweep crossing a cylinder's end face booleans wrongly by seam phase
+
+- **Operation / API:** `BRepAlgoAPI_Fuse` / `BRepAlgoAPI_Cut` of a solid made by `BRepOffsetAPI_MakePipeShell` (Frenet mode) along a many-turn helix (a thread's tooth) with a cylinder or a bored block, where the swept tooth runs out through the stock's planar end faces.
+- **Class:** wrong geometry (silent). The result has `is_valid == True`.
+- **Symptom:** with an M10x1.5 tooth of 20 turns, the volume of the core cylinder fused with the tooth depends on the helix's seam phase. Across 24 phases it is correct (1965mm³) at only some of them. At the others the core is lost (363mm³), the pieces don't merge (about 2027mm³), or the volume is negative. Cutting the same tooth from a bored block raises "Null TopoDS_Shape" at 22 of 24 phases.
+- **Trigger:** the G2 research experiments `docs/superpowers/research/research_notes/Gears II and threads in CAD/helical_experiments/` (exp2–exp7, OCCT 8.0.1 via cadquery-ocp-novtk 8.0.1.0.0).
+- **Cause:** upstream OCCT issue #1543 (open, 7.9.3 and 8.0.1): the boolean's handling of the swept tooth's faces where they cross the stock's planar ends.
+- **Workaround (measured):** keep the thread tool strictly inside the stock's Z range, which was correct at all 24 phases. Or build per-turn solids (bd_warehouse's method), which fused correctly at 12 of 12 phases, about 1.2s per M10x30. Either way, check volume and solid count after the boolean, because `is_valid` alone misses this.
+- **aicad's handling:** none yet (no helical feature exists). G2's thread and worm work must follow the workaround and check volume.
+- **Status:** open.
+- **Found:** G2 research (2026-10-09), `helical_and_threads.md`.
+- **Upstream:** known (#1543).
+
 ## H. Curves
 
 ### OCCT-040: `GeomAPI_Interpolate::Load(..., Scale=True)` rescales unit end tangents unevenly
@@ -638,3 +651,4 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-040 | `GeomAPI_Interpolate` `Scale=True` rescales end tangents unevenly | wrong geometry (silent) | handled |
 | OCCT-041 | `MakeChamfer` reports no failing edge | misleading error | handled |
 | OCCT-042 | Glued boolean reads 0 where shapes cross | wrong geometry (silent) | open |
+| OCCT-043 | Helical sweep through end faces booleans wrongly by seam phase | wrong geometry (silent) | open |

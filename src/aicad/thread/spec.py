@@ -10,21 +10,22 @@ from dataclasses import dataclass
 from aicad.core.sketch import Sketch
 from aicad.core.units import Quantity, deg, mm, value_text
 from aicad.errors import AicadError, caller_source
+from aicad.process import PROCESSES
 from aicad.profile import Profile, active_profile, thread_clearance_for
 
 ISO_68_1 = ("ISO 68-1 basic profile: H = 0.866P, d2 = d - 0.6495P, D1 = d - 1.0825P, crest P/8 (Wikipedia, ISO metric "
             "screw thread: https://en.wikipedia.org/wiki/ISO_metric_screw_thread)")
 ISO_262 = ("ISO 261/262 coarse pitches (Wikipedia, ISO metric screw thread; Optimas: "
-           "https://optimas.com/technical-resources/tapping-sizes/)")
+           "https://optimas.com/technical-resources/tapping-sizes/); M2 and M2.5 as aicad's catalog has them "
+           "(Machinery's Handbook, AmesWeb)")
 ISO_2904 = ("ISO 2904 trapezoidal (Tr): 30deg, depth P/2, d2 = d - P/2 (Wikipedia, Trapezoidal thread forms: "
             "https://en.wikipedia.org/wiki/Trapezoidal_thread_forms; bd_warehouse's TrapezoidalThread)")
-ISO_4032 = "ISO 4032 hex nuts: s (across flats) and m max (height), ISO 4032's table (M3 to M6 as aicad's catalog has them)"
+ISO_4032 = ("ISO 4032 hex nuts: s (across flats) and m max (height), the standard's table for M3 to M20 (aicad's "
+            "catalog holds the same rows for M3 to M6)")
 FDM_FLOOR = ("printed threads below M5 do not hold (Hubs: https://www.hubs.com/knowledge-base/how-assemble-3d-printed-"
              "parts-threaded-fasteners/); M6 and up print reliably (JLC3DP: https://jlc3dp.com/help/article/"
              "3D-Printing-Design-Guideline)")
-CLEARANCE = ("[fits] thread, a radial clearance per side on FDM: 0.2mm opens a zero-overlap window of about +-30deg "
-             "on an M10 (the G2a research's measurement; BOSL2's $slop practice)")
-
+SMALL = {2: 0.4, 2.5: 0.45}  # below M3: the sizes aicad's catalog has (M2, M2.5), mm
 COARSE = {3: 0.5, 4: 0.7, 5: 0.8, 6: 1.0, 8: 1.25, 10: 1.5, 12: 1.75, 16: 2.0, 20: 2.5}  # ISO 262, mm
 NUTS = {3: (5.5, 2.4), 4: (7.0, 3.2), 5: (8.0, 4.7), 6: (10.0, 5.2), 8: (13.0, 6.8), 10: (16.0, 8.4),
         12: (18.0, 10.8), 16: (24.0, 14.8), 20: (30.0, 18.0)}  # ISO 4032: (s, m max), mm
@@ -32,6 +33,8 @@ FLOOR_D = 5.0  # mm: a metric thread under this is refused on FDM
 RELIABLE_D = 6.0  # mm: from this up a printed metric thread is reliable; M5 warns
 FOOT = 0.05  # mm: the outline runs this far into the core or bore, so the boolean overlaps (bd_warehouse)
 HANDS = ("right", "left")
+_HAND_SUFFIX = re.compile(r"(.+?)[\s-]*(?:LH|RH)", re.IGNORECASE)
+_CLASS_SUFFIX = re.compile(r"(.+?)[\s-]+\d[a-zA-Z]")
 _METRIC = re.compile(r"M(\d+(?:\.\d+)?)(?:\s*[xX×]\s*(\d+(?:\.\d+)?))?")
 _TRAPEZOIDAL = re.compile(r"Tr\s*(\d+(?:\.\d+)?)\s*[xX×]\s*(\d+(?:\.\d+)?)")
 
@@ -47,6 +50,34 @@ def _hand(hand: object, source: str | None) -> str:
     if hand not in HANDS:
         raise ThreadError(f'hand is "right" or "left", got {value_text(hand)}', source=source)
     return hand
+
+
+def _num(x: float) -> str:
+    """A number in a designation, with every digit it was given."""
+    return f"{x:.10g}"
+
+
+def _process(process: object, source: str | None) -> str:
+    if not isinstance(process, str) or process not in PROCESSES:
+        raise ThreadError(f"unknown process {value_text(process)} (processes: {', '.join(PROCESSES)})",
+                          source=source)
+    return process
+
+
+def _name_hint(name: object, pattern: re.Pattern) -> str:
+    """What to say beside a refused designation that carries a hand or a tolerance class: where those go."""
+    if not isinstance(name, str):
+        return ""
+    text = name.strip()
+    m = _HAND_SUFFIX.fullmatch(text)
+    if m is not None and pattern.fullmatch(m.group(1)):
+        left = "left" if text[-2:].upper() == "LH" else "right"
+        return f' (the hand is not part of the name: give hand="{left}")'
+    m = _CLASS_SUFFIX.fullmatch(text)
+    if m is not None and pattern.fullmatch(m.group(1)):
+        return (" (tolerance classes are not parsed from the name: aicad takes the class from the process, "
+                "ThreadForm.tolerance; leave it off)")
+    return ""
 
 
 def _clip(points, r_min: float) -> list:
@@ -107,6 +138,9 @@ class ThreadForm:
     def swept(self, r_min: float) -> tuple[float, float]:
         """The area (mm²) and centroid radius (mm) of the outline's part at u >= r_min: what the thread adds
         beyond its core, or cuts beyond its bore (the kernel's analytic guard, by Pappus)."""
+        if r_min >= self.crest_r - 1e-12:
+            raise ThreadError(f"{self.spec.label}: no part of the outline lies at radius {r_min:g}mm or more (its "
+                              f"crest is at {self.crest_r:g}mm)", source=caller_source())
         return _area_centroid_u(_clip(list(self.points), r_min))
 
 
@@ -177,25 +211,48 @@ class ThreadSpec:
         outward along the flanks."""
         return self.pitch.value / 4 - (rho - self.pitch_d.value / 2) * math.tan(math.radians(self.flank_angle.value))
 
+    def foot_width(self) -> float:
+        """The axial width of the outline at its foot (the basic tooth at `FOOT` below the root), mm."""
+        return 2 * self.half_width(self.major_d.value / 2 - self.depth.value - FOOT)
+
+    def min_pitch(self) -> float:
+        """The smallest pitch (mm, rounded up to 0.01mm) at which the outline's foot is narrower than the pitch,
+        so that adjacent turns of the sweep do not overlap."""
+        t = math.tan(math.radians(self.flank_angle.value))
+        c = math.sqrt(3) / 8 if self.family == "metric" else 1 / 4  # the foot's depth below the pitch radius, in P
+        return math.ceil(2 * FOOT * t / (0.5 - 2 * c * t) * 100 - 1e-9) / 100
+
+    def check_foot(self, source: str | None = None) -> None:
+        """Refuse a pitch so fine that the foot reaches the next turn (`bad-thread`)."""
+        if self.foot_width() >= self.pitch.value - 1e-12:
+            raise ThreadError(f"{self.designation}: the pitch is too fine to draw: the {FOOT:g}mm foot would reach "
+                              f"the next turn (the outline is {self.foot_width():.3f}mm wide at its foot on a "
+                              f"{self.pitch.value:g}mm pitch); use a pitch of {self.min_pitch():g}mm or more",
+                              source=source)
+
     def clearance(self, process: str = "fdm", profile: Profile | None = None) -> Quantity:
         """The clearance per side `form()` applies: `[fits] thread` on FDM, else 0mm."""
-        return thread_clearance_for(profile) if process == "fdm" else 0 * mm
+        return thread_clearance_for(profile) if _process(process, caller_source()) == "fdm" else 0 * mm
 
     def form(self, external: bool = True, process: str = "fdm", profile: Profile | None = None) -> ThreadForm:
         """The thread a `process` part gets (G2a spec §2.1): on FDM the basic outline moved `[fits] thread` in
         (external) or out (internal), a metric thread below M5 refused (`bad-thread`) and M5 warned; elsewhere the
         basic outline and the tolerance class for the drawing (6g/6H metric, 7e/7H Tr, typical)."""
+        source = caller_source()
+        self.check_foot(source)
         p = profile if profile is not None else active_profile()
-        fdm = process == "fdm"
+        fdm = _process(process, source) == "fdm"
         d = self.major_d.value
         if fdm and self.family == "metric" and d < FLOOR_D - 1e-9:
             raise ThreadError(f"{self.label}: printed threads below M5 do not hold; use hole.insert(...) or a pilot "
-                              f"(hole.pilot(...)) for a screw into a print, and buy the screw",
-                              source=caller_source())
+                              f"(hole.pilot(...)) for a screw into a print, and buy the screw", source=source)
         c = self.clearance(process, p).value
         shift = -c if external else c
         big = d / 2
         foot = big - self.depth.value - FOOT
+        if external and foot - c <= 0:
+            raise ThreadError(f"{self.label}: a clearance of {c:g}mm ([fits] thread) leaves no core: the outline's "
+                              f"foot would reach the axis; use under {foot:g}mm", source=source)
         points = ((foot + shift, -self.half_width(foot)), (big + shift, -self.half_width(big)),
                   (big + shift, self.half_width(big)), (foot + shift, self.half_width(foot)))
         if fdm:
@@ -217,33 +274,32 @@ class ThreadSpec:
                 "pitch": self.pitch.to_plain(), "hand": self.hand}
 
 
-def _number(text: str) -> float:
-    return float(text)
-
-
 def metric(name: str, hand: str = "right") -> ThreadSpec:
     """An ISO metric thread: `"M10"` (ISO 262's coarse pitch, 1.5mm) or `"M10x1.25"` (the pitch given)."""
     source = caller_source()
     _hand(hand, source)
     m = _METRIC.fullmatch(name.strip()) if isinstance(name, str) else None
     if m is None:
-        raise ThreadError(f'a metric thread is named like "M10" or "M10x1.25", got {value_text(name)}',
-                          source=source)
-    d = _number(m.group(1))
+        raise ThreadError(f'a metric thread is named like "M10" or "M10x1.25", got {value_text(name)}'
+                          f"{_name_hint(name, _METRIC)}", source=source)
+    d = float(m.group(1))
     if m.group(2) is None:
-        if d not in COARSE:
+        pitch = COARSE.get(d, SMALL.get(d))
+        if pitch is None:
             sizes = ", ".join(f"M{k}" for k in COARSE)
+            fine = 1 if d >= 3 else max(0.05, math.floor(d / 4 / 0.05 + 1e-9) * 0.05)
             raise ThreadError(f"M{d:g} has no coarse pitch in aicad's ISO 262 table ({sizes}): give it, "
-                              f'thread.metric("M{d:g}x1")', source=source)
-        pitch = COARSE[int(d)]
+                              f'thread.metric("M{d:g}x{fine:g}")', source=source)
     else:
-        pitch = _number(m.group(2))
+        pitch = float(m.group(2))
     if not pitch > 0:
         raise ThreadError(f"{name}: the pitch must be more than 0mm", source=source)
     if pitch > d / 3:
         raise ThreadError(f"{name}: a pitch of {pitch:g}mm on {d:g}mm is not a metric thread (at most d/3)",
                           source=source)
-    return ThreadSpec(f"M{d:g}x{pitch:g}", "metric", d * mm, pitch * mm, hand, f"{ISO_68_1}; {ISO_262}")
+    spec = ThreadSpec(f"M{_num(d)}x{_num(pitch)}", "metric", d * mm, pitch * mm, hand, f"{ISO_68_1}; {ISO_262}")
+    spec.check_foot(source)
+    return spec
 
 
 def trapezoidal(name: str, hand: str = "right") -> ThreadSpec:
@@ -252,23 +308,31 @@ def trapezoidal(name: str, hand: str = "right") -> ThreadSpec:
     _hand(hand, source)
     m = _TRAPEZOIDAL.fullmatch(name.strip()) if isinstance(name, str) else None
     if m is None:
-        raise ThreadError(f'a trapezoidal thread is named like "Tr10x2" (diameter x pitch), got {value_text(name)}',
-                          source=source)
-    d, pitch = _number(m.group(1)), _number(m.group(2))
+        raise ThreadError(f'a trapezoidal thread is named like "Tr10x2" (diameter x pitch), got {value_text(name)}'
+                          f"{_name_hint(name, _TRAPEZOIDAL)}", source=source)
+    d, pitch = float(m.group(1)), float(m.group(2))
     if not 0 < pitch < d / 2:
         raise ThreadError(f"{name}: the pitch must be more than 0mm and under half the diameter", source=source)
-    return ThreadSpec(f"Tr{d:g}x{pitch:g}", "trapezoidal", d * mm, pitch * mm, hand, ISO_2904)
+    spec = ThreadSpec(f"Tr{_num(d)}x{_num(pitch)}", "trapezoidal", d * mm, pitch * mm, hand, ISO_2904)
+    spec.check_foot(source)
+    return spec
 
 
 def thread_of(bolt) -> ThreadSpec:
     """A catalog `Bolt`'s thread: metric when its data are a metric size (d in tenths of a mm, a pitch in 0.05mm
-    steps, as `hole.designation` judges); an inch screw is `bad-thread` (UNF, BSP and NPT are later)."""
-    d, p = bolt.d.value, bolt.pitch.value if bolt.pitch is not None else 0.0
-    metric_size = abs(d * 10 - round(d * 10)) < 1e-6 and p > 0 and abs(p / 0.05 - round(p / 0.05)) < 1e-6
-    if not metric_size:
-        raise ThreadError(f"{bolt.name} is not a metric thread: aicad models ISO metric and trapezoidal threads "
-                          f"(UNF, BSP and NPT are later); use hole.insert(...) or a pilot", source=caller_source())
-    return ThreadSpec(f"M{d:g}x{p:g}", "metric", bolt.d, bolt.pitch, "right", f"{ISO_68_1}; {ISO_262}")
+    steps, as `hole.designation` judges, which this asks); an inch screw, or a part that is no threaded bolt, is
+    `bad-thread` (UNF, BSP and NPT are later)."""
+    from aicad.catalog import Bolt
+    from aicad.hole.make import designation  # here: aicad.hole will import this package
+
+    source = caller_source()
+    name = getattr(bolt, "name", None) or value_text(bolt)
+    if not isinstance(bolt, Bolt) or bolt.pitch is None or _METRIC.fullmatch(designation(bolt)) is None:
+        raise ThreadError(f"{name} is not a metric thread: aicad models ISO metric and trapezoidal threads "
+                          f"(UNF, BSP and NPT are later); use hole.insert(...) or a pilot", source=source)
+    spec = ThreadSpec(designation(bolt), "metric", bolt.d, bolt.pitch, "right", f"{ISO_68_1}; {ISO_262}")
+    spec.check_foot(source)
+    return spec
 
 
 def nut_hex(t: ThreadSpec) -> NutHex:

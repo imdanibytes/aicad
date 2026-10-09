@@ -121,3 +121,123 @@ def test_fits_thread_reads_from_project_toml(tmp_path):
     with pytest.raises(ProfileError) as exc:
         load_profile(tmp_path / "project.toml")
     assert exc.value.path == "fits.thread"
+
+
+# --- fix round 1 --------------------------------------------------------------------------------------------
+
+
+def _refused(make, *words):
+    with pytest.raises(ThreadError) as exc:
+        make()
+    assert exc.value.code == "bad-thread", exc.value.message
+    for word in words:
+        assert word in exc.value.message, exc.value.message
+    return exc.value.message
+
+
+@pytest.mark.parametrize("name", ["M10x0.2", "M6x0.2", "M3x0.1", "M1x0.05"])
+def test_a_pitch_whose_foot_reaches_the_next_turn_is_refused(name):
+    """The foot is 0.75P + 0.058mm wide: from P about 0.231mm down it overlaps the next turn of the sweep."""
+    message = _refused(lambda: thread.metric(name), "reach the next turn", "use a pitch of 0.24mm or more")
+    assert name in message
+
+
+def test_the_smallest_pitch_that_works_is_accepted_and_its_foot_clears_the_next_turn():
+    t = thread.metric("M10x0.24")
+    form = t.form(external=True, process="cnc")
+    assert form.v_span[1] - form.v_span[0] < 0.24
+    assert thread.trapezoidal("Tr10x0.08").form(external=True, process="cnc").v_span[1] < 0.04
+    _refused(lambda: thread.trapezoidal("Tr10x0.07"), "reach the next turn", "use a pitch of 0.08mm or more")
+
+
+def test_a_spec_built_by_hand_is_checked_when_it_forms():
+    t = thread.ThreadSpec("M10x0.2", "metric", 10 * mm, 0.2 * mm)
+    _refused(lambda: t.form(external=True, process="cnc"), "reach the next turn")
+
+
+def test_a_clearance_that_reaches_the_axis_is_refused():
+    big = Profile(process="fdm", thread_clearance=3 * mm)
+    _refused(lambda: thread.metric("M6").form(external=True, process="fdm", profile=big),
+             "[fits] thread", "3mm", "axis")
+    assert thread.metric("M6").form(external=False, process="fdm", profile=big).crest_r == pytest.approx(6.0)
+
+
+def test_small_sizes_give_a_valid_hint_and_agree_with_the_catalog():
+    from aicad import M2, M2_5
+    assert thread.metric("M2").designation == thread.thread_of(M2).designation == "M2x0.4"
+    assert thread.metric("M2.5").designation == thread.thread_of(M2_5).designation == "M2.5x0.45"
+    message = _refused(lambda: thread.metric("M1.6"), "M1.6 has no coarse pitch", 'thread.metric("M1.6x')
+    hint = message.split('thread.metric("')[1].split('")')[0]
+    assert thread.metric(hint).pitch.value > 0  # the suggestion is itself accepted
+
+
+@pytest.mark.parametrize("name, words", [
+    ("M10 LH", 'hand="left"'), ("M10x1.5 RH", "hand="), ("Tr10x2 LH", 'hand="left"'),
+    ("M10x1.5-6g", "tolerance"), ("Tr10x2-7e", "tolerance"),
+])
+def test_a_hand_or_tolerance_suffix_points_at_what_to_use_instead(name, words):
+    make = thread.trapezoidal if name.startswith("Tr") else thread.metric
+    _refused(lambda: make(name), words)
+
+
+def test_the_designation_keeps_the_pitch_in_full():
+    t = thread.metric("M10x1.2345678")
+    assert t.designation == "M10x1.2345678" and t.pitch.value == 1.2345678
+
+
+def test_swept_beyond_the_crest_is_refused_not_a_zero_division():
+    form = thread.metric("M10").form(external=True, process="cnc")
+    _refused(lambda: form.swept(form.crest_r), "no part of the outline")
+    _refused(lambda: form.swept(form.crest_r + 1), "no part of the outline")
+
+
+def test_an_unknown_process_is_refused_like_a_hole_does():
+    _refused(lambda: thread.metric("M10").form(process="fmd"), "unknown process 'fmd'", "fdm")
+    _refused(lambda: thread.metric("M10").clearance(process="fmd"), "unknown process")
+
+
+def test_thread_of_refuses_what_is_not_a_threaded_bolt():
+    from aicad import WOOD_6
+    _refused(lambda: thread.thread_of(WOOD_6), "not a metric thread")
+    _refused(lambda: thread.thread_of("M3"), "not a metric thread")
+
+
+def test_the_trapezoidal_tolerance_classes_and_fdm_forms():
+    t = thread.trapezoidal("Tr10x2")
+    assert t.form(external=True, process="cnc").tolerance == "7e"
+    screw = t.form(external=True, process="fdm", profile=FDM)
+    nut = t.form(external=False, process="fdm", profile=FDM)
+    assert screw.crest_r == pytest.approx(4.8) and screw.root_r == pytest.approx(3.8)
+    assert nut.crest_r == pytest.approx(5.2) and nut.root_r == pytest.approx(4.2)
+    assert screw.tolerance is None and screw.warning is None
+
+
+def test_a_left_hand_thread_has_the_same_outline_and_keeps_its_hand():
+    right, left = thread.metric("M10"), thread.metric("M10", hand="left")
+    assert left.hand == "left" and left.form(process="cnc").points == right.form(process="cnc").points
+    assert left.to_plain()["hand"] == "left" and left.profile(process="cnc").kind == "path"
+
+
+def test_the_sketch_carries_its_four_keys():
+    sketch = thread.metric("M10").profile(external=True, process="cnc")
+    assert tuple(sketch.keys) == ("flank_lo", "crest", "flank_hi", "foot")
+
+
+def test_the_thread_clearance_is_a_recorded_profile_read():
+    from aicad.profile import recording_reads
+    with recording_reads() as reads:
+        thread.metric("M10").form(external=True, process="fdm", profile=FDM)
+    assert "thread_clearance" in reads
+    with recording_reads() as reads:
+        thread.metric("M10").form(external=True, process="cnc")  # machined: the clearance is not read
+    assert "thread_clearance" not in reads
+
+
+def test_a_non_length_fits_thread_is_bad_profile(tmp_path):
+    for raw in ('"0.3"', "0.3", '"30deg"'):
+        (tmp_path / "project.toml").write_text(f"[fits]\nthread = {raw}\n")
+        with pytest.raises(ProfileError) as exc:
+            load_profile(tmp_path / "project.toml")
+        assert exc.value.path == "fits.thread" and "length" in exc.value.message
+    with pytest.raises(ProfileError):
+        Profile(thread_clearance=0.3)

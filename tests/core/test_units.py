@@ -3,7 +3,7 @@ import re
 import pytest
 
 from aicad.core.features import Box, Cylinder, Fillet, Holes, Shell
-from aicad.core.units import UnitError, cm, deg, inch, mm, positive, require, to_mm
+from aicad.core.units import Quantity, UnitError, cm, deg, inch, mm, positive, require, to_mm
 
 
 def test_lengths_convert_to_mm():
@@ -26,9 +26,11 @@ def test_mixing_dimensions_raises():
         2 * mm + 3
 
 
-def test_multiplying_two_lengths_raises():
+def test_multiplying_two_lengths_is_an_area():
+    # L1 (spec §1): the "no area quantities yet" refusal is gone
+    assert (2 * mm) * (3 * mm) == Quantity(6.0, "area")
     with pytest.raises(UnitError, match="only by plain numbers"):
-        (2 * mm) * (3 * mm)
+        (2 * mm) * (3 * deg)
 
 
 def test_bare_number_is_not_a_length():

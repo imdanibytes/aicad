@@ -6,7 +6,7 @@ feature-graph node in the DSL, or a plain string in kernel-level tests.
 import dataclasses
 import math
 from collections.abc import Hashable
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 
 from OCP.BOPAlgo import BOPAlgo_PaveFiller
@@ -31,7 +31,7 @@ from OCP.TopExp import TopExp
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Edge
 
-from aicad.kernel import explain, tighten
+from aicad.kernel import edge_retry, explain, tighten
 from aicad.kernel.faces import (
     FaceKey, bounds, centroid, edges_of, faces_of, is_planar, is_valid, plane_normal, shared_edges, solids_of,
     vertices_of, volume, volume_props,
@@ -318,7 +318,7 @@ def _require_sound(before, tool, after, feature: Hashable, what: str, pave=None)
     boolean's result, always intersects afresh."""
     _require_within(before, tool, after, feature, what)
     tool_volume = _guard_volume(tool)
-    # the defect booleans are never glued: glue reads 0 where the defect's faces cross the tool's (OCCT-041)
+    # the defect booleans are never glued: glue reads 0 where the defect's faces cross the tool's (OCCT-042)
     if what == "fuse":
         material = _cut_volume(tool, before, feature, what, pave)
         defect = _cut_volume(tool, after, feature, what)
@@ -349,6 +349,32 @@ def _explained(head: str, codes: tuple[str, ...], explainer, *args):
     except KernelOpError as err:
         if err.code in codes and err.cause is None:
             err.explained(head, explain.cause_of(explainer, *args))
+        raise
+
+
+@contextmanager
+def _retried(head: str, op, target: TaggedShape, edges, size: float, feature, trial: bool):
+    """On a `feature-failed` leaving a fillet or chamfer (L1 spec §5), name its failing edges and the largest size
+    that works on all of them (`edge_retry.edge_report`), each retry a build of `op` itself (`trial=True`: no
+    explainer, no retry), so a native crash in one is in the frames `KNOWN_SITES` allows. A trial, another code, or
+    an error already reported passes through, and so does the error as it was if the retrying itself raises."""
+    try:
+        yield
+    except KernelOpError as err:
+        if trial or err.code != "feature-failed" or err.edges is not None or not edges:
+            raise
+
+        def works(subset, s: float) -> bool:
+            try:
+                op(target, subset, s, feature, trial=True)
+            except KernelOpError:
+                return False
+            return True
+
+        try:
+            err.with_edges(head, edge_retry.edge_report(target, edges, size, works, feature))
+        except Exception:
+            pass  # as `_explained`: retrying never hides the failure itself
         raise
 
 
@@ -1224,35 +1250,49 @@ def _edge_faces(op, target: TaggedShape, feature: Hashable) -> dict[FaceKey, set
     return extra
 
 
-def fillet(target: TaggedShape, edges: list[TopoDS_Edge], r: float, feature: Hashable) -> TaggedShape:
+def fillet(target: TaggedShape, edges: list[TopoDS_Edge], r: float, feature: Hashable, *,
+           trial: bool = False) -> TaggedShape | None:
     """Round `edges`. Every new face (including vertex-blend corners) is
     tagged `<feature>.faces`; a face rounding the edge between faces A and B is
-    also tagged `<feature>.face[A, B]` (source = `between(A, B)`)."""
+    also tagged `<feature>.face[A, B]` (source = `between(A, B)`). A failure
+    names its failing edges and the radius that works on all of them (L1,
+    `_retried`); `trial` is one such retry's build: it checks the
+    result and returns None, skipping the tagging, the slow part."""
     if not edges:
         raise KernelOpError(feature, "fillet needs at least one edge, got none", code="feature-failed")
     head = f"fillet r={r:g}mm failed"
-    with _explained(head, ("feature-failed",), _explain_fillet, target, edges, r), _kernel_errors(feature, head):
+    with (_retried(head, fillet, target, edges, r, feature, trial),
+          nullcontext() if trial else _explained(head, ("feature-failed",), _explain_fillet, target, edges, r),
+          _kernel_errors(feature, head)):
         op = BRepFilletAPI_MakeFillet(target.shape)
         for edge in edges:
             op.Add(r, edge)
         shape = _shape_or_raise(op, feature, head)
+        if trial:
+            return None
         extra = _edge_faces(op, target, feature)
         return TaggedShape(shape, propagate(target.table, op, shape, feature, extra), target.frames)
 
 
-def chamfer(target: TaggedShape, edges: list[TopoDS_Edge], d: float, feature: Hashable) -> TaggedShape:
+def chamfer(target: TaggedShape, edges: list[TopoDS_Edge], d: float, feature: Hashable, *,
+            trial: bool = False) -> TaggedShape | None:
     """Bevel `edges` by `d` on both faces (an equal-distance chamfer). Tags
     as `fillet`: every new face `<feature>.faces`, the bevel replacing the
-    edge between faces A and B also `<feature>.face[A, B]`."""
+    edge between faces A and B also `<feature>.face[A, B]`. A failure names
+    its failing edges and the distance that works on all of them (L1,
+    `_retried`); `trial` is one such retry's build (see `fillet`)."""
     if not edges:
         raise KernelOpError(feature, "chamfer needs at least one edge, got none", code="feature-failed")
     head = f"chamfer d={d:g}mm failed"
-    with (_explained(head, ("feature-failed",), _explain_chamfer, target, edges, d),
+    with (_retried(head, chamfer, target, edges, d, feature, trial),
+          nullcontext() if trial else _explained(head, ("feature-failed",), _explain_chamfer, target, edges, d),
           _kernel_errors(feature, head)):
         op = BRepFilletAPI_MakeChamfer(target.shape)
         for edge in edges:
             op.Add(d, edge)
         shape = _shape_or_raise(op, feature, head)
+        if trial:
+            return None
         extra = _edge_faces(op, target, feature)
         return TaggedShape(shape, propagate(target.table, op, shape, feature, extra), target.frames)
 

@@ -281,7 +281,8 @@ def test_split_reference_error_names_its_consumer():
     err = exc.value
     assert str(err) == ("ribbed.cap: ribbed.body.top: expected 1 face, got 2 (split by 'ribbed.rib'): the pieces' "
                         "centres are (0, -6, 10); (0, 6, 10), and its frame's origin lies on none of them; anchor it "
-                        "on a datum instead (self.seat = Datum.offset(...), and port or place on that)")
+                        "on a datum instead (self.seat = Datum.offset(...), and port or place on that); gap(), "
+                        "distance() and aicad measure take its 2 pieces as they are")
     assert err.path == "ribbed.cap"
     assert err.used_by is part.cap
     assert (err.ref, err.expected, err.actual, err.cause) == (part.body.top.tag, 1, 2, part.rib)
@@ -307,7 +308,7 @@ def test_mate_reference_error_names_the_mating_part():
     assert str(exc.value) == ("rack.a.top: rack.a.body.top: expected 1 face, got 2 (split by 'rack.a.rib'): the "
                               "pieces' centres are (0, -6, 10); (0, 6, 10), and its frame's origin lies on none of "
                               "them; anchor it on a datum instead (self.seat = Datum.offset(...), and port or place "
-                              "on that)")
+                              "on that); gap(), distance() and aicad measure take its 2 pieces as they are")
     assert exc.value.used_by is rack.a.top
     assert exc.value.source.endswith(f"{HERE}:{Ribbed.line}")
 

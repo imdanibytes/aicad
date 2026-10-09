@@ -58,18 +58,18 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS
 
-from aicad.core.boolean import approach_of
+from aicad.core.boolean import approach_of, cuts_of
 from aicad.core.datums import Datum
 from aicad.core.directions import direction_name
 from aicad.core.graph import FeatureInstance, Ref
-from aicad.core.part import Part, Port, _made_at, kit_class, relative_name
+from aicad.core.part import FlagSets, Part, Port, _made_at, kit_class, relative_name
 from aicad.core.units import Bound, Quantity, deg, mm
 from aicad.diagnostics import INFO, INFO_NOTES, WARNING, Diagnostic
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import FaceKey, area, centroid, faces_of, is_planar, plane_normal, solids_of, volume_props
 from aicad.kernel.ops import _done, _kernel_errors, _noise
-from aicad.process import PROCESSES, process_of
+from aicad.process import PROCESSES, print_direction_of, process_of
 from aicad.profile import Profile
 from aicad.refs.faceset import resolve
 from aicad.refs.tags import Tag, face_label
@@ -142,10 +142,13 @@ def _face_names(built: Built):
 
 def _face_sources(built: Built):
     """`(*faces) -> source`: the `_source` of the feature, among every tag
-    on `faces`, that comes latest in the part's timeline; the part's own
-    source if none of the tags is one of its features."""
+    on `faces`, that comes latest in the part's timeline, its parent's cuts
+    into it last; the part's own source if none of the tags is one of its
+    features or cuts."""
     table = built.local_body.table.faces
-    order = {id(f): i for i, f in enumerate(built.part.features)}
+    # L1: the cuts of the part's parent made faces of this body too, after its own features (`allow(on=<a Cut>)`)
+    timeline = [*built.part.features, *cuts_of(built.part)]
+    order = {id(f): i for i, f in enumerate(timeline)}
 
     def source(*faces) -> str | None:
         best: tuple[int, str] | None = None
@@ -156,20 +159,30 @@ def _face_sources(built: Built):
                     best = (i, src)
         return best[1] if best is not None else built.part._source
 
+    owns = len(built.part.features)  # timeline indices below it are the part's own features, the rest its cuts
+
     def flags(*faces) -> frozenset:
-        """What `allow(..., on=)` matches a body lint by: for each face, the
-        tag of the feature latest in the timeline among its tags (the one
-        `source` reads)."""
-        out = set()
+        """What `allow(..., on=)` and `min_wall(on=)` match a body lint by.
+        For each face, the tag of the part's own feature latest in its
+        timeline among its tags (as before cuts were read), and the tag of
+        the latest cut into it among them (L1). When the faces are flagged
+        by both kinds, one `FlagSets` (an allow covering either set covers
+        it); else the tags of the one kind."""
+        own, cut = set(), set()
         for face in faces:
-            best: tuple[int, Tag] | None = None
+            best: dict[bool, tuple[int, Tag]] = {}  # is a cut -> (timeline index, tag)
             for tag in table.get(FaceKey(face), ()):
                 i = order.get(id(tag.feature))
-                if i is not None and (best is None or i > best[0]):
-                    best = (i, tag)
-            if best is not None:
-                out.add(best[1])
-        return frozenset(out)
+                if i is None:
+                    continue
+                is_cut = i >= owns
+                if is_cut not in best or i > best[is_cut][0]:
+                    best[is_cut] = (i, tag)
+            for is_cut, (_, tag) in best.items():
+                (cut if is_cut else own).add(tag)
+        if own and cut:
+            return frozenset({FlagSets(frozenset(own), frozenset(cut))})
+        return frozenset(own or cut)
 
     source.flags = flags
     source.table = table  # the local body's face tags (`_is_clip_face`)
@@ -1105,12 +1118,14 @@ def _concave(n, p: Vec, centre: Vec) -> bool:
 
 def _overhang(shape, part: Part, name, source, profile: Profile) -> list[Diagnostic]:
     """`potential-overhang` warnings: every face `overhangs` finds past
-    `max_overhang` along `print_direction`, a round saying how wide it is
-    and what to do. A teardrop's clip (`kernel.holes.is_clip`), a short
-    bridge, is left out (M6a)."""
+    `max_overhang` along the part's print direction (L1: its own, an
+    ancestor's or the profile's, `print_direction_of`), a round saying how
+    wide it is and what to do. A teardrop's clip (`kernel.holes.is_clip`),
+    a short bridge, is left out (M6a)."""
     diags = []
     limit, max_round = profile.max_overhang, profile.max_round_top
-    for found in overhangs(shape, profile.print_direction, limit.value, max_round.value,
+    direction = print_direction_of(part, profile).value
+    for found in overhangs(shape, direction, limit.value, max_round.value,
                            plate=profile.layer_height.value):
         if _is_clip_face(source, found.face):
             continue  # M6a: a teardrop's clip is a short bridge (Decision 13)
@@ -1944,8 +1959,9 @@ def _across_layers(node: Built, port: Port, load: Vec, faces: list, n: Vec | Non
     points on the port's faces (`_column_share`), the part's material
     reaches down to its lowest level along the print direction. A
     datum or frame port is read by the faces lying in its plane
-    (`_datum_faces`); with none, it has no column to show."""
-    d = _unit(profile.print_direction)
+    (`_datum_faces`); with none, it has no column to show. The print
+    direction is the part's own (L1: `print_direction_of`)."""
+    d = _unit(print_direction_of(node.part, profile).value)
     along = _dot(load, d)
     if abs(along) < math.cos(math.radians(_ACROSS)) - 1e-12:
         return []
@@ -1954,9 +1970,11 @@ def _across_layers(node: Built, port: Port, load: Vec, faces: list, n: Vec | Non
         share = _column_share(node.local_body.shape, faces, n, d)
         if share is not None and share >= _COLUMN_SHARE:
             return []
+    across = min(((0, 1, 0), (1, 0, 0), (0, 0, 1)), key=lambda axis: abs(_dot(load, axis)))
     message = (f"{port}'s load {_shown(load)} runs within {_ACROSS:.0f}deg of the print direction "
-               f"({direction_name(d)}): it pulls the layers apart; print the part on its side, or give [fdm] "
-               f"print_direction")
+               f"({direction_name(d)}): it pulls the layers apart; print the part on its side: give class "
+               f"{type(node.part).__name__} print_direction = {across} (an axis across the load, in its own axes), "
+               f"or [fdm] print_direction for every part")
     if share is not None:
         message += (f"; {share * 100:.0f}% of its face has material under it down to the bed ("
                     f"{_COLUMN_SHARE * 100:.0f}% would be a column in compression)")

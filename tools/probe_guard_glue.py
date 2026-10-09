@@ -1,4 +1,4 @@
-"""Probe (performance review round 2, 2026-10-08, OCCT-041): does a glued
+"""Probe (performance review round 2, 2026-10-08, OCCT-042): does a glued
 defect boolean ever read a defect differently from an unglued one?
 
 The boolean guard (`ops._require_sound`) reads a result's defect as a boolean

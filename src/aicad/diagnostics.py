@@ -7,7 +7,7 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 import os
 from dataclasses import dataclass, field
 
-from aicad.errors import AicadError, _plain
+from aicad.errors import AicadError, _plain, _text
 
 # The version of the structured output (`BuildResult.to_dict()` and every
 # worker message carry it as `"schema"`); spec §4.3, §5.6.
@@ -100,6 +100,11 @@ STOPPING = frozenset({
     # a hole spec misused (M6a, aicad.hole): a seat that does not match the head, hole.tapped on FDM, a negative
     # recess, an unknown pilot kind or bore fit, a depth= no deeper than the seat
     "bad-hole",
+    # a Stack misused (L1, aicad.core.stack): an unknown layer, a negative thickness, a bad axis
+    "bad-stack",
+    # an xyz that cannot be placed on its face (L1, aicad.core.xyz): an in-plane coordinate left out, off the plane,
+    # or a pattern of faces
+    "bad-point",
 })
 # Info diagnostics that advise and never stop the build, and that `allow()`
 # refuses: `unused-allow` (an allow that suppressed nothing in its scope
@@ -244,29 +249,46 @@ def _check_message(check) -> str:
     return check.message
 
 
-def format_result(result, root: str | os.PathLike | None = None) -> str:
-    """The compact text form of a `BuildResult`: one line per item, errors,
-    then failed checks, then warnings, then info (passed checks are only
-    counted), columns separated by two spaces and left-aligned. Sources are
-    shown relative to `root` when under it: by default the result's own
-    `root` (the project root `build_file()` found), else the working
-    directory.
-    Newlines in a cell read ` ⏎ `; identical diagnostics (same level, code,
-    path, source and message) share one row with a ` (×N)` suffix.
+def coord_text(value: float) -> str:
+    """A coordinate in mm rounded to 0.01mm, without trailing zeros or `-0` (`3.5`, `-2`, `12345.67`)."""
+    return f"{round(float(value), 2) + 0.0:.2f}".rstrip("0").rstrip(".")
 
-    The last line is `ok — 2 checks passed, 3 warnings` or `FAILED — 1 error,
-    1 failed check, 2 checks passed, 3 warnings`: zero counts are left out,
-    except checks passed, which is always shown (`0 checks passed` means no
-    checks ran); info rows are counted last (`2 info`, M2d Task 8). Allowed
-    diagnostics are listed but not counted.
 
-    A diagnostic's `detail` (only a debug build records one) follows its
-    row, each line indented by four spaces."""
+def point_text(point) -> str:
+    """`(x, y, z)mm`, each coordinate rounded to 0.01mm: a point as a failure names it (L1)."""
+    return "(" + ", ".join(coord_text(c) for c in point) + ")mm"
+
+
+def _check_detail(check) -> str | None:
+    """`measured X; required Y; at (x, y, z)mm` under a failed check's row (L1 spec §6), each part only when it
+    is set and its text is not already in the message (most messages say both: `measured 3.1mm, expected >= 4mm`);
+    the location is in the checking part's frame (`CheckResult.local_location`), to 0.01mm."""
+    parts = []
+    if check.measured is not None and _text(check.measured) not in check.message:
+        parts.append(f"measured {_text(check.measured)}")
+    if check.expected is not None and _text(check.expected) not in check.message:
+        parts.append(f"required {_text(check.expected)}")
+    local = getattr(check, "local_location", None)
+    if local is not None and point_text(local) not in check.message:
+        parts.append(f"at {point_text(local)}")
+    return "; ".join(parts) or None
+
+
+def format_result(result, root: str | os.PathLike | None = None, *, passed: bool = False) -> str:
+    """The compact text form of a `BuildResult` (L1 spec §6). The first line counts:
+    `ok — 18 checks passed, 1 warning, 1 info` or `FAILED — 1 error, 18 checks passed, 1 failed, 1 warning`:
+    zero counts are left out, except checks passed (always shown: `0 checks passed` means no checks ran); errors
+    come first, info last; allowed diagnostics are listed but not counted. Then one row per item: errors, failed
+    checks (each followed, indented four spaces, by `measured X; required Y` where its message does not already say
+    them), passing checks with `passed` only (`--checks`, MCP `checks="all"`), warnings, then info. Columns are
+    separated by two spaces and left-aligned; sources are shown relative to `root` when under it (by default the
+    result's own `root`, else the working directory). Newlines in a cell read ` ⏎ `; identical diagnostics share
+    one row with a ` (×N)` suffix. A diagnostic's `detail` (debug builds) follows its row, indented four spaces."""
     if root is None:
         root = getattr(result, "root", None)
     diags = sort_diagnostics(result.diagnostics)
     failed = [c for c in result.checks if not c.passed]
-    passed = len(result.checks) - len(failed)
+    passing = [c for c in result.checks if c.passed]
 
     merged: dict[tuple, list] = {}  # insertion-ordered: first occurrence wins the position
     for d in diags:
@@ -283,11 +305,24 @@ def format_result(result, root: str | os.PathLike | None = None) -> str:
 
     # (row, detail) pairs: the detail is printed under its row, unaligned
     rows = [(diag_row(d, n), d.detail) for d, n in merged.values() if d.level == ERROR]
-    rows += [((display_source(c.source, root), c.path, "FAIL", c.name, _check_message(c)), None) for c in failed]
+    rows += [((display_source(c.source, root), c.path, "FAIL", c.name, _check_message(c)), _check_detail(c))
+             for c in failed]
+    if passed:
+        rows += [((display_source(c.source, root), c.path, "pass", c.name, c.message), None) for c in passing]
     rows += [(diag_row(d, n), d.detail) for d, n in merged.values() if d.level != ERROR]
     rows = [(tuple(_one_line(cell) for cell in row), detail) for row, detail in rows]
 
-    lines = []
+    unsuppressed = [d for d in diags if d.suppressed_reason is None]
+    errors = sum(d.level == ERROR for d in unsuppressed)
+    warnings = sum(d.level == WARNING for d in unsuppressed)
+    infos = sum(d.level == INFO for d in unsuppressed)
+    counts = [_count(errors, "error") if errors else None,
+              f"{len(passing)} check passed" if len(passing) == 1 else f"{len(passing)} checks passed",
+              f"{len(failed)} failed" if failed else None,
+              _count(warnings, "warning") if warnings else None,
+              f"{infos} info" if infos else None]  # M2d Task 8: an info row is easy to miss without its count
+    status = "ok" if result.ok else "FAILED"
+    lines = [f"{status} — " + ", ".join(c for c in counts if c)]
     if rows:
         widths = [max(len(row[i]) for row, _ in rows) for i in range(len(rows[0][0]) - 1)]
         for row, detail in rows:
@@ -295,16 +330,4 @@ def format_result(result, root: str | os.PathLike | None = None) -> str:
             lines.append("  ".join(cells).rstrip())
             if detail:
                 lines.extend("    " + line for line in detail.rstrip("\n").splitlines())
-
-    unsuppressed = [d for d in diags if d.suppressed_reason is None]
-    errors = sum(d.level == ERROR for d in unsuppressed)
-    warnings = sum(d.level == WARNING for d in unsuppressed)
-    infos = sum(d.level == INFO for d in unsuppressed)
-    counts = [_count(errors, "error") if errors else None,
-              _count(len(failed), "failed check") if failed else None,
-              f"{passed} check passed" if passed == 1 else f"{passed} checks passed",
-              _count(warnings, "warning") if warnings else None,
-              f"{infos} info" if infos else None]  # M2d Task 8: an info row is easy to miss without its count
-    status = "ok" if result.ok else "FAILED"
-    lines.append(f"{status} — " + ", ".join(c for c in counts if c))
     return "\n".join(lines)

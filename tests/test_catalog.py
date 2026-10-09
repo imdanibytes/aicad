@@ -7,8 +7,10 @@ import pytest
 from aicad import Box, Holes, Part, build, evaluate, mm
 from aicad.catalog import (
     BEARING_608,
+    M2,
     M2_5,
     M2_5_HEATSET,
+    M2_HEATSET,
     M3,
     M3_HEATSET,
     M4,
@@ -293,9 +295,9 @@ def test_forwarded_port_hardware_can_be_overridden():
 
 
 @pytest.mark.parametrize("query, expected", [
-    ("nut", [M2_5, M3, M4, M5, M6, UNC6_32, UNC1_4_20, UNC3_8_16]),
-    ("screw", [M2_5, M3, M4, M5, M6, UNC6_32, UNC1_4_20, UNC3_8_16, *WOOD_SCREWS]),  # M2e Task 9: and wood screws
-    ("bolt", [M2_5, M3, M4, M5, M6, UNC6_32, UNC1_4_20, UNC3_8_16]),
+    ("nut", [M2, M2_5, M3, M4, M5, M6, UNC6_32, UNC1_4_20, UNC3_8_16]),
+    ("screw", [M2, M2_5, M3, M4, M5, M6, UNC6_32, UNC1_4_20, UNC3_8_16, *WOOD_SCREWS]),  # M2e Task 9: and wood screws
+    ("bolt", [M2, M2_5, M3, M4, M5, M6, UNC6_32, UNC1_4_20, UNC3_8_16]),
     ("6-32", [UNC6_32]),
     ("#6-32", [UNC6_32]),
     ("UNC6_32", [UNC6_32]),
@@ -303,8 +305,8 @@ def test_forwarded_port_hardware_can_be_overridden():
     ("UNC1_4_20", [UNC1_4_20]),
     ("3/8-16", [UNC3_8_16]),
     ("m4 nut", [M4]),
-    ("insert", [M2_5_HEATSET, M3_HEATSET, M4_HEATSET]),
-    ("heat-set", [M2_5_HEATSET, M3_HEATSET, M4_HEATSET]),
+    ("insert", [M2_HEATSET, M2_5_HEATSET, M3_HEATSET, M4_HEATSET]),
+    ("heat-set", [M2_HEATSET, M2_5_HEATSET, M3_HEATSET, M4_HEATSET]),
     ("m2.5", [M2_5, M2_5_HEATSET]),
     ("M2_5", [M2_5, M2_5_HEATSET]),
     ("bearing", [BEARING_608]),

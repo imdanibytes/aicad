@@ -418,7 +418,7 @@ def test_a_holes_keeps_one_box_per_hole():
 def test_other_measures_of_an_instance_keep_their_message(knob):
     err = error(knob, "control_knob.ribs[0].volume")
     assert err["code"] == "not-measurable"
-    assert "control_knob.ribs[0] is a pattern instance; measure one of its faces" in err["message"]
+    assert "volume is a property of parts" in err["message"]  # L1: an instance measures as its faces
 
 
 def test_bbox_of_a_whole_part_pattern(bookshelf):

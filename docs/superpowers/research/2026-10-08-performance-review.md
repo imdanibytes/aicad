@@ -57,7 +57,7 @@ P11: rejected. The glued defect boolean (`SetGlue(BOPAlgo_GlueShift)`, 3.6s → 
 audit (`AICAD_GUARD_AUDIT`, every defect read glued and unglued) and its 4535 readings all agreed. An adversarial probe then injected defects whose faces cross the tool's faces: glue reads 0 for 436 of
 1354 of them (seed 20261008), a cut that did nothing among them, so a missed defect would pass the guard. Glue is valid only
 where shapes meet by coincidence, and the audited builds never had a crossing. The glued path was reverted (`4a96e9c`);
-OCCT-041 records the behaviour, a test pins it, and `tools/probe_guard_glue.py` reproduces it. The guard stays
+OCCT-042 records the behaviour, a test pins it, and `tools/probe_guard_glue.py` reproduces it. The guard stays
 unglued, and so keeps its 2.6s on the gearbox.
 
 Still open: P15's scene cache, P19 and the rest of tier 3. P11 is closed (rejected, above); P12 and P13 are done.

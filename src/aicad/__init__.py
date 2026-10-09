@@ -10,7 +10,7 @@ _LAZY = {
     **dict.fromkeys(
         ("BEARING_608", "D_SHAFT_6", "JACK_712A", "M3_FLAT", "M4_FLAT", "M5_FLAT", "M6_FLAT", "PANEL_M8", "PANEL_M12",
          "SHAFT_1_4", "PanelPart", "Shaft", "KEYSTONE_204", "KEYSTONE_209", "KEYSTONE_228", "KEYSTONE_238", "KEYSTONE_290",
-         "KEYSTONE_291", "KEYSTONE_5240", "KEYSTONE_5241", "KEYSTONE_5250", "KEYSTONE_5251", "M2_5", "M2_5_HEATSET", "M3", "M3_HEATSET", "M4", "M4_HEATSET", "M5", "M6", "UNC1_4_20", "UNC3_8_16", "UNC6_32", "USB_C", "WOOD_6", "WOOD_6_PAN", "WOOD_8",
+         "KEYSTONE_291", "KEYSTONE_5240", "KEYSTONE_5241", "KEYSTONE_5250", "KEYSTONE_5251", "M2", "M2_5", "M2_5_HEATSET", "M2_HEATSET", "M3", "M3_HEATSET", "M4", "M4_HEATSET", "M5", "M6", "UNC1_4_20", "UNC3_8_16", "UNC6_32", "USB_C", "WOOD_6", "WOOD_6_PAN", "WOOD_8",
          "WOOD_8_PAN", "WOOD_10", "WOOD_10_PAN", "WOOD_12", "WOOD_12_PAN", "Bearing", "Bolt", "Connector",
          "Contact", "Insert", "WoodScrew",
          "clearance", "fit", "insert_hole", "lookup"),
@@ -26,9 +26,11 @@ _LAZY = {
     **dict.fromkeys(("Cut", "Tool", "meeting"), "aicad.core.boolean"),
     **dict.fromkeys(("Draft", "Extrude", "Loft", "Revolve", "Split"), "aicad.core.features"),
     **dict.fromkeys(("Sketch",), "aicad.core.sketch"),
+    **dict.fromkeys(("Stack",), "aicad.core.stack"),
+    **dict.fromkeys(("xyz",), "aicad.core.xyz"),
     **dict.fromkeys(("Pose", "grid", "polar"), "aicad.core.pattern"),
     **dict.fromkeys(("Assembly", "Part", "joint", "mate"), "aicad.core.part"),
-    **dict.fromkeys(("Angle", "Length", "cm", "deg", "inch", "mm", "mm3"), "aicad.core.units"),
+    **dict.fromkeys(("Angle", "Length", "cm", "deg", "hypot", "inch", "mm", "mm2", "mm3", "sqrt"), "aicad.core.units"),
     **dict.fromkeys(("Diagnostic", "format_result"), "aicad.diagnostics"),
     **dict.fromkeys(("Built", "evaluate"), "aicad.kernel.evaluate"),
     **dict.fromkeys(("build_file", "find_root", "load_part_class", "read_project_file"), "aicad.project"),
@@ -37,10 +39,10 @@ _LAZY = {
 __all__ = [
     "Angle", "Assembly", "BEARING_608", "Bearing", "Bolt", "Box", "BuildResult", "Built", "Chamfer", "CheckResult", "Connector", "Contact", "Cut", "Cylinder",
     "D_SHAFT_6", "Datum", "Diagnostic", "Draft", "Extrude", "Fillet", "Holes", "Insert", "JACK_712A", "KEYSTONE_204", "KEYSTONE_209", "KEYSTONE_228", "KEYSTONE_238",
-    "KEYSTONE_290", "KEYSTONE_291", "KEYSTONE_5240", "KEYSTONE_5241", "KEYSTONE_5250", "KEYSTONE_5251", "Length", "Loft", "M2_5", "M2_5_HEATSET", "M3", "M3_FLAT", "M3_HEATSET", "M4", "M4_FLAT", "M4_HEATSET", "M5", "M5_FLAT", "M6", "M6_FLAT", "PANEL_M8", "PANEL_M12", "Part",
-    "PanelPart", "Pose", "Revolve", "SHAFT_1_4", "Shaft", "Shell", "Sketch", "Split", "Tool", "UNC1_4_20", "UNC3_8_16", "UNC6_32", "USB_C", "WOOD_10", "WOOD_10_PAN", "WOOD_12", "WOOD_12_PAN", "WOOD_6", "WOOD_6_PAN",
-    "WOOD_8", "WOOD_8_PAN", "WoodScrew", "build", "check", "clearance", "cards", "cm", "deg", "evaluate", "fit", "fits", "format_result", "gap", "grid", "hole", "inch",
-    "insert_hole", "joint", "lookup", "mate", "max_overhang", "meeting", "min_wall", "mm", "mm3", "no_interference", "polar", "read_project_file", "screw_fits",
+    "KEYSTONE_290", "KEYSTONE_291", "KEYSTONE_5240", "KEYSTONE_5241", "KEYSTONE_5250", "KEYSTONE_5251", "Length", "Loft", "M2", "M2_5", "M2_5_HEATSET", "M2_HEATSET", "M3", "M3_FLAT", "M3_HEATSET", "M4", "M4_FLAT", "M4_HEATSET", "M5", "M5_FLAT", "M6", "M6_FLAT", "PANEL_M8", "PANEL_M12", "Part",
+    "PanelPart", "Pose", "Revolve", "SHAFT_1_4", "Shaft", "Shell", "Sketch", "Split", "Stack", "Tool", "UNC1_4_20", "UNC3_8_16", "UNC6_32", "USB_C", "WOOD_10", "WOOD_10_PAN", "WOOD_12", "WOOD_12_PAN", "WOOD_6", "WOOD_6_PAN",
+    "WOOD_8", "WOOD_8_PAN", "WoodScrew", "build", "check", "clearance", "cards", "cm", "deg", "evaluate", "fit", "fits", "format_result", "gap", "grid", "hole", "hypot", "inch",
+    "insert_hole", "joint", "lookup", "mate", "max_overhang", "meeting", "min_wall", "mm", "mm2", "mm3", "no_interference", "polar", "read_project_file", "screw_fits", "sqrt", "xyz",
 ]
 
 

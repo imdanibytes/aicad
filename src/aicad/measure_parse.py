@@ -13,7 +13,10 @@ a tokenizer and a recursive descent, never `eval`. The kernel side
   and names may follow them.
 - A trailing name that is a property (`PROPERTIES`) is the property, not
   part of the path: `rig.post.rod.side.diameter`. After a derived ref's
-  brackets (sources: paths with a dot), only a property may follow.
+  brackets (sources: paths with a dot), only a property may follow. A soft
+  property (`SOFT_PROPERTIES`, L1: `axis`) parses as a property too, but
+  the evaluator first tries it as a path, so a datum named `axis` keeps
+  its name.
 - Functions (`FUNCTIONS`, with their arity): `distance(a, b)`,
   `angle(a, b)`, `bbox(x)`, `volume(x)`, `area(x)`, `mass(x)`.
 
@@ -30,7 +33,11 @@ from aicad.errors import AicadError
 
 # name -> number of arguments
 FUNCTIONS = {"distance": 2, "angle": 2, "bbox": 1, "volume": 1, "area": 1, "mass": 1}
-REF_PROPERTIES = ("area", "normal", "center", "diameter", "radius", "count")
+REF_PROPERTIES = ("area", "normal", "center", "diameter", "radius", "count", "axis", "bbox_center")
+# what a bare face-set path reports (L1 keeps today's six; .axis and .bbox_center are asked for by name)
+BARE_REF_PROPERTIES = REF_PROPERTIES[:6]
+# a property name that is first tried as a path (L1): `axis` is a datum's or port's name in the kits and examples
+SOFT_PROPERTIES = ("axis",)
 PART_PROPERTIES = ("volume", "mass", "bbox")
 PROPERTIES = REF_PROPERTIES + PART_PROPERTIES
 # Names of other aicad calls an expression may try (M2d Task 8: friction 82, 89, 98): what to measure instead.

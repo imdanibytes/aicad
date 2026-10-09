@@ -236,7 +236,7 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
             _record_tree(part)
         if overrides is not None:
             overrides.check_unused(part)
-        check_parts(part, profile)  # unknown-process, unknown-material: before any geometry
+        check_parts(part, profile)  # unknown-process, -material, a bad print_direction: before any geometry
         with span("build.evaluate"):
             built = evaluate(part, cache, stats=stats)
         uncacheable = _uncacheable(stats)

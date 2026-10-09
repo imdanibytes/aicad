@@ -158,9 +158,10 @@ screw, an insert or a bearing are `fitting-parts`.
   `max_round_top`, `build_volume` and `print_direction` (the build
   direction in the parts' axes, `[0, 0, 1]` by default). `min_wall()` and
   `max_overhang()` in `checks()` read them.
-- `print_direction` is the project's: a part printed another way up than
-  the rest is modelled in its print orientation (per-part print direction
-  is M3a's).
+- `print_direction` on a part's class (`(0, 0, -1)`, a lid printed plate
+  down) overrides the project's for that part and its children (L1); an
+  ancestor's is read in each child's own axes (not turned with it): set it
+  on the part that prints.
 - `exceeds-build-volume` measures the part as modelled against
   `build_volume`, axis by axis: model it in the orientation it prints, or
   split it.

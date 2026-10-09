@@ -45,6 +45,15 @@ def min_engagement(spec) -> tuple[Quantity, str]:
     return spec.item.d * 1, "Nord-Lock: 1·d in steel"
 
 
+def nearest_lengths(low: float, high: float, lo: float, hi: float | None) -> tuple[float | None, float | None]:
+    """When no stock length of a metric screw fits (the pairs' grips span `low` to `high`; `lo` to `hi` engaged):
+    the longest stock length too short for the worst pair and the shortest too long for the shallowest (None when
+    the stock list has none on that side, or `hi` is None)."""
+    short = [float(n) for n in STOCK_MM if n - high < lo - 1e-9]
+    long = [float(n) for n in STOCK_MM if hi is not None and n - low > hi + 1e-9]
+    return (short[-1] if short else None), (long[0] if long else None)
+
+
 def fitting_length(screw, grip: float, lo: float, hi: float | None) -> float | None:
     """The shortest stock length (mm) of a metric `screw` that engages `lo` to `hi` (None: no limit) past `grip`;
     None for an inch screw, or when none does."""

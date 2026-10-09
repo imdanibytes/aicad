@@ -1,7 +1,8 @@
 """The `aicad` command line (spec §6): a thin, in-process front end over
 `aicad.actions`, the same actions the build worker serves.
 
-    aicad build   TARGET                      the build: a short part tree, then the text form
+    aicad build   TARGET [--checks] [--no-skills]
+                                              the build: a short part tree, then the text form
     aicad inspect TARGET [PATH]               the part tree, or the node at PATH
     aicad measure TARGET EXPR [EXPR ...]      a value with units, a line each
     aicad query   TARGET SELECTOR [--render]  the matching faces
@@ -13,11 +14,13 @@
     aicad catalog QUERY                       hardware dimensions and hole sizes (and the cards it names)
     aicad card    [NAME]                      the spec cards' index, or a card: its specs, their helpers,
                                               values with sources, roles, rules and conventions (M2e)
-    aicad test    [DIR]                       every parts/*.py main part, a line each
-    aicad help    features|frames|lints|gears|holes
+    aicad test    [DIR] [--checks] [--no-skills]
+                                              every parts/*.py main part, a line each
+    aicad help    features|frames|lints|gears|holes|layout
                                               every feature and sketch (arguments, roles, aliases, frames),
                                               how u, v and n are chosen, every lint (what it measures, its
-                                              fix), the gear kit (G1) or the hole vocabulary (M6a)
+                                              fix), the gear kit (G1), the hole vocabulary (M6a) or layout
+                                              without hand arithmetic: Stack, xyz, what measures take (L1)
     aicad skill   [NAME [FILE] | NAME --example]
                                               the skills' index, a skill's SKILL.md, one of its
                                               resources (resources/decisions.md) or its example
@@ -33,20 +36,27 @@ working directory), `--debug` (error rows carry the exception chain),
 cache, `<root>/.aicad/cache`, as the worker does.
 
 Output: the text form is concise and deterministic, with sources relative
-to the project root. `--json` prints the action's structured reply on one
-line: `BuildResult.to_dict()` for `build`, the action's output (`"schema":
-1`) for the others, with each PNG replaced by the `path` it was written to;
-a command that builds adds the `build` block next to its output (`{"ok",
-"errors", "warnings", "failed_checks"}`). The text formatters live in
-`aicad.replies`, shared with the MCP server.
+to the project root. A build's text form leads with its counts line (`ok —
+18 checks passed, 1 warning` or `FAILED — 1 error, 0 checks passed, 1
+failed`), then a row per error, failed check (with what it measured and
+needs), warning and info; passing checks are only counted unless `aicad
+build --checks` or `aicad test --checks` lists them too (L1). `--json`
+prints the action's structured reply on one line: `BuildResult.to_dict()`
+for `build`, the action's output (`"schema": 1`) for the others, with each
+PNG replaced by the `path` it was written to; a command that builds adds
+the `build` block next to its output (`{"ok", "errors", "warnings",
+"failed_checks"}`). The text formatters live in `aicad.replies`, shared
+with the MCP server.
 PNGs and exported files go to `<root>/out/` (or `--out DIR`), never a
 temporary directory; their absolute paths are printed.
 
-`aicad build`'s text ends, after the status line, with the skills block
+`aicad build`'s text ends, after the rows, with the skills block
 (`replies.skills_lines`): `skills: <name>, ... (aicad skill NAME,
 aicad://skills/NAME)`, then each matched skill's Check items under a line
 saying why it applies (`"skills"` in the JSON). No other command prints
-it; `aicad test --json` carries `"skills"` in each part's reply. After it
+it; `aicad test --json` carries `"skills"` in each part's reply. `--no-skills`
+(on `build` and `test`, L1) leaves the block out of the text; the JSON keeps
+`"skills"`, and `test`'s text never has the block. After it
 comes the cards block (`replies.cards_lines`, M2e): `cards: <name>, ...
 (aicad card NAME, aicad://cards/NAME)`, then each followed card's
 conventions as Check items (`"cards"` in the JSON). The M2c
@@ -259,10 +269,14 @@ def _out_dir(args, root: Path) -> Path:
     return Path(args.out).resolve() if args.out else root / "out"
 
 
+NO_SKILLS_HELP = ("leave the skills block (each skill's Check items) out of the text; the JSON keeps \"skills\" "
+                  "(aicad test's text never has the block)")
+
+
 def cmd_build(args) -> int:
     from aicad.diagnostics import format_result
 
-    built = _build(args, "build")
+    built = _build(args, "build", checks=args.checks)
     if isinstance(built, int):
         return built
     result, _, root, _ = built
@@ -270,9 +284,10 @@ def cmd_build(args) -> int:
         _print_json(result.to_dict())
     else:
         _print(short_tree(result.tree) if result.tree else [])
-        print(format_result(result, root=root))
+        print(format_result(result, root=root, passed=args.checks))
         reply = result.to_dict()
-        _print(skills_lines(reply["skills"]))
+        if not args.no_skills:
+            _print(skills_lines(reply["skills"]))
         _print(cards_lines(reply["cards"]))
     return 0 if result.ok else 1
 
@@ -328,6 +343,8 @@ def cmd_render(args) -> int:
             extra[key] = getattr(args, key)
     if args.section:
         extra["section"] = {**args.section, **({"flip": True} if args.flip else {})}
+    if args.print_pose:
+        extra["print_pose"] = True
     built = _build(args, "render", **extra)
     if isinstance(built, int):
         return built
@@ -336,7 +353,7 @@ def cmd_render(args) -> int:
         return _finish(args, result, out, root, error_text(out["error"]))
     out_dir, name, lines = _out_dir(args, root), part_path(result.tree, args.part), []
     for view in out["views"]:
-        path = out_dir / render_file(name, view["view"], extra.get("section"))
+        path = out_dir / render_file(name, view["view"], extra.get("section"), args.print_pose)
         failed = write_png(view.pop("png"), path)
         if failed:
             out = {"schema": out["schema"], "error": {"code": "export-failed", "message": failed}}
@@ -394,13 +411,13 @@ def cmd_test(args) -> int:
         print("aicad test: give the project as DIR or --root, not both", file=sys.stderr)
         return 2
     directory = test_dir(args.root if args.root is not None else args.dir)
-    params = {"dir": str(directory), "debug": args.debug, "determinism": args.determinism}
+    params = {"dir": str(directory), "debug": args.debug, "determinism": args.determinism, "checks": args.checks}
     out = run(ACTIONS["test"], params, _cache(directory))
     _attach(args, out=out, root=directory)
     if args.json:
         _print_json(out)
     else:
-        _print(error_text(out["error"]) if "error" in out else test_text(out))
+        _print(error_text(out["error"]) if "error" in out else test_text(out, checks=args.checks))
     return 0 if out.get("ok") else 1
 
 
@@ -455,9 +472,10 @@ def cmd_help(args) -> int:
 
     from aicad.hole import holes_text
     from aicad.kits.mech import gears_text
+    from aicad.layout_help import layout_text
 
     texts = {"features": features_text, "frames": frames_text, "lints": lints_text, "gears": gears_text,
-             "holes": holes_text}
+             "holes": holes_text, "layout": layout_text}
     print(texts[args.topic]())
     return 0
 
@@ -573,15 +591,21 @@ def parser() -> argparse.ArgumentParser:
         cmd.set_defaults(handler=handler)
         return cmd
 
-    add("build", cmd_build, "build a part file: a short part tree, then diagnostics and checks", [builds, limit])
+    cmd = add("build", cmd_build, "build a part file: a short part tree, then the counts line, the failures and "
+              "the diagnostics", [builds, limit])
+    cmd.add_argument("--checks", action="store_true", help="also list the passing checks (by default they are only "
+                     "counted)")
+    cmd.add_argument("--no-skills", action="store_true", help=NO_SKILLS_HELP)
 
     cmd = add("inspect", cmd_inspect, "the part tree, or the part, feature, port or face at PATH", [builds, limit])
     cmd.add_argument("path", nargs="?", help="a dotted path, full or relative to the root part")
 
     cmd = add("measure", cmd_measure, "measure one or more expressions from one build, a line each: a path's "
-              "property (enclosure.lid.volume, .area, .center, .normal, .diameter, .count, .bbox, .mass) or a "
-              "function: distance(a, b) (the nearest distance between two parts or faces: what a gap() check "
-              "reads), angle(a, b), bbox(x), volume(x), area(x), mass(x)", [builds, limit])
+              "property (enclosure.lid.volume, .area, .center (the centroid of the faces as cut), .bbox_center, "
+              ".normal, .diameter, .axis, .count, .bbox, .mass) or a function: distance(a, b) (the nearest "
+              "distance between two parts or faces, naming the face each nearest point lies on: what a gap() check "
+              "reads), angle(a, b), bbox(x), volume(x), area(x), mass(x); a feature or pattern instance measures "
+              "as its faces, and a face split by later cuts as its pieces (the reply says so)", [builds, limit])
     cmd.add_argument("expr", nargs="+", help="an expression; several are measured from one build")
 
     cmd = add("query", cmd_query, "the faces a selector matches, e.g. faces(enclosure.lid, normal=+z)",
@@ -611,6 +635,9 @@ def parser() -> argparse.ArgumentParser:
                      "keeps the - side); a plane that misses every body is refused")
     cmd.add_argument("--flip", action="store_true", help="with --section, remove the other half: the camera sees "
                      "the outside of the half nearer it")
+    cmd.add_argument("--print", dest="print_pose", action="store_true",
+                     help="render --part's own body in its print pose, as export --each writes it (its "
+                     "print_direction up, on z = 0), as <part>-print-<view>.png")
 
     cmd = add("export", cmd_export, "write STL, 3MF or STEP to <root>/out", [builds, limit, writes])
     cmd.add_argument("--format", required=True, choices=("stl", "3mf", "step"))
@@ -653,12 +680,16 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--root", help="the project root, as DIR (either one)")
     cmd.add_argument("--determinism", action="store_true", help="also check that each part builds the same twice")
     cmd.add_argument("--debug", action="store_true", help="show the exception chain under each error")
+    cmd.add_argument("--checks", action="store_true", help="also list the passing checks (by default they are only "
+                     "counted)")
+    cmd.add_argument("--no-skills", action="store_true", help=NO_SKILLS_HELP)
 
     cmd = add("help", cmd_help, "reference text: 'features' lists every feature and sketch with its arguments, roles, "
               "aliases, sketch keys and default-pose frames; 'frames' how u, v and n are chosen; 'lints' every "
               "lint, what it measures and its fix; 'gears' the gear kit: layers, conventions, checks and fixes; "
-              "'holes' the hole vocabulary: specs, the process rule, checks and refusals", [])
-    cmd.add_argument("topic", choices=("features", "frames", "lints", "gears", "holes"))
+              "'holes' the hole vocabulary: specs, the process rule, checks and refusals; 'layout' Stack, xyz, what "
+              "measures and checks take, and a part's print direction", [])
+    cmd.add_argument("topic", choices=("features", "frames", "lints", "gears", "holes", "layout"))
 
     cmd = add("skill", cmd_skill, "the skills: their index, a skill's SKILL.md, one of its resources, or its "
               "example project", [])

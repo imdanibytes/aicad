@@ -43,9 +43,9 @@ More in `resources/decisions.md`; numbers in `resources/numbers.md`.
    face, through the arm and brace, into the wall leg; the top screw is
    pulled out of the wall, the leg's foot presses against it.
 2. **Model it**, in one of two ways:
-   - as mounted (z up), with the project's `[fdm] print_direction` set to
-     the way it prints (`[0, 1, 0]`: lying on its side); then the load is
-     `"down"` (the example);
+   - as mounted (z up), saying the way it prints: `print_direction =
+     (0, 1, 0)` on its class (lying on its side), or the project's `[fdm]
+     print_direction` (the example); then the load is `"down"`;
    - as it prints (lying on its side, its L in x-y), with the load in the
      part's own axes (`"-y"` if +y is up in use: `examples/wall_bracket.py`).
 3. **One profile for the L** (`Sketch.path` with `key=` on each edge), so the

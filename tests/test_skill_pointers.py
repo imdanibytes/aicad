@@ -303,6 +303,43 @@ def test_the_mcp_build_ends_with_the_same_block(project, capsys):
         client.close()
 
 
+def test_no_skills_leaves_the_block_out_of_the_cli_text_and_keeps_the_json(project, capsys):
+    """L1 final fixes (after-probe point 15): `--no-skills` on `aicad build` and `aicad test`; the default is
+    unchanged, and the JSON keeps `"skills"`."""
+    code, out = _run(capsys, "build", "parts/rest.py", "--no-skills")
+    assert code == 0 and out == "rest  1 port\nok — 0 checks passed\n"
+    code, out = _run(capsys, "build", "parts/rest.py", "--no-skills", "--json")
+    assert [s["name"] for s in json.loads(out)["skills"]] == ["alpha", "always", "gamma"]
+    code, plain = _run(capsys, "test", str(project))
+    code, out = _run(capsys, "test", str(project), "--no-skills")
+    assert code == 0 and out == plain and "skills:" not in out
+    code, out = _run(capsys, "build", "parts/rest.py")
+    assert out.rstrip("\n").endswith(BLOCK)
+
+
+def test_the_mcp_build_and_test_take_skills_false(project, capsys):
+    pytest.importorskip("mcp")
+    import anyio
+
+    from aicad.client import WorkerClient
+    from aicad.mcp_server import AicadTools
+
+    client = WorkerClient(timeout=120)
+    try:
+        tools = AicadTools(client)
+        result = anyio.run(lambda: tools.build(file="parts/rest.py", skills=False))
+        text = result.content[0].text
+        assert "skills:" not in text and "[ ]" not in text
+        assert [s["name"] for s in result.structured_content["skills"]] == ["alpha", "always", "gamma"]
+        _, cli_text = _run(capsys, "build", "parts/rest.py", "--no-skills")
+        assert text == cli_text.rstrip("\n")
+        assert anyio.run(lambda: tools.build(file="parts/rest.py")).content[0].text.endswith("\n" + BLOCK)
+        tested = anyio.run(lambda: tools.test(dir=str(project), skills=False))
+        assert tested.content[0].text == anyio.run(lambda: tools.test(dir=str(project))).content[0].text
+    finally:
+        client.close()
+
+
 def test_a_skill_that_fails_to_load_is_a_bad_skill_warning(project, tmp_path, monkeypatch, capsys):
     broken = tmp_path / "broken"
     (broken / "worse").mkdir(parents=True)

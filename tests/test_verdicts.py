@@ -251,3 +251,36 @@ def test_a_project_file_a_build_inside_a_check_reads_is_read_again(tmp_path, lin
 def test_a_format_1_entry_is_a_miss():
     """Format 1 listed no project files read by the checks."""
     assert load(b'{"format":1,"linted":true,"diagnostics":[],"checks":[]}') is None
+
+
+OVERLAP = """
+from aicad import Assembly, Box, Part, mm, no_interference
+
+
+class Block(Part):
+    def build(self):
+        self.body = Box(10 * mm, 10 * mm, 10 * mm)
+
+
+class Pair(Assembly):
+    def build(self):
+        self.a = Block().at(0 * mm, 0 * mm)
+        self.b = Block().at(6 * mm, 0 * mm)
+
+    def checks(self):
+        yield no_interference(self.a, self.b)
+"""
+
+
+def test_a_replayed_check_keeps_its_marks_and_local_location(tmp_path, lints):
+    """A check carries the faces it marks for `render --highlight diagnostics`
+    and its location in the checking part's frame, which the text prints
+    (L1): a replayed check keeps both."""
+    root, cache = _project(tmp_path, OVERLAP), BuildCache(None)
+    first = build_file("parts/fins.py:Pair", root=root, cache=cache)
+    second = build_file("parts/fins.py:Pair", root=root, cache=cache)
+    assert lints == ["pair"]
+    [fresh], [replayed] = first.checks, second.checks
+    assert fresh.status == "fail" and fresh.marks and fresh.local_location is not None
+    assert (replayed.marks, replayed.local_location) == (fresh.marks, fresh.local_location)
+    assert _reply(second) == _reply(first)

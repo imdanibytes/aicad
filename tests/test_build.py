@@ -110,14 +110,14 @@ def test_passing_checks_are_ok_and_kept():
     assert result.ok
     assert [c.name for c in result.checks] == ["screw reach"]
     assert result.checks[0].passed
-    assert format_result(result).splitlines()[-1] == "ok — 1 check passed"
+    assert format_result(result).splitlines()[0] == "ok — 1 check passed"
 
 
 def test_warnings_do_not_fail_the_build():
     result = build(Plate())
     assert of(result.diagnostics, "thin-wall")
     assert result.ok
-    assert format_result(result).splitlines()[-1] == "ok — 0 checks passed, 1 warning"
+    assert format_result(result).splitlines()[0] == "ok — 0 checks passed, 1 warning"
 
 
 def test_profile_defaults_and_is_used():
@@ -129,7 +129,7 @@ def test_failed_checks_make_ok_false():
     result = build(Failing())
     assert not result.ok
     assert [c.status for c in result.checks] == ["fail"]
-    assert format_result(result).splitlines()[-1] == "FAILED — 1 failed check, 0 checks passed"
+    assert format_result(result).splitlines()[0] == "FAILED — 0 checks passed, 1 failed"
 
 
 # --- build(): modelling errors never raise ------------------------------------------------
@@ -145,7 +145,7 @@ def test_modelling_error_becomes_one_error_diagnostic():
     assert d.code == "feature-failed"
     assert d.path == "bad_fillet.round"
     assert d.source == f"{HERE}:{line_of('marker: bad-fillet')}"
-    assert format_result(result).splitlines()[-1] == "FAILED — 1 error, 0 checks passed"
+    assert format_result(result).splitlines()[0] == "FAILED — 1 error, 0 checks passed"
 
 
 def test_error_in_record_becomes_a_diagnostic_with_its_source():
@@ -365,7 +365,7 @@ def test_allow_suppresses_a_warning_with_its_reason():
     assert result.ok
     text = format_result(result)
     assert "[allowed: printed on its side]" in text
-    assert text.splitlines()[-1] == "ok — 0 checks passed"
+    assert text.splitlines()[0] == "ok — 0 checks passed"
 
 
 def test_allowed_warnings_do_not_count_in_the_summary():
@@ -377,7 +377,7 @@ def test_allowed_warnings_do_not_count_in_the_summary():
         def checks(self):
             yield check("never", False)
 
-    assert format_result(build(Mixed())).splitlines()[-1] == "FAILED — 1 failed check, 0 checks passed, 1 info"
+    assert format_result(build(Mixed())).splitlines()[0] == "FAILED — 0 checks passed, 1 failed, 1 info"
 
 
 def test_allow_covers_descendants_but_not_siblings_or_parents():
@@ -545,7 +545,7 @@ def test_an_allow_that_suppressed_nothing_is_an_unused_allow_info():
     )
     assert d.suppressed_reason is None
     assert result.ok
-    assert format_result(result).splitlines()[-1] == "ok — 0 checks passed, 1 info"
+    assert format_result(result).splitlines()[0] == "ok — 0 checks passed, 1 info"
 
 
 def test_a_used_allow_is_not_reported():
@@ -635,13 +635,13 @@ def fixture_result() -> BuildResult:
 
 def test_text_form_exact_layout():
     assert format_result(fixture_result()) == "\n".join([
+        "FAILED — 1 error, 1 check passed, 1 failed, 1 warning, 1 info",
         "parts/bracket.py:14   bracket.upright  error    feature-failed      fillet r=3mm failed",
         "parts/shelf.py:9      shelf            FAIL     screw reach         measured 3.1mm, expected >= 4mm",
         "parts/box.py:3        box              warning  thin-wall           wall is 0.5mm thick"
         " [allowed: printed on its side]",
         "-                     box.lid          warning  potential-overhang  lid.bottom overhangs 90deg from vertical",
         "/elsewhere/tray.py:7  rack.tray.tip    info     unused-port         port 'tip' is not used by any mate",
-        "FAILED — 1 error, 1 failed check, 1 check passed, 1 warning, 1 info",
     ])
 
 
@@ -652,7 +652,7 @@ def test_text_form_summary_pluralises():
                      Diagnostic("warning", "thin-wall", "a", "t"), Diagnostic("warning", "thin-wall", "b", "u")],
         checks=[CheckResult("c1", "a", "fail", "m"), CheckResult("c2", "a", "fail", "n")],
     )
-    assert format_result(result).splitlines()[-1] == "FAILED — 2 errors, 2 failed checks, 0 checks passed, 2 warnings"
+    assert format_result(result).splitlines()[0] == "FAILED — 2 errors, 0 checks passed, 2 failed, 2 warnings"
 
 
 def test_ok_summary_counts_passed_checks_warnings_and_info_but_not_allowed():
@@ -664,7 +664,7 @@ def test_ok_summary_counts_passed_checks_warnings_and_info_but_not_allowed():
                      Diagnostic("info", "unused-port", "a.p", "x")],
         checks=[CheckResult("c1", "a", "pass", "passed"), CheckResult("c2", "a", "pass", "passed")],
     )
-    assert format_result(result).splitlines()[-1] == "ok — 2 checks passed, 3 warnings, 1 info"
+    assert format_result(result).splitlines()[0] == "ok — 2 checks passed, 3 warnings, 1 info"
 
 
 def test_text_form_collapses_newlines():
@@ -673,8 +673,8 @@ def test_text_form_collapses_newlines():
     ], checks=[CheckResult("multi\nline", "a", "fail", "one\ntwo", source="a.py:2")])
     lines = format_result(result).splitlines()
     assert len(lines) == 3
-    assert lines[0].endswith("FAIL     multi ⏎ line  one ⏎ two")
-    assert lines[1].endswith("first line ⏎ second line ⏎ third")
+    assert lines[1].endswith("FAIL     multi ⏎ line  one ⏎ two")
+    assert lines[2].endswith("first line ⏎ second line ⏎ third")
 
 
 def test_text_form_merges_identical_rows_but_to_dict_keeps_them():
@@ -683,10 +683,10 @@ def test_text_form_merges_identical_rows_but_to_dict_keeps_them():
     allowed = Diagnostic("warning", "thin-wall", "bridge", "thin", source="b.py:3", suppressed_reason="ok")
     result = BuildResult(built=None, diagnostics=[same, other, same, allowed, allowed], checks=[])
     assert format_result(result).splitlines() == [
+        "ok — 0 checks passed, 3 warnings",
         "b.py:3  bridge  warning  potential-overhang  deck.bottom overhangs 90deg (×2)",
         "b.py:4  bridge  warning  potential-overhang  deck.bottom overhangs 90deg",
         "b.py:3  bridge  warning  thin-wall           thin [allowed: ok] (×2)",
-        "ok — 0 checks passed, 3 warnings",
     ]
     assert len(result.to_dict()["diagnostics"]) == 5
 
@@ -698,9 +698,9 @@ def test_text_form_sources_relative_to_a_given_root(tmp_path):
         Diagnostic("warning", "thin-wall", "lid", "u", source="/elsewhere/lid.py:4"),
     ], checks=[])
     lines = format_result(result, root=tmp_path).splitlines()
-    assert lines[0].startswith("parts/box.py:3  ")
-    assert lines[1].startswith("/elsewhere/lid.py:4  ")
-    assert format_result(result).splitlines()[0].startswith(f"{inside}:3")  # tmp_path is outside the cwd
+    assert lines[1].startswith("parts/box.py:3  ")
+    assert lines[2].startswith("/elsewhere/lid.py:4  ")
+    assert format_result(result).splitlines()[1].startswith(f"{inside}:3")  # tmp_path is outside the cwd
 
 
 def test_text_form_renders_values_like_to_dict():
@@ -722,7 +722,7 @@ def test_text_form_renders_values_like_to_dict():
 def test_text_form_of_a_real_build_uses_relative_sources():
     text = format_result(build(BadFillet()))
     rel = os.path.relpath(HERE)
-    assert text.splitlines()[0].startswith(f"{rel}:{line_of('marker: bad-fillet')}  bad_fillet.round  error  ")
+    assert text.splitlines()[1].startswith(f"{rel}:{line_of('marker: bad-fillet')}  bad_fillet.round  error  ")
 
 
 def test_ok_reflects_the_items():

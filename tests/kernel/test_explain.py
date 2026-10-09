@@ -39,7 +39,7 @@ def test_a_too_large_fillet_on_a_3mm_plate_names_the_limiting_face_and_its_width
     err = raised(fillet, plate, edges_of_keys(plate.ref("plate", "top")), 5, "round")
     assert err.code == "feature-failed"
     assert re.fullmatch(rf"adjacent face {SIDE} is only 3mm wide", err.cause), err.cause
-    assert err.message == f"fillet r=5mm failed: {err.cause}"
+    assert err.message.startswith("fillet r=5mm failed on ") and f"; {err.cause}" in err.message
     assert err.to_dict()["cause"] == err.cause
 
 
@@ -57,7 +57,7 @@ def test_a_fillet_failure_without_a_cause_keeps_todays_message(monkeypatch):
     monkeypatch.setattr(explain, "explain_fillet", broken)
     plate = box("plate", 40, 30, 3)
     err = raised(fillet, plate, edges_of_keys(plate.ref("plate", "top")), 5, "round")
-    assert err.message == "fillet r=5mm failed" and err.cause is None
+    assert err.message.startswith("fillet r=5mm failed on ") and err.cause is None
     assert "cause" not in err.to_dict()
 
 
@@ -277,7 +277,7 @@ class ThinPlateFillet(Part):
 
 def test_the_cause_reaches_the_diagnostic():
     [d] = build(ThinPlateFillet()).diagnostics
-    assert d.cause is not None and d.message == f"fillet r=5mm failed: {d.cause}"
+    assert d.cause is not None and d.message.startswith("fillet r=5mm failed on ") and f"; {d.cause}" in d.message
     assert re.fullmatch(r"adjacent face thin_plate_fillet\.base\.\w+ is only 3mm wide", d.cause), d.cause
     assert d.to_dict()["cause"] == d.cause
 
@@ -317,14 +317,14 @@ def test_the_builder_status_is_kept_on_the_error():
 
 def test_the_text_form_shows_the_detail_indented_under_the_row_only_in_debug():
     plain = format_result(build(ThinPlateFillet()))
-    assert len(plain.splitlines()) == 2  # the row and the summary
+    assert len(plain.splitlines()) == 2  # the summary and the row
 
     lines = format_result(build(ThinPlateFillet(), debug=True)).splitlines()
-    assert "feature-failed" in lines[0]
-    assert lines[1].startswith("    OCCT: BRepFilletAPI_MakeFillet: IsDone()=False")
-    assert lines[2].startswith("    Traceback")
-    assert all(line.startswith("    ") for line in lines[1:-1])
-    assert lines[-1] == "FAILED — 1 error, 0 checks passed"
+    assert lines[0] == "FAILED — 1 error, 0 checks passed"
+    assert "feature-failed" in lines[1]
+    assert lines[2].startswith("    OCCT: BRepFilletAPI_MakeFillet: IsDone()=False")
+    assert lines[3].startswith("    Traceback")
+    assert all(line.startswith("    ") for line in lines[2:])
 
 
 PART_FILE = """

@@ -189,7 +189,8 @@ def test_the_enclosure_lid_is_screwed_and_the_socket_reaches_the_outside(built):
     code, out = _cli("measure", target, "distance(enclosure.pcb.socket.left, enclosure.case.body.left)", "--root",
                      str(root), "--json")
     assert code == 0, out
-    assert json.loads(out)["value"]["value"] == pytest.approx(1.077, abs=1e-3)  # 1mm back, to the opening's edge
+    # 1mm back, to the opening's edge (L1: the socket is USB_C's, 8.94 x 3.26mm, its centre socket_h / 2 up)
+    assert json.loads(out)["value"]["value"] == pytest.approx(1.066, abs=1e-3)
     code, out = _cli("inspect", target, "enclosure.lid", "--root", str(root))
     assert code == 0 and "enclosure.lid.screws" in out and "enclosure.lid.notches" in out, out
     code, out = _cli("inspect", target, "enclosure.case", "--root", str(root))

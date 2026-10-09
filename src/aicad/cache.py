@@ -52,8 +52,9 @@ mates are re-applied on every build, which is cheap. Entries are
   the lints read (`min_wall`, `max_round_top`, `layer_height`,
   `build_volume`) is not keyed, so changing it misses nothing; `max_overhang`
   and `print_direction` are also read by a spec hole (`note_profile_reads`),
-  so a part with a `Holes(HoleSpec)` keys them (under `profile`) and no
-  other part does; a child's reads are in its own key;
+  so a part with a `Holes(HoleSpec)` keys them (under `profile`: its
+  `print_direction` the part's effective one, L1, with the project's as
+  `project_print_direction`) and no other part does; a child's reads are in its own key;
 - `versions`: aicad's version and a digest of the source bytes of the whole
   aicad package (engine and catalog), build123d's and OCP's versions, and
   the entry format;
@@ -102,11 +103,12 @@ from pathlib import Path, PurePath
 
 from aicad.core.graph import Node
 from aicad.core.part import Part, class_state
+from aicad.core.stack import Stack
 from aicad.core.units import Quantity
 from aicad.errors import _PACKAGE, AicadError
 from aicad.kernel.serialize import FORMAT, dump_tagged, graph_paths, load_local
 from aicad.kernel.tagged import LocalBody
-from aicad.process import process_of
+from aicad.process import print_direction_of, process_of
 from aicad.profile import Profile
 from aicad.project import _file_data, _import_reads, _protected, _under, find_root
 from aicad.verdicts import FORMAT as _VERDICT_FORMAT
@@ -331,13 +333,20 @@ def _profile_dump(profile: Profile, read=None, part=None) -> list[list[object]]:
     spec hole, which resolves for it, misses when an ancestor's process
     changes (M6a); the project's own value, which code reading
     `profile.process` sees (`fit()`, the mech kit), stays keyed as
-    `project_process`."""
+    `project_process`. Likewise its `print_direction` (L1) is the part's
+    effective one, so a part read along it (a spec hole's teardrop) misses
+    when an ancestor's direction changes, with the project's beside it as
+    `project_print_direction`."""
     names = sorted(f.name for f in fields(profile) if read is None or f.name in read)
     out = [[name, _canonical(getattr(profile, name))] for name in names]
     if part is not None and "process" in names:
         out = [[name, _canonical(process_of(part, profile, strict=False).value) if name == "process" else value]
                for name, value in out]
         out = sorted([*out, ["project_process", _canonical(profile.process)]])
+    if part is not None and "print_direction" in names:  # L1: the part's own, an ancestor's or the project's
+        out = [[name, _canonical(print_direction_of(part, profile).value) if name == "print_direction" else value]
+               for name, value in out]
+        out = sorted([*out, ["project_print_direction", _canonical(tuple(profile.print_direction))]])
     return out
 
 
@@ -354,8 +363,8 @@ class Unkeyable(_Uncacheable):
     """A value the key cannot hold: not plain data (see `plain_key`)."""
 
 
-_PLAIN_KINDS = "None, bools, numbers, strings, bytes, paths, ranges, quantities, enums, catalog items, frozen " \
-               "dataclasses of these, and tuples, lists, dicts and sets of them"
+_PLAIN_KINDS = "None, bools, numbers, strings, bytes, paths, ranges, quantities, enums, stacks, catalog items, " \
+               "frozen dataclasses of these, and tuples, lists, dicts and sets of them"
 
 
 def plain_key(value, what: str) -> object:
@@ -372,7 +381,7 @@ def _plain_key(value, what: str, _stack: tuple = ()) -> object:
     """`value` as JSON-ready key material, by value and type, if it is plain
     data: None, a bool, int, float, complex, str or bytes, a `Decimal`,
     `Fraction`, `range` or pathlib path (by its string), a `Quantity`, an
-    enum member, a frozen dataclass (catalog items are) of plain data, or a
+    enum member, a `Stack` (by value), a frozen dataclass (catalog items are) of plain data, or a
     tuple, list, dict, set or frozenset of plain data (exact types; sets and
     dict items in a canonical order). Anything else (a part or feature, a
     function, a module, a namespace, any other object) raises `Unkeyable`
@@ -416,6 +425,9 @@ def _plain_key(value, what: str, _stack: tuple = ()) -> object:
     if kind is dict:
         items = [[_plain_key(k, what, stack), _plain_key(v, what, stack)] for k, v in value.items()]
         return ["dict", sorted(items, key=lambda item: json.dumps(item[0], sort_keys=True))]
+    if kind is Stack:  # L1: a value of named lengths, keyed by value like a frozen dataclass
+        return ["stack", value.axis, _plain_key(value.start, what, stack),
+                [[name, _plain_key(value.thickness(name), what, stack)] for name in value.names]]
     if (dataclasses.is_dataclass(value) and not isinstance(value, type)
             and kind.__dataclass_params__.frozen):
         return ["dataclass", f"{kind.__module__}.{kind.__qualname__}",
@@ -737,11 +749,11 @@ class BuildCache:
         self.put(key, data)
 
     def store(self, part: Part, key: str, local: LocalBody) -> None:
-        """Cache `part`'s local body, datum frames, selector roles, notes, tool boxes and drilled frames; one that
-        cannot be serialized is skipped."""
+        """Cache `part`'s local body, datum frames, selector roles, notes, tool boxes, drilled frames and resolved
+        xyz points; one that cannot be serialized is skipped."""
         try:
             data = dump_tagged(local.body, graph_paths(part)[0], local.datums, local.roles, local.notes,
-                               local.tools, local.drilled)
+                               local.tools, local.drilled, local.points)
         except Exception:
             return
         self.put(key, data)

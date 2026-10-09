@@ -10,6 +10,7 @@ The helpers only record intent (and validate units): measuring happens in
         yield screw_fits(M3_FLAT, 8 * mm, through=self.lid.screws, into=self.case.inserts)
         yield fits(self.pcb, inside=self.body, margin=1 * mm)
         yield gap(self.wheel.flange, self.rail.gauge, at_least=0.5 * mm, at_most=3 * mm)
+        yield levels.check("board", self.pcb)     # a child spans its Stack level (L1)
         yield check("screw reach", self.reach >= 4 * mm, measured=self.reach, expected=">= 4mm")
 
 Kits add their own declarations, made by their helpers and not exported from
@@ -39,7 +40,9 @@ class CheckResult:
     error's code, e.g. `encapsulation`); `location` is a world-space
     (x, y, z) point in mm for highlighting: the thinnest wall's midpoint,
     the steepest overhang's face, the closest point for `fits` and
-    `no_interference`, or the centroid of an overlap."""
+    `no_interference`, or the centroid of an overlap. The text form shows
+    it in the checking part's own frame (`local_location`, L1) unless the
+    message already says it."""
 
     name: str
     path: str
@@ -52,6 +55,10 @@ class CheckResult:
     location: tuple[float, float, float] | None = None
     # the ports a `gap` measured between, so they count as used (`unused-port`); not part of the reply
     ports: tuple = field(default=(), repr=False, compare=False)
+    # L1: world points on the faces a failure is about (render --highlight diagnostics); not part of the reply
+    marks: tuple = field(default=(), repr=False, compare=False)
+    # L1: `location` in the checking part's own frame, for the text form (failures say where); not part of the reply
+    local_location: tuple | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self):
         if self.status not in STATUSES:
@@ -142,10 +149,13 @@ class Fits(Declaration):
 
 
 def _face_name(face: "Port | Ref") -> str:
-    """A gap end as its check's name shows it: `wheelset.left_flange`, `lug.top`."""
+    """A gap end as its check's name shows it: `wheelset.left_flange`, `lug.top`, `mark` (a datum of its own, L1)."""
+    from aicad.core.datums import Datum
+
     if isinstance(face, Port):
         return f"{short_name(face.owner)}.{face.name}"
-    prefix = f"{face.node.owner.path}."
+    node = face if isinstance(face, Datum) else face.node  # a face ref's or a datum instance's node: its feature
+    prefix = f"{node.owner.path}."
     text = str(face)
     return text[len(prefix):] if text.startswith(prefix) else text
 
@@ -159,6 +169,22 @@ class Gap(Declaration):
 
     def default_name(self) -> str:
         return f"gap({_face_name(self.a)}, {_face_name(self.b)})"
+
+
+@dataclass(frozen=True, eq=False)
+class StackCheck(Declaration):
+    """`levels.check(layer, part, tol, within=False)` (L1 spec §2; `aicad.core.stack.Stack.check`): the direct child
+    `part` (or a part pattern: each instance), as placed, spans exactly `layer` along the stack's axis, within `tol`,
+    in the checking part's frame (`kernel.measure._stack_check`); `within`, it lies inside the level instead."""
+
+    stack: object = None
+    layer: str = ""
+    part: object = None
+    tol: Quantity | None = None
+    within: bool = False
+
+    def default_name(self) -> str:
+        return f"stack({self.layer}, {short_name(self.part)})"
 
 
 @dataclass(frozen=True, eq=False)
@@ -402,29 +428,37 @@ def fits(x: Part, inside: Part, margin: Quantity = 0 * mm, *, name: str | None =
 
 
 def _gap_face(value: object, what: str, source: str | None) -> "Port | Ref":
-    """A face port (a direct child's, or the part's own) or a face ref of the
-    part's own; anything else is `bad-check-args`."""
-    if isinstance(value, Port) and value.kind == "face":
+    """A face, datum or frame port (a direct child's, or the part's own), a face ref of the part's own, or one of
+    its datums (L1: a datum or frame is its infinite plane); anything else is `bad-check-args`."""
+    from aicad.core.datums import Datum, DatumPattern, DatumRef
+
+    if isinstance(value, Port) and value.kind in ("face", "datum", "frame"):
         _not_a_tool(value.owner, value.owner, source)
         return value
-    if isinstance(value, Ref):
+    if isinstance(value, Ref) or (isinstance(value, (Datum, DatumRef)) and not isinstance(value, DatumPattern)):
         return value
     shown = f"port {value} (a {value.kind} port)" if isinstance(value, Port) else value_text(value)
     raise ModelError(
-        f"{what}: expected a face, a child's face port like self.wheel.flange or a face of this part like "
-        f"self.base.top, got {shown}",
+        f"{what}: expected a face, a child's face, datum or frame port like self.wheel.flange, or a face or datum "
+        f"of this part like self.base.top, got {shown}",
         code="bad-check-args", source=source,
     )
 
 
 def gap(a: "Port | Ref", b: "Port | Ref", *, at_least: Quantity | None = None, at_most: Quantity | None = None,
         name: str | None = None) -> Gap:
-    """The smallest distance between faces `a` and `b`, as placed, is at
-    least `at_least` and at most `at_most` (give one or both). Each is a
-    face port of a direct child (`self.wheel.flange`, forwarded ports too)
-    or a face of the checking part itself (`self.base.top`); a child's face
-    named other than through a port is `encapsulation`. Touching faces are
-    0mm apart."""
+    """The smallest distance between `a` and `b`, as placed, is at least
+    `at_least` and at most `at_most` (give one or both). Each end is a face
+    port of a direct child (`self.wheel.flange`, forwarded ports too), a
+    datum or frame port (its infinite plane: the distance from the other
+    end's nearest point, along its normal, on either side: it has no sign,
+    so a face 1mm above the plane and one 1mm below both read 1mm; between
+    two parallel planes, their separation), or a face or datum of the
+    checking part itself
+    (`self.base.top`); a child's face named other than through a port is
+    `encapsulation`. Touching faces are 0mm apart. A failure names the
+    nearest points (in the checking part's frame) and the face each lies
+    on."""
     source = caller_source()
     if at_least is None and at_most is None:
         raise ModelError("gap: give at_least or at_most (or both)", code="bad-check-args", source=source)

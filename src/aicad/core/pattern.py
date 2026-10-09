@@ -6,6 +6,7 @@ import math
 from dataclasses import dataclass
 
 from aicad.core.units import Quantity, deg, mm, require, value_text
+from aicad.core.xyz import PartPoint
 from aicad.errors import UnknownRoleError, caller_source
 
 
@@ -79,9 +80,11 @@ class Pose:
         return (self.u.value, self.v.value, self.n.value, self.turn.value)
 
 
-def poses(value: object, what: str, source: str | None) -> list[Pose]:
+def poses(value: object, what: str, source: str | None) -> list[Pose | PartPoint]:
     """`value`, a non-empty list of poses, as `Pose`s: each item is a pair
-    `(u, v)`, a triple `(u, v, n)` or a `Pose`. Anything else is
+    `(u, v)`, a triple `(u, v, n)` or a `Pose`; an `xyz` (a point in the
+    part's own axes, L1) is kept as given, resolved on the placement's frame
+    at evaluation as `.on(offset=xyz(...))` is. Anything else is
     `bad-feature-args` naming the pose; a wrong unit is `unit-mismatch`."""
     if not isinstance(value, (list, tuple)):
         raise _bad(f"{what}() needs a list of poses like [(0*mm, 0*mm), (10*mm, 0*mm)], got {value_text(value)}", source)
@@ -89,14 +92,14 @@ def poses(value: object, what: str, source: str | None) -> list[Pose]:
         raise _bad(f"{what}() needs at least one pose", source)
     out = []
     for i, item in enumerate(value):
-        if isinstance(item, Pose):
+        if isinstance(item, (Pose, PartPoint)):
             out.append(item)
         elif isinstance(item, (tuple, list)) and len(item) in (2, 3):
             for c, axis in zip(item, "uvn"):
                 require(c, "length", f"{what}() pose {i} {axis}", source)
             out.append(Pose(*item))
         else:
-            raise _bad(f"{what}() pose {i} must be (u, v), (u, v, n) or Pose(u, v, n, turn), got {value_text(item)}", source)
+            raise _bad(f"{what}() pose {i} must be (u, v), (u, v, n), Pose(u, v, n, turn) or xyz(...), got {value_text(item)}", source)
     return out
 
 

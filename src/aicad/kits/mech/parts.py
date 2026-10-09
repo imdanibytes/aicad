@@ -70,17 +70,23 @@ def _largest_radius(bore: "Quantity | Sketch") -> float:
     else:
         (u0, u1), (v0, v1) = bore.span("v"), bore.span("u")
         r = math.hypot(max(abs(u0), abs(u1)), max(abs(v0), abs(v1)))
-    offset = bore.placement.offset if bore.placement is not None else (0.0, 0.0)
+    placed = bore.placement
+    offset = placed.offset if placed is not None else (0.0, 0.0)
+    point = placed.point if placed is not None else None
+    if point is not None:  # L1: an xyz in the gear's own axes, its x and y in the top face's plane (n +z)
+        offset = (offset[0] + (point.x or 0.0), offset[1] + (point.y or 0.0))
     return r + math.hypot(*offset)
 
 
 def _bore_sketch(bore: "Quantity | Sketch", face) -> Sketch:
-    """The bore's section on `face` (the gear's top), at its `.at()` offset and turn."""
+    """The bore's section on `face` (the gear's top), at its `.at()` offset (or its `xyz` point, L1) and turn."""
     if isinstance(bore, Quantity):
         return Sketch.circle(bore / 2).on(face)
     placed = bore.placement
     if placed is None:
         return bore.on(face)
+    if placed.point is not None:
+        return bore.on(face, offset=placed.point, turn=placed.turn * deg)
     return bore.on(face, offset=(placed.offset[0] * mm, placed.offset[1] * mm), turn=placed.turn * deg)
 
 

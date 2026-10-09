@@ -134,7 +134,7 @@ def test_split_reference_error_names_paths():
     assert str(exc.value) == ("ribbed.cap: ribbed.body.top: expected 1 face, got 2 (split by 'ribbed.rib'): the "
                               "pieces' centres are (0, -6, 10); (0, 6, 10), and its frame's origin lies on none of "
                               "them; anchor it on a datum instead (self.seat = Datum.offset(...), and port or place "
-                              "on that)")
+                              "on that); gap(), distance() and aicad measure take its 2 pieces as they are")
 
 
 class Plate(Part):
@@ -339,5 +339,5 @@ def test_a_reference_error_names_every_feature_that_split_the_face():
         "grooved.pad: grooved.base.top: expected 1 face, got 4 (split by 'grooved.b', earlier by 'grooved.a'): "
         "the pieces' centres are (-11.5, -9, 10); (-11.5, 9, 10); (11.5, 9, 10); (11.5, -9, 10), and its frame's "
         "origin lies on none of them; anchor it on a datum instead (self.seat = Datum.offset(...), and port or "
-        "place on that)"
+        "place on that); gap(), distance() and aicad measure take its 4 pieces as they are"
     )

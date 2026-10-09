@@ -21,7 +21,7 @@ flat)`:
 
 | action | params (beyond `target`, `overrides`, `root`, `debug` when it builds) | output |
 |---|---|---|
-| `build` | | none: the reply is the build |
+| `build` | `checks?` (L1: the text lists the passing checks too) | none: the reply is the build |
 | `inspect` | `path?` | `{"path", "kind": "part"/"feature"/"port"/"ref", "node"}` |
 | `measure` | `expr` (a string, or a list of them: M2d Task 8) | `aicad.kernel.measure_expr.measure`: `{"expr", "value", "location"?}`; for a list, `{"results": [...]}` |
 | `query` | `selector`, `render?`, `view?`, `size?` | `aicad.kernel.query.query`, `png` base64 |
@@ -29,7 +29,7 @@ flat)`:
 | `export` | `format`, `part?`, `out_dir?` | `aicad.kernel.export.export`: `{"format", "files", ...}` |
 | `catalog` | `query`, `root?` | `{"query", "items": [...], "fits", "cards": [{"name", "title"}]}` |
 | `card` | `name?` | `{"cards": [{"name", "title", "keywords", "summary"}]}` (and `"broken": [{"name", "error"}]` when a card module does not import), or `{"card": ...}` (`aicad.cards.card_data`) |
-| `test` | `dir`, `debug?`, `determinism?` | `run_tests()` |
+| `test` | `dir`, `debug?`, `determinism?`, `checks?` (L1) | `run_tests()` |
 | `compare` | `options` (`[{"name"?, "file", "overrides"?}]`, two or more), `root?`, `out?`, `debug?` | `{"options": [row], "differences", "sheet", "png"}` (`_compare`) |
 | `ping` | | `{"pong", "pid"}`, flat in the reply |
 
@@ -208,7 +208,8 @@ def _geometry(built, found) -> dict:
     instance's `faces`; a datum's or origin's `frame`; a face ref's `frame`
     (or why it has no face), and a selector's `selects` (the role it
     resolves to); a datum, frame or pattern port's `frame` (and a pattern's
-    `points` and `spacing`)."""
+    `points` and `spacing`); a feature placed or drilled by `xyz` its
+    `points`, each as given and the (u, v) it resolved to (L1)."""
     from aicad.core.datums import Datum, DatumRef
     from aicad.core.graph import Feature, FeatureInstance, Ref, SelectorRef
     from aicad.core.part import Port
@@ -223,12 +224,18 @@ def _geometry(built, found) -> dict:
     if isinstance(found, Feature):
         from aicad.core.features import Extrude
         from aicad.kernel.evaluate import cut_direction_of
+        from aicad.kernel.measure_expr import _find
 
         out = {"faces": feature_faces(built, found)}
         if isinstance(found, Extrude) and found.cut:
             direction = cut_direction_of(built, found)
             if direction is not None:
                 out["cuts"] = direction
+        owner = _find(built, found.owner)
+        resolved = owner.points.get(found) if owner is not None else None
+        if resolved:  # L1: each xyz the feature took, and the (u, v) it resolved to
+            out["points"] = [{"xyz": list(p.coords), "uv": [round(u, 6) + 0.0, round(v, 6) + 0.0]}
+                             for p, u, v in resolved]
         return out
     if isinstance(found, SelectorRef):
         detail = ref_detail(built, found)
@@ -335,7 +342,8 @@ def _render(result, params) -> dict:
                              code=BAD_ARGS_CODE)
         highlight = "diagnostics"
     views = render(result, part=part, views=params["views"], size=tuple(params["size"]),
-                   highlight=highlight, labels=params["labels"], section=params["section"])
+                   highlight=highlight, labels=params["labels"], section=params["section"],
+                   print_pose=params["print_pose"])
     return {"views": [{
         "view": v.view, "width": v.width, "height": v.height, "png": _b64(v.png),
         "markers": [{"number": m.number, "text": m.text, "x": m.x, "y": m.y, "face": m.face} for m in v.markers],
@@ -459,7 +467,8 @@ def _card(params, cache) -> dict:
 
 
 def _test(params, cache) -> dict:
-    return run_tests(params["dir"], cache=cache, debug=params["debug"], determinism=params["determinism"])
+    return run_tests(params["dir"], cache=cache, debug=params["debug"], determinism=params["determinism"],
+                     checks=params["checks"])
 
 
 def use_cache_of(cache, root: Path) -> None:
@@ -613,7 +622,8 @@ def _ping(params, cache) -> dict:
 on_test_file: ContextVar[Callable[[str], None] | None] = ContextVar("on_test_file", default=None)
 
 
-def run_tests(directory: str | os.PathLike, *, cache=None, debug: bool = False, determinism: bool = False) -> dict:
+def run_tests(directory: str | os.PathLike, *, cache=None, debug: bool = False, determinism: bool = False,
+              checks: bool = False) -> dict:
     """Build the main part of every `parts/*.py` under `directory` (the
     project root; `__init__.py` left out), in name order:
 
@@ -624,7 +634,8 @@ def run_tests(directory: str | os.PathLike, *, cache=None, debug: bool = False, 
     result. `ok` is True when every part built with no unsuppressed error
     and no failed check. With `determinism`, each part that built is
     checked with `aicad.determinism.check_determinism` too and
-    `determinism` lists what it found (a finding fails the part).
+    `determinism` lists what it found (a finding fails the part). With
+    `checks`, each entry's `text` lists the passing checks too (L1).
     A `directory` without a `parts/` directory is a `bad-target` error."""
     from aicad.project import build_file
 
@@ -643,7 +654,7 @@ def run_tests(directory: str | os.PathLike, *, cache=None, debug: bool = False, 
             skipped.append(target)
             continue
         entry = {"target": target, "file": str(file), "ok": result.ok, "result": result.to_dict(),
-                 "text": format_result(result, root=directory)}
+                 "text": format_result(result, root=directory, passed=checks)}
         if determinism and result.built is not None:
             from aicad.determinism import check_determinism
 
@@ -659,8 +670,9 @@ def run_tests(directory: str | os.PathLike, *, cache=None, debug: bool = False, 
 SIZE = Param(_size, "must be [width, height] in whole pixels", default=[800, 600])
 
 ACTIONS: dict[str, Action] = {
-    "build": Action(_build, dict(BUILD_PARAMS), needs_build=True),
-    "test": Action(_test, {"dir": REQUIRED_STRING, "debug": BOOL, "determinism": BOOL}, needs_build=False),
+    "build": Action(_build, {**BUILD_PARAMS, "checks": BOOL}, needs_build=True),
+    "test": Action(_test, {"dir": REQUIRED_STRING, "debug": BOOL, "determinism": BOOL, "checks": BOOL},
+                   needs_build=False),
     "inspect": Action(_inspect, {**BUILD_PARAMS, "path": STRING_OR_NULL}, needs_build=True),
     "measure": Action(_measure, {**BUILD_PARAMS, "expr": Param(
         lambda v: _string(v) or (isinstance(v, list) and bool(v) and all(isinstance(e, str) for e in v)),
@@ -677,6 +689,7 @@ ACTIONS: dict[str, Action] = {
                           "[\"diagnostics\"] alone, or null"),
         "labels": BOOL,
         "section": Param(_optional(lambda v: isinstance(v, dict)), "must be an object or null"),
+        "print_pose": BOOL,
     }, needs_build=True),
     "export": Action(_export, {
         **BUILD_PARAMS, "format": REQUIRED_STRING, "part": STRING_OR_NULL, "out_dir": STRING_OR_NULL,

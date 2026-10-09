@@ -364,7 +364,7 @@ def test_the_guard_volumes_read_tool_sized_freeform_shapes_well_within_the_noise
 
 
 def test_a_glued_common_reads_zero_where_shapes_cross():
-    """OCCT-041, why the guard never reads its defect boolean glued.
+    """OCCT-042, why the guard never reads its defect boolean glued.
 
     `BOPAlgo_GlueShift` is ~6x faster (a gear ring's cut: 3.6s to 0.6s) and
     assumes the shapes meet only by coincidence. Where a result's faces cross

@@ -183,7 +183,7 @@ def test_a_python_loop_in_build_times_out(project):
     assert "the kernel did not finish within 4s while running build() of hang; aicad build was stopped." \
         in proc.stdout
     assert "--timeout SECONDS, or AICAD_TIMEOUT" in proc.stdout
-    assert "FAILED" in proc.stdout.splitlines()[-1]
+    assert any(line.startswith("FAILED — ") for line in proc.stdout.splitlines())  # L1: the counts line is first
     assert "Traceback" not in proc.stderr
     assert elapsed < 30
     _assert_gone(project)
@@ -403,7 +403,7 @@ def test_a_crash_is_reported_as_kernel_crash_keeping_its_exit_code(project):
     assert proc.returncode == crash_code, proc.stderr
     assert "kernel-crash" in proc.stdout
     assert "aicad build crashed while running build() of crash (SIGSEGV)" in proc.stdout
-    assert "FAILED" in proc.stdout.splitlines()[-1]
+    assert any(line.startswith("FAILED — ") for line in proc.stdout.splitlines())  # L1: the counts line is first
     assert "Segmentation fault" in proc.stderr  # faulthandler's dump, as before
 
     proc, _ = _aicad(project, "build", "parts/crash.py", "--json")

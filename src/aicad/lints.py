@@ -57,7 +57,8 @@ for _info in (
         "potential-overhang", "warning", _FDM,
         "faces that face down more than [fdm] max_overhang from vertical along the print direction (a round "
         "top or a round underside on the plate up to max_round_top across is exempt)",
-        "chamfer or cone the underside, use a teardrop or pointed top, or print the part another way up",
+        "chamfer or cone the underside, use a teardrop or pointed top, or print the part another way up "
+        "(print_direction = (0, 0, -1) on its class, or [fdm] print_direction for every part)",
     ),
     LintInfo(
         "exceeds-build-volume", "warning", _FDM,
@@ -110,11 +111,12 @@ for _info in (
     ),
     LintInfo(
         "load-across-layers", "warning", _FDM,
-        "a loaded port of an fdm part whose load is within 45deg of [fdm] print_direction, unless it presses "
-        "toward the bed and, under 90% of a grid of points on the port's face (a 9 x 9 grid over its outline, "
-        "refined until at least 81 points lie on the face itself: a ring rim's too), the part's material straight "
-        "down ends at its lowest level (a column in compression), every air gap on the way bridged: both ways "
-        "along one horizontal axis, a ray just under the gap's ceiling meets the part's material, the same ray just "
+        "a loaded port of an fdm part whose load is within 45deg of its print direction (its class's "
+        "print_direction, an ancestor's or [fdm] print_direction), unless it presses toward the bed and, under "
+        "90% of a grid of points on the port's face (a 9 x 9 grid over its outline, refined until at least 81 "
+        "points lie on the face itself: a ring rim's too), the part's material straight down ends at its lowest "
+        "level (a column in compression), every air gap on the way bridged: both ways along one horizontal axis, "
+        "a ray just under the gap's ceiling meets the part's material, the same ray just "
         "over the gap's floor does too (a side standing on the floor; what hangs from the ceiling, a jaw pad or an "
         "underside sloping to the tip, holds nothing), and just over the ceiling the ray crosses no air on the way "
         "without material straight above it (the wall beside a vent slot holds the layer over it; an arched or "
@@ -123,7 +125,8 @@ for _info in (
         "gap open to one side is a cantilever over air, even with material below it on the bed or a lip at its "
         "mouth (a C or clamp under its arm), and material standing beyond the ceiling's end (a fin past an arm's "
         "tip) holds nothing; a datum or frame port is read by the part's faces lying in its plane",
-        "print the part on its side, or give [fdm] print_direction",
+        "print the part on its side: give its class print_direction = (0, 1, 0) (an axis across the load, in "
+        "its own axes), or [fdm] print_direction for every part",
     ),
     LintInfo(
         "load-unsupported", "warning", None,

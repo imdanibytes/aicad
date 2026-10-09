@@ -38,14 +38,10 @@ def test_the_hint_shows_the_overridden_value():
         Flange(hub=30 * mm).record()
 
 
-def test_a_length_times_a_length_gets_the_area_hint():
-    with pytest.raises(UnitError) as info:
-        (3 * mm) * (4 * mm)
-    assert info.value.code == "unit-mismatch"
-    assert str(info.value).endswith(
-        "cannot multiply 3mm by 4mm (only by plain numbers): aicad has no area quantities yet; divide one length "
-        "by another first, as in x * (x / r) / 2, which is a length"
-    )
+def test_a_length_times_a_length_is_an_area():
+    # L1 (spec §1): the M2c hint ("aicad has no area quantities yet") is gone; the product is an area
+    area = (3 * mm) * (4 * mm)
+    assert area.dim == "area" and str(area) == "12mm²"
 
 
 def test_other_products_keep_their_message():

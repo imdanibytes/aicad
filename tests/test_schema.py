@@ -173,7 +173,7 @@ def test_build_file_text_is_relative_to_the_project_root_from_any_cwd(rig, tmp_p
     monkeypatch.chdir(elsewhere)
     result = build_file(str(rig / "parts" / "rig.py"))
     lines = str(result).splitlines()
-    assert lines[0].startswith("parts/rig.py:")
+    assert lines[1].startswith("parts/rig.py:")  # L1: after the counts line
     assert format_result(result) == str(result)
 
 
@@ -185,7 +185,7 @@ def test_without_a_root_sources_read_relative_to_the_cwd():
             self.body = Box(20 * mm, 20 * mm, 0.5 * mm)
 
     text = str(build(Thin()))
-    assert text.startswith("tests/test_schema.py:")  # the suite runs from the repo root
+    assert text.splitlines()[1].startswith("tests/test_schema.py:")  # the suite runs from the repo root; L1: row 1
 
 
 # --- worker messages ----------------------------------------------------------------------------
@@ -275,7 +275,7 @@ def test_a_synthetic_failure_reads_relative_to_the_project_root(rig, tmp_path, m
     progress = {"stage": "record", "part": "rig", "source": source}
     target = str(rig / "parts" / "rig.py")
     reply = synthetic_reply(failure_diagnostic(progress=progress, target=target, returncode=-11), None, target)
-    assert reply["text"].startswith("parts/rig.py:16")
+    assert reply["text"].splitlines()[1].startswith("parts/rig.py:16")
 
 
 # --- parity: in-process and through the worker --------------------------------------------------
@@ -293,4 +293,4 @@ def test_the_same_project_reads_the_same_in_process_and_through_the_worker(rig, 
         reply = client.build(target, overrides={"reach": "3.5mm"})
     assert reply["result"] == json.loads(json.dumps(local.to_dict()))
     assert reply["text"] == str(local)
-    assert reply["text"].splitlines()[0].startswith("parts/rig.py:")
+    assert reply["text"].splitlines()[1].startswith("parts/rig.py:")

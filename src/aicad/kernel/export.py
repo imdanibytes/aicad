@@ -30,7 +30,8 @@ names the failed checks (`part.check`), which do not block an export: the
 With `each` (M6a spec §5) every part with a body in the subtree is its
 own file, `<out_dir>/print/<part path>.<ext>`, in its print pose
 (`print_pose`: the part's own body, as the print lints judge it, turned so
-`print_direction` is +z, its lowest point on z = 0, its footprint centred
+its print direction (L1: its own `print_direction`, an ancestor's or the
+profile's) is +z, its lowest point on z = 0, its footprint centred
 on the origin); a part pattern whose instances are alike (congruent as
 modelled: `_same_body`) is one file, and its reply entry says how many
 (`count`); an unlike instance is its own file (`<pattern>[i]`). Tools and
@@ -219,12 +220,9 @@ def _box(shape) -> tuple[gp_Pnt, gp_Pnt]:
     return box.CornerMin(), box.CornerMax()
 
 
-def print_pose(shape, direction):
-    """`shape` (a part's body as modelled) turned so `direction` (the
-    profile's print direction, in the part's own axes, as the print lints
-    judge) is +z, then moved so its lowest point is on z = 0 and its
-    footprint is centred on the origin (M6a spec §5). A copy: the build's
-    shape is never moved."""
+def print_trsf(shape, direction) -> gp_Trsf:
+    """The move `print_pose` makes (L1: `render --print` applies it to a tagged body): turn `direction` (in the
+    part's own axes) to +z, then put the lowest point on z = 0 and centre the footprint on the origin."""
     n = math.sqrt(sum(float(c) ** 2 for c in direction))
     d = tuple(float(c) / n for c in direction)
     turn = gp_Trsf()
@@ -232,11 +230,17 @@ def print_pose(shape, direction):
         turn.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(1, 0, 0)), math.pi)
     elif d[2] < 1 - 1e-12:
         turn.SetRotation(gp_Quaternion(gp_Vec(*d), gp_Vec(0, 0, 1)))
-    turned = BRepBuilderAPI_Transform(shape, turn, True).Shape()
-    lo, hi = _box(turned)
+    lo, hi = _box(BRepBuilderAPI_Transform(shape, turn, True).Shape())
     move = gp_Trsf()
     move.SetTranslation(gp_Vec(-(lo.X() + hi.X()) / 2, -(lo.Y() + hi.Y()) / 2, -lo.Z()))
-    return BRepBuilderAPI_Transform(turned, move, True).Shape()
+    return move.Multiplied(turn)
+
+
+def print_pose(shape, direction):
+    """`shape` (a part's body as modelled) turned so `direction` (its print direction, in its own axes, as the
+    print lints judge: L1, the part's own, `print_direction_of`) is +z, its lowest point on z = 0 and its
+    footprint centred (M6a spec §5). A copy: the build's shape is never moved."""
+    return BRepBuilderAPI_Transform(shape, print_trsf(shape, direction), True).Shape()
 
 
 def _with_bodies(node):
@@ -322,7 +326,10 @@ def _made(found: list, profile) -> tuple[list, list[dict]]:
 def _export_each(result, fmt, part, out_dir, profile) -> dict:
     """`export(..., each=True)`: a file per piece (`pieces`), its body in
     its print pose (`print_pose`), at `<out_dir>/print/<path>.<ext>`; a
-    bought-in piece beside made ones skipped (`_made`)."""
+    bought-in piece beside made ones skipped (`_made`). Each piece is posed along its own print direction
+    (L1: `print_direction_of`)."""
+    from aicad.process import print_direction_of
+
     name, node, profile, out_dir = _prepared(result, fmt, part, out_dir, profile)
     found = pieces(node)
     if not found:
@@ -330,7 +337,7 @@ def _export_each(result, fmt, part, out_dir, profile) -> dict:
     found, skipped = _made(found, profile)
     files, total = [], 0
     for path, count, built in found:
-        posed = print_pose(built.local_body.shape, profile.print_direction)
+        posed = print_pose(built.local_body.shape, print_direction_of(built.part, profile).value)
         # the writers read `node.part.path` and `body.shape`: this piece, named by its path, as posed
         bodies = [(SimpleNamespace(part=SimpleNamespace(path=path)), SimpleNamespace(shape=posed))]
         data, triangles = _write_format(name, bodies, profile, path)

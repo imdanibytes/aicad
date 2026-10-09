@@ -295,7 +295,9 @@ def test_an_l_printed_standing_fires():
     _level([d], "load-across-layers")
     assert d.path == "standing_l.lip"
     assert d.message.startswith("standing_l.lip's load (-z) runs within 45deg of the print direction (+z): it "
-                                "pulls the layers apart; print the part on its side, or give [fdm] print_direction")
+                                "pulls the layers apart; print the part on its side: give class StandingL "
+                                "print_direction = (0, 1, 0) (an axis across the load, in its own axes), or [fdm] "
+                                "print_direction for every part")
 
 
 def test_the_same_l_printed_on_its_side_does_not():

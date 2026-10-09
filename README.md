@@ -50,11 +50,14 @@ Lengths are `mm`, `cm` and `inch` (`from aicad import inch`; `1.5 * inch` is 38.
 
 ```
 ok — 2 checks passed
+FAILED — 1 check passed, 1 failed, 2 warnings
 bracket.py:18  bracket  FAIL     min_wall   thinnest wall is 0.5mm (in bracket), expected >= 0.8mm
+    at (0, -1.25, 0.25)mm
 bracket.py:11  bracket  warning  thin-wall  wall between bracket.base.top and bracket.base.bottom is 0.5mm thick (min 0.8mm; heuristic: opposite flat faces)
 bracket.py:12  bracket  warning  thin-wall  wall between bracket.upright.back (+1) and bracket.upright.front is 0.5mm thick (min 0.8mm; heuristic: opposite flat faces)
-FAILED — 1 failed check, 1 check passed, 2 warnings
 ```
+
+Each build's first line counts; each failure is spelled out under it, then the warnings. `--checks` lists the passing checks too.
 
 `aicad build bracket.py -o wall=0.5mm` gives the same diagnostics without editing the file, with the part tree's line first and, last, the skills that apply and their Check items (see [Skills](#skills)).
 
@@ -128,7 +131,7 @@ The `toml project.toml` block is the project the file lives in (below). The join
 Each is built clean in CI (`tests/test_m2c_examples.py`, `tests/test_m2d_examples.py`), and each follows the skills its build lists. The renders marked M2c show them before M2d brought them to the skills.
 
 - [examples/wall_bracket.py](examples/wall_bracket.py): a single printed file, a shelf bracket for a 120mm shelf. One `Sketch.path` profile (a wall leg and an arm, each edge keyed) and a gusset web below the arm, modelled lying on its side as it prints, so the arm's bending runs along the layers. The shelf port is the arm's flat top, `load="-y"` (down in use); catalog screws into the wall, the top one just under the arm, and up through the arm into the shelf. Follows `mounting-and-bracing`. [profile](docs/images/m2d/examples/wall-bracket-bottom.png), [iso](docs/images/m2d/examples/wall-bracket-iso.png); M2c: [iso](docs/images/m2c/wall-bracket-iso.png), [front](docs/images/m2c/wall-bracket-front.png), [section](docs/images/m2c/wall-bracket-section-iso.png)
-- [examples/enclosure/](examples/enclosure/): a project. A printed `Shell` case with standoffs and blind insert holes, a lid with a lip, screwed down with countersunk `M3_FLAT` screws (`hole.clearance(..., seat="countersink")`) into `hole.insert` bosses, `screw_fits` checking their length, a knob press-fitted on the board's D-shaft (`hole.bore(D_SHAFT_6, fit="press")`), print files from `export --each`, and the bought-in PCB jointed onto the standoffs by its hole pattern. The board declares its USB-C socket as a port with `USB_C`; a `Plug` jointed there cuts the opening (`Cut(self.case, by=self.plug)`), through a wall thinned to 1.2mm in front of the socket so a plug seats. PETG, the board FR4 (`process = "none"`). Follows `housing-electronics` and `fitting-parts`. [iso](docs/images/m2d/examples/enclosure-iso.png), [the opening](docs/images/m2d/examples/enclosure-left.png); M2c: [iso](docs/images/m2c/enclosure-iso.png), [section](docs/images/m2c/enclosure-section-right.png)
+- [examples/enclosure/](examples/enclosure/): a project. A printed `Shell` case with standoffs and blind insert holes, a lid with a lip, screwed down with countersunk `M3_FLAT` screws (`hole.clearance(..., seat="countersink")`) into `hole.insert` bosses, `screw_fits` checking their length, a knob press-fitted on the board's D-shaft (`hole.bore(D_SHAFT_6, fit="press")`), print files from `export --each`, and the bought-in PCB jointed onto the standoffs by its hole pattern. The board declares its USB-C socket as a port with `USB_C`; a `Plug` jointed there cuts the opening (`Cut(self.case, by=self.plug)`), through a wall thinned to 1.2mm in front of the socket so a plug seats. PETG, the board FR4 (`process = "none"`); its heights one `Stack`. Follows `housing-electronics` and `fitting-parts`. [iso](docs/images/m2d/examples/enclosure-iso.png), [the opening](docs/images/m2d/examples/enclosure-left.png); M2c: [iso](docs/images/m2c/enclosure-iso.png), [section](docs/images/m2c/enclosure-section-right.png)
 - [examples/bookshelf/](examples/bookshelf/): furniture, 1.6m tall, in the casework convention. Two pine sides floor to top; a raised bottom shelf, three shelves (a part pattern on `Datum.offsets` levels) and a top between them; a plywood back jointed to a datum. The wood kit cuts the joints: each shelf in a `wood.dado` in each side, the top and the back in `wood.rebate`s. `process = "none"`, so no printing lint runs. Follows `making-joints`. [iso](docs/images/m2d/examples/bookshelf-iso.png), [section](docs/images/m2d/examples/bookshelf-section-front.png); M2c (tapered posts): [iso](docs/images/m2c/bookshelf-iso.png)
 - [examples/knob/](examples/knob/): the revolve idiom. A knob for a 6mm D-shaft: a `Revolve` of a `Sketch.path` half-section on `Datum.axial("+z")`, its top edge rounded with `arc_to(..., center=)`, 18 grip ribs as one `polar` pattern, and a D bore sized with `fit(self.shaft, "press")` from the project's `[fits]`; the bore's 6mm roof is a bridge, allowed on the bore alone. Follows `designing-for-fdm`. [iso](docs/images/m2c/knob-iso.png)
 - [examples/gearbox/](examples/gearbox/): a planetary gearbox printed in PETG (G1). `mech.Planetary.options` picks the tooth counts; `mech.SpurGear`s and a `mech.RingGear` sit at the gearbox's poses for an `Angle` param, `crank`, so `-o crank=3deg` turns the whole train; the carrier is an ordinary part. `GB.checks()`, `mech.meshes` and `mech.turns` prove it meshes and turns (the Gears section below). Follows `designing-for-fdm` and `working-to-a-standard`. [iso](docs/images/g1/gearbox-iso.png), [top](docs/images/g1/gearbox-top.png)
@@ -216,8 +219,8 @@ kit  0 ports
   kit.metal  0 ports
   kit.printed  0 ports
   kit.veneer  0 ports
-parts/kit.py:6  kit.printed  warning  thin-wall  wall between kit.printed.sheet.top and kit.printed.sheet.bottom is 0.6mm thick (min 0.8mm; heuristic: opposite flat faces)
 ok — 0 checks passed, 1 warning
+parts/kit.py:6  kit.printed  warning  thin-wall  wall between kit.printed.sheet.top and kit.printed.sheet.bottom is 0.6mm thick (min 0.8mm; heuristic: opposite flat faces)
 skills: designing-an-object, designing-for-fdm, machining-parts (aicad skill NAME, aicad://skills/NAME)
 check designing-an-object (every build):
   [ ] intake: The part file's docstring records the purpose, what it holds or carries, how plain or fancy, and the known constraints (sizes, process, material, tools, fixings), each marked given or assumed.
@@ -229,7 +232,7 @@ check designing-an-object (every build):
   [ ] measured: Each size the user gave is measured on the built model (aicad measure) and matches.
   [ ] explained: The answer says where the design departs from a skill's convention, and why.
 check designing-for-fdm (process fdm):
-  [ ] orientation: The docstring says which face lies on the bed and why (the load along the layers, a flat face down, no support); the part is modelled that way up, or [fdm] print_direction says how it prints.
+  [ ] orientation: The docstring says which face lies on the bed and why (the load along the layers, a flat face down, no support); the part is modelled that way up, or its class's print_direction (else the project's [fdm] print_direction) says how it prints.
   [ ] layers: A part that bends, hooks, clamps or flexes has the bend in the layers' plane (a hook, a clip or a bracket prints on its side), and the build has no load-across-layers warning; the lint reads a load's direction, not the bending it causes, so the docstring's orientation is the evidence for a bend.
   [ ] bed-face: The face on the bed is flat and large enough to hold the part down, and no other feature reaches below it (a render along the print direction shows it).
   [ ] overhangs: No face faces down more than 45deg from vertical (no potential-overhang warning): a ledge gets a 45deg chamfer or cone under it, or the part is turned; no allow() for it.
@@ -282,7 +285,7 @@ A shape is a **sketch** placed on a face or a datum, then an operation on it:
 - **Sketches**: `Sketch.rect`, `circle`, `slot`, `polygon`, `d_shape`, and `Sketch.path()` for any outline of lines and arcs (`.line_to`, `.arc_to(p, radius=)`, `.arc_to(p, through=)`, `.arc_to(p, center=)`, `.fillet`, `.close()`, `.mirror("v")`). A segment's `key=` names the face it becomes (`side["round"]`). `Sketch.rect` (and `Box`) has square corners: a rounded rectangle is a path with `.fillet(r)` at each corner and `.close(fillet=r)` at the start (`rounded()` below).
 - **Operations**: `Extrude(sketch, depth)` (`cut=True` cuts, `taper=` tapers), `Revolve(sketch)` about the sketch's v, so a half-section drawn on `Datum.axial("+z")` turns about the z axis (the knob), `Loft` between sections, `Split` a body at a datum, `Draft` faces, `Shell` to hollow, `Holes(spec, depth=None, at=[(u, v)]).through(face)` (a hole spec, `hole.clearance(M3)` and the rest below; a bare diameter `Holes(3.4*mm)` cuts exactly that, nothing added), `Fillet` and `Chamfer` on `edges_of=face` or `edges_between=(a, b)`. `Box` and `Cylinder` are `Extrude` shorthands: a `Box` has the aliases `top`, `bottom`, `front`, `back`, `left`, `right`; a `Cylinder` has `top` and `bottom` (its round face is `side`).
 - **Datums**: `Datum.offset`, `Datum.offsets` (named levels), `Datum.frame` (a plane anywhere, any way round) and `Datum.axial` (the plane through an axis).
-- **Patterns**: `.at_each(poses)` on a sketch, a feature or a part, with `grid(nu, nv, pitch_u, pitch_v)` and `polar(n, radius)`; `pattern[i]` is one instance. A pose is `(u, v)`, `(u, v, n)` (n along the frame's normal) or `Pose(u, v, n, turn)`, so a part can be placed in 3D: `Peg().at_each([(0*mm, 0*mm, 0*mm), (20*mm, 0*mm, 30*mm)])`.
+- **Patterns**: `.at_each(poses)` on a sketch, a feature or a part, with `grid(nu, nv, pitch_u, pitch_v)` and `polar(n, radius)`; `pattern[i]` is one instance. A pose is `(u, v)`, `(u, v, n)` (n along the frame's normal), `Pose(u, v, n, turn)` or a point of the part, `xyz(x=, y=)` (after `.on(face)` with no offset), so a part can be placed in 3D: `Peg().at_each([(0*mm, 0*mm, 0*mm), (20*mm, 0*mm, 30*mm)])`.
 - **Assemblies**: `.at()`, `.on()` and `joint(anchor, moving, offset=, turn=, flip=)` place children; `gap(a, b, at_least=, at_most=)`, `no_interference`, `fits` check them.
 - **Sizes from the catalog and the project**: a hole spec names the hardware and what the hole is for, `hole.clearance(M3)`, `hole.clearance(M3_FLAT, seat="countersink")`, `hole.insert(M3_HEATSET)`, `hole.bore(D_SHAFT_6, fit="press")` (Holes, below, and `aicad help holes`); a printed bearing seat is `hole.bore(BEARING_608, fit="press")` (22.1mm, never under the ring), while `fit(BEARING_608, "press")` is the old helper for a machined seat or an explicit `[fits]` allowance, its modelled interference declared with `no_interference(allow=)`. The older `clearance(M3)`, `insert_hole(M3_HEATSET)` and `fit(24*mm, "press")` still work, as bare sizes. The catalog has M2.5 to M6 bolts and ISO 10642 flat heads (`M3_FLAT` to `M6_FLAT`), the #6-32 wall plate screw (`UNC6_32`, `aicad catalog 6-32`), the 1/4-20 and 3/8-16 camera screws (`UNC1_4_20`, `UNC3_8_16`), M2.5 to M4 inserts, shafts (`D_SHAFT_6`, `SHAFT_1_4`) and panel parts (`PANEL_M8`, `PANEL_M12`, `JACK_712A`), Keystone's battery contacts for AA, AAA, C and D cells (`KEYSTONE_209` and the rest, `aicad catalog contact`, which the `cells` card sizes a bay from), and #6 to #12 wood screws, countersunk and pan head (`WOOD_8`, `WOOD_8_PAN` and the rest, `aicad catalog wood screw`, whose pilots and countersinks the `wood_screws` card gives); `aicad catalog bolt` shows how to declare one it lacks (`Bolt(..., clearances={...})`, `Insert(...)`).
 - **Joints between parts**: in an `Assembly`, `Cut(target, by=tool)` cuts one child by another (or by a `Tool`, a body that only cuts), and `meeting(a, b)` is where two children overlap. Cuts on one target apply in the order recorded, and a tool wholly inside its target (a screw modelled inside a solid part) leaves a closed void: `internal-void` warns. The wood kit names the joints a woodworker cuts, made of exactly these: `self.fl = wood.finger_joint(self.front, self.left, reason="...")`, `wood.rebate`, `wood.dado`, `wood.groove`, `wood.mitre`, `wood.butt`, and `wood.butt_hinge(self.back, self.lid)`, which places the hinges and cuts their mortises (`from aicad.kits import wood`). Size the boards to overlap by the joint's depth (`wood.dado_depth(18*mm)` is 6mm) and the kit cuts it; a joint a woodworker would not cut is `bad-joinery`, with the fix (the `making-joints` skill).
@@ -459,6 +462,29 @@ __main_part__ = Plate
 
 `screw_fits(M3_FLAT, 8*mm, through=self.lid.screws, into=self.case.inserts)` checks a screw's length in an assembly, `no_interference(a, b, allow=8*mm3)` an intended overlap, and `aicad export FILE --format stl --each` writes each part in its print pose under `out/print/` (a bought-in part, `process = "none"`, beside parts that are made is skipped: `skipped: enclosure.pcb (process none: bought in)`). [examples/enclosure/](examples/enclosure/) checks its lid screws with `screw_fits` and writes its print files with `--each`.
 
+## Layout
+
+State a relation once and read it everywhere (`aicad help layout`). A `Stack` names the levels along an axis and sums them once: `LEVELS = Stack(floor=2 * mm, standoff=5 * mm, board=1.6 * mm, headroom=8 * mm)` gives `LEVELS.top("board")` (8.6mm), `LEVELS.height` (16.6mm) and `LEVELS.explain()`, and `yield LEVELS.check("board", self.board)` fails when the board leaves its level, naming both ends and the fix (`within=True` passes a part that lies inside its level, such as a button beside a taller OLED). `xyz(x=, y=, z=)` places a feature or a hole at a point of the part wherever a face offset is taken, each pose of `.at_each()` included. Measures and checks take what you name: a feature measures as its faces, a split face as its pieces, a D-bore's diameter as its arc; `gap()` takes a datum port as its plane; failures name where (an overlap's box, a gap's nearest faces, a chamfer's failing edges and the size that works). A part's class can set its own `print_direction`.
+
+```python
+"""A tray whose heights come from one Stack, its USB opening placed in its own axes."""
+from aicad import USB_C, Box, Extrude, Part, Sketch, Stack, mm, xyz
+
+LEVELS = Stack(floor=2 * mm, standoff=5 * mm, board=1.6 * mm, headroom=8 * mm)
+
+
+class Tray(Part):
+    def build(self):
+        self.body = Box(50 * mm, 40 * mm, LEVELS.height)
+        self.pocket = Extrude(Sketch.rect(46 * mm, 36 * mm).on(self.body.top),
+                              LEVELS.height - LEVELS.thickness("floor"), cut=True)
+        self.usb = Extrude(Sketch.circle(1.5 * mm).on(
+            self.body.left, offset=xyz(y=0 * mm, z=LEVELS.top("board") + USB_C.socket_h / 2)), 3 * mm, cut=True)
+
+
+__main_part__ = Tray
+```
+
 <!-- features:start -->
 ## Features
 
@@ -530,7 +556,7 @@ Placement of a sketch, a `Box` or `Cylinder`, or a child part: `.on(ref, offset=
 | datums in a loop (a datum is never made inline in .on()) | `self.levels = Datum.offsets(self.origin, [10*mm, 20*mm, 30*mm]); for i, h in enumerate(self.HEIGHTS): self.add(f"shelf_{i}", Box(w, d, t).on(self.levels[i]))` |
 | features that differ in size, one per key | `for i, size in enumerate(self.SIZES): self.add(f"pocket_{i}", Extrude(Sketch.polygon(6, across_flats=size).at(i * pitch, 0*mm), depth, cut=True)); self.add(name, node) assigns and returns it` |
 | one instance of a pattern differs | `a subclass for the odd one: class Divider(Rail): notch = True, placed on its own beside the pattern (self.rails = Rail().at_each(...); self.divider = Divider().at(...))` |
-| a feature at a height on a side wall | `a face's offset (u, v) runs from its centre: a vent h above the floor of a wall H tall is .on(self.body.front, offset=(0*mm, h - H/2)); or place it on a level: self.vent_level = Datum.offset(self.origin, h)` |
+| a feature at a height on a side wall | `give the point in the part's own axes: a vent h above the part's base is .on(self.body.front, offset=xyz(x=0*mm, z=h)), on a shell's inner face too (.on(self.cavity.inner(self.body.front), offset=xyz(x=0*mm, z=h))); inspect shows the (u, v) it resolved to; or place it on a level: self.vent_level = Datum.offset(self.origin, h)` |
 | a flat end of a full Revolve (360deg has no start or end) | `its faces are side[0..n], one per profile segment in drawing order (or the key= given): a bun foot whose profile starts with the flat bottom has it as self.foot.side[0]` |
 
 Default-pose frames (on the part's origin, no `.on()`):
@@ -587,7 +613,7 @@ uv run aicad skill designing-an-object --example       # its example project
 uv run aicad help frames                               # how u, v and n are chosen, for placing anything
 ```
 
-A build lists the skills that apply to it (by process, material, kit, hardware, a tool, a loaded port or a lint it raised), and why, with each skill's Check items, after its status line and in its JSON `"skills"`:
+A build lists the skills that apply to it (by process, material, kit, hardware, a tool, a loaded port or a lint it raised), and why, with each skill's Check items, after the counts line and the rows under it, and in its JSON `"skills"`:
 
 ```
 skills: designing-an-object, designing-for-fdm, fitting-parts, mounting-and-bracing (aicad skill NAME, aicad://skills/NAME)
@@ -600,6 +626,8 @@ check fitting-parts (hardware bolt on wall_bracket.fixings):
 check mounting-and-bracing (load across wall_bracket.wall; load across wall_bracket.fixings):
   [ ] arm-under-shelf: A bracket's or hook's arm carries the shelf or the hung thing on its flat top face, ...
 ```
+
+Once you have read them, `aicad build --no-skills` (MCP `skills=false`) leaves the block out of the text; the JSON keeps `"skills"`.
 
 Over MCP the skills are resources: `aicad://skills` (the index), `aicad://skills/<name>` (its `SKILL.md`), `aicad://skills/<name>/resources/<file>` and `aicad://skills/<name>/example`. Two prompts start the work: `design` (an object, and optionally its process and material: read and follow `designing-an-object`) and `review-structure` (a part file: check it against the Check items of the skills its build lists, without editing). A package can ship more skills through an `aicad.skills` entry point, and `AICAD_SKILL_DIRS` adds directories.
 
@@ -621,6 +649,7 @@ uv run aicad card                                       # the spec cards (VESA, 
 uv run aicad test    examples/enclosure                 # every parts/*.py; exits 1 on any failure
 uv run aicad help    features                           # every feature and sketch: roles, aliases, frames
 uv run aicad help    frames                             # how u, v and n are chosen
+uv run aicad help    layout                             # Stack, xyz, what measures take, print direction
 uv run aicad skill   designing-an-object                # a skill
 ```
 
@@ -656,7 +685,7 @@ Run this from your CAD project, or pass `root` to the tools. The server finds th
 }
 ```
 
-The server has one tool per CLI command (`build`, `inspect`, `measure`, `query`, `render`, `export`, `catalog`, `test`, `compare`). Each tool returns the CLI's text form and its JSON as structured content, and `render` also returns PNG images; `compare` builds two or more options of a design side by side (`aicad compare`). Its resources are `aicad://reference/features` (`aicad help features`), `aicad://reference/frames` (`aicad help frames`), `aicad://reference/lints` (`aicad help lints`), `aicad://skills` (`aicad skill`), `aicad://skills/<name>` (`aicad skill NAME`), a skill's resources and example, `aicad://cards` (`aicad card`) and `aicad://cards/<name>` (`aicad card NAME`), and the deprecated `aicad://guides`; its prompts are `design` and `review-structure`.
+The server has one tool per CLI command (`build`, `inspect`, `measure`, `query`, `render`, `export`, `catalog`, `test`, `compare`). Each tool returns the CLI's text form and its JSON as structured content, and `render` also returns PNG images; `compare` builds two or more options of a design side by side (`aicad compare`). Its resources are `aicad://reference/features` (`aicad help features`), `aicad://reference/frames` (`aicad help frames`), `aicad://reference/lints` (`aicad help lints`), `aicad://reference/layout` (`aicad help layout`), `aicad://skills` (`aicad skill`), `aicad://skills/<name>` (`aicad skill NAME`), a skill's resources and example, `aicad://cards` (`aicad card`) and `aicad://cards/<name>` (`aicad card NAME`), and the deprecated `aicad://guides`; its prompts are `design` and `review-structure`.
 
 ## This repository
 

@@ -28,11 +28,16 @@ class KernelOpError(AicadError):
     `builder_status` is what the OCCT builder reported when it was not done
     (`BRepFilletAPI_MakeFillet: IsDone()=False, NbFaultyContours()=2, ...`):
     such a builder raises no exception, so this is the only trace of it. A
-    debug build shows it in the diagnostic's `detail` (spec §5.5)."""
+    debug build shows it in the diagnostic's `detail` (spec §5.5).
+
+    `edges` is the edge-by-edge report of a failed fillet or chamfer
+    (`kernel.edge_retry`, L1); the message then names the failing edges and
+    the size that works."""
 
     code = "feature-failed"
     cause: str | None = None
     builder_status: str | None = None
+    edges = None
 
     def __init__(self, feature: Hashable, message: str, code: str = "feature-failed", *, source: str | None = None):
         self.feature = feature
@@ -49,6 +54,16 @@ class KernelOpError(AicadError):
             self.cause = cause
             self.message = f"{head}: {cause}"
             self.args = (self.message,)
+        return self
+
+    def with_edges(self, head: str, report) -> "KernelOpError":
+        """Record a fillet's or chamfer's edge report and reword the message to it (`EdgeReport.text`), keeping
+        `cause`, or the message's own reason when it has no cause (in place, so the exception chain is kept)."""
+        reason = self.cause
+        if reason is None and self.message.startswith(f"{head}: "):  # its own: `result is not a valid solid`
+            reason = self.message[len(head) + 2:]
+        message = report.text(head, reason)
+        self.edges, self.message, self.args = report, message, (message,)
         return self
 
     def to_dict(self) -> dict:
@@ -126,7 +141,9 @@ class LocalBody:
     as it was when the holes were cut: each hole's centre is
     `frame.point(u, v)` and its axis runs along -n. What the hole checks,
     `screw_fits` and a hole-pattern port read (M6a frames fix): a derived
-    face anchors at its centroid, which the holes move once cut."""
+    face anchors at its centroid, which the holes move once cut. `points`
+    holds, by feature, each `xyz` its placement or holes resolved and the
+    (u, v) it resolved to (L1), so inspect shows them on a cache hit too."""
 
     body: TaggedShape | None
     datums: Mapping[tuple[Hashable, int | None], Frame] = field(default_factory=dict)
@@ -134,6 +151,7 @@ class LocalBody:
     notes: tuple = ()
     tools: Mapping[tuple[Hashable, int | None], tuple] = field(default_factory=dict)
     drilled: Mapping[tuple[Hashable, int | None], Frame] = field(default_factory=dict)
+    points: Mapping[Hashable, tuple] = field(default_factory=dict)
 
 
 def frame_lies_on(ts: TaggedShape, tag: Tag, frame: Frame) -> bool:

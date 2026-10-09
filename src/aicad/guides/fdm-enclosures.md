@@ -107,11 +107,10 @@ All typical, for a 0.4mm nozzle:
   and `build_volume`; the `thin-wall`, `potential-overhang` and
   `exceeds-build-volume` lints run on fdm parts only. A bought-in part (the
   board) says `process = "none"` and names its own material.
-- **Model each part in its print orientation**, bed face on z = 0. The
-  project's `[fdm] print_direction` sets the build direction for every
-  part; a per-part print orientation is not in aicad yet, so a part that
-  prints another way up must be modelled that way up, or its overhang
-  warnings will be wrong.
+- **Model a part in its print pose** (bed face on z = 0: the lid below,
+  plate down), or as assembled with its class's `print_direction` saying
+  how it prints (`(0, 0, -1)`: a lid modelled plate up), else `[fdm]
+  print_direction`; the lints, `export --each` and `render --print` read it.
 - **The case** is a `Box`, a `Shell` opening its top, then the standoffs,
   one `Cylinder(...).on(floor).at_each(...)` pattern on the board's hole
   spacing, and the inserts as one `Holes(hole.insert(M3_HEATSET)).through(
@@ -153,9 +152,9 @@ All typical, for a 0.4mm nozzle:
   geometry first. `self.allow("potential-overhang", reason="...")` covers
   the whole part and every part below it, so a real overhang added later
   is accepted too; the warning stays visible, with your reason.
-- **Faces and their u, v.** Offsets on a face run along its u and v; read
-  them in `aicad help frames` (MCP: `aicad://reference/frames`). On a
-  `Box`, `front` has n -y, u +x and v +z.
+- **Points and heights, not sums.** Give an offset as a point of the part,
+  `offset=xyz(y=0*mm, z=h)`, not the face's (u, v) (`aicad help frames`),
+  and the heights as one `Stack` (`aicad help layout`).
 
 ### A board enclosure
 
@@ -189,7 +188,8 @@ density = "1.85g/cm3"
 board on four standoffs with heat-set inserts, its socket end at the left wall; vents
 in the front; a lid with a lip, screwed down into inserts in four corner bosses."""
 from aicad import (M3, M3_HEATSET, Assembly, Bolt, Box, Cylinder, Datum, Extrude, Holes, Insert, Length, Part, Shell,
-                   Sketch, check, deg, fits, gap, grid, hole, joint, min_wall, mm, no_interference)
+                   Sketch, Stack, check, deg, fits, gap, grid, hole, joint, min_wall, mm, no_interference,
+                   USB_C, xyz)
 
 
 def corners(dx, dy, x=0 * mm):
@@ -219,7 +219,7 @@ class Pcb(Part):
         # drilled, not printed: the bare ISO 273 close size
         self.holes = Holes(hole.clearance(self.bolt, "close"),
                            at=corners(self.hole_dx, self.hole_dy)).through(self.board.top)
-        self.socket = Box(7.4 * mm, 9 * mm, 3.2 * mm).on(  # a USB-C socket at the left end
+        self.socket = Box(7.4 * mm, USB_C.socket_w, USB_C.socket_h).on(  # a USB-C socket at the left end
             self.board.top, offset=(3.7 * mm - self.width / 2 - self.overhang, 0 * mm))
         self.port("mount", self.holes, face=self.board.bottom, hardware=self.bolt)
         self.port("plug", self.socket.left)
@@ -251,10 +251,10 @@ class Case(Part):
         self.bosses = Cylinder(self.boss_d / 2, self.height - self.wall).on(floor).at_each(at)  # up to the rim
         self.inserts = Holes(hole.insert(self.insert)).through(self.standoffs.top)  # blind, 1mm deeper, wall checked
         self.lid_inserts = Holes(hole.insert(self.insert)).through(self.bosses.top)
-        # each cut overshoots the wall into the cavity, so no face of a cut lies on a face of the body
-        self.vents = Extrude(pointed(3 * mm, 6 * mm).on(self.body.front, offset=(0 * mm, 3 * mm))
+        # each cut overshoots the wall into the cavity; the vents' points stay below the lid's 3mm lip
+        self.vents = Extrude(pointed(3 * mm, 6 * mm).on(self.body.front, offset=xyz(x=0 * mm, z=self.height - 8 * mm))
                              .at_each(grid(6, 1, 6 * mm, 0 * mm)), self.wall + 1 * mm, cut=True)
-        socket = (0 * mm, self.socket_at - self.height / 2)  # left face: u -y, v +z, origin at its centre
+        socket = xyz(y=0 * mm, z=self.socket_at)  # on the left face, in the case's own axes
         self.usb = Extrude(pointed(10 * mm, 4 * mm).on(self.body.left, offset=socket), self.wall + 1 * mm, cut=True)
         self.port("board", self.inserts, hardware=self.insert)
         self.port("rim", self.cavity.rim)
@@ -307,11 +307,11 @@ class Enclosure(Assembly):
         self.pcb = Pcb()
         width = self.pcb.width + self.usb_gap + self.end_gap + 2 * self.wall
         depth = self.pcb.depth + 2 * (self.side_gap + self.wall)
-        board_top = self.wall + self.standoff + self.pcb.thickness
-        self.case = Case(width=width, depth=depth, height=board_top + self.headroom, wall=self.wall,
+        levels = Stack(floor=self.wall, standoff=self.standoff, board=self.pcb.thickness, headroom=self.headroom)
+        self.case = Case(width=width, depth=depth, height=levels.height, wall=self.wall,
                          standoff=self.standoff, hole_dx=self.pcb.hole_dx, hole_dy=self.pcb.hole_dy,
                          board_x=self.wall + self.usb_gap + self.pcb.width / 2 - width / 2,  # by its socket end
-                         socket_at=board_top + 1.6 * mm)  # the socket's centre, 1.6mm above the board
+                         socket_at=levels.top("board") + USB_C.socket_h / 2)  # the socket's centre
         self.lid = Lid(width=width, depth=depth, wall=self.wall)
         joint(self.case.board, self.pcb.mount, turn=0 * deg)  # a rectangle fits at 0 or 180deg: say which
         joint(self.case.rim, self.lid.seat)

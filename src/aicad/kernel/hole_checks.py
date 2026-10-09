@@ -18,11 +18,14 @@ from OCP.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Vec
 from aicad.checks import FAIL, PASS
 from aicad.core.graph import EncapsulationError, ModelError
 from aicad.core.units import Bound, mm
-from aicad.hole.checks import bearing_depth, fitting_length, min_engagement, size_name
+from aicad.core.xyz import PartPoint
+from aicad.hole.checks import (STOCK_MM, bearing_depth, fitting_length, min_engagement, nearest_lengths,
+                               size_name)
 from aicad.kernel.evaluate import Built, drilled_frames
 from aicad.kernel.frames import Frame
 from aicad.kernel.holes import Outline, hole_outline
-from aicad.process import process_of
+from aicad.kernel.points import hole_offsets
+from aicad.process import print_direction_of, process_of
 
 RAY_ANGLES = 36  # radial rays round a hole, every 10deg
 RAY_DEPTHS = (0.1, 0.25, 0.5, 0.75)  # of its depth (0.1: the mouth, where an insert's knurl starts)
@@ -61,8 +64,9 @@ class HoleAxis:
         name = holes.path if self.index is None else f"{holes.path}[{self.index}]"
         if len(holes.at) == 1:
             return name
-        u, v = holes.at[self.number]
-        return f"{name} hole {self.number} at ({u:g}mm, {v:g}mm)"
+        item = holes.at[self.number]
+        where = str(item) if isinstance(item, PartPoint) else f"({item[0]:g}mm, {item[1]:g}mm)"
+        return f"{name} hole {self.number} at {where}"
 
 
 def hole_axes(owner: Built, holes) -> list[HoleAxis]:
@@ -70,7 +74,7 @@ def hole_axes(owner: Built, holes) -> list[HoleAxis]:
     frame recorded at the cut, never re-read from the finished body), instance by instance, each in `at` order."""
     out = []
     for i, frame in enumerate(drilled_frames(owner, holes)):
-        for number, (u, v) in enumerate(holes.at):
+        for number, (u, v) in enumerate(hole_offsets(holes, frame)):
             out.append(HoleAxis(i if holes.pattern else None, number, frame.point(u, v),
                                 tuple(-c for c in frame.n), frame.u, frame.v))
     return out
@@ -138,9 +142,11 @@ def _rings(outline: Outline) -> tuple[float, float]:
     return max(RING * outline.r, outline.widest) + OFF, 2 * outline.widest + OFF
 
 
-def _outline(a: HoleAxis, holes, resolved, profile) -> Outline:
-    """Hole `a`'s outline as `kernel.holes` cut it (`hole_outline`, on the frame it was drilled on)."""
-    return hole_outline(Frame(a.point, a.u, a.v, tuple(-c for c in a.direction)), resolved, holes.teardrop, profile)
+def _outline(a: HoleAxis, holes, resolved, direction) -> Outline:
+    """Hole `a`'s outline as `kernel.holes` cut it (`hole_outline`, on the frame it was drilled on, for the part's
+    print `direction`)."""
+    return hole_outline(Frame(a.point, a.u, a.v, tuple(-c for c in a.direction)), resolved, holes.teardrop,
+                        direction)
 
 
 NO_MATERIAL = "no material round the hole: move it onto the part, or add material round it"
@@ -211,6 +217,7 @@ def measure_hole_check(node: Built, decl, profile) -> Outcome:
     holes = decl.holes
     spec = next(c for c in holes.spec.checks if c.kind == decl.kind)
     process = process_of(node.part, profile).value
+    direction = print_direction_of(node.part, profile).value
     resolved = holes.spec.resolve(process, profile)
     r = resolved.segments[-1].d / 2
     seat = sum(s.length for s in resolved.segments if s.role == "seat")
@@ -220,7 +227,7 @@ def measure_hole_check(node: Built, decl, profile) -> Outcome:
     if decl.kind in ("insert wall", "pilot wall"):
         readings = []
         for a in axes:
-            outline = _outline(a, holes, resolved, profile)
+            outline = _outline(a, holes, resolved, direction)
             depth = holes.depth if holes.depth is not None else _through_depth(rays, a, outline)
             # no material beside the hole: rays in the drilled face's plane would only graze it
             readings.append(_radial_wall(rays, a, depth, outline) if depth > 0
@@ -232,7 +239,7 @@ def measure_hole_check(node: Built, decl, profile) -> Outcome:
         readings = [_under_seat(rays, a, seat, r, what) for a in axes]
         return _under_seat_outcome(node, profile, seat, min(readings, key=lambda x: x.value), holes, several,
                                    process)
-    rings = [_rings(_outline(a, holes, resolved, profile)) for a in axes]
+    rings = [_rings(_outline(a, holes, resolved, direction)) for a in axes]
     return _panel_outcome(node, spec, [_panel_runs(rays, a, *ring) for a, ring in zip(axes, rings)], axes, holes,
                           several, [near for near, _ in rings])
 
@@ -477,7 +484,7 @@ def measure_screw_fits(node: Built, decl, profile) -> Outcome:
                                  f"{ta.name(through)}, along the screw: a screw passes through= first, then into= "
                                  f"(place {i_built.part.path} beyond {t_built.part.path})", None, None, ip)
         grip, widest = along - bear, max(widest, off)
-        grips.append(grip)
+        grips.append((grip, ia.name(into)))
         engaged = length - grip
         margin = min(engaged - lo, (hi - engaged) if hi is not None else math.inf)
         if worst is None or margin < worst[0]:
@@ -487,8 +494,8 @@ def measure_screw_fits(node: Built, decl, profile) -> Outcome:
     if margin >= -1e-6:
         return Outcome(PASS, f"{size}x{length:g} engages {engaged:.1f}mm in {hole_text} (needs {lo:g}mm), coaxial "
                              f"within {widest:.2f}mm", measured, expected, where)
-    fits = _fitting(decl.screw, size, min(grips), max(grips), lo, hi, hole_text)
-    uneven = max(grips) - min(grips) > 1e-6
+    fits = _fitting(decl.screw, size, min(grips), max(grips), lo, hi, hole_text, kind)
+    uneven = max(grips)[0] - min(grips)[0] > 1e-6
     worst_pair = f" (worst: {pair})" if uneven else ""
     if engaged < lo - 1e-6:
         message = f"{size}x{length:g} engages only {engaged:.1f}mm < {lo:g}mm ({why}){fits}{worst_pair}"
@@ -498,9 +505,13 @@ def measure_screw_fits(node: Built, decl, profile) -> Outcome:
     return Outcome(FAIL, message, measured, expected, where)
 
 
-def _fitting(screw, size: str, low: float, high: float, lo: float, hi: float | None, hole_text: str) -> str:
+def _fitting(screw, size: str, shallowest: tuple, deepest: tuple, lo: float, hi: float | None, hole_text: str,
+             kind: str) -> str:
     """What a failure suggests: the shortest stock length that engages `lo` to `hi` past every pair's grip (the
-    pairs' grips span `low` to `high`), else the range of lengths that would, else why no one length does."""
+    pairs' grips span `shallowest` to `deepest`, each `(grip, into hole's name)`), else, for a metric screw, the
+    nearest stock lengths either side and what each lacks or exceeds, else the range of lengths that would, else
+    why no one length does."""
+    (low, low_hole), (high, _) = shallowest, deepest
     room = None if hi is None else hi - (high - low)
     if room is not None and room < lo - 1e-9:
         return (f"; no one length fits every pair, since their grips differ by {high - low:.1f}mm, more than the "
@@ -509,7 +520,21 @@ def _fitting(screw, size: str, low: float, high: float, lo: float, hi: float | N
     if best is not None:
         reach = f"{best - high:.1f}mm" if high - low <= 1e-6 else f"{best - high:.1f}mm to {best - low:.1f}mm"
         return f"; {size}x{best:g} engages {reach} in {hole_text}"
-    return f"; a length from {high + lo:.1f}mm" + (f" to {low + hi:.1f}mm" if hi is not None else "") + " fits"
+    fits = f"a length from {high + lo:.1f}mm" + (f" to {low + hi:.1f}mm" if hi is not None else "") + " fits"
+    short, long = nearest_lengths(low, high, lo, hi) if size.startswith("M") else (None, None)
+    if short is None and long is None:
+        return f"; {fits}"
+    said = []
+    if short is not None:
+        said.append(f"{size}x{short:g} engages {short - high:.1f}mm < {lo:g}mm")
+    if long is not None:
+        over = round(long - low - hi, 2) + 0.0
+        hole_name = "the pilot" if kind == "pilot" else f"the {kind} hole"
+        said.append(f"{size}x{long:g} bottoms out {over:g}mm in {low_hole} — deepen {hole_name} {over:g}mm or "
+                    "raise the post")
+    else:
+        said.append(f"the stock lengths stop at {size}x{STOCK_MM[-1]:g}: {fits}")
+    return "; no stock length fits: " + "; ".join(said)
 
 
 def _move(node: Built, tp: tuple, td: tuple, ip: tuple) -> tuple:

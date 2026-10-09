@@ -30,6 +30,7 @@ from typing import Self
 from aicad.core.graph import FeatureInstance, ModelError, Ref, SelectorRef
 from aicad.core.pattern import Pose, poses as _poses
 from aicad.core.units import Quantity, deg, mm, require, to_mm, value_text
+from aicad.core.xyz import PATTERN, PartPoint, PointError
 from aicad.errors import AicadError, caller_source
 
 
@@ -39,7 +40,11 @@ class Placement:
     `DatumRef`, an `Origin`; None for the owner's origin), `offset` (u, v)
     and `lift` in mm, `turn` in degrees, and the user's line (`source`).
     A pattern has `poses` (from `.at_each()`) or `targets` (from
-    `.on(pattern)`: one frame ref per instance), never both."""
+    `.on(pattern)`: one frame ref per instance), never both; a pose may be
+    an `xyz`, which places its instance as `point` does. `point` is an
+    `xyz` given as the offset (L1): a point in the owner's own axes,
+    resolved to (u, v) on `ref`'s frame at evaluation and added to `offset`
+    (which is then (0, 0), plus any pose's)."""
 
     ref: object
     offset: tuple[float, float] = (0.0, 0.0)
@@ -48,6 +53,7 @@ class Placement:
     source: str | None = None
     poses: tuple[Pose, ...] | None = None
     targets: tuple | None = None
+    point: object = None  # L1: an xyz (aicad.core.xyz.PartPoint), resolved on ref's frame at evaluation
 
     @property
     def count(self) -> int | None:
@@ -69,6 +75,9 @@ class Placement:
         if self.poses is not None:
             out = []
             for i, pose in enumerate(self.poses):
+                if isinstance(pose, PartPoint):  # L1: resolved on the ref's frame, as `.on(offset=xyz(...))` is
+                    out.append((i, dataclasses.replace(self, point=pose, poses=None)))
+                    continue
                 u, v, n, turn = pose.mm()
                 out.append((i, dataclasses.replace(
                     self, offset=(self.offset[0] + u, self.offset[1] + v), lift=self.lift + n, turn=self.turn + turn,
@@ -134,6 +143,20 @@ def pattern_targets(ref: object, source: str | None = None, what: str = "on") ->
     return None
 
 
+def point_poses_alone(base: Placement | None, poses: tuple, source: str | None) -> None:
+    """An `xyz` pose is a point in the owner's own axes, so the placement it follows gives a frame (and any lift
+    and turn), never an offset or a point of its own: that is `bad-feature-args`."""
+    i, point = next(((i, p) for i, p in enumerate(poses) if isinstance(p, PartPoint)), (None, None))
+    if point is None or base is None or (base.point is None and base.offset == (0.0, 0.0)):
+        return
+    given = base.point if base.point is not None else f"({base.offset[0]:g}, {base.offset[1]:g})mm"
+    raise ModelError(
+        f"at_each() pose {i} {point}: an xyz pose is a point in the part's own axes, so the placement before it "
+        f"takes no offset (it has {given}); give the face alone, as .on(face).at_each([xyz(...), ...])",
+        code="bad-feature-args", source=source,
+    )
+
+
 def _offset(offset: object, source: str | None) -> tuple[float, float]:
     if not isinstance(offset, (tuple, list)) or len(offset) != 2:
         raise ModelError(
@@ -167,9 +190,13 @@ class Placeable:
     ) -> Self:
         source = caller_source()
         self._not_after_poses("on", source)
+        targets = pattern_targets(ref, source)
+        point = offset if isinstance(offset, PartPoint) else None
+        if point is not None and targets is not None:
+            raise PointError(PATTERN.format(point=point, ref=ref), source=source)
         placement = Placement(
-            ref, _offset(offset, source), to_mm(lift, "lift", source),
-            require(turn, "angle", "turn", source).value, source, targets=pattern_targets(ref, source),
+            ref, (0.0, 0.0) if point is not None else _offset(offset, source), to_mm(lift, "lift", source),
+            require(turn, "angle", "turn", source).value, source, targets=targets, point=point,
         )
         return self._set_placement(placement)
 
@@ -198,7 +225,8 @@ class Placeable:
 
     def at_each(self, poses: list) -> Self:
         """One instance per pose (spec §3.5): `(u, v)`, `(u, v, n)` or
-        `Pose(u, v, n, turn)`, relative to the placement so far (after
+        `Pose(u, v, n, turn)`, or an `xyz` point in the owner's own axes
+        (L1: resolved as `.on(face, offset=xyz(...))` is), relative to the placement so far (after
         `.on(ref)`, in `ref`'s frame from the `.on()` point; alone, in the
         owner's origin frame). It makes this a pattern, indexed in list
         order from 0."""
@@ -214,6 +242,7 @@ class Placeable:
                 "it (use .on(one frame).at_each(poses))",
                 code="bad-feature-args", source=source,
             )
+        point_poses_alone(current, got, source)
         base = current if current is not None else Placement(None, source=source)
         return self._set_placement(dataclasses.replace(base, poses=got), again=True)
 

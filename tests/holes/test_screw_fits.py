@@ -314,3 +314,53 @@ def test_pattern_instances_holes_are_a_direct_childs():
     assert second.code == "encapsulation" and second.message == (
         "screw_fits(M3x8): the through hole lid.screws is row.lids's prototype's, which is never placed: pass a "
         "placed instance's holes, as self.lids[0].screws (one screw_fits per instance)")
+
+
+# --- L1 final fixes: no stock length in the fitting range names the nearest stock lengths (after-probe point 10) ---
+
+
+def board_on_posts(length, pilot_depth=4.2 * mm, at=((-10 * mm, 0 * mm),)):
+    """A 1.6mm board with M2 clearance holes on a base with M2 pilots `pilot_depth` deep: an M2 needs 4mm to
+    4.2mm past the board, so 5.6mm to 5.8mm long, and no stock length is."""
+    from aicad import M2
+
+    class Base(Part):
+        process = "fdm"
+
+        def build(self):
+            self.block = Box(40 * mm, 20 * mm, 10 * mm)
+            self.pilots = Holes(hole.pilot(M2, kind="forming"), pilot_depth, at=list(at)).through(self.block.top)
+
+    class Board(Part):
+        process = "fdm"
+
+        def build(self):
+            self.plate = Box(40 * mm, 20 * mm, 1.6 * mm)
+            self.screws = Holes(hole.clearance(M2), at=list(at)).through(self.plate.top)
+
+    class Gadget(Assembly):
+        def build(self):
+            self.base = Base()
+            self.board = Board().at(0 * mm, 0 * mm, 10 * mm)
+
+        def checks(self):
+            yield screw_fits(M2, length, through=self.board.screws, into=self.base.pilots)
+
+    return result_of(Gadget())
+
+
+def test_no_stock_length_in_the_range_names_the_nearest_two_and_what_each_lacks_or_exceeds():
+    c = board_on_posts(5 * mm)
+    assert not c.passed
+    assert c.message == ("M2x5 engages only 3.4mm < 4mm (EJOT: 2·d in plastic); no stock length fits: M2x5 engages "
+                         "3.4mm < 4mm; M2x6 bottoms out 0.2mm in gadget.base.pilots — deepen the pilot 0.2mm or "
+                         "raise the post")
+    c = board_on_posts(6 * mm)
+    assert c.message == ("M2x6 engages 4.4mm, deeper than the 4.2mm pilot hole: it bottoms out; no stock length "
+                         "fits: M2x5 engages 3.4mm < 4mm; M2x6 bottoms out 0.2mm in gadget.base.pilots — deepen the "
+                         "pilot 0.2mm or raise the post")
+
+
+def test_a_range_holding_a_stock_length_still_names_it():
+    c = board_on_posts(5 * mm, pilot_depth=5 * mm)
+    assert c.message.endswith("; M2x6 engages 4.4mm in the 5mm pilot hole")

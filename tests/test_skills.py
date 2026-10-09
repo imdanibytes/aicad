@@ -268,7 +268,8 @@ def test_designing_for_fdm_reflects_the_current_lints():
     assert "load-across-layers" in items["layers"]
     assert "no allow()" in items["overhangs"]
     assert 'allow("potential-overhang", on=<its feature>)' in items["bridges"]  # never a whole-part allow
-    assert "print_direction" in text and "M3a" in text  # no bridge rule, no per-part print direction yet
+    assert "print_direction = (0, 0, -1)" in text and "M3a" in text  # a part's own direction (L1); no bridge rule yet
+    assert "per-part print direction" not in text
 
 
 def test_the_fdm_example_with_a_round_cable_hole_warns_where_the_teardrop_does_not(tmp_path):

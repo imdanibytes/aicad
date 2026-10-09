@@ -31,7 +31,7 @@ from aicad.checks import CheckResult
 from aicad.core.units import Bound, Quantity
 from aicad.diagnostics import Diagnostic
 
-FORMAT = 2  # 2: the project files the checks read
+FORMAT = 3  # 2: the project files the checks read; 3: a check's marks and local location (L1)
 
 # The project files read while a build lints and checks (`_build` sets a
 # list; `project.read_project_file` appends): `[root, path, sha256]` of each
@@ -77,7 +77,8 @@ def _back(v):
 
 _DIAGNOSTIC = ("level", "code", "path", "message", "source", "measured", "expected", "location",
                "suppressed_reason", "cause", "detail")
-_CHECK = ("name", "path", "status", "message", "measured", "expected", "source", "code", "location")
+_CHECK = ("name", "path", "status", "message", "measured", "expected", "source", "code", "location", "marks",
+          "local_location")
 
 
 def dump(diagnostics: list[Diagnostic], checks: list[CheckResult], linted: bool,

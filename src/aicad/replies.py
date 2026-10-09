@@ -138,6 +138,14 @@ def _q_text(values: list) -> str:
     return "(" + ", ".join(_num(v["value"]) for v in values) + f"){unit}"
 
 
+def _point_text(point: dict) -> str:
+    """`xyz(x=6.2mm, y=-11.55mm) at (u, v) (6.2, -11.55)mm`: an xyz a feature took and where it resolved (L1;
+    `actions._geometry` rounds the (u, v))."""
+    given = ", ".join(f"{a}={float(v) + 0.0:.15g}mm" for a, v in zip("xyz", point["xyz"])  # as `str(xyz)` gives it
+                      if v is not None)
+    return f"xyz({given}) at (u, v) ({_num(point['uv'][0])}, {_num(point['uv'][1])})mm"
+
+
 def _placement_text(placement: dict) -> str:
     """How a part was placed, as a short phrase (spec §4.3's record); paths
     are full, so they paste back into any tool."""
@@ -149,6 +157,8 @@ def _placement_text(placement: dict) -> str:
         return f"placed at {_q_text(placement['at'])} {turn}"
     if by == "on":
         text = f"placed on {placement['ref']}"
+        if placement.get("point"):  # L1: an xyz, and below the offset it resolved to
+            text += f" at {placement['point']}"
         if any(c["value"] for c in placement["offset"]):
             text += f" offset {_q_text(placement['offset'])}"
         if placement["lift"]["value"]:
@@ -347,7 +357,8 @@ def inspect_text(out: dict, root) -> list[str]:
                                               for d in node.get("frames", [])]
     if kind == "feature":
         cuts = [f"  cuts {node['cuts']}"] if node.get("cuts") else []
-        return [_feature_line(node, root), f"  roles  {_roles_text(node)}", *_args_lines(node), *cuts,
+        return [_feature_line(node, root), f"  roles  {_roles_text(node)}",
+                *[f"  point {_point_text(p)}" for p in node.get("points", [])], *_args_lines(node), *cuts,
                 *_face_lines(node)]
     if kind == "instance":
         count = node["count"]
@@ -386,7 +397,7 @@ def inspect_text(out: dict, root) -> list[str]:
 
 
 def measure_text(out: dict) -> list[str]:
-    """`EXPR = value  at (x, y, z)`; for several expressions (`"results"`),
+    """`EXPR = value  at (x, y, z)  (note)`; for several expressions (`"results"`),
     a line each, an error as `EXPR: error: <code>: <message>`."""
     if "results" in out:
         lines = []
@@ -400,6 +411,8 @@ def measure_text(out: dict) -> list[str]:
     line = f"{out['expr']} = {fmt(out['value'])}"
     if out.get("location") is not None:
         line += f"  at {fmt(out['location'])}"
+    if out.get("note"):  # L1: what a name was reduced to, where the nearest points lie
+        line += f"  ({out['note']})"
     return [line]
 
 
@@ -424,10 +437,10 @@ def query_text(out: dict) -> list[str]:
 
 # How to declare a bolt or insert the catalog lacks (M2d Task 6): shown under any bolt or insert, and under no match.
 CUSTOM_HARDWARE = [
-    'your own: Bolt(name="M2", d=2*mm, head_d=3.8*mm, head_h=2*mm, nut_af=4*mm, nut_h=1.6*mm, '
-    'clearances={"close": 2.2*mm, "normal": 2.4*mm, "loose": 2.6*mm})',
+    'your own: Bolt(name="M8", d=8*mm, head_d=13*mm, head_h=8*mm, nut_af=13*mm, nut_h=6.8*mm, '
+    'clearances={"close": 8.4*mm, "normal": 9*mm, "loose": 10*mm})',
     '  (clearances optional for a catalog size: clearance() then uses the catalog bolt of the same d)',
-    'your own: Insert(name="M2_HEATSET", bolt=M2, hole_d=3.2*mm, depth=4*mm)',
+    'your own: Insert(name="M5_HEATSET", bolt=M5, hole_d=6.4*mm, depth=9.5*mm)',
 ]
 # How to declare a battery contact the catalog lacks (M2e Task 8): shown under any contact.
 CUSTOM_CONTACT = [
@@ -598,10 +611,9 @@ def error_text(error: dict, text: str | None = None) -> list[str]:
     return lines
 
 
-def test_text(out: dict) -> list[str]:
-    """A line per file (`parts/a.py  ok — 2 checks passed`, the rows of a
-    failed one indented under it, `skipped (no part)` for a helper module),
-    in name order, then the total."""
+def test_text(out: dict, checks: bool = False) -> list[str]:
+    """A line per file (`parts/a.py  ok — 2 checks passed`, the rows of a failed one indented under it, every
+    file's rows with `checks`, `skipped (no part)` for a helper module), in name order, then the total."""
     root = out["root"]
     entries = [(e["target"], e) for e in out["parts"]] + [(t, None) for t in out["skipped"]]
     lines = []
@@ -609,14 +621,15 @@ def test_text(out: dict) -> list[str]:
         if entry is None:
             lines.append(f"{target}  skipped (no part)")
             continue
-        *rows, status = entry["text"].splitlines()
+        status, *rows = entry["text"].splitlines()  # L1: the counts line is the first
         counts = status.partition(" — ")[2]
         findings = entry.get("determinism")
         if findings is not None:
             counts += f", {_count(len(findings), 'determinism finding')}" if findings else ", deterministic"
         lines.append(f"{target}  {'ok' if entry['ok'] else 'FAILED'} — {counts}")
-        if not entry["ok"]:
+        if not entry["ok"] or checks:
             lines += [f"  {row}" for row in rows]
+        if not entry["ok"]:
             lines += [f"  {display_source(d['source'], root)}  {d['path']}  {d['level']}  {d['code']}  "
                       f"{d['message']}" for d in findings or []]
     parts, failed = len(out["parts"]), sum(not e["ok"] for e in out["parts"])
@@ -647,10 +660,10 @@ def build_summary(result: dict) -> dict:
 
 
 def build_status(build_text: str) -> str:
-    """`build FAILED — 1 error, 0 checks passed`: the status line (the last
+    """`build FAILED — 1 error, 0 checks passed`: the status line (the first
     line) of a build's text form, labelled."""
     lines = build_text.splitlines()
-    return f"build {lines[-1]}" if lines else "build FAILED"
+    return f"build {lines[0]}" if lines else "build FAILED"
 
 
 def guides_line(guides: list[str]) -> str | None:
@@ -662,7 +675,7 @@ def guides_line(guides: list[str]) -> str | None:
 
 def skills_lines(skills: list[dict]) -> list[str]:
     """The block that ends `build`'s text (the CLI's and MCP's), after the
-    status line, from a build reply's `"skills"`: a line naming the skills
+    text form's rows, from a build reply's `"skills"`: a line naming the skills
     and how to read one, then each skill's Check items under a line saying
     why it applies; `[]` when no skill matches.
 
@@ -756,11 +769,14 @@ def parse_section(text: str) -> dict | None:
     return {"plane": plane.strip(), "offset": value}
 
 
-def render_file(name: str, view: str, section: dict | None) -> str:
+def render_file(name: str, view: str, section: dict | None, print_pose: bool = False) -> str:
     """The file a render writes: `<name>-<view>.png`, or for a section
     `<name>-<view>-section-<plane>[-<offset>mm][-flip].png`, so a section
     never overwrites the plain view (M2d Task 8: friction 22). A negative
-    offset is written with an `m`, `-m5mm`, not `--5mm` (fix round 1)."""
+    offset is written with an `m`, `-m5mm`, not `--5mm` (fix round 1). A
+    part in its print pose (L1 `render --print`) is `<name>-print-<view>...`."""
+    if print_pose:
+        name = f"{name}-print"
     if not section:
         return f"{name}-{view}.png"
     offset = float(section.get("offset", 0.0) or 0.0)

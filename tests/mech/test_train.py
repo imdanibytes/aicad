@@ -75,6 +75,37 @@ def test_the_worm_pair_turns_over_one_lead():
     assert "6 steps, worm +0deg to worm +300deg" in check.message
 
 
+class WrongHand(Drive):
+    """The right-hand drive, built and placed right, swept as a left hand: the wheel turned the wrong way."""
+
+    def checks(self):
+        yield mech.turns(self.worm, self.wheel, mech.WormPair(1.5 * mm, 1, 30, 14 * mm, hand="left"), steps=6)
+
+
+def test_a_pair_swept_the_wrong_way_fails_from_its_motion():
+    """Placed right, so step 0 is clear: only the motion binds."""
+    [check] = [c for c in build(WrongHand()).checks if c.name == "turns(worm, wheel)"]
+    assert check.status == "fail" and check.code == "gear-interference"
+    assert check.message.startswith("at worm +60deg"), check.message
+
+
+class FarDrive(Drive):
+    """The wheel 40mm from the worm's axis, not 29.5mm: nothing touches, nothing meshes."""
+
+    def build(self):
+        self.axis = DRIVE.worm_frame()
+        self.worm = mech.Worm(DRIVE, 30 * mm).on(self.axis)
+        p = DRIVE.pose_wheel()
+        self.wheel = mech.WormWheel(DRIVE, 8 * mm).at(p.u - 10.5 * mm, p.v, p.n, turn=p.turn)
+
+
+def test_a_pair_out_of_mesh_fails_turns():
+    [check] = [c for c in build(FarDrive()).checks if c.name == "turns(worm, wheel)"]
+    assert check.status == "fail" and check.code == "gear-mesh-gap", check.message
+    assert check.message.startswith("at worm +0deg, far_drive.worm and far_drive.wheel are 7.7")
+    assert "out of mesh" in check.message
+
+
 PHI = -90 * deg - math.degrees(30 / 18) * deg
 
 
@@ -91,6 +122,18 @@ def test_the_rack_pair_turns_over_one_pitch():
     """Spec §7.3: the rack pair passes turns over its period."""
     [check] = [c for c in build(RackDrive()).checks if c.name == "turns(pinion, rack)"]
     assert check.status == "pass", check.message
+    assert "5 steps, pinion +0deg (rack +0mm) to pinion +12deg (rack +3.77mm)" in check.message
+
+
+class BackRack(RackDrive):
+    def checks(self):
+        yield mech.turns(self.pinion, self.rack, RACK, over=-15 * deg)
+
+
+def test_a_negative_over_sweeps_the_other_way():
+    [check] = [c for c in build(BackRack()).checks if c.name == "turns(pinion, rack)"]
+    assert check.status == "pass", check.message
+    assert "pinion +0deg (rack +0mm) to pinion -12deg (rack -3.77mm)" in check.message
 
 
 PINION0 = mech.GearSpec(24, 1.5 * mm, backlash=0 * mm)
@@ -134,29 +177,27 @@ class Slide(Assembly):
 
     travel: Length = 0 * mm
     rack_length: Length = 80 * mm
+    drive: mech.WormPair = DRIVE
 
     def build(self):
-        self.worm_axis = DRIVE.worm_frame()
-        self.worm = mech.Worm(DRIVE, 30 * mm)
-        self.wheel = mech.WormWheel(DRIVE, 8 * mm)
+        self.worm_axis = self.drive.worm_frame()
+        self.worm = mech.Worm(self.drive, 30 * mm)
+        self.wheel = mech.WormWheel(self.drive, 8 * mm)
         self.pinion = mech.SpurGear(PINION, 8 * mm)
         self.rack = mech.Rack(PINION, self.rack_length, 10 * mm)
         train = self.train()
-        # the rack's motion counts from the input's 0, where the pinion's phase already has the rack's origin
-        # 18mm x 96deg = 30.16mm along: its origin goes to x = travel - length/2 from there
-        start = train.poses(0 * deg)[self.rack].u
-        poses = train.poses(train.input_for(self.rack, self.travel - self.rack_length / 2 - start))
+        poses = train.poses(train.input_at(self.rack, self.travel - self.rack_length / 2))
         self.worm.on(self.worm_axis, turn=poses[self.worm].turn)
         self.wheel.at(poses[self.wheel])
         self.pinion.at(poses[self.pinion])
         self.rack.at(poses[self.rack])
 
     def train(self):
-        return mech.Train([(DRIVE, self.worm, self.wheel), (RACK, self.pinion, self.rack, -90 * deg)],
+        return mech.Train([(self.drive, self.worm, self.wheel), (RACK, self.pinion, self.rack, -90 * deg)],
                           same_shaft=[(self.wheel, self.pinion, 6 * mm)])
 
     def checks(self):
-        yield mech.meshes(self.worm, self.wheel, DRIVE)
+        yield mech.meshes(self.worm, self.wheel, self.drive)
         yield mech.meshes(self.pinion, self.rack, RACK)  # in mesh, so a pass of turns is not a rack out of reach
         yield mech.turns(self, self.train())
 
@@ -178,6 +219,20 @@ def test_a_trains_numbers():
     poses = t.poses(0 * deg)
     assert poses[s.pinion].n == 6 * mm and poses[s.pinion].turn == poses[s.wheel].turn
     assert poses[s.rack].v.value == pytest.approx(-18.0) and poses[s.rack].n == 6 * mm
+    # input 0 already has the rack's origin 18mm x (6 + 90)deg along (the wheel's phase, at=-90deg): input_at
+    # reads positions as poses gives them, input_for and motion are changes
+    assert poses[s.rack].u.value == pytest.approx(18 * math.radians(96))
+    assert t.poses(t.input_at(s.rack, 12 * mm))[s.rack].u.value == pytest.approx(12.0, abs=1e-9)
+    assert t.poses(t.input_at(s.wheel, 100 * deg))[s.wheel].turn.value == pytest.approx(100.0, abs=1e-9)
+    assert t.input_at(s.worm, 30 * deg) == 30 * deg
+
+
+def test_a_trains_default_period_is_its_longest_link():
+    """A worm's lead is 360deg of input, a pinion's tooth on the rack 15deg x 30 = 450deg: the default covers both."""
+    s = _slide()
+    assert s.train().period.value == pytest.approx(450.0)
+    sweep = mech.turns(s, s.train())
+    assert sweep.steps[-1][0] == "worm +360deg (rack -3.77mm)"
 
 
 def test_a_trains_poses_follow_its_motion_past_a_whole_turn():
@@ -201,6 +256,20 @@ def test_a_gear_train_of_one_pair():
     assert (pose.u, pose.v) == (want.u, want.v) and pose.turn.value % 360 == pytest.approx(want.turn.value)
 
 
+LEFT2 = mech.WormPair(module=1.5 * mm, starts=2, wheel_teeth=30, worm_d=14 * mm, hand="left")
+
+
+def test_a_left_hand_two_start_train():
+    """A left-hand worm turns its wheel forward, two starts twice as far: the rack runs +x, 7.54mm per worm turn."""
+    result = build(Slide(drive=LEFT2))
+    s = result.built.part
+    t = s.train()
+    assert t.per_turn(s.wheel) == pytest.approx(2 / 30)
+    assert t.ratio.value == pytest.approx(2 * math.pi * 1.5 * 24 / 30, rel=1e-12)
+    checks = [c for c in result.checks if c.name.startswith(("turns(", "meshes("))]
+    assert len(checks) == 3 and all(c.status == "pass" for c in checks), [c.message for c in checks]
+
+
 @pytest.mark.parametrize("travel", [0 * mm, 17 * mm])
 def test_a_built_train_turns_at_any_travel(travel):
     checks = [c for c in build(Slide(travel=travel)).checks if c.name.startswith(("turns(", "meshes("))]
@@ -215,12 +284,13 @@ STROKE = 150 * mm  # the probe's travel
 class Stroke(Slide):
     """The probe's slide over its whole stroke: a 200mm rack, its contact from 25mm to 175mm along it, the worm
     turned 39.8 times (14324deg) in 25 steps, each 573deg: a worm lead (360deg) and a pinion tooth (450deg of
-    worm) are sampled at many phases."""
+    worm) are sampled at many phases. The rack passes the worm and the wheel too (`also`)."""
 
     def checks(self):
         t = self.train()
         yield mech.meshes(self.pinion, self.rack, RACK)
-        yield mech.turns(self, t, over=t.input_for(self.rack, -STROKE), steps=25)
+        yield mech.turns(self, t, over=t.input_for(self.rack, -STROKE), steps=25,
+                         also=[(self.worm, self.rack), (self.wheel, self.rack)])
 
 
 def test_the_probes_train_turns_over_its_150mm_stroke():
@@ -229,7 +299,17 @@ def test_the_probes_train_turns_over_its_150mm_stroke():
     assert checks["meshes(pinion, rack)"].status == "pass", checks["meshes(pinion, rack)"].message
     check = checks["turns(worm, wheel, pinion, rack)"]
     assert check.status == "pass", check.message
-    assert "25 steps, worm +0deg to worm +13751" in check.message  # 24 x 14324deg / 25
+    assert "25 steps, worm +0deg (rack +0mm) to worm +13751deg (rack -144mm)" in check.message  # 24 x 14324deg / 25
+
+
+def test_a_stroke_longer_than_its_rack_fails_where_it_runs_off():
+    """A 100mm rack, its contact from 25mm along: the pinion leaves it near 75mm of travel, not at the start."""
+    result = build(Stroke(travel=25 * mm, rack_length=100 * mm))
+    check = next(c for c in result.checks if c.name == "turns(worm, wheel, pinion, rack)")
+    assert check.status == "fail" and check.code == "gear-mesh-gap", check.message
+    assert "stroke.pinion and stroke.rack are" in check.message and "out of mesh" in check.message
+    travel = float(check.message.split("(rack ")[1].split("mm)")[0])
+    assert -90 < travel < -66, check.message  # the contact past 91mm along a 100mm rack
 
 
 def test_a_train_refuses_what_it_cannot_reach():
@@ -248,6 +328,33 @@ def test_turns_without_a_mesh_names_the_call():
         mech.turns(s.a, s.b)
     assert getattr(exc.value, "code", None) == "bad-check-args"
     assert "mech.turns(self.a, self.b, mesh)" in exc.value.message
+
+
+def test_turns_refuses_arguments_that_do_not_apply():
+    s = build(Spur()).built.part
+    train = mech.Train([(SPUR, s.a, s.b)])
+    for call, words in ((lambda: mech.turns(s.a, s.b, SPUR, crank=5 * deg), "crank"),
+                        (lambda: mech.turns(s.a, s.b, SPUR, also=[(s.a, s.b)]), "also"),
+                        (lambda: mech.turns(s, train, SPUR), "mesh"),
+                        (lambda: mech.turns(s, train, crank=5 * deg), "crank"),
+                        (lambda: mech.turns(s.a, s.b, SPUR, over=0 * deg), "turns over")):
+        with pytest.raises(Exception) as exc:
+            call()
+        assert getattr(exc.value, "code", None) == "bad-check-args" and words in exc.value.message, exc.value.message
+
+
+def test_a_train_sweeps_extra_pairs_it_is_given():
+    s = _slide()
+    sweep = mech.turns(s, s.train(), also=[(s.worm, s.rack)])
+    assert sweep.pairs == ((s.worm, s.wheel), (s.pinion, s.rack), (s.worm, s.rack))
+
+
+def test_poses_refuses_a_worm_driven_through_a_shaft():
+    s = _slide()
+    t = mech.Train([(SPUR, s.pinion, s.wheel), (DRIVE, s.worm, s.rack)], same_shaft=[(s.wheel, s.worm)])
+    with pytest.raises(GearError) as exc:
+        t.poses(0 * deg)
+    assert "make the worm the train's input" in exc.value.message
 
 
 def test_turns_of_a_planetary_needs_its_gears():

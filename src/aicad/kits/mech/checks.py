@@ -31,7 +31,12 @@ line), never rebuilt:
     yield mech.turns(self.a, self.b, mesh)            # a gear, rack or worm pair over one period of a
     train = mech.Train([(drive, self.worm, self.wheel), (rack, self.pinion, self.rack, -90 * deg)],
                        same_shaft=[(self.wheel, self.pinion, 6 * mm)])
-    yield mech.turns(self, train)                     # every link at once, over one period of the input"""
+    yield mech.turns(self, train)                     # every link at once, over its longest link's period
+
+A pair or a link farther apart at any step than in mesh (its flank gap +
+0.25·module, the tip clearance) fails `gear-mesh-gap`: a pinion run off its
+rack's end, a wheel placed off its worm. `over` may be negative (the other
+way); a train sweeps each link's two members, `also=[(x, y)]` more pairs."""
 import math
 
 from aicad.checks import PartDistance, RigidSweep, Spin, check_part, short_name
@@ -42,7 +47,7 @@ from aicad.errors import caller_source
 from aicad.kits.mech.mesh import Mesh, planar_motion
 from aicad.kits.mech.planetary import Planetary
 from aicad.kits.mech.spec import GearError
-from aicad.kits.mech.train import Train
+from aicad.kits.mech.train import Train, pair_relation
 from aicad.kits.mech.worm import WormPair
 
 MESH_TOL = 0.02 * mm  # meshes' default tolerance on the flank gap
@@ -68,7 +73,13 @@ PAIR_FIX = ("the pair binds as it turns: place b at the pair's pose for a's turn
             "pair.pose_wheel(worm_angle)), both built from the same specs")
 TRAIN_FIX = ("the train binds as it turns: place every member at train.poses(input)[member] (a worm "
              ".on(pair.worm_frame(), turn=...)), built from the pairs' specs")
+PAIR_APART = ("out of mesh: b has left a (placed apart, or a rack shorter than the travel): place b at the pair's "
+              "pose (mesh.pose_b(angle_a, at), pair.pose_wheel(worm_angle)), lengthen the rack, or sweep less (over=)")
+TRAIN_APART = ("out of mesh: a link's members have parted (placed apart, or a rack shorter than the travel): place "
+               "every member at train.poses(train.input_at(member, position)), lengthen the rack, or sweep less "
+               "(over=)")
 RACK_NORMAL = (0.0, 1.0, 0.0)  # a rack's pitch-line normal in its own frame: its slack's direction
+ENGAGED_PER_MODULE = 0.25  # the tip clearance c = 0.25·m: how much farther than its flank gap a pair in mesh may be
 
 
 def _bad(message: str, source: str | None) -> ModelError:
@@ -163,31 +174,34 @@ def _planetary_turns(assembly, gb, sun, planets, ring, crank, steps, over, name,
                       name=name if name is not None else f"turns({short_name(sun)}, {short_name(planets)}, {short_name(ring)})")
 
 
-def _relation(pair, source) -> tuple[str, float, float, Quantity]:
-    """How b follows a in `pair`: `(kind, factor, period deg of a, module)`: "turn" b's turn per degree of a's
-    (an external pair −z_a/z_b, a ring +z_a/z_b, a worm's wheel −h·z1/z2); "travel" a rack's mm per radian of
-    a's turn (its pitch radius). The period is one tooth of a (a rack's pitch too), a worm's whole lead."""
-    if isinstance(pair, WormPair):
-        h = 1.0 if pair.hand == "right" else -1.0
-        return "turn", -h * pair.starts / pair.wheel_teeth, 360.0, pair.module
-    if isinstance(pair, Mesh):
-        period = 360.0 / pair.a.teeth
-        if pair.rack:
-            return "travel", pair.travel_per_turn.value / (2 * math.pi), period, pair.a.module
-        sign = 1.0 if pair.internal else -1.0
-        return "turn", sign * pair.a.teeth / pair.b.teeth, period, pair.a.module
-    raise GearError(f"turns mesh takes a mech.Mesh (a gear or rack pair) or a mech.WormPair, got {value_text(pair)}",
-                    source=source)
-
-
 def _along(pair) -> tuple | None:
     """The slack's direction in b's own frame: a rack's pitch-line normal; else None (the line of centres)."""
     return RACK_NORMAL if isinstance(pair, Mesh) and pair.rack else None
 
 
-def _spin(kind: str, factor: float, d: float) -> Spin:
-    """The motion of a member whose `factor` is per degree (turn) or per radian (travel) of `d` degrees."""
-    return Spin(turn=factor * d) if kind == "turn" else Spin(shift=(factor * math.radians(d), 0.0, 0.0))
+def _engaged(pair) -> Quantity:
+    """The farthest a pair in mesh may be apart at any sample: its flank gap plus the tip clearance, 0.25·module.
+    In mesh the closest distance is the flank gap at every phase (involute action; 0.0925 to 0.094mm over the
+    probe's 150mm stroke, the gap 0.094mm); a pair farther apart than that by more than the clearance between a
+    tip and its mate's root has left its mate: placed apart, or a rack run off its end."""
+    module = pair_relation(pair)[3]
+    return pair.flank_gap + ENGAGED_PER_MODULE * module
+
+
+def _signed(value: float, fmt: str = "g") -> str:
+    return format(value + 0.0, "+" + fmt)  # + 0.0: no "-0"
+
+
+def _spin(kind: str, amount: Quantity) -> Spin:
+    """A member's motion as a `Spin`: a turn (deg) about its own z, or a travel (mm) along its own x."""
+    return Spin(turn=amount.value) if kind == "turn" else Spin(shift=(amount.value, 0.0, 0.0))
+
+
+def _label(lead, d: float, moves) -> str:
+    """`"pinion +3deg (rack +0.942mm)"`: the driving member's turn, and each rack's travel."""
+    travels = "".join(f" ({short_name(m)} {_signed(spin.shift[0], '.4g')}mm)" for m, kind, spin in moves
+                      if kind == "travel")
+    return f"{short_name(lead)} {_signed(d)}deg{travels}"
 
 
 def _steps(steps, source) -> int:
@@ -198,14 +212,16 @@ def _steps(steps, source) -> int:
 
 def _span(over, period: float, source) -> float:
     span = _angle(over if over is not None else period * deg, "turns over", source).value
-    if not (math.isfinite(span) and span > 0):
-        raise _bad(f"turns over: expected an angle above 0 like one tooth, got {value_text(over)}", source)
+    if not (math.isfinite(span) and span != 0):
+        raise _bad(f"turns over: expected an angle other than 0 like one tooth (negative: the other way), got "
+                   f"{value_text(over)}", source)
     return span
 
 
 def _pair_turns(a, b, mesh, steps, over, name, source) -> RigidSweep:
     """`turns(a, b, mesh)`: a turned from its built pose by k·over/steps (default one period), b by the pair's
-    relation, each in its own frame (`Spin`), never rebuilt; a touch is `gear-interference`."""
+    relation, each in its own frame (`Spin`), never rebuilt; a touch is `gear-interference`, a pair farther apart
+    than in mesh (`_engaged`) `gear-mesh-gap`."""
     if mesh is None:
         raise _bad("turns of a pair: give the pair's Mesh or WormPair, mech.turns(self.a, self.b, mesh)", source)
     a, b = check_part(a, "turns a", source), check_part(b, "turns b", source)
@@ -214,20 +230,35 @@ def _pair_turns(a, b, mesh, steps, over, name, source) -> RigidSweep:
             raise _bad(f"turns {what}: expected one gear, a child Part, got the pattern {unit.path}", source)
     if a is b:
         raise _bad(f"turns: a and b are both {a.path}; give the two members that mesh", source)
-    kind, factor, period, module = _relation(mesh, source)
+    kind, factor, period, module = pair_relation(mesh, source)
     steps, span = _steps(steps, source), _span(over, period, source)
     run = []
     for k in range(steps):
         d = k * span / steps
-        run.append((f"{short_name(a)} +{d:g}deg", ((a, Spin(turn=d)), (b, _spin(kind, factor, d)))))
+        spin = Spin(turn=factor * d) if kind == "turn" else Spin(shift=(factor * math.radians(d), 0.0, 0.0))
+        run.append((_label(a, d, ((b, kind, spin),)), ((a, Spin(turn=d)), (b, spin))))
     return RigidSweep(steps=tuple(run), pairs=((a, b),), slack=slack_for(module), slack_along=(_along(mesh),),
-                      code="gear-interference", fix=PAIR_FIX, source=source,
+                      engaged=(_engaged(mesh),), code="gear-interference", fix=PAIR_FIX, apart_code="gear-mesh-gap",
+                      apart_fix=PAIR_APART, source=source,
                       name=name if name is not None else f"turns({short_name(a)}, {short_name(b)})")
 
 
-def _train_turns(assembly, train, steps, over, name, source) -> RigidSweep:
-    """`turns(self, train)`: the input turned by k·over/steps (default the first link's period), every member
-    by its own motion (`Spin`), each link's pair checked."""
+def _also(also, assembly, source) -> tuple:
+    if also is None:
+        return ()
+    if not isinstance(also, (list, tuple)):
+        raise _bad(f"turns also: expected a list of pairs [(self.x, self.y)], got {value_text(also)}", source)
+    out = []
+    for item in also:
+        if not isinstance(item, tuple) or len(item) != 2:
+            raise _bad(f"turns also: each item is a pair (self.x, self.y), got {value_text(item)}", source)
+        out.append(tuple(check_part(m, "turns also", source) for m in item))
+    return tuple(out)
+
+
+def _train_turns(assembly, train, steps, over, also, name, source) -> RigidSweep:
+    """`turns(self, train)`: the input turned by k·over/steps (default `train.period`, the longest link's), every
+    member by its own motion (`Spin`), each link's two members checked (and the pairs `also`)."""
     if not isinstance(assembly, Part):
         raise _bad(f"turns assembly: expected the assembly whose checks() this is (self), got "
                    f"{value_text(assembly)}", source)
@@ -236,30 +267,48 @@ def _train_turns(assembly, train, steps, over, name, source) -> RigidSweep:
         if m.owner is not assembly:
             raise _bad(f"turns train: {m.path} is not a direct child of {assembly.path}: a train's members are "
                        f"the assembly's own children", source)
+    extra = _also(also, assembly, source)
     steps, span = _steps(steps, source), _span(over, train.period.value, source)
     run = []
     for k in range(steps):
         d = k * span / steps
-        run.append((f"{short_name(train.input)} +{d:g}deg",
-                    tuple((m, _spin(kind, factor, d)) for m, (kind, factor) in train.factors.items())))
-    pairs = tuple((link.a, link.b) for link in train.links)
-    slack = min(slack_for(m).value for m in train.modules) * mm
+        moves = tuple((m, train.kind(m), _spin(train.kind(m), train.motion(m, d * deg))) for m in train.members)
+        run.append((_label(train.input, d, moves), tuple((m, spin) for m, _, spin in moves)))
+    pairs = tuple((link.a, link.b) for link in train.links) + extra
+    slack = min(slack_for(pair_relation(link.pair)[3]).value for link in train.links) * mm
     along = tuple(_along(link.pair) for link in train.links)
-    return RigidSweep(steps=tuple(run), pairs=pairs, slack=slack, slack_along=along,
-                      code="gear-interference", fix=TRAIN_FIX, source=source,
+    engaged = tuple(_engaged(link.pair) for link in train.links)
+    return RigidSweep(steps=tuple(run), pairs=pairs, slack=slack, slack_along=along, engaged=engaged,
+                      code="gear-interference", fix=TRAIN_FIX, apart_code="gear-mesh-gap", apart_fix=TRAIN_APART,
+                      source=source,
                       name=name if name is not None else f"turns({', '.join(short_name(m) for m in train.members)})")
 
 
 def turns(first, second, mesh=None, *, sun=None, planets=None, ring=None, crank=None, steps=5, over=None,
-          name: str | None = None) -> RigidSweep:
+          also=None, name: str | None = None) -> RigidSweep:
     """The gears turn (spec §2.6, G2a §3.4), by rigid transforms of the evaluated solids, never a rebuild:
     `turns(self, gb, sun=, planets=, ring=)` a planetary (G1); `turns(a, b, mesh)` a pair (a `Mesh` of gears or
     a rack, a `WormPair`: a the worm) over one mesh period of a (a tooth; a rack's pitch; a worm's lead) at
-    `steps` samples; `turns(self, train)` a `Train`, every link at once. A touch is `gear-interference` at the
-    first step, naming it and the pair."""
+    `steps` samples; `turns(self, train)` a `Train`, every link at once over `train.period` (the longest link's),
+    `also=[(self.x, self.y)]` adding pairs to keep apart (a rack passing the worm). `over` may be negative: the
+    other way. A touch is `gear-interference` at the first step, naming it and the pair; a pair or link farther
+    apart than in mesh (its flank gap + 0.25·module) is `gear-mesh-gap`: out of mesh, a rack run off its end."""
     source = caller_source()
     if sun is not None or planets is not None or ring is not None or isinstance(second, Planetary):
+        for what, value in (("mesh", mesh), ("also", also)):
+            if value is not None:
+                raise _bad(f"turns of a planetary takes no {what}: mech.turns(self, gb, sun=self.sun, "
+                           f"planets=self.planets, ring=self.ring)", source)
         return _planetary_turns(first, second, sun, planets, ring, crank, steps, over, name, source)
     if isinstance(second, Train):
-        return _train_turns(first, second, steps, over, name, source)
+        if mesh is not None:
+            raise _bad("turns of a train takes no mesh: each link names its pair, mech.turns(self, train)", source)
+        if crank is not None:
+            raise _bad("turns of a train takes no crank: it sweeps from the members as placed; give over= for "
+                       "how far (train.input_for(member, change))", source)
+        return _train_turns(first, second, steps, over, also, name, source)
+    for what, value in (("crank", crank), ("also", also)):
+        if value is not None:
+            raise _bad(f"turns of a pair takes no {what}: it sweeps a from the pair as placed, over= for how far, "
+                       f"mech.turns(self.a, self.b, mesh)", source)
     return _pair_turns(first, second, mesh, steps, over, name, source)

@@ -85,8 +85,10 @@ self.b, mesh)` (a gear pair, a rack pair, a worm pair) and
 `mech.turns(self, train)`, `train = mech.Train([(drive, self.worm,
 self.wheel), (rack, self.pinion, self.rack, -90*deg)],
 same_shaft=[(self.wheel, self.pinion, 6*mm)])`: `train.ratio`,
-`train.motion(member, a)`, `train.input_for(member, m)`,
-`train.poses(a)`.
+`train.poses(train.input_at(self.rack, x))` (positions: the rack's origin
+at x), `train.motion(member, a)` and `train.input_for(member, change)`
+(changes, as `over=` takes). A pair that parts as it moves (a rack run off
+its end) fails `gear-mesh-gap`.
 
 `aicad help gears` (`gears_text()`, the MCP resource
 `aicad://reference/gears`) is the kit's reference; examples/gearbox the

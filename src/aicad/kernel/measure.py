@@ -1283,7 +1283,8 @@ class Sample:
     and where (world, the midpoint of the closest points). `slack` is True
     when the pair touches but a shift of the sweep's `slack` along the line
     of their origins (or the pair's `slack_along`) parts them
-    (`RigidSweep.slack`): not a clash."""
+    (`RigidSweep.slack`): not a clash. `limit` is the pair's `engaged`
+    bound (mm; None: none): a sample beyond it is apart."""
 
     label: str
     a: str
@@ -1291,6 +1292,11 @@ class Sample:
     distance: float
     location: tuple
     slack: bool = False
+    limit: float | None = None
+
+    @property
+    def apart(self) -> bool:
+        return self.limit is not None and self.distance > self.limit
 
 
 def _motion_trsf(node: Built, motion, unit: Built | None = None) -> gp_Trsf:
@@ -1361,6 +1367,8 @@ def sweep_samples(node: Built, decl: RigidSweep) -> list[Sample]:
             moves[unit.name] = _motion_trsf(node, motion, node.children[unit.name])
         for i, (a, b) in enumerate(groups):
             along = decl.slack_along[i] if i < len(decl.slack_along) else None
+            bound = decl.engaged[i] if i < len(decl.engaged) else None
+            limit = None if bound is None else bound.value
             for x, y in _pairs(a, b):
                 ux, uy = _unit(units, x), _unit(units, y)
                 tx, ty = moves.get(x.part.name), moves.get(y.part.name)
@@ -1368,21 +1376,29 @@ def sweep_samples(node: Built, decl: RigidSweep) -> list[Sample]:
                 value = 0.0 if value <= _EPS else value
                 slack = value <= decl.clear.value and _parted_by_slack(ux, uy, tx, ty, decl.slack.value,
                                                                        decl.clear.value, axis, along)
-                out.append(Sample(label, x.part.path, y.part.path, value, _midpoint(pairs), slack))
+                out.append(Sample(label, x.part.path, y.part.path, value, _midpoint(pairs), slack, limit))
     return out
 
 
 def _rigid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
     """The first step at which a pair touches or overlaps fails (located at
-    its closest points); else a pass at the closest pair of all."""
+    its closest points), or one at which a pair with an `engaged` bound is
+    farther apart than it (`apart_code`); else a pass at the closest pair
+    of all."""
     samples = sweep_samples(node, decl)
     expected = f"> {decl.clear} at every step"
     if decl.slack.value > 0:
         expected += f", or touching within a {decl.slack} shift"
-    clash = next((s for s in samples if s.distance <= decl.clear.value and not s.slack), None)
-    if clash is not None:
-        return _result(node, decl, FAIL, f"at {clash.label}, {clash.a} and {clash.b} touch or overlap: {decl.fix}",
-                       clash.distance * mm, expected, code=decl.code, location=clash.location)
+    if any(e is not None for e in decl.engaged):
+        expected += ", each meshing pair within its engaged bound"
+    bad = next((s for s in samples if (s.distance <= decl.clear.value and not s.slack) or s.apart), None)
+    if bad is not None and bad.apart:
+        return _result(node, decl, FAIL, f"at {bad.label}, {bad.a} and {bad.b} are {bad.distance * mm} apart, more "
+                       f"than the {bad.limit * mm} a meshing pair may be (its flank gap + 0.25 x module): "
+                       f"{decl.apart_fix}", bad.distance * mm, expected, code=decl.apart_code, location=bad.location)
+    if bad is not None:
+        return _result(node, decl, FAIL, f"at {bad.label}, {bad.a} and {bad.b} touch or overlap: {decl.fix}",
+                       bad.distance * mm, expected, code=decl.code, location=bad.location)
     near = min(samples, key=lambda s: s.distance)
     span = f"{len(decl.steps)} steps, {decl.steps[0][0]} to {decl.steps[-1][0]}"
     touching = sum(s.slack for s in samples)

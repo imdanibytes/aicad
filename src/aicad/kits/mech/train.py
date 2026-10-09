@@ -7,9 +7,13 @@ own placement, `turns(self, train)` proves the whole train turns.
                        same_shaft=[(self.wheel, self.pinion, 6 * mm)])
     train.ratio                         # the last member's motion per input turn: mm of rack per worm turn
     train.per_turn(self.rack, of=self.wheel)    # 113.1mm of rack per wheel turn
-    poses = train.poses(train.input_for(self.rack, self.travel))
+    poses = train.poses(train.input_at(self.rack, self.slide))   # the rack's origin at x = slide
     self.worm.on(self.worm_axis, turn=poses[self.worm].turn)
-    self.wheel.at(poses[self.wheel])"""
+    self.wheel.at(poses[self.wheel])
+
+Positions and changes: `poses(a)` and `input_at(member, position)` are where members are (a rack's origin along
+its travel, a gear's turn); `motion(member, a)` and `input_for(member, change)` are how far they move. At input 0
+the members are not at 0: the pairs' phases put them there (the probe's rack at 30.16mm)."""
 import math
 from dataclasses import dataclass
 
@@ -21,6 +25,24 @@ from aicad.errors import caller_source
 from aicad.kits.mech.mesh import Mesh
 from aicad.kits.mech.spec import GearError
 from aicad.kits.mech.worm import WormPair
+
+
+def pair_relation(pair, source=None) -> tuple[str, float, float, Quantity]:
+    """How b follows a in `pair`: `(kind, factor, period deg of a, module)`: "turn" b's turn per degree of a's
+    (an external pair −z_a/z_b, a ring +z_a/z_b, a worm's wheel −h·z1/z2); "travel" a rack's mm per radian of
+    a's turn (its pitch radius). The period is one tooth of a (a rack's pitch too), a worm's whole lead. The
+    module is a gear pair's, a worm's axial one."""
+    if isinstance(pair, WormPair):
+        h = 1.0 if pair.hand == "right" else -1.0
+        return "turn", -h * pair.starts / pair.wheel_teeth, 360.0, pair.module
+    if isinstance(pair, Mesh):
+        period = 360.0 / pair.a.teeth
+        if pair.rack:
+            return "travel", pair.travel_per_turn.value / (2 * math.pi), period, pair.a.module
+        sign = 1.0 if pair.internal else -1.0
+        return "turn", sign * pair.a.teeth / pair.b.teeth, period, pair.a.module
+    raise GearError(f"turns mesh takes a mech.Mesh (a gear or rack pair) or a mech.WormPair, got {value_text(pair)}",
+                    source=source)
 
 
 @dataclass(frozen=True, eq=False)
@@ -39,11 +61,12 @@ class Train:
     each link a pair (`Mesh` of gears or a rack, `WormPair`: a the worm) and its two child parts, b in direction
     `at` from a (default 0deg); each `same_shaft` item two members on one shaft, y `n` along it from x. The first
     link's a is the input. Refusals are `bad-gear`, at the line: a member no link reaches from the input, a rack
-    that drives a link, a member driven two ways that disagree."""
+    that drives a link, a member driven two ways that disagree.
+
+    `turns(self, train)` sweeps each link's two members against each other, not members of different links
+    (`turns(..., also=[(x, y)])` adds pairs)."""
 
     def __init__(self, links, same_shaft=()):
-        from aicad.kits.mech.checks import _relation  # checks imports this module
-
         source = caller_source()
         if not isinstance(links, (list, tuple)) or not links:
             raise GearError(f"Train takes a list of links (pair, a, b) or (pair, a, b, at), got {value_text(links)}",
@@ -74,50 +97,56 @@ class Train:
             x, y, *n = item
             shafts.append((x, y, require(n[0], "length", "Train same_shaft n", source) if n else 0 * mm))
         self.links, self.shafts, self.input = tuple(made), tuple(shafts), made[0].a
-        relations = [_relation(link.pair, source) for link in made]
+        relations = [pair_relation(link.pair, source) for link in made]
         self._relations = tuple(relations)
-        self.factors: dict = {self.input: ("turn", 1.0)}  # member -> (kind, motion per degree / radian of input)
-        self._period = relations[0][2]
-        self.modules = tuple(r[3] for r in relations)
+        self._factors: dict = {self.input: ("turn", 1.0)}  # member -> (kind, motion per degree / radian of input)
         for _ in range(len(made) + len(shafts)):
             for link, (rel, factor, _, _) in zip(made, relations):
-                if link.a in self.factors:
-                    kind, f = self.factors[link.a]
+                if link.a in self._factors:
+                    kind, f = self._factors[link.a]
                     if kind != "turn":
                         raise GearError(f"Train: {short_name(link.a)} is a rack, and a rack drives nothing: start a "
                                         f"link from a gear or a worm", source=source)
                     self._reach(link.b, (rel, f * factor), source)
             for x, y, _ in shafts:
-                if x in self.factors:
-                    self._reach(y, self.factors[x], source)
-                elif y in self.factors:
-                    self._reach(x, self.factors[y], source)
+                if x in self._factors:
+                    self._reach(y, self._factors[x], source)
+                elif y in self._factors:
+                    self._reach(x, self._factors[y], source)
         everyone = [m for link in made for m in (link.a, link.b)] + [m for x, y, _ in shafts for m in (x, y)]
         for m in everyone:
-            if m not in self.factors:
+            if m not in self._factors:
                 raise GearError(f"Train: {short_name(m)} is reached from no link of the input "
                                 f"{short_name(self.input)}: link it, or put it on a shaft with a member "
                                 f"(same_shaft=[(x, y)])", source=source)
         self.members = tuple(dict.fromkeys(everyone))
+        # the longest link period in input degrees: a link's own period over its a's turn per input degree
+        self._period = max(period / abs(self._factors[link.a][1]) for link, (_, _, period, _) in zip(made, relations))
 
     def _reach(self, member, factor, source) -> None:
-        old = self.factors.get(member)
+        old = self._factors.get(member)
         if old is not None and (old[0] != factor[0] or abs(old[1] - factor[1]) > 1e-12 * max(1.0, abs(old[1]))):
             raise GearError(f"Train: {short_name(member)} is driven two ways that disagree", source=source)
-        self.factors[member] = factor
+        self._factors[member] = factor
 
     def __repr__(self) -> str:
         return f"Train({', '.join(short_name(m) for m in self.members)})"
 
     def _factor(self, member, source):
-        if member not in self.factors:
+        if member not in self._factors:
             raise GearError(f"{short_name(member) if isinstance(member, Part) else value_text(member)} is not a "
                             f"member of {self!r}", source=source)
-        return self.factors[member]
+        return self._factors[member]
+
+    def kind(self, member) -> str:
+        """`"travel"` for a rack (its motion in mm along its own x), else `"turn"` (deg about its own z)."""
+        return self._factor(member, caller_source())[0]
 
     @property
     def period(self) -> Quantity:
-        """One mesh period of the input: a tooth of its first gear (a rack's pitch), a worm's lead (360deg)."""
+        """`turns(self, train)`'s default sweep, in input degrees: the longest link's mesh period (a tooth of its
+        a, a rack's pitch, a worm's lead) at the input. The probe's slide: a worm lead is 360deg, a pinion tooth on
+        the rack 15deg × 30 = 450deg: 450deg."""
         return self._period * deg
 
     def per_turn(self, member, of=None):
@@ -139,26 +168,56 @@ class Train:
         return self.per_turn(self.links[-1].b)
 
     def motion(self, member, input_angle) -> Quantity:
-        """`member`'s turn (deg) or travel (mm) when the input has turned `input_angle` from 0."""
+        """How far `member` moves, its turn (deg) or travel (mm), as the input turns `input_angle`: a change, not
+        a position (`poses` gives those)."""
         source = caller_source()
         a = require(input_angle, "angle", "Train.motion input_angle", source).value
         kind, f = self._factor(member, source)
         return f * a * deg if kind == "turn" else f * math.radians(a) * mm
 
-    def input_for(self, member, motion) -> Quantity:
-        """The input's turn at which `member` has turned (or travelled) `motion`."""
+    def input_for(self, member, change) -> Quantity:
+        """The input turn that moves `member` by `change` (a turn, or a rack's travel), from wherever it is: a
+        change, as `over=` takes (`turns(self, train, over=train.input_for(self.rack, 150*mm))`). For a position,
+        `input_at`."""
         source = caller_source()
         kind, f = self._factor(member, source)
-        value = require(motion, "angle" if kind == "turn" else "length", "Train.input_for motion", source).value
+        value = require(change, "angle" if kind == "turn" else "length", "Train.input_for change", source).value
         return (value / f if kind == "turn" else math.degrees(value / f)) * deg
+
+    def input_at(self, member, position) -> Quantity:
+        """The input turn that puts `member` at `position`, as `poses` reads it: a gear's or a worm's turn; a rack's
+        origin along its travel (its own x: the pose's u for a rack running along +x, at=-90deg). Input 0 is not
+        position 0: the pairs' phases place the members (the probe's rack starts 30.16mm along)."""
+        source = caller_source()
+        kind, f = self._factor(member, source)
+        value = require(position, "angle" if kind == "turn" else "length", "Train.input_at position", source).value
+        start = self._position(self.poses(0 * deg)[member], kind)
+        return (((value - start) / f) if kind == "turn" else math.degrees((value - start) / f)) * deg
+
+    @staticmethod
+    def _position(pose: Pose, kind: str) -> float:
+        if kind == "turn":
+            return pose.turn.value
+        t = math.radians(pose.turn.value)
+        return pose.u.value * math.cos(t) + pose.v.value * math.sin(t)
 
     def poses(self, input_angle) -> dict:
         """Every member's Pose at the input's turn `input_angle`: the input `Pose(0, 0, 0, input_angle)` (a worm's
         turn, for `.on(pair.worm_frame(), turn=...)`); each link's b where its pair puts it for a's turn (a gear
         or rack `pose_b(a's turn, at)` from a's position; a worm's wheel `pose_wheel(worm's turn, at)`, at the
         pair's layout origin); a same-shaft member at its partner's (u, v), n further along, the same turn. A
-        turn is whole, never reduced mod 360deg: a rack's place reads its pinion's whole turn."""
-        a0 = require(input_angle, "angle", "Train.poses input_angle", caller_source())
+        turn is whole, never reduced mod 360deg: a rack's place reads its pinion's whole turn.
+
+        The layout assumes the input at the assembly's origin, its axis along z (a worm: on its pair's
+        `worm_frame()`). A worm reached through a shaft has no Pose here (its axis lies across its partner's):
+        `bad-gear`, make the worm the input."""
+        source = caller_source()
+        a0 = require(input_angle, "angle", "Train.poses input_angle", source)
+        for link in self.links:
+            if isinstance(link.pair, WormPair) and link.a is not self.input:
+                raise GearError(f"Train.poses: the worm {short_name(link.a)} is driven through a shaft, and a worm's "
+                                f"place is its pair's worm_frame(), across its partner's axis, not a Pose: make the "
+                                f"worm the train's input (its first link's a)", source=source)
         out = {self.input: Pose(0 * mm, 0 * mm, 0 * mm, a0)}
         for _ in range(len(self.links) + len(self.shafts)):
             for link, (_, factor, _, _) in zip(self.links, self._relations):

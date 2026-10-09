@@ -257,15 +257,24 @@ class RigidSweep(Declaration):
     about 3µm; a misphased tooth overlaps by far more. 0mm forgives nothing.
     `slack_along` (G2a), one item per pair of `pairs` (missing: None),
     gives a pair's b a direction in its own frame to shift along instead
-    of that line: a rack's pitch-line normal (0, 1, 0)."""
+    of that line: a rack's pitch-line normal (0, 1, 0).
+
+    `engaged` (G2a), one item per pair (missing: None, no bound), is the
+    farthest apart that pair may be at any step: two gears that must stay in
+    mesh. A sample beyond it fails with `apart_code`, its message ending in
+    `apart_fix` (a pinion run off its rack's end, a wheel placed off its
+    worm): without it a sweep of parted gears would pass."""
 
     steps: tuple = ()
     pairs: tuple = ()
     clear: Quantity = 1e-6 * mm
     slack: Quantity = 0 * mm
     slack_along: tuple = ()
+    engaged: tuple = ()
     code: str = ""
     fix: str = ""
+    apart_code: str = ""
+    apart_fix: str = ""
 
     def default_name(self) -> str:
         return "sweep"

@@ -1097,6 +1097,7 @@ class _Unit:
         self.origin = gp_Pnt(*built.to_world((0.0, 0.0, 0.0)))
         self._classifiers = None  # one per solid as placed, loaded on first use (`holds`)
         self._prisms: dict = {}
+        self._box = None  # the faces' boxes' union, made on first use (`box_at`)
 
     def holds(self, points, trsf: gp_Trsf | None = None) -> bool:
         """Whether any of `points` (world) lies inside one of the unit's
@@ -1187,6 +1188,15 @@ class _Unit:
         if value > _EPS and (other.holds(points_x, theirs) or self.holds(points_y, mine)):
             value = 0.0
         return value, pairs
+
+    def box_at(self, trsf: gp_Trsf | None) -> Bnd_Box:
+        """The unit's box (its faces' boxes, which hold them), moved by `trsf` (None: as placed): the box of the
+        moved box, so it still holds the unit."""
+        if self._box is None:
+            self._box = Bnd_Box()
+            for _, box in self.faces:
+                self._box.Add(box)
+        return self._box if trsf is None else self._box.Transformed(trsf)
 
     def origin_at(self, trsf: gp_Trsf | None) -> gp_Pnt:
         """The unit's origin (its part's frame's), moved by `trsf`."""
@@ -1379,11 +1389,18 @@ def _parted_by_slack(ux: _Unit, uy: _Unit, tx: gp_Trsf | None, ty: gp_Trsf | Non
     return False
 
 
-def sweep_samples(node: Built, decl: RigidSweep) -> list[Sample]:
+SWEEP_MARGIN = 1.0  # mm: a pair whose moved boxes stay farther apart than this at every step is not measured
+
+
+def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None) -> list[Sample]:
     """Every pair's smallest distance at every step of `decl`, step by
     step: the evaluated solids moved rigidly (`TopoDS_Shape.Moved`), never
     rebuilt, each distance between only the faces near the other unit
-    (`_Unit.distance`)."""
+    (`_Unit.distance`). A pair with no `engaged` bound is not measured at a
+    step where its boxes, each moved by its unit's motion, are more than
+    `SWEEP_MARGIN` apart (it cannot touch there: G2a final fixes P6, the
+    after-probe's 24-pair stroke that ran out of time); a pair skipped so at
+    every step has its `(a, b)` paths in `skipped`."""
     if not decl.steps or not decl.pairs:
         raise ModelError(f"{decl.label} has no {'steps' if not decl.steps else 'pairs'} to sweep: a check that "
                          f"measures nothing proves nothing", path=node.part.path, code="bad-check-args",
@@ -1392,26 +1409,26 @@ def sweep_samples(node: Built, decl: RigidSweep) -> list[Sample]:
     units: dict[int, _Unit] = {}
     axis = _node_axis(node)
     out = []
-    for label, motions in decl.steps:
-        moves = {}
-        for unit, motion in motions:
-            if not isinstance(unit, Part) or unit.owner is not node.part or node.children.get(unit.name) is None:
-                raise EncapsulationError(f"{decl.label} moves {getattr(unit, 'path', unit)}, which is not a direct "
-                                         f"child of {node.part.path}", path=node.part.path, source=decl.source)
-            frame = unit
-            if isinstance(motion, Spin) and motion.carrier is not None:  # a carried part moves as its carrier
-                frame = motion.carrier
-                if (not isinstance(frame, Part) or frame.owner is not node.part
-                        or node.children.get(frame.name) is None):
-                    raise EncapsulationError(f"{decl.label} moves {unit.path} with {getattr(frame, 'path', frame)}, "
-                                             f"which is not a direct child of {node.part.path}",
-                                             path=node.part.path, source=decl.source)
-            moves[unit.name] = _motion_trsf(node, motion, node.children[frame.name])
+    steps = [(label, _step_moves(node, decl, motions)) for label, motions in decl.steps]
+    gaps = {}  # (id(x), id(y)) -> each step's distance between the pair's moved boxes (a pair with no bound)
+    for i, (a, b) in enumerate(groups):
+        if i < len(decl.engaged) and decl.engaged[i] is not None:
+            continue  # a meshing pair is measured at every step: its distance may be too far (apart)
+        for x, y in _pairs(a, b):
+            ux, uy = _unit(units, x), _unit(units, y)
+            gaps[(id(x), id(y))] = [ux.box_at(moves.get(x.part.name)).Distance(uy.box_at(moves.get(y.part.name)))
+                                    for _, moves in steps]
+            if skipped is not None and min(gaps[(id(x), id(y))]) > SWEEP_MARGIN:
+                skipped.append((x.part.path, y.part.path))
+    for k, (label, moves) in enumerate(steps):
         for i, (a, b) in enumerate(groups):
             along = decl.slack_along[i] if i < len(decl.slack_along) else None
             bound = decl.engaged[i] if i < len(decl.engaged) else None
             limit = None if bound is None else bound.value
             for x, y in _pairs(a, b):
+                gap = gaps.get((id(x), id(y)))
+                if gap is not None and gap[k] > SWEEP_MARGIN:
+                    continue  # its boxes this far apart: it cannot touch at this step
                 ux, uy = _unit(units, x), _unit(units, y)
                 tx, ty = moves.get(x.part.name), moves.get(y.part.name)
                 value, pairs = ux.distance(uy, tx, ty, axis)
@@ -1422,12 +1439,33 @@ def sweep_samples(node: Built, decl: RigidSweep) -> list[Sample]:
     return out
 
 
+def _step_moves(node: Built, decl: RigidSweep, motions) -> dict:
+    """One step's motions as world transforms, by unit name (`_motion_trsf`; a carried part's in its carrier's
+    frame)."""
+    moves = {}
+    for unit, motion in motions:
+        if not isinstance(unit, Part) or unit.owner is not node.part or node.children.get(unit.name) is None:
+            raise EncapsulationError(f"{decl.label} moves {getattr(unit, 'path', unit)}, which is not a direct "
+                                     f"child of {node.part.path}", path=node.part.path, source=decl.source)
+        frame = unit
+        if isinstance(motion, Spin) and motion.carrier is not None:  # a carried part moves as its carrier
+            frame = motion.carrier
+            if (not isinstance(frame, Part) or frame.owner is not node.part
+                    or node.children.get(frame.name) is None):
+                raise EncapsulationError(f"{decl.label} moves {unit.path} with {getattr(frame, 'path', frame)}, "
+                                         f"which is not a direct child of {node.part.path}",
+                                         path=node.part.path, source=decl.source)
+        moves[unit.name] = _motion_trsf(node, motion, node.children[frame.name])
+    return moves
+
+
 def _rigid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
     """The first step at which a pair touches or overlaps fails (located at
     its closest points), or one at which a pair with an `engaged` bound is
     farther apart than it (`apart_code`); else a pass at the closest pair
     of all."""
-    samples = sweep_samples(node, decl)
+    skipped: list = []
+    samples = sweep_samples(node, decl, skipped)
     expected = f"> {decl.clear} at every step"
     if decl.slack.value > 0:
         expected += f", or touching within a {decl.slack} shift"
@@ -1441,8 +1479,13 @@ def _rigid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
     if bad is not None:
         return _result(node, decl, FAIL, f"at {bad.label}, {bad.a} and {bad.b} touch or overlap: {decl.fix}",
                        bad.distance * mm, expected, code=decl.code, location=bad.location)
+    if not samples:  # every pair skipped: farther apart than the margin throughout
+        return _result(node, decl, PASS, f"clear at {len(decl.steps)} steps: all {len(skipped)} pairs stay more than "
+                       f"{SWEEP_MARGIN:g}mm apart (their moved boxes), so none was measured", None, expected)
     near = min(samples, key=lambda s: s.distance)
     span = f"{len(decl.steps)} steps, {decl.steps[0][0]} to {decl.steps[-1][0]}"
+    far = (f"; {len(skipped)} of {len({(s.a, s.b) for s in samples}) + len(skipped)} pairs skipped, their moved "
+           f"boxes more than {SWEEP_MARGIN:g}mm apart at every step" if skipped else "")
     touching = sum(s.slack for s in samples)
     if touching:
         message = (f"touching within the {decl.slack} slack at {span}: {touching} of {len(samples)} pair samples "
@@ -1450,7 +1493,7 @@ def _rigid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
                    f"{near.b} at {near.label}")
     else:
         message = f"clear at {span}; closest {near.a} and {near.b}, {near.distance * mm} at {near.label}"
-    return _result(node, decl, PASS, message, near.distance * mm, expected, location=near.location)
+    return _result(node, decl, PASS, message + far, near.distance * mm, expected, location=near.location)
 
 
 # --- check ----------------------------------------------------------------------------------

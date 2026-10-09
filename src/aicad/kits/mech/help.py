@@ -159,7 +159,8 @@ _LINES = (
     "change from where it is); a given over is sampled at both ends, steps + 1 samples, about one per 5mm of "
     "rack, so a rack too short fails gear-mesh-gap where it runs out",
     "    also= pairs keep a moving part off another (a rack passing the worm, the carried carriage passing a fixed "
-    "rail); a pair with neither part moving is refused, naming carried=",
+    "rail); a pair with neither part moving is refused, naming carried=; a pair is measured only at the steps where "
+    "its moved boxes come within 1mm, so list them freely (the pass counts the pairs never that near)",
     "  a touch is gear-interference naming the step and the pair; a pair farther apart than in mesh (its flank gap "
     "+ 0.25·module) is gear-mesh-gap: out of mesh, a rack run off its end",
     "",

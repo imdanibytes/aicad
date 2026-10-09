@@ -548,3 +548,38 @@ def test_a_train_refuses_a_link_the_wrong_way_round(slide):
         with pytest.raises(GearError) as exc:
             mech.Train(links, same_shaft=[(s.wheel, s.pinion, 6 * mm)])
         assert words in exc.value.message, exc.value.message
+
+
+# --- G2a final fixes P6: a pair whose moved boxes never come near is not measured (the after-probe's stuck point 15)
+
+
+class FarStop(Carried):
+    """The carried slide, its carriage swept to 0.5mm from the stop, and a second stop 200mm past the first: the
+    carriage never comes within 1mm of it."""
+
+    stroke: Length = 3 * mm
+    gap: Length = 3.5 * mm
+
+    def build(self):
+        super().build()
+        rack = self.train().poses(self.train().input_at(self.rack, self.travel - self.rack_length / 2))[self.rack]
+        self.far = Stop().at(rack.u + 270 * mm, rack.v - 14.5 * mm, rack.n)
+
+    def checks(self):
+        t = self.train()
+        yield mech.turns(self, t, over=t.input_for(self.rack, self.stroke), steps=4,
+                         also=[(self.carriage, self.stop), (self.carriage, self.far)])
+
+
+def test_turns_skips_a_pair_whose_boxes_never_come_near_and_says_so():
+    result = build(FarStop())
+    check = next(c for c in result.checks if c.name.startswith("turns("))
+    assert check.status == "pass", check.message
+    assert check.message.endswith("; 1 of 4 pairs skipped, their moved boxes more than 1mm apart at every step"), \
+        check.message
+    node = result.built
+    skipped: list = []
+    samples = sweep_samples(node, next(d for d in node.part.checks() if isinstance(d, RigidSweep)), skipped)
+    assert skipped == [("far_stop.carriage", "far_stop.far")]
+    assert {(s.a, s.b) for s in samples} == {("far_stop.worm", "far_stop.wheel"), ("far_stop.pinion", "far_stop.rack"),
+                                              ("far_stop.carriage", "far_stop.stop")}  # the near stop is measured

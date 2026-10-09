@@ -282,3 +282,9 @@ def test_the_rack_snippet_builds_at_pose_b(tmp_path):
     result = _project(tmp_path, RACK_WORKED)
     assert result.ok and all(c.passed for c in result.checks), str(result)
     assert RACK.pose_b(angle_a=-217 * deg, at=-90 * deg).u.value == pytest.approx(-39.9, abs=0.05)
+
+
+def test_help_gears_names_a_racks_back_holes():
+    """G2a final fixes P4: Rack(..., back_holes=) is in help gears."""
+    text = mech.gears_text()
+    assert 'back_holes=(hole.pilot(M3, kind="forming"), [20*mm, 60*mm])' in text and "less min_wall" in text

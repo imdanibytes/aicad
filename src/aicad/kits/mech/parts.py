@@ -27,10 +27,11 @@ from dataclasses import replace
 
 from aicad.checks import Check
 from aicad.core.datums import Datum
-from aicad.core.features import Extrude, HelicalSweep, Loft
+from aicad.core.features import Extrude, HelicalSweep, Holes, Loft
 from aicad.core.part import Assembly, Part
 from aicad.core.sketch import Sketch
 from aicad.core.units import Length, Quantity, deg, mm, require, value_text
+from aicad.core.xyz import xyz
 from aicad.errors import caller_source
 from aicad.kits.mech.rack import RackSpec
 from aicad.kits.mech.spec import GearError, GearSpec, check_of
@@ -323,7 +324,9 @@ class WormWheel(Part):
 
 
 class RackPiece(Part):
-    """One printable piece of a `Rack`, from x = `start` to `end` in the rack's frame (the rack places it)."""
+    """One printable piece of a `Rack`, from x = `start` to `end` in the rack's frame (the rack places it), with
+    its share of the rack's `back_holes`: `holes` `(hole, (x, ...), depth)` (mm), drilled into its back face
+    (`bar.side["back"]`) at mid-width, `back_holes` the feature."""
 
     spec: RackSpec = RackSpec(1.5 * mm)
     start: Length = 0 * mm
@@ -331,12 +334,76 @@ class RackPiece(Part):
     height: Length = 10 * mm
     width: Length = 8 * mm
 
+    def __init__(self, holes=None, **params):
+        super().__init__(**params)
+        self.holes = holes
+
     def build(self):
         section = self.spec.sketch(self.start, self.end, self.height)
         if self.spec.helix_angle.value:
             self.bar = Loft([section, section.at(self.spec.shear(self.width) * mm, 0 * mm, self.width)], ruled=True)
         else:
             self.bar = Extrude(section, self.width)
+        if self.holes is not None:
+            spec, xs, depth = self.holes
+            self.back_holes = Holes(spec, depth * mm, at=[xyz(x=x * mm, z=self.width / 2) for x in xs]).through(
+                self.bar.side["back"])
+
+
+BACK_HOLES = ("back_holes is (a hole spec or a diameter, [x positions along the rack]) or (..., depth), like "
+              "back_holes=(hole.pilot(M3, kind='forming'), [20*mm, 60*mm])")
+
+
+def _back_holes(value, rack: "Rack", source) -> tuple | None:
+    """`back_holes` as `(hole, (x, ...), depth)` (mm), each x on one piece, else `bad-gear` at the user's line: a
+    hole off the rack's end, across a joint between pieces, or deeper than the bar under the tooth roots keeps
+    `min_wall` (its depth is the spec's own, else that limit)."""
+    from aicad.hole.spec import HoleSpec  # aicad.hole imports the catalog
+
+    if value is None:
+        return None
+    if (not isinstance(value, (tuple, list)) or len(value) not in (2, 3)
+            or not isinstance(value[1], (tuple, list)) or not value[1]):
+        shown = (f"({', '.join(str(v) if isinstance(v, HoleSpec) else value_text(v) for v in value)})"
+                 if isinstance(value, (tuple, list)) else value_text(value))
+        raise GearError(f"{BACK_HOLES}, got {shown}", source=source)
+    hole, xs, *rest = value
+    if isinstance(hole, HoleSpec):
+        r = max(seg.d.value for seg in hole.segments) / 2
+        own, seat = hole.depth, hole.seat_length.value
+    elif isinstance(hole, Quantity) and hole.dim == "length" and hole.value > 0:
+        r, own, seat = hole.value / 2, None, 0.0
+    else:
+        raise GearError(f"{BACK_HOLES}, got {value_text(hole)} for the hole", source=source)
+    spec, length = rack.spec, rack.length.value
+    bar = rack.height.value - (spec.addendum + spec.dedendum) * spec.module.value
+    wall = active_profile().min_wall.value
+    limit = bar - wall
+    if rest:
+        depth = require(rest[0], "length", "Rack back_holes depth", source).value
+    else:
+        depth = own.value if own is not None else limit
+    name = str(hole) if isinstance(hole, HoleSpec) else f"a {hole} hole"
+    if not depth <= limit + 1e-9:
+        raise GearError(f"back_holes: {name} {depth:g}mm deep would cut into the tooth roots: give a depth at most "
+                        f"{limit:.2f}mm (the {bar:g}mm of bar under the tooth roots less min_wall {wall:g}mm), "
+                        f"back_holes=(hole, xs, depth), or a taller rack", source=source)
+    if not depth > seat + 1e-9:
+        raise GearError(f"back_holes: {name} is {depth:g}mm deep, no deeper than its seat ({seat:g}mm): a taller "
+                        f"rack, or a hole with a shallower seat", source=source)
+    pieces = spec.cuts(length, rack.segments, source=source)
+    out = []
+    for x in xs:
+        x = require(x, "length", "Rack back_holes x", source).value
+        if not (r - 1e-9 <= x <= length - r + 1e-9):
+            raise GearError(f"back_holes x {x:g}mm: {name} (radius {r:g}mm) runs off the rack's end: give x from "
+                            f"{r:g}mm to {length - r:g}mm", source=source)
+        for i, (_, x1) in enumerate(pieces[:-1]):
+            if x - r < x1 < x + r:
+                raise GearError(f"back_holes x {x:g}mm: {name} crosses the joint between piece_{i} and "
+                                f"piece_{i + 1} at {x1:.4g}mm: move it at least {r:g}mm off the joint", source=source)
+        out.append(x)
+    return hole, tuple(out), depth
 
 
 class Rack(Assembly):
@@ -352,6 +419,13 @@ class Rack(Assembly):
     teeth (y = h_a·m_n − height; u +x, v +z, n −y outward): `joint(self.rack.back, self.carriage.mount)` puts a
     carriage on it. Printed lying on its side (its face width along z, as modelled).
 
+    `back_holes=(hole, [x, ...])` (G2a final fixes P4) drills mounting holes into the back face at mid-width, at each
+    x along the rack, on the piece that holds it: `hole` a hole spec (`hole.pilot(M3, kind="forming")`,
+    `hole.insert(...)`, `hole.clearance(...)`) or a diameter; `(hole, [x, ...], depth)` sets the depth, else the
+    spec's own, else as deep as allowed: the bar under the tooth roots less the profile's `min_wall`. A hole deeper
+    than that, off the rack's end, or across a joint between pieces is `bad-gear` at the constructing line. The
+    holes are each piece's `back_holes` feature, with a spec's own checks.
+
     Its checks: the spec's (the top land; on FDM the module), and on FDM `fits the bed`, the longest piece as cut
     against `[fdm] build_volume`, a passing check with the warning note `rack-longer-than-bed` naming the fewest
     segments whose pieces all fit."""
@@ -361,7 +435,7 @@ class Rack(Assembly):
     height: Length = 10 * mm
     width: Length = 8 * mm
 
-    def __init__(self, spec=None, length=None, height=None, width=None, segments=1, **params):
+    def __init__(self, spec=None, length=None, height=None, width=None, segments=1, back_holes=None, **params):
         source = caller_source()
         if isinstance(spec, GearSpec):
             spec = RackSpec.of(spec)
@@ -383,6 +457,7 @@ class Rack(Assembly):
                 raise GearError(f"a rack's {name} must be more than 0mm, got {value}", source=source)
         self.spec.cuts(self.length.value, segments, source=source)  # a sliver or a bad count: at the user's line
         self.segments = segments
+        self.back_holes = _back_holes(back_holes, self, source)
 
     def params(self) -> dict:
         """The declared params and `segments` (the tree shows it; a copy, `Rack(**rack.params())`, keeps it)."""
@@ -390,8 +465,13 @@ class Rack(Assembly):
 
     def build(self):
         for i, (x0, x1) in enumerate(self.spec.cuts(self.length.value, self.segments)):
+            holes = None
+            if self.back_holes is not None:
+                hole, xs, depth = self.back_holes
+                mine = tuple(x for x in xs if x0 <= x <= x1)  # each on one piece: none crosses a joint
+                holes = (hole, mine, depth) if mine else None
             self.add(f"piece_{i}", RackPiece(spec=self.spec, start=x0 * mm, end=x1 * mm, height=self.height,
-                                              width=self.width))
+                                              width=self.width, holes=holes))
         self.pitch_line = Datum.frame(normal="+y", turn=180 * deg)  # u +x (the travel), v -z, n +y
         self.port("pitch", self.pitch_line)
         back = self.spec.addendum * self.spec.module - self.height

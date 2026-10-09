@@ -5,9 +5,9 @@ import math
 
 import pytest
 
-from aicad import Assembly, Extrude, Part, Sketch, build, deg, joint, mm, no_interference
+from aicad import M3, Assembly, Extrude, Part, Sketch, build, deg, hole, joint, mm, no_interference
 from aicad.kernel.evaluate import evaluate
-from aicad.kernel.faces import is_valid, solids_of, volume
+from aicad.kernel.faces import bounds, is_valid, solids_of, volume
 from aicad.kits import mech
 from aicad.kits.mech import GearError
 from aicad.profile import Profile, using
@@ -297,3 +297,55 @@ def test_the_tree_shows_segments():
     result = build(mech.Rack(PINION, 200 * mm, 10 * mm, segments=2))
     assert result.tree["params"]["segments"] == 2
     assert {p["name"] for p in result.tree["ports"]} == {"pitch", "back"}
+
+
+# --- G2a final fixes P4: mounting holes in a rack's back (the after-probe's stuck point 10) ------------------------
+
+PILOT = hole.pilot(M3, kind="forming")
+BAR = 10 - (1 + 1.25) * 1.5  # a 10mm rack's bar under its tooth roots, m1.5: 6.625mm
+
+
+class Drilled(Assembly):
+    """A 120mm rack in two pieces (cut at 61.26mm, a space centre) with an M3 pilot pair at x = 40 and 80mm: one hole
+    in each piece, across the joint."""
+
+    def build(self):
+        self.rack = mech.Rack(PINION, 120 * mm, 10 * mm, segments=2, back_holes=(PILOT, [40 * mm, 80 * mm]))
+
+
+def test_back_holes_drill_each_piece_that_covers_them_and_stop_above_the_roots():
+    profile = Profile(process="fdm")
+    with using(profile):
+        result = build(Drilled(), profile)
+    assert result.ok, str(result)
+    rack = result.built.children["rack"]
+    limit = BAR - profile.min_wall.value  # the bar keeps min_wall over the roots
+    for piece, x in (("piece_0", 40.0), ("piece_1", 80.0)):
+        built = rack.children[piece]
+        walls = [bounds(k.face) for k in built.faces(built.part.back_holes.wall)]
+        assert walls, piece
+        x0, y0, _, x1, y1, _ = (min(b[i] for b in walls) if i < 3 else max(b[i] for b in walls) for i in range(6))
+        assert (x0 + x1) / 2 == pytest.approx(x, abs=1e-6) and x1 - x0 == pytest.approx(0.8 * 3, abs=1e-3)
+        assert y0 == pytest.approx(1.5 - 10, abs=1e-6)  # from the back face
+        assert y1 == pytest.approx(1.5 - 10 + limit, abs=1e-6) and y1 <= -1.875 - profile.min_wall.value + 1e-6
+    walls = [c for c in result.checks if c.name.endswith("pilot wall")]
+    assert len(walls) == 2 and all(c.status == "pass" for c in walls), [c.message for c in walls]
+
+
+def test_back_holes_are_refused_at_the_line_where_they_cannot_go():
+    limit = BAR - Profile().min_wall.value
+    for kwargs, words in (
+            (dict(back_holes=(PILOT, [40 * mm], 6 * mm)),
+             f"at most {limit:.2f}mm (the {BAR:g}mm of bar under the tooth roots less min_wall"),
+            (dict(back_holes=(PILOT, [61.26 * mm]), segments=2), "crosses the joint between piece_0 and piece_1"),
+            (dict(back_holes=(PILOT, [0.5 * mm])), "runs off the rack's end"),
+            (dict(back_holes=(PILOT, 40 * mm)), "back_holes is (a hole spec or a diameter, [x positions along the rack])"),
+            (dict(back_holes=("M3", [40 * mm])), "back_holes is (a hole spec or a diameter, [x positions along the rack])")):
+        with pytest.raises(GearError) as exc:
+            mech.Rack(PINION, 120 * mm, 10 * mm, **kwargs)
+        assert words in exc.value.message, exc.value.message
+        assert exc.value.source.endswith(f"test_rack.py:{_RACK_LINE}"), exc.value.source
+
+
+_RACK_LINE = next(i for i, line in enumerate(open(__file__, encoding="utf-8"), 1)
+                  if "mech.Rack(PINION, 120 * mm, 10 * mm, **kwargs)" in line)

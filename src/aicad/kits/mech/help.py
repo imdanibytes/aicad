@@ -111,6 +111,10 @@ _LINES = (
     "  a helical rack takes the hand opposite its pinion's, as an external pair does: RackSpec.of(pinion) gives it",
     "  mech.Rack(..., segments=2): pieces cut at tooth spaces, teeth in phase; on FDM a rack longer than the bed "
     "notes rack-longer-than-bed, naming the fewest segments that fit",
+    "  mech.Rack(..., back_holes=(hole.pilot(M3, kind=\"forming\"), [20*mm, 60*mm])): mounting holes in the back "
+    "face at mid-width, each on the piece that holds it (a spec, so hole.insert(...) works too, or a diameter); as "
+    "deep as the bar under the roots allows less min_wall ((hole, xs, depth) sets it); deeper, off the end or across "
+    "a joint is refused",
     "",
     "Trains: one input, every member's motion and pose (G2a)",
     "  train = mech.Train([(DRIVE, self.worm, self.wheel), (RACK, self.pinion, self.rack, -90*deg)], "

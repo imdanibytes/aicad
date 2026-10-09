@@ -156,11 +156,11 @@ class RackSpec:
         return out
 
     def sketch(self, x0, x1, height) -> Sketch:
-        """`outline` as a `Sketch.path` (lengths in mm)."""
+        """`outline` as a `Sketch.path` (lengths in mm), its first edge, the back face, keyed `back`."""
         (u0, v0), *rest = self.outline(*(v.value if isinstance(v, Quantity) else float(v) for v in (x0, x1, height)))
         path = Sketch.path(start=(u0 * mm, v0 * mm))
-        for u, v in rest:
-            path = path.line_to((u * mm, v * mm))
+        for i, (u, v) in enumerate(rest):
+            path = path.line_to((u * mm, v * mm), key="back" if i == 0 else None)  # the back face (G2a final P4)
         return path.close()
 
     def cuts(self, length: float, segments: int, *, source: str | None = None) -> list[tuple[float, float]]:

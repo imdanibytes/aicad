@@ -8,12 +8,13 @@ from OCP.BRepAdaptor import BRepAdaptor_Surface
 
 from aicad import Extrude, HelicalSweep, Sketch, build, deg, mm
 from aicad.core.graph import ModelError
+from aicad.errors import AicadError
 from aicad.kernel import helix
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import faces_of, is_valid, solids_of, volume, volume_props
 from aicad.kernel.explain import bounds
-from tests.helix.parts import (C, CORE_R, H, P, R, R_MINOR, Coil, Grooved, LeftThreaded, Threaded, TwoStart,
-                               m10_tooth)
+from tests.helix.parts import (C, CB_DEPTH, CB_R, CORE_R, H, P, R, R_MINOR, Coil, Counterbored, Grooved, LeftThreaded,
+                               Stepped, Threaded, TwoStart, m10_tooth)
 from tests.kernel.invariants import assert_all_faces_tagged
 
 
@@ -85,11 +86,12 @@ def _segment(p, a, b) -> float:
 
 
 def test_every_seam_phase_gives_the_same_solid():
-    """Spec §7.2, OCCT-043's case: an M10x30 thread through a cylinder, the tooth turned 15deg at a time against the
-    core's seam: 24 phases, one valid solid of one volume each (about 1.3s a phase: the milestone's one long test)."""
+    """Spec §7.2, OCCT-043's case: an M10x30 thread through a cylinder, the tooth turned against the core's seam: 8
+    phases 45deg apart (the bolt into its head below runs 24, crossing a shoulder too), one valid solid of one
+    volume each (about 2.4s a phase)."""
     volumes = []
-    for k in range(24):
-        shape = evaluate(Threaded(length=30 * mm, phase=k * 15 * deg)).body.shape
+    for k in range(8):
+        shape = evaluate(Threaded(length=30 * mm, phase=k * 45 * deg)).body.shape
         assert is_valid(shape) and len(solids_of(shape)) == 1, k
         volumes.append(volume_props(shape, exact=True).Mass())  # the default accuracy's reading varies by 5e-6
     assert max(volumes) - min(volumes) <= 1e-6 * volumes[0]
@@ -136,23 +138,63 @@ def test_a_cut_grooves_a_nut_inside_its_faces():
 
 def test_a_coil_is_a_first_feature():
     shape = evaluate(Coil()).body.shape
-    assert is_valid(shape) and volume(shape) == pytest.approx(math.pi * 0.25 * 5 * 2 * math.pi * (12 - 1.02) / 3,
-                                                               rel=1e-3)
+    assert is_valid(shape) and volume(shape) == pytest.approx(math.pi * 0.25 * 5 * 2 * math.pi * (12 - 1) / 3,
+                                                               rel=1e-3)  # no body: no margin
+
+
+def _tagged_once(built, sweep, ends: int = 2) -> None:
+    """Every face tagged, the sweep's `ends` (its first and last caps; none between its turns, which are sewn into
+    one solid) and its flanks, one or more a turn."""
+    assert_all_faces_tagged(built.body)
+    assert len(built.faces(sweep.ends)) == ends and len(built.faces(sweep.flank)) > 4
 
 
 def test_a_forced_failure_retries_per_turn(monkeypatch):
+    """Swept whole first (`WHOLE_FIRST`), a guard failure rebuilds the tool one solid per turn."""
+    monkeypatch.setattr(helix, "WHOLE_FIRST", True)
     real, calls = helix._combine, []
 
     def sabotage(body, tool, feature, cut, expected, vt):
-        calls.append(len(solids_of(tool.shape)))
+        calls.append(len(faces_of(tool.shape)))
         if len(calls) == 1:
             return body, vt * 0.5  # as OCCT-043 does: the boolean left the body as it was
         return real(body, tool, feature, cut, expected, vt)
 
     monkeypatch.setattr(helix, "_combine", sabotage)
-    built = evaluate(Threaded())
-    assert len(calls) == 2 and calls[0] == 1 and calls[1] > 1  # the retry's tool is one solid per turn
+    p = Threaded()
+    built = evaluate(p)
+    assert len(calls) == 2 and calls[0] == 6 and calls[1] > 40  # the retry's tool: 4 flanks a turn, 10 turns
     assert is_valid(built.body.shape)
+    _tagged_once(built, p.thread)
+
+
+def test_the_kernels_own_failure_is_retried_per_turn(monkeypatch):
+    """No sabotage: the counterbored nut's groove swept whole meets OCCT-043 at the counterbore's floor (at 15deg the
+    boolean reads as cutting nothing: both readings 0, `no-effect`; at 0deg an invalid solid), and the per-turn
+    retry builds the default's solid."""
+    expected = volume_props(evaluate(Counterbored(phase=15 * deg)).body.shape, exact=True).Mass()
+    monkeypatch.setattr(helix, "WHOLE_FIRST", True)
+    real, outcomes = helix._check, []
+
+    def check(*args):
+        try:
+            real(*args)
+        except Exception as err:
+            outcomes.append(getattr(err, "code", type(err).__name__))
+            raise
+        outcomes.append("pass")
+
+    monkeypatch.setattr(helix, "_check", check)
+    p = Counterbored(phase=15 * deg)
+    built = evaluate(p)
+    assert outcomes == ["no-effect", "pass"]
+    assert volume_props(built.body.shape, exact=True).Mass() == pytest.approx(expected, rel=1e-9)
+    _tagged_once(built, p.groove)
+
+
+def test_the_per_turn_tool_is_tagged_once():
+    p = Stepped()
+    _tagged_once(evaluate(p), p.thread, ends=1)  # its last cap lies inside the head
 
 
 def test_a_failure_after_the_retry_is_feature_failed_naming_the_guard(monkeypatch):
@@ -160,6 +202,7 @@ def test_a_failure_after_the_retry_is_feature_failed_naming_the_guard(monkeypatc
     result = build(Threaded())
     [error] = [d for d in result.diagnostics if d.level == "error"]
     assert error.code == "feature-failed" and "volume guard" in error.message and "per turn" in error.message
+    assert "the body changed by 0mm3, the tooth's material is" in error.message  # both readings
     assert error.source is not None and error.source.endswith("parts.py:" + str(_line("self.thread = HelicalSweep")))
 
 
@@ -183,3 +226,64 @@ def test_the_refusals_are_bad_feature_args(make, words):
     with pytest.raises(ModelError) as exc:
         make()
     assert exc.value.code == "bad-feature-args" and words in exc.value.message, exc.value.message
+
+
+def _moment(r_min: float, shift: float) -> float:
+    """The first moment about the axis (area x centroid radius) of the tooth moved `shift`, its part at u >= r_min."""
+    area, rc = _beyond(r_min, shift)
+    return area * rc
+
+
+def _phases(make, oracle: float) -> tuple[int, list[float]]:
+    """Each of 24 phases (15deg apart) is either a valid solid whose volume is `oracle` within 0.5% or a clean
+    feature-failed naming the guard: never a wrong solid. All the solids agree within 1e-6 (exact volumes)."""
+    volumes, refused = [], 0
+    for k in range(24):
+        try:
+            shape = evaluate(make(k * 15 * deg)).body.shape
+        except AicadError as err:
+            assert err.code == "feature-failed" and "volume guard" in err.message, (k, err.code, err.message)
+            refused += 1
+            continue
+        assert is_valid(shape) and len(solids_of(shape)) == 1, k
+        volumes.append(volume_props(shape, exact=True).Mass())
+        assert volumes[-1] == pytest.approx(oracle, rel=0.005), (k, volumes[-1], oracle)
+    assert max(volumes) - min(volumes) <= 1e-6 * volumes[0], (min(volumes), max(volumes))
+    return refused, volumes
+
+
+def test_a_bolt_threaded_into_its_head_is_right_or_refused_at_every_phase():
+    """The tooth crosses the shoulder (z = 30) inside the material, where the clip cannot keep it off a face: the
+    review's case, OCCT-043 at 7 of 24 phases swept whole. By symmetry of the tooth about v = 0, the part below a
+    plane z = Z adds the tooth's moment x 2pi(Z - s0)/P, s0 the centre's first offset (0.01mm + its half-foot)."""
+    half_foot = _half(R_MINOR - 0.05)
+    added = _moment(CORE_R, -C) * 2 * math.pi * (30 - 0.01 - half_foot) / P
+    oracle = math.pi * CORE_R ** 2 * 30 + math.pi * 49 * 5 + added
+    refused, _ = _phases(lambda turn: Stepped(phase=turn), oracle)
+    assert refused == 0
+
+
+def test_a_counterbored_nut_is_right_or_refused_at_every_phase():
+    """The groove crosses the counterbore's floor (2mm below the top) inside the material: the review's case, no
+    effect at 6 of 24 phases swept whole. Beyond the counterbore the groove runs its whole clipped length; inside
+    it (R_MINOR + C to CB_R) it stops at the floor, by the same symmetry: moment x 2pi(floor - s0)/P."""
+    half_foot = _half(R_MINOR - 0.05)
+    s0, s1 = -8.4 + 0.01 + half_foot, -0.01 - half_foot  # the centre's run, from the top face along +z
+    outer = _moment(CB_R, +C)
+    inner = _moment(R_MINOR + C, +C) - outer
+    removed = 2 * math.pi / P * (outer * (s1 - s0) + inner * (-CB_DEPTH - s0))
+    blank = math.pi * (81 - (R_MINOR + C) ** 2) * 8.4 - math.pi * (CB_R ** 2 - (R_MINOR + C) ** 2) * CB_DEPTH
+    refused, _ = _phases(lambda turn: Counterbored(phase=turn), blank - removed)
+    assert refused == 0
+
+
+def test_two_starts_with_no_body_are_needs_body():
+    from aicad import Part
+
+    class TwoCoils(Part):
+        def build(self):
+            self.coil = HelicalSweep(Sketch.circle(0.5 * mm).at(5 * mm, 0 * mm), 4 * mm, 12 * mm, starts=2)
+
+    result = build(TwoCoils())
+    [error] = [d for d in result.diagnostics if d.level == "error"]
+    assert error.code == "needs-body" and "2 separate solids" in error.message, error.message

@@ -308,7 +308,7 @@ def _require_within(before, tool, after, feature: Hashable, what: str) -> None:
 
 
 @timed("guard.sound")
-def _require_sound(before, tool, after, feature: Hashable, what: str, pave=None, *, defect: bool = True) -> float:
+def _require_sound(before, tool, after, feature: Hashable, what: str, pave=None) -> float:
     """`feature-failed` when the boolean `what` ("fuse" or "cut") of `tool`
     into `before` did not do it to `after` (a result reaching outside them,
     a fuse that lost part of the tool, a cut that left material inside
@@ -318,28 +318,24 @@ def _require_sound(before, tool, after, feature: Hashable, what: str, pave=None,
     the material boolean reuses; the defect boolean, which checks the
     boolean's result, always intersects afresh. Returns the material,
     vol(tool − before) for a fuse, vol(before ∩ tool) for a cut: the helical
-    guard compares the body's change with it (G2a). `defect=False` skips the
-    defect boolean: the helical guard's own check (the body changed by the
-    material, `helix._check`) stands in for it, as the defect boolean of a
-    helical tool against its result, whose flanks coincide with the tool's,
-    is slow (12s of an M10x30 thread's 13s, G2a Task 2)."""
+    guard compares the body's change with it (G2a)."""
     _require_within(before, tool, after, feature, what)
     tool_volume = _guard_volume(tool)
     # the defect booleans are never glued: glue reads 0 where the defect's faces cross the tool's (OCCT-042)
     if what == "fuse":
         material = _cut_volume(tool, before, feature, what, pave)
-        lost = _cut_volume(tool, after, feature, what) if defect else 0.0
+        defect = _cut_volume(tool, after, feature, what)
     else:
         material = _common_volume(before, tool, feature, what, pave)
-        lost = _common_volume(after, tool, feature, what) if defect else 0.0
+        defect = _common_volume(after, tool, feature, what)
     effect_noise = _noise(tool_volume)
     noise = _noise(material) if material > effect_noise else effect_noise
-    if what == "fuse" and lost > noise:
+    if what == "fuse" and defect > noise:
         raise KernelOpError(feature, f"boolean fuse failed: the fuse lost part of the tool "
-                                     f"({lost:.3g}mm3 of {tool_volume:.3g}mm3)")
-    if what == "cut" and lost > noise:
+                                     f"({defect:.3g}mm3 of {tool_volume:.3g}mm3)")
+    if what == "cut" and defect > noise:
         raise KernelOpError(feature, f"boolean cut failed: the cut left material inside the tool "
-                                     f"({lost:.3g}mm3 of {tool_volume:.3g}mm3)")
+                                     f"({defect:.3g}mm3 of {tool_volume:.3g}mm3)")
     if material <= effect_noise:
         raise KernelOpError(feature, f"{what} had no effect", code="no-effect")
     return material

@@ -711,9 +711,10 @@ class HelicalSweep(Feature, Placeable):
     handed for `hand="right"`), `starts` copies a turn apart over 360deg/starts; it runs `length` along +n
     (`cut=True`: along -n, into the body, and cuts).
 
-    Robust by construction (OCCT-043): the kernel clips the sweep 0.01mm inside the body's material along the
-    axis, and checks the boolean against the profile's Pappus volume; a failure rebuilds the tool one turn per
-    solid and tries again, then fails `feature-failed` naming the guard.
+    Robust by construction (OCCT-043): the kernel sweeps the tool one turn at a time, sewn into one solid, clips
+    it 0.01mm inside the body's material along the axis, and checks the boolean against the profile's Pappus
+    volume and a fresh reading of the material it must add or remove; a failure is `feature-failed` naming the
+    guard and both readings.
 
     Faces (derived: no nominal frame): `flank`, every helical face; `ends`, the profile's faces where the sweep
     starts and stops."""

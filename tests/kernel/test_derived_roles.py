@@ -6,10 +6,10 @@ import inspect
 
 import pytest
 
-from aicad.core.features import Box, Chamfer, Cylinder, Fillet, Holes, Shell
+from aicad.core.features import Box, Chamfer, Cylinder, Fillet, HelicalSweep, Holes, Shell
 from aicad.core.part import Part
 from aicad.core.units import mm
-from aicad.kernel import faceops, ops, sweeps
+from aicad.kernel import faceops, helix, ops, sweeps
 from aicad.kernel.evaluate import _is_derived, evaluate
 from aicad.kernel.faces import edges_of_keys
 from aicad.kernel.frames import WORLD, Frame, face_frame, mate_transform
@@ -22,6 +22,7 @@ from aicad.refs.tags import Tag
 PRIMITIVE_ROLES = {
     "box": set(Box.ROLES), "cylinder": set(Cylinder.ROLES), "extrude": {"start", "end", "side"},
     "tapered_prism": {"start", "end", "side"}, "revolve": {"start", "end", "side"}, "loft": {"start", "end", "side"},
+    "twisted_prism": {"start", "end", "side"},
 }
 
 
@@ -69,6 +70,9 @@ def _every_op():
     side = [("box.right", base.ref("box", "right"))]
     runs.append(("split", "split", faceops.split_faces(base, side, Frame((0.0, 0.0, 4.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)), "split")))
     runs.append(("draft", "draft", faceops.draft(base, side, 3, Frame((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)), "draft")))
+    runs.append(("twisted_prism", "twisted", sweeps.twisted_prism("twisted", sketch_face("rect", {"du": 4, "dv": 3}, WORLD), 5, 30)))
+    tooth = sketch_face("rect", {"du": 1, "dv": 0.5}, helix.meridian(WORLD).placed((5.0, 0.0)))
+    runs.append(("helical", "thread", helix.swept_tool("thread", tooth, WORLD, 2.0, True, 0.0, 5.0, per_turn=True)))
     return runs
 
 
@@ -78,6 +82,9 @@ def _shift():
 
 # the public ops of `faceops`, run under the role registry's names
 FACEOPS_NAMES = {"split_faces": "split", "draft": "draft"}
+# the one public op of `helix` that makes faces (its other functions build curves or read numbers), by its
+# registry name (G2a)
+HELIX_OPS = {"swept_tool": "helical"}
 
 
 def test_every_public_op_is_exercised():
@@ -85,7 +92,7 @@ def test_every_public_op_is_exercised():
         FACEOPS_NAMES.get(name, name) for module in (ops, sweeps, faceops)
         for name, fn in inspect.getmembers(module, inspect.isfunction)
         if fn.__module__ == module.__name__ and not name.startswith("_")
-    }
+    } | set(HELIX_OPS.values())
     assert public == {name for name, _, _ in _every_op()}
 
 
@@ -112,6 +119,7 @@ def test_feature_roles_are_registered():
     assert set(Fillet.ROLES) | {"face"} <= DERIVED_ROLES["fillet"]
     assert set(Chamfer.ROLES) | {"face"} <= DERIVED_ROLES["chamfer"]
     assert set(Shell.ROLES) | {"inner"} <= DERIVED_ROLES["shell"]
+    assert set(HelicalSweep.ROLES) == DERIVED_ROLES["helical"]
 
 
 class Everything(Part):

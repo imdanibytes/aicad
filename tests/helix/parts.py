@@ -107,3 +107,31 @@ class Coil(Part):
 
     def build(self):
         self.coil = HelicalSweep(Sketch.circle(0.5 * mm).at(5 * mm, 0 * mm), 3 * mm, 12 * mm)
+
+
+class Stepped(Part):
+    """A bolt threaded up into its head (G2a Task 2 review): the tooth runs 33mm on a 30mm core under a 7mm head,
+    crossing the shoulder plane at z = 30, turned `phase`."""
+
+    phase: Angle = 0 * deg
+
+    def build(self):
+        self.core = Cylinder(CORE_R * mm, 30 * mm)
+        self.head = Cylinder(7 * mm, 5 * mm).on(self.core.top)
+        self.thread = HelicalSweep(m10_tooth(), 1.5 * mm, 33 * mm).at(0 * mm, 0 * mm, turn=self.phase)
+
+
+CB_R, CB_DEPTH = 4.6, 2.0
+
+
+class Counterbored(Part):
+    """The M10 nut blank with a 4.6mm counterbore 2mm deep cut before the groove (G2a Task 2 review): the groove
+    crosses the counterbore's floor, turned `phase`."""
+
+    phase: Angle = 0 * deg
+
+    def build(self):
+        self.body = Cylinder(9 * mm, 8.4 * mm)
+        self.bore = Extrude(Sketch.circle((R_MINOR + C) * mm).on(self.body.top), cut=True)
+        self.cb = Extrude(Sketch.circle(CB_R * mm).on(self.body.top), CB_DEPTH * mm, cut=True)
+        self.groove = HelicalSweep(m10_tooth(+C), 1.5 * mm, 8.4 * mm, cut=True).on(self.body.top, turn=self.phase)

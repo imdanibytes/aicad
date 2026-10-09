@@ -73,8 +73,8 @@ METHODS = {
                    "there); placed .on(face) or .at(x, y, z, turn=): the axis is the frame's n through its origin, the "
                    "profile's half-plane at its +u; pitch per turn, right or left hand, starts copies; length along +n "
                    "(cut=True: along -n, into the body); clipped 0.01mm inside the body's material along the axis and "
-                   "checked against the profile's Pappus volume (OCCT-043); never a pattern; aicad.thread's Thread and "
-                   "hole.tapped and the mech kit's Worm are built on it"),
+                   "checked against the profile's Pappus volume and a fresh reading of its material (OCCT-043); never "
+                   "a pattern"),
     Split: ("at: a datum, an origin or one planar face; above is the plane's n side; the body is unchanged; every "
             "face must cross the plane (no-effect names those it misses); below and above are every piece on that "
             "side, and a curved or non-convex face can give several"),

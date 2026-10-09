@@ -985,11 +985,16 @@ def _apply_loft(feature: Loft, body: TaggedShape | None, datums: dict, roles: di
 
 def _apply_helical(feature: HelicalSweep, body: TaggedShape | None, datums: dict, roles: dict) -> TaggedShape:
     """A `HelicalSweep` (G2a spec §1.2): the profile in its frame's axial half-plane, the run [0, length] along +n
-    (a cut's [-length, 0]) shrunk to the body's material along the axis in the annulus the profile sweeps, less
-    0.01mm at each end (OCCT-043), swept and joined under the volume guard (`helix.join`)."""
+    (a cut's [-length, 0]) kept 0.01mm inside the body's material along the axis in the annulus the profile
+    sweeps (OCCT-043: an end the material bounds moves in by `helix.MARGIN`; a first feature's run is its
+    length), swept and joined under the volume guard (`helix.join`)."""
     if feature.cut and body is None:
         raise ModelError("a cut HelicalSweep needs an existing body to cut into", path=feature.path,
                          code="needs-body", source=feature._source)
+    if body is None and feature.starts > 1:
+        raise ModelError(f"a HelicalSweep with {feature.starts} starts needs a body to join: alone its starts are "
+                         f"{feature.starts} separate solids; sweep it onto a core (a Cylinder first, as a thread)",
+                         path=feature.path, code="needs-body", source=feature._source)
     frame = placement_frame(body, datums, feature.placement, feature, roles)
     profile = feature.profile
     placed = profile.placement
@@ -1003,13 +1008,12 @@ def _apply_helical(feature: HelicalSweep, body: TaggedShape | None, datums: dict
     lo, hi = (-feature.length, 0.0) if feature.cut else (0.0, feature.length)
     found = None if body is None else helix.axial_range(body, frame, r0, r1)
     if found is not None:
-        lo, hi = max(lo, found[0]), min(hi, found[1])
-    lo, hi = lo + helix.MARGIN, hi - helix.MARGIN
+        lo, hi = max(lo, found[0] + helix.MARGIN), min(hi, found[1] - helix.MARGIN)
     s0, s1 = lo - v0, hi - v1
     if s1 <= s0:
-        raise KernelOpError(feature, f"helical sweep failed: its run along the axis, {lo:.3g} to {hi:.3g}mm (the "
-                                     f"length and the body's material, less 0.01mm at each end), is shorter than "
-                                     f"its profile ({v1 - v0:.3g}mm along the axis)")
+        raise KernelOpError(feature, f"helical sweep failed: its run along the axis, {lo:.3g} to {hi:.3g}mm (its "
+                                     f"length, within the body's material less 0.01mm at each end), is shorter "
+                                     f"than its profile ({v1 - v0:.3g}mm along the axis)")
     right = feature.hand == "right"
     vt = helix.pappus(area, r_c, feature.pitch, s0, s1, feature.starts)
 

@@ -5,7 +5,10 @@ import math
 
 from OCP.BRep import BRep_Builder
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut
-from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeWire, BRepBuilderAPI_Transform
+from OCP.BRepBuilderAPI import (
+    BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeSolid, BRepBuilderAPI_MakeWire, BRepBuilderAPI_Sewing,
+    BRepBuilderAPI_Transform,
+)
 from OCP.BRepGProp import BRepGProp
 from OCP.BRepLib import BRepLib
 from OCP.BRepOffsetAPI import BRepOffsetAPI_MakePipeShell
@@ -20,7 +23,7 @@ from OCP.gp import gp_Ax1, gp_Ax2, gp_Ax3, gp_Dir, gp_Dir2d, gp_Pnt, gp_Pnt2d, g
 
 from aicad.kernel import ops
 from aicad.kernel.explain import bounds
-from aicad.kernel.faces import FaceKey, faces_of, solids_of
+from aicad.kernel.faces import FaceKey, faces_of, is_valid, shells_of, solids_of, volume_props
 from aicad.kernel.frames import Frame
 from aicad.kernel.sketch import SketchFace
 from aicad.kernel.tagged import KernelOpError, TaggedShape
@@ -58,6 +61,12 @@ def straight_wire(origin, axis, length: float):
 
 MARGIN = 0.01  # mm: a helical tool stays this far inside the body's material along its axis (spec §1.2, OCCT-043)
 VOLUME_TOL = 0.01  # of the tooth's volume: the guard's tolerance (spec §1.2)
+SEW_TOL = 1e-6  # mm: a per-turn tool's turns are sewn at this tolerance (`_sewn`; an M10x30's sew at 1e-8 too)
+FOLD = 0.1  # of a turn: a per-turn tool's last piece shorter than this joins the piece before it
+# Sweep the tool whole first, and per turn only on a guard failure: off, as the whole sweep meets OCCT-043 on any
+# planar face it crosses inside the material (a shoulder, a counterbore's floor); a test turns it on to reach the
+# retry with the kernel's own failures (G2a Task 2 fix round 1).
+WHOLE_FIRST = False
 
 
 def meridian(frame: Frame) -> Frame:
@@ -106,17 +115,46 @@ def _compound(shapes):
     return out
 
 
+def _sewn(feature, pieces: list) -> tuple:
+    """`(solid, caps)`: one start's sweeps `(solid, first cap, last cap)`, in order, as one solid: the pieces
+    sewn along the caps where each meets the next (left out, so the solid has no inner faces; a compound of
+    touching solids would keep them through the boolean, an argument group's solids never meeting each other),
+    and `caps` the keys of its two end faces. One piece is itself."""
+    if len(pieces) == 1:
+        solid, first, last = pieces[0]
+        return solid, {FaceKey(first), FaceKey(last)}
+    inner = {FaceKey(f) for _, _, f in pieces[:-1]} | {FaceKey(f) for _, f, _ in pieces[1:]}
+    sewing = BRepBuilderAPI_Sewing(SEW_TOL)
+    for solid, _, _ in pieces:
+        for face in faces_of(solid):
+            if FaceKey(face) not in inner:
+                sewing.Add(face)
+    sewing.Perform()
+    shells = shells_of(sewing.SewedShape())
+    if len(shells) != 1 or sewing.NbFreeEdges() or sewing.NbMultipleEdges():
+        raise KernelOpError(feature, "helical sweep failed: its turns did not sew into one closed shell")
+    solid = BRepBuilderAPI_MakeSolid(shells[0]).Solid()
+    if not is_valid(solid):
+        raise KernelOpError(feature, "helical sweep failed: its sewn turns are not a valid solid")
+
+    def sewn(face):
+        return sewing.Modified(face) if sewing.IsModified(face) else face
+
+    return solid, {FaceKey(TopoDS.Face(sewn(pieces[0][1]))), FaceKey(TopoDS.Face(sewn(pieces[-1][2])))}
+
+
 def swept_tool(feature, sf: SketchFace, frame: Frame, pitch: float, right: bool, s0: float, s1: float, *,
                starts: int = 1, per_turn: bool = False) -> TaggedShape:
     """The profile `sf` (drawn in `meridian(frame)`: at angle 0, axial offset 0) swept along its helix from
     axial offset `s0` to `s1`: the copy at offset s is turned ±2π·s/pitch (right or left hand) and lifted s. One
     Frenet `MakePipeShell` per start (Frenet: a helix's normal points at its axis, so the profile stays in the
     axial half-plane), or with `per_turn` one per turn of each start (bd_warehouse's method, measured robust
-    where one long sweep is not: G2a planning). Each sweep's two caps are `ends`, every other face `flank`."""
+    where one long sweep is not: G2a planning). Each sweep's two caps are `ends`, every other face `flank`. A
+    last piece shorter than `FOLD` of a turn is folded into the one before it."""
     hand = 1.0 if right else -1.0
     _, r_c = profile_area(sf, frame)
     cuts = [s0]
-    while per_turn and cuts[-1] + pitch < s1 - 1e-9:
+    while per_turn and cuts[-1] + pitch < s1 - FOLD * pitch:
         cuts.append(cuts[-1] + pitch)
     cuts.append(s1)
     wire = BRepTools.OuterWire_s(sf.face)
@@ -125,6 +163,7 @@ def swept_tool(feature, sf: SketchFace, frame: Frame, pitch: float, right: bool,
     for k in range(starts):
         phase = 2 * math.pi * k / starts
         x_dir = tuple(math.cos(phase) * u + math.sin(phase) * v for u, v in zip(frame.u, frame.v))
+        pieces = []
         for a, b in zip(cuts, cuts[1:]):
             turn, lift = gp_Trsf(), gp_Trsf()
             turn.SetRotation(axis, hand * 2 * math.pi * a / pitch + phase)
@@ -135,78 +174,107 @@ def swept_tool(feature, sf: SketchFace, frame: Frame, pitch: float, right: bool,
             op.Build()
             if not op.IsDone() or not op.MakeSolid():
                 raise KernelOpError(feature, "helical sweep failed: the sweep did not close into a solid")
-            solid = op.Shape()
-            caps = {FaceKey(TopoDS.Face(op.FirstShape())), FaceKey(TopoDS.Face(op.LastShape()))}
-            for f in faces_of(solid):
-                table[FaceKey(f)] = frozenset({Tag(feature, "ends" if FaceKey(f) in caps else "flank")})
-            solids.append(solid)
+            pieces.append((op.Shape(), TopoDS.Face(op.FirstShape()), TopoDS.Face(op.LastShape())))
+        solid, caps = _sewn(feature, pieces)
+        for f in faces_of(solid):
+            table[FaceKey(f)] = frozenset({Tag(feature, "ends" if FaceKey(f) in caps else "flank")})
+        solids.append(solid)
     return TaggedShape(solids[0] if len(solids) == 1 else _compound(solids), TagTable(table), {})
+
+
+def _material(body: TaggedShape, tool: TaggedShape, cut: bool, feature) -> float:
+    """The material the boolean of `tool` with `body` must add (a fuse: vol(tool) − vol(body ∩ tool)) or remove
+    (a cut: vol(body ∩ tool)), from a fresh `BRepAlgoAPI_Common` of the two: its own intersection, shared with
+    nothing the boolean under test computed (a reading from the boolean's own pave filler moves with its errors:
+    OCCT-043, G2a Task 2 fix round 1). Exact volumes (OCCT-029): the tool and the common are tooth-sized."""
+    op = BRepAlgoAPI_Common(body.shape, tool.shape)
+    if not op.IsDone():
+        raise KernelOpError(feature, "volume guard: the material reading (the body's common with the tool) failed")
+    inside = volume_props(op.Shape(), exact=True).Mass()
+    return inside if cut else volume_props(tool.shape, exact=True).Mass() - inside
 
 
 def _combine(body: TaggedShape | None, tool: TaggedShape, feature, cut: bool, expected: float | None,
              vt: float) -> tuple[TaggedShape, float]:
-    """`(result, material)`: the boolean of `tool` with `body` and the material it should have added or
-    removed: `expected` (a kit thread's analytic reading), else the boolean's own (`ops._require_sound`'s), else
-    with no body the tool's own volume. A module-level seam, so a test can force a failure."""
-    readings: list[float] = []
-
-    def sound(before, tool_shape, after, feature_, what, pave=None):
-        # the defect boolean is skipped: `_check` holds the body's change to the material instead (ops._require_sound)
-        if expected is None:
-            readings.append(ops._require_sound(before, tool_shape, after, feature_, what, pave, defect=False))
-
+    """`(result, material)`: the boolean of `tool` with `body` (its own guard only `ops._require_within`: the
+    result inside the body and tool; `_check` does the rest) and the material it should have added or removed:
+    `expected` (a kit thread's analytic reading), else a fresh reading (`_material`), else with no body the
+    tool itself and its own volume. A module-level seam, so a test can force a failure."""
     if body is None:
         pieces = [TaggedShape(s, tool.table, {}) for s in solids_of(tool.shape)]
         result = pieces[0] if len(pieces) == 1 else ops.fuse(pieces[0], pieces[1:], feature)
         return result, vt
+
+    def sound(before, tool_shape, after, feature_, what, pave=None):
+        ops._require_within(before, tool_shape, after, feature_, what)
+
     result = ops.cut(body, tool, feature, sound=sound) if cut else ops.fuse(body, tool, feature, sound=sound)
-    return result, expected if expected is not None else readings[-1]
+    return result, expected if expected is not None else _material(body, tool, cut, feature)
 
 
 def _check(body: TaggedShape | None, tool: TaggedShape, result: TaggedShape, cut: bool, vt: float, material: float,
            expected: float | None, feature) -> None:
     """The volume guard (spec §1.2): the tool's own volume is the profile's Pappus volume; the solid count is
-    the body's; the body changed by the material (within 1% of the analytic volume), the material within 0 to
-    the whole tooth."""
+    the body's; the material is within 0 to the whole tooth; the body changed by the material, within 1% of the
+    analytic volume, and by something (both readings nothing is `no-effect`). The change is a difference of two
+    exact body volumes (`EXACT_EPS`, 1e-10 of the body: 1e-7mm3 on a 1000mm3 part, against a tolerance of 1% of
+    the tooth; OCCT-029's default accuracy would not do)."""
     tol = VOLUME_TOL * (expected if expected is not None else vt)
     swept = ops._guard_volume(tool.shape)
     if abs(swept - vt) > VOLUME_TOL * vt:
         raise KernelOpError(feature, f"volume guard: the swept tool is {swept:.4g}mm3, its profile sweeps "
                                      f"{vt:.4g}mm3 (Pappus)")
-    if body is not None and len(solids_of(result.shape)) != len(solids_of(body.shape)):
+    if body is None:
+        return
+    if len(solids_of(result.shape)) != len(solids_of(body.shape)):
         raise KernelOpError(feature, f"volume guard: the result has {len(solids_of(result.shape))} solids, the "
                                      f"body had {len(solids_of(body.shape))}")
     if not -tol <= material <= vt + tol:
-        raise KernelOpError(feature, f"volume guard: the boolean's material reading, {material:.4g}mm3, is outside "
-                                     f"0 to the tooth's {vt:.4g}mm3")
-    before = 0.0 if body is None else ops._guard_volume(body.shape)
-    after = ops._guard_volume(result.shape)
+        raise KernelOpError(feature, f"volume guard: the material reading, {material:.4g}mm3, is outside 0 to the "
+                                     f"tooth's {vt:.4g}mm3")
+    before = volume_props(body.shape, exact=True).Mass()
+    after = volume_props(result.shape, exact=True).Mass()
     change = before - after if cut else after - before
+    if material <= ops._noise(vt) and abs(change) <= tol:
+        what = ("cuts nothing: the swept tooth and the body share no material" if cut else
+                "adds nothing: the swept tooth lies inside the body")
+        raise KernelOpError(feature, f"helical sweep {what} (the body changed by {change:.3g}mm3, the material "
+                                     f"reading is {material:.3g}mm3)", code="no-effect")
     if abs(change - material) > tol:
-        raise KernelOpError(feature, f"volume guard: the body changed by {change:.4g}mm3, its tooth's material is "
+        raise KernelOpError(feature, f"volume guard: the body changed by {change:.4g}mm3, the tooth's material is "
                                      f"{material:.4g}mm3 (within {tol:.3g}mm3)")
+
+
+# Retried after a guard or boolean failure (`join`); `no-effect` too, which is how OCCT-043's "the boolean left the
+# body as it was" reads.
+_RETRIED = ("feature-failed", "invalid-solid", "no-effect")
 
 
 def join(body: TaggedShape | None, feature, build, *, cut: bool, vt: float,
          expected: float | None = None) -> TaggedShape:
-    """`body` with the helical tool `build(per_turn)` fused (or cut), guarded (`_check`). A guard or boolean
-    failure (`feature-failed`, `invalid-solid`) rebuilds the tool one turn per solid and tries once more (spec
-    §1.2); a second failure is `feature-failed` naming the guard and both readings, or the retry's own
-    `invalid-solid` (a tool that does not touch the body)."""
+    """`body` with the helical tool `build(per_turn)` fused (or cut), guarded (`_check`). Into a body the tool is
+    one solid per turn (`per_turn`: G2a Task 2 fix round 1, as the sweep whole met OCCT-043 at 7 of 24 phases on
+    a shoulder and 24 of 24 on a counterbore floor); with `WHOLE_FIRST`, or with no body (no boolean: the tool is
+    the solid), it is swept whole first and, on a guard or boolean failure (`feature-failed`, `invalid-solid`,
+    `no-effect`), rebuilt per turn and tried once more (spec §1.2). The last failure is `feature-failed` naming
+    the guard and each attempt's readings, or the last attempt's own `invalid-solid` or `no-effect` (a tool
+    that misses the body, or lies inside it)."""
+    attempts = (False, True) if WHOLE_FIRST or body is None else (True,)
     failures = []
-    for per_turn in (False, True):
-        tool = build(per_turn)
+    for per_turn in attempts:
         try:
+            tool = build(per_turn)
             result, material = _combine(body, tool, feature, cut, expected, vt)
             _check(body, tool, result, cut, vt, material, expected, feature)
         except KernelOpError as err:
-            if err.code not in ("feature-failed", "invalid-solid"):
+            if err.code not in _RETRIED:
                 raise
-            failures.append(err)
+            failures.append((per_turn, err))
             continue
         ops._note_tool(feature, None, tool.shape)
         return result
-    if failures[-1].code == "invalid-solid":
-        raise failures[-1]
-    raise KernelOpError(feature, f"helical sweep failed the volume guard (OCCT-043), swept whole: "
-                                 f"{failures[0].message}; per turn: {failures[1].message}")
+    last = failures[-1][1]
+    if last.code in ("invalid-solid", "no-effect"):
+        raise last
+    tried = "; ".join(f"{'per turn' if per_turn else 'swept whole'}: {err.message}" for per_turn, err in failures)
+    raise KernelOpError(feature, f"helical sweep failed the volume guard (OCCT-043), {tried}")

@@ -301,3 +301,45 @@ def test_a_replayed_check_keeps_its_marks_and_local_location(tmp_path, lints):
     assert fresh.status == "fail" and fresh.marks and fresh.local_location is not None
     assert (replayed.marks, replayed.local_location) == (fresh.marks, fresh.local_location)
     assert _reply(second) == _reply(first)
+
+
+ALLOW_BY_ENV = FINS.replace('''        self.allow("thin-wall", reason="a vent louvre", on=self.fin_a)
+        self.allow("thin-wall", reason="the base is thick", on=self.base)''', '''        import os
+        if os.environ.get("FINS_ALLOW"):  # a condition no key sees
+            self.allow("thin-wall", reason="a vent louvre", on=self.fin_a)''')
+
+
+def test_allows_no_key_shows_are_keyed_apart(tmp_path, lints, monkeypatch):
+    """A stored diagnostic's scoped allows are kept as indices into the
+    tree's allows, so the verdict key holds the allows themselves: a tree
+    whose allows changed under the same part keys is linted again."""
+    assert ALLOW_BY_ENV != FINS
+    root, cache = _project(tmp_path, ALLOW_BY_ENV), BuildCache(None)
+    monkeypatch.delenv("FINS_ALLOW", raising=False)
+    plain = build_file("parts/fins.py", root=root, cache=cache)
+    monkeypatch.setenv("FINS_ALLOW", "1")
+    allowed = build_file("parts/fins.py", root=root, cache=cache)
+    assert lints == ["fins", "fins"]
+    reasons = lambda r: sorted(str(d.suppressed_reason) for d in r.diagnostics if d.code == "thin-wall")  # noqa: E731
+    assert reasons(plain) == ["None", "None"] and reasons(allowed) == ["None", "a vent louvre"]
+
+
+def test_a_part_class_defined_in_a_function_is_never_replayed(lints):
+    """Its closure can change what its `build()` or `checks()` do, and no
+    key sees a closure."""
+    from aicad import Box, Part, build, check
+
+    limit = [5]
+
+    class Local(Part):
+        def build(self):
+            self.body = Box(10 * mm, 10 * mm, 10 * mm)
+
+        def checks(self):
+            yield check("under the limit", 3 < limit[0])
+
+    cache = BuildCache(None)
+    assert build(Local(), cache=cache).ok
+    limit[0] = 2
+    assert not build(Local(), cache=cache).ok
+    assert lints == ["local", "local"]

@@ -307,11 +307,25 @@ def _verdict_key(cache, built: Built, stats: dict | None, profile: Profile, debu
     """The key `built`'s verdicts are cached under (`aicad.verdicts`), or
     None (not cached) without a cache that keys them, when a part was
     uncacheable, or when any node of the evaluated tree has no key: the
-    root's key covers its whole tree only when every part in it is keyed."""
+    root's key covers its whole tree only when every part in it is keyed.
+    Nor when a part's class is defined inside a function: what its closure
+    holds can change its `build()` or `checks()` and no key sees it. The key
+    holds the tree's allows (`_allow_material`)."""
     make = getattr(cache, "verdict_key", None)
-    if make is None or (stats or {}).get("uncacheable") or not _all_keyed(built):
+    if (make is None or (stats or {}).get("uncacheable") or not _all_keyed(built)
+            or any("<locals>" in type(p).__qualname__ for p in _recorded_parts(built.part))):
         return None
-    return make(built.key, profile, debug)
+    return make(built.key, profile, debug, _allow_material(built.part))
+
+
+def _allow_material(root: Part) -> list:
+    """Every allow of the tree, as the verdict key holds them: `[part path,
+    [code, reason] ..., [[code, reason, on, source] ...]]`. A stored
+    diagnostic's scoped allows are kept as indices into the tree's
+    (`_store_verdicts`), right only for the same allows, and an allow made
+    under a condition no key sees would otherwise replay another tree's."""
+    return [[path, sorted(part.allows.items()), [[a.code, a.reason, a.text, a.source] for a in part.scoped_allows]]
+            for path, part in _allowing(root, {}).items()]
 
 
 def _all_keyed(built: Built) -> bool:

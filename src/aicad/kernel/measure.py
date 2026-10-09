@@ -1400,15 +1400,17 @@ def _parted_by_slack(ux: _Unit, uy: _Unit, tx: gp_Trsf | None, ty: gp_Trsf | Non
 SWEEP_MARGIN = 1.0  # mm: a pair whose moved boxes stay farther apart than this at every step is not measured
 
 
-def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None) -> list[Sample]:
+def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *, prune: bool = False) -> list[Sample]:
     """Every pair's smallest distance at every step of `decl`, step by
     step: the evaluated solids moved rigidly (`TopoDS_Shape.Moved`), never
     rebuilt, each distance between only the faces near the other unit
-    (`_Unit.distance`). A pair with no `engaged` bound is not measured at a
-    step where its boxes, each moved by its unit's motion, are more than
-    `SWEEP_MARGIN` apart (it cannot touch there: G2a final fixes P6, the
-    after-probe's 24-pair stroke that ran out of time); a pair skipped so at
-    every step has its `(a, b)` paths in `skipped`."""
+    (`_Unit.distance`): every sample, each its real distance. With `prune`
+    (the check's pass or fail, `_rigid_sweep`, only), a pair with no
+    `engaged` bound is not measured at a step where its boxes, each moved by
+    its unit's motion, are more than `SWEEP_MARGIN` apart (it cannot touch
+    there: G2a final fixes P6, the after-probe's 24-pair stroke that ran out
+    of time), and a pair skipped so at every step has its `(a, b)` paths in
+    `skipped`."""
     if not decl.steps or not decl.pairs:
         raise ModelError(f"{decl.label} has no {'steps' if not decl.steps else 'pairs'} to sweep: a check that "
                          f"measures nothing proves nothing", path=node.part.path, code="bad-check-args",
@@ -1420,7 +1422,7 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None) ->
     steps = [(label, _step_moves(node, decl, motions)) for label, motions in decl.steps]
     gaps = {}  # (id(x), id(y)) -> each step's distance between the pair's moved boxes (a pair with no bound)
     for i, (a, b) in enumerate(groups):
-        if i < len(decl.engaged) and decl.engaged[i] is not None:
+        if not prune or (i < len(decl.engaged) and decl.engaged[i] is not None):
             continue  # a meshing pair is measured at every step: its distance may be too far (apart)
         for x, y in _pairs(a, b):
             ux, uy = _unit(units, x), _unit(units, y)
@@ -1506,7 +1508,7 @@ def _rigid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
     farther apart than it (`apart_code`); else a pass at the closest pair
     of all."""
     skipped: list = []
-    samples = sweep_samples(node, decl, skipped)
+    samples = sweep_samples(node, decl, skipped, prune=True)
     expected = f"> {decl.clear} at every step"
     if decl.slack.value > 0:
         expected += f", or touching within a {decl.slack} shift"

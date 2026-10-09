@@ -438,7 +438,8 @@ def test_each_registered_lint_matches_its_implementation():
         assert info.measures and info.fix
     # every lint can be allowed; the other allowable codes are not lints
     assert set(LINTS) <= set(ALLOWABLE)
-    assert set(ALLOWABLE) - set(LINTS) == {"fragile-reference", "uncacheable-part", "draft-reduces"}
+    assert set(ALLOWABLE) - set(LINTS) == {"fragile-reference", "uncacheable-part", "draft-reduces",
+                                           "printed-thread-small"}  # G2a Task 4: an M5 thread's warning
 
 
 # --- fix round 1 (M2d Task 3 review) ---------------------------------------------------------------

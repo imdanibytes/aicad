@@ -579,10 +579,12 @@ def test_turns_skips_a_pair_whose_boxes_never_come_near_and_says_so():
         check.message
     node = result.built
     skipped: list = []
-    samples = sweep_samples(node, next(d for d in node.part.checks() if isinstance(d, RigidSweep)), skipped)
+    sweep = next(d for d in node.part.checks() if isinstance(d, RigidSweep))
+    samples = sweep_samples(node, sweep, skipped, prune=True)
     assert skipped == [("far_stop.carriage", "far_stop.far")]
     assert {(s.a, s.b) for s in samples} == {("far_stop.worm", "far_stop.wheel"), ("far_stop.pinion", "far_stop.rack"),
                                               ("far_stop.carriage", "far_stop.stop")}  # the near stop is measured
+    assert len(sweep_samples(node, sweep)) == 5 * 4  # unpruned, every sample of every pair is read
 
 
 # --- G2a final fixes P3: a touch the sweep reads is confirmed by a second, independent reading before it fails -----

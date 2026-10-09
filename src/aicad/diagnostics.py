@@ -95,6 +95,9 @@ STOPPING = frozenset({
     "follows-rule",
     # a GearSpec, Mesh or Planetary refused at its line, with the fix (G1, aicad.kits.mech)
     "bad-gear",
+    # a thread refused at its line (G2a, aicad.thread): an unknown designation, a size below the FDM floor, a profile
+    # that does not fit its stock
+    "bad-thread",
     # the gear checks' failures (G1, mech.meshes and mech.turns), as follows-rule is a card rule's
     "gear-mesh-gap", "gear-interference",
     # a hole spec misused (M6a, aicad.hole): a seat that does not match the head, hole.tapped on FDM, a negative

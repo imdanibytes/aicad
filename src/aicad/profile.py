@@ -13,7 +13,8 @@ FDM printer's settings, the fit allowances and the materials.
   `gear_backlash`, each gear's tooth thinning at the pitch circle (summed
   per mesh; default 0.1mm, 0.05mm for `cnc`: `gear_backlash_for()`, G1) and
   `hole`, the printed-hole allowance the hole vocabulary adds on FDM (default
-  0.2mm; M6a).
+  0.2mm; M6a) and `thread`, a printed thread's clearance per side (default
+  0.2mm; G2a).
 - `[materials.<name>]`: a named material, whose one key is `density`; it
   overrides a built-in material (`aicad.process.MATERIALS`) of that name.
 - `[material]`: the anonymous default material, whose one key is
@@ -88,6 +89,10 @@ class Profile:
     # D and countersink mouth (CNC Kitchen: printed holes come out ~0.25mm small); 0mm for a slicer that
     # compensates holes itself. Not in `fits`, whose keys are fit() modes.
     hole_allowance: Quantity = 0.2 * mm
+    # `[fits] thread` (G2a): a printed thread's clearance per side, a radial shift: an external thread moves in by it,
+    # an internal one out (`aicad.thread`; the G2a research's measured zero-overlap window, BOSL2's practice). Not in
+    # `fits`, whose keys are fit() modes.
+    thread_clearance: Quantity = 0.2 * mm
     density: Quantity = Quantity(1.24, "density")  # g/cm³, `[material] density`; PLA
     process: str = "none"  # `[project] process`, one of `PROCESSES`
     material: str | None = None  # `[project] material`
@@ -109,6 +114,9 @@ class Profile:
         problem = _bad_hole_allowance(get("hole_allowance"))
         if problem is not None:
             raise ProfileError(problem, path="fits.hole")
+        problem = _bad_thread_clearance(get("thread_clearance"))
+        if problem is not None:
+            raise ProfileError(problem, path="fits.thread")
 
     def __getattribute__(self, name):
         # Note which field was read, for the build cache (`recording_reads`).
@@ -168,8 +176,9 @@ def using(profile: Profile):
 
 _LENGTH_FIELDS = {"nozzle", "layer_height", "min_wall", "max_round_top"}
 _ANGLE_FIELDS = {"max_overhang"}
-_KNOWN_PRINTER_KEYS = {f.name for f in fields(Profile)} - {"fits", "gear_backlash", "hole_allowance", "density",
-                                                            "process", "material", "materials"}
+_KNOWN_PRINTER_KEYS = {f.name for f in fields(Profile)} - {"fits", "gear_backlash", "hole_allowance",
+                                                            "thread_clearance", "density", "process", "material",
+                                                            "materials"}
 _PROJECT_KEYS = ("process", "material")
 _SECTIONS = ("project", "fdm", "printer", "sls", "cnc", "fits", "materials", "material")
 _MATERIAL_KEYS = ("density",)
@@ -222,6 +231,15 @@ def _bad_hole_allowance(allowance: object) -> str | None:
            f"got {allowance}"
 
 
+def _bad_thread_clearance(clearance: object) -> str | None:
+    """Why `clearance` is not a printed thread's clearance (a length of 0mm or more), or None."""
+    if not isinstance(clearance, Quantity) or clearance.dim != "length":
+        return f"expected a length like 0.2mm, got {clearance!r}"
+    if clearance.value >= 0 and math.isfinite(clearance.value):
+        return None
+    return f"a printed thread's clearance is 0mm or more (0.2mm suits FDM), got {clearance}"
+
+
 def _unknown_process(kind: object) -> str:
     return f"unknown process {kind!r} (kinds: {process_kinds()})"
 
@@ -247,6 +265,13 @@ def gear_backlash_for(profile: "Profile | None" = None) -> Quantity:
     if p.gear_backlash is not None:
         return p.gear_backlash
     return 0.05 * mm if p.process == "cnc" else 0.1 * mm
+
+
+def thread_clearance_for(profile: "Profile | None" = None) -> Quantity:
+    """A printed thread's clearance per side, `[fits] thread` (G2a): read through the profile, so a part that uses
+    it holds it in its cache key."""
+    p = profile if profile is not None else active_profile()
+    return p.thread_clearance
 
 
 def parse_quantity(text: str) -> Quantity | None:
@@ -388,8 +413,15 @@ def load_profile(path: Path | None) -> Profile:
                     raise _bad(filename, "fits.hole", problem)
                 kwargs["hole_allowance"] = allowance
                 continue
+            if key == "thread":
+                clearance = _parse_quantity(raw, "length", filename, "fits.thread")
+                problem = _bad_thread_clearance(clearance)
+                if problem is not None:
+                    raise _bad(filename, "fits.thread", problem)
+                kwargs["thread_clearance"] = clearance
+                continue
             if key not in defaults:
-                keys = ", ".join(sorted([*defaults, "gear_backlash", "hole"]))
+                keys = ", ".join(sorted([*defaults, "gear_backlash", "hole", "thread"]))
                 raise _bad(filename, f"fits.{key}", f"unknown key (keys: {keys})")
             fits[key] = _parse_quantity(raw, "length", filename, f"fits.{key}")
         kwargs["fits"] = fits

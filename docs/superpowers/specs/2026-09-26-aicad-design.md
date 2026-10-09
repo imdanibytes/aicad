@@ -1265,6 +1265,7 @@ Milestone 1 is built as five sub-milestones, each with its own plan. Each one pr
 | **G1 Gears I** | `docs/superpowers/specs/2026-10-07-aicad-g1-gears-design.md`: `Sketch.path(...).spline_through` in the core; `aicad.kits.mech`: `GearSpec`, `gear_sketch`/`ring_sketch`, `Mesh`, the `Planetary` solver, `SpurGear`/`RingGear`, the `meshes` and `turns` checks, `[fits] gear_backlash` | an agent designs a printed planetary gearbox that provably meshes and turns. **Done** (2026-10-07; "Milestone G1: done", below) |
 | **M6a Hole vocabulary** | `docs/superpowers/specs/2026-10-07-aicad-m6a-holes-design.md`: `aicad.hole` (`clearance`, `tapped`, `pilot`, `insert`, `bore`, `panel` → `HoleSpec`, resolved per process), flat heads, counterbores, shafts and panel parts in the catalog, `[fits] hole`, seats, D-bores and teardrops in `Holes`, the hole checks, `screw_fits`, `no_interference(allow=)`, `export --each`, `aicad help holes` | an agent sizes every hole from its hardware and intent, and prints each piece in its pose. **Done** (2026-10-08; "Milestone M6a: done", below) |
 | **L1 Layout and measuring** | `docs/superpowers/specs/2026-10-08-aicad-l1-layout-measure-design.md`: `Stack` and `levels.check`, `xyz` points, length arithmetic, measures that reduce, `gap()` to a plane, failures that say where (overlaps, gaps, fillet/chamfer edges), per-part `print_direction` and `render --print`, quiet check reports and `--no-skills`, M2, `allow(on=<a Cut>)`, `aicad help layout` | an agent states heights and positions once and reads failures that say where. **Done** (2026-10-08; "Milestone L1: done", below) |
+| **G2a Gears II: helices** | `docs/superpowers/specs/2026-10-09-aicad-g2a-helices-design.md`: `Extrude(twist=, herringbone=)` and `HelicalSweep` in the core; `aicad.thread`, `Thread`, modelled `hole.tapped`, `threads_mate`; helical and herringbone gears, `WormPair`/`Worm`/`WormWheel`, `Rack`, `Train`, `turns` over a pair's or a train's motion | an agent designs a printed worm drive and rack slide with threads and proves it meshes over its full travel. **Done** (2026-10-10; "Milestone G2a: done", below) |
 
 **M2a success criteria:**
 - The enclosure builds as an `Assembly` with the board jointed by its hole pattern (§3.8): no centre post; `fits(pcb, inside=case, margin=2mm)` passes with all four standoff tops as supports; removing `turn=` gives `ambiguous-joint` listing `turn=0deg` and `turn=180deg`; changing the case's `hole_dx` alone gives `port-mismatch` naming both spacings.
@@ -1551,6 +1552,27 @@ A fresh agent given the first probe's handheld-case brief used about 55 tool cal
 - `compare` across two structures;
 - `port-obstructed`'s sampling instability;
 - no ISO M2 flat head.
+
+**Milestone G2a: done** (2026-10-10, branch `g2`; spec `docs/superpowers/specs/2026-10-09-aicad-g2a-helices-design.md`, its "Outcome"). aicad now builds exact helices, in two core features:
+- `Extrude(twist=, herringbone=)`;
+- `HelicalSweep`: per-turn solids, with every boolean checked against a fresh `Common`, because of OCCT-043 to OCCT-045.
+
+On them:
+- **Threads.** `aicad.thread` (ISO 68-1 and 2904, `[fits] thread`), external threads (`Thread`), modelled tapped holes, and `threads_mate`, which searches a screw's turn for a clear window.
+- **Gears.** Helical and herringbone gears; `WormPair`, `Worm` and `WormWheel`, a ZI worm with a helical wheel; and `Rack`.
+- **Trains.** `Train` places every member from one input, and `turns` proves pairs and trains over their motion, with `carried=` parts and full strokes.
+
+A fresh agent given the first probe's motorised-slide brief built it with 72 checks passing, against 65. It used about 85 tool calls against about 125, and built cold in 44s against 94s. It wrote no gear, thread or motion maths, and proved mesh and its 154mm travel with checks (`docs/superpowers/practice/g2-probe-after/project/REPORT.md`).
+
+**Milestone G2a carry-overs:** see the spec's "Outcome". In short:
+- G2b (bevels and belts);
+- NEMA card shaft and body fields;
+- the card's round pilot against the FDM teardrop;
+- `Rack.for_stroke`;
+- a driver-access check;
+- a nut trap;
+- a pitch-scaled thread clearance;
+- OCCT-045 is not reproduced.
 
 **Removed in M3** (the first milestone after 1e; §3.7): `mate()`; a `Part` with child parts becomes the error `part-has-children`; the design guides (`aicad guide`, `aicad://guides`, the `aicad.guides` entry-point group) *(M2d Task 4)*; the tree port key `face` and `"guides"` (with the next schema version).
 

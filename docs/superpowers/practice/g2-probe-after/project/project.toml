@@ -1,0 +1,6 @@
+[project]
+process = "fdm"
+material = "petg"
+
+[fdm]
+build_volume = ["250mm", "250mm", "250mm"]   # assumed bed: the 226mm rack must print in one piece

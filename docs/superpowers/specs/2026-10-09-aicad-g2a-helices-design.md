@@ -1,6 +1,6 @@
 # G2a: Helices: threads, worms, helical gears and racks
 
-**Status:** approved 2026-10-09. The user chose G2 ("alright merged in my changes", after the G2 recommendation) and delegated every technical decision. The decisions below rest on:
+**Status:** done (2026-10-10, branch `g2`; see "Outcome" at the end). Approved 2026-10-09. The user chose G2 ("alright merged in my changes", after the G2 recommendation) and delegated every technical decision. The decisions below rest on:
 - `docs/superpowers/practice/g2-probe/project/REPORT.md` ("the probe"): an agent building a worm-driven slide with today's aicad;
 - the research notes in `docs/superpowers/research/research_notes/Gears II and threads in CAD/`:
   - `helical_and_threads.md` ("threads research"), with measured experiments;
@@ -224,3 +224,101 @@ m.pose_b(angle_a=…)                      # the rack's translation for the pini
 - **Normal module for helical gears, axial module for worms.** These are the conventions of hobbing and KHK respectively. The names are explicit on the spec, because the research found the libraries disagree.
 - **Mating by searching phase, not by a computed pose.** The research measured overlap swinging 0–106mm³ with phase, so a single pose proves nothing.
 - **Basic profile plus clearance for printed threads.** Tolerance classes are for machined parts. The clearance default comes from the research's measured window.
+
+## Outcome
+
+Built in 10 planned tasks and two final fix rounds, from `415d8ed`. Changes made during review, recorded in the plan's tasks and in `.superpowers/sdd/progress.md`:
+
+**Core helical geometry**
+- **A herringbone is one `Extrude(twist=, herringbone=True)`.** It sweeps one half, mirrors it and sews the two, with no boolean: about 0.1s, against 15s for fusing two halves.
+- **`HelicalSweep` builds per-turn solids by default and checks every boolean with a fresh exact `Common`.** On the whole sweep, a guard that reused the boolean's own intersection accepted wrong results on a bolt threaded into its head (OCCT-043, inner faces).
+- **The sweep tool passes through the profile's centre** (OCCT-044).
+
+**Gears**
+- **The worm is a ZI worm (an involute helicoid).** A straight-sided trapezoid doesn't mesh with an involute helical wheel above about 12° of lead.
+- **A rack's hand is opposite its pinion's,** and its `pitch` port's u is the travel direction.
+
+**Threads**
+- **`threads_mate` requires radial engagement of a quarter of the basic depth.** Half would fail M6 and M8 at 0.2mm clearance.
+- **It reads engagement along the axis** and measures every face of the screw that lies inside the nut.
+
+**Trains and motion checks**
+- **`Train`** gained:
+  - `input_at` for absolute positions;
+  - a bound on how far apart a pair may be before it fails as not engaged (`gear-mesh-gap`);
+  - a default sweep over the longest link period;
+  - inclusive endpoints for an explicit `over=`;
+  - `carried=` parts.
+- **Members given in the wrong order are refused.**
+
+**From the after-probe, fixed in the final round**
+- a spec hole with no depth stops at the deepest exit of its section, with re-entries merged (it cut through a housing before);
+- the `threads_mate` pass message gives the turn to build the screw at;
+- a touch the containment classifier reports during a sweep is re-checked (OCCT-045, not reproduced);
+- `Rack(back_holes=)`;
+- `WormPair` envelope properties;
+- per-port frames documented in the help;
+- sweeps skip pairs whose bounding boxes never come near each other.
+
+**Criteria:**
+1. **Formulas.** `tests/threads`, `tests/mech/test_helical.py`, `test_worm.py` and `test_rack.py` pin:
+   - M10: d2 9.026, D1 8.376;
+   - the worm: γ 6.12°, a 29.5;
+   - 20°/20° helical: 21.17°;
+   - rack travel per turn: π·m·z;
+   - clearance applied once.
+2. **Geometry.** `tests/helix` covers:
+   - twist and sweep flanks within 2.5e-6mm of the analytic surfaces;
+   - M10x30 correct at every seam phase, including a bolt threaded into its head and a counterbored nut;
+   - 20 turns in about 1.3s.
+3. **Mating.**
+   - M10: a 100° window at 0.2mm clearance, 50° at 0.1mm, none at 0.
+   - The worm and rack pairs pass `meshes` and `turns`.
+   - A wrong hand is refused.
+   - The example slide passes its ±40mm stroke with a carried carriage.
+4. **After-probe** (`docs/superpowers/practice/g2-probe-after/project/REPORT.md`): the same slide brief built clean.
+
+   | | after | first probe |
+   |---|---|---|
+   | checks passing | 72 | 65 |
+   | tool calls | about 85 | about 125 |
+   | cold build | 44s | 94s |
+
+   - No gear, rack, thread or motion maths by hand.
+   - Mesh and the full 154mm stroke proved by checks: `meshes`, `turns` over the stroke with carried parts, and `threads_mate`.
+   - The new stuck points are mostly design knowledge: motor shaft length, joinery, guides.
+
+**Edits to existing tests:**
+- `test_reference.py`: the Extrude signature and the FEATURES pins;
+- four hole tests for modelled `hole.tapped`;
+- `test_profile.py`: the `[fits]` key list;
+- `test_meta.py` PURE;
+- the README banned-word test, now matching whole words;
+- `tests/mech/test_discovery.py`: the stale worm-time pin.
+
+**Carry-overs:**
+- **G2b:** bevel gears, GT2 pulleys and belts.
+- **From the after-probe:**
+  - NEMA card fields for body length, shaft length and flat;
+  - a motor-on-worm envelope check;
+  - `Rack.for_stroke`;
+  - the NEMA card's round pilot against the FDM teardrop;
+  - a driver-access check;
+  - `hole.nut_trap`;
+  - slider and guide kits;
+  - a bore that follows a train's shaft;
+  - the axial stack of a shaft with a `Stack`.
+- **Recorded:**
+  - `[fits] thread` is a fixed 0.2mm, so small threads keep less depth (M6 26%, M8 41%); consider a clearance that scales with pitch;
+  - OCCT-045 is not reproduced;
+  - parallel fuse (5.4s → 1.25s), as a cross-cutting change;
+  - the milestone's tests take about 8 minutes serially;
+  - `examples/slide` takes 41s cold;
+  - the engaged bound is a heuristic.
+  - The final exit rule (deepest exit) makes the after-probe's NEMA pilot stop 13.8mm deep, because a pillar stands in the bore's path. That pillar's own pilot then breaks out. This is a real conflict in that model, which the old rule hid; the build note names it.
+- **Later scope:**
+  - a throated worm wheel;
+  - UNF, BSP and NPT;
+  - springs and augers as kit parts;
+  - load ratings.
+

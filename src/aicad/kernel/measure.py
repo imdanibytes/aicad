@@ -75,7 +75,7 @@ from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Compound
 
 from aicad.checks import (FAIL, PASS, Check, CheckResult, Declaration, Fits, Gap, HoleCheck, MaxOverhang,
-                          MinWall, NoInterference, PartDistance, RigidSweep, ScrewFits, StackCheck, ThreadsMate)
+                          MinWall, NoInterference, PartDistance, RigidSweep, ScrewFits, Spin, StackCheck, ThreadsMate)
 from aicad.core.datums import Datum, DatumRef
 from aicad.core.graph import EncapsulationError, ModelError, Ref
 from aicad.timing import span, timed
@@ -1249,9 +1249,10 @@ def _part_distance(node: Built, decl: PartDistance, a: Built, b: Built) -> Check
     """Each pair's smallest distance (0 when they touch or overlap) against
     `expected` ± `tol`; the measured value and location are the pair
     furthest from `expected`. A pair that touches must part under a shift of
-    `slack` along the line of their origins (`_parted_by_slack`), else it
-    overlaps: at an expected 0mm (gears at zero backlash) a distance cannot
-    tell a touch from a misphased tooth."""
+    `slack` along the line of their origins, or along `slack_along` in b's
+    own frame (`_parted_by_slack`), else it overlaps: at an expected 0mm
+    (gears at zero backlash) a distance cannot tell a touch from a misphased
+    tooth."""
     want, tol = decl.expected.value, decl.tol.value
     off, worst, units = [], None, {}
     axis = _node_axis(node)
@@ -1260,9 +1261,10 @@ def _part_distance(node: Built, decl: PartDistance, a: Built, b: Built) -> Check
         value, pairs = ux.distance(uy, axis=axis)
         value = 0.0 if value <= _EPS else value
         where = _midpoint(pairs)
-        if value == 0.0 and not _parted_by_slack(ux, uy, None, None, decl.slack.value, _EPS, axis):
-            off.append(f"{x.part.path} and {y.part.path} touch or overlap, beyond a {decl.slack} shift along "
-                       f"their line of centres")
+        if value == 0.0 and not _parted_by_slack(ux, uy, None, None, decl.slack.value, _EPS, axis,
+                                                 decl.slack_along):
+            line = "their line of centres" if decl.slack_along is None else "the slack's direction"
+            off.append(f"{x.part.path} and {y.part.path} touch or overlap, beyond a {decl.slack} shift along {line}")
         elif abs(value - want) > tol + _EPS:
             off.append(f"{x.part.path} and {y.part.path} are {value * mm} apart")
         if worst is None or abs(value - want) > abs(worst[0] - want):
@@ -1280,7 +1282,8 @@ class Sample:
     """One pair at one step of a `RigidSweep`: its smallest distance (mm)
     and where (world, the midpoint of the closest points). `slack` is True
     when the pair touches but a shift of the sweep's `slack` along the line
-    of their origins parts them (`RigidSweep.slack`): not a clash."""
+    of their origins (or the pair's `slack_along`) parts them
+    (`RigidSweep.slack`): not a clash."""
 
     label: str
     a: str
@@ -1290,26 +1293,41 @@ class Sample:
     slack: bool = False
 
 
-def _motion_trsf(node: Built, motion) -> gp_Trsf:
-    """A planar motion `(turn_deg, du, dv)` in `node`'s own frame, as a
-    world transform: P · (shift ∘ turn) · P⁻¹, P the node's placement."""
-    turn, du, dv = motion
+def _motion_trsf(node: Built, motion, unit: Built | None = None) -> gp_Trsf:
+    """A motion as a world transform: a planar `(turn_deg, du, dv)` in `node`'s own frame, P·(shift∘turn)·P⁻¹ with
+    P the node's placement; a `Spin` in the unit's own frame, U·(shift∘turn)·U⁻¹ with U the unit's (G2a)."""
     rot, shift = gp_Trsf(), gp_Trsf()
-    rot.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), math.radians(turn))
-    shift.SetTranslation(gp_Vec(du, dv, 0))
+    if isinstance(motion, Spin):
+        rot.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), math.radians(motion.turn))
+        shift.SetTranslation(gp_Vec(*motion.shift))
+        place = None if unit is None else unit.placement
+    else:
+        turn, du, dv = motion
+        rot.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), math.radians(turn))
+        shift.SetTranslation(gp_Vec(du, dv, 0))
+        place = node.placement
     local = shift.Multiplied(rot)  # turn first, then shift
-    if node.placement is None:
+    if place is None:
         return local
-    return node.placement.Multiplied(local).Multiplied(node.placement.Inverted())
+    return place.Multiplied(local).Multiplied(place.Inverted())
 
 
 def _parted_by_slack(ux: _Unit, uy: _Unit, tx: gp_Trsf | None, ty: gp_Trsf | None, slack: float,
-                     clear: float, axis=None) -> bool:
+                     clear: float, axis=None, along: tuple | None = None) -> bool:
     """Whether shifting `uy` by `slack` (mm), either way along the line from
     `ux`'s origin to its own (each moved by its motion; None: as placed),
-    moves it more than `clear` from `ux`. False with no slack, or when the
-    origins coincide (no line)."""
-    line = gp_Vec(ux.origin_at(tx), uy.origin_at(ty))
+    moves it more than `clear` from `ux`; with `along` (G2a), along that
+    direction in `uy`'s own frame (as placed, then moved by its motion)
+    instead: a rack's pitch-line normal, where the line between the origins
+    runs along the rack. False with no slack, or when the origins coincide
+    (no line)."""
+    if along is not None:
+        line = gp_Vec(*along)
+        for trsf in (uy.built.placement, ty):
+            if trsf is not None:
+                line = line.Transformed(trsf)
+    else:
+        line = gp_Vec(ux.origin_at(tx), uy.origin_at(ty))
     if slack <= 0 or line.Magnitude() <= _EPS:
         return False
     line.Normalize()
@@ -1340,15 +1358,16 @@ def sweep_samples(node: Built, decl: RigidSweep) -> list[Sample]:
             if not isinstance(unit, Part) or unit.owner is not node.part or node.children.get(unit.name) is None:
                 raise EncapsulationError(f"{decl.label} moves {getattr(unit, 'path', unit)}, which is not a direct "
                                          f"child of {node.part.path}", path=node.part.path, source=decl.source)
-            moves[unit.name] = _motion_trsf(node, motion)
-        for a, b in groups:
+            moves[unit.name] = _motion_trsf(node, motion, node.children[unit.name])
+        for i, (a, b) in enumerate(groups):
+            along = decl.slack_along[i] if i < len(decl.slack_along) else None
             for x, y in _pairs(a, b):
                 ux, uy = _unit(units, x), _unit(units, y)
                 tx, ty = moves.get(x.part.name), moves.get(y.part.name)
                 value, pairs = ux.distance(uy, tx, ty, axis)
                 value = 0.0 if value <= _EPS else value
                 slack = value <= decl.clear.value and _parted_by_slack(ux, uy, tx, ty, decl.slack.value,
-                                                                       decl.clear.value, axis)
+                                                                       decl.clear.value, axis, along)
                 out.append(Sample(label, x.part.path, y.part.path, value, _midpoint(pairs), slack))
     return out
 

@@ -80,6 +80,14 @@ mech.Mesh(pinion_spec, mech.RackSpec.of(pinion_spec))`:
     yield from mesh.checks()
     yield mech.meshes(self.pinion, self.rack, mesh)
 
+Proving a pair or a train over its motion (G2a §3.4): `mech.turns(self.a,
+self.b, mesh)` (a gear pair, a rack pair, a worm pair) and
+`mech.turns(self, train)`, `train = mech.Train([(drive, self.worm,
+self.wheel), (rack, self.pinion, self.rack, -90*deg)],
+same_shaft=[(self.wheel, self.pinion, 6*mm)])`: `train.ratio`,
+`train.motion(member, a)`, `train.input_for(member, m)`,
+`train.poses(a)`.
+
 `aicad help gears` (`gears_text()`, the MCP resource
 `aicad://reference/gears`) is the kit's reference; examples/gearbox the
 whole planetary gearbox.
@@ -93,8 +101,9 @@ from aicad.kits.mech.planetary import MODULES, Options, Planetary, Rejected
 from aicad.kits.mech.rack import RackSpec
 from aicad.kits.mech.spec import GearError, GearSpec, check_of, inv, inv_inverse
 from aicad.kits.mech.tooth import flank_start, gear_sketch, ring_sketch
+from aicad.kits.mech.train import Train
 from aicad.kits.mech.worm import WormPair, WormSpec
 
 __all__ = ["GearError", "GearSpec", "MODULES", "Mesh", "Options", "Planetary", "Rack", "RackPiece", "RackSpec",
-           "Rejected", "RingGear", "SpurGear", "Worm", "WormPair", "WormSpec", "WormWheel", "check_of", "flank_start",
-           "gear_sketch", "gears_text", "inv", "inv_inverse", "meshes", "planar_motion", "ring_sketch", "turns"]
+           "Rejected", "RingGear", "SpurGear", "Train", "Worm", "WormPair", "WormSpec", "WormWheel", "check_of",
+           "flank_start", "gear_sketch", "gears_text", "inv", "inv_inverse", "meshes", "planar_motion", "ring_sketch", "turns"]

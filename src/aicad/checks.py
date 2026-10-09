@@ -211,13 +211,17 @@ class PartDistance(Declaration):
     `code`, its message ending in `fix`. A pair that touches must part
     under a shift of `slack` along the line of their origins, as
     `RigidSweep`'s does, else it overlaps and fails: at an expected 0mm (gears
-    at zero backlash), touching and a misphased tooth both measure 0."""
+    at zero backlash), touching and a misphased tooth both measure 0.
+    `slack_along` (G2a), a direction in b's own frame, shifts b along it
+    instead: a rack's pitch-line normal (0, 1, 0), since the line between a
+    pinion's origin and a rack's runs mostly along the rack."""
 
     a: object = None
     b: object = None
     expected: Quantity | None = None
     tol: Quantity | None = None
     slack: Quantity = 0 * mm
+    slack_along: tuple | None = None
     code: str = ""
     fix: str = ""
 
@@ -225,25 +229,41 @@ class PartDistance(Declaration):
         return f"distance({short_name(self.a)}, {short_name(self.b)})"
 
 
+@dataclass(frozen=True)
+class Spin:
+    """A unit's motion in its own frame (G2a): turned `turn` degrees about its own z axis through its own origin
+    (right-handed), then shifted `shift` (mm) along its own x, y and z: a gear or a worm turning on its axis, a
+    rack sliding along its pitch line, wherever the assembly placed it."""
+
+    turn: float = 0.0
+    shift: tuple = (0.0, 0.0, 0.0)
+
+
 @dataclass(frozen=True, eq=False)
 class RigidSweep(Declaration):
     """A kit's check (G1, `mech.turns`; not exported): at each step,
-    `(label, ((unit, (turn_deg, du_mm, dv_mm)), ...))`, those units of
-    direct children turn about the checking part's z axis through its
-    origin, then shift in its xy plane; every unit of each pair in `pairs`
-    must stay more than `clear` apart (touching is a clash, and no boolean
-    is run: OCCT-039). The first clashing step fails with `code`.
+    `(label, ((unit, motion), ...))`, those units of direct children move
+    rigidly: a motion `(turn_deg, du_mm, dv_mm)` turns the unit about the
+    checking part's z axis through its origin, then shifts it in its xy
+    plane (G1); a `Spin` moves it in its own frame (G2a). Every unit of
+    each pair in `pairs` must stay more than `clear` apart (touching is a
+    clash, and no boolean is run: OCCT-039). The first clashing step fails
+    with `code`.
 
     `slack` (G1 carry, Task 3 review) forgives a pair that touches only
     within the solids' own error: one that a shift of `slack`, either way
     along the line through the two units' origins, moves more than `clear`
     apart. Gears built at zero backlash touch, their splines overlapping by
-    about 3µm; a misphased tooth overlaps by far more. 0mm forgives nothing."""
+    about 3µm; a misphased tooth overlaps by far more. 0mm forgives nothing.
+    `slack_along` (G2a), one item per pair of `pairs` (missing: None),
+    gives a pair's b a direction in its own frame to shift along instead
+    of that line: a rack's pitch-line normal (0, 1, 0)."""
 
     steps: tuple = ()
     pairs: tuple = ()
     clear: Quantity = 1e-6 * mm
     slack: Quantity = 0 * mm
+    slack_along: tuple = ()
     code: str = ""
     fix: str = ""
 

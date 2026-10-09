@@ -40,9 +40,10 @@ def _tagged(shape, tag: Tag) -> TaggedShape:
 
 
 def _sweep(body, feature, frame: Frame, form: ThreadForm, lo: float, hi: float, *, cut: bool, flank: str,
-           ends: str, index=None, record=None) -> TaggedShape:
+           ends: str, index=None, record=None, analytic: bool = True) -> TaggedShape:
     """The outline swept along `frame`'s axis over [lo, hi] (already 0.01mm inside the stock), joined under the
-    analytic guard: the outline's part beyond `form.root_r`, by Pappus."""
+    analytic guard: the outline's part beyond `form.root_r`, by Pappus. Without `analytic` (other material in
+    the tooth's way) the guard takes `helix`'s fresh reading of the material instead."""
     spec = form.spec
     pitch = spec.pitch.value
     sketch = form.sketch
@@ -64,13 +65,16 @@ def _sweep(body, feature, frame: Frame, form: ThreadForm, lo: float, hi: float, 
             record(tool)
         return tool
 
-    return helix.join(body, feature, build, cut=cut, vt=vt, expected=expected)
+    return helix.join(body, feature, build, cut=cut, vt=vt, expected=expected if analytic else None)
 
 
-def add_tooth(body: TaggedShape, feature, frame: Frame, form: ThreadForm, record) -> TaggedShape:
-    """A `Thread`'s tooth on its core: over [0.01, length - 0.01] of the core's own range."""
+def add_tooth(body: TaggedShape, feature, frame: Frame, form: ThreadForm, record, *,
+              analytic: bool = True) -> TaggedShape:
+    """A `Thread`'s tooth on its core: over [0.01, length - 0.01] of the core's own range. `analytic`: the core
+    is the tooth's only stock, so what it adds is its Pappus volume beyond the core; else (a thread through a
+    plate, whose tooth runs into the plate) the guard reads the material afresh (`helix._material`)."""
     return _sweep(body, feature, frame, form, helix.MARGIN, feature.length - helix.MARGIN, cut=False,
-                  flank="flank", ends="flank", record=record)
+                  flank="flank", ends="flank", record=record, analytic=analytic)
 
 
 def _cone_ring(base: Frame, at: float, direction: float, r_in: float, r_out: float, depth: float, proud: float):
@@ -88,8 +92,9 @@ def _cone_ring(base: Frame, at: float, direction: float, r_in: float, r_out: flo
 
 def bevel(body: TaggedShape, feature, frame: Frame, form: ThreadForm, *, on_body: bool = False) -> TaggedShape:
     """A `Thread`'s 45deg lead-ins: at each end, everything outside the cone from 0.05mm under the core's radius
-    at the face to the crest, `bevel`. The cutter stands 0.5mm proud of a free end; at the start of a thread
-    standing on a body (`on_body`) it starts at the face, so it never grooves the body under the thread."""
+    at the face to the crest, `bevel`. The cutter stands 0.5mm proud of a free end; at a start with the body's
+    material under it (`on_body`: a head the thread stands on, `.on()` or `.at()`) it starts at the face, so it
+    never grooves the body under the thread."""
     depth = form.crest_r - form.root_r + 0.05
     for at, direction, proud in ((0.0, 1.0, 0.0 if on_body else 0.5), (feature.length, -1.0, 0.5)):
         ring = _cone_ring(frame, at, direction, form.root_r - 0.05, form.crest_r, depth, proud)

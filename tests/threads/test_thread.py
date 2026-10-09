@@ -5,6 +5,9 @@ import time
 
 import pytest
 from OCP.BRepAdaptor import BRepAdaptor_Surface
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
+from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 
 from aicad import Thread, build, mm
 from aicad.kernel.evaluate import evaluate
@@ -13,7 +16,7 @@ from aicad.profile import Profile
 from aicad.refs.faceset import UnknownReferenceError
 from aicad.refs.tags import Tag
 from aicad.thread import ThreadError
-from tests.threads.parts import M10, Beveled, Five, Rod, Screw, Small
+from tests.threads.parts import M10, Aside, AtHead, Beveled, BeveledScrew, Five, Rod, Screw, Small
 
 FDM = Profile(process="fdm")
 
@@ -60,19 +63,76 @@ def test_a_machined_thread_is_the_basic_profile():
 
 
 def test_twenty_turns_build_in_under_2s():
-    """Spec §7.2: a 20-turn thread (M10, 30mm) builds in under 2s."""
+    """Spec §7.2: a 20-turn thread (M10, 30mm) builds in under 2s (about 1.3s idle), the best of two runs, so a
+    CPU busy for one run does not fail it."""
     evaluate(Screw(length=3 * mm))  # warm the kernel's imports
-    start = time.perf_counter()
-    built = evaluate(Rod())
-    assert time.perf_counter() - start < 2.0
-    assert is_valid(built.body.shape)
+    times = []
+    for _ in range(2):
+        start = time.perf_counter()
+        built = evaluate(Rod())
+        times.append(time.perf_counter() - start)
+        assert is_valid(built.body.shape)
+        if times[-1] < 2.0:
+            break
+    assert min(times) < 2.0, times
+
+
+def _beyond(shape, z: float, r: float, dz: float = 0.002) -> float:
+    """The volume of `shape` in a slab `dz` thick at height z, outside radius r about the z axis."""
+    ax = gp_Ax2(gp_Pnt(0.0, 0.0, z - dz / 2), gp_Dir(0.0, 0.0, 1.0))
+    ring = BRepAlgoAPI_Cut(BRepPrimAPI_MakeCylinder(ax, 8.0, dz).Shape(),
+                           BRepPrimAPI_MakeCylinder(ax, r, dz).Shape()).Shape()
+    return volume(BRepAlgoAPI_Common(shape, ring).Shape())
 
 
 def test_a_bevel_cuts_45deg_lead_ins_at_both_ends():
+    """The lead-in is the 45deg cone from 0.05mm under the core at each end face: 0.2, 0.4 and 0.6mm in from
+    either end the thread's outermost material lies within 0.02mm under the cone, never beyond it (unbevelled it
+    reaches 4.22, 4.56 and 4.79mm there)."""
     p = Beveled()
     built = evaluate(p)
-    assert len(built.faces(p.thread.bevel)) >= 2 and is_valid(built.body.shape)
-    assert volume(built.body.shape) < volume(evaluate(Screw()).body.shape) - math.pi * 64 * 5
+    shape = built.body.shape
+    assert len(built.faces(p.thread.bevel)) >= 2 and is_valid(shape)
+    form = M10.form(external=True, process="fdm", profile=FDM)
+    for z in (0.2, 0.4, 0.6):
+        cone = form.root_r - 0.05 + z
+        for at in (z, 15 - z):
+            assert _beyond(shape, at, cone - 0.02) > 0, (at, cone)  # material within 0.02mm of the cone
+            assert _beyond(shape, at, cone + 0.003) < 1e-9, (at, cone)  # none beyond it (the slab's own 0.001)
+
+
+class _Cutters:
+    """Records how far proud of its face each bevel cutter stands (`threads._cone_ring`'s `proud`)."""
+
+    def __init__(self, monkeypatch):
+        from aicad.kernel import threads
+
+        self.proud, real = [], threads._cone_ring
+
+        def spy(*args):
+            self.proud.append(args[-1])
+            return real(*args)
+
+        monkeypatch.setattr(threads, "_cone_ring", spy)
+
+
+@pytest.mark.parametrize("part", [BeveledScrew, AtHead], ids=["on", "at"])
+def test_a_bevel_on_a_head_leaves_the_head_whole(monkeypatch, part):
+    """A thread standing on its head, placed .on() its top or .at() it: the start cutter starts at the face
+    (proud of it, it would groove the head)."""
+    cutters = _Cutters(monkeypatch)
+    shape = evaluate(part()).body.shape
+    assert cutters.proud == [0.0, 0.5] and is_valid(shape) and len(solids_of(shape)) == 1
+    head = BRepPrimAPI_MakeCylinder(8.0, 5.0).Shape()
+    assert volume(BRepAlgoAPI_Common(shape, head).Shape()) == pytest.approx(math.pi * 64 * 5, abs=1e-6)
+
+
+def test_a_bevel_with_a_free_start_stands_proud_at_both_ends(monkeypatch):
+    """A thread .at() through a plate has a body but a free start: both cutters stand 0.5mm proud (flush, the
+    cutter would be coplanar with the core's own start)."""
+    cutters = _Cutters(monkeypatch)
+    shape = evaluate(Aside()).body.shape
+    assert cutters.proud == [0.5, 0.5] and is_valid(shape) and len(solids_of(shape)) == 1
 
 
 def test_below_m5_on_fdm_is_bad_thread_at_its_line():
@@ -100,9 +160,11 @@ def test_a_thread_too_short_is_bad_thread():
     with pytest.raises(ThreadError) as exc:
         Thread(M10, 2.9 * mm)
     assert "needs at least two pitches, 3mm" in exc.value.message
+    assert exc.value.source == f"{__file__}:{exc.traceback[0].lineno + 1}"  # this file's line, the Thread(...)
     with pytest.raises(ThreadError) as exc:
         Thread(M10, 4 * mm, bevel=True)
     assert "and its two lead-ins" in exc.value.message
+    assert exc.value.source == f"{__file__}:{exc.traceback[0].lineno + 1}"
 
 
 def _line(text: str) -> int:

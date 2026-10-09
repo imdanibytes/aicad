@@ -9,10 +9,11 @@ class Screw(Part):
 
     process = "fdm"
     length: Length = 15 * mm
+    bevel = False
 
     def build(self):
         self.head = Cylinder(8 * mm, 5 * mm)
-        self.thread = Thread(M10, self.length).on(self.head.top)
+        self.thread = Thread(M10, self.length, bevel=self.bevel).on(self.head.top)
 
 
 class Rod(Part):
@@ -29,6 +30,32 @@ class Beveled(Part):
 
     def build(self):
         self.thread = Thread(M10, 15 * mm, bevel=True)
+
+
+class Aside(Part):
+    """A beveled thread placed .at() through a plate: its start, 5mm under the plate, is free."""
+
+    process = "fdm"
+
+    def build(self):
+        self.plate = Extrude(Sketch.rect(20 * mm, 20 * mm), 5 * mm)
+        self.thread = Thread(M10, 15 * mm, bevel=True).at(0 * mm, 0 * mm, -5 * mm)
+
+
+class BeveledScrew(Screw):
+    """The screw with 45deg lead-ins: its start cutter must not groove the head."""
+
+    bevel = True
+
+
+class AtHead(Part):
+    """A beveled thread placed .at() on its head's top, not .on() it: its start has the head under it."""
+
+    process = "fdm"
+
+    def build(self):
+        self.head = Cylinder(8 * mm, 5 * mm)
+        self.thread = Thread(M10, 15 * mm, bevel=True).at(0 * mm, 0 * mm, 5 * mm)
 
 
 class Small(Part):

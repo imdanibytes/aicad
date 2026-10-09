@@ -1048,9 +1048,16 @@ def _apply_thread(feature: Thread, body: TaggedShape | None, datums: dict, roles
     core = _placed_frames(extrude(feature, core_sf, feature.length), feature, frame, feature.length, "start", "end")
     record_roles(roles, core, feature)
     _note_tool(feature, None, core.shape)
-    on_body = body is not None
+    # the start cutter stands proud of a free start, flush where material lies under it (a head): a boolean of a
+    # cylinder, so a thread .at() a head is right too, and one passing through a plate stands proud (Fix round 1)
+    on_body = feature.beveled and body is not None and helix.axial_range(
+        body, frame, 0.0, form.crest_r + 0.5, span=(-0.5, 0.0)) is not None
+    # the analytic guard holds while the core is the tooth's only stock: no other material in its annulus
+    clear = body is None or helix.axial_range(body, frame, form.root_r, form.crest_r,
+                                              span=(0.0, feature.length)) is None
     body = core if body is None else fuse(body, core, feature)
-    body = threads.add_tooth(body, feature, frame, form, lambda tool: record_roles(roles, tool, feature))
+    body = threads.add_tooth(body, feature, frame, form, lambda tool: record_roles(roles, tool, feature),
+                             analytic=clear)
     if feature.beveled:
         body = threads.bevel(body, feature, frame, form, on_body=on_body)
     return body

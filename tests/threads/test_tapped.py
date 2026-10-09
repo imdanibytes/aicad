@@ -92,6 +92,7 @@ def test_a_tapped_hole_too_shallow_for_two_pitches_is_bad_thread():
     result = build(Tapped(hole.tapped(M10), 2.5 * mm))
     [error] = [d for d in result.diagnostics if d.level == "error"]
     assert error.code == "bad-thread" and "needs at least two pitches (3mm) of material" in error.message
+    assert error.source.endswith(f"parts.py:{_line('self.tapped = Holes(self.spec, self.depth)')}")
 
 
 def test_a_modelled_bore_takes_no_hole_allowance():

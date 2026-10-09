@@ -4,7 +4,7 @@ hole in a shelled box's front wall leaves the back wall whole. A diameter hole w
 everything."""
 import pytest
 
-from aicad import (M3, PANEL_M8, Box, Cylinder, Holes, Part, Shell, build, hole, mm)
+from aicad import (M3, PANEL_M8, Box, Cylinder, Extrude, Holes, Part, Shell, Sketch, build, hole, mm, xyz)
 from aicad.cache import BuildCache
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import bounds
@@ -184,3 +184,33 @@ def test_a_hole_whose_material_cannot_be_measured_goes_through_everything_and_sa
     [note] = notes(result, "hole-through-everything")
     assert note.level == "info" and "goes through everything on its axis" in note.message
     assert "depth=" in note.message
+
+
+# --- G2a final fixes P1: the run of material along the axis, not the connected piece (the after-probe's housing) --
+
+
+class Housing(Part):
+    """A hollow box (walls 4mm, x -30 to 30, y -25 to 25, a 3mm floor, open at its top) and a 22mm bore drilled
+    into its +y wall at x = 16mm, z = 15mm: the bore's radius reaches 1mm into the +x wall (x 26 to 30), which runs
+    the length of the axis to the far wall, so inside the tool's cylinder the wall drilled, the +x wall and the far
+    wall are one connected piece; a pier stands on the axis in the cavity (y -8 to -2). The after-probe's motor
+    plate, its pillar and its far wall (stuck point 5)."""
+
+    process = "fdm"
+
+    def build(self):
+        self.body = Extrude(Sketch.rect(60 * mm, 50 * mm), 30 * mm)
+        self.cavity = Extrude(Sketch.rect(52 * mm, 42 * mm).at(0 * mm, 0 * mm, 30 * mm), 27 * mm, cut=True)
+        self.pier = Extrude(Sketch.rect(10 * mm, 6 * mm).at(16 * mm, -5 * mm, 3 * mm), 20 * mm)
+        self.pilot = Holes(hole.bore(22 * mm), at=[xyz(x=16 * mm, z=15 * mm)]).through(self.body.side["+v"])
+
+
+def test_a_spec_hole_stops_at_its_wall_though_a_side_wall_joins_it_to_the_far_wall():
+    result = build(Housing())
+    _, y0, _, _, y1, _ = wall_bounds(result.built, result.built.part.pilot.wall)
+    assert y1 == pytest.approx(25) and y0 == pytest.approx(20.5, abs=0.01), (y0, y1)  # the wall and its margin
+    [note] = notes(result, "hole-stops-at-wall")
+    assert "stops where it first comes out, 4mm in" in note.message, note.message
+    assert "more material 23mm further on its axis" in note.message, note.message  # the pier, at y = -2
+    assert "housing.pier" in note.message and "housing.cavity" in note.message, note.message  # what lies beyond
+    assert "(≥ 50mm)" in note.message, note.message  # the span: to the far wall's outside

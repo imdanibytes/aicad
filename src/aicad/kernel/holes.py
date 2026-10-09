@@ -78,7 +78,7 @@ def spec_holes(target: TaggedShape, frame, feature, profile, notes: list | None 
     else:
         x0, y0, z0, x1, y1, z1 = bounds(target.shape)
         everything = math.dist((x0, y0, z0), (x1, y1, z1)) + 2
-    tools, said, axes = [], {}, []
+    tools, said, axes, rays = [], {}, [], None
     for f, i in drilled:
         outline = hole_outline(f, resolved, feature.teardrop, direction)
         turned = _turned_flat(f, outline, feature)
@@ -87,7 +87,9 @@ def spec_holes(target: TaggedShape, frame, feature, profile, notes: list | None 
         for u, v in hole_offsets(feature, f):
             centre = f.point(u, v)
             if not blind:
-                length, note = _through_length(target, f, centre, resolved.segments, everything, feature)
+                if rays is None:
+                    rays = AxialRays(target.shape)
+                length, note = _through_length(target, f, centre, resolved.segments, everything, feature, rays)
                 if note is not None:
                     said.setdefault(*note)
             segments = fitted if blind else _fitted(list(resolved.segments), length, feature)
@@ -136,25 +138,91 @@ def _turned_flat(f: Frame, outline: "Outline", feature) -> str | None:
 
 
 EXIT_MARGIN = 0.5  # mm: how far a through hole's tool runs past where it comes out (less in a narrower gap)
+RAY_RING = 0.5  # share of the bore's radius: the ring of axial rays round the centre ray (inside a D's flat)
+RAY_COUNT = 8  # rays on that ring
+RAY_STEP = 1e-3  # mm: how far inside the drilled face a ray starts, so it starts in the material
+NAMED_BEYOND = 3  # how many faces of the material beyond a note names
+
+
+class AxialRays:
+    """Rays along a hole's axis through one body (`IntCurvesFace_ShapeIntersector`, loaded once per `Holes`): where
+    each leaves the material it starts in and where it next meets material, with that face."""
+
+    def __init__(self, shape):
+        from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
+
+        self.shape = shape
+        self.hits = IntCurvesFace_ShapeIntersector()
+        self.hits.Load(shape, 1e-6)
+
+    def _inside(self, point) -> bool:
+        from OCP.BRepClass3d import BRepClass3d_SolidClassifier
+        from OCP.TopAbs import TopAbs_IN
+        from OCP.gp import gp_Pnt
+
+        return BRepClass3d_SolidClassifier(self.shape, gp_Pnt(*point), 1e-6).State() == TopAbs_IN
+
+    def run(self, start: Vec, direction: Vec):
+        """`(exit, entry, face)` along the ray from `start` (mm along it): where it leaves the material it starts
+        in, and where it next enters material (None, None past the body) on `face`; None when `start` is outside
+        the body. Each stretch between two crossings is classified at its middle: a ray grazing a face is not
+        taken for a way out."""
+        from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
+
+        if not self._inside(start):
+            return None
+        self.hits.Perform(gp_Lin(gp_Pnt(*start), gp_Dir(*direction)), 1e-9, 1e7)
+        found = sorted(((self.hits.WParameter(k), k) for k in range(1, self.hits.NbPnt() + 1)), key=lambda h: h[0])
+        crossings = []
+        for t, k in found:
+            if not crossings or t - crossings[-1][0] > 1e-7:
+                crossings.append((t, self.hits.Face(k)))
+        exit_ = None
+        for j, (t, face) in enumerate(crossings):
+            if j + 1 == len(crossings):
+                inside = False
+            else:
+                mid = (t + crossings[j + 1][0]) / 2
+                inside = self._inside(tuple(s + mid * d for s, d in zip(start, direction)))
+            if exit_ is None and not inside:
+                exit_ = t
+            elif exit_ is not None and inside:
+                return exit_, t, face
+        return (exit_ if exit_ is not None else 0.0), None, None
+
+
+def _ray_starts(f: Frame, centre: Vec, axis: Vec, r: float) -> list[Vec]:
+    """Where the axial rays start: the centre and `RAY_COUNT` points on a ring `RAY_RING`·r round it, each
+    `RAY_STEP` inside the drilled face."""
+    out = []
+    for k in range(RAY_COUNT + 1):
+        a, b = (0.0, 0.0) if k == 0 else (RAY_RING * r * math.cos(2 * math.pi * k / RAY_COUNT),
+                                           RAY_RING * r * math.sin(2 * math.pi * k / RAY_COUNT))
+        out.append(tuple(c + a * u + b * v + RAY_STEP * n for c, u, v, n in zip(centre, f.u, f.v, axis)))
+    return out
 
 
 def _through_length(target: TaggedShape, f: Frame, centre: Vec, segments, everything: float,
-                    feature) -> tuple[float, tuple[str, str] | None]:
-    """How long a spec hole with no depth is (M6a final fix P1): through the material it starts in, and no
-    further. A cylinder of the bore's radius `everything` long down the axis, in common with the body, falls into
-    pieces; the one touching the drilled face is the material the hole starts in, and the hole runs to that
-    piece's far side plus `EXIT_MARGIN` (at most half the gap to the next piece along the axis). A hole whose
-    mouth touches no material (or a boolean OCCT cannot do) goes through everything, as a diameter hole does. A
-    seat deeper than that material is `bad-hole` at the feature's line. Returns the length and a note `(code,
-    message)` or None: more material further on the axis (`STOPS_CODE`; not for a panel part, which mounts in one
-    wall), or the fallback through everything (`THROUGH_CODE`). One boolean per hole: a cost a large pattern of
-    through spec holes pays."""
+                    feature, rays: "AxialRays | None" = None) -> tuple[float, tuple[str, str] | None]:
+    """How long a spec hole with no depth is (M6a final fix P1, G2a final fixes P1): through the material it
+    starts in, and no further. A cylinder of the bore's radius `everything` long down the axis, in common with the
+    body, falls into pieces; the material the hole starts in lies in the one touching the drilled face. Within it,
+    the hole comes out where its section does: the median of where axial `rays` (the centre and a ring at half the
+    radius) first leave the material, so a rib or a side wall that grazes the bore and joins the drilled wall to
+    the far one (the after-probe's housing: one connected piece in the cylinder) does not carry the hole through
+    the whole part. The hole runs there plus `EXIT_MARGIN` (at most half the gap to the next material along the
+    axis). A hole whose mouth touches no material (or a boolean OCCT cannot do) goes through everything, as a
+    diameter hole does. A seat deeper than that material is `bad-hole` at the feature's line. Returns the length
+    and a note `(code, message)` or None: more material further on the axis (`STOPS_CODE`, naming the faces where
+    the rays meet it; not for a panel part, which mounts in one wall), or the fallback through everything
+    (`THROUGH_CODE`). One boolean per hole: a cost a large pattern of through spec holes pays."""
     from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
     from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
     from OCP.TopAbs import TopAbs_SOLID
     from OCP.TopExp import TopExp_Explorer
     from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 
+    from aicad.kernel.explain import face_name
     from aicad.kernel.faces import extent_along
 
     axis = tuple(-c for c in f.n)
@@ -177,13 +245,29 @@ def _through_length(target: TaggedShape, f: Frame, centre: Vec, segments, everyt
     note = None
     if starting:
         thick = max(starting)
-        beyond = [lo for lo, _ in pieces if lo > thick + 1e-6]
-        margin = EXIT_MARGIN if not beyond else min(EXIT_MARGIN, (min(beyond) - thick) / 2)
+        runs = []
+        if rays is not None:
+            runs = [run for run in (rays.run(p, axis) for p in _ray_starts(f, centre, axis, segments[-1].d / 2))
+                    if run is not None]
+        met = []  # (depth, face) where a ray meets material past where the hole comes out
+        if runs:
+            exits = sorted(RAY_STEP + e for e, _, _ in runs)
+            thick = min(thick, exits[len(exits) // 2])
+            met = sorted(((RAY_STEP + t, face) for _, t, face in runs if t is not None and RAY_STEP + t > thick + 1e-6),
+                         key=lambda m: m[0])
+        beyond = sorted([lo for lo, _ in pieces if lo > thick + 1e-6] + [t for t, _ in met])
+        margin = EXIT_MARGIN if not beyond else min(EXIT_MARGIN, (beyond[0] - thick) / 2)
         length = thick + margin
         if beyond and feature.spec.purpose != "panel":
             span = max(hi for _, hi in pieces)
+            names = []
+            for _, face in met:
+                name = face_name(target.table, face)
+                if name is not None and name not in names:
+                    names.append(name)
+            what = f" ({', '.join(names[:NAMED_BEYOND])})" if names else ""
             note = (STOPS_CODE, f"{feature.spec} stops where it first comes out, {round(thick, 2):g}mm in; the part "
-                                f"has more material {round(min(beyond) - thick, 2):g}mm further on its axis: give "
+                                f"has more material {round(beyond[0] - thick, 2):g}mm further on its axis{what}: give "
                                 f"depth= the full span (≥ {round(span, 2):g}mm) to go through it all, or drill each "
                                 f"wall from its own face")
     else:

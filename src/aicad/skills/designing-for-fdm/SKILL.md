@@ -90,8 +90,18 @@ More in `resources/sounds-like.md`.
 - **Module** 1.5mm suits a 0.4mm nozzle; 1mm is the floor (`resources/numbers.md`). Every top land at least one extrusion width.
 - **Backlash** is `[fits] gear_backlash`, each tooth's thinning (0.1mm on FDM); raise it toward 0.2mm if printed gears bind.
 - **Print flat**, the gear's face on the bed (its axis along Z).
+- **Helical gears** run quieter: up to 30deg helix on FDM, 45deg as a herringbone (no axial thrust); a pair has opposite hands (`aicad help gears`).
+- **A worm** (`mech.WormPair`): module 1mm or more, printed on its end (allow its flanks' overhang); its wheel is a plain helical gear, point contact: grease it. Self-locking is never guaranteed.
+- **A rack** prints on its side; a rack longer than the bed prints in `segments=` cut at tooth spaces.
 - **Shafts** go in a D-shaft bore, not a round one, for torque: `Holes(hole.bore(D_SHAFT_6), depth)` sizes the D and its flat from the shaft and the process. Model the bought-in shaft (`process = "none"`) and check `no_interference` against it.
 - **Planets slide in axially:** a ring traps its planets radially, so leave the ring open on one side.
+
+## Threads
+
+- **Model them, never by hand:** `Thread(thread.metric("M10"), length).on(face)` for a screw, `Holes(hole.tapped(thread.metric("M10")))` for a nut, and `threads_mate(screw.thread, nut.tapped)` to prove they mate (`aicad help threads`).
+- **Clearance** is `[fits] thread`, 0.2mm a side by default: raise it if a printed pair binds.
+- **Size:** M6 and up print reliably, M8 and up hold more at 0.2mm; M5 warns; below M5 use a heat-set insert or a pilot (`hole.insert`, `hole.pilot`).
+- **Print the axis vertical**; a 60deg thread's flanks are 30deg off the bed: allow that overhang on the thread.
 
 ## Known limits
 

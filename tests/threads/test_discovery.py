@@ -1,0 +1,163 @@
+"""Finding the threads (G2a Task 10, spec §4): aicad help threads equal over the CLI and MCP, its snippets built in a
+worked file, its numbers what aicad.thread computes, and the threads-available hint on a hand-made thread."""
+import anyio
+import pytest
+
+from aicad import build_file, skills
+from aicad.cli import main
+from aicad.thread import metric, nut_hex, threads_text, trapezoidal
+
+SNIPPETS = ('thread.metric("M10")', "thread.nut_hex(M10)", "Thread(M10, 15*mm).on(self.knob.top)",
+            "Holes(hole.tapped(M10)).through(self.body.end)", "threads_mate(self.screw.thread, self.nut.tapped)",
+            'allow("potential-overhang", on=self.thread')
+
+WORKED = '''"""A thumb screw in a printed nut (the snippets of aicad help threads)."""
+from aicad import Assembly, Cylinder, Extrude, Holes, Part, Sketch, Thread, hole, mm, thread, threads_mate
+
+M10 = thread.metric("M10")
+NUT = thread.nut_hex(M10)
+
+
+class ThumbScrew(Part):
+    def build(self):
+        self.knob = Cylinder(15*mm, 8*mm)
+        self.thread = Thread(M10, 15*mm).on(self.knob.top)
+        self.allow("potential-overhang", on=self.thread, reason="a 60deg thread's flank, as on any printed screw")
+
+
+class Nut(Part):
+    def build(self):
+        self.body = Extrude(Sketch.polygon(6, across_flats=NUT.across_flats), NUT.thickness)
+        self.tapped = Holes(hole.tapped(M10)).through(self.body.end)
+        self.allow("potential-overhang", on=self.tapped, reason="an internal thread's flank, as in any printed nut")
+
+
+class Clamp(Assembly):
+    def build(self):
+        self.screw = ThumbScrew().at(0*mm, 0*mm, -2*mm)
+        self.nut = Nut().at(0*mm, 0*mm, 8*mm)
+
+    def checks(self):
+        yield threads_mate(self.screw.thread, self.nut.tapped)
+
+
+__main_part__ = Clamp
+'''
+
+
+@pytest.fixture(autouse=True)
+def package_skills(monkeypatch):
+    monkeypatch.setattr(skills, "SKILL_DIRS", [skills.PACKAGE_DIR])
+    monkeypatch.setattr(skills, "REGISTERED", [])
+    monkeypatch.setenv(skills.ENV, str(skills.PACKAGE_DIR))
+    monkeypatch.setenv(skills.ENV_ONLY, "1")
+
+
+def _project(tmp_path, code):
+    (tmp_path / "project.toml").write_text('[project]\nprocess = "fdm"\n')
+    (tmp_path / "parts").mkdir(exist_ok=True)
+    (tmp_path / "parts" / "p.py").write_text(code)
+    return build_file("parts/p.py", root=tmp_path)
+
+
+def test_help_threads_is_the_text_the_mcp_resource_serves(capsys):
+    assert main(["help", "threads"], supervise=False) == 0
+    assert capsys.readouterr().out.rstrip("\n") == threads_text()
+    pytest.importorskip("mcp")
+    from aicad.mcp_server import INSTRUCTIONS, THREADS_URI, create_server
+
+    assert THREADS_URI == "aicad://reference/threads" and THREADS_URI in INSTRUCTIONS
+    [served] = list(anyio.run(create_server().read_resource, THREADS_URI))
+    assert served.content == threads_text()
+
+
+def test_help_threads_covers_what_the_spec_names():
+    text = threads_text()
+    for words in ("ISO 68-1", "ISO 262", "trapezoidal", "Tr10x2", "nut_hex", "ISO 4032", "[fits] thread", "0.2mm",
+                  "below M5", "hole.insert(...) or a pilot", "M6 and up print reliably", "Thread(", "bevel=True",
+                  "side, flank, start, end", "hole.tapped", "modelled=True", "6g/6H", "threads_mate", "0.05mm",
+                  "0.8·d", "20deg", "36", "threads-interfere", "bad-thread", "printed-thread-small", "HelicalSweep",
+                  "OCCT-043", "UNF, BSP and NPT",
+                  # the reviews' notes (G2a Tasks 4 and 5): what was built
+                  "M8 and up", "M6 26%, M8 41%, M10 51%", "a quarter of the thread's depth", "threads-misfit",
+                  "Tr10x2 about 30deg", "no [fits] hole", "modelled=False"):
+        assert words in text, words
+    assert not text.endswith("\n")
+
+
+def test_the_numbers_in_the_text_are_aicads():
+    """Each number help threads states is what aicad.thread computes (FDM, the default 0.2mm)."""
+    text = threads_text()
+    m10 = metric("M10")
+    assert m10.designation == "M10x1.5" and "M10x1.5" in text and 'thread.metric("M10x1.25")' in text
+    assert metric("M10x1.25").pitch.value == 1.25 and metric("M10", hand="left").label == "M10x1.5 LH"
+    tr = trapezoidal("Tr10x2")
+    assert 'thread.trapezoidal("Tr10x2")   ISO 2904: 30deg, depth P/2' in text
+    assert tr.thread_angle.value == 30 and tr.depth.value == 1.0
+    assert f"M10.depth {m10.depth.value:.3f}mm" in text and m10.flank_angle.value == 30
+    assert f"M10.pitch_d {m10.pitch_d.value:.3f}mm" in text and f"M10.minor_d {m10.minor_d.value:.3f}mm" in text
+    nut = nut_hex(m10)
+    assert f"{nut.across_flats.value:g}mm across flats, {nut.thickness.value:g}mm thick" in text
+    for name, share in (("M6", 26), ("M8", 41), ("M10", 51)):
+        t = metric(name)
+        engaged = t.form(True).crest_r - t.form(False).root_r
+        assert round(100 * engaged / t.depth.value) == share, name
+    m5 = metric("M5")
+    assert round(100 * (m5.form(True).crest_r - m5.form(False).root_r) / m5.depth.value) == 8 and "M5 8%" in text
+    assert "at most 0.16mm" in text and 0.75 * m5.depth.value / 2 == pytest.approx(0.162, abs=1e-3)
+
+
+def test_every_snippet_is_in_the_text_and_the_worked_file_builds(tmp_path):
+    text = threads_text()
+    for snippet in SNIPPETS:
+        assert snippet in text and snippet in WORKED, snippet
+    result = _project(tmp_path, WORKED)
+    assert result.ok and all(c.passed for c in result.checks), str(result)
+    assert not [d for d in result.diagnostics if d.level == "warning" and d.suppressed_reason is None], str(result)
+
+
+HAND_MADE = '''"""An M10 thumb screw. Threads: hand lofted, one section per turn."""
+from aicad import Loft, Part, Sketch, mm
+
+
+class Screw(Part):
+    def build(self):
+        self.turn_0 = Loft([Sketch.circle(5*mm), Sketch.circle(5*mm).at(0*mm, 0*mm, 1.5*mm)])
+'''
+
+
+def test_a_hand_made_thread_gets_the_hint(tmp_path):
+    result = _project(tmp_path, HAND_MADE)
+    [hint] = [d for d in result.diagnostics if d.code == "threads-available"]
+    assert hint.level == "info" and hint.source.endswith("p.py:7")
+    assert hint.message.endswith("draws a Loft in a file that names M10: aicad has modelled threads (aicad help "
+                                 "threads, aicad://reference/threads): thread.metric(\"M10\"), Thread(t, length)"
+                                 ".on(face), Holes(hole.tapped(t)), threads_mate(screw.thread, nut.tapped)")
+
+
+PATH_MADE = '''"""A Tr10x2 lead screw: its thread's tooth drawn by hand."""
+from aicad import Extrude, Part, Sketch, mm
+
+
+class LeadScrew(Part):
+    def build(self):
+        self.tooth = Extrude(Sketch.path(start=(0*mm, 0*mm)).line_to((2*mm, 0*mm)).line_to((0*mm, 2*mm)).close(), 1*mm)
+'''
+
+
+def test_a_path_drawn_thread_gets_the_hint_naming_sketch_path(tmp_path):
+    result = _project(tmp_path, PATH_MADE)
+    [hint] = [d for d in result.diagnostics if d.code == "threads-available"]
+    assert hint.source.endswith("p.py:7"), hint.source
+    assert "draws a Sketch.path in a file that names Tr10x2: " in hint.message
+    assert 'thread.trapezoidal("Tr10x2")' in hint.message and "thread.metric" not in hint.message
+
+
+@pytest.mark.parametrize("code", [
+    HAND_MADE.replace("M10", "M3"),  # a screw, not a thread to model
+    HAND_MADE.replace("Threads: hand lofted", "Hand lofted"),  # no thread in its prose
+    HAND_MADE.replace("from aicad import Loft", "from aicad import thread, Loft"),  # already uses aicad.thread
+])
+def test_no_hint_otherwise(tmp_path, code):
+    result = _project(tmp_path, code)
+    assert not [d for d in result.diagnostics if d.code == "threads-available"]

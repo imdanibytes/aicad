@@ -28,7 +28,7 @@ REPO = Path(__file__).parent.parent
 EXAMPLES = REPO / "examples"
 README = REPO / "README.md"
 QUIET = REPO / "tools" / "quiet.py"
-PROJECTS = ["enclosure", "bookshelf", "knob", "gearbox"]
+PROJECTS = ["enclosure", "bookshelf", "knob", "gearbox", "slide"]
 IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
 
 
@@ -75,7 +75,8 @@ def test_the_examples_are_exactly_these():
     tracked = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard", "examples"], cwd=REPO,
                              capture_output=True, text=True, check=True)  # what a commit would hold
     tops = {Path(p).parts[1] for p in tracked.stdout.split()}
-    assert tops == {"wall_bracket.py", "enclosure", "bookshelf", "knob", "gearbox"}  # G1 Task 7: the gearbox
+    assert tops == {"wall_bracket.py", "enclosure", "bookshelf", "knob", "gearbox",  # G1 Task 7: the gearbox
+                    "slide"}  # G2a Task 10: the slide
     for name in PROJECTS:
         assert (EXAMPLES / name / "project.toml").is_file() and (EXAMPLES / name / ".gitignore").is_file()
         assert (EXAMPLES / name / ".gitignore").read_text() == "out/\n.aicad/\n"
@@ -375,8 +376,8 @@ def test_the_readme_speaks_m2():
                    "aicad://guides", "aicad://guides/<name>", "aicad://reference/features",
                    "aicad://reference/frames", "review-structure", "aicad guide woodwork-casework"):
         assert needle in text, needle
-    for banned in ("mate(", "mated", "class Kit(Part)"):
-        assert banned not in text, banned
+    for banned in ("mate(", "mated", "class Kit(Part)"):  # whole words (G2a Task 10: threads_mate( is not mate()
+        assert re.search(r"(?<!\w)" + re.escape(banned), text) is None, banned
 
 
 def test_the_readme_lists_the_four_examples_and_their_renders():

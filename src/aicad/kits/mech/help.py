@@ -1,9 +1,12 @@
-"""`aicad help gears` (G1 spec §3): the gear kit's reference, the text the
-CLI prints and the MCP resource `aicad://reference/gears` serves. Pure
-Python: never imports OCP or `aicad.kernel`."""
+"""`aicad help gears` (G1 spec §3, G2a spec §4): the gear kit's reference,
+the text the CLI prints and the MCP resource `aicad://reference/gears`
+serves. The G2a snippets are built, and their numbers checked against the
+kit, by `tests/mech/test_discovery.py`. Pure Python: never imports OCP or
+`aicad.kernel`."""
 
 _LINES = (
-    "aicad gears: involute spur and internal gears and planetary sets (aicad.kits.mech; from aicad.kits import mech)",
+    "aicad gears: involute spur, helical and internal gears, planetary sets, worms and racks (aicad.kits.mech; from "
+    "aicad.kits import mech)",
     "",
     "Start at the top",
     "  a gearbox (ring fixed, sun in, carrier out): GB = mech.Planetary.options(ratio=4.5, planets=3, fits_in=60*mm)[0]",
@@ -66,6 +69,69 @@ _LINES = (
     "  yield mech.turns(self, GB, sun=self.sun, planets=self.planets, ring=self.ring)   the solids moved rigidly to 5 "
     "crank angles over one mesh period; a touch is gear-interference, naming the angle and pair",
     "",
+    "Helical and herringbone gears (G2a)",
+    '  mech.GearSpec(20, 1.5*mm, helix_angle=20*deg, hand="right"): module is the normal module (BOSL2, FreeCAD, '
+    "hobbing): pitch_d = z·m/cos(helix); .transverse_module, .transverse_pressure_angle (21.17deg at 20deg, 20deg)",
+    "  a pair on parallel shafts: one module and helix angle, opposite hands; mech.Mesh(a, b) refuses a wrong hand "
+    "naming the fix (b needs hand='left'); its centre distance uses the transverse module",
+    "  backlash thins each tooth transversely: a helical pair keeps a little less flank clearance from one "
+    "[fits] gear_backlash (6% at 20deg, 13% at 30deg; mesh.flank_gap)",
+    "  mech.SpurGear(spec, width) twists its teeth width·tan(helix)/r from its bottom face (Extrude(..., twist=)), "
+    "a twist over 360deg refused; a bore is cut at turn 0 in the gear's own axes (a D's flat where a spur gear's is)",
+    "  GearSpec(..., helix_angle=30*deg, herringbone=True): one Extrude(..., twist=, herringbone=True), its halves "
+    "twisting opposite ways, no axial thrust; it meshes only with a herringbone, and has no rack yet",
+    "  printing: up to 30deg on FDM (a passing check notes more), 45deg as a herringbone (each half prints from the "
+    "middle out)",
+    "",
+    "Worm and wheel (G2a)",
+    "  DRIVE = mech.WormPair(module=1.5*mm, starts=1, wheel_teeth=30, worm_d=14*mm)   module is the worm's axial "
+    "module (KHK); or lead_angle= in place of worm_d",
+    "    DRIVE.ratio 30, DRIVE.lead_angle 6.12deg, DRIVE.lead 4.712mm, DRIVE.centre_distance 29.5mm, "
+    "DRIVE.self_locking: likely below 4deg, possible to 11deg, no above (never guaranteed: friction decides)",
+    "  self.worm_axis = DRIVE.worm_frame()   the worm's axis, centre_distance from the wheel's, along +y (at= turns "
+    "it about the wheel), u toward the wheel",
+    "  self.worm = mech.Worm(DRIVE, 30*mm).on(self.worm_axis, turn=a)   its origin at its mid-length, a thread "
+    "facing the wheel at turn 0; a ZI worm (its thread an involute helicoid, HelicalSweep's), 6 to 13s to build "
+    "(1 to 4 starts)",
+    "  self.wheel = mech.WormWheel(DRIVE, 8*mm).at(DRIVE.pose_wheel(a))   its origin at its mid-plane: a helical "
+    "gear of the worm's lead angle and hand",
+    "  the wheel is not throated: point contact, what printed worm drives use (a throated wheel is later); grease it",
+    "  printing: a worm on its end overhangs at its flanks: allow potential-overhang on it with that reason; a lead "
+    "angle under 3deg notes it (print the worm lying down, or more starts)",
+    "",
+    "Racks (G2a)",
+    "  RACK = mech.Mesh(PINION, mech.RackSpec.of(PINION))   RACK.travel_per_turn = pi·m·z (24 teeth at m1.5: 113mm), "
+    "RACK.travel(angle)",
+    "  self.rack = mech.Rack(PINION, 80*mm, 10*mm).at(RACK.pose_b(angle_a=pinion_turn, at=-90*deg))   pitch line "
+    "on +x, teeth +y, a tooth space at x = 0; height from its back to its tips; printed on its side",
+    "  ports: pitch (on the pitch line, u +x the way it travels), back (the mounting face opposite the teeth: "
+    "joint(self.rack.back, self.carriage.mount))",
+    "  a helical rack takes the hand opposite its pinion's, as an external pair does: RackSpec.of(pinion) gives it",
+    "  mech.Rack(..., segments=2): pieces cut at tooth spaces, teeth in phase; on FDM a rack longer than the bed "
+    "notes rack-longer-than-bed, naming the fewest segments that fit",
+    "",
+    "Trains: one input, every member's motion and pose (G2a)",
+    "  train = mech.Train([(DRIVE, self.worm, self.wheel), (RACK, self.pinion, self.rack, -90*deg)], "
+    "same_shaft=[(self.wheel, self.pinion, 6*mm)])",
+    "  the first link's a is the input (a worm must be); train.ratio (the last member per input turn: mm for a rack), "
+    "train.per_turn(self.rack, of=self.wheel) 113mm",
+    "  positions: train.poses(a), train.input_at(member, position) (a gear's turn, a rack's origin along its "
+    "travel); changes: train.motion(member, a), train.input_for(member, change) (what over= takes)",
+    "  create the members unplaced, make the train, then place them: poses = "
+    "train.poses(train.input_at(self.rack, self.x)); self.wheel.at(poses[self.wheel]); "
+    "self.worm.on(self.worm_axis, turn=poses[self.worm].turn)",
+    "    input 0 is not position 0: the pairs' phases place the members, so a rack is placed by input_at",
+    "",
+    "Proving pairs over their motion (G2a)",
+    "  yield mech.meshes(self.worm, self.wheel, DRIVE)   any Mesh (gears, a rack) or WormPair: the flank gap",
+    "  yield mech.turns(self.pinion, self.rack, RACK)   one pair over one period (a tooth, a rack's pitch, a worm's "
+    "lead), each solid moved in its own frame, never rebuilt",
+    "  yield mech.turns(self, train)   each link's two members, over train.period (the longest link's period); "
+    "also=[(self.worm, self.rack)] adds pairs (a rack passing the worm); over=train.input_for(self.rack, 150*mm) "
+    "a whole stroke",
+    "    a touch is gear-interference naming the step and the pair; a pair farther apart than in mesh (its flank gap "
+    "+ 0.25·module) is gear-mesh-gap: out of mesh, a rack run off its end",
+    "",
     "Refusals (bad-gear, at the line) and their fixes",
     "  undercut at an explicit shift: shift=\"auto\", or more teeth",
     "  pointed teeth (top land 0 or less): less shift, a smaller addendum, more teeth; pointed only after the "
@@ -76,6 +142,10 @@ _LINES = (
     "  options() with no survivor: the nearest rejected sets with their reasons, and the fix for those reasons: a top "
     "land wants a wider fits_in (a larger module), less backlash or a smaller nozzle; a rim, a wider fits_in or a "
     "smaller module",
+    "  a helical pair of different helix angles or one hand, a herringbone with a plain helical gear; a helical ring "
+    "(not yet); a WormPair given both worm_d and lead_angle, or a root under 0; a rack of another module, angle or "
+    "hand (RackSpec.of(pinion) makes the right one); a Train member reached from no link, a rack driving one, a "
+    "worm that is not the input in train.poses",
     "",
     "Printing (designing-for-fdm, Gears): print gears flat; a D-shaft bore, not a round press fit; planets slide in "
     "axially; raise gear_backlash if they bind",

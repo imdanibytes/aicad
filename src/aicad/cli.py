@@ -16,11 +16,12 @@
                                               values with sources, roles, rules and conventions (M2e)
     aicad test    [DIR] [--checks] [--no-skills]
                                               every parts/*.py main part, a line each
-    aicad help    features|frames|lints|gears|holes|layout
+    aicad help    features|frames|lints|gears|holes|layout|threads
                                               every feature and sketch (arguments, roles, aliases, frames),
                                               how u, v and n are chosen, every lint (what it measures, its
-                                              fix), the gear kit (G1), the hole vocabulary (M6a) or layout
-                                              without hand arithmetic: Stack, xyz, what measures take (L1)
+                                              fix), the gear kit (G1, G2a), the hole vocabulary (M6a), layout
+                                              without hand arithmetic: Stack, xyz, what measures take (L1), or
+                                              modelled threads: specs, Thread, hole.tapped, threads_mate (G2a)
     aicad skill   [NAME [FILE] | NAME --example]
                                               the skills' index, a skill's SKILL.md, one of its
                                               resources (resources/decisions.md) or its example
@@ -473,9 +474,10 @@ def cmd_help(args) -> int:
     from aicad.hole import holes_text
     from aicad.kits.mech import gears_text
     from aicad.layout_help import layout_text
+    from aicad.thread import threads_text
 
     texts = {"features": features_text, "frames": frames_text, "lints": lints_text, "gears": gears_text,
-             "holes": holes_text, "layout": layout_text}
+             "holes": holes_text, "layout": layout_text, "threads": threads_text}
     print(texts[args.topic]())
     return 0
 
@@ -688,8 +690,9 @@ def parser() -> argparse.ArgumentParser:
               "aliases, sketch keys and default-pose frames; 'frames' how u, v and n are chosen; 'lints' every "
               "lint, what it measures and its fix; 'gears' the gear kit: layers, conventions, checks and fixes; "
               "'holes' the hole vocabulary: specs, the process rule, checks and refusals; 'layout' Stack, xyz, what "
-              "measures and checks take, and a part's print direction", [])
-    cmd.add_argument("topic", choices=("features", "frames", "lints", "gears", "holes", "layout"))
+              "measures and checks take, and a part's print direction; 'threads' modelled threads: specs, "
+              "[fits] thread, Thread, hole.tapped, threads_mate", [])
+    cmd.add_argument("topic", choices=("features", "frames", "lints", "gears", "holes", "layout", "threads"))
 
     cmd = add("skill", cmd_skill, "the skills: their index, a skill's SKILL.md, one of its resources, or its "
               "example project", [])

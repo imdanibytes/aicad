@@ -114,10 +114,11 @@ feature of that setup from above.
   thread's diameter, typical: `Chamfer(0.5*mm, edges_between=(face,
   holes.wall))` for M4) so the tap starts square and the first thread does
   not burr up above the face.
-- aicad has no threads: `Holes(hole.tapped(M4))` cuts the tap drill (d − P,
-  3.3mm) and names the thread (M4x0.7) in its spec; name it on the port
-  too (`self.port("gearbox", self.tapped_holes, hardware=M4)`) and in the
-  docstring.
+- A machined tapped hole stays cosmetic: `Holes(hole.tapped(M4))` cuts the
+  tap drill (d − P, 3.3mm) and names the thread (M4x0.7) in its spec
+  (`hole.tapped(M4, modelled=True)` models it, class 6H, when a render needs
+  it); name it on the port too (`self.port("gearbox", self.tapped_holes,
+  hardware=M4)`) and in the docstring.
 - **A clearance hole** is ISO 273's: `Holes(hole.clearance(M5))`, nominal
   (5.5mm) on a cnc part, since a drilled hole comes out at its size
   (`clearance(M5)` needs `[fits] clearance = "0mm"` for the same).

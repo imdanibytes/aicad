@@ -98,7 +98,7 @@ More in `resources/sounds-like.md`.
 ## Known limits
 
 - A standard with no card (`aicad card` lists those there are; flanges and D-shafts have none) has no table in aicad: type the values in from `resources/numbers.md` or the user, with their source.
-- No threads and no tolerance model: name a thread, state a fit.
+- No tolerance model: name a thread's class (a modelled thread is the basic profile, `aicad help threads`), state a fit.
 
 ## Resources
 

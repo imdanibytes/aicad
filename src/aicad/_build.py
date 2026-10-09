@@ -374,7 +374,8 @@ def _with_guides(result: BuildResult, part: Part) -> BuildResult:
     `bad-skill` warning for each skill that does not load (M2d). And
     `result.cards`, the cards `part`'s tree follows, and, for a build that
     evaluated, the `card-available` hints, before the skills read the codes
-    (M2e Task 4), the `gears-available` hint (G1 Task 7) and the `holes-available` hint (M6a Task 8)."""
+    (M2e Task 4), the `gears-available` hint (G1 Task 7), the `threads-available` hint (G2a Task 10) and the
+    `holes-available` hint (M6a Task 8)."""
     with span("build.guides"):
         return _guided(result, part)
 
@@ -384,6 +385,7 @@ def _guided(result: BuildResult, part: Part) -> BuildResult:
     if result.built is not None:
         result.diagnostics += _card_hints(result.tree)
         result.diagnostics += _gear_hints(result.tree)
+        result.diagnostics += _thread_hints(result.tree)
         result.diagnostics += _hole_hints(part, result.profile)
     codes = [d.code for d in result.diagnostics]
     result.guides, problems = pointers(result.tree)
@@ -554,6 +556,90 @@ def _uses_mech(file: str) -> bool:
                 or (node.module == "aicad.kits" and any(a.name == "mech" for a in node.names))):
             return True
     return False
+
+
+# --- the threads-available hint (G2a Task 10) -----------------------------------------------------------------------
+
+DESIGNATION = re.compile(r"\b(M(\d+(?:\.\d+)?)(?:x\d+(?:\.\d+)?)?|Tr\d+(?:\.\d+)?x\d+(?:\.\d+)?)\b")
+
+
+def _thread_hints(tree: dict | None) -> list[Diagnostic]:
+    """The `threads-available` hint (G2a, Decision 30): an info at the first `Loft(` or `Sketch.path(` call of a
+    user part file that names a thread designation of M5 or larger (or Tr) and says "thread" in its prose, when no
+    loaded file uses aicad.thread (an import of thread, Thread or threads_mate, or a hole.tapped call). Never breaks
+    a build."""
+    from aicad.profile import find_root
+
+    if tree is None:
+        return []
+    try:
+        files = _source_files(tree)
+        if any(_uses_thread(f) for f in files):
+            return []
+        for file in files:
+            found = _hand_thread(file)
+            if found is not None:
+                line, call, named = found
+                source = f"{file}:{line}"
+                spec = f'thread.{"trapezoidal" if named.startswith("Tr") else "metric"}("{named}")'
+                return [Diagnostic(INFO, "threads-available", tree["path"],
+                                   f"{display_source(source, find_root(file))} draws a {call} in a file that names "
+                                   f"{named}: aicad has modelled threads (aicad help threads, "
+                                   f"aicad://reference/threads): {spec}, Thread(t, length).on(face), "
+                                   f"Holes(hole.tapped(t)), threads_mate(screw.thread, nut.tapped)", source=source)]
+    except Exception:  # builtin-ok: the hint is advice, never a fault of the build
+        return []
+    return []
+
+
+def _uses_thread(file: str) -> bool:
+    """Whether `file` uses aicad's threads: imports `aicad.thread` (or `thread`, `Thread`, `threads_mate` from
+    aicad), or calls `hole.tapped`; False when it does not parse."""
+    try:
+        module = ast.parse(Path(file).read_text(encoding="utf-8"))
+    except (OSError, SyntaxError, UnicodeDecodeError, ValueError):
+        return False
+    for node in ast.walk(module):
+        if isinstance(node, ast.Import) and any(a.name == "aicad.thread" or a.name.startswith("aicad.thread.")
+                                                for a in node.names):
+            return True
+        if isinstance(node, ast.ImportFrom) and node.module and (
+                node.module == "aicad.thread" or node.module.startswith("aicad.thread.")
+                or (node.module == "aicad" and any(a.name in ("thread", "Thread", "threads_mate") for a in node.names))):
+            return True
+        if (isinstance(node, ast.Attribute) and node.attr == "tapped" and isinstance(node.value, ast.Name)
+                and node.value.id == "hole"):
+            return True
+    return False
+
+
+def _hand_thread(file: str) -> tuple[int, str, str] | None:
+    """`(line, "Loft" or "Sketch.path", designation)` when `file` draws a Loft or a path and its prose names a
+    thread designation of M5 or larger (or Tr) and the word thread; else None."""
+    try:
+        module = ast.parse(Path(file).read_text(encoding="utf-8"))
+    except (OSError, SyntaxError, UnicodeDecodeError, ValueError):
+        return None
+    calls = []
+    for node in ast.walk(module):
+        if isinstance(node, ast.Call):
+            f = node.func
+            if isinstance(f, ast.Name) and f.id == "Loft":
+                calls.append((node.lineno, "Loft"))
+            elif (isinstance(f, ast.Attribute) and f.attr == "path" and isinstance(f.value, ast.Name)
+                  and f.value.id == "Sketch"):
+                calls.append((node.lineno, "Sketch.path"))
+    if not calls:
+        return None
+    prose = " ".join(text for _, _, text in _text_segments(file))
+    if "thread" not in prose.lower():
+        return None
+    for m in DESIGNATION.finditer(prose):
+        name, d = m.group(1), m.group(2)
+        if d is None or float(d) >= 5:
+            line, call = min(calls)
+            return line, call, name
+    return None
 
 
 # --- the holes-available hint (M6a Task 8) -------------------------------------------------------------------------

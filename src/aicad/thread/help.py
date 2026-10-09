@@ -1,0 +1,69 @@
+"""`aicad help threads` (G2a spec §4): the thread vocabulary's reference, the text the CLI prints and the MCP
+resource `aicad://reference/threads` serves. Every snippet is built, and every number checked against
+`aicad.thread`, by `tests/threads/test_discovery.py`. Pure Python: never imports OCP or `aicad.kernel`."""
+
+_LINES = (
+    "aicad threads: modelled screw threads (from aicad import thread, Thread, Holes, hole, threads_mate)",
+    "",
+    "Specs (aicad.thread: values, every number with its source)",
+    '  M10 = thread.metric("M10")   ISO 68-1 basic profile, ISO 262 coarse pitch (M3 0.5 ... M10 1.5 ... M20 2.5): '
+    'M10x1.5; thread.metric("M10x1.25") a fine pitch; hand="left"',
+    '  thread.trapezoidal("Tr10x2")   ISO 2904: 30deg, depth P/2, a lead screw\'s',
+    "  M10.pitch_d 9.026mm, M10.minor_d 8.376mm (D1), M10.flank_angle 30deg (half the 60deg thread angle), "
+    "M10.depth 0.812mm",
+    "  NUT = thread.nut_hex(M10)   ISO 4032 (M3 to M20): 16mm across flats, 8.4mm thick: "
+    "Extrude(Sketch.polygon(6, across_flats=NUT.across_flats), NUT.thickness)",
+    "",
+    "Printing ([fits] thread in project.toml)",
+    "  on an FDM part a screw's thread moves [fits] thread (default 0.2mm) toward its axis and a nut's away from it: "
+    "a window of play of about 100deg of a turn at M10; raise it if prints bind, lower it if they rattle",
+    "  below M5 on FDM is refused (bad-thread): printed threads below M5 do not hold; use hole.insert(...) or a pilot; "
+    "M5 warns (printed-thread-small): M6 and up print reliably",
+    "  at 0.2mm a side the radial overlap left is small on small threads: M5 8%, M6 26%, M8 41%, M10 51% of the "
+    "thread's depth; M8 and up hold more; an M5 pair needs [fits] thread at most 0.16mm to pass threads_mate",
+    "  print a thread's axis vertical; a 60deg thread's flanks are 30deg off the bed: "
+    'self.allow("potential-overhang", on=self.thread, reason="a 60deg thread\'s flank, as on any printed screw")',
+    "  any other process: the basic profile, and the class to put on the drawing (6g/6H; 7e/7H for Tr)",
+    "",
+    "An external thread",
+    "  self.thread = Thread(M10, 15*mm).on(self.knob.top)   a core at the minor diameter and the tooth along a true "
+    "helix, 15mm along the face's n; bevel=True cuts 45deg lead-ins at both ends",
+    "  faces: side, flank, start, end (and bevel); never a pattern; at least two pitches long (and two depths more "
+    "with bevel=True)",
+    "",
+    "An internal thread",
+    "  self.tapped = Holes(hole.tapped(M10)).through(self.body.end)   on FDM: the bore at D1 + 2 x [fits] thread (no "
+    "[fits] hole: the thread's own clearance), the thread cut along a true helix, a 90deg countersink at each open "
+    "end (so the screw starts)",
+    "  a catalog screw works too, hole.tapped(M6); on a machined part hole.tapped stays cosmetic (the tap drill, the "
+    "thread as metadata) unless hole.tapped(M10, modelled=True) (class 6H); modelled=False on FDM is refused "
+    "(bad-hole: a print takes no tap)",
+    "",
+    "Proving a pair mates (in the assembly's checks())",
+    "  yield threads_mate(self.screw.thread, self.nut.tapped)   a Thread of one child, a tapped Holes of another: "
+    "coaxial within 0.05mm and one thread; the screw's crest over the nut's bore by at least a quarter of the "
+    "thread's depth; engaged at least 0.8·d along the axis (both typical, for a printed nut); else threads-misfit, "
+    "naming the fix",
+    "  then clear over at least 20deg of a turn: the screw's phase is searched, not computed: 36 rotations of the "
+    "built screw about its axis; the failure, threads-interfere, names the window, the worst phase and the "
+    "clearance to add",
+    "  a trapezoidal pair's window is narrower at one clearance (its 15deg flanks): Tr10x2 about 30deg at 0.2mm, "
+    "M10 about 100deg",
+    "",
+    "The primitive underneath",
+    '  HelicalSweep(profile, pitch, length, hand="right", cut=False, starts=1).on(face): a Sketch drawn in the axial '
+    "half-plane (u the radius > 0, v along the axis) swept along a true helix; faces flank, ends",
+    "  every helical feature (Thread, hole.tapped, HelicalSweep, mech.Worm) stays 0.01mm inside its stock and is "
+    "checked against its Pappus volume; OpenCascade's seam-phase failure (OCCT-043) is rebuilt one turn per solid, "
+    "else feature-failed naming the guard",
+    "",
+    "Refusals",
+    "  bad-thread: an unknown designation (it lists the sizes); below M5 on FDM; a Thread under two pitches long, a "
+    "tapped hole with under two pitches of material; an inch screw modelled",
+    "  not in aicad yet: UNF, BSP and NPT, tapers, thread callouts on drawings",
+)
+
+
+def threads_text() -> str:
+    """The text of `aicad help threads` and of `aicad://reference/threads` (no trailing newline)."""
+    return "\n".join(_LINES)

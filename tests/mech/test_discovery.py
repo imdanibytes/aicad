@@ -105,3 +105,100 @@ def test_mech_imported_in_another_part_file_silences_the_hint(tmp_path):
     (tmp_path / "parts" / "q.py").write_text(f'"""A housing for the gearbox."""\n{BOX}')
     other = build_file("parts/q.py", root=tmp_path)
     assert [d for d in other.diagnostics if d.code == "gears-available"]
+
+
+# --- G2a Task 10: help gears' helical, worm, rack and train sections ---------------------------------------------
+
+GEAR_SNIPPETS = ("mech.WormPair(module=1.5*mm, starts=1, wheel_teeth=30, worm_d=14*mm)", "DRIVE.worm_frame()",
+                 "mech.Worm(DRIVE, 30*mm)", "mech.WormWheel(DRIVE, 8*mm)",
+                 "mech.Mesh(PINION, mech.RackSpec.of(PINION))", "mech.Rack(PINION, 80*mm, 10*mm)",
+                 "mech.Train([(DRIVE, self.worm, self.wheel), (RACK, self.pinion, self.rack, -90*deg)], "
+                 "same_shaft=[(self.wheel, self.pinion, 6*mm)])",
+                 "train.poses(train.input_at(self.rack, self.x))", "mech.turns(self, train)",
+                 "mech.meshes(self.worm, self.wheel, DRIVE)", 'helix_angle=20*deg, hand="right"',
+                 "helix_angle=30*deg, herringbone=True")
+
+GEAR_WORKED = '''"""A worm drive and a rack (the snippets of aicad help gears, G2a)."""
+from aicad import Assembly, Length, deg, mm
+from aicad.kits import mech
+
+DRIVE = mech.WormPair(module=1.5*mm, starts=1, wheel_teeth=30, worm_d=14*mm)
+PINION = mech.GearSpec(24, 1.5*mm)
+RACK = mech.Mesh(PINION, mech.RackSpec.of(PINION))
+HELICAL = mech.GearSpec(20, 1.5*mm, helix_angle=20*deg, hand="right")
+HERRINGBONE = mech.GearSpec(20, 1.5*mm, helix_angle=30*deg, herringbone=True)
+
+
+class Drive(Assembly):
+    x: Length = -40*mm
+
+    def build(self):
+        self.worm_axis = DRIVE.worm_frame()
+        self.worm = mech.Worm(DRIVE, 30*mm)
+        self.wheel = mech.WormWheel(DRIVE, 8*mm)
+        self.pinion = mech.SpurGear(PINION, 8*mm)
+        self.rack = mech.Rack(PINION, 80*mm, 10*mm)
+        train = self.train()
+        poses = train.poses(train.input_at(self.rack, self.x))
+        self.worm.on(self.worm_axis, turn=poses[self.worm].turn)
+        self.wheel.at(poses[self.wheel])
+        self.pinion.at(poses[self.pinion])
+        self.rack.at(poses[self.rack])
+        self.allow("potential-overhang", on=self.worm, reason="the worm prints on its end: its flanks overhang")
+        self.helical = mech.SpurGear(HELICAL, 8*mm).at(-60*mm, 40*mm, 0*mm)
+        self.herringbone = mech.SpurGear(HERRINGBONE, 8*mm).at(-60*mm, -60*mm, 0*mm)
+
+    def train(self):
+        return mech.Train([(DRIVE, self.worm, self.wheel), (RACK, self.pinion, self.rack, -90*deg)], same_shaft=[(self.wheel, self.pinion, 6*mm)])
+
+    def checks(self):
+        train = self.train()
+        yield from HELICAL.checks()
+        yield from HERRINGBONE.checks()
+        yield from DRIVE.checks()
+        yield mech.meshes(self.worm, self.wheel, DRIVE)
+        yield mech.meshes(self.pinion, self.rack, RACK)
+        yield mech.turns(self, train)
+
+
+__main_part__ = Drive
+'''
+
+
+def test_help_gears_covers_g2a():
+    text = mech.gears_text()
+    for words in ("Helical and herringbone", "normal module", "transverse_pressure_angle", "b needs hand='left'",
+                  "herringbone=True", "30deg", "45deg", "Worm and wheel", "axial module", "self_locking",
+                  "never guaranteed", "not throated", "point contact", "pose_wheel", "worm_frame", "Racks",
+                  "travel_per_turn", "pi·m·z", "segments=", "rack-longer-than-bed", "Trains", "same_shaft",
+                  "input_for", "turns(self, train)", "one period",
+                  # the reviews' notes (G2a Tasks 6 to 9): what was built
+                  "Extrude(..., twist=, herringbone=True)", "6% at 20deg, 13% at 30deg", "turn 0", "ZI",
+                  "6 to 13s", "the hand opposite its pinion's", "back", "input_at", "train.period",
+                  "gear-mesh-gap", "also="):
+        assert words in text, words
+    assert "teeth_top" not in text
+
+
+def test_the_numbers_in_help_gears_are_the_kits():
+    """Each G2a number help gears states is what the kit computes."""
+    from aicad import deg, mm
+
+    text = mech.gears_text()
+    drive = mech.WormPair(module=1.5 * mm, starts=1, wheel_teeth=30, worm_d=14 * mm)
+    assert (f"DRIVE.ratio {drive.ratio:g}, DRIVE.lead_angle {drive.lead_angle.value:.2f}deg, DRIVE.lead "
+            f"{drive.lead.value:.3f}mm, DRIVE.centre_distance {drive.centre_distance.value:g}mm") in text
+    assert drive.self_locking == "possible"
+    pinion = mech.GearSpec(24, 1.5 * mm)
+    rack = mech.Mesh(pinion, mech.RackSpec.of(pinion))
+    assert f"24 teeth at m1.5: {rack.travel_per_turn.value:.0f}mm" in text
+    helical = mech.GearSpec(20, 1.5 * mm, helix_angle=20 * deg, hand="right")
+    assert f"({helical.transverse_pressure_angle.value:.2f}deg at 20deg, 20deg)" in text
+
+
+def test_every_gear_snippet_is_in_the_text_and_the_worked_file_builds(tmp_path):
+    text = mech.gears_text()
+    for snippet in GEAR_SNIPPETS:
+        assert snippet in text and snippet in GEAR_WORKED, snippet
+    result = _project(tmp_path, GEAR_WORKED)
+    assert result.ok and all(c.passed for c in result.checks), str(result)

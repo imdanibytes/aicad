@@ -35,8 +35,8 @@ The design for machining (machining-parts), rule by rule:
   screw's diameter less its pitch (3.3mm, ISO coarse), and 6mm of thread is
   1.5 times the screw's diameter, within the 1.5 to 2 times that aluminium
   wants (typical); each entry is chamfered 0.5mm so the tap starts square
-  and the first thread does not burr; aicad has no threads, so the thread is
-  named here and on the port;
+  and the first thread does not burr; the thread stays cosmetic on a machined
+  part (hole.tapped), so it is named here and on the port;
 - the M5 holes are counterbored for ISO 4762 cap screws to DIN 974-1's 10mm
   (typical shop value), 0.4mm deeper than the head, over 4.6mm of plate;
 - the top's edges are broken with a 0.5mm chamfer;

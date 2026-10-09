@@ -59,8 +59,9 @@ features`, `aicad://reference/frames` that of `aicad help frames`
 (`aicad.reference`, pure) and `aicad://reference/lints` that of `aicad
 help lints` (`aicad.lints`, M2d), `aicad://reference/gears` that of
 `aicad help gears` (`aicad.kits.mech.gears_text`, G1), `aicad://reference/holes` that of
-`aicad help holes` (`aicad.hole.holes_text`, M6a) and `aicad://reference/layout` that of
-`aicad help layout` (`aicad.layout_help.layout_text`, L1); all are `text/plain`. The skills (M2d,
+`aicad help holes` (`aicad.hole.holes_text`, M6a), `aicad://reference/layout` that of
+`aicad help layout` (`aicad.layout_help.layout_text`, L1) and `aicad://reference/threads` that of
+`aicad help threads` (`aicad.thread.threads_text`, G2a); all are `text/plain`. The skills (M2d,
 `aicad.skills`, pure): `aicad://skills` is the index (`aicad skill`,
 `text/plain`), and the templates `aicad://skills/{name}` a skill's
 `SKILL.md` (`aicad skill NAME`, `text/markdown`),
@@ -115,6 +116,7 @@ from aicad.kits.mech import gears_text
 from aicad.layout_help import layout_text
 from aicad.lints import lints_text
 from aicad.reference import features_text, frames_text
+from aicad.thread import threads_text
 from aicad.compare import sheet_text as compare_sheet_text
 from aicad.cards import CardError
 from aicad.replies import (build_status, build_summary, card_index_text, card_text, cards_lines, catalog_text,
@@ -144,10 +146,13 @@ for a request that was wrong (a bad param, file, override, expression, selector,
 failure (`worker-error`); a failed build, failed checks or a crashed build is a normal result to read and fix.
 For a part made to a standard (VESA, NEMA, ...), aicad://cards lists the spec cards and aicad://cards/NAME shows one:
 its sourced values, roles, rules and conventions; follow it with self.follows(spec, ...) so the build checks it.
-For gears (a gearbox, spur or ring gears), aicad://reference/gears is the kit: start at mech.Planetary.options.
+For gears (a gearbox, spur, helical or ring gears, a worm or a rack), aicad://reference/gears is the kit: start at
+mech.Planetary.options, mech.WormPair or mech.Mesh.
 For a screw, insert, shaft or panel-part hole, aicad://reference/holes is the vocabulary: hole.clearance(M3) and
 the rest.
 For heights, offsets and measures, aicad://reference/layout: Stack, xyz, measuring a feature, gap() to a datum.
+For a screw thread (a printed bolt or nut, a lead screw), aicad://reference/threads: thread.metric, Thread,
+hole.tapped, threads_mate.
 Start with the designing-an-object skill (aicad://skills/designing-an-object); a build's reply lists the skills that
 apply and their Check items: answer each. aicad://reference/frames explains u, v and n; aicad://reference/lints the
 lints."""
@@ -712,6 +717,7 @@ LINTS_URI = "aicad://reference/lints"  # `aicad help lints` (M2d)
 GEARS_URI = "aicad://reference/gears"  # aicad help gears (G1)
 HOLES_URI = "aicad://reference/holes"  # aicad help holes (M6a)
 LAYOUT_URI = "aicad://reference/layout"  # aicad help layout (L1)
+THREADS_URI = "aicad://reference/threads"  # aicad help threads (G2a)
 GUIDES_URI = "aicad://guides"  # `aicad guide`: the index (deprecated)
 GUIDE_TEMPLATE = "aicad://guides/{name}"  # `aicad guide NAME` (deprecated)
 SKILLS_URI = "aicad://skills"  # `aicad skill`: the index
@@ -842,6 +848,9 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
     server.resource(LAYOUT_URI, name="layout", mime_type="text/plain",
                     description="layout without hand arithmetic: Stack, xyz, what measures and checks take, a "
                                 "part's print direction (the text of aicad help layout)")(layout_text)
+    server.resource(THREADS_URI, name="threads", mime_type="text/plain",
+                    description="the modelled threads' reference: the text of aicad help threads (aicad.thread: "
+                                "specs, [fits] thread, Thread, hole.tapped, threads_mate)")(threads_text)
     server.resource(SKILLS_URI, name="skills", mime_type="text/plain",
                     description="the skills: each one's name, what it matches and when to use it (the text of "
                                 "aicad skill)")(_skills_index)

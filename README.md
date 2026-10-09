@@ -135,6 +135,7 @@ Each is built clean in CI (`tests/test_m2c_examples.py`, `tests/test_m2d_example
 - [examples/bookshelf/](examples/bookshelf/): furniture, 1.6m tall, in the casework convention. Two pine sides floor to top; a raised bottom shelf, three shelves (a part pattern on `Datum.offsets` levels) and a top between them; a plywood back jointed to a datum. The wood kit cuts the joints: each shelf in a `wood.dado` in each side, the top and the back in `wood.rebate`s. `process = "none"`, so no printing lint runs. Follows `making-joints`. [iso](docs/images/m2d/examples/bookshelf-iso.png), [section](docs/images/m2d/examples/bookshelf-section-front.png); M2c (tapered posts): [iso](docs/images/m2c/bookshelf-iso.png)
 - [examples/knob/](examples/knob/): the revolve idiom. A knob for a 6mm D-shaft: a `Revolve` of a `Sketch.path` half-section on `Datum.axial("+z")`, its top edge rounded with `arc_to(..., center=)`, 18 grip ribs as one `polar` pattern, and a D bore sized with `fit(self.shaft, "press")` from the project's `[fits]`; the bore's 6mm roof is a bridge, allowed on the bore alone. Follows `designing-for-fdm`. [iso](docs/images/m2c/knob-iso.png)
 - [examples/gearbox/](examples/gearbox/): a planetary gearbox printed in PETG (G1). `mech.Planetary.options` picks the tooth counts; `mech.SpurGear`s and a `mech.RingGear` sit at the gearbox's poses for an `Angle` param, `crank`, so `-o crank=3deg` turns the whole train; the carrier is an ordinary part. `GB.checks()`, `mech.meshes` and `mech.turns` prove it meshes and turns (the Gears section below). Follows `designing-for-fdm` and `working-to-a-standard`. [iso](docs/images/g1/gearbox-iso.png), [top](docs/images/g1/gearbox-top.png)
+- [examples/slide/](examples/slide/): a linear slide's drive and clamp printed in PETG (G2a). A 30:1 `mech.WormPair` (a worm on a stepper's D-shaft, a helical wheel), a 24-tooth pinion on the wheel's shaft and a `mech.Rack`, chained in a `mech.Train`, so one `travel` param (`-o travel=20mm`) places every member; an M10 thumb screw (`Thread`) in a printed nut (`hole.tapped`). `mech.meshes`, `mech.turns(self, train)` and `threads_mate` prove the drive turns and the clamp's threads mate (the Gears and Threads sections below). Follows `designing-for-fdm` and `working-to-a-standard`.
 
 Each skill's example builds a piece of its own, none of them one of these (`aicad skill NAME --example`): a printed wall hook (`designing-an-object`), a pine drawer (`making-joints`), a headphone hanger (`mounting-and-bracing`), a flange block for a 608 bearing (`fitting-parts`), a sensor box with a USB-C socket (`housing-electronics`), a phone stand printed on its side (`designing-for-fdm`), an aluminium adapter plate (`machining-parts`) and a plate for a NEMA 17 stepper (`working-to-a-standard`). [renders](docs/images/m2d/skills/)
 
@@ -250,7 +251,7 @@ check machining-parts (process cnc):
   [ ] inside-corners: Every vertical inside corner of a pocket, slot or step is rounded, about 1.3 times the cutter's radius and at least a third of the cavity's depth (typical), in a check(); where a square part must seat, dog-bone reliefs instead, or the mating part's corners stated as at least as round. Not applicable to a turned part.
   [ ] pocket-depth: Each pocket's depth is at most 4 times its narrowest width, and each blind or drilled hole's depth at most 4 times its diameter (10 times only where it must be, and said so), typical, each in a check(). Not applicable to a turned part with no pocket or deep hole.
   [ ] walls: Walls are at least 0.8mm in metal and 1.5mm in plastic (typical): min_wall(t) in checks() (min_wall() alone reads [fdm]).
-  [ ] holes: Holes are standard drill sizes (ISO 273 clearances from hole.clearance(), tap drills from hole.tapped(), as in resources/numbers.md, otherwise whole or half millimetres, typical); a tapped hole is its tap drill (the screw's diameter less its pitch, for ISO coarse threads) with about 1.5 to 2 times the diameter of thread in aluminium (more adds little), and the thread is named on the port's hardware= and in the docstring (aicad has no threads).
+  [ ] holes: Holes are standard drill sizes (ISO 273 clearances from hole.clearance(), tap drills from hole.tapped(), as in resources/numbers.md, otherwise whole or half millimetres, typical); a tapped hole is its tap drill (the screw's diameter less its pitch, for ISO coarse threads) with about 1.5 to 2 times the diameter of thread in aluminium (more adds little), and the thread is named on the port's hardware= and in the docstring (hole.tapped keeps a machined thread cosmetic).
   [ ] heads: A screw head that must sit flush or below is hole.clearance(screw, seat="counterbore") (DIN 974-1: M3 6, M4 8, M5 10, M6 11mm, from the standard) or seat="countersink" with a flat head (ISO 10642, 90deg), with about 3mm or more of material left under it.
   [ ] tolerances: Only fits carry a tolerance tighter than the shop's default (about ±0.1mm, typical): a bearing bore (M7/N7 for a pressed outer ring, H7 only for a slide-in seat), a dowel hole (H7), a locating face; each is stated in a check() or the docstring with its fit, the project's [fits] press and close set to the machined fits, and nothing else is.
   [ ] edges: Outside edges are broken with a 0.2 to 0.5mm chamfer or round (typical), every one (a turned part's rim, its raised face's edge, its bore's mouths), and each tapped hole's entry is chamfered; a pocket floor's own corners may stay as the end mill leaves them.
@@ -422,6 +423,89 @@ __main_part__ = Gearbox
 ```
 
 Three checks prove it works. `GB.checks()` is analytic and takes milliseconds: undercut, top land, contact ratio and the planetary conditions. `mech.meshes` measures each meshing pair's gap against the mesh's flank gap (`gear-mesh-gap`: a gear misplaced or misphased). `mech.turns` moves the built gears rigidly through one mesh period and fails where two touch (`gear-interference`, naming the crank and the pair). Backlash is one project setting, `[fits] gear_backlash` (0.1mm per gear by default, each tooth's thinning); raise it if printed gears bind. `aicad help gears` has the rest. [iso](docs/images/g1/gearbox-iso.png), [top](docs/images/g1/gearbox-top.png)
+
+Helical gears, worms, racks and trains (G2a) follow the same layers. `mech.GearSpec(20, 1.5*mm, helix_angle=20*deg, hand="right")` is a helical gear: `module` is the normal module, a pair has opposite hands (`mech.Mesh` refuses one hand, naming the fix), and `mech.SpurGear` twists its teeth along a true helix (`Extrude(..., twist=)`; `herringbone=True` two halves). `mech.WormPair(module=, starts=, wheel_teeth=, worm_d=)` is a worm drive: the worm's axial module, its ratio, lead angle, centre distance and a `self_locking` band that is never a guarantee; `mech.Worm` is a ZI worm swept along a true helix, `mech.WormWheel` a plain helical wheel (point contact). `mech.Mesh(PINION, mech.RackSpec.of(PINION))` is a rack pair (`travel_per_turn` is π·m·z) and `mech.Rack` the rack, in `segments=` when it is longer than the bed. A `mech.Train` chains pairs through shared shafts: one input turn places every member (`train.poses(train.input_at(member, position))`), and `mech.turns(self, train)` proves the whole train turns, each solid moved rigidly, a pair that parts or touches named:
+
+```python
+"""A worm drive and a rack: a 30:1 worm turns a wheel, a pinion on the wheel's shaft drives the rack."""
+from aicad import Assembly, Length, deg, mm
+from aicad.kits import mech
+
+DRIVE = mech.WormPair(module=1.5*mm, starts=1, wheel_teeth=30, worm_d=14*mm)  # 30:1, lead angle 6.12deg, a 29.5mm
+PINION = mech.GearSpec(24, 1.5*mm)
+RACK = mech.Mesh(PINION, mech.RackSpec.of(PINION))  # 113mm of rack per pinion turn
+
+
+class Drive(Assembly):
+    x: Length = -40*mm  # the rack's origin along its travel: its middle at the pinion
+
+    def build(self):
+        self.worm_axis = DRIVE.worm_frame()
+        self.worm = mech.Worm(DRIVE, 30*mm)
+        self.wheel = mech.WormWheel(DRIVE, 8*mm)
+        self.pinion = mech.SpurGear(PINION, 8*mm)
+        self.rack = mech.Rack(PINION, 80*mm, 10*mm)
+        train = self.train()
+        poses = train.poses(train.input_at(self.rack, self.x))
+        self.worm.on(self.worm_axis, turn=poses[self.worm].turn)
+        self.wheel.at(poses[self.wheel])
+        self.pinion.at(poses[self.pinion])
+        self.rack.at(poses[self.rack])
+        self.allow("potential-overhang", on=self.worm, reason="the worm prints on its end: its flanks overhang")
+
+    def train(self):
+        return mech.Train([(DRIVE, self.worm, self.wheel), (RACK, self.pinion, self.rack, -90*deg)],
+                          same_shaft=[(self.wheel, self.pinion, 6*mm)])
+
+    def checks(self):
+        yield from DRIVE.checks()
+        yield mech.meshes(self.worm, self.wheel, DRIVE)
+        yield mech.meshes(self.pinion, self.rack, RACK)
+        yield mech.turns(self, self.train())
+
+
+__main_part__ = Drive
+```
+
+[examples/slide/](examples/slide/) is this drive with D-bores and a thumb-screw clamp; `aicad build parts/slide.py -o travel=20mm` moves every member.
+
+## Threads
+
+A screw thread is modelled, never drawn by hand (`aicad help threads`, `from aicad import thread, Thread, threads_mate`). `thread.metric("M10")` is the ISO 68-1 thread at ISO 262's coarse pitch (`thread.trapezoidal("Tr10x2")` a lead screw's), `Thread(M10, length).on(face)` a screw's thread on a face, `Holes(hole.tapped(thread.metric("M10")))` a nut's, and `threads_mate(screw.thread, nut.tapped)` proves they mate: coaxial, engaged at least 0.8·d, and clear over at least 20deg of a turn, the screw turned rigidly to 36 phases. On an FDM part each thread moves `[fits] thread` (0.2mm a side) away from its mate: M6 and up print reliably, M8 and up hold more of the thread at 0.2mm, M5 warns and below M5 is refused (use `hole.insert` or a pilot). On a machined part `hole.tapped` stays cosmetic (the tap drill, the thread named) unless `modelled=True`.
+
+```python
+"""A thumb screw in a printed nut."""
+from aicad import Assembly, Cylinder, Extrude, Holes, Part, Sketch, Thread, hole, mm, thread, threads_mate
+
+M10 = thread.metric("M10")
+NUT = thread.nut_hex(M10)  # ISO 4032: 16mm across flats, 8.4mm thick
+
+
+class ThumbScrew(Part):
+    def build(self):
+        self.knob = Cylinder(15*mm, 8*mm)
+        self.thread = Thread(M10, 15*mm).on(self.knob.top)
+        self.allow("potential-overhang", on=self.thread, reason="a 60deg thread's flank, as on any printed screw")
+
+
+class Nut(Part):
+    def build(self):
+        self.body = Extrude(Sketch.polygon(6, across_flats=NUT.across_flats), NUT.thickness)
+        self.tapped = Holes(hole.tapped(thread.metric("M10"))).through(self.body.end)  # one thread: M10's
+        self.allow("potential-overhang", on=self.tapped, reason="an internal thread's flank, as in any printed nut")
+
+
+class Clamp(Assembly):
+    def build(self):
+        self.screw = ThumbScrew().at(0*mm, 0*mm, -2*mm)
+        self.nut = Nut().at(0*mm, 0*mm, 8*mm)
+
+    def checks(self):
+        yield threads_mate(self.screw.thread, self.nut.tapped)
+
+
+__main_part__ = Clamp
+```
 
 ## Holes
 
@@ -652,6 +736,8 @@ uv run aicad test    examples/enclosure                 # every parts/*.py; exit
 uv run aicad help    features                           # every feature and sketch: roles, aliases, frames
 uv run aicad help    frames                             # how u, v and n are chosen
 uv run aicad help    layout                             # Stack, xyz, what measures take, print direction
+uv run aicad help    gears                              # the gear kit: spur, helical, worm, rack, trains
+uv run aicad help    threads                            # modelled threads: thread.metric, Thread, threads_mate
 uv run aicad skill   designing-an-object                # a skill
 ```
 
@@ -687,7 +773,7 @@ Run this from your CAD project, or pass `root` to the tools. The server finds th
 }
 ```
 
-The server has one tool per CLI command (`build`, `inspect`, `measure`, `query`, `render`, `export`, `catalog`, `test`, `compare`). Each tool returns the CLI's text form and its JSON as structured content, and `render` also returns PNG images; `compare` builds two or more options of a design side by side (`aicad compare`). Its resources are `aicad://reference/features` (`aicad help features`), `aicad://reference/frames` (`aicad help frames`), `aicad://reference/lints` (`aicad help lints`), `aicad://reference/layout` (`aicad help layout`), `aicad://skills` (`aicad skill`), `aicad://skills/<name>` (`aicad skill NAME`), a skill's resources and example, `aicad://cards` (`aicad card`) and `aicad://cards/<name>` (`aicad card NAME`), and the deprecated `aicad://guides`; its prompts are `design` and `review-structure`.
+The server has one tool per CLI command (`build`, `inspect`, `measure`, `query`, `render`, `export`, `catalog`, `test`, `compare`). Each tool returns the CLI's text form and its JSON as structured content, and `render` also returns PNG images; `compare` builds two or more options of a design side by side (`aicad compare`). Its resources are `aicad://reference/features` (`aicad help features`), `aicad://reference/frames` (`aicad help frames`), `aicad://reference/lints` (`aicad help lints`), `aicad://reference/layout` (`aicad help layout`), `aicad://reference/gears` (`aicad help gears`), `aicad://reference/holes` (`aicad help holes`), `aicad://reference/threads` (`aicad help threads`), `aicad://skills` (`aicad skill`), `aicad://skills/<name>` (`aicad skill NAME`), a skill's resources and example, `aicad://cards` (`aicad card`) and `aicad://cards/<name>` (`aicad card NAME`), and the deprecated `aicad://guides`; its prompts are `design` and `review-structure`.
 
 ## This repository
 
@@ -715,7 +801,7 @@ src/aicad/
   cli.py         the aicad command
   mcp_server.py  aicad mcp serve --stdio; prompts.py: its prompts (pure Python)
 .claude-plugin/  the Claude Code plugin and marketplace
-examples/        a wall bracket, an enclosure, a bookshelf, a knob
+examples/        a wall bracket, an enclosure, a bookshelf, a knob, a gearbox, a slide
 tests/           uv run pytest -q
 docs/            the design spec, the milestone plans, the renders
 ```

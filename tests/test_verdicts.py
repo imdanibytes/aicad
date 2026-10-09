@@ -5,6 +5,7 @@ cached diagnostic as it covered the fresh one; anything the key does not
 cover is linted afresh."""
 import json
 import os
+import shutil
 import textwrap
 from pathlib import Path
 
@@ -165,6 +166,22 @@ def test_a_project_file_a_check_reads_is_read_again_from_a_disk_cache(tmp_path, 
     assert _limited(first) == [("pass", 3 * mm)] and _limited(changed) == [("fail", 9 * mm)]
     again = build_file("parts/fins.py", root=root, cache=BuildCache.for_root(root))
     assert lints == ["fins", "fins"] and _reply(again) == _reply(changed)
+
+
+def test_a_copied_project_reads_its_own_project_files(tmp_path, lints):
+    """A project copied with its `.aicad/cache` and then edited only in the
+    copy checks again there: the copy's entry never re-reads the
+    original's file."""
+    original = _project(tmp_path / "original", LIMIT)
+    (original / "limit.txt").write_text("3")
+    first = build_file("parts/fins.py", root=original, cache=BuildCache.for_root(original))
+    copy = tmp_path / "copy"
+    shutil.copytree(original, copy)
+    (copy / "limit.txt").write_text("9")
+    copied = build_file("parts/fins.py", root=copy, cache=BuildCache.for_root(copy))
+    assert lints == ["fins", "fins"]
+    assert _limited(first) == [("pass", 3 * mm)] and _limited(copied) == [("fail", 9 * mm)]
+    assert all(str(original) not in (c.source or "") for c in copied.checks)
 
 
 def test_a_project_file_a_check_could_not_read_is_read_again(tmp_path, lints):

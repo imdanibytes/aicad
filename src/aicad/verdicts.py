@@ -19,7 +19,9 @@ with `read_project_file` after the keys were made, so no key holds it: the
 entry lists each such read, `[root, path, sha256]` (the path as given,
 before links are followed; None for a file outside the root or that could
 not be read), and loads only while every listed path still reads the same
-as `read_project_file` would read it; any other is a miss.
+as `read_project_file` would read it; any other is a miss. The paths are
+absolute, which is safe because each part key holds its load root: a
+project copied with its cache is keyed apart from the original.
 
 Pure Python: never imports OCP or the kernel."""
 import hashlib

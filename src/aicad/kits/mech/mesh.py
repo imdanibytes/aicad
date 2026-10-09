@@ -13,7 +13,10 @@ Phase (a tooth of an external gear, a space of a ring, on +u at turn 0):
 external b at direction t from a, a turned p: b turns t + pi - pi/z_b +
 (z_a/z_b)(t - p), a space of b facing a's tooth when p = t; internal, with
 B = t + pi the direction from the ring's centre to a: B - (z_a/z_b)(B - p),
-the ring's space round a's tooth when p = B."""
+the ring's space round a's tooth when p = B.
+
+A helical pair (G2a): equal normal modules and helix angles, opposite
+hands; every number from the transverse equivalents (`GearSpec._t`)."""
 import math
 
 from aicad.core.pattern import Pose
@@ -41,7 +44,8 @@ class Mesh:
 
     A pair that cannot mesh is refused at its line (`bad-gear`), naming
     the fix: different modules or pressure angles, a ring as a, two rings,
-    a ring no larger than its mate, shifts that leave no working angle."""
+    a ring no larger than its mate, shifts that leave no working angle;
+    helical gears of different helix angles, or (external) of one hand."""
 
     def __init__(self, a: GearSpec, b: GearSpec):
         source = caller_source()
@@ -55,6 +59,14 @@ class Mesh:
         if a.pressure_angle.value != b.pressure_angle.value:
             raise GearError(f"{a.label} and {b.label} have different pressure angles ({a.pressure_angle} and "
                             f"{b.pressure_angle}): give both {a.pressure_angle}", source=source)
+        if a.helix_angle.value != b.helix_angle.value:
+            raise GearError(f"{a.label} and {b.label} have different helix angles ({a.helix_angle} and "
+                            f"{b.helix_angle}): helical gears on parallel shafts share one: give both "
+                            f"helix_angle={a.helix_angle}", source=source)
+        if a.helical and a.hand == b.hand:
+            other = "left" if a.hand == "right" else "right"
+            raise GearError(f"{a.label} and {b.label} are both {a.hand}-handed: on parallel shafts their hands are "
+                            f"opposite: b needs hand='{other}'", source=source)
         if a.internal and b.internal:
             raise GearError(f"{a.label} and {b.label}: two internal gears do not mesh; mesh each ring with an "
                             f"external gear", source=source)
@@ -65,12 +77,13 @@ class Mesh:
                             f"{a.teeth + KHK_DIFFERENCE + 1} (a difference above {KHK_DIFFERENCE}, KHK)",
                             source=source)
         self.a, self.b, self.internal = a, b, b.internal
-        alpha = math.radians(a.pressure_angle.value)
+        m, alpha, xa, _, _ = a._t()  # the transverse module, pressure angle and shift (a spur gear's own)
+        xb = b._t()[2]
         z1, z2 = a.teeth, b.teeth
         if self.internal:
-            n, inv_w = z2 - z1, 2 * math.tan(alpha) * (b.shift - a.shift) / (z2 - z1) + inv(alpha)
+            n, inv_w = z2 - z1, 2 * math.tan(alpha) * (xb - xa) / (z2 - z1) + inv(alpha)
         else:
-            n, inv_w = z1 + z2, 2 * math.tan(alpha) * (a.shift + b.shift) / (z1 + z2) + inv(alpha)
+            n, inv_w = z1 + z2, 2 * math.tan(alpha) * (xa + xb) / (z1 + z2) + inv(alpha)
         if inv_w <= 0:
             raise GearError(f"{a.label} and {b.label}: their shifts ({a.shift:g} and {b.shift:g}) leave no working "
                             f"pressure angle; raise the {'ring' if self.internal else 'smaller gear'}'s shift",
@@ -79,7 +92,7 @@ class Mesh:
             raise GearError(f"{a.label} and {b.label}: their shifts ({a.shift:g} and {b.shift:g}) give a working "
                             f"pressure angle above 80deg; less shift", source=source)
         self._aw = inv_inverse(inv_w)
-        self._a = (n / 2 + n / 2 * (math.cos(alpha) / math.cos(self._aw) - 1)) * a.module.value
+        self._a = (n / 2 + n / 2 * (math.cos(alpha) / math.cos(self._aw) - 1)) * m
 
     def __repr__(self) -> str:
         return f"Mesh({self.a.label} / {self.b.label})"
@@ -88,7 +101,7 @@ class Mesh:
 
     @property
     def centre_distance(self) -> Quantity:
-        """The distance between the two centres: (n/2 + y) m, with the shifts (KHK)."""
+        """The distance between the two centres: (n/2 + y) m, with the shifts (KHK); a helical pair's at m_t."""
         return self._a * mm
 
     @property
@@ -105,10 +118,10 @@ class Mesh:
     def contact_ratio(self) -> float:
         """The teeth in contact on average: the line of action's working length over the base pitch, pi m cos a
         (external: s1 + s2 - a sin a_w; internal: s1 - s2 + a sin a_w; s = sqrt(r_a^2 - r_b^2), each gear's own
-        tip). A tip that passes a mate's interference point (where the line of action touches its base circle) is
+        tip); a helical pair's is the transverse ratio, over pi m_t cos a_t (no overlap ratio added). A tip that passes a mate's interference point (where the line of action touches its base circle) is
         clipped there: no involute takes contact past it (the ring tip and flank checks fail those pairs)."""
         (_, rb1, ra1, _), (_, rb2, ra2, _) = self.a.radii(), self.b.radii()
-        alpha = math.radians(self.a.pressure_angle.value)
+        m, alpha = self.a._t()[:2]
         s1, s2 = math.sqrt(max(ra1 ** 2 - rb1 ** 2, 0)), math.sqrt(max(ra2 ** 2 - rb2 ** 2, 0))
         line = self._line()
         # positions along the line of action from a's base tangency: contact runs from the mate's tip to a's
@@ -116,15 +129,17 @@ class Mesh:
             length = s1 - max(s2 - line, 0.0)
         else:  # b's tip at line - s2, a's tip at s1; b's base tangency at line
             length = min(s1, line) - max(line - s2, 0.0)
-        return length / (math.pi * self.a.module.value * math.cos(alpha))
+        return length / (math.pi * m * math.cos(alpha))
 
     @property
     def flank_gap(self) -> Quantity:
-        """(b_a + b_b)/2 cos a: rotating an involute by d moves it rb*d along its normal, and thinning a tooth by
-        b at the reference circle turns each flank b/(2r), so each flank moves (b/2) cos a. Read now from both
-        specs' backlash in force."""
-        alpha = math.radians(self.a.pressure_angle.value)
-        return (self.a.backlash + self.b.backlash) / 2 * math.cos(alpha)
+        """(b_a + b_b)/2 · cos α_t · cos β_b: rotating an involute by d moves it rb*d along its normal, and thinning a
+        tooth by b at the reference circle turns each flank b/(2r), so each flank moves (b/2) cos α_t across the
+        transverse plane; a helical flank's normal leans β_b out of it (G2a). Read now from both specs' backlash in
+        force."""
+        alpha = self.a._t()[1]
+        lean = math.radians(self.a.base_helix_angle.value)
+        return (self.a.backlash + self.b.backlash) / 2 * math.cos(alpha) * math.cos(lean)
 
     def pose_b(self, angle_a=0 * deg, at=0 * deg) -> Pose:
         """Where b goes, a at the origin turned `angle_a`: its centre at `centre_distance` in direction `at`, turned

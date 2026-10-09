@@ -100,6 +100,12 @@ class SpurGear(Part):
 
     A Sketch bore may sit off the axis, `.at(x, y)`.
 
+    A helical spec is twisted from its bottom face by `spec.twist(width)`
+    (the section there is `gear_sketch` at turn 0, so `Mesh.pose_b` holds
+    for two gears on one plane); a herringbone is one `Extrude(...,
+    herringbone=True)`, the section turning by half that over the lower half
+    and back over the upper (its top section unturned).
+
     Its check, with a bore: `bore inside the root`, the bore's largest radius
     from the axis (a rect's or polygon's corners, its offset included) plus
     the profile's `min_wall` at most the root radius. An internal spec (use
@@ -122,7 +128,13 @@ class SpurGear(Part):
         self.bore = _bore(bore, source)
 
     def build(self):
-        self.teeth = Extrude(gear_sketch(self.spec), self.width)
+        spec = self.spec
+        if spec.herringbone:
+            self.teeth = Extrude(gear_sketch(spec), self.width, twist=spec.twist(self.width) / 2, herringbone=True)
+        elif spec.helical:
+            self.teeth = Extrude(gear_sketch(spec), self.width, twist=spec.twist(self.width))
+        else:
+            self.teeth = Extrude(gear_sketch(spec), self.width)
         if self.bore is not None:
             self.hole = Extrude(_bore_sketch(self.bore, self.teeth.end), cut=True)
         self.port("bottom", self.teeth.start)

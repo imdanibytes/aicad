@@ -23,6 +23,10 @@ ROOT_FILLET = 0.38  # of the module, the default root fillet (FreeCAD; Sovol 0.3
 MIN_TEETH = 6
 PRESSURE_ANGLES = (14.5, 30.0)  # deg, the range accepted (20deg is the standard)
 INV_MAX = math.tan(math.radians(80)) - math.radians(80)  # inv(80deg), the largest involute value inv_inverse takes
+HELIX_MAX = 45.0  # deg, the largest helix angle accepted
+FDM_HELIX = 30.0  # deg: a steeper helical gear's teeth overhang on FDM (a warning)
+FDM_HERRINGBONE = 45.0  # deg: a herringbone's halves each print from the middle out
+HANDS = ("right", "left")
 TOP_LAND_FIX = "fewer, larger teeth (a larger module), or less shift; the top land is the tip's width after the backlash"
 
 
@@ -91,6 +95,18 @@ def _top_land_mm(teeth: int, m: float, a: float, x: float, b: float, internal: b
     return 2 * ra * half
 
 
+def _transverse(m: float, a: float, beta: float, x: float, ha: float, hf: float
+                ) -> tuple[float, float, float, float, float]:
+    """(m_t, alpha_t, x_t, h_a,t, h_f,t) of a gear of normal module `m` mm, normal pressure angle `a` and helix angle
+    `beta` (radians), shift `x` and tooth depths in normal modules (KHK's helical normal system): the transverse
+    module and pressure angle, and the shift and depths in transverse modules (x_t·m_t = x·m_n). At helix 0 the
+    values given, untouched (no trigonometry: G1's numbers bit for bit)."""
+    if not beta:
+        return m, a, x, ha, hf
+    c = math.cos(beta)
+    return m / c, math.atan(math.tan(a) / c), x * c, ha * c, hf * c
+
+
 def _number(value: object) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
@@ -105,7 +121,13 @@ class GearSpec:
     external gear (x = h_a - z sin^2(a) / 2, at least 0) and none on an
     internal one. `backlash=None` uses the project's `[fits] gear_backlash`,
     read when used (`backlash`), so the same spec follows the project.
-    `root_fillet=None` is 0.38 x module, cut to fit by the profile."""
+    `root_fillet=None` is 0.38 x module, cut to fit by the profile.
+
+    `helix_angle` (0 to 45deg) makes a helical gear, `module` then the
+    **normal** module (BOSL2's, FreeCAD's and hobbing's): its pitch diameter
+    is z·m_n/cosβ and every dimension is the transverse one
+    (`transverse_module`, `transverse_pressure_angle`); `hand` `"right"` or
+    `"left"`; `herringbone=True` two halves of opposite hand (`SpurGear`)."""
 
     kind: ClassVar[str] = "gear"  # a Part param type, as catalog items are (`core.part` reads `kind`)
 
@@ -118,9 +140,13 @@ class GearSpec:
     addendum: float
     dedendum: float
     root_fillet: Quantity | None
+    helix_angle: Quantity
+    hand: str
+    herringbone: bool
 
     def __init__(self, teeth, module, pressure_angle=20 * deg, shift="auto", backlash=None, internal=False,
-                 addendum=1.0, dedendum=1.25, root_fillet=None, *, given_backlash=None):
+                 addendum=1.0, dedendum=1.25, root_fillet=None, helix_angle=0 * deg, hand="right", herringbone=False,
+                 *, given_backlash=None):
         # `given_backlash` is the field's name, which `dataclasses.replace` and `copy.replace` pass: so they remake
         # the spec through every refusal below. `backlash`, when given, wins (`replace(spec, backlash=0.2*mm)`).
         source = _user_source()
@@ -156,8 +182,22 @@ class GearSpec:
             if not (root_fillet.value >= 0 and math.isfinite(root_fillet.value)):
                 raise GearError(f"root_fillet must be 0mm or more, got {root_fillet}: leave it out for "
                                 f"{ROOT_FILLET:g} x module", source=source)
+        require(helix_angle, "angle", "GearSpec helix_angle", source)
+        if not 0 <= helix_angle.value <= HELIX_MAX:
+            raise GearError(f"helix_angle must be 0deg to {HELIX_MAX:g}deg, got {helix_angle}: 15 to 30deg suits a "
+                            f"printed helical gear", source=source)
+        if hand not in HANDS:
+            raise GearError(f'hand is "right" or "left", got {value_text(hand)}', source=source)
+        if not isinstance(herringbone, bool):
+            raise GearError(f"herringbone must be True or False, got {value_text(herringbone)}", source=source)
+        if herringbone and helix_angle.value == 0:
+            raise GearError("a herringbone needs a helix angle: give helix_angle=30*deg (up to 45deg prints)",
+                            source=source)
+        if internal and helix_angle.value:
+            raise GearError("a helical ring is not supported yet: give helix_angle=0deg (G2a has helical external "
+                            "gears and racks)", source=source)
         if shift == "auto":
-            x = 0.0 if internal else self._min_shift(teeth, float(addendum), pressure_angle)
+            x = 0.0 if internal else self._min_shift(teeth, float(addendum), pressure_angle, helix_angle)
         elif _number(shift):
             x = float(shift)
         else:
@@ -166,7 +206,8 @@ class GearSpec:
         for name, value in (("teeth", teeth), ("module", module), ("pressure_angle", pressure_angle), ("shift", x),
                             ("given_backlash", backlash), ("internal", bool(internal)),
                             ("addendum", float(addendum)), ("dedendum", float(dedendum)),
-                            ("root_fillet", root_fillet)):
+                            ("root_fillet", root_fillet), ("helix_angle", helix_angle), ("hand", hand),
+                            ("herringbone", herringbone)):
             object.__setattr__(self, name, value)
         _, rb, ra, rf = self.radii()
         if not internal and rf <= 0:
@@ -184,29 +225,73 @@ class GearSpec:
             raise GearError(self._pointed_message(land, auto=shift == "auto"), source=source)
 
     @staticmethod
-    def _undercut_limit(teeth: int, addendum: float, pressure_angle: Quantity) -> float:
+    def _undercut_limit(teeth: int, addendum: float, pressure_angle: Quantity, helix_angle: Quantity = 0 * deg
+                        ) -> float:
         """The shift at which an external gear's undercut starts, h_a - z sin^2(a) / 2 (negative for many teeth:
-        a negative shift is then fine down to it)."""
+        a negative shift is then fine down to it); a helical gear's, in normal modules, h_a - z sin^2(a_t) / (2 cos b)
+        (KHK)."""
         a = math.radians(pressure_angle.value)
-        return addendum - teeth * math.sin(a) ** 2 / 2
+        if not helix_angle.value:
+            return addendum - teeth * math.sin(a) ** 2 / 2
+        b = math.radians(helix_angle.value)
+        a_t = _transverse(1.0, a, b, 0.0, addendum, 0.0)[1]
+        return addendum - teeth * math.sin(a_t) ** 2 / (2 * math.cos(b))
 
     @classmethod
-    def _min_shift(cls, teeth: int, addendum: float, pressure_angle: Quantity) -> float:
-        return max(0.0, cls._undercut_limit(teeth, addendum, pressure_angle))
+    def _min_shift(cls, teeth: int, addendum: float, pressure_angle: Quantity, helix_angle: Quantity = 0 * deg
+                   ) -> float:
+        return max(0.0, cls._undercut_limit(teeth, addendum, pressure_angle, helix_angle))
+
+    # --- the transverse equivalents (a helical gear, G2a) --------------------------------
+
+    def _t(self) -> tuple[float, float, float, float, float]:
+        """(m_t mm, alpha_t radians, x_t, h_a,t, h_f,t): the transverse module and pressure angle and the shift and
+        tooth depths in transverse modules (x_t·m_t = x·m_n), KHK's helical (normal system) formulas through G1's
+        spur ones. At helix 0 they are the spec's own values, untouched (no trigonometry: G1's numbers bit for
+        bit)."""
+        return _transverse(self.module.value, math.radians(self.pressure_angle.value),
+                           math.radians(self.helix_angle.value), self.shift, self.addendum, self.dedendum)
+
+    @property
+    def helical(self) -> bool:
+        """A helix angle above 0deg."""
+        return self.helix_angle.value != 0
+
+    @property
+    def transverse_module(self) -> Quantity:
+        """m_n / cosβ: the module in the plane across the axis (the pitch diameter is z times it)."""
+        return self._t()[0] * mm
+
+    @property
+    def transverse_pressure_angle(self) -> Quantity:
+        """atan(tan α_n / cosβ)."""
+        return math.degrees(self._t()[1]) * deg
+
+    @property
+    def base_helix_angle(self) -> Quantity:
+        """atan(tanβ·cos α_t): the helix angle at the base circle (a flank's normal leans by it)."""
+        b = math.radians(self.helix_angle.value)
+        return math.degrees(math.atan(math.tan(b) * math.cos(self._t()[1]))) * deg
+
+    def twist(self, width) -> Quantity:
+        """How far the teeth turn over `width` (deg): width·tanβ/r (r the pitch radius), + for a right hand."""
+        w = require(width, "length", "GearSpec.twist width", caller_source()).value
+        turn = math.degrees(w * math.tan(math.radians(self.helix_angle.value)) / self.radii()[0])
+        return (turn if self.hand == "right" else -turn) * deg
 
     # --- dimensions ---------------------------------------------------------------------
 
     def radii(self) -> tuple[float, float, float, float]:
-        """(reference, base, tip, root) radii in mm."""
-        m, a = self.module.value, math.radians(self.pressure_angle.value)
+        """(reference, base, tip, root) radii in mm (a helical gear's in its transverse plane)."""
+        m, a, x, ha, hf = self._t()
         r = self.teeth * m / 2
         if self.internal:
-            return r, r * math.cos(a), r - (self.addendum - self.shift) * m, r + (self.dedendum + self.shift) * m
-        return r, r * math.cos(a), r + (self.addendum + self.shift) * m, r - (self.dedendum - self.shift) * m
+            return r, r * math.cos(a), r - (ha - x) * m, r + (hf + x) * m
+        return r, r * math.cos(a), r + (ha + x) * m, r - (hf - x) * m
 
     @property
     def pitch_d(self) -> Quantity:
-        """The reference (pitch) diameter, z m."""
+        """The reference (pitch) diameter, z m (a helical gear's z m_n / cosβ)."""
         return 2 * self.radii()[0] * mm
 
     @property
@@ -232,22 +317,22 @@ class GearSpec:
     @property
     def tooth_thickness(self) -> Quantity:
         """The tooth's arc thickness at the reference circle: pi m / 2 + 2 x m tan a - b (a ring's tooth:
-        pi m / 2 - 2 x m tan a - b)."""
-        m, a = self.module.value, math.radians(self.pressure_angle.value)
+        pi m / 2 - 2 x m tan a - b); a helical gear's in its transverse plane, at m_t, alpha_t and x_t."""
+        m, a, x, _, _ = self._t()
         sign = -1 if self.internal else 1
-        return (math.pi * m / 2 + sign * 2 * self.shift * m * math.tan(a) - self.backlash.value) * mm
+        return (math.pi * m / 2 + sign * 2 * x * m * math.tan(a) - self.backlash.value) * mm
 
     @property
     def space_width(self) -> Quantity:
-        """The space's arc width at the reference circle: the pitch, pi m, less the tooth."""
-        return math.pi * self.module.value * mm - self.tooth_thickness
+        """The space's arc width at the reference circle: the pitch, pi m (pi m_t), less the tooth."""
+        return math.pi * self._t()[0] * mm - self.tooth_thickness
 
     def tooth_half_angle(self, r: float) -> float:
         """Half the angle a tooth spans at radius r mm (radians); r at least the base radius."""
         if self.internal:
             return math.pi / self.teeth - self.space_half_angle(r)
         ref, rb, _, _ = self.radii()
-        a = math.radians(self.pressure_angle.value)
+        a = self._t()[1]
         return self.tooth_thickness.value / (2 * ref) + inv(a) - inv(math.acos(min(1.0, rb / r)))
 
     def space_half_angle(self, r: float) -> float:
@@ -255,7 +340,7 @@ class GearSpec:
         if not self.internal:
             return math.pi / self.teeth - self.tooth_half_angle(r)
         ref, rb, _, _ = self.radii()
-        a = math.radians(self.pressure_angle.value)
+        a = self._t()[1]
         return self.space_width.value / (2 * ref) + inv(a) - inv(math.acos(min(1.0, rb / r)))
 
     @property
@@ -265,8 +350,8 @@ class GearSpec:
         return self._top_land(self.backlash.value) * mm
 
     def _top_land(self, b: float) -> float:
-        return _top_land_mm(self.teeth, self.module.value, math.radians(self.pressure_angle.value), self.shift, b,
-                            self.internal, self.addendum)
+        m, a, x, ha, _ = self._t()
+        return _top_land_mm(self.teeth, m, a, x, b, self.internal, ha)
 
     def _pointed_message(self, land: float, auto: bool) -> str:
         """Pointed teeth, and the fix (`_pointed_fix`)."""
@@ -283,9 +368,14 @@ class GearSpec:
             return False, "less shift, a smaller addendum, or more teeth"
         # the advice keeps a tip after the backlash in force (the given one, else the project's), so it builds
         a, b = math.radians(self.pressure_angle.value), self.backlash
-        enough = next((z for z in range(self.teeth + 1, self.teeth + 200)
-                       if _top_land_mm(z, self.module.value, a, self._min_shift(z, self.addendum, self.pressure_angle),
-                                       b.value, False, self.addendum) > 0), None)
+        beta = math.radians(self.helix_angle.value)
+
+        def land(z: int) -> float:  # z teeth at their auto shift, through the transverse equivalents (`_transverse`)
+            x = self._min_shift(z, self.addendum, self.pressure_angle, self.helix_angle)
+            m_t, a_t, x_t, ha_t, _ = _transverse(self.module.value, a, beta, x, self.addendum, self.dedendum)
+            return _top_land_mm(z, m_t, a_t, x_t, b.value, False, ha_t)
+
+        enough = next((z for z in range(self.teeth + 1, self.teeth + 200) if land(z) > 0), None)
         teeth = (f"{enough}+ teeth (the fewest whose auto shift keeps a tip after the {b} backlash), "
                  if enough else "")
         angle = "a higher pressure_angle (25deg)" if self.pressure_angle.value < 25 else (
@@ -308,7 +398,8 @@ class GearSpec:
     @property
     def min_shift(self) -> float:
         """The least shift without undercut: h_a - z sin^2(a) / 2, at least 0; 0 for an internal gear."""
-        return 0.0 if self.internal else self._min_shift(self.teeth, self.addendum, self.pressure_angle)
+        return 0.0 if self.internal else self._min_shift(self.teeth, self.addendum, self.pressure_angle,
+                                                         self.helix_angle)
 
     @property
     def undercut(self) -> bool:
@@ -318,13 +409,15 @@ class GearSpec:
 
     def _limit(self) -> float:
         """The undercut limit, unclamped: the floor the messages and the `no undercut` check name."""
-        return self._undercut_limit(self.teeth, self.addendum, self.pressure_angle)
+        return self._undercut_limit(self.teeth, self.addendum, self.pressure_angle, self.helix_angle)
 
     def _shift_floor(self) -> float:
         return self._limit() - UNDERCUT_SLACK
 
     def _undercut_message(self) -> str:
         sin2 = math.sin(math.radians(self.pressure_angle.value)) ** 2
+        if self.helical:  # KHK's helical limit, h_a - z sin^2(a_t) / (2 cos b)
+            sin2 = math.sin(self._t()[1]) ** 2 / math.cos(math.radians(self.helix_angle.value))
         # the teeth that do not undercut at this shift (any shift >= 0 for a positive one)
         enough = max(MIN_TEETH, math.ceil(2 * (self.addendum - UNDERCUT_SLACK - min(self.shift, 0.0)) / sin2))
         return (f'a {self.teeth}-tooth gear at module {self.module} undercuts at shift {self.shift:g}: '
@@ -335,19 +428,24 @@ class GearSpec:
 
     @property
     def label(self) -> str:
-        """`"12T m1.5mm"`, `" internal"` appended for a ring."""
-        return f"{self.teeth}T m{self.module}" + (" internal" if self.internal else "")
+        """`"12T m1.5mm"`, `" internal"` appended for a ring; a helical gear's helix angle and hand, `"20T m1.5mm
+        20deg right"`, and `" herringbone"`."""
+        text = f"{self.teeth}T m{self.module}" + (" internal" if self.internal else "")
+        if self.helical:
+            text += f" {self.helix_angle.value:g}deg {self.hand}" + (" herringbone" if self.herringbone else "")
+        return text
 
     def with_shift(self, x) -> "GearSpec":
         """This gear with shift `x` (a number, or `"auto"`)."""
         return GearSpec(self.teeth, self.module, self.pressure_angle, x, self.given_backlash, self.internal,
-                        self.addendum, self.dedendum, self.root_fillet)
+                        self.addendum, self.dedendum, self.root_fillet, self.helix_angle, self.hand, self.herringbone)
 
     def to_plain(self) -> dict:
         """The spec as the tree shows it: the backlash in force and where it came from (`"given"`, or
-        `"project"`: `[fits] gear_backlash` or the process's default), the root fillet in force."""
+        `"project"`: `[fits] gear_backlash` or the process's default), the root fillet in force; a helical gear's
+        helix angle, hand and herringbone (a spur gear's keys are G1's)."""
         fillet = self.root_fillet if self.root_fillet is not None else ROOT_FILLET * self.module
-        return {
+        plain = {
             "teeth": self.teeth,
             "module": self.module.to_plain(),
             "pressure_angle": self.pressure_angle.to_plain(),
@@ -359,13 +457,17 @@ class GearSpec:
             "dedendum": self.dedendum,
             "root_fillet": fillet.to_plain(),
         }
+        if self.helical:
+            plain.update(helix_angle=self.helix_angle.to_plain(), hand=self.hand, herringbone=self.herringbone)
+        return plain
 
     # --- checks -------------------------------------------------------------------------
 
     def checks(self, name: str | None = None):
         """The spec's own checks, at the user's line (`yield from spec.checks()` in a part's `checks()`): no
         undercut; the top land (at least the nozzle on an FDM project, else more than 0mm); on FDM, the module
-        at least 1mm (a warning note only: it always passes)."""
+        at least 1mm (a warning note only: it always passes); on FDM, a helical gear's helix angle at most 30deg (45deg
+        for a herringbone; a warning note only)."""
         label = name or self.label
         profile = active_profile()
         fdm = profile.process == "fdm"
@@ -387,3 +489,13 @@ class GearSpec:
                 note = (f"warning: module {self.module} is under 1mm, the FDM floor for a well-calibrated printer "
                         f"(Sovol); 1.5 to 2mm suits a 0.4mm nozzle")
             yield check_of(f"{label}: module at least 1mm", True, measured=self.module, expected=">= 1mm", note=note)
+        if fdm and self.helical:
+            limit = FDM_HERRINGBONE if self.herringbone else FDM_HELIX
+            beta = self.helix_angle.value
+            note = None
+            if beta > limit:
+                note = (f"warning: a {beta:g}deg helix overhangs its teeth by about that much on FDM (up to "
+                        f"{FDM_HELIX:g}deg prints; {FDM_HERRINGBONE:g}deg as a herringbone, each half printing from "
+                        f"the middle out)")
+            yield check_of(f"{label}: helix angle on FDM", True, measured=self.helix_angle,
+                           expected=f"<= {limit:g}deg", note=note)

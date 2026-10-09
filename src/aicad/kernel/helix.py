@@ -63,9 +63,10 @@ MARGIN = 0.01  # mm: a helical tool stays this far inside the body's material al
 VOLUME_TOL = 0.01  # of the tooth's volume: the guard's tolerance (spec §1.2)
 SEW_TOL = 1e-6  # mm: a per-turn tool's turns are sewn at this tolerance (`_sewn`; an M10x30's sew at 1e-8 too)
 FOLD = 0.1  # of a turn: a per-turn tool's last piece shorter than this joins the piece before it
-# Sweep the tool whole first, and per turn only on a guard failure: off, as the whole sweep meets OCCT-043 on any
-# planar face it crosses inside the material (a shoulder, a counterbore's floor); a test turns it on to reach the
-# retry with the kernel's own failures (G2a Task 2 fix round 1).
+# Sweep the tool into a body whole first, and per turn only on a guard failure: off, as the whole sweep meets
+# OCCT-043 on any planar face it crosses inside the material (a shoulder, a counterbore's floor). Only the tests
+# turn it on, to reach the retry with the kernel's own failures; in use the retry serves a first feature, swept
+# whole as it meets no boolean (G2a Task 2 fix rounds 1 and 2).
 WHOLE_FIRST = False
 
 
@@ -199,11 +200,10 @@ def _combine(body: TaggedShape | None, tool: TaggedShape, feature, cut: bool, ex
     """`(result, material)`: the boolean of `tool` with `body` (its own guard only `ops._require_within`: the
     result inside the body and tool; `_check` does the rest) and the material it should have added or removed:
     `expected` (a kit thread's analytic reading), else a fresh reading (`_material`), else with no body the
-    tool itself and its own volume. A module-level seam, so a test can force a failure."""
+    tool itself (one solid: its turns are sewn, and a first feature has one start) and its own volume. A
+    module-level seam, so a test can force a failure."""
     if body is None:
-        pieces = [TaggedShape(s, tool.table, {}) for s in solids_of(tool.shape)]
-        result = pieces[0] if len(pieces) == 1 else ops.fuse(pieces[0], pieces[1:], feature)
-        return result, vt
+        return tool, vt
 
     def sound(before, tool_shape, after, feature_, what, pave=None):
         ops._require_within(before, tool_shape, after, feature_, what)
@@ -253,12 +253,13 @@ _RETRIED = ("feature-failed", "invalid-solid", "no-effect")
 def join(body: TaggedShape | None, feature, build, *, cut: bool, vt: float,
          expected: float | None = None) -> TaggedShape:
     """`body` with the helical tool `build(per_turn)` fused (or cut), guarded (`_check`). Into a body the tool is
-    one solid per turn (`per_turn`: G2a Task 2 fix round 1, as the sweep whole met OCCT-043 at 7 of 24 phases on
-    a shoulder and 24 of 24 on a counterbore floor); with `WHOLE_FIRST`, or with no body (no boolean: the tool is
-    the solid), it is swept whole first and, on a guard or boolean failure (`feature-failed`, `invalid-solid`,
-    `no-effect`), rebuilt per turn and tried once more (spec §1.2). The last failure is `feature-failed` naming
-    the guard and each attempt's readings, or the last attempt's own `invalid-solid` or `no-effect` (a tool
-    that misses the body, or lies inside it)."""
+    built one turn per sweep, sewn (`per_turn`: G2a Task 2 fix round 1, as the sweep whole met OCCT-043 at 23 of
+    24 phases on a shoulder and 24 of 24 on a counterbore floor), and tried once: a failure is final. The retry
+    of spec §1.2 serves a first feature (no body, no boolean: the tool is the solid, swept whole first) and the
+    tests (`WHOLE_FIRST`): on a guard or build failure (`feature-failed`, `invalid-solid`, `no-effect`) the tool
+    is rebuilt per turn and tried once more. The last failure is `feature-failed` naming the guard and each
+    attempt's readings, or the last attempt's own `invalid-solid` or `no-effect` (a tool that misses the body,
+    or lies inside it)."""
     attempts = (False, True) if WHOLE_FIRST or body is None else (True,)
     failures = []
     for per_turn in attempts:

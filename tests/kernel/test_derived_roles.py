@@ -82,17 +82,19 @@ def _shift():
 
 # the public ops of `faceops`, run under the role registry's names
 FACEOPS_NAMES = {"split_faces": "split", "draft": "draft"}
-# the one public op of `helix` that makes faces (its other functions build curves or read numbers), by its
-# registry name (G2a)
-HELIX_OPS = {"swept_tool": "helical"}
+# the public op of `helix`, by its registry name (G2a); its other public functions make no faces of their own:
+# curves, frames and numbers, and `join`, which joins `swept_tool`'s tool to a body as `fuse` and `cut` do
+HELIX_NAMES = {"swept_tool": "helical"}
+HELIX_HELPERS = {"helix_wire", "straight_wire", "meridian", "profile_area", "pappus", "axial_range", "join"}
 
 
 def test_every_public_op_is_exercised():
     public = {
-        FACEOPS_NAMES.get(name, name) for module in (ops, sweeps, faceops)
+        {**FACEOPS_NAMES, **HELIX_NAMES}.get(name, name) for module in (ops, sweeps, faceops, helix)
         for name, fn in inspect.getmembers(module, inspect.isfunction)
         if fn.__module__ == module.__name__ and not name.startswith("_")
-    } | set(HELIX_OPS.values())
+        and not (module is helix and name in HELIX_HELPERS)
+    }
     assert public == {name for name, _, _ in _every_op()}
 
 

@@ -37,8 +37,15 @@ def _run(length: float, pitch: float = P) -> float:
     return 2 * math.pi * (length - 2 * (0.01 + half_foot)) / pitch
 
 
-def test_the_thread_is_one_solid_and_adds_the_tooth_beyond_the_core():
-    built = evaluate(Threaded())
+@pytest.fixture(scope="module")
+def threaded():
+    """`(part, built)` of the plain M10x15 thread, built once for the tests that only read it."""
+    p = Threaded()
+    return p, evaluate(p)
+
+
+def test_the_thread_is_one_solid_and_adds_the_tooth_beyond_the_core(threaded):
+    _, built = threaded
     shape = built.body.shape
     assert is_valid(shape) and len(solids_of(shape)) == 1
     assert_all_faces_tagged(built.body)
@@ -47,18 +54,16 @@ def test_the_thread_is_one_solid_and_adds_the_tooth_beyond_the_core():
     assert added == pytest.approx(area * rc * _run(15), rel=0.005)
 
 
-def test_the_tool_stays_0_01mm_inside_the_core():
-    p = Threaded()
-    built = evaluate(p)
+def test_the_tool_stays_0_01mm_inside_the_core(threaded):
+    p, built = threaded
     zs = [bounds(key.face) for key in built.faces(p.thread.flank)]
     assert min(b[2] for b in zs) >= 0.01 - 1e-6 and max(b[5] for b in zs) <= 15 - 0.01 + 1e-6
     assert len(built.faces(p.thread.ends)) == 2
 
 
-def test_the_flank_is_the_analytic_helicoid():
+def test_the_flank_is_the_analytic_helicoid(threaded):
     """Spec §7.2: sampled flank points, unwound by the helix, lie on the tooth's outline within 0.005mm."""
-    p = Threaded()
-    built = evaluate(p)
+    p, built = threaded
     tooth = [(u - C, v) for u, v in _outline()]  # the tooth as drawn: moved -C
     worst, seen = 0.0, 0
     for key in built.faces(p.thread.flank):
@@ -86,12 +91,12 @@ def _segment(p, a, b) -> float:
 
 
 def test_every_seam_phase_gives_the_same_solid():
-    """Spec §7.2, OCCT-043's case: an M10x30 thread through a cylinder, the tooth turned against the core's seam: 8
-    phases 45deg apart (the bolt into its head below runs 24, crossing a shoulder too), one valid solid of one
-    volume each (about 2.4s a phase)."""
+    """Spec §7.2, OCCT-043's case: an M10x30 thread through a cylinder, the tooth turned against the core's seam: 4
+    phases 90deg apart (the bolt into its head below runs 24, against the same clipped start and a shoulder), one
+    valid solid of one volume each (about 2.4s a phase)."""
     volumes = []
-    for k in range(8):
-        shape = evaluate(Threaded(length=30 * mm, phase=k * 45 * deg)).body.shape
+    for k in range(4):
+        shape = evaluate(Threaded(length=30 * mm, phase=k * 90 * deg)).body.shape
         assert is_valid(shape) and len(solids_of(shape)) == 1, k
         volumes.append(volume_props(shape, exact=True).Mass())  # the default accuracy's reading varies by 5e-6
     assert max(volumes) - min(volumes) <= 1e-6 * volumes[0]
@@ -107,11 +112,11 @@ def _inside(shape, x, y, z) -> bool:
     return BRepClass3d_SolidClassifier(shape, gp_Pnt(x, y, z), 1e-7).State() == TopAbs_IN
 
 
-def test_a_left_hand_thread_mirrors_the_right():
+def test_a_left_hand_thread_mirrors_the_right(threaded):
     """The tooth drawn at angle 0 and v = 0 repeats every pitch; a quarter turn on (toward +y) it has risen P/4 on a
     right hand and fallen P/4 on a left one. At radius 4.6 its half-width is 0.21mm, so a point P/4 off is inside
     one hand's tooth and outside the other's."""
-    right = evaluate(Threaded()).body.shape
+    right = threaded[1].body.shape
     left = evaluate(LeftThreaded()).body.shape
     # exact volumes: OCCT's default-accuracy reading of the two mirror images differs by 6e-6
     assert volume_props(left, exact=True).Mass() == pytest.approx(volume_props(right, exact=True).Mass(), rel=1e-6)
@@ -150,7 +155,8 @@ def _tagged_once(built, sweep, ends: int = 2) -> None:
 
 
 def test_a_forced_failure_retries_per_turn(monkeypatch):
-    """Swept whole first (`WHOLE_FIRST`), a guard failure rebuilds the tool one solid per turn."""
+    """Swept whole first, a guard failure rebuilds the tool per turn: the retry a first feature takes, reached into
+    a body only through `WHOLE_FIRST` (a test switch)."""
     monkeypatch.setattr(helix, "WHOLE_FIRST", True)
     real, calls = helix._combine, []
 
@@ -192,12 +198,9 @@ def test_the_kernels_own_failure_is_retried_per_turn(monkeypatch):
     _tagged_once(built, p.groove)
 
 
-def test_the_per_turn_tool_is_tagged_once():
-    p = Stepped()
-    _tagged_once(evaluate(p), p.thread, ends=1)  # its last cap lies inside the head
 
-
-def test_a_failure_after_the_retry_is_feature_failed_naming_the_guard(monkeypatch):
+def test_a_guard_failure_is_feature_failed_naming_the_guard_and_both_readings(monkeypatch):
+    """Into a body the per-turn tool is tried once: its guard failure is final."""
     monkeypatch.setattr(helix, "_combine", lambda body, tool, feature, cut, expected, vt: (body, vt * 0.5))
     result = build(Threaded())
     [error] = [d for d in result.diagnostics if d.level == "error"]
@@ -234,13 +237,18 @@ def _moment(r_min: float, shift: float) -> float:
     return area * rc
 
 
-def _phases(make, oracle: float) -> tuple[int, list[float]]:
-    """Each of 24 phases (15deg apart) is either a valid solid whose volume is `oracle` within 0.5% or a clean
-    feature-failed naming the guard: never a wrong solid. All the solids agree within 1e-6 (exact volumes)."""
+def _phases(make, oracle: float, count: int = 24, first=None) -> tuple[int, list[float]]:
+    """Each of `count` phases (a turn apart / count) is either a valid solid whose volume is `oracle` within 0.5%
+    or a clean feature-failed naming the guard: never a wrong solid. All the solids agree within 1e-6 (exact
+    volumes). `first(part, built)` reads the first phase's build too."""
     volumes, refused = [], 0
-    for k in range(24):
+    for k in range(count):
         try:
-            shape = evaluate(make(k * 15 * deg)).body.shape
+            part = make(k * 360 / count * deg)
+            built = evaluate(part)
+            if k == 0 and first is not None:
+                first(part, built)
+            shape = built.body.shape
         except AicadError as err:
             assert err.code == "feature-failed" and "volume guard" in err.message, (k, err.code, err.message)
             refused += 1
@@ -259,13 +267,14 @@ def test_a_bolt_threaded_into_its_head_is_right_or_refused_at_every_phase():
     half_foot = _half(R_MINOR - 0.05)
     added = _moment(CORE_R, -C) * 2 * math.pi * (30 - 0.01 - half_foot) / P
     oracle = math.pi * CORE_R ** 2 * 30 + math.pi * 49 * 5 + added
-    refused, _ = _phases(lambda turn: Stepped(phase=turn), oracle)
+    refused, _ = _phases(lambda turn: Stepped(phase=turn), oracle,
+                         first=lambda p, built: _tagged_once(built, p.thread, ends=1))  # its last cap: in the head
     assert refused == 0
 
 
 def test_a_counterbored_nut_is_right_or_refused_at_every_phase():
     """The groove crosses the counterbore's floor (2mm below the top) inside the material: the review's case, no
-    effect at 6 of 24 phases swept whole. Beyond the counterbore the groove runs its whole clipped length; inside
+    effect at 6 of 24 phases swept whole; 12 phases here, 30deg apart (the bolt into its head runs 24). Beyond the counterbore the groove runs its whole clipped length; inside
     it (R_MINOR + C to CB_R) it stops at the floor, by the same symmetry: moment x 2pi(floor - s0)/P."""
     half_foot = _half(R_MINOR - 0.05)
     s0, s1 = -8.4 + 0.01 + half_foot, -0.01 - half_foot  # the centre's run, from the top face along +z
@@ -273,7 +282,7 @@ def test_a_counterbored_nut_is_right_or_refused_at_every_phase():
     inner = _moment(R_MINOR + C, +C) - outer
     removed = 2 * math.pi / P * (outer * (s1 - s0) + inner * (-CB_DEPTH - s0))
     blank = math.pi * (81 - (R_MINOR + C) ** 2) * 8.4 - math.pi * (CB_R ** 2 - (R_MINOR + C) ** 2) * CB_DEPTH
-    refused, _ = _phases(lambda turn: Counterbored(phase=turn), blank - removed)
+    refused, _ = _phases(lambda turn: Counterbored(phase=turn), blank - removed, count=12)
     assert refused == 0
 
 

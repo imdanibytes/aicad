@@ -17,6 +17,7 @@ from aicad.core.placement import Placement
 from aicad.errors import AicadError, _plain
 from aicad.process import material_of, process_of
 from aicad.profile import Profile
+from aicad.thread.feature import Thread
 
 
 def part_state(part: Part) -> tuple[list[Feature], dict[str, Part], dict[str, Port], bool]:
@@ -127,7 +128,8 @@ def feature_args(feature: Feature) -> dict:
     (a two-section loft is always built ruled, so it reads true); a `Split`'s
     plane `at` and a `Draft`'s `angle` and `neutral` (paths); a
     `HelicalSweep`'s `pitch`, `length` and `hand`, its `starts` when above 1
-    and `cut` when true (G2a). Angles and
+    and `cut` when true (G2a); a `Thread`'s `thread` (its label), `length`
+    and `bevel` when true (G2a). Angles and
     lengths are quantities; `{}` for any other feature. An `Extrude` or
     `Revolve` whose sketch a kit drew (`Sketch.kit`: `mech.gear_sketch`,
     G1) also has its `kit` (`"mech"`), which skill matching reads. A
@@ -153,6 +155,11 @@ def feature_args(feature: Feature) -> dict:
             out["starts"] = feature.starts
         if feature.cut:
             out["cut"] = True
+        return out
+    if isinstance(feature, Thread):
+        out = {"thread": feature.spec.label, "length": _q(feature.length)}
+        if feature.beveled:
+            out["bevel"] = True
         return out
     if isinstance(feature, Split):
         return {"at": str(feature.at)}

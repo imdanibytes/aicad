@@ -88,16 +88,22 @@ def pappus(area: float, r_c: float, pitch: float, s0: float, s1: float, starts: 
     return area * r_c * 2 * math.pi * (s1 - s0) / pitch * starts
 
 
-def axial_range(body: TaggedShape, frame: Frame, r_lo: float, r_hi: float) -> tuple[float, float] | None:
+def axial_range(body: TaggedShape, frame: Frame, r_lo: float, r_hi: float,
+                span: tuple[float, float] | None = None) -> tuple[float, float] | None:
     """Where `body`'s material lies along the axis (`frame.n` through `frame.origin`; mm from the origin) within
     the annulus `r_lo`..`r_hi` the profile sweeps: the extent of body ∩ that tube (a boolean of a cylinder, not
-    of a helical tool). None when they do not meet."""
-    x0, y0, z0, x1, y1, z1 = bounds(body.shape)
-    reach = math.dist((x0, y0, z0), (x1, y1, z1)) + math.dist((x0, y0, z0), frame.origin) + 1.0
-    base = gp_Ax2(gp_Pnt(*(o - reach * n for o, n in zip(frame.origin, frame.n))), gp_Dir(*frame.n))
-    tube = BRepPrimAPI_MakeCylinder(base, r_hi, 2 * reach).Shape()
+    of a helical tool). The tube runs over `span` `(a, b)` (mm along n from the origin: a tapped hole's reach,
+    G2a Task 4), else over the body's whole reach. None when they do not meet."""
+    if span is None:
+        x0, y0, z0, x1, y1, z1 = bounds(body.shape)
+        reach = math.dist((x0, y0, z0), (x1, y1, z1)) + math.dist((x0, y0, z0), frame.origin) + 1.0
+        start, height = -reach, 2 * reach
+    else:
+        start, height = span[0], span[1] - span[0]
+    base = gp_Ax2(gp_Pnt(*(o + start * n for o, n in zip(frame.origin, frame.n))), gp_Dir(*frame.n))
+    tube = BRepPrimAPI_MakeCylinder(base, r_hi, height).Shape()
     if r_lo > 1e-6:
-        tube = BRepAlgoAPI_Cut(tube, BRepPrimAPI_MakeCylinder(base, r_lo, 2 * reach).Shape()).Shape()
+        tube = BRepAlgoAPI_Cut(tube, BRepPrimAPI_MakeCylinder(base, r_lo, height).Shape()).Shape()
     common = BRepAlgoAPI_Common(body.shape, tube)
     if not common.IsDone() or not solids_of(common.Shape()):
         return None
@@ -145,13 +151,15 @@ def _sewn(feature, pieces: list) -> tuple:
 
 
 def swept_tool(feature, sf: SketchFace, frame: Frame, pitch: float, right: bool, s0: float, s1: float, *,
-               starts: int = 1, per_turn: bool = False) -> TaggedShape:
+               starts: int = 1, per_turn: bool = False, flank: str = "flank", ends: str = "ends",
+               index: int | None = None) -> TaggedShape:
     """The profile `sf` (drawn in `meridian(frame)`: at angle 0, axial offset 0) swept along its helix from
     axial offset `s0` to `s1`: the copy at offset s is turned ±2π·s/pitch (right or left hand) and lifted s. One
     Frenet `MakePipeShell` per start (Frenet: a helix's normal points at its axis, so the profile stays in the
     axial half-plane), or with `per_turn` one per turn of each start (bd_warehouse's method, measured robust
-    where one long sweep is not: G2a planning). Each sweep's two caps are `ends`, every other face `flank`. A
-    last piece shorter than `FOLD` of a turn is folded into the one before it."""
+    where one long sweep is not: G2a planning). Each sweep's two caps are `ends`, every other face `flank`: the
+    role names given (a `Thread`'s caps are `flank` too, a tapped hole's every face `wall`), with `index` (a hole
+    pattern's instance, G2a Task 4). A last piece shorter than `FOLD` of a turn is folded into the one before it."""
     hand = 1.0 if right else -1.0
     _, r_c = profile_area(sf, frame)
     cuts = [s0]
@@ -178,7 +186,7 @@ def swept_tool(feature, sf: SketchFace, frame: Frame, pitch: float, right: bool,
             pieces.append((op.Shape(), TopoDS.Face(op.FirstShape()), TopoDS.Face(op.LastShape())))
         solid, caps = _sewn(feature, pieces)
         for f in faces_of(solid):
-            table[FaceKey(f)] = frozenset({Tag(feature, "ends" if FaceKey(f) in caps else "flank")})
+            table[FaceKey(f)] = frozenset({Tag(feature, ends if FaceKey(f) in caps else flank, index=index)})
         solids.append(solid)
     return TaggedShape(solids[0] if len(solids) == 1 else _compound(solids), TagTable(table), {})
 

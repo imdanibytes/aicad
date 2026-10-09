@@ -25,6 +25,8 @@ ISO_4032 = ("ISO 4032 hex nuts: s (across flats) and m max (height), the standar
 FDM_FLOOR = ("printed threads below M5 do not hold (Hubs: https://www.hubs.com/knowledge-base/how-assemble-3d-printed-"
              "parts-threaded-fasteners/); M6 and up print reliably (JLC3DP: https://jlc3dp.com/help/article/"
              "3D-Printing-Design-Guideline)")
+CLEARANCE = ("[fits] thread: a printed thread's clearance per side, 0.2mm by default, the external thread moved in by "
+             "it and the internal one out (the G2a research's measured zero-overlap window; BOSL2's practice)")
 SMALL = {2: 0.4, 2.5: 0.45}  # below M3: the sizes aicad's catalog has (M2, M2.5), mm
 COARSE = {3: 0.5, 4: 0.7, 5: 0.8, 6: 1.0, 8: 1.25, 10: 1.5, 12: 1.75, 16: 2.0, 20: 2.5}  # ISO 262, mm
 NUTS = {3: (5.5, 2.4), 4: (7.0, 3.2), 5: (8.0, 4.7), 6: (10.0, 5.2), 8: (13.0, 6.8), 10: (16.0, 8.4),
@@ -345,3 +347,10 @@ def nut_hex(t: ThreadSpec) -> NutHex:
                           source=source)
     s, m = NUTS[int(d)]
     return NutHex(s * mm, m * mm, ISO_4032)
+
+
+def note_profile_reads(profile: Profile | None = None) -> None:
+    """Read the profile fields a thread's evaluation uses (`[fits] thread`, the process), so a part recording one
+    holds them in its cache key (`aicad.cache`), as a spec hole does."""
+    p = profile if profile is not None else active_profile()
+    p.thread_clearance, p.process  # noqa: B018 (the reads are the point)

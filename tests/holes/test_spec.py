@@ -96,21 +96,25 @@ def test_a_tapped_hole_is_its_tap_drill_with_a_cosmetic_thread():
 
 
 def test_a_tapped_hole_is_refused_on_fdm():
-    with pytest.raises(HoleError) as exc:
+    """G2a: an FDM tapped hole is modelled; below M5 it is refused as a thread (bad-thread), naming the insert."""
+    from aicad.thread import ThreadError
+
+    with pytest.raises(ThreadError) as exc:
         hole.tapped(M3).resolve("fdm", FDM)
-    assert exc.value.code == "bad-hole"
-    assert "aicad models no printed threads yet; use hole.insert(M3_HEATSET) or hole.pilot(M3, kind='machine')" \
-        in exc.value.message
+    assert exc.value.code == "bad-thread"
+    assert exc.value.message == ("M3x0.5: printed threads below M5 do not hold; use hole.insert(M3_HEATSET) or a "
+                                 "pilot, hole.pilot(M3, kind='machine')")
 
 
 def test_the_fdm_tapped_refusal_reads_true_at_every_size():
     """Minor 7: the refusal holds at every size, so it never says threads fail only below M6."""
     from aicad import M6
 
+    assert hole.tapped(M6).resolve("fdm", FDM).thread is not None  # G2a: modelled on FDM
     with pytest.raises(HoleError) as exc:
-        hole.tapped(M6).resolve("fdm", FDM)
+        hole.tapped(M6, modelled=False).resolve("fdm", FDM)
     message = exc.value.message
-    assert "below M6" not in message and "aicad models no printed threads yet" in message
+    assert exc.value.code == "bad-hole" and "below M6" not in message
     assert "a heat-set insert of your own" in message and "hole.pilot(M6, kind='machine')" in message
 
 
@@ -208,7 +212,7 @@ def test_explain_gives_each_number_its_derivation_and_source():
 
 
 def test_explain_says_a_refusal_instead_of_raising():
-    assert "refused (bad-hole): aicad models no printed threads yet" in hole.tapped(M3).explain("fdm")
+    assert "refused (bad-thread): M3x0.5: printed threads below M5 do not hold" in hole.tapped(M3).explain("fdm")
 
 
 def test_from_aicad_import_hole():

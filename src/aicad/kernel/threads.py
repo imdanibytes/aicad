@@ -1,0 +1,133 @@
+"""Modelled threads in the kernel (G2a spec §2.2): an external `Thread` (a core and its tooth) and a tapped
+hole's internal thread (the groove, then its countersinks). Both sweep the thread's outline with `helix`'s
+machinery 0.01mm inside their stock and check the boolean against the analytic volume of the outline beyond the
+core or bore (Pappus): the stock is a coaxial cylinder, so that volume is exact (G2a Decision 6)."""
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeCone, BRepPrimAPI_MakeCylinder
+from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
+
+from aicad.errors import AicadError
+from aicad.kernel import helix, ops
+from aicad.kernel.faces import FaceKey, faces_of
+from aicad.kernel.frames import Frame
+from aicad.kernel.sketch import sketch_face
+from aicad.kernel.tagged import KernelOpError, TaggedShape
+from aicad.process import process_of
+from aicad.profile import active_profile
+from aicad.refs.tags import Tag, TagTable
+from aicad.thread.spec import FOOT, ThreadError, ThreadForm
+
+PRINTED_THREAD_SMALL = "printed-thread-small"
+
+
+def form_for(feature, *, external: bool, notes: list | None = None) -> ThreadForm:
+    """`feature`'s thread as its part's process prints it; a refusal (`bad-thread`) at the feature's line, the M5
+    warning a note there."""
+    profile = active_profile()
+    process = process_of(feature.owner, profile).value
+    spec = feature.spec
+    try:
+        form = spec.form(external=external, process=process, profile=profile)
+    except ThreadError as err:
+        raise ThreadError(err.message, path=feature.path, source=feature._source) from None
+    if form.warning is not None and notes is not None:
+        notes.append((feature, PRINTED_THREAD_SMALL, form.warning))
+    return form
+
+
+def _tagged(shape, tag: Tag) -> TaggedShape:
+    return TaggedShape(shape, TagTable({FaceKey(f): frozenset({tag}) for f in faces_of(shape)}), {})
+
+
+def _sweep(body, feature, frame: Frame, form: ThreadForm, lo: float, hi: float, *, cut: bool, flank: str,
+           ends: str, index=None, record=None) -> TaggedShape:
+    """The outline swept along `frame`'s axis over [lo, hi] (already 0.01mm inside the stock), joined under the
+    analytic guard: the outline's part beyond `form.root_r`, by Pappus."""
+    spec = form.spec
+    pitch = spec.pitch.value
+    sketch = form.sketch
+    try:
+        sf = sketch_face(sketch.kind, sketch.dims, helix.meridian(frame), owner=str(feature))
+    except AicadError as err:
+        raise KernelOpError(feature, f"thread outline failed: {err.message}", code=err.code) from err
+    v0, v1 = form.v_span
+    s0, s1 = lo - v0, hi - v1
+    area, r_c = helix.profile_area(sf, frame)
+    out_area, out_rc = form.swept(form.root_r)
+    vt = helix.pappus(area, r_c, pitch, s0, s1)
+    expected = helix.pappus(out_area, out_rc, pitch, s0, s1)
+
+    def build(per_turn: bool) -> TaggedShape:
+        tool = helix.swept_tool(feature, sf, frame, pitch, spec.hand == "right", s0, s1, per_turn=per_turn,
+                                flank=flank, ends=ends, index=index)
+        if record is not None:
+            record(tool)
+        return tool
+
+    return helix.join(body, feature, build, cut=cut, vt=vt, expected=expected)
+
+
+def add_tooth(body: TaggedShape, feature, frame: Frame, form: ThreadForm, record) -> TaggedShape:
+    """A `Thread`'s tooth on its core: over [0.01, length - 0.01] of the core's own range."""
+    return _sweep(body, feature, frame, form, helix.MARGIN, feature.length - helix.MARGIN, cut=False,
+                  flank="flank", ends="flank", record=record)
+
+
+def _cone_ring(base: Frame, at: float, direction: float, r_in: float, r_out: float, depth: float, proud: float):
+    """The material outside a 45deg cone at axial position `at` of `base`'s axis, opening toward `direction`
+    (+1: +n), from radius `r_in` at the face to `r_out` `depth` in: a cylinder starting `proud` outside the face
+    less the cone, which starts 0.5mm outside it (primitives: no helical tool)."""
+    n = tuple(direction * c for c in base.n)
+    ax = gp_Ax2(gp_Pnt(*(o + (at - 0.5 * direction) * c for o, c in zip(base.origin, base.n))), gp_Dir(*n))
+    at_cylinder = gp_Ax2(gp_Pnt(*(o + (at - proud * direction) * c for o, c in zip(base.origin, base.n))),
+                         gp_Dir(*n))
+    cylinder = BRepPrimAPI_MakeCylinder(at_cylinder, r_out + 0.5, depth + proud).Shape()
+    cone = BRepPrimAPI_MakeCone(ax, r_in - 0.5, r_in + depth, depth + 0.5).Shape()
+    return BRepAlgoAPI_Cut(cylinder, cone).Shape()
+
+
+def bevel(body: TaggedShape, feature, frame: Frame, form: ThreadForm, *, on_body: bool = False) -> TaggedShape:
+    """A `Thread`'s 45deg lead-ins: at each end, everything outside the cone from 0.05mm under the core's radius
+    at the face to the crest, `bevel`. The cutter stands 0.5mm proud of a free end; at the start of a thread
+    standing on a body (`on_body`) it starts at the face, so it never grooves the body under the thread."""
+    depth = form.crest_r - form.root_r + 0.05
+    for at, direction, proud in ((0.0, 1.0, 0.0 if on_body else 0.5), (feature.length, -1.0, 0.5)):
+        ring = _cone_ring(frame, at, direction, form.root_r - 0.05, form.crest_r, depth, proud)
+        body = ops.cut(body, _tagged(ring, Tag(feature, "bevel")), feature)
+    return body
+
+
+def _countersink(result: TaggedShape, feature, frame: Frame, form: ThreadForm, at: float, direction: float,
+                 index) -> TaggedShape:
+    """A 90deg countersink at axial position `at`, opening toward `direction`: from radius crest + P at the face
+    down to the bore, `seat` (G2a Decision 7: it removes the lip the inside-clipped thread leaves)."""
+    mouth = form.crest_r + form.spec.pitch.value
+    depth = mouth - form.root_r + 0.05
+    n = tuple(direction * c for c in frame.n)
+    origin = tuple(o + (at - 0.5 * direction) * c for o, c in zip(frame.origin, frame.n))
+    cone = BRepPrimAPI_MakeCone(gp_Ax2(gp_Pnt(*origin), gp_Dir(*n)), mouth + 0.5, form.root_r - 0.05,
+                                depth + 0.5).Shape()
+    return ops.cut(result, _tagged(cone, Tag(feature, "seat", index=index)), feature)
+
+
+def tapped_threads(result: TaggedShape, feature, form: ThreadForm, holes: list) -> TaggedShape:
+    """Each tapped hole's internal thread, after its bore (`kernel.holes.spec_holes`): `holes` holds
+    `(face frame, index, centre, length, blind)`, the hole along -n from `centre`, `length` its bore tool's
+    reach. The groove runs over the material along the hole's axis (within `length`) less 0.01mm at each end,
+    cut under the analytic guard (`bad-thread` when that is under two pitches: the thread does not fit its
+    stock); then a countersink at the mouth and, through, at the far side."""
+    pitch = form.spec.pitch.value
+    for f, index, centre, length, blind in holes:
+        n = tuple(-c for c in f.n)
+        frame = Frame(tuple(centre), f.u, helix._cross(n, f.u), n)
+        found = helix.axial_range(result, frame, form.root_r - FOOT, form.crest_r, span=(0.0, length))
+        lo, hi = (0.0, 0.0) if found is None else (max(found[0], 0.0), found[1])
+        if hi - lo < 2 * pitch - 1e-9:
+            raise ThreadError(f"{form.spec.label} needs at least two pitches ({2 * pitch:g}mm) of material along "
+                              f"its hole; the hole has {hi - lo:.3g}mm", path=feature.path, source=feature._source)
+        result = _sweep(result, feature, frame, form, lo + helix.MARGIN, hi - helix.MARGIN, cut=True, flank="wall",
+                        ends="wall", index=index)
+        result = _countersink(result, feature, frame, form, lo, 1.0, index)
+        if not blind and hi < length - 1e-6:
+            result = _countersink(result, feature, frame, form, hi, -1.0, index)
+    return result

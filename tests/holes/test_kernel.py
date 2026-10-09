@@ -155,9 +155,9 @@ def test_a_diameter_hole_is_todays_on_fdm():
 
 def test_a_tapped_hole_on_fdm_is_bad_hole_at_its_line():
     result = build(plate(hole.tapped(M3), "fdm"))
-    [d] = [d for d in result.diagnostics if d.code == "bad-hole"]
-    assert "aicad models no printed threads yet; use hole.insert(M3_HEATSET) or hole.pilot(M3, kind='machine')" \
-        in d.message
+    [d] = [d for d in result.diagnostics if d.code == "bad-thread"]  # G2a: modelled on FDM, M3 below the floor
+    assert d.message == ("M3x0.5: printed threads below M5 do not hold; use hole.insert(M3_HEATSET) or a pilot, "
+                         "hole.pilot(M3, kind='machine')")
     assert d.source is not None and d.source.startswith(__file__)
     assert d.source.endswith(f":{_line_of('self.h = Holes(spec, depth, **kw)')}")  # the Holes(...) line, not plate()'s
 

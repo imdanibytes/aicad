@@ -172,17 +172,32 @@ def clearance(screw: Bolt, fit: str = "normal", seat: str | None = None, recess:
                     recess=recess, call=call)
 
 
-def tapped(screw: Bolt) -> HoleSpec:
-    """A thread cut in a machined part (M6a spec §1): the tap drill, d − P, and the thread's designation as
-    metadata (a cosmetic thread: aicad models none). On an FDM part it is refused when the part is built
-    (`bad-hole`: aicad models no printed threads yet; an insert or a pilot instead, at every size)."""
+def tapped(screw, modelled: bool | None = None) -> HoleSpec:
+    """A threaded hole (M6a spec §1, G2a spec §2.2): `screw` a catalog `Bolt` or a `ThreadSpec`
+    (`thread.metric("M10")`). On an FDM part its thread is modelled: the bore at the internal minor diameter plus
+    `[fits] thread` a side, the groove cut along a true helix, 90deg countersinks at the open ends; below M5
+    refused (`bad-thread`), M5 warned. On any other process it is cosmetic, the tap drill (d − P) with the thread
+    as metadata, unless `modelled=True` (the basic profile, class 6H on the drawing). `modelled=False` on FDM is
+    refused (`bad-hole`): a print cannot take a tap drill."""
+    from aicad.thread.spec import ThreadSpec
+
     source = caller_source()
-    bolt = _bolt(screw, "hole.tapped", source)
-    drill = tap_drill(bolt, "hole.tapped", source)
-    segment = Segment("circle", drill, None, allowance="none", label="tap drill",
-                      note=f"d {bolt.d} - pitch {mm_text(bolt.pitch.value)}")
-    return HoleSpec("tapped", bolt, None, (segment,), thread=designation(bolt), sources=(TAP,),
-                    call=f"hole.tapped({_name(bolt)})")
+    if modelled is not None and not isinstance(modelled, bool):
+        raise HoleError(f"hole.tapped modelled= is True, False or left out, got {value_text(modelled)}",
+                        source=source)
+    if isinstance(screw, ThreadSpec):
+        hand = ', hand="left"' if screw.hand == "left" else ""
+        item, spec, who = screw, screw, f'thread.{screw.family}("{screw.designation}"{hand})'
+        drill, thread = screw.major_d - screw.pitch, screw.label
+        note = f"d {screw.major_d} - pitch {mm_text(screw.pitch.value)}"
+    else:
+        item = _bolt(screw, "hole.tapped", source)
+        spec, who, drill, thread = None, _name(item), tap_drill(item, "hole.tapped", source), designation(item)
+        note = f"d {item.d} - pitch {mm_text(item.pitch.value)}"
+    segment = Segment("circle", drill, None, allowance="none", label="tap drill", note=note)
+    call = f"hole.tapped({who}" + (f", modelled={modelled}" if modelled is not None else "") + ")"
+    return HoleSpec("tapped", item, None, (segment,), thread=thread, sources=(TAP,), call=call, thread_spec=spec,
+                    modelled=modelled)
 
 
 def pilot(screw: Bolt, kind: str) -> HoleSpec:

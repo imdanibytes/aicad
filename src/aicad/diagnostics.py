@@ -32,7 +32,9 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              # a part carried on a hole pattern with no load stated where it touches (M2d, after the proof loop)
              "load-unstated",
              # a cut that leaves a closed void inside its target (M2d final review, friction 44)
-             "internal-void")
+             "internal-void",
+             # a printed metric M5 thread: it prints, M6 and up print reliably (G2a)
+             "printed-thread-small")
 # The allowable codes whose diagnostics carry `flags` (what they flagged), so `allow(code, on=x)` can narrow
 # them to one feature, instance, face or port (M2d Task 3). The rest flag nothing narrower than their part
 # (`exceeds-build-volume` measures the whole body): `on=` is refused for them, and they are allowed whole.
@@ -100,8 +102,8 @@ STOPPING = frozenset({
     "bad-thread",
     # the gear checks' failures (G1, mech.meshes and mech.turns), as follows-rule is a card rule's
     "gear-mesh-gap", "gear-interference",
-    # a hole spec misused (M6a, aicad.hole): a seat that does not match the head, hole.tapped on FDM, a negative
-    # recess, an unknown pilot kind or bore fit, a depth= no deeper than the seat
+    # a hole spec misused (M6a, aicad.hole): a seat that does not match the head, hole.tapped(modelled=False) on FDM,
+    # a negative recess, an unknown pilot kind or bore fit, a depth= no deeper than the seat
     "bad-hole",
     # a Stack misused (L1, aicad.core.stack): an unknown layer, a negative thickness, a bad axis
     "bad-stack",

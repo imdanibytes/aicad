@@ -51,6 +51,7 @@ from aicad.refs.faceset import (
     FaceSet, ReferenceCardinalityError, ReferenceDiagnostic, SelectorError, UnknownReferenceError, resolve,
 )
 from aicad.refs.tags import Tag
+from aicad.thread.feature import Thread
 from aicad.timing import span
 from aicad.tree import _q, joint_record, placement_record
 
@@ -570,7 +571,7 @@ def _nonempty(faces: FaceSet) -> FaceSet:
 # an `Extrude` is derived only as a cut (`_derived_op`).
 _DERIVED_OPS = {Holes: "holes", Fillet: "fillet", Chamfer: "chamfer", Shell: "shell", Extrude: "extrude_cut",
                 Revolve: "revolve_cut", Loft: "loft_cut", Split: "split", Draft: "draft", Cut: "cut_body",
-                HelicalSweep: "helical"}
+                HelicalSweep: "helical", Thread: "thread"}
 
 
 def _derived_op(feature) -> str | None:
@@ -774,8 +775,13 @@ def _sketch_face(feature: "Extrude | Revolve | Loft", frame: Frame, sketch=None)
     """The face of `feature`'s sketch (or of `sketch`, a loft section) in
     `frame`; a failure to build it is the feature's `KernelOpError`."""
     sketch = feature.sketch if sketch is None else sketch
+    return _sketch_face_of(sketch.kind, sketch.dims, frame, feature)
+
+
+def _sketch_face_of(kind: str, dims: dict, frame: Frame, feature):
+    """`sketch_face(kind, dims, frame)` for `feature`: a failure to build it is the feature's `KernelOpError`."""
     try:
-        return sketch_face(sketch.kind, sketch.dims, frame, owner=str(feature))
+        return sketch_face(kind, dims, frame, owner=str(feature))
     except AicadError as err:
         raise KernelOpError(feature, err.message, code=err.code) from err
 
@@ -1026,6 +1032,30 @@ def _apply_helical(feature: HelicalSweep, body: TaggedShape | None, datums: dict
     return helix.join(body, feature, build, cut=feature.cut, vt=vt)
 
 
+def _apply_thread(feature: Thread, body: TaggedShape | None, datums: dict, roles: dict, notes: list | None,
+                  drilled: dict | None) -> TaggedShape:
+    """A `Thread` (G2a spec §2.2): its core (an extrude of a circle at the form's root radius, `length` along
+    the frame's n: start, end, side), fused to the body; the tooth swept 0.01mm inside the core under the
+    analytic guard (`threads.add_tooth`); the bevels. Its frame goes in `drilled`, where `threads_mate` reads its
+    axis."""
+    from aicad.kernel import threads
+
+    frame = placement_frame(body, datums, feature.placement, feature, roles)
+    if drilled is not None:
+        drilled[(feature, None)] = frame
+    form = threads.form_for(feature, external=True, notes=notes)
+    core_sf = _sketch_face_of("circle", {"r": form.root_r}, frame, feature)
+    core = _placed_frames(extrude(feature, core_sf, feature.length), feature, frame, feature.length, "start", "end")
+    record_roles(roles, core, feature)
+    _note_tool(feature, None, core.shape)
+    on_body = body is not None
+    body = core if body is None else fuse(body, core, feature)
+    body = threads.add_tooth(body, feature, frame, form, lambda tool: record_roles(roles, tool, feature))
+    if feature.beveled:
+        body = threads.bevel(body, feature, frame, form, on_body=on_body)
+    return body
+
+
 def _label_order(tag: Tag) -> tuple:
     """How a split lists the faces one ref names: by instance, then by path."""
     return (-1 if tag.index is None else tag.index, str(tag))
@@ -1123,6 +1153,8 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
         return _apply_loft(feature, body, datums, roles)
     if isinstance(feature, HelicalSweep):
         return _apply_helical(feature, body, datums, roles)
+    if isinstance(feature, Thread):
+        return _apply_thread(feature, body, datums, roles, notes, drilled)
     if isinstance(feature, Holes):
         frames = [_flat_frame_on(body, face, feature, roles) for face in feature.faces]
         if drilled is not None:

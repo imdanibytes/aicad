@@ -31,6 +31,7 @@ from aicad.kernel.sweeps import revolve
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.process import print_direction_of, process_of
 from aicad.refs.tags import Tag, TagTable
+from aicad.thread.spec import ThreadError
 
 Vec = tuple[float, float, float]
 CLIP = "clip"  # the key of a teardrop's clip face
@@ -58,7 +59,9 @@ def cut_radius(feature, owner, profile) -> float:
 def spec_holes(target: TaggedShape, frame, feature, profile, notes: list | None = None) -> TaggedShape:
     """`target` with `feature` (a `Holes` whose `spec` is set) cut at each of its `at` offsets on `frame` (a list of
     frames for a pattern, instance i tagged `index=i`), the spec resolved for the part's effective process under
-    `profile`. A refusal (`hole.tapped` on FDM) is `bad-hole` at the feature's line. Its info notes go in `notes`
+    `profile`. A refusal (`hole.tapped(..., modelled=False)` on FDM `bad-hole`, a thread below M5 there
+    `bad-thread`) is at the feature's line. A modelled tapped hole's thread is cut after its bore
+    (`kernel.threads.tapped_threads`), an M5 one noting `printed-thread-small`. Its info notes go in `notes`
     as `(feature, code, message)`, one per code: a through hole that stopped short of more material on its axis
     (`STOPS_CODE`), or whose material could not be measured (`THROUGH_CODE`); a D whose flat turned to the print
     direction (`FLAT_CODE`). The print direction is the owner's own (L1: `print_direction_of`)."""
@@ -66,8 +69,8 @@ def spec_holes(target: TaggedShape, frame, feature, profile, notes: list | None 
     direction = print_direction_of(feature.owner, profile).value
     try:
         resolved = feature.spec.resolve(process, profile)
-    except HoleError as err:
-        raise HoleError(err.message, path=feature.path, source=feature._source) from None
+    except (HoleError, ThreadError) as err:
+        raise type(err)(err.message, path=feature.path, source=feature._source) from None
     drilled = [(f, i) for i, f in enumerate(frame)] if isinstance(frame, (list, tuple)) else [(frame, None)]
     blind = feature.depth is not None
     if blind:
@@ -75,7 +78,7 @@ def spec_holes(target: TaggedShape, frame, feature, profile, notes: list | None 
     else:
         x0, y0, z0, x1, y1, z1 = bounds(target.shape)
         everything = math.dist((x0, y0, z0), (x1, y1, z1)) + 2
-    tools, said = [], {}
+    tools, said, axes = [], {}, []
     for f, i in drilled:
         outline = hole_outline(f, resolved, feature.teardrop, direction)
         turned = _turned_flat(f, outline, feature)
@@ -88,6 +91,7 @@ def spec_holes(target: TaggedShape, frame, feature, profile, notes: list | None 
                 if note is not None:
                     said.setdefault(*note)
             segments = fitted if blind else _fitted(list(resolved.segments), length, feature)
+            axes.append((f, i, centre, feature.depth if blind else length, blind))
             if outline.toward is not None:
                 tool = _prism_tool(feature, f, centre, segments, blind, i, outline)
             else:
@@ -98,6 +102,12 @@ def spec_holes(target: TaggedShape, frame, feature, profile, notes: list | None 
     result = cut(target, tool, feature)
     for f, i in drilled:
         result = _ceiling(result, Tag(feature, "start", index=i), f)
+    if resolved.thread is not None:  # G2a: a modelled tapped hole's thread, after its bore
+        from aicad.kernel.threads import PRINTED_THREAD_SMALL, tapped_threads
+
+        result = tapped_threads(result, feature, resolved.thread, axes)
+        if resolved.thread.warning is not None:
+            said.setdefault(PRINTED_THREAD_SMALL, resolved.thread.warning)
     if notes is not None:
         notes.extend((feature, code, message) for code, message in said.items())
     return result

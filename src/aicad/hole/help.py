@@ -14,8 +14,10 @@ _LINES = (
     "head's own angle, its mouth widened so the head sits recess below the surface",
     "    recess: how far the head's top sits below the surface, with a seat only (None: 0.2mm, just below flush; "
     "recess=0.3*mm with seat=, else bad-hole)",
-    "  hole.tapped(screw)  a thread in a machined part: the tap drill d - P (M3 2.5mm), the thread (M3x0.5) as "
-    "metadata (aicad models no threads); refused on an FDM part",
+    "  hole.tapped(screw)  a threaded hole, screw a catalog screw or thread.metric(\"M10\"): on an FDM part its "
+    "thread is modelled (the bore D1 + 2 x [fits] thread, the groove along a true helix, 90deg countersinks at the "
+    "open ends; M5 and up); elsewhere the tap drill d - P (M3 2.5mm) and the thread (M3x0.5) as metadata, unless "
+    "modelled=True",
     "  hole.pilot(screw, kind)  a screw makes its own thread in a print: kind=\"forming\" 0.8·d (EJOT), "
     "kind=\"machine\" the tap drill + 0.1mm (on a machined part the same sizes: a tap drill or a thread-forming "
     "screw's hole, which explain() notes; hole.tapped records the thread)",
@@ -80,10 +82,13 @@ _LINES = (
     "Refusals, at your line, naming the fix",
     "  unknown-hardware: an unknown fit name (it lists them); a size with no table (no counterbore for an inch screw: "
     "cut your own); a screw with no pitch for hole.tapped or a machine pilot (Bolt(..., pitch=0.5*mm))",
-    "  bad-hole: a seat that does not match the head (M3 is a socket head: M3_FLAT for a countersink); hole.tapped on "
-    "FDM, at every size (aicad models no printed threads yet: hole.insert(M3_HEATSET) or hole.pilot(M3, "
-    "kind='machine')); a negative "
+    "  bad-hole: a seat that does not match the head (M3 is a socket head: M3_FLAT for a countersink); "
+    "hole.tapped(..., modelled=False) on FDM (a print cannot take a tap drill: leave modelled out for a printed "
+    "thread); a negative "
     "recess, or one with no seat; a pilot kind or bore fit aicad has none of; a depth= no deeper than the seat",
+    "  bad-thread: hole.tapped below M5 on FDM (printed threads below M5 do not hold: hole.insert(M3_HEATSET) or a "
+    "pilot); an inch screw modelled (aicad models ISO metric threads); under two pitches of material (aicad help "
+    "threads)",
     "  bad-check-args: a screw_fits hole not for the screw's diameter, a seat not for its head, or not a clearance "
     "(through=) or insert, pilot or tapped (into=) hole",
     "",

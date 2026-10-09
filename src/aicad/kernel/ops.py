@@ -75,6 +75,7 @@ DERIVED_ROLES: dict[str, frozenset[str]] = {
     "draft": frozenset({"faces"}),  # every drafted face
     "cut_body": frozenset({"cut_by"}),  # the faces another part's cut makes on a part (M2d Task 1)
     "helical": frozenset({"flank", "ends"}),  # a helical sweep's faces, added or cut (G2a): no nominal frame
+    "thread": frozenset({"flank", "bevel"}),  # a Thread's tooth and lead-ins (G2a); its core's faces are an extrude's
 }
 
 

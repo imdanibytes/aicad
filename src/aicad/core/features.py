@@ -179,7 +179,9 @@ class Holes(Feature):
                 self.depth = given
             else:
                 self.depth = None if diameter.depth is None else diameter.depth.value
-            note_profile_reads()  # the kernel resolves the spec with these: the part's cache key holds them
+            # the kernel resolves the spec with these (a tapped hole's thread with [fits] thread too, G2a): the
+            # part's cache key holds them
+            note_profile_reads(thread=diameter.purpose == "tapped")
         else:
             self.spec = None
             self.r = positive(diameter, "Holes diameter", src) / 2
@@ -701,7 +703,43 @@ def _one_placement(section: Sketch, source: str | None) -> None:
 HANDS = ("right", "left")
 
 
-class HelicalSweep(Feature, Placeable):
+class SinglePlacement(Placeable):
+    """The placement of a feature placed once and never a pattern (`HelicalSweep`, G2a's `Thread`): `.on(face)` or
+    `.at(x, y, z, turn=)`, once; a pattern (`.at_each()`, a set of faces) is `bad-feature-args`. The subclass sets
+    `self._placement = None` in its `__init__`."""
+
+    _placement: Placement | None = None
+
+    @property
+    def placement(self) -> Placement | None:
+        return self._placement
+
+    @property
+    def on_ref(self) -> Ref | None:
+        return _face_on(self._placement)
+
+    @property
+    def pattern_count(self) -> int | None:
+        return None
+
+    def _set_placement(self, p: Placement, again: bool = False):
+        self._check_mutable()
+        name = type(self).__name__
+        if again or p.poses is not None or p.targets is not None:
+            what = "sweep" if name == "HelicalSweep" else name
+            raise ModelError(f"a {name} is never a pattern: one {what} per feature (repeat it in a Part pattern)",
+                             path=self.path, code="bad-feature-args", source=p.source)
+        if self._placement is not None and _recording.get() is not None:
+            raise ModelError(f"{name} is already placed (at {self._placement.source}); place it once",
+                             path=self.path, code="bad-feature-args", source=p.source)
+        self._placement = p
+        return self
+
+    def inputs(self) -> list[Ref]:
+        return _targets(self, self._placement)
+
+
+class HelicalSweep(Feature, SinglePlacement):
     """A profile swept along a true helix (G2a spec §1.2): the primitive of threads and worms.
 
     `profile` is a closed `Sketch` drawn in the axial half-plane: u the radius from the axis (every point at u >
@@ -761,31 +799,6 @@ class HelicalSweep(Feature, Placeable):
         self.span_u, self.span_v = (u0, u1), (v0, v1)  # mm, the profile as placed in its half-plane
         self._placement: Placement | None = None
 
-    @property
-    def placement(self) -> Placement | None:
-        return self._placement
-
-    @property
-    def on_ref(self) -> Ref | None:
-        return _face_on(self._placement)
-
-    @property
-    def pattern_count(self) -> int | None:
-        return None
-
-    def _set_placement(self, p: Placement, again: bool = False) -> "HelicalSweep":
-        self._check_mutable()
-        if again or p.poses is not None or p.targets is not None:
-            raise ModelError("a HelicalSweep is never a pattern: one sweep per feature (repeat it in a Part pattern)",
-                             path=self.path, code="bad-feature-args", source=p.source)
-        if self._placement is not None and _recording.get() is not None:
-            raise ModelError(f"HelicalSweep is already placed (at {self._placement.source}); place it once",
-                             path=self.path, code="bad-feature-args", source=p.source)
-        self._placement = p
-        return self
-
-    def inputs(self) -> list[Ref]:
-        return _targets(self, self._placement)
 
 
 class Placed(Extrude, Placeable):

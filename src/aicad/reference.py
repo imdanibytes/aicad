@@ -28,11 +28,12 @@ from aicad.core.placement import Placeable
 from aicad.core.sketch import Sketch
 from aicad.core.units import Quantity, mm
 from aicad.paths import _derived_roles
+from aicad.thread.feature import Thread
 
 # The public features, in the order the reference lists them (`tests/test_reference.py` checks
 # that every feature `aicad` exports is here).
-FEATURES: tuple[type[Feature], ...] = (Extrude, Box, Cylinder, Revolve, Loft, HelicalSweep, Holes, Fillet, Chamfer, Shell,
-                                        Split, Draft)
+FEATURES: tuple[type[Feature], ...] = (Extrude, Box, Cylinder, Revolve, Loft, HelicalSweep, Thread, Holes, Fillet,
+                                        Chamfer, Shell, Split, Draft)
 
 # What a shorthand is (spec §3.4).
 SHORTHANDS = {Box: "Extrude(Sketch.rect(dx, dy), dz)", Cylinder: "Extrude(Sketch.circle(r), h)"}
@@ -75,6 +76,11 @@ METHODS = {
                    "(cut=True: along -n, into the body); clipped 0.01mm inside the body's material along the axis and "
                    "checked against the profile's Pappus volume and a fresh reading of its material (OCCT-043); never "
                    "a pattern"),
+    Thread: ("spec: thread.metric(\"M10\") or thread.trapezoidal(\"Tr10x2\"); stands on the face it is placed .on() "
+             "(or the owner's origin), length along +n: a core at the minor diameter and the tooth swept 0.01mm "
+             "inside it; on FDM moved [fits] thread toward the axis, below M5 refused, M5 warned "
+             "(printed-thread-small); bevel=True: 45deg lead-ins; never a pattern; threads_mate(screw.thread, "
+             "nut.tapped) proves it mates (aicad help threads)"),
     Split: ("at: a datum, an origin or one planar face; above is the plane's n side; the body is unchanged; every "
             "face must cross the plane (no-effect names those it misses); below and above are every piece on that "
             "side, and a curved or non-convex face can give several"),

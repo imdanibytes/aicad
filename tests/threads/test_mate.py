@@ -3,8 +3,8 @@ one thread, engaged at least 0.8·d, and clear over a window of at least 20deg o
 searched by rigid rotations of the evaluated solids. At [fits] thread 0.2mm the M10 pair mates; at 0 it does not."""
 import pytest
 
-from aicad import (Assembly, Cylinder, Extrude, Holes, Length, Part, Sketch, Thread, build, deg, hole, mm, thread,
-                   threads_mate)
+from aicad import (Angle, Assembly, Cylinder, Extrude, Holes, Length, Part, Sketch, Thread, build, deg, hole, mm,
+                   no_interference, thread, threads_mate)
 from aicad.core.graph import ModelError
 from aicad.profile import Profile
 from tests.threads.parts import M10, Nut, Screw
@@ -260,3 +260,52 @@ def test_a_printed_screw_in_a_machined_nut_takes_the_clearance_on_its_own_side(m
     assert check.status == "fail" and check.code == "threads-interfere"
     assert ("add about 0.06mm to [fits] thread (0.05mm now): it thins only the printed screw; the cnc nut takes "
             "the basic profile") in check.message
+
+
+# --- G2a final fixes P2: the phase to build the screw at (the after-probe's stuck point 8) -------------------------
+
+
+class PhasedScrew(Screw):
+    """The FDM M10 screw, its thread turned `phase` on the head's top."""
+
+    phase: Angle = 0 * deg
+
+    def build(self):
+        self.head = Cylinder(8 * mm, 5 * mm)
+        self.thread = Thread(M10, self.length).on(self.head.top, turn=self.phase)
+
+
+class Phased(Assembly):
+    """The clamp, its screw's thread built at `phase`: at 180deg the pair passes threads_mate (its search turns the
+    screw) but the model as built overlaps the nut (clear from about 330deg to 60deg)."""
+
+    phase: Angle = 180 * deg
+
+    def build(self):
+        self.screw = PhasedScrew(phase=self.phase).at(0 * mm, 0 * mm, -2 * mm)
+        self.nut = Nut().at(0 * mm, 0 * mm, 5 * mm)
+
+    def checks(self):
+        yield no_interference(self.screw, self.nut)
+        yield threads_mate(self.screw.thread, self.nut.tapped)
+
+
+def _turn_in(message: str) -> float:
+    return float(message.split("Thread(...).on(face, turn=")[1].split("deg")[0])
+
+
+def test_threads_mate_gives_the_turn_to_build_at_and_no_interference_names_it():
+    result = build(Phased(), Profile(process="fdm"))
+    checks = {c.name.split("(")[0]: c for c in result.checks}
+    mate, clash = checks["threads_mate"], checks["no_interference"]
+    assert mate.status == "pass", mate.message
+    assert "build the screw at its middle, Thread(...).on(face, turn=" in mate.message and "(now 180deg)" in \
+        mate.message, mate.message
+    turn = _turn_in(mate.message)
+    assert clash.status == "fail", clash.message
+    assert "threads_mate(screw.thread, nut.tapped) passes" in clash.message, clash.message
+    assert f"Thread(...).on(face, turn={turn:g}deg)" in clash.message, clash.message
+    again = build(Phased(phase=turn * deg), Profile(process="fdm"))
+    assert all(c.status == "pass" for c in again.checks if c.name.startswith(("no_interference", "threads_mate"))), \
+        [c.message for c in again.checks]
+    assert "(now 0deg)" in _check(build(Clamp(), Profile(process="fdm"))).message

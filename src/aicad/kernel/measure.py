@@ -49,6 +49,7 @@ in the checking part's frame (`CheckResult.local_location`) for the text form.
 
 All lengths are in mm; `location` and `marks` are world points, and the points a message names are in the checking
 part's frame."""
+import dataclasses
 import math
 import re
 from collections.abc import Callable
@@ -169,7 +170,8 @@ def _run_part(node: Built, profile: Profile, on_error: OnError) -> list[CheckRes
 
     declared += auto_checks(part)
     narrow = [d for d in declared if isinstance(d, MinWall) and d.on is not None]
-    results = [_run_declared(node, decl, profile, on_error, narrow) for decl in declared]
+    mates = {d: None for d in declared if isinstance(d, ThreadsMate)}  # each measured once, a failing pair's hint
+    results = [_run_declared(node, decl, profile, on_error, narrow, mates) for decl in declared]
     if error is not None:
         message, source, code = error
         results.append(CheckResult("checks", part.path, FAIL, message, source=source or part._source, code=code))
@@ -177,16 +179,49 @@ def _run_part(node: Built, profile: Profile, on_error: OnError) -> list[CheckRes
 
 
 def _run_declared(node: Built, decl: Declaration, profile: Profile, on_error: OnError,
-                  narrow: list | None = None) -> CheckResult:
+                  narrow: list | None = None, mates: dict | None = None) -> CheckResult:
     try:
         with span(f"check.{type(decl).__name__}"):
-            return _run_one(node, decl, profile, narrow or [])
+            return _run_one(node, decl, profile, narrow or [], mates)
     except (Exception, SystemExit) as err:
         message, source, code = _handled(on_error, err, node.part.path)
         return CheckResult(decl.label, node.part.path, FAIL, message, source=source or decl.source, code=code)
 
 
-def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | None = None) -> CheckResult:
+def _mate(node: Built, decl, mates: dict | None):
+    """`decl`'s (a `ThreadsMate`) outcome, measured once per checks() (`mates`: decl -> Outcome or None)."""
+    from aicad.kernel.thread_checks import measure_threads_mate
+
+    if mates is None:
+        return measure_threads_mate(node, decl)
+    if mates.get(decl) is None:
+        mates[decl] = measure_threads_mate(node, decl)
+    return mates[decl]
+
+
+def _phase_hint(node: Built, decl: NoInterference, result: CheckResult, mates: dict | None) -> CheckResult:
+    """A failing `no_interference` of a screw and its nut whose `threads_mate` (declared in the same checks())
+    passes: the thread is built at a phase where it overlaps, so the message names the turn to build it at (G2a
+    final fixes P2: the after-probe's 29mm³)."""
+    if result.status != FAIL or not mates:
+        return result
+    pair = {decl.a, decl.b}
+    for mate in mates:
+        if {mate.screw.owner, mate.nut.owner} != pair:
+            continue
+        try:
+            o = _mate(node, mate, mates)
+        except Exception:  # builtin-ok: the hint is a courtesy; threads_mate reports its own failure
+            continue
+        if o.status == PASS and o.turn is not None:
+            hint = (f"; {mate.label} passes, so the thread is built at a phase where it overlaps the nut: build it "
+                    f"at Thread(...).on(face, turn={o.turn:g}deg), the middle of its clear window")
+            return dataclasses.replace(result, message=result.message + hint)
+    return result
+
+
+def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | None = None,
+             mates: dict | None = None) -> CheckResult:
     if isinstance(decl, Check):
         return _check(node, decl)
     if isinstance(decl, (NoInterference, Fits, PartDistance, StackCheck)):
@@ -204,7 +239,7 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
         if isinstance(decl, MaxOverhang):
             return _max_overhang(node, decl, profile)
         if isinstance(decl, NoInterference):
-            return _no_interference(node, decl, *placed)
+            return _phase_hint(node, decl, _no_interference(node, decl, *placed), mates)
         if isinstance(decl, Fits):
             return _fits(node, decl, *placed)
         if isinstance(decl, Gap):
@@ -224,9 +259,7 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             o = measure_screw_fits(node, decl, profile)
             return _result(node, decl, o.status, o.message, o.measured, o.expected, location=o.location)
         if isinstance(decl, ThreadsMate):
-            from aicad.kernel.thread_checks import measure_threads_mate
-
-            o = measure_threads_mate(node, decl)
+            o = _mate(node, decl, mates)
             return _result(node, decl, o.status, o.message, o.measured, o.expected, code=o.code, location=o.location)
         if isinstance(decl, RigidSweep):
             return _rigid_sweep(node, decl)

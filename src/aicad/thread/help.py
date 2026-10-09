@@ -50,6 +50,9 @@ _LINES = (
     "  then clear over at least 20deg of a turn: the screw's phase is searched, not computed: 36 rotations of the "
     "built screw about its axis; the failure, threads-interfere, names the window, the worst phase and the "
     "clearance to add",
+    "  its pass names the turn to build the screw at, the clear window's middle: Thread(...).on(face, turn=20deg) "
+    "(now 180deg); the model is built at one phase, so build it there: a static no_interference(self.screw, "
+    "self.nut) of a pair that passes threads_mate but overlaps as built fails naming that turn",
     "  a trapezoidal pair's window is narrower at one clearance (its 15deg flanks): Tr10x2 about 30deg at 0.2mm, "
     "M10 about 100deg",
     "",

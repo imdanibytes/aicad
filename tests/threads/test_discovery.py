@@ -166,3 +166,10 @@ def test_a_path_drawn_thread_gets_the_hint_naming_sketch_path(tmp_path):
 def test_no_hint_otherwise(tmp_path, code):
     result = _project(tmp_path, code)
     assert not [d for d in result.diagnostics if d.code == "threads-available"]
+
+
+def test_help_threads_says_where_to_build_the_screw():
+    """G2a final fixes P2: threads_mate's pass names the turn to build at; no_interference names it too."""
+    text = threads_text()
+    assert "Thread(...).on(face, turn=" in text and "the clear window's middle" in text
+    assert "no_interference(self.screw, self.nut)" in text and "fails naming that turn" in text

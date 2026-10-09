@@ -134,6 +134,13 @@ def _distance(screw, nut, axis, angle: float):
     return dist.Value(), (p.X(), p.Y(), p.Z()), (q.X(), q.Y(), q.Z())
 
 
+def _turn(angle: float) -> float:
+    """A thread's turn (deg) in (-180, 180], to 0.01deg: what `Thread(...).on(face, turn=)` takes. The screw turned
+    by a phase about its thread's axis (the thread frame's n) is its thread built that much further round."""
+    out = round(math.remainder(angle, 360.0), 2) + 0.0
+    return 180.0 if out == -180.0 else out
+
+
 def _label_of(built, fallback: str):
     table = built.body.table.faces
     return lambda f: face_label(table.get(FaceKey(f), ())) or fallback
@@ -237,14 +244,20 @@ def measure_threads_mate(node, decl) -> Outcome:
     for k in range(PHASES):
         value, _, _ = _distance(s_compound, n_compound, axis, k * STEP)
         clear.append(value is not None and value > CLEAR)
-    run, _ = _runs(clear, True)
+    run, middle = _runs(clear, True)
     window = 360.0 if run == PHASES else max(run - 1, 0) * STEP
     n_clear = sum(clear)
     expected = Bound(">=", WINDOW * deg)
     if window >= WINDOW - 1e-9:
+        built_at = screw.placement.turn if screw.placement is not None else 0.0
+        turn = _turn(built_at + (0.0 if run == PHASES else middle * STEP))
+        build_at = ("" if run == PHASES else
+                    f"; build the screw at its middle, Thread(...).on(face, turn={turn:g}deg) (now {_turn(built_at):g}deg)"
+                    + ("" if clear[0] else ": as built its thread overlaps the nut"))
         return Outcome(PASS, f"{t.label}: coaxial within {off:.2f}mm, engaged {engaged:.1f}mm (>= {need:g}mm, 0.8·d, "
                              f"typical) and {radial:.2f}mm radially, clear over {window:g}deg of a turn ({n_clear} of "
-                             f"{PHASES} phases)", window * deg, expected, hp)
+                             f"{PHASES} phases){build_at}", window * deg, expected, hp,
+                       turn=None if run == PHASES else turn)
     # the worst phase (the middle of the longest overlapping run), and what of the screw meets the nut there
     _, worst = _runs(clear, False)
     at = (f"overlapping at every phase, at {worst * STEP:g}deg" if n_clear == 0 else

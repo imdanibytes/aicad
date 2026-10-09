@@ -111,7 +111,9 @@ class Rays:
 @dataclass(frozen=True)
 class Outcome:
     """What a hole check (or `threads_mate`, `kernel.thread_checks`) measured, for `kernel.measure._result`; `code`
-    a failure's code, when it has one."""
+    a failure's code, when it has one; `turn` a passing `threads_mate`'s turn to build the screw's thread at (deg,
+    the `Thread(...).on(face, turn=)` value: its clear window's middle), which a failing `no_interference` of the
+    pair names."""
 
     status: str
     message: str
@@ -119,6 +121,7 @@ class Outcome:
     expected: object
     location: tuple | None
     code: str | None = None
+    turn: float | None = None
 
 
 @dataclass(frozen=True)

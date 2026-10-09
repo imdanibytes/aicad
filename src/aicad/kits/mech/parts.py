@@ -15,17 +15,24 @@ A worm pair's `Worm` and `WormWheel` (G2a §3.2) are placed by the pair:
     self.worm = mech.Worm(pair, 30 * mm).on(self.axis, turn=self.crank)
     self.wheel = mech.WormWheel(pair, 8 * mm).at(pair.pose_wheel(self.crank))
 
+A rack (G2a §3.3) is an assembly of printable pieces, placed by its pair:
+
+    mesh = mech.Mesh(PINION, mech.RackSpec.of(PINION))
+    self.rack = mech.Rack(PINION, 120 * mm, 10 * mm).at(mesh.pose_b(angle_a=self.crank, at=-90 * deg))
+
 A part that needs more (a hub, a flange, spokes) draws `gear_sketch` or
 `ring_sketch` itself. Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 
 from aicad.checks import Check
-from aicad.core.features import Extrude, HelicalSweep
-from aicad.core.part import Part
+from aicad.core.datums import Datum
+from aicad.core.features import Extrude, HelicalSweep, Loft
+from aicad.core.part import Assembly, Part
 from aicad.core.sketch import Sketch
 from aicad.core.units import Length, Quantity, deg, mm, require, value_text
 from aicad.errors import caller_source
-from aicad.kits.mech.spec import GearError, GearSpec
+from aicad.kits.mech.rack import RackSpec
+from aicad.kits.mech.spec import GearError, GearSpec, check_of
 from aicad.kits.mech.tooth import gear_sketch, ring_sketch
 from aicad.kits.mech.worm import WormPair
 from aicad.profile import active_profile
@@ -312,3 +319,81 @@ class WormWheel(Part):
     def checks(self):
         if self.bore is not None:
             yield _bore_check(self, self.bore, self.pair.wheel.root_d)
+
+
+class RackPiece(Part):
+    """One printable piece of a `Rack`, from x = `start` to `end` in the rack's frame (the rack places it)."""
+
+    spec: RackSpec = RackSpec(1.5 * mm)
+    start: Length = 0 * mm
+    end: Length = 100 * mm
+    height: Length = 10 * mm
+    width: Length = 8 * mm
+
+    def build(self):
+        section = self.spec.sketch(self.start, self.end, self.height)
+        if self.spec.helix_angle.value:
+            self.bar = Loft([section, section.at(self.spec.shear(self.width) * mm, 0 * mm, self.width)], ruled=True)
+        else:
+            self.bar = Extrude(section, self.width)
+
+
+class Rack(Assembly):
+    """A rack (G2a spec §3.3): `spec` a `RackSpec`, or a pinion's `GearSpec` (its teeth ignored: its module,
+    angles, hand and backlash used), `length` along +x from its origin, `height` from its back face to its tooth
+    tips, `width` along +z. Its own frame: the pitch line on +x at y = 0, teeth toward +y, a tooth space centred
+    at x = 0 (so `.at(mesh.pose_b(angle_a, at))` places it, the space facing the pinion's tooth). `segments=n`
+    prints it in n pieces (`piece_0` ...), cut at space centres so their teeth stay in phase. Port `pitch` (the
+    pitch line at x = 0, n +y). Printed lying on its side (its face width along z, as modelled)."""
+
+    spec: RackSpec = RackSpec(1.5 * mm)
+    length: Length = 100 * mm
+    height: Length = 10 * mm
+    width: Length = 8 * mm
+
+    def __init__(self, spec=None, length=None, height=None, width=None, segments=1, **params):
+        source = caller_source()
+        if isinstance(spec, GearSpec):
+            spec = RackSpec.of(spec)
+        if spec is not None:
+            if not isinstance(spec, RackSpec):
+                raise GearError(f"Rack takes a RackSpec or a pinion's GearSpec, got {value_text(spec)}", source=source)
+            params["spec"] = spec
+        for name, value in (("length", length), ("height", height), ("width", width)):
+            if value is not None:
+                params[name] = value
+        super().__init__(**params)
+        if isinstance(segments, bool) or not isinstance(segments, int) or segments < 1:
+            raise GearError(f"segments is a whole number of pieces, at least 1, got {value_text(segments)}",
+                            source=source)
+        depth = (self.spec.addendum + self.spec.dedendum) * self.spec.module.value
+        if not self.height.value > depth:
+            raise GearError(f"a rack's height runs from its back to its tips: {self.height} leaves no bar under its "
+                            f"{depth:g}mm teeth; give height > {depth:g}mm", source=source)
+        for name in ("length", "width"):
+            value = getattr(self, name)
+            if not (value.value > 0 and math.isfinite(value.value)):
+                raise GearError(f"a rack's {name} must be more than 0mm, got {value}", source=source)
+        self.segments = segments
+
+    def build(self):
+        for i, (x0, x1) in enumerate(self.spec.cuts(self.length.value, self.segments)):
+            self.add(f"piece_{i}", RackPiece(spec=self.spec, start=x0 * mm, end=x1 * mm, height=self.height,
+                                              width=self.width))
+        self.pitch_line = Datum.frame(normal="+y")
+        self.port("pitch", self.pitch_line)
+
+    def checks(self):
+        yield from self.spec.checks()
+        profile = active_profile()
+        if profile.process != "fdm":
+            return
+        bed = max(profile.build_volume[0].value, profile.build_volume[1].value)
+        longest = self.length.value / self.segments
+        note = None
+        if longest > bed:
+            n = math.ceil(self.length.value / bed)
+            note = (f"warning: rack-longer-than-bed: {self.length.value:g}mm is longer than the bed's {bed:g}mm: "
+                    f"Rack(..., segments={n}) prints it in {n} pieces cut at tooth spaces, their teeth in phase")
+        yield check_of(f"{self.spec.label}: fits the bed", True, measured=round(longest, 3) * mm,
+                       expected=f"<= {bed:g}mm ([fdm] build_volume)", note=note)

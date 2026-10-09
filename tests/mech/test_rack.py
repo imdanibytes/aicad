@@ -1,0 +1,209 @@
+"""The rack (G2a Task 8, spec §3.3): its profile (addendum 1·m, dedendum 1.25·m, pitch π·m, flanks at α, thinned
+by the backlash), travel per pinion turn π·m·z, the exact pose_b, segments in phase, rack-longer-than-bed, a helical
+rack, built pairs that mesh."""
+import math
+
+import pytest
+
+from aicad import Assembly, build, deg, mm, no_interference
+from aicad.kernel.evaluate import evaluate
+from aicad.kernel.faces import is_valid, solids_of, volume
+from aicad.kits import mech
+from aicad.kits.mech import GearError
+from aicad.profile import Profile, using
+
+PINION = mech.GearSpec(24, 1.5 * mm)
+RACK = mech.RackSpec.of(PINION)
+MESH = mech.Mesh(PINION, RACK)
+
+
+def test_travel_per_turn_is_pi_m_z():
+    """Spec §7.1: the rack's travel π·m·z (113mm per turn of a 24-tooth m1.5 pinion: the probe's slide)."""
+    assert MESH.travel_per_turn.value == pytest.approx(math.pi * 1.5 * 24, rel=1e-12)
+    assert MESH.travel(90 * deg).value == pytest.approx(math.pi * 1.5 * 24 / 4, rel=1e-12)
+    assert MESH.centre_distance == 18 * mm  # m·z/2 above the pitch line, unshifted
+
+
+def test_the_rack_profile():
+    p = RACK.transverse_pitch.value
+    assert p == pytest.approx(math.pi * 1.5)
+    b = RACK.backlash.value
+    assert RACK.half_width(0.0) == pytest.approx((p / 2 - b) / 2)
+    assert RACK.half_width(1.5) == pytest.approx((p / 2 - b) / 2 - 1.5 * math.tan(math.radians(20)))
+    pts = RACK.outline(0.0, 4 * p, 10.0)
+    assert min(y for _, y in pts) == pytest.approx(1.5 - 10.0) and max(y for _, y in pts) == pytest.approx(1.5)
+    assert sum(1 for _, y in pts if abs(y - 1.5) < 1e-9) == 2 * 4  # four teeth, two tip corners each
+
+
+def test_pose_b_is_exact():
+    pose = MESH.pose_b(angle_a=-90 * deg, at=-90 * deg)  # a tooth pointing at the rack: its space at x = 0
+    assert (pose.u.value, pose.v.value, pose.turn.value) == (pytest.approx(0.0, abs=1e-12), pytest.approx(-18.0),
+                                                             pytest.approx(0.0, abs=1e-12))
+    moved = MESH.pose_b(angle_a=-90 * deg + 360 / 24 * deg, at=-90 * deg)  # one tooth on: one pitch of travel
+    assert moved.u.value == pytest.approx(math.pi * 1.5, rel=1e-12) and moved.v.value == pytest.approx(-18.0)
+
+
+def test_a_rack_spec_must_match_its_pinion():
+    with pytest.raises(GearError) as exc:
+        mech.Mesh(PINION, mech.RackSpec(2 * mm))
+    assert "different modules" in exc.value.message
+    helical = mech.GearSpec(24, 1.5 * mm, helix_angle=20 * deg)
+    with pytest.raises(GearError) as exc:
+        mech.Mesh(helical, mech.RackSpec(1.5 * mm, helix_angle=20 * deg, hand="left"))
+    assert "the rack is for a left-hand pinion: give it hand='right', or RackSpec.of(pinion)" in exc.value.message
+    with pytest.raises(GearError) as exc:
+        mech.Mesh(RACK, PINION)
+    assert "put the rack as b" in exc.value.message
+    with pytest.raises(GearError) as exc:
+        MESH.ratio
+    assert "travel_per_turn" in exc.value.message
+
+
+# the pinion turned so the rack's origin sits 30mm before the contact: the contact mid-rack
+PHI = -90 * deg - math.degrees(30 / 18) * deg
+
+
+class RackPair(Assembly):
+    def build(self):
+        self.pinion = mech.SpurGear(PINION, 8 * mm).at(0 * mm, 0 * mm, 0 * mm, turn=PHI)
+        self.rack = mech.Rack(PINION, 60 * mm, 10 * mm).at(MESH.pose_b(angle_a=PHI, at=-90 * deg))
+
+    def checks(self):
+        yield from MESH.checks()
+        yield mech.meshes(self.pinion, self.rack, MESH)
+        yield no_interference(self.pinion, self.rack)
+
+
+def test_a_built_rack_pair_meshes():
+    """Spec §7.3: the rack pair passes meshes (turns: Task 9)."""
+    result = build(RackPair())
+    assert result.ok, str(result)
+    assert all(c.status == "pass" for c in result.checks), [c.message for c in result.checks if c.status != "pass"]
+    rack = result.tree["children"][1]
+    assert [c["path"] for c in rack["children"]] == ["rack_pair.rack.piece_0"]  # the tree names a child by its path
+    assert "pitch" in {p["name"] for p in rack["ports"]}
+
+
+def test_segments_cut_at_space_centres_keep_the_teeth_in_phase():
+    rack = mech.Rack(PINION, 200 * mm, 10 * mm, segments=2)
+    cuts = RACK.cuts(200.0, 2)
+    p = RACK.transverse_pitch.value
+    assert len(cuts) == 2 and cuts[0][0] == 0 and cuts[-1][1] == 200
+    assert cuts[0][1] == cuts[1][0] and (cuts[0][1] / p) == pytest.approx(round(cuts[0][1] / p), abs=1e-9)
+    built = evaluate(rack)
+    assert [n for n in built.children] == ["piece_0", "piece_1"]
+    whole = volume(evaluate(mech.Rack(PINION, 200 * mm, 10 * mm)).children["piece_0"].body.shape)
+    parts = sum(volume(c.body.shape) for c in built.children.values())
+    assert parts == pytest.approx(whole, rel=1e-9)  # cut at a space centre: nothing lost, nothing doubled
+
+
+def test_a_rack_longer_than_the_bed_warns_on_fdm():
+    with using(Profile(process="fdm")):
+        [check] = [c for c in mech.Rack(PINION, 300 * mm, 10 * mm).checks() if "bed" in c.label]
+        assert check.ok and check.note.startswith("warning: rack-longer-than-bed: 300mm is longer than the bed's "
+                                                  "220mm: Rack(..., segments=2)")
+        [check] = [c for c in mech.Rack(PINION, 300 * mm, 10 * mm, segments=2).checks() if "bed" in c.label]
+        assert check.note is None
+
+
+def test_a_rack_too_low_is_bad_gear():
+    with pytest.raises(GearError) as exc:
+        mech.Rack(PINION, 60 * mm, 3 * mm)
+    assert "height runs from its back to its tips" in exc.value.message
+
+
+HELICAL = mech.GearSpec(24, 1.5 * mm, helix_angle=20 * deg, hand="right")
+
+
+class HelicalRackPair(Assembly):
+    def build(self):
+        m = mech.Mesh(HELICAL, mech.RackSpec.of(HELICAL))
+        phi = -90 * deg - math.degrees(30 / (HELICAL.pitch_d.value / 2)) * deg
+        self.pinion = mech.SpurGear(HELICAL, 8 * mm).at(0 * mm, 0 * mm, 0 * mm, turn=phi)
+        self.rack = mech.Rack(HELICAL, 60 * mm, 10 * mm).at(m.pose_b(angle_a=phi, at=-90 * deg))
+
+    def checks(self):
+        yield mech.meshes(self.pinion, self.rack, mech.Mesh(HELICAL, mech.RackSpec.of(HELICAL)))
+
+
+def test_a_helical_rack_is_a_shear_and_meshes():
+    result = build(HelicalRackPair())
+    assert result.ok, str(result)
+    assert all(c.status == "pass" for c in result.checks), [c.message for c in result.checks]
+    piece = evaluate(HelicalRackPair()).children["rack"].children["piece_0"]
+    assert is_valid(piece.body.shape) and len(solids_of(piece.body.shape)) == 1
+
+
+class PhasedPair(Assembly):
+    """A pinion at `phi` against a rack placed by the pair at it: one tooth of contact anywhere along the rack."""
+
+    def __init__(self, pinion, length, phi, segments=1, **params):
+        super().__init__(**params)
+        self.pinion_spec, self.length, self.phi, self.segments = pinion, length, phi, segments
+
+    def build(self):
+        mesh = mech.Mesh(self.pinion_spec, mech.RackSpec.of(self.pinion_spec))
+        self.mesh = mesh
+        self.pinion = mech.SpurGear(self.pinion_spec, 8 * mm).at(0 * mm, 0 * mm, 0 * mm, turn=self.phi)
+        self.rack = mech.Rack(self.pinion_spec, self.length, 10 * mm, segments=self.segments).at(
+            mesh.pose_b(angle_a=self.phi, at=-90 * deg))
+
+    def checks(self):
+        yield mech.meshes(self.pinion, self.rack, self.mesh)
+        yield no_interference(self.pinion, self.rack)
+
+
+def _contact_at(spec, x):
+    """The pinion angle that puts the rack's x (mm, along it from its origin) at the contact below the pinion."""
+    return -90 * deg - math.degrees(x / (spec.pitch_d.value / 2)) * deg
+
+
+@pytest.mark.parametrize("spec", [PINION, HELICAL], ids=["spur", "helical"])
+@pytest.mark.parametrize("x", [21.0, 30.0 + 4.712388980384 / 3, 30.0 + 4.712388980384 / 2, 37.3])
+def test_the_pair_meshes_at_any_pinion_angle(spec, x):
+    """The phase sign (G2a Task 8): the measured gap is the flank gap at pinion angles a whole tooth, a third and a
+    half of one apart and at an odd one, so the rack's travel follows the pinion's turn exactly."""
+    result = build(PhasedPair(spec, 60 * mm, _contact_at(spec, x)))
+    assert result.ok, str(result)
+    assert all(c.status == "pass" for c in result.checks), [c.message for c in result.checks]
+
+
+def test_a_segmented_rack_meshes_across_its_joint():
+    """Two pieces cut at a space centre: the pinion's tooth sits in the joint's space, touching both pieces."""
+    [(_, cut), _] = RACK.cuts(200.0, 2)
+    result = build(PhasedPair(PINION, 200 * mm, _contact_at(PINION, cut), segments=2))
+    assert result.ok, str(result)
+    assert all(c.status == "pass" for c in result.checks), [c.message for c in result.checks]
+    assert len(result.checks) == 2
+
+
+def test_the_travel_direction_is_checked(monkeypatch):
+    """A rack moved the wrong way along itself (the travel's sign flipped) fails meshes: the phase is tested."""
+    good = mech.Mesh.pose_b
+
+    def flipped(self, angle_a=0 * deg, at=0 * deg):
+        return good(self, angle_a=2 * at - angle_a, at=at)
+
+    monkeypatch.setattr(mech.Mesh, "pose_b", flipped)
+    result = build(PhasedPair(PINION, 60 * mm, _contact_at(PINION, 30.0 + 4.712388980384 / 3)))
+    assert any(c.status == "fail" for c in result.checks)
+
+
+def test_the_rack_pairs_contact_ratio_and_flank_check():
+    """Spec's formula: [sqrt(r_a^2 - r_b^2) - r sin a + (h_a - x) m / sin a] / (pi m cos a); a pinion whose flank the
+    rack's tip line reaches below its base circle fails, naming the shift that clears it."""
+    a = math.radians(20)
+    s1 = math.sqrt(19.5 ** 2 - (18 * math.cos(a)) ** 2)
+    expected = (s1 - 18 * math.sin(a) + 1.5 / math.sin(a)) / (math.pi * 1.5 * math.cos(a))
+    assert MESH.contact_ratio == pytest.approx(expected, rel=1e-12)
+    assert MESH.flank_gap.value == pytest.approx(RACK.backlash.value * math.cos(a), rel=1e-12)
+    assert all(c.ok for c in MESH.checks())
+    low = mech.GearSpec(16, 1.5 * mm, shift=0)  # a slight undercut, accepted alone
+    [flank] = [c for c in mech.Mesh(low, mech.RackSpec.of(low)).pair_checks() if "involute" in c.label]
+    assert not flank.ok and "shift >= 0.07 on 16T m1.5mm" in flank.fix
+
+
+def test_a_gear_pair_has_no_travel():
+    with pytest.raises(GearError) as exc:
+        mech.Mesh(PINION, PINION.with_shift(0)).travel_per_turn
+    assert "is a gear pair" in exc.value.message

@@ -16,12 +16,23 @@ B = t + pi the direction from the ring's centre to a: B - (z_a/z_b)(B - p),
 the ring's space round a's tooth when p = B.
 
 A helical pair (G2a): equal normal modules and helix angles, opposite
-hands; every number from the transverse equivalents (`GearSpec._t`)."""
+hands; every number from the transverse equivalents (`GearSpec._t`).
+
+A rack pair (G2a): b a RackSpec or a Rack (its spec), of the pinion's
+normal module, pressure angle, helix angle and hand (`RackSpec.of`). The
+rack's own frame: the pitch line on +x, teeth toward +y, a space centred
+at x = 0. `pose_b` turns it `at + 90deg`, its pitch line r + x·m_n from
+the pinion's centre toward `at`, its origin moved r·(angle_a − at) along
+its +x (r the transverse reference radius: the line rolls on that circle
+whatever the shift): the space at x = 0 round the pinion's tooth 0 when
+angle_a = at. Its motion is a travel, π·m_t·z per pinion turn."""
 import math
 
+from aicad.core.part import Part
 from aicad.core.pattern import Pose
 from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import caller_source
+from aicad.kits.mech.rack import RackSpec
 from aicad.kits.mech.spec import INV_MAX, GearError, GearSpec, check_of, inv, inv_inverse
 from aicad.kits.mech.tooth import fillet_for_start, flank_start
 
@@ -48,8 +59,15 @@ class Mesh:
     helical gears of different helix angles, of one hand, or a herringbone
     with a plain helical gear."""
 
-    def __init__(self, a: GearSpec, b: GearSpec):
+    def __init__(self, a: GearSpec, b: "GearSpec | RackSpec"):
         source = caller_source()
+        rack = b.spec if isinstance(b, Part) and isinstance(getattr(b, "spec", None), RackSpec) else b
+        if isinstance(rack, RackSpec):
+            self._init_rack(a, rack, source)
+            return
+        self.rack = False
+        if isinstance(a, RackSpec) or isinstance(getattr(a, "spec", None), RackSpec):
+            raise GearError("a is a rack: put the rack as b, Mesh(<pinion GearSpec>, <rack>)", source=source)
         for name, spec in (("a", a), ("b", b)):
             if not isinstance(spec, GearSpec):
                 raise GearError(f"Mesh {name} takes a GearSpec, like mech.GearSpec(20, 1.5*mm), got "
@@ -98,6 +116,31 @@ class Mesh:
         self._aw = inv_inverse(inv_w)
         self._a = (n / 2 + n / 2 * (math.cos(alpha) / math.cos(self._aw) - 1)) * m
 
+    def _init_rack(self, a: GearSpec, rack: RackSpec, source) -> None:
+        """A pinion and a rack (G2a spec §3.3): the same normal module, pressure angle and helix angle, the rack
+        made for the pinion's hand; the pinion's centre r + x·m_n from the pitch line."""
+        if not isinstance(a, GearSpec) or a.internal:
+            raise GearError(f"a rack's pinion is an external gear's GearSpec, like mech.GearSpec(24, 1.5*mm), got "
+                            f"{value_text(a)}", source=source)
+        if a.module.value != rack.module.value:
+            raise GearError(f"{a.label} and {rack.label} have different modules ({a.module} and {rack.module}): give "
+                            f"the rack {a.module}, or RackSpec.of(pinion)", source=source)
+        if a.pressure_angle.value != rack.pressure_angle.value or a.helix_angle.value != rack.helix_angle.value:
+            raise GearError(f"{a.label} and {rack.label} have different angles (pressure {a.pressure_angle} and "
+                            f"{rack.pressure_angle}, helix {a.helix_angle} and {rack.helix_angle}): "
+                            f"RackSpec.of(pinion) makes its rack", source=source)
+        if a.helical and a.hand != rack.hand:
+            raise GearError(f"the rack is for a {rack.hand}-hand pinion: give it hand='{a.hand}', or "
+                            f"RackSpec.of(pinion)", source=source)
+        if a.herringbone:
+            raise GearError(f"{a.label}: a herringbone rack is not supported yet: give the pinion herringbone=False "
+                            f"(a helical rack meshes with a helical pinion)", source=source)
+        self.a, self.b, self.internal, self.rack = a, rack, False, True
+        m, alpha, _, _, _ = a._t()
+        self._aw = alpha
+        self._r = a.teeth * m / 2
+        self._a = self._r + a.shift * a.module.value
+
     def __repr__(self) -> str:
         return f"Mesh({self.a.label} / {self.b.label})"
 
@@ -105,7 +148,8 @@ class Mesh:
 
     @property
     def centre_distance(self) -> Quantity:
-        """The distance between the two centres: (n/2 + y) m, with the shifts (KHK); a helical pair's at m_t."""
+        """The distance between the two centres: (n/2 + y) m, with the shifts (KHK); a helical pair's at m_t; a rack
+        pair's from the pinion's centre to the rack's pitch line, r + x·m_n."""
         return self._a * mm
 
     @property
@@ -115,15 +159,43 @@ class Mesh:
 
     @property
     def ratio(self) -> float:
-        """z_b / z_a: turns of a per turn of b."""
+        """z_b / z_a: turns of a per turn of b. A rack pair's motion is a travel (`travel_per_turn`): `bad-gear`."""
+        if self.rack:
+            raise GearError("a rack pair's motion is a travel: mesh.travel_per_turn (π·m·z) or mesh.travel(angle)",
+                            source=caller_source())
         return self.b.teeth / self.a.teeth
+
+    @property
+    def travel_per_turn(self) -> Quantity:
+        """A rack pair: how far the rack moves per turn of the pinion, 2π·r = π·m_t·z. `bad-gear` on a gear
+        pair."""
+        if not self.rack:
+            raise GearError(f"{self!r} is a gear pair: its motion is a ratio (mesh.ratio); travel_per_turn is a "
+                            f"rack pair's, Mesh(pinion, mech.RackSpec.of(pinion))", source=caller_source())
+        return 2 * math.pi * self._r * mm
+
+    def travel(self, angle) -> Quantity:
+        """A rack pair: how far the rack moves (along its +x) as the pinion turns `angle`: r·angle (radians), + for
+        a counterclockwise turn. `bad-gear` on a gear pair."""
+        source = caller_source()
+        if not self.rack:
+            raise GearError(f"{self!r} is a gear pair: its motion is a ratio (mesh.ratio); travel is a rack pair's, "
+                            f"Mesh(pinion, mech.RackSpec.of(pinion))", source=source)
+        return self._r * math.radians(require(angle, "angle", "Mesh.travel angle", source).value) * mm
 
     @property
     def contact_ratio(self) -> float:
         """The teeth in contact on average: the line of action's working length over the base pitch, pi m cos a
         (external: s1 + s2 - a sin a_w; internal: s1 - s2 + a sin a_w; s = sqrt(r_a^2 - r_b^2), each gear's own
         tip); a helical pair's is the transverse ratio, over pi m_t cos a_t (no overlap ratio added). A tip that
-        passes a mate's interference point (where the line of action touches its base circle) is clipped there: no involute takes contact past it (the ring tip and flank checks fail those pairs)."""
+        passes a mate's interference point (where the line of action touches its base circle) is clipped there: no involute takes contact past it (the ring tip and flank checks fail those pairs).
+        A rack pair's: [sqrt(r_a^2 - r_b^2) - r sin a_t + (h_a,rack - x) m_n / sin a_t] / (pi m_t cos a_t), its
+        start clipped at the pinion's base tangency as a gear pair's is (the flank check fails such a pair)."""
+        if self.rack:  # from the rack's tip line, (h_a - x)m/sin a before P (at most to the pinion's base tangency),
+            _, rb1, ra1, _ = self.a.radii()  # to the pinion's tip, s1 from its base tangency
+            m, alpha = self.a._t()[:2]
+            s1 = math.sqrt(max(ra1 ** 2 - rb1 ** 2, 0))
+            return (s1 - max(self._rack_contact()[0], 0.0)) / (math.pi * m * math.cos(alpha))
         (_, rb1, ra1, _), (_, rb2, ra2, _) = self.a.radii(), self.b.radii()
         m, alpha = self.a._t()[:2]
         s1, s2 = math.sqrt(max(ra1 ** 2 - rb1 ** 2, 0)), math.sqrt(max(ra2 ** 2 - rb2 ** 2, 0))
@@ -141,16 +213,23 @@ class Mesh:
         tooth by b at the reference circle turns each flank b/(2r), so each flank moves (b/2) cos α_t across the
         transverse plane; a helical flank's normal leans β_b out of it (G2a). Read now from both specs' backlash in
         force."""
-        alpha = self.a._t()[1]
+        alpha = self.a._t()[1]  # a rack's flanks are at the pinion's a_t and lean by its b_b: the same formula
         lean = math.radians(self.a.base_helix_angle.value)
         return (self.a.backlash + self.b.backlash) / 2 * math.cos(alpha) * math.cos(lean)
 
     def pose_b(self, angle_a=0 * deg, at=0 * deg) -> Pose:
         """Where b goes, a at the origin turned `angle_a`: its centre at `centre_distance` in direction `at`, turned
-        so the teeth interlock (the phase formula, reduced mod 360deg), n = 0mm. `.at(mesh.pose_b(...))` places it."""
+        so the teeth interlock (the phase formula, reduced mod 360deg), n = 0mm. `.at(mesh.pose_b(...))` places it.
+        A rack: its origin, turned at + 90deg, on its pitch line (r + x·m_n toward `at`) moved r·(angle_a − at)
+        along its +x, so its space at x = 0 is round the pinion's tooth 0 when angle_a = at (exact)."""
         source = caller_source()
         phi_a = math.radians(require(angle_a, "angle", "Mesh.pose_b angle_a", source).value)
         theta = math.radians(require(at, "angle", "Mesh.pose_b at", source).value)
+        if self.rack:  # G2a: the rack turned at + 90deg, its origin at the contact moved r·(angle_a − at) along it
+            s = self._r * (phi_a - theta)
+            x = self._a * math.cos(theta) - s * math.sin(theta)
+            y = self._a * math.sin(theta) + s * math.cos(theta)
+            return Pose(x * mm, y * mm, 0 * mm, ((math.degrees(theta) + 90) % 360) * deg)
         za, zb = self.a.teeth, self.b.teeth
         if self.internal:
             back = theta + math.pi  # the direction from the ring's centre to a
@@ -177,6 +256,9 @@ class Mesh:
         least 1.2 (a warning under 1.3)."""
         label = name or f"mesh {self.a.label} / {self.b.label}"
         a, b = self.a, self.b
+        if self.rack:
+            yield from self._rack_checks(label)
+            return
         yield check_of(f"{label}: same module and pressure angle", True, measured=f"m{a.module}, {a.pressure_angle}",
                        expected="one module and one pressure angle")
         if self.internal:
@@ -301,7 +383,7 @@ class Mesh:
             start = flank_start(gear).value
         except GearError:
             return False
-        along, contact = self._contact(gear)
+        along, contact = self._rack_contact() if self.rack else self._contact(gear)
         if along < 0:
             return False
         return start >= contact - _TOL if gear.internal else start <= contact + _TOL
@@ -367,6 +449,66 @@ class Mesh:
         if not options:
             return f"{head}: no shift within 1.00 clears it; more teeth on {gear.label}, or fewer on {mate.label}"
         return f"{head}: {' or '.join(options)}"
+
+    # --- a rack pair ----------------------------------------------------------------------
+
+    def _rack_depth(self) -> float:
+        """(h_a,rack − x)·m_n: how far the rack's tip line lies inside the pinion's reference circle (mm)."""
+        return (self.b.addendum - self.a.shift) * self.a.module.value
+
+    def _rack_contact(self) -> tuple[float, float]:
+        """Where the rack's tip line meets the line of action, from the pinion's base tangency (mm, negative past
+        it: interference; 0 at the auto shift, x = h_a - z sin^2 a / 2, read within _TOL), and that point's radius
+        on the pinion: the start of its active profile."""
+        r, rb, _, _ = self.a.radii()
+        along = r * math.sin(self._aw) - self._rack_depth() / math.sin(self._aw)
+        along = 0.0 if abs(along) <= _TOL else along
+        return along, math.hypot(rb, max(along, 0.0))
+
+    def _rack_checks(self, label: str):
+        """A rack pair's analytic checks: the same module, the pinion's involute reaching the rack tip's contact
+        (fix: a smaller root fillet, or more shift on the pinion), the contact ratio (at least 1.2, a note under
+        1.3)."""
+        a = self.a
+        yield check_of(f"{label}: same module and pressure angle", True, measured=f"m{a.module}, {a.pressure_angle}",
+                       expected="one module and one pressure angle")
+        yield self._rack_flank_check(label)
+        eps = self.contact_ratio
+        note = None
+        if CONTACT_MIN <= eps < CONTACT_TYPICAL:
+            note = (f"warning: contact ratio {eps:.3g} is under {CONTACT_TYPICAL}, typical for smooth running "
+                    f"(backlash and print error lower it further); more teeth at a smaller module raise it")
+        yield check_of(f"{label}: contact ratio at least {CONTACT_MIN}", eps >= CONTACT_MIN, measured=round(eps, 3),
+                       expected=f">= {CONTACT_MIN} ({CONTACT_TYPICAL} typical for smooth running)",
+                       fix="more teeth on the pinion at a smaller module", note=note)
+
+    def _rack_flank_check(self, label: str):
+        a, b = self.a, self.b
+        what = f"{label}: {a.label}'s involute reaches {b.label}'s contact"
+        try:
+            start = flank_start(a).value
+        except GearError as exc:  # a given fillet too big for the space: the sketch refuses it too
+            return check_of(what, False, fix=exc.message)
+        along, contact = self._rack_contact()
+        if along < 0:
+            shift = self._shifted(a, a, +1)
+            more = (f"shift >= {shift:.2f} on {a.label}" if shift is not None else
+                    f"no shift within 1.00 clears it; more teeth on {a.label}")
+            return check_of(what, False, measured=round(along, 4) * mm,
+                            expected=f">= 0mm ({b.label}'s tip line, along the line of action from where it touches "
+                                     f"{a.label}'s base circle)",
+                            fix=f"{b.label}'s tip line passes where the line of action touches {a.label}'s base "
+                                f"circle: {more}")
+        ok = start <= contact + _TOL
+        fix = None
+        if not ok:
+            rho = math.floor(fillet_for_start(a, contact) * 1000) / 1000
+            fix = f"root_fillet <= {rho:.3f}mm on {a.label}"
+            shift = self._shifted(a, a, +1)
+            if shift is not None:
+                fix += f", or more shift on {a.label} (shift >= {shift:.2f})"
+        return check_of(what, ok, measured=round(start, 4) * mm,
+                        expected=f"<= {contact:.4f}mm (where {b.label}'s tip line first touches it)", fix=fix)
 
 
 def planar_motion(p0: Pose, p1: Pose) -> tuple[float, float, float]:

@@ -69,6 +69,17 @@ GearSpec; `mech.Worm(pair, length).on(pair.worm_frame(), turn=a)`,
     yield from pair.checks()
     yield mech.meshes(self.worm, self.wheel, pair)
 
+A rack (G2a §3.3): `mech.Rack(pinion_spec, length, height, segments=1)`,
+placed `.at(mesh.pose_b(angle_a, at))` with `mesh =
+mech.Mesh(pinion_spec, mech.RackSpec.of(pinion_spec))`:
+`mesh.travel_per_turn` is π·m·z.
+
+    mesh = mech.Mesh(PINION, mech.RackSpec.of(PINION))
+    self.pinion = mech.SpurGear(PINION, 8 * mm).at(0 * mm, 0 * mm, 0 * mm, turn=self.crank)
+    self.rack = mech.Rack(PINION, 120 * mm, 10 * mm).at(mesh.pose_b(angle_a=self.crank, at=-90 * deg))
+    yield from mesh.checks()
+    yield mech.meshes(self.pinion, self.rack, mesh)
+
 `aicad help gears` (`gears_text()`, the MCP resource
 `aicad://reference/gears`) is the kit's reference; examples/gearbox the
 whole planetary gearbox.
@@ -77,12 +88,13 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 from aicad.kits.mech.checks import meshes, turns
 from aicad.kits.mech.help import gears_text
 from aicad.kits.mech.mesh import Mesh, planar_motion
-from aicad.kits.mech.parts import RingGear, SpurGear, Worm, WormWheel
+from aicad.kits.mech.parts import Rack, RackPiece, RingGear, SpurGear, Worm, WormWheel
 from aicad.kits.mech.planetary import MODULES, Options, Planetary, Rejected
+from aicad.kits.mech.rack import RackSpec
 from aicad.kits.mech.spec import GearError, GearSpec, check_of, inv, inv_inverse
 from aicad.kits.mech.tooth import flank_start, gear_sketch, ring_sketch
 from aicad.kits.mech.worm import WormPair, WormSpec
 
-__all__ = ["GearError", "GearSpec", "MODULES", "Mesh", "Options", "Planetary", "Rejected", "RingGear", "SpurGear",
-           "Worm", "WormPair", "WormSpec", "WormWheel", "check_of", "flank_start", "gear_sketch", "gears_text", "inv",
-           "inv_inverse", "meshes", "planar_motion", "ring_sketch", "turns"]
+__all__ = ["GearError", "GearSpec", "MODULES", "Mesh", "Options", "Planetary", "Rack", "RackPiece", "RackSpec",
+           "Rejected", "RingGear", "SpurGear", "Worm", "WormPair", "WormSpec", "WormWheel", "check_of", "flank_start",
+           "gear_sketch", "gears_text", "inv", "inv_inverse", "meshes", "planar_motion", "ring_sketch", "turns"]

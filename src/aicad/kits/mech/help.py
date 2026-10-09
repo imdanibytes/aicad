@@ -91,8 +91,8 @@ _LINES = (
     "  self.worm_axis = DRIVE.worm_frame()   the worm's axis, centre_distance from the wheel's, along +y (at= turns "
     "it about the wheel), u toward the wheel",
     "  self.worm = mech.Worm(DRIVE, 30*mm).on(self.worm_axis, turn=a)   its origin at its mid-length, a thread "
-    "facing the wheel at turn 0; a ZI worm (its thread an involute helicoid, swept by HelicalSweep), 6 to 13s to "
-    "build (1 to 4 starts)",
+    "facing the wheel at turn 0; a ZI worm (its thread an involute helicoid, swept by HelicalSweep), about 1 to 2s "
+    "to build (1 to 4 starts)",
     "  self.wheel = mech.WormWheel(DRIVE, 8*mm).at(DRIVE.pose_wheel(a))   its origin at its mid-plane: a helical "
     "gear of the worm's lead angle and hand",
     "  the wheel is not throated: point contact, what printed worm drives use (a throated wheel is later); grease it",

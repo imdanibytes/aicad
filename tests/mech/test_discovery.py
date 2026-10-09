@@ -225,7 +225,7 @@ def test_help_gears_covers_g2a():
                   "input_for", "turns(self, train)", "one period",
                   # the reviews' notes (G2a Tasks 6 to 9): what was built
                   "Extrude(..., twist=, herringbone=True)", "6% at 20deg, 13% at 30deg", "turn 0", "ZI",
-                  "6 to 13s", "the hand opposite its pinion's", "back", "input_at", "train.period",
+                  "about 1 to 2s to build", "the hand opposite its pinion's", "back", "input_at", "train.period",
                   "gear-mesh-gap", "also="):
         assert words in text, words
     assert "teeth_top" not in text

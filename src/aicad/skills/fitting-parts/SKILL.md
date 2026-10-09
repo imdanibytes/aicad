@@ -30,7 +30,7 @@ never "does a hole exist".
 | a socket head below the surface | a DIN 974-1 counterbore, the head + 0.2mm deep | `Holes(hole.clearance(M3, seat="counterbore"))` |
 | a screw forming or cutting its own thread in plastic | a pilot: 0.8·d (thread-forming), the tap drill + 0.1mm (a machine screw), in a boss | `Holes(hole.pilot(M3, kind="forming"), depth)` |
 | a heat-set insert | the insert's hole, 1mm deeper than the insert, blind | `Holes(hole.insert(M3_HEATSET))` |
-| a screw into a printed thread, M6 and up | a modelled thread, [fits] thread a side | `Holes(hole.tapped(thread.metric("M8")))`, and `threads_mate` against the screw's `Thread` |
+| a screw into a printed thread, M6 and up (M8 and up to raise [fits] thread past 0.2mm) | a modelled thread, [fits] thread a side | `Holes(hole.tapped(thread.metric("M8")))`, and `threads_mate` against the screw's `Thread` |
 | a bearing's outer ring | a press seat, a shoulder behind it | printed: `Holes(hole.bore(BEARING_608, fit="press"), depth=BEARING_608.width)`; machined: `fit(BEARING_608, "press")` and `no_interference(allow=)` |
 | a shaft or pin pressed in | a press bore, printed 0.1mm over | `hole.bore(8*mm, fit="press")` |
 | a shaft that turns, a pin that slides | a slide bore | `hole.bore(8*mm, fit="slide")` |

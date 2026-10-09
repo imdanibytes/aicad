@@ -99,8 +99,8 @@ More in `resources/sounds-like.md`.
 ## Threads
 
 - **Model them, never by hand:** `Thread(thread.metric("M10"), length).on(face)` for a screw, `Holes(hole.tapped(thread.metric("M10")))` for a nut, and `threads_mate(screw.thread, nut.tapped)` to prove they mate (`aicad help threads`).
-- **Clearance** is `[fits] thread`, 0.2mm a side by default: raise it if a printed pair binds.
-- **Size:** M6 and up print reliably, M8 and up hold more at 0.2mm; M5 warns; below M5 use a heat-set insert or a pilot (`hole.insert`, `hole.pilot`).
+- **Clearance** is `[fits] thread`, 0.2mm a side by default. M6 is at its limit there (`threads_mate` needs a quarter of the depth engaged): if a printed pair may need more, use M8 or larger and raise it.
+- **Size:** M6 and up print reliably, M8 and up hold more and have room for clearance; M5 warns; below M5 use a heat-set insert or a pilot (`hole.insert`, `hole.pilot`).
 - **Print the axis vertical**; a 60deg thread's flanks are 30deg off the bed: allow that overhang on the thread.
 
 ## Known limits

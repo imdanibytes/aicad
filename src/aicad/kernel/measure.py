@@ -1301,7 +1301,8 @@ class Sample:
 
 def _motion_trsf(node: Built, motion, unit: Built | None = None) -> gp_Trsf:
     """A motion as a world transform: a planar `(turn_deg, du, dv)` in `node`'s own frame, P·(shift∘turn)·P⁻¹ with
-    P the node's placement; a `Spin` in the unit's own frame, U·(shift∘turn)·U⁻¹ with U the unit's (G2a)."""
+    P the node's placement; a `Spin` in the unit's own frame, U·(shift∘turn)·U⁻¹ with U the unit's (G2a): for a
+    carried part, `unit` is its carrier's (`Spin.carrier`)."""
     rot, shift = gp_Trsf(), gp_Trsf()
     if isinstance(motion, Spin):
         rot.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), math.radians(motion.turn))
@@ -1364,7 +1365,15 @@ def sweep_samples(node: Built, decl: RigidSweep) -> list[Sample]:
             if not isinstance(unit, Part) or unit.owner is not node.part or node.children.get(unit.name) is None:
                 raise EncapsulationError(f"{decl.label} moves {getattr(unit, 'path', unit)}, which is not a direct "
                                          f"child of {node.part.path}", path=node.part.path, source=decl.source)
-            moves[unit.name] = _motion_trsf(node, motion, node.children[unit.name])
+            frame = unit
+            if isinstance(motion, Spin) and motion.carrier is not None:  # a carried part moves as its carrier
+                frame = motion.carrier
+                if (not isinstance(frame, Part) or frame.owner is not node.part
+                        or node.children.get(frame.name) is None):
+                    raise EncapsulationError(f"{decl.label} moves {unit.path} with {getattr(frame, 'path', frame)}, "
+                                             f"which is not a direct child of {node.part.path}",
+                                             path=node.part.path, source=decl.source)
+            moves[unit.name] = _motion_trsf(node, motion, node.children[frame.name])
         for i, (a, b) in enumerate(groups):
             along = decl.slack_along[i] if i < len(decl.slack_along) else None
             bound = decl.engaged[i] if i < len(decl.engaged) else None

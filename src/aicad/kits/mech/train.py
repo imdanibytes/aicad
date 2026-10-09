@@ -63,10 +63,14 @@ class Train:
     link's a is the input. Refusals are `bad-gear`, at the line: a member no link reaches from the input, a rack
     that drives a link, a member driven two ways that disagree.
 
-    `turns(self, train)` sweeps each link's two members against each other, not members of different links
-    (`turns(..., also=[(x, y)])` adds pairs)."""
+    `carried=[(part, member), ...]` (G2a Task 10): child parts fixed to a member, moved with it by `turns` (a
+    carriage jointed to the rack's `back` port, a screw in that carriage); `poses` does not place them (place them
+    on the member, `joint(self.rack.back, self.carriage.mount)`).
 
-    def __init__(self, links, same_shaft=()):
+    `turns(self, train)` sweeps each link's two members against each other, not members of different links
+    (`turns(..., also=[(x, y)])` adds pairs, at least one of each moving: a member or a carried part)."""
+
+    def __init__(self, links, same_shaft=(), carried=()):
         source = caller_source()
         if not isinstance(links, (list, tuple)) or not links:
             raise GearError(f"Train takes a list of links (pair, a, b) or (pair, a, b, at), got {value_text(links)}",
@@ -120,6 +124,25 @@ class Train:
                                 f"{short_name(self.input)}: link it, or put it on a shaft with a member "
                                 f"(same_shaft=[(x, y)])", source=source)
         self.members = tuple(dict.fromkeys(everyone))
+        if not isinstance(carried, (list, tuple)):
+            raise GearError(f"Train carried takes a list of (part, member), got {value_text(carried)}", source=source)
+        held: dict = {}
+        for item in carried:
+            if not isinstance(item, tuple) or len(item) != 2 or not all(isinstance(p, Part) for p in item):
+                raise GearError(f"a carried item is (part, member): a child part fixed to a train member, like "
+                                f"(self.carriage, self.rack), got {value_text(item)}", source=source)
+            part, member = item
+            if member not in self._factors:
+                raise GearError(f"Train carried: {short_name(member)} is not a member of the train: a part is "
+                                f"carried by a member (a rack, a gear)", source=source)
+            if part in self._factors:
+                raise GearError(f"Train carried: {short_name(part)} is a member of the train already: it moves "
+                                f"with its link", source=source)
+            if part in held and held[part] is not member:
+                raise GearError(f"Train carried: {short_name(part)} is carried by {short_name(held[part])} and "
+                                f"{short_name(member)}: give it one carrier", source=source)
+            held[part] = member
+        self.carried = tuple(held.items())
         # the longest link period in input degrees: a link's own period over its a's turn per input degree
         self._period = max(period / abs(self._factors[link.a][1]) for link, (_, _, period, _) in zip(made, relations))
 

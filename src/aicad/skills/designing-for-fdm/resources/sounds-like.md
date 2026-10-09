@@ -16,5 +16,5 @@ appendix rows for §5 and §7, and the M2c fdm-enclosures guide).
 | "it fits my grid" (a Gridfinity bin), "it fits the motor" | a standard: every dimension from it (working-to-a-standard) |
 | "the gears bind", "the gears are too tight", "they seize" | backlash: raise [fits] gear_backlash; check the flank gap with mech.meshes |
 | "the teeth skip", "it jumps a tooth" | contact ratio and centre distance: GB.checks(); a stiffer ring wall |
-| "the screw won't go in", "the thread binds", "the nut is too tight" | [fits] thread too small for this printer: raise it; threads_mate shows the window |
+| "the screw won't go in", "the thread binds", "the nut is too tight" | [fits] thread too small for this printer: raise it (M8 and up have room; M6 is at its limit at 0.2mm); threads_mate shows the window |
 | "the worm slips back", "the slide runs back on its own" | a worm is never sure to self-lock: a brake, or fewer starts and a smaller lead angle |

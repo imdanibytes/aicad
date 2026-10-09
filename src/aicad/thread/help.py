@@ -16,11 +16,14 @@ _LINES = (
     "",
     "Printing ([fits] thread in project.toml)",
     "  on an FDM part a screw's thread moves [fits] thread (default 0.2mm) toward its axis and a nut's away from it: "
-    "a window of play of about 100deg of a turn at M10; raise it if prints bind, lower it if they rattle",
+    "a window of play of about 100deg of a turn at M10; raise it if prints bind (M8 and up have room), lower it if "
+    "they rattle",
     "  below M5 on FDM is refused (bad-thread): printed threads below M5 do not hold; use hole.insert(...) or a pilot; "
     "M5 warns (printed-thread-small): M6 and up print reliably",
     "  at 0.2mm a side the radial overlap left is small on small threads: M5 8%, M6 26%, M8 41%, M10 51% of the "
-    "thread's depth; M8 and up hold more; an M5 pair needs [fits] thread at most 0.16mm to pass threads_mate",
+    "thread's depth; M8 and up hold more",
+    "  threads_mate needs a quarter of the depth, so [fits] thread at most M5 0.16mm, M6 0.20mm (at its limit at "
+    "the default), M8 0.25mm, M10 0.30mm: if a pair may need more clearance, M8 or larger",
     "  print a thread's axis vertical; a 60deg thread's flanks are 30deg off the bed: "
     'self.allow("potential-overhang", on=self.thread, reason="a 60deg thread\'s flank, as on any printed screw")',
     "  any other process: the basic profile, and the class to put on the drawing (6g/6H; 7e/7H for Tr)",

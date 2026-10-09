@@ -23,6 +23,7 @@ A rack (G2a §3.3) is an assembly of printable pieces, placed by its pair:
 A part that needs more (a hub, a flange, spokes) draws `gear_sketch` or
 `ring_sketch` itself. Pure Python: never imports OCP or `aicad.kernel`."""
 import math
+from dataclasses import replace
 
 from aicad.checks import Check
 from aicad.core.datums import Datum
@@ -398,7 +399,8 @@ class Rack(Assembly):
         self.port("back", self.back_face)
 
     def checks(self):
-        yield from self.spec.checks()
+        # at the line that made the rack (the kernel runs a part's checks with no user frame on the stack)
+        yield from (replace(c, source=self._call_source) for c in self.spec.checks())
         profile = active_profile()
         if profile.process != "fdm":
             return
@@ -408,8 +410,8 @@ class Rack(Assembly):
         if longest > bed + 1e-9:
             what = f"{longest:g}mm" if self.segments == 1 else f"its longest piece, {longest:.5g}mm,"
             note = f"warning: rack-longer-than-bed: {what} is longer than the bed's {bed:g}mm: " + self._fit(bed)
-        yield check_of(f"{self.spec.label}: fits the bed", True, measured=round(longest, 3) * mm,
-                       expected=f"<= {bed:g}mm ([fdm] build_volume)", note=note)
+        yield replace(check_of(f"{self.spec.label}: fits the bed", True, measured=round(longest, 3) * mm,
+                               expected=f"<= {bed:g}mm ([fdm] build_volume)", note=note), source=self._call_source)
 
     def _fit(self, bed: float) -> str:
         """The fewest segments whose pieces, as cut, all fit `bed` (mm), as advice."""

@@ -233,10 +233,13 @@ class PartDistance(Declaration):
 class Spin:
     """A unit's motion in its own frame (G2a): turned `turn` degrees about its own z axis through its own origin
     (right-handed), then shifted `shift` (mm) along its own x, y and z: a gear or a worm turning on its axis, a
-    rack sliding along its pitch line, wherever the assembly placed it."""
+    rack sliding along its pitch line, wherever the assembly placed it. `carrier`, a direct child (G2a Task 10):
+    the motion is in that unit's frame instead, so a part carried by a train member (a carriage on a rack) moves
+    as the member does."""
 
     turn: float = 0.0
     shift: tuple = (0.0, 0.0, 0.0)
+    carrier: object = None
 
 
 @dataclass(frozen=True, eq=False)

@@ -104,7 +104,11 @@ def test_the_numbers_in_the_text_are_aicads():
         assert round(100 * engaged / t.depth.value) == share, name
     m5 = metric("M5")
     assert round(100 * (m5.form(True).crest_r - m5.form(False).root_r) / m5.depth.value) == 8 and "M5 8%" in text
-    assert "at most 0.16mm" in text and 0.75 * m5.depth.value / 2 == pytest.approx(0.162, abs=1e-3)
+    from aicad.kernel.thread_checks import RADIAL  # threads_mate's floor: crest over bore by RADIAL of the depth
+
+    for name in ("M5", "M6", "M8", "M10"):  # the most [fits] thread a side that keeps that overlap
+        most = (1 - RADIAL) * metric(name).depth.value / 2
+        assert f"{name} {most:.2f}mm" in text, (name, most)
 
 
 def test_every_snippet_is_in_the_text_and_the_worked_file_builds(tmp_path):
@@ -157,6 +161,7 @@ def test_a_path_drawn_thread_gets_the_hint_naming_sketch_path(tmp_path):
     HAND_MADE.replace("M10", "M3"),  # a screw, not a thread to model
     HAND_MADE.replace("Threads: hand lofted", "Hand lofted"),  # no thread in its prose
     HAND_MADE.replace("from aicad import Loft", "from aicad import thread, Loft"),  # already uses aicad.thread
+    HAND_MADE.replace("Threads: hand lofted", "M6 thread-forming screws and a threaded insert; hand lofted"),
 ])
 def test_no_hint_otherwise(tmp_path, code):
     result = _project(tmp_path, code)

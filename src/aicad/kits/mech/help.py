@@ -91,8 +91,8 @@ _LINES = (
     "  self.worm_axis = DRIVE.worm_frame()   the worm's axis, centre_distance from the wheel's, along +y (at= turns "
     "it about the wheel), u toward the wheel",
     "  self.worm = mech.Worm(DRIVE, 30*mm).on(self.worm_axis, turn=a)   its origin at its mid-length, a thread "
-    "facing the wheel at turn 0; a ZI worm (its thread an involute helicoid, HelicalSweep's), 6 to 13s to build "
-    "(1 to 4 starts)",
+    "facing the wheel at turn 0; a ZI worm (its thread an involute helicoid, swept by HelicalSweep), 6 to 13s to "
+    "build (1 to 4 starts)",
     "  self.wheel = mech.WormWheel(DRIVE, 8*mm).at(DRIVE.pose_wheel(a))   its origin at its mid-plane: a helical "
     "gear of the worm's lead angle and hand",
     "  the wheel is not throated: point contact, what printed worm drives use (a throated wheel is later); grease it",
@@ -102,17 +102,21 @@ _LINES = (
     "Racks (G2a)",
     "  RACK = mech.Mesh(PINION, mech.RackSpec.of(PINION))   RACK.travel_per_turn = pi·m·z (24 teeth at m1.5: 113mm), "
     "RACK.travel(angle)",
-    "  self.rack = mech.Rack(PINION, 80*mm, 10*mm).at(RACK.pose_b(angle_a=pinion_turn, at=-90*deg))   pitch line "
-    "on +x, teeth +y, a tooth space at x = 0; height from its back to its tips; printed on its side",
+    "  self.rack = mech.Rack(PINION, 80*mm, 10*mm).at(RACK.pose_b(angle_a=self.turn, at=-90*deg))   the pinion "
+    "at the origin turned self.turn, the rack below it; the rack runs its length along +x from its origin (its "
+    "middle at the pinion: its origin length/2 behind), pitch line on +x, teeth +y, a tooth space at x = 0; height "
+    "from its back to its tips; printed on its side",
     "  ports: pitch (on the pitch line, u +x the way it travels), back (the mounting face opposite the teeth: "
-    "joint(self.rack.back, self.carriage.mount))",
+    "joint(self.rack.back, self.carriage.mount, offset=(30*mm, 0*mm, 0*mm)), the offset along the rack)",
     "  a helical rack takes the hand opposite its pinion's, as an external pair does: RackSpec.of(pinion) gives it",
     "  mech.Rack(..., segments=2): pieces cut at tooth spaces, teeth in phase; on FDM a rack longer than the bed "
     "notes rack-longer-than-bed, naming the fewest segments that fit",
     "",
     "Trains: one input, every member's motion and pose (G2a)",
     "  train = mech.Train([(DRIVE, self.worm, self.wheel), (RACK, self.pinion, self.rack, -90*deg)], "
-    "same_shaft=[(self.wheel, self.pinion, 6*mm)])",
+    "same_shaft=[(self.wheel, self.pinion, 6*mm)], carried=[(self.carriage, self.rack)])",
+    "    carried: parts fixed to a member (a carriage on the rack's back, a screw in it), moved with it by turns; "
+    "place them on the member yourself (joint), poses does not",
     "  the first link's a is the input (a worm must be); train.ratio (the last member per input turn: mm for a rack), "
     "train.per_turn(self.rack, of=self.wheel) 113mm",
     "  positions: train.poses(a), train.input_at(member, position) (a gear's turn, a rack's origin along its "
@@ -120,16 +124,25 @@ _LINES = (
     "  create the members unplaced, make the train, then place them: poses = "
     "train.poses(train.input_at(self.rack, self.x)); self.wheel.at(poses[self.wheel]); "
     "self.worm.on(self.worm_axis, turn=poses[self.worm].turn)",
-    "    input 0 is not position 0: the pairs' phases place the members, so a rack is placed by input_at",
+    "    input 0 is not position 0: the pairs' phases place the members, so a rack is placed by input_at "
+    "(self.x, the rack's origin along its travel: -100mm puts the pinion 100mm along a 120mm rack, the start of "
+    "an 80mm stroke toward +x)",
     "",
     "Proving pairs over their motion (G2a)",
     "  yield mech.meshes(self.worm, self.wheel, DRIVE)   any Mesh (gears, a rack) or WormPair: the flank gap",
     "  yield mech.turns(self.pinion, self.rack, RACK)   one pair over one period (a tooth, a rack's pitch, a worm's "
-    "lead), each solid moved in its own frame, never rebuilt",
-    "  yield mech.turns(self, train)   each link's two members, over train.period (the longest link's period); "
-    "also=[(self.worm, self.rack)] adds pairs (a rack passing the worm); over=train.input_for(self.rack, 150*mm) "
-    "a whole stroke",
-    "    a touch is gear-interference naming the step and the pair; a pair farther apart than in mesh (its flank gap "
+    "lead) at steps=5 samples, each solid moved in its own frame, never rebuilt; every sweep starts where the "
+    "members are placed",
+    "  a slide in two checks:",
+    "    yield mech.turns(self, train)   one period finely, at any position: the teeth mesh (each link's two "
+    "members, over train.period, the longest link's)",
+    "    yield mech.turns(self, train, over=train.input_for(self.rack, 80*mm), steps=16, also=[(self.carriage, "
+    "self.rail)], name=\"stroke\")   the whole stroke coarsely, from its start: build the rack there (input_for is a "
+    "change from where it is); a given over is sampled at both ends, steps + 1 samples, about one per 5mm of "
+    "rack, so a rack too short fails gear-mesh-gap where it runs out",
+    "    also= pairs keep a moving part off another (a rack passing the worm, the carried carriage passing a fixed "
+    "rail); a pair with neither part moving is refused, naming carried=",
+    "  a touch is gear-interference naming the step and the pair; a pair farther apart than in mesh (its flank gap "
     "+ 0.25·module) is gear-mesh-gap: out of mesh, a rack run off its end",
     "",
     "Refusals (bad-gear, at the line) and their fixes",

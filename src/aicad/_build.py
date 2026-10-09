@@ -561,6 +561,9 @@ def _uses_mech(file: str) -> bool:
 # --- the threads-available hint (G2a Task 10) -----------------------------------------------------------------------
 
 DESIGNATION = re.compile(r"\b(M(\d+(?:\.\d+)?)(?:x\d+(?:\.\d+)?)?|Tr\d+(?:\.\d+)?x\d+(?:\.\d+)?)\b")
+# "thread" or "threads" as a word, not in a hyphenated compound (a thread-forming screw), nor "threaded" (a threaded
+# insert): what a file drawing its own thread says
+THREAD_WORD = re.compile(r"\bthreads?\b(?!-)", re.IGNORECASE)
 
 
 def _thread_hints(tree: dict | None) -> list[Diagnostic]:
@@ -615,7 +618,7 @@ def _uses_thread(file: str) -> bool:
 
 def _hand_thread(file: str) -> tuple[int, str, str] | None:
     """`(line, "Loft" or "Sketch.path", designation)` when `file` draws a Loft or a path and its prose names a
-    thread designation of M5 or larger (or Tr) and the word thread; else None."""
+    thread designation of M5 or larger (or Tr) and the word thread or threads (`THREAD_WORD`); else None."""
     try:
         module = ast.parse(Path(file).read_text(encoding="utf-8"))
     except (OSError, SyntaxError, UnicodeDecodeError, ValueError):
@@ -632,7 +635,7 @@ def _hand_thread(file: str) -> tuple[int, str, str] | None:
     if not calls:
         return None
     prose = " ".join(text for _, _, text in _text_segments(file))
-    if "thread" not in prose.lower():
+    if THREAD_WORD.search(prose) is None:
         return None
     for m in DESIGNATION.finditer(prose):
         name, d = m.group(1), m.group(2)

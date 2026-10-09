@@ -165,6 +165,7 @@ m.pose_b(angle_a=…)                      # the rack's translation for the pini
   ```
 
   This replaces the probe's hand-derived signs.
+- **Strokes and carried parts** *(Task 10 fix round 1)*. Every sweep starts where the members are placed. A given `over` is sampled at both ends, steps + 1 samples, so a stroke's far end (where a rack runs out) is checked; the default one period keeps `steps` samples, its end being its start (a planetary keeps G1's sampling). A slide is proved by `turns(self, train)` over one period and `turns(self, train, over=train.input_for(self.rack, stroke), steps=n, also=[...])` from the stroke's start. `Train(..., carried=[(part, member)])` moves parts fixed to a member (a carriage jointed to the rack's `back`) with it (`Spin.carrier`); an `also=` pair with neither part moving is refused (`bad-check-args`, naming `carried=`).
 
 ## 4. Discovery
 
@@ -172,7 +173,7 @@ m.pose_b(angle_a=…)                      # the rack's translation for the pini
   - `aicad help gears` gains helical, herringbone, worm, rack and train sections, with built snippets.
   - `aicad help threads` is new: specs, the clearance, the size floor, `Thread`, `hole.tapped(modelled=)` and `threads_mate`.
 - **Skills.** designing-for-fdm and fitting-parts replace "aicad has no threads" and the hand thread advice.
-- **Example.** `examples/slide` is the probe's slide built with the vocabulary: a worm pair, a rack, a train, a thumb screw and a nut with `threads_mate`.
+- **Example.** `examples/slide` is the probe's slide built with the vocabulary: a worm pair, a rack, a train, a thumb screw and a nut with `threads_mate` (built: the nut is a carriage carried by the rack, its stroke proved, Task 10 fix round 1).
 - **Hint.** A `gears-available`-style hint, `threads-available`, fires on a `Loft` or `Sketch.path` in a file that names a thread designation ("M10", "Tr10").
 
 ## 5. Error codes

@@ -6,7 +6,7 @@ import math
 
 import pytest
 
-from aicad import Angle, Assembly, Length, build, deg, mm
+from aicad import Angle, Assembly, Datum, Extrude, Length, Part, Sketch, build, deg, joint, mm
 from aicad.checks import RigidSweep, Spin
 from aicad.kernel.measure import sweep_samples
 from aicad.kits import mech
@@ -133,7 +133,8 @@ class BackRack(RackDrive):
 def test_a_negative_over_sweeps_the_other_way():
     [check] = [c for c in build(BackRack()).checks if c.name == "turns(pinion, rack)"]
     assert check.status == "pass", check.message
-    assert "pinion +0deg (rack +0mm) to pinion -12deg (rack -3.77mm)" in check.message
+    # G2a Task 10 fix round 1: a given over is sampled at its end too (6 samples to -15deg)
+    assert "6 steps, pinion +0deg (rack +0mm) to pinion -15deg (rack -4.712mm)" in check.message
 
 
 PINION0 = mech.GearSpec(24, 1.5 * mm, backlash=0 * mm)
@@ -299,7 +300,8 @@ def test_the_probes_train_turns_over_its_150mm_stroke():
     assert checks["meshes(pinion, rack)"].status == "pass", checks["meshes(pinion, rack)"].message
     check = checks["turns(worm, wheel, pinion, rack)"]
     assert check.status == "pass", check.message
-    assert "25 steps, worm +0deg (rack +0mm) to worm +13751deg (rack -144mm)" in check.message  # 24 x 14324deg / 25
+    # G2a Task 10 fix round 1: a given over is sampled at its end too, 26 samples to the stroke's far end
+    assert "26 steps, worm +0deg (rack +0mm) to worm +14323.9deg (rack -150mm)" in check.message
 
 
 def test_a_stroke_longer_than_its_rack_fails_where_it_runs_off():
@@ -364,3 +366,128 @@ def test_turns_of_a_planetary_needs_its_gears():
         mech.turns(s, gb)
     assert getattr(exc.value, "code", None) == "bad-check-args"
     assert "give sun=, planets= and ring=" in exc.value.message
+
+
+# --- G2a Task 10 fix round 1: a given over samples its end; parts carried by a member -----------------------------
+
+
+def test_a_given_over_is_sampled_at_both_ends():
+    s = build(Spur()).built.part
+    sweep = mech.turns(s.a, s.b, SPUR, over=9 * deg, steps=3)
+    assert [label for label, _ in sweep.steps] == ["a +0deg", "a +3deg", "a +6deg", "a +9deg"]
+    period = mech.turns(s.a, s.b, SPUR, steps=3)  # one period repeats: its end is its start, not sampled twice
+    assert [label for label, _ in period.steps] == ["a +0deg", "a +6deg", "a +12deg"]
+    t = _slide().train()
+    sl = t.links[-1].b.owner
+    stroke = mech.turns(sl, t, over=t.input_for(sl.rack, 20 * mm), steps=4)
+    assert len(stroke.steps) == 5 and stroke.steps[-1][0].endswith("(rack +20mm)"), stroke.steps[-1][0]
+
+
+class Carriage(Part):
+    """A block under the rack, on its back port: x 0 to 60mm along the rack, 12mm below it."""
+
+    def build(self):
+        self.body = Extrude(Sketch.rect(60 * mm, 12 * mm).at(30 * mm, -6 * mm), 8 * mm)
+        self.top = Datum.frame(normal="+y")
+        self.port("mount", self.top)
+
+
+class Stop(Part):
+    """A fixed block in the carriage's path."""
+
+    def build(self):
+        self.body = Extrude(Sketch.rect(10 * mm, 12 * mm), 8 * mm)
+
+
+class Carried(Slide):
+    """The slide with a carriage on the rack's back (carried) and a stop `gap` past the carriage's far end, the
+    stroke `stroke` of rack travel toward +x."""
+
+    gap: Length = 5 * mm
+    stroke: Length = 10 * mm
+    carry = True  # the train carries the carriage
+
+    def build(self):
+        self.worm_axis = self.drive.worm_frame()
+        self.worm = mech.Worm(self.drive, 30 * mm)
+        self.wheel = mech.WormWheel(self.drive, 8 * mm)
+        self.pinion = mech.SpurGear(PINION, 8 * mm)
+        self.rack = mech.Rack(PINION, self.rack_length, 10 * mm)
+        self.carriage = Carriage()
+        joint(self.rack.back, self.carriage.mount, offset=(10 * mm, 0 * mm, 0 * mm))
+        train = self.train()
+        poses = train.poses(train.input_at(self.rack, self.travel - self.rack_length / 2))
+        self.worm.on(self.worm_axis, turn=poses[self.worm].turn)
+        self.wheel.at(poses[self.wheel])
+        self.pinion.at(poses[self.pinion])
+        rack = poses[self.rack]
+        self.rack.at(rack)
+        self.stop = Stop().at(rack.u + 70 * mm + self.gap + 5 * mm, rack.v - 8.5 * mm - 6 * mm, rack.n)
+
+    def train(self):
+        return mech.Train([(self.drive, self.worm, self.wheel), (RACK, self.pinion, self.rack, -90 * deg)],
+                          same_shaft=[(self.wheel, self.pinion, 6 * mm)],
+                          carried=[(self.carriage, self.rack)] if self.carry else [])
+
+    def checks(self):
+        t = self.train()
+        yield mech.turns(self, t, over=t.input_for(self.rack, self.stroke), steps=4,
+                         also=[(self.carriage, self.stop)])
+
+
+class Loose(Carried):
+    """The carriage not carried: its train names no carried part."""
+
+    carry = False
+
+    def checks(self):
+        return iter(())
+
+
+def _stroke(**kw):
+    result = build(Carried(**kw))
+    return next(c for c in result.checks if c.name.startswith("turns("))
+
+
+def test_a_carried_part_moves_with_its_member():
+    """The carriage, jointed to the rack's back and carried, runs into a stop 5mm past it within a 10mm stroke, and
+    clears it within 3mm: it moves with the rack, not standing where it was placed."""
+    hit = _stroke()
+    assert hit.status == "fail" and hit.code == "gear-interference", hit.message
+    assert "carried.carriage and carried.stop touch or overlap" in hit.message
+    clear = _stroke(stroke=3 * mm)
+    assert clear.status == "pass", clear.message
+
+
+def test_also_refuses_a_pair_of_still_parts_naming_carried():
+    s = build(Loose()).built.part
+    with pytest.raises(Exception) as exc:
+        mech.turns(s, s.train(), also=[(s.carriage, s.stop)])
+    assert getattr(exc.value, "code", None) == "bad-check-args"
+    assert "neither carriage nor stop moves with the train" in exc.value.message
+    assert "carried=[(self.carriage, self.rack)]" in exc.value.message
+
+
+def test_a_train_refuses_what_it_cannot_carry():
+    s = build(Carried()).built.part
+    links = [(DRIVE, s.worm, s.wheel), (RACK, s.pinion, s.rack, -90 * deg)]
+    shafts = [(s.wheel, s.pinion, 6 * mm)]
+    for carried, words in (([(s.carriage, s.stop)], "stop is not a member of the train"),
+                           ([(s.pinion, s.rack)], "pinion is a member of the train already"),
+                           ([(s.carriage, s.rack), (s.carriage, s.wheel)], "give it one carrier"),
+                           ([s.carriage], "a carried item is (part, member)"),
+                           (s.carriage, "a list of (part, member)")):
+        with pytest.raises(GearError) as exc:
+            mech.Train(links, same_shaft=shafts, carried=carried)
+        assert words in exc.value.message, exc.value.message
+
+
+def test_a_racks_own_checks_are_at_the_line_that_made_it():
+    result = build(Slide())
+    lines = [c for c in result.checks if c.name.startswith("rack m1.5mm")]
+    assert lines and all(c.source.endswith("test_train.py:" + str(_RACK_LINE)) for c in lines), \
+        [c.source for c in lines]
+
+
+_RACK_LINE = next(i for i, line in enumerate(open(__file__, encoding="utf-8"), 1)
+                  if "self.rack = mech.Rack(PINION, self.rack_length, 10 * mm)" in line)

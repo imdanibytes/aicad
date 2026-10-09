@@ -29,7 +29,7 @@ guide" is the M2c fdm-enclosures guide, whose rules these replace.
 | gear backlash | 0.1 to 0.2mm per gear, 0.2 to 0.4mm per mesh | https://www.sovol3d.com/blogs/news/3d-printing-gears-that-actually-work-backlash-orientation-and-material-tips |
 | gear root fillet | 0.3 to 0.5 times the module | https://www.sovol3d.com/blogs/news/3d-printing-gears-that-actually-work-backlash-orientation-and-material-tips (Sovol) |
 | gear top land | at least the nozzle's width, 0.4mm, typical | aicad's rule (one extrusion width) |
-| printed thread clearance | 0.2mm a side ([fits] thread); 0.1 to 0.2mm the range | the G2a research (helical_and_threads.md §5, §7: the measured window); BOSL2's $slop |
+| printed thread clearance | 0.2mm a side ([fits] thread); 0.1 to 0.2mm the range; threads_mate's floor allows at most M6 0.20mm, M8 0.25mm, M10 0.30mm | the G2a research (helical_and_threads.md §5, §7: the measured window); BOSL2's $slop; the floor, a quarter of the depth engaged, is aicad's rule (threads_mate), typical |
 | smallest printed thread | M5 (M6 and up reliable; at 0.2mm a side M8 and up keep more of the thread engaged) | https://www.hubs.com/knowledge-base/how-assemble-3d-printed-parts-threaded-fasteners/ ; https://jlc3dp.com/help/article/3D-Printing-Design-Guideline |
 | helical gear's helix angle | up to 30deg, 45deg as a herringbone, typical | aicad's rule (the G2a research: JLC3DP's 25deg and 20 to 30deg are blog claims) |
 | worm lead angle | 3deg or more printed axis-vertical, typical | aicad's rule (G2a) |

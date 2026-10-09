@@ -5,7 +5,7 @@ import math
 
 import pytest
 
-from aicad import Assembly, build, deg, mm, no_interference
+from aicad import Assembly, Extrude, Part, Sketch, build, deg, joint, mm, no_interference
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import is_valid, solids_of, volume
 from aicad.kits import mech
@@ -47,10 +47,13 @@ def test_a_rack_spec_must_match_its_pinion():
     with pytest.raises(GearError) as exc:
         mech.Mesh(PINION, mech.RackSpec(2 * mm))
     assert "different modules" in exc.value.message
-    helical = mech.GearSpec(24, 1.5 * mm, helix_angle=20 * deg)
+    helical = mech.GearSpec(24, 1.5 * mm, helix_angle=20 * deg)  # right-hand: its rack is left-hand (fix round 1)
     with pytest.raises(GearError) as exc:
-        mech.Mesh(helical, mech.RackSpec(1.5 * mm, helix_angle=20 * deg, hand="left"))
-    assert "the rack is for a left-hand pinion: give it hand='right', or RackSpec.of(pinion)" in exc.value.message
+        mech.Mesh(helical, mech.RackSpec(1.5 * mm, helix_angle=20 * deg, hand="right"))
+    assert "the rack is for a left-hand pinion" in exc.value.message
+    assert "give it hand='left', or RackSpec.of(pinion)" in exc.value.message
+    assert mech.RackSpec.of(helical).hand == "left" and mech.RackSpec.of(PINION).hand == "right"
+    assert mech.Mesh(helical, mech.RackSpec(1.5 * mm, helix_angle=20 * deg, hand="left")).rack
     with pytest.raises(GearError) as exc:
         mech.Mesh(RACK, PINION)
     assert "put the rack as b" in exc.value.message
@@ -174,7 +177,7 @@ def test_a_segmented_rack_meshes_across_its_joint():
     result = build(PhasedPair(PINION, 200 * mm, _contact_at(PINION, cut), segments=2))
     assert result.ok, str(result)
     assert all(c.status == "pass" for c in result.checks), [c.message for c in result.checks]
-    assert len(result.checks) == 2
+    assert len(result.checks) == 3  # meshes, no_interference and the rack's own top land
 
 
 def test_the_travel_direction_is_checked(monkeypatch):
@@ -207,3 +210,90 @@ def test_a_gear_pair_has_no_travel():
     with pytest.raises(GearError) as exc:
         mech.Mesh(PINION, PINION.with_shift(0)).travel_per_turn
     assert "is a gear pair" in exc.value.message
+
+
+
+def test_a_mesh_takes_a_rack_part():
+    rack = mech.Rack(PINION, 60 * mm, 10 * mm)
+    mesh = mech.Mesh(PINION, rack)
+    assert mesh.rack and mesh.b == RACK and mesh.travel_per_turn.value == pytest.approx(math.pi * 1.5 * 24)
+
+
+def test_the_bed_check_measures_the_pieces_as_cut():
+    """440mm in 2 pieces cuts at a space centre past the half: a 221.48mm piece, longer than a 220mm bed."""
+    with using(Profile(process="fdm")):
+        rack = mech.Rack(PINION, 440 * mm, 10 * mm, segments=2)
+        assert max(b - a for a, b in RACK.cuts(440.0, 2)) == pytest.approx(47 * math.pi * 1.5)  # 221.48mm
+        [check] = [c for c in rack.checks() if "bed" in c.label]
+        assert check.measured.value == pytest.approx(221.482, abs=1e-3)
+        assert check.note.startswith("warning: rack-longer-than-bed: its longest piece, 221.48mm, is longer than the "
+                                     "bed's 220mm: Rack(..., segments=3)")
+        [check] = [c for c in mech.Rack(PINION, 440 * mm, 10 * mm, segments=3).checks() if "bed" in c.label]
+        assert check.note is None
+
+
+def test_a_sliver_piece_or_a_bad_count_is_refused_at_the_line():
+    with pytest.raises(GearError) as exc:
+        mech.Rack(PINION, 5 * mm, 10 * mm, segments=2)
+    assert "at least one pitch" in exc.value.message and "give length >= 9.42mm, or segments <= 1" in exc.value.message
+    assert exc.value.source and "test_rack.py" in exc.value.source
+    for bad in (0, True, 1.5):
+        with pytest.raises(GearError) as exc:
+            mech.Rack(PINION, 60 * mm, 10 * mm, segments=bad)
+        assert "segments is a whole number" in exc.value.message
+
+
+def test_tooth_depths_that_cross_are_refused():
+    with pytest.raises(GearError) as exc:
+        mech.RackSpec(1.5 * mm, 25 * deg, addendum=2.0, dedendum=2.25)
+    assert "come to a point" in exc.value.message
+    with pytest.raises(GearError) as exc:
+        mech.RackSpec(1.5 * mm, 30 * deg, dedendum=1.6)
+    assert "roots overlap" in exc.value.message
+
+
+def test_the_pair_checks_tip_and_root_clearance():
+    [ok] = [c for c in MESH.pair_checks() if "tips clear" in c.label]
+    assert ok.ok and ok.measured.value == pytest.approx(0.25 * 1.5)
+    deep = mech.RackSpec(1.5 * mm, addendum=1.25, dedendum=1.5)
+    [bad] = [c for c in mech.Mesh(PINION, deep).pair_checks() if "tips clear" in c.label]
+    assert not bad.ok and "RackSpec.of(pinion)" in bad.fix
+
+
+class Carriage(Part):
+    """A block from x = 0 to 20 in its own frame: where its +x end lands shows a mirror."""
+
+    def build(self):
+        self.block = Extrude(Sketch.rect(20 * mm, 6 * mm).at(10 * mm, 0 * mm), 4 * mm)
+        self.port("mount", self.origin)
+
+
+class Carried(Assembly):
+    def __init__(self, port, flip, **params):
+        super().__init__(**params)
+        self.which, self.flip = port, flip
+
+    def build(self):
+        self.rack = mech.Rack(PINION, 60 * mm, 10 * mm)
+        self.carriage = Carriage()
+        joint(getattr(self.rack, self.which), self.carriage.mount, offset=(10 * mm, 0 * mm, 0 * mm), flip=self.flip)
+
+
+def test_the_ports_run_along_the_travel():
+    """`pitch` and `back` have u = +x, the rack's travel (mesh.travel), so a carriage jointed 10mm along u lands at
+    x = +10mm, and with flip=True its own +x runs along +x: unmirrored."""
+    built = evaluate(Carried("pitch", True))
+    carriage = built.children["carriage"]
+    assert carriage.to_world((0, 0, 0)) == pytest.approx((10.0, 0.0, 0.0), abs=1e-9)
+    assert carriage.to_world((20, 0, 0)) == pytest.approx((30.0, 0.0, 0.0), abs=1e-9)
+    assert carriage.to_world((0, 0, 1)) == pytest.approx((10.0, 1.0, 0.0), abs=1e-9)  # n +y, toward the pinion
+    built = evaluate(Carried("back", False))  # facing the back face, as a carriage bolted on
+    carriage = built.children["carriage"]
+    assert carriage.to_world((0, 0, 0)) == pytest.approx((10.0, 1.5 - 10.0, 0.0), abs=1e-9)
+    assert carriage.to_world((0, 0, 1)) == pytest.approx((10.0, 1.5 - 10.0 + 1.0, 0.0), abs=1e-9)  # into the rack
+
+
+def test_the_tree_shows_segments():
+    result = build(mech.Rack(PINION, 200 * mm, 10 * mm, segments=2))
+    assert result.tree["params"]["segments"] == 2
+    assert {p["name"] for p in result.tree["ports"]} == {"pitch", "back"}

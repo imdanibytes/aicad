@@ -339,12 +339,21 @@ class RackPiece(Part):
 
 
 class Rack(Assembly):
-    """A rack (G2a spec §3.3): `spec` a `RackSpec`, or a pinion's `GearSpec` (its teeth ignored: its module,
-    angles, hand and backlash used), `length` along +x from its origin, `height` from its back face to its tooth
-    tips, `width` along +z. Its own frame: the pitch line on +x at y = 0, teeth toward +y, a tooth space centred
-    at x = 0 (so `.at(mesh.pose_b(angle_a, at))` places it, the space facing the pinion's tooth). `segments=n`
-    prints it in n pieces (`piece_0` ...), cut at space centres so their teeth stay in phase. Port `pitch` (the
-    pitch line at x = 0, n +y). Printed lying on its side (its face width along z, as modelled)."""
+    """A rack (G2a spec §3.3): `spec` a `RackSpec`, or a pinion's `GearSpec` (`RackSpec.of` it: its module, angles
+    and backlash, the opposite hand), `length` along +x from its origin, `height` from its back face to its tooth
+    tips, `width` along +z. Its own frame: the pitch line on +x at y = 0, teeth toward +y, a tooth space centred at
+    x = 0 (so `.at(mesh.pose_b(angle_a, at))` places it, the space facing the pinion's tooth); +x is the way it
+    travels as the pinion turns counterclockwise (`mesh.travel`). `segments=n` prints it in n pieces (`piece_0`
+    ...), cut at space centres so their teeth stay in phase, each at least one pitch long.
+
+    Ports, both at x = 0 on the face z = 0, u along +x (the travel), so an offset along u is a travel:
+    `pitch`, on the pitch line (y = 0; u +x, v −z, n +y toward the pinion); `back`, the mounting face opposite the
+    teeth (y = h_a·m_n − height; u +x, v +z, n −y outward): `joint(self.rack.back, self.carriage.mount)` puts a
+    carriage on it. Printed lying on its side (its face width along z, as modelled).
+
+    Its checks: the spec's (the top land; on FDM the module), and on FDM `fits the bed`, the longest piece as cut
+    against `[fdm] build_volume`, a passing check with the warning note `rack-longer-than-bed` naming the fewest
+    segments whose pieces all fit."""
 
     spec: RackSpec = RackSpec(1.5 * mm)
     length: Length = 100 * mm
@@ -363,9 +372,6 @@ class Rack(Assembly):
             if value is not None:
                 params[name] = value
         super().__init__(**params)
-        if isinstance(segments, bool) or not isinstance(segments, int) or segments < 1:
-            raise GearError(f"segments is a whole number of pieces, at least 1, got {value_text(segments)}",
-                            source=source)
         depth = (self.spec.addendum + self.spec.dedendum) * self.spec.module.value
         if not self.height.value > depth:
             raise GearError(f"a rack's height runs from its back to its tips: {self.height} leaves no bar under its "
@@ -374,14 +380,22 @@ class Rack(Assembly):
             value = getattr(self, name)
             if not (value.value > 0 and math.isfinite(value.value)):
                 raise GearError(f"a rack's {name} must be more than 0mm, got {value}", source=source)
+        self.spec.cuts(self.length.value, segments, source=source)  # a sliver or a bad count: at the user's line
         self.segments = segments
+
+    def params(self) -> dict:
+        """The declared params and `segments` (the tree shows it; a copy, `Rack(**rack.params())`, keeps it)."""
+        return {**super().params(), "segments": self.segments}
 
     def build(self):
         for i, (x0, x1) in enumerate(self.spec.cuts(self.length.value, self.segments)):
             self.add(f"piece_{i}", RackPiece(spec=self.spec, start=x0 * mm, end=x1 * mm, height=self.height,
                                               width=self.width))
-        self.pitch_line = Datum.frame(normal="+y")
+        self.pitch_line = Datum.frame(normal="+y", turn=180 * deg)  # u +x (the travel), v -z, n +y
         self.port("pitch", self.pitch_line)
+        back = self.spec.addendum * self.spec.module - self.height
+        self.back_face = Datum.frame(at=(0 * mm, back, 0 * mm), normal="-y")  # u +x, v +z, n -y
+        self.port("back", self.back_face)
 
     def checks(self):
         yield from self.spec.checks()
@@ -389,11 +403,25 @@ class Rack(Assembly):
         if profile.process != "fdm":
             return
         bed = max(profile.build_volume[0].value, profile.build_volume[1].value)
-        longest = self.length.value / self.segments
+        longest = max(x1 - x0 for x0, x1 in self.spec.cuts(self.length.value, self.segments))
         note = None
-        if longest > bed:
-            n = math.ceil(self.length.value / bed)
-            note = (f"warning: rack-longer-than-bed: {self.length.value:g}mm is longer than the bed's {bed:g}mm: "
-                    f"Rack(..., segments={n}) prints it in {n} pieces cut at tooth spaces, their teeth in phase")
+        if longest > bed + 1e-9:
+            what = f"{longest:g}mm" if self.segments == 1 else f"its longest piece, {longest:.5g}mm,"
+            note = f"warning: rack-longer-than-bed: {what} is longer than the bed's {bed:g}mm: " + self._fit(bed)
         yield check_of(f"{self.spec.label}: fits the bed", True, measured=round(longest, 3) * mm,
                        expected=f"<= {bed:g}mm ([fdm] build_volume)", note=note)
+
+    def _fit(self, bed: float) -> str:
+        """The fewest segments whose pieces, as cut, all fit `bed` (mm), as advice."""
+        length = self.length.value
+        n = max(self.segments + 1, math.ceil(length / bed))
+        while True:
+            try:
+                pieces = self.spec.cuts(length, n)
+            except GearError:
+                return "a shorter rack, or a larger bed"
+            longest = max(x1 - x0 for x0, x1 in pieces)
+            if longest <= bed + 1e-9:
+                return (f"Rack(..., segments={n}) prints it in {n} pieces (at most {longest:.5g}mm) cut at tooth "
+                        f"spaces, their teeth in phase")
+            n += 1

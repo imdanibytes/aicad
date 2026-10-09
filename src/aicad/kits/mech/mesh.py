@@ -19,7 +19,8 @@ A helical pair (G2a): equal normal modules and helix angles, opposite
 hands; every number from the transverse equivalents (`GearSpec._t`).
 
 A rack pair (G2a): b a RackSpec or a Rack (its spec), of the pinion's
-normal module, pressure angle, helix angle and hand (`RackSpec.of`). The
+normal module, pressure angle and helix angle, the opposite hand
+(`RackSpec.of`). The
 rack's own frame: the pitch line on +x, teeth toward +y, a space centred
 at x = 0. `pose_b` turns it `at + 90deg`, its pitch line r + x·m_n from
 the pinion's centre toward `at`, its origin moved r·(angle_a − at) along
@@ -118,7 +119,7 @@ class Mesh:
 
     def _init_rack(self, a: GearSpec, rack: RackSpec, source) -> None:
         """A pinion and a rack (G2a spec §3.3): the same normal module, pressure angle and helix angle, the rack
-        made for the pinion's hand; the pinion's centre r + x·m_n from the pitch line."""
+        of the opposite hand (as an external pair); the pinion's centre r + x·m_n from the pitch line."""
         if not isinstance(a, GearSpec) or a.internal:
             raise GearError(f"a rack's pinion is an external gear's GearSpec, like mech.GearSpec(24, 1.5*mm), got "
                             f"{value_text(a)}", source=source)
@@ -129,9 +130,10 @@ class Mesh:
             raise GearError(f"{a.label} and {rack.label} have different angles (pressure {a.pressure_angle} and "
                             f"{rack.pressure_angle}, helix {a.helix_angle} and {rack.helix_angle}): "
                             f"RackSpec.of(pinion) makes its rack", source=source)
-        if a.helical and a.hand != rack.hand:
-            raise GearError(f"the rack is for a {rack.hand}-hand pinion: give it hand='{a.hand}', or "
-                            f"RackSpec.of(pinion)", source=source)
+        if a.helical and a.hand == rack.hand:  # opposite hands mesh, as an external pair's (rack.py)
+            other = "left" if a.hand == "right" else "right"
+            raise GearError(f"the rack is for a {other}-hand pinion: a {a.hand}-hand pinion meshes with a {other}-hand "
+                            f"rack: give it hand='{other}', or RackSpec.of(pinion)", source=source)
         if a.herringbone:
             raise GearError(f"{a.label}: a herringbone rack is not supported yet: give the pinion herringbone=False "
                             f"(a helical rack meshes with a helical pinion)", source=source)
@@ -467,12 +469,13 @@ class Mesh:
 
     def _rack_checks(self, label: str):
         """A rack pair's analytic checks: the same module, the pinion's involute reaching the rack tip's contact
-        (fix: a smaller root fillet, or more shift on the pinion), the contact ratio (at least 1.2, a note under
-        1.3)."""
+        (fix: a smaller root fillet, or more shift on the pinion), each tip clear of the other's root, the contact
+        ratio (at least 1.2, a note under 1.3)."""
         a = self.a
         yield check_of(f"{label}: same module and pressure angle", True, measured=f"m{a.module}, {a.pressure_angle}",
                        expected="one module and one pressure angle")
         yield self._rack_flank_check(label)
+        yield self._rack_clearance_check(label)
         eps = self.contact_ratio
         note = None
         if CONTACT_MIN <= eps < CONTACT_TYPICAL:
@@ -481,6 +484,24 @@ class Mesh:
         yield check_of(f"{label}: contact ratio at least {CONTACT_MIN}", eps >= CONTACT_MIN, measured=round(eps, 3),
                        expected=f">= {CONTACT_MIN} ({CONTACT_TYPICAL} typical for smooth running)",
                        fix="more teeth on the pinion at a smaller module", note=note)
+
+    def _rack_clearance_check(self, label: str):
+        """Each tip clear of the other's root: the rack's tip line outside the pinion's root circle by (h_f,pinion −
+        h_a,rack)·m_n, the pinion's tip inside the rack's root line by (h_f,rack − h_a,pinion)·m_n (the shift moves
+        both together)."""
+        a, b = self.a, self.b
+        m = a.module.value
+        pinion_root = (a.dedendum - b.addendum) * m
+        rack_root = (b.dedendum - a.addendum) * m
+        least = min(pinion_root, rack_root)
+        ok = least > _TOL
+        fix = None
+        if not ok:
+            fix = (f"RackSpec.of(pinion) (its addendum {a.addendum:g} and dedendum {a.dedendum:g}): a rack's addendum "
+                   f"below the pinion's dedendum and its dedendum above the pinion's addendum")
+        return check_of(f"{label}: tips clear the roots", ok, measured=round(least, 4) * mm,
+                        expected=f"> 0mm (the rack's tip to {a.label}'s root {pinion_root:.4g}mm, {a.label}'s tip to "
+                                 f"the rack's root {rack_root:.4g}mm; 0.25·m standard)", fix=fix)
 
     def _rack_flank_check(self, label: str):
         a, b = self.a, self.b

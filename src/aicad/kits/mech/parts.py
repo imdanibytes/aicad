@@ -103,6 +103,15 @@ def _bore_sketch(bore: "Quantity | Sketch", face, turned: float = 0.0) -> Sketch
     return bore.on(face, offset=((c * u + s * v) * mm, (c * v - s * u) * mm), turn=(placed.turn - turned) * deg)
 
 
+def _bore_check(part: Part, bore: "Quantity | Sketch", root_d: Quantity):
+    """`bore inside the root`: the bore's largest radius plus the profile's `min_wall` at most the root radius."""
+    wall = active_profile().min_wall
+    radius, root = _largest_radius(bore), root_d.value / 2
+    return Check(radius + wall.value <= root + 1e-9, radius * mm,
+                 f"<= {root - wall.value:.3f}mm (the root radius {root:.3f}mm less min_wall {wall})",
+                 name="bore inside the root", source=part._call_source, fix=BORE_FIX)
+
+
 class SpurGear(Part):
     """An external spur gear (G1 spec §2.5): an Extrude of `gear_sketch(spec)`,
     `width` along +z from its origin, a tooth on +x; an optional bore, a
@@ -176,14 +185,8 @@ class SpurGear(Part):
         self.port("axis", self.origin)
 
     def checks(self):
-        if self.bore is None:
-            return
-        wall = active_profile().min_wall
-        bore = _largest_radius(self.bore)
-        root = self.spec.root_d.value / 2
-        yield Check(bore + wall.value <= root + 1e-9, bore * mm,
-                    f"<= {root - wall.value:.3f}mm (the root radius {root:.3f}mm less min_wall {wall})",
-                    name="bore inside the root", source=self._call_source, fix=BORE_FIX)
+        if self.bore is not None:
+            yield _bore_check(self, self.bore, self.spec.root_d)
 
 
 class RingGear(Part):
@@ -238,15 +241,6 @@ class RingGear(Part):
         rim = (self._rim().value - self.spec.root_d.value) / 2
         yield Check(rim >= wall.value - 1e-9, rim * mm, f">= {wall} (min_wall)", name="rim wall",
                     source=self._call_source, fix=RIM_FIX)
-
-
-def _bore_check(part: Part, bore: "Quantity | Sketch", root_d: Quantity):
-    """`bore inside the root`: the bore's largest radius plus the profile's `min_wall` at most the root radius."""
-    wall = active_profile().min_wall
-    radius, root = _largest_radius(bore), root_d.value / 2
-    return Check(radius + wall.value <= root + 1e-9, radius * mm,
-                 f"<= {root - wall.value:.3f}mm (the root radius {root:.3f}mm less min_wall {wall})",
-                 name="bore inside the root", source=part._call_source, fix=BORE_FIX)
 
 
 class Worm(Part):

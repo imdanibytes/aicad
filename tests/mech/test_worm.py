@@ -216,3 +216,40 @@ def test_the_axial_tooth_is_the_involute_helicoids_section(pair):
     else:
         assert rb < w.root_d.value / 2 - 0.05
     assert {"flank_lo", "tip", "flank_hi", "foot"} <= set(w.profile().keys)
+
+
+# --- fix round 1 ------------------------------------------------------------------------------------------------
+
+
+def test_the_project_backlash_can_point_the_thread():
+    """With no backlash given, the pointed-thread refusal reads the project's `[fits] gear_backlash`: 8 starts at
+    45deg keep a 0.32mm tip unthinned, 0.22mm at the default 0.1mm, none at 0.4mm."""
+    assert mech.WormPair(1.5 * mm, 8, 30, lead_angle=45 * deg)
+    with using(Profile(gear_backlash=0.4 * mm)):
+        with pytest.raises(GearError) as exc:
+            mech.WormPair(1.5 * mm, 8, 30, lead_angle=45 * deg)
+    assert "the worm's thread is pointed at its tip" in exc.value.message
+
+
+@pytest.mark.parametrize("kwargs", [dict(worm_d=float("inf") * mm), dict(worm_d=float("nan") * mm),
+                                    dict(lead_angle=float("nan") * deg)])
+def test_a_non_finite_size_is_bad_gear(kwargs):
+    with pytest.raises(GearError) as exc:
+        mech.WormPair(1.5 * mm, 1, 30, **kwargs)
+    assert "a finite" in exc.value.message, exc.value.message
+
+
+def test_on_fdm_the_wheels_normal_module_is_the_one_noted():
+    """The wheel's tooth is cut at the normal module m_x·cosγ: m_x 1.0 at 25deg is 0.906mm, under the FDM floor;
+    one module check, its note naming the wheel's normal module."""
+    with using(Profile(process="fdm")):
+        [module] = [c for c in mech.WormPair(1.0 * mm, 4, 40, lead_angle=25 * deg).checks()
+                    if c.label.endswith("module at least 1mm")]
+        [fine] = [c for c in PAIR.checks() if c.label.endswith("module at least 1mm")]
+    assert module.ok and module.note.startswith("warning: module") and "0.906" in module.note
+    assert fine.ok and fine.note is None
+
+
+def test_the_base_diameter():
+    g, a = math.radians(PAIR.lead_angle.value), math.radians(20)
+    assert PAIR.worm.base_d.value == pytest.approx(14 * math.cos(math.atan(math.tan(a) / math.sin(g))), rel=1e-12)

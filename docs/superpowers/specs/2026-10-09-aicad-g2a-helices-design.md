@@ -134,7 +134,7 @@ pair.pose_wheel(worm_angle)              # the wheel's Pose for a worm turn (axe
   - The help says it is never guaranteed.
 - **The wheel is non-throated.** It is a helical gear, so it has point contact (the research's practical choice). The help says so, and that a throated wheel is later.
 - **Parts:**
-  - `mech.Worm(pair, length, bore=None)` is a core plus a `HelicalSweep` of the worm's axial tooth: a trapezoid at the pressure angle, addendum 1·mx, dedendum 1.25·mx, thinned by backlash.
+  - `mech.Worm(pair, length, bore=None)` is a core plus a `HelicalSweep` of the worm's axial tooth: the axial section of an involute helicoid (a ZI worm, the worm as a helical gear of z1 teeth and helix angle 90° − γ), at the axial pressure angle at the pitch radius, addendum 1·mx, dedendum 1.25·mx, thinned by backlash. A ZI worm is the exact conjugate of the involute helical wheel; a straight-sided (ZA) trapezoid measured short of the flank gap by 3.5µm at 6° and 60µm at 25° (G2a Task 7).
   - `mech.WormWheel(pair, width, bore=None)` is a twisted `SpurGear` of `pair.wheel`.
 - **FDM:** module ≥ 1.0 (G1's rule). A lead angle under 3° warns that the worm's thread overhangs a lot when printed with its axis vertical.
 

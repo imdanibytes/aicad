@@ -75,20 +75,18 @@ def meridian(frame: Frame) -> Frame:
     return Frame(frame.origin, frame.u, frame.n, _cross(frame.u, frame.n))
 
 
+def _centroid(sf: SketchFace, frame: Frame) -> tuple[float, float, float]:
+    """The profile's area (mm²) and its centroid's radius and height (mm: its u and v in the half-plane)."""
+    props = GProp_GProps()
+    BRepGProp.SurfaceProperties_s(sf.face, props)
+    c = props.CentreOfMass()
+    d = tuple(p - o for p, o in zip((c.X(), c.Y(), c.Z()), frame.origin))
+    return props.Mass(), sum(x * u for x, u in zip(d, frame.u)), sum(x * n for x, n in zip(d, frame.n))
+
+
 def profile_area(sf: SketchFace, frame: Frame) -> tuple[float, float]:
     """The profile's area (mm²) and its centroid's radius (mm: its u in the half-plane)."""
-    props = GProp_GProps()
-    BRepGProp.SurfaceProperties_s(sf.face, props)
-    c = props.CentreOfMass()
-    return props.Mass(), sum((p - o) * u for p, o, u in zip((c.X(), c.Y(), c.Z()), frame.origin, frame.u))
-
-
-def _profile_height(sf: SketchFace, frame: Frame) -> float:
-    """The profile's centroid along the axis (mm: its v in the half-plane, from the frame's origin)."""
-    props = GProp_GProps()
-    BRepGProp.SurfaceProperties_s(sf.face, props)
-    c = props.CentreOfMass()
-    return sum((p - o) * n for p, o, n in zip((c.X(), c.Y(), c.Z()), frame.origin, frame.n))
+    return _centroid(sf, frame)[:2]
 
 
 def pappus(area: float, r_c: float, pitch: float, s0: float, s1: float, starts: int = 1) -> float:
@@ -169,13 +167,13 @@ def swept_tool(feature, sf: SketchFace, frame: Frame, pitch: float, right: bool,
     role names given (a `Thread`'s caps are `flank` too, a tapped hole's every face `wall`), with `index` (a hole
     pattern's instance, G2a Task 4). A last piece shorter than `FOLD` of a turn is folded into the one before it.
 
-    Each spine is the helix through the profile's centroid, lifted by its height along the axis (OCCT-044:
-    `MakePipeShell` sweeps a lone profile from the spine point nearest it, so a profile drawn a turn or more up the
-    axis from a spine at its frame's origin, as a worm's thread centred on its mid-length, swept from the wrong
-    turn: the per-turn pieces then failed to sew). The screw motion is the same, so the solid is too."""
+    Each spine is the helix through the profile's centroid, lifted by its height along the axis (`_centroid`;
+    OCCT-044: `MakePipeShell` sweeps a lone profile from the spine point nearest it, so a profile drawn a turn or
+    more up the axis from a spine at its frame's origin, as a worm's thread centred on its mid-length, swept from
+    the wrong turn: the per-turn pieces then failed to sew). The screw motion is the same, so the solid is too."""
     hand = 1.0 if right else -1.0
-    _, r_c = profile_area(sf, frame)
-    lifted = tuple(o + _profile_height(sf, frame) * n for o, n in zip(frame.origin, frame.n))
+    _, r_c, height = _centroid(sf, frame)
+    lifted = tuple(o + height * n for o, n in zip(frame.origin, frame.n))
     cuts = [s0]
     while per_turn and cuts[-1] + pitch < s1 - FOLD * pitch:
         cuts.append(cuts[-1] + pitch)

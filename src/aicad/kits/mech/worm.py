@@ -125,7 +125,8 @@ class WormSpec:
     def base_d(self) -> Quantity:
         """The involute helicoid's base diameter, d1·cos α_t1, α_t1 = atan(tan α / sinγ) (the worm as a helical
         gear of `starts` teeth)."""
-        return 2 * self._flanks(0.0)[2] * mm
+        g, a = math.radians(self.lead_angle.value), math.radians(self.pressure_angle.value)
+        return self.pitch_d * math.cos(math.atan(math.tan(a) / math.sin(g)))
 
     def _flanks(self, v: float) -> tuple[list, list, float]:
         return _flanks(self.module.value, self.pitch_d.value / 2, self.lead.value,
@@ -214,11 +215,16 @@ class WormPair:
                             source=source)
         if lead_angle is not None:
             require(lead_angle, "angle", "WormPair lead_angle", source)
+            if not math.isfinite(lead_angle.value):
+                raise GearError(f"lead_angle must be a finite angle, like 6*deg, got {lead_angle}", source=source)
             if not 0 < lead_angle.value <= MAX_LEAD:
                 raise GearError(f"lead_angle must be more than 0deg and at most {MAX_LEAD:g}deg, got {lead_angle}",
                                 source=source)
             worm_d = starts * module / math.tan(math.radians(lead_angle.value))
         require(worm_d, "length", "WormPair worm_d", source)
+        if not math.isfinite(worm_d.value):
+            raise GearError(f"worm_d must be a finite length, the worm's pitch diameter like 14*mm, got {worm_d}",
+                            source=source)
         root = worm_d.value - 2.5 * module.value
         if not root > 0:
             raise GearError(f"the worm's root diameter would be {root:.3g}mm (worm_d {worm_d} less 2.5 x the module): "
@@ -244,10 +250,9 @@ class WormPair:
                             ("worm_d", worm_d), ("pressure_angle", pressure_angle), ("hand", hand),
                             ("given_backlash", backlash)):
             object.__setattr__(self, name, value)
-        # pointed on its geometry alone: the backlash given, else none (the project's is read when used, as
-        # GearSpec's: a module-level pair is made before any project is in force)
+        # pointed after the backlash in force: the given one, else the project's `[fits] gear_backlash` (read now)
         w = self.worm
-        thin = w.axial_pitch.value / 2 - (backlash.value if backlash is not None else 0.0)
+        thin = w.axial_thickness.value
         lower, upper, _ = _flanks(module.value, worm_d.value / 2, w.lead.value, math.radians(w.lead_angle.value),
                                   math.radians(pressure_angle.value), thin, 0.0)
         if upper[-1][1] - lower[-1][1] <= 0:
@@ -337,18 +342,26 @@ class WormPair:
                            normal=(-math.sin(theta), math.cos(theta), 0.0))
 
     def checks(self, name: str | None = None):
-        """The wheel's own checks (its module check left to the pair's: the axial module is the pair's module),
-        then on FDM the module (at least 1mm) and the lead angle (a note under 3deg): passing checks with a
-        warning note, as G1's."""
+        """The wheel's own checks, then on FDM the module (at least 1mm) and the lead angle (a note under 3deg):
+        passing checks with a warning note, as G1's. The pair's module check stands for the wheel's own (one
+        check): it reads the smaller of the worm's axial module and the wheel's normal module, m_x·cosγ, the one
+        its teeth are cut at."""
         label = name or self.label
-        yield from (c for c in self.wheel.checks() if not c.label.endswith("module at least 1mm"))
+        wheel = self.wheel
+        own = f"{wheel.label}: module at least 1mm"  # GearSpec.checks' name for it, replaced by the pair's below
+        yield from (c for c in wheel.checks() if c.label != own)
         if active_profile().process != "fdm":
             return
         note = None
-        if self.module.value < FDM_MODULE:
+        if wheel.module.value < self.module.value and wheel.module.value < FDM_MODULE:
+            note = (f"warning: module {round(wheel.module.value, 3):g}mm (the wheel's normal module, m_x·cosγ) is "
+                    f"under 1mm, the FDM floor for a well-calibrated printer (Sovol); 1.5 to 2mm suits a 0.4mm "
+                    f"nozzle")
+        elif self.module.value < FDM_MODULE:
             note = (f"warning: module {self.module} is under 1mm, the FDM floor for a well-calibrated printer "
                     f"(Sovol); 1.5 to 2mm suits a 0.4mm nozzle")
-        yield check_of(f"{label}: module at least 1mm", True, measured=self.module, expected=">= 1mm", note=note)
+        smaller = min(self.module.value, wheel.module.value) * mm
+        yield check_of(f"{label}: module at least 1mm", True, measured=smaller, expected=">= 1mm", note=note)
         g = self.lead_angle.value
         note = None
         if g < FDM_LEAD:

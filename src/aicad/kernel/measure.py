@@ -50,11 +50,12 @@ in the checking part's frame (`CheckResult.local_location`) for the text form.
 All lengths are in mm; `location` and `marks` are world points, and the points a message names are in the checking
 part's frame."""
 import dataclasses
+import functools
 import math
 import re
 from collections.abc import Callable
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Surface
@@ -87,7 +88,7 @@ from aicad.errors import AicadError, _text
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.history import shapes_of
 from aicad.kernel.faces import (FaceKey, centroid, edges_of, faces_of, is_planar, plane_normal, solids_of,
-                                vertices_of, volume_props)
+                                vertices_of, volume, volume_props)
 from aicad.kernel.lint import OVERHANG_MARGIN, _face_sources, _is_clip_face, _tight_bounds, overhangs, thin_walls
 from aicad.process import print_direction_of
 from aicad.profile import Profile
@@ -1336,6 +1337,8 @@ class Sample:
     location: tuple
     slack: bool = False
     limit: float | None = None
+    # a touch's second reading, made only when the sweep would fail on it (`_second_reading`, G2a final fixes P3)
+    recheck: Callable | None = field(default=None, compare=False, repr=False)
 
     @property
     def apart(self) -> bool:
@@ -1435,8 +1438,37 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None) ->
                 value = 0.0 if value <= _EPS else value
                 slack = value <= decl.clear.value and _parted_by_slack(ux, uy, tx, ty, decl.slack.value,
                                                                        decl.clear.value, axis, along)
-                out.append(Sample(label, x.part.path, y.part.path, value, _midpoint(pairs), slack, limit))
+                recheck = (functools.partial(_second_reading, ux, uy, tx, ty, decl.clear.value)
+                           if value <= decl.clear.value and not slack else None)
+                out.append(Sample(label, x.part.path, y.part.path, value, _midpoint(pairs), slack, limit, recheck))
     return out
+
+
+def _second_reading(ux: _Unit, uy: _Unit, tx: gp_Trsf | None, ty: gp_Trsf | None, clear: float) -> float | None:
+    """A second, independent reading of a pair the sweep read as touching (G2a final fixes P3, OCCT-045): the
+    whole moved solids' distance by a fresh, single-threaded `BRepExtrema_DistShapeShape` (not the sweep's faces
+    near each other, nor its point classifier), and where one's box holds the other's (one may lie inside the
+    other, which a distance between faces does not see) their `Common`'s volume. None when OCCT cannot say (the
+    first reading then stands)."""
+    sx, sy = (u.shape if t is None else u.shape.Moved(TopLoc_Location(t)) for u, t in ((ux, tx), (uy, ty)))
+    try:
+        dist = BRepExtrema_DistShapeShape(sx, sy)
+        if not dist.IsDone():
+            return None
+        value = dist.Value()
+        if value <= clear:
+            return value
+        bx, by = ux.box_at(tx), uy.box_at(ty)
+        if any(not outer.IsOut(inner.CornerMin()) and not outer.IsOut(inner.CornerMax())
+               for outer, inner in ((bx, by), (by, bx))):
+            common = BRepAlgoAPI_Common(sx, sy)
+            if not common.IsDone():
+                return None
+            if volume(common.Shape()) > _EPS:
+                return 0.0
+        return value
+    except Exception:  # builtin-ok: OCCT could not say; the first reading stands
+        return None
 
 
 def _step_moves(node: Built, decl: RigidSweep, motions) -> dict:
@@ -1471,18 +1503,37 @@ def _rigid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
         expected += f", or touching within a {decl.slack} shift"
     if any(e is not None for e in decl.engaged):
         expected += ", each meshing pair within its engaged bound"
-    bad = next((s for s in samples if (s.distance <= decl.clear.value and not s.slack) or s.apart), None)
+    bad, disputed = None, {}
+    for s in samples:
+        if s.apart:
+            bad = s
+            break
+        if s.distance <= decl.clear.value and not s.slack:
+            second = s.recheck() if s.recheck is not None else None
+            if second is not None and second > decl.clear.value:
+                disputed[id(s)] = (s, second)  # the first reading was the kernel's error (OCCT-045)
+                continue
+            bad = s
+            break
+    said = ""
+    if disputed:
+        first, second = next(iter(disputed.values()))
+        more = f" (and at {len(disputed) - 1} more samples)" if len(disputed) > 1 else ""
+        said = (f"; at {first.label} the sweep read {first.a} and {first.b} touching{more}, but the whole solids "
+                f"measure {second * mm} apart: OpenCascade's error in the first reading (OCCT-045), taken as apart")
     if bad is not None and bad.apart:
         return _result(node, decl, FAIL, f"at {bad.label}, {bad.a} and {bad.b} are {bad.distance * mm} apart, more "
                        f"than the {bad.limit * mm} a meshing pair may be (its flank gap + 0.25 x module): "
-                       f"{decl.apart_fix}", bad.distance * mm, expected, code=decl.apart_code, location=bad.location)
+                       f"{decl.apart_fix}{said}", bad.distance * mm, expected, code=decl.apart_code,
+                       location=bad.location)
     if bad is not None:
-        return _result(node, decl, FAIL, f"at {bad.label}, {bad.a} and {bad.b} touch or overlap: {decl.fix}",
+        return _result(node, decl, FAIL, f"at {bad.label}, {bad.a} and {bad.b} touch or overlap: {decl.fix}{said}",
                        bad.distance * mm, expected, code=decl.code, location=bad.location)
     if not samples:  # every pair skipped: farther apart than the margin throughout
         return _result(node, decl, PASS, f"clear at {len(decl.steps)} steps: all {len(skipped)} pairs stay more than "
                        f"{SWEEP_MARGIN:g}mm apart (their moved boxes), so none was measured", None, expected)
-    near = min(samples, key=lambda s: s.distance)
+    near = min(samples, key=lambda s: disputed[id(s)][1] if id(s) in disputed else s.distance)
+    near_d = disputed[id(near)][1] if id(near) in disputed else near.distance
     span = f"{len(decl.steps)} steps, {decl.steps[0][0]} to {decl.steps[-1][0]}"
     far = (f"; {len(skipped)} of {len({(s.a, s.b) for s in samples}) + len(skipped)} pairs skipped, their moved "
            f"boxes more than {SWEEP_MARGIN:g}mm apart at every step" if skipped else "")
@@ -1492,8 +1543,9 @@ def _rigid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
                    f"touch, each parted by a {decl.slack} shift (the solids' own error), first {near.a} and "
                    f"{near.b} at {near.label}")
     else:
-        message = f"clear at {span}; closest {near.a} and {near.b}, {near.distance * mm} at {near.label}"
-    return _result(node, decl, PASS, message + far, near.distance * mm, expected, location=near.location)
+        message = f"clear at {span}; closest {near.a} and {near.b}, {near_d * mm} at {near.label}"
+    return _result(node, decl, PASS, message + far + said, near_d * mm, expected,
+                   location=None if id(near) in disputed else near.location)
 
 
 # --- check ----------------------------------------------------------------------------------

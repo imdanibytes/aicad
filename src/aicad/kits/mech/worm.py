@@ -310,6 +310,34 @@ class WormPair:
                         self.given_backlash, helix_angle=g, hand=self.hand)
 
     @property
+    def worm_tip_d(self) -> Quantity:
+        """The worm's tip diameter, d1 + 2·m_x: its thread's outside."""
+        return self.worm.tip_d
+
+    @property
+    def wheel_tip_d(self) -> Quantity:
+        """The wheel's tip diameter: its teeth's outside (the rim a motor's flange must clear)."""
+        return self.wheel.tip_d
+
+    def envelope(self, worm_length, wheel_width) -> dict:
+        """The worm's and the wheel's bounding extents in the worm frame (`worm_frame()`: u toward the wheel, v
+        along the wheel's axis, n along the worm's, the origin on the worm's axis at the wheel's mid-plane), a worm
+        `worm_length` long centred on its origin and a wheel `wheel_width` wide: `{"worm": {"u": (lo, hi), "v":
+        ..., "n": ...}, "wheel": {...}}` in mm Quantities. The wheel's tip radius along n is how far its rim reaches
+        along the worm's axis: a motor's flange on the worm's axis clears it past n = ±wheel_tip_d/2 (G2a final
+        fixes P5)."""
+        source = caller_source()
+        length = require(worm_length, "length", "WormPair.envelope worm_length", source).value
+        width = require(wheel_width, "length", "WormPair.envelope wheel_width", source).value
+        r1, r2, a = self.worm_tip_d.value / 2, self.wheel_tip_d.value / 2, self.centre_distance.value
+
+        def span(lo, hi):
+            return (lo * mm, hi * mm)
+
+        return {"worm": {"u": span(-r1, r1), "v": span(-r1, r1), "n": span(-length / 2, length / 2)},
+                "wheel": {"u": span(a - r2, a + r2), "v": span(-width / 2, width / 2), "n": span(-r2, r2)}}
+
+    @property
     def flank_gap(self) -> Quantity:
         """(b_worm + b_wheel)/2 · cos α_t · cos β_b, as a helical pair's: the mid-plane is a rack (the worm's axial
         section) against the wheel's transverse section."""
@@ -333,7 +361,8 @@ class WormPair:
         """The worm's frame, a `Datum.frame` to assign in the assembly's build (`self.worm_axis =
         pair.worm_frame()`) and place the worm on (`mech.Worm(pair, length).on(self.worm_axis, turn=...)`): its
         origin `centre_distance` from the wheel's axis in direction `at`, at height n (the wheel's mid-plane); its
-        n along the worm's axis (direction at + 90deg); its u toward the wheel."""
+        n along the worm's axis (direction at + 90deg); its u toward the wheel; its v +z, along the wheel's axis
+        (at 0deg: origin (centre_distance, 0, 0), u -x, v +z, n +y)."""
         source = caller_source()
         theta = math.radians(require(at, "angle", "WormPair.worm_frame at", source).value)
         lift = require(n, "length", "WormPair.worm_frame n", source)

@@ -96,6 +96,9 @@ _LINES = (
     "  self.wheel = mech.WormWheel(DRIVE, 8*mm).at(DRIVE.pose_wheel(a))   its origin at its mid-plane: a helical "
     "gear of the worm's lead angle and hand",
     "  the wheel is not throated: point contact, what printed worm drives use (a throated wheel is later); grease it",
+    "  its envelope: DRIVE.worm_tip_d 17mm, DRIVE.wheel_tip_d 47.98mm; DRIVE.envelope(worm_length=30*mm, "
+    "wheel_width=8*mm)[\"wheel\"][\"n\"]: each member's (lo, hi) along u, v and n of the worm frame; the wheel's "
+    "rim reaches ±wheel_tip_d/2 along the worm's axis, so a motor flange on that axis sits beyond it",
     "  printing: a worm on its end overhangs at its flanks: allow potential-overhang on it with that reason; a lead "
     "angle under 3deg notes it (print the worm lying down, or more starts)",
     "",
@@ -115,6 +118,17 @@ _LINES = (
     "face at mid-width, each on the piece that holds it (a spec, so hole.insert(...) works too, or a diameter); as "
     "deep as the bar under the roots allows less min_wall ((hole, xs, depth) sets it); deeper, off the end or across "
     "a joint is refused",
+    "",
+    "Frames: where each port and pose puts things (a frame: origin; u, v, n)",
+    "  DRIVE.worm_frame() (at=0deg): origin (centre_distance, 0, 0) at the wheel's mid-plane; u -x (toward the "
+    "wheel), v +z (the wheel's axis), n +y (the worm's axis); at= turns it about the wheel's axis",
+    "  self.rack.pitch: origin at the rack's x = 0 on its pitch line, z = 0; u +x (its travel), v -z, n +y (toward "
+    "the pinion); self.rack.back: origin (0, h_a·m - height, 0) (the back face, at -8.5mm for 10mm at m1.5), u +x, "
+    "v +z, n -y (outward); both in the rack's frame as placed (at=-90deg: as in the world)",
+    "  a gear's own origin is on its axis at its bottom face (a WormWheel's and a Worm's at their middle), so a "
+    "Pose's n is that face's height: self.pinion.at(Pose(0*mm, 0*mm, 6*mm, turn)) puts its bottom face at z = 6mm",
+    "  train.poses(a)[member]: a Pose(u, v, n, turn) in the assembly's frame (x, y, z of the member's own origin, "
+    "its turn about +z), for .at(pose); a worm's only .turn counts: .on(self.worm_axis, turn=poses[self.worm].turn)",
     "",
     "Trains: one input, every member's motion and pose (G2a)",
     "  train = mech.Train([(DRIVE, self.worm, self.wheel), (RACK, self.pinion, self.rack, -90*deg)], "

@@ -253,3 +253,32 @@ def test_on_fdm_the_wheels_normal_module_is_the_one_noted():
 def test_the_base_diameter():
     g, a = math.radians(PAIR.lead_angle.value), math.radians(20)
     assert PAIR.worm.base_d.value == pytest.approx(14 * math.cos(math.atan(math.tan(a) / math.sin(g))), rel=1e-12)
+
+
+# --- G2a final fixes P5: the drive's envelope and the worm frame's axes (the after-probe's stuck points 2 and 4) ----
+
+
+def test_the_tip_diameters_and_the_envelope_in_the_worm_frame():
+    assert PAIR.worm_tip_d == PAIR.worm.tip_d and PAIR.worm_tip_d.value == pytest.approx(17.0)
+    r2 = (45 + 2 * 1.5 * math.cos(math.radians(PAIR.lead_angle.value))) / 2  # the wheel's addendum is its normal module
+    assert PAIR.wheel_tip_d == PAIR.wheel.tip_d and PAIR.wheel_tip_d.value == pytest.approx(2 * r2)
+    env = PAIR.envelope(worm_length=30 * mm, wheel_width=8 * mm)
+    a = PAIR.centre_distance.value
+    assert {k: tuple(q.value for q in env["worm"][k]) for k in "uvn"} == \
+        {"u": pytest.approx((-8.5, 8.5)), "v": pytest.approx((-8.5, 8.5)), "n": pytest.approx((-15.0, 15.0))}
+    assert {k: tuple(q.value for q in env["wheel"][k]) for k in "uvn"} == \
+        {"u": pytest.approx((a - r2, a + r2)), "v": pytest.approx((-4.0, 4.0)), "n": pytest.approx((-r2, r2))}
+    built = evaluate(Drive())
+    origin = built.children["worm"].to_world((0, 0, 0))
+    axes = [tuple(b - o for b, o in zip(built.children["worm"].to_world(e), origin))
+            for e in ((1, 0, 0), (0, 1, 0), (0, 0, 1))]
+    # worm_frame(): at (centre_distance, 0, 0), u toward the wheel (-x), v +z (the wheel's axis), n +y (the worm's)
+    assert origin == pytest.approx((a, 0.0, 0.0), abs=1e-9)
+    assert axes == [pytest.approx((-1.0, 0.0, 0.0), abs=1e-9), pytest.approx((0.0, 0.0, 1.0), abs=1e-9),
+                    pytest.approx((0.0, 1.0, 0.0), abs=1e-9)]
+    for member, width in (("worm", 30.0), ("wheel", 8.0)):
+        x0, y0, z0, x1, y1, z1 = bounds(built.children[member].shape)
+        got = {"u": (a - x1, a - x0), "v": (z0, z1), "n": (y0, y1)}  # world to the worm frame, at=0deg
+        for k in "uvn":
+            lo, hi = (q.value for q in env[member][k])
+            assert lo - 1e-4 <= got[k][0] <= lo + 0.3 and hi - 0.3 <= got[k][1] <= hi + 1e-4, (member, k, got[k])

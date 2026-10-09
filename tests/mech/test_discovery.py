@@ -288,3 +288,49 @@ def test_help_gears_names_a_racks_back_holes():
     """G2a final fixes P4: Rack(..., back_holes=) is in help gears."""
     text = mech.gears_text()
     assert 'back_holes=(hole.pilot(M3, kind="forming"), [20*mm, 60*mm])' in text and "less min_wall" in text
+
+
+def test_the_frames_help_gears_states_are_the_built_ones():
+    """G2a final fixes P5: the frames and envelope lines of help gears, built and read back."""
+    from aicad import Assembly, Extrude, Part, Pose, Sketch
+    from aicad.kernel.evaluate import evaluate
+
+    text = mech.gears_text()
+    for words in ("DRIVE.worm_tip_d 17mm, DRIVE.wheel_tip_d 47.98mm", "DRIVE.envelope(worm_length=30*mm, "
+                  "wheel_width=8*mm)", "u -x (toward the wheel), v +z (the wheel's axis), n +y (the worm's axis)",
+                  "u +x (its travel), v -z, n +y (toward the pinion)",
+                  "(the back face, at -8.5mm for 10mm at m1.5), u +x, v +z, n -y",
+                  "self.pinion.at(Pose(0*mm, 0*mm, 6*mm, turn)) puts its bottom face at z = 6mm",
+                  ".on(self.worm_axis, turn=poses[self.worm].turn)"):
+        assert words in text, words
+    drive = mech.WormPair(module=1.5 * mm, starts=1, wheel_teeth=30, worm_d=14 * mm)
+    assert f"{drive.worm_tip_d.value:g}mm" == "17mm" and f"{drive.wheel_tip_d.value:.2f}mm" == "47.98mm"
+    assert drive.envelope(worm_length=30 * mm, wheel_width=8 * mm)["wheel"]["n"][1] == drive.wheel_tip_d / 2
+    pinion = mech.GearSpec(24, 1.5 * mm)
+
+    class Probe(Part):
+        def build(self):
+            self.b = Extrude(Sketch.rect(1 * mm, 1 * mm), 1 * mm)
+
+    class Frames(Assembly):
+        def build(self):
+            self.worm_axis = drive.worm_frame()
+            self.on_axis = Probe().on(self.worm_axis)
+            self.rack = mech.Rack(pinion, 60 * mm, 10 * mm)
+            self.on_pitch = Probe().on(self.rack.pitch)
+            self.on_back = Probe().on(self.rack.back)
+            self.pinion = mech.SpurGear(pinion, 8 * mm).at(Pose(0 * mm, 0 * mm, 6 * mm, 0 * deg))
+
+    built = evaluate(Frames())
+
+    def frame(name):
+        c = built.children[name]
+        o = c.to_world((0, 0, 0))
+        return o, [tuple(round(x - y, 9) + 0.0 for x, y in zip(c.to_world(e), o)) for e in ((1, 0, 0), (0, 1, 0),
+                                                                                            (0, 0, 1))]
+
+    assert frame("on_axis") == (pytest.approx((29.5, 0, 0)), [(-1, 0, 0), (0, 0, 1), (0, 1, 0)])
+    assert frame("on_pitch") == (pytest.approx((0, 0, 0)), [(1, 0, 0), (0, 0, -1), (0, 1, 0)])
+    assert frame("on_back") == (pytest.approx((0, -8.5, 0)), [(1, 0, 0), (0, 0, 1), (0, -1, 0)])
+    from aicad.kernel.faces import bounds
+    assert bounds(built.children["pinion"].shape)[2] == pytest.approx(6.0, abs=1e-6)

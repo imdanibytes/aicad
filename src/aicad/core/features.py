@@ -253,11 +253,18 @@ class Extrude(Feature):
     Faces: `start` (the sketch's face; a cut's has a face only as the
     ceiling under an overhang), `end` (the far face; a cut's floor, blind
     only), and `side` (every side face), `side[key]` the one swept by the
-    sketch edge `key` (`pocket.side["+u"]`; a circle has only `side`)."""
+    sketch edge `key` (`pocket.side["+u"]`; a circle has only `side`).
+
+    `twist` (at most 360deg, an add only, no taper) turns the section
+    uniformly about the sketch's n through its origin over `depth`,
+    right-handed for a positive twist: exact helicoid sides (a helical
+    gear's teeth); `end`'s frame is turned with it, so a sketch
+    `.on(x.end)` continues the section (a herringbone's second half)."""
 
     ROLES = ("start", "end", "side")
 
-    def __init__(self, sketch: Sketch, depth: Quantity | None = None, taper: Quantity = 0 * deg, cut: bool = False):
+    def __init__(self, sketch: Sketch, depth: Quantity | None = None, taper: Quantity = 0 * deg, cut: bool = False,
+                 twist: Quantity = 0 * deg):
         super().__init__()
         src = self._source
         if isinstance(sketch, SketchPath):
@@ -273,6 +280,16 @@ class Extrude(Feature):
                              code="bad-feature-args", source=src)
         if not isinstance(cut, bool):
             raise ModelError(f"Extrude cut= must be True or False, got {value_text(cut)}", code="bad-feature-args", source=src)
+        turned = float(require(twist, "angle", "Extrude twist", src).value)
+        if abs(turned) > 360:
+            raise ModelError(f"Extrude twist must be a twist of at most 360deg over the depth, got {turned:g}deg: a "
+                             "helical gear twists a few degrees", code="bad-feature-args", source=src)
+        if turned and angle:
+            raise ModelError("Extrude twist and taper together are not supported: give one of them",
+                             code="bad-feature-args", source=src)
+        if turned and cut:
+            raise ModelError("a twisted cut is not supported: twist an add Extrude (a helical gear's teeth), or cut a "
+                             "Loft", code="bad-feature-args", source=src)
         if depth is None and not cut:
             raise ModelError(
                 "an add Extrude needs a depth (only a cut, cut=True, goes through with depth=None)",
@@ -282,6 +299,7 @@ class Extrude(Feature):
         self.depth = None if depth is None else positive(depth, "Extrude depth", src)
         self.cut = cut
         self.taper = angle  # degrees; > 0 narrows toward `end` (a cut's floor)
+        self.twist = turned  # degrees; > 0 turns the section right-handed about n over depth
 
     @property
     def placement(self) -> Placement | None:

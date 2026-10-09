@@ -779,6 +779,7 @@ def _sketch_face(feature: "Extrude | Revolve | Loft", frame: Frame, sketch=None)
 
 def _placed_frames(
     new: TaggedShape, feature: Feature, frame: Frame, height: float, start: str, end: str, index: int | None = None,
+    turn: float = 0.0,
 ) -> TaggedShape:
     """`new` with the nominal frames of its placed ends taken from the
     placement `frame` (M2 decision, 2026-09-28; spec §5.2): `end` is the
@@ -788,9 +789,11 @@ def _placed_frames(
     feature, not the world. With no turn this is the face-frame rule's
     frame, as before. Sides keep the face-frame rule. Only a frame the op
     made is replaced: a face the op gave no frame gets none here either.
-    `index` is the pattern instance the faces belong to (None: none)."""
+    `index` is the pattern instance the faces belong to (None: none).
+    `end`'s frame is also turned `turn` degrees about n: a twisted
+    extrude's end, G2a."""
     frames = dict(new.frames)
-    ends = ((Tag(feature, end, index=index), frame.moved_along(height)),
+    ends = ((Tag(feature, end, index=index), frame.moved_along(height).turned(turn)),
             (Tag(feature, start, index=index), frame.flipped()))
     for tag, placed in ends:
         if tag in frames:
@@ -851,8 +854,9 @@ def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict, rol
             if feature.cut:
                 body = extrude_cut(body, sf, feature.depth, feature, index=index, taper=feature.taper)
                 continue
-            new = _placed_frames(extrude(feature, sf, feature.depth, index=index, taper=feature.taper), feature, frame,
-                                 feature.depth, "start", "end", index)
+            new = _placed_frames(extrude(feature, sf, feature.depth, index=index, taper=feature.taper,
+                                         twist=feature.twist), feature, frame, feature.depth, "start", "end", index,
+                                 turn=feature.twist)
             _note_tool(feature, index, new.shape)
             record_roles(roles, new, feature)
             body = new if body is None else fuse(body, new, feature)
@@ -872,8 +876,9 @@ def _apply_batch(feature: Extrude, body: TaggedShape | None, datums: dict, roles
     if feature.cut:
         return extrude_cut(body, [(_sketch_face(feature, f), i) for i, f in frames], feature.depth, feature,
                            taper=feature.taper)
-    tools = [_placed_frames(extrude(feature, _sketch_face(feature, f), feature.depth, index=i, taper=feature.taper),
-                            feature, f, feature.depth, "start", "end", i) for i, f in frames]
+    tools = [_placed_frames(extrude(feature, _sketch_face(feature, f), feature.depth, index=i, taper=feature.taper,
+                                    twist=feature.twist), feature, f, feature.depth, "start", "end", i,
+                            turn=feature.twist) for i, f in frames]
     return _fuse_batch(feature, body, tools, roles)
 
 

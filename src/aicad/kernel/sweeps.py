@@ -32,8 +32,9 @@ from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Check
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace
 from OCP.BRepCheck import BRepCheck_Analyzer
+from OCP.BRepFill import BRepFill_TypeOfContact
 from OCP.BRepLib import BRepLib
-from OCP.BRepOffsetAPI import BRepOffsetAPI_DraftAngle, BRepOffsetAPI_ThruSections
+from OCP.BRepOffsetAPI import BRepOffsetAPI_DraftAngle, BRepOffsetAPI_MakePipeShell, BRepOffsetAPI_ThruSections
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeRevol
 from OCP.BRepTools import BRepTools, BRepTools_ReShape, BRepTools_WireExplorer
 from OCP.Geom import Geom_Plane
@@ -160,6 +161,39 @@ def tapered_prism(
             if len(images) != 1:
                 raise KernelOpError(feature, f"{head}: {tag} has {len(images)} images after tapering, expected 1")
             names.name(image_of(images[0]), tag)
+        return names.tagged(shape)
+
+
+def twisted_prism(feature: Hashable, sf: SketchFace, depth: float, twist: float, *,
+                  index: int | None = None) -> TaggedShape:
+    """The sketch `sf` swept `depth` along its frame's n while turning uniformly by `twist` degrees about n
+    through the frame's origin (right-handed for a positive twist): `BRepOffsetAPI_MakePipeShell` along a straight
+    spine, its trihedron set by an auxiliary helix of lead depth·360/|twist| (`SetMode(aux, False,
+    BRepFill_NoContact)`: CurvilinearEquivalence off, so each section is the spine's plane through the helix: exact
+    and 100x faster than with it on, G2a planning). Faces from the builder's history, each named once: the swept
+    face `start` (`FirstShape`), the far face `end` (`LastShape`), `side[key]` the one face `Generated` from each
+    keyed sketch edge (a circle's: `side`)."""
+    from aicad.kernel.helix import helix_wire, straight_wire  # helix builds on this module's neighbours
+
+    head = f"extrude depth={depth:g}mm twist={twist:g}deg failed"
+    f = sf.frame
+    with _kernel_errors(feature, head):
+        op = BRepOffsetAPI_MakePipeShell(straight_wire(f.origin, f.n, depth))
+        op.SetMode(helix_wire(f.origin, f.n, f.u, 1.0, depth * 360.0 / abs(twist), 0.0, depth, right=twist > 0),
+                   False, BRepFill_TypeOfContact.BRepFill_NoContact)
+        op.Add(BRepTools.OuterWire_s(sf.face), False, False)
+        op.Build()
+        if not op.IsDone() or not op.MakeSolid():
+            raise KernelOpError(feature, f"{head}: the sweep did not close into a solid")
+        shape = _shape_or_raise(op, feature, head, build=False)
+        names = _Names(feature, head, "twisted extrude")
+        names.name(op.FirstShape(), Tag(feature, "start", index=index))
+        names.name(op.LastShape(), Tag(feature, "end", index=index))
+        for key, edge in sf.edges.items():
+            images = _faces(op.Generated(edge))
+            if len(images) != 1:
+                raise KernelOpError(feature, f"{head}: sketch edge {key!r} swept {len(images)} faces, expected 1")
+            names.name(images[0], Tag(feature, "side", key=key, index=index))
         return names.tagged(shape)
 
 

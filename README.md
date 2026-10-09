@@ -492,7 +492,7 @@ __main_part__ = Tray
 
 | feature | roles | aliases |
 |---|---|---|
-| `Extrude(sketch, depth=None, taper=0*deg, cut=False)` | `start`, `end`, `side[key]` |  |
+| `Extrude(sketch, depth=None, taper=0*deg, cut=False, twist=0*deg)` | `start`, `end`, `side[key]` |  |
 | `Box(dx, dy, dz)` | `start`, `end`, `side[+u]`, `side[-u]`, `side[+v]`, `side[-v]` | `top` = `end`, `bottom` = `start`, `front` = `side[-v]`, `back` = `side[+v]`, `left` = `side[-u]`, `right` = `side[+u]` |
 | `Cylinder(r, h)` | `start`, `end`, `side` | `top` = `end`, `bottom` = `start` |
 | `Revolve(sketch, angle=360*deg, axis="v", offset=0*mm, cut=False)` | `start`, `end`, `side[key]` |  |

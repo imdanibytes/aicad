@@ -1168,7 +1168,8 @@ class _Unit:
             marks.append(moved if trsf is None else [m.Transformed(trsf) for m in moved])
         return value, pairs, marks[0], marks[1]
 
-    def distance(self, other: "_Unit", mine: gp_Trsf | None = None, theirs: gp_Trsf | None = None, axis=None):
+    def distance(self, other: "_Unit", mine: gp_Trsf | None = None, theirs: gp_Trsf | None = None, axis=None,
+                 held: list | None = None):
         """`_solutions` of the two units, each moved (None: as placed): with
         `axis`, a prism pair moved across it on its ends' edges (`_across`:
         a gear's teeth, about 15 times faster), else between the faces near
@@ -1176,7 +1177,9 @@ class _Unit:
         (no faces touching, whatever their distance;
         `BRepExtrema_DistShapeShape` reads the gap between their faces) is
         0: one of its points (a vertex per solid; across, a point per loop of
-        its section, halfway up the shared heights) lies inside the other."""
+        its section, halfway up the shared heights) lies inside the other. A
+        reading set to 0 so (by the classifier, not the faces' distance) puts
+        True in `held` when given: OCCT-045's path, which a sweep confirms."""
         found = None if axis is None else self._across(other, mine, theirs, axis)
         if found is None:
             fx, points_x, _ = self.at(mine)
@@ -1188,6 +1191,8 @@ class _Unit:
             value, pairs, points_x, points_y = found
         if value > _EPS and (other.holds(points_x, theirs) or self.holds(points_y, mine)):
             value = 0.0
+            if held is not None:
+                held.append(True)
         return value, pairs
 
     def box_at(self, trsf: gp_Trsf | None) -> Bnd_Box:
@@ -1434,18 +1439,22 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None) ->
                     continue  # its boxes this far apart: it cannot touch at this step
                 ux, uy = _unit(units, x), _unit(units, y)
                 tx, ty = moves.get(x.part.name), moves.get(y.part.name)
-                value, pairs = ux.distance(uy, tx, ty, axis)
+                held: list = []
+                value, pairs = ux.distance(uy, tx, ty, axis, held)
                 value = 0.0 if value <= _EPS else value
                 slack = value <= decl.clear.value and _parted_by_slack(ux, uy, tx, ty, decl.slack.value,
                                                                        decl.clear.value, axis, along)
+                # only a touch the classifier made (OCCT-045's path) is read again: one the faces' distance found
+                # stands, as the divided faces measure it more finely than the whole solids would
                 recheck = (functools.partial(_second_reading, ux, uy, tx, ty, decl.clear.value)
-                           if value <= decl.clear.value and not slack else None)
+                           if held and value <= decl.clear.value and not slack else None)
                 out.append(Sample(label, x.part.path, y.part.path, value, _midpoint(pairs), slack, limit, recheck))
     return out
 
 
 def _second_reading(ux: _Unit, uy: _Unit, tx: gp_Trsf | None, ty: gp_Trsf | None, clear: float) -> float | None:
-    """A second, independent reading of a pair the sweep read as touching (G2a final fixes P3, OCCT-045): the
+    """A second, independent reading of a pair the sweep read as touching only because its classifier put a
+    vertex inside the other (`_Unit.distance`'s `held`; G2a final fixes P3, OCCT-045): the
     whole moved solids' distance by a fresh, single-threaded `BRepExtrema_DistShapeShape` (not the sweep's faces
     near each other, nor its point classifier), and where one's box holds the other's (one may lie inside the
     other, which a distance between faces does not see) their `Common`'s volume. None when OCCT cannot say (the

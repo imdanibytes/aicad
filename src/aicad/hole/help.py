@@ -58,8 +58,9 @@ _LINES = (
     "bottom, start and seat (a counterbore's floor and wall, a countersink's cone)",
     "    to go through several walls (a fork, a clevis, a housing's two bearing walls), give depth= the full span, or "
     "drill each wall's face; a hole that stops short of more material on its axis says so (info hole-stops-at-wall, "
-    "with the span and the faces it meets there); it comes out where most of its section does, so a rib or side wall "
-    "grazing the bore does not carry it on",
+    "with the span and the faces it meets there); it comes out where all of its section has (a rib under part of it "
+    "is cut, a cross bore inside it does not end it), and a side wall grazing only its edge does not carry it on "
+    "(the note says that material runs on)",
     "  Holes(3.4*mm) is today's hole: no allowance, no teardrop, no checks",
     "",
     "Checks: a spec-made Holes adds its own to its part's checks, named <feature>: <kind> (inserts: insert wall); a "

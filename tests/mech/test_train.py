@@ -588,19 +588,22 @@ def test_turns_skips_a_pair_whose_boxes_never_come_near_and_says_so():
 # --- G2a final fixes P3: a touch the sweep reads is confirmed by a second, independent reading before it fails -----
 
 
-def _glitch(monkeypatch, calls_wrong=3):
+def _glitch(monkeypatch, calls_wrong=3, by_classifier=True):
     """The sweep's distance of the carriage and the near stop reads 0 (touching) at its first sample and the two
     shifts of its slack (`calls_wrong` readings), as OpenCascade's did for the after-probe's screw and base
-    (OCCT-045); every other reading is the kernel's own."""
+    (OCCT-045): by the containment classifier (`held`), or, `by_classifier=False`, as the faces' own distance;
+    every other reading is the kernel's own."""
     from aicad.kernel import measure
 
     real, calls = measure._Unit.distance, []
 
-    def distance(self, other, mine=None, theirs=None, axis=None):
-        value, pairs = real(self, other, mine, theirs, axis)
+    def distance(self, other, mine=None, theirs=None, axis=None, held=None):
+        value, pairs = real(self, other, mine, theirs, axis, held)
         if (self.built.part.name, other.built.part.name) == ("carriage", "stop"):
             calls.append(value)
             if len(calls) <= calls_wrong:
+                if by_classifier and held is not None:
+                    held.append(True)
                 return 0.0, pairs
         return value, pairs
 
@@ -624,3 +627,16 @@ def test_a_touch_no_second_reading_can_refute_still_fails(monkeypatch):
     check = next(c for c in build(FarStop()).checks if c.name.startswith("turns("))
     assert check.status == "fail" and check.code == "gear-interference", check.message
     assert "far_stop.carriage and far_stop.stop touch or overlap" in check.message
+
+
+def test_a_touch_the_faces_distance_found_is_not_read_again(monkeypatch):
+    """Re-review RR-m1: only the classifier's touch (OCCT-045's path) is confirmed; the faces' own stands."""
+    from aicad.kernel import measure
+
+    _glitch(monkeypatch, by_classifier=False)
+    second = []
+    real = measure._second_reading
+    monkeypatch.setattr(measure, "_second_reading", lambda *args: second.append(1) or real(*args))
+    check = next(c for c in build(FarStop()).checks if c.name.startswith("turns("))
+    assert check.status == "fail" and check.code == "gear-interference", check.message
+    assert not second

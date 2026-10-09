@@ -214,3 +214,60 @@ def test_a_spec_hole_stops_at_its_wall_though_a_side_wall_joins_it_to_the_far_wa
     assert "more material 23mm further on its axis" in note.message, note.message  # the pier, at y = -2
     assert "housing.pier" in note.message and "housing.cavity" in note.message, note.message  # what lies beyond
     assert "(≥ 50mm)" in note.message, note.message  # the span: to the far wall's outside
+
+
+# --- G2a final fixes round 2 (re-review RR-I1): the deepest ray, a cross bore bridged, a note for what runs on ---
+
+
+def _left_in_path(result, hole_feature, r, axis_point, z0, z1):
+    """The body's volume left inside the hole's path: a cylinder of radius `r` about +z through `axis_point`
+    from z0 to z1 (mm³)."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
+    from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
+
+    from aicad.kernel.faces import volume
+
+    x, y = axis_point
+    path = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(x, y, z0), gp_Dir(0, 0, 1)), r, z1 - z0).Shape()
+    return volume(BRepAlgoAPI_Common(result.built.body.shape, path).Shape())
+
+
+class Ribbed(Part):
+    """A 3mm plate (z 0 to 3) with a 1.2mm rib under it (z -1.2 to 0) covering the outer third of an M3 clearance
+    hole drilled down from the top: the rib is in the screw's path, joined to the plate."""
+
+    process = "fdm"
+
+    def build(self):
+        self.plate = Extrude(Sketch.rect(30 * mm, 30 * mm), 3 * mm)
+        self.rib = Extrude(Sketch.rect(10 * mm, 30 * mm).at(5.6 * mm, 0 * mm, -1.2 * mm), 1.2 * mm)  # x 0.6 to 10.6
+        self.h = Holes(hole.clearance(M3)).through(self.plate.end)
+
+
+def test_a_rib_under_part_of_a_hole_is_cut_through():
+    result = build(Ribbed())
+    assert result.ok, str(result)
+    r = 3.4 / 2  # the screw's path (an M3's nominal clearance, under the FDM bore)
+    assert _left_in_path(result, result.built.part.h, r, (0, 0), -1.2, 3) < 1e-6
+    _, _, z0, _, _, _ = wall_bounds(result.built, result.built.part.h.wall)
+    assert z0 == pytest.approx(-1.2, abs=1e-6)
+
+
+class CrossBored(Part):
+    """A 10mm plate (z 0 to 10) with a 2mm cross bore along x through the hole's axis at z = 5: an M3 clearance hole
+    drilled down from the top goes on past the cross bore to the bottom."""
+
+    process = "fdm"
+
+    def build(self):
+        self.plate = Extrude(Sketch.rect(30 * mm, 30 * mm), 10 * mm)
+        self.cross = Holes(2 * mm, at=[xyz(y=0 * mm, z=5 * mm)]).through(self.plate.side["+u"])
+        self.h = Holes(hole.clearance(M3)).through(self.plate.end)
+
+
+def test_a_cross_bore_does_not_end_a_through_hole():
+    result = build(CrossBored())
+    assert result.ok, str(result)
+    assert _left_in_path(result, result.built.part.h, 3.4 / 2, (0, 0), 0, 10) < 1e-6
+    assert not notes(result, "hole-stops-at-wall")

@@ -65,9 +65,10 @@ def dump(out: str, given: list[str], warm: bool = False) -> None:
     from aicad.kernel.fingerprint import fingerprint
     from aicad.project import build_file
 
-    checked = []  # one entry per build that linted and checked (not replayed)
-    real = build_module._verdicts
-    build_module._verdicts = lambda *a: checked.append(1) or real(*a)
+    checked = [1]  # one entry per build that linted and checked (not replayed); never empty for an aicad
+    real = getattr(build_module, "_verdicts", None)  # without a verdict cache (a base before it), nothing replays
+    if real is not None:
+        build_module._verdicts = lambda *a: checked.append(1) or real(*a)
     builds = {}
     for root in roots(given):
         with tempfile.TemporaryDirectory() as tmp:
@@ -77,7 +78,8 @@ def dump(out: str, given: list[str], warm: bool = False) -> None:
                 cache = BuildCache(None)
                 if warm:
                     build_file(str(file.relative_to(root)), root=copy, cache=cache)
-                checked.clear()
+                if real is not None:
+                    checked.clear()
                 start = time.perf_counter()
                 result = build_file(str(file.relative_to(root)), root=copy, cache=cache)
                 seconds = time.perf_counter() - start

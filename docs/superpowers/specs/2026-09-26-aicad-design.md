@@ -519,6 +519,7 @@ With `hole_dx=45*mm` on the case only, the build stops with `port-mismatch`; wit
 - `unsupported-check` (error): a check declaration type aicad does not know how to run
 - `gear-mesh-gap` (error): `mech.meshes(a, b, mesh)` measured a gear pair off the mesh's predicted flank gap ((b_a + b_b)/2 · cos α) by more than its tolerance (0.02mm): the gears are misplaced or misphased; the message names each pair and its distance *(G1)*
 - `gear-interference` (error): `mech.turns(...)` moved the evaluated gears rigidly to sampled crank angles over one mesh period (360deg/z_ring of carrier) and two touched or overlapped; the message names the first angle and pair *(G1)*
+- `threads-interfere` (error): `threads_mate(screw, nut)` rotated the evaluated screw about its thread's axis at 36 phases and found no window of 20deg where the threads are clear; the message names the window, the worst phase and the clearance to add (*G2a*)
 
 *Errors from loading a project* (`aicad.project`, §5.3–5.4):
 - `bad-target` (error): no such part file or class

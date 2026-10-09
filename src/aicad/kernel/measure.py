@@ -34,6 +34,8 @@ pilot wall, under seat, panel) to its part's, after the part's own; they
 read its body as modelled, along rays (`kernel.hole_checks`).
 `no_interference(allow=)` (M6a) passes an overlap up to the declared volume; `screw_fits` (`ScrewFits`) reads the
 screw stack from the placed holes (`kernel.hole_checks`).
+`threads_mate` (`ThreadsMate`, G2a) turns the evaluated screw about its thread's axis at 36 phases and reads the
+distance between the two threads' faces (`kernel.thread_checks`).
 
 `StackCheck` (L1, `levels.check`) reads a child's span along a stack's axis in the checking part's frame.
 
@@ -73,7 +75,7 @@ from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Compound
 
 from aicad.checks import (FAIL, PASS, Check, CheckResult, Declaration, Fits, Gap, HoleCheck, MaxOverhang,
-                          MinWall, NoInterference, PartDistance, RigidSweep, ScrewFits, StackCheck)
+                          MinWall, NoInterference, PartDistance, RigidSweep, ScrewFits, StackCheck, ThreadsMate)
 from aicad.core.datums import Datum, DatumRef
 from aicad.core.graph import EncapsulationError, ModelError, Ref
 from aicad.timing import span, timed
@@ -221,6 +223,11 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
 
             o = measure_screw_fits(node, decl, profile)
             return _result(node, decl, o.status, o.message, o.measured, o.expected, location=o.location)
+        if isinstance(decl, ThreadsMate):
+            from aicad.kernel.thread_checks import measure_threads_mate
+
+            o = measure_threads_mate(node, decl)
+            return _result(node, decl, o.status, o.message, o.measured, o.expected, code=o.code, location=o.location)
         if isinstance(decl, RigidSweep):
             return _rigid_sweep(node, decl)
     except AicadError as err:

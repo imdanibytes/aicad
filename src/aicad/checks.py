@@ -17,6 +17,8 @@ Kits add their own declarations, made by their helpers and not exported from
 `aicad`: `PartDistance` (`mech.meshes`) and `RigidSweep` (`mech.turns`), with
 `check_part()` to validate a check's parts and `short_name()` to name it.
 `HoleCheck` (M6a) is added for each check a spec-made `Holes` brings.
+`ThreadsMate` (G2a) is `threads_mate(screw.thread, nut.tapped)`'s, made by `aicad.thread.mate` and exported from
+`aicad` and `aicad.thread`.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass, field
@@ -250,6 +252,23 @@ class RigidSweep(Declaration):
 
 
 @dataclass(frozen=True, eq=False)
+class ThreadsMate(Declaration):
+    """`threads_mate(screw, nut)`'s declaration (G2a spec §2.3, `aicad.thread.mate`): a `Thread` of one direct
+    child and a tapped `Holes` of another, measured on the placed assembly (`kernel.thread_checks`)."""
+
+    screw: object = None
+    nut: object = None
+
+    def default_name(self) -> str:
+        return f"threads_mate({_feature_name(self.screw)}, {_feature_name(self.nut)})"
+
+
+def _feature_name(feature) -> str:
+    """`screw.thread`: a child part's feature by the child's own name (`short_name`) and the feature's."""
+    return f"{short_name(feature.owner)}.{feature.name}"
+
+
+@dataclass(frozen=True, eq=False)
 class HoleCheck(Declaration):
     """A spec-made `Holes`' own check (M6a spec §4; not exported): `kind` one of its spec's `CheckSpec` kinds
     (`insert wall`, `pilot wall`, `under seat`, `panel`), added to its part's checks automatically
@@ -283,9 +302,10 @@ def screw_fits(screw, length: Quantity, *, through, into, name: str | None = Non
     `hole.tapped` `Holes` of another (M6a spec §4): each through hole is coaxial with its nearest into hole within
     0.2mm, in the assembly's pose; the screw engages at least the minimum (an insert's length less 1mm, a pilot's
     2·d, a tapped hole's 1·d) past the grip, read from the build; and it does not bottom out in a blind hole. A
-    failure names the stock length that fits every pair. Both holes are for the screw's diameter, and a seated
-    `through` hole for its head (a socket head stands proud of a countersink): else `bad-check-args`. The holes may
-    be a part pattern instance's (`self.lids[0].screws`)."""
+    failure names the stock length that fits every pair. Both holes are for the screw's diameter, a tapped `into`
+    hole for its thread (one made from a `ThreadSpec` of another pitch, a left hand or a trapezoidal thread is
+    refused, G2a), and a seated `through` hole for its head (a socket head stands proud of a countersink): else
+    `bad-check-args`. The holes may be a part pattern instance's (`self.lids[0].screws`)."""
     from aicad.catalog import Bolt
     from aicad.core.features import Holes
 
@@ -308,7 +328,30 @@ def screw_fits(screw, length: Quantity, *, through, into, name: str | None = Non
                              code="bad-check-args", source=source)
         if what == "through" and holes.spec.seat is not None and bolt.head != screw.head:
             raise ModelError(_head_mismatch(screw, bolt, holes), code="bad-check-args", source=source)
+        if what == "into" and holes.spec.purpose == "tapped" and _other_thread(item, screw):
+            raise ModelError(_thread_mismatch(screw, item), code="bad-check-args", source=source)
     return ScrewFits(screw, length, through, into, name=name, source=source)
+
+
+def _other_thread(item, screw) -> bool:
+    """Whether a tapped hole's `item` (a `Bolt`, or a `ThreadSpec`: G2a) is another thread than `screw`'s, of its
+    diameter: another pitch (`M6x0.75`), a left hand, or a trapezoidal thread."""
+    if getattr(item, "family", "metric") != "metric" or getattr(item, "hand", "right") != "right":
+        return True
+    return item.pitch is not None and screw.pitch is not None and abs(item.pitch.value - screw.pitch.value) > 1e-9
+
+
+def _thread_mismatch(screw, item) -> str:
+    """Why `screw` cannot go into a hole tapped for `item`, another thread of its diameter, and the fix."""
+    from aicad.catalog import import_name
+    from aicad.hole.checks import size_name
+    from aicad.hole.make import designation
+
+    mine = import_name(screw) or screw.name
+    tapped = item.label if hasattr(item, "label") else designation(item)
+    metric = f', or thread.metric("{size_name(screw)}")' if size_name(screw).startswith("M") else ""
+    return (f"screw_fits: the into hole is tapped {tapped}, but {mine}'s thread is {designation(screw)}: tap it "
+            f"hole.tapped({mine}){metric}")
 
 
 _SEAT_FOR = {"flat": "countersink", "socket": "counterbore"}

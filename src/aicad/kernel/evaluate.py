@@ -720,7 +720,7 @@ def placement_frame(
         face = str(placement.ref) if placement.ref is not None else str(owner.owner.origin)  # alone: at_each(xyz)
         u, v = uv_of(placement.point, base, face, owner.path, owner)
         offset = (offset[0] + u, offset[1] + v)
-    return base.placed(offset, placement.lift, placement.turn)
+    return base.placed(offset, placement.lift, placement.turn, placement.axes)
 
 
 def _negated(n) -> tuple:
@@ -738,7 +738,7 @@ def cut_direction(feature: Feature, n, placement: Placement | None) -> str:
     sketch with no `.on()`, that it lies on the part's origin plane (M2d
     Task 8: friction 23, 88)."""
     text = f"along {direction_name(_negated(n))}, against its plane's n ({direction_name(tuple(n))})"
-    if _unplaced(placement):
+    if _unplaced(placement) and getattr(placement, "axes", None) is None:  # G2b: an axis= turns the plane
         text += "; the sketch has no .on(), so its plane is the part's origin (z=0, n +z)"
     return text
 
@@ -763,8 +763,8 @@ def cut_direction_of(built: "Built", feature: Extrude) -> str | None:
     frame cannot be read back (a face the build later removed)."""
     placement = instances(feature.placement)[0][1]
     try:
-        if _unplaced(placement):
-            n = built.frame_of(feature.owner.origin).n
+        if _unplaced(placement):  # G2b: laid along an axis= when given
+            n = built.frame_of(feature.owner.origin).placed(axes=getattr(placement, "axes", None)).n
         else:
             n = built.frame_of(placement.ref).n
     except (AicadError, AttributeError, TypeError, ValueError):
@@ -1820,7 +1820,7 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
                 face = str(placement.ref) if placement.ref is not None else str(part.origin)
                 u, v = uv_of(placement.point, target, face, what.path)
                 offset = (offset[0] + u, offset[1] + v)
-            target = target.placed(offset, placement.lift, placement.turn)
+            target = target.placed(offset, placement.lift, placement.turn, placement.axes)
             built.children[what.name] = built.children[what.name].moved(placement_transform(target))
             record = _placement_record(placement)
             if placement.point is not None:

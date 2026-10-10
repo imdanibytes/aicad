@@ -16,7 +16,7 @@ from aicad.core.graph import (
     ModelError, Node, Ref, _made, note_made, reserved_name_error,
 )
 from aicad.core.pattern import PatternMixin, Pose, poses as _poses
-from aicad.core.placement import Placement, _offset, pattern_targets, point_poses_alone
+from aicad.core.placement import Placement, _offset, axis_frame, pattern_targets, point_poses_alone
 from aicad.core.units import Angle, Length, Quantity, deg, mm, require, to_mm, value_text
 from aicad.core.xyz import PATTERN, PartPoint, PointError
 from aicad.diagnostics import ADVISORY, ALLOWABLE, SCOPABLE, STOPPING, WARNING, Diagnostic
@@ -482,13 +482,17 @@ class Part(Node):
 
     # --- placement by the parent (spec §3.3) ----------------------------------------------------
 
-    def at(self, x, y=None, z=None, turn=None) -> "Part":
+    def at(self, x, y=None, z=None, turn=None, *, axis=None) -> "Part":
         """Place this child with its origin at (x, y, z) in its owner's
         origin frame, turned `turn` about +z: `.on(<owner>.origin,
         offset=(x, y), lift=z, turn=turn)`; or `.at(pose)` with one `Pose`
-        (its u, v, n and turn: `.at(mesh.pose_b())`, G1). Returns the part,
-        so `self.right = Bracket().at(600*mm, 0*mm, 0*mm)` reads as one line."""
+        (its u, v, n and turn: `.at(mesh.pose_b())`, G1). `axis=` (G2b:
+        `"+x"` ... `"-z"` or a direction (x, y, z)) lays its own +z along
+        that axis (`axis_frame`), `turn` then turning it about the axis.
+        Returns the part, so `self.right = Bracket().at(600*mm, 0*mm, 0*mm)`
+        reads as one line."""
         source = caller_source()
+        axes = None if axis is None else axis_frame(axis, source)
         if isinstance(x, Pose):
             if (y, z, turn) != (None, None, None):
                 raise ModelError(f"{self.path}.at(pose) takes one Pose (its u, v, n and turn), nothing more",
@@ -501,7 +505,7 @@ class Part(Node):
         turn = 0 * deg if turn is None else turn
         placement = Placement(
             None, (to_mm(x, "at x", source), to_mm(y, "at y", source)), to_mm(z, "at z", source),
-            require(turn, "angle", "turn", source).value, source,
+            require(turn, "angle", "turn", source).value, source, axis=axis, axes=axes,
         )
         return self._place(placement, ".at()")
 

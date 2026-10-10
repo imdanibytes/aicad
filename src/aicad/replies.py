@@ -154,7 +154,9 @@ def _placement_text(placement: dict) -> str:
         return "unplaced (on the owner's origin)"
     turn = "turn auto" if placement["turn"] is None else f"turn {fmt(placement['turn'])}"
     if by == "at":
-        return f"placed at {_q_text(placement['at'])} {turn}"
+        axis = placement.get("axis")  # G2b: `.at(..., axis=)`, a name or a list
+        along = "" if axis is None else f" axis {axis if isinstance(axis, str) else tuple(axis)}"
+        return f"placed at {_q_text(placement['at'])}{along} {turn}"
     if by == "on":
         text = f"placed on {placement['ref']}"
         if placement.get("point"):  # L1: an xyz, and below the offset it resolved to

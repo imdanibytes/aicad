@@ -72,20 +72,26 @@ class Axis(Assembly):
     jaw = False
     post = None
     under = False  # the mirrored layout: the carriage under the bottom run, both wraps cw
-    lo, hi, at = 0 * mm, 100 * mm, 0 * mm
+    lo, hi, start = 0 * mm, 100 * mm, 0 * mm
 
     def build(self):
-        self.pulley = Pulley(20)
+        self.pulley = self.make_pulley()
         self.idler = Idler(20).at(300 * mm, 0 * mm, 5.75 * mm)
         self.carriage = JawCarriage() if self.jaw else UnderCarriage() if self.under else Carriage()
         sense = "cw" if self.under else "ccw"
         self.belt = mech.Belt([(self.pulley, sense), (self.idler, sense)],
-                              ends=(self.carriage.clamp_a, self.carriage.clamp_b))
+                              ends=(self.carriage.clamp_a, self.carriage.clamp_b), tensioner=self.tensioner())
         if self.post is not None:
             self.stop = self.post()
 
+    def make_pulley(self):
+        return Pulley(20)
+
+    def tensioner(self):
+        return None
+
     def slide(self):
-        return mech.Slide(self.carriage, along="+x", range=(self.lo, self.hi), at=self.at)
+        return mech.Slide(self.carriage, along="+x", range=(self.lo, self.hi), at=self.start)
 
     def checks(self):
         yield mech.turns(self, self.slide())
@@ -159,7 +165,7 @@ def _driven(over, **attrs):
 def test_a_belt_links_direction_is_measured_from_the_layout():
     """Fix round 1 I1: a + turn of the pulley (counterclockwise about its own +z) feeds a ccw-wrapped belt forward,
     drawing clamp_a toward it: -x; the mirrored layout (under the bottom run, wrapped cw) moves it +x."""
-    check = _driven(360 * deg, at=100 * mm)
+    check = _driven(360 * deg, start=100 * mm)
     assert check.status == "pass" and "pulley +360deg (carriage -40mm)" in check.message, check.message
     assert "a + turn of pulley moves carriage -x" in check.message, check.message
     check = _driven(360 * deg, under=True)
@@ -235,3 +241,77 @@ def test_a_belts_clamps_and_wraps_are_used_ports():
     """Fix round 1: the ports a Belt reads (its ends, its wraps' belt ports) are used: no unused-port info."""
     unused = [d.path for d in build(Axis()).diagnostics if d.code == "unused-port"]
     assert not any("clamp" in p for p in unused), unused
+
+
+class Tensioned(Axis):
+    """The idler on a slide (a tensioner: its stroke changes the belt's length by design), `declared` as the belt's
+    `tensioner=` or not; `idler_lo` its range's low end."""
+
+    declared = True
+    idler_lo = -3 * mm
+
+    def tensioner(self):
+        return self.idler_slide() if self.declared else None
+
+    def idler_slide(self):
+        return mech.Slide(self.idler, along="+x", range=(self.idler_lo, 3 * mm), at=0 * mm)
+
+    def checks(self):
+        yield mech.turns(self, self.idler_slide())
+
+
+@pytest.mark.parametrize("declared", [True, False])
+def test_a_tensioner_stroke_changes_the_belts_length_and_passes(declared):
+    """Fix round 2 R1: a wrap that moves changes the belt's length by design: no length failure."""
+    [check] = [c for c in build(type("T", (Tensioned,), {"declared": declared})()).checks
+               if c.name.startswith("turns")]
+    assert check.status == "pass" and "belt re-solved at every step" in check.message, check.message
+
+
+def test_a_wrap_driven_past_a_routable_layout_fails_at_the_step():
+    """Fix round 2 R1: the idler run back past the carriage's clamp_b: the belt cannot be routed there, named for
+    the moving wrap."""
+    [check] = [c for c in build(type("T", (Tensioned,), {"idler_lo": -200 * mm})()).checks
+               if c.name.startswith("turns")]
+    assert check.status == "fail" and "the belt cannot be routed" in check.message, check.message
+    assert "at idler at -" in check.message and "moves idler" in check.message, check.message
+
+
+class Nested(Assembly):
+    """The brief's belt axis (and a low post) inside a sub-assembly placed 50mm along x and 20 along y and turned
+    90deg about z: its slide's +x is the world's +y, the carriage still drawn toward the pulley by a + turn."""
+
+    def build(self):
+        self.axis = Driven90().at(50 * mm, 20 * mm, 0 * mm, turn=90 * deg)
+
+
+class Driven90(Axis):
+    start = 100 * mm
+    post = LowPost  # the band 0.3mm over it: the re-solved band and the placed post in one frame
+
+    def checks(self):
+        yield mech.turns(self, mech.Train([(self.belt, self.pulley, self.slide())]), over=360 * deg)
+
+
+def test_a_belt_axis_in_a_placed_sub_assembly_measures_its_direction_in_its_own_frame():
+    """Fix round 2: the measured direction and the stroke follow the port frames when the axis is placed and
+    turned: the same -40mm along its slide, named -x in its own axes."""
+    checks = [c for c in build(Nested()).checks if c.name.startswith("turns")]
+    assert len(checks) == 1, checks
+    [check] = checks
+    assert check.status == "pass" and "pulley +360deg (carriage -40mm)" in check.message, check.message
+    assert "a + turn of pulley moves carriage -x" in check.message, check.message
+    assert "closest nested.axis.belt and nested.axis.stop, 0.3mm" in check.message, check.message
+
+
+def test_the_note_names_a_flipped_pulley():
+    """Fix round 2: a pulley laid upside down (its +z against the belt's normal) decides the sign: named."""
+    class Flipped(Driven90):
+        start = 0 * mm  # a + turn moves this carriage +x: from the range's low end
+
+        def make_pulley(self):
+            return Pulley(20).at(0 * mm, 0 * mm, 20 * mm, axis="-z")  # the reviewer's: its belt port on the plane
+
+    [check] = [c for c in build(Flipped()).checks if c.name.startswith("turns")]
+    assert check.status == "pass" and "(carriage +40mm)" in check.message, check.message
+    assert "moves carriage +x" in check.message and "its +z against the belt's normal" in check.message, check.message

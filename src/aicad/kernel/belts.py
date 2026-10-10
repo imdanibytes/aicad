@@ -232,6 +232,15 @@ def solve_belt(node: Built, belt, moves: dict | None = None) -> Solved:
     except PathError as err:
         named = "".join(f"; wrap {i} is {belt.wraps[i].spec.label}" for i in err.wraps)
         raise BeltError(f"{belt.path} cannot be solved: {err}{named}", source=src) from None
+    for i, e in enumerate(ends):  # G2b Task 6 fix round 2: the belt leaves a clamp the way its frame faces
+        span = path.spans[0] if i == 0 else path.spans[-1]
+        d = span.direction if i == 0 else tuple(-c for c in span.direction)
+        if span.length > PIECE_TOL and d[0] * e.direction[0] + d[1] * e.direction[1] < 0:
+            wrap = belt.wraps[0 if i == 0 else -1].spec.label
+            raise BeltError(f"{belt.path} cannot be solved: {wrap} lies behind the clamp {e.port.owner.name}."
+                            f"{e.port.name} (its frame's u faces away from it, so the belt would leave the clamp "
+                            f"backwards): put the wrap ahead of the clamp, or turn the clamp's frame so its u points "
+                            f"toward {wrap}", source=src)
     return Solved(belt, plane, path, tuple(circles), ends, tooth_side, t, ph, spec.width.value)
 
 
@@ -282,7 +291,9 @@ def belt_direction(node: Built, belt, pulley, moving, along) -> tuple[int, str]:
     sign = feed * (1 if across > 0 else -1)
     moves = tuple(sign * c for c in along)
     note = (f"; a + turn of {pulley.name} moves {end.port.owner.name} {_axis_text(moves)}, measured from the layout "
-            f"({pulley.name} wrapped {'ccw' if wrap.sense > 0 else 'cw'} about the belt's normal, the span at {clamp} "
+            f"({pulley.name} wrapped {'ccw' if wrap.sense > 0 else 'cw'} about the belt's normal"
+            f"{', its +z against the belt' + chr(39) + 's normal (laid upside down)' if _dot(z, n) < 0 else ''}, "
+            f"the span at {clamp} "
             f"along the slide's {'+' if across > 0 else '-'}): train.motion and input_for read a belt link along its "
             f"slide's +")
     return sign, note

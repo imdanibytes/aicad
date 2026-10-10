@@ -76,6 +76,8 @@ MATERIALS = {
     "aluminium_6061": 2.70,
     "steel": 7.85,
     "stainless_316": 8.00,
+    "brass": 8.50,  # typical: free-cutting brass (CW614N, C36000), 8.4 to 8.5
+    "fr4": 1.85,  # typical: FR-4 circuit board, 1.8 to 1.9
     "pine": 0.55,
     "oak": 0.75,
     "plywood": 0.60,

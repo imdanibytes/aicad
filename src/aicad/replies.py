@@ -463,6 +463,30 @@ CUSTOM_WOOD_SCREW = [
 ]
 
 
+# D1: how to declare each kind of bought-in part the catalog lacks, shown under any item of that kind.
+CUSTOM_BY_KIND = {
+    "bearing": ['your own: Bearing(name="6000", bore=10*mm, od=26*mm, width=8*mm)  (a BallBearingSpec(...) of '
+                'aicad.parts adds its shoulders)'],
+    "motor": ['your own: Nema(spec=dataclasses.replace(parts.nema(17), length=38*mm, source="your motor\'s drawing"))'],
+    "coupler": ['your own: Coupler(spec=CouplerSpec(name="MY_5X8", d1=5*mm, d2=8*mm, od=20*mm, length=26*mm, '
+                'set_from_end=5*mm, source="the maker\'s drawing"))'],
+    "lead_screw": ['your own: LeadScrew("Tr10x3", length=200*mm)  (any trapezoidal designation; "Tr8x8(P2)" for '
+                   'four starts)'],
+    "flange_nut": ['your own: FlangeNut(spec=FlangeNutSpec(name="MY_T8", thread_d=8*mm, flange_d=22*mm, '
+                   'flange_t=3.5*mm, length=15*mm, body_d=10.2*mm, hole_d=3.5*mm, pcd=16*mm, source="..."))'],
+    "rod": ['your own: Rod(spec=RodSpec(name="ROD6", d=6*mm, source="..."), length=150*mm)'],
+    "linear_bearing": ['your own: LinearBearingSpec(name="LMK8UU", bore=8*mm, od=15*mm, length=24*mm, '
+                       'groove_pitch=17.5*mm, groove_w=1.1*mm, groove_d=14.3*mm, source="the maker\'s drawing")'],
+    "shaft_support": ['your own: ShaftSupport(spec=ShaftSupportSpec(name=..., shaft=..., axis_h=..., ...))'],
+    "bearing_block": ['your own: BearingBlock(spec=BearingBlockSpec(name=..., shaft=..., axis_h=..., ...))'],
+    "rail": ['your own: Rail(spec=RailSpec(name=..., width=..., height=..., ...), length=...)'],
+    "carriage": ['your own: Carriage(spec=CarriageSpec(name=..., rail=..., height=..., ...))'],
+    "pillow_block": ['your own: PillowBlock(spec=PillowBlockSpec(name=..., bore=..., length=..., ...))'],
+    "hex_key": ["your own: reach(..., room=<the key's arm>)"],
+    "screwdriver": ["your own: reach(..., room=<the blade's length>)"],
+}
+
+
 FIT_NAMES = {"close": "close/fine/H12", "normal": "normal/medium/free/H13", "loose": "loose/coarse/H14"}
 
 
@@ -475,10 +499,12 @@ def catalog_text(out: dict) -> list[str]:
         return [f"no catalog item matches {out['query']!r}", *(cards or CUSTOM_HARDWARE)]
     lines = []
     for item in out["items"]:
-        own = ("kind", "name", "import", "what", "hole_clearance", "hole_allowance", "clearance")
+        bought = item.get("module") == "aicad.parts"  # D1: a bought-in part, with how to place it and its source
+        own = ("kind", "name", "import", "what", "hole_clearance", "hole_allowance", "clearance",
+               *(("module", "part", "values", "source") if bought else ()))
         flat = {k: v for k, v in item.items() if k not in own and not (isinstance(v, dict) and not _is_quantity(v))}
         nested = {k: v for k, v in item.items() if k not in own and isinstance(v, dict) and not _is_quantity(v) and v}
-        cells = [f"{item['kind']} {item['name']}" + (f" (from aicad import {item['import']})"
+        cells = [f"{item['kind']} {item['name']}" + (f" (from {item.get('module', 'aicad')} import {item['import']})"
                                                        if item.get("import") else "")
                  + (f" ({item['what']})" if item.get("what") else "")]
         if flat:
@@ -490,6 +516,11 @@ def catalog_text(out: dict) -> list[str]:
         if item.get("clearance"):
             cells.append(f"{'clearance()' if item.get('hole_clearance') else 'clearance'} {_params(item['clearance'])}")
         cells += [f"{k} {_params(v)}" for k, v in nested.items()]
+        if bought:
+            cells.append(f"place it: {item['part']}")
+            if item["values"] == "typical":
+                cells.append("typical values: check your part")
+            cells.append(f"source {item['source']}")
         lines.append("  ".join(cells))
     fits = out.get("fits")
     # said when it matters (M2d Task 8, friction 74): no project here, or a project whose [fits] are its own
@@ -505,6 +536,8 @@ def catalog_text(out: dict) -> list[str]:
         lines += CUSTOM_CONTACT
     if any(item["kind"] == "wood_screw" for item in out["items"]):
         lines += CUSTOM_WOOD_SCREW
+    for kind in dict.fromkeys(i["kind"] for i in out["items"]):  # D1: the bought-in kinds' own-part lines
+        lines += CUSTOM_BY_KIND.get(kind, [])
     return lines + cards
 
 

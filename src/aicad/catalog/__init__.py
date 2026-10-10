@@ -579,6 +579,14 @@ def import_name(item: object) -> str | None:
     return next((k for k, v in vars(data).items() if v is item and k.isupper()), None)
 
 
+def all_items() -> list[object]:
+    """The catalog's items, then the bought-in parts' (`aicad.parts.data.ITEMS`, D1), read when called: the catalog
+    never imports `aicad.parts` while it loads."""
+    from aicad.parts.data import ITEMS as BOUGHT_IN
+
+    return [*ITEMS, *BOUGHT_IN]
+
+
 def lookup(query: str) -> list[object]:
     """Items whose name, import name, kind or aliases match `query`,
     case-insensitively: either the whole query is a substring, or every
@@ -594,15 +602,21 @@ def lookup(query: str) -> list[object]:
     its gauge and head: `"#8 wood screw"` finds `WOOD_8` and `WOOD_8_PAN`,
     `"8 pan"` the pan head. A flat-head bolt (`M3_FLAT`) is found only when a query word names its head (`flat`,
     `countersunk`, `csk`, `10642`): `"m3"` stays the socket head. A shaft's own words are `d` for a D-shaft
-    (`"d shaft"`), a panel part's its `also` (`"jack"`)."""
+    (`"d shaft"`), a panel part's its `also` (`"jack"`). A bought-in part (`aicad.parts`, D1) is found by its name or
+    import name, or by an alias given whole (`"lead screw"`, `"hex key"`, `"flange"`)."""
     words = [w.lstrip("#") for w in query.strip().lower().split()]
     q = " ".join(words)
     results = []
-    for item in ITEMS:
+    for item in all_items():
         if getattr(item, "head", None) == "flat" and not any(f in w for w in words for f in FLAT_WORDS):
             continue  # M6a: a flat head is found by naming its head; a bare size or "bolt" means the socket head
         # `M2_5` is also found as "m2.5"
-        haystack = " ".join((item.kind, item.name, item.name.replace("_", "."), import_name(item) or "",
+        bought = getattr(item, "bought_in", False)
+        # D1: a bought-in part is found by its name or import name (each query word a substring), or by an alias
+        # given whole ("lead screw", "hex key"): its kind and aliases never match a bare word, so "nut", "screw" and
+        # "bearing" still find only the fasteners and the 608 they found before
+        haystack = " ".join((item.name, item.name.replace("_", "."), item.import_name or "") if bought else
+                            (item.kind, item.name, item.name.replace("_", "."), import_name(item) or "",
                              *item.aliases)).lower()
         # an item's own `words` (a contact's cell, "AA") match whole, so "aa" is not "aaa"; and an item with own words
         # takes a bare number whole too, a token of its haystack or one of its words ("#2" is not WOOD_12)
@@ -620,7 +634,9 @@ def lookup(query: str) -> list[object]:
             return w in haystack or w in own
 
         whole = q in haystack and not (strict and any(short(w) for w in words))  # "2 wood screw" in "wood_12 wood .."
-        if whole or (words and all(hit(w) for w in words)):
+        if bought and q in (a.lower() for a in item.aliases):
+            results.append(item)
+        elif whole or (words and all(hit(w) for w in words)):
             results.append(item)
     return results
 
@@ -631,5 +647,5 @@ __all__ = [
     "KEYSTONE_5240", "KEYSTONE_5241", "KEYSTONE_5250", "KEYSTONE_5251", "M2", "M2_5", "M2_5_HEATSET", "M2_HEATSET",
     "M3", "M3_HEATSET", "M4", "M4_HEATSET", "M5", "M6", "UNC1_4_20", "UNC3_8_16", "UNC6_32", "USB_C", "WOOD_6", "WOOD_6_PAN", "WOOD_8",
     "WOOD_8_PAN", "WOOD_10", "WOOD_10_PAN", "WOOD_12", "WOOD_12_PAN", "Bearing", "Bolt", "CatalogError", "Connector",
-    "Contact", "Insert", "PanelPart", "Shaft", "WoodScrew", "clearance", "clearance_table", "counterbore", "fit", "import_name", "insert_hole", "lookup",
+    "Contact", "Insert", "PanelPart", "Shaft", "WoodScrew", "all_items", "clearance", "clearance_table", "counterbore", "fit", "import_name", "insert_hole", "lookup",
 ]

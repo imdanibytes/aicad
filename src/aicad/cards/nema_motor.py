@@ -82,6 +82,11 @@ M5_TYPICAL = Source("the bolt a NEMA 23 flange's 5.0 to 5.2mm through holes take
                     "typical", note="no maker drawing read names the bolt; the holes are a clearance for either")
 E_PLATE = Source("aicad working-to-a-standard, the motor plate example", "the plate thicker than the boss is tall",
                  "typical", note="a printed plate's pilot as a recess or through hole; nothing proud under the flange")
+_MOONS_URL = "https://shop.mev-elektronik.com/wp-content/uploads/MOONS_Hybrid_Stepper_Motors.pdf"
+MOONS_17 = Source("MOONS' hybrid stepper motors catalog", "p. 37, MS17HD dimensional drawing", "maker",
+                  url=_MOONS_URL, note="the shaft from the boss face, the D-cut from its tip (D1 research)")
+MOONS_23 = Source("MOONS' hybrid stepper motors catalog", "p. 43, ML23HS dimensional drawing", "maker",
+                  url=_MOONS_URL)
 
 # --- values, one per line ----------------------------------------------------------------------------------------
 
@@ -97,6 +102,12 @@ PILOT_23 = sourced(38.1 * mm, OMEGA)            # 38.1 +/- 0.03 (1.50in); Novant
 PILOT_H_23 = sourced(1.6 * mm, OMEGA)           # 1.6 +/- 0.2 (0.063in); Novanta 0.063in (1.60)
 SHAFT_23 = sourced(0.25 * inch, OMEGA)          # 6.35mm, 1/4in; Novanta the same
 FLANGE_HOLE_23 = sourced(5.0 * mm, NOVANTA_23)  # 4 x 0.197in +/- 0.010 (5.0 +/- 0.25) through; Omega 5.2 or 5.1
+SHAFT_L_17 = sourced(24.0 * mm, MOONS_17)       # from the boss face, +/- 0.5; Leison/Hanpose 24 too
+FLAT_L_17 = sourced(15.0 * mm, MOONS_17)        # the D-cut, from the shaft's tip: 15mm, not the 20mm often assumed
+FLAT_17 = sourced(4.5 * mm, MOONS_17)           # across the flat, +/- 0.1 (the flat 0.5 deep)
+SHAFT_L_23 = sourced(20.6 * mm, MOONS_23)       # +/- 0.5
+FLAT_L_23 = sourced(15.0 * mm, MOONS_23)
+FLAT_23 = sourced(5.8 * mm, MOONS_23)           # +/- 0.1, on the 6.35mm shaft
 POSITION = sourced(0.2 * mm, SQUARE_TOL, typical=True)        # each screw hole within this of its place
 CENTRING = sourced(0.1 * mm, CENTRE_PLAY, typical=True)       # the square's centre within this of the pilot's
 PILOT_HEADROOM = sourced(0.2 * mm, PILOT_PLAY, typical=True)  # the pilot's hole at most this over boss + allowance

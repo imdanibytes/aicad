@@ -97,6 +97,8 @@ STOPPING = frozenset({
     "follows-rule",
     # a GearSpec, Mesh or Planetary refused at its line, with the fix (G1, aicad.kits.mech)
     "bad-gear",
+    # a bought-in part (aicad.parts, D1) of a size or variant its tables lack, naming those they have
+    "bad-part",
     # a thread refused at its line (G2a, aicad.thread): an unknown designation, a size below the FDM floor, a profile
     # that does not fit its stock
     "bad-thread",

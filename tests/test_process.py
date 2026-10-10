@@ -149,7 +149,7 @@ def test_naming_the_default_material_is_the_anonymous_one():
 
 def test_the_builtin_materials():
     assert set(MATERIALS) == {"pla", "petg", "abs", "nylon", "pa12", "aluminium_6061", "steel", "stainless_316",
-                              "pine", "oak", "plywood"}
+                              "pine", "oak", "plywood", "brass", "fr4"}
 
 
 def test_a_project_material_overrides_a_builtin_one():
@@ -198,7 +198,7 @@ def test_an_unknown_material_stops_the_build_listing_the_known_ones():
     [d] = result.diagnostics
     assert (d.code, d.path) == ("unknown-material", "unobtainium")
     assert d.source == f"{HERE}:{line_of('class Unobtainium(')}"
-    assert d.message.startswith("unknown material 'unobtainium' (materials: abs, aluminium_6061, default, nylon, oak, ")
+    assert d.message.startswith("unknown material 'unobtainium' (materials: abs, aluminium_6061, brass, default, fr4, nylon, oak, ")
     assert "walnut" in d.message and "[materials.<name>]" in d.message
 
 

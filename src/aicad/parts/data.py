@@ -1,0 +1,818 @@
+"""Bought-in parts' data (D1 spec §1): motors, couplers, lead screws and their nuts, rods, linear bearings and their
+housings, miniature rails, ball bearings, pillow blocks, and the tools that reach their screws (DIN 911 hex keys,
+screwdrivers). Every dimension is a `Sourced` value (the cards' type: a `Quantity` with its `Source`), so each cites
+its drawing or standard; a value from a vendor listing or a search summary sits on a `typical` source and says
+"typical, check your part". The NEMA 17 and 23 faces are the `nema_motor` card's own constants, so the card and
+`aicad.parts.Nema` never disagree. A size the tables lack is `bad-part`, naming the sizes they have.
+
+The numbers come from docs/superpowers/research/research_notes/Design know-how for printed mechanisms/
+bought_in_parts.md (retrieved 2026-10-10), each source's URL below.
+
+Pure Python: never imports OCP or `aicad.kernel`."""
+import math
+import re
+from dataclasses import dataclass, field, fields
+from typing import ClassVar
+
+from aicad.cards._core import Source, Sourced, sourced
+from aicad.catalog import M3, M4, M5, Bearing, Bolt
+from aicad.core.units import Quantity, mm, require, value_text
+from aicad.errors import AicadError, caller_source
+
+
+class PartError(AicadError):
+    """A bought-in part with an unknown size or variant (D1 spec §7), naming the sizes that exist."""
+
+    code = "bad-part"
+
+
+# --- sources --------------------------------------------------------------------------------------------------------
+
+_MOONS = "https://shop.mev-elektronik.com/wp-content/uploads/MOONS_Hybrid_Stepper_Motors.pdf"
+MOONS_14 = Source("MOONS' hybrid stepper motors catalog", "p. 23, MS14HS dimensional drawing", "maker", url=_MOONS)
+MOONS_LENGTHS = Source("MOONS' hybrid stepper motors catalog", "the body lengths (max) of each frame", "maker",
+                       url=_MOONS)
+LEISON = Source("Leison/Hanpose 17HS series catalog", "p. 1, the 17HS2xxx/3xxx/4xxx/8xxx body lengths", "maker",
+                url="https://baa.vn/document/17hs-series-hanpose-dong-co-buoc-2-pha-lai-6877-catalog1.pdf")
+NEMA_TYPICAL = Source("typical NEMA 17 body lengths", "a 20mm 'pancake' and a 60mm motor", "typical",
+                      note="no primary drawing read gives them (Stepperonline's pages are blocked); MOONS' longest "
+                           "NEMA 17 is 62.8mm max")
+CONNECTOR_TYPICAL = Source("the connector's keep-out", "16 wide x 11 tall x 7 proud at the rear", "typical",
+                           note="the D1 research's reading of MOONS' 7/11/16mm callouts (p. 37)")
+COUPLER_VENDORS = Source("5x8mm aluminium helical couplers (vendor listings)", "Ø19 x 25mm, 2 x M3 set screws a "
+                         "bore", "typical", url="https://handsontec.com/index.php/product/shaft-couplings/",
+                         note="Vortex-RC the same; Misumi's GSASL20-5-8 slit coupling is Ø20 x 26mm")
+SET_SCREW_TYPICAL = Source("a coupler's set screws", "about 4.5mm from each end", "typical",
+                           note="no dimensioned source; the research's estimate")
+ISO_2904 = Source("ISO 2904 trapezoidal threads", "a designation's major diameter and pitch", "standard",
+                  url="https://accu-components.com/us/metric-trapezoidal-ring-thread-gauges/824967-JBO-RG-501198-CALIB",
+                  note="only Tr8x1.5 is in ISO 2904's preferred series; Tr8x2 takes its form")
+MULTI_START = Source("multi-start T8 lead screws (vendor listings)", "Tr8x8(P2): 4 starts, lead 8mm", "typical",
+                     url="https://3dprintingusa.com/products/t8-brass-lead-nut")
+T8_VENDORS = Source("T8 brass flange nuts (vendor listings)", "flange Ø22 x 3.5mm, 15mm long, body Ø10, 4 x Ø3.5 on "
+                    "a 16mm circle", "typical", url="https://bc-robotics.com/shop/t8-brass-nut/",
+                    note="3dprintingusa and makerstore the same; no maker drawing reached")
+MYT_LM = Source("MYT linear bushings, metric LM series", "p. 8 (LM..UU)", "maker",
+                url="https://in.c.misumi-ec.com/book/VONA1_MYT_V/pdf/0015.pdf")
+MYT_LML = Source("MYT linear bushings, metric LM..L series", "p. 11 (LM..LUU)", "maker",
+                 url="https://in.c.misumi-ec.com/book/VONA1_MYT_V/pdf/0018.pdf")
+MYT_SC = Source("MYT linear motion ball slide unit SC", "p. 58", "maker",
+                url="https://in.c.misumi-ec.com/book/VONA1_MYT_V/pdf/0065.pdf")
+MYT_SH = Source("MYT slide support SH (the generic SK)", "p. 66", "maker",
+                url="https://in.c.misumi-ec.com/book/VONA1_MYT_V/pdf/0073.pdf")
+HIWIN = Source("HIWIN MGN/MGW catalog (GW-11-5-EN-2207-K)", "tables 3.79 and 3.81", "maker",
+               url="https://damencnc.com/userdata/file/3455-3_HIWIN_MGN_and_MGW_Product_Catalog_2023.pdf")
+NSK = Source("NSK miniature ball bearings (E126h)", "the abutment and fillet dimensions", "maker",
+             url="https://www.nsk.com/content/dam/nsk/common/catalogs/ctrgPdf/bearings/e126h.pdf")
+NTN = Source("NTN 608 (MROSupply's listing quoting NTN)", "da max 12.2mm", "public",
+             url="https://www.mrosupply.com/products/280159/as-markdown/")
+KFL_VENDORS = Source("KFL08 flange bearings (vendor listings)", "bore 8, about 48 x 27 x 11mm, Ø5 holes 36 to 37mm "
+                     "apart", "typical", url="https://grobotronics.com/pillow-block-flanged-8mm-kfl08.html?sl=en",
+                     note="Sigmanortec 36mm, Grobotronics 37mm; holes 4.8 to 5mm")
+KP_VENDORS = Source("KP08 pillow blocks (vendor listings)", "bore 8, 55mm long, 29mm high, Ø5 holes 42mm apart",
+                    "typical", url="https://www.motedis.com/en/Pillow-blocks-8mm-KP08",
+                    note="the axis height has no source: 15mm, check your part")
+DIN_911 = Source("DIN 911 hex keys (Böllhoff's data sheet)", "s, e max, l1, l2", "standard",
+                 url="https://eshop-cz.boellhoff.com/out/media/pdf/DIN_911_Stahl_10.9___en.pdf")
+DIN_912 = Source("DIN 912 socket head cap screws (Böllhoff's data sheet)", "the key size s per thread", "standard",
+                 url="https://eshop-cz.boellhoff.com/out/media/pdf/DIN_912_Stahl_8.8___en.pdf",
+                 note="M2 1.5mm and M2.5 2mm from ISO 4762's table, not in the sheet read")
+WIHA_PH1 = Source("Wiha PicoFinish PH1 (261P series, Voltimum's listing)", "shaft Ø4, blade 60, handle Ø18",
+                  "typical", url="https://cdn.automationdirect.com/static/specs/cutsheet/WT26110_cutsheet.pdf",
+                  note="AutomationDirect's WT26110 sheet confirms 4.0 x 60mm")
+WIHA_PH2 = Source("Wiha SoftFinish PH2", "shaft Ø6, handle Ø36 (search summary); blade 100mm", "typical",
+                  url="https://aimsindustrial.com.au/products/wiha-softfinish-phillips-screwdriver")
+HAND_TYPICAL = Source("the hand turning a key or a driver", "a Ø20 x 20mm zone beyond its shaft", "typical",
+                      note="the D1 spec's Ø20mm; no source on tool-swing room: the reach check is conservative")
+
+
+def _s(values, source: Source) -> tuple:
+    """`values` (mm) as `Sourced` lengths on `source`."""
+    return tuple(sourced(v * mm, source) for v in values)
+
+
+def _sizes(values) -> str:
+    return ", ".join(f"{v:g}" for v in values)
+
+
+def _source_text(value: Sourced) -> str:
+    text = str(value.source) + (f" ({value.source.url})" if value.source.url else "")
+    return ("typical, check your part: " + text) if value.typical else text
+
+
+class _BoughtIn:
+    """What every bought-in spec has: its values with their sources, how to place it, its catalog words."""
+
+    bought_in: ClassVar[bool] = True
+    aliases: ClassVar[tuple[str, ...]] = ()
+    words: ClassVar[tuple[str, ...]] = ()
+
+    def values(self) -> dict[str, Quantity]:
+        """Its dimensions by field name, in field order (a `Sourced` value each in the tables)."""
+        out = {}
+        for f in fields(self):
+            value = getattr(self, f.name)
+            if isinstance(value, Quantity):
+                out[f.name] = value
+        return out
+
+    def sources(self) -> dict[str, str]:
+        """Each dimension's source as text; a user's plain value its item's `source`."""
+        own = getattr(self, "source", "") or "your own (no source given)"
+        return {k: _source_text(v) if isinstance(v, Sourced) else own for k, v in self.values().items()}
+
+    @property
+    def source_text(self) -> str:
+        return "; ".join(dict.fromkeys(self.sources().values()))
+
+    @property
+    def typical(self) -> bool:
+        return any(isinstance(v, Sourced) and v.typical for v in self.values().values())
+
+    @property
+    def import_name(self) -> str | None:
+        """The name `from aicad.parts import ...` takes for this very item, or None."""
+        return next((k for k, v in globals().items() if v is self and k.isupper()), None)
+
+    def extra(self) -> dict:
+        """More to show in the catalog than its dimensions (a motor's lengths)."""
+        return {}
+
+    def __str__(self) -> str:
+        return self.name
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}({self.name})"
+
+
+def _refuse(what: str, given, have: str, own: str):
+    raise PartError(f"{what} {value_text(given)}: aicad.parts has {have}; a part of your own is {own}",
+                    source=caller_source())
+
+
+# --- motors ---------------------------------------------------------------------------------------------------------
+
+@dataclass(frozen=True, repr=False)
+class NemaSpec(_BoughtIn):
+    """A NEMA hybrid stepper motor: its face (`flange` square at most, the `pilot` boss `pilot_h` proud, four `screw`s
+    on a `bolts` square, `tapped` deep into the motor, or through `flange_hole`s on NEMA 23), its `shaft`
+    (`shaft_length` from the boss face, a D-flat `flat` across over its last `flat_length`), its body `length` (one of
+    `lengths`) and a `connector` keep-out (width, height, proud)."""
+
+    kind: ClassVar[str] = "motor"
+    aliases: ClassVar[tuple[str, ...]] = ("motor", "stepper", "stepper motor", "nema", "nema motor")
+
+    size: int
+    length: Quantity
+    lengths: tuple
+    flange: Quantity
+    bolts: Quantity
+    pilot: Quantity
+    pilot_h: Quantity
+    shaft: Quantity
+    shaft_length: Quantity
+    flat_length: Quantity
+    flat: Quantity
+    tapped: Quantity | None
+    flange_hole: Quantity | None
+    screw: Bolt
+    connector: tuple
+    source: str = field(default="", compare=False)
+
+    @property
+    def name(self) -> str:
+        return f"NEMA{self.size}"
+
+    @property
+    def words(self) -> tuple[str, ...]:
+        return (str(self.size), f"nema{self.size}")
+
+    @property
+    def part(self) -> str:
+        return f"Nema({self.size}, length={self.length.value:g}*mm)"
+
+    def pattern(self) -> list[tuple[Quantity, Quantity]]:
+        """The four screws' centres about the shaft's axis, counter-clockwise from (-u, -v), for `Holes(at=)`."""
+        h = Quantity(self.bolts.value / 2, "length")
+        return [(-h, -h), (h, -h), (h, h), (-h, h)]
+
+    def extra(self) -> dict:
+        return {"lengths": "/".join(f"{x.value:g}" for x in self.lengths) + "mm"}
+
+
+FLANGE_14, BOLTS_14, TAPPED_14, PILOT_14, PILOT_H_14, SHAFT_14, SHAFT_L_14, FLAT_L_14, FLAT_14 = _s(
+    (35.3, 26, 3, 22, 2, 5, 24, 15, 4.5), MOONS_14)
+CONNECTOR = _s((16, 11, 7), CONNECTOR_TYPICAL)
+_LENGTHS = {
+    14: _s((27.3, 36, 55.5), MOONS_LENGTHS),
+    17: (sourced(20 * mm, NEMA_TYPICAL), *_s((34, 40, 48), LEISON), sourced(60 * mm, NEMA_TYPICAL)),
+    23: _s((39, 45, 55, 77, 112), MOONS_LENGTHS),
+}
+_DEFAULT_LENGTH = {14: 36, 17: 40, 23: 55}
+
+
+def nema(size: int = 17, length: Quantity | None = None) -> NemaSpec:
+    """A NEMA 14, 17 or 23 stepper of body `length` (one of the drawings' families; default 36, 40 and 55mm)."""
+    from aicad.cards import nema_motor as card  # the card's own values: NEMA 17 and 23's face and shaft
+
+    n = size if isinstance(size, int) and not isinstance(size, bool) else None
+    if n not in _LENGTHS:
+        _refuse("Nema size", size, "NEMA 14, 17 and 23 (Nema(17))", "a NemaSpec(...) of your own: Nema(spec=...)")
+    lengths = _LENGTHS[n]
+    want = _DEFAULT_LENGTH[n] if length is None else require(length, "length", "Nema length", caller_source()).value
+    chosen = next((x for x in lengths if abs(x.value - want) < 1e-6), None)
+    if chosen is None:
+        _refuse(f"Nema({n}) length", length, f"the body lengths {_sizes(x.value for x in lengths)}mm",
+                f"Nema(spec=dataclasses.replace(parts.nema({n}), length={want:g}*mm, source=\"your motor's drawing\"))")
+    if n == 14:
+        return NemaSpec(14, chosen, lengths, FLANGE_14, BOLTS_14, PILOT_14, PILOT_H_14, SHAFT_14, SHAFT_L_14, FLAT_L_14,
+                        FLAT_14, TAPPED_14, None, M3, CONNECTOR)
+    face = card.face(n)
+    if n == 17:
+        return NemaSpec(17, chosen, lengths, face.flange, face.bolts, face.pilot, face.pilot_h, face.shaft,
+                        card.SHAFT_L_17, card.FLAT_L_17, card.FLAT_17, face.tapped, None, M3, CONNECTOR)
+    return NemaSpec(23, chosen, lengths, face.flange, face.bolts, face.pilot, face.pilot_h, face.shaft,
+                    card.SHAFT_L_23, card.FLAT_L_23, card.FLAT_23, None, face.flange_hole, M5, CONNECTOR)
+
+
+@dataclass(frozen=True, repr=False)
+class CouplerSpec(_BoughtIn):
+    """A shaft coupler joining a `d1` and a `d2` shaft: `od` x `length`, its `set_screw`s `set_from_end` from each
+    end. `style` "helical" (the only one with data)."""
+
+    kind: ClassVar[str] = "coupler"
+    aliases: ClassVar[tuple[str, ...]] = ("coupler", "coupling", "shaft coupler", "flexible coupler", "helical coupler")
+
+    name: str
+    d1: Quantity
+    d2: Quantity
+    od: Quantity
+    length: Quantity
+    set_from_end: Quantity
+    style: str = "helical"
+    set_screw: Bolt = M3
+    source: str = field(default="", compare=False)
+
+    @property
+    def part(self) -> str:
+        return f"Coupler({self.d1.value:g}*mm, {self.d2.value:g}*mm)"
+
+
+def _coupler(d1: float, d2: float) -> CouplerSpec:
+    name = "COUPLER_" + f"{d1:g}X{d2:g}".replace(".", "_")
+    return CouplerSpec(name, *_s((d1, d2), COUPLER_VENDORS), *_s((19, 25), COUPLER_VENDORS),
+                       sourced(4.5 * mm, SET_SCREW_TYPICAL))
+
+
+COUPLER_5X8, COUPLER_5X5, COUPLER_6_35X8 = _coupler(5, 8), _coupler(5, 5), _coupler(6.35, 8)
+COUPLERS = (COUPLER_5X8, COUPLER_5X5, COUPLER_6_35X8)
+
+
+def coupler(d1: Quantity = 5 * mm, d2: Quantity = 8 * mm, kind: str = "helical") -> CouplerSpec:
+    """The helical coupler joining a `d1` and a `d2` shaft (either order)."""
+    if kind != "helical":
+        _refuse("Coupler kind", kind, "helical couplers only (no sourced data for jaw or Oldham couplers; print an "
+                "Oldham coupler)", "a CouplerSpec(...) of your own: Coupler(spec=...)")
+    a = require(d1, "length", "Coupler d1", caller_source()).value
+    b = require(d2, "length", "Coupler d2", caller_source()).value
+    found = next((c for c in COUPLERS if {round(c.d1.value, 6), round(c.d2.value, 6)} == {round(a, 6), round(b, 6)}),
+                 None)
+    if found is None:
+        _refuse("Coupler bores", f"{a:g}x{b:g}mm", "5x8, 5x5 and 6.35x8mm", "a CouplerSpec(...) of your own")
+    return found
+
+
+# --- lead screws and their nuts --------------------------------------------------------------------------------------
+
+_LEAD = re.compile(r"Tr\s*(\d+(?:\.\d+)?)\s*[xX×]\s*(\d+(?:\.\d+)?)(?:\s*\(\s*P\s*(\d+(?:\.\d+)?)\s*\))?")
+
+
+@dataclass(frozen=True, repr=False)
+class LeadScrewSpec(_BoughtIn):
+    """A trapezoidal lead screw: `d` major diameter, `pitch`, `starts`; its `lead` is pitch x starts, its `thread`
+    `thread.trapezoidal`'s form. `name` is the designation (`Tr8x2`, or `Tr8x8(P2)` for four starts)."""
+
+    kind: ClassVar[str] = "lead_screw"
+    aliases: ClassVar[tuple[str, ...]] = ("lead screw", "leadscrew", "trapezoidal", "acme")
+
+    name: str
+    d: Quantity
+    pitch: Quantity
+    starts: int = 1
+    source: str = field(default="", compare=False)
+
+    @property
+    def lead(self) -> Quantity:
+        return Quantity(self.pitch.value * self.starts, "length")
+
+    @property
+    def thread(self):
+        from aicad.thread.spec import trapezoidal
+
+        return trapezoidal(f"Tr{self.d.value:g}x{self.pitch.value:g}")
+
+    @property
+    def part(self) -> str:
+        return f'LeadScrew("{self.name}", length=...)'
+
+
+def lead_screw(designation: str = "Tr8x2") -> LeadScrewSpec:
+    """A lead screw by its designation: `"Tr8x2"` (one start, ISO 2904's form) or `"Tr8x8(P2)"` (lead 8, pitch 2:
+    four starts, the vendors' common T8)."""
+    m = _LEAD.fullmatch(designation.strip()) if isinstance(designation, str) else None
+    if m is None:
+        _refuse("LeadScrew designation", designation, 'designations like "Tr8x2" or "Tr8x8(P2)" (diameter x lead, '
+                "(P pitch) for several starts)", 'LeadScrew("Tr10x3")')
+    d, lead, pitch = float(m.group(1)), float(m.group(2)), float(m.group(3) or m.group(2))
+    starts = round(lead / pitch)
+    if starts < 1 or abs(starts * pitch - lead) > 1e-9 or not 0 < pitch < d / 2:
+        _refuse("LeadScrew designation", designation, "a lead that is a whole number of pitches, the pitch under "
+                "half the diameter", 'LeadScrew("Tr8x8(P2)")')
+    source = ISO_2904 if starts == 1 else MULTI_START
+    name = f"Tr{d:g}x{lead:g}" + (f"(P{pitch:g})" if starts > 1 else "")
+    return LeadScrewSpec(name, sourced(d * mm, source), sourced(pitch * mm, source), starts)
+
+
+TR8X2, TR8X8 = lead_screw("Tr8x2"), lead_screw("Tr8x8(P2)")
+
+
+@dataclass(frozen=True, repr=False)
+class FlangeNutSpec(_BoughtIn):
+    """A lead screw's flange nut: for a `thread_d` screw, a `flange_d` x `flange_t` flange, `length` overall, the
+    `body_d` body rising from the flange, `holes` x `hole_d` on a `pcd` circle (the first at 45deg)."""
+
+    kind: ClassVar[str] = "flange_nut"
+    aliases: ClassVar[tuple[str, ...]] = ("flange", "flange nut", "lead screw nut", "lead nut", "brass nut", "t8 nut")
+
+    name: str
+    thread_d: Quantity
+    flange_d: Quantity
+    flange_t: Quantity
+    length: Quantity
+    body_d: Quantity
+    hole_d: Quantity
+    pcd: Quantity
+    holes: int = 4
+    source: str = field(default="", compare=False)
+
+    @property
+    def part(self) -> str:
+        return f'FlangeNut("{self.name}")'
+
+    def pattern(self) -> list[tuple[Quantity, Quantity]]:
+        """The holes' centres about the nut's axis, from 45deg counter-clockwise, for `Holes(at=)`."""
+        r = self.pcd.value / 2
+        return [(Quantity(round(r * math.cos(a), 9), "length"), Quantity(round(r * math.sin(a), 9), "length"))
+                for a in (math.radians(45 + 360 * k / self.holes) for k in range(self.holes))]
+
+
+T8 = FlangeNutSpec("T8", *_s((8, 22, 3.5, 15, 10, 3.5, 16), T8_VENDORS))
+FLANGE_NUTS = {"T8": T8}
+
+
+def flange_nut(name: str = "T8") -> FlangeNutSpec:
+    if name not in FLANGE_NUTS:
+        _refuse("FlangeNut", name, ", ".join(FLANGE_NUTS), "a FlangeNutSpec(...) of your own: FlangeNut(spec=...)")
+    return FLANGE_NUTS[name]
+
+
+# --- linear motion ---------------------------------------------------------------------------------------------------
+
+@dataclass(frozen=True, repr=False)
+class RodSpec(_BoughtIn):
+    """A hardened guide rod of diameter `d`."""
+
+    kind: ClassVar[str] = "rod"
+    aliases: ClassVar[tuple[str, ...]] = ("rod", "guide rod", "linear rod", "linear shaft", "smooth rod")
+
+    name: str
+    d: Quantity
+    source: str = field(default="", compare=False)
+
+    @property
+    def part(self) -> str:
+        return f"Rod({self.d.value:g}*mm, length=...)"
+
+
+ROD8, ROD10, ROD12 = (RodSpec(f"ROD{d}", sourced(d * mm, MYT_LM)) for d in (8, 10, 12))
+RODS = (ROD8, ROD10, ROD12)
+
+
+def rod(d: Quantity = 8 * mm) -> RodSpec:
+    v = require(d, "length", "Rod d", caller_source()).value
+    found = next((r for r in RODS if abs(r.d.value - v) < 1e-6), None)
+    if found is None:
+        _refuse("Rod d", d, "8, 10, 12mm (the LM bearings' rods)", 'RodSpec(name="ROD6", d=6*mm, source="...")')
+    return found
+
+
+@dataclass(frozen=True, repr=False)
+class LinearBearingSpec(_BoughtIn):
+    """A recirculating-ball linear bushing: `bore` (its rod) x `od` x `length`, two retaining-ring grooves
+    `groove_pitch` apart (centre to centre, about its middle), `groove_w` wide, `groove_d` at their bottom."""
+
+    kind: ClassVar[str] = "linear_bearing"
+    aliases: ClassVar[tuple[str, ...]] = ("linear bearing", "linear bushing", "ball bushing", "lmuu")
+
+    name: str
+    bore: Quantity
+    od: Quantity
+    length: Quantity
+    groove_pitch: Quantity
+    groove_w: Quantity
+    groove_d: Quantity
+    source: str = field(default="", compare=False)
+
+    @property
+    def width(self) -> Quantity:  # as a ball `Bearing`'s, so a bore's depth reads either
+        return self.length
+
+    @property
+    def part(self) -> str:
+        return f'LinearBearing("{self.name}")'
+
+    def grooves(self) -> tuple[Quantity, Quantity]:
+        """The grooves' centres from the end face at z = 0."""
+        mid, half = self.length.value / 2, self.groove_pitch.value / 2
+        return Quantity(mid - half, "length"), Quantity(mid + half, "length")
+
+
+_LM = {  # d, D, L, B, W, D1 (MYT; B centre to centre, Decision 9)
+    "LM8UU": ((8, 15, 24, 17.5, 1.1, 14.3), MYT_LM), "LM10UU": ((10, 19, 29, 22, 1.3, 18), MYT_LM),
+    "LM12UU": ((12, 21, 30, 23, 1.3, 20), MYT_LM), "LM8LUU": ((8, 15, 45, 35, 1.1, 14.3), MYT_LML),
+    "LM10LUU": ((10, 19, 55, 44, 1.3, 18), MYT_LML), "LM12LUU": ((12, 21, 57, 46, 1.3, 20), MYT_LML),
+}
+LINEAR_BEARINGS = {name: LinearBearingSpec(name, *_s(v, src)) for name, (v, src) in _LM.items()}
+LM8UU, LM10UU, LM12UU, LM8LUU, LM10LUU, LM12LUU = LINEAR_BEARINGS.values()
+
+
+def linear_bearing(name: str = "LM8UU") -> LinearBearingSpec:
+    if name not in LINEAR_BEARINGS:
+        _refuse("LinearBearing", name, ", ".join(LINEAR_BEARINGS) + " (the LM series: 15mm outside for 8mm; the "
+                "European LME series differs)", 'LinearBearingSpec(name="LMK8UU", bore=8*mm, od=15*mm, length=24*mm, '
+                'groove_pitch=17.5*mm, groove_w=1.1*mm, groove_d=14.3*mm, source="...")')
+    return LINEAR_BEARINGS[name]
+
+
+@dataclass(frozen=True, repr=False)
+class ShaftSupportSpec(_BoughtIn):
+    """A rod's end support (SK, MYT's SH): the rod's axis `axis_h` over the base; `width` x `thickness` (along the
+    rod) base `base_t` thick, a `block_w` upright `height` tall; two `hole_d` holes `hole_pitch` apart; an M4 clamp."""
+
+    kind: ClassVar[str] = "shaft_support"
+    aliases: ClassVar[tuple[str, ...]] = ("shaft support", "rod support", "rod end support", "sk", "sh")
+
+    name: str
+    shaft: Quantity
+    axis_h: Quantity
+    width: Quantity
+    height: Quantity
+    base_t: Quantity
+    hole_pitch: Quantity
+    thickness: Quantity
+    hole_d: Quantity
+    block_w: Quantity
+    source: str = field(default="", compare=False)
+
+    @property
+    def part(self) -> str:
+        return f'ShaftSupport("{self.name}")'
+
+
+_SH = {"SK8": (8, 20, 42, 32.8, 6, 32, 14, 5.5, 21), "SK10": (10, 20, 42, 32.8, 6, 32, 14, 5.5, 21),
+       "SK12": (12, 23, 42, 37.5, 6, 32, 14, 5.5, 21)}
+SHAFT_SUPPORTS = {n: ShaftSupportSpec(n, *_s(v, MYT_SH)) for n, v in _SH.items()}
+SK8, SK10, SK12 = SHAFT_SUPPORTS.values()
+
+
+def shaft_support(name: str = "SK8") -> ShaftSupportSpec:
+    if name not in SHAFT_SUPPORTS:
+        _refuse("ShaftSupport", name, ", ".join(SHAFT_SUPPORTS), "a ShaftSupportSpec(...) of your own")
+    return SHAFT_SUPPORTS[name]
+
+
+@dataclass(frozen=True, repr=False)
+class BearingBlockSpec(_BoughtIn):
+    """A linear bearing's housing (SC..UU): `width` x `length` (along the rod) x `height`, the rod's axis `axis_h`
+    over its base; four `tap` holes `tap_depth` deep in its top at `pitch_across` x `pitch_along`, `hole_d` through."""
+
+    kind: ClassVar[str] = "bearing_block"
+    aliases: ClassVar[tuple[str, ...]] = ("bearing block", "linear bearing block", "pillow linear", "scs", "sc")
+
+    name: str
+    shaft: Quantity
+    axis_h: Quantity
+    width: Quantity
+    height: Quantity
+    pitch_across: Quantity
+    pitch_along: Quantity
+    length: Quantity
+    tap_depth: Quantity
+    hole_d: Quantity
+    tap: Bolt = M4
+    source: str = field(default="", compare=False)
+
+    @property
+    def part(self) -> str:
+        return f'BearingBlock("{self.name}")'
+
+
+_SC = {"SC8UU": ((8, 11, 34, 22, 24, 18, 30, 8, 3.4), M4), "SC10UU": ((10, 13, 40, 26, 28, 21, 35, 12, 4.3), M5),
+       "SC12UU": ((12, 15, 42, 28, 30.5, 26, 36, 12, 4.3), M5)}
+BEARING_BLOCKS = {n: BearingBlockSpec(n, *_s(v, MYT_SC), tap) for n, (v, tap) in _SC.items()}
+SC8UU, SC10UU, SC12UU = BEARING_BLOCKS.values()
+
+
+def bearing_block(name: str = "SC8UU") -> BearingBlockSpec:
+    if name not in BEARING_BLOCKS:
+        _refuse("BearingBlock", name, ", ".join(BEARING_BLOCKS) + " (SCS8UU is SC8UU)",
+                "a BearingBlockSpec(...) of your own")
+    return BEARING_BLOCKS[name]
+
+
+@dataclass(frozen=True, repr=False)
+class RailSpec(_BoughtIn):
+    """A miniature linear rail: `width` x `height`; `hole_d` holes, counterbored `cbore_d` x `cbore_h`, `pitch`
+    apart, the first `end` from an end in the maker's standard (`end_min` to `end_max` allowed)."""
+
+    kind: ClassVar[str] = "rail"
+    aliases: ClassVar[tuple[str, ...]] = ("rail", "linear rail", "linear guide", "mgn")
+
+    name: str
+    width: Quantity
+    height: Quantity
+    cbore_d: Quantity
+    cbore_h: Quantity
+    hole_d: Quantity
+    pitch: Quantity
+    end: Quantity
+    end_min: Quantity
+    end_max: Quantity
+    screw: Bolt = M3
+    source: str = field(default="", compare=False)
+
+    @property
+    def part(self) -> str:
+        return f'Rail("{self.name}", length=...)'
+
+    def holes(self, length: Quantity) -> list[Quantity]:
+        """The holes' x along a rail of `length`: as many `pitch` apart as leave `end_min` at each end, centred."""
+        L, p, e = length.value, self.pitch.value, self.end_min.value
+        n = math.floor((L - 2 * e) / p + 1e-9) + 1
+        first = (L - (n - 1) * p) / 2
+        return [Quantity(round(first + k * p, 9), "length") for k in range(n)]
+
+
+RAILS = {"MGN9": RailSpec("MGN9", *_s((9, 6.5, 6.0, 3.5, 3.5, 20, 30, 5, 15), HIWIN)),
+         "MGN12": RailSpec("MGN12", *_s((12, 8, 6.0, 4.5, 3.5, 25, 35, 5, 20), HIWIN))}
+MGN9, MGN12 = RAILS.values()
+
+
+def rail(name: str = "MGN12") -> RailSpec:
+    if name not in RAILS:
+        _refuse("Rail", name, ", ".join(RAILS), "a RailSpec(...) of your own")
+    return RAILS[name]
+
+
+@dataclass(frozen=True, repr=False)
+class CarriageSpec(_BoughtIn):
+    """A miniature rail's block: `height` from the rail's base to its top, its underside `clearance` over the rail's
+    base, `edge` from the rail's edge to its own, `width`; four `tap` holes `tap_depth` deep at `pitch_across` x
+    `pitch_along`; `body` long, `length` with its end caps."""
+
+    kind: ClassVar[str] = "carriage"
+    aliases: ClassVar[tuple[str, ...]] = ("carriage", "rail block", "linear block", "mgn block")
+
+    name: str
+    rail: str
+    height: Quantity
+    clearance: Quantity
+    edge: Quantity
+    width: Quantity
+    pitch_across: Quantity
+    pitch_along: Quantity
+    body: Quantity
+    length: Quantity
+    tap_depth: Quantity
+    tap: Bolt = M3
+    source: str = field(default="", compare=False)
+
+    @property
+    def part(self) -> str:
+        return f'Carriage("{self.name}")'
+
+
+_BLOCKS = {"MGN9C": ("MGN9", (10, 2.0, 5.5, 20, 15, 10, 18.9, 28.9, 3)),
+           "MGN9H": ("MGN9", (10, 2.0, 5.5, 20, 15, 16, 29.9, 39.9, 3)),
+           "MGN12C": ("MGN12", (13, 3.0, 7.5, 27, 20, 15, 21.7, 34.7, 3.5)),
+           "MGN12H": ("MGN12", (13, 3.0, 7.5, 27, 20, 20, 32.4, 45.4, 3.5))}
+CARRIAGES = {n: CarriageSpec(n, r, *_s(v, HIWIN)) for n, (r, v) in _BLOCKS.items()}
+MGN9C, MGN9H, MGN12C, MGN12H = CARRIAGES.values()
+
+
+def carriage(name: str = "MGN12C") -> CarriageSpec:
+    if name not in CARRIAGES:
+        _refuse("Carriage", name, ", ".join(CARRIAGES), "a CarriageSpec(...) of your own")
+    return CARRIAGES[name]
+
+
+# --- rotary -----------------------------------------------------------------------------------------------------------
+
+@dataclass(frozen=True, repr=False)
+class BallBearingSpec(_BoughtIn, Bearing):
+    """A deep-groove ball bearing (a catalog `Bearing`, so `hole.bore` and `fit()` take it): `bore` x `od` x
+    `width`; the shoulders a spacer or a housing lip must keep to (NSK's abutment dimensions): `shaft_shoulder` the
+    least diameter of a shaft-side shoulder or spacer, `housing_shoulder` the most of a housing lip, each for an open
+    bearing and `_shielded`; `shaft_shoulder_max` where a maker gives one (NTN 608); a flanged one's `flange_d` x
+    `flange_w`."""
+
+    kind: str = field(default="bearing", init=False, repr=False)
+    shaft_shoulder: Quantity | None = None
+    housing_shoulder: Quantity | None = None
+    shaft_shoulder_shielded: Quantity | None = None
+    housing_shoulder_shielded: Quantity | None = None
+    shaft_shoulder_max: Quantity | None = None
+    flange_d: Quantity | None = None
+    flange_w: Quantity | None = None
+    source: str = field(default="", compare=False)
+
+    aliases: ClassVar[tuple[str, ...]] = ("ball bearing", "miniature bearing", "flanged bearing")
+
+    @property
+    def part(self) -> str:
+        return f'BallBearing("{self.name}")'
+
+
+_NSK = {  # d, D, B, da min open, da min shielded, Da max open, Da max shielded
+    "623": (3, 10, 4, 4.2, 4.3, 8.8, 8.0), "624": (4, 13, 5, 5.6, 6.0, 11.4, 11.3),
+    "625": (5, 16, 5, 7.0, 7.5, 14.0, 13.8), "626": (6, 19, 6, 8.0, 8.5, 17.0, 16.5),
+    "688": (8, 16, 4, 9.6, 10.2, 14.4, 14.2), "608": (8, 22, 7, 10.0, 10.5, 20.0, 19.0),
+}
+_FLANGES = {"623": (11.5, 1), "624": (15, 1), "625": (18, 1), "626": (22, 1.5), "688": (18, 1), "608": (25, 1.5)}
+
+
+def _ball(name: str, flanged: bool) -> BallBearingSpec:
+    d, D, B, da, da_s, Da, Da_s = _s(_NSK[name], NSK)
+    extra = dict(zip(("flange_d", "flange_w"), _s(_FLANGES[name], NSK))) if flanged else {}
+    most = sourced(12.2 * mm, NTN) if name == "608" else None
+    return BallBearingSpec(("F" if flanged else "") + name, d, D, B, shaft_shoulder=da, housing_shoulder=Da,
+                           shaft_shoulder_shielded=da_s, housing_shoulder_shielded=Da_s, shaft_shoulder_max=most,
+                           **extra)
+
+
+BALL_BEARINGS = {b.name: b for b in [*(_ball(n, False) for n in _NSK), *(_ball(n, True) for n in _NSK)]}
+B623, B624, B625, B626, B688, B608, F623, F624, F625, F626, F688, F608 = BALL_BEARINGS.values()
+
+
+def ball_bearing(name: str = "608") -> BallBearingSpec:
+    """A ball bearing by its number: 623, 624, 625, 626, 688, 608, or F (flanged) before it; a 2Z or 2RS suffix
+    names the same bearing (use its `_shielded` shoulders)."""
+    key = re.sub(r"(-?2?(ZZ|Z|RS|2RS))$", "", name.strip().upper()) if isinstance(name, str) else None
+    if key not in BALL_BEARINGS:
+        _refuse("BallBearing", name, ", ".join(_NSK) + " and their flanged F versions",
+                'Bearing(name="6000", bore=10*mm, od=26*mm, width=8*mm)')
+    return BALL_BEARINGS[key]
+
+
+@dataclass(frozen=True, repr=False)
+class PillowBlockSpec(_BoughtIn):
+    """A housed bearing: `style` "flange" (KFL: its axis square to its `length` x `width` plate, `height` thick) or
+    "pillow" (KP: its axis along `width`, `axis_h` over the base, `height` tall); two `hole_d` holes `hole_pitch`
+    apart. Vendor-typical: each value's `tolerance` holds the vendors' spread."""
+
+    kind: ClassVar[str] = "pillow_block"
+    aliases: ClassVar[tuple[str, ...]] = ("pillow block", "flange bearing", "bearing housing", "kfl", "kp")
+
+    name: str
+    bore: Quantity
+    length: Quantity
+    width: Quantity
+    height: Quantity
+    hole_d: Quantity
+    hole_pitch: Quantity
+    axis_h: Quantity | None = None
+    style: str = "flange"
+    source: str = field(default="", compare=False)
+
+    @property
+    def part(self) -> str:
+        return f'PillowBlock("{self.name}")'
+
+
+def _span(v: float, lo: float, hi: float, source: Source) -> Sourced:
+    return sourced(v * mm, source, tolerance=(lo * mm, hi * mm))
+
+
+KFL08 = PillowBlockSpec("KFL08", *_s((8,), KFL_VENDORS), _span(48, 47, 48, KFL_VENDORS), *_s((27, 11), KFL_VENDORS),
+                        _span(5, 4.8, 5, KFL_VENDORS), _span(36.5, 36, 37, KFL_VENDORS))
+KP08 = PillowBlockSpec("KP08", *_s((8, 55, 13, 29), KP_VENDORS), _span(5, 4.8, 5, KP_VENDORS),
+                       *_s((42, 15), KP_VENDORS), style="pillow")
+PILLOW_BLOCKS = {"KFL08": KFL08, "KP08": KP08}
+
+
+def pillow_block(name: str = "KFL08") -> PillowBlockSpec:
+    if name not in PILLOW_BLOCKS:
+        _refuse("PillowBlock", name, ", ".join(PILLOW_BLOCKS), "a PillowBlockSpec(...) of your own")
+    return PILLOW_BLOCKS[name]
+
+
+# --- the tools that reach the screws ---------------------------------------------------------------------------------
+
+@dataclass(frozen=True, repr=False)
+class HexKey(_BoughtIn):
+    """A DIN 911 hex key: `s` across flats, `e` across corners (max), `l1` the long arm, `l2` the short."""
+
+    kind: ClassVar[str] = "hex_key"
+    aliases: ClassVar[tuple[str, ...]] = ("hex key", "allen key", "allen wrench", "key")
+
+    s: Quantity
+    e: Quantity
+    l1: Quantity
+    l2: Quantity
+
+    @property
+    def name(self) -> str:
+        return f"KEY{self.s.value:g}"
+
+    @property
+    def part(self) -> str:
+        return f"reach(..., tool=hex_key({self.s.value:g}))"
+
+
+KEYS = {s: HexKey(*_s((s, e, l1, l2), DIN_911)) for s, e, l1, l2 in (
+    (1.5, 1.68, 45, 14), (2, 2.25, 50, 16), (2.5, 2.82, 56, 18), (3, 3.39, 63, 20), (4, 4.53, 70, 25),
+    (5, 5.67, 80, 28), (6, 6.81, 90, 32), (8, 9.09, 100, 36))}
+KEY_FOR = {2: 1.5, 2.5: 2, 3: 2.5, 4: 3, 5: 4, 6: 5, 8: 6}  # thread d -> key s (DIN 912; M2, M2.5 ISO 4762)
+
+
+def hex_key(s: float) -> HexKey:
+    """The DIN 911 key of size `s` (mm across flats, a number: `hex_key(2.5)`)."""
+    if isinstance(s, Quantity):
+        s = s.value
+    if s not in KEYS:
+        _refuse("hex key", s, f"DIN 911's {', '.join(f'{k:g}' for k in KEYS)}mm keys", "reach(..., room=...)")
+    return KEYS[s]
+
+
+def key_for(screw: Bolt) -> HexKey:
+    """The key a socket screw of `screw`'s thread takes (DIN 912; ISO 10642's flat heads take this size too,
+    conservatively: theirs is one smaller)."""
+    d = round(screw.d.value, 6)
+    if d not in KEY_FOR:
+        _refuse("a hex key for", screw.name, "keys for M2 to M8", "reach(..., tool=hex_key(<its key>))")
+    return KEYS[KEY_FOR[d]]
+
+
+@dataclass(frozen=True, repr=False)
+class Screwdriver(_BoughtIn):
+    """A Phillips screwdriver: `shaft_d` x `blade` (its shaft's length), then a `handle_d` handle."""
+
+    kind: ClassVar[str] = "screwdriver"
+    aliases: ClassVar[tuple[str, ...]] = ("screwdriver", "driver", "phillips")
+
+    tip: str
+    shaft_d: Quantity
+    blade: Quantity
+    handle_d: Quantity
+
+    @property
+    def name(self) -> str:
+        return self.tip
+
+    @property
+    def part(self) -> str:
+        return f'reach(..., tool=screwdriver("{self.tip}"))'
+
+
+PH1 = Screwdriver("PH1", *_s((4, 60, 18), WIHA_PH1))
+PH2 = Screwdriver("PH2", *_s((6, 100, 36), WIHA_PH2))
+SCREWDRIVERS = {"PH1": PH1, "PH2": PH2}
+
+
+def screwdriver(tip: str) -> Screwdriver:
+    if tip not in SCREWDRIVERS:
+        _refuse("screwdriver", tip, "PH1 and PH2", "reach(..., room=...)")
+    return SCREWDRIVERS[tip]
+
+
+HAND_D, HAND_L = (sourced(20 * mm, HAND_TYPICAL),) * 2
+FINGERS = sourced(20 * mm, HAND_TYPICAL)  # a thumb screw's finger zone: its knob + this across
+
+NEMA14, NEMA17, NEMA23 = nema(14), nema(17), nema(23)
+
+ITEMS = [NEMA14, NEMA17, NEMA23, *COUPLERS, TR8X2, TR8X8, T8, *RODS, *LINEAR_BEARINGS.values(),
+         *SHAFT_SUPPORTS.values(), *BEARING_BLOCKS.values(), *RAILS.values(), *CARRIAGES.values(),
+         *BALL_BEARINGS.values(), *PILLOW_BLOCKS.values(), *KEYS.values(), PH1, PH2]
+
+__all__ = [
+    "B608", "B623", "B624", "B625", "B626", "B688", "COUPLER_5X5", "COUPLER_5X8", "COUPLER_6_35X8", "F608", "F623",
+    "F624", "F625", "F626", "F688", "FINGERS", "HAND_D", "HAND_L", "ITEMS", "KEYS", "KFL08", "KP08", "LM10LUU",
+    "LM10UU", "LM12LUU", "LM12UU", "LM8LUU", "LM8UU", "MGN12", "MGN12C", "MGN12H", "MGN9", "MGN9C", "MGN9H",
+    "NEMA14", "NEMA17", "NEMA23", "PH1", "PH2", "ROD10", "ROD12", "ROD8", "SC10UU", "SC12UU", "SC8UU", "SK10",
+    "SK12", "SK8", "T8", "TR8X2", "TR8X8",
+    "BallBearingSpec", "BearingBlockSpec", "CarriageSpec", "CouplerSpec", "FlangeNutSpec", "HexKey",
+    "LeadScrewSpec", "LinearBearingSpec", "NemaSpec", "PartError", "PillowBlockSpec", "RailSpec", "RodSpec",
+    "Screwdriver", "ShaftSupportSpec",
+    "ball_bearing", "bearing_block", "carriage", "coupler", "flange_nut", "hex_key", "key_for", "lead_screw",
+    "linear_bearing", "nema", "pillow_block", "rail", "rod", "screwdriver", "shaft_support",
+]

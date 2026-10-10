@@ -374,6 +374,17 @@ def catalog_item(item, profile) -> dict:
     from aicad.catalog import (Bearing, Bolt, Connector, Contact, Insert, PanelPart, Shaft, WoodScrew, clearance,
                                clearance_table, fit, import_name)
 
+    if getattr(item, "bought_in", False):  # D1: a bought-in part, its dimensions sourced, the call that places it
+        out = {"kind": item.kind, "name": item.name, "module": "aicad.parts", "part": item.part}
+        if item.import_name is not None:
+            out["import"] = item.import_name
+        out.update({k: _plain(v) for k, v in item.values().items()})
+        out.update(item.extra())
+        if isinstance(item, Bearing):
+            out["fit"] = {mode: _plain(fit(item, mode, profile)) for mode in profile.fits}
+        out["values"] = "typical" if item.typical else "datasheet"
+        out["source"] = item.source_text
+        return out
     out = {"kind": item.kind, "name": item.name}
     imported = import_name(item)
     if imported is not None and imported != item.name:  # M2e Task 6: the bolt "6-32" is UNC6_32 in Python

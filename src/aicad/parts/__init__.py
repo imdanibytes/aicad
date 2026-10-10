@@ -1,0 +1,19 @@
+"""Bought-in parts (D1 spec §1): `from aicad.parts import LM8UU, Nema, LinearBearing`. Each part's data is sourced
+(`aicad.parts.data`; `aicad catalog lm8uu` prints it with its sources) and each is a `Part` (Task 2): `process =
+"none"`, a material, a simple but dimensionally correct body, ports naming its mating faces and axes. Pure Python."""
+from aicad.parts.data import *  # noqa: F403 (the data's names are the package's)
+from aicad.parts.data import (ITEMS, PartError, ball_bearing, bearing_block, carriage, coupler, flange_nut, hex_key,
+                              key_for, lead_screw, linear_bearing, nema, pillow_block, rail, rod, screwdriver,
+                              shaft_support)
+
+__all__ = [
+    "BallBearingSpec", "BearingBlockSpec", "CarriageSpec", "CouplerSpec", "FINGERS", "FlangeNutSpec", "HAND_D",
+    "HAND_L", "HexKey", "KEYS", "LeadScrewSpec", "LinearBearingSpec", "NemaSpec", "PillowBlockSpec", "RailSpec",
+    "RodSpec", "Screwdriver", "ShaftSupportSpec",
+    "B608", "B623", "B624", "B625", "B626", "B688", "COUPLER_5X5", "COUPLER_5X8", "COUPLER_6_35X8", "F608", "F623",
+    "F624", "F625", "F626", "F688", "ITEMS", "KFL08", "KP08", "LM10LUU", "LM10UU", "LM12LUU", "LM12UU", "LM8LUU",
+    "LM8UU", "MGN12", "MGN12C", "MGN12H", "MGN9", "MGN9C", "MGN9H", "NEMA14", "NEMA17", "NEMA23", "PH1", "PH2",
+    "PartError", "ROD10", "ROD12", "ROD8", "SC10UU", "SC12UU", "SC8UU", "SK10", "SK12", "SK8", "T8", "TR8X2",
+    "TR8X8", "ball_bearing", "bearing_block", "carriage", "coupler", "flange_nut", "hex_key", "key_for",
+    "lead_screw", "linear_bearing", "nema", "pillow_block", "rail", "rod", "screwdriver", "shaft_support",
+]

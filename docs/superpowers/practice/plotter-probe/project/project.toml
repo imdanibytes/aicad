@@ -1,0 +1,15 @@
+[project]
+process = "fdm"
+material = "petg"
+
+[fdm]
+nozzle = "0.4mm"
+min_wall = "1.2mm"
+build_volume = ["220mm", "220mm", "250mm"]
+
+[fits]
+hole = "0.2mm"
+
+# bought-in materials aicad does not ship
+[materials.rubber]
+density = "1.1g/cm3"

@@ -22,7 +22,6 @@ from OCP.gp import gp_Pnt, gp_Trsf
 
 from aicad.core.boolean import Cut, Meeting, MeetingFrame, RegionRef
 from aicad.core.datums import Datum, DatumRef, FrameRef, Origin, frame_refs
-from aicad.help_pages import ADDRESSING
 from aicad.core.features import (
     Chamfer, Draft, Extrude, Fillet, HelicalSweep, Holes, Loft, Revolve, Shell, Split, _EdgeFeature,
 )
@@ -47,6 +46,7 @@ from aicad.kernel.sketch import sketch_face
 from aicad.kernel.serialize import prune_frames
 from aicad.kernel.tagged import KernelOpError, LocalBody, TaggedShape, ToolBox, drop_tilted_frames, is_stale
 from aicad.errors import AicadError
+from aicad.help_pages import ADDRESSING
 from aicad.profile import active_profile
 from aicad.refs.faceset import (
     FaceSet, ReferenceCardinalityError, ReferenceDiagnostic, SelectorError, UnknownReferenceError, resolve,
@@ -1166,6 +1166,10 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
     if isinstance(feature, Holes):
         # a face's flat frame, or a datum's own (D1: Holes.through(<a datum>), drilled from its plane along -n)
         frames = [_local_frame(body, datums, face, feature, roles) for face in feature.faces]
+        if body is not None and isinstance(feature.faces[0], (Datum, DatumRef)):  # D1: from where it meets material
+            from aicad.kernel.holes import datum_start
+
+            frames = [datum_start(body, frames[0], feature, active_profile())]
         if drilled is not None:
             drilled.update(((feature, i if feature.pattern else None), f) for i, f in enumerate(frames))
         if feature.spec is not None:  # M6a: a HoleSpec, resolved for the part's process

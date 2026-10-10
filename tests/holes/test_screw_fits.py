@@ -313,7 +313,7 @@ def test_pattern_instances_holes_are_a_direct_childs():
     assert first.passed
     assert second.code == "encapsulation" and second.message == (
         "screw_fits(M3x8): the through hole lid.screws is row.lids's prototype's, which is never placed: pass a "
-        "placed instance's holes, as self.lids[0].screws (one screw_fits per instance)")
+        "placed instance's holes, as self.lids[0].screws (one screw_fits per instance) (aicad help addressing)")
 
 
 # --- L1 final fixes: no stock length in the fitting range names the nearest stock lengths (after-probe point 10) ---

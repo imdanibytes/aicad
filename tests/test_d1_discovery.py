@@ -95,6 +95,26 @@ def test_no_skills_drops_the_cards_block_too(project):
     assert "cards:" not in out and "[ ]" not in out, out
 
 
+def test_the_mcp_build_with_skills_false_drops_the_cards_block_too(project):
+    pytest.importorskip("mcp")
+    import anyio
+
+    from aicad.client import WorkerClient
+    from aicad.mcp_server import AicadTools
+
+    client = WorkerClient(timeout=120)
+    try:
+        tools = AicadTools(client)
+        full = anyio.run(lambda: tools.build(file="parts/plate.py", root=str(project))).content[0].text
+        assert any(line.startswith("cards: nema_motor") for line in full.splitlines()), full
+        result = anyio.run(lambda: tools.build(file="parts/plate.py", root=str(project), skills=False))
+        text = result.content[0].text
+        assert "cards:" not in text and "[ ]" not in text, text
+        assert [c["name"] for c in result.structured_content["cards"]] == ["nema_motor"]
+    finally:
+        client.close()
+
+
 def test_card_available_skips_a_bought_in_parts_class(project):
     _, out = _cli("build", "parts/motor.py", "--root", project, "--json")
     assert "card-available" not in [d["code"] for d in json.loads(out)["diagnostics"]]

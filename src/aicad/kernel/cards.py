@@ -507,7 +507,7 @@ class KernelMeasure:
         for index in indices:
             face = feature.faces[0 if index is None else index]
             if isinstance(face, (Datum, DatumRef)):
-                owner = self.built.owner_of(Ref(feature, "wall"))
+                owner = self.built.owner_of(feature.wall)
                 face = drilled_frames(owner, feature)[0 if index is None else index]
                 face = face if owner.placement is None else face.transformed(owner.placement)
             for _ in feature.at:

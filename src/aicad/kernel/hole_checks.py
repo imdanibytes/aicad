@@ -234,20 +234,21 @@ def measure_hole_check(node: Built, decl, profile) -> Outcome:
     axes = hole_axes(node, holes)
     several = len(axes) > 1
     if decl.kind in ("insert wall", "pilot wall"):
-        readings, round_readings, teardrops = [], [], False
+        read = []  # (hole, its depth, its outline, its reading)
         for a in axes:
             outline = _outline(a, holes, resolved, direction)
             depth = holes.depth if holes.depth is not None else _through_depth(rays, a, outline)
             # no material beside the hole: rays in the drilled face's plane would only graze it
             reading = _radial_wall(rays, a, depth, outline) if depth > 0 else Reading(0.0, a.point, a, NO_MATERIAL)
-            readings.append(reading)
-            if outline.overhang is not None and depth > 0:  # D1: a teardrop is read again as the round hole
-                teardrops = True
-                round_readings.append(_radial_wall(rays, a, depth, outline, round_r=outline.r))
-            else:
-                round_readings.append(reading)
-        worst = min(readings, key=lambda x: x.value)
-        round_worst = min(round_readings, key=lambda x: x.value) if teardrops else None
+            read.append((a, depth, outline, reading))
+        worst = min((x[3] for x in read), key=lambda x: x.value)
+        round_worst = None
+        teardrops = [x for x in read if x[2].overhang is not None and x[1] > 0]
+        if teardrops and worst.why is None and worst.value < spec.minimum.value - 1e-6:
+            # D1: a failing check reads each teardrop again as its round hole (the others as they are)
+            round_worst = min((_radial_wall(rays, a, depth, outline, round_r=outline.r)
+                               if outline.overhang is not None and depth > 0 else reading
+                               for a, depth, outline, reading in read), key=lambda x: x.value)
         return _wall_outcome(node, decl, spec, worst, holes, several, r, process, profile, round_worst)
     if decl.kind == "under seat":
         what = f"the {holes.spec.seat or 'seat'} breaks through into empty space"
@@ -424,11 +425,13 @@ def _holder(node: Built, holes, what: str, decl) -> Built:
     pattern = next((p for p in vars(node.part).values() if isinstance(p, PartPattern) and p.prototype is part), None)
     if pattern is not None:
         message = (f"the {what} hole {holes.path} is {pattern.path}'s prototype's, which is never placed: pass a "
-                   f"placed instance's holes, as self.{pattern.name}[0].{holes.name} (one screw_fits per instance)")
+                   f"placed instance's holes, as self.{pattern.name}[0].{holes.name} (one screw_fits per instance)"
+                   + ADDRESSING)
     else:
         message = (f"the {what} hole {holes.path} is not a hole of a direct child of {node.part.path}: screw_fits "
                    f"takes a direct child's holes (self.lid.screws) or a part pattern instance's "
-                   f"(self.lids[0].screws), declared in the checks() of the assembly holding both parts")
+                   f"(self.lids[0].screws), declared in the checks() of the assembly holding both parts"
+                   + ADDRESSING)
     raise EncapsulationError(message, path=node.part.path, source=decl.source)
 
 

@@ -9,7 +9,7 @@ from aicad.help_pages import ADDRESSING, SNIPPETS, addressing_text
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import volume
 from aicad.profile import Profile
-from tests.addressing.parts import Base, Joined, Plate
+from tests.addressing.parts import Base, Joined, Pad, Plate
 
 FDM = Profile(process="fdm")
 WORKED = (Path(__file__).parent / "parts.py").read_text(encoding="utf-8")
@@ -67,3 +67,35 @@ def test_an_xyz_on_a_pattern_ends_with_the_page():
     with pytest.raises(PointError) as exc:
         Pattern().record()
     assert exc.value.message.endswith(ADDRESSING), exc.value.message
+
+
+def test_a_childs_port_as_a_features_input_ends_with_the_page():
+    from aicad.core.graph import EncapsulationError
+
+    class Perched(Part):
+        def build(self):
+            self.pad = Pad()
+            self.cap = Box(2 * mm, 2 * mm, 2 * mm).on(self.pad.slab.top)
+
+    with pytest.raises(EncapsulationError) as exc:
+        Perched().record()
+    assert exc.value.message.endswith(ADDRESSING), exc.value.message
+
+
+def test_screw_fits_on_a_grandchild_ends_with_the_page():
+    from aicad import Assembly, screw_fits
+
+    class Inner(Assembly):
+        def build(self):
+            self.base = Base()
+
+    class Outer(Assembly):
+        def build(self):
+            self.inner = Inner()
+            self.pad = Pad()
+
+        def checks(self):
+            yield screw_fits(M3, 10 * mm, through=self.pad.screw, into=self.inner.base.left_trap)
+
+    [check] = [c for c in build(Outer(), FDM).checks if "screw" in c.name or c.code == "encapsulation"]
+    assert check.status == "fail" and check.message.endswith(ADDRESSING), check.message

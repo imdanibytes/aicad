@@ -104,7 +104,7 @@ def test_port_passed_to_on():
     assert exc.value.code == "encapsulation"
     assert str(exc.value) == (
         "perched.cap: perched.left.top is a port of the child part perched.left; a feature can only use "
-        "perched's own faces: place perched.left with joint() instead"
+        "perched's own faces: place perched.left with joint() instead (aicad help addressing)"
     )
 
 
@@ -132,7 +132,8 @@ def test_a_child_ports_ref_suggests_joint():
     assert exc.value.code == "encapsulation"
     assert str(exc.value) == (
         "perched.cap uses perched.left.base.top, the face of port perched.left.top of the child part perched.left; "
-        "a feature can only use perched's own faces: place perched.left with joint() instead"
+        "a feature can only use perched's own faces: place perched.left with joint() instead (aicad help "
+        "addressing)"
     )
 
 

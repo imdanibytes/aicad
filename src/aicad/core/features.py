@@ -8,6 +8,7 @@ from aicad.core.sketch_path import SketchPath
 from aicad.core.units import Bound, Quantity, UnitError, deg, mm, positive, require, to_mm, value_text
 from aicad.core.xyz import PATTERN, PartPoint, PointError
 from aicad.errors import UnknownRoleError, caller_source
+from aicad.help_pages import ADDRESSING
 
 Offset = tuple[Quantity, Quantity] | PartPoint
 
@@ -28,7 +29,7 @@ def _face_refs(feature: Feature, value: object) -> list[Ref]:
             )
         raise EncapsulationError(
             f"{value} is a port of the child part {value.owner.path}; a feature can only use {part.path}'s own "
-            f"faces: place {value.owner.path} with joint() instead",
+            f"faces: place {value.owner.path} with joint() instead" + ADDRESSING,
             path=feature.path, source=feature._source,
         )
     raise ModelError(
@@ -211,14 +212,23 @@ class Holes(Feature):
         """Drill into `face`: one planar face, or several (a list, or a
         pattern's set role), which makes this a pattern of that many
         instances in that order. A datum frame (`Datum.frame`, `Datum.offset`,
-        one of `Datum.offsets`' frames) drills from its plane along its -n
-        (D1): for a face a later feature split (aicad help addressing)."""
+        one of `Datum.offsets`' frames) drills along its -n from where its
+        axis first meets material at or under its plane (D1): for a face a
+        later feature split (aicad help addressing). A datum pattern, or a
+        list holding a datum, is refused: one datum frame per `Holes`."""
         from aicad.core.datums import Datum, DatumPattern, DatumRef  # datums imports this module
 
+        several = None
         if isinstance(face, DatumPattern):
-            raise ModelError(f"Holes.through() takes one datum frame; {face.path} is a pattern of {face.count} "
-                             f"datums: use {face.name or 'the pattern'}[i]", code="bad-feature-args",
-                             source=caller_source())
+            several = (f"{face.path} is a pattern of {face.count} datums: use {face.name}[i]" if face.name is not None
+                       else f"a pattern of {face.count} datums: assign it (self.levels = Datum.offsets(...)) and use "
+                            f"self.levels[i]")
+        elif isinstance(face, (list, tuple)) and any(isinstance(item, (Datum, DatumRef)) for item in face):
+            several = (f"a list of {len(face)} frames holding a datum is {len(face)} frames: use one datum, a Holes "
+                       f"each")
+        if several is not None:
+            raise ModelError(f"Holes.through() takes one datum frame; {several}" + ADDRESSING,
+                             code="bad-feature-args", source=caller_source())
         if isinstance(face, (Datum, DatumRef)):
             self._check_mutable()
             self.target, self.faces, self.pattern = face, (face,), False

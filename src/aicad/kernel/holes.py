@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeWire
 from OCP.gp import gp_Pln
 
+from aicad.help_pages import ADDRESSING
 from aicad.hole.spec import TEARDROP_CLIP, TEARDROP_WITHIN, HoleError, ResolvedSegment
 from aicad.kernel.faces import bounds
 from aicad.kernel.frames import Frame
@@ -227,11 +228,72 @@ def _ray_starts(f: Frame, centre: Vec, axis: Vec, r: float) -> list[Vec]:
     return out
 
 
-def _from_datum(feature) -> bool:
-    """Whether `feature` (a `Holes`) is drilled from a datum's plane (D1: `Holes.through(<a datum>)`)."""
-    from aicad.core.datums import Datum, DatumRef
+def _axis_pieces(shape, centre: Vec, axis: Vec, radius: float, length: float) -> list[tuple[float, float]]:
+    """`(lo, hi)` along `axis` from `centre` of each solid piece a cylinder of `radius`, `length` long down the
+    axis, has in common with `shape`; none when OCCT cannot do the boolean."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
+    from OCP.TopAbs import TopAbs_SOLID
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 
-    return bool(feature.faces) and isinstance(feature.faces[0], (Datum, DatumRef))
+    from aicad.kernel.faces import extent_along
+
+    pieces = []
+    try:
+        probe = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*centre), gp_Dir(*axis)), radius, length).Shape()
+        common = BRepAlgoAPI_Common(shape, probe)
+        if common.IsDone():
+            explorer = TopExp_Explorer(common.Shape(), TopAbs_SOLID)
+            while explorer.More():
+                pieces.append(extent_along(explorer.Current(), centre, axis))
+                explorer.Next()
+    except Exception:  # builtin-ok: an OCCT failure reads as no material; the caller falls back
+        return []
+    return pieces
+
+
+def datum_start(target: TaggedShape, frame: Frame, feature, profile) -> Frame:
+    """The frame a `Holes` drilled from a datum (D1: `Holes.through(<a datum>)`) cuts from: the datum's own when
+    its holes meet material at or under its plane; else that frame moved along -n to where they first meet it
+    (each hole's bore, down its axis), so a seat, a nut trap's pocket or a blind depth starts in the material, as
+    drilled from the face. The checks and ports read the moved frame. Holes that first meet material at different
+    depths, or an xyz that gives the coordinate along n (the datum's plane, which they no longer start on), are
+    `bad-feature-args` at the feature's line."""
+    from aicad.core.graph import ModelError
+    from aicad.core.xyz import PointError
+
+    def refuse(message: str) -> ModelError:
+        return ModelError(message, path=feature.path, code="bad-feature-args", source=feature._source)
+
+    if feature.spec is None:
+        radius = feature.r
+    else:
+        radius = feature.spec.resolve(process_of(feature.owner, profile).value, profile).segments[-1].d / 2
+    axis = tuple(-c for c in frame.n)
+    x0, y0, z0, x1, y1, z1 = bounds(target.shape)
+    middle = ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
+    gaps = []
+    for u, v in hole_offsets(feature, frame):
+        centre = frame.point(u, v)
+        length = math.dist((x0, y0, z0), (x1, y1, z1)) + math.dist(centre, middle) + 2
+        pieces = _axis_pieces(target.shape, centre, axis, radius, length)
+        if pieces:  # a hole that meets no material is left to the cut (no-effect) as before
+            gaps.append(max(0.0, min(lo for lo, _ in pieces)))
+    if not gaps or max(gaps) <= 1e-4:
+        return frame
+    if max(gaps) - min(gaps) > 1e-6:
+        shown = ", ".join(f"{round(g, 3):g}mm" for g in gaps)
+        raise refuse(f"the holes first meet material at different depths under {feature.target} ({shown}): put the "
+                     f"datum on the face's plane, or drill each depth from its own datum" + ADDRESSING)
+    moved = Frame(frame.point(dn=-gaps[0]), frame.u, frame.v, frame.n)
+    try:
+        hole_offsets(feature, moved)
+    except PointError as err:
+        raise refuse(f"{err.message.split(' is ')[0]} gives the coordinate along {feature.target}'s normal, but the "
+                     f"holes start where they meet material, {round(gaps[0], 3):g}mm under its plane: leave that "
+                     f"coordinate out" + ADDRESSING) from None
+    return moved
 
 
 def _through_length(target: TaggedShape, f: Frame, centre: Vec, segments, everything: float,
@@ -244,42 +306,23 @@ def _through_length(target: TaggedShape, f: Frame, centre: Vec, segments, everyt
     not end the hole; G2a final fixes round 2): so a rib under part of the hole is cut through, and a side wall
     that only grazes the bore, outside the rays, and joins the drilled wall to the far one (the after-probe's
     housing: one connected piece in the cylinder) does not carry the hole through the whole part. The hole runs
-    there plus `EXIT_MARGIN` (at most half the gap to the next material along the axis). A hole drilled from a
-    datum whose plane is off the body starts in the first material along its axis (D1). Any other hole whose mouth
-    touches no material (or a boolean OCCT cannot do) goes through everything, as a diameter hole does. A seat
-    deeper than that material is `bad-hole` at the feature's line. Returns the length
+    there plus `EXIT_MARGIN` (at most half the gap to the next material along the axis). (A hole drilled from a
+    datum off the body starts at the material: `datum_start`, D1.) A hole whose mouth touches no material (or a
+    boolean OCCT cannot do) goes through everything, as a diameter hole does. A seat deeper than that material is
+    `bad-hole` at the feature's line. Returns the length
     and a note `(code, message)` or None: more material further on the axis, or material of the starting piece
     running on past the hole beside the rays (`STOPS_CODE`, naming the faces where the rays meet it; not for a
     panel part, which mounts in one wall), or the fallback through everything
     (`THROUGH_CODE`). One boolean per hole: a cost a large pattern of through spec holes pays."""
-    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
-    from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
-    from OCP.TopAbs import TopAbs_SOLID
-    from OCP.TopExp import TopExp_Explorer
-    from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
-
     from aicad.kernel.explain import face_name
-    from aicad.kernel.faces import extent_along
 
     axis = tuple(-c for c in f.n)
     seat = sum(s.length for s in segments[:-1])
     x0, y0, z0, x1, y1, z1 = bounds(target.shape)
     length, thick = everything, sum(abs(n) * e for n, e in zip(f.n, (x1 - x0, y1 - y0, z1 - z0)))  # a ceiling
-    try:
-        probe = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*centre), gp_Dir(*axis)), segments[-1].d / 2,
-                                         everything).Shape()
-        common = BRepAlgoAPI_Common(target.shape, probe)
-        pieces = []
-        if common.IsDone():
-            explorer = TopExp_Explorer(common.Shape(), TopAbs_SOLID)
-            while explorer.More():
-                pieces.append(extent_along(explorer.Current(), centre, axis))
-                explorer.Next()
-    except Exception:  # builtin-ok: an OCCT failure falls back to a hole through everything, as before
-        pieces = []
+    # an OCCT failure falls back to a hole through everything, as before
+    pieces = _axis_pieces(target.shape, centre, axis, segments[-1].d / 2, everything)
     starting = [hi for lo, hi in pieces if lo <= 1e-4]
-    if not starting and pieces and _from_datum(feature):  # D1: a datum off the body starts at the first material
-        starting = [min(pieces)[1]]  # measured from the datum's plane, so its gap (lo) is in the length
     note = None
     if starting:
         thick = max(starting)

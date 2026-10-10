@@ -21,6 +21,7 @@ from aicad.core.units import Angle, Length, Quantity, deg, mm, require, to_mm, v
 from aicad.core.xyz import PATTERN, PartPoint, PointError
 from aicad.diagnostics import ADVISORY, ALLOWABLE, SCOPABLE, STOPPING, WARNING, Diagnostic
 from aicad.errors import UnknownRoleError, caller_source, kit_recording
+from aicad.help_pages import ADDRESSING
 from aicad.profile import active_profile, recording_reads
 
 if TYPE_CHECKING:
@@ -1066,12 +1067,13 @@ class Part(Node):
                 # never use a child's faces, and `.ref` is no way around that.
                 raise EncapsulationError(
                     f"{what} {ref}, the face of port {port} of the child part {owner.path}; a feature can only use "
-                    f"{self.path}'s own faces: place {owner.path} with joint() instead",
+                    f"{self.path}'s own faces: place {owner.path} with joint() instead" + ADDRESSING,
                     source=source,
                 )
             ports = ", ".join(owner.ports)
             raise EncapsulationError(
-                f"{what} {ref}, which is internal to {owner.path}; use one of its ports ({ports or 'none'})",
+                f"{what} {ref}, which is internal to {owner.path}; use one of its ports ({ports or 'none'})"
+                + ADDRESSING,
                 source=source,
             )
 

@@ -47,7 +47,7 @@ class FlangeNut(Part):
     flange below it, the body rising from it, the thread's bore through. Ports `flange` (that face, n +z: put it
     under the carriage, `joint(self.carriage.nut_seat, self.nut.flange)`, so the carriage's weight bears on it) and
     `screws` (its four holes, drawn as ISO 273's loose M3, Ø3.6, for the vendors' Ø3.5, so
-    `screw_fits(through=nut.screws)` reads them)."""
+    `screw_fits(through=nut.holes)` reads them)."""
 
     process = "none"
     material = "brass"

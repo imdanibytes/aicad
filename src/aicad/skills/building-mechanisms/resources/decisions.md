@@ -10,9 +10,11 @@ seat, or a clamp), and let its other end and the other rod slide (slide bores):
     self.fixed = Holes(hole.bore(8 * mm, fit="press"), 12 * mm, at=[xyz(x=-26 * mm, y=0 * mm)]).through(self.block.top)
     self.floating = Holes(hole.bore(8 * mm, fit="slide"), 12 * mm, at=[xyz(x=26 * mm, y=0 * mm)]).through(self.block.top)
 
-Clamp the block with an M3 across a slit beside a rod, into a captive nut whose slot drops in from the top (the
-slot runs out through all the material above the nut):
+To clamp the fixed rod, slit the block from its end through the rod's bore, past the clamp screw, and put an M3
+across the slit into a captive nut whose slot drops in from the top (the slot runs out through all the material
+above the nut). Tightened, the screw closes the slit on the rod; the slit's far end, past the screw, is the hinge:
 
+    self.slit = Extrude(Sketch.rect(32 * mm, 1 * mm).on(self.block.top, offset=xyz(x=-24 * mm, y=0 * mm)), 16 * mm, cut=True)
     self.clamp = Holes(hole.nut_trap(M3, slot="+v", inset=4 * mm), at=[xyz(x=-14 * mm, z=8 * mm)]).through(self.block.front)
 
 ## LM8UU retention
@@ -65,17 +67,22 @@ mech.Train([(mech.LeadScrewPair(self.screw, self.nut), self.screw, slide)])` and
 over the rest of the slide's range by default (an over= outside it is refused). With the nut as the driven member,
 name what it carries and the stroke: `mech.Train([(lead, self.screw, self.nut)], carried=[(self.carriage,
 self.nut)], rides=[self.rods])` and `yield mech.turns(self, train, over=60 * mm)`. Each sweeps continuously, the
-moving parts against every other part and the train's own gears and pulleys: a collision between two samples is
-found, and a failure names the first contact's position, to 0.1mm. The rides (the rods, the screw) are left out:
-they run through the carriage.
+moving parts against every other part and the train's own gears and pulleys. Translating parts are bisected between
+the samples, so a collision between two samples is found; a turning gear or pulley is checked at the samples, and a
+contact found there is bisected back to where it starts. A failure names the first contact's position, to 0.1mm.
+The rides (the rods, the screw) are left out: they run through the carriage. Only the slide's part and `carried=`
+move: list everything that rides on the carriage (bearings, the nut, a clamped tool) in carried=, or a pose and the
+stroke leave it behind (a failure then says it "does not move").
 
 ## Designing for tool reach
 reach() sweeps the screw's key (DIN 911: its long arm) and a Ø20mm hand (typical) from each head: conservative.
 The tool follows the screw: a socket head (or an ISO 10642 flat head) a hex key, a Phillips head a screwdriver
 (tool=screwdriver()), a thumb screw a finger zone (tool=thumb_screw(knob_d)). A port whose hardware is a screw is
-checked too: a coupler's set screws, grub screws that take ISO 4026's smaller key (an M3's 1.5mm). A blocked screw names the
-part in the way and its fix: the key's short arm (room=18*mm), a ball-end key (tool=ball_key()), or an access hole
-of a given diameter through the part in the way. Put screws where a hand reaches them: turn a coupler on its shaft
+checked too: a coupler's set screws, grub screws that take ISO 4026's smaller key (an M3's 1.5mm). `room` is where
+the hand grips the key: the free length from the head to the hand zone (default the long arm in the socket). A
+blocked screw names the part in the way and each fix that clears it: a grip (the key's short arm, room=18*mm, or
+another room), a ball-end key (tool=ball_key(), at a room), or an access hole of a given diameter through the part
+in the way. Put screws where a hand reaches them: turn a coupler on its shaft
 so its set screws face the open side (the lead screws recipe); a screw only reachable with the carriage moved
 says so (at=slide.to(...)). A screw driven at the bench before the next part goes on (a flange nut's, before the
 lead screw is threaded through it) is not checked in place: the docstring says so.

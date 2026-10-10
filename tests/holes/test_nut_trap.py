@@ -420,3 +420,12 @@ def test_a_blind_trap_deeper_than_its_pocket_only():
     with pytest.raises(HoleError) as exc:
         Holes(hole.nut_trap(M3), depth=2.9 * mm)
     assert "no deeper than hole.nut_trap(M3)'s pocket (2.9mm from the face)" in exc.value.message
+
+
+def test_explain_gives_the_pockets_width_across_corners_and_help_says_when_to_give_depth():
+    """D1 after-probe P3: the wall beside a pocket clears its corners (M4: 7.3mm across flats, 8.43mm across
+    corners), and a trap whose bore runs on into another cut needs depth=."""
+    from aicad.hole.help import holes_text
+
+    assert "= 7.3mm across flats, 8.43mm across corners" in hole.nut_trap(M4).explain("fdm", FDM)
+    assert "hole-through-everything" in holes_text() and "give depth=" in holes_text()

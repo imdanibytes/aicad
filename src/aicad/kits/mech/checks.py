@@ -45,8 +45,10 @@ A stroke (D1 spec §4): `turns(self, slide)` sweeps a `mech.Slide`'s part and
 carried parts over its range, and `turns(self, train, over=60*mm)` a train
 with a lead screw over its nut's stroke, each moving part against every
 still child but the rides (rods, the screw), at 10 steps, both ends sampled;
-between samples the kernel bisects until the parts are proved apart, so a
-collision anywhere along the stroke fails, naming the position."""
+between samples the kernel bisects translating parts until proved apart, so
+such a collision anywhere along the stroke fails, naming the position; a
+turning gear or pulley on the screw is checked at the samples, a contact
+found there bisected back to where it starts."""
 import math
 
 from aicad.checks import PartDistance, RigidSweep, Shift, Spin, check_part, short_name
@@ -471,8 +473,10 @@ def turns(first, second, mesh=None, *, sun=None, planets=None, ring=None, crank=
     A stroke (D1 spec §4): `turns(self, slide)` a `mech.Slide` over its whole range (`over=` a length: from where
     it is built, that far); `turns(self, train, over=60*mm)` a train with a lead screw over its nut's change (or
     `over=` the screw's turn, an angle). Both are continuous: `steps` (default 10) samples, both ends, and between
-    them the kernel bisects until the moving parts are proved apart; a part the stroke runs into fails, naming
-    where they first meet, to 0.1mm (a plain failed check, no code). A `Slide`'s positions keep to its range."""
+    them the kernel bisects translating parts until proved apart (a turning gear or pulley: at the samples, a
+    contact bisected back to where it starts); a part the stroke runs into fails, naming where they first meet, to
+    0.1mm (a plain failed check, no code), and a still part touching a moving one as built is named for
+    `carried=`. A `Slide`'s positions keep to its range."""
     source = caller_source()
     if isinstance(second, Slide):
         for what, value in (("mesh", mesh), ("crank", crank), ("sun", sun), ("planets", planets), ("ring", ring)):

@@ -132,3 +132,23 @@ def test_the_train_poses_a_slide_member_along_the_slide():
     pose = train.poses(a)[s.carriage]
     assert (pose.u.value, pose.v.value, pose.n.value) == pytest.approx((10, 0, 0))
     assert train.input_at(s.carriage, 10 * mm).value == pytest.approx(a.value)
+
+
+def test_a_part_left_off_carried_names_carried():
+    """After-probe P2: a Slide moves only its part and `carried=`; the nut under the carriage left out stays put, and
+    the stroke's failure says so and how to carry it."""
+    class Left(Glide):
+        def checks(self):
+            yield mech.turns(self, mech.Slide(self.carriage, along="+z", range=(0 * mm, 60 * mm),
+                                              carried=[self.bearings], rides=[self.rods, self.screw]))
+
+    [check] = build(Left()).checks
+    assert check.status == "fail" and "left.carriage and left.nut touch or overlap" in check.message, check.message
+    assert "nut does not move at carriage at 0mm; if it rides on carriage, list it in carried=" in check.message, \
+        check.message
+
+
+def test_a_genuine_obstacle_names_no_carried_hint():
+    """After-probe P2: a stop the carriage runs into, apart from it where it is built, is not one it carries."""
+    [check] = build(Stopped()).checks
+    assert check.status == "fail" and "does not move" not in check.message, check.message

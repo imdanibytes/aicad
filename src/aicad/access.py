@@ -2,10 +2,13 @@
 be driven once the parts are together. Each screw's tool envelope runs along its axis outward from the head's top:
 a hex key's shaft Ø(across corners + 1mm) for `room` (default the key's long arm, DIN 911's l1: the long arm in the
 socket, conservatively), then a Ø20 x 20mm hand zone; a screwdriver's shaft for its blade, then its handle; a thumb
-screw's Ø(knob + 20mm) finger zone. The kernel cuts each against every other part (`kernel.access`). The keys are
-DIN 911's (Böllhoff); the screwdrivers, the hand and the fingers are typical, so the check is conservative: a false
-"blocked" costs a redesign, a false "reachable" a stripped build. `ball_key(angle=25*deg)` lets the key tilt that
-far (a ball-end key, Wera's 25deg).
+screw's Ø(knob + 20mm) finger zone. `room` is where the hand grips the tool: how far out from the head's top the
+key's (or blade's) shaft runs before the hand zone starts (an M3's 2.5mm key: 56mm, its long arm in the socket;
+room=18*mm, its short arm in the socket, the long arm in the hand; longer: a longer key). A blocked key's failure
+lists the grips and tilts tried that clear it. The kernel cuts each against every other part (`kernel.access`). The
+keys are DIN 911's (Böllhoff); the screwdrivers, the hand and the fingers are typical, so the check is conservative:
+a false "blocked" costs a redesign, a false "reachable" a stripped build. `ball_key(angle=25*deg)` lets the key
+tilt that far (a ball-end key, Wera's 25deg).
 
     yield reach(self.plate.motor_screws)                         # a 2.5mm key's room for each M3
     yield reach(self.carriage.nut_screws, tool=ball_key())       # tilting up to 25deg
@@ -45,7 +48,8 @@ class Piece:
 @dataclass(frozen=True)
 class KeyTool:
     """A hex key: `key` a DIN 911 `HexKey` (None: the screw's own), `room` its shaft's length (mm; None: its long
-    arm), `tilt` how far a ball end may turn off the axis (deg)."""
+    arm): where the hand grips it, the hand zone starting that far out from the head; `tilt` how far a ball end may
+    turn off the axis (deg)."""
 
     key: object = None
     room: float | None = None
@@ -80,7 +84,9 @@ def _room(room, source) -> float | None:
 
 
 def hex_key(size=None, room=None) -> KeyTool:
-    """A DIN 911 key of `size` (mm across flats, a number; None: the screw's own), its shaft `room` long."""
+    """A DIN 911 key of `size` (mm across flats, a number; None: the screw's own), its shaft `room` long: `room` is
+    where the hand grips the key, the free length from the head's top to where the Ø20mm hand zone starts (None:
+    the key's long arm, DIN 911's l1, in the socket; its short arm, l2, is `room=18*mm` on a 2.5mm key)."""
     from aicad.parts.data import hex_key as key
 
     source = caller_source()
@@ -88,7 +94,9 @@ def hex_key(size=None, room=None) -> KeyTool:
 
 
 def ball_key(angle=BALL_TILT * deg, size=None, room=None) -> KeyTool:
-    """A ball-end hex key, tilting up to `angle` off the screw's axis (Wera's 25deg)."""
+    """A ball-end hex key, tilting up to `angle` off the screw's axis (Wera's 25deg), its shaft `room` long: where
+    the hand grips it, the hand zone starting that far out from the head along the tilted key (None: its long
+    arm, as `hex_key`)."""
     from aicad.parts.data import hex_key as key
 
     source = caller_source()
@@ -99,7 +107,8 @@ def ball_key(angle=BALL_TILT * deg, size=None, room=None) -> KeyTool:
 
 
 def screwdriver(tip=None, room=None) -> DriverTool:
-    """A Phillips screwdriver, `tip` "PH1" or "PH2" (None: by the screw's size), its shaft `room` long."""
+    """A Phillips screwdriver, `tip` "PH1" or "PH2" (None: by the screw's size), its shaft `room` long: the
+    handle starts that far out from the head (None: the blade's length)."""
     from aicad.parts.data import screwdriver as driver
 
     source = caller_source()
@@ -185,9 +194,12 @@ def reach(holes, tool=None, room=None, *, at=None, name: str | None = None):
     """Each screw of `holes` can be driven (D1 spec §3): `holes` a `hole.clearance` Holes of a direct child (each of
     its holes; a part pattern instance's too), a direct child's frame port whose `hardware` is a screw (a coupler's
     `set_a`), or a list of them; `tool` None (by each screw: `tool_for`) or `hex_key()`, `ball_key()`,
-    `screwdriver()`, `thumb_screw(knob_d)`; `room` the tool shaft's length; `at` a `Moved` (`slide.to(70*mm)`): the
+    `screwdriver()`, `thumb_screw(knob_d)`; `room` the tool shaft's length, where the hand grips it (the hand zone
+    starts that far out from the head's top; default the key's long arm); `at` a `Moved` (`slide.to(70*mm)`): the
     check at that position. A failure (`tool-blocked`) names the screw, the part in the way, where (its point and
-    faces) and the fix: an access hole through it, the key's short arm, a longer key, or a ball-end key."""
+    faces) and each fix found that clears it: a grip (room=) held straight, the key's short arm or a longer key; a
+    ball-end key, tilted, at a grip; an access hole through the part. At a position, a part in the way that stayed
+    put beside a part that moved is named: list it in the Slide's carried= if it rides on it."""
     from aicad.checks import Moved, Reach
     from aicad.core.features import Holes
     from aicad.core.part import Port

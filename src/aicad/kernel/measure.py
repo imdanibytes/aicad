@@ -1654,6 +1654,38 @@ def _step_moves(node: Built, decl: RigidSweep, motions) -> dict:
     return moves
 
 
+RIDES_GAP = 1.0  # mm: a still part whose box is this close to a moving part's, both as built, may ride on it
+
+
+def rides_hint(still: Built, movers, label: str) -> str:
+    """After-probe P2 (D1 final fixes): `still`, a part that did not move at `label`, whose box as built lies within
+    `RIDES_GAP` of one of `movers`' (the parts that did; the nearest): it may sit on that part, left out of a
+    Slide's `carried=` (only those move), so `"; tube does not move at carriage at 0mm; if it rides on carriage,
+    list it in carried="`; else `""` (a part apart where both are built is an obstacle, not a passenger)."""
+    box = _loose_box(still.shape)
+    near = [(box.Distance(_loose_box(m.shape)), m) for m in movers if m is not still and m.solids()]
+    near = [(d, m) for d, m in near if d <= RIDES_GAP]
+    if not near or not still.solids():
+        return ""
+    mover = min(near, key=lambda x: x[0])[1]
+    name = still.part.path.rsplit(".", 1)[-1]
+    return (f"; {name} does not move at {label}; if it rides on {mover.part.path.rsplit('.', 1)[-1]}, list it in "
+            f"carried=")
+
+
+def _sweep_rides_hint(node: Built, decl: RigidSweep, bad) -> str:
+    """A stroke's failure between a moving part and a still one: `rides_hint` for the still one."""
+    if decl.between is None:
+        return ""
+    moving = {getattr(unit, "name", None) for _, motions in decl.steps for unit, _ in motions}
+    units = {c.part.path: c for c in node.children.values()}
+    a, b = units.get(bad.a), units.get(bad.b)
+    if a is None or b is None or (a.part.name in moving) == (b.part.name in moving):
+        return ""
+    still, mover = (b, a) if a.part.name in moving else (a, b)
+    return rides_hint(still, [mover], bad.label)
+
+
 def _rigid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
     """The first step at which a pair touches or overlaps fails (located at
     its closest points), or one at which a pair with an `engaged` bound is
@@ -1692,7 +1724,9 @@ def _rigid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
                        location=bad.location)
     if bad is not None:
         # a stroke's failure (no code) is a plain failed check, naming the position (D1)
-        return _result(node, decl, FAIL, f"at {bad.label}, {bad.a} and {bad.b} touch or overlap: {decl.fix}{said}",
+        hint = _sweep_rides_hint(node, decl, bad)
+        return _result(node, decl, FAIL, f"at {bad.label}, {bad.a} and {bad.b} touch or overlap: {decl.fix}{hint}"
+                       f"{said}",
                        bad.distance * mm, expected, code=decl.code or None, location=bad.location)
     span = f"{len(decl.steps)} steps, {decl.steps[0][0]} to {decl.steps[-1][0]}"
     bisected = f"{len(between)} measured only between the steps (bisected, proved apart)" if between else ""

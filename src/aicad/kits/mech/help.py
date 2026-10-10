@@ -172,7 +172,12 @@ _LINES = (
     "by design) are never swept against the moving parts",
     "  yield mech.turns(self, slide)   the whole range, continuous, both ends; over=20*mm: from where it is built, "
     "that far",
-    "  yield reach(self.plate.screws, at=slide.to(60*mm))   reach with the carriage raised (a Moved)",
+    "  yield reach(self.plate.screws, at=slide.to(60*mm))   reach with the carriage raised (a Moved): only the slide's "
+    "part and its carried= move, so a part riding on the carriage (a clamped tool) belongs in carried=; one left out "
+    "stays put, and a failure names it",
+    "  reach(..., room=18*mm), hex_key(room=), ball_key(room=): where the hand grips the key, the free length from the "
+    "head's top to where the Ø20mm hand zone starts (default the key's long arm, DIN 911's l1, in the socket; 18mm on "
+    "an M3's 2.5mm key is its short arm); a blocked key's failure lists the grips and ball-end tilts that clear it",
     "  lead = mech.LeadScrewPair(self.screw, self.nut)   a LeadScrew (or lead_screw(\"Tr8x2\")) and its FlangeNut: "
     "lead.lead 2mm, lead.travel(360*deg) -2mm (a right-hand screw turned counterclockwise about +z draws its nut "
     "toward -z)",
@@ -183,10 +188,12 @@ _LINES = (
     "  yield mech.turns(self, train, over=60*mm)   the nut's 60mm: 30 turns of a 2mm lead (over= a length, the "
     "nut's change, or the screw's turn; required when the nut is the b, and defaulting to the rest of the range when "
     "a Slide is)",
-    "  a stroke is swept continuously: 10 steps (steps=), both ends, and between samples the kernel bisects until "
-    "the parts are proved apart (to 0.1mm of stroke); each moving part against every other child but the screw and "
-    "the rides (a gear or pulley on the screw's end included); a part in the way fails (a plain failed check), "
-    "naming where they first meet (to 0.1mm): shorten the stroke, move the part",
+    "  a stroke is swept continuously: 10 steps (steps=), both ends; each moving part against every other child but "
+    "the screw and the rides (a gear or pulley on the screw's end included). Translating parts are bisected between "
+    "the samples until proved apart (to 0.1mm of stroke); a turning gear or pulley is checked at the samples, and a "
+    "contact found there bisected back to where it starts. A part in the way fails (a plain failed check), naming "
+    "where they first meet (to 0.1mm): shorten the stroke, move the part; a still part that touches a moving one "
+    "where both are built is named for carried= (it may ride on it)",
     "  a Slide as a lead screw's b: over= defaults to the rest of its range and may not leave it; Slide.to() keeps "
     "to the range too",
     "  a rack long enough for a stroke: mech.Rack.for_stroke(mech.RackSpec.of(PINION), 100*mm, PINION) = the "

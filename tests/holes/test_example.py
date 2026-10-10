@@ -85,13 +85,15 @@ def test_every_hole_call_in_the_docs_is_a_spec_that_cuts():
     from aicad.hole.spec import HoleSpec
 
     names: dict = {}
-    exec("from aicad import *", names)  # the names a part file imports (the catalog's load lazily)
+    # the names a part file imports (the catalog's load lazily), and aicad.parts' bought-in parts (D1: LM8UU, B608)
+    exec("from aicad import *\nfrom aicad.parts import *", names)
     calls = sorted({c for path in DOCS for c in _hole_calls(path.read_text(encoding="utf-8"))})
     assert len(calls) >= 15, calls
     for call in calls:
         spec = eval(call, names)  # noqa: S307 - the docs' own text
         assert isinstance(spec, HoleSpec), call
-        thick = 3 * mm if call.startswith("hole.panel") else 12 * mm
+        seat = sum(s.length.value for s in spec.segments[:-1] if s.length is not None)  # a bearing's seat: 24mm
+        thick = 3 * mm if call.startswith("hole.panel") else max(12.0, seat + 4.0) * mm
 
         class Block(Part):
             process = "cnc" if call.startswith("hole.tapped") else "fdm"

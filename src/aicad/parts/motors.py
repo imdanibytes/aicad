@@ -20,7 +20,8 @@ class Nema(Part):
     the flange face's centre, +z out of it: the body behind (−z), the pilot boss and the shaft in front, the D-flat
     the shaft's last `flat_length` facing +y, the connector's keep-out at the rear on −y. Ports: `face` (the flange
     face, n +z: `joint(self.plate.seat, self.motor.face)`), `shaft` (the boss face on the axis, n along the shaft),
-    `shaft_tip`, `screws` (the tapped holes: `screw_fits(M3, 8*mm, through=plate.holes, into=motor.screws)`).
+    `shaft_tip`, `screws` (the tapped holes, the Holes `screw_holes`: `screw_fits(M3, 8*mm, through=plate.holes,
+    into=motor.screw_holes)`).
     NEMA 23 is through-bolted: its `screws` are the drawing's Ø5.0 holes through its `flange_t` flange (typical
     5mm), and the body behind is relieved at the corners so an M5 nut and washer sit behind each hole.
 
@@ -74,7 +75,8 @@ class Coupler(Part):
     """A helical shaft coupler (`Coupler(5*mm, 8*mm)`, vendor-typical Ø19 x 25mm): z 0 to its length, the d1 bore
     from the bottom, d2 from the top. Ports `end_a`/`end_b` (its end faces), `seat_a`/`seat_b` (where each shaft's
     tip sits, 0.5mm either side of the middle: `joint(self.motor.shaft_tip, self.coupler.seat_a)`), `set_a`/`set_b`
-    (the set screws' heads on its side, n +x, M3: `reach(self.coupler.set_a)`)."""
+    (the set screws' sockets on its side, n +x, hardware an M3 set screw, ISO 4026's 1.5mm key; M4 with a 6.35mm
+    bore: `reach(self.coupler.set_a)`)."""
 
     process = "none"
     material = "aluminium_6061"

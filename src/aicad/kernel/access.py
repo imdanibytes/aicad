@@ -1,8 +1,10 @@
 """`reach` measured (D1 spec §3): each screw's tool envelope (`aicad.access.envelope`), cylinders along its axis
 outward from the head's top, cut (`BRepAlgoAPI_Common`) against every other direct child of the checking assembly
 but `Tool`s, boxes first. A part `at=` moves is tested where it went (the envelope moved back into its frame, so
-its faces keep their names). A blocked screw's fix is searched: a ball-end key's tilts, the key's short arm, a
-longer key, else an access hole through the part in the way."""
+its faces keep their names). A port is a direct child's (review I1). A blocked screw's fixes are searched, each
+that clears listed: a grip (`room`: the short arm, a shorter or longer key) held straight, a ball-end key's tilts at
+a grip, then an access hole through the part in the way; at a position, a part in the way that stayed put beside
+one that moved is named for `carried=` (after-probe P2)."""
 import math
 from dataclasses import dataclass
 
@@ -14,12 +16,14 @@ from OCP.TopLoc import TopLoc_Location
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 
 from aicad.checks import FAIL, PASS
+from aicad.core.graph import EncapsulationError
 from aicad.core.part import Port
 from aicad.core.units import Quantity
+from aicad.help_pages import ADDRESSING
 from aicad.kernel.evaluate import port_frame
 from aicad.kernel.faces import extent_along, volume_props
 from aicad.kernel.hole_checks import _holder, _world, hole_axes
-from aicad.kernel.measure import _bounding, _faces_text, _local_text, _result, _step_moves
+from aicad.kernel.measure import _bounding, _faces_text, _local_text, _result, _step_moves, rides_hint
 from aicad.access import BALL_TILT, TILT_STEPS, KeyTool, Piece, _key, envelope, head_top, tool_for, tool_text
 
 BLOCK = 1e-3  # mm³: an overlap above this blocks a tool (a boolean's noise is far below)
@@ -75,17 +79,30 @@ def _turn(v, trsf):
     return (w.X(), w.Y(), w.Z())
 
 
+def _port_owner(node, decl, target: Port):
+    """The direct child of `node` whose port `target` is; else refused, as `_holder` refuses holes (review I1: a
+    grandchild's port was checked where it was built, whatever `at=` moved)."""
+    part = target.owner
+    owner = node.children.get(part.name) if part is not None and part.owner is node.part else None
+    if owner is None:
+        raise EncapsulationError(
+            f"the reach port {target.owner.path}.{target.name} is not a port of a direct child of {node.part.path}: "
+            f"reach takes a direct child's port (self.coupler.set_a), declared in the checks() of the assembly "
+            f"holding it" + ADDRESSING, path=node.part.path, source=decl.source)
+    return owner
+
+
 def _heads(node, decl, moves) -> list[_Head]:
     out = []
     for target in decl.targets:
         if isinstance(target, Port):
-            owner = node.children.get(target.owner.name)
+            owner = _port_owner(node, decl, target)
             frame = port_frame(node, target)
             t = moves.get(target.owner.name)
             label = f"{target.owner.path}.{target.name}"
             out.append(_Head(label, label, _move(frame.point(), t), _turn(frame.n, t), target.hardware, owner))
             continue
-        owner = _holder(node, target, "reach", decl)
+        owner = _holder(node, target, "reach", decl, check="reach")
         t = moves.get(owner.part.name)
         screw = target.spec.item
         top = head_top(target.spec, screw)
@@ -155,28 +172,70 @@ def _direction_text(v) -> str:
         f"{round(c, 2) + 0.0:g}" for c in v) + ")"
 
 
+def _name(unit) -> str:
+    return unit.part.path.rsplit(".", 1)[-1]
+
+
+def _rooms(head: _Head, key, bodies) -> list[tuple[float, str]]:
+    """The grips a blocked key's fix tries (after-probe P1), `(room, part)` ascending: the key's short arm and its
+    long arm (`part` ""), and for each part near the screw's axis (its box meets a Ø(hand) cylinder out to
+    `LONGEST` + the hand) the room that takes the hand past it: its far extent along the axis + 0.5mm, in whole mm,
+    past the short arm and up to `LONGEST`. A moved part's extent is read where it went (the head moved back into
+    its as-built place)."""
+    from aicad.parts.data import HAND_D, HAND_L
+
+    region = _cylinder(head.point, head.out, Piece(0.0, LONGEST + HAND_L.value, HAND_D.value, "region"))
+    rooms = {key.l2.value: "", key.l1.value: ""}
+    for unit, shape, ubox, trsf in bodies:
+        moved = region if trsf is None else region.Moved(TopLoc_Location(trsf.Inverted()))
+        if _box(moved).IsOut(ubox):
+            continue
+        back = None if trsf is None else trsf.Inverted()  # the head in the part's as-built place
+        _, hi = extent_along(shape, _move(head.point, back), _turn(head.out, back))
+        need = float(math.ceil(hi + 0.5))
+        if key.l2.value < need <= LONGEST:  # no key is held shorter than its short arm in the socket
+            rooms.setdefault(need, _name(unit))
+    return sorted(rooms.items())
+
+
+def _straight_fix(key, r: float, current: float, past: str, name: str) -> str:
+    if r == key.l2.value:
+        return SHORT_ARM_FIX.format(l2=r)
+    if not past:
+        return f"the key's long arm in the socket, reach(..., room={r:g}*mm), clears it"
+    if r > current:
+        return f"a longer key: room ≥ {r:g}mm takes the hand past {past} (reach(..., room={r:g}*mm))"
+    return f"the key gripped {r:g}mm out takes the hand past {past}, short of {name} (reach(..., room={r:g}*mm))"
+
+
 def _fix(node, head: _Head, tool, hit: _Hit, bodies, room, name: str) -> str:
+    """A blocked screw's fixes, each tried (after-probe P1: every alternative found that clears, not one): for a
+    hex key the shortest other grip (`room`, from `_rooms`) that clears it held straight, and a ball-end key's tilt
+    (a straight key's own room first, then the shortest that clears; a ball key's other rooms), then an access hole
+    through the part in the way."""
     access = f"an access hole ≥ Ø{math.ceil(hit.piece.d * 2) / 2:g}mm through {name} along the screw's axis"
-    pieces = envelope(tool, head.screw, room)
     fixes = []
-    if hit.piece.what in ("hand", "handle") and isinstance(tool, KeyTool):
+    if isinstance(tool, KeyTool):
         key = _key(tool, head.screw)
-        short = envelope(tool, head.screw, key.l2.value)
-        if _first_hit(head.point, head.out, short, bodies) is None:
-            fixes.append(SHORT_ARM_FIX.format(l2=key.l2.value))
-        else:
-            back = None if hit.move is None else hit.move.Inverted()  # the head in the blocker's as-built place
-            _, hi = extent_along(hit.unit.shape, _move(head.point, back), _turn(head.out, back))
-            need = math.ceil(hi + 0.5)
-            longer = envelope(tool, head.screw, float(need))
-            if need <= LONGEST and _first_hit(head.point, head.out, longer, bodies) is None:
-                fixes.append(f"a longer key: room ≥ {need:g}mm takes the hand past {name} (reach(..., "
-                             f"room={need:g}*mm))")
-    if isinstance(tool, KeyTool) and not tool.tilt:
-        tilt = _tilted(node, head, pieces, bodies, BALL_TILT)
-        if tilt is not None:
-            fixes.append(f"a ball-end key tilted {tilt[0]:g}deg toward {_direction_text(tilt[1])} clears it "
-                         "(tool=ball_key())")
+        current = envelope(tool, head.screw, room)[0].length
+        others = [(r, past) for r, past in _rooms(head, key, bodies) if abs(r - current) > 1e-9]
+        for r, past in others:
+            if _first_hit(head.point, head.out, envelope(tool, head.screw, r), bodies) is None:
+                fixes.append(_straight_fix(key, r, current, past, name))
+                break
+        tries = ([current] if not tool.tilt else []) + [r for r, _ in others]
+        for r in tries:
+            tilt = _tilted(node, head, envelope(tool, head.screw, r), bodies, tool.tilt or BALL_TILT)
+            if tilt is None:
+                continue
+            toward = f"tilted {tilt[0]:g}deg toward {_direction_text(tilt[1])}"
+            if r == current and not tool.tilt:
+                fixes.append(f"a ball-end key {toward} clears it (tool=ball_key())")
+            else:
+                call = "ball_key(" + (f"angle={tool.tilt:g}*deg, " if tool.tilt and tool.tilt != BALL_TILT else "")
+                fixes.append(f"a ball-end key gripped {r:g}mm out, {toward}, clears it "
+                             f"(tool={call}room={r:g}*mm))")
+            break
     fixes.append(access)
     return "; or ".join(fixes)
 
@@ -225,12 +284,15 @@ def measure_reach(node, decl, profile):
         return _result(node, decl, PASS, f"{len(heads)} {noun} reachable{where}: {what}{tilts}",
                        Quantity(0.0, "volume"), Quantity(0.0, "volume"))
     head, tool, hit = blocked[0]
-    name = hit.unit.part.path.rsplit(".", 1)[-1]
+    name = _name(hit.unit)
     p = hit.piece
     more = f" ({len(blocked) - 1} more blocked)" if len(blocked) > 1 else ""
+    hint = ""
+    if decl.at is not None and hit.move is None:  # in the way where it stayed: a part left out of carried= (P2)
+        hint = rides_hint(hit.unit, [u for u in node.children.values() if u.part.name in moves], decl.at.label)
     message = (f"{head.label}'s {head.screw} is blocked{where} by {name}: {tool_text(tool, head.screw, decl.room)}; "
                f"the {p.what} ({p.d:g}mm across, {p.start:g} to {p.start + p.length:g}mm out from the head) overlaps "
                f"{name} by {round(hit.volume, 3):g}mm³ at {_local_text(node, hit.centre)}, bounded by "
-               f"{_faces_text(hit.names)}{more}; fix: {_fix(node, head, tool, hit, bodies, decl.room, name)}")
+               f"{_faces_text(hit.names)}{more}; fix: {_fix(node, head, tool, hit, bodies, decl.room, name)}{hint}")
     return _result(node, decl, FAIL, message, Quantity(hit.volume, "volume"), Quantity(0.0, "volume"),
                    code="tool-blocked", location=hit.centre, marks=hit.marks)

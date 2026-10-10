@@ -78,3 +78,42 @@ def test_reach_is_the_function_whatever_the_import_order():
             "print(type(reach(Holes(hole.clearance(M3)), tool=ball_key())).__name__)\n")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
     assert out.returncode == 0 and out.stdout.strip() == "Reach", out.stderr
+
+
+def test_a_set_screw_reads_as_one():
+    """Review N6: a coupler's grub screw reads "M3 set screw" (ISO 4026, its source), not a socket head's "M3", in
+    reach's message and the tree; its name stays the thread's."""
+    from aicad import Assembly, build
+    from aicad.parts import Coupler, set_screw
+    from aicad.tree import _port
+
+    m3 = set_screw(M3)
+    assert str(m3) == "M3 set screw" and m3.name == "M3" and "ISO 4026" in m3.source
+
+    class Shaft(Assembly):
+        def build(self):
+            self.coupler = Coupler()
+            self.wall = type("W", (Base,), {})().at(25 * mm, 0 * mm, 0 * mm)
+
+        def checks(self):
+            yield reach([self.coupler.set_a])
+
+    result = build(Shaft())
+    [check] = [c for c in result.checks if c.name.startswith("reach(")]
+    assert "shaft.coupler.set_a's M3 set screw is blocked" in check.message, check.message
+    ports = Coupler().record().ports
+    assert _port(ports["set_a"])["hardware"] == "M3 set screw"  # the tree's, inspect's
+
+
+@pytest.mark.parametrize("bolt", ["M2", "M2_5"])
+def test_a_small_set_screws_key_refusal_names_a_key_that_exists(bolt):
+    """Review N6: ISO 4026's M2 and M2.5 keys (0.9 and 1.3mm) are not DIN 911's, so the refusal names the smallest
+    key that is (1.5mm, a conservative stand-in), not hex_key(<its key>)."""
+    import aicad
+    from aicad.parts import key_for, set_screw
+    from aicad.parts.data import PartError
+
+    with pytest.raises(PartError) as exc:
+        key_for(set_screw(getattr(aicad, bolt)))
+    assert "tool=hex_key(1.5)" in exc.value.message and "<its key>" not in exc.value.message, exc.value.message
+    assert "set screw" in exc.value.message, exc.value.message

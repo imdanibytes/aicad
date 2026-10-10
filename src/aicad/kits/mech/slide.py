@@ -41,7 +41,9 @@ class Slide:
     slides along `along` (`"+x"` ... `"-z"` or a direction, in the assembly's axes) over `range` (low, high), built
     at `at` (default low); `carried` parts move with it (bearings, a nut, a clamped tool); `rides` (rods, a rail,
     the lead screw: what it touches by design) are never swept against the moving parts. `turns(self, slide)`
-    proves the whole range; `slide.to(position)` is the slide elsewhere, for `reach(..., at=)`."""
+    proves the whole range; `slide.to(position)` is the slide elsewhere, for `reach(..., at=)`. Only `part` and
+    `carried` move: a part placed on the carriage (a clamped tool) left out of `carried` stays put at every pose, and
+    a check it then fails names it ("tube does not move at carriage at 0mm; ... list it in carried=")."""
 
     def __init__(self, part, along, range, *, at=None, carried=(), rides=()):
         source = caller_source()

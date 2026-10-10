@@ -811,17 +811,23 @@ KEYS = {s: HexKey(*_s((s, e, l1, l2), DIN_911)) for s, e, l1, l2 in (
 # M2 1.5mm and M2.5 2mm from ISO 4762's table, not in the sheet read)
 KEY_FOR = {2: 1.5, 2.5: 2, 3: 2.5, 4: 3, 5: 4, 6: 5, 8: 6}
 # thread d -> key s of a hex socket set screw (a grub screw): ISO 4026 (DIN 913), the key across flats; M2 and M2.5
-# take 0.9 and 1.3mm keys, which DIN 911 (KEYS) does not list, so they are left out
+# take 0.9 and 1.3mm keys, which DIN 911 (KEYS) does not list, so they are left out (SMALL_SET_KEYS: named in the
+# refusal)
 ISO_4026 = Source("ISO 4026 (DIN 913) hex socket set screws", "s, the socket's across-flats, by thread", "standard",
-                  note="M3 1.5mm, M4 2mm, M5 2.5mm, M6 3mm, M8 4mm: from the standard's table")
+                  note="M2 0.9mm, M2.5 1.3mm, M3 1.5mm, M4 2mm, M5 2.5mm, M6 3mm, M8 4mm: from the standard's table")
 SET_KEY_FOR = {3: 1.5, 4: 2, 5: 2.5, 6: 3, 8: 4}
+SMALL_SET_KEYS = {2: 0.9, 2.5: 1.3}
 
 
 @dataclass(frozen=True, repr=False)
 class SetScrew(Bolt):
     """A hex socket set screw (a grub screw, ISO 4026) of a catalog `Bolt`'s thread: `set_screw(M3)`. It is a
-    `Bolt` (its thread, its name, its kind "bolt"), but headless: its key is ISO 4026's, smaller than a socket head's
-    (`key_for`). A coupler's `set_a`/`set_b` ports carry one."""
+    `Bolt` (its thread, its name "M3", its kind "bolt"), but headless: its key is ISO 4026's, smaller than a socket
+    head's (`key_for`), and it reads "M3 set screw" (`str`: in reach's messages, the tree), its `source` ISO 4026.
+    A coupler's `set_a`/`set_b` ports carry one."""
+
+    def __str__(self) -> str:
+        return f"{self.name} set screw"
 
     def __repr__(self) -> str:
         return f"SetScrew({self.name})"
@@ -833,7 +839,7 @@ def set_screw(bolt: Bolt) -> SetScrew:
         _refuse("a set screw of", bolt, "set screws of a catalog Bolt (set_screw(M3))", "a Bolt(...) of your own")
     if isinstance(bolt, SetScrew):
         return bolt
-    return SetScrew(**{f.name: getattr(bolt, f.name) for f in fields(bolt) if f.init})
+    return SetScrew(**({f.name: getattr(bolt, f.name) for f in fields(bolt) if f.init} | {"source": str(ISO_4026)}))
 
 
 def hex_key(s: float) -> HexKey:
@@ -854,8 +860,13 @@ def key_for(screw: Bolt) -> HexKey:
     d = round(screw.d.value, 6)
     if isinstance(screw, SetScrew):
         if d not in SET_KEY_FOR:
-            _refuse("a hex key for the set screw", screw.name, "set-screw keys for M3 to M8 (ISO 4026)",
-                    "reach(..., tool=hex_key(<its key>))")
+            small = (f"ISO 4026 gives it a {SMALL_SET_KEYS[d]:g}mm key, which DIN 911 does not list: check it with "
+                     f"DIN 911's smallest, 1.5mm, a conservative stand-in, reach(..., tool=hex_key(1.5))"
+                     if d in SMALL_SET_KEYS else
+                     f"give the key it takes, one of DIN 911's {', '.join(f'{k:g}' for k in KEYS)}mm: reach(..., "
+                     f"tool=hex_key(4))")
+            raise PartError(f"a hex key for the {screw}: aicad.parts has set-screw keys for M3 to M8 (ISO 4026); "
+                            f"{small}", source=caller_source())
         return KEYS[SET_KEY_FOR[d]]
     if d not in KEY_FOR:
         _refuse("a hex key for", screw.name, "keys for M2 to M8", "reach(..., tool=hex_key(<its key>))")

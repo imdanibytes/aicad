@@ -414,8 +414,9 @@ COAXIAL = 0.2  # mm: the most a screw's two holes may lie off one axis (M6a spec
 PARALLEL = math.cos(math.radians(1.0))
 
 
-def _holder(node: Built, holes, what: str, decl) -> Built:
-    """The direct child of `node` whose own feature `holes` is: a child part's, or a part pattern's instance's."""
+def _holder(node: Built, holes, what: str, decl, check: str = "screw_fits") -> Built:
+    """The direct child of `node` whose own feature `holes` is: a child part's, or a part pattern's instance's;
+    else refused, naming `check` (the check asking: `screw_fits`, `reach`)."""
     from aicad.core.part import PartPattern
 
     part = holes.owner
@@ -423,14 +424,15 @@ def _holder(node: Built, holes, what: str, decl) -> Built:
     if child is not None:
         return child
     pattern = next((p for p in vars(node.part).values() if isinstance(p, PartPattern) and p.prototype is part), None)
+    holding = "both parts" if check == "screw_fits" else "it"
     if pattern is not None:
         message = (f"the {what} hole {holes.path} is {pattern.path}'s prototype's, which is never placed: pass a "
-                   f"placed instance's holes, as self.{pattern.name}[0].{holes.name} (one screw_fits per instance)"
+                   f"placed instance's holes, as self.{pattern.name}[0].{holes.name} (one {check} per instance)"
                    + ADDRESSING)
     else:
-        message = (f"the {what} hole {holes.path} is not a hole of a direct child of {node.part.path}: screw_fits "
+        message = (f"the {what} hole {holes.path} is not a hole of a direct child of {node.part.path}: {check} "
                    f"takes a direct child's holes (self.lid.screws) or a part pattern instance's "
-                   f"(self.lids[0].screws), declared in the checks() of the assembly holding both parts"
+                   f"(self.lids[0].screws), declared in the checks() of the assembly holding {holding}"
                    + ADDRESSING)
     raise EncapsulationError(message, path=node.part.path, source=decl.source)
 

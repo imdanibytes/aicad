@@ -42,6 +42,10 @@ _LINES = (
     "roof=\"bridge\" (default) leaves one layer over the bore where the pocket's floor prints as a ceiling (the "
     "hole drilled along the print direction: drill it out after printing), roof=None leaves it open; "
     "screw_fits(M3, 10*mm, through=..., into=self.base.trap) checks the screw reaches a pitch past the nut",
+    "    a trap whose bore runs on into another cut (a bore, a slit; a slotted trap in a clamp) may note "
+    "hole-through-everything and cut on through all the part: give depth=, the span from its face to where it "
+    "should stop; the pocket is a hex, across corners 2/√3 of across flats (M3 5.8 and 6.7mm, M4 7.3 and 8.4mm with "
+    "the play): a nut trap's explain() gives both, for the wall beside it",
     "  a flat (a Shaft's or a PanelPart's) is measured across the flats: from the flat to the far side of the hole, "
     "the D's height (PANEL_M8: 7.1mm, 7.3mm printed)",
     "  spec.explain() says how each number came about, with its sources (process=\"fdm\" unless given): "

@@ -1,6 +1,6 @@
 """The D1 recipes (spec §6), each as the skills' resources write it, built by tests/skills/test_d1_recipes.py."""
-from aicad import (M3, Assembly, Box, Cylinder, Datum, Holes, Length, Part, Stack, check, deg, hole, joint, mm, reach,
-                   screw_fits, xyz)
+from aicad import (M3, Assembly, Box, Cylinder, Datum, Extrude, Holes, Length, Part, Sketch, Stack, check, deg, hole,
+                   joint, mm, reach, screw_fits, xyz)
 from aicad.cards import nema_motor
 from aicad.parts import B608, LM8UU, Coupler, LeadScrew, Nema
 
@@ -9,7 +9,8 @@ MOTOR = nema_motor.face(17)
 
 class RodBlock(Part):
     """Guide rods: one rod fixed (a press seat), the other floating (a slide bore 0.4mm over): the pair never binds.
-    Each rod clamped by an M3 into a nut trap across a slit."""
+    The fixed rod clamped: a 1mm slit from the block's end through its bore and past the clamp screw (x -40 to -8),
+    and an M3 across the slit into a captive nut dropped in from the top."""
 
     process = "fdm"
 
@@ -18,6 +19,8 @@ class RodBlock(Part):
         self.fixed = Holes(hole.bore(8 * mm, fit="press"), 12 * mm, at=[xyz(x=-26 * mm, y=0 * mm)]).through(self.block.top)
         self.floating = Holes(hole.bore(8 * mm, fit="slide"), 12 * mm, at=[xyz(x=26 * mm, y=0 * mm)]).through(
             self.block.top)
+        self.slit = Extrude(Sketch.rect(32 * mm, 1 * mm).on(self.block.top, offset=xyz(x=-24 * mm, y=0 * mm)), 16 * mm,
+                            cut=True)
         self.clamp = Holes(hole.nut_trap(M3, slot="+v", inset=4 * mm), at=[xyz(x=-14 * mm, z=8 * mm)]).through(
             self.block.front)
 

@@ -296,6 +296,8 @@ def _line(s: Segment, r: ResolvedSegment, add: float, why: str) -> str:
     text = f"  {s.label}: {nominal}" + (f", + {why} {mm_text(add)} = {mm_text(r.d)}" if add else f" ({why})")
     if s.flat is not None:
         text += f"; across the flat {mm_text(s.flat.value)}" + (f" + {mm_text(add)} = {mm_text(r.flat)}" if add else "")
+    if s.shape == "hex":  # after-probe P3: the width a wall beside the pocket has to clear
+        text += f" across flats, {mm_text(round(r.d * 2 / 3 ** 0.5, 2))} across corners"
     if s.shape == "cone":
         text += f"; to {mm_text(r.d_end)} at {s.angle.value:g}deg, {mm_text(s.length.value)} deep"
     elif s.length is not None:

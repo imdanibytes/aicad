@@ -81,3 +81,17 @@ def test_a_spacer_too_wide_fails_its_own_check():
     """Review Important 2: the stack's check reads the spacer it builds: 13mm rubs past the inner ring's 12.2mm."""
     [result] = [c for c in build(recipes.ShaftStack(spacer_r=6.5 * mm), FDM).checks if c.name.startswith("the spacer")]
     assert result.status == "fail" and "(13mm)" in result.name, result.name
+
+
+def test_the_rod_clamp_screw_crosses_its_slit(built):
+    """Review N4: the clamp's slit runs from the block's end through the fixed rod's bore and past the clamp screw
+    (a screw in solid material clamps nothing): the slit spans x -40 to -8 through the block's height, the screw's
+    axis (x -14) crossing it."""
+    from aicad.kernel.measure_expr import measure
+
+    result = built[recipes.RodBlock]
+    slit = measure(result, "bbox(rod_block.slit)")["value"]
+    lo, hi = (tuple(round(c["value"], 6) for c in slit[k]) for k in ("min", "max"))
+    assert lo == (-40, -0.5, 0) and hi == (-8, 0.5, 16), (lo, hi)
+    axis = measure(result, "rod_block.clamp.axis")["value"]
+    assert -40 < axis["point"][0]["value"] < -8 and [round(c, 6) for c in axis["direction"]] == [0, 1, 0], axis

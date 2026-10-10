@@ -93,8 +93,8 @@ class ShaftSupport(Part):
 class BearingBlock(Part):
     """A linear bearing's housing (`BearingBlock("SC8UU")`): its base on z = 0 (`width` along x, `length` along y),
     the rod's bore along +y at z = axis_h. Ports `base` (n −z), `top` (n +z), `axis` (a frame on the axis at its
-    front face, n +y), `screws` (the four taps in its top: `screw_fits(M4, 8*mm, through=plate.holes,
-    into=block.screws)`), `through` (the same four as MYT's `hole_d` holes through the block, Ø3.4: an M3 from below,
+    front face, n +y), `screws` (the four taps in its top, the Holes `taps`: `screw_fits(M4, 8*mm, through=plate.holes,
+    into=block.taps)`), `through` (the same four as MYT's `hole_d` holes through the block, Ø3.4: an M3 from below,
     hardware M3)."""
 
     process = "none"
@@ -129,7 +129,7 @@ class Rail(Part):
     """A miniature linear rail (`Rail("MGN12", length=200*mm)`): along +x from x = 0 to `length`, centred on y = 0,
     its base on z = 0. Ports `base` (n −z), `top` (n +z: a carriage's seat), `screws` (its counterbored holes, at
     `pitch` and centred: `spec.holes(length)`; drawn as ISO 273's loose M3, Ø3.6, for HIWIN's Ø3.5, so
-    `screw_fits(through=rail.screws)` reads them, under HIWIN's Ø6.0 x 4.5 counterbore)."""
+    `screw_fits(through=rail.holes)` reads them, under HIWIN's Ø6.0 x 4.5 counterbore)."""
 
     process = "none"
     material = "steel"

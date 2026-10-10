@@ -307,17 +307,63 @@ def nut_trap(screw: Bolt, depth: Quantity | None = None, slot: str | None = None
                     roof=roof, inset=inset)
 
 
-def bore(shaft, fit: str = "snug") -> HoleSpec:
-    """A hole a shaft or bearing fits in (M6a spec §1): a `Shaft` (a D-shaft's flat too), a `Bearing` (its OD) or
-    a diameter (`6*mm`), at `fit` `"press"`, `"snug"` or `"slide"`. On FDM the bore is the shaft plus the fit's own
+LIP_TYPICAL = ("a linear bearing's retaining lip midway between its rod and its outside (typical: no maker gives a "
+               "housing shoulder for an LM bushing; the outer sleeve's end bears on it)")
+
+
+def _bearing_of(item):
+    """A bought-in part (`aicad.parts`' LinearBearing or BallBearing) as its spec; anything else as given."""
+    from aicad.core.part import Part
+
+    spec = getattr(item, "spec", None) if isinstance(item, Part) else None
+    return spec if spec is not None else item
+
+
+def _lip(item, shoulder, who: str, source) -> tuple[Quantity, str]:
+    """The lip's diameter for `shoulder` (True: the item's own; a length: given) and its source."""
+    from aicad.parts.data import BALL_BEARINGS, BallBearingSpec, LinearBearingSpec
+
+    if shoulder is True:
+        if isinstance(item, LinearBearingSpec):
+            return (item.bore + item.od) / 2, LIP_TYPICAL
+        if not isinstance(item, BallBearingSpec):  # a catalog Bearing: its aicad.parts twin's shoulders
+            item = next((b for b in BALL_BEARINGS.values() if (b.bore, b.od, b.width) == (item.bore, item.od,
+                                                                                          item.width)), None)
+            if item is None:
+                raise HoleError(f"hole.bore {who}: no shoulder data for this bearing; give the lip's diameter, "
+                                "shoulder=20*mm", source=source)
+        return Quantity(item.housing_shoulder.value, "length"), str(item.housing_shoulder.source)
+    lip = require(shoulder, "length", "hole.bore shoulder", source)
+    if not item.bore.value < lip.value < item.od.value:
+        raise HoleError(f"hole.bore shoulder= lip {lip} must lie between the bore ({item.bore}) and the outside "
+                        f"({item.od})", source=source)
+    return lip, "the lip's diameter given"
+
+
+def bore(shaft, fit: str = "snug", shoulder=None) -> HoleSpec:
+    """A hole a shaft or bearing fits in (M6a spec §1, D1 §2): a `Shaft` (a D-shaft's flat too), a `Bearing` (its
+    OD; `aicad.parts`' ball bearings too), a linear bearing (`LM8UU`, or an `aicad.parts` `LinearBearing`) or a
+    diameter (`6*mm`), at `fit` `"press"`, `"snug"` or `"slide"`. On FDM the bore is the shaft plus the fit's own
     allowance (0.1, 0.25, 0.4mm), on the flat too: never smaller than the shaft, so `no_interference` passes.
-    Machined, the shaft's nominal size, the fit an ISO 286 class (H7) in the metadata."""
+    Machined, the shaft's nominal size, the fit an ISO 286 class (H7) in the metadata. `shoulder=True` (a bearing's
+    own lip: a ball bearing's housing shoulder, NSK's Da max; a linear bearing's, typical) or a lip's diameter leaves
+    a retaining lip at the far end: the seat as deep as the bearing is long, the lip through, its thickness checked
+    (`under seat`, the profile's min_wall)."""
+    from aicad.parts.data import LinearBearingSpec
+
     source = caller_source()
     if not isinstance(fit, str) or fit not in BORE_FITS:
         raise HoleError(f"hole.bore fit is 'press', 'snug' or 'slide', got {value_text(fit)}", source=source)
+    shaft = _bearing_of(shaft)
+    bearing = isinstance(shaft, (Bearing, LinearBearingSpec))
+    if shoulder is not None and shoulder is not True and not isinstance(shoulder, Quantity):
+        raise HoleError(f"hole.bore shoulder= is True or a lip's diameter, got {value_text(shoulder)}", source=source)
+    if shoulder is not None and not bearing:
+        raise HoleError("hole.bore shoulder= is for a bearing (a ball bearing or a linear bearing): a shaft's or a "
+                        "diameter's bore has no lip; drill a smaller Holes() under it", source=source)
     if isinstance(shaft, Shaft):
         d, flat, who, sources = shaft.d, shaft.flat, _name(shaft), (shaft.source, QIDI)
-    elif isinstance(shaft, Bearing):
+    elif bearing:
         d, flat, who, sources = shaft.od, None, f"{_name(shaft)}'s outside", (QIDI,)
     elif isinstance(shaft, Quantity):
         d = require(shaft, "length", "hole.bore diameter", source)
@@ -325,12 +371,22 @@ def bore(shaft, fit: str = "snug") -> HoleSpec:
             raise HoleError(f"hole.bore diameter must be positive, got {d}", source=source)
         flat, who, sources = None, _py(d), (QIDI,)
     else:
-        raise CatalogError(f"hole.bore: expected a shaft like D_SHAFT_6, a bearing like BEARING_608 or a diameter "
-                           f"like 6*mm, got {value_text(shaft)}", source=source)
+        raise CatalogError(f"hole.bore: expected a shaft like D_SHAFT_6, a bearing like BEARING_608 or LM8UU, or a "
+                           f"diameter like 6*mm, got {value_text(shaft)}", source=source)
+    name = _name(shaft) if bearing or isinstance(shaft, Shaft) else who
+    if shoulder is not None:
+        call = f"hole.bore({name}" + (f', fit="{fit}"' if fit != "snug" else "") + \
+            (", shoulder=True" if shoulder is True else f", shoulder={_py(shoulder)}") + ")"
+        lip, lip_source = _lip(shaft, shoulder, who, source)
+        deep = shaft.width
+        segments = (Segment("circle", d, deep, role="seat", allowance=fit, label=f"bearing seat ({who}, {fit}, "
+                            f"{mm_text(deep.value)} deep)"),
+                    Segment("circle", lip, None, label="shoulder lip", note=lip_source))
+        return HoleSpec("bore", shaft, fit, segments, checks=(CheckSpec("under seat", why="the lip"),),
+                        sources=(*sources, lip_source), call=call)
+    call = f"hole.bore({name}" + (f", fit={fit!r}" if fit != "snug" else "") + ")"
     segment = Segment("d" if flat is not None else "circle", d, None, flat=flat, allowance=fit,
                       label=f"{'D-bore' if flat is not None else 'bore'} ({who}, {fit})")
-    call = f"hole.bore({who if not isinstance(shaft, Bearing) else _name(shaft)}" + \
-        (f", fit={fit!r}" if fit != "snug" else "") + ")"
     return HoleSpec("bore", shaft, fit, (segment,), sources=sources, call=call)
 
 

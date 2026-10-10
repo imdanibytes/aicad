@@ -22,9 +22,13 @@ _LINES = (
     "kind=\"machine\" the tap drill + 0.1mm (on a machined part the same sizes: a tap drill or a thread-forming "
     "screw's hole, which explain() notes; hole.tapped records the thread)",
     "  hole.insert(insert)  a heat-set insert (M3_HEATSET): its hole, blind, its length + 1mm deep",
-    "  hole.bore(shaft, fit=\"snug\")  a Shaft (D_SHAFT_6, with its flat: a D-bore; SHAFT_1_4), a Bearing's OD or a "
+    "  hole.bore(shaft, fit=\"snug\", shoulder=None)  a Shaft (D_SHAFT_6, with its flat: a D-bore; SHAFT_1_4), a "
+    "Bearing's OD (aicad.parts' ball_bearing(\"608\") too), a linear bearing's (LM8UU, or a LinearBearing part) or a "
     "diameter (6*mm); fit press, snug or slide; a printed bearing seat is hole.bore(BEARING_608, fit=\"press\") "
-    "(22.1mm), while fit() is the old helper for a machined seat or an explicit allowance (no_interference(allow=))",
+    "(22.1mm), while fit() is the old helper for a machined seat or an explicit allowance (no_interference(allow=)); "
+    "shoulder=True leaves the bearing's own retaining lip at the far end (a ball bearing's housing shoulder, NSK's Da "
+    "max; a linear bearing's, midway between rod and outside, typical), shoulder=12*mm a lip of that diameter: the seat "
+    "as deep as the bearing is long, the lip through, its thickness the under seat check",
     "  hole.panel(part)  a panel-mount part's hole, through its wall (PANEL_M8, a Pepperl+Fuchs M8 sensor "
     "connector's cutout with its anti-rotation flat; PANEL_M12; JACK_712A, a Switchcraft DC barrel jack: aicad "
     "catalog jack)",

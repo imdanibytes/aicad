@@ -562,8 +562,9 @@ def fit(item: "Bearing | Quantity", mode: str, profile: Profile | None = None) -
     p = profile if profile is not None else active_profile()
     if mode not in p.fits:
         raise CatalogError(f"fit: unknown fit {value_text(mode)} (fits: {', '.join(p.fits)})")
-    if isinstance(item, Bearing):
-        d = item.od
+    item = getattr(item, "spec", None) or item  # an aicad.parts part is its spec
+    if isinstance(item, Bearing) or (hasattr(item, "od") and getattr(item, "bought_in", False)):
+        d = item.od  # a ball bearing's, or a bought-in linear bearing's
     elif isinstance(item, Quantity):
         d = require(item, "length", "fit diameter")
     else:

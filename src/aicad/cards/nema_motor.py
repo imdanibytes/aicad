@@ -22,12 +22,13 @@ makers' drawings (Novanta IMS, Applied Motion as Omega sells it, Trinamic), wher
 
 How the rules measure: the pilot's diameter is its round wall's span square to its own axis (`Measure.axis`,
 `Measure.span`), measured both ways across, so a pilot drawn as a `Holes` or as a cut circle, through or blind,
-measures alike; its centre is the middle of those spans. A pilot whose two spans differ is a teardrop (D1: a hole in
-an upright FDM wall) when its walls are one round part (`Measure.round_wall`): that part is measured and centred on,
-and the hole must hold the boss's circle every way (a slot or a D-hole is still "not round"). The screw holes' centres (`Measure.points`) are fitted to the
-square (`aicad.cards._geometry.fit_rectangle`), and the square's centre is compared with the pilot's square to the
-pilot's axis. The allowance added to the pilot's hole is the build's own (`[fits] clearance`, as `fit(d,
-"clearance")` adds).
+measures alike; its centre is the middle of those spans. A pilot whose walls are one round part
+(`Measure.round_wall`) is measured by it and centred on its axis (D1: a teardrop, the hole an upright FDM wall wants,
+has two spans that differ). The hole must also hold the boss's circle every way, tested on the wall's extent in 18
+directions: a slot, or a D-hole whose flat cuts into the boss, is "not round". The screw holes' centres
+(`Measure.points`) are fitted to the square (`aicad.cards._geometry.fit_rectangle`), and the square's centre is
+compared with the pilot's square to the pilot's axis. The allowance added to the pilot's hole is the build's own
+(`[fits] clearance`, as `fit(d, "clearance")` adds).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
@@ -121,58 +122,83 @@ _ROUND = 1e-3  # mm: a pilot whose two spans across differ by more is not round
 
 # --- measuring the pilot -------------------------------------------------------------------------------------------
 
-def _pilot(m) -> tuple[float, float, tuple, tuple, tuple, float | None]:
-    """`(d1, d2, axis, (p1, p2), (c1, c2), round_d)`: the pilot's wall measured across it two ways (its spans square
-    to its axis along `p1` and `p2`), its centre's positions along them, and `round_d` None when the two spans agree
-    (a round hole: its centre the spans' middles), else the round part's diameter with its centre on the round
-    part's axis (D1: a teardrop on FDM). A pilot whose two spans differ and that has no one round part (a slot's two
-    arcs) has `round_d` of `math.nan` and its centre the spans' middles."""
+_DIRECTIONS = 18  # the wall's extent is read along this many lines, 10deg apart: 36 directions with both ways
+_HOLDS = 1e-4  # mm: the circle's radius may exceed the wall's distance by this much (a hole the boss's own size)
+
+
+@dataclass(frozen=True)
+class _Pilot:
+    """The pilot as measured: its spans `d1` and `d2` square to its axis along `perps`, the `centre` (positions along
+    them) the rules compare with, the diameter `round_d` of its one round part (None: its walls are not one, a slot's
+    two arcs), and `reach`, the wall's extent `(cos, sin, lo, hi)` along each of `_DIRECTIONS` lines in the
+    perpendiculars' plane."""
+
+    d1: float
+    d2: float
+    perps: tuple
+    centre: tuple
+    round_d: float | None
+    reach: tuple
+
+    @property
+    def spans_differ(self) -> bool:
+        return abs(self.d1 - self.d2) > _ROUND
+
+    def nearest_wall(self) -> float:
+        """The least distance, from the centre, to the wall's extent in any of the directions."""
+        c1, c2 = self.centre
+        return min(min(c1 * cos + c2 * sin - lo, hi - c1 * cos - c2 * sin) for cos, sin, lo, hi in self.reach)
+
+
+def _pilot(m) -> _Pilot:
+    """The pilot of `m`, measured once: its wall's extent along `_DIRECTIONS` lines (the first two the
+    perpendiculars `p1` and `p2`), and its round part (`Measure.round_wall`) when its walls are one. A hole whose
+    spans agree and whose walls are no one round part keeps the spans' middles as its centre and its span as its
+    diameter; one whose spans differ, the round part's axis and diameter (D1: a teardrop on FDM), or no centre and no
+    diameter (a slot)."""
     n = m.axis("pilot")
     p1, p2 = perpendiculars(n)
-    (a1, b1), (a2, b2) = (tuple(q.value for q in m.span("pilot", p)) for p in (p1, p2))
-    middle = ((a1 + b1) / 2, (a2 + b2) / 2)
-    if abs((b1 - a1) - (b2 - a2)) <= _ROUND:
-        return b1 - a1, b2 - a2, n, (p1, p2), middle, None
+    reach = []
+    for k in range(_DIRECTIONS):
+        angle = math.pi * k / _DIRECTIONS
+        cos, sin = math.cos(angle), math.sin(angle)
+        direction = tuple(cos * a + sin * b for a, b in zip(p1, p2))
+        lo, hi = (q.value for q in m.span("pilot", direction))
+        reach.append((cos, sin, lo, hi))
+    (_, _, a1, b1), (_, _, a2, b2) = reach[0], reach[_DIRECTIONS // 2]
+    d1, d2, middle = b1 - a1, b2 - a2, ((a1 + b1) / 2, (a2 + b2) / 2)
     try:
-        d, centre = m.round_wall("pilot")
+        d, point = m.round_wall("pilot")
     except CardError as err:
         if err.code != "not-measurable":
             raise
-        return b1 - a1, b2 - a2, n, (p1, p2), middle, math.nan
-    c = xyz(centre)
-    return b1 - a1, b2 - a2, n, (p1, p2), (dot(c, p1), dot(c, p2)), d.value
-
-
-def _holds_the_boss(m, spec, round_d: float) -> bool:
-    """Whether the pilot's hole holds the boss's circle every way: from the round part's axis to the hole's wall,
-    along both perpendiculars and both ways, at least the circle's radius (a teardrop's point outside the boss; a D
-    or a slot cuts into it)."""
-    _, _, _, (p1, p2), (c1, c2), _ = _pilot(m)
-    (a1, b1), (a2, b2) = (tuple(q.value for q in m.span("pilot", p)) for p in (p1, p2))
-    r = round_d / 2 - 1e-6
-    return min(c1 - a1, b1 - c1, c2 - a2, b2 - c2) >= r
+        return _Pilot(d1, d2, (p1, p2), middle, None if abs(d1 - d2) > _ROUND else d1, tuple(reach))
+    c = xyz(point)
+    return _Pilot(d1, d2, (p1, p2), (dot(c, p1), dot(c, p2)), d.value, tuple(reach))
 
 
 # --- rules ---------------------------------------------------------------------------------------------------------
 
 @rule("pilot-fit", "the plate's hole for the pilot boss is round, at least the boss's diameter plus the project's "
-      f"clearance allowance and at most {PILOT_HEADROOM} more (on FDM a teardrop: its round part measured, its point "
-      "outside the boss)", source=OMEGA, needs=("pilot",))
+      f"clearance allowance and at most {PILOT_HEADROOM} more (a teardrop is measured by its round part, and must "
+      "hold the boss's circle every way)", source=OMEGA, needs=("pilot",))
 def pilot_fit(m, spec):
     a = project_allowance()
     lo = plain(spec.pilot) + a
     hi = lo + plain(spec.pilot_headroom)
     want = f"{lo} to {hi} (the {spec.pilot} boss plus the {a} allowance, at most {spec.pilot_headroom} more)"
-    d1, d2, _, _, _, round_d = _pilot(m)
-    teardrop = round_d is not None
-    if teardrop:
-        if math.isnan(round_d) or not _holds_the_boss(m, spec, round_d):
-            return Outcome(False, f"{mm_text(d1)} by {mm_text(d2)} across: not round", want)
-        d = Quantity(round(round_d, 6) + 0.0, "length")
-    else:
-        d = Quantity(round(d1, 6) + 0.0, "length")
+    if m.process("pilot") == "fdm":
+        want += (": in an upright wall `Holes(hole.bore(spec.pilot, fit=\"slide\"))` is cut a teardrop that fits "
+                 "(`teardrop=False` keeps it round)")
+    p = _pilot(m)
+    if p.round_d is None:
+        return Outcome(False, f"{mm_text(p.d1)} by {mm_text(p.d2)} across: not round", want)
+    if p.nearest_wall() < min(plain(spec.pilot).value, p.round_d) / 2 - _HOLDS:
+        how = "a flat cutting into the boss's circle" if not p.spans_differ else "its wall inside the boss's circle"
+        return Outcome(False, f"{mm_text(p.d1)} by {mm_text(p.d2)} across, {how}: not round", want)
+    d = Quantity(round(p.round_d, 6) + 0.0, "length")
     ok = lo.value - 1e-9 <= d.value <= hi.value + 1e-9
-    measured = f"{d} (a teardrop's round part, its point outside the boss)" if teardrop else d
+    measured = f"{d} (a teardrop's round part, its point outside the boss)" if p.spans_differ else d
     if not ok and abs(d.value - spec.pilot.value) <= 1e-6:
         measured = f"{d}: the boss's own size, with no allowance (fit(spec.pilot, \"clearance\") or spec.pilot_hole())"
     return Outcome(ok, measured, want)
@@ -196,7 +222,8 @@ def bolt_square(m, spec):
         if len(points) == 4 and abs(lu - lv) < 1e-6 and abs(lu - spec._other_bolts.value) <= spec.position.value:
             measured += f": the NEMA {spec.other} square"
         return Outcome(False, measured, want)
-    _, _, _, (p1, p2), (c1, c2), _ = _pilot(m)
+    pilot = _pilot(m)
+    (p1, p2), (c1, c2) = pilot.perps, pilot.centre
     off = math.hypot(dot(fit.centre, p1) - c1, dot(fit.centre, p2) - c2)
     measured += f", its centre {mm_text(off)} from the pilot's"
     return Outcome(off <= spec.centring.value + 1e-9, measured, want)

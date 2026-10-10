@@ -431,6 +431,10 @@ class Measure(Protocol):
         axis (D1): a teardrop's arc, a round hole's wall. Cylinders of different radii, or on different axis lines
         (a slot's two arcs), are `not-measurable`."""
 
+    def process(self, role: str) -> str:
+        """The effective process (`"fdm"`, `"none"`, ...) of the part a role belongs to: a part role itself, a face's
+        or a feature's part (D1)."""
+
     def points(self, role: str) -> list[tuple[Quantity, Quantity, Quantity]]:
         """A pattern's hole centres on the face they pierce."""
 

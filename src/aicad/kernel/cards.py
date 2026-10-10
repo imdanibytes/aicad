@@ -45,6 +45,7 @@ from aicad.kernel.measure_expr import (
     AmbiguousMeasure, _dot, _Evaluator, _planes, _surface_text, _surface_type, _vector_text,
 )
 from aicad.measure_parse import SOFT_PROPERTIES, PathExpr, Prop, parse
+from aicad.process import process_of
 from aicad.profile import Profile
 
 CODE = "follows-rule"
@@ -416,6 +417,19 @@ class KernelMeasure:
             shown = ", ".join(sorted({f"{2 * r:g}mm" for _, r in radii}))
             raise not_measurable(f"{path} has holes of different diameters ({shown})")
         return Quantity(round(2 * radii[0][1], 9) + 0.0, "length")
+
+    def process(self, role: str) -> str:
+        path = self.path(role)
+        value = self.follows.roles[role]
+        if isinstance(value, Port):
+            value = value.ref
+        if isinstance(value, FeatureInstance):
+            value = value.feature
+        with _measuring(path):
+            owner = value if isinstance(value, Part) else value.owner if isinstance(value, Feature) else None
+            if owner is None:
+                owner = self._part_of(role).part
+            return process_of(owner, self.profile).value
 
     def round_wall(self, role: str) -> tuple[Quantity, tuple[Quantity, Quantity, Quantity]]:
         path = self.path(role)

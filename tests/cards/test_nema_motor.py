@@ -2,6 +2,7 @@
 passes every rule; a plate that breaks one rule fails that rule alone, citing its source; the helpers give the research
 note's values (docs/superpowers/research/cards/nema_motor.md); `aicad card nema_motor` shows them."""
 import json
+import math
 
 import pytest
 
@@ -304,28 +305,37 @@ def test_aicad_card_nema_motor_lists_the_shaft(capsys):
 
 
 class Upright(Part):
-    """A 70mm plate standing upright (its face square to y), printed flat side down on FDM: the pilot's axis is
-    horizontal, so a spec-made bore is a teardrop; `pilot` is that bore's nominal diameter."""
+    """A plate standing upright (its face square to y), printed flat side down on FDM: the pilot's axis is
+    horizontal, so a spec-made bore is a teardrop; `pilot_d` is that bore's nominal diameter."""
 
     process = "fdm"
+    spec = N17
+    size = 70 * mm
     pilot_d = 21.95 * mm  # hole.bore(21.95, "slide") prints 22.35mm: inside 22.3 to 22.5mm
     shift = (0 * mm, 0 * mm)
 
-    def build(self):
+    def pilot_hole(self):
         from aicad import hole
 
-        self.plate = Box(70 * mm, 5 * mm, 70 * mm)
-        self.pilot = Holes(hole.bore(self.pilot_d, fit="slide"), at=[(0 * mm, 0 * mm)]).through(self.plate.front)
-        places = [(u + self.shift[0], v + self.shift[1]) for u, v in N17.pattern()]
-        self.holes = Holes(clearance(M3), at=places).through(self.plate.front)
-        self.follows(N17, pilot=self.pilot, holes=self.holes)
+        return Holes(hole.bore(self.pilot_d, fit="slide"), at=[(0 * mm, 0 * mm)]).through(self.plate.front)
+
+    def build(self):
+        self.plate = Box(self.size, 5 * mm, self.size)
+        self.pilot = self.pilot_hole()
+        places = [(u + self.shift[0], v + self.shift[1]) for u, v in self.spec.pattern()]
+        self.holes = Holes(clearance(self.spec.screw), at=places).through(self.plate.front)
+        self.follows(self.spec, pilot=self.pilot, holes=self.holes)
+
+
+def fdm():
+    from aicad.profile import Profile
+
+    return Profile(process="fdm")
 
 
 def test_a_teardropped_pilot_on_fdm_passes_both_rules():
     """Spec §5: the card measures the pilot's round part and checks the teardrop's point lies outside the boss."""
-    from aicad.profile import Profile
-
-    result = build(Upright(), Profile(process="fdm"))
+    result = build(Upright(), fdm())
     rules = rules_of(result)
     assert list(rules) == RULES
     assert all(c.passed for c in rules.values()), {k: c.message for k, c in rules.items()}
@@ -334,18 +344,14 @@ def test_a_teardropped_pilot_on_fdm_passes_both_rules():
 
 
 def test_a_teardrop_whose_round_part_is_small_fails_pilot_fit():
-    from aicad.profile import Profile
-
     small = type("Small", (Upright,), {"pilot_d": 21.5 * mm})
-    check = assert_fails_alone(build(small(), Profile(process="fdm")), "pilot-fit")
+    check = assert_fails_alone(build(small(), fdm()), "pilot-fit")
     assert "21.9mm" in str(check.measured)
 
 
 def test_bolt_square_centres_on_the_teardrops_round_part():
-    from aicad.profile import Profile
-
     off = type("Off", (Upright,), {"shift": (0 * mm, 0.5 * mm)})
-    assert_fails_alone(build(off(), Profile(process="fdm")), "bolt-square")
+    assert_fails_alone(build(off(), fdm()), "bolt-square")
 
 
 def test_a_d_shaped_pilot_still_fails_as_not_round():
@@ -358,3 +364,115 @@ def test_a_d_shaped_pilot_still_fails_as_not_round():
 
     check = assert_fails_alone(build(DPilot()), "pilot-fit")
     assert str(check.measured).endswith("not round")
+
+
+def test_a_teardrop_a_fifth_of_a_millimetre_under_the_band_fails_and_names_how_to_make_the_hole():
+    under = type("Under", (Upright,), {"pilot_d": 21.7 * mm})  # prints 22.1mm round: 0.2mm under 22.3
+    check = assert_fails_alone(build(under(), fdm()), "pilot-fit")
+    assert check.measured.startswith("22.1mm (a teardrop's round part")
+    assert "hole.bore(spec.pilot, fit=" in check.expected and "teardrop=False" in check.expected
+
+
+def test_a_round_hole_on_a_part_that_is_not_fdm_does_not_name_the_teardrop():
+    check = assert_fails_alone(plate(pilot_d=22 * mm), "pilot-fit")
+    assert "teardrop" not in check.expected
+
+
+def test_a_nema_23_teardrop_passes():
+    class Upright23(Upright):
+        spec = N23
+        size = 90 * mm
+        pilot_d = 38.05 * mm  # prints 38.45mm: inside 38.4 to 38.6mm
+
+    result = build(Upright23(), fdm())
+    checks = rules_of(result)
+    assert all(c.passed for c in checks.values()), {k: c.message for k, c in checks.items()}
+    assert checks["pilot-fit"].measured.startswith("38.45mm (a teardrop's round part")
+
+
+@pytest.mark.parametrize("point", [0, 30, 90, 180])
+def test_a_teardrop_whose_point_is_not_up_passes(point):
+    """A drawn teardrop (45deg sides, R 11.2mm) with its point `point`deg round from +u: the hole still holds the
+    boss's circle every way, so it fits; where the point points is the printability lints' business."""
+    r, a = 11.2, math.radians(point)
+    tip = (r * math.sqrt(2) * math.cos(a), r * math.sqrt(2) * math.sin(a))
+    t1, t2 = (tuple(r * f(a + s * math.pi / 4) for f in (math.cos, math.sin)) for s in (1, -1))
+    teardrop = lambda: (Sketch.path(start=tuple(c * mm for c in tip)).line_to(tuple(c * mm for c in t1))
+                        .arc_to(tuple(c * mm for c in t2), center=(0 * mm, 0 * mm), ccw=True).close())
+
+    class Drawn(Upright):
+        def pilot_hole(self):
+            return Extrude(teardrop().on(self.plate.front), 5 * mm, cut=True)
+
+    checks = rules_of(build(Drawn(), fdm()))
+    assert all(c.passed for c in checks.values()), {k: c.message for k, c in checks.items()}
+    assert checks["pilot-fit"].measured.startswith("22.4mm (a teardrop's round part")
+
+
+@pytest.mark.parametrize("turn", [0, 25, 45, 65, 90])
+def test_a_d_hole_whose_flat_cuts_the_boss_fails_however_it_is_turned(turn):
+    """The D is 22.4mm across with its flat 8.8mm from the centre: inside the 22mm boss's circle. Turned 25 to 65deg
+    its bounding box is square (equal spans), but its flat still cuts the boss."""
+
+    class DPilot(Plate):
+        def build(self):
+            self.plate = Box(70 * mm, 70 * mm, 5 * mm)
+            self.pilot = Extrude(Sketch.d_shape(22.4 * mm, 20 * mm).on(self.plate.top, turn=turn * deg), 5 * mm,
+                                 cut=True)
+            self.holes = Holes(clearance(M3), at=N17.pattern()).through(self.plate.top)
+            self.follows(N17, pilot=self.pilot, holes=self.holes)
+
+    check = assert_fails_alone(build(DPilot()), "pilot-fit")
+    assert str(check.measured).endswith("not round")
+
+
+# --- Measure.round_wall ---------------------------------------------------------------------------------------------
+
+
+def measure_of(part, profile=None):
+    from aicad.kernel.cards import KernelMeasure
+
+    result = build(part, profile) if profile is not None else build(part)
+    assert result.built is not None, result.diagnostics
+    return KernelMeasure(result.built, result.profile, result.built.part.follows_records[0])
+
+
+def test_round_wall_of_a_round_pilot_is_its_diameter_and_a_point_on_its_axis():
+    d, point = measure_of(Plate()).round_wall("pilot")
+    assert d == 22.3 * mm
+    assert (point[0].value, point[1].value) == (0, 0)
+
+
+def test_round_wall_of_a_teardrop_is_its_round_part():
+    d, point = measure_of(Upright(), fdm()).round_wall("pilot")
+    assert d == 22.35 * mm
+    assert (point[0].value, point[2].value) == (0, 35)  # on the hole's axis (along y), mid-height
+
+
+def test_round_wall_of_a_slot_is_not_measurable():
+    class Slotted(Plate):
+        def build(self):
+            self.plate = Box(70 * mm, 70 * mm, 5 * mm)
+            self.pilot = Extrude(Sketch.slot(24.3 * mm, 22.3 * mm).on(self.plate.top), 5 * mm, cut=True)
+            self.holes = Holes(clearance(M3), at=N17.pattern()).through(self.plate.top)
+            self.follows(N17, pilot=self.pilot, holes=self.holes)
+
+    with pytest.raises(CardError) as info:
+        measure_of(Slotted()).round_wall("pilot")
+    assert info.value.code == "not-measurable" and "different axes" in info.value.message
+
+
+def test_round_wall_of_holes_on_different_axes_is_not_measurable():
+    with pytest.raises(CardError) as info:
+        measure_of(Plate()).round_wall("holes")  # the four screw holes: four axes
+    assert info.value.code == "not-measurable" and "different axes" in info.value.message
+
+
+def test_round_wall_of_round_faces_of_two_radii_is_not_measurable(monkeypatch):
+    import aicad.kernel.cards
+
+    real = aicad.kernel.cards._radii  # the pilot's one wall read with a second, wider one beside it
+    monkeypatch.setattr(aicad.kernel.cards, "_radii", lambda faces: [*real(faces), real(faces)[0] + 0.5])
+    with pytest.raises(CardError) as info:
+        measure_of(Plate()).round_wall("pilot")
+    assert info.value.code == "not-measurable" and "different radii" in info.value.message

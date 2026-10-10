@@ -86,6 +86,9 @@ MATERIALS = {
     "rolling_bearing": 4.9,
     # typical: a GT2 belt's 11.0 g/m (ISC's Gates 2MGT-06 weights) over its 6 x 1.38mm section (G2b)
     "gt2_belt": 1.33,
+    # typical: an effective density, so Servo("SG90")'s body weighs TowerPro's 9g (G2b; an MG90S reads light:
+    # its metal gears)
+    "servo": 1.15,
     # typical: polyurethane and Buna-S bumpers, 1.1 to 1.2 (G2b: aicad.parts.Foot)
     "rubber": 1.10,
     "pine": 0.55,

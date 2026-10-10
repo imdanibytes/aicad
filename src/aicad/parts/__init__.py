@@ -7,14 +7,17 @@ from aicad.parts.drive_data import *  # noqa: F403 (G2b: the drive's data, sourc
 from aicad.parts.data import (ITEMS, PartError, ball_bearing, bearing_block, carriage, coupler, flange_nut, hex_key,
                               key_for, lead_screw, linear_bearing, nema, pillow_block, rail, rod, screwdriver,
                               shaft_support)
+from aicad.parts.boards import Board, Foot
+from aicad.parts.drives import Idler, Pulley
 from aicad.parts.linear import BearingBlock, Carriage, LinearBearing, Rail, Rod, ShaftSupport
 from aicad.parts.motors import Coupler, Nema
 from aicad.parts.rotary import BallBearing, PillowBlock
 from aicad.parts.screws import FlangeNut, LeadScrew
+from aicad.parts.servos import Servo, ServoHorn
 
 __all__ = [
-    "BallBearing", "BearingBlock", "Carriage", "Coupler", "FlangeNut", "LeadScrew", "LinearBearing", "Nema",
-    "PillowBlock", "Rail", "Rod", "ShaftSupport", "drive_data", "B695", "F695", *drive_data.__all__,
+    "BallBearing", "BearingBlock", "Board", "Carriage", "Coupler", "FlangeNut", "Foot", "Idler", "LeadScrew",
+    "LinearBearing", "Nema", "PillowBlock", "Pulley", "Rail", "Rod", "Servo", "ServoHorn", "ShaftSupport", "drive_data", "B695", "F695", *drive_data.__all__,
     "BallBearingSpec", "BearingBlockSpec", "CarriageSpec", "CouplerSpec", "FINGERS", "FlangeNutSpec", "HAND_D",
     "HAND_L", "HexKey", "KEYS", "LeadScrewSpec", "LinearBearingSpec", "NemaSpec", "PillowBlockSpec", "RailSpec",
     "RodSpec", "Screwdriver", "SetScrew", "ShaftSupportSpec",

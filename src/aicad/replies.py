@@ -31,7 +31,7 @@ from pathlib import Path
 from aicad.diagnostics import ERROR, WARNING, display_source
 from aicad.profile import find_root
 
-_SYMBOL = {"mm2": "mm²", "mm3": "mm³", "g/cm3": "g/cm³"}
+_SYMBOL = {"mm2": "mm²", "mm3": "mm³", "g/cm3": "g/cm³", "N*m": "N·m", "mm/s2": "mm/s²", "g*cm2": "g·cm²"}
 
 
 def _num(value) -> str:

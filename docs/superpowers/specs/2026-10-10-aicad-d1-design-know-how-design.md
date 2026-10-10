@@ -1,6 +1,6 @@
 # D1: Design know-how for printed mechanisms
 
-**Status:** approved 2026-10-10. Claude chose this milestone under the user's standing instruction: "own the product more… follow obvious things like this". The decisions below rest on:
+**Status:** done (2026-10-10, branch d1). Approved 2026-10-10. Claude chose this milestone under the user's standing instruction: "own the product more… follow obvious things like this". The decisions below rest on:
 - **the probes:**
   - `docs/superpowers/practice/d1-probe/project/REPORT.md`, a microscope focus stage;
   - the after-probes of M6a (enclosure), L1 (handheld case) and G2a (worm slide), in `docs/superpowers/practice/*-after/`;
@@ -79,7 +79,7 @@ The parts:
 ## 2. Holes for bought-in parts and nuts
 
 - **`hole.nut_trap(screw, depth=None, slot=None, roof="bridge")`:**
-  - **The pocket** is the ISO 4032 nut's across-flats plus `[fits] nut` (new key; 0.3mm total on FDM, from BOSL2 and NopSCADlib practice and the research's 0.3–0.4mm). It is a hex oriented flats-up when its axis is vertical.
+  - **The pocket** is the ISO 4032 nut's across-flats plus `[fits] nut` (new key; 0.3mm total on FDM, from BOSL2 and NopSCADlib practice and the research's 0.3–0.4mm). It is a hex; across a horizontal FDM axis one flat faces the print direction (a short bridge, not a point), and a slotted trap's flats face its slot.
   - **Depth** defaults to the nut's thickness plus 0.5mm.
   - **`slot=`** gives a drop-in slot from a side direction, for a captive nut.
   - **Roof.** When the pocket's axis is vertical and it opens away from the bed, `roof="bridge"` adds the one-layer sacrificial bridge over the screw hole (NopSCADlib's `supported`). `roof=None` leaves it open.
@@ -181,3 +181,91 @@ The housing-electronics, designing-for-fdm and fitting-parts skills, plus a new 
 - **Typical values are labelled, never refused.** Couplers, T8 nuts and pillow blocks have no standard, so an agent gets a number labelled "typical, check your part" rather than nothing.
 - **Tool reach is conservative by default.** The research has DIN 911 keys but thin data on screwdrivers and hand room. A false "blocked" costs a redesign, while a false "reachable" costs a stripped build. The help says so.
 - **Slides join `Train`.** G2a already has sweeps, carried parts and inclusive strokes, and a second motion system would split the vocabulary.
+
+## Outcome
+
+D1 was built in 9 planned tasks, each reviewed, followed by an after-probe, a final whole-branch review and one final fix round. It starts from `df30801`. The ledger is `.superpowers/sdd/progress.md`.
+
+**Changes made during the build and review**
+
+*Bought-in parts and catalog*
+- **`aicad.parts`.** The catalog finds bought-in parts by name, kind and alias, as whole words. A one-letter query word must match a whole word, so "d shaft" is not ROD8.
+- **Masses.** `stepper_motor` and `rolling_bearing` are effective densities, fitted so a NEMA 17-40 weighs 280g. `help materials` says so.
+- **Set screws.** `SetScrew` and `SET_KEY_FOR` give ISO 4026 key sizes (M3 1.5mm). A coupler's set screws are checked with that key.
+
+*Kernel*
+- **OCCT-046.** `UnifySameDomain` edits a union in place when its merge fails, so `ops.fuse` now merges on a `BRepBuilderAPI_Copy`, at under 1% cost.
+
+*The NEMA card*
+- **Teardropped pilots.** The card accepts a teardropped pilot, measured by its round part.
+- **Containment.** It samples the boss's circle in 36 directions, so a turned D-hole fails.
+
+*Holes*
+- **Nut traps.**
+  - `screw_fits` into a nut trap counts the head's seat depth, sharing the alignment and grip helpers with the main path.
+  - The one-layer bridge is FDM only. It and a sideways slot's ceiling count as short bridges in the lint.
+  - Across a horizontal FDM axis one flat of the hex faces the print direction. §2's "flats-up when its axis is vertical" was a wording slip, now corrected.
+- **Bearing lips.** `hole.bore(..., shoulder=True)` sizes the lip for the open bearing. Only the 688ZZ variants get the shielded value automatically.
+- **Datum drilling.** `Holes.through(<datum>)` starts at the first material below the datum, so a seat or pocket drilled from a datum above the body is not lost in air.
+
+*Reach*
+- **Modules.** `reach` lives in `aicad.access` and `aicad.kernel.access`, because a submodule named `reach` shadowed the function.
+- **Moved parts.** A part moved by `at=` is box-tested and cut in its own frame.
+- **Grandchild ports are refused.** A port owned by a grandchild is refused, as holes are.
+- **What a failure suggests.** A blocked key's failure lists the grips that clear it.
+- **Parts left behind.** When the blocker stayed still beside a moving part, the failure says to list it in `carried=`.
+
+*Slides and lead screws*
+- **Collisions.** A lead-screw stroke is checked against the train's own gears and pulleys.
+- **First contact.** A failing stroke names the first contact, bisected to 0.1mm.
+- **Slide ranges.** A `Slide` driven by a lead screw keeps to its range and moves along its own direction.
+
+*Plan overrides*
+- **Duplications.** Two duplications the plan mandated (the nut-fit pair loop and the `turns` children check) were overridden.
+
+**Criteria**
+1. **Sourced numbers.** Pinned by `tests/parts` (NEMA 17, LM8UU, the 608 shoulder, DIN 911) and `tests/holes/test_nut_trap.py` (the M3 pocket, 5.5 + 0.3).
+2. **Real models.**
+   - Nut-trap `screw_fits` passes and fails: `tests/holes/test_nut_trap.py`.
+   - `reach` on the probe's motor screws: `tests/reach/test_probe.py`. The criterion is reversed, by Decision 22 in the plan: the probe found the screws blocked with the carriage **raised**, so the test passes lowered and fails raised.
+   - A lead-screw stroke passes, and fails when too long, at the first contact (76mm): `tests/mech/test_lead_screw.py`.
+   - An LM8UU shouldered pocket: `tests/holes/test_bearing_bore.py`.
+3. **Discovery.** Covered by `tests/test_d1_discovery.py`, `tests/addressing` and `tests/holes/test_teardrop_fix.py`.
+4. **After-probe.** The report is `docs/superpowers/practice/d1-probe-after/project/REPORT.md`, on the same brief:
+
+   | | after | first probe |
+   |---|---|---|
+   | build | ok, 32 checks | ok, 153 checks (mostly hand-made) |
+   | tool calls | about 60 | about 90 |
+   | stuck points | 8 | 14 |
+   | bought-in sizes from memory | none (all from `aicad.parts`) | LM8UU, T8 nut, coupler, rods, motor length |
+
+   - It used `hole.nut_trap`, `hole.bore(LM8UU, shoulder=True)`, `reach` and a `Slide` stroke through `mech.turns`. The stroke caught a real fault: the tube hit the motor plate at +49mm.
+   - The first probe's top six stuck points did not recur: missing catalog parts, no nut traps, no reach, no slide, no lead-screw kit, load path. Nor did the addressing rebuilds.
+   - The probe reported a 17.2s cold build. Re-run alone it takes 2.4s; the probe ran alongside the final review.
+
+**Carry-overs**
+- **Reach.** Its search for a grip that clears is coarse: short arm, long arm, and the hand past each part, up to 150mm.
+- **Lint and holes.**
+  - A pilot boss on an upright wall needs about 5.9mm, but the round-top lint allows 5mm. The lint should name the conflict and its alternatives.
+  - A horizontal FDM nut trap from M5 up warns with a fix it can't take: the bore past the pocket is never a teardrop, and the roof is judged across flats.
+- **Modelling.**
+  - `Chamfer` takes one face only, and a chamfer before `Shell` gives a misleading `no-effect`.
+  - No thumb-screw part. `screw_fits` refuses two holes on one part, and has no through-bolt plus loose-nut form.
+  - `ambiguous-joint` doesn't say which turn gives which orientation.
+  - `measure` after a failed build measures nothing.
+- **Slides.**
+  - A `Slide` driven by a lead screw is not checked against the screw's axis.
+  - A moving part against a turning gear is checked at the samples, plus a first-contact bisection; a sound bound would use the gear's tip cylinder.
+  - Stroke bisection is unbounded for pairs running close together.
+- **Data and presentation.**
+  - `ball_bearing("608ZZ")` is the open spec.
+  - A set screw's `.name` is "M3".
+  - Catalog lines are long.
+  - KP08's 29mm is stored as a height.
+  - `card-available` misses an inherited `process = "none"`.
+  - The NEMA pilot check is exact only for convex holes.
+  - A nut-fit failure quotes the worst pair, not the limiting one.
+  - Jointing a motor by its screws pattern warns `load-unstated`.
+- The rest are in `.superpowers/sdd/d1-final-review.md` (Minors triage).
+

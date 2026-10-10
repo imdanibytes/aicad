@@ -197,10 +197,12 @@ _LINES = (
     "  a Slide as a lead screw's b: over= defaults to the rest of its range and may not leave it; Slide.to() keeps "
     "to the range too",
     "  a belt link (G2b): mech.Train([(self.belt, self.pulley, slide)]), a the Pulley that drives the belt, b always "
-    "a Slide: train.kind(self.carriage) \"belt\", the pulley's pitch radius per radian (a 20T GT2 pulley: 40mm a "
-    "turn); every stroke that moves a belt's clamps or wraps re-solves its band at each step and sweeps it against "
-    "all but its wraps and clamps (the pass says \"belt re-solved at every step\"); train.poses refuses a belt link: "
-    "place the carriage yourself",
+    "a Slide of the part holding its clamps: train.kind(self.carriage) \"belt\", the pulley's pitch radius per "
+    "radian (a 20T GT2 pulley: 40mm a turn); train.motion and input_for read it along the slide's +, as its real "
+    "direction is the layout's: turns measures it and says so (\"a + turn of pulley moves carriage -x\"); every "
+    "stroke that moves a belt's clamps or wraps re-solves its band at each step and sweeps it against all but its "
+    "wraps and clamps (\"belt re-solved at every step\"), and fails at a step that would stretch the belt (a clamp "
+    "run into its pulley); train.poses places the rest, not the carriage: place it yourself (its Slide's at=)",
     "  a rack long enough for a stroke: mech.Rack.for_stroke(mech.RackSpec.of(PINION), 100*mm, PINION) = the "
     "stroke + the pinion's tip diameter + 2 pitches, in whole pitches",
     "  load-path (info): a FlangeNut whose flange looks down hangs its carriage from the nut's screws: put the "

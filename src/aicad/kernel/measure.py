@@ -1426,25 +1426,83 @@ def _turns(motion) -> bool:
     return abs(motion[0]) > 1e-12
 
 
+BELT_LENGTH_TOL = 0.01  # mm: an open belt's length may change this much over a stroke (float noise), no more
+
+
+class _BandBroken(Exception):
+    """A re-solved belt that cannot be where a step puts its clamps and wraps (G2b Task 6 fix round 1 I2): the
+    stroke fails at `label` with `message` (and `code`, `bad-belt` for a path that cannot be solved)."""
+
+    def __init__(self, label: str, message: str, code: str | None = None):
+        super().__init__(message)
+        self.label, self.message, self.code = label, message, code
+
+
+STROKE_BELT_FIX = "shorten the stroke (Slide range=, turns over=) or move the pulley"
+
+
 class _Bands:
     """A sweep's re-solved belts (G2b, `RigidSweep.belts`): each belt's band as a `_Unit` at a step's moves,
     solved and swept once per set of moves (`kernel.belts`), in the world, so its transform is None. Memoised by
-    (belt name, step key), never by the band's cache key, which every belt shares (`kernel.belts.band_step`)."""
+    (belt name, step key), never by the band's cache key, which every belt shares (`kernel.belts.band_step`). Each
+    solve is checked (fix round 1 I2): a path that cannot be solved, or an open belt whose length (path and clamps'
+    engagement) differs from the built one by more than `BELT_LENGTH_TOL`, raises `_BandBroken` at the step's label
+    (a clamp run into or past its wrap)."""
 
     def __init__(self, node: Built, decl: RigidSweep):
-        self.node, self.belts = node, {b.name: b for b in decl.belts}
+        self.node, self.decl, self.belts = node, decl, {b.name: b for b in decl.belts}
         self._memo: dict = {}
+        self._solved: dict = {}
+        self._built: dict = {}  # belt name -> its open length as built
 
     def __contains__(self, name) -> bool:
         return name in self.belts
 
-    def unit(self, name: str, moves: dict, key) -> _Unit:
-        if (name, key) not in self._memo:
-            from aicad.kernel.belts import band_built, band_shape, solve_belt
+    def _label(self, key) -> str:
+        kind, at = key
+        return self.decl.steps[at][0] if kind == "step" else self.decl.between(at)[0]
+
+    def solved(self, name: str, moves: dict, key):
+        """The belt `name` solved at `moves` (`key` names the step or probe), checked."""
+        if (name, key) not in self._solved:
+            from aicad.kernel.belts import open_length, solve_belt
+            from aicad.kits.mech.belt import BeltError
 
             belt = self.belts[name]
-            solved = solve_belt(self.node, belt, moves)
-            self._memo[(name, key)] = _Unit(band_built(belt, band_shape(solved)))
+            try:
+                solved = solve_belt(self.node, belt, moves)
+            except BeltError as err:
+                raise _BandBroken(self._label(key), f"at {self._label(key)}, {err.message}: the stroke takes the "
+                                  f"belt where it cannot run; {STROKE_BELT_FIX}", err.code) from None
+            if not belt.closed:
+                if name not in self._built:
+                    self._built[name] = open_length(solve_belt(self.node, belt))
+                was, now = self._built[name], open_length(solved)
+                if abs(now - was) > BELT_LENGTH_TOL:
+                    raise _BandBroken(self._label(key), (
+                        f"at {self._label(key)}, {belt.path} would have to {'stretch' if now > was else 'slacken'} "
+                        f"{abs(now - was) * mm} ({now * mm} of belt where {was * mm} was built): an open belt keeps "
+                        f"its length, so a clamp runs into or past its pulley (or a span is not parallel to the "
+                        f"stroke); {STROKE_BELT_FIX}"))
+            self._solved[(name, key)] = solved
+        return self._solved[(name, key)]
+
+    def first_broken(self, steps: list) -> tuple[int, "_BandBroken"] | None:
+        """The first step (`(index, _BandBroken)`) at which a belt cannot be, in stroke order, else None."""
+        for k, (_, moves) in enumerate(steps):
+            for name in self.belts:
+                try:
+                    self.solved(name, moves, ("step", k))
+                except _BandBroken as broke:
+                    return k, broke
+        return None
+
+    def unit(self, name: str, moves: dict, key) -> _Unit:
+        if (name, key) not in self._memo:
+            from aicad.kernel.belts import band_built, band_shape
+
+            solved = self.solved(name, moves, key)
+            self._memo[(name, key)] = _Unit(band_built(self.belts[name], band_shape(solved)))
         return self._memo[(name, key)]
 
 
@@ -1539,7 +1597,7 @@ def _refine(decl: RigidSweep, probe, values: list, touching: list, translates: b
 
 
 def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *, prune: bool = False,
-                  between: list | None = None) -> list[Sample]:
+                  between: list | None = None, bands: "_Bands | None" = None) -> list[Sample]:
     """Every pair's smallest distance at every step of `decl`, step by
     step: the evaluated solids moved rigidly (`TopoDS_Shape.Moved`), never
     rebuilt, each distance between only the faces near the other unit
@@ -1566,7 +1624,7 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
                          source=decl.source)
     groups = [(_child(node, a, decl), _child(node, b, decl)) for a, b in decl.pairs]
     units: dict[int, _Unit] = {}
-    bands = _Bands(node, decl)  # G2b: belts re-solved at every step and probe
+    bands = _Bands(node, decl) if bands is None else bands  # G2b: belts re-solved at every step and probe
     axis = _node_axis(node)
     steps = [(label, _step_moves(node, decl, motions)) for label, motions in decl.steps]
     per_step: list[list[Sample]] = [[] for _ in steps]
@@ -1735,13 +1793,53 @@ def _sweep_rides_hint(node: Built, decl: RigidSweep, bad) -> str:
 
 
 def _rigid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
+    """`_swept`, after the kernel resolves a belt train's direction (G2b fix round 1 I1, `RigidSweep.resolve`: each
+    link's sign measured, `kernel.belts.belt_direction`, named at the message's end), and with each re-solved belt
+    checked at every step first (I2): a step that would stretch an open belt, or where its path cannot be solved,
+    fails the stroke there, unless a part touches before it (the steps before it swept)."""
+    note = ""
+    if decl.resolve is not None:
+        from aicad.kernel.belts import belt_direction
+
+        signs = {}
+        for belt, pulley, moving, along, part in decl.belt_links:
+            sign, said = belt_direction(node, belt, pulley, moving, along)
+            signs[part], note = sign, note + said
+        try:
+            decl = decl.resolve(signs)
+        except AicadError as err:  # a stroke the measured direction takes off its slide's range: say which way
+            return _result(node, decl, FAIL, f"{decl.label}: {_own_message(err, node.part.path)}{note}",
+                           code=err.code)
+    bands, broken = _Bands(node, decl), None
+    if decl.belts:
+        found = bands.first_broken([(label, _step_moves(node, decl, motions)) for label, motions in decl.steps])
+        if found is not None:
+            k, broken = found
+            if k == 0:
+                return _broken(node, decl, broken, note)
+            decl = dataclasses.replace(decl, steps=decl.steps[:k], ts=decl.ts[:k])  # the steps before it
+    try:
+        result = _swept(node, decl, bands)
+    except _BandBroken as broke:  # a bisection's probe where the belt cannot be
+        return _broken(node, decl, broke, note)
+    if broken is not None and result.status == PASS:
+        return _broken(node, decl, broken, note)
+    return dataclasses.replace(result, message=result.message + note) if note else result
+
+
+def _broken(node: Built, decl: RigidSweep, broke: _BandBroken, note: str) -> CheckResult:
+    return _result(node, decl, FAIL, broke.message + note, None, f"{', '.join(b.name for b in decl.belts)} at its "
+                   f"built length at every step", code=broke.code)
+
+
+def _swept(node: Built, decl: RigidSweep, bands: _Bands) -> CheckResult:
     """The first step at which a pair touches or overlaps fails (located at
     its closest points), or one at which a pair with an `engaged` bound is
     farther apart than it (`apart_code`); else a pass at the closest pair
     of all."""
     skipped: list = []
     between: list = []  # a stroke's pairs measured only between its steps (D1)
-    samples = sweep_samples(node, decl, skipped, prune=True, between=between)
+    samples = sweep_samples(node, decl, skipped, prune=True, between=between, bands=bands)
     expected = f"> {decl.clear} at every step"
     if decl.slack.value > 0:
         expected += f", or touching within a {decl.slack} shift"

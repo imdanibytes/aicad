@@ -235,6 +235,59 @@ def solve_belt(node: Built, belt, moves: dict | None = None) -> Solved:
     return Solved(belt, plane, path, tuple(circles), ends, tooth_side, t, ph, spec.width.value)
 
 
+def open_length(solved: Solved) -> float:
+    """An open belt's length (mm): the pitch-line path from clamp to clamp and both clamps' engagements, which no
+    stroke may change (G2b Task 6 fix round 1); a closed loop's path."""
+    return solved.length + sum(e.engagement for e in solved.ends)
+
+
+def _axis_text(v) -> str:
+    """`"+x"` ... `"-z"` for a direction along an axis, else `"along (x, y, z)"`."""
+    for k, name in enumerate("xyz"):
+        if abs(abs(v[k]) - 1.0) < 1e-9:
+            return ("+" if v[k] > 0 else "-") + name
+    return "along (" + ", ".join(f"{c:.3g}" for c in v) + ")"
+
+
+def belt_direction(node: Built, belt, pulley, moving, along) -> tuple[int, str]:
+    """`(sign, note)` of a belt link (G2b Task 6 fix round 1): which way a + turn of `pulley` (counterclockwise about
+    its own +z) moves the slide whose moving parts are `moving`, along its direction `along` (the assembly's axes):
+    +1 toward `along`, -1 away. A + turn feeds the belt forward along its path (clamp_a to clamp_b) when the pulley's
+    wrap sense about the plane's normal N and its +z agree (`s·sign(z·N)` = +1), drawing clamp_a toward its wrap and
+    paying clamp_b out; so the sign is `s·sign(z·N)·sign(d·u)`, `d` the span at the clamp the slide holds (clamp_a's
+    from the clamp toward its wrap, clamp_b's from its wrap toward the clamp), `u` the slide's direction. Exact for a
+    span parallel to the slide (`belt_ok`'s rule); `bad-belt` for one square to it. `note` names it for the stroke's
+    message."""
+    solved = solve_belt(node, belt)
+    wrap = next(w for w in belt.wraps if w.part is pulley)
+    _, z = wrap_frame(node, wrap, None, belt.source)
+    n = solved.plane.n
+    held = {id(p) for p in moving}
+    first = id(solved.ends[0].owner) in held
+    end = solved.ends[0] if first else solved.ends[1]
+    span = solved.path.spans[0] if first else solved.path.spans[-1]
+    d2 = span.direction if span.length > 1e-9 else (end.direction if first else tuple(-c for c in end.direction))
+    d = solved.plane.dir3(d2)
+    u = tuple(along)
+    if node.placement is not None:  # the frames are placed: the slide's direction too
+        moved = gp_Dir(*u).Transformed(node.placement)
+        u = (moved.X(), moved.Y(), moved.Z())
+    across = _dot(d, u)
+    clamp = f"{end.port.owner.name}.{end.port.name}"
+    if abs(across) < 1e-6:
+        raise BeltError(f"{belt.path}'s span at {clamp} runs square to the slide's direction, so a turn of "
+                        f"{pulley.name} does not move it along the slide: run the span along the slide (its clamp's u "
+                        f"along the slide's direction)", source=belt.source)
+    feed = wrap.sense * (1 if _dot(z, n) > 0 else -1)
+    sign = feed * (1 if across > 0 else -1)
+    moves = tuple(sign * c for c in along)
+    note = (f"; a + turn of {pulley.name} moves {end.port.owner.name} {_axis_text(moves)}, measured from the layout "
+            f"({pulley.name} wrapped {'ccw' if wrap.sense > 0 else 'cw'} about the belt's normal, the span at {clamp} "
+            f"along the slide's {'+' if across > 0 else '-'}): train.motion and input_for read a belt link along its "
+            f"slide's +")
+    return sign, note
+
+
 def _spine(path) -> list:
     """The band's spine: the path's pieces in belt order as `[start, mid, end, tangent]` (2D; `mid` None for a span,
     `tangent` the direction at `start`), each piece under `PIECE_TOL` long left out and the next started where the last

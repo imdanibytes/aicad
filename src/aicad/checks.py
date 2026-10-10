@@ -296,9 +296,22 @@ class RigidSweep(Declaration):
 
     `belts` (G2b): child `mech.Belt`s whose bands the kernel re-solves at
     every step and every bisection probe from that step's moves
-    (`kernel.belts.solve_belt`), never moved rigidly; a pair with one
-    bisects with the doubled bound, a band's points moving no faster than
-    its fastest end or wrap."""
+    (`kernel.belts.solve_belt`), never moved rigidly; an open one whose
+    length a step would change (a clamp run into or past its wrap) fails
+    the stroke there. A pair with a band bisects with the doubled bound:
+    for a span parallel to the slide (`belt_ok`'s rule) its points move no
+    faster than its ends; a span across it swings its tangent point round
+    its wrap at r/L of the clamp's speed across it, which the doubling
+    covers while the span is longer than about r·sinθ/2 (θ its angle to
+    the slide), a few mm at most on a GT2 pulley.
+
+    `resolve` and `belt_links` (G2b fix round 1): a belt train's stroke,
+    whose direction only the evaluated layout shows: `belt_links` holds
+    `(belt, pulley, slide's moving parts, slide's direction, slide's part)`
+    per belt link, and the kernel measures each link's sign
+    (`kernel.belts.belt_direction`: +1 when a + turn of the pulley moves
+    the slide's part along its direction) and runs `resolve({part: sign})`,
+    the stroke built with it, naming the direction in its message."""
 
     steps: tuple = ()
     pairs: tuple = ()
@@ -314,6 +327,8 @@ class RigidSweep(Declaration):
     ts: tuple = ()
     stroke: float = 0.0
     belts: tuple = ()  # G2b: child mech.Belts re-solved at every step and probe (their bands deform)
+    belt_links: tuple = ()  # G2b fix round 1: (belt, pulley, moving, along, part) per belt link, for `resolve`
+    resolve: object = field(default=None, compare=False)  # G2b fix round 1: {slide part: sign} -> the RigidSweep
 
     def default_name(self) -> str:
         return "sweep"

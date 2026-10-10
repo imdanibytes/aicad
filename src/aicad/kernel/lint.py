@@ -2721,6 +2721,18 @@ def _parts(part: Part):
         yield from _parts(child)
 
 
+def _belt_ports(part) -> tuple:
+    """The ports a `mech.Belt` child reads (its `ends`, each wrap's `belt` port or a bearing stack's `centre`s), else
+    ()."""
+    from aicad.kits.mech.belt import Belt
+
+    if not isinstance(part, Belt):
+        return ()
+    wraps = tuple(getattr(p, "belt" if w.spec.kind != "bearing" else "centre", None) for w in part.wraps
+                  for p in w.parts)
+    return tuple(p for p in (*(part.ends or ()), *wraps) if isinstance(p, Port))
+
+
 def _unused_ports(built: Built) -> list[Diagnostic]:
     """A port of a non-root part is used if some joint (or mate) anywhere in
     the tree names it, a child is placed on it (`.on()`), an assembly datum is built
@@ -2735,7 +2747,8 @@ def _unused_ports(built: Built) -> list[Diagnostic]:
     package, or a subclass that only sets its params: `core.part.kit_class`,
     judged by the class that defines `build()`; `mech.SpurGear`'s `bottom`, `top` and
     `axis` are the kit's interface, offered whether or not this design
-    joins by them; G1 Task 7, fix rounds 1 and 2).
+    joins by them; G1 Task 7, fix rounds 1 and 2), nor a port a `mech.Belt`
+    reads (its clamps' `ends`, its wraps' ports; G2b).
     A port that is only forwarded is left to the forwarding port's own
     report, so one unused chain yields one diagnostic. A part placed with
     `.on()` hears that `joint()` would place it by the port."""
@@ -2750,6 +2763,8 @@ def _unused_ports(built: Built) -> list[Diagnostic]:
     # a port a spec card's role is bound to (`self.follows(spec, holes=self.side.screws)`): its rules read it
     mated |= {id(v) for part in parts for record in part.follows_records for v in record.roles.values()
               if isinstance(v, Port)}
+    # a port a mech.Belt reads (G2b Task 6 fix round 1): its clamps' ends and its wraps' belt or centre ports
+    mated |= {id(p) for part in parts for p in _belt_ports(part)}
     forwarded_by: dict[int, list[Port]] = {}
     for part in parts:
         for port in part.ports.values():

@@ -292,7 +292,13 @@ class RigidSweep(Declaration):
     each step's t, `stroke` the most any unit moves over the whole sweep
     (mm); the kernel bisects between steps by the 1-Lipschitz bound of a
     translation (pairs whose units only translate). A failure with no
-    `code` is a plain failed check (a stroke's)."""
+    `code` is a plain failed check (a stroke's).
+
+    `belts` (G2b): child `mech.Belt`s whose bands the kernel re-solves at
+    every step and every bisection probe from that step's moves
+    (`kernel.belts.solve_belt`), never moved rigidly; a pair with one
+    bisects with the doubled bound, a band's points moving no faster than
+    its fastest end or wrap."""
 
     steps: tuple = ()
     pairs: tuple = ()
@@ -307,6 +313,7 @@ class RigidSweep(Declaration):
     between: object = field(default=None, compare=False)
     ts: tuple = ()
     stroke: float = 0.0
+    belts: tuple = ()  # G2b: child mech.Belts re-solved at every step and probe (their bands deform)
 
     def default_name(self) -> str:
         return "sweep"

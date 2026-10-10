@@ -1426,23 +1426,63 @@ def _turns(motion) -> bool:
     return abs(motion[0]) > 1e-12
 
 
-def _probe(node: Built, decl: RigidSweep, ux: _Unit, uy: _Unit, x: Built, y: Built, axis):
+class _Bands:
+    """A sweep's re-solved belts (G2b, `RigidSweep.belts`): each belt's band as a `_Unit` at a step's moves,
+    solved and swept once per set of moves (`kernel.belts`), in the world, so its transform is None. Memoised by
+    (belt name, step key), never by the band's cache key, which every belt shares (`kernel.belts.band_step`)."""
+
+    def __init__(self, node: Built, decl: RigidSweep):
+        self.node, self.belts = node, {b.name: b for b in decl.belts}
+        self._memo: dict = {}
+
+    def __contains__(self, name) -> bool:
+        return name in self.belts
+
+    def unit(self, name: str, moves: dict, key) -> _Unit:
+        if (name, key) not in self._memo:
+            from aicad.kernel.belts import band_built, band_shape, solve_belt
+
+            belt = self.belts[name]
+            solved = solve_belt(self.node, belt, moves)
+            self._memo[(name, key)] = _Unit(band_built(belt, band_shape(solved)))
+        return self._memo[(name, key)]
+
+
+def _pair_units(units: dict, bands: "_Bands", x: Built, y: Built, moves: dict, key):
+    """`(ux, uy, tx, ty)` for a pair at a step: a re-solved belt's band at those moves (no transform), any other
+    unit as measured, moved by its own transform."""
+    out = []
+    for b in (x, y):
+        if b.part.name in bands:
+            out += [bands.unit(b.part.name, moves, key), None]
+        else:
+            out += [_unit(units, b), moves.get(b.part.name)]
+    ux, tx, uy, ty = out
+    return ux, uy, tx, ty
+
+
+def _probe(node: Built, decl: RigidSweep, ux: _Unit | None, uy: _Unit | None, x: Built, y: Built, axis,
+           bands: _Bands | None = None, units: dict | None = None):
     """A continuous sweep's pair at any t in [0, 1] (D1): `t -> (distance, Sample or None)`, the sample when they
     touch (a touch the sweep's `slack` parts is none: the solids' own error). Both units are moved by their own
     world transforms at t (`_step_moves`), as a step's are, so a unit's motion is never compared in another's
-    frame (D1 Task 6's frame bug)."""
+    frame (D1 Task 6's frame bug). A re-solved belt's band (G2b, `bands`; its `ux` or `uy` None) is solved at t's
+    moves instead."""
     clear = decl.clear.value
 
     def at(t: float):
         label, motions = decl.between(t)
         moves = _step_moves(node, decl, motions)
-        tx, ty = moves.get(x.part.name), moves.get(y.part.name)
+        if bands is not None and (x.part.name in bands or y.part.name in bands):
+            vx, vy, tx, ty = _pair_units(units, bands, x, y, moves, ("t", t))
+        else:
+            vx, vy, tx, ty = ux, uy, moves.get(x.part.name), moves.get(y.part.name)
         held: list = []
-        value, pairs = ux.distance(uy, tx, ty, axis, held)
+        value, pairs = vx.distance(vy, tx, ty, axis, held)
         value = 0.0 if value <= _EPS else value
-        if value > clear or _parted_by_slack(ux, uy, tx, ty, decl.slack.value, clear, axis, None):
+        if value > clear or _parted_by_slack(vx, vy, tx, ty, decl.slack.value, clear, axis, None):
             return value, None
-        recheck = functools.partial(_second_reading, ux, uy, tx, ty, clear) if held else None
+        recheck = functools.partial(_second_reading, vx, vy, tx, ty, clear) if held else None
         return value, Sample(label, x.part.path, y.part.path, value, _midpoint(pairs), recheck=recheck)
 
     return at
@@ -1526,6 +1566,7 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
                          source=decl.source)
     groups = [(_child(node, a, decl), _child(node, b, decl)) for a, b in decl.pairs]
     units: dict[int, _Unit] = {}
+    bands = _Bands(node, decl)  # G2b: belts re-solved at every step and probe
     axis = _node_axis(node)
     steps = [(label, _step_moves(node, decl, motions)) for label, motions in decl.steps]
     per_step: list[list[Sample]] = [[] for _ in steps]
@@ -1541,14 +1582,15 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
         if not prune or (i < len(decl.engaged) and decl.engaged[i] is not None):
             continue  # a meshing pair is measured at every step: its distance may be too far (apart)
         for x, y in _pairs(a, b):
-            ux, uy = _unit(units, x), _unit(units, y)
-            gap = [ux.box_at(moves.get(x.part.name)).Distance(uy.box_at(moves.get(y.part.name)))
-                   for _, moves in steps]
+            gap = []
+            for k, (_, moves) in enumerate(steps):
+                ux, uy, tx, ty = _pair_units(units, bands, x, y, moves, ("step", k))
+                gap.append(ux.box_at(tx).Distance(uy.box_at(ty)))
             gaps[(id(x), id(y))] = gap
             if min(gap) <= SWEEP_MARGIN:
                 continue
             if continuous and _refines(x, y, turning):
-                scale = decl.stroke * (2.0 if x.part.name in moving and y.part.name in moving else 1.0)
+                scale = decl.stroke * (2.0 if _both_move(x, y, moving, bands) else 1.0)
                 if any(gap[k] + gap[k + 1] <= (decl.ts[k + 1] - decl.ts[k]) * scale + 2 * SWEEP_MARGIN
                        for k in range(len(gap) - 1)):
                     if between is not None:  # never measured at a step: it may meet between two, refined below
@@ -1567,8 +1609,7 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
                 if gap is not None and gap[k] > SWEEP_MARGIN:
                     values.setdefault((id(x), id(y)), [0.0] * len(steps))[k] = gap[k]  # a lower bound
                     continue  # its boxes this far apart: it cannot touch at this step
-                ux, uy = _unit(units, x), _unit(units, y)
-                tx, ty = moves.get(x.part.name), moves.get(y.part.name)
+                ux, uy, tx, ty = _pair_units(units, bands, x, y, moves, ("step", k))
                 held: list = []
                 value, pairs = ux.distance(uy, tx, ty, axis, held)
                 value = 0.0 if value <= _EPS else value
@@ -1592,13 +1633,20 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
                 key = (id(x), id(y))
                 if key in whole or key not in values:
                     continue
-                probe = _probe(node, decl, _unit(units, x), _unit(units, y), x, y, axis)
-                both = x.part.name in moving and y.part.name in moving
+                probe = _probe(node, decl, None if x.part.name in bands else _unit(units, x),
+                               None if y.part.name in bands else _unit(units, y), x, y, axis, bands, units)
+                both = _both_move(x, y, moving, bands)
                 found = _refine(decl, probe, values[key], touching.get(key, [False] * len(steps)),
                                 _refines(x, y, turning), both)
                 if found is not None:
                     later.setdefault(found[0], []).append(found[1])
     return [s for k in range(len(steps)) for s in (*per_step[k], *later.get(k, ()))]
+
+
+def _both_move(x: Built, y: Built, moving: set, bands: _Bands) -> bool:
+    """Whether the refinement's bound doubles for the pair: both units move, or one is a re-solved belt's band
+    (G2b: its points move no faster than its fastest end or wrap, and the other may move too)."""
+    return (x.part.name in moving and y.part.name in moving) or x.part.name in bands or y.part.name in bands
 
 
 def _refines(x: Built, y: Built, turning: set) -> bool:
@@ -1729,6 +1777,8 @@ def _rigid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
                        f"{said}",
                        bad.distance * mm, expected, code=decl.code or None, location=bad.location)
     span = f"{len(decl.steps)} steps, {decl.steps[0][0]} to {decl.steps[-1][0]}"
+    if decl.belts:  # G2b: the bands deformed with the stroke
+        span += f" ({', '.join(b.name for b in decl.belts)} re-solved at every step)"
     bisected = f"{len(between)} measured only between the steps (bisected, proved apart)" if between else ""
     if not samples and decl.between is None:  # every pair skipped: farther apart than the margin throughout
         return _result(node, decl, PASS, f"clear at {len(decl.steps)} steps: all {len(skipped)} pairs stay more than "

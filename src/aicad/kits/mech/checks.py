@@ -243,22 +243,47 @@ def _still(assembly, moving, rides) -> tuple:
     return tuple(c for c in assembly.children.values() if id(c) not in skip and c.kind != "tool")
 
 
+def _moving_belts(assembly, moving) -> tuple:
+    """The child belts a stroke moves (G2b): one of whose wraps or clamps' owners moves; each is re-solved at every
+    step (its band deforms)."""
+    from aicad.kits.mech.belt import Belt
+
+    ids = {id(p) for p in moving}
+    return tuple(c for c in assembly.children.values() if isinstance(c, Belt)
+                 and any(id(p) in ids for p in (*c.wrap_parts, *c.end_owners)))
+
+
+def _belt_pairs(assembly, belts, rides) -> tuple:
+    """Each re-solved belt against every direct child but itself, its wraps, its clamps' owners, the rides and
+    `Tool`s (G2b Decision 17); two re-solved belts once."""
+    out = []
+    for i, belt in enumerate(belts):
+        skip = {id(p) for p in (belt, *belt.wrap_parts, *belt.end_owners, *rides)} | {id(b) for b in belts[:i]}
+        out += [(belt, c) for c in assembly.children.values() if id(c) not in skip and c.kind != "tool"]
+    return tuple(out)
+
+
 def _stroke(assembly, translating, rest, at, n: int, span: float, extra, rides, name, source, *, slack=0 * mm,
             along=(), engaged=()) -> RigidSweep:
     """A continuous straight-line sweep (D1): `at(t)` gives `(label, motions)` for t in [0, 1]; `translating` every
     unit that moves in a straight line, swept against every other child but `rides` (still ones, and a train's
     turning members: a gear on the screw's end), `rest` other pairs (a gear link's, listed first: `slack`, `along`
-    and `engaged` are theirs, as a train's), `span` the most any unit translates (mm, the bisection's bound)."""
+    and `engaged` are theirs, as a train's), `span` the most any unit translates (mm, the bisection's bound). A belt
+    whose wraps or clamps move (G2b, `_moving_belts`) is no still part: the kernel re-solves its band at every step
+    and probe (`RigidSweep.belts`), swept against all but its wraps, its clamps' owners and the rides."""
     ts = tuple(k / n for k in range(n + 1))
-    still = _still(assembly, translating, rides)
+    movers = (*translating, *(m for pair in rest for m in pair))
+    belts = _moving_belts(assembly, movers)
+    still = tuple(c for c in _still(assembly, translating, rides) if c not in belts)
     pairs = tuple(rest) + tuple((m, s) for m in translating for s in still) + tuple(extra)
+    pairs += _belt_pairs(assembly, belts, rides)
     if not pairs:
         raise _bad("turns: nothing still to sweep the moving parts against (every other child rides or moves)",
                    source)
     return RigidSweep(steps=tuple(at(t) for t in ts), pairs=pairs, between=at, ts=ts, stroke=span, slack=slack,
                       slack_along=tuple(along), engaged=tuple(engaged), fix=STROKE_FIX,
                       apart_code="gear-mesh-gap" if any(e is not None for e in engaged) else "",
-                      apart_fix=TRAIN_APART, source=source, name=name)
+                      apart_fix=TRAIN_APART, source=source, name=name, belts=belts)
 
 
 def _children(assembly, parts, what: str, source, whose: str | None = None) -> None:
@@ -388,7 +413,7 @@ def _train_turns(assembly, train, steps, over, also, name, source) -> RigidSweep
     moving = set(train.members) | {part for part, _ in train.carried}
     extra = _also(also, assembly, source, moving)
     label_name = name if name is not None else f"turns({', '.join(short_name(m) for m in train.members)})"
-    lifts = [link.b for link in train.links if train.kind(link.b) == "lift"]
+    lifts = [link.b for link in train.links if train.kind(link.b) in ("lift", "belt")]
     if lifts:
         return _lift_turns(assembly, train, lifts, steps, over, extra, label_name, source)
     steps, span = _steps(GEAR_STEPS if steps is None else steps, source), _span(over, train.period.value, source)
@@ -431,14 +456,18 @@ def _lift_turns(assembly, train, lifts, steps, over, extra, label_name, source) 
         if why is not None:
             raise _bad(why, source)
     translating = tuple(lifts) + tuple(part for part, member in train.carried if member in lifts)
-    gears = [link for link in train.links if train.kind(link.b) != "lift"]
+    gears = [link for link in train.links if train.kind(link.b) not in ("lift", "belt")]
     rest = tuple((link.a, link.b) for link in gears)
     n = STROKE_STEPS if steps is None else _steps(steps, source)
+    # a belt's pulley (G2b) is a solid of revolution: its turn changes nothing, so it is left still and its pairs
+    # bisect as still ones (unless a part is carried on it, or it is a gear link's member, which its turn moves)
+    still_pulleys = (set(train.belt_pulleys()) - {member for _, member in train.carried}
+                     - {m for pair in rest for m in pair})
 
     def at(t: float):
         d = t * span
         moves = tuple((m, train.kind(m), _spin(train.kind(m), train.motion(m, d * deg), train.driver(m),
-                                                train.along(m))) for m in train.members)
+                                                train.along(m))) for m in train.members if m not in still_pulleys)
         spins = {m: s for m, _, s in moves}
         held = tuple((part, _follow(spins[member], member)) for part, member in train.carried)
         label = f"{short_name(train.input)} {_signed(d)}deg" + "".join(
@@ -449,7 +478,7 @@ def _lift_turns(assembly, train, lifts, steps, over, extra, label_name, source) 
     stroke = max(abs(train.motion(m, span * deg).value) for m in train.members if train.kind(m) != "turn")
     # a screw turns in place inside its nut and the carriage's clearance: never swept against them; every other
     # member (a gear, a pulley on the screw's end) is, at the samples, as it turns
-    ridden = train.rides + tuple(dict.fromkeys(train.driver(m) for m in lifts))
+    ridden = train.rides + tuple(dict.fromkeys(d for d in (train.driver(m) for m in lifts) if d is not None))
     slack = min((slack_for(pair_relation(link.pair)[3]).value for link in gears), default=0.0) * mm
     return _stroke(assembly, translating, rest, at, n, stroke, extra, ridden, label_name, source, slack=slack,
                    along=tuple(_along(link.pair) for link in gears),

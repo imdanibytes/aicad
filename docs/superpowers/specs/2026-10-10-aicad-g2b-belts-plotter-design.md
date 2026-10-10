@@ -107,8 +107,8 @@ self.y_belt = mech.Belt(
 | smallest toothed pulley or idler | error under 12T; info under 16T |
 | smooth idler | warning: on the back under 12.7mm OD, on the teeth under 25.4mm OD ("noise and wear", Gates) |
 | face width and flanges | warning if the pulley's belt face is under the belt + 1.0 flanged (+3.0 unflanged); info if a span is ≥ 12× the pulley's diameter and a pulley is unflanged |
-| clamp engagement | error under 6 teeth (12mm) per end; the clamp must exit on the span's tangent at the pitch line (within 0.2mm) |
-| span parallelism | error if a span that changes length is not parallel to the slide (beyond ¼°, with the unit caveat), because the loop length would change over the stroke |
+| clamp engagement | error under 6 teeth (12mm) per end; the belt must not stray more than 0.2mm (assumed) across the clamp's grip off its span's tangent (a clamp facing away from its span is `bad-belt`) |
+| span parallelism | error if the loop's length change over the whole stroke would change the tension by more than Gates' minimum, EA·ΔL/L > T_min (9.3N for 6mm); warning `belt-align` if a span is more than ¼° (unit assumed) off the slide (the belt tracks toward lower tension). The same ΔL limit, T_min·L/EA, is the stroke guard in `turns` |
 | clamps clear of flanges | at both ends of the stroke (this is the swept band's check) |
 | closed loop length | error if no stock length is reachable within the tensioner's travel |
 | tensioner | warning if it isn't lockable (a free spring on a reversing axis, Gates). Travel ≥ (2mm + T·L/EA + length tolerance)/2 plus installation slack (a default, stated as a heuristic) |

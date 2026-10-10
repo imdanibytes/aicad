@@ -736,12 +736,16 @@ def cut_direction(feature: Feature, n, placement: Placement | None) -> str:
     """How an `Extrude(cut=True)` runs (spec §3.4), as `inspect` and its
     `no-effect` say it: `along -z, against its plane's n (+z)`, and for a
     sketch with no `.on()`, that it lies on the part's origin plane (M2d
-    Task 8: friction 23, 88)."""
+    Task 8: friction 23, 88), or the height `.at(x, y, z)` lifted it to."""
     text = f"along {direction_name(_negated(n))}, against its plane's n ({direction_name(tuple(n))})"
     if _unplaced(placement) and getattr(placement, "axes", None) is None:  # G2b: an axis= turns the plane
-        lift = 0.0 if placement is None else placement.lift
-        text += ("; the sketch has no .on(), so its plane is the part's origin (z=0, n +z)" if not lift else
-                 f"; the sketch has no .on(), so its plane is the part's origin plane raised to z={lift:g}mm (n +z)")
+        lift = 0.0 if placement is None else round(placement.lift, 6) + 0.0
+        if placement is not None and placement.ref is not None:  # .on(self.origin)
+            text += "; the sketch is on the part's origin, so its plane is " + (
+                "z=0, n +z" if not lift else f"the origin plane raised to z={lift:g}mm (n +z)")
+        else:
+            text += ("; the sketch has no .on(), so its plane is the part's origin (z=0, n +z)" if not lift else
+                     f"; the sketch has no .on(), so its plane is the part's origin plane raised to z={lift:g}mm (n +z)")
     return text
 
 

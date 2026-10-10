@@ -84,8 +84,9 @@ def belt_clamp_tool(feature, f: Frame, centre: Vec, segments: list, index) -> Ta
     spec = feature.spec
     (slot,) = segments
     L, h, depth = spec.clamp_length.value, slot.d / 2, slot.length
-    a, c = (f.u, f.v) if spec.along == "u" else (f.v, tuple(-x for x in f.u))  # a x c = n
-    side = -1 if spec.teeth_on in ("-v", "+u") else 1  # the ridged wall at c = side * h ("+u" is -c along v)
+    from aicad.hole.make import clamp_axes
+
+    a, c, side = clamp_axes(spec, f.u, f.v)  # a x c = n; the ridged wall at c = side * h
     pts = [(-L / 2, -h)]
     keys = []
     for k in range(spec.teeth or 0):  # canonical: the ridged wall at c = -h, the ridges rising into the slot

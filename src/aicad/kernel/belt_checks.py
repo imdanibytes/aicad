@@ -13,7 +13,7 @@ from aicad.kernel.belts import solve_belt
 from aicad.kernel.evaluate import Built
 from aicad.parts import drive_data as dd
 
-CLAMP_LINE = 0.2  # mm: how far a clamp's line may stray from its span's over the clamp's engagement (assumed)
+CLAMP_LINE = dd.CLAMP_LINE.value  # mm: a clamp's line's stray from its span's over its engagement (assumed)
 
 
 def tensioner_moves(node: Built, belt, position: float) -> dict:
@@ -110,25 +110,30 @@ def _idlers(solved, belt) -> tuple:
 
 
 def _faces(solved, belt) -> tuple:
+    """A loaded pulley's face at least the belt + Gates' Table 23 allowance; an idler's at least the belt's width
+    (aicad's rule: no table gives one); a note for a long span with an unflanged wrap (Gates pp. 62-63: 12 x the small
+    sprocket's diameter)."""
     width = belt.spec.width.value
-    notes = []
-    for i, w in enumerate(belt.wraps):
+    for w in belt.wraps:
         if w.spec.loaded:
-            need = width + (dd.FACE_FLANGED if w.spec.flanged else dd.FACE_UNFLANGED).value
-            rule = f"the belt + {1.0 if w.spec.flanged else 3.0:g}mm {'flanged' if w.spec.flanged else 'unflanged'}"
+            extra = dd.FACE_FLANGED if w.spec.flanged else dd.FACE_UNFLANGED
+            need = width + extra.value
+            rule = (f"the belt + {extra.value:g}mm {'flanged' if w.spec.flanged else 'unflanged'}, {need:g}mm (Gates "
+                    f"Table 23)")
         else:
-            need, rule = width, "the belt's width (an idler)"
+            need, rule = width, f"the belt's width, {need:g}mm (an idler: aicad's rule)"
         if w.spec.face < need - 1e-9:
-            return PASS, (f"{w.spec.label}'s face is {w.spec.face:g}mm, under {rule}, {need:g}mm (Gates Table 23): "
-                          f"the belt rubs its flanges: a wider face, or allow('belt-face', reason=...)"), "belt-face", \
-                w.spec.face * mm
-    small = min(w.spec.od for w in belt.wraps)
-    longest = max(s.length for s in solved.path.spans)
+            return PASS, (f"{w.spec.label}'s face is {w.spec.face:g}mm, under {rule}: the belt rubs its flanges: a "
+                          f"wider face, or allow('belt-face', reason=...)"), "belt-face", w.spec.face * mm
+    sprockets = [w.spec.pd for w in belt.wraps if w.spec.teeth] or [w.spec.od for w in belt.wraps]
+    small = min(sprockets)
+    longest = max(sp.length for sp in solved.path.spans)
     unflanged = [w.spec.label for w in belt.wraps if not w.spec.flanged]
+    note = ""
     if longest >= dd.LONG_SPAN * small and unflanged:
-        notes.append(f"; a {longest:.4g}mm span, 12 x the smallest wrap's Ø{small:g} or more, and {unflanged[0]} "
-                     f"unflanged: Gates flanges long spans on both sides (pp. 62-63)")
-    return PASS, f"every face holds the belt (Gates Table 23){''.join(notes)}", None, None
+        note = (f"; a {longest:.4g}mm span, 12 x the small sprocket's Ø{small:.4g} or more, and {unflanged[0]} "
+                f"unflanged: Gates flanges long spans on both sides (pp. 62-63)")
+    return PASS, f"every face holds the belt (Gates Table 23; an idler its width){note}", None, None
 
 
 def _clamps(solved, belt) -> tuple:
@@ -178,20 +183,26 @@ def _angle(a, b) -> float:
     return math.degrees(math.acos(min(1.0, abs(sum(x * y for x, y in zip(a, b))))))
 
 
+def _snap(x: float) -> float:
+    """`x` with float noise (under 1e-9) read as 0: a well-aligned belt's length change is 1e-13mm."""
+    return 0.0 if abs(x) < 1e-9 else x
+
+
 def _spans(solved, belt, slide, node) -> tuple:
     """The clamps' spans against `slide` (G2b round 2, the coordinator's decision): judged by the loop's length change
-    over the stroke, as the tension it adds or takes away, ΔT = EA·|ΔL|/L: an error over Gates' minimum running
-    tension (Table 7: the belt goes slack or overloads somewhere in the stroke); a warning (`belt-align`) for a span
-    more than Gates' 1/4 (read as degrees, assumed) off the slide, which the belt tracks away from; else a pass.
-    Returns `(status, message, warns, measured, inputs)`."""
+    over the whole stroke (`_stroke`), as the tension it adds or takes away, ΔT = EA·|ΔL|/L: an error past
+    `drive_data.stroke_limit` (ΔT over Gates' minimum running tension, Table 7: the belt goes slack or overloads
+    somewhere in the stroke; `turns` fails the same stroke on the same limit); a warning (`belt-align`) for a span
+    more than Gates' 1/4 (read as degrees, assumed) off the slide anywhere in the stroke, which the belt tracks away
+    from; else a pass. Returns `(status, message, warns, measured, inputs)`."""
     if belt.closed:
         return PASS, "a closed loop's spans keep their length", None, None, ()
-    plane, spec = solved.plane, belt.spec
-    dirs = [plane.dir3(s.direction) for s in (solved.path.spans[0], solved.path.spans[-1]) if s.length > 1e-6]
+    spec = belt.spec
     limit = dd.MISALIGN.value
     fix = "put the clamp on the line of its pulley's tangent, parallel to the slide"
     if slide is None:
-        angle = _angle(*dirs) if len(dirs) == 2 else 0.0
+        dirs = _end_dirs(solved)
+        angle = _snap(_angle(*dirs)) if len(dirs) == 2 else 0.0
         record = (Input("angle", angle * deg, "measured", f"{belt.path}'s clamps' spans"),)
         if angle > limit + 1e-9:
             return PASS, (f"the clamps' spans are {angle:.3g}deg apart, over Gates' 1/4 (p. 64, read as degrees: "
@@ -200,29 +211,30 @@ def _spans(solved, belt, slide, node) -> tuple:
                 "belt-align", angle * deg, record
         return PASS, (f"the clamps' spans are parallel, within {limit:g}deg (give belt_ok(belt, slide=...) to judge "
                       f"them against the slide)"), None, angle * deg, record
-    along = _placed(node, slide.vector)
-    angle = max((_angle(d, along) for d in dirs), default=0.0)
     try:
-        dL = _stroke_change(node, belt, slide)
+        dL, angle = _stroke(node, belt, slide, solved)
     except _Unroutable as end:
         return FAIL, (f"at the slide's end {end.position:g}mm, the belt can't be routed: {end.message}: shorten the "
-                      f"slide's range ({slide!r}: Slide range=), or {fix}"), None, angle * deg, ()
+                      f"slide's range ({slide!r}: Slide range=), or {fix}"), None, None, (), "bad-belt"
     from aicad.kernel.belts import open_length
 
     L, ea, least = open_length(solved), spec.ea.value, spec.t_min.value
-    dT = ea * dL / L
-    record = (Input("angle", angle * deg, "measured", f"{belt.path}'s clamps' spans against {slide!r}"),
-              Input("dL", dL * mm, "measured", "the belt's length at the slide's two ends and as built"),
+    most = dd.stroke_limit(spec, L * mm)
+    dL, angle = _snap(dL), _snap(angle)
+    dT = _snap(ea * dL / L)
+    record = (Input("angle", angle * deg, "measured", f"{belt.path}'s clamps' spans against {slide!r}, the most "
+                                                      f"over the stroke"),
+              Input("dL", dL * mm, "measured", "the belt's length over the slide's range (its extremes)"),
               Input("L", L * mm, "measured", f"{belt.path}: its path and clamps"),
               Input("EA", _plain(spec.ea), "datasheet", "Gates Table 6"),
-              Input("dT", Quantity(dT, "force"), "measured", "EA·|ΔL|/L"),
+              Input("dT", Quantity(dT, "force"), "derived", "EA·|ΔL|/L"),
               Input("T_min", _plain(spec.t_min), "datasheet", "Gates Table 7 (minimum)"))
     change = (f"over the stroke the belt's length changes {dL:.3g}mm, so its tension changes {dT:.3g}N "
               f"(EA·|ΔL|/L, Gates Table 6's EA)")
-    if dT > least + 1e-9:
+    if dL > most.value + 1e-12:
         return FAIL, (f"a clamp's span is {angle:.3g}deg off the slide {slide!r}: {change}, more than Gates' minimum "
-                      f"running tension {least:.3g}N (Table 7): the belt goes slack or overloads in the stroke "
-                      f"({REHORST}): {fix}"), None, Quantity(dT, "force"), record
+                      f"running tension {least:.3g}N (Table 7; {most.value:.3g}mm on this belt): the belt goes slack "
+                      f"or overloads in the stroke ({REHORST}): {fix}"), None, Quantity(dT, "force"), record
     if angle > limit + 1e-9:
         return PASS, (f"span not parallel to the slide ({angle:.3g}deg): the belt tracks toward lower tension (Gates); "
                       f"over 1/4deg (Gates p. 64, read as degrees: assumed); {change}, under Gates' minimum running "
@@ -231,6 +243,52 @@ def _spans(solved, belt, slide, node) -> tuple:
     return PASS, (f"the clamps' spans run with the slide ({angle:.3g}deg, within 1/4deg: Gates p. 64, read as degrees, "
                   f"assumed): {change}, under Gates' minimum running tension {least:.3g}N (Table 7)"), None, \
         angle * deg, record
+
+
+def _end_dirs(solved) -> list:
+    """The directions (the assembly's frame) of a solved open belt's two clamp spans, each longer than 1e-6mm."""
+    plane = solved.plane
+    return [plane.dir3(sp.direction) for sp in (solved.path.spans[0], solved.path.spans[-1]) if sp.length > 1e-6]
+
+
+GOLDEN = (math.sqrt(5) - 1) / 2
+SEARCH_TOL = 1e-4  # mm of slide travel: where the golden-section search stops
+
+
+def _stroke(node: Built, belt, slide, solved) -> tuple[float, float]:
+    """`(ΔL, angle)` over `slide`'s whole range (fix round 1 I1): ΔL how much `belt`'s open length (path and clamps)
+    changes, the longest less the shortest; `angle` (deg) the most a clamp's span lies off the slide, as built and at
+    the range's ends. The length is a sum of terms convex in the slide's position (√(x² + h²) for a span off its
+    line), so it is longest at an end and shortest at one point inside, which a golden-section search finds: three
+    samples miss it when the slide is built at a range end. `_Unroutable` at an end the belt cannot be routed."""
+    from aicad.kernel.belts import open_length
+    from aicad.kernel.measure import _motion_trsf
+
+    along = _placed(node, slide.vector)
+    found: dict = {}
+
+    def at(p: float):
+        if p not in found:
+            move = _motion_trsf(node, slide.shift(p))
+            found[p] = _solved_at(node, belt, {q.name: move for q in slide.moving}, p)
+        return found[p]
+
+    ends = [at(slide.lo), at(slide.hi)]
+    a, b = slide.lo, slide.hi
+    c, d = b - GOLDEN * (b - a), a + GOLDEN * (b - a)
+    fc, fd = open_length(at(c)), open_length(at(d))
+    while b - a > SEARCH_TOL:
+        if fc < fd:
+            b, d, fd = d, c, fc
+            c = b - GOLDEN * (b - a)
+            fc = open_length(at(c))
+        else:
+            a, c, fc = c, d, fd
+            d = a + GOLDEN * (b - a)
+            fd = open_length(at(d))
+    lengths = [open_length(x) for x in (*ends, solved)] + [fc, fd]
+    angle = max((_angle(dv, along) for x in (*ends, solved) for dv in _end_dirs(x)), default=0.0)
+    return max(lengths) - min(lengths), angle
 
 
 class _Unroutable(Exception):
@@ -249,19 +307,6 @@ def _solved_at(node: Built, belt, moves: dict, position: float):
         return solve_belt(node, belt, moves)
     except BeltError as err:
         raise _Unroutable(position, err.message) from None
-
-
-def _stroke_change(node: Built, belt, slide) -> float:
-    """How much `belt`'s open length (path and clamps) changes over `slide`'s range (mm: the most less the least of
-    its two ends and as built), the slide's parts moved; `_Unroutable` at an end the belt cannot be routed."""
-    from aicad.kernel.belts import open_length
-    from aicad.kernel.measure import _motion_trsf
-
-    lengths = [open_length(solve_belt(node, belt))]
-    for p in (slide.lo, slide.hi):
-        move = _motion_trsf(node, slide.shift(p))
-        lengths.append(open_length(_solved_at(node, belt, {q.name: move for q in slide.moving}, p)))
-    return max(lengths) - min(lengths)
 
 
 def _range_lengths(node, belt) -> tuple[float, float] | None:
@@ -305,8 +350,9 @@ def _tensioner(solved, belt, node, slack) -> tuple:
                "a closed loop needs an adjustable centre (Gates Table 11): add a tensioner and give tensioner=")
         return PASS, f"no tensioner: {why}, or allow('belt-tensioner', reason=...)", "belt-tensioner", None
     if not belt.lockable:
-        return PASS, (f"{belt.tensioner!r} is a free spring on an axis that reverses: Gates never recommends a dynamic "
-                      f"spring-loaded idler there (p. 68): lock it after tensioning (lockable=True), or "
+        return PASS, (f"{belt.tensioner!r} is a free spring on an axis that reverses: Gates says a dynamic "
+                      f"spring-loaded idler is 'never recommended for belt drive applications that reverse rotational "
+                      f"direction' (p. 68): lock it after tensioning (lockable=True), or "
                       f"allow('belt-tensioner', reason=...)"), "belt-tensioner", None
     lo, hi = _range_lengths(node, belt)
     given = abs(hi - lo)
@@ -356,7 +402,7 @@ def measure_belt_rule(node: Built, decl):
     belt = decl.belt
     solved = solve_belt(node, belt)
     rule = decl.rule
-    inputs = ()
+    inputs, code = (), None
     if rule == "teeth":
         status, message, warns, measured = _teeth(solved, belt)
     elif rule == "wrap":
@@ -370,7 +416,9 @@ def measure_belt_rule(node: Built, decl):
     elif rule == "clamps":
         status, message, warns, measured = _clamps(solved, belt)
     elif rule == "spans":
-        status, message, warns, measured, inputs = _spans(solved, belt, decl.slide, node)
+        out = _spans(solved, belt, decl.slide, node)
+        status, message, warns, measured, inputs = out[:5]
+        code = out[5] if len(out) > 5 else None  # a slide's end the belt cannot be routed at: bad-belt
     elif rule in ("length", "tensioner"):
         try:
             if rule == "length":
@@ -385,4 +433,4 @@ def measure_belt_rule(node: Built, decl):
     else:
         status, message, warns, inputs = _tension(solved, belt)
         measured = None
-    return _result(node, decl, status, message, measured, None, warns=warns, inputs=inputs)
+    return _result(node, decl, status, message, measured, None, code=code, warns=warns, inputs=inputs)

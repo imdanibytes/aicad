@@ -445,8 +445,9 @@ def belt_clamp(width: Quantity = 6 * mm, teeth=8, *, length: Quantity | None = N
                             "2mm long", source=source)
         count, L = teeth, teeth * Quantity(belt.pitch.value, "length")
     else:
-        raise HoleError(f"hole.belt_clamp teeth is a whole number of teeth (default {CLAMP_TEETH}: six at least, "
-                        f"Polytech) or False for a plain slot, got {value_text(teeth)}", source=source)
+        raise HoleError(f"hole.belt_clamp teeth is a whole number of teeth, one or more (default {CLAMP_TEETH}: six "
+                        f"at least to hold the belt, Polytech) or False for a plain slot, got {value_text(teeth)}",
+                        source=source)
     if along not in TEETH_ON:
         raise HoleError(f"hole.belt_clamp along is 'u' or 'v' (the drilled face's axis it runs along), got "
                         f"{value_text(along)}", source=source)
@@ -475,6 +476,15 @@ def belt_clamp(width: Quantity = 6 * mm, teeth=8, *, length: Quantity | None = N
         args.append(f"teeth_on={wall!r}")
     return HoleSpec("belt_clamp", belt, None, (slot,), sources=sources, call=f"hole.belt_clamp({', '.join(args)})",
                     teeth=count, clamp_length=L, along=along, teeth_on=wall)
+
+
+def clamp_axes(spec: HoleSpec, u, v) -> tuple[tuple, tuple, int]:
+    """`(a, c, side)` of a belt clamp drilled on a face with axes `u`, `v` (3-vectors): `a` along the slot, `c` across
+    it (a x c = n), `side` the ridged wall's (+1: at +c, -1: at -c). The kernel's tool and the belt's exits
+    (`kernel.belts.end_exits`) both read it, so the cut and the belt's line cannot part."""
+    a, c = (tuple(u), tuple(v)) if spec.along == "u" else (tuple(v), tuple(-x for x in u))
+    side = -1 if spec.teeth_on in ("-v", "+u") else 1  # along v, c is -u: "+u" is the -c wall
+    return a, c, side
 
 
 def clamp_pitch_offset(spec: HoleSpec) -> float:

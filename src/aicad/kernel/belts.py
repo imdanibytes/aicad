@@ -169,15 +169,14 @@ def end_exits(node: Built, port, moves: dict | None = None) -> list[tuple[tuple,
     + `CLAMP_DEPTH` below the face), its direction out of the slot, engaging the clamp's teeth x 2mm (a plain
     slot's length). `solve_belt` takes the exit nearer the end's wrap."""
     from aicad.core.features import Holes
-    from aicad.hole.make import CLAMP_DEPTH, clamp_pitch_offset
+    from aicad.hole.make import CLAMP_DEPTH, clamp_axes, clamp_pitch_offset
 
     frame = port_frame(node, port)
     trsf = None if moves is None else moves.get(port.owner.name)
     ref = port.ref
     if isinstance(ref, Holes) and ref.spec is not None and ref.spec.purpose == "belt_clamp":
         spec = ref.spec
-        a, c = (frame.u, frame.v) if spec.along == "u" else (frame.v, tuple(-x for x in frame.u))
-        side = -1 if spec.teeth_on in ("-v", "+u") else 1
+        a, c, side = clamp_axes(spec, frame.u, frame.v)
         off = -side * clamp_pitch_offset(spec)
         down = spec.item.width.value / 2 + CLAMP_DEPTH.value
         L = spec.clamp_length.value

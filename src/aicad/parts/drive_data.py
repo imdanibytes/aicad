@@ -467,6 +467,25 @@ HOBBY_LOOPS = (110, 112, 122, 158, 160, 200, 280, 300, 400, 610, 760, 852, 1220)
 _CD_TOLERANCE = ((254, 0.20), (381, 0.23), (508, 0.25), (762, 0.30), (1016, 0.33), (1270, 0.38), (1524, 0.41))
 
 
+CLAMP_LINE_SOURCE = Source("a belt clamp's line", "0.2mm of stray across its grip", "typical",
+                           note="assumed: how far the belt's line through a clamp may stray from its span's over the "
+                                "clamp's engagement before the belt bends at the clamp's mouth; no source gives one")
+CLAMP_LINE = sourced(0.2 * mm, CLAMP_LINE_SOURCE)
+STROKE_LIMIT_SOURCE = Source("Gates Light Power & Precision Drive Design Manual",
+                             "Tables 6 and 7: the stretch at the minimum running tension, T_min·L/EA", "typical",
+                             url=_GATES, note="derived: aicad's limit on how much an open belt's length may change "
+                                              "over a stroke, the change that moves its tension by Gates' minimum "
+                                              "per-span tension (ΔT = EA·ΔL/L)")
+
+
+def stroke_limit(belt: "BeltSpec", length: Quantity) -> Sourced:
+    """How much an open `belt` of `length` (its path and clamps) may change length over a stroke: T_min·L/EA, the
+    change that moves its tension by Gates' minimum running tension (Table 7), its stiffness Table 6's (0.35mm on a
+    634mm 6mm belt). `mech.belt_ok`'s spans rule and `turns`' stroke guard share it."""
+    L = require(length, "length", "stroke_limit length", caller_source()).value
+    return sourced(belt.t_min.value * L / belt.ea.value * mm, STROKE_LIMIT_SOURCE)
+
+
 def teeth_factor(n: int) -> float:
     """Gates' teeth-in-mesh factor: 1.0 at 6 or more, 0.8, 0.6, 0.4 at 5, 4, 3; 0.0 at 2 or fewer ('Suggest
     Redesign')."""

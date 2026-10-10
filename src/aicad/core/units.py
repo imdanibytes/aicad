@@ -247,8 +247,8 @@ def number_text(value: float) -> str:
 
 def force_text(q: "Quantity") -> str:
     """A force as a check's record prints it (G2b): three significant figures, `44.5N`; from 1000N in kN, `16.9kN`."""
-    v = float(q.value)
-    return f"{v / 1000:.3g}kN" if abs(v) >= 1000 else f"{v:.3g}N"
+    v = float(f"{float(q.value):.3g}") + 0.0  # rounded first: 999.7N reads 1kN, never 1e+03N
+    return f"{v / 1000:.3g}kN" if abs(v) >= 1000 else f"{v:g}N"
 
 
 def record_text(q: "Quantity") -> str:
@@ -258,7 +258,8 @@ def record_text(q: "Quantity") -> str:
     if q.dim == "force":
         return force_text(q)
     v = float(q.value)
-    shown = Quantity(round(v) if abs(v) >= 1000 else float(f"{v:.3g}"), q.dim)
+    v = 0.0 if abs(v) < 1e-9 else v  # float noise reads 0
+    shown = Quantity(round(v) if abs(v) >= 1000 else float(f"{v:.3g}") + 0.0, q.dim)
     return str(shown)
 
 

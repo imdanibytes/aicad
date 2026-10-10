@@ -14,16 +14,19 @@ PLANE = 10 * mm
 
 class Carriage(Part):
     """Two clamp frames on the top run at x 135 and 165 (u toward the next wraps); `rise` lifts clamp_a off the run
-    in y, `skew` turns its u."""
+    in y (`rise_b` clamp_b), `skew` turns its u, `dx` moves the whole carriage along x."""
 
     process = "fdm"
     rise = 0 * mm
+    rise_b = 0 * mm
     skew = 0 * deg
+    dx = 0 * mm
 
     def build(self):
-        self.block = Box(40 * mm, 20 * mm, 8 * mm).at(150 * mm, R * mm + 12 * mm, PLANE - 4 * mm)
-        self.a = Datum.frame(at=(135 * mm, R * mm + self.rise, PLANE), normal="+z", turn=180 * deg + self.skew)
-        self.b = Datum.frame(at=(165 * mm, R * mm, PLANE), normal="+z")
+        self.block = Box(40 * mm, 20 * mm, 8 * mm).at(150 * mm + self.dx, R * mm + 12 * mm, PLANE - 4 * mm)
+        self.a = Datum.frame(at=(135 * mm + self.dx, R * mm + self.rise, PLANE), normal="+z",
+                             turn=180 * deg + self.skew)
+        self.b = Datum.frame(at=(165 * mm + self.dx, R * mm + self.rise_b, PLANE), normal="+z")
         self.port("clamp_a", self.a)
         self.port("clamp_b", self.b)
 
@@ -40,6 +43,7 @@ class Axis(Assembly):
 
     carriage_cls = Carriage
     travel = (-5 * mm, 5 * mm)
+    stroke = (-100 * mm, 100 * mm)  # the carriage's slide
     tensioned = True
     lockable = True
 
@@ -55,7 +59,7 @@ class Axis(Assembly):
                               lockable=self.lockable)
 
     def checks(self):
-        slide = mech.Slide(self.carriage, along="+x", range=(-100 * mm, 100 * mm), at=0 * mm)
+        slide = mech.Slide(self.carriage, along="+x", range=self.stroke, at=0 * mm)
         yield from mech.belt_ok(self.belt, slide=slide)
 
 
@@ -162,9 +166,10 @@ def test_tensioner_warnings(attrs, rule, words):
 
 
 def test_a_span_off_its_slide_fails():
-    """Round 2 (the coordinator): the spans rule judges the loop's length change, not the angle. Rehorst's case, a
-    clamp 10mm off its pulley's tangent line over a 200mm stroke, changes the belt's tension more than Gates' minimum
-    running tension: an error."""
+    """Round 2 (the coordinator): the spans rule judges the loop's length change, not the angle. A clamp 10mm off
+    its pulley's tangent line over a 200mm stroke changes the loop 1.17mm (Rehorst's warning, at a smaller scale: his
+    case changes it about 10mm over 200mm), the belt's tension 31.1N, more than Gates' minimum running tension: an
+    error."""
     rules = _rules(carriage_cls=type("Up", (Carriage,), {"rise": 10 * mm}))
     assert rules["spans"].status == "fail" and "off the slide" in rules["spans"].message, rules["spans"].message
     assert "Rehorst" in rules["spans"].message and "more than Gates' minimum running tension 9.34N" in \
@@ -210,14 +215,15 @@ def test_a_clamp_turned_half_a_degree_passes():
 
 
 def test_a_span_slightly_off_its_slide_warns():
-    """A 1mm rise: 0.424deg off the slide, over Gates' 1/4 (read as degrees, assumed), but the belt's length changes
-    0.0121mm over the stroke, its tension 0.322N: a warning, its record the angle and the tension change."""
+    """A 1mm rise: 0.424deg off the slide as built and 1.63deg at the stroke's end nearest the pulley (fix round 1: the
+    most over the stroke), over Gates' 1/4 (read as degrees, assumed), but the belt's length changes 0.0121mm over the
+    stroke, its tension 0.322N: a warning, its record the angle and the tension change."""
     rules = _rules(carriage_cls=type("Up", (Carriage,), {"rise": 1 * mm}))
     spans = rules["spans"]
     assert spans.status == "pass" and spans.warns == "belt-align", spans.message
-    assert "span not parallel to the slide (0.424deg): the belt tracks toward lower tension (Gates)" in spans.message
+    assert "span not parallel to the slide (1.63deg): the belt tracks toward lower tension (Gates)" in spans.message
     record = {i.name: i for i in spans.inputs}
-    assert record["angle"].value.value == pytest.approx(0.424, abs=1e-3)
+    assert record["angle"].value.value == pytest.approx(math.degrees(math.atan(1 / 35)), abs=0.02)
     assert record["dL"].value.value == pytest.approx(0.0121, abs=1e-4)
     assert record["dT"].value.value == pytest.approx(16903.2 * 0.0121 / 634, rel=0.02)
     assert any(d.code == "belt-align" for d in rules["_warnings"])
@@ -314,3 +320,121 @@ def test_a_tensioner_end_that_cannot_be_routed_fails_in_its_own_words():
         check = next(c for c in loop.checks if c.name.endswith(f": {rule}"))
         assert check.status == "fail" and check.message.startswith(
             "at the tensioner's end -99.5mm, the belt can't be routed: "), check.message
+
+
+@pytest.mark.parametrize("dx, stroke", [(0, (-100, 100)), (-100, (0, 200))])
+def test_the_spans_rule_finds_the_length_change_inside_the_stroke(dx, stroke):
+    """Fix round 1 I1: both clamps 10mm off the run, the loop shortest mid-stroke (its length convex in the carriage's
+    position): built mid-stroke or at a range end, the stroke's whole length change is found, an error."""
+    carriage = type("Both", (Carriage,), {"rise": 10 * mm, "rise_b": 10 * mm, "dx": dx * mm})
+    rules = _rules(carriage_cls=carriage, stroke=tuple(x * mm for x in stroke))
+    spans = rules["spans"]
+    assert spans.status == "fail", spans.message
+    assert {i.name: i for i in spans.inputs}["dL"].value.value == pytest.approx(0.852, abs=2e-3)
+
+
+def test_a_record_snaps_float_noise_to_zero(ok):
+    record = {i.name: str(i) for i in ok["spans"].inputs}
+    assert record["dL"].startswith("dL = 0mm") and record["dT"].startswith("dT = 0N (derived")
+    assert "changes 0mm, so its tension changes 0N" in ok["spans"].message
+
+
+def test_the_stroke_limit_is_one_sourced_value():
+    """Fix round 1 I2: belt_ok's spans rule and turns' stroke guard share one limit, the length change that moves the
+    tension by Gates' minimum running tension: T_min·L/EA."""
+    from aicad.parts import drive_data as dd
+
+    limit = dd.stroke_limit(dd.GT2_6, 634 * mm)
+    assert limit.value == pytest.approx(9.34126 * 634 / 16903.2, rel=1e-4) and limit.source.kind == "typical"
+    assert dd.CLAMP_LINE == 0.2 * mm and dd.CLAMP_LINE.source.note.startswith("assumed:")
+
+
+class Stroked(Axis):
+    """The Axis's carriage swept over its slide by turns, no belt_ok."""
+
+    tensioned = False
+
+    def checks(self):
+        yield mech.turns(self, mech.Slide(self.carriage, along="+x", range=self.stroke, at=0 * mm))
+
+
+def test_turns_passes_a_drift_under_the_shared_limit():
+    """A 1mm rise: the loop changes 0.0121mm over the stroke, its tension 0.32N: turns passes (belt_ok warns)."""
+    result = build(type("S", (Stroked,), {"carriage_cls": type("Up", (Carriage,), {"rise": 1 * mm})})())
+    [check] = [c for c in result.checks if c.name.startswith("turns")]
+    assert check.status == "pass", check.message
+
+
+def test_turns_fails_a_drift_over_the_shared_limit_naming_the_tension():
+    result = build(type("S", (Stroked,), {"carriage_cls": type("Up", (Carriage,), {"rise": 10 * mm})})())
+    [check] = [c for c in result.checks if c.name.startswith("turns")]
+    assert check.status == "fail" and "Gates' minimum running tension 9.34N" in check.message, check.message
+    assert "its tension" in check.message and "runs into or past" not in check.message, check.message
+
+
+BELTED = """
+import math
+
+from aicad import Assembly, Datum, Part, deg, mm
+from aicad.kits import mech
+from aicad.parts import Idler, Pulley
+
+R = 20 * 2 / math.pi / 2
+
+
+class Clamps(Part):
+    def build(self):
+        self.a = Datum.frame(at=(135 * mm, R * mm, 10 * mm), normal="+z", turn=180 * deg)
+        self.b = Datum.frame(at=(165 * mm, R * mm, 10 * mm), normal="+z")
+        self.port("clamp_a", self.a)
+        self.port("clamp_b", self.b)
+
+
+class Belted(Assembly):
+    def build(self):
+        self.pulley = Pulley(20)
+        self.idler = Idler(20).at(300 * mm, 0 * mm, 5.75 * mm)
+        self.clamps = Clamps()
+        self.belt = mech.Belt([(self.pulley, "ccw"), (self.idler, "ccw")],
+                              ends=(self.clamps.clamp_a, self.clamps.clamp_b))
+
+    def checks(self):
+        yield from mech.belt_ok(self.belt)
+
+
+__main_part__ = Belted
+"""
+
+
+def test_a_warm_build_still_warns(tmp_path, monkeypatch):
+    """Fix round 1 (review): a rebuild whose verdicts come from the cache lists the checks' warnings as before."""
+    import aicad._build as build_module
+    from aicad import build_file
+    from aicad.cache import BuildCache
+
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / "belted.py").write_text(BELTED)
+    (tmp_path / "project.toml").write_text("")
+    linted, real = [], build_module.lint
+    monkeypatch.setattr(build_module, "lint", lambda built, profile: linted.append(1) or real(built, profile))
+    cache = BuildCache(None)
+    first = build_file("parts/belted.py", root=tmp_path, cache=cache)
+    second = build_file("parts/belted.py", root=tmp_path, cache=cache)
+    assert len(linted) == 1  # the second build read its verdicts from the cache
+    warned = [(d.code, d.message) for d in second.diagnostics if d.level == "warning"]
+    assert ("belt-tensioner" in [code for code, _ in warned] and
+            warned == [(d.code, d.message) for d in first.diagnostics if d.level == "warning"])
+    assert str(second) == str(first)
+
+
+def test_a_placed_turned_axis_judges_its_spans_in_its_own_axes():
+    """Fix round 1 (M5): the Axis placed in an outer assembly, turned 90deg: its slide's +x is its own, turned with
+    it (`_placed`), so its spans still run with the slide."""
+
+    class Outer(Assembly):
+        def build(self):
+            self.axis = Axis().at(0 * mm, 0 * mm, 0 * mm, turn=90 * deg)
+
+    result = build(Outer())
+    spans = next(c for c in result.checks if c.name.endswith(": spans"))
+    assert spans.status == "pass" and spans.warns is None, spans.message

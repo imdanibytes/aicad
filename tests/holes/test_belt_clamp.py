@@ -131,3 +131,49 @@ def test_a_clamps_faces_are_addressed():
     assert block.slot.role_names() == ["bottom", "start", "clamp", "teeth"]
     plain = type("Plain", (Block,), {"teeth": False})()
     assert "teeth" not in plain.record().slot.role_names()
+
+
+@pytest.mark.parametrize("along, teeth_on, axis, span", [("u", "+v", 1, (0.09, 0.84)), ("v", "+u", 0, (0.09, 0.84)),
+                                                         ("v", "-u", 0, (-0.84, -0.09))])
+def test_the_ridges_stand_on_the_named_wall(along, teeth_on, axis, span):
+    """Fix round 1 (M8): the mirrored branches, the ridges on the wall `teeth_on` names, along u or v."""
+    from aicad.kernel.faces import bounds
+
+    class Turned(Block):
+        def build(self):
+            self.body = Box(40 * mm, 40 * mm, 12 * mm)
+            self.slot = Holes(hole.belt_clamp(along=along, teeth_on=teeth_on), at=[xyz(x=0 * mm, y=0 * mm)]) \
+                .through(self.body.top)
+
+    block = Turned()
+    boxes = [bounds(k.face) for k in evaluate(block).faces(block.slot.teeth).keys]
+    assert (round(min(b[axis] for b in boxes), 3), round(max(b[axis + 3] for b in boxes), 3)) == span
+    assert (round(min(b[1 - axis] for b in boxes), 3), round(max(b[4 - axis] for b in boxes), 3)) == (-7.5, 7.5)
+
+
+def test_a_clamps_exits_lie_away_from_its_ridges():
+    """The belt's pitch line `clamp_pitch_offset` from the slot's centre line, away from the ridged wall: toward -v for
+    ridges on +v; at the slot's two ends, its mid-plane 3.5mm under the face (M8: the exits read the tool's axes)."""
+    from aicad.kernel.belts import end_exits
+
+    class Ridged(Block):
+        def build(self):
+            self.body = Box(40 * mm, 20 * mm, 12 * mm)
+            self.slot = Holes(hole.belt_clamp(teeth_on="+v"), at=[xyz(x=0 * mm, y=0 * mm)]).through(self.body.top)
+            self.port("clamp", self.slot)
+
+    class Holder(Assembly):
+        def build(self):
+            self.block = Ridged()
+
+    holder = Holder()
+    built = evaluate(holder)
+    off = clamp_pitch_offset(hole.belt_clamp())
+    face = built.children["block"].body  # its top face's height: the box's bounds
+    from aicad.kernel.faces import bounds
+
+    top = bounds(face.shape)[5]
+    exits = sorted(end_exits(built, holder.block.clamp))
+    assert [tuple(round(c, 6) for c in p) for p, _, _ in exits] == [(-8.0, round(-off, 6), round(top - 3.5, 6)),
+                                                                     (8.0, round(-off, 6), round(top - 3.5, 6))]
+    assert [tuple(round(c, 6) for c in d) for _, d, _ in exits] == [(-1.0, 0.0, 0.0), (1.0, 0.0, 0.0)]

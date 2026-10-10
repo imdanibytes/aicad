@@ -103,7 +103,8 @@ class CheckResult:
 @dataclass(frozen=True)
 class Input:
     """One input of an engineering check's record (G2b spec §3): its `name`, `value` (a Quantity, a number or
-    text), `provenance` ("measured" from the model, "declared" by the user, "datasheet" or "typical") and `source`
+    text), `provenance` ("measured" from the model, "derived" from measured and sourced inputs, "declared" by the
+    user, "datasheet" or "typical") and `source`
     (where it comes from: a part's path, a catalogue's page)."""
 
     name: str

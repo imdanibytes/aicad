@@ -1424,6 +1424,14 @@ SWEEP_MARGIN = 1.0  # mm: a pair whose moved boxes stay farther apart than this 
 REFINE = 0.1  # mm of stroke: a continuous sweep bisects down to this (D1 Decision 27)
 
 
+def _turned(was, now) -> float:
+    """The angle (deg) between a span's direction as built and at a step (0 for a span under 1e-6mm either time)."""
+    if was.length < 1e-6 or now.length < 1e-6:
+        return 0.0
+    dot = was.direction[0] * now.direction[0] + was.direction[1] * now.direction[1]
+    return math.degrees(math.acos(max(-1.0, min(1.0, dot))))
+
+
 def _turns(motion) -> bool:
     """Whether a step's motion turns its unit (a gear's spin), not only translates it (a Shift, a Spin with no
     turn: a rack's travel, a nut's lift): the continuous refinement's bound holds for translations only."""
@@ -1432,9 +1440,6 @@ def _turns(motion) -> bool:
     if isinstance(motion, Spin):
         return abs(motion.turn) > 1e-12
     return abs(motion[0]) > 1e-12
-
-
-BELT_LENGTH_TOL = 0.01  # mm: an open belt's length may change this much over a stroke (float noise), no more
 
 
 class _BandBroken(Exception):
@@ -1455,15 +1460,18 @@ class _Bands:
     (belt name, step key), never by the band's cache key, which every belt shares (`kernel.belts.band_step`). Each
     solve is checked (fix round 1 I2): a path that cannot be solved raises `_BandBroken` at the step's label, worded
     for what moved; while no wrap moves (fix round 2 R1: a carriage's stroke, its clamps moving past still pulleys),
-    so does an open belt whose length (path and clamps' engagement) differs from the built one by more than
-    `BELT_LENGTH_TOL` (a clamp run into or past its wrap). A stroke that moves a wrap (a tensioner, a moving idler)
-    changes the belt's length by design, so its length is not held."""
+    so does an open belt whose length (path and clamps' engagement) ranges, over the steps and probes solved so far
+    and as built, more than `drive_data.stroke_limit` (G2b Task 7 fix round 1 I2: T_min·L/EA, the change that moves
+    its tension by Gates' minimum running tension; `belt_ok`'s spans rule judges the whole stroke on the same limit).
+    A stroke that moves a wrap (a tensioner, a moving idler) changes the belt's length by design, so its length is
+    not held."""
 
     def __init__(self, node: Built, decl: RigidSweep):
         self.node, self.decl, self.belts = node, decl, {b.name: b for b in decl.belts}
         self._memo: dict = {}
         self._solved: dict = {}
         self._built: dict = {}  # belt name -> its open length as built
+        self._range: dict = {}  # belt name -> [shortest, longest] open length solved so far, as built included
 
     def __contains__(self, name) -> bool:
         return name in self.belts
@@ -1490,19 +1498,40 @@ class _Bands:
                                       f"the stroke (Slide range=, turns over=) so {names} stays where the belt can "
                                       f"run round it", err.code) from None
                 raise _BandBroken(self._label(key), f"at {self._label(key)}, {err.message}: the stroke takes the "
-                                  f"belt where it cannot run; {STROKE_BELT_FIX}", err.code) from None
+                                  f"belt where it cannot run (a clamp runs into or past its pulley); "
+                                  f"{STROKE_BELT_FIX}", err.code) from None
             if not belt.closed and not moved:
-                if name not in self._built:
-                    self._built[name] = open_length(solve_belt(self.node, belt))
-                was, now = self._built[name], open_length(solved)
-                if abs(now - was) > BELT_LENGTH_TOL:
-                    raise _BandBroken(self._label(key), (
-                        f"at {self._label(key)}, {belt.path} would have to {'stretch' if now > was else 'slacken'} "
-                        f"{abs(now - was) * mm} ({now * mm} of belt where {was * mm} was built): an open belt keeps "
-                        f"its length, so a clamp runs into or past its pulley (or a span is not parallel to the "
-                        f"stroke); {STROKE_BELT_FIX}"))
+                self._hold_length(name, belt, solved, key)
             self._solved[(name, key)] = solved
         return self._solved[(name, key)]
+
+    def _hold_length(self, name: str, belt, solved, key) -> None:
+        """Fail the stroke (`_BandBroken` at `key`'s label) once `belt`'s open length has ranged, over what is solved
+        so far and as built, more than `drive_data.stroke_limit`: its tension would change by more than Gates'
+        minimum running tension (G2b Task 7 fix round 1 I2)."""
+        from aicad.kernel.belts import open_length, solve_belt
+        from aicad.parts.drive_data import stroke_limit
+
+        if name not in self._built:
+            self._built[name] = solve_belt(self.node, belt)
+            self._range[name] = [open_length(self._built[name])] * 2
+        built, now = self._built[name], open_length(solved)
+        seen = self._range[name]
+        seen[0], seen[1] = min(seen[0], now), max(seen[1], now)
+        was, spec = open_length(built), belt.spec
+        limit = stroke_limit(spec, was * mm).value
+        if seen[1] - seen[0] > limit + 1e-12:
+            change = seen[1] - seen[0]
+            turned = max(_turned(a, b) for a, b in ((built.path.spans[0], solved.path.spans[0]),
+                                                     (built.path.spans[-1], solved.path.spans[-1])))
+            raise _BandBroken(self._label(key), (
+                f"at {self._label(key)}, {belt.path}'s length has changed {round(change, 4):g}mm over the stroke "
+                f"({now * mm} of belt where {was * mm} was built), so its tension changes "
+                f"{spec.ea.value * change / was:.3g}N (EA·ΔL/L), more than Gates' minimum running tension "
+                f"{spec.t_min.value:.3g}N (Table 7; {limit:.3g}mm on this belt): an open belt keeps its length, so a "
+                f"clamp's span is not parallel to the stroke, or a clamp has passed its wrap's tangent point (a "
+                f"clamp's span here turns {round(turned, 2):g}deg from as built): put the clamp on the line of its pulley's "
+                f"tangent, parallel to the slide; or {STROKE_BELT_FIX}"))
 
     def _moved_wraps(self, belt, moves: dict) -> list[str]:
         """The names of `belt`'s wraps whose belt frame `moves` carries off its place (a turn about its own axis

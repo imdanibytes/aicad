@@ -417,6 +417,26 @@ class KernelMeasure:
             raise not_measurable(f"{path} has holes of different diameters ({shown})")
         return Quantity(round(2 * radii[0][1], 9) + 0.0, "length")
 
+    def round_wall(self, role: str) -> tuple[Quantity, tuple[Quantity, Quantity, Quantity]]:
+        path = self.path(role)
+        with _measuring(path):
+            if self._pattern(role) is not None:
+                faces = [f for _, hole in self._holes(role) for f in hole.faces]
+            else:
+                faces = list(self._faces_target(role).faces)
+            round_faces = [f for f in faces if _surface_type(f) == GeomAbs_Cylinder]
+            if not round_faces:
+                raise not_measurable(f"{path} has no round wall, so it has no round part")
+            point, d = _axis(round_faces[:1], path)
+            radii = _radii(round_faces)
+            for f in round_faces[1:]:
+                if not _coaxial_line(f, (point, d)):
+                    raise not_measurable(f"{path}'s round faces lie on different axes (a slot's ends): not one round "
+                                         "part")
+            if max(radii) - min(radii) > 1e-6:
+                raise not_measurable(f"{path}'s round faces have different radii")
+        return Quantity(round(2 * radii[0], 9) + 0.0, "length"), _point(point)
+
     def distance(self, a: str, b: str) -> Quantity:
         pa, pb = self.path(a), self.path(b)
         return _quantity(self._value(f"distance({pa}, {pb})", f"the distance from {pa} to {pb}"))
@@ -521,6 +541,19 @@ def _axis(faces: list, name: str) -> tuple[tuple, tuple]:
             p, d = axis.Location(), axis.Direction()
             return (p.X(), p.Y(), p.Z()), (d.X(), d.Y(), d.Z())
     raise not_measurable(f"{name} has no round wall left, so it has no axis")
+
+
+def _coaxial_line(face, axis: tuple[tuple, tuple]) -> bool:
+    """Whether the cylinder `face` turns about the line `axis` (`(a point, a unit direction)`): parallel to it and
+    its location within 1e-6mm of it."""
+    (p, d) = axis
+    cyl_axis = BRepAdaptor_Surface(face).Cylinder().Axis()
+    loc, cd = cyl_axis.Location(), cyl_axis.Direction()
+    if abs(abs(cd.X() * d[0] + cd.Y() * d[1] + cd.Z() * d[2]) - 1) > 1e-9:
+        return False
+    off = (loc.X() - p[0], loc.Y() - p[1], loc.Z() - p[2])
+    along = sum(a * b for a, b in zip(off, d))
+    return math.dist(off, tuple(along * c for c in d)) <= 1e-6
 
 
 _SEAT = 1e-4  # mm: a cone this close to a hole's wall meets it (they share an edge)

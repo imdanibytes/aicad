@@ -22,7 +22,9 @@ makers' drawings (Novanta IMS, Applied Motion as Omega sells it, Trinamic), wher
 
 How the rules measure: the pilot's diameter is its round wall's span square to its own axis (`Measure.axis`,
 `Measure.span`), measured both ways across, so a pilot drawn as a `Holes` or as a cut circle, through or blind,
-measures alike; its centre is the middle of those spans. The screw holes' centres (`Measure.points`) are fitted to the
+measures alike; its centre is the middle of those spans. A pilot whose two spans differ is a teardrop (D1: a hole in
+an upright FDM wall) when its walls are one round part (`Measure.round_wall`): that part is measured and centred on,
+and the hole must hold the boss's circle every way (a slot or a D-hole is still "not round"). The screw holes' centres (`Measure.points`) are fitted to the
 square (`aicad.cards._geometry.fit_rectangle`), and the square's centre is compared with the pilot's square to the
 pilot's axis. The allowance added to the pilot's hole is the build's own (`[fits] clearance`, as `fit(d,
 "clearance")` adds).
@@ -119,30 +121,58 @@ _ROUND = 1e-3  # mm: a pilot whose two spans across differ by more is not round
 
 # --- measuring the pilot -------------------------------------------------------------------------------------------
 
-def _pilot(m) -> tuple[float, float, tuple, tuple, tuple]:
-    """`(d1, d2, axis, (p1, p2), (c1, c2))`: the pilot's wall measured across it two ways (its spans square to its
-    axis along `p1` and `p2`), and its centre's positions along them."""
+def _pilot(m) -> tuple[float, float, tuple, tuple, tuple, float | None]:
+    """`(d1, d2, axis, (p1, p2), (c1, c2), round_d)`: the pilot's wall measured across it two ways (its spans square
+    to its axis along `p1` and `p2`), its centre's positions along them, and `round_d` None when the two spans agree
+    (a round hole: its centre the spans' middles), else the round part's diameter with its centre on the round
+    part's axis (D1: a teardrop on FDM). A pilot whose two spans differ and that has no one round part (a slot's two
+    arcs) has `round_d` of `math.nan` and its centre the spans' middles."""
     n = m.axis("pilot")
     p1, p2 = perpendiculars(n)
     (a1, b1), (a2, b2) = (tuple(q.value for q in m.span("pilot", p)) for p in (p1, p2))
-    return b1 - a1, b2 - a2, n, (p1, p2), ((a1 + b1) / 2, (a2 + b2) / 2)
+    middle = ((a1 + b1) / 2, (a2 + b2) / 2)
+    if abs((b1 - a1) - (b2 - a2)) <= _ROUND:
+        return b1 - a1, b2 - a2, n, (p1, p2), middle, None
+    try:
+        d, centre = m.round_wall("pilot")
+    except CardError as err:
+        if err.code != "not-measurable":
+            raise
+        return b1 - a1, b2 - a2, n, (p1, p2), middle, math.nan
+    c = xyz(centre)
+    return b1 - a1, b2 - a2, n, (p1, p2), (dot(c, p1), dot(c, p2)), d.value
+
+
+def _holds_the_boss(m, spec, round_d: float) -> bool:
+    """Whether the pilot's hole holds the boss's circle every way: from the round part's axis to the hole's wall,
+    along both perpendiculars and both ways, at least the circle's radius (a teardrop's point outside the boss; a D
+    or a slot cuts into it)."""
+    _, _, _, (p1, p2), (c1, c2), _ = _pilot(m)
+    (a1, b1), (a2, b2) = (tuple(q.value for q in m.span("pilot", p)) for p in (p1, p2))
+    r = round_d / 2 - 1e-6
+    return min(c1 - a1, b1 - c1, c2 - a2, b2 - c2) >= r
 
 
 # --- rules ---------------------------------------------------------------------------------------------------------
 
 @rule("pilot-fit", "the plate's hole for the pilot boss is round, at least the boss's diameter plus the project's "
-      f"clearance allowance and at most {PILOT_HEADROOM} more", source=OMEGA, needs=("pilot",))
+      f"clearance allowance and at most {PILOT_HEADROOM} more (on FDM a teardrop: its round part measured, its point "
+      "outside the boss)", source=OMEGA, needs=("pilot",))
 def pilot_fit(m, spec):
     a = project_allowance()
     lo = plain(spec.pilot) + a
     hi = lo + plain(spec.pilot_headroom)
     want = f"{lo} to {hi} (the {spec.pilot} boss plus the {a} allowance, at most {spec.pilot_headroom} more)"
-    d1, d2, _, _, _ = _pilot(m)
-    if abs(d1 - d2) > _ROUND:
-        return Outcome(False, f"{mm_text(d1)} by {mm_text(d2)} across: not round", want)
-    d = Quantity(round(d1, 6) + 0.0, "length")
+    d1, d2, _, _, _, round_d = _pilot(m)
+    teardrop = round_d is not None
+    if teardrop:
+        if math.isnan(round_d) or not _holds_the_boss(m, spec, round_d):
+            return Outcome(False, f"{mm_text(d1)} by {mm_text(d2)} across: not round", want)
+        d = Quantity(round(round_d, 6) + 0.0, "length")
+    else:
+        d = Quantity(round(d1, 6) + 0.0, "length")
     ok = lo.value - 1e-9 <= d.value <= hi.value + 1e-9
-    measured = d
+    measured = f"{d} (a teardrop's round part, its point outside the boss)" if teardrop else d
     if not ok and abs(d.value - spec.pilot.value) <= 1e-6:
         measured = f"{d}: the boss's own size, with no allowance (fit(spec.pilot, \"clearance\") or spec.pilot_hole())"
     return Outcome(ok, measured, want)
@@ -166,7 +196,7 @@ def bolt_square(m, spec):
         if len(points) == 4 and abs(lu - lv) < 1e-6 and abs(lu - spec._other_bolts.value) <= spec.position.value:
             measured += f": the NEMA {spec.other} square"
         return Outcome(False, measured, want)
-    _, _, _, (p1, p2), (c1, c2) = _pilot(m)
+    _, _, _, (p1, p2), (c1, c2), _ = _pilot(m)
     off = math.hypot(dot(fit.centre, p1) - c1, dot(fit.centre, p2) - c2)
     measured += f", its centre {mm_text(off)} from the pilot's"
     return Outcome(off <= spec.centring.value + 1e-9, measured, want)
@@ -196,7 +226,8 @@ SCREWS_23 = Convention("flange-bolts", f"The bolts are named: {M5} typically (or
 class NemaFace(Spec):
     """A NEMA stepper motor's mounting face: the `flange` square (at most), the `pilot` boss `pilot_h` proud, the
     four screws on a `bolts` square centred on it (each within `position` of its place, the square within
-    `centring` of the pilot), the `shaft`; `screw` the catalog bolt a metric motor takes. The plate's hole for the
+    `centring` of the pilot), the `shaft` (`shaft_length` from the boss face, a D-flat `flat` across over its last
+    `flat_length`; MOONS); `screw` the catalog bolt a metric motor takes. The plate's hole for the
     pilot is the boss plus the project's allowance, at most `pilot_headroom` more. `pattern()` gives the screws'
     places for `Holes(at=)`, `pilot_hole()` the pilot's hole."""
 
@@ -214,6 +245,9 @@ class NemaFace(Spec):
     pilot: Sourced
     pilot_h: Sourced
     shaft: Sourced
+    shaft_length: Sourced
+    flat_length: Sourced
+    flat: Sourced
     position: Sourced
     centring: Sourced
     pilot_headroom: Sourced
@@ -270,10 +304,12 @@ def face(size: int = 17) -> NemaFace:
     common = dict(position=POSITION, centring=CENTRING, pilot_headroom=PILOT_HEADROOM)
     if n == 17:
         return Nema17("NEMA 17", size=17, screw=M3, flange=FLANGE_17, bolts=BOLTS_17, pilot=PILOT_17,
-                      pilot_h=PILOT_H_17, shaft=SHAFT_17, tapped=TAPPED_17, **common)
+                      pilot_h=PILOT_H_17, shaft=SHAFT_17, shaft_length=SHAFT_L_17, flat_length=FLAT_L_17,
+                      flat=FLAT_17, tapped=TAPPED_17, **common)
     if n == 23:
         return Nema23("NEMA 23", size=23, screw=M5, flange=FLANGE_23, bolts=BOLTS_23, pilot=PILOT_23,
-                      pilot_h=PILOT_H_23, shaft=SHAFT_23, flange_hole=FLANGE_HOLE_23, **common)
+                      pilot_h=PILOT_H_23, shaft=SHAFT_23, shaft_length=SHAFT_L_23, flat_length=FLAT_L_23,
+                      flat=FLAT_23, flange_hole=FLANGE_HOLE_23, **common)
     raise CardError(f"nema_motor.face({size!r}): the card has NEMA 17 and NEMA 23 faces: face(17) or face(23)",
                     code="unknown-spec")
 

@@ -426,6 +426,11 @@ class Measure(Protocol):
     def diameter(self, role: str) -> Quantity:
         """A face set's diameter, or a hole pattern's: its holes' walls, all of one diameter."""
 
+    def round_wall(self, role: str) -> tuple[Quantity, tuple[Quantity, Quantity, Quantity]]:
+        """The diameter of a role's round wall (its cylinders, a hole pattern's holes' walls) and a point on its
+        axis (D1): a teardrop's arc, a round hole's wall. Cylinders of different radii, or on different axis lines
+        (a slot's two arcs), are `not-measurable`."""
+
     def points(self, role: str) -> list[tuple[Quantity, Quantity, Quantity]]:
         """A pattern's hole centres on the face they pierce."""
 

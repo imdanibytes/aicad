@@ -282,3 +282,79 @@ def test_a_build_that_asks_for_a_missing_size_reports_unknown_spec():
 def test_a_quantity_pilot_hole_helper_is_plain():
     hole = N17.pilot_hole()
     assert type(hole) is Quantity and hole == 22.3 * mm
+
+
+# --- D1 Task 3: the shaft, and a teardropped pilot ------------------------------------------------------------------
+
+
+def test_the_shaft_fields_are_the_shared_data():
+    from aicad.parts import data
+
+    assert (N17.shaft_length, N17.flat_length, N17.flat) == (24 * mm, 15 * mm, 4.5 * mm)
+    assert (N23.shaft_length, N23.flat_length, N23.flat) == (20.6 * mm, 15 * mm, 5.8 * mm)
+    assert data.nema(17).shaft_length is N17.shaft_length and data.nema(23).flat is N23.flat
+    assert N17.shaft_length.source.kind == "maker" and "MOONS" in str(N17.shaft_length.source)
+
+
+def test_aicad_card_nema_motor_lists_the_shaft(capsys):
+    assert main(["card", "nema_motor"]) == 0
+    out = capsys.readouterr().out
+    assert "    flat_length = 15mm  (MOONS' hybrid stepper motors catalog, p. 37, MS17HD dimensional drawing)" in \
+        out.splitlines()
+
+
+class Upright(Part):
+    """A 70mm plate standing upright (its face square to y), printed flat side down on FDM: the pilot's axis is
+    horizontal, so a spec-made bore is a teardrop; `pilot` is that bore's nominal diameter."""
+
+    process = "fdm"
+    pilot_d = 21.95 * mm  # hole.bore(21.95, "slide") prints 22.35mm: inside 22.3 to 22.5mm
+    shift = (0 * mm, 0 * mm)
+
+    def build(self):
+        from aicad import hole
+
+        self.plate = Box(70 * mm, 5 * mm, 70 * mm)
+        self.pilot = Holes(hole.bore(self.pilot_d, fit="slide"), at=[(0 * mm, 0 * mm)]).through(self.plate.front)
+        places = [(u + self.shift[0], v + self.shift[1]) for u, v in N17.pattern()]
+        self.holes = Holes(clearance(M3), at=places).through(self.plate.front)
+        self.follows(N17, pilot=self.pilot, holes=self.holes)
+
+
+def test_a_teardropped_pilot_on_fdm_passes_both_rules():
+    """Spec §5: the card measures the pilot's round part and checks the teardrop's point lies outside the boss."""
+    from aicad.profile import Profile
+
+    result = build(Upright(), Profile(process="fdm"))
+    rules = rules_of(result)
+    assert list(rules) == RULES
+    assert all(c.passed for c in rules.values()), {k: c.message for k, c in rules.items()}
+    assert "teardrop" in str(rules["pilot-fit"].measured)
+    assert rules["pilot-fit"].measured.startswith("22.35mm (a teardrop's round part")
+
+
+def test_a_teardrop_whose_round_part_is_small_fails_pilot_fit():
+    from aicad.profile import Profile
+
+    small = type("Small", (Upright,), {"pilot_d": 21.5 * mm})
+    check = assert_fails_alone(build(small(), Profile(process="fdm")), "pilot-fit")
+    assert "21.9mm" in str(check.measured)
+
+
+def test_bolt_square_centres_on_the_teardrops_round_part():
+    from aicad.profile import Profile
+
+    off = type("Off", (Upright,), {"shift": (0 * mm, 0.5 * mm)})
+    assert_fails_alone(build(off(), Profile(process="fdm")), "bolt-square")
+
+
+def test_a_d_shaped_pilot_still_fails_as_not_round():
+    class DPilot(Plate):
+        def build(self):
+            self.plate = Box(70 * mm, 70 * mm, 5 * mm)
+            self.pilot = Extrude(Sketch.d_shape(22.4 * mm, 20 * mm).on(self.plate.top), 5 * mm, cut=True)
+            self.holes = Holes(clearance(M3), at=N17.pattern()).through(self.plate.top)
+            self.follows(N17, pilot=self.pilot, holes=self.holes)
+
+    check = assert_fails_alone(build(DPilot()), "pilot-fit")
+    assert str(check.measured).endswith("not round")

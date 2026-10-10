@@ -113,3 +113,21 @@ def test_the_wall_lint_and_min_wall_leave_the_ridges_out():
     check = next(c for c in result.checks if c.name == "min_wall")
     assert check.status == "pass", check.message
     assert not [d for d in result.diagnostics if d.code == "thin-wall"], [d.message for d in result.diagnostics]
+
+
+def test_a_clamps_faces_are_addressed():
+    """Round 2: a clamp's faces are roles of its Holes, derived (no nominal frame): `clamp` its walls, `teeth` its
+    ridges (eight, three faces each, on the -v wall: 0.75mm into the 1.68mm slot), `bottom` and `start`."""
+    from aicad.kernel.faces import bounds
+    from aicad.kernel.ops import DERIVED_ROLES
+
+    assert {"clamp", "teeth"} <= DERIVED_ROLES["holes"]
+    block = Block()
+    built = evaluate(block)
+    teeth, walls = built.faces(block.slot.teeth), built.faces(block.slot.clamp)
+    assert len(teeth.keys) == 24 and walls.keys and built.faces(block.slot.bottom).keys
+    boxes = [bounds(k.face) for k in teeth.keys]
+    assert (round(min(b[1] for b in boxes), 3), round(max(b[4] for b in boxes), 3)) == (-0.84, -0.09)
+    assert block.slot.role_names() == ["bottom", "start", "clamp", "teeth"]
+    plain = type("Plain", (Block,), {"teeth": False})()
+    assert "teeth" not in plain.record().slot.role_names()

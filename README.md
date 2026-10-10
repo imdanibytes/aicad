@@ -652,7 +652,7 @@ __main_part__ = Tray
 | `Loft(sections, ruled=False, cut=False)` | `start`, `end`, `side[key]` |  |
 | `HelicalSweep(profile, pitch, length, hand="right", cut=False, starts=1)` | `flank`, `ends` |  |
 | `Thread(spec, length, *, bevel=False)` | `side`, `flank`, `start`, `end`, `bevel` |  |
-| `Holes(diameter, depth=None, at=None, *, teardrop=None)` | `wall`, `bottom`, `start`, `seat`, `pocket`, `slot` |  |
+| `Holes(diameter, depth=None, at=None, *, teardrop=None)` | `wall`, `bottom`, `start`, `seat`, `pocket`, `slot`, `clamp`, `teeth` |  |
 | `Fillet(r, edges_of=None, edges_between=None)` | `faces`; `face[<face>, <face>]` from `between(a, b)` |  |
 | `Chamfer(d, edges_of=None, edges_between=None)` | `faces`; `face[<face>, <face>]` from `between(a, b)` |  |
 | `Shell(openings, thickness)` | `rim`; `inner[<face>]` from `inner(ref)` |  |

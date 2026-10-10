@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 
 from aicad.core.graph import ModelError, Ref
 from aicad.core.part import Part, PartPattern, Port
-from aicad.core.units import Quantity, mm, require, value_text
+from aicad.core.units import Quantity, mm, record_text, require, value_text
 from aicad.errors import AicadError, _plain, caller_source
 
 PASS = "pass"
@@ -112,7 +112,14 @@ class Input:
     source: str = ""
 
     def __str__(self) -> str:
-        shown = self.value if isinstance(self.value, str) else value_text(self.value)
+        if isinstance(self.value, str):
+            shown = self.value
+        elif isinstance(self.value, Quantity):
+            shown = record_text(self.value)  # three figures; to_dict() keeps every digit
+        elif isinstance(self.value, float):
+            shown = f"{self.value:.3g}"
+        else:
+            shown = value_text(self.value)
         return f"{self.name} = {shown} ({self.provenance}{': ' + self.source if self.source else ''})"
 
     def to_dict(self) -> dict:

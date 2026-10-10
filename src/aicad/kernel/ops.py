@@ -61,8 +61,9 @@ Vec = tuple[float, float, float]
 DERIVED_ROLES: dict[str, frozenset[str]] = {
     # hole walls; a blind hole's flat end; the ceiling under an overhang
     # (the tool's face on the drilled plane, M2 decision 2026-09-28); a seated
-    # hole's counterbore or countersink (M6a); a nut trap's hex pocket and drop-in slot (D1)
-    "holes": frozenset({"wall", "bottom", "start", "seat", "pocket", "slot"}),
+    # hole's counterbore or countersink (M6a); a nut trap's hex pocket and drop-in slot (D1); a belt clamp's walls
+    # and ridges (G2b)
+    "holes": frozenset({"wall", "bottom", "start", "seat", "pocket", "slot", "clamp", "teeth"}),
     "fillet": frozenset({"faces", "face"}),  # every rounded face; the one between two faces
     "chamfer": frozenset({"faces", "face"}),  # every bevel; the one between two faces
     "shell": frozenset({"inner", "rim"}),  # offset inner walls and blends; the ring left at an opening

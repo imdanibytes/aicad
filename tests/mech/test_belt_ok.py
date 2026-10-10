@@ -162,9 +162,13 @@ def test_tensioner_warnings(attrs, rule, words):
 
 
 def test_a_span_off_its_slide_fails():
-    rules = _rules(carriage_cls=type("Up", (Carriage,), {"rise": 1 * mm}))
-    assert rules["spans"].status == "fail" and "off the slide" in rules["spans"].message
-    assert "Rehorst" in rules["spans"].message
+    """Round 2 (the coordinator): the spans rule judges the loop's length change, not the angle. Rehorst's case, a
+    clamp 10mm off its pulley's tangent line over a 200mm stroke, changes the belt's tension more than Gates' minimum
+    running tension: an error."""
+    rules = _rules(carriage_cls=type("Up", (Carriage,), {"rise": 10 * mm}))
+    assert rules["spans"].status == "fail" and "off the slide" in rules["spans"].message, rules["spans"].message
+    assert "Rehorst" in rules["spans"].message and "more than Gates' minimum running tension 9.34N" in \
+        rules["spans"].message
 
 
 def test_a_clamp_off_its_tangent_fails():
@@ -205,9 +209,23 @@ def test_a_clamp_turned_half_a_degree_passes():
     assert rules["clamps"].status == "pass", rules["clamps"].message
 
 
-def test_a_span_off_its_slide_names_the_measured_change():
+def test_a_span_slightly_off_its_slide_warns():
+    """A 1mm rise: 0.424deg off the slide, over Gates' 1/4 (read as degrees, assumed), but the belt's length changes
+    0.0121mm over the stroke, its tension 0.322N: a warning, its record the angle and the tension change."""
     rules = _rules(carriage_cls=type("Up", (Carriage,), {"rise": 1 * mm}))
-    assert "the belt's length changes 0.0121mm over the stroke (measured at its ends)" in rules["spans"].message
+    spans = rules["spans"]
+    assert spans.status == "pass" and spans.warns == "belt-align", spans.message
+    assert "span not parallel to the slide (0.424deg): the belt tracks toward lower tension (Gates)" in spans.message
+    record = {i.name: i for i in spans.inputs}
+    assert record["angle"].value.value == pytest.approx(0.424, abs=1e-3)
+    assert record["dL"].value.value == pytest.approx(0.0121, abs=1e-4)
+    assert record["dT"].value.value == pytest.approx(16903.2 * 0.0121 / 634, rel=0.02)
+    assert any(d.code == "belt-align" for d in rules["_warnings"])
+
+
+def test_spans_on_the_slide_pass_with_their_record(ok):
+    record = {i.name: i for i in ok["spans"].inputs}
+    assert set(record) == {"angle", "dL", "L", "EA", "dT", "T_min"} and record["T_min"].provenance == "datasheet"
 
 
 def test_belt_ok_takes_the_slide_that_carries_the_clamps():
@@ -247,13 +265,16 @@ def test_the_record_is_text_and_json(ok):
 
     tensioner = ok["tensioner"]
     assert str(Input("T", 44.5 * mm, "datasheet", "Gates Table 8")) == "T = 44.5mm (datasheet: Gates Table 8)"
+    record = {i.name: str(i) for i in tensioner.inputs}
+    assert record["T"] == "T = 44.5N (datasheet: Gates Table 8 (general))" and record["EA"].startswith("EA = 16.9kN")
+    assert tensioner.to_dict()["inputs"][0]["value"] == {"value": pytest.approx(44.4822), "unit": "N"}
     data = tensioner.to_dict()
     assert "warns" not in data and [i["name"] for i in data["inputs"]] == ["T", "L", "EA", "slack"]
     assert data["inputs"][1] == {"name": "L", "value": {"value": 634.0, "unit": "mm"}, "provenance": "measured",
                                  "source": "a.belt"}
     assert "warns" not in ok["teeth"].to_dict() and "inputs" not in ok["teeth"].to_dict()
     text = format_result(build(Axis()), passed=True)
-    assert "    inputs: T = 44.4822N (datasheet: Gates Table 8 (general)); L = 634mm (measured: axis.belt)" in text
+    assert "    inputs: T = 44.5N (datasheet: Gates Table 8 (general)); L = 634mm (measured: axis.belt)" in text
     warned = build(type("A", (Axis,), {"tensioned": False})())
     check = next(c for c in warned.checks if c.name.endswith(": tensioner"))
     assert check.to_dict()["warns"] == "belt-tensioner"
@@ -271,3 +292,25 @@ def test_the_verdict_cache_keeps_the_warning_and_the_record():
     _, loaded, _, _ = verdicts.load(data)
     assert [(c.warns, c.inputs) for c in loaded] == [(c.warns, c.inputs) for c in stored]
     assert any(c.warns == "belt-tensioner" for c in loaded)
+
+
+def test_force_text_rounds_to_three_figures():
+    from aicad.core.units import N, force_text, record_text
+
+    assert (force_text(44.4822 * N), force_text(16903.2 * N), force_text(9.34126 * N)) == ("44.5N", "16.9kN", "9.34N")
+    shown = (record_text(634 * mm), record_text(1164 * mm), record_text(0.012149 * mm))
+    assert shown == ("634mm", "1164mm", "0.0121mm")
+
+
+def test_a_tensioner_end_that_cannot_be_routed_fails_in_its_own_words():
+    """The idler's slide reaching back onto the pulley: at that end of its range the belt cannot be routed. An open
+    belt's tensioner rule re-solves there; a closed loop's length rule too (an open belt's length does not)."""
+    rules = _rules(travel=(-300 * mm, 5 * mm))
+    assert rules["tensioner"].status == "fail" and rules["tensioner"].code == "bad-belt"
+    assert rules["tensioner"].message.startswith("at the tensioner's end -300mm, the belt can't be routed: "), \
+        rules["tensioner"].message
+    loop = build(type("T", (Loop,), {"tension": (-99.5 * mm, 2 * mm)})())
+    for rule in ("length", "tensioner"):
+        check = next(c for c in loop.checks if c.name.endswith(f": {rule}"))
+        assert check.status == "fail" and check.message.startswith(
+            "at the tensioner's end -99.5mm, the belt can't be routed: "), check.message

@@ -441,7 +441,7 @@ def test_each_registered_lint_matches_its_implementation():
     assert set(ALLOWABLE) - set(LINTS) == {"fragile-reference", "uncacheable-part", "draft-reduces",
                                            "printed-thread-small",  # G2a Task 4: an M5 thread's warning
                                            # G2b Task 7: warnings from belt_ok's checks, not lints
-                                           "belt-mesh", "belt-idler", "belt-face", "belt-tensioner"}
+                                           "belt-mesh", "belt-idler", "belt-face", "belt-tensioner", "belt-align"}
 
 
 # --- fix round 1 (M2d Task 3 review) ---------------------------------------------------------------

@@ -245,6 +245,23 @@ def number_text(value: float) -> str:
     return f"{float(value) + 0.0:.15g}"
 
 
+def force_text(q: "Quantity") -> str:
+    """A force as a check's record prints it (G2b): three significant figures, `44.5N`; from 1000N in kN, `16.9kN`."""
+    v = float(q.value)
+    return f"{v / 1000:.3g}kN" if abs(v) >= 1000 else f"{v:.3g}N"
+
+
+def record_text(q: "Quantity") -> str:
+    """A quantity as an engineering check's record prints it (G2b, `aicad.checks.Input`): three significant figures
+    (`0.0121mm`, `9.34N`), never dropping a whole digit (`1164mm`); a force by `force_text`. The JSON keeps every
+    digit."""
+    if q.dim == "force":
+        return force_text(q)
+    v = float(q.value)
+    shown = Quantity(round(v) if abs(v) >= 1000 else float(f"{v:.3g}"), q.dim)
+    return str(shown)
+
+
 def value_text(value: object) -> str:
     """`value` as a message shows it: a Quantity as `1mm` (its `str()`),
     and a tuple or list of values item by item (`(1mm, 2mm)`), never a

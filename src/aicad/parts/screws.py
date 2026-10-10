@@ -1,0 +1,70 @@
+"""Lead screws and their nuts (D1 spec §1): `LeadScrew` (a plain rod, its thread cosmetic: designation, lead and
+length) and `FlangeNut` (vendor-typical T8). Pure Python."""
+from aicad.catalog import M3
+from aicad.core.datums import Datum
+from aicad.core.features import Cylinder, Holes
+from aicad.core.part import Part
+from aicad.core.units import Length, Quantity, mm
+from aicad.hole import clearance
+from aicad.parts.data import FlangeNutSpec, LeadScrewSpec, flange_nut, lead_screw
+
+
+def _plain(q: Quantity) -> Quantity:
+    return Quantity(q.value, q.dim)
+
+
+class LeadScrew(Part):
+    """A trapezoidal lead screw (`LeadScrew("Tr8x2", 150*mm)`), modelled as its major diameter, z 0 to `length`;
+    `.lead` and `.thread` (`thread.trapezoidal`'s form) are its thread's. Ports `bottom`, `top`."""
+
+    process = "none"
+    material = "stainless_316"
+    spec: LeadScrewSpec = lead_screw("Tr8x2")
+    length: Length = 150 * mm
+
+    def __init__(self, designation=None, length=None, **params):
+        if designation is not None:
+            params["spec"] = lead_screw(designation)
+        if length is not None:
+            params["length"] = length
+        super().__init__(**params)
+
+    @property
+    def lead(self) -> Quantity:
+        return self.spec.lead
+
+    @property
+    def thread(self):
+        return self.spec.thread
+
+    def build(self):
+        self.rod = Cylinder(_plain(self.spec.d) / 2, self.length)
+        self.port("bottom", self.rod.bottom, hardware=self.spec)
+        self.port("top", self.rod.top)
+
+
+class FlangeNut(Part):
+    """A lead screw's flange nut (`FlangeNut("T8")`, vendor-typical): the flange's body-side face at z = 0, the
+    flange below it, the body rising from it, the thread's bore through. Ports `flange` (that face, n +z: put it
+    under the carriage, `joint(self.carriage.nut_seat, self.nut.flange)`, so the carriage's weight bears on it) and
+    `screws` (its four holes, drawn as ISO 273's loose M3 for the vendors' 3.5mm)."""
+
+    process = "none"
+    material = "brass"
+    spec: FlangeNutSpec = flange_nut("T8")
+
+    def __init__(self, name=None, **params):
+        if name is not None:
+            params["spec"] = flange_nut(name)
+        super().__init__(**params)
+
+    def build(self):
+        s = self.spec
+        t = _plain(s.flange_t)
+        self.flange_disc = Cylinder(_plain(s.flange_d) / 2, t).at(0 * mm, 0 * mm, -t)
+        self.body = Cylinder(_plain(s.body_d) / 2, _plain(s.length) - t).on(self.flange_disc.top)
+        self.bore = Holes(_plain(s.thread_d)).through(self.body.top)
+        self.holes = Holes(clearance(M3, "loose"), at=s.pattern()).through(self.flange_disc.bottom)
+        self.flange_frame = Datum.frame(normal="+z")
+        self.port("flange", self.flange_frame, hardware=s)
+        self.port("screws", self.holes, hardware=M3)

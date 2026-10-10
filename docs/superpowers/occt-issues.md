@@ -607,6 +607,18 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Found:** G2a after-probe (2026-10-09), `docs/superpowers/practice/g2-probe-after/project/REPORT.md` stuck point 9.
 - **Upstream:** no: no repro.
 
+### OCCT-046: after a second boolean on a shared pave filler, a fresh `Cut(tool, fused)` returns the whole tool (a D on a round end of its diameter)
+
+- **Operation / API:** `BOPAlgo_PaveFiller` shared by `BRepAlgoAPI_Fuse(before, tool, pave)` and the guard's material reading `BRepAlgoAPI_Cut(before, tool, pave, False)` (`ops.fuse` → `ops._intersected`, `ops._require_sound`), then the guard's fresh defect reading `BRepAlgoAPI_Cut(tool, after)`.
+- **Class:** wrong geometry (detected): the guard refuses a fuse that is right, as `feature-failed`.
+- **Symptom:** a D-shaft section extruded on the end of a round shaft of the same diameter fails "boolean fuse failed: the fuse lost part of the tool (279mm3 of 279mm3)": `Cylinder(11*mm, 2*mm)`, `Extrude(Sketch.circle(2.5*mm).on(base.top), 9*mm)`, `Extrude(Sketch.d_shape(5*mm, 4.5*mm).on(round.end), 15*mm)`. Inside the guard (spied, D1 Task 2), the defect `Cut(tool, after)` reads 0mm³ before the material `Cut(before, tool, pave, False)` runs and 279.196mm³ (the whole tool) after it; copies made after it (`BRepBuilderAPI_Copy`) read 93.065mm³, and `Fuse(after, before)` moves from 1216.176 to 1216.227mm³, so the shapes themselves were changed (tolerances, presumably; not inspected). The same three features pass with `_intersected` returning None (no shared filler); `SetNonDestructive(True)` on the filler does not help. A D of 4.99mm on the 5mm end, a D on a D, and a D on a `Cylinder(2.5*mm, 9*mm)`'s top all pass.
+- **Trigger:** the snippet above (aicad DSL, OCCT 8.0.1). A raw OCP repro (the disc, the fused round shaft with and without `ShapeUpgrade_UnifySameDomain`, the 3-point-arc D prism, one filler for the fuse and the reversed cut) did not reproduce it: every reading was right. So the aicad path differs in something not found (the kernel's frames, its tag history, or the earlier feature's guard on its own filler).
+- **Cause:** unknown; the second build on one `BOPAlgo_PaveFiller` changes the arguments' sub-shapes in place, and a coaxial cylindrical face of the same radius (the D's arc on the shaft's side) then misclassifies in a fresh boolean.
+- **aicad's handling:** none in the kernel. `aicad.parts.Nema` (D1 Task 2) avoids the trigger: its shaft is round over its whole length and the flat is cut from the tip (`Extrude(Sketch.rect(...).on(shaft_body.end), flat_length, cut=True)`), which the guard passes; `tests/parts/test_bodies.py::test_the_flat_is_the_last_15mm_and_4_5_across`. A user's D extruded on a round end of its own diameter still fails as above.
+- **Status:** open (kernel); worked around in `aicad.parts.Nema`. Whether a passing fuse's returned body is perturbed the same way is not measured.
+- **Found:** D1 Task 2 (2026-10-10), `.superpowers/sdd/d1-task-2-report.md`.
+- **Upstream:** no: no raw repro.
+
 ## H. Curves
 
 ### OCCT-040: `GeomAPI_Interpolate::Load(..., Scale=True)` rescales unit end tangents unevenly
@@ -678,3 +690,4 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-043 | Helical sweep crossing a planar face booleans wrongly by seam phase | wrong geometry (silent) | handled |
 | OCCT-044 | `MakePipeShell` sweeps a lone profile from the spine point nearest it | wrong geometry (detected) | handled |
 | OCCT-045 | A rigid sweep read solids 168mm apart as touching (suspected classifier; not reproduced) | wrong result (silent) | handled (guarded) |
+| OCCT-046 | A shared pave filler's second boolean makes a D-on-round fuse fail its guard | wrong geometry (detected) | open (kernel); avoided in `aicad.parts.Nema` |

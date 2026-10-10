@@ -5,8 +5,14 @@ from aicad.parts.data import *  # noqa: F403 (the data's names are the package's
 from aicad.parts.data import (ITEMS, PartError, ball_bearing, bearing_block, carriage, coupler, flange_nut, hex_key,
                               key_for, lead_screw, linear_bearing, nema, pillow_block, rail, rod, screwdriver,
                               shaft_support)
+from aicad.parts.linear import BearingBlock, Carriage, LinearBearing, Rail, Rod, ShaftSupport
+from aicad.parts.motors import Coupler, Nema
+from aicad.parts.rotary import BallBearing, PillowBlock
+from aicad.parts.screws import FlangeNut, LeadScrew
 
 __all__ = [
+    "BallBearing", "BearingBlock", "Carriage", "Coupler", "FlangeNut", "LeadScrew", "LinearBearing", "Nema",
+    "PillowBlock", "Rail", "Rod", "ShaftSupport",
     "BallBearingSpec", "BearingBlockSpec", "CarriageSpec", "CouplerSpec", "FINGERS", "FlangeNutSpec", "HAND_D",
     "HAND_L", "HexKey", "KEYS", "LeadScrewSpec", "LinearBearingSpec", "NemaSpec", "PillowBlockSpec", "RailSpec",
     "RodSpec", "Screwdriver", "ShaftSupportSpec",

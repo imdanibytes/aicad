@@ -231,7 +231,8 @@ def test_catalog(worker, enclosure):
 def test_catalog_uses_the_projects_fits(worker, tmp_path):
     root = _write(tmp_path / "p", {"project.toml": '[fits]\nclearance = "0.5mm"\n'})
     reply = _handle(worker, {"id": 1, "action": "catalog", "query": "608", "root": str(root)})
-    [bearing] = reply["action"]["items"]
+    # D1: "608" also finds aicad.parts' bought-in 608 and F608; the catalog bearing carries the fits
+    bearing = next(i for i in reply["action"]["items"] if i["name"] == "BEARING_608")
     assert bearing["fit"]["press"] == {"value": pytest.approx(21.9), "unit": "mm"}
     reply = _handle(worker, {"id": 1, "action": "catalog", "query": "M4", "root": str(root)})
     bolt = next(i for i in reply["action"]["items"] if i["name"] == "M4")

@@ -207,6 +207,17 @@ SERVO_USE = Source("a hobby servo's usable fraction of stall", "0.5", "typical",
 EMSL = Source("Evil Mad Scientist forum: servo weight limit", "pen and holder at most 45g; 'Heavier weights (or "
               "especially rubber bands) can dramatically reduce the lifetime of the pen lift motor'", "maker",
               url="https://www.evilmadscientist.com/?p=28109")
+PULLOUT_SHAPE_SOURCE = Source("MOONS 2013 curve shape (24V, about 2A) assumed for this motor", "the lowest of its "
+                              "three NEMA 17 curves at each speed, as a fraction of holding torque", "typical",
+                              url="https://devel.lulzbot.com/retail_parts/Moons_Motor_KT-MT0003/MS17-series.pdf",
+                              note="assumed: a motor with no curve of its own (a declared holding torque, a NEMA 23) "
+                                   "falls off with speed as MOONS' do; give the datasheet's motor to aicad.parts")
+POWER_SCREW = Source("the power screw's efficiency", "eta = tan(lambda) / tan(lambda + phi'), tan(phi') = mu / "
+                     "cos(alpha/2), lambda the lead angle at the pitch diameter (Shigley's Mechanical Engineering "
+                     "Design, power screws)", "standard")
+NUT_FRICTION = Source("a lead screw nut's friction on steel", "mu 0.15, a brass or polymer nut", "typical",
+                      note="assumed: no figure in the research notes; brass and POM nuts on a steel screw run about "
+                           "0.1 to 0.2, lubricated to dry")
 STANDARD_G = Source("standard gravity", "9.80665 m/s²", "standard", url="https://physics.nist.gov/cgi-bin/cuu/Value?gn")
 
 # --- GT2 pulleys ------------------------------------------------------------------------------------------------------
@@ -742,20 +753,22 @@ class MotorTorque:
 
     def pullout_at(self, rpm_value: float) -> float | None:
         """The fraction of holding torque at `rpm_value`, linear between the table's speeds; None past its last."""
-        if self.pullout is None:
-            return None
-        points = self.pullout
-        if rpm_value > points[-1][0] + 1e-9:
-            return None
-        for (r0, f0), (r1, f1) in zip(points, points[1:]):
-            if rpm_value <= r1 + 1e-9:
-                return f0 + (f1 - f0) * (max(rpm_value, r0) - r0) / (r1 - r0)
-        return points[-1][1]
+        return None if self.pullout is None else _pullout_at(self.pullout, rpm_value)
 
     def available(self, speed: Quantity) -> Quantity | None:
         """The pull-out torque at `speed` (an angular speed), or None past the table."""
         fraction = self.pullout_at(require(speed, "angular speed", "pull-out speed").to(rpm))
         return None if fraction is None else self.holding * fraction
+
+
+def _pullout_at(points, rpm_value: float) -> float | None:
+    """The fraction at `rpm_value` on ((rpm, fraction), ...), linear between them; None past the last."""
+    if rpm_value > points[-1][0] + 1e-9:
+        return None
+    for (r0, f0), (r1, f1) in zip(points, points[1:]):
+        if rpm_value <= r1 + 1e-9:
+            return f0 + (f1 - f0) * (max(rpm_value, r0) - r0) / (r1 - r0)
+    return points[-1][1]
 
 
 def _motor(length, holding, spread, current, ohm, mh, rotor, rotor_spread, fractions) -> MotorTorque:
@@ -770,7 +783,14 @@ MOTOR_TORQUE = {
     (17, 40): _motor(40, 0.48, (0.35, 0.50), 2.0, 1.04, 2.2, 57, (54, 57), (0.71, 0.69, 0.56, 0.42, 0.31, 0.22)),
     (17, 48): _motor(48, 0.63, (0.49, 0.67), 2.0, 1.3, 2.9, 82, (68, 82), (0.75, 0.68, 0.49, 0.35, 0.27, 0.18)),
 }
-LOW_SPEED = Factor(0.7, MOONS)  # pull-out at low speed over holding, 0.71 to 0.75 measured: with no curve
+# a motor with no curve of its own: the lowest of MOONS' three fractions at each speed (0.18 at 1800rpm)
+PULLOUT_SHAPE = tuple((r, min(t.pullout[i][1] for t in MOTOR_TORQUE.values())) for i, r in enumerate(_RPMS))
+
+
+def pullout_shape_at(rpm_value: float) -> float | None:
+    """The fraction of holding torque a motor with no curve of its own is credited at `rpm_value` (`PULLOUT_SHAPE`,
+    linear between its speeds; None past 1800rpm)."""
+    return _pullout_at(PULLOUT_SHAPE, rpm_value)
 
 
 def motor_torque(size: int, length: Quantity) -> MotorTorque | None:
@@ -793,6 +813,15 @@ RACK_SPAN = sourced(1000 * mm, LMT)
 E_STEEL = sourced(Quantity(200_000, "stress"), ETB)
 SAG_LIMIT = sourced(0.1 * mm, SAG_JUDGEMENT)
 SERVO_FRACTION = Factor(0.5, SERVO_USE)
+MU_NUT = Factor(0.15, NUT_FRICTION)  # a lead screw's brass or polymer nut
+
+
+def screw_efficiency(lead: float, pitch_d: float, flank_deg: float, mu: float) -> tuple[float, float]:
+    """`(eta, lead angle in degrees)` of a power screw driving its load (`POWER_SCREW`): `lead` and `pitch_d` in mm,
+    `flank_deg` half the thread angle (15 for a trapezoidal thread)."""
+    lam = math.atan(lead / (math.pi * pitch_d))
+    phi = math.atan(mu / math.cos(math.radians(flank_deg)))
+    return math.tan(lam) / math.tan(lam + phi), math.degrees(lam)
 PEN_MAX = sourced(45 * g, EMSL)
 G = sourced(9806.65 * mm / s ** 2, STANDARD_G)
 
@@ -805,11 +834,13 @@ __all__ = [
     "Factor", "FootSpec", "G", "GATES_2MR", "GT2_6", "GT2_9", "HOBBY_LOOPS", "HORNS", "HornSpec", "IDLERS",
     "IDLER_16T", "IDLER_16T_9", "IDLER_16_SMOOTH", "IDLER_20T", "IDLER_20T_9", "IDLER_20_SMOOTH", "INERTIA_CLOSE",
     "INERTIA_CLOSED", "INERTIA_OPEN", "INSTALL_SLACK", "IdlerSpec", "KEYSTONE_FEET", "LM8UU_DYNAMIC", "LONG_SPAN",
-    "LOW_SPEED", "MESH_TEETH", "MG90S", "MIN_GROOVES", "MIN_GROOVES_PREFERRED", "MIN_WRAP", "MISALIGN", "MKS_DLC32",
-    "MOTOR_TORQUE", "MU_BALL_BUSHING", "MU_PRINTED", "MU_RAIL", "MotorTorque", "PEN_MAX", "PULLEY_16T",
-    "PULLEY_16T_9", "PULLEY_20T", "PULLEY_20T_9", "PULLEYS", "PulleySpec", "RACK_SPAN", "SAFETY", "SAG_LIMIT",
+    "MESH_TEETH", "MG90S", "MIN_GROOVES", "MIN_GROOVES_PREFERRED", "MIN_WRAP", "MISALIGN", "MKS_DLC32",
+    "MOTOR_TORQUE", "MU_BALL_BUSHING", "MU_NUT", "MU_PRINTED", "MU_RAIL", "MotorTorque", "PEN_MAX", "PULLEY_16T",
+    "PULLEY_16T_9", "PULLEY_20T", "PULLEY_20T_9", "PULLEYS",
+    "PULLOUT_SHAPE", "PulleySpec", "RACK_SPAN", "SAFETY", "SAG_LIMIT",
     "SEAL_DRAG", "SERVOS", "SERVO_FRACTION", "SG90", "SKR_MINI_E3_V3", "ServoSpec", "TOOTH_IDLER_OD", "VORON_HZ",
-    "VORON_SPAN", "board", "cd_tolerance", "foot", "gt2_belt", "horn", "idler", "motor_torque", "pulley", "servo",
+    "VORON_SPAN", "board", "cd_tolerance", "foot", "gt2_belt", "horn", "idler", "motor_torque", "pulley",
+    "pullout_shape_at", "screw_efficiency", "servo",
     "stock_lengths", "teeth_factor", "CLAMP_TEETH_MIN_SOURCE", "CLAMP_TEETH_SOURCE", "HOBBY_LOOPS_SOURCE",
     "LONG_SPAN_SOURCE", "MESH_TEETH_SOURCE", "PRINTER_PULLEYS", *BUMPONS, *(f"KEYSTONE_FOOT_{n}" for n in KEYSTONE_FEET),
 ]

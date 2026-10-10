@@ -88,6 +88,7 @@ from aicad.diagnostics import coord_text, point_text
 from aicad.errors import AicadError, _text
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.history import shapes_of
+from aicad.kernel.mass import nodes as _walk  # every node, parent first (kernel.cards walks it too)
 from aicad.kernel.faces import (FaceKey, centroid, edges_of, faces_of, is_planar, plane_normal, solids_of,
                                 vertices_of, volume, volume_props)
 from aicad.kernel.lint import (OVERHANG_MARGIN, _face_sources, _is_bridge_layer, _is_clamp_tooth, _is_clip_face,
@@ -116,7 +117,7 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
     """Every part's `checks()`, parent before children, in tree order. The
     checks of one run share their measured units (`_unit`)."""
     from aicad.checks import _MASS
-    from aicad.kernel.mass import MassReader
+    from aicad.kernel.mass import MassReader  # here: kernel.mass imports nothing of this module, but keeps it light
 
     results: list[CheckResult] = []
     token = _UNITS.set({})
@@ -129,12 +130,6 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
         _UNITS.reset(token)
         _MASS.reset(mass_token)
     return results
-
-
-def _walk(built: Built):
-    yield built
-    for child in built.children.values():
-        yield from _walk(child)
 
 
 def _handled(on_error: OnError, err: BaseException, check_path: str) -> tuple[str, str | None, str | None]:

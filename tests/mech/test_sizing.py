@@ -4,7 +4,7 @@ import math
 
 import pytest
 
-from aicad import Assembly, Box, Datum, Holes, N, Part, build, check, deg, g, hole, kg, mass, mm, s, xyz
+from aicad import Assembly, Box, Datum, Holes, N, Part, build, check, cm, deg, g, hole, kg, mass, mm, s, xyz
 from aicad.core.graph import ModelError
 from aicad.kits import mech
 from aicad.parts import Idler, Nema, Pulley, Rod, Servo
@@ -33,9 +33,14 @@ class Axis(Assembly):
     motor_length = 40 * mm
     accel = 2000 * mm / s ** 2
     speed = 200 * mm / s
+    friction = 1.2 * N
+    closed_loop = False
+
+    def motor_part(self):
+        return Nema(17, self.motor_length)
 
     def build(self):
-        self.motor = Nema(17, self.motor_length).at(0 * mm, 0 * mm, -10 * mm, axis="-z")
+        self.motor = self.motor_part().at(0 * mm, 0 * mm, -10 * mm, axis="-z")
         self.pulley = Pulley(20)
         self.idler = Idler(20).at(300 * mm, 0 * mm, 5.75 * mm)
         self.gantry = type("G", (Gantry,), {"depth": self.gantry_depth})()
@@ -47,7 +52,8 @@ class Axis(Assembly):
         return mech.Train([(self.belt, self.pulley, slide)])
 
     def checks(self):
-        yield mech.drives(self.motor, self.train(), accel=self.accel, speed=self.speed, friction=1.2 * N)
+        yield mech.drives(self.motor, self.train(), accel=self.accel, speed=self.speed, friction=self.friction,
+                          closed_loop=self.closed_loop)
         yield check("the gantry's mass is read", self.gantry.mass > 1 * kg, measured=mass(self.gantry))
 
 
@@ -125,7 +131,7 @@ def test_sag_by_the_research_numbers():
     result = build(Rail())
     c = next(x for x in result.checks if x.name.startswith("sag"))
     assert c.measured.value == pytest.approx(0.1658 + 0.0321, abs=2e-3) and c.warns == "rod-sag"
-    assert "0.0413mm with fixed ends" in c.message or "with fixed ends" in c.message
+    assert "0.0479mm with fixed ends" in c.message  # 0.0414 for the load + 0.0064 of its own weight
     ten = build(type("T", (Rail,), {"d": 10 * mm})())
     c10 = next(x for x in ten.checks if x.name.startswith("sag"))
     assert c10.measured.value == pytest.approx(0.0679 + 0.0207, abs=2e-3) and c10.warns is None
@@ -205,3 +211,133 @@ def test_a_gantry_on_two_rods_reports_its_racking():
     c = next(x for x in build(Plain()).checks if x.name.startswith("drives"))
     assert c.status == "pass" and "over bushings at most 100mm long" in c.message, c.message
     assert "a plain bushing binds at (the 2:1 rule, PBC" in c.message, c.message
+
+
+# --- fix round 1 (Task 8 review) -------------------------------------------------------------------------------------
+
+
+def _input(c, name):
+    return next(i for i in c.inputs if i.name == name)
+
+
+def test_a_motor_with_its_curve_records_the_pull_out_it_used():
+    """I1: the fraction of holding and the speed are inputs: MOONS' curve for a table motor, a datasheet value."""
+    c, _ = _drives()
+    out, speed = _input(c, "pull-out"), _input(c, "speed")
+    assert out.value == pytest.approx(0.69) and out.provenance == "datasheet" and "MOONS" in out.source
+    assert speed.value.value == pytest.approx(300) and speed.provenance == "derived"
+    assert "(MOONS 2013, 24V, 2A)" in c.message
+
+
+@pytest.mark.parametrize("motor", [
+    lambda: Nema(17, 40 * mm, torque=0.48 * N * 1000 * mm),  # a datasheet's torque: the table's curve is not its
+    lambda: Nema(23, torque=1.26 * N * 1000 * mm, inertia=300 * g * cm ** 2),  # no curve at all
+])
+def test_a_motor_with_no_curve_of_its_own_takes_moons_shape_not_a_flat_fraction(motor):
+    """I1: at 1800rpm about 0.2 of holding (the lowest of MOONS' three curves, 0.18), never the flat 0.7; typical."""
+    c, _ = _drives(motor_part=lambda self: motor(), speed=1200 * mm / s, accel=200 * mm / s ** 2)
+    out = _input(c, "pull-out")
+    assert out.value == pytest.approx(0.18) and out.provenance == "typical", (out, c.message)
+    assert "MOONS 2013 curve shape (24V, about 2A) assumed for this motor" in out.source
+    holding = _input(c, "holding").value.to(N * mm) / 1000
+    assert c.expected.to(N * mm) / 1000 == pytest.approx(holding * 0.18, rel=1e-6)
+
+
+@pytest.mark.parametrize("given, declared, datasheet", [
+    ({"torque": 0.5 * N * 1000 * mm}, "holding", "rotor"),
+    ({"inertia": 60 * g * cm ** 2}, "rotor", "holding"),
+])
+def test_a_declared_motor_value_is_declared_and_the_tables_stays_datasheet(given, declared, datasheet):
+    """I2: each value labelled by its own source, not the merged spec's."""
+    c, _ = _drives(motor_part=lambda self: Nema(17, 40 * mm, **given))
+    assert _input(c, declared).provenance == "declared" and "MOONS" not in _input(c, declared).source
+    assert _input(c, datasheet).provenance == "datasheet" and "MOONS" in _input(c, datasheet).source
+
+
+def _screw_drive(accel):
+    from tests.mech.test_lead_screw import Stand
+
+    class Driven(Stand):
+        motor_accel = accel
+
+        def build(self):
+            super().build()
+            self.motor = Nema(17, 40 * mm).at(0 * mm, 0 * mm, -60 * mm)
+
+        def checks(self):
+            lead = mech.LeadScrewPair(self.screw, self.nut)
+            slide = mech.Slide(self.carriage, along="+z", range=(0 * mm, 60 * mm),
+                               carried=[self.nut, self.bearings], rides=[self.rods])
+            yield mech.drives(self.motor, slide, via=lead, accel=self.motor_accel, speed=10 * mm / s)
+
+    return next(c for c in build(Driven()).checks if c.name.startswith("drives"))
+
+
+def test_a_lead_screw_drive_takes_the_screws_efficiency_and_names_the_screw_in_its_advice():
+    """I3: η = tan λ / tan(λ + φ'), φ' = atan(μ / cos 15deg): a Tr8x2 on a 0.15 nut about 0.36, not a belt's 0.85."""
+    ok = _screw_drive(500 * mm / s ** 2)
+    eta, mu = _input(ok, "η"), _input(ok, "μ nut")
+    lam = math.atan(2 / (math.pi * 7))
+    phi = math.atan(0.15 / math.cos(math.radians(15)))
+    assert eta.value == pytest.approx(math.tan(lam) / math.tan(lam + phi)) and 0.3 < eta.value < 0.4
+    assert eta.provenance == "derived" and mu.value == pytest.approx(0.15) and mu.provenance == "typical"
+    assert ok.status == "pass" and "Tr8x2 lead screw" in ok.message and "belt" not in ok.message, ok.message
+    short = _screw_drive(20000 * mm / s ** 2)
+    assert short.status == "fail" and "a finer lead" in short.message and "a ball screw" in short.message, \
+        short.message
+    assert "pulley" not in short.message
+
+
+def test_drives_of_a_slide_via_its_belt():
+    class Via(Axis):
+        def checks(self):
+            slide = mech.Slide(self.gantry, along="+x", range=(0 * mm, 100 * mm))
+            yield mech.drives(self.motor, slide, via=self.belt, accel=self.accel, speed=self.speed,
+                              friction=self.friction)
+
+    c = next(x for x in build(Via()).checks if x.name.startswith("drives"))
+    assert c.status == "pass" and "x5.7" in c.message, c.message
+
+
+def test_drives_via_a_belt_with_no_pulley_names_the_fix():
+    """Review minor 12: a belt of idlers alone drives nothing: bad-check-args at the line, not a kernel failure."""
+
+    class Idled(Axis):
+        def build(self):
+            self.motor = Nema(17, 40 * mm).at(0 * mm, 0 * mm, -10 * mm, axis="-z")
+            self.first = Idler(20).at(0 * mm, 0 * mm, 5.75 * mm)
+            self.idler = Idler(20).at(300 * mm, 0 * mm, 5.75 * mm)
+            self.gantry = Gantry()
+            self.belt = mech.Belt([(self.first, "ccw"), (self.idler, "ccw")], ends=(self.gantry.clamp_a,
+                                                                                    self.gantry.clamp_b))
+
+        def checks(self):
+            slide = mech.Slide(self.gantry, along="+x", range=(0 * mm, 100 * mm))
+            yield mech.drives(self.motor, slide, via=self.belt, accel=self.accel, speed=self.speed)
+
+    [c] = [x for x in build(Idled()).checks if x.status == "fail"]
+    assert c.code == "bad-check-args" and "no pulley" in c.message, c.message
+
+
+@pytest.mark.parametrize("attrs, warns, words", [
+    ({"gantry_depth": 34 * mm, "closed_loop": True}, None, "(limit 30, Oriental)"),
+    ({"gantry_depth": 40 * mm}, "inertia-ratio", ": over it"),
+    ({"friction": None}, None, "a printed bushing's μ 0.25 (a placeholder)"),
+])
+def test_drives_closed_loop_over_the_limit_and_its_friction_by_the_bearings(attrs, warns, words):
+    c, _ = _drives(**attrs)
+    assert c.status == "pass" and c.warns == warns and words in c.message, c.message
+    if attrs.get("closed_loop"):
+        assert "closed-loop driver" not in c.message
+
+
+def test_sag_and_lifts_record_what_they_were_given():
+    """Review minors 7, 8: the rod's diameter, a default share's provenance, the lifts preload."""
+    r = next(x for x in build(Rail()).checks if x.name.startswith("sag"))
+    assert _input(r, "d").value == 8 * mm and _input(r, "d").provenance == "datasheet"
+    lone = build(type("One", (Rail,), {"checks": lambda self: [mech.sag(self.rod, 1 * kg, 400 * mm)]})())
+    share = _input(next(x for x in lone.checks if x.name.startswith("sag")), "share")
+    assert share.value == 1 and share.provenance == "typical"
+    lift = build(type("L", (Lift,), {"preload": 5 * N})())
+    c = next(x for x in lift.checks if x.name.startswith("lifts"))
+    assert _input(c, "preload").value == 5 * N and _input(c, "preload").provenance == "declared"

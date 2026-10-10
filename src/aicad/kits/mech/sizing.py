@@ -132,6 +132,9 @@ def drives(motor, load, *, accel, speed, safety=None, via=None, closed_loop=Fals
                        "via=mech.LeadScrewPair(...)", source)
         slide, pair = load, via
         pulley = next((w.part for w in via.wraps if w.spec.loaded), None) if isinstance(via, Belt) else None
+        if isinstance(via, Belt) and pulley is None:
+            raise _bad(f"drives via {via.path if via.owner is not None else 'a belt'}: the belt has no pulley among "
+                       f"its wraps, only idlers: the motor drives it by a Pulley(...) in its wrap list", source)
     else:
         raise _bad(f"drives load is a mech.Train (a belt or lead-screw link driving a Slide) or a mech.Slide with "
                    f"via=, got {value_text(load)}", source)

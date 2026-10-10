@@ -739,7 +739,9 @@ def cut_direction(feature: Feature, n, placement: Placement | None) -> str:
     Task 8: friction 23, 88)."""
     text = f"along {direction_name(_negated(n))}, against its plane's n ({direction_name(tuple(n))})"
     if _unplaced(placement) and getattr(placement, "axes", None) is None:  # G2b: an axis= turns the plane
-        text += "; the sketch has no .on(), so its plane is the part's origin (z=0, n +z)"
+        lift = 0.0 if placement is None else placement.lift
+        text += ("; the sketch has no .on(), so its plane is the part's origin (z=0, n +z)" if not lift else
+                 f"; the sketch has no .on(), so its plane is the part's origin plane raised to z={lift:g}mm (n +z)")
     return text
 
 

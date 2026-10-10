@@ -805,9 +805,10 @@ class HelicalSweep(Feature, SinglePlacement):
                              f"along the axis), got {value_text(profile)}", code="bad-feature-args", source=src)
         placed = profile.placement
         if placed is not None and (placed.ref is not None or placed.poses is not None or placed.targets is not None
-                                   or placed.lift or placed.turn or placed.point is not None):
+                                   or placed.lift or placed.turn or placed.point is not None
+                                   or placed.axes is not None):
             raise ModelError("a HelicalSweep profile may only move .at(u, v) within its half-plane, no turn, lift, "
-                             ".on() or pattern: place the HelicalSweep itself, HelicalSweep(...).on(face)",
+                             "axis=, .on() or pattern: place the HelicalSweep itself, HelicalSweep(...).on(face)",
                              code="bad-feature-args", source=src)
         self.pitch = positive(pitch, "HelicalSweep pitch", src)
         self.length = positive(length, "HelicalSweep length", src)

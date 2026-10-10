@@ -24,6 +24,7 @@ Patterns (spec §3.5) place one instance per pose or per target:
   `standoffs[i].top` from its count when recorded) or a list of refs: one
   instance on each, numbered in that order from 0."""
 import dataclasses
+import math
 from dataclasses import dataclass
 from typing import Self
 
@@ -98,13 +99,22 @@ AXIS_NAMES = {"+x": (1.0, 0.0, 0.0), "-x": (-1.0, 0.0, 0.0), "+y": (0.0, 1.0, 0.
 def axis_frame(axis, source: str | None = None) -> tuple[tuple, tuple, tuple]:
     """The part's own x, y and z laid along `axis` (G2b spec §5), in the owner's axes: z the axis (a name `"+x"` ...
     `"-z"`, or a direction (x, y, z)); x the first of +x, +y, +z not parallel to it, made square to it; y = z × x.
-    So "+z" is no change, "+y" puts the part's +y down (−z), "+x" its +x along +y."""
+    So "+z" is no change, "+y" puts the part's +y down (−z), "+x" its +x along +y. The x so chosen jumps near ±x:
+    a direction just off +x takes +x made square to it, which can lie anywhere around the axis (where "+x" itself
+    takes +y), so name an axis rather than computing one that may land near it. A NaN, infinite or (nearly) zero
+    direction is `bad-feature-args`."""
     if isinstance(axis, str) and axis in AXIS_NAMES:
         n = AXIS_NAMES[axis]
     elif (isinstance(axis, (tuple, list)) and len(axis) == 3
-          and all(isinstance(c, (int, float)) and not isinstance(c, bool) for c in axis) and any(c != 0 for c in axis)):
-        length = sum(c * c for c in axis) ** 0.5
-        n = tuple(c / length for c in axis)
+          and all(isinstance(c, (int, float)) and not isinstance(c, bool) for c in axis)):
+        big = max(abs(c) for c in axis)  # scaled first, so a large direction does not overflow when squared
+        if not all(math.isfinite(c) for c in axis) or big < 1e-12:
+            raise ModelError(f"axis direction {value_text(axis)} has no direction: give finite x, y and z, not all "
+                             'near zero, e.g. axis=(0, 1, 1), or name one, axis="+y"', code="bad-feature-args",
+                             source=source)
+        scaled = tuple(c / big for c in axis)
+        length = sum(c * c for c in scaled) ** 0.5
+        n = tuple(c / length for c in scaled)
     else:
         raise ModelError(f"axis is '+x', '-x', '+y', '-y', '+z', '-z' or a direction (x, y, z), got "
                          f"{value_text(axis)}", code="bad-feature-args", source=source)

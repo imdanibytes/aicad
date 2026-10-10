@@ -490,8 +490,11 @@ def frames_text() -> str:
         "Laying a part along an axis",
         '  .at(x, y, z, axis="+y") lays the part\'s own +z along +y ("+x" ... "-z", or a direction (x, y, z)); its +x '
         "goes to",
-        "  the first of +x, +y, +z that is not parallel to the axis; turn= turns it about the axis, right-handed, from "
-        "there",
+        "  the first of +x, +y, +z that is not parallel to the axis (for a direction, made square to it); turn= "
+        "turns it about the axis, right-handed, from there",
+        "  near ±x that choice jumps: a direction just off +x takes +x made square to it, which can lie anywhere "
+        'around the axis (where "+x" itself takes +y); name the axis, or check the part\'s +x, when a computed '
+        "direction may land near ±x",
         *_axis_rows(),
         *AXIS_EXAMPLE,
         "",

@@ -60,3 +60,37 @@ def test_wraps_too_close_are_refused():
 def test_one_wrap_is_refused():
     with pytest.raises(PathError, match="two pulleys or idlers at least"):
         solve([Circle2((0.0, 0.0), R, 1)], (Point2((50.0, R)), Point2((60.0, -R))))
+
+
+def test_spans_running_back_over_each_other_are_refused():
+    """Fix round 1: an open belt's ends swapped (the clamp at x 180 first) runs its two end spans back over each other
+    along the top run: collinear, overlapping 150 to 180, which the strict crossing test let through (length 670)."""
+    with pytest.raises(PathError, match="run back over each other.*swap the ends"):
+        solve([Circle2((0.0, 0.0), R, 1), Circle2((300.0, 0.0), R, 1)], (Point2((180.0, R)), Point2((150.0, R))))
+
+
+def test_collinear_spans_apart_are_not_refused():
+    path = solve([Circle2((0.0, 0.0), R, 1), Circle2((300.0, 0.0), R, 1)], (Point2((150.0, R)), Point2((180.0, R))))
+    assert path.length == pytest.approx(570 + 2 * math.pi * R)
+
+
+def test_a_span_through_a_wrap_it_does_not_meet_is_refused():
+    """Fix round 1: the top run from B back to A at y 6.37 passes straight through C (r 10 at the origin's line)."""
+    with pytest.raises(PathError, match=r"span 2 \(from wrap 2 to wrap 0\) passes 6.37mm from wrap 1's centre"):
+        solve([Circle2((0.0, 0.0), R, 1), Circle2((150.0, 0.0), 10.0, 1), Circle2((300.0, 0.0), R, 1)], None)
+
+
+def test_a_wrap_the_belt_never_touches_is_refused_by_name():
+    """Fix round 1: a back idler 0.5mm clear of the bottom run does not deflect it; it is not a crossed belt."""
+    back = 13 / 2 + 1.38 - 1.004
+    with pytest.raises(PathError, match=r"wrap 1 does not touch the belt: .* 0.5mm clear") as caught:
+        solve([Circle2((0.0, 0.0), R, 1), Circle2((150.0, -R - back - 0.5), back, -1), Circle2((300.0, 0.0), R, 1)],
+              None)
+    assert caught.value.wraps == (1,)
+
+
+def test_a_wrap_just_touching_the_run_is_not_refused():
+    back = 13 / 2 + 1.38 - 1.004
+    path = solve([Circle2((0.0, 0.0), R, 1), Circle2((150.0, -R - back), back, -1), Circle2((300.0, 0.0), R, 1)],
+                 None)
+    assert wrap_degrees(path)[1] == pytest.approx(0.0, abs=1e-6)

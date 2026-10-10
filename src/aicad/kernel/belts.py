@@ -92,7 +92,8 @@ class End:
 @dataclass(frozen=True)
 class Solved:
     """A belt solved: its `plane`, `path` (`Path2`), `circles` (one per wrap), `ends` (open) or (), `tooth_side`
-    (+1: the teeth on the belt's left, seen from the plane's normal), the `thickness`, `pitch_height` and `width`."""
+    (+1: the teeth on the belt's left, seen from the plane's normal: the side of the driving pulley's centre,
+    `solve_belt`), the `thickness`, `pitch_height` and `width`."""
 
     belt: object
     plane: Plane
@@ -135,15 +136,28 @@ class Solved:
         return [(self.plane.to3(s.start), self.plane.to3(s.end)) for s in self.path.spans]
 
 
-def wrap_frame(node: Built, wrap, moves: dict | None = None) -> tuple[tuple, tuple]:
+def wrap_frame(node: Built, wrap, moves: dict | None = None, source: str | None = None) -> tuple[tuple, tuple]:
     """`(origin, axis)` of a wrap's belt mid-plane: a pulley's or an idler's `belt` port; a bearing stack's
-    bearings' `centre` ports, averaged (the stack's middle)."""
+    bearings' `centre` ports, averaged (the stack's middle). A stack whose bearings are not on one axis (a centre more
+    than `PLANE_TOL` off the first's axis, or an axis more than `AXIS_TOL` off it) is `bad-belt` at `source`."""
     found = []
     ports = [wrap.part.belt] if wrap.spec.kind != "bearing" else [p.centre for p in wrap.parts]
     for port in ports:
         frame = port_frame(node, port)
         trsf = None if moves is None else moves.get(port.owner.name)
         found.append(_moved(frame.origin, frame.n, trsf))
+    (o0, a0), cos_tol = found[0], math.cos(math.radians(AXIS_TOL))
+    a0 = _unit(a0)
+    for (o, a), part in zip(found[1:], wrap.parts[1:]):
+        d = tuple(x - y for x, y in zip(o, o0))
+        along = _dot(d, a0)
+        off = math.sqrt(max(0.0, _dot(d, d) - along * along))
+        if off > PLANE_TOL or abs(_dot(_unit(a), a0)) < cos_tol:
+            raise BeltError(f"the bearing stack {wrap.spec.label} is not on one axis: {part.path} is {off:.3g}mm off "
+                            f"{wrap.part.path}'s axis, its own axis "
+                            f"{math.degrees(math.acos(min(1.0, abs(_dot(_unit(a), a0))))):.3g}deg off it: place the "
+                            f"stack's bearings on one shaft (at_each with the same x and y, only z apart), within "
+                            f"{PLANE_TOL:g}mm and {AXIS_TOL:g}deg", source=source)
     origin = tuple(sum(p[k] for p, _ in found) / len(found) for k in range(3))
     return origin, found[0][1]
 
@@ -157,19 +171,26 @@ def end_exits(node: Built, port, moves: dict | None = None) -> list[tuple[tuple,
     return [(point, u, ENGAGED_PLAIN)]
 
 
+NORMAL_TIE = 1e-6  # components of the axis within this of its largest count as tied: the lowest index decides
+
+
 def _normal(n) -> tuple:
     """The plane's normal: the first wrap's axis, turned so its largest component is positive (a belt is seen from
-    +z, or +x or +y when it stands up)."""
-    k = max(range(3), key=lambda i: abs(n[i]))
+    +z, or +x or +y when it stands up). Components within `NORMAL_TIE` of the largest tie, and the first of them (x,
+    then y, then z) decides, so a plane at 45deg does not flip its normal, and every sense, on float noise."""
+    big = max(abs(c) for c in n)
+    k = next(i for i in range(3) if abs(n[i]) >= big - NORMAL_TIE)
     return tuple(-c for c in n) if n[k] < 0 else tuple(n)
 
 
 def solve_belt(node: Built, belt, moves: dict | None = None) -> Solved:
     """`belt` (a direct child of `node`'s part) solved from its wraps' and ends' frames in `node`, each owner moved
-    by `moves` (a sweep step's world transforms by unit name; None: as placed). `bad-belt` at the belt's line for a
-    wrap off the plane, a toothed wrap on the belt's back, an end off the plane, or a path that cannot be solved."""
+    by `moves` (a sweep step's world transforms by unit name; None: as placed). The belt's teeth face the driving
+    (loaded) `Pulley`: the side its sense puts its centre on; with no pulley among the wraps (a belt round toothed
+    idlers alone), the first toothed wrap's. `bad-belt` at the belt's line for a wrap off the plane, a bearing stack
+    off one axis, a toothed wrap on the belt's back, an end off the plane, or a path that cannot be solved."""
     spec, src = belt.spec, belt.source
-    frames = [wrap_frame(node, w, moves) for w in belt.wraps]
+    frames = [wrap_frame(node, w, moves, src) for w in belt.wraps]
     origin0, axis0 = frames[0]
     n = _normal(_unit(axis0))
     plane_x = (1.0, 0.0, 0.0) if abs(n[0]) < 0.9 else (0.0, 1.0, 0.0)
@@ -183,7 +204,8 @@ def solve_belt(node: Built, belt, moves: dict | None = None) -> Solved:
                             f"{math.degrees(math.acos(min(1.0, abs(_dot(_unit(a), n))))):.3g}deg off): every wrap's "
                             f"belt port on one plane, its axis square to it, within {PLANE_TOL:g}mm and {AXIS_TOL:g}deg "
                             f"(a belt that changes height is not modelled)", source=src)
-    tooth_side = next(w.sense for w in belt.wraps if w.spec.teeth)
+    driver = next((w for w in belt.wraps if w.spec.loaded), None) or next(w for w in belt.wraps if w.spec.teeth)
+    tooth_side = driver.sense
     ph, t = spec.pitch_height.value, spec.thickness.value
     circles = []
     for (o, _), w in zip(frames, belt.wraps):
@@ -208,7 +230,8 @@ def solve_belt(node: Built, belt, moves: dict | None = None) -> Solved:
     try:
         path = solve(circles, None if belt.closed else tuple(Point2(e.point, e.direction) for e in ends))
     except PathError as err:
-        raise BeltError(f"{belt.path} cannot be solved: {err}", source=src) from None
+        named = "".join(f"; wrap {i} is {belt.wraps[i].spec.label}" for i in err.wraps)
+        raise BeltError(f"{belt.path} cannot be solved: {err}{named}", source=src) from None
     return Solved(belt, plane, path, tuple(circles), ends, tooth_side, t, ph, spec.width.value)
 
 
@@ -238,7 +261,9 @@ def band_shape(solved: Solved):
     the teeth) to the back, swept along the path (its spans and arcs; one under `PIECE_TOL` left out, `_spine`).
     `bad-belt`, naming the belt, when OpenCascade cannot sweep it."""
     plane, belt = solved.plane, solved.belt
-    failed = BeltError(f"OpenCascade could not sweep {belt.path}'s band along its path", source=belt.source)
+    failed = BeltError(f"OpenCascade could not sweep {belt.path}'s band along its path: move its wraps and clamps "
+                       f"apart (a span much shorter than the band's {solved.thickness:g}mm thickness beside a wrap can "
+                       f"fold it), and report the layout if it still fails", source=belt.source)
     spine = _spine(solved.path)
     if not spine:
         raise failed
@@ -279,4 +304,9 @@ def band_step(built: Built, belt) -> None:
     """Give `belt` (a child of `built`'s part) its band, solved from the placed frames (G2b spec §2)."""
     solved = solve_belt(built, belt)
     old = built.children[belt.name]
+    # The band keeps the empty belt part's cache key, and every Belt has the same (no) params, so all belts share one
+    # key. Safe now: the cache stores a part's body in `_cached_body`, before this step, so only the empty body is
+    # stored under it; assembly cuts read child keys inside the placement loop, before any band exists; the verdict
+    # key is the root's, which covers the assembly's source. A cache that keys a band by this key alone would mix up
+    # two belts' bands: Task 6's sweep memoises re-solved bands by (belt name, step key), never by this key.
     built.children[belt.name] = band_built(belt, band_shape(solved), key=old.key)

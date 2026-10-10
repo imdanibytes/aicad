@@ -161,3 +161,153 @@ def test_a_back_idler_that_barely_touches_the_run_still_sweeps_the_band(press):
     belt = SimpleNamespace(path="probe.belt", source=None)
     band = band_shape(Solved(belt, plane, path, (), (), 1, 1.38, 1.004, 6.0))
     assert is_valid(band) and len(solids_of(band)) == 1
+
+
+# --- fix round 1 -----------------------------------------------------------------------------------------------------
+
+def _errors(assembly):
+    return [d for d in build(assembly).diagnostics if d.level == "error"]
+
+
+def test_swapped_ends_are_bad_belt_not_a_longer_belt():
+    """Fix round 1: ends=(clamp_b, clamp_a) solved to 670mm, its band doubling back through the carriage."""
+    class Ends(Assembly):
+        def build(self):
+            self.pulley = Pulley(20)
+            self.idler = Idler(20).at(300 * mm, 0 * mm, Axis.idler_z)
+            self.carriage = Carriage()
+            self.belt = mech.Belt([(self.pulley, "ccw"), (self.idler, "ccw")],
+                                  ends=(self.carriage.clamp_b, self.carriage.clamp_a))
+
+    errors = _errors(Ends())
+    assert errors and errors[0].code == "bad-belt" and "run back over each other" in errors[0].message
+    assert "swap the ends" in errors[0].message and "test_belt" in errors[0].source
+
+
+def test_a_span_through_a_wrap_is_bad_belt():
+    class Through(Assembly):
+        def build(self):
+            self.a = Pulley(20)
+            self.idler = Idler(None).at(150 * mm, 0 * mm, 5.75 * mm)
+            self.b = Pulley(20).at(300 * mm, 0 * mm, 0 * mm)
+            self.belt = mech.Belt([(self.a, "ccw"), (self.idler, "ccw"), (self.b, "ccw")], closed=True)
+
+    errors = _errors(Through())
+    assert errors and errors[0].code == "bad-belt" and "inside its pitch circle" in errors[0].message
+    assert "wrap 1 is through.idler" in errors[0].message
+
+
+def test_crossing_spans_through_a_build_are_bad_belt():
+    """A figure-eight round a pulley and a smooth idler on the belt's back: the spans cross."""
+    class Eight(Assembly):
+        def build(self):
+            self.a = Pulley(20)
+            self.idler = Idler(None).at(100 * mm, 0 * mm, 5.75 * mm)
+            self.belt = mech.Belt([(self.a, "ccw"), (self.idler, "cw")], closed=True)
+
+    errors = _errors(Eight())
+    assert errors and errors[0].code == "bad-belt" and "cross" in errors[0].message
+
+
+def test_a_clamp_off_the_plane_is_bad_belt():
+    class Raised(Part):
+        process = "fdm"
+
+        def build(self):
+            self.block = Box(40 * mm, 20 * mm, 8 * mm).at(150 * mm, R * mm + 12 * mm, PLANE - 4 * mm)
+            self.a = Datum.frame(at=(135 * mm, R * mm, PLANE + 1 * mm), normal="+z", turn=180 * deg)
+            self.b = Datum.frame(at=(165 * mm, R * mm, PLANE), normal="+z")
+            self.port("clamp_a", self.a)
+            self.port("clamp_b", self.b)
+
+    class Off(Axis):
+        def build(self):
+            self.pulley = Pulley(20)
+            self.idler = Idler(20).at(300 * mm, 0 * mm, self.idler_z)
+            self.carriage = Raised()
+            self.belt = mech.Belt([(self.pulley, "ccw"), (self.idler, "ccw")],
+                                  ends=(self.carriage.clamp_a, self.carriage.clamp_b))
+
+    errors = _errors(Off())
+    assert errors and errors[0].code == "bad-belt" and "clamp off.carriage.clamp_a is 1mm off the belt's plane" \
+        in errors[0].message, [d.message for d in errors]
+
+
+def test_a_wrap_tilted_past_a_quarter_degree_is_bad_belt():
+    a = math.radians(1.0)
+
+    class Tilted(Axis):
+        def build(self):
+            self.pulley = Pulley(20)
+            self.idler = Idler(20).at(300 * mm, 0 * mm, self.idler_z, axis=(0.0, math.sin(a), math.cos(a)))
+            self.carriage = Carriage()
+            self.belt = mech.Belt([(self.pulley, "ccw"), (self.idler, "ccw")],
+                                  ends=(self.carriage.clamp_a, self.carriage.clamp_b))
+
+    errors = _errors(Tilted())
+    assert errors and errors[0].code == "bad-belt" and "its axis 1deg off" in errors[0].message, \
+        [d.message for d in errors]
+
+
+def test_a_belt_in_a_part_is_bad_belt():
+    class Holder(Part):
+        process = "fdm"
+
+        def build(self):
+            self.plate = Box(10 * mm, 10 * mm, 2 * mm)
+            self.a = Pulley(20)
+            self.b = Pulley(20).at(100 * mm, 0 * mm, 0 * mm)
+            self.belt = mech.Belt([(self.a, "ccw"), (self.b, "ccw")], closed=True)
+
+    errors = _errors(Holder())
+    assert errors and errors[0].code == "bad-belt" and "belongs in an Assembly's build()" in errors[0].message
+
+
+def test_the_tooth_side_is_the_driving_pulleys():
+    """A toothed idler first in the list, wrapped on the back: the idler is named, not the pulley (fix round 1)."""
+    class Back(Assembly):
+        def build(self):
+            self.idler = Idler(20).at(50 * mm, R * mm + 7.0 * mm, 5.75 * mm)
+            self.a = Pulley(20)
+            self.b = Pulley(20).at(100 * mm, 0 * mm, 0 * mm)
+            self.belt = mech.Belt([(self.idler, "cw"), (self.a, "ccw"), (self.b, "ccw")], closed=True)
+
+    errors = _errors(Back())
+    assert errors and errors[0].code == "bad-belt" and errors[0].message.startswith(
+        "back.idler (20T idler) is toothed but runs on the belt's back"), [d.message for d in errors]
+
+
+def test_a_bearing_stack_off_one_axis_is_bad_belt():
+    class Staggered(Assembly):
+        def build(self):
+            self.pulley = Pulley(20)
+            self.idler = Idler(20).at(300 * mm, 0 * mm, 5.75 * mm)
+            down = -R * mm - 4.876 * mm
+            self.b1 = BallBearing("F695").at(150 * mm, down, 6 * mm)
+            self.b2 = BallBearing("F695").at(151 * mm, down, 10 * mm)
+            self.carriage = Carriage()
+            self.belt = mech.Belt([(self.pulley, "ccw"), (mech.Idler([self.b1, self.b2]), "cw"),
+                                   (self.idler, "ccw")], ends=(self.carriage.clamp_a, self.carriage.clamp_b))
+
+    errors = _errors(Staggered())
+    assert errors and errors[0].code == "bad-belt" and "not on one axis" in errors[0].message, \
+        [d.message for d in errors]
+
+
+def test_the_plane_normal_does_not_flip_at_45_degrees():
+    from aicad.kernel.belts import _normal
+
+    a, b = _normal((0.70710679, -0.70710677, 0.0)), _normal((0.70710677, -0.70710679, 0.0))
+    assert a[0] > 0 and b[0] > 0
+
+
+def test_a_band_that_cannot_be_swept_names_a_fix():
+    from types import SimpleNamespace
+
+    from aicad.kernel.belts import Plane, Solved
+    from aicad.kits.mech.belt_path import Path2
+
+    plane = Plane((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+    with pytest.raises(BeltError, match="move its wraps and clamps apart"):
+        band_shape(Solved(SimpleNamespace(path="x.belt", source=None), plane, Path2((), (), True), (), (), 1, 1.38,
+                          1.004, 6.0))

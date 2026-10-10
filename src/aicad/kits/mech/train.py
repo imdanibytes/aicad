@@ -196,7 +196,7 @@ class Train:
         if not isinstance(rides, (list, tuple)):
             raise GearError(f"Train rides takes a list of child parts (rides=[self.rods]), got {value_text(rides)}",
                             source=source)
-        self._along = {slide.part: slide.vector for slide in slid}  # a slide's member moves along its direction
+        self._slides = {slide.part: slide for slide in slid}  # a slide's member moves along its direction
         items = []
         for item in carried:
             if (not isinstance(item, tuple) or len(item) != 2 or not isinstance(item[0], (Part, PartPattern))
@@ -253,7 +253,12 @@ class Train:
     def along(self, member) -> tuple | None:
         """A lift member's direction (a unit vector in the assembly's axes) when its link's b is a `Slide`, else
         None (a nut lifts along its screw's own z)."""
-        return self._along.get(member)
+        slide = self._slides.get(member)
+        return None if slide is None else slide.vector
+
+    def slide(self, member):
+        """The `Slide` a lift member was given as (its link's b), else None: its range bounds `turns`' stroke."""
+        return self._slides.get(member)
 
     @property
     def period(self) -> Quantity:
@@ -305,14 +310,16 @@ class Train:
         source = caller_source()
         kind, f = self._factor(member, source)
         value = require(position, "angle" if kind == "turn" else "length", "Train.input_at position", source).value
-        start = self._position(self.poses(0 * deg)[member], kind)
+        start = self._position(self.poses(0 * deg)[member], kind, self.along(member))
         return (((value - start) / f) if kind == "turn" else math.degrees((value - start) / f)) * deg
 
     @staticmethod
-    def _position(pose: Pose, kind: str) -> float:
+    def _position(pose: Pose, kind: str, along=None) -> float:
         if kind == "turn":
             return pose.turn.value
-        if kind == "lift":  # a nut's change along its screw's axis
+        if kind == "lift":  # a nut's change along its screw's axis, a slide's along its direction
+            if along is not None:
+                return sum(c * a for c, a in zip((pose.u.value, pose.v.value, pose.n.value), along))
             return pose.n.value
         t = math.radians(pose.turn.value)
         return pose.u.value * math.cos(t) + pose.v.value * math.sin(t)
@@ -321,8 +328,9 @@ class Train:
         """Every member's Pose at the input's turn `input_angle`: the input `Pose(0, 0, 0, input_angle)` (a worm's
         turn, for `.on(pair.worm_frame(), turn=...)`); each link's b where its pair puts it for a's turn (a gear
         or rack `pose_b(a's turn, at)` from a's position; a worm's wheel `pose_wheel(worm's turn, at)`, at the
-        pair's layout origin); a same-shaft member at its partner's (u, v), n further along, the same turn. A
-        turn is whole, never reduced mod 360deg: a rack's place reads its pinion's whole turn.
+        pair's layout origin); a lead screw's nut its screw's pose lifted along z by its lift (a `Slide` member
+        along the slide's direction, D1); a same-shaft member at its partner's (u, v), n further along, the same
+        turn. A turn is whole, never reduced mod 360deg: a rack's place reads its pinion's whole turn.
 
         The layout assumes the input at the assembly's origin, its axis along z (a worm: on its pair's
         `worm_frame()`). A worm reached through a shaft has no Pose here (its axis lies across its partner's):
@@ -342,8 +350,11 @@ class Train:
                     if isinstance(link.pair, WormPair):  # pose_wheel's turn at the worm's 0, then followed whole
                         p0 = link.pair.pose_wheel(0 * deg, at=link.at, n=pa.n)
                         out[link.b] = Pose(p0.u, p0.v, p0.n, (p0.turn.value + factor * pa.turn.value) * deg)
-                    elif isinstance(link.pair, LeadScrewPair):  # a change along the axis from where the nut is
-                        out[link.b] = Pose(pa.u, pa.v, pa.n + (factor * math.radians(pa.turn.value)) * mm, 0 * deg)
+                    elif isinstance(link.pair, LeadScrewPair):  # a change along the axis (a slide's direction)
+                        lift = factor * math.radians(pa.turn.value)
+                        du, dv, dn = self.along(link.b) or (0.0, 0.0, 1.0)
+                        out[link.b] = Pose(pa.u + lift * du * mm, pa.v + lift * dv * mm, pa.n + lift * dn * mm,
+                                           0 * deg)
                     elif link.pair.rack:  # pose_b is exact at any turn of the pinion
                         pb = link.pair.pose_b(angle_a=pa.turn, at=link.at)
                         out[link.b] = Pose(pa.u + pb.u, pa.v + pb.v, pa.n + pb.n, pb.turn)

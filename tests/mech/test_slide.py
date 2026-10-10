@@ -83,3 +83,52 @@ def test_a_slide_in_a_turned_assembly_moves_in_its_own_axes(stage, status):
     assert check.status == status, check.message
     if status == "fail":
         assert "stage.stop" in check.message and "carriage at" in check.message, check.message
+
+
+def test_slide_positions_outside_the_range_are_refused():
+    """Fix round 1 (review Minor 3): Slide.to and turns(self, slide, over=) keep to the range, as at= does."""
+    from aicad.core.graph import ModelError
+    from aicad.kits.mech import GearError
+
+    s = Glide().record()
+    with pytest.raises(GearError) as exc:
+        s.slide().to(80 * mm)
+    assert "80mm lies outside its range 0 to 60mm" in exc.value.message, exc.value.message
+    with pytest.raises(ModelError) as exc:
+        mech.turns(s, s.slide(), over=80 * mm)
+    assert "outside its range 0 to 60mm" in exc.value.message, exc.value.message
+
+
+class Pushed(Glide):
+    """The carriage on a slide driven by the lead screw, over=None: the slide's remaining range."""
+
+    def checks(self):
+        lead = mech.LeadScrewPair(self.screw, self.nut)
+        yield mech.turns(self, mech.Train([(lead, self.screw, self.slide())]), over=self.push)
+
+    push = None
+
+
+def test_a_lead_screw_slide_sweeps_its_range_and_refuses_to_leave_it():
+    """Fix round 1 (review Minor 2): a Slide as a lead link's b: over defaults to the rest of its range, and an
+    over past its range is refused, naming it."""
+    [check] = build(Pushed()).checks
+    assert check.status == "pass" and "(carriage +60mm)" in check.message, check.message
+    from aicad.core.graph import ModelError
+
+    s = Pushed().record()
+    train = mech.Train([(mech.LeadScrewPair(s.screw, s.nut), s.screw, s.slide())])
+    with pytest.raises(ModelError) as exc:
+        mech.turns(s, train, over=80 * mm)
+    assert "outside its range 0 to 60mm" in exc.value.message, exc.value.message
+
+
+def test_the_train_poses_a_slide_member_along_the_slide():
+    """Fix round 1 (review Minor 2): poses moves a Slide member along the slide's direction, not the screw's."""
+    s = Glide().record()
+    slide = mech.Slide(s.carriage, along="+x", range=(0 * mm, 60 * mm))
+    train = mech.Train([(mech.LeadScrewPair(s.screw, s.nut), s.screw, slide)])
+    a = train.input_for(s.carriage, 10 * mm)
+    pose = train.poses(a)[s.carriage]
+    assert (pose.u.value, pose.v.value, pose.n.value) == pytest.approx((10, 0, 0))
+    assert train.input_at(s.carriage, 10 * mm).value == pytest.approx(a.value)

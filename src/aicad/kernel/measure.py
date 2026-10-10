@@ -1426,49 +1426,80 @@ def _turns(motion) -> bool:
     return abs(motion[0]) > 1e-12
 
 
-def _refine(node: Built, decl: RigidSweep, ux: _Unit, uy: _Unit, x: Built, y: Built, values: list, axis,
-            both: bool = False) -> tuple[int, Sample] | None:
-    """A continuous sweep's pair between its steps (D1): where two neighbours' distances (or their boxes' gaps,
-    lower bounds) sum to no more than the stroke moved between them, the pair may meet there; bisect by
-    `decl.between` until it is proved apart or touches, down to `REFINE` of stroke. The first touch and the step
-    before it, else None.
-    Both units are moved by their own world transforms at each t (`_step_moves`), as a step's are, so a unit's
-    motion is never compared in another's frame; `both` (each unit moves) doubles the bound, the most their
-    relative motion can be. A touch that the sweep's `slack` parts is not one (the solids' own error)."""
+def _probe(node: Built, decl: RigidSweep, ux: _Unit, uy: _Unit, x: Built, y: Built, axis):
+    """A continuous sweep's pair at any t in [0, 1] (D1): `t -> (distance, Sample or None)`, the sample when they
+    touch (a touch the sweep's `slack` parts is none: the solids' own error). Both units are moved by their own
+    world transforms at t (`_step_moves`), as a step's are, so a unit's motion is never compared in another's
+    frame (D1 Task 6's frame bug)."""
     clear = decl.clear.value
-    scale = decl.stroke * (2.0 if both else 1.0)
 
-    def distance(t: float):
+    def at(t: float):
         label, motions = decl.between(t)
         moves = _step_moves(node, decl, motions)
         tx, ty = moves.get(x.part.name), moves.get(y.part.name)
         held: list = []
         value, pairs = ux.distance(uy, tx, ty, axis, held)
-        return label, (0.0 if value <= _EPS else value), pairs, tx, ty, held
+        value = 0.0 if value <= _EPS else value
+        if value > clear or _parted_by_slack(ux, uy, tx, ty, decl.slack.value, clear, axis, None):
+            return value, None
+        recheck = functools.partial(_second_reading, ux, uy, tx, ty, clear) if held else None
+        return value, Sample(label, x.part.path, y.part.path, value, _midpoint(pairs), recheck=recheck)
 
-    def walk(t0: float, d0: float, t1: float, d1: float) -> Sample | None:
-        moved = (t1 - t0) * scale
-        if d0 + d1 > moved + 2 * clear or (t1 - t0) * decl.stroke <= REFINE:
+    return at
+
+
+def _first_touch(decl: RigidSweep, probe, t0: float, t1: float, sample: Sample | None) -> Sample | None:
+    """Bisect from `t0` (apart) to `t1` (touching, `sample` or None for a step's own) down to `REFINE` of stroke:
+    the touch nearest `t0`, so a failure names where the parts first meet (D1 fix round 1), else `sample`."""
+    while (t1 - t0) * decl.stroke > REFINE:
+        tm = (t0 + t1) / 2
+        hit = probe(tm)[1]
+        if hit is None:
+            t0 = tm
+        else:
+            t1, sample = tm, hit
+    return sample
+
+
+def _refine(decl: RigidSweep, probe, values: list, touching: list, translates: bool,
+            both: bool = False) -> tuple[int, Sample] | None:
+    """A continuous sweep's pair between its steps (D1): its first touch along the stroke, found after step k,
+    as `(k, sample)`, else None. Between two steps it is apart at, where their distances (or their boxes' gaps,
+    lower bounds) sum to no more than the stroke moved between them, it may meet there: bisect (`translates`
+    only: the 1-Lipschitz bound of a translation; `both`, each unit moving, doubles it) until proved apart or
+    touching, down to `REFINE` of stroke. Before a step it touches at, bisect from the step before
+    (`_first_touch`). A touch found is moved back to where the parts first meet."""
+    clear = decl.clear.value
+    scale = decl.stroke * (2.0 if both else 1.0)
+
+    def walk(t0: float, d0: float, t1: float, d1: float):
+        if d0 + d1 > (t1 - t0) * scale + 2 * clear or (t1 - t0) * decl.stroke <= REFINE:
             return None
         tm = (t0 + t1) / 2
-        label, dm, pairs, tx, ty, held = distance(tm)
+        dm, hit = probe(tm)
+        if hit is not None:
+            return t0, tm, hit
         if dm <= clear:
-            if _parted_by_slack(ux, uy, tx, ty, decl.slack.value, clear, axis, None):
-                return None
-            recheck = functools.partial(_second_reading, ux, uy, tx, ty, clear) if held else None
-            return Sample(label, x.part.path, y.part.path, dm, _midpoint(pairs), recheck=recheck)
+            return None  # a touch the slack parts: not a clash, and no bound through it
         return walk(t0, d0, tm, dm) or walk(tm, dm, t1, d1)
 
     for k in range(len(decl.ts) - 1):
-        if values[k] <= clear or values[k + 1] <= clear:
-            continue  # a step that touches is reported as itself
-        hit = walk(decl.ts[k], values[k], decl.ts[k + 1], values[k + 1])
-        if hit is not None:
-            return k, hit
+        if touching[k]:
+            return None  # the step reports itself (a touch before it was looked for at the interval before)
+        if values[k] <= clear:
+            continue  # touching within the slack: not a clash
+        if touching[k + 1]:
+            first = _first_touch(decl, probe, decl.ts[k], decl.ts[k + 1], None)
+            return None if first is None else (k, first)
+        if translates and values[k + 1] > clear:
+            found = walk(decl.ts[k], values[k], decl.ts[k + 1], values[k + 1])
+            if found is not None:
+                return k, _first_touch(decl, probe, *found)
     return None
 
 
-def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *, prune: bool = False) -> list[Sample]:
+def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *, prune: bool = False,
+                  between: list | None = None) -> list[Sample]:
     """Every pair's smallest distance at every step of `decl`, step by
     step: the evaluated solids moved rigidly (`TopoDS_Shape.Moved`), never
     rebuilt, each distance between only the faces near the other unit
@@ -1481,12 +1512,14 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
     `skipped`.
 
     A continuous sweep (D1: `decl.between`, a stroke) also refines each pair
-    whose units only translate between its steps (`_refine`), its first
-    touch there put after the step before it, so the samples run in stroke
-    order; with `prune`, such a pair is left unrefined only when every
-    step's box gap is past `SWEEP_MARGIN` and every two neighbouring gaps sum
-    past the stroke moved between them (+ 2·`SWEEP_MARGIN`); one refined is
-    still in `skipped` when no step measured it."""
+    with no `engaged` bound (`_refine`): between its steps when its units
+    only translate, and back from a step it touches at to where it first
+    touches; that touch is put after the step before it, so the samples run
+    in stroke order. With `prune`, a translating pair is left unrefined only
+    when every step's box gap is past `SWEEP_MARGIN` and every two
+    neighbouring gaps sum past the stroke moved between them (+
+    2·`SWEEP_MARGIN`); a pair refined that no step measured has its paths in
+    `between` (when given), not `skipped`."""
     if not decl.steps or not decl.pairs:
         raise ModelError(f"{decl.label} has no {'steps' if not decl.steps else 'pairs'} to sweep: a check that "
                          f"measures nothing proves nothing", path=node.part.path, code="bad-check-args",
@@ -1501,6 +1534,7 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
                if _turns(motion)}
     moving = {getattr(unit, "name", None) for _, motions in decl.steps for unit, _ in motions}
     values: dict = {}  # (id(x), id(y)) -> each step's distance, or its boxes' gap where it was not measured
+    touching: dict = {}  # (id(x), id(y)) -> each step: a touch the slack does not part (a clash)
     whole = set()  # pairs proved apart throughout by their boxes alone
     gaps = {}  # (id(x), id(y)) -> each step's distance between the pair's moved boxes (a pair with no bound)
     for i, (a, b) in enumerate(groups):
@@ -1513,14 +1547,16 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
             gaps[(id(x), id(y))] = gap
             if min(gap) <= SWEEP_MARGIN:
                 continue
-            if skipped is not None:  # never measured at a step (a continuous sweep may still refine it)
-                skipped.append((x.part.path, y.part.path))
             if continuous and _refines(x, y, turning):
                 scale = decl.stroke * (2.0 if x.part.name in moving and y.part.name in moving else 1.0)
                 if any(gap[k] + gap[k + 1] <= (decl.ts[k + 1] - decl.ts[k]) * scale + 2 * SWEEP_MARGIN
                        for k in range(len(gap) - 1)):
-                    continue  # it may meet between two steps: refined below
+                    if between is not None:  # never measured at a step: it may meet between two, refined below
+                        between.append((x.part.path, y.part.path))
+                    continue
             whole.add((id(x), id(y)))
+            if skipped is not None:
+                skipped.append((x.part.path, y.part.path))
     for k, (label, moves) in enumerate(steps):
         for i, (a, b) in enumerate(groups):
             along = decl.slack_along[i] if i < len(decl.slack_along) else None
@@ -1543,17 +1579,23 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
                 recheck = (functools.partial(_second_reading, ux, uy, tx, ty, decl.clear.value)
                            if held and value <= decl.clear.value and not slack else None)
                 values.setdefault((id(x), id(y)), [0.0] * len(steps))[k] = value
+                touching.setdefault((id(x), id(y)), [False] * len(steps))[k] = (
+                    value <= decl.clear.value and not slack)
                 per_step[k].append(Sample(label, x.part.path, y.part.path, value, _midpoint(pairs), slack, limit,
                                           recheck))
     later: dict[int, list[Sample]] = {}  # step k -> the touches found between it and step k + 1
     if continuous:
-        for a, b in groups:
+        for i, (a, b) in enumerate(groups):
+            if i < len(decl.engaged) and decl.engaged[i] is not None:
+                continue  # a meshing pair keeps its sampled steps (G2a)
             for x, y in _pairs(a, b):
                 key = (id(x), id(y))
-                if key in whole or key not in values or not _refines(x, y, turning):
+                if key in whole or key not in values:
                     continue
+                probe = _probe(node, decl, _unit(units, x), _unit(units, y), x, y, axis)
                 both = x.part.name in moving and y.part.name in moving
-                found = _refine(node, decl, _unit(units, x), _unit(units, y), x, y, values[key], axis, both)
+                found = _refine(decl, probe, values[key], touching.get(key, [False] * len(steps)),
+                                _refines(x, y, turning), both)
                 if found is not None:
                     later.setdefault(found[0], []).append(found[1])
     return [s for k in range(len(steps)) for s in (*per_step[k], *later.get(k, ()))]
@@ -1618,7 +1660,8 @@ def _rigid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
     farther apart than it (`apart_code`); else a pass at the closest pair
     of all."""
     skipped: list = []
-    samples = sweep_samples(node, decl, skipped, prune=True)
+    between: list = []  # a stroke's pairs measured only between its steps (D1)
+    samples = sweep_samples(node, decl, skipped, prune=True, between=between)
     expected = f"> {decl.clear} at every step"
     if decl.slack.value > 0:
         expected += f", or touching within a {decl.slack} shift"
@@ -1652,16 +1695,19 @@ def _rigid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
         return _result(node, decl, FAIL, f"at {bad.label}, {bad.a} and {bad.b} touch or overlap: {decl.fix}{said}",
                        bad.distance * mm, expected, code=decl.code or None, location=bad.location)
     span = f"{len(decl.steps)} steps, {decl.steps[0][0]} to {decl.steps[-1][0]}"
-    between = ("; between the steps the bisection proves them apart" if decl.between is not None
-               and decl.stroke > 0 else "")
-    if not samples:  # every pair skipped: farther apart than the margin throughout
-        return _result(node, decl, PASS, f"clear at {span}: all {len(skipped)} pairs stay more than "
-                       f"{SWEEP_MARGIN:g}mm apart at every step (their moved boxes), so none was measured there"
-                       f"{between}", None, expected)
+    bisected = f"{len(between)} measured only between the steps (bisected, proved apart)" if between else ""
+    if not samples and decl.between is None:  # every pair skipped: farther apart than the margin throughout
+        return _result(node, decl, PASS, f"clear at {len(decl.steps)} steps: all {len(skipped)} pairs stay more than "
+                       f"{SWEEP_MARGIN:g}mm apart (their moved boxes), so none was measured", None, expected)
+    if not samples:  # a stroke: no pair within the margin at a step (D1), its ends named
+        tail = f"; {len(skipped)} skipped, {bisected}" if between else ", so none was measured"
+        return _result(node, decl, PASS, f"clear at {span}: all {len(skipped) + len(between)} pairs stay more than "
+                       f"{SWEEP_MARGIN:g}mm apart at every step (their moved boxes){tail}", None, expected)
     near = min(samples, key=lambda s: disputed[id(s)][1] if id(s) in disputed else s.distance)
     near_d = disputed[id(near)][1] if id(near) in disputed else near.distance
-    far = (f"; {len(skipped)} of {len({(s.a, s.b) for s in samples}) + len(skipped)} pairs skipped, their moved "
-           f"boxes more than {SWEEP_MARGIN:g}mm apart at every step" if skipped else "")
+    total = len({(s.a, s.b) for s in samples} - set(between)) + len(skipped) + len(between)
+    far = (f"; {len(skipped)} of {total} pairs skipped, their moved boxes more than {SWEEP_MARGIN:g}mm apart at "
+           f"every step" if skipped else "") + (f"; {bisected}" if between else "")
     touching = sum(s.slack for s in samples)
     if touching:
         message = (f"touching within the {decl.slack} slack at {span}: {touching} of {len(samples)} pair samples "

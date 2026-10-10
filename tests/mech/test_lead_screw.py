@@ -8,6 +8,7 @@ import pytest
 from aicad import Assembly, Box, Datum, Holes, Part, Pose, build, deg, hole, joint, mm, xyz
 from aicad.kits import mech
 from aicad.parts import LM8UU, FlangeNut, LeadScrew, LinearBearing, Rod, lead_screw
+from aicad.core.graph import ModelError
 from aicad.parts.data import FlangeNutSpec
 
 ROD_X = 25 * mm
@@ -54,6 +55,7 @@ class Stand(Assembly):
 
     flip = False
     tab = False
+    near = False
 
     def build(self):
         self.base = Base()
@@ -66,6 +68,8 @@ class Stand(Assembly):
         joint(self.carriage.nut_top if self.flip else self.carriage.nut, self.nut.flange)
         if self.tab:
             self.stop = Tab().at(30 * mm, -8 * mm, 46 * mm)
+        if self.near:  # 2mm beside the carriage's path (x 37..43): its boxes never within 1mm, but close enough
+            self.beside = Tab().at(40 * mm, -8 * mm, 46 * mm)
 
     def train(self):
         lead = mech.LeadScrewPair(self.screw, self.nut)
@@ -96,6 +100,22 @@ def test_a_stroke_too_long_fails_naming_the_position():
     check = stroke(over=100 * mm)
     assert check.status == "fail" and check.code is None, check.message
     assert "carriage" in check.message and "top" in check.message and "(nut +" in check.message, check.message
+    # fix round 1 (review Minor 1): the first contact, bisected from the last clear step to 0.1mm, not the 80mm step
+    assert "(nut +76" in check.message, check.message
+
+
+def test_the_first_contact_is_named_not_the_first_touching_step():
+    """The tab meets the carriage's top at 2mm: the 6mm step touches, the position named is the first contact."""
+    check = stroke(tab=True)
+    assert check.status == "fail" and "(nut +2" in check.message, check.message
+
+
+def test_a_part_beside_the_stroke_is_measured_between_the_steps():
+    """Fix round 1 (review Minor 6): a pair whose boxes are never within 1mm at a step but close enough to meet
+    between two is bisected and proved apart, and the pass says so rather than counting it skipped."""
+    check = stroke(near=True)
+    assert check.status == "pass", check.message
+    assert "1 measured only between the steps" in check.message, check.message
 
 
 def test_a_collision_between_two_samples_is_found():
@@ -179,10 +199,10 @@ def test_the_train_and_its_poses_read_the_lift():
 def test_lead_screw_turns_refusals():
     s = Stand().record()
     lead = mech.LeadScrewPair(s.screw, s.nut)
-    with pytest.raises(Exception) as exc:
+    with pytest.raises(ModelError) as exc:
         mech.turns(s, s.train())
-    assert getattr(exc.value, "code", None) == "bad-check-args" and "needs over=" in exc.value.message
-    with pytest.raises(Exception) as exc:
+    assert exc.value.code == "bad-check-args" and "needs over=" in exc.value.message
+    with pytest.raises(ModelError) as exc:
         mech.turns(s.screw, s.nut, lead)
     assert "its nut's stroke is a train's" in exc.value.message
     from aicad.kits.mech import GearError
@@ -197,3 +217,11 @@ def test_lead_screw_turns_refusals():
     with pytest.raises(GearError) as exc:
         mech.Train([(lead, s.screw, s.nut), (mech.Mesh(G20, G20), s.nut, s.carriage)])
     assert "a lead screw's nut drives nothing" in exc.value.message
+
+
+def test_a_carriage_run_into_the_gear_that_drives_the_screw_fails():
+    """Fix round 1 (review Important 1): the stroke is swept against the train's own turning members, all but the
+    screw and the rides: at 73mm the carriage's top (117mm) meets the driven gear (from 114mm), first at 70mm."""
+    check = build(type("G", (Geared,), {"over": 73 * mm})()).checks[0]
+    assert check.status == "fail" and check.code is None, check.message
+    assert "g.carriage and g.driven" in check.message and "(nut +70" in check.message, check.message

@@ -183,8 +183,11 @@ _LINES = (
     "  yield mech.turns(self, train, over=60*mm)   the nut's 60mm: 30 turns of a 2mm lead (over= is required: a "
     "length, the nut's change, or the screw's turn)",
     "  a stroke is swept continuously: 10 steps (steps=), both ends, and between samples the kernel bisects until "
-    "the parts are proved apart (to 0.1mm of stroke); each moving part against every still child but the rides; a "
-    "part in the way fails (a plain failed check), naming the position: shorten the stroke, move the part",
+    "the parts are proved apart (to 0.1mm of stroke); each moving part against every other child but the screw and "
+    "the rides (a gear or pulley on the screw's end included); a part in the way fails (a plain failed check), "
+    "naming where they first meet (to 0.1mm): shorten the stroke, move the part",
+    "  a Slide as a lead screw's b: over= defaults to the rest of its range and may not leave it; Slide.to() keeps "
+    "to the range too",
     "  a rack long enough for a stroke: mech.Rack.for_stroke(mech.RackSpec.of(PINION), 100*mm, PINION) = the "
     "stroke + the pinion's tip diameter + 2 pitches, in whole pitches",
     "  load-path (info): a FlangeNut whose flange looks down hangs its carriage from the nut's screws: put the "

@@ -62,15 +62,28 @@ class Slide:
         lo, hi = (require(r, "length", "Slide range", source).value for r in range)
         if not lo < hi:
             raise GearError(f"Slide range is (low, high) with low < high, got {value_text(range)}", source=source)
+        self.lo, self.hi = lo, hi
         position = lo if at is None else require(at, "length", "Slide at", source).value
-        if not lo - 1e-9 <= position <= hi + 1e-9:
-            raise GearError(f"Slide at {position:g}mm lies outside its range {lo:g} to {hi:g}mm", source=source)
-        self.part, self.vector, self.lo, self.hi, self.at = part, vector, lo, hi, position
+        self.check(position, "Slide at", source)
+        self.part, self.vector, self.at = part, vector, position
         self.carried = expand(carried, "Slide carried", source)
         self.rides = expand(rides, "Slide rides", source)
 
     def __repr__(self) -> str:
         return f"Slide({short_name(self.part)}, {self.lo:g} to {self.hi:g}mm)"
+
+    def outside(self, position: float, what: str) -> str | None:
+        """Why `position` (mm along the slide) is refused, outside the range; None inside it."""
+        if self.lo - 1e-9 <= position <= self.hi + 1e-9:
+            return None
+        return (f"{what} {position:g}mm lies outside its range {self.lo:g} to {self.hi:g}mm: keep to the range, or "
+                f"widen it (Slide range=)")
+
+    def check(self, position: float, what: str, source) -> None:
+        """Refuse a position outside the range (`bad-gear`, as `at=`)."""
+        why = self.outside(position, what)
+        if why is not None:
+            raise GearError(why, source=source)
 
     @property
     def moving(self) -> tuple[Part, ...]:
@@ -89,7 +102,9 @@ class Slide:
 
     def to(self, position) -> Moved:
         """The slide's part and carried parts at `position` (a length along the slide), for `reach(..., at=)`."""
-        p = require(position, "length", "Slide.to position", caller_source()).value
+        source = caller_source()
+        p = require(position, "length", "Slide.to position", source).value
+        self.check(p, "Slide.to", source)
         move = self.shift(p)
         return Moved(self.label(p), tuple((m, move) for m in self.moving))
 

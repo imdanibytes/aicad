@@ -140,28 +140,32 @@ def test_a_slotted_trap_is_buried_and_opens_to_the_side():
     assert built.faces(p.trap.slot).keys and built.faces(p.trap.pocket).keys
     x0, *_ = _extent(built.faces(p.trap.pocket))
     assert x0 == -4.0  # the pocket starts 6mm in from the left face (x = -10)
+    # +v of the left face is +z: the slot runs from the pocket's centre (z = 10) out through the block's top
+    assert _extent(built.faces(p.trap.slot)) == (-4.0, -2.9, 10.0, -1.1, 2.9, 20.0)
 
 
 # --- screw_fits into a nut (spec §2, §9.2) --------------------------------------------------------------------------
 
 
-def stack(length, face="top"):
+def stack(length, face="top", through=None, screw=M3, base=None):
+    """A 6mm wing over the 6mm plate (or `base`), its hole `through` (default M3's clearance) over the trap."""
+
     class Wing(Part):
         process = "fdm"
 
         def build(self):
             self.slab = Box(40 * mm, 40 * mm, 6 * mm)
-            self.screw = Holes(hole.clearance(M3)).through(self.slab.top)
+            self.screw = Holes(through if through is not None else hole.clearance(M3)).through(self.slab.top)
 
     class Joint(Assembly):
         def build(self):
-            self.base = type("B", (Plate,), {"face": face})()
+            self.base = base() if base is not None else type("B", (Plate,), {"face": face})()
             self.wing = Wing()
 
         def checks(self):
-            yield screw_fits(M3, length * mm, through=self.wing.screw, into=self.base.trap)
+            yield screw_fits(screw, length * mm, through=self.wing.screw, into=self.base.trap)
 
-    [check] = build(Joint()).checks
+    [check] = [c for c in build(Joint()).checks if c.name.startswith("screw_fits")]
     return check
 
 
@@ -177,9 +181,85 @@ def test_a_screw_through_the_nut_passes_and_one_short_fails():
 
 def test_a_trap_drilled_from_the_far_side_holds_the_nut_at_its_floor():
     """The trap opens on the plate's underside: the nut bears on the pocket's floor, 3.1mm into the plate."""
-    assert stack(12, face="bottom").status == "pass"
+    ok = stack(12, face="bottom")
+    assert ok.status == "pass" and "M3x12 reaches 0.5mm past the nut" in ok.message, ok.message
+    assert ok.measured == 0.5 * mm
     far = stack(10, face="bottom")
     assert far.status == "fail" and "M3x12" in far.message, far.message
+    # the nut's far face: 6mm of wing + 3.1mm to the pocket's floor + the 2.4mm nut
+    assert "reaches only -1.5mm past the nut" in far.message and "11.5mm from the head" in far.message, far.message
+
+
+def test_the_heads_seat_counts_as_on_every_screw_fits():
+    """A counterbored head bears 3.2mm down the wing: an M3x6 reaches 6 - (6 - 3.2 + 2.4) = 0.8mm past the nut. A
+    flat head on a plain clearance hole sits a head (1.86mm) above it: an M3_FLAT x8 ends 2.3mm short of the nut's
+    far face, an x12 reaches 1.7mm past it."""
+    from aicad import M3_FLAT
+
+    bored = stack(6, through=hole.clearance(M3, seat="counterbore"))
+    assert bored.status == "pass" and "M3x6 reaches 0.8mm past the nut" in bored.message, bored.message
+    flat = stack(8, through=hole.clearance(M3_FLAT), screw=M3_FLAT)
+    assert flat.status == "fail" and "M3x8 reaches only -2.3mm past the nut" in flat.message, flat.message
+    assert "M3x12 reaches 1.7mm past it" in flat.message
+
+
+class Blind(Part):
+    """A 20mm block, a blind M3 trap 8mm deep from `face`."""
+
+    process = "fdm"
+    face = "top"
+
+    def build(self):
+        self.block = Box(40 * mm, 40 * mm, 20 * mm).at(0 * mm, 0 * mm, -20 * mm)
+        self.trap = Holes(hole.nut_trap(M3), depth=8 * mm).through(getattr(self.block, self.face))
+
+
+def test_a_screw_past_a_blind_traps_floor_fails():
+    """Spec §2: the screw must not hit the pocket's floor. Under the 6mm wing the nut's far face is 8.4mm down and
+    the bore ends 14mm down: 5.6mm of room, which an M3x16 (7.6mm past the nut) overruns by 2mm."""
+    assert stack(12, base=Blind).status == "pass"
+    deep = stack(16, base=Blind)
+    assert deep.status == "fail" and "M3x16 runs 2.0mm into the blind trap's floor" in deep.message, deep.message
+    assert "M3x10 reaches 1.6mm past it" in deep.message
+
+
+def test_a_blind_trap_from_the_far_side_that_never_reaches_the_screw_fails():
+    far = stack(30, base=type("B", (Blind,), {"face": "bottom"}))
+    assert far.status == "fail" and "drilled from the far side" in far.message, far.message
+    assert "stops 12.0mm short" in far.message and "leave depth= out" in far.message
+
+
+def test_a_pattern_of_uneven_screws_names_the_worst_pair():
+    """Two traps, one in the plate's top (under 6mm of wing) and one on a 3mm boss (under 3mm): the deeper nut is the
+    worst pair, and the message names it."""
+
+    class Stepped(Part):
+        process = "fdm"
+
+        def build(self):
+            self.slab = Box(40 * mm, 20 * mm, 6 * mm).at(0 * mm, 0 * mm, -6 * mm)
+            self.boss = Box(10 * mm, 10 * mm, 3 * mm).at(10 * mm, 0 * mm, 0 * mm)
+            self.trap = Holes(hole.nut_trap(M3)).through([self.slab.top, self.boss.top])
+
+    class Wing(Part):
+        process = "fdm"
+
+        def build(self):
+            self.slab = Box(40 * mm, 20 * mm, 3 * mm)
+            self.screw = Holes(hole.clearance(M3), at=[(0 * mm, 0 * mm), (10 * mm, 0 * mm)]).through(self.slab.top)
+
+    for length, status in ((12, "pass"), (8, "fail")):
+        class Joint(Assembly):
+            def build(self):
+                self.base = Stepped()
+                self.wing = Wing().at(0 * mm, 0 * mm, 3 * mm)
+
+            def checks(self):
+                yield screw_fits(M3, length * mm, through=self.wing.screw, into=self.base.trap)
+
+        [check] = build(Joint()).checks
+        assert check.status == status and "(worst: joint.wing.screw hole 0 at (0mm, 0mm) into joint.base.trap[0])" \
+            in check.message, check.message
 
 
 def test_screw_fits_refuses_a_trap_for_another_screw():
@@ -237,6 +317,8 @@ def test_a_trap_keys_its_profile_reads():
 def test_help_holes_names_the_nut_trap():
     text = hole.holes_text()
     assert "hole.nut_trap(M3)" in text and "[fits] nut" in text and 'slot="+v", inset=6*mm' in text
+    assert "the slot runs out through all material in its direction" in text
+    assert "runs out through all material in its direction" in " ".join(hole.nut_trap.__doc__.split())
 
 
 def test_a_screw_fits_refusal_names_the_holes_not_a_repr():
@@ -306,6 +388,32 @@ def test_a_buried_pocket_drilled_down_gets_its_layer_over_the_bore():
     result = build(Buried(), FDM)
     assert not [d for d in result.diagnostics if d.code in ("thin-wall", "potential-overhang")], \
         [(d.code, d.message) for d in result.diagnostics]
+
+
+def test_a_trap_for_a_non_screw_and_a_bad_inset_are_refused():
+    from aicad.catalog import CatalogError
+
+    with pytest.raises(CatalogError) as exc:
+        hole.nut_trap(M3_HEATSET)
+    assert exc.value.code == "unknown-hardware" and "expected a screw like M3" in exc.value.message
+    with pytest.raises(HoleError) as exc:
+        hole.nut_trap(M3, slot="+v", inset=0 * mm)
+    assert exc.value.code == "bad-hole" and "inset must be positive" in exc.value.message
+
+
+def test_an_inch_screws_nut_is_not_iso_4032():
+    from aicad.catalog.data import UNC1_4_20
+
+    text = hole.nut_trap(UNC1_4_20).explain("fdm", FDM)
+    assert "ISO 4032" not in text and "nut, 11.1125mm across flats" in text, text
+    assert "ISO 4032" in hole.nut_trap(M3).explain("fdm", FDM)
+
+
+def test_explain_names_the_slot_before_the_print_direction():
+    text = hole.nut_trap(M3, slot="+u", inset=4 * mm).explain("fdm", FDM)
+    assert "hex: two flats along the slot (+u), whatever the print direction" in text, text
+    assert "hex: a flat toward the print direction across a horizontal FDM axis" in hole.nut_trap(M3).explain(
+        "fdm", FDM)
 
 
 def test_a_blind_trap_deeper_than_its_pocket_only():

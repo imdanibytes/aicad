@@ -447,6 +447,37 @@ def _count(n: int, noun: str) -> str:
     return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
 
 
+def _aligned(node: Built, decl, t_built: Built, t_hole: tuple, i_hole: tuple, *, either_way: bool):
+    """One screw_fits pair's alignment, as every `screw_fits` judges it (M6a; D1): the holes parallel (the same way
+    round; `either_way`, a nut trap's, either) and coaxial within `COAXIAL`, as placed. Returns `(cos, along, off)`:
+    the cosine between their directions, how far the into hole's mouth lies along the screw from the through hole's,
+    and the offset; else the failing `Outcome`, naming both holes."""
+    (tp, td, ta), (ip, idir, ia) = t_hole, i_hole
+    through, into = decl.through, decl.into
+    pair = f"{ta.name(through)} and {ia.name(into)}"
+    cos = sum(x * y for x, y in zip(td, idir))
+    if cos < -PARALLEL and not either_way:
+        return Outcome(FAIL, f"{pair} face opposite ways: a screw enters the through hole's mouth and runs on "
+                             "into the into hole's; drill one of them from its part's other face", None, None, ip)
+    if (abs(cos) if either_way else cos) < PARALLEL:
+        apart = math.degrees(math.acos(max(-1.0, min(1.0, abs(cos) if either_way else cos))))
+        return Outcome(FAIL, f"{pair} are not parallel ({apart:.1f}° apart): the screw cannot pass straight from one "
+                             "into the other", None, None, ip)
+    off = _off_axis(tp, td, ip)
+    if off > COAXIAL + 1e-9:
+        return Outcome(FAIL, f"{ta.name(through)} is {off:.2f}mm off-axis from {ia.name(into)} (at most "
+                             f"{COAXIAL:g}mm); move {t_built.part.path} by {_shown(_move(node, tp, td, ip))} "
+                             "to line them up", round(off, 6) * mm, Bound("<=", COAXIAL * mm), ip)
+    return cos, sum((i - t) * d for i, t, d in zip(ip, tp, td)), off
+
+
+def _grip(to: float, bear: float) -> float:
+    """The screw length a stack takes (Decision 16): from the head's bearing face, `bear` below the through hole's
+    mouth (`bearing_depth`: a counterbore's floor below it, a flat head's top on or below it, a flat head on a plain
+    hole above it), to the point `to` along the screw from that mouth (the into hole's mouth, a nut's far face)."""
+    return to - bear
+
+
 def measure_screw_fits(node: Built, decl, profile) -> Outcome:
     """`decl` (a `ScrewFits`) on `node`'s placed children: coaxial pairs, the engagement past the grip read from the
     build (Decision 16), the blind depth; the worst pair reported (and the largest offset). A pair that faces
@@ -463,7 +494,7 @@ def measure_screw_fits(node: Built, decl, profile) -> Outcome:
                              f"{_count(len(i_holes), 'into hole')} ({into.path}): each screw needs one of each",
                        None, None, None)
     if into.spec.purpose == "nut_trap":
-        return _nut_fits(node, decl, t_holes, i_holes, t_built)
+        return _nut_fits(node, decl, t_holes, i_holes, t_built, i_built)
     bear = bearing_depth(through.spec, decl.screw)
     lo_q, why = min_engagement(into.spec)
     lo, hi, length = lo_q.value, into.depth, decl.length.value
@@ -471,26 +502,17 @@ def measure_screw_fits(node: Built, decl, profile) -> Outcome:
     expected = f"{lo:g}mm to {hi:g}mm" if hi is not None else Bound(">=", lo_q)
     hole_text = f"the {hi:g}mm {kind} hole" if hi is not None else f"the {kind} hole"
     worst, widest, grips = None, 0.0, []
-    for (tp, td, ta), (ip, idir, ia) in _paired(t_holes, i_holes):
-        pair = f"{ta.name(through)} and {ia.name(into)}"
-        cos = sum(x * y for x, y in zip(td, idir))
-        if cos < -PARALLEL:
-            return Outcome(FAIL, f"{pair} face opposite ways: a screw enters the through hole's mouth and runs on "
-                                 "into the into hole's; drill one of them from its part's other face", None, None, ip)
-        if cos < PARALLEL:
-            return Outcome(FAIL, f"{pair} are not parallel ({math.degrees(math.acos(max(-1.0, cos))):.1f}° apart): "
-                                 "the screw cannot pass straight from one into the other", None, None, ip)
-        off = _off_axis(tp, td, ip)
-        if off > COAXIAL + 1e-9:
-            return Outcome(FAIL, f"{ta.name(through)} is {off:.2f}mm off-axis from {ia.name(into)} (at most "
-                                 f"{COAXIAL:g}mm); move {t_built.part.path} by {_shown(_move(node, tp, td, ip))} "
-                                 "to line them up", round(off, 6) * mm, Bound("<=", COAXIAL * mm), ip)
-        along = sum((i - t) * d for i, t, d in zip(ip, tp, td))
+    for t_hole, i_hole in _paired(t_holes, i_holes):
+        (tp, td, ta), (ip, idir, ia) = t_hole, i_hole
+        aligned = _aligned(node, decl, t_built, t_hole, i_hole, either_way=False)
+        if isinstance(aligned, Outcome):
+            return aligned
+        _, along, off = aligned
         if along < -1e-6:
             return Outcome(FAIL, f"the into hole {ia.name(into)} starts {-along:.2f}mm before the through hole "
                                  f"{ta.name(through)}, along the screw: a screw passes through= first, then into= "
                                  f"(place {i_built.part.path} beyond {t_built.part.path})", None, None, ip)
-        grip, widest = along - bear, max(widest, off)
+        grip, widest = _grip(along, bear), max(widest, off)
         grips.append((grip, ia.name(into)))
         engaged = length - grip
         margin = min(engaged - lo, (hi - engaged) if hi is not None else math.inf)
@@ -512,47 +534,59 @@ def measure_screw_fits(node: Built, decl, profile) -> Outcome:
     return Outcome(FAIL, message, measured, expected, where)
 
 
-def _nut_fits(node: Built, decl, t_holes: list, i_holes: list, t_built: Built) -> Outcome:
-    """`screw_fits` into a nut trap (D1 Decision 16): each pair coaxial and parallel, either way round; the nut
-    pulled toward the head, at the pocket's near end (a trap drilled the screw's way) or its floor (one drilled from
-    the far side); the tip one pitch past the nut's far face and, into a blind trap, not past the bore's end."""
+def _nut_fits(node: Built, decl, t_holes: list, i_holes: list, t_built: Built, i_built: Built) -> Outcome:
+    """`screw_fits` into a nut trap (D1 Decision 16): each pair aligned as every screw_fits is (`_aligned`, either
+    way round); the nut pulled toward the head, at the pocket's near end (a trap drilled the screw's way) or its floor
+    (one drilled from the far side, whose bore must reach the screw's side); the grip from the head's bearing face to
+    the nut's far face (`_grip`); the tip one pitch past it and, into a blind trap, not past the bore's end. The worst
+    pair is reported, named when the pairs' grips differ."""
     through, into, screw = decl.through, decl.into, decl.screw
     inset, depth, nut_h, pitch = nut_geometry(into.spec)
     bear, length, size = bearing_depth(through.spec, screw), decl.length.value, size_name(screw)
-    worst = None
-    for (tp, td, ta), (ip, idir, ia) in _paired(t_holes, i_holes):
-        cos = sum(x * y for x, y in zip(td, idir))
-        if abs(cos) < PARALLEL:
-            return Outcome(FAIL, f"{ta.name(through)} and {ia.name(into)} are not parallel: the screw cannot pass "
-                                 "straight from one into the other", None, None, ip)
-        off = _off_axis(tp, td, ip)
-        if off > COAXIAL + 1e-9:
-            return Outcome(FAIL, f"{ta.name(through)} is {off:.2f}mm off-axis from {ia.name(into)} (at most "
-                                 f"{COAXIAL:g}mm); move {t_built.part.path} by {_shown(_move(node, tp, td, ip))} "
-                                 "to line them up", round(off, 6) * mm, Bound("<=", COAXIAL * mm), ip)
-        along = sum((i - t) * d for i, t, d in zip(ip, tp, td))
+    worst, pairs, rays = None, [], None
+    for t_hole, i_hole in _paired(t_holes, i_holes):
+        (tp, td, ta), (ip, idir, ia) = t_hole, i_hole
+        aligned = _aligned(node, decl, t_built, t_hole, i_hole, either_way=True)
+        if isinstance(aligned, Outcome):
+            return aligned
+        cos, along, _ = aligned
+        if cos < 0 and into.depth is not None:  # blind, from the far side: does its bore come through to the screw?
+            rays = rays or Rays(i_built.local_body.shape)
+            short = rays.run(ia.at(into.depth + 1e-3), ia.direction)
+            if short is not None and short > 1e-6:
+                return Outcome(FAIL, f"{ia.name(into)} is a blind trap drilled from the far side: its bore stops "
+                                     f"{short:.1f}mm short of {i_built.part.path}'s face toward the screw, so a screw "
+                                     f"through {ta.name(through)} cannot reach its nut; leave depth= out so the bore "
+                                     "runs through", None, None, ip)
         n0 = along + inset if cos > 0 else along - inset - depth
         if n0 < -1e-6:
             return Outcome(FAIL, f"the nut's pocket in {ia.name(into)} starts {-n0:.2f}mm before the through hole "
                                  f"{ta.name(through)}: a screw passes through= first, then the nut", None, None, ip)
-        grip = bear + n0 + nut_h  # from the head's bearing face to the nut's far face, as a screw's length counts
+        grip = _grip(n0 + nut_h, bear)  # to the nut's far face, as a screw's length counts
         past = length - grip
         room = (along + into.depth - n0 - nut_h) if cos > 0 and into.depth is not None else None
+        pairs.append((grip, room))
         margin = min(past - pitch, (room - past) if room is not None else math.inf)
         if worst is None or margin < worst[0]:
             worst = (margin, past, grip, room, ip, f"{ta.name(through)} into {ia.name(into)}")
     margin, past, grip, room, where, pair = worst
     expected = Bound(">=", pitch * mm)
+    uneven = max(g for g, _ in pairs) - min(g for g, _ in pairs) > 1e-6
+    worst_pair = f" (worst: {pair})" if uneven else ""
     if margin >= -1e-6:
         return Outcome(PASS, f"{size}x{length:g} reaches {past:.1f}mm past the nut in {into.path} (needs one pitch, "
-                             f"{pitch:g}mm)", round(past, 6) * mm, expected, where)
-    best = fitting_length(screw, grip, pitch, room)
+                             f"{pitch:g}mm){worst_pair}", round(past, 6) * mm, expected, where)
+    # the shortest stock length one pitch past every pair's nut, within every blind pair's room
+    deepest = max(g for g, _ in pairs)
+    limits = [g + r for g, r in pairs if r is not None]
+    best = fitting_length(screw, deepest, pitch, min(limits) - deepest if limits else None)
     fix = f"; {size}x{best:g} reaches {best - grip:.1f}mm past it" if best is not None else ""
     if past < pitch - 1e-6:
-        return Outcome(FAIL, f"{size}x{length:g} reaches only {past:.1f}mm past the nut in {into.path} (needs one "
-                             f"pitch, {pitch:g}mm){fix}", round(past, 6) * mm, expected, where)
-    return Outcome(FAIL, f"{size}x{length:g} runs {past - room:.1f}mm into the blind trap's floor in {into.path}{fix}",
-                   round(past, 6) * mm, expected, where)
+        return Outcome(FAIL, f"{size}x{length:g} reaches only {past:.1f}mm past the nut in {into.path} (its far face "
+                             f"{grip:.1f}mm from the head; needs one pitch, {pitch:g}mm){fix}{worst_pair}",
+                       round(past, 6) * mm, expected, where)
+    return Outcome(FAIL, f"{size}x{length:g} runs {past - room:.1f}mm into the blind trap's floor in {into.path}"
+                         f"{fix}{worst_pair}", round(past, 6) * mm, expected, where)
 
 
 def _fitting(screw, size: str, shallowest: tuple, deepest: tuple, lo: float, hi: float | None, hole_text: str,

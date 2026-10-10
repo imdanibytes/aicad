@@ -215,8 +215,12 @@ class HoleSpec:
             roof = "open" if not self.roof else (f"a one-layer bridge over the bore where {down}" if fdm else
                                                  f"open under {process} (roof='bridge' is printed: FDM only)")
             lines.append(f"  roof: {roof}")
-            lines.append("  hex: a flat toward the print direction across a horizontal FDM axis (a short bridge), "
-                         "else flats along " + (f"the slot ({self.slot})" if self.slot else "the face's u"))
+            if self.slot:
+                lines.append(f"  hex: two flats along the slot ({self.slot}), whatever the print direction (the nut "
+                             "slides in along them)")
+            else:
+                lines.append("  hex: a flat toward the print direction across a horizontal FDM axis (a short "
+                             "bridge), else two flats along the face's u")
             if self.slot:
                 lines.append(f"  slot: toward {self.slot} out of the part, the pocket's across-flats wide, "
                              f"inset {mm_text(self.inset.value)}")

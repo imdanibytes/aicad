@@ -36,7 +36,8 @@ from aicad.thread.spec import ThreadError
 Vec = tuple[float, float, float]
 CLIP = "clip"  # the key of a teardrop's clip face
 CLIP_BRIDGE_MAX = 10.0  # mm: a flat or clip keyed CLIP (a short bridge the lint leaves out) spans at most this
-SLOT_RUN = 1000.0  # mm: a slot runs out of any part aicad builds
+SLOT_RUN = 1000.0  # mm: a slot runs out of any part aicad builds (through all material in its direction)
+SLOT_DIRS = {"+u": (1, 0), "-u": (-1, 0), "+v": (0, 1), "-v": (0, -1)}  # a nut trap's slot, on the drilled face
 BRIDGE = "bridge"  # the key of a nut trap's sacrificial layer's top face (D1, `is_bridge_layer`)
 STOPS_CODE = "hole-stops-at-wall"  # info: a through spec hole stopped short of more material on its axis
 THROUGH_CODE = "hole-through-everything"  # info: its material not measured, it went through everything
@@ -524,7 +525,7 @@ def nut_trap_tool(feature, f: Frame, centre: Vec, segments: list, blind: bool, i
     inset = head[0].length if head else 0.0
     toward = _toward(f, direction) if resolved.process == "fdm" else None
     if spec.slot is not None:  # two flats along the slot, so the nut slides in: the slot is its roof
-        su, sv = {"+u": (1, 0), "-u": (-1, 0), "+v": (0, 1), "-v": (0, -1)}[spec.slot]
+        su, sv = SLOT_DIRS[spec.slot]
         theta = math.atan2(sv, su) + math.pi / 2
     elif toward is not None:  # a flat toward the print direction: a short bridge
         theta = math.atan2(toward[1], toward[0])
@@ -588,10 +589,11 @@ def _bridge_top(tool: TaggedShape, tag: Tag) -> TaggedShape:
 
 def _slot_tool(feature, frame: Frame, slot: str, pocket, index, up: Vec | None = None) -> TaggedShape:
     """A nut trap's drop-in slot: the pocket's across-flats wide, its depth deep, from the pocket's centre out
-    along `slot` far past the part (`SLOT_RUN`); every face tagged `slot`. With `up` (an FDM part's print
+    along `slot` far past the part (`SLOT_RUN`: through all material that way, not stopped at the part's first face);
+    every face tagged `slot`. With `up` (an FDM part's print
     direction), the face that prints as the slot's ceiling is keyed `CLIP` when the slot spans at most
     `CLIP_BRIDGE_MAX` under it (a short bridge, as a teardrop's clip)."""
-    su, sv = {"+u": (1, 0), "-u": (-1, 0), "+v": (0, 1), "-v": (0, -1)}[slot]
+    su, sv = SLOT_DIRS[slot]
     w = pocket.d / 2
     pu, pv = -sv, su
     corners = [(pu * w, pv * w), (pu * w + su * SLOT_RUN, pv * w + sv * SLOT_RUN),

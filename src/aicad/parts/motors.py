@@ -8,7 +8,7 @@ from aicad.core.part import Part
 from aicad.core.sketch import Sketch
 from aicad.core.units import mm
 from aicad.hole import tapped
-from aicad.parts.data import CouplerSpec, NemaSpec, _plain, coupler, nema
+from aicad.parts.data import CouplerSpec, NemaSpec, _plain, coupler, nema, set_screw
 
 # How far a NEMA 23's body stands back from each flange hole's axis behind the flange: an M5 washer's Ø10 (typical,
 # so a nut and washer fit behind; the drawings read give the flange, not the body's corners)
@@ -102,5 +102,5 @@ class Coupler(Part):
         self.port("end_b", self.end_b_frame)
         self.port("seat_a", self.seat_a_frame)
         self.port("seat_b", self.seat_b_frame)
-        self.port("set_a", self.set_a_frame, hardware=s.set_screw)
-        self.port("set_b", self.set_b_frame, hardware=s.set_screw)
+        self.port("set_a", self.set_a_frame, hardware=set_screw(s.set_screw))  # a grub screw: ISO 4026's key
+        self.port("set_b", self.set_b_frame, hardware=set_screw(s.set_screw))

@@ -112,12 +112,13 @@ fdm-enclosures guide's fasteners and inserts, which these rules replace.
   B608`):
 
       STACK = Stack(lower=B608.width, spacer=4 * mm, upper=B608.width)
-      self.spacer = Cylinder(5.5 * mm, self.STACK["spacer"][1] - self.STACK["spacer"][0])
+      self.spacer = Cylinder(self.spacer_r, self.STACK["spacer"][1] - self.STACK["spacer"][0])
 
 - The spacer bears on the inner rings only: wider than `B608.shaft_shoulder`
   (10.0mm, NSK's minimum shaft shoulder) and narrower than
   `B608.shaft_shoulder_max` (12.2mm, NTN), so it never rubs the shields or
-  the outer ring: 11mm across, a `check()` of the two. A housing's lip
+  the outer ring: 11mm across (`spacer_r = 5.5 * mm`), a `check()` of the
+  spacer's own diameter (`2 * self.spacer.r * mm`) against the two. A housing's lip
   stops the outer ring: at most `B608.housing_shoulder` (20.0mm, NSK's
   open 608) across, as `hole.bore(B608, fit="press", shoulder=True)`
   leaves it (+ [fits] hole on FDM); a shielded 608ZZ's is 19.0mm (NSK), so

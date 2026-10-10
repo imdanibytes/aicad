@@ -19,7 +19,12 @@ Proof: the slide is built at the stroke's start (travel -40mm); one check turns 
 mesh), another over the whole 80mm stroke, both ends sampled, the carriage and the screw carried by the rack past
 the rail and the wheel.
 Printing: the wheel and the pinion flat; the rack on its side; the worm on its end (its flanks overhang: allowed);
-the carriage on its face, its tapped hole vertical; the thumb screw knob down, its thread vertical."""
+the carriage on its face, its tapped hole vertical; the thumb screw knob down, its thread vertical.
+building-mechanisms: stroke (mech.turns(self, train) over the whole 80mm stroke, the carriage carried past the rail
+and the wheel); bought-in (the stepper is left out: its 5mm D-shaft only, typical, not an aicad.parts Nema); n/a:
+guide-rods (one fixed rail, no rods), bearing-retention (no linear bearings), lead-screw (a rack and pinion),
+motor-mount (the motor is left out), reach (the only screw is the M10 thumb screw, turned by its knob), nut-traps
+(the clamp's thread is tapped in the carriage) and load-path (nothing hangs from a screw)."""
 from aicad import (Assembly, Cylinder, Datum, Extrude, Holes, Length, Part, Sketch, Thread, deg, fit, hole, joint,
                    mm, no_interference, thread, threads_mate)
 from aicad.kits import mech

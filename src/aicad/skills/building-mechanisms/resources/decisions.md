@@ -1,9 +1,11 @@
 # Decisions: building mechanisms
 
-Each recipe below is built clean by aicad's tests (tests/skills/recipes.py), as written here.
+Each indented code block below is built clean by aicad's tests (tests/skills/recipes.py), line for line; the
+inline forms in the prose are the API's (aicad help api).
 
 ## Guide rods: one fixed, one floating
-Two rods held rigidly at both ends bind as soon as they are not exactly parallel. Fix one, float the other:
+Two rods held rigidly at both ends bind as soon as they are not exactly parallel. Fix one at one end (a press
+seat, or a clamp), and let its other end and the other rod slide (slide bores):
 
     self.fixed = Holes(hole.bore(8 * mm, fit="press"), 12 * mm, at=[xyz(x=-26 * mm, y=0 * mm)]).through(self.block.top)
     self.floating = Holes(hole.bore(8 * mm, fit="slide"), 12 * mm, at=[xyz(x=26 * mm, y=0 * mm)]).through(self.block.top)
@@ -30,11 +32,19 @@ groove_a/groove_b ports are its places. One LM8UU in a short carriage: one pocke
 
 ## Lead screws
 A lead screw fixed at one end only: the motor's coupler holds it; its free end runs in a loose guide (a slide
-bore) or nothing. Fixed at both ends with a rigid nut, it fights the rods (the Duet3D forum's "both ends is a bad
-idea"). Float the nut (oversize its screw holes) or use a flexible (helical) or Oldham coupler. Motor above, its
-plate's screws come up from below: reach them with the carriage lowered (reach(..., at=slide.to(0 * mm))); with
-the carriage raised it blocks them (examples/stage: the hand zone meets the carriage at 70mm). Motor below: its
-body hangs under its plate, which needs a cavity or a raised frame.
+bore) or nothing. Fixed at both ends with a rigid nut, it fights the rods ("Both ends is a bad idea": the Duet3D
+forum, https://forum.duet3d.com/post/62734?page=3). Float the nut (oversize its screw holes) or use a flexible
+(helical) or Oldham coupler. Turn the coupler on the shaft so its set screws face the open side, and check them:
+
+    self.coupler = Coupler(5 * mm, 8 * mm)
+    joint(self.motor.shaft_tip, self.coupler.seat_a, turn=-90 * deg)
+    self.screw = LeadScrew("Tr8x2", 100 * mm)
+    joint(self.coupler.seat_b, self.screw.top)
+    yield reach([self.coupler.set_a, self.coupler.set_b])
+
+Motor above, its plate's screws come up from below: reach them with the carriage lowered (reach(...,
+at=slide.to(0 * mm))); with the carriage raised it blocks them (examples/stage: the hand zone meets the carriage at
+70mm). Motor below: its body hangs under its plate, which needs a cavity or a raised frame.
 
 ## Motor mounts
 The plate follows the nema_motor card: the pilot through, the screws counterbored from below
@@ -44,7 +54,8 @@ top is a port the motor's face joints to (`joint(self.mount.seat, self.motor.fac
     yield screw_fits(M3, 8 * mm, through=self.mount.screws, into=self.motor.screw_holes)
     yield reach(self.mount.screws)
 
-PETG or ABS: a stepper runs at 55 to 75°C (typical), past PLA's softening.
+PETG or ABS: a stepper runs at 55 to 75°C (typical; forum reports, https://forum.v1e.com/t/fans-on-stepper-motors/36132?page=2),
+past PLA's softening.
 
 ## The stroke
 A carriage on rods: `slide = mech.Slide(self.carriage, along="+z", range=(0 * mm, 60 * mm), at=self.travel,
@@ -62,10 +73,10 @@ they run through the carriage.
 reach() sweeps the screw's key (DIN 911: its long arm) and a Ø20mm hand (typical) from each head: conservative.
 The tool follows the screw: a socket head (or an ISO 10642 flat head) a hex key, a Phillips head a screwdriver
 (tool=screwdriver()), a thumb screw a finger zone (tool=thumb_screw(knob_d)). A port whose hardware is a screw is
-checked too: a coupler's set screws, reach([self.coupler.set_a, self.coupler.set_b]). A blocked screw names the
+checked too: a coupler's set screws, grub screws that take ISO 4026's smaller key (an M3's 1.5mm). A blocked screw names the
 part in the way and its fix: the key's short arm (room=18*mm), a ball-end key (tool=ball_key()), or an access hole
 of a given diameter through the part in the way. Put screws where a hand reaches them: turn a coupler on its shaft
-so its set screws face the open side (joint(..., turn=-90 * deg)); a screw only reachable with the carriage moved
+so its set screws face the open side (the lead screws recipe); a screw only reachable with the carriage moved
 says so (at=slide.to(...)). A screw driven at the bench before the next part goes on (a flange nut's, before the
 lead screw is threaded through it) is not checked in place: the docstring says so.
 

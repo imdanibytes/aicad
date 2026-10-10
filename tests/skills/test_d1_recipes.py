@@ -1,7 +1,11 @@
-"""Every D1 recipe (spec §6) is in its skill's resources and builds clean (tests/skills/recipes.py)."""
+"""Every D1 recipe (spec §6) is in its skill's resources and builds clean (tests/skills/recipes.py); each code block
+of the D1 sections is in recipes.py line for line (fix round 1)."""
+import inspect
+import re
+
 import pytest
 
-from aicad import build, skills
+from aicad import build, mm, skills
 from aicad.profile import Profile
 from tests.skills import recipes
 
@@ -16,7 +20,14 @@ RECIPES = {  # the skill whose resource shows it, a line it shows, the part
     "a shaft's axial stack": ("fitting-parts", "Stack(lower=B608.width", recipes.ShaftStack),
     "nut traps": ("designing-for-fdm", "hole.nut_trap(M3)", recipes.RodBlock),
     "tool reach": ("building-mechanisms", "reach(self.mount.screws)", recipes.MotorAndScrew),
+    "a coupler's set screws": ("building-mechanisms", "reach([self.coupler.set_a, self.coupler.set_b])",
+                               recipes.MotorAndScrew),
 }
+# the D1 sections whose code blocks are recipes (None: the whole file)
+SECTIONS = [("building-mechanisms", None), ("fitting-parts", "## LM8UU retention"),
+            ("fitting-parts", "## A shaft's axial stack"),  # designing-for-fdm's nut traps: inline forms only
+            ("housing-electronics", "## A board above a part that fills the footprint: hang it from the lid")]
+ALLOWED = {recipes.BearingHousing}  # its lower lip's overhang, allowed on that feature (a warning kept, suppressed)
 
 
 @pytest.mark.parametrize("recipe", sorted(RECIPES))
@@ -37,3 +48,36 @@ def test_each_recipe_builds_clean(built, recipe):
     assert result.ok, [d.message for d in result.diagnostics]
     assert not [d for d in result.diagnostics if d.level == "error"]
     assert all(c.status == "pass" for c in result.checks), [c.message for c in result.checks]
+
+
+def _code_lines(skill: str, heading: str | None) -> list[str]:
+    text = skills.resource_text(skill, "decisions.md")
+    if heading is not None:
+        text = text[text.index(heading):]
+        text = text[:text.index("\n## ", 1)] if "\n## " in text[1:] else text
+    return [line.strip() for line in text.splitlines() if re.match(r"\s{4,}\S", line)
+            and not line.strip().startswith("-")]
+
+
+@pytest.mark.parametrize("skill, heading", SECTIONS)
+def test_each_code_block_is_a_built_recipe_line_for_line(skill, heading):
+    """Review Minor 2: a snippet in a resource cannot drift from the part the tests build."""
+    source = re.sub(r"\s+", "", inspect.getsource(recipes))
+    lines = _code_lines(skill, heading)
+    missing = [line for line in lines if re.sub(r"\s+", "", line.split("  #")[0]) not in source]
+    assert missing == [], (skill, heading, missing)
+
+
+@pytest.mark.parametrize("recipe", sorted(RECIPES))
+def test_each_recipe_has_no_stray_warning_or_info(built, recipe):
+    """Review Minor 7: none but an allowed one (BearingHousing's lip)."""
+    cls = RECIPES[recipe][2]
+    stray = [(d.code, d.message) for d in built[cls].diagnostics if d.level in ("warning", "info")
+             and not (cls in ALLOWED and d.suppressed_reason)]
+    assert stray == []
+
+
+def test_a_spacer_too_wide_fails_its_own_check():
+    """Review Important 2: the stack's check reads the spacer it builds: 13mm rubs past the inner ring's 12.2mm."""
+    [result] = [c for c in build(recipes.ShaftStack(spacer_r=6.5 * mm), FDM).checks if c.name.startswith("the spacer")]
+    assert result.status == "fail" and "(13mm)" in result.name, result.name

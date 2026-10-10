@@ -810,6 +810,30 @@ KEYS = {s: HexKey(*_s((s, e, l1, l2), DIN_911)) for s, e, l1, l2 in (
 # thread d -> key s: DIN 912 (Böllhoff's data sheet, https://eshop-cz.boellhoff.com/out/media/pdf/DIN_912_Stahl_8.8___en.pdf;
 # M2 1.5mm and M2.5 2mm from ISO 4762's table, not in the sheet read)
 KEY_FOR = {2: 1.5, 2.5: 2, 3: 2.5, 4: 3, 5: 4, 6: 5, 8: 6}
+# thread d -> key s of a hex socket set screw (a grub screw): ISO 4026 (DIN 913), the key across flats; M2 and M2.5
+# take 0.9 and 1.3mm keys, which DIN 911 (KEYS) does not list, so they are left out
+ISO_4026 = Source("ISO 4026 (DIN 913) hex socket set screws", "s, the socket's across-flats, by thread", "standard",
+                  note="M3 1.5mm, M4 2mm, M5 2.5mm, M6 3mm, M8 4mm: from the standard's table")
+SET_KEY_FOR = {3: 1.5, 4: 2, 5: 2.5, 6: 3, 8: 4}
+
+
+@dataclass(frozen=True, repr=False)
+class SetScrew(Bolt):
+    """A hex socket set screw (a grub screw, ISO 4026) of a catalog `Bolt`'s thread: `set_screw(M3)`. It is a
+    `Bolt` (its thread, its name, its kind "bolt"), but headless: its key is ISO 4026's, smaller than a socket head's
+    (`key_for`). A coupler's `set_a`/`set_b` ports carry one."""
+
+    def __repr__(self) -> str:
+        return f"SetScrew({self.name})"
+
+
+def set_screw(bolt: Bolt) -> SetScrew:
+    """The set screw of `bolt`'s thread (`set_screw(M3)`: an M3 grub screw, a 1.5mm key)."""
+    if not isinstance(bolt, Bolt):
+        _refuse("a set screw of", bolt, "set screws of a catalog Bolt (set_screw(M3))", "a Bolt(...) of your own")
+    if isinstance(bolt, SetScrew):
+        return bolt
+    return SetScrew(**{f.name: getattr(bolt, f.name) for f in fields(bolt) if f.init})
 
 
 def hex_key(s: float) -> HexKey:
@@ -823,11 +847,16 @@ def hex_key(s: float) -> HexKey:
 
 def key_for(screw: Bolt) -> HexKey:
     """The key a socket screw of `screw`'s thread takes (DIN 912; ISO 10642's flat heads take this size too,
-    conservatively: theirs is one smaller)."""
+    conservatively: theirs is one smaller); a `SetScrew` (a grub screw) takes ISO 4026's, smaller: an M3's 1.5mm."""
     if not isinstance(screw, Bolt):
         _refuse("a hex key for", screw, "keys for a catalog Bolt, M2 to M8 (key_for(M3))",
                 "reach(..., tool=hex_key(<its key>))")
     d = round(screw.d.value, 6)
+    if isinstance(screw, SetScrew):
+        if d not in SET_KEY_FOR:
+            _refuse("a hex key for the set screw", screw.name, "set-screw keys for M3 to M8 (ISO 4026)",
+                    "reach(..., tool=hex_key(<its key>))")
+        return KEYS[SET_KEY_FOR[d]]
     if d not in KEY_FOR:
         _refuse("a hex key for", screw.name, "keys for M2 to M8", "reach(..., tool=hex_key(<its key>))")
     return KEYS[KEY_FOR[d]]
@@ -886,5 +915,6 @@ __all__ = [
     "LeadScrewSpec", "LinearBearingSpec", "NemaSpec", "PartError", "PillowBlockSpec", "RailSpec", "RodSpec",
     "Screwdriver", "ShaftSupportSpec",
     "ball_bearing", "bearing_block", "carriage", "coupler", "flange_nut", "hex_key", "key_for", "lead_screw",
+    "SET_KEY_FOR", "SetScrew", "set_screw",
     "linear_bearing", "nema", "pillow_block", "rail", "rod", "screwdriver", "shaft_support",
 ]

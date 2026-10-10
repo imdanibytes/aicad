@@ -11,7 +11,11 @@ The standard: involute spur gears, 20deg pressure angle, module 1mm, KHK's dimen
 sun's bore is checked against it): 5mm, 4.5mm across its flat (typical; check the motor's drawing).
 Printing: each gear flat on its face (its axis along Z, the teeth along the layers); the carrier's plate on the bed,
 its pins up. No bed chamfer on the gears: at module 1mm a 0.4mm chamfer would take most of a tooth's top land (0.48mm
-at the smallest) at the first layer; tune the first layer, or raise [fits] gear_backlash if the bottom layer binds."""
+at the smallest) at the first layer; tune the first layer, or raise [fits] gear_backlash if the bottom layer binds.
+building-mechanisms: bought-in (the 5mm D-shaft, modelled here: aicad.parts has no D-shaft; its flat typical);
+stroke (mech.turns over the carrier's turn, every gear at its pose); n/a: guide-rods, bearing-retention,
+lead-screw, motor-mount, reach, nut-traps and load-path (no rods, linear bearings, lead screw, motor plate, screws,
+nuts or hung load here)."""
 from aicad import Angle, Assembly, Extrude, Part, Sketch, deg, fit, mm, no_interference
 from aicad.kits import mech
 

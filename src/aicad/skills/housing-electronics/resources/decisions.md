@@ -38,8 +38,9 @@ the plug could not seat.
   Put the standoffs on the lid as posts, print the lid lid-down (its
   outer face on the bed, `print_direction = (0, 0, -1)`), and screw the
   board up into them: the posts grow straight up from the bed, no
-  overhang, and the board comes out with the lid (the L1 after-probe's
-  finding).
+  overhang, and the board comes out with the lid (found by an agent
+  designing a case so, docs/superpowers/research/research_notes/Design
+  know-how for printed mechanisms/l1-probe-after_report.md).
 
       self.top = Box(60 * mm, 40 * mm, 2 * mm)
       self.posts = Box(6 * mm, 6 * mm, 8 * mm).on(self.top.bottom).at_each(

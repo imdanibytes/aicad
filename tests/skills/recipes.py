@@ -1,9 +1,8 @@
 """The D1 recipes (spec §6), each as the skills' resources write it, built by tests/skills/test_d1_recipes.py."""
-from aicad import (M3, Assembly, Box, Cylinder, Datum, Holes, Part, Pose, Stack, build, hole, joint, mm, no_interference,
-                   reach, screw_fits, xyz)
-from aicad.kits import mech
-from aicad.parts import B608, LM8UU, BallBearing, FlangeNut, LeadScrew, LinearBearing, Nema, Rod
+from aicad import (M3, Assembly, Box, Cylinder, Datum, Holes, Length, Part, Stack, check, deg, hole, joint, mm, reach,
+                   screw_fits, xyz)
 from aicad.cards import nema_motor
+from aicad.parts import B608, LM8UU, Coupler, LeadScrew, Nema
 
 MOTOR = nema_motor.face(17)
 
@@ -52,16 +51,22 @@ class MotorMount(Part):
 
 
 class MotorAndScrew(Assembly):
-    """The lead screw fixed at one end only: the motor's coupler holds it, its free end in a loose guide below."""
+    """The lead screw fixed at one end only: the motor's coupler holds it, its free end hanging (a loose guide below);
+    the coupler turned so its set screws face the open side."""
 
     def build(self):
         self.mount = MotorMount()
         self.motor = Nema(17)
         joint(self.mount.seat, self.motor.face)
+        self.coupler = Coupler(5 * mm, 8 * mm)
+        joint(self.motor.shaft_tip, self.coupler.seat_a, turn=-90 * deg)
+        self.screw = LeadScrew("Tr8x2", 100 * mm)
+        joint(self.coupler.seat_b, self.screw.top)
 
     def checks(self):
         yield screw_fits(M3, 8 * mm, through=self.mount.screws, into=self.motor.screw_holes)
         yield reach(self.mount.screws)
+        yield reach([self.coupler.set_a, self.coupler.set_b])
 
 
 class Lid(Part):
@@ -83,13 +88,13 @@ class ShaftStack(Part):
 
     process = "fdm"
     STACK = Stack(lower=B608.width, spacer=4 * mm, upper=B608.width)
+    spacer_r: Length = 5.5 * mm
 
     def build(self):
-        self.spacer = Cylinder(5.5 * mm, self.STACK["spacer"][1] - self.STACK["spacer"][0])
+        self.spacer = Cylinder(self.spacer_r, self.STACK["spacer"][1] - self.STACK["spacer"][0])
         self.bore = Holes(hole.bore(8 * mm, fit="slide")).through(self.spacer.top)
 
     def checks(self):
-        from aicad import check
-
-        yield check("the spacer bears on the inner rings only (10 to 12.2mm)",
-                    B608.shaft_shoulder <= 11 * mm <= B608.shaft_shoulder_max)
+        d = 2 * self.spacer.r * mm  # the spacer's diameter, read off the cylinder it is built from
+        yield check(f"the spacer ({d}) bears on the inner rings only (10 to 12.2mm)",
+                    B608.shaft_shoulder <= d <= B608.shaft_shoulder_max)

@@ -129,8 +129,9 @@ def _a(number: str) -> str:
 
 
 def tool_for(screw) -> KeyTool | DriverTool:
-    """The tool a screw takes: a `Bolt` (a socket head, or ISO 10642's hex-socket flat head) a hex key; a Phillips
-    head (a wood screw, the oval-headed `UNC6_32`) a screwdriver."""
+    """The tool a screw takes: a `Bolt` (a socket head, ISO 10642's hex-socket flat head, or a `SetScrew`, a
+    coupler's grub screw, with ISO 4026's smaller key: `key_for`) a hex key; a Phillips head (a wood screw, the
+    oval-headed `UNC6_32`) a screwdriver."""
     if isinstance(screw, Bolt) and screw is not UNC6_32:
         return KeyTool()
     return DriverTool()

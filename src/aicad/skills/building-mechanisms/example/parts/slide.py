@@ -14,12 +14,13 @@ building-mechanisms:
   bores (floating: hole.bore(8 * mm, fit="slide")), the top's bores both sliding, so the pair never binds.
 - bearing-retention: each LM8UU pressed into its pocket from the top against a 4mm lip at the bottom
   (hole.bore(LM8UU, fit="press", shoulder=True)); its under-seat check passes.
-- lead-screw: the screw stands free of the base (its lower end 4mm above it) and is held only by the motor's coupler
-  above the top plate, left out here.
+- lead-screw: the screw stands free of the base (its lower end 4mm above it) and runs up through the top's clearance
+  hole to the motor's coupler above it (the motor and coupler left out): fixed at that end only.
 - motor-mount: not applicable: the motor is left out.
 - stroke: mech.turns(self, train, over=60 * mm) sweeps the nut, the carriage and the bearings up the screw, 30 turns.
 - reach: not applicable: the nut's four M3 (screw_fits: M3x10, 6.5mm into the carriage's pilots) are driven at the
-  bench, before the carriage goes onto the rods; no screw is driven in place (examples/stage checks reach on each).
+  bench, before the carriage goes onto the rods; no screw is driven in place (examples/stage checks reach on the
+  screws it drives in place).
 - nut-traps: not applicable: the nut's screws form their own thread in pilots.
 - load-path: the T8 nut's flange is under the carriage, its body up through it: the carriage bears on the flange.
 Printing: each plate and the carriage flat on the bed, their holes upright, so none needs a pointed top; the
@@ -33,7 +34,8 @@ ROD_X = 25 * mm
 
 
 class Plate(Part):
-    """The top (z 120..128): both rods' upper ends in slide bores through it."""
+    """The top (z 120..128): both rods' upper ends in slide bores through it, the lead screw up through a clearance
+    hole between them."""
 
     fixed = False  # the base presses the left rod
 
@@ -42,6 +44,8 @@ class Plate(Part):
         self.left = Holes(hole.bore(8 * mm, fit="press" if self.fixed else "slide"),
                           at=[xyz(x=-ROD_X, y=0 * mm)]).through(self.slab.top)
         self.right = Holes(hole.bore(8 * mm, fit="slide"), at=[xyz(x=ROD_X, y=0 * mm)]).through(self.slab.top)
+        if not self.fixed:  # the top: the screw passes through, 1mm clear all round
+            self.screw_hole = Holes(10 * mm, at=[xyz(x=0 * mm, y=0 * mm)]).through(self.slab.top)
 
     def checks(self):
         yield min_wall()
@@ -76,7 +80,7 @@ class Stand(Assembly):
         self.base = Base()
         self.top = Plate().at(0 * mm, 0 * mm, 120 * mm)
         self.rods = Rod(8 * mm, length=124 * mm).at_each([Pose(sx * ROD_X, 0 * mm, 2 * mm) for sx in (-1, 1)])
-        self.screw = LeadScrew("Tr8x2", 100 * mm).at(0 * mm, 0 * mm, 12 * mm)
+        self.screw = LeadScrew("Tr8x2", 140 * mm).at(0 * mm, 0 * mm, 12 * mm)  # up to 152, into the coupler
         self.carriage = Carriage().at(0 * mm, 0 * mm, 20 * mm)
         self.bearings = LinearBearing("LM8UU").at_each([Pose(sx * ROD_X, 0 * mm, 24 * mm) for sx in (-1, 1)])
         self.nut = FlangeNut("T8")

@@ -17,6 +17,21 @@ def test_an_m3_socket_head_takes_the_2_5mm_key():
     assert tool_text(tool_for(M3), M3) == "a 2.5mm hex key (DIN 911), 56mm into the socket, a hand beyond"
 
 
+def test_a_set_screw_takes_iso_4026_s_smaller_key():
+    """D1 Task 9 fix round 1: a grub screw (ISO 4026, DIN 913) takes a smaller key than a socket head of its thread:
+    M3 1.5mm, M4 2mm, M5 2.5mm, M6 3mm; a coupler's set screws are set screws, so reach sizes them so."""
+    from aicad import M5, M6
+    from aicad.parts import Coupler, SetScrew, key_for, set_screw
+
+    assert [key_for(set_screw(b)).s.value for b in (M3, M4, M5, M6)] == [1.5, 2, 2.5, 3]
+    assert key_for(M3).s.value == 2.5  # a socket head's, unchanged
+    m3 = set_screw(M3)
+    assert envelope(tool_for(m3), m3) == (Piece(0.0, 45.0, 2.68, "key"), Piece(45.0, 20.0, 20.0, "hand"))
+    assert tool_text(tool_for(m3), m3) == "a 1.5mm hex key (DIN 911), 45mm into the socket, a hand beyond"
+    port = Coupler().record().ports["set_a"]
+    assert isinstance(port.hardware, SetScrew) and port.hardware.name == "M3" and port.hardware.kind == "bolt"
+
+
 def test_phillips_heads_take_a_screwdriver_by_size():
     assert envelope(tool_for(UNC6_32), UNC6_32) == (Piece(0.0, 60.0, 4.0, "shaft"), Piece(60.0, 20.0, 18.0, "handle"))
     assert envelope(tool_for(WOOD_8), WOOD_8) == (Piece(0.0, 100.0, 6.0, "shaft"), Piece(100.0, 20.0, 36.0, "handle"))

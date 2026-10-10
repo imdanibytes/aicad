@@ -124,6 +124,17 @@ protects quiet running, info for the tension targets. A belt's end may be a
 
     yield from mech.belt_ok(self.belt, slide=y_slide)
 
+The engineering checks (G2b spec §3) read the moved masses from the model
+(`mass(part)` and `part.mass` inside `checks()`) and record every input with
+its provenance: `mech.drives` sizes a stepper for its load (Oriental Motor's
+chain, MOONS' pull-out, the inertia ratio, the belt's pull, racking info),
+`mech.sag` a guide rod's deflection, `mech.lifts` a servo's pen lift
+(warnings `inertia-ratio`, `rod-sag`, `servo-preload`):
+
+    yield mech.drives(self.y_motor, y_train, accel=2000 * mm / s**2, speed=200 * mm / s)
+    yield mech.sag(self.y_rods[0], y_slide)
+    yield mech.lifts(self.servo, 30 * g, arm=12 * mm)
+
 `aicad help gears` (`gears_text()`, the MCP resource
 `aicad://reference/gears`) is the kit's reference; examples/gearbox the
 whole planetary gearbox.
@@ -138,6 +149,7 @@ from aicad.kits.mech.mesh import Mesh, planar_motion
 from aicad.kits.mech.parts import Rack, RackPiece, RingGear, SpurGear, Worm, WormWheel
 from aicad.kits.mech.planetary import MODULES, Options, Planetary, Rejected
 from aicad.kits.mech.rack import RackSpec
+from aicad.kits.mech.sizing import drives, lifts, sag
 from aicad.kits.mech.slide import LeadScrewPair, Slide
 from aicad.kits.mech.spec import GearError, GearSpec, check_of, inv, inv_inverse
 from aicad.kits.mech.tooth import flank_start, gear_sketch, ring_sketch
@@ -146,5 +158,6 @@ from aicad.kits.mech.worm import WormPair, WormSpec
 
 __all__ = ["Belt", "BeltError", "GearError", "GearSpec", "Idler", "LeadScrewPair", "MODULES", "Mesh", "Options",
            "Planetary", "Rack", "RackPiece", "RackSpec", "Rejected", "RingGear", "Slide", "SpurGear", "Train", "Worm",
-           "WormPair", "WormSpec", "WormWheel", "belt_checks", "belt_ok", "check_of", "flank_start", "gear_sketch",
-           "gears_text", "inv", "inv_inverse", "meshes", "planar_motion", "ring_sketch", "turns"]
+           "WormPair", "WormSpec", "WormWheel", "belt_checks", "belt_ok", "check_of", "drives", "flank_start",
+           "gear_sketch", "gears_text", "inv", "inv_inverse", "lifts", "meshes", "planar_motion", "ring_sketch", "sag",
+           "turns"]

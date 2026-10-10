@@ -40,7 +40,10 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              # G2b: a passing engineering check's warning (CheckResult.warns): Gates' rules for quiet running
              "belt-mesh", "belt-idler", "belt-face", "belt-tensioner",
              # G2b round 2: a clamp's span off its slide, its tension change under Gates' minimum
-             "belt-align")
+             "belt-align",
+             # G2b Task 8: a passing engineering check's warning: an inertia ratio near or over Oriental's limit, a
+             # servo holding a preload, a rod's sag over its judged limit
+             "inertia-ratio", "servo-preload", "rod-sag")
 # The allowable codes whose diagnostics carry `flags` (what they flagged), so `allow(code, on=x)` can narrow
 # them to one feature, instance, face or port (M2d Task 3). The rest flag nothing narrower than their part
 # (`exceeds-build-volume` measures the whole body): `on=` is refused for them, and they are allowed whole.

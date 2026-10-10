@@ -475,6 +475,13 @@ class Part(Node):
         return origin
 
     @property
+    def mass(self):
+        """The evaluated mass inside `checks()` (G2b: `aicad.checks.mass(self)`); reserved, as every property is."""
+        from aicad.checks import mass
+
+        return mass(self)
+
+    @property
     def kind(self) -> str:
         """`"part"` or `"assembly"` (spec §3.1, §4.3); a deprecated `Part`
         with child parts reads `"part"`. Reserved, as every property is."""
@@ -1443,6 +1450,13 @@ class PartPattern(PatternMixin):
         self._owner: Part | None = None
         self.instances: list[Part] = []
         note_made(self)
+
+    @property
+    def mass(self):
+        """The evaluated mass of its instances inside `checks()` (G2b: `aicad.checks.mass(self)`)."""
+        from aicad.checks import mass
+
+        return mass(self)
 
     @property
     def count(self) -> int:

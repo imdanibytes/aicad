@@ -115,14 +115,19 @@ def aicad_errors_only(err: Exception) -> tuple[str, str | None, str | None] | No
 def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_only) -> list[CheckResult]:
     """Every part's `checks()`, parent before children, in tree order. The
     checks of one run share their measured units (`_unit`)."""
+    from aicad.checks import _MASS
+    from aicad.kernel.mass import MassReader
+
     results: list[CheckResult] = []
     token = _UNITS.set({})
+    mass_token = _MASS.set(MassReader(built, profile))  # G2b: mass() and part.mass inside checks()
     try:
         for node in _walk(built):
             _stage("checks", node.part)
             results += _run_part(node, profile, on_error)
     finally:
         _UNITS.reset(token)
+        _MASS.reset(mass_token)
     return results
 
 
@@ -270,6 +275,15 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             return measure_reach(node, decl, profile)
         if isinstance(decl, RigidSweep):
             return _rigid_sweep(node, decl)
+        if type(decl).__name__ in ("Drives", "Sag", "Lifts"):  # G2b: the engineering checks
+            from aicad.checks import _MASS
+            from aicad.kernel.mass import MassReader
+            from aicad.kernel.sizing import measure_drives, measure_lifts, measure_sag
+
+            _child(node, getattr(decl, {"Drives": "motor", "Sag": "rod", "Lifts": "servo"}[type(decl).__name__]), decl)
+            reader = _MASS.get() or MassReader(node, profile)
+            fn = {"Drives": measure_drives, "Sag": measure_sag, "Lifts": measure_lifts}[type(decl).__name__]
+            return fn(node, decl, reader)
         if isinstance(decl, BeltRule):  # G2b
             from aicad.kernel.belt_checks import measure_belt_rule
 

@@ -18,7 +18,7 @@ _LAZY = {
     ),
     **dict.fromkeys(("BuildResult", "build"), "aicad._build"),
     **dict.fromkeys(
-        ("CheckResult", "Moved", "Shift", "check", "fits", "gap", "max_overhang", "min_wall", "no_interference",
+        ("CheckResult", "Moved", "Shift", "check", "fits", "gap", "mass", "max_overhang", "min_wall", "no_interference",
          "screw_fits"),
         "aicad.checks",
     ),
@@ -46,7 +46,7 @@ __all__ = [
     "KEYSTONE_290", "KEYSTONE_291", "KEYSTONE_5240", "KEYSTONE_5241", "KEYSTONE_5250", "KEYSTONE_5251", "Length", "Loft", "M2", "M2_5", "M2_5_HEATSET", "M2_HEATSET", "M3", "M3_FLAT", "M3_HEATSET", "M4", "M4_FLAT", "M4_HEATSET", "M5", "M5_FLAT", "M6", "M6_FLAT", "Moved", "N", "PANEL_M8", "PANEL_M12", "Part",
     "PanelPart", "Pose", "Revolve", "SHAFT_1_4", "Shaft", "Shell", "Shift", "Sketch", "Split", "Stack", "Thread", "Tool", "UNC1_4_20", "UNC3_8_16", "UNC6_32", "USB_C", "WOOD_10", "WOOD_10_PAN", "WOOD_12", "WOOD_12_PAN", "WOOD_6", "WOOD_6_PAN",
     "WOOD_8", "WOOD_8_PAN", "WoodScrew", "ball_key", "build", "check", "clearance", "cards", "cm", "deg", "evaluate", "fit", "fits", "format_result", "g", "gap", "grid", "hex_key", "hole", "hypot", "inch",
-    "insert_hole", "joint", "kg", "lookup", "m", "mate", "max_overhang", "meeting", "min_wall", "mm", "mm2", "mm3", "no_interference", "polar", "reach", "read_project_file", "rpm", "s", "screw_fits", "screwdriver", "sqrt", "thread", "threads_mate", "thumb_screw", "xyz",
+    "insert_hole", "joint", "kg", "lookup", "m", "mass", "mate", "max_overhang", "meeting", "min_wall", "mm", "mm2", "mm3", "no_interference", "polar", "reach", "read_project_file", "rpm", "s", "screw_fits", "screwdriver", "sqrt", "thread", "threads_mate", "thumb_screw", "xyz",
 ]
 
 

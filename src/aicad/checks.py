@@ -25,6 +25,7 @@ straight-line motion and a set of parts at another position (`reach(..., at=)`, 
 the build adds as a warning) and an engineering check carries its record (`CheckResult.inputs`, `Input`s).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 
 from aicad.core.graph import ModelError, Ref
@@ -694,3 +695,28 @@ def check(name: str, ok: bool, measured=None, expected=None) -> Check:
     if not isinstance(name, str) or not name:
         raise ModelError(f"check() needs a non-empty name, got {value_text(name)}", code="bad-check-args", source=source)
     return Check(bool(ok), measured, expected, name=name, source=source)
+
+
+# G2b: the evaluated tree's mass reader while `run_checks` runs (`aicad.kernel.mass.MassReader`), else None
+_MASS: ContextVar = ContextVar("aicad_mass", default=None)
+
+
+def mass(part, *more) -> Quantity:
+    """The evaluated mass of `part` and `more` (child parts, part patterns, any part of the build) inside `checks()`
+    (G2b spec §3): each body's volume times its material's density, as `aicad measure`'s `mass()`; `part.mass` is
+    the same. Outside a build's checks there is no evaluated model: `bad-check-args`, naming `aicad measure`."""
+    reader = _MASS.get()
+    source = caller_source()
+    if reader is None:
+        raise ModelError("mass(...) reads the evaluated model: call it inside checks() while a build runs; outside "
+                         "one, aicad measure FILE \"mass(<path>)\"", code="bad-check-args", source=source)
+    total = 0.0
+    for p in (part, *more):
+        if not isinstance(p, (Part, PartPattern)):
+            raise ModelError(f"mass takes parts or part patterns (self.gantry), got {value_text(p)}",
+                             code="bad-check-args", source=source)
+        try:
+            total += reader(p)
+        except ModelError as err:
+            raise ModelError(err.message, code="bad-check-args", source=source) from None
+    return Quantity(total, "mass")

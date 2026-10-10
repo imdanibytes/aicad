@@ -1,0 +1,186 @@
+"""The engineering checks (G2b spec §3): `drives` (a motor sized for its load, Oriental Motor's chain), `sag` (a guide
+rod's deflection) and `lifts` (a servo's pen lift). Each is a declaration the kernel measures on the evaluated model
+(`aicad.kernel.sizing`): the moved masses are read, never typed; every input carries its provenance (measured,
+declared, datasheet, typical) and source, in the check's `inputs`; torque short is an error, an inertia ratio close
+to its limit, a rod's sag over its judged limit and a servo holding a preload are warnings, the margins info.
+
+    yield mech.drives(self.y_motor, y_train, accel=2000 * mm / s**2, speed=200 * mm / s)
+    yield mech.sag(self.y_rods[0], y_slide)
+    yield mech.lifts(self.servo, pen_follower)
+
+Pure Python: never imports OCP or `aicad.kernel`."""
+from dataclasses import dataclass
+
+from aicad.checks import Declaration, check_part
+from aicad.core.graph import ModelError
+from aicad.core.part import Part, PartPattern
+from aicad.core.units import Quantity, force_text, require, value_text
+from aicad.errors import caller_source
+
+__all__ = ["Drives", "Lifts", "Sag", "drives", "force_text", "lifts", "sag", "torque_text"]  # force_text: units'
+
+
+def _bad(message: str, source) -> ModelError:
+    return ModelError(message, code="bad-check-args", source=source)
+
+
+def torque_text(q: Quantity) -> str:
+    """A torque as the checks print it: `58mN·m` under 1N·m, else `0.48N·m`."""
+    from aicad.core.units import N, m
+
+    v = q.to(N * m)
+    return f"{v * 1000:.3g}mN·m" if abs(v) < 1 else f"{v:.3g}N·m"
+
+
+@dataclass(frozen=True, eq=False)
+class Drives(Declaration):
+    """`drives(...)`'s declaration (G2b spec §3): `motor` (a `Nema` child), the `slide` it moves and the `link` that
+    moves it (a `Belt` and its `pulley`, or a `LeadScrewPair`), `accel`, `speed`, `safety`, `closed_loop`, `friction`
+    (a force, or None: by the slide's bearings)."""
+
+    motor: object = None
+    slide: object = None
+    link: object = None
+    pulley: object = None
+    accel: Quantity | None = None
+    speed: Quantity | None = None
+    safety: float | None = None
+    closed_loop: bool = False
+    friction: Quantity | None = None
+
+    def default_name(self) -> str:
+        from aicad.checks import short_name
+
+        return f"drives({short_name(self.motor)})"
+
+
+@dataclass(frozen=True, eq=False)
+class Sag(Declaration):
+    """`sag(...)`'s declaration (G2b spec §3): `rod` (a `Rod` child), its `load` (a `Slide`, parts, or a mass),
+    `span` (or None: from its supports), `limit`, `share` (the rods carrying the load, or None)."""
+
+    rod: object = None
+    load: object = None
+    span: Quantity | None = None
+    limit: Quantity | None = None
+    share: int | None = None
+
+    def default_name(self) -> str:
+        from aicad.checks import short_name
+
+        return f"sag({short_name(self.rod)})"
+
+
+@dataclass(frozen=True, eq=False)
+class Lifts(Declaration):
+    """`lifts(...)`'s declaration (G2b spec §3): `servo` (a `Servo` child), its `load` (a `Follower`, parts, or a
+    mass), `arm` (or None: the horn's), `preload` (a force pressing the load down, or None)."""
+
+    servo: object = None
+    load: object = None
+    arm: Quantity | None = None
+    preload: Quantity | None = None
+
+    def default_name(self) -> str:
+        from aicad.checks import short_name
+
+        return f"lifts({short_name(self.servo)})"
+
+
+def _load(load, what: str, source):
+    """A load: a `Slide` or a `Follower` (their moving parts), child parts or patterns, or a mass."""
+    from aicad.kits.mech.slide import Slide
+
+    if isinstance(load, Slide) or type(load).__name__ == "Follower":
+        return load
+    if isinstance(load, Quantity):
+        return require(load, "mass", f"{what} load", source)
+    items = list(load) if isinstance(load, (list, tuple)) else [load]
+    if items and all(isinstance(p, (Part, PartPattern)) for p in items):
+        return tuple(items)
+    raise _bad(f"{what} load is a mech.Slide (its moving parts), child parts, or a mass like 0.5*kg, got "
+               f"{value_text(load)}", source)
+
+
+def drives(motor, load, *, accel, speed, safety=None, via=None, closed_loop=False, friction=None,
+           name: str | None = None) -> Drives:
+    """`motor` (a `Nema` child) drives `load` at `accel` and `speed` (G2b spec §3, Oriental Motor's chain): `load` a
+    `Train` whose first link is a belt or lead-screw link driving a `Slide`, or a `Slide` with `via=` its `Belt` or
+    `LeadScrewPair`. The required torque (T_L + T_a) x `safety` (default 2, Oriental's for an open-loop stepper)
+    against the pull-out torque at the speed's rpm (MOONS' fractions), the inertia ratio against 10 (30 with
+    `closed_loop`), the belt's pull against Gates' rated working tension x its teeth-in-mesh factor; `friction` a
+    force replaces the bearings' (LM8UU: THK's 0.003 and 0.3N of seal drag each, extrapolated)."""
+    from aicad.kits.mech.belt import Belt
+    from aicad.kits.mech.slide import LeadScrewPair, Slide
+    from aicad.kits.mech.train import Train
+    from aicad.parts.motors import Nema
+
+    source = caller_source()
+    if not isinstance(motor, Nema):
+        raise _bad(f"drives motor is a Nema child part (self.y_motor), got {value_text(motor)}", source)
+    check_part(motor, "drives motor", source)
+    if isinstance(load, Train):
+        link = next((k for k in load.links if isinstance(k.pair, (Belt, LeadScrewPair))), None)
+        slide = None if link is None else load.slide(link.b)
+        if slide is None:
+            raise _bad("drives takes a Train whose link (a belt's or a lead screw's) drives a Slide: "
+                       "mech.Train([(self.belt, self.pulley, slide)])", source)
+        pair, pulley = link.pair, link.a
+    elif isinstance(load, Slide):
+        if not isinstance(via, (Belt, LeadScrewPair)):
+            raise _bad("drives of a Slide names what moves it: via=self.belt (its first loaded pulley drives it) or "
+                       "via=mech.LeadScrewPair(...)", source)
+        slide, pair = load, via
+        pulley = next((w.part for w in via.wraps if w.spec.loaded), None) if isinstance(via, Belt) else None
+    else:
+        raise _bad(f"drives load is a mech.Train (a belt or lead-screw link driving a Slide) or a mech.Slide with "
+                   f"via=, got {value_text(load)}", source)
+    accel = require(accel, "acceleration", "drives accel", source)
+    speed = require(speed, "speed", "drives speed", source)
+    if safety is not None and (isinstance(safety, bool) or not isinstance(safety, (int, float)) or safety < 1):
+        raise _bad(f"drives safety is a factor of 1 or more (Oriental: 1.5 to 2), got {value_text(safety)}", source)
+    if friction is not None:
+        friction = require(friction, "force", "drives friction", source)
+    return Drives(motor, slide, pair, pulley, accel, speed, None if safety is None else float(safety),
+                  bool(closed_loop), friction, name=name, source=source)
+
+
+def sag(rod, load, span=None, *, limit=None, share=None, name: str | None = None) -> Sag:
+    """`rod` (a `Rod` child) under `load` (a `Slide`: its moving mass; child parts; or a mass), `share`d by the rods
+    carrying it (default: the slide's rides that are rods, else 1), as a point load at mid-span, plus its own weight:
+    the simply supported deflection (the bound checked) beside the fixed-end one, against `limit` (default 0.1mm: a
+    judgement, no published limit). `span` default: the free length between the two direct children's bores it
+    passes through, else its length."""
+    from aicad.parts.linear import Rod
+
+    source = caller_source()
+    if not isinstance(rod, Rod):
+        raise _bad(f"sag rod is a Rod child part (self.rods[0]), got {value_text(rod)}", source)
+    check_part(rod, "sag rod", source)
+    load = _load(load, "sag", source)
+    if span is not None:
+        span = require(span, "length", "sag span", source)
+    if limit is not None:
+        limit = require(limit, "length", "sag limit", source)
+    if share is not None and (isinstance(share, bool) or not isinstance(share, int) or share < 1):
+        raise _bad(f"sag share is how many rods carry the load, a whole number, got {value_text(share)}", source)
+    return Sag(rod, load, span, limit, share, name=name, source=source)
+
+
+def lifts(servo, load, arm=None, *, preload=None, name: str | None = None) -> Lifts:
+    """`servo` (a `Servo` child) lifts `load` (a `Follower`: its moving mass; child parts; or a mass) on `arm` (default
+    the horn's, when the load rides on a `ServoHorn`): F x arm against half its stall torque (the half unverified:
+    vendor blogs); `preload` (a spring or band pressing the load down) warns, as does a follower that rests on the
+    horn at the swing's lowest (the servo then holds the pen all the time: Evil Mad Scientist)."""
+    from aicad.parts.servos import Servo
+
+    source = caller_source()
+    if not isinstance(servo, Servo):
+        raise _bad(f"lifts servo is a Servo child part (self.servo), got {value_text(servo)}", source)
+    check_part(servo, "lifts servo", source)
+    load = _load(load, "lifts", source)
+    if arm is not None:
+        arm = require(arm, "length", "lifts arm", source)
+    if preload is not None:
+        preload = require(preload, "force", "lifts preload", source)
+    return Lifts(servo, load, arm, preload, name=name, source=source)

@@ -1,0 +1,369 @@
+"""The engineering checks measured (G2b spec §3): `drives`, `sag` and `lifts` on the evaluated model, each moved mass
+read (`kernel.mass`), each input recorded with its provenance (`Input`), each constant `aicad.parts.drive_data`'s
+sourced one. Working units: N, mm, kg, s (torques in N·mm, printed in N·m)."""
+import math
+
+from aicad.checks import FAIL, PASS, Input
+from aicad.core.units import Quantity, force_text, g, mm, record_text
+from aicad.kernel.evaluate import Built, port_frame
+from aicad.kernel.faces import extent_along
+from aicad.kernel.mass import _walk, mass_and_centre
+from aicad.kits.mech.sizing import torque_text
+from aicad.parts import drive_data as dd
+
+G_MM = dd.G.value  # mm/s²
+
+
+def _n(newtons: float) -> str:
+    """A force in a message: three figures, kN from 1000N (`force_text`)."""
+    return force_text(Quantity(newtons, "force"))
+
+
+def _mm(length: float) -> str:
+    """A length in a message: three figures, never dropping a whole digit (`record_text`)."""
+    return record_text(Quantity(length, "length"))
+
+
+def _times(capacity: float, demand: float, digits: int) -> str:
+    """A margin, `x5.7`; with no demand, `nothing asked`."""
+    return f"x{capacity / demand:.{digits}f}" if demand > 0 else "nothing asked"
+
+
+_SCREW_INERTIA = "the screw's own inertia"
+
+
+def _moving_mass(reader, parts) -> tuple[float, tuple | None]:
+    nodes = [n for p in parts for n in reader.nodes(p)]
+    return mass_and_centre(nodes, reader.profile)
+
+
+def _bearings(moving):
+    from aicad.parts.linear import Carriage, LinearBearing
+
+    balls = [p for p in moving if isinstance(p, LinearBearing)]
+    rails = [p for p in moving if isinstance(p, Carriage)]
+    return balls, rails
+
+
+def _friction(decl, m_kg: float, moving) -> tuple[float, list, str]:
+    """The friction force (N) of the slide's bearings and its inputs: ball bushings THK's μ and 0.3N of seal drag
+    each; rail carriages THK's μ; none: a printed bushing's 0.25 (a placeholder)."""
+    if decl.friction is not None:
+        return decl.friction.value, [Input("friction", decl.friction, "declared")], ""
+    balls, rails = _bearings(moving)
+    weight = m_kg * G_MM / 1000
+    if balls or rails:
+        mu = dd.MU_BALL_BUSHING if balls else dd.MU_RAIL
+        seals = len(balls) * dd.SEAL_DRAG.value
+        inputs = [Input("μ", mu.value, "datasheet", str(mu.source))]
+        if balls:
+            inputs.append(Input("seal drag", f"{len(balls)} x {dd.SEAL_DRAG}", "typical", str(dd.SEAL_DRAG.source)))
+        caveat = "; seal drag extrapolated from THK LMF13's 0.294N" if balls else ""
+        return mu.value * weight + seals, inputs, caveat
+    return dd.MU_PRINTED.value * weight, [Input("μ", dd.MU_PRINTED.value, "typical", str(dd.MU_PRINTED.source))], \
+        "; no bearing among its parts: a printed bushing's μ 0.25 (a placeholder)"
+
+
+def _radius(decl) -> tuple[float, str, Input]:
+    """The drive's mm per radian: a belt's pulley's pitch radius, a lead screw's lead / 2π."""
+    from aicad.kits.mech.belt import Belt
+
+    if isinstance(decl.link, Belt):
+        r = decl.pulley.spec.pd.value / 2
+        return r, f"{decl.pulley.spec.teeth}T pulley", Input("r", r * mm, "datasheet",
+                                                              "the GT2 profile: PD = teeth x 2mm / pi")
+    lead = decl.link.lead.value
+    return lead / (2 * math.pi), f"{decl.link.screw.name} lead screw", Input("lead", decl.link.lead, "datasheet",
+                                                                             decl.link.screw.name)
+
+
+def _perp(p, q, v) -> float:
+    """The distance from `p` to `q` square to the unit direction `v`."""
+    d = tuple(a - b for a, b in zip(p, q))
+    along = sum(a * b for a, b in zip(d, v))
+    return math.sqrt(max(sum(a * a for a in d) - along * along, 0.0))
+
+
+def _racking(node: Built, decl, reader, parts, centre, pull: float) -> str:
+    """Racking, info (G2b spec §3): a belt-driven slide on two rods or more: the drive's offset from the moved mass's
+    centre as a yaw moment, its radial load on the bushings (their spread along the slide) against an LM8UU's rating
+    (THK 388E), or for plain bushings the drive's distance from the farthest rod over their length (at most the moved
+    parts' along the slide) against 1/(2μ) (the 2:1 rule); the rods' span against 1m for a
+    driven-follower gantry (Linear Motion Tips)."""
+    from aicad.kernel.belts import solve_belt
+    from aicad.kits.mech.belt import Belt
+    from aicad.parts.linear import Rod
+
+    slide = decl.slide
+    rods = [r for r in slide.rides if isinstance(r, Rod)]
+    if not isinstance(decl.link, Belt) or len(rods) < 2 or centre is None:
+        return ""
+    v = slide.vector
+    solved = solve_belt(node, decl.link)
+    exits = [solved.plane.to3(e.point) for e in solved.ends]
+    drive = tuple(sum(c) / len(exits) for c in zip(*exits))
+    h = _perp(drive, centre, v)
+    origins = [port_frame(node, r.bottom).origin for r in rods]
+    span = max(_perp(a, b, v) for a in origins for b in origins)
+    balls, _ = _bearings(parts)
+    tail = (f", the rods {_mm(span)} apart, {'under' if span < dd.RACK_SPAN.value else 'over'} the 1m a "
+            f"driven-follower gantry takes (Linear Motion Tips)")
+    if balls:
+        along = [sum(a * b for a, b in zip(port_frame(node, b.bottom).origin, v)) for b in balls]
+        L = max(along) - min(along) or balls[0].spec.length.value
+        radial = pull * h / L
+        return (f"; racking: the belt {_mm(h)} off the moved mass's centre, "
+                f"{torque_text(Quantity(pull * h / 1000, 'torque'))} of yaw, "
+                f"{_n(radial)} on bushings {_mm(L)} apart against an LM8UU's {dd.LM8UU_DYNAMIC} (THK 388E: not for an "
+                f"eccentric load){tail}")
+    # plain bushings: the drive's distance from the farthest rod over the bushings' length, at most the moved
+    # parts' length along the slide (bores in the carriage)
+    far = max(_perp(drive, o, v) for o in origins)
+    bodies = [n for p in parts if p is not decl.link for top in reader.nodes(p) for n in _walk(top)
+              if n.body is not None and n.part.kind != "tool"]
+    if not bodies:
+        return ""
+    ends = [extent_along(n.body.shape, (0.0, 0.0, 0.0), v) for n in bodies]
+    L = max(hi for _, hi in ends) - min(lo for lo, _ in ends)
+    binds = 1 / (2 * dd.MU_PRINTED.value)
+    return (f"; racking: the belt {_mm(far)} from the farthest rod over bushings at most {_mm(L)} long (the moved "
+            f"parts' length along the slide), h/L {far / L:.2g}{' at or over' if far / L >= binds else ', under'} the "
+            f"{binds:g} a plain bushing binds at (the 2:1 rule, PBC, μ {dd.MU_PRINTED.value:g}: a placeholder){tail}")
+
+
+def measure_drives(node: Built, decl, reader):
+    from aicad.kernel.measure import _result
+    from aicad.kits.mech.belt import Belt
+
+    torque = decl.motor.spec.torque
+    if torque is None:
+        return _result(node, decl, FAIL, f"{decl.motor.path} ({decl.motor.spec.name} {decl.motor.spec.length}) has no "
+                       f"torque data in aicad.parts (NEMA 17 at 34, 40 and 48mm): give its datasheet's, "
+                       f"Nema(..., torque=0.45*N*m, inertia=57*g*cm**2)")
+    slide = decl.slide
+    parts = list(slide.moving)
+    if isinstance(decl.link, Belt):
+        parts.append(decl.link)  # the band, counted whole (it moves at most as the carriage does)
+    grams, centre = _moving_mass(reader, parts)
+    m_kg = grams / 1000
+    r, what, r_input = _radius(decl)
+    a = decl.accel.value  # mm/s²
+    v = decl.speed.value  # mm/s
+    eta, sf = dd.ETA.value, (decl.safety if decl.safety is not None else dd.SAFETY.value)
+    fric, f_inputs, caveat = _friction(decl, m_kg, parts)
+    rise = abs(slide.vector[2]) * m_kg * G_MM / 1000  # N: a slide that lifts carries its weight
+    load = fric + rise
+    t_load = load * r / eta  # N·mm
+    alpha = a / r  # rad/s²
+    rotor = torque.rotor.to(g * (10 * mm) ** 2) * 100  # g·mm²
+    t_acc = m_kg * a / 1000 * r / eta + rotor / 1e9 * 1e3 * alpha  # N·mm: J [kg·m²] · α → N·m → N·mm
+    need = (t_load + t_acc) * sf
+    speed_rpm = v / (2 * math.pi * r) * 60
+    holding = torque.holding.value * 1000  # N·mm
+    fraction = torque.pullout_at(speed_rpm) if torque.pullout is not None else dd.LOW_SPEED.value
+    inputs = [Input("m", grams * g, "measured", ", ".join(p.path for p in parts)),
+              Input("a", decl.accel, "declared"), Input("v", decl.speed, "declared"), r_input,
+              Input("η", eta, "datasheet", str(dd.ETA.source)),
+              Input("S_f", sf, "declared" if decl.safety is not None else "datasheet", str(dd.SAFETY.source)),
+              *f_inputs,
+              Input("holding", torque.holding, "datasheet" if torque.source else "declared",
+                    str(torque.source) if torque.source else ""),
+              Input("rotor", torque.rotor, "datasheet" if torque.source else "declared",
+                    str(torque.source) if torque.source else "")]
+    if fraction is None:
+        return _result(node, decl, FAIL, f"{speed_rpm:.0f}rpm ({decl.speed} on the {what}) is past MOONS' pull-out "
+                       f"curve (1800rpm, 24V): slow it, or a larger pulley", inputs=inputs)
+    avail = holding * fraction
+    ratio = (m_kg * 1000 * r * r) / rotor
+    limit = (dd.INERTIA_CLOSED if decl.closed_loop else dd.INERTIA_OPEN).value
+    head = (f"{torque_text(Quantity(need / 1000, 'torque'))} needed (x{sf:g}) at {speed_rpm:.0f}rpm, "
+            f"{torque_text(Quantity(avail / 1000, 'torque'))} available: {_times(avail, need, 1)}")
+    tail = (f"; T_L = F·r/η with F {_n(load)} (friction{' and weight' if rise else ''}), T_a = m·a·r/η + "
+            f"J_rotor·α (Oriental F-3 to F-5); pull-out {fraction:.2f} of holding at {speed_rpm:.0f}rpm (MOONS 2013, "
+            f"24V, about 2A){caveat}; unchecked: mid-band resonance and "
+            f"{'belt dynamics' if isinstance(decl.link, Belt) else _SCREW_INERTIA}")
+    inertia = f"; inertia ratio {ratio:.1f} (limit {limit:g}, Oriental)"
+    if need > avail:
+        return _result(node, decl, FAIL, f"{head}: short; a longer motor, a smaller pulley or less acceleration"
+                       f"{inertia}{tail}", Quantity(need / 1000, "torque"), Quantity(avail / 1000, "torque"),
+                       inputs=inputs)
+    warns = None
+    driver = "" if decl.closed_loop else ", or a closed-loop driver (limit 30)"
+    if ratio > limit:
+        inertia += (f": over it (large ratios overshoot and undershoot): a longer motor (more rotor), a smaller "
+                    f"pulley (then check its teeth in mesh){driver}")
+        warns = "inertia-ratio"
+    elif ratio > dd.INERTIA_CLOSE.value * limit:
+        inertia += (f": close (within 10%: the masses are measured, the rotor's inertia is the catalogue's): a longer "
+                    f"motor, a smaller pulley (then check its teeth in mesh){driver}")
+        warns = "inertia-ratio"
+    belt = ""
+    if isinstance(decl.link, Belt):
+        from aicad.kernel.belts import solve_belt
+
+        solved = solve_belt(node, decl.link)
+        i = next(k for k, w in enumerate(decl.link.wraps) if w.part is decl.pulley)
+        teeth = solved.teeth(i)
+        rated = decl.link.spec.rated_for(decl.pulley.spec.teeth).value * dd.teeth_factor(teeth)
+        pull = m_kg * a / 1000 + load
+        stall = holding / r
+        belt = (f"; belt pull {_n(pull)} against Gates' rated {_n(rated)} (Table 6, x{dd.teeth_factor(teeth):g} at "
+                f"{teeth} teeth): {_times(rated, pull, 0)}; a stalled motor pulls {_n(stall)} (SDP/SI's "
+                f"{_n(decl.link.spec.sdp_working.value)} is a conservative note)")
+        if pull > rated:
+            return _result(node, decl, FAIL, f"{head}{inertia}{belt}: the belt's pull is over its rating: a wider belt "
+                           f"or less acceleration{tail}", inputs=inputs)
+    rack = _racking(node, decl, reader, parts, centre, m_kg * a / 1000 + load)
+    return _result(node, decl, PASS, f"{head}{inertia}{belt}{rack}{tail}", Quantity(need / 1000, "torque"),
+                   Quantity(avail / 1000, "torque"), warns=warns, inputs=inputs)
+
+
+def _supports(node: Built, rod) -> tuple[float, float] | None:
+    """The free length of `rod` between the inner ends of the two outermost direct children's bores it passes
+    through (its diameter's `hole.bore`, coaxial within 0.2mm and 0.25deg), or None with fewer than two."""
+    from aicad.kernel.hole_checks import _world, hole_axes
+
+    bottom, top = port_frame(node, rod.bottom), port_frame(node, rod.top)
+    o = bottom.origin
+    axis = tuple(t - b for t, b in zip(top.origin, o))
+    length = math.sqrt(sum(c * c for c in axis))
+    axis = tuple(c / length for c in axis)
+    found = []
+    for child in node.children.values():
+        if child.part is rod or child.local_body is None:
+            continue
+        for holes in child.part.features:
+            spec = getattr(holes, "spec", None)
+            if spec is None or spec.purpose != "bore" or abs(spec.bore_d.value - rod.spec.d.value) > 0.5:
+                continue
+            for a in hole_axes(child, holes):
+                mouth, into, _ = _world(child, a)
+                cos = abs(sum(x * y for x, y in zip(into, axis)))
+                rel = tuple(p - q for p, q in zip(mouth, o))
+                along = sum(x * y for x, y in zip(rel, axis))
+                off = math.sqrt(max(sum(x * x for x in rel) - along * along, 0.0))
+                if cos < math.cos(math.radians(0.25)) or off > 0.2:
+                    continue
+                depth = spec.depth.value if spec.depth is not None else child_depth(
+                    child, a, into, spec.bore_d.value / 2 + 0.5)
+                end = along + depth * sum(x * y for x, y in zip(into, axis))
+                found.append((min(along, end), max(along, end)))
+    if len(found) < 2:
+        return None
+    found.sort()
+    return found[-1][0] - found[0][1], len(found)
+
+
+def _tilt(across: float) -> str:
+    """How much of the weight bears across a rod off level (gravity is -z)."""
+    if across > 0.999:
+        return ""
+    if across < 1e-6:
+        return "; it stands vertical: its weight and load act along it, nothing across"
+    return f"; tilted: {across:.2g} of the weight acts across it"
+
+
+def child_depth(child: Built, a, into, radius: float) -> float:
+    """How deep a through bore runs: the body's extent along its axis, read by a ray beside the bore (`radius` out
+    from its axis: one down the axis passes through the hole and meets nothing)."""
+    from aicad.kernel.hole_checks import Rays
+
+    start = child.to_world(a.at(-1e-3, radius))
+    params = Rays(child.shape).params(start, into)
+    return max(params) - 1e-3 if params else 0.0
+
+
+def measure_sag(node: Built, decl, reader):
+    from aicad.kernel.measure import _result
+    from aicad.kits.mech.slide import Slide
+    from aicad.parts.linear import Rod
+
+    rod = decl.rod
+    d = rod.spec.d.value
+    if isinstance(decl.load, Quantity):
+        grams, what = decl.load.to(g), Input("load", decl.load, "declared")
+    else:
+        parts = decl.load.moving if isinstance(decl.load, Slide) else decl.load
+        grams = _moving_mass(reader, parts)[0]
+        what = Input("load", grams * g, "measured", ", ".join(p.path for p in parts))
+    share = decl.share
+    if share is None:
+        rides = [p for p in decl.load.rides if isinstance(p, Rod)] if isinstance(decl.load, Slide) else []
+        share = max(1, len(rides))
+    if decl.span is not None:
+        L, how = decl.span.value, Input("span", decl.span, "declared")
+    else:
+        found = _supports(node, rod)
+        if found is None:
+            L, how = rod.length.value, Input("span", rod.length, "measured", f"{rod.path}'s length: no two bores "
+                                                                            f"found holding it (conservative)")
+        else:
+            L, how = found[0], Input("span", found[0] * mm, "measured", f"between {rod.path}'s two supports' inner "
+                                                                      f"ends")
+    E = dd.E_STEEL.value  # N/mm²
+    I = math.pi * d ** 4 / 64
+    # gravity (-z) across the rod: a vertical rod does not sag
+    bottom, top = port_frame(node, rod.bottom).origin, port_frame(node, rod.top).origin
+    axis = tuple(t - b for t, b in zip(top, bottom))
+    across = math.sqrt(max(1 - (axis[2] / math.sqrt(sum(c * c for c in axis))) ** 2, 0.0))
+    F = grams / 1000 * G_MM / 1000 / share * across  # N
+    own = reader(rod)  # g
+    q = own / rod.length.value / 1000 * G_MM / 1000 * across  # N/mm: its own weight, from its material
+    simple = F * L ** 3 / (48 * E * I) + 5 * q * L ** 4 / (384 * E * I)
+    fixed = F * L ** 3 / (192 * E * I) + q * L ** 4 / (384 * E * I)
+    limit = (decl.limit or dd.SAG_LIMIT).value
+    inputs = (what, how, Input("share", share, "declared" if decl.share else "measured"),
+              Input("rod", own * g, "measured", f"{rod.path}: its own weight"),
+              Input("E", dd.E_STEEL, "typical", str(dd.E_STEEL.source)),
+              Input("limit", limit * mm, "declared" if decl.limit else "typical", str(dd.SAG_LIMIT.source)))
+    text = (f"{simple:.3g}mm at mid-span simply supported (F·L³/48EI + 5qL⁴/384EI), {fixed:.3g}mm with fixed ends "
+            f"(/192, /384: printed clamps sit between; Engineering ToolBox), {_n(F)} on each of {share} over "
+            f"{_mm(L)}, Ø{d:g} steel{_tilt(across)}")
+    if simple > limit + 1e-12:
+        return _result(node, decl, PASS, f"{text}: over the {limit:g}mm limit (a judgement: no published limit; a "
+                       f"gravity-held pen takes 0.1 to 0.2mm): a thicker rod, a shorter span, or limit= for your "
+                       f"design, or allow('rod-sag', reason=...)", simple * mm, limit * mm, warns="rod-sag",
+                       inputs=inputs)
+    return _result(node, decl, PASS, f"{text}: within {limit:g}mm (a judgement: no published limit)", simple * mm,
+                   limit * mm, inputs=inputs)
+
+
+def measure_lifts(node: Built, decl, reader):
+    from aicad.kernel.measure import _result
+
+    servo = decl.servo.spec
+    if isinstance(decl.load, Quantity):
+        grams, what = decl.load.to(g), Input("load", decl.load, "declared")
+    else:
+        parts = decl.load.moving if hasattr(decl.load, "moving") else decl.load
+        grams = _moving_mass(reader, parts)[0]
+        what = Input("load", grams * g, "measured", ", ".join(p.path for p in parts))
+    arm = decl.arm
+    if arm is None:
+        horn = getattr(getattr(decl.load, "rides_on", None), "spec", None)
+        if horn is None or not hasattr(horn, "arm"):
+            return _result(node, decl, FAIL, "lifts needs the arm the load bears on: arm=12*mm, or a Follower riding "
+                           "on a ServoHorn")
+        arm = horn.arm
+    preload = decl.preload.value if decl.preload is not None else 0.0
+    F = grams / 1000 * G_MM / 1000 + preload
+    need = F * arm.value  # N·mm
+    cap = servo.stall.value * 1000 * dd.SERVO_FRACTION.value
+    inputs = (what, Input("arm", arm, "declared" if decl.arm is not None else "typical",
+                          "" if decl.arm is not None else str(dd.HORN_ASSUMED)),
+              Input("stall", servo.stall, "datasheet", str(servo.stall.source)),
+              Input("usable", dd.SERVO_FRACTION.value, "typical", str(dd.SERVO_FRACTION.source)))
+    text = (f"{torque_text(Quantity(need / 1000, 'torque'))} to lift {_n(F)} on a {arm.value:g}mm arm, "
+            f"{torque_text(Quantity(cap / 1000, 'torque'))} usable (half {servo.name}'s {servo.stall} stall, "
+            f"unverified): {_times(cap, need, 0)}" if need > 0 else "nothing to lift")
+    if need > cap:
+        return _result(node, decl, FAIL, f"{text}: short: a shorter arm, a lighter load, or a stronger servo",
+                       Quantity(need / 1000, "torque"), Quantity(cap / 1000, "torque"), inputs=inputs)
+    if decl.preload is not None:
+        return _result(node, decl, PASS, f"{text}; the servo holds a {decl.preload} preload pressing the pen down: "
+                       f"let gravity lower it (Evil Mad Scientist: 'rubber bands can dramatically reduce the "
+                       f"lifetime of the pen lift motor'), or allow('servo-preload', reason=...)",
+                       Quantity(need / 1000, "torque"), Quantity(cap / 1000, "torque"), warns="servo-preload",
+                       inputs=inputs)
+    return _result(node, decl, PASS, text, Quantity(need / 1000, "torque"), Quantity(cap / 1000, "torque"),
+                   inputs=inputs)

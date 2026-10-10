@@ -165,6 +165,7 @@ self.y_belt = mech.Belt(
   - **Recipes:** a belt axis, a printed tooth clamp, an idler tensioner on a slot with a captive nut and a pull screw, a servo pen lift, and a rod laid along y with `axis=`.
   - **Pointers:** to `examples/plotter_axis`.
 - **`examples/plotter_axis`:** one belt axis. A NEMA 17 with a 20T pulley, an idler on a tensioner slide, two rods with LM8UU, a carriage with two tooth clamps, and a servo pen lift. It passes `belt_ok`, `drives`, `sag`, `lifts` and `turns`. The full plotter is the after-probe, not an example.
+
 ## 7. Error codes
 
 - **`bad-belt`** (error, at the line): a belt that can't be solved. That covers a wrap list under two pulleys, crossing spans, a pulley off the belt's plane, ends that aren't frame ports, and a closed loop with clamps.

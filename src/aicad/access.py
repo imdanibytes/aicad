@@ -13,6 +13,7 @@ far (a ball-end key, Wera's 25deg).
     yield reach([self.coupler.set_a, self.coupler.set_b])        # a port's screw, along its frame
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+import itertools
 from dataclasses import dataclass
 
 from aicad.catalog import UNC6_32, Bolt, WoodScrew
@@ -23,6 +24,7 @@ from aicad.errors import caller_source
 TILT_STEPS = 12  # azimuths a ball-end key's tilts are tried at (and the default tool's, to name one in a fix)
 PH1_UP_TO = 3.6  # mm: a Phillips screw up to this diameter (#6, M3.5) takes a PH1, a larger one a PH2 (typical)
 MAX_TILT = 30.0  # deg: no ball end is sold that turns further (Wera and Bondhus give 25deg)
+BALL_TILT = 25.0  # deg: a ball-end key's tilt (Wera's), ball_key()'s default and the one a fix offers
 
 
 def _bad(message: str, source) -> ModelError:
@@ -85,7 +87,7 @@ def hex_key(size=None, room=None) -> KeyTool:
     return KeyTool(None if size is None else key(size), _room(room, source))
 
 
-def ball_key(angle=25 * deg, size=None, room=None) -> KeyTool:
+def ball_key(angle=BALL_TILT * deg, size=None, room=None) -> KeyTool:
     """A ball-end hex key, tilting up to `angle` off the screw's axis (Wera's 25deg)."""
     from aicad.parts.data import hex_key as key
 
@@ -113,6 +115,19 @@ def thumb_screw(knob_d) -> FingerTool:
     return FingerTool(knob)
 
 
+def _key(tool: KeyTool, screw):
+    """The DIN 911 key `tool` is: its own, else the screw's (`key_for`)."""
+    from aicad.parts.data import key_for
+
+    return tool.key if tool.key is not None else key_for(screw)
+
+
+def _a(number: str) -> str:
+    """`number` with its article, as read aloud: "an 18mm", "an 8mm", "a 4mm"."""
+    whole = "".join(itertools.takewhile(str.isdigit, number))
+    return f"{'an' if whole.startswith('8') or whole in ('11', '18') else 'a'} {number}"
+
+
 def tool_for(screw) -> KeyTool | DriverTool:
     """The tool a screw takes: a `Bolt` (a socket head, or ISO 10642's hex-socket flat head) a hex key; a Phillips
     head (a wood screw, the oval-headed `UNC6_32`) a screwdriver."""
@@ -123,12 +138,12 @@ def tool_for(screw) -> KeyTool | DriverTool:
 
 def envelope(tool, screw, room=None) -> tuple[Piece, ...]:
     """`tool`'s envelope for `screw`, from the head's top outward; `room` (mm or a length) overrides the tool's."""
-    from aicad.parts.data import FINGERS, HAND_D, HAND_L, PH1, PH2, key_for
+    from aicad.parts.data import FINGERS, HAND_D, HAND_L, PH1, PH2
 
     r = room.value if isinstance(room, Quantity) else room
     hand_l = HAND_L.value
     if isinstance(tool, KeyTool):
-        key = tool.key if tool.key is not None else key_for(screw)
+        key = _key(tool, screw)
         shaft = r if r is not None else tool.room if tool.room is not None else key.l1.value
         return (Piece(0.0, shaft, round(key.e.value + 1.0, 6), "key"), Piece(shaft, hand_l, HAND_D.value, "hand"))
     if isinstance(tool, DriverTool):
@@ -141,17 +156,16 @@ def envelope(tool, screw, room=None) -> tuple[Piece, ...]:
 
 def tool_text(tool, screw, room=None) -> str:
     """The tool in words, as a reach message names it."""
-    from aicad.parts.data import key_for
-
     pieces = envelope(tool, screw, room)
     if isinstance(tool, KeyTool):
-        key = tool.key if tool.key is not None else key_for(screw)
+        key = _key(tool, screw)
         kind = "ball-end hex key" if tool.tilt else "hex key"
         tilt = f", tilting up to {tool.tilt:g}deg" if tool.tilt else ""
-        return f"a {key.s.value:g}mm {kind} (DIN 911), {pieces[0].length:g}mm into the socket{tilt}, a hand beyond"
+        socket = f"{pieces[0].length:g}mm into the socket{tilt}, a hand beyond"
+        return f"{_a(f'{key.s.value:g}mm')} {kind} (DIN 911), {socket}"
     if isinstance(tool, DriverTool):
-        return f"a screwdriver, {pieces[0].d:g}mm shaft {pieces[0].length:g}mm long, a {pieces[1].d:g}mm handle"
-    return f"fingers round a {tool.knob_d:g}mm knob"
+        return f"a screwdriver, {pieces[0].d:g}mm shaft {pieces[0].length:g}mm long, {_a(f'{pieces[1].d:g}mm')} handle"
+    return f"fingers round {_a(f'{tool.knob_d:g}mm')} knob"
 
 
 def head_top(spec, screw) -> float:

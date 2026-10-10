@@ -1,7 +1,7 @@
 """reach measured (D1 Task 6, spec §3): the envelope against every other part, the failure naming the screw, the
 part in the way, where and the fix (an access hole, the key's short arm, a longer key, a ball-end key), at another
 position (`at=`), and a port's screw."""
-from aicad import M3, Assembly, Box, Holes, Moved, Part, Shift, ball_key, build, hole, mm, reach
+from aicad import M3, M4, Assembly, Box, Holes, Moved, Part, Shift, ball_key, build, deg, hole, mm, reach
 from aicad.parts import Coupler
 
 
@@ -22,20 +22,26 @@ class Block(Part):
         self.box = Box(*(s * mm for s in self.size))
 
 
-def scene(z, size=(30, 30, 5), x=0, tool=None, at=None, room=None):
-    """The plate and a block at (x, 0, z); one reach of the plate's screw."""
+def scene(z, size=(30, 30, 5), x=0, tool=None, y=0, at=None, room=None, label="lid away", nest=False):
+    """The plate and a block at (x, y, z); one reach of the plate's screw, `at` a z shift of the block; `nest`: the
+    scene turned 90deg inside another assembly."""
     block = type("B", (Block,), {"size": size})
 
     class Scene(Assembly):
         def build(self):
             self.plate = Plate()
-            self.lid = block().at(x * mm, 0 * mm, z * mm)
+            self.lid = block().at(x * mm, y * mm, z * mm)
 
         def checks(self):
-            moved = None if at is None else Moved("lid away", ((self.lid, Shift((0.0, 0.0, at))),))
+            moved = None if at is None else Moved(label, ((self.lid, Shift((0.0, 0.0, at))),))
             yield reach(self.plate.screws, tool=tool, room=room, at=moved)
 
-    [check] = [c for c in build(Scene()).checks if c.name.startswith("reach(")]  # not the plate's under seat
+    class Outer(Assembly):
+        def build(self):
+            self.scene = Scene().at(0 * mm, 0 * mm, 0 * mm, turn=90 * deg)
+
+    [check] = [c for c in build(Outer() if nest else Scene()).checks
+               if c.name.startswith("reach(")]  # not the plate's under seat
     return check
 
 
@@ -72,8 +78,54 @@ def test_a_ball_end_key_tilts_past_a_narrow_block():
 
 
 def test_at_another_position_the_block_is_out_of_the_way():
-    assert scene(30, at=100.0).status == "pass"
-    assert "at lid away" in scene(30, at=100.0).name
+    check = scene(30, at=100.0)
+    assert check.status == "pass" and "at lid away" in check.name, check.message
+
+
+def test_at_another_position_a_part_moved_into_the_way_blocks():
+    """Review Critical 1: a lid placed clear (z 200) and moved over the key (z 30) is cut where it went."""
+    check = scene(200, at=-170.0, label="lid lowered")
+    assert check.status == "fail" and check.code == "tool-blocked", check.message
+    for words in ("blocked at lid lowered by lid", "the key (3.82mm across", "at (0, 0, 32.5)mm",
+                  "an access hole ≥ Ø4mm through lid"):
+        assert words in check.message, (words, check.message)
+
+
+def test_a_moved_post_names_the_longer_key_where_it_went():
+    """A post built far below (z -200) and moved up beside the screw (z 8 to 70): the longer key's room is from
+    where it went, as for the post placed there."""
+    check = scene(-200, size=(4, 4, 62), x=8, at=208.0)
+    assert check.status == "fail" and "a longer key: room ≥ 63mm" in check.message, check.message
+
+
+def test_a_nested_scene_says_the_tilt_in_its_own_axes():
+    """The scene turned 90deg in another assembly: the ball-end key's tilt reads as the unturned scene's (+y in the
+    scene's own axes), as the overlap point does. The block (y -28 to 2) leaves only +y open."""
+    one_side = dict(size=(60, 30, 5), z=30, y=-13)
+    plain, nested = scene(**one_side), scene(**one_side, nest=True)
+    assert "deg toward +y clears it" in plain.message, plain.message
+    assert "deg toward +y clears it" in nested.message and "at (0, 0, 32.5)mm" in nested.message, nested.message
+
+
+class PlateM4(Part):
+    def build(self):
+        self.slab = Box(40 * mm, 40 * mm, 8 * mm)
+        self.screws = Holes(hole.clearance(M4, seat="counterbore")).through(self.slab.top)
+
+
+def test_the_pass_names_each_tool_when_the_screws_differ():
+    class Two(Assembly):
+        def build(self):
+            self.small = Plate()
+            self.large = PlateM4().at(60 * mm, 0 * mm, 0 * mm)
+
+        def checks(self):
+            yield reach([self.small.screws, self.large.screws])
+
+    [check] = [c for c in build(Two()).checks if c.name.startswith("reach(")]
+    assert check.status == "pass", check.message
+    for words in ("2 screws reachable", "two.small.screws: a 2.5mm hex key", "two.large.screws: a 3mm hex key"):
+        assert words in check.message, (words, check.message)
 
 
 def test_a_ports_screw_is_reached_along_its_frame():
@@ -86,4 +138,5 @@ def test_a_ports_screw_is_reached_along_its_frame():
             yield reach([self.coupler.set_a, self.coupler.set_b])
 
     [check] = build(Shaft()).checks
-    assert check.status == "fail" and "coupler.set_a" in check.message and "wall" in check.message, check.message
+    assert check.status == "fail" and "wall" in check.message, check.message
+    assert check.message.startswith("shaft.coupler.set_a's"), check.message  # the path form, as a hole's

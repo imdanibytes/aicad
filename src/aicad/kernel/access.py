@@ -20,7 +20,7 @@ from aicad.kernel.evaluate import port_frame
 from aicad.kernel.faces import extent_along, volume_props
 from aicad.kernel.hole_checks import _holder, _world, hole_axes
 from aicad.kernel.measure import _bounding, _faces_text, _local_text, _result, _step_moves
-from aicad.access import TILT_STEPS, KeyTool, Piece, envelope, head_top, tool_for, tool_text
+from aicad.access import BALL_TILT, TILT_STEPS, KeyTool, Piece, _key, envelope, head_top, tool_for, tool_text
 
 BLOCK = 1e-3  # mm³: an overlap above this blocks a tool (a boolean's noise is far below)
 LONGEST = 150.0  # mm: a longer key is offered up to this room
@@ -29,7 +29,8 @@ SHORT_ARM_FIX = "the key's short arm in the socket, reach(..., room={l2:g}*mm), 
 
 @dataclass(frozen=True)
 class _Head:
-    label: str  # the screw's name: plate.screws[0], coupler.set_a
+    label: str  # the screw's name, by path as no_interference names parts: rig.plate.screws[0], rig.coupler.set_a
+    group: str  # its target's: the Holes' path, or the port's
     point: tuple  # its head's top, world
     out: tuple  # its axis outward, a world unit vector
     screw: object
@@ -44,6 +45,7 @@ class _Hit:
     centre: tuple
     names: list
     marks: tuple
+    move: object  # the `at=` move of the unit in the way (gp_Trsf), or None: as placed
 
 
 def _cylinder(point, axis, piece: Piece):
@@ -80,8 +82,8 @@ def _heads(node, decl, moves) -> list[_Head]:
             owner = node.children.get(target.owner.name)
             frame = port_frame(node, target)
             t = moves.get(target.owner.name)
-            out.append(_Head(f"{target.owner.name}.{target.name}", _move(frame.point(), t), _turn(frame.n, t),
-                             target.hardware, owner))
+            label = f"{target.owner.path}.{target.name}"
+            out.append(_Head(label, label, _move(frame.point(), t), _turn(frame.n, t), target.hardware, owner))
             continue
         owner = _holder(node, target, "reach", decl)
         t = moves.get(owner.part.name)
@@ -91,12 +93,15 @@ def _heads(node, decl, moves) -> list[_Head]:
             mouth, into, _ = _world(owner, a)
             out_axis = tuple(-c for c in into)
             point = tuple(m + top * o for m, o in zip(mouth, out_axis))
-            out.append(_Head(a.name(target), _move(point, t), _turn(out_axis, t), screw, owner))
+            out.append(_Head(a.name(target), target.path, _move(point, t), _turn(out_axis, t), screw, owner))
     return out
 
 
 def _first_hit(point, axis, pieces, bodies) -> _Hit | None:
-    """The first piece, nearest the head first, that a body overlaps by more than `BLOCK`, with where."""
+    """The first piece, nearest the head first, that a body overlaps by more than `BLOCK`, with where. A body `at=`
+    moved is cut as built, the piece moved back by the inverse of its move: both boxes and the boolean in the body's
+    own place, so its faces keep their names (review Critical 1: a box where it went against the piece moved back
+    missed a part moved into the way)."""
     for piece in pieces:
         tool = _cylinder(point, axis, piece)
         box = _box(tool)
@@ -111,14 +116,16 @@ def _first_hit(point, axis, pieces, bodies) -> _Hit | None:
             if props.Mass() > BLOCK:
                 c = props.CentreOfMass()
                 names, marks = _bounding(op, unit, op.Shape())
-                return _Hit(piece, unit, props.Mass(), _move((c.X(), c.Y(), c.Z()), trsf), names, tuple(marks))
+                return _Hit(piece, unit, props.Mass(), _move((c.X(), c.Y(), c.Z()), trsf), names, tuple(marks),
+                            trsf)
     return None
 
 
-def _tilted(head: _Head, pieces, bodies, angle: float):
+def _tilted(node, head: _Head, pieces, bodies, angle: float):
     """`(tilt, azimuth vector)` of the first tilt (angle/2, then angle, at `TILT_STEPS` azimuths) that clears every
-    piece, else None."""
-    a = head.out
+    piece, else None. The azimuths and the vector are in `node`'s own axes, as a message's points are."""
+    place = node.placement
+    a = _turn(head.out, None if place is None else place.Inverted())
     ref = (1.0, 0.0, 0.0) if abs(a[0]) < 0.9 else (0.0, 1.0, 0.0)
     u = _unit(_cross(a, ref))
     v = _cross(a, u)
@@ -127,7 +134,7 @@ def _tilted(head: _Head, pieces, bodies, angle: float):
         for k in range(TILT_STEPS):
             phi = 2 * math.pi * k / TILT_STEPS
             side = tuple(math.cos(phi) * x + math.sin(phi) * y for x, y in zip(u, v))
-            axis = tuple(c * x + s * y for x, y in zip(a, side))
+            axis = tuple(c * x + s * y for x, y in zip(head.out, _turn(side, place)))
             if _first_hit(head.point, axis, pieces, bodies) is None:
                 return tilt, side
     return None
@@ -148,27 +155,25 @@ def _direction_text(v) -> str:
         f"{round(c, 2) + 0.0:g}" for c in v) + ")"
 
 
-def _fix(head: _Head, tool, hit: _Hit, bodies, room) -> str:
-    name = hit.unit.part.path.rsplit(".", 1)[-1]
+def _fix(node, head: _Head, tool, hit: _Hit, bodies, room, name: str) -> str:
     access = f"an access hole ≥ Ø{math.ceil(hit.piece.d * 2) / 2:g}mm through {name} along the screw's axis"
     pieces = envelope(tool, head.screw, room)
     fixes = []
     if hit.piece.what in ("hand", "handle") and isinstance(tool, KeyTool):
-        from aicad.parts.data import key_for
-
-        key = tool.key if tool.key is not None else key_for(head.screw)
+        key = _key(tool, head.screw)
         short = envelope(tool, head.screw, key.l2.value)
         if _first_hit(head.point, head.out, short, bodies) is None:
             fixes.append(SHORT_ARM_FIX.format(l2=key.l2.value))
         else:
-            _, hi = extent_along(hit.unit.shape, head.point, head.out)
+            back = None if hit.move is None else hit.move.Inverted()  # the head in the blocker's as-built place
+            _, hi = extent_along(hit.unit.shape, _move(head.point, back), _turn(head.out, back))
             need = math.ceil(hi + 0.5)
             longer = envelope(tool, head.screw, float(need))
             if need <= LONGEST and _first_hit(head.point, head.out, longer, bodies) is None:
                 fixes.append(f"a longer key: room ≥ {need:g}mm takes the hand past {name} (reach(..., "
                              f"room={need:g}*mm))")
     if isinstance(tool, KeyTool) and not tool.tilt:
-        tilt = _tilted(head, pieces, bodies, 25.0)
+        tilt = _tilted(node, head, pieces, bodies, BALL_TILT)
         if tilt is not None:
             fixes.append(f"a ball-end key tilted {tilt[0]:g}deg toward {_direction_text(tilt[1])} clears it "
                          "(tool=ball_key())")
@@ -177,14 +182,14 @@ def _fix(head: _Head, tool, hit: _Hit, bodies, room) -> str:
 
 
 def _bodies(node, moves) -> list:
-    """`(unit, shape, box, move)` of every direct child with a body but a `Tool`: its shape as built, its box where
-    `at=` moved it (`move`, or None)."""
+    """`(unit, shape, box, move)` of every direct child with a body but a `Tool`: its shape and box as built, and
+    where `at=` moved it (`move`, or None); `_first_hit` moves the tool back by the inverse."""
     out = []
     for unit in node.children.values():
         if unit.part.kind == "tool" or not unit.solids():
             continue
         t = moves.get(unit.part.name)
-        out.append((unit, unit.shape, _box(unit.shape if t is None else unit.shape.Moved(TopLoc_Location(t))), t))
+        out.append((unit, unit.shape, _box(unit.shape), t))
     return out
 
 
@@ -201,17 +206,23 @@ def measure_reach(node, decl, profile):
         if hit is None:
             continue
         if isinstance(tool, KeyTool) and tool.tilt:
-            found = _tilted(head, pieces, bodies, tool.tilt)
+            found = _tilted(node, head, pieces, bodies, tool.tilt)
             if found is not None:
                 tilted.append((head, found))
                 continue
         blocked.append((head, tool, hit))
     where = "" if decl.at is None else f" at {decl.at.label}"
     if not blocked:
-        what = tool_text(decl.tool or tool_for(heads[0].screw), heads[0].screw, decl.room)
+        texts = {}  # each distinct tool's words: the targets that take it
+        for h in heads:
+            text = tool_text(decl.tool if decl.tool is not None else tool_for(h.screw), h.screw, decl.room)
+            texts.setdefault(text, {})[h.group] = None
+        what = (f"{next(iter(texts))}, clear of every part" if len(texts) == 1 else
+                "; ".join(f"{', '.join(groups)}: {text}" for text, groups in texts.items())
+                + "; each clear of every part")
         tilts = "".join(f"; {h.label} tilted {t:g}deg toward {_direction_text(s)}" for h, (t, s) in tilted)
         noun = "screw" if len(heads) == 1 else "screws"
-        return _result(node, decl, PASS, f"{len(heads)} {noun} reachable{where}: {what}, clear of every part{tilts}",
+        return _result(node, decl, PASS, f"{len(heads)} {noun} reachable{where}: {what}{tilts}",
                        Quantity(0.0, "volume"), Quantity(0.0, "volume"))
     head, tool, hit = blocked[0]
     name = hit.unit.part.path.rsplit(".", 1)[-1]
@@ -220,6 +231,6 @@ def measure_reach(node, decl, profile):
     message = (f"{head.label}'s {head.screw} is blocked{where} by {name}: {tool_text(tool, head.screw, decl.room)}; "
                f"the {p.what} ({p.d:g}mm across, {p.start:g} to {p.start + p.length:g}mm out from the head) overlaps "
                f"{name} by {round(hit.volume, 3):g}mm³ at {_local_text(node, hit.centre)}, bounded by "
-               f"{_faces_text(hit.names)}{more}; fix: {_fix(head, tool, hit, bodies, decl.room)}")
+               f"{_faces_text(hit.names)}{more}; fix: {_fix(node, head, tool, hit, bodies, decl.room, name)}")
     return _result(node, decl, FAIL, message, Quantity(hit.volume, "volume"), Quantity(0.0, "volume"),
                    code="tool-blocked", location=hit.centre, marks=hit.marks)

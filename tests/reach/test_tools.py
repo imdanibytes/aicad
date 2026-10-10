@@ -21,10 +21,12 @@ def test_phillips_heads_take_a_screwdriver_by_size():
     assert envelope(tool_for(UNC6_32), UNC6_32) == (Piece(0.0, 60.0, 4.0, "shaft"), Piece(60.0, 20.0, 18.0, "handle"))
     assert envelope(tool_for(WOOD_8), WOOD_8) == (Piece(0.0, 100.0, 6.0, "shaft"), Piece(100.0, 20.0, 36.0, "handle"))
     assert envelope(screwdriver("PH1"), M3)[0].d == 4.0
+    assert tool_text(tool_for(UNC6_32), UNC6_32) == "a screwdriver, 4mm shaft 60mm long, an 18mm handle"
 
 
 def test_a_thumb_screw_and_a_ball_key():
     assert envelope(thumb_screw(16 * mm), M4) == (Piece(0.0, 20.0, 36.0, "fingers"),)
+    assert ball_key().tilt == 25.0  # Wera's
     key = ball_key(angle=25 * deg)
     assert isinstance(key, KeyTool) and key.tilt == 25.0 and isinstance(thumb_screw(16 * mm), FingerTool)
 

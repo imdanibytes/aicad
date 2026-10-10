@@ -87,7 +87,10 @@ def _measuring(what: str):
 
 def _quantity(plain: dict) -> Quantity:
     """A `{"value", "unit"}` from the measure engine as a `Quantity`."""
-    return Quantity(plain["value"], _DIM[plain["unit"]])
+    dim = _DIM.get(plain["unit"])
+    if dim is None:  # a compound's unit (`g*mm3/s2`) has no card value
+        raise not_measurable(f"the measure came out in {plain['unit']}, a unit no card value has")
+    return Quantity(plain["value"], dim)
 
 
 def _point(values) -> tuple[Quantity, Quantity, Quantity]:

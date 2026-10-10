@@ -55,6 +55,47 @@ def test_old_dimensions_and_messages_are_unchanged():
         (30 * deg) ** 2
     with pytest.raises(UnitError, match="cannot add 2N"):
         2 * N + 3 * mm
+    for a, b in ((30 * deg, 2 * deg), (30 * deg, 2 * s), (2 * s, 30 * deg)):
+        with pytest.raises(UnitError, match=rf"cannot multiply {a} by {b} \(only by plain numbers\)$"):
+            a * b
+
+
+def test_an_angle_still_divides_by_time_and_only_so():
+    assert 30 * deg / (2 * s) == (30 * deg / (2 * s)) and (30 * deg / (2 * s)).dim == "angular speed"
+    assert (30 * deg / (5 * s)) == 1 * rpm and 2 * (1 * rpm) * (30 * s) == 360 * deg
+    assert ((1 * rpm) * (60 * s)).dim == "angle" and (60 * s * (1 * rpm)).to(deg) == pytest.approx(360)
+    assert (360 * deg / (1 * rpm)) == 60 * s and (30 * deg) / 2 == 15 * deg and 2 * (30 * deg) == 60 * deg
+    for a, b in ((30 * deg, 2 * Hz), (2 * s, 30 * deg), (3 * mm, 2 * deg)):
+        with pytest.raises(UnitError, match=rf"cannot divide {a} and {b}"):
+            a / b
+    with pytest.raises(UnitError, match=r"cannot multiply 1rpm by 2rpm"):
+        (1 * rpm) * (2 * rpm)
+
+
+def test_a_compound_with_several_units_below_the_line_is_parenthesised():
+    assert str(Quantity(2, "L-1 M1 T-1 A0")) == "2g/(mm·s)"
+    assert Quantity(2, "L-1 M1 T-1 A0").to_plain()["unit"] == "g/(mm*s)"
+    assert str(Quantity(2, "L1 M0 T-2 A-1")) == "2mm/(s²·deg)"
+    assert str(Quantity(2, "L0 M0 T-1 A-1")) == "2/(s·deg)" and str(Quantity(2, "L0 M1 T-2 A0")) == "2g/s²"
+
+
+def test_zero_and_mismatched_cases_are_aicad_errors():
+    with pytest.raises(UnitError) as exc:
+        (5 * mm).to(0 * mm)
+    assert exc.value.code == "bad-arithmetic"
+    with pytest.raises(UnitError, match="cannot express 5mm in 2N"):
+        (5 * mm).to(2 * N)
+    with pytest.raises(UnitError, match="cannot express 5mm in 3"):
+        (5 * mm).to(3)
+    with pytest.raises(UnitError) as exc:
+        (0 * s) ** -1
+    assert exc.value.code == "bad-arithmetic" and "too large" not in exc.value.message
+    with pytest.raises(UnitError) as exc:
+        (4 * N) / (0 * s)
+    assert exc.value.code == "bad-arithmetic"
+    with pytest.raises(UnitError, match=r"cannot raise 30deg to a power \(an angle"):
+        (30 * deg) ** 2
+    assert (3 * N) ** 0 == 1 and (4 * s) ** 1 == 4 * s and (2 * s) ** 2 == Quantity(4, "L0 M0 T2 A0")
 
 
 def test_a_mismatch_is_still_unit_mismatch_naming_an_example():

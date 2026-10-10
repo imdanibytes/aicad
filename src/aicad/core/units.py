@@ -94,7 +94,8 @@ def _symbol(dim: str, ascii_: bool = False) -> str:
     dot = "*" if ascii_ else "·"
     top = [u + (power(exps[i]) if exps[i] != 1 else "") for u, i in _BASE if exps[i] > 0]
     bottom = [u + (power(-exps[i]) if exps[i] != -1 else "") for u, i in _BASE if exps[i] < 0]
-    return (dot.join(top) or "1") + ("/" + dot.join(bottom) if bottom else "")
+    under = dot.join(bottom)
+    return (dot.join(top) or "1") + (f"/({under})" if len(bottom) > 1 else f"/{under}" if bottom else "")
 
 
 def _of_exps(base_value: float, exps: tuple, computed: str) -> "Quantity | float":
@@ -111,10 +112,15 @@ def _of_exps(base_value: float, exps: tuple, computed: str) -> "Quantity | float
     return Quantity(base_value, "L{} M{} T{} A{}".format(*exps))
 
 
-def _angled(a: tuple, b: tuple) -> bool:
-    """Whether two dimensions may not combine (angle kept apart): one has an angle and either has a length or a mass
-    (an angle divides by a time only: `rpm`)."""
-    return (a[3] != 0 or b[3] != 0) and any(x[i] != 0 for x in (a, b) for i in (0, 1))
+def _angled(a: tuple, b: tuple, exps: tuple) -> bool:
+    """Whether two dimensions may not combine into `exps` (angle kept apart): an angle never meets a length or a mass,
+    and with a time it makes an angle (`rpm * s`), an angular speed (`deg / s`, `deg * Hz`) or a time (`deg / rpm`),
+    never an angle squared or an angle·time. Otherwise it multiplies and divides by plain numbers only."""
+    if a[3] == 0 and b[3] == 0:
+        return False
+    if any(x[i] != 0 for x in (a, b) for i in (0, 1)):
+        return True
+    return exps[3] not in (0, 1) or (exps[3] == 1 and exps[2] > 0)
 
 
 @dataclass(frozen=True)
@@ -156,9 +162,9 @@ class Quantity:
     def __mul__(self, k):
         if isinstance(k, Quantity):
             a, b = _exps(self.dim), _exps(k.dim)
-            if _angled(a, b):
-                raise UnitError(f"cannot multiply {self} by {k} (only by plain numbers)")
             exps = tuple(x + y for x, y in zip(a, b))
+            if _angled(a, b, exps):
+                raise UnitError(f"cannot multiply {self} by {k} (only by plain numbers)")
             return _of_exps(self.value * _scale(self.dim) * k.value * _scale(k.dim), exps, f"{self} * {k}")
         if not _number(k):
             return NotImplemented
@@ -173,11 +179,11 @@ class Quantity:
                     raise UnitError(f"cannot divide {self} by {k}", code="bad-arithmetic")
                 return self.value / k.value
             a, b = _exps(self.dim), _exps(k.dim)
-            if _angled(a, b):
+            exps = tuple(x - y for x, y in zip(a, b))
+            if _angled(a, b, exps):
                 self._same(k, "divide")  # today's message: "cannot divide 30deg and 3mm"
             if k.value == 0:
                 raise UnitError(f"cannot divide {self} by {k}", code="bad-arithmetic")
-            exps = tuple(x - y for x, y in zip(a, b))
             return _of_exps(self.value * _scale(self.dim) / (k.value * _scale(k.dim)), exps, f"{self} / {k}")
         if not _number(k):
             return NotImplemented
@@ -190,7 +196,7 @@ class Quantity:
             return NotImplemented
         exps = _exps(self.dim)
         if exps[3] != 0:
-            raise UnitError(f"cannot raise {self} to a power (only lengths, areas and volumes)")
+            raise UnitError(f"cannot raise {self} to a power (an angle takes none; lengths, masses, times and their products do)")
         if n != n or n in (float("inf"), float("-inf")) or n != int(n):
             raise UnitError(f"cannot raise {self} to {n:g}: only whole powers; use sqrt() for a square root")
         computed, new = f"{self} ** {int(n)}", tuple(e * int(n) for e in exps)
@@ -198,7 +204,9 @@ class Quantity:
             _of_exps(0.0, new, computed)
         try:
             return _of_exps(float(self.value * _scale(self.dim)) ** int(n), new, computed)
-        except (OverflowError, ZeroDivisionError):
+        except ZeroDivisionError:
+            raise UnitError(f"{computed}: cannot divide by zero", code="bad-arithmetic") from None
+        except OverflowError:
             raise UnitError(f"{computed} is too large to represent", code="bad-arithmetic") from None
 
     def __lt__(self, other):
@@ -214,7 +222,8 @@ class Quantity:
         return self.value >= self._same(other, "compare").value
 
     def __str__(self) -> str:
-        return f"{self.value:g}{_symbol(self.dim)}"
+        unit = _symbol(self.dim)
+        return f"{self.value:g}{unit[1:] if unit.startswith('1/') else unit}"  # `2/s`, not `21/s`
 
     def to_plain(self) -> dict:
         return {"value": float(self.value), "unit": _symbol(self.dim, ascii_=True)}
@@ -224,6 +233,8 @@ class Quantity:
         dimension, else `unit-mismatch`."""
         if not isinstance(unit, Quantity) or _exps(unit.dim) != _exps(self.dim):
             raise UnitError(f"cannot express {self} in {value_text(unit)}")
+        if unit.value == 0:
+            raise UnitError(f"cannot express {self} in {unit}", code="bad-arithmetic")
         return self.value * _scale(self.dim) / (unit.value * _scale(unit.dim))
 
 

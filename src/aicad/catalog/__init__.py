@@ -568,7 +568,8 @@ def fit(item: "Bearing | Quantity", mode: str, profile: Profile | None = None) -
     elif isinstance(item, Quantity):
         d = require(item, "length", "fit diameter")
     else:
-        raise CatalogError(f"fit: expected a bearing like BEARING_608 or a diameter like 24*mm, got {value_text(item)}")
+        raise CatalogError(f"fit: expected a bearing like BEARING_608 or LM8UU, or a diameter like 24*mm, "
+                           f"got {value_text(item)}")
     return d + p.fits[mode]
 
 

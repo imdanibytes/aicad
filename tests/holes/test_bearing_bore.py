@@ -79,3 +79,58 @@ def test_fit_takes_a_linear_bearing_s_od():
 
     assert fit(LM8UU, "press", FDM).value == pytest.approx(14.9)
     assert fit(LinearBearing("LM8UU"), "press", FDM).value == pytest.approx(14.9)
+
+
+def test_a_shielded_688_takes_its_shielded_lip():
+    """NSK's Da max is 14.4 open and 14.2 shielded; B688ZZ (5mm wide) is told apart from the open 688 by its name."""
+    from aicad.parts import BallBearing
+    from aicad.parts.data import B688, B688ZZ, F688ZZ
+
+    assert sizes(hole.bore(B688ZZ, fit="press", shoulder=True)) == [
+        ("circle", 16.1, 5.0, "seat"), ("circle", 14.4, None, "wall")]  # 14.2 + 0.2
+    assert sizes(hole.bore(BallBearing("688ZZ"), fit="press", shoulder=True))[1][1] == 14.4
+    assert sizes(hole.bore(F688ZZ, fit="press", shoulder=True))[1][1] == 14.4
+    assert sizes(hole.bore(B688, fit="press", shoulder=True))[1][1] == 14.6  # 14.4 + 0.2
+
+
+def test_the_lip_says_which_bearing_it_is_sized_for():
+    text = hole.bore(ball_bearing("608"), fit="press", shoulder=True).explain()
+    assert "the open bearing's" in text and "shoulder=" in text and "[fits] hole" in text
+    assert "shielded" in hole.bore(ball_bearing("688ZZ"), fit="press", shoulder=True).explain()
+
+
+def test_a_flanged_bearing_takes_its_round_twin_s_lip():
+    from aicad.parts.data import F608
+    assert sizes(hole.bore(F608, fit="press", shoulder=True))[1] == ("circle", 20.2, None, "wall")
+
+
+def test_a_catalog_bearing_with_no_twin_asks_for_a_lip():
+    from aicad import Bearing
+
+    six_thousand = Bearing(name="6000", bore=10 * mm, od=26 * mm, width=8 * mm)
+    with pytest.raises(HoleError) as exc:
+        hole.bore(six_thousand, shoulder=True)
+    assert exc.value.code == "bad-hole" and "shoulder=20*mm" in exc.value.message
+    assert sizes(hole.bore(six_thousand, fit="press", shoulder=20 * mm))[1] == ("circle", 20.2, None, "wall")
+
+
+def test_a_shielded_catalog_688_finds_its_twin():
+    from aicad import Bearing
+
+    shielded = Bearing(name="688ZZ", bore=8 * mm, od=16 * mm, width=5 * mm)
+    assert sizes(hole.bore(shielded, fit="press", shoulder=True))[1][1] == 14.4
+
+
+def test_an_unknown_item_reports_itself_before_the_shoulder():
+    from aicad.catalog import CatalogError
+
+    with pytest.raises(CatalogError, match="expected a shaft"):
+        hole.bore("junk", shoulder=True)
+
+
+def test_fit_s_error_names_linear_bearings():
+    from aicad import fit
+    from aicad.catalog import CatalogError
+
+    with pytest.raises(CatalogError, match="LM8UU"):
+        fit("junk", "press")

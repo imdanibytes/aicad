@@ -321,18 +321,24 @@ def _bearing_of(item):
 
 def _lip(item, shoulder, who: str, source) -> tuple[Quantity, str]:
     """The lip's diameter for `shoulder` (True: the item's own; a length: given) and its source."""
-    from aicad.parts.data import BALL_BEARINGS, BallBearingSpec, LinearBearingSpec
+    from aicad.parts.data import BALL_BEARINGS, SHIELDED_BALL_BEARINGS, BallBearingSpec, LinearBearingSpec
 
     if shoulder is True:
         if isinstance(item, LinearBearingSpec):
             return (item.bore + item.od) / 2, LIP_TYPICAL
         if not isinstance(item, BallBearingSpec):  # a catalog Bearing: its aicad.parts twin's shoulders
-            item = next((b for b in BALL_BEARINGS.values() if (b.bore, b.od, b.width) == (item.bore, item.od,
-                                                                                          item.width)), None)
+            item = next((b for b in (*BALL_BEARINGS.values(), *SHIELDED_BALL_BEARINGS.values())
+                         if (b.bore, b.od, b.width) == (item.bore, item.od, item.width)), None)
             if item is None:
                 raise HoleError(f"hole.bore {who}: no shoulder data for this bearing; give the lip's diameter, "
                                 "shoulder=20*mm", source=source)
-        return Quantity(item.housing_shoulder.value, "length"), str(item.housing_shoulder.source)
+        # a shielded 688 (its name ends ZZ, 5mm wide) has its own Da max; every other spec is the open bearing, and a
+        # 2Z/2RS one of the same number (ball_bearing("608ZZ") is the open spec) is told apart only by shoulder=<lip>
+        shielded = item.name.endswith("ZZ") and item.housing_shoulder_shielded is not None
+        value = item.housing_shoulder_shielded if shielded else item.housing_shoulder
+        note = ("the shielded bearing's housing shoulder" if shielded else "the open bearing's housing shoulder")
+        more = "" if shielded else " (a 2Z/2RS bearing's is smaller: give shoulder=<lip> for it)"
+        return Quantity(value.value, "length"), f"{note}, {value.source} (Da max){more}"
     lip = require(shoulder, "length", "hole.bore shoulder", source)
     if not item.bore.value < lip.value < item.od.value:
         raise HoleError(f"hole.bore shoulder= lip {lip} must lie between the bore ({item.bore}) and the outside "
@@ -346,7 +352,8 @@ def bore(shaft, fit: str = "snug", shoulder=None) -> HoleSpec:
     diameter (`6*mm`), at `fit` `"press"`, `"snug"` or `"slide"`. On FDM the bore is the shaft plus the fit's own
     allowance (0.1, 0.25, 0.4mm), on the flat too: never smaller than the shaft, so `no_interference` passes.
     Machined, the shaft's nominal size, the fit an ISO 286 class (H7) in the metadata. `shoulder=True` (a bearing's
-    own lip: a ball bearing's housing shoulder, NSK's Da max; a linear bearing's, typical) or a lip's diameter leaves
+    own lip: a ball bearing's housing shoulder, NSK's Da max, the open bearing's but for the shielded 688ZZ; a linear
+    bearing's, typical; on FDM the opening is that + [fits] hole) or a lip's diameter leaves
     a retaining lip at the far end: the seat as deep as the bearing is long, the lip through, its thickness checked
     (`under seat`, the profile's min_wall)."""
     from aicad.parts.data import LinearBearingSpec
@@ -358,9 +365,6 @@ def bore(shaft, fit: str = "snug", shoulder=None) -> HoleSpec:
     bearing = isinstance(shaft, (Bearing, LinearBearingSpec))
     if shoulder is not None and shoulder is not True and not isinstance(shoulder, Quantity):
         raise HoleError(f"hole.bore shoulder= is True or a lip's diameter, got {value_text(shoulder)}", source=source)
-    if shoulder is not None and not bearing:
-        raise HoleError("hole.bore shoulder= is for a bearing (a ball bearing or a linear bearing): a shaft's or a "
-                        "diameter's bore has no lip; drill a smaller Holes() under it", source=source)
     if isinstance(shaft, Shaft):
         d, flat, who, sources = shaft.d, shaft.flat, _name(shaft), (shaft.source, QIDI)
     elif bearing:
@@ -373,6 +377,9 @@ def bore(shaft, fit: str = "snug", shoulder=None) -> HoleSpec:
     else:
         raise CatalogError(f"hole.bore: expected a shaft like D_SHAFT_6, a bearing like BEARING_608 or LM8UU, or a "
                            f"diameter like 6*mm, got {value_text(shaft)}", source=source)
+    if shoulder is not None and not bearing:
+        raise HoleError("hole.bore shoulder= is for a bearing (a ball bearing or a linear bearing): a shaft's or a "
+                        "diameter's bore has no lip; drill a smaller Holes() under it", source=source)
     name = _name(shaft) if bearing or isinstance(shaft, Shaft) else who
     if shoulder is not None:
         call = f"hole.bore({name}" + (f', fit="{fit}"' if fit != "snug" else "") + \

@@ -28,7 +28,8 @@ _LINES = (
     "(22.1mm), while fit() is the old helper for a machined seat or an explicit allowance (no_interference(allow=)); "
     "shoulder=True leaves the bearing's own retaining lip at the far end (a ball bearing's housing shoulder, NSK's Da "
     "max; a linear bearing's, midway between rod and outside, typical), shoulder=12*mm a lip of that diameter: the seat "
-    "as deep as the bearing is long, the lip through, its thickness the under seat check",
+    "as deep as the bearing is long, the lip through, its thickness the under seat check; the FDM lip opening is the "
+    "bearing maker's Da max + 0.2mm ([fits] hole), the open bearing's (the shielded 688ZZ has its own)",
     "  hole.panel(part)  a panel-mount part's hole, through its wall (PANEL_M8, a Pepperl+Fuchs M8 sensor "
     "connector's cutout with its anti-rotation flat; PANEL_M12; JACK_712A, a Switchcraft DC barrel jack: aicad "
     "catalog jack)",

@@ -227,6 +227,13 @@ def _ray_starts(f: Frame, centre: Vec, axis: Vec, r: float) -> list[Vec]:
     return out
 
 
+def _from_datum(feature) -> bool:
+    """Whether `feature` (a `Holes`) is drilled from a datum's plane (D1: `Holes.through(<a datum>)`)."""
+    from aicad.core.datums import Datum, DatumRef
+
+    return bool(feature.faces) and isinstance(feature.faces[0], (Datum, DatumRef))
+
+
 def _through_length(target: TaggedShape, f: Frame, centre: Vec, segments, everything: float,
                     feature, rays: "AxialRays | None" = None) -> tuple[float, tuple[str, str] | None]:
     """How long a spec hole with no depth is (M6a final fix P1, G2a final fixes P1): through the material it
@@ -237,8 +244,10 @@ def _through_length(target: TaggedShape, f: Frame, centre: Vec, segments, everyt
     not end the hole; G2a final fixes round 2): so a rib under part of the hole is cut through, and a side wall
     that only grazes the bore, outside the rays, and joins the drilled wall to the far one (the after-probe's
     housing: one connected piece in the cylinder) does not carry the hole through the whole part. The hole runs
-    there plus `EXIT_MARGIN` (at most half the gap to the next material along the axis). A hole whose mouth touches no material (or a boolean OCCT cannot do) goes through everything, as a
-    diameter hole does. A seat deeper than that material is `bad-hole` at the feature's line. Returns the length
+    there plus `EXIT_MARGIN` (at most half the gap to the next material along the axis). A hole drilled from a
+    datum whose plane is off the body starts in the first material along its axis (D1). Any other hole whose mouth
+    touches no material (or a boolean OCCT cannot do) goes through everything, as a diameter hole does. A seat
+    deeper than that material is `bad-hole` at the feature's line. Returns the length
     and a note `(code, message)` or None: more material further on the axis, or material of the starting piece
     running on past the hole beside the rays (`STOPS_CODE`, naming the faces where the rays meet it; not for a
     panel part, which mounts in one wall), or the fallback through everything
@@ -269,6 +278,8 @@ def _through_length(target: TaggedShape, f: Frame, centre: Vec, segments, everyt
     except Exception:  # builtin-ok: an OCCT failure falls back to a hole through everything, as before
         pieces = []
     starting = [hi for lo, hi in pieces if lo <= 1e-4]
+    if not starting and pieces and _from_datum(feature):  # D1: a datum off the body starts at the first material
+        starting = [min(pieces)[1]]  # measured from the datum's plane, so its gap (lo) is in the length
     note = None
     if starting:
         thick = max(starting)

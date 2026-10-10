@@ -180,8 +180,9 @@ _LINES = (
     "self.nut)], rides=[self.rods])",
     "    train.kind(self.nut) \"lift\" (mm along the screw's own z); a link's b may be the Slide itself: "
     "mech.Train([(lead, self.screw, slide)]); a gear link may drive the screw (same_shaft)",
-    "  yield mech.turns(self, train, over=60*mm)   the nut's 60mm: 30 turns of a 2mm lead (over= is required: a "
-    "length, the nut's change, or the screw's turn)",
+    "  yield mech.turns(self, train, over=60*mm)   the nut's 60mm: 30 turns of a 2mm lead (over= a length, the "
+    "nut's change, or the screw's turn; required when the nut is the b, and defaulting to the rest of the range when "
+    "a Slide is)",
     "  a stroke is swept continuously: 10 steps (steps=), both ends, and between samples the kernel bisects until "
     "the parts are proved apart (to 0.1mm of stroke); each moving part against every other child but the screw and "
     "the rides (a gear or pulley on the screw's end included); a part in the way fails (a plain failed check), "

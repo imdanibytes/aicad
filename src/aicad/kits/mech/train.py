@@ -333,7 +333,8 @@ class Train:
         turn. A turn is whole, never reduced mod 360deg: a rack's place reads its pinion's whole turn.
 
         The layout assumes the input at the assembly's origin, its axis along z (a worm: on its pair's
-        `worm_frame()`). A worm reached through a shaft has no Pose here (its axis lies across its partner's):
+        `worm_frame()`); a lead screw runs along the assembly's z, so its nut's lift is along z (a `Slide` b's
+        along its own direction). A worm reached through a shaft has no Pose here (its axis lies across its partner's):
         `bad-gear`, make the worm the input."""
         source = caller_source()
         a0 = require(input_angle, "angle", "Train.poses input_angle", source)

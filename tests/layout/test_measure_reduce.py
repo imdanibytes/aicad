@@ -272,7 +272,8 @@ def test_the_split_face_error_names_the_uses_that_take_pieces():
 
     [e] = [d for d in build(Ribbed()).diagnostics if d.level == "error"]
     assert e.code == "reference-cardinality"
-    assert e.message.endswith("; gap(), distance() and aicad measure take its 2 pieces as they are")
+    assert e.message.endswith("; gap(), distance() and aicad measure take its 2 pieces as they are"
+                              " (aicad help addressing)")
 
 
 def test_a_cards_bound_path_ending_in_axis_stays_a_path():

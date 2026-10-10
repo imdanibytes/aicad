@@ -19,6 +19,7 @@ from aicad.checks import FAIL, PASS
 from aicad.core.graph import EncapsulationError, ModelError
 from aicad.core.units import Bound, mm
 from aicad.core.xyz import PartPoint
+from aicad.help_pages import ADDRESSING
 from aicad.hole.checks import (STOCK_MM, bearing_depth, fitting_length, min_engagement, nearest_lengths,
                                nut_geometry, size_name)
 from aicad.kernel.evaluate import Built, drilled_frames
@@ -157,13 +158,15 @@ def _outline(a: HoleAxis, holes, resolved, direction) -> Outline:
 NO_MATERIAL = "no material round the hole: move it onto the part, or add material round it"
 
 
-def _radial_wall(rays: Rays, a: HoleAxis, depth: float, outline: Outline) -> Reading:
+def _radial_wall(rays: Rays, a: HoleAxis, depth: float, outline: Outline, round_r: float | None = None) -> Reading:
     """The thinnest material run outward from hole `a` over `RAY_ANGLES` × `RAY_DEPTHS`. A slice whose every ray
     leaves the body without a crossing is past the material (a hole drilled beyond the part) and is skipped. In a
     slice that meets material, a ray that leaves the body with no crossing is an opening (the hole breaks out
     there, 0mm). A ray whose first side lies past the hole's outline is judged by its slice: where most rays do,
     the whole section is wider there (a lead-in chamfer, a flare at the mouth) and those rays are not read; where
-    only some do, they face a void beside the hole, an opening."""
+    only some do, they face a void beside the hole, an opening. With `round_r`, each wall is read from that radius
+    instead of the hole's side: the hole as it would be round (D1: a teardrop's point is material in a round
+    hole), the rays judged by the outline as cut."""
     angles = [2 * math.pi * k / RAY_ANGLES for k in range(RAY_ANGLES)]
     extents = [outline.extent(t) + OFF for t in angles]
     best = None
@@ -178,7 +181,8 @@ def _radial_wall(rays: Rays, a: HoleAxis, depth: float, outline: Outline) -> Rea
         if k is not None:
             return Reading(0.0, a.at(depth * share, outline.extent(angles[k]), angles[k]), a,
                            "the hole breaks out of the material", facing=a.radial(angles[k]))
-        walls = [None if past[k] else (f[1] - f[0], f[0]) for k, f in enumerate(found)]
+        walls = [None if past[k] else (f[1] - f[0], f[0]) if round_r is None else (f[1] - round_r, round_r)
+                 for k, f in enumerate(found)]
         read = [k for k in range(RAY_ANGLES) if walls[k] is not None]
         if not read:
             continue
@@ -230,15 +234,21 @@ def measure_hole_check(node: Built, decl, profile) -> Outcome:
     axes = hole_axes(node, holes)
     several = len(axes) > 1
     if decl.kind in ("insert wall", "pilot wall"):
-        readings = []
+        readings, round_readings, teardrops = [], [], False
         for a in axes:
             outline = _outline(a, holes, resolved, direction)
             depth = holes.depth if holes.depth is not None else _through_depth(rays, a, outline)
             # no material beside the hole: rays in the drilled face's plane would only graze it
-            readings.append(_radial_wall(rays, a, depth, outline) if depth > 0
-                            else Reading(0.0, a.point, a, NO_MATERIAL))
+            reading = _radial_wall(rays, a, depth, outline) if depth > 0 else Reading(0.0, a.point, a, NO_MATERIAL)
+            readings.append(reading)
+            if outline.overhang is not None and depth > 0:  # D1: a teardrop is read again as the round hole
+                teardrops = True
+                round_readings.append(_radial_wall(rays, a, depth, outline, round_r=outline.r))
+            else:
+                round_readings.append(reading)
         worst = min(readings, key=lambda x: x.value)
-        return _wall_outcome(node, decl, spec, worst, holes, several, r, process, profile)
+        round_worst = min(round_readings, key=lambda x: x.value) if teardrops else None
+        return _wall_outcome(node, decl, spec, worst, holes, several, r, process, profile, round_worst)
     if decl.kind == "under seat":
         what = f"the {holes.spec.seat or 'seat'} breaks through into empty space"
         readings = [_under_seat(rays, a, seat, r, what) for a in axes]
@@ -294,7 +304,10 @@ def _heading(node: Built, a: HoleAxis, d: tuple) -> str:
     return "(" + ", ".join(f"{round(c, 2):g}" for c in w) + ")"
 
 
-def _wall_outcome(node, decl, spec, worst: Reading, holes, several, r, process, profile) -> Outcome:
+def _wall_outcome(node, decl, spec, worst: Reading, holes, several, r, process, profile,
+                  round_worst: Reading | None = None) -> Outcome:
+    """The wall check's outcome from its `worst` reading; `round_worst`, the worst with each teardrop read as its
+    round hole (None: no teardrops), names `teardrop=False` first when the round holes would pass (D1)."""
     minimum = spec.minimum
     expected = Bound(">=", minimum)
     a = worst.axis
@@ -310,12 +323,16 @@ def _wall_outcome(node, decl, spec, worst: Reading, holes, several, r, process, 
         return Outcome(PASS, f"{head} ≥ {minimum} ({spec.why}){where}", measured, expected,
                        node.to_world(worst.point))
     short = minimum.value - worst.value
+    fix = ""
+    if round_worst is not None and round_worst.why is None and round_worst.value >= minimum.value - 1e-6:
+        fix = (f"the teardrop's point thins it (round, it leaves {round(round_worst.value, 2):g}mm): "
+               f"Holes(..., teardrop=False) keeps it round; or ")
     if worst.room - short >= minimum.value - 1e-6:  # room on the far side: the hole can move
-        fix = (f"move the hole ≥ {round(short, 2):g}mm away from its thin side (facing "
+        fix += (f"move the hole ≥ {round(short, 2):g}mm away from its thin side (facing "
                f"{_heading(node, a, worst.facing)}), so its centre is ≥ {round(worst.extent + minimum.value, 2):g}mm "
                f"from that face, or add material there")
     else:
-        fix = (f"add material round the hole: ≥ {minimum} all round (a round boss ≥ "
+        fix += (f"add material round the hole: ≥ {minimum} all round (a round boss ≥ "
                f"{round(2 * (worst.widest + minimum.value), 2):g}mm across)")
     if decl.kind == "insert wall":
         smaller = _smaller_insert(holes.spec.item, worst, r, process, profile)
@@ -491,7 +508,8 @@ def measure_screw_fits(node: Built, decl, profile) -> Outcome:
     i_holes = [_world(i_built, a) for a in hole_axes(i_built, into)]
     if len(t_holes) != len(i_holes):
         return Outcome(FAIL, f"{_count(len(t_holes), 'through hole')} ({through.path}) and "
-                             f"{_count(len(i_holes), 'into hole')} ({into.path}): each screw needs one of each",
+                             f"{_count(len(i_holes), 'into hole')} ({into.path}): each screw needs one of each"
+                             + ADDRESSING,
                        None, None, None)
     if into.spec.purpose == "nut_trap":
         return _nut_fits(node, decl, t_holes, i_holes, t_built, i_built)

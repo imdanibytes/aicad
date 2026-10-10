@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 
 from aicad.core.units import number_text, to_mm
 from aicad.errors import AicadError, caller_source
+from aicad.help_pages import ADDRESSING  # pure, imports nothing at load
 
 
 class PointError(AicadError):
@@ -45,4 +46,4 @@ def xyz(x=None, y=None, z=None) -> PartPoint:
 
 
 PATTERN = ("{point} on {ref}: each face of a pattern has its own (u, v), so a point in the part's axes fits "
-           "one of them only; give (u, v) offsets, or place on one face")
+           "one of them only; give (u, v) offsets, or place on one face" + ADDRESSING)

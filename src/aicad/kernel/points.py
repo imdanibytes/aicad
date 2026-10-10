@@ -5,6 +5,7 @@ resolution is recorded under its feature in `resolved_points` while a part is ev
 from contextvars import ContextVar
 
 from aicad.core.xyz import PartPoint, PointError
+from aicad.help_pages import ADDRESSING
 
 POINT_TOL = 0.01  # mm (L1 spec §3): a given point this far off the face's plane is still on it
 _ALONG = 1e-9  # a face's normal lies along an axis when its component is within this of ±1
@@ -35,7 +36,7 @@ def uv_of(point: PartPoint, frame, face: str, path: str | None = None, owner=Non
                 raise PointError(
                     f"{point} on {face}: {axis} lies in the face's plane, so give it (the face's n is "
                     f"{_direction(frame.n)}, u {_direction(frame.u)}, v {_direction(frame.v)} in the part's axes; "
-                    "only the coordinate along n may be left out)", path=path, source=point.source)
+                    "only the coordinate along n may be left out)" + ADDRESSING, path=path, source=point.source)
             c = frame.origin[i]
         full.append(c)
     d = [p - o for p, o in zip(full, frame.origin)]
@@ -43,7 +44,8 @@ def uv_of(point: PartPoint, frame, face: str, path: str | None = None, owner=Non
     if abs(off) > POINT_TOL + 1e-9:
         raise PointError(
             f"{point} is {round(abs(off), 4) + 0.0:g}mm off {face}'s plane along its normal ({_direction(frame.n)}); "
-            "move it onto the plane, or leave out the coordinate along the normal", path=path, source=point.source)
+            "move it onto the plane, or leave out the coordinate along the normal" + ADDRESSING, path=path,
+            source=point.source)
     uv = (_dot(d, frame.u), _dot(d, frame.v))
     sink = resolved_points.get()
     if sink is not None and owner is not None:

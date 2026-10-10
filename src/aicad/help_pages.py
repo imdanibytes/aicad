@@ -1,0 +1,124 @@
+"""`aicad help addressing`, `aicad help api` and `aicad help materials` (D1 spec §5): how faces, patterns, points and
+frames are named and when each is refused (every snippet built by tests/addressing/test_help.py, in
+tests/addressing/parts.py); the exported names by area; the materials and their densities. The CLI prints them and
+the MCP server serves them (aicad://reference/addressing, /api, /materials). Pure Python."""
+from importlib import import_module
+
+ADDRESSING = " (aicad help addressing)"  # the end of every refusal that touches the page's rules
+
+SNIPPETS = (
+    'self.top_plane = Datum.frame(at=(0 * mm, 0 * mm, 10 * mm), normal="+z")',
+    "Holes(hole.nut_trap(M3), at=[xyz(x=-12 * mm, y=0 * mm)]).through(self.top_plane)",
+    'self.mark = Holes(1 * mm, 1 * mm).through(self.pedestal.face("+x"))',
+    'self.port("seat", self.top_plane)',
+    "Cylinder(4 * mm, 6 * mm).on(self.plate.top).at_each([xyz(x=-15 * mm, y=0 * mm), xyz(x=15 * mm, y=0 * mm)])",
+    "Holes(hole.insert(M3_HEATSET)).through(self.bosses.top)",
+    "Pad().at_each([Pose(-12 * mm, 0 * mm, 10 * mm), Pose(12 * mm, 0 * mm, 10 * mm)])",
+    "screw_fits(M3, 10 * mm, through=self.pads[0].screw, into=self.base.left_trap)",
+)
+
+_LINES = (
+    "aicad addressing: how faces, patterns, points and frames are named, and when each is refused",
+    "",
+    "Faces by role: a feature's faces are its roles (aicad help features): self.block.top, self.pedestal.side;",
+    "  a scoped selector picks a feature's face by the way it faces: " + SNIPPETS[2],
+    "",
+    "A face split by a later feature is its pieces: a union across it (a pedestal on a plate's top), a cut through it.",
+    "  .on(face), joint() and Holes.through(face) need one face, so they refuse it (reference-cardinality, naming",
+    "  the split); gap(), distance() and aicad measure take the pieces as they are.",
+    "  Anchor on a datum on that plane instead, and drill or place from it:",
+    "    " + SNIPPETS[0],
+    "    " + SNIPPETS[1] + "  (Holes.through(<a datum>): drilled from its plane along -n)",
+    "",
+    "Points: (u, v) offsets on one face's frame, or xyz(x=, y=, z=) in the part's own axes.",
+    "  xyz on one face: give the in-plane coordinates; the one along the face's normal may be left out, and a point",
+    "  more than 0.01mm off the face's plane is refused (bad-point).",
+    "  xyz on a pattern of faces (bosses' tops) is refused: each face has its own (u, v); give (u, v) offsets, or none",
+    "  for the faces' centres:",
+    "    " + SNIPPETS[5],
+    "",
+    "Placing several: .at_each([Pose(x, y, z, turn), ...]) places copies in the part's own axes (z allowed):",
+    "    " + SNIPPETS[6],
+    "  .on(face).at_each([xyz(...)]) places on a face: its xyz leave out z (the face's plane gives it):",
+    "    " + SNIPPETS[4],
+    "",
+    "Frames: Datum.frame(at=, normal=, turn=) is a frame of the part's own; Datum.offset(face, h) one parallel to a",
+    "  face; Datum.offsets(face, [h0, h1]) a pattern of them (one each: levels[i]); each takes .on(), Holes.through()",
+    "  and port() as a face does (aicad help frames).",
+    "",
+    "Ports and names: a part has one namespace for its features, children, params and ports; a port names a frame",
+    "  for its parent (a face, a datum, a Holes pattern); inside the part use the face itself, outside joint() the",
+    "  ports (joint(self.base.seat, self.lid.underside)); a child's port is never a feature's input.",
+    "    " + SNIPPETS[3],
+    "",
+    "screw_fits pairs one through hole per into hole, each with its nearest: as many holes on each side, of direct",
+    "  children (a pattern instance's: self.pads[0].screw); a pattern of pads screwed down takes one screw_fits each:",
+    "    " + SNIPPETS[7],
+)
+
+
+def addressing_text() -> str:
+    return "\n".join(_LINES)
+
+
+# The areas `aicad help api` groups aicad's own names by: module -> area.
+_AREAS = {
+    "aicad.core.features": "features", "aicad.core.sketch": "features", "aicad.core.datums": "features",
+    "aicad.thread.feature": "features", "aicad.core.boolean": "assemblies and tools",
+    "aicad.core.part": "parts and assemblies",
+    "aicad.core.pattern": "placement", "aicad.core.xyz": "placement", "aicad.core.stack": "placement",
+    "aicad.checks": "checks (aicad.checks, aicad.access)", "aicad.access": "checks (aicad.checks, aicad.access)",
+    "aicad.thread.mate": "checks (aicad.checks, aicad.access)", "aicad.catalog": "hardware (aicad.catalog)",
+    "aicad.core.units": "units", "aicad._build": "building", "aicad.project": "building",
+    "aicad.kernel.evaluate": "building", "aicad.diagnostics": "building",
+}
+_SUBPACKAGES = ("aicad.parts", "aicad.hole", "aicad.thread", "aicad.kits.mech", "aicad.cards")
+
+
+def api_text() -> str:
+    """aicad's exported names by area (`from aicad import ...`), then each subpackage's own (`__all__`)."""
+    import aicad
+
+    groups: dict[str, list[str]] = {}
+    for name in sorted(aicad.__all__, key=str.lower):
+        module = aicad._LAZY.get(name, f"aicad.{name}")
+        groups.setdefault(_AREAS.get(module, "subpackages (aicad.<name>)"), []).append(name)
+    lines = ["aicad's names by area: from aicad import <name>; each subpackage by its own import", ""]
+    lines += [f"{area}: {', '.join(names)}" for area, names in groups.items()]
+    lines.append("")
+    for sub in _SUBPACKAGES:
+        lines.append(f"{sub}: {', '.join(sorted(getattr(import_module(sub), '__all__', ()), key=str.lower))}")
+    lines += ["", *_SAME_NAMES]
+    return "\n".join(lines)
+
+
+# Names exported twice, meaning different things (D1 Task 8: the tool for reach() versus the part's data).
+_SAME_NAMES = (
+    "Same name, different things:",
+    "  aicad.hex_key(size=None, room=None) is a key tool for reach(): reach(self.lid.screws, tool=hex_key(3)) sweeps",
+    "    a 3mm key from each screw's head; use it to say which key the check holds (None: each screw's own).",
+    "  aicad.parts.hex_key(2.5) is the DIN 911 key's data (across flats and corners, its long and short arms);",
+    "    use it to read a key's sizes, e.g. to size an access hole (aicad.parts.key_for(M3) gives a screw's own key).",
+    "  aicad.screwdriver(tip, room) and aicad.parts.screwdriver(tip) are the same pair: the reach() tool and the",
+    "    driver's data (PH1, PH2).",
+)
+
+
+# Not real material densities: fitted so a bought-in part's solid envelope (aicad.parts) weighs what the part does.
+_EFFECTIVE = {
+    "stepper_motor": "  (an effective density, not a material's: fitted so aicad.parts.Nema(17, 40mm) weighs a"
+                     " NEMA 17-40's 280g; a NEMA 23-55's ~575g from it is an estimate)",
+    "rolling_bearing": "  (an effective density, not a material's: fitted so an LM8UU's and a 608's solid rings weigh"
+                       " about their typical 14g and 12g: 14.9g and 11.3g)",
+}
+
+
+def materials_text() -> str:
+    """The built-in materials and their densities; a project's [materials.<name>] adds one or overrides it."""
+    from aicad.process import MATERIALS
+
+    lines = ["aicad materials: a part's material = \"<name>\" (or [project] material); mass = volume x density", ""]
+    lines += [f"  {name}  {density:g}g/cm³{_EFFECTIVE.get(name, '')}" for name, density in MATERIALS.items()]
+    lines += ["", "  your own, in project.toml: [materials.<name>] density = \"1.2g/cm3\" (it overrides a built-in of "
+              "that name); [material] density = ... for parts that name none"]
+    return "\n".join(lines)

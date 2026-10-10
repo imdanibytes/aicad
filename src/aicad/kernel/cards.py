@@ -31,13 +31,15 @@ from OCP.gp import gp_Pnt
 
 from aicad.cards import CardError, Outcome, Spec
 from aicad.checks import FAIL, PASS, CheckResult
+from aicad.core.datums import Datum, DatumRef
 from aicad.core.features import Hole, Holes
 from aicad.core.graph import Feature, FeatureInstance, Ref
 from aicad.core.part import Follows, Part, Port, _stage
 from aicad.core.units import _UNIT, Quantity
 from aicad.diagnostics import INTERNAL
 from aicad.errors import AicadError, _text
-from aicad.kernel.evaluate import Built
+from aicad.kernel.evaluate import Built, drilled_frames
+from aicad.kernel.frames import Frame
 from aicad.kernel.faces import area as face_area, centroid, edges_of, faces_of, is_planar, plane_normal
 from aicad.kernel.lint import _basis, _cross, _tight_bounds, _to_local
 from aicad.kernel.measure import OnError, _KernelFailure, _own_message, _solutions, _walk, aicad_errors_only
@@ -499,15 +501,22 @@ class KernelMeasure:
                 yield name, self._evaluator._hole_target(name, Hole(feature, number), None, index=index)
 
     def _hole_faces(self, role: str):
-        """The face each hole of `_holes(role)` is drilled through, in the same order."""
+        """The face each hole of `_holes(role)` is drilled through, in the same order; for a datum (D1:
+        `Holes.through(<a datum>)`, no face) the frame it was drilled on, placed."""
         feature, indices = self._pattern(role)
         for index in indices:
             face = feature.faces[0 if index is None else index]
+            if isinstance(face, (Datum, DatumRef)):
+                owner = self.built.owner_of(Ref(feature, "wall"))
+                face = drilled_frames(owner, feature)[0 if index is None else index]
+                face = face if owner.placement is None else face.transformed(owner.placement)
             for _ in feature.at:
                 yield face
 
-    def _plane(self, face: Ref) -> tuple[tuple, tuple]:
-        """`(a point, the normal)` of the planar face `face` resolves to, placed."""
+    def _plane(self, face: "Ref | Frame") -> tuple[tuple, tuple]:
+        """`(a point, the normal)` of the planar face `face` resolves to, placed (a drilled datum's frame: its own)."""
+        if isinstance(face, Frame):
+            return face.origin, face.n
         faces = [key.face for key in self.built.faces(face)]
         if not faces:
             raise not_measurable(f"{face} has no face to drill through")

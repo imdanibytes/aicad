@@ -210,7 +210,19 @@ class Holes(Feature):
     def through(self, face: "Ref | list[Ref]") -> "Holes":
         """Drill into `face`: one planar face, or several (a list, or a
         pattern's set role), which makes this a pattern of that many
-        instances in that order."""
+        instances in that order. A datum frame (`Datum.frame`, `Datum.offset`,
+        one of `Datum.offsets`' frames) drills from its plane along its -n
+        (D1): for a face a later feature split (aicad help addressing)."""
+        from aicad.core.datums import Datum, DatumPattern, DatumRef  # datums imports this module
+
+        if isinstance(face, DatumPattern):
+            raise ModelError(f"Holes.through() takes one datum frame; {face.path} is a pattern of {face.count} "
+                             f"datums: use {face.name or 'the pattern'}[i]", code="bad-feature-args",
+                             source=caller_source())
+        if isinstance(face, (Datum, DatumRef)):
+            self._check_mutable()
+            self.target, self.faces, self.pattern = face, (face,), False
+            return self
         self._check_mutable()
         targets = pattern_targets(face, caller_source(), "through")
         if targets is not None and any(isinstance(item, PartPoint) for item in self.at):
@@ -237,8 +249,12 @@ class Holes(Feature):
     declared_roles = role_names  # what `inspect` and an unknown-role message list: no `seat` where there is none
 
     def inputs(self) -> list[Ref]:
-        # `.through()` may come later in build(); check_complete() insists on it.
-        return [r for face in self.faces for r in _face_refs(self, face)]
+        # `.through()` may come later in build(); check_complete() insists on it. A datum is its frame (D1).
+        from aicad.core.datums import Datum, DatumRef  # datums imports this module
+
+        return [r for face in self.faces
+                for r in ([DatumRef(face, None)] if isinstance(face, Datum) else [face] if isinstance(face, DatumRef)
+                          else _face_refs(self, face))]
 
     def check_complete(self) -> None:
         if self.target is None:

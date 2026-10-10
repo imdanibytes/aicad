@@ -20,7 +20,8 @@ Every reply is a `CallToolResult`:
   skills block (`replies.skills_lines`: the skills the build points to and
   their Check items, M2d), then the cards block (`replies.cards_lines`:
   the cards it follows and their conventions as Check items, M2e), as
-  `aicad build`'s does; no other tool's does.
+  `aicad build`'s does; no other tool's does. `skills=false` leaves both
+  blocks out (D1), as `aicad build --no-skills` does.
 - **structured content**: the CLI's `--json` payload. For a building tool
   it carries `build: {"ok", "errors", "warnings", "failed_checks"}` next
   to the action's output, so an action that worked on a failed build never
@@ -61,7 +62,9 @@ help lints` (`aicad.lints`, M2d), `aicad://reference/gears` that of
 `aicad help gears` (`aicad.kits.mech.gears_text`, G1), `aicad://reference/holes` that of
 `aicad help holes` (`aicad.hole.holes_text`, M6a), `aicad://reference/layout` that of
 `aicad help layout` (`aicad.layout_help.layout_text`, L1) and `aicad://reference/threads` that of
-`aicad help threads` (`aicad.thread.threads_text`, G2a); all are `text/plain`. The skills (M2d,
+`aicad help threads` (`aicad.thread.threads_text`, G2a); `aicad://reference/addressing`,
+`/api` and `/materials` are those of `aicad help addressing`, `api` and `materials`
+(`aicad.help_pages`, D1); all are `text/plain`. The skills (M2d,
 `aicad.skills`, pure): `aicad://skills` is the index (`aicad skill`,
 `text/plain`), and the templates `aicad://skills/{name}` a skill's
 `SKILL.md` (`aicad skill NAME`, `text/markdown`),
@@ -117,6 +120,7 @@ from aicad.layout_help import layout_text
 from aicad.lints import lints_text
 from aicad.reference import features_text, frames_text
 from aicad.thread import threads_text
+from aicad.help_pages import addressing_text, api_text, materials_text
 from aicad.compare import sheet_text as compare_sheet_text
 from aicad.cards import CardError
 from aicad.replies import (build_status, build_summary, card_index_text, card_text, cards_lines, catalog_text,
@@ -153,6 +157,8 @@ the rest.
 For heights, offsets and measures, aicad://reference/layout: Stack, xyz, measuring a feature, gap() to a datum.
 For a screw thread (a printed bolt or nut, a lead screw), aicad://reference/threads: thread.metric, Thread,
 hole.tapped, threads_mate.
+Bought-in parts (motors, couplers, lead screws, rods, linear and ball bearings, rails) are modelled in aicad.parts with
+sourced sizes: aicad catalog lm8uu. How faces, patterns and points are named: aicad://reference/addressing.
 Start with the designing-an-object skill (aicad://skills/designing-an-object); a build's reply lists the skills that
 apply and their Check items: answer each. aicad://reference/frames explains u, v and n; aicad://reference/lints the
 lints."""
@@ -170,8 +176,8 @@ Debug = Annotated[bool, Field(description="attach the exception chain to each er
 Checks = Annotated[Literal["failed", "all"], Field(
     description="'all' also lists the passing checks (by default they are only counted)")]
 Skills = Annotated[bool, Field(
-    description="false leaves the skills block (each skill's Check items) out of the text; the structured reply "
-                "keeps \"skills\" (test's text never has the block)")]
+    description="false leaves the skills block (each skill's Check items) and the cards block out of the text; the "
+                "structured reply keeps \"skills\" and \"cards\" (test's text never has the blocks)")]
 # the views `aicad.kernel.render` draws: the seven named ones, then along an axis, then from a corner (M2d Task 8)
 VIEWS = ("iso", "front", "back", "left", "right", "top", "bottom",
          *(f"along{s}{a}" for a in "xyz" for s in "+-"),
@@ -416,7 +422,7 @@ class AicadTools:
         checks too with `checks="all"`), and last the skills that apply to the design
         (`skills: designing-an-object, ... (aicad skill NAME, aicad://skills/NAME)`), each with why and its
         Check items (`[ ] intake: ...`): read each skill and answer each item (`skills=false` leaves them out of
-        the text once read). Structured: `BuildResult.to_dict()`
+        the text once read, and the cards block with them). Structured: `BuildResult.to_dict()`
         (`ok`, `diagnostics`, `checks`, `tree`, `cache`, `profile`: the project's default `process` and
         `material`, `skills`: `[{"name", "uri", "why", "checks": [{"id", "text"}]}]`, `cards`: the spec cards it
         follows, `[{"name", "specs", "why", "checks": [{"id", "text", "source"}]}]`, after the skills in the text,
@@ -433,9 +439,9 @@ class AicadTools:
         lines = [*(short_tree(result["tree"]) if result["tree"] else []), build_text]
         if not summary["ok"]:
             lines.insert(0, build_status(build_text))
-        if skills:
+        if skills:  # D1: the cards block goes with it
             lines += skills_lines(result.get("skills", []))
-        lines += cards_lines(result.get("cards", []))
+            lines += cards_lines(result.get("cards", []))
         return self._result(lines, {**result, "build": summary},
                             error=internal or _request_error(None, result, params))
 
@@ -718,6 +724,9 @@ GEARS_URI = "aicad://reference/gears"  # aicad help gears (G1)
 HOLES_URI = "aicad://reference/holes"  # aicad help holes (M6a)
 LAYOUT_URI = "aicad://reference/layout"  # aicad help layout (L1)
 THREADS_URI = "aicad://reference/threads"  # aicad help threads (G2a)
+ADDRESSING_URI = "aicad://reference/addressing"  # aicad help addressing (D1)
+API_URI = "aicad://reference/api"  # aicad help api (D1)
+MATERIALS_URI = "aicad://reference/materials"  # aicad help materials (D1)
 GUIDES_URI = "aicad://guides"  # `aicad guide`: the index (deprecated)
 GUIDE_TEMPLATE = "aicad://guides/{name}"  # `aicad guide NAME` (deprecated)
 SKILLS_URI = "aicad://skills"  # `aicad skill`: the index
@@ -851,6 +860,13 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
     server.resource(THREADS_URI, name="threads", mime_type="text/plain",
                     description="the modelled threads' reference: the text of aicad help threads (aicad.thread: "
                                 "specs, [fits] thread, Thread, hole.tapped, threads_mate)")(threads_text)
+    server.resource(ADDRESSING_URI, name="addressing", mime_type="text/plain",
+                    description="how faces, patterns, points and frames are named and when each is refused (the "
+                                "text of aicad help addressing)")(addressing_text)
+    server.resource(API_URI, name="api", mime_type="text/plain",
+                    description="aicad's exported names by area (aicad help api)")(api_text)
+    server.resource(MATERIALS_URI, name="materials", mime_type="text/plain",
+                    description="the built-in materials and their densities (aicad help materials)")(materials_text)
     server.resource(SKILLS_URI, name="skills", mime_type="text/plain",
                     description="the skills: each one's name, what it matches and when to use it (the text of "
                                 "aicad skill)")(_skills_index)

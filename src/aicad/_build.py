@@ -435,7 +435,8 @@ def _card_hints(tree: dict | None) -> list[Diagnostic]:
     build's part files name, in a docstring, comment or string constant
     (`tokenize`: code identifiers never match), as a whole word and in any
     case, when no node's `follows` names that card (`_card_available`), by
-    card name. The files are those the tree's sources name (the root part's
+    card name. Text inside a class whose body sets `process = "none"` (a
+    bought-in part, D1) is not read. The files are those the tree's sources name (the root part's
     module, the project modules its parts and features come from), the
     user's only. It reads only the files' text, never the model. A hint
     never breaks a build: a card module that does not load, or a card that
@@ -455,7 +456,10 @@ def _card_hints(tree: dict | None) -> list[Diagnostic]:
         return []
     try:
         followed = {f.get("card") for node in _tree_nodes(tree) for f in node.get("follows", ())}
-        segments = [s for file in _source_files(tree) for s in _text_segments(file)]
+        segments = []
+        for file in _source_files(tree):  # D1: not inside a bought-in part's class (`process = "none"`)
+            spans = _bought_in_spans(file)
+            segments += [s for s in _text_segments(file) if not any(lo <= s[1] <= hi for lo, hi in spans)]
     except Exception:  # builtin-ok: the hint is advice, never a fault of the build
         return []
     hints = []
@@ -807,6 +811,32 @@ def _source_files(tree: dict) -> list[str]:
 # the tokens whose text is prose: docstrings and other strings, comments, and the text of f- and t-strings
 _PROSE = {tokenize.STRING, tokenize.COMMENT} | {getattr(tokenize, name) for name in (
     "FSTRING_MIDDLE", "TSTRING_MIDDLE") if hasattr(tokenize, name)}
+
+
+def _bought_in_spans(file: str) -> list[tuple[int, int]]:
+    """The line spans of the class bodies in `file` that assign `process = "none"` (D1 spec §5: a bought-in part's
+    docstring names its standard without designing to it); none when it does not parse."""
+    try:
+        module = ast.parse(Path(file).read_text(encoding="utf-8"))
+    except (OSError, SyntaxError, UnicodeDecodeError, ValueError):
+        return []
+    spans = []
+    for node in ast.walk(module):
+        if isinstance(node, ast.ClassDef) and any(_sets_no_process(s) for s in node.body):
+            spans.append((node.lineno, node.end_lineno))
+    return spans
+
+
+def _sets_no_process(statement: ast.stmt) -> bool:
+    """Whether a class-body statement is `process = "none"` (or `process: str = "none"`)."""
+    if isinstance(statement, ast.Assign):
+        targets = statement.targets
+    elif isinstance(statement, ast.AnnAssign) and statement.value is not None:
+        targets = [statement.target]
+    else:
+        return False
+    return (any(isinstance(t, ast.Name) and t.id == "process" for t in targets)
+            and isinstance(statement.value, ast.Constant) and statement.value.value == "none")
 
 
 def _text_segments(file: str) -> list[tuple[str, int, str]]:

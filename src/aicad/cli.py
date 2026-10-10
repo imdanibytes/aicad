@@ -16,12 +16,14 @@
                                               values with sources, roles, rules and conventions (M2e)
     aicad test    [DIR] [--checks] [--no-skills]
                                               every parts/*.py main part, a line each
-    aicad help    features|frames|lints|gears|holes|layout|threads
+    aicad help    features|frames|lints|gears|holes|layout|threads|addressing|api|materials
                                               every feature and sketch (arguments, roles, aliases, frames),
                                               how u, v and n are chosen, every lint (what it measures, its
                                               fix), the gear kit (G1, G2a), the hole vocabulary (M6a), layout
                                               without hand arithmetic: Stack, xyz, what measures take (L1), or
-                                              modelled threads: specs, Thread, hole.tapped, threads_mate (G2a)
+                                              modelled threads: specs, Thread, hole.tapped, threads_mate (G2a);
+                                              how faces, patterns, points and frames are named, the exported
+                                              names by area, the materials and their densities (D1)
     aicad skill   [NAME [FILE] | NAME --example]
                                               the skills' index, a skill's SKILL.md, one of its
                                               resources (resources/decisions.md) or its example
@@ -55,12 +57,13 @@ temporary directory; their absolute paths are printed.
 (`replies.skills_lines`): `skills: <name>, ... (aicad skill NAME,
 aicad://skills/NAME)`, then each matched skill's Check items under a line
 saying why it applies (`"skills"` in the JSON). No other command prints
-it; `aicad test --json` carries `"skills"` in each part's reply. `--no-skills`
-(on `build` and `test`, L1) leaves the block out of the text; the JSON keeps
-`"skills"`, and `test`'s text never has the block. After it
+it; `aicad test --json` carries `"skills"` in each part's reply. After it
 comes the cards block (`replies.cards_lines`, M2e): `cards: <name>, ...
 (aicad card NAME, aicad://cards/NAME)`, then each followed card's
-conventions as Check items (`"cards"` in the JSON). The M2c
+conventions as Check items (`"cards"` in the JSON). `--no-skills` (on
+`build` and `test`, L1) leaves both blocks out of the text (the cards
+block too since D1); the JSON keeps `"skills"` and `"cards"`, and `test`'s
+text never has the blocks. The M2c
 `guides:` line is no longer printed (`"guides"` stays in the JSON,
 deprecated), and `aicad guide` notes its deprecation on stderr.
 
@@ -270,8 +273,8 @@ def _out_dir(args, root: Path) -> Path:
     return Path(args.out).resolve() if args.out else root / "out"
 
 
-NO_SKILLS_HELP = ("leave the skills block (each skill's Check items) out of the text; the JSON keeps \"skills\" "
-                  "(aicad test's text never has the block)")
+NO_SKILLS_HELP = ("leave the skills block (each skill's Check items) and the cards block out of the text; the JSON "
+                  "keeps \"skills\" and \"cards\" (aicad test's text never has the blocks)")
 
 
 def cmd_build(args) -> int:
@@ -287,9 +290,9 @@ def cmd_build(args) -> int:
         _print(short_tree(result.tree) if result.tree else [])
         print(format_result(result, root=root, passed=args.checks))
         reply = result.to_dict()
-        if not args.no_skills:
+        if not args.no_skills:  # D1: the cards block goes with it
             _print(skills_lines(reply["skills"]))
-        _print(cards_lines(reply["cards"]))
+            _print(cards_lines(reply["cards"]))
     return 0 if result.ok else 1
 
 
@@ -476,8 +479,11 @@ def cmd_help(args) -> int:
     from aicad.layout_help import layout_text
     from aicad.thread import threads_text
 
+    from aicad.help_pages import addressing_text, api_text, materials_text
+
     texts = {"features": features_text, "frames": frames_text, "lints": lints_text, "gears": gears_text,
-             "holes": holes_text, "layout": layout_text, "threads": threads_text}
+             "holes": holes_text, "layout": layout_text, "threads": threads_text, "addressing": addressing_text,
+             "api": api_text, "materials": materials_text}
     print(texts[args.topic]())
     return 0
 
@@ -691,8 +697,11 @@ def parser() -> argparse.ArgumentParser:
               "lint, what it measures and its fix; 'gears' the gear kit: layers, conventions, checks and fixes; "
               "'holes' the hole vocabulary: specs, the process rule, checks and refusals; 'layout' Stack, xyz, what "
               "measures and checks take, and a part's print direction; 'threads' modelled threads: specs, "
-              "[fits] thread, Thread, hole.tapped, threads_mate", [])
-    cmd.add_argument("topic", choices=("features", "frames", "lints", "gears", "holes", "layout", "threads"))
+              "[fits] thread, Thread, hole.tapped, threads_mate; 'addressing' how faces, patterns, points and frames "
+              "are named and when each is refused; 'api' the exported names by area; 'materials' the materials and "
+              "their densities", [])
+    cmd.add_argument("topic", choices=("features", "frames", "lints", "gears", "holes", "layout", "threads",
+                                       "addressing", "api", "materials"))
 
     cmd = add("skill", cmd_skill, "the skills: their index, a skill's SKILL.md, one of its resources, or its "
               "example project", [])

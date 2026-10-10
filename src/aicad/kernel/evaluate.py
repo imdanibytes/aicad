@@ -22,6 +22,7 @@ from OCP.gp import gp_Pnt, gp_Trsf
 
 from aicad.core.boolean import Cut, Meeting, MeetingFrame, RegionRef
 from aicad.core.datums import Datum, DatumRef, FrameRef, Origin, frame_refs
+from aicad.help_pages import ADDRESSING
 from aicad.core.features import (
     Chamfer, Draft, Extrude, Fillet, HelicalSweep, Holes, Loft, Revolve, Shell, Split, _EdgeFeature,
 )
@@ -683,7 +684,7 @@ def _piece_at_nominal(tagged: TaggedShape, faces: FaceSet, ref: Ref):
                  "its frame's origin lies on more than one" if holding else "it has no nominal frame to choose by")
         err.message = (f"{err.message}: the pieces' centres are {centres}, and {where}; anchor it on a datum "
                        "instead (self.seat = Datum.offset(...), and port or place on that); gap(), distance() and "
-                       f"aicad measure take its {len(faces.keys)} pieces as they are")
+                       f"aicad measure take its {len(faces.keys)} pieces as they are" + ADDRESSING)
         err.args = (err.message,)
         raise
     return faces.one().face
@@ -1163,7 +1164,8 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
     if isinstance(feature, Thread):
         return _apply_thread(feature, body, datums, roles, notes, drilled)
     if isinstance(feature, Holes):
-        frames = [_flat_frame_on(body, face, feature, roles) for face in feature.faces]
+        # a face's flat frame, or a datum's own (D1: Holes.through(<a datum>), drilled from its plane along -n)
+        frames = [_local_frame(body, datums, face, feature, roles) for face in feature.faces]
         if drilled is not None:
             drilled.update(((feature, i if feature.pattern else None), f) for i, f in enumerate(frames))
         if feature.spec is not None:  # M6a: a HoleSpec, resolved for the part's process
@@ -1516,11 +1518,12 @@ def drilled_frames(owner: Built, holes: Holes) -> list[Frame]:
 
 def _drilled(owner: Built, holes: Holes) -> list[tuple[Ref, Frame]]:
     """`(ref, frame)` of each face `holes` is drilled through: the ref as `owner` selects it, the frame as the cut
-    drilled it (`drilled_frames`)."""
-    return list(zip((owner.selected(face) for face in holes.faces), drilled_frames(owner, holes)))
+    drilled it (`drilled_frames`); a datum's ref is None (D1: it has no face)."""
+    return list(zip((None if isinstance(face, (Datum, DatumRef)) else owner.selected(face) for face in holes.faces),
+                    drilled_frames(owner, holes)))
 
 
-def _layout_frame(owner: Built, ref: Ref, frame: Frame) -> Frame:
+def _layout_frame(owner: Built, ref: Ref | None, frame: Frame) -> Frame:
     """The axes a hole-pattern port takes from its first drilled face `ref`
     (its flat frame `frame`), as modelled: the frame of the ref the face's
     pattern was laid out on (M2 decision, 2026-09-29; spec §3.6), never an
@@ -1532,7 +1535,7 @@ def _layout_frame(owner: Built, ref: Ref, frame: Frame) -> Frame:
     placed end). Anything else keeps its own frame. The result faces as
     `frame` does; only u and v change."""
     local = owner.local_body
-    if local is None or ref.tag not in local.frames:
+    if ref is None or local is None or ref.tag not in local.frames:  # a datum's frame (ref None) is its own
         return frame
     return _unturned(owner, ref, frame, depth=0)
 

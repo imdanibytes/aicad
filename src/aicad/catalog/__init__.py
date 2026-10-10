@@ -637,6 +637,8 @@ def lookup(query: str) -> list[object]:
         def hit(w: str) -> bool:
             if strict and short(w):
                 return w in tokens
+            if bought and len(w) == 1:  # "d shaft" is the D-shaft, not ROD8 (a "d" in its name) as a "linear shaft"
+                return w in tokens
             return w in named or w in own or (bought and w in set(re.split(r"[^a-z0-9.]+", kind_words)))
 
         whole = q in named and not (strict and any(short(w) for w in words))  # "2 wood screw" in "wood_12 wood .."

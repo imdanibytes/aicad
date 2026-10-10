@@ -1,0 +1,14 @@
+[project]
+process = "fdm"
+material = "petg"
+
+[fdm]
+nozzle = "0.4mm"
+min_wall = "1.2mm"
+build_volume = ["220mm", "220mm", "250mm"]
+
+[materials.brass]
+density = "8.5g/cm3"
+
+[materials.fr4]
+density = "1.85g/cm3"

@@ -101,11 +101,25 @@ turns), `mech.turns(self, train, over=60*mm)` its nut's stroke. A stroke is
 swept continuously: between samples the kernel bisects until the parts are
 proved apart. `mech.Rack.for_stroke(spec, stroke, pinion)` sizes a rack.
 
+Belts (G2b spec §2) are declared, not drawn: `mech.Belt(wraps, ends=...)`
+names the pulleys and idlers in order along the belt, each with the sense
+the belt goes round it, and its two clamps' frames (or `closed=True` for a
+loop). Assigned in an Assembly's build(), it is a child part: once the
+assembly has placed its other children, the kernel solves its path at the
+pitch line in the first wrap's belt plane (tangent spans, each wrap's arc
+and teeth in mesh, the length to cut) and sweeps its band along it. A
+stack of bearings is a smooth idler: `mech.Idler([self.b1, self.b2])`. A
+belt that cannot be solved is `bad-belt` at its line (`BeltError`):
+
+    self.belt = mech.Belt([(self.pulley, "ccw"), (self.idler, "ccw")],
+                          ends=(self.carriage.clamp_a, self.carriage.clamp_b), width=6 * mm)
+
 `aicad help gears` (`gears_text()`, the MCP resource
 `aicad://reference/gears`) is the kit's reference; examples/gearbox the
 whole planetary gearbox.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+from aicad.kits.mech.belt import Belt, BeltError, Idler
 from aicad.kits.mech.checks import meshes, turns
 from aicad.kits.mech.help import gears_text
 from aicad.kits.mech.mesh import Mesh, planar_motion
@@ -118,7 +132,7 @@ from aicad.kits.mech.tooth import flank_start, gear_sketch, ring_sketch
 from aicad.kits.mech.train import Train
 from aicad.kits.mech.worm import WormPair, WormSpec
 
-__all__ = ["GearError", "GearSpec", "LeadScrewPair", "MODULES", "Mesh", "Options", "Planetary", "Rack", "RackPiece",
-           "RackSpec", "Rejected", "RingGear", "Slide", "SpurGear", "Train", "Worm", "WormPair", "WormSpec",
-           "WormWheel", "check_of", "flank_start", "gear_sketch", "gears_text", "inv", "inv_inverse", "meshes",
-           "planar_motion", "ring_sketch", "turns"]
+__all__ = ["Belt", "BeltError", "GearError", "GearSpec", "Idler", "LeadScrewPair", "MODULES", "Mesh", "Options",
+           "Planetary", "Rack", "RackPiece", "RackSpec", "Rejected", "RingGear", "Slide", "SpurGear", "Train", "Worm",
+           "WormPair", "WormSpec", "WormWheel", "check_of", "flank_start", "gear_sketch", "gears_text", "inv",
+           "inv_inverse", "meshes", "planar_motion", "ring_sketch", "turns"]

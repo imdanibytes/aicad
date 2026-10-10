@@ -1852,7 +1852,24 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
             trsf = joint_transform(anchor, moving.frame, what.offset, turn, what.flip)
             built.children[moving_child.name] = moving_built.moved(trsf)
             built.placed_by[moving_child.name] = _joint_record(what, turn)
+    _belt_steps(part, built)
     return built
+
+
+def _belt_steps(part: Part, built: Built) -> None:
+    """G2b: give each child `mech.Belt` its band, once every other child is placed (`kernel.belts.band_step`); a
+    belt in a Part that is not an Assembly is `bad-belt`."""
+    belts = [c for c in part.children.values() if getattr(type(c), "solved_by_owner", False)]
+    if not belts:
+        return
+    from aicad.kernel.belts import band_step
+    from aicad.kits.mech.belt import BeltError
+
+    for belt in belts:
+        if not isinstance(part, Assembly):
+            raise BeltError(f"{belt.path} belongs in an Assembly's build(), beside the parts it wraps",
+                            source=belt.source)
+        band_step(built, belt)
 
 
 def _cut_step(built: Built, cut: Cut, cache, stats: dict | None) -> None:

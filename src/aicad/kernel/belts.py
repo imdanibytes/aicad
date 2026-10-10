@@ -1,0 +1,282 @@
+"""Belts in the kernel (G2b spec §2): a `mech.Belt`'s wraps' and clamps' frames, read once its assembly has placed
+its other children (`port_frame`), solved in the plane of its first wrap (`aicad.kits.mech.belt_path`), and its band:
+a 1.38mm x width rectangle from the belt's tooth tips to its back, swept along the pitch-line path
+(`BRepOffsetAPI_MakePipeShell`: 0.9ms for an open belt, G2b plan, Measured 2). `band_step` gives a belt child its body
+during `evaluate`; a sweep re-solves the band at each step from the moved frames (`solve_belt(..., moves=)`).
+
+All lengths mm, in the assembly's own frame."""
+import math
+from dataclasses import dataclass
+
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeWire
+from OCP.BRepOffsetAPI import BRepOffsetAPI_MakePipeShell
+from OCP.GC import GC_MakeArcOfCircle
+from OCP.Standard import Standard_Failure
+from OCP.gp import gp_Dir, gp_Pnt
+
+from aicad.kernel.evaluate import Built, port_frame
+from aicad.kernel.faces import FaceKey, faces_of
+from aicad.kernel.tagged import TaggedShape
+from aicad.kits.mech.belt import BeltError
+from aicad.kits.mech.belt_path import Arc2, Circle2, PathError, Point2, solve, teeth_in_mesh
+from aicad.refs.tags import Tag, TagTable
+
+PLANE_TOL = 0.5  # mm: a wrap's belt frame or a clamp's point off the belt's plane
+AXIS_TOL = 0.25  # deg: a wrap's axis off the plane's normal (Gates' 1/4, p. 64)
+ENGAGED_PLAIN = 12.0  # mm: an end that is a plain frame port engages six teeth (Polytech's minimum)
+PIECE_TOL = 1e-4  # mm: a span or an arc shorter than this is left out of the band's spine (OCCT-047)
+
+
+def _dot(a, b) -> float:
+    return sum(x * y for x, y in zip(a, b))
+
+
+def _unit(v) -> tuple:
+    n = math.sqrt(_dot(v, v))
+    return tuple(c / n for c in v)
+
+
+def _cross(a, b) -> tuple:
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def _moved(point, direction, trsf):
+    """A frame's point and direction moved by a sweep step's `trsf` (None: as placed)."""
+    if trsf is None:
+        return tuple(point), tuple(direction)
+    p = gp_Pnt(*point).Transformed(trsf)
+    d = gp_Dir(*direction).Transformed(trsf)
+    return (p.X(), p.Y(), p.Z()), (d.X(), d.Y(), d.Z())
+
+
+@dataclass(frozen=True)
+class Plane:
+    """The belt's plane: `origin`, in-plane axes `e1`, `e2`, normal `n` (all in the assembly's frame)."""
+
+    origin: tuple
+    e1: tuple
+    e2: tuple
+    n: tuple
+
+    def off(self, p) -> float:
+        return _dot(tuple(a - b for a, b in zip(p, self.origin)), self.n)
+
+    def to2(self, p) -> tuple:
+        d = tuple(a - b for a, b in zip(p, self.origin))
+        return _dot(d, self.e1), _dot(d, self.e2)
+
+    def dir2(self, d) -> tuple:
+        x, y = _dot(d, self.e1), _dot(d, self.e2)
+        L = math.hypot(x, y)
+        return (x / L, y / L) if L > 1e-12 else (1.0, 0.0)
+
+    def to3(self, q, h: float = 0.0) -> tuple:
+        return tuple(o + q[0] * a + q[1] * b + h * c for o, a, b, c in zip(self.origin, self.e1, self.e2, self.n))
+
+    def dir3(self, d) -> tuple:
+        return tuple(d[0] * a + d[1] * b for a, b in zip(self.e1, self.e2))
+
+
+@dataclass(frozen=True)
+class End:
+    """A clamp end: its `port`, the `point` (2D) where the belt leaves it at the pitch line, its exit `direction`
+    (2D, toward its neighbouring wrap), `engagement` (mm of belt it holds), its `owner` part."""
+
+    port: object
+    point: tuple
+    direction: tuple
+    engagement: float
+    owner: object
+
+
+@dataclass(frozen=True)
+class Solved:
+    """A belt solved: its `plane`, `path` (`Path2`), `circles` (one per wrap), `ends` (open) or (), `tooth_side`
+    (+1: the teeth on the belt's left, seen from the plane's normal), the `thickness`, `pitch_height` and `width`."""
+
+    belt: object
+    plane: Plane
+    path: object
+    circles: tuple
+    ends: tuple
+    tooth_side: int
+    thickness: float
+    pitch_height: float
+    width: float
+
+    @property
+    def length(self) -> float:
+        """The pitch-line path's length (mm)."""
+        return self.path.length
+
+    @property
+    def purchase(self) -> float:
+        """An open belt's length to cut: the path and both clamps' engagement, rounded up to an even mm (whole
+        teeth); a closed loop's path length."""
+        if self.path.closed:
+            return self.length
+        total = self.length + sum(e.engagement for e in self.ends)
+        return 2.0 * math.ceil(total / 2.0 - 1e-9)
+
+    def arc_deg(self, i: int) -> float:
+        return self.path.arcs[i].degrees
+
+    def teeth(self, i: int) -> int | None:
+        """Wrap `i`'s teeth in mesh (Gates), or None for a smooth one."""
+        n = self.belt.wraps[i].spec.teeth
+        return None if n is None else teeth_in_mesh(self.arc_deg(i), n)
+
+    def side(self, i: int) -> str:
+        """"teeth" or "back": the side of the belt wrap `i` runs on."""
+        return "teeth" if self.belt.wraps[i].sense == self.tooth_side else "back"
+
+    def spans3(self) -> list[tuple[tuple, tuple]]:
+        """Each span's ends in the assembly's frame, in belt order."""
+        return [(self.plane.to3(s.start), self.plane.to3(s.end)) for s in self.path.spans]
+
+
+def wrap_frame(node: Built, wrap, moves: dict | None = None) -> tuple[tuple, tuple]:
+    """`(origin, axis)` of a wrap's belt mid-plane: a pulley's or an idler's `belt` port; a bearing stack's
+    bearings' `centre` ports, averaged (the stack's middle)."""
+    found = []
+    ports = [wrap.part.belt] if wrap.spec.kind != "bearing" else [p.centre for p in wrap.parts]
+    for port in ports:
+        frame = port_frame(node, port)
+        trsf = None if moves is None else moves.get(port.owner.name)
+        found.append(_moved(frame.origin, frame.n, trsf))
+    origin = tuple(sum(p[k] for p, _ in found) / len(found) for k in range(3))
+    return origin, found[0][1]
+
+
+def end_exits(node: Built, port, moves: dict | None = None) -> list[tuple[tuple, tuple, float]]:
+    """A clamp end's exits `(point, direction, engagement)` in the assembly's frame: a frame port's origin and u
+    (12mm engaged: six teeth). A `hole.belt_clamp` port: G2b Task 7 (`clamp_frames`)."""
+    frame = port_frame(node, port)
+    trsf = None if moves is None else moves.get(port.owner.name)
+    point, u = _moved(frame.origin, frame.u, trsf)
+    return [(point, u, ENGAGED_PLAIN)]
+
+
+def _normal(n) -> tuple:
+    """The plane's normal: the first wrap's axis, turned so its largest component is positive (a belt is seen from
+    +z, or +x or +y when it stands up)."""
+    k = max(range(3), key=lambda i: abs(n[i]))
+    return tuple(-c for c in n) if n[k] < 0 else tuple(n)
+
+
+def solve_belt(node: Built, belt, moves: dict | None = None) -> Solved:
+    """`belt` (a direct child of `node`'s part) solved from its wraps' and ends' frames in `node`, each owner moved
+    by `moves` (a sweep step's world transforms by unit name; None: as placed). `bad-belt` at the belt's line for a
+    wrap off the plane, a toothed wrap on the belt's back, an end off the plane, or a path that cannot be solved."""
+    spec, src = belt.spec, belt.source
+    frames = [wrap_frame(node, w, moves) for w in belt.wraps]
+    origin0, axis0 = frames[0]
+    n = _normal(_unit(axis0))
+    plane_x = (1.0, 0.0, 0.0) if abs(n[0]) < 0.9 else (0.0, 1.0, 0.0)
+    e1 = _unit(tuple(a - _dot(plane_x, n) * b for a, b in zip(plane_x, n)))
+    plane = Plane(origin0, e1, _cross(n, e1), n)
+    cos_tol = math.cos(math.radians(AXIS_TOL))
+    for (o, a), w in zip(frames, belt.wraps):
+        if abs(_dot(_unit(a), n)) < cos_tol or abs(plane.off(o)) > PLANE_TOL:
+            raise BeltError(f"{w.spec.label} is off the belt's plane ({abs(plane.off(o)):.3g}mm from "
+                            f"{belt.wraps[0].spec.label}'s belt mid-plane, its axis "
+                            f"{math.degrees(math.acos(min(1.0, abs(_dot(_unit(a), n))))):.3g}deg off): every wrap's "
+                            f"belt port on one plane, its axis square to it, within {PLANE_TOL:g}mm and {AXIS_TOL:g}deg "
+                            f"(a belt that changes height is not modelled)", source=src)
+    tooth_side = next(w.sense for w in belt.wraps if w.spec.teeth)
+    ph, t = spec.pitch_height.value, spec.thickness.value
+    circles = []
+    for (o, _), w in zip(frames, belt.wraps):
+        teeth_side = w.sense == tooth_side
+        if w.spec.teeth and not teeth_side:
+            raise BeltError(f"{w.spec.label} is toothed but runs on the belt's back: wrap it the other way (its sense), "
+                            f"or use a smooth idler on the back", source=src)
+        r = w.spec.pd / 2 if w.spec.teeth else (w.spec.od / 2 + (ph if teeth_side else t - ph))
+        circles.append(Circle2(plane.to2(o), r, w.sense))
+    ends = ()
+    if belt.ends is not None:
+        made = []
+        for i, port in enumerate(belt.ends):
+            neighbour = circles[0] if i == 0 else circles[-1]
+            exits = end_exits(node, port, moves)
+            point, direction, engaged = min(exits, key=lambda e: math.dist(plane.to2(e[0]), neighbour.centre))
+            if abs(plane.off(point)) > PLANE_TOL:
+                raise BeltError(f"the clamp {port} is {abs(plane.off(point)):.3g}mm off the belt's plane: its frame at "
+                                f"the pitch line on the belt's mid-plane, within {PLANE_TOL:g}mm", source=src)
+            made.append(End(port, plane.to2(point), plane.dir2(direction), engaged, port.owner))
+        ends = tuple(made)
+    try:
+        path = solve(circles, None if belt.closed else tuple(Point2(e.point, e.direction) for e in ends))
+    except PathError as err:
+        raise BeltError(f"{belt.path} cannot be solved: {err}", source=src) from None
+    return Solved(belt, plane, path, tuple(circles), ends, tooth_side, t, ph, spec.width.value)
+
+
+def _spine(path) -> list:
+    """The band's spine: the path's pieces in belt order as `[start, mid, end, tangent]` (2D; `mid` None for a span,
+    `tangent` the direction at `start`), each piece under `PIECE_TOL` long left out and the next started where the last
+    kept one ends (closed: the last ends where the first starts), so the wire stays joined (OCCT-047)."""
+    kept = []
+    for piece in path.pieces():
+        if piece.length < PIECE_TOL:
+            continue
+        if isinstance(piece, Arc2):
+            a = piece.start
+            tangent = (-math.sin(a), math.cos(a)) if piece.sweep > 0 else (math.sin(a), -math.cos(a))
+            kept.append([piece.point(0.0), piece.point(0.5), piece.point(1.0), tangent])
+        else:
+            kept.append([piece.start, None, piece.end, piece.direction])
+    for before, here in zip(kept, kept[1:]):
+        here[0] = before[2]
+    if path.closed and kept:
+        kept[-1][2] = kept[0][0]
+    return kept
+
+
+def band_shape(solved: Solved):
+    """The band: a `thickness` x `width` rectangle from the tooth tips (`pitch_height` inside the pitch line, toward
+    the teeth) to the back, swept along the path (its spans and arcs; one under `PIECE_TOL` left out, `_spine`).
+    `bad-belt`, naming the belt, when OpenCascade cannot sweep it."""
+    plane, belt = solved.plane, solved.belt
+    failed = BeltError(f"OpenCascade could not sweep {belt.path}'s band along its path", source=belt.source)
+    spine = _spine(solved.path)
+    if not spine:
+        raise failed
+    try:
+        wire = BRepBuilderAPI_MakeWire()
+        for start, mid, end, _ in spine:
+            p0, p1 = gp_Pnt(*plane.to3(start)), gp_Pnt(*plane.to3(end))
+            curve = BRepBuilderAPI_MakeEdge(p0, p1) if mid is None else BRepBuilderAPI_MakeEdge(
+                GC_MakeArcOfCircle(p0, gp_Pnt(*plane.to3(mid)), p1).Value())
+            wire.Add(curve.Edge())
+        (x, y), _, _, (dx, dy) = spine[0]
+        left = (-dy, dx)
+        s, ph, t, w = solved.tooth_side, solved.pitch_height, solved.thickness, solved.width
+        tips = (x + s * ph * left[0], y + s * ph * left[1])
+        back = (x - s * (t - ph) * left[0], y - s * (t - ph) * left[1])
+        corners = [plane.to3(tips, -w / 2), plane.to3(back, -w / 2), plane.to3(back, w / 2), plane.to3(tips, w / 2)]
+        section = BRepBuilderAPI_MakeWire()
+        for k in range(4):
+            section.Add(BRepBuilderAPI_MakeEdge(gp_Pnt(*corners[k]), gp_Pnt(*corners[(k + 1) % 4])).Edge())
+        pipe = BRepOffsetAPI_MakePipeShell(wire.Wire())
+        pipe.Add(section.Wire())
+        pipe.Build()
+        if not pipe.IsDone() or not pipe.MakeSolid():
+            raise failed
+    except Standard_Failure:
+        raise failed from None
+    return pipe.Shape()
+
+
+def band_built(belt, shape, key=None) -> Built:
+    """`belt`'s evaluated child: its band, every face tagged `band`, in its assembly's frame (no placement)."""
+    tag = Tag(belt, "band")
+    table = TagTable({FaceKey(f): frozenset({tag}) for f in faces_of(shape)})
+    return Built(belt, TaggedShape(shape, table), key=key)
+
+
+def band_step(built: Built, belt) -> None:
+    """Give `belt` (a child of `built`'s part) its band, solved from the placed frames (G2b spec §2)."""
+    solved = solve_belt(built, belt)
+    old = built.children[belt.name]
+    built.children[belt.name] = band_built(belt, band_shape(solved), key=old.key)

@@ -101,6 +101,9 @@ STOPPING = frozenset({
     "bad-gear",
     # a bought-in part (aicad.parts, D1) of a size or variant its tables lack, naming those they have
     "bad-part",
+    # a belt that cannot be solved (G2b, aicad.kits.mech.Belt): fewer than two wraps, crossing spans, a wrap or a clamp
+    # off its plane, a toothed wrap on its back, ends that are not clamp frames, a closed loop with clamps
+    "bad-belt",
     # a thread refused at its line (G2a, aicad.thread): an unknown designation, a size below the FDM floor, a profile
     # that does not fit its stock
     "bad-thread",

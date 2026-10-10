@@ -115,6 +115,7 @@ _EFFECTIVE = {
                      " NEMA 17-40's 280g; a NEMA 23-55's ~575g from it is an estimate)",
     "rolling_bearing": "  (an effective density, not a material's: fitted so an LM8UU's and a 608's solid rings weigh"
                        " about their typical 14g and 12g: 14.9g and 11.3g)",
+    "gt2_belt": "  (an effective density, not a material's: a GT2 belt's 11.0 g/m over its 6 x 1.38mm bounding section)",
 }
 
 

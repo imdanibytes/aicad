@@ -134,3 +134,60 @@ def test_every_drive_item_is_sourced():
         factor = getattr(dd, name)
         assert isinstance(factor, dd.Factor) and factor.source.title, name
     assert dd.SERVO_FRACTION.source.note.startswith("assumed") and dd.SEAL_DRAG.typical
+
+
+def test_assumed_values_are_labelled_typical():
+    """Fix round 1: the 1/4 unit is Gates' unit read as degrees (typical, assumed); every typical drive source whose
+    value is a guess says "assumed:"."""
+    assert dd.MISALIGN.typical and dd.MISALIGN.source.note.startswith("assumed:") and "degrees" in dd.MISALIGN.source.note
+    assert dd.servo("MG90S").spline_d.typical and dd.servo("MG90S").spline_d.source.note.startswith("assumed:")
+    for source in (dd.THK_SEAL, dd.PBC, dd.CLAMP_PRINTED, dd.RANGE_TYPICAL, dd.KEYSTONE_SCREW, dd.MKS_HOLES,
+                   dd.PRINTER_PULLEYS):
+        assert source.kind == "typical" and source.note.startswith("assumed:"), source.title
+
+
+def test_the_20t_idler_cites_each_value_to_its_own_source():
+    i = dd.idler(20)
+    assert "NopSCADlib" in i.od.source.title and "NopSCADlib" in i.flange_t.source.title
+    assert "TinyTronics" in i.bore.source.title and "TinyTronics" in i.flange_d.source.title
+    assert dd.IDLER_20_SMOOTH.name == "GT2_IDLER_20_SMOOTH_6" and dd.IDLER_16_SMOOTH.name == "GT2_IDLER_16_SMOOTH_6"
+
+
+def test_a_keystone_727_takes_an_m2_5_and_the_rest_as_before():
+    assert dd.foot("727").screw.name == "M2_5" and dd.foot("727").hole_d == 2.9 * mm
+    assert [dd.foot(n).screw.name for n in ("720", "723", "726")] == ["M3", "M4", "M5"]
+    assert dd.foot("720").extra()["screw"].startswith("M3 (") and dd.foot("SJ5003").extra() == {}
+
+
+def test_more_pins_on_the_data():
+    assert dd.stock_lengths(9 * mm) == tuple(sorted(dd.GATES_2MR)) and 852 not in dd.stock_lengths(9 * mm)
+    assert dd.board("EIBOTBOARD") is dd.EIBOTBOARD and dd.board(" mks_dlc32 ") is dd.MKS_DLC32
+    assert len(dd.MKS_DLC32.holes) == 4 and len(dd.SKR_MINI_E3_V3.holes) == 5
+    assert (dd.servo("MG90S").tab_under, dd.servo("MG90S").shaft_h) == (18.5 * mm, 32.5 * mm)
+    assert dd.foot("SJ5532").family == "cylinder" and dd.foot("SJ5705").d == 32.4 * mm
+    with pytest.raises(PartError) as exc:
+        dd.pulley(20, bore=6 * mm)
+    assert "5mm bores" in exc.value.message and "8mm bores start" not in exc.value.message
+
+
+def test_a_23_motor_needs_both_torque_and_inertia():
+    from aicad import N, g, mm
+
+    with pytest.raises(PartError) as exc:
+        data.nema(23, torque=1.26 * N * m)
+    assert exc.value.code == "bad-part" and "give both" in exc.value.message
+    both = data.nema(23, torque=1.26 * N * m, inertia=300 * g * (10 * mm) ** 2)
+    assert both.torque.holding == 1.26 * N * m and both.torque.pullout is None
+    ours = data.nema(17, torque=0.45 * N * m, inertia=60 * g * (10 * mm) ** 2).torque
+    assert ours.current == data.nema(17).torque.current and ours.resistance == data.nema(17).torque.resistance
+
+
+def test_the_import_order_that_the_nema_torque_needs_is_safe_in_a_fresh_process():
+    """data.py loads drive_data while it builds its NEMA constants: both entry points must work in a clean process."""
+    import subprocess
+    import sys
+
+    for line in ("import aicad.parts.drive_data", "from aicad.parts import drive_data", "import aicad.parts.data"):
+        done = subprocess.run([sys.executable, "-c", line + "; from aicad.parts import data; "
+                               "assert data.NEMA17.torque is not None"], capture_output=True, text=True)
+        assert done.returncode == 0, (line, done.stderr)

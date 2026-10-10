@@ -268,8 +268,8 @@ def _torque(spec, torque, inertia):
     if holding is None or rotor is None:
         _refuse(f"Nema({spec.size}) torque data", f"{spec.length}", "torque data for NEMA 17 at 34, 40 and 48mm",
                 "give both: Nema(23, torque=1.26*N*m, inertia=300*g*cm**2) from your motor's datasheet")
-    return MotorTorque(holding, rotor, None, None, None, table.pullout if table is not None else None,
-                       table.source if table is not None else None)
+    return MotorTorque(holding, rotor, *((table.current, table.resistance, table.inductance, table.pullout,
+                                          table.source) if table is not None else (None,) * 5))
 
 
 _NEMA: dict[int, NemaSpec] = {}
@@ -286,7 +286,8 @@ def _nema(size, length) -> NemaSpec:
     chosen = next((x for x in lengths if abs(x.value - want) < 1e-6), None)
     if chosen is None:
         _refuse(f"Nema({n}) length", length, f"the body lengths {_sizes(x.value for x in lengths)}mm",
-                f"Nema(spec=dataclasses.replace(parts.nema({n}), length={want:g}*mm, source=\"your motor's drawing\"))")
+                f"Nema(spec=dataclasses.replace(parts.nema({n}), length={want:g}*mm, torque=None, "
+                f"source=\"your motor's drawing\"))")
     from aicad.parts.drive_data import motor_torque  # lazy: drive_data imports this module's _BoughtIn
 
     torque = motor_torque(n, chosen)
@@ -760,7 +761,8 @@ BALL_BEARINGS = {b.name: b for b in [*(_ball(n, False) for n in _NSK), *(_ball(n
 B623, B624, B625, B626, B688, B608, F623, F624, F625, F626, F688, F608 = BALL_BEARINGS.values()
 B688ZZ, F688ZZ = _ball("688", False, True), _ball("688", True, True)
 SHIELDED_BALL_BEARINGS = {"688": B688ZZ, "F688": F688ZZ}  # the shielded 688 is wider than the open one
-NSK_695 = Source("NSK F695ZZ", "d 5, D 13, B 4, flange 15mm", "maker", url="https://www.oss.nsk.com/f695zzmc5-apn.html")
+NSK_695 = Source("NSK F695ZZ (the flanged twin; the open 695 shares its d, D and B)", "d 5, D 13, B 4, flange 15mm",
+                 "maker", url="https://www.oss.nsk.com/f695zzmc5-apn.html")
 F695_FLANGE = Source("F695's flange thickness", "1.0mm", "typical",
                      note="assumed: NSK's page read gives the flange's diameter only; F623 to F625 are 1.0mm")
 B695 = BallBearingSpec("695", *_s((5, 13, 4), NSK_695))  # G2b: Voron's idler stack; no sourced shoulders
@@ -770,7 +772,7 @@ MORE_BALL_BEARINGS = {"695": B695, "F695": F695}  # G2b: kept out of BALL_BEARIN
 
 
 def ball_bearing(name: str = "608") -> BallBearingSpec:
-    """A ball bearing by its number: 623, 624, 625, 626, 688, 608, or F (flanged) before it; a 2Z or 2RS suffix
+    """A ball bearing by its number: 623, 624, 625, 626, 688, 608, 695 (G2b: no shoulders), or F (flanged) before it; a 2Z or 2RS suffix
     names the same bearing (use its `_shielded` shoulders), except that a shielded 688 is 5mm wide, not 4: `688ZZ`
     (`B688ZZ`, `F688ZZ`) has that width."""
     key = re.sub(r"(-?2?(ZZ|Z|RS|2RS))$", "", name.strip().upper()) if isinstance(name, str) else None
@@ -953,6 +955,8 @@ def screwdriver(tip: str) -> Screwdriver:
 HAND_D, HAND_L = (sourced(20 * mm, HAND_TYPICAL),) * 2
 FINGERS = sourced(20 * mm, HAND_TYPICAL)  # a thumb screw's finger zone: its knob + this across
 
+# _nema imports drive_data here (for each motor's torque); drive_data needs _BoughtIn and _refuse, defined above, and
+# aicad.parts/__init__ imports this module before drive_data: keep both orders (tests/parts/test_drive_data.py)
 NEMA14, NEMA17, NEMA23 = _nema(14, None), _nema(17, None), _nema(23, None)
 _NEMA.update({14: NEMA14, 17: NEMA17, 23: NEMA23})
 
@@ -962,7 +966,8 @@ ITEMS = [NEMA14, NEMA17, NEMA23, *COUPLERS, TR8X2, TR8X8, T8, *RODS, *LINEAR_BEA
          *PILLOW_BLOCKS.values(), *KEYS.values(), PH1, PH2, B695, F695]
 
 __all__ = [
-    "B608", "B623", "B624", "B625", "B626", "B688", "B688ZZ", "B695", "F695", "COUPLER_5X5", "COUPLER_5X8", "COUPLER_6_35X8", "F608", "F623",
+    "B608", "B623", "B624", "B625", "B626", "B688", "B688ZZ", "B695", "F695", "COUPLER_5X5", "COUPLER_5X8", "COUPLER_6_35X8",
+    "F608", "F623",
     "F624", "F625", "F626", "F688", "F688ZZ", "FINGERS", "HAND_D", "HAND_L", "ITEMS", "KEYS", "KFL08", "KP08", "LM10LUU",
     "LM10UU", "LM12LUU", "LM12UU", "LM8LUU", "LM8UU", "MGN12", "MGN12C", "MGN12H", "MGN9", "MGN9C", "MGN9H",
     "NEMA14", "NEMA17", "NEMA23", "PH1", "PH2", "ROD10", "ROD12", "ROD8", "SC10UU", "SC12UU", "SC8UU", "SK10",

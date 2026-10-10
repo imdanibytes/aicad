@@ -11,12 +11,13 @@ plotter_parts_data.md, axis_sizing_checks.md) and Gears II and threads in CAD/be
 2026-10-10.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+import dataclasses
 import math
 from dataclasses import dataclass, field
 from typing import ClassVar
 
 from aicad.cards._core import Source, Sourced, sourced
-from aicad.catalog import M3, M4, M5, Bolt
+from aicad.catalog import M2_5, M3, M4, M5, Bolt
 from aicad.core.units import N, Hz, Quantity, deg, g, m, mm, require, rpm, s, value_text
 from aicad.errors import caller_source
 from aicad.parts.data import _BoughtIn, _refuse
@@ -51,7 +52,6 @@ def _gates(where: str) -> Source:
                   note="2MGT (PowerGrip GT3) on 2MR sprockets: 'GT3 belts must run in GT2 sprockets' (p. 14)")
 
 
-GATES_SPROCKET = _gates("2MR sprocket table: 2MR-20S-06 PD 0.501in, OD 0.481in (PD - OD = 0.508mm)")
 GATES_T6 = _gates("p. 54, Table 6: 2MGT long-length belting (rated working tension, breaking strength, 0.1% "
                   "elongation)")
 GATES_T7 = _gates("p. 65, Table 7: minimum static tension per span")
@@ -63,10 +63,9 @@ GATES_T11 = _gates("p. 72, Table 11: centre distance tolerances by belt length")
 GATES_T22 = _gates("p. 78, Tables 22 and 23: flange height 1.10 min, 1.50 nominal; face over the belt +1.0 "
                    "flanged, +3.0 unflanged")
 GATES_FLANGE = _gates("pp. 62-63: flange both sides on spans of 12 x the small sprocket's diameter or more")
-GATES_ALIGN = _gates("p. 64: misalignment, angular and parallel combined, at most 1/4 (the unit's glyph is "
-                     "unreadable: read as degrees)")
-GATES_SPRING = _gates("p. 68, V.D: no dynamic spring-loaded idler on a drive that reverses; lock the idler")
-GATES_INSTALL = _gates("pp. 66-67: the tensioner's travel; the installation allowance 'determined experimentally'")
+GATES_ALIGN = Source("Gates Light Power & Precision Drive Design Manual", "p. 64: misalignment, angular and parallel "
+                     "combined, at most 1/4", "typical", url=_GATES,
+                     note="assumed: the unit of Gates' \"1/4\" is degrees (the PDF's glyph is ambiguous)")
 GATES_2MR = Source("Gates 2MR belt lengths", "the LP&P 2MR length table and the PowerGrip GT2 manual p. 151",
                    "maker", url=_GATES)
 GATES_T15 = _gates("p. 72, Table 15: 2MGT GT3 overall thickness 1.52mm")
@@ -74,7 +73,8 @@ GT2_PROFILE = Source("the GT2 2mm profile", "pitch 2mm; pitch diameter = teeth x
                      url="https://github.com/nophead/NopSCADlib/blob/master/vitamins/pulley.scad",
                      note="NopSCADlib pulley_pr; Misumi p. 1340 lists 10.19 and 12.73")
 MISUMI = Source("Misumi 2GT timing pulleys", "catalogue p. 1340: P.D., O.D., A (toothed width), flange t1.0",
-                "maker", url="https://mx.misumi-ec.com/en/pdf/fa/2019/2019_MX_1340.pdf")
+                "maker", url="https://mx.misumi-ec.com/en/pdf/fa/2019/2019_MX_1340.pdf",
+                note="Gates' 2MR sprocket table agrees: 2MR-20S-06 PD 0.501in, OD 0.481in (PD - OD = 0.508mm)")
 NOP_PULLEYS = Source("NopSCADlib pulleys.scad", "GT2 pulleys (hub, flange, grub screws) and idlers (OD, width, "
                      "flange)", "typical",
                      url="https://github.com/nophead/NopSCADlib/blob/master/vitamins/pulleys.scad",
@@ -101,7 +101,7 @@ POLYTECH = Source("Polytech Design clamping plates", "'clamp a minimum of six te
                   "belt strength'", "maker", url="https://www.polytechdesign.com/clamingp.php",
                   note="BRECOflex: at least 5")
 CLAMP_PRINTED = Source("a printed tooth clamp", "8 to 10 engaged teeth; ridges half the pitch wide", "typical",
-                       note="the research's inference: printed teeth are less accurate than machined plates")
+                       note="assumed: the research's inference; printed teeth are less accurate than machined plates")
 HOBBY = Source("hobby GT2 closed loops (vendor listings)", "110 to 1220mm", "typical",
                url="https://vxb.com/products/gt2-closed-loop-timing-belt-2gt-6mm-synchronous-dr",
                note="TinyTronics 110, 158, 200, 280; the lists vary by vendor")
@@ -109,7 +109,7 @@ VORON = Source("Voron documentation, secondary printer tuning", "A/B belts about
                "2lb'", "typical", url="https://docs.vorondesign.com/tuning/secondary_printer_tuning.html",
                note="Prusa's Core One 85 to 95Hz")
 SLACK = Source("aicad's installation slack", "2mm of idler travel", "typical",
-               note="assumed: Gates says the installation allowance is 'determined experimentally'")
+               note="assumed: Gates (pp. 66-67) says the installation allowance is 'determined experimentally'")
 TOWERPRO_SG90 = Source("TowerPro SG90", "the product page's dimension table (A to F), 1.8kgf·cm at 4.8V, 0.1s/60deg, "
                        "9g; 'normal servos are operating 0-150 degrees'", "maker",
                        url="https://www.towerpro.com.tw/product/sg90-7/")
@@ -121,10 +121,17 @@ MCAD = Source("MCAD servos.scad (towerprosg90)", "tabs 2.5 thick, holes Ø2.0 27
 POLOLU = Source("Pololu's wheel for micro servos (via The Pi Hut)", "21-tooth, 4.8mm splines", "maker",
                 url="https://thepihut.com/collections/new-products-maker/products/"
                     "pololu-wheel-for-micro-servo-splines-21t-4-8mm-40x7mm-white-2-pack")
+MG90S_SPLINE = Source("the MG90S's spline", "21 teeth, 4.8mm: the SG90's (Pololu's wheel is listed for micro servos)",
+                      "typical", url="https://thepihut.com/collections/new-products-maker/products/"
+                                     "pololu-wheel-for-micro-servo-splines-21t-4-8mm-40x7mm-white-2-pack",
+                      note="assumed: the search summaries and Pololu name the SG90 and 'micro servos', not the MG90S")
+SG90_RANGE = Source("TowerPro SG90's range", "0 to 150deg", "maker", url="https://www.towerpro.com.tw/product/sg90-7/",
+                    note="TowerPro's remark for its 'normal servos'; the 2014 SG90 datasheet gives about 180deg (90 "
+                         "each way): the sources disagree")
 MG90S_ASSUMED = Source("the MG90S's tabs and shaft", "the SG90's", "typical",
                        note="assumed: TowerPro gives no MG90S hole spacing or shaft offset")
 RANGE_TYPICAL = Source("a TowerPro micro servo's range", "0 to 150deg", "typical",
-                       note="TowerPro's remark for its 'normal servos', not an MG90S datasheet value")
+                       note="assumed: TowerPro's remark for its 'normal servos', not an MG90S datasheet value")
 HORN_ASSUMED = Source("a micro servo's horn", "arm 12mm, 4.2 wide, 1.5 thick; hub Ø7 x 4", "typical",
                       note="assumed: no sourced horn drawing (TowerPro shows its horns in a photo only); the "
                            "plotter probe's horn")
@@ -132,8 +139,10 @@ BUMPON = Source("3M Bumpon protective products (DigiKey's 3M supplier centre)", 
                 "maker", url="https://www.digikey.com/en/supplier-centers/3m/bumpon-protective-products-and-rollstock")
 KEYSTONE = Source("Keystone recessed bumpers", "catalogue p. 138: A, B, C, D, E", "maker",
                   url="https://www.keyelco.com/userAssets/file/K75p138.pdf")
-KEYSTONE_SCREW = Source("a Keystone foot's metric screw", "#4 and #6 M3, #8 M4, #10 M5", "typical",
-                        note="the research's reading of the through holes; #10 as M5 assumed")
+KEYSTONE_SCREW = Source("a Keystone foot's metric screw", "#4 M3 (hole 3.2), #4 M2.5 (the 727's 2.9 hole), #6 M3, #8 M4, "
+                        "#10 M5", "typical",
+                        note="assumed: the research's reading of the through holes (a #4 is 2.84mm, so an M3 passes "
+                             "only a 3.2 hole); #10 as M5 is a guess")
 ARDUINO = Source("Arduino Uno R3 datasheet (A000066)", "§5.4: 68.58 x 53.34, 4 x Ø3.20 holes", "maker",
                  url="https://docs.arduino.cc/resources/datasheets/A000066-datasheet.pdf",
                  note="NopSCADlib's ArduinoUno3 agrees; a CNC Shield V3 has the same footprint")
@@ -149,6 +158,11 @@ BTT = Source("BTT SKR Mini E3 V3.0 size drawing", "103.75 x 70.25; five holes", 
 MKS = Source("MKS DLC32 V2.0 size drawing", "90 x 70; corner holes 82 x 62 apart", "maker",
              url="https://raw.githubusercontent.com/makerbase-mks/MKS-DLC32/main/MKS-DLC32-main/hardware/"
                  "MKS%20DLC32%20V2.0_001/MKS%20DLC32%20V2.0_001%20SIZE.pdf")
+MKS_HOLES = Source("MKS DLC32 V2.0 size drawing", "corner holes 82 x 62 apart on a 90 x 70 board", "typical",
+                   url="https://raw.githubusercontent.com/makerbase-mks/MKS-DLC32/main/MKS-DLC32-main/hardware/"
+                       "MKS%20DLC32%20V2.0_001/MKS%20DLC32%20V2.0_001%20SIZE.pdf",
+                   note="assumed: the research reads the holes 'about 4mm in from each edge'; the 82 x 62 spacing is "
+                        "the drawing's")
 MKS_HEIGHT = Source("MKS DLC32 listing", "'90 x 70 x 20 mm'", "typical", url="https://makerselectronics.com/?p=446077")
 BOARD_HOLE = Source("an undimensioned board hole", "Ø3.2 for M3", "typical",
                     note="assumed: the BTT and MKS drawings leave the holes undimensioned (NopSCADlib uses 3.0)")
@@ -171,12 +185,12 @@ THK_FRICTION = Source("THK friction coefficient (515-1E)", "linear bushings 0.00
                       "0.003", "maker", url="https://tech.thk.com/en/products/pdf/en_b00_015.pdf")
 THK_SEAL = Source("a sealed linear bushing's seal drag", "0.3N", "typical",
                   url="https://www.imssupply.com/catalog/thk/lmf13.html",
-                  note="extrapolated from THK LMF13's 0.294N: no LM8UU figure was found")
+                  note="assumed: extrapolated from THK LMF13's 0.294N; no LM8UU figure was found")
 PBC = Source("PBC Linear / Machine Design: the 2:1 rule", "'the generally accepted coefficient of friction of 0.25 "
              "for plain bearings'", "typical",
              url="https://www.machinedesign.com/motion-control/linear-bearings-understanding-21-ratio-and-how-"
                  "overcome-stick-slip-phenomenon",
-             note="a placeholder for printed bushings: no authoritative value")
+             note="assumed: a placeholder for printed bushings; no authoritative value")
 THK_388 = Source("THK linear bushing catalogue 388E", "LM 8: 265N dynamic, 402N static; not for an eccentric load",
                  "maker", url="https://www.thk.com/sites/default/files/thkcom/ja/products/new_product/"
                               "388E_LinearBushingSeries.pdf")
@@ -190,8 +204,8 @@ SAG_JUDGEMENT = Source("aicad's rod sag limit", "0.1mm", "typical",
                        note="assumed, a judgement: no published limit exists; a gravity-held pen absorbs 0.1 to 0.2mm")
 SERVO_USE = Source("a hobby servo's usable fraction of stall", "0.5", "typical",
                    note="assumed: vendor blogs (2/3, 80%, 1.5x) that could not be tied to a page; unverified")
-EMSL = Source("Evil Mad Scientist forum: servo weight limit", "pen and holder at most 45g; 'rubber bands can "
-              "dramatically reduce the lifetime of the pen lift motor'", "maker",
+EMSL = Source("Evil Mad Scientist forum: servo weight limit", "pen and holder at most 45g; 'Heavier weights (or "
+              "especially rubber bands) can dramatically reduce the lifetime of the pen lift motor'", "maker",
               url="https://www.evilmadscientist.com/?p=28109")
 STANDARD_G = Source("standard gravity", "9.80665 m/s²", "standard", url="https://physics.nist.gov/cgi-bin/cuu/Value?gn")
 
@@ -268,8 +282,9 @@ def pulley(teeth: int = 20, bore: Quantity = 5 * mm, belt: Quantity = 6 * mm) ->
         _refuse("Pulley", f"{teeth}T for a {b:g}mm belt", "GT2 16T and 20T pulleys for 6 and 9mm belts",
                 "Pulley(spec=PulleySpec(...))")
     if abs(d - 5) > 1e-9:
-        _refuse("Pulley bore", bore, "5mm bores (no maker offers a 16T or 20T with an 8mm bore: the wall under its "
-                "teeth would be 1.4mm; 8mm bores start at 24-28T)", "Pulley(spec=PulleySpec(...))")
+        why = (" (no maker offers a 16T or 20T with an 8mm bore: the wall under its teeth would be 1.4mm; 8mm bores "
+               "start at 24-28T)") if abs(d - 8) < 1e-9 else ""
+        _refuse("Pulley bore", bore, "5mm bores" + why, "Pulley(spec=PulleySpec(...))")
     return found
 
 
@@ -308,13 +323,17 @@ class IdlerSpec(_BoughtIn):
         return f"Idler({self.teeth}, bore={self.bore.value:g}*mm, belt={self.belt.value:g}*mm)"
 
 
-def _idler(teeth, belt, od, face, flange, bores, source=NOP_PULLEYS) -> IdlerSpec:
-    name = f"GT2_IDLER_{teeth}T_{belt}" if teeth else f"GT2_IDLER_{round(od)}_SMOOTH"
-    return IdlerSpec(name, teeth, sourced(belt * mm, GT2_PROFILE), sourced(bores[0] * mm, source),
-                     *_s((od, face, flange, 1.0), source), bores=bores)
+def _idler(teeth, belt, od, face, flange, bores, listing=None) -> IdlerSpec:
+    """NopSCADlib's idler; a vendor `listing` (TinyTronics) gives its bore and flange where it says them."""
+    size = teeth or (20 if od > 11 else 16)  # a smooth idler is named for the toothed size it matches
+    name = f"GT2_IDLER_{teeth}T_{belt}" if teeth else f"GT2_IDLER_{size}_SMOOTH_{belt}"
+    on = listing or NOP_PULLEYS
+    return IdlerSpec(name, teeth, sourced(belt * mm, GT2_PROFILE), sourced(bores[0] * mm, on),
+                     sourced(od * mm, NOP_PULLEYS), sourced(face * mm, NOP_PULLEYS), sourced(flange * mm, on),
+                     sourced(1.0 * mm, NOP_PULLEYS), bores=bores)
 
 
-IDLER_20T = _idler(20, 6, 12.22, 6.5, 18, (3, 4, 5), TINYTRONICS)
+IDLER_20T = _idler(20, 6, 12.22, 6.5, 18, (3, 4, 5), TINYTRONICS)  # its bore and flange TinyTronics'; the rest NopSCADlib's
 IDLER_16T = _idler(16, 6, 9.75, 6.5, 14, (3,))
 IDLER_20_SMOOTH = _idler(None, 6, 12.0, 6.5, 18, (3, 4, 5))
 IDLER_16_SMOOTH = _idler(None, 6, 9.63, 6.5, 13, (3,))
@@ -326,8 +345,6 @@ IDLERS = (IDLER_20T, IDLER_16T, IDLER_20_SMOOTH, IDLER_16_SMOOTH, IDLER_20T_9, I
 def idler(teeth: int | None = 20, bore: Quantity | None = None, belt: Quantity = 6 * mm) -> IdlerSpec:
     """A GT2 idler: 20 or 16 teeth, or None (smooth, the 20T size; `teeth=16` with no teeth is not offered, use
     `IDLER_16_SMOOTH`), a 6mm belt (9mm: toothed only), its bore one the table has (default its first)."""
-    import dataclasses
-
     source = caller_source()
     b = round(require(belt, "length", "Idler belt", source).value, 6)
     if teeth is None and b == 9:
@@ -423,16 +440,21 @@ def gt2_belt(width: Quantity = 6 * mm) -> BeltSpec:
 # --- the Gates rules and the belt's stock -----------------------------------------------------------------------------
 
 MIN_GROOVES, MIN_GROOVES_SOURCE = 12, GATES_T9  # a toothed sprocket or inside idler
-MIN_GROOVES_PREFERRED = 16  # "prefer 16-20T for printers" (typical: the research)
+PRINTER_PULLEYS = Source("16-20T pulleys for printers", "prefer 16 to 20 grooves", "typical",
+                         note="assumed: the research's reading of printer practice; Gates' floor is 12")
+MIN_GROOVES_PREFERRED = 16  # source: PRINTER_PULLEYS
 BACK_IDLER_OD = sourced(12.7 * mm, GATES_T9)  # a flat idler on the belt's back
 TOOTH_IDLER_OD = sourced(25.4 * mm, GATES_T9)  # a flat idler on its teeth: a 40-groove sprocket's PD
 MESH_TEETH, MIN_WRAP = 6, sourced(60 * deg, GATES_MESH)
+MESH_TEETH_SOURCE = GATES_MESH
 _TEETH_FACTOR = {5: 0.8, 4: 0.6, 3: 0.4}
 FACE_FLANGED, FACE_UNFLANGED = sourced(1.0 * mm, GATES_T22), sourced(3.0 * mm, GATES_T22)
 FLANGE_H_MIN = sourced(1.10 * mm, GATES_T22)
-LONG_SPAN = 12  # x the small sprocket's diameter: flange both sides (GATES_FLANGE)
+LONG_SPAN = 12  # x the small sprocket's diameter: flange both sides
+LONG_SPAN_SOURCE = GATES_FLANGE
 MISALIGN = sourced(0.25 * deg, GATES_ALIGN)
-CLAMP_TEETH_MIN, CLAMP_TEETH = 6, 8  # POLYTECH; CLAMP_PRINTED
+CLAMP_TEETH_MIN, CLAMP_TEETH = 6, 8
+CLAMP_TEETH_MIN_SOURCE, CLAMP_TEETH_SOURCE = POLYTECH, CLAMP_PRINTED
 CLAMP_DEFAULT = sourced(12 * mm, POLYTECH)  # the engagement of an end that is a plain frame port: six teeth
 INSTALL_SLACK = sourced(2 * mm, SLACK)
 VORON_HZ, VORON_SPAN = sourced(110 * Hz, VORON), sourced(150 * mm, VORON)
@@ -440,6 +462,7 @@ GATES_2MR = (74, 76, 100, 112, 124, 126, 130, 132, 134, 136, 140, 142, 152, 158,
              192, 200, 202, 208, 210, 212, 216, 220, 224, 232, 236, 240, 242, 250, 252, 258, 264, 278, 280, 286, 288,
              300, 318, 320, 322, 332, 346, 350, 356, 364, 370, 380, 386, 392, 400, 406, 420, 428, 430, 456, 470, 474,
              488, 502, 504, 528, 544, 552, 576, 600, 640, 660, 696, 744, 848, 1164, 1700)
+HOBBY_LOOPS_SOURCE = HOBBY
 HOBBY_LOOPS = (110, 112, 122, 158, 160, 200, 280, 300, 400, 610, 760, 852, 1220)
 _CD_TOLERANCE = ((254, 0.20), (381, 0.23), (508, 0.25), (762, 0.30), (1016, 0.33), (1270, 0.38), (1524, 0.41))
 
@@ -452,14 +475,14 @@ def teeth_factor(n: int) -> float:
 
 def cd_tolerance(length: Quantity) -> Sourced:
     """Gates Table 11's centre-distance tolerance (±) for a closed belt of `length` (past 1524mm, 1524mm's)."""
-    L = length.value
+    L = require(length, "length", "cd_tolerance length", caller_source()).value
     return sourced(next((t for top, t in _CD_TOLERANCE if L <= top), _CD_TOLERANCE[-1][1]) * mm, GATES_T11)
 
 
 def stock_lengths(width: Quantity = 6 * mm) -> tuple[int, ...]:
     """The closed-loop lengths (mm) aicad snaps to: Gates 2MR (4, 6 and 9mm widths), and for a 6mm belt the hobby
     list too."""
-    hobby = HOBBY_LOOPS if round(width.value, 6) == 6 else ()
+    hobby = HOBBY_LOOPS if round(require(width, "length", "stock_lengths width", caller_source()).value, 6) == 6 else ()
     return tuple(sorted(set(GATES_2MR) | set(hobby)))
 
 
@@ -504,9 +527,9 @@ class ServoSpec(_BoughtIn):
 SG90 = ServoSpec("SG90", *_s((22.7, 12.2, 27, 30.3, 32.3), TOWERPRO_SG90), _span(17, 15.9, 17, TOWERPRO_SG90),
                  *_s((2.5, 2.0, 27.1, 5.9), MCAD), sourced(4.8 * mm, POLOLU),
                  sourced(0.177 * N * m, TOWERPRO_SG90), sourced(0.1 * s, TOWERPRO_SG90),
-                 sourced(9 * g, TOWERPRO_SG90), *_s((0, 150), TOWERPRO_SG90, deg))
+                 sourced(9 * g, TOWERPRO_SG90), *_s((0, 150), SG90_RANGE, deg))
 MG90S = ServoSpec("MG90S", *_s((22.8, 12.4, 28.4, 32.5, 32.1, 18.5), TOWERPRO_MG90S),
-                  *_s((2.5, 2.0, 27.1, 5.9), MG90S_ASSUMED), sourced(4.8 * mm, POLOLU),
+                  *_s((2.5, 2.0, 27.1, 5.9), MG90S_ASSUMED), sourced(4.8 * mm, MG90S_SPLINE),
                   sourced(0.177 * N * m, TOWERPRO_MG90S), sourced(0.1 * s, TOWERPRO_MG90S),
                   sourced(13.4 * g, TOWERPRO_MG90S), *_s((0, 150), RANGE_TYPICAL, deg))
 SERVOS = {"SG90": SG90, "MG90S": MG90S}
@@ -582,6 +605,9 @@ class FootSpec(_BoughtIn):
     def part(self) -> str:
         return f'Foot("{self.name}")'
 
+    def extra(self) -> dict:
+        return {"screw": f"{self.screw.name} ({KEYSTONE_SCREW.where})"} if self.screw is not None else {}
+
 
 _BUMPON = {"SJ5382": ("dome", 6.4, 1.9), "SJ5302": ("dome", 7.9, 2.2), "SJ5306": ("dome", 9.5, 3.8),
            "SJ5303": ("dome", 11.2, 5.1), "SJ5312": ("dome", 12.7, 3.6), "SJ5003": ("dome", 11.2, 5.1),
@@ -594,7 +620,7 @@ BUMPONS = {name: FootSpec(name, family, *_s((d, h), BUMPON)) for name, (family, 
 _KEYSTONE = {"720": (12.7, 6.4, 6.4, 4.7, 3.2, M3), "721": (15.9, 7.9, 6.4, 4.7, 3.2, M3),
              "722": (18.2, 11.1, 6.4, 5.5, 3.2, M3), "723": (23.8, 9.5, 9.5, 5.5, 4.7, M4),
              "724": (17.4, 6.4, 8.7, 3.2, 3.9, M3), "725": (22.2, 7.9, 10.3, 4.7, 4.7, M4),
-             "726": (27.0, 11.1, 11.9, 5.9, 5.1, M5), "727": (14.3, 9.5, 5.5, 4.7, 2.9, M3),
+             "726": (27.0, 11.1, 11.9, 5.9, 5.1, M5), "727": (14.3, 9.5, 5.5, 4.7, 2.9, M2_5),
              "728": (19.1, 11.1, 6.7, 6.4, 3.8, M3), "729": (23.8, 15.9, 9.1, 8.3, 4.4, M4)}
 KEYSTONE_FEET = {n: FootSpec(n, "screw", *_s(v[:5], KEYSTONE), screw=v[5]) for n, v in _KEYSTONE.items()}
 FEET = {**BUMPONS, **KEYSTONE_FEET}
@@ -664,15 +690,16 @@ SKR_MINI_E3_V3 = BoardSpec("skr_mini_e3_v3", *_s((103.75, 70.25), BTT), sourced(
                            holes=_holes(((23.39, 67.03), (85.55, 67.23), (5.53, 32.05), (37.34, 29.41),
                                          (101.22, 2.56)), BTT), own_words=("skr", "btt", "bigtreetech"))
 MKS_DLC32 = BoardSpec("mks_dlc32", *_s((90, 70), MKS), sourced(1.6 * mm, PCB), sourced(3.2 * mm, BOARD_HOLE),
-                      sourced(20 * mm, MKS_HEIGHT), holes=_holes(((4, 4), (86, 4), (4, 66), (86, 66)), MKS),
+                      sourced(20 * mm, MKS_HEIGHT), holes=_holes(((4, 4), (86, 4), (4, 66), (86, 66)), MKS_HOLES),
                       own_words=("mks", "dlc32", "grbl"))
 BOARDS = {b.name: b for b in (ARDUINO_UNO, EIBOTBOARD, SKR_MINI_E3_V3, MKS_DLC32)}
 
 
 def board(name: str) -> BoardSpec:
-    if name not in BOARDS:
+    key = name.strip().lower() if isinstance(name, str) else None
+    if key not in BOARDS:
         _refuse("Board", name, ", ".join(BOARDS), "Board(spec=BoardSpec(...)) from your board's drawing")
-    return BOARDS[name]
+    return BOARDS[key]
 
 
 # --- NEMA 17 torque ---------------------------------------------------------------------------------------------------
@@ -764,5 +791,6 @@ __all__ = [
     "PULLEY_16T_9", "PULLEY_20T", "PULLEY_20T_9", "PULLEYS", "PulleySpec", "RACK_SPAN", "SAFETY", "SAG_LIMIT",
     "SEAL_DRAG", "SERVOS", "SERVO_FRACTION", "SG90", "SKR_MINI_E3_V3", "ServoSpec", "TOOTH_IDLER_OD", "VORON_HZ",
     "VORON_SPAN", "board", "cd_tolerance", "foot", "gt2_belt", "horn", "idler", "motor_torque", "pulley", "servo",
-    "stock_lengths", "teeth_factor", *BUMPONS, *(f"KEYSTONE_FOOT_{n}" for n in KEYSTONE_FEET),
+    "stock_lengths", "teeth_factor", "CLAMP_TEETH_MIN_SOURCE", "CLAMP_TEETH_SOURCE", "HOBBY_LOOPS_SOURCE",
+    "LONG_SPAN_SOURCE", "MESH_TEETH_SOURCE", "PRINTER_PULLEYS", *BUMPONS, *(f"KEYSTONE_FOOT_{n}" for n in KEYSTONE_FEET),
 ]

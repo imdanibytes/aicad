@@ -277,7 +277,7 @@ $ aicad measure parts/kit.py "mass(kit)"
 mass(kit) = 13.5936g  at (-37.1822, 0, 0.3)
 ```
 
-The built-in materials are `pla`, `petg`, `abs`, `nylon` (SLS/MJF PA12, 1.01g/cm³; `pa12` is the same entry; FDM PA6 is about 1.14g/cm³, so define your own), `aluminium_6061`, `steel`, `stainless_316`, `pine`, `oak` and `plywood`. A part with no material named anywhere is the project's anonymous material, shown as `default` (`[material] density`, PLA's 1.24g/cm³ unless set). An unknown process or material stops the build (`unknown-process`, `unknown-material`). Checks you ask for, such as `min_wall()`, run whatever the process.
+The built-in materials are `pla`, `petg`, `abs`, `nylon` (SLS/MJF PA12, 1.01g/cm³; `pa12` is the same entry; FDM PA6 is about 1.14g/cm³, so define your own), `aluminium_6061`, `steel`, `stainless_316`, `brass` (8.5g/cm³) and `fr4` (1.85g/cm³) (both typical), `pine`, `oak` and `plywood`. A part with no material named anywhere is the project's anonymous material, shown as `default` (`[material] density`, PLA's 1.24g/cm³ unless set). An unknown process or material stops the build (`unknown-process`, `unknown-material`). Checks you ask for, such as `min_wall()`, run whatever the process.
 
 ## Modelling
 

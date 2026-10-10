@@ -603,7 +603,8 @@ def lookup(query: str) -> list[object]:
     `"8 pan"` the pan head. A flat-head bolt (`M3_FLAT`) is found only when a query word names its head (`flat`,
     `countersunk`, `csk`, `10642`): `"m3"` stays the socket head. A shaft's own words are `d` for a D-shaft
     (`"d shaft"`), a panel part's its `also` (`"jack"`). A bought-in part (`aicad.parts`, D1) is found by its name or
-    import name, or by an alias given whole (`"lead screw"`, `"hex key"`, `"flange"`)."""
+    import name (a query word a substring of them), or by its kind and aliases as whole words (`"screw"` is a lead
+    screw, not a screwdriver; `"lm8uu bearing"`, `"mgn12 rail"`, `"hex key 2.5"`)."""
     words = [w.lstrip("#") for w in query.strip().lower().split()]
     q = " ".join(words)
     results = []
@@ -611,13 +612,18 @@ def lookup(query: str) -> list[object]:
         if getattr(item, "head", None) == "flat" and not any(f in w for w in words for f in FLAT_WORDS):
             continue  # M6a: a flat head is found by naming its head; a bare size or "bolt" means the socket head
         # `M2_5` is also found as "m2.5"
+        # D1: a bought-in part is found by its name or import name (a query word a substring of them, as ever), and
+        # by its kind and aliases as whole words: "screw" finds the lead screws, not the screwdrivers; "bearing" the
+        # LM, ball and housed bearings; "lm8uu bearing" and "mgn12 rail" name a size and a kind
         bought = getattr(item, "bought_in", False)
-        # D1: a bought-in part is found by its name or import name (each query word a substring), or by an alias
-        # given whole ("lead screw", "hex key"): its kind and aliases never match a bare word, so "nut", "screw" and
-        # "bearing" still find only the fasteners and the 608 they found before
-        haystack = " ".join((item.name, item.name.replace("_", "."), item.import_name or "") if bought else
-                            (item.kind, item.name, item.name.replace("_", "."), import_name(item) or "",
-                             *item.aliases)).lower()
+        if bought:
+            named = " ".join((item.name, item.name.replace("_", "."), item.import_name or "")).lower()
+            kind_words = " ".join((item.kind.replace("_", " "), *item.aliases)).lower()
+            haystack = f"{named} {kind_words}"
+        else:
+            named = haystack = " ".join((item.kind, item.name, item.name.replace("_", "."), import_name(item) or "",
+                                         *item.aliases)).lower()
+            kind_words = ""
         # an item's own `words` (a contact's cell, "AA") match whole, so "aa" is not "aaa"; and an item with own words
         # takes a bare number whole too, a token of its haystack or one of its words ("#2" is not WOOD_12)
         own = {t for w in getattr(item, "words", ()) for t in w.lower().split()}
@@ -631,12 +637,12 @@ def lookup(query: str) -> list[object]:
         def hit(w: str) -> bool:
             if strict and short(w):
                 return w in tokens
-            return w in haystack or w in own
+            return w in named or w in own or (bought and w in set(re.split(r"[^a-z0-9.]+", kind_words)))
 
-        whole = q in haystack and not (strict and any(short(w) for w in words))  # "2 wood screw" in "wood_12 wood .."
-        if bought and q in (a.lower() for a in item.aliases):
-            results.append(item)
-        elif whole or (words and all(hit(w) for w in words)):
+        whole = q in named and not (strict and any(short(w) for w in words))  # "2 wood screw" in "wood_12 wood .."
+        if bought and re.search(rf"(?<![a-z0-9]){re.escape(q)}(?![a-z0-9])", kind_words):
+            whole = True  # an alias or kind phrase, whole words ("lead screw")
+        if whole or (words and all(hit(w) for w in words)):
             results.append(item)
     return results
 

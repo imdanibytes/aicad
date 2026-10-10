@@ -108,3 +108,49 @@ def test_every_item_is_sourced():
         for name, value in values.items():
             assert isinstance(value, Sourced), (item, name)
             assert value.source.url or value.source.kind == "typical", (item, name)
+
+
+def test_a_shielded_688_is_5mm_wide():
+    """Fix round 1: NSK's 688 is 4 open and 5 shielded, F688's flange 1 and 1.1; the 608 and the rest are the same."""
+    z = data.ball_bearing("688ZZ")
+    assert (z.name, z.width, z.bore, z.od) == ("688ZZ", 5 * mm, 8 * mm, 16 * mm)
+    assert (z.shaft_shoulder_shielded, z.housing_shoulder_shielded) == (10.2 * mm, 14.2 * mm) and z.flange_d is None
+    fz = data.ball_bearing("F688-2RS")
+    assert (fz.width, fz.flange_d, fz.flange_w) == (5 * mm, 18 * mm, 1.1 * mm)
+    assert data.ball_bearing("688").width == 4 * mm and data.ball_bearing("688Z") is z
+    assert data.ball_bearing("608ZZ") is data.ball_bearing("608") and data.ball_bearing("608ZZ").width == 7 * mm
+
+
+def test_the_lead_screw_designation_is_not_called_a_standard_beyond_iso_2904():
+    assert data.lead_screw("Tr10x2").source_text.startswith("ISO 2904")
+    assert "standard" not in [v.source.kind for v in data.lead_screw("Tr8x3").values().values()]
+    assert all(v.typical for v in data.lead_screw("Tr8x8(P2)").values().values())
+
+
+def test_couplers_have_honest_sources_and_the_6_35_bores_take_m4():
+    from aicad import M4
+    assert data.COUPLER_5X8.set_screw is M3 and data.COUPLER_5X5.set_screw is M3
+    assert data.COUPLER_6_35X8.set_screw is M4
+    for c in (data.COUPLER_5X5, data.COUPLER_6_35X8):
+        assert "5x8mm aluminium" not in c.source_text and "same envelope" in c.source_text and c.typical, c.source_text
+
+
+def test_the_lm_grooves_say_how_they_were_derived():
+    assert "3.25" in data.LM8UU.source_text and "2.7" in data.LM8UU.source_text
+
+
+def test_rails_keep_only_the_checked_end_distances():
+    assert not hasattr(data.MGN9, "end") and (data.MGN9.end_min, data.MGN9.end_max) == (5 * mm, 15 * mm)
+
+
+def test_nema_returns_its_constants_and_key_for_refuses_a_non_bolt():
+    assert data.nema(17) is data.NEMA17 and data.NEMA17.import_name == "NEMA17"
+    assert data.nema(17, length=48 * mm).import_name is None
+    with pytest.raises(PartError) as exc:
+        data.key_for("M3")
+    assert exc.value.code == "bad-part" and "Bolt" in exc.value.message
+
+
+def test_the_kp08_29_is_explained():
+    """The research says 29 wide; the field is the housing's height above its base (axis 15, a symmetric housing)."""
+    assert data.KP08.height == 29 * mm and "research" in data.KP08.source_text and "29" in data.KP08.source_text

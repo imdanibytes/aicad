@@ -28,6 +28,7 @@ from aicad.catalog import (
     insert_hole,
     lookup,
 )
+from aicad.parts import T8, TR8X2, TR8X8
 from aicad.core.graph import ModelError
 from aicad.core.part import ParamError, mate
 from aicad.catalog.data import WOOD_SCREWS
@@ -295,8 +296,9 @@ def test_forwarded_port_hardware_can_be_overridden():
 
 
 @pytest.mark.parametrize("query, expected", [
-    ("nut", [M2, M2_5, M3, M4, M5, M6, UNC6_32, UNC1_4_20, UNC3_8_16]),
-    ("screw", [M2, M2_5, M3, M4, M5, M6, UNC6_32, UNC1_4_20, UNC3_8_16, *WOOD_SCREWS]),  # M2e Task 9: and wood screws
+    ("nut", [M2, M2_5, M3, M4, M5, M6, UNC6_32, UNC1_4_20, UNC3_8_16, T8]),  # D1: and the lead screw's flange nut
+    # M2e Task 9: and wood screws; D1: and the lead screws and their nut (not the screwdrivers: whole words)
+    ("screw", [M2, M2_5, M3, M4, M5, M6, UNC6_32, UNC1_4_20, UNC3_8_16, *WOOD_SCREWS, TR8X2, TR8X8, T8]),
     ("bolt", [M2, M2_5, M3, M4, M5, M6, UNC6_32, UNC1_4_20, UNC3_8_16]),
     ("6-32", [UNC6_32]),
     ("#6-32", [UNC6_32]),
@@ -309,10 +311,19 @@ def test_forwarded_port_hardware_can_be_overridden():
     ("heat-set", [M2_HEATSET, M2_5_HEATSET, M3_HEATSET, M4_HEATSET]),
     ("m2.5", [M2_5, M2_5_HEATSET]),
     ("M2_5", [M2_5, M2_5_HEATSET]),
-    ("bearing", [BEARING_608]),
 ])
 def test_lookup_finds_items_by_their_aliases(query, expected):
     assert lookup(query) == expected
+
+
+def test_lookup_bearing_finds_the_catalogs_608_first_then_the_bought_in_bearings():
+    """D1: the old pin `("bearing", [BEARING_608])` now also lists aicad.parts' bearings, housings and blocks."""
+    found = lookup("bearing")
+    assert found[0] is BEARING_608
+    assert [i.name for i in found[1:]] == [
+        "LM8UU", "LM10UU", "LM12UU", "LM8LUU", "LM10LUU", "LM12LUU", "SC8UU", "SC10UU", "SC12UU",
+        "623", "624", "625", "626", "688", "608", "F623", "F624", "F625", "F626", "F688", "F608", "688ZZ", "F688ZZ",
+        "KFL08", "KP08"]
 
 
 def test_catalog_items_have_a_compact_repr():

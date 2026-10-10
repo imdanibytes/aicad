@@ -178,6 +178,17 @@ def tool_text(tool, screw, room=None) -> str:
     return f"fingers round {_a(f'{tool.knob_d:g}mm')} knob"
 
 
+# G2b: the Holes a screw is driven through (its head on the mouth's seat) or into (its head at the mouth, or a nut
+# trap's at its bore's far end)
+SCREW_HOLES = ("clearance", "pilot", "insert", "tapped", "nut_trap")
+
+
+def screw_of(spec):
+    """The screw driven in `spec`'s hole (an insert's is its bolt), or None: a tapped hole of a bare thread has none."""
+    item = spec.item.bolt if spec.purpose == "insert" else spec.item
+    return item if isinstance(item, (Bolt, WoodScrew)) else None
+
+
 def head_top(spec, screw) -> float:
     """How far (mm) the head's top stands out from a clearance hole's mouth along its axis (negative: below the
     surface): a socket head bears on its counterbore's floor (or the surface), a flat head sits in its countersink,
@@ -199,25 +210,38 @@ def reach(holes, tool=None, room=None, *, at=None, name: str | None = None):
     check at that position. A failure (`tool-blocked`) names the screw, the part in the way, where (its point and
     faces) and each fix found that clears it: a grip (room=) held straight, the key's short arm or a longer key; a
     ball-end key, tilted, at a grip; an access hole through the part. At a position, a part in the way that stayed
-    put beside a part that moved is named: list it in the Slide's carried= if it rides on it."""
-    from aicad.checks import Moved, Reach
+    put beside a part that moved is named: list it in the Slide's carried= if it rides on it. `holes` also a
+    `hole.pilot`, `hole.insert` or `hole.tapped` Holes, its screw's head taken at the mouth (conservative), or a
+    `hole.nut_trap`, the screw driven from its bore's far end (G2b); `at` a list of positions is them together,
+    `[x.to(105*mm), y.to(0*mm)]`, and a belt whose clamps or wraps they move is re-solved there."""
+    from aicad.checks import Moved, Reach, combine
     from aicad.core.features import Holes
     from aicad.core.part import Port
 
     source = caller_source()
     targets = list(holes) if isinstance(holes, (list, tuple)) else [holes]
     if not targets:
-        raise _bad("reach takes a hole.clearance Holes, or a port whose hardware is a screw, or a list of them; got "
-                   "an empty list", source)
+        raise _bad("reach takes a Holes a screw is driven through or into, or a port whose hardware is a screw, or a "
+                   "list of them; got an empty list", source)
     for t in targets:
-        ok_holes = isinstance(t, Holes) and t.spec is not None and t.spec.purpose == "clearance"
+        ok_holes = (isinstance(t, Holes) and t.spec is not None and t.spec.purpose in SCREW_HOLES
+                    and screw_of(t.spec) is not None)
         ok_port = isinstance(t, Port) and t.kind in ("frame", "datum") and isinstance(t.hardware, (Bolt, WoodScrew))
         if not (ok_holes or ok_port):
-            raise _bad(f"reach takes a hole.clearance Holes of a direct child (each hole's screw), or a frame port "
-                       f"whose hardware is a screw (a coupler's set_a), got {value_text(t)}", source)
+            held = (f": {t.path} ({t.spec if t.spec is not None else 'a bare diameter'}) holds no screw"
+                    if isinstance(t, Holes) else "")
+            raise _bad(f"reach takes a Holes a screw is driven through or into (hole.clearance, hole.pilot, "
+                       f"hole.insert, hole.tapped, hole.nut_trap) of a direct child, or a frame port whose hardware is "
+                       f"a screw (a coupler's set_a, a pulley's grub_a), got {value_text(t)}{held}", source)
     if tool is not None and not isinstance(tool, TOOLS):
         raise _bad(f"reach tool= is hex_key(), ball_key(), screwdriver() or thumb_screw(knob_d), or None for each "
                    f"screw's own, got {value_text(tool)}", source)
+    if isinstance(at, (list, tuple)):  # G2b: several positions together
+        if not at or not all(isinstance(m, Moved) for m in at):
+            raise _bad(f"reach at= takes a position, slide.to(70*mm), or a list of them, [x.to(105*mm), "
+                       f"y.to(0*mm)], got {value_text(at)}", source)
+        at = combine(at) if len(at) > 1 else at[0]
     if at is not None and not isinstance(at, Moved):
-        raise _bad(f"reach at= takes a position, slide.to(70*mm) (a Moved), got {value_text(at)}", source)
+        raise _bad(f"reach at= takes a position, slide.to(70*mm) (a Moved), or a list of them, got "
+                   f"{value_text(at)}", source)
     return Reach(tuple(targets), tool, _room(room, source), at, name=name, source=source)

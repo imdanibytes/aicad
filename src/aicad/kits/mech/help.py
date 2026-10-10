@@ -232,3 +232,144 @@ def gears_text() -> str:
     """The text of `aicad help gears` and of `aicad://reference/gears` (no trailing newline): the kit's layers,
     from `Planetary.options` down to `gear_sketch`, its conventions, its checks and its refusals with their fixes."""
     return "\n".join(_LINES)
+
+
+# G2b: `aicad help belts`, its worked example built by tests/test_g2b_discovery.py
+BELT_EXAMPLE = '''from aicad import Assembly, Box, Holes, Part, hole, joint, mm, s, xyz
+from aicad.hole import clamp_pitch_offset
+from aicad.kits import mech
+from aicad.parts import Idler, Nema, Pulley
+
+R = Pulley(20).spec.pd / 2  # the 20T's pitch radius: the top run's y
+OFF = clamp_pitch_offset(hole.belt_clamp()) * mm  # a clamp's pitch line, off its slot's centre line
+
+
+class Carriage(Part):
+    """A carriage over the top run, a toothed clamp at each end (ridges on -v, toward the pulleys' centres)."""
+
+    process = "fdm"
+
+    def build(self):
+        self.block = Box(80 * mm, 14 * mm, 11 * mm).at(0 * mm, R, 2.5 * mm)
+        self.clamp_a = Holes(hole.belt_clamp(), at=[xyz(x=-30 * mm, y=R - OFF)]).through(self.block.top)
+        self.clamp_b = Holes(hole.belt_clamp(), at=[xyz(x=30 * mm, y=R - OFF)]).through(self.block.top)
+        self.port("a", self.clamp_a)
+        self.port("b", self.clamp_b)
+
+
+class Slider(Part):
+    """The idler's slider: the tensioner's slide moves it (a slot and a pull screw in a real design)."""
+
+    process = "fdm"
+
+    def build(self):
+        self.body = Box(20 * mm, 24 * mm, 4 * mm).at(0 * mm, 0 * mm, -5 * mm)
+
+
+class Axis(Assembly):
+    """One belt axis: a NEMA 17 and a 20T pulley at x -150, a 20T idler on a tensioner at x 150, the belt clamped at
+    the carriage; the belt's plane at z 10."""
+
+    def build(self):
+        self.motor = Nema(17, 40 * mm).at(-150 * mm, 0 * mm, -2 * mm)
+        self.pulley = Pulley(20)
+        joint(self.motor.shaft, self.pulley.bore)
+        self.slider = Slider().at(150 * mm, 0 * mm, 0 * mm)
+        self.idler = Idler(20).at(150 * mm, 0 * mm, 5.75 * mm)
+        self.carriage = Carriage()
+        self.tension = mech.Slide(self.slider, along="+x", range=(-6 * mm, 6 * mm), at=0 * mm, carried=[self.idler])
+        self.belt = mech.Belt([(self.pulley, "ccw"), (self.idler, "ccw")], ends=(self.carriage.a, self.carriage.b),
+                              tensioner=self.tension)
+
+    def checks(self):
+        travel = mech.Slide(self.carriage, along="+x", range=(-90 * mm, 90 * mm), at=0 * mm)
+        yield from mech.belt_ok(self.belt, slide=travel)
+        yield mech.turns(self, travel)
+        yield mech.drives(self.motor, mech.Train([(self.belt, self.pulley, travel)]), accel=2000 * mm / s**2,
+                          speed=200 * mm / s)
+'''
+
+_BELT_LINES = (
+    "aicad belts: GT2 belt drives (aicad.kits.mech.Belt, belt_ok, drives; aicad.parts pulleys and idlers)",
+    "",
+    "A belt is declared, not drawn: name its wraps in order along the belt and how it ends; aicad solves its path at",
+    "the pitch line once the assembly is placed, and builds its body, the band (a child part, process none, gt2_belt).",
+    "  self.belt = mech.Belt([(self.pulley, \"ccw\"), (self.idler, \"ccw\")], ends=(self.carriage.a, self.carriage.b),",
+    "                        width=6*mm, tensioner=self.tension)",
+    "  wraps   a Pulley (it drives: its teeth are loaded), an Idler (toothed or smooth), a BallBearing, or a stack of",
+    "          them (mech.Idler([self.b1, self.b2]): a smooth idler); each with its sense, \"ccw\" or \"cw\", as the belt",
+    "          goes round it seen from the belt plane's side (from +z for a flat belt; +x or +y when it stands up)",
+    "  open    ends=(a, b): the belt clamped at the carriage (Prusa, Ender, Voron, EleksDraw): ends[0] is the clamp the",
+    "          belt leaves toward its first wrap; its length to cut is the path and both clamps' teeth, to an even mm;",
+    "          open belt is sold by the 100mm",
+    "  closed  closed=True: a loop between shafts, snapped to a Gates 2MR or hobby stock length its tensioner reaches",
+    "  plane   every wrap's belt port on one plane (its axis square to it) within 0.5mm and 0.25deg, the clamps' exits",
+    "          on it: a belt that changes height or crosses (CoreXY) is bad-belt",
+    "  bad-belt (at your line, with the fix): ends swapped (the belt doubles back on itself), a span that runs through",
+    "          an idler, a wrap the belt runs straight past (untouched), an idler behind a clamp (the clamp's u faces",
+    "          away), a bearing stack not on one axis, crossing spans, a wrap off the plane, a closed loop with ends=",
+    "",
+    "Clamps: hole.belt_clamp(width=6*mm, teeth=8) is a printed tooth clamp, a slot dropped into a face with ridges on",
+    "its -v wall (teeth_on=) that the belt's teeth sit between; a port on it is an end. Its holes have roles: clamp",
+    "(the slot) and teeth (the ridges). The belt leaves the slot's end that faces its next wrap, on its pitch line:",
+    "hole.clamp_pitch_offset(spec) (0.314mm) from the slot's centre line, away from the ridges, and on its mid-plane",
+    "(half the belt's width + 0.5mm below the face). teeth=False is a plain slot for a screwed plate. A Datum.frame",
+    "port at the pitch line, its u along the belt toward the next wrap, is an end too (it holds six teeth, 12mm).",
+    "",
+    "Tensioners: tensioner= the mech.Slide that moves an idler (its slider, the idler carried); lockable=False for a",
+    "free spring (a warning that cites Gates p. 68: never sprung on a drive that reverses). belt_ok re-solves the",
+    "belt at its range's two ends; no -o builds. A stroke that moves a tensioner's idler changes the belt's length",
+    "by design, so turns does not hold the length for it.",
+    "",
+    "belt_ok(belt, slide=None) yields one check per rule (Gates LP&P is Gates' Light Power & Precision manual):",
+    "  teeth      each loaded pulley's teeth in mesh, floor(arc x n / 360): an error at 2 or fewer, a warning at 3 to",
+    "             5 (x0.8, 0.6, 0.4), else pass (Gates pp. 68, 104)",
+    "  wrap       a loaded pulley's wrap: a warning under 60deg (Gates p. 68)",
+    "  smallest   a toothed wrap under 12 teeth is an error (Gates Table 9); 16 to 20 preferred (typical)",
+    "  idlers     a smooth idler: a warning under 12.7mm on the belt's back, under 25.4mm on its teeth (Table 9: noise",
+    "             and wear); F623s on the teeth warn, an F695 stack on the back passes",
+    "  faces      a pulley's face under the belt + 1.0mm flanged (+ 3.0 unflanged), an idler's under the belt's width:",
+    "             a warning (Gates Table 23)",
+    "  clamps     under six teeth a belt end is an error (Polytech); so is its line straying more than 0.2mm (assumed)",
+    "             across the grip from its span's tangent: the belt would bend at the clamp's mouth",
+    "  spans      the loop's length change over the whole stroke, as tension EA·dL/L: an error past the stroke limit",
+    "             T_min·L/EA (Gates' minimum running tension, Table 7; 0.35mm on a 634mm 6mm belt) and in turns too",
+    "             (Rehorst; Gates p. 64); a span more than 0.25deg (assumed: Gates' 1/4, unit unread) off the slide",
+    "             also warns belt-align. No slide=: only the angle between the two clamps' spans",
+    "  length     an open belt's length to cut; a closed loop's stock length, an error when none is reachable",
+    "  tensioner  a warning with no tensioner, a free spring, or a range that takes up less than 2mm + T·L/EA +",
+    "             2 x 2mm of installation slack (aicad's default; Gates: 'determined experimentally')",
+    "  tension    info: Gates' minimum and general tension per span, and the pluck frequency on the longest span at",
+    "             11.0 g/m and 6.7 g/m (the sources disagree)",
+    "Warnings are allowable: self.allow(\"belt-idler\", reason=...).",
+    "",
+    "Motion: a belt is a Train link, (belt, pulley, slide): the slide moves the pulley's pitch radius per radian",
+    "(40mm a turn on a 20T). Which way a + turn moves the slide is measured at build, from the layout:",
+    "s·sign(z·N)·sign(d·u) (s the wrap's sense, z the pulley's axis, N the belt plane's normal, d the span at the",
+    "clamp the slide holds, u the slide's direction); the stroke's message says it. Any turns stroke that moves a",
+    "belt's clamps or wraps re-solves its band at every step, sweeping it against everything but its wraps and its",
+    "clamps' parts (the band's teeth sit in a pulley's grooves: no_interference with them fails by design). A stroke",
+    "that moving clamps would stretch an open belt (its length ranging past the stroke limit) fails at that step, as",
+    "does a path the stroke makes unroutable. A clamp running into a flange is the carriage's own sweep. reach(...,",
+    "at=slide.to(100*mm)) also re-solves it at that position, a list of positions [x.to(100*mm), y.to(0*mm)] together.",
+    "Two axes: mech.turns(self, [x_slide, y_slide]) sweeps the rectangle, each pair along its own lines at a spacing",
+    "under the pair's combined width, and a belt on either re-solved. A Swing (a horn turned about a servo's shaft)",
+    "and a Follower riding it: the follower rises against the built root's gravity, checked at the steps, and a",
+    "touch there is bisected back to where it begins.",
+    "",
+    "Sizing: mech.drives(motor, train, accel=, speed=) (Oriental's chain: the torque at speed against the MOONS-shape",
+    "pull-out by rpm, labelled typical for a motor with no curve of its own; a lead screw's η from its lead angle and",
+    "a 0.15 nut, typical; the inertia ratio warns within 10% of 10:1 open loop (30 closed loop); the belt's pull",
+    "against Gates' rating); mech.sag(rod, slide) (both beam bounds against 0.1mm, a judgement); mech.lifts(servo,",
+    "follower) (half the stall, unverified). Each names its inputs and their sources, to 3 significant figures:",
+    "aicad build --checks prints them.",
+    "",
+    "A worked axis (aicad builds it in its tests):",
+    *("  " + line if line else "" for line in BELT_EXAMPLE.splitlines()),
+)
+
+
+def belts_text() -> str:
+    """The text of `aicad help belts` and of `aicad://reference/belts` (G2b; no trailing newline): declaring a belt,
+    open and closed, senses, clamps, tensioners, belt_ok's rules with their sources, motion, sizing, a worked axis."""
+    return "\n".join(_BELT_LINES)

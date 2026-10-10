@@ -24,7 +24,7 @@ from aicad.kernel.evaluate import port_frame
 from aicad.kernel.faces import extent_along, volume_props
 from aicad.kernel.hole_checks import _holder, _world, hole_axes
 from aicad.kernel.measure import _bounding, _faces_text, _local_text, _result, _step_moves, rides_hint
-from aicad.access import BALL_TILT, TILT_STEPS, KeyTool, Piece, _key, envelope, head_top, tool_for, tool_text
+from aicad.access import BALL_TILT, TILT_STEPS, KeyTool, Piece, _key, envelope, head_top, screw_of, tool_for, tool_text
 
 BLOCK = 1e-3  # mm³: an overlap above this blocks a tool (a boolean's noise is far below)
 LONGEST = 150.0  # mm: a longer key is offered up to this room
@@ -104,14 +104,36 @@ def _heads(node, decl, moves) -> list[_Head]:
             continue
         owner = _holder(node, target, "reach", decl, check="reach")
         t = moves.get(owner.part.name)
-        screw = target.spec.item
-        top = head_top(target.spec, screw)
+        spec = target.spec
+        screw = screw_of(spec)
+        # G2b: a screw driven into a pilot, an insert or a tapped hole has its head at the mouth (conservative: in
+        # fact it stands proud by the part it holds); into a nut trap, from the bore's far end, out of the part
+        top = head_top(spec, screw) if spec.purpose == "clearance" else 0.0
         for a in hole_axes(owner, target):
             mouth, into, _ = _world(owner, a)
-            out_axis = tuple(-c for c in into)
-            point = tuple(m + top * o for m, o in zip(mouth, out_axis))
+            if spec.purpose == "nut_trap":
+                if target.depth is not None:
+                    raise EncapsulationError(f"reach {target.path}: a blind nut trap's screw has no far end to be "
+                                             f"driven from: reach the clearance hole it passes through",
+                                             path=node.part.path, source=decl.source)
+                exit_ = _far_end(owner, a, into, spec)
+                point, out_axis = tuple(m + exit_ * c for m, c in zip(mouth, into)), tuple(into)
+            else:
+                out_axis = tuple(-c for c in into)
+                point = tuple(m + top * o for m, o in zip(mouth, out_axis))
             out.append(_Head(a.name(target), target.path, _move(point, t), _turn(out_axis, t), screw, owner))
     return out
+
+
+def _far_end(owner, a, into, spec) -> float:
+    """How far (mm) a through hole runs from its mouth along `into`: the body's last face on a ray beside the bore
+    (one down its axis passes through the hole), G2b."""
+    from aicad.kernel.hole_checks import Rays
+
+    radius = spec.bore_d.value / 2 + 0.5
+    start = owner.to_world(a.at(-1e-3, radius))
+    params = Rays(owner.shape).params(start, into)
+    return max(params) - 1e-3 if params else 0.0
 
 
 def _first_hit(point, axis, pieces, bodies) -> _Hit | None:
@@ -236,26 +258,55 @@ def _fix(node, head: _Head, tool, hit: _Hit, bodies, room, name: str) -> str:
                 fixes.append(f"a ball-end key gripped {r:g}mm out, {toward}, clears it "
                              f"(tool={call}room={r:g}*mm))")
             break
+    from aicad.kits.mech.belt import Belt
+
+    if isinstance(hit.unit.part, Belt):  # a belt is not drilled: the screw or the run moves
+        access = f"the screw moved off {name}'s run, or the run off the screw's axis (a pulley or clamp elsewhere)"
     fixes.append(access)
     return "; or ".join(fixes)
 
 
-def _bodies(node, moves) -> list:
+def _bodies(node, moves, bands=None) -> list:
     """`(unit, shape, box, move)` of every direct child with a body but a `Tool`: its shape and box as built, and
-    where `at=` moved it (`move`, or None); `_first_hit` moves the tool back by the inverse."""
+    where `at=` moved it (`move`, or None); `_first_hit` moves the tool back by the inverse. A belt's band that
+    `moves` carries a wrap or a clamp of is the band re-solved there (G2b, `bands`: `kernel.measure._Bands`, its
+    memo by the owners' translations), in the world or moved from one solved before."""
     out = []
     for unit in node.children.values():
         if unit.part.kind == "tool" or not unit.solids():
+            continue
+        if bands is not None and unit.part.name in bands:
+            fresh, t = bands.placed(unit.part.name, moves, ("step", 0))
+            out.append((fresh.built, fresh.shape, _box(fresh.shape), t))
             continue
         t = moves.get(unit.part.name)
         out.append((unit, unit.shape, _box(unit.shape), t))
     return out
 
 
+def _moved_belts(node, moves) -> list:
+    """The belts among `node`'s children whose wraps or clamps' parts `moves` moves (G2b): their bands change."""
+    from aicad.kits.mech.belt import Belt
+
+    return [u.part for u in node.children.values()
+            if isinstance(u.part, Belt) and any(p.name in moves for p in (*u.part.wrap_parts, *u.part.end_owners))]
+
+
 def measure_reach(node, decl, profile):
     """`decl` (a `Reach`) on `node`'s placed children (D1 spec §3)."""
     moves = _step_moves(node, decl, decl.at.moves) if decl.at is not None else {}
-    bodies = _bodies(node, moves)
+    from types import SimpleNamespace
+
+    from aicad.kernel.measure import _Bands, _BandBroken
+
+    belts = _moved_belts(node, moves)
+    bands = None
+    if belts:  # G2b: the band as the clamps and wraps stand at this position, not as built
+        bands = _Bands(node, SimpleNamespace(belts=belts, steps=[(decl.at.label, ())], between=None), hold=False)
+    try:
+        bodies = _bodies(node, moves, bands)
+    except _BandBroken as broke:
+        return _result(node, decl, FAIL, f"reach at {decl.at.label}: {broke.message}", code=broke.code)
     heads = _heads(node, decl, moves)
     tilted, blocked = [], []
     for head in heads:
@@ -288,7 +339,8 @@ def measure_reach(node, decl, profile):
     p = hit.piece
     more = f" ({len(blocked) - 1} more blocked)" if len(blocked) > 1 else ""
     hint = ""
-    if decl.at is not None and hit.move is None:  # in the way where it stayed: a part left out of carried= (P2)
+    if decl.at is not None and hit.move is None and (bands is None or hit.unit.part.name not in bands):
+        # in the way where it stayed: a part left out of carried= (P2)
         hint = rides_hint(hit.unit, [u for u in node.children.values() if u.part.name in moves], decl.at.label)
     message = (f"{head.label}'s {head.screw} is blocked{where} by {name}: {tool_text(tool, head.screw, decl.room)}; "
                f"the {p.what} ({p.d:g}mm across, {p.start:g} to {p.start + p.length:g}mm out from the head) overlaps "

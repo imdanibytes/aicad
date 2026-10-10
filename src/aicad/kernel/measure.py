@@ -1495,8 +1495,9 @@ class _Bands:
     train's pulley) is solved afresh. Two slides' lines share one store (`shared`): its solves, and the length held
     over all of them, as one stroke's."""
 
-    def __init__(self, node: Built, decl: RigidSweep, shared: dict | None = None):
-        self.node, self.decl, self.belts = node, decl, {b.name: b for b in decl.belts}
+    def __init__(self, node: Built, decl: RigidSweep, shared: dict | None = None, hold: bool = True):
+        # `hold` False (G2b Task 10, `reach(at=)`): a pose, not a stroke, so the open length is not held
+        self.node, self.decl, self.belts, self.hold = node, decl, {b.name: b for b in decl.belts}, hold
         store = {} if shared is None else shared
         self._memo: dict = {}
         self._solved: dict = {}
@@ -1536,7 +1537,7 @@ class _Bands:
                                   f"{STROKE_BELT_FIX}", err.code) from None
             if sig is not None and entry is None:
                 self._shapes[(name, sig[0])] = [sig[1], solved, None]
-            if not belt.closed and not moved:
+            if self.hold and not belt.closed and not moved:
                 self._hold_length(name, belt, solved, key)
             self._solved[(name, key)] = solved
         return self._solved[(name, key)]
@@ -2008,6 +2009,35 @@ def _sweep_rides_hint(node: Built, decl: RigidSweep, bad) -> str:
     return rides_hint(still, [mover], bad.label)
 
 
+def _still_motion(motion) -> bool:
+    """Whether a step's motion leaves its unit where it is built (G2b)."""
+    if isinstance(motion, Shift):
+        return all(abs(c) < 1e-9 for c in motion.vector)
+    if isinstance(motion, Rotate):
+        return abs(motion.degrees) < 1e-9
+    if isinstance(motion, Spin):
+        return abs(motion.turn) < 1e-9 and all(abs(c) < 1e-9 for c in motion.shift)
+    return False
+
+
+def _as_built_hint(node: Built, decl: RigidSweep, bad) -> str:
+    """G2b (the plotter probe's stuck point 7): a stroke that fails where its parts are built, between a moving part
+    and a still one, says that parts touching by design go in `rides=`. A step that moves anything (a part that
+    touches only there is an obstacle) says nothing."""
+    if decl.between is None:
+        return ""
+    step = next((motions for label, motions in decl.steps if label == bad.label), None)
+    if step is None or not all(_still_motion(m) for _, m in step):
+        return ""
+    moving = {getattr(unit, "name", None) for _, motions in decl.steps for unit, _ in motions}
+    units = {c.part.path: c for c in node.children.values()}
+    a, b = units.get(bad.a), units.get(bad.b)
+    if a is None or b is None or (a.part.name in moving) == (b.part.name in moving):
+        return ""
+    still = b if a.part.name in moving else a
+    return f"; they touch as built: if they touch by design, list {still.part.name} in rides="
+
+
 def _rigid_sweep(node: Built, decl: RigidSweep, shared: dict | None = None) -> CheckResult:
     """`_sweep_with_bands`, after the kernel resolves a belt train's direction (G2b fix round 1 I1,
     `RigidSweep.resolve`: each link's sign measured, `kernel.belts.belt_direction`, named at the message's end), and
@@ -2091,7 +2121,7 @@ def _sweep_with_bands(node: Built, decl: RigidSweep, bands: _Bands) -> CheckResu
                        location=bad.location)
     if bad is not None:
         # a stroke's failure (no code) is a plain failed check, naming the position (D1)
-        hint = _sweep_rides_hint(node, decl, bad)
+        hint = _sweep_rides_hint(node, decl, bad) + _as_built_hint(node, decl, bad)
         return _result(node, decl, FAIL, f"at {bad.label}, {bad.a} and {bad.b} touch or overlap: {decl.fix}{hint}"
                        f"{said}",
                        bad.distance * mm, expected, code=decl.code or None, location=bad.location)

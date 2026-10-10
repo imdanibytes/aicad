@@ -2,7 +2,7 @@
 (default the long arm), a Ø20 hand zone beyond; PH1/PH2 by size; a thumb screw's finger zone; the refusals."""
 import pytest
 
-from aicad import M3, M3_HEATSET, M4, UNC6_32, WOOD_8, Box, Holes, Part, deg, hole, mm, reach
+from aicad import M3, M4, UNC6_32, WOOD_8, Box, Holes, Part, deg, hole, mm, reach
 from aicad.core.graph import ModelError
 from aicad.access import (FingerTool, KeyTool, Piece, ball_key, envelope, hex_key, screwdriver, thumb_screw, tool_for,
                          tool_text)
@@ -49,11 +49,11 @@ def test_a_thumb_screw_and_a_ball_key():
 class Base(Part):
     def build(self):
         self.slab = Box(40 * mm, 40 * mm, 8 * mm)
-        self.inserts = Holes(hole.insert(M3_HEATSET)).through(self.slab.top)
+        self.inserts = Holes(hole.bore(8 * mm, fit="slide")).through(self.slab.top)
 
 
 @pytest.mark.parametrize("call, words", [
-    (lambda: reach(Base().record().inserts), "reach takes a hole.clearance Holes"),
+    (lambda: reach(Base().record().inserts), "reach takes a Holes a screw is driven through or into"),
     (lambda: reach(Holes(hole.clearance(M3)), tool="2.5mm key"), "tool= is hex_key(), ball_key()"),
     (lambda: reach(Holes(hole.clearance(M3)), room=0 * mm), "room must be positive"),
     (lambda: ball_key(angle=60 * deg), "a ball end tilts at most 30deg"),

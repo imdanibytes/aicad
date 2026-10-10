@@ -17,6 +17,8 @@ Kits add their own declarations, made by their helpers and not exported from
 `aicad`: `PartDistance` (`mech.meshes`) and `RigidSweep` (`mech.turns`), with
 `check_part()` to validate a check's parts and `short_name()` to name it.
 `HoleCheck` (M6a) is added for each check a spec-made `Holes` brings.
+`Reach` (D1) is `reach(...)`'s, made by `aicad.reach` and exported from `aicad`; `Shift` and `Moved` (D1) are a
+straight-line motion and a set of parts at another position (`reach(..., at=)`, `mech.Slide`).
 `ThreadsMate` (G2a) is `threads_mate(screw.thread, nut.tapped)`'s, made by `aicad.thread.mate` and exported from
 `aicad` and `aicad.thread`.
 
@@ -242,6 +244,23 @@ class Spin:
     carrier: object = None
 
 
+@dataclass(frozen=True)
+class Shift:
+    """A straight-line motion (D1): a unit moved `vector` (mm) in the checking assembly's own axes, wherever it was
+    placed: a carriage along its rods (`mech.Slide`), a part moved out of a tool's way (`reach(..., at=)`)."""
+
+    vector: tuple = (0.0, 0.0, 0.0)
+
+
+@dataclass(frozen=True, eq=False)
+class Moved:
+    """Parts at another position (D1, `reach(..., at=)`): `moves` `((unit, motion), ...)`, each motion a `Shift` or
+    a `Spin`, as a sweep's step's; `label` says where (`"carriage at 70mm"`). `mech.Slide.to(position)` makes one."""
+
+    label: str
+    moves: tuple
+
+
 @dataclass(frozen=True, eq=False)
 class RigidSweep(Declaration):
     """A kit's check (G1, `mech.turns`; not exported): at each step,
@@ -326,6 +345,24 @@ class ScrewFits(Declaration):
         from aicad.hole.checks import size_name
 
         return f"screw_fits({size_name(self.screw)}x{self.length.value:g})"
+
+
+@dataclass(frozen=True, eq=False)
+class Reach(Declaration):
+    """`reach(...)`'s declaration (D1 spec §3, `aicad.reach`): `targets` the holes (a `hole.clearance` Holes of a
+    direct child) and ports (a direct child's frame port carrying a screw as its hardware) whose screws are driven;
+    `tool` (None: by each screw); `room` (mm, or None: the tool's own); `at` a `Moved`, or None as placed. Measured
+    on the placed assembly (`kernel.reach`)."""
+
+    targets: tuple = ()
+    tool: object = None
+    room: float | None = None
+    at: object = None
+
+    def default_name(self) -> str:
+        names = ", ".join(_feature_name(t) if not isinstance(t, Port) else f"{short_name(t.owner)}.{t.name}"
+                          for t in self.targets)
+        return f"reach({names})" + (f" at {self.at.label}" if self.at is not None else "")
 
 
 def screw_fits(screw, length: Quantity, *, through, into, name: str | None = None) -> ScrewFits:

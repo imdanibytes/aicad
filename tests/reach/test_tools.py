@@ -1,0 +1,47 @@
+"""The reach check's tools (D1 Task 6, spec §3): DIN 911 keys by the screw, a straight shaft Ø(e + 1mm) for room
+(default the long arm), a Ø20 hand zone beyond; PH1/PH2 by size; a thumb screw's finger zone; the refusals."""
+import pytest
+
+from aicad import M3, M3_HEATSET, M4, UNC6_32, WOOD_8, Box, Holes, Part, deg, hole, mm, reach
+from aicad.core.graph import ModelError
+from aicad.reach import (FingerTool, KeyTool, Piece, ball_key, envelope, hex_key, screwdriver, thumb_screw, tool_for,
+                         tool_text)
+
+
+def test_an_m3_socket_head_takes_the_2_5mm_key():
+    """Spec §3: M3 -> 2.5mm key (DIN 911), a Ø(2.82 + 1) shaft for its 56mm long arm, then a Ø20 hand zone."""
+    assert envelope(tool_for(M3), M3) == (Piece(0.0, 56.0, 3.82, "key"), Piece(56.0, 20.0, 20.0, "hand"))
+    assert envelope(hex_key(room=18 * mm), M3) == (Piece(0.0, 18.0, 3.82, "key"), Piece(18.0, 20.0, 20.0, "hand"))
+    assert envelope(tool_for(M4), M4)[0] == Piece(0.0, 63.0, 4.39, "key")
+    assert envelope(tool_for(M3), M3, room=30 * mm)[0].length == 30.0
+    assert tool_text(tool_for(M3), M3) == "a 2.5mm hex key (DIN 911), 56mm into the socket, a hand beyond"
+
+
+def test_phillips_heads_take_a_screwdriver_by_size():
+    assert envelope(tool_for(UNC6_32), UNC6_32) == (Piece(0.0, 60.0, 4.0, "shaft"), Piece(60.0, 20.0, 18.0, "handle"))
+    assert envelope(tool_for(WOOD_8), WOOD_8) == (Piece(0.0, 100.0, 6.0, "shaft"), Piece(100.0, 20.0, 36.0, "handle"))
+    assert envelope(screwdriver("PH1"), M3)[0].d == 4.0
+
+
+def test_a_thumb_screw_and_a_ball_key():
+    assert envelope(thumb_screw(16 * mm), M4) == (Piece(0.0, 20.0, 36.0, "fingers"),)
+    key = ball_key(angle=25 * deg)
+    assert isinstance(key, KeyTool) and key.tilt == 25.0 and isinstance(thumb_screw(16 * mm), FingerTool)
+
+
+class Base(Part):
+    def build(self):
+        self.slab = Box(40 * mm, 40 * mm, 8 * mm)
+        self.inserts = Holes(hole.insert(M3_HEATSET)).through(self.slab.top)
+
+
+@pytest.mark.parametrize("call, words", [
+    (lambda: reach(Base().record().inserts), "reach takes a hole.clearance Holes"),
+    (lambda: reach(Holes(hole.clearance(M3)), tool="2.5mm key"), "tool= is hex_key(), ball_key()"),
+    (lambda: reach(Holes(hole.clearance(M3)), room=0 * mm), "room must be positive"),
+    (lambda: ball_key(angle=60 * deg), "a ball end tilts at most 30deg"),
+])
+def test_the_refusals_are_bad_check_args(call, words):
+    with pytest.raises(ModelError) as exc:
+        call()
+    assert exc.value.code == "bad-check-args" and words in exc.value.message, exc.value.message

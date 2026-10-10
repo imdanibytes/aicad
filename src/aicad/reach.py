@@ -1,0 +1,196 @@
+"""Tool reach (D1 spec §3): `reach(holes, tool=None, room=None, *, at=None)`, an assembly check that each screw can
+be driven once the parts are together. Each screw's tool envelope runs along its axis outward from the head's top:
+a hex key's shaft Ø(across corners + 1mm) for `room` (default the key's long arm, DIN 911's l1: the long arm in the
+socket, conservatively), then a Ø20 x 20mm hand zone; a screwdriver's shaft for its blade, then its handle; a thumb
+screw's Ø(knob + 20mm) finger zone. The kernel cuts each against every other part (`kernel.reach`). The keys are
+DIN 911's (Böllhoff); the screwdrivers, the hand and the fingers are typical, so the check is conservative: a false
+"blocked" costs a redesign, a false "reachable" a stripped build. `ball_key(angle=25*deg)` lets the key tilt that
+far (a ball-end key, Wera's 25deg).
+
+    yield reach(self.plate.motor_screws)                         # a 2.5mm key's room for each M3
+    yield reach(self.carriage.nut_screws, tool=ball_key())       # tilting up to 25deg
+    yield reach(self.plate.motor_screws, at=slide.to(0 * mm))    # with the carriage lowered (mech.Slide)
+    yield reach([self.coupler.set_a, self.coupler.set_b])        # a port's screw, along its frame
+
+Pure Python: never imports OCP or `aicad.kernel`."""
+from dataclasses import dataclass
+
+from aicad.catalog import UNC6_32, Bolt, WoodScrew
+from aicad.core.graph import ModelError
+from aicad.core.units import Quantity, deg, require, value_text
+from aicad.errors import caller_source
+
+TILT_STEPS = 12  # azimuths a ball-end key's tilts are tried at (and the default tool's, to name one in a fix)
+PH1_UP_TO = 3.6  # mm: a Phillips screw up to this diameter (#6, M3.5) takes a PH1, a larger one a PH2 (typical)
+MAX_TILT = 30.0  # deg: no ball end is sold that turns further (Wera and Bondhus give 25deg)
+
+
+def _bad(message: str, source) -> ModelError:
+    return ModelError(message, code="bad-check-args", source=source)
+
+
+@dataclass(frozen=True)
+class Piece:
+    """One cylinder of an envelope, along the screw's axis outward from the head's top: `start` to `start + length`
+    (mm), `d` across; `what` names it (`"key"`, `"hand"`, `"shaft"`, `"handle"`, `"fingers"`)."""
+
+    start: float
+    length: float
+    d: float
+    what: str
+
+
+@dataclass(frozen=True)
+class KeyTool:
+    """A hex key: `key` a DIN 911 `HexKey` (None: the screw's own), `room` its shaft's length (mm; None: its long
+    arm), `tilt` how far a ball end may turn off the axis (deg)."""
+
+    key: object = None
+    room: float | None = None
+    tilt: float = 0.0
+
+
+@dataclass(frozen=True)
+class DriverTool:
+    """A screwdriver: `driver` a `Screwdriver` (None: PH1 or PH2 by the screw's size), `room` its shaft's length."""
+
+    driver: object = None
+    room: float | None = None
+
+
+@dataclass(frozen=True)
+class FingerTool:
+    """A thumb screw turned by hand: `knob_d` its knob (mm); the fingers take Ø(knob + 20mm), 20mm out."""
+
+    knob_d: float
+
+
+TOOLS = (KeyTool, DriverTool, FingerTool)
+
+
+def _room(room, source) -> float | None:
+    if room is None:
+        return None
+    value = require(room, "length", "reach room", source).value
+    if not value > 0:
+        raise _bad(f"reach room must be positive, got {room}", source)
+    return value
+
+
+def hex_key(size=None, room=None) -> KeyTool:
+    """A DIN 911 key of `size` (mm across flats, a number; None: the screw's own), its shaft `room` long."""
+    from aicad.parts.data import hex_key as key
+
+    source = caller_source()
+    return KeyTool(None if size is None else key(size), _room(room, source))
+
+
+def ball_key(angle=25 * deg, size=None, room=None) -> KeyTool:
+    """A ball-end hex key, tilting up to `angle` off the screw's axis (Wera's 25deg)."""
+    from aicad.parts.data import hex_key as key
+
+    source = caller_source()
+    tilt = require(angle, "angle", "ball_key angle", source).value
+    if not 0 < tilt <= MAX_TILT:
+        raise _bad(f"ball_key angle: a ball end tilts at most {MAX_TILT:g}deg (Wera's is 25deg), got {angle}", source)
+    return KeyTool(None if size is None else key(size), _room(room, source), tilt)
+
+
+def screwdriver(tip=None, room=None) -> DriverTool:
+    """A Phillips screwdriver, `tip` "PH1" or "PH2" (None: by the screw's size), its shaft `room` long."""
+    from aicad.parts.data import screwdriver as driver
+
+    source = caller_source()
+    return DriverTool(None if tip is None else driver(tip), _room(room, source))
+
+
+def thumb_screw(knob_d) -> FingerTool:
+    """A thumb screw's knob of `knob_d` across: the fingers round it take Ø(knob + 20mm) (typical)."""
+    source = caller_source()
+    knob = require(knob_d, "length", "thumb_screw knob_d", source).value
+    if not knob > 0:
+        raise _bad(f"thumb_screw knob_d must be positive, got {knob_d}", source)
+    return FingerTool(knob)
+
+
+def tool_for(screw) -> KeyTool | DriverTool:
+    """The tool a screw takes: a `Bolt` (a socket head, or ISO 10642's hex-socket flat head) a hex key; a Phillips
+    head (a wood screw, the oval-headed `UNC6_32`) a screwdriver."""
+    if isinstance(screw, Bolt) and screw is not UNC6_32:
+        return KeyTool()
+    return DriverTool()
+
+
+def envelope(tool, screw, room=None) -> tuple[Piece, ...]:
+    """`tool`'s envelope for `screw`, from the head's top outward; `room` (mm or a length) overrides the tool's."""
+    from aicad.parts.data import FINGERS, HAND_D, HAND_L, PH1, PH2, key_for
+
+    r = room.value if isinstance(room, Quantity) else room
+    hand_l = HAND_L.value
+    if isinstance(tool, KeyTool):
+        key = tool.key if tool.key is not None else key_for(screw)
+        shaft = r if r is not None else tool.room if tool.room is not None else key.l1.value
+        return (Piece(0.0, shaft, round(key.e.value + 1.0, 6), "key"), Piece(shaft, hand_l, HAND_D.value, "hand"))
+    if isinstance(tool, DriverTool):
+        driver = tool.driver if tool.driver is not None else PH1 if screw.d.value <= PH1_UP_TO + 1e-9 else PH2
+        shaft = r if r is not None else tool.room if tool.room is not None else driver.blade.value
+        return (Piece(0.0, shaft, driver.shaft_d.value, "shaft"),
+                Piece(shaft, hand_l, driver.handle_d.value, "handle"))
+    return (Piece(0.0, hand_l, tool.knob_d + FINGERS.value, "fingers"),)
+
+
+def tool_text(tool, screw, room=None) -> str:
+    """The tool in words, as a reach message names it."""
+    from aicad.parts.data import key_for
+
+    pieces = envelope(tool, screw, room)
+    if isinstance(tool, KeyTool):
+        key = tool.key if tool.key is not None else key_for(screw)
+        kind = "ball-end hex key" if tool.tilt else "hex key"
+        tilt = f", tilting up to {tool.tilt:g}deg" if tool.tilt else ""
+        return f"a {key.s.value:g}mm {kind} (DIN 911), {pieces[0].length:g}mm into the socket{tilt}, a hand beyond"
+    if isinstance(tool, DriverTool):
+        return f"a screwdriver, {pieces[0].d:g}mm shaft {pieces[0].length:g}mm long, a {pieces[1].d:g}mm handle"
+    return f"fingers round a {tool.knob_d:g}mm knob"
+
+
+def head_top(spec, screw) -> float:
+    """How far (mm) the head's top stands out from a clearance hole's mouth along its axis (negative: below the
+    surface): a socket head bears on its counterbore's floor (or the surface), a flat head sits in its countersink,
+    `recess` below (or on the surface); a port's screw (`spec` None) has its head's top at the port's origin."""
+    if spec is None:
+        return 0.0
+    from aicad.hole.checks import bearing_depth
+
+    bear = bearing_depth(spec, screw)
+    return -bear if screw.head == "flat" else screw.head_h.value - bear
+
+
+def reach(holes, tool=None, room=None, *, at=None, name: str | None = None):
+    """Each screw of `holes` can be driven (D1 spec §3): `holes` a `hole.clearance` Holes of a direct child (each of
+    its holes; a part pattern instance's too), a direct child's frame port whose `hardware` is a screw (a coupler's
+    `set_a`), or a list of them; `tool` None (by each screw: `tool_for`) or `hex_key()`, `ball_key()`,
+    `screwdriver()`, `thumb_screw(knob_d)`; `room` the tool shaft's length; `at` a `Moved` (`slide.to(70*mm)`): the
+    check at that position. A failure (`tool-blocked`) names the screw, the part in the way, where (its point and
+    faces) and the fix: an access hole through it, the key's short arm, a longer key, or a ball-end key."""
+    from aicad.checks import Moved, Reach
+    from aicad.core.features import Holes
+    from aicad.core.part import Port
+
+    source = caller_source()
+    targets = list(holes) if isinstance(holes, (list, tuple)) else [holes]
+    if not targets:
+        raise _bad("reach takes a hole.clearance Holes, or a port whose hardware is a screw, or a list of them; got "
+                   "an empty list", source)
+    for t in targets:
+        ok_holes = isinstance(t, Holes) and t.spec is not None and t.spec.purpose == "clearance"
+        ok_port = isinstance(t, Port) and t.kind in ("frame", "datum") and isinstance(t.hardware, (Bolt, WoodScrew))
+        if not (ok_holes or ok_port):
+            raise _bad(f"reach takes a hole.clearance Holes of a direct child (each hole's screw), or a frame port "
+                       f"whose hardware is a screw (a coupler's set_a), got {value_text(t)}", source)
+    if tool is not None and not isinstance(tool, TOOLS):
+        raise _bad(f"reach tool= is hex_key(), ball_key(), screwdriver() or thumb_screw(knob_d), or None for each "
+                   f"screw's own, got {value_text(tool)}", source)
+    if at is not None and not isinstance(at, Moved):
+        raise _bad(f"reach at= takes a position, slide.to(70*mm) (a Moved), got {value_text(at)}", source)
+    return Reach(tuple(targets), tool, _room(room, source), at, name=name, source=source)

@@ -77,7 +77,8 @@ from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Compound
 
 from aicad.checks import (FAIL, PASS, Check, CheckResult, Declaration, Fits, Gap, HoleCheck, MaxOverhang,
-                          MinWall, NoInterference, PartDistance, RigidSweep, ScrewFits, Spin, StackCheck, ThreadsMate)
+                          MinWall, NoInterference, PartDistance, Reach, RigidSweep, ScrewFits, Shift, Spin, StackCheck,
+                          ThreadsMate)
 from aicad.core.datums import Datum, DatumRef
 from aicad.core.graph import EncapsulationError, ModelError, Ref
 from aicad.timing import span, timed
@@ -263,6 +264,10 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
         if isinstance(decl, ThreadsMate):
             o = _mate(node, decl, mates)
             return _result(node, decl, o.status, o.message, o.measured, o.expected, code=o.code, location=o.location)
+        if isinstance(decl, Reach):
+            from aicad.kernel.reach import measure_reach
+
+            return measure_reach(node, decl, profile)
         if isinstance(decl, RigidSweep):
             return _rigid_sweep(node, decl)
     except AicadError as err:
@@ -1357,7 +1362,13 @@ class Sample:
 def _motion_trsf(node: Built, motion, unit: Built | None = None) -> gp_Trsf:
     """A motion as a world transform: a planar `(turn_deg, du, dv)` in `node`'s own frame, P·(shift∘turn)·P⁻¹ with
     P the node's placement; a `Spin` in the unit's own frame, U·(shift∘turn)·U⁻¹ with U the unit's (G2a): for a
-    carried part, `unit` is its carrier's (`Spin.carrier`)."""
+    carried part, `unit` is its carrier's (`Spin.carrier`); a `Shift` (D1) a translation in `node`'s own axes,
+    P·T·P⁻¹."""
+    if isinstance(motion, Shift):  # D1: a straight line in the checking assembly's own axes
+        move = gp_Trsf()
+        move.SetTranslation(gp_Vec(*motion.vector))
+        return move if node.placement is None else node.placement.Multiplied(move).Multiplied(
+            node.placement.Inverted())
     rot, shift = gp_Trsf(), gp_Trsf()
     if isinstance(motion, Spin):
         rot.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), math.radians(motion.turn))

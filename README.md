@@ -134,10 +134,11 @@ Each is built clean in CI (`tests/test_m2c_examples.py`, `tests/test_m2d_example
 - [examples/enclosure/](examples/enclosure/): a project. A printed `Shell` case with standoffs and blind insert holes, a lid with a lip, screwed down with countersunk `M3_FLAT` screws (`hole.clearance(..., seat="countersink")`) into `hole.insert` bosses, `screw_fits` checking their length, a knob press-fitted on the board's D-shaft (`hole.bore(D_SHAFT_6, fit="press")`), print files from `export --each`, and the bought-in PCB jointed onto the standoffs by its hole pattern. The board declares its USB-C socket as a port with `USB_C`; a `Plug` jointed there cuts the opening (`Cut(self.case, by=self.plug)`), through a wall thinned to 1.2mm in front of the socket so a plug seats. PETG, the board FR4 (`process = "none"`); its heights one `Stack`. Follows `housing-electronics` and `fitting-parts`. [iso](docs/images/m2d/examples/enclosure-iso.png), [the opening](docs/images/m2d/examples/enclosure-left.png); M2c: [iso](docs/images/m2c/enclosure-iso.png), [section](docs/images/m2c/enclosure-section-right.png)
 - [examples/bookshelf/](examples/bookshelf/): furniture, 1.6m tall, in the casework convention. Two pine sides floor to top; a raised bottom shelf, three shelves (a part pattern on `Datum.offsets` levels) and a top between them; a plywood back jointed to a datum. The wood kit cuts the joints: each shelf in a `wood.dado` in each side, the top and the back in `wood.rebate`s. `process = "none"`, so no printing lint runs. Follows `making-joints`. [iso](docs/images/m2d/examples/bookshelf-iso.png), [section](docs/images/m2d/examples/bookshelf-section-front.png); M2c (tapered posts): [iso](docs/images/m2c/bookshelf-iso.png)
 - [examples/knob/](examples/knob/): the revolve idiom. A knob for a 6mm D-shaft: a `Revolve` of a `Sketch.path` half-section on `Datum.axial("+z")`, its top edge rounded with `arc_to(..., center=)`, 18 grip ribs as one `polar` pattern, and a D bore sized with `fit(self.shaft, "press")` from the project's `[fits]`; the bore's 6mm roof is a bridge, allowed on the bore alone. Follows `designing-for-fdm`. [iso](docs/images/m2c/knob-iso.png)
-- [examples/gearbox/](examples/gearbox/): a planetary gearbox printed in PETG (G1). `mech.Planetary.options` picks the tooth counts; `mech.SpurGear`s and a `mech.RingGear` sit at the gearbox's poses for an `Angle` param, `crank`, so `-o crank=3deg` turns the whole train; the carrier is an ordinary part. `GB.checks()`, `mech.meshes` and `mech.turns` prove it meshes and turns (the Gears section below). Follows `designing-for-fdm` and `working-to-a-standard`. [iso](docs/images/g1/gearbox-iso.png), [top](docs/images/g1/gearbox-top.png)
-- [examples/slide/](examples/slide/): a linear slide's drive, carriage and clamp printed in PETG (G2a). A 30:1 `mech.WormPair` (a worm on a stepper's D-shaft, a helical wheel), a 24-tooth pinion on the wheel's shaft and a `mech.Rack`, chained in a `mech.Train`, so one `travel` param (`-o travel=20mm`) places every member; a carriage jointed to the rack's back and carried with it past a fixed rail, locked by an M10 thumb screw (`Thread`) in its tapped hole (`hole.tapped`). `mech.meshes`, `mech.turns(self, train)` over a period and over the whole stroke, and `threads_mate` prove the drive turns, the carriage clears the rail end to end and the clamp's threads mate (the Gears and Threads sections below). Follows `designing-for-fdm` and `working-to-a-standard`.
+- [examples/gearbox/](examples/gearbox/): a planetary gearbox printed in PETG (G1). `mech.Planetary.options` picks the tooth counts; `mech.SpurGear`s and a `mech.RingGear` sit at the gearbox's poses for an `Angle` param, `crank`, so `-o crank=3deg` turns the whole train; the carrier is an ordinary part. `GB.checks()`, `mech.meshes` and `mech.turns` prove it meshes and turns (the Gears section below). Follows `building-mechanisms`, `designing-for-fdm` and `working-to-a-standard`. [iso](docs/images/g1/gearbox-iso.png), [top](docs/images/g1/gearbox-top.png)
+- [examples/slide/](examples/slide/): a linear slide's drive, carriage and clamp printed in PETG (G2a). A 30:1 `mech.WormPair` (a worm on a stepper's D-shaft, a helical wheel), a 24-tooth pinion on the wheel's shaft and a `mech.Rack`, chained in a `mech.Train`, so one `travel` param (`-o travel=20mm`) places every member; a carriage jointed to the rack's back and carried with it past a fixed rail, locked by an M10 thumb screw (`Thread`) in its tapped hole (`hole.tapped`). `mech.meshes`, `mech.turns(self, train)` over a period and over the whole stroke, and `threads_mate` prove the drive turns, the carriage clears the rail end to end and the clamp's threads mate (the Gears and Threads sections below). Follows `building-mechanisms`, `designing-for-fdm` and `working-to-a-standard`.
+- [examples/stage/](examples/stage/): a motorised focus stage for a USB microscope, printed in PETG (D1). Every bought-in part is an `aicad.parts` part: a NEMA 17 on a plate made to the `nema_motor` card, a helical coupler, a Tr8x2 lead screw fixed at the coupler only, its T8 nut's flange under the carriage, two 8mm rods (one pressed, one sliding) and four LM8UU pressed against lips (`hole.bore(LM8UU, fit="press", shoulder=True)`); the frame screws down to a base plate's nut traps (`hole.nut_trap(M3)`). `mech.turns(self, train)`, the screw driving a `mech.Slide`, proves the 70mm stroke, `screw_fits` every screw's length and `reach` every screw's key, the motor's with the carriage lowered (`at=slide.to(0*mm)`: raised, the carriage blocks them). Follows `building-mechanisms`, `designing-for-fdm`, `fitting-parts` and `working-to-a-standard`.
 
-Each skill's example builds a piece of its own, none of them one of these (`aicad skill NAME --example`): a printed wall hook (`designing-an-object`), a pine drawer (`making-joints`), a headphone hanger (`mounting-and-bracing`), a flange block for a 608 bearing (`fitting-parts`), a sensor box with a USB-C socket (`housing-electronics`), a phone stand printed on its side (`designing-for-fdm`), an aluminium adapter plate (`machining-parts`) and a plate for a NEMA 17 stepper (`working-to-a-standard`). [renders](docs/images/m2d/skills/)
+Each skill's example builds a piece of its own, none of them one of these (`aicad skill NAME --example`): a lead-screw stand (`building-mechanisms`), a printed wall hook (`designing-an-object`), a pine drawer (`making-joints`), a headphone hanger (`mounting-and-bracing`), a flange block for a 608 bearing (`fitting-parts`), a sensor box with a USB-C socket (`housing-electronics`), a phone stand printed on its side (`designing-for-fdm`), an aluminium adapter plate (`machining-parts`) and a plate for a NEMA 17 stepper (`working-to-a-standard`). [renders](docs/images/m2d/skills/)
 
 ## A project
 
@@ -532,6 +533,45 @@ class Clamp(Assembly):
 __main_part__ = Clamp
 ```
 
+## Bought-in parts and mechanisms
+
+A mechanism is mostly bought-in parts: a stepper, a coupler, a lead screw and its nut, rods, linear bearings. `aicad.parts` places each as a part (`from aicad.parts import Nema, LinearBearing, LM8UU`): `process = "none"` and a material, so its mass is real; a simple but dimensionally correct body, so `no_interference` and `reach` see it; ports for its mating faces and axes (`Nema(17).face`, `.shaft_tip`; `Coupler(5*mm, 8*mm).seat_a`, `.seat_b`; `FlangeNut("T8").flange`); and every dimension sourced (`aicad catalog lm8uu` prints an LM8UU's 8 x 15 x 24mm and its groove pitch, MYT's catalogue cited, and how to place it). The printed parts that hold them take their holes from them: `hole.bore(LM8UU, fit="press", shoulder=True)` presses a bearing against a retaining lip, `hole.nut_trap(M3)` holds a nut in a hex pocket (ISO 4032's 5.5mm + `[fits] nut`, slotted for a captive nut with `slot=`), and `screw_fits(..., into=<the trap>)` checks the screw reaches past the nut.
+
+Motion is proved the way gears are: `mech.Slide(carriage, along="+z", range=(0*mm, 60*mm))` is a carriage on rods or a rail, and `mech.LeadScrewPair(screw, nut)` a link in a `mech.Train` (travel = lead x turns); `mech.turns(self, slide)` or `mech.turns(self, train, over=60*mm)` sweeps the carriage and what it carries continuously over the stroke and names the first contact. `reach(self.plate.motor_screws)` checks that a hand with the screw's hex key (DIN 911) gets to every screw once the parts are together, at a carriage position with `at=slide.to(0*mm)`; a blocked screw names the part in the way and the fix (the key's short arm, a ball-end key, an access hole). The `building-mechanisms` skill holds the recipes (`aicad skill building-mechanisms`).
+
+```python fragment
+from aicad import M3, Assembly, Holes, Part, hole, joint, mm, reach, screw_fits, xyz
+from aicad.kits import mech
+from aicad.parts import LM8UU, FlangeNut, LeadScrew, Nema
+
+
+class Carriage(Part):
+    def build(self):
+        ...  # its block, then an LM8UU pressed down against a lip
+        self.pockets = Holes(hole.bore(LM8UU, fit="press", shoulder=True), at=[xyz(x=-26*mm, y=0*mm)]).through(
+            self.block.top)
+
+
+class Stage(Assembly):
+    def build(self):
+        ...  # the frame, the motor plate, the rods, the carriage (printed parts of your own)
+        self.motor = Nema(17, length=40*mm)  # bought-in parts, placed by their ports
+        joint(self.plate.motor_seat, self.motor.face)
+        self.screw = LeadScrew("Tr8x2", 175*mm)
+        self.nut = FlangeNut("T8")
+        joint(self.carriage.nut, self.nut.flange)  # the flange under the carriage: its weight bears on it
+
+    def checks(self):  # the stroke, the screws' length and every screw's reach
+        lead = mech.LeadScrewPair(self.screw, self.nut)
+        train = mech.Train([(lead, self.screw, self.nut)], carried=[(self.carriage, self.nut)], rides=[self.rods])
+        yield mech.turns(self, train, over=60*mm)
+        yield screw_fits(M3, 8*mm, through=self.plate.motor_screws, into=self.motor.screw_holes)
+        slide = mech.Slide(self.carriage, along="+z", range=(0*mm, 60*mm))
+        yield reach(self.plate.motor_screws, at=slide.to(0*mm))
+```
+
+[examples/stage/](examples/stage/) is a whole focus stage: a NEMA 17 on a plate made to the `nema_motor` card, a helical coupler, a Tr8x2 screw, its T8 nut under a carriage on two rods and four LM8UU, the frame screwed down to a base plate's nut traps, its 70mm stroke and every screw's reach proved.
+
 ## Holes
 
 Name the screw, the insert, the shaft or the panel part and what the hole is for; aicad resolves every number for the part's process, and the hole checks itself (`aicad help holes`). `from aicad import hole`: `hole.clearance(screw, fit=, seat=)` (a counterbore for a socket head, a countersink at a flat head's own angle), `hole.tapped`, `hole.pilot(screw, kind=)`, `hole.insert`, `hole.bore(shaft, fit=)` and `hole.panel`. On FDM each printed hole gains `[fits] hole` (0.2mm; a bore its fit's own allowance instead, a pilot nothing), and a plain round hole whose axis lies across the print becomes a teardrop (a D, `hole.panel(PANEL_M8)` in an upright wall, turns its flat up the print and rises in the teardrop's sides to it: no `allow()`); a drilled or machined part gets the standard's nominal size. A spec hole with no depth goes through the material it starts in and stops where it first comes out: a panel hole in a box's front wall leaves the back wall whole (`Holes(3.4*mm)` still goes through every wall). To go through several walls (a fork, a clevis, a housing's two bearing walls), give `depth=` the full span or drill each wall's face; a hole that stops short of more material on its axis says so (info `hole-stops-at-wall`, with the span). `spec.explain()` prints each number's derivation and its sources.
@@ -742,7 +782,7 @@ Once you have read them, `aicad build --no-skills` (MCP `skills=false`) leaves t
 
 Over MCP the skills are resources: `aicad://skills` (the index), `aicad://skills/<name>` (its `SKILL.md`), `aicad://skills/<name>/resources/<file>` and `aicad://skills/<name>/example`. Two prompts start the work: `design` (an object, and optionally its process and material: read and follow `designing-an-object`) and `review-structure` (a part file: check it against the Check items of the skills its build lists, without editing). A package can ship more skills through an `aicad.skills` entry point, and `AICAD_SKILL_DIRS` adds directories.
 
-The skills are `designing-an-object` (the workflow, every build), `making-joints` (wood joints with the kit; carcasses, frames and tables), `mounting-and-bracing` (loads, brackets, hooks, hanging), `fitting-parts` (holes from the mating part: screws, inserts, bearings, plugs), `housing-electronics` (a board in a printed case), `designing-for-fdm` (every printed part: orientation, overhangs, round and pointed tops, walls), `machining-parts` (every CNC part: stock, setups, corners, holes, fits) and `working-to-a-standard` (a part made to a published standard: listed when a part follows a spec card or names one, otherwise read it by name). The M2c design guides still work, unchanged, but are deprecated: their content has moved into these skills, and they are removed in M3. `aicad guide` lists them and `aicad guide woodwork-casework` prints one; over MCP they are `aicad://guides` and `aicad://guides/<name>`.
+The skills are `designing-an-object` (the workflow, every build), `building-mechanisms` (bought-in motion parts from `aicad.parts`, the stroke and every screw's reach), `making-joints` (wood joints with the kit; carcasses, frames and tables), `mounting-and-bracing` (loads, brackets, hooks, hanging), `fitting-parts` (holes from the mating part: screws, inserts, bearings, plugs), `housing-electronics` (a board in a printed case), `designing-for-fdm` (every printed part: orientation, overhangs, round and pointed tops, walls), `machining-parts` (every CNC part: stock, setups, corners, holes, fits) and `working-to-a-standard` (a part made to a published standard: listed when a part follows a spec card or names one, otherwise read it by name). The M2c design guides still work, unchanged, but are deprecated: their content has moved into these skills, and they are removed in M3. `aicad guide` lists them and `aicad guide woodwork-casework` prints one; over MCP they are `aicad://guides` and `aicad://guides/<name>`.
 
 ## The CLI
 
@@ -826,7 +866,7 @@ src/aicad/
   cli.py         the aicad command
   mcp_server.py  aicad mcp serve --stdio; prompts.py: its prompts (pure Python)
 .claude-plugin/  the Claude Code plugin and marketplace
-examples/        a wall bracket, an enclosure, a bookshelf, a knob, a gearbox, a slide
+examples/        a wall bracket, an enclosure, a bookshelf, a knob, a gearbox, a slide, a stage
 tests/           uv run pytest -q
 docs/            the design spec, the milestone plans, the renders
 ```

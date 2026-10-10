@@ -87,6 +87,27 @@ screw, an insert or a bearing are `fitting-parts`.
   and a `check()` of the span. Never a whole-part `allow()`: it hides every
   overhang added later.
 
+## Nut traps and their print orientation
+
+- `hole.nut_trap(M3)` is a hex pocket 5.8mm across flats (ISO 4032's
+  5.5mm + [fits] nut 0.3mm) and 2.9mm deep (the nut's 2.4mm + 0.5mm), the
+  screw's clearance bore on through it (`fitting-parts`;
+  `screw_fits(M3, L, through=..., into=<the trap>)`).
+- **Top-loaded**, the pocket opening on the face away from the bed: it
+  needs nothing; the nut drops in from above.
+- **Drilled up from the bed face**, the pocket's floor prints as a ceiling:
+  the trap leaves its one-layer bridge over the bore (`roof="bridge"`, the
+  default; on FDM only), drilled out with the screw's drill after printing.
+  `roof=None` leaves it open (a bridge the printer manages).
+- **Across a horizontal axis** (drilled into an upright wall), the hex's
+  flat faces up the print: its roof is a short bridge, not a point.
+- **A captive nut**, buried in the part, gets its slot to slide in by:
+  `hole.nut_trap(M3, slot="+v", inset=4 * mm)`, the slot in the drilled
+  face's frame, running out through all the material that way (keep the
+  part's other features out of it), its pocket `inset` below the face; the
+  hex's flats turn to the slot's sides so the nut slides in. A slot that
+  opens upward, away from the bed, prints with no overhang.
+
 ## Walls and ribs
 
 - Walls at least the project's `min_wall`: 1.2mm (three lines of 0.4mm) is

@@ -1,0 +1,95 @@
+"""The D1 recipes (spec §6), each as the skills' resources write it, built by tests/skills/test_d1_recipes.py."""
+from aicad import (M3, Assembly, Box, Cylinder, Datum, Holes, Part, Pose, Stack, build, hole, joint, mm, no_interference,
+                   reach, screw_fits, xyz)
+from aicad.kits import mech
+from aicad.parts import B608, LM8UU, BallBearing, FlangeNut, LeadScrew, LinearBearing, Nema, Rod
+from aicad.cards import nema_motor
+
+MOTOR = nema_motor.face(17)
+
+
+class RodBlock(Part):
+    """Guide rods: one rod fixed (a press seat), the other floating (a slide bore 0.4mm over): the pair never binds.
+    Each rod clamped by an M3 into a nut trap across a slit."""
+
+    process = "fdm"
+
+    def build(self):
+        self.block = Box(80 * mm, 20 * mm, 16 * mm)
+        self.fixed = Holes(hole.bore(8 * mm, fit="press"), 12 * mm, at=[xyz(x=-26 * mm, y=0 * mm)]).through(self.block.top)
+        self.floating = Holes(hole.bore(8 * mm, fit="slide"), 12 * mm, at=[xyz(x=26 * mm, y=0 * mm)]).through(
+            self.block.top)
+        self.clamp = Holes(hole.nut_trap(M3, slot="+v", inset=4 * mm), at=[xyz(x=-14 * mm, z=8 * mm)]).through(
+            self.block.front)
+
+
+class BearingHousing(Part):
+    """LM8UU retention: two press pockets from either end with a 4mm lip between (shoulder=True): no clip, no glue."""
+
+    process = "fdm"
+
+    def build(self):
+        self.body = Box(24 * mm, 24 * mm, 52 * mm)
+        self.upper = Holes(hole.bore(LM8UU, fit="press", shoulder=True), 28 * mm).through(self.body.top)
+        self.lower = Holes(hole.bore(LM8UU, fit="press", shoulder=True), 28 * mm).through(self.body.bottom)
+        self.allow("potential-overhang", on=self.lower, reason="the lip under the lower pocket: a 1.7mm ring")
+
+
+class MotorMount(Part):
+    """A motor mount: a plate made to the card, the pilot through it, the screws counterbored from below."""
+
+    process = "fdm"
+    print_direction = (0, 0, -1)
+
+    def build(self):
+        self.plate = Box(60 * mm, 60 * mm, 8 * mm)
+        self.pilot = Holes(MOTOR.pilot_hole(), at=[xyz(x=0 * mm, y=0 * mm)]).through(self.plate.top)
+        self.screws = Holes(hole.clearance(M3, seat="counterbore"), at=[xyz(x=u, y=v) for u, v in MOTOR.pattern()]
+                            ).through(self.plate.bottom)
+        self.face = Datum.frame(at=(0 * mm, 0 * mm, 8 * mm), normal="+z")
+        self.port("seat", self.face)
+        self.follows(MOTOR, pilot=self.pilot, holes=self.screws)
+
+
+class MotorAndScrew(Assembly):
+    """The lead screw fixed at one end only: the motor's coupler holds it, its free end in a loose guide below."""
+
+    def build(self):
+        self.mount = MotorMount()
+        self.motor = Nema(17)
+        joint(self.mount.seat, self.motor.face)
+
+    def checks(self):
+        yield screw_fits(M3, 8 * mm, through=self.mount.screws, into=self.motor.screw_holes)
+        yield reach(self.mount.screws)
+
+
+class Lid(Part):
+    """A board above a part that fills the footprint: its standoffs hang from the lid (printed lid-down), not from
+    the floor."""
+
+    process = "fdm"
+    print_direction = (0, 0, -1)
+
+    def build(self):
+        self.top = Box(60 * mm, 40 * mm, 2 * mm)
+        self.posts = Box(6 * mm, 6 * mm, 8 * mm).on(self.top.bottom).at_each(
+            [xyz(x=x * mm, y=y * mm) for x in (-20, 20) for y in (-12, 12)])
+
+
+class ShaftStack(Part):
+    """A shaft's axial stack with 608 shoulders: a Stack of the bearing, a spacer as wide as NSK's minimum shoulder
+    (10mm) and under its inner ring's 12.2mm, and the next bearing."""
+
+    process = "fdm"
+    STACK = Stack(lower=B608.width, spacer=4 * mm, upper=B608.width)
+
+    def build(self):
+        self.spacer = Cylinder(5.5 * mm, self.STACK["spacer"][1] - self.STACK["spacer"][0])
+        self.bore = Holes(hole.bore(8 * mm, fit="slide")).through(self.spacer.top)
+
+    def checks(self):
+        from aicad import check
+
+        yield check("the spacer bears on the inner rings only (10 to 12.2mm)",
+                    B608.shaft_shoulder <= 11 * mm <= B608.shaft_shoulder_max)

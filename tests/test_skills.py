@@ -18,8 +18,8 @@ from aicad import skills
 from aicad.cli import main
 
 ROOT = Path(__file__).parents[1]
-NAMES = ["designing-an-object", "designing-for-fdm", "fitting-parts", "housing-electronics", "machining-parts",
-         "making-joints", "mounting-and-bracing", "working-to-a-standard"]
+NAMES = ["building-mechanisms", "designing-an-object", "designing-for-fdm", "fitting-parts", "housing-electronics",
+         "machining-parts", "making-joints", "mounting-and-bracing", "working-to-a-standard"]  # D1 Task 9: mechanisms
 # M2d Task 9: read by name for a standard with no card; the skills that point to it. M2e Task 4: also listed when a
 # part follows a spec card or names one (card-available), as its own example (a NEMA 17 plate) does since M2e Task 10
 POINTED_TO = {"working-to-a-standard": ["designing-an-object", "designing-for-fdm", "machining-parts"]}
@@ -41,6 +41,9 @@ CHECK_IDS = {
                           "hollow", "corners", "flex", "bed-chamfer", "standard"],
     "machining-parts": ["stock", "setups", "inside-corners", "pocket-depth", "walls", "holes", "heads", "tolerances",
                         "edges", "turned", "standard"],
+    # D1 Task 9
+    "building-mechanisms": ["bought-in", "guide-rods", "bearing-retention", "lead-screw", "motor-mount", "stroke",
+                            "reach", "nut-traps", "load-path"],
     "working-to-a-standard": ["named", "constants", "every-dimension", "type", "mating-side", "pattern", "measured",
                               "thin-feature"],
 }
@@ -58,6 +61,10 @@ MATCHES = {
     # M2d Task 9
     "designing-for-fdm": skills.Match(processes=("fdm",)),
     "machining-parts": skills.Match(processes=("cnc",)),
+    # D1 Task 9
+    "building-mechanisms": skills.Match(kits=("mech",), hardware=("motor", "linear_bearing", "lead_screw", "flange_nut",
+                                                                  "rod", "rail", "carriage", "shaft_support",
+                                                                  "bearing_block", "coupler", "pillow_block")),
     # M2e Task 4; G1 Task 7: gears (kit mech, the gears-available hint)
     "working-to-a-standard": skills.Match(follows=True, kits=("mech",), lints=("card-available", "gears-available")),
 }

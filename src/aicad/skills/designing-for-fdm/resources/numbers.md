@@ -20,6 +20,7 @@ guide" is the M2c fdm-enclosures guide, whose rules these replace.
 | solid floor under a pocket | 2mm or more, typical | the guide (the desk holder) |
 | bed chamfer | 0.4 to 0.5mm round the bed face; bottom edges chamfered, top edges may be filleted, typical | the guide |
 | a printed hole | about 0.2mm under its size (a 3mm hole prints about 2.8mm): a hole spec adds [fits] hole (0.2mm), clearance() adds [fits] clearance, typical | the guide |
+| M3 nut pocket | 5.8mm across flats (5.5mm ISO 4032 + [fits] nut 0.3mm, BOSL2/NopSCADlib practice), 2.9mm deep (the nut's 2.4mm + 0.5mm), typical | hole.nut_trap; the D1 research (bought_in_parts.md) |
 | inside fillet on a load path | 1mm or more, typical | research §7 (checklist) |
 | snap beam length | 5 times its root thickness or more, typical (single source) | research §7 |
 | snap root fillet | half the beam's thickness or more, typical | research §7 |

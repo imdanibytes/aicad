@@ -1,0 +1,4 @@
+# A lead-screw stand: a carriage on two rods and two LM8UU, lifted by a Tr8x2 screw's T8 nut.
+[project]
+process = "fdm"
+material = "petg"

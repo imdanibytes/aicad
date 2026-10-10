@@ -31,6 +31,24 @@ the plug could not seat.
   are sized from the screw that passes through them: `hole.clearance(M2_5)`,
   `hole.insert(M2_5_HEATSET)` (`fitting-parts`, `aicad help holes`).
 
+## A board above a part that fills the footprint: hang it from the lid
+
+- When something under the board fills the case's floor (a motor, a
+  battery, a second board), standoffs from the floor cannot reach it.
+  Put the standoffs on the lid as posts, print the lid lid-down (its
+  outer face on the bed, `print_direction = (0, 0, -1)`), and screw the
+  board up into them: the posts grow straight up from the bed, no
+  overhang, and the board comes out with the lid (the L1 after-probe's
+  finding).
+
+      self.top = Box(60 * mm, 40 * mm, 2 * mm)
+      self.posts = Box(6 * mm, 6 * mm, 8 * mm).on(self.top.bottom).at_each(
+          [xyz(x=x * mm, y=y * mm) for x in (-20, 20) for y in (-12, 12)])
+
+- The posts take the board's screws as any standoff does
+  (`hole.insert(M2_5_HEATSET)` or a forming pilot); the board's clearance
+  below the posts' ends is a `gap()` to what fills the footprint.
+
 ## Connectors
 
 - Place the board by its connector side, not by one gap all round: the

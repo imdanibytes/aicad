@@ -86,6 +86,44 @@ fdm-enclosures guide's fasteners and inserts, which these rules replace.
   floats (thermal growth).
 - A pillow block's bolt holes are slots running across the shaft axis (a slot lets the part move along its length), for alignment.
 
+## LM8UU retention
+
+- A linear bearing pressed into a plain pocket walks out as the carriage
+  runs. Press it against a lip: `hole.bore(LM8UU, fit="press", shoulder=True)`
+  leaves the seat as deep as the bearing is long and a lip (11.5mm across,
+  midway between the rod and the outside, typical; + [fits] hole on FDM)
+  through the rest; its `under seat` check holds the lip's thickness.
+- Two from either end of one block, each 28mm deep (the 24mm seat and the
+  4mm lip), share one lip; the lower pocket's lip overhangs the bearing's
+  end by a 1.7mm ring, allowed on that feature only:
+
+      self.upper = Holes(hole.bore(LM8UU, fit="press", shoulder=True), 28 * mm).through(self.body.top)
+      self.lower = Holes(hole.bore(LM8UU, fit="press", shoulder=True), 28 * mm).through(self.body.bottom)
+      self.allow("potential-overhang", on=self.lower, reason="the lip under the lower pocket: a 1.7mm ring")
+
+- The other way: a retaining ring in the bearing's groove (the
+  `LinearBearing`'s `groove_a`/`groove_b` ports; 17.5mm apart on an LM8UU,
+  MYT). `building-mechanisms` has the rest of the carriage.
+
+## A shaft's axial stack
+
+- Two 608s on one shaft, a spacer between them, are a `Stack` along the
+  shaft, its widths from the bearings themselves (`from aicad.parts import
+  B608`):
+
+      STACK = Stack(lower=B608.width, spacer=4 * mm, upper=B608.width)
+      self.spacer = Cylinder(5.5 * mm, self.STACK["spacer"][1] - self.STACK["spacer"][0])
+
+- The spacer bears on the inner rings only: wider than `B608.shaft_shoulder`
+  (10.0mm, NSK's minimum shaft shoulder) and narrower than
+  `B608.shaft_shoulder_max` (12.2mm, NTN), so it never rubs the shields or
+  the outer ring: 11mm across, a `check()` of the two. A housing's lip
+  stops the outer ring: at most `B608.housing_shoulder` (20.0mm, NSK's
+  open 608) across, as `hole.bore(B608, fit="press", shoulder=True)`
+  leaves it (+ [fits] hole on FDM); a shielded 608ZZ's is 19.0mm (NSK), so
+  give it: `shoulder=19 * mm` (only the 688ZZ takes its shielded lip
+  itself).
+
 ## Plugs and connectors
 
 - The opening is sized from the **plug's overmold**, not the socket: USB-C

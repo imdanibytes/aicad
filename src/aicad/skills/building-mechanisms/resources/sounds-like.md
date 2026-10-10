@@ -1,0 +1,13 @@
+# Sounds like
+
+What a user says about a mechanism, and what it points to.
+
+| the user says | in aicad |
+|---|---|
+| "a focus stage", "a Z axis" | a lead-screw Train, turns over the stroke |
+| "LM8UU", "linear bearings" | LinearBearing, hole.bore(LM8UU, fit="press", shoulder=True) |
+| "a stepper", "NEMA 17" | Nema(17), the nema_motor card for its plate |
+| "every screw reachable", "can I get a key in there?" | reach() on every screw, at the carriage's position |
+| "nut traps", "a captive nut" | hole.nut_trap |
+| "the carriage binds", "the rods jam" | one rod fixed (a press seat), the other floating (a slide bore) |
+| "the screw wobbles", "Z banding" | the lead screw fixed at the coupler only, the nut floating or a flexible coupler |

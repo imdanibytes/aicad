@@ -32,6 +32,8 @@ never "does a hole exist".
 | a heat-set insert | the insert's hole, 1mm deeper than the insert, blind | `Holes(hole.insert(M3_HEATSET))` |
 | a screw into a printed thread, M6 and up (M8 and up to raise [fits] thread past 0.2mm) | a modelled thread, [fits] thread a side | `Holes(hole.tapped(thread.metric("M8")))`, and `threads_mate` against the screw's `Thread` |
 | a bearing's outer ring | a press seat, a shoulder behind it | printed: `Holes(hole.bore(BEARING_608, fit="press"), depth=BEARING_608.width)`; machined: `fit(BEARING_608, "press")` and `no_interference(allow=)` |
+| a nut held in the part | a hex pocket, ISO 4032's nut + [fits] nut, the screw's bore through | `Holes(hole.nut_trap(M3))`, `screw_fits(..., into=...)` |
+| a linear bearing (LM8UU) | a press pocket with a lip at its far end | `Holes(hole.bore(LM8UU, fit="press", shoulder=True))` |
 | a shaft or pin pressed in | a press bore, printed 0.1mm over | `hole.bore(8*mm, fit="press")` |
 | a shaft that turns, a pin that slides | a slide bore | `hole.bore(8*mm, fit="slide")` |
 | a pin or shaft through several walls (a fork, a clevis, a housing's two bearing walls) | one bore the full span: a spec hole with no depth stops at the first wall (the build's `hole-stops-at-wall` note gives the span) | `Holes(hole.bore(8*mm, fit="slide"), depth=span)`, or one hole per wall's face |

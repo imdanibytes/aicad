@@ -20,6 +20,9 @@ IDS = {
                           "hollow", "corners", "flex", "bed-chamfer", "standard"],
     "machining-parts": ["stock", "setups", "inside-corners", "pocket-depth", "walls", "holes", "heads", "tolerances",
                         "edges", "turned", "standard"],
+    # D1 Task 9
+    "building-mechanisms": ["bought-in", "guide-rods", "bearing-retention", "lead-screw", "motor-mount", "stroke",
+                            "reach", "nut-traps", "load-path"],
 }
 
 FDM = ("designing-for-fdm", "process fdm")  # M2d Task 9: every fdm build

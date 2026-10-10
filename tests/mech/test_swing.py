@@ -1,0 +1,149 @@
+"""A rotating link and a part riding on it (G2b Task 9, spec §4, §9.2): mech.Swing turns a horn about the servo's
+shaft; mech.Follower rises on it and falls back; turns over the swing reports the travel and catches a collision;
+lifts reads the follower's mass and the horn's arm."""
+import pytest
+
+from aicad import Assembly, Box, Part, build, deg, mm, reach
+from aicad.checks import Moved, Rotate
+from aicad.kits import mech
+from aicad.parts import Servo, ServoHorn
+
+
+class Collar(Part):
+    """A 5 x 4 x 4mm block over the horn's tip (y 8 to 12), resting 0.9mm above the arm at 0deg."""
+
+    def build(self):
+        self.block = Box(5 * mm, 4 * mm, 4 * mm).at(33.5 * mm, 10 * mm, 3 * mm)
+
+
+class Lid(Part):
+    def build(self):
+        self.block = Box(10 * mm, 10 * mm, 2 * mm).at(33.5 * mm, 10 * mm, 10 * mm)
+
+
+class PenLift(Assembly):
+    """An SG90 lying along +x, its single horn on its shaft (the arm along +y at 0deg), a collar above the arm."""
+
+    lid = False
+    hi = 30 * deg
+
+    def build(self):
+        self.servo = Servo("SG90").at(0 * mm, 0 * mm, 0 * mm, axis="+x")
+        self.horn = ServoHorn("SG90", "single").at(30.3 * mm, 0 * mm, 0 * mm, axis="+x")
+        self.collar = Collar()
+        if self.lid:
+            self.cap = Lid()
+
+    def lift(self):
+        # the horn sits on the servo's spline by design: the servo rides
+        return mech.Swing(self.horn, about=self.servo.shaft, range=(0 * deg, self.hi), rides=[self.servo])
+
+    def checks(self):
+        swing = self.lift()
+        pen = mech.Follower(self.collar, along="+z", rides_on=swing)
+        yield mech.turns(self, [swing, pen])
+        yield mech.lifts(self.servo, pen)
+
+
+def _checks(**attrs):
+    result = build(type("P", (PenLift,), attrs)())
+    return {c.name.split("(")[0]: c for c in result.checks}, result
+
+
+def test_a_swing_and_follower_report_the_lift():
+    """Spec §9.2: a Swing plus Follower pen lift reports its travel: the arm's tip corner reaches z 7.82 at 30deg."""
+    checks, _ = _checks()
+    c = checks["turns"]
+    assert c.status == "pass", c.message
+    assert "collar travels 4.8" in c.message and "horn at 0deg: 0mm" in c.message, c.message
+    lifts = checks["lifts"]
+    assert lifts.status == "pass" and "on a 12mm arm" in lifts.message, lifts.message
+
+
+def test_the_follower_meets_a_lid_as_it_rises():
+    checks, _ = _checks(lid=True)
+    c = checks["turns"]
+    assert c.status == "fail" and "collar" in c.message and "cap" in c.message, c.message
+
+
+def test_swing_to_is_a_moved_rotation():
+    lift = PenLift().record().lift()
+    moved = lift.to(20 * deg)
+    assert isinstance(moved, Moved) and moved.label == "horn at 20deg"
+    assert moved.moves[0][1] == Rotate(lift.about, 20.0)
+
+
+@pytest.mark.parametrize("make, words", [
+    (lambda s: mech.Swing(s.horn, about=s.servo.base, range=(0 * deg, 30 * deg)), "a frame or datum port"),
+    (lambda s: mech.Swing(s.horn, about=s.servo.shaft, range=(30 * deg, 0 * deg)), "low < high"),
+    (lambda s: mech.Follower(s.collar, along="up", rides_on=s.horn), "along is '+x'"),
+])
+def test_refusals(make, words):
+    from aicad.kits.mech import GearError
+
+    s = PenLift().record()
+    with pytest.raises(GearError) as exc:
+        make(s)
+    assert words in exc.value.message, exc.value.message
+
+
+def test_a_follower_resting_on_the_horn_warns():
+    """The horn built at 20deg, its range 20 to 30deg: at its lowest the collar still rests on the arm."""
+
+    class Held(PenLift):
+        def build(self):
+            self.servo = Servo("SG90").at(0 * mm, 0 * mm, 0 * mm, axis="+x")
+            self.horn = ServoHorn("SG90", "single").at(30.3 * mm, 0 * mm, 0 * mm, axis="+x", turn=20 * deg)
+            self.collar = Collar()
+
+        def lift(self):
+            return mech.Swing(self.horn, about=self.servo.shaft, range=(20 * deg, 30 * deg), rides=[self.servo])
+
+    checks, result = _checks(build=Held.build, lift=Held.lift)
+    c = checks["lifts"]
+    assert c.status == "pass" and c.warns == "servo-preload" and "rests on" in c.message, c.message
+
+
+def test_a_followers_touch_is_bisected_back_to_where_it_first_meets():
+    """The collar meets the lid's underside (z 10) when it has risen 3mm: 12·sinθ + 2.1·cosθ = 6, θ about 19.6deg,
+    between the samples at 18 and 21deg."""
+    import re
+
+    checks, _ = _checks(lid=True)
+    angle = float(re.search(r"at horn at ([\d.]+)deg", checks["turns"].message).group(1))
+    assert 19.0 < angle < 20.5, checks["turns"].message
+    assert "Swing range=" in checks["turns"].message
+
+
+def test_combine_sums_shifts_and_composes_the_rest():
+    from aicad.checks import Composed, Shift, combine
+
+    s = PenLift().record()
+    lift = s.lift()
+    up = mech.Slide(s.collar, along="+z", range=(0 * mm, 5 * mm))
+    across = mech.Slide(s.collar, along="+y", range=(0 * mm, 5 * mm))
+    moved = combine([up.to(2 * mm), lift.to(10 * deg), across.to(1 * mm)])
+    assert moved.label == "collar at 2mm and horn at 10deg and collar at 1mm"
+    assert dict((u.name, m) for u, m in moved.moves) == {"collar": Shift((0.0, 1.0, 2.0)),
+                                                         "horn": Rotate(lift.about, 10.0)}
+    horn_up = mech.Slide(s.horn, along="+z", range=(0 * mm, 5 * mm))
+    both = combine([lift.to(10 * deg), horn_up.to(3 * mm)])
+    assert both.moves[0][1] == Composed((Rotate(lift.about, 10.0), Shift((0.0, 0.0, 3.0))))
+
+
+def test_composed_motions_apply_in_order():
+    """A turn then a lift is the lift after the turn: a point on the arm turned 90deg about the shaft (+x), then
+    raised 3mm."""
+    from OCP.gp import gp_Pnt
+
+    from aicad.checks import Composed, Shift
+    from aicad.kernel.evaluate import evaluate
+    from aicad.kernel.measure import _motion_trsf
+
+    built = evaluate(PenLift())
+    shaft = built.part.servo.shaft
+    trsf = _motion_trsf(built, Composed((Rotate(shaft, 90.0), Shift((0.0, 0.0, 3.0)))))
+    p = gp_Pnt(30.3, 10.0, 0.0).Transformed(trsf)
+    q = gp_Pnt(30.3, 10.0, 0.0).Transformed(_motion_trsf(built, Rotate(shaft, 90.0)))
+    assert (q.X(), q.Y(), q.Z()) == pytest.approx((30.3, 0.0, 10.0), abs=1e-9)  # +y turned about +x: +z
+    assert (p.X(), p.Y(), p.Z()) == pytest.approx((30.3, 0.0, 13.0), abs=1e-9)

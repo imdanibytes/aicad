@@ -21,6 +21,8 @@ Kits add their own declarations, made by their helpers and not exported from
 straight-line motion and a set of parts at another position (`reach(..., at=)`, `mech.Slide`).
 `ThreadsMate` (G2a) is `threads_mate(screw.thread, nut.tapped)`'s, made by `aicad.thread.mate` and exported from
 `aicad` and `aicad.thread`.
+`Rotate` and `Composed` (G2b) are a turn about a port's axis (`mech.Swing`) and motions in order; `combine` joins
+several `Moved`s into one; `Swept` (G2b) is several sweeps checked as one (`mech.turns(self, [slide_x, slide_y])`).
 `BeltRule` (G2b) is one of `mech.belt_ok`'s rules; a passing check may warn (`CheckResult.warns`, an allowable code
 the build adds as a warning) and an engineering check carries its record (`CheckResult.inputs`, `Input`s).
 
@@ -291,10 +293,46 @@ class Shift:
     vector: tuple = (0.0, 0.0, 0.0)
 
 
+@dataclass(frozen=True)
+class Rotate:
+    """A rotation (G2b, `mech.Swing`): its unit turned `degrees` about the axis of `about` (a frame or datum port of
+    a direct child: through its origin, along its n, right-handed), resolved by the kernel on the placed model."""
+
+    about: object = None
+    degrees: float = 0.0
+
+
+@dataclass(frozen=True)
+class Composed:
+    """Motions applied in order (G2b, `reach(at=[...])`: a unit moved by two positions)."""
+
+    motions: tuple = ()
+
+
+def combine(moveds) -> "Moved":
+    """Several `Moved`s as one (G2b): each unit moved by every one that moves it, two `Shift`s summed, other motions
+    `Composed` in order; the labels joined by " and "."""
+    order, moves = [], {}
+    for moved in moveds:
+        for unit, motion in moved.moves:
+            if id(unit) not in moves:
+                order.append(unit)
+                moves[id(unit)] = motion
+                continue
+            had = moves[id(unit)]
+            if isinstance(had, Shift) and isinstance(motion, Shift):
+                moves[id(unit)] = Shift(tuple(a + b for a, b in zip(had.vector, motion.vector)))
+            else:
+                parts = had.motions if isinstance(had, Composed) else (had,)
+                moves[id(unit)] = Composed((*parts, motion))
+    return Moved(" and ".join(m.label for m in moveds), tuple((u, moves[id(u)]) for u in order))
+
+
 @dataclass(frozen=True, eq=False)
 class Moved:
-    """Parts at another position (D1, `reach(..., at=)`): `moves` `((unit, motion), ...)`, each motion a `Shift` or
-    a `Spin`, as a sweep's step's; `label` says where (`"carriage at 70mm"`). `mech.Slide.to(position)` makes one."""
+    """Parts at another position (D1, `reach(..., at=)`): `moves` `((unit, motion), ...)`, each motion a `Shift`, a
+    `Spin`, a `Rotate` or a `Composed` (G2b), as a sweep's step's; `label` says where (`"carriage at 70mm"`).
+    `mech.Slide.to(position)` and `mech.Swing.to(angle)` make one."""
 
     label: str
     moves: tuple
@@ -368,6 +406,8 @@ class RigidSweep(Declaration):
     belts: tuple = ()  # G2b: child mech.Belts re-solved at every step and probe (their bands deform)
     belt_links: tuple = ()  # G2b fix round 1: (belt, pulley, moving, along, part) per belt link, for `resolve`
     resolve: object = field(default=None, compare=False)  # G2b fix round 1: {slide part: sign} -> the RigidSweep
+    swing: tuple | None = None  # G2b: (about port, span deg, moving units): the kernel bounds the bisection by r·dθ
+    followers: tuple = ()  # G2b: mech.Followers solved at every step against what they ride on
 
     def default_name(self) -> str:
         return "sweep"
@@ -386,6 +426,18 @@ class BeltRule(Declaration):
 
     def default_name(self) -> str:
         return f"belt_ok({short_name(self.belt)}): {self.rule}"
+
+
+@dataclass(frozen=True, eq=False)
+class Swept(Declaration):
+    """Several sweeps checked as one (G2b, `mech.turns(self, [slide_x, slide_y])`): each pair along the motion it
+    has relative to the other (one slide's line, or the serpentine over both); the first failure, else one pass."""
+
+    sweeps: tuple = ()
+    what: tuple = ()  # each sweep's words ("along carriage", "over the rectangle")
+
+    def default_name(self) -> str:
+        return "sweep"
 
 
 @dataclass(frozen=True, eq=False)

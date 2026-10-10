@@ -135,6 +135,22 @@ chain, MOONS' pull-out, the inertia ratio, the belt's pull, racking info),
     yield mech.sag(self.y_rods[0], y_slide)
     yield mech.lifts(self.servo, 30 * g, arm=12 * mm)
 
+A rotating link and two slides together (G2b spec §4): `mech.Swing(self.horn,
+about=self.servo.shaft, range=(0*deg, 30*deg))` turns a part about a frame or
+datum port's axis, and `mech.Follower(self.sleeve, along="+z",
+rides_on=swing)` rises on it and falls back under gravity; `mech.turns(self,
+[swing, pen])` sweeps the swing over its range, the follower solved at each
+angle, its travel in the pass message; `swing.to(30*deg)` is a pose for
+`reach(..., at=)`. `mech.turns(self, [slide_x, slide_y])` sweeps each pair
+along the motion it has relative to the other: one slide's line, or (a
+carriage riding a gantry against a still part) a serpentine over the whole
+rectangle:
+
+    lift = mech.Swing(self.horn, about=self.servo.shaft, range=(0 * deg, 30 * deg), rides=[self.servo])
+    pen = mech.Follower(self.sleeve, along="+z", rides_on=lift, carried=[self.pen])
+    yield mech.turns(self, [lift, pen])
+    yield mech.turns(self, [x_slide, y_slide])
+
 `aicad help gears` (`gears_text()`, the MCP resource
 `aicad://reference/gears`) is the kit's reference; examples/gearbox the
 whole planetary gearbox.
@@ -152,12 +168,13 @@ from aicad.kits.mech.rack import RackSpec
 from aicad.kits.mech.sizing import drives, lifts, sag
 from aicad.kits.mech.slide import LeadScrewPair, Slide
 from aicad.kits.mech.spec import GearError, GearSpec, check_of, inv, inv_inverse
+from aicad.kits.mech.swing import Follower, Swing
 from aicad.kits.mech.tooth import flank_start, gear_sketch, ring_sketch
 from aicad.kits.mech.train import Train
 from aicad.kits.mech.worm import WormPair, WormSpec
 
-__all__ = ["Belt", "BeltError", "GearError", "GearSpec", "Idler", "LeadScrewPair", "MODULES", "Mesh", "Options",
-           "Planetary", "Rack", "RackPiece", "RackSpec", "Rejected", "RingGear", "Slide", "SpurGear", "Train", "Worm",
-           "WormPair", "WormSpec", "WormWheel", "belt_checks", "belt_ok", "check_of", "drives", "flank_start",
-           "gear_sketch", "gears_text", "inv", "inv_inverse", "lifts", "meshes", "planar_motion", "ring_sketch", "sag",
-           "turns"]
+__all__ = ["Belt", "BeltError", "Follower", "GearError", "GearSpec", "Idler", "LeadScrewPair", "MODULES", "Mesh",
+           "Options", "Planetary", "Rack", "RackPiece", "RackSpec", "Rejected", "RingGear", "Slide", "SpurGear",
+           "Swing", "Train", "Worm", "WormPair", "WormSpec", "WormWheel", "belt_checks", "belt_ok", "check_of", "drives",
+           "flank_start", "gear_sketch", "gears_text", "inv", "inv_inverse", "lifts", "meshes", "planar_motion",
+           "ring_sketch", "sag", "turns"]

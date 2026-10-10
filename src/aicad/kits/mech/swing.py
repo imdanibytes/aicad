@@ -1,0 +1,111 @@
+"""A rotating link and a part that rides on it (G2b spec §4): `Swing`, a part turned about an axis over a range (a
+servo's horn), and `Follower`, a part lifted by a swing and falling back under gravity (a pen's sleeve on the horn).
+One more motion for `turns`, as `Slide` is. Pure Python.
+
+    lift = mech.Swing(self.horn, about=self.servo.shaft, range=(-25 * deg, 5 * deg), at=-25 * deg)
+    pen = mech.Follower(self.sleeve, along="+z", rides_on=lift, carried=[self.pen])
+    yield mech.turns(self, [lift, pen])            # the horn over its range, the sleeve solved at each angle
+    yield mech.lifts(self.servo, pen)              # half the stall against the pen's weight on the horn's arm
+    yield reach(self.tabs, at=lift.to(5 * deg))     # with the horn up"""
+import math
+
+from aicad.checks import Moved, Rotate, short_name
+from aicad.core.part import Part, Port
+from aicad.core.units import Quantity, require, value_text
+from aicad.errors import caller_source
+from aicad.kits.mech.slide import AXES, expand
+from aicad.kits.mech.spec import GearError
+
+
+class Swing:
+    """`mech.Swing(part, about, range, *, at=None, carried=(), rides=())` (G2b spec §4): `part` (a direct child)
+    turns about `about` (a frame or datum port of a direct child: its origin and n, right-handed) over `range` (low,
+    high angles), built at `at` (default low); `carried` parts turn with it; `rides` are never swept against them.
+    `turns(self, swing)` proves the range; `swing.to(angle)` is the swing elsewhere, for `reach(..., at=)`."""
+
+    def __init__(self, part, about, range, *, at=None, carried=(), rides=()):
+        source = caller_source()
+        if not isinstance(part, Part):
+            raise GearError(f"Swing takes a child part (self.horn), got {value_text(part)}", source=source)
+        if not isinstance(about, Port) or about.kind not in ("frame", "datum"):
+            raise GearError(f"Swing about is a frame or datum port on its axis (self.servo.shaft: its origin on the "
+                            f"axis, n along it), got {value_text(about)}", source=source)
+        if not isinstance(range, (tuple, list)) or len(range) != 2:
+            raise GearError(f"Swing range is (low, high), two angles, got {value_text(range)}", source=source)
+        lo, hi = (require(r, "angle", "Swing range", source).value for r in range)
+        if not lo < hi:
+            raise GearError(f"Swing range is (low, high) with low < high, got {value_text(range)}", source=source)
+        self.lo, self.hi = lo, hi
+        position = lo if at is None else require(at, "angle", "Swing at", source).value
+        if not lo - 1e-9 <= position <= hi + 1e-9:
+            raise GearError(f"Swing at {position:g}deg lies outside its range {lo:g} to {hi:g}deg", source=source)
+        self.part, self.about, self.at = part, about, position
+        self.carried = expand(carried, "Swing carried", source)
+        self.rides = expand(rides, "Swing rides", source)
+
+    def __repr__(self) -> str:
+        return f"Swing({short_name(self.part)}, {self.lo:g} to {self.hi:g}deg)"
+
+    @property
+    def moving(self) -> tuple:
+        return (self.part, *self.carried)
+
+    @property
+    def span(self) -> Quantity:
+        return Quantity(self.hi - self.lo, "angle")
+
+    def rotate(self, angle: float) -> Rotate:
+        """The motion from where the part is built to `angle` (deg)."""
+        return Rotate(self.about, round(angle - self.at, 12) + 0.0)
+
+    def label(self, angle: float) -> str:
+        return f"{short_name(self.part)} at {angle:g}deg"
+
+    def to(self, angle) -> Moved:
+        """The swing's part and carried parts at `angle`, for `reach(..., at=)`."""
+        source = caller_source()
+        a = require(angle, "angle", "Swing.to angle", source).value
+        if not self.lo - 1e-9 <= a <= self.hi + 1e-9:
+            raise GearError(f"Swing.to {a:g}deg lies outside its range {self.lo:g} to {self.hi:g}deg", source=source)
+        move = self.rotate(a)
+        return Moved(self.label(a), tuple((m, move) for m in self.moving))
+
+
+class Follower:
+    """`mech.Follower(part, along, rides_on, *, carried=(), stop=None)` (G2b spec §4): `part` (a direct child) rises
+    along `along` (`"+z"` ... or a direction, in the assembly's axes) when what it rides on pushes it, and falls back
+    under gravity to `stop` (a length along `along` from where it is built; default 0: it rests where built, a pen on
+    the paper). `rides_on` is the `Swing` (or its part) that lifts it; `carried` parts move with it. At each angle of a
+    `turns(self, [swing, follower])` the kernel finds its lowest position clear of the swing's part; it is never swept
+    against that part (it touches it by design), and its travel is in the pass message."""
+
+    def __init__(self, part, along, rides_on, *, carried=(), stop=None):
+        source = caller_source()
+        if not isinstance(part, Part):
+            raise GearError(f"Follower takes a child part (self.sleeve), got {value_text(part)}", source=source)
+        if isinstance(along, str) and along in AXES:
+            vector = AXES[along]
+        elif (isinstance(along, (tuple, list)) and len(along) == 3
+              and all(isinstance(c, (int, float)) and not isinstance(c, bool) for c in along) and any(along)):
+            n = math.sqrt(sum(c * c for c in along))
+            vector = tuple(c / n for c in along)
+        else:
+            raise GearError(f"Follower along is '+x', '-x', '+y', '-y', '+z', '-z' or a direction (x, y, z), got "
+                            f"{value_text(along)}", source=source)
+        if isinstance(rides_on, Swing):
+            swing, base = rides_on, rides_on.part
+        elif isinstance(rides_on, Part):
+            swing, base = None, rides_on
+        else:
+            raise GearError(f"Follower rides_on is the Swing (or its part) that lifts it, got {value_text(rides_on)}",
+                            source=source)
+        self.part, self.vector, self.swing, self.rides_on = part, vector, swing, base
+        self.carried = expand(carried, "Follower carried", source)
+        self.stop = 0.0 if stop is None else require(stop, "length", "Follower stop", source).value
+
+    def __repr__(self) -> str:
+        return f"Follower({short_name(self.part)} on {short_name(self.rides_on)})"
+
+    @property
+    def moving(self) -> tuple:
+        return (self.part, *self.carried)

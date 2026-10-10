@@ -76,9 +76,9 @@ from OCP.TopExp import TopExp, TopExp_Explorer
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Compound
 
-from aicad.checks import (FAIL, PASS, BeltRule, Check, CheckResult, Declaration, Fits, Gap, HoleCheck,
-                          MaxOverhang, MinWall, NoInterference, PartDistance, Reach, RigidSweep, ScrewFits, Shift, Spin,
-                          StackCheck, ThreadsMate)
+from aicad.checks import (FAIL, PASS, BeltRule, Check, CheckResult, Composed, Declaration, Fits, Gap, HoleCheck,
+                          MaxOverhang, MinWall, NoInterference, PartDistance, Reach, RigidSweep, Rotate, ScrewFits,
+                          Shift, Spin, StackCheck, Swept, ThreadsMate)
 from aicad.core.datums import Datum, DatumRef
 from aicad.core.graph import EncapsulationError, ModelError, Ref
 from aicad.timing import span, timed
@@ -270,6 +270,8 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             return measure_reach(node, decl, profile)
         if isinstance(decl, RigidSweep):
             return _rigid_sweep(node, decl)
+        if isinstance(decl, Swept):  # G2b: two slides, each pair along its own relative motion
+            return _swept(node, decl)
         if type(decl).__name__ in ("Drives", "Sag", "Lifts"):  # G2b: the engineering checks
             from aicad.checks import _MASS
             from aicad.kernel.mass import MassReader
@@ -1380,7 +1382,17 @@ def _motion_trsf(node: Built, motion, unit: Built | None = None) -> gp_Trsf:
     """A motion as a world transform: a planar `(turn_deg, du, dv)` in `node`'s own frame, P·(shift∘turn)·P⁻¹ with
     P the node's placement; a `Spin` in the unit's own frame, U·(shift∘turn)·U⁻¹ with U the unit's (G2a): for a
     carried part, `unit` is its carrier's (`Spin.carrier`); a `Shift` (D1) a translation in `node`'s own axes,
-    P·T·P⁻¹."""
+    P·T·P⁻¹; a `Rotate` (G2b) about its port's placed axis; a `Composed` each of its motions in turn."""
+    if isinstance(motion, Composed):  # G2b: reach(at=[...]): each motion in turn
+        out = gp_Trsf()
+        for m in motion.motions:
+            out = _motion_trsf(node, m, unit).Multiplied(out)
+        return out
+    if isinstance(motion, Rotate):  # G2b: a swing, about its port's axis (placed: world)
+        frame = port_frame(node, motion.about)
+        rot = gp_Trsf()
+        rot.SetRotation(gp_Ax1(gp_Pnt(*frame.origin), gp_Dir(*frame.n)), math.radians(motion.degrees))
+        return rot
     if isinstance(motion, Shift):  # D1: a straight line in the checking assembly's own axes
         move = gp_Trsf()
         move.SetTranslation(gp_Vec(*motion.vector))
@@ -1444,8 +1456,10 @@ def _turned(was, now) -> float:
 def _turns(motion) -> bool:
     """Whether a step's motion turns its unit (a gear's spin), not only translates it (a Shift, a Spin with no
     turn: a rack's travel, a nut's lift): the continuous refinement's bound holds for translations only."""
-    if isinstance(motion, Shift):
-        return False
+    if isinstance(motion, (Shift, Rotate)):
+        return False  # a swing's bound is its reach times its turn (`_swing_stroke`)
+    if isinstance(motion, Composed):
+        return any(_turns(m) for m in motion.motions)
     if isinstance(motion, Spin):
         return abs(motion.turn) > 1e-12
     return abs(motion[0]) > 1e-12
@@ -1595,12 +1609,17 @@ def _probe(node: Built, decl: RigidSweep, ux: _Unit | None, uy: _Unit | None, x:
     touch (a touch the sweep's `slack` parts is none: the solids' own error). Both units are moved by their own
     world transforms at t (`_step_moves`), as a step's are, so a unit's motion is never compared in another's
     frame (D1 Task 6's frame bug). A re-solved belt's band (G2b, `bands`; its `ux` or `uy` None) is solved at t's
-    moves instead."""
+    moves instead. A pair with a follower (G2b) solves the followers at t's moves too, so a touch found at a step is
+    bisected back to where they first meet."""
     clear = decl.clear.value
+    follows = {p.name for f in decl.followers for p in f.moving}
+    lifted = units is not None and (x.part.name in follows or y.part.name in follows)
 
     def at(t: float):
         label, motions = decl.between(t)
         moves = _step_moves(node, decl, motions)
+        if lifted:
+            moves = _followed(node, decl, moves, units, None, 0)
         if bands is not None and (x.part.name in bands or y.part.name in bands):
             vx, vy, tx, ty = _pair_units(units, bands, x, y, moves, ("t", t))
         else:
@@ -1666,8 +1685,69 @@ def _refine(decl: RigidSweep, probe, values: list, touching: list, translates: b
     return None
 
 
+def _swing_stroke(node: Built, decl: RigidSweep, units: dict) -> float:
+    """A swing's bisection bound (G2b): the farthest corner of its moving parts' boxes from its axis, times its turn
+    in radians."""
+    about, span, moving = decl.swing
+    frame = port_frame(node, about)
+    o, n = frame.origin, frame.n
+    reach = 0.0
+    for part in moving:
+        box = _unit(units, _child(node, part, decl)).box_at(None)
+        lo, hi = box.CornerMin(), box.CornerMax()
+        x0, y0, z0, x1, y1, z1 = lo.X(), lo.Y(), lo.Z(), hi.X(), hi.Y(), hi.Z()
+        for c in ((x, y, z) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)):
+            rel = tuple(a - b for a, b in zip(c, o))
+            along = sum(a * b for a, b in zip(rel, n))
+            reach = max(reach, math.sqrt(max(sum(a * a for a in rel) - along * along, 0.0)))
+    return reach * math.radians(span)
+
+
+FOLLOW_TOL = 0.01  # mm: a follower's position is bisected to this
+
+
+def _followed(node: Built, decl: RigidSweep, moves: dict, units: dict, travels: dict | None, k: int) -> dict:
+    """`moves` with each follower (G2b) at its lowest position at or above its stop at which it clears what it rides
+    on (moved by `moves`), found by bisection to `FOLLOW_TOL`; its carried parts with it. `travels[name][k]` gets the
+    position."""
+    out = dict(moves)
+    for f in decl.followers:
+        unit = _unit(units, _child(node, f.part, decl))
+        base = _child(node, f.rides_on, decl)
+        ub, tb = _unit(units, base), moves.get(base.part.name)
+
+        def lift(s: float):
+            return _motion_trsf(node, Shift(tuple(s * c for c in f.vector)))
+
+        def clear(s: float) -> bool:
+            return unit.distance(ub, lift(s), tb)[0] > decl.clear.value
+
+        lo = f.stop
+        if not clear(lo):
+            hi = lo + 1.0
+            while not clear(hi):
+                hi = lo + 2 * (hi - lo)
+                if hi - lo > 1000:
+                    raise ModelError(f"{f.part.path} does not clear {f.rides_on.path} within 1m along its direction: "
+                                     f"check Follower(along=)", path=node.part.path, code="bad-check-args",
+                                     source=decl.source)
+            while hi - lo > FOLLOW_TOL:
+                mid = (lo + hi) / 2
+                lo, hi = (lo, mid) if clear(mid) else (mid, hi)
+            position = hi
+        else:
+            position = lo
+        move = lift(position)
+        for p in f.moving:
+            out[p.name] = move
+        if travels is not None:
+            travels.setdefault(f.part.path, {})[k] = position
+    return out
+
+
 def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *, prune: bool = False,
-                  between: list | None = None, bands: "_Bands | None" = None) -> list[Sample]:
+                  between: list | None = None, bands: "_Bands | None" = None,
+                  travels: dict | None = None) -> list[Sample]:
     """Every pair's smallest distance at every step of `decl`, step by
     step: the evaluated solids moved rigidly (`TopoDS_Shape.Moved`), never
     rebuilt, each distance between only the faces near the other unit
@@ -1696,11 +1776,16 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
     units: dict[int, _Unit] = {}
     bands = _Bands(node, decl) if bands is None else bands  # G2b: belts re-solved at every step and probe
     axis = _node_axis(node)
+    if decl.swing is not None:  # G2b: a swing's points move at most its reach x its turn
+        decl = dataclasses.replace(decl, stroke=_swing_stroke(node, decl, units))
     steps = [(label, _step_moves(node, decl, motions)) for label, motions in decl.steps]
+    if decl.followers:  # G2b: each follower solved at each step on what it rides on
+        steps = [(label, _followed(node, decl, moves, units, travels, k)) for k, (label, moves) in enumerate(steps)]
     per_step: list[list[Sample]] = [[] for _ in steps]
     continuous = decl.between is not None and decl.stroke > 0 and len(decl.ts) == len(steps)
     turning = {getattr(unit, "name", None) for _, motions in decl.steps for unit, motion in motions
                if _turns(motion)}
+    turning |= {p.name for f in decl.followers for p in f.moving}  # G2b: a follower is checked at its steps only
     moving = {getattr(unit, "name", None) for _, motions in decl.steps for unit, _ in motions}
     values: dict = {}  # (id(x), id(y)) -> each step's distance, or its boxes' gap where it was not measured
     touching: dict = {}  # (id(x), id(y)) -> each step: a touch the slack does not part (a clash)
@@ -1910,7 +1995,8 @@ def _sweep_with_bands(node: Built, decl: RigidSweep, bands: _Bands) -> CheckResu
     of all."""
     skipped: list = []
     between: list = []  # a stroke's pairs measured only between its steps (D1)
-    samples = sweep_samples(node, decl, skipped, prune=True, between=between, bands=bands)
+    travels: dict = {}  # G2b: each follower's position at each step
+    samples = sweep_samples(node, decl, skipped, prune=True, between=between, bands=bands, travels=travels)
     expected = f"> {decl.clear} at every step"
     if decl.slack.value > 0:
         expected += f", or touching within a {decl.slack} shift"
@@ -1948,6 +2034,10 @@ def _sweep_with_bands(node: Built, decl: RigidSweep, bands: _Bands) -> CheckResu
     span = f"{len(decl.steps)} steps, {decl.steps[0][0]} to {decl.steps[-1][0]}"
     if decl.belts:  # G2b: the bands deformed with the stroke
         span += f" ({', '.join(b.name for b in decl.belts)} re-solved at every step)"
+    for path, at in travels.items():  # G2b: a follower's travel over the swing
+        first, last = at[0], at[len(decl.steps) - 1]
+        span += (f"; {path.rsplit('.', 1)[-1]} travels {round(last - first, 3):g}mm ({decl.steps[0][0]}: "
+                 f"{round(first, 3):g}mm, {decl.steps[-1][0]}: {round(last, 3):g}mm)")
     bisected = f"{len(between)} measured only between the steps (bisected, proved apart)" if between else ""
     if not samples and decl.between is None:  # every pair skipped: farther apart than the margin throughout
         return _result(node, decl, PASS, f"clear at {len(decl.steps)} steps: all {len(skipped)} pairs stay more than "
@@ -1970,6 +2060,17 @@ def _sweep_with_bands(node: Built, decl: RigidSweep, bands: _Bands) -> CheckResu
         message = f"clear at {span}; closest {near.a} and {near.b}, {near_d * mm} at {near.label}"
     return _result(node, decl, PASS, message + far + said, near_d * mm, expected,
                    location=None if id(near) in disputed else near.location)
+
+
+def _swept(node: Built, decl: Swept) -> CheckResult:
+    """Each sweep of a `Swept` (G2b); the first failure, else one pass naming each part of the motion."""
+    passes = []
+    for sweep, words in zip(decl.sweeps, decl.what):
+        result = _rigid_sweep(node, dataclasses.replace(sweep, name=decl.label))
+        if not result.passed:
+            return result
+        passes.append(f"{words}: {result.message}")
+    return _result(node, decl, PASS, " | ".join(passes))
 
 
 # --- check ----------------------------------------------------------------------------------

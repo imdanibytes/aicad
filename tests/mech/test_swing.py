@@ -147,3 +147,38 @@ def test_composed_motions_apply_in_order():
     q = gp_Pnt(30.3, 10.0, 0.0).Transformed(_motion_trsf(built, Rotate(shaft, 90.0)))
     assert (q.X(), q.Y(), q.Z()) == pytest.approx((30.3, 0.0, 10.0), abs=1e-9)  # +y turned about +x: +z
     assert (p.X(), p.Y(), p.Z()) == pytest.approx((30.3, 0.0, 13.0), abs=1e-9)
+
+
+def test_a_follower_rises_against_gravity_whichever_way_along_points():
+    """Fix round 1: along="-z" is the same line: the collar still rises (+z, up in the built root) and falls back."""
+    class Down(PenLift):
+        def checks(self):
+            swing = self.lift()
+            yield mech.turns(self, [swing, mech.Follower(self.collar, along="-z", rides_on=swing)])
+
+    [c] = build(Down()).checks
+    assert c.status == "pass" and "collar travels 4.82mm" in c.message, c.message
+
+
+def test_a_follower_square_to_gravity_is_refused():
+    class Level(PenLift):
+        def checks(self):
+            swing = self.lift()
+            yield mech.turns(self, [swing, mech.Follower(self.collar, along="+y", rides_on=swing)])
+
+    [c] = build(Level()).checks
+    assert c.status == "fail" and c.code == "bad-gear" and "square to gravity" in c.message, c.message
+
+
+def test_the_pass_says_followers_are_checked_at_the_steps():
+    checks, _ = _checks()
+    assert "checked at the steps" in checks["turns"].message, checks["turns"].message
+
+
+def test_a_swing_takes_no_over():
+    from aicad.errors import AicadError
+
+    s = PenLift().record()
+    with pytest.raises(AicadError) as exc:
+        mech.turns(s, s.lift(), over=10 * deg)
+    assert "turns of a swing takes no over" in exc.value.message, exc.value.message

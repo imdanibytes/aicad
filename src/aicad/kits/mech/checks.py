@@ -554,12 +554,33 @@ def _relative(a, b, slides, deform) -> frozenset:
     return (moved(a) ^ moved(b)) | bent(a) | bent(b)
 
 
+class _Grid:
+    """Two slides' rectangle (G2b Task 9 fix round 1, overriding Decision 31's lines at a fixed spacing): `line(p)` is
+    `along`'s whole range with `across` at `p` (mm along it), a continuous stroke `(at, ts, span)` of `n` steps; the
+    kernel picks each pair's positions `p` from the pair's boxes (`kernel.measure._grid_sweep`). `bent`: the belts
+    that `across` bends (some of their wraps and clamps' owners move with it, not all)."""
+
+    def __init__(self, across, along, n: int, bent=()):
+        self.across, self.along, self.n, self.bent = across, along, n, tuple(bent)
+
+    def moves(self, part) -> bool:
+        """Whether `across` moves `part` (a pattern: any of its instances)."""
+        items = part.instances if isinstance(part, PartPattern) else (part,)
+        return any(i in self.across.moving for i in items)
+
+    def line(self, p: float):
+        def at(t: float):
+            return _grid_step((self.across, self.along), (p, self.along.lo + t * (self.along.hi - self.along.lo)))
+
+        return at, tuple(k / self.n for k in range(self.n + 1)), self.along.hi - self.along.lo
+
+
 def _grid_turns(assembly, slides, steps, also, name, source) -> Swept:
-    """`turns(self, [slide_x, slide_y])` (G2b Decision 31): each pair swept along the motion it has relative to the
-    other: one slide's line (the other where it is built), or the serpentine over both (the second slide's whole range
-    at each of the first's samples, joined at the ends), continuous on every leg. Between those lines the rectangle is
-    not swept (Decision 31): the pass says how far apart they are, and `steps=` brings them closer. `also` pairs join
-    the class of their own relative motion."""
+    """`turns(self, [slide_x, slide_y])` (G2b Decision 31, its rectangle overridden by fix round 1): each pair swept
+    along the motion it has relative to the other: one slide's line (the other where it is built), or, moved by
+    both, the second slide's whole range on lines of the first that the kernel picks for that pair from its boxes
+    (`_Grid`: spaced under the two parts' combined width across the lines, over the band where their boxes meet),
+    continuous on every line. `also` pairs join the class of their own relative motion."""
     from aicad.kits.mech.belt import Belt
 
     sx, sy = slides
@@ -596,19 +617,19 @@ def _grid_turns(assembly, slides, steps, also, name, source) -> Swept:
     sweeps, what = [], []
     for rel in sorted(classes, key=sorted):
         pairs = tuple(classes[rel])
-        if rel == frozenset({0, 1}):
-            at, ts, span, _ = _serpentine(sx, sy, n)
-            words = (f"over the rectangle ({short_name(sy.part)}'s range on {n + 1} lines of {short_name(sx.part)}, "
-                     f"{round((sx.hi - sx.lo) / n, 3):g}mm apart)")
-        else:
-            s = slides[next(iter(rel))]
-            other = slides[1 - next(iter(rel))]
-            at, ts, span = _line(s, other, n)
-            words = f"along {short_name(s.part)}"
         belts_here = tuple(b for b in belts if any(b in p for p in pairs))
+        if rel == frozenset({0, 1}):
+            grid = _Grid(sx, sy, n, bent=tuple(b for b in belts if 0 in deform[b][1]))
+            sweeps.append(RigidSweep(steps=(), pairs=pairs, grid=grid, fix=STROKE_FIX, source=source,
+                                     belts=belts_here, name=name))
+            what.append("over the rectangle")
+            continue
+        s = slides[next(iter(rel))]
+        other = slides[1 - next(iter(rel))]
+        at, ts, span = _line(s, other, n)
         sweeps.append(RigidSweep(steps=tuple(at(t) for t in ts), pairs=pairs, between=at, ts=ts, stroke=span,
                                  fix=STROKE_FIX, source=source, belts=belts_here, name=name))
-        what.append(words)
+        what.append(f"along {short_name(s.part)}")
     if not sweeps:
         raise _bad("turns: nothing to sweep: no two children move apart with these slides", source)
     return Swept(sweeps=tuple(sweeps), what=tuple(what), source=source,
@@ -640,33 +661,6 @@ def _line(s, other, n: int):
     return at, tuple(k / n for k in range(n + 1)), s.hi - s.lo
 
 
-def _serpentine(sx, sy, n: int):
-    """The second slide's range at each of the first's n + 1 samples, alternating, joined at its ends: `(at, ts,
-    span, steps)`; t is the share of the path's length (each leg's mm), so the bisection's bound holds on it."""
-    xs = [sx.lo + i * (sx.hi - sx.lo) / n for i in range(n + 1)]
-    ys = [sy.lo + j * (sy.hi - sy.lo) / n for j in range(n + 1)]
-    points = []
-    for i, x in enumerate(xs):
-        for y in (ys if i % 2 == 0 else ys[::-1]):
-            points.append((x, y))
-    lengths = [0.0]
-    for (x0, y0), (x1, y1) in zip(points, points[1:]):
-        lengths.append(lengths[-1] + abs(x1 - x0) + abs(y1 - y0))
-    total = lengths[-1]
-    ts = tuple(L / total for L in lengths)
-
-    def at(t: float):
-        d = t * total
-        k = max(0, min(len(points) - 2, next((i for i in range(len(lengths) - 1) if lengths[i + 1] >= d - 1e-12),
-                                             len(points) - 2)))
-        (x0, y0), (x1, y1) = points[k], points[k + 1]
-        leg = lengths[k + 1] - lengths[k]
-        f = 0.0 if leg <= 0 else (d - lengths[k]) / leg
-        return _grid_step((sx, sy), (x0 + f * (x1 - x0), y0 + f * (y1 - y0)))
-
-    return at, ts, total, len(points)
-
-
 def turns(first, second, mesh=None, *, sun=None, planets=None, ring=None, crank=None, steps=None, over=None,
           also=None, name: str | None = None) -> RigidSweep | Swept:
     """The gears turn (spec §2.6, G2a §3.4), by rigid transforms of the evaluated solids, never a rebuild:
@@ -695,6 +689,11 @@ def turns(first, second, mesh=None, *, sun=None, planets=None, ring=None, crank=
     source = caller_source()
     from aicad.kits.mech.swing import Follower, Swing
 
+    for what, value in (("mesh", mesh), ("crank", crank), ("sun", sun), ("planets", planets), ("ring", ring),
+                        ("over", over)):
+        if value is not None and isinstance(second, Swing):
+            raise _bad(f"turns of a swing takes no {what}: it sweeps the swing's whole range (Swing range=), "
+                       f"mech.turns(self, swing) or mech.turns(self, [swing, follower])", source)
     if isinstance(second, Swing):
         second = [second]
     if isinstance(second, (list, tuple)):  # G2b: two slides, or a swing and its followers

@@ -443,14 +443,14 @@ def measure_lifts(node: Built, decl, reader):
 
     if isinstance(decl.load, Follower) and decl.load.swing is not None:
         from aicad.checks import RigidSweep
-        from aicad.kernel.measure import FOLLOW_TOL, _followed, _motion_trsf
+        from aicad.kernel.measure import FOLLOW_TOL, _followed, _motion_trsf, follower_up
 
         f, swing = decl.load, decl.load.swing
         rest = {m.name: _motion_trsf(node, swing.rotate(swing.lo)) for m in swing.moving}
         probe = RigidSweep(steps=(), pairs=(), followers=(f,), source=decl.source)
         heights: dict = {}
         _followed(node, probe, rest, {}, heights, 0)
-        if heights[f.part.path][0] > f.stop + FOLLOW_TOL:
+        if heights[f.part.path][0] > follower_up(node, f)[1] + FOLLOW_TOL:
             return _result(node, decl, PASS, f"{text}; at {swing.label(swing.lo)} {f.part.path} rests on "
                            f"{swing.part.path}, not on its stop: the servo holds the pen's weight all the time, as "
                            f"a preload would (Evil Mad Scientist: 'rubber bands can dramatically reduce the lifetime "

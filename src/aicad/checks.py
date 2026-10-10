@@ -408,6 +408,9 @@ class RigidSweep(Declaration):
     resolve: object = field(default=None, compare=False)  # G2b fix round 1: {slide part: sign} -> the RigidSweep
     swing: tuple | None = None  # G2b: (about port, span deg, moving units): the kernel bounds the bisection by r·dθ
     followers: tuple = ()  # G2b: mech.Followers solved at every step against what they ride on
+    # G2b Task 9 fix round 1: two slides' rectangle (`mech.checks._Grid`): the kernel sweeps each pair on its own lines
+    # of the second slide's range, at positions of the first it picks from the pair's boxes; `steps` is then empty
+    grid: object = field(default=None, compare=False)
 
     def default_name(self) -> str:
         return "sweep"
@@ -431,7 +434,8 @@ class BeltRule(Declaration):
 @dataclass(frozen=True, eq=False)
 class Swept(Declaration):
     """Several sweeps checked as one (G2b, `mech.turns(self, [slide_x, slide_y])`): each pair along the motion it
-    has relative to the other (one slide's line, or the serpentine over both); the first failure, else one pass."""
+    has relative to the other (one slide's line, or, moved by both, its own lines over the rectangle: `RigidSweep.grid`);
+    the first failure, else one pass."""
 
     sweeps: tuple = ()
     what: tuple = ()  # each sweep's words ("along carriage", "over the rectangle")

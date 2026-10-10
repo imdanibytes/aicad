@@ -72,10 +72,11 @@ class Swing:
 
 
 class Follower:
-    """`mech.Follower(part, along, rides_on, *, carried=(), stop=None)` (G2b spec §4): `part` (a direct child) rises
-    along `along` (`"+z"` ... or a direction, in the assembly's axes) when what it rides on pushes it, and falls back
-    under gravity to `stop` (a length along `along` from where it is built; default 0: it rests where built, a pen on
-    the paper). `rides_on` is the `Swing` (or its part) that lifts it; `carried` parts move with it. At each angle of a
+    """`mech.Follower(part, along, rides_on, *, carried=(), stop=None)` (G2b spec §4): `part` (a direct child) moves
+    on the line `along` (`"+z"` ... or a direction, in the assembly's axes): it rises along it, whichever way points up
+    in the built root (gravity is its -z; a line square to gravity is refused when checked), when what it rides on
+    pushes it, and falls back under gravity to `stop` (a length along `along` from where it is built; default 0: it
+    rests where built, a pen on the paper). `rides_on` is the `Swing` (or its part) that lifts it; `carried` parts move with it. At each angle of a
     `turns(self, [swing, follower])` the kernel finds its lowest position clear of the swing's part; it is never swept
     against that part (it touches it by design), and its travel is in the pass message."""
 
@@ -100,6 +101,7 @@ class Follower:
             raise GearError(f"Follower rides_on is the Swing (or its part) that lifts it, got {value_text(rides_on)}",
                             source=source)
         self.part, self.vector, self.swing, self.rides_on = part, vector, swing, base
+        self.along, self.source = along, source
         self.carried = expand(carried, "Follower carried", source)
         self.stop = 0.0 if stop is None else require(stop, "length", "Follower stop", source).value
 

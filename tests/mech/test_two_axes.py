@@ -61,10 +61,71 @@ class Stood(Table):
         self.stand = Stand()
 
 
-def test_the_rectangle_says_how_far_apart_its_lines_are():
+def test_the_rectangle_says_each_pair_has_its_own_lines():
+    """Fix round 1: each pair on lines spaced under its two parts' combined width across them, over the band where
+    their boxes meet: the car (20mm) and the stand (4mm) on 3 lines inside their 24mm band."""
     [c] = [x for x in build(Stood()).checks if x.name.startswith("turns")]
     assert c.status == "pass", c.message
-    assert "over the rectangle (gantry's range on 11 lines of car, 16mm apart)" in c.message, c.message
+    assert "over the rectangle: each pair on its own lines of gantry's range" in c.message, c.message
+    assert "3 lines for 1 pair" in c.message, c.message
+
+
+class Pen(Part):
+    """A 4mm pen beside the gantry, under the carriage's side, carried by it."""
+
+    def build(self):
+        self.tip = Box(4 * mm, 4 * mm, 20 * mm).at(-80 * mm, 14 * mm, 12 * mm)
+
+
+class Pin(Part):
+    """A 2mm pin the pen meets only for car positions 5 to 11mm (between the Task 9 serpentine's lines at 0 and 16mm)
+    and gantry positions 47 to 53mm."""
+
+    def build(self):
+        self.body = Box(2 * mm, 2 * mm, 10 * mm).at(-72 * mm, 64 * mm, 4 * mm)
+
+
+class Plotter(Assembly):
+    pin = True
+
+    def build(self):
+        self.gantry = Gantry()
+        self.car = Car()
+        self.pen = Pen()
+        if self.pin:
+            self.stop = Pin()
+
+    def checks(self):
+        y = mech.Slide(self.gantry, along="+y", range=(0 * mm, 100 * mm), carried=[self.car, self.pen])
+        x = mech.Slide(self.car, along="+x", range=(0 * mm, 160 * mm), carried=[self.pen])
+        yield mech.turns(self, [x, y])
+
+
+def test_a_part_between_the_old_lines_is_met():
+    """Fix round 1 (overriding Decision 31's lines at fixed spacing): the pen and the pin get lines inside their own
+    6mm band, so the pin in the middle of the travel is met."""
+    [c] = [x for x in build(Plotter()).checks if x.name.startswith("turns")]
+    assert c.status == "fail" and "pen" in c.message and "stop" in c.message, c.message
+
+
+def test_a_band_moved_whole_is_reused_moved():
+    """Fix round 1: a band whose wraps and clamps all move by one translation is the band already solved, moved:
+    the same unit, with that translation as its transform; a clamp moved alone is solved afresh."""
+    from aicad.checks import RigidSweep, Shift
+    from aicad.kernel.evaluate import evaluate
+    from aicad.kernel.measure import _Bands, _motion_trsf
+    from tests.mech.test_belt_motion import Axis
+
+    built = evaluate(Axis())
+    belt = built.part.belt
+    decl = RigidSweep(steps=(("as built", ()), ("lifted", ()), ("slid", ())), pairs=(), belts=(belt,))
+    bands = _Bands(built, decl)
+    up = _motion_trsf(built, Shift((0.0, 0.0, 5.0)))
+    u0, t0 = bands.placed("belt", {}, ("step", 0))
+    u1, t1 = bands.placed("belt", {n: up for n in ("pulley", "idler", "carriage")}, ("step", 1))
+    assert u1 is u0 and t0 is None and t1.TranslationPart().Z() == 5.0
+    u2, _ = bands.placed("belt", {"carriage": _motion_trsf(built, Shift((10.0, 0.0, 0.0)))}, ("step", 2))
+    assert u2 is not u0
 
 
 def test_an_also_pair_moving_together_is_refused():
@@ -81,3 +142,17 @@ def test_an_also_pair_moving_together_is_refused():
     with pytest.raises(AicadError) as exc:
         list(Together().record().checks())
     assert "move together" in exc.value.message, exc.value.message
+
+
+def test_grid_lines():
+    """Three lines in the middles of thirds of the band where the boxes meet (car 20mm, stand 4mm: 24mm wide, so
+    under 24mm apart); the range's end where the band is cut by it; a bent belt's two ends; nothing where the boxes
+    never meet across."""
+    from aicad.kernel.measure import grid_lines
+
+    s = Table().record()
+    x = mech.Slide(s.car, along="+x", range=(0 * mm, 160 * mm))
+    assert grid_lines(x, (-90.0, -70.0), (-2.0, 2.0), 1, False) == [72.0, 80.0, 88.0]
+    assert grid_lines(x, (-90.0, -70.0), (-92.0, -88.0), 1, False) == [0.0, 1.0]  # band (0, 2)
+    assert grid_lines(x, (0.0, 300.0), (500.0, 510.0), 0, True) == [0.0, 160.0]
+    assert grid_lines(x, (-90.0, -70.0), (200.0, 210.0), 1, False) == []

@@ -138,13 +138,15 @@ chain, MOONS' pull-out, the inertia ratio, the belt's pull, racking info),
 A rotating link and two slides together (G2b spec §4): `mech.Swing(self.horn,
 about=self.servo.shaft, range=(0*deg, 30*deg))` turns a part about a frame or
 datum port's axis, and `mech.Follower(self.sleeve, along="+z",
-rides_on=swing)` rises on it and falls back under gravity; `mech.turns(self,
-[swing, pen])` sweeps the swing over its range, the follower solved at each
-angle, its travel in the pass message; `swing.to(30*deg)` is a pose for
+rides_on=swing)` rises on it (up, against the built root's -z, whichever
+way along points) and falls back; `mech.turns(self, [swing, pen])` sweeps
+the swing over its range, the follower solved at each angle (checked at the
+steps), its travel in the pass message; `swing.to(30*deg)` is a pose for
 `reach(..., at=)`. `mech.turns(self, [slide_x, slide_y])` sweeps each pair
 along the motion it has relative to the other: one slide's line, or (a
-carriage riding a gantry against a still part) a serpentine over the whole
-rectangle:
+carriage riding a gantry against a still part) its own lines over the
+rectangle, spaced under the two parts' combined width across them, so a
+part met anywhere inside the travel is found:
 
     lift = mech.Swing(self.horn, about=self.servo.shaft, range=(0 * deg, 30 * deg), rides=[self.servo])
     pen = mech.Follower(self.sleeve, along="+z", rides_on=lift, carried=[self.pen])

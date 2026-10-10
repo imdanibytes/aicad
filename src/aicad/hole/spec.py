@@ -22,12 +22,13 @@ class HoleError(AicadError):
 
 # What FDM adds to a segment, by its `allowance`: "hole" the profile's `[fits] hole`; "none" nothing (an as-printed
 # value measured on prints: a pilot); a bore fit its own allowance on the diameter, added to the shaft (QIDI's knob
-# guide: press 0.05mm a side, snug 0.1 to 0.15mm a side, slide 0.3 to 0.4mm on the diameter).
+# guide: press 0.05mm a side, snug 0.1 to 0.15mm a side, slide 0.3 to 0.4mm on the diameter). "nut" (D1) is the
+# profile's `[fits] nut`, a nut pocket's play, added on every process.
 BORE_FITS = {"press": 0.1 * mm, "snug": 0.25 * mm, "slide": 0.4 * mm}
-ALLOWANCES = ("hole", "none", *BORE_FITS)
+ALLOWANCES = ("hole", "none", *BORE_FITS, "nut")
 # A machined bore's fit, named for the drawing (ISO 286): metadata only.
 MACHINED_FITS = {"press": "press: give the interference on the drawing", "snug": "H7", "slide": "H7"}
-SHAPES = ("circle", "d", "cone")
+SHAPES = ("circle", "d", "cone", "hex")
 CHECK_KINDS = ("insert wall", "pilot wall", "under seat", "panel")
 TEARDROP_WITHIN = 1.0  # deg: on FDM, a plain round bore whose axis is this close to horizontal is a teardrop
 TEARDROP_CLIP = 1.2  # its point is clipped flat this many radii above its centre
@@ -40,12 +41,13 @@ def mm_text(x: float) -> str:
 
 @dataclass(frozen=True)
 class Segment:
-    """One cross-section of a hole, from the surface down, at its nominal size: a `"circle"` of diameter `d`; a
-    `"d"`, a circle of `d` cut by a flat facing +v of the drilled face, `flat` from the far side (as
-    `Sketch.d_shape`); or a `"cone"` from `d` (its mouth) to `d_end` over `length`, `angle` included. `length`
-    None runs to the hole's depth (the last segment only). `role` is the face role it cuts (`"wall"`; `"seat"` for
-    a counterbore or countersink), `allowance` what FDM adds (`ALLOWANCES`), `label` and `note` (the nominal size's
-    derivation) what `explain()` says."""
+    """One cross-section of a hole, from the surface down, at its nominal size: a `"circle"` of diameter `d`; a `"d"`, a
+    circle of `d` cut by a flat facing +v of the drilled face, `flat` from the far side (as `Sketch.d_shape`); a
+    `"cone"` from `d` (its mouth) to `d_end` over `length`, `angle` included; or a `"hex"`, a hexagon `d` across its
+    flats (a nut's pocket, D1; the kernel turns it). `length` None runs to the hole's depth (the last segment only).
+    `role` is the face role it cuts (`"wall"`; `"seat"` for a counterbore or countersink; `"pocket"` for a nut trap's
+    hex), `allowance` what FDM adds (`ALLOWANCES`), `label` and `note` (the nominal size's derivation) what `explain()`
+    says."""
 
     shape: str
     d: Quantity
@@ -115,13 +117,16 @@ class Resolved:
 
 @dataclass(frozen=True)
 class HoleSpec:
-    """A hole and what it is for (M6a spec §1), made by `hole.clearance`, `hole.tapped`, `hole.pilot`,
-    `hole.insert`, `hole.bore` or `hole.panel`; `Holes(spec, at=...).through(face)` cuts it. `purpose` names the
+    """A hole and what it is for (M6a spec §1), made by `hole.clearance`, `hole.tapped`, `hole.pilot`, `hole.insert`,
+    `hole.bore`, `hole.panel` or `hole.nut_trap` (D1); `Holes(spec, at=...).through(face)` cuts it. `purpose` names the
     constructor; `item` the screw, insert, shaft, bearing, diameter or panel part; `fit` the fit's canonical name;
-    `segments` from the surface down, nominal; `thread` a tapped hole's designation (a cosmetic thread); `checks`
-    the checks it brings; `sources` a citation per number; `seat`, `recess` a seated clearance hole's; `call`
-    how it was made (`str(spec)`); `thread_spec` a tapped hole's `ThreadSpec` when given one (else the bolt's
-    thread, `thread.thread_of`), `modelled` its choice (None: modelled on FDM only, G2a)."""
+    `segments` from the surface down, nominal; `thread` a tapped hole's designation (a cosmetic thread); `checks` the
+    checks it brings; `sources` a citation per number; `seat`, `recess` a seated clearance hole's; `call` how it was
+    made (`str(spec)`); `thread_spec` a tapped hole's `ThreadSpec` when given one (else the bolt's thread,
+    `thread.thread_of`), `modelled` its choice (None: modelled on FDM only, G2a). A nut trap's (D1): `slot` the side its
+    drop-in slot leaves by (`"+u"`, `"-u"`, `"+v"`, `"-v"` of the drilled face) or None, `roof` `"bridge"` (a one-layer
+    bridge over the bore where the pocket's floor prints as a ceiling) or None, `inset` how far below the face a slotted
+    trap's pocket starts (None: at the face)."""
 
     purpose: str
     item: object
@@ -135,6 +140,9 @@ class HoleSpec:
     call: str = field(default="", compare=False)
     thread_spec: object = None
     modelled: bool | None = None
+    slot: str | None = None
+    roof: str | None = None
+    inset: Quantity | None = None
 
     def __str__(self) -> str:
         return self.call or f"hole.{self.purpose}({self.item})"
@@ -173,7 +181,10 @@ class HoleSpec:
             raise HoleError(_tapped_on_fdm(self.item, self))
         segments, lines = [], [f"{self} under {process}:"]
         for s in self.segments:
-            add, why = _fdm_allowance(s, p) if fdm else (0.0, f"{process}: nominal, no allowance")
+            if s.allowance == "nut":  # D1: a nut pocket's play, on every process
+                add, why = p.nut_allowance.value, "[fits] nut (a nut pocket's play, every process)"
+            else:
+                add, why = _fdm_allowance(s, p) if fdm else (0.0, f"{process}: nominal, no allowance")
             r = ResolvedSegment(s.shape, s.d.value + add, None if s.length is None else s.length.value, s.role,
                                 None if s.flat is None else s.flat.value + add,
                                 None if s.d_end is None else s.d_end.value + add,
@@ -198,6 +209,17 @@ class HoleSpec:
         elif fdm and len(segments) == 1 and segments[0].shape == "d":
             lines.append("  across a horizontal axis on FDM: its flat turned toward the print direction, the round part "
                          "rising in a teardrop's sides to it (Holes(..., teardrop=False) keeps a plain D, flat on +v)")
+        if self.purpose == "nut_trap":
+            down = ("the pocket's floor prints as a ceiling (the hole drilled up the print direction), or a buried "
+                    "pocket's top does (drilled down it)")
+            roof = "open" if not self.roof else (f"a one-layer bridge over the bore where {down}" if fdm else
+                                                 f"open under {process} (roof='bridge' is printed: FDM only)")
+            lines.append(f"  roof: {roof}")
+            lines.append("  hex: a flat toward the print direction across a horizontal FDM axis (a short bridge), "
+                         "else flats along " + (f"the slot ({self.slot})" if self.slot else "the face's u"))
+            if self.slot:
+                lines.append(f"  slot: toward {self.slot} out of the part, the pocket's across-flats wide, "
+                             f"inset {mm_text(self.inset.value)}")
         lines += ["  sources:", *(f"    {source}" for source in self.sources)]
         return Resolved(process, tuple(segments), teardrop, p.max_overhang.value, fit_class, tuple(lines))
 
@@ -240,14 +262,17 @@ class HoleSpec:
             return f"{self} under {process}: refused ({err.code}): {err.message}"
 
 
-def note_profile_reads(profile: Profile | None = None, *, thread: bool = False) -> None:
+def note_profile_reads(profile: Profile | None = None, *, thread: bool = False, nut: bool = False) -> None:
     """Read the profile fields a spec hole's evaluation uses (`[fits] hole`, `max_overhang`, `print_direction`, the
-    process; with `thread`, a tapped hole's, `[fits] thread`), so a part recording one holds them in its cache key
-    (`aicad.cache`): its geometry depends on them."""
+    process; with `thread`, a tapped hole's, `[fits] thread`; with `nut`, a nut trap's, `[fits] nut` and the layer
+    height, its bridge's), so a part recording one holds them in its cache key (`aicad.cache`): its geometry depends
+    on them."""
     p = profile if profile is not None else active_profile()
     p.hole_allowance, p.max_overhang, p.print_direction, p.process  # noqa: B018 (the reads are the point)
     if thread:
         p.thread_clearance  # noqa: B018
+    if nut:
+        p.nut_allowance, p.layer_height  # noqa: B018
 
 
 def _fdm_allowance(s: Segment, p: Profile) -> tuple[float, str]:

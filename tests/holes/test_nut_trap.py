@@ -1,0 +1,314 @@
+"""Nut traps (D1 Task 4, spec §2, §9 criteria 1 and 2): the pocket is ISO 4032's across-flats + [fits] nut (M3:
+5.5 + 0.3), the nut's thickness + 0.5mm deep, the screw's clearance bore through; a drop-in slot; the one-layer
+bridge where the pocket's floor is a ceiling in the print; flats-up across a horizontal FDM axis; screw_fits
+through the nut, either way round."""
+import math
+
+import pytest
+
+from aicad import (M3, M3_HEATSET, M4, Assembly, Box, Holes, Part, build, hole, mm, screw_fits, xyz)
+from aicad.hole import HoleError
+from aicad.kernel.evaluate import evaluate
+from aicad.kernel.faces import bounds, volume
+from aicad.profile import Profile, load_profile
+
+FDM, NONE = Profile(process="fdm"), Profile()
+
+
+def _extent(faces) -> tuple:
+    """The box round a face set's faces (x0, y0, z0, x1, y1, z1), to 1e-3mm."""
+    boxes = [bounds(key.face) for key in faces.keys]
+    return tuple(round(min(b[i] for b in boxes) if i < 3 else max(b[i] for b in boxes), 3)
+                 for i in range(6))
+
+
+def sizes(spec, profile):
+    return [(s.shape, round(s.d, 6), None if s.length is None else round(s.length, 6), s.role)
+            for s in spec.resolve(profile.process, profile).segments]
+
+
+def test_the_m3_pocket_is_5_5_plus_0_3():
+    """Spec §9.1: the M3 nut trap pocket: 5.5 + 0.3; 2.4 + 0.5 deep; the clearance bore through."""
+    spec = hole.nut_trap(M3)
+    assert spec.purpose == "nut_trap" and spec.item is M3 and spec.roof == "bridge" and spec.slot is None
+    assert sizes(spec, FDM) == [("hex", 5.8, 2.9, "pocket"), ("circle", 3.6, None, "wall")]
+    assert sizes(spec, NONE) == [("hex", 5.8, 2.9, "pocket"), ("circle", 3.4, None, "wall")]  # [fits] nut: any process
+    assert str(spec) == "hole.nut_trap(M3)" and spec.depth is None
+
+
+def test_depth_slot_inset_and_the_profiles_allowance():
+    spec = hole.nut_trap(M4, depth=4 * mm, slot="+v", inset=6 * mm)
+    assert sizes(spec, FDM) == [("circle", 4.7, 6.0, "wall"), ("hex", 7.3, 4.0, "pocket"),
+                                ("circle", 4.7, None, "wall")]
+    assert spec.slot == "+v" and spec.inset == 6 * mm
+    loose = Profile(process="fdm", nut_allowance=0.4 * mm)
+    assert sizes(hole.nut_trap(M3), loose)[0] == ("hex", 5.9, 2.9, "pocket")
+    text = hole.nut_trap(M3).explain("fdm", FDM)
+    assert "[fits] nut" in text and "= 5.8mm" in text and "ISO 4032" in text and "bridge" in text
+
+
+def test_fits_nut_reads_from_project_toml(tmp_path):
+    (tmp_path / "project.toml").write_text('[project]\nprocess = "fdm"\n[fits]\nnut = "0.4mm"\n')
+    assert load_profile(tmp_path / "project.toml").nut_allowance == 0.4 * mm
+    (tmp_path / "project.toml").write_text('[fits]\nnut = "-0.1mm"\n')
+    from aicad.profile import ProfileError
+
+    with pytest.raises(ProfileError) as exc:
+        load_profile(tmp_path / "project.toml")
+    assert "fits.nut" in str(exc.value)
+
+
+@pytest.mark.parametrize("call, words", [
+    (lambda: hole.nut_trap(M3, depth=2 * mm), "shallower than the nut"),
+    (lambda: hole.nut_trap(M3, slot="up"), "slot is '+u', '-u', '+v' or '-v'"),
+    (lambda: hole.nut_trap(M3, slot="+v"), "give inset="),
+    (lambda: hole.nut_trap(M3, inset=3 * mm), "inset= is for a slotted trap"),
+    (lambda: hole.nut_trap(M3, roof="sacrificial"), "roof is 'bridge' or None"),
+])
+def test_the_refusals_are_bad_hole(call, words):
+    with pytest.raises(HoleError) as exc:
+        call()
+    assert exc.value.code == "bad-hole" and words in exc.value.message, exc.value.message
+
+
+class Plate(Part):
+    """A 40 x 40 x 6mm plate, z -6..0, an M3 nut trap at its centre drilled from `face` ("top" or "bottom")."""
+
+    process = "fdm"
+    face = "top"
+    roof = "bridge"
+
+    def build(self):
+        self.slab = Box(40 * mm, 40 * mm, 6 * mm).at(0 * mm, 0 * mm, -6 * mm)
+        self.trap = Holes(hole.nut_trap(M3, roof=self.roof)).through(getattr(self.slab, self.face))
+
+
+def test_the_pocket_is_a_hex_flats_on_v_from_the_top():
+    p = Plate()
+    built = evaluate(p)
+    x0, y0, z0, x1, y1, z1 = _extent(built.faces(p.trap.pocket))
+    assert (y0, y1) == (-2.9, 2.9)  # across flats 5.8, a flat facing +v
+    assert (x0, x1) == (-3.349, 3.349)  # across corners 5.8 / cos 30deg
+    assert (z0, z1) == (-2.9, 0.0)
+
+
+def test_the_bridge_where_the_floor_is_a_ceiling():
+    """Spec §2: roof="bridge" leaves a one-layer bridge over the screw hole when the pocket's floor prints as a
+    ceiling (drilled up from the bed face); from the top it adds nothing; roof=None never."""
+    up = {roof: volume(evaluate(type("P", (Plate,), {"face": "bottom", "roof": roof})()).body.shape)
+          for roof in ("bridge", None)}
+    assert up["bridge"] - up[None] == pytest.approx(math.pi * 1.8 ** 2 * 0.2, rel=1e-6)  # Ø3.6, one 0.2mm layer
+    down = {roof: volume(evaluate(type("P", (Plate,), {"roof": roof})()).body.shape) for roof in ("bridge", None)}
+    assert down["bridge"] == pytest.approx(down[None], rel=1e-9)
+
+
+class Wall(Part):
+    """A 30mm-tall upright wall (its face square to y) with an M3 nut trap through it, axis horizontal on FDM."""
+
+    process = "fdm"
+
+    def build(self):
+        self.wall = Box(30 * mm, 8 * mm, 30 * mm)
+        self.trap = Holes(hole.nut_trap(M3), at=[xyz(x=0 * mm, z=15 * mm)]).through(self.wall.front)
+
+
+def test_flats_up_across_a_horizontal_axis_prints_with_no_overhang_warning():
+    result = build(Wall(), FDM)
+    assert result.ok and not [d for d in result.diagnostics if d.code == "potential-overhang"], \
+        [(d.code, d.message) for d in result.diagnostics]
+    p = Wall()
+    built = evaluate(p)
+    x0, _, z0, x1, _, z1 = _extent(built.faces(p.trap.pocket))
+    assert (z0, z1) == (12.1, 17.9)  # a flat on top: 5.8 across, centred on z = 15
+    assert (x0, x1) == (-3.349, 3.349)
+
+
+class Captive(Part):
+    """A 20mm block, an M3 trap from its left face, the pocket inset 6mm, its slot dropping in from +v."""
+
+    process = "fdm"
+
+    def build(self):
+        self.block = Box(20 * mm, 20 * mm, 20 * mm)
+        self.trap = Holes(hole.nut_trap(M3, slot="+v", inset=6 * mm), at=[xyz(y=0 * mm, z=10 * mm)]).through(
+            self.block.left)
+
+
+def test_a_slotted_trap_is_buried_and_opens_to_the_side():
+    p = Captive()
+    built = evaluate(p)
+    assert built.faces(p.trap.slot).keys and built.faces(p.trap.pocket).keys
+    x0, *_ = _extent(built.faces(p.trap.pocket))
+    assert x0 == -4.0  # the pocket starts 6mm in from the left face (x = -10)
+
+
+# --- screw_fits into a nut (spec §2, §9.2) --------------------------------------------------------------------------
+
+
+def stack(length, face="top"):
+    class Wing(Part):
+        process = "fdm"
+
+        def build(self):
+            self.slab = Box(40 * mm, 40 * mm, 6 * mm)
+            self.screw = Holes(hole.clearance(M3)).through(self.slab.top)
+
+    class Joint(Assembly):
+        def build(self):
+            self.base = type("B", (Plate,), {"face": face})()
+            self.wing = Wing()
+
+        def checks(self):
+            yield screw_fits(M3, length * mm, through=self.wing.screw, into=self.base.trap)
+
+    [check] = build(Joint()).checks
+    return check
+
+
+def test_a_screw_through_the_nut_passes_and_one_short_fails():
+    """Spec §9.2: a nut-trap screw passes and fails screw_fits. The wing is 6mm, the nut 2.4mm under it: an
+    M3x10 reaches 1.6mm past the nut, an M3x8 does not reach past it."""
+    ok = stack(10)
+    assert ok.status == "pass" and "M3x10 reaches 1.6mm past the nut" in ok.message, ok.message
+    short = stack(8)
+    assert short.status == "fail" and "M3x8 reaches only -0.4mm past the nut" in short.message
+    assert "M3x10" in short.message
+
+
+def test_a_trap_drilled_from_the_far_side_holds_the_nut_at_its_floor():
+    """The trap opens on the plate's underside: the nut bears on the pocket's floor, 3.1mm into the plate."""
+    assert stack(12, face="bottom").status == "pass"
+    far = stack(10, face="bottom")
+    assert far.status == "fail" and "M3x12" in far.message, far.message
+
+
+def test_screw_fits_refuses_a_trap_for_another_screw():
+    from aicad.core.graph import ModelError
+
+    class P(Part):
+        def build(self):
+            self.slab = Box(20 * mm, 20 * mm, 6 * mm)
+            self.trap = Holes(hole.nut_trap(M4)).through(self.slab.top)
+
+    with pytest.raises(ModelError) as exc:
+        screw_fits(M3, 10 * mm, through=Holes(hole.clearance(M3)), into=P().record().trap)
+    assert exc.value.code == "bad-check-args"
+
+
+# --- beyond the brief: the bridge layer's faces, the lints, the cache key, the help, readable refusals -------------
+
+
+def test_the_bridge_layer_is_pocket_and_no_lint_fires_on_it():
+    """The layer's top is the trap's `pocket` (not an opening's `start`); the floor under it prints as a short bridge
+    (keyed CLIP) and the layer is one layer on purpose: no thin-wall, no potential-overhang. Open (roof=None), the
+    floor round the bore is a real overhang, which the lint still flags."""
+    up = type("P", (Plate,), {"face": "bottom"})
+    p = up()
+    built = evaluate(p)
+    assert _extent(built.faces(p.trap.pocket))[2:6:3] == (-6.0, -2.9)  # the layer's top at z = -2.9
+    result = build(up(), FDM)
+    assert not [d for d in result.diagnostics if d.code in ("thin-wall", "potential-overhang")], \
+        [(d.code, d.message) for d in result.diagnostics]
+    open_ = build(type("P", (Plate,), {"face": "bottom", "roof": None})(), FDM)
+    assert [d for d in open_.diagnostics if d.code == "potential-overhang"]
+    from aicad import min_wall
+
+    checked = type("P", (up,), {"checks": lambda self: [min_wall()]})
+    [check] = [c for c in build(checked(), FDM).checks if c.name.startswith("min_wall")]
+    assert check.passed, check.message  # not the 0.2mm layer
+
+
+def test_a_bridge_is_for_prints_only():
+    class Machined(Plate):
+        process = "cnc"
+        face = "bottom"
+
+    bridged = volume(evaluate(Machined()).body.shape)
+    assert bridged == pytest.approx(volume(evaluate(type("P", (Machined,), {"roof": None})()).body.shape), rel=1e-9)
+    assert "FDM only" in hole.nut_trap(M3).explain("cnc", NONE)
+
+
+def test_a_trap_keys_its_profile_reads():
+    from aicad.cache import key_material
+
+    assert {"nut_allowance", "layer_height"} <= {k for k, _ in key_material(Plate(), Profile())["profile"]}
+
+
+def test_help_holes_names_the_nut_trap():
+    text = hole.holes_text()
+    assert "hole.nut_trap(M3)" in text and "[fits] nut" in text and 'slot="+v", inset=6*mm' in text
+
+
+def test_a_screw_fits_refusal_names_the_holes_not_a_repr():
+    """D1 Task 2's minor: a wrong into= (a diameter hole, a port) is named by its path and what it is."""
+    from aicad.core.graph import ModelError
+
+    class P(Part):
+        def build(self):
+            self.slab = Box(20 * mm, 20 * mm, 6 * mm)
+            self.vents = Holes(3 * mm).through(self.slab.top)
+            self.port("vent", self.vents)
+
+    p = P().record()
+    for into, words in ((p.vents, "p.vents (Holes(3mm), no hole spec)"), (p.vent, "self.p.vents")):
+        with pytest.raises(ModelError) as exc:
+            screw_fits(M3, 10 * mm, through=Holes(hole.clearance(M3)), into=into)
+        assert exc.value.code == "bad-check-args" and words in exc.value.message, exc.value.message
+        assert "object at 0x" not in exc.value.message and "Port(" not in exc.value.message
+
+
+def test_only_a_trap_lists_pocket_and_only_a_slotted_one_slot():
+    from aicad.core.graph import role_listing
+
+    assert role_listing(Plate().record().trap) == "wall, bottom, start, pocket"
+    assert role_listing(Captive().record().trap) == "wall, bottom, start, pocket, slot"
+
+    class Bare(Part):
+        def build(self):
+            self.body = Box(20 * mm, 20 * mm, 6 * mm)
+            self.h = Holes(hole.clearance(M3)).through(self.body.top)
+
+    assert role_listing(Bare().record().h) == "wall, bottom, start"
+
+
+@pytest.mark.parametrize("face, slot", [("left", "+u"), ("top", "+u"), ("left", "+v")])
+def test_a_slots_ceiling_prints_as_a_short_bridge(face, slot):
+    """A slot running sideways prints its ceiling as a bridge the slot's width (5.8mm, keyed CLIP like a teardrop's
+    clip): no potential-overhang, a buried trap drilled down from the top or across a wall alike."""
+
+    class Buried(Part):
+        process = "fdm"
+
+        def build(self):
+            self.block = Box(20 * mm, 20 * mm, 20 * mm)
+            at = [xyz(y=0 * mm, z=10 * mm)] if face == "left" else None
+            self.trap = Holes(hole.nut_trap(M3, slot=slot, inset=6 * mm), at=at).through(getattr(self.block, face))
+
+    result = build(Buried(), FDM)
+    assert result.ok and not [d for d in result.diagnostics if d.code == "potential-overhang"], \
+        [(d.code, d.message) for d in result.diagnostics]
+
+
+def test_a_buried_pocket_drilled_down_gets_its_layer_over_the_bore():
+    """Drilled down the print direction, a buried pocket's top is the ceiling: the bore to it stops one layer short
+    (roof="bridge"), so the layer bridges the pocket and is drilled out after printing."""
+
+    class Buried(Part):
+        process = "fdm"
+        roof = "bridge"
+
+        def build(self):
+            self.block = Box(20 * mm, 20 * mm, 20 * mm)
+            self.trap = Holes(hole.nut_trap(M3, slot="+u", inset=6 * mm, roof=self.roof)).through(self.block.top)
+
+    vol = {roof: volume(evaluate(type("B", (Buried,), {"roof": roof})()).body.shape) for roof in ("bridge", None)}
+    assert vol["bridge"] - vol[None] == pytest.approx(math.pi * 1.8 ** 2 * 0.2, rel=1e-6)
+    result = build(Buried(), FDM)
+    assert not [d for d in result.diagnostics if d.code in ("thin-wall", "potential-overhang")], \
+        [(d.code, d.message) for d in result.diagnostics]
+
+
+def test_a_blind_trap_deeper_than_its_pocket_only():
+    with pytest.raises(HoleError) as exc:
+        Holes(hole.nut_trap(M3), depth=2.9 * mm)
+    assert "no deeper than hole.nut_trap(M3)'s pocket (2.9mm from the face)" in exc.value.message

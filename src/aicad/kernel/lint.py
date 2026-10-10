@@ -197,6 +197,15 @@ def _is_clip_face(source, face) -> bool:
     return table is not None and any(is_clip(t) for t in table.get(FaceKey(face), ()))
 
 
+def _is_bridge_layer(source, a, b) -> bool:
+    """Whether faces `a` and `b` bound a nut trap's sacrificial bridge (`kernel.holes.is_bridge_layer`, D1): one
+    layer on purpose, drilled out after printing; read from the body's face tags."""
+    from aicad.kernel.holes import is_bridge_layer
+
+    table = getattr(source, "table", None)
+    return table is not None and is_bridge_layer(table.get(FaceKey(a), ()), table.get(FaceKey(b), ()))
+
+
 def _flags_of(source, *faces) -> frozenset:
     """A body lint's `flags` for `faces` (`_face_sources`' `flags`), or
     none when `source` is not one of its closures."""
@@ -316,9 +325,12 @@ def thin_walls(shape, limit: float):
 
 
 def _thin_wall(shape, part: Part, name, source, profile: Profile) -> list[Diagnostic]:
-    """`thin-wall` warnings: every wall `thin_walls` finds under `min_wall`."""
+    """`thin-wall` warnings: every wall `thin_walls` finds under `min_wall`, but a nut trap's sacrificial bridge
+    (D1)."""
     diags = []
     for thickness, face_a, face_b, mid in thin_walls(shape, profile.min_wall.value):
+        if _is_bridge_layer(source, face_a, face_b):
+            continue  # D1: a nut trap's sacrificial bridge is one layer on purpose
         sep = thickness * mm
         diags.append(_diag(
             WARNING, "thin-wall", part,

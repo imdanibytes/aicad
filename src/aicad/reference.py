@@ -59,8 +59,9 @@ METHODS = {
             "drilled against the face's n; one face's holes are measured one at a time as holes[i] "
             "(bbox(flange.bolts[0]), flange.bolts[0].center)"
             "; a HoleSpec in place of the diameter (aicad help holes): the size the part's process builds, its depth "
-            "(an insert's blind, else through), role seat (a counterbore or countersink), a teardrop across a "
-            "horizontal FDM axis (teardrop=False keeps it round), and its own checks"),
+            "(an insert's blind, else through), role seat (a counterbore or countersink), roles pocket and slot (a "
+            "hole.nut_trap's hex and drop-in slot), a teardrop across a horizontal FDM axis (teardrop=False keeps it "
+            "round), and its own checks"),
     Revolve: ("the axis is the line along u or v through the sketch origin shifted by offset; start, end only when "
               "angle < 360deg; the sketch lies on one side of the axis (touching allowed); an edge on the axis makes "
               "no face; turns right-handed about the axis; a full 360deg turn has no start or end: its faces are "

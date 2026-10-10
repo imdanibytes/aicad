@@ -13,8 +13,9 @@ FDM printer's settings, the fit allowances and the materials.
   `gear_backlash`, each gear's tooth thinning at the pitch circle (summed
   per mesh; default 0.1mm, 0.05mm for `cnc`: `gear_backlash_for()`, G1) and
   `hole`, the printed-hole allowance the hole vocabulary adds on FDM (default
-  0.2mm; M6a) and `thread`, a printed thread's clearance per side (default
-  0.2mm; G2a).
+  0.2mm; M6a), `thread`, a printed thread's clearance per side (default
+  0.2mm; G2a) and `nut`, the play a nut trap's pocket (`hole.nut_trap`)
+  adds to the nut's across-flats on every process (default 0.3mm; D1).
 - `[materials.<name>]`: a named material, whose one key is `density`; it
   overrides a built-in material (`aicad.process.MATERIALS`) of that name.
 - `[material]`: the anonymous default material, whose one key is
@@ -93,6 +94,10 @@ class Profile:
     # an internal one out (`aicad.thread`; the G2a research's measured zero-overlap window, BOSL2's practice). Not in
     # `fits`, whose keys are fit() modes.
     thread_clearance: Quantity = 0.2 * mm
+    # `[fits] nut` (D1): the play a nut pocket (`hole.nut_trap`) adds to the ISO 4032 nut's across-flats, in all, on
+    # every process (BOSL2's 2·$slop, NopSCADlib, the research's 0.3 to 0.4mm). Not in `fits`, whose keys are fit()
+    # modes.
+    nut_allowance: Quantity = 0.3 * mm
     density: Quantity = Quantity(1.24, "density")  # g/cm³, `[material] density`; PLA
     process: str = "none"  # `[project] process`, one of `PROCESSES`
     material: str | None = None  # `[project] material`
@@ -117,6 +122,9 @@ class Profile:
         problem = _bad_thread_clearance(get("thread_clearance"))
         if problem is not None:
             raise ProfileError(problem, path="fits.thread")
+        problem = _bad_nut_allowance(get("nut_allowance"))
+        if problem is not None:
+            raise ProfileError(problem, path="fits.nut")
 
     def __getattribute__(self, name):
         # Note which field was read, for the build cache (`recording_reads`).
@@ -177,8 +185,8 @@ def using(profile: Profile):
 _LENGTH_FIELDS = {"nozzle", "layer_height", "min_wall", "max_round_top"}
 _ANGLE_FIELDS = {"max_overhang"}
 _KNOWN_PRINTER_KEYS = {f.name for f in fields(Profile)} - {"fits", "gear_backlash", "hole_allowance",
-                                                            "thread_clearance", "density", "process", "material",
-                                                            "materials"}
+                                                            "thread_clearance", "nut_allowance", "density", "process",
+                                                            "material", "materials"}
 _PROJECT_KEYS = ("process", "material")
 _SECTIONS = ("project", "fdm", "printer", "sls", "cnc", "fits", "materials", "material")
 _MATERIAL_KEYS = ("density",)
@@ -238,6 +246,15 @@ def _bad_thread_clearance(clearance: object) -> str | None:
     if clearance.value >= 0 and math.isfinite(clearance.value):
         return None
     return f"a printed thread's clearance is 0mm or more (0.2mm suits FDM), got {clearance}"
+
+
+def _bad_nut_allowance(allowance: object) -> str | None:
+    """Why `allowance` is not a nut pocket's play (a length of 0mm or more), or None."""
+    if not isinstance(allowance, Quantity) or allowance.dim != "length":
+        return f"expected a length like 0.3mm, got {allowance!r}"
+    if allowance.value >= 0 and math.isfinite(allowance.value):
+        return None
+    return f"a nut pocket's play is 0mm or more (0.3mm suits FDM), got {allowance}"
 
 
 def _unknown_process(kind: object) -> str:
@@ -420,8 +437,15 @@ def load_profile(path: Path | None) -> Profile:
                     raise _bad(filename, "fits.thread", problem)
                 kwargs["thread_clearance"] = clearance
                 continue
+            if key == "nut":
+                allowance = _parse_quantity(raw, "length", filename, "fits.nut")
+                problem = _bad_nut_allowance(allowance)
+                if problem is not None:
+                    raise _bad(filename, "fits.nut", problem)
+                kwargs["nut_allowance"] = allowance
+                continue
             if key not in defaults:
-                keys = ", ".join(sorted([*defaults, "gear_backlash", "hole", "thread"]))
+                keys = ", ".join(sorted([*defaults, "gear_backlash", "hole", "nut", "thread"]))
                 raise _bad(filename, f"fits.{key}", f"unknown key (keys: {keys})")
             fits[key] = _parse_quantity(raw, "length", filename, f"fits.{key}")
         kwargs["fits"] = fits

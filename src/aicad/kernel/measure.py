@@ -89,7 +89,8 @@ from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.history import shapes_of
 from aicad.kernel.faces import (FaceKey, centroid, edges_of, faces_of, is_planar, plane_normal, solids_of,
                                 vertices_of, volume, volume_props)
-from aicad.kernel.lint import OVERHANG_MARGIN, _face_sources, _is_clip_face, _tight_bounds, overhangs, thin_walls
+from aicad.kernel.lint import (OVERHANG_MARGIN, _face_sources, _is_bridge_layer, _is_clip_face, _tight_bounds,
+                               overhangs, thin_walls)
 from aicad.process import print_direction_of
 from aicad.profile import Profile
 from aicad.refs.tags import face_label
@@ -458,8 +459,11 @@ def _min_wall(node: Built, decl: MinWall, profile: Profile, narrow: list | None 
     thinnest: tuple[float, Built, tuple] | None = None
     others = [] if decl.on is not None else [d.on for d in narrow or ()]
     for built, shape in _local_bodies(node):
-        flags = _face_sources(built).flags
+        source = _face_sources(built)
+        flags = source.flags
         for thickness, a, b, mid in thin_walls(shape, math.inf):
+            if _is_bridge_layer(source, a, b):
+                continue  # D1: a nut trap's sacrificial bridge is one layer on purpose
             if decl.on is not None and not _covered(flags, (a, b), decl.on):
                 continue
             if any(_covered(flags, (a, b), on) for on in others):

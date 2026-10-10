@@ -150,14 +150,15 @@ class Holes(Feature):
     depth defaults to the spec's (an insert's: blind, the insert's length + 1mm; else through the material it
     starts in: it stops where it first comes out, so a panel hole in a box's front wall leaves the back wall
     whole), and an explicit `depth` is the whole hole's, seat included. A seated hole adds the role `seat` (a
-    counterbore's floor and wall, a countersink's cone). On FDM, across an axis within 1deg of horizontal, a plain
+    counterbore's floor and wall, a countersink's cone); a nut trap (`hole.nut_trap`, D1) `pocket` (its hex's sides
+    and floor) and, slotted, `slot`. On FDM, across an axis within 1deg of horizontal, a plain
     round bore is a teardrop, and a D turns its flat toward the print direction, its round part rising in a
     teardrop's sides to the flat; `teardrop=False` keeps them round and a D's flat on +v. A diameter hole is
     unchanged: no allowance, no teardrop (`teardrop=` on one is `bad-hole`). A spec-made hole brings its own checks (`aicad help holes`). `r` is a
     diameter hole's radius (mm) and None for a spec: its size depends on the part's process, so the kernel reads
     it resolved (`kernel.holes.cut_radius`)."""
 
-    ROLES = ("wall", "bottom", "start", "seat")
+    ROLES = ("wall", "bottom", "start", "seat", "pocket", "slot")
 
     def __init__(self, diameter: "Quantity | HoleSpec", depth: Quantity | None = None,
                  at: list[Offset] | None = None, *, teardrop: bool | None = None):
@@ -172,6 +173,10 @@ class Holes(Feature):
             seat = diameter.seat_length.value
             if depth is not None:
                 given = positive(depth, "Holes depth", src)
+                pocket = sum(s.length.value for s in diameter.segments[:-1])
+                if diameter.purpose == "nut_trap" and given <= pocket + 1e-9:  # D1: the pocket (and inset) first
+                    raise HoleError(f"Holes depth {depth} is no deeper than {diameter}'s pocket ({pocket:g}mm from the "
+                                    f"face): depth= is the whole hole's, pocket included", source=src)
                 if given <= seat + 1e-9:
                     raise HoleError(f"Holes depth {depth} is no deeper than {diameter}'s seat "
                                     f"({diameter.seat_length}): depth= is the whole hole's, seat included",
@@ -181,7 +186,7 @@ class Holes(Feature):
                 self.depth = None if diameter.depth is None else diameter.depth.value
             # the kernel resolves the spec with these (a tapped hole's thread with [fits] thread too, G2a): the
             # part's cache key holds them
-            note_profile_reads(thread=diameter.purpose == "tapped")
+            note_profile_reads(thread=diameter.purpose == "tapped", nut=diameter.purpose == "nut_trap")
         else:
             self.spec = None
             self.r = positive(diameter, "Holes diameter", src) / 2
@@ -221,9 +226,13 @@ class Holes(Feature):
         return len(self.faces) if self.pattern else None
 
     def role_names(self) -> list[str]:
-        """`ROLES`, `seat` only for a seated spec hole (M6a): a diameter hole's are today's."""
-        seated = self.spec is not None and any(s.role == "seat" for s in self.spec.segments)
-        return [role for role in type(self).ROLES if role != "seat" or seated]
+        """`ROLES`: `seat` only for a seated spec hole (M6a), `pocket` for a nut trap and `slot` for a slotted one
+        (D1): a diameter hole's are today's."""
+        spec = self.spec
+        has = {s.role for s in spec.segments} if spec is not None else set()
+        trap = spec is not None and spec.purpose == "nut_trap"
+        keep = {"seat": "seat" in has, "pocket": trap, "slot": trap and spec.slot is not None}
+        return [role for role in type(self).ROLES if keep.get(role, True)]
 
     declared_roles = role_names  # what `inspect` and an unknown-role message list: no `seat` where there is none
 

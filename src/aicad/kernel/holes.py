@@ -36,14 +36,31 @@ from aicad.thread.spec import ThreadError
 Vec = tuple[float, float, float]
 CLIP = "clip"  # the key of a teardrop's clip face
 CLIP_BRIDGE_MAX = 10.0  # mm: a flat or clip keyed CLIP (a short bridge the lint leaves out) spans at most this
+SLOT_RUN = 1000.0  # mm: a slot runs out of any part aicad builds
+BRIDGE = "bridge"  # the key of a nut trap's sacrificial layer's top face (D1, `is_bridge_layer`)
 STOPS_CODE = "hole-stops-at-wall"  # info: a through spec hole stopped short of more material on its axis
 THROUGH_CODE = "hole-through-everything"  # info: its material not measured, it went through everything
 FLAT_CODE = "hole-flat-turned"  # info: an FDM D's flat turned to the print direction, not the face's +v
 
 
 def is_clip(tag: Tag) -> bool:
-    """Whether `tag` is a teardrop's clip: a spec hole's `wall` keyed `"clip"`."""
-    return tag.role == "wall" and tag.key == CLIP and getattr(tag.feature, "spec", None) is not None
+    """Whether `tag` is a teardrop's clip: a spec hole's `wall` (or a nut trap's `pocket` or `slot`, D1: its hex's
+    flat facing the print direction, its bridged floor, its slot's ceiling) keyed `"clip"`."""
+    return tag.role in ("wall", "pocket", "slot") and tag.key == CLIP and getattr(tag.feature, "spec", None) is not None
+
+
+def is_bridge_layer(tags_a, tags_b) -> bool:
+    """Whether two faces' tags bound a nut trap's sacrificial bridge (D1, `roof="bridge"`): one the layer's top
+    (`pocket` keyed `BRIDGE`), the other a `pocket` (or, merged with it, `slot`) face of the same trap hole. One layer
+    thick on purpose and drilled out after printing, so `thin-wall` and `min_wall()` leave it out."""
+    for a, b in ((tags_a, tags_b), (tags_b, tags_a)):
+        for top in a:
+            if top.role == "pocket" and top.key == BRIDGE and any(
+                    t.role in ("pocket", "slot") and t.feature is top.feature and t.index == top.index
+                    and t.key != BRIDGE
+                    for t in b):
+                return True
+    return False
 
 
 def cut_radius(feature, owner, profile) -> float:
@@ -53,7 +70,8 @@ def cut_radius(feature, owner, profile) -> float:
     if feature.spec is None:
         return feature.r
     resolved = feature.spec.resolve(process_of(owner, profile).value, profile)
-    return max(s.d for s in resolved.segments) / 2
+    # a nut trap's hex: across its corners (D1)
+    return max(s.d / (math.cos(math.pi / 6) if s.shape == "hex" else 1.0) for s in resolved.segments) / 2
 
 
 def spec_holes(target: TaggedShape, frame, feature, profile, notes: list | None = None) -> TaggedShape:
@@ -94,7 +112,10 @@ def spec_holes(target: TaggedShape, frame, feature, profile, notes: list | None 
                     said.setdefault(*note)
             segments = fitted if blind else _fitted(list(resolved.segments), length, feature)
             axes.append((f, i, centre, feature.depth if blind else length, blind))
-            if outline.toward is not None:
+            if feature.spec.purpose == "nut_trap":
+                tool = nut_trap_tool(feature, f, centre, segments, blind, i, resolved, direction,
+                                     profile.layer_height.value)
+            elif outline.toward is not None:
                 tool = _prism_tool(feature, f, centre, segments, blind, i, outline)
             else:
                 tool = _revolved_tool(feature, f, centre, segments, blind, i)
@@ -288,6 +309,11 @@ def _through_length(target: TaggedShape, f: Frame, centre: Vec, segments, everyt
         note = (THROUGH_CODE, f"{feature.spec}: aicad could not measure the material it starts in, so it goes "
                               f"through everything on its axis, as Holes(diameter) does; give depth= to stop it")
     if seat and thick <= seat + 1e-9:
+        if feature.spec.purpose == "nut_trap":  # D1: its pocket (and any inset) where a seat would be
+            raise HoleError(
+                f"the body is {thick:g}mm thick at this hole but {feature.spec}'s pocket reaches {seat:g}mm deep: "
+                f"thicken the body to more than {seat:g}mm, use a smaller screw, or a shallower inset=",
+                path=feature.path, source=feature._source)
         raise HoleError(
             f"the body is {thick:g}mm thick at this hole but {feature.spec}'s seat is {seat:g}mm deep: "
             f"thicken the body to more than {seat:g}mm, use a smaller screw, or a shallower seat "
@@ -478,4 +504,114 @@ def _prism_tool(feature, f: Frame, centre: Vec, segments: list, blind: bool, ind
         else:
             new = Tag(feature, "wall", key=CLIP if tag.key == CLIP else None, index=index)
         faces[key] = frozenset() if new is None else frozenset({new})
+    return TaggedShape(shape, TagTable(faces))
+
+
+def nut_trap_tool(feature, f: Frame, centre: Vec, segments: list, blind: bool, index, resolved, direction,
+                  layer: float) -> TaggedShape:
+    """A nut trap's tool (D1): the bore to a buried pocket (`inset`), the hex pocket, a slot out of the part, and
+    the clearance bore on through, along −n from `centre`. The hex turns a flat toward the print direction across a
+    horizontal FDM axis (that roof keyed `CLIP` up to `CLIP_BRIDGE_MAX`: a short bridge), else two flats run along
+    the slot or the face's u (a slot first: the nut slides in along two flats, the slot its roof). With
+    `roof="bridge"` on an FDM part, a pocket face that prints as a ceiling over the bore gets one `layer` between
+    them: drilled up the print direction, the bore starts a layer above the pocket's floor; a buried pocket drilled
+    down it, the bore to it stops a layer above its top. That ceiling is keyed `CLIP` while the hex spans at most
+    `CLIP_BRIDGE_MAX` across its corners (a short bridge), the layer's top `BRIDGE`, both `pocket`
+    (`is_bridge_layer`: the wall lints leave the layer out)."""
+    spec = feature.spec
+    *head, pocket, bore = segments
+    axis = tuple(-c for c in f.n)
+    inset = head[0].length if head else 0.0
+    toward = _toward(f, direction) if resolved.process == "fdm" else None
+    if spec.slot is not None:  # two flats along the slot, so the nut slides in: the slot is its roof
+        su, sv = {"+u": (1, 0), "-u": (-1, 0), "+v": (0, 1), "-v": (0, -1)}[spec.slot]
+        theta = math.atan2(sv, su) + math.pi / 2
+    elif toward is not None:  # a flat toward the print direction: a short bridge
+        theta = math.atan2(toward[1], toward[0])
+    else:
+        theta = math.pi / 2
+    at = tuple(c + inset * a for c, a in zip(centre, axis))
+    frame = Frame(at, f.u, f.v, f.n)
+    apothem = pocket.d / 2
+    corner = apothem / math.cos(math.pi / 6)
+    points = [(corner * math.cos(theta - math.pi / 6 + k * math.pi / 3), corner * math.sin(theta - math.pi / 6 +
+               k * math.pi / 3)) for k in range(6)]
+    keyed = [(f"p{k}", _line(frame, points[k], points[(k + 1) % 6])) for k in range(6)]
+    # flat k (vertices k to k + 1) faces theta + k·60deg: the one facing the print direction is a short bridge
+    rising = None if toward is None else math.atan2(toward[1], toward[0])
+    roof = next((f"p{k}" for k in range(6) if rising is not None and math.cos(theta + k * math.pi / 3 - rising) > 0.99
+                 and pocket.d <= CLIP_BRIDGE_MAX + 1e-9), None)
+    up = _unit(direction)
+    printed = spec.roof == "bridge" and resolved.process == "fdm"
+    along = _dot(axis, up)
+    # the bridge layer: under the bore's mouth where the pocket's floor is a ceiling (drilled up the print), or, for
+    # a buried pocket drilled down it, over the bore to the pocket where the pocket's top is a ceiling
+    bridged = printed and along > math.cos(math.radians(1.0)) and bore.length > layer + 1e-9
+    roofed = printed and head and along < -math.cos(math.radians(1.0)) and inset > layer + 1e-9
+    short = corner * 2 <= CLIP_BRIDGE_MAX + 1e-9  # the hex bridged across its corners
+    gap = layer if bridged else 0.0
+    shape, roles = _prism(feature, _section(frame, keyed, feature), tuple(-c * pocket.length for c in f.n), None,
+                          "hole")
+    faces = {}
+    for key, tag in roles.items():
+        if tag.role == "start" and not head:
+            faces[key] = frozenset({Tag(feature, "start", index=index)})
+        else:
+            clip = CLIP if (tag.role == "side" and tag.key == roof) or (
+                short and ((tag.role == "end" and bridged) or (tag.role == "start" and roofed))) else None
+            faces[key] = frozenset({Tag(feature, "pocket", key=clip, index=index)})
+    tools = [TaggedShape(shape, TagTable(faces))]
+    if roofed:  # the bore to the pocket stops a layer short of it: its floor is the layer's top
+        tools.append(_bridge_top(_revolved_tool(feature, f, centre, [dataclasses.replace(head[0], length=inset -
+                                                                                         layer)], True, index),
+                                 Tag(feature, "bottom", index=index)))
+    elif head:
+        tools.append(_revolved_tool(feature, f, centre, [dataclasses.replace(head[0], length=inset +
+                                                                             pocket.length / 2)], False, index))
+    if spec.slot is not None:
+        tools.append(_slot_tool(feature, frame, spec.slot, pocket, index,
+                                _unit(direction) if resolved.process == "fdm" else None))
+    start = tuple(c + (inset + pocket.length + gap) * a for c, a in zip(centre, axis))
+    rest = _revolved_tool(feature, f, start, [dataclasses.replace(bore, length=bore.length - gap)], blind, index)
+    if bridged:  # the bore's mouth is the bridge layer's top, not an opening
+        rest = _bridge_top(rest, Tag(feature, "start", index=index))
+    tools.append(rest)
+    return compound([_fuse_tools(group, feature) for group in _overlapping_groups(tools)])
+
+
+def _bridge_top(tool: TaggedShape, tag: Tag) -> TaggedShape:
+    """`tool` with its face tagged `tag` retagged the bridge layer's top: its trap's `pocket` keyed `BRIDGE`."""
+    top = Tag(tag.feature, "pocket", key=BRIDGE, index=tag.index)
+    return TaggedShape(tool.shape, TagTable({k: frozenset(top if t == tag else t for t in tags)
+                                             for k, tags in tool.table.faces.items()}))
+
+
+def _slot_tool(feature, frame: Frame, slot: str, pocket, index, up: Vec | None = None) -> TaggedShape:
+    """A nut trap's drop-in slot: the pocket's across-flats wide, its depth deep, from the pocket's centre out
+    along `slot` far past the part (`SLOT_RUN`); every face tagged `slot`. With `up` (an FDM part's print
+    direction), the face that prints as the slot's ceiling is keyed `CLIP` when the slot spans at most
+    `CLIP_BRIDGE_MAX` under it (a short bridge, as a teardrop's clip)."""
+    su, sv = {"+u": (1, 0), "-u": (-1, 0), "+v": (0, 1), "-v": (0, -1)}[slot]
+    w = pocket.d / 2
+    pu, pv = -sv, su
+    corners = [(pu * w, pv * w), (pu * w + su * SLOT_RUN, pv * w + sv * SLOT_RUN),
+               (-pu * w + su * SLOT_RUN, -pv * w + sv * SLOT_RUN), (-pu * w, -pv * w)]
+    keyed = [(f"s{k}", _line(frame, corners[k], corners[(k + 1) % 4])) for k in range(4)]
+    shape, roles = _prism(feature, _section(frame, keyed, feature), tuple(-c * pocket.length for c in frame.n), None,
+                          "hole")
+    # each tool face's outward normal (the slot's surface faces the other way): a ceiling where it points up
+    plane = {"s0": (pu, pv), "s1": (su, sv), "s2": (-pu, -pv), "s3": (-su, -sv)}
+    span = {"s0": pocket.length, "s2": pocket.length, "start": 2 * w, "end": 2 * w}
+
+    def normal(tag: Tag) -> Vec:
+        if tag.role == "side":
+            a, b = plane[tag.key]
+            return tuple(a * x + b * y for x, y in zip(frame.u, frame.v))
+        return frame.n if tag.role == "start" else tuple(-c for c in frame.n)
+
+    faces = {}
+    for k, tag in roles.items():
+        ceiling = up is not None and _dot(normal(tag), up) > math.cos(math.radians(1.0)) and \
+            span.get(tag.key if tag.role == "side" else tag.role, math.inf) <= CLIP_BRIDGE_MAX + 1e-9
+        faces[k] = frozenset({Tag(feature, "slot", key=CLIP if ceiling else None, index=index)})
     return TaggedShape(shape, TagTable(faces))

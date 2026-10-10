@@ -20,7 +20,7 @@ from aicad.core.graph import EncapsulationError, ModelError
 from aicad.core.units import Bound, mm
 from aicad.core.xyz import PartPoint
 from aicad.hole.checks import (STOCK_MM, bearing_depth, fitting_length, min_engagement, nearest_lengths,
-                               size_name)
+                               nut_geometry, size_name)
 from aicad.kernel.evaluate import Built, drilled_frames
 from aicad.kernel.frames import Frame
 from aicad.kernel.holes import Outline, hole_outline
@@ -462,6 +462,8 @@ def measure_screw_fits(node: Built, decl, profile) -> Outcome:
         return Outcome(FAIL, f"{_count(len(t_holes), 'through hole')} ({through.path}) and "
                              f"{_count(len(i_holes), 'into hole')} ({into.path}): each screw needs one of each",
                        None, None, None)
+    if into.spec.purpose == "nut_trap":
+        return _nut_fits(node, decl, t_holes, i_holes, t_built)
     bear = bearing_depth(through.spec, decl.screw)
     lo_q, why = min_engagement(into.spec)
     lo, hi, length = lo_q.value, into.depth, decl.length.value
@@ -508,6 +510,49 @@ def measure_screw_fits(node: Built, decl, profile) -> Outcome:
         message = (f"{size}x{length:g} engages {engaged:.1f}mm, deeper than {hole_text}: it bottoms out{fits}"
                    f"{worst_pair}")
     return Outcome(FAIL, message, measured, expected, where)
+
+
+def _nut_fits(node: Built, decl, t_holes: list, i_holes: list, t_built: Built) -> Outcome:
+    """`screw_fits` into a nut trap (D1 Decision 16): each pair coaxial and parallel, either way round; the nut
+    pulled toward the head, at the pocket's near end (a trap drilled the screw's way) or its floor (one drilled from
+    the far side); the tip one pitch past the nut's far face and, into a blind trap, not past the bore's end."""
+    through, into, screw = decl.through, decl.into, decl.screw
+    inset, depth, nut_h, pitch = nut_geometry(into.spec)
+    bear, length, size = bearing_depth(through.spec, screw), decl.length.value, size_name(screw)
+    worst = None
+    for (tp, td, ta), (ip, idir, ia) in _paired(t_holes, i_holes):
+        cos = sum(x * y for x, y in zip(td, idir))
+        if abs(cos) < PARALLEL:
+            return Outcome(FAIL, f"{ta.name(through)} and {ia.name(into)} are not parallel: the screw cannot pass "
+                                 "straight from one into the other", None, None, ip)
+        off = _off_axis(tp, td, ip)
+        if off > COAXIAL + 1e-9:
+            return Outcome(FAIL, f"{ta.name(through)} is {off:.2f}mm off-axis from {ia.name(into)} (at most "
+                                 f"{COAXIAL:g}mm); move {t_built.part.path} by {_shown(_move(node, tp, td, ip))} "
+                                 "to line them up", round(off, 6) * mm, Bound("<=", COAXIAL * mm), ip)
+        along = sum((i - t) * d for i, t, d in zip(ip, tp, td))
+        n0 = along + inset if cos > 0 else along - inset - depth
+        if n0 < -1e-6:
+            return Outcome(FAIL, f"the nut's pocket in {ia.name(into)} starts {-n0:.2f}mm before the through hole "
+                                 f"{ta.name(through)}: a screw passes through= first, then the nut", None, None, ip)
+        grip = bear + n0 + nut_h  # from the head's bearing face to the nut's far face, as a screw's length counts
+        past = length - grip
+        room = (along + into.depth - n0 - nut_h) if cos > 0 and into.depth is not None else None
+        margin = min(past - pitch, (room - past) if room is not None else math.inf)
+        if worst is None or margin < worst[0]:
+            worst = (margin, past, grip, room, ip, f"{ta.name(through)} into {ia.name(into)}")
+    margin, past, grip, room, where, pair = worst
+    expected = Bound(">=", pitch * mm)
+    if margin >= -1e-6:
+        return Outcome(PASS, f"{size}x{length:g} reaches {past:.1f}mm past the nut in {into.path} (needs one pitch, "
+                             f"{pitch:g}mm)", round(past, 6) * mm, expected, where)
+    best = fitting_length(screw, grip, pitch, room)
+    fix = f"; {size}x{best:g} reaches {best - grip:.1f}mm past it" if best is not None else ""
+    if past < pitch - 1e-6:
+        return Outcome(FAIL, f"{size}x{length:g} reaches only {past:.1f}mm past the nut in {into.path} (needs one "
+                             f"pitch, {pitch:g}mm){fix}", round(past, 6) * mm, expected, where)
+    return Outcome(FAIL, f"{size}x{length:g} runs {past - room:.1f}mm into the blind trap's floor in {into.path}{fix}",
+                   round(past, 6) * mm, expected, where)
 
 
 def _fitting(screw, size: str, shallowest: tuple, deepest: tuple, lo: float, hi: float | None, hole_text: str,

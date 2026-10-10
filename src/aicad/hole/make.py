@@ -240,6 +240,67 @@ def insert(item: Insert) -> HoleSpec:
     return HoleSpec("insert", item, None, (segment,), checks=checks, sources=sources, call=f"hole.insert({who})")
 
 
+SLOTS = ("+u", "-u", "+v", "-v")
+ROOFS = ("bridge", None)
+NUT_DEPTH = 0.5 * mm  # the pocket over the nut's thickness (NopSCADlib's M3 3mm for a 2.4mm nut)
+ISO_4032 = ("ISO 4032 hex nuts, across flats and height (BOSL2's table, screws.scad): "
+            "https://raw.githubusercontent.com/BelfrySCAD/BOSL2/master/screws.scad")
+NUT_PLAY = ("a nut pocket 0.3 to 0.4mm over the nut's across-flats in all (BOSL2's 2·$slop; the EEVblog thread): "
+            "https://www.eevblog.com/forum/3d-printing/i-am-nuts-a-nutty-question/msg4366915")
+NUT_DEEP = ("a trap the nut's thickness + about 0.5mm deep (NopSCADlib's nut traps): "
+            "https://raw.githubusercontent.com/nophead/NopSCADlib/master/vitamins/nuts.scad")
+SUPPORTED = ("a one-layer sacrificial bridge over the screw hole, drilled out after printing (NopSCADlib's "
+             "nut_trap(supported=true)): https://raw.githubusercontent.com/nophead/NopSCADlib/master/vitamins/nut.scad")
+
+
+def nut_trap(screw: Bolt, depth: Quantity | None = None, slot: str | None = None, roof: str | None = "bridge",
+             inset: Quantity | None = None, fit: str = "normal") -> HoleSpec:
+    """A pocket for the screw's ISO 4032 nut and the screw's clearance bore through (D1 spec §2): the pocket the
+    nut's across-flats + `[fits] nut` (0.3mm), `depth` deep (the nut's thickness + 0.5mm); across a horizontal FDM
+    axis a flat faces the print direction (a short bridge). `slot="+u"|"-u"|"+v"|"-v"` (the drilled face's frame)
+    adds a drop-in slot from the pocket out of the part, for a captive nut, its pocket `inset` below the face (the
+    bore runs to it). `roof="bridge"` leaves one layer over the bore where the pocket's floor prints as a ceiling
+    (the hole drilled along the print direction); `None` leaves it open. `screw_fits(..., into=)` takes it."""
+    source = caller_source()
+    bolt = _bolt(screw, "hole.nut_trap", source)
+    who = _name(bolt)
+    if depth is None:
+        depth = bolt.nut_h + NUT_DEPTH
+    else:
+        depth = require(depth, "length", "hole.nut_trap depth", source)
+        if depth.value < bolt.nut_h.value - 1e-9:
+            raise HoleError(f"hole.nut_trap depth {depth} is shallower than the nut ({who}'s ISO 4032 nut is "
+                            f"{bolt.nut_h} thick): leave depth out for {bolt.nut_h + NUT_DEPTH}", source=source)
+    if slot is not None and slot not in SLOTS:
+        raise HoleError(f"hole.nut_trap slot is '+u', '-u', '+v' or '-v' (the drilled face's frame), got "
+                        f"{value_text(slot)}", source=source)
+    if roof not in ROOFS:
+        raise HoleError(f"hole.nut_trap roof is 'bridge' or None, got {value_text(roof)}", source=source)
+    if slot is not None and inset is None:
+        raise HoleError("a slotted nut trap is a captive nut, buried: give inset=, how far below the face its pocket "
+                        "starts (the bore runs to it)", source=source)
+    if slot is None and inset is not None:
+        raise HoleError("hole.nut_trap inset= is for a slotted trap: an unslotted buried pocket cannot take its nut; "
+                        "give slot=, or drop inset", source=source)
+    bore = clearance(bolt, fit)
+    wall = bore.segments[-1]
+    head = ()
+    if inset is not None:
+        inset = require(inset, "length", "hole.nut_trap inset", source)
+        if not inset.value > 0:
+            raise HoleError(f"hole.nut_trap inset must be positive, got {inset}", source=source)
+        head = (Segment("circle", wall.d, inset, label=f"bore to the pocket ({who})", note=wall.note),)
+    pocket = Segment("hex", bolt.nut_af, depth, role="pocket", allowance="nut",
+                     label=f"pocket ({who}'s ISO 4032 nut, {bolt.nut_af} across flats, {depth} deep)",
+                     note=f"the nut {bolt.nut_af} across flats")
+    sources = (ISO_4032, NUT_PLAY, NUT_DEEP, *bore.sources, *((SUPPORTED,) if roof else ()))
+    call = (f"hole.nut_trap({who}" + (f", depth={_py(depth)}" if depth != bolt.nut_h + NUT_DEPTH else "")
+            + (f", slot={slot!r}" if slot else "") + (", roof=None" if roof is None else "")
+            + (f", inset={_py(inset)}" if inset is not None else "") + (f", fit={fit!r}" if fit != "normal" else "")
+            + ")")
+    return HoleSpec("nut_trap", bolt, bore.fit, (*head, pocket, wall), sources=sources, call=call, slot=slot,
+                    roof=roof, inset=inset)
+
 def bore(shaft, fit: str = "snug") -> HoleSpec:
     """A hole a shaft or bearing fits in (M6a spec §1): a `Shaft` (a D-shaft's flat too), a `Bearing` (its OD) or
     a diameter (`6*mm`), at `fit` `"press"`, `"snug"` or `"slide"`. On FDM the bore is the shaft plus the fit's own

@@ -28,6 +28,14 @@ _LINES = (
     "  hole.panel(part)  a panel-mount part's hole, through its wall (PANEL_M8, a Pepperl+Fuchs M8 sensor "
     "connector's cutout with its anti-rotation flat; PANEL_M12; JACK_712A, a Switchcraft DC barrel jack: aicad "
     "catalog jack)",
+    "  hole.nut_trap(screw, depth=None, slot=None, roof=\"bridge\", inset=None)  a captive nut (D1): hole.nut_trap(M3) "
+    "is a hex pocket 5.5 + [fits] nut 0.3mm across flats (ISO 4032's nut + its play, on every process), the nut's "
+    "thickness + 0.5mm deep (2.9mm), M3's clearance bore through; across a horizontal FDM axis a flat faces the print "
+    "direction (a short bridge); faces pocket (the hex's sides and floor) and slot",
+    "    slot=\"+v\", inset=6*mm: a captive nut, buried 6mm below the face, dropped in through a slot out of the part "
+    "toward +v of the drilled face; roof=\"bridge\" (default) leaves one layer over the bore where the pocket's floor "
+    "prints as a ceiling (the hole drilled along the print direction: drill it out after printing), roof=None leaves "
+    "it open; screw_fits(M3, 10*mm, through=..., into=self.base.trap) checks the screw reaches a pitch past the nut",
     "  a flat (a Shaft's or a PanelPart's) is measured across the flats: from the flat to the far side of the hole, "
     "the D's height (PANEL_M8: 7.1mm, 7.3mm printed)",
     "  spec.explain() says how each number came about, with its sources (process=\"fdm\" unless given): "
@@ -87,12 +95,13 @@ _LINES = (
     "  bad-hole: a seat that does not match the head (M3 is a socket head: M3_FLAT for a countersink); "
     "hole.tapped(..., modelled=False) on FDM (a print cannot take a tap drill: leave modelled out for a printed "
     "thread); a negative "
-    "recess, or one with no seat; a pilot kind or bore fit aicad has none of; a depth= no deeper than the seat",
+    "recess, or one with no seat; a pilot kind or bore fit aicad has none of; a depth= no deeper than the seat; "
+    "a nut trap shallower than its nut, a slot without inset= (or inset= without a slot)",
     "  bad-thread: hole.tapped below M5 on FDM (printed threads below M5 do not hold: hole.insert(M3_HEATSET) or a "
     "pilot); an inch screw modelled (aicad models ISO metric threads); under two pitches of material (aicad help "
     "threads)",
     "  bad-check-args: a screw_fits hole not for the screw's diameter, a seat not for its head, or not a clearance "
-    "(through=) or insert, pilot or tapped (into=) hole",
+    "(through=) or insert, pilot, tapped or nut trap (into=) hole",
     "",
     "A worked case, a kit of parts (examples/enclosure builds a whole enclosure with the same calls: its lid printed "
     "plate down and drilled from its bottom face, its knob printed top down on a blind bore)",

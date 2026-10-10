@@ -284,7 +284,7 @@ def test_unknown_fits_key_is_bad_profile_listing_the_valid_ones(tmp_path):
         _load(tmp_path, '[fits]\nclearence = "0.3mm"\n')
     assert exc.value.code == "bad-profile"
     assert exc.value.path == "fits.clearence"
-    assert exc.value.message == "unknown key (keys: clearance, close, gear_backlash, hole, press, thread)"
+    assert exc.value.message == "unknown key (keys: clearance, close, gear_backlash, hole, nut, press, thread)"
 
 
 @pytest.mark.parametrize(

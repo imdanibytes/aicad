@@ -13,6 +13,14 @@ def auto_checks(part) -> list:
             if isinstance(f, Holes) and f.spec is not None for c in f.spec.checks]
 
 
+def nut_geometry(spec) -> tuple[float, float, float, float]:
+    """A nut trap's `(inset, pocket depth, nut height, pitch)` in mm (D1): where its pocket lies along the hole from
+    its mouth, and the nut it holds (its screw's ISO 4032 nut; a screw with no pitch reaches past by 0)."""
+    pocket = next(s for s in spec.segments if s.shape == "hex")
+    inset = spec.inset.value if spec.inset is not None else 0.0
+    pitch = spec.item.pitch.value if spec.item.pitch is not None else 0.0
+    return inset, pocket.length.value, spec.item.nut_h.value, pitch
+
 # The stock lengths a screw_fits failure suggests: ISO 4762's and ISO 10642's preferred lengths, mm (typical stock).
 STOCK_MM = (4, 5, 6, 8, 10, 12, 16, 20, 25, 30, 35, 40, 45, 50)
 

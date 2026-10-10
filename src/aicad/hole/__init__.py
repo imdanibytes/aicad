@@ -1,14 +1,14 @@
 """The hole vocabulary (M6a): `from aicad import hole`, then `hole.clearance(M3_FLAT, seat="countersink")`,
-`hole.tapped(M5)`, `hole.pilot(M3, kind="forming")`, `hole.insert(M3_HEATSET)`, `hole.bore(D_SHAFT_6)` or
-`hole.panel(PANEL_M8)`: each a `HoleSpec`, which `Holes(spec, at=...).through(face)` cuts at the size the part's
-process builds, with its own checks. `spec.explain()` says how each number came about; `aicad help holes` has the
-rest. Pure Python: never imports OCP or `aicad.kernel`."""
+`hole.tapped(M5)`, `hole.pilot(M3, kind="forming")`, `hole.insert(M3_HEATSET)`, `hole.bore(D_SHAFT_6)`,
+`hole.panel(PANEL_M8)` or `hole.nut_trap(M3)` (D1): each a `HoleSpec`, which `Holes(spec, at=...).through(face)` cuts at
+the size the part's process builds, with its own checks. `spec.explain()` says how each number came about; `aicad help
+holes` has the rest. Pure Python: never imports OCP or `aicad.kernel`."""
 from aicad.hole.help import holes_text
-from aicad.hole.make import (DEFAULT_RECESS, FIT_ALIASES, PILOT_KINDS, bore, clearance, designation, insert, panel,
-                             pilot, tap_drill, tapped)
+from aicad.hole.make import (DEFAULT_RECESS, FIT_ALIASES, PILOT_KINDS, bore, clearance, designation, insert,
+                             nut_trap, panel, pilot, tap_drill, tapped)
 from aicad.hole.spec import (BORE_FITS, CheckSpec, HoleError, HoleSpec, Resolved, ResolvedSegment, Segment,
                              note_profile_reads)
 
 __all__ = ["BORE_FITS", "DEFAULT_RECESS", "FIT_ALIASES", "PILOT_KINDS", "CheckSpec", "HoleError", "HoleSpec",
            "Resolved", "ResolvedSegment", "Segment", "bore", "clearance", "designation", "holes_text", "insert",
-           "note_profile_reads", "panel", "pilot", "tap_drill", "tapped"]
+           "note_profile_reads", "nut_trap", "panel", "pilot", "tap_drill", "tapped"]

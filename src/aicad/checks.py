@@ -331,13 +331,15 @@ class ScrewFits(Declaration):
 def screw_fits(screw, length: Quantity, *, through, into, name: str | None = None) -> ScrewFits:
     """A screw of `length` (a socket head's under its head, ISO 4762; a flat head's overall, ISO 10642) through
     `through`, a `hole.clearance` `Holes` of one direct child, into `into`, a `hole.insert`, `hole.pilot` or
-    `hole.tapped` `Holes` of another (M6a spec §4): each through hole is coaxial with its nearest into hole within
-    0.2mm, in the assembly's pose; the screw engages at least the minimum (an insert's length less 1mm, a pilot's
-    2·d, a tapped hole's 1·d) past the grip, read from the build; and it does not bottom out in a blind hole. A
-    failure names the stock length that fits every pair. Both holes are for the screw's diameter, a tapped `into`
-    hole for its thread (one made from a `ThreadSpec` of another pitch, a left hand or a trapezoidal thread is
+    `hole.tapped` `Holes` of another (M6a spec §4), or a `hole.nut_trap` (D1): each through hole is coaxial with its
+    nearest into hole within 0.2mm, in the assembly's pose; the screw engages at least the minimum (an insert's length
+    less 1mm, a pilot's 2·d, a tapped hole's 1·d) past the grip, read from the build; and it does not bottom out in a
+    blind hole. A failure names the stock length that fits every pair. Both holes are for the screw's diameter, a tapped
+    `into` hole for its thread (one made from a `ThreadSpec` of another pitch, a left hand or a trapezoidal thread is
     refused, G2a), and a seated `through` hole for its head (a socket head stands proud of a countersink): else
-    `bad-check-args`. The holes may be a part pattern instance's (`self.lids[0].screws`)."""
+    `bad-check-args`. The holes may be a part pattern instance's (`self.lids[0].screws`). Into a `hole.nut_trap` (D1):
+    the screw must reach one pitch past the nut's far face and, into a blind trap, not past its bore's end; the trap may
+    be drilled either way round (the nut is pulled toward the head)."""
     from aicad.catalog import Bolt
     from aicad.core.features import Holes
 
@@ -348,10 +350,11 @@ def screw_fits(screw, length: Quantity, *, through, into, name: str | None = Non
     length = require(length, "length", "screw_fits length", source)
     if not length.value > 0:
         raise ModelError(f"screw_fits length must be positive, got {length}", code="bad-check-args", source=source)
-    for what, holes, purposes in (("through", through, ("clearance",)), ("into", into, ("insert", "pilot", "tapped"))):
+    for what, holes, purposes in (("through", through, ("clearance",)),
+                                  ("into", into, ("insert", "pilot", "tapped", "nut_trap"))):
         if not isinstance(holes, Holes) or holes.spec is None or holes.spec.purpose not in purposes:
             raise ModelError(f"screw_fits {what}= takes a Holes made from "
-                             f"{' or '.join('hole.' + p for p in purposes)}, got {value_text(holes)}",
+                             f"{' or '.join('hole.' + p for p in purposes)}, got {_holes_text(holes)}",
                              code="bad-check-args", source=source)
         item = holes.spec.item
         bolt = item.bolt if holes.spec.purpose == "insert" else item
@@ -363,6 +366,25 @@ def screw_fits(screw, length: Quantity, *, through, into, name: str | None = Non
         if what == "into" and holes.spec.purpose == "tapped" and _other_thread(item, screw):
             raise ModelError(_thread_mismatch(screw, item), code="bad-check-args", source=source)
     return ScrewFits(screw, length, through, into, name=name, source=source)
+
+
+def _holes_text(value) -> str:
+    """How a `screw_fits` refusal names what it was given (D1): a `Holes` by its path and how it was made
+    (`case.vents (Holes(3mm), no hole spec)`), a port by its name and what it carries, else `value_text`; never a
+    raw repr."""
+    from aicad.core.features import Holes
+
+    if isinstance(value, Holes):
+        made = str(value.spec) if value.spec is not None else f"Holes({value_text(2 * value.r * mm)}), no hole spec"
+        return f"{value.path} ({made})"
+    if isinstance(value, Port):
+        ref = value.ref
+        if isinstance(ref, Holes) and ref.owner is value.owner:
+            return (f"port {value} (a {value.kind} port on {_holes_text(ref)}; screw_fits takes the Holes itself: "
+                    f"self.{value.owner.name or value.owner.path}.{ref.name})")
+        return (f"port {value} (a {value.kind} port; screw_fits takes the Holes itself, a direct child's feature "
+                f"like self.base.inserts)")
+    return value_text(value)
 
 
 def _other_thread(item, screw) -> bool:

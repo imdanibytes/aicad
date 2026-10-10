@@ -78,6 +78,12 @@ MATERIALS = {
     "stainless_316": 8.00,
     "brass": 8.50,  # typical: free-cutting brass (CW614N, C36000), 8.4 to 8.5
     "fr4": 1.85,  # typical: FR-4 circuit board, 1.8 to 1.9
+    # effective densities of bought-in envelopes (aicad.parts), so a solid body weighs what the part does:
+    # a stepper's 280g over aicad.parts.Nema(17)'s 40mm body (73.9cm³; Leison/Hanpose 17HS4401: its 34 and 48mm
+    # motors read 240 and 334g against 220 and 350g)
+    "stepper_motor": 3.79,
+    # typical: an LM8UU's about 14g and a 608's about 12g over their solid rings (3.03 and 2.31cm³: 14.9 and 11.3g)
+    "rolling_bearing": 4.9,
     "pine": 0.55,
     "oak": 0.75,
     "plywood": 0.60,

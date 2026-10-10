@@ -6,16 +6,13 @@ from aicad.core.features import Cylinder, Holes
 from aicad.core.part import Part
 from aicad.core.units import Length, Quantity, mm
 from aicad.hole import clearance
-from aicad.parts.data import FlangeNutSpec, LeadScrewSpec, flange_nut, lead_screw
-
-
-def _plain(q: Quantity) -> Quantity:
-    return Quantity(q.value, q.dim)
+from aicad.parts.data import FlangeNutSpec, LeadScrewSpec, _plain, flange_nut, lead_screw
 
 
 class LeadScrew(Part):
     """A trapezoidal lead screw (`LeadScrew("Tr8x2", 150*mm)`), modelled as its major diameter, z 0 to `length`;
-    `.lead` and `.thread` (`thread.trapezoidal`'s form) are its thread's. Ports `bottom`, `top`."""
+    `.lead` and `.thread` (`thread.trapezoidal`'s form) are its thread's. Ports `bottom`, `top`, `centre` (a frame
+    on its axis halfway along, n +z)."""
 
     process = "none"
     material = "stainless_316"
@@ -39,15 +36,18 @@ class LeadScrew(Part):
 
     def build(self):
         self.rod = Cylinder(_plain(self.spec.d) / 2, self.length)
+        self.centre_frame = Datum.frame(at=(0 * mm, 0 * mm, self.length / 2), normal="+z")
         self.port("bottom", self.rod.bottom, hardware=self.spec)
         self.port("top", self.rod.top)
+        self.port("centre", self.centre_frame)
 
 
 class FlangeNut(Part):
     """A lead screw's flange nut (`FlangeNut("T8")`, vendor-typical): the flange's body-side face at z = 0, the
     flange below it, the body rising from it, the thread's bore through. Ports `flange` (that face, n +z: put it
     under the carriage, `joint(self.carriage.nut_seat, self.nut.flange)`, so the carriage's weight bears on it) and
-    `screws` (its four holes, drawn as ISO 273's loose M3 for the vendors' 3.5mm)."""
+    `screws` (its four holes, drawn as ISO 273's loose M3, Ø3.6, for the vendors' Ø3.5, so
+    `screw_fits(through=nut.screws)` reads them)."""
 
     process = "none"
     material = "brass"

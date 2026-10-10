@@ -1,17 +1,18 @@
 """Motors and couplers (D1 spec §1): `Nema` and `Coupler`, bought-in parts with sourced dimensions
 (`aicad.parts.data`). Pure Python."""
-from aicad.catalog import M5
+import math
+
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder, Extrude, Holes
 from aicad.core.part import Part
 from aicad.core.sketch import Sketch
-from aicad.core.units import Quantity, mm
-from aicad.hole import clearance, tapped
-from aicad.parts.data import CouplerSpec, NemaSpec, coupler, nema
+from aicad.core.units import mm
+from aicad.hole import tapped
+from aicad.parts.data import CouplerSpec, NemaSpec, _plain, coupler, nema
 
-
-def _plain(q: Quantity) -> Quantity:
-    return Quantity(q.value, q.dim)
+# How far a NEMA 23's body stands back from each flange hole's axis behind the flange: an M5 washer's Ø10 (typical,
+# so a nut and washer fit behind; the drawings read give the flange, not the body's corners)
+NUT_ROOM = 5 * mm
 
 
 class Nema(Part):
@@ -19,10 +20,15 @@ class Nema(Part):
     the flange face's centre, +z out of it: the body behind (−z), the pilot boss and the shaft in front, the D-flat
     the shaft's last `flat_length` facing +y, the connector's keep-out at the rear on −y. Ports: `face` (the flange
     face, n +z: `joint(self.plate.seat, self.motor.face)`), `shaft` (the boss face on the axis, n along the shaft),
-    `shaft_tip`, `screws` (the tapped holes: `screw_fits(M3, 8*mm, through=plate.holes, into=motor.screws)`)."""
+    `shaft_tip`, `screws` (the tapped holes: `screw_fits(M3, 8*mm, through=plate.holes, into=motor.screws)`).
+    NEMA 23 is through-bolted: its `screws` are the drawing's Ø5.0 holes through its `flange_t` flange (typical
+    5mm), and the body behind is relieved at the corners so an M5 nut and washer sit behind each hole.
+
+    Its material is `stepper_motor`, an effective density: the solid body weighs what a motor does (280g for a
+    NEMA 17-40, Leison/Hanpose 17HS4401)."""
 
     process = "none"
-    material = "steel"
+    material = "stepper_motor"
     spec: NemaSpec = nema(17)
 
     def __init__(self, size=None, length=None, **params):
@@ -33,21 +39,28 @@ class Nema(Part):
     def build(self):
         s = self.spec
         f, L = _plain(s.flange), _plain(s.length)
-        self.body = Box(f, f, L).at(0 * mm, 0 * mm, -L)
+        if s.flange_hole is None:  # NEMA 14 and 17: the screws go into the body's tapped holes
+            self.body = Box(f, f, L).at(0 * mm, 0 * mm, -L)
+        else:  # NEMA 23: a flange, and a body behind it with its corners cut back clear of a nut on each hole
+            t = _plain(s.flange_t)
+            self.body = Box(f, f, t).at(0 * mm, 0 * mm, -t)
+            cut = f.value - s.bolts.value + NUT_ROOM.value * math.sqrt(2)  # each corner's chamfer leg
+            h, a = f.value / 2, f.value / 2 - cut
+            corners = [(h, -a), (h, a), (a, h), (-a, h), (-h, a), (-h, -a), (-a, -h), (a, -h)]
+            self.back_frame = Datum.frame(at=(0 * mm, 0 * mm, -t), normal="-z")
+            self.stack = Extrude(Sketch.polygon(points=[(u * mm, v * mm) for u, v in corners]).on(self.back_frame),
+                                 L - t)
         self.pilot = Cylinder(_plain(s.pilot) / 2, _plain(s.pilot_h))
-        # the shaft round its whole length, then the flat cut from the tip: a D extruded on a round end of the same
-        # diameter fails the fuse's guard (OCCT-046)
-        d = _plain(s.shaft)
-        flat_v = _plain(s.flat) - d / 2  # the flat's offset from the axis on +y: `flat` across from the far side
-        self.shaft_body = Extrude(Sketch.circle(d / 2).on(self.pilot.top), _plain(s.shaft_length))
-        self.flat_cut = Extrude(Sketch.rect(d + 2 * mm, d / 2).on(self.shaft_body.end, offset=(0 * mm, flat_v + d / 4)),
-                                _plain(s.flat_length), cut=True)
+        round_part = _plain(s.shaft_length) - _plain(s.flat_length)
+        self.shaft_round = Extrude(Sketch.circle(_plain(s.shaft) / 2).on(self.pilot.top), round_part)
+        self.shaft_flat = Extrude(Sketch.d_shape(_plain(s.shaft), _plain(s.flat)).on(self.shaft_round.end),
+                                  _plain(s.flat_length))
         w, h, proud = (_plain(c) for c in s.connector)
         self.connector = Box(w, proud, h).at(0 * mm, -(f / 2 + proud / 2), -L)
         if s.tapped is not None:
             self.screw_holes = Holes(tapped(s.screw), _plain(s.tapped), at=s.pattern()).through(self.body.top)
-        else:  # NEMA 23: the flange's through holes, 5mm deep (a typical flange)
-            self.screw_holes = Holes(clearance(M5, "close"), 5 * mm, at=s.pattern()).through(self.body.top)
+        else:  # NEMA 23: the drawing's Ø5.0 through the flange (the motor's own hole, not an ISO 273 fit)
+            self.screw_holes = Holes(_plain(s.flange_hole), at=s.pattern()).through(self.body.top)
         self.face_frame = Datum.frame(normal="+z")
         self.shaft_frame = Datum.frame(at=(0 * mm, 0 * mm, _plain(s.pilot_h)), normal="+z")
         self.tip_frame = Datum.frame(at=(0 * mm, 0 * mm, _plain(s.pilot_h) + _plain(s.shaft_length)), normal="+z")

@@ -87,8 +87,16 @@ WIHA_PH1 = Source("Wiha PicoFinish PH1 (261P series, Voltimum's listing)", "shaf
                   note="AutomationDirect's WT26110 sheet confirms 4.0 x 60mm")
 WIHA_PH2 = Source("Wiha SoftFinish PH2", "shaft Ø6, handle Ø36 (search summary); blade 100mm", "typical",
                   url="https://aimsindustrial.com.au/products/wiha-softfinish-phillips-screwdriver")
+FLANGE_23_TYPICAL = Source("a NEMA 23's flange", "5mm thick, its through holes in it", "typical",
+                           note="MOONS' p. 43 drawing read gives no flange thickness; 57mm steppers' flanges are about "
+                                "5mm: check your part")
 HAND_TYPICAL = Source("the hand turning a key or a driver", "a Ø20 x 20mm zone beyond its shaft", "typical",
                       note="the D1 spec's Ø20mm; no source on tool-swing room: the reach check is conservative")
+
+
+def _plain(q: Quantity) -> Quantity:
+    """`q` as a plain `Quantity` (a `Sourced` value's number and dimension): what a part's geometry takes."""
+    return Quantity(q.value, q.dim)
 
 
 def _s(values, source: Source) -> tuple:
@@ -167,9 +175,9 @@ def _refuse(what: str, given, have: str, own: str):
 @dataclass(frozen=True, repr=False)
 class NemaSpec(_BoughtIn):
     """A NEMA hybrid stepper motor: its face (`flange` square at most, the `pilot` boss `pilot_h` proud, four `screw`s
-    on a `bolts` square, `tapped` deep into the motor, or through `flange_hole`s on NEMA 23), its `shaft`
-    (`shaft_length` from the boss face, a D-flat `flat` across over its last `flat_length`), its body `length` (one of
-    `lengths`) and a `connector` keep-out (width, height, proud)."""
+    on a `bolts` square, `tapped` deep into the motor, or through `flange_hole`s in a `flange_t` flange on NEMA 23),
+    its `shaft` (`shaft_length` from the boss face, a D-flat `flat` across over its last `flat_length`), its body
+    `length` (one of `lengths`) and a `connector` keep-out (width, height, proud)."""
 
     kind: ClassVar[str] = "motor"
     aliases: ClassVar[tuple[str, ...]] = ("motor", "stepper", "stepper motor", "nema", "nema motor")
@@ -189,6 +197,7 @@ class NemaSpec(_BoughtIn):
     flange_hole: Quantity | None
     screw: Bolt
     connector: tuple
+    flange_t: Quantity | None = None
     source: str = field(default="", compare=False)
 
     @property
@@ -254,7 +263,8 @@ def _nema(size, length) -> NemaSpec:
         return NemaSpec(17, chosen, lengths, face.flange, face.bolts, face.pilot, face.pilot_h, face.shaft,
                         card.SHAFT_L_17, card.FLAT_L_17, card.FLAT_17, face.tapped, None, M3, CONNECTOR)
     return NemaSpec(23, chosen, lengths, face.flange, face.bolts, face.pilot, face.pilot_h, face.shaft,
-                    card.SHAFT_L_23, card.FLAT_L_23, card.FLAT_23, None, face.flange_hole, M5, CONNECTOR)
+                    card.SHAFT_L_23, card.FLAT_L_23, card.FLAT_23, None, face.flange_hole, M5, CONNECTOR,
+                    sourced(5 * mm, FLANGE_23_TYPICAL))
 
 
 @dataclass(frozen=True, repr=False)

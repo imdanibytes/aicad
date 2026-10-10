@@ -14,6 +14,7 @@ from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
+from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCP.BRepFilletAPI import BRepFilletAPI_MakeChamfer, BRepFilletAPI_MakeFillet
 from OCP.BRepGProp import BRepGProp
@@ -1128,8 +1129,13 @@ def fuse(a: TaggedShape, b: "TaggedShape | list[TaggedShape]", feature: Hashable
             table = table.union(tool.table)
             frames.update(tool.frames)
         table = propagate(table, op, shape, feature)
-        unify = ShapeUpgrade_UnifySameDomain(shape, True, True, True)
-        for edge in _kept_edges(table, shape):  # a split face's pieces never merge back (M2b Task 5)
+        # the merge runs on a copy: it changes the shape it merges in place, so an invalid merge (a D's arc face
+        # and the round shaft's side it continues, one cylinder) left the union it falls back to invalid (OCCT-046)
+        copier = BRepBuilderAPI_Copy(shape, False, False)
+        merging = copier.Shape()
+        merging_table = propagate(table, copier, merging, feature)
+        unify = ShapeUpgrade_UnifySameDomain(merging, True, True, True)
+        for edge in _kept_edges(merging_table, merging):  # a split face's pieces never merge back (M2b Task 5)
             unify.KeepShape(edge)
         try:
             unified = _shape_or_raise(unify, feature, "coplanar-face merge failed", check=False)
@@ -1163,7 +1169,7 @@ def fuse(a: TaggedShape, b: "TaggedShape | list[TaggedShape]", feature: Hashable
             _require_each_effect(TaggedShape(shape, table), a.shape, tools, feature, "fuse")
         if not merged:
             return TaggedShape(shape, table, frames)
-        return TaggedShape(unified, propagate(table, unify.History(), unified, feature), frames)
+        return TaggedShape(unified, propagate(merging_table, unify.History(), unified, feature), frames)
 
 
 # The roles of a split's pieces (`DERIVED_ROLES["split"]`): the faces on

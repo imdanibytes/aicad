@@ -1,25 +1,23 @@
 """Ball bearings and housed bearings (D1 spec §1): `BallBearing` (NSK's miniature bearings, open or flanged) and
 `PillowBlock` (vendor-typical KFL08 and KP08). Pure Python."""
-from aicad.catalog import M5
+from aicad.catalog import M4
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder, Holes
 from aicad.core.part import Part
-from aicad.core.units import Quantity, mm
+from aicad.core.units import mm
 from aicad.core.xyz import xyz
-from aicad.parts.data import BallBearingSpec, PillowBlockSpec, ball_bearing, pillow_block
-
-
-def _plain(q: Quantity) -> Quantity:
-    return Quantity(q.value, q.dim)
+from aicad.parts.data import BallBearingSpec, PillowBlockSpec, _plain, ball_bearing, pillow_block
 
 
 class BallBearing(Part):
     """A deep-groove ball bearing (`BallBearing("608")`, `BallBearing("F688")`), its axis along z, z 0 to its width
     (a flanged one's flange at the bottom, z 0 to flange_w), its bore through. Ports `bottom` (n −z, the flange's
-    underside on a flanged one: `hardware` the spec), `top` (n +z)."""
+    underside on a flanged one: `hardware` the spec), `top` (n +z), `centre` (a frame on its axis halfway through its
+    width, n +z: where a shaft's place along it is read). Its material is `rolling_bearing`, an effective density:
+    the solid rings weigh what the bearing does (about 12g for a 608, typical)."""
 
     process = "none"
-    material = "steel"
+    material = "rolling_bearing"
     spec: BallBearingSpec = ball_bearing("608")
 
     def __init__(self, name=None, **params):
@@ -33,8 +31,10 @@ class BallBearing(Part):
         if s.flange_d is not None:
             self.flange = Cylinder(_plain(s.flange_d) / 2, _plain(s.flange_w))
         self.bore = Holes(_plain(s.bore)).through(self.body.top)
+        self.centre_frame = Datum.frame(at=(0 * mm, 0 * mm, _plain(s.width) / 2), normal="+z")
         self.port("bottom", self.flange.bottom if s.flange_d is not None else self.body.bottom, hardware=s)
         self.port("top", self.body.top)
+        self.port("centre", self.centre_frame)
 
 
 class PillowBlock(Part):
@@ -42,7 +42,8 @@ class PillowBlock(Part):
     (y) plate `height` thick, its bore along +z through, two holes ±hole_pitch/2 on x; `axis` a frame on the bore's
     axis at the base, n +z. A pillow block (KP): `length` (x) x `width` (y, along the shaft) x `height`, its bore along
     +y at z = axis_h, two holes ±hole_pitch/2 on x through its foot; `axis` a frame on the axis at its front face,
-    n +y. Ports `base` (n −z), `axis`, `screws` (the two holes: M5)."""
+    n +y. Ports `base` (n −z), `axis`, `screws` (the two holes, M4: the vendors' Ø4.8 to 5 holes are ISO 273's
+    loose M4, 4.8, and pass no M5; the vendors' listings name no screw)."""
 
     process = "none"
     material = "steel"
@@ -69,4 +70,4 @@ class PillowBlock(Part):
             self.axis_frame = Datum.frame(normal="+z")
         self.port("base", self.body.bottom, hardware=s)
         self.port("axis", self.axis_frame)
-        self.port("screws", self.holes, hardware=M5)
+        self.port("screws", self.holes, hardware=M4)

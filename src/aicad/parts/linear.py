@@ -1,22 +1,19 @@
 """Rods, linear bearings, their supports and housings, miniature rails and their carriages (D1 spec §1). Pure."""
-from aicad.catalog import M5
+from aicad.catalog import M3, M5
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder, Extrude, Holes
 from aicad.core.part import Part
 from aicad.core.sketch import Sketch
-from aicad.core.units import Length, Quantity, mm
+from aicad.core.units import Length, mm
 from aicad.core.xyz import xyz
 from aicad.hole import clearance, tapped
 from aicad.parts.data import (BearingBlockSpec, CarriageSpec, LinearBearingSpec, RailSpec, RodSpec, ShaftSupportSpec,
-                              bearing_block, carriage, linear_bearing, rail, rod, shaft_support)
-
-
-def _plain(q: Quantity) -> Quantity:
-    return Quantity(q.value, q.dim)
+                              _plain, bearing_block, carriage, linear_bearing, rail, rod, shaft_support)
 
 
 class Rod(Part):
-    """A hardened guide rod (`Rod(8*mm, length=173*mm)`), z 0 to `length`. Ports `bottom`, `top`."""
+    """A hardened guide rod (`Rod(8*mm, length=173*mm)`), z 0 to `length`. Ports `bottom`, `top`, `centre` (a frame on
+    its axis halfway along, n +z: a bearing's place partway along it)."""
 
     process = "none"
     material = "steel"
@@ -32,16 +29,20 @@ class Rod(Part):
 
     def build(self):
         self.body = Cylinder(_plain(self.spec.d) / 2, self.length)
+        self.centre_frame = Datum.frame(at=(0 * mm, 0 * mm, self.length / 2), normal="+z")
         self.port("bottom", self.body.bottom, hardware=self.spec)
         self.port("top", self.body.top)
+        self.port("centre", self.centre_frame)
 
 
 class LinearBearing(Part):
     """A linear bushing (`LinearBearing("LM8UU")`), z 0 to its length, its rod's bore through (the rod touches it).
-    Ports `bottom`, `top`, `groove_a`, `groove_b` (frames at its grooves' centres, n +z: a clip's place)."""
+    Ports `bottom`, `top`, `groove_a`, `groove_b` (frames at its grooves' centres, n +z: a clip's place). Its
+    material is `rolling_bearing`, an effective density: the solid ring weighs what the bushing does (about 14g for
+    an LM8UU, typical)."""
 
     process = "none"
-    material = "steel"
+    material = "rolling_bearing"
     spec: LinearBearingSpec = linear_bearing("LM8UU")
 
     def __init__(self, name=None, **params):
@@ -93,7 +94,8 @@ class BearingBlock(Part):
     """A linear bearing's housing (`BearingBlock("SC8UU")`): its base on z = 0 (`width` along x, `length` along y),
     the rod's bore along +y at z = axis_h. Ports `base` (n −z), `top` (n +z), `axis` (a frame on the axis at its
     front face, n +y), `screws` (the four taps in its top: `screw_fits(M4, 8*mm, through=plate.holes,
-    into=block.screws)`)."""
+    into=block.screws)`), `through` (the same four as MYT's `hole_d` holes through the block, Ø3.4: an M3 from below,
+    hardware M3)."""
 
     process = "none"
     material = "aluminium_6061"
@@ -111,18 +113,23 @@ class BearingBlock(Part):
         u, v = _plain(s.pitch_across) / 2, _plain(s.pitch_along) / 2
         self.taps = Holes(tapped(s.tap), _plain(s.tap_depth),
                           at=[xyz(x=x, y=y) for x, y in ((-u, -v), (u, -v), (u, v), (-u, v))]).through(self.body.top)
+        # the taps' drill goes on through the block (MYT's through holes), so an M3 bolts it down from below
+        self.through_holes = Holes(_plain(s.hole_d),
+                                   at=[xyz(x=x, y=y) for x, y in ((-u, -v), (u, -v), (u, v), (-u, v))]).through(
+            self.body.bottom)
         self.axis_frame = Datum.frame(at=(0 * mm, -_plain(s.length) / 2, _plain(s.axis_h)), normal="+y")
         self.port("base", self.body.bottom, hardware=s)
         self.port("top", self.body.top)
         self.port("axis", self.axis_frame)
         self.port("screws", self.taps, hardware=s.tap)
+        self.port("through", self.through_holes, hardware=M3)
 
 
 class Rail(Part):
     """A miniature linear rail (`Rail("MGN12", length=200*mm)`): along +x from x = 0 to `length`, centred on y = 0,
     its base on z = 0. Ports `base` (n −z), `top` (n +z: a carriage's seat), `screws` (its counterbored holes, at
-    `pitch` and centred: `spec.holes(length)`; drawn as the screw's loose clearance and a counterbore the rail's
-    depth)."""
+    `pitch` and centred: `spec.holes(length)`; drawn as ISO 273's loose M3, Ø3.6, for HIWIN's Ø3.5, so
+    `screw_fits(through=rail.screws)` reads them, under HIWIN's Ø6.0 x 4.5 counterbore)."""
 
     process = "none"
     material = "steel"
@@ -152,7 +159,9 @@ class Rail(Part):
 class Carriage(Part):
     """A miniature rail's block (`Carriage("MGN12C")`), in its rail's frame: z = 0 the rail's base, the block centred
     on x = 0, y = 0, its underside `clearance` over the base, a channel the rail's width and height cut from it (the
-    rail touches it), its top at `height`. Ports `top` (n +z), `screws` (the four taps in its top)."""
+    rail touches it), its top at `height`. Ports `rail` (a frame on the channel's ceiling, where the rail's top meets
+    it, n −z: `joint(self.rail.top, self.block.rail)` seats it on the rail's middle, along it), `top` (n +z),
+    `screws` (the four taps in its top)."""
 
     process = "none"
     material = "steel"
@@ -172,5 +181,7 @@ class Carriage(Part):
         u, v = _plain(s.pitch_along) / 2, _plain(s.pitch_across) / 2
         self.taps = Holes(tapped(s.tap), _plain(s.tap_depth),
                           at=[xyz(x=x, y=y) for x, y in ((-u, -v), (u, -v), (u, v), (-u, v))]).through(self.body.top)
+        self.rail_frame = Datum.frame(at=(0 * mm, 0 * mm, _plain(r.height)), normal="-z")
+        self.port("rail", self.rail_frame)
         self.port("top", self.body.top, hardware=s)
         self.port("screws", self.taps, hardware=s.tap)

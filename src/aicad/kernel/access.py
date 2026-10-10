@@ -1,4 +1,4 @@
-"""`reach` measured (D1 spec §3): each screw's tool envelope (`aicad.reach.envelope`), cylinders along its axis
+"""`reach` measured (D1 spec §3): each screw's tool envelope (`aicad.access.envelope`), cylinders along its axis
 outward from the head's top, cut (`BRepAlgoAPI_Common`) against every other direct child of the checking assembly
 but `Tool`s, boxes first. A part `at=` moves is tested where it went (the envelope moved back into its frame, so
 its faces keep their names). A blocked screw's fix is searched: a ball-end key's tilts, the key's short arm, a
@@ -20,7 +20,7 @@ from aicad.kernel.evaluate import port_frame
 from aicad.kernel.faces import extent_along, volume_props
 from aicad.kernel.hole_checks import _holder, _world, hole_axes
 from aicad.kernel.measure import _bounding, _faces_text, _local_text, _result, _step_moves
-from aicad.reach import TILT_STEPS, KeyTool, Piece, envelope, head_top, tool_for, tool_text
+from aicad.access import TILT_STEPS, KeyTool, Piece, envelope, head_top, tool_for, tool_text
 
 BLOCK = 1e-3  # mm³: an overlap above this blocks a tool (a boolean's noise is far below)
 LONGEST = 150.0  # mm: a longer key is offered up to this room

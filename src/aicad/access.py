@@ -2,7 +2,7 @@
 be driven once the parts are together. Each screw's tool envelope runs along its axis outward from the head's top:
 a hex key's shaft Ø(across corners + 1mm) for `room` (default the key's long arm, DIN 911's l1: the long arm in the
 socket, conservatively), then a Ø20 x 20mm hand zone; a screwdriver's shaft for its blade, then its handle; a thumb
-screw's Ø(knob + 20mm) finger zone. The kernel cuts each against every other part (`kernel.reach`). The keys are
+screw's Ø(knob + 20mm) finger zone. The kernel cuts each against every other part (`kernel.access`). The keys are
 DIN 911's (Böllhoff); the screwdrivers, the hand and the fingers are typical, so the check is conservative: a false
 "blocked" costs a redesign, a false "reachable" a stripped build. `ball_key(angle=25*deg)` lets the key tilt that
 far (a ball-end key, Wera's 25deg).

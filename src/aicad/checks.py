@@ -17,7 +17,7 @@ Kits add their own declarations, made by their helpers and not exported from
 `aicad`: `PartDistance` (`mech.meshes`) and `RigidSweep` (`mech.turns`), with
 `check_part()` to validate a check's parts and `short_name()` to name it.
 `HoleCheck` (M6a) is added for each check a spec-made `Holes` brings.
-`Reach` (D1) is `reach(...)`'s, made by `aicad.reach` and exported from `aicad`; `Shift` and `Moved` (D1) are a
+`Reach` (D1) is `reach(...)`'s, made by `aicad.access` and exported from `aicad`; `Shift` and `Moved` (D1) are a
 straight-line motion and a set of parts at another position (`reach(..., at=)`, `mech.Slide`).
 `ThreadsMate` (G2a) is `threads_mate(screw.thread, nut.tapped)`'s, made by `aicad.thread.mate` and exported from
 `aicad` and `aicad.thread`.
@@ -349,10 +349,10 @@ class ScrewFits(Declaration):
 
 @dataclass(frozen=True, eq=False)
 class Reach(Declaration):
-    """`reach(...)`'s declaration (D1 spec §3, `aicad.reach`): `targets` the holes (a `hole.clearance` Holes of a
+    """`reach(...)`'s declaration (D1 spec §3, `aicad.access`): `targets` the holes (a `hole.clearance` Holes of a
     direct child) and ports (a direct child's frame port carrying a screw as its hardware) whose screws are driven;
     `tool` (None: by each screw); `room` (mm, or None: the tool's own); `at` a `Moved`, or None as placed. Measured
-    on the placed assembly (`kernel.reach`)."""
+    on the placed assembly (`kernel.access`)."""
 
     targets: tuple = ()
     tool: object = None

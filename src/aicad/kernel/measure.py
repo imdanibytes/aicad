@@ -265,7 +265,7 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             o = _mate(node, decl, mates)
             return _result(node, decl, o.status, o.message, o.measured, o.expected, code=o.code, location=o.location)
         if isinstance(decl, Reach):
-            from aicad.kernel.reach import measure_reach
+            from aicad.kernel.access import measure_reach
 
             return measure_reach(node, decl, profile)
         if isinstance(decl, RigidSweep):

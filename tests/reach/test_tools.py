@@ -4,7 +4,7 @@ import pytest
 
 from aicad import M3, M3_HEATSET, M4, UNC6_32, WOOD_8, Box, Holes, Part, deg, hole, mm, reach
 from aicad.core.graph import ModelError
-from aicad.reach import (FingerTool, KeyTool, Piece, ball_key, envelope, hex_key, screwdriver, thumb_screw, tool_for,
+from aicad.access import (FingerTool, KeyTool, Piece, ball_key, envelope, hex_key, screwdriver, thumb_screw, tool_for,
                          tool_text)
 
 
@@ -45,3 +45,19 @@ def test_the_refusals_are_bad_check_args(call, words):
     with pytest.raises(ModelError) as exc:
         call()
     assert exc.value.code == "bad-check-args" and words in exc.value.message, exc.value.message
+
+
+def test_reach_is_the_function_whatever_the_import_order():
+    """The pure module is `aicad.access`, so no submodule shadows `aicad.reach`: `ball_key` imported first (which
+    loads the module), then `reach`, in a fresh interpreter, and `reach` called."""
+    import subprocess
+    import sys
+
+    code = ("import aicad.kernel.access\n"
+            "from aicad import ball_key\n"
+            "from aicad import M3, Holes, hole, hex_key, reach, screwdriver, thumb_screw\n"
+            "assert all(callable(f) and f.__module__ == 'aicad.access' for f in (reach, ball_key, hex_key, "
+            "screwdriver, thumb_screw))\n"
+            "print(type(reach(Holes(hole.clearance(M3)), tool=ball_key())).__name__)\n")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0 and out.stdout.strip() == "Reach", out.stderr

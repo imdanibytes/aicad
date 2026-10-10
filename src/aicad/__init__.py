@@ -3,9 +3,7 @@
 Names are imported lazily (PEP 562), so `import aicad` and the pure layers
 (`import aicad.core.part`) never load the kernel or OpenCascade; the first
 use of `aicad.build`, `aicad.evaluate` or `aicad.Built` does."""
-import sys
 from importlib import import_module
-from types import ModuleType
 
 # name -> module it comes from
 _LAZY = {
@@ -31,7 +29,7 @@ _LAZY = {
     **dict.fromkeys(("Sketch",), "aicad.core.sketch"),
     **dict.fromkeys(("Thread",), "aicad.thread.feature"),
     **dict.fromkeys(("threads_mate",), "aicad.thread.mate"),
-    **dict.fromkeys(("reach", "ball_key", "hex_key", "screwdriver", "thumb_screw"), "aicad.reach"),
+    **dict.fromkeys(("reach", "ball_key", "hex_key", "screwdriver", "thumb_screw"), "aicad.access"),
     **dict.fromkeys(("Stack",), "aicad.core.stack"),
     **dict.fromkeys(("xyz",), "aicad.core.xyz"),
     **dict.fromkeys(("Pose", "grid", "polar"), "aicad.core.pattern"),
@@ -64,21 +62,6 @@ def __getattr__(name: str):
     value = getattr(import_module(module), name)
     globals()[name] = value  # later lookups skip this hook
     return value
-
-
-class _Package(ModuleType):
-    """`aicad` itself. Importing a submodule sets the package's attribute of that name to it, after the module
-    runs, so `import aicad.reach` (the kernel does) would hide the `reach()` it exports and `from aicad import reach`
-    would answer the module. An exported name keeps its own value: the submodule's attribute of that name."""
-
-    def __setattr__(self, name: str, value) -> None:
-        if (_LAZY.get(name) == f"aicad.{name}" and getattr(value, "__name__", None) == f"aicad.{name}"
-                and hasattr(value, name)):
-            value = getattr(value, name)
-        super().__setattr__(name, value)
-
-
-sys.modules[__name__].__class__ = _Package
 
 
 def __dir__() -> list[str]:

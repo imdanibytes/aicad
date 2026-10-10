@@ -507,3 +507,23 @@ class Rack(Assembly):
                 return (f"Rack(..., segments={n}) prints it in {n} pieces (at most {longest:.5g}mm) cut at tooth "
                         f"spaces, their teeth in phase")
             n += 1
+
+    @classmethod
+    def for_stroke(cls, spec, stroke, pinion, margin=None) -> Quantity:
+        """The rack length that keeps `pinion` (a `GearSpec`) engaged over `stroke` (D1, a G2a carry-over): the
+        stroke + the pinion's tip diameter + 2·`margin` (default one transverse pitch), rounded up to whole pitches,
+        so the pinion's tip circle stays over teeth at both ends. `spec` a `RackSpec` or the pinion's spec."""
+        source = caller_source()
+        rack = RackSpec.of(spec) if isinstance(spec, GearSpec) else spec
+        if not isinstance(rack, RackSpec) or not isinstance(pinion, GearSpec):
+            raise GearError(f"Rack.for_stroke takes a RackSpec (or a pinion's GearSpec) and the pinion's GearSpec, got "
+                            f"{value_text(spec)}, {value_text(pinion)}", source=source)
+        s = require(stroke, "length", "Rack.for_stroke stroke", source).value
+        if not s > 0:
+            raise GearError(f"Rack.for_stroke stroke must be more than 0mm, got {stroke}", source=source)
+        p = rack.transverse_pitch.value
+        m = p if margin is None else require(margin, "length", "Rack.for_stroke margin", source).value
+        if m < 0:
+            raise GearError(f"Rack.for_stroke margin is 0mm or more (the pinion's tip past the stroke's ends), got "
+                            f"{margin}", source=source)
+        return math.ceil((s + pinion.tip_d.value + 2 * m) / p - 1e-9) * p * mm

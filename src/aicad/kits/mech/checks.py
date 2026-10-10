@@ -39,16 +39,24 @@ rack's end, a wheel placed off its worm. `over` may be negative (the other
 way), and a given `over` is sampled at both ends (steps + 1 samples: a
 stroke's far end is where a rack runs out); a train sweeps each link's two
 members, `also=[(x, y)]` more pairs, and moves the parts it carries
-(`Train(..., carried=[(self.carriage, self.rack)])`) with their members."""
+(`Train(..., carried=[(self.carriage, self.rack)])`) with their members.
+
+A stroke (D1 spec §4): `turns(self, slide)` sweeps a `mech.Slide`'s part and
+carried parts over its range, and `turns(self, train, over=60*mm)` a train
+with a lead screw over its nut's stroke, each moving part against every
+still child but the rides (rods, the screw), at 10 steps, both ends sampled;
+between samples the kernel bisects until the parts are proved apart, so a
+collision anywhere along the stroke fails, naming the position."""
 import math
 
-from aicad.checks import PartDistance, RigidSweep, Spin, check_part, short_name
+from aicad.checks import PartDistance, RigidSweep, Shift, Spin, check_part, short_name
 from aicad.core.graph import ModelError
 from aicad.core.part import Part, PartPattern
-from aicad.core.units import Quantity, deg, mm, value_text
+from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.mesh import Mesh, planar_motion
 from aicad.kits.mech.planetary import Planetary
+from aicad.kits.mech.slide import Slide
 from aicad.kits.mech.spec import GearError
 from aicad.kits.mech.train import Train, order_fault, pair_relation
 from aicad.kits.mech.worm import WormPair
@@ -83,6 +91,10 @@ TRAIN_APART = ("out of mesh: a link's members have parted (placed apart, or a ra
                "(over=)")
 RACK_NORMAL = (0.0, 1.0, 0.0)  # a rack's pitch-line normal in its own frame: its slack's direction
 ENGAGED_PER_MODULE = 0.25  # the tip clearance c = 0.25·m: how much farther than its flank gap a pair in mesh may be
+GEAR_STEPS = 5  # a gear pair's, a train's and a planetary's samples (G1, G2a)
+STROKE_STEPS = 10  # a stroke's samples (both ends: 11); the kernel bisects between them (D1 Decision 27)
+STROKE_FIX = ("the stroke runs into it: shorten the stroke (Slide range=, turns over=), move the part, or leave it out "
+              "of the carriage's way")
 
 
 def _bad(message: str, source: str | None) -> ModelError:
@@ -203,9 +215,84 @@ def _signed(value: float, fmt: str = "g") -> str:
     return format(value + 0.0, "+" + fmt)  # + 0.0: no "-0"
 
 
-def _spin(kind: str, amount: Quantity) -> Spin:
-    """A member's motion as a `Spin`: a turn (deg) about its own z, or a travel (mm) along its own x."""
-    return Spin(turn=amount.value) if kind == "turn" else Spin(shift=(amount.value, 0.0, 0.0))
+def _spin(kind: str, amount: Quantity, carrier=None, along=None):
+    """A member's motion: a turn (deg) about its own z; a rack's travel (mm) along its own x; a lead screw's nut's
+    lift (mm) along its screw's own z (`carrier`), or along `along` (a Slide's direction, a `Shift`)."""
+    if kind == "turn":
+        return Spin(turn=amount.value)
+    if kind == "travel":
+        return Spin(shift=(amount.value, 0.0, 0.0))
+    if along is not None:
+        return Shift(tuple(amount.value * c for c in along))
+    return Spin(shift=(0.0, 0.0, amount.value), carrier=carrier)
+
+
+def _follow(motion, member):
+    """A carried part's motion: its member's. A `Shift` is the same in every frame; a `Spin` is in the member's
+    frame (`carrier`), or in the frame the member's own motion uses (a lead screw nut's: its screw's)."""
+    if isinstance(motion, Shift):
+        return motion
+    return Spin(motion.turn, motion.shift, carrier=motion.carrier if motion.carrier is not None else member)
+
+
+def _still(assembly, moving, rides) -> tuple:
+    """The direct children of `assembly` that do not move, are no `Tool` and are not ridden on (D1 Decision 26)."""
+    skip = {id(p) for p in (*moving, *rides)}
+    return tuple(c for c in assembly.children.values() if id(c) not in skip and c.kind != "tool")
+
+
+def _stroke(assembly, translating, rest, at, n: int, span: float, extra, rides, name, source, *, slack=0 * mm,
+            along=(), engaged=()) -> RigidSweep:
+    """A continuous straight-line sweep (D1): `at(t)` gives `(label, motions)` for t in [0, 1]; `translating` every
+    unit that moves in a straight line (swept against every still child), `rest` other pairs (a gear link's, listed
+    first: `slack`, `along` and `engaged` are theirs, as a train's), `span` the most any unit moves (mm, the
+    bisection's bound)."""
+    ts = tuple(k / n for k in range(n + 1))
+    still = _still(assembly, translating + tuple(m for pair in rest for m in pair), rides)
+    pairs = tuple(rest) + tuple((m, s) for m in translating for s in still) + tuple(extra)
+    if not pairs:
+        raise _bad("turns: nothing still to sweep the moving parts against (every other child rides or moves)",
+                   source)
+    return RigidSweep(steps=tuple(at(t) for t in ts), pairs=pairs, between=at, ts=ts, stroke=span, slack=slack,
+                      slack_along=tuple(along), engaged=tuple(engaged), fix=STROKE_FIX,
+                      apart_code="gear-mesh-gap" if any(e is not None for e in engaged) else "",
+                      apart_fix=TRAIN_APART, source=source, name=name)
+
+
+def _children(assembly, parts, what: str, source) -> None:
+    """Refuse a moving part that is not a direct child of `assembly` (`check_part`, then its owner)."""
+    if not isinstance(assembly, Part):
+        raise _bad(f"turns assembly: expected the assembly whose checks() this is (self), got "
+                   f"{value_text(assembly)}", source)
+    for m in parts:
+        check_part(m, f"turns {what}", source)
+        if m.owner is not assembly:
+            raise _bad(f"turns {what}: {m.path} is not a direct child of {assembly.path}: a {what}'s moving parts "
+                       f"are the assembly's own children", source)
+
+
+def _slide_turns(assembly, slide, steps, over, also, name, source) -> RigidSweep:
+    """`turns(self, slide)`: its part and carried parts along `slide.vector`, from the range's low end to its high
+    (or from where it is built, `over` further), against every still child but its rides."""
+    _children(assembly, slide.moving, "slide", source)
+    if over is None:
+        p0, p1 = slide.lo, slide.hi
+    else:
+        p0 = slide.at
+        p1 = p0 + require(over, "length", "turns over", source).value
+        if not (math.isfinite(p1) and p1 != p0):
+            raise _bad(f"turns over: a slide's stroke is a length other than 0 (negative: the other way), got "
+                       f"{value_text(over)}", source)
+    n = STROKE_STEPS if steps is None else _steps(steps, source)
+
+    def at(t: float):
+        p = p0 + t * (p1 - p0)
+        move = slide.shift(p)
+        return slide.label(round(p, 6)), tuple((m, move) for m in slide.moving)
+
+    extra = _also(also, assembly, source, set(slide.moving))
+    return _stroke(assembly, slide.moving, (), at, n, abs(p1 - p0), extra, slide.rides,
+                   name if name is not None else f"turns({short_name(slide.part)})", source)
 
 
 def _label(lead, d: float, moves) -> str:
@@ -249,6 +336,10 @@ def _pair_turns(a, b, mesh, steps, over, name, source) -> RigidSweep:
     if a is b:
         raise _bad(f"turns: a and b are both {a.path}; give the two members that mesh", source)
     kind, factor, period, module = pair_relation(mesh, source)
+    if kind == "lift":
+        raise _bad(f"turns of a lead screw: its nut's stroke is a train's, mech.turns(self, mech.Train([(lead, "
+                   f"self.{short_name(a)}, self.{short_name(b)})], carried=[(self.carriage, self.{short_name(b)})]), "
+                   f"over=60*mm)", source)
     _order("turns", mesh, a, b, source)
     steps, span = _steps(steps, source), _span(over, period, source)
     run = []
@@ -296,7 +387,11 @@ def _train_turns(assembly, train, steps, over, also, name, source) -> RigidSweep
                        f"carried parts are the assembly's own children", source)
     moving = set(train.members) | {part for part, _ in train.carried}
     extra = _also(also, assembly, source, moving)
-    steps, span = _steps(steps, source), _span(over, train.period.value, source)
+    label_name = name if name is not None else f"turns({', '.join(short_name(m) for m in train.members)})"
+    lifts = [link.b for link in train.links if train.kind(link.b) == "lift"]
+    if lifts:
+        return _lift_turns(assembly, train, lifts, steps, over, extra, label_name, source)
+    steps, span = _steps(GEAR_STEPS if steps is None else steps, source), _span(over, train.period.value, source)
     run = []
     for d in _samples(steps, span, over is not None):
         moves = tuple((m, train.kind(m), _spin(train.kind(m), train.motion(m, d * deg))) for m in train.members)
@@ -310,11 +405,45 @@ def _train_turns(assembly, train, steps, over, also, name, source) -> RigidSweep
     engaged = tuple(_engaged(link.pair) for link in train.links)
     return RigidSweep(steps=tuple(run), pairs=pairs, slack=slack, slack_along=along, engaged=engaged,
                       code="gear-interference", fix=TRAIN_FIX, apart_code="gear-mesh-gap", apart_fix=TRAIN_APART,
-                      source=source,
-                      name=name if name is not None else f"turns({', '.join(short_name(m) for m in train.members)})")
+                      source=source, name=label_name)
 
 
-def turns(first, second, mesh=None, *, sun=None, planets=None, ring=None, crank=None, steps=5, over=None,
+def _lift_turns(assembly, train, lifts, steps, over, extra, label_name, source) -> RigidSweep:
+    """`turns(self, train, over=)` of a train with a lead screw (D1): `over` the first nut's stroke (a length, its
+    change along the screw) or the input's turn (an angle); every nut and the parts it carries swept in a straight
+    line against every still child but the train's rides and its turning members, continuously (`_stroke`); the
+    gear links' members against each other at the same samples, as a gear train's."""
+    if over is None:
+        raise _bad("turns of a lead-screw train needs over=: the stroke, a length (over=60*mm), or the screw's turn",
+                   source)
+    if isinstance(over, Quantity) and over.dim == "length":
+        over = train.input_for(lifts[0], over)
+    span = _span(over, 360.0, source)
+    translating = tuple(lifts) + tuple(part for part, member in train.carried if member in lifts)
+    gears = [link for link in train.links if train.kind(link.b) != "lift"]
+    rest = tuple((link.a, link.b) for link in gears)
+    n = STROKE_STEPS if steps is None else _steps(steps, source)
+
+    def at(t: float):
+        d = t * span
+        moves = tuple((m, train.kind(m), _spin(train.kind(m), train.motion(m, d * deg), train.driver(m),
+                                                train.along(m))) for m in train.members)
+        spins = {m: s for m, _, s in moves}
+        held = tuple((part, _follow(spins[member], member)) for part, member in train.carried)
+        label = f"{short_name(train.input)} {_signed(d)}deg" + "".join(
+            f" ({short_name(m)} {_signed(train.motion(m, d * deg).value, '.4g')}mm)" for m in lifts)
+        return label, tuple((m, s) for m, _, s in moves) + held
+
+    stroke = max(abs(train.motion(m, span * deg).value) for m in lifts)
+    # the screw turns in place inside its nut and the carriage's clearance: never swept against them
+    ridden = train.rides + tuple(m for m in train.members if m not in translating)
+    slack = min((slack_for(pair_relation(link.pair)[3]).value for link in gears), default=0.0) * mm
+    return _stroke(assembly, translating, rest, at, n, stroke, extra, ridden, label_name, source, slack=slack,
+                   along=tuple(_along(link.pair) for link in gears),
+                   engaged=tuple(_engaged(link.pair) for link in gears))
+
+
+def turns(first, second, mesh=None, *, sun=None, planets=None, ring=None, crank=None, steps=None, over=None,
           also=None, name: str | None = None) -> RigidSweep:
     """The gears turn (spec §2.6, G2a §3.4), by rigid transforms of the evaluated solids, never a rebuild:
     `turns(self, gb, sun=, planets=, ring=)` a planetary (G1); `turns(a, b, mesh)` a pair (a `Mesh` of gears or
@@ -326,14 +455,27 @@ def turns(first, second, mesh=None, *, sun=None, planets=None, ring=None, crank=
     80*mm) from the stroke's start); the default period is sampled `steps` times, its end being its start (a
     planetary's `over` keeps G1's `steps` samples). A touch is `gear-interference` at the first step, naming it and
     the pair; a pair or link farther apart than in mesh (its flank gap + 0.25·module) is `gear-mesh-gap`: out of
-    mesh, a rack run off its end."""
+    mesh, a rack run off its end. `steps` defaults to 5 for gears.
+
+    A stroke (D1 spec §4): `turns(self, slide)` a `mech.Slide` over its whole range (`over=` a length: from where
+    it is built, that far); `turns(self, train, over=60*mm)` a train with a lead screw over its nut's change (or
+    `over=` the screw's turn, an angle). Both are continuous: `steps` (default 10) samples, both ends, and between
+    them the kernel bisects until the moving parts are proved apart; a part the stroke runs into fails, naming the
+    position (a plain failed check, no code)."""
     source = caller_source()
+    if isinstance(second, Slide):
+        for what, value in (("mesh", mesh), ("crank", crank), ("sun", sun), ("planets", planets), ("ring", ring)):
+            if value is not None:
+                raise _bad(f"turns of a slide takes no {what}: mech.turns(self, slide), over= for a stroke from "
+                           f"where it is built", source)
+        return _slide_turns(first, second, steps, over, also, name, source)
     if sun is not None or planets is not None or ring is not None or isinstance(second, Planetary):
         for what, value in (("mesh", mesh), ("also", also)):
             if value is not None:
                 raise _bad(f"turns of a planetary takes no {what}: mech.turns(self, gb, sun=self.sun, "
                            f"planets=self.planets, ring=self.ring)", source)
-        return _planetary_turns(first, second, sun, planets, ring, crank, steps, over, name, source)
+        return _planetary_turns(first, second, sun, planets, ring, crank, GEAR_STEPS if steps is None else steps,
+                                over, name, source)
     if isinstance(second, Train):
         if mesh is not None:
             raise _bad("turns of a train takes no mesh: each link names its pair, mech.turns(self, train)", source)
@@ -345,4 +487,4 @@ def turns(first, second, mesh=None, *, sun=None, planets=None, ring=None, crank=
         if value is not None:
             raise _bad(f"turns of a pair takes no {what}: it sweeps a from the pair as placed, over= for how far, "
                        f"mech.turns(self.a, self.b, mesh)", source)
-    return _pair_turns(first, second, mesh, steps, over, name, source)
+    return _pair_turns(first, second, mesh, GEAR_STEPS if steps is None else steps, over, name, source)

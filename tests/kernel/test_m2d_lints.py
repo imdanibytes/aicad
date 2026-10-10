@@ -425,7 +425,7 @@ def test_each_registered_lint_matches_its_implementation():
     assert set(LINTS) == set(IMPLEMENTED)
     assert {"port-obstructed", "load-on-brace", "load-across-layers", "opening-too-small", "thin-wall",
             "potential-overhang", "exceeds-build-volume", "unused-port", "load-unsupported",
-            "load-unstated", "internal-void"} == set(LINTS)
+            "load-unstated", "internal-void", "load-path"} == set(LINTS)  # load-path: the mech kit's (D1 Task 7)
     for code, info in LINTS.items():
         assert info.code == code
         body = tuple(kind for kind, process in PROCESSES.items() if code in process.lints)
@@ -434,7 +434,7 @@ def test_each_registered_lint_matches_its_implementation():
         else:
             assert not body
         assert info.processes == IMPLEMENTED[code]
-        assert info.origin == "core"
+        assert info.origin == ("kits.mech" if code == "load-path" else "core")
         assert info.measures and info.fix
     # every lint can be allowed; the other allowable codes are not lints
     assert set(LINTS) <= set(ALLOWABLE)

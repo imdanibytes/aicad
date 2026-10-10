@@ -34,7 +34,9 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              # a cut that leaves a closed void inside its target (M2d final review, friction 44)
              "internal-void",
              # a printed metric M5 thread: it prints, M6 and up print reliably (G2a)
-             "printed-thread-small")
+             "printed-thread-small",
+             # a carriage hung from a lead screw nut's screws (D1)
+             "load-path")
 # The allowable codes whose diagnostics carry `flags` (what they flagged), so `allow(code, on=x)` can narrow
 # them to one feature, instance, face or port (M2d Task 3). The rest flag nothing narrower than their part
 # (`exceeds-build-volume` measures the whole body): `on=` is refused for them, and they are allowed whole.

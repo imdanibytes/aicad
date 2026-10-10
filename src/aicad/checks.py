@@ -285,7 +285,14 @@ class RigidSweep(Declaration):
     farthest apart that pair may be at any step: two gears that must stay in
     mesh. A sample beyond it fails with `apart_code`, its message ending in
     `apart_fix` (a pinion run off its rack's end, a wheel placed off its
-    worm): without it a sweep of parted gears would pass."""
+    worm): without it a sweep of parted gears would pass.
+
+    `between`, `ts` and `stroke` (D1): a continuous straight-line sweep;
+    `between(t)` gives the step `(label, motions)` at t in [0, 1], `ts`
+    each step's t, `stroke` the most any unit moves over the whole sweep
+    (mm); the kernel bisects between steps by the 1-Lipschitz bound of a
+    translation (pairs whose units only translate). A failure with no
+    `code` is a plain failed check (a stroke's)."""
 
     steps: tuple = ()
     pairs: tuple = ()
@@ -297,6 +304,9 @@ class RigidSweep(Declaration):
     fix: str = ""
     apart_code: str = ""
     apart_fix: str = ""
+    between: object = field(default=None, compare=False)
+    ts: tuple = ()
+    stroke: float = 0.0
 
     def default_name(self) -> str:
         return "sweep"

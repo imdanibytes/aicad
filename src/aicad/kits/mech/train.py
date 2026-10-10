@@ -1,6 +1,7 @@
 """Gear trains (G2a spec §3.4): pairs chained through shared shafts, as a value over the assembly's child parts.
 Pure Python. The first link's a is the input, an angle; every member's motion follows: a gear's or a worm's turn
-(deg) about its own axis, a rack's travel (mm) along its own x. `poses(input)` places every member by its link's
+(deg) about its own axis, a rack's travel (mm) along its own x, a lead screw's nut's lift (mm) along its screw's axis
+(D1: `LeadScrewPair`, its b a part or a `Slide`). `poses(input)` places every member by its link's
 own placement, `turns(self, train)` proves the whole train turns.
 
     train = mech.Train([(drive, self.worm, self.wheel), (rack, self.pinion, self.rack, -90 * deg)],
@@ -24,6 +25,7 @@ from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.mesh import Mesh
 from aicad.kits.mech.rack import RackSpec
+from aicad.kits.mech.slide import LeadScrewPair, Slide, expand
 from aicad.kits.mech.spec import GearError
 from aicad.kits.mech.worm import WormPair
 
@@ -31,8 +33,12 @@ from aicad.kits.mech.worm import WormPair
 def pair_relation(pair, source=None) -> tuple[str, float, float, Quantity]:
     """How b follows a in `pair`: `(kind, factor, period deg of a, module)`: "turn" b's turn per degree of a's
     (an external pair −z_a/z_b, a ring +z_a/z_b, a worm's wheel −h·z1/z2); "travel" a rack's mm per radian of
-    a's turn (its pitch radius). The period is one tooth of a (a rack's pitch too), a worm's whole lead. The
-    module is a gear pair's, a worm's axial one."""
+    a's turn (its pitch radius); "lift" a lead screw's nut, mm along the screw's own axis per radian (D1:
+    −h·lead/2π). The period is one tooth of a (a rack's pitch too), a worm's whole lead, a lead screw's turn. The
+    module is a gear pair's, a worm's axial one (a lead screw's None: it has no teeth to slack)."""
+    if isinstance(pair, LeadScrewPair):
+        h = 1.0 if pair.hand == "right" else -1.0
+        return "lift", -h * pair.lead.value / (2 * math.pi), 360.0, None
     if isinstance(pair, WormPair):
         h = 1.0 if pair.hand == "right" else -1.0
         return "turn", -h * pair.starts / pair.wheel_teeth, 360.0, pair.module
@@ -42,8 +48,8 @@ def pair_relation(pair, source=None) -> tuple[str, float, float, Quantity]:
             return "travel", pair.travel_per_turn.value / (2 * math.pi), period, pair.a.module
         sign = 1.0 if pair.internal else -1.0
         return "turn", sign * pair.a.teeth / pair.b.teeth, period, pair.a.module
-    raise GearError(f"turns mesh takes a mech.Mesh (a gear or rack pair) or a mech.WormPair, got {value_text(pair)}",
-                    source=source)
+    raise GearError(f"turns mesh takes a mech.Mesh (a gear or rack pair), a mech.WormPair or a mech.LeadScrewPair, "
+                    f"got {value_text(pair)}", source=source)
 
 
 def _spec(member):
@@ -64,6 +70,12 @@ def order_fault(pair, a, b) -> str | None:
         if isinstance(a, WormWheel) or isinstance(b, Worm):
             return "a worm pair's worm is a and its wheel b: the worm first"
         return None
+    if isinstance(pair, LeadScrewPair):
+        from aicad.parts.screws import FlangeNut, LeadScrew
+
+        if isinstance(a, FlangeNut) or isinstance(b, LeadScrew):
+            return "a lead screw pair's screw is a and its nut b: the screw first"
+        return None
     if not isinstance(pair, Mesh):
         return None
     if pair.rack:
@@ -77,6 +89,8 @@ def order_fault(pair, a, b) -> str | None:
 
 
 def _pair_name(pair) -> str:
+    if isinstance(pair, LeadScrewPair):
+        return "lead"
     return "drive" if isinstance(pair, WormPair) else "rack" if pair.rack else "mesh"
 
 
@@ -103,22 +117,35 @@ class Train:
     on the member, `joint(self.rack.back, self.carriage.mount)`).
 
     `turns(self, train)` sweeps each link's two members against each other, not members of different links
-    (`turns(..., also=[(x, y)])` adds pairs, at least one of each moving: a member or a carried part)."""
+    (`turns(..., also=[(x, y)])` adds pairs, at least one of each moving: a member or a carried part).
 
-    def __init__(self, links, same_shaft=(), carried=()):
+    A lead screw (D1 spec §4): `(mech.LeadScrewPair(self.screw, self.nut), self.screw, self.nut)` is a lift link,
+    its nut lifted along the screw's axis (`kind` `"lift"`); its b may be a `mech.Slide` (its part the member, moved
+    along the slide's direction; its carried parts carried by it, its rides the train's). `carried` items may name
+    a part pattern (each instance carried); `rides=[self.rods]` are parts the moving ones touch by design, never
+    swept against them. `turns(self, train, over=60*mm)` sweeps a lead-screw train over the nut's stroke."""
+
+    def __init__(self, links, same_shaft=(), carried=(), rides=()):
         source = caller_source()
         if not isinstance(links, (list, tuple)) or not links:
             raise GearError(f"Train takes a list of links (pair, a, b) or (pair, a, b, at), got {value_text(links)}",
                             source=source)
-        made = []
+        made, slid = [], []
         for item in links:
             if not isinstance(item, tuple) or len(item) not in (3, 4):
                 raise GearError(f"a Train link is (pair, a, b) or (pair, a, b, at), got {value_text(item)}",
                                 source=source)
             pair, a, b, *rest = item
-            if not isinstance(pair, (Mesh, WormPair)) or not isinstance(a, Part) or not isinstance(b, Part):
-                raise GearError(f"a Train link is (a Mesh or WormPair, a child part, a child part), got "
-                                f"{value_text(item)}", source=source)
+            if isinstance(b, Slide):
+                if not isinstance(pair, LeadScrewPair):
+                    raise GearError(f"a Train link's b is a Slide only for a lead screw: (mech.LeadScrewPair(...), "
+                                    f"self.screw, slide), got {value_text(item)}", source=source)
+                slid.append(b)
+                b = b.part
+            if (not isinstance(pair, (Mesh, WormPair, LeadScrewPair)) or not isinstance(a, Part)
+                    or not isinstance(b, Part)):
+                raise GearError(f"a Train link is (a Mesh, WormPair or LeadScrewPair, a child part, a child part), "
+                                f"got {value_text(item)}", source=source)
             if a is b:
                 raise GearError(f"a Train link's a and b are both {short_name(a)}: give the two members that mesh",
                                 source=source)
@@ -148,8 +175,9 @@ class Train:
                 if link.a in self._factors:
                     kind, f = self._factors[link.a]
                     if kind != "turn":
-                        raise GearError(f"Train: {short_name(link.a)} is a rack, and a rack drives nothing: start a "
-                                        f"link from a gear or a worm", source=source)
+                        what = "a rack" if kind == "travel" else "a lead screw's nut"
+                        raise GearError(f"Train: {short_name(link.a)} is {what}, and {what} drives nothing: start a "
+                                        f"link from a gear, a worm or a lead screw", source=source)
                     self._reach(link.b, (rel, f * factor), source)
             for x, y, _ in shafts:
                 if x in self._factors:
@@ -165,12 +193,20 @@ class Train:
         self.members = tuple(dict.fromkeys(everyone))
         if not isinstance(carried, (list, tuple)):
             raise GearError(f"Train carried takes a list of (part, member), got {value_text(carried)}", source=source)
-        held: dict = {}
+        if not isinstance(rides, (list, tuple)):
+            raise GearError(f"Train rides takes a list of child parts (rides=[self.rods]), got {value_text(rides)}",
+                            source=source)
+        self._along = {slide.part: slide.vector for slide in slid}  # a slide's member moves along its direction
+        items = []
         for item in carried:
-            if not isinstance(item, tuple) or len(item) != 2 or not all(isinstance(p, Part) for p in item):
+            if (not isinstance(item, tuple) or len(item) != 2 or not isinstance(item[0], (Part, PartPattern))
+                    or not isinstance(item[1], Part)):
                 raise GearError(f"a carried item is (part, member): a child part fixed to a train member, like "
                                 f"(self.carriage, self.rack), got {value_text(item)}", source=source)
-            part, member = item
+            items.extend((part, item[1]) for part in expand((item[0],), "Train carried", source))
+        items += [(part, slide.part) for slide in slid for part in slide.carried]
+        held: dict = {}
+        for part, member in items:
             if member not in self._factors:
                 raise GearError(f"Train carried: {short_name(member)} is not a member of the train: a part is "
                                 f"carried by a member (a rack, a gear)", source=source)
@@ -182,6 +218,8 @@ class Train:
                                 f"{short_name(member)}: give it one carrier", source=source)
             held[part] = member
         self.carried = tuple(held.items())
+        self.rides = tuple(dict.fromkeys(expand(rides, "Train rides", source)
+                                         + tuple(p for slide in slid for p in slide.rides)))
         # the longest link period in input degrees: a link's own period over its a's turn per input degree
         self._period = max(period / abs(self._factors[link.a][1]) for link, (_, _, period, _) in zip(made, relations))
 
@@ -201,8 +239,21 @@ class Train:
         return self._factors[member]
 
     def kind(self, member) -> str:
-        """`"travel"` for a rack (its motion in mm along its own x), else `"turn"` (deg about its own z)."""
+        """`"travel"` for a rack (its motion in mm along its own x), `"lift"` for a lead screw's nut (mm along its
+        screw's own z, or its `Slide`'s direction), else `"turn"` (deg about its own z)."""
         return self._factor(member, caller_source())[0]
+
+    def driver(self, member):
+        """The screw of a lift member's link (its frame is the nut's lift axis), else None."""
+        for link in self.links:
+            if link.b is member and isinstance(link.pair, LeadScrewPair):
+                return link.a
+        return None
+
+    def along(self, member) -> tuple | None:
+        """A lift member's direction (a unit vector in the assembly's axes) when its link's b is a `Slide`, else
+        None (a nut lifts along its screw's own z)."""
+        return self._along.get(member)
 
     @property
     def period(self) -> Quantity:
@@ -218,9 +269,10 @@ class Train:
         kind, f = self._factor(member, source)
         base_kind, base = self._factor(of if of is not None else self.input, source)
         if base_kind != "turn":
-            raise GearError(f"per_turn of: {short_name(of)} is a rack, which travels: give a member that turns",
+            what = "a rack" if base_kind == "travel" else "a lead screw's nut"
+            raise GearError(f"per_turn of: {short_name(of)} is {what}, which travels: give a member that turns",
                             source=source)
-        if kind == "travel":
+        if kind != "turn":
             return f / base * 2 * math.pi * mm
         return f / base
 
@@ -260,6 +312,8 @@ class Train:
     def _position(pose: Pose, kind: str) -> float:
         if kind == "turn":
             return pose.turn.value
+        if kind == "lift":  # a nut's change along its screw's axis
+            return pose.n.value
         t = math.radians(pose.turn.value)
         return pose.u.value * math.cos(t) + pose.v.value * math.sin(t)
 
@@ -288,6 +342,8 @@ class Train:
                     if isinstance(link.pair, WormPair):  # pose_wheel's turn at the worm's 0, then followed whole
                         p0 = link.pair.pose_wheel(0 * deg, at=link.at, n=pa.n)
                         out[link.b] = Pose(p0.u, p0.v, p0.n, (p0.turn.value + factor * pa.turn.value) * deg)
+                    elif isinstance(link.pair, LeadScrewPair):  # a change along the axis from where the nut is
+                        out[link.b] = Pose(pa.u, pa.v, pa.n + (factor * math.radians(pa.turn.value)) * mm, 0 * deg)
                     elif link.pair.rack:  # pose_b is exact at any turn of the pinion
                         pb = link.pair.pose_b(angle_a=pa.turn, at=link.at)
                         out[link.b] = Pose(pa.u + pb.u, pa.v + pb.v, pa.n + pb.n, pb.turn)

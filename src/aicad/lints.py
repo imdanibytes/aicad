@@ -176,11 +176,18 @@ for _info in (
 ):
     register(_info)
 
+register(LintInfo(
+    "load-path", "info", None,
+    "a FlangeNut (aicad.parts) jointed by its flange port whose flange face looks down (its n within 45deg of the "
+    "assembly's -z): the part it carries hangs from the nut's screws in tension",
+    "put the flange under the carriage so the load bears on it: turn the nut over, its body up through the carriage",
+    origin="kits.mech"))
+
 def lints_text() -> str:
     """The registry as text (`aicad help lints`, `aicad://reference/lints`):
     per lint `code  level  processes`, then `measures: ...` and `fix:
     ...`, indented; no trailing newline."""
-    lines = ["aicad lints: each warns (info for unused-port) and never blocks; accept one with "
+    lines = ["aicad lints: each warns (info for unused-port and load-path) and never blocks; accept one with "
              "self.allow(code, reason=..., on=feature, instance, face or port), in the build() of the part that "
              "owns what it names (an assembly may name a direct child: on=self.shelf, the whole child); a "
              "diagnostic's measured is the figure its decision used, and expected the limit it was held to",

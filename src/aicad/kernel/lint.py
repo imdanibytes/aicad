@@ -104,7 +104,7 @@ def lint(built: Built, profile: Profile) -> list[Diagnostic]:
     for name, tree_lint, *args in (("port", _port_lints, profile), ("unsupported-loads", _unsupported_loads),
                                    ("unstated-loads", _unstated_loads), ("openings", _openings, profile),
                                    ("internal-voids", _internal_voids), ("unused-ports", _unused_ports),
-                                   ("evaluation-notes", _evaluation_notes)):
+                                   ("evaluation-notes", _evaluation_notes), ("load-path", _nut_flange_loads)):
         with span(f"lint.{name}"):
             diags += tree_lint(built, *args)
     return diags
@@ -117,6 +117,31 @@ def _evaluation_notes(built: Built) -> list[Diagnostic]:
     return [Diagnostic(INFO if code in INFO_NOTES else WARNING, code, str(feature), message,
                        source=getattr(feature, "_source", None))
             for node in _walk(built) for feature, code, message in node.notes]
+
+
+_HANGS = math.cos(math.radians(45.0))  # a flange face looking within 45deg of down carries its part hanging
+
+
+def _nut_flange_loads(built: Built) -> list[Diagnostic]:
+    """`load-path` (D1 spec §4): each joint, anywhere in the tree, of an `aicad.parts.FlangeNut`'s `flange` port
+    whose face, as placed, looks down: the part on the other end hangs from the nut's screws."""
+    from aicad.parts.screws import FlangeNut
+
+    diags = []
+    for node in _walk(built):
+        for j in node.part.joints:
+            for nut, other in ((j.anchor, j.moving), (j.moving, j.anchor)):
+                if not (isinstance(nut, Port) and nut.name == "flange" and isinstance(nut.owner, FlangeNut)):
+                    continue
+                n = port_frame(built, nut).n
+                if n[2] > -_HANGS:
+                    continue
+                carried = other.owner.path.removeprefix(f"{node.part.path}.") if isinstance(other, Port) else "it"
+                message = (f"{nut} faces down: {carried} hangs from the nut's screws, in tension; put the flange under "
+                           f"the carriage so the load bears on it (turn the nut over, its body up through {carried})")
+                diags.append(Diagnostic(INFO, "load-path", str(nut), message, source=getattr(j, "_source", None),
+                                        flags=frozenset({j.anchor, j.moving})))
+    return diags
 
 
 def _placed(d: Diagnostic, node: Built) -> Diagnostic:
@@ -1217,6 +1242,7 @@ IMPLEMENTED: dict[str, tuple[str, ...] | None] = {
     **{code: tuple(kind for kind, p in PROCESSES.items() if code in p.lints) for code in BODY_LINTS},
     "unused-port": None, "port-obstructed": None, "load-on-brace": None, "load-across-layers": ("fdm",),
     "opening-too-small": None, "load-unsupported": None, "load-unstated": None, "internal-void": None,
+    "load-path": None,
 }
 
 

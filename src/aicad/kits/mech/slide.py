@@ -1,0 +1,133 @@
+"""Slides and lead screws (D1 spec §4): one more motion kind for `Train` and `turns`, not a new system. `Slide` is a
+part's straight-line motion over a range; `LeadScrewPair` a lead screw and its nut as a `Train` link (travel = lead x
+turns; a right-hand screw turned counterclockwise about +z draws its nut toward -z). Pure Python.
+
+    slide = mech.Slide(self.carriage, along="+z", range=(0 * mm, 60 * mm), at=self.travel,
+                       carried=[self.bearings, self.tube], rides=[self.rods, self.screw])
+    yield mech.turns(self, slide)                               # the whole range, continuous, both ends
+    yield reach(self.plate.screws, at=slide.to(60 * mm))        # with the carriage raised
+
+    lead = mech.LeadScrewPair(self.screw, self.nut)
+    train = mech.Train([(lead, self.screw, self.nut)], carried=[(self.carriage, self.nut)], rides=[self.rods])
+    yield mech.turns(self, train, over=60 * mm)                 # the nut's 60mm: 30 turns of a 2mm lead"""
+import math
+
+from aicad.checks import Moved, Shift, short_name
+from aicad.core.part import Part, PartPattern
+from aicad.core.units import Quantity, require, value_text
+from aicad.errors import caller_source
+from aicad.kits.mech.spec import GearError
+
+AXES = {"+x": (1.0, 0.0, 0.0), "-x": (-1.0, 0.0, 0.0), "+y": (0.0, 1.0, 0.0), "-y": (0.0, -1.0, 0.0),
+        "+z": (0.0, 0.0, 1.0), "-z": (0.0, 0.0, -1.0)}
+
+
+def expand(items, what: str, source) -> tuple[Part, ...]:
+    """Child parts, a part pattern as its instances."""
+    out = []
+    for item in items:
+        if isinstance(item, PartPattern):
+            out.extend(item.instances)
+        elif isinstance(item, Part):
+            out.append(item)
+        else:
+            raise GearError(f"{what} takes child parts or part patterns (self.bearings), got {value_text(item)}",
+                            source=source)
+    return tuple(out)
+
+
+class Slide:
+    """`mech.Slide(part, along, range, *, at=None, carried=(), rides=())` (D1 spec §4): `part` (a direct child)
+    slides along `along` (`"+x"` ... `"-z"` or a direction, in the assembly's axes) over `range` (low, high), built
+    at `at` (default low); `carried` parts move with it (bearings, a nut, a clamped tool); `rides` (rods, a rail,
+    the lead screw: what it touches by design) are never swept against the moving parts. `turns(self, slide)`
+    proves the whole range; `slide.to(position)` is the slide elsewhere, for `reach(..., at=)`."""
+
+    def __init__(self, part, along, range, *, at=None, carried=(), rides=()):
+        source = caller_source()
+        if not isinstance(part, Part):
+            raise GearError(f"Slide takes a child part (self.carriage), got {value_text(part)}", source=source)
+        if isinstance(along, str) and along in AXES:
+            vector = AXES[along]
+        elif (isinstance(along, (tuple, list)) and len(along) == 3
+              and all(isinstance(c, (int, float)) and not isinstance(c, bool) for c in along)
+              and any(c != 0 for c in along)):
+            n = math.sqrt(sum(c * c for c in along))
+            vector = tuple(c / n for c in along)
+        else:
+            raise GearError(f"Slide along is '+x', '-x', '+y', '-y', '+z', '-z' or a direction (x, y, z), got "
+                            f"{value_text(along)}", source=source)
+        if not isinstance(range, (tuple, list)) or len(range) != 2:
+            raise GearError(f"Slide range is (low, high), two lengths, got {value_text(range)}", source=source)
+        lo, hi = (require(r, "length", "Slide range", source).value for r in range)
+        if not lo < hi:
+            raise GearError(f"Slide range is (low, high) with low < high, got {value_text(range)}", source=source)
+        position = lo if at is None else require(at, "length", "Slide at", source).value
+        if not lo - 1e-9 <= position <= hi + 1e-9:
+            raise GearError(f"Slide at {position:g}mm lies outside its range {lo:g} to {hi:g}mm", source=source)
+        self.part, self.vector, self.lo, self.hi, self.at = part, vector, lo, hi, position
+        self.carried = expand(carried, "Slide carried", source)
+        self.rides = expand(rides, "Slide rides", source)
+
+    def __repr__(self) -> str:
+        return f"Slide({short_name(self.part)}, {self.lo:g} to {self.hi:g}mm)"
+
+    @property
+    def moving(self) -> tuple[Part, ...]:
+        return (self.part, *self.carried)
+
+    @property
+    def stroke(self) -> Quantity:
+        return Quantity(self.hi - self.lo, "length")
+
+    def shift(self, position: float) -> Shift:
+        """The motion from where the part is built to `position` (mm along the slide)."""
+        return Shift(tuple(round((position - self.at) * c, 12) + 0.0 for c in self.vector))
+
+    def label(self, position: float) -> str:
+        return f"{short_name(self.part)} at {position:g}mm"
+
+    def to(self, position) -> Moved:
+        """The slide's part and carried parts at `position` (a length along the slide), for `reach(..., at=)`."""
+        p = require(position, "length", "Slide.to position", caller_source()).value
+        move = self.shift(p)
+        return Moved(self.label(p), tuple((m, move) for m in self.moving))
+
+
+class LeadScrewPair:
+    """`mech.LeadScrewPair(screw, nut=None)` (D1 spec §4): a lead screw (`LeadScrew` part, or its spec) and its nut
+    (`FlangeNut` or its spec, for the screw's diameter) as a `Train` link: `Train([(lead, self.screw, self.nut)])`.
+    The nut travels `lead` per turn along the screw's own axis, toward −z for a right-hand screw turned
+    counterclockwise about +z (`travel`)."""
+
+    def __init__(self, screw, nut=None):
+        from aicad.parts.data import FlangeNutSpec, LeadScrewSpec
+
+        source = caller_source()
+        spec = screw.spec if isinstance(screw, Part) and isinstance(getattr(screw, "spec", None), LeadScrewSpec) \
+            else screw
+        if not isinstance(spec, LeadScrewSpec):
+            raise GearError(f"LeadScrewPair screw is a LeadScrew part or a lead screw spec (parts.lead_screw("
+                            f"\"Tr8x2\")), got {value_text(screw)}", source=source)
+        nut_spec = nut.spec if isinstance(nut, Part) and isinstance(getattr(nut, "spec", None), FlangeNutSpec) else nut
+        if nut_spec is not None:
+            if not isinstance(nut_spec, FlangeNutSpec):
+                raise GearError(f"LeadScrewPair nut is a FlangeNut part or its spec, got {value_text(nut)}",
+                                source=source)
+            if abs(nut_spec.thread_d.value - spec.d.value) > 1e-9:
+                raise GearError(f"LeadScrewPair: the {nut_spec.name} nut is for a {nut_spec.thread_d.value:g}mm "
+                                f"screw, the screw is {spec.name}: a nut for its diameter", source=source)
+        self.screw, self.nut, self.hand = spec, nut_spec, spec.thread.hand
+
+    def __repr__(self) -> str:
+        return f"LeadScrewPair({self.screw.name})"
+
+    @property
+    def lead(self) -> Quantity:
+        return self.screw.lead
+
+    def travel(self, angle) -> Quantity:
+        """How far the nut moves (along the screw's +z) as the screw turns `angle`."""
+        a = require(angle, "angle", "LeadScrewPair.travel angle", caller_source()).value
+        h = 1.0 if self.hand == "right" else -1.0
+        return Quantity(round(-h * self.lead.value * a / 360.0, 12) + 0.0, "length")

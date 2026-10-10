@@ -92,6 +92,15 @@ at x), `train.motion(member, a)` and `train.input_for(member, change)`
 it. A pair that parts as it moves (a rack run off its end) fails
 `gear-mesh-gap`.
 
+Slides and lead screws (D1 spec §4), one more motion kind: `mech.Slide(
+self.carriage, along="+z", range=(0*mm, 60*mm), carried=[self.bearings],
+rides=[self.rods, self.screw])` is swept over its range by `mech.turns(self,
+slide)` and moved for `reach(..., at=slide.to(60*mm))`;
+`mech.LeadScrewPair(self.screw, self.nut)` is a `Train` link (travel = lead x
+turns), `mech.turns(self, train, over=60*mm)` its nut's stroke. A stroke is
+swept continuously: between samples the kernel bisects until the parts are
+proved apart. `mech.Rack.for_stroke(spec, stroke, pinion)` sizes a rack.
+
 `aicad help gears` (`gears_text()`, the MCP resource
 `aicad://reference/gears`) is the kit's reference; examples/gearbox the
 whole planetary gearbox.
@@ -103,11 +112,13 @@ from aicad.kits.mech.mesh import Mesh, planar_motion
 from aicad.kits.mech.parts import Rack, RackPiece, RingGear, SpurGear, Worm, WormWheel
 from aicad.kits.mech.planetary import MODULES, Options, Planetary, Rejected
 from aicad.kits.mech.rack import RackSpec
+from aicad.kits.mech.slide import LeadScrewPair, Slide
 from aicad.kits.mech.spec import GearError, GearSpec, check_of, inv, inv_inverse
 from aicad.kits.mech.tooth import flank_start, gear_sketch, ring_sketch
 from aicad.kits.mech.train import Train
 from aicad.kits.mech.worm import WormPair, WormSpec
 
-__all__ = ["GearError", "GearSpec", "MODULES", "Mesh", "Options", "Planetary", "Rack", "RackPiece", "RackSpec",
-           "Rejected", "RingGear", "SpurGear", "Train", "Worm", "WormPair", "WormSpec", "WormWheel", "check_of",
-           "flank_start", "gear_sketch", "gears_text", "inv", "inv_inverse", "meshes", "planar_motion", "ring_sketch", "turns"]
+__all__ = ["GearError", "GearSpec", "LeadScrewPair", "MODULES", "Mesh", "Options", "Planetary", "Rack", "RackPiece",
+           "RackSpec", "Rejected", "RingGear", "Slide", "SpurGear", "Train", "Worm", "WormPair", "WormSpec",
+           "WormWheel", "check_of", "flank_start", "gear_sketch", "gears_text", "inv", "inv_inverse", "meshes",
+           "planar_motion", "ring_sketch", "turns"]

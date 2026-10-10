@@ -5,8 +5,8 @@ kit, by `tests/mech/test_discovery.py`. Pure Python: never imports OCP or
 `aicad.kernel`."""
 
 _LINES = (
-    "aicad gears: involute spur, helical and internal gears, planetary sets, worms and racks (aicad.kits.mech; from "
-    "aicad.kits import mech)",
+    "aicad gears: involute spur, helical and internal gears, planetary sets, worms and racks, slides and lead screws "
+    "(aicad.kits.mech; from aicad.kits import mech)",
     "",
     "Start at the top",
     "  a gearbox (ring fixed, sun in, carrier out): GB = mech.Planetary.options(ratio=4.5, planets=3, fits_in=60*mm)[0]",
@@ -163,6 +163,32 @@ _LINES = (
     "its moved boxes come within 1mm, so list them freely (the pass counts the pairs never that near)",
     "  a touch is gear-interference naming the step and the pair; a pair farther apart than in mesh (its flank gap "
     "+ 0.25·module) is gear-mesh-gap: out of mesh, a rack run off its end",
+    "",
+    "Slides and lead screws (D1): one more motion kind for Train and turns",
+    "  slide = mech.Slide(self.carriage, along=\"+z\", range=(0*mm, 60*mm), at=self.travel, "
+    "carried=[self.bearings, self.tube], rides=[self.rods, self.screw])",
+    "    along: \"+x\" ... \"-z\" or a direction (x, y, z), in the assembly's axes; at: where the part is built "
+    "(default the range's low end); carried parts move with it; rides (rods, a rail, the lead screw: what it touches "
+    "by design) are never swept against the moving parts",
+    "  yield mech.turns(self, slide)   the whole range, continuous, both ends; over=20*mm: from where it is built, "
+    "that far",
+    "  yield reach(self.plate.screws, at=slide.to(60*mm))   reach with the carriage raised (a Moved)",
+    "  lead = mech.LeadScrewPair(self.screw, self.nut)   a LeadScrew (or lead_screw(\"Tr8x2\")) and its FlangeNut: "
+    "lead.lead 2mm, lead.travel(360*deg) -2mm (a right-hand screw turned counterclockwise about +z draws its nut "
+    "toward -z)",
+    "  train = mech.Train([(lead, self.screw, self.nut)], carried=[(self.carriage, self.nut), (self.bearings, "
+    "self.nut)], rides=[self.rods])",
+    "    train.kind(self.nut) \"lift\" (mm along the screw's own z); a link's b may be the Slide itself: "
+    "mech.Train([(lead, self.screw, slide)]); a gear link may drive the screw (same_shaft)",
+    "  yield mech.turns(self, train, over=60*mm)   the nut's 60mm: 30 turns of a 2mm lead (over= is required: a "
+    "length, the nut's change, or the screw's turn)",
+    "  a stroke is swept continuously: 10 steps (steps=), both ends, and between samples the kernel bisects until "
+    "the parts are proved apart (to 0.1mm of stroke); each moving part against every still child but the rides; a "
+    "part in the way fails (a plain failed check), naming the position: shorten the stroke, move the part",
+    "  a rack long enough for a stroke: mech.Rack.for_stroke(mech.RackSpec.of(PINION), 100*mm, PINION) = the "
+    "stroke + the pinion's tip diameter + 2 pitches, in whole pitches",
+    "  load-path (info): a FlangeNut whose flange looks down hangs its carriage from the nut's screws: put the "
+    "flange under the carriage so the load bears on it",
     "",
     "Refusals (bad-gear, at the line) and their fixes",
     "  undercut at an explicit shift: shift=\"auto\", or more teeth",

@@ -86,11 +86,16 @@ MATERIALS = {
     "rolling_bearing": 4.9,
     # typical: a GT2 belt's 11.0 g/m (ISC's Gates 2MGT-06 weights) over its 6 x 1.38mm section (G2b)
     "gt2_belt": 1.33,
-    # typical: an effective density, so Servo("SG90")'s body weighs TowerPro's 9g (G2b; an MG90S reads light:
-    # its metal gears)
+    # typical: effective densities, so Servo("SG90")'s body weighs TowerPro's 9g and Servo("MG90S")'s its 13.4g
+    # (its metal gears; G2b: the Servo part reads the one named for its spec)
     "servo": 1.15,
+    "servo_mg90s": 1.60,
     # typical: polyurethane and Buna-S bumpers, 1.1 to 1.2 (G2b: aicad.parts.Foot)
     "rubber": 1.10,
+    # typical: an effective density of a populated controller board (G2b: aicad.parts.Board), fitted so a Board
+    # reads the Uno's 25g (Arduino's listed weight) over its solid outline x components envelope (68.5cm3);
+    # the PCB (fr4, 1.85) is a tenth of that volume, the components envelope is mostly air
+    "pcb_assembly": 0.365,
     "pine": 0.55,
     "oak": 0.75,
     "plywood": 0.60,

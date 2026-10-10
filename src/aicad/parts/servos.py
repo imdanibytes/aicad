@@ -1,5 +1,8 @@
 """Hobby servos and their horns (G2b spec §1): `Servo` (SG90, MG90S) and `ServoHorn`, its horn as a part of its own
 (a `mech.Swing` turns it about the servo's `shaft`). The horn's sizes are assumed: no sourced drawing. Pure Python."""
+import dataclasses
+import math
+
 from aicad.catalog import M2
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder, Holes
@@ -8,27 +11,31 @@ from aicad.core.units import deg, mm
 from aicad.core.xyz import xyz
 from aicad.hole import clearance
 from aicad.parts.data import _plain
-from aicad.parts.drive_data import SG90, HornSpec, ServoSpec, horn, servo
-
-import math
+from aicad.parts.drive_data import SG90, HornSpec, ServoSpec, horn, servo as servo_lookup
+from aicad.process import MATERIALS
 
 
 class Servo(Part):
     """A micro servo (`Servo("SG90")`, `Servo("MG90S")`): origin on the output shaft's axis at the body's base, +z up
     to the shaft; the body along x (the shaft `shaft_from_end` from its −x end), the tabs across x at `tab_under`, the
-    spline's boss up to `shaft_h`. Ports `tabs` (the two tab holes, M2: the drawn Ø2.0 taken as M2's close
-    clearance, 2.2mm, so `screw_fits` and `reach` take them), `shaft` (the spline's top on the axis, n +z:
+    spline's boss up to `shaft_h`. Ports `tabs` (the two tab holes, M2, at the drawn Ø2.0 as an M2 bolt's own "close"
+    hole, so `screw_fits` and `reach` take them), `shaft` (the spline's top on the axis, n +z:
     `joint(self.servo.shaft, self.horn.hub)`), `base` (n −z). The tab's height spreads 15.9 to 17mm across makers
-    (`spec.tab_under.tolerance`): slot or clear the holes. Its material is `servo`, an effective density: the body
-    weighs the SG90's 9g."""
+    (`spec.tab_under.tolerance`): slot or clear the holes. Its material is an effective density, so the body weighs
+    the datasheet's mass: `servo` (the SG90's 9g) or `servo_mg90s` (its 13.4g), by `spec.name`; another spec reads
+    `servo` (give your own `material` for its mass)."""
 
     process = "none"
-    material = "servo"
     spec: ServoSpec = SG90
+
+    @property
+    def material(self) -> str:
+        own = f"servo_{self.spec.name.lower()}"
+        return own if own in MATERIALS else "servo"
 
     def __init__(self, name=None, **params):
         if name is not None:
-            params["spec"] = servo(name)
+            params["spec"] = servo_lookup(name)
         super().__init__(**params)
 
     def build(self):
@@ -41,7 +48,10 @@ class Servo(Part):
             0 * mm, 0 * mm, _plain(s.case_h))
         self.tab_plane = Datum.frame(at=(0 * mm, 0 * mm, _plain(s.tab_under) + _plain(s.tab_t)), normal="+z")
         half = _plain(s.hole_pitch) / 2
-        self.tab_holes = Holes(clearance(M2, "close"), at=[xyz(x=xc - half, y=0 * mm), xyz(x=xc + half, y=0 * mm)]
+        # the drawing's Ø2.0 as this bolt's own close hole, not ISO 273's 2.2 (an M2 in a Ø2.0 tab hole is a
+        # self-tapping fit, as a servo's own screws are)
+        drawn = dataclasses.replace(M2, clearances={"close": _plain(s.hole_d)})
+        self.tab_holes = Holes(clearance(drawn, "close"), at=[xyz(x=xc - half, y=0 * mm), xyz(x=xc + half, y=0 * mm)]
                                ).through(self.tab_plane)
         self.shaft_frame = Datum.frame(at=(0 * mm, 0 * mm, _plain(s.shaft_h)), normal="+z")
         self.port("tabs", self.tab_holes, hardware=M2)
@@ -50,27 +60,37 @@ class Servo(Part):
 
 
 class ServoHorn(Part):
-    """A servo's horn (`ServoHorn("SG90", "single" | "double" | "cross")`): origin on its axis where it sits on the
-    shaft, a hub up from it, each arm `arm` long from the axis along its angle at the hub's top. Ports `hub` (n −z:
-    `joint(self.servo.shaft, self.horn.hub)`) and `tip` (the first arm's end, n along the arm: where a pen's collar
-    rides). Assumed sizes (`aicad.parts.drive_data.HORN_ASSUMED`): measure your horn and give `spec=`."""
+    """A servo's horn (`ServoHorn("SG90", "single" | "double" | "cross")`): origin at the bottom of its hub, which
+    rests on the servo's case; the hub is bored for the spline (the named servo's `spline_d`, as deep as the spline
+    stands over its case) and each arm is `arm` long from the axis along its angle, its top flush with the hub's.
+    Ports `hub` (n −z, on the axis at the spline's tip, as the servo's `shaft`: `joint(self.servo.shaft,
+    self.horn.hub)` seats the hub on the case, over the spline) and `tip` (the first arm's end, n along the arm: where
+    a pen's collar rides). The servo is named so the horn knows its spline (`ServoHorn("MG90S")`, or `fits=` a
+    `ServoSpec`); an unknown name is `bad-part`. Assumed sizes (`aicad.parts.drive_data.HORN_ASSUMED`): measure
+    your horn and give `spec=`."""
 
     process = "none"
     material = "nylon"
     spec: HornSpec = horn("single")
+    fits: ServoSpec = SG90
 
     def __init__(self, servo=None, style=None, **params):
+        if servo is not None:
+            params["fits"] = servo if isinstance(servo, ServoSpec) else servo_lookup(servo)
         if style is not None:
             params["spec"] = horn(style)
         super().__init__(**params)
 
     def build(self):
-        s = self.spec
+        s, f = self.spec, self.fits
         hub_h, t, arm, w = _plain(s.hub_h), _plain(s.thickness), _plain(s.arm), _plain(s.width)
+        seat = _plain(f.shaft_h) - _plain(f.case_h)  # how far the spline stands over the case
         self.boss = Cylinder(_plain(s.hub_d) / 2, hub_h)
         for k, a in enumerate(s.arms):
             c, sn = math.cos(math.radians(a)), math.sin(math.radians(a))
             setattr(self, f"arm_{k}", Box(arm, w, t).at(arm / 2 * c, arm / 2 * sn, hub_h - t, turn=a * deg))
+        self.bore = Holes(_plain(f.spline_d), seat).through(self.boss.bottom)
+        self.hub_frame = Datum.frame(at=(0 * mm, 0 * mm, seat), normal="-z")
         self.tip_frame = Datum.frame(at=(arm, 0 * mm, hub_h - t / 2), normal="+x")
-        self.port("hub", self.boss.bottom)
+        self.port("hub", self.hub_frame)
         self.port("tip", self.tip_frame)

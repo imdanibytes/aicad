@@ -19,7 +19,8 @@ class Foot(Part):
     its body below (−z). A dome or a cylinder is its d x h envelope; a square a d x d x h block; a Keystone screw-on
     foot a cylinder with its screw's hole and, from its bottom, the counterbore its head sits in. Ports `base` (the
     mounting face, n +z: `joint(self.plate.foot_a, self.feet[0].base)`) and on a screw foot `screw` (the
-    counterbore's floor, n −z, hardware its screw)."""
+    counterbore's floor, n −z, hardware its screw). A dome is modelled as its full d x h cylinder, an envelope: its
+    volume, and so its mass, reads about three times a real dome's (SJ5027: 1.75g against about 0.6g)."""
 
     process = "none"
     material = "rubber"
@@ -51,11 +52,13 @@ class Board(Part):
     its underside's centre, the board up to its thickness, its components envelope `parts_h` above it over the whole
     outline, a Ø8 well round each hole (assumed) so a screw's head and key reach it. Ports `mounting` (the holes,
     M3 close clearance: `joint(self.tray.standoffs, self.board.mounting, turn=0*deg)`, `screw_fits`, `reach`), `top`
-    (a frame on the board's top, n +z), `bottom` (its underside, `load="up"`: it rests on standoffs). The envelope is
-    solid FR-4, so its mass overstates the board's."""
+    (a frame on the board's top, n +z), `bottom` (its underside, `load="up"`: it rests on standoffs). Its material is
+    `pcb_assembly`, an effective density over the solid envelope (a part has one material): the Uno reads Arduino's
+    listed 25g, the others weigh by their volume at that density (the SKR Mini about 43g, the MKS DLC32 48g, the
+    EiBotBoard 13g)."""
 
     process = "none"
-    material = "fr4"
+    material = "pcb_assembly"
     spec: BoardSpec = ARDUINO_UNO
 
     def __init__(self, name=None, **params):

@@ -150,7 +150,7 @@ def test_naming_the_default_material_is_the_anonymous_one():
 def test_the_builtin_materials():
     assert set(MATERIALS) == {"pla", "petg", "abs", "nylon", "pa12", "aluminium_6061", "steel", "stainless_316",
                               "pine", "oak", "plywood", "brass", "fr4", "stepper_motor", "rolling_bearing",
-                              "gt2_belt", "rubber", "servo"}
+                              "gt2_belt", "rubber", "servo", "servo_mg90s", "pcb_assembly"}
 
 
 def test_a_project_material_overrides_a_builtin_one():

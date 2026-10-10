@@ -3,6 +3,7 @@ material; the drawing's extents; ports where the belt, the shaft and the screws 
 import pytest
 
 from aicad import Assembly, N, build, g, joint, m, mm
+from aicad.errors import AicadError
 from aicad.kernel.evaluate import evaluate, port_frame
 from aicad.kernel.faces import bounds, is_valid, solids_of, volume
 from aicad.parts import Board, Foot, Idler, Nema, Pulley, Servo, ServoHorn
@@ -19,11 +20,16 @@ PARTS = [Pulley(20), Pulley(16), Pulley(20, belt=9 * mm), Idler(20), Idler(None)
          Foot("720"), Board("arduino_uno"), Board("eibotboard"), Board("skr_mini_e3_v3"), Board("mks_dlc32")]
 
 
+def _grams(part) -> float:  # the body's volume (cm3) over the material's density (g/cm3); Task 8 adds `mass()`
+    return volume(evaluate(part).body.shape) / 1000 * MATERIALS[part.material]
+
+
 @pytest.mark.parametrize("part", PARTS, ids=lambda p: f"{type(p).__name__}-{p.spec.name}")
 def test_each_builds_one_valid_solid_bought_in(part):
     body = evaluate(part).body.shape
     assert is_valid(body) and len(solids_of(body)) == 1
-    assert part.process == "none" and part.material in ("aluminium_6061", "servo", "nylon", "rubber", "fr4")
+    assert part.process == "none" and part.material in ("aluminium_6061", "servo", "servo_mg90s", "nylon", "rubber",
+                                                        "pcb_assembly")
     result = build(part)
     assert result.ok and not [d for d in result.diagnostics if d.level == "warning"], [
         d.message for d in result.diagnostics]
@@ -37,7 +43,19 @@ def test_the_20t_pulley():
     assert tuple(round(c, 6) for c in belt.origin) == (0.0, 0.0, 10.0) and tuple(belt.n) == (0.0, 0.0, 1.0)
     assert built.part.belt.hardware is dd.PULLEY_20T
     grub = port_frame(built, built.part.grub_a)
-    assert tuple(round(c, 6) for c in grub.origin) == (8.0, 0.0, 3.25) and str(built.part.grub_a.hardware) == "M3 set screw"
+    assert tuple(round(c, 6) for c in grub.origin) == (8.0, 0.0, 3.25)
+    assert str(built.part.grub_a.hardware) == "M3 set screw"
+
+
+def test_the_pulley_second_grub_and_the_idler_frames():
+    built = evaluate(Pulley(20))
+    grub = port_frame(built, built.part.grub_b)
+    assert tuple(round(c, 6) for c in grub.origin) == (0.0, 8.0, 3.25) and tuple(grub.n) == (0.0, 1.0, 0.0)
+    built = evaluate(Idler(20))
+    belt, top, bore = (port_frame(built, getattr(built.part, n)) for n in ("belt", "top", "bore"))
+    assert [round(f.origin[2], 6) for f in (bore, belt, top)] == [0.0, 4.25, 8.5]
+    assert [tuple(f.n) for f in (bore, belt, top)] == [(0.0, 0.0, -1.0), (0.0, 0.0, 1.0), (0.0, 0.0, 1.0)]
+    assert built.part.belt.hardware is dd.IDLER_20T
 
 
 def test_idlers():
@@ -54,20 +72,65 @@ def test_the_sg90():
     holes = port_frame(built, built.part.tabs)
     xs = sorted(round(p[0], 3) for p in holes.points)
     assert round(xs[1] - xs[0], 3) == 27.1  # MCAD's 27.1, not the probe's 27.5
-    mass = volume(built.body.shape) / 1000 * MATERIALS["servo"]
-    assert mass == pytest.approx(9.0, abs=0.2)  # TowerPro's 9g: the fitted effective density
+    assert _grams(Servo("SG90")) == pytest.approx(9.0, abs=0.2)  # TowerPro's 9g: the fitted effective density
 
 
-def test_the_horn_seats_on_the_shaft():
+def test_each_servo_weighs_its_datasheet():
+    for name in ("SG90", "MG90S"):
+        part = Servo(name)
+        assert _grams(part) == pytest.approx(part.spec.mass.to(g), abs=0.2), name  # SG90 9g, MG90S 13.4g
+
+
+def test_the_tab_holes_are_the_drawn_2mm():
+    built = evaluate(Servo("SG90"))
+    (bore,) = built.part.tab_holes.spec.segments
+    assert bore.d.value == 2.0 and built.part.tabs.hardware.name == "M2"  # not ISO 273's 2.2
+    assert tuple(round(c, 3) for c in port_frame(built, built.part.tabs).origin)[2] == 19.5  # the tab's top
+    assert tuple(port_frame(built, built.part.tabs).n) == (0.0, 0.0, 1.0)
+    assert tuple(port_frame(built, built.part.base).n) == (0.0, 0.0, -1.0)
+
+
+def _lift(name="SG90", style="single"):
     class Lift(Assembly):
         def build(self):
-            self.servo = Servo("SG90")
-            self.horn = ServoHorn("SG90", "single")
+            self.servo = Servo(name)
+            self.horn = ServoHorn(name, style)
             joint(self.servo.shaft, self.horn.hub)
 
-    built = evaluate(Lift())
+    return evaluate(Lift())
+
+
+def test_the_horn_seats_over_the_spline():
+    built = _lift()
     tip = port_frame(built, built.part.horn.tip)
-    assert round(tip.origin[0], 3) == 12.0 and round(tip.origin[2], 3) >= 30.3  # the arm 12mm out, above the shaft
+    # the hub rests on the case top (27), over the 3.3mm spline: the arm's midplane 4 - 1.5/2 up the hub
+    assert tuple(round(c, 3) for c in tip.origin) == (12.0, 0.0, 30.25)
+    assert tuple(round(c, 6) for c in tip.n) == (1.0, 0.0, 0.0)
+    built = _lift("MG90S")  # its spline stands 4.1 over the case, which tops at 28.4
+    assert round(port_frame(built, built.part.horn.tip).origin[2], 3) == 28.4 + 4 - 0.75
+
+
+def test_the_horn_hub_is_bored_for_the_spline():
+    horn = evaluate(ServoHorn("SG90", "single")).body.shape
+    x0, y0, z0, x1, y1, z1 = bounds(horn)
+    assert (round(z0, 3), round(z1, 3)) == (0.0, 4.0)  # the hub 4 tall, its bottom on the case top when seated
+    deeper = evaluate(ServoHorn("MG90S", "single")).body.shape  # its spline stands 4.1 over the case: a deeper bore
+    assert volume(deeper) < volume(horn) - 1.0
+
+
+def test_horn_arms_and_a_servo_it_refuses():
+    for style, tips in (("single", 1), ("double", 2), ("cross", 4)):
+        part = ServoHorn("SG90", style)
+        assert len(part.spec.arms) == tips
+        built = _lift("SG90", style)
+        assert tuple(round(c, 3) for c in port_frame(built, built.part.horn.tip).origin)[:2] == (12.0, 0.0)
+        x0, y0, z0, x1, y1, z1 = _box(ServoHorn("SG90", style))
+        assert (x0 < -11.9, y0 < -11.9) == (tips > 1, tips > 2) and x1 == 12.0  # the 180deg and 90/270deg arms
+    with pytest.raises(AicadError) as e:
+        ServoHorn("SG91", "single")
+    assert e.value.code == "bad-part"
+    with pytest.raises(AicadError):
+        ServoHorn("SG90", "triple")
 
 
 def test_feet():
@@ -85,6 +148,27 @@ def test_boards():
     pattern = port_frame(built, built.part.mounting)
     assert sorted({round(abs(p[0]), 3) for p in pattern.points}) == [24.13]
     assert built.part.mounting.hardware.name == "M3" and built.part.bottom.load is not None
+
+
+def test_the_uno_holes_are_not_mirrored():
+    """The asymmetric Uno: each hole, placed in the world on the n -z mounting face, is where the drawing puts it."""
+    built = evaluate(Board("arduino_uno"))
+    pattern = port_frame(built, built.part.mounting)
+    assert tuple(pattern.n) == (0.0, 0.0, -1.0)
+    world = sorted((round(float(pattern.point(u, v)[0]), 2), round(float(pattern.point(u, v)[1]), 2))
+                   for u, v in pattern.points)
+    drawn = sorted((round(x - 34.29, 2), round(y - 26.67, 2))
+                   for x, y in ((13.97, 2.54), (15.24, 50.8), (66.04, 35.56), (66.04, 7.62)))
+    assert world == drawn
+    top, bottom = port_frame(built, built.part.top), port_frame(built, built.part.bottom)
+    assert (round(top.origin[2], 3), tuple(top.n)) == (1.6, (0.0, 0.0, 1.0)) and tuple(bottom.n) == (0.0, 0.0, -1.0)
+
+
+def test_boards_weigh_what_boards_do():
+    # Arduino's own 25g (A000066's weight, typical for the Uno alone); the pcb_assembly density is fitted to it
+    assert _grams(Board("arduino_uno")) == pytest.approx(25.0, abs=0.5)
+    for name, lo, hi in (("skr_mini_e3_v3", 25, 60), ("mks_dlc32", 25, 60), ("eibotboard", 8, 25)):
+        assert lo <= _grams(Board(name)) <= hi, name
 
 
 def test_nema_takes_a_datasheet():

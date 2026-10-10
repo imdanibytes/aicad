@@ -16,12 +16,12 @@ NUT_ROOM = 5 * mm
 
 
 class Nema(Part):
-    """A NEMA 14, 17 or 23 stepper (`Nema(17, length=40*mm)`; the body lengths are the drawings' families; `torque=` (holding, N·m) and
-    `inertia=` (rotor, g·cm²) from your motor's datasheet replace the NEMA 17 table's). Origin
-    the flange face's centre, +z out of it: the body behind (−z), the pilot boss and the shaft in front, the D-flat
-    the shaft's last `flat_length` facing +y, the connector's keep-out at the rear on −y. Ports: `face` (the flange
-    face, n +z: `joint(self.plate.seat, self.motor.face)`), `shaft` (the boss face on the axis, n along the shaft),
-    `shaft_tip`, `screws` (the tapped holes, the Holes `screw_holes`: `screw_fits(M3, 8*mm, through=plate.holes,
+    """A NEMA 14, 17 or 23 stepper (`Nema(17, length=40*mm)`; the body lengths are the drawings' families;
+    `torque=` (holding, N·m) and `inertia=` (rotor, g·cm²) from your motor's datasheet replace the NEMA 17 table's).
+    Origin the flange face's centre, +z out of it: the body behind (−z), the pilot boss and the shaft in front,
+    the D-flat the shaft's last `flat_length` facing +y, the connector's keep-out at the rear on −y. Ports: `face`
+    (the flange face, n +z: `joint(self.plate.seat, self.motor.face)`), `shaft` (the boss face on the axis, n along the
+    shaft), `shaft_tip`, `screws` (the tapped holes, the Holes `screw_holes`: `screw_fits(M3, 8*mm, through=plate.holes,
     into=motor.screw_holes)`).
     NEMA 23 is through-bolted: its `screws` are the drawing's Ø5.0 holes through its `flange_t` flange (typical
     5mm), and the body behind is relieved at the corners so an M5 nut and washer sit behind each hole.

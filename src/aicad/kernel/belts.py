@@ -164,9 +164,30 @@ def wrap_frame(node: Built, wrap, moves: dict | None = None, source: str | None 
 
 def end_exits(node: Built, port, moves: dict | None = None) -> list[tuple[tuple, tuple, float]]:
     """A clamp end's exits `(point, direction, engagement)` in the assembly's frame: a frame port's origin and u
-    (12mm engaged: six teeth). A `hole.belt_clamp` port: G2b Task 7 (`clamp_frames`)."""
+    (12mm engaged: six teeth); a `hole.belt_clamp` port's two slot ends (G2b Task 7), each on the belt's pitch line
+    (`clamp_pitch_offset` from the slot's centre line, away from its ridges) and mid-plane (half the belt's width
+    + `CLAMP_DEPTH` below the face), its direction out of the slot, engaging the clamp's teeth x 2mm (a plain
+    slot's length). `solve_belt` takes the exit nearer the end's wrap."""
+    from aicad.core.features import Holes
+    from aicad.hole.make import CLAMP_DEPTH, clamp_pitch_offset
+
     frame = port_frame(node, port)
     trsf = None if moves is None else moves.get(port.owner.name)
+    ref = port.ref
+    if isinstance(ref, Holes) and ref.spec is not None and ref.spec.purpose == "belt_clamp":
+        spec = ref.spec
+        a, c = (frame.u, frame.v) if spec.along == "u" else (frame.v, tuple(-x for x in frame.u))
+        side = -1 if spec.teeth_on in ("-v", "+u") else 1
+        off = -side * clamp_pitch_offset(spec)
+        down = spec.item.width.value / 2 + CLAMP_DEPTH.value
+        L = spec.clamp_length.value
+        engaged = 2.0 * spec.teeth if spec.teeth else L
+        out = []
+        for s in (1, -1):
+            p = tuple(o + s * L / 2 * x + off * y - down * z for o, x, y, z in zip(frame.origin, a, c, frame.n))
+            point, direction = _moved(p, tuple(s * x for x in a), trsf)
+            out.append((point, direction, engaged))
+        return out
     point, u = _moved(frame.origin, frame.u, trsf)
     return [(point, u, ENGAGED_PLAIN)]
 

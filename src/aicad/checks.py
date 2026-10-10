@@ -21,6 +21,8 @@ Kits add their own declarations, made by their helpers and not exported from
 straight-line motion and a set of parts at another position (`reach(..., at=)`, `mech.Slide`).
 `ThreadsMate` (G2a) is `threads_mate(screw.thread, nut.tapped)`'s, made by `aicad.thread.mate` and exported from
 `aicad` and `aicad.thread`.
+`BeltRule` (G2b) is one of `mech.belt_ok`'s rules; a passing check may warn (`CheckResult.warns`, an allowable code
+the build adds as a warning) and an engineering check carries its record (`CheckResult.inputs`, `Input`s).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass, field
@@ -63,6 +65,10 @@ class CheckResult:
     marks: tuple = field(default=(), repr=False, compare=False)
     # L1: `location` in the checking part's own frame, for the text form (failures say where); not part of the reply
     local_location: tuple | None = field(default=None, repr=False, compare=False)
+    # G2b: a passing check that warns: the allowable code of the warning the build adds for it (`_build._verdicts`)
+    warns: str | None = None
+    # G2b: an engineering check's record, its inputs (`Input`s) with their provenance and source
+    inputs: tuple = ()
 
     def __post_init__(self):
         if self.status not in STATUSES:
@@ -76,7 +82,7 @@ class CheckResult:
         return self.status == PASS
 
     def to_dict(self) -> dict:
-        return {
+        out = {
             "status": self.status,
             "name": self.name,
             "path": self.path,
@@ -87,6 +93,30 @@ class CheckResult:
             "code": self.code,
             "location": _plain(self.location),
         }
+        if self.warns is not None:  # G2b: only when set, as a diagnostic's cause and detail
+            out["warns"] = self.warns
+        if self.inputs:
+            out["inputs"] = [i.to_dict() for i in self.inputs]
+        return out
+
+
+@dataclass(frozen=True)
+class Input:
+    """One input of an engineering check's record (G2b spec §3): its `name`, `value` (a Quantity, a number or
+    text), `provenance` ("measured" from the model, "declared" by the user, "datasheet" or "typical") and `source`
+    (where it comes from: a part's path, a catalogue's page)."""
+
+    name: str
+    value: object
+    provenance: str
+    source: str = ""
+
+    def __str__(self) -> str:
+        shown = self.value if isinstance(self.value, str) else value_text(self.value)
+        return f"{self.name} = {shown} ({self.provenance}{': ' + self.source if self.source else ''})"
+
+    def to_dict(self) -> dict:
+        return {"name": self.name, "value": _plain(self.value), "provenance": self.provenance, "source": self.source}
 
 
 # --- declarations ----------------------------------------------------------------------
@@ -332,6 +362,21 @@ class RigidSweep(Declaration):
 
     def default_name(self) -> str:
         return "sweep"
+
+
+@dataclass(frozen=True, eq=False)
+class BeltRule(Declaration):
+    """One of `mech.belt_ok`'s rules (G2b spec §2; `aicad.kits.mech.belt_checks.RULES`) for `belt`, a direct child
+    `mech.Belt`, against `slide` (or None), `slack` the installation slack (or None: the default); measured by
+    `aicad.kernel.belt_checks`."""
+
+    belt: object = None
+    rule: str = ""
+    slide: object = None
+    slack: object = None
+
+    def default_name(self) -> str:
+        return f"belt_ok({short_name(self.belt)}): {self.rule}"
 
 
 @dataclass(frozen=True, eq=False)

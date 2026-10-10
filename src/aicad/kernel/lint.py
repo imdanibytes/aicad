@@ -231,6 +231,14 @@ def _is_bridge_layer(source, a, b) -> bool:
     return table is not None and is_bridge_layer(table.get(FaceKey(a), ()), table.get(FaceKey(b), ()))
 
 
+def _is_clamp_tooth(source, a, b) -> bool:
+    """Whether faces `a` and `b` bound a belt clamp's ridge (`kernel.holes.is_clamp_tooth`, G2b)."""
+    from aicad.kernel.holes import is_clamp_tooth
+
+    table = getattr(source, "table", None)
+    return table is not None and is_clamp_tooth(table.get(FaceKey(a), ()), table.get(FaceKey(b), ()))
+
+
 def _flags_of(source, *faces) -> frozenset:
     """A body lint's `flags` for `faces` (`_face_sources`' `flags`), or
     none when `source` is not one of its closures."""
@@ -351,11 +359,11 @@ def thin_walls(shape, limit: float):
 
 def _thin_wall(shape, part: Part, name, source, profile: Profile) -> list[Diagnostic]:
     """`thin-wall` warnings: every wall `thin_walls` finds under `min_wall`, but a nut trap's sacrificial bridge
-    (D1)."""
+    (D1) and a belt clamp's ridge (G2b)."""
     diags = []
     for thickness, face_a, face_b, mid in thin_walls(shape, profile.min_wall.value):
-        if _is_bridge_layer(source, face_a, face_b):
-            continue  # D1: a nut trap's sacrificial bridge is one layer on purpose
+        if _is_bridge_layer(source, face_a, face_b) or _is_clamp_tooth(source, face_a, face_b):
+            continue  # D1: a nut trap's sacrificial bridge is one layer on purpose; G2b: a clamp's ridge a tooth's size
         sep = thickness * mm
         diags.append(_diag(
             WARNING, "thin-wall", part,

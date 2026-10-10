@@ -46,6 +46,8 @@ _LINES = (
     "hole-through-everything and cut on through all the part: give depth=, the span from its face to where it "
     "should stop; the pocket is a hex, across corners 2/√3 of across flats (M3 5.8 and 6.7mm, M4 7.3 and 8.4mm with "
     "the play): a nut trap's explain() gives both, for the wall beside it",
+    "  hole.belt_clamp(width=6*mm, teeth=8)  a printed tooth clamp for a GT2 belt's end (a slot, ridges on its -v "
+    "wall); a port on it is a mech.Belt end (aicad help belts)",
     "  a flat (a Shaft's or a PanelPart's) is measured across the flats: from the flat to the far side of the hole, "
     "the D's height (PANEL_M8: 7.1mm, 7.3mm printed)",
     "  spec.explain() says how each number came about, with its sources (process=\"fdm\" unless given): "

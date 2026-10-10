@@ -187,7 +187,8 @@ class Holes(Feature):
                 self.depth = None if diameter.depth is None else diameter.depth.value
             # the kernel resolves the spec with these (a tapped hole's thread with [fits] thread too, G2a): the
             # part's cache key holds them
-            note_profile_reads(thread=diameter.purpose == "tapped", nut=diameter.purpose == "nut_trap")
+            note_profile_reads(thread=diameter.purpose == "tapped", nut=diameter.purpose == "nut_trap",
+                               clamp=diameter.purpose == "belt_clamp")
         else:
             self.spec = None
             self.r = positive(diameter, "Holes diameter", src) / 2

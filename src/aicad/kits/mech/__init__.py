@@ -114,12 +114,24 @@ belt that cannot be solved is `bad-belt` at its line (`BeltError`):
     self.belt = mech.Belt([(self.pulley, "ccw"), (self.idler, "ccw")],
                           ends=(self.carriage.clamp_a, self.carriage.clamp_b), width=6 * mm)
 
+`mech.belt_ok(belt, slide=None)` yields one check per Gates rule the belt
+keeps (`belt_checks.RULES`: teeth in mesh, wrap, smallest pulley, idlers,
+faces, clamps, spans along the slide, length, tensioner, tension), each
+sourced: an error where a rule protects function, a warning (an allowable
+code: `belt-mesh`, `belt-idler`, `belt-face`, `belt-tensioner`) where it
+protects quiet running, info for the tension targets. A belt's end may be a
+`hole.belt_clamp` slot's port:
+
+    yield from mech.belt_ok(self.belt, slide=y_slide)
+
 `aicad help gears` (`gears_text()`, the MCP resource
 `aicad://reference/gears`) is the kit's reference; examples/gearbox the
 whole planetary gearbox.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+from aicad.kits.mech import belt_checks
 from aicad.kits.mech.belt import Belt, BeltError, Idler
+from aicad.kits.mech.belt_checks import belt_ok
 from aicad.kits.mech.checks import meshes, turns
 from aicad.kits.mech.help import gears_text
 from aicad.kits.mech.mesh import Mesh, planar_motion
@@ -134,5 +146,5 @@ from aicad.kits.mech.worm import WormPair, WormSpec
 
 __all__ = ["Belt", "BeltError", "GearError", "GearSpec", "Idler", "LeadScrewPair", "MODULES", "Mesh", "Options",
            "Planetary", "Rack", "RackPiece", "RackSpec", "Rejected", "RingGear", "Slide", "SpurGear", "Train", "Worm",
-           "WormPair", "WormSpec", "WormWheel", "check_of", "flank_start", "gear_sketch", "gears_text", "inv",
-           "inv_inverse", "meshes", "planar_motion", "ring_sketch", "turns"]
+           "WormPair", "WormSpec", "WormWheel", "belt_checks", "belt_ok", "check_of", "flank_start", "gear_sketch",
+           "gears_text", "inv", "inv_inverse", "meshes", "planar_motion", "ring_sketch", "turns"]

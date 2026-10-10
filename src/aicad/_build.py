@@ -300,7 +300,16 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool) -> tuple[
             checks += run_follows(built, profile, on_error=_check_error)
     except Exception as err:
         diagnostics.append(_diagnostic_or_raise(err, part, debug))
+    diagnostics += _check_warnings(checks)
     return diagnostics, checks, linted
+
+
+def _check_warnings(checks: list[CheckResult]) -> list[Diagnostic]:
+    """G2b: a warning diagnostic for each passing check that warns (`CheckResult.warns`, an allowable code: a
+    belt's rule that protects quiet running, a close inertia ratio), so `allow(code, reason=...)` takes it and the
+    summary counts it; its path, source and message the check's."""
+    return [Diagnostic(WARNING, c.warns, c.path, f"{c.name}: {c.message}", source=c.source)
+            for c in checks if c.warns is not None and c.passed]
 
 
 def _verdict_key(cache, built: Built, stats: dict | None, profile: Profile, debug: bool) -> str | None:

@@ -4,7 +4,9 @@ countersink) is one revolve of its half-section about the hole's axis (`sweeps.r
 prism of its section (`ops._prism`). Faces: `start` (the opening), `seat` (a counterbore's wall and floor, a
 countersink's cone), `wall`, `bottom` (blind only), each with its pattern `index`. The tools are cut as
 `ops.holes` cuts its cylinders: overlapping tools fused first, and the opening's ceiling kept where material stands
-over it. A spec hole with no depth goes through the material it starts in and stops where it first comes out
+over it. A belt clamp (G2b, `hole.belt_clamp`) is one prism of its slot's outline, its ridges notched in from one
+wall (`belt_clamp_tool`): faces `start`, `bottom`, `clamp` (its walls) and `teeth` (its ridges, which the wall lints
+leave out, `is_clamp_tooth`). A spec hole with no depth goes through the material it starts in and stops where it first comes out
 (`_through_length`), never on through every wall behind it, as a diameter hole does.
 
 On FDM a plain round bore whose axis lies within `TEARDROP_WITHIN` of horizontal (perpendicular to the part's
@@ -65,6 +67,53 @@ def is_bridge_layer(tags_a, tags_b) -> bool:
     return False
 
 
+def is_clamp_tooth(tags_a, tags_b) -> bool:
+    """Whether two faces bound one of a belt clamp's ridges (G2b, `hole.belt_clamp`): both a clamp's `teeth`, of one
+    feature. A ridge is sized to the belt's teeth, not a wall: the wall lints and `min_wall` leave it out."""
+    a = {(t.feature, t.index) for t in tags_a if t.role == "teeth"}
+    return bool(a & {(t.feature, t.index) for t in tags_b if t.role == "teeth"})
+
+
+RIDGE_H, RIDGE_W = 0.75, 1.0  # mm: a clamp's ridge, the belt's tooth height tall, half the 2mm pitch wide (typical)
+
+
+def belt_clamp_tool(feature, f: Frame, centre: Vec, segments: list, index) -> TaggedShape:
+    """A belt clamp's tool (G2b): the slot's outline on the drilled face, `along` its u or v, the resolved gap
+    across, its ridges notched in from the `teeth_on` wall, extruded along -n its depth. Faces: the mouth `start`, the
+    floor `bottom`, the ridges' `teeth`, the rest `clamp`."""
+    spec = feature.spec
+    (slot,) = segments
+    L, h, depth = spec.clamp_length.value, slot.d / 2, slot.length
+    a, c = (f.u, f.v) if spec.along == "u" else (f.v, tuple(-x for x in f.u))  # a x c = n
+    side = -1 if spec.teeth_on in ("-v", "+u") else 1  # the ridged wall at c = side * h ("+u" is -c along v)
+    pts = [(-L / 2, -h)]
+    keys = []
+    for k in range(spec.teeth or 0):  # canonical: the ridged wall at c = -h, the ridges rising into the slot
+        x = -L / 2 + 2 * k + 1
+        pts += [(x - RIDGE_W / 2, -h), (x - RIDGE_W / 2, -h + RIDGE_H), (x + RIDGE_W / 2, -h + RIDGE_H),
+                (x + RIDGE_W / 2, -h)]
+        keys += [f"w{k}", f"t{k}a", f"t{k}b", f"t{k}c"]
+    pts += [(L / 2, -h), (L / 2, h), (-L / 2, h)]
+    keys += ["wall", "end_b", "back", "end_a"]
+    edges = [(key, pts[i], pts[(i + 1) % len(pts)]) for i, key in enumerate(keys)]
+    if side > 0:  # mirrored across the slot's centre line, reversed to stay counterclockwise
+        edges = [(key, (q[0], -q[1]), (p[0], -p[1])) for key, p, q in reversed(edges)]
+    frame = Frame(centre, a, c, f.n)
+    keyed = [(key, _line(frame, p, q)) for key, p, q in edges]
+    shape, roles = _prism(feature, _section(frame, keyed, feature), tuple(-x * depth for x in f.n), None, "hole")
+    faces = {}
+    for key, tag in roles.items():
+        if tag.role == "start":
+            faces[key] = frozenset({Tag(feature, "start", index=index)})
+        elif tag.role == "end":
+            faces[key] = frozenset({Tag(feature, "bottom", index=index)})
+        elif tag.key is not None and str(tag.key).startswith("t"):
+            faces[key] = frozenset({Tag(feature, "teeth", index=index)})
+        else:
+            faces[key] = frozenset({Tag(feature, "clamp", index=index)})
+    return TaggedShape(shape, TagTable(faces))
+
+
 def cut_radius(feature, owner, profile) -> float:
     """The widest radius (mm) `feature` (a `Holes`) is cut at on its part `owner`: a diameter hole's `r`; a spec's
     widest segment resolved for `owner`'s effective process under `profile` (on FDM with its allowance). A
@@ -72,6 +121,8 @@ def cut_radius(feature, owner, profile) -> float:
     if feature.spec is None:
         return feature.r
     resolved = feature.spec.resolve(process_of(owner, profile).value, profile)
+    if feature.spec.purpose == "belt_clamp":  # G2b: the slot's half diagonal
+        return math.hypot(feature.spec.clamp_length.value / 2, resolved.segments[0].d / 2)
     # a nut trap's hex: across its corners (D1)
     return max(s.d / (math.cos(math.pi / 6) if s.shape == "hex" else 1.0) for s in resolved.segments) / 2
 
@@ -114,7 +165,9 @@ def spec_holes(target: TaggedShape, frame, feature, profile, notes: list | None 
                     said.setdefault(*note)
             segments = fitted if blind else _fitted(list(resolved.segments), length, feature)
             axes.append((f, i, centre, feature.depth if blind else length, blind))
-            if feature.spec.purpose == "nut_trap":
+            if feature.spec.purpose == "belt_clamp":  # G2b: blind, its spec's depth
+                tool = belt_clamp_tool(feature, f, centre, segments, i)
+            elif feature.spec.purpose == "nut_trap":
                 tool = nut_trap_tool(feature, f, centre, segments, blind, i, resolved, direction,
                                      profile.layer_height.value)
             elif outline.toward is not None:

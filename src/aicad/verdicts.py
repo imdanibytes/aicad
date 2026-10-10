@@ -29,11 +29,12 @@ import json
 from contextvars import ContextVar
 from pathlib import Path
 
-from aicad.checks import CheckResult
+from aicad.checks import CheckResult, Input
 from aicad.core.units import Bound, Quantity
 from aicad.diagnostics import Diagnostic
 
-FORMAT = 3  # 2: the project files the checks read; 3: a check's marks and local location (L1)
+FORMAT = 4  # 2: the project files the checks read; 3: a check's marks and local location (L1); 4: a check's warns
+# and inputs (G2b)
 
 # The project files read while a build lints and checks (`_build` sets a
 # list; `project.read_project_file` appends): `[root, path, sha256]` of each
@@ -80,7 +81,7 @@ def _back(v):
 _DIAGNOSTIC = ("level", "code", "path", "message", "source", "measured", "expected", "location",
                "suppressed_reason", "cause", "detail")
 _CHECK = ("name", "path", "status", "message", "measured", "expected", "source", "code", "location", "marks",
-          "local_location")
+          "local_location", "warns")
 
 
 def dump(diagnostics: list[Diagnostic], checks: list[CheckResult], linted: bool,
@@ -96,7 +97,8 @@ def dump(diagnostics: list[Diagnostic], checks: list[CheckResult], linted: bool,
             "reads": [list(r) for r in dict.fromkeys(tuple(r) for r in reads)],
             "diagnostics": [{**{f: _value(getattr(d, f)) for f in _DIAGNOSTIC}, "covered": c}
                             for d, c in zip(diagnostics, covered, strict=True)],
-            "checks": [{**{f: _value(getattr(c, f)) for f in _CHECK}, "ports": [str(p) for p in c.ports]}
+            "checks": [{**{f: _value(getattr(c, f)) for f in _CHECK}, "ports": [str(p) for p in c.ports],
+                        "inputs": [[i.name, _value(i.value), i.provenance, i.source] for i in c.inputs]}
                        for c in checks],
         }, separators=(",", ":")).encode("utf-8")
     except _Unstorable:
@@ -128,7 +130,8 @@ def load(data: bytes) -> tuple[list[Diagnostic], list[CheckResult], bool, list] 
             return None
         diagnostics = [Diagnostic(**{f: _back(d[f]) for f in _DIAGNOSTIC}, flags=Covered(d["covered"]))
                        for d in entry["diagnostics"]]
-        checks = [CheckResult(**{f: _back(c[f]) for f in _CHECK}, ports=tuple(c["ports"]))
+        checks = [CheckResult(**{f: _back(c[f]) for f in _CHECK}, ports=tuple(c["ports"]),
+                              inputs=tuple(Input(n, _back(v), p, s) for n, v, p, s in c["inputs"]))
                   for c in entry["checks"]]
         return diagnostics, checks, bool(entry["linted"]), entry["reads"]
     except Exception:  # builtin-ok: an entry that does not read is a miss

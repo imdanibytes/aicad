@@ -76,9 +76,9 @@ from OCP.TopExp import TopExp, TopExp_Explorer
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Compound
 
-from aicad.checks import (FAIL, PASS, Check, CheckResult, Declaration, Fits, Gap, HoleCheck, MaxOverhang,
-                          MinWall, NoInterference, PartDistance, Reach, RigidSweep, ScrewFits, Shift, Spin, StackCheck,
-                          ThreadsMate)
+from aicad.checks import (FAIL, PASS, BeltRule, Check, CheckResult, Declaration, Fits, Gap, HoleCheck,
+                          MaxOverhang, MinWall, NoInterference, PartDistance, Reach, RigidSweep, ScrewFits, Shift, Spin,
+                          StackCheck, ThreadsMate)
 from aicad.core.datums import Datum, DatumRef
 from aicad.core.graph import EncapsulationError, ModelError, Ref
 from aicad.timing import span, timed
@@ -90,8 +90,8 @@ from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.history import shapes_of
 from aicad.kernel.faces import (FaceKey, centroid, edges_of, faces_of, is_planar, plane_normal, solids_of,
                                 vertices_of, volume, volume_props)
-from aicad.kernel.lint import (OVERHANG_MARGIN, _face_sources, _is_bridge_layer, _is_clip_face, _tight_bounds,
-                               overhangs, thin_walls)
+from aicad.kernel.lint import (OVERHANG_MARGIN, _face_sources, _is_bridge_layer, _is_clamp_tooth, _is_clip_face,
+                               _tight_bounds, overhangs, thin_walls)
 from aicad.process import print_direction_of
 from aicad.profile import Profile
 from aicad.refs.tags import face_label
@@ -270,6 +270,11 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             return measure_reach(node, decl, profile)
         if isinstance(decl, RigidSweep):
             return _rigid_sweep(node, decl)
+        if isinstance(decl, BeltRule):  # G2b
+            from aicad.kernel.belt_checks import measure_belt_rule
+
+            _child(node, decl.belt, decl)
+            return measure_belt_rule(node, decl)
     except AicadError as err:
         return _result(node, decl, FAIL, f"{decl.label}: {_own_message(err, node.part.path)}", code=err.code)
     except Exception as err:
@@ -328,13 +333,16 @@ def _units(built: Built) -> list[Built]:
 
 
 def _result(node: Built, decl: Declaration, status: str, message: str, measured=None, expected=None, *,
-            code: str | None = None, location=None, marks=(), said: bool = False) -> CheckResult:
+            code: str | None = None, location=None, marks=(), said: bool = False, warns: str | None = None,
+            inputs=()) -> CheckResult:
     """A check's result. `said`: the message already says where (a gap's nearest points), so the text form adds
-    no location line (`local_location` is left unset)."""
+    no location line (`local_location` is left unset). `warns`: a passing check's allowable warning code, `inputs`
+    an engineering check's record (G2b)."""
     ports = tuple(p for p in (decl.a, decl.b) if isinstance(p, Port)) if isinstance(decl, Gap) else ()
     return CheckResult(decl.label, node.part.path, status, message, measured, expected, decl.source,
                        code=code, location=location, ports=ports, marks=tuple(marks),
-                       local_location=None if location is None or said else node.to_local(location))
+                       local_location=None if location is None or said else node.to_local(location),
+                       warns=warns, inputs=tuple(inputs))
 
 
 def _local_text(node: Built, point) -> str:
@@ -467,8 +475,8 @@ def _min_wall(node: Built, decl: MinWall, profile: Profile, narrow: list | None 
         source = _face_sources(built)
         flags = source.flags
         for thickness, a, b, mid in thin_walls(shape, math.inf):
-            if _is_bridge_layer(source, a, b):
-                continue  # D1: a nut trap's sacrificial bridge is one layer on purpose
+            if _is_bridge_layer(source, a, b) or _is_clamp_tooth(source, a, b):
+                continue  # D1: a nut trap's sacrificial bridge is one layer on purpose; G2b: a belt clamp's ridge
             if decl.on is not None and not _covered(flags, (a, b), decl.on):
                 continue
             if any(_covered(flags, (a, b), on) for on in others):

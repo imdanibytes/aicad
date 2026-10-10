@@ -323,7 +323,7 @@ def test_lookup_bearing_finds_the_catalogs_608_first_then_the_bought_in_bearings
     assert [i.name for i in found[1:]] == [
         "LM8UU", "LM10UU", "LM12UU", "LM8LUU", "LM10LUU", "LM12LUU", "SC8UU", "SC10UU", "SC12UU",
         "623", "624", "625", "626", "688", "608", "F623", "F624", "F625", "F626", "F688", "F608", "688ZZ", "F688ZZ",
-        "KFL08", "KP08"]
+        "KFL08", "KP08", "695", "F695"]
 
 
 def test_catalog_items_have_a_compact_repr():

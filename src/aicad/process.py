@@ -84,6 +84,10 @@ MATERIALS = {
     "stepper_motor": 3.79,
     # typical: an LM8UU's about 14g and a 608's about 12g over their solid rings (3.03 and 2.31cm³: 14.9 and 11.3g)
     "rolling_bearing": 4.9,
+    # typical: a GT2 belt's 11.0 g/m (ISC's Gates 2MGT-06 weights) over its 6 x 1.38mm section (G2b)
+    "gt2_belt": 1.33,
+    # typical: polyurethane and Buna-S bumpers, 1.1 to 1.2 (G2b: aicad.parts.Foot)
+    "rubber": 1.10,
     "pine": 0.55,
     "oak": 0.75,
     "plywood": 0.60,

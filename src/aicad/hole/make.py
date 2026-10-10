@@ -336,6 +336,9 @@ def _lip(item, shoulder, who: str, source) -> tuple[Quantity, str]:
         # 2Z/2RS one of the same number (ball_bearing("608ZZ") is the open spec) is told apart only by shoulder=<lip>
         shielded = item.name.endswith("ZZ") and item.housing_shoulder_shielded is not None
         value = item.housing_shoulder_shielded if shielded else item.housing_shoulder
+        if value is None:  # the 695 and F695 (G2b) have no sourced shoulders
+            raise HoleError(f"hole.bore {who}: {item.name} has no sourced housing shoulder; give shoulder=<the lip's "
+                            "diameter>, shoulder=11*mm", source=source)
         note = ("the shielded bearing's housing shoulder" if shielded else "the open bearing's housing shoulder")
         more = "" if shielded else " (a 2Z/2RS bearing's is smaller: give shoulder=<lip> for it)"
         return Quantity(value.value, "length"), f"{note}, {value.source} (Da max){more}"

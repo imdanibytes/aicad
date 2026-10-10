@@ -2,6 +2,8 @@
 (`aicad.parts.data`; `aicad catalog lm8uu` prints it with its sources) and each is a `Part` (Task 2): `process =
 "none"`, a material, a simple but dimensionally correct body, ports naming its mating faces and axes. Pure Python."""
 from aicad.parts.data import *  # noqa: F403 (the data's names are the package's)
+from aicad.parts import drive_data  # after data: data loads drive_data itself for its NEMA torque
+from aicad.parts.drive_data import *  # noqa: F403 (G2b: the drive's data, sourced)
 from aicad.parts.data import (ITEMS, PartError, ball_bearing, bearing_block, carriage, coupler, flange_nut, hex_key,
                               key_for, lead_screw, linear_bearing, nema, pillow_block, rail, rod, screwdriver,
                               shaft_support)
@@ -12,7 +14,7 @@ from aicad.parts.screws import FlangeNut, LeadScrew
 
 __all__ = [
     "BallBearing", "BearingBlock", "Carriage", "Coupler", "FlangeNut", "LeadScrew", "LinearBearing", "Nema",
-    "PillowBlock", "Rail", "Rod", "ShaftSupport",
+    "PillowBlock", "Rail", "Rod", "ShaftSupport", "drive_data", "B695", "F695", *drive_data.__all__,
     "BallBearingSpec", "BearingBlockSpec", "CarriageSpec", "CouplerSpec", "FINGERS", "FlangeNutSpec", "HAND_D",
     "HAND_L", "HexKey", "KEYS", "LeadScrewSpec", "LinearBearingSpec", "NemaSpec", "PillowBlockSpec", "RailSpec",
     "RodSpec", "Screwdriver", "SetScrew", "ShaftSupportSpec",

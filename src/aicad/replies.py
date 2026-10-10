@@ -484,6 +484,18 @@ CUSTOM_BY_KIND = {
     "pillow_block": ['your own: PillowBlock(spec=PillowBlockSpec(name=..., bore=..., length=..., ...))'],
     "hex_key": ["your own: reach(..., room=<the key's arm>)"],
     "screwdriver": ["your own: reach(..., room=<the blade's length>)"],
+    "pulley": ['your own: Pulley(spec=PulleySpec(name="GT2_24T_6", teeth=24, belt=6*mm, bore=8*mm, pd=15.28*mm, '
+               'od=14.77*mm, face=7*mm, flange_d=19*mm, flange_t=1*mm, hub_d=18*mm, hub_l=7*mm, grub_z=3.5*mm, '
+               'source="your pulley\'s drawing"))'],
+    "idler": ['your own: Idler(spec=IdlerSpec(name="MY_IDLER", teeth=20, belt=6*mm, bore=5*mm, od=12.22*mm, '
+              'face=7*mm, flange_d=18*mm, flange_t=1*mm, source="..."))  (a stack of bearings: mech.Idler([...]))'],
+    "belt": ["your own: mech.Belt([...], width=6*mm)  (GT2 6 and 9mm; another profile is not modelled)"],
+    "servo": ['your own: Servo(spec=dataclasses.replace(parts.SG90, name="MY_SERVO", hole_pitch=28*mm, '
+              'source="your servo\'s drawing"))'],
+    "horn": ['your own: ServoHorn(spec=dataclasses.replace(parts.horn("single"), arm=15*mm))'],
+    "foot": ['your own: Foot(spec=FootSpec(name="MY_FOOT", family="cylinder", d=15*mm, h=5*mm, source="..."))'],
+    "board": ['your own: Board(spec=BoardSpec(name="my_board", length=60*mm, width=55*mm, thickness=1.6*mm, '
+              'hole_d=3.2*mm, parts_h=14*mm, holes=((3.5*mm, 3.5*mm), ...), source="your board\'s drawing"))'],
 }
 
 

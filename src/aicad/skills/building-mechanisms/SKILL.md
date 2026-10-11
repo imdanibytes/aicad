@@ -1,12 +1,13 @@
 ---
 name: building-mechanisms
-description: Use when a design moves (a carriage on rods or a rail, a lead screw, a motor driving a shaft, a stage, a slide) or takes bought-in motion parts (a stepper, a coupler, LM8UU bearings, rods, a flange nut, 608s): place the bought-in parts from aicad.parts, prove the stroke with mech.Slide or a lead-screw Train, and every screw's reach.
+description: Use when a design moves (a carriage on rods or a rail, a lead screw, a motor driving a shaft, a stage, a slide, a belt drive (GT2 pulleys, a belt clamped at a carriage, a tensioner), a servo pen lift, a plotter's axis) or takes bought-in motion parts (a stepper, a coupler, LM8UU bearings, rods, a flange nut, 608s, pulleys, idlers, a servo): place the bought-in parts from aicad.parts, declare a belt with mech.Belt and prove it with belt_ok, size the motor with drives, prove the stroke with mech.Slide or a Train, and every screw's reach.
 ---
 
 # Building mechanisms
 
 A mechanism is mostly bought-in parts held in the right places by printed ones. Place each bought-in part as a
-part (aicad.parts: Nema, Coupler, LeadScrew, FlangeNut, Rod, LinearBearing, BallBearing, Rail, Carriage), never
+part (aicad.parts: Nema, Coupler, LeadScrew, FlangeNut, Rod, LinearBearing, BallBearing, Rail, Carriage, Pulley,
+Idler, Servo, ServoHorn), never
 from memory: its sizes are sourced, and its body lets aicad check interference and measure against it. Then prove
 the motion over its whole stroke, and that every screw can be reached once the parts are together.
 
@@ -21,6 +22,9 @@ the motion over its whole stroke, and that every screw can be reached once the p
 - [ ] reach: Every screw passes reach() (at the carriage's position it is driven from: at=slide.to(...)), or the docstring says why the conservative check is wrong there.
 - [ ] nut-traps: A nut is held in hole.nut_trap (screw_fits into it), its print orientation stated: a top-loaded pocket opens away from the bed, a captive one has its slot.
 - [ ] load-path: A load hangs from no screw in tension: a flange nut's flange under the carriage (no load-path note).
+- [ ] belt: An open belt clamped at the carriage (mech.Belt(..., ends=(clamp_a, clamp_b)), hole.belt_clamp()), its wraps from aicad.parts (Pulley, Idler, or a stack of F695s on its back), belt_ok(belt, slide=...) passing; its tensioner a Slide on its idler (tensioner=), locked by a screw (never a free spring on an axis that reverses), its range at least belt_ok's travel (2mm + stretch + installation slack); a closed loop only between shafts, its stock length reached.
+- [ ] drive-sizing: Each motor passes mech.drives(motor, train, accel=, speed=) with no inertia-ratio warning, or the docstring says why (a closed-loop driver); each guide rod passes mech.sag; no mass typed as a constant (mass(part) reads it).
+- [ ] pen-lift: A servo lifts the pen and gravity lowers it: mech.Swing on the horn plus mech.Follower on the sleeve, turns over the swing (the lift's travel in its message), mech.lifts passing with no servo-preload warning.
 
 ## Steps
 
@@ -44,6 +48,9 @@ the motion over its whole stroke, and that every screw can be reached once the p
 | a stepper lifting a carriage | `Nema(17)` on a card-made plate, `Coupler`, `LeadScrew("Tr8x2")`, `FlangeNut("T8")` under the carriage, a `mech.Train` of a `mech.LeadScrewPair` |
 | a shaft in two bearings | `BallBearing("608")` x 2 in `hole.bore(..., fit="press", shoulder=True)`, the spacer a `Stack` (fitting-parts) |
 | a nut held in a printed part | `hole.nut_trap(M3)`, `screw_fits(..., into=<the trap>)` |
+| a belt axis | `Pulley(20)` on the motor, `Idler(20)`, `mech.Belt([...], ends=...)`, `hole.belt_clamp()` on the carriage |
+| a pen lift | `Servo("SG90")`, `ServoHorn`, `mech.Swing` + `mech.Follower`, `mech.lifts` |
+| a rod or a motor lying down | `.at(x, y, z, axis="+y")` |
 
 ## Sounds like
 
@@ -51,6 +58,8 @@ the motion over its whole stroke, and that every screw can be reached once the p
 |---|---|
 | "a focus stage", "a Z axis" | a lead-screw Train, turns over the stroke |
 | "can I get a key on that screw?" | reach() on every screw, at the carriage's position |
+| "a plotter", "a pen plotter", "a CNC axis" | a belt axis per direction, turns(self, [slide_x, slide_y]) |
+| "GT2", "a timing belt" | mech.Belt and belt_ok (aicad help belts) |
 
 More in `resources/sounds-like.md`.
 
@@ -59,11 +68,17 @@ More in `resources/sounds-like.md`.
 - reach() is conservative: the hand zone (Ø20mm, typical) and a screwdriver's handle are typical sizes, so a
   screw it blocks may still be reachable by a careful hand; say so in the docstring when it is.
 - A stroke is swept as a rigid motion: no loads, no friction, no backlash; a lead screw's thread is not modelled.
+- A belt is flat in one plane: CoreXY and crossed belts are not modelled; its band overlaps its pulleys' teeth by
+  design.
+- drives, sag and lifts are statics: belt dynamics and resonance are unchecked (drives says so).
 
 ## Resources
 
 - `resources/decisions.md`: the recipes: guide rods, LM8UU retention, lead screws, motor mounts, the stroke, tool
-  reach, the load path.
+  reach, the load path; a belt axis, a printed tooth clamp, an idler tensioner, a servo pen lift, a rod along an axis.
 - `resources/numbers.md`: the bought-in parts' sizes, each with its source.
 - `resources/sounds-like.md`: a user's words, and what to apply.
 - `example/`: a lead-screw stand (base, top, two rods, LM8UU, Tr8x2, a T8 nut under the carriage).
+- `examples/plotter_axis` (in aicad's repository): one belt-driven X axis of a pen plotter, a servo pen lift on its
+  carriage.
+- `aicad help belts`: the belt's declaration, its rules and their sources, drives, sag and lifts.

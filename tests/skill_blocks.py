@@ -22,7 +22,8 @@ IDS = {
                         "edges", "turned", "standard"],
     # D1 Task 9
     "building-mechanisms": ["bought-in", "guide-rods", "bearing-retention", "lead-screw", "motor-mount", "stroke",
-                            "reach", "nut-traps", "load-path"],
+                            "reach", "nut-traps", "load-path",
+                            "belt", "drive-sizing", "pen-lift"],  # G2b Task 11: the tensioner in belt (at most 12)
 }
 
 FDM = ("designing-for-fdm", "process fdm")  # M2d Task 9: every fdm build

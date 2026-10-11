@@ -11,3 +11,6 @@ What a user says about a mechanism, and what it points to.
 | "nut traps", "a captive nut" | hole.nut_trap |
 | "the carriage binds", "the rods jam" | one rod fixed (a press seat), the other floating (a slide bore) |
 | "the screw wobbles", "Z banding" | the lead screw fixed at the coupler only, the nut floating or a flexible coupler |
+| "a belt drive", "a timing belt", "GT2" | mech.Belt, belt_ok, hole.belt_clamp |
+| "a pen lift", "a servo" | Servo, ServoHorn, mech.Swing + mech.Follower, mech.lifts |
+| "will the motor cope?" | mech.drives (torque at speed and the inertia ratio) |

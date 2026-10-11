@@ -1,8 +1,11 @@
-"""The D1 recipes (spec §6), each as the skills' resources write it, built by tests/skills/test_d1_recipes.py."""
-from aicad import (M3, Assembly, Box, Cylinder, Datum, Extrude, Holes, Length, Part, Sketch, Stack, check, deg, hole,
-                   joint, mm, reach, screw_fits, xyz)
+"""The D1 recipes (spec §6), each as the skills' resources write it, built by tests/skills/test_d1_recipes.py; the G2b
+recipes after them (G2b spec §6), built by tests/skills/test_g2b_recipes.py."""
+from aicad import (M3, Assembly, Box, Cylinder, Datum, Extrude, Holes, Length, Part, Pose, Sketch, Stack, check, deg,
+                   hole, joint, min_wall, mm, reach, s, screw_fits, xyz)
 from aicad.cards import nema_motor
-from aicad.parts import B608, LM8UU, Coupler, LeadScrew, Nema
+from aicad.hole import clamp_pitch_offset
+from aicad.kits import mech
+from aicad.parts import B608, LM8UU, Coupler, Idler, LeadScrew, Nema, Pulley, Rod, Servo, ServoHorn
 
 MOTOR = nema_motor.face(17)
 
@@ -101,3 +104,172 @@ class ShaftStack(Part):
         d = 2 * self.spacer.r * mm  # the spacer's diameter, read off the cylinder it is built from
         yield check(f"the spacer ({d}) bears on the inner rings only (10 to 12.2mm)",
                     B608.shaft_shoulder <= d <= B608.shaft_shoulder_max)
+
+
+# --- G2b: belts and the pen lift ------------------------------------------------------------------------------------
+
+R = Pulley(20).spec.pd / 2  # the 20T's pitch radius: the top run's y
+OFF = clamp_pitch_offset(hole.belt_clamp()) * mm  # a clamp's pitch line, off its slot's centre line
+
+
+class BeltCarriage(Part):
+    """A carriage over the top run, a toothed clamp at each end (ridges on -v, toward the pulleys' centres)."""
+
+    process = "fdm"
+
+    def build(self):
+        self.block = Box(80 * mm, 14 * mm, 11 * mm).at(0 * mm, R, 2.5 * mm)
+        self.clamp_a = Holes(hole.belt_clamp(), at=[xyz(x=-30 * mm, y=R - OFF)]).through(self.block.top)
+        self.clamp_b = Holes(hole.belt_clamp(), at=[xyz(x=30 * mm, y=R - OFF)]).through(self.block.top)
+        self.port("a", self.clamp_a)
+        self.port("b", self.clamp_b)
+
+
+class IdlerSlider(Part):
+    """The idler's slider: the tensioner's slide moves it (a slot and a pull screw in a real design)."""
+
+    process = "fdm"
+
+    def build(self):
+        self.body = Box(20 * mm, 24 * mm, 4 * mm).at(0 * mm, 0 * mm, -5 * mm)
+
+
+class BeltAxis(Assembly):
+    """One belt axis: a stepper and a 20T pulley at x -150, a 20T idler on a tensioner at x 150, the belt clamped at
+    the carriage; the belt's plane at z 10."""
+
+    def build(self):
+        self.motor = Nema(17, 40 * mm).at(-150 * mm, 0 * mm, -2 * mm)
+        self.pulley = Pulley(20)
+        joint(self.motor.shaft, self.pulley.bore)
+        self.slider = IdlerSlider().at(150 * mm, 0 * mm, 0 * mm)
+        self.idler = Idler(20).at(150 * mm, 0 * mm, 5.75 * mm)
+        self.carriage = BeltCarriage()
+        self.tension = mech.Slide(self.slider, along="+x", range=(-6 * mm, 6 * mm), at=0 * mm, carried=[self.idler])
+        self.belt = mech.Belt([(self.pulley, "ccw"), (self.idler, "ccw")], ends=(self.carriage.a, self.carriage.b),
+                              tensioner=self.tension)
+
+    def checks(self):
+        travel = mech.Slide(self.carriage, along="+x", range=(-90 * mm, 90 * mm), at=0 * mm)
+        yield from mech.belt_ok(self.belt, slide=travel)
+        yield mech.turns(self, travel)
+        yield mech.drives(self.motor, mech.Train([(self.belt, self.pulley, travel)]), accel=2000 * mm / s**2,
+                          speed=200 * mm / s)
+
+
+class ClampedCarriage(Part):
+    """Two printed tooth clamps on the top run (y = R): each slot dropped into the carriage's top, its ridges on its -v
+    wall (toward the pulleys' centres, where the belt's teeth face), its centre clamp_pitch_offset under the run."""
+
+    process = "fdm"
+
+    def build(self):
+        self.block = Box(80 * mm, 12 * mm, 10 * mm).at(0 * mm, R, 3.5 * mm)
+        self.a_slot = Holes(hole.belt_clamp(), at=[xyz(x=-30 * mm, y=R - OFF)]).through(self.block.top)
+        self.b_slot = Holes(hole.belt_clamp(), at=[xyz(x=30 * mm, y=R - OFF)]).through(self.block.top)
+        self.port("clamp_a", self.a_slot)
+        self.port("clamp_b", self.b_slot)
+
+    def checks(self):
+        yield min_wall()
+
+
+class RodAlongY(Assembly):
+    """A rod, a stepper and an SG90 laid along +y: axis= lays each part's own +z along it."""
+
+    def build(self):
+        self.rod = Rod(8 * mm, length=100 * mm).at(0 * mm, 0 * mm, 20 * mm, axis="+y")
+        self.motor = Nema(17).at(60 * mm, 0 * mm, 30 * mm, axis="+y")
+        self.servo = Servo("SG90").at(-60 * mm, 0 * mm, 30 * mm, axis="+y", turn=90 * deg)
+
+
+class TensionSlider(Part):
+    """The idler's slider, 36 x 20 x 10mm under the idler (the belt's plane at z 10): an M3 nut captive in it, dropped
+    in from the top (slot="+v": up, on its +x face), 3mm in from its +x end; the pull screw's bore runs on to 20mm."""
+
+    process = "fdm"
+
+    def build(self):
+        self.body = Box(36 * mm, 20 * mm, 10 * mm).at(0 * mm, 0 * mm, -4.25 * mm)
+        self.nut = Holes(hole.nut_trap(M3, slot="+v", inset=3 * mm), 20 * mm,
+                         at=[xyz(y=0 * mm, z=0.75 * mm)]).through(self.body.right)
+
+
+class TensionMount(Part):
+    """The slider's mount: a floor, two rails the slider runs between (0.2mm a side) and a 6mm lug 7mm past the
+    slider's end, the M3 pull screw through it."""
+
+    process = "fdm"
+
+    def build(self):
+        self.floor = Box(58 * mm, 30 * mm, 3 * mm).at(3 * mm, 0 * mm, -7.25 * mm)
+        rails = [Pose(0 * mm, y, -4.25 * mm) for y in (-12.5 * mm, 12.5 * mm)]
+        self.rails = Box(52 * mm, 4.6 * mm, 10 * mm).at_each(rails)
+        self.lug = Box(6 * mm, 30 * mm, 13 * mm).at(28 * mm, 0 * mm, -4.25 * mm)
+        self.pull = Holes(hole.clearance(M3), at=[xyz(y=0 * mm, z=0.75 * mm)]).through(self.lug.right)
+
+
+class Tensioner(Assembly):
+    """An idler tensioner: the idler on a slider in its mount, an M3 pull screw through the mount's lug into a nut
+    captive in the slider; tightened, it pulls the slider and the idler away from the motor. Locked by the screw,
+    never a free spring (Gates p. 68)."""
+
+    def build(self):
+        self.motor = Nema(17, 40 * mm).at(-150 * mm, 0 * mm, -2 * mm)
+        self.pulley = Pulley(20)
+        joint(self.motor.shaft, self.pulley.bore)
+        self.carriage = BeltCarriage()
+        self.mount = TensionMount().at(150 * mm, 0 * mm, 0 * mm)
+        self.slider = TensionSlider().at(150 * mm, 0 * mm, 0 * mm)
+        self.idler = Idler(20).at(150 * mm, 0 * mm, 5.75 * mm)
+        self.tension = mech.Slide(self.slider, along="+x", range=(-6 * mm, 6 * mm), at=0 * mm, carried=[self.idler])
+        self.belt = mech.Belt([(self.pulley, "ccw"), (self.idler, "ccw")], ends=(self.carriage.a, self.carriage.b),
+                              tensioner=self.tension)
+
+    def checks(self):
+        travel = mech.Slide(self.carriage, along="+x", range=(-90 * mm, 90 * mm), at=0 * mm)
+        yield from mech.belt_ok(self.belt, slide=travel)
+        yield screw_fits(M3, 25 * mm, through=self.mount.pull, into=self.slider.nut)
+        yield reach(self.mount.pull)
+
+
+class PenSleeve(Part):
+    """The pen's sleeve: a Ø16 tube on x 41, y 8 (a Ø10 pen in its bore), a collar out over the horn's arm, 0.9mm
+    above it when it lies level: the follower. Printed on its top (the collar's top flush with the tube's)."""
+
+    process = "fdm"
+    print_direction = (0, 0, -1)
+
+    def build(self):
+        self.tube = Cylinder(8 * mm, 30 * mm).at(41 * mm, 8 * mm, -23 * mm)
+        self.collar = Box(8 * mm, 6 * mm, 4 * mm).at(32 * mm, 8 * mm, 3 * mm)
+        self.bore = Holes(hole.bore(10 * mm, fit="slide")).through(self.tube.top)
+
+
+class Pen(Part):
+    """A Ø10 x 130mm pen, its tip at z -100 (assumed: a plotter takes 8 to 12mm pens)."""
+
+    process = "none"
+    material = "abs"
+
+    def build(self):
+        self.body = Cylinder(5 * mm, 130 * mm).at(41 * mm, 8 * mm, -100 * mm)
+
+
+class PenLift(Assembly):
+    """A servo pen lift: an SG90 lying along +x, its single horn on the spline (the arm along +y, level at 0deg), the
+    sleeve's collar over the arm. The horn lifts the sleeve and the pen; gravity lowers them."""
+
+    def build(self):
+        self.servo = Servo("SG90").at(0 * mm, 0 * mm, 0 * mm, axis="+x")
+        self.horn = ServoHorn("SG90", "single")
+        joint(self.servo.shaft, self.horn.hub)
+        self.sleeve = PenSleeve()
+        self.pen = Pen()
+
+    def checks(self):
+        swing = mech.Swing(self.horn, about=self.servo.shaft, range=(0 * deg, 30 * deg), rides=[self.servo])
+        pen = mech.Follower(self.sleeve, along="+z", rides_on=swing, carried=[self.pen])
+        yield mech.turns(self, [swing, pen])
+        yield mech.lifts(self.servo, pen)
+        yield reach(self.servo.tab_holes)

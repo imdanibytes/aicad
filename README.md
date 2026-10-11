@@ -137,6 +137,7 @@ Each is built clean in CI (`tests/test_m2c_examples.py`, `tests/test_m2d_example
 - [examples/gearbox/](examples/gearbox/): a planetary gearbox printed in PETG (G1). `mech.Planetary.options` picks the tooth counts; `mech.SpurGear`s and a `mech.RingGear` sit at the gearbox's poses for an `Angle` param, `crank`, so `-o crank=3deg` turns the whole train; the carrier is an ordinary part. `GB.checks()`, `mech.meshes` and `mech.turns` prove it meshes and turns (the Gears section below). Follows `building-mechanisms`, `designing-for-fdm` and `working-to-a-standard`. [iso](docs/images/g1/gearbox-iso.png), [top](docs/images/g1/gearbox-top.png)
 - [examples/slide/](examples/slide/): a linear slide's drive, carriage and clamp printed in PETG (G2a). A 30:1 `mech.WormPair` (a worm on a stepper's D-shaft, a helical wheel), a 24-tooth pinion on the wheel's shaft and a `mech.Rack`, chained in a `mech.Train`, so one `travel` param (`-o travel=20mm`) places every member; a carriage jointed to the rack's back and carried with it past a fixed rail, locked by an M10 thumb screw (`Thread`) in its tapped hole (`hole.tapped`). `mech.meshes`, `mech.turns(self, train)` over a period and over the whole stroke, and `threads_mate` prove the drive turns, the carriage clears the rail end to end and the clamp's threads mate (the Gears and Threads sections below). Follows `building-mechanisms`, `designing-for-fdm` and `working-to-a-standard`.
 - [examples/stage/](examples/stage/): a motorised focus stage for a USB microscope, printed in PETG (D1). Every bought-in part is an `aicad.parts` part: a NEMA 17 on a plate made to the `nema_motor` card, a helical coupler, a Tr8x2 lead screw fixed at the coupler only, its T8 nut's flange under the carriage, two 8mm rods (one pressed, one sliding) and four LM8UU pressed against lips (`hole.bore(LM8UU, fit="press", shoulder=True)`); the frame screws down to a base plate's nut traps (`hole.nut_trap(M3)`). `mech.turns(self, train)`, the screw driving a `mech.Slide`, proves the 70mm stroke, `screw_fits` every screw's length and `reach` the key of every screw driven in place (the frame's, the plate's, the coupler's set screws and the motor's, these with the carriage lowered, `at=slide.to(0*mm)`: raised, the carriage blocks them); the T8 nut's four M3 are driven at the bench, before the lead screw goes through it. Follows `building-mechanisms`, `designing-for-fdm`, `fitting-parts` and `working-to-a-standard`.
+- [examples/plotter_axis/](examples/plotter_axis/): one X axis of a pen plotter, printed in PETG (G2b). A NEMA 17 under a bridge made to the `nema_motor` card drives an open GT2 belt (`mech.Belt`) over a 20T pulley and a 20T idler, its two ends pressed into printed tooth clamps (`hole.belt_clamp()`) on a carriage that runs on two 8mm rods and four LM8UU; the idler rides a slider locked by an M3 pull screw into a captive nut, the belt's tensioner. An SG90 on the carriage lifts the pen: a `mech.Swing` on its horn and a `mech.Follower` on the pen's sleeve, gravity lowering it. `mech.belt_ok`, `mech.drives`, `mech.sag`, `mech.lifts` and `mech.turns` (the band re-solved at every step) pass, and every screw's length and reach. `-o travel=60mm` moves the carriage (-60 to 60mm), `-o lift=30deg` lifts the pen. Follows `building-mechanisms`, `designing-for-fdm`, `fitting-parts` and `working-to-a-standard`.
 
 Each skill's example builds a piece of its own, none of them one of these (`aicad skill NAME --example`): a lead-screw stand (`building-mechanisms`), a printed wall hook (`designing-an-object`), a pine drawer (`making-joints`), a headphone hanger (`mounting-and-bracing`), a flange block for a 608 bearing (`fitting-parts`), a sensor box with a USB-C socket (`housing-electronics`), a phone stand printed on its side (`designing-for-fdm`), an aluminium adapter plate (`machining-parts`) and a plate for a NEMA 17 stepper (`working-to-a-standard`). [renders](docs/images/m2d/skills/)
 
@@ -576,6 +577,44 @@ class Stage(Assembly):
 
 [examples/stage/](examples/stage/) is a whole focus stage: a NEMA 17 on a plate made to the `nema_motor` card, a helical coupler, a Tr8x2 screw, its T8 nut under a carriage on two rods and four LM8UU, the frame screwed down to a base plate's nut traps, its 70mm stroke and the reach of every screw driven in place proved.
 
+## Belts and drives
+
+A belt is declared, not drawn. `aicad catalog gt2` lists the GT2 pulleys, idlers and belts, each value sourced; `from aicad.parts import Pulley, Idler, Servo` places them as parts. `mech.Belt([(self.pulley, "ccw"), (self.idler, "ccw")], ends=(self.carriage.clamp_a, self.carriage.clamp_b))` names the wraps in order along the belt, each with its sense seen from the belt plane's side, and the two ends clamped in the carriage (`hole.belt_clamp()`, a printed tooth clamp; a port on it is an end). aicad solves the path at the pitch line, its length, wrap and teeth in mesh, and builds the band as a child part. `mech.belt_ok(belt, slide=...)` yields one check per rule, each citing its source (Gates' Light Power & Precision manual for the most): teeth in mesh, wrap, idler sizes, faces, clamps, the spans over the stroke, the length to cut and the tensioner's range (`tensioner=`, a `mech.Slide` on the idler's slider, locked by a screw).
+
+A belt is a link in a `mech.Train`, `(belt, pulley, slide)`, as a lead screw is: `mech.turns(self, slide)` re-solves the band at every step of the stroke, and `mech.turns(self, [slide_x, slide_y])` sweeps two axes together. The motor is sized from the parts' own masses (`mass(part)` reads them in `checks()`): `mech.drives(motor, train, accel=, speed=)` sets the torque at speed against the motor's pull-out (MOONS' curve) and the inertia ratio against Oriental's 10:1; `mech.sag(rod, slide)` the rods' deflection; `mech.lifts(servo, follower)` a servo pen lift, a `mech.Swing` on the horn and a `mech.Follower` riding it. `.at(x, y, z, axis="+y")` lays a rod, a motor or a servo along an axis. `aicad help belts` has the rules and a worked axis.
+
+```python fragment
+from aicad import Assembly, Holes, Part, hole, joint, mm, s, xyz
+from aicad.kits import mech
+from aicad.parts import Idler, Nema, Pulley
+
+
+class Carriage(Part):
+    def build(self):
+        ...  # its block, then a toothed clamp at each end, clamp_pitch_offset under the top run
+        self.slot_a = Holes(hole.belt_clamp(), at=[xyz(x=-30*mm, y=6.05*mm)]).through(self.block.top)
+        self.port("clamp_a", self.slot_a)
+
+
+class Axis(Assembly):
+    def build(self):
+        self.motor = Nema(17, 40*mm).at(-150*mm, 0*mm, -2*mm)
+        self.pulley = Pulley(20)
+        joint(self.motor.shaft, self.pulley.bore)
+        self.idler = Idler(20).at(150*mm, 0*mm, 5.75*mm)
+        ...  # the carriage, the idler's slider and its tensioner slide
+        self.belt = mech.Belt([(self.pulley, "ccw"), (self.idler, "ccw")],
+                              ends=(self.carriage.clamp_a, self.carriage.clamp_b), tensioner=self.tension)
+
+    def checks(self):
+        x = mech.Slide(self.carriage, along="+x", range=(-90*mm, 90*mm), at=0*mm)
+        yield from mech.belt_ok(self.belt, slide=x)
+        yield mech.turns(self, x)  # the band re-solved at every step
+        yield mech.drives(self.motor, mech.Train([(self.belt, self.pulley, x)]), accel=2000*mm/s**2, speed=200*mm/s)
+```
+
+[examples/plotter_axis/](examples/plotter_axis/) is one X axis of a pen plotter: this belt on a NEMA 17, the carriage on two rods and four LM8UU, an idler tensioner locked by a pull screw, and an SG90 pen lift on the carriage, with `belt_ok`, `drives`, `sag`, `lifts` and `turns` passing.
+
 ## Holes
 
 Name the screw, the insert, the shaft or the panel part and what the hole is for; aicad resolves every number for the part's process, and the hole checks itself (`aicad help holes`). `from aicad import hole`: `hole.clearance(screw, fit=, seat=)` (a counterbore for a socket head, a countersink at a flat head's own angle), `hole.tapped`, `hole.pilot(screw, kind=)`, `hole.insert`, `hole.bore(shaft, fit=)` and `hole.panel`. On FDM each printed hole gains `[fits] hole` (0.2mm; a bore its fit's own allowance instead, a pilot nothing), and a plain round hole whose axis lies across the print becomes a teardrop (a D, `hole.panel(PANEL_M8)` in an upright wall, turns its flat up the print and rises in the teardrop's sides to it: no `allow()`); a drilled or machined part gets the standard's nominal size. A spec hole with no depth goes through the material it starts in and stops where it first comes out: a panel hole in a box's front wall leaves the back wall whole (`Holes(3.4*mm)` still goes through every wall). To go through several walls (a fork, a clevis, a housing's two bearing walls), give `depth=` the full span or drill each wall's face; a hole that stops short of more material on its axis says so (info `hole-stops-at-wall`, with the span). `spec.explain()` prints each number's derivation and its sources.
@@ -870,7 +909,7 @@ src/aicad/
   cli.py         the aicad command
   mcp_server.py  aicad mcp serve --stdio; prompts.py: its prompts (pure Python)
 .claude-plugin/  the Claude Code plugin and marketplace
-examples/        a wall bracket, an enclosure, a bookshelf, a knob, a gearbox, a slide, a stage
+examples/        a wall bracket, an enclosure, a bookshelf, a knob, a gearbox, a slide, a stage, a plotter axis
 tests/           uv run pytest -q
 docs/            the design spec, the milestone plans, the renders
 ```

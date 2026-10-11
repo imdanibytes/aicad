@@ -19,3 +19,15 @@ bought-in parts' full tables, with their sources: `aicad catalog <name>` (aicad.
 | the hand zone | Ø20 x 20mm beyond the key, typical | aicad's rule (reach) |
 | a ball-end key's tilt | up to 25deg | Wera 950 SPKL, https://www.tooled-up.com/wera-950spkl-multicoloured-ball-end-hexagon-allen-key-metric/prod/412142/ |
 | a stepper's case | 55 to 75°C running, typical | forum reports (search summary only), https://forum.v1e.com/t/fans-on-stepper-motors/36132?page=2; docs/superpowers/research/research_notes/Design know-how for printed mechanisms/assembly_rules.md |
+| GT2 20T pulley | pitch diameter 12.73mm (n x 2mm / π), OD 12.22mm over the teeth | Misumi p. 1340, https://mx.misumi-ec.com/en/pdf/fa/2019/2019_MX_1340.pdf |
+| GT2 6mm belt | 1.38mm thick, typical | NopSCADlib belts.scad, https://github.com/nophead/NopSCADlib/blob/master/vitamins/belts.scad |
+| GT2 6mm belt's EA | 16.9kN (3.8 lb for 0.1%) | Gates Table 6 (Light Power & Precision manual), https://www.gates.com/content/dam/documents-library/catalogs/light-power-and-precision-manual.pdf |
+| GT2 6mm belt's tension per span | minimum 9.3N, general 44.5N | Gates Tables 7, 8 (Light Power & Precision manual), https://www.gates.com/content/dam/documents-library/catalogs/light-power-and-precision-manual.pdf |
+| teeth in mesh | at least 6 on a loaded pulley: 108deg of wrap on a 20T, 135deg on a 16T | Gates pp. 68, 104 (Light Power & Precision manual), https://www.gates.com/content/dam/documents-library/catalogs/light-power-and-precision-manual.pdf |
+| smooth idlers | at least 12.7mm on the belt's back, 25.4mm on its teeth | Gates Table 9 (Light Power & Precision manual), https://www.gates.com/content/dam/documents-library/catalogs/light-power-and-precision-manual.pdf |
+| a belt clamp | six teeth (12mm) at least, for the belt's full strength | Polytech Design, https://www.polytechdesign.com/clamingp.php |
+| a tensioner's mount | twice the general tension: 89N on a 6mm belt with 180deg of wrap | Gates p. 66 (Light Power & Precision manual), https://www.gates.com/content/dam/documents-library/catalogs/light-power-and-precision-manual.pdf |
+| SG90 servo | tab holes 27.1mm apart, typical; 0.177N·m (1.8 kgf·cm) stall at 4.8V | TowerPro, https://www.towerpro.com.tw/product/sg90-7/; MCAD servos.scad, https://raw.githubusercontent.com/openscad/MCAD/master/servos.scad |
+| NEMA 17-40 torque | 0.48N·m holding, rotor 57g·cm², pull-out 0.69 of holding at 300rpm (24V) | MOONS MS17 catalogue 2013, https://devel.lulzbot.com/retail_parts/Moons_Motor_KT-MT0003/MS17-series.pdf |
+| a stepper's inertia ratio | at most 10 open loop (30 closed loop) | Oriental Motor Technical Reference F-3 to F-5, https://www.orientalmotor.com/products/pdfs/F_TecRef/TecRefAll.pdf |
+| a pen and its holder | at most 45g on a servo pen lift; no rubber bands | Evil Mad Scientist, https://www.evilmadscientist.com/?p=28109 |

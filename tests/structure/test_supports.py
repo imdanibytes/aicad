@@ -1,6 +1,6 @@
 """holds() on the help's worked tower (E1 final fixes): a footed tower's tab bent by the moment that tips it (R-I1);
 a part off the path held per screw group, its screws rated from its reaction (R-I2); a mechanism said with what the
-model found (the after-probe's stuck point 3); a path broken at a sliding fit named (stuck point 2)."""
+model found (the after-probe's stuck point 3); a rod in a slide bore joining the path (stuck point 2, A1)."""
 import sys
 import types
 
@@ -226,12 +226,12 @@ class Slid(Assembly):
         yield holds(self.block, self.rod)
 
 
-def test_a_path_broken_at_a_sliding_fit_says_so():
+def test_a_rod_in_a_slide_bore_joins_the_path():
+    # A1 (spec §5): the sliding fit is a sliding joint, so the path is connected; nothing holding it is said instead
     result = build(Slid(), PETG)
     [c] = [c for c in result.checks if c.name.startswith("holds")]
     assert not c.passed and c.code == "bad-load"
-    assert "rod sits in a sliding fit in block" in c.message, c.message
-    assert "holds cannot pass a load through a sliding fit yet" in c.message
+    assert "not connected" not in c.message and "nothing holds this path against the weight" in c.message, c.message
 
 
 # --- a long screw down through a tower's own body: a joint (the after-probe's bed bridge, M3x50) ---------------------

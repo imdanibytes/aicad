@@ -396,16 +396,56 @@ def touch(a: Built, b: Built) -> Touch | None:
     return Touch(uname(a), uname(b), tuple(float(x) for x in best[1]), tuple(float(x) for x in best[2]))
 
 
-def slides(a: Built, b: Built) -> bool:
-    """Whether `a` and `b` meet in a sliding fit: a rod in a slide bore (coaxial cylinders whose radii differ by more
-    than `TOUCH` and at most `SLIDE`), which holds across its axis and slides along it. `holds` cannot pass a load
-    through one yet: its "not connected" message names it (E1 final fixes, the after-probe's stuck point 2)."""
-    return _coaxial(a, b, SLIDE) is not None and touch(a, b) is None
+@dataclass(frozen=True)
+class Slid:
+    """A sliding joint between children `a` and `b` (A1 spec §5): a rod in a slide bore, or a linear bearing on its
+    rod. It holds force and moment across its `axis` and nothing along it or about it; `point` the middle of the
+    overlap, `length` the overlap along the axis (mm), `d` the rod's diameter (mm), `bearing` the linear bearing's
+    name when one carries it (else ""), `spec` its catalogue name (`LM8UU`)."""
+
+    a: str
+    b: str
+    point: tuple
+    axis: tuple
+    length: float
+    d: float
+    bearing: str = ""
+    spec: str = ""
+
+
+def _rides(a: Built, b: Built) -> bool:
+    """A linear bearing and a rod, either way round: the bearing slides along it (A1 spec §5)."""
+    from aicad.parts import LinearBearing, Rod
+
+    return ((isinstance(a.part, LinearBearing) and isinstance(b.part, Rod))
+            or (isinstance(b.part, LinearBearing) and isinstance(a.part, Rod)))
+
+
+def _slid(a: Built, b: Built, t: Touch) -> Slid:
+    """A linear bearing's touch on its rod as the sliding joint it is: its length the bearing's, its d the rod's."""
+    from aicad.parts import LinearBearing
+
+    bearing = a if isinstance(a.part, LinearBearing) else b
+    spec = bearing.part.spec
+    return Slid(t.a, t.b, t.point, t.axis, spec.length.value, spec.bore.value, uname(bearing), spec.name)
+
+
+def sliding(a: Built, b: Built) -> list[Slid]:
+    """The sliding joint between `a` and `b` (A1 spec §5), as a list (empty: none): a rod in a slide bore, coaxial
+    cylinders whose radii differ by more than `TOUCH` and at most `SLIDE` (a press bore touches, `touch`)."""
+    if touch(a, b) is not None:
+        return []
+    best = _coaxial(a, b, SLIDE)
+    if best is None:
+        return []
+    length, mid, axis, r = best
+    return [Slid(uname(a), uname(b), tuple(float(x) for x in mid), tuple(float(x) for x in axis), float(length),
+                 2 * float(r))]
 
 
 def _coaxial(a: Built, b: Built, tol: float):
     """The longest overlap of a cylinder of `a` and one of `b` on one axis (parallel, within `TOUCH`), their radii
-    within `tol`: `(its length, its middle on the axis, the axis)`, else None."""
+    within `tol`: `(its length, its middle on the axis, the axis, the smaller radius)`, else None."""
     best = None
     rb = [r for r in _round_faces(b.shape)]
     for oa, da, ra, (a0, a1) in _round_faces(a.shape):
@@ -420,7 +460,7 @@ def _coaxial(a: Built, b: Built, tol: float):
             c0, c1 = sorted((t + b0 * cos, t + b1 * cos))
             lo, hi = max(a0, c0), min(a1, c1)
             if hi - lo > TOUCH and (best is None or hi - lo > best[0]):
-                best = (hi - lo, oa + (lo + hi) / 2 * da, da)
+                best = (hi - lo, oa + (lo + hi) / 2 * da, da, min(ra, r2))
     return best
 
 
@@ -460,15 +500,16 @@ def corners(contact: Contact) -> list[tuple]:
 
 @dataclass
 class Link:
-    """What joins two children: its screws, contacts, touch (or None) and `joint()` (or None)."""
+    """What joins two children: its screws, contacts, touch (or None), `joint()` (or None) and sliding joints."""
 
     screws: list
     contacts: list
     touch: Touch | None
     jointed: Jointed | None
+    slides: list = field(default_factory=list)  # A1: its sliding joints (`Slid`)
 
     def __bool__(self) -> bool:
-        return bool(self.screws or self.contacts or self.touch or self.jointed)
+        return bool(self.screws or self.contacts or self.touch or self.jointed or self.slides)
 
 
 class Graph:
@@ -503,7 +544,9 @@ class Graph:
             if self.boxes[key[0]].IsOut(self.boxes[key[1]]):
                 found = Link(sc, [], None, None)
             else:
-                found = Link(sc, contacts(x, y), touch(x, y), None)
+                found = Link(sc, contacts(x, y), touch(x, y), None, sliding(x, y))
+                if found.touch is not None and _rides(x, y):  # a linear bearing on its rod slides along it
+                    found.touch, found.slides = None, [_slid(x, y, found.touch)]
             if not found and key in self._joints:
                 found.jointed = Jointed(key[0], key[1], self._joints[key])
             self._links[key] = found

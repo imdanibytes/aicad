@@ -57,9 +57,9 @@ class Joint:
 @dataclass
 class Model:
     """The frame of a path: `frame` (members, arms), `members` by name, `joints`, `bonds` (ties other than joints:
-    `(kind, a, b, tie, what, bound)` for contacts, touches and bare joint()s, `bound` the one it is tied in, or None
-    for both), `loads` (node -> carried loads), `supports` (`(Held, node)`), `anchor` (the node a balanced case is
-    held at)."""
+    `(kind, a, b, tie, what, bound)` for contacts, touches, sliding joints and bare joint()s, `bound` the one it is
+    tied in, or None for both), `loads` (node -> carried loads), `supports` (`(Held, node)`), `anchor` (the node a
+    balanced case is held at)."""
 
     frame: Frame
     members: dict
@@ -222,6 +222,9 @@ def build_model(node, graph, path: list, profile, links: dict, carried: list, he
         if link.touch is not None:
             attach[a].append(link.touch.point)
             attach[b].append(link.touch.point)
+        for s in link.slides:
+            attach[a].append(s.point)
+            attach[b].append(s.point)
         if link.jointed is not None:
             attach[a].append(link.jointed.point)
             attach[b].append(link.jointed.point)
@@ -310,7 +313,12 @@ def build_model(node, graph, path: list, profile, links: dict, carried: list, he
             tie = (Tie(i, k, _frame_of(t.axis), (1, 2), tag=("touch", t)) if t.axis is not None else
                    Tie(i, k, _frame_of((0, 0, 1)), (0, 1, 2), tag=("touch", t)))
             model.bonds.append(("touch", t.a, t.b, tie, t, None))
-        if link.jointed is not None and not (link.screws or link.contacts or link.touch):
+        for t in link.slides:  # A1: across its axis, force and (joints rigid) moment; nothing along or about it
+            i, k = members[t.a].attach(frame, t.point), members[t.b].attach(frame, t.point)
+            for bound, dofs in (("rigid", (1, 2, 4, 5)), ("pinned", (1, 2))):
+                model.bonds.append(("slide", t.a, t.b, Tie(i, k, _frame_of(t.axis), dofs, tag=("slide", t)), t,
+                                    bound))
+        if link.jointed is not None and not (link.screws or link.contacts or link.touch or link.slides):
             jd = link.jointed
             i, k = members[jd.a].attach(frame, jd.point), members[jd.b].attach(frame, jd.point)
             model.bonds.append(("jointed", jd.a, jd.b, Tie(i, k, _frame_of((0, 0, 1)), tag=("jointed", jd)), jd,

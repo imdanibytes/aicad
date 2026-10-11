@@ -159,13 +159,15 @@ def _structural(graph, name: str) -> bool:
 
 def entry(link) -> np.ndarray:
     """Where a link joins two children: its screws' centroid, else its largest contact's centre, else its touch,
-    else its joint's anchor."""
+    else its first sliding joint, else its joint's anchor."""
     if link.screws:
         return np.mean([s.point for s in link.screws], axis=0)
     if link.contacts:
         return np.asarray(max(link.contacts, key=lambda c: c.area).centre, float)
     if link.touch is not None:
         return np.asarray(link.touch.point, float)
+    if link.slides:
+        return np.asarray(link.slides[0].point, float)
     return np.asarray(link.jointed.point, float)
 
 

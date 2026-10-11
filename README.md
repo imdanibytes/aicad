@@ -855,11 +855,13 @@ uv run aicad compare parts/enclosure.py --option "thick parts/enclosure.py -o en
 uv run aicad catalog nut                                # hardware dimensions and hole sizes
 uv run aicad card                                       # the spec cards (VESA, NEMA, ...); aicad card NAME shows one
 uv run aicad test    examples/enclosure                 # every parts/*.py; exits 1 on any failure
+uv run aicad help                                       # the help topics, a line each
 uv run aicad help    features                           # every feature and sketch: roles, aliases, frames
 uv run aicad help    frames                             # how u, v and n are chosen
 uv run aicad help    layout                             # Stack, xyz, what measures take, print direction
 uv run aicad help    gears                              # the gear kit: spur, helical, worm, rack, trains
 uv run aicad help    threads                            # modelled threads: thread.metric, Thread, threads_mate
+uv run aicad help    project                            # every project.toml key: its default, what reads it
 uv run aicad skill   designing-an-object                # a skill
 ```
 

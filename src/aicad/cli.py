@@ -16,16 +16,19 @@
                                               values with sources, roles, rules and conventions (M2e)
     aicad test    [DIR] [--checks] [--no-skills]
                                               every parts/*.py main part, a line each
-    aicad help    features|frames|lints|gears|belts|holes|layout|threads|addressing|api|materials|fdm|structure
-                                              every feature and sketch (arguments, roles, aliases, frames),
-                                              how u, v and n are chosen, every lint (what it measures, its
+    aicad help    [TOPIC]                     the topics, a line each; or a topic's page (features, frames,
+                                              lints, gears, belts, holes, layout, threads, addressing, api,
+                                              materials, fdm, structure, project): every feature and sketch
+                                              (arguments, roles, aliases, frames), how u, v and n are chosen,
+                                              every lint (what it measures, its
                                               fix), the gear kit (G1, G2a), the hole vocabulary (M6a), layout
                                               without hand arithmetic: Stack, xyz, what measures take (L1), or
                                               modelled threads: specs, Thread, hole.tapped, threads_mate (G2a);
                                               how faces, patterns, points and frames are named, the exported
                                               names by area, the materials and their densities (D1), GT2 belt
                                               drives: mech.Belt, belt_ok, hole.belt_clamp, drives, sag, lifts (G2b),
-                                              printing (fdm.split) and frame strength (holds) (E1)
+                                              printing (fdm.split) and frame strength (holds) (E1), every
+                                              project.toml key, its default and what reads it
     aicad skill   [NAME [FILE] | NAME --example]
                                               the skills' index, a skill's SKILL.md, one of its
                                               resources (resources/decisions.md) or its example
@@ -118,6 +121,7 @@ from pathlib import Path
 from aicad import trace
 from aicad.actions import ACTIONS, run, validate
 from aicad.client import WorkerError
+from aicad.help_pages import TOPICS
 from aicad.replies import (build_summary, card_index_text, card_text, cards_lines, catalog_text, compare_files,
                            error_text, export_text, inspect_text, legend_text, measure_text, part_path, query_text,
                            render_file, short_tree, skills_lines, test_dir, test_text, write_png)
@@ -473,23 +477,10 @@ def cmd_compare(args) -> int:
 
 
 def cmd_help(args) -> int:
-    from aicad.lints import lints_text
-    from aicad.reference import features_text, frames_text
+    """A topic's page, or with none the index of topics (`aicad.help_pages.TOPICS`)."""
+    from aicad.help_pages import help_index_text, topic_text
 
-    from aicad.hole import holes_text
-    from aicad.kits.mech import belts_text, gears_text
-    from aicad.layout_help import layout_text
-    from aicad.thread import threads_text
-
-    from aicad.help_pages import addressing_text, api_text, materials_text
-    from aicad.kits.fdm import fdm_text
-    from aicad.structure import structure_text
-
-    texts = {"features": features_text, "frames": frames_text, "lints": lints_text, "gears": gears_text,
-             "belts": belts_text, "holes": holes_text, "layout": layout_text, "threads": threads_text,
-             "addressing": addressing_text, "api": api_text, "materials": materials_text,
-             "fdm": fdm_text, "structure": structure_text}
-    print(texts[args.topic]())
+    print(topic_text(args.topic) if args.topic else help_index_text())
     return 0
 
 
@@ -697,19 +688,10 @@ def parser() -> argparse.ArgumentParser:
                      "counted)")
     cmd.add_argument("--no-skills", action="store_true", help=NO_SKILLS_HELP)
 
-    cmd = add("help", cmd_help, "reference text: 'features' lists every feature and sketch with its arguments, roles, "
-              "aliases, sketch keys and default-pose frames; 'frames' how u, v and n are chosen; 'lints' every "
-              "lint, what it measures and its fix; 'gears' the gear kit: layers, conventions, checks and fixes; "
-              "'belts' GT2 belt drives: mech.Belt, belt_ok, hole.belt_clamp, drives, sag, lifts; "
-              "'holes' the hole vocabulary: specs, the process rule, checks and refusals; 'layout' Stack, xyz, what "
-              "measures and checks take, and a part's print direction; 'threads' modelled threads: specs, "
-              "[fits] thread, Thread, hole.tapped, threads_mate; 'addressing' how faces, patterns, points and frames "
-              "are named and when each is refused; 'api' the exported names by area; 'materials' the materials, "
-              "their densities and printed strengths; 'fdm' print direction, splitting a part larger than the bed "
-              "(fdm.split) and its seams, the across-layer rule; 'structure' holds(): loads, supports, the frame "
-              "model, its bounds and validity, allowables, joints and seams", [])
-    cmd.add_argument("topic", choices=("features", "frames", "lints", "gears", "belts", "holes", "layout",
-                                       "threads", "addressing", "api", "materials", "fdm", "structure"))
+    cmd = add("help", cmd_help, "reference text: with no topic, the topics a line each; "
+              + "; ".join(f"'{name}' {summary}" for name, _, summary in TOPICS), [])
+    cmd.add_argument("topic", nargs="?", choices=[name for name, _, _ in TOPICS],
+                     help="a topic (aicad help alone lists them)")
 
     cmd = add("skill", cmd_skill, "the skills: their index, a skill's SKILL.md, one of its resources, or its "
               "example project", [])

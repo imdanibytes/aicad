@@ -1,8 +1,10 @@
 """`aicad help addressing`, `aicad help api` and `aicad help materials` (D1 spec §5): how faces, patterns, points,
 frames and sub-assemblies' exports are named and when each is refused (every snippet built by
 tests/addressing/test_help.py and tests/test_a1_discovery.py, in tests/addressing/parts.py); the exported names by
-area; the materials and their densities. The CLI prints them and the MCP server serves them
-(aicad://reference/addressing, /api, /materials). Pure Python."""
+area; the materials and their densities. `aicad help project`: every key project.toml takes, its default and what
+reads it (tests/test_help_discovery.py holds it to the parser's own keys). `TOPICS` is every `aicad help` topic:
+the CLI's choices and its index (`aicad help` alone) are made from it, and the MCP server serves each page
+(aicad://reference/<topic>) and the index (aicad://reference). Pure Python."""
 from importlib import import_module
 
 ADDRESSING = " (aicad help addressing)"  # the end of every refusal that touches the page's rules
@@ -117,12 +119,33 @@ def api_text() -> str:
     lines = ["aicad's names by area: from aicad import <name>; each subpackage by its own import",
              "Your project's own modules: a part file imports another by its path from the project root (on the path, "
              "not parts/): from parts.pcb import Pcb", ""]
-    lines += [f"{area}: {', '.join(names)}" for area, names in groups.items()]
+    notes = _area_notes()
+    for area, names in groups.items():
+        lines += [f"{area}: {', '.join(names)}", *notes.get(area, ())]
     lines.append("")
     for sub in _SUBPACKAGES:
         lines.append(f"{sub}: {', '.join(sorted(getattr(import_module(sub), '__all__', ()), key=str.lower))}")
     lines += ["", *_SAME_NAMES]
     return "\n".join(lines)
+
+
+# A call `help api` shows as is (the A1 after-probe 3 tried any_of(a, b, c) first); tests/test_help_discovery.py
+# builds it
+ANY_OF_EXAMPLE = "yield reach(self.block.holes, at=any_of([self.slide.to(0 * mm), self.slide.to(60 * mm)]))"
+
+
+def _area_notes() -> dict[str, tuple[str, ...]]:
+    """Lines under an area's names: the signatures a name alone does not give (any_of's from the function itself)."""
+    from inspect import signature
+
+    from aicad.access import any_of
+
+    any_of_signature = signature(any_of).replace(return_annotation=signature(any_of).empty)
+    return {"checks (aicad.checks, aicad.access)": (
+        f"  any_of{any_of_signature}: reach's at=, each screw reachable in one of the positions at least; "
+        "positions a list",
+        "    of two or more, each a slide.to(...) or a list of them together (not checks, not several arguments):",
+        "    " + ANY_OF_EXAMPLE)}
 
 
 # Names exported twice, meaning different things (D1 Task 8: the tool for reach() versus the part's data).
@@ -191,3 +214,114 @@ def strength_lines() -> list[str]:
             "[fdm] safety overrides)",
             "  PETG, sustained: 11.8MPa along the layers, 5.88MPa across (aicad help structure)"]
     return out
+
+
+# `aicad help project`: each `  key = value` line is TOML as project.toml takes it, the value its default unless the
+# line says otherwise (tests/test_help_discovery.py loads them all and holds the keys to `aicad.profile`'s parser).
+_PROJECT_LINES = (
+    "aicad project: the keys project.toml takes, each with its default and what reads it",
+    "",
+    "project.toml marks the project's root: aicad builds from the nearest directory holding one. Every section and",
+    "  key is optional; one aicad does not know is refused (bad-profile, naming the keys it takes). Lengths and angles",
+    "  are strings with a unit (\"0.4mm\", \"45deg\"), densities \"1.24g/cm3\". Each value below is the default unless",
+    "  the line says otherwise; with no project.toml every default holds and the process is none.",
+    "",
+    "[project]",
+    "  process = \"fdm\"  the process of a part that sets none (its own, else an ancestor's, else this): fdm, sls, cnc",
+    "    or none. Default fdm when the file has an [fdm] section, else none. fdm parts get the printing lints",
+    "    (aicad help lints) and the printed holes' allowances (aicad help holes); a part's class sets its own:",
+    "    process = \"cnc\"",
+    "  material = \"petg\"  an example (default: none named, the anonymous material of [material] density): the",
+    "    material of a part that sets none, a built-in (aicad help materials) or one of [materials.<name>]; mass()",
+    "    weighs by its density, holds and screw_fits(load=) read its strength",
+    "",
+    "[fdm]  the printer, read on fdm parts unless a line says otherwise ([printer] is its old name: not both)",
+    "  nozzle = \"0.4mm\"  the extrusion width: a printed section's solid perimeters are walls x nozzle (holds,",
+    "    screw_fits(load=)); a gear's top land is one nozzle at least (aicad help gears)",
+    "  layer_height = \"0.2mm\"  over 0, at most the nozzle: potential-overhang and max_overhang() skip a face within",
+    "    the first layer; a nut trap's bridge layer (hole.nut_trap); export's mesh tolerance (a quarter of it)",
+    "  min_wall = \"0.8mm\"  thin-wall; min_wall() with no argument, on any process; a hole spec's under-seat check",
+    "    (aicad help holes); the floor under fdm.split's seam inserts and nut traps; the gear kit's bore and rim walls",
+    "  max_overhang = \"45deg\"  from vertical: potential-overhang; max_overhang() with no argument, on any process; a",
+    "    printed hole across the layers turns teardrop past it (aicad help holes)",
+    "  max_round_top = \"5mm\"  potential-overhang and max_overhang() leave alone a round top (a hole's roof) or",
+    "    a round underside on the plate this wide or narrower",
+    "  print_direction = [0, 0, 1]  the way the layers stack, in each part's own axes (a part's class sets its own:",
+    "    print_direction = (0, 0, -1)): potential-overhang, load-across-layers, the hole teardrop rule, holds' across-",
+    "    layer allowables, export --each's print pose (aicad help layout)",
+    "  build_volume = [\"220mm\", \"220mm\", \"250mm\"]  exceeds-build-volume, axis by axis; mech.Rack's longest",
+    "    piece; a part larger than the bed is cut with fdm.split (aicad help fdm)",
+    "  walls = 3  the perimeters a slicer lays round each section: holds and screw_fits(load=) count them solid",
+    "  infill = 0.4  the core's density, over 0 and at most 1: holds' sections, screw_fits(load=)'s boss",
+    "  safety = { short = 2.5, sustained = 4 }  holds' and screw_fits(load=)'s safety factors (the default: E1's",
+    "    design choices, as shown); safety = 3 sets both (aicad help structure)",
+    "",
+    "[sls]  no keys yet: the section may stand, empty; a key in it is refused",
+    "[cnc]  no keys yet, as [sls]",
+    "",
+    "[fits]  allowances, on every process, read where a size is made (aicad catalog M3 prints the holes with yours)",
+    "  clearance = \"0.3mm\"  added to clearance(M3)'s ISO 273 hole and to fit(d, \"clearance\"); a belt clamp's slot",
+    "    (hole.belt_clamp) and a dovetail seam's socket (fdm.split)",
+    "  close = \"0.15mm\"  fit(d, \"close\")",
+    "  press = \"-0.1mm\"  fit(d, \"press\"): negative, the bore smaller than what is pressed in",
+    "  gear_backlash = \"0.1mm\"  each gear's tooth thinning at the pitch circle, summed per mesh (default 0.1mm,",
+    "    0.05mm on cnc; aicad help gears)",
+    "  hole = \"0.2mm\"  what every printed spec hole gains on fdm (hole.clearance, hole.insert; a bore takes its",
+    "    fit's own, a pilot none); 0mm for a slicer that compensates holes itself (aicad help holes)",
+    "  thread = \"0.2mm\"  a printed thread's clearance per side (Thread, hole.tapped; aicad help threads)",
+    "  nut = \"0.3mm\"  the play hole.nut_trap's pocket adds to the nut's across-flats, on every process",
+    "",
+    "[materials.cf_petg]  a material of your own, named after the dot (cf_petg is an example); it replaces a built-in",
+    "  of that name",
+    "  density = \"1.3g/cm3\"  its one key, required: mass() weighs a part of material = \"cf_petg\" by it",
+    "",
+    "[material]  the anonymous material, of a part with no material named anywhere",
+    "  density = \"1.24g/cm3\"  its one key (PLA's): mass()",
+)
+
+
+def project_text() -> str:
+    return "\n".join(_PROJECT_LINES)
+
+
+# Every `aicad help` topic, in the index's order: (name, "module:function" printing its page, a one-line summary).
+TOPICS = (
+    ("features", "aicad.reference:features_text",
+     "every feature and sketch: arguments, roles, aliases, sketch keys and default-pose frames"),
+    ("frames", "aicad.reference:frames_text", "how u, v and n are chosen"),
+    ("lints", "aicad.lints:lints_text", "every lint: what it measures and its fix"),
+    ("gears", "aicad.kits.mech:gears_text", "the gear kit: layers, conventions, checks and fixes"),
+    ("belts", "aicad.kits.mech:belts_text", "GT2 belt drives: mech.Belt, belt_ok, hole.belt_clamp, drives, sag, lifts"),
+    ("holes", "aicad.hole:holes_text", "the hole vocabulary: specs, the process rule, checks and refusals"),
+    ("layout", "aicad.layout_help:layout_text",
+     "Stack, xyz, what measures and checks take, and a part's print direction"),
+    ("threads", "aicad.thread:threads_text",
+     "modelled threads: specs, [fits] thread, Thread, hole.tapped, threads_mate"),
+    ("addressing", "aicad.help_pages:addressing_text",
+     "how faces, patterns, points, frames and sub-assemblies' exports are named, and when each is refused"),
+    ("api", "aicad.help_pages:api_text", "the exported names by area, and the signatures a name alone does not give"),
+    ("materials", "aicad.help_pages:materials_text", "the materials, their densities and printed strengths"),
+    ("fdm", "aicad.kits.fdm:fdm_text",
+     "print direction, splitting a part larger than the bed (fdm.split) and its seams, the across-layer rule"),
+    ("structure", "aicad.structure:structure_text",
+     "holds(): loads, supports, the frame model, its bounds and validity, allowables, joints and seams"),
+    ("project", "aicad.help_pages:project_text",
+     "every project.toml key: its default and the lint or check that reads it"),
+)
+
+
+def topic_text(name: str) -> str:
+    """The page of `aicad help <name>`, one of `TOPICS`."""
+    [where] = [where for topic, where, _ in TOPICS if topic == name]
+    module, function = where.split(":")
+    return getattr(import_module(module), function)()
+
+
+def help_index_text() -> str:
+    """`aicad help` alone: each topic and what its page has."""
+    width = max(len(name) for name, _, _ in TOPICS)
+    return "\n".join([
+        "aicad help: the reference pages; aicad help <topic> prints one (the MCP server's aicad://reference/<topic>)",
+        "", *(f"  {name:<{width}}  {summary}" for name, _, summary in TOPICS), "",
+        "Commands of their own: aicad skill (how to design, step by step, with checklists), aicad card (the spec",
+        "  cards: VESA, NEMA, ...), aicad catalog QUERY (hardware sizes and holes: aicad catalog M3)."])

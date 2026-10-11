@@ -328,6 +328,13 @@ def thread_clearance_for(profile: "Profile | None" = None) -> Quantity:
     return p.thread_clearance
 
 
+# `[fits]`'s keys besides fit()'s modes: key -> (the Profile field it sets, why a value is not one)
+_FITS_ALLOWANCES = {"gear_backlash": ("gear_backlash", _bad_gear_backlash),
+                    "hole": ("hole_allowance", _bad_hole_allowance),
+                    "thread": ("thread_clearance", _bad_thread_clearance),
+                    "nut": ("nut_allowance", _bad_nut_allowance)}
+
+
 def parse_quantity(text: str) -> Quantity | None:
     """A string like `"1.2mm"`, `"1.2 mm"`, `"1e-1cm"` or `"30deg"` as a
     Quantity (units: mm, cm, in, deg), or None if it is not one (a bare
@@ -460,36 +467,16 @@ def load_profile(path: Path | None) -> Profile:
         defaults = Profile().fits
         fits = dict(defaults)
         for key, raw in fits_raw.items():
-            if key == "gear_backlash":
-                backlash = _parse_quantity(raw, "length", filename, "fits.gear_backlash")
-                problem = _bad_gear_backlash(backlash)
+            if key in _FITS_ALLOWANCES:
+                name, bad = _FITS_ALLOWANCES[key]
+                value = _parse_quantity(raw, "length", filename, f"fits.{key}")
+                problem = bad(value)
                 if problem is not None:
-                    raise _bad(filename, "fits.gear_backlash", problem)
-                kwargs["gear_backlash"] = backlash
-                continue
-            if key == "hole":
-                allowance = _parse_quantity(raw, "length", filename, "fits.hole")
-                problem = _bad_hole_allowance(allowance)
-                if problem is not None:
-                    raise _bad(filename, "fits.hole", problem)
-                kwargs["hole_allowance"] = allowance
-                continue
-            if key == "thread":
-                clearance = _parse_quantity(raw, "length", filename, "fits.thread")
-                problem = _bad_thread_clearance(clearance)
-                if problem is not None:
-                    raise _bad(filename, "fits.thread", problem)
-                kwargs["thread_clearance"] = clearance
-                continue
-            if key == "nut":
-                allowance = _parse_quantity(raw, "length", filename, "fits.nut")
-                problem = _bad_nut_allowance(allowance)
-                if problem is not None:
-                    raise _bad(filename, "fits.nut", problem)
-                kwargs["nut_allowance"] = allowance
+                    raise _bad(filename, f"fits.{key}", problem)
+                kwargs[name] = value
                 continue
             if key not in defaults:
-                keys = ", ".join(sorted([*defaults, "gear_backlash", "hole", "nut", "thread"]))
+                keys = ", ".join(sorted([*defaults, *_FITS_ALLOWANCES]))
                 raise _bad(filename, f"fits.{key}", f"unknown key (keys: {keys})")
             fits[key] = _parse_quantity(raw, "length", filename, f"fits.{key}")
         kwargs["fits"] = fits

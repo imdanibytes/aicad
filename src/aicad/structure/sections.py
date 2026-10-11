@@ -9,7 +9,9 @@ from dataclasses import dataclass
 
 import numpy as np
 
-THIN = 30.0  # a single-loop region with perimeter²/area over this is a thin open wall (a 4:1 rectangle is 25, 10:1 48.4)
+# THIN, GAP: numeric tolerances (design choice: classification thresholds, not sourced engineering data)
+THIN = 30.0  # a single loop, not convex, with perimeter²/area over this is a thin open wall (a 4:1 rectangle is 25)
+CONVEX = 0.95  # a single loop filling this share of its convex hull is convex: Roark's rectangle at any aspect
 
 
 def roark_rectangle(a: float, b: float) -> float:
@@ -24,14 +26,40 @@ def open_thin(perimeter: float, area: float) -> float:
     return u * (area / u) ** 3 / 3
 
 
-def bredt(area: float, enclosed: float, median: float) -> float:
-    """J of a thin closed cell (Bredt): 4·A_m²/∮ds/t, the wall t = A/L_m: 4·A_m²·A/L_m²."""
+def bredt(area: float, enclosed: float, median: float, circuit: float | None = None) -> float:
+    """J of a thin closed cell (Bredt): 4·A_m²/∮ds/t. `circuit` the wall's ∮ds/t read round it (a varying wall: its
+    thin parts govern); without it a uniform wall t = A/L_m: 4·A_m²·A/L_m² (the mean wall overestimates J where the
+    wall varies: +21% on a 20mm square round an 18mm bore)."""
+    if circuit is not None and circuit > 0:
+        return 4 * enclosed ** 2 / circuit
     return 4 * enclosed ** 2 * area / median ** 2
 
 
 def round_j(d_out: float, d_in: float = 0.0) -> float:
     """J of a round bar or tube: π(D⁴ − d⁴)/32 (exact: only for a circle is J the polar moment)."""
     return math.pi * (d_out ** 4 - d_in ** 4) / 32
+
+
+def hull_area(points) -> float:
+    """The area of the convex hull of 2D `points` (Andrew's monotone chain)."""
+    pts = sorted(set((float(x), float(y)) for x, y in points))
+    if len(pts) < 3:
+        return 0.0
+
+    def cross(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    lower, upper = [], []
+    for p in pts:
+        while len(lower) >= 2 and cross(lower[-2], lower[-1], p) <= 0:
+            lower.pop()
+        lower.append(p)
+    for p in reversed(pts):
+        while len(upper) >= 2 and cross(upper[-2], upper[-1], p) <= 0:
+            upper.pop()
+        upper.append(p)
+    hull = lower[:-1] + upper[:-1]
+    return 0.5 * abs(sum(hull[i][0] * hull[i - 1][1] - hull[i - 1][0] * hull[i][1] for i in range(len(hull))))
 
 
 def _basis(n) -> tuple[np.ndarray, np.ndarray]:
@@ -65,7 +93,9 @@ class Section:
     `i1` ≥ `i2` about `e1` and `e2` (unit, in its plane), torsion constant `j` and the `kind` that chose it ("solid",
     "open", "closed", "round", "composite"); the effective (walls and infill) `area_eff`, `i1_eff`, `i2_eff`; its
     boundary as points (p, q) along e1 and e2 from the centre (`edge`); `holes`, the loops inside it (a hole through
-    the member: Kt); `S` and `S_eff` (∫ r rᵀ dA, 3x3)."""
+    the member: Kt); `S` and `S_eff` (∫ r rᵀ dA, 3x3); `core`, how the walls-and-infill core was found ("" none
+    asked; "offset" OCCT's 2D offset; "loops" its outline offset in less its holes offset out (OCCT-048); "annulus"
+    a round's, exact; "rectangle" the equivalent rectangle's, when OCCT could offset nothing)."""
 
     area: float
     centre: tuple
@@ -84,6 +114,7 @@ class Section:
     S: tuple
     S_eff: tuple
     hole_edge: tuple = ()  # boundary points (p, q) on a hole's edge (a hole inside it, or the gap a hole split): Kt
+    core: str = ""
 
     def extent(self, direction) -> float:
         """The region's width along the in-plane `direction` (unit): its depth for a bending that strains along it."""
@@ -118,7 +149,8 @@ def effective(S, area: float, core: list, phi: float, centre) -> tuple[float, np
     """`(area_eff, S_eff)`: the walls carry full stiffness, the core under them φ of it (spec §1, the shell-plus-core
     estimate): A − (1 − φ)·A_core, S − (1 − φ)·S_core. `core` is the core's loops as `(area, centre, S, sign)`, sign +1
     an outline and -1 a hole in one (each S about its own centre: moved to `centre` here); [] when the walls fill the
-    section (no core)."""
+    section (no core). S_eff stays about the geometric `centre`, not the modulus-weighted one: measured on an L
+    20x20x6 (walls 0.8, φ 0) the effective centroid lies 0.47mm off and i2_eff is 1% high (the Task 2 review)."""
     if not core or phi >= 1.0:
         return area, np.asarray(S, float)
     core_area, core_S = 0.0, np.zeros((3, 3))
@@ -130,10 +162,13 @@ def effective(S, area: float, core: list, phi: float, centre) -> tuple[float, np
 
 
 def torsion(kind: str, area: float, perimeter: float, i2: float, *, outer: tuple | None = None,
-            enclosed: float = 0.0, median: float = 0.0, round_d: tuple | None = None) -> float:
-    """J by the slice's class (spec §3): "round" πd⁴/32 (`round_d` = (D, d)); "solid" Roark's rectangle of the
-    equivalent rectangle (the region's area and smaller I); "open" Σbt³/3; "closed" Bredt's, at most the solid J of
-    its outline (`outer` = (area, smaller I)): a thick wall round a small hole is near solid."""
+            enclosed: float = 0.0, median: float = 0.0, round_d: tuple | None = None, circuit: float | None = None,
+            hole_polar: float = 0.0, outer_j: float | None = None) -> float:
+    """J by the slice's class (spec §3): "round" πd⁴/32 (`round_d` = (D, d), concentric); "solid" Roark's rectangle
+    of the equivalent rectangle (the region's area and smaller I); "open" Σbt³/3; "closed" Bredt's (with the wall's
+    ∮ds/t, `circuit`, when read), at most the solid J of its outline (`outer_j`, else Roark's of `outer` = (area,
+    smaller I)) less what its holes take (`hole_polar`: each hole's own J and its area's parallel-axis term):
+    a thick wall round a small hole is near solid."""
     def rect(a, i_small):
         h = math.sqrt(12 * i_small / a)
         return roark_rectangle(a / h, h)
@@ -144,7 +179,8 @@ def torsion(kind: str, area: float, perimeter: float, i2: float, *, outer: tuple
         return open_thin(perimeter, area)
     if kind == "solid":
         return rect(area, i2)
-    return min(bredt(area, enclosed, median), rect(*outer))
+    cap = (outer_j if outer_j is not None else rect(*outer)) - hole_polar
+    return min(bredt(area, enclosed, median, circuit), cap)
 
 
 def make(area: float, centre, normal, S, kind: str, j: float, area_eff: float, S_eff, edge_points, holes: int,
@@ -170,7 +206,9 @@ GAP = 10.0  # mm: a piece's boundary point this near another piece's lies on the
 def composite(sections: list, normal) -> Section:
     """Several regions of one station as one section: areas summed, S about their joint centroid, J summed
     (conservative: each piece twists alone); each piece's boundary points within `GAP` of another piece's are the
-    hole's edge (Kt)."""
+    hole's edge (Kt). One section is itself."""
+    if len(sections) == 1:
+        return sections[0]
     A = sum(s.area for s in sections)
     c = sum(s.area * np.asarray(s.centre) for s in sections) / A
     A_eff = sum(s.area_eff for s in sections)

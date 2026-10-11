@@ -1,22 +1,26 @@
 """Slicing a placed part (E1 spec §3, Task 2): the stations along an axis where a member is read, and each station's
 regions as `aicad.structure.sections.Section`s: a planar face from `BRepAlgoAPI_Common` of the body with a large
 plane face, its area, centroid and second moments by `BRepGProp.SurfaceProperties` (exact for the face), its class
-from its loops (one circle: round; holes: closed; else solid or thin open by perimeter²/area), and the core under the
-walls by a 2D inward offset of the face (`BRepOffsetAPI_MakeOffset`, the walls' thickness). Measured while planning:
-about 4ms a slice on the probe plotter's parts (97 slices, 0.38s; 0.42s with the core)."""
+from its loops (a circle round a concentric circle, or none: round; holes: closed, Bredt with the wall's ∮ds/t read
+round it; else solid when convex or not thin, else thin open), and the core under the walls by a 2D inward offset of
+the face (`BRepOffsetAPI_MakeOffset`, the walls' thickness; OCCT-048: it refuses a face whose hole is concentric,
+so a round's core is an exact annulus and a refused holed face's core its outline offset in less its holes offset
+out). Measured while planning: about 4ms a slice on the probe plotter's parts (97 slices, 0.38s; 0.42s with the
+core)."""
 import math
+from dataclasses import replace
 
 import numpy as np
 from OCP.BRep import BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_Transform
 from OCP.BRepGProp import BRepGProp
 from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
 from OCP.BRepTools import BRepTools
 from OCP.Bnd import Bnd_Box
-from OCP.GeomAbs import GeomAbs_Circle, GeomAbs_Intersection
+from OCP.GeomAbs import GeomAbs_Circle, GeomAbs_Intersection, GeomAbs_Line
 from OCP.GProp import GProp_GProps
 from OCP.TopAbs import TopAbs_WIRE
 from OCP.TopExp import TopExp_Explorer
@@ -24,11 +28,16 @@ from OCP.TopoDS import TopoDS
 from OCP.gp import gp_Ax3, gp_Dir, gp_Pln, gp_Pnt, gp_Trsf
 
 from aicad.kernel.faces import edges_of, faces_of, vertices_of
-from aicad.structure.sections import THIN, Section, effective, make, principal, torsion
+from aicad.structure.sections import CONVEX, THIN, Section, _basis, effective, hull_area, make, principal, torsion
 
+# numeric tolerances (design choice: sampling and geometry tolerances, not sourced engineering data)
 MERGE = 0.05  # mm: breakpoints closer than this are one
 BIG = 1e4  # mm: the half-size of the plane face a slice is cut with
 EDGE_STEP = 2.0  # mm: a boundary point every this along each edge (the extreme fibres)
+ARC_POINTS = 64  # boundary points a whole circle takes at least (a Ø3's extreme fibre within 0.002mm)
+CONCENTRIC = 0.01  # mm: a hole's circle centred this near its outline's is concentric (a round tube)
+WALL_STEP = 0.05  # mm: the wall's thickness read this often round each loop (at most WALL_POINTS a region)
+WALL_POINTS = 1200
 
 
 def props(shape) -> tuple[float, np.ndarray, np.ndarray]:
@@ -89,24 +98,125 @@ def stations(shape, axis, n: int = 10) -> list[tuple[float, float]]:
 
 
 def _boundary(face) -> list:
+    """Points along every edge of `face`: every `EDGE_STEP`, a circle's at least `ARC_POINTS` a turn, a curve's at
+    least 16 (the extreme fibres of a small round)."""
     pts = []
     for e in edges_of(face):
         c = BRepAdaptor_Curve(e)
         k = max(2, int(_length(e) / EDGE_STEP) + 1)
         u0, u1 = c.FirstParameter(), c.LastParameter()
+        if c.GetType() == GeomAbs_Circle:
+            k = max(k, math.ceil(ARC_POINTS * abs(u1 - u0) / (2 * math.pi)))
+        elif c.GetType() != GeomAbs_Line:
+            k = max(k, 16)
         for i in range(k + 1):
             p = c.Value(u0 + (u1 - u0) * i / k)
             pts.append((p.X(), p.Y(), p.Z()))
     return pts
 
 
-def _circle_d(wire) -> float | None:
-    """The diameter of a wire that is one circle, else None."""
+def _circle(wire) -> tuple[float, np.ndarray] | None:
+    """`(diameter, centre)` of a wire that is one circle, else None."""
     edges = edges_of(wire)
     if len(edges) != 1:
         return None
     c = BRepAdaptor_Curve(edges[0])
-    return 2 * c.Circle().Radius() if c.GetType() == GeomAbs_Circle else None
+    if c.GetType() != GeomAbs_Circle:
+        return None
+    o = c.Circle().Location()
+    return 2 * c.Circle().Radius(), np.array((o.X(), o.Y(), o.Z()))
+
+
+def _loop_points(wire, step: float) -> tuple[np.ndarray, np.ndarray]:
+    """Points every about `step` along a wire (each at the middle of its piece) and the length each stands for."""
+    pts, ds = [], []
+    for e in edges_of(wire):
+        c = BRepAdaptor_Curve(e)
+        length = _length(e)
+        k = max(4, math.ceil(length / step))
+        u0, u1 = c.FirstParameter(), c.LastParameter()
+        for i in range(k):
+            p = c.Value(u0 + (u1 - u0) * (i + 0.5) / k)
+            pts.append((p.X(), p.Y(), p.Z()))
+            ds.append(length / k)
+    return np.array(pts), np.array(ds)
+
+
+def _circuit(wires) -> float:
+    """A closed region's ∮ds/t (Bredt): the wall's thickness at each point of each loop the distance to the nearest
+    other loop, half of each loop's ∮ds/t summed (outline and hole together walk the wall twice)."""
+    total_length = sum(_length(w) for w in wires)
+    step = max(WALL_STEP, total_length / WALL_POINTS)
+    loops = [_loop_points(w, step) for w in wires]
+    total = 0.0
+    for i, (pts, ds) in enumerate(loops):
+        others = np.vstack([q for k, (q, _) in enumerate(loops) if k != i])
+        t = np.empty(len(pts))
+        for a in range(0, len(pts), 256):
+            chunk = pts[a:a + 256]
+            t[a:a + 256] = np.sqrt(((chunk[:, None, :] - others[None, :, :]) ** 2).sum(axis=2).min(axis=1))
+        total += 0.5 * float(np.sum(ds / np.maximum(t, 1e-9)))
+    return total
+
+
+def _offset(face, t: float):
+    """`face` offset by `t` (negative: inward) in its plane, or None when OCCT will not (OCCT-048)."""
+    try:
+        made = BRepOffsetAPI_MakeOffset(face, GeomAbs_Intersection)
+        made.Perform(t)
+        return made.Shape() if made.IsDone() else None
+    except Exception:  # builtin-ok: OCCT refuses some offsets (Standard_Failure); the caller reads the loops alone
+        return None
+
+
+def _faces_of_wires(shape) -> list:
+    out = []
+    for wire in _wires(shape):
+        f = BRepBuilderAPI_MakeFace(wire, True)
+        if f.IsDone():
+            out.append(f.Face())
+    return out
+
+
+def _loops_core(face, t: float) -> list | None:
+    """The core of a holed face OCCT will not offset whole (OCCT-048): its outline offset in by `t`, less each hole
+    offset out by `t`, as `(area, centre, S, +1)` per piece left; [] when the walls fill it; None when even a loop
+    alone will not offset."""
+    outer = BRepTools.OuterWire_s(face)
+    shrunk = _offset(BRepBuilderAPI_MakeFace(outer, True).Face(), -t)
+    if shrunk is None:
+        return None
+    pieces = _faces_of_wires(shrunk)
+    for w in _wires(face):
+        if w.IsSame(outer):
+            continue
+        grown = _offset(BRepBuilderAPI_MakeFace(w, True).Face(), t)
+        if grown is None:
+            return None
+        cutters = _faces_of_wires(grown)
+        left = []
+        for piece in pieces:
+            for cutter in cutters:
+                piece = BRepAlgoAPI_Cut(piece, cutter).Shape()
+            left += faces_of(piece)
+        pieces = left
+    out = []
+    for f in pieces:
+        area, c, S = props(f)
+        if area > 1e-9:
+            out.append((area, c, S, 1.0))
+    return out
+
+
+def _annulus_core(d_out: float, d_in: float, centre, normal, t: float) -> list:
+    """A round's core under `t` of walls, exact: the annulus between D − 2t and d + 2t about its centre ([] when the
+    walls fill it: D − d ≤ 4t)."""
+    big, small = d_out - 2 * t, (d_in + 2 * t) if d_in > 0 else 0.0
+    if big <= small:
+        return []
+    n = np.asarray(normal, float) / np.linalg.norm(normal)
+    S = math.pi * (big ** 4 - small ** 4) / 64 * (np.eye(3) - np.outer(n, n))
+    return [(math.pi / 4 * (big ** 2 - small ** 2), np.asarray(centre, float), S, 1.0)]
 
 
 def _core(face, t: float) -> list | None:
@@ -154,6 +264,13 @@ def _rect_core(area: float, S, normal, centre, t: float) -> list:
     return [(cb * ch, np.asarray(centre), S_core, 1.0)]
 
 
+def _convex(face, area: float, normal) -> bool:
+    """Whether a single-loop region fills `CONVEX` of its convex hull (seen along `normal`)."""
+    a, b = _basis(normal)
+    pts = np.array(_boundary(face))
+    return area >= CONVEX * hull_area(np.c_[pts @ a, pts @ b])
+
+
 def region(face, normal, walls_t: float = 0.0, phi: float = 1.0) -> Section:
     """One region of a slice as a `Section`: its integrals, its class and J, its effective section under `walls_t` of
     walls and a core of stiffness share `phi`."""
@@ -163,27 +280,47 @@ def region(face, normal, walls_t: float = 0.0, phi: float = 1.0) -> Section:
     perimeter = _length(outer)
     inner = [w for w in wires if not w.IsSame(outer)]
     _, i2, _, _ = principal(S, normal)
-    d_out = _circle_d(outer)
-    d_in = [_circle_d(w) for w in inner]
-    if d_out is not None and len(inner) <= 1 and all(d is not None for d in d_in):
-        kind, j = "round", torsion("round", area, perimeter, i2, round_d=(d_out, d_in[0] if d_in else 0.0))
+    circle_out = _circle(outer)
+    circles_in = [_circle(w) for w in inner]
+    if circle_out is not None and len(inner) <= 1 and all(
+            ci is not None and float(np.linalg.norm(ci[1] - circle_out[1])) <= CONCENTRIC for ci in circles_in):
+        d_in = circles_in[0][0] if circles_in else 0.0
+        kind, j = "round", torsion("round", area, perimeter, i2, round_d=(circle_out[0], d_in))
     elif inner:
-        oa, _, oS = props(BRepBuilderAPI_MakeFace(outer, True).Face())
+        oa, oc, oS = props(BRepBuilderAPI_MakeFace(outer, True).Face())
         _, oi2, _, _ = principal(oS, normal)
         median = (perimeter + sum(_length(w) for w in inner)) / 2
+        polar = 0.0  # what the holes take from the outline's solid J: each hole's own J (its circle's, else its
+        # equivalent rectangle's: a square tube's square hole) and its area moved to the outline's centroid
+        for w, ci in zip(inner, circles_in):
+            ha, hc, hS = props(BRepBuilderAPI_MakeFace(w, True).Face())
+            _, hi2, _, _ = principal(hS, normal)
+            own = torsion("round", ha, 0.0, hi2, round_d=(ci[0], 0.0)) if ci is not None else torsion(
+                "solid", ha, 0.0, hi2)
+            polar += own + ha * float(np.sum((hc - oc) ** 2))
         kind = "closed"
-        j = torsion(kind, area, perimeter, i2, outer=(oa, oi2), enclosed=(2 * oa - area) / 2, median=median)
+        j = torsion(kind, area, perimeter, i2, outer=(oa, oi2), enclosed=(2 * oa - area) / 2, median=median,
+                    circuit=_circuit(wires), hole_polar=polar,
+                    outer_j=None if circle_out is None else torsion("round", oa, perimeter, oi2,
+                                                                    round_d=(circle_out[0], 0.0)))
     else:
-        kind = "open" if perimeter ** 2 / area > THIN else "solid"
+        kind = "open" if perimeter ** 2 / area > THIN and not _convex(face, area, normal) else "solid"
         j = torsion(kind, area, perimeter, i2)
-    area_eff, S_eff = area, S
+    area_eff, S_eff, how = area, S, ""
     if phi < 1.0 and walls_t > 0:
-        core = _core(face, walls_t)
-        if core is None:
-            core = _rect_core(area, S, normal, c, walls_t)
+        if kind == "round":
+            core, how = _annulus_core(circle_out[0], circles_in[0][0] if circles_in else 0.0, circle_out[1], normal,
+                                      walls_t), "annulus"
+        else:
+            core, how = _core(face, walls_t), "offset"
+            if core is None and inner:
+                core, how = _loops_core(face, walls_t), "loops"
+            if core is None:
+                core, how = _rect_core(area, S, normal, c, walls_t), "rectangle"
         area_eff, S_eff = effective(S, area, core, phi, c)
-    return make(area, c, normal, S, kind, j, area_eff, S_eff, _boundary(face), len(inner),
-                [p for w in inner for p in _boundary(w)])
+    sec = make(area, c, normal, S, kind, j, area_eff, S_eff, _boundary(face), len(inner),
+               [p for w in inner for p in _boundary(w)])
+    return replace(sec, core=how) if how else sec
 
 
 def slice_regions(shape, axis, s: float, walls_t: float = 0.0, phi: float = 1.0) -> list[Section]:

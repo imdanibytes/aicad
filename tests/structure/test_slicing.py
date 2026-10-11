@@ -4,7 +4,7 @@ import math
 
 import pytest
 
-from aicad import Box, Cylinder, Holes, Part, build, mm
+from aicad import Box, Cylinder, Extrude, Holes, Part, Sketch, build, mm, xyz
 from aicad.kernel.sections import breakpoints, slice_regions, stations
 
 
@@ -64,8 +64,9 @@ def test_walls_and_infill_reduce_the_section():
 def test_a_tube_is_closed_and_a_rod_round():
     [t] = slice_regions(_shape(Tube()), (0, 0, 1), 25.0)
     assert t.kind == "closed" and t.holes == 1
-    # Bredt's thin square tube, 20 x 20 outside, round 18 hole: about 4·A_m²·A/L_m²
-    assert t.j < 22500 and t.j > 5000
+    # Bredt's 4·A_m²/∮ds/t, the wall's thickness read all round (1mm at the sides, 5mm at the corners): the Prandtl
+    # stress function's 11028 (5-point FD, Richardson; the Task 2 review), where the mean wall gave 13373 (+21%)
+    assert t.j == pytest.approx(11028, rel=0.02)
     [r] = slice_regions(_shape(Rod()), (0, 0, 1), 25.0)
     assert r.kind == "round" and r.j == pytest.approx(math.pi * 8 ** 4 / 32, rel=1e-6)
 
@@ -79,3 +80,120 @@ def test_every_step_has_a_station():
     [foot] = slice_regions(shape, (0, 0, 1), 5.0)
     [post] = slice_regions(shape, (0, 0, 1), 40.0)
     assert foot.area == pytest.approx(1600) and post.area == pytest.approx(100)
+
+
+# --- E1 Fix A (Task 2 review): hollow cores, Bredt's varying wall, an off-centre hole, extents, convex J -----------
+
+class RoundTube(Part):
+    def build(self):
+        self.body = Cylinder(10 * mm, 50 * mm)
+        self.bore = Holes(16 * mm).through(self.body.top)
+
+
+class SquareTube(Part):
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, 50 * mm)
+        self.bore = Extrude(Sketch.rect(18 * mm, 18 * mm).on(self.body.top), 50 * mm, cut=True)
+
+
+class ThickTube(Part):
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, 50 * mm)
+        self.bore = Holes(10 * mm).through(self.body.top)
+
+
+class OffCentre(Part):
+    def build(self):
+        self.body = Cylinder(10 * mm, 50 * mm)
+        self.bore = Holes(6 * mm, at=[xyz(x=5 * mm, y=0 * mm)]).through(self.body.top)
+
+
+class Plate(Part):
+    """60 x 10: a 6:1 solid rectangle (Roark's exact form, not the thin open wall's)."""
+
+    def build(self):
+        self.body = Box(60 * mm, 10 * mm, 50 * mm)
+
+
+class Pin(Part):
+    def build(self):
+        self.body = Cylinder(1.5 * mm, 50 * mm)
+
+
+def _face(part):
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+    from OCP.gp import gp_Dir, gp_Pln, gp_Pnt
+
+    from aicad.kernel.faces import faces_of
+
+    plane = BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(0, 0, 25), gp_Dir(0, 0, 1)), -1e3, 1e3, -1e3, 1e3).Face()
+    [face] = faces_of(BRepAlgoAPI_Common(_shape(part), plane).Shape())
+    return face
+
+
+def test_occt048_offset_refuses_a_face_whose_hole_is_concentric():
+    """OCCT-048: `BRepOffsetAPI_MakeOffset` is not done on an annulus (any t, either join) or, with the
+    intersection join, on a square tube's slice; an off-centre hole offsets. The guard: an annulus' core is
+    analytic, and a holed face's core is its outline offset in, less each hole offset out."""
+    from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
+    from OCP.GeomAbs import GeomAbs_Arc, GeomAbs_Intersection
+
+    def done(face, join, t):
+        made = BRepOffsetAPI_MakeOffset(face, join)
+        made.Perform(-t)
+        return made.IsDone()
+
+    annulus, square, eccentric = _face(RoundTube()), _face(SquareTube()), _face(OffCentre())
+    assert not any(done(annulus, j, t) for j in (GeomAbs_Intersection, GeomAbs_Arc) for t in (0.2, 0.8))
+    assert not done(square, GeomAbs_Intersection, 0.2)
+    assert done(eccentric, GeomAbs_Intersection, 0.8)
+
+
+def test_a_round_tubes_core_is_an_annulus():
+    """Ø20/16, walls 0.8, φ 0.3: the core between Ø18.4 and Ø17.6 (the equivalent rectangle's core gave 62.7mm²,
+    −36%); walls 1.2 fill its 2mm wall: no core."""
+    shape = _shape(RoundTube())
+    [s] = slice_regions(shape, (0, 0, 1), 25.0, walls_t=0.8, phi=0.3)
+    core = math.pi / 4 * (18.4 ** 2 - 17.6 ** 2)
+    assert s.kind == "round" and s.core == "annulus"
+    assert s.area_eff == pytest.approx(math.pi / 4 * (20 ** 2 - 16 ** 2) - 0.7 * core, rel=1e-6)
+    assert s.i1_eff == pytest.approx(math.pi / 64 * (20 ** 4 - 16 ** 4 - 0.7 * (18.4 ** 4 - 17.6 ** 4)), rel=1e-6)
+    [full] = slice_regions(shape, (0, 0, 1), 25.0, walls_t=1.2, phi=0.3)
+    assert full.area_eff == pytest.approx(full.area)
+
+
+def test_a_holed_face_the_offset_refuses_takes_its_loops_core():
+    """A 20 x 20 x 1 square tube, walls 0.2: OCCT refuses the whole face (OCCT-048); its core is the ring between
+    19.6 and 18.4 square, not an equivalent rectangle's."""
+    [s] = slice_regions(_shape(SquareTube()), (0, 0, 1), 25.0, walls_t=0.2, phi=0.3)
+    assert s.core == "loops"
+    assert s.area_eff == pytest.approx(76 - 0.7 * (19.6 ** 2 - 18.4 ** 2), rel=1e-6)
+    [bar] = slice_regions(_shape(Bar()), (0, 0, 1), 50.0, walls_t=1.2, phi=0.563)
+    assert bar.core == "offset"
+
+
+def test_closed_sections_j_against_the_stress_function():
+    """J against the Task 2 review's Prandtl FD references: a thick wall round a small hole is capped by its solid
+    outline less the hole's polar moment (21551 against 21500); a thin square tube by Bredt (7033); an off-centre
+    hole is closed, not round (π(D⁴ − d⁴)/32 gave 15581, +12%, against 13881)."""
+    [thick] = slice_regions(_shape(ThickTube()), (0, 0, 1), 25.0)
+    assert thick.j == pytest.approx(21500, rel=0.01)
+    [square] = slice_regions(_shape(SquareTube()), (0, 0, 1), 25.0)
+    assert square.j == pytest.approx(7033, rel=0.02)
+    [off] = slice_regions(_shape(OffCentre()), (0, 0, 1), 25.0)
+    assert off.kind == "closed" and off.j == pytest.approx(13881, rel=0.03)
+
+
+def test_a_convex_solid_is_roarks_at_any_aspect():
+    """A 6:1 rectangle is Roark's (17900), not the thin open wall's 14694 (−18%, a step at perimeter²/area 30)."""
+    from aicad.structure.sections import roark_rectangle
+
+    [s] = slice_regions(_shape(Plate()), (0, 0, 1), 25.0)
+    assert s.kind == "solid" and s.j == pytest.approx(roark_rectangle(60, 10))
+
+
+def test_a_small_rods_extreme_fibres_are_on_its_edge():
+    """A Ø3 pin's extent is 3mm (sampled every 2mm along its edge it read 2.71, −10%: c in M·c/I too small)."""
+    [s] = slice_regions(_shape(Pin()), (0, 0, 1), 25.0)
+    assert s.extent((1, 0, 0)) == pytest.approx(3.0, abs=0.01) and s.extent((0, 1, 0)) == pytest.approx(3.0, abs=0.01)

@@ -1254,7 +1254,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 **Interfaces:**
 - *Consumes:* `aicad.kernel.faces.edges_of`, `faces_of`, `vertices_of`; OCP (`BRepAlgoAPI_Common`, `BRepGProp`, `BRepOffsetAPI_MakeOffset`, `BRepClass_FaceClassifier`, `BRepBndLib`).
-- *Produces:* the Task 2 rows of "Names used in every task". `Section` is what every later task reads: `area`, `centre` (world), `normal`, `i1 ≤ i2` and their in-plane axes `e1`, `e2`, `j`, `kind` ("round", "solid", "open", "closed", "composite"), the effective `area_eff`, `i1_eff`, `i2_eff` (walls plus infill), `edge` and `hole_edge` (boundary points in (e1, e2) from the centre), `S`/`S_eff` (the 3x3 second-moment tensors). `slice_regions(shape, axis, s, walls_t, phi)` gives one `Section` per region of the plane `axis · x = s`.
+- *Produces:* the Task 2 rows of "Names used in every task". `Section` is what every later task reads: `area`, `centre` (world), `normal`, `i1 ≥ i2` and their in-plane axes `e1`, `e2`, `j`, `kind` ("round", "solid", "open", "closed", "composite"), the effective `area_eff`, `i1_eff`, `i2_eff` (walls plus infill), `edge` and `hole_edge` (boundary points in (e1, e2) from the centre), `S`/`S_eff` (the 3x3 second-moment tensors). `slice_regions(shape, axis, s, walls_t, phi)` gives one `Section` per region of the plane `axis · x = s`.
 
 Decisions 8, 9, 10 (sections), and Measured 4, 5 hold the why. Second moments are floats (Measured 9).
 

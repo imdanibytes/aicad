@@ -56,3 +56,9 @@ def test_a_composite_of_two_bars_is_one_section_about_their_joint_centroid():
     assert c.i1 == pytest.approx(2 * (10 ** 4 / 12 + 100 * 10 ** 2))  # parallel axes
     assert c.j == pytest.approx(2 * 1406.0) and c.holes == 1
     assert c.extent((1, 0, 0)) == pytest.approx(30)
+
+
+def test_a_composite_of_one_section_is_that_section():
+    a = make(100, (-10, 0, 0), (0, 0, 1), _rect_S(10, 10), "solid", 1406.0, 100, _rect_S(10, 10),
+             [(-15, -5, 0), (-5, 5, 0)], 0)
+    assert composite([a], (0, 0, 1)) is a

@@ -275,10 +275,18 @@ class Held:
 def held_at(graph, p: str, nb: str, what: str) -> list[Held]:
     """The supports where path part `p` joins `nb` (a part off the path that holds it): one per screw group (the
     screws through one contact patch: fixed in the rigid bound; pinned, free to turn about a row's line, or every way
-    for one screw), else one at the link (held in place, free to turn in the pinned bound)."""
+    for one screw), else one at the link (held in place, free to turn in the pinned bound). A1: a sliding joint
+    holds only across its axis (force, and moment with the joints rigid), never along it or about it: a link of
+    sliding joints alone is held so at each, and a linear bearing riding a rod holds `p` as its ride does (the Task 8
+    review's I1: they held a carriage along its rods)."""
     from aicad.kernel.frame_model import _group, _joint
 
     link = graph.link(p, nb)
+    if link.slides and not (link.screws or link.contacts or link.touch or link.jointed):
+        return [_slid_held(p, s.point, s.axis, what, nb) for s in link.slides]
+    rides = _rides_on(graph, nb)
+    if rides:
+        return [_slid_held(p, entry(link), rides[0].axis, what, nb)]
     out = []
     for screws, contact in _group(link.screws, link.contacts):
         j = _joint(p, nb, screws, contact)
@@ -289,6 +297,30 @@ def held_at(graph, p: str, nb: str, what: str) -> list[Held]:
     return out
 
 
+def _slid_held(p: str, point, axis, what: str, nb: str) -> Held:
+    """A support through a sliding joint along `axis`: across it only, its rows the joint's (`frame_model`'s slide
+    bond: (1, 2, 4, 5) rigid, (1, 2) pinned)."""
+    from aicad.kernel.frame_model import _frame_of
+
+    return Held(p, np.asarray(point, float), (1, 2, 4, 5), (1, 2), what, frame=_frame_of(axis), by=nb)
+
+
+def _rides_on(graph, name: str) -> list:
+    """The sliding joints child `name` rides on when it is a linear bearing (A1): each `Slid` of it on a rod."""
+    from aicad.parts import LinearBearing
+
+    if not isinstance(graph.kids[name].part, LinearBearing):
+        return []
+    return [s for nb in graph.neighbours(name) for s in graph.link(name, nb).slides if s.bearing]
+
+
+def is_joint(graph, name: str, path) -> bool:
+    """Whether child `name`, off the path, is a joint between two path parts rather than a support: a linear bearing
+    riding a path rod and held in another path part (`structure._through_bearings` joins them by it)."""
+    rides = [nb for nb in graph.neighbours(name) if nb in path and any(s.bearing for s in graph.link(name, nb).slides)]
+    return bool(rides) and any(nb in path and nb not in rides for nb in graph.neighbours(name))
+
+
 def default_supports(graph, path: set) -> list[Held]:
     """The feet under the path (each `aicad.parts.Foot` touching a path part: held in place at its contact), then
     the parts off the path that stand on feet (each held where it joins the path: `held_at`)."""
@@ -297,7 +329,7 @@ def default_supports(graph, path: set) -> list[Held]:
     out = []
     for p in sorted(path):
         for nb in graph.neighbours(p):
-            if nb in path or not _structural(graph, nb):
+            if nb in path or not _structural(graph, nb) or is_joint(graph, nb, path):
                 continue
             if isinstance(graph.kids[nb].part, Foot):
                 out.append(Held(p, entry(graph.link(p, nb)), (0, 1, 2), (0, 1, 2), f"the foot {nb}", foot=True))
@@ -335,7 +367,7 @@ def neighbour_supports(graph, path: set) -> list[Held]:
     out = []
     for p in sorted(path):
         for nb in graph.neighbours(p):
-            if nb not in path and _structural(graph, nb):
+            if nb not in path and _structural(graph, nb) and not is_joint(graph, nb, path):
                 out += held_at(graph, p, nb, nb)
     return out
 

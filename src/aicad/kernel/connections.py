@@ -431,22 +431,46 @@ def _slid(a: Built, b: Built, t: Touch) -> Slid:
 
 
 def sliding(a: Built, b: Built) -> list[Slid]:
-    """The sliding joint between `a` and `b` (A1 spec §5), as a list (empty: none): a rod in a slide bore, coaxial
+    """The sliding joints between `a` and `b` (A1 spec §5), one per bore (empty: none): a rod in a slide bore, coaxial
     cylinders whose radii differ by more than `TOUCH` and at most `SLIDE` (a press bore touches, `touch`)."""
-    if touch(a, b) is not None:
-        return []
-    best = _coaxial(a, b, SLIDE)
-    if best is None:
-        return []
-    length, mid, axis, r = best
-    return [Slid(uname(a), uname(b), tuple(float(x) for x in mid), tuple(float(x) for x in axis), float(length),
-                 2 * float(r))]
+    return [] if touch(a, b) is not None else _slides(a, b)
+
+
+def _slides(a: Built, b: Built) -> list[Slid]:
+    """`sliding` once `touch` found none: each overlap of a cylinder of `a` and one of `b` on one axis, within
+    `SLIDE`, its own joint (two bosses bored for one rod, 40mm apart, hold its moment as a couple: the Task 8 review's
+    I2), the overlaps on one line along it merged (a bore's two half faces are one bore)."""
+    found = sorted(_overlaps(a, b, SLIDE), key=lambda o: float(o[2] @ o[3]) + o[0])  # by where each starts
+    runs: list = []  # [lo, hi, a point on the axis, the axis, r]
+    for lo, hi, on, axis, r in found:
+        for run in runs:
+            v = on - run[2]
+            if abs(float(axis @ run[3])) >= PARALLEL and np.linalg.norm(v - (v @ run[3]) * run[3]) <= TOUCH:
+                s = float(v @ run[3])  # this overlap along the run's axis
+                lo2, hi2 = sorted((s + lo * float(axis @ run[3]), s + hi * float(axis @ run[3])))
+                if lo2 <= run[1] + TOUCH and hi2 >= run[0] - TOUCH:
+                    run[0], run[1], run[4] = min(run[0], lo2), max(run[1], hi2), min(run[4], r)
+                    break
+        else:
+            runs.append([lo, hi, on, axis, r])
+    return [Slid(uname(a), uname(b), tuple(float(x) for x in run[2] + (run[0] + run[1]) / 2 * run[3]),
+                 tuple(float(x) for x in run[3]), float(run[1] - run[0]), 2 * float(run[4])) for run in runs]
 
 
 def _coaxial(a: Built, b: Built, tol: float):
     """The longest overlap of a cylinder of `a` and one of `b` on one axis (parallel, within `TOUCH`), their radii
     within `tol`: `(its length, its middle on the axis, the axis, the smaller radius)`, else None."""
     best = None
+    for lo, hi, oa, da, r in _overlaps(a, b, tol):
+        if best is None or hi - lo > best[0]:
+            best = (hi - lo, oa + (lo + hi) / 2 * da, da, r)
+    return best
+
+
+def _overlaps(a: Built, b: Built, tol: float) -> list:
+    """Every overlap longer than `TOUCH` of a cylinder of `a` and one of `b` on one axis (parallel, within `TOUCH`),
+    their radii within `tol`: `(lo, hi, a's axis origin, its direction, the smaller radius)`, lo and hi along it."""
+    out = []
     rb = [r for r in _round_faces(b.shape)]
     for oa, da, ra, (a0, a1) in _round_faces(a.shape):
         for ob, db, r2, (b0, b1) in rb:
@@ -459,9 +483,9 @@ def _coaxial(a: Built, b: Built, tol: float):
             t = float(v @ da)  # b's span along a's axis
             c0, c1 = sorted((t + b0 * cos, t + b1 * cos))
             lo, hi = max(a0, c0), min(a1, c1)
-            if hi - lo > TOUCH and (best is None or hi - lo > best[0]):
-                best = (hi - lo, oa + (lo + hi) / 2 * da, da, min(ra, r2))
-    return best
+            if hi - lo > TOUCH:
+                out.append((lo, hi, oa, da, min(ra, r2)))
+    return out
 
 
 def on_face(contact: Contact, point, axis, tol: float = 0.05) -> bool:
@@ -544,7 +568,8 @@ class Graph:
             if self.boxes[key[0]].IsOut(self.boxes[key[1]]):
                 found = Link(sc, [], None, None)
             else:
-                found = Link(sc, contacts(x, y), touch(x, y), None, sliding(x, y))
+                t = touch(x, y)
+                found = Link(sc, contacts(x, y), t, None, [] if t is not None else _slides(x, y))
                 if found.touch is not None and _rides(x, y):  # a linear bearing on its rod slides along it
                     found.touch, found.slides = None, [_slid(x, y, found.touch)]
             if not found and key in self._joints:

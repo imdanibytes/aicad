@@ -204,7 +204,7 @@ def test_a_free_turn_is_said_as_a_turn():
     assert not c.passed and "bar is free to turn about z" in c.message, c.message
 
 
-# --- the after-probe's stuck point 2: a sliding fit named ------------------------------------------------------------
+# --- a rod in a slide bore joins the path (the after-probe's stuck point 2; A1: a sliding joint) ---------------------
 
 
 class Block(Part):

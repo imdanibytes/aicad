@@ -123,6 +123,8 @@ class Outcome:
     location: tuple | None
     code: str | None = None
     turn: float | None = None
+    warns: str | None = None  # E1: a passing screw_fits(load=)'s warning (capacity-unknown)
+    inputs: tuple = ()  # E1: its ratings' lines
 
 
 @dataclass(frozen=True)
@@ -517,7 +519,7 @@ def measure_screw_fits(node: Built, decl, profile) -> Outcome:
                              + ADDRESSING,
                        None, None, None)
     if into.spec.purpose == "nut_trap":
-        return _nut_fits(node, decl, t_holes, i_holes, t_built, i_built)
+        return _nut_fits(node, decl, t_holes, i_holes, t_built, i_built, profile)
     bear = bearing_depth(through.spec, decl.screw)
     lo_q, why = min_engagement(into.spec)
     lo, hi, length = lo_q.value, into.depth, decl.length.value
@@ -544,8 +546,9 @@ def measure_screw_fits(node: Built, decl, profile) -> Outcome:
     margin, engaged, where, pair = worst
     measured = round(engaged, 6) * mm
     if margin >= -1e-6:
-        return Outcome(PASS, f"{size}x{length:g} engages {engaged:.1f}mm in {hole_text} (needs {lo:g}mm), coaxial "
-                             f"within {widest:.2f}mm", measured, expected, where)
+        return _rated(decl, profile, Outcome(PASS, f"{size}x{length:g} engages {engaged:.1f}mm in {hole_text} (needs "
+                                                  f"{lo:g}mm), coaxial within {widest:.2f}mm", measured, expected,
+                                             where), t_built, i_built, len(grips), min(g for g, _ in grips), engaged)
     fits = _fitting(decl.screw, size, min(grips), max(grips), lo, hi, hole_text, kind)
     uneven = max(grips)[0] - min(grips)[0] > 1e-6
     worst_pair = f" (worst: {pair})" if uneven else ""
@@ -557,7 +560,49 @@ def measure_screw_fits(node: Built, decl, profile) -> Outcome:
     return Outcome(FAIL, message, measured, expected, where)
 
 
-def _nut_fits(node: Built, decl, t_holes: list, i_holes: list, t_built: Built, i_built: Built) -> Outcome:
+GOVERNS_FIX = {  # what a screw_fits(load=) failure suggests, by what governs it
+    "pull-out": "more screws, a larger size, or a nut trap (1.63kN in PETG, loaded into solid plastic)",
+    "head bearing": "a washer or a larger head (its area under the head), or more screws",
+    "shank bearing": "thicker plies, more screws, or a tighter clamp (a larger size's preload)",
+}
+
+
+def _rated(decl, profile, o: Outcome, t_built: Built, i_built: Built, n: int, t_through: float,
+           t_into: float) -> Outcome:
+    """E1 (spec §4): a passing fit under `decl.load` (along the screws) and `decl.shear` (across them), each shared
+    evenly by its `n` screws, rated per screw (`aicad.structure.joints.rate`): a failure on a rating over 1 naming
+    what governs and its fix; `capacity-unknown` when a capacity has no data; the ratings' lines in the record.
+    `t_through` and `t_into` the plies the shank bears on (the grip; the engagement or the nut's height)."""
+    from aicad.checks import Input
+    from aicad.process import mechanical_of
+    from aicad.structure import joints as jt
+
+    if decl.load is None and decl.shear is None:
+        return o
+    pull = decl.load.value / n if decl.load is not None else 0.0
+    across = decl.shear.value / n if decl.shear is not None else 0.0
+    _, through = mechanical_of(t_built.part, profile)
+    _, into = mechanical_of(i_built.part, profile)
+    spec = decl.into.spec
+    rating = jt.rate(jt.Share(pull, across), kind=spec.purpose, screw=decl.screw, into=into, through=through,
+                     case_kind=decl.kind, profile=profile, t_through=max(t_through, 0.0), t_into=max(t_into, 0.0),
+                     slot=spec.purpose == "nut_trap" and getattr(spec, "slot", None) is not None)
+    inputs = tuple(Input(f"each screw ({decl.kind})", line, "derived") for line in rating.lines)
+    each = f"each of {n} screws carries {pull:.3g}N along it and {across:.3g}N across ({decl.kind})"
+    if rating.use > 1:
+        return Outcome(FAIL, f"{o.message}, but {each}: its {rating.governs} is x{rating.use:.2g} of its capacity: "
+                             f"{GOVERNS_FIX.get(rating.governs, 'more screws or a larger size')}", o.measured,
+                       o.expected, o.location, inputs=inputs)
+    if rating.unknown:
+        return Outcome(PASS, f"{o.message}; {each}: {rating.unknown}", o.measured, o.expected, o.location,
+                       warns="capacity-unknown", inputs=inputs)
+    governs = f", {rating.governs} governs" if rating.governs else ""
+    return Outcome(PASS, f"{o.message}; {each}: x{rating.use:.2g} of its capacity{governs}", o.measured, o.expected,
+                   o.location, inputs=inputs)
+
+
+def _nut_fits(node: Built, decl, t_holes: list, i_holes: list, t_built: Built, i_built: Built,
+              profile=None) -> Outcome:
     """`screw_fits` into a nut trap (D1 Decision 16): each pair aligned as every screw_fits is (`_aligned`, either
     way round); the nut pulled toward the head, at the pocket's near end (a trap drilled the screw's way) or its floor
     (one drilled from the far side, whose bore must reach the screw's side); the grip from the head's bearing face to
@@ -597,8 +642,10 @@ def _nut_fits(node: Built, decl, t_holes: list, i_holes: list, t_built: Built, i
     uneven = max(g for g, _ in pairs) - min(g for g, _ in pairs) > 1e-6
     worst_pair = f" (worst: {pair})" if uneven else ""
     if margin >= -1e-6:
-        return Outcome(PASS, f"{size}x{length:g} reaches {past:.1f}mm past the nut in {into.path} (needs one pitch, "
-                             f"{pitch:g}mm){worst_pair}", round(past, 6) * mm, expected, where)
+        return _rated(decl, profile, Outcome(PASS, f"{size}x{length:g} reaches {past:.1f}mm past the nut in {into.path}"
+                                                  f" (needs one pitch, {pitch:g}mm){worst_pair}", round(past, 6) * mm,
+                                             expected, where), t_built, i_built, len(pairs),
+                      min(g for g, _ in pairs) - nut_h, nut_h)
     # the shortest stock length one pitch past every pair's nut, within every blind pair's room
     deepest = max(g for g, _ in pairs)
     limits = [g + r for g, r in pairs if r is not None]

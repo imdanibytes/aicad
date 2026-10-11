@@ -43,7 +43,9 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              "belt-align",
              # G2b Task 8: a passing engineering check's warning: an inertia ratio near or over Oriental's limit, a
              # servo holding a preload, a rod's sag over its judged limit
-             "inertia-ratio", "servo-preload", "rod-sag")
+             "inertia-ratio", "servo-preload", "rod-sag",
+             # E1: a passing screw_fits(load=) or holds that warns: a joint carrying load with no capacity data
+             "capacity-unknown")
 # The allowable codes whose diagnostics carry `flags` (what they flagged), so `allow(code, on=x)` can narrow
 # them to one feature, instance, face or port (M2d Task 3). The rest flag nothing narrower than their part
 # (`exceeds-build-volume` measures the whole body): `on=` is refused for them, and they are allowed whole.

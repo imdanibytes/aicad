@@ -264,7 +264,8 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             from aicad.kernel.hole_checks import measure_screw_fits
 
             o = measure_screw_fits(node, decl, profile)
-            return _result(node, decl, o.status, o.message, o.measured, o.expected, location=o.location)
+            return _result(node, decl, o.status, o.message, o.measured, o.expected, location=o.location,
+                           warns=o.warns, inputs=o.inputs)
         if isinstance(decl, ThreadsMate):
             o = _mate(node, decl, mates)
             return _result(node, decl, o.status, o.message, o.measured, o.expected, code=o.code, location=o.location)

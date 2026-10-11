@@ -99,14 +99,17 @@ class Base(Part):
         cx, cy = (BASE_X0 + BASE_X1) / 2, (BASE_Y0 + BASE_Y1) / 2
         self.plate = Box(BASE_X1 - BASE_X0, BASE_Y1 - BASE_Y0, BASE_T).at(cx, cy, -BASE_T)
         self.top = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
+        # a tile fdm.split prints upside down: each insert hole's floor faces the bed
+        flipped = self.print_direction == (0, 0, -1)
         # every tower's inserts: fdm.split keeps each on the tile it lies on (self.base.holding("x_mount"))
         for axis, geo, world in (("x", X_GEO, gantry), ("y", Y_GEO, bed_axis)):
             for key, (at, screws) in geo.towers().items():
                 points = [world(at + dx, dy) for dx, dy in screws]
                 inserts = Holes(hole.insert(M3_HEATSET), at=[xyz(x=px, y=py) for px, py in points]).through(self.top)
                 setattr(self, f"{axis}_{key}", inserts)
-                self.allow("potential-overhang", on=inserts, reason="each insert hole's floor on a tile printed "
-                                                                    "upside down: a 4.2mm round bridge")
+                if flipped:
+                    self.allow("potential-overhang", on=inserts, reason="each insert hole's floor on a tile printed "
+                                                                        "upside down: a 4.2mm round bridge")
 
 
 class Plotter(Assembly):

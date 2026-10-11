@@ -140,7 +140,7 @@ When the checking root stands on supports, through `Foot` parts or a `Support(â€
 
 ## Outcome
 
-A1 was built in 11 planned tasks from master `5dd6fb7f`, each reviewed, with review findings batched into two fix rounds (F1: exports and kernel; F2: holds, loads and the sliding joint). Then came an after-probe on the plotter brief, a final whole-branch review and one final fix round. Two follow-up sessions the user ran from task chips were merged into the branch: `fdm.split` keeps only the holes on each piece (with `Split.holding(name)`, which removed the example's workaround), and every refusal names one port for an unexported motion. The ledger is `.superpowers/sdd/progress.md`.
+A1 was built in 11 planned tasks from master `5dd6fb7f`, each reviewed, with review findings batched into two fix rounds (F1: exports and kernel; F2: holds, loads and the sliding joint). Then came an after-probe on the plotter brief, a final whole-branch review and one final fix round. Two follow-up sessions the user ran from task chips were merged into the branch: `fdm.split` keeps only the holes on each piece (with `Split.holding(name)`, which removed the example's workaround), and every refusal names one port for an unexported motion. A third removed the plotter's unused allows: each axis' `needs-fea` (the root's covers the machine's holds), and the base's insert floors on the tiles printed flat (the Base now allows them only when its `print_direction` is upside down). The ledger is `.superpowers/sdd/progress.md`.
 
 **Changes from the spec, made during the work:**
 - **Where sizing checks are measured.** `drives`, `sag`, `lifts` and `belt_ok` are measured in the lowest assembly holding the named part, the motion's frame and (for `drives`) the belt and pulley, then reported in the checking part's frame. The plan's Decision 9 (measure where the named part lives) failed a motor exported from its mount.
@@ -174,7 +174,7 @@ A1 was built in 11 planned tasks from master `5dd6fb7f`, each reviewed, with rev
   - Nested motion: a Slide carried by a Slide (a moving gantry; the CNC router's stacked axes).
   - Linear rails with sag, stiffness and racking checks.
   - A pen tip port and pen force.
-- **Small items** (task chips): `aicad.parts.Board` holes drilled from the top; `aicad help` with no topic, `help project` and `any_of`'s signature; `--no-checks` on `measure` and `render`; unused allows in `examples/plotter`.
+- **Small items** (task chips): `aicad.parts.Board` holes drilled from the top; `aicad help` with no topic, `help project` and `any_of`'s signature; `--no-checks` on `measure` and `render`.
 - **Final-review minors not fixed:**
   - `frame_of`'s refusal names no fix.
   - `Shift.frame` is `compare=False`.

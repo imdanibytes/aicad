@@ -343,8 +343,6 @@ class BeltAxis(Assembly):
                      "motor", "pulley", "slider") + self.exports():
             if name in self.__dict__:
                 self.port(name, getattr(self, name))
-        self.allow("needs-fea", reason="the idler's mount is a solid block (L/d about 1): no beam to read, and the "
-                                       "frame round it holds")
 
     def extras(self):
         pass

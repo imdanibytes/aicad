@@ -296,10 +296,11 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             from aicad.kernel.mass import MassReader
             from aicad.kernel.sizing import measure_drives, measure_lifts, measure_sag
 
-            _child(node, getattr(decl, {"Drives": "motor", "Sag": "rod", "Lifts": "servo"}[type(decl).__name__]), decl)
+            home = _home(node, getattr(decl, {"Drives": "motor", "Sag": "rod", "Lifts": "servo"}[type(decl).__name__]),
+                         decl)
             reader = _MASS.get() or MassReader(node, profile)
             fn = {"Drives": measure_drives, "Sag": measure_sag, "Lifts": measure_lifts}[type(decl).__name__]
-            return fn(node, decl, reader)
+            return _reported(node, fn(home, decl, reader))
         if type(decl).__name__ == "Holds":  # E1: a load path as a frame
             from aicad.checks import _MASS
             from aicad.kernel.mass import MassReader
@@ -311,8 +312,9 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             from aicad.kernel.belt_checks import measure_belt_rule
             from aicad.kernel.mass import MassReader
 
-            _child(node, decl.belt, decl)
-            return measure_belt_rule(node, decl, profile, declared or [], _MASS.get() or MassReader(node, profile))
+            home = _home(node, decl.belt, decl)
+            return _reported(node, measure_belt_rule(home, decl, profile, declared or [],
+                                                     _MASS.get() or MassReader(node, profile)))
     except AicadError as err:
         return _result(node, decl, FAIL, f"{decl.label}: {_own_message(err, node.part.path)}", code=err.code)
     except Exception as err:
@@ -320,6 +322,23 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
     raise ModelError(
         f"unsupported check {type(decl).__name__}", path=node.part.path, code="unsupported-check", source=decl.source
     )
+
+
+def _home(node: Built, part, decl: Declaration) -> Built:
+    """Where a mechanism's check is measured (A1): the assembly holding `part` (a motor, a rod, a servo, a belt, named
+    directly or through its export: `_child` refuses an unexported one), whose own children its motion and belt are;
+    `node` itself for a direct child."""
+    _child(node, part, decl)
+    holder = part.owner
+    return node if holder is node.part else _unit_of(node, holder, decl)
+
+
+def _reported(node: Built, result: CheckResult) -> CheckResult:
+    """A result measured in a sub-assembly (`_home`) reported at the checking part, its location in its frame."""
+    if result.path == node.part.path:
+        return result
+    local = None if result.location is None or result.local_location is None else node.to_local(result.location)
+    return dataclasses.replace(result, path=node.part.path, local_location=local)
 
 
 def _names(message: str, path: str) -> bool:

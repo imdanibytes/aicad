@@ -116,6 +116,9 @@ def drives(motor, load, *, accel, speed, safety=None, via=None, closed_loop=Fals
     from aicad.parts.motors import Nema
 
     source = caller_source()
+    from aicad.core.part import export_target
+
+    motor, load, via = export_target(motor), export_target(load), export_target(via)  # A1: through exports
     if not isinstance(motor, Nema):
         raise _bad(f"drives motor is a Nema child part (self.y_motor), got {value_text(motor)}", source)
     check_part(motor, "drives motor", source)
@@ -166,6 +169,9 @@ def sag(rod, load, span=None, *, limit=None, share=None, name: str | None = None
     from aicad.parts.linear import Rod
 
     source = caller_source()
+    from aicad.core.part import export_target
+
+    rod, load = export_target(rod), export_target(load)  # A1: through exports
     if not isinstance(rod, Rod):
         raise _bad(f"sag rod is a Rod child part (self.rods[0]), got {value_text(rod)}", source)
     check_part(rod, "sag rod", source)
@@ -187,6 +193,9 @@ def lifts(servo, load, arm=None, *, preload=None, name: str | None = None) -> Li
     from aicad.parts.servos import Servo
 
     source = caller_source()
+    from aicad.core.part import export_target
+
+    servo, load = export_target(servo), export_target(load)  # A1: through exports
     if not isinstance(servo, Servo):
         raise _bad(f"lifts servo is a Servo child part (self.servo), got {value_text(servo)}", source)
     check_part(servo, "lifts servo", source)

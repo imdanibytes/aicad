@@ -9,6 +9,7 @@ from aicad.core.units import Quantity, force_text, g, mm, record_text, rpm
 from aicad.kernel.evaluate import Built, placed_direction, port_frame
 from aicad.kernel.faces import extent_along
 from aicad.kernel.mass import mass_and_centre, nodes
+from aicad.kernel.units import frame_of, rel
 from aicad.kits.mech.sizing import torque_text
 from aicad.parts import drive_data as dd
 
@@ -159,7 +160,7 @@ def _racking(node: Built, decl, reader, parts, centre, pull: float) -> str:
     rods = [r for r in slide.rides if isinstance(r, Rod)]
     if not isinstance(decl.link, Belt) or len(rods) < 2 or centre is None:
         return ""
-    v = placed_direction(node, slide.vector)  # the rods' ports and the bodies are placed: world axes
+    v = placed_direction(frame_of(node, slide), slide.vector)  # the rods' ports and the bodies are placed: world axes
     solved = solve_belt(node, decl.link)
     exits = [solved.plane.to3(e.point) for e in solved.ends]
     drive = tuple(sum(c) / len(exits) for c in zip(*exits))
@@ -219,7 +220,8 @@ def measure_drives(node: Built, decl, reader):
     a = decl.accel.value  # mm/s²
     v = decl.speed.value  # mm/s
     sf = decl.safety if decl.safety is not None else dd.SAFETY.value
-    up = placed_direction(node, slide.vector)[2]  # gravity is the built root's -z: the axis' placement applied
+    # gravity is the built root's -z: the axis' placement applied (A1: in the frame of the assembly holding the slide)
+    up = placed_direction(frame_of(node, slide), slide.vector)[2]
     fric, f_inputs, caveat = _friction(decl, m_kg, parts, math.sqrt(max(1 - up * up, 0.0)))
     rise = abs(up) * m_kg * G_MM / 1000  # N: a slide that lifts carries its weight
     load = fric + rise
@@ -448,7 +450,7 @@ def measure_lifts(node: Built, decl, reader):
         from aicad.kernel.measure import FOLLOW_TOL, _followed, _motion_trsf, follower_up
 
         f, swing = decl.load, decl.load.swing
-        rest = {m.name: _motion_trsf(node, swing.rotate(swing.lo)) for m in swing.moving}
+        rest = {rel(node, m): _motion_trsf(node, swing.rotate(swing.lo)) for m in swing.moving}
         probe = RigidSweep(steps=(), pairs=(), followers=(f,), source=decl.source)
         heights: dict = {}
         _followed(node, probe, rest, {}, heights, 0)

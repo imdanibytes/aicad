@@ -11,6 +11,7 @@ from aicad.checks import FAIL, PASS, Input
 from aicad.core.units import Quantity, deg, g, m, mm
 from aicad.kernel.belts import solve_belt
 from aicad.kernel.evaluate import Built, placed_direction
+from aicad.kernel.units import frame_of, rel
 from aicad.parts import drive_data as dd
 
 CLAMP_LINE = dd.CLAMP_LINE.value  # mm: a clamp's line's stray from its span's over its engagement (assumed)
@@ -22,7 +23,7 @@ def tensioner_moves(node: Built, belt, position: float) -> dict:
 
     slide = belt.tensioner
     move = _motion_trsf(node, slide.shift(position))
-    return {p.name: move for p in slide.moving}
+    return {rel(node, p): move for p in slide.moving}
 
 
 def _plain(q: Quantity) -> Quantity:
@@ -254,13 +255,13 @@ def _stroke(node: Built, belt, slide, solved) -> tuple[float, float]:
     from aicad.kernel.belts import open_length
     from aicad.kernel.measure import _motion_trsf
 
-    along = placed_direction(node, slide.vector)
+    along = placed_direction(frame_of(node, slide), slide.vector)
     found: dict = {}
 
     def at(p: float):
         if p not in found:
             move = _motion_trsf(node, slide.shift(p))
-            found[p] = _solved_at(node, belt, {q.name: move for q in slide.moving}, p)
+            found[p] = _solved_at(node, belt, {rel(node, q): move for q in slide.moving}, p)
         return found[p]
 
     ends = [at(slide.lo), at(slide.hi)]

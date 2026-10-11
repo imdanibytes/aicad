@@ -74,7 +74,8 @@ SLIDER_Z = PLANE - 4.25 * mm - 10 * mm  # the slider's underside: the idler on i
 
 class Base(Part):
     """A 400 x 100 x 6mm plywood board under z 0 (bought, cut to size): the paper lies on it under the pen; four M3
-    clearance holes under each tower, screwed up from below into the towers' inserts."""
+    clearance holes under each tower, screwed up from below into the towers' inserts at the bench, before the board
+    stands on its feet."""
 
     process = "none"
     material = "plywood"
@@ -320,8 +321,9 @@ class PlotterAxis(Assembly):
         yield holds(self.bridge, self.rods, self.mount, loads=self.belt, supports=Support(self.base))
         yield screw_fits(M3, 12 * mm, through=self.base.bridge_holes, into=self.bridge.inserts)
         yield screw_fits(M3, 12 * mm, through=self.base.mount_holes, into=self.mount.inserts)
-        yield reach(self.base.bridge_holes)
-        yield reach(self.base.mount_holes)
+        # screwed up from under the board at the bench, before it stands on its feet: the desk would block them
+        yield reach(self.base.bridge_holes, desk=False)
+        yield reach(self.base.mount_holes, desk=False)
         yield no_interference(self.motor, self.bridge)
         yield no_interference(self.slider, self.mount)
         yield no_interference(self.servo, self.carriage)

@@ -238,7 +238,7 @@ def any_of(positions) -> AnyOf:
     return AnyOf(tuple(out))
 
 
-def reach(holes, tool=None, room=None, *, at=None, without=None, name: str | None = None):
+def reach(holes, tool=None, room=None, *, at=None, without=None, desk=True, name: str | None = None):
     """Each screw of `holes` can be driven (D1 spec §3): `holes` a `hole.clearance` Holes of a direct child (each of
     its holes; a part pattern instance's too), a direct child's frame port whose `hardware` is a screw (a coupler's
     `set_a`), a hole-pattern port of such Holes (a servo's `tabs`, a board's `mounting`), or a list of them; `tool`
@@ -256,7 +256,10 @@ def reach(holes, tool=None, room=None, *, at=None, without=None, name: str | Non
     y.to(0*mm)]`, and a belt whose clamps or wraps they move is re-solved there. `at=any_of([...])` (E1): each
     screw reachable in one of the positions at least. `without` (E1) a direct child, a part pattern, or a list of
     them (empty: none) left out of the tool's way and off the head's seat (a cover off): not the part (or the
-    pattern) whose screws it reaches."""
+    pattern) whose screws it reaches. A machine standing on feet (`aicad.parts.Foot` below this assembly) stands on a
+    desk (A1): a tool reaching below the plane under its lowest foot is blocked by it ("drive it from above, or at the
+    bench before the machine stands"); `desk=False` leaves it out, for a screw driven at the bench, and the check says
+    so."""
     from aicad.checks import Moved, Reach, combine
     from aicad.core.features import Holes
     from aicad.core.part import Port
@@ -295,8 +298,8 @@ def reach(holes, tool=None, room=None, *, at=None, without=None, name: str | Non
     if at is not None and not isinstance(at, (Moved, AnyOf)):
         raise _bad(f"reach at= takes a position, slide.to(70*mm) (a Moved), a list of them, or any_of([...]), got "
                    f"{value_text(at)}", source)
-    return Reach(tuple(targets), tool, _room(room, source), at, _without(without, targets, source), name=name,
-                 source=source)
+    return Reach(tuple(targets), tool, _room(room, source), at, _without(without, targets, source), bool(desk),
+                 name=name, source=source)
 
 
 def _without(without, targets, source) -> tuple:

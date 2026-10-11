@@ -5,7 +5,8 @@ a sub-assembly's parts one by one, keyed by path) but `Tool`s, boxes first. A pa
 names stands for its parts (`kernel.measure._leaf_keys`). A port is a direct child's or exported up to one (review
 I1, A1). A blocked screw's fixes are searched, each that clears listed: a grip (`room`: the short arm, a shorter or
 longer key) held straight, a ball-end key's tilts at a grip, then an access hole through the part in the way; at a
-position, a part in the way that stayed put beside one that moved is named for `carried=` (after-probe P2)."""
+position, a part in the way that stayed put beside one that moved is named for `carried=` (after-probe P2). A machine
+on feet stands on a desk: the plane under its lowest foot is solid (A1), unless `desk=False`."""
 import math
 from dataclasses import dataclass
 
@@ -188,6 +189,31 @@ def _seat(node, owner, screw, mouth, out, moves, without=frozenset()) -> tuple[f
     return lift, seat
 
 
+DESK = "the desk under the feet"  # A1: the unit a desk block names
+DESK_FIX = "drive it from above, or at the bench before the machine stands (reach(..., desk=False))"
+BENCH = " at the bench (desk=False: the desk under the feet left out)"
+
+
+def _desk(node) -> list:
+    """A1 (spec §6): when `node` stands on `aicad.parts.Foot`s, the plane under the lowest of them (the world's -z,
+    the built root's gravity) as a solid slab 500mm round the machine and 500mm deep (assumed: past any key's or
+    screwdriver's length): `[(DESK, shape, box, None)]`, else []."""
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+
+    from aicad.parts import Foot
+
+    feet = [u for u in _units_of(node).values() if isinstance(u.part, Foot) and u.solids()]
+    if not feet:
+        return []
+    z0 = min(_box(f.shape).CornerMin().Z() for f in feet)
+    whole = _box(node.shape)
+    lo, hi = whole.CornerMin(), whole.CornerMax()
+    reach = 500.0  # mm round the machine and under it: past any tool's length (assumed)
+    slab = BRepPrimAPI_MakeBox(gp_Pnt(lo.X() - reach, lo.Y() - reach, z0 - reach),
+                               gp_Pnt(hi.X() + reach, hi.Y() + reach, z0)).Shape()
+    return [(DESK, slab, _box(slab), None)]
+
+
 def _first_hit(point, axis, pieces, bodies) -> _Hit | None:
     """The first piece, nearest the head first, that a body overlaps by more than `BLOCK`, with where. A body `at=`
     moved is cut as built, the piece moved back by the inverse of its move: both boxes and the boolean in the body's
@@ -206,7 +232,7 @@ def _first_hit(point, axis, pieces, bodies) -> _Hit | None:
             props = volume_props(op.Shape())
             if props.Mass() > BLOCK:
                 c = props.CentreOfMass()
-                names, marks = _bounding(op, unit, op.Shape())
+                names, marks = ([], []) if unit is DESK else _bounding(op, unit, op.Shape())
                 return _Hit(piece, unit, props.Mass(), _move((c.X(), c.Y(), c.Z()), trsf), names, tuple(marks),
                             trsf)
     return None
@@ -247,10 +273,11 @@ def _direction_text(v) -> str:
 
 
 def _name(unit) -> str:
-    """A part in the tool's way as a message names it: by its path from the checking part (A1: `y.bed`)."""
+    """A part in the tool's way as a message names it: by its path from the checking part (A1: `y.bed`), the desk as
+    the desk."""
     from aicad.checks import short_name
 
-    return short_name(unit.part)
+    return DESK if unit is DESK else short_name(unit.part)
 
 
 def _rooms(head: _Head, key, bodies) -> list[tuple[float, str]]:
@@ -470,6 +497,8 @@ def _reach(node, decl, profile, only=None) -> _Reached:
         bodies = _bodies(node, moves, bands, left)
     except _BandBroken as broke:
         return _Reached(_result(node, decl, FAIL, f"reach: {broke.message}", code=broke.code), None, [], [])
+    if decl.desk:
+        bodies += _desk(node)
     heads = [h for h in _heads(node, decl, moves, left) if only is None or h.label in only]
     tilted, blocked = [], []
     for head in heads:
@@ -487,11 +516,19 @@ def _reach(node, decl, profile, only=None) -> _Reached:
     where = "" if decl.at is None else f" at {decl.at.label}"
     if not blocked:
         noun = "screw" if len(heads) == 1 else "screws"
-        return _Reached(_result(node, decl, PASS, f"{len(heads)} {noun} reachable{where}{_without_text(node, decl)}: "
-                                f"{_cleared_text(node, decl, heads, tilted)}", Quantity(0.0, "volume"),
+        bench = BENCH if not decl.desk and _desk(node) else ""
+        return _Reached(_result(node, decl, PASS, f"{len(heads)} {noun} reachable{where}{_without_text(node, decl)}"
+                                f"{bench}: {_cleared_text(node, decl, heads, tilted)}", Quantity(0.0, "volume"),
                                 Quantity(0.0, "volume")), {}, heads, tilted)
     head, tool, hit = blocked[0]
     name = _name(hit.unit)
+    if hit.unit is DESK:
+        more = f" ({len(blocked) - 1} more blocked)" if len(blocked) > 1 else ""
+        message = (f"{head.label}'s {head.screw} is blocked by {DESK}: {tool_text(tool, head.screw, decl.room)} "
+                   f"reaches below the plane the machine stands on{more}; fix: {DESK_FIX}")
+        return _Reached(_result(node, decl, FAIL, message, Quantity(hit.volume, "volume"), Quantity(0.0, "volume"),
+                                code="tool-blocked", location=hit.centre),
+                        {h.label: _name(x.unit) for h, _, x in blocked}, heads, tilted)
     p = hit.piece
     more = f" ({len(blocked) - 1} more blocked)" if len(blocked) > 1 else ""
     hint = ""

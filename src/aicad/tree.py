@@ -40,11 +40,15 @@ def _q(value: float, unit: str = "mm") -> dict:
 def placement_record(placement: Placement) -> dict:
     """The §4.3 placement record of a child placed by `.at()` (or an
     instance of `.at_each()` alone) or by `.on()`: `{"by": "at", "at": [q,
-    q, q], "turn": q, "source"}` or `{"by": "on", "ref": path, "offset": [q,
-    q], "lift": q, "turn": q, "source"}`."""
+    q, q], "turn": q, "source"}` (with `"axis"` when given, G2b) or
+    `{"by": "on", "ref": path, "offset": [q, q], "lift": q, "turn": q,
+    "source"}`."""
     if placement.ref is None:
-        return {"by": "at", "at": [_q(placement.offset[0]), _q(placement.offset[1]), _q(placement.lift)],
-                "turn": _q(placement.turn, "deg"), "source": placement.source}
+        record = {"by": "at", "at": [_q(placement.offset[0]), _q(placement.offset[1]), _q(placement.lift)],
+                  "turn": _q(placement.turn, "deg"), "source": placement.source}
+        if placement.axis is not None:  # G2b: `.at(..., axis=)`, a name or a list
+            record["axis"] = placement.axis if isinstance(placement.axis, str) else list(placement.axis)
+        return record
     return {"by": "on", "ref": str(placement.ref), "offset": [_q(placement.offset[0]), _q(placement.offset[1])],
             "lift": _q(placement.lift), "turn": _q(placement.turn, "deg"), "source": placement.source}
 

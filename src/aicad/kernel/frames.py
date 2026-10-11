@@ -59,13 +59,20 @@ class Frame:
         v = tuple(-s * x + c * y for x, y in zip(self.u, self.v))
         return Frame(self.origin, u, v, self.n)
 
-    def placed(self, offset: tuple[float, float] = (0.0, 0.0), lift: float = 0.0, turn: float = 0.0) -> "Frame":
+    def placed(self, offset: tuple[float, float] = (0.0, 0.0), lift: float = 0.0, turn: float = 0.0,
+               axes: tuple | None = None) -> "Frame":
         """The frame a placement puts a thing in (spec §3.3): the origin
-        moved `offset` along u and v and `lift` along n, then turned `turn`
-        degrees about n (`turned`)."""
-        if offset == (0.0, 0.0) and lift == 0 and turn == 0:
+        moved `offset` along u and v and `lift` along n; with `axes` (G2b,
+        `.at(..., axis=)`), its u, v, n laid on those directions given in
+        this frame's (u, v, n); then turned `turn` degrees about n."""
+        if offset == (0.0, 0.0) and lift == 0 and turn == 0 and axes is None:
             return self
-        return Frame(self.point(offset[0], offset[1], lift), self.u, self.v, self.n).turned(turn)
+        frame = Frame(self.point(offset[0], offset[1], lift), self.u, self.v, self.n)
+        if axes is not None:
+            basis = (self.u, self.v, self.n)
+            u, v, n = (tuple(sum(a[i] * basis[i][k] for i in range(3)) for k in range(3)) for a in axes)
+            frame = Frame(frame.origin, u, v, n)
+        return frame.turned(turn)
 
     def transformed(self, trsf: gp_Trsf) -> "Frame":
         """This frame carried by the rigid motion `trsf`: the origin moves as

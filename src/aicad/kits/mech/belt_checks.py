@@ -1,0 +1,40 @@
+"""`belt_ok(belt, slide=None, *, slack=None)` (G2b spec §2): one check per Gates rule a belt drive keeps, each
+named, sourced and measured on the solved belt (`aicad.kernel.belt_checks`). Geometric rules carry the verdicts:
+an error where a rule protects function (two teeth in mesh, a clamp off its span, a span not parallel to its
+slide, a closed loop no stock length fits), a warning (an allowable code, `allow(code, reason=...)`) where it protects
+life and quiet running (teeth 3 to 5, a small idler, a narrow face, a tensioner), info for the tension targets.
+
+    yield from mech.belt_ok(self.y_belt, slide=y_slide)
+
+Pure Python: never imports OCP or `aicad.kernel`."""
+from aicad.checks import BeltRule, check_part
+from aicad.core.graph import ModelError
+from aicad.core.units import require, value_text
+from aicad.errors import caller_source
+
+RULES = ("teeth", "wrap", "smallest", "idlers", "faces", "clamps", "spans", "length", "tensioner", "tension")
+
+
+def belt_ok(belt, slide=None, *, slack=None):
+    """Each of `RULES` for `belt` (a child `mech.Belt` of this assembly), against `slide` (the `mech.Slide` its clamps
+    ride on: the spans that change length must be parallel to it) when given; `slack` the installation slack, as
+    idler travel (default `drive_data.INSTALL_SLACK`, 2mm: aicad's heuristic)."""
+    from aicad.kits.mech.belt import Belt
+    from aicad.kits.mech.slide import Slide
+
+    source = caller_source()
+    if not isinstance(belt, Belt):
+        raise ModelError(f"belt_ok takes a child mech.Belt (self.y_belt), got {value_text(belt)}",
+                         code="bad-check-args", source=source)
+    check_part(belt, "belt_ok belt", source)
+    if slide is not None and not isinstance(slide, Slide):
+        raise ModelError(f"belt_ok slide is the mech.Slide the belt's clamps ride on, got {value_text(slide)}",
+                         code="bad-check-args", source=source)
+    if slide is not None and not belt.closed and not any(p in slide.moving for p in belt.end_owners):
+        raise ModelError(f"belt_ok slide is the mech.Slide the belt's clamps ride on: {slide!r} moves "
+                         f"{', '.join(p.path for p in slide.moving)}, not {', '.join(p.path for p in belt.end_owners)} "
+                         f"(the clamps' part): give the carriage's slide", code="bad-check-args", source=source)
+    if slack is not None:
+        require(slack, "length", "belt_ok slack", source)
+    for rule in RULES:
+        yield BeltRule(belt, rule, slide, slack, name=f"belt_ok({belt.name}): {rule}", source=source)

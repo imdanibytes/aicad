@@ -24,7 +24,7 @@ from aicad.core.features import (
     Box, Chamfer, Cylinder, Draft, Extrude, Fillet, HelicalSweep, Holes, Loft, Revolve, Shell, Split,
 )
 from aicad.core.graph import Feature
-from aicad.core.placement import Placeable
+from aicad.core.placement import AXIS_NAMES, Placeable, axis_frame
 from aicad.core.sketch import Sketch
 from aicad.core.units import Quantity, mm
 from aicad.paths import _derived_roles
@@ -427,6 +427,24 @@ def _axial_rows() -> list[str]:
     return ["    " + "  ".join(cell.ljust(w) for cell, w in zip(row, widths)).rstrip() for row in rows]
 
 
+def _axis_rows() -> list[str]:
+    """The `.at(..., axis=)` table (G2b): where the part's own +x, +y and +z
+    go for each named axis, computed from `axis_frame`."""
+    names = {v: k for k, v in AXIS_NAMES.items()}
+    rows = [("axis", "the part's +x", "+y", "+z")]
+    for axis in ("+x", "-x", "+y", "-y", "+z", "-z"):
+        rows.append((axis, *(names[tuple(round(c) + 0.0 for c in d)] for d in axis_frame(axis))))
+    return [f"    {a:<7}{x:<16}{y:<7}{z}" for a, x, y, z in rows]
+
+
+# The `.at(..., axis=)` example, the assembly tests/core/test_at_axis.py builds (G2b spec §9.2).
+AXIS_EXAMPLE = (
+    '  self.rod = Rod(8*mm, length=100*mm).at(0*mm, 0*mm, 20*mm, axis="+y")       # y 0 to 100mm',
+    '  self.motor = Nema(17).at(60*mm, 0*mm, 30*mm, axis="+y")                     # shaft toward +y, body behind it',
+    '  self.servo = Servo("SG90").at(-60*mm, 0*mm, 30*mm, axis="+y", turn=90*deg)  # shaft toward +y',
+)
+
+
 def frames_text() -> str:
     """The frame conventions in one place (`aicad help frames`,
     `aicad://reference/frames`): directions, face frames, placement,
@@ -468,6 +486,17 @@ def frames_text() -> str:
         "Pose(u, v, n, turn), on a sketch, a feature or a child part alike",
         "  joint(a, b): the two ports' frames face each other (n opposed), offset and turn in a's frame",
         *JOINT_WORKED,
+        "",
+        "Laying a part along an axis",
+        '  .at(x, y, z, axis="+y") lays the part\'s own +z along +y ("+x" ... "-z", or a direction (x, y, z)); its +x '
+        "goes to",
+        "  the first of +x, +y, +z that is not parallel to the axis (for a direction, made square to it); turn= "
+        "turns it about the axis, right-handed, from there",
+        "  near ±x that choice jumps: a direction just off +x takes +x made square to it, which can lie anywhere "
+        'around the axis (where "+x" itself takes +y); name the axis, or check the part\'s +x, when a computed '
+        "direction may land near ±x",
+        *_axis_rows(),
+        *AXIS_EXAMPLE,
         "",
         "Datums",
         f"  {offset}: plane's frame moved h along its n; u and v as plane's",

@@ -101,24 +101,82 @@ turns), `mech.turns(self, train, over=60*mm)` its nut's stroke. A stroke is
 swept continuously: between samples the kernel bisects until the parts are
 proved apart. `mech.Rack.for_stroke(spec, stroke, pinion)` sizes a rack.
 
+Belts (G2b spec §2) are declared, not drawn: `mech.Belt(wraps, ends=...)`
+names the pulleys and idlers in order along the belt, each with the sense
+the belt goes round it, and its two clamps' frames (or `closed=True` for a
+loop). Assigned in an Assembly's build(), it is a child part: once the
+assembly has placed its other children, the kernel solves its path at the
+pitch line in the first wrap's belt plane (tangent spans, each wrap's arc
+and teeth in mesh, the length to cut) and sweeps its band along it. A
+stack of bearings is a smooth idler: `mech.Idler([self.b1, self.b2])`. A
+belt that cannot be solved is `bad-belt` at its line (`BeltError`):
+
+    self.belt = mech.Belt([(self.pulley, "ccw"), (self.idler, "ccw")],
+                          ends=(self.carriage.clamp_a, self.carriage.clamp_b), width=6 * mm)
+
+`mech.belt_ok(belt, slide=None)` yields one check per Gates rule the belt
+keeps (`belt_checks.RULES`: teeth in mesh, wrap, smallest pulley, idlers,
+faces, clamps, spans along the slide, length, tensioner, tension), each
+sourced: an error where a rule protects function, a warning (an allowable
+code: `belt-mesh`, `belt-idler`, `belt-face`, `belt-tensioner`) where it
+protects quiet running, info for the tension targets. A belt's end may be a
+`hole.belt_clamp` slot's port:
+
+    yield from mech.belt_ok(self.belt, slide=y_slide)
+
+The engineering checks (G2b spec §3) read the moved masses from the model
+(`mass(part)` and `part.mass` inside `checks()`) and record every input with
+its provenance: `mech.drives` sizes a stepper for its load (Oriental Motor's
+chain, MOONS' pull-out, the inertia ratio, the belt's pull, racking info),
+`mech.sag` a guide rod's deflection, `mech.lifts` a servo's pen lift
+(warnings `inertia-ratio`, `rod-sag`, `servo-preload`):
+
+    yield mech.drives(self.y_motor, y_train, accel=2000 * mm / s**2, speed=200 * mm / s)
+    yield mech.sag(self.y_rods[0], y_slide)
+    yield mech.lifts(self.servo, 30 * g, arm=12 * mm)
+
+A rotating link and two slides together (G2b spec §4): `mech.Swing(self.horn,
+about=self.servo.shaft, range=(0*deg, 30*deg))` turns a part about a frame or
+datum port's axis, and `mech.Follower(self.sleeve, along="+z",
+rides_on=swing)` rises on it (up, against the built root's -z, whichever
+way along points) and falls back; `mech.turns(self, [swing, pen])` sweeps
+the swing over its range, the follower solved at each angle (checked at the
+steps), its travel in the pass message; `swing.to(30*deg)` is a pose for
+`reach(..., at=)`. `mech.turns(self, [slide_x, slide_y])` sweeps each pair
+along the motion it has relative to the other: one slide's line, or (a
+carriage riding a gantry against a still part) its own lines over the
+rectangle, spaced under the two parts' combined width across them, so a
+part met anywhere inside the travel is found:
+
+    lift = mech.Swing(self.horn, about=self.servo.shaft, range=(0 * deg, 30 * deg), rides=[self.servo])
+    pen = mech.Follower(self.sleeve, along="+z", rides_on=lift, carried=[self.pen])
+    yield mech.turns(self, [lift, pen])
+    yield mech.turns(self, [x_slide, y_slide])
+
 `aicad help gears` (`gears_text()`, the MCP resource
 `aicad://reference/gears`) is the kit's reference; examples/gearbox the
 whole planetary gearbox.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+from aicad.kits.mech import belt_checks
+from aicad.kits.mech.belt import Belt, BeltError, Idler
+from aicad.kits.mech.belt_checks import belt_ok
 from aicad.kits.mech.checks import meshes, turns
-from aicad.kits.mech.help import gears_text
+from aicad.kits.mech.help import belts_text, gears_text
 from aicad.kits.mech.mesh import Mesh, planar_motion
 from aicad.kits.mech.parts import Rack, RackPiece, RingGear, SpurGear, Worm, WormWheel
 from aicad.kits.mech.planetary import MODULES, Options, Planetary, Rejected
 from aicad.kits.mech.rack import RackSpec
+from aicad.kits.mech.sizing import drives, lifts, sag
 from aicad.kits.mech.slide import LeadScrewPair, Slide
 from aicad.kits.mech.spec import GearError, GearSpec, check_of, inv, inv_inverse
+from aicad.kits.mech.swing import Follower, Swing
 from aicad.kits.mech.tooth import flank_start, gear_sketch, ring_sketch
 from aicad.kits.mech.train import Train
 from aicad.kits.mech.worm import WormPair, WormSpec
 
-__all__ = ["GearError", "GearSpec", "LeadScrewPair", "MODULES", "Mesh", "Options", "Planetary", "Rack", "RackPiece",
-           "RackSpec", "Rejected", "RingGear", "Slide", "SpurGear", "Train", "Worm", "WormPair", "WormSpec",
-           "WormWheel", "check_of", "flank_start", "gear_sketch", "gears_text", "inv", "inv_inverse", "meshes",
-           "planar_motion", "ring_sketch", "turns"]
+__all__ = ["Belt", "BeltError", "Follower", "GearError", "GearSpec", "Idler", "LeadScrewPair", "MODULES", "Mesh",
+           "Options", "Planetary", "Rack", "RackPiece", "RackSpec", "Rejected", "RingGear", "Slide", "SpurGear",
+           "Swing", "Train", "Worm", "WormPair", "WormSpec", "WormWheel", "belt_checks", "belt_ok", "belts_text",
+           "check_of", "drives", "flank_start", "gear_sketch", "gears_text", "inv", "inv_inverse", "lifts", "meshes", "planar_motion",
+           "ring_sketch", "sag", "turns"]

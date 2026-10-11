@@ -132,6 +132,7 @@ from aicad.kernel.faces import (
     FaceKey, bounds as face_bounds, centroid, edges_of, faces_of, plane_normal, surface_props, volume_props,
 )
 from aicad.kernel.lint import _tight_bounds
+from aicad.kernel.mass import mass_and_centre, nodes
 from aicad.kernel.measure import FramesMeet, _KernelFailure, _solutions, face_at, frame_separation, plane_distance
 from aicad.measure_parse import (BARE_REF_PROPERTIES, PART_PROPERTIES, PROPERTIES, REF_PROPERTIES, SOFT_PROPERTIES,
                                  Call, ParseError, PathExpr, Prop, parse)
@@ -273,15 +274,6 @@ def _find(node: Built, part: Part) -> Built | None:
         if found is not None:
             return found
     return None
-
-
-def _nodes(node: Built):
-    """`node` and its descendants; a `Tool` child is left out (it carries no
-    material), so `mass()` of an assembly skips it."""
-    yield node
-    for child in node.children.values():
-        if child.part.kind != "tool":
-            yield from _nodes(child)
 
 
 class _Evaluator:
@@ -692,20 +684,11 @@ class _Evaluator:
         return _q(volume, "volume"), center
 
     def mass(self, subtree: Built) -> tuple[object, object]:
-        """Each body's volume times its own part's material density, summed;
-        the location is the centre of mass."""
-        bodies = [(n.body.shape, material_of(n.part, self.profile).density.value)
-                  for n in _nodes(subtree) if n.body is not None and n.part.kind != "tool"]  # a Tool has no mass
-        if len({density for _, density in bodies}) == 1:  # one material: the compound's centroid
-            volume, center = _volume(_compound(shape for shape, _ in bodies))
-            return _q(volume / 1000 * bodies[0][1], "mass"), center  # mm³ -> cm³, times g/cm³
-        total, moment = 0.0, [0.0, 0.0, 0.0]
-        for shape, density in bodies:
-            volume, center = _volume(shape)
-            grams = volume / 1000 * density
-            total += grams
-            moment = [m + grams * c for m, c in zip(moment, center)]
-        return _q(total, "mass"), _round([m / total for m in moment]) if total else None
+        """Each body's volume times its own part's material density, summed
+        (`kernel.mass`, as `mass()` inside checks() reads it); the location is
+        the centre of mass."""
+        grams, centre = mass_and_centre([subtree], self.profile)
+        return _q(grams, "mass"), _round(list(centre)) if centre is not None else None
 
     @staticmethod
     def frame_prop(target: _Target, name: str) -> tuple[object, object]:
@@ -786,7 +769,7 @@ class _Evaluator:
     def _label(self, face) -> str | None:
         """A face's tags as a name (`face_label`), in whichever evaluated body holds it."""
         key = FaceKey(face)
-        for n in _nodes(self.built):
+        for n in nodes(self.built, tools=False):
             label = face_label(n.body.table.faces.get(key, ())) if n.body is not None else None
             if label is not None:
                 return label

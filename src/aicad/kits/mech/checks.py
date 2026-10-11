@@ -51,7 +51,7 @@ turning gear or pulley on the screw is checked at the samples, a contact
 found there bisected back to where it starts."""
 import math
 
-from aicad.checks import PartDistance, RigidSweep, Shift, Spin, check_part, short_name
+from aicad.checks import PartDistance, RigidSweep, Shift, Spin, Swept, check_part, short_name
 from aicad.core.graph import ModelError
 from aicad.core.part import Part, PartPattern
 from aicad.core.units import Quantity, deg, mm, require, value_text
@@ -97,6 +97,8 @@ GEAR_STEPS = 5  # a gear pair's, a train's and a planetary's samples (G1, G2a)
 STROKE_STEPS = 10  # a stroke's samples (both ends: 11); the kernel bisects between them (D1 Decision 27)
 STROKE_FIX = ("the stroke runs into it: shorten the stroke (Slide range=, turns over=), move the part, or leave it out "
               "of the carriage's way")
+SWING_FIX = ("the swing runs into it: narrow its range (Swing range=), move the part, or leave it out of the swing's "
+             "way")  # G2b
 
 
 def _bad(message: str, source: str | None) -> ModelError:
@@ -243,22 +245,47 @@ def _still(assembly, moving, rides) -> tuple:
     return tuple(c for c in assembly.children.values() if id(c) not in skip and c.kind != "tool")
 
 
+def _moving_belts(assembly, moving) -> tuple:
+    """The child belts a stroke moves (G2b): one of whose wraps or clamps' owners moves; each is re-solved at every
+    step (its band deforms)."""
+    from aicad.kits.mech.belt import Belt
+
+    ids = {id(p) for p in moving}
+    return tuple(c for c in assembly.children.values() if isinstance(c, Belt)
+                 and any(id(p) in ids for p in (*c.wrap_parts, *c.end_owners)))
+
+
+def _belt_pairs(assembly, belts, rides) -> tuple:
+    """Each re-solved belt against every direct child but itself, its wraps, its clamps' owners, the rides and
+    `Tool`s (G2b Decision 17); two re-solved belts once."""
+    out = []
+    for i, belt in enumerate(belts):
+        skip = {id(p) for p in (belt, *belt.wrap_parts, *belt.end_owners, *rides)} | {id(b) for b in belts[:i]}
+        out += [(belt, c) for c in assembly.children.values() if id(c) not in skip and c.kind != "tool"]
+    return tuple(out)
+
+
 def _stroke(assembly, translating, rest, at, n: int, span: float, extra, rides, name, source, *, slack=0 * mm,
             along=(), engaged=()) -> RigidSweep:
     """A continuous straight-line sweep (D1): `at(t)` gives `(label, motions)` for t in [0, 1]; `translating` every
     unit that moves in a straight line, swept against every other child but `rides` (still ones, and a train's
     turning members: a gear on the screw's end), `rest` other pairs (a gear link's, listed first: `slack`, `along`
-    and `engaged` are theirs, as a train's), `span` the most any unit translates (mm, the bisection's bound)."""
+    and `engaged` are theirs, as a train's), `span` the most any unit translates (mm, the bisection's bound). A belt
+    whose wraps or clamps move (G2b, `_moving_belts`) is no still part: the kernel re-solves its band at every step
+    and probe (`RigidSweep.belts`), swept against all but its wraps, its clamps' owners and the rides."""
     ts = tuple(k / n for k in range(n + 1))
-    still = _still(assembly, translating, rides)
+    movers = (*translating, *(m for pair in rest for m in pair))
+    belts = _moving_belts(assembly, movers)
+    still = tuple(c for c in _still(assembly, translating, rides) if c not in belts)
     pairs = tuple(rest) + tuple((m, s) for m in translating for s in still) + tuple(extra)
+    pairs += _belt_pairs(assembly, belts, rides)
     if not pairs:
         raise _bad("turns: nothing still to sweep the moving parts against (every other child rides or moves)",
                    source)
     return RigidSweep(steps=tuple(at(t) for t in ts), pairs=pairs, between=at, ts=ts, stroke=span, slack=slack,
                       slack_along=tuple(along), engaged=tuple(engaged), fix=STROKE_FIX,
                       apart_code="gear-mesh-gap" if any(e is not None for e in engaged) else "",
-                      apart_fix=TRAIN_APART, source=source, name=name)
+                      apart_fix=TRAIN_APART, source=source, name=name, belts=belts)
 
 
 def _children(assembly, parts, what: str, source, whose: str | None = None) -> None:
@@ -388,7 +415,7 @@ def _train_turns(assembly, train, steps, over, also, name, source) -> RigidSweep
     moving = set(train.members) | {part for part, _ in train.carried}
     extra = _also(also, assembly, source, moving)
     label_name = name if name is not None else f"turns({', '.join(short_name(m) for m in train.members)})"
-    lifts = [link.b for link in train.links if train.kind(link.b) == "lift"]
+    lifts = [link.b for link in train.links if train.kind(link.b) in ("lift", "belt")]
     if lifts:
         return _lift_turns(assembly, train, lifts, steps, over, extra, label_name, source)
     steps, span = _steps(GEAR_STEPS if steps is None else steps, source), _span(over, train.period.value, source)
@@ -409,12 +436,32 @@ def _train_turns(assembly, train, steps, over, also, name, source) -> RigidSweep
 
 
 def _lift_turns(assembly, train, lifts, steps, over, extra, label_name, source) -> RigidSweep:
+    """`turns(self, train, over=)` of a train with a lead screw or a belt (D1, G2b): `_lift_stroke`. A belt link's
+    direction is the layout's (G2b fix round 1): the kernel measures it (`RigidSweep.belt_links`) and builds the
+    stroke with it (`RigidSweep.resolve`), so its steps are labelled, and an angle `over=` moves the carriage, the
+    way the belt really runs."""
+    links = tuple((link.pair, link.a, train.slide(link.b).moving, train.slide(link.b).vector, link.b)
+                  for link in train.links if train.kind(link.b) == "belt")
+    if not links:
+        return _lift_stroke(assembly, train, lifts, steps, over, extra, label_name, source, {})
+    return RigidSweep(belt_links=links, source=source, name=label_name,
+                      resolve=lambda signs: _lift_stroke(assembly, train, lifts, steps, over, extra, label_name,
+                                                         source, signs))
+
+
+def _lift_stroke(assembly, train, lifts, steps, over, extra, label_name, source, signs) -> RigidSweep:
     """`turns(self, train, over=)` of a train with a lead screw (D1): `over` the first nut's stroke (a length, its
     change along the screw) or the input's turn (an angle); for a nut given as a `Slide`, by default the rest of its
     range, and never past it. Every nut and the parts it carries swept in a straight line, continuously (`_stroke`),
     against every other child but the screws and the train's rides: still parts and the train's turning members
     (a gear or pulley on the screw's end; those pairs at the samples only, as they turn); the gear links' members
-    against each other at the same samples, as a gear train's."""
+    against each other at the same samples, as a gear train's. `signs` (G2b fix round 1): a belt link's slide part ->
+    +1 or -1, the measured direction of its motion along the slide per + turn of its pulley (`Train` reads +1)."""
+
+    def motion(m, d: float) -> Quantity:  # a member's motion at the input's d degrees, a belt link's signed
+        q = train.motion(m, d * deg)
+        return q if signs.get(m, 1) > 0 else Quantity(-q.value, q.dim)
+
     first = train.slide(lifts[0])
     if over is None and first is not None:  # the rest of the slide's range, up (else down)
         over = (first.hi - first.at if first.hi > first.at + 1e-9 else first.lo - first.at) * mm
@@ -422,42 +469,205 @@ def _lift_turns(assembly, train, lifts, steps, over, extra, label_name, source) 
         raise _bad("turns of a lead-screw train needs over=: the stroke, a length (over=60*mm), or the screw's turn",
                    source)
     if isinstance(over, Quantity) and over.dim == "length":
-        over = train.input_for(lifts[0], over)
+        over = train.input_for(lifts[0], over).value * signs.get(lifts[0], 1) * deg
     span = _span(over, 360.0, source)
     for m in lifts:
         slide = train.slide(m)
-        why = None if slide is None else slide.outside(slide.at + train.motion(m, span * deg).value,
+        why = None if slide is None else slide.outside(slide.at + motion(m, span).value,
                                                          f"turns over: {short_name(m)} at")
         if why is not None:
             raise _bad(why, source)
     translating = tuple(lifts) + tuple(part for part, member in train.carried if member in lifts)
-    gears = [link for link in train.links if train.kind(link.b) != "lift"]
+    gears = [link for link in train.links if train.kind(link.b) not in ("lift", "belt")]
     rest = tuple((link.a, link.b) for link in gears)
     n = STROKE_STEPS if steps is None else _steps(steps, source)
+    # a belt's pulley (G2b) is a solid of revolution: its turn changes nothing, so it is left still and its pairs
+    # bisect as still ones (unless a part is carried on it, or it is a gear link's member, which its turn moves)
+    still_pulleys = (set(train.belt_pulleys()) - {member for _, member in train.carried}
+                     - {m for pair in rest for m in pair})
 
     def at(t: float):
         d = t * span
-        moves = tuple((m, train.kind(m), _spin(train.kind(m), train.motion(m, d * deg), train.driver(m),
-                                                train.along(m))) for m in train.members)
+        moves = tuple((m, train.kind(m), _spin(train.kind(m), motion(m, d), train.driver(m), train.along(m)))
+                      for m in train.members if m not in still_pulleys)
         spins = {m: s for m, _, s in moves}
         held = tuple((part, _follow(spins[member], member)) for part, member in train.carried)
         label = f"{short_name(train.input)} {_signed(d)}deg" + "".join(
-            f" ({short_name(m)} {_signed(train.motion(m, d * deg).value, '.4g')}mm)" for m in lifts)
+            f" ({short_name(m)} {_signed(motion(m, d).value, '.4g')}mm)" for m in lifts)
         return label, tuple((m, s) for m, _, s in moves) + held
 
     # the bisection's bound: the most any unit translates, a nut or a rack (and the parts each carries)
-    stroke = max(abs(train.motion(m, span * deg).value) for m in train.members if train.kind(m) != "turn")
+    stroke = max(abs(motion(m, span).value) for m in train.members if train.kind(m) != "turn")
     # a screw turns in place inside its nut and the carriage's clearance: never swept against them; every other
     # member (a gear, a pulley on the screw's end) is, at the samples, as it turns
-    ridden = train.rides + tuple(dict.fromkeys(train.driver(m) for m in lifts))
+    ridden = train.rides + tuple(dict.fromkeys(d for d in (train.driver(m) for m in lifts) if d is not None))
     slack = min((slack_for(pair_relation(link.pair)[3]).value for link in gears), default=0.0) * mm
     return _stroke(assembly, translating, rest, at, n, stroke, extra, ridden, label_name, source, slack=slack,
                    along=tuple(_along(link.pair) for link in gears),
                    engaged=tuple(_engaged(link.pair) for link in gears))
 
 
+def _swing_turns(assembly, swing, followers, steps, also, name, source) -> RigidSweep:
+    """`turns(self, swing)` or `turns(self, [swing, follower, ...])` (G2b): the swing's part and carried parts turned
+    from its range's low end to its high, each follower solved at each sample (the kernel), against every still child
+    but the rides; a follower never against what it rides on. Continuous: the kernel bounds the bisection by the
+    moving parts' farthest reach from the axis."""
+    moving = tuple(swing.moving)
+    lifted = tuple(p for f in followers for p in f.moving)
+    _children(assembly, moving + lifted, "swing", source)
+    for f in followers:
+        if f.rides_on is not swing.part:
+            raise _bad(f"turns: the follower {short_name(f.part)} rides on {short_name(f.rides_on)}, not the swing's "
+                       f"part {short_name(swing.part)}", source)
+    n = STROKE_STEPS if steps is None else _steps(steps, source)
+    lo, hi = swing.lo, swing.hi
+
+    def at(t: float):
+        a = lo + t * (hi - lo)
+        move = swing.rotate(a)
+        return swing.label(round(a, 6)), tuple((m, move) for m in moving)
+
+    ts = tuple(k / n for k in range(n + 1))
+    still = _still(assembly, moving + lifted, swing.rides)
+    pairs = tuple((m, s) for m in moving for s in still)
+    # a follower rides only on its swing's part: it is swept against the swing's rides too (a pen's sleeve beside the
+    # servo whose spline the horn sits on)
+    pairs += tuple((m, s) for f in followers for m in f.moving for s in still + tuple(swing.rides) + moving
+                   if s is not f.rides_on)
+    pairs += _also(also, assembly, source, set(moving + lifted))
+    if not pairs:
+        raise _bad("turns: nothing still to sweep the swing against", source)
+    return RigidSweep(steps=tuple(at(t) for t in ts), pairs=pairs, between=at, ts=ts, stroke=0.0, fix=SWING_FIX,
+                      source=source, swing=(swing.about, hi - lo, moving), followers=tuple(followers),
+                      name=name if name is not None else f"turns({short_name(swing.part)})")
+
+
+def _relative(a, b, slides, deform) -> frozenset:
+    """The slides along which `a` and `b` move apart (G2b): those that move one and not the other; a belt also
+    deforms along each slide that moves some of its wraps and clamps but not all (`deform`)."""
+    def moved(p):
+        return frozenset(k for k, s in enumerate(slides) if p in s.moving or (p in deform and k in deform[p][0]))
+
+    def bent(p):
+        return deform[p][1] if p in deform else frozenset()
+
+    return (moved(a) ^ moved(b)) | bent(a) | bent(b)
+
+
+class _Grid:
+    """Two slides' rectangle (G2b Task 9 fix round 1, overriding Decision 31's lines at a fixed spacing): `line(p)` is
+    `along`'s whole range with `across` at `p` (mm along it), a continuous stroke `(at, ts, span)` of `n` steps; the
+    kernel picks each pair's positions `p` from the pair's boxes (`kernel.measure._grid_sweep`). `bent`: the belts
+    that `across` bends (some of their wraps and clamps' owners move with it, not all); `rigid`: the belts it moves
+    whole (every wrap and clamp's owner moves with it), which it moves as it moves a part."""
+
+    def __init__(self, across, along, n: int, bent=(), rigid=()):
+        self.across, self.along, self.n, self.bent, self.rigid = across, along, n, tuple(bent), tuple(rigid)
+
+    def moves(self, part) -> bool:
+        """Whether `across` moves `part` (a pattern: any of its instances; a belt it moves whole: G2b final fixes, a
+        belt rigid with the first-listed slide was never swept against still parts)."""
+        if any(part is b for b in self.rigid):
+            return True
+        items = part.instances if isinstance(part, PartPattern) else (part,)
+        return any(i in self.across.moving for i in items)
+
+    def line(self, p: float):
+        def at(t: float):
+            return _grid_step((self.across, self.along), (p, self.along.lo + t * (self.along.hi - self.along.lo)))
+
+        return at, tuple(k / self.n for k in range(self.n + 1)), self.along.hi - self.along.lo
+
+
+def _grid_turns(assembly, slides, steps, also, name, source) -> Swept:
+    """`turns(self, [slide_x, slide_y])` (G2b Decision 31, its rectangle overridden by fix round 1): each pair swept
+    along the motion it has relative to the other: one slide's line (the other where it is built), or, moved by
+    both, the second slide's whole range on lines of the first that the kernel picks for that pair from its boxes
+    (`_Grid`: spaced under the two parts' combined width across the lines, over the band where their boxes meet),
+    continuous on every line. `also` pairs join the class of their own relative motion."""
+    from aicad.kits.mech.belt import Belt
+
+    sx, sy = slides
+    moving = tuple(dict.fromkeys(p for s in slides for p in s.moving))
+    _children(assembly, moving, "slide", source)
+    rides = {(id(m), id(r)) for s in slides for m in s.moving for r in s.rides}
+    belts = [c for c in assembly.children.values() if isinstance(c, Belt)]
+    deform = {}
+    for belt in belts:
+        own = (*belt.wrap_parts, *belt.end_owners)
+        rigid = frozenset(k for k, s in enumerate(slides) if all(p in s.moving for p in own))
+        bend = frozenset(k for k, s in enumerate(slides) if any(p in s.moving for p in own)) - rigid
+        deform[belt] = (rigid, bend)
+    children = [c for c in assembly.children.values() if c.kind != "tool"]
+    classes: dict = {}
+    for i, a in enumerate(children):
+        for b in children[i + 1:]:
+            if (id(a), id(b)) in rides or (id(b), id(a)) in rides:
+                continue
+            if any(isinstance(x, Belt) and y in (*x.wrap_parts, *x.end_owners) for x, y in ((a, b), (b, a))):
+                continue
+            rel = _relative(a, b, slides, deform)
+            if rel:
+                first = a if (a in moving or a in deform) else b
+                classes.setdefault(rel, []).append((first, b if first is a else a))
+    n = STROKE_STEPS if steps is None else _steps(steps, source)
+    for a, b in _also(also, assembly, source, set(moving)):
+        rel = _relative(a, b, slides, deform)
+        if not rel:
+            raise _bad(f"turns also: {short_name(a)} and {short_name(b)} move together with these slides, so the "
+                       f"sweep would never move them apart", source)
+        if (a, b) not in classes.get(rel, ()) and (b, a) not in classes.get(rel, ()):
+            classes.setdefault(rel, []).append((a, b))
+    sweeps, what = [], []
+    for rel in sorted(classes, key=sorted):
+        pairs = tuple(classes[rel])
+        belts_here = tuple(b for b in belts if any(b in p for p in pairs))
+        if rel == frozenset({0, 1}):
+            grid = _Grid(sx, sy, n, bent=tuple(b for b in belts if 0 in deform[b][1]),
+                         rigid=tuple(b for b in belts if 0 in deform[b][0]))
+            sweeps.append(RigidSweep(steps=(), pairs=pairs, grid=grid, fix=STROKE_FIX, source=source,
+                                     belts=belts_here, name=name))
+            what.append("over the rectangle")
+            continue
+        s = slides[next(iter(rel))]
+        other = slides[1 - next(iter(rel))]
+        at, ts, span = _line(s, other, n)
+        sweeps.append(RigidSweep(steps=tuple(at(t) for t in ts), pairs=pairs, between=at, ts=ts, stroke=span,
+                                 fix=STROKE_FIX, source=source, belts=belts_here, name=name))
+        what.append(f"along {short_name(s.part)}")
+    if not sweeps:
+        raise _bad("turns: nothing to sweep: no two children move apart with these slides", source)
+    return Swept(sweeps=tuple(sweeps), what=tuple(what), source=source,
+                 name=name if name is not None else f"turns({short_name(sx.part)}, {short_name(sy.part)})")
+
+
+def _moves_at(slides, positions) -> dict:
+    """Each moving unit's Shift with the slides at `positions` (mm), by id: the sum of the slides that move it."""
+    out = {}
+    for s, p in zip(slides, positions):
+        for m in s.moving:
+            v = s.shift(p).vector
+            had = out.get(id(m), (m, (0.0, 0.0, 0.0)))[1]
+            out[id(m)] = (m, tuple(a + b for a, b in zip(had, v)))
+    return out
+
+
+def _grid_step(slides, positions):
+    moves = _moves_at(slides, positions)
+    label = ", ".join(s.label(round(p, 6)) for s, p in zip(slides, positions))
+    return label, tuple((m, Shift(v)) for m, v in moves.values())
+
+
+def _line(s, other, n: int):
+    """One slide's whole range, the other where it is built: `(at, ts, span)`."""
+    def at(t: float):
+        return _grid_step((s, other), (s.lo + t * (s.hi - s.lo), other.at))
+
+    return at, tuple(k / n for k in range(n + 1)), s.hi - s.lo
+
+
 def turns(first, second, mesh=None, *, sun=None, planets=None, ring=None, crank=None, steps=None, over=None,
-          also=None, name: str | None = None) -> RigidSweep:
+          also=None, name: str | None = None) -> RigidSweep | Swept:
     """The gears turn (spec §2.6, G2a §3.4), by rigid transforms of the evaluated solids, never a rebuild:
     `turns(self, gb, sun=, planets=, ring=)` a planetary (G1); `turns(a, b, mesh)` a pair (a `Mesh` of gears or
     a rack, a `WormPair`: a the worm) over one mesh period of a (a tooth; a rack's pitch; a worm's lead) at
@@ -476,8 +686,34 @@ def turns(first, second, mesh=None, *, sun=None, planets=None, ring=None, crank=
     them the kernel bisects translating parts until proved apart (a turning gear or pulley: at the samples, a
     contact bisected back to where it starts); a part the stroke runs into fails, naming where they first meet, to
     0.1mm (a plain failed check, no code), and a still part touching a moving one as built is named for
-    `carried=`. A `Slide`'s positions keep to its range."""
+    `carried=`. A `Slide`'s positions keep to its range.
+
+    `turns(self, [slide_x, slide_y])` (G2b): each pair along the motion it has relative to the other, the inside of
+    the rectangle along lines; `turns(self, swing)` or `turns(self, [swing, follower])`: a swing over its range, each
+    follower solved at each sample, its travel reported."""
     source = caller_source()
+    from aicad.kits.mech.swing import Follower, Swing
+
+    for what, value in (("mesh", mesh), ("crank", crank), ("sun", sun), ("planets", planets), ("ring", ring),
+                        ("over", over)):
+        if value is not None and isinstance(second, Swing):
+            raise _bad(f"turns of a swing takes no {what}: it sweeps the swing's whole range (Swing range=), "
+                       f"mech.turns(self, swing) or mech.turns(self, [swing, follower])", source)
+    if isinstance(second, Swing):
+        second = [second]
+    if isinstance(second, (list, tuple)):  # G2b: two slides, or a swing and its followers
+        for what, value in (("mesh", mesh), ("crank", crank), ("sun", sun), ("planets", planets), ("ring", ring),
+                            ("over", over)):
+            if value is not None:
+                raise _bad(f"turns of a list takes no {what}: mech.turns(self, [slide_x, slide_y]) or "
+                           f"mech.turns(self, [swing, follower])", source)
+        items = list(second)
+        if len(items) == 2 and all(isinstance(i, Slide) for i in items):
+            return _grid_turns(first, items, steps, also, name, source)
+        if items and isinstance(items[0], Swing) and all(isinstance(i, Follower) for i in items[1:]):
+            return _swing_turns(first, items[0], items[1:], steps, also, name, source)
+        raise _bad(f"turns takes a list of two Slides ([slide_x, slide_y]) or a Swing and its Followers ([swing, "
+                   f"pen]), got {value_text(second)}", source)
     if isinstance(second, Slide):
         for what, value in (("mesh", mesh), ("crank", crank), ("sun", sun), ("planets", planets), ("ring", ring)):
             if value is not None:

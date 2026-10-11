@@ -43,7 +43,8 @@ CHECK_IDS = {
                         "edges", "turned", "standard"],
     # D1 Task 9
     "building-mechanisms": ["bought-in", "guide-rods", "bearing-retention", "lead-screw", "motor-mount", "stroke",
-                            "reach", "nut-traps", "load-path"],
+                            "reach", "nut-traps", "load-path",
+                            "belt", "drive-sizing", "pen-lift"],  # G2b Task 11: the tensioner in belt (at most 12)
     "working-to-a-standard": ["named", "constants", "every-dimension", "type", "mating-side", "pattern", "measured",
                               "thin-feature"],
 }
@@ -64,7 +65,8 @@ MATCHES = {
     # D1 Task 9
     "building-mechanisms": skills.Match(kits=("mech",), hardware=("motor", "linear_bearing", "lead_screw", "flange_nut",
                                                                   "rod", "rail", "carriage", "shaft_support",
-                                                                  "bearing_block", "coupler", "pillow_block")),
+                                                                  "bearing_block", "coupler", "pillow_block",
+                                                                  "pulley", "idler", "servo")),  # G2b Task 11
     # M2e Task 4; G1 Task 7: gears (kit mech, the gears-available hint)
     "working-to-a-standard": skills.Match(follows=True, kits=("mech",), lints=("card-available", "gears-available")),
 }

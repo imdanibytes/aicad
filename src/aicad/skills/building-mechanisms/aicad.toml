@@ -1,7 +1,8 @@
-# Listed when a part draws with aicad.kits.mech (a Train, a Slide, gears), or
-# places a bought-in motion part of aicad.parts (a stepper, a coupler, a lead
-# screw and its nut, rods, linear bearings, rails, supports, pillow blocks).
+# Listed when a part draws with aicad.kits.mech (a Train, a Slide, gears, a
+# belt), or places a bought-in motion part of aicad.parts (a stepper, a
+# coupler, a lead screw and its nut, rods, linear bearings, rails, supports,
+# pillow blocks, GT2 pulleys and idlers, a servo).
 [match]
 kits = ["mech"]
 hardware = ["motor", "linear_bearing", "lead_screw", "flange_nut", "rod", "rail", "carriage", "shaft_support",
-            "bearing_block", "coupler", "pillow_block"]
+            "bearing_block", "coupler", "pillow_block", "pulley", "idler", "servo"]

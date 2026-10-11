@@ -21,13 +21,18 @@ Kits add their own declarations, made by their helpers and not exported from
 straight-line motion and a set of parts at another position (`reach(..., at=)`, `mech.Slide`).
 `ThreadsMate` (G2a) is `threads_mate(screw.thread, nut.tapped)`'s, made by `aicad.thread.mate` and exported from
 `aicad` and `aicad.thread`.
+`Rotate` and `Composed` (G2b) are a turn about a port's axis (`mech.Swing`) and motions in order; `combine` joins
+several `Moved`s into one; `Swept` (G2b) is several sweeps checked as one (`mech.turns(self, [slide_x, slide_y])`).
+`BeltRule` (G2b) is one of `mech.belt_ok`'s rules; a passing check may warn (`CheckResult.warns`, an allowable code
+the build adds as a warning) and an engineering check carries its record (`CheckResult.inputs`, `Input`s).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 
 from aicad.core.graph import ModelError, Ref
 from aicad.core.part import Part, PartPattern, Port
-from aicad.core.units import Quantity, mm, require, value_text
+from aicad.core.units import Quantity, mm, record_text, require, value_text
 from aicad.errors import AicadError, _plain, caller_source
 
 PASS = "pass"
@@ -63,6 +68,10 @@ class CheckResult:
     marks: tuple = field(default=(), repr=False, compare=False)
     # L1: `location` in the checking part's own frame, for the text form (failures say where); not part of the reply
     local_location: tuple | None = field(default=None, repr=False, compare=False)
+    # G2b: a passing check that warns: the allowable code of the warning the build adds for it (`_build._verdicts`)
+    warns: str | None = None
+    # G2b: an engineering check's record, its inputs (`Input`s) with their provenance and source
+    inputs: tuple = ()
 
     def __post_init__(self):
         if self.status not in STATUSES:
@@ -76,7 +85,7 @@ class CheckResult:
         return self.status == PASS
 
     def to_dict(self) -> dict:
-        return {
+        out = {
             "status": self.status,
             "name": self.name,
             "path": self.path,
@@ -87,6 +96,38 @@ class CheckResult:
             "code": self.code,
             "location": _plain(self.location),
         }
+        if self.warns is not None:  # G2b: only when set, as a diagnostic's cause and detail
+            out["warns"] = self.warns
+        if self.inputs:
+            out["inputs"] = [i.to_dict() for i in self.inputs]
+        return out
+
+
+@dataclass(frozen=True)
+class Input:
+    """One input of an engineering check's record (G2b spec §3): its `name`, `value` (a Quantity, a number or
+    text), `provenance` ("measured" from the model, "derived" from measured and sourced inputs, "declared" by the
+    user, "datasheet" or "typical") and `source`
+    (where it comes from: a part's path, a catalogue's page)."""
+
+    name: str
+    value: object
+    provenance: str
+    source: str = ""
+
+    def __str__(self) -> str:
+        if isinstance(self.value, str):
+            shown = self.value
+        elif isinstance(self.value, Quantity):
+            shown = record_text(self.value)  # three figures; to_dict() keeps every digit
+        elif isinstance(self.value, float):
+            shown = f"{self.value:.3g}"
+        else:
+            shown = value_text(self.value)
+        return f"{self.name} = {shown} ({self.provenance}{': ' + self.source if self.source else ''})"
+
+    def to_dict(self) -> dict:
+        return {"name": self.name, "value": _plain(self.value), "provenance": self.provenance, "source": self.source}
 
 
 # --- declarations ----------------------------------------------------------------------
@@ -252,10 +293,52 @@ class Shift:
     vector: tuple = (0.0, 0.0, 0.0)
 
 
+@dataclass(frozen=True)
+class Rotate:
+    """A rotation (G2b, `mech.Swing`): its unit turned `degrees` about the axis of `about` (a frame or datum port of
+    a direct child: through its origin, along its n, right-handed), resolved by the kernel on the placed model."""
+
+    about: object = None
+    degrees: float = 0.0
+
+
+@dataclass(frozen=True)
+class Composed:
+    """Motions applied in order (G2b, `reach(at=[...])`: a unit moved by two positions)."""
+
+    motions: tuple = ()
+
+
+def combine(moveds) -> "Moved":
+    """Several `Moved`s as one (G2b): each unit moved by every one that moves it, its turns (a `Rotate`, a `Spin`)
+    first, in list order, then its `Shift`s summed: a swing's angle is about its axis as built, and the axis' owner
+    rides the same slide, so the list's order never matters (G2b final fixes: a shift listed first moved the unit off
+    the axis it then turned about). The labels joined by " and "."""
+    order, turns, shifts = [], {}, {}
+    for moved in moveds:
+        for unit, motion in moved.moves:
+            if id(unit) not in turns:
+                order.append(unit)
+                turns[id(unit)], shifts[id(unit)] = [], None
+            for m in motion.motions if isinstance(motion, Composed) else (motion,):
+                if isinstance(m, Shift):
+                    had = shifts[id(unit)]
+                    shifts[id(unit)] = m if had is None else Shift(tuple(a + b for a, b in zip(had.vector, m.vector)))
+                else:
+                    turns[id(unit)].append(m)
+
+    def motion(unit):
+        parts = (*turns[id(unit)], *(() if shifts[id(unit)] is None else (shifts[id(unit)],)))
+        return parts[0] if len(parts) == 1 else Composed(parts)
+
+    return Moved(" and ".join(m.label for m in moveds), tuple((u, motion(u)) for u in order))
+
+
 @dataclass(frozen=True, eq=False)
 class Moved:
-    """Parts at another position (D1, `reach(..., at=)`): `moves` `((unit, motion), ...)`, each motion a `Shift` or
-    a `Spin`, as a sweep's step's; `label` says where (`"carriage at 70mm"`). `mech.Slide.to(position)` makes one."""
+    """Parts at another position (D1, `reach(..., at=)`): `moves` `((unit, motion), ...)`, each motion a `Shift`, a
+    `Spin`, a `Rotate` or a `Composed` (G2b), as a sweep's step's; `label` says where (`"carriage at 70mm"`).
+    `mech.Slide.to(position)` and `mech.Swing.to(angle)` make one."""
 
     label: str
     moves: tuple
@@ -292,7 +375,26 @@ class RigidSweep(Declaration):
     each step's t, `stroke` the most any unit moves over the whole sweep
     (mm); the kernel bisects between steps by the 1-Lipschitz bound of a
     translation (pairs whose units only translate). A failure with no
-    `code` is a plain failed check (a stroke's)."""
+    `code` is a plain failed check (a stroke's).
+
+    `belts` (G2b): child `mech.Belt`s whose bands the kernel re-solves at
+    every step and every bisection probe from that step's moves
+    (`kernel.belts.solve_belt`), never moved rigidly; an open one whose
+    length a step would change (a clamp run into or past its wrap) fails
+    the stroke there. A pair with a band bisects with the doubled bound:
+    for a span parallel to the slide (`belt_ok`'s rule) its points move no
+    faster than its ends; a span across it swings its tangent point round
+    its wrap at r/L of the clamp's speed across it, which the doubling
+    covers while the span is longer than about r·sinθ/2 (θ its angle to
+    the slide), a few mm at most on a GT2 pulley.
+
+    `resolve` and `belt_links` (G2b fix round 1): a belt train's stroke,
+    whose direction only the evaluated layout shows: `belt_links` holds
+    `(belt, pulley, slide's moving parts, slide's direction, slide's part)`
+    per belt link, and the kernel measures each link's sign
+    (`kernel.belts.belt_direction`: +1 when a + turn of the pulley moves
+    the slide's part along its direction) and runs `resolve({part: sign})`,
+    the stroke built with it, naming the direction in its message."""
 
     steps: tuple = ()
     pairs: tuple = ()
@@ -307,6 +409,42 @@ class RigidSweep(Declaration):
     between: object = field(default=None, compare=False)
     ts: tuple = ()
     stroke: float = 0.0
+    belts: tuple = ()  # G2b: child mech.Belts re-solved at every step and probe (their bands deform)
+    belt_links: tuple = ()  # G2b fix round 1: (belt, pulley, moving, along, part) per belt link, for `resolve`
+    resolve: object = field(default=None, compare=False)  # G2b fix round 1: {slide part: sign} -> the RigidSweep
+    swing: tuple | None = None  # G2b: (about port, span deg, moving units): the kernel bounds the bisection by r·dθ
+    followers: tuple = ()  # G2b: mech.Followers solved at every step against what they ride on
+    # G2b Task 9 fix round 1: two slides' rectangle (`mech.checks._Grid`): the kernel sweeps each pair on its own lines
+    # of the second slide's range, at positions of the first it picks from the pair's boxes; `steps` is then empty
+    grid: object = field(default=None, compare=False)
+
+    def default_name(self) -> str:
+        return "sweep"
+
+
+@dataclass(frozen=True, eq=False)
+class BeltRule(Declaration):
+    """One of `mech.belt_ok`'s rules (G2b spec §2; `aicad.kits.mech.belt_checks.RULES`) for `belt`, a direct child
+    `mech.Belt`, against `slide` (or None), `slack` the installation slack (or None: the default); measured by
+    `aicad.kernel.belt_checks`."""
+
+    belt: object = None
+    rule: str = ""
+    slide: object = None
+    slack: object = None
+
+    def default_name(self) -> str:
+        return f"belt_ok({short_name(self.belt)}): {self.rule}"
+
+
+@dataclass(frozen=True, eq=False)
+class Swept(Declaration):
+    """Several sweeps checked as one (G2b, `mech.turns(self, [slide_x, slide_y])`): each pair along the motion it
+    has relative to the other (one slide's line, or, moved by both, its own lines over the rectangle: `RigidSweep.grid`);
+    the first failure, else one pass."""
+
+    sweeps: tuple = ()
+    what: tuple = ()  # each sweep's words ("along carriage", "over the rectangle")
 
     def default_name(self) -> str:
         return "sweep"
@@ -619,3 +757,28 @@ def check(name: str, ok: bool, measured=None, expected=None) -> Check:
     if not isinstance(name, str) or not name:
         raise ModelError(f"check() needs a non-empty name, got {value_text(name)}", code="bad-check-args", source=source)
     return Check(bool(ok), measured, expected, name=name, source=source)
+
+
+# G2b: the evaluated tree's mass reader while `run_checks` runs (`aicad.kernel.mass.MassReader`), else None
+_MASS: ContextVar = ContextVar("aicad_mass", default=None)
+
+
+def mass(part, *more) -> Quantity:
+    """The evaluated mass of `part` and `more` (child parts, part patterns, any part of the build) inside `checks()`
+    (G2b spec §3): each body's volume times its material's density, as `aicad measure`'s `mass()`; `part.mass` is
+    the same. Outside a build's checks there is no evaluated model: `bad-check-args`, naming `aicad measure`."""
+    reader = _MASS.get()
+    source = caller_source()
+    if reader is None:
+        raise ModelError("mass(...) reads the evaluated model: call it inside checks() while a build runs; outside "
+                         "one, aicad measure FILE \"mass(<path>)\"", code="bad-check-args", source=source)
+    total = 0.0
+    for p in (part, *more):
+        if not isinstance(p, (Part, PartPattern)):
+            raise ModelError(f"mass takes parts or part patterns (self.gantry), got {value_text(p)}",
+                             code="bad-check-args", source=source)
+        try:
+            total += reader(p)
+        except ModelError as err:
+            raise ModelError(err.message, code="bad-check-args", source=source) from None
+    return Quantity(total, "mass")

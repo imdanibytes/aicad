@@ -95,3 +95,174 @@ the floor. Top-loaded from the face away from the bed, it needs nothing; designi
 ## The load path
 A flange nut's flange goes under the carriage, its body up through it: the carriage's weight bears on the flange.
 Hung from the flange's screws, it pulls them out of the print (the load-path note).
+
+## A belt axis
+An open belt clamped at the carriage is the default for a carriage that runs back and forth (Prusa, Ender, Voron,
+EleksDraw: Gates' "reciprocating carriage drives"): a pulley on the motor, an idler at the far end, the belt's two
+ends in the carriage's clamps. Declare it, don't draw it: name the wraps in order along the belt, each with its sense
+as the belt goes round it seen from +z (the belt plane's side), and the clamps it ends in; aicad solves the path at
+the pitch line, its length, wrap and teeth in mesh, and builds the band. One `Slide` for the carriage goes to
+`belt_ok` (its spans: the belt's length change over the stroke, as tension, under the stroke limit) and to `turns`
+(the band re-solved at every step); which way a + turn moves the carriage is measured at build, and a Train's
+stroke (`turns(self, train, over=...)`) says it in its message. The length to cut is `belt_ok`'s (the path and both clamps' teeth, to an even mm). A closed loop
+(`closed=True`, snapped to a stock length) is for shaft-to-shaft drives only. `aicad help belts` has the rules.
+
+    R = Pulley(20).spec.pd / 2  # the 20T's pitch radius: the top run's y
+    OFF = clamp_pitch_offset(hole.belt_clamp()) * mm  # a clamp's pitch line, off its slot's centre line
+
+
+    class BeltCarriage(Part):
+        """A carriage over the top run, a toothed clamp at each end (ridges on -v, toward the pulleys' centres)."""
+
+        process = "fdm"
+
+        def build(self):
+            self.block = Box(80 * mm, 14 * mm, 11 * mm).at(0 * mm, R, 2.5 * mm)
+            self.clamp_a = Holes(hole.belt_clamp(), at=[xyz(x=-30 * mm, y=R - OFF)]).through(self.block.top)
+            self.clamp_b = Holes(hole.belt_clamp(), at=[xyz(x=30 * mm, y=R - OFF)]).through(self.block.top)
+            self.port("a", self.clamp_a)
+            self.port("b", self.clamp_b)
+
+
+    class IdlerSlider(Part):
+        """The idler's slider: the tensioner's slide moves it (a slot and a pull screw in a real design)."""
+
+        process = "fdm"
+
+        def build(self):
+            self.body = Box(20 * mm, 24 * mm, 4 * mm).at(0 * mm, 0 * mm, -5 * mm)
+
+
+    class BeltAxis(Assembly):
+        """One belt axis: a stepper and a 20T pulley at x -150, a 20T idler on a tensioner at x 150, the belt clamped at
+        the carriage; the belt's plane at z 10."""
+
+        def build(self):
+            self.motor = Nema(17, 40 * mm).at(-150 * mm, 0 * mm, -2 * mm)
+            self.pulley = Pulley(20)
+            joint(self.motor.shaft, self.pulley.bore)
+            self.slider = IdlerSlider().at(150 * mm, 0 * mm, 0 * mm)
+            self.idler = Idler(20).at(150 * mm, 0 * mm, 5.75 * mm)
+            self.carriage = BeltCarriage()
+            self.tension = mech.Slide(self.slider, along="+x", range=(-6 * mm, 6 * mm), at=0 * mm, carried=[self.idler])
+            self.belt = mech.Belt([(self.pulley, "ccw"), (self.idler, "ccw")], ends=(self.carriage.a, self.carriage.b),
+                                  tensioner=self.tension)
+
+        def checks(self):
+            travel = mech.Slide(self.carriage, along="+x", range=(-90 * mm, 90 * mm), at=0 * mm)
+            yield from mech.belt_ok(self.belt, slide=travel)
+            yield mech.turns(self, travel)
+            yield mech.drives(self.motor, mech.Train([(self.belt, self.pulley, travel)]), accel=2000 * mm / s**2,
+                              speed=200 * mm / s)
+
+## A printed tooth clamp
+`hole.belt_clamp()` is a slot dropped into a face, eight ridges on its -v wall that the belt's teeth sit between
+(six teeth at least for the belt's full strength, Polytech; eight on a print), as deep as the belt is wide + 0.5mm.
+The belt leaves the slot's end that faces its next wrap, on its pitch line: `clamp_pitch_offset` (0.314mm) from the
+slot's centre line, away from the ridges. Put the ridges toward the pulleys' centres (where the belt's teeth face)
+and the slot's centre that far inside the run: the belt's line may stray at most 0.2mm (assumed) across the grip
+from its span's tangent (`belt_ok`'s clamps rule). Its holes' roles are `clamp` (the slot) and `teeth` (the ridges),
+which the wall lints leave out. `hole.belt_clamp(teeth=False)` is a plain slot for a screwed plate.
+
+    self.block = Box(80 * mm, 12 * mm, 10 * mm).at(0 * mm, R, 3.5 * mm)
+    self.a_slot = Holes(hole.belt_clamp(), at=[xyz(x=-30 * mm, y=R - OFF)]).through(self.block.top)
+    self.b_slot = Holes(hole.belt_clamp(), at=[xyz(x=30 * mm, y=R - OFF)]).through(self.block.top)
+    self.port("clamp_a", self.a_slot)
+    self.port("clamp_b", self.b_slot)
+
+## An idler tensioner
+The idler rides on a slider in a slot of its mount; an M3 pull screw through the mount's lug into a nut captive in the
+slider (`hole.nut_trap(M3, slot="+v", inset=3 * mm)`, dropped in from the top) pulls it away from the motor and locks
+it there. Lockable: a screw, never a free spring on an axis that reverses (Gates p. 68; `lockable=False` warns). Its
+range must take up 2mm (a tooth) + the stretch T·L/EA + 2 x 2mm of installation slack (`belt_ok`'s tensioner rule; a
+closed loop also takes Table 11's centre-distance tolerance), and the mount carries twice the general tension (89N
+on a 6mm belt with 180deg of wrap, Gates p. 66). The lug is 6mm and the nut 2.4mm: an M3x25 reaches one pitch past
+the nut (`screw_fits`), and the bore runs on past it, so the screw never bottoms as the slider comes to the lug.
+
+    class TensionSlider(Part):
+        """The idler's slider, 36 x 20 x 10mm under the idler (the belt's plane at z 10): an M3 nut captive in it, dropped
+        in from the top (slot="+v": up, on its +x face), 3mm in from its +x end; the pull screw's bore runs on to 20mm."""
+
+        process = "fdm"
+
+        def build(self):
+            self.body = Box(36 * mm, 20 * mm, 10 * mm).at(0 * mm, 0 * mm, -4.25 * mm)
+            self.nut = Holes(hole.nut_trap(M3, slot="+v", inset=3 * mm), 20 * mm,
+                             at=[xyz(y=0 * mm, z=0.75 * mm)]).through(self.body.right)
+
+
+    class TensionMount(Part):
+        """The slider's mount: a floor, two rails the slider runs between (0.2mm a side) and a 6mm lug 7mm past the
+        slider's end, the M3 pull screw through it."""
+
+        process = "fdm"
+
+        def build(self):
+            self.floor = Box(58 * mm, 30 * mm, 3 * mm).at(3 * mm, 0 * mm, -7.25 * mm)
+            rails = [Pose(0 * mm, y, -4.25 * mm) for y in (-12.5 * mm, 12.5 * mm)]
+            self.rails = Box(52 * mm, 4.6 * mm, 10 * mm).at_each(rails)
+            self.lug = Box(6 * mm, 30 * mm, 13 * mm).at(28 * mm, 0 * mm, -4.25 * mm)
+            self.pull = Holes(hole.clearance(M3), at=[xyz(y=0 * mm, z=0.75 * mm)]).through(self.lug.right)
+
+The slider is the tensioner's `Slide`, the idler carried; the belt takes it as `tensioner=`, and `belt_ok` re-solves
+the belt at its range's two ends (a stroke that moves the idler changes the belt's length by design):
+
+    self.mount = TensionMount().at(150 * mm, 0 * mm, 0 * mm)
+    self.slider = TensionSlider().at(150 * mm, 0 * mm, 0 * mm)
+    self.idler = Idler(20).at(150 * mm, 0 * mm, 5.75 * mm)
+    self.tension = mech.Slide(self.slider, along="+x", range=(-6 * mm, 6 * mm), at=0 * mm, carried=[self.idler])
+    self.belt = mech.Belt([(self.pulley, "ccw"), (self.idler, "ccw")], ends=(self.carriage.a, self.carriage.b),
+                          tensioner=self.tension)
+
+    yield screw_fits(M3, 25 * mm, through=self.mount.pull, into=self.slider.nut)
+    yield reach(self.mount.pull)
+
+## A servo pen lift
+A servo lifts the pen and gravity lowers it (Evil Mad Scientist: a pen and holder at most 45g, no rubber bands): the
+horn is a `mech.Swing` about the servo's shaft, the sleeve a `mech.Follower` riding on it (`carried=` the pen); the
+follower rises against gravity and falls back to its stop. At the swing's low end the sleeve rests on its stop (the
+pen on the paper), clear of the horn, so the servo holds nothing there (`lifts` warns servo-preload otherwise).
+`turns` over the swing solves the sleeve at each step and reports its travel; `lifts` sets half the stall against the
+pen's weight on the horn's arm. The horn's sizes are assumed (measure yours: `ServoHorn(spec=...)`); its hub seats on
+the spline (`joint(self.servo.shaft, self.horn.hub)`), so the servo rides the swing (`rides=[self.servo]`). The tabs'
+height spreads 15.9 to 17mm across makers: slot the tab holes of whatever holds the servo.
+
+    class PenSleeve(Part):
+        """The pen's sleeve: a Ø16 tube on x 41, y 8 (a Ø10 pen in its bore), a collar out over the horn's arm, 0.9mm
+        above it when it lies level: the follower. Printed on its top (the collar's top flush with the tube's)."""
+
+        process = "fdm"
+        print_direction = (0, 0, -1)
+
+        def build(self):
+            self.tube = Cylinder(8 * mm, 30 * mm).at(41 * mm, 8 * mm, -23 * mm)
+            self.collar = Box(8 * mm, 6 * mm, 4 * mm).at(32 * mm, 8 * mm, 3 * mm)
+            self.bore = Holes(hole.bore(10 * mm, fit="slide")).through(self.tube.top)
+
+
+    class PenLift(Assembly):
+        """A servo pen lift: an SG90 lying along +x, its single horn on the spline (the arm along +y, level at 0deg), the
+        sleeve's collar over the arm. The horn lifts the sleeve and the pen; gravity lowers them."""
+
+        def build(self):
+            self.servo = Servo("SG90").at(0 * mm, 0 * mm, 0 * mm, axis="+x")
+            self.horn = ServoHorn("SG90", "single")
+            joint(self.servo.shaft, self.horn.hub)
+            self.sleeve = PenSleeve()
+            self.pen = Pen()
+
+        def checks(self):
+            swing = mech.Swing(self.horn, about=self.servo.shaft, range=(0 * deg, 30 * deg), rides=[self.servo])
+            pen = mech.Follower(self.sleeve, along="+z", rides_on=swing, carried=[self.pen])
+            yield mech.turns(self, [swing, pen])
+            yield mech.lifts(self.servo, pen)
+            yield reach(self.servo.tab_holes)
+
+## A rod along an axis
+`.at(x, y, z, axis="+y")` lays a part's own +z along the axis: a rod, a motor or a servo lying down. The part's +x
+goes to the first of +x, +y, +z not parallel to the axis (`aicad help frames` has the table); `turn=` turns it about
+the axis.
+
+    self.rod = Rod(8 * mm, length=100 * mm).at(0 * mm, 0 * mm, 20 * mm, axis="+y")
+    self.motor = Nema(17).at(60 * mm, 0 * mm, 30 * mm, axis="+y")
+    self.servo = Servo("SG90").at(-60 * mm, 0 * mm, 30 * mm, axis="+y", turn=90 * deg)

@@ -85,7 +85,9 @@ def api_text() -> str:
     for name in sorted(aicad.__all__, key=str.lower):
         module = aicad._LAZY.get(name, f"aicad.{name}")
         groups.setdefault(_AREAS.get(module, "subpackages (aicad.<name>)"), []).append(name)
-    lines = ["aicad's names by area: from aicad import <name>; each subpackage by its own import", ""]
+    lines = ["aicad's names by area: from aicad import <name>; each subpackage by its own import",
+             "Your project's own modules: a part file imports another by its path from the project root (on the path, "
+             "not parts/): from parts.pcb import Pcb", ""]
     lines += [f"{area}: {', '.join(names)}" for area, names in groups.items()]
     lines.append("")
     for sub in _SUBPACKAGES:
@@ -115,6 +117,7 @@ _EFFECTIVE = {
                      " NEMA 17-40's 280g; a NEMA 23-55's ~575g from it is an estimate)",
     "rolling_bearing": "  (an effective density, not a material's: fitted so an LM8UU's and a 608's solid rings weigh"
                        " about their typical 14g and 12g: 14.9g and 11.3g)",
+    "gt2_belt": "  (an effective density, not a material's: a GT2 belt's 11.0 g/m over its 6 x 1.38mm bounding section)",
 }
 
 

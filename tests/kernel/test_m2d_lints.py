@@ -439,7 +439,11 @@ def test_each_registered_lint_matches_its_implementation():
     # every lint can be allowed; the other allowable codes are not lints
     assert set(LINTS) <= set(ALLOWABLE)
     assert set(ALLOWABLE) - set(LINTS) == {"fragile-reference", "uncacheable-part", "draft-reduces",
-                                           "printed-thread-small"}  # G2a Task 4: an M5 thread's warning
+                                           "printed-thread-small",  # G2a Task 4: an M5 thread's warning
+                                           # G2b Task 7: warnings from belt_ok's checks, not lints
+                                           "belt-mesh", "belt-idler", "belt-face", "belt-tensioner", "belt-align",
+                                           # G2b Task 8: warnings from drives, lifts and sag, not lints
+                                           "inertia-ratio", "servo-preload", "rod-sag"}
 
 
 # --- fix round 1 (M2d Task 3 review) ---------------------------------------------------------------

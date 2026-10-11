@@ -30,15 +30,32 @@ from aicad.kits.mech.spec import GearError
 from aicad.kits.mech.worm import WormPair
 
 
-def pair_relation(pair, source=None) -> tuple[str, float, float, Quantity]:
+def _belt_class():
+    from aicad.kits.mech.belt import Belt  # belt imports nothing of this module; imported late, as parts are
+
+    return Belt
+
+
+def pair_relation(pair, source=None, a=None) -> tuple[str, float, float, Quantity]:
     """How b follows a in `pair`: `(kind, factor, period deg of a, module)`: "turn" b's turn per degree of a's
     (an external pair −z_a/z_b, a ring +z_a/z_b, a worm's wheel −h·z1/z2); "travel" a rack's mm per radian of
     a's turn (its pitch radius); "lift" a lead screw's nut, mm along the screw's own axis per radian (D1:
-    −h·lead/2π). The period is one tooth of a (a rack's pitch too), a worm's whole lead, a lead screw's turn. The
-    module is a gear pair's, a worm's axial one (a lead screw's None: it has no teeth to slack)."""
+    −h·lead/2π); "belt" a belt link's slide, mm along its direction per radian of the pulley `a` (its pitch
+    radius; G2b; with no `a`, the belt's first loaded pulley; along the slide's +: the real direction depends on the
+    layout, which only the kernel reads, so `turns` measures it at build). The period is one tooth of a (a rack's
+    pitch too, a belt pulley's groove), a worm's whole lead, a lead screw's turn. The module is a gear pair's, a worm's axial one
+    (a lead screw's and a belt's None: no gear teeth to slack)."""
     if isinstance(pair, LeadScrewPair):
         h = 1.0 if pair.hand == "right" else -1.0
         return "lift", -h * pair.lead.value / (2 * math.pi), 360.0, None
+    if isinstance(pair, _belt_class()):  # G2b: the slide moves the driving pulley's pitch radius per radian
+        pulley = a if a is not None else next((w.part for w in pair.wraps if w.spec.loaded), None)
+        if pulley is None:
+            from aicad.kits.mech.belt import BeltError
+
+            raise BeltError(f"{short_name(pair)} has no Pulley among its wraps, so nothing drives it: a belt link's a "
+                            f"is the Pulley that drives the belt, (self.belt, self.pulley, slide)", source=source)
+        return "belt", pulley.spec.pd.value / 2, 360.0 / pulley.spec.teeth, None
     if isinstance(pair, WormPair):
         h = 1.0 if pair.hand == "right" else -1.0
         return "turn", -h * pair.starts / pair.wheel_teeth, 360.0, pair.module
@@ -48,8 +65,8 @@ def pair_relation(pair, source=None) -> tuple[str, float, float, Quantity]:
             return "travel", pair.travel_per_turn.value / (2 * math.pi), period, pair.a.module
         sign = 1.0 if pair.internal else -1.0
         return "turn", sign * pair.a.teeth / pair.b.teeth, period, pair.a.module
-    raise GearError(f"turns mesh takes a mech.Mesh (a gear or rack pair), a mech.WormPair or a mech.LeadScrewPair, "
-                    f"got {value_text(pair)}", source=source)
+    raise GearError(f"turns mesh takes a mech.Mesh (a gear or rack pair), a mech.WormPair, a mech.LeadScrewPair or "
+                    f"a mech.Belt, got {value_text(pair)}", source=source)
 
 
 def _spec(member):
@@ -69,6 +86,11 @@ def order_fault(pair, a, b) -> str | None:
     if isinstance(pair, WormPair):
         if isinstance(a, WormWheel) or isinstance(b, Worm):
             return "a worm pair's worm is a and its wheel b: the worm first"
+        return None
+    if isinstance(pair, _belt_class()):  # G2b: the pulley that drives the belt is a
+        if not any(w.spec.kind == "pulley" and w.part is a for w in pair.wraps):
+            return (f"a belt link's a is one of its Pulleys, the one that drives it "
+                    f"({short_name(a) if isinstance(a, Part) else value_text(a)} is not)")
         return None
     if isinstance(pair, LeadScrewPair):
         from aicad.parts.screws import FlangeNut, LeadScrew
@@ -91,7 +113,26 @@ def order_fault(pair, a, b) -> str | None:
 def _pair_name(pair) -> str:
     if isinstance(pair, LeadScrewPair):
         return "lead"
+    if isinstance(pair, _belt_class()):
+        return "belt"
     return "drive" if isinstance(pair, WormPair) else "rack" if pair.rack else "mesh"
+
+
+class _Poses(dict):
+    """`Train.poses`' result: each member's Pose; a belt link's slide (G2b) is not posed, and asking for it is
+    `bad-gear`, naming why."""
+
+    unplaced: set = frozenset()
+    source = None
+
+    def __missing__(self, member):
+        if member in self.unplaced:
+            raise GearError(f"Train.poses: {short_name(member)} is a belt link's slide, where you place it, not a pose "
+                            f"of its pulley: read its motion (train.motion, train.input_for) and place the carriage "
+                            f"yourself (its Slide's at=)", source=self.source)
+        raise GearError(f"Train.poses: {short_name(member) if isinstance(member, Part) else value_text(member)} is "
+                        f"not a member of the train: its members are its links' a and b and the same_shaft parts",
+                        source=self.source)
 
 
 @dataclass(frozen=True, eq=False)
@@ -123,7 +164,16 @@ class Train:
     its nut lifted along the screw's axis (`kind` `"lift"`); its b may be a `mech.Slide` (its part the member, moved
     along the slide's direction; its carried parts carried by it, its rides the train's). `carried` items may name
     a part pattern (each instance carried); `rides=[self.rods]` are parts the moving ones touch by design, never
-    swept against them. `turns(self, train, over=60*mm)` sweeps a lead-screw train over the nut's stroke."""
+    swept against them. `turns(self, train, over=60*mm)` sweeps a lead-screw train over the nut's stroke.
+
+    A belt (G2b): `(self.belt, self.pulley, mech.Slide(self.carriage, ...))` is a belt link, its a the `Pulley` that
+    drives the belt, its b always a `Slide`: the slide's part moves the pulley's pitch radius per radian along the
+    slide's direction (`kind` `"belt"`; a 20T GT2 pulley: 40mm a turn). Its direction is resolved at build: which
+    way a + turn moves the carriage depends on the wraps' senses and the clamps' runs, which only the evaluated
+    layout shows, so `motion`, `per_turn` and `input_for` give a belt member's motion along the slide's + (its size,
+    not its sign), and `turns` measures the sign, names it in its message and labels its steps by it. `turns`
+    re-solves the belt's band at every step of the stroke; `poses` places every member but a belt link's slide
+    (place the carriage yourself, by its Slide's `at`)."""
 
     def __init__(self, links, same_shaft=(), carried=(), rides=()):
         source = caller_source()
@@ -136,20 +186,39 @@ class Train:
                 raise GearError(f"a Train link is (pair, a, b) or (pair, a, b, at), got {value_text(item)}",
                                 source=source)
             pair, a, b, *rest = item
+            belt = isinstance(pair, _belt_class())
             if isinstance(b, Slide):
-                if not isinstance(pair, LeadScrewPair):
-                    raise GearError(f"a Train link's b is a Slide only for a lead screw: (mech.LeadScrewPair(...), "
-                                    f"self.screw, slide), got {value_text(item)}", source=source)
+                if not isinstance(pair, LeadScrewPair) and not belt:
+                    raise GearError(f"a Train link's b is a Slide only for a lead screw or a belt: "
+                                    f"(mech.LeadScrewPair(...), self.screw, slide), (self.belt, self.pulley, slide), "
+                                    f"got {value_text(item)}", source=source)
                 slid.append(b)
                 b = b.part
-            if (not isinstance(pair, (Mesh, WormPair, LeadScrewPair)) or not isinstance(a, Part)
+            elif belt:
+                raise GearError(f"a belt link drives a Slide: (self.belt, self.pulley, mech.Slide(self.carriage, "
+                                f"...)), got {value_text(item)}", source=source)
+            if belt and pair.closed:
+                raise GearError(f"a belt link drives its slide by the belt's clamps, and a closed belt has none: give "
+                                f"{short_name(pair)} ends=(self.carriage.clamp_a, self.carriage.clamp_b), or drive the "
+                                f"slide another way", source=source)
+            if belt and not {id(p) for p in pair.end_owners} & {id(p) for p in slid[-1].moving}:
+                owners = ", ".join(short_name(p) for p in pair.end_owners)
+                raise GearError(f"a belt link's slide moves the part that holds the belt's clamps ({owners}), or "
+                                f"carries it: mech.Slide(self.{short_name(pair.end_owners[0])}, ...), got a slide of "
+                                f"{short_name(slid[-1].part)}", source=source)
+            if (not isinstance(pair, (Mesh, WormPair, LeadScrewPair, _belt_class())) or not isinstance(a, Part)
                     or not isinstance(b, Part)):
-                raise GearError(f"a Train link is (a Mesh, WormPair or LeadScrewPair, a child part, a child part), "
-                                f"got {value_text(item)}", source=source)
+                raise GearError(f"a Train link is (a Mesh, WormPair, LeadScrewPair or Belt, a child part, a child "
+                                f"part), got {value_text(item)}", source=source)
             if a is b:
                 raise GearError(f"a Train link's a and b are both {short_name(a)}: give the two members that mesh",
                                 source=source)
             fault = order_fault(pair, a, b)
+            if fault and belt:  # a belt link's members are not a swapped pair: name its pulleys
+                pulleys = [w.part for w in pair.wraps if w.spec.kind == "pulley"]
+                raise GearError(f"a Train link is (belt, pulley, slide): {fault}: (self.{short_name(pair)}, "
+                                f"{' or '.join(f'self.{short_name(p)}' for p in pulleys) or 'a Pulley it wraps'}, "
+                                f"slide)", source=source)
             if fault:
                 raise GearError(f"a Train link is (pair, a, b): {fault}, ({_pair_name(pair)}, self.{short_name(b)}, "
                                 f"self.{short_name(a)}{', at' if rest else ''})", source=source)
@@ -167,7 +236,7 @@ class Train:
             x, y, *n = item
             shafts.append((x, y, require(n[0], "length", "Train same_shaft n", source) if n else 0 * mm))
         self.links, self.shafts, self.input = tuple(made), tuple(shafts), made[0].a
-        relations = [pair_relation(link.pair, source) for link in made]
+        relations = [pair_relation(link.pair, source, link.a) for link in made]
         self._relations = tuple(relations)
         self._factors: dict = {self.input: ("turn", 1.0)}  # member -> (kind, motion per degree / radian of input)
         for _ in range(len(made) + len(shafts)):
@@ -175,9 +244,9 @@ class Train:
                 if link.a in self._factors:
                     kind, f = self._factors[link.a]
                     if kind != "turn":
-                        what = "a rack" if kind == "travel" else "a lead screw's nut"
+                        what = {"travel": "a rack", "lift": "a lead screw's nut"}.get(kind, "a belt's carriage")
                         raise GearError(f"Train: {short_name(link.a)} is {what}, and {what} drives nothing: start a "
-                                        f"link from a gear, a worm or a lead screw", source=source)
+                                        f"link from a gear, a worm, a lead screw or a belt's pulley", source=source)
                     self._reach(link.b, (rel, f * factor), source)
             for x, y, _ in shafts:
                 if x in self._factors:
@@ -240,15 +309,21 @@ class Train:
 
     def kind(self, member) -> str:
         """`"travel"` for a rack (its motion in mm along its own x), `"lift"` for a lead screw's nut (mm along its
-        screw's own z, or its `Slide`'s direction), else `"turn"` (deg about its own z)."""
+        screw's own z, or its `Slide`'s direction), `"belt"` for a belt link's slide (mm along its `Slide`'s
+        direction, G2b), else `"turn"` (deg about its own z)."""
         return self._factor(member, caller_source())[0]
 
     def driver(self, member):
-        """The screw of a lift member's link (its frame is the nut's lift axis), else None."""
+        """The screw of a lift member's link (its frame is the nut's lift axis), else None (a belt's pulley is
+        swept, not ridden)."""
         for link in self.links:
             if link.b is member and isinstance(link.pair, LeadScrewPair):
                 return link.a
         return None
+
+    def belt_pulleys(self) -> tuple:
+        """The pulleys that drive a belt link (G2b): solids of revolution, so a stroke leaves their turn out."""
+        return tuple(link.a for link in self.links if isinstance(link.pair, _belt_class()))
 
     def along(self, member) -> tuple | None:
         """A lift member's direction (a unit vector in the assembly's axes) when its link's b is a `Slide`, else
@@ -274,7 +349,7 @@ class Train:
         kind, f = self._factor(member, source)
         base_kind, base = self._factor(of if of is not None else self.input, source)
         if base_kind != "turn":
-            what = "a rack" if base_kind == "travel" else "a lead screw's nut"
+            what = {"travel": "a rack", "lift": "a lead screw's nut"}.get(base_kind, "a belt's carriage")
             raise GearError(f"per_turn of: {short_name(of)} is {what}, which travels: give a member that turns",
                             source=source)
         if kind != "turn":
@@ -288,7 +363,8 @@ class Train:
 
     def motion(self, member, input_angle) -> Quantity:
         """How far `member` moves, its turn (deg) or travel (mm), as the input turns `input_angle`: a change, not
-        a position (`poses` gives those)."""
+        a position (`poses` gives those). A belt link's slide (G2b): along the slide's + whatever the layout (its
+        direction is resolved at build: `turns`' message names it)."""
         source = caller_source()
         a = require(input_angle, "angle", "Train.motion input_angle", source).value
         kind, f = self._factor(member, source)
@@ -297,7 +373,8 @@ class Train:
     def input_for(self, member, change) -> Quantity:
         """The input turn that moves `member` by `change` (a turn, or a rack's travel), from wherever it is: a
         change, as `over=` takes (`turns(self, train, over=train.input_for(self.rack, 150*mm))`). For a position,
-        `input_at`."""
+        `input_at`. A belt link's slide (G2b): the turn's size, its sign along the slide's + (resolved at build;
+        `turns(..., over=change)` takes the carriage's change itself and measures the turn)."""
         source = caller_source()
         kind, f = self._factor(member, source)
         value = require(change, "angle" if kind == "turn" else "length", "Train.input_for change", source).value
@@ -309,6 +386,10 @@ class Train:
         position 0: the pairs' phases place the members (the probe's rack starts 30.16mm along)."""
         source = caller_source()
         kind, f = self._factor(member, source)
+        if kind == "belt":
+            raise GearError(f"Train.input_at: {short_name(member)} is a belt link's slide, placed where its Slide's "
+                            f"at= puts it, not by its pulley's turn: train.input_for({short_name(member)}, change) gives "
+                            f"the turn for a change (its direction resolved at build)", source=source)
         value = require(position, "angle" if kind == "turn" else "length", "Train.input_at position", source).value
         start = self._position(self.poses(0 * deg)[member], kind, self.along(member))
         return (((value - start) / f) if kind == "turn" else math.degrees((value - start) / f)) * deg
@@ -335,7 +416,8 @@ class Train:
         The layout assumes the input at the assembly's origin, its axis along z (a worm: on its pair's
         `worm_frame()`); a lead screw runs along the assembly's z, so its nut's lift is along z (a `Slide` b's
         along its own direction). A worm reached through a shaft has no Pose here (its axis lies across its partner's):
-        `bad-gear`, make the worm the input."""
+        `bad-gear`, make the worm the input. A belt link's slide (G2b) is not posed: its Slide's at= places it, and
+        asking the result for it is `bad-gear`, naming that."""
         source = caller_source()
         a0 = require(input_angle, "angle", "Train.poses input_angle", source)
         for link in self.links:
@@ -343,9 +425,13 @@ class Train:
                 raise GearError(f"Train.poses: the worm {short_name(link.a)} is driven through a shaft, and a worm's "
                                 f"place is its pair's worm_frame(), across its partner's axis, not a Pose: make the "
                                 f"worm the train's input (its first link's a)", source=source)
-        out = {self.input: Pose(0 * mm, 0 * mm, 0 * mm, a0)}
+        out = _Poses({self.input: Pose(0 * mm, 0 * mm, 0 * mm, a0)})
+        out.unplaced = {link.b for link in self.links if isinstance(link.pair, _belt_class())}
+        out.source = source
         for _ in range(len(self.links) + len(self.shafts)):
             for link, (_, factor, _, _) in zip(self.links, self._relations):
+                if isinstance(link.pair, _belt_class()):
+                    continue  # a belt link's slide is placed by its Slide, not posed (G2b)
                 if link.a in out and link.b not in out:
                     pa = out[link.a]
                     if isinstance(link.pair, WormPair):  # pose_wheel's turn at the worm's 0, then followed whole

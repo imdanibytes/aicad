@@ -59,7 +59,8 @@ The resource `aicad://reference/features` is the text of `aicad help
 features`, `aicad://reference/frames` that of `aicad help frames`
 (`aicad.reference`, pure) and `aicad://reference/lints` that of `aicad
 help lints` (`aicad.lints`, M2d), `aicad://reference/gears` that of
-`aicad help gears` (`aicad.kits.mech.gears_text`, G1), `aicad://reference/holes` that of
+`aicad help gears` (`aicad.kits.mech.gears_text`, G1), `aicad://reference/belts` that of `aicad help belts`
+(`aicad.kits.mech.belts_text`, G2b), `aicad://reference/holes` that of
 `aicad help holes` (`aicad.hole.holes_text`, M6a), `aicad://reference/layout` that of
 `aicad help layout` (`aicad.layout_help.layout_text`, L1) and `aicad://reference/threads` that of
 `aicad help threads` (`aicad.thread.threads_text`, G2a); `aicad://reference/addressing`,
@@ -115,7 +116,7 @@ from aicad.skills import SkillError, UnknownSkillError, example_text, resource_t
 from aicad.skills import index_text as skills_index_text
 from aicad.prompts import design_prompt, review_structure_prompt
 from aicad.hole import holes_text
-from aicad.kits.mech import gears_text
+from aicad.kits.mech import belts_text, gears_text
 from aicad.layout_help import layout_text
 from aicad.lints import lints_text
 from aicad.reference import features_text, frames_text
@@ -152,6 +153,8 @@ For a part made to a standard (VESA, NEMA, ...), aicad://cards lists the spec ca
 its sourced values, roles, rules and conventions; follow it with self.follows(spec, ...) so the build checks it.
 For gears (a gearbox, spur, helical or ring gears, a worm or a rack), aicad://reference/gears is the kit: start at
 mech.Planetary.options, mech.WormPair or mech.Mesh.
+For a belt drive (GT2 pulleys, an open belt clamped at a carriage, a tensioner, a plotter's axis),
+aicad://reference/belts: mech.Belt, belt_ok, hole.belt_clamp, drives, sag and lifts.
 For a screw, insert, shaft or panel-part hole, aicad://reference/holes is the vocabulary: hole.clearance(M3) and
 the rest.
 For heights, offsets and measures, aicad://reference/layout: Stack, xyz, measuring a feature, gap() to a datum.
@@ -727,6 +730,7 @@ THREADS_URI = "aicad://reference/threads"  # aicad help threads (G2a)
 ADDRESSING_URI = "aicad://reference/addressing"  # aicad help addressing (D1)
 API_URI = "aicad://reference/api"  # aicad help api (D1)
 MATERIALS_URI = "aicad://reference/materials"  # aicad help materials (D1)
+BELTS_URI = "aicad://reference/belts"  # aicad help belts (G2b)
 GUIDES_URI = "aicad://guides"  # `aicad guide`: the index (deprecated)
 GUIDE_TEMPLATE = "aicad://guides/{name}"  # `aicad guide NAME` (deprecated)
 SKILLS_URI = "aicad://skills"  # `aicad skill`: the index
@@ -867,6 +871,9 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
                     description="aicad's exported names by area (aicad help api)")(api_text)
     server.resource(MATERIALS_URI, name="materials", mime_type="text/plain",
                     description="the built-in materials and their densities (aicad help materials)")(materials_text)
+    server.resource(BELTS_URI, name="belts", mime_type="text/plain",
+                    description="GT2 belt drives: mech.Belt, belt_ok and its sources, hole.belt_clamp, tensioners, "
+                                "drives, sag and lifts (the text of aicad help belts)")(belts_text)
     server.resource(SKILLS_URI, name="skills", mime_type="text/plain",
                     description="the skills: each one's name, what it matches and when to use it (the text of "
                                 "aicad skill)")(_skills_index)

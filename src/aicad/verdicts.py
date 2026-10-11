@@ -9,7 +9,9 @@ on a gearbox that is about 10s before every render, export or measure.
 An entry is JSON (never a pickle). A value that cannot be stored exactly
 (a check's `measured` that is not plain data, a `Quantity` or a `Bound`)
 leaves the build's verdicts unstored: they are computed every time, as
-before. A diagnostic's `flags` (what `allow(code, on=x)` matches: recorded
+before. A card's `Sourced` value (a drive's torque, a check's input) is
+stored as its plain quantity, which it equals and prints as (G2b: before,
+it left every drive's verdicts unstored). A diagnostic's `flags` (what `allow(code, on=x)` matches: recorded
 ports and tags, compared by identity) is stored as which of the tree's
 scoped allows covered it (`_build._scoped_allows`, in tree order), the same
 on every build under one key; it loads as `Covered`.
@@ -29,11 +31,12 @@ import json
 from contextvars import ContextVar
 from pathlib import Path
 
-from aicad.checks import CheckResult
+from aicad.checks import CheckResult, Input
 from aicad.core.units import Bound, Quantity
 from aicad.diagnostics import Diagnostic
 
-FORMAT = 3  # 2: the project files the checks read; 3: a check's marks and local location (L1)
+FORMAT = 4  # 2: the project files the checks read; 3: a check's marks and local location (L1); 4: a check's warns
+# and inputs (G2b)
 
 # The project files read while a build lints and checks (`_build` sets a
 # list; `project.read_project_file` appends): `[root, path, sha256]` of each
@@ -57,7 +60,7 @@ def _value(v):
         return v
     if kind in (tuple, list):
         return {"t" if kind is tuple else "l": [_value(x) for x in v]}
-    if kind is Quantity:
+    if isinstance(v, Quantity):  # a card's `Sourced` too: it equals, and prints as, its plain quantity
         return {"q": [_value(v.value), v.dim]}
     if kind is Bound:
         return {"b": [v.op, _value(v.value)]}
@@ -80,7 +83,7 @@ def _back(v):
 _DIAGNOSTIC = ("level", "code", "path", "message", "source", "measured", "expected", "location",
                "suppressed_reason", "cause", "detail")
 _CHECK = ("name", "path", "status", "message", "measured", "expected", "source", "code", "location", "marks",
-          "local_location")
+          "local_location", "warns")
 
 
 def dump(diagnostics: list[Diagnostic], checks: list[CheckResult], linted: bool,
@@ -96,7 +99,8 @@ def dump(diagnostics: list[Diagnostic], checks: list[CheckResult], linted: bool,
             "reads": [list(r) for r in dict.fromkeys(tuple(r) for r in reads)],
             "diagnostics": [{**{f: _value(getattr(d, f)) for f in _DIAGNOSTIC}, "covered": c}
                             for d, c in zip(diagnostics, covered, strict=True)],
-            "checks": [{**{f: _value(getattr(c, f)) for f in _CHECK}, "ports": [str(p) for p in c.ports]}
+            "checks": [{**{f: _value(getattr(c, f)) for f in _CHECK}, "ports": [str(p) for p in c.ports],
+                        "inputs": [[i.name, _value(i.value), i.provenance, i.source] for i in c.inputs]}
                        for c in checks],
         }, separators=(",", ":")).encode("utf-8")
     except _Unstorable:
@@ -128,7 +132,8 @@ def load(data: bytes) -> tuple[list[Diagnostic], list[CheckResult], bool, list] 
             return None
         diagnostics = [Diagnostic(**{f: _back(d[f]) for f in _DIAGNOSTIC}, flags=Covered(d["covered"]))
                        for d in entry["diagnostics"]]
-        checks = [CheckResult(**{f: _back(c[f]) for f in _CHECK}, ports=tuple(c["ports"]))
+        checks = [CheckResult(**{f: _back(c[f]) for f in _CHECK}, ports=tuple(c["ports"]),
+                              inputs=tuple(Input(n, _back(v), p, s) for n, v, p, s in c["inputs"]))
                   for c in entry["checks"]]
         return diagnostics, checks, bool(entry["linted"]), entry["reads"]
     except Exception:  # builtin-ok: an entry that does not read is a miss

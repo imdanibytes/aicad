@@ -1,19 +1,27 @@
 """Unit-carrying quantities. Lengths are stored in millimetres, angles in
-degrees, areas in mm², volumes in mm³ and masses in grams (the last three
-are measured, never parameters); a material density is in g/cm³ (the
+degrees, areas in mm², volumes in mm³ and masses in grams; a material density is in g/cm³ (the
 profile's `density`, which `measure`'s `mass()` uses). Bare numbers are
 never silently treated as lengths: `40` is an error where a length is
 expected, `40*mm` is not. A stress is in MPa (N/mm²) and a force in newtons
 (M2e Task 9: a spec card's design values, `timber`'s bending stress and
-`wood_screws`' withdrawal load), never parameters either.
+`wood_screws`' withdrawal load).
 
 Lengths multiply into areas (`mm2`) and volumes (`mm3`), divide back, and take whole powers up to a volume;
 `sqrt` and `hypot` give lengths (L1).
+
+G2b (spec §3): a dimension is an exponent vector over length, mass and time (base units mm, g and s), with angle
+kept apart: `g` and `kg`, `s`, `N` (kg·m/s²), `N*m` (a torque), `mm/s` and `mm/s**2`, `rpm`. Each named dimension
+keeps its value in its own unit (a force in N, a torque in N·m, a density in g/cm³), so `str()`, `to_plain()` and
+every message read as before; arithmetic goes through the base units (N = 1e6 g·mm/s²) and a result whose exponents
+have a name takes it: `0.4*N*m / (6.37*mm)` is 62.8N, `1.2*kg * 2000*mm/s**2` is 2.4N. A product with no name is
+kept as a compound (`g·mm⁴/s²`), except a pure length, whose powers stay 1 to 3 (L1's refusal), and an angle, which
+divides by a time (`rpm`) and otherwise multiplies and divides by plain numbers only, as before.
 
 Arithmetic errors are aicad errors or Python's own: dividing by zero (a
 number or a zero Quantity) raises `UnitError` with code `bad-arithmetic`;
 an operand that is not a number or Quantity makes the operator return
 `NotImplemented`, so Python raises its own `TypeError` in the caller's frame."""
+import re
 from dataclasses import dataclass
 from numbers import Real
 
@@ -28,42 +36,102 @@ class UnitError(AicadError, TypeError):
     code = "unit-mismatch"
 
 
-_SYMBOL = {"length": "mm", "angle": "deg", "area": "mm²", "volume": "mm³", "mass": "g", "density": "g/cm³",
-           "stress": "MPa", "force": "N"}
-# the unit in structured output (`to_plain()`): ASCII, so a client can match it
-_UNIT = {"length": "mm", "angle": "deg", "area": "mm2", "volume": "mm3", "mass": "g", "density": "g/cm3",
-         "stress": "MPa", "force": "N"}
-
-# L1 (spec §1): a dimension is a power of length: a length 1, an area 2, a volume 3. `*` adds powers, `/` subtracts
-# them, `** n` multiplies them; power 0 is a plain number (as length / length always was). Other dimensions (an
-# angle, a mass, a density, a stress, a force) multiply and divide by plain numbers only.
-_POWER = {"length": 1, "area": 2, "volume": 3}
-_OF_POWER = {power: dim for dim, power in _POWER.items()}
+# name -> (exponents (length, mass, time, angle), scale: one of this unit in base units mm, g, s, deg; symbol; the
+# ASCII unit of `to_plain()`)
+_DIMS = {
+    "length": ((1, 0, 0, 0), 1.0, "mm", "mm"),
+    "area": ((2, 0, 0, 0), 1.0, "mm²", "mm2"),
+    "volume": ((3, 0, 0, 0), 1.0, "mm³", "mm3"),
+    "angle": ((0, 0, 0, 1), 1.0, "deg", "deg"),
+    "mass": ((0, 1, 0, 0), 1.0, "g", "g"),
+    "density": ((-3, 1, 0, 0), 1e-3, "g/cm³", "g/cm3"),       # g/cm³ = 1e-3 g/mm³
+    "stress": ((-1, 1, -2, 0), 1e6, "MPa", "MPa"),           # N/mm²
+    "force": ((1, 1, -2, 0), 1e6, "N", "N"),                 # 1 N = 1e6 g·mm/s²
+    "time": ((0, 0, 1, 0), 1.0, "s", "s"),
+    "speed": ((1, 0, -1, 0), 1.0, "mm/s", "mm/s"),
+    "acceleration": ((1, 0, -2, 0), 1.0, "mm/s²", "mm/s2"),
+    "torque": ((2, 1, -2, 0), 1e9, "N·m", "N*m"),            # 1 N·m = 1e9 g·mm²/s²
+    "inertia": ((2, 1, 0, 0), 100.0, "g·cm²", "g*cm2"),      # a rotor's, as datasheets give it
+    "stiffness": ((0, 1, -2, 0), 1e6, "N/mm", "N/mm"),
+    "linear density": ((-1, 1, 0, 0), 1e-3, "g/m", "g/m"),  # a belt's mass per metre
+    "frequency": ((0, 0, -1, 0), 1.0, "Hz", "Hz"),
+    "angular speed": ((0, 0, -1, 1), 6.0, "rpm", "rpm"),     # 1 rpm = 360deg / 60s = 6 deg/s
+}
+_NAMED = {exps: name for name, (exps, *_) in _DIMS.items()}
+# each named dimension's symbol and ASCII unit (kept for `kernel.cards` and `replies`, which read them)
+_SYMBOL = {name: d[2] for name, d in _DIMS.items()}
+_UNIT = {name: d[3] for name, d in _DIMS.items()}
+_COMPOUND = re.compile(r"L(-?\d+) M(-?\d+) T(-?\d+) A(-?\d+)")
+_BASE = (("g", 1), ("mm", 0), ("s", 2), ("deg", 3))  # a compound's units, in this order
 _SUPERSCRIPT = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
 _HAS = ("aicad has lengths (mm), areas (mm2) and volumes (mm3); keep the power at 3 or less, or divide first "
         "(a plain number divided by a length is not a length)")
 
 
-def _of_power(value: float, power: int, computed: str) -> "Quantity | float":
-    """`value` as the quantity of length power `power`: a plain number at 0, else `unit-mismatch` naming what was
-    `computed` (`3mm² * 4mm² is a length⁴`) when aicad has no unit for it."""
-    if power == 0:
-        return value
-    dim = _OF_POWER.get(power)
-    if dim is None:
-        raise UnitError(f"{computed} is a length{str(power).translate(_SUPERSCRIPT)}; {_HAS}")
-    return Quantity(value, dim)
+def _exps(dim: str) -> tuple[int, int, int, int]:
+    """A dimension's exponents (length, mass, time, angle): a named one's, or a compound's from its name."""
+    named = _DIMS.get(dim)
+    if named is not None:
+        return named[0]
+    m_ = _COMPOUND.fullmatch(dim)
+    if m_ is None:
+        raise UnitError(f"unknown dimension '{dim}'")
+    return tuple(int(x) for x in m_.groups())
+
+
+def _scale(dim: str) -> float:
+    named = _DIMS.get(dim)
+    return 1.0 if named is None else named[1]
+
+
+def _symbol(dim: str, ascii_: bool = False) -> str:
+    """A dimension's unit: a named one's (`N·m`), else its base units (`g·mm⁴/s²`; ASCII `g*mm4/s2`)."""
+    named = _DIMS.get(dim)
+    if named is not None:
+        return named[3] if ascii_ else named[2]
+    exps = _exps(dim)
+    power = (lambda n: str(n)) if ascii_ else (lambda n: str(n).translate(_SUPERSCRIPT))
+    dot = "*" if ascii_ else "·"
+    top = [u + (power(exps[i]) if exps[i] != 1 else "") for u, i in _BASE if exps[i] > 0]
+    bottom = [u + (power(-exps[i]) if exps[i] != -1 else "") for u, i in _BASE if exps[i] < 0]
+    under = dot.join(bottom)
+    return (dot.join(top) or "1") + (f"/({under})" if len(bottom) > 1 else f"/{under}" if bottom else "")
+
+
+def _of_exps(base_value: float, exps: tuple, computed: str) -> "Quantity | float":
+    """`base_value` (base units) as the quantity of dimension `exps`: a plain number when dimensionless; a pure length
+    only as a length, an area or a volume (else `unit-mismatch` naming what was `computed`: `3mm² * 4mm² is a
+    length⁴`); a named dimension in its own unit; any other a compound."""
+    if exps == (0, 0, 0, 0):
+        return base_value
+    if exps[1:] == (0, 0, 0) and exps[0] not in (1, 2, 3):
+        raise UnitError(f"{computed} is a length{str(exps[0]).translate(_SUPERSCRIPT)}; {_HAS}")
+    name = _NAMED.get(exps)
+    if name is not None:
+        return Quantity(base_value / _DIMS[name][1], name)
+    return Quantity(base_value, "L{} M{} T{} A{}".format(*exps))
+
+
+def _angled(a: tuple, b: tuple, exps: tuple) -> bool:
+    """Whether two dimensions may not combine into `exps` (angle kept apart): an angle never meets a length or a mass,
+    and with a time it makes an angle (`rpm * s`), an angular speed (`deg / s`, `deg * Hz`) or a time (`deg / rpm`),
+    never an angle squared or an angle·time. Otherwise it multiplies and divides by plain numbers only."""
+    if a[3] == 0 and b[3] == 0:
+        return False
+    if any(x[i] != 0 for x in (a, b) for i in (0, 1)):
+        return True
+    return exps[3] not in (0, 1) or (exps[3] == 1 and exps[2] > 0)
 
 
 @dataclass(frozen=True)
 class Quantity:
-    """`str()` reads `3mm`, `1000mm³`, `12.5g`; `to_plain()` gives the
+    """`str()` reads `3mm`, `1000mm³`, `12.5g`, `2.4N`, `0.4N·m`; `to_plain()` gives the
     structured form `{"value": 3.0, "unit": "mm"}` (units `mm`, `deg`,
-    `mm2`, `mm3`, `g`, `g/cm3` for a density, `MPa` for a stress and `N` for a
-    force)."""
+    `mm2`, `mm3`, `g`, `g/cm3` for a density, `MPa` for a stress, `N` for a
+    force, `N*m`, `s`, `mm/s`, `mm/s2`, `rpm`, `g*cm2`, `N/mm`, `g/m`, `Hz`, or a compound's base units)."""
 
     value: float
-    dim: str  # "length" | "angle" | "area" | "volume" | "mass" | "density" | "stress" | "force"
+    dim: str  # a name in `_DIMS` ("length", "force", "torque", ...) or a compound "L4 M1 T-2 A0"
 
     def _same(self, other: object, op: str) -> "Quantity":
         if not isinstance(other, Quantity) or other.dim != self.dim:
@@ -93,10 +161,11 @@ class Quantity:
 
     def __mul__(self, k):
         if isinstance(k, Quantity):
-            a, b = _POWER.get(self.dim), _POWER.get(k.dim)
-            if a is None or b is None:
+            a, b = _exps(self.dim), _exps(k.dim)
+            exps = tuple(x + y for x, y in zip(a, b))
+            if _angled(a, b, exps):
                 raise UnitError(f"cannot multiply {self} by {k} (only by plain numbers)")
-            return _of_power(self.value * k.value, a + b, f"{self} * {k}")
+            return _of_exps(self.value * _scale(self.dim) * k.value * _scale(k.dim), exps, f"{self} * {k}")
         if not _number(k):
             return NotImplemented
         return Quantity(self.value * k, self.dim)
@@ -105,34 +174,39 @@ class Quantity:
 
     def __truediv__(self, k):
         if isinstance(k, Quantity):
-            a, b = _POWER.get(self.dim), _POWER.get(k.dim)
-            if a is not None and b is not None and a != b:  # L1: area / length is a length
+            if k.dim == self.dim:  # like over like: a plain number (as length / length always was)
                 if k.value == 0:
                     raise UnitError(f"cannot divide {self} by {k}", code="bad-arithmetic")
-                return _of_power(self.value / k.value, a - b, f"{self} / {k}")
-            divisor = self._same(k, "divide").value
-        elif _number(k):
-            divisor = k
-        else:
+                return self.value / k.value
+            a, b = _exps(self.dim), _exps(k.dim)
+            exps = tuple(x - y for x, y in zip(a, b))
+            if _angled(a, b, exps):
+                self._same(k, "divide")  # today's message: "cannot divide 30deg and 3mm"
+            if k.value == 0:
+                raise UnitError(f"cannot divide {self} by {k}", code="bad-arithmetic")
+            return _of_exps(self.value * _scale(self.dim) / (k.value * _scale(k.dim)), exps, f"{self} / {k}")
+        if not _number(k):
             return NotImplemented
-        if divisor == 0:
+        if k == 0:
             raise UnitError(f"cannot divide {self} by {k}", code="bad-arithmetic")
-        return self.value / divisor if isinstance(k, Quantity) else Quantity(self.value / divisor, self.dim)
+        return Quantity(self.value / k, self.dim)
 
     def __pow__(self, n):
         if not _number(n):
             return NotImplemented
-        power = _POWER.get(self.dim)
-        if power is None:
-            raise UnitError(f"cannot raise {self} to a power (only lengths, areas and volumes)")
+        exps = _exps(self.dim)
+        if exps[3] != 0:
+            raise UnitError(f"cannot raise {self} to a power (an angle takes none; lengths, masses, times and their products do)")
         if n != n or n in (float("inf"), float("-inf")) or n != int(n):
             raise UnitError(f"cannot raise {self} to {n:g}: only whole powers; use sqrt() for a square root")
-        computed, new = f"{self} ** {int(n)}", power * int(n)
-        if new != 0 and new not in _OF_POWER:  # refuse before computing: 0 ** -1 and 2 ** 5000 are not the answer
-            _of_power(0.0, new, computed)
+        computed, new = f"{self} ** {int(n)}", tuple(e * int(n) for e in exps)
+        if new[1:] == (0, 0, 0) and new[0] not in (0, 1, 2, 3):  # refuse before computing: 0 ** -1, 2 ** 5000
+            _of_exps(0.0, new, computed)
         try:
-            return _of_power(float(self.value) ** int(n), new, computed)
-        except (OverflowError, ZeroDivisionError):
+            return _of_exps(float(self.value * _scale(self.dim)) ** int(n), new, computed)
+        except ZeroDivisionError:
+            raise UnitError(f"{computed}: cannot divide by zero", code="bad-arithmetic") from None
+        except OverflowError:
             raise UnitError(f"{computed} is too large to represent", code="bad-arithmetic") from None
 
     def __lt__(self, other):
@@ -148,11 +222,20 @@ class Quantity:
         return self.value >= self._same(other, "compare").value
 
     def __str__(self) -> str:
-        return f"{self.value:g}{_SYMBOL[self.dim]}"
+        unit = _symbol(self.dim)
+        return f"{self.value:g}{unit[1:] if unit.startswith('1/') else unit}"  # `2/s`, not `21/s`
 
     def to_plain(self) -> dict:
-        return {"value": float(self.value), "unit": _UNIT[self.dim]}
+        return {"value": float(self.value), "unit": _symbol(self.dim, ascii_=True)}
 
+    def to(self, unit: "Quantity") -> float:
+        """This quantity as a number of `unit`s (G2b): `(55 * N * mm).to(N * m)` is 0.055; `unit` of the same
+        dimension, else `unit-mismatch`."""
+        if not isinstance(unit, Quantity) or _exps(unit.dim) != _exps(self.dim):
+            raise UnitError(f"cannot express {self} in {value_text(unit)}")
+        if unit.value == 0:
+            raise UnitError(f"cannot express {self} in {unit}", code="bad-arithmetic")
+        return self.value * _scale(self.dim) / (unit.value * _scale(unit.dim))
 
 
 def number_text(value: float) -> str:
@@ -160,6 +243,24 @@ def number_text(value: float) -> str:
     noise and trailing zeros trimmed and -0 read 0: `123.4567`, `0.3` for 0.1 + 0.2. What a message prints for
     the agent to paste back (L1)."""
     return f"{float(value) + 0.0:.15g}"
+
+
+def force_text(q: "Quantity") -> str:
+    """A force as a check's record prints it (G2b): three significant figures, `44.5N`; from 1000N in kN, `16.9kN`."""
+    v = float(f"{float(q.value):.3g}") + 0.0  # rounded first: 999.7N reads 1kN, never 1e+03N
+    return f"{v / 1000:.3g}kN" if abs(v) >= 1000 else f"{v:g}N"
+
+
+def record_text(q: "Quantity") -> str:
+    """A quantity as an engineering check's record prints it (G2b, `aicad.checks.Input`): three significant figures
+    (`0.0121mm`, `9.34N`), never dropping a whole digit (`1164mm`); a force by `force_text`. The JSON keeps every
+    digit."""
+    if q.dim == "force":
+        return force_text(q)
+    v = float(q.value)
+    v = 0.0 if abs(v) < 1e-9 else v  # float noise reads 0
+    shown = Quantity(round(v) if abs(v) >= 1000 else float(f"{v:.3g}") + 0.0, q.dim)
+    return str(shown)
 
 
 def value_text(value: object) -> str:
@@ -208,10 +309,17 @@ def _number(k: object) -> bool:
 
 mm = Quantity(1.0, "length")
 cm = 10 * mm
+m = 1000 * mm  # G2b: for N*m
 inch = 25.4 * mm
 deg = Quantity(1.0, "angle")
 mm3 = Quantity(1.0, "volume")  # M6a: an overlap volume, no_interference(allow=8*mm3)
 mm2 = Quantity(1.0, "area")  # L1: an area, (3*mm) * (4*mm) == 12*mm2
+g = Quantity(1.0, "mass")  # G2b
+kg = 1000 * g
+s = Quantity(1.0, "time")
+N = Quantity(1.0, "force")
+rpm = Quantity(1.0, "angular speed")
+Hz = Quantity(1.0, "frequency")
 
 
 class Length:
@@ -226,11 +334,18 @@ class Angle:
     dim = "angle"
 
 
+_EXAMPLE = {"length": "40*mm", "area": "9*mm2", "volume": "8*mm3", "angle": "30*deg", "mass": "1.2*kg",
+            "time": "0.5*s", "force": "10*N", "torque": "0.4*N*m", "speed": "200*mm/s",
+            "acceleration": "2000*mm/s**2", "angular speed": "300*rpm", "inertia": "54*g*cm**2",
+            "stiffness": "80*N/mm", "linear density": "11*g/m", "frequency": "110*Hz", "density": "1.27*g/cm**3",
+            "stress": "50*N/mm**2"}
+
+
 def require(value: object, dim: str, what: str, source: str | None = None) -> Quantity:
     """Return `value` if it is a Quantity of `dim`, else raise UnitError.
     `source` is the user's `file.py:LINE` the value came from, if known."""
     if not isinstance(value, Quantity) or value.dim != dim:
-        example = {"length": "40*mm", "area": "9*mm2", "volume": "8*mm3"}.get(dim, "30*deg")
+        example = _EXAMPLE.get(dim, "30*deg")
         shown = str(value) if isinstance(value, Quantity) else repr(value)
         article = "an" if dim[0] in "aeiou" else "a"
         raise UnitError(f"{what}: expected {article} {dim} like {example}, got {shown}", source=source)

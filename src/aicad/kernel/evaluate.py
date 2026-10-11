@@ -720,7 +720,7 @@ def placement_frame(
         face = str(placement.ref) if placement.ref is not None else str(owner.owner.origin)  # alone: at_each(xyz)
         u, v = uv_of(placement.point, base, face, owner.path, owner)
         offset = (offset[0] + u, offset[1] + v)
-    return base.placed(offset, placement.lift, placement.turn)
+    return base.placed(offset, placement.lift, placement.turn, placement.axes)
 
 
 def _negated(n) -> tuple:
@@ -736,10 +736,16 @@ def cut_direction(feature: Feature, n, placement: Placement | None) -> str:
     """How an `Extrude(cut=True)` runs (spec §3.4), as `inspect` and its
     `no-effect` say it: `along -z, against its plane's n (+z)`, and for a
     sketch with no `.on()`, that it lies on the part's origin plane (M2d
-    Task 8: friction 23, 88)."""
+    Task 8: friction 23, 88), or the height `.at(x, y, z)` lifted it to."""
     text = f"along {direction_name(_negated(n))}, against its plane's n ({direction_name(tuple(n))})"
-    if _unplaced(placement):
-        text += "; the sketch has no .on(), so its plane is the part's origin (z=0, n +z)"
+    if _unplaced(placement) and getattr(placement, "axes", None) is None:  # G2b: an axis= turns the plane
+        lift = 0.0 if placement is None else round(placement.lift, 6) + 0.0
+        if placement is not None and placement.ref is not None:  # .on(self.origin)
+            text += "; the sketch is on the part's origin, so its plane is " + (
+                "z=0, n +z" if not lift else f"the origin plane raised to z={lift:g}mm (n +z)")
+        else:
+            text += ("; the sketch has no .on(), so its plane is the part's origin (z=0, n +z)" if not lift else
+                     f"; the sketch has no .on(), so its plane is the part's origin plane raised to z={lift:g}mm (n +z)")
     return text
 
 
@@ -763,8 +769,8 @@ def cut_direction_of(built: "Built", feature: Extrude) -> str | None:
     frame cannot be read back (a face the build later removed)."""
     placement = instances(feature.placement)[0][1]
     try:
-        if _unplaced(placement):
-            n = built.frame_of(feature.owner.origin).n
+        if _unplaced(placement):  # G2b: laid along an axis= when given
+            n = built.frame_of(feature.owner.origin).placed(axes=getattr(placement, "axes", None)).n
         else:
             n = built.frame_of(placement.ref).n
     except (AicadError, AttributeError, TypeError, ValueError):
@@ -1423,6 +1429,17 @@ class PortFrame:
         return self.frame.turned(deg)
 
 
+def placed_direction(node: Built, v) -> tuple:
+    """A direction in `node`'s own axes (a slide's) in world axes, `node`'s placement applied (G2b): where gravity
+    (the built root's -z) and placed ports are read."""
+    if node.placement is None:
+        return tuple(v)
+    from OCP.gp import gp_Dir
+
+    d = gp_Dir(*v).Transformed(node.placement)
+    return d.X(), d.Y(), d.Z()
+
+
 def port_frame(built: Built, port: Port) -> PortFrame:
     """The placed frame of `port` in `built`'s tree (spec §3.6): a face
     port's flat face frame (nominal, else centroid; a curved face is
@@ -1820,7 +1837,7 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
                 face = str(placement.ref) if placement.ref is not None else str(part.origin)
                 u, v = uv_of(placement.point, target, face, what.path)
                 offset = (offset[0] + u, offset[1] + v)
-            target = target.placed(offset, placement.lift, placement.turn)
+            target = target.placed(offset, placement.lift, placement.turn, placement.axes)
             built.children[what.name] = built.children[what.name].moved(placement_transform(target))
             record = _placement_record(placement)
             if placement.point is not None:
@@ -1846,7 +1863,24 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
             trsf = joint_transform(anchor, moving.frame, what.offset, turn, what.flip)
             built.children[moving_child.name] = moving_built.moved(trsf)
             built.placed_by[moving_child.name] = _joint_record(what, turn)
+    _belt_steps(part, built)
     return built
+
+
+def _belt_steps(part: Part, built: Built) -> None:
+    """G2b: give each child `mech.Belt` its band, once every other child is placed (`kernel.belts.band_step`); a
+    belt in a Part that is not an Assembly is `bad-belt`."""
+    belts = [c for c in part.children.values() if getattr(type(c), "solved_by_owner", False)]
+    if not belts:
+        return
+    from aicad.kernel.belts import band_step
+    from aicad.kits.mech.belt import BeltError
+
+    for belt in belts:
+        if not isinstance(part, Assembly):
+            raise BeltError(f"{belt.path} belongs in an Assembly's build(), beside the parts it wraps",
+                            source=belt.source)
+        band_step(built, belt)
 
 
 def _cut_step(built: Built, cut: Cut, cache, stats: dict | None) -> None:

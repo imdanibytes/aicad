@@ -198,6 +198,38 @@ def test_88_a_cut_with_no_on_says_its_plane_is_the_origin(tmp_path, monkeypatch,
     assert "the sketch has no .on(), so its plane is the part's origin" in " ".join(out.split())
 
 
+def test_88_a_cut_on_the_origin_does_not_say_it_has_no_on(tmp_path, monkeypatch, capsys):
+    _project(tmp_path, monkeypatch, {"parts/pocket.py": POCKET.format(level="1 * mm", on=".on(self.origin)")})
+    code, out = _run(capsys, "build", "parts/pocket.py")
+    assert code == 1
+    text = " ".join(out.split())
+    assert "no-effect" in text
+    assert "the sketch is on the part's origin, so its plane is z=0, n +z" in text
+    assert "has no .on()" not in text
+
+
+def test_88_a_cut_lifted_by_at_states_its_plane_height_not_the_origin(tmp_path, monkeypatch, capsys):
+    _project(tmp_path, monkeypatch, {"parts/pocket.py": POCKET.format(level="1 * mm",
+                                                                      on=".at(0 * mm, 0 * mm, 15 * mm)")})
+    code, out = _run(capsys, "build", "parts/pocket.py")
+    assert code == 1
+    text = " ".join(out.split())
+    assert "no-effect" in text
+    assert "its plane is the part's origin plane raised to z=15mm (n +z)" in text
+    assert "(z=0, n +z)" not in text
+
+
+def test_88_inspect_states_a_lifted_cut_plane_height(tmp_path, monkeypatch, capsys):
+    _project(tmp_path, monkeypatch, {"parts/pocket.py": POCKET.format(level="1 * mm",
+                                                                      on=".at(0 * mm, 0 * mm, 10 * mm)")})
+    code, out = _run(capsys, "inspect", "parts/pocket.py", "pocket.pocket")
+    assert code == 0, out
+    text = " ".join(out.split())
+    assert "cuts along -z, against its plane's n (+z)" in text
+    assert "its plane is the part's origin plane raised to z=10mm (n +z)" in text
+    assert "(z=0, n +z)" not in text
+
+
 def test_23_the_features_reference_says_a_cut_runs_against_n():
     from aicad.reference import features_text
 

@@ -51,9 +51,9 @@ def _bore(value: object, source: str | None) -> "Quantity | Sketch | None":
     if isinstance(value, Sketch):
         placed = value.placement
         if placed is not None and (placed.ref is not None or placed.poses is not None or placed.targets is not None
-                                   or placed.lift):
+                                   or placed.lift or placed.axes is not None):
             raise GearError("a bore Sketch is cut through the gear's top face: give it unplaced, or .at(x, y) off "
-                            "the gear's axis (+x along its tooth 0), not .on(), .at_each() or a lift",
+                            "the gear's axis (+x along its tooth 0), not .on(), .at_each(), a lift or an axis=",
                             source=source)
         return value
     if isinstance(value, Quantity):

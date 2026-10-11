@@ -24,7 +24,8 @@ from aicad.kernel.evaluate import port_frame
 from aicad.kernel.faces import extent_along, volume_props
 from aicad.kernel.hole_checks import _holder, _world, hole_axes
 from aicad.kernel.measure import _bounding, _faces_text, _local_text, _result, _step_moves, rides_hint
-from aicad.access import BALL_TILT, TILT_STEPS, KeyTool, Piece, _key, envelope, head_top, tool_for, tool_text
+from aicad.kernel.sizing import child_depth
+from aicad.access import BALL_TILT, TILT_STEPS, KeyTool, Piece, _key, envelope, head_top, screw_of, tool_for, tool_text
 
 BLOCK = 1e-3  # mm³: an overlap above this blocks a tool (a boolean's noise is far below)
 LONGEST = 150.0  # mm: a longer key is offered up to this room
@@ -39,6 +40,7 @@ class _Head:
     out: tuple  # its axis outward, a world unit vector
     screw: object
     owner: object  # the Built that holds the hole or port
+    seat: str = ""  # the part a pilot, insert or tapped screw's head sits on (G2b), else ""
 
 
 @dataclass(frozen=True)
@@ -104,14 +106,77 @@ def _heads(node, decl, moves) -> list[_Head]:
             continue
         owner = _holder(node, target, "reach", decl, check="reach")
         t = moves.get(owner.part.name)
-        screw = target.spec.item
-        top = head_top(target.spec, screw)
+        spec = target.spec
+        screw = screw_of(spec)
+        # G2b: a screw driven into a pilot, an insert or a tapped hole has its head on the outer face of the part it
+        # clamps (`_seat`), at the mouth when nothing is; into a nut trap, from the bore's far end, out of the part
+        top = head_top(spec, screw) if spec.purpose == "clearance" else 0.0
         for a in hole_axes(owner, target):
             mouth, into, _ = _world(owner, a)
-            out_axis = tuple(-c for c in into)
-            point = tuple(m + top * o for m, o in zip(mouth, out_axis))
-            out.append(_Head(a.name(target), target.path, _move(point, t), _turn(out_axis, t), screw, owner))
+            if spec.purpose == "nut_trap":
+                if target.depth is not None:
+                    raise EncapsulationError(f"reach {target.path}: a blind nut trap's screw has no far end to be "
+                                             f"driven from: reach the clearance hole it passes through",
+                                             path=node.part.path, source=decl.source)
+                exit_ = child_depth(owner, a, into, spec.bore_d.value / 2 + 0.5)
+                point, out_axis = tuple(m + exit_ * c for m, c in zip(mouth, into)), tuple(into)
+                seat = ""
+            else:
+                out_axis = tuple(-c for c in into)
+                point = tuple(m + top * o for m, o in zip(mouth, out_axis))
+                seat = ""
+                if spec.purpose != "clearance":  # the head sits on what the screw clamps (review Important 1)
+                    lift, seat = _seat(node, owner, screw, _move(mouth, t), _turn(out_axis, t), moves)
+                    point = tuple(m + lift * o for m, o in zip(mouth, out_axis))
+            out.append(_Head(a.name(target), target.path, _move(point, t), _turn(out_axis, t), screw, owner, seat))
     return out
+
+
+SEAT_STACK = 4  # parts a screw is taken to clamp, at most
+
+
+def _seat(node, owner, screw, mouth, out, moves) -> tuple[float, str]:
+    """`(how far along out from the mouth the head sits, the part it sits on)` for a screw driven into `owner`'s
+    pilot, insert or tapped hole (G2b review): out from the mouth, any other child whose material the axis passes with
+    a gap (a clearance hole: the axis point is outside it, a point `d/2 + 0.5`mm to its side inside it) and that
+    touches the last exit is the part clamped, and the head sits on its outer face; stacked parts to `SEAT_STACK`.
+    `mouth` and `out` are at the position (`moves`), each child's ray in its own as-built frame. Nothing clamped:
+    (0.0, "") the head at the mouth."""
+    from aicad.kernel.hole_checks import Rays
+
+    others = [u for u in node.children.values()
+              if u is not owner and u.part.kind != "tool" and u.solids()]
+    rays: dict = {}
+    ref = (1.0, 0.0, 0.0) if abs(out[0]) < 0.9 else (0.0, 1.0, 0.0)
+    u = _unit(_cross(out, ref))
+    v = _cross(out, u)
+    radii = sorted({screw.d.value / 2 + 0.5, screw.head_d.value / 2 + 0.5})
+    lift, seat, used = 0.0, "", set()
+    for _ in range(SEAT_STACK):
+        found = None
+        for unit in others:
+            if id(unit) in used:
+                continue
+            t = moves.get(unit.part.name)
+            back = None if t is None else t.Inverted()
+            if id(unit) not in rays:
+                rays[id(unit)] = Rays(unit.shape)
+            ray = rays[id(unit)]
+            at = tuple(m + (lift + 1e-3) * o for m, o in zip(mouth, out))
+            direction = _turn(out, back)
+            if ray.inside(_move(at, back)):  # the axis runs through its material: no gap, not clamped
+                continue
+            for r in radii:
+                for side in (u, v):
+                    run = ray.run(_move(tuple(p + r * c for p, c in zip(at, side)), back), direction)
+                    if run is not None and run > 1e-3 and (found is None or run > found[1]):
+                        found = (unit, run)
+        if found is None:
+            break
+        used.add(id(found[0]))
+        lift += 1e-3 + found[1]
+        seat = _name(found[0])
+    return lift, seat
 
 
 def _first_hit(point, axis, pieces, bodies) -> _Hit | None:
@@ -236,26 +301,58 @@ def _fix(node, head: _Head, tool, hit: _Hit, bodies, room, name: str) -> str:
                 fixes.append(f"a ball-end key gripped {r:g}mm out, {toward}, clears it "
                              f"(tool={call}room={r:g}*mm))")
             break
+    from aicad.kits.mech.belt import Belt
+
+    if isinstance(hit.unit.part, Belt):  # a belt is not drilled: the screw or the run moves
+        access = f"the screw moved off {name}'s run, or the run off the screw's axis (a pulley or clamp elsewhere)"
     fixes.append(access)
     return "; or ".join(fixes)
 
 
-def _bodies(node, moves) -> list:
+def _bodies(node, moves, bands=None) -> list:
     """`(unit, shape, box, move)` of every direct child with a body but a `Tool`: its shape and box as built, and
-    where `at=` moved it (`move`, or None); `_first_hit` moves the tool back by the inverse."""
+    where `at=` moved it (`move`, or None); `_first_hit` moves the tool back by the inverse. A belt's band that
+    `moves` carries a wrap or a clamp of is the band re-solved there (G2b, `bands`: `kernel.measure._Bands`, its
+    memo by the owners' translations), in the world or moved from one solved before."""
     out = []
     for unit in node.children.values():
         if unit.part.kind == "tool" or not unit.solids():
+            continue
+        if bands is not None and unit.part.name in bands:
+            fresh, t = bands.placed(unit.part.name, moves, ("step", 0))
+            out.append((fresh.built, fresh.shape, _box(fresh.shape), t))
             continue
         t = moves.get(unit.part.name)
         out.append((unit, unit.shape, _box(unit.shape), t))
     return out
 
 
+def _moved_belts(node, moves) -> list:
+    """The belts among `node`'s children whose wraps or clamps' parts `moves` moves (G2b): their bands change."""
+    from aicad.kits.mech.belt import Belt
+
+    return [u.part for u in node.children.values()
+            if isinstance(u.part, Belt) and any(p.name in moves for p in (*u.part.wrap_parts, *u.part.end_owners))]
+
+
 def measure_reach(node, decl, profile):
     """`decl` (a `Reach`) on `node`'s placed children (D1 spec §3)."""
     moves = _step_moves(node, decl, decl.at.moves) if decl.at is not None else {}
-    bodies = _bodies(node, moves)
+    from types import SimpleNamespace
+
+    from aicad.kernel.measure import _Bands, _BandBroken
+
+    belts = _moved_belts(node, moves)
+    bands = None
+    if belts:  # G2b: the band as the clamps and wraps stand at this position, not as built
+        # `_Bands` reads a RigidSweep's `belts`, `steps` (for a step's label) and `between`: a pose is one step with
+        # no motions of its own, so a stand-in with those three serves; `hold=False` says it is a pose, not a stroke
+        pose = SimpleNamespace(belts=belts, steps=[(decl.at.label, ())], between=None)
+        bands = _Bands(node, pose, hold=False)
+    try:
+        bodies = _bodies(node, moves, bands)
+    except _BandBroken as broke:
+        return _result(node, decl, FAIL, f"reach: {broke.message}", code=broke.code)
     heads = _heads(node, decl, moves)
     tilted, blocked = [], []
     for head in heads:
@@ -279,18 +376,25 @@ def measure_reach(node, decl, profile):
         what = (f"{next(iter(texts))}, clear of every part" if len(texts) == 1 else
                 "; ".join(f"{', '.join(groups)}: {text}" for text, groups in texts.items())
                 + "; each clear of every part")
+        seats = {}
+        for h in heads:
+            if h.seat:
+                seats.setdefault(h.seat, None)
+        on = f"; head on {', '.join(seats)}" if seats else ""
         tilts = "".join(f"; {h.label} tilted {t:g}deg toward {_direction_text(s)}" for h, (t, s) in tilted)
         noun = "screw" if len(heads) == 1 else "screws"
-        return _result(node, decl, PASS, f"{len(heads)} {noun} reachable{where}: {what}{tilts}",
+        return _result(node, decl, PASS, f"{len(heads)} {noun} reachable{where}: {what}{on}{tilts}",
                        Quantity(0.0, "volume"), Quantity(0.0, "volume"))
     head, tool, hit = blocked[0]
     name = _name(hit.unit)
     p = hit.piece
     more = f" ({len(blocked) - 1} more blocked)" if len(blocked) > 1 else ""
     hint = ""
-    if decl.at is not None and hit.move is None:  # in the way where it stayed: a part left out of carried= (P2)
+    if decl.at is not None and hit.move is None and (bands is None or hit.unit.part.name not in bands):
+        # in the way where it stayed: a part left out of carried= (P2)
         hint = rides_hint(hit.unit, [u for u in node.children.values() if u.part.name in moves], decl.at.label)
-    message = (f"{head.label}'s {head.screw} is blocked{where} by {name}: {tool_text(tool, head.screw, decl.room)}; "
+    sat = f" (its head on {head.seat})" if head.seat else ""
+    message = (f"{head.label}'s {head.screw}{sat} is blocked{where} by {name}: {tool_text(tool, head.screw, decl.room)}; "
                f"the {p.what} ({p.d:g}mm across, {p.start:g} to {p.start + p.length:g}mm out from the head) overlaps "
                f"{name} by {round(hit.volume, 3):g}mm³ at {_local_text(node, hit.centre)}, bounded by "
                f"{_faces_text(hit.names)}{more}; fix: {_fix(node, head, tool, hit, bodies, decl.room, name)}{hint}")

@@ -36,7 +36,14 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              # a printed metric M5 thread: it prints, M6 and up print reliably (G2a)
              "printed-thread-small",
              # a carriage hung from a lead screw nut's screws (D1)
-             "load-path")
+             "load-path",
+             # G2b: a passing engineering check's warning (CheckResult.warns): Gates' rules for quiet running
+             "belt-mesh", "belt-idler", "belt-face", "belt-tensioner",
+             # G2b round 2: a clamp's span off its slide, its tension change under Gates' minimum
+             "belt-align",
+             # G2b Task 8: a passing engineering check's warning: an inertia ratio near or over Oriental's limit, a
+             # servo holding a preload, a rod's sag over its judged limit
+             "inertia-ratio", "servo-preload", "rod-sag")
 # The allowable codes whose diagnostics carry `flags` (what they flagged), so `allow(code, on=x)` can narrow
 # them to one feature, instance, face or port (M2d Task 3). The rest flag nothing narrower than their part
 # (`exceeds-build-volume` measures the whole body): `on=` is refused for them, and they are allowed whole.
@@ -101,6 +108,9 @@ STOPPING = frozenset({
     "bad-gear",
     # a bought-in part (aicad.parts, D1) of a size or variant its tables lack, naming those they have
     "bad-part",
+    # a belt that cannot be solved (G2b, aicad.kits.mech.Belt): fewer than two wraps, crossing spans, a wrap or a clamp
+    # off its plane, a toothed wrap on its back, ends that are not clamp frames, a closed loop with clamps
+    "bad-belt",
     # a thread refused at its line (G2a, aicad.thread): an unknown designation, a size below the FDM floor, a profile
     # that does not fit its stock
     "bad-thread",
@@ -293,15 +303,22 @@ def _check_detail(check) -> str | None:
     return "; ".join(parts) or None
 
 
+def _inputs_detail(check) -> str | None:
+    """G2b: an engineering check's record under its row: `inputs: T = 44.5N (datasheet: Gates Table 8); ...`."""
+    inputs = getattr(check, "inputs", ())
+    return ("inputs: " + "; ".join(str(i) for i in inputs)) if inputs else None
+
+
 def format_result(result, root: str | os.PathLike | None = None, *, passed: bool = False) -> str:
     """The compact text form of a `BuildResult` (L1 spec §6). The first line counts:
     `ok — 18 checks passed, 1 warning, 1 info` or `FAILED — 1 error, 18 checks passed, 1 failed, 1 warning`:
     zero counts are left out, except checks passed (always shown: `0 checks passed` means no checks ran); errors
     come first, info last; allowed diagnostics are listed but not counted. Then one row per item: errors, failed
     checks (each followed, indented four spaces, by `measured X; required Y` where its message does not already say
-    them), passing checks with `passed` only (`--checks`, MCP `checks="all"`), warnings, then info. Columns are
-    separated by two spaces and left-aligned; sources are shown relative to `root` when under it (by default the
-    result's own `root`, else the working directory). Newlines in a cell read ` ⏎ `; identical diagnostics share
+    them, and an engineering check's inputs, G2b), passing checks with `passed` only (`--checks`, MCP
+    `checks="all"`; an engineering check's inputs under its row), warnings, then info. Columns are separated by two
+    spaces and left-aligned; sources are shown relative to `root` when under it (by default the result's own `root`,
+    else the working directory). Newlines in a cell read ` ⏎ `; identical diagnostics share
     one row with a ` (×N)` suffix. A diagnostic's `detail` (debug builds) follows its row, indented four spaces."""
     if root is None:
         root = getattr(result, "root", None)
@@ -324,10 +341,11 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
 
     # (row, detail) pairs: the detail is printed under its row, unaligned
     rows = [(diag_row(d, n), d.detail) for d, n in merged.values() if d.level == ERROR]
-    rows += [((display_source(c.source, root), c.path, "FAIL", c.name, _check_message(c)), _check_detail(c))
-             for c in failed]
+    rows += [((display_source(c.source, root), c.path, "FAIL", c.name, _check_message(c)),
+              "; ".join(x for x in (_check_detail(c), _inputs_detail(c)) if x) or None) for c in failed]
     if passed:
-        rows += [((display_source(c.source, root), c.path, "pass", c.name, c.message), None) for c in passing]
+        rows += [((display_source(c.source, root), c.path, "pass", c.name, c.message), _inputs_detail(c))
+                 for c in passing]
     rows += [(diag_row(d, n), d.detail) for d, n in merged.values() if d.level != ERROR]
     rows = [(tuple(_one_line(cell) for cell in row), detail) for row, detail in rows]
 

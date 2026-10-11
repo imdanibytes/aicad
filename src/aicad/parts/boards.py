@@ -1,0 +1,80 @@
+"""Feet and controller boards (G2b spec §1): `Foot` (3M Bumpon self-adhesive, Keystone screw-on) and `Board` (an
+Arduino Uno with a CNC shield, the EiBotBoard, BTT SKR Mini E3 V3, MKS DLC32), each with its sourced outline and
+holes. Pure Python."""
+from aicad.catalog import M3
+from aicad.core.datums import Datum
+from aicad.core.features import Box, Cylinder, Holes
+from aicad.core.part import Part
+from aicad.core.units import mm
+from aicad.core.xyz import xyz
+from aicad.hole import clearance
+from aicad.parts.data import _plain
+from aicad.parts.drive_data import ARDUINO_UNO, BoardSpec, FootSpec, board, foot
+
+WELL = 8 * mm  # the clear well round each board hole in the components envelope (assumed: an M3 head and its key)
+
+
+class Foot(Part):
+    """A bumper foot (`Foot("SJ5003")`, `Foot("720")`): origin at the face it mounts by, +z into the part it holds,
+    its body below (−z). A dome or a cylinder is its d x h envelope; a square a d x d x h block; a Keystone screw-on
+    foot a cylinder with its screw's hole and, from its bottom, the counterbore its head sits in. Ports `base` (the
+    mounting face, n +z: `joint(self.plate.foot_a, self.feet[0].base)`) and on a screw foot `screw` (the
+    counterbore's floor, n −z, hardware its screw). A dome is modelled as its full d x h cylinder, an envelope: its
+    volume, and so its mass, reads about three times a real dome's (SJ5027: 1.75g against about 0.6g)."""
+
+    process = "none"
+    material = "rubber"
+    spec: FootSpec = foot("SJ5003")
+
+    def __init__(self, name=None, **params):
+        if name is not None:
+            params["spec"] = foot(name)
+        super().__init__(**params)
+
+    def build(self):
+        s = self.spec
+        d, h = _plain(s.d), _plain(s.h)
+        if s.family == "square":
+            self.body = Box(d, d, h).at(0 * mm, 0 * mm, -h)
+        else:
+            self.body = Cylinder(d / 2, h).at(0 * mm, 0 * mm, -h)
+        self.base_frame = Datum.frame(normal="+z")
+        self.port("base", self.base_frame, hardware=s)
+        if s.family == "screw":
+            self.hole = Holes(_plain(s.hole_d)).through(self.body.top)
+            self.counterbore = Holes(_plain(s.cb_d), _plain(s.cb_depth)).through(self.body.bottom)
+            self.screw_frame = Datum.frame(at=(0 * mm, 0 * mm, -h + _plain(s.cb_depth)), normal="-z")
+            self.port("screw", self.screw_frame, hardware=s.screw)
+
+
+class Board(Part):
+    """A controller board (`Board("arduino_uno")`, `"eibotboard"`, `"skr_mini_e3_v3"`, `"mks_dlc32"`): origin at
+    its underside's centre, the board up to its thickness, its components envelope `parts_h` above it over the whole
+    outline, a Ø8 well round each hole (assumed) so a screw's head and key reach it. Ports `mounting` (the holes,
+    M3 close clearance: `joint(self.tray.standoffs, self.board.mounting, turn=0*deg)`, `screw_fits`, `reach`), `top`
+    (a frame on the board's top, n +z), `bottom` (its underside, `load="up"`: it rests on standoffs). Its material is
+    `pcb_assembly`, an effective density over the solid envelope (a part has one material): the Uno reads Arduino's
+    listed 25g, the others weigh by their volume at that density (the SKR Mini about 43g, the MKS DLC32 48g, the
+    EiBotBoard 13g)."""
+
+    process = "none"
+    material = "pcb_assembly"
+    spec: BoardSpec = ARDUINO_UNO
+
+    def __init__(self, name=None, **params):
+        if name is not None:
+            params["spec"] = board(name)
+        super().__init__(**params)
+
+    def build(self):
+        s = self.spec
+        t = _plain(s.thickness)
+        points = [xyz(x=u, y=v) for u, v in s.pattern()]
+        self.slab = Box(_plain(s.length), _plain(s.width), t)
+        self.parts = Box(_plain(s.length), _plain(s.width), _plain(s.parts_h)).at(0 * mm, 0 * mm, t)
+        self.mounting_holes = Holes(clearance(M3, "close"), at=points).through(self.slab.bottom)
+        self.top_frame = Datum.frame(at=(0 * mm, 0 * mm, t), normal="+z")
+        self.wells = Holes(WELL, _plain(s.parts_h), at=points).through(self.parts.top)
+        self.port("mounting", self.mounting_holes, hardware=M3)
+        self.port("top", self.top_frame)
+        self.port("bottom", self.slab.bottom, load="up")

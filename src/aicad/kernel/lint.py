@@ -231,6 +231,14 @@ def _is_bridge_layer(source, a, b) -> bool:
     return table is not None and is_bridge_layer(table.get(FaceKey(a), ()), table.get(FaceKey(b), ()))
 
 
+def _is_clamp_tooth(source, a, b) -> bool:
+    """Whether faces `a` and `b` bound a belt clamp's ridge (`kernel.holes.is_clamp_tooth`, G2b)."""
+    from aicad.kernel.holes import is_clamp_tooth
+
+    table = getattr(source, "table", None)
+    return table is not None and is_clamp_tooth(table.get(FaceKey(a), ()), table.get(FaceKey(b), ()))
+
+
 def _flags_of(source, *faces) -> frozenset:
     """A body lint's `flags` for `faces` (`_face_sources`' `flags`), or
     none when `source` is not one of its closures."""
@@ -351,11 +359,11 @@ def thin_walls(shape, limit: float):
 
 def _thin_wall(shape, part: Part, name, source, profile: Profile) -> list[Diagnostic]:
     """`thin-wall` warnings: every wall `thin_walls` finds under `min_wall`, but a nut trap's sacrificial bridge
-    (D1)."""
+    (D1) and a belt clamp's ridge (G2b)."""
     diags = []
     for thickness, face_a, face_b, mid in thin_walls(shape, profile.min_wall.value):
-        if _is_bridge_layer(source, face_a, face_b):
-            continue  # D1: a nut trap's sacrificial bridge is one layer on purpose
+        if _is_bridge_layer(source, face_a, face_b) or _is_clamp_tooth(source, face_a, face_b):
+            continue  # D1: a nut trap's sacrificial bridge is one layer on purpose; G2b: a clamp's ridge a tooth's size
         sep = thickness * mm
         diags.append(_diag(
             WARNING, "thin-wall", part,
@@ -2721,6 +2729,18 @@ def _parts(part: Part):
         yield from _parts(child)
 
 
+def _belt_ports(part) -> tuple:
+    """The ports a `mech.Belt` child reads (its `ends`, each wrap's `belt` port or a bearing stack's `centre`s), else
+    ()."""
+    from aicad.kits.mech.belt import Belt
+
+    if not isinstance(part, Belt):
+        return ()
+    wraps = tuple(getattr(p, "belt" if w.spec.kind != "bearing" else "centre", None) for w in part.wraps
+                  for p in w.parts)
+    return tuple(p for p in (*(part.ends or ()), *wraps) if isinstance(p, Port))
+
+
 def _unused_ports(built: Built) -> list[Diagnostic]:
     """A port of a non-root part is used if some joint (or mate) anywhere in
     the tree names it, a child is placed on it (`.on()`), an assembly datum is built
@@ -2735,7 +2755,8 @@ def _unused_ports(built: Built) -> list[Diagnostic]:
     package, or a subclass that only sets its params: `core.part.kit_class`,
     judged by the class that defines `build()`; `mech.SpurGear`'s `bottom`, `top` and
     `axis` are the kit's interface, offered whether or not this design
-    joins by them; G1 Task 7, fix rounds 1 and 2).
+    joins by them; G1 Task 7, fix rounds 1 and 2), nor a port a `mech.Belt`
+    reads (its clamps' `ends`, its wraps' ports; G2b).
     A port that is only forwarded is left to the forwarding port's own
     report, so one unused chain yields one diagnostic. A part placed with
     `.on()` hears that `joint()` would place it by the port."""
@@ -2750,6 +2771,8 @@ def _unused_ports(built: Built) -> list[Diagnostic]:
     # a port a spec card's role is bound to (`self.follows(spec, holes=self.side.screws)`): its rules read it
     mated |= {id(v) for part in parts for record in part.follows_records for v in record.roles.values()
               if isinstance(v, Port)}
+    # a port a mech.Belt reads (G2b Task 6 fix round 1): its clamps' ends and its wraps' belt or centre ports
+    mated |= {id(p) for part in parts for p in _belt_ports(part)}
     forwarded_by: dict[int, list[Port]] = {}
     for part in parts:
         for port in part.ports.values():

@@ -9,6 +9,7 @@ The numbers come from docs/superpowers/research/research_notes/Design know-how f
 bought_in_parts.md (retrieved 2026-10-10), each source's URL below.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+import dataclasses
 import math
 import re
 from dataclasses import dataclass, field, fields
@@ -151,8 +152,13 @@ class _BoughtIn:
 
     @property
     def import_name(self) -> str | None:
-        """The name `from aicad.parts import ...` takes for this very item, or None."""
-        return next((k for k, v in globals().items() if v is self and k.isupper()), None)
+        """The name `from aicad.parts import ...` takes for this very item, or None (looked up in the module that
+        defines its class: `data` or `drive_data`)."""
+        import sys
+
+        module = sys.modules.get(type(self).__module__)
+        found = vars(module) if module is not None else globals()
+        return next((k for k, v in found.items() if v is self and k.isupper()), None)
 
     def extra(self) -> dict:
         """More to show in the catalog than its dimensions (a motor's lengths)."""
@@ -177,7 +183,8 @@ class NemaSpec(_BoughtIn):
     """A NEMA hybrid stepper motor: its face (`flange` square at most, the `pilot` boss `pilot_h` proud, four `screw`s
     on a `bolts` square, `tapped` deep into the motor, or through `flange_hole`s in a `flange_t` flange on NEMA 23),
     its `shaft` (`shaft_length` from the boss face, a D-flat `flat` across over its last `flat_length`), its body
-    `length` (one of `lengths`) and a `connector` keep-out (width, height, proud)."""
+    `length` (one of `lengths`) and a `connector` keep-out (width, height, proud). Its `torque`: holding torque, rotor
+    inertia and the pull-out fractions, NEMA 17 at 34, 40 and 48mm only (G2b)."""
 
     kind: ClassVar[str] = "motor"
     aliases: ClassVar[tuple[str, ...]] = ("motor", "stepper", "stepper motor", "nema", "nema motor")
@@ -199,6 +206,7 @@ class NemaSpec(_BoughtIn):
     connector: tuple
     flange_t: Quantity | None = None
     source: str = field(default="", compare=False)
+    torque: object = None  # a drive_data.MotorTorque, or None
 
     @property
     def name(self) -> str:
@@ -218,7 +226,10 @@ class NemaSpec(_BoughtIn):
         return [(-h, -h), (h, -h), (h, h), (-h, h)]
 
     def extra(self) -> dict:
-        return {"lengths": "/".join(f"{x.value:g}" for x in self.lengths) + "mm", "screw": self.screw.name}
+        out = {"lengths": "/".join(f"{x.value:g}" for x in self.lengths) + "mm", "screw": self.screw.name}
+        if self.torque is not None:
+            out["holding"] = f"{self.torque.holding}"
+        return out
 
 
 FLANGE_14, BOLTS_14, TAPPED_14, PILOT_14, PILOT_H_14, SHAFT_14, SHAFT_L_14, FLAT_L_14, FLAT_14 = _s(
@@ -232,12 +243,33 @@ _LENGTHS = {
 _DEFAULT_LENGTH = {14: 36, 17: 40, 23: 55}
 
 
-def nema(size: int = 17, length: Quantity | None = None) -> NemaSpec:
+def nema(size: int = 17, length: Quantity | None = None, torque: Quantity | None = None,
+         inertia: Quantity | None = None) -> NemaSpec:
     """A NEMA 14, 17 or 23 stepper of body `length` (one of the drawings' families; default 36, 40 and 55mm): at its
-    default length the module's `NEMA14`, `NEMA17` or `NEMA23` itself."""
+    default length the module's `NEMA14`, `NEMA17` or `NEMA23` itself. `torque` (holding, N·m) and `inertia` (rotor,
+    g·cm²) from your motor's datasheet replace the table's (G2b: NEMA 17 at 34, 40 and 48mm has one)."""
     spec = _nema(size, length)
+    if torque is not None or inertia is not None:
+        return dataclasses.replace(spec, torque=_torque(spec, torque, inertia))
     constant = _NEMA.get(size) if isinstance(size, int) else None
     return constant if constant is not None and spec == constant else spec
+
+
+def _torque(spec, torque, inertia):
+    """The motor's torque data (G2b): NEMA 17's table by length, the user's datasheet values replacing it."""
+    from aicad.parts.drive_data import MotorTorque
+
+    table = spec.torque
+    source = caller_source()
+    holding = require(torque, "torque", "Nema torque", source) if torque is not None else (
+        table.holding if table is not None else None)
+    rotor = require(inertia, "inertia", "Nema inertia", source) if inertia is not None else (
+        table.rotor if table is not None else None)
+    if holding is None or rotor is None:
+        _refuse(f"Nema({spec.size}) torque data", f"{spec.length}", "torque data for NEMA 17 at 34, 40 and 48mm",
+                "give both: Nema(23, torque=1.26*N*m, inertia=300*g*cm**2) from your motor's datasheet")
+    return MotorTorque(holding, rotor, *((table.current, table.resistance, table.inductance, table.pullout,
+                                          table.source) if table is not None else (None,) * 5))
 
 
 _NEMA: dict[int, NemaSpec] = {}
@@ -254,17 +286,22 @@ def _nema(size, length) -> NemaSpec:
     chosen = next((x for x in lengths if abs(x.value - want) < 1e-6), None)
     if chosen is None:
         _refuse(f"Nema({n}) length", length, f"the body lengths {_sizes(x.value for x in lengths)}mm",
-                f"Nema(spec=dataclasses.replace(parts.nema({n}), length={want:g}*mm, source=\"your motor's drawing\"))")
+                f"Nema(spec=dataclasses.replace(parts.nema({n}), length={want:g}*mm, torque=None, "
+                f"source=\"your motor's drawing\"))")
+    from aicad.parts.drive_data import motor_torque  # lazy: drive_data imports this module's _BoughtIn
+
+    torque = motor_torque(n, chosen)
     if n == 14:
         return NemaSpec(14, chosen, lengths, FLANGE_14, BOLTS_14, PILOT_14, PILOT_H_14, SHAFT_14, SHAFT_L_14, FLAT_L_14,
-                        FLAT_14, TAPPED_14, None, M3, CONNECTOR)
+                        FLAT_14, TAPPED_14, None, M3, CONNECTOR, torque=torque)
     face = card.face(n)
     if n == 17:
         return NemaSpec(17, chosen, lengths, face.flange, face.bolts, face.pilot, face.pilot_h, face.shaft,
-                        card.SHAFT_L_17, card.FLAT_L_17, card.FLAT_17, face.tapped, None, M3, CONNECTOR)
+                        card.SHAFT_L_17, card.FLAT_L_17, card.FLAT_17, face.tapped, None, M3, CONNECTOR,
+                        torque=torque)
     return NemaSpec(23, chosen, lengths, face.flange, face.bolts, face.pilot, face.pilot_h, face.shaft,
                     card.SHAFT_L_23, card.FLAT_L_23, card.FLAT_23, None, face.flange_hole, M5, CONNECTOR,
-                    sourced(5 * mm, FLANGE_23_TYPICAL))
+                    sourced(5 * mm, FLANGE_23_TYPICAL), torque=torque)
 
 
 @dataclass(frozen=True, repr=False)
@@ -724,17 +761,27 @@ BALL_BEARINGS = {b.name: b for b in [*(_ball(n, False) for n in _NSK), *(_ball(n
 B623, B624, B625, B626, B688, B608, F623, F624, F625, F626, F688, F608 = BALL_BEARINGS.values()
 B688ZZ, F688ZZ = _ball("688", False, True), _ball("688", True, True)
 SHIELDED_BALL_BEARINGS = {"688": B688ZZ, "F688": F688ZZ}  # the shielded 688 is wider than the open one
+NSK_695 = Source("NSK F695ZZ (the flanged twin; the open 695 shares its d, D and B)", "d 5, D 13, B 4, flange 15mm",
+                 "maker", url="https://www.oss.nsk.com/f695zzmc5-apn.html")
+F695_FLANGE = Source("F695's flange thickness", "1.0mm", "typical",
+                     note="assumed: NSK's page read gives the flange's diameter only; F623 to F625 are 1.0mm")
+B695 = BallBearingSpec("695", *_s((5, 13, 4), NSK_695))  # G2b: Voron's idler stack; no sourced shoulders
+F695 = BallBearingSpec("F695", *_s((5, 13, 4), NSK_695), flange_d=sourced(15 * mm, NSK_695),
+                       flange_w=sourced(1.0 * mm, F695_FLANGE))
+MORE_BALL_BEARINGS = {"695": B695, "F695": F695}  # G2b: kept out of BALL_BEARINGS, so D1's order stays
 
 
 def ball_bearing(name: str = "608") -> BallBearingSpec:
-    """A ball bearing by its number: 623, 624, 625, 626, 688, 608, or F (flanged) before it; a 2Z or 2RS suffix
+    """A ball bearing by its number: 623, 624, 625, 626, 688, 608, 695 (G2b: no shoulders), or F (flanged) before it; a 2Z or 2RS suffix
     names the same bearing (use its `_shielded` shoulders), except that a shielded 688 is 5mm wide, not 4: `688ZZ`
     (`B688ZZ`, `F688ZZ`) has that width."""
     key = re.sub(r"(-?2?(ZZ|Z|RS|2RS))$", "", name.strip().upper()) if isinstance(name, str) else None
     if key in SHIELDED_BALL_BEARINGS and name.strip().upper() != key:
         return SHIELDED_BALL_BEARINGS[key]
+    if key in MORE_BALL_BEARINGS:
+        return MORE_BALL_BEARINGS[key]
     if key not in BALL_BEARINGS:
-        _refuse("BallBearing", name, ", ".join(_NSK) + " and their flanged F versions",
+        _refuse("BallBearing", name, ", ".join(_NSK) + " and their flanged F versions, 695 and F695",
                 'Bearing(name="6000", bore=10*mm, od=26*mm, width=8*mm)')
     return BALL_BEARINGS[key]
 
@@ -908,16 +955,19 @@ def screwdriver(tip: str) -> Screwdriver:
 HAND_D, HAND_L = (sourced(20 * mm, HAND_TYPICAL),) * 2
 FINGERS = sourced(20 * mm, HAND_TYPICAL)  # a thumb screw's finger zone: its knob + this across
 
+# _nema imports drive_data here (for each motor's torque); drive_data needs _BoughtIn and _refuse, defined above, and
+# aicad.parts/__init__ imports this module before drive_data: keep both orders (tests/parts/test_drive_data.py)
 NEMA14, NEMA17, NEMA23 = _nema(14, None), _nema(17, None), _nema(23, None)
 _NEMA.update({14: NEMA14, 17: NEMA17, 23: NEMA23})
 
 ITEMS = [NEMA14, NEMA17, NEMA23, *COUPLERS, TR8X2, TR8X8, T8, *RODS, *LINEAR_BEARINGS.values(),
          *SHAFT_SUPPORTS.values(), *BEARING_BLOCKS.values(), *RAILS.values(), *CARRIAGES.values(),
          *BALL_BEARINGS.values(), B688ZZ, F688ZZ,
-         *PILLOW_BLOCKS.values(), *KEYS.values(), PH1, PH2]
+         *PILLOW_BLOCKS.values(), *KEYS.values(), PH1, PH2, B695, F695]
 
 __all__ = [
-    "B608", "B623", "B624", "B625", "B626", "B688", "B688ZZ", "COUPLER_5X5", "COUPLER_5X8", "COUPLER_6_35X8", "F608", "F623",
+    "B608", "B623", "B624", "B625", "B626", "B688", "B688ZZ", "B695", "F695", "COUPLER_5X5", "COUPLER_5X8", "COUPLER_6_35X8",
+    "F608", "F623",
     "F624", "F625", "F626", "F688", "F688ZZ", "FINGERS", "HAND_D", "HAND_L", "ITEMS", "KEYS", "KFL08", "KP08", "LM10LUU",
     "LM10UU", "LM12LUU", "LM12UU", "LM8LUU", "LM8UU", "MGN12", "MGN12C", "MGN12H", "MGN9", "MGN9C", "MGN9H",
     "NEMA14", "NEMA17", "NEMA23", "PH1", "PH2", "ROD10", "ROD12", "ROD8", "SC10UU", "SC12UU", "SC8UU", "SK10",

@@ -24,6 +24,7 @@ Patterns (spec §3.5) place one instance per pose or per target:
   `standoffs[i].top` from its count when recorded) or a list of refs: one
   instance on each, numbered in that order from 0."""
 import dataclasses
+import math
 from dataclasses import dataclass
 from typing import Self
 
@@ -44,7 +45,9 @@ class Placement:
     an `xyz`, which places its instance as `point` does. `point` is an
     `xyz` given as the offset (L1): a point in the owner's own axes,
     resolved to (u, v) on `ref`'s frame at evaluation and added to `offset`
-    (which is then (0, 0), plus any pose's)."""
+    (which is then (0, 0), plus any pose's). `axes` (G2b, `.at(..., axis=)`)
+    turns the placed thing so its own (x, y, z) lie on `axes` before `turn`
+    turns it about its own z; `axis` is the axis as given."""
 
     ref: object
     offset: tuple[float, float] = (0.0, 0.0)
@@ -54,6 +57,8 @@ class Placement:
     poses: tuple[Pose, ...] | None = None
     targets: tuple | None = None
     point: object = None  # L1: an xyz (aicad.core.xyz.PartPoint), resolved on ref's frame at evaluation
+    axis: object = None  # G2b: the axis as given (a name or a direction)
+    axes: tuple | None = None  # G2b: axis_frame(axis): the part's own x, y, z in the ref's frame
 
     @property
     def count(self) -> int | None:
@@ -85,6 +90,43 @@ class Placement:
                 )))
             return out
         return [(None, self)]
+
+
+AXIS_NAMES = {"+x": (1.0, 0.0, 0.0), "-x": (-1.0, 0.0, 0.0), "+y": (0.0, 1.0, 0.0), "-y": (0.0, -1.0, 0.0),
+              "+z": (0.0, 0.0, 1.0), "-z": (0.0, 0.0, -1.0)}
+
+
+def axis_frame(axis, source: str | None = None) -> tuple[tuple, tuple, tuple]:
+    """The part's own x, y and z laid along `axis` (G2b spec §5), in the owner's axes: z the axis (a name `"+x"` ...
+    `"-z"`, or a direction (x, y, z)); x the first of +x, +y, +z not parallel to it, made square to it; y = z × x.
+    So "+z" is no change, "+y" puts the part's +y down (−z), "+x" its +x along +y. The x so chosen jumps near ±x:
+    a direction just off +x takes +x made square to it, which can lie anywhere around the axis (where "+x" itself
+    takes +y), so name an axis rather than computing one that may land near it. A NaN, infinite or (nearly) zero
+    direction is `bad-feature-args`."""
+    if isinstance(axis, str) and axis in AXIS_NAMES:
+        n = AXIS_NAMES[axis]
+    elif (isinstance(axis, (tuple, list)) and len(axis) == 3
+          and all(isinstance(c, (int, float)) and not isinstance(c, bool) for c in axis)):
+        big = max(abs(c) for c in axis)  # scaled first, so a large direction does not overflow when squared
+        if not all(math.isfinite(c) for c in axis) or big < 1e-12:
+            raise ModelError(f"axis direction {value_text(axis)} has no direction: give finite x, y and z, not all "
+                             'near zero, e.g. axis=(0, 1, 1), or name one, axis="+y"', code="bad-feature-args",
+                             source=source)
+        scaled = tuple(c / big for c in axis)
+        length = sum(c * c for c in scaled) ** 0.5
+        n = tuple(c / length for c in scaled)
+    else:
+        raise ModelError(f"axis is '+x', '-x', '+y', '-y', '+z', '-z' or a direction (x, y, z), got "
+                         f"{value_text(axis)}", code="bad-feature-args", source=source)
+    for ref in ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)):
+        d = sum(r * c for r, c in zip(ref, n))
+        if abs(d) < 1 - 1e-9:
+            u = tuple(r - d * c for r, c in zip(ref, n))
+            length = sum(c * c for c in u) ** 0.5
+            u = tuple(c / length for c in u)
+            break
+    v = (n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0])
+    return u, v, n
 
 
 def instances(placement: Placement | None) -> list[tuple[int | None, Placement | None]]:
@@ -200,12 +242,15 @@ class Placeable:
         )
         return self._set_placement(placement)
 
-    def at(self, x, y=None, z=None, turn=None) -> Self:
+    def at(self, x, y=None, z=None, turn=None, *, axis=None) -> Self:
         """`.on(<owner>.origin, offset=(x, y), lift=z, turn=turn)`; or
         `.at(pose)` with one `Pose` (its u, v, n and turn), as `Part.at`
         takes (main spec §3.3, G1). A Pose with anything more, or x without
-        y, is `bad-feature-args`."""
+        y, is `bad-feature-args`. `axis=` (G2b: `"+x"` ... `"-z"` or a
+        direction (x, y, z)) lays its own +z along that axis (`axis_frame`),
+        `turn` then turning it about the axis."""
         source = caller_source()
+        axes = None if axis is None else axis_frame(axis, source)
         if isinstance(x, Pose):
             if (y, z, turn) != (None, None, None):
                 raise ModelError(".at(pose) takes one Pose (its u, v, n and turn), nothing more",
@@ -219,7 +264,7 @@ class Placeable:
         self._not_after_poses("at", source)
         placement = Placement(
             None, (to_mm(x, "at x", source), to_mm(y, "at y", source)), to_mm(z, "at z", source),
-            require(turn, "angle", "turn", source).value, source,
+            require(turn, "angle", "turn", source).value, source, axis=axis, axes=axes,
         )
         return self._set_placement(placement)
 

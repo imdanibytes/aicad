@@ -152,14 +152,15 @@ class Holes(Feature):
     starts in: it stops where it first comes out, so a panel hole in a box's front wall leaves the back wall
     whole), and an explicit `depth` is the whole hole's, seat included. A seated hole adds the role `seat` (a
     counterbore's floor and wall, a countersink's cone); a nut trap (`hole.nut_trap`, D1) `pocket` (its hex's sides
-    and floor) and, slotted, `slot`. On FDM, across an axis within 1deg of horizontal, a plain
+    and floor) and, slotted, `slot`; a belt clamp (`hole.belt_clamp`, G2b) `clamp` (its walls) and `teeth` (its
+    ridges) for `wall`. On FDM, across an axis within 1deg of horizontal, a plain
     round bore is a teardrop, and a D turns its flat toward the print direction, its round part rising in a
     teardrop's sides to the flat; `teardrop=False` keeps them round and a D's flat on +v. A diameter hole is
     unchanged: no allowance, no teardrop (`teardrop=` on one is `bad-hole`). A spec-made hole brings its own checks (`aicad help holes`). `r` is a
     diameter hole's radius (mm) and None for a spec: its size depends on the part's process, so the kernel reads
     it resolved (`kernel.holes.cut_radius`)."""
 
-    ROLES = ("wall", "bottom", "start", "seat", "pocket", "slot")
+    ROLES = ("wall", "bottom", "start", "seat", "pocket", "slot", "clamp", "teeth")
 
     def __init__(self, diameter: "Quantity | HoleSpec", depth: Quantity | None = None,
                  at: list[Offset] | None = None, *, teardrop: bool | None = None):
@@ -187,7 +188,8 @@ class Holes(Feature):
                 self.depth = None if diameter.depth is None else diameter.depth.value
             # the kernel resolves the spec with these (a tapped hole's thread with [fits] thread too, G2a): the
             # part's cache key holds them
-            note_profile_reads(thread=diameter.purpose == "tapped", nut=diameter.purpose == "nut_trap")
+            note_profile_reads(thread=diameter.purpose == "tapped", nut=diameter.purpose == "nut_trap",
+                               clamp=diameter.purpose == "belt_clamp")
         else:
             self.spec = None
             self.r = positive(diameter, "Holes diameter", src) / 2
@@ -249,11 +251,14 @@ class Holes(Feature):
 
     def role_names(self) -> list[str]:
         """`ROLES`: `seat` only for a seated spec hole (M6a), `pocket` for a nut trap and `slot` for a slotted one
-        (D1): a diameter hole's are today's."""
+        (D1), `clamp` (its walls) and `teeth` (its ridges, a toothed one) for a belt clamp, which has no `wall` (G2b):
+        a diameter hole's are today's."""
         spec = self.spec
         has = {s.role for s in spec.segments} if spec is not None else set()
         trap = spec is not None and spec.purpose == "nut_trap"
-        keep = {"seat": "seat" in has, "pocket": trap, "slot": trap and spec.slot is not None}
+        clamp = spec is not None and spec.purpose == "belt_clamp"
+        keep = {"seat": "seat" in has, "pocket": trap, "slot": trap and spec.slot is not None, "wall": not clamp,
+                "clamp": clamp, "teeth": clamp and spec.teeth is not None}
         return [role for role in type(self).ROLES if keep.get(role, True)]
 
     declared_roles = role_names  # what `inspect` and an unknown-role message list: no `seat` where there is none
@@ -805,9 +810,10 @@ class HelicalSweep(Feature, SinglePlacement):
                              f"along the axis), got {value_text(profile)}", code="bad-feature-args", source=src)
         placed = profile.placement
         if placed is not None and (placed.ref is not None or placed.poses is not None or placed.targets is not None
-                                   or placed.lift or placed.turn or placed.point is not None):
+                                   or placed.lift or placed.turn or placed.point is not None
+                                   or placed.axes is not None):
             raise ModelError("a HelicalSweep profile may only move .at(u, v) within its half-plane, no turn, lift, "
-                             ".on() or pattern: place the HelicalSweep itself, HelicalSweep(...).on(face)",
+                             "axis=, .on() or pattern: place the HelicalSweep itself, HelicalSweep(...).on(face)",
                              code="bad-feature-args", source=src)
         self.pitch = positive(pitch, "HelicalSweep pitch", src)
         self.length = positive(length, "HelicalSweep length", src)

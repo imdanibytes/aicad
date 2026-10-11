@@ -16,14 +16,15 @@
                                               values with sources, roles, rules and conventions (M2e)
     aicad test    [DIR] [--checks] [--no-skills]
                                               every parts/*.py main part, a line each
-    aicad help    features|frames|lints|gears|holes|layout|threads|addressing|api|materials
+    aicad help    features|frames|lints|gears|belts|holes|layout|threads|addressing|api|materials
                                               every feature and sketch (arguments, roles, aliases, frames),
                                               how u, v and n are chosen, every lint (what it measures, its
                                               fix), the gear kit (G1, G2a), the hole vocabulary (M6a), layout
                                               without hand arithmetic: Stack, xyz, what measures take (L1), or
                                               modelled threads: specs, Thread, hole.tapped, threads_mate (G2a);
                                               how faces, patterns, points and frames are named, the exported
-                                              names by area, the materials and their densities (D1)
+                                              names by area, the materials and their densities (D1), GT2 belt
+                                              drives: mech.Belt, belt_ok, hole.belt_clamp, drives, sag, lifts (G2b)
     aicad skill   [NAME [FILE] | NAME --example]
                                               the skills' index, a skill's SKILL.md, one of its
                                               resources (resources/decisions.md) or its example
@@ -475,15 +476,15 @@ def cmd_help(args) -> int:
     from aicad.reference import features_text, frames_text
 
     from aicad.hole import holes_text
-    from aicad.kits.mech import gears_text
+    from aicad.kits.mech import belts_text, gears_text
     from aicad.layout_help import layout_text
     from aicad.thread import threads_text
 
     from aicad.help_pages import addressing_text, api_text, materials_text
 
     texts = {"features": features_text, "frames": frames_text, "lints": lints_text, "gears": gears_text,
-             "holes": holes_text, "layout": layout_text, "threads": threads_text, "addressing": addressing_text,
-             "api": api_text, "materials": materials_text}
+             "belts": belts_text, "holes": holes_text, "layout": layout_text, "threads": threads_text,
+             "addressing": addressing_text, "api": api_text, "materials": materials_text}
     print(texts[args.topic]())
     return 0
 
@@ -695,13 +696,14 @@ def parser() -> argparse.ArgumentParser:
     cmd = add("help", cmd_help, "reference text: 'features' lists every feature and sketch with its arguments, roles, "
               "aliases, sketch keys and default-pose frames; 'frames' how u, v and n are chosen; 'lints' every "
               "lint, what it measures and its fix; 'gears' the gear kit: layers, conventions, checks and fixes; "
+              "'belts' GT2 belt drives: mech.Belt, belt_ok, hole.belt_clamp, drives, sag, lifts; "
               "'holes' the hole vocabulary: specs, the process rule, checks and refusals; 'layout' Stack, xyz, what "
               "measures and checks take, and a part's print direction; 'threads' modelled threads: specs, "
               "[fits] thread, Thread, hole.tapped, threads_mate; 'addressing' how faces, patterns, points and frames "
               "are named and when each is refused; 'api' the exported names by area; 'materials' the materials and "
               "their densities", [])
-    cmd.add_argument("topic", choices=("features", "frames", "lints", "gears", "holes", "layout", "threads",
-                                       "addressing", "api", "materials"))
+    cmd.add_argument("topic", choices=("features", "frames", "lints", "gears", "belts", "holes", "layout",
+                                       "threads", "addressing", "api", "materials"))
 
     cmd = add("skill", cmd_skill, "the skills: their index, a skill's SKILL.md, one of its resources, or its "
               "example project", [])

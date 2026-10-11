@@ -39,7 +39,11 @@ def expand(items, what: str, source) -> tuple[Part, ...]:
 class Slide:
     """`mech.Slide(part, along, range, *, at=None, carried=(), rides=())` (D1 spec §4): `part` (a direct child)
     slides along `along` (`"+x"` ... `"-z"` or a direction, in the assembly's axes) over `range` (low, high), built
-    at `at` (default low); `carried` parts move with it (bearings, a nut, a clamped tool); `rides` (rods, a rail,
+    at `at` (default low). `range`, `at` and every position (`to()`, a stroke's labels) are on one scale along the
+    slide that you choose, not offsets from where the part is placed: `at` says where on it the part is built, and
+    position p moves it p - at from there (its placement is never read). A carriage placed at x = 40mm + travel takes
+    `range=(-50*mm, 130*mm), at=40*mm + travel` or, the same motion, `range=(-90*mm, 90*mm), at=travel`. `carried`
+    parts move with it (bearings, a nut, a clamped tool); `rides` (rods, a rail,
     the lead screw: what it touches by design) are never swept against the moving parts. `turns(self, slide)`
     proves the whole range; `slide.to(position)` is the slide elsewhere, for `reach(..., at=)`. Only `part` and
     `carried` move: a part placed on the carriage (a clamped tool) left out of `carried` stays put at every pose, and

@@ -1,0 +1,4 @@
+out/**/*.stl
+out/**/*.step
+out/**/*.3mf
+.aicad/

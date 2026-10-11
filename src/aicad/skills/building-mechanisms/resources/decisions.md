@@ -96,6 +96,15 @@ the floor. Top-loaded from the face away from the bed, it needs nothing; designi
 A flange nut's flange goes under the carriage, its body up through it: the carriage's weight bears on the flange.
 Hung from the flange's screws, it pulls them out of the print (the load-path note).
 
+`holds(*path, loads=..., supports=...)` checks a load path as a frame (aicad help structure): yield it on each belt
+loop (the motor's tower, what joins it to the idler's mount, the mount) and on the heaviest load (a bed on its
+blocks). The loads come from the model: each belt's tension, the weight, each drives check's peak; add a `Load` only
+for what the model cannot know (a pen pressing, a hand). belt_ok's frame rule then says what tension the tensioner
+can reach. A belt pulls its two wraps together with twice its span tension (89N for a 6mm GT2 at Gates' general):
+round a base below the belt that moment folds a printed frame (the G2b probe's split base: 12.1N·m at its seams, its
+wraps closing 103mm with the joints rigid, 164mm pinned, in linear theory far outside its validity); along a path at
+the belt's height it barely moves (0.08 to 0.15mm with the rods bearing on both towers).
+
 ## A belt axis
 An open belt clamped at the carriage is the default for a carriage that runs back and forth (Prusa, Ender, Voron,
 EleksDraw: Gates' "reciprocating carriage drives"): a pulley on the motor, an idler at the far end, the belt's two
@@ -266,3 +275,32 @@ the axis.
     self.rod = Rod(8 * mm, length=100 * mm).at(0 * mm, 0 * mm, 20 * mm, axis="+y")
     self.motor = Nema(17).at(60 * mm, 0 * mm, 30 * mm, axis="+y")
     self.servo = Servo("SG90").at(-60 * mm, 0 * mm, 30 * mm, axis="+y", turn=90 * deg)
+
+## A stiff belt loop
+Carry the belt's pull at the belt's height: the X rods bearing on both towers' faces (their ends butting the motor's
+bridge and the idler's mount, the rods then in compression), or ribs from the motor's plate to the idler's mount
+beside the belt; never only round a base below it. Each tower is held down to what it stands on (screws into
+inserts), and a printed part beside the motor is ABS or ASA (50C there halves PETG's allowable). Check it with
+holds(...) on the loop and belt_ok's frame rule:
+
+    class LoopFrame(Part):
+        """The motor's plate, a deck to the idler's mount and two ribs beside the belt, one ASA piece."""
+
+        process = "fdm"
+        material = "asa"
+
+        def build(self):
+            self.plate = Box(50 * mm, 50 * mm, 5 * mm).at(-75 * mm, 0 * mm, -4.25 * mm)
+            self.deck = Box(101 * mm, 50 * mm, 7 * mm).at(-0.5 * mm, 0 * mm, -4.25 * mm)
+            self.ribs = Box(200 * mm, 6 * mm, 18 * mm).at_each([Pose(2 * mm, y, -4.25 * mm) for y in (-22 * mm, 22 * mm)])
+            self.floor = Box(58 * mm, 50 * mm, 3 * mm).at(78 * mm, 0 * mm, -4.25 * mm)
+
+
+    class StiffLoop(Assembly):
+        def checks(self):
+            travel = mech.Slide(self.carriage, along="+x", range=(-20 * mm, 20 * mm), at=0 * mm)
+            yield from mech.belt_ok(self.belt, slide=travel)
+            yield holds(self.frame, loads=self.belt)
+
+With the probe's towers on a split base, holds names the folding tiles and the seams' couple; with the rods bearing on
+both towers (and the motor's bridge on foot blocks, not 6mm tabs bending across their layers) it passes.

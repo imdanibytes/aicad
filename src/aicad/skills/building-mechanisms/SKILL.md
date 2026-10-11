@@ -21,7 +21,7 @@ the motion over its whole stroke, and that every screw can be reached once the p
 - [ ] stroke: The stroke is proved over its whole range: mech.turns(self, slide), or mech.turns(self, train) with the lead screw driving the Slide (over=stroke when it drives the nut), the carried parts with it: everything that rides on the carriage (bearings, the nut, a clamped tool) is in carried=, since only the Slide's part and carried= move; range= and at= are on one scale you choose, at= where the part is built on it (not offsets from its placement); no parameter-sweep builds.
 - [ ] reach: Every screw passes reach() (at the carriage's position it is driven from: at=slide.to(...)), or the docstring says why the conservative check is wrong there.
 - [ ] nut-traps: A nut is held in hole.nut_trap (screw_fits into it), its print orientation stated: a top-loaded pocket opens away from the bed, a captive one has its slot.
-- [ ] load-path: A load hangs from no screw in tension: a flange nut's flange under the carriage (no load-path note).
+- [ ] load-path: holds(...) passes on each belt loop (its towers and what joins them) and on the heaviest load path, and belt_ok's frame rule passes, with no force typed that the model has (aicad help structure); a load hangs from no screw in tension: a flange nut's flange under the carriage.
 - [ ] belt: An open belt clamped at the carriage (mech.Belt(..., ends=(clamp_a, clamp_b)), hole.belt_clamp()), its wraps from aicad.parts (Pulley, Idler, or a stack of F695s on its back), belt_ok(belt, slide=...) passing; its tensioner a Slide on its idler (tensioner=), locked by a screw (never a free spring on an axis that reverses), its range at least belt_ok's travel (2mm + stretch + installation slack); a closed loop only between shafts, its stock length reached.
 - [ ] drive-sizing: Each motor passes mech.drives(motor, train, accel=, speed=) with no inertia-ratio warning, or the docstring says why (a closed-loop driver); each guide rod passes mech.sag; no mass typed as a constant (mass(part) reads it).
 - [ ] pen-lift: A servo lifts the pen and gravity lowers it: mech.Swing on the horn plus mech.Follower on the sleeve, turns over the swing (the lift's travel in its message), mech.lifts passing with no servo-preload warning.
@@ -36,7 +36,8 @@ the motion over its whole stroke, and that every screw can be reached once the p
 3. Print the parts that hold them: rod seats, bearing pockets with shoulders, nut traps, the motor plate (the
    nema_motor card), each part's print direction chosen so its holes print upright (designing-for-fdm).
 4. Prove it: mech.Slide or a lead-screw mech.Train with turns over the stroke; screw_fits for every screw;
-   reach for every screw at the position it is driven from; no_interference where parts meet at rest.
+   reach for every screw at the position it is driven from; no_interference where parts meet at rest; holds(...)
+   on each belt loop (aicad help structure).
 5. Answer each Check item in the docstring; resources/decisions.md has the recipes, numbers.md the sizes.
 
 ## Decide first
@@ -71,11 +72,14 @@ More in `resources/sounds-like.md`.
 - A belt is flat in one plane: CoreXY and crossed belts are not modelled; its band overlaps its pulleys' teeth by
   design.
 - drives, sag and lifts are statics: belt dynamics and resonance are unchecked (drives says so).
+- holds() is a frame of beams, not FEA: a solid block says "not a beam: needs FEA"; the joints' stiffness is
+  bounded (rigid, pinned), not known (aicad help structure).
 
 ## Resources
 
 - `resources/decisions.md`: the recipes: guide rods, LM8UU retention, lead screws, motor mounts, the stroke, tool
-  reach, the load path; a belt axis, a printed tooth clamp, an idler tensioner, a servo pen lift, a rod along an axis.
+  reach, the load path; a belt axis, a printed tooth clamp, an idler tensioner, a servo pen lift, a rod along an axis;
+  a stiff belt loop.
 - `resources/numbers.md`: the bought-in parts' sizes, each with its source.
 - `resources/sounds-like.md`: a user's words, and what to apply.
 - `example/`: a lead-screw stand (base, top, two rods, LM8UU, Tr8x2, a T8 nut under the carriage).

@@ -14,8 +14,8 @@ support. A part that builds is not yet a part that prints.
 ## Check
 
 - [ ] orientation: The docstring says which face lies on the bed and why (the load along the layers, a flat face down, no support); the part is modelled that way up, or its class's print_direction (else the project's [fdm] print_direction) says how it prints.
-- [ ] layers: A part that bends, hooks, clamps or flexes has the bend in the layers' plane (a hook, a clip or a bracket prints on its side), and the build has no load-across-layers warning; the lint reads a load's direction, not the bending it causes, so the docstring's orientation is the evidence for a bend.
-- [ ] bed-face: The face on the bed is flat and large enough to hold the part down, and no other feature reaches below it (a render along the print direction shows it).
+- [ ] layers: A part that bends, hooks, clamps or flexes has the bend in the layers' plane (a hook, a clip or a bracket prints on its side), and the build has no load-across-layers warning; the lint reads a load's direction, not the bending it causes, so the docstring's orientation is the evidence for a bend; a tab or lug that bends across its layers is the classic printed failure: holds() checks it (about half the strength in them, aicad help structure).
+- [ ] bed-face: The face on the bed is flat and large enough to hold the part down, and no other feature reaches below it (a render along the print direction shows it); a part larger than the bed is cut with fdm.split (half-lap seams, aicad help fdm), not shrunk.
 - [ ] overhangs: No face faces down more than 45deg from vertical (no potential-overhang warning): a ledge gets a 45deg chamfer or cone under it, or the part is turned; no allow() for it.
 - [ ] round-tops: A hole or round underside in a wall that stands upright in the print is round only up to [fdm] max_round_top (5mm, typical) across; a wider one has a teardrop or pointed top, 45deg sides pointing up the print direction (a connector's opening too).
 - [ ] bridges: A flat roof (a bridge) spans about 10mm or less (typical) and is the only overhang allowed, by allow("potential-overhang", on=<its feature>) with its span in the reason, never a whole-part allow; a pointed top or a cone replaces it where the shape allows. Not applicable without a flat roof.
@@ -110,7 +110,7 @@ More in `resources/sounds-like.md`.
 
 ## Resources
 
-- `resources/decisions.md`: orientation, overhangs, holes, bridges, walls and ribs, hollows, snaps, materials, and the fdm settings in aicad.
+- `resources/decisions.md`: orientation, overhangs, holes, bridges, walls and ribs, hollows, snaps, materials, strength across the layers, splitting a part larger than the bed, and the fdm settings in aicad.
 - `resources/numbers.md`: the rules of thumb, with sources.
 - `resources/sounds-like.md`: a user's words about a print, and the rule they point to.
 - `example/`: a phone stand printed on its side, with a teardrop cable hole.

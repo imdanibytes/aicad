@@ -504,8 +504,9 @@ class ScrewFits(Declaration):
 class Reach(Declaration):
     """`reach(...)`'s declaration (D1 spec §3, `aicad.access`): `targets` the holes (a `hole.clearance` Holes of a
     direct child) and ports (a direct child's frame port carrying a screw as its hardware) whose screws are driven;
-    `tool` (None: by each screw); `room` (mm, or None: the tool's own); `at` a `Moved`, or None as placed. Measured
-    on the placed assembly (`kernel.access`)."""
+    `tool` (None: by each screw); `room` (mm, or None: the tool's own); `at` a `Moved`, or None as placed, or an
+    `AnyOf` (E1: each screw reachable in one of its positions at least); `without` the children left out of the
+    tool's way (E1: a cover off; never a target's own holder). Measured on the placed assembly (`kernel.access`)."""
 
     targets: tuple = ()
     tool: object = None

@@ -88,11 +88,6 @@ def bed_axis(x, y):
     return -y, Y_AT + x
 
 
-def tile(x, y) -> str:
-    """The base's tile (fdm.split's piece name) under a point: x index first."""
-    return f"{int(x > CUT_X)}_{int(y > CUT_Y)}"
-
-
 class Base(Part):
     """The base: a 10mm PETG plate under the whole machine, its top at z 0, an M3 heat-set insert under each of every
     tower's foot screws (placed from each axis' layout, lib/axis.py's `Geo.towers`). Larger than the bed, so the
@@ -104,7 +99,7 @@ class Base(Part):
         cx, cy = (BASE_X0 + BASE_X1) / 2, (BASE_Y0 + BASE_Y1) / 2
         self.plate = Box(BASE_X1 - BASE_X0, BASE_Y1 - BASE_Y0, BASE_T).at(cx, cy, -BASE_T)
         self.top = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
-        # every tower's inserts: fdm.split keeps each on the tile it lies on (self.base[i, j].x_mount)
+        # every tower's inserts: fdm.split keeps each on the tile it lies on (self.base.holding("x_mount"))
         for axis, geo, world in (("x", X_GEO, gantry), ("y", Y_GEO, bed_axis)):
             for key, (at, screws) in geo.towers().items():
                 points = [world(at + dx, dy) for dx, dy in screws]
@@ -132,11 +127,6 @@ class Plotter(Assembly):
         self.allow("capacity-unknown", reason="the bed axis' front rod pressed in its left end block (the guide-rods "
                                               "rule) carries under 2N of the bed's weight; aicad has no press-fit data")
 
-    def tile(self, axis, key):
-        """The base's tile under a tower: it stands on one tile, the seams passing between the towers."""
-        geo, world = (X_GEO, gantry) if axis == "x" else (Y_GEO, bed_axis)
-        return getattr(self, f"base_{tile(*world(geo.towers()[key][0], 0 * mm))}")
-
     def checks(self):
         x, y = self.x, self.y
         yield mech.turns(self, [x.travel, y.travel])
@@ -149,10 +139,10 @@ class Plotter(Assembly):
         back = y.travel.to(-74 * mm)  # and to its -y end, clear of the bed axis' right end
         for name, ax, geo in (("x", x, X_GEO), ("y", y, Y_GEO)):
             for key in geo.towers():  # each tower's foot screws into its tile's inserts, driven from above
-                tower = getattr(ax, key)
+                tower, inserts = getattr(ax, key), f"{name}_{key}"
                 length = 50 * mm if key == "bridge" else 45 * mm if (key == "mount" and not geo.tall) else 10 * mm
-                yield screw_fits(M3, length, through=tower.foot_screws, into=getattr(self.tile(name, key),
-                                                                                     f"{name}_{key}"))
+                yield screw_fits(M3, length, through=tower.foot_screws,
+                                 into=getattr(self.base.holding(inserts), inserts))
                 if name == "x" and key.endswith("_end"):  # under the bed's edge: the bed run out, a ball-end key
                     yield reach(tower.foot_screws, at=out, tool=ball_key())
                 elif name == "y" and key.endswith("_end"):  # under the bed: run out the other way
@@ -169,13 +159,14 @@ class Plotter(Assembly):
         yield reach([x.sleeve.grub_a, x.sleeve.grub_b], at=x.travel.to(-50 * mm))
         yield reach(y.deck.screws, at=out)
         yield reach(y.bed.screws, at=out)
-        # each belt loop: its towers and rods, the tiles under them, on their feet (holds' default supports)
-        yield holds(x.post_a, x.post_b, x.bridge, x.rods, x.mount, self.tile("x", "post_a"), self.tile("x", "mount"),
-                    loads=x.belt)
-        yield holds(y.bridge, y.rods, y.mount, self.tile("y", "bridge"), self.tile("y", "mount"), loads=y.belt)
+        # each belt loop: its towers and rods, the tiles under them (each holding its towers' inserts), on their
+        # feet (holds' default supports)
+        tile = self.base.holding
+        yield holds(x.post_a, x.post_b, x.bridge, x.rods, x.mount, tile("x_post_a"), tile("x_mount"), loads=x.belt)
+        yield holds(y.bridge, y.rods, y.mount, tile("y_bridge"), tile("y_mount"), loads=y.belt)
         # the bed's weight: through the carriage's LM8UU on the rods (sliding joints), the end blocks, the tiles
-        yield holds(y.deck, y.carriage, y.rods, y.left_end, y.right_end, self.tile("y", "left_end"),
-                    self.tile("y", "right_end"), loads="weight")
+        yield holds(y.deck, y.carriage, y.rods, y.left_end, y.right_end, tile("y_left_end"), tile("y_right_end"),
+                    loads="weight")
 
 
 __main_part__ = Plotter

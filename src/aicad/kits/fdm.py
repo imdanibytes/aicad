@@ -7,12 +7,12 @@ registers `self.base_0`, `self.base_1`, ... (`self.base[i]`, `self.base.pieces`;
 `self.base_0_0`, ... `self.base[i, j]`); a lap's screws and their nuts (or inserts) are in each piece
 (`seam_screws_<k>`, `seam_nuts_<k>`), checked by `screw_fits` automatically (`seam_checks`). Each piece keeps the
 template's holes that lie on it (given as `xyz(x=..., y=...)`), so the parent names a piece's holes on it:
-`self.base[1, 0].x_mount`. `aicad help fdm` (`fdm_text`) explains print direction, splitting and the across-layer
-rule.
+`self.base[1, 0].x_mount`, the piece `self.base.holding("x_mount")`. `aicad help fdm` (`fdm_text`) explains print
+direction, splitting and the across-layer rule.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from aicad.core.graph import ModelError
 from aicad.core.part import Assembly, Part
@@ -108,9 +108,29 @@ class Seam:
 @dataclass(eq=False)
 class Split(KitJoint):
     """`fdm.split`'s result (a kit call): its pieces (`self.base[i]`, cut on both axes `self.base[i, j]`;
-    `.pieces`, x index first) and `seams`."""
+    `.pieces`, x index first), `seams`, and `holes`, of each piece (by key) the template's holes it keeps
+    (`{name: numbers}`, `_holes_on`): `holding` reads it."""
 
     seams: tuple = ()
+    holes: dict = field(default_factory=dict)
+
+    def holding(self, name: str) -> Part:
+        """The one piece holding the template's `Holes` `name` (`self.base.holding("x_mount")`, the piece to name
+        its holes on and to give holds() with the parts on it); refused when its holes lie on several pieces (a
+        Holes across a seam: each piece keeps its own) or the template has no Holes `name`."""
+        split = self.kit.name if self.kit is not None else "split"
+        found = [key for key, kept in self.holes.items() if kept.get(name)]
+        if len(found) == 1:
+            return self.nodes[found[0]]
+        if found:
+            each = ", ".join(f"self.{split}[{key.replace('_', ', ')}].{name}" for key in found)
+            raise _bad(f"{split}.holding({name!r}): the holes of {name} lie on "
+                       f"{' and '.join(f'{split}_{key}' for key in found)}: name each piece's, {each}",
+                       caller_source())
+        names = sorted({h for kept in self.holes.values() for h in kept})
+        template = type(self.pieces[0]).__bases__[0].__name__
+        raise _bad(f"{split}.holding({name!r}): {template} has no Holes {name!r} (its Holes: "
+                   f"{', '.join(names) or 'none'})", caller_source())
 
     @property
     def pieces(self) -> tuple:
@@ -342,8 +362,9 @@ def split(part, at, *, seam: str = "lap", screws=None, pitch=30 * mm, overlap=No
     part's Boxes and Cylinders (`plate_extent`), else `extent=((x0, y0, z0), (x1, y1, z1))` in its own axes, mm.
     Each piece keeps the part's holes that meet it, its laps included (`_holes_on`): a `Holes` keeps its holes on the
     piece, in their order, and one with none there is not on it (nor its allows and ports), so the parent names a
-    piece's holes `self.base[i, j].x_mount`, and naming them on another piece says which holds them. Its holes are
-    given as `xyz(x=..., y=...)` (where a (u, v) lies only the kernel knows: refused)."""
+    piece's holes `self.base[i, j].x_mount` (`self.base.holding("x_mount")` is the piece), and naming them on another
+    piece says which holds them. Its holes are given as `xyz(x=..., y=...)` (where a (u, v) lies only the kernel
+    knows: refused)."""
     from aicad.catalog import M3_FLAT, Bolt
     from aicad.core.xyz import PartPoint
 
@@ -440,7 +461,7 @@ def split(part, at, *, seam: str = "lap", screws=None, pitch=30 * mm, overlap=No
             pieces[key(i, j)] = _piece(part, key(i, j), (i + j) % 2 == 0, seams, corners, o, big, holes)
     args = {"at": xs or ys, "seam": seam, "pitch": pitch} if not both else \
         {"at": {"x": xs, "y": ys}, "seam": seam, "pitch": pitch}
-    return Split("fdm.split", reason, pieces, source, args, seams=seams)
+    return Split("fdm.split", reason, pieces, source, args, seams=seams, holes=holes)
 
 
 def _key(s: Seam, centres: list, toward: int) -> list:
@@ -666,9 +687,10 @@ def fdm_text() -> str:
         "  overlap on each side (and a dovetail key's 2·d): cuts closer together, or nearer the part's end, are",
         "  refused naming the nearest plane that fits.",
         "  Each piece keeps the part's holes that lie on it (laps included): give them as xyz(x=..., y=...) points",
-        "  (a (u, v) offset is refused), and name a piece's holes on the piece holding them,",
-        "  self.base[1, 0].x_mount; a Holes with no hole on a piece is not on it (its allows and ports go with",
-        "  it), and naming it there says which piece holds it. Keep holes clear of the laps, or both pieces get them.",
+        "  (a (u, v) offset is refused), and name a piece's holes on the piece holding them, self.base[1, 0].x_mount;",
+        "  self.base.holding(\"x_mount\") is that piece (refused when they lie on several). A Holes with no hole on",
+        "  a piece is not on it (its allows and ports go with it), and naming it there says which piece holds it.",
+        "  Keep holes clear of the laps, or both pieces get them.",
         "  seam=\"lap\": a half-lap overlap= long (default 3 x the thickness) with one row of screws along its middle",
         "    (at least two, 2·d in from the ends, about pitch apart) through a countersink (a flat head, M3_FLAT, the",
         "    default) or a counterbore (a socket head: printed upside down, each counterbore's floor is a short",

@@ -186,7 +186,8 @@ odd pieces print upside down so every tongue lies on the bed. Too large both way
 (`at=[xyz(x=0 * mm), xyz(y=0 * mm)]`); a piece is not split again. A plate too thin for a screw to stay inside it
 (under 8.5mm for M3), or cuts too close together or to an end, are refused, naming what fits. Each piece keeps the
 plate's holes that lie on it: give them as `xyz(x=..., y=...)` points, and name them on their piece
-(`self.base[1, 0].x_mount`; naming them on another piece says which holds them). A seam is a weak joint:
+(`self.base[1, 0].x_mount`; `self.base.holding("x_mount")` is the piece; naming them on another piece says which
+holds them). A seam is a weak joint:
 its lever is about half the plate's thickness, so put it where the moment is small (away from a belt loop's towers),
 or bridge it with a rib; holds() names "the couple across this seam" (aicad help fdm).
 

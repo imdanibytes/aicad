@@ -1,10 +1,13 @@
 """fdm.split (E1 Task 9, spec §5, §9.2): a plate larger than the bed cut into pieces that each fit it, joined by a
 half-lap (pins, dovetail keys) whose screws the kit sizes and checks; holds() takes the seam as a joint and names its
 couple; refusals name the fix; aicad help fdm."""
+import re
+
 import pytest
 
 from aicad import (M3, M3_FLAT, M3_HEATSET, M4, M4_FLAT, Assembly, Box, Datum, Extrude, Holes, N, Part, Sketch, build,
                    hole, mm, no_interference, xyz)
+from aicad.core.graph import ModelError
 from aicad.errors import UnknownRoleError
 from aicad.kits import fdm
 from aicad.profile import Profile
@@ -467,6 +470,23 @@ def test_each_piece_keeps_the_holes_on_it():
     assert not hasattr(left, "right")
     with pytest.raises(UnknownRoleError, match=r"right's holes lie on base_1: self\.base\[1\]\.right"):
         left.right
+
+
+def test_holding_names_the_piece_a_holes_lies_on():
+    """`self.base.holding(name)`: the one piece holding the template's Holes `name`; refused, naming each piece's,
+    when its holes lie on several, and naming the template's Holes when it has none of that name."""
+    class Machine(Assembly):
+        def build(self):
+            self.base = fdm.split(Inserts(), at=[xyz(x=0 * mm)])
+
+    machine = Machine()
+    machine.record()
+    assert machine.base.holding("right") is machine.base[1]
+    for name, words in (("inserts", "the holes of inserts lie on base_0 and base_1: name each piece's, "
+                                    "self.base[0].inserts, self.base[1].inserts"),
+                        ("left", "Inserts has no Holes 'left' (its Holes: inserts, right)")):
+        with pytest.raises(ModelError, match=re.escape(words)):
+            machine.base.holding(name)
 
 
 class Offsets(BasePlate):

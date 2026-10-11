@@ -39,9 +39,10 @@ screws, the pull screw, the servo's tab screws and the sleeve's grub screws, the
 travel 0, at=x.to(0 * mm): at 60mm the right end block is in the hand's way; the pulley's grub screws, the pulley
 turned 180deg on its shaft so they face away from the belt's runs); nut-traps (the slider's M3 nut, captive, dropped
 in from the top before the idler goes on); load-path (holds on the belt loop passes: the rods carry the belt's pull
-between the towers at their own height, the board holds the towers down, the loop closes 0.14mm, the worst member at
-x0.13 of its allowable; the mount is a solid block, L/d about 1, its needs-fea allowed; belt_ok's frame rule passes
-with 0.28mm of slack against 24mm of take-up; the carriage rides on its bearings; the motor hangs on its four M3,
+between the towers at their own height, the board holds the towers down at each screw group (their screws rated as
+its support; the plywood under their heads has no strength data, said), the loop closes 0.023mm, the worst member at
+x0.038 of its allowable; the mount is a solid block, L/d about 1, its needs-fea allowed; belt_ok's frame rule passes
+with 0.047mm of slack against 24mm of take-up; the carriage rides on its bearings; the motor hangs on its four M3,
 their heads bearing down on the plate: the print is in compression, the threads in the motor's metal); belt (an
 open GT2 belt in two printed tooth clamps on the carriage's tower, 8 teeth each, no screw: the belt is pressed into
 the slots; belt_ok passes: 10 teeth in mesh, 642mm to cut; its tensioner the idler's slider, a Slide locked by the

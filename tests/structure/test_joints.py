@@ -280,3 +280,25 @@ def test_kind_without_a_load_is_refused():
     with pytest.raises(ModelError) as err:
         screw_fits(M3_FLAT, 8 * mm, through=Lid().screws, into=Base().inserts, kind="short")
     assert err.value.code == "bad-check-args" and "give load= or shear=" in err.value.message
+
+
+# --- E1 final fixes (the final review's m3, m8) ---------------------------------------------------------------------
+
+
+def test_float_noise_neither_governs_nor_prints():
+    # a seam's pull of 1.5e-08N beside its shear: "shank bearing" governs, not "pull and shear", and no pull line
+    seam = _rate(jt.Share(1.49e-08, 400.0))
+    assert seam.governs == "shank bearing"
+    assert not any(x.startswith(("pull-out", "head bearing", "pull and shear")) for x in seam.lines), seam.lines
+    both = _rate(jt.Share(300.0, 400.0))
+    assert both.governs == "pull and shear"
+
+
+def test_the_shank_bearing_line_names_the_weaker_plys_strength():
+    # ASA has no sourced compressive strength: its σ_XY stands in, and the line says so, not "Amza"
+    asa = d.PRINTED["asa"]
+    line = next(x for x in _rate(jt.Share(0.0, 400.0), into=asa, through=asa).lines if "shank bears" in x)
+    bears = line.split("the shank bears")[1]
+    assert "σ_XY for σ_c: none sourced" in bears and "Amza" not in bears
+    line = next(x for x in _rate(jt.Share(0.0, 400.0)).lines if "shank bears" in x)
+    assert "σ_c, Amza 2021" in line.split("the shank bears")[1]

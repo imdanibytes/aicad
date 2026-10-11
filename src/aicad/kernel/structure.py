@@ -48,6 +48,7 @@ class Station:
     kt: float = 1.0
     zone: str = ""
     depth: float = 0.0  # the section's depth in its bending plane (L/d's d)
+    section: object = None  # the Section it was read on
 
 
 @dataclass(eq=False)
@@ -67,6 +68,7 @@ class Reading:
     closing: float = 0.0
     turned: list = field(default_factory=list)
     held_by: list = field(default_factory=list)
+    found: str = ""  # a mechanism: what the model found (its members, joints, bonds, supports) and the fix
     joints: list = field(default_factory=list)  # JointReading per joint
     bonds: list = field(default_factory=list)  # (kind, what, its force) per contact, touch, bare joint()
     depth: dict = field(default_factory=dict)  # by part: the bending depth at its most stressed station (zones too)
@@ -172,7 +174,7 @@ def _supports(node, decl, g, path: list) -> list:
     """The supports a case that does not balance is held by: `decl.supports`, else the feet under the path and the
     parts off it standing on feet, else every part off it that joins it."""
     from aicad.core.part import Port
-    from aicad.kernel.loads import Held, child_of, entry
+    from aicad.kernel.loads import Held, child_of, entry, held_at
     from aicad.kernel.evaluate import port_frame
     from aicad.parts import Foot
     from aicad.structure.holds import LoadError
@@ -209,9 +211,17 @@ def _supports(node, decl, g, path: list) -> list:
             if not joins:
                 raise LoadError(f"Support({name}): {name} joins nothing on the path: a support on nothing",
                                 source=s.source)
-            dofs = (0, 1, 2, 3, 4, 5) if s.kind == "fixed" else (0, 1, 2)
-            out += [Held(p, entry(g.link(p, name)), dofs, (0, 1, 2) if s.kind == "fixed" else dofs,
-                         f"Support({name}, {s.kind!r})") for p in joins]
+            # held where it joins each path part, per screw group (its screw pattern, as a part off the path holds a
+            # part by default: `held_at`): "fixed" rigid with the joints rigid and as a joint's pinned freedom with
+            # them pinned (a row free to turn about its line, one screw every way, a spread pattern rigid);
+            # "pinned" that pinned freedom in both bounds. Its screws are rated from the group's reaction (E1 final
+            # fixes, R-I2: it was one ball point, and its screws unrated)
+            for p in joins:
+                for h in held_at(g, p, name, f"Support({name}, {s.kind!r})"):
+                    if s.kind == "pinned":
+                        h.dofs = h.pinned_dofs
+                    h.rated = bool(h.screws)
+                    out.append(h)
     return out
 
 
@@ -257,6 +267,7 @@ class Path:
     info: dict
     walls_t: float = 0.0
     infill: float = 1.0
+    held: dict = field(default_factory=dict)  # a rated support's part off the path: name -> (material, data or None)
 
 
 def _readings(model, case: Case, bound: str, path: Path, profile, decl) -> Reading:
@@ -286,6 +297,10 @@ def _readings(model, case: Case, bound: str, path: Path, profile, decl) -> Readi
             more = [sp for sp in model.spares if sp[0].holder == part and sp not in extra] if not case.balance else []
             if not more:
                 r.free = _free_motion(model, frame, un.mode, bound)
+                if not r.free.startswith("it turns about the joint"):
+                    held = (None if case.balance and not decl.supports else
+                            [*model.supports, *(sp for sp in model.spares if sp in extra)])
+                    r.found = _found(model, bound, held, part)
                 return r
             extra += more  # a part free under these loads: held where the parts off the path hold it
             frame = model.tied(bound, extra=tuple(extra))
@@ -320,7 +335,7 @@ def _readings(model, case: Case, bound: str, path: Path, profile, decl) -> Readi
                 sigma, depth, kt = _stress(g.section, axes, forces, d.KT_HOLE.value)
                 squeezed[g.s] = (g.w, max(squeezed.get(g.s, (0.0, 0.0))[1], -forces[0]))
                 zone = next((why for h, why in zones if abs(h - g.s) < max(depth, 1e-6)), "")
-                st = Station(name, g.s, sigma, allow, sigma / allow.value.value, forces, kt, zone, depth)
+                st = Station(name, g.s, sigma, allow, sigma / allow.value.value, forces, kt, zone, depth, g.section)
                 if not zone and (worst is None or st.use > worst.use):
                     worst = st
                 if peak is None or st.use > peak.use:
@@ -335,10 +350,12 @@ def _readings(model, case: Case, bound: str, path: Path, profile, decl) -> Readi
         r.sag[name] = _sag(model, m, sol)
     r.turned = _turned(model, frame, sol)
     patches: dict = {}  # a contact's corners' forces summed: what its patch bears
+    bearing: dict = {}  # a contact's ties: force, moment about the origin, on its b from its a
     through: dict = {}  # a joint's ties (its screws, and a rigid lap's grip on its patch): force, moment about the origin
     across: dict = {}  # all that passes from part a to part b (joints, grips, contacts): force, moment about the origin
+    held: dict = {}  # a rated support's screw group: its reaction, on the group's b from its a, about the origin
     for i, tie in enumerate(frame.ties):
-        if not tie.tag or tie.tag[0] not in ("joint", "grip", "contact", "touch", "jointed"):
+        if not tie.tag or tie.tag[0] not in ("joint", "grip", "contact", "touch", "jointed", "support"):
             continue
         tf = sol.tie_forces[i]
         if tie.tag[0] in ("touch", "jointed"):
@@ -349,9 +366,18 @@ def _readings(model, case: Case, bound: str, path: Path, profile, decl) -> Readi
         f, m = rows.T @ tf[:3], rows.T @ tf[3:]
         m = m + np.cross(p, f)
         what = tie.tag[1]
+        if tie.tag[0] == "support":  # on the path part from the ground (the part off the path that holds it)
+            sj = model.held_joints.get(id(what))
+            if sj is not None:
+                way = 1.0 if what.holder == sj.b else -1.0
+                f0, m0 = held.get(id(sj), (sj, np.zeros(3), np.zeros(3)))[1:]
+                held[id(sj)] = (sj, f0 + way * f, m0 + way * m)
+            continue
         if tie.tag[0] == "contact":
             key = id(what)
             patches[key] = (what, patches[key][1] + tf if key in patches else np.array(tf, float))
+            f0, m0 = bearing.get(key, (np.zeros(3), np.zeros(3)))
+            bearing[key] = (f0 + f, m0 + m)
         else:
             f0, m0 = through.get(id(what), (np.zeros(3), np.zeros(3)))
             through[id(what)] = (f0 + f, m0 + m)
@@ -366,18 +392,33 @@ def _readings(model, case: Case, bound: str, path: Path, profile, decl) -> Readi
         across[key] = (f0 + sign * f, m0 + sign * m)
     for j in model.joints:
         if id(j) in through:
-            bears = float(patches[id(j.contact)][1][0]) if j.contact is not None and id(j.contact) in patches else 0.0
-            r.joints.append(_rate_joint(model, j, through[id(j)], across, case, bound, path, profile, bears))
+            total = through[id(j)]
+            if not j.lap and j.contact is not None and id(j.contact) in bearing:
+                # what crosses the whole joint: its screws and its own patch's bearing. The bolt group's shares model
+                # the patch's bearing themselves (prying about its edge); the screws' tie alone is one side of the
+                # solver's split between two redundant ties, its pull the patch's bearing over again (E1 final fixes,
+                # R-I1: the help's tower read 157N a screw at 60N, M·c/Σc² 92N)
+                c = j.contact
+                way = 1.0 if (c.a, c.b) == (j.a, j.b) else -1.0
+                total = (total[0] + way * bearing[id(c)][0], total[1] + way * bearing[id(c)][1])
+            r.joints.append(_rate_joint(model, j, total, across, case, bound, path, profile))
+    for sj, f, m in held.values():
+        r.joints.append(_rate_joint(model, sj, (f, m), across, case, bound, path, profile))
     r.bonds += [("contact", c, tf) for c, tf in patches.values()]
     return r
 
 
-def _rate_joint(model, j, total, across, case: Case, bound: str, path: "Path", profile,
-                bears: float = 0.0) -> JointReading:
-    """A joint's screws rated (spec §4) under what its ties carry, `total` (force and moment about the origin, on b
-    from a: its screws, and a rigid lap's grip on its patch) in its rows; its tab checked when one part runs along the
-    screws and they stand outside its section, on the net pull (the screws' pull less `bears`, what its own patch
-    bears); a lap's couple and the moment its seam carries (`across`: all that passes between its two parts)."""
+def _data(path: "Path", name: str):
+    """A joint's part's data: a path part's, else a support's (off the path: None when it has none)."""
+    return path.info[name][0] if name in path.info else path.held.get(name, ("", None))[1]
+
+
+def _rate_joint(model, j, total, across, case: Case, bound: str, path: "Path", profile) -> JointReading:
+    """A joint's screws rated (spec §4) under `total`, what crosses it (force and moment about the origin, on b from
+    a: its screws' ties, a rigid lap's grip on its patch, and but for a lap its own patch's bearing; a support's screw
+    group its reaction), in its rows; its tab checked when one part runs along the screws and they stand outside its
+    section, each screw's share of the net pull plus the prying of the moment about the tab's root; a lap's couple and
+    the moment its seam carries (`across`: all that passes between its two parts)."""
     from aicad.structure import joints as jt
 
     rows = np.asarray(j.frame, float)
@@ -402,34 +443,62 @@ def _rate_joint(model, j, total, across, case: Case, bound: str, path: "Path", p
     # a lap's moment about its row is a couple across its plies only where the frame frees it (the pinned bound, a
     # row of screws): there the tie carries none; where the tie carries it, it pries (E1 Fix B)
     shares = jt.shares(points, force, moment, j.edge, j.lap and 4 not in j.held(bound))
-    data_a, _, _, _ = path.info[j.a]
-    data_b, along_b, temp_b, _ = path.info[j.b]
+    data_a, data_b = _data(path, j.a), _data(path, j.b)
     screw = j.screws[0]
     boss = jt.boss_share(path.walls_t, path.infill, screw.screw.d.value)
     worst = max((jt.rate(sh, kind=screw.kind, screw=screw.screw, into=data_b, through=data_a, case_kind=case.kind,
                          profile=profile, t_through=j.plies[0], t_into=j.plies[1], slot=screw.slot, boss=boss)
                  for sh in shares), key=lambda r: r.use)
+    if j.support:  # a support off the path with no data: what of the screw it does not rate, said
+        for name, what in ((j.b, "pull-out"), (j.a, "head bearing")):
+            if name not in path.info and _data(path, name) is None:
+                worst.lines.append(f"{name} is {path.held.get(name, ('', None))[0]}, which has no strength data: its "
+                                   f"{what} not rated")
     out = JointReading(j, force, moment, worst)
     if j.lap:
         out.couple = float(np.hypot(force[1], force[2]))
         bend = rows @ np.cross(n, model.members[j.a].axis)  # the plies' bending: about the patch's line square to a's axis
         out.carried = abs(float(seam @ bend)) / max(float(np.linalg.norm(bend)), 1e-12)
     else:
-        # the tab bends on what crosses the joint alone, the screws' pull less its patch's bearing, shared evenly: the
-        # prying a moment adds to the screws (`shares`) is their own rating's, not the tab's (E1 Fix C1: counted in
-        # both, the bridge's tabs read 2-9x the research's 8-29MPa)
-        pull = max(-float(force[0]) - bears, 0.0) / len(points)
-        out.tab = _tab(model, j, points, [pull] * len(points), path, case, profile)
+        # the tab bends on its screws' pull: each screw's share of the net pull plus, where the moment about an axis
+        # along the tab's root lifts the tab's side, the prying of it about the patch's far edge (a tab running along
+        # u turns about v; along v, about u). The moment about the tab's own direction never passes its root (FixAB:
+        # the rigid bridge's 6.07 N·m), and a moment that presses the tab's side down bears on its own tip, which
+        # unloads its root: the research's plain cantilever on the uplift (E1 final fixes, R-I1: on the net pull alone
+        # a tower's tab under a sideways push read 0MPa)
+        out.tab = _tab(model, j, points, (float(force[0]), float(moment[1]), float(moment[2])), path, case, profile)
     return out
 
 
-def _tab(model, j, points, pulls, path, case, profile):
+def _lifting(points, load, side: str, sign: float, edge) -> list:
+    """Each screw's pull on a tab on the `side` ("u" or "v") of `sign` (+1, -1) of the section: the joint's net pull
+    shared evenly, plus the moment about the axis along the tab's root (`load` = (Fn, Mu, Mv), the constraint on b,
+    a's force on it) where it lifts that side, an elastic bolt group turning about the patch's opposite edge (`edge`
+    from the screws' centroid; None: about the centroid): lift·c/Σc², c each screw's distance from that edge on the
+    tab's side (0 behind it). A net push takes its share off (a foot pressed down off its middle lifts no screw while
+    the push stays inside its patch), and no screw pulls less than nothing."""
+    fn, mu, mv = load
+    net = -fn / len(points)
+    axis = 0 if side == "u" else 1
+    lift = sign * mv if side == "u" else -sign * mu  # Mv = -Σ u·f, Mu = Σ v·f: a pull on the +u side is +Mv
+    if lift <= 0:
+        return [max(net, 0.0)] * len(points)
+    pivot = (edge[2 * axis] if sign > 0 else edge[2 * axis + 1]) if edge else 0.0
+    c = [max(sign * (p[axis] - pivot), 0.0) for p in points]
+    total = sum(x * x for x in c)
+    return [max(net + (lift * x / total if total > 1e-9 else 0.0), 0.0) for x in c]
+
+
+def _tab(model, j, points, load, path, case, profile):
     """A screw standing outside the section of the part that runs along the screws (a foot's tab under a leg): the
-    tab bends, 6·T·e/(w·t²), along e, `pulls` each screw's share of the net pull; else None."""
+    tab bends, 6·T·e/(w·t²), along e, T its screws' pull (`_lifting` from `load`, (Fn, Mu, Mv) in the joint's rows);
+    else None."""
     from aicad.structure import joints as jt
 
     n = np.asarray(j.frame[0], float)
     for name, way, t in ((j.a, -1, j.plies[0]), (j.b, +1, j.plies[1])):
+        if name not in model.members:  # a support's part, off the path
+            continue
         m = model.members[name]
         if abs(float(m.axis @ n)) < 0.5 or t <= 0:
             continue
@@ -444,12 +513,15 @@ def _tab(model, j, points, pulls, path, case, profile):
                min(float(x @ v) for x in pts), max(float(x @ v) for x in pts))
         worst = None
         sides: dict = {}
-        for (pu, pv), each in zip(points, pulls):
+        for k, (pu, pv) in enumerate(points):
             eu = max(box[0] - pu, pu - box[1], 0.0)
             ev = max(box[2] - pv, pv - box[3], 0.0)
-            if max(eu, ev) <= 0 or each <= 0:
+            if max(eu, ev) <= 0:
                 continue
             key = ("u", pu > box[1]) if eu >= ev else ("v", pv > box[3])
+            each = _lifting(points, load, key[0], 1.0 if key[1] else -1.0, j.edge)[k]
+            if each < jt.NOISE:  # none, or the solver's float noise
+                continue
             e, width, along_dir = (eu, box[3] - box[2], u) if eu >= ev else (ev, box[1] - box[0], v)
             pull, near, *_ = sides.get(key, (0.0, math.inf, width, along_dir))
             sides[key] = (pull + each, min(near, e), width, along_dir)
@@ -472,7 +544,7 @@ def _metal_allowable(data, kind: str, profile):
     """A metal's allowable: its typical yield / the safety factor."""
     sf = d.safety(kind, profile)
     return d.Allowable(data.yield_ / sf.value, data.yield_, d.Factor(1.0, d.METALS), d.Factor(1.0, d.METALS),
-                       d.Factor(1.0, d.METALS), sf, True)
+                       d.Factor(1.0, d.METALS), sf, True, data.name)
 
 
 def _sag(model, m, sol) -> float:
@@ -528,9 +600,59 @@ def _free_motion(model, frame, mode, bound: str) -> str:
             return what
     part = _free_part(model, mode)
     m = model.members[part]
-    v = max((mode[k][:3] for k in m.nodes.values()), key=np.linalg.norm)
+    keys = list(m.nodes.values())
+    v = max((mode[k][:3] for k in keys), key=np.linalg.norm)
+    w = np.mean([mode[k][3:] for k in keys], axis=0)
+    if float(np.linalg.norm(w)) * m.length > 0.5 * float(np.linalg.norm(v)):  # it turns more than it moves
+        k = max(keys, key=lambda k: float(np.linalg.norm(mode[k][:3])))
+        on = np.asarray(frame.nodes[k], float) + np.cross(w, mode[k][:3]) / float(w @ w)  # a point on its axis
+        axis = "xyz"[int(np.argmax(np.abs(w)))]
+        at = ", ".join(_mm(float(x)) for x in on)
+        return f"{part} is free to turn about {axis} (a line through ({at})): nothing on the path holds it that way"
     axis = "xyz"[int(np.argmax(np.abs(v)))]
     return f"{part} is free to move along {axis}: nothing on the path holds it that way"
+
+
+def _along(axis) -> str:
+    """A member's axis in words: the world axis it runs along, else its direction."""
+    a = np.asarray(axis, float)
+    k = int(np.argmax(np.abs(a)))
+    return "xyz"[k] if abs(a[k]) > 0.999 else "(" + ", ".join(f"{x:.2g}" for x in a) + ")"
+
+
+def _found(model, bound: str, held, part: str) -> str:
+    """A mechanism's diagnosis (the after-probe's stuck point 3: a free motion named with nothing else): the members
+    the path made (and the axis each was sliced along), the joints it recognised between them (their screws), the
+    contacts, press fits and bare joint()s, the supports (`held`; None: the loads balance, so the frame is held against
+    rigid motion only, at its first part), and the fix for the free `part`."""
+    members = ", ".join(f"{n} (along {_along(m.axis)})" for n, m in model.members.items())
+    joints = ", ".join(j.name for j in model.joints) or "none"
+    kinds = {"contact": "contacts", "touch": "press fits", "jointed": "joint()s alone", "clamp": "plies clamped"}
+    bonds = {}
+    for kind, a, b, _, _, only in model.bonds:
+        if only is None or only == bound:
+            bonds.setdefault(kinds.get(kind, kind), []).append(f"{a}–{b}")
+    bonded = "; ".join(f"{k}: {', '.join(dict.fromkeys(v))}" for k, v in bonds.items()) or "no contacts"
+    first = next(n for n, m in model.members.items() if model.anchor in m.nodes.values())
+    if held is None:
+        supports = f"none tied (its loads balance: held against rigid motion only, at {first})"
+    else:
+        named = []
+        for h, _, _ in held:
+            group = f" by {len(h.screws)} screws" if h.screws else ""
+            named.append(f"{h.what} on {h.holder}{group}")
+        supports = ", ".join(dict.fromkeys(named)) or "none"
+    near = model.near.get(part, [])
+    on = [nb for nb in near if nb in model.members and nb != part]
+    off = [nb for nb in near if nb not in model.members]
+    if on:
+        fix = (f"screw {part} to {on[0]} (holes that line up: screw_fits(..., load=) rates them), or a joint(), "
+               f"or hold it: supports=[Support(<a port of {part}>)]")
+    else:
+        fix = f"hold it: supports=[Support(<a port of {part}>)]"
+    if off:
+        fix += f" or Support(self.{off[0]}) (it joins {part}, off the path)"
+    return (f"the path's members: {members}; joints: {joints}; {bonded}; supports: {supports}. Fix: {fix}")
 
 
 def _path_info(node, path: list, g, profile) -> tuple[dict, str]:
@@ -555,12 +677,15 @@ def _path_model(node, g, path: list, links: dict, info: dict, carried: list, hel
                 spare=()) -> tuple:
     """`(model, Path)`: the path's frame built, each member's along-the-layers and joints' zones read into `info`.
     `measure_holds` and belt_ok's frame rule share it."""
+    from aicad.process import mechanical_of
+
     model = build_model(node, g, path, profile, links, carried, held, spare)
     for name, m in model.members.items():
         data, _, temp, why = info[name]
         info[name] = (data, _along_layers(node.children[name], m.axis, profile), temp, why)
         m.zones = _zones(model, name, m)
-    return model, Path(path, info, profile.walls * profile.nozzle.value, profile.infill)
+    others = {h.by: mechanical_of(node.children[h.by].part, profile) for h in held if h.rated}
+    return model, Path(path, info, profile.walls * profile.nozzle.value, profile.infill, others)
 
 
 def measure_holds(node, decl, profile, declared=(), reader=None):
@@ -578,7 +703,8 @@ def measure_holds(node, decl, profile, declared=(), reader=None):
     if lonely:
         return _result(node, decl, FAIL, f"the path is not connected: {', '.join(lonely)} joins none of "
                        f"{', '.join(p for p in path if p not in lonely)} (no screw, contact, press fit or joint() "
-                       f"between them): list the parts between, or join them", code="bad-load")
+                       f"between them){_sliding(g, path, lonely)}: list the parts between, or join them",
+                       code="bad-load")
     try:
         cases = _cases(node, decl, declared, g, path, reader, profile)
     except LoadError as err:
@@ -639,6 +765,30 @@ def _zones(model, name: str, m) -> list:
     return out
 
 
+def _sliding(g, path: list, lonely: list) -> str:
+    """The sliding fits a broken path stops at, in words: a lonely part in a slide bore of a path part, or joined to
+    one only through a linear bearing off the path (the after-probe's stuck point 2); "" when none."""
+    from aicad.kernel.connections import slides
+    from aicad.parts import LinearBearing
+
+    said = []
+    rest = [p for p in path if p not in lonely]
+    for p in lonely:
+        for q in rest:
+            if slides(g.kids[p], g.kids[q]):
+                said.append(f"{p} sits in a sliding fit in {q} (a rod in a slide bore: it bears across its axis, free "
+                            f"along it)")
+        for nb in g.neighbours(p):
+            if nb not in path and isinstance(g.kids[nb].part, LinearBearing):
+                said += [f"{p} joins {q} only through {nb}, a linear bearing (it slides along its rod)"
+                         for q in path if q != p and g.link(nb, q)]
+    if not said:
+        return ""
+    return (f"; {'; '.join(dict.fromkeys(said))}: holds cannot pass a load through a sliding fit yet (check a rod's "
+            f"bending with mech.sag, and the blocks holding it by hand), so leave it off the path, or press the rod "
+            f"at that end (hole.bore(..., fit=\"press\"))")
+
+
 def _disconnected(path: list, links: dict) -> list:
     """The path parts not connected to the first through the links."""
     seen, todo = {path[0]}, [path[0]]
@@ -663,11 +813,13 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
     fails, warns, notes, inputs = [], [], [], []
     for r in readings:
         if r.free:
+            found = f". It found {r.found}" if r.found else ""
             if r.bound == "rigid":
                 return _result(node, decl, FAIL, f"under {r.case.name} the frame is a mechanism, not a structure: "
-                               f"{r.free}; join it more stiffly, or hold it (supports=)", code="structure-unsolved")
+                               f"{r.free}; join it more stiffly, or hold it (supports=){found}",
+                               code="structure-unsolved")
             warns.append(("fixity-decides", f"with its joints pinned the frame folds under {r.case.name}: "
-                                            f"{r.free}; their fixity decides it"))
+                                            f"{r.free}; their fixity decides it{found}"))
     solved = [r for r in readings if r.sol is not None]
     for r in solved:
         big = r.rotation > d.LARGE_ROTATION.value
@@ -688,10 +840,9 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
             if st.use > 1 and (name not in over or st.use > over[name][0].use):
                 over[name] = (st, r)
     for name, (st, r) in over.items():
-        where = "along" if st.allow.along else "across"
-        fails.append((1, f"{name} at {_mm(st.s - model.members[name].start)} along it: {st.sigma:.3g}MPa{' (Kt 3, a hole)' if st.kt > 1 else ''}"
-                         f" over its {st.allow.value.value:.3g}MPa {where} the layers ({r.case.name}, {r.bound} "
-                         f"joints): x{_x(st.use)}"))
+        fails.append((1, f"{name} at {_mm(st.s - model.members[name].start)} along it: {st.sigma:.3g}MPa"
+                         f"{' (Kt 3 at a hole, ' + d.cite(d.KT_HOLE.source) + ')' if st.kt > 1 else ''} over its "
+                         f"{st.allow.brief()} ({r.case.name}, {r.bound} joints): x{_x(st.use)}"))
     # each joint's worst screw rating and its worst tab, each in the reading it is worst in: one does not hide the
     # other (E1 Fix C1)
     seen_joints, seen_tabs = {}, {}
@@ -705,7 +856,7 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
                 seen_tabs[key] = (jr, r, tab)
     for key, (jr, r) in seen_joints.items():
         j = jr.joint
-        what = f"the joint {j.name}"
+        what = f"its support {j.name}" if j.support else f"the joint {j.name}"
         if j.lap:
             what += f", a lap: {_seam(jr)}"
         if jr.rating.unknown:
@@ -717,12 +868,13 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
         if tabbed is not None and tabbed[2] > 1:
             sigma, allow, name, e, width, t = tabbed[0].tab
             where = "along" if allow.along else "across"
-            fails.append((1, f"the joint {j.name} ({tabbed[1].case.name}, {tabbed[1].bound} joints): its tab on "
+            fails.append((1, f"{what} ({tabbed[1].case.name}, {tabbed[1].bound} joints): its tab on "
                              f"{name} ({_mm(width)} wide, {_mm(t)} thick, the screw {_mm(e)} out) bends {where} its "
-                             f"layers at {sigma:.3g}MPa over {allow.value.value:.3g}MPa, on its foot's net pull"))
+                             f"layers at {sigma:.3g}MPa over {allow.value.value:.3g}MPa, on its screws' pull (their "
+                             f"share of the net pull, and of the moment where it lifts the tab)"))
         for line in jr.rating.lines:
-            inputs.append(Input(f"{j.name} ({r.case.name}, {r.bound})", line, "derived",
-                                d.SEAM.note if j.lap else ""))
+            inputs.append(Input(f"{j.name}{' support' if j.support else ''} ({r.case.name}, {r.bound})", line,
+                                "derived", d.SEAM.note if j.lap else ""))
     for r in solved:  # every lap's seam in every reading: the moment it carries and the couple across its plies
         for jr in r.joints:
             if jr.joint.lap:
@@ -734,22 +886,34 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
                                  "the in-plane force its screws pass between its plies; " + d.SEAM.note),
                            Input(f"{name} seam screw {at}", Quantity(jr.couple / len(jr.joint.screws), "force"),
                                  "derived", "the couple shared evenly")]
-            elif jr.tab is not None:  # a foot's tab in every reading: its bending on the foot's net pull
+            elif jr.tab is not None:  # a foot's tab in every reading: its bending on its screws' pull
                 sigma, allow, part, e, width, t = jr.tab
-                inputs.append(Input(f"{jr.joint.name} tab ({r.case.name}, {r.bound})", Quantity(sigma, "stress"),
-                                    "derived", f"6·P·e/(w·t²) on {part}'s tab, {_mm(width)} wide, {_mm(t)} thick, the "
-                                               f"screw {_mm(e)} out, P its foot's net pull (the screws' pull less its "
-                                               f"patch's bearing; prying is the screws'); against {allow.text()}"))
+                support = " support" if jr.joint.support else ""
+                inputs.append(Input(f"{jr.joint.name}{support} tab ({r.case.name}, {r.bound})",
+                                    Quantity(sigma, "stress"), "derived",
+                                    f"6·T·e/(w·t²) on {part}'s tab, {_mm(width)} wide, {_mm(t)} thick, the screw "
+                                    f"{_mm(e)} out, T its screws' pull from there out (of what crosses the joint, its "
+                                    f"patch's bearing in it: the net pull shared, plus the moment about the tab's "
+                                    f"root where it lifts the tab, an elastic bolt group about the patch's far edge; "
+                                    f"the research's plain cantilever, no prying amplification); against "
+                                    f"{allow.text()}"))
     unknown: set = set()
     for r in solved:
         for kind, what, tf in r.bonds:
             if kind == "contact" and tf[0] > 0:
-                data = path.info[what.a][0]
-                if isinstance(data, d.Printed):
+                # its weaker printed side's compressive strength (the final review's m2: it read a's alone, and a
+                # metal a skipped the check)
+                printed = [x for x in (path.info[what.a][0], path.info[what.b][0]) if isinstance(x, d.Printed)]
+                if printed:
+                    data = min(printed, key=lambda x: x.compressive.value)
                     allow = data.compressive.value * what.area / d.safety(r.case.kind, profile).value
                     if tf[0] > allow:
+                        from aicad.structure.joints import _sc
+
+                        sf = d.safety(r.case.kind, profile)
                         fails.append((1, f"the contact {what.a}–{what.b} bears {_n(tf[0])} on {what.area:.3g}mm², over "
-                                         f"{_n(allow)} ({r.case.name})"))
+                                         f"{_n(allow)} ({r.case.name}: {data.name}'s {data.compressive.value:g}MPa, "
+                                         f"{_sc(data)}, / SF {sf.value:g}, {d.cite(sf.source)})"))
             elif kind in ("touch", "jointed") and np.linalg.norm(tf[:3]) > 1e-6 and id(what) not in unknown:
                 unknown.add(id(what))  # once a bond, at the first reading it carries in
                 warns.append(("capacity-unknown", f"{what.a}–{what.b} carries {_n(float(np.linalg.norm(tf[:3])))} by "
@@ -794,7 +958,7 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
             continue
         for name, st in r.worst.items():
             inputs.append(Input(f"{name} ({r.case.name}, {r.bound})", Quantity(st.sigma, "stress"), "derived",
-                                f"{st.allow.text()}"))
+                                f"{st.allow.text()}; {_section_text(st)}"))
         if r.case.belt is not None:
             inputs.append(Input(f"{r.case.belt.name} slack ({r.bound})", r.slack * mm, "derived",
                                 "Σ F·δ / T: the belt length the frame's give takes up"))
@@ -809,8 +973,10 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
             else:
                 moves.append(f"{case.name} moves its loads {_mm(pair['rigid'].deflection)} to "
                              f"{_mm(pair['pinned'].deflection)}")
-    head = (f"{len(model.members)} parts, {len(model.joints)} joints, {len(readings) // 2} cases, both bounds; "
-            f"the worst member at x{_x(worst)} of its allowable; " + "; ".join(moves))
+    groups = (f", {len(model.held_joints)} support screw groups" if model.held_joints else "")
+    head = "; ".join(x for x in (f"{len(model.members)} parts, {len(model.joints)} joints{groups}, "
+                                 f"{len(readings) // 2} cases, both bounds", f"the worst member at x{_x(worst)} of its "
+                                 f"allowable", *moves) if x)
     # the loads a case leaves off the path (a part standing on feet off it: to the floor), said, not dropped silently
     left = [f"{_n(float(np.linalg.norm(f.force)))} ({f.what}, {why})" for case in dict.fromkeys(r.case for r in readings)
             for f, why in case.left]
@@ -838,6 +1004,18 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
                        warns=code, inputs=inputs)
     return _result(node, decl, PASS, head + (f"; {'; '.join(notes)}" if notes else ""), measured, decl.deflection,
                    inputs=inputs)
+
+
+def _section_text(st) -> str:
+    """A station's section and the formula its stress came from, as its record gives them (spec §3)."""
+    sec = st.section
+    if sec is None:
+        return ""
+    kt = (f", x Kt {d.KT_HOLE.value:g} at a hole's edge ({d.cite(d.KT_HOLE.source)})" if st.kt > 1 else
+          f"; Kt {d.KT_HOLE.value:g} at a hole's edge ({d.cite(d.KT_HOLE.source)}) where it has one")
+    return (f"section: A {record_text(Quantity(sec.area_eff, 'area'))}, I1 {sec.i1_eff:.3g}mm⁴, I2 {sec.i2_eff:.3g}mm⁴ "
+            f"(effective: walls round an infill core), J {sec.j:.3g}mm⁴ ({sec.kind}); von Mises of N/A + M·c/I and "
+            f"1.5V/A + T·t/J at the section's edge{kt}")
 
 
 def _seam(jr) -> str:

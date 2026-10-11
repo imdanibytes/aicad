@@ -303,10 +303,20 @@ SF_SUSTAINED = _f(4.0, SAFETY)
 KINDS = ("sustained", "short")
 
 
+LABELS = ("assumed", "design choice", "derived")  # a note's label, named with its source
+
+
+def cite(source: Source) -> str:
+    """A source as a record names it: its title, kind, and its note's label (`assumed`, `design choice`, `derived`)
+    when it has one."""
+    label = source.note.split(":")[0] if source.note else ""
+    return f"{source.title}, {source.kind}" + (f", {label}" if label in LABELS else "")
+
+
 @dataclass(frozen=True)
 class Allowable:
     """An allowable stress and its terms (spec §1): `value` = σ × k_orient × k_infill × k_temp / SF, each term with
-    its source, and `along` (in the layers) or across."""
+    its source, and `along` (in the layers) or across; a `metal`'s is its yield / SF."""
 
     value: Quantity
     strength: Quantity
@@ -315,12 +325,34 @@ class Allowable:
     k_temp: Factor
     sf: Factor
     along: bool
+    metal: str = ""  # a metal's name: its allowable its typical yield / SF
 
     def text(self) -> str:
-        """`5.88MPa (47MPa x 0.5 across the layers x 1 x 1 / 4)`."""
+        """`5.88MPa: σ_XY 47MPa (Prusament PETG ..., maker) x k_orient 0.5 across the layers (E1 research ..., typical,
+        assumed) x k_infill 1 (...) x k_temp 1 (...) / SF 4 (..., design choice)`; a metal's `62.5MPa: yield 250MPa
+        (Engineering ToolBox, typical, assumed) / SF 4 (...)`."""
+        source = getattr(self.strength, "source", None)
+        strength = f"{self.strength.value:g}MPa" + (f" ({cite(source)})" if source is not None else "")
+        sf = f"/ SF {self.sf.value:g} ({cite(self.sf.source)})"
+        if self.metal:
+            return f"{self.value.value:.3g}MPa: yield {strength} {sf}"
         where = "along the layers" if self.along else "across the layers"
-        return (f"{self.value.value:.3g}MPa ({self.strength.value:g}MPa x {self.k_orient.value:g} {where} x "
-                f"{self.k_infill.value:.2g} infill x {self.k_temp.value:.2g} heat / {self.sf.value:g})")
+        return (f"{self.value.value:.3g}MPa: σ_XY {strength} x k_orient {self.k_orient.value:g} {where} "
+                f"({cite(self.k_orient.source)}) x k_infill {self.k_infill.value:.2g} ({cite(self.k_infill.source)}) "
+                f"x k_temp {self.k_temp.value:.2g} ({cite(self.k_temp.source)}) {sf}")
+
+    def brief(self) -> str:
+        """A message's short form: `18.8MPa along the layers (Prusament PETG ...'s 47MPa / SF 2.5, a design choice:
+        the record names each term's source)`; a metal's `100MPa (steel's typical yield 250MPa / SF 2.5, ...)`."""
+        sf = f"SF {self.sf.value:g}{', a design choice' if 'design choice' in cite(self.sf.source) else ''}"
+        source = getattr(self.strength, "source", None)
+        if self.metal:
+            return (f"{self.value.value:.3g}MPa ({self.metal}'s typical yield {self.strength.value:g}MPa / {sf}"
+                    f"{': ' + cite(source) if source is not None else ''})")
+        where = "along" if self.along else "across"
+        of = f"{source.title}'s " if source is not None else ""
+        return (f"{self.value.value:.3g}MPa {where} the layers ({of}{self.strength.value:g}MPa / {sf}: the record "
+                f"names each term's source)")
 
 
 def safety(kind: str, profile=None) -> Factor:

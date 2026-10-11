@@ -71,8 +71,10 @@ def test_the_seams_lever_is_its_moment_over_its_couple(as_built):
 
 def test_the_bridges_tabs_bend_as_the_research_reads_them(as_built):
     # the research: the uplift alone on a 12mm cantilever, 8-29MPa (201N x 12mm on 14 x 6mm is 28.7MPa). The tab
-    # bends on its foot's net pull, the prying left to the screws (E1 Fix C1: it counted the prying twice, 62.7MPa
-    # pinned and 129MPa rigid); pinned, the foot bears on its screws' line, where statics needs it
+    # bends on its foot's net pull: the moment about its root here presses its own tip down (the uplift stands behind
+    # its screws), which unloads the root, so no prying is added (E1 Fix C1: it counted the prying twice, 62.7MPa
+    # pinned and 129MPa rigid; the final fixes pry a tab only where the moment lifts its side); pinned, the foot bears
+    # on its screws' line, where statics needs it
     c = as_built
     tab = "xbridge–arm_l (2 M3 at x -247mm) tab (xbelt's tension, {})"
     assert _figure(c, tab.format("pinned")) == pytest.approx(28.8, rel=0.03)

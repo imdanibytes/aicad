@@ -10,6 +10,14 @@ from aicad.core.units import Quantity, force_text
 from aicad.structure import data as d
 
 
+NOISE = 1e-6  # N: a share this small is the solver's float noise, not a load (numeric tolerance, not data)
+
+
+def _sc(m) -> str:
+    """Where a printed material's compressive strength comes from."""
+    return "σ_c, Amza 2021" if m.s_c is not None else "its σ_XY for σ_c: none sourced"
+
+
 @dataclass(frozen=True)
 class Share:
     """One screw's share of a joint's load: `tension` along it (N, pulling the two parts apart along the screw),
@@ -108,6 +116,9 @@ def rate(share: Share, *, kind: str, screw, into, through, case_kind: str, profi
     sources."""
     from aicad.hole.checks import size_name
 
+    # a share of float noise (a seam's pull of 1e-8N) is none: no line for it, and it governs nothing (the final
+    # review's m3)
+    share = Share(share.tension if share.tension >= NOISE else 0.0, share.shear if share.shear >= NOISE else 0.0)
     sf = d.safety(case_kind, profile)
     size = size_name(screw)
     dia = screw.d.value
@@ -129,7 +140,7 @@ def rate(share: Share, *, kind: str, screw, into, through, case_kind: str, profi
         ring = math.pi * max(r_head ** 2 - r_walls ** 2, 0.0)  # beyond them, on infill
         k_in = d.infill_strength(profile.infill)
         head = (printed_through.compressive.value * (solid + k_in.value * ring), solid + ring, ring, k_in)
-    sc_text = "σ_c, Amza 2021" if printed_through is not None and printed_through.s_c is not None else "σ_c"
+    sc_text = _sc(printed_through) if printed_through is not None else "σ_c"
     if share.tension > 0:
         if kind != "clearance" and printed_into is not None:  # a nut beyond, or metal: the plastic round the head
             creep = printed_into.creep if printed_into.creep is not None else d.CREEP_ASSUMED
@@ -169,7 +180,8 @@ def rate(share: Share, *, kind: str, screw, into, through, case_kind: str, profi
         mu = min((m.mu if m.mu is not None else d.MU_ASSUMED).value for m in mats) if mats else d.MU_ASSUMED.value
         creep = min((m.creep if m.creep is not None else d.CREEP_ASSUMED).value for m in mats) if mats else 1.0
         plies = [(m, t) for m, t in ((printed_through, t_through), (printed_into, t_into)) if m is not None and t > 0]
-        bearing = min(m.compressive.value * dia * t for m, t in plies) / sf.value if plies else math.inf
+        weaker = min(plies, key=lambda mt: mt[0].compressive.value * mt[1]) if plies else None
+        bearing = weaker[0].compressive.value * dia * weaker[1] / sf.value if plies else math.inf
         slip = 0.0
         if cap.cap is None:
             unknown = unknown or (f"no torque cap for an {size} {kind} (none sourced): its clamp, so its friction, "
@@ -191,20 +203,21 @@ def rate(share: Share, *, kind: str, screw, into, through, case_kind: str, profi
                           f"(derived: a week of clamp loss, Amza)"
                           f"{f' less its pull {_n(share.tension)}' if share.tension > 0 else ''} / {_sf(sf)} = "
                           f"{_n(slip)}")
+        sc = _sc(weaker[0]) if weaker else "σ_c"
         if share.shear <= slip:
             lines.append(f"shear {_n(share.shear)} held by friction: {clamp_text}")
         else:
             shear.append((share.shear / bearing, "shank bearing"))
             t_text = ", ".join(f"{t:.3g}mm" for _, t in plies)
             lines.append(f"shear {_n(share.shear)} past friction's {_n(slip)}{': ' + clamp_text if clamp_text else ''}"
-                         f"; the shank bears on the plies, {_n(bearing)} (σ_c, Amza 2021, x d {dia:g}mm x t "
+                         f"; the shank bears on the plies, {_n(bearing)} ({sc} x d {dia:g}mm x t "
                          f"{t_text or '?'} / {_sf(sf)})")
     use, governs = max([*tension, *shear], default=(0.0, ""))
     if tension and shear:
         p, v = max(tension)[0], max(shear)[0]
         both = (p ** d.INTERACTION.value + v ** d.INTERACTION.value) ** (1 / d.INTERACTION.value)
         lines.append(f"pull and shear together: (P/Pa)² + (V/Va)² = {both ** 2:.3g} ({d.INTERACTION.source.note})")
-        if both > use:
+        if both > use * (1 + 1e-9):  # more than rounding over the worse alone
             use, governs = both, "pull and shear"
     return Rating(use, governs, lines, unknown)
 

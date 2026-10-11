@@ -209,7 +209,9 @@ def carry(graph, force: Force, path: set) -> list[Carried]:
 class Held:
     """A support: path part `holder` held at `point` by the ground, through a tie in `frame` (rows) holding `dofs` (0-2
     along, 3-5 about its rows) in the rigid bound and `pinned_dofs` in the pinned one (a row of screws is free to
-    turn about its line, one screw every way); `what` it is (a foot, a part standing on feet, a Support)."""
+    turn about its line, one screw every way); `what` it is (a foot, a part standing on feet, a Support); `by` the
+    part off the path that holds it, and the `screws` (and the `contact` they pass through) of its screw group there,
+    if any; `rated`: its screws are rated from its reaction (an explicit `Support(<part>)`)."""
 
     holder: str
     point: np.ndarray
@@ -218,6 +220,10 @@ class Held:
     what: str
     foot: bool = False
     frame: tuple = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+    by: str = ""
+    screws: tuple = ()
+    contact: object = None
+    rated: bool = False
 
 
 def held_at(graph, p: str, nb: str, what: str) -> list[Held]:
@@ -230,9 +236,10 @@ def held_at(graph, p: str, nb: str, what: str) -> list[Held]:
     out = []
     for screws, contact in _group(link.screws, link.contacts):
         j = _joint(p, nb, screws, contact)
-        out.append(Held(p, j.point, (0, 1, 2, 3, 4, 5), j.held("pinned"), what, frame=j.frame))
+        out.append(Held(p, j.point, (0, 1, 2, 3, 4, 5), j.held("pinned"), what, frame=j.frame, by=nb,
+                        screws=tuple(screws), contact=contact))
     if not out:
-        out.append(Held(p, entry(link), (0, 1, 2, 3, 4, 5), (0, 1, 2), what))
+        out.append(Held(p, entry(link), (0, 1, 2, 3, 4, 5), (0, 1, 2), what, by=nb))
     return out
 
 

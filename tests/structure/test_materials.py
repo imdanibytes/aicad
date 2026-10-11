@@ -28,7 +28,8 @@ def test_the_petg_sustained_allowable_is_about_12_along_and_6_across():
     assert along.value.value == pytest.approx(11.75) and across.value.value == pytest.approx(5.875)
     assert along.sf.value == 4 and "design choice" in along.sf.source.note
     assert across.k_orient.value == 0.5 and "assumed" in across.k_orient.source.note
-    assert along.text() == "11.8MPa (47MPa x 1 along the layers x 1 infill x 1 heat / 4)"
+    assert along.text().startswith("11.8MPa: σ_XY 47MPa (Prusament PETG technical data sheet v1.1 (2022), maker) x "
+                                   "k_orient 1 along the layers")  # each term's source: the final review's I3
     assert d.allowable(d.PRINTED["petg"], True, "short").value.value == pytest.approx(18.8)
 
 
@@ -215,3 +216,24 @@ def test_capacity_by_kind_size_and_material(args, pull, cap):
 def test_preload_is_torque_over_k_d():
     assert d.preload(1.5, 3.0) == pytest.approx(1500 / (0.3 * 3))  # N·m to N·mm, K 0.3
     assert d.preload(3.75, 4.0, k=0.2) == pytest.approx(3750 / (0.2 * 4))
+
+
+# --- E1 final fixes (the final review's I3): an allowable names each term's source
+
+
+def test_an_allowables_text_names_each_terms_source():
+    text = d.allowable(d.PRINTED["petg"], False, "sustained").text()
+    assert text.startswith("5.88MPa: σ_XY 47MPa (Prusament PETG technical data sheet v1.1 (2022), maker)")
+    assert "x k_orient 0.5 across the layers (E1 research: Frame strength for printed machines, typical, assumed)" \
+        in text
+    assert "x k_infill 1 (definition, typical)" in text and "x k_temp 1 (" in text and "assumed" in text
+    assert text.endswith("/ SF 4 (E1 research: Frame strength for printed machines, typical, design choice)")
+
+
+def test_a_metals_allowable_is_its_yield_over_the_safety_factor():
+    from aicad.kernel.structure import _metal_allowable
+
+    text = _metal_allowable(d.METAL["steel"], "sustained", None).text()
+    assert text == ("62.5MPa: yield 250MPa (Engineering ToolBox, typical, assumed) / SF 4 (E1 research: Frame "
+                    "strength for printed machines, typical, design choice)")
+    assert "layers" not in text and "infill" not in text

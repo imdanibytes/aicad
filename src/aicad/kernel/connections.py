@@ -38,6 +38,8 @@ FLUSH = 0.01  # mm: two planar faces this close are in contact
 LEAST = 0.5  # mm²: the least common area a contact counts
 TOUCH = 0.1  # mm: a rod and a bore whose radii differ by this at most touch: a press bore (modelled 0.05mm clear a
 # side), not a slide bore (0.2)
+SLIDE = 0.5  # mm: a rod and a bore whose radii differ by more than TOUCH and at most this slide: a slide bore (0.2 a
+# side on FDM), not a clearance hole
 AIR = 10.0  # mm: the most air a screw crosses between two plies (a tensioner's screw its slider's 7mm gap; a shelf
 # 20mm over a base's insert is not screwed to it, though a stock screw would reach)
 TAKES = ("insert", "pilot", "nut_trap", "tapped")  # the holes a screw is driven into (a clearance: a nut beyond)
@@ -250,10 +252,11 @@ def _chained(bores: list[_Bore]) -> list[Screw]:
     """The screws of coaxial bores (see the module's docstring). On each axis the bores in order are plies (a child's
     bores that follow on, one ply); a run is plies each within `SPAN_GAP` of the next. Walking the axis each way, a
     clearance ply that starts a run is a head; the first ply after it that takes a screw is its into hole, when a
-    stock screw (`hole.checks.STOCK_MM`, at most 50mm) reaches from the head's outer face through the gap to its least
+    stock screw (`hole.checks.STOCK_MM`, at most 50mm) reaches from where its head bears (the ply's outer face, or
+    its seat's floor: `hole.checks.bearing_depth`) through the gap to its least
     engagement there, across no more than `AIR` between any two plies (a tensioner's screw across its slide's gap;
     not a hole 20mm away). A run of clearance plies no screw went into is a bolt with a nut beyond."""
-    from aicad.hole.checks import STOCK_MM
+    from aicad.hole.checks import STOCK_MM, bearing_depth
 
     longest = float(max(STOCK_MM))
     groups: list[list[_Bore]] = []
@@ -301,12 +304,15 @@ def _chained(bores: list[_Bore]) -> list[Screw]:
                         head = ply
                     continue
                 if head is not None:
-                    outer = head[0] if way > 0 else -head[1]
+                    face = outer = head[0] if way > 0 else -head[1]
+                    hb = head[3][-1] if way > 0 else head[3][0]
+                    if float(hb.d @ e) * way > 0:  # its head bears on its seat's floor, not the ply's face (E1 final
+                        # fixes: an M3x50 counterbored down a 47mm bridge was no screw, though screw_fits passed it)
+                        outer += max(bearing_depth(hb.holes.spec), 0.0)
                     entry = ply[0] if way > 0 else -ply[1]
                     walk = order[order.index(head):i + 1]
                     air = max((q[0] - p[1] if way > 0 else p[0] - q[1]) for p, q in zip(walk, walk[1:]))
                     if entry - outer + _reach(hit.holes.spec) <= longest + 1e-9 and air <= AIR + 1e-9:
-                        hb = head[3][-1] if way > 0 else head[3][0]
                         between = order[order.index(head) + 1:i]
                         mids = _clamped(between, e, hb, {head[2], ply[2]})
                         if head[2] != ply[2]:
@@ -314,7 +320,7 @@ def _chained(bores: list[_Bore]) -> list[Screw]:
                         else:  # a U clamping a part on one bolt: the bolt joins the U to each part it clamps
                             out += [_screw(hb, x[3][0], e * way, x[0] if way > 0 else -x[1], "clearance")
                                     for x in between if x[2] != head[2]]
-                        used |= {id(x) for x in order if (outer <= (x[0] if way > 0 else -x[1]) <= entry)}
+                        used |= {id(x) for x in order if (face <= (x[0] if way > 0 else -x[1]) <= entry)}
                 head = None
         # runs of clearance plies alone: a bolt and a nut beyond, its head at the end drilled from outside the run
         run: list = []
@@ -382,12 +388,28 @@ def touch(a: Built, b: Built) -> Touch | None:
     (parallel, within `TOUCH`), their radii within `TOUCH`, overlapping along it by more than `TOUCH`: the middle of
     the longest overlap on the axis and the axis; else None (a slide bore, or parts meeting on a plane, an edge or a
     corner, hold nothing radially)."""
+    best = _coaxial(a, b, TOUCH)
+    if best is None:
+        return None
+    return Touch(a.part.name, b.part.name, tuple(float(x) for x in best[1]), tuple(float(x) for x in best[2]))
+
+
+def slides(a: Built, b: Built) -> bool:
+    """Whether `a` and `b` meet in a sliding fit: a rod in a slide bore (coaxial cylinders whose radii differ by more
+    than `TOUCH` and at most `SLIDE`), which holds across its axis and slides along it. `holds` cannot pass a load
+    through one yet: its "not connected" message names it (E1 final fixes, the after-probe's stuck point 2)."""
+    return _coaxial(a, b, SLIDE) is not None and touch(a, b) is None
+
+
+def _coaxial(a: Built, b: Built, tol: float):
+    """The longest overlap of a cylinder of `a` and one of `b` on one axis (parallel, within `TOUCH`), their radii
+    within `tol`: `(its length, its middle on the axis, the axis)`, else None."""
     best = None
     rb = [r for r in _round_faces(b.shape)]
     for oa, da, ra, (a0, a1) in _round_faces(a.shape):
         for ob, db, r2, (b0, b1) in rb:
             cos = float(da @ db)
-            if abs(cos) < PARALLEL or abs(ra - r2) > TOUCH:
+            if abs(cos) < PARALLEL or abs(ra - r2) > tol:
                 continue
             v = ob - oa
             if np.linalg.norm(v - (v @ da) * da) > TOUCH:
@@ -397,9 +419,7 @@ def touch(a: Built, b: Built) -> Touch | None:
             lo, hi = max(a0, c0), min(a1, c1)
             if hi - lo > TOUCH and (best is None or hi - lo > best[0]):
                 best = (hi - lo, oa + (lo + hi) / 2 * da, da)
-    if best is None:
-        return None
-    return Touch(a.part.name, b.part.name, tuple(float(x) for x in best[1]), tuple(float(x) for x in best[2]))
+    return best
 
 
 def on_face(contact: Contact, point, axis, tol: float = 0.05) -> bool:

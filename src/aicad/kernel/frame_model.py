@@ -39,6 +39,7 @@ class Joint:
     plies: tuple = (0.0, 0.0)  # the material along the screws in a and in b at the first screw (mm)
     grip: list = field(default_factory=list)  # its patch's corners: (a's node, b's node, the patch's rows)
     where: str = ""  # where it is, when another joint joins the same two parts ("at x -247mm")
+    support: bool = False  # a support's screw group: one of its parts is off the path (E1 final fixes, R-I2)
 
     def held(self, bound: str) -> tuple:
         if bound == "rigid" or self.pattern == "spread":
@@ -69,6 +70,8 @@ class Model:
     spares: list = field(default_factory=list)  # supports held back: a part off the path that holds a free part
     anchor: int = 0
     base_ties: int = 0
+    held_joints: dict = field(default_factory=dict)  # id(Held) -> the Joint of its screw group, rated from its reaction
+    near: dict = field(default_factory=dict)  # a path part -> the children it joins (belts left out): a mechanism's fix
 
     def tied(self, bound: str, supports: bool = True, extra: tuple = ()) -> Frame:
         """The frame with its joints, bonds and (when `supports`) supports and the `extra` spares tied for `bound` (a
@@ -176,6 +179,16 @@ def _ply(shape, j: Joint, way: int) -> float:
     start = point + side + way * n * 1e-3
     run = Rays(shape).run(tuple(start), tuple(way * n))
     return float(run) if run is not None else 0.0
+
+
+def _where(joints: list) -> None:
+    """Two joints between the same parts told apart by where they are ("at x -247mm")."""
+    for j in joints:
+        same = [x for x in joints if {x.a, x.b} == {j.a, j.b}]
+        if len(same) > 1:
+            spread = np.ptp(np.array([x.point for x in same]), axis=0)
+            k = int(np.argmax(spread))
+            j.where = f"at {'xyz'[k]} {record_text(Quantity(float(j.point[k]), 'length'))}"
 
 
 def build_model(node, graph, path: list, profile, links: dict, carried: list, held: list, spare: list = ()) -> Model:
@@ -302,21 +315,26 @@ def build_model(node, graph, path: list, profile, links: dict, carried: list, he
             i, k = members[jd.a].attach(frame, jd.point), members[jd.b].attach(frame, jd.point)
             model.bonds.append(("jointed", jd.a, jd.b, Tie(i, k, _frame_of((0, 0, 1)), tag=("jointed", jd)), jd,
                                 None))
-    for j in model.joints:  # two joints between the same parts are told apart by where they are
-        same = [x for x in model.joints if {x.a, x.b} == {j.a, j.b}]
-        if len(same) > 1:
-            spread = np.ptp(np.array([x.point for x in same]), axis=0)
-            k = int(np.argmax(spread))
-            j.where = f"at {'xyz'[k]} {record_text(Quantity(float(j.point[k]), 'length'))}"
+    _where(model.joints)
     for c in carried:
         k = members[c.holder].attach(frame, c.point)
         model.load_nodes.setdefault(k, []).append(c)
     for h in held:
         on = members[h.holder].attach(frame, h.point)
         model.supports.append((h, on, frame.node(h.point)))
+        if h.rated and h.screws:  # its screw group, read as a joint is: rated from the support's reaction
+            j = _joint(h.holder, h.by, list(h.screws), h.contact)
+            j.support, j.nodes = True, (on, on)
+            j.edge = _edge(j)
+            j.plies = (_ply(node.children[j.a].shape, j, -1), _ply(node.children[j.b].shape, j, +1))
+            model.held_joints[id(h)] = j
+    _where(list(model.held_joints.values()))
     for h in spare:
         on = members[h.holder].attach(frame, h.point)
         model.spares.append((h, on, frame.node(h.point)))
+    from aicad.kernel.loads import _structural
+
+    model.near = {p: [nb for nb in graph.neighbours(p) if _structural(graph, nb)] for p in path}
     first = members[path[0]]
     model.anchor = next(iter(first.nodes.values()))
     model.base_ties = len(frame.ties)

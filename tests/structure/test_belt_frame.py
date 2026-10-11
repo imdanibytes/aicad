@@ -82,8 +82,9 @@ def _rule(monkeypatch, rigid, pinned, *, tensioner=True, given=24.0, length=600.
     def reading(bound, got):
         if got is None:
             return SimpleNamespace(bound=bound, sol=None, free="arm_l turns about its screws", slack=0.0, closing=0.0,
-                                   rotation=0.0)
-        return SimpleNamespace(bound=bound, sol=object(), free="", slack=got[0], closing=got[0] / 2, rotation=got[1])
+                                   rotation=0.0, found="")
+        return SimpleNamespace(bound=bound, sol=object(), free="", slack=got[0], closing=got[0] / 2, rotation=got[1],
+                               found="")
 
     monkeypatch.setattr(ks, "belt_frame", lambda *a: (["a", "b"], [reading("rigid", rigid),
                                                                    reading("pinned", pinned)], ""))
@@ -150,3 +151,12 @@ def test_a_declared_holds_on_a_part_with_no_data_is_not_modelled():
     [c] = [c for c in build(Declared(), result.profile).checks if c.name.endswith("frame")]
     assert c.passed and "xmotor is" in c.message and "no stiffness or strength data" in c.message
 
+
+
+def test_the_take_up_must_cover_the_frames_slack_and_the_belts_own_stretch(monkeypatch):
+    # the final review's m4: the reach given / (slack/T + L/EA) and the fail test agree. 23mm of slack within 24mm of
+    # take-up, but with the belt's own stretch (44.5N x 600mm / 16.9kN = 1.58mm) past it: it reaches under 44.5N
+    status, message, *_ = _rule(monkeypatch, (23.0, 0.01), (23.5, 0.01))
+    assert status == "fail" and "it reaches only" in message, message
+    status, message, *_ = _rule(monkeypatch, (10.0, 0.01), (12.0, 0.01))
+    assert status == "pass" and "the belt's own stretch" in message and "1.58mm" in message, message

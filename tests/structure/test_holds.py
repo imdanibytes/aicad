@@ -371,3 +371,52 @@ def test_a_contact_bearing_past_its_plastics_strength_fails():
     # 3kN on the bars' 10 x 10 ends: over Amza's 65.94MPa x 100mm² / 2.5 = 2.64kN
     c = _check(Pushed())
     assert not c.passed and "the contact a–b bears 3kN on 100mm², over 2.64kN" in c.message, c.message
+
+
+# --- E1 final fixes (the final review's I3, m1, m2) -----------------------------------------------------------------
+
+
+def test_a_members_record_gives_its_section_formula_and_sources():
+    c = _check(Cantilever())
+    [rigid] = [i for i in c.inputs if i.name == "bar (the short loads, rigid)"]
+    assert "Prusament PETG technical data sheet" in rigid.source and "design choice" in rigid.source
+    for words in ("section: A 100mm²", "I1 833mm⁴", "I2 833mm⁴", "J 1.41e+03mm⁴ (solid)",
+                  "von Mises of N/A + M·c/I and 1.5V/A + T·t/J at the section's edge"):
+        assert words in rigid.source, (words, rigid.source)
+
+
+class Rodded(Assembly):
+    """A steel rod cantilevered 100mm, pushed across at its top: 199MPa at its root, over 250MPa / 2.5."""
+
+    def build(self):
+        from aicad.parts import Rod
+
+        self.rod = Rod(8 * mm, length=100 * mm)
+
+    def checks(self):
+        yield holds(self.rod, loads=Load(self.rod.top, (100 * N, 0 * N, 0 * N), kind="short"),
+                    supports=Support(self.rod.bottom, "fixed"))
+
+
+def test_a_metal_member_is_judged_on_its_yield_not_layers():
+    c = _check(Rodded())
+    assert not c.passed and "over its 100MPa (steel's typical yield 250MPa / SF 2.5" in c.message, c.message
+    assert "layers" not in c.message.split("(")[0] + c.message.split("over its 100MPa")[1].split(")")[0]
+
+
+class SteelPushed(Pushed):
+    """Pushed's bars, a steel (named first): its contact bears on b's PETG, which the check must judge."""
+
+    def build(self):
+        self.a = type("Steel", (Bar,), {"material": "steel", "process": "none"})()
+        self.b = Bar().at(100 * mm, 0 * mm, 0 * mm)
+
+
+def test_a_contact_bearing_is_judged_on_its_weaker_printed_side():
+    c = _check(SteelPushed())
+    assert not c.passed and "the contact a–b bears 3kN" in c.message, c.message
+
+
+def test_a_head_with_no_moves_has_no_dangling_separator():
+    c = _check(Lapped())  # its pinned bound a mechanism: no moves to say, so none joined in
+    assert "; )" not in c.message and not c.message.rstrip(")").endswith("; "), c.message

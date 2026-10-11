@@ -1365,7 +1365,7 @@ class Part(Node):
             if holder is None or stray is not None or not any(v is ref for v in vars(holder).values()):
                 stray = stray or next(p for p in parts if p._owner is not self)
                 raise ModelError(
-                    f"port {path} exports {ref!r}, which moves {stray.path}, not a child of {self.path}: a motion "
+                    f"port {path} exports a {type(ref).__name__}, which moves {stray.path}, not a child of {self.path}: a motion "
                     f"port exports a motion of this assembly's own children (declare it in the build() of the "
                     f"assembly holding {stray._name}, and export it there), or re-exports a direct child's motion "
                     f"port (self.port(\"{name}\", self.<child>.<its port>))", path=path, code="bad-port", source=source)

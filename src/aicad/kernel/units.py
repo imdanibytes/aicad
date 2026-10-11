@@ -21,20 +21,12 @@ from aicad.help_pages import ADDRESSING
 from aicad.kernel.evaluate import Built
 
 
-def _owner(part):
-    return part.owner if isinstance(part, PartPattern) else part._owner
-
-
-def _name(part) -> str:
-    return part.name if isinstance(part, PartPattern) else part._name
-
-
 def rel(node: Built, part) -> str:
     """`part`'s path below `node` (`x.carriage`); its full path when it is not below it."""
     names, p = [], part
     while p is not None and p is not node.part:
-        names.append(_name(p))
-        p = _owner(p)
+        names.append(p.name)
+        p = p.owner
     return part.path if p is None or not names else ".".join(reversed(names))
 
 
@@ -44,12 +36,12 @@ def _below(node: Built, part) -> Built | None:
     chain, p = [], part
     while p is not None and p is not node.part:
         chain.append(p)
-        p = _owner(p)
+        p = p.owner
     if p is None:
         return None
     b = node
     for q in reversed(chain):
-        b = b.children.get(_name(q))
+        b = b.children.get(q.name)
         if b is None:
             # defensive: a tree that keys a child other than by its name (none does today: a view's `whole` is the
             # tree as evaluated, `view` of a view too) is searched by identity instead
@@ -76,14 +68,14 @@ def resolve(node: Built, part, decl, *, named: bool = True) -> Built:
     owner = node.part
     if part is owner:
         return Built(owner, node.body, local_body=node.local_body, placement=node.placement, drilled=node.drilled)
-    missing = export_gap(owner, part) if named and _owner(part) is not owner else []
+    missing = export_gap(owner, part) if named and part.owner is not owner else []
     if missing:
         raise EncapsulationError(
             f"{part.path} is inside {rel(node, missing[0][0])}, which does not export it: {export_hint(missing)}"
             + ADDRESSING, path=owner.path, source=decl.source)
     if isinstance(part, PartPattern):
         holder = node if part.owner is owner else _below(node, part.owner)
-        found = None if holder is None else {rel(node, i): holder.children.get(i._name) for i in part.instances}
+        found = None if holder is None else {rel(node, i): holder.children.get(i.name) for i in part.instances}
         if found is None or any(b is None for b in found.values()):
             raise EncapsulationError(_not_below(node, part), path=owner.path, source=decl.source)
         return Built(part, None, found)
@@ -157,5 +149,5 @@ def unit_of(node: Built, part) -> str | None:
         k = rel(node, p) if p is not node.part else None
         if k is not None and k in node.children:
             return k
-        p = _owner(p)
+        p = p.owner
     return None

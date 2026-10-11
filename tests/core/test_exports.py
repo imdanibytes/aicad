@@ -302,6 +302,36 @@ def test_an_unexported_motion_at_a_child_names_the_line_and_the_class():
     assert err.value.message.endswith("(aicad help addressing)")
 
 
+def test_the_hint_names_the_class_whose_build_it_is():
+    """A1 final fixes (carry-over 19): a subclass that only sets what its base builds (examples/plotter's PenAxis, a
+    BeltAxis) has no build() of its own: each hint names the first class in its MRO that defines one."""
+
+    class Tall(Head):
+        style = "tall"
+
+    class Taller(Tall):
+        pass
+
+    class ClosedTall(ClosedHead):
+        pass
+
+    class Rig(Assembly):
+        def build(self):
+            self.head = Taller()
+
+    m = Rig().record()
+    assert export_hint(export_gap(m, m.head.frame)) == 'add self.port("frame", self.frame) in Head.build()'
+
+    class Up(Assembly):
+        def build(self):
+            self.head = ClosedTall()
+            self.port("lift", self.head.lift)
+
+    with pytest.raises(EncapsulationError) as err:
+        Up().record()
+    assert 'add self.port("travel", self.lift) in ClosedHead.build()' in err.value.message, err.value.message
+
+
 @pytest.mark.parametrize("given", [{"load": "down"}, {"hardware": "M3"}])
 def test_a_forwarded_part_or_motion_port_takes_no_hardware_or_load(given):
     class Forwarding(Assembly):

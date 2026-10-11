@@ -221,12 +221,20 @@ def export_gap(top: "Part", target: object) -> list[tuple["Part", str]]:
     return [(level, call) for level, _, call, _ in _export_steps(top, target) or () if call is not None]
 
 
+def build_name(part: "Part") -> str:
+    """`Head.build()`: where `part`'s exports are added, the build() of the first class in its MRO that defines one
+    (A1 final fixes: a subclass that only sets what its base builds, examples/plotter's PenAxis, has none of its own:
+    BeltAxis.build())."""
+    owner = next((c for c in type(part).__mro__ if "build" in vars(c)), type(part))
+    return f"{owner.__name__}.build()"
+
+
 def export_hint(missing: list) -> str:
     """`export_gap`'s calls in words: `add self.port("pen", self.pen) in Head.build(), and self.port("pen",
-    self.head.pen) in Gantry.build()`; empty when nothing is missing."""
+    self.head.pen) in Gantry.build()` (`build_name`); empty when nothing is missing."""
     if not missing:
         return ""
-    return "add " + ", and ".join(f"{call} in {type(level).__name__}.build()" for level, call in missing)
+    return "add " + ", and ".join(f"{call} in {build_name(level)}" for level, call in missing)
 
 
 def one_level(top: "Part", target: object) -> str | None:
@@ -1374,7 +1382,7 @@ class Part(Node):
         shown = ref.path if not motion else f"{holder.path}.{_own_name(holder, ref)}"
         missing = export_gap(self, ref)
         if holder is not child:  # named through the child's insides (self.gantry.head.pen): one level at a time
-            line = f'self.port("{name}", {one_level(self, ref)}) in {type(self).__name__}.build()'
+            line = f'self.port("{name}", {one_level(self, ref)}) in {build_name(self)}'
             hint = f"{export_hint(missing)}, then {line}" if missing else f"forward its export instead: {line}"
             raise EncapsulationError(f"port {path} names {shown} through the insides of {child.path}; a port "
                                      f"forwards a direct child's export, a level at a time: {hint}" + ADDRESSING,

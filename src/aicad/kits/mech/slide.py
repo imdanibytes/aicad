@@ -134,7 +134,7 @@ class Slide(Exported):
         p = require(position, "length", "Slide.to position", source).value
         self.check(p, "Slide.to", source)
         move = self.shift(p)
-        return Moved(self.label(p), tuple((m, move) for m in self.moving))
+        return Moved(self.label(p), tuple((m, move) for m in self.moving), (self,))  # A1: held to its export
 
 
 class LeadScrewPair:

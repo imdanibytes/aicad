@@ -197,7 +197,7 @@ def _planetary_turns(assembly, gb, sun, planets, ring, crank, steps, over, name,
         motions += tuple((p, planar_motion(p0, p1)) for p, p0, p1 in zip(instances, planets0, gb.planet_poses(c * deg)))
         run.append((f"crank {c:g}deg", motions))
     return RigidSweep(steps=tuple(run), pairs=((sun, planets), (planets, ring)), slack=slack_for(gb.module),
-                      code="gear-interference", fix=TURNS_FIX, source=source,
+                      code="gear-interference", fix=TURNS_FIX, source=source, named=(sun, planets, ring),
                       name=name if name is not None else f"turns({short_name(sun)}, {short_name(planets)}, {short_name(ring)})")
 
 
@@ -316,7 +316,7 @@ def _stroke(assembly, translating, rest, at, n: int, span: float, extra, rides, 
     return RigidSweep(steps=tuple(at(t) for t in ts), pairs=pairs, between=at, ts=ts, stroke=span, slack=slack,
                       slack_along=tuple(along), engaged=tuple(engaged), fix=STROKE_FIX,
                       apart_code="gear-mesh-gap" if any(e is not None for e in engaged) else "",
-                      apart_fix=TRAIN_APART, source=source, name=name, belts=belts)
+                      apart_fix=TRAIN_APART, source=source, name=name, belts=belts, named=_named(extra))
 
 
 def motion_of(value, what: str, source):
@@ -366,10 +366,13 @@ def unexported(assembly, motion) -> str | None:
             f"self.port(\"{name}\", self.{name})), forwarded a level at a time, then name it self.{child.name}.{name}")
 
 
-def _children(assembly, parts, what: str, source, whose: str | None = None, motion=None) -> None:
+def _children(assembly, parts, what: str, source, whose: str | None = None, motion=None, call: str | None = None
+              ) -> None:
     """Refuse a moving part that is not a direct child of `assembly` (`check_part`, then its owner), unless `motion`,
     the motion moving it, is exported up to one of `assembly`'s direct children (A1). An unexported one names the
-    exports to add as `unexported` does for drives, sag, lifts and belt_ok (`self.port("travel", self.slide)`)."""
+    exports to add as `unexported` does for drives, sag, lifts and belt_ok (`self.port("travel", self.slide)`).
+    `call` (A1 final fixes) begins each refusal, `"turns slide: "` by default; reach's position gives "" (refused
+    as the kernel refuses any part a check names, under the check's own name: `kernel.access.positions_named`)."""
     from aicad.core.part import build_name, export_name
     from aicad.help_pages import ADDRESSING
 
@@ -377,8 +380,9 @@ def _children(assembly, parts, what: str, source, whose: str | None = None, moti
         raise _bad(f"turns assembly: expected the assembly whose checks() this is (self), got "
                    f"{value_text(assembly)}", source)
     whose = whose or f"a {what}'s moving parts"
+    head = f"turns {what}: " if call is None else call
     for m in parts:
-        check_part(m, f"turns {what}", source)
+        check_part(m, head.removesuffix(": ") or what, source)
         if m.owner is assembly or (motion is not None and exported_motion(assembly, motion)):
             continue
         holder = m.owner
@@ -390,9 +394,9 @@ def _children(assembly, parts, what: str, source, whose: str | None = None, moti
                 port = export_name(holder, motion) if motion is not None else what
                 fix = (f"add self.port(\"{port}\", <the {what}>) in {build_name(holder)}, and name it "
                        f"self.{short_name(holder)}.{port}")
-            raise ModelError(f"turns {what}: {m.path} is inside {short_name(holder)}, which does not export this "
+            raise ModelError(f"{head}{m.path} is inside {short_name(holder)}, which does not export this "
                              f"motion: {fix}" + ADDRESSING, code="encapsulation", source=source)
-        raise _bad(f"turns {what}: {m.path} is not a direct child of {assembly.path}: {whose} are the "
+        raise _bad(f"{head}{m.path} is not a direct child of {assembly.path}: {whose} are the "
                    f"assembly's own children", source)
 
 
@@ -476,13 +480,14 @@ def _pair_turns(a, b, mesh, steps, over, name, source) -> RigidSweep:
         run.append((_label(a, d, ((b, kind, spin),)), ((a, Spin(turn=d)), (b, spin))))
     return RigidSweep(steps=tuple(run), pairs=((a, b),), slack=slack_for(module), slack_along=(_along(mesh),),
                       engaged=(_engaged(mesh),), code="gear-interference", fix=PAIR_FIX, apart_code="gear-mesh-gap",
-                      apart_fix=PAIR_APART, source=source,
+                      apart_fix=PAIR_APART, source=source, named=(a, b),
                       name=name if name is not None else f"turns({short_name(a)}, {short_name(b)})")
 
 
 def _also(also, assembly, source, moving=None) -> tuple:
     """`also`'s pairs; with `moving` (a train's members and carried parts), each pair must hold one of them, else
-    the pair is two still solids and the sweep proves nothing about it (`bad-check-args`, naming `carried=`)."""
+    the pair is two still solids and the sweep proves nothing about it (`bad-check-args`, naming `carried=`). Their
+    parts are named (`_named`): the kernel refuses one below a direct child that is not exported (A1 final fixes)."""
     if also is None:
         return ()
     if not isinstance(also, (list, tuple)):
@@ -499,6 +504,20 @@ def _also(also, assembly, source, moving=None) -> tuple:
                        f"self.rack)])", source)
         out.append(pair)
     return tuple(out)
+
+
+def _named(pairs) -> tuple:
+    """The parts of `pairs` (`also=`'s), once each, in order: the sweep's `named` (A1 final fixes, review I1), which
+    the kernel resolves with the export rule before it sweeps."""
+    return tuple(dict.fromkeys(p for pair in pairs for p in pair))
+
+
+def own_axis(assembly, motion) -> tuple:
+    """The part whose port a swing of `assembly`'s own turns about (`Swing.about`, A1 final fixes): named by the user,
+    so resolved as any check's named part (a direct child's, or exported up to one: a grandchild's port is refused);
+    () for an exported swing, whose axis its own assembly holds, or any other motion."""
+    about = getattr(motion, "about", None)
+    return (about.owner,) if about is not None and motion.part.owner is assembly else ()
 
 
 def _train_turns(assembly, train, steps, over, also, name, source) -> RigidSweep:
@@ -527,7 +546,7 @@ def _train_turns(assembly, train, steps, over, also, name, source) -> RigidSweep
     engaged = tuple(_engaged(link.pair) for link in train.links)
     return RigidSweep(steps=tuple(run), pairs=pairs, slack=slack, slack_along=along, engaged=engaged,
                       code="gear-interference", fix=TRAIN_FIX, apart_code="gear-mesh-gap", apart_fix=TRAIN_APART,
-                      source=source, name=label_name)
+                      source=source, name=label_name, named=_named(extra))
 
 
 def _lift_turns(assembly, train, lifts, steps, over, extra, label_name, source) -> RigidSweep:
@@ -540,7 +559,7 @@ def _lift_turns(assembly, train, lifts, steps, over, extra, label_name, source) 
                   for link in train.links if train.kind(link.b) == "belt")
     if not links:
         return _lift_stroke(assembly, train, lifts, steps, over, extra, label_name, source, {})
-    return RigidSweep(belt_links=links, source=source, name=label_name,
+    return RigidSweep(belt_links=links, source=source, name=label_name, named=_named(extra),
                       resolve=lambda signs: _lift_stroke(assembly, train, lifts, steps, over, extra, label_name,
                                                          source, signs))
 
@@ -634,11 +653,13 @@ def _swing_turns(assembly, swing, followers, steps, also, name, source) -> Rigid
     # servo whose spline the horn sits on)
     pairs += tuple((m, s) for f in followers for m in _leaves(f.moving) for s in still + ridden + moving
                    if s is not f.rides_on)
-    pairs += _also(also, assembly, source, set(moving + lifted))
+    extra = _also(also, assembly, source, set(moving + lifted))
+    pairs += extra
     if not pairs:
         raise _bad("turns: nothing still to sweep the swing against", source)
     return RigidSweep(steps=tuple(at(t) for t in ts), pairs=pairs, between=at, ts=ts, stroke=0.0, fix=SWING_FIX,
                       source=source, swing=(swing.about, hi - lo, moving), followers=tuple(followers),
+                      named=own_axis(assembly, swing) + _named(extra),
                       name=name if name is not None else f"turns({short_name(swing.part)})")
 
 
@@ -714,7 +735,8 @@ def _grid_turns(assembly, slides, steps, also, name, source) -> Swept:
                 first = a if (a in moving or a in deform) else b
                 classes.setdefault(rel, []).append((first, b if first is a else a))
     n = STROKE_STEPS if steps is None else _steps(steps, source)
-    for a, b in _also(also, assembly, source, set(moving)):
+    extra = _also(also, assembly, source, set(moving))
+    for a, b in extra:
         rel = _relative(a, b, slides, deform)
         if not rel:
             raise _bad(f"turns also: {short_name(a)} and {short_name(b)} move together with these slides, so the "
@@ -740,7 +762,7 @@ def _grid_turns(assembly, slides, steps, also, name, source) -> Swept:
         what.append(f"along {short_name(s.part)}")
     if not sweeps:
         raise _bad("turns: nothing to sweep: no two children move apart with these slides", source)
-    return Swept(sweeps=tuple(sweeps), what=tuple(what), source=source,
+    return Swept(sweeps=tuple(sweeps), what=tuple(what), source=source, named=_named(extra),
                  name=name if name is not None else f"turns({short_name(sx.part)}, {short_name(sy.part)})")
 
 

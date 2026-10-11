@@ -70,7 +70,7 @@ class Swing(Exported):
         if not self.lo - 1e-9 <= a <= self.hi + 1e-9:
             raise GearError(f"Swing.to {a:g}deg lies outside its range {self.lo:g} to {self.hi:g}deg", source=source)
         move = self.rotate(a)
-        return Moved(self.label(a), tuple((m, move) for m in self.moving))
+        return Moved(self.label(a), tuple((m, move) for m in self.moving), (self,))  # A1: held to its export
 
 
 class Follower(Exported):

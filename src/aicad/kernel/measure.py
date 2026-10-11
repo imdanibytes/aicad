@@ -257,6 +257,13 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
                              code="needs-body", source=decl.source)
     else:
         placed = []
+    if isinstance(decl, (RigidSweep, Swept)):  # A1 final fixes: the parts the user named (a pair, also=), exported
+        for p in decl.named:
+            _child(node, p, decl)
+    if isinstance(decl, Reach):  # A1 final fixes: the motions its position comes from, exported as turns' are
+        from aicad.kernel.access import positions_named
+
+        positions_named(node, decl)
     try:
         if isinstance(decl, MinWall):
             return _min_wall(node, decl, profile, narrow or [])
@@ -299,13 +306,19 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             from aicad.kernel.mass import MassReader
             from aicad.kernel.sizing import measure_drives, measure_lifts, measure_sag
 
-            from aicad.kits.mech.slide import Exported
+            from aicad.kits.mech.belt import Belt
+            from aicad.kits.mech.slide import Exported, Slide
 
             kind = type(decl).__name__
             named = getattr(decl, {"Drives": "motor", "Sag": "rod", "Lifts": "servo"}[kind])
             # the motion it measures: drives' slide; sag's load slide, lifts' follower, when the load is one
             motion = decl.slide if kind == "Drives" else decl.load if isinstance(decl.load, Exported) else None
             _exported(node, decl.load, decl)  # A1: as given (a drives' Train), exported like a part
+            if kind == "Drives" and isinstance(decl.load, Slide) and isinstance(decl.link, Belt):
+                _child(node, decl.link, decl)  # A1 final fixes: the via= belt is named (a Train's comes with it)
+            if kind != "Drives" and isinstance(decl.load, tuple):
+                for p in decl.load:  # A1 final fixes: a load of parts is named, each exported
+                    _child(node, p, decl)
             links = () if kind != "Drives" else (decl.link, decl.pulley)  # a train's belt and pulley: read there too
             home = _home(node, named, decl, motion, links)
             reader = _MASS.get() or MassReader(node, profile)

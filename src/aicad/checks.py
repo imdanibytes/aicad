@@ -330,7 +330,8 @@ def combine(moveds) -> "Moved":
     """Several `Moved`s as one (G2b): each unit moved by every one that moves it, its turns (a `Rotate`, a `Spin`)
     first, in list order, then its `Shift`s summed: a swing's angle is about its axis as built, and the axis' owner
     rides the same slide, so the list's order never matters (G2b final fixes: a shift listed first moved the unit off
-    the axis it then turned about). The labels joined by " and "."""
+    the axis it then turned about). The labels joined by " and ", the `mech` motions each came from kept (A1 final
+    fixes: `Moved.motions`)."""
     order, turns, shifts = [], {}, {}
     for moved in moveds:
         for unit, motion in moved.moves:
@@ -344,7 +345,8 @@ def combine(moveds) -> "Moved":
         parts = (*turns[id(unit)], *sum_shifts(shifts[id(unit)]))
         return parts[0] if len(parts) == 1 else Composed(parts)
 
-    return Moved(" and ".join(m.label for m in moveds), tuple((u, motion(u)) for u in order))
+    return Moved(" and ".join(m.label for m in moveds), tuple((u, motion(u)) for u in order),
+                 tuple(dict.fromkeys(m for moved in moveds for m in moved.motions)))
 
 
 def sum_shifts(shifts) -> tuple:
@@ -362,10 +364,13 @@ def sum_shifts(shifts) -> tuple:
 class Moved:
     """Parts at another position (D1, `reach(..., at=)`): `moves` `((unit, motion), ...)`, each motion a `Shift`, a
     `Spin`, a `Rotate` or a `Composed` (G2b), as a sweep's step's; `label` says where (`"carriage at 70mm"`).
-    `mech.Slide.to(position)` and `mech.Swing.to(angle)` make one."""
+    `mech.Slide.to(position)` and `mech.Swing.to(angle)` make one. `motions` (A1 final fixes): the `mech` motions it
+    comes from (`combine`: each one's), which the kernel holds to the export rule as `turns` does; the parts a
+    hand-made one moves are named, each a direct child or exported up to one."""
 
     label: str
     moves: tuple
+    motions: tuple = ()
 
 
 @dataclass(frozen=True, eq=False)
@@ -418,7 +423,13 @@ class RigidSweep(Declaration):
     per belt link, and the kernel measures each link's sign
     (`kernel.belts.belt_direction`: +1 when a + turn of the pulley moves
     the slide's part along its direction) and runs `resolve({part: sign})`,
-    the stroke built with it, naming the direction in its message."""
+    the stroke built with it, naming the direction in its message.
+
+    `named` (A1 final fixes): the parts the user named (a pair's two, a
+    planetary's sun, planets and ring, `also=`'s), which the kernel resolves
+    as any check's named part (exported up to a direct child, else
+    `encapsulation`) before the sweep; the units a sweep moves and keeps
+    still for its motion are its own, read without the export rule."""
 
     steps: tuple = ()
     pairs: tuple = ()
@@ -441,6 +452,7 @@ class RigidSweep(Declaration):
     # G2b Task 9 fix round 1: two slides' rectangle (`mech.checks._Grid`): the kernel sweeps each pair on its own lines
     # of the second slide's range, at positions of the first it picks from the pair's boxes; `steps` is then empty
     grid: object = field(default=None, compare=False)
+    named: tuple = ()  # A1 final fixes: the parts the user named, resolved with the export rule before the sweep
 
     def default_name(self) -> str:
         return "sweep"
@@ -469,6 +481,7 @@ class Swept(Declaration):
 
     sweeps: tuple = ()
     what: tuple = ()  # each sweep's words ("along carriage", "over the rectangle")
+    named: tuple = ()  # A1 final fixes: the parts the user named (`also=`'s), as `RigidSweep.named`
 
     def default_name(self) -> str:
         return "sweep"

@@ -403,6 +403,30 @@ def _moved_belts(node, moves) -> list:
             and any(rel(node, p) in moves for p in (*u.part.wrap_parts, *u.part.end_owners))]
 
 
+def positions_named(node, decl) -> None:
+    """Refuse a position (`decl.at`: a `Moved`, or each of `any_of`'s) that reaches past an export (A1 final fixes,
+    review I1): each `mech` motion it comes from (`Moved.motions`: `Slide.to`, `Swing.to`) must be exported up to a
+    direct child, as `turns` refuses one (`mech.checks._children`: an unexported motion names its export; a Slide of
+    this assembly's on a grandchild is refused), a swing of this assembly's own turning about a part's port that part
+    named (`own_axis`); and each part a hand-made `Moved` moves is named, a direct child or exported up to one
+    (`_child`). Only then are the moved units read without the export rule (`_step_moves`)."""
+    from aicad.access import AnyOf
+    from aicad.kernel.measure import _child
+    from aicad.kits.mech.checks import _children, own_axis
+
+    at = decl.at
+    for moved in () if at is None else at.moveds if isinstance(at, AnyOf) else (at,):
+        vouched = set()
+        for m in moved.motions:
+            _children(node.part, m.moving, type(m).__name__.lower(), decl.source, motion=m, call="")
+            for p in own_axis(node.part, m):
+                _child(node, p, decl)
+            vouched.update(id(p) for p in m.moving)
+        for unit, _ in moved.moves:
+            if id(unit) not in vouched:
+                _child(node, unit, decl)
+
+
 def measure_reach(node, decl, profile):
     """`decl` (a `Reach`) on the placed units below `node` (D1 spec §3, A1); at `any_of` positions (E1), each screw
     in one."""

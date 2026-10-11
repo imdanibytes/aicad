@@ -118,7 +118,7 @@ class Slide(Exported):
 
     def shift(self, position: float) -> Shift:
         """The motion from where the part is built to `position` (mm along the slide)."""
-        return Shift(tuple(round((position - self.at) * c, 12) + 0.0 for c in self.vector))
+        return Shift(tuple(round((position - self.at) * c, 12) + 0.0 for c in self.vector), frame=self.frame)
 
     def label(self, position: float) -> str:
         return f"{short_name(self.part)} at {position:g}mm"

@@ -167,9 +167,23 @@ class MaxOverhang(Declaration):
         return "max_overhang"
 
 
+# A1: the part whose checks() run (`kernel.measure._run_part` sets it while it declares and measures them)
+_CHECKING: ContextVar = ContextVar("aicad_checking", default=None)
+
+
 def short_name(part: "Part | PartPattern") -> str:
     """A part as a check's default name shows it: its own name (`lid`), else its path. Kits name their checks with
-    it (`mech.meshes`)."""
+    it (`mech.meshes`). A part below a direct child of the part whose checks run (A1: an export) is named by its path
+    from there (`x.carriage`), so the two axes' carriages are told apart."""
+    checking = _CHECKING.get()
+    owner = part.owner if isinstance(part, PartPattern) else part._owner
+    if checking is not None and owner is not None and owner is not checking:
+        names, p = [], part
+        while p is not None and p is not checking:
+            names.append(p.name if isinstance(p, PartPattern) else p._name)
+            p = p.owner if isinstance(p, PartPattern) else p._owner
+        if p is checking and all(names):
+            return ".".join(reversed(names))
     return part._name or part.path
 
 
@@ -288,9 +302,12 @@ class Spin:
 @dataclass(frozen=True)
 class Shift:
     """A straight-line motion (D1): a unit moved `vector` (mm) in the checking assembly's own axes, wherever it was
-    placed: a carriage along its rods (`mech.Slide`), a part moved out of a tool's way (`reach(..., at=)`)."""
+    placed: a carriage along its rods (`mech.Slide`), a part moved out of a tool's way (`reach(..., at=)`). `frame`
+    (A1): the assembly whose axes `vector` is in instead, a `mech` motion's own (its part's assembly); the kernel
+    applies that assembly's placement. Not compared: a shift equals another of the same vector."""
 
     vector: tuple = (0.0, 0.0, 0.0)
+    frame: object = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -321,14 +338,17 @@ def combine(moveds) -> "Moved":
                 order.append(unit)
                 turns[id(unit)], shifts[id(unit)] = [], None
             for m in motion.motions if isinstance(motion, Composed) else (motion,):
-                if isinstance(m, Shift):
-                    had = shifts[id(unit)]
-                    shifts[id(unit)] = m if had is None else Shift(tuple(a + b for a, b in zip(had.vector, m.vector)))
+                if isinstance(m, Shift):  # summed per frame (A1: two sub-assemblies' axes may differ)
+                    had = shifts[id(unit)] or {}
+                    old = had.get(id(m.frame))
+                    had[id(m.frame)] = m if old is None else Shift(tuple(a + b for a, b in zip(old.vector, m.vector)),
+                                                                  frame=m.frame)
+                    shifts[id(unit)] = had
                 else:
                     turns[id(unit)].append(m)
 
     def motion(unit):
-        parts = (*turns[id(unit)], *(() if shifts[id(unit)] is None else (shifts[id(unit)],)))
+        parts = (*turns[id(unit)], *(shifts[id(unit)] or {}).values())
         return parts[0] if len(parts) == 1 else Composed(parts)
 
     return Moved(" and ".join(m.label for m in moveds), tuple((u, motion(u)) for u in order))

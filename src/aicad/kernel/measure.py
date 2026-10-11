@@ -78,7 +78,7 @@ from OCP.TopoDS import TopoDS_Compound
 
 from aicad.checks import (FAIL, PASS, BeltRule, Check, CheckResult, Composed, Declaration, Fits, Gap, HoleCheck,
                           MaxOverhang, MinWall, NoInterference, PartDistance, Reach, RigidSweep, Rotate, ScrewFits,
-                          Shift, Spin, StackCheck, Swept, ThreadsMate)
+                          Shift, Spin, StackCheck, Swept, ThreadsMate, short_name)
 from aicad.core.datums import Datum, DatumRef
 from aicad.core.graph import EncapsulationError, ModelError, Ref
 from aicad.timing import span, timed
@@ -87,6 +87,7 @@ from aicad.core.units import Bound, Quantity, mm
 from aicad.diagnostics import coord_text, point_text
 from aicad.errors import AicadError, _text
 from aicad.kernel.evaluate import Built, port_frame
+from aicad.kernel.units import frame_of, rel, resolve
 from aicad.kernel.history import shapes_of
 from aicad.kernel.mass import nodes as _walk  # every node, parent first (kernel.cards walks it too)
 from aicad.kernel.faces import (FaceKey, centroid, edges_of, faces_of, is_planar, plane_normal, solids_of,
@@ -150,6 +151,16 @@ def _handled(on_error: OnError, err: BaseException, check_path: str) -> tuple[st
 
 
 def _run_part(node: Built, profile: Profile, on_error: OnError) -> list[CheckResult]:
+    from aicad.checks import _CHECKING
+
+    token = _CHECKING.set(node.part)  # A1: names below a direct child read as paths from here (`short_name`)
+    try:
+        return _run_part_checks(node, profile, on_error)
+    finally:
+        _CHECKING.reset(token)
+
+
+def _run_part_checks(node: Built, profile: Profile, on_error: OnError) -> list[CheckResult]:
     part = node.part
     declared: list[Declaration] = []
     error: tuple[str, str | None, str | None] | None = None
@@ -329,28 +340,15 @@ def _own_message(err: AicadError, check_path: str) -> str:
 
 
 def _child(node: Built, part: "Part | PartPattern", decl: Declaration) -> Built:
-    """The placed, evaluated subtree of `part`, which must be a direct child
-    of the checking part, or the checking part itself (its own body only,
-    without its children). A part pattern is a group: a `Built` whose
-    `part` is the pattern and whose children are its instances (`_units`)."""
-    owner = node.part
-    if part is owner:
-        return Built(owner, node.body, local_body=node.local_body, placement=node.placement, drilled=node.drilled)
-    if isinstance(part, PartPattern):
-        if part.owner is not owner or any(node.children.get(i.name) is None for i in part.instances):
-            raise EncapsulationError(
-                f"{decl.label} uses {part.path}, which is not a part pattern of {owner.path}; checks can only name "
-                f"its own children ({', '.join(node.children) or 'none'}) or self",
-                path=owner.path, source=decl.source,
-            )
-        return Built(part, None, {i.name: node.children[i.name] for i in part.instances})
-    if part.owner is not owner or node.children.get(part.name) is None:
-        raise EncapsulationError(
-            f"{decl.label} uses {part.path}, which is not a direct child of {owner.path}; "
-            f"checks can only name its own children ({', '.join(node.children) or 'none'}) or self",
-            path=owner.path, source=decl.source,
-        )
-    return node.children[part.name]
+    """The placed, evaluated subtree of `part`, a part the check names: the checking part itself (its own body only),
+    a direct child, or a part exported up to one (A1, `kernel.units.resolve`). A part pattern is a group: a `Built`
+    whose `part` is the pattern and whose children are its instances (`_units`)."""
+    return resolve(node, part, decl)
+
+
+def _unit_of(node: Built, part, decl: Declaration) -> Built:
+    """A sweep's unit (A1): any part below `node`, as the kit's declaration vouched for it (`resolve(named=False)`)."""
+    return resolve(node, part, decl, named=False)
 
 
 def _units(built: Built) -> list[Built]:
@@ -1411,11 +1409,11 @@ def _motion_trsf(node: Built, motion, unit: Built | None = None) -> gp_Trsf:
         rot = gp_Trsf()
         rot.SetRotation(gp_Ax1(gp_Pnt(*frame.origin), gp_Dir(*frame.n)), math.radians(motion.degrees))
         return rot
-    if isinstance(motion, Shift):  # D1: a straight line in the checking assembly's own axes
+    if isinstance(motion, Shift):  # D1: a straight line in the checking assembly's own axes (A1: or its frame's)
         move = gp_Trsf()
         move.SetTranslation(gp_Vec(*motion.vector))
-        return move if node.placement is None else node.placement.Multiplied(move).Multiplied(
-            node.placement.Inverted())
+        place = frame_of(node, motion).placement
+        return move if place is None else place.Multiplied(move).Multiplied(place.Inverted())
     rot, shift = gp_Trsf(), gp_Trsf()
     if isinstance(motion, Spin):
         rot.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), math.radians(motion.turn))

@@ -532,24 +532,46 @@ def _free_motion(model, frame, mode, bound: str) -> str:
     return f"{part} is free to move along {axis}: nothing on the path holds it that way"
 
 
-def measure_holds(node, decl, profile, declared=(), reader=None):
-    """`decl` (a `Holds`) on `node`'s placed children."""
-    from aicad.kernel.measure import _child, _result
+def _path_info(node, path: list, g, profile) -> tuple[dict, str]:
+    """The path parts' data, by name `(data, None, temp, why)` (`along` set once their members are built), and "" ; or
+    `({}, why)` naming the first part with no stiffness or strength data."""
     from aicad.process import mechanical_of
-    from aicad.structure.holds import LoadError
 
-    path = [_child(node, p, decl).part.name for p in decl.path]
-    g = graph(node)
     info = {}
     for name in path:
         b = node.children[name]
         mat, data = mechanical_of(b.part, profile)
         if data is None:
             known = ", ".join([*d.PRINTED, *d.METAL])
-            return _result(node, decl, FAIL, f"{name} is {mat}, which has no stiffness or strength data in aicad "
-                           f"({known}): leave it off the path, or make it of one of these")
+            return {}, (f"{name} is {mat}, which has no stiffness or strength data in aicad ({known}): leave it off "
+                        f"the path, or make it of one of these")
         temp, why = _service_temp(b.part, g, name, profile)
         info[name] = (data, None, temp, why)
+    return info, ""
+
+
+def _path_model(node, g, path: list, links: dict, info: dict, carried: list, held: list, profile,
+                spare=()) -> tuple:
+    """`(model, Path)`: the path's frame built, each member's along-the-layers and joints' zones read into `info`.
+    `measure_holds` and belt_ok's frame rule share it."""
+    model = build_model(node, g, path, profile, links, carried, held, spare)
+    for name, m in model.members.items():
+        data, _, temp, why = info[name]
+        info[name] = (data, _along_layers(node.children[name], m.axis, profile), temp, why)
+        m.zones = _zones(model, name, m)
+    return model, Path(path, info, profile.walls * profile.nozzle.value, profile.infill)
+
+
+def measure_holds(node, decl, profile, declared=(), reader=None):
+    """`decl` (a `Holds`) on `node`'s placed children."""
+    from aicad.kernel.measure import _child, _result
+    from aicad.structure.holds import LoadError
+
+    path = [_child(node, p, decl).part.name for p in decl.path]
+    g = graph(node)
+    info, why = _path_info(node, path, g, profile)
+    if why:
+        return _result(node, decl, FAIL, why)
     links = {(a, b): g.link(a, b) for a, b in combinations(path, 2) if g.link(a, b)}
     lonely = _disconnected(path, links)
     if lonely:
@@ -575,13 +597,8 @@ def measure_holds(node, decl, profile, declared=(), reader=None):
     spare = [] if decl.supports else [h for p in path for nb in g.neighbours(p) if nb not in path
                                       and _structural(g, nb) for h in held_at(g, p, nb, f"{nb} (off the path)")
                                       if all(h.point.tolist() != x.point.tolist() for x in held)]
-    model = build_model(node, g, path, profile, links, [c for case in cases for c in case.carried], held, spare)
-    for name, m in model.members.items():
-        data, _, temp, why = info[name]
-        along = _along_layers(node.children[name], m.axis, profile)
-        info[name] = (data, along, temp, why)
-        m.zones = _zones(model, name, m)
-    p = Path(path, info, profile.walls * profile.nozzle.value, profile.infill)
+    model, p = _path_model(node, g, path, links, info, [c for case in cases for c in case.carried], held, profile,
+                           spare)
     readings = [_readings(model, case, bound, p, profile, decl) for case in cases for bound in BOUNDS]
     return verdict(node, decl, model, p, readings, profile)
 
@@ -896,7 +913,7 @@ def frame_path(node, belt, profile, declared=()) -> tuple[list, str, object]:
     """The parts that close `belt`'s loop (E1 spec §3, belt_ok's frame rule): a `holds` in the same checks() whose
     loads take the belt (or all), else the shortest chain of parts joining the parts that hold its wraps (through the
     connection graph, not its slides' moving parts, feet or belts), less the parts with no stiffness data (bought-in
-    parts carry their load rigidly to the frame). `(path, "", the holds or None)`, or `([], why, None)` when it cannot
+    parts carry their load rigidly to the frame) and the wraps' own parts. `(path, "", the holds or None)`, or `([], why, None)` when it cannot
     be modelled."""
     from aicad.kernel.loads import _structural, child_of
     from aicad.parts import Foot
@@ -937,6 +954,8 @@ def frame_path(node, belt, profile, declared=()) -> tuple[list, str, object]:
     # costs two: left out): the base under two towers and the rods bearing on both are both in the loop
     chain = sorted((p for p in from_start if p in from_goal and from_start[p] + from_goal[p] < shortest + 2.0 - 1e-9),
                    key=lambda p: from_start[p])
+    # the wraps' own parts (a pulley, an idler) stay off it even with data: a metal pulley joins the frame through
+    # its bought-in motor, which is not on it, so on the path it would join nothing
     path = [p for p in chain if mechanical_of(node.children[p].part, profile)[1] is not None and p not in ends]
     if not path:
         return [], "no part between its wraps has stiffness data", None
@@ -944,8 +963,9 @@ def frame_path(node, belt, profile, declared=()) -> tuple[list, str, object]:
 
 
 def belt_frame(node, belt, profile, declared, reader) -> tuple[list, list, str]:
-    """`(path, readings, why)`: `belt`'s tension alone on the frame that closes its loop, both bounds."""
-    from aicad.structure.holds import Holds
+    """`(path, readings, why)`: `belt`'s tension alone on the frame that closes its loop, both bounds (set up as
+    `measure_holds` sets up its path; a belt's tension balances, so no spare supports)."""
+    from aicad.structure.holds import Holds, LoadError
 
     path, why, given = frame_path(node, belt, profile, declared)
     if not path:
@@ -954,26 +974,18 @@ def belt_frame(node, belt, profile, declared, reader) -> tuple[list, list, str]:
     decl = Holds(path=tuple(node.children[p].part for p in path), loads=(belt,),
                  supports=given.supports if given is not None else ())
     g = graph(node)
-    info = {}
-    from aicad.process import mechanical_of
-
-    for name in path:
-        b = node.children[name]
-        _, data = mechanical_of(b.part, profile)
-        temp, _ = _service_temp(b.part, g, name, profile)
-        info[name] = (data, True, temp, "")
+    info, why = _path_info(node, path, g, profile)
+    if why:
+        return path, [], why
     links = {(a, b): g.link(a, b) for a, b in combinations(path, 2) if g.link(a, b)}
     if _disconnected(path, links):
         return path, [], f"{', '.join(_disconnected(path, links))} joins none of the rest"
     cases = _cases(node, decl, declared, g, path, reader, profile)
     if not cases or not cases[0].balance:
         return path, [], "the belt's pulls do not both reach the frame"
-    from aicad.structure.holds import LoadError
-
     try:
         held = _supports(node, decl, g, path) if decl.supports else []
     except LoadError as err:
         return path, [], err.message
-    model = build_model(node, g, path, profile, links, cases[0].carried, held)
-    p = Path(path, info, profile.walls * profile.nozzle.value, profile.infill)
+    model, p = _path_model(node, g, path, links, info, cases[0].carried, held, profile)
     return path, [_readings(model, cases[0], bound, p, profile, decl) for bound in BOUNDS], ""

@@ -3,7 +3,7 @@ half-lap (pins, dovetail keys) whose screws the kit sizes and checks; holds() ta
 couple; refusals name the fix; aicad help fdm."""
 import pytest
 
-from aicad import M3, M3_FLAT, Assembly, Box, Datum, Extrude, N, Part, Sketch, build, mm, no_interference, xyz
+from aicad import M3, M3_FLAT, M4, M4_FLAT, Assembly, Box, Datum, Extrude, N, Part, Sketch, build, mm, no_interference, xyz
 from aicad.kits import fdm
 from aicad.profile import Profile
 from aicad.structure import Load, Support, holds
@@ -115,11 +115,18 @@ def test_pins_and_dovetail_keys(keyed):
     assert any(name.startswith("seam_key_0_") for name in _names(keyed, "base_1"))
     # the keys stand 6mm (2 x d) past the upper ply's end at x -15, into base_0's sockets
     assert bounds(keyed.built.children["base_1"].shape)[0] == pytest.approx(-21.0)
+    # so base_1 is 221mm long, over a 220mm bed: the help says to leave room for the keys (review T9 minor 1)
+    [over] = [d for d in keyed.diagnostics if d.code == "exceeds-build-volume"]
+    assert over.path.endswith("base_1")
 
 
 def test_socket_heads_get_counterbores():
     built = build(_machine(screws=M3), PETG)
     assert built.built.children["base_1"].part.seam_screws_0.spec.seat == "counterbore"
+    # base_1 prints upside down: each counterbore's floor is a ring printed over the bore, allowed on the seam's
+    # screws alone, with its span
+    overhangs = [d for d in built.diagnostics if d.code == "potential-overhang"]
+    assert overhangs and all(d.suppressed_reason and "a 6mm bridge round its 3.4mm bore" in d.suppressed_reason for d in overhangs)
     # under the head from the counterbore's floor (3.2mm down): an M3x6 stays inside the 10mm plate (an M3x10 stood
     # 3.2mm out of its underside)
     [seam] = [c for c in built.checks if c.name == "base seam 0: screw_fits"]
@@ -140,6 +147,19 @@ def test_the_keys_sit_in_sockets_with_play(keyed, lap):
     assert 0 < total(lap) - total(keyed) < 500  # the sockets' play, about 140mm³ round six keys
 
 
+def _tip(through, into, length, thick):
+    """`(the screw's tip above the plate's underside, the most it may be there to pass its nut by a pitch, the wall
+    over the nut, under the seat)`, mm, read from the holes' specs: the tip is `length` below where the screw's length
+    is counted from (`bearing_depth`), the nut pulled to its pocket's end."""
+    from aicad.hole.checks import bearing_depth
+
+    screw = through.item
+    pocket = into.segments[0].length.value
+    tip = thick - bearing_depth(through) - length
+    return tip, pocket - screw.nut_h.value - screw.pitch.value, thick / 2 - pocket, \
+        thick / 2 - through.seat_length.value
+
+
 def test_the_screws_stay_inside_the_plate(lap):
     """The default seam's M3_FLAT: the longest stock screw whose tip stays inside the 10mm plate (an M3x10 stood
     0.2mm out of it, its head 0.2mm down), its head sunk and its nut's pocket deepened to leave equal walls over the
@@ -150,6 +170,50 @@ def test_the_screws_stay_inside_the_plate(lap):
     assert "under seat 1.72mm" in seat.message
     nuts = lap.built.children["base_0"].part.seam_nuts_0.spec
     assert nuts.segments[0].length.value == pytest.approx(3.28)  # 5mm ply less the 1.72mm wall over the nut
+    # the built holes put the M3x8's tip 0.38mm above the underside, 0.38mm past the nut's pitch (review T9 minor 8)
+    screws = lap.built.children["base_1"].part.seam_screws_0.spec
+    tip, most, over, under = _tip(screws, nuts, 8.0, 10.0)
+    assert 0 < tip <= most + 1e-9 and over == pytest.approx(1.72) and under == pytest.approx(1.72)
+
+
+@pytest.mark.parametrize("screw", [M3_FLAT, M3, M4_FLAT, M4])
+def test_the_kit_never_picks_a_screw_out_of_the_plate(screw):
+    """Every plate thickness from 6 to 20mm: the length the kit picks keeps its tip inside the plate, past its nut by
+    a pitch, and a [fdm] min_wall over the nut and under the seat, or it picks none (review T9-I1: on 6 to 10mm
+    plates it fell back to a screw standing out of the underside)."""
+    from aicad import hole
+
+    picked = []
+    for half_mm in range(12, 41):
+        thick = half_mm / 2
+        got = fdm._fastening(screw, thick, "nut_trap", None)
+        if got is None:
+            continue
+        length, pocket, recess = got
+        seat = "countersink" if screw.head == "flat" else "counterbore"
+        through = hole.clearance(screw, seat=seat, recess=None if recess is None else recess * mm)
+        tip, most, over, under = _tip(through, hole.nut_trap(screw, depth=pocket * mm), length, thick)
+        assert 0 <= tip <= most + 1e-9 and min(over, under) >= 0.8 - 1e-9, (thick, length, tip, most, over, under)
+        picked.append(thick)
+    assert picked and picked == [t / 2 for t in range(int(2 * picked[0]), 41)]  # every plate from the thinnest up
+
+
+@pytest.mark.parametrize("screw, thick, need", [(M3_FLAT, 7, 8.5), (M3, 7, 8.5), (M4, 9, 10.5)])
+def test_a_plate_too_thin_for_its_screws_is_refused(screw, thick, need):
+    """No stock length keeps its tip in and its walls: refused at the line, naming the plate it needs."""
+    class Thin(BasePlate):
+        def build(self):
+            self.plate = Box(400 * mm, 200 * mm, thick * mm)
+
+    class Machine(Assembly):
+        def build(self):
+            self.base = fdm.split(Thin(), at=[xyz(x=0 * mm)], screws=screw)
+
+    refused = build(Machine(), PETG)
+    assert any(d.code == "bad-feature-args" and f"a plate at least {need:g}mm thick" in d.message
+               for d in refused.diagnostics), [d.message for d in refused.diagnostics]
+    assert fdm._fastening(screw, need, "nut_trap", None) is not None
+    assert fdm._fastening(screw, need - 0.5, "nut_trap", None) is None
 
 
 class Thick(BasePlate):
@@ -183,15 +247,23 @@ class Curved(Part):
     process = "fdm"
 
     def build(self):
-        self.body = Extrude(Sketch.circle(150 * mm), 8 * mm)
+        self.body = Extrude(Sketch.circle(150 * mm), 10 * mm)  # 8mm before Fix C2: too thin for an M3_FLAT seam
 
 
 @pytest.mark.parametrize("kw, words", [
     ({"seam": "glue"}, "seam is 'lap', 'dovetail' or 'pins'"),
     ({"at": [xyz(z=5 * mm)]}, "planes as xyz(x=...) or xyz(y=...)"),
-    ({"at": [xyz(x=0 * mm), xyz(y=0 * mm)]}, "one axis per call"),
     ({"at": [xyz(x=300 * mm)]}, "each plane must cut the part"),
+    ({"at": []}, "at takes one plane or more"),
     ({"extent": ((0, 0), (1, 1))}, "extent is ((x0, y0, z0), (x1, y1, z1))"),
+    # review T9-I2: laps that would overlap, or run past the part's end
+    ({"at": [xyz(x=-10 * mm), xyz(x=10 * mm)]}, "x=-10mm and x=10mm are 20mm apart, closer than their laps need "
+                                                 "(30mm): cut at x=20mm or further"),
+    ({"at": [xyz(x=190 * mm)]}, "the lap at x=190mm runs past the part's end at x=200mm: cut at x=185mm or "
+                                "further in"),
+    ({"at": [xyz(x=180 * mm)], "seam": "dovetail"}, "cut at x=179mm or further in"),
+    # review T9 minor 3: too narrow for two screws
+    ({"extent": ((-200, -8, 0), (200, 8, 10))}, "too short for two M3_FLAT"),
 ])
 def test_refusals_name_the_fix(kw, words):
     args = {"at": [xyz(x=0 * mm)], **kw}
@@ -204,6 +276,92 @@ def test_refusals_name_the_fix(kw, words):
     assert not result.ok and any(words in d.message and d.code == "bad-feature-args" for d in result.diagnostics)
 
 
+def test_a_piece_split_again_is_refused():
+    """Review T9-I3: a piece of a split is not split again (its seams' holes and its print direction are its
+    split's): both axes are cut in one call."""
+    class Again(Assembly):
+        def build(self):
+            self.a = fdm.split(BasePlate(), at=[xyz(x=0 * mm)])
+            self.b = fdm.split(self.a[0], at=[xyz(y=0 * mm)])
+
+    refused = build(Again(), PETG)
+    assert any(d.code == "bad-feature-args" and "a piece of another fdm.split (a_0)" in d.message
+               and "at=[xyz(x=...), xyz(y=...)]" in d.message for d in refused.diagnostics), \
+        [d.message for d in refused.diagnostics]
+
+
+def test_a_template_assigned_or_split_already_is_refused():
+    """Review T9 minor 2: a template already assigned stays a child overlapping its pieces; one split twice
+    makes two sets of pieces."""
+    class Assigned(Assembly):
+        def build(self):
+            self.t = BasePlate()
+            self.base = fdm.split(self.t, at=[xyz(x=0 * mm)])
+
+    class Twice(Assembly):
+        def build(self):
+            plate = BasePlate()
+            self.a = fdm.split(plate, at=[xyz(x=0 * mm)])
+            self.b = fdm.split(plate, at=[xyz(x=50 * mm)])
+
+    for machine, words in ((Assigned(), "already assigned as t"), (Twice(), "already split")):
+        refused = build(machine, PETG)
+        assert any(d.code == "bad-feature-args" and words in d.message for d in refused.diagnostics), \
+            [d.message for d in refused.diagnostics]
+
+
+class Wide(BasePlate):
+    """A 400 x 300 x 10mm plate: too long for a 220mm bed on both axes."""
+
+    def build(self):
+        self.plate = Box(400 * mm, 300 * mm, 10 * mm)
+
+
+@pytest.fixture(scope="module")
+def grid():
+    class Machine(Assembly):
+        def build(self):
+            self.base = fdm.split(Wide(), at=[xyz(x=0 * mm), xyz(y=0 * mm)])
+
+        def checks(self):
+            pieces = self.base.pieces
+            for k, a in enumerate(pieces):
+                for b in pieces[k + 1:]:
+                    yield no_interference(a, b)
+
+    return build(Machine(), PETG)
+
+
+def test_both_axes_in_one_call(grid):
+    """Four pieces, x then y (base_<i>_<j>), each on the bed, sharing no volume and leaving no gap: where the seams
+    cross, the lap across x runs on through the crossing for the pieces before the y cut (j 0), those after stop
+    short of it. Each piece keeps one ply on every seam (the lower when i + j is even), so every tongue lies on the
+    bed; each seam has its own screws, checked."""
+    from aicad.kernel.faces import bounds
+    from aicad.kernel.hole_checks import Rays
+
+    assert grid.ok, [d.message for d in grid.diagnostics if d.level in ("error", "warning")]
+    assert not [d for d in grid.diagnostics if d.level == "warning"]
+    children = grid.built.children
+    assert sorted(children) == ["base_0_0", "base_0_1", "base_1_0", "base_1_1"]
+    for name, unit in children.items():
+        box = bounds(unit.shape)
+        assert box[3] - box[0] <= 220 and box[4] - box[1] <= 220, name
+    assert [children[n].part.print_direction for n in sorted(children)] == [None, (0, 0, -1), (0, 0, -1), None]
+    apart = [c for c in grid.checks if c.name.startswith("no_interference")]
+    assert len(apart) == 6 and all(c.passed for c in apart), [c.message for c in apart if not c.passed]
+    seams = [c for c in grid.checks if c.name.startswith("base seam")]
+    assert len(seams) == 4 and all(c.passed for c in seams), [c.message for c in seams if not c.passed]
+    assert "base seam 0 (base_0_0–base_1_0): screw_fits" in [c.name for c in seams]
+    # every point of the plate, off the screws' lines, in each ply, is in exactly one piece: the crossing too
+    rays = {name: Rays(unit.shape) for name, unit in children.items()}
+    for x in (-150, -12, -7, 7, 12, 150):
+        for y in (-120, -12, -7, 7, 12, 120):
+            for z in (2.5, 7.5):
+                holders = [name for name, ray in rays.items() if ray.inside((x, y, z))]
+                assert len(holders) == 1, ((x, y, z), holders)
+
+
 def test_a_part_without_boxes_takes_extent():
     class NoBoxes(Assembly):
         def build(self):
@@ -214,7 +372,7 @@ def test_a_part_without_boxes_takes_extent():
 
     class Given(Assembly):
         def build(self):
-            self.disc = fdm.split(Curved(), at=[xyz(x=0 * mm)], extent=((-150, -150, 0), (150, 150, 8)))
+            self.disc = fdm.split(Curved(), at=[xyz(x=0 * mm)], extent=((-150, -150, 0), (150, 150, 10)))
 
     assert build(Given(), PETG).ok
 
@@ -224,6 +382,9 @@ def test_help_fdm():
 
     text = fdm.fdm_text()
     assert "fdm.split" in text and "across its layers" in text and "the couple across" in text
+    # Fix C2: both axes in one call; the plies fail before the screws; the rigid bound pries
+    assert "cut both axes in one call" in text and "usually fail before its screws" in text
+    assert "in the rigid bound the lap grips its plies and the moment pries the screws" in text
     assert main(["help", "fdm"]) == 0
 
     import anyio

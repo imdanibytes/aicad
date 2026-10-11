@@ -67,7 +67,7 @@ def test_the_help_pages_worked_axis_builds_clean():
     exec(compile(BELT_EXAMPLE, "<belts help>", "exec"), scope)
     result = build(scope["Axis"]())
     names = [c.name for c in result.checks]
-    assert sum(n.startswith("belt_ok") for n in names) == 10 and any(n.startswith("turns") for n in names), names
+    assert sum(n.startswith("belt_ok") for n in names) == 11 and any(n.startswith("turns") for n in names), names
     assert any(n.startswith("drives") for n in names), names
     assert all(c.status == "pass" for c in result.checks), [(c.name, c.message) for c in result.checks
                                                             if c.status != "pass"]

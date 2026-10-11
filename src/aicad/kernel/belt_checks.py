@@ -385,7 +385,55 @@ def _tension(solved, belt) -> tuple:
         Input("span", span * 1000 * mm, "measured", f"{belt.path}'s longest span"))
 
 
-def measure_belt_rule(node: Built, decl):
+def _frame(solved, belt, node, profile, declared, reader) -> tuple:
+    """The frame rule (E1 spec §3): the belt's tension alone on the parts that close its loop (`kernel.structure`),
+    both bounds: the belt slackens by Σ F·δ / T as the frame gives; the tensioner must take that up, else the tension
+    it reaches is T x its take-up / the slack (linear: the give scales with the tension). A failure when even rigid
+    joints slacken it past the take-up; a warning (`fixity-decides`) when only pinned ones do."""
+    from aicad.kernel.structure import belt_frame
+
+    T = (belt.tension if getattr(belt, "tension", None) is not None else belt.spec.t_general).value
+    path, readings, why = belt_frame(node, belt, profile, declared, reader)
+    if why:
+        return PASS, (f"the frame between its wraps is not checked: {why}: holds(...) on the parts between them "
+                      f"checks it"), None, None, ()
+    rigid, pinned = readings
+    if rigid.sol is None:
+        return FAIL, (f"the frame between its wraps ({', '.join(path)}) is a mechanism under its {T:.3g}N: "
+                      f"{rigid.free}: it cannot hold the tension"), None, None, ()
+    given = abs(_range_lengths(node, belt)[1] - _range_lengths(node, belt)[0]) if belt.tensioner is not None else 0.0
+    slack = {r.bound: r.slack for r in readings if r.sol is not None}
+    closes = f"the frame ({', '.join(path)}) closes {rigid.closing:.3g}mm (joints rigid)"
+    if pinned.sol is not None:
+        closes += f" to {pinned.closing:.3g}mm (pinned)"
+    closes += f" under {T:.3g}N a span, slackening the belt {slack['rigid']:.3g}mm"
+    if "pinned" in slack:
+        closes += f" to {slack['pinned']:.3g}mm"
+    inputs = (Input("T", Quantity(T, "force"), "datasheet",
+                    "Gates Table 8 (general)" if getattr(belt, "tension", None) is None else "declared"),
+              Input("slack (rigid)", slack["rigid"] * mm, "derived", "Σ F·δ / T over the frame's give"),
+              Input("take-up", given * mm, "measured", "the tensioner's range"))
+    folds = rigid.rotation > 0.1
+    if belt.tensioner is None:
+        return PASS, f"{closes}; no tensioner takes it up (the clamps move whole teeth, 2mm)", "fixity-decides" \
+            if slack["rigid"] > 2.0 else None, slack["rigid"] * mm, inputs
+    reach_rigid = T * given / slack["rigid"] if slack["rigid"] > 1e-9 else math.inf
+    reach_pinned = T * given / slack["pinned"] if slack.get("pinned", 0) > 1e-9 else (0.0 if "pinned" not in slack
+                                                                                       else math.inf)
+    if slack["rigid"] > given:
+        more = f" ({reach_pinned:.3g}N with its joints pinned)" if "pinned" in slack else ""
+        why_fold = " (outside small-deflection theory at that tension: it folds)" if folds else ""
+        return FAIL, (f"{closes}{why_fold}: the tensioner's range takes up only {given:.3g}mm, so it reaches only "
+                      f"{reach_rigid:.3g}N a span{more}, not {T:.3g}N: stiffen the frame between the wraps (a path at "
+                      f"the belt's height: the rods bearing on both towers, ribs), or holds(...) to see where it "
+                      f"gives"), None, slack["rigid"] * mm, inputs
+    if "pinned" not in slack or slack["pinned"] > given:
+        return PASS, (f"{closes}: the tensioner's {given:.3g}mm takes it up with its joints rigid, not pinned "
+                      f"({reach_pinned:.3g}N): their fixity decides it"), "fixity-decides", slack["rigid"] * mm, inputs
+    return PASS, f"{closes}, within the tensioner's {given:.3g}mm take-up", None, slack["rigid"] * mm, inputs
+
+
+def measure_belt_rule(node: Built, decl, profile=None, declared=(), reader=None):
     """`decl` (a `BeltRule`) on `node`'s belt."""
     from aicad.kernel.measure import _result
 
@@ -393,6 +441,9 @@ def measure_belt_rule(node: Built, decl):
     solved = solve_belt(node, belt)
     rule = decl.rule
     inputs, code = (), None
+    if rule == "frame":
+        status, message, warns, measured, inputs = _frame(solved, belt, node, profile, declared, reader)
+        return _result(node, decl, status, message, measured, None, warns=warns, inputs=inputs)
     if rule == "teeth":
         status, message, warns, measured = _teeth(solved, belt)
     elif rule == "wrap":

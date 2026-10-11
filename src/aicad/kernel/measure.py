@@ -293,10 +293,12 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
 
             return measure_holds(node, decl, profile, declared or [], _MASS.get() or MassReader(node, profile))
         if isinstance(decl, BeltRule):  # G2b
+            from aicad.checks import _MASS
             from aicad.kernel.belt_checks import measure_belt_rule
+            from aicad.kernel.mass import MassReader
 
             _child(node, decl.belt, decl)
-            return measure_belt_rule(node, decl)
+            return measure_belt_rule(node, decl, profile, declared or [], _MASS.get() or MassReader(node, profile))
     except AicadError as err:
         return _result(node, decl, FAIL, f"{decl.label}: {_own_message(err, node.part.path)}", code=err.code)
     except Exception as err:

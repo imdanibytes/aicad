@@ -865,3 +865,90 @@ def _plate(name: str, m, solved: list) -> list:
                         f"({r.bound} joints), past half its thickness: outside small-deflection theory "
                         f"({d.PLATES.title})")]
     return []
+
+
+def frame_path(node, belt, profile, declared=()) -> tuple[list, str, object]:
+    """The parts that close `belt`'s loop (E1 spec §3, belt_ok's frame rule): a `holds` in the same checks() whose
+    loads take the belt (or all), else the shortest chain of parts joining the parts that hold its wraps (through the
+    connection graph, not its slides' moving parts, feet or belts), less the parts with no stiffness data (bought-in
+    parts carry their load rigidly to the frame). `(path, "", the holds or None)`, or `([], why, None)` when it cannot
+    be modelled."""
+    from aicad.kernel.loads import _structural, child_of
+    from aicad.parts import Foot
+    from aicad.process import mechanical_of
+
+    for x in declared:
+        if type(x).__name__ == "Holds" and (x.loads is None or any(i is belt for i in x.loads)):
+            return [p.name for p in x.path], "", x
+    import heapq
+
+    g = graph(node)
+    ends = [child_of(node, w.part) for w in belt.wraps]
+    start, goal = ends[0], ends[-1] if belt.tensioner is None else child_of(node, belt.tensioner.part)
+
+    def cost(link) -> float:  # screws and joint()s join firmly, contacts bear one way, a press fit least
+        return 1.0 if (link.screws or link.jointed) else 2.0 if link.contacts else 3.0
+
+    def reach(source) -> dict:
+        best, heap = {source: 0.0}, [(0.0, source)]
+        while heap:
+            c, cur = heapq.heappop(heap)
+            if c > best.get(cur, math.inf):
+                continue
+            for nb in g.neighbours(cur):
+                if not _structural(g, nb) or isinstance(g.kids[nb].part, Foot):
+                    continue
+                nc = c + cost(g.link(cur, nb))
+                if nc < best.get(nb, math.inf):
+                    best[nb] = nc
+                    heapq.heappush(heap, (nc, nb))
+        return best
+
+    from_start, from_goal = reach(start), reach(goal)
+    if goal not in from_start:
+        return [], f"nothing joins {start} to {goal}", None
+    shortest = from_start[goal]
+    # every part on a route between the wraps' parts within one screwed hop of the cheapest (a dead end off the route
+    # costs two: left out): the base under two towers and the rods bearing on both are both in the loop
+    chain = sorted((p for p in from_start if p in from_goal and from_start[p] + from_goal[p] < shortest + 2.0 - 1e-9),
+                   key=lambda p: from_start[p])
+    path = [p for p in chain if mechanical_of(node.children[p].part, profile)[1] is not None and p not in ends]
+    if not path:
+        return [], "no part between its wraps has stiffness data", None
+    return path, "", None
+
+
+def belt_frame(node, belt, profile, declared, reader) -> tuple[list, list, str]:
+    """`(path, readings, why)`: `belt`'s tension alone on the frame that closes its loop, both bounds."""
+    from aicad.structure.holds import Holds
+
+    path, why, given = frame_path(node, belt, profile, declared)
+    if not path:
+        return [], [], why
+    # a holds of this loop gives its supports too (a tower screwed to a board that holds it down)
+    decl = Holds(path=tuple(node.children[p].part for p in path), loads=(belt,),
+                 supports=given.supports if given is not None else ())
+    g = graph(node)
+    info = {}
+    from aicad.process import mechanical_of
+
+    for name in path:
+        b = node.children[name]
+        _, data = mechanical_of(b.part, profile)
+        temp, _ = _service_temp(b.part, g, name, profile)
+        info[name] = (data, True, temp, "")
+    links = {(a, b): g.link(a, b) for a, b in combinations(path, 2) if g.link(a, b)}
+    if _disconnected(path, links):
+        return path, [], f"{', '.join(_disconnected(path, links))} joins none of the rest"
+    cases = _cases(node, decl, declared, g, path, reader, profile)
+    if not cases or not cases[0].balance:
+        return path, [], "the belt's pulls do not both reach the frame"
+    from aicad.structure.holds import LoadError
+
+    try:
+        held = _supports(node, decl, g, path) if decl.supports else []
+    except LoadError as err:
+        return path, [], err.message
+    model = build_model(node, g, path, profile, links, cases[0].carried, held)
+    p = Path(path, info, profile.walls * profile.nozzle.value, profile.infill)
+    return path, [_readings(model, cases[0], bound, p, profile, decl) for bound in BOUNDS], ""

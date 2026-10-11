@@ -29,7 +29,7 @@ from OCP.gp import gp_Ax3, gp_Dir, gp_Pln, gp_Pnt, gp_Trsf
 
 from aicad.kernel.faces import edges_of, faces_of, vertices_of
 from aicad.structure.sections import (CONVEX, THIN, Section, _basis, effective, hull_area, make, principal, torsion,
-                                     walls)
+                                     wall_circuit, walls)
 
 # numeric tolerances (design choice: sampling and geometry tolerances, not sourced engineering data)
 MERGE = 0.05  # mm: breakpoints closer than this are one
@@ -38,7 +38,8 @@ EDGE_STEP = 2.0  # mm: a boundary point every this along each edge (the extreme 
 ARC_POINTS = 64  # boundary points a whole circle takes at least (a Ø3's extreme fibre within 0.002mm)
 CONCENTRIC = 0.01  # mm: a hole's circle centred this near its outline's is concentric (a round tube)
 WALL_STEP = 0.05  # mm: the wall's thickness read this often round each loop (at most WALL_POINTS a region)
-WALL_POINTS = 1200
+WALL_POINTS = 600  # each against the far loop's pieces: within 0.4% of a read every 0.02mm on tubes 20 to 300mm,
+# 8ms a slice (1200 points read to the far loop's points gave +5.5% on a 300 x 40 x 0.8 tube)
 OPEN_POINTS = 400  # an open wall's pieces at most (each against every piece: 12ms a slice; 1200 gave the same J
 # within 0.4% on the Task 2 review's angles and slotted tubes at 90ms, 150 drifted 2.5%)
 
@@ -130,43 +131,9 @@ def _circle(wire) -> tuple[float, np.ndarray] | None:
     return 2 * c.Circle().Radius(), np.array((o.X(), o.Y(), o.Z()))
 
 
-def _loop_points(wire, step: float) -> tuple[np.ndarray, np.ndarray]:
-    """Points every about `step` along a wire (each at the middle of its piece) and the length each stands for."""
-    pts, ds = [], []
-    for e in edges_of(wire):
-        c = BRepAdaptor_Curve(e)
-        length = _length(e)
-        k = max(4, math.ceil(length / step))
-        u0, u1 = c.FirstParameter(), c.LastParameter()
-        for i in range(k):
-            p = c.Value(u0 + (u1 - u0) * (i + 0.5) / k)
-            pts.append((p.X(), p.Y(), p.Z()))
-            ds.append(length / k)
-    return np.array(pts), np.array(ds)
-
-
-def _circuit(wires) -> float:
-    """A closed region's ∮ds/t (Bredt): the wall's thickness at each point of each loop the distance to the nearest
-    other loop, half of each loop's ∮ds/t summed (outline and hole together walk the wall twice)."""
-    total_length = sum(_length(w) for w in wires)
-    step = max(WALL_STEP, total_length / WALL_POINTS)
-    loops = [_loop_points(w, step) for w in wires]
-    total = 0.0
-    for i, (pts, ds) in enumerate(loops):
-        others = np.vstack([q for k, (q, _) in enumerate(loops) if k != i])
-        t = np.empty(len(pts))
-        for a in range(0, len(pts), 256):
-            chunk = pts[a:a + 256]
-            t[a:a + 256] = np.sqrt(((chunk[:, None, :] - others[None, :, :]) ** 2).sum(axis=2).min(axis=1))
-        total += 0.5 * float(np.sum(ds / np.maximum(t, 1e-9)))
-    return total
-
-
-def _wall(wire, normal) -> tuple[np.ndarray, np.ndarray]:
-    """An open region's wall read round its outline (`walls`): `(ds, t)`, a piece every about `WALL_STEP` (at most
-    `OPEN_POINTS`), in order round the wire, seen along `normal`."""
-    a, b = _basis(normal)
-    step = max(WALL_STEP, _length(wire) / OPEN_POINTS)
+def _points(wire, step: float) -> np.ndarray:
+    """Points every about `step` along a wire, in order round it (each edge from its start as the wire runs), the
+    first of each piece: piece i runs to point i + 1, the last back to the first."""
     pts = []
     walk = BRepTools_WireExplorer(wire)
     while walk.More():
@@ -180,7 +147,21 @@ def _wall(wire, normal) -> tuple[np.ndarray, np.ndarray]:
             p = c.Value(u0 + (u1 - u0) * i / k)
             pts.append((p.X(), p.Y(), p.Z()))
         walk.Next()
-    flat = np.asarray(pts) @ np.c_[a, b]
+    return np.asarray(pts)
+
+
+def _circuit(wires) -> float:
+    """A closed region's ∮ds/t (Bredt, `wall_circuit`): each loop as pieces every about `WALL_STEP` (at most
+    `WALL_POINTS` in all), each wall read to the nearest other loop's pieces."""
+    step = max(WALL_STEP, sum(_length(w) for w in wires) / WALL_POINTS)
+    return wall_circuit([(p, np.roll(p, -1, axis=0)) for p in (_points(w, step) for w in wires)])
+
+
+def _wall(wire, normal) -> tuple[np.ndarray, np.ndarray]:
+    """An open region's wall read round its outline (`walls`): `(ds, t)`, a piece every about `WALL_STEP` (at most
+    `OPEN_POINTS`), seen along `normal`."""
+    a, b = _basis(normal)
+    flat = _points(wire, max(WALL_STEP, _length(wire) / OPEN_POINTS)) @ np.c_[a, b]
     return walls(flat, np.roll(flat, -1, axis=0))
 
 

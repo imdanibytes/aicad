@@ -237,3 +237,18 @@ def test_open_sections_j_against_the_stress_function(part, area, fd):
     [s] = slice_regions(_shape(part), (0, 0, 1), 25.0)
     assert s.kind == "open" and s.area == pytest.approx(area, rel=1e-3)
     assert 0.9 * fd < s.j <= 1.01 * fd
+
+
+class LongTube(Part):
+    """A 300 x 40 tube with 0.8 walls: a long thin loop, read a piece every 0.56mm."""
+
+    def build(self):
+        self.body = Box(300 * mm, 40 * mm, 50 * mm)
+        self.bore = Extrude(Sketch.rect(298.4 * mm, 38.4 * mm).on(self.body.top), 50 * mm, cut=True)
+
+
+def test_a_long_thin_tubes_wall_is_read_against_the_far_loops_pieces():
+    """Bredt's ∮ds/t with each wall read to the far loop's pieces: 650886, as read every 0.02mm (7s); its uniform
+    wall's 4·A_m²·t/L_m 650407. Read to the far loop's points it was 686901 (+5.5%, unsafe)."""
+    [s] = slice_regions(_shape(LongTube()), (0, 0, 1), 25.0)
+    assert s.kind == "closed" and s.j == pytest.approx(650886, rel=0.005)

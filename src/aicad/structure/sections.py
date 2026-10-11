@@ -72,6 +72,27 @@ def open_wall(ds, t) -> float:
     return float(0.5 * np.sum(ds * t ** 3) / 3)
 
 
+def wall_circuit(loops) -> float:
+    """A closed region's ∮ds/t (Bredt) from its loops, each as pieces (`starts`, `ends`: arrays n x 2 or n x 3, in any
+    order): the wall's thickness at each piece's middle the distance to the nearest other loop's piece, each piece
+    taken exactly (a far loop read at its points reads the wall up to √(t² + δ²), δ half a piece: Bredt's J 4-6% high
+    on a 300 x 40 x 0.8 tube); half of each loop's Σds/t summed (outline and hole together walk the wall twice)."""
+    pieces = [(np.asarray(a, float), np.asarray(b, float)) for a, b in loops]
+    total = 0.0
+    for i, (p0, p1) in enumerate(pieces):
+        a = np.vstack([q0 for k, (q0, _) in enumerate(pieces) if k != i])
+        chord = np.vstack([q1 for k, (_, q1) in enumerate(pieces) if k != i]) - a
+        sq = np.maximum((chord * chord).sum(axis=1), 1e-300)
+        mids, ds = (p0 + p1) / 2, np.linalg.norm(p1 - p0, axis=1)
+        t = np.empty(len(mids))
+        for j in range(0, len(mids), 256):
+            d = mids[j:j + 256, None, :] - a[None, :, :]
+            s = np.clip((d * chord[None, :, :]).sum(axis=2) / sq, 0.0, 1.0)
+            t[j:j + 256] = np.sqrt(((d - s[:, :, None] * chord[None, :, :]) ** 2).sum(axis=2).min(axis=1))
+        total += 0.5 * float(np.sum(ds / np.maximum(t, 1e-9)))
+    return total
+
+
 def bredt(area: float, enclosed: float, median: float, circuit: float | None = None) -> float:
     """J of a thin closed cell (Bredt): 4·A_m²/∮ds/t. `circuit` the wall's ∮ds/t read round it (a varying wall: its
     thin parts govern); without it a uniform wall t = A/L_m: 4·A_m²·A/L_m² (the mean wall overestimates J where the

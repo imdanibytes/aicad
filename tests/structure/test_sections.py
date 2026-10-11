@@ -5,8 +5,8 @@ import math
 import numpy as np
 import pytest
 
-from aicad.structure.sections import (bredt, composite, effective, make, open_thin, open_wall, principal,
-                                      roark_rectangle, round_j, walls)
+from aicad.structure.sections import (bredt, composite, effective, make, open_thin, open_wall,
+                                      principal, roark_rectangle, round_j, walls, wall_circuit)
 
 
 def test_a_rectangles_j_by_roark():
@@ -48,6 +48,28 @@ def test_an_open_walls_thickness_is_read_round_it():
     ds, t = walls(*_strip_pieces(0.7, 0.5))
     assert t[np.abs(ds - 0.5) < 1e-9][3:-3] == pytest.approx(2.0, abs=1e-9)
     assert t[np.abs(ds - 0.7) < 1e-9][3:-3] == pytest.approx(2.0, abs=1e-9)
+
+
+def _square_pieces(side, step):
+    """A centred square loop of `side` as pieces about `step` long (3D, z = 0: the kernel's points)."""
+    h = side / 2
+    corners = [(-h, -h), (h, -h), (h, h), (-h, h)]
+    starts, ends = [], []
+    for (x0, y0), (x1, y1) in zip(corners, corners[1:] + corners[:1]):
+        k = round(side / step)
+        for i in range(k):
+            starts.append((x0 + (x1 - x0) * i / k, y0 + (y1 - y0) * i / k, 0.0))
+            ends.append((x0 + (x1 - x0) * (i + 1) / k, y0 + (y1 - y0) * (i + 1) / k, 0.0))
+    return np.array(starts), np.array(ends)
+
+
+def test_a_closed_walls_circuit_is_read_against_the_far_loops_pieces():
+    """A 20mm square round a 19.6mm square, 0.2 walls, cut at 0.7 and 0.5: ∮ds/t is ½(the outline's 4·(19.6/0.2 +
+    2·asinh 1), its corners' walls read to the hole's corners, + the hole's 4·19.6/0.2) = 395.5, its pieces cut
+    anywhere (read at the far loop's points it was 19% low: Bredt's J 24% high)."""
+    exact = 0.5 * (4 * (19.6 / 0.2 + 2 * math.asinh(1)) + 4 * 19.6 / 0.2)
+    assert wall_circuit([_square_pieces(20, 0.7), _square_pieces(19.6, 0.5)]) == pytest.approx(exact, rel=2e-3)
+    assert wall_circuit([_square_pieces(20, 0.05), _square_pieces(19.6, 0.05)]) == pytest.approx(exact, rel=1e-4)
 
 
 def _rect_S(b, h):

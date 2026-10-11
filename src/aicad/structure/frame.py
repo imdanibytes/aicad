@@ -1,14 +1,21 @@
 """A 3D frame solved by the direct stiffness method (E1 spec §3): Timoshenko beams (Przemieniecki's 12x12) between
 nodes; rigid arms, joints and contacts as constraints between nodes, eliminated through the constraints' null space
 (no penalty stiffness: measured while planning, penalties 1e2 to 1e6 times the stiffest member left the probe
-plotter's frame unsolvable at a residual of 3%); one-way contacts released while they pull; a free motion the loads
-drive is a mechanism (`Unsolved`, its mode), one they do no work on is left where it is. Units N, mm, MPa (N/mm²),
-rad. Pure: numpy only."""
+plotter's frame unsolvable at a residual of 3%); one-way contacts by a primal active set (E1 Fix A: the contacts
+engaged and released one at a time, each step stopped where a released contact closes again, until every engaged
+contact presses and every released one stands open); a free motion the loads drive is a mechanism (`Unsolved`, the
+motion they drive), one they do no work on is left where it is. Units N, mm, MPa (N/mm²), rad. Pure: numpy only."""
 from dataclasses import dataclass, field
 
 import numpy as np
 
+from aicad.errors import AicadError
+
 SINGULAR = 1e-12  # a scaled eigenvalue under this: the frame moves freely (a mechanism)
+# numeric tolerances (design choice: not engineering data): a tie's two nodes this near are one point (mm); a beam
+# shorter than this has no length (mm)
+AT_ONE_POINT = 1e-3
+NO_LENGTH = 1e-9
 
 
 @dataclass
@@ -32,9 +39,10 @@ class Beam:
 
 @dataclass
 class Tie:
-    """Nodes `i` and `j` held together: an arm (`arm`: j moves rigidly with i, any distance apart), or, at one point,
-    a joint or contact holding the dofs `held` (0, 1, 2 along `frame`'s rows; 3, 4, 5 about them); `one_way` (a
-    contact): only dof 0, and only while j presses on i (its force along row 0 negative)."""
+    """Nodes `i` and `j` held together: an arm (`arm`: j moves rigidly with i, any distance apart), or, at one point
+    (within `AT_ONE_POINT`, else refused), a joint or contact holding the dofs `held` (0, 1, 2 along `frame`'s rows;
+    3, 4, 5 about them); `one_way` (a contact, row 0 its normal out of i into j): `held` must be (0,), and it holds
+    only while j presses on i (its force on j along row 0 positive), free to open (j moving off along row 0)."""
 
     i: int
     j: int
@@ -101,11 +109,14 @@ class Solution:
     beam_ends: list  # per beam: (12,) end forces in its own axes, at i then j (N, N·mm)
     tie_forces: list  # per tie: (6,) force and moment j takes from i, in the tie's frame (an arm's in world axes)
     reactions: dict  # node -> (6,)
-    released: list  # one-way ties found pulling
+    released: list  # one-way ties standing open
+    converged: bool = True  # False: the passes ran out before the contacts settled (the state given is consistent:
+    # its released ties carry nothing, but an engaged one may pull or a released one press back)
 
 
 class Unsolved(Exception):
-    """The frame moves freely: `mode` (n, 6), the free motion."""
+    """The frame moves freely: `mode` (n, 6), the free motion the loads drive (their projection on the free
+    motions, so two independent mechanisms are not mixed when only one is loaded)."""
 
     def __init__(self, mode):
         super().__init__("the frame is a mechanism")
@@ -149,13 +160,57 @@ def _null(C, ncols):
     if C.shape[0] == 0:
         return np.eye(ncols)
     U, s, Vt = np.linalg.svd(C, full_matrices=True)
-    rank = int((s > 1e-10 * s[0]).sum())
+    rank = int((s > 1e-10 * s[0]).sum()) if s.size and s[0] > 0 else 0
     return Vt[rank:].T
 
 
-def solve(frame: Frame, fixed: dict, loads: dict, *, passes: int = 8) -> Solution:
-    """`fixed` node -> dofs (0..5) held at zero; `loads` node -> (6,) force and moment. One-way ties that pull are
-    released and the frame solved again, up to `passes` times."""
+def _checked(frame: Frame) -> None:
+    """Refuse a frame the solver cannot stand behind: a beam of no length, a tie (not an arm) between nodes apart,
+    a one-way tie holding anything but its normal."""
+    for b in frame.beams:
+        if float(np.linalg.norm(np.subtract(frame.nodes[b.j], frame.nodes[b.i]))) < NO_LENGTH:
+            raise AicadError(f"a beam of zero length between frame nodes {b.i} and {b.j} ({b.tag}): join coincident "
+                             f"nodes with a Tie instead")
+    for t in frame.ties:
+        gap = float(np.linalg.norm(np.subtract(frame.nodes[t.j], frame.nodes[t.i])))
+        if not t.arm and gap > AT_ONE_POINT:
+            raise AicadError(f"a tie between frame nodes {t.i} and {t.j} {gap:.3g}mm apart ({t.tag}): a joint holds "
+                             f"one point; tie nodes apart with arm=True")
+        if t.one_way and tuple(t.held) != (0,):
+            raise AicadError(f"a one-way tie holds only its normal, held=(0,), not {tuple(t.held)} ({t.tag}): hold "
+                             f"the other dofs with a second tie")
+
+
+def _equilibrium(K, F, Z):
+    """The displacements on the constrained space `Z` (columns): `(u, None)`, or `(None, motion)` when a free motion
+    there is one the loads drive (the loads' projection on the free motions, mapped back: unit largest component)."""
+    if Z.shape[1] == 0:  # every dof held: nothing moves
+        return np.zeros(K.shape[0]), None
+    Kr = Z.T @ K @ Z
+    Fr = Z.T @ F
+    d = np.sqrt(np.maximum(np.abs(np.diag(Kr)), 1e-300))
+    Ks = Kr / d[:, None] / d[None, :]
+    w, V = np.linalg.eigh(Ks)
+    top = max(float(w[-1]), 1e-300)
+    live = w > SINGULAR * top
+    g = V.T @ (Fr / d)
+    # a free motion the loads drive: a mechanism; one they do no work on (a rod free to slide sideways between two
+    # faces it bears on) is left where it is
+    if (~live).any() and np.abs(g[~live]).max() > 1e-6 * max(np.abs(g).max(), 1e-300):
+        Q, _ = np.linalg.qr(V[:, ~live] / d[:, None])  # the free motions, orthonormal in displacement (Z's columns are)
+        motion = Z @ (Q @ (Q.T @ Fr))
+        return None, motion / np.abs(motion).max()
+    return Z @ ((V[:, live] @ (g[live] / w[live])) / d), None
+
+
+def solve(frame: Frame, fixed: dict, loads: dict, *, passes: int | None = None) -> Solution:
+    """`fixed` node -> dofs (0..5) held at zero; `loads` node -> (6,) force and moment. One-way ties by a primal
+    active set: all engaged first; then each pass either releases the one pulling hardest, or moves toward the
+    current state's solution only as far as the first released tie that closes (engaging it). It stops when every
+    engaged one-way tie presses and every released one stands open, or after `passes` passes (default 8 + 4 per
+    one-way tie; `Solution.converged` False). Where constraints are redundant (two ties on one motion), the forces
+    between them are the least-squares split (`lstsq`): any split balances, and this one is the even one."""
+    _checked(frame)
     n = len(frame.nodes)
     K = np.zeros((6 * n, 6 * n))
     kept = []
@@ -169,50 +224,79 @@ def solve(frame: Frame, fixed: dict, loads: dict, *, passes: int = 8) -> Solutio
     F = np.zeros(6 * n)
     for node, f in loads.items():
         F[6 * node:6 * node + 6] += f
-    released: set = set()
-    for _ in range(passes):
-        rows, owner = [], []
-        for k, t in enumerate(frame.ties):
-            if k in released:
-                continue
-            for row, d in _rows(frame, t, n):
-                rows.append(row)
+    base, owner = [], []
+    one: dict = {}  # one-way tie -> its row
+    for k, t in enumerate(frame.ties):
+        for row, d in _rows(frame, t, n):
+            if t.one_way:
+                one[k] = row
+            else:
+                base.append(row)
                 owner.append((k, d))
-        for node, dofs in fixed.items():
-            for d in dofs:
-                row = np.zeros(6 * n)
-                row[6 * node + d] = 1.0
-                rows.append(row)
-                owner.append((("fixed", node), d))
-        C = np.array(rows) if rows else np.zeros((0, 6 * n))
-        Z = _null(C, 6 * n)
-        Kr = Z.T @ K @ Z
-        Fr = Z.T @ F
-        d = np.sqrt(np.maximum(np.abs(np.diag(Kr)), 1e-300))
-        Ks = Kr / d[:, None] / d[None, :]
-        w, V = np.linalg.eigh(Ks)
-        live = w > SINGULAR * w[-1]
-        g = V.T @ (Fr / d)
-        # a free motion the loads drive: a mechanism; one they do no work on (a rod free to slide sideways between
-        # two faces it bears on) is left where it is
-        if (~live).any() and np.abs(g[~live]).max() > 1e-6 * max(np.abs(g).max(), 1e-300):
-            k = int(np.argmax(np.where(~live, np.abs(g), -1)))
-            raise Unsolved((Z @ (V[:, k] / d)).reshape(n, 6))
-        q = (V[:, live] @ (g[live] / w[live])) / d
-        u = Z @ q
-        # the ties' and supports' forces: Cᵀ λ = K u − F
-        lam = np.linalg.lstsq(C.T, K @ u - F, rcond=None)[0] if rows else np.zeros(0)
-        forces = {}
-        for (k, dof), value in zip(owner, lam):
-            forces.setdefault(k, np.zeros(6))[dof] = value
-        pulling = [k for k, t in enumerate(frame.ties)
-                   if t.one_way and k not in released and forces.get(k, np.zeros(6))[0] < -1e-9]
-        if not pulling:
+    for node, dofs in fixed.items():
+        for d in dofs:
+            row = np.zeros(6 * n)
+            row[6 * node + d] = 1.0
+            base.append(row)
+            owner.append((("fixed", node), d))
+    Cb = np.array(base) if base else np.zeros((0, 6 * n))
+    Z0 = _null(Cb, 6 * n)
+    cap = passes if passes is not None else 8 + 4 * len(one)
+    scale = max(1.0, float(np.abs(F).max()) if F.size else 0.0)
+    engaged = set(one)
+
+    def space(active):
+        if not active:
+            return Z0
+        Cc = np.array([one[k] for k in sorted(active)]) @ Z0
+        return Z0 @ _null(Cc, Z0.shape[1])
+
+    def forces_of(u, active):
+        rows = base + [one[k] for k in sorted(active)]
+        who = owner + [(k, 0) for k in sorted(active)]
+        lam = np.linalg.lstsq(np.array(rows).T, K @ u - F, rcond=None)[0] if rows else np.zeros(0)
+        out: dict = {}
+        for (k, dof), value in zip(who, lam):
+            out.setdefault(k, np.zeros(6))[dof] = value
+        return out
+
+    u, motion = _equilibrium(K, F, space(engaged))
+    if motion is not None:  # held by every contact it has and still free: a mechanism
+        raise Unsolved(motion.reshape(n, 6))
+    forces, converged = forces_of(u, engaged), False
+    for _ in range(cap):
+        # K u = F + Cᵀλ: λ is the force each row's constraint puts on j along the row (and −λ on i): what j takes
+        # from i; a support's λ its reaction on the frame. A one-way tie pulls when its λ is negative
+        pulling = {k: forces.get(k, np.zeros(6))[0] for k in engaged}
+        worst = min(pulling, key=lambda k: (pulling[k], k), default=None)
+        if worst is None or pulling[worst] >= -1e-9 * scale:
+            converged = True
             break
-        released |= set(pulling)
+        engaged.discard(worst)
+        while True:  # move toward the new state's solution, engaging any released tie that closes on the way
+            target, motion = _equilibrium(K, F, space(engaged))
+            step = (target - u) if motion is None else motion
+            size = max(float(np.abs(step).max()), 1e-300)
+            alpha, closing = (1.0 if motion is None else np.inf), None
+            for k in sorted(set(one) - engaged):
+                rate = float(one[k] @ step)
+                if rate < -1e-9 * size:
+                    gap = max(float(one[k] @ u), 0.0)
+                    if gap / -rate < alpha:
+                        alpha, closing = gap / -rate, k
+            if closing is None and motion is not None:  # nothing it can close on: free under the loads
+                raise Unsolved(motion.reshape(n, 6))
+            u = u + alpha * step
+            if closing is None:
+                break
+            engaged.add(closing)
+        forces = forces_of(u, engaged)
+    if not converged:  # out of passes: report the state reached, solved as it stands (its released ties carry 0)
+        u, motion = _equilibrium(K, F, space(engaged))
+        if motion is not None:
+            raise Unsolved(motion.reshape(n, 6))
+        forces = forces_of(u, engaged)
     ends = [kl @ (T @ u[idx]) for T, kl, idx in kept]
-    # K u = F + Cᵀλ: λ is the force each row's constraint puts on j along the row (and −λ on i): what j takes from i;
-    # a support's λ its reaction on the frame
     tie_forces = [forces.get(k, np.zeros(6)) for k in range(len(frame.ties))]
     reactions = {node: np.array([forces.get(("fixed", node), np.zeros(6))[d] for d in range(6)]) for node in fixed}
-    return Solution(u.reshape(n, 6), ends, tie_forces, reactions, sorted(released))
+    return Solution(u.reshape(n, 6), ends, tie_forces, reactions, sorted(set(one) - engaged), converged)

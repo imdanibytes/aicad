@@ -4,6 +4,7 @@ forces a tie carries."""
 import numpy as np
 import pytest
 
+from aicad.errors import AicadError
 from aicad.structure.frame import Beam, Frame, Tie, Unsolved, beam_local, solve
 
 E, NU = 1500.0, 0.3
@@ -106,3 +107,162 @@ def test_a_one_way_contact_holds_in_compression_and_lets_go_in_tension():
     assert pressed.tie_forces[0][0] == pytest.approx(10.0) and pressed.released == []
     pulled = stack(10.0)
     assert pulled.tie_forces[0][0] == pytest.approx(0.0, abs=1e-9)
+
+
+# --- E1 Fix A (Task 3 review): the contacts' active set, the solver's guards, skew and torsion --------------------
+
+UP = ((0, 0, 1), (1, 0, 0), (0, 1, 0))
+
+
+def _on_contacts(xs, loads, engaged=None, passes=None):
+    """A beam along x on one-way contacts (ground nodes fixed) at `xs`, held at its first node in x, y and about x and
+    y; `engaged` (a mask) makes the contacts plain two-way ties or leaves them out (the brute force's states)."""
+    f = Frame()
+    ns = [f.node((x, 0, 0)) for x in xs]
+    for a, b in zip(ns, ns[1:]):
+        f.beams.append(Beam(a, b, E, G, 300, 2000, 2000, 1000, 250, 250, (0, 1, 0)))
+    gs = [f.node((x, 0, 0)) for x in xs]
+    index = {}  # contact -> its tie (the contacts first: a tie's index is its contact's)
+    for k, (g, nd) in enumerate(zip(gs, ns)):
+        if engaged is None or engaged[k]:
+            index[k] = len(f.ties)
+            f.ties.append(Tie(g, nd, frame=UP, held=(0,), one_way=engaged is None))
+    f.ties.append(Tie(gs[0], ns[0], frame=UP, held=(1, 2, 3, 4)))
+    sol = solve(f, {g: range(6) for g in gs}, {ns[k]: np.array([0, 0, fz, 0, 0, 0]) for k, fz in loads.items()},
+                passes=passes)
+    return sol, ns, gs, index
+
+
+def _valid_states(xs, loads):
+    """Every contact state (brute force) in which the engaged contacts press and the released ones stand open."""
+    import itertools
+
+    found = []
+    for mask in itertools.product([0, 1], repeat=len(xs)):
+        try:
+            sol, ns, gs, index = _on_contacts(xs, loads, engaged=mask)
+        except Unsolved:
+            continue
+        if all(sol.tie_forces[index[k]][0] >= -1e-9 for k in index) and all(
+                sol.u[ns[k]][2] >= -1e-9 for k in range(len(xs)) if not mask[k]):
+            found.append(mask)
+    return found
+
+
+def test_a_contact_that_pulls_is_released():
+    """The upper bar held at its top, the lower one pushed down off it: the contact lets go (released), the lower bar
+    carries its load alone (PL/EA)."""
+    f = Frame()
+    low = _bar(f, (0, 0, 0), (0, 0, 50))
+    high = _bar(f, (0, 0, 50), (0, 0, 80))
+    f.ties.append(Tie(low[-1], high[0], frame=UP, held=(0,), one_way=True))
+    f.ties.append(Tie(low[-1], high[0], frame=UP, held=(1, 2, 3, 4, 5)))
+    sol = solve(f, {low[0]: range(6), high[-1]: range(6)}, {low[-1]: np.array([0, 0, -10.0, 0, 0, 0])})
+    assert sol.released == [0] and sol.tie_forces[0][0] == pytest.approx(0.0, abs=1e-9)
+    assert sol.u[low[-1]][2] == pytest.approx(-10.0 * 50 / (E * A))
+
+
+def test_several_one_way_contacts_settle_on_a_valid_state():
+    """A beam on seven contacts under random loads (the Task 3 review's probe: releasing every pulling contact at
+    once and never pressing one back gave 38 wrong states and 4 false mechanisms in 300): each solve presses only
+    where it is engaged and opens only where it is released, and is a mechanism only when no valid state exists."""
+    rng = np.random.default_rng(0)
+    xs = [0, 60, 120, 180, 240, 300, 360]
+    for _ in range(30):
+        loads = {k: float(rng.normal(-5, 8)) for k in range(len(xs))}
+        truth = _valid_states(xs, loads)
+        try:
+            sol, ns, gs, _ = _on_contacts(xs, loads)
+        except Unsolved:
+            assert not truth, loads
+            continue
+        got = tuple(0 if k in sol.released else 1 for k in range(len(xs)))
+        assert got in truth, (loads, got, truth)
+        assert sol.converged
+        assert all(sol.tie_forces[k][0] >= -1e-9 for k in range(len(xs)) if k not in sol.released)
+        assert all(sol.u[ns[k]][2] - sol.u[gs[k]][2] >= -1e-9 for k in sol.released)
+
+
+def test_a_released_contact_the_load_presses_back_is_engaged_again():
+    """The review's example: contact 2 released early would be left penetrating; the only valid state holds it."""
+    loads = {0: -3.99, 1: -6.06, 2: 0.12, 3: -4.16, 4: -9.29, 5: -2.11, 6: 5.43}
+    sol, ns, gs, _ = _on_contacts([0, 60, 120, 180, 240, 300, 360], loads)
+    assert sol.released == [4, 5, 6]
+
+
+def test_running_out_of_passes_says_so_and_stays_consistent():
+    """A cap too small to settle: the solution is flagged, and the forces it reports are those of the state it
+    names (no released contact still carrying force)."""
+    xs, loads = [0, 60, 120, 180, 240, 300, 360], {0: -3.99, 1: -6.06, 2: 0.12, 3: -4.16, 4: -9.29, 5: -2.11, 6: 5.43}
+    sol, ns, gs, _ = _on_contacts(xs, loads, passes=1)
+    assert not sol.converged and len(sol.released) == 1
+    assert all(abs(sol.tie_forces[k][0]) < 1e-9 for k in sol.released)
+    assert _on_contacts(xs, loads)[0].converged
+
+
+def test_a_tie_between_nodes_apart_is_refused():
+    """A joint or contact holds two nodes at one point; nodes 20mm apart need an arm (statics: −2200 N·mm, not the
+    −2000 a point tie silently gave)."""
+    f = Frame()
+    a, b = f.node((0, 0, 0)), f.node((0, 0, 100))
+    c, d = f.node((0, 0, 120)), f.node((0, 0, 220))
+    f.beams += [Beam(a, b, E, G, 700, 1e5, 1e4, 3e4, 580, 580, (1, 0, 0)),
+                Beam(c, d, E, G, 700, 1e5, 1e4, 3e4, 580, 580, (1, 0, 0))]
+    f.ties.append(Tie(b, c))
+    with pytest.raises(AicadError, match="arm"):
+        solve(f, {a: range(6)}, {d: np.array([10.0, 0, 0, 0, 0, 0])})
+    f.ties[0] = Tie(b, c, arm=True)
+    assert solve(f, {a: range(6)}, {d: np.array([10.0, 0, 0, 0, 0, 0])}).reactions[a][4] == pytest.approx(-2200)
+
+
+def test_bad_frames_are_refused_and_a_held_frame_stands():
+    f = Frame()
+    a, b = f.node((0, 0, 0)), f.node((0, 0, 0))
+    f.beams.append(Beam(a, b, E, G, 1, 1, 1, 1, 1, 1, (1, 0, 0)))
+    with pytest.raises(AicadError, match="zero length"):
+        solve(f, {a: range(6)}, {b: np.ones(6)})
+    f = Frame()
+    a, b = f.node((0, 0, 0)), f.node((0, 0, 0))
+    for held in ((0, 1), (1,)):
+        f.ties = [Tie(a, b, frame=UP, held=held, one_way=True)]
+        with pytest.raises(AicadError, match="one-way"):
+            solve(f, {a: range(6)}, {})
+    f = Frame()  # every dof held: nothing moves, the supports take the load
+    nodes = _bar(f, (0, 0, 0), (0, 0, 100))
+    sol = solve(f, {k: range(6) for k in nodes}, {nodes[-1]: np.array([5.0, 0, 0, 0, 0, 0])})
+    assert np.abs(sol.u).max() == 0 and sol.reactions[nodes[-1]][0] == pytest.approx(-5.0)
+
+
+def test_the_mode_named_is_the_motion_the_loads_drive():
+    """Two hinged bars, only one of them loaded: the named motion moves the loaded one alone (an eigenvector of the
+    two free motions can mix them)."""
+    f = Frame()
+    a = _bar(f, (0, 0, 0), (0, 0, 50))
+    b = _bar(f, (100, 0, 0), (100, 0, 50))
+    ga, gb = f.node((0, 0, 0)), f.node((100, 0, 0))
+    f.ties += [Tie(ga, a[0], held=(0, 1, 2, 3, 5)), Tie(gb, b[0], held=(0, 1, 2, 3, 5))]  # each free about y
+    with pytest.raises(Unsolved) as found:
+        solve(f, {ga: range(6), gb: range(6)}, {b[-1]: np.array([1.0, 0, 0, 0, 0, 0])})
+    mode = found.value.mode
+    assert np.abs(mode[a[-1]]).max() < 1e-9 * np.abs(mode[b[-1]]).max()
+
+
+def test_a_skew_member_bends_about_both_its_axes():
+    """A cantilever on a skew axis, Iy ≠ Iz, loaded along its local y and z: each tip deflection its own closed form
+    (the transform and the Iy/Iz orientation), and twisted, θ = TL/GJ."""
+    x = np.array([1.0, 2.0, 2.0]) / 3.0
+    hint = np.array([0.0, 0.0, 1.0])
+    y = hint - x * (x @ hint)
+    y /= np.linalg.norm(y)
+    z = np.cross(x, y)
+    L, Iy, Iz, J, A_ = 120.0, 4000.0, 900.0, 1500.0, 200.0
+    f = Frame()
+    p, q = f.node((0, 0, 0)), f.node(tuple(L * x))
+    f.beams.append(Beam(p, q, E, G, A_, Iy, Iz, J, KAPPA * A_, KAPPA * A_, tuple(hint)))
+    P, T = 3.0, 500.0
+    sol = solve(f, {p: range(6)}, {q: np.r_[P * y + 2 * P * z, T * x]})
+    tip = sol.u[q]
+    along_y = P * L ** 3 / (3 * E * Iz) + P * L / (G * KAPPA * A_)
+    along_z = 2 * P * L ** 3 / (3 * E * Iy) + 2 * P * L / (G * KAPPA * A_)
+    assert tip[:3] @ y == pytest.approx(along_y, rel=1e-9) and tip[:3] @ z == pytest.approx(along_z, rel=1e-9)
+    assert tip[3:] @ x == pytest.approx(T * L / (G * J), rel=1e-9)

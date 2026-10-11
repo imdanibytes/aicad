@@ -166,7 +166,11 @@ def _null(C, ncols, scale=None):
     motion out of the free space, and the forces stopped balancing the loads)."""
     if C.shape[0] == 0:
         return np.eye(ncols)
-    U, s, Vt = np.linalg.svd(C, full_matrices=True)
+    try:
+        U, s, Vt = np.linalg.svd(C, full_matrices=True)
+    except np.linalg.LinAlgError:  # LAPACK's gesdd fails to converge on some finite C (A1 after-probe 3): Cᵀ's left
+        Ut, s, _ = np.linalg.svd(C.T, full_matrices=True)  # vectors are C's right ones, by another path
+        Vt = Ut.T
     ref = s[0] if scale is None else scale
     rank = int((s > 1e-10 * ref).sum()) if s.size and ref > 0 else 0
     return Vt[rank:].T

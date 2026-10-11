@@ -645,6 +645,9 @@ def check_part(value: object, what: str, source: str | None, *, tool: bool = Fal
     of one) is `bad-check-args` (spec M2d §1) unless `tool` (no_interference
     checks a tool's envelope). Kits validate their checks' parts with it
     (`mech.meshes`, `mech.turns`)."""
+    from aicad.core.part import export_target
+
+    value = export_target(value) if isinstance(value, Port) and value.kind == "part" else value  # A1: a part port
     if not isinstance(value, (Part, PartPattern)):
         raise ModelError(
             f"{what}: expected a child Part like self.lid (or a part pattern like self.posts), got {value_text(value)}",

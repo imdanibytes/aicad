@@ -25,7 +25,7 @@ from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.mesh import Mesh
 from aicad.kits.mech.rack import RackSpec
-from aicad.kits.mech.slide import LeadScrewPair, Slide, expand
+from aicad.kits.mech.slide import Exported, LeadScrewPair, Slide, expand
 from aicad.kits.mech.spec import GearError
 from aicad.kits.mech.worm import WormPair
 
@@ -146,7 +146,7 @@ class Link:
     at: Quantity
 
 
-class Train:
+class Train(Exported):
     """`mech.Train([(pair, a, b), (pair, a, b, at), ...], same_shaft=[(x, y), (x, y, n), ...])` (G2a spec §3.4):
     each link a pair (`Mesh` of gears or a rack, `WormPair`: a the worm) and its two child parts, b in direction
     `at` from a (default 0deg); each `same_shaft` item two members on one shaft, y `n` along it from x. The first
@@ -291,6 +291,15 @@ class Train:
                                          + tuple(p for slide in slid for p in slide.rides)))
         # the longest link period in input degrees: a link's own period over its a's turn per input degree
         self._period = max(period / abs(self._factors[link.a][1]) for link, (_, _, period, _) in zip(made, relations))
+
+    @property
+    def moving(self) -> tuple:
+        return (*self.members, *(part for part, _ in self.carried))
+
+    @property
+    def part(self):
+        """The input: its assembly's axes are the train's (`Exported.frame`)."""
+        return self.input
 
     def _reach(self, member, factor, source) -> None:
         old = self._factors.get(member)

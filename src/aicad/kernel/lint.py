@@ -2791,7 +2791,7 @@ def _unused_ports(built: Built) -> list[Diagnostic]:
         for name, port in part.ports.items():
             # a loaded port (`load=`) is an interface to the world by intent (a wall face, a shelf's seat); a
             # hole pattern given its hardware is there for the bill of materials, its screws bought in (M2d Task 8)
-            if used(port) or id(port) in forwarded_by or port.load is not None or (
+            if used(port) or id(port) in forwarded_by or port.load is not None or port.kind in ("part", "motion") or (
                     port.kind == "pattern" and port.hardware is not None):
                 continue
             message = f"port '{name}' is not used by any joint"

@@ -13,11 +13,11 @@ from aicad.checks import Moved, Rotate, short_name
 from aicad.core.part import Part, Port
 from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
-from aicad.kits.mech.slide import AXES, expand
+from aicad.kits.mech.slide import AXES, Exported, expand
 from aicad.kits.mech.spec import GearError
 
 
-class Swing:
+class Swing(Exported):
     """`mech.Swing(part, about, range, *, at=None, carried=(), rides=())` (G2b spec §4): `part` (a direct child)
     turns about `about` (a frame or datum port of a direct child: its origin and n, right-handed) over `range` (low,
     high angles), built at `at` (default low); `carried` parts turn with it; `rides` are never swept against them.
@@ -71,7 +71,7 @@ class Swing:
         return Moved(self.label(a), tuple((m, move) for m in self.moving))
 
 
-class Follower:
+class Follower(Exported):
     """`mech.Follower(part, along, rides_on, *, carried=(), stop=None)` (G2b spec §4): `part` (a direct child) moves
     on the line `along` (`"+z"` ... or a direction, in the assembly's axes): it rises along it, whichever way points up
     in the built root (gravity is its -z; a line square to gravity is refused when checked), when what it rides on

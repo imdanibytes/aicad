@@ -36,7 +36,24 @@ def expand(items, what: str, source) -> tuple[Part, ...]:
     return tuple(out)
 
 
-class Slide:
+class Exported:
+    """A1 (spec §2): a motion its assembly may export, `self.port("travel", slide)`, for a parent's checks
+    (`self.x.travel`). Its direction is in the axes of the assembly holding its part (`frame`), wherever it is
+    checked from: the kernel applies that assembly's placement to its `Shift`s."""
+
+    motion_kind = "motion"
+
+    @property
+    def frame(self):
+        """The assembly whose axes the motion's direction is in: its part's."""
+        return self.part.owner
+
+    def ported_parts(self) -> tuple:
+        """Every part the motion names: what a motion port's assembly must hold as its own children."""
+        return (*self.moving, *getattr(self, "rides", ()))
+
+
+class Slide(Exported):
     """`mech.Slide(part, along, range, *, at=None, carried=(), rides=())` (D1 spec §4): `part` (a direct child)
     slides along `along` (`"+x"` ... `"-z"` or a direction, in the assembly's axes) over `range` (low, high), built
     at `at` (default low). `range`, `at` and every position (`to()`, a stroke's labels) are on one scale along the

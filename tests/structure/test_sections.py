@@ -5,7 +5,8 @@ import math
 import numpy as np
 import pytest
 
-from aicad.structure.sections import bredt, composite, effective, make, open_thin, principal, roark_rectangle, round_j
+from aicad.structure.sections import (bredt, composite, effective, make, open_thin, open_wall,
+                                      principal, roark_rectangle, round_j, walls, wall_circuit)
 
 
 def test_a_rectangles_j_by_roark():
@@ -20,6 +21,55 @@ def test_the_other_classes():
     assert round_j(10, 8) == pytest.approx(math.pi * (10 ** 4 - 8 ** 4) / 32)
     assert open_thin(2 * (50 + 1), 50) == pytest.approx(51 * (50 / 51) ** 3 / 3)  # a 50 x 1 strip: bt³/3
     assert bredt(76, 19 * 19, 76) == pytest.approx(4 * 361 ** 2 * 76 / 76 ** 2)  # a 20 x 20 x 1 tube: 6859
+
+
+def _strip_pieces(step_bottom, step_top):
+    """A 50 x 2 strip's loop as pieces, clockwise (either way round), its bottom and top cut at different steps."""
+    corners = [(0, 0), (0, 2), (50, 2), (50, 0)]
+    steps = [0.01, step_top, 0.01, step_bottom]
+    starts, ends = [], []
+    for ((x0, y0), (x1, y1)), step in zip(zip(corners, corners[1:] + corners[:1]), steps):
+        k = round(math.hypot(x1 - x0, y1 - y0) / step)
+        for i in range(k):
+            starts.append((x0 + (x1 - x0) * i / k, y0 + (y1 - y0) * i / k))
+            ends.append((x0 + (x1 - x0) * (i + 1) / k, y0 + (y1 - y0) * (i + 1) / k))
+    return np.array(starts), np.array(ends)
+
+
+def test_an_open_walls_thickness_is_read_round_it():
+    """A 50 x 2 strip read round its loop: the inscribed circle is the wall's 2mm except within 1mm of a corner, so
+    ½∮t³/3 is bt³/3 − t⁴/6 (Roark's bt³/3 − 0.21t⁴: its ends' corners are its end correction). Each point's circle
+    is against the far face's pieces, not its points: faces cut at 0.7 and 0.5 still read 2mm (points 0.35 off the
+    nearest gave (2² + 0.35²)/2 = 2.06, J up to +9%)."""
+    ds, t = walls(*_strip_pieces(0.05, 0.05))
+    assert t.max() == pytest.approx(2.0) and t[200] == pytest.approx(0.05)  # by a corner: the circle touching both
+    assert open_wall(ds, t) == pytest.approx(50 * 8 / 3 - 16 / 6, rel=1e-4)
+    assert open_wall(ds, t) == pytest.approx(roark_rectangle(50, 2), rel=0.01)
+    ds, t = walls(*_strip_pieces(0.7, 0.5))
+    assert t[np.abs(ds - 0.5) < 1e-9][3:-3] == pytest.approx(2.0, abs=1e-9)
+    assert t[np.abs(ds - 0.7) < 1e-9][3:-3] == pytest.approx(2.0, abs=1e-9)
+
+
+def _square_pieces(side, step):
+    """A centred square loop of `side` as pieces about `step` long (3D, z = 0: the kernel's points)."""
+    h = side / 2
+    corners = [(-h, -h), (h, -h), (h, h), (-h, h)]
+    starts, ends = [], []
+    for (x0, y0), (x1, y1) in zip(corners, corners[1:] + corners[:1]):
+        k = round(side / step)
+        for i in range(k):
+            starts.append((x0 + (x1 - x0) * i / k, y0 + (y1 - y0) * i / k, 0.0))
+            ends.append((x0 + (x1 - x0) * (i + 1) / k, y0 + (y1 - y0) * (i + 1) / k, 0.0))
+    return np.array(starts), np.array(ends)
+
+
+def test_a_closed_walls_circuit_is_read_against_the_far_loops_pieces():
+    """A 20mm square round a 19.6mm square, 0.2 walls, cut at 0.7 and 0.5: ∮ds/t is ½(the outline's 4·(19.6/0.2 +
+    2·asinh 1), its corners' walls read to the hole's corners, + the hole's 4·19.6/0.2) = 395.5, its pieces cut
+    anywhere (read at the far loop's points it was 19% low: Bredt's J 24% high)."""
+    exact = 0.5 * (4 * (19.6 / 0.2 + 2 * math.asinh(1)) + 4 * 19.6 / 0.2)
+    assert wall_circuit([_square_pieces(20, 0.7), _square_pieces(19.6, 0.5)]) == pytest.approx(exact, rel=2e-3)
+    assert wall_circuit([_square_pieces(20, 0.05), _square_pieces(19.6, 0.05)]) == pytest.approx(exact, rel=1e-4)
 
 
 def _rect_S(b, h):

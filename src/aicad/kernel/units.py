@@ -12,6 +12,9 @@ direct child's name.
 - `units(node)` are the leaf parts below it, by path: what sweeps and reach measure one by one.
 
 Transforms need nothing new: `Built.body` and `Built.placement` are composed to the root."""
+import dataclasses
+from contextvars import ContextVar
+
 from aicad.core.graph import EncapsulationError, ModelError
 from aicad.core.part import PartPattern, export_gap, export_hint
 from aicad.help_pages import ADDRESSING
@@ -37,6 +40,7 @@ def rel(node: Built, part) -> str:
 
 def _below(node: Built, part) -> Built | None:
     """The placed node of `part` below `node`, by its chain of names; None when it is not below it."""
+    node = node.whole or node  # a flat view: by name through the tree as evaluated
     chain, p = [], part
     while p is not None and p is not node.part:
         chain.append(p)
@@ -47,8 +51,19 @@ def _below(node: Built, part) -> Built | None:
     for q in reversed(chain):
         b = b.children.get(_name(q))
         if b is None:
-            return None
+            return _search(node, part)
     return b
+
+
+def _search(node: Built, part) -> Built | None:
+    """The placed node of `part` anywhere below `node`, by identity."""
+    for c in node.children.values():
+        if c.part is part:
+            return c
+        found = _search(c, part)
+        if found is not None:
+            return found
+    return None
 
 
 def resolve(node: Built, part, decl, *, named: bool = True) -> Built:
@@ -108,3 +123,37 @@ def units(node: Built) -> dict:
 
     walk(node)
     return out
+
+
+# `run_checks`' flat views: id(node) -> (node, view), made once per run (`kernel.measure`), else fresh
+_VIEWS: ContextVar[dict | None] = ContextVar("aicad_units_views", default=None)
+
+
+def uname(b: Built) -> str:
+    """A unit's name in a flat view (`view`: its path below the checking node), else its part's own name."""
+    return b.unit or b.part.name
+
+
+def view(node: Built) -> Built:
+    """`node` seen flat (A1 spec §3): its children are its units (`units`), keyed by path and named so (`uname`); its
+    own part, body and placement; `whole` the node as evaluated. The structure kernel, written over direct children,
+    reads a machine of sub-assemblies through it."""
+    store = _VIEWS.get()
+    if store is not None and id(node) in store:
+        return store[id(node)][1]
+    kids = {k: dataclasses.replace(b, unit=k) for k, b in units(node).items()}
+    out = dataclasses.replace(node, children=kids, whole=node)
+    if store is not None:
+        store[id(node)] = (node, out)
+    return out
+
+
+def unit_of(node: Built, part) -> str | None:
+    """The key of `node`'s unit (a flat view's, or a direct child's) that is `part` or holds it, else None."""
+    p = part
+    while p is not None:
+        k = rel(node, p) if p is not node.part else None
+        if k is not None and k in node.children:
+            return k
+        p = _owner(p)
+    return None

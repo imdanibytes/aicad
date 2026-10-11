@@ -14,6 +14,7 @@ from OCP.gp import gp_Vec
 
 from aicad.kernel.evaluate import Built
 from aicad.kernel.sections import slice_regions, stations
+from aicad.kernel.units import uname
 from aicad.structure.data import KAPPA, NU, core_stiffness
 from aicad.structure.frame import Beam, Frame, Tie
 from aicad.structure.sections import about, composite, overlaps, principal
@@ -181,7 +182,7 @@ def build_member(frame: Frame, b: Built, e: float, attach, *, walls_t: float = 0
     together by a rigid arm across their shared plane. `e` the modulus (MPa); `attach` the world points joints, loads
     and supports attach at."""
     axis = member_axis(b, attach) if axis is None else np.asarray(axis, float)
-    m = Member(b.part.name or b.part.path, b, axis, e, e / (2 * (1 + NU.value)))
+    m = Member(uname(b) or b.part.path, b, axis, e, e / (2 * (1 + NU.value)))
     raw = [(s, w, slice_regions(b.shape, axis, s, walls_t, phi)) for s, w in stations(b.shape, axis, n)]
     m.slices = len(raw)
     m.groups = _group(raw, axis)

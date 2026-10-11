@@ -193,7 +193,8 @@ def _supports(node, decl, g, path: list) -> list:
             out.append(Held(holder, np.asarray(port_frame(node, s.target).origin, float), dofs, dofs,
                             f"Support({s.target}, {s.kind!r})"))
             continue
-        names = [i.name for i in s.target.instances] if hasattr(s.target, "instances") else [s.target.name]
+        names = ([child_of(node, i) for i in s.target.instances] if hasattr(s.target, "instances")
+                 else [child_of(node, s.target)])
         for name in names:
             if s.kind == "feet":
                 feet = [nb for nb in g.neighbours(name) if isinstance(g.kids[nb].part, Foot)]
@@ -690,10 +691,11 @@ def _path_model(node, g, path: list, links: dict, info: dict, carried: list, hel
 
 def measure_holds(node, decl, profile, declared=(), reader=None):
     """`decl` (a `Holds`) on `node`'s placed children."""
-    from aicad.kernel.measure import _child, _result
+    from aicad.kernel.loads import child_of
+    from aicad.kernel.measure import _result
     from aicad.structure.holds import LoadError
 
-    path = [_child(node, p, decl).part.name for p in decl.path]
+    path = [child_of(node, p) for p in decl.path]  # A1: `node` is the checking node's flat view
     g = graph(node)
     info, why = _path_info(node, path, g, profile)
     if why:
@@ -1106,7 +1108,7 @@ def frame_path(node, belt, profile, declared=()) -> tuple[list, str, object]:
 
     for x in declared:
         if isinstance(x, Holds) and (x.loads is None or any(i is belt for i in x.loads)):
-            return [p.name for p in x.path], "", x
+            return [child_of(node, p) for p in x.path], "", x
     import heapq
 
     g = graph(node)

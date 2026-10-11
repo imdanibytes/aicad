@@ -121,10 +121,12 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
     from aicad.kernel.mass import MassReader  # here: kernel.mass imports nothing of this module, but keeps it light
 
     from aicad.kernel.connections import _GRAPHS  # E1: one connection graph per assembly per run
+    from aicad.kernel.units import _VIEWS  # A1: one flat view per checking node per run
 
     results: list[CheckResult] = []
     token = _UNITS.set({})
     graphs_token = _GRAPHS.set({})
+    views_token = _VIEWS.set({})
     mass_token = _MASS.set(MassReader(built, profile))  # G2b: mass() and part.mass inside checks()
     try:
         for node in _walk(built):
@@ -134,6 +136,7 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
         _UNITS.reset(token)
         _MASS.reset(mass_token)
         _GRAPHS.reset(graphs_token)
+        _VIEWS.reset(views_token)
     return results
 
 
@@ -310,14 +313,22 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             from aicad.checks import _MASS
             from aicad.kernel.mass import MassReader
             from aicad.kernel.structure import measure_holds
+            from aicad.kernel.units import view
 
-            return measure_holds(node, decl, profile, declared or [], _MASS.get() or MassReader(node, profile))
+            for p in decl.path:  # A1: each named part a direct child or exported (the supports' parts too)
+                _child(node, p, decl)
+            for s in decl.supports:
+                _child(node, s.target.owner if isinstance(s.target, Port) else s.target, decl)
+            return measure_holds(view(node), decl, profile, declared or [], _MASS.get() or MassReader(node, profile))
         if isinstance(decl, BeltRule):  # G2b
             from aicad.checks import _MASS
             from aicad.kernel.belt_checks import measure_belt_rule
             from aicad.kernel.mass import MassReader
+            from aicad.kernel.units import view
 
             home = _home(node, decl.belt, decl)
+            if decl.rule == "frame":  # A1: its loop may close through the checking part (a holds of it, its base)
+                home = view(node)
             return _reported(node, measure_belt_rule(home, decl, profile, declared or [],
                                                      _MASS.get() or MassReader(node, profile)))
     except AicadError as err:

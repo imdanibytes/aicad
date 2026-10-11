@@ -9,6 +9,7 @@ import numpy as np
 
 from aicad.core.units import Quantity, record_text
 from aicad.kernel.evaluate import Built, placed_direction, port_frame
+from aicad.kernel.units import frame_of
 
 G_MM = 9806.65  # mm/s², standard gravity (G2b's `drive_data.G`)
 
@@ -45,10 +46,10 @@ def _n(newtons: float) -> str:
 
 
 def child_of(node: Built, part) -> str | None:
-    """The name of `node`'s direct child that is `part` or holds it."""
-    while part is not None and part.__dict__.get("_owner") is not node.part:
-        part = part.__dict__.get("_owner")
-    return part.name if part is not None and part.name in node.children else None
+    """The name of `node`'s child that is `part` or holds it (A1: a flat view's unit, by path)."""
+    from aicad.kernel.units import unit_of
+
+    return unit_of(node, part)
 
 
 def belt_forces(node: Built, belt, tension: float, case: str) -> list[Force]:
@@ -108,7 +109,7 @@ def drive_forces(node: Built, decl, reader, case: str) -> list[Force]:
         parts.append(decl.link)  # as measure_drives counts it
     grams, _ = mass_and_centre([n for p in parts for n in reader.nodes(p)], reader.profile)
     m_kg = grams / 1000
-    v = np.asarray(placed_direction(node, slide.vector), float)
+    v = np.asarray(placed_direction(frame_of(node, slide), slide.vector), float)
     up = float(v[2])
     fric = _friction(decl, m_kg, parts, max(0.0, 1 - up * up) ** 0.5)[0]
     peak = m_kg * decl.accel.value / 1000 + fric

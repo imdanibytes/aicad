@@ -29,6 +29,7 @@ from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built
 from aicad.kernel.faces import faces_of, plane_normal, vertices_of
 from aicad.kernel.sections import _boundary, props
+from aicad.kernel.units import uname, unit_of
 
 # numeric tolerances (design choice: geometric tolerances, not sourced engineering data)
 COAXIAL = 0.2  # mm: a screw's holes on one axis within this (screw_fits' own)
@@ -347,7 +348,8 @@ def _chained(bores: list[_Bore]) -> list[Screw]:
 
 def screws(a: Built, b: Built) -> list[Screw]:
     """Screws between `a` and `b` (and their descendants), either way round (named by their parts)."""
-    return [s for s in _chained(_bores({a.part.name: a, b.part.name: b})) if {s.a, s.b} == {a.part.name, b.part.name}]
+    na, nb = uname(a), uname(b)
+    return [s for s in _chained(_bores({na: a, nb: b})) if {s.a, s.b} == {na, nb}]
 
 
 def _planes(shape) -> list:
@@ -379,7 +381,7 @@ def contacts(a: Built, b: Built) -> list[Contact]:
             if area < LEAST:
                 continue
             centre = sum(p[0] * p[1] for p in parts) / area
-            out.append(Contact(a.part.name, b.part.name, tuple(centre), tuple(na), float(area), tuple(common)))
+            out.append(Contact(uname(a), uname(b), tuple(centre), tuple(na), float(area), tuple(common)))
     return out
 
 
@@ -391,7 +393,7 @@ def touch(a: Built, b: Built) -> Touch | None:
     best = _coaxial(a, b, TOUCH)
     if best is None:
         return None
-    return Touch(a.part.name, b.part.name, tuple(float(x) for x in best[1]), tuple(float(x) for x in best[2]))
+    return Touch(uname(a), uname(b), tuple(float(x) for x in best[1]), tuple(float(x) for x in best[2]))
 
 
 def slides(a: Built, b: Built) -> bool:
@@ -518,12 +520,10 @@ def _joined(node: Built) -> dict:
     from aicad.kernel.evaluate import port_frame
 
     def child_of(part):
-        while part is not None and part.__dict__.get("_owner") is not node.part:
-            part = part.__dict__.get("_owner")
-        return part.name if part is not None and part.name in node.children else None
+        return unit_of(node, part)
 
     out = {}
-    for j in node.part.joints:
+    for j in (j for part in _assemblies(node) for j in part.joints):
         if not isinstance(j.anchor, Port) or not isinstance(j.moving, Port):
             continue
         a, b = child_of(j.anchor.owner), child_of(j.moving.owner)
@@ -534,6 +534,19 @@ def _joined(node: Built) -> dict:
         except AicadError:  # a joint whose frame cannot be read joins nothing here; its own checks say why
             continue
         out[tuple(sorted((a, b)))] = point
+    return out
+
+
+def _assemblies(node: Built) -> list:
+    """The parts whose joints join `node`'s children: its own, and in a flat view (A1) the sub-assemblies its
+    units came from."""
+    out, seen = [node.part], {id(node.part)}
+    for b in node.children.values():
+        p = b.part.__dict__.get("_owner")
+        while p is not None and p is not node.part and id(p) not in seen:
+            seen.add(id(p))
+            out.append(p)
+            p = p.__dict__.get("_owner")
     return out
 
 

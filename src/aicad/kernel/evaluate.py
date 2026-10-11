@@ -114,6 +114,10 @@ class Built:
     drilled: dict = field(default_factory=dict)
     # each xyz a feature's placement or holes resolved, and its (u, v), by feature (`LocalBody.points`; L1)
     points: dict = field(default_factory=dict)
+    # A1: the name a check's flat view gives this node (`kernel.units.view`: its path below the checking node)
+    unit: str | None = None
+    # A1: a flat view's node as evaluated, whose children are the direct children (`kernel.units.view`)
+    whole: "Built | None" = None
 
     def __post_init__(self):
         if self.local_body is None:
@@ -261,6 +265,8 @@ class Built:
             self.meetings,
             self.drilled,
             self.points,
+            self.unit,
+            self.whole,
         )
 
     def placement_of(self, child_name: str) -> dict:

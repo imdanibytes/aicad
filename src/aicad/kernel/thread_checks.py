@@ -36,9 +36,10 @@ from aicad.checks import FAIL, PASS
 from aicad.core.graph import EncapsulationError
 from aicad.core.units import Bound, deg, mm
 from aicad.kernel.faces import FaceKey, faces_of
-from aicad.kernel.hole_checks import Outcome, _move, _off_axis, _shown, _world, hole_axes
+from aicad.kernel.hole_checks import Outcome, _below, _move, _off_axis, _shown, _world, hole_axes
 from aicad.kernel.measure import _compound, _local_text, face_at
 from aicad.kernel.threads import form_for
+from aicad.kernel.units import resolve
 from aicad.process import process_of
 from aicad.profile import active_profile
 from aicad.refs.tags import face_label
@@ -59,14 +60,13 @@ INTERFERE = "threads-interfere"
 
 def _child(node, feature, what: str, decl):
     """The node of the part whose own feature `feature` is: a direct child (or a placed pattern instance), or a part
-    exported up to one (A1, refused naming the port to add when it is not)."""
-    from aicad.kernel.units import resolve
-
+    exported up to one (A1, refused naming the port to add when it is not); a part outside `node`, or its own, is
+    refused with this check's own advice."""
     part = feature.owner
     child = None
     if part is not None and part.owner is node.part:
         child = node.children.get(part.name)
-    elif part is not None:
+    elif part is not None and part is not node.part and _below(part, node.part):
         child = resolve(node, part, decl)
     if child is None:
         raise EncapsulationError(f"threads_mate {what}: {feature.path} is not a feature of a direct child of "

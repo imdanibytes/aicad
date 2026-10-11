@@ -901,11 +901,13 @@ def _gap_faces(node: Built, face: "Port | Ref", decl: Gap) -> list:
 
 
 def _reachable(node: Built, part, decl) -> bool:
-    """Whether a check may name `part`'s ports (A1): a direct child, or a part exported up to one; an unexported
-    one raises its `encapsulation` (naming the port to add)."""
+    """Whether a check may name `part`'s ports (A1): True for a direct child with a node, or a part exported up to
+    one; False only for a direct child without one. An unexported or unrelated part raises its `encapsulation`
+    (`resolve`, naming the port to add) rather than returning False."""
     if part.owner is node.part:
         return node.children.get(part.name) is not None
-    return resolve(node, part, decl) is not None
+    resolve(node, part, decl)
+    return True
 
 
 class FramesMeet(Exception):

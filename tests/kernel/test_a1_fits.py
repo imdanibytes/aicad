@@ -2,6 +2,7 @@
 threads_mate on its thread and tapped hole, each measured where the sub-assembly places it (turned too), and
 reading as the same check inside the sub-assembly does."""
 from aicad import M3_FLAT, Assembly, Box, Part, build, deg, fits, gap, mm, no_interference, screw_fits, threads_mate
+import pytest
 from aicad.profile import Profile
 from tests.holes.test_screw_fits import stack
 from tests.threads.test_mate import Clamp
@@ -101,3 +102,156 @@ def test_a_part_naming_itself_in_a_check_reads_its_own_name_below_the_root():
     for top, path in ((Case(), "case"), (Shelf2(), "shelf2.case")):
         names = sorted(c.name for c in build(top).checks if c.path == path)
         assert names == ["fits(board, case)", "no_interference(board, case)"], names
+
+
+# A1 batch fixes (T3 minors): refusals of gap and threads_mate at depth; a pattern's instances, a hole-pattern port
+# and a frame end through exports; a part's own holes and a sibling's, refused alike at the root and below it.
+
+
+def test_gap_on_an_unexported_part_is_refused_naming_the_port():
+    class Closed(Shelf):
+        def build(self):
+            self.low = Slab()
+            self.high = Slab().at(0 * mm, 0 * mm, 10 * mm)
+
+    class Outer(Assembly):
+        def build(self):
+            self.shelf = Closed()
+
+        def checks(self):
+            yield gap(self.shelf.low.top, self.shelf.high.bottom, at_least=5 * mm)
+
+    [c] = [c for c in build(Outer()).checks if c.path == "outer"]
+    assert c.status == "fail" and c.code == "encapsulation", c.message
+    assert 'add self.port("low", self.low) in Closed.build()' in c.message, c.message
+
+
+def test_threads_mate_on_an_unexported_screw_is_refused_naming_the_port():
+    class Outer(Assembly):
+        def build(self):
+            self.clamp = Clamp()
+
+        def checks(self):
+            yield threads_mate(self.clamp.screw.thread, self.clamp.nut.tapped)
+
+    [c] = [c for c in build(Outer(), Profile(process="fdm")).checks if c.path == "outer"]
+    assert c.status == "fail" and c.code == "encapsulation", c.message
+    assert 'add self.port("screw", self.screw) in Clamp.build()' in c.message, c.message
+
+
+class Rack(Assembly):
+    """Two slabs as a pattern (z 0 to 4, 10 to 14), exported."""
+
+    def build(self):
+        from aicad import Pose
+
+        self.slabs = Slab().at_each([Pose(0 * mm, 0 * mm, z * mm) for z in (0, 10)])
+        self.port("slabs", self.slabs)
+
+
+def test_gap_between_a_pattern_exports_instances():
+    class Outer(Assembly):
+        def build(self):
+            self.rack = Rack().at(0 * mm, 0 * mm, 30 * mm, turn=90 * deg)
+
+        def checks(self):
+            yield gap(self.rack.slabs[0].top, self.rack.slabs[1].bottom, at_least=5 * mm, at_most=7 * mm)
+
+    [c] = [c for c in build(Outer()).checks if c.name.startswith("gap")]
+    assert c.passed and c.measured.value == pytest.approx(6.0), c.message
+    assert c.name == "gap(rack.slabs[0].top, rack.slabs[1].bottom)", c.name
+
+
+class Framed(Slab):
+    """A slab with a frame 2mm up its middle, normal +z."""
+
+    def build(self):
+        from aicad import Datum
+
+        super().build()
+        self.mid = Datum.frame(at=(0 * mm, 0 * mm, 2 * mm), normal="+z")
+        self.port("middle", self.mid)
+
+
+def test_gap_from_an_exported_parts_frame():
+    class Racked(Shelf):
+        def build(self):
+            self.low = Framed()
+            self.high = Slab().at(0 * mm, 0 * mm, 10 * mm)
+            self.port("low", self.low)
+            self.port("high", self.high)
+
+    class Outer(Assembly):
+        def build(self):
+            self.shelf = Racked().at(0 * mm, 0 * mm, 30 * mm, turn=90 * deg)
+
+        def checks(self):
+            yield gap(self.shelf.low.middle, self.shelf.high.bottom, at_least=7 * mm, at_most=9 * mm)
+
+    [c] = [c for c in build(Outer()).checks if c.name.startswith("gap")]
+    assert c.passed and c.measured.value == pytest.approx(8.0), c.message
+
+
+def test_screw_fits_through_an_exported_patterns_instance():
+    from aicad import Pose
+    from tests.holes.test_screw_fits import Base
+
+    lid = type(stack(M3_FLAT, 8 * mm).record().lid)
+
+    class Inner(Assembly):
+        def build(self):
+            self.base = Base()
+            self.lids = lid().at_each([Pose(0 * mm, 0 * mm, 20 * mm)])
+            self.port("lids", self.lids)
+            self.port("base", self.base)
+
+    class Outer(Assembly):
+        def build(self):
+            self.inner = Inner().at(50 * mm, 0 * mm, 0 * mm, turn=90 * deg)
+
+        def checks(self):
+            yield screw_fits(M3_FLAT, 8 * mm, through=self.inner.lids[0].screws, into=self.inner.base.inserts)
+
+    [c] = [c for c in build(Outer()).checks if c.path == "outer"]
+    assert c.passed and c.message == "M3x8 engages 5.2mm in the 6.7mm insert hole (needs 4.7mm), coaxial within " \
+                                     "0.00mm", c.message
+
+
+def test_a_parts_own_holes_are_refused_alike_at_the_root_and_below_it():
+    from aicad import Holes, hole
+    from tests.holes.test_screw_fits import POINTS, Base
+
+    class Own(Base):
+        def build(self):
+            super().build()
+            self.screws = Holes(hole.clearance(M3_FLAT), at=POINTS).through(self.block.bottom)
+
+        def checks(self):
+            yield screw_fits(M3_FLAT, 8 * mm, through=self.screws, into=self.inserts)
+
+    class Holder(Assembly):
+        def build(self):
+            self.lid = Own()
+
+    [root] = [c for c in build(Own()).checks if c.name.startswith("screw_fits")]
+    [below] = [c for c in build(Holder()).checks if c.name.startswith("screw_fits")]
+    assert root.status == below.status == "fail" and root.code == below.code == "encapsulation", below.message
+    assert "is not a hole of a direct child of" in below.message, below.message
+
+
+def test_a_siblings_feature_is_refused_with_the_checks_own_advice():
+    class Side(Assembly):
+        def build(self):
+            self.slab = Slab().at(0 * mm, 50 * mm, 0 * mm)
+
+        def checks(self):
+            yield threads_mate(self.owner.clamp.screw.thread, self.owner.clamp.nut.tapped)
+
+    class Outer(Assembly):
+        def build(self):
+            self.clamp = Clamp()
+            self.side = Side()
+
+    [c] = [c for c in build(Outer(), Profile(process="fdm")).checks if c.path == "outer.side"]
+    assert c.status == "fail" and c.code == "encapsulation", c.message
+    assert "is not a feature of a direct child of outer.side" in c.message, c.message

@@ -58,9 +58,16 @@ INTERFERE = "threads-interfere"
 
 
 def _child(node, feature, what: str, decl):
-    """The direct child of `node` whose own feature `feature` is (a child part's, or a placed pattern instance's)."""
+    """The node of the part whose own feature `feature` is: a direct child (or a placed pattern instance), or a part
+    exported up to one (A1, refused naming the port to add when it is not)."""
+    from aicad.kernel.units import resolve
+
     part = feature.owner
-    child = node.children.get(part.name) if part is not None and part.owner is node.part else None
+    child = None
+    if part is not None and part.owner is node.part:
+        child = node.children.get(part.name)
+    elif part is not None:
+        child = resolve(node, part, decl)
     if child is None:
         raise EncapsulationError(f"threads_mate {what}: {feature.path} is not a feature of a direct child of "
                                  f"{node.part.path}: pass a child's feature, as self.screw.thread or "

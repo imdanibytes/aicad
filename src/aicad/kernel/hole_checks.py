@@ -435,6 +435,10 @@ def _holder(node: Built, holes, what: str, decl, check: str = "screw_fits") -> B
     child = node.children.get(part.name) if part is not None and part.owner is node.part else None
     if child is not None:
         return child
+    if part is not None and part.owner is not None and part.owner is not node.part:
+        from aicad.kernel.units import resolve
+
+        return resolve(node, part, decl)  # A1: a part exported up to a direct child, else refused naming the port
     pattern = next((p for p in vars(node.part).values() if isinstance(p, PartPattern) and p.prototype is part), None)
     holding = "both parts" if check == "screw_fits" else "it"
     if pattern is not None:

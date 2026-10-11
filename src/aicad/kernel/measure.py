@@ -816,7 +816,7 @@ def _gap_faces(node: Built, face: "Port | Ref", decl: Gap) -> list:
     `not-measurable` with its cause."""
     owner = node.part
     if isinstance(face, Port):
-        ok = face.owner is owner or (face.owner.owner is owner and node.children.get(face.owner.name) is not None)
+        ok = face.owner is owner or _reachable(node, face.owner, decl)
         ref, what = face.ref, f"port {face}"
     else:
         ok = face.node.owner is owner
@@ -831,6 +831,14 @@ def _gap_faces(node: Built, face: "Port | Ref", decl: Gap) -> list:
     if not faces:
         raise ModelError(node.no_face_message(ref), path=owner.path, code="not-measurable", source=decl.source)
     return faces
+
+
+def _reachable(node: Built, part, decl) -> bool:
+    """Whether a check may name `part`'s ports (A1): a direct child, or a part exported up to one; an unexported
+    one raises its `encapsulation` (naming the port to add)."""
+    if part.owner is node.part:
+        return node.children.get(part.name) is not None
+    return resolve(node, part, decl) is not None
 
 
 class FramesMeet(Exception):
@@ -888,7 +896,7 @@ def _gap_end(node: Built, end, decl: Gap) -> tuple:
     child's port is `encapsulation`."""
     owner = node.part
     if isinstance(end, Port) and end.kind in ("datum", "frame"):
-        if not (end.owner is owner or (end.owner.owner is owner and node.children.get(end.owner.name) is not None)):
+        if not (end.owner is owner or _reachable(node, end.owner, decl)):
             raise EncapsulationError(
                 f"{decl.label} uses port {end}; a check names its own faces or a direct child's ports "
                 f"({', '.join(node.children) or 'no children'})", path=owner.path, source=decl.source)

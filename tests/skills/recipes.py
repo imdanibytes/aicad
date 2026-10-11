@@ -1,6 +1,6 @@
 """The D1 recipes (spec §6), each as the skills' resources write it, built by tests/skills/test_d1_recipes.py; the G2b
-recipes after them (G2b spec §6), built by tests/skills/test_g2b_recipes.py; the E1 recipe last (E1 spec §7), built by
-tests/skills/test_e1_recipes.py."""
+recipes after them (G2b spec §6), built by tests/skills/test_g2b_recipes.py; the E1 recipe (E1 spec §7), built by
+tests/skills/test_e1_recipes.py; the A1 recipe last (A1 spec §7), built by tests/skills/test_a1_recipes.py."""
 from aicad import (M3, Assembly, Box, Cylinder, Datum, Extrude, Holes, Length, Part, Pose, Sketch, Stack, check, deg,
                    hole, holds, joint, min_wall, mm, reach, s, screw_fits, xyz)
 from aicad.cards import nema_motor
@@ -346,3 +346,27 @@ class StiffLoop(Assembly):
         yield holds(self.frame, loads=self.belt)
         yield screw_fits(M3, 8 * mm, through=self.frame.screws, into=self.motor.screw_holes)
         yield screw_fits(M3, 25 * mm, through=self.frame.pull, into=self.slider.nut)
+
+
+# --- A1 (spec §7): two axes from one sub-assembly, built by tests/skills/test_a1_recipes.py ---------------------------
+class LoopAxis(StiffLoop):
+    """The stiff belt loop as an axis a machine places twice: it exports its travel, its carriage and its belt."""
+
+    def build(self):
+        super().build()
+        self.slide = mech.Slide(self.carriage, along="+x", range=(-20 * mm, 8 * mm), at=0 * mm)
+        self.port("travel", self.slide)
+        self.port("carriage", self.carriage)
+        self.port("belt", self.belt)
+
+
+class TwoAxes(Assembly):
+    """One axis class placed twice: X 60mm up, Y turned 90deg under it; the machine sweeps both travels."""
+
+    def build(self):
+        self.x = LoopAxis().at(0 * mm, 0 * mm, 60 * mm)
+        self.y = LoopAxis().at(0 * mm, 0 * mm, 0 * mm, turn=90 * deg)
+
+    def checks(self):
+        yield mech.turns(self, [self.x.travel, self.y.travel])
+        yield from mech.belt_ok(self.y.belt, slide=self.y.travel)

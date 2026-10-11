@@ -18,8 +18,8 @@ the motion over its whole stroke, and that every screw can be reached once the p
 - [ ] bearing-retention: Each LM8UU is held: a press pocket with a shoulder (hole.bore(LM8UU, fit="press", shoulder=True)), two from either end with a lip between; its under-seat check passes.
 - [ ] lead-screw: The lead screw is fixed at one end only (the motor's coupler), its other end free or in a loose guide; the nut floats or the coupler is flexible.
 - [ ] motor-mount: The motor's plate follows the nema_motor card (self.follows); its screws pass screw_fits into the motor's threads (into=self.motor.screw_holes: at most their 4.5mm); the plate is PETG or ABS, never PLA.
-- [ ] stroke: The stroke is proved over its whole range: mech.turns(self, slide), or mech.turns(self, train) with the lead screw driving the Slide (over=stroke when it drives the nut), the carried parts with it: everything that rides on the carriage (bearings, the nut, a clamped tool) is in carried=, since only the Slide's part and carried= move; range= and at= are on one scale you choose, at= where the part is built on it (not offsets from its placement); no parameter-sweep builds.
-- [ ] reach: Every screw passes reach() (at the carriage's position it is driven from: at=slide.to(...)), or the docstring says why the conservative check is wrong there.
+- [ ] stroke: The stroke is proved over its whole range: mech.turns(self, slide), or mech.turns(self, train) with the lead screw driving the Slide (over=stroke when it drives the nut), the carried parts with it: everything that rides on the carriage (bearings, the nut, a clamped tool) is in carried=, since only the Slide's part and carried= move; range= and at= are on one scale you choose, at= where the part is built on it (not offsets from its placement); no parameter-sweep builds. Two axes of one design are one sub-assembly class exporting its motion (self.port("travel", slide)), placed twice and swept from the machine: mech.turns(self, [self.x.travel, self.y.travel]).
+- [ ] reach: Every screw passes reach() (at the carriage's position it is driven from: at=slide.to(...)), or the docstring says why the conservative check is wrong there A machine on feet stands on a desk: a screw driven up from under its base is blocked, unless driven at the bench (reach(..., desk=False)).
 - [ ] nut-traps: A nut is held in hole.nut_trap (screw_fits into it), its print orientation stated: a top-loaded pocket opens away from the bed, a captive one has its slot.
 - [ ] load-path: holds(...) passes on each belt loop (its towers and what joins them) and on the heaviest load path, and belt_ok's frame rule passes, with no force typed that the model has (aicad help structure); a load hangs from no screw in tension: a flange nut's flange under the carriage.
 - [ ] belt: An open belt clamped at the carriage (mech.Belt(..., ends=(clamp_a, clamp_b)), hole.belt_clamp()), its wraps from aicad.parts (Pulley, Idler, or a stack of F695s on its back), belt_ok(belt, slide=...) passing; its tensioner a Slide on its idler (tensioner=), locked by a screw (never a free spring on an axis that reverses), its range at least belt_ok's travel (2mm + stretch + installation slack); a closed loop only between shafts, its stock length reached.
@@ -38,7 +38,10 @@ the motion over its whole stroke, and that every screw can be reached once the p
 4. Prove it: mech.Slide or a lead-screw mech.Train with turns over the stroke; screw_fits for every screw;
    reach for every screw at the position it is driven from; no_interference where parts meet at rest; holds(...)
    on each belt loop (aicad help structure).
-5. Answer each Check item in the docstring; resources/decisions.md has the recipes, numbers.md the sizes.
+5. A machine of repeated axes: build the axis once as an Assembly in its own frame, exporting its travel, belt,
+   carriage and the parts the machine checks (self.port(...)); place it twice; check what meets both axes from the
+   machine (resources/decisions.md, "Two axes from one sub-assembly"; examples/plotter).
+6. Answer each Check item in the docstring; resources/decisions.md has the recipes, numbers.md the sizes.
 
 ## Decide first
 
@@ -59,7 +62,7 @@ the motion over its whole stroke, and that every screw can be reached once the p
 |---|---|
 | "a focus stage", "a Z axis" | a lead-screw Train, turns over the stroke |
 | "can I get a key on that screw?" | reach() on every screw, at the carriage's position |
-| "a plotter", "a pen plotter", "a CNC axis" | a belt axis per direction, turns(self, [slide_x, slide_y]) |
+| "a plotter", "a pen plotter", "a CNC axis" | one belt axis class placed twice, turns(self, [self.x.travel, self.y.travel]) |
 | "GT2", "a timing belt" | mech.Belt and belt_ok (aicad help belts) |
 
 More in `resources/sounds-like.md`.
@@ -79,10 +82,12 @@ More in `resources/sounds-like.md`.
 
 - `resources/decisions.md`: the recipes: guide rods, LM8UU retention, lead screws, motor mounts, the stroke, tool
   reach, the load path; a belt axis, a printed tooth clamp, an idler tensioner, a servo pen lift, a rod along an axis;
-  a stiff belt loop.
+  a stiff belt loop; two axes from one sub-assembly.
 - `resources/numbers.md`: the bought-in parts' sizes, each with its source.
 - `resources/sounds-like.md`: a user's words, and what to apply.
 - `example/`: a lead-screw stand (base, top, two rods, LM8UU, Tr8x2, a T8 nut under the carriage).
 - `examples/plotter_axis` (in aicad's repository): one belt-driven X axis of a pen plotter, a servo pen lift on its
   carriage.
+- `examples/plotter` (in aicad's repository): the whole pen plotter, one belt axis class placed twice (the bed's
+  turned 90deg), a printed base split in four tiles on feet.
 - `aicad help belts`: the belt's declaration, its rules and their sources, drives, sag and lifts.

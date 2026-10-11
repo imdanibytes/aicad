@@ -1,7 +1,8 @@
-"""`aicad help addressing`, `aicad help api` and `aicad help materials` (D1 spec §5): how faces, patterns, points and
-frames are named and when each is refused (every snippet built by tests/addressing/test_help.py, in
-tests/addressing/parts.py); the exported names by area; the materials and their densities. The CLI prints them and
-the MCP server serves them (aicad://reference/addressing, /api, /materials). Pure Python."""
+"""`aicad help addressing`, `aicad help api` and `aicad help materials` (D1 spec §5): how faces, patterns, points,
+frames and sub-assemblies' exports are named and when each is refused (every snippet built by
+tests/addressing/test_help.py and tests/test_a1_discovery.py, in tests/addressing/parts.py); the exported names by
+area; the materials and their densities. The CLI prints them and the MCP server serves them
+(aicad://reference/addressing, /api, /materials). Pure Python."""
 from importlib import import_module
 
 ADDRESSING = " (aicad help addressing)"  # the end of every refusal that touches the page's rules
@@ -15,6 +16,10 @@ SNIPPETS = (
     "Holes(hole.insert(M3_HEATSET)).through(self.bosses.top)",
     "Pad().at_each([Pose(-12 * mm, 0 * mm, 10 * mm), Pose(12 * mm, 0 * mm, 10 * mm)])",
     "screw_fits(M3, 10 * mm, through=self.pads[0].screw, into=self.base.left_trap)",
+    'self.port("carriage", self.carriage)',
+    'self.port("travel", self.slide)',
+    'self.port("carriage", self.x.carriage)',
+    "yield mech.turns(self, [self.x.travel, self.y.travel])",
 )
 
 _LINES = (
@@ -56,6 +61,28 @@ _LINES = (
     "screw_fits pairs one through hole per into hole, each with its nearest: as many holes on each side, of direct",
     "  children (a pattern instance's: self.pads[0].screw); a pattern of pads screwed down takes one screw_fits each:",
     "    " + SNIPPETS[7],
+    "",
+    "Sub-assemblies: exports. A check names its own children, or what a child sub-assembly exports: a check that",
+    "  reaches a part inside a child is refused (encapsulation), naming the port to add and where. A sub-assembly",
+    "  exports a child part (or a part pattern) under its own name, and a motion of its own children (a mech.Slide,",
+    "  Swing, Follower or Train; a Follower on its own export, not through its swing's):",
+    "    " + SNIPPETS[8],
+    "    " + SNIPPETS[9],
+    "  A level up, a parent re-exports its child's export, one step at a time: a port forwards a direct child's",
+    "  export, never a grandchild named through the child's insides (self.port(\"pen\", self.gantry.head.pen) is",
+    "  refused, naming the one-level form). A pattern's export is indexed a level up (self.mid.posts[1]):",
+    "    " + SNIPPETS[10],
+    "  A machine placing the axes names them through the child (self.x.carriage, self.x.travel) in any check:",
+    "  no_interference, gap, screw_fits, threads_mate, reach (at=self.x.travel.to(40 * mm)), belt_ok, drives, sag,",
+    "  lifts, holds and turns, alone or together:",
+    "    " + SNIPPETS[11],
+    "  drives, sag, lifts and belt_ok are measured in the lowest sub-assembly holding the part and the motion, and",
+    "  refuse a motion a child holds but does not export. holds takes an exported part, or a whole sub-assembly, in",
+    "  its path and supports, and an exported Belt (self.x.belt) or a Load on an exported part in loads=.",
+    "  A motion moves in its own sub-assembly's axes, wherever that is placed and turned; a message names a part by",
+    "  its path from the checking part (x.carriage at 40mm). An export is for checks: joint() still takes a face,",
+    "  datum or frame port. Build once, place many: one sub-assembly class placed twice, the second turned",
+    "  (.at(..., turn=90 * deg)), checks as two flat copies would (examples/plotter).",
 )
 
 

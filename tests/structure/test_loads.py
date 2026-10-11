@@ -1,0 +1,122 @@
+"""Loads and supports (E1 Task 5, spec §2): the declarations refuse at the line naming the fix (bad-load); a belt's
+tension, the weight and the agent's Loads become forces where they act; a load off the path reaches it through what
+joins the parts; the feet under the path hold it; a belt's own pulls balance."""
+import numpy as np
+import pytest
+
+from aicad import Assembly, Box, Datum, N, Part, build, mm
+from aicad.core.units import UnitError
+from aicad.kernel.connections import Graph
+from aicad.kernel.loads import (balanced, belt_forces, carry, default_supports, stands, user_force, weight_forces)
+from aicad.kernel.mass import MassReader
+from aicad.kits import mech
+from aicad.kits.mech.belt import BeltError
+from aicad.parts import Foot
+from aicad.profile import Profile
+from aicad.structure import Load, LoadError, Support, holds
+from tests.mech.test_belt_motion import Axis
+
+PETG = Profile(process="fdm", material="petg")
+
+
+class Plate(Part):
+    """A 100 x 60 x 5 PETG plate on the origin, a frame port on its top at x 40."""
+
+    process = "fdm"
+    material = "petg"
+
+    def build(self):
+        self.body = Box(100 * mm, 60 * mm, 5 * mm)
+        self.top_frame = Datum.frame(at=(40 * mm, 0 * mm, 5 * mm), normal="+z")
+        self.port("top", self.top_frame)
+
+
+class Block(Part):
+    """A 20 x 20 x 10 PETG block, a frame port on its top."""
+
+    process = "fdm"
+    material = "petg"
+
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, 10 * mm)
+        self.top_frame = Datum.frame(at=(0 * mm, 0 * mm, 10 * mm), normal="+z")
+        self.port("top", self.top_frame)
+
+
+class Stack(Assembly):
+    """The block standing on the plate at x 30 (a contact), the plate on four feet."""
+
+    def build(self):
+        self.plate = Plate()
+        self.block = Block().at(30 * mm, 0 * mm, 5 * mm)
+        self.feet = Foot("SJ5003").at_each([(x * mm, y * mm, 0 * mm) for x in (-40, 40) for y in (-20, 20)])
+
+
+@pytest.fixture(scope="module")
+def stack():
+    result = build(Stack(), PETG)
+    assert result.ok
+    return result.built
+
+
+def test_declarations_refuse_at_the_line(stack):
+    plate = stack.part.plate
+    for make in (lambda: Load(plate, 2 * N), lambda: Load(plate.top, "2N"), lambda: Load(plate.top, 2 * N, kind="ever"),
+                 lambda: Support(plate, "glued"), lambda: Support(5), lambda: Support(plate.top, "feet"),
+                 lambda: holds(), lambda: holds(plate, plate), lambda: holds(plate, loads=5),
+                 lambda: holds(plate, loads=[]), lambda: holds(plate, deflection=0 * mm)):
+        with pytest.raises(LoadError) as err:
+            make()
+        assert err.value.code == "bad-load"
+    with pytest.raises(UnitError):
+        Load(plate.top, 2 * mm)
+
+
+def test_a_belt_takes_a_tension():
+    a = Axis()
+    a.record()
+    assert a.belt.tension is None
+    with pytest.raises(BeltError) as err:
+        mech.Belt([(a.pulley, "ccw"), (a.idler, "ccw")], ends=(a.carriage.clamp_a, a.carriage.clamp_b),
+                  tension=0 * N)
+    assert err.value.code == "bad-belt" and "over 0" in err.value.message
+    set_to = mech.Belt([(a.pulley, "ccw"), (a.idler, "ccw")], ends=(a.carriage.clamp_a, a.carriage.clamp_b),
+                       tension=30 * N)
+    assert set_to.tension.value == pytest.approx(30.0)
+
+
+def test_a_belts_pulls_balance_and_sit_on_its_wraps_and_clamps():
+    built = build(Axis()).built
+    forces = belt_forces(built, built.part.belt, 44.5, "belt")
+    on = {f.part for f in forces}
+    assert on == {"pulley", "idler", "carriage"} and balanced(forces)
+    [pulley] = [f for f in forces if f.part == "pulley"]
+    assert np.linalg.norm(pulley.force) == pytest.approx(2 * 44.5, rel=1e-3)  # both spans parallel: 2T
+
+
+def test_the_weight_and_a_load(stack):
+    reader = MassReader(stack, PETG)
+    [w] = weight_forces(stack, reader, ["block"])
+    grams = 20 * 20 * 10 / 1000 * 1.27
+    assert w.force[2] == pytest.approx(-grams / 1000 * 9.80665) and w.point[2] == pytest.approx(10.0)
+    f = user_force(stack, Load(stack.part.block.top, 3 * N), "loads")
+    assert f.part == "block" and f.force == pytest.approx((0.0, 0.0, -3.0))  # into its face: -n
+    assert tuple(f.point) == pytest.approx((30.0, 0.0, 15.0))
+
+
+def test_a_load_off_the_path_reaches_it_through_what_joins_them(stack):
+    g = Graph(stack)
+    f = user_force(stack, Load(stack.part.block.top, 3 * N), "loads")
+    [c] = carry(g, f, {"plate"})
+    assert c.holder == "plate" and c.via == ("block",) and tuple(c.point) == pytest.approx((30.0, 0.0, 15.0))
+    assert carry(g, f, {"block"})[0].via == ()
+
+
+def test_the_feet_under_the_path_hold_it(stack):
+    g = Graph(stack)
+    held = default_supports(g, {"plate"})
+    assert len(held) == 4 and all(h.foot and h.holder == "plate" for h in held)
+    # with only the block on the path, the plate stands on feet: it is ground, and a load on it goes to the floor
+    assert stands(g, "plate", {"block"})
+    on_plate = user_force(stack, Load(stack.part.plate.top, 3 * N), "loads")
+    assert carry(g, on_plate, {"block"}) == []

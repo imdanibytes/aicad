@@ -3,3 +3,7 @@ the printed materials' allowables (`data`), section properties (`sections`) and 
 kernel measures them (`aicad.kernel.structure`). `aicad help structure` explains it all.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+
+from aicad.structure.holds import Holds, Load, LoadError, Support, holds
+
+__all__ = ["Holds", "Load", "LoadError", "Support", "holds"]

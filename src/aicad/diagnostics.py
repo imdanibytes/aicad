@@ -111,6 +111,8 @@ STOPPING = frozenset({
     # a belt that cannot be solved (G2b, aicad.kits.mech.Belt): fewer than two wraps, crossing spans, a wrap or a clamp
     # off its plane, a toothed wrap on its back, ends that are not clamp frames, a closed loop with clamps
     "bad-belt",
+    # E1 (aicad.structure): a load on no port, a support on nothing, a path that is not connected
+    "bad-load",
     # a thread refused at its line (G2a, aicad.thread): an unknown designation, a size below the FDM floor, a profile
     # that does not fit its stock
     "bad-thread",

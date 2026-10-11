@@ -2130,8 +2130,8 @@ def _sweep_with_bands(node: Built, decl: RigidSweep, bands: _Bands) -> CheckResu
         span += f" ({', '.join(b.name for b in decl.belts)} re-solved at every step)"
     for path, at in travels.items():  # G2b: a follower's travel over the swing
         first, last = at[0], at[len(decl.steps) - 1]
-        span += (f"; {path.rsplit('.', 1)[-1]} travels {round(last - first, 3):g}mm ({decl.steps[0][0]}: "
-                 f"{round(first, 3):g}mm, {decl.steps[-1][0]}: {round(last, 3):g}mm), checked at the steps (a touch "
+        span += (f"; {path.rsplit('.', 1)[-1]} travels {_mm3(last - first)}mm ({decl.steps[0][0]}: "
+                 f"{_mm3(first)}mm, {decl.steps[-1][0]}: {_mm3(last)}mm), checked at the steps (a touch "
                  f"there bisected back to where it starts)")
     bisected = f"{len(between)} measured only between the steps (bisected, proved apart)" if between else ""
     if not samples and decl.between is None:  # every pair skipped: farther apart than the margin throughout
@@ -2195,6 +2195,11 @@ def grid_lines(across, ia: tuple, ib: tuple, s: int, bends: bool) -> list[float]
     if bends:
         lines += [across.lo, across.hi]
     return sorted({round(p, 9) for p in lines})
+
+
+def _mm3(x: float) -> str:
+    """A follower's position (mm) to three decimals, a float's -1e-12 as 0, never "-0" (G2b final fixes)."""
+    return f"{round(x, 3) + 0.0:g}"
 
 
 def _grid_sweep(node: Built, decl: RigidSweep) -> CheckResult:

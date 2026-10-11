@@ -558,13 +558,17 @@ class _Grid:
     """Two slides' rectangle (G2b Task 9 fix round 1, overriding Decision 31's lines at a fixed spacing): `line(p)` is
     `along`'s whole range with `across` at `p` (mm along it), a continuous stroke `(at, ts, span)` of `n` steps; the
     kernel picks each pair's positions `p` from the pair's boxes (`kernel.measure._grid_sweep`). `bent`: the belts
-    that `across` bends (some of their wraps and clamps' owners move with it, not all)."""
+    that `across` bends (some of their wraps and clamps' owners move with it, not all); `rigid`: the belts it moves
+    whole (every wrap and clamp's owner moves with it), which it moves as it moves a part."""
 
-    def __init__(self, across, along, n: int, bent=()):
-        self.across, self.along, self.n, self.bent = across, along, n, tuple(bent)
+    def __init__(self, across, along, n: int, bent=(), rigid=()):
+        self.across, self.along, self.n, self.bent, self.rigid = across, along, n, tuple(bent), tuple(rigid)
 
     def moves(self, part) -> bool:
-        """Whether `across` moves `part` (a pattern: any of its instances)."""
+        """Whether `across` moves `part` (a pattern: any of its instances; a belt it moves whole: G2b final fixes, a
+        belt rigid with the first-listed slide was never swept against still parts)."""
+        if any(part is b for b in self.rigid):
+            return True
         items = part.instances if isinstance(part, PartPattern) else (part,)
         return any(i in self.across.moving for i in items)
 
@@ -619,7 +623,8 @@ def _grid_turns(assembly, slides, steps, also, name, source) -> Swept:
         pairs = tuple(classes[rel])
         belts_here = tuple(b for b in belts if any(b in p for p in pairs))
         if rel == frozenset({0, 1}):
-            grid = _Grid(sx, sy, n, bent=tuple(b for b in belts if 0 in deform[b][1]))
+            grid = _Grid(sx, sy, n, bent=tuple(b for b in belts if 0 in deform[b][1]),
+                         rigid=tuple(b for b in belts if 0 in deform[b][0]))
             sweeps.append(RigidSweep(steps=(), pairs=pairs, grid=grid, fix=STROKE_FIX, source=source,
                                      belts=belts_here, name=name))
             what.append("over the rectangle")

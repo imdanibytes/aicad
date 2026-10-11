@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.units import Quantity, force_text, g, mm, record_text, rpm
-from aicad.kernel.evaluate import Built, port_frame
+from aicad.kernel.evaluate import Built, placed_direction, port_frame
 from aicad.kernel.faces import extent_along
 from aicad.kernel.mass import mass_and_centre, nodes
 from aicad.kits.mech.sizing import torque_text
@@ -159,12 +159,14 @@ def _racking(node: Built, decl, reader, parts, centre, pull: float) -> str:
     rods = [r for r in slide.rides if isinstance(r, Rod)]
     if not isinstance(decl.link, Belt) or len(rods) < 2 or centre is None:
         return ""
-    v = slide.vector
+    v = placed_direction(node, slide.vector)  # the rods' ports and the bodies are placed: world axes
     solved = solve_belt(node, decl.link)
     exits = [solved.plane.to3(e.point) for e in solved.ends]
     drive = tuple(sum(c) / len(exits) for c in zip(*exits))
     origins = [port_frame(node, r.bottom).origin for r in rods]
     span, a, b = max((_perp(a, b, v), a, b) for a in origins for b in origins)
+    if span < 1e-9:  # the rods on one line: no plane across them
+        return ""
     gap = tuple(y - x for x, y in zip(a, b))
     along = sum(c * d for c, d in zip(gap, v))
     w = tuple((c - along * d) / span for c, d in zip(gap, v))  # across the rods, in their plane
@@ -217,7 +219,7 @@ def measure_drives(node: Built, decl, reader):
     a = decl.accel.value  # mm/s²
     v = decl.speed.value  # mm/s
     sf = decl.safety if decl.safety is not None else dd.SAFETY.value
-    up = slide.vector[2]  # gravity is the built root's -z
+    up = placed_direction(node, slide.vector)[2]  # gravity is the built root's -z: the axis' placement applied
     fric, f_inputs, caveat = _friction(decl, m_kg, parts, math.sqrt(max(1 - up * up, 0.0)))
     rise = abs(up) * m_kg * G_MM / 1000  # N: a slide that lifts carries its weight
     load = fric + rise

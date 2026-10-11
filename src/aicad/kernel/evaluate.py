@@ -1429,6 +1429,17 @@ class PortFrame:
         return self.frame.turned(deg)
 
 
+def placed_direction(node: Built, v) -> tuple:
+    """A direction in `node`'s own axes (a slide's) in world axes, `node`'s placement applied (G2b): where gravity
+    (the built root's -z) and placed ports are read."""
+    if node.placement is None:
+        return tuple(v)
+    from OCP.gp import gp_Dir
+
+    d = gp_Dir(*v).Transformed(node.placement)
+    return d.X(), d.Y(), d.Z()
+
+
 def port_frame(built: Built, port: Port) -> PortFrame:
     """The placed frame of `port` in `built`'s tree (spec §3.6): a face
     port's flat face frame (nominal, else centroid; a curved face is

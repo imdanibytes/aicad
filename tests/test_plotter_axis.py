@@ -23,3 +23,16 @@ def test_it_builds_clean(result):
 def test_it_passes_each_kind_of_check(result, prefix):
     checks = [c for c in result.checks if c.name.startswith(prefix)]
     assert checks and all(c.status == "pass" for c in checks), [c.message for c in checks]
+
+
+def test_its_verdicts_can_be_cached(result):
+    """G2b final fixes (P-perf): every value of its checks has an exact stored form, so an unchanged rebuild
+    replays them instead of checking again (`aicad.verdicts`)."""
+    from aicad.verdicts import dump
+
+    assert dump(result.diagnostics, result.checks, True, [[] for _ in result.diagnostics], []) is not None
+
+
+def test_no_reading_prints_minus_zero(result):
+    """G2b final fixes (review N2): the follower's travel printed "horn at 0deg: -0mm" (a float's -1e-12)."""
+    assert not [c.message for c in result.checks if "-0mm" in c.message]

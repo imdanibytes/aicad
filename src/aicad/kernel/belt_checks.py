@@ -10,7 +10,7 @@ import math
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.units import Quantity, deg, g, m, mm
 from aicad.kernel.belts import solve_belt
-from aicad.kernel.evaluate import Built
+from aicad.kernel.evaluate import Built, placed_direction
 from aicad.parts import drive_data as dd
 
 CLAMP_LINE = dd.CLAMP_LINE.value  # mm: a clamp's line's stray from its span's over its engagement (assumed)
@@ -165,16 +165,6 @@ def _clamps(solved, belt) -> tuple:
                   f"within {CLAMP_LINE:g}mm over the clamp (assumed)"), None, None
 
 
-def _placed(node: Built, v) -> tuple:
-    """A direction in `node`'s own axes (a slide's) in the frame the belt is solved in (its placement applied)."""
-    if node.placement is None:
-        return tuple(v)
-    from OCP.gp import gp_Dir
-
-    d = gp_Dir(*v).Transformed(node.placement)
-    return d.X(), d.Y(), d.Z()
-
-
 REHORST = "Rehorst: a span off its rail changes the loop's length over the stroke, and 'belts ... will not stretch'"
 
 
@@ -264,7 +254,7 @@ def _stroke(node: Built, belt, slide, solved) -> tuple[float, float]:
     from aicad.kernel.belts import open_length
     from aicad.kernel.measure import _motion_trsf
 
-    along = _placed(node, slide.vector)
+    along = placed_direction(node, slide.vector)
     found: dict = {}
 
     def at(p: float):

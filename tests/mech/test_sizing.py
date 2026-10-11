@@ -5,6 +5,7 @@ import math
 import pytest
 
 from aicad import Assembly, Box, Datum, Holes, N, Part, build, check, cm, deg, g, hole, kg, mass, mm, s, xyz
+from aicad import s as s_
 from aicad.core.graph import ModelError
 from aicad.kits import mech
 from aicad.parts import Idler, Nema, Pulley, Rod, Servo
@@ -341,3 +342,89 @@ def test_sag_and_lifts_record_what_they_were_given():
     lift = build(type("L", (Lift,), {"preload": 5 * N})())
     c = next(x for x in lift.checks if x.name.startswith("lifts"))
     assert _input(c, "preload").value == 5 * N and _input(c, "preload").provenance == "declared"
+
+
+# --- G2b final fixes: drives in a placed axis (R-I3, the after-probe's nested axis) --------------------------------
+
+
+class RailedAxis(Axis):
+    """The gantry on two rods and four LM8UU (as `test_a_gantry_on_two_rods_reports_its_racking`'s)."""
+
+    def build(self):
+        from aicad import Pose
+        from aicad.parts import LinearBearing
+
+        super().build()
+        y0 = R * mm + 30 * mm
+        self.rods = Rod(8 * mm, length=400 * mm).at_each([Pose(-50 * mm, y0 + dy, 30 * mm) for dy in
+                                                            (-20 * mm, 20 * mm)])
+        self.bushes = LinearBearing("LM8UU").at_each([Pose(x, y0 + dy, 30 * mm) for x in (110 * mm, 166 * mm)
+                                                      for dy in (-20 * mm, 20 * mm)])
+
+    def train(self):
+        slide = mech.Slide(self.gantry, along="+x", range=(0 * mm, 100 * mm), carried=[self.bushes],
+                           rides=[self.rods])
+        return mech.Train([(self.belt, self.pulley, slide)])
+
+
+class Turned(Assembly):
+    """An axis placed in another assembly, turned 90deg about z (its slide along world y, still level)."""
+
+    def build(self):
+        self.axis = RailedAxis().at(0 * mm, 0 * mm, 0 * mm, turn=90 * deg)
+
+
+class Upright(Assembly):
+    """The axis stood up: its +x (the slide) along world -z, so the motor lifts the gantry."""
+
+    def build(self):
+        self.axis = Axis().at(0 * mm, 0 * mm, 0 * mm, axis="+y", turn=90 * deg)
+
+
+def _drives_of(part):
+    return next(c for c in build(part).checks if c.name.startswith("drives"))
+
+
+def test_a_nested_axis_turned_about_z_drives_as_it_does_flat():
+    """The after-probe (scratch/nest90.py): `drives` of an axis nested in another assembly and turned 90deg failed
+    with "division by zero": the racking measured the placed rods across the slide's unplaced direction."""
+    flat, turned = _drives_of(RailedAxis()), _drives_of(Turned())
+    assert turned.status == "pass", turned.message
+    assert turned.measured.to(N * mm) == pytest.approx(flat.measured.to(N * mm), rel=1e-9)
+    rack = lambda c: c.message[c.message.index("; racking"):]  # noqa: E731
+    assert "the rods 40mm apart" in rack(turned) and rack(turned) == rack(flat), turned.message
+
+
+def test_an_axis_stood_up_lifts_its_gantrys_weight():
+    """G2b final fixes (R-I3): gravity is the built root's -z, read with the axis' placement: stood up, the gantry's
+    weight joins the load (it read the axis' own z, so a vertical axis needed what a flat one did)."""
+    c = _drives_of(Upright())
+    m = next(i.value for i in c.inputs if i.name == "m").to(kg)
+    assert "(friction and weight)" in c.message, c.message
+    need = ((1.2 + m * 9.80665) * R / 0.85 + (m * 2000 / 1000 * R / 0.85 + 57e-7 * 2000 / R * 1000)) * 2 / 1000
+    assert c.measured.to(N * mm) / 1000 == pytest.approx(need, rel=1e-3)
+
+
+def test_drives_of_a_train_whose_first_link_is_a_gear_stage_is_refused():
+    """G2b final fixes (review N1): drives took the first belt or lead-screw link anywhere in the Train, so a gear
+    stage before it was dropped silently (the torque, rpm and inertia read as if the screw were on the motor)."""
+    from aicad.errors import AicadError
+    from tests.mech.test_lead_screw import G20, Geared
+
+    class Driven(Geared):
+        def build(self):
+            super().build()
+            self.motor = Nema(17, 40 * mm).at(0 * mm, -40 * mm, 150 * mm)
+
+        def train(self):
+            lead = mech.LeadScrewPair(self.screw, self.nut)
+            slide = mech.Slide(self.nut, along="+z", range=(0 * mm, 60 * mm), carried=[self.carriage, self.bearings],
+                               rides=[self.rods])
+            return mech.Train([(mech.Mesh(G20, G20), self.drive, self.driven), (lead, self.screw, slide)],
+                              same_shaft=[(self.driven, self.screw)])
+
+    s = Driven().record()
+    with pytest.raises(AicadError) as exc:
+        mech.drives(s.motor, s.train(), accel=500 * mm / s_ ** 2, speed=10 * mm / s_)
+    assert exc.value.code == "bad-check-args" and "first link" in exc.value.message, exc.value.message
+    assert "via=" in exc.value.message, exc.value.message

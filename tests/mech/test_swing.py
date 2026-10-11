@@ -182,3 +182,24 @@ def test_a_swing_takes_no_over():
     with pytest.raises(AicadError) as exc:
         mech.turns(s, s.lift(), over=10 * deg)
     assert "turns of a swing takes no over" in exc.value.message, exc.value.message
+
+
+@pytest.mark.parametrize("swing_first", [True, False])
+def test_a_swing_on_a_slide_turns_about_its_built_axis_in_either_order(swing_first):
+    """G2b final fixes (R-I2): `reach(at=[slide.to(50mm), swing.to(90deg)])` turned the horn about its as-built axis
+    after the shift, a 70mm error; each unit's turns now come before its shifts, so the list's order does not
+    matter: a point on the arm (+y of the shaft) turned 90deg about +x to +z, then carried 50mm along y."""
+    from OCP.gp import gp_Pnt
+
+    from aicad.checks import combine
+    from aicad.kernel.evaluate import evaluate
+    from aicad.kernel.measure import _motion_trsf
+
+    built = evaluate(type("P", (PenLift,), {"hi": 90 * deg})())
+    s = built.part
+    carry = mech.Slide(s.servo, along="+y", range=(0 * mm, 50 * mm), carried=[s.horn, s.collar])
+    positions = [s.lift().to(90 * deg), carry.to(50 * mm)]
+    moved = combine(positions if swing_first else positions[::-1])
+    [horn] = [m for u, m in moved.moves if u.name == "horn"]
+    p = gp_Pnt(30.3, 10.0, 0.0).Transformed(_motion_trsf(built, horn))
+    assert (p.X(), p.Y(), p.Z()) == pytest.approx((30.3, 50.0, 10.0), abs=1e-9)

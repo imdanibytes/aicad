@@ -253,3 +253,27 @@ def test_a_belt_that_cannot_run_at_the_position_fails_the_reach_in_pose_words():
 
     [c] = [c for c in build(type("F", (Far,), {"x": 140})()).checks if c.name == "far"]
     assert c.status == "fail" and "the stroke" not in c.message and "at idler at -300mm" in c.message, c.message
+
+
+class Bought(Assembly):
+    """A servo and a board on their own, reached by their hole-pattern ports (their docstrings say reach takes them)."""
+
+    def build(self):
+        from aicad.parts import Board, Servo
+
+        self.servo = Servo("SG90")
+        self.board = Board("eibotboard").at(100 * mm, 0 * mm, 0 * mm)
+
+    def checks(self):
+        yield reach(self.servo.tabs)
+        yield reach([self.board.mounting])
+
+
+def test_a_hole_pattern_port_of_screw_holes_is_reached_as_its_holes():
+    """G2b final fixes (review T11): `reach(self.servo.tabs)` and `reach(self.board.mounting)` were refused though the
+    parts' docstrings offer them; a pattern port whose Holes hold a screw is reached as those Holes."""
+    result = build(Bought())
+    reached = [c for c in result.checks if c.name.startswith("reach")]
+    assert len(reached) == 2 and all(c.status == "pass" for c in reached), [(c.name, c.message) for c in
+                                                                             result.checks]
+    assert "tab_holes" in reached[0].name and "mounting_holes" in reached[1].name, [c.name for c in reached]

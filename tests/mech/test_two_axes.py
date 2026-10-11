@@ -1,5 +1,7 @@
 """turns over two slides (G2b Task 9, spec §4, §9.2): each pair along the motion it has relative to the other, a
 carriage riding a gantry swept over the whole rectangle, so a part in the middle of the travel is met."""
+import pytest
+
 from aicad import Assembly, Box, Part, build, mm
 from aicad.kits import mech
 
@@ -156,3 +158,50 @@ def test_grid_lines():
     assert grid_lines(x, (-90.0, -70.0), (-92.0, -88.0), 1, False) == [0.0, 1.0]  # band (0, 2)
     assert grid_lines(x, (0.0, 300.0), (500.0, 510.0), 0, True) == [0.0, 160.0]
     assert grid_lines(x, (-90.0, -70.0), (200.0, 210.0), 1, False) == []
+
+
+class BeltBed(Part):
+    """A plate under the x belt's pulley, idler and carriage, carried by y."""
+
+    def build(self):
+        self.plate = Box(340 * mm, 30 * mm, 4 * mm).at(150 * mm, 0 * mm, -20 * mm)
+
+
+class RunPost(Part):
+    """A 4 x 3mm post on the x belt's top run (x 285, beyond the carriage's travel) once the bed is 35mm along y."""
+
+    def build(self):
+        from tests.mech.test_belt_motion import R
+
+        self.body = Box(4 * mm, 3 * mm, 30 * mm).at(285 * mm, (R + 35) * mm, -5 * mm)
+
+
+class BeltTable(Assembly):
+    """G2b final fixes (R-I1): an x belt riding a y bed, rigid with y and bent by x; `order` lists the slides."""
+
+    order = "xy"
+
+    def build(self):
+        from aicad.parts import Idler, Pulley
+        from tests.mech.test_belt_motion import Carriage
+
+        self.bed = BeltBed()
+        self.pulley = Pulley(20)
+        self.idler = Idler(20).at(300 * mm, 0 * mm, 5.75 * mm)
+        self.carriage = Carriage()
+        self.belt = mech.Belt([(self.pulley, "ccw"), (self.idler, "ccw")],
+                              ends=(self.carriage.clamp_a, self.carriage.clamp_b))
+        self.stop = RunPost()
+
+    def checks(self):
+        y = mech.Slide(self.bed, along="+y", range=(0 * mm, 70 * mm), carried=[self.pulley, self.idler, self.carriage])
+        x = mech.Slide(self.carriage, along="+x", range=(0 * mm, 100 * mm))
+        yield mech.turns(self, [x, y] if self.order == "xy" else [y, x])
+
+
+@pytest.mark.parametrize("order", ["xy", "yx"])
+def test_a_belt_rigid_with_one_slide_is_swept_in_either_order(order):
+    """G2b final fixes (R-I1): the belt rigid with the first-listed slide was never swept against still parts (a false
+    pass for [y, x]); listed either way, its band meets the post on its run."""
+    [c] = [x for x in build(type("T", (BeltTable,), {"order": order})()).checks if x.name.startswith("turns")]
+    assert c.status == "fail" and "belt" in c.message and "stop" in c.message, c.message

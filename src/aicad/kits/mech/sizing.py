@@ -11,7 +11,7 @@ to its limit, a rod's sag over its judged limit and a servo holding a preload ar
 Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass
 
-from aicad.checks import Declaration, check_part
+from aicad.checks import Declaration, check_part, short_name
 from aicad.core.graph import ModelError
 from aicad.core.part import Part, PartPattern
 from aicad.core.units import Quantity, force_text, require, value_text
@@ -120,10 +120,19 @@ def drives(motor, load, *, accel, speed, safety=None, via=None, closed_loop=Fals
         raise _bad(f"drives motor is a Nema child part (self.y_motor), got {value_text(motor)}", source)
     check_part(motor, "drives motor", source)
     if isinstance(load, Train):
-        link = next((k for k in load.links if isinstance(k.pair, (Belt, LeadScrewPair))), None)
-        slide = None if link is None else load.slide(link.b)
+        link = load.links[0]  # the motor's own link: a gear stage before it would scale torque, rpm and inertia
+        if not isinstance(link.pair, (Belt, LeadScrewPair)):
+            later = next((k for k in load.links if isinstance(k.pair, (Belt, LeadScrewPair))), None)
+            raise _bad("drives takes a Train whose first link, on the motor, is a belt's or a lead screw's driving a "
+                       "Slide: mech.Train([(self.belt, self.pulley, slide)]); a gear stage before it would change the "
+                       "torque, rpm and inertia, which drives does not size" + (
+                           ": size the last stage alone, drives(motor, slide, via="
+                           + (f"self.{short_name(later.pair)}" if isinstance(later.pair, Belt) else
+                              "mech.LeadScrewPair(...)") + "), and the gears with their own checks"
+                           if later is not None else ""), source)
+        slide = load.slide(link.b)
         if slide is None:
-            raise _bad("drives takes a Train whose link (a belt's or a lead screw's) drives a Slide: "
+            raise _bad("drives takes a Train whose first link (a belt's or a lead screw's) drives a Slide: "
                        "mech.Train([(self.belt, self.pulley, slide)])", source)
         pair, pulley = link.pair, link.a
     elif isinstance(load, Slide):

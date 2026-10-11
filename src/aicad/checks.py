@@ -310,22 +310,28 @@ class Composed:
 
 
 def combine(moveds) -> "Moved":
-    """Several `Moved`s as one (G2b): each unit moved by every one that moves it, two `Shift`s summed, other motions
-    `Composed` in order; the labels joined by " and "."""
-    order, moves = [], {}
+    """Several `Moved`s as one (G2b): each unit moved by every one that moves it, its turns (a `Rotate`, a `Spin`)
+    first, in list order, then its `Shift`s summed: a swing's angle is about its axis as built, and the axis' owner
+    rides the same slide, so the list's order never matters (G2b final fixes: a shift listed first moved the unit off
+    the axis it then turned about). The labels joined by " and "."""
+    order, turns, shifts = [], {}, {}
     for moved in moveds:
         for unit, motion in moved.moves:
-            if id(unit) not in moves:
+            if id(unit) not in turns:
                 order.append(unit)
-                moves[id(unit)] = motion
-                continue
-            had = moves[id(unit)]
-            if isinstance(had, Shift) and isinstance(motion, Shift):
-                moves[id(unit)] = Shift(tuple(a + b for a, b in zip(had.vector, motion.vector)))
-            else:
-                parts = had.motions if isinstance(had, Composed) else (had,)
-                moves[id(unit)] = Composed((*parts, motion))
-    return Moved(" and ".join(m.label for m in moveds), tuple((u, moves[id(u)]) for u in order))
+                turns[id(unit)], shifts[id(unit)] = [], None
+            for m in motion.motions if isinstance(motion, Composed) else (motion,):
+                if isinstance(m, Shift):
+                    had = shifts[id(unit)]
+                    shifts[id(unit)] = m if had is None else Shift(tuple(a + b for a, b in zip(had.vector, m.vector)))
+                else:
+                    turns[id(unit)].append(m)
+
+    def motion(unit):
+        parts = (*turns[id(unit)], *(() if shifts[id(unit)] is None else (shifts[id(unit)],)))
+        return parts[0] if len(parts) == 1 else Composed(parts)
+
+    return Moved(" and ".join(m.label for m in moveds), tuple((u, motion(u)) for u in order))
 
 
 @dataclass(frozen=True, eq=False)

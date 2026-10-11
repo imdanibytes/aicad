@@ -429,3 +429,26 @@ def test_explain_gives_the_pockets_width_across_corners_and_help_says_when_to_gi
 
     assert "= 7.3mm across flats, 8.43mm across corners" in hole.nut_trap(M4).explain("fdm", FDM)
     assert "hole-through-everything" in holes_text() and "give depth=" in holes_text()
+
+
+# --- E1 Fix C1: a tip standing out of a through trap's far face; a fit at its limit -----------------------------
+
+
+def test_a_tip_standing_out_of_a_through_traps_far_face_warns():
+    """The 6mm wing on the 6mm plate: an M3x16 reaches past the nut and stands 4mm out of the plate's underside,
+    whichever way the trap was drilled; it passes, warning `screw-protrudes`, naming the length that ends inside."""
+    top = stack(16)
+    assert top.status == "pass" and top.warns == "screw-protrudes", top.message
+    assert "its tip stands 4.0mm out of" in top.message and "M3x10 reaches 1.6mm past the nut and ends inside" \
+        in top.message
+    assert "allow('screw-protrudes'" in top.message
+    bottom = stack(16, face="bottom")
+    assert bottom.warns == "screw-protrudes" and "its tip stands 4.0mm out of" in bottom.message
+    assert "M3x12 reaches 0.5mm past the nut and ends inside" in bottom.message
+    assert stack(10).warns is None and stack(12, face="bottom").warns is None  # inside, and flush
+
+
+def test_a_screw_exactly_one_pitch_past_the_nut_passes_saying_it_has_no_margin():
+    # a fit at its limit to within float noise passes (FIT_TOL: numeric, not a print allowance), and says so
+    ok = stack(12, face="bottom")
+    assert ok.status == "pass" and "(needs one pitch, 0.5mm: exactly that, no margin)" in ok.message, ok.message

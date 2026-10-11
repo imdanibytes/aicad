@@ -520,7 +520,7 @@ class Reach(Declaration):
         return f"reach({names})" + (f" at {self.at.label}" if self.at is not None else "") + off
 
 
-def screw_fits(screw, length: Quantity, *, through, into, load=None, shear=None, kind: str = "sustained",
+def screw_fits(screw, length: Quantity, *, through, into, load=None, shear=None, kind: str | None = None,
                name: str | None = None) -> ScrewFits:
     """A screw of `length` (a socket head's under its head, ISO 4762; a flat head's overall, ISO 10642) through
     `through`, a `hole.clearance` `Holes` of one direct child, into `into`, a `hole.insert`, `hole.pilot` or
@@ -533,7 +533,8 @@ def screw_fits(screw, length: Quantity, *, through, into, load=None, shear=None,
     `bad-check-args`. The holes may be a part pattern instance's (`self.lids[0].screws`). Into a `hole.nut_trap` (D1):
     the screw must reach one pitch past the nut's far face and, into a blind trap, not past its bore's end; the trap may
     be drilled either way round (the nut is pulled toward the head). `load` (E1, spec §4) the pull along the screws and
-    `shear` the force across them, each a force in total, shared evenly, `kind` "sustained" (the default) or "short":
+    `shear` the force across them, each a force in total, shared evenly, `kind` "sustained" (the default) or "short"
+    (given only with a load):
     when the fit passes, each screw is rated against what the printed parts hold (pull-out, its head's bearing, slip or
     the shank's bearing; `aicad help structure`) and the check fails on a rating over 1; a fastener with no data warns
     `capacity-unknown`."""
@@ -572,11 +573,14 @@ def screw_fits(screw, length: Quantity, *, through, into, load=None, shear=None,
             raise ModelError(f"screw_fits {what}= is a force of 0 or more in total, shared by the screws (load is the "
                              f"pull along them), got {value}", code="bad-check-args", source=source)
         forces.append(value)
-    if kind not in ("sustained", "short"):
+    if kind is not None and kind not in ("sustained", "short"):
         raise ModelError(f"screw_fits kind= is \"sustained\" (a belt's tension, a weight: creep and a safety factor "
                          f"of 4) or \"short\" (a push, a drive's peak: 2.5), got {value_text(kind)}",
                          code="bad-check-args", source=source)
-    return ScrewFits(screw, length, through, into, *forces, kind, name=name, source=source)
+    if kind is not None and load is None and shear is None:
+        raise ModelError(f"screw_fits kind={kind!r} rates a load, and there is none: give load= or shear= with it "
+                         f"(alone it checks the fit only)", code="bad-check-args", source=source)
+    return ScrewFits(screw, length, through, into, *forces, kind or "sustained", name=name, source=source)
 
 
 def _holes_text(value) -> str:

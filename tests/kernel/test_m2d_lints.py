@@ -443,7 +443,11 @@ def test_each_registered_lint_matches_its_implementation():
                                            # G2b Task 7: warnings from belt_ok's checks, not lints
                                            "belt-mesh", "belt-idler", "belt-face", "belt-tensioner", "belt-align",
                                            # G2b Task 8: warnings from drives, lifts and sag, not lints
-                                           "inertia-ratio", "servo-preload", "rod-sag"}
+                                           "inertia-ratio", "servo-preload", "rod-sag",
+                                           # E1: warnings from screw_fits(load=), holds and belt_ok's frame rule,
+                                           # not lints (Tasks 6, 7, 8; Fix C1's screw-protrudes)
+                                           "capacity-unknown", "fixity-decides", "needs-fea", "printed-near-heat",
+                                           "screw-protrudes"}
 
 
 # --- fix round 1 (M2d Task 3 review) ---------------------------------------------------------------

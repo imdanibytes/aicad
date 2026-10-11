@@ -1,11 +1,13 @@
 """Joints that carry load (E1 Task 6, spec §4, §9.1): a screw group's shares (even pull, prying about its patch's
 edge, a lap's couple, twist), each screw rated against what a printed part holds (pull-out, head bearing, slip or the
 shank's bearing), the M3 insert's 1.17kN in PETG, preload T/(K·d), a tab's bending, and screw_fits(load=)."""
+import math
+
 import pytest
 
 from aicad import M2, M2_HEATSET, M3, M3_FLAT, M3_HEATSET, Assembly, Box, Holes, N, Part, build, hole, mm, screw_fits
 from aicad.core.graph import ModelError
-from aicad.core.units import UnitError
+from aicad.core.units import Quantity, UnitError, force_text
 from aicad.profile import Profile
 from aicad.structure import data as d
 from aicad.structure import joints as jt
@@ -244,3 +246,37 @@ def test_a_bosss_share_of_pull_out_rises_with_its_walls_without_a_cliff():
     assert jt.boss_share(1.2, 0.4, 4.0) == pytest.approx(0.4 + 0.6 * 1.2 / (0.25 * 1.33 * 4))
     assert jt.boss_share(0.0, 0.4, 4.0) == pytest.approx(0.4)
     assert jt.boss_share(1.33 - 1e-9, 0.4, 4.0) == pytest.approx(1.0)
+
+
+# --- E1 Fix C1: a nut trap's wall, a head's bearing on infill and under creep, kind= with no load ----------------
+
+
+def test_a_nut_traps_rating_names_the_wall_over_its_nut():
+    # TrapBase's trap is drilled up from the block's underside: the nut bears on its pocket's floor, 20 - 2.9 = 17.1mm
+    # under the block's top; the test's 1.63kN is a nut in solid plastic, and the line says what wall this one has
+    solid = _fits(TrapBase, 25, load=700 * N, kind="short")
+    [line] = [str(i.value) for i in solid.inputs if "pull-out" in str(i.value)]
+    assert "the nut under 17.1mm of wall" in line and "a thinner wall may punch through first" in line
+
+
+def test_a_heads_bearing_counts_the_infill_beyond_the_walls_and_creeps_when_sustained():
+    # an M3 flat head (6.72mm) over its 3.3mm hole: solid within 3 walls (1.2mm) of the hole; the ring
+    # beyond, to r 3.36mm, on 40% infill (x0.605, Krawulski); sustained, a week's creep x0.8 (Amza)
+    r = 3.3 / 2  # M3_FLAT carries no clearance table: the hole taken as 1.1 x d
+    solid = math.pi * ((r + 1.2) ** 2 - r ** 2)
+    ring = math.pi * (3.36 ** 2 - (r + 1.2) ** 2)
+    k = d.infill_strength(0.4).value
+    short = _rate(jt.Share(300.0, 0.0), kind="nut_trap", t_into=2.4)
+    [line] = [x for x in short.lines if x.startswith("head bearing")]
+    bearing = 65.94 * (solid + k * ring)
+    assert f"= {force_text(Quantity(bearing / 2.5, 'force'))}" in line and "beyond the walls" in line
+    assert "countersunk cone: its projected area" in line
+    held = _rate(jt.Share(300.0, 0.0), kind="nut_trap", t_into=2.4, case_kind="sustained")
+    [line] = [x for x in held.lines if x.startswith("head bearing")]
+    assert f"= {force_text(Quantity(bearing * 0.8 / 4, 'force'))}" in line and "x0.8 creep" in line
+
+
+def test_kind_without_a_load_is_refused():
+    with pytest.raises(ModelError) as err:
+        screw_fits(M3_FLAT, 8 * mm, through=Lid().screws, into=Base().inserts, kind="short")
+    assert err.value.code == "bad-check-args" and "give load= or shear=" in err.value.message

@@ -257,9 +257,9 @@ def reach(holes, tool=None, room=None, *, at=None, without=None, desk=True, name
     screw reachable in one of the positions at least. `without` (E1) a direct child, a part pattern, or a list of
     them (empty: none) left out of the tool's way and off the head's seat (a cover off): not the part (or the
     pattern) whose screws it reaches. A machine standing on feet (`aicad.parts.Foot` below this assembly) stands on a
-    desk (A1): a tool reaching below the plane under its lowest foot is blocked by it ("drive it from above, or at the
-    bench before the machine stands"); `desk=False` leaves it out, for a screw driven at the bench, and the check says
-    so."""
+    desk (A1): a tool reaching below the plane under its lowest foot (the feet taken to point down: the plane is
+    level) is blocked by it ("drive it from above, or at the bench before the machine stands"); `desk=False` leaves
+    it out, for a screw driven at the bench, and the check says so."""
     from aicad.checks import Moved, Reach, combine
     from aicad.core.features import Holes
     from aicad.core.part import Port

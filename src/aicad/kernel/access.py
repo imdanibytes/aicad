@@ -151,16 +151,26 @@ def _seat(node, owner, screw, mouth, out, moves, without=frozenset()) -> tuple[f
     its side inside it) and that touches the last exit is the part clamped, and the head sits on its outer face;
     stacked parts to `SEAT_STACK`. `mouth` and `out` are at the position (`moves`), each unit's ray in its own
     as-built frame; the units in `without` (`reach(without=)`, E1) are off. Nothing clamped: (0.0, "") the head
-    at the mouth."""
+    at the mouth. Only units whose box, where `moves` puts it, comes within the rays' reach of the axis are cast."""
+    from OCP.gp import gp_Lin
+
     from aicad.kernel.hole_checks import Rays
 
+    radii = sorted({screw.d.value / 2 + 0.5, screw.head_d.value / 2 + 0.5})
+    line = gp_Lin(gp_Pnt(*mouth), gp_Dir(*out))
+
+    def near(key, unit) -> bool:  # A1 batch: a deep machine's many units, most far off the screw's axis
+        box, t = _box(unit.shape), moves.get(key)
+        box = box if t is None else box.Transformed(t)
+        box.Enlarge(radii[-1] + 1e-3)
+        return not box.IsOut(line)
+
     others = [u for k, u in _units_of(node).items()
-              if u is not owner and u.part.kind != "tool" and k not in without and u.solids()]
+              if u is not owner and u.part.kind != "tool" and k not in without and u.solids() and near(k, u)]
     rays: dict = {}
     ref = (1.0, 0.0, 0.0) if abs(out[0]) < 0.9 else (0.0, 1.0, 0.0)
     u = _unit(_cross(out, ref))
     v = _cross(out, u)
-    radii = sorted({screw.d.value / 2 + 0.5, screw.head_d.value / 2 + 0.5})
     lift, seat, used = 0.0, "", set()
     for _ in range(SEAT_STACK):
         found = None
@@ -192,25 +202,41 @@ def _seat(node, owner, screw, mouth, out, moves, without=frozenset()) -> tuple[f
 DESK = "the desk under the feet"  # A1: the unit a desk block names
 DESK_FIX = "drive it from above, or at the bench before the machine stands (reach(..., desk=False))"
 BENCH = " at the bench (desk=False: the desk under the feet left out)"
+BENCH_NO_FEET = " at the bench (desk=False; nothing stands on aicad.parts.Foot, so there is no desk)"
+# assumed: the desk's margin round the machine and its depth under the feet, past any key's or screwdriver's length
+DESK_DEPTH = 500.0  # mm
 
 
-def _desk(node) -> list:
-    """A1 (spec §6): when `node` stands on `aicad.parts.Foot`s, the plane under the lowest of them (the world's -z,
-    the built root's gravity) as a solid slab 500mm round the machine and 500mm deep (assumed: past any key's or
-    screwdriver's length): `[(DESK, shape, box, None)]`, else []."""
-    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
-
+def _feet(node) -> list:
+    """The `aicad.parts.Foot` units with a body below `node` (A1: at any depth). Only feet below the checking node
+    count: a sub-assembly's own checks get no desk from feet in the machine above it."""
     from aicad.parts import Foot
 
-    feet = [u for u in _units_of(node).values() if isinstance(u.part, Foot) and u.solids()]
+    return [u for u in _units_of(node).values() if isinstance(u.part, Foot) and u.solids()]
+
+
+def _bench(node, decl, feet=None) -> str:
+    """A pass's words for `desk=False` (A1): at the bench, with the desk left out, or with no feet to stand on."""
+    if decl.desk:
+        return ""
+    return BENCH if (_feet(node) if feet is None else feet) else BENCH_NO_FEET
+
+
+def _desk(node, feet=None) -> list:
+    """A1 (spec §6): when `node` stands on `aicad.parts.Foot`s (`feet`, else `_feet`), the plane under the lowest of
+    them as a solid slab `DESK_DEPTH` round the machine and as deep: `[(DESK, shape, box, None)]`, else []. The feet
+    are taken to point down: the plane is the world's horizontal, under the built root's gravity (-z), whatever
+    way the feet face (a machine laid on its side gets a desk at its lowest foot's z all the same)."""
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+
+    feet = _feet(node) if feet is None else feet
     if not feet:
         return []
     z0 = min(_box(f.shape).CornerMin().Z() for f in feet)
     whole = _box(node.shape)
     lo, hi = whole.CornerMin(), whole.CornerMax()
-    reach = 500.0  # mm round the machine and under it: past any tool's length (assumed)
-    slab = BRepPrimAPI_MakeBox(gp_Pnt(lo.X() - reach, lo.Y() - reach, z0 - reach),
-                               gp_Pnt(hi.X() + reach, hi.Y() + reach, z0)).Shape()
+    m = DESK_DEPTH
+    slab = BRepPrimAPI_MakeBox(gp_Pnt(lo.X() - m, lo.Y() - m, z0 - m), gp_Pnt(hi.X() + m, hi.Y() + m, z0)).Shape()
     return [(DESK, slab, _box(slab), None)]
 
 
@@ -473,7 +499,7 @@ def _any_of(node, decl, profile):
                                                      for g in dict.fromkeys(h.group for h in cleared)))
     what = _cleared_text(node, decl, list(heads.values()), list(tilted.values()))
     return _result(node, decl, PASS, f"{len(heads)} {noun} reachable, each in one position at least"
-                   f"{_without_text(node, decl)}: {what}; " + "; ".join(parts) + skipped,
+                   f"{_without_text(node, decl)}{_bench(node, decl)}: {what}; " + "; ".join(parts) + skipped,
                    Quantity(0.0, "volume"), Quantity(0.0, "volume"))
 
 
@@ -497,8 +523,9 @@ def _reach(node, decl, profile, only=None) -> _Reached:
         bodies = _bodies(node, moves, bands, left)
     except _BandBroken as broke:
         return _Reached(_result(node, decl, FAIL, f"reach: {broke.message}", code=broke.code), None, [], [])
+    feet = _feet(node)
     if decl.desk:
-        bodies += _desk(node)
+        bodies += _desk(node, feet)
     heads = [h for h in _heads(node, decl, moves, left) if only is None or h.label in only]
     tilted, blocked = [], []
     for head in heads:
@@ -516,15 +543,14 @@ def _reach(node, decl, profile, only=None) -> _Reached:
     where = "" if decl.at is None else f" at {decl.at.label}"
     if not blocked:
         noun = "screw" if len(heads) == 1 else "screws"
-        bench = BENCH if not decl.desk and _desk(node) else ""
         return _Reached(_result(node, decl, PASS, f"{len(heads)} {noun} reachable{where}{_without_text(node, decl)}"
-                                f"{bench}: {_cleared_text(node, decl, heads, tilted)}", Quantity(0.0, "volume"),
+                                f"{_bench(node, decl, feet)}: {_cleared_text(node, decl, heads, tilted)}", Quantity(0.0, "volume"),
                                 Quantity(0.0, "volume")), {}, heads, tilted)
     head, tool, hit = blocked[0]
     name = _name(hit.unit)
     if hit.unit is DESK:
         more = f" ({len(blocked) - 1} more blocked)" if len(blocked) > 1 else ""
-        message = (f"{head.label}'s {head.screw} is blocked by {DESK}: {tool_text(tool, head.screw, decl.room)} "
+        message = (f"{head.label}'s {head.screw} is blocked{where} by {DESK}: {tool_text(tool, head.screw, decl.room)} "
                    f"reaches below the plane the machine stands on{more}; fix: {DESK_FIX}")
         return _Reached(_result(node, decl, FAIL, message, Quantity(hit.volume, "volume"), Quantity(0.0, "volume"),
                                 code="tool-blocked", location=hit.centre),

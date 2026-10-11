@@ -122,3 +122,67 @@ def test_an_exported_parts_port_is_reached_where_its_sub_assembly_put_it():
     assert c.status == "fail" and c.code == "tool-blocked", c.message
     assert c.message.startswith("rig.head.coupler.set_a's") and "is blocked by head.plate" in c.message, c.message
     assert "at (10, 47.25, 4.5)mm" in c.message, c.message
+
+
+# --- A1 batch fixes (T6 leftovers): a head seated on a part inside the same sub-assembly; any_of over an exported slide
+
+def test_a_head_seats_on_the_plate_it_clamps_inside_the_sub_assembly():
+    from tests.reach.test_g2b_reach import Clamped
+
+    class Exporting(Clamped):
+        def build(self):
+            super().build()
+            self.port("block", self.block)
+
+    class Bench(Assembly):
+        def build(self):
+            self.box = Exporting().at(100 * mm, 0 * mm, 0 * mm, turn=90 * deg)
+
+        def checks(self):
+            yield reach(self.box.block.holes)
+
+    [c] = [c for c in build(Bench()).checks if c.path == "bench"]
+    assert c.status == "pass" and "head on box.cover" in c.message, c.message
+
+
+def test_any_of_over_an_exported_slide():
+    from aicad import any_of
+
+    c = _reach(lambda b: reach(b.box.block.holes, at=any_of([b.box.lid.to(0 * mm), b.box.lid.to(60 * mm)])))
+    assert c.status == "pass" and "each in one position at least" in c.message, c.message
+    assert "at box.cover at 60mm: bench.box.block.holes (1)" in c.message, c.message
+    c = _reach(lambda b: reach(b.box.block.holes, at=any_of([b.box.lid.to(0 * mm), b.box.lid.to(5 * mm)])))
+    assert c.status == "fail" and "blocked in every position" in c.message, c.message
+    assert c.message.endswith("; at box.cover at 5mm: bench.box.block.holes blocked by box.cover"), c.message
+
+
+def test_the_seat_casts_rays_only_at_units_near_the_screws_axis(monkeypatch):
+    """`_seat`'s box prefilter: parts away from the screw's axis are never ray-cast (a deep machine's many parts)."""
+    import aicad.kernel.hole_checks as hc
+    from tests.reach.test_g2b_reach import Clamped
+
+    class Far(Roof):
+        def build(self):
+            from aicad import Box
+
+            self.plate = Box(10 * mm, 10 * mm, 3 * mm).at(200 * mm, 0 * mm, 21.5 * mm)
+
+    class Crowded(Clamped):
+        def build(self):
+            super().build()
+            self.far = Far()
+
+    cast = []
+
+    class Counting(hc.Rays):
+        def __init__(self, shape):
+            import inspect
+
+            if any(f.function == "_seat" for f in inspect.stack()[1:3]):
+                cast.append(shape)
+            super().__init__(shape)
+
+    monkeypatch.setattr(hc, "Rays", Counting)
+    [c] = [c for c in build(Crowded()).checks if c.name.startswith("reach")]
+    assert c.status == "pass" and "head on cover" in c.message, c.message
+    assert len(cast) == 1, len(cast)

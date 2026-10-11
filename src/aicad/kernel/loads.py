@@ -94,14 +94,19 @@ def weight_forces(node: Built, reader, names, case: str = "weight") -> list[Forc
 
 
 def drive_forces(node: Built, decl, reader, case: str) -> list[Force]:
-    """A `drives` check's peak force, m·a plus its slide's friction (the check's own figures), at the moved mass's
-    centre along the slide: short."""
+    """A `drives` check's peak force, m·a plus its slide's friction (the check's own figures: m its moved mass and,
+    driven by its belt, the band's, all of which moves at its speed), at the moved parts' centre along the slide:
+    short."""
     from aicad.kernel.mass import mass_and_centre
     from aicad.kernel.sizing import _friction
+    from aicad.kits.mech.belt import Belt
 
     slide = decl.slide
     parts = list(slide.moving)
-    grams, centre = mass_and_centre([n for p in parts for n in reader.nodes(p)], reader.profile)
+    _, centre = mass_and_centre([n for p in parts for n in reader.nodes(p)], reader.profile)
+    if isinstance(decl.link, Belt):
+        parts.append(decl.link)  # as measure_drives counts it
+    grams, _ = mass_and_centre([n for p in parts for n in reader.nodes(p)], reader.profile)
     m_kg = grams / 1000
     v = np.asarray(placed_direction(node, slide.vector), float)
     up = float(v[2])
@@ -167,8 +172,8 @@ def carry(graph, force: Force, path: set) -> list[Carried]:
     """Where `force` reaches the path: on its own part when that is on it; else on the path parts reached in the
     fewest steps through the parts off it that hang on it (belts left out; a part off the path that stands on feet is
     ground: a load reaching it goes to the floor, not the path); one holder, at the load's own point (an arm to it);
-    several, the load shared equally, each share at the link that enters its part (a rod across two towers is simply
-    supported by them); none: []."""
+    several, the load (its force and its moment) shared equally, each share at the link that enters its part (a rod
+    across two towers is simply supported by them); none: []."""
     if force.part in path:
         return [Carried(force.part, force.point, force.force, force.moment, (), force)]
     if stands(graph, force.part, path):
@@ -196,7 +201,7 @@ def carry(graph, force: Force, path: set) -> list[Carried]:
         holder, chain = found[0]
         return [Carried(holder, force.point, force.force, force.moment, chain, force)]
     share = 1.0 / len(found)
-    return [Carried(h, entry(graph.link(chain[-1], h)), force.force * share, np.zeros(3), chain, force)
+    return [Carried(h, entry(graph.link(chain[-1], h)), force.force * share, force.moment * share, chain, force)
             for h, chain in found]
 
 

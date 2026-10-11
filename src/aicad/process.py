@@ -171,6 +171,14 @@ def _shown(value) -> str:
     return repr(value) if isinstance(value, str) else f"(expected a string, got {type(value).__name__})"
 
 
+def _temp_shown(value) -> str:
+    """A service_temp as its refusal shows it: a string, a number (a bool, NaN) by its repr; anything else by its type,
+    never a repr (which may carry an address)."""
+    if isinstance(value, (str, int, float)):
+        return repr(value)
+    return f"(expected a number, got {type(value).__name__})"
+
+
 def _origin(part, where) -> str:
     return "own" if where is part else where.path
 
@@ -290,7 +298,7 @@ def service_temp_of(part, profile) -> Resolved:
         return Resolved(25.0, "project")
     if not _temp_ok(value):
         raise AicadError(f"service_temp is the part's temperature in use, in °C, a number like 50 (beside a stepper's "
-                         f"40-60°C case), got {_shown(value) if isinstance(value, str) else repr(value)}",
+                         f"40-60°C case), got {_temp_shown(value)}",
                          path=where.path, source=_setter_source(where, "service_temp"), code="bad-profile")
     return Resolved(float(value), _origin(part, where))
 

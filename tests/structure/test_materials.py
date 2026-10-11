@@ -5,6 +5,7 @@ import pytest
 
 from aicad import Box, Part, build, mm
 from aicad.core.units import Quantity
+from aicad.errors import AicadError
 from aicad.process import MATERIALS, mechanical_of, service_temp_of
 from aicad.profile import Profile, ProfileError, load_profile
 from aicad.structure import data as d
@@ -176,3 +177,41 @@ def test_service_temp_is_inherited_from_an_ancestor():
     hot = Hot()
     hot.record()
     assert service_temp_of(hot.inner, Profile()).value == 60.0
+
+
+# --- E1 Fix C1: the Task 1 review's remaining minors ------------------------------------------------------------
+
+
+def test_a_service_temp_that_is_no_number_is_named_by_its_type_not_its_repr():
+    # _shown's rule: an arbitrary object's repr carries an address, which made the message differ run to run
+    class Odd(Part):
+        process = "fdm"
+        service_temp = object()
+
+    with pytest.raises(AicadError) as err:
+        service_temp_of(Odd(), Profile())
+    assert "(expected a number, got object)" in err.value.message and " at 0x" not in err.value.message
+
+
+@pytest.mark.parametrize("args, pull, cap", [
+    (("insert", "M4", "petg"), 1170.0 * 963 / 705, 3.75),  # scaled from M3 by PEM's moulded ratio
+    (("insert", "M6", "pla"), 1400.0 * 2130 / 705, None),  # no torque cap past M4
+    (("insert", "M3", "abs"), 705.0 * 0.7, 0.8),  # PEM's moulded mean x0.7 (SPIROL); ABS's cap
+    (("insert", "M4", "asa"), 963.0 * 0.7, 2.0),
+    (("pilot", "M3", "pla"), 1390.0, 0.5),
+    (("pilot", "M3", "petg"), 1160.0, 0.5),
+    (("nut_trap", "M3", "petg"), 1630.0, 1.0),
+    (("nut_trap", "M3", "pla"), 1630.0, 1.0),  # PETG's, assumed
+    (("tapped", "M3", "petg"), None, None),
+    (("insert", "M3", "pa"), None, 1.5),  # no data for nylon: capacity unknown
+])
+def test_capacity_by_kind_size_and_material(args, pull, cap):
+    got = d.capacity(*args)
+    assert (got.pull is None) == (pull is None) and (pull is None or got.pull == pytest.approx(pull))
+    assert (got.cap is None) == (cap is None) and (cap is None or got.cap == pytest.approx(cap))
+    assert d.capacity("nut_trap", "M3", "petg", slot=True).pull == pytest.approx(840.0)
+
+
+def test_preload_is_torque_over_k_d():
+    assert d.preload(1.5, 3.0) == pytest.approx(1500 / (0.3 * 3))  # N·m to N·mm, K 0.3
+    assert d.preload(3.75, 4.0, k=0.2) == pytest.approx(3750 / (0.2 * 4))

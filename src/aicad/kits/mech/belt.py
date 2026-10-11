@@ -132,14 +132,14 @@ def _end(port, what: str, source) -> Port:
 
 
 class Belt(Part):
-    """`mech.Belt(wraps, *, ends=None, closed=False, width=6*mm, tensioner=None, lockable=True, tension=None)` (G2b spec §2): a GT2
-    belt round `wraps` (`[(wrap, "ccw" | "cw"), ...]`, in order along the belt), either open, from `ends[0]` to
-    `ends[1]` (its clamps' ports, the carriage's), or `closed` (a loop). `width` 6 or 9mm. `tensioner` the `Slide`
-    that moves one of its idlers (the travel `belt_ok` checks), `lockable=False` when it is a free spring. Assign it
-    in an Assembly's `build()`: it is a child part, its body the band the kernel builds along its path; never swept
-    against its own wraps or its clamps' parts, and `no_interference` with them fails (its teeth sit in a pulley's
-    grooves). `tension` (E1) the span tension it is set to (a force), else Gates' general for its width: what `holds`
-    and belt_ok's frame rule load the frame with. Errors are `bad-belt`, at this line."""
+    """`mech.Belt(wraps, *, ends=None, closed=False, width=6*mm, tensioner=None, lockable=True, tension=None)` (G2b
+    spec §2): a GT2 belt round `wraps` (`[(wrap, "ccw" | "cw"), ...]`, in order along the belt), either open, from
+    `ends[0]` to `ends[1]` (its clamps' ports, the carriage's), or `closed` (a loop). `width` 6 or 9mm. `tensioner`
+    the `Slide` that moves one of its idlers (the travel `belt_ok` checks), `lockable=False` when it is a free spring.
+    Assign it in an Assembly's `build()`: it is a child part, its body the band the kernel builds along its path; never
+    swept against its own wraps or its clamps' parts, and `no_interference` with them fails (its teeth sit in a
+    pulley's grooves). `tension` (E1) the span tension it is set to (a force), else Gates' general for its width: what
+    `holds` and belt_ok's frame rule load the frame with. Errors are `bad-belt`, at this line."""
 
     process = "none"
     material = "gt2_belt"
@@ -182,10 +182,11 @@ class Belt(Part):
         if tension is not None:
             tension = require(tension, "force", "Belt tension", source)
             if not tension.value > 0:
-                raise BeltError(f"tension is the belt's span tension, a force over 0 (Gates' general for a 6mm GT2 is "
-                                f"{spec.t_general}), got {tension}", source=source)
+                raise BeltError(f"tension is the belt's span tension, a force over 0 (Gates' general for a "
+                                f"{spec.width.value:g}mm GT2 is {spec.t_general}), got {tension}", source=source)
         for name, value in (("_wraps", tuple(made)), ("_ends", ends), ("_closed", bool(closed)), ("_spec", spec),
-                            ("_tensioner", tensioner), ("_lockable", bool(lockable)), ("_tension", tension), ("_belt_source", source)):
+                            ("_tensioner", tensioner), ("_lockable", bool(lockable)), ("_tension", tension),
+                            ("_belt_source", source)):
             object.__setattr__(self, name, value)
 
     def build(self):

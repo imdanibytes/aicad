@@ -123,19 +123,20 @@ def _cases(node, decl, declared, g, path: list, reader, profile) -> list[Case]:
     """The load cases `decl` checks: each belt alone (its tension), the weight, each drive's peak, the agent's loads
     by kind; `loads=` narrows them."""
     from aicad.kits.mech.belt import Belt
+    from aicad.kits.mech.sizing import Drives
     from aicad.structure.holds import WEIGHT, Load
 
     on = set(path)
     chosen = decl.loads
     belts = [c.part for c in node.children.values() if isinstance(c.part, Belt)]
-    drives = [x for x in declared if type(x).__name__ == "Drives"]
+    drives = [x for x in declared if isinstance(x, Drives)]
     loads = [x for x in (chosen or ()) if isinstance(x, Load)]
     if chosen is None:
         want_belts, want_weight, want_drives = belts, True, drives
     else:
         want_belts = [x for x in chosen if isinstance(x, Belt)]
         want_weight = any(x == WEIGHT for x in chosen)
-        want_drives = [x for x in chosen if type(x).__name__ == "Drives"]
+        want_drives = [x for x in chosen if isinstance(x, Drives)]
     cases = []
 
     def case(name, kind, forces, belt=None, tension=0.0):
@@ -810,6 +811,11 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
                              f"{_mm(pair['pinned'].deflection)}")
     head = (f"{len(model.members)} parts, {len(model.joints)} joints, {len(readings) // 2} cases, both bounds; "
             f"the worst member at x{_x(worst)} of its allowable; " + "; ".join(moves))
+    # the loads a case leaves off the path (a part standing on feet off it: to the floor), said, not dropped silently
+    left = [f"{_n(float(np.linalg.norm(f.force)))} ({f.what}, {why})" for case in dict.fromkeys(r.case for r in readings)
+            for f, why in case.left]
+    if left:
+        head += f"; left off the path: {'; '.join(left)}"
     unsettled = [f"its contacts did not settle under {r.case.name} ({r.bound} joints): the state reached is read"
                  for r in solved if not r.sol.converged]
     if unsettled:
@@ -918,9 +924,10 @@ def frame_path(node, belt, profile, declared=()) -> tuple[list, str, object]:
     from aicad.kernel.loads import _structural, child_of
     from aicad.parts import Foot
     from aicad.process import mechanical_of
+    from aicad.structure.holds import Holds
 
     for x in declared:
-        if type(x).__name__ == "Holds" and (x.loads is None or any(i is belt for i in x.loads)):
+        if isinstance(x, Holds) and (x.loads is None or any(i is belt for i in x.loads)):
             return [p.name for p in x.path], "", x
     import heapq
 

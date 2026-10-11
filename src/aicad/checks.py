@@ -579,7 +579,7 @@ def screw_fits(screw, length: Quantity, *, through, into, load=None, shear=None,
                          f"of 4) or \"short\" (a push, a drive's peak: 2.5), got {value_text(kind)}",
                          code="bad-check-args", source=source)
     if kind is not None and load is None and shear is None:
-        raise ModelError(f"screw_fits kind={kind!r} rates a load, and there is none: give load= or shear= with it "
+        raise ModelError(f"screw_fits kind={value_text(kind)} rates a load, and there is none: give load= or shear= with it "
                          f"(alone it checks the fit only)", code="bad-check-args", source=source)
     return ScrewFits(screw, length, through, into, *forces, kind or "sustained", name=name, source=source)
 

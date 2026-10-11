@@ -4,9 +4,11 @@
     aicad build   TARGET [--checks] [--no-skills]
                                               the build: a short part tree, then the text form
     aicad inspect TARGET [PATH]               the part tree, or the node at PATH
-    aicad measure TARGET EXPR [EXPR ...]      a value with units, a line each
+    aicad measure TARGET EXPR [EXPR ...] [--checks]
+                                              a value with units, a line each
     aicad query   TARGET SELECTOR [--render]  the matching faces
-    aicad render  TARGET [--views iso,top]    PNGs written to <root>/out/
+    aicad render  TARGET [--views iso,top] [--checks]
+                                              PNGs written to <root>/out/
     aicad export  TARGET --format stl|3mf|step
     aicad compare FILE [FILE ...] [--option "NAME FILE [-o K=V ...]"]
                                               two or more options side by side: one sheet of
@@ -57,6 +59,17 @@ the `build` block next to its output (`{"ok", "errors", "warnings",
 with the MCP server.
 PNGs and exported files go to `<root>/out/` (or `--out DIR`), never a
 temporary directory; their absolute paths are printed.
+
+`measure` and `render` build without the model's checks (the geometry
+and the lints still build; `aicad.actions.runs_checks`): they answer about
+the geometry, a cold build of a large model is mostly checks (39s of 41s
+for the plotter probe's), and a pose given by `-o` fails checks by design,
+which buried the one line asked for (plotter after-probe 3, stuck point
+10). `--checks` runs them, and a failed one fails the command and its rows
+follow the output, as before; `--no-checks` is the default spelled out;
+`render --highlight diagnostics` runs them, since it marks the failed
+checks. Without them the JSON's `build` block says `"checked": false` and
+a failed build's counts line `checks not run`.
 
 `aicad build`'s text ends, after the rows, with the skills block
 (`replies.skills_lines`): `skills: <name>, ... (aicad skill NAME,
@@ -119,7 +132,7 @@ import sys
 from pathlib import Path
 
 from aicad import trace
-from aicad.actions import ACTIONS, run, validate
+from aicad.actions import ACTIONS, run, runs_checks, validate
 from aicad.client import WorkerError
 from aicad.help_pages import TOPICS
 from aicad.replies import (build_summary, card_index_text, card_text, cards_lines, catalog_text, compare_files,
@@ -209,7 +222,8 @@ def _build(args, name: str, **extra):
     except WorkerError as err:
         print(f"aicad {name}: {err}", file=sys.stderr)
         return 2
-    result = build_file(target, overrides=params["overrides"], root=root, cache=_cache(root), debug=args.debug)
+    result = build_file(target, overrides=params["overrides"], root=root, cache=_cache(root), debug=args.debug,
+                        checks=runs_checks(name, params))
     out = run(action, result, params)
     if getattr(args, "trace", None) is not None:  # `to_dict()` only when traced
         try:
@@ -279,6 +293,9 @@ def _out_dir(args, root: Path) -> Path:
     return Path(args.out).resolve() if args.out else root / "out"
 
 
+CHECKS_HELP = ("run the model's checks too, as build does, and print the failures after the output (by default "
+               "they do not run: only the geometry and the lints, and a cold build is mostly checks)")
+
 NO_SKILLS_HELP = ("leave the skills block (each skill's Check items) and the cards block out of the text; the JSON "
                   "keeps \"skills\" and \"cards\" (aicad test's text never has the blocks)")
 
@@ -315,7 +332,7 @@ def cmd_measure(args) -> int:
     """One expression, or several from one build (a line each; exit 1 when
     any of them is an error)."""
     expr = args.expr[0] if len(args.expr) == 1 else list(args.expr)
-    built = _build(args, "measure", expr=expr)
+    built = _build(args, "measure", expr=expr, checks=args.checks)
     if isinstance(built, int):
         return built
     result, out, root, _ = built
@@ -347,7 +364,7 @@ def cmd_query(args) -> int:
 
 
 def cmd_render(args) -> int:
-    extra = {"part": args.part, "labels": args.labels}
+    extra = {"part": args.part, "labels": args.labels, "checks": args.checks}
     for key in ("views", "size", "highlight"):
         if getattr(args, key):
             extra[key] = getattr(args, key)
@@ -609,8 +626,10 @@ def parser() -> argparse.ArgumentParser:
               ".normal, .diameter, .axis, .count, .bbox, .mass) or a function: distance(a, b) (the nearest "
               "distance between two parts or faces, naming the face each nearest point lies on: what a gap() check "
               "reads), angle(a, b), bbox(x), volume(x), area(x), mass(x); a feature or pattern instance measures "
-              "as its faces, and a face split by later cuts as its pieces (the reply says so)", [builds, limit])
+              "as its faces, and a face split by later cuts as its pieces (the reply says so); the checks do not "
+              "run unless --checks", [builds, limit])
     cmd.add_argument("expr", nargs="+", help="an expression; several are measured from one build")
+    cmd.add_argument("--checks", action=argparse.BooleanOptionalAction, help=CHECKS_HELP)
 
     cmd = add("query", cmd_query, "the faces a selector matches, e.g. faces(enclosure.lid, normal=+z)",
               [builds, limit, writes])
@@ -630,7 +649,8 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--part", help="render this part's subtree only")
     cmd.add_argument("--size", type=parse_size, metavar="WxH", help="image size in pixels (default: 800x600)")
     cmd.add_argument("--highlight", action="append", metavar="PATH",
-                     help="draw these faces red (repeatable; 'diagnostics' alone for the build's findings)")
+                     help="draw these faces red (repeatable; 'diagnostics' alone for the build's findings, which "
+                     "runs the checks unless --no-checks)")
     cmd.add_argument("--labels", action="store_true", help="number the faces and print the legend")
     cmd.add_argument("--section", type=parse_section, metavar="PLANE[:OFFSET]",
                      help="cut with a plane at OFFSET mm along its normal (default 0): xy (normal z, a "
@@ -642,6 +662,7 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--print", dest="print_pose", action="store_true",
                      help="render --part's own body in its print pose, as export --each writes it (its "
                      "print_direction up, on z = 0), as <part>-print-<view>.png")
+    cmd.add_argument("--checks", action=argparse.BooleanOptionalAction, help=CHECKS_HELP)
 
     cmd = add("export", cmd_export, "write STL, 3MF or STEP to <root>/out", [builds, limit, writes])
     cmd.add_argument("--format", required=True, choices=("stl", "3mf", "step"))

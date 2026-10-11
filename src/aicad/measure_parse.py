@@ -38,8 +38,10 @@ REF_PROPERTIES = ("area", "normal", "center", "diameter", "radius", "count", "ax
 BARE_REF_PROPERTIES = REF_PROPERTIES[:6]
 # a property name that is first tried as a path (L1): `axis` is a datum's or port's name in the kits and examples
 SOFT_PROPERTIES = ("axis",)
-PART_PROPERTIES = ("volume", "mass", "bbox")
-PROPERTIES = REF_PROPERTIES + PART_PROPERTIES
+PART_PROPERTIES = ("volume", "mass", "bbox", "bbox_center")
+# what a bare part path reports (.bbox_center, as a face set's, is asked for by name: its bbox's location says it)
+BARE_PART_PROPERTIES = PART_PROPERTIES[:3]
+PROPERTIES = REF_PROPERTIES + tuple(p for p in PART_PROPERTIES if p not in REF_PROPERTIES)
 # Names of other aicad calls an expression may try (M2d Task 8: friction 82, 89, 98): what to measure instead.
 NOT_FUNCTIONS = {
     "gap": "gap() is a check (in checks()); measure the same value with distance(a, b), the nearest distance "

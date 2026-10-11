@@ -52,7 +52,8 @@ What each name measures (all in world coordinates, as placed):
   or hole-pattern port (M2a): `.center` (its origin) and `.normal` (its n);
   the bare path gives both.
 - a path to a part: `.volume`, `.mass`, `.bbox` (`{"min", "max", "size"}`),
-  over every placed solid of its subtree. The bare path gives all three,
+  `.bbox_center` (the middle of that box, as a face set's), over every
+  placed solid of its subtree. The bare path gives the first three,
   plus the part's effective `process` and `material` (`aicad.process`; the
   project's anonymous material reads `"default"`).
 - `distance(a, b)`: the minimum distance between two parts or face sets,
@@ -134,8 +135,8 @@ from aicad.kernel.faces import (
 from aicad.kernel.lint import _tight_bounds
 from aicad.kernel.mass import mass_and_centre, nodes
 from aicad.kernel.measure import FramesMeet, _KernelFailure, _solutions, face_at, frame_separation, plane_distance
-from aicad.measure_parse import (BARE_REF_PROPERTIES, PART_PROPERTIES, PROPERTIES, REF_PROPERTIES, SOFT_PROPERTIES,
-                                 Call, ParseError, PathExpr, Prop, parse)
+from aicad.measure_parse import (BARE_PART_PROPERTIES, BARE_REF_PROPERTIES, PART_PROPERTIES, PROPERTIES,
+                                 REF_PROPERTIES, SOFT_PROPERTIES, Call, ParseError, PathExpr, Prop, parse)
 from aicad.paths import UnknownPathError, resolve
 from aicad.process import material_of, process_of
 from aicad.profile import Profile
@@ -613,7 +614,7 @@ class _Evaluator:
             return {name: self.meeting_prop(target, name)[0] for name in MEETING_PROPERTIES}, None
         if target.frame is not None:
             return {name: self.frame_prop(target, name)[0] for name in FRAME_PROPERTIES}, _round(target.frame.origin)
-        names = PART_PROPERTIES if target.part is not None else BARE_REF_PROPERTIES
+        names = BARE_PART_PROPERTIES if target.part is not None else BARE_REF_PROPERTIES
         if target.reduced is not None:  # a feature's count is refused: it would read as its instances
             names = tuple(n for n in names if n != "count")
         out, location, start = {}, None, len(self.notes)
@@ -678,6 +679,8 @@ class _Evaluator:
     def part_prop(self, target: _Target, name: str) -> tuple[object, object]:
         if name == "bbox":
             return _bbox(target.shape)
+        if name == "bbox_center":
+            return _bbox_center(target.shape)
         if name == "mass":
             return self.mass(target.part)
         volume, center = _volume(target.shape)
@@ -707,8 +710,7 @@ class _Evaluator:
         if name == "center":  # the area centroid of the faces as cut (a hole shifts it); bbox_center ignores it
             return [_q(c, "length") for c in center], center
         if name == "bbox_center":
-            _, middle = _bbox(target.shape)
-            return [_q(c, "length") for c in middle], middle
+            return _bbox_center(target.shape)
         if name == "count":
             return len(target.faces), center
         if name == "normal":
@@ -876,6 +878,12 @@ def _bbox(shape) -> tuple[dict, list]:
         "size": [_q(h - l, "length") for l, h in zip(lo, hi)],
     }
     return value, _round([(l + h) / 2 for l, h in zip(lo, hi)])
+
+
+def _bbox_center(shape) -> tuple[list, list]:
+    """The middle of `shape`'s box (a part's or a face set's `.bbox_center`), as quantities and as its location."""
+    _, middle = _bbox(shape)
+    return [_q(c, "length") for c in middle], middle
 
 
 def _surface_type(face):

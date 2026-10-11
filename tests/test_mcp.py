@@ -28,6 +28,7 @@ REPO = Path(__file__).parent.parent
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 # the enclosure fixture is a 1d `Part` with child parts that calls mate(): exactly its two `deprecated` warnings (M2a)
 OK = {"ok": True, "errors": 0, "warnings": 2, "failed_checks": 0}
+UNCHECKED = {**OK, "checked": False}  # measure's and render's build block: their checks do not run by default
 
 BAD = """from aicad import Box, Part, mm
 
@@ -116,6 +117,8 @@ def test_build_matches_the_cli(tools, enclosure, capsys):
     ("inspect", {}, ["inspect", "parts/enclosure.py"]),
     ("inspect", {"path": "floor.top"}, ["inspect", "parts/enclosure.py", "floor.top"]),
     ("measure", {"expr": "bbox(enclosure)"}, ["measure", "parts/enclosure.py", "bbox(enclosure)"]),
+    ("measure", {"expr": "bbox(enclosure)", "checks": True},
+     ["measure", "parts/enclosure.py", "bbox(enclosure)", "--checks"]),
     ("query", {"selector": "faces(enclosure.lid, normal=+z)"},
      ["query", "parts/enclosure.py", "faces(enclosure.lid, normal=+z)"]),
     ("query", {"selector": "faces(enclosure.lid, normal=+z)", "render": True, "size": [200, 100]},
@@ -131,8 +134,43 @@ def test_a_building_tool_matches_the_cli(tools, enclosure, capsys, tool, params,
     result = call(getattr(tools, tool), file="parts/enclosure.py", **params)
     assert not result.is_error
     assert result.structured_content == cli_json(capsys, *argv)
-    assert result.structured_content["build"] == OK
+    unchecked = tool in ("measure", "render") and not params.get("checks")
+    assert result.structured_content["build"] == (UNCHECKED if unchecked else OK)
     assert text_of(result) == cli(capsys, *argv)[1].rstrip("\n")
+
+
+FAILING = """from aicad import Box, Part, check, mm
+
+
+class Failing(Part):
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, 10 * mm)
+
+    def checks(self):
+        yield check("screw reach", False, measured=3.1 * mm, expected=">= 4mm")
+"""
+
+
+def test_measure_and_render_run_the_checks_only_when_asked(tools, enclosure):
+    """Plotter after-probe 3, stuck point 10: a measurement or a picture is
+    not buried under the checks (which a pose given by override fails by
+    design); `checks=true` runs them, as `render` with
+    `highlight=["diagnostics"]` does, which marks the failed ones."""
+    (enclosure / "parts" / "failing.py").write_text(FAILING)
+    unchecked = {"ok": True, "errors": 0, "warnings": 0, "failed_checks": 0, "checked": False}
+    result = call(tools.measure, file="parts/failing.py", expr="failing.volume")
+    assert not result.is_error and result.structured_content["build"] == unchecked
+    assert text_of(result) == "failing.volume = 4000mm³  at (0, 0, 5)"
+    result = call(tools.measure, file="parts/failing.py", expr="failing.volume", checks=True)
+    assert result.structured_content["build"] == {"ok": False, "errors": 0, "warnings": 0, "failed_checks": 1}
+    assert text_of(result).splitlines()[:2] == ["build FAILED — 0 checks passed, 1 failed",
+                                                "failing.volume = 4000mm³  at (0, 0, 5)"]
+    picture = {"file": "parts/failing.py", "views": ["iso"], "size": [120, 90]}
+    assert call(tools.render, **picture).structured_content["build"] == unchecked
+    assert call(tools.render, **picture, checks=True).structured_content["build"]["failed_checks"] == 1
+    assert call(tools.render, **picture, highlight=["diagnostics"]).structured_content["build"]["failed_checks"] == 1
+    assert call(tools.render, **picture, highlight=["diagnostics"], checks=False).structured_content["build"] == \
+        unchecked
 
 
 def test_catalog_and_test_match_the_cli(tools, enclosure, capsys):
@@ -275,7 +313,7 @@ def test_an_action_error_from_the_input_is_an_error(tools, enclosure):
     result = call(tools.measure, file="parts/enclosure.py", expr="enclosure.lid.")
     assert result.is_error
     assert result.structured_content["error"]["code"] == "bad-expression"
-    assert result.structured_content["build"] == OK
+    assert result.structured_content["build"] == UNCHECKED
     assert text_of(result).splitlines() == [
         "error: bad-expression: expected a name at column 15, got the end",
         "  enclosure.lid.",
@@ -371,7 +409,8 @@ def test_a_worker_that_dies_is_a_structured_result(tools, enclosure):
     result = call(tools.build, file="parts/exits.py")
     assert not result.is_error and result.structured_content["diagnostics"][0]["code"] == "worker-exit"
     # the next request gets a new worker
-    assert call(tools.measure, file="parts/enclosure.py", expr="enclosure.lid.volume").structured_content["build"] == OK
+    assert call(tools.measure, file="parts/enclosure.py", expr="enclosure.lid.volume").structured_content["build"] == \
+        UNCHECKED
 
 
 # --- cancellation ----------------------------------------------------------------------------------------
@@ -395,7 +434,7 @@ def test_cancelling_a_tool_call_cancels_the_worker_call(tools, enclosure):
     started = time.monotonic()
     result = call(tools.measure, file="parts/enclosure.py", expr="enclosure.lid.volume")
     assert time.monotonic() - started < 30  # not stuck behind the 60s sleep
-    assert result.structured_content["build"] == OK
+    assert result.structured_content["build"] == UNCHECKED
     assert tools.client.pid not in (None, first)  # the worker was killed and restarted
 
 
@@ -428,7 +467,7 @@ def test_an_mcp_client_cancelling_cancels_the_worker_call(enclosure):
     finally:
         tools.client.close()
     assert elapsed < 30 and not result.is_error
-    assert result.structured_content["build"] == OK
+    assert result.structured_content["build"] == UNCHECKED
     assert first is not None
 
 

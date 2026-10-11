@@ -16,7 +16,9 @@ Every reply is a `CallToolResult`:
   with a one-line status (`build FAILED — 1 error, 0 checks passed`) and
   ends with the build's text form, whose own first line is its counts line
   (L1); passing checks are only counted unless `build` or `test` is given
-  `checks="all"`. The `build` tool's text ends with the
+  `checks="all"`. `measure` and `render` do not run the model's checks
+  unless given `checks=true` (`render` with `highlight=["diagnostics"]`
+  does, unless `checks=false`), as the CLI's `--checks`. The `build` tool's text ends with the
   skills block (`replies.skills_lines`: the skills the build points to and
   their Check items, M2d), then the cards block (`replies.cards_lines`:
   the cards it follows and their conventions as Check items, M2e), as
@@ -25,7 +27,7 @@ Every reply is a `CallToolResult`:
 - **structured content**: the CLI's `--json` payload. For a building tool
   it carries `build: {"ok", "errors", "warnings", "failed_checks"}` next
   to the action's output, so an action that worked on a failed build never
-  reads as success.
+  reads as success; with `"checked": false` when the checks did not run.
 - **images**: `render` and `query` with `render=true` return one PNG
   (`ImageContent`) per view, and also write it to `<root>/out/` (or `out`)
   as the CLI does. `compare` returns the CLI's text (the table, errors,
@@ -152,9 +154,11 @@ INSTRUCTIONS = """aicad builds parametric CAD parts written in Python (parts/*.p
 Edit the part files with your own file tools, then call `build` to see diagnostics and checks. Use `inspect` for the
 part tree, `measure` and `query` for geometry, `render` to look at it, `export` for STL/3MF/STEP, and `compare` to
 build two or more options side by side (the numbers and differences an options docstring cites). Every building
-tool's structured reply carries `build.ok`: an action can succeed on a failed build, so read it. isError is set only
-for a request that was wrong (a bad param, file, override, expression, selector, path or view) or an aicad-internal
-failure (`worker-error`); a failed build, failed checks or a crashed build is a normal result to read and fix.
+tool's structured reply carries `build.ok`: an action can succeed on a failed build, so read it (`measure` and
+`render` skip the checks unless checks=true and say `build.checked: false`: `build` is the verdict). isError is set
+only for a request that was wrong (a bad param, file, override, expression, selector, path or view) or an
+aicad-internal failure (`worker-error`); a failed build, failed checks or a crashed build is a normal result to read
+and fix.
 For a part made to a standard (VESA, NEMA, ...), aicad://cards lists the spec cards and aicad://cards/NAME shows one:
 its sourced values, roles, rules and conventions; follow it with self.follows(spec, ...) so the build checks it.
 For gears (a gearbox, spur, helical or ring gears, a worm or a rack), aicad://reference/gears is the kit: start at
@@ -190,6 +194,10 @@ Root = Annotated[str | None, Field(description="the project root (default: the n
 Debug = Annotated[bool, Field(description="attach the exception chain to each error diagnostic")]
 Checks = Annotated[Literal["failed", "all"], Field(
     description="'all' also lists the passing checks (by default they are only counted)")]
+RunChecks = Annotated[bool | None, Field(
+    description="true runs the model's checks too, as build does, and adds the failures after the output; by default "
+                "they do not run (only the geometry and the lints: a cold build is mostly checks), and the structured "
+                "build block says \"checked\": false")]
 Skills = Annotated[bool, Field(
     description="false leaves the skills block (each skill's Check items) and the cards block out of the text; the "
                 "structured reply keeps \"skills\" and \"cards\" (test's text never has the blocks)")]
@@ -483,18 +491,20 @@ class AicadTools:
             description="one expression or a list (measured from one build, a line each), e.g. "
                         "enclosure.lid.volume, distance(enclosure.lid.plate.bottom, enclosure.floor.top), "
                         "angle(a.top, b.side), bbox(enclosure), mass(enclosure), area(enclosure.floor.top)")],
-            overrides: Overrides = None, root: Root = None, debug: Debug = False) -> CallToolResult:
+            overrides: Overrides = None, root: Root = None, debug: Debug = False,
+            checks: RunChecks = None) -> CallToolResult:
         """Measure one or more expressions on a fresh build: a value with units, and where it was measured.
         Functions: distance(a, b) (the nearest distance between two parts or faces: what a gap() check reads),
         angle(a, b), bbox(x), volume(x), area(x), mass(x); a path's property (.volume, .area, .center (the
-        centroid of the faces as cut), .bbox_center, .normal, .diameter, .axis, .count). A feature or pattern
-        instance measures as its faces, a face split by later cuts as its pieces; the reply's note says so.
+        centroid of the faces as cut), .bbox_center (of faces or a part: the middle of its box), .normal,
+        .diameter, .axis, .count). A feature or pattern instance measures as its faces, a face split by later
+        cuts as its pieces; the reply's note says so. The model's checks do not run unless `checks`.
 
         Returns `EXPR = 4800mm³  at (0, 0, 1)`, a line per expression. Structured: `{"expr", "value": {"value",
         "unit"}, "location", "note"?}` (mm, mm2, mm3, deg, g); for a list, `{"results": [...]}`, one such reply
         each. A bad expression is an error pointing at its column (in a list, that expression's reply, and the
         whole reply is an error, as the CLI exits 1)."""
-        params = self._params(file, overrides, root, debug, expr=expr)
+        params = self._params(file, overrides, root, debug, expr=expr, checks=checks)
         return await self._building("measure", file, root, params, lambda out, _: measure_text(out))
 
     async def query(self, file: File, selector: Annotated[str, Field(
@@ -545,10 +555,13 @@ class AicadTools:
             print_pose: Annotated[bool, Field(description="render part's own body in its print pose, as export "
                                                           "each= writes it (its print_direction up, on z = 0), "
                                                           "written as <part>-print-<view>.png; needs part")] = False,
-            out: Out = None, overrides: Overrides = None, root: Root = None, debug: Debug = False) -> CallToolResult:
+            out: Out = None, overrides: Overrides = None, root: Root = None, debug: Debug = False,
+            checks: RunChecks = None) -> CallToolResult:
         """Render the part: one PNG per view, returned as images and written to <root>/out/<part>-<view>.png.
         Use it to check what you built looks right; `highlight` and `labels` show where faces are. With `part`,
         `print_pose` draws that part alone in its print pose, written to <root>/out/<part>-print-<view>.png.
+        The model's checks do not run unless `checks`, or `highlight=['diagnostics']` (it marks the failed
+        checks) without `checks=false`.
 
         Returns a line per view (`iso  800x600  /abs/out/enclosure-iso.png`) with the numbered legend under it
         when labelled. Structured: `{"views": [{"view", "width", "height", "path", "markers", "legend"}]}`."""
@@ -559,7 +572,7 @@ class AicadTools:
                 return self._refused(f"section {section_error(section)}")
             cut.update({"flip": True} if flip else {})
         params = self._params(file, overrides, root, debug, views=views, part=part, size=size, highlight=highlight,
-                              labels=labels, section=cut, print_pose=print_pose)
+                              labels=labels, section=cut, print_pose=print_pose, checks=checks)
 
         def images(output, tree, project):
             directory, name, pngs = self._out_dir(out, root, project), part_path(tree, part), []

@@ -5,7 +5,10 @@ part, joined by seams the frame model checks (`holds`). Assign it in an Assembly
 
 registers `self.base_0`, `self.base_1`, ... (`self.base[i]`, `self.base.pieces`; cut on both axes in one call,
 `self.base_0_0`, ... `self.base[i, j]`); a lap's screws and their nuts (or inserts) are in each piece
-(`seam_screws_<k>`, `seam_nuts_<k>`), checked by `screw_fits` automatically (`seam_checks`). `aicad help fdm` (`fdm_text`) explains print direction, splitting and the across-layer rule.
+(`seam_screws_<k>`, `seam_nuts_<k>`), checked by `screw_fits` automatically (`seam_checks`). Each piece keeps the
+template's holes that lie on it (given as `xyz(x=..., y=...)`), so the parent names a piece's holes on it:
+`self.base[1, 0].x_mount`. `aicad help fdm` (`fdm_text`) explains print direction, splitting and the across-layer
+rule.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
@@ -237,6 +240,77 @@ def _room(values: list, lo: float, hi: float, need: float, name: str, why: str, 
                        f"smaller overlap= (a cut needs {need:g}mm each side: {why})", source)
 
 
+def _about(value, holes) -> bool:
+    """Whether `value` (an allow's `on=`, a port's ref, a feature's input) is `holes`, one of its holes or faces, or
+    a port on it."""
+    from aicad.core.part import Port
+
+    if isinstance(value, Port):
+        value = value.ref
+    return value is holes or getattr(value, "node", None) is holes or getattr(value, "feature", None) is holes
+
+
+def _spots(part: Part, source) -> dict:
+    """`{name: ((x, y), ...), reach}` for each `Holes` of the template `part` (recorded): where its holes lie (mm, its
+    own axes), read from their `xyz` points, and how far one reaches round its axis (mm: its widest section's
+    half). A hole given as (u, v), or an xyz without x or y, is refused: a piece keeps the holes on it (`_piece`),
+    and where a (u, v) lies only the kernel knows."""
+    from aicad.core.features import Holes
+    from aicad.core.xyz import PartPoint
+
+    out = {}
+    for f in part._features:
+        if not isinstance(f, Holes):
+            continue
+        spots = [(p.x, p.y) for p in f.at if isinstance(p, PartPoint) and p.x is not None and p.y is not None]
+        if f.pattern or len(spots) < len(f.at):
+            how = ("drills (u, v) offsets on several faces" if f.pattern else "gives a hole as (u, v)"
+                   if any(not isinstance(p, PartPoint) for p in f.at) else "gives an xyz without both x and y")
+            raise _bad(f"fdm.split keeps each of the template's holes on the piece it lies on, read from its xyz "
+                       f"point: {type(part).__name__}.{f._name} {how}: give at=[xyz(x=..., y=...)] in the part's own "
+                       f"axes (one Holes per face)", source)
+        if f.spec is None:
+            reach = f.r
+        else:  # a hex pocket across its corners, a belt clamp's slot along its length
+            widest = [s.d.value / math.cos(math.pi / 6) if s.shape == "hex" else s.d.value for s in f.spec.segments]
+            reach = max(widest + [f.spec.clamp_length.value if f.spec.clamp_length else 0.0]) / 2
+        out[f._name] = (tuple(spots), reach)
+    return out
+
+
+def _slab(key: str, seams: tuple) -> list:
+    """Piece `key`'s extent `[[x0, x1], [y0, y1]]` (mm, its laps included, unbounded past the part's ends)."""
+    box = [[-math.inf, math.inf], [-math.inf, math.inf]]
+    for s in seams:
+        if key == s.pieces[0]:
+            box[s.axis][1] = min(box[s.axis][1], s.at + s.overlap / 2)
+        elif key == s.pieces[1]:
+            box[s.axis][0] = max(box[s.axis][0], s.at - s.overlap / 2)
+    return box
+
+
+def _holes_on(part: Part, keys: list, seams: tuple, source) -> dict:
+    """`{piece key: {name: numbers}}`: of each of the template's `Holes`, the holes (by their place in `at`) that
+    meet the piece, its laps included (`_slab`). Refused: a feature built on holes that some piece has none of."""
+    spots = _spots(part, source)
+    out = {}
+    for key in keys:
+        box = _slab(key, seams)
+        out[key] = {name: tuple(k for k, (x, y) in enumerate(at) if box[0][0] - r < x < box[0][1] + r
+                                and box[1][0] - r < y < box[1][1] + r) for name, (at, r) in spots.items()}
+    for name in spots:
+        off = [key for key in keys if not out[key][name]]
+        if not off:
+            continue
+        holes = part.__dict__[name]
+        for f in part._features:
+            if f is not holes and any(_about(ref, holes) for ref in f.inputs()):
+                raise _bad(f"fdm.split keeps each of the template's holes on the piece it lies on, and piece {off[0]} "
+                           f"has none of {type(part).__name__}.{name}'s, which {f._name} is built on: make {f._name} "
+                           f"on holes of its own piece, or in the assembly", source)
+    return out
+
+
 def _positions(lo: float, hi: float, screw, pitch: float, where: str, source) -> tuple:
     """The screws along a seam running from `lo` to `hi` (mm): at least two, 2·d in from its ends, about `pitch`
     apart; refused when two heads would not fit apart (review T9 minor 3)."""
@@ -265,7 +339,11 @@ def split(part, at, *, seam: str = "lap", screws=None, pitch=30 * mm, overlap=No
     all its seams: the lower when its index (cut on both axes, the sum of its two) is even, the upper otherwise,
     printed upside down, so every tongue lies on the bed. Cut on both axes, where two cuts cross the lap across x
     runs on through the crossing for the pieces before the y cut; those after it stop short. Its size comes from the
-    part's Boxes and Cylinders (`plate_extent`), else `extent=((x0, y0, z0), (x1, y1, z1))` in its own axes, mm."""
+    part's Boxes and Cylinders (`plate_extent`), else `extent=((x0, y0, z0), (x1, y1, z1))` in its own axes, mm.
+    Each piece keeps the part's holes that meet it, its laps included (`_holes_on`): a `Holes` keeps its holes on the
+    piece, in their order, and one with none there is not on it (nor its allows and ports), so the parent names a
+    piece's holes `self.base[i, j].x_mount`, and naming them on another piece says which holds them. Its holes are
+    given as `xyz(x=..., y=...)` (where a (u, v) lies only the kernel knows: refused)."""
     from aicad.catalog import M3_FLAT, Bolt
     from aicad.core.xyz import PartPoint
 
@@ -351,13 +429,15 @@ def split(part, at, *, seam: str = "lap", screws=None, pitch=30 * mm, overlap=No
                               key(i, m) if (i + m) % 2 == 0 else key(i, m + 1)))
     seams = tuple(seams)
     big = 2 * max(h - l for l, h in zip(lo, hi)) + 100
+    keys = [key(i, j) for i in range(len(xs) + 1) for j in range(len(ys) + 1)]
+    holes = _holes_on(part.record(), keys, seams, source)
     object.__setattr__(part, "_consumed_by", "fdm.split")  # its pieces are assigned; it is not
     pieces = {}
     for i in range(len(xs) + 1):
         for j in range(len(ys) + 1):
             # the crossings on the piece's low-y side: the pieces after a y cut stop short of them
             corners = [(xs[k], ys[j - 1]) for k in (i - 1, i) if j > 0 and 0 <= k < len(xs)]
-            pieces[key(i, j)] = _piece(part, key(i, j), (i + j) % 2 == 0, seams, corners, o, big)
+            pieces[key(i, j)] = _piece(part, key(i, j), (i + j) % 2 == 0, seams, corners, o, big, holes)
     args = {"at": xs or ys, "seam": seam, "pitch": pitch} if not both else \
         {"at": {"x": xs, "y": ys}, "seam": seam, "pitch": pitch}
     return Split("fdm.split", reason, pieces, source, args, seams=seams)
@@ -397,23 +477,50 @@ def _grown(pts: list, by: float) -> list:
     return out
 
 
-def _piece(part: Part, name: str, lower: bool, seams: tuple, corners: list, o: float, big: float) -> Part:
+def _keep(piece: Part, keep: dict, holders: dict) -> None:
+    """Cut `piece`'s own copy of each of its template's `Holes` down to the holes `keep` names (by their place in
+    `at`); one with none left goes, with the allows and ports on it, each named in `_fdm_gone` with the pieces that
+    hold it (`holders`), for the piece's `__getattr__`."""
+    gone = {}
+    for name, numbers in keep.items():
+        holes = piece.__dict__.get(name)
+        if holes is None:  # a template whose build() made it only as the whole part
+            continue
+        if numbers:
+            holes.at = [holes.at[k] for k in numbers]
+            continue
+        piece._features.remove(holes)
+        del piece.__dict__[name]
+        piece._scoped_allows[:] = [a for a in piece._scoped_allows if not _about(a.on, holes)]
+        for port in [p for p, v in piece._ports.items() if _about(v, holes)]:
+            del piece._ports[port]
+            gone[port] = holders[name]
+        gone[name] = holders[name]
+    object.__setattr__(piece, "_fdm_gone", gone)
+
+
+def _piece(part: Part, name: str, lower: bool, seams: tuple, corners: list, o: float, big: float,
+           holes: dict) -> Part:
     """Piece `name`: `part`'s class made again, cut to its slab between its seams, its laps (the lower plies when
     `lower`, else the upper, printed upside down) and seam holes; at each of `corners` (x, y), a crossing of two cuts
-    whose lap it stops short of, cut away through."""
+    whose lap it stops short of, cut away through. Of the template's holes it keeps those `holes[name]` names (the
+    ones on it, `_holes_on`); naming one that is not says which pieces hold it."""
     from aicad import hole
     from aicad.core.datums import Datum
     from aicad.core.features import Extrude, Holes
     from aicad.core.sketch import Sketch
     from aicad.core.xyz import xyz
+    from aicad.errors import UnknownRoleError
     from aicad.profile import active_profile
 
     base = type(part)
     # each seam of the piece and the side it lies on: +1 the piece is before the cut, -1 after it
     mine = [(s, 1 if s.pieces[0] == name else -1) for s in seams if name in s.pieces]
+    holders = {h: tuple(k for k, kept in holes.items() if kept[h]) for h in holes[name]}
 
     def build(self):
         base.build(self)
+        _keep(self, holes[name], holders)  # before the seams' own holes
         for s, side in mine:
             k, o = s.index, s.overlap
             n = ("+x", "-x") if s.axis == 0 else ("+y", "-y")
@@ -480,7 +587,21 @@ def _piece(part: Part, name: str, lower: bool, seams: tuple, corners: list, o: f
             setattr(self, f"seam_crossing_frame_{c}", frame)
             setattr(self, f"seam_crossing_{c}", Extrude(Sketch.rect(o * mm, big * mm).on(frame), o * mm, cut=True))
 
-    attrs = {"build": build, "__doc__": f"{base.__name__}, piece {name} of an fdm.split", "__module__": base.__module__,
+    def __getattr__(self, attr):
+        if not attr.startswith("_"):
+            self.record()
+            where = self.__dict__.get("_fdm_gone", {}).get(attr)
+            if where is not None and attr not in self.__dict__:
+                own = self.__dict__.get("_name") or ""
+                split = own[:-len(name)] if own.endswith(f"_{name}") else ""
+                named = ", ".join(f"self.{split[:-1]}[{k.replace('_', ', ')}].{attr}" for k in where) if split else ""
+                raise UnknownRoleError(f"{self.path} has no '{attr}': fdm.split keeps each hole on the piece it lies "
+                                       f"on, and {attr}'s holes lie on {', '.join(split + k for k in where)}"
+                                       + (f": {named}" if named else ""), source=caller_source())
+        return base.__getattr__(self, attr)
+
+    attrs = {"build": build, "__getattr__": __getattr__, "__doc__": f"{base.__name__}, piece {name} of an fdm.split",
+             "__module__": base.__module__,
              # its seams as public plain data (class state), so the build cache keys a piece by them: two splits of
              # one template make pieces of one class name, from the template's module, whatever their seams; a
              # piece's class having it marks a piece (not split again)
@@ -544,6 +665,10 @@ def fdm_text() -> str:
         "  with .at(); else give extent=((x0, y0, z0), (x1, y1, z1)) in its own axes, mm. Each cut needs half its",
         "  overlap on each side (and a dovetail key's 2·d): cuts closer together, or nearer the part's end, are",
         "  refused naming the nearest plane that fits.",
+        "  Each piece keeps the part's holes that lie on it (laps included): give them as xyz(x=..., y=...) points",
+        "  (a (u, v) offset is refused), and name a piece's holes on the piece holding them,",
+        "  self.base[1, 0].x_mount; a Holes with no hole on a piece is not on it (its allows and ports go with",
+        "  it), and naming it there says which piece holds it. Keep holes clear of the laps, or both pieces get them.",
         "  seam=\"lap\": a half-lap overlap= long (default 3 x the thickness) with one row of screws along its middle",
         "    (at least two, 2·d in from the ends, about pitch apart) through a countersink (a flat head, M3_FLAT, the",
         "    default) or a counterbore (a socket head: printed upside down, each counterbore's floor is a short",

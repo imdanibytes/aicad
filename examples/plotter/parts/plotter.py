@@ -104,13 +104,9 @@ class Base(Part):
         cx, cy = (BASE_X0 + BASE_X1) / 2, (BASE_Y0 + BASE_Y1) / 2
         self.plate = Box(BASE_X1 - BASE_X0, BASE_Y1 - BASE_Y0, BASE_T).at(cx, cy, -BASE_T)
         self.top = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
-        # fdm.split makes each tile as this class again, its name in `fdm_split`: a tile takes the inserts of the
-        # towers standing on it only (the whole plate, all of them)
-        piece = getattr(type(self), "fdm_split", None)
+        # every tower's inserts: fdm.split keeps each on the tile it lies on (self.base[i, j].x_mount)
         for axis, geo, world in (("x", X_GEO, gantry), ("y", Y_GEO, bed_axis)):
             for key, (at, screws) in geo.towers().items():
-                if piece is not None and tile(*world(at, 0 * mm)) != piece[0]:
-                    continue
                 points = [world(at + dx, dy) for dx, dy in screws]
                 inserts = Holes(hole.insert(M3_HEATSET), at=[xyz(x=px, y=py) for px, py in points]).through(self.top)
                 setattr(self, f"{axis}_{key}", inserts)

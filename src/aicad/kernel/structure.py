@@ -365,16 +365,18 @@ def _readings(model, case: Case, bound: str, path: Path, profile, decl) -> Readi
         across[key] = (f0 + sign * f, m0 + sign * m)
     for j in model.joints:
         if id(j) in through:
-            r.joints.append(_rate_joint(model, j, through[id(j)], across, case, bound, path, profile))
+            bears = float(patches[id(j.contact)][1][0]) if j.contact is not None and id(j.contact) in patches else 0.0
+            r.joints.append(_rate_joint(model, j, through[id(j)], across, case, bound, path, profile, bears))
     r.bonds += [("contact", c, tf) for c, tf in patches.values()]
     return r
 
 
-def _rate_joint(model, j, total, across, case: Case, bound: str, path: "Path", profile) -> JointReading:
+def _rate_joint(model, j, total, across, case: Case, bound: str, path: "Path", profile,
+                bears: float = 0.0) -> JointReading:
     """A joint's screws rated (spec §4) under what its ties carry, `total` (force and moment about the origin, on b
     from a: its screws, and a rigid lap's grip on its patch) in its rows; its tab checked when one part runs along the
-    screws and they stand outside its section; a lap's couple and the moment its seam carries (`across`: all that
-    passes between its two parts)."""
+    screws and they stand outside its section, on the net pull (the screws' pull less `bears`, what its own patch
+    bears); a lap's couple and the moment its seam carries (`across`: all that passes between its two parts)."""
     from aicad.structure import joints as jt
 
     rows = np.asarray(j.frame, float)
@@ -390,7 +392,11 @@ def _rate_joint(model, j, total, across, case: Case, bound: str, path: "Path", p
         sign = 1.0 if (j.a, j.b) == key else -1.0
         seam = rows @ (sign * (ma - np.cross(j.point, fa)))
         # a lap's twist about its screws is the seam's as a whole (design choice: the rigid tie of a line model also
-        # takes the couple its shoulders' offset from the screws makes, which the plies' own in-plane bending carries)
+        # takes the couple its shoulders' offset from the screws makes, which the plies' own in-plane bending carries).
+        # It holds while the shoulders' bearing faces span the screws' line across the seam, so their bearing can
+        # shift onto it (the probe's: the face y -63..-5, the screws' centroid at y -44; its 2.4kN of bearing can
+        # carry 70 N·m about its own centre): screws standing outside the faces' extent would take the tie's own
+        # twist, which this does not check (E1 Fix C1, for the spec's Outcome)
         moment = np.array([seam[0], moment[1], moment[2]])
     # a lap's moment about its row is a couple across its plies only where the frame frees it (the pinned bound, a
     # row of screws): there the tie carries none; where the tie carries it, it pries (E1 Fix B)
@@ -408,13 +414,17 @@ def _rate_joint(model, j, total, across, case: Case, bound: str, path: "Path", p
         bend = rows @ np.cross(n, model.members[j.a].axis)  # the plies' bending: about the patch's line square to a's axis
         out.carried = abs(float(seam @ bend)) / max(float(np.linalg.norm(bend)), 1e-12)
     else:
-        out.tab = _tab(model, j, points, shares, path, case, profile)
+        # the tab bends on what crosses the joint alone, the screws' pull less its patch's bearing, shared evenly: the
+        # prying a moment adds to the screws (`shares`) is their own rating's, not the tab's (E1 Fix C1: counted in
+        # both, the bridge's tabs read 2-9x the research's 8-29MPa)
+        pull = max(-float(force[0]) - bears, 0.0) / len(points)
+        out.tab = _tab(model, j, points, [pull] * len(points), path, case, profile)
     return out
 
 
-def _tab(model, j, points, shares, path, case, profile):
+def _tab(model, j, points, pulls, path, case, profile):
     """A screw standing outside the section of the part that runs along the screws (a foot's tab under a leg): the
-    tab bends, 6·T·e/(w·t²), along e; else None."""
+    tab bends, 6·T·e/(w·t²), along e, `pulls` each screw's share of the net pull; else None."""
     from aicad.structure import joints as jt
 
     n = np.asarray(j.frame[0], float)
@@ -433,15 +443,15 @@ def _tab(model, j, points, shares, path, case, profile):
                min(float(x @ v) for x in pts), max(float(x @ v) for x in pts))
         worst = None
         sides: dict = {}
-        for (pu, pv), sh in zip(points, shares):
+        for (pu, pv), each in zip(points, pulls):
             eu = max(box[0] - pu, pu - box[1], 0.0)
             ev = max(box[2] - pv, pv - box[3], 0.0)
-            if max(eu, ev) <= 0 or sh.tension <= 0:
+            if max(eu, ev) <= 0 or each <= 0:
                 continue
             key = ("u", pu > box[1]) if eu >= ev else ("v", pv > box[3])
             e, width, along_dir = (eu, box[3] - box[2], u) if eu >= ev else (ev, box[1] - box[0], v)
             pull, near, *_ = sides.get(key, (0.0, math.inf, width, along_dir))
-            sides[key] = (pull + sh.tension, min(near, e), width, along_dir)
+            sides[key] = (pull + each, min(near, e), width, along_dir)
         for pull, e, width, along_dir in sides.values():
             # the tab carries its screws' pull from the nearest screw out (the research's reading: the near screw
             # holds the tab down; one farther out adds its pull there)
@@ -664,29 +674,34 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
         fails.append((1, f"{name} at {_mm(st.s - model.members[name].start)} along it: {st.sigma:.3g}MPa{' (Kt 3, a hole)' if st.kt > 1 else ''}"
                          f" over its {st.allow.value.value:.3g}MPa {where} the layers ({r.case.name}, {r.bound} "
                          f"joints): x{_x(st.use)}"))
-    seen_joints = {}
+    # each joint's worst screw rating and its worst tab, each in the reading it is worst in: one does not hide the
+    # other (E1 Fix C1)
+    seen_joints, seen_tabs = {}, {}
     for r in solved:
         for jr in r.joints:
             key = id(jr.joint)
-            if key not in seen_joints or jr.use > seen_joints[key][0].use:
+            if key not in seen_joints or jr.rating.use > seen_joints[key][0].rating.use:
                 seen_joints[key] = (jr, r)
-    for jr, r in seen_joints.values():
+            tab = jr.tab[0] / jr.tab[1].value.value if jr.tab else 0.0
+            if jr.tab and (key not in seen_tabs or tab > seen_tabs[key][2]):
+                seen_tabs[key] = (jr, r, tab)
+    for key, (jr, r) in seen_joints.items():
         j = jr.joint
         what = f"the joint {j.name}"
         if j.lap:
             what += f", a lap: {_seam(jr)}"
         if jr.rating.unknown:
             warns.append(("capacity-unknown", f"{what}: {jr.rating.unknown}"))
-        if jr.use > 1:
-            reasons = []
-            if jr.rating.use > 1:
-                reasons.append(f"{jr.rating.governs} x{_x(jr.rating.use)} of its capacity")
-            if jr.tab and jr.tab[0] > jr.tab[1].value.value:
-                sigma, allow, name, e, width, t = jr.tab
-                where = "along" if allow.along else "across"
-                reasons.append(f"its tab on {name} ({_mm(width)} wide, {_mm(t)} thick, the screw {_mm(e)} out) bends "
-                               f"{where} its layers at {sigma:.3g}MPa over {allow.value.value:.3g}MPa")
-            fails.append((1, f"{what} ({r.case.name}, {r.bound} joints): " + "; ".join(reasons)))
+        if jr.rating.use > 1:
+            fails.append((1, f"{what} ({r.case.name}, {r.bound} joints): {jr.rating.governs} x{_x(jr.rating.use)} of "
+                             f"its capacity"))
+        tabbed = seen_tabs.get(key)
+        if tabbed is not None and tabbed[2] > 1:
+            sigma, allow, name, e, width, t = tabbed[0].tab
+            where = "along" if allow.along else "across"
+            fails.append((1, f"the joint {j.name} ({tabbed[1].case.name}, {tabbed[1].bound} joints): its tab on "
+                             f"{name} ({_mm(width)} wide, {_mm(t)} thick, the screw {_mm(e)} out) bends {where} its "
+                             f"layers at {sigma:.3g}MPa over {allow.value.value:.3g}MPa, on its foot's net pull"))
         for line in jr.rating.lines:
             inputs.append(Input(f"{j.name} ({r.case.name}, {r.bound})", line, "derived",
                                 d.SEAM.note if j.lap else ""))
@@ -701,6 +716,12 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
                                  "the in-plane force its screws pass between its plies; " + d.SEAM.note),
                            Input(f"{name} seam screw {at}", Quantity(jr.couple / len(jr.joint.screws), "force"),
                                  "derived", "the couple shared evenly")]
+            elif jr.tab is not None:  # a foot's tab in every reading: its bending on the foot's net pull
+                sigma, allow, part, e, width, t = jr.tab
+                inputs.append(Input(f"{jr.joint.name} tab ({r.case.name}, {r.bound})", Quantity(sigma, "stress"),
+                                    "derived", f"6·P·e/(w·t²) on {part}'s tab, {_mm(width)} wide, {_mm(t)} thick, the "
+                                               f"screw {_mm(e)} out, P its foot's net pull (the screws' pull less its "
+                                               f"patch's bearing; prying is the screws'); against {allow.text()}"))
     unknown: set = set()
     for r in solved:
         for kind, what, tf in r.bonds:
@@ -798,11 +819,15 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
 
 def _seam(jr) -> str:
     """A lap's seam in words: the couple across its plies, the moment the seam carries (all its ties between the two
-    parts, about the plies' bending axis), the plies' mid-planes apart, the share a screw."""
+    parts, about the plies' bending axis) over the lever that moment and couple make (the moment ÷ the couple: with
+    its joints pinned, from the shoulder's bearing at its outer edge to the screws' plane, the longest lever there is,
+    so the couple a lower bound: an elastic shoulder bears up to a third of its depth inside its edge, up to 1.5x the
+    couple), the share a screw."""
     j = jr.joint
     moment = record_text(Quantity(jr.carried / 1000, "torque"))
-    return (f"the couple across this seam {_n(jr.couple)}, the seam carrying {moment} "
-            f"(its plies' mid-planes {_mm(j.lever)} apart), {_n(jr.couple / len(j.screws))} a screw")
+    lever = f" over a lever of {_mm(jr.carried / jr.couple)}" if jr.couple > 1e-9 else ""
+    return (f"the couple across this seam {_n(jr.couple)}, the seam carrying {moment}{lever} (its shoulder bearing at "
+            f"its edge, the longest: the couple a lower bound), {_n(jr.couple / len(j.screws))} a screw")
 
 
 def _step(m) -> str:

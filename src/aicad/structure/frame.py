@@ -159,11 +159,16 @@ def _rows(frame, t, n):
     return rows
 
 
-def _null(C, ncols):
+def _null(C, ncols, scale=None):
+    """The null space of `C` (columns), its rank counted against `scale` (default its largest singular value): the
+    one-way rows on the base's free space are measured against the rows themselves, so a row the base already holds
+    (a contact beside a rigid joint) is rounding, not a constraint (E1 Fix C1: against its own rounding it took a
+    motion out of the free space, and the forces stopped balancing the loads)."""
     if C.shape[0] == 0:
         return np.eye(ncols)
     U, s, Vt = np.linalg.svd(C, full_matrices=True)
-    rank = int((s > 1e-10 * s[0]).sum()) if s.size and s[0] > 0 else 0
+    ref = s[0] if scale is None else scale
+    rank = int((s > 1e-10 * ref).sum()) if s.size and ref > 0 else 0
     return Vt[rank:].T
 
 
@@ -290,8 +295,8 @@ def solve(frame: Frame, fixed: dict, loads: dict, *, passes: int | None = None) 
     def space(active):
         if not active:
             return Z0
-        Cc = np.array([one[k] for k in sorted(active)]) @ Z0
-        return Z0 @ _null(Cc, Z0.shape[1])
+        rows = np.array([one[k] for k in sorted(active)])
+        return Z0 @ _null(rows @ Z0, Z0.shape[1], float(np.abs(rows).max()))
 
     # the arms condensed out (E1 Fix B: the probe's least squares over every row took most of its time): the other
     # rows' forces from the kept nodes' equilibrium, then each arm, leaves first, takes what is left at its slave node

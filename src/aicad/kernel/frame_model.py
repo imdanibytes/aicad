@@ -134,6 +134,18 @@ def _laps(ma, mb, contact) -> bool:
     return abs(float(ma.axis @ n)) < 0.5 and abs(float(mb.axis @ n)) < 0.5
 
 
+def _bearing_points(contact, screws, outline) -> list:
+    """Where a screwed patch that is not a lap bears: under a row of screws (a joint free to turn about it when
+    pinned) at the two ends of the patch's extent along the row, its `outline` (`corners`) projected on it; else at
+    the patch's centre."""
+    j = _joint("", "", screws, contact)
+    if j.pattern != "line":
+        return [contact.centre]
+    line = np.asarray(j.frame[1], float)
+    along = [float((np.asarray(q, float) - j.point) @ line) for q in outline]
+    return [tuple(j.point + min(along) * line), tuple(j.point + max(along) * line)]
+
+
 def _edge(j: Joint) -> tuple | None:
     """The joint's contact patch's extent in its rows (u along the line, v across), from the screws' centroid."""
     if j.contact is None:
@@ -232,12 +244,17 @@ def build_model(node, graph, path: list, profile, links: dict, carried: list, he
         for c in link.contacts:
             rows = _frame_of(c.normal)
             if id(c) in screwed:
-                # the patch a joint's screws pass through bears at its centre, free to turn about the screws' line in
-                # the pinned bound; a rigid lap grips it at its corners instead (below), a rigid joint holds it whole
-                i, k = members[c.a].attach(frame, c.centre), members[c.b].attach(frame, c.centre)
+                # the patch a joint's screws pass through bears where it can without holding the joint's pinned
+                # freedom: a lap's at its centre (on its row of screws, its hinge line; a rigid lap grips it at its
+                # corners instead, below); any other's under a row of screws at the patch's extent along that row
+                # (E1 Fix C1: a foot's tip bears where statics needs it; at its centre, off the row, it could not,
+                # and the joint's own moment took it); else at its centre. A rigid joint holds it whole
                 lap = _laps(members[c.a], members[c.b], c)
-                model.bonds.append(("contact", c.a, c.b, Tie(i, k, rows, (0,), one_way=True, tag=("contact", c)), c,
-                                    "pinned" if lap else None))
+                for q in ([c.centre] if lap else _bearing_points(c, next(ss for ss, x in groups[(a, b)] if x is c),
+                                                                  patch[id(c)])):
+                    i, k = members[c.a].attach(frame, q), members[c.b].attach(frame, q)
+                    model.bonds.append(("contact", c.a, c.b, Tie(i, k, rows, (0,), one_way=True, tag=("contact", c)),
+                                        c, "pinned" if lap else None))
                 continue
             # any other patch bears at its corners, each side's held by arms to its member at the patch's centre (a
             # bearing plate: it tips, it does not stiffen the member it spans)
@@ -258,7 +275,13 @@ def build_model(node, graph, path: list, profile, links: dict, carried: list, he
                 j.lever = abs(float(np.subtract(cb, ca) @ np.asarray(j.frame[0])))
             j.edge = _edge(j)
             j.plies = (_ply(node.children[j.a].shape, j, -1), _ply(node.children[j.b].shape, j, +1))
-            if j.lap and contact is not None:  # its patch's corners, each at its ply's own station; rows from a into b
+            # its patch's corners, each at its ply's own station; rows from a into b. Bearing at a corner is the
+            # tipping limit: the longest lever from a shoulder to the screws, so the couple across a seam read from it
+            # is a lower bound (an elastic shoulder bears at least a third of its depth inside its edge: up to 1.5x
+            # the couple), and it equals the research's mid-plane reading only for equal plies. The corners hang on
+            # arms from each ply's node at the patch centre's station: a long patch (a rail on a plate) joins its
+            # members at that one station only (E1 Fix C1, for the spec's Outcome)
+            if j.lap and contact is not None:
                 rows = _frame_of(np.asarray(contact.normal, float) * (1.0 if contact.a == j.a else -1.0))
                 j.grip = [(ma.attach(frame, p), mb.attach(frame, p), rows) for p in patch[id(contact)]]
             model.joints.append(j)

@@ -308,3 +308,22 @@ def test_a_redundant_contact_released_is_not_engaged_again_on_rounding(monkeypat
     assert sol.converged
     pressing = [sol.tie_forces[k][0] for k in corners]
     assert min(pressing) >= -1e-6 and sum(pressing) == pytest.approx(1000.0)
+
+
+def test_a_contact_redundant_with_a_rigid_joint_keeps_the_frame_in_balance():
+    """E1 Fix C1: a rigid joint and a one-way contact beside it, both on arms between the same two members' nodes.
+    The contact holds nothing the joint does not: its row on the joint's free space is rounding only, so the free
+    space must not lose a motion to it (it did, and the reactions stopped balancing the load: 19.7N of 20)."""
+    f = Frame()
+    a = _bar(f, (0, 0, 0), (0, -1.67, -5.1))  # the base's node, below and beside the joint
+    b = _bar(f, (0, 14.61, 0), (0, 14.61, 40))  # the post, its foot's node off the screws
+    def tie(p, held, one_way=False):
+        i, k = f.node(p), f.node(p)
+        f.ties += [Tie(a[-1], i, arm=True), Tie(b[0], k, arm=True)]
+        f.ties.append(Tie(i, k, ((0, 0, -1), (0, 1, 0), (-1, 0, 0)), held, one_way=one_way))
+    tie((0, 28, 0), (0, 1, 2, 3, 4, 5))
+    for y in (-10, 40):
+        tie((0, y, 0), (0,), one_way=True)
+    load = np.array([0.0, 10.0, 20.0, 0, 0, 0])
+    sol = solve(f, {a[0]: range(6)}, {b[-1]: load})
+    assert sol.reactions[a[0]][:3] == pytest.approx(-load[:3], abs=1e-6)

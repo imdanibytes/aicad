@@ -1,7 +1,7 @@
 """Interference and fit through exports (A1 spec §4): screw_fits on an exported part's holes, gap on its ports,
 threads_mate on its thread and tapped hole, each measured where the sub-assembly places it (turned too), and
 reading as the same check inside the sub-assembly does."""
-from aicad import M3_FLAT, Assembly, Box, Part, build, deg, gap, mm, screw_fits, threads_mate
+from aicad import M3_FLAT, Assembly, Box, Part, build, deg, fits, gap, mm, no_interference, screw_fits, threads_mate
 from aicad.profile import Profile
 from tests.holes.test_screw_fits import stack
 from tests.threads.test_mate import Clamp
@@ -77,3 +77,27 @@ def test_threads_mate_through_an_exported_screw_and_nut():
            if c.path == "outer" and c.name.startswith("threads_mate")]
     assert c.status == "pass" and c.name == "threads_mate(clamp.screw.thread, clamp.nut.tapped)", c.message
     assert "M10x1.5: coaxial within 0.00mm, engaged 8.4mm" in c.message
+
+
+class Case(Part):
+    """A part with a child board, checking the board against itself."""
+
+    def build(self):
+        self.shell = Box(40 * mm, 40 * mm, 10 * mm)
+        self.board = Slab().at(0 * mm, 0 * mm, 20 * mm)
+
+    def checks(self):
+        yield no_interference(self.board, self)
+        yield fits(self.board, self)
+
+
+def test_a_part_naming_itself_in_a_check_reads_its_own_name_below_the_root():
+    """A1 batch (T2-I1): a non-root part's self-reference keeps its name, as at the root."""
+
+    class Shelf2(Assembly):
+        def build(self):
+            self.case = Case()
+
+    for top, path in ((Case(), "case"), (Shelf2(), "shelf2.case")):
+        names = sorted(c.name for c in build(top).checks if c.path == path)
+        assert names == ["fits(board, case)", "no_interference(board, case)"], names

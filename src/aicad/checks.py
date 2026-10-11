@@ -174,10 +174,10 @@ _CHECKING: ContextVar = ContextVar("aicad_checking", default=None)
 def short_name(part: "Part | PartPattern") -> str:
     """A part as a check's default name shows it: its own name (`lid`), else its path. Kits name their checks with
     it (`mech.meshes`). A part below a direct child of the part whose checks run (A1: an export) is named by its path
-    from there (`x.carriage`), so the two axes' carriages are told apart."""
+    from there (`x.carriage`), so the two axes' carriages are told apart; the checking part itself by its own name."""
     checking = _CHECKING.get()
     owner = part.owner if isinstance(part, PartPattern) else part._owner
-    if checking is not None and owner is not None and owner is not checking:
+    if checking is not None and owner is not None and owner is not checking and part is not checking:
         names, p = [], part
         while p is not None and p is not checking:
             names.append(p.name if isinstance(p, PartPattern) else p._name)

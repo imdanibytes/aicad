@@ -152,3 +152,174 @@ def test_joint_refuses_an_export():
 def test_an_export_is_never_an_unused_port():
     result = build(Machine(), Profile(process="fdm", material="petg"))
     assert not [d for d in result.diagnostics if d.code == "unused-port" and d.path.endswith((".pen", ".lift"))]
+
+
+# A1 batch fixes (T1 review): three levels, the one-level form, a pattern's instance, an unexported motion at a child.
+
+
+class Rig(Assembly):
+    """Re-exports its gantry's pen and lift: a third level."""
+
+    def build(self):
+        self.gantry = Gantry()
+        self.port("pen", self.gantry.pen)
+        self.port("lift", self.gantry.lift)
+
+
+class Shop(Assembly):
+    def build(self):
+        self.rig = Rig().at(0 * mm, 50 * mm, 0 * mm)
+
+
+def test_a_part_and_a_motion_re_exported_three_levels_up_stand_for_themselves():
+    shop = Shop().record()
+    head = shop.rig.gantry.head
+    assert export_target(shop.rig.pen) is head.pen and port_origin(shop.rig.pen) is head.ports["pen"]
+    assert export_target(shop.rig.ports["lift"]) is head.lift
+    assert export_gap(shop, head.pen) == []
+
+
+def test_from_the_third_level_up_the_hint_forwards_each_childs_export():
+    shop = Shop().record()
+    missing = export_gap(shop, shop.rig.gantry.head.frame)
+    assert [call for _, call in missing] == ['self.port("frame", self.frame)', 'self.port("frame", self.head.frame)',
+                                             'self.port("frame", self.gantry.frame)']
+
+
+def test_the_long_form_through_an_unexported_level_is_refused_naming_the_one_level_form():
+    class Long(Assembly):
+        def build(self):
+            self.gantry = Gantry()
+            self.port("pen", self.gantry.head.pen)  # gantry exports pen, not head
+
+    with pytest.raises(EncapsulationError) as err:
+        Long().record()
+    assert 'self.port("pen", self.gantry.pen)' in err.value.message, err.value.message
+    assert "Long.build()" in err.value.message and err.value.message.endswith("(aicad help addressing)")
+
+
+def test_the_long_form_of_an_unexported_part_names_each_export_then_the_one_level_form():
+    class Long(Assembly):
+        def build(self):
+            self.gantry = Gantry()
+            self.port("frame", self.gantry.head.frame)
+
+    with pytest.raises(EncapsulationError) as err:
+        Long().record()
+    assert ('add self.port("frame", self.frame) in Head.build(), and self.port("frame", self.head.frame) in '
+            'Gantry.build(), then self.port("frame", self.gantry.frame) in Long.build()') in err.value.message, \
+        err.value.message
+
+
+class Bank(Assembly):
+    def build(self):
+        from aicad import Pose
+
+        self.posts = Block().at_each([Pose(x * mm, 0 * mm, 0 * mm) for x in (0, 20)])
+        self.port("posts", self.posts)
+
+
+class ClosedBank(Assembly):
+    def build(self):
+        from aicad import Pose
+
+        self.posts = Block().at_each([Pose(x * mm, 0 * mm, 0 * mm) for x in (0, 20)])
+
+
+def test_an_instance_of_an_exported_pattern_is_re_exported():
+    class Top(Assembly):
+        def build(self):
+            self.bank = Bank()
+            self.port("one", self.bank.posts[1])
+
+    class Up(Assembly):
+        def build(self):
+            self.top = Top()
+            self.port("one", self.top.one)
+
+    up = Up().record()
+    post = up.top.bank.posts[1]
+    assert up.top.ports["one"].via is up.top.bank.ports["posts"]
+    assert export_target(up.top.ports["one"]) is post and export_target(up.one) is post
+    assert check_part(up.one, "x", None) is post and export_gap(up, post) == []
+
+
+def test_an_instance_named_through_a_childs_pattern_export_is_re_exported_a_level_up():
+    class Mid(Assembly):
+        def build(self):
+            self.bank = Bank()
+            self.port("posts", self.bank.posts)
+
+    class Deep(Assembly):
+        def build(self):
+            self.mid = Mid()
+            self.port("one", self.mid.posts[1])
+
+    class Long(Assembly):
+        def build(self):
+            self.mid = Mid()
+            self.port("one", self.mid.bank.posts[1])
+
+    deep = Deep().record()
+    bank = deep.mid.bank
+    assert export_target(deep.one) is bank.posts[1] and export_target(deep.mid.posts[0]) is bank.posts[0]
+    with pytest.raises(EncapsulationError) as err:
+        Long().record()
+    assert 'forward its export instead: self.port("one", self.mid.posts[1]) in Long.build()' in err.value.message
+    with pytest.raises(ModelError) as err:
+        deep.mid.bank.posts[0].ports["top"][0]
+
+
+def test_an_instance_of_an_unexported_pattern_names_the_pattern_to_export():
+    class Top(Assembly):
+        def build(self):
+            self.bank = ClosedBank()
+            self.port("one", self.bank.posts[0])
+
+    with pytest.raises(EncapsulationError) as err:
+        Top().record()
+    assert 'add self.port("posts", self.posts) in ClosedBank.build()' in err.value.message, err.value.message
+    assert export_hint([]) == ""
+
+
+class ClosedHead(Assembly):
+    """A pen on a lift it does not export."""
+
+    def build(self):
+        self.pen = Block()
+        self.lift = mech.Slide(self.pen, along="+z", range=(0 * mm, 5 * mm))
+
+
+def test_an_unexported_motion_at_a_child_names_the_line_and_the_class():
+    class Up(Assembly):
+        def build(self):
+            self.head = ClosedHead()
+            self.port("lift", self.head.lift)
+
+    with pytest.raises(EncapsulationError) as err:
+        Up().record()
+    assert 'add self.port("lift", self.lift) in ClosedHead.build()' in err.value.message, err.value.message
+    assert err.value.message.endswith("(aicad help addressing)")
+
+
+@pytest.mark.parametrize("given", [{"load": "down"}, {"hardware": "M3"}])
+def test_a_forwarded_part_or_motion_port_takes_no_hardware_or_load(given):
+    class Forwarding(Assembly):
+        def build(self):
+            self.gantry = Gantry()
+            self.port("pen", self.gantry.pen, **given)
+
+    with pytest.raises(ModelError) as err:
+        Forwarding().record()
+    assert err.value.code == "bad-port" and "for the parent's checks only" in err.value.message
+
+
+def test_only_the_unused_face_port_is_an_unused_port():
+    class Spare(Assembly):
+        def build(self):
+            self.gantry = Gantry().at(100 * mm, 0 * mm, 0 * mm)
+            self.block = Block().at(-50 * mm, 0 * mm, 0 * mm)
+
+    result = build(Spare(), Profile(process="fdm", material="petg"))
+    unused = sorted(d.path for d in result.diagnostics if d.code == "unused-port")
+    assert unused == ["spare.block.top", "spare.gantry.head.frame.top", "spare.gantry.head.pen.top"], unused

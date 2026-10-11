@@ -6,7 +6,8 @@ FDM printer's settings, the fit allowances and the materials.
   `material = "<name>"`, the defaults for every part that does not set
   its own `process` / `material` (nor inherit one from an ancestor).
 - `[fdm]`: the FDM printer's settings (nozzle, layer height, min wall, max
-  overhang, max round top, print direction, build volume). `[printer]` is
+  overhang, max round top, print direction, build volume, walls (a count, 3),
+  infill (0 to 1, 0.4) and safety (a factor, or { short, sustained }; E1)). `[printer]` is
   its old name, still read; both at once is `bad-profile`.
 - `[sls]`, `[cnc]`: those processes' settings; they have no keys yet.
 - `[fits]`: the catalog's fit allowances, shared by every process, and
@@ -98,6 +99,12 @@ class Profile:
     # every process (BOSL2's 2·$slop, NopSCADlib, the research's 0.3 to 0.4mm). Not in `fits`, whose keys are fit()
     # modes.
     nut_allowance: Quantity = 0.3 * mm
+    # E1: `[fdm] walls`, the perimeters a slicer lays round every section (a count), `[fdm] infill`, the core's density
+    # (0 to 1), and `[fdm] safety`, the safety factors (short, sustained) or None for E1's design choices (2.5, 4):
+    # `aicad.structure` reads them (the walls-plus-infill section, the allowable)
+    walls: int = 3
+    infill: float = 0.4
+    safety: tuple | None = None
     density: Quantity = Quantity(1.24, "density")  # g/cm³, `[material] density`; PLA
     process: str = "none"  # `[project] process`, one of `PROCESSES`
     material: str | None = None  # `[project] material`
@@ -125,6 +132,10 @@ class Profile:
         problem = _bad_nut_allowance(get("nut_allowance"))
         if problem is not None:
             raise ProfileError(problem, path="fits.nut")
+        for key, problem in (("walls", _bad_walls(get("walls"))), ("infill", _bad_infill(get("infill"))),
+                             ("safety", _bad_safety(get("safety")))):
+            if problem is not None:
+                raise ProfileError(problem, path=f"fdm.{key}")
 
     def __getattribute__(self, name):
         # Note which field was read, for the build cache (`recording_reads`).
@@ -255,6 +266,32 @@ def _bad_nut_allowance(allowance: object) -> str | None:
     if allowance.value >= 0 and math.isfinite(allowance.value):
         return None
     return f"a nut pocket's play is 0mm or more (0.3mm suits FDM), got {allowance}"
+
+
+def _bad_walls(walls: object) -> str | None:
+    """Why `walls` is not a wall count (a whole number, 1 or more), or None (E1)."""
+    if isinstance(walls, int) and not isinstance(walls, bool) and walls >= 1:
+        return None
+    return f"walls is how many perimeters the slicer lays, a whole number like 3, got {walls!r}"
+
+
+def _bad_infill(infill: object) -> str | None:
+    """Why `infill` is not an infill density (a number over 0, at most 1), or None (E1)."""
+    if isinstance(infill, (int, float)) and not isinstance(infill, bool) and 0 < infill <= 1 and math.isfinite(infill):
+        return None
+    return f"infill is the core's density, a number over 0 and at most 1 like 0.4 (40%), got {infill!r}"
+
+
+def _bad_safety(safety: object) -> str | None:
+    """Why `safety` is not a pair of safety factors (short, sustained), each 1 or more, or None (E1)."""
+    if safety is None:
+        return None
+    if (isinstance(safety, tuple) and len(safety) == 2
+            and all(isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 1 and math.isfinite(v)
+                    for v in safety)):
+        return None
+    return (f"safety is a factor of 1 or more for both kinds of load (safety = 3), or one each (safety = {{ short = "
+            f"2.5, sustained = 4 }}), got {safety!r}")
 
 
 def _unknown_process(kind: object) -> str:
@@ -401,6 +438,13 @@ def load_profile(path: Path | None) -> Profile:
             kwargs[key] = _parse_direction(raw, filename, where)
         elif key == "build_volume":
             kwargs[key] = _parse_lengths(raw, 3, filename, where)
+        elif key in ("walls", "infill"):
+            problem = (_bad_walls if key == "walls" else _bad_infill)(raw)
+            if problem is not None:
+                raise _bad(filename, where, problem)
+            kwargs[key] = raw
+        elif key == "safety":
+            kwargs[key] = _parse_safety(raw, filename, where)
 
     layer_height, nozzle = kwargs.get("layer_height", Profile.layer_height), kwargs.get("nozzle", Profile.nozzle)
     problem = _bad_layer_height(layer_height, nozzle)
@@ -485,6 +529,21 @@ def load_profile(path: Path | None) -> Profile:
         kwargs["material"] = raw
 
     return Profile(**kwargs)
+
+
+def _parse_safety(raw: object, filename: str, key: str) -> tuple:
+    """`safety = 3` (both kinds of load) or `safety = { short = 2.5, sustained = 4 }` as (short, sustained) (E1)."""
+    if isinstance(raw, dict):
+        unknown = set(raw) - {"short", "sustained"}
+        if unknown or len(raw) != 2:
+            raise _bad(filename, key, f"expected {{ short = 2.5, sustained = 4 }}, got {raw!r}")
+        value = (raw["short"], raw["sustained"])
+    else:
+        value = (raw, raw)
+    problem = _bad_safety(value)
+    if problem is not None:
+        raise _bad(filename, key, problem)
+    return tuple(float(v) for v in value)
 
 
 def _parse_density(raw: object, filename: str, key: str) -> Quantity:

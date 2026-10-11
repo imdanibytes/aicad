@@ -331,6 +331,9 @@ class Part(Node):
     # L1: the build direction in the part's own axes, as [fdm] print_direction; None defers to the nearest
     # ancestor, then the profile
     print_direction: tuple | None = None
+    # E1: the part's temperature in use, °C (a number), as `aicad.process.service_temp_of` reads it; None defers to the
+    # nearest ancestor, then 25°C
+    service_temp: float | None = None
 
     # Each spec is ("quantity", dim, default) for a Length/Angle param, or
     # ("hardware", type, default) for a param like `bolt: Bolt = M3`.

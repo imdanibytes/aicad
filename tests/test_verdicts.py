@@ -343,3 +343,35 @@ def test_a_part_class_defined_in_a_function_is_never_replayed(lints):
     limit[0] = 2
     assert not build(Local(), cache=cache).ok
     assert lints == ["local", "local"]
+
+
+SOURCED = FINS.replace("from aicad import Box, Datum, Part, check, mm", """from aicad import Box, Datum, Part, check, mm
+from aicad.cards import Source, sourced
+
+HOLDING = sourced(0.48 * mm, Source("a maker's table", "p. 9", "maker"))""").replace("measured=3 * mm",
+                                                                                     "measured=HOLDING")
+
+
+def test_a_sourced_value_is_stored_as_its_plain_quantity(tmp_path, lints):
+    """G2b final fixes (P-perf): a card's `Sourced` value (a Quantity with its source) in a check's measured or
+    inputs left the verdicts unstored, so every build of a drive checked again (53s on the plotter after-probe).
+    It equals its plain quantity, and is stored as one."""
+    assert SOURCED != FINS
+    root, cache = _project(tmp_path, SOURCED), BuildCache(None)
+    first = build_file("parts/fins.py", root=root, cache=cache)
+    second = build_file("parts/fins.py", root=root, cache=cache)
+    assert lints == ["fins"]  # the second build replayed the verdicts
+    assert _reply(second) == _reply(first)
+
+
+def test_a_sourced_input_is_stored():
+    from aicad.cards import Source, sourced
+    from aicad.checks import CheckResult, Input
+    from aicad.verdicts import dump
+
+    torque = sourced(0.48 * mm, Source("a maker's table", "p. 9", "maker"))
+    result = CheckResult(name="drives(motor)", path="axis", status="pass", message="x5.7", measured=torque,
+                         inputs=(Input("holding", torque, "datasheet", "a maker's table, p. 9"),))
+    [replayed] = load(dump([], [result], True, [], []))[1]
+    assert replayed.measured == torque and replayed.inputs == result.inputs
+    assert str(replayed.inputs[0]) == str(result.inputs[0])

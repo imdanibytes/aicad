@@ -9,7 +9,9 @@ on a gearbox that is about 10s before every render, export or measure.
 An entry is JSON (never a pickle). A value that cannot be stored exactly
 (a check's `measured` that is not plain data, a `Quantity` or a `Bound`)
 leaves the build's verdicts unstored: they are computed every time, as
-before. A diagnostic's `flags` (what `allow(code, on=x)` matches: recorded
+before. A card's `Sourced` value (a drive's torque, a check's input) is
+stored as its plain quantity, which it equals and prints as (G2b: before,
+it left every drive's verdicts unstored). A diagnostic's `flags` (what `allow(code, on=x)` matches: recorded
 ports and tags, compared by identity) is stored as which of the tree's
 scoped allows covered it (`_build._scoped_allows`, in tree order), the same
 on every build under one key; it loads as `Covered`.
@@ -58,7 +60,7 @@ def _value(v):
         return v
     if kind in (tuple, list):
         return {"t" if kind is tuple else "l": [_value(x) for x in v]}
-    if kind is Quantity:
+    if isinstance(v, Quantity):  # a card's `Sourced` too: it equals, and prints as, its plain quantity
         return {"q": [_value(v.value), v.dim]}
     if kind is Bound:
         return {"b": [v.op, _value(v.value)]}

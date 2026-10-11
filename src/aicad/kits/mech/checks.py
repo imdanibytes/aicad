@@ -44,9 +44,10 @@ members, `also=[(x, y)]` more pairs, and moves the parts it carries
 A stroke (D1 spec §4): `turns(self, slide)` sweeps a `mech.Slide`'s part and
 carried parts over its range, and `turns(self, train, over=60*mm)` a train
 with a lead screw over its nut's stroke, each moving part against every
-still child but the rides (rods, the screw), at 10 steps, both ends sampled;
-between samples the kernel bisects translating parts until proved apart, so
-such a collision anywhere along the stroke fails, naming the position; a
+still unit (A1: a sub-assembly's parts) but the rides (rods, the screw), at
+10 steps, both ends sampled; between samples the kernel bisects translating
+parts until proved apart, so such a collision anywhere along the stroke
+fails, naming the position; a
 turning gear or pulley on the screw is checked at the samples, a contact
 found there bisected back to where it starts."""
 import math
@@ -298,11 +299,12 @@ def _belt_pairs(assembly, belts, rides) -> tuple:
 def _stroke(assembly, translating, rest, at, n: int, span: float, extra, rides, name, source, *, slack=0 * mm,
             along=(), engaged=()) -> RigidSweep:
     """A continuous straight-line sweep (D1): `at(t)` gives `(label, motions)` for t in [0, 1]; `translating` every
-    unit that moves in a straight line, swept against every other child but `rides` (still ones, and a train's
-    turning members: a gear on the screw's end), `rest` other pairs (a gear link's, listed first: `slack`, `along`
-    and `engaged` are theirs, as a train's), `span` the most any unit translates (mm, the bisection's bound). A belt
-    whose wraps or clamps move (G2b, `_moving_belts`) is no still part: the kernel re-solves its band at every step
-    and probe (`RigidSweep.belts`), swept against all but its wraps, its clamps' owners and the rides."""
+    unit that moves in a straight line, swept against every other unit (`_units`: a sub-assembly's parts, A1) but
+    `rides` (still ones, and a train's turning members: a gear on the screw's end), `rest` other pairs (a gear
+    link's, listed first: `slack`, `along` and `engaged` are theirs, as a train's), `span` the most any unit
+    translates (mm, the bisection's bound). A belt whose wraps or clamps move (G2b, `_moving_belts`) is no still
+    part: the kernel re-solves its band at every step and probe (`RigidSweep.belts`), swept against all but its
+    wraps, its clamps' owners and the rides. `extra` (`also=`'s pairs) are named (`_named`)."""
     ts = tuple(k / n for k in range(n + 1))
     translating = _leaves(translating)  # A1: a moving sub-assembly is swept by its parts
     movers = (*translating, *(m for pair in rest for m in pair))
@@ -311,7 +313,7 @@ def _stroke(assembly, translating, rest, at, n: int, span: float, extra, rides, 
     pairs = tuple(rest) + tuple((m, s) for m in translating for s in still) + tuple(extra)
     pairs += _belt_pairs(assembly, belts, rides)
     if not pairs:
-        raise _bad("turns: nothing still to sweep the moving parts against (every other child rides or moves)",
+        raise _bad("turns: nothing still to sweep the moving parts against (every other part rides or moves)",
                    source)
     return RigidSweep(steps=tuple(at(t) for t in ts), pairs=pairs, between=at, ts=ts, stroke=span, slack=slack,
                       slack_along=tuple(along), engaged=tuple(engaged), fix=STROKE_FIX,
@@ -402,7 +404,7 @@ def _children(assembly, parts, what: str, source, whose: str | None = None, moti
 
 def _slide_turns(assembly, slide, steps, over, also, name, source) -> RigidSweep:
     """`turns(self, slide)`: its part and carried parts along `slide.vector`, from the range's low end to its high
-    (or from where it is built, `over` further), against every still child but its rides."""
+    (or from where it is built, `over` further), against every still unit (`_units`) but its rides."""
     _children(assembly, slide.moving, "slide", source, motion=slide)
     if over is None:
         p0, p1 = slide.lo, slide.hi
@@ -568,9 +570,9 @@ def _lift_stroke(assembly, train, lifts, steps, over, extra, label_name, source,
     """`turns(self, train, over=)` of a train with a lead screw (D1): `over` the first nut's stroke (a length, its
     change along the screw) or the input's turn (an angle); for a nut given as a `Slide`, by default the rest of its
     range, and never past it. Every nut and the parts it carries swept in a straight line, continuously (`_stroke`),
-    against every other child but the screws and the train's rides: still parts and the train's turning members
-    (a gear or pulley on the screw's end; those pairs at the samples only, as they turn); the gear links' members
-    against each other at the same samples, as a gear train's. `signs` (G2b fix round 1): a belt link's slide part ->
+    against every other unit (`_units`) but the screws and the train's rides: still parts and the train's turning
+    members (a gear or pulley on the screw's end; those pairs at the samples only, as they turn); the gear links'
+    members against each other at the same samples, as a gear train's. `signs` (G2b fix round 1): a belt link's slide part ->
     +1 or -1, the measured direction of its motion along the slide per + turn of its pulley (`Train` reads +1)."""
 
     def motion(m, d: float) -> Quantity:  # a member's motion at the input's d degrees, a belt link's signed
@@ -625,9 +627,9 @@ def _lift_stroke(assembly, train, lifts, steps, over, extra, label_name, source,
 
 def _swing_turns(assembly, swing, followers, steps, also, name, source) -> RigidSweep:
     """`turns(self, swing)` or `turns(self, [swing, follower, ...])` (G2b): the swing's part and carried parts turned
-    from its range's low end to its high, each follower solved at each sample (the kernel), against every still child
-    but the rides; a follower never against what it rides on. Continuous: the kernel bounds the bisection by the
-    moving parts' farthest reach from the axis."""
+    from its range's low end to its high, each follower solved at each sample (the kernel), against every still unit
+    (`_units`) but the rides; a follower never against what it rides on. Continuous: the kernel bounds the bisection by
+    the moving parts' farthest reach from the axis."""
     moving = tuple(swing.moving)
     lifted = tuple(p for f in followers for p in f.moving)
     _children(assembly, moving, "swing", source, motion=swing)

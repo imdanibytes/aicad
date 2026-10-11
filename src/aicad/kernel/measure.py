@@ -1487,8 +1487,9 @@ class Sample:
 def _motion_trsf(node: Built, motion, unit: Built | None = None) -> gp_Trsf:
     """A motion as a world transform: a planar `(turn_deg, du, dv)` in `node`'s own frame, P·(shift∘turn)·P⁻¹ with
     P the node's placement; a `Spin` in the unit's own frame, U·(shift∘turn)·U⁻¹ with U the unit's (G2a): for a
-    carried part, `unit` is its carrier's (`Spin.carrier`); a `Shift` (D1) a translation in `node`'s own axes,
-    P·T·P⁻¹; a `Rotate` (G2b) about its port's placed axis; a `Composed` each of its motions in turn."""
+    carried part, `unit` is its carrier's (`Spin.carrier`); a `Shift` (D1) a translation in its frame's axes,
+    F·T·F⁻¹ with F the placement of `Shift.frame` (A1: a `mech` motion's own assembly, `frame_of`; else `node`'s);
+    a `Rotate` (G2b) about its port's placed axis; a `Composed` each of its motions in turn."""
     if isinstance(motion, Composed):  # G2b: reach(at=[...]): each motion in turn
         out = gp_Trsf()
         for m in motion.motions:
@@ -1586,7 +1587,8 @@ STROKE_BELT_FIX = "shorten the stroke (Slide range=, turns over=) or move the pu
 class _Bands:
     """A sweep's re-solved belts (G2b, `RigidSweep.belts`): each belt's band as a `_Unit` at a step's moves,
     solved and swept once per set of moves (`kernel.belts`), in the world, so its transform is None. Memoised by
-    (belt name, step key), never by the band's cache key, which every belt shares (`kernel.belts.band_step`). Each
+    (belt path, step key), never by the band's cache key, which every belt shares (`kernel.belts.band_step`); a
+    belt's path is its `rel` below the node (A1: `x.belt`, so two placed copies are two belts). Each
     solve is checked (fix round 1 I2): a path that cannot be solved raises `_BandBroken` at the step's label, worded
     for what moved; while no wrap moves (fix round 2 R1: a carriage's stroke, its clamps moving past still pulleys),
     so does an open belt whose length (path and clamps' engagement) ranges, over the steps and probes solved so far
@@ -1607,10 +1609,10 @@ class _Bands:
         store = {} if shared is None else shared
         self._memo: dict = {}
         self._solved: dict = {}
-        self._shapes = store.setdefault("shapes", {})  # (belt name, owners' moves less the first's) -> [its
+        self._shapes = store.setdefault("shapes", {})  # (belt path, owners' moves less the first's) -> [its
         # translation, the Solved, its _Unit or None until asked]
-        self._built = store.setdefault("built", {})  # belt name -> its open length as built
-        self._range = store.setdefault("range", {})  # belt name -> [shortest, longest] open length so far, as built
+        self._built = store.setdefault("built", {})  # belt path -> its open length as built
+        self._range = store.setdefault("range", {})  # belt path -> [shortest, longest] open length so far, as built
 
     def __contains__(self, name) -> bool:
         return name in self.belts
@@ -1679,8 +1681,8 @@ class _Bands:
                 f"tangent, parallel to the slide; or {STROKE_BELT_FIX}"))
 
     def _moved_wraps(self, belt, moves: dict) -> list[str]:
-        """The names of `belt`'s wraps whose belt frame `moves` carries off its place (a turn about its own axis
-        moves none)."""
+        """The paths (`rel`, A1) of `belt`'s wraps whose belt frame `moves` carries off its place (a turn about its
+        own axis moves none)."""
         from aicad.kernel.belts import wrap_frame
 
         out = []

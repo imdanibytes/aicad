@@ -1287,6 +1287,7 @@ Milestone 1 is built as five sub-milestones, each with its own plan. Each one pr
 | **G2a Gears II: helices** | `docs/superpowers/specs/2026-10-09-aicad-g2a-helices-design.md`: `Extrude(twist=, herringbone=)` and `HelicalSweep` in the core; `aicad.thread`, `Thread`, modelled `hole.tapped`, `threads_mate`; helical and herringbone gears, `WormPair`/`Worm`/`WormWheel`, `Rack`, `Train`, `turns` over a pair's or a train's motion | an agent designs a printed worm drive and rack slide with threads and proves it meshes over its full travel. **Done** (2026-10-10; "Milestone G2a: done", below) |
 | **D1 Design know-how for printed mechanisms** | `docs/superpowers/specs/2026-10-10-aicad-d1-design-know-how-design.md`: `aicad.parts` (bought-in parts as sourced data and placeable Parts), `hole.nut_trap` and `screw_fits` into a nut, bearing bores with `shoulder=`, `reach()`, `mech.Slide` and `LeadScrewPair`, `Rack.for_stroke`, the `load-path` info, `aicad help addressing`/`api`/`materials`, `Holes.through(<datum>)`, the `building-mechanisms` skill | an agent designs a printed lead-screw stage from catalog parts and proves its stroke and tool access. **Done** (2026-10-10; "Milestone D1: done", below) |
 | **G2b Belts and the plotter drive** | `docs/superpowers/specs/2026-10-10-aicad-g2b-belts-plotter-design.md`: physical units, `aicad.parts` drive parts, `mech.Belt` and `belt_ok`, `hole.belt_clamp`, `mass()` in checks, `drives`/`sag`/`lifts`, `mech.Swing` and `Follower`, two-axis `turns`, `.at(axis=)`, `aicad help belts` | an agent designs a printed pen plotter with no drive part from memory, its belts solved and checked, its motors sized, its travel proved. **Done** (2026-10-11; "Milestone G2b: done", below) |
+| **E1 Frame strength for printed machines** | `docs/superpowers/specs/2026-10-11-aicad-e1-frame-strength-design.md`: printed material allowables, generated loads and supports, a frame model with bounds and validity behind `holds()`, joint capacity in `screw_fits(load=)`, `belt_ok`'s frame rule, `fdm.split`, `reach(without=, any_of)`, `aicad help structure`/`fdm` | an agent checks a printed machine frame against its real loads and designs one that holds. **Done** (2026-10-11; "Milestone E1: done", below) |
 
 **M2a success criteria:**
 - The enclosure builds as an `Assembly` with the board jointed by its hole pattern (§3.8): no centre post; `fits(pcb, inside=case, margin=2mm)` passes with all four standoff tops as supports; removing `turn=` gives `ambiguous-joint` listing `turn=0deg` and `turn=180deg`; changing the case's `hole_dx` alone gives `port-mismatch` naming both spacings.
@@ -1623,6 +1624,23 @@ A fresh agent given the first plotter probe's brief built a moving-bed plotter w
 - wiring and drag chains;
 - HTD/GT3 belts and ball screws for the router;
 - G2c bevel gears.
+
+**Milestone E1: done** (2026-10-11, branch `e1`; spec `docs/superpowers/specs/2026-10-11-aicad-e1-frame-strength-design.md`, its "Outcome"). aicad now checks whether a printed frame is strong and stiff enough, without FEA:
+- **Materials.** Printed materials carry sourced strength by layer orientation, giving allowables for sustained and short loads. They take account of walls, infill, temperature (`printed-near-heat`) and creep.
+- **Loads** are generated from the model: belt tension, drive forces and weight. `Support` and `Load` cover the rest.
+- **`holds()`** slices the real solids into members, joins them by their screws, contacts and press fits, and solves the frame with joints rigid and pinned. It checks stress against each part's print direction, and says where the beam model stops ("needs FEA", "folds"), naming every source.
+- **Joints and belts.** `screw_fits(load=)` rates pull-out, bearing, slip, prying and torque. `belt_ok`'s frame rule asks whether the tensioner can reach its tension.
+- **Printing and access.** `fdm.split` cuts an oversized part into bed-sized pieces with checked seams. `reach` gains `without=` and `any_of`.
+
+On the G2b probe's plotter, `holds` reproduces the research's hand calculation (seam 12.1 N·m, 780N a screw, tabs 28.8 MPa) and says the base folds. A fresh agent given the plotter brief designed a frame that holds its belt tension, closing 0.11–0.15mm at x0.50 of its allowable (`docs/superpowers/practice/plotter-probe-after2/project/REPORT.md`).
+
+**Milestone E1 carry-overs:** see the spec's "Outcome". In short:
+- checks on nested assemblies' parts;
+- a sliding-bearing joint in `holds`;
+- default supports' screws;
+- a desk plane in `reach`;
+- tee-nuts and plywood pull-out;
+- modal and racking checks.
 
 **Removed in M3** (the first milestone after 1e; §3.7): `mate()`; a `Part` with child parts becomes the error `part-has-children`; the design guides (`aicad guide`, `aicad://guides`, the `aicad.guides` entry-point group) *(M2d Task 4)*; the tree port key `face` and `"guides"` (with the next schema version).
 

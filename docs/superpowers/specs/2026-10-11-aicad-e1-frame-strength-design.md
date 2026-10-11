@@ -1,6 +1,6 @@
 # E1: Frame strength for printed machines
 
-**Status:** approved 2026-10-11. Claude chose this milestone under the user's standing instruction to own the product ("i want you to own the product more"), toward the plotter north star (agreed 2026-10-10). The decisions below rest on:
+**Status:** done (2026-10-11, branch e1). Approved 2026-10-11. Claude chose this milestone under the user's standing instruction to own the product ("i want you to own the product more"), toward the plotter north star (agreed 2026-10-10). The decisions below rest on:
 - **The probe:** `docs/superpowers/practice/plotter-probe-after/project/REPORT.md`, the G2b after-probe. It is a moving-bed pen plotter with 167 checks, and its top stuck points are frame stiffness, insert pull-out, splitting a large printed piece, and reaching a screw "with the cover off".
 - **The research:** `docs/superpowers/research/reports/Frame strength for printed machines.md` and its notes:
   - `printed_material_properties.md`;
@@ -201,3 +201,106 @@ self.base = fdm.split(BasePlate(), at=[xyz(x=0*mm)], seam="lap", screws=M3, pitc
 - **The across-layer allowable is the bond-test value by default** (lower than datasheets' "Z" figures, which test on-edge specimens), because the probe's real geometry (CNC Kitchen's hooks) fails at 0.3–0.55 of in-plane.
 - **Safety factors are labelled design choices,** defaulting to 2.5 short and 4 sustained (the research found no published convention for printed parts). They can be overridden per project.
 - **`fdm.split` is in scope** because the probe's base, the part that fails, is a split part. Its seams are where the load path breaks, so splitting and checking belong together.
+
+## Outcome
+
+E1 was built in 11 planned tasks from master `683a00d`, each reviewed. Review findings were fixed in batched rounds:
+- **A:** geometry, graph and solver;
+- **B:** frame model, joints, loads and labels;
+- **C1 and C2:** structure and joints; split and reach.
+
+Then came an after-probe on the plotter brief, a final whole-branch review, and one final fix round. Two follow-up sessions the user ran from fixers' suggestions were merged into the branch: open-section J read round the wall, and a screw tip running into a part. The ledger is `.superpowers/sdd/progress.md`.
+
+**How the frame model ended up** (changes from §3, made during review):
+- **Contacts and laps:**
+  - a contact is tied at its patch's corners;
+  - a screwed lap is one composite section when joints are rigid;
+  - with joints pinned, a lap's own patch bears at its centre, and a screwed non-lap patch bears at two points on its screw line.
+- **Lap couples are lower bounds.** The corner-bearing lever is the longest possible, so a lap's printed couple is a lower bound, and a lap's twist is read from the whole seam. Both assumptions are stated in the code.
+- **Solver:**
+  - an active-set loop re-engages one-way contacts;
+  - constraint rank is counted against the constraint rows;
+  - a 1e-6 rounding cutoff stops contact cycling;
+  - a run that never converges is reported.
+- **Sections:**
+  - Bredt's J reads ∮ds/t round the wall;
+  - an open wall's J is read round its outline (within 2–10% of a Prandtl finite-difference reference);
+  - an annulus's core is analytic, because OCCT-048 means `MakeOffset` refuses concentric and square-tube slices.
+- **Members and joints:**
+  - screws pair by axis, overlapping span and head side;
+  - press fits are kept beside planar contacts;
+  - hole splits rejoin across stations;
+  - station inertia turns into the member's frame;
+  - screws in nested sub-assemblies count;
+  - a screw counterbored down a tall part is a joint.
+- **Joint ratings:**
+  - preload is capped at pull-out and bearing, with a week's creep;
+  - torque caps are per size where sourced, and otherwise `capacity-unknown`;
+  - pull and shear are checked together, by an interaction labelled as derived;
+  - head bearing creeps under sustained load;
+  - a tab is rated on its net pull, pried only where the moment lifts its side. That is a deliberate deviation from the final review's 157N figure, which the fixer showed double-counted the patch's bearing;
+  - a new `screw-protrudes` warning, and a tip running into another part fails.
+- **Supports.** `Support(<part off the path>)` holds the path at its screw groups and rates them. Default supports (parts on feet) don't rate their screws yet.
+- **Verdict policy against §3.** A member, joint or fold that fails in either bound fails, naming the bound. `fixity-decides` warns only when the pinned bound alone is a mechanism or misses `deflection=`. This is stricter than §3's "warn when the bounds straddle a limit". A mechanism message lists the members, joints and supports found, and names the fix.
+- **Messages and labels.** Every allowable names its terms' sources; metals have their own text. Records give each member's section and formula. Labels were corrected for:
+  - metals (assumed, not from the research);
+  - ABS/ASA "HDT" (CNC Kitchen's hook-test temperature);
+  - clamp-left factors (derived from Amza 2021).
+- **`belt_ok`'s frame rule.** The reachable tension is labelled a linear estimate, with the belt's stretch counted, and fold is checked on either bound.
+- **`fdm.split`:**
+  - both axes in one call (pieces `name_i_j`), and re-splitting is refused, because some piece would print a tongue in the air;
+  - a plate too thin for a screw that stays inside it is refused, naming the thickness;
+  - seams too close together or too near an end are refused;
+  - dovetail sockets are cut into the right piece;
+  - inserts go in from the lapped face;
+  - the cache is keyed per piece.
+- **`reach`:**
+  - `without=` cannot remove a target's holder;
+  - `at=any_of(...)` names each pose's blocker;
+  - belt bands keep whole faces, so a cold build of the G2b plotter drops from 55s to 38s.
+- **`aicad test`.** `__main_part__ = None` marks a helper module to skip.
+
+**The probe's frame against the research's hand calculation** (tests/structure/test_probe_frame.py):
+
+| quantity | research | `holds` |
+|---|---|---|
+| seam moment | 12.1 N·m | 12.1 N·m |
+| seam couple / per screw | 2.4kN / 807N | 2.34kN / 780N (pinned; a lower bound) |
+| bridge tabs | 8–29 MPa | 28.8 MPa pinned, 14.2 rigid |
+| closing | ~54mm (plates alone) | 102mm rigid, 164mm pinned (adds the seams' and feet's give) |
+| tensioner reach | "near 10N" | 5.19N a span (3.24N pinned), a linear estimate |
+| with the strut | passes | passes, closes 0.076–0.151mm; `printed-near-heat` on the PETG bridge |
+
+**Criteria**
+1. **Sourced numbers and formulas.** Pinned by `tests/structure`: test_materials, test_sections, test_frame, test_joints.
+2. **Real models.** Pinned by `tests/structure`: test_probe_frame, test_holds, test_tabs, test_belt_frame, test_split, test_supports, test_laps; and by `tests/reach/test_e1_reach.py`.
+3. **Discovery.** `tests/test_e1_discovery.py` covers `aicad help structure`, `help fdm`, `help materials` and the skills.
+4. **After-probe.** The report is `docs/superpowers/practice/plotter-probe-after2/project/REPORT.md`:
+   - **The frame holds:** a fresh agent's plotter passes `holds` and `belt_ok`'s frame rule on both axes (worst member x0.50, wraps close 0.11–0.15mm). The G2b after-probe's frame had folded.
+   - **Loads:** no force was typed by hand.
+   - **Splitting:** `fdm.split` was not exercised, because the base was bought.
+   - **Stuck points:** 14, against 16.
+   - **Tool calls: not met.** About 140 against about 75. About a third went to `holds()` reporting mechanisms without saying what it had found, which was fixed before merge.
+
+**Carry-overs**
+- **Checks name only direct children,** so two axes have to be built flat (the probe's stuck point 1).
+- **Structure model:**
+  - a sliding-bearing joint (a rod in a slide bore, LM8UU on a rod) for `holds`;
+  - default supports' screws are not rated;
+  - modal, racking and plate-on-supports checks.
+- **Reach:** a desk or floor plane.
+- **Parts and fits:**
+  - a tee-nut part and plywood pull-out;
+  - `screw_fits` through a bought part's bore;
+  - a pen-range holder and a tip-position check;
+  - cables and limit switches.
+- **Design support:** comparing kinematic options.
+- **Housekeeping:**
+  - an assembly-wide `needs-fea` allow in `examples/plotter_axis`;
+  - the StiffLoop recipe's noisy "left off the path".
+- **Joint and tab model:**
+  - the nut-trap wall over the nut is named, not rated (no sourced punch-through);
+  - tab records of about 2e-7 MPa;
+  - a template with `print_direction` (0,0,−1) under `fdm.split`.
+- **The rest** are in `.superpowers/sdd/e1-final-review.md` (Minor: carry over).
+

@@ -23,7 +23,13 @@ def test_it_builds_clean(result):
         d.message for d in result.diagnostics if d.level == "warning"]
 
 
-@pytest.mark.parametrize("prefix", ["turns(", "belt_ok(", "drives(", "sag(", "lifts(", "holds(", "reach(",
+def test_every_allow_suppresses_something(result):
+    # the Base allows its inserts' floors only on the tiles fdm.split prints upside down
+    assert not [d for d in result.diagnostics if d.code == "unused-allow"], [
+        d.message for d in result.diagnostics if d.code == "unused-allow"]
+
+
+@pytest.mark.parametrize("prefix",["turns(", "belt_ok(", "drives(", "sag(", "lifts(", "holds(", "reach(",
                                     "screw_fits("])
 def test_it_passes_each_kind_of_check(result, prefix):
     checks = [c for c in result.checks if c.name.startswith(prefix)]

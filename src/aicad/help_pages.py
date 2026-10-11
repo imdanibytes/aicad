@@ -75,7 +75,7 @@ _AREAS = {
     "aicad.kernel.evaluate": "building", "aicad.diagnostics": "building",
     "aicad.structure": "structure (aicad.structure: loads, supports, holds)",
 }
-_SUBPACKAGES = ("aicad.parts", "aicad.hole", "aicad.thread", "aicad.kits.mech", "aicad.cards")
+_SUBPACKAGES = ("aicad.parts", "aicad.hole", "aicad.thread", "aicad.kits.mech", "aicad.kits.fdm", "aicad.cards")
 
 
 def api_text() -> str:
@@ -140,7 +140,8 @@ def strength_lines() -> list[str]:
     from aicad.structure import data as d
 
     out = ["Strength (aicad help structure; holds reads these): printed specimens, 100% infill, as the makers test them",
-           "  material  E  across-layer E  in-plane strength  across the layers  compressive  HDT  week's clamp left"]
+           "  material  E  across-layer E  in-plane strength  across the layers  compressive  HDT (ABS, ASA: a hook "
+           "test's softening, assumed)  week's clamp left"]
     for p in d.PRINTED.values():
         comp = f"{p.s_c.value:g}MPa" if p.s_c is not None else f"none sourced ({p.s_xy.value:g}MPa stands in)"
         creep = f"{p.creep.value:g}" if p.creep is not None else f"none sourced ({d.CREEP_ASSUMED.value:g} assumed)"
@@ -154,7 +155,8 @@ def strength_lines() -> list[str]:
             if src not in seen:
                 seen.append(src)
     out += [f"    {src} ({src.kind}{': ' + src.note if src.note else ''})" for src in seen]
-    out.append("  metals on a path (typical, Engineering ToolBox: a datasheet replaces them): " + ", ".join(
+    out.append("  metals on a path (assumed: textbook values from Engineering ToolBox, not in the research; a "
+               "datasheet replaces them): " + ", ".join(
         f"{m.name} E {m.e.value / 1000:g}GPa, yield {m.yield_.value:g}MPa" for m in d.METAL.values()))
     out += ["  allowable = in-plane strength x k_orient (1 along the layers; 0.5 across, 0.3 ABS/ASA unenclosed; the "
             "datasheet's Z share when lower) x k_infill x k_temp / SF (2.5 short, 4 sustained: design choices; "

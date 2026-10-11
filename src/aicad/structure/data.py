@@ -8,7 +8,7 @@ SPIROL), `public` (peer-reviewed: Amza 2021, Krawulski 2025, Gkougkousi 2024, Do
 
 The numbers come from docs/superpowers/research/research_notes/Frame strength for printed machines/
 (printed_material_properties.md, joints_in_printed_parts.md, stiffness_without_fea.md) and its report, retrieved
-2026-10-11.
+2026-10-11, but for the metals' (textbook values the research neither gives nor fetches: labelled assumed).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
@@ -86,7 +86,7 @@ CNC_INSERTS = Source("CNC Kitchen, Helicoils vs Threaded Inserts vs Embedded Nut
                      url="https://www.cnckitchen.com/blog/helicoils-threaded-insets-and-embedded-nuts-in-3d-prints-"
                          "strength-amp-strength-assessment", note="community test, about 3 samples per point")
 CNC_HOLES = Source("CNC Kitchen, Are Our Heat-Set Insert Datasheets Wrong?", "M3 inserts in PLA, as-printed holes of "
-                   "3.6 to 4.0mm: about 1.4kN", "typical",
+                   "3.6 to 4.0mm: about 1.4kN, 3 to 4N·m", "typical",
                    url="https://www.cnckitchen.com/blog/are-our-heat-set-insert-datasheets-wrong",
                    note="community test; printed holes come out about 0.25mm small")
 CNC_PLA_SCREW = Source("CNC Kitchen, Threaded Inserts Cheap vs Expensive", "M3 screw straight into a 2.7mm hole in "
@@ -132,7 +132,26 @@ ROARK = Source("Roark's Formulas for Stress and Strain", "torsion constants: a r
                     "square's J 0.1406a⁴)")
 METALS = Source("Engineering ToolBox", "Young's modulus and yield of common metals", "typical",
                 url="https://www.engineeringtoolbox.com/young-modulus-d_417.html",
-                note="typical values; a rod or extrusion's datasheet replaces them")
+                note="assumed: textbook values, not in the E1 research (its notes neither give nor fetch them); a "
+                     "rod or extrusion's datasheet replaces them")
+HOOK_HEAT = Source("CNC Kitchen, Comparing PLA, PETG & ASA", "an ASA hook 'gives' at 110°C, fails at 120°C", "typical",
+                   url=CNC_HOOKS.url, note="assumed: a softening temperature from a hook test, not an HDT (none "
+                                           "sourced at 0.45MPa), read as ASA's HDT")
+HOOK_HEAT_ABS = Source(HOOK_HEAT.title, HOOK_HEAT.where, "typical", url=CNC_HOOKS.url,
+                       note="assumed: ASA's hook-test softening temperature borrowed for ABS (no ABS figure); not an "
+                            "HDT")
+COPA_WET_HDT = Source(POLYMAKER_COPA.title, "HDT", "maker", url=POLYMAKER_COPA.url,
+                      note="measured dry: the sheet gives no conditioned HDT, so the wet nylon takes the dry one's "
+                           "(its Tg, 66°C, is lower still when wet; holds reads the HDT only)")
+CLAMP_LEFT = Source("Amza et al., Polymers 13:4132 (2021)", "an M6 bolted joint's clamp after 7 days: PLA lost 3.3%, "
+                    "PETG 11.5%", "typical", url=AMZA.url,
+                    note="derived: Amza's 3.3% (PLA) and 11.5% (PETG) loss in one week-long M6 test, rounded down to "
+                         "0.9 and 0.8 with margin for longer service (the research's)")
+INFILL_SOURCE = Source(KRAWULSKI.title, KRAWULSKI.where, "public", url=KRAWULSKI.url,
+                       note="assumed: printed ASA with honeycomb infill, applied to every material (no other "
+                            "material's curve)")
+FULL_INFILL = Source("definition", "a solid section keeps all of its strength", "typical",
+                     note="the definition: k_infill 1 at 100% infill")
 
 
 # --- printed materials ------------------------------------------------------------------------------------------------
@@ -144,10 +163,10 @@ class Printed:
     lowest datasheet's: stiffness barely depends on direction); `s_xy` its in-plane tensile strength, `z_ratio` the
     datasheets' lowest across-layer share, `bond` the bond tests' band (record only), `k_across` the orientation
     factor across layers (the research's proposal); `s_c` its compressive strength (None: none sourced, its `s_xy`
-    stands in); `hdt` its heat deflection temperature (°C, 0.45 MPa), `tg` its glass transition (°C, None: none
-    sourced); `creep` the share of a bolted joint's clamp left after a week (None: none sourced); `mu` its friction
-    against steel (None: none sourced); `infill_k` the share of an insert's or a pilot's pull-out a wall-only boss
-    keeps (SPIROL: linear in infill)."""
+    stands in); `hdt` its heat deflection temperature (°C, 0.45 MPa; ABS and ASA a hook test's softening
+    temperature, assumed), `tg` its glass transition (°C, None: none sourced; recorded, not read); `creep` the share
+    of a bolted joint's clamp left after a week (None: none sourced); `mu` its friction against steel (None: none
+    sourced)."""
 
     name: str
     e: Sourced
@@ -184,23 +203,23 @@ K_OPEN = _f(0.3, CNC_HOOKS)  # ABS and ASA printed without an enclosure (CNC Kit
 PRINTED = {
     "pla": Printed("pla", sourced(2300 * MPA, PRUSAMENT_PLA), _f(0.92, BASF_PLA), sourced(51 * MPA, PRUSAMENT_PLA),
                    _f(0.61, BASF_PLA), (0.33, 0.55), K_ACROSS, sourced(78.06 * MPA, AMZA), _f(55.0, PRUSAMENT_PLA),
-                   _f(61.0, BASF_PLA), _f(0.9, AMZA), _f(0.215, GKOUGKOUSI)),
+                   _f(61.0, BASF_PLA), _f(0.9, CLAMP_LEFT), _f(0.215, GKOUGKOUSI)),
     "petg": Printed("petg", sourced(1500 * MPA, PRUSAMENT_PETG), _f(0.77, BAMBU_PETG),
                     sourced(47 * MPA, PRUSAMENT_PETG), _f(0.81, BAMBU_PETG), (0.38, 0.46), K_ACROSS,
-                    sourced(65.94 * MPA, AMZA), _f(68.0, PRUSAMENT_PETG), _f(68.0, BAMBU_PETG), _f(0.8, AMZA),
+                    sourced(65.94 * MPA, AMZA), _f(68.0, PRUSAMENT_PETG), _f(68.0, BAMBU_PETG), _f(0.8, CLAMP_LEFT),
                     _f(0.098, GKOUGKOUSI)),
     "abs": Printed("abs", sourced(2246.6 * MPA, POLYMAKER_ABS), _f(0.93, POLYMAKER_ABS),
                    sourced(33.4 * MPA, POLYMAKER_ABS), _f(0.89, POLYMAKER_ABS), (0.29, 0.29), K_OPEN, None,
-                   _f(110.0, CNC_HOOKS), None, None, None),
+                   _f(110.0, HOOK_HEAT_ABS), None, None, None),
     "asa": Printed("asa", sourced(2379 * MPA, POLYMAKER_ASA), _f(0.83, POLYMAKER_ASA),
                    sourced(43.8 * MPA, POLYMAKER_ASA), _f(0.73, POLYMAKER_ASA), (0.29, 0.29), K_OPEN, None,
-                   _f(110.0, CNC_HOOKS), None, None, None),
+                   _f(110.0, HOOK_HEAT), None, None, None),
     "pa": Printed("pa", sourced(2703 * MPA, POLYMAKER_COPA), _f(0.82, POLYMAKER_COPA),
                   sourced(78.0 * MPA, POLYMAKER_COPA), _f(0.59, POLYMAKER_COPA), (), K_ACROSS, None,
                   _f(111.0, POLYMAKER_COPA), _f(66.0, POLYMAKER_COPA), None, None),
     "pa_wet": Printed("pa_wet", sourced(724 * MPA, POLYMAKER_COPA), _f(0.91, POLYMAKER_COPA),
                       sourced(34.3 * MPA, POLYMAKER_COPA), _f(0.40, POLYMAKER_COPA), (), K_ACROSS, None,
-                      _f(111.0, POLYMAKER_COPA), _f(66.0, POLYMAKER_COPA), None, None),
+                      _f(111.0, COPA_WET_HDT), _f(66.0, POLYMAKER_COPA), None, None),
 }
 
 CREEP_ASSUMED = _f(0.8, Source("E1 research", "a bolted joint's clamp left after a week", "typical", url=RESEARCH,
@@ -250,12 +269,12 @@ def _interp(table, x: float) -> float:
 
 def core_stiffness(infill: float) -> Factor:
     """φ(ρ): the infill core's stiffness share (spec §1: the ASA infill curve, applied to the core under the walls)."""
-    return Factor(_interp(INFILL_E, infill), KRAWULSKI)
+    return Factor(_interp(INFILL_E, infill), INFILL_SOURCE)
 
 
 def infill_strength(infill: float) -> Factor:
     """k_infill: a section's strength share at `infill` (Krawulski's ASA, whole specimens; ~0.54 at 20%)."""
-    return Factor(_interp(INFILL_S, infill), KRAWULSKI)
+    return Factor(_interp(INFILL_S, infill), INFILL_SOURCE if infill < 1.0 else FULL_INFILL)
 
 
 TEMP_FULL = 30.0  # °C below HDT: k_temp 1 at or below HDT − 30
@@ -266,7 +285,8 @@ ROOM_TEMP = 25.0
 TEMP_SOURCE = Source("E1 research: Frame strength for printed machines", "k_temp", "typical", url=RESEARCH,
                      note="assumed: the research's guesses (1 at 23°C, about 0.5 for PETG at 50–60°C, 0 for PLA at "
                           "50°C or above) read as a ramp from HDT − 30°C to HDT − 5°C; PLA next to a motor is a known "
-                          "failure; Dogan 2022: every printed specimen but PC broke at 60°C in 3h")
+                          "failure; Dogan 2022: printed specimens broke at 60°C in 3h (the research's notes say every "
+                          "one but PC, and elsewhere that nylon did not)")
 STEPPER_SOURCE = Source("E1 research: Frame strength for printed machines", "a stepper's case runs 40–60°C",
                         "typical", url=RESEARCH, note="assumed: 50°C, the middle")
 
@@ -306,6 +326,10 @@ class Allowable:
 def safety(kind: str, profile=None) -> Factor:
     """The safety factor for a `kind` of load: `[fdm] safety` when the project sets it, else 2.5 short, 4 sustained
     (design choices)."""
+    if kind not in KINDS:
+        from aicad.errors import AicadError
+
+        raise AicadError(f"a safety factor is for a 'short' or a 'sustained' load, got {kind!r}", code="bad-load")
     if profile is not None and profile.safety is not None:
         value = profile.safety[0 if kind == "short" else 1]
         return Factor(value, Source("project.toml", "[fdm] safety", "typical", note="declared"))
@@ -319,7 +343,7 @@ def allowable(printed: Printed, along: bool, kind: str, *, infill: float = 1.0, 
     `temp` °C."""
     k_orient = _f(1.0, PROPOSAL) if along else (printed.k_across if printed.k_across.value <= printed.z_ratio.value
                                                 else printed.z_ratio)
-    k_infill = infill_strength(infill) if infill < 1.0 else _f(1.0, KRAWULSKI)
+    k_infill = infill_strength(infill)
     k_temp = temperature_factor(printed, temp)
     sf = safety(kind, profile)
     value = printed.s_xy * k_orient.value * k_infill.value * k_temp.value / sf.value
@@ -393,6 +417,8 @@ def capacity(kind: str, size: str, material: str, slot: bool = False) -> Capacit
         cap = 0.8
     if size == "M4" and cap is not None:
         cap *= 2.5
+    elif size != "M3":  # the research proposes M3's caps and M4's by PEM's ratio: no other size's
+        cap = None
     none = Capacity(None, SPIROL, None, cap, TORQUE_CAPS, f"no pull-out data for an {size} {kind} in {material}")
     if kind == "insert":
         if material in ("abs", "asa"):
@@ -419,11 +445,14 @@ def capacity(kind: str, size: str, material: str, slot: bool = False) -> Capacit
     if kind == "nut_trap" and size == "M3":
         pull = 840.0 if slot else 1630.0
         note = ("a side pocket: the load pulls the nut toward its open slot" if slot else
-                "a pocket loaded into solid material") + ("" if material == "petg" else "; PETG's figure (assumed)")
+                "a pocket loaded into solid material") + ("" if material == "petg" else "; assumed: PETG's figure")
         return Capacity(pull, CNC_INSERTS, 2.0, cap, TORQUE_CAPS, note)
     return none
 
 
+INTERACTION = _f(2.0, Source("E1 Fix B", "a screw's pull and shear together: (P/Pa)^k + (V/Va)^k <= 1", "typical",
+                             note="design choice: steel bolting's elliptical interaction (k 2); no printed-joint "
+                                  "data"))
 K_NUT = _f(0.3, PRELOAD)  # Amza's; 0.2 for dry steel gives more preload (less conservative for slip)
 K_NUT_LOW = _f(0.2, PRELOAD)
 

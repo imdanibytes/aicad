@@ -12,7 +12,7 @@ from aicad.core.graph import ModelError
 from aicad.core.units import require, value_text
 from aicad.errors import caller_source
 
-RULES = ("teeth", "wrap", "smallest", "idlers", "faces", "clamps", "spans", "length", "tensioner", "tension")
+RULES = ("teeth", "wrap", "smallest", "idlers", "faces", "clamps", "spans", "length", "tensioner", "tension", "frame")
 
 
 def belt_ok(belt, slide=None, *, slack=None):

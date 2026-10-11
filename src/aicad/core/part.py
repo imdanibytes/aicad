@@ -754,7 +754,9 @@ class Part(Node):
         others. A part pattern's prototype is consumed by the pattern (its
         instances are copies), so only the pattern needs assigning."""
         prototypes = {id(n.prototype) for n in made if isinstance(n, PartPattern)}
-        lost = [n for n in made if n._owner is None and id(n) not in prototypes]
+        # E1: a part a kit consumed (fdm.split's template: its pieces are assigned instead)
+        lost = [n for n in made if n._owner is None and id(n) not in prototypes
+                and n.__dict__.get("_consumed_by") is None]
         if not lost:
             return
         first = lost[0]

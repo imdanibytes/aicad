@@ -176,6 +176,9 @@ def _run_part(node: Built, profile: Profile, on_error: OnError) -> list[CheckRes
     from aicad.hole.checks import auto_checks  # M6a: a spec-made Holes brings its own checks
 
     declared += auto_checks(part)
+    from aicad.kits.fdm import seam_checks  # E1: an fdm.split's seams bring their screw_fits
+
+    declared += seam_checks(part)
     narrow = [d for d in declared if isinstance(d, MinWall) and d.on is not None]
     mates = {d: None for d in declared if isinstance(d, ThreadsMate)}  # each measured once, a failing pair's hint
     results = [_run_declared(node, decl, profile, on_error, narrow, mates, declared) for decl in declared]
@@ -293,10 +296,12 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
 
             return measure_holds(node, decl, profile, declared or [], _MASS.get() or MassReader(node, profile))
         if isinstance(decl, BeltRule):  # G2b
+            from aicad.checks import _MASS
             from aicad.kernel.belt_checks import measure_belt_rule
+            from aicad.kernel.mass import MassReader
 
             _child(node, decl.belt, decl)
-            return measure_belt_rule(node, decl)
+            return measure_belt_rule(node, decl, profile, declared or [], _MASS.get() or MassReader(node, profile))
     except AicadError as err:
         return _result(node, decl, FAIL, f"{decl.label}: {_own_message(err, node.part.path)}", code=err.code)
     except Exception as err:
@@ -1123,12 +1128,14 @@ def _node_axis(node: Built) -> tuple:
 class _Unit:
     """A unit's solids as placed, ready to be measured again and again,
     moved rigidly: each face with its bounding box, and one point on each
-    solid. Measured once per check, never per step."""
+    solid. Measured once per check, never per step. `divide` False keeps its
+    faces whole (E1: a belt's band, re-solved at each step, whose faces are
+    many and local already; dividing them was most of a cold `turns`)."""
 
-    def __init__(self, built: Built):
+    def __init__(self, built: Built, divide: bool = True):
         self.built, self.shape = built, _shape(built)
         self.faces = []
-        for face in faces_of(_divided(self.shape)):
+        for face in faces_of(_divided(self.shape) if divide else self.shape):
             box = Bnd_Box()
             BRepBndLib.Add_s(face, box, False)
             self.faces.append((face, box))
@@ -1635,10 +1642,10 @@ class _Bands:
             sig = self._signature(self.belts[name], moves)
             entry = None if sig is None else self._shapes.get((name, sig[0]))
             if entry is None:
-                self._memo[(name, key)] = (_Unit(band_built(self.belts[name], band_shape(solved))), None)
+                self._memo[(name, key)] = (_Unit(band_built(self.belts[name], band_shape(solved)), divide=False), None)
             else:
                 if entry[2] is None:
-                    entry[2] = _Unit(band_built(self.belts[name], band_shape(entry[1])))
+                    entry[2] = _Unit(band_built(self.belts[name], band_shape(entry[1])), divide=False)
                 shift = tuple(a - b for a, b in zip(sig[1], entry[0]))
                 trsf = None
                 if any(abs(c) > 1e-12 for c in shift):

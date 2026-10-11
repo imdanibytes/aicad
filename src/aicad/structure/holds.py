@@ -11,6 +11,7 @@ through what joins them (screws, contacts, a press-fit rod, a joint()). Supports
 path and the parts off it that stand on feet. Errors are `bad-load`, at the line.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+import math
 from dataclasses import dataclass
 
 from aicad.checks import Declaration, check_part, short_name
@@ -57,6 +58,13 @@ class Load:
                 raise _bad(f"Load moment is three torques (x, y, z: (0*N*m, 0*N*m, 0.1*N*m)), got "
                            f"{value_text(moment)}", source)
             moment = tuple(require(t, "torque", "Load moment", source) for t in moment)
+        values = [q.value for q in (force if isinstance(force, tuple) else (force,)) + (moment or ())]
+        if not all(math.isfinite(v) for v in values):
+            raise _bad(f"Load takes finite forces and torques, got {value_text(force)}"
+                       f"{'' if moment is None else ' and ' + value_text(moment)}", source)
+        if not any(abs(v) > 0 for v in values):
+            raise _bad(f"Load carries nothing: its force {value_text(force)} and no moment; give the force it "
+                       f"puts on the port (2*N), or leave the Load out", source)
         if kind not in KINDS:
             raise _bad(f"Load kind is 'sustained' (it stays: weight, tension) or 'short' (a push, an impact), got "
                        f"{value_text(kind)}", source)
@@ -109,10 +117,11 @@ class Holds(Declaration):
 
 def _path(items, source) -> tuple:
     out = []
+    from aicad.kits.fdm import Split
+
     for item in items:
-        pieces = getattr(item, "pieces", None)  # an fdm.split (Task 9): its pieces
-        if pieces is not None:
-            out.extend(pieces)
+        if isinstance(item, Split):  # an fdm.split (Task 9): its pieces
+            out.extend(item.pieces)
             continue
         if isinstance(item, PartPattern):
             check_part(item, "holds path", source)
@@ -130,12 +139,13 @@ def _path(items, source) -> tuple:
 
 def _loads(loads, source) -> tuple | None:
     from aicad.kits.mech.belt import Belt
+    from aicad.kits.mech.sizing import Drives
 
     if loads is None or loads is all:
         return None
     items = list(loads) if isinstance(loads, (list, tuple)) else [loads]
     for item in items:
-        ok = (isinstance(item, (Belt, Load)) or item == WEIGHT or type(item).__name__ == "Drives")
+        ok = isinstance(item, (Belt, Load, Drives)) or item == WEIGHT
         if not ok:
             raise _bad(f"holds loads= takes a child mech.Belt (its tension), a Load, a mech.drives check (its peak "
                        f"force), 'weight', or a list of them (default: all of the model's), got {value_text(item)}",

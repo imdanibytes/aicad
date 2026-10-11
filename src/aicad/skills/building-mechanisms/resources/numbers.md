@@ -31,3 +31,5 @@ bought-in parts' full tables, with their sources: `aicad catalog <name>` (aicad.
 | NEMA 17-40 torque | 0.48N·m holding, rotor 57g·cm², pull-out 0.69 of holding at 300rpm (24V) | MOONS MS17 catalogue 2013, https://devel.lulzbot.com/retail_parts/Moons_Motor_KT-MT0003/MS17-series.pdf |
 | a stepper's inertia ratio | at most 10 open loop (30 closed loop) | Oriental Motor Technical Reference F-3 to F-5, https://www.orientalmotor.com/products/pdfs/F_TecRef/TecRefAll.pdf |
 | a pen and its holder | at most 45g on a servo pen lift; no rubber bands | Evil Mad Scientist, https://www.evilmadscientist.com/?p=28109 |
+| an M3 heat-set insert's pull-out | 1.17kN in PETG, 1.4kN in PLA, as printed; about 0.49kN in ABS or ASA (PEM's moulded x0.7); divided by the safety factor, x0.8 for PETG's week of creep when sustained | CNC Kitchen's pull-out tests, typical (aicad help structure) |
+| a GT2 belt's pull on its wraps | twice its span tension: 89N for a 6mm belt at Gates' general 44.5N | Gates Light Power & Precision Drive Design Manual, Table 8, https://www.gates.com/content/dam/documents-library/catalogs/light-power-and-precision-manual.pdf |

@@ -9,7 +9,7 @@ a rod in a bore (coaxial cylinders whose radii differ by at most 0.1mm: a press 
 boxes first, all memoised for one `run_checks` (`graph`): measured while planning, every pair of the probe plotter's
 56 children took 0.30s (94 pairs whose boxes touch: 68 screws, 63 contacts)."""
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 from OCP.BRep import BRep_Tool
@@ -28,7 +28,7 @@ from aicad.errors import AicadError
 
 from aicad.kernel.evaluate import Built
 from aicad.kernel.faces import faces_of, plane_normal, vertices_of
-from aicad.kernel.sections import props
+from aicad.kernel.sections import _boundary, props
 
 # numeric tolerances (design choice: geometric tolerances, not sourced engineering data)
 COAXIAL = 0.2  # mm: a screw's holes on one axis within this (screw_fits' own)
@@ -38,6 +38,8 @@ FLUSH = 0.01  # mm: two planar faces this close are in contact
 LEAST = 0.5  # mm²: the least common area a contact counts
 TOUCH = 0.1  # mm: a rod and a bore whose radii differ by this at most touch: a press bore (modelled 0.05mm clear a
 # side), not a slide bore (0.2)
+AIR = 10.0  # mm: the most air a screw crosses between two plies (a tensioner's screw its slider's 7mm gap; a shelf
+# 20mm over a base's insert is not screwed to it, though a stock screw would reach)
 TAKES = ("insert", "pilot", "nut_trap", "tapped")  # the holes a screw is driven into (a clearance: a nut beyond)
 
 
@@ -46,7 +48,8 @@ class Screw:
     """One screw between children `a` (its head's: the clearance hole's) and `b` (the hole it is driven into), any
     clearance plies between them clamped: the `point` (world) where it enters b's hole and the unit `axis` from a
     into b; the `screw` (a catalog `Bolt`), its `kind` (the into hole's purpose: insert, pilot, nut_trap, tapped;
-    clearance: a nut beyond), `slot` (a side pocket), and the two `Holes` (`through`, `into`)."""
+    clearance: a nut beyond), `slot` (a side pocket), the two `Holes` (`through`, `into`), and the other children it
+    `clamped` between (each `(name, the middle of its bore on the axis)`: its shank holds them too)."""
 
     a: str
     b: str
@@ -57,6 +60,7 @@ class Screw:
     slot: bool
     through: object
     into: object
+    clamped: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -225,6 +229,16 @@ def _screw(head: _Bore, into: _Bore, e: np.ndarray, at: float, kind: str) -> Scr
                  bool(getattr(spec, "slot", None)), head.holes, into.holes)
 
 
+def _clamped(plies: list, e: np.ndarray, on: _Bore, ends: set) -> tuple:
+    """The children of `plies` (other than the screw's own two, `ends`) and the middle of each one's bore on the axis
+    `e` through `on`'s mouth."""
+    out: dict = {}
+    for s0, s1, kid, _ in plies:
+        if kid not in ends and kid not in out:
+            out[kid] = tuple(float(x) for x in on.mouth + ((s0 + s1) / 2 - float(on.mouth @ e)) * e)
+    return tuple(out.items())
+
+
 def _reach(spec) -> float:
     """The least thread a screw engages in a hole of `spec` (mm): `hole.checks.min_engagement`."""
     from aicad.hole.checks import min_engagement
@@ -236,9 +250,9 @@ def _chained(bores: list[_Bore]) -> list[Screw]:
     """The screws of coaxial bores (see the module's docstring). On each axis the bores in order are plies (a child's
     bores that follow on, one ply); a run is plies each within `SPAN_GAP` of the next. Walking the axis each way, a
     clearance ply that starts a run is a head; the first ply after it that takes a screw is its into hole, when a
-    stock screw (`hole.checks.STOCK_MM`, at most 50mm) reaches from the head's outer face through the gap to its least engagement there
-    (a tensioner's screw across its slide's gap; not a hole 80mm away). A run of clearance plies no screw went into
-    is a bolt with a nut beyond."""
+    stock screw (`hole.checks.STOCK_MM`, at most 50mm) reaches from the head's outer face through the gap to its least
+    engagement there, across no more than `AIR` between any two plies (a tensioner's screw across its slide's gap;
+    not a hole 20mm away). A run of clearance plies no screw went into is a bolt with a nut beyond."""
     from aicad.hole.checks import STOCK_MM
 
     longest = float(max(STOCK_MM))
@@ -286,12 +300,20 @@ def _chained(bores: list[_Bore]) -> list[Screw]:
                     if starts:
                         head = ply
                     continue
-                if head is not None and head[2] != ply[2]:
+                if head is not None:
                     outer = head[0] if way > 0 else -head[1]
                     entry = ply[0] if way > 0 else -ply[1]
-                    if entry - outer + _reach(hit.holes.spec) <= longest + 1e-9:
+                    walk = order[order.index(head):i + 1]
+                    air = max((q[0] - p[1] if way > 0 else p[0] - q[1]) for p, q in zip(walk, walk[1:]))
+                    if entry - outer + _reach(hit.holes.spec) <= longest + 1e-9 and air <= AIR + 1e-9:
                         hb = head[3][-1] if way > 0 else head[3][0]
-                        out.append(_screw(hb, hit, e * way, entry, hit.purpose))
+                        between = order[order.index(head) + 1:i]
+                        mids = _clamped(between, e, hb, {head[2], ply[2]})
+                        if head[2] != ply[2]:
+                            out.append(replace(_screw(hb, hit, e * way, entry, hit.purpose), clamped=mids))
+                        else:  # a U clamping a part on one bolt: the bolt joins the U to each part it clamps
+                            out += [_screw(hb, x[3][0], e * way, x[0] if way > 0 else -x[1], "clearance")
+                                    for x in between if x[2] != head[2]]
                         used |= {id(x) for x in order if (outer <= (x[0] if way > 0 else -x[1]) <= entry)}
                 head = None
         # runs of clearance plies alone: a bolt and a nut beyond, its head at the end drilled from outside the run
@@ -300,14 +322,19 @@ def _chained(bores: list[_Bore]) -> list[Screw]:
             if ply is not None and run and ply[0] - run[-1][1] <= SPAN_GAP:
                 run.append(ply)
                 continue
-            if len(run) >= 2 and not any(takes(p) or id(p) in used for p in run) and run[0][2] != run[-1][2]:
+            if len(run) >= 3 and not any(takes(p) or id(p) in used for p in run) and run[0][2] == run[-1][2]:
+                # a U bolted through the part it clamps, a nut beyond: the bolt joins the U to each part between
+                first = run[0][3][0]
+                out += [_screw(first, x[3][0], e, x[0], "clearance") for x in run[1:-1] if x[2] != run[0][2]]
+            elif len(run) >= 2 and not any(takes(p) or id(p) in used for p in run) and run[0][2] != run[-1][2]:
                 first, last = run[0][3][0], run[-1][3][-1]
                 inward = [k for k, b, way in ((0, first, +1), (-1, last, -1)) if float(b.d @ e) * way > 0]
                 k = inward[0] if len(inward) == 1 else min((0, -1), key=lambda i: run[i][2])
+                mids = _clamped(run[1:-1], e, first, {run[0][2], run[-1][2]})
                 if k == 0:
-                    out.append(_screw(first, run[-1][3][0], e, run[-1][0], "clearance"))
+                    out.append(replace(_screw(first, run[-1][3][0], e, run[-1][0], "clearance"), clamped=mids))
                 else:
-                    out.append(_screw(last, run[0][3][-1], -e, -run[0][1], "clearance"))
+                    out.append(replace(_screw(last, run[0][3][-1], -e, -run[0][1], "clearance"), clamped=mids))
             run = [ply] if ply is not None else []
     return out
 
@@ -389,6 +416,24 @@ def on_face(contact: Contact, point, axis, tol: float = 0.05) -> bool:
         if BRepClass_FaceClassifier(filled, gp_Pnt(*p), tol).State() != TopAbs_OUT:
             return True
     return False
+
+
+def corners(contact: Contact) -> list[tuple]:
+    """Where a contact patch bears when it tips (E1 Fix B): its outline's points farthest along eight directions in its
+    plane, every 45° (each turned 0.01 rad so a straight side gives its corner): a rectangle's corners, a disc's
+    eight points, an L's outer corners; one apart from another by `FLUSH` at least."""
+    n = np.asarray(contact.normal, float)
+    a = np.cross(n, (1.0, 0.0, 0.0) if abs(n[0]) < 0.9 else (0.0, 1.0, 0.0))
+    a /= np.linalg.norm(a)
+    b = np.cross(n, a)
+    pts = np.array([p for f in contact.faces for p in _boundary(f)], float)
+    out: list = []
+    for k in range(8):
+        t = k * np.pi / 4 + 0.01
+        p = pts[int(np.argmax(pts @ (np.cos(t) * a + np.sin(t) * b)))]
+        if all(np.linalg.norm(p - q) > FLUSH for q in out):
+            out.append(p)
+    return [tuple(float(x) for x in p) for p in out]
 
 
 @dataclass

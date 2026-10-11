@@ -29,7 +29,7 @@ _LAZY = {
     **dict.fromkeys(("Sketch",), "aicad.core.sketch"),
     **dict.fromkeys(("Thread",), "aicad.thread.feature"),
     **dict.fromkeys(("threads_mate",), "aicad.thread.mate"),
-    **dict.fromkeys(("reach", "ball_key", "hex_key", "screwdriver", "thumb_screw"), "aicad.access"),
+    **dict.fromkeys(("any_of", "reach", "ball_key", "hex_key", "screwdriver", "thumb_screw"), "aicad.access"),
     **dict.fromkeys(("Stack",), "aicad.core.stack"),
     **dict.fromkeys(("xyz",), "aicad.core.xyz"),
     **dict.fromkeys(("Pose", "grid", "polar"), "aicad.core.pattern"),
@@ -46,7 +46,7 @@ __all__ = [
     "D_SHAFT_6", "Datum", "Diagnostic", "Draft", "Extrude", "Fillet", "HelicalSweep", "Holes", "Hz", "Insert", "JACK_712A", "KEYSTONE_204", "KEYSTONE_209", "KEYSTONE_228", "KEYSTONE_238",
     "KEYSTONE_290", "KEYSTONE_291", "KEYSTONE_5240", "KEYSTONE_5241", "KEYSTONE_5250", "KEYSTONE_5251", "Length", "Load", "Loft", "M2", "M2_5", "M2_5_HEATSET", "M2_HEATSET", "M3", "M3_FLAT", "M3_HEATSET", "M4", "M4_FLAT", "M4_HEATSET", "M5", "M5_FLAT", "M6", "M6_FLAT", "Moved", "N", "PANEL_M8", "PANEL_M12", "Part",
     "PanelPart", "Pose", "Revolve", "SHAFT_1_4", "Shaft", "Shell", "Shift", "Sketch", "Split", "Stack", "Support", "Thread", "Tool", "UNC1_4_20", "UNC3_8_16", "UNC6_32", "USB_C", "WOOD_10", "WOOD_10_PAN", "WOOD_12", "WOOD_12_PAN", "WOOD_6", "WOOD_6_PAN",
-    "WOOD_8", "WOOD_8_PAN", "WoodScrew", "ball_key", "build", "check", "clearance", "cards", "cm", "deg", "evaluate", "fit", "fits", "format_result", "g", "gap", "grid", "hex_key", "holds", "hole", "hypot", "inch",
+    "WOOD_8", "WOOD_8_PAN", "WoodScrew", "any_of", "ball_key", "build", "check", "clearance", "cards", "cm", "deg", "evaluate", "fit", "fits", "format_result", "g", "gap", "grid", "hex_key", "holds", "hole", "hypot", "inch",
     "insert_hole", "joint", "kg", "lookup", "m", "mass", "mate", "max_overhang", "meeting", "min_wall", "mm", "mm2", "mm3", "no_interference", "polar", "reach", "read_project_file", "rpm", "s", "screw_fits", "screwdriver", "sqrt", "thread", "threads_mate", "thumb_screw", "xyz",
 ]
 

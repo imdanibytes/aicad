@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from aicad.core.units import Quantity, record_text
 from aicad.kernel.evaluate import Built, placed_direction, port_frame
 
 G_MM = 9806.65  # mm/s², standard gravity (G2b's `drive_data.G`)
@@ -39,6 +40,10 @@ class Carried:
     of: Force
 
 
+def _n(newtons: float) -> str:
+    return record_text(Quantity(newtons, "force"))
+
+
 def child_of(node: Built, part) -> str | None:
     """The name of `node`'s direct child that is `part` or holds it."""
     while part is not None and part.__dict__.get("_owner") is not node.part:
@@ -64,12 +69,12 @@ def belt_forces(node: Built, belt, tension: float, case: str) -> list[Force]:
         pull = tension * (unit(inc.end, inc.start) + unit(outg.start, outg.end))
         origin, _ = wrap_frame(node, w)
         out.append(Force(child_of(node, w.part), np.asarray(origin, float), pull, np.zeros(3), "sustained", case,
-                         f"{belt.name}'s {tension:.3g}N spans on {w.spec.label}"))
+                         f"{belt.name}'s {_n(tension)} spans on {w.spec.label}"))
     for i, end in enumerate(solved.ends):
         span = spans[0] if i == 0 else spans[-1]
         a, b = (span.start, span.end) if i == 0 else (span.end, span.start)
         out.append(Force(child_of(node, end.owner), np.asarray(plane.to3(end.point), float), tension * unit(a, b),
-                         np.zeros(3), "sustained", case, f"{belt.name}'s {tension:.3g}N span at {end.port}"))
+                         np.zeros(3), "sustained", case, f"{belt.name}'s {_n(tension)} span at {end.port}"))
     return out
 
 
@@ -84,43 +89,64 @@ def weight_forces(node: Built, reader, names, case: str = "weight") -> list[Forc
         if centre is None or grams <= 0:
             continue
         out.append(Force(name, np.asarray(centre, float), np.array((0.0, 0.0, -grams / 1000 * G_MM / 1000)),
-                         np.zeros(3), "sustained", case, f"{name}'s weight, {grams:.4g}g"))
+                         np.zeros(3), "sustained", case, f"{name}'s weight, {record_text(Quantity(grams, 'mass'))}"))
     return out
 
 
 def drive_forces(node: Built, decl, reader, case: str) -> list[Force]:
-    """A `drives` check's peak force, m·a plus its slide's friction (the check's own figures), at the moved mass's
-    centre along the slide: short."""
+    """A `drives` check's peak force, m·a plus its slide's friction (the check's own figures: m its moved mass and,
+    driven by its belt, the band's, all of which moves at its speed), at the moved parts' centre along the slide:
+    short."""
     from aicad.kernel.mass import mass_and_centre
     from aicad.kernel.sizing import _friction
+    from aicad.kits.mech.belt import Belt
 
     slide = decl.slide
     parts = list(slide.moving)
-    grams, centre = mass_and_centre([n for p in parts for n in reader.nodes(p)], reader.profile)
+    _, centre = mass_and_centre([n for p in parts for n in reader.nodes(p)], reader.profile)
+    if isinstance(decl.link, Belt):
+        parts.append(decl.link)  # as measure_drives counts it
+    grams, _ = mass_and_centre([n for p in parts for n in reader.nodes(p)], reader.profile)
     m_kg = grams / 1000
     v = np.asarray(placed_direction(node, slide.vector), float)
     up = float(v[2])
     fric = _friction(decl, m_kg, parts, max(0.0, 1 - up * up) ** 0.5)[0]
     peak = m_kg * decl.accel.value / 1000 + fric
     return [Force(child_of(node, slide.part), np.asarray(centre, float), peak * v, np.zeros(3), "short", case,
-                  f"{decl.label}'s peak {peak:.3g}N (m·a + friction)")]
+                  f"{decl.label}'s peak {_n(peak)} (m·a + friction)")]
 
 
 def user_force(node: Built, load, case: str) -> Force:
     """A `Load` as a `Force`: along its port's `load=` direction (else into its face, -n) or as given (x, y, z)."""
+    from aicad.structure.holds import LoadError
+
     frame = port_frame(node, load.port)
     holder = child_of(node, load.port.owner)
+    if holder is None:
+        raise LoadError(f"Load({load.port}): its part is not in this assembly: a load on no port; load a port of a "
+                        f"part this assembly holds", source=load.source)
     if isinstance(load.force, tuple):
         f = np.array([q.value for q in load.force], float)
     else:
-        if load.port.load is not None:
-            owner = node.children[holder]
+        if load.port.load is not None:  # in its own part's axes: every placement above it applied
+            owner = _node_of(node.children[holder], load.port.owner) or node.children[holder]
             d = np.asarray(placed_direction(owner, load.port.load), float)
         else:
             d = -np.asarray(frame.n, float)
         f = load.force.value * d / np.linalg.norm(d)
     moment = np.zeros(3) if load.moment is None else np.array([t.value * 1000 for t in load.moment])  # N·m -> N·mm
     return Force(holder, np.asarray(frame.origin, float), f, moment, load.kind, case, f"the Load on {load.port}")
+
+
+def _node_of(b: Built, part) -> Built | None:
+    """The placed node of `part` in `b`'s tree."""
+    if b.part is part:
+        return b
+    for c in b.children.values():
+        got = _node_of(c, part)
+        if got is not None:
+            return got
+    return None
 
 
 def _structural(graph, name: str) -> bool:
@@ -146,8 +172,8 @@ def carry(graph, force: Force, path: set) -> list[Carried]:
     """Where `force` reaches the path: on its own part when that is on it; else on the path parts reached in the
     fewest steps through the parts off it that hang on it (belts left out; a part off the path that stands on feet is
     ground: a load reaching it goes to the floor, not the path); one holder, at the load's own point (an arm to it);
-    several, the load shared equally, each share at the link that enters its part (a rod across two towers is simply
-    supported by them); none: []."""
+    several, the load (its force and its moment) shared equally, each share at the link that enters its part (a rod
+    across two towers is simply supported by them); none: []."""
     if force.part in path:
         return [Carried(force.part, force.point, force.force, force.moment, (), force)]
     if stands(graph, force.part, path):
@@ -175,7 +201,7 @@ def carry(graph, force: Force, path: set) -> list[Carried]:
         holder, chain = found[0]
         return [Carried(holder, force.point, force.force, force.moment, chain, force)]
     share = 1.0 / len(found)
-    return [Carried(h, entry(graph.link(chain[-1], h)), force.force * share, np.zeros(3), chain, force)
+    return [Carried(h, entry(graph.link(chain[-1], h)), force.force * share, force.moment * share, chain, force)
             for h, chain in found]
 
 

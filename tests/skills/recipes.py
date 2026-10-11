@@ -1,7 +1,8 @@
 """The D1 recipes (spec §6), each as the skills' resources write it, built by tests/skills/test_d1_recipes.py; the G2b
-recipes after them (G2b spec §6), built by tests/skills/test_g2b_recipes.py."""
+recipes after them (G2b spec §6), built by tests/skills/test_g2b_recipes.py; the E1 recipe last (E1 spec §7), built by
+tests/skills/test_e1_recipes.py."""
 from aicad import (M3, Assembly, Box, Cylinder, Datum, Extrude, Holes, Length, Part, Pose, Sketch, Stack, check, deg,
-                   hole, joint, min_wall, mm, reach, s, screw_fits, xyz)
+                   hole, holds, joint, min_wall, mm, reach, s, screw_fits, xyz)
 from aicad.cards import nema_motor
 from aicad.hole import clamp_pitch_offset
 from aicad.kits import mech
@@ -273,3 +274,75 @@ class PenLift(Assembly):
         yield mech.turns(self, [swing, pen])
         yield mech.lifts(self.servo, pen)
         yield reach(self.servo.tab_holes)
+
+
+# --- E1 (spec §7): a stiff belt loop, built by tests/skills/test_e1_recipes.py -------------------------------------
+class LoopCarriage(Part):
+    """A carriage over the top run, a toothed clamp at each end; the belt's plane at z 13."""
+
+    process = "fdm"
+
+    def build(self):
+        self.block = Box(80 * mm, 14 * mm, 11 * mm).at(0 * mm, R, 5.5 * mm)
+        self.clamp_a = Holes(hole.belt_clamp(), at=[xyz(x=-30 * mm, y=R - OFF)]).through(self.block.top)
+        self.clamp_b = Holes(hole.belt_clamp(), at=[xyz(x=30 * mm, y=R - OFF)]).through(self.block.top)
+        self.port("a", self.clamp_a)
+        self.port("b", self.clamp_b)
+
+
+class LoopSlider(Part):
+    """The idler's slider, 36 x 20 x 10mm under the idler: an M3 nut captive in it for the pull screw."""
+
+    process = "fdm"
+
+    def build(self):
+        self.body = Box(36 * mm, 20 * mm, 10 * mm).at(0 * mm, 0 * mm, -1.25 * mm)
+        self.nut = Holes(hole.nut_trap(M3, slot="+v", inset=3 * mm), 20 * mm,
+                         at=[xyz(y=0 * mm, z=3.75 * mm)]).through(self.body.right)
+
+
+class LoopFrame(Part):
+    """The motor's plate, a deck to the idler's mount and two ribs beside the belt, one ASA piece."""
+
+    process = "fdm"
+    material = "asa"
+
+    def build(self):
+        self.plate = Box(50 * mm, 50 * mm, 5 * mm).at(-75 * mm, 0 * mm, -4.25 * mm)
+        self.pilot = Holes(MOTOR.pilot_hole(), at=[xyz(x=-75 * mm, y=0 * mm)]).through(self.plate.top)
+        self.screws = Holes(hole.clearance(M3), at=[xyz(x=-75 * mm + u, y=v) for u, v in MOTOR.pattern()]
+                            ).through(self.plate.top)
+        self.seat = Datum.frame(at=(-75 * mm, 0 * mm, -4.25 * mm), normal="-z")
+        self.port("motor", self.seat)
+        self.deck = Box(101 * mm, 50 * mm, 7 * mm).at(-0.5 * mm, 0 * mm, -4.25 * mm)
+        self.ribs = Box(200 * mm, 6 * mm, 18 * mm).at_each([Pose(2 * mm, y, -4.25 * mm) for y in (-22 * mm, 22 * mm)])
+        self.floor = Box(58 * mm, 50 * mm, 3 * mm).at(78 * mm, 0 * mm, -4.25 * mm)
+        self.rails = Box(52 * mm, 4.6 * mm, 10 * mm).at_each([Pose(75 * mm, y, -1.25 * mm) for y in (-12.5 * mm,
+                                                                                                       12.5 * mm)])
+        self.lug = Box(6 * mm, 30 * mm, 13 * mm).at(103 * mm, 0 * mm, -1.25 * mm)
+        self.pull = Holes(hole.clearance(M3), at=[xyz(y=0 * mm, z=3.75 * mm)]).through(self.lug.right)
+
+
+class StiffLoop(Assembly):
+    """A belt loop whose frame holds its tension: the pulley's motor and the idler's mount joined by ribs at the
+    belt's height (the belt's plane at z 13); holds(...) on the loop and belt_ok's frame rule pass."""
+
+    def build(self):
+        self.frame = LoopFrame()
+        self.motor = Nema(17, 40 * mm)
+        joint(self.frame.motor, self.motor.face)
+        self.pulley = Pulley(20)
+        joint(self.motor.shaft, self.pulley.bore, offset=(0 * mm, 0 * mm, 5.25 * mm))
+        self.slider = LoopSlider().at(75 * mm, 0 * mm, 0 * mm)
+        self.idler = Idler(20).at(75 * mm, 0 * mm, 8.75 * mm)
+        self.carriage = LoopCarriage()
+        self.tension = mech.Slide(self.slider, along="+x", range=(-6 * mm, 6 * mm), at=0 * mm, carried=[self.idler])
+        self.belt = mech.Belt([(self.pulley, "ccw"), (self.idler, "ccw")], ends=(self.carriage.a, self.carriage.b),
+                              tensioner=self.tension)
+
+    def checks(self):
+        travel = mech.Slide(self.carriage, along="+x", range=(-20 * mm, 20 * mm), at=0 * mm)
+        yield from mech.belt_ok(self.belt, slide=travel)
+        yield holds(self.frame, loads=self.belt)
+        yield screw_fits(M3, 8 * mm, through=self.frame.screws, into=self.motor.screw_holes)
+        yield screw_fits(M3, 25 * mm, through=self.frame.pull, into=self.slider.nut)

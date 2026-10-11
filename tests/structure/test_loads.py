@@ -4,7 +4,7 @@ joins the parts; the feet under the path hold it; a belt's own pulls balance."""
 import numpy as np
 import pytest
 
-from aicad import Assembly, Box, Datum, N, Part, build, mm
+from aicad import Assembly, Box, Datum, N, Part, build, deg, mm
 from aicad.core.units import UnitError
 from aicad.kernel.connections import Graph
 from aicad.kernel.loads import (balanced, belt_forces, carry, default_supports, stands, user_force, weight_forces)
@@ -120,3 +120,176 @@ def test_the_feet_under_the_path_hold_it(stack):
     assert stands(g, "plate", {"block"})
     on_plate = user_force(stack, Load(stack.part.plate.top, 3 * N), "loads")
     assert carry(g, on_plate, {"block"}) == []
+
+
+# --- E1 Fix B (the Task 5 review): the generated loads' directions and kinds, the drive's peak, moment=, a port's
+# load= on a turned child, a closed belt, a bad Load
+
+
+@pytest.fixture(scope="module")
+def axis():
+    return build(Axis()).built
+
+
+def test_a_belts_pulls_point_along_its_spans(axis):
+    # the pulley at x 0, the idler at x 300, the carriage's clamps between: each pull toward the next wrap or clamp
+    forces = belt_forces(axis, axis.part.belt, 44.5, "belt")
+    assert all(f.kind == "sustained" for f in forces)
+    [pulley] = [f for f in forces if f.part == "pulley"]
+    [idler] = [f for f in forces if f.part == "idler"]
+    assert pulley.force == pytest.approx((89.0, 0.0, 0.0), abs=0.1)  # toward the idler
+    assert idler.force == pytest.approx((-89.0, 0.0, 0.0), abs=0.1)  # toward the pulley
+    a, b = sorted((f for f in forces if f.part == "carriage"), key=lambda f: f.point[0])
+    assert a.force == pytest.approx((-44.5, 0.0, 0.0), abs=0.1)  # clamp_a's span runs back to the pulley
+    assert b.force == pytest.approx((44.5, 0.0, 0.0), abs=0.1)  # clamp_b's on to the idler
+
+
+def test_a_closed_loops_pulls_balance_toward_each_other():
+    from tests.mech.test_belt import Loop
+
+    built = build(Loop()).built
+    forces = belt_forces(built, built.part.belt, 20.0, "loop")
+    by = {f.part: f.force for f in forces}
+    assert set(by) == {"a", "b"} and balanced(forces)
+    assert by["a"] == pytest.approx((40.0, 0.0, 0.0), abs=0.1) and by["b"] == pytest.approx((-40.0, 0.0, 0.0), abs=0.1)
+
+
+def test_a_drives_peak_is_m_a_plus_friction_along_its_slide_short():
+    from aicad.kernel.loads import drive_forces
+    from tests.mech.test_sizing import Axis as Driven
+
+    built = build(Driven()).built
+    decl = next(x for x in built.part.checks() if type(x).__name__ == "Drives")
+    [f] = drive_forces(built, decl, MassReader(built, Profile()), "drive")
+    m = 1.201 + 0.0067  # kg: the gantry and what rides it, and the band's 6.7g (the sizing tests' figures)
+    assert f.part == "gantry" and f.kind == "short"
+    assert f.force == pytest.approx((m * 2.0 + 1.2, 0.0, 0.0), abs=0.01)  # 3.615N along +x
+
+
+class Turned(Assembly):
+    """The block turned 90° about z, its top port pushed along its own +x (port load=)."""
+
+    def build(self):
+        self.block = type("Pushed", (Block,), {"build": _pushed})().at(0 * mm, 0 * mm, 0 * mm, 90 * deg)
+
+
+def _pushed(self):
+    Block.build(self)
+    self.port("side", self.top_frame, load="+x")
+
+
+def test_a_ports_load_direction_is_its_parts_turned_with_it_and_a_moment_is_in_n_mm():
+    built = build(Turned(), PETG).built
+    f = user_force(built, Load(built.part.block.side, 2 * N, moment=(0 * N * mm, 0 * N * mm, 0 * N * mm)), "loads")
+    assert f.force == pytest.approx((0.0, 2.0, 0.0), abs=1e-9)  # its +x, turned 90° about z: world +y
+    from aicad import m
+
+    g = user_force(built, Load(built.part.block.top, 1 * N, moment=(0 * N * m, 1 * N * m, 0 * N * m)), "loads")
+    assert g.moment == pytest.approx((0.0, 1000.0, 0.0))  # N·m to N·mm
+
+
+class Nested(Assembly):
+    """Turned inside a turned sub-assembly: its +x is the world's -x."""
+
+    def build(self):
+        self.inner = type("Inner", (Turned,), {})().at(0 * mm, 0 * mm, 0 * mm, 90 * deg)
+
+
+def test_a_nested_ports_load_turns_with_every_placement_above_it():
+    built = build(Nested(), PETG).built
+    f = user_force(built, Load(built.part.inner.block.side, 2 * N), "loads")
+    assert f.part == "inner" and f.force == pytest.approx((-2.0, 0.0, 0.0), abs=1e-9)
+
+
+def test_a_load_of_nothing_or_not_a_number_is_refused(stack):
+    for force in (0 * N, float("nan") * N, (0 * N, 0 * N, 0 * N)):
+        with pytest.raises(LoadError) as err:
+            Load(stack.part.block.top, force)
+        assert err.value.code == "bad-load" and "test_loads.py:" in err.value.source
+
+
+# --- E1 Fix C1: the Task 5 review's minors carried by Fix B (m4, m6, m7, m8, m10) ---------------------------------
+
+
+def test_a_drives_peak_counts_the_mass_its_check_does():
+    # m7: the band's mass, which drives counts when it drives the slide by its belt, is in the peak force too
+    from aicad.kernel.loads import drive_forces
+    from tests.mech.test_sizing import Axis as Driven
+
+    class Via(Driven):
+        def checks(self):
+            slide = mech.Slide(self.gantry, along="+x", range=(0 * mm, 100 * mm))
+            yield mech.drives(self.motor, slide, via=self.belt, accel=self.accel, speed=self.speed,
+                              friction=self.friction)
+
+    result = build(Via())
+    [c] = [x for x in result.checks if x.name.startswith("drives")]
+    m = next(i.value for i in c.inputs if i.name == "m").value / 1000  # kg, the band's 6.7g in it
+    decl = next(x for x in result.built.part.checks() if type(x).__name__ == "Drives")
+    [f] = drive_forces(result.built, decl, MassReader(result.built, Profile()), "drive")
+    assert f.force[0] == pytest.approx(m * 2.0 + 1.2, rel=1e-6)
+
+
+def test_only_aicads_own_drives_and_splits_are_taken_as_such(stack):
+    # m4, m10: a class named Drives is not a drives check, and a part with a `pieces` attribute is not a split
+    class Drives:
+        pass
+
+    with pytest.raises(LoadError) as err:
+        holds(stack.part.plate, loads=Drives())
+    assert err.value.code == "bad-load"
+
+    class Pieced(Part):
+        pieces = ("not", "parts")
+
+        def build(self):
+            self.body = Box(10 * mm, 10 * mm, 10 * mm)
+
+    p = Pieced()
+    assert holds(p).path == (p,)
+
+
+class Loaded(Stack):
+    """The block on the path, pressed down; the plate under it stands on feet, off the path, and is pressed too."""
+
+    def checks(self):
+        yield holds(self.block, loads=[Load(self.block.top, 5 * N, kind="short"),
+                                       Load(self.plate.top, 7 * N, kind="short")])
+
+
+def test_a_load_left_off_the_path_is_said():
+    # m8: a load on a part that stands on feet off the path goes to the floor: the check says it left it out
+    [c] = [c for c in build(Loaded(), PETG).checks if c.name.startswith("holds")]
+    assert "left off the path: 7N (the Load on loaded.plate.top, it stands on feet off the path)" in c.message
+
+
+class Bridged(Assembly):
+    """A plate lying across two blocks 80mm apart (contacts): it hangs on both."""
+
+    def build(self):
+        self.left = Block().at(-40 * mm, 0 * mm, 0 * mm)
+        self.right = Block().at(40 * mm, 0 * mm, 0 * mm)
+        self.plate = Plate().at(0 * mm, 0 * mm, 10 * mm)
+
+
+def test_a_load_shared_by_several_holders_shares_its_moment():
+    # m8: a load on a part off the path that hangs on two path parts: each takes half its force and half its moment
+    # (the moment was dropped)
+    from aicad.kernel.loads import Force
+
+    g = Graph(build(Bridged(), PETG).built)
+    f = Force("plate", np.array([0.0, 0.0, 15.0]), np.array([0.0, 0.0, -4.0]), np.array([10.0, 0.0, 0.0]), "short",
+              "loads", "")
+    got = carry(g, f, {"left", "right"})
+    assert {c.holder for c in got} == {"left", "right"}
+    assert sum(c.force for c in got) == pytest.approx(f.force) and sum(c.moment for c in got) == pytest.approx(f.moment)
+
+
+def test_a_belts_tension_refusal_names_its_own_width():
+    # m6: the message names the belt's own width beside its general tension, not a 6mm GT2's
+    a = Axis()
+    a.record()
+    with pytest.raises(BeltError) as err:
+        mech.Belt([(a.pulley, "ccw"), (a.idler, "ccw")], ends=(a.carriage.clamp_a, a.carriage.clamp_b), width=9 * mm,
+                  tension=0 * N)
+    assert "a 9mm GT2" in err.value.message and "6mm" not in err.value.message

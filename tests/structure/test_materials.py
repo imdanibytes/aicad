@@ -5,6 +5,7 @@ import pytest
 
 from aicad import Box, Part, build, mm
 from aicad.core.units import Quantity
+from aicad.errors import AicadError
 from aicad.process import MATERIALS, mechanical_of, service_temp_of
 from aicad.profile import Profile, ProfileError, load_profile
 from aicad.structure import data as d
@@ -120,3 +121,97 @@ def test_help_materials_has_the_strength_table():
     assert "  petg  1500MPa  x0.77  47MPa  23.5MPa (x0.5)  65.94MPa  68°C  0.8" in text
     assert "Prusament PETG technical data sheet" in text and "Amza et al." in text
     assert "11.8MPa along the layers, 5.88MPa across" in text
+
+
+# --- E1 Fix B (the Task 1 review): labels that say what each number is
+
+
+def test_the_metals_are_labelled_assumed_not_from_the_research():
+    src = d.METAL["steel"].e.source
+    assert src.note.startswith("assumed:") and "not in the E1 research" in src.note
+
+
+def test_abs_and_asas_hdt_is_a_hook_tests_softening_temperature():
+    asa, abs_ = d.PRINTED["asa"].hdt.source, d.PRINTED["abs"].hdt.source
+    assert asa.note.startswith("assumed:") and "hook" in asa.note and "not an HDT" in asa.note
+    assert abs_.note.startswith("assumed:") and "ASA's" in abs_.note
+    assert "dry" in d.PRINTED["pa_wet"].hdt.source.note  # the wet nylon's HDT is the dry one's
+
+
+def test_the_week_of_clamp_left_is_derived_from_amza():
+    for name, loss in (("pla", "3.3%"), ("petg", "11.5%")):
+        src = d.PRINTED[name].creep.source
+        assert src.note.startswith("derived:") and loss in src.note and "Amza" in src.title
+
+
+def test_the_infill_curves_are_asa_applied_to_every_material():
+    assert d.core_stiffness(0.4).source.note.startswith("assumed:") and "every material" in d.core_stiffness(0.4).source.note
+    assert d.infill_strength(1.0).value == 1.0 and "definition" in d.infill_strength(1.0).source.note
+
+
+def test_a_safety_factor_for_no_kind_of_load_is_refused():
+    from aicad.errors import AicadError
+
+    with pytest.raises(AicadError):
+        d.safety("shrt")
+
+
+def test_a_nut_traps_borrowed_figure_says_assumed():
+    assert d.capacity("nut_trap", "M3", "pla").note.endswith("assumed: PETG's figure")
+    assert "N·m" in d.capacity("insert", "M3", "pla").source.where  # its strip torque is the source's too
+
+
+def test_service_temp_is_inherited_from_an_ancestor():
+    from aicad import Assembly
+
+    class Plain(Part):
+        def build(self):
+            self.body = Box(10 * mm, 10 * mm, 10 * mm)
+
+    class Hot(Assembly):
+        service_temp = 60
+
+        def build(self):
+            self.inner = Plain()
+
+    hot = Hot()
+    hot.record()
+    assert service_temp_of(hot.inner, Profile()).value == 60.0
+
+
+# --- E1 Fix C1: the Task 1 review's remaining minors ------------------------------------------------------------
+
+
+def test_a_service_temp_that_is_no_number_is_named_by_its_type_not_its_repr():
+    # _shown's rule: an arbitrary object's repr carries an address, which made the message differ run to run
+    class Odd(Part):
+        process = "fdm"
+        service_temp = object()
+
+    with pytest.raises(AicadError) as err:
+        service_temp_of(Odd(), Profile())
+    assert "(expected a number, got object)" in err.value.message and " at 0x" not in err.value.message
+
+
+@pytest.mark.parametrize("args, pull, cap", [
+    (("insert", "M4", "petg"), 1170.0 * 963 / 705, 3.75),  # scaled from M3 by PEM's moulded ratio
+    (("insert", "M6", "pla"), 1400.0 * 2130 / 705, None),  # no torque cap past M4
+    (("insert", "M3", "abs"), 705.0 * 0.7, 0.8),  # PEM's moulded mean x0.7 (SPIROL); ABS's cap
+    (("insert", "M4", "asa"), 963.0 * 0.7, 2.0),
+    (("pilot", "M3", "pla"), 1390.0, 0.5),
+    (("pilot", "M3", "petg"), 1160.0, 0.5),
+    (("nut_trap", "M3", "petg"), 1630.0, 1.0),
+    (("nut_trap", "M3", "pla"), 1630.0, 1.0),  # PETG's, assumed
+    (("tapped", "M3", "petg"), None, None),
+    (("insert", "M3", "pa"), None, 1.5),  # no data for nylon: capacity unknown
+])
+def test_capacity_by_kind_size_and_material(args, pull, cap):
+    got = d.capacity(*args)
+    assert (got.pull is None) == (pull is None) and (pull is None or got.pull == pytest.approx(pull))
+    assert (got.cap is None) == (cap is None) and (cap is None or got.cap == pytest.approx(cap))
+    assert d.capacity("nut_trap", "M3", "petg", slot=True).pull == pytest.approx(840.0)
+
+
+def test_preload_is_torque_over_k_d():
+    assert d.preload(1.5, 3.0) == pytest.approx(1500 / (0.3 * 3))  # N·m to N·mm, K 0.3
+    assert d.preload(3.75, 4.0, k=0.2) == pytest.approx(3750 / (0.2 * 4))

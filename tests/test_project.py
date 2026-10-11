@@ -91,8 +91,33 @@ def test_ambiguous_part():
         load_part_class("parts/two.py", root=ERRORS)
     assert exc.value.code == "ambiguous-part"
     assert str(exc.value) == (
-        "parts/two.py: several parts (Alpha, Beta); name one, e.g. parts/two.py:Alpha, or set __main_part__"
+        "parts/two.py: several parts (Alpha, Beta); name one, e.g. parts/two.py:Alpha, or set __main_part__ "
+        "(__main_part__ = None marks a helper module, which aicad test skips)"
     )
+
+
+def test_a_helper_module_marked_none_has_no_main_part(tmp_path):
+    # the E1 after-probe's stuck point 5: shared part classes under parts/ (aicad test built every file)
+    root = tmp_path / "helpers"
+    (root / "parts").mkdir(parents=True)
+    (root / "project.toml").write_text("")
+    (root / "parts" / "shared.py").write_text(textwrap.dedent("""\
+        from aicad import Box, Part, mm
+
+        class Alpha(Part):
+            def build(self):
+                self.body = Box(1 * mm, 1 * mm, 1 * mm)
+
+        class Beta(Alpha):
+            pass
+
+        __main_part__ = None
+    """))
+    with pytest.raises(AicadError) as exc:
+        load_part_class("parts/shared.py", root=root)
+    assert exc.value.code == "no-part"
+    assert "__main_part__ = None: a helper module" in str(exc.value)
+    assert load_part_class("parts/shared.py:Beta", root=root).__name__ == "Beta"  # a named class still builds
 
 
 def test_no_part():

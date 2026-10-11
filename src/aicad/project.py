@@ -316,13 +316,19 @@ def _pick(module, file: str, name: str | None) -> type[Part]:
         return cls
     if "__main_part__" in vars(module):
         cls = module.__main_part__
+        if cls is None:  # a helper module (shared part classes): no main part, so `aicad test` skips it
+            listed = ", ".join(c.__name__ for c in candidates) or "none"
+            raise ProjectError(f"__main_part__ = None: a helper module, no main part to build (parts: {listed}); "
+                               f"name one, e.g. {file}:{candidates[0].__name__ if candidates else 'Name'}",
+                               path=file, code="no-part")
         if not (isinstance(cls, type) and issubclass(cls, Part) and cls not in (Part, Assembly)):
             raise ProjectError(f"__main_part__ must be a Part subclass, got {cls!r}", path=file)
         return cls
     if len(candidates) > 1:
         names = ", ".join(c.__name__ for c in candidates)
         raise ProjectError(
-            f"several parts ({names}); name one, e.g. {file}:{candidates[0].__name__}, or set __main_part__",
+            f"several parts ({names}); name one, e.g. {file}:{candidates[0].__name__}, or set __main_part__ "
+            f"(__main_part__ = None marks a helper module, which aicad test skips)",
             path=file, code="ambiguous-part",
         )
     if not candidates:

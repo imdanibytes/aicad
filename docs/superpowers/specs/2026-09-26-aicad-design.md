@@ -530,7 +530,7 @@ With `hole_dx=45*mm` on the case only, the build stops with `port-mismatch`; wit
 *Errors from loading a project* (`aicad.project`, §5.3–5.4):
 - `bad-target` (error): no such part file or class
 - `ambiguous-part` (error): the file defines several `Part` subclasses and no `__main_part__`
-- `no-part` (error): the file defines no `Part` subclass
+- `no-part` (error): the file defines no `Part` subclass, or sets `__main_part__ = None` (a helper module of shared part classes; `aicad test` skips it, *E1*)
 - `import-error` (error): the part file, or a module it imports, fails to import (a `SyntaxError` or `ImportError`, at the user's line)
 - `bad-override` (error): an override value that is not a quantity or catalog item of the parameter's kind, or an override of one instance of a part pattern (`posts[0].height`; §3.5)
 - `bad-project-path` (error): `read_project_file()` of a path outside the project root, or of a file that cannot be read

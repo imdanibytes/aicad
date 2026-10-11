@@ -41,6 +41,14 @@ def test_the_worked_example_builds_and_holds():
     assert result.ok and all(c.passed for c in result.checks), [c.message for c in result.checks]
     [held] = [c for c in result.checks if c.name.startswith("holds")]
     assert "2 parts, 1 joints" in held.message
+    # the page's quoted result (the final review's m7)
+    assert "the worst member at x0.0567 of its allowable" in held.message
+    assert "moves its loads 1.71mm to 1.71mm" in held.message and "tower L/d 4.3: approximate" in held.message
+    [fits] = [c for c in result.checks if c.name.startswith("screw_fits")]
+    assert "x0.0249 of its capacity, head bearing governs" in fits.message
+    text = structure_text()
+    for words in ("x0.0567 of its allowable", "1.71mm", "L/d 4.3", "x0.0249", "head's bearing governing"):
+        assert words in text, words
 
 
 def test_help_materials_has_the_strength_table():

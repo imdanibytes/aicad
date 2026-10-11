@@ -570,8 +570,8 @@ def fdm_text() -> str:
         "  the screws' row), is the couple across its plies: the moment over the plies' spacing (about half the",
         "  thickness: a 10mm plate's lap turns 12N·m into about 2.4kN across three M3), in the plane of the plies,",
         "  on the screws; in the rigid bound the lap grips its plies and the moment pries the screws instead. Each",
-        "  ply is half the plate: a quarter of its bending strength, an eighth of its stiffness, so a lap's plies",
-        "  usually fail before its screws (holds names them as members). No seam test data exists: its capacity is",
-        "  the screws' and the bearing's only (labelled so). A seam is where a split base's load path breaks: split",
-        "  it away from the belt loop's highest moment, or bridge it with ribs.",
+        "  ply is half the plate: a quarter of its bending strength, an eighth of its stiffness: a lap's plies or",
+        "  its screws give first (holds names both: the plies as members, the screws as the seam's joint). No seam",
+        "  test data exists: its capacity is the screws' and the bearing's only (labelled so). A seam is where a",
+        "  split base's load path breaks: split it away from the belt loop's highest moment, or bridge it with ribs.",
     ])

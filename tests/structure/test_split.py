@@ -382,8 +382,9 @@ def test_help_fdm():
 
     text = fdm.fdm_text()
     assert "fdm.split" in text and "across its layers" in text and "the couple across" in text
-    # Fix C2: both axes in one call; the plies fail before the screws; the rigid bound pries
-    assert "cut both axes in one call" in text and "usually fail before its screws" in text
+    # Fix C2: both axes in one call; the rigid bound pries. The final review's m6: the plies or the screws give first
+    # (the probe's plies x1.03-1.55, its screws x3.21)
+    assert "cut both axes in one call" in text and "a lap's plies or" in text and "holds names both" in text
     assert "in the rigid bound the lap grips its plies and the moment pries the screws" in text
     assert main(["help", "fdm"]) == 0
 

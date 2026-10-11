@@ -67,7 +67,9 @@ help lints` (`aicad.lints`, M2d), `aicad://reference/gears` that of
 (`aicad.kits.fdm.fdm_text`, E1) and `aicad://reference/structure` that of `aicad help structure`
 (`aicad.structure.structure_text`, E1); `aicad://reference/addressing`,
 `/api` and `/materials` are those of `aicad help addressing`, `api` and `materials`
-(`aicad.help_pages`, D1); all are `text/plain`. The skills (M2d,
+(`aicad.help_pages`, D1), `aicad://reference/project` that of `aicad help project` and `aicad://reference` the
+index of `aicad help` alone (`aicad.help_pages.project_text`, `help_index_text`); all are `text/plain`, one per
+`aicad.help_pages.TOPICS` entry (tests/test_help_discovery.py checks it). The skills (M2d,
 `aicad.skills`, pure): `aicad://skills` is the index (`aicad skill`,
 `text/plain`), and the templates `aicad://skills/{name}` a skill's
 `SKILL.md` (`aicad skill NAME`, `text/markdown`),
@@ -123,7 +125,7 @@ from aicad.layout_help import layout_text
 from aicad.lints import lints_text
 from aicad.reference import features_text, frames_text
 from aicad.thread import threads_text
-from aicad.help_pages import addressing_text, api_text, materials_text
+from aicad.help_pages import addressing_text, api_text, help_index_text, materials_text, project_text
 from aicad.kits.fdm import fdm_text
 from aicad.structure import structure_text
 from aicad.compare import sheet_text as compare_sheet_text
@@ -170,6 +172,8 @@ For a frame that must hold its loads (a belt loop's towers and base, a bracket, 
 holds(), Load, Support, the bounds, allowables and joints; type no force the model already has.
 Bought-in parts (motors, couplers, lead screws, rods, linear and ball bearings, rails) are modelled in aicad.parts with
 sourced sizes: aicad catalog lm8uu. How faces, patterns and points are named: aicad://reference/addressing.
+project.toml's keys (the printer, fits, materials), each with its default: aicad://reference/project; every
+reference page, a line each: aicad://reference.
 Start with the designing-an-object skill (aicad://skills/designing-an-object); a build's reply lists the skills that
 apply and their Check items: answer each. aicad://reference/frames explains u, v and n; aicad://reference/lints the
 lints."""
@@ -741,6 +745,8 @@ MATERIALS_URI = "aicad://reference/materials"  # aicad help materials (D1)
 BELTS_URI = "aicad://reference/belts"  # aicad help belts (G2b)
 FDM_URI = "aicad://reference/fdm"  # aicad help fdm (E1)
 STRUCTURE_URI = "aicad://reference/structure"  # aicad help structure (E1)
+PROJECT_URI = "aicad://reference/project"  # aicad help project
+REFERENCE_URI = "aicad://reference"  # aicad help alone: the topics' index
 GUIDES_URI = "aicad://guides"  # `aicad guide`: the index (deprecated)
 GUIDE_TEMPLATE = "aicad://guides/{name}"  # `aicad guide NAME` (deprecated)
 SKILLS_URI = "aicad://skills"  # `aicad skill`: the index
@@ -891,6 +897,11 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
                     description="frame strength: holds(), loads and supports, the frame model's bounds and validity, "
                                 "printed allowables, joints and seams (the text of aicad help structure)"
                     )(structure_text)
+    server.resource(PROJECT_URI, name="project", mime_type="text/plain",
+                    description="every key project.toml takes: its default and the lint or check that reads it (the "
+                                "text of aicad help project)")(project_text)
+    server.resource(REFERENCE_URI, name="reference", mime_type="text/plain",
+                    description="the reference pages, a line each (the text of aicad help)")(help_index_text)
     server.resource(SKILLS_URI, name="skills", mime_type="text/plain",
                     description="the skills: each one's name, what it matches and when to use it (the text of "
                                 "aicad skill)")(_skills_index)

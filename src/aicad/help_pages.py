@@ -75,7 +75,7 @@ _AREAS = {
     "aicad.kernel.evaluate": "building", "aicad.diagnostics": "building",
     "aicad.structure": "structure (aicad.structure: loads, supports, holds)",
 }
-_SUBPACKAGES = ("aicad.parts", "aicad.hole", "aicad.thread", "aicad.kits.mech", "aicad.cards")
+_SUBPACKAGES = ("aicad.parts", "aicad.hole", "aicad.thread", "aicad.kits.mech", "aicad.kits.fdm", "aicad.cards")
 
 
 def api_text() -> str:

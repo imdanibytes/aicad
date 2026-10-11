@@ -176,6 +176,9 @@ def _run_part(node: Built, profile: Profile, on_error: OnError) -> list[CheckRes
     from aicad.hole.checks import auto_checks  # M6a: a spec-made Holes brings its own checks
 
     declared += auto_checks(part)
+    from aicad.kits.fdm import seam_checks  # E1: an fdm.split's seams bring their screw_fits
+
+    declared += seam_checks(part)
     narrow = [d for d in declared if isinstance(d, MinWall) and d.on is not None]
     mates = {d: None for d in declared if isinstance(d, ThreadsMate)}  # each measured once, a failing pair's hint
     results = [_run_declared(node, decl, profile, on_error, narrow, mates, declared) for decl in declared]

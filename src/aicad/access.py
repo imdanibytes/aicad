@@ -211,8 +211,9 @@ def reach(holes, tool=None, room=None, *, at=None, name: str | None = None):
     faces) and each fix found that clears it: a grip (room=) held straight, the key's short arm or a longer key; a
     ball-end key, tilted, at a grip; an access hole through the part. At a position, a part in the way that stayed
     put beside a part that moved is named: list it in the Slide's carried= if it rides on it. `holes` also a
-    `hole.pilot`, `hole.insert` or `hole.tapped` Holes, its screw's head taken at the mouth (conservative), or a
-    `hole.nut_trap`, the screw driven from its bore's far end (G2b); `at` a list of positions is them together,
+    `hole.pilot`, `hole.insert` or `hole.tapped` Holes, its screw's head seated on the outer face of the part it
+    clamps (another child whose own clearance hole the axis runs through; a stack of up to four; at the mouth when
+    none), or a `hole.nut_trap`, the screw driven from its bore's far end (G2b); `at` a list of positions is them together,
     `[x.to(105*mm), y.to(0*mm)]`, and a belt whose clamps or wraps they move is re-solved there."""
     from aicad.checks import Moved, Reach, combine
     from aicad.core.features import Holes
@@ -233,6 +234,10 @@ def reach(holes, tool=None, room=None, *, at=None, name: str | None = None):
             raise _bad(f"reach takes a Holes a screw is driven through or into (hole.clearance, hole.pilot, "
                        f"hole.insert, hole.tapped, hole.nut_trap) of a direct child, or a frame port whose hardware is "
                        f"a screw (a coupler's set_a, a pulley's grub_a), got {value_text(t)}{held}", source)
+    for t in targets:
+        if isinstance(t, Holes) and t.spec.purpose == "nut_trap" and t.depth is not None:
+            raise _bad(f"reach {t.path}: a blind nut trap's screw has no far end to be driven from: reach the "
+                       f"clearance hole it passes through", source)
     if tool is not None and not isinstance(tool, TOOLS):
         raise _bad(f"reach tool= is hex_key(), ball_key(), screwdriver() or thumb_screw(knob_d), or None for each "
                    f"screw's own, got {value_text(tool)}", source)

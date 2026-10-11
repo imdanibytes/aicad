@@ -1526,15 +1526,17 @@ class _Bands:
             try:
                 solved = entry[1] if entry is not None else solve_belt(self.node, belt, moves)
             except BeltError as err:
+                where = "the stroke" if self.hold else "the position"
+                fix = STROKE_BELT_FIX if self.hold else "choose a position (reach at=) where the belt can run"
                 if moved:
                     names = ", ".join(moved)
-                    raise _BandBroken(self._label(key), f"at {self._label(key)}, the belt cannot be routed: the "
-                                      f"stroke moves {names}, a wrap of {belt.path}, where {err.message}; shorten "
-                                      f"the stroke (Slide range=, turns over=) so {names} stays where the belt can "
-                                      f"run round it", err.code) from None
-                raise _BandBroken(self._label(key), f"at {self._label(key)}, {err.message}: the stroke takes the "
+                    raise _BandBroken(self._label(key), f"at {self._label(key)}, the belt cannot be routed: {where} "
+                                      f"moves {names}, a wrap of {belt.path}, where {err.message}; "
+                                      f"{'shorten the stroke (Slide range=, turns over=)' if self.hold else 'choose a position (reach at=)'} so "
+                                      f"{names} stays where the belt can run round it", err.code) from None
+                raise _BandBroken(self._label(key), f"at {self._label(key)}, {err.message}: {where} takes the "
                                   f"belt where it cannot run (a clamp runs into or past its pulley); "
-                                  f"{STROKE_BELT_FIX}", err.code) from None
+                                  f"{fix}", err.code) from None
             if sig is not None and entry is None:
                 self._shapes[(name, sig[0])] = [sig[1], solved, None]
             if self.hold and not belt.closed and not moved:
@@ -1996,17 +1998,22 @@ def rides_hint(still: Built, movers, label: str) -> str:
             f"carried=")
 
 
-def _sweep_rides_hint(node: Built, decl: RigidSweep, bad) -> str:
-    """A stroke's failure between a moving part and a still one: `rides_hint` for the still one."""
+def _still_and_mover(node: Built, decl: RigidSweep, bad):
+    """`(still, mover)` of a stroke's failing pair when one moves in the stroke and the other does not, else None."""
     if decl.between is None:
-        return ""
+        return None
     moving = {getattr(unit, "name", None) for _, motions in decl.steps for unit, _ in motions}
     units = {c.part.path: c for c in node.children.values()}
     a, b = units.get(bad.a), units.get(bad.b)
     if a is None or b is None or (a.part.name in moving) == (b.part.name in moving):
-        return ""
-    still, mover = (b, a) if a.part.name in moving else (a, b)
-    return rides_hint(still, [mover], bad.label)
+        return None
+    return (b, a) if a.part.name in moving else (a, b)
+
+
+def _sweep_rides_hint(node: Built, decl: RigidSweep, bad) -> str:
+    """A stroke's failure between a moving part and a still one: `rides_hint` for the still one."""
+    pair = _still_and_mover(node, decl, bad)
+    return "" if pair is None else rides_hint(pair[0], [pair[1]], bad.label)
 
 
 def _still_motion(motion) -> bool:
@@ -2024,18 +2031,11 @@ def _as_built_hint(node: Built, decl: RigidSweep, bad) -> str:
     """G2b (the plotter probe's stuck point 7): a stroke that fails where its parts are built, between a moving part
     and a still one, says that parts touching by design go in `rides=`. A step that moves anything (a part that
     touches only there is an obstacle) says nothing."""
-    if decl.between is None:
-        return ""
+    pair = _still_and_mover(node, decl, bad)
     step = next((motions for label, motions in decl.steps if label == bad.label), None)
-    if step is None or not all(_still_motion(m) for _, m in step):
+    if pair is None or step is None or not all(_still_motion(m) for _, m in step):
         return ""
-    moving = {getattr(unit, "name", None) for _, motions in decl.steps for unit, _ in motions}
-    units = {c.part.path: c for c in node.children.values()}
-    a, b = units.get(bad.a), units.get(bad.b)
-    if a is None or b is None or (a.part.name in moving) == (b.part.name in moving):
-        return ""
-    still = b if a.part.name in moving else a
-    return f"; they touch as built: if they touch by design, list {still.part.name} in rides="
+    return f"; they touch as built: if they touch by design, list {pair[0].part.name} in rides="
 
 
 def _rigid_sweep(node: Built, decl: RigidSweep, shared: dict | None = None) -> CheckResult:

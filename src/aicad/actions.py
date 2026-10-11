@@ -288,9 +288,11 @@ def _tree_index(tree: dict) -> dict:
             out[f"{node['path']}.{call['name']}"] = ("kit", call)
         for child in node["children"]:
             if "pattern" in child:  # a part pattern, as a whole: its class, count and instances
-                kind, pattern = out.setdefault(child["pattern"], ("pattern", {
-                    "path": child["pattern"], "class": child["class"], "count": 0, "instances": [],
-                    "source": (child.get("placement") or {}).get("source")}))
+                kind, pattern = out.get(child["pattern"], (None, None))
+                if kind != "pattern":  # a port exporting the pattern under its own name (A1) has its path: it is it
+                    kind, pattern = out[child["pattern"]] = ("pattern", {
+                        "path": child["pattern"], "class": child["class"], "count": 0, "instances": [],
+                        "source": (child.get("placement") or {}).get("source")})
                 pattern["count"] += 1
                 pattern["instances"].append(child["path"])
             walk(child)

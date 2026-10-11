@@ -353,3 +353,16 @@ def test_only_the_unused_face_port_is_an_unused_port():
     result = build(Spare(), Profile(process="fdm", material="petg"))
     unused = sorted(d.path for d in result.diagnostics if d.code == "unused-port")
     assert unused == ["spare.block.top", "spare.gantry.head.frame.top", "spare.gantry.head.pen.top"], unused
+
+
+def test_a_pattern_exported_under_its_own_name_inspects_as_the_pattern():
+    """A1 after-probe 3: `self.port("rods", self.rods)` gives the port the pattern's own path, and `aicad inspect` of
+    any path crashed (`KeyError: 'count'`): the index took the port first and then counted instances on it."""
+    from aicad.actions import _tree_index
+    from aicad.tree import part_tree
+
+    bank = Bank()
+    build(bank)
+    tree = part_tree(bank)
+    kind, node = _tree_index(tree)[f"{tree['path']}.posts"]
+    assert kind == "pattern" and node["count"] == 2, (kind, node)

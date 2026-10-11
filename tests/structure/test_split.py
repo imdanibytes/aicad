@@ -1,9 +1,14 @@
 """fdm.split (E1 Task 9, spec §5, §9.2): a plate larger than the bed cut into pieces that each fit it, joined by a
 half-lap (pins, dovetail keys) whose screws the kit sizes and checks; holds() takes the seam as a joint and names its
 couple; refusals name the fix; aicad help fdm."""
+import re
+
 import pytest
 
-from aicad import M3, M3_FLAT, M4, M4_FLAT, Assembly, Box, Datum, Extrude, N, Part, Sketch, build, mm, no_interference, xyz
+from aicad import (M3, M3_FLAT, M3_HEATSET, M4, M4_FLAT, Assembly, Box, Datum, Extrude, Holes, N, Part, Sketch, build,
+                   hole, mm, no_interference, xyz)
+from aicad.core.graph import ModelError
+from aicad.errors import UnknownRoleError
 from aicad.kits import fdm
 from aicad.profile import Profile
 from aicad.structure import Load, Support, holds
@@ -430,3 +435,75 @@ def test_the_cache_keys_a_piece_by_its_seams():
         pieces.append(machine.children["base_1"])
     keys = [part_key(p, PETG) for p in pieces]
     assert None not in keys and keys[0] != keys[1]
+
+
+class Inserts(Part):
+    """A 360 x 400 x 10mm PETG plate, M3 heat-set inserts from its top each side of x=0 (`inserts`: two at -100mm,
+    one at 100mm) and two at 120mm (`right`)."""
+
+    process = "fdm"
+    material = "petg"
+
+    def build(self):
+        self.plate = Box(360 * mm, 400 * mm, 10 * mm)
+        self.top = Datum.frame(at=(0 * mm, 0 * mm, 10 * mm), normal="+z")
+        self.inserts = Holes(hole.insert(M3_HEATSET), at=[xyz(x=-100 * mm, y=-50 * mm), xyz(x=100 * mm, y=0 * mm),
+                                                          xyz(x=-100 * mm, y=50 * mm)]).through(self.top)
+        self.right = Holes(hole.insert(M3_HEATSET), at=[xyz(x=120 * mm, y=y) for y in (-80 * mm, 80 * mm)]).through(
+            self.top)
+        self.allow("potential-overhang", on=self.right, reason="the odd piece prints upside down")
+
+
+def test_each_piece_keeps_the_holes_on_it():
+    """A piece keeps the template's holes that meet it (its slab and its lap), each check reading material: those
+    on another piece are gone, a Holes with none on it with them, and naming one there says which piece holds it."""
+    class Machine(Assembly):
+        def build(self):
+            self.base = fdm.split(Inserts(), at=[xyz(x=0 * mm)])
+
+    machine = Machine()
+    result = build(machine, PETG)
+    assert result.ok, [c.message for c in result.checks if not c.passed] + [d.message for d in result.diagnostics]
+    left, right = machine.base[0], machine.base[1]
+    assert [(p.x, p.y) for p in left.inserts.at] == [(-100, -50), (-100, 50)]
+    assert [(p.x, p.y) for p in right.inserts.at] == [(100, 0)] and len(right.right.at) == 2
+    assert not hasattr(left, "right")
+    with pytest.raises(UnknownRoleError, match=r"right's holes lie on base_1: self\.base\[1\]\.right"):
+        left.right
+
+
+def test_holding_names_the_piece_a_holes_lies_on():
+    """`self.base.holding(name)`: the one piece holding the template's Holes `name`; refused, naming each piece's,
+    when its holes lie on several, and naming the template's Holes when it has none of that name."""
+    class Machine(Assembly):
+        def build(self):
+            self.base = fdm.split(Inserts(), at=[xyz(x=0 * mm)])
+
+    machine = Machine()
+    machine.record()
+    assert machine.base.holding("right") is machine.base[1]
+    for name, words in (("inserts", "the holes of inserts lie on base_0 and base_1: name each piece's, "
+                                    "self.base[0].inserts, self.base[1].inserts"),
+                        ("left", "Inserts has no Holes 'left' (its Holes: inserts, right)")):
+        with pytest.raises(ModelError, match=re.escape(words)):
+            machine.base.holding(name)
+
+
+class Offsets(BasePlate):
+    """BasePlate with a hole given as (u, v) on its top: fdm.split cannot tell which piece it lies on."""
+
+    def build(self):
+        super().build()
+        self.top = Datum.frame(at=(0 * mm, 0 * mm, 10 * mm), normal="+z")
+        self.bolt = Holes(hole.clearance(M3), at=[(50 * mm, 0 * mm)]).through(self.top)
+
+
+def test_a_hole_given_as_u_v_is_refused():
+    class Bad(Assembly):
+        def build(self):
+            self.base = fdm.split(Offsets(), at=[xyz(x=0 * mm)])
+
+    result = build(Bad(), PETG)
+    assert not result.ok and any(d.code == "bad-feature-args" and "Offsets.bolt" in d.message
+                                 and "xyz(x=..., y=...)" in d.message for d in result.diagnostics), \
+        [d.message for d in result.diagnostics]

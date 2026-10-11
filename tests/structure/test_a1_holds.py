@@ -301,6 +301,49 @@ def test_a_load_on_a_sub_assemblys_own_port_lands_on_its_unit_there(example, fla
     assert c.status == "pass" and c.measured.value == pytest.approx(flat.measured.value, rel=1e-9), c.message
 
 
+def test_a_forwarded_port_lands_on_its_own_part_not_a_neighbour_touching_it(example, flat):
+    """A1 final fixes (carry-over 12): a load (and a support) on a port forwarded up from the tower lands on the
+    tower, the part the port is declared on, though a cap touching the tower's face at the port, listed first, is as
+    near to it."""
+    from aicad import Box, Part
+
+    class Cap(Part):
+        process = "fdm"
+        material = "petg"
+
+        def build(self):
+            self.block = Box(10 * mm, 20 * mm, 12 * mm).at(15 * mm, 0 * mm, 74 * mm)  # x 10 to 20: on the column's +x
+
+    class Capped(Assembly):
+        def build(self):
+            self.cap = Cap().at(40 * mm, 0 * mm, 10 * mm)
+            self.tower = example.Tower().at(40 * mm, 0 * mm, 10 * mm)
+            self.port("tower", self.tower)
+            self.port("top", self.tower.top)
+
+    class Site(Assembly):
+        def build(self):
+            self.base = example.Base()
+            self.mast = Capped()
+
+        def checks(self):
+            yield holds(self.mast.tower, self.base, loads=_push(self.mast.top),
+                        supports=Support(self.base.end, "fixed"), deflection=3 * mm, name="load")
+            yield holds(self.base, loads=_push(self.base.end), supports=Support(self.mast.top, "fixed"),
+                        name="support")
+
+    from aicad.kernel.loads import user_force
+    from aicad.kernel.units import view
+
+    result = build(Site(), PETG)
+    checks = {c.name: c for c in result.checks}
+    c = checks["load"]
+    assert c.status == "pass" and c.measured.value == pytest.approx(flat.measured.value, rel=1e-9), c.message
+    assert "its part mast.cap is not on the path" not in checks["support"].message, checks["support"].message
+    site = result.built.part
+    assert user_force(view(result.built), _push(site.mast.top), "push").part == "mast.tower"
+
+
 def test_a_turned_sub_assembly_reads_as_the_flat_stand(example, flat):
     from aicad import deg
 

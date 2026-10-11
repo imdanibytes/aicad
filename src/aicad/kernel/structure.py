@@ -187,7 +187,7 @@ def _supports(node, decl, g, path: list) -> list:
     for s in decl.supports:
         if isinstance(s.target, Port):
             origin = port_frame(node.whole or node, s.target).origin
-            holder = holder_at(node, s.target.owner, origin)  # A1: a sub-assembly's port, on its unit there
+            holder = holder_at(node, s.target, origin)  # A1: a sub-assembly's port, on its unit there
             if holder not in on:
                 raise LoadError(f"Support({s.target}): its part {holder} is not on the path: support a part on it, or "
                                 f"put {holder} on the path", source=s.source)

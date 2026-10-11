@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from aicad.core.part import port_origin
 from aicad.core.units import Quantity, record_text
 from aicad.kernel.evaluate import Built, placed_direction, port_frame
 from aicad.kernel.units import frame_of, unit_of
@@ -69,10 +70,11 @@ def units_of(node: Built, part) -> list[str]:
     return out
 
 
-def holder_at(node: Built, part, point) -> str | None:
-    """The child standing for `part` that holds `point` (a port's origin): `part`'s own, or of a sub-assembly's units
-    (A1) the nearest to it."""
-    keys = units_of(node, part)
+def holder_at(node: Built, port, point) -> str | None:
+    """The child standing for `port`'s part that holds `point` (its origin): the part the port is declared on (A1
+    final fixes: a forwarded port's own, `port_origin`), else its owner's; of a sub-assembly's units (A1) the nearest
+    to it only when that part is itself a sub-assembly (a neighbour touching the port never wins a tie)."""
+    keys = units_of(node, port_origin(port).owner) or units_of(node, port.owner)
     if len(keys) <= 1:
         return keys[0] if keys else None
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
@@ -165,7 +167,7 @@ def user_force(node: Built, load, case: str) -> Force:
     from aicad.structure.holds import LoadError
 
     frame = port_frame(node.whole or node, load.port)  # A1: the tree as evaluated (a sub-assembly's own port)
-    holder = holder_at(node, load.port.owner, frame.origin)  # A1: a sub-assembly's port, on its unit there
+    holder = holder_at(node, load.port, frame.origin)  # A1: a sub-assembly's port, on its unit there
     if holder is None:
         raise LoadError(f"Load({load.port}): its part is not in this assembly: a load on no port; load a port of a "
                         f"part this assembly holds", source=load.source)

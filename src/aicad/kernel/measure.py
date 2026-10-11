@@ -178,7 +178,7 @@ def _run_part(node: Built, profile: Profile, on_error: OnError) -> list[CheckRes
     declared += auto_checks(part)
     narrow = [d for d in declared if isinstance(d, MinWall) and d.on is not None]
     mates = {d: None for d in declared if isinstance(d, ThreadsMate)}  # each measured once, a failing pair's hint
-    results = [_run_declared(node, decl, profile, on_error, narrow, mates) for decl in declared]
+    results = [_run_declared(node, decl, profile, on_error, narrow, mates, declared) for decl in declared]
     if error is not None:
         message, source, code = error
         results.append(CheckResult("checks", part.path, FAIL, message, source=source or part._source, code=code))
@@ -186,10 +186,10 @@ def _run_part(node: Built, profile: Profile, on_error: OnError) -> list[CheckRes
 
 
 def _run_declared(node: Built, decl: Declaration, profile: Profile, on_error: OnError,
-                  narrow: list | None = None, mates: dict | None = None) -> CheckResult:
+                  narrow: list | None = None, mates: dict | None = None, declared: list | None = None) -> CheckResult:
     try:
         with span(f"check.{type(decl).__name__}"):
-            return _run_one(node, decl, profile, narrow or [], mates)
+            return _run_one(node, decl, profile, narrow or [], mates, declared or [])
     except (Exception, SystemExit) as err:
         message, source, code = _handled(on_error, err, node.part.path)
         return CheckResult(decl.label, node.part.path, FAIL, message, source=source or decl.source, code=code)
@@ -228,7 +228,7 @@ def _phase_hint(node: Built, decl: NoInterference, result: CheckResult, mates: d
 
 
 def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | None = None,
-             mates: dict | None = None) -> CheckResult:
+             mates: dict | None = None, declared: list | None = None) -> CheckResult:
     if isinstance(decl, Check):
         return _check(node, decl)
     if isinstance(decl, (NoInterference, Fits, PartDistance, StackCheck)):
@@ -286,6 +286,12 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             reader = _MASS.get() or MassReader(node, profile)
             fn = {"Drives": measure_drives, "Sag": measure_sag, "Lifts": measure_lifts}[type(decl).__name__]
             return fn(node, decl, reader)
+        if type(decl).__name__ == "Holds":  # E1: a load path as a frame
+            from aicad.checks import _MASS
+            from aicad.kernel.mass import MassReader
+            from aicad.kernel.structure import measure_holds
+
+            return measure_holds(node, decl, profile, declared or [], _MASS.get() or MassReader(node, profile))
         if isinstance(decl, BeltRule):  # G2b
             from aicad.kernel.belt_checks import measure_belt_rule
 

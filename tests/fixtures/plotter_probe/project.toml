@@ -1,0 +1,6 @@
+[project]
+process = "fdm"
+material = "petg"
+
+[materials.paper]       # 80 g/m2 office paper: 0.08 g/cm2 over 0.1mm (typical)
+density = "0.8g/cm3"

@@ -73,6 +73,7 @@ _AREAS = {
     "aicad.thread.mate": "checks (aicad.checks, aicad.access)", "aicad.catalog": "hardware (aicad.catalog)",
     "aicad.core.units": "units", "aicad._build": "building", "aicad.project": "building",
     "aicad.kernel.evaluate": "building", "aicad.diagnostics": "building",
+    "aicad.structure": "structure (aicad.structure: loads, supports, holds)",
 }
 _SUBPACKAGES = ("aicad.parts", "aicad.hole", "aicad.thread", "aicad.kits.mech", "aicad.cards")
 

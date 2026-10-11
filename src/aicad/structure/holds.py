@@ -11,6 +11,7 @@ through what joins them (screws, contacts, a press-fit rod, a joint()). Supports
 path and the parts off it that stand on feet. Errors are `bad-load`, at the line.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+import math
 from dataclasses import dataclass
 
 from aicad.checks import Declaration, check_part, short_name
@@ -57,6 +58,13 @@ class Load:
                 raise _bad(f"Load moment is three torques (x, y, z: (0*N*m, 0*N*m, 0.1*N*m)), got "
                            f"{value_text(moment)}", source)
             moment = tuple(require(t, "torque", "Load moment", source) for t in moment)
+        values = [q.value for q in (force if isinstance(force, tuple) else (force,)) + (moment or ())]
+        if not all(math.isfinite(v) for v in values):
+            raise _bad(f"Load takes finite forces and torques, got {value_text(force)}"
+                       f"{'' if moment is None else ' and ' + value_text(moment)}", source)
+        if not any(abs(v) > 0 for v in values):
+            raise _bad(f"Load carries nothing: its force {value_text(force)} and no moment; give the force it "
+                       f"puts on the port (2*N), or leave the Load out", source)
         if kind not in KINDS:
             raise _bad(f"Load kind is 'sustained' (it stays: weight, tension) or 'short' (a push, an impact), got "
                        f"{value_text(kind)}", source)

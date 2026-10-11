@@ -546,7 +546,10 @@ def measure_holds(node, decl, profile, declared=(), reader=None):
         return _result(node, decl, FAIL, f"the path is not connected: {', '.join(lonely)} joins none of "
                        f"{', '.join(p for p in path if p not in lonely)} (no screw, contact, press fit or joint() "
                        f"between them): list the parts between, or join them", code="bad-load")
-    cases = _cases(node, decl, declared, g, path, reader, profile)
+    try:
+        cases = _cases(node, decl, declared, g, path, reader, profile)
+    except LoadError as err:
+        return _result(node, decl, FAIL, err.message, code="bad-load")
     if not cases:
         return _result(node, decl, PASS, "no load reaches the path: nothing to hold")
     try:
@@ -797,7 +800,8 @@ def _seam(jr) -> str:
     """A lap's seam in words: the couple across its plies, the moment the seam carries (all its ties between the two
     parts, about the plies' bending axis), the plies' mid-planes apart, the share a screw."""
     j = jr.joint
-    return (f"the couple across this seam {_n(jr.couple)}, the seam carrying {record_text(Quantity(jr.carried / 1000, 'torque'))} "
+    moment = record_text(Quantity(jr.carried / 1000, "torque"))
+    return (f"the couple across this seam {_n(jr.couple)}, the seam carrying {moment} "
             f"(its plies' mid-planes {_mm(j.lever)} apart), {_n(jr.couple / len(j.screws))} a screw")
 
 

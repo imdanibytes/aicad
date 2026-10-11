@@ -251,7 +251,8 @@ def build_model(node, graph, path: list, profile, links: dict, carried: list, he
             j = _joint(a, b, ss, contact)
             ma, mb = members[j.a], members[j.b]  # the heads' part first, whichever order the link names them
             j.nodes = (ma.attach(frame, j.point), mb.attach(frame, j.point))
-            j.lap = abs(float(ma.axis @ np.asarray(j.frame[0]))) < 0.5 and abs(float(mb.axis @ np.asarray(j.frame[0]))) < 0.5
+            n = np.asarray(j.frame[0])
+            j.lap = abs(float(ma.axis @ n)) < 0.5 and abs(float(mb.axis @ n)) < 0.5
             if j.lap:
                 ca, cb = frame.nodes[ma.nearest(frame, j.point)], frame.nodes[mb.nearest(frame, j.point)]
                 j.lever = abs(float(np.subtract(cb, ca) @ np.asarray(j.frame[0])))

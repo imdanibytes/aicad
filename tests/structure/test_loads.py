@@ -4,7 +4,7 @@ joins the parts; the feet under the path hold it; a belt's own pulls balance."""
 import numpy as np
 import pytest
 
-from aicad import Assembly, Box, Datum, N, Part, build, mm
+from aicad import Assembly, Box, Datum, N, Part, build, deg, mm
 from aicad.core.units import UnitError
 from aicad.kernel.connections import Graph
 from aicad.kernel.loads import (balanced, belt_forces, carry, default_supports, stands, user_force, weight_forces)
@@ -120,3 +120,89 @@ def test_the_feet_under_the_path_hold_it(stack):
     assert stands(g, "plate", {"block"})
     on_plate = user_force(stack, Load(stack.part.plate.top, 3 * N), "loads")
     assert carry(g, on_plate, {"block"}) == []
+
+
+# --- E1 Fix B (the Task 5 review): the generated loads' directions and kinds, the drive's peak, moment=, a port's
+# load= on a turned child, a closed belt, a bad Load
+
+
+@pytest.fixture(scope="module")
+def axis():
+    return build(Axis()).built
+
+
+def test_a_belts_pulls_point_along_its_spans(axis):
+    # the pulley at x 0, the idler at x 300, the carriage's clamps between: each pull toward the next wrap or clamp
+    forces = belt_forces(axis, axis.part.belt, 44.5, "belt")
+    assert all(f.kind == "sustained" for f in forces)
+    [pulley] = [f for f in forces if f.part == "pulley"]
+    [idler] = [f for f in forces if f.part == "idler"]
+    assert pulley.force == pytest.approx((89.0, 0.0, 0.0), abs=0.1)  # toward the idler
+    assert idler.force == pytest.approx((-89.0, 0.0, 0.0), abs=0.1)  # toward the pulley
+    a, b = sorted((f for f in forces if f.part == "carriage"), key=lambda f: f.point[0])
+    assert a.force == pytest.approx((-44.5, 0.0, 0.0), abs=0.1)  # clamp_a's span runs back to the pulley
+    assert b.force == pytest.approx((44.5, 0.0, 0.0), abs=0.1)  # clamp_b's on to the idler
+
+
+def test_a_closed_loops_pulls_balance_toward_each_other():
+    from tests.mech.test_belt import Loop
+
+    built = build(Loop()).built
+    forces = belt_forces(built, built.part.belt, 20.0, "loop")
+    by = {f.part: f.force for f in forces}
+    assert set(by) == {"a", "b"} and balanced(forces)
+    assert by["a"] == pytest.approx((40.0, 0.0, 0.0), abs=0.1) and by["b"] == pytest.approx((-40.0, 0.0, 0.0), abs=0.1)
+
+
+def test_a_drives_peak_is_m_a_plus_friction_along_its_slide_short():
+    from aicad.kernel.loads import drive_forces
+    from tests.mech.test_sizing import Axis as Driven
+
+    built = build(Driven()).built
+    decl = next(x for x in built.part.checks() if type(x).__name__ == "Drives")
+    [f] = drive_forces(built, decl, MassReader(built, Profile()), "drive")
+    m = 1.201  # kg: the gantry and what rides it (the sizing tests' figure)
+    assert f.part == "gantry" and f.kind == "short"
+    assert f.force == pytest.approx((m * 2.0 + 1.2, 0.0, 0.0), abs=0.01)  # 3.602N along +x
+
+
+class Turned(Assembly):
+    """The block turned 90° about z, its top port pushed along its own +x (port load=)."""
+
+    def build(self):
+        self.block = type("Pushed", (Block,), {"build": _pushed})().at(0 * mm, 0 * mm, 0 * mm, 90 * deg)
+
+
+def _pushed(self):
+    Block.build(self)
+    self.port("side", self.top_frame, load="+x")
+
+
+def test_a_ports_load_direction_is_its_parts_turned_with_it_and_a_moment_is_in_n_mm():
+    built = build(Turned(), PETG).built
+    f = user_force(built, Load(built.part.block.side, 2 * N, moment=(0 * N * mm, 0 * N * mm, 0 * N * mm)), "loads")
+    assert f.force == pytest.approx((0.0, 2.0, 0.0), abs=1e-9)  # its +x, turned 90° about z: world +y
+    from aicad import m
+
+    g = user_force(built, Load(built.part.block.top, 1 * N, moment=(0 * N * m, 1 * N * m, 0 * N * m)), "loads")
+    assert g.moment == pytest.approx((0.0, 1000.0, 0.0))  # N·m to N·mm
+
+
+class Nested(Assembly):
+    """Turned inside a turned sub-assembly: its +x is the world's -x."""
+
+    def build(self):
+        self.inner = type("Inner", (Turned,), {})().at(0 * mm, 0 * mm, 0 * mm, 90 * deg)
+
+
+def test_a_nested_ports_load_turns_with_every_placement_above_it():
+    built = build(Nested(), PETG).built
+    f = user_force(built, Load(built.part.inner.block.side, 2 * N), "loads")
+    assert f.part == "inner" and f.force == pytest.approx((-2.0, 0.0, 0.0), abs=1e-9)
+
+
+def test_a_load_of_nothing_or_not_a_number_is_refused(stack):
+    for force in (0 * N, float("nan") * N, (0 * N, 0 * N, 0 * N)):
+        with pytest.raises(LoadError) as err:
+            Load(stack.part.block.top, force)
+        assert err.value.code == "bad-load" and "test_loads.py:" in err.value.source

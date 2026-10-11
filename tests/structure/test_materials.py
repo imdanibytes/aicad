@@ -120,3 +120,59 @@ def test_help_materials_has_the_strength_table():
     assert "  petg  1500MPa  x0.77  47MPa  23.5MPa (x0.5)  65.94MPa  68°C  0.8" in text
     assert "Prusament PETG technical data sheet" in text and "Amza et al." in text
     assert "11.8MPa along the layers, 5.88MPa across" in text
+
+
+# --- E1 Fix B (the Task 1 review): labels that say what each number is
+
+
+def test_the_metals_are_labelled_assumed_not_from_the_research():
+    src = d.METAL["steel"].e.source
+    assert src.note.startswith("assumed:") and "not in the E1 research" in src.note
+
+
+def test_abs_and_asas_hdt_is_a_hook_tests_softening_temperature():
+    asa, abs_ = d.PRINTED["asa"].hdt.source, d.PRINTED["abs"].hdt.source
+    assert asa.note.startswith("assumed:") and "hook" in asa.note and "not an HDT" in asa.note
+    assert abs_.note.startswith("assumed:") and "ASA's" in abs_.note
+    assert "dry" in d.PRINTED["pa_wet"].hdt.source.note  # the wet nylon's HDT is the dry one's
+
+
+def test_the_week_of_clamp_left_is_derived_from_amza():
+    for name, loss in (("pla", "3.3%"), ("petg", "11.5%")):
+        src = d.PRINTED[name].creep.source
+        assert src.note.startswith("derived:") and loss in src.note and "Amza" in src.title
+
+
+def test_the_infill_curves_are_asa_applied_to_every_material():
+    assert d.core_stiffness(0.4).source.note.startswith("assumed:") and "every material" in d.core_stiffness(0.4).source.note
+    assert d.infill_strength(1.0).value == 1.0 and "definition" in d.infill_strength(1.0).source.note
+
+
+def test_a_safety_factor_for_no_kind_of_load_is_refused():
+    from aicad.errors import AicadError
+
+    with pytest.raises(AicadError):
+        d.safety("shrt")
+
+
+def test_a_nut_traps_borrowed_figure_says_assumed():
+    assert d.capacity("nut_trap", "M3", "pla").note.endswith("assumed: PETG's figure")
+    assert "N·m" in d.capacity("insert", "M3", "pla").source.where  # its strip torque is the source's too
+
+
+def test_service_temp_is_inherited_from_an_ancestor():
+    from aicad import Assembly
+
+    class Plain(Part):
+        def build(self):
+            self.body = Box(10 * mm, 10 * mm, 10 * mm)
+
+    class Hot(Assembly):
+        service_temp = 60
+
+        def build(self):
+            self.inner = Plain()
+
+    hot = Hot()
+    hot.record()
+    assert service_temp_of(hot.inner, Profile()).value == 60.0

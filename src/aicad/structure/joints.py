@@ -33,7 +33,8 @@ def shares(points, force, moment, edge=None, lap: bool = False) -> list[Share]:
 
     n = len(points)
     if n == 0:
-        raise AicadError("shares() takes the screws' points (u, v): a group of none carries nothing", code="bad-check-args")
+        raise AicadError("shares() takes the screws' points (u, v): a group of none carries nothing",
+                         code="bad-check-args")
     cu, cv = sum(p[0] for p in points) / n, sum(p[1] for p in points) / n
     points = [(p[0] - cu, p[1] - cv) for p in points]
     fn, fu, fv = force
@@ -98,7 +99,8 @@ def rate(share: Share, *, kind: str, screw, into, through, case_kind: str, profi
     Pull: pull-out (`data.capacity` x boss, x a week's creep when sustained) and the head's bearing (σ_c x the area
     under it). Shear: friction, μ x the clamp (the least of T/(K·d) at the torque cap, the pull-out and the head's
     bearing: the plastic limits it) x a week's creep, less the pull, else the shank's bearing (σ_c x d x t). Pull and
-    shear together: (P/Pa)² + (V/Va)² ≤ 1 (design choice). Each ÷ the safety factor; each line names its sources."""
+    shear together: (P/Pa)² + (V/Va)² ≤ 1 (design choice). Each ÷ the safety factor; each line names its
+    sources."""
     from aicad.hole.checks import size_name
 
     sf = d.safety(case_kind, profile)
@@ -127,10 +129,11 @@ def rate(share: Share, *, kind: str, screw, into, through, case_kind: str, profi
             else:
                 allow = pull_cap * (creep.value if case_kind == "sustained" else 1.0) / sf.value
                 tension.append((share.tension / allow, "pull-out"))
+                crept = (f" x{creep.value:g} creep (derived: a week of clamp loss, Amza, read as a pull-out derating)"
+                         if case_kind == "sustained" else "")
                 lines.append(f"pull-out {_n(share.tension)} against {_n(cap.pull)} ({cap.source.title}, "
                              f"{cap.source.kind}{'; ' + cap.note if cap.note else ''}) x{boss:.2g} boss (SPIROL)"
-                             f"{f' x{creep.value:g} creep (derived: a week of clamp loss, Amza, read as a pull-out derating)' if case_kind == 'sustained' else ''}"
-                             f" / {_sf(sf)} = {_n(allow)}")
+                             f"{crept} / {_sf(sf)} = {_n(allow)}")
         if head is not None:
             allow = head[0] / sf.value
             tension.append((share.tension / allow, "head bearing"))

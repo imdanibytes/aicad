@@ -342,9 +342,11 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             from aicad.kernel.units import view
 
             _exported(node, decl.slide, decl)
-            home = _home(node, decl.belt, decl)
             if decl.rule == "frame":  # A1: its loop may close through the checking part (a holds of it, its base)
+                _child(node, decl.belt, decl)  # the belt named: a direct child or exported
                 home = view(node)
+            else:
+                home = _home(node, decl.belt, decl)
             return _reported(node, measure_belt_rule(home, decl, profile, declared or [],
                                                      _MASS.get() or MassReader(node, profile)))
     except AicadError as err:

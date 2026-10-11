@@ -393,6 +393,8 @@ def capacity(kind: str, size: str, material: str, slot: bool = False) -> Capacit
         cap = 0.8
     if size == "M4" and cap is not None:
         cap *= 2.5
+    elif size != "M3":  # the research proposes M3's caps and M4's by PEM's ratio: no other size's
+        cap = None
     none = Capacity(None, SPIROL, None, cap, TORQUE_CAPS, f"no pull-out data for an {size} {kind} in {material}")
     if kind == "insert":
         if material in ("abs", "asa"):
@@ -424,6 +426,9 @@ def capacity(kind: str, size: str, material: str, slot: bool = False) -> Capacit
     return none
 
 
+INTERACTION = _f(2.0, Source("E1 Fix B", "a screw's pull and shear together: (P/Pa)^k + (V/Va)^k <= 1", "typical",
+                             note="design choice: steel bolting's elliptical interaction (k 2); no printed-joint "
+                                  "data"))
 K_NUT = _f(0.3, PRELOAD)  # Amza's; 0.2 for dry steel gives more preload (less conservative for slip)
 K_NUT_LOW = _f(0.2, PRELOAD)
 

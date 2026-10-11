@@ -6,13 +6,14 @@ the shank bearing on the plies; the torque cap reported. Each capacity ÷ the sa
 import math
 from dataclasses import dataclass, field
 
+from aicad.core.units import Quantity, force_text
 from aicad.structure import data as d
 
 
 @dataclass(frozen=True)
 class Share:
-    """One screw's share of a joint's load: `tension` along it (N, pulling its head toward the part it is driven
-    into's far side), `shear` across it (N)."""
+    """One screw's share of a joint's load: `tension` along it (N, pulling the two parts apart along the screw),
+    `shear` across it (N)."""
 
     tension: float
     shear: float
@@ -23,11 +24,18 @@ def shares(points, force, moment, edge=None, lap: bool = False) -> list[Share]:
     across, along the group's rows u and v) and `moment` (Mn about the screws' axis, Mu and Mv about u and v), its
     screws at `points` (u, v) from their centroid. Tension: the pull apart (−Fn) shared evenly, plus prying: a moment
     about an in-plane axis turns the joint about an edge of its contact patch (`edge` (u_min, u_max, v_min, v_max)
-    from the centroid: the edge that loads the worst screw most; None: about the screws' own centroid), each screw
-    taking |M|·c/Σc² (c its distance from that edge); a lap's moment about its row (Mu) is carried as the couple
-    across its plies instead, which the frame puts into shear. Shear: the in-plane force shared evenly plus the twist
-    Mn·r/Σr²."""
+    from the centroid: the edge that loads the worst screw most; None: about the screws' own centroid, every screw
+    then counted in tension whichever side it is on, conservative), each screw taking |M|·c/Σc² (c its distance from
+    that edge); a lap's moment about its row (Mu) is carried as the couple across its plies instead, which the frame
+    puts into shear. Shear: the in-plane force shared evenly plus the twist Mn·r/Σr². The points are taken from their
+    own centroid whatever they are given from."""
+    from aicad.errors import AicadError
+
     n = len(points)
+    if n == 0:
+        raise AicadError("shares() takes the screws' points (u, v): a group of none carries nothing", code="bad-check-args")
+    cu, cv = sum(p[0] for p in points) / n, sum(p[1] for p in points) / n
+    points = [(p[0] - cu, p[1] - cv) for p in points]
     fn, fu, fv = force
     mn, mu, mv = moment
     tensions = [max(0.0, -fn) / n] * n
@@ -64,70 +72,118 @@ class Rating:
     unknown: str = ""
 
 
+def _n(newtons: float) -> str:
+    return force_text(Quantity(newtons, "force"))
+
+
+def _sf(sf) -> str:
+    """The safety factor as a line names it: `SF 4 (design choice)`, or the project's."""
+    why = "design choice" if sf.source is d.SAFETY else "[fdm] safety, declared"
+    return f"SF {sf.value:g} ({why})"
+
+
+def boss_share(walls_t: float, infill: float, d_mm: float) -> float:
+    """The share of an insert's or a pilot's pull-out its boss keeps (SPIROL): 1 for walls at least a quarter of its
+    hole (about 1.33 x d) thick, else its infill (linear in infill)."""
+    return 1.0 if walls_t >= 0.25 * 1.33 * d_mm else infill
+
+
 def rate(share: Share, *, kind: str, screw, into, through, case_kind: str, profile, t_through: float,
          t_into: float, slot: bool = False, boss: float = 1.0) -> Rating:
     """Rate one screw's `share` (spec §4): `kind` the hole it is driven into (insert, pilot, nut_trap, tapped,
     clearance: a nut beyond), `screw` the catalog Bolt, `into` and `through` the two parts' `Printed` (or `Metal`, or
-    None), `t_through` and `t_into` the plies' thickness at the screw (mm), `boss` the share of pull-out its boss keeps
-    (SPIROL: linear in infill, 1 for a solid boss)."""
+    None), `t_through` and `t_into` the plies' thickness at the screw (mm; the shank bears on the plastic: for an
+    insert or a nut, `t_into` stands in for the plastic round the metal), `boss` the share of pull-out its boss keeps.
+
+    Pull: pull-out (`data.capacity` x boss, x a week's creep when sustained) and the head's bearing (σ_c x the area
+    under it). Shear: friction, μ x the clamp (the least of T/(K·d) at the torque cap, the pull-out and the head's
+    bearing: the plastic limits it) x a week's creep, less the pull, else the shank's bearing (σ_c x d x t). Pull and
+    shear together: (P/Pa)² + (V/Va)² ≤ 1 (design choice). Each ÷ the safety factor; each line names its sources."""
     from aicad.hole.checks import size_name
 
     sf = d.safety(case_kind, profile)
     size = size_name(screw)
     dia = screw.d.value
-    lines, uses, unknown = [], [], ""
+    lines, unknown = [], ""
+    tension, shear = [], []
     printed_into = into if isinstance(into, d.Printed) else None
     printed_through = through if isinstance(through, d.Printed) else None
+    mats = [m for m in (printed_into, printed_through) if m is not None]
+    cap = d.capacity(kind if kind != "clearance" else "nut_trap", size,
+                     (printed_into or printed_through).name if mats else "petg", slot)
+    pull_cap = cap.pull * boss if (cap.pull is not None and printed_into is not None and kind != "clearance") else None
+    head = None
+    if printed_through is not None:
+        found = (getattr(screw, "clearances", None) or {}).get("normal")
+        hole = found.value if found is not None else dia * 1.1
+        area = math.pi / 4 * (screw.head_d.value ** 2 - hole ** 2)
+        head = (printed_through.compressive.value * area, area)
+    sc_text = "σ_c, Amza 2021" if printed_through is not None and printed_through.s_c is not None else "σ_c"
     if share.tension > 0:
-        if kind == "clearance":  # a nut beyond: bearing under the nut on the into part
-            pass
-        elif printed_into is None:
-            pass  # metal: its thread holds far more than the plastic around the head
-        else:
-            cap = d.capacity(kind, size, printed_into.name, slot)
+        if kind != "clearance" and printed_into is not None:  # a nut beyond, or metal: the plastic round the head
             creep = printed_into.creep if printed_into.creep is not None else d.CREEP_ASSUMED
             if cap.pull is None:
                 unknown = f"{cap.note}: capacity unknown"
             else:
-                allow = cap.pull * boss * (creep.value if case_kind == "sustained" else 1.0) / sf.value
-                uses.append((share.tension / allow, "pull-out"))
-                lines.append(f"pull-out {share.tension:.3g}N against {cap.pull:g}N ({cap.source.title}"
-                             f"{'; ' + cap.note if cap.note else ''}) x{boss:.2g} boss"
-                             f"{f' x{creep.value:g} creep' if case_kind == 'sustained' else ''} / {sf.value:g} = "
-                             f"{allow:.3g}N")
-            if cap.cap is not None:
-                lines.append(f"torque cap {cap.cap:g}N·m ({cap.cap_source.note or cap.cap_source.where})")
-        if printed_through is not None:
-            found = (getattr(screw, "clearances", None) or {}).get("normal")
-            hole = found.value if found is not None else dia * 1.1
-            area = math.pi / 4 * (screw.head_d.value ** 2 - hole ** 2)
-            allow = printed_through.compressive.value * area / sf.value
-            uses.append((share.tension / allow, "head bearing"))
-            lines.append(f"head bearing {share.tension:.3g}N on {area:.3g}mm² at {printed_through.compressive.value:g}"
-                         f"MPa / {sf.value:g} = {allow:.3g}N")
+                allow = pull_cap * (creep.value if case_kind == "sustained" else 1.0) / sf.value
+                tension.append((share.tension / allow, "pull-out"))
+                lines.append(f"pull-out {_n(share.tension)} against {_n(cap.pull)} ({cap.source.title}, "
+                             f"{cap.source.kind}{'; ' + cap.note if cap.note else ''}) x{boss:.2g} boss (SPIROL)"
+                             f"{f' x{creep.value:g} creep (derived: a week of clamp loss, Amza, read as a pull-out derating)' if case_kind == 'sustained' else ''}"
+                             f" / {_sf(sf)} = {_n(allow)}")
+        if head is not None:
+            allow = head[0] / sf.value
+            tension.append((share.tension / allow, "head bearing"))
+            lines.append(f"head bearing {_n(share.tension)} on {head[1]:.3g}mm² at "
+                         f"{printed_through.compressive.value:g}MPa ({sc_text}) / {_sf(sf)} = {_n(allow)}")
+    if cap.cap is not None and share.tension > 0 and kind != "clearance" and printed_into is not None:
+        lines.append(f"torque cap {cap.cap:g}N·m ({cap.cap_source.note or cap.cap_source.where})")
     if share.shear > 0:
-        mats = [m for m in (printed_into, printed_through) if m is not None]
         mu = min((m.mu if m.mu is not None else d.MU_ASSUMED).value for m in mats) if mats else d.MU_ASSUMED.value
         creep = min((m.creep if m.creep is not None else d.CREEP_ASSUMED).value for m in mats) if mats else 1.0
-        cap = d.capacity(kind if kind != "clearance" else "nut_trap", size, (printed_into or printed_through).name
-                         if mats else "petg")
-        torque = cap.cap if cap.cap is not None else 0.5
-        slip = mu * d.preload(torque, dia) * creep / sf.value
         plies = [(m, t) for m, t in ((printed_through, t_through), (printed_into, t_into)) if m is not None and t > 0]
         bearing = min(m.compressive.value * dia * t for m, t in plies) / sf.value if plies else math.inf
-        if share.shear <= slip:
-            lines.append(f"shear {share.shear:.3g}N held by friction: μ {mu:g} (against steel: no printed-on-printed "
-                         f"figure) x preload {d.preload(torque, dia):.3g}N ({torque:g}N·m, K {d.K_NUT.value:g}) x{creep:g} "
-                         f"creep / {sf.value:g} = {slip:.3g}N")
+        slip = 0.0
+        if cap.cap is None:
+            unknown = unknown or (f"no torque cap for an {size} {kind} (none sourced): its clamp, so its friction, "
+                                  f"unknown; its shear rated on its shank's bearing alone")
+            clamp_text = ""
         else:
-            uses.append((share.shear / bearing, "shank bearing"))
-            lines.append(f"shear {share.shear:.3g}N past friction's {slip:.3g}N: the shank bears on the plies, "
-                         f"{bearing:.3g}N (σ_c x d x t / {sf.value:g})")
-    use, governs = max(uses, default=(0.0, ""))
+            torqued = d.preload(cap.cap, dia)
+            limits = [(torqued, f"T/(K·d) {_n(torqued)} at {cap.cap:g}N·m (the torque cap assumed; K "
+                                f"{d.K_NUT.value:g}, Amza)")]
+            if pull_cap is not None:
+                limits.append((pull_cap, f"its pull-out {_n(pull_cap)}"))
+            if head is not None:
+                limits.append((head[0], f"its head's bearing {_n(head[0])}"))
+            clamp = min(v for v, _ in limits)
+            left = max(clamp * creep - share.tension, 0.0)
+            slip = mu * left / sf.value
+            clamp_text = (f"μ {mu:g} (Gkougkousi: against steel, no printed-on-printed figure) x clamp {_n(clamp)} "
+                          f"(the plastic limits it: the least of {', '.join(t for _, t in limits)}) x{creep:g} creep "
+                          f"(derived: a week of clamp loss, Amza)"
+                          f"{f' less its pull {_n(share.tension)}' if share.tension > 0 else ''} / {_sf(sf)} = "
+                          f"{_n(slip)}")
+        if share.shear <= slip:
+            lines.append(f"shear {_n(share.shear)} held by friction: {clamp_text}")
+        else:
+            shear.append((share.shear / bearing, "shank bearing"))
+            t_text = ", ".join(f"{t:.3g}mm" for _, t in plies)
+            lines.append(f"shear {_n(share.shear)} past friction's {_n(slip)}{': ' + clamp_text if clamp_text else ''}"
+                         f"; the shank bears on the plies, {_n(bearing)} (σ_c, Amza 2021, x d {dia:g}mm x t "
+                         f"{t_text or '?'} / {_sf(sf)})")
+    use, governs = max([*tension, *shear], default=(0.0, ""))
+    if tension and shear:
+        p, v = max(tension)[0], max(shear)[0]
+        both = (p ** d.INTERACTION.value + v ** d.INTERACTION.value) ** (1 / d.INTERACTION.value)
+        lines.append(f"pull and shear together: (P/Pa)² + (V/Va)² = {both ** 2:.3g} ({d.INTERACTION.source.note})")
+        if both > use:
+            use, governs = both, "pull and shear"
     return Rating(use, governs, lines, unknown)
 
 
 def tab_stress(tension: float, lever: float, width: float, thickness: float) -> float:
     """The bending stress (MPa) in a tab `thickness` thick and `width` wide whose screw pulls `tension` (N) at `lever`
-    (mm) from where it leaves its member: 6·T·e / (w·t²)."""
+    (mm) from where it leaves its member: 6·T·e / (w·t²) (derived: a plain cantilever, no prying amplification; the
+    research has no prying figure)."""
     return 6 * tension * lever / (width * thickness ** 2)

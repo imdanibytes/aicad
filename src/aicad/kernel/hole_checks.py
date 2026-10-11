@@ -564,16 +564,27 @@ GOVERNS_FIX = {  # what a screw_fits(load=) failure suggests, by what governs it
     "pull-out": "more screws, a larger size, or a nut trap (1.63kN in PETG, loaded into solid plastic)",
     "head bearing": "a washer or a larger head (its area under the head), or more screws",
     "shank bearing": "thicker plies, more screws, or a tighter clamp (a larger size's preload)",
+    "pull and shear": "more screws or a larger size: each carries pull and shear together",
 }
+
+
+def _fix(governs: str, kind: str, slot: bool) -> str:
+    """What a failure suggests: `GOVERNS_FIX`'s, a nut trap's own when the hole is one already."""
+    if governs == "pull-out" and kind == "nut_trap":
+        return ("more screws or a larger size, or the trap's pocket loaded into solid plastic (1.63kN in PETG), not a "
+                "side slot's 0.84kN" if slot else "more screws or a larger size")
+    return GOVERNS_FIX.get(governs, "more screws or a larger size")
 
 
 def _rated(decl, profile, o: Outcome, t_built: Built, i_built: Built, n: int, t_through: float,
            t_into: float) -> Outcome:
     """E1 (spec §4): a passing fit under `decl.load` (along the screws) and `decl.shear` (across them), each shared
-    evenly by its `n` screws, rated per screw (`aicad.structure.joints.rate`): a failure on a rating over 1 naming
-    what governs and its fix; `capacity-unknown` when a capacity has no data; the ratings' lines in the record.
-    `t_through` and `t_into` the plies the shank bears on (the grip; the engagement or the nut's height)."""
+    evenly by its `n` screws, rated per screw (`aicad.structure.joints.rate`, its boss's share of pull-out from the
+    profile's walls and infill): a failure on a rating over 1 naming what governs and its fix; `capacity-unknown`
+    when a capacity has no data; the ratings' lines in the record. `t_through` and `t_into` the plies the shank bears
+    on (the grip; the engagement or the nut's height)."""
     from aicad.checks import Input
+    from aicad.core.units import Quantity, force_text
     from aicad.process import mechanical_of
     from aicad.structure import joints as jt
 
@@ -584,25 +595,29 @@ def _rated(decl, profile, o: Outcome, t_built: Built, i_built: Built, n: int, t_
     _, through = mechanical_of(t_built.part, profile)
     _, into = mechanical_of(i_built.part, profile)
     spec = decl.into.spec
+    slot = spec.purpose == "nut_trap" and getattr(spec, "slot", None) is not None
+    boss = jt.boss_share(profile.walls * profile.nozzle.value, profile.infill, decl.screw.d.value)
     rating = jt.rate(jt.Share(pull, across), kind=spec.purpose, screw=decl.screw, into=into, through=through,
                      case_kind=decl.kind, profile=profile, t_through=max(t_through, 0.0), t_into=max(t_into, 0.0),
-                     slot=spec.purpose == "nut_trap" and getattr(spec, "slot", None) is not None)
-    inputs = tuple(Input(f"each screw ({decl.kind})", line, "derived") for line in rating.lines)
-    each = f"each of {n} screws carries {pull:.3g}N along it and {across:.3g}N across ({decl.kind})"
+                     slot=slot, boss=boss)
+    inputs = tuple(Input(f"each screw ({decl.kind})", line, "derived", "aicad.structure.joints: each line names its "
+                         "sources") for line in rating.lines)
+    each = (f"each of {n} screws carries {force_text(Quantity(pull, 'force'))} along it and "
+            f"{force_text(Quantity(across, 'force'))} across ({decl.kind})")
     if rating.use > 1:
-        return Outcome(FAIL, f"{o.message}, but {each}: its {rating.governs} is x{rating.use:.2g} of its capacity: "
-                             f"{GOVERNS_FIX.get(rating.governs, 'more screws or a larger size')}", o.measured,
-                       o.expected, o.location, inputs=inputs)
+        return Outcome(FAIL, f"{o.message}, but {each}: its {rating.governs} is x{rating.use:.3g} of its capacity: "
+                             f"{_fix(rating.governs, spec.purpose, slot)}", o.measured, o.expected, o.location,
+                       inputs=inputs)
     if rating.unknown:
         return Outcome(PASS, f"{o.message}; {each}: {rating.unknown}", o.measured, o.expected, o.location,
                        warns="capacity-unknown", inputs=inputs)
     governs = f", {rating.governs} governs" if rating.governs else ""
-    return Outcome(PASS, f"{o.message}; {each}: x{rating.use:.2g} of its capacity{governs}", o.measured, o.expected,
+    return Outcome(PASS, f"{o.message}; {each}: x{rating.use:.3g} of its capacity{governs}", o.measured, o.expected,
                    o.location, inputs=inputs)
 
 
 def _nut_fits(node: Built, decl, t_holes: list, i_holes: list, t_built: Built, i_built: Built,
-              profile=None) -> Outcome:
+              profile) -> Outcome:
     """`screw_fits` into a nut trap (D1 Decision 16): each pair aligned as every screw_fits is (`_aligned`, either
     way round); the nut pulled toward the head, at the pocket's near end (a trap drilled the screw's way) or its floor
     (one drilled from the far side, whose bore must reach the screw's side); the grip from the head's bearing face to

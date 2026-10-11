@@ -51,6 +51,25 @@ def test_without_the_exported_cover_it_passes():
     assert "without box.cover" in c.message, c.message
 
 
+def test_without_takes_a_part_exported_under_another_name():
+    """A1 final fixes (carry-over 20): without= unwraps a part port, as every other entry point does."""
+
+    class Renamed(Covered):
+        def build(self):
+            super().build()
+            self.port("roof", self.cover)
+
+    class Bench(Assembly):
+        def build(self):
+            self.box = Renamed().at(100 * mm, 0 * mm, 0 * mm, turn=90 * deg)
+
+        def checks(self):
+            yield reach(self.box.block.holes, without=[self.box.roof])
+
+    [c] = [c for c in build(Bench()).checks if c.path == "bench"]
+    assert c.status == "pass" and c.name == "reach(box.block.holes) without box.cover", (c.name, c.message)
+
+
 # --- Task 6 fix: a whole sub-assembly in without= or moved by at=, a port through an export --------------------------
 
 class Lid(Assembly):

@@ -303,15 +303,17 @@ def reach(holes, tool=None, room=None, *, at=None, without=None, desk=True, name
 
 
 def _without(without, targets, source) -> tuple:
-    """`reach(without=)`'s parts: a direct child (or a part pattern, or a part exported up to one: A1) or a list of
-    them (empty: none), none of them a part, or a pattern of parts, whose screws the check reaches, nor an assembly
-    holding one (A1)."""
+    """`reach(without=)`'s parts: a direct child (or a part pattern, or a part exported up to one, or its part port:
+    A1) or a list of them (empty: none), none of them a part, or a pattern of parts, whose screws the check reaches,
+    nor an assembly holding one (A1)."""
     from aicad.core.features import Holes
-    from aicad.core.part import Part, PartPattern, Port, port_origin
+    from aicad.core.part import Part, PartPattern, Port, export_target, port_origin
 
     if without is None:
         return ()
     items = list(without) if isinstance(without, (list, tuple)) else [without]
+    # A1 final fixes: a part port (self.mast.t) stands for its part, as `check_part` takes it
+    items = [export_target(p) if isinstance(p, Port) and p.kind == "part" else p for p in items]
     if not all(isinstance(p, (Part, PartPattern)) for p in items):
         raise _bad(f"reach without= takes a part, self.cover, or a list of them (left out of the tool's way), got "
                    f"{value_text(without)}", source)

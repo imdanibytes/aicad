@@ -125,6 +125,64 @@ def test_a_clear_machine_passes_as_its_flat_twin():
     assert "12 lines for 4 pairs" in flat.message, flat.message
 
 
+class Under(Assembly):
+    """`Machine` with the bed's unit flipped under (axis="-z", then turned 90deg) 20mm up: the same two axes swept
+    over the rectangle and along the bed alone."""
+
+    def build(self):
+        self.x = Unit().at(0 * mm, 0 * mm, 40 * mm)
+        self.y = Bed().at(0 * mm, -60 * mm, 20 * mm, turn=90 * deg, axis="-z")
+
+    def checks(self):
+        yield mech.turns(self, [self.x.travel, self.y.travel], name="rect")
+        yield mech.turns(self, self.y.travel, name="one")
+
+
+class UnderFlat(Assembly):
+    """`Under`'s twin built flat, the bed's slide along `along`: where the flipped unit's +x points in the world."""
+
+    along = (1.0, 0.0, 0.0)
+
+    def build(self):
+        self.x_rail = Rail().at(0 * mm, 0 * mm, 40 * mm)
+        self.x_car = Car().at(0 * mm, 0 * mm, 40 * mm)
+        self.x_tip = Pen().at(0 * mm, 0 * mm, 40 * mm)
+        self.y_rail = Rail().at(0 * mm, -60 * mm, 20 * mm, turn=90 * deg, axis="-z")
+        self.y_car = Car().at(0 * mm, -60 * mm, 20 * mm, turn=90 * deg, axis="-z")
+        self.y_tip = Pin().at(0 * mm, -60 * mm, 20 * mm, turn=90 * deg, axis="-z")
+
+    def checks(self):
+        x = mech.Slide(self.x_car, along="+x", range=(0 * mm, 160 * mm), carried=[self.x_tip], rides=[self.x_rail])
+        y = mech.Slide(self.y_car, along=self.along, range=(0 * mm, 160 * mm), carried=[self.y_tip],
+                       rides=[self.y_rail])
+        yield mech.turns(self, [x, y], name="rect")
+        yield mech.turns(self, y, name="one")
+
+
+def _flat_names(message: str) -> str:
+    """A message with the nested machine's paths (`under.x.car`, `x.car`) as its flat twin's (`x_car`)."""
+    message = re.sub(r"\b[a-z_]+\.(x|y)\.(car|tip|rail)\b", r"\1_\2", message)
+    message = re.sub(r"\b(x|y)\.(car|tip|rail)\b", r"\1_\2", message)
+    return re.sub(r"\b[a-z_]+\.([xy]_(?:car|tip|rail))\b", r"\1", message)
+
+
+def test_a_flipped_sub_assembly_meets_what_its_flat_twin_meets():
+    """A1 final fixes (carry-over 3): the bed's unit placed with axis= (flipped under) and turned: the rectangle fails
+    where its flat twin fails, at the same place, and the bed's own stroke passes as the twin's does."""
+    from aicad.kernel.evaluate import placed_direction
+
+    nested = build(Under())
+    along = tuple(round(c, 12) + 0.0 for c in placed_direction(nested.built.children["y"], (1.0, 0.0, 0.0)))
+    flat = build(type("UnderFlat", (UnderFlat,), {"along": along})())
+    for name, status in (("rect", "fail"), ("one", "pass")):
+        [n] = [c for c in nested.checks if c.name == name]
+        [f] = [c for c in flat.checks if c.name == name]
+        assert n.status == f.status == status, (n.message, f.message)
+        assert _flat_names(n.message) == _flat_names(f.message), (n.message, f.message)
+        if status == "fail":
+            assert n.location == pytest.approx(f.location, abs=1e-6)
+
+
 def test_one_exported_slide_sweeps_the_whole_machine():
     class Along(Machine):
         def build(self):

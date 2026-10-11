@@ -119,8 +119,11 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
     from aicad.checks import _MASS
     from aicad.kernel.mass import MassReader  # here: kernel.mass imports nothing of this module, but keeps it light
 
+    from aicad.kernel.connections import _GRAPHS  # E1: one connection graph per assembly per run
+
     results: list[CheckResult] = []
     token = _UNITS.set({})
+    graphs_token = _GRAPHS.set({})
     mass_token = _MASS.set(MassReader(built, profile))  # G2b: mass() and part.mass inside checks()
     try:
         for node in _walk(built):
@@ -129,6 +132,7 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
     finally:
         _UNITS.reset(token)
         _MASS.reset(mass_token)
+        _GRAPHS.reset(graphs_token)
     return results
 
 

@@ -21,9 +21,55 @@ def roark_rectangle(a: float, b: float) -> float:
 
 
 def open_thin(perimeter: float, area: float) -> float:
-    """J of a thin open wall: Σbt³/3, with the median length U = P/2 and t = A/U."""
+    """J of a thin open wall: Σbt³/3, with the median length U = P/2 and t = A/U (one mean wall: 11% to 39% low on an
+    angle or a slotted tube, where the wall varies; `open_wall` reads it round the loop)."""
     u = perimeter / 2
     return u * (area / u) ** 3 / 3
+
+
+def walls(starts, ends) -> tuple[np.ndarray, np.ndarray]:
+    """A single loop's wall read round it, from its pieces (2D `starts` and `ends`, arrays n x 2, in order round the
+    loop either way): each piece's length and the wall's thickness at its middle p, the diameter of the largest circle
+    inside the loop touching it there. About p + rn (n inward) a circle of radius r holds q when r exceeds
+    |q − p|²/2n·(q − p), so r is the least of that over every piece, each taken exactly (at its ends and where it is
+    least along it: b·s² + 2a·s + 2ga − bc = 0 with a = n·d₀, b = n·e, c = |d₀|², g = d₀·e): a far face read at its
+    points, not its pieces, reads the wall up to (t² + δ²)/t, δ half a piece."""
+    p0, p1 = np.asarray(starts, float), np.asarray(ends, float)
+    chord = p1 - p0
+    ds = np.linalg.norm(chord, axis=1)
+    turning = np.sign(np.sum(p0[:, 0] * p1[:, 1] - p1[:, 0] * p0[:, 1]))  # +: counter-clockwise, inward on the left
+    ns = turning * np.c_[-chord[:, 1], chord[:, 0]] / ds[:, None]
+    es = chord / ds[:, None]
+    mids = (p0 + p1) / 2
+    r = np.empty(len(mids))
+    for i in range(0, len(mids), 128):
+        d0 = p0[None, :, :] - mids[i:i + 128, None, :]  # each point (rows) to each piece's start (columns)
+        n = ns[i:i + 128, None, :]
+        a, b = (d0 * n).sum(axis=2), (es[None, :, :] * n).sum(axis=2)
+        c, g = (d0 * d0).sum(axis=2), (d0 * es[None, :, :]).sum(axis=2)
+        root = np.sqrt((a - b * g) ** 2 + b * b * (c - g * g))  # the discriminant, never negative (c ≥ g²)
+        q = -(a + np.where(a < 0, -root, root))
+        with np.errstate(divide="ignore", invalid="ignore"):
+            candidates = [np.zeros_like(a), np.broadcast_to(ds, a.shape), q / b, (2 * g * a - b * c) / q]
+            best = np.full(a.shape, np.inf)
+            for s in candidates:
+                s = np.where(np.isfinite(s), np.clip(s, 0.0, ds), 0.0)
+                ahead, dd = a + b * s, c + 2 * g * s + s * s
+                best = np.minimum(best, np.where(ahead > 1e-9 * np.sqrt(dd), dd / (2 * ahead), np.inf))
+        rows = np.arange(len(best))
+        best[rows, i + rows] = np.inf  # not its own piece (through p, where n·d is round-off)
+        r[i:i + 128] = best.min(axis=1)
+    return ds, 2 * r
+
+
+def open_wall(ds, t) -> float:
+    """J of a thin open wall read round its loop: ½∮t³/3 ds, `ds` the length each point stands for and `t` the wall's
+    thickness there (`walls`: the inscribed circle's diameter; the loop walks each face of the wall, so twice). A
+    b x t strip gives bt³/3 − t⁴/6: within t/2 of its ends' corners the circle shrinks, its end correction (Roark's
+    −0.21t⁴). Against Prandtl FD it lands +0.4% to −10% (the Task 2 review's angles and slotted tubes; a tee, a
+    channel and a Z −4% to −8%): a junction's extra stiffness is not counted, so it errs safe."""
+    ds, t = np.asarray(ds, float), np.asarray(t, float)
+    return float(0.5 * np.sum(ds * t ** 3) / 3)
 
 
 def bredt(area: float, enclosed: float, median: float, circuit: float | None = None) -> float:
@@ -163,12 +209,12 @@ def effective(S, area: float, core: list, phi: float, centre) -> tuple[float, np
 
 def torsion(kind: str, area: float, perimeter: float, i2: float, *, outer: tuple | None = None,
             enclosed: float = 0.0, median: float = 0.0, round_d: tuple | None = None, circuit: float | None = None,
-            hole_polar: float = 0.0, outer_j: float | None = None) -> float:
+            hole_polar: float = 0.0, outer_j: float | None = None, wall: tuple | None = None) -> float:
     """J by the slice's class (spec §3): "round" πd⁴/32 (`round_d` = (D, d), concentric); "solid" Roark's rectangle
-    of the equivalent rectangle (the region's area and smaller I); "open" Σbt³/3; "closed" Bredt's (with the wall's
-    ∮ds/t, `circuit`, when read), at most the solid J of its outline (`outer_j`, else Roark's of `outer` = (area,
-    smaller I)) less what its holes take (`hole_polar`: each hole's own J and its area's parallel-axis term):
-    a thick wall round a small hole is near solid."""
+    of the equivalent rectangle (the region's area and smaller I); "open" Σbt³/3 (`wall` = (ds, t) read round its
+    loop, else one mean wall); "closed" Bredt's (with the wall's ∮ds/t, `circuit`, when read), at most the solid J of
+    its outline (`outer_j`, else Roark's of `outer` = (area, smaller I)) less what its holes take (`hole_polar`: each
+    hole's own J and its area's parallel-axis term): a thick wall round a small hole is near solid."""
     def rect(a, i_small):
         h = math.sqrt(12 * i_small / a)
         return roark_rectangle(a / h, h)
@@ -176,7 +222,7 @@ def torsion(kind: str, area: float, perimeter: float, i2: float, *, outer: tuple
     if kind == "round":
         return round_j(*round_d)
     if kind == "open":
-        return open_thin(perimeter, area)
+        return open_wall(*wall) if wall is not None else open_thin(perimeter, area)
     if kind == "solid":
         return rect(area, i2)
     cap = (outer_j if outer_j is not None else rect(*outer)) - hole_polar

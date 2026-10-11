@@ -4,7 +4,7 @@ import math
 
 import pytest
 
-from aicad import Box, Cylinder, Extrude, Holes, Part, Sketch, build, mm, xyz
+from aicad import Box, Cylinder, Extrude, Holes, Length, Part, Sketch, build, mm, xyz
 from aicad.kernel.sections import breakpoints, slice_regions, stations
 
 
@@ -197,3 +197,43 @@ def test_a_small_rods_extreme_fibres_are_on_its_edge():
     """A Ø3 pin's extent is 3mm (sampled every 2mm along its edge it read 2.71, −10%: c in M·c/I too small)."""
     [s] = slice_regions(_shape(Pin()), (0, 0, 1), 25.0)
     assert s.extent((1, 0, 0)) == pytest.approx(3.0, abs=0.01) and s.extent((0, 1, 0)) == pytest.approx(3.0, abs=0.01)
+
+
+# --- the open-section J: the wall's thickness read along it (the Task 2 review's Σbt³/3 with one mean t: −11% to −39%)
+
+class Angle(Part):
+    """An L 20 x 20 x `t`: two legs sharing a corner."""
+
+    t: Length = 3 * mm
+
+    def build(self):
+        t = self.t.value
+        self.a = Box(20 * mm, t * mm, 50 * mm).at(0 * mm, (t / 2 - 10) * mm, 0 * mm)
+        self.b = Box(t * mm, 20 * mm, 50 * mm).at((t / 2 - 10) * mm, 0 * mm, 0 * mm)
+
+
+class Slotted(Part):
+    """A 20mm square round a `bore` with a 2mm slot through its +x side: a thick open wall."""
+
+    bore_d: Length = 18 * mm
+
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, 50 * mm)
+        self.bore = Holes(self.bore_d).through(self.body.top)
+        x0 = self.bore_d.value / 2 - 1
+        self.slot = Extrude(Sketch.rect((11 - x0) * mm, 2 * mm).on(self.body.top, offset=((11 + x0) / 2 * mm, 0 * mm)),
+                            50 * mm, cut=True)
+
+
+@pytest.mark.parametrize("part, area, fd", [
+    (Angle(t=3 * mm), 111.0, 322), (Angle(t=6 * mm), 204.0, 2270),
+    (Slotted(bore_d=18 * mm), 400 - math.pi * 81 - 2 * (10 - math.sqrt(80)), 356),
+    (Slotted(bore_d=10 * mm), 400 - math.pi * 25 - 2 * (10 - math.sqrt(24)), 3570)],
+    ids=["L 20x20x3", "L 20x20x6", "slotted, 18 bore", "slotted, 10 bore"])
+def test_open_sections_j_against_the_stress_function(part, area, fd):
+    """J against the Task 2 review's Prandtl FD references (5-point FD, Richardson): ½∮t³/3 over both faces of the
+    wall, t the inscribed circle's diameter at each point, within 10% and on the safe side (FD's own error ~1%); one
+    mean wall A/(P/2) gave L 285 and 1769, slotted 217 and 2911 (−11% to −39%)."""
+    [s] = slice_regions(_shape(part), (0, 0, 1), 25.0)
+    assert s.kind == "open" and s.area == pytest.approx(area, rel=1e-3)
+    assert 0.9 * fd < s.j <= 1.01 * fd

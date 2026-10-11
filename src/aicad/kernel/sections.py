@@ -2,11 +2,11 @@
 regions as `aicad.structure.sections.Section`s: a planar face from `BRepAlgoAPI_Common` of the body with a large
 plane face, its area, centroid and second moments by `BRepGProp.SurfaceProperties` (exact for the face), its class
 from its loops (a circle round a concentric circle, or none: round; holes: closed, Bredt with the wall's ∮ds/t read
-round it; else solid when convex or not thin, else thin open), and the core under the walls by a 2D inward offset of
-the face (`BRepOffsetAPI_MakeOffset`, the walls' thickness; OCCT-048: it refuses a face whose hole is concentric,
-so a round's core is an exact annulus and a refused holed face's core its outline offset in less its holes offset
-out). Measured while planning: about 4ms a slice on the probe plotter's parts (97 slices, 0.38s; 0.42s with the
-core)."""
+round it; else solid when convex or not thin, else thin open, ½∮t³/3 with the wall's inscribed circle read round it),
+and the core under the walls by a 2D inward offset of the face (`BRepOffsetAPI_MakeOffset`, the walls' thickness;
+OCCT-048: it refuses a face whose hole is concentric, so a round's core is an exact annulus and a refused holed
+face's core its outline offset in less its holes offset out). Measured while planning: about 4ms a slice on the
+probe plotter's parts (97 slices, 0.38s; 0.42s with the core); an open wall's slice about 12ms."""
 import math
 from dataclasses import replace
 
@@ -18,17 +18,18 @@ from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_Transform
 from OCP.BRepGProp import BRepGProp
 from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
-from OCP.BRepTools import BRepTools
+from OCP.BRepTools import BRepTools, BRepTools_WireExplorer
 from OCP.Bnd import Bnd_Box
 from OCP.GeomAbs import GeomAbs_Circle, GeomAbs_Intersection, GeomAbs_Line
 from OCP.GProp import GProp_GProps
-from OCP.TopAbs import TopAbs_WIRE
+from OCP.TopAbs import TopAbs_REVERSED, TopAbs_WIRE
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 from OCP.gp import gp_Ax3, gp_Dir, gp_Pln, gp_Pnt, gp_Trsf
 
 from aicad.kernel.faces import edges_of, faces_of, vertices_of
-from aicad.structure.sections import CONVEX, THIN, Section, _basis, effective, hull_area, make, principal, torsion
+from aicad.structure.sections import (CONVEX, THIN, Section, _basis, effective, hull_area, make, principal, torsion,
+                                     walls)
 
 # numeric tolerances (design choice: sampling and geometry tolerances, not sourced engineering data)
 MERGE = 0.05  # mm: breakpoints closer than this are one
@@ -38,6 +39,8 @@ ARC_POINTS = 64  # boundary points a whole circle takes at least (a Ø3's extrem
 CONCENTRIC = 0.01  # mm: a hole's circle centred this near its outline's is concentric (a round tube)
 WALL_STEP = 0.05  # mm: the wall's thickness read this often round each loop (at most WALL_POINTS a region)
 WALL_POINTS = 1200
+OPEN_POINTS = 400  # an open wall's pieces at most (each against every piece: 12ms a slice; 1200 gave the same J
+# within 0.4% on the Task 2 review's angles and slotted tubes at 90ms, 150 drifted 2.5%)
 
 
 def props(shape) -> tuple[float, np.ndarray, np.ndarray]:
@@ -157,6 +160,28 @@ def _circuit(wires) -> float:
             t[a:a + 256] = np.sqrt(((chunk[:, None, :] - others[None, :, :]) ** 2).sum(axis=2).min(axis=1))
         total += 0.5 * float(np.sum(ds / np.maximum(t, 1e-9)))
     return total
+
+
+def _wall(wire, normal) -> tuple[np.ndarray, np.ndarray]:
+    """An open region's wall read round its outline (`walls`): `(ds, t)`, a piece every about `WALL_STEP` (at most
+    `OPEN_POINTS`), in order round the wire, seen along `normal`."""
+    a, b = _basis(normal)
+    step = max(WALL_STEP, _length(wire) / OPEN_POINTS)
+    pts = []
+    walk = BRepTools_WireExplorer(wire)
+    while walk.More():
+        e = walk.Current()
+        c = BRepAdaptor_Curve(e)
+        k = max(4, math.ceil(_length(e) / step))
+        u0, u1 = c.FirstParameter(), c.LastParameter()
+        if e.Orientation() == TopAbs_REVERSED:
+            u0, u1 = u1, u0
+        for i in range(k):
+            p = c.Value(u0 + (u1 - u0) * i / k)
+            pts.append((p.X(), p.Y(), p.Z()))
+        walk.Next()
+    flat = np.asarray(pts) @ np.c_[a, b]
+    return walls(flat, np.roll(flat, -1, axis=0))
 
 
 def _offset(face, t: float):
@@ -305,7 +330,7 @@ def region(face, normal, walls_t: float = 0.0, phi: float = 1.0) -> Section:
                                                                     round_d=(circle_out[0], 0.0)))
     else:
         kind = "open" if perimeter ** 2 / area > THIN and not _convex(face, area, normal) else "solid"
-        j = torsion(kind, area, perimeter, i2)
+        j = torsion(kind, area, perimeter, i2, wall=_wall(outer, normal) if kind == "open" else None)
     area_eff, S_eff, how = area, S, ""
     if phi < 1.0 and walls_t > 0:
         if kind == "round":

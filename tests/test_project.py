@@ -162,6 +162,28 @@ def test_syntax_error_in_a_sibling_points_at_the_sibling(tmp_path):
     assert exc.value.message.startswith("SyntaxError: ")
 
 
+def test_a_sibling_imported_by_its_bare_name_suggests_its_project_path(tmp_path):
+    """G2b final fixes (the after-probe): `from pcb import Pcb` in parts/main.py fails (the project root is on the
+    path, not parts/); the error names the import that works."""
+    (tmp_path / "project.toml").write_text("")
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / "pcb.py").write_text("X = 1\n")
+    (tmp_path / "parts" / "main.py").write_text("from aicad import Part\nfrom pcb import X\n\n\nclass Main(Part):\n"
+                                                "    pass\n")
+    with pytest.raises(AicadError) as exc:
+        load_part_class("parts/main.py", root=tmp_path)
+    assert exc.value.code == "import-error"
+    assert exc.value.message == ("ModuleNotFoundError: No module named 'pcb': a project module imports by its path "
+                                 "from the project root: from parts.pcb import ..."), exc.value.message
+
+
+def test_the_sibling_import_is_documented_where_projects_are():
+    from aicad.help_pages import api_text
+
+    readme = (Path(__file__).parents[1] / "README.md").read_text()
+    assert "from parts.pcb import Pcb" in api_text() and "from parts.pcb import Pcb" in readme
+
+
 # --- reload --------------------------------------------------------------------------------------
 
 

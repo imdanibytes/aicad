@@ -40,7 +40,8 @@ the slots; belt_ok passes: 10 teeth in mesh, 642mm to cut; its tensioner the idl
 M3x25 pull screw, its 12mm of range taking up 24mm of belt against belt_ok's 7.69mm); drive-sizing (drives: 29.4mN·m
 needed at 300rpm against 331 available, inertia ratio 1.8, no warning; sag 0.00708mm on each rod; every mass read
 from the parts, none typed); pen-lift (mech.Swing on the horn over 0 to 30deg, mech.Follower on the sleeve: the pen
-rises 4.82mm and rests on the paper at 0deg, clear of the horn, so lifts passes with no servo-preload warning)."""
+rises 4.82mm and rests just over the paper at 0deg, clear of the horn, so lifts passes with no servo-preload
+warning)."""
 import math
 
 from aicad import (M2, M3, Angle, Assembly, Box, Cylinder, Datum, Extrude, Holes, Length, Part, Pose, Sketch, deg,
@@ -95,9 +96,9 @@ class FixedEnd(EndBlock):
 
 
 class Carriage(Part):
-    """The carriage (60 x 60 x 24mm, z 13 to 37, printed upright), its origin on the axis at x = travel: four LM8UU in
-    shouldered press pockets, two from each end on each rod; a clamp tower on its top (z 37 to the belt's plane + 3.5)
-    with two printed tooth clamps; on its +y side an ear with the pen sleeve's slide bore and, on top, the SG90's
+    """The carriage (60 x 60 x 24mm, z 13 to 37, printed on its -x end), its origin on the axis at x = travel: four
+    LM8UU in shouldered press pockets, two from each end on each rod; a clamp tower on its top (z 37 to the belt's
+    plane + 3.5) with two printed tooth clamps; on its +y side an ear with the pen sleeve's slide bore and, on top, the SG90's
     pocket (the servo laid along +x, its tabs on the pocket's face, two M2 into pilots)."""
 
     process = "fdm"
@@ -115,7 +116,7 @@ class Carriage(Part):
         self.slot_a = Holes(hole.belt_clamp(), at=[xyz(x=-12 * mm, y=R - OFF)]).through(self.tower.top)
         self.slot_b = Holes(hole.belt_clamp(), at=[xyz(x=12 * mm, y=R - OFF)]).through(self.tower.top)
         self.sleeve_bore = Holes(hole.bore(16 * mm, fit="slide"), at=[xyz(x=PEN[0], y=PEN[1])]).through(self.ear.top)
-        sx, sy, sz = SERVO
+        _, sy, sz = SERVO
         mid = sy + 5.45 * mm  # the servo's body centre along y: its shaft 5.9mm from one end of 22.7mm
         self.servo_block = Box(22 * mm, 36 * mm, 19 * mm).at(-19 * mm, 38 * mm, 37 * mm)
         mouth = Sketch.rect(23.3 * mm, 12.8 * mm).on(self.servo_block.right, offset=xyz(y=mid, z=sz))
@@ -136,8 +137,8 @@ class Carriage(Part):
 
 class MotorBridge(Part):
     """The motor's bridge (printed upside down, on its plate): a 5mm plate at z 42 to 47 on two legs at x ±29, made to
-    the nema_motor card (the pilot through, four M3 counterbored from the top into the motor's threads); its origin
-    on the motor's axis."""
+    the nema_motor card (the pilot through, four M3 in plain clearance holes from the top into the motor's threads,
+    their heads on the plate); its origin on the motor's axis."""
 
     process = "fdm"
     print_direction = (0, 0, -1)
@@ -214,7 +215,8 @@ class PenSleeve(Part):
 
 
 class Pen(Part):
-    """A Ø10 x 130mm pen (assumed: plotters take 8 to 12mm pens), its tip 0.5mm over the base: on the paper."""
+    """A Ø10 x 130mm pen (assumed: plotters take 8 to 12mm pens), its tip 0.5mm over the base: just over the
+    paper."""
 
     process = "none"
     material = "abs"

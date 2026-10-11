@@ -147,13 +147,15 @@ Each skill's example builds a piece of its own, none of them one of these (`aica
 my-enclosure/
   project.toml      # the default process and material, the printer ([fdm]), fits, materials
   parts/
-    enclosure.py    # one top-level part or assembly per file; plain imports between files
+    enclosure.py    # one top-level part or assembly per file; imports between them from the root: from parts.pcb import Pcb
     pcb.py
   out/              # renders and exports (gitignore it)
   .aicad/cache/     # the build cache (gitignore it)
 ```
 
 A file that defines several parts names the one to build with `__main_part__ = Enclosure`, or the target picks one: `parts/enclosure.py:Lid`.
+
+The project root is on Python's path, not `parts/`: one part file imports another by its path from the root, `from parts.pcb import Pcb` (`from pcb import Pcb` is an `import-error` that names this form).
 
 **Process.** aicad does not assume 3D printing. `project.toml` sets the project's default process under `[project]`: `fdm` (printing), `sls` (powder sintering), `cnc` (machining) or `none`. Without one, a project with a `[printer]` (or `[fdm]`) section is `fdm`, and anything else, including no `project.toml`, is `none`. Only `fdm` has lints so far.
 

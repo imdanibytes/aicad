@@ -168,7 +168,10 @@ _LINES = (
     "  slide = mech.Slide(self.carriage, along=\"+z\", range=(0*mm, 60*mm), at=self.travel, "
     "carried=[self.bearings, self.tube], rides=[self.rods, self.screw])",
     "    along: \"+x\" ... \"-z\" or a direction (x, y, z), in the assembly's axes; at: where the part is built "
-    "(default the range's low end); carried parts move with it; rides (rods, a rail, the lead screw: what it touches "
+    "(default the range's low end); range, at and slide.to() positions are on one scale along the slide that you "
+    "choose, not offsets from the part's placement: position p moves the part p - at from where it is built (placed "
+    "at x = 40mm + travel: range=(-50*mm, 130*mm), at=40*mm + travel, or the same motion as range=(-90*mm, 90*mm), "
+    "at=travel); carried parts move with it; rides (rods, a rail, the lead screw: what it touches "
     "by design) are never swept against the moving parts",
     "  yield mech.turns(self, slide)   the whole range, continuous, both ends; over=20*mm: from where it is built, "
     "that far",
@@ -347,14 +350,19 @@ _BELT_LINES = (
     "Warnings are allowable by code, self.allow(\"belt-idler\", reason=...): belt-mesh (teeth, wrap), belt-idler,",
     "belt-face, belt-tensioner, belt-align (spans), inertia-ratio (drives), servo-preload (lifts), rod-sag (sag).",
     "",
+    "Slides: mech.Slide(part, along=, range=, at=) as on aicad help gears: range, at and slide.to() positions are on",
+    "one scale along the slide that you choose, not offsets from the part's placement; position p moves the part",
+    "p - at from where it is built (its placement is never read).",
+    "",
     "Motion: a belt is a Train link, (belt, pulley, slide): the slide moves the pulley's pitch radius per radian",
     "(40mm a turn on a 20T). Which way a + turn moves the slide is measured at build, from the layout:",
     "s·sign(z·N)·sign(d·u) (s the wrap's sense, z the pulley's axis, N the belt plane's normal, d the span at the",
-    "clamp the slide holds, u the slide's direction); the stroke's message says it. Any turns stroke that moves a",
-    "belt's clamps or wraps re-solves its band at every step, sweeping it against everything but its wraps and its",
-    "clamps' parts (the band's teeth sit in a pulley's grooves: no_interference with them fails by design). A stroke",
-    "would stretch an open belt (its length ranging past the stroke limit) fails at that step, as does a path the",
-    "stroke makes unroutable. A clamp running into a flange is the carriage's own sweep. reach(...,",
+    "clamp the slide holds, u the slide's direction); a Train's stroke, turns(self, train, over=), says it. Any",
+    "turns stroke that moves a belt's clamps or wraps re-solves its band at every step, sweeping it against",
+    "everything but its wraps and its clamps' parts (the band's teeth sit in a pulley's grooves: no_interference with",
+    "them fails by design). A stroke that would stretch an open belt (its length ranging past the stroke limit)",
+    "fails at that step, as does a path the stroke makes unroutable. A clamp running into a flange is the",
+    "carriage's own sweep. reach(...,",
     "at=slide.to(100*mm)) also re-solves it at that position, a list of positions [x.to(100*mm), y.to(0*mm)] together.",
     "Two axes: mech.turns(self, [x_slide, y_slide]) sweeps the rectangle, each pair along its own lines at a spacing",
     "under the pair's combined width, and a belt on either re-solved. A Swing (a horn turned about a servo's shaft)",

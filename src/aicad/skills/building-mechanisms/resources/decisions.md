@@ -103,8 +103,8 @@ ends in the carriage's clamps. Declare it, don't draw it: name the wraps in orde
 as the belt goes round it seen from +z (the belt plane's side), and the clamps it ends in; aicad solves the path at
 the pitch line, its length, wrap and teeth in mesh, and builds the band. One `Slide` for the carriage goes to
 `belt_ok` (its spans: the belt's length change over the stroke, as tension, under the stroke limit) and to `turns`
-(the band re-solved at every step); which way a + turn moves the carriage is measured at build, and the stroke's
-message says it. The length to cut is `belt_ok`'s (the path and both clamps' teeth, to an even mm). A closed loop
+(the band re-solved at every step); which way a + turn moves the carriage is measured at build, and a Train's
+stroke (`turns(self, train, over=...)`) says it in its message. The length to cut is `belt_ok`'s (the path and both clamps' teeth, to an even mm). A closed loop
 (`closed=True`, snapped to a stock length) is for shaft-to-shaft drives only. `aicad help belts` has the rules.
 
     R = Pulley(20).spec.pd / 2  # the 20T's pitch radius: the top run's y

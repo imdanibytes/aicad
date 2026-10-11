@@ -244,14 +244,35 @@ def _module_name(path: Path, root: Path) -> str:
     return f"aicad_project_{digest}." + ".".join(rel.parts)
 
 
-def _import_error(err: BaseException, file: str) -> ProjectError:
+def _import_error(err: BaseException, file: str, root: Path | None = None) -> ProjectError:
     """`import-error` at the user's line: a SyntaxError's own file and line,
-    else the innermost user frame of the traceback."""
+    else the innermost user frame of the traceback. A module not found that
+    is a project file under another path (`from pcb import X` for
+    parts/pcb.py) names the import that works (G2b final fixes)."""
     if isinstance(err, SyntaxError):
         source = f"{err.filename}:{err.lineno}" if err.filename and err.lineno else None
         return ProjectError(f"{type(err).__name__}: {err.msg}", path=file, code="import-error", source=source)
     _, user_source, _ = _classify(err)
-    return ProjectError(_exception_text(err), path=file, code="import-error", source=user_source)
+    text = _exception_text(err)
+    dotted = _project_module(err.name, root) if isinstance(err, ModuleNotFoundError) and err.name else None
+    if dotted is not None:
+        text += f": a project module imports by its path from the project root: from {dotted} import ..."
+    return ProjectError(text, path=file, code="import-error", source=user_source)
+
+
+def _project_module(name: str, root: Path | None) -> str | None:
+    """The dotted path from `root` of a project module whose last part is `name`'s (`parts.pcb` for `pcb`), when
+    it is not `name` itself; None when the project has none (hidden folders, out/ and caches skipped)."""
+    if root is None or "." in name:
+        return None
+    found = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if not d.startswith((".", "__")) and d != "out")
+        here = Path(dirpath).relative_to(root)
+        if f"{name}.py" in filenames or (name in dirnames and (Path(dirpath) / name / "__init__.py").is_file()):
+            found.append(".".join((*here.parts, name)))
+    found = [f for f in found if f != name]
+    return min(found, key=lambda f: (f.count("."), f)) if found else None
 
 
 def _import(path: Path, root: Path, file: str):
@@ -265,7 +286,7 @@ def _import(path: Path, root: Path, file: str):
         loader.exec_module(module)
     except (SyntaxError, ImportError) as err:
         sys.modules.pop(name, None)
-        raise _import_error(err, file) from err
+        raise _import_error(err, file, root) from err
     except BaseException:
         sys.modules.pop(name, None)
         raise

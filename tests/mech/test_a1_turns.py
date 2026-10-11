@@ -181,6 +181,59 @@ def test_an_unexported_motion_is_refused_naming_the_port():
            'Quiet.build(), and name it self.x.travel (aicad help addressing)' in c.message, c.message
 
 
+class Stroked(Unit):
+    """A unit with a `travel` param: a Slide's port name is taken, so its export is named by its attribute. The car
+    1mm over the rail: clear over the whole stroke."""
+
+    travel: Length = 0 * mm
+
+    def build(self):
+        self.rail = Rail()
+        self.car = Car().at(0 * mm, 0 * mm, 1 * mm)
+        self.slide = mech.Slide(self.car, along="+x", range=(0 * mm, 160 * mm))
+
+
+def _top(unit, motion):
+    class Top(Assembly):
+        def build(self):
+            self.x = unit()
+
+        def checks(self):
+            yield mech.turns(self, motion(self))
+
+    [c] = [c for c in build(Top()).checks if c.path == "top"]
+    return c
+
+
+def test_a_taken_port_name_names_the_export_by_its_attribute():
+    c = _top(Stroked, lambda s: s.x.slide)
+    assert c.code == "encapsulation", c.message
+    assert 'add self.port("slide", self.slide) in Stroked.build(), and name it self.x.slide' in c.message, c.message
+
+    class Exporting(Stroked):  # the fix it names is a legal port beside the param
+        def build(self):
+            super().build()
+            self.port("slide", self.slide)
+
+    c = _top(Exporting, lambda s: s.x.slide)
+    assert c.status == "pass", c.message
+
+
+def test_a_slide_made_by_a_method_is_kept_and_exported_as_its_travel():
+    class Made(Unit):
+        def build(self):
+            self.rail = Rail()
+            self.car = Car()
+
+        def slide(self):
+            return mech.Slide(self.car, along="+x", range=(0 * mm, 160 * mm), rides=[self.rail])
+
+    c = _top(Made, lambda s: s.x.slide())
+    assert c.code == "encapsulation", c.message
+    assert ('keep one and export it in Made.build() (self.travel = <the Slide>; self.port("travel", self.travel)), '
+            'forwarded a level at a time, then name it self.x.travel') in c.message, c.message
+
+
 def test_a_belt_in_an_exported_axis_is_re_solved_where_its_axis_is_placed():
     """G2b's belt axis turned 90deg in a holder, its stroke swept from the holder through its export: the band passes
     0.3mm over the low post at every step, as when the axis sweeps itself (tests/mech/test_belt_motion.py)."""

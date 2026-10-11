@@ -59,6 +59,16 @@ def test_nodes_lie_at_attach_heights(portal):
     assert 37.5 in heights and 0.0 in heights and 105.0 in heights
 
 
+def test_a_point_is_held_at_its_own_height_along_the_member(portal):
+    # a point in the plate above a leg: the plate holds it there, not the leg's top 4mm below (the nearest node);
+    # a lap's patch corner held at the ply's own station (E1 Fix B)
+    frame = Frame()
+    m = build_member(frame, portal, 1500.0, [(-29, 0, 0), (29, 0, 0), (-29, 0, 104)])
+    k = m.attach(frame, (-29, 0, 104))
+    [arm] = [t for t in frame.ties if t.j == k]
+    assert frame.nodes[arm.i][2] == pytest.approx(104) and frame.nodes[arm.i][0] == pytest.approx(0)
+
+
 def test_a_hole_split_joins_back(portal):
     result = build(Drilled())
     frame = Frame()

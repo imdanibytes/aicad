@@ -266,3 +266,45 @@ def test_a_skew_member_bends_about_both_its_axes():
     along_z = 2 * P * L ** 3 / (3 * E * Iy) + 2 * P * L / (G * KAPPA * A_)
     assert tip[:3] @ y == pytest.approx(along_y, rel=1e-9) and tip[:3] @ z == pytest.approx(along_z, rel=1e-9)
     assert tip[3:] @ x == pytest.approx(T * L / (G * J), rel=1e-9)
+
+
+def _block_on_corners():
+    """A post on a block bearing on the ground at its four corners (one-way, all on one rigid pair: one of them
+    redundant), held in-plane and in twist at its centre."""
+    f = Frame()
+    ground, block = f.node((0, 0, 0)), f.node((0, 0, 0))
+    up = ((0, 0, 1), (1, 0, 0), (0, 1, 0))
+    f.ties.append(Tie(ground, block, up, (1, 2, 3)))
+    corners = []
+    for x, y in ((10, 20), (-10, 20), (-10, -20), (10, -20)):
+        a, b = f.node((x, y, 0)), f.node((x, y, 0))
+        f.ties += [Tie(ground, a, arm=True), Tie(block, b, arm=True)]
+        corners.append(len(f.ties))
+        f.ties.append(Tie(a, b, up, (0,), one_way=True))
+    top = f.node((0, 0, 50))
+    f.beams.append(Beam(block, top, E, G, A, IY, IZ, 0.1 * A * B * B, KAPPA * A, KAPPA * A, (1, 0, 0)))
+    return f, ground, top, corners
+
+
+def test_a_redundant_contact_released_is_not_engaged_again_on_rounding(monkeypatch):
+    # pressed by 1kN and tipped both ways: the even split pulls at one corner (250 - 150 - 150), yet the block stands
+    # on the other three (the fourth corner is redundant); its release moves the frame by rounding alone, which must
+    # not close it again (E1 Fix B: the probe's patches cycled until out of passes)
+    import aicad.structure.frame as fr
+
+    f, ground, top, corners = _block_on_corners()
+    n = len(f.nodes)
+    closing = -sum(row for k in corners for row, _ in fr._rows(f, f.ties[k], n))  # every corner pressed in
+    real = fr._equilibrium
+    calls = []
+
+    def rounded(K, F, Z):  # each solve's rounding a little different: 1e-13mm more each time, closing every corner
+        u, motion = real(K, F, Z)
+        calls.append(1)
+        return (None if u is None else u + 1e-13 * len(calls) * closing), motion
+
+    monkeypatch.setattr(fr, "_equilibrium", rounded)
+    sol = solve(f, {ground: range(6)}, {top: np.array([0.0, 0.0, -1000.0, 12000.0, 6000.0, 0.0])})
+    assert sol.converged
+    pressing = [sol.tie_forces[k][0] for k in corners]
+    assert min(pressing) >= -1e-6 and sum(pressing) == pytest.approx(1000.0)

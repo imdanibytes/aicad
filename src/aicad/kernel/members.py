@@ -19,6 +19,7 @@ from aicad.structure.frame import Beam, Frame, Tie
 from aicad.structure.sections import about, composite, overlaps, principal
 
 SPAN_NODES = 10  # about this many nodes along a chain (spec: about 10 stations)
+LEVEL = 2e-3  # mm: a node this near a point's height along the axis is at it (attach heights within 1µm merge; tolerance)
 
 
 def own_axes(b: Built) -> list[np.ndarray]:
@@ -94,9 +95,12 @@ class Member:
         return self.groups[0][0].s - self.groups[0][0].w / 2 if self.groups else 0.0
 
     def nearest(self, frame: Frame, p) -> int:
-        """The member node nearest the point `p`."""
+        """The member node nearest the point `p` at its own height along the axis (a point in a plate above a leg is
+        the plate's; a lap's patch corner its ply's at that station), else the nearest of all."""
         p = np.asarray(p, float)
-        return min(self.nodes.values(), key=lambda k: float(np.linalg.norm(np.subtract(frame.nodes[k], p))))
+        h = float(p @ self.axis)
+        level = [k for (_, hk), k in self.nodes.items() if abs(hk - h) <= LEVEL]
+        return min(level or self.nodes.values(), key=lambda k: float(np.linalg.norm(np.subtract(frame.nodes[k], p))))
 
     def attach(self, frame: Frame, p, tag=None) -> int:
         """A frame node at `p`, held to the nearest member node by a rigid arm (the node itself when it is there)."""

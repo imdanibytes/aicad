@@ -16,6 +16,9 @@ SINGULAR = 1e-12  # a scaled eigenvalue under this: the frame moves freely (a me
 # shorter than this has no length (mm)
 AT_ONE_POINT = 1e-3
 NO_LENGTH = 1e-9
+# a contact's force or a step's closing this small against the loads or the motion is rounding (patches tied at their
+# corners make redundant ties, whose least-squares forces carry the solver's noise)
+ROUNDING = 1e-6
 
 
 @dataclass
@@ -164,6 +167,45 @@ def _null(C, ncols):
     return Vt[rank:].T
 
 
+def _condense(frame: Frame, fixed: dict, n: int) -> tuple[np.ndarray, list]:
+    """The arms as a map from the kept nodes' dofs: `(P, slaves)`, P (6n x 6m) carrying the kept nodes' motion to every
+    node's (a slave node moves rigidly with its arm's master: u_j = u_i + θ_i x r, θ_j = θ_i), `slaves` the arms it
+    takes `(tie index, slave node)`, leaves first. Each node is a slave once, never a held one, never in a loop."""
+    master: dict = {}
+    for k, t in enumerate(frame.ties):
+        if t.arm and t.j != t.i and t.j not in master and t.j not in fixed:
+            master[t.j] = k
+    depth: dict = {}
+
+    def deep(j, seen=()):
+        if j not in master:
+            return 0
+        if j in depth:
+            return depth[j]
+        if j in seen:  # a loop of arms: this one stays a row
+            del master[j]
+            return 0
+        got = 1 + deep(frame.ties[master[j]].i, (*seen, j))
+        if j in master:
+            depth[j] = got
+        return got if j in master else 0
+
+    for j in list(master):
+        deep(j)
+    kept = [a for a in range(n) if a not in master]
+    col = {a: c for c, a in enumerate(kept)}
+    P = np.zeros((6 * n, 6 * len(kept)))
+    for a, c in col.items():
+        P[6 * a:6 * a + 6, 6 * c:6 * c + 6] = np.eye(6)
+    for j in sorted(master, key=lambda x: depth.get(x, 0)):  # masters before their slaves
+        i = frame.ties[master[j]].i
+        A = np.eye(6)
+        A[:3, 3:] = -_skew(np.subtract(frame.nodes[j], frame.nodes[i]))
+        P[6 * j:6 * j + 6] = A @ P[6 * i:6 * i + 6]
+    slaves = [(master[j], j) for j in sorted(master, key=lambda x: -depth.get(x, 0))]
+    return P, slaves
+
+
 def _checked(frame: Frame) -> None:
     """Refuse a frame the solver cannot stand behind: a beam of no length, a tie (not an arm) between nodes apart,
     a one-way tie holding anything but its normal."""
@@ -251,13 +293,30 @@ def solve(frame: Frame, fixed: dict, loads: dict, *, passes: int | None = None) 
         Cc = np.array([one[k] for k in sorted(active)]) @ Z0
         return Z0 @ _null(Cc, Z0.shape[1])
 
+    # the arms condensed out (E1 Fix B: the probe's least squares over every row took most of its time): the other
+    # rows' forces from the kept nodes' equilibrium, then each arm, leaves first, takes what is left at its slave node
+    P, slaves = _condense(frame, fixed, n)
+    armed = {k for k, _ in slaves}
+    rest = [(row, who) for row, who in zip(base, owner) if who[0] not in armed]
+    rest_P = np.array([row for row, _ in rest]) @ P if rest else np.zeros((0, P.shape[1]))
+    arm_rows = {k: _rows(frame, frame.ties[k], n) for k, _ in slaves}
+
     def forces_of(u, active):
-        rows = base + [one[k] for k in sorted(active)]
-        who = owner + [(k, 0) for k in sorted(active)]
-        lam = np.linalg.lstsq(np.array(rows).T, K @ u - F, rcond=None)[0] if rows else np.zeros(0)
+        order = sorted(active)
+        rows = [row for row, _ in rest] + [one[k] for k in order]
+        who = [w for _, w in rest] + [(k, 0) for k in order]
+        residual = K @ u - F
+        C = np.vstack([rest_P, np.array([one[k] for k in order]) @ P]) if order else rest_P
+        lam = np.linalg.lstsq(C.T, P.T @ residual, rcond=None)[0] if len(C) else np.zeros(0)
         out: dict = {}
         for (k, dof), value in zip(who, lam):
             out.setdefault(k, np.zeros(6))[dof] = value
+        left = residual - (np.array(rows).T @ lam if rows else 0.0)
+        for k, j in slaves:
+            f = left[6 * j:6 * j + 6].copy()
+            out[k] = f
+            for row, d in arm_rows[k]:
+                left = left - row * f[d]
         return out
 
     u, motion = _equilibrium(K, F, space(engaged))
@@ -269,7 +328,7 @@ def solve(frame: Frame, fixed: dict, loads: dict, *, passes: int | None = None) 
         # from i; a support's λ its reaction on the frame. A one-way tie pulls when its λ is negative
         pulling = {k: forces.get(k, np.zeros(6))[0] for k in engaged}
         worst = min(pulling, key=lambda k: (pulling[k], k), default=None)
-        if worst is None or pulling[worst] >= -1e-9 * scale:
+        if worst is None or pulling[worst] >= -ROUNDING * scale:
             converged = True
             break
         engaged.discard(worst)
@@ -278,10 +337,13 @@ def solve(frame: Frame, fixed: dict, loads: dict, *, passes: int | None = None) 
             step = (target - u) if motion is None else motion
             size = max(float(np.abs(step).max()), 1e-300)
             alpha, closing = (1.0 if motion is None else np.inf), None
+            # a step closes a released tie when it would press in past rounding: one that is redundant (its patch's
+            # other corners hold the same motion) moves by rounding alone, and closing it on that would cycle
+            room = ROUNDING * max(size, float(np.abs(u).max()))
             for k in sorted(set(one) - engaged):
                 rate = float(one[k] @ step)
-                if rate < -1e-9 * size:
-                    gap = max(float(one[k] @ u), 0.0)
+                gap = max(float(one[k] @ u), 0.0)
+                if rate < -1e-9 * size and (motion is not None or gap + rate < -room):
                     if gap / -rate < alpha:
                         alpha, closing = gap / -rate, k
             if closing is None and motion is not None:  # nothing it can close on: free under the loads

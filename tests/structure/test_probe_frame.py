@@ -34,3 +34,25 @@ def test_with_the_rods_bearing_on_both_towers_it_holds():
     c = _holds("HoldsStrut")
     assert c.passed and c.warns == "printed-near-heat", c.message
     assert "xbelt's tension closes its wraps" in c.message and c.measured.value < 0.5
+
+
+def _figure(c, name):
+    [value] = [i.value.value for i in c.inputs if i.name == name]
+    return value
+
+
+def test_the_probes_figures_are_the_research_hand_table(as_built):
+    """The research's hand table for the probe's base (e1-shared.md, "The probe's frame, by hand"): the base moment
+    12.1 N·m (89N x 136mm) carried at each seam in both bounds; with the joints pinned the seam's couple that moment
+    over its plies' mid-planes (the research's 5mm; the model's plies 4.82mm apart, a nut trap's pocket in one), 2.4kN,
+    807N a screw. The rigid closing is the research's plate-only 54mm plus the give at the seams and the bridge's feet:
+    about twice it, in linear theory far outside small deflection either way."""
+    c = as_built
+    for seam in ("tile_c–arm_l (3 M3)", "tile_c–arm_r (3 M3)"):
+        for bound in ("rigid", "pinned"):
+            assert _figure(c, f"{seam} seam moment (xbelt's tension, {bound})") == pytest.approx(12.1, rel=0.03)
+        assert _figure(c, f"{seam} seam couple (xbelt's tension, pinned)") == pytest.approx(2400, rel=0.15)
+        assert _figure(c, f"{seam} seam screw (xbelt's tension, pinned)") == pytest.approx(807, rel=0.15)
+    assert 54 < c.measured.value < 2.5 * 54
+    assert "x1.03" in c.message  # arm_r's 12.1MPa over 11.8MPa reads over 1, not "x1"
+    assert "xbridge–arm_l (2 M3 at x -247mm)" in c.message and "xbridge–arm_l (2 M3 at x -189mm)" in c.message

@@ -7,7 +7,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from aicad.kernel.connections import on_face
+from aicad.core.units import Quantity, record_text
+from aicad.kernel.connections import corners, on_face
 from aicad.kernel.loads import entry
 from aicad.kernel.members import build_member, member_modulus, section_reduction
 from aicad.structure.frame import Frame, Tie
@@ -36,6 +37,8 @@ class Joint:
     nodes: tuple = (0, 0)
     edge: tuple | None = None  # its contact patch's extent (u_min, u_max, v_min, v_max) from its centroid
     plies: tuple = (0.0, 0.0)  # the material along the screws in a and in b at the first screw (mm)
+    grip: list = field(default_factory=list)  # its patch's corners: (a's node, b's node, the patch's rows)
+    where: str = ""  # where it is, when another joint joins the same two parts ("at x -247mm")
 
     def held(self, bound: str) -> tuple:
         if bound == "rigid" or self.pattern == "spread":
@@ -47,14 +50,15 @@ class Joint:
         from aicad.hole.checks import size_name
 
         size = size_name(self.screws[0].screw) if self.screws else ""
-        return f"{self.a}–{self.b} ({len(self.screws)} {size})"
+        return f"{self.a}–{self.b} ({len(self.screws)} {size}{' ' + self.where if self.where else ''})"
 
 
 @dataclass
 class Model:
     """The frame of a path: `frame` (members, arms), `members` by name, `joints`, `bonds` (ties other than joints:
-    `(kind, a, b, tie, what)` for contacts, touches and bare joint()s), `loads` (node -> carried loads), `supports`
-    (`(Held, node)`), `anchor` (the node a balanced case is held at)."""
+    `(kind, a, b, tie, what, bound)` for contacts, touches and bare joint()s, `bound` the one it is tied in, or None
+    for both), `loads` (node -> carried loads), `supports` (`(Held, node)`), `anchor` (the node a balanced case is
+    held at)."""
 
     frame: Frame
     members: dict
@@ -74,7 +78,11 @@ class Model:
             ties.append(Tie(ground, on, h.frame, h.dofs if bound == "rigid" else h.pinned_dofs, tag=("support", h)))
         for j in self.joints:
             ties.append(Tie(j.nodes[0], j.nodes[1], j.frame, j.held(bound), tag=("joint", j)))
-        for kind, a, b, tie, what in self.bonds:
+            if bound == "rigid" and j.lap:  # a screwed lap's plies act as one section: held together across its patch
+                ties += [Tie(i, k, rows, (0, 1, 2), tag=("grip", j)) for i, k, rows in j.grip]
+        for kind, a, b, tie, what, only in self.bonds:
+            if only is not None and only != bound:
+                continue
             if kind == "jointed" and bound == "pinned":
                 tie = Tie(tie.i, tie.j, tie.frame, (0, 1, 2), tag=tie.tag)
             ties.append(tie)
@@ -120,6 +128,12 @@ def _joint(a: str, b: str, screws, contact) -> Joint:
     return Joint(a, b, screws, point, frame, "line" if off <= LINE else "spread", contact)
 
 
+def _laps(ma, mb, contact) -> bool:
+    """Whether a screwed patch between members `ma` and `mb` is a lap: both run across its normal."""
+    n = np.asarray(contact.normal, float)
+    return abs(float(ma.axis @ n)) < 0.5 and abs(float(mb.axis @ n)) < 0.5
+
+
 def _edge(j: Joint) -> tuple | None:
     """The joint's contact patch's extent in its rows (u along the line, v across), from the screws' centroid."""
     if j.contact is None:
@@ -160,6 +174,7 @@ def build_model(node, graph, path: list, profile, links: dict, carried: list, he
     attach = {p: [] for p in path}
     joins = {p: [] for p in path}  # where each part joins the rest of the path: what decides its axis
     groups = {}
+    patch = {}  # a contact's corners: where it bears when it tips
     for (a, b), link in links.items():
 
         joins[a].append(entry(link))
@@ -169,9 +184,16 @@ def build_model(node, graph, path: list, profile, links: dict, carried: list, he
             for s in ss:
                 attach[a].append(s.point)
                 attach[b].append(s.point)
-        for c in link.contacts:
-            attach[a].append(c.centre)
-            attach[b].append(c.centre)
+                for mid, p in s.clamped:  # a ply it clamps, held by its shank
+                    if mid in attach:
+                        attach[s.a].append(p)
+                        attach[mid].append(p)
+        screwed = {id(c) for _, c in groups[(a, b)] if c is not None}
+        for c in link.contacts:  # a screwed patch's corners: where a rigid lap's plies are held together
+            patch[id(c)] = corners(c)
+            for p in (c.centre, *(patch[id(c)] if id(c) in screwed else ())):
+                attach[a].append(p)
+                attach[b].append(p)
         if link.touch is not None:
             attach[a].append(link.touch.point)
             attach[b].append(link.touch.point)
@@ -206,6 +228,25 @@ def build_model(node, graph, path: list, profile, links: dict, carried: list, he
                                   walls_t=walls_t, phi=phi, axis=axis)
     model = Model(frame, members)
     for (a, b), link in links.items():
+        screwed = {id(c) for _, c in groups[(a, b)] if c is not None}
+        for c in link.contacts:
+            rows = _frame_of(c.normal)
+            if id(c) in screwed:
+                # the patch a joint's screws pass through bears at its centre, free to turn about the screws' line in
+                # the pinned bound; a rigid lap grips it at its corners instead (below), a rigid joint holds it whole
+                i, k = members[c.a].attach(frame, c.centre), members[c.b].attach(frame, c.centre)
+                lap = _laps(members[c.a], members[c.b], c)
+                model.bonds.append(("contact", c.a, c.b, Tie(i, k, rows, (0,), one_way=True, tag=("contact", c)), c,
+                                    "pinned" if lap else None))
+                continue
+            # any other patch bears at its corners, each side's held by arms to its member at the patch's centre (a
+            # bearing plate: it tips, it does not stiffen the member it spans)
+            na, nb = members[c.a].nearest(frame, c.centre), members[c.b].nearest(frame, c.centre)
+            for p in patch[id(c)]:
+                i, k = frame.node(p), frame.node(p)
+                frame.ties += [Tie(na, i, arm=True, tag=("arm", c.a)), Tie(nb, k, arm=True, tag=("arm", c.b))]
+                model.bonds.append(("contact", c.a, c.b, Tie(i, k, rows, (0,), one_way=True, tag=("contact", c)), c,
+                                    None))
         for ss, contact in groups[(a, b)]:
             j = _joint(a, b, ss, contact)
             ma, mb = members[j.a], members[j.b]  # the heads' part first, whichever order the link names them
@@ -216,21 +257,33 @@ def build_model(node, graph, path: list, profile, links: dict, carried: list, he
                 j.lever = abs(float(np.subtract(cb, ca) @ np.asarray(j.frame[0])))
             j.edge = _edge(j)
             j.plies = (_ply(node.children[j.a].shape, j, -1), _ply(node.children[j.b].shape, j, +1))
+            if j.lap and contact is not None:  # its patch's corners, each at its ply's own station; rows from a into b
+                rows = _frame_of(np.asarray(contact.normal, float) * (1.0 if contact.a == j.a else -1.0))
+                j.grip = [(ma.attach(frame, p), mb.attach(frame, p), rows) for p in patch[id(contact)]]
             model.joints.append(j)
-        for c in link.contacts:
-            i, k = members[c.a].attach(frame, c.centre), members[c.b].attach(frame, c.centre)
-            model.bonds.append(("contact", c.a, c.b, Tie(i, k, _frame_of(c.normal), (0,), one_way=True,
-                                                         tag=("contact", c)), c))
+        for s in link.screws:  # each ply a screw clamps between its two parts is held across it by its shank
+            for mid, p in s.clamped:
+                if mid in members:
+                    i, k = members[s.a].attach(frame, p), members[mid].attach(frame, p)
+                    model.bonds.append(("clamp", s.a, mid, Tie(i, k, _frame_of(s.axis), (1, 2), tag=("clamp", s)),
+                                        s, None))
         if link.touch is not None:
             t = link.touch
             i, k = members[t.a].attach(frame, t.point), members[t.b].attach(frame, t.point)
             tie = (Tie(i, k, _frame_of(t.axis), (1, 2), tag=("touch", t)) if t.axis is not None else
                    Tie(i, k, _frame_of((0, 0, 1)), (0, 1, 2), tag=("touch", t)))
-            model.bonds.append(("touch", t.a, t.b, tie, t))
+            model.bonds.append(("touch", t.a, t.b, tie, t, None))
         if link.jointed is not None and not (link.screws or link.contacts or link.touch):
             jd = link.jointed
             i, k = members[jd.a].attach(frame, jd.point), members[jd.b].attach(frame, jd.point)
-            model.bonds.append(("jointed", jd.a, jd.b, Tie(i, k, _frame_of((0, 0, 1)), tag=("jointed", jd)), jd))
+            model.bonds.append(("jointed", jd.a, jd.b, Tie(i, k, _frame_of((0, 0, 1)), tag=("jointed", jd)), jd,
+                                None))
+    for j in model.joints:  # two joints between the same parts are told apart by where they are
+        same = [x for x in model.joints if {x.a, x.b} == {j.a, j.b}]
+        if len(same) > 1:
+            spread = np.ptp(np.array([x.point for x in same]), axis=0)
+            k = int(np.argmax(spread))
+            j.where = f"at {'xyz'[k]} {record_text(Quantity(float(j.point[k]), 'length'))}"
     for c in carried:
         k = members[c.holder].attach(frame, c.point)
         model.load_nodes.setdefault(k, []).append(c)

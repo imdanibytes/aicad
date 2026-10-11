@@ -3,7 +3,7 @@ stubby block outside the beam model, a tab across its layers failing where the s
 mechanism named, the deflection limit, the bounds; a changed service_temp measured again, not replayed."""
 import pytest
 
-from aicad import Assembly, Box, Datum, N, Part, build, mm
+from aicad import M3, M3_HEATSET, Assembly, Box, Datum, Holes, N, Part, build, hole, mm, xyz
 from aicad.profile import Profile
 from aicad.structure import Load, Support, holds
 
@@ -218,3 +218,156 @@ def test_a_changed_service_temp_checks_holds_again(tmp_path, monkeypatch):
     assert run("None").warns is None and len(ran) == 1  # a full hit: its verdicts replayed, holds not measured
     hot = run("55")
     assert len(ran) == 2 and hot.passed and hot.warns == "printed-near-heat" and "55°C" in hot.message
+
+
+# --- the verdict's branches (E1 Fix B, the Task 7 review's I5)
+
+
+class Under(Bar):
+    def build(self):
+        super().build()
+        self.ins = Holes(hole.insert(M3_HEATSET), at=[xyz(x=40 * mm, y=0 * mm)]).through(self.body.top)
+
+
+class Over(Bar):
+    thickness = 5
+
+    def build(self):
+        super().build()
+        self.clear = Holes(hole.clearance(M3), at=[xyz(x=-40 * mm, y=0 * mm)]).through(self.body.top)
+
+
+class Lapped(Assembly):
+    """Bar b lying on bar a's end, one M3 into an insert: rigid it holds; pinned it turns about its one screw."""
+
+    def build(self):
+        self.a = Under()
+        self.b = Over().at(80 * mm, 0 * mm, 10 * mm)
+
+    def checks(self):
+        yield holds(self.a, self.b, loads=Load(self.b.tip, (0 * N, 0 * N, -1 * N), kind="short"),
+                    supports=Support(self.a.root, "fixed"))
+
+
+def test_only_the_pinned_bound_folding_is_fixity_deciding():
+    c = _check(Lapped())
+    assert c.passed and c.warns == "fixity-decides", c.message
+    assert "with its joints pinned the frame folds" in c.message and "their fixity decides it" in c.message
+
+
+class Apart(Assembly):
+    def build(self):
+        self.a = Bar()
+        self.b = Bar().at(0 * mm, 50 * mm, 0 * mm)
+
+    def checks(self):
+        yield holds(self.a, self.b, loads=Load(self.b.tip, (0 * N, 0 * N, -1 * N)), supports=Support(self.a.root))
+
+
+def test_a_path_that_is_not_connected_is_bad_load():
+    c = _check(Apart())
+    assert not c.passed and c.code == "bad-load" and "the path is not connected: b joins none of a" in c.message
+
+
+def _held(support):
+    class Held(Assembly):
+        def build(self):
+            self.bar = Bar()
+            self.wall = Bar().at(0 * mm, 0 * mm, 50 * mm)  # off the path, touching nothing
+
+        def checks(self):
+            yield holds(self.bar, loads=Load(self.bar.tip, (0 * N, 0 * N, -1 * N)), supports=support(self))
+
+    return Held()
+
+
+@pytest.mark.parametrize("support, says", [
+    (lambda s: Support(s.wall.root), "its part wall is not on the path"),
+    (lambda s: Support(s.bar, "feet"), "no Foot touches it"),
+    (lambda s: Support(s.bar), "bar is on the path; hold it at a port"),
+    (lambda s: Support(s.wall), "wall joins nothing on the path: a support on nothing"),
+])
+def test_supports_that_cannot_hold_the_path_are_bad_load(support, says):
+    c = _check(_held(support))
+    assert not c.passed and c.code == "bad-load" and says in c.message, c.message
+
+
+class Unheld(Assembly):
+    def build(self):
+        self.bar = Bar()
+
+    def checks(self):
+        yield holds(self.bar, loads=Load(self.bar.tip, (0 * N, 0 * N, -1 * N)))
+
+
+def test_a_path_nothing_holds_is_bad_load():
+    c = _check(Unheld())
+    assert not c.passed and c.code == "bad-load" and "nothing holds this path" in c.message
+
+
+class Elsewhere(Assembly):
+    def build(self):
+        self.bar = Bar()
+        self.other = Bar().at(0 * mm, 0 * mm, 50 * mm)
+
+    def checks(self):
+        yield holds(self.bar, loads=Load(self.other.tip, (0 * N, 0 * N, -1 * N)), supports=Support(self.bar.root))
+
+
+def test_no_load_reaching_the_path_passes_with_nothing_to_hold():
+    c = _check(Elsewhere())
+    assert c.passed and "no load reaches the path" in c.message
+
+
+class Sheet(Bar):
+    """A 100 x 60 x 2 sheet, a port on its top at the middle."""
+
+    length, width, thickness = 100, 60, 2
+
+    def build(self):
+        super().build()
+        self.mid_frame = Datum.frame(at=(0 * mm, 0 * mm, 2 * mm), normal="+z")
+        self.port("mid", self.mid_frame)
+
+
+class Spanned(Assembly):
+    def build(self):
+        self.sheet = Sheet()
+
+    def checks(self):
+        yield holds(self.sheet, loads=Load(self.sheet.mid, 5 * N, kind="short"),
+                    supports=[Support(self.sheet.root, "pinned"), Support(self.sheet.tip, "pinned")])
+
+
+def test_a_plate_bent_past_half_its_thickness_folds():
+    # PL³/48EI = 5·100³/(48·1500·40) = 1.7mm, past the 2mm sheet's 1mm (Roark's plates); 0.05 rad turns it
+    c = _check(Spanned())
+    assert not c.passed and "folds: sheet, a 2mm plate, bends" in c.message and "past half its thickness" in c.message
+
+
+class Board(Assembly):
+    def build(self):
+        self.bar = type("Board", (Bar,), {"material": "fr4"})()
+
+    def checks(self):
+        yield holds(self.bar, loads=Load(self.bar.tip, (0 * N, 0 * N, -1 * N)), supports=Support(self.bar.root))
+
+
+def test_a_material_with_no_strength_data_is_refused():
+    c = _check(Board())
+    assert not c.passed and "bar is fr4, which has no stiffness or strength data" in c.message
+    assert "leave it off the path" in c.message
+
+
+class Pushed(Loose):
+    """Loose's two bars end to end, b pushed hard into a."""
+
+    def checks(self):
+        yield holds(self.a, self.b, loads=Load(self.b.tip, (-3000 * N, 0 * N, 0 * N), kind="short"),
+                    supports=Support(self.a.root, "fixed"))
+
+
+def test_a_contact_bearing_past_its_plastics_strength_fails():
+    # 3kN on the bars' 10 x 10 ends: over Amza's 65.94MPa x 100mm² / 2.5 = 2.64kN
+    c = _check(Pushed())
+    assert not c.passed and "the contact a–b bears 3kN on 100mm², over 2.64kN" in c.message, c.message

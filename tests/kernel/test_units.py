@@ -156,3 +156,20 @@ def test_a_moved_view_finds_its_parts_moved_and_a_view_of_a_view_keeps_the_tree(
     z = [_box(b.shape, 0.0).CornerMin().Z() for b in (_below(flat, pen), _below(moved, pen), moved.children[
         "gantry.head.pen"])]
     assert z[1] == pytest.approx(z[0] + 50.0) and z[2] == pytest.approx(z[1])
+
+
+def test_a_carried_unit_outside_the_checking_node_is_refused_not_left_still():
+    """A1 final fixes (carry-over 6): a step's unit carried in its carrier's frame (`Spin.carrier`) is resolved too, so
+    one not below the checking node is refused, never keyed by its full path and silently left where it is built."""
+    from aicad.checks import Spin
+    from aicad.core.graph import EncapsulationError
+    from aicad.kernel.measure import _step_moves
+
+    m = Machine().record()
+    gantry = evaluate(m).children["gantry"]
+    pen = m.gantry.head.pen
+    moves = _step_moves(gantry, _Decl, ((pen, Spin(turn=5.0)), (m.gantry.head.frame, Spin(turn=5.0, carrier=pen))))
+    assert set(moves) == {"head.pen", "head.frame"}
+    with pytest.raises(EncapsulationError) as exc:
+        _step_moves(gantry, _Decl, ((pen, Spin(turn=5.0)), (m.bed, Spin(turn=5.0, carrier=pen))))
+    assert exc.value.message.startswith("machine.bed is not a part of machine.gantry"), exc.value.message

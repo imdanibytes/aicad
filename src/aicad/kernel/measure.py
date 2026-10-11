@@ -2083,20 +2083,21 @@ def _leaf_keys(node: Built, part, decl: Declaration) -> list[str]:
 def _step_moves(node: Built, decl: RigidSweep, motions) -> dict:
     """One step's motions as world transforms, by path below `node` (A1) (`_motion_trsf`; a carried part's in its
     carrier's frame). A sub-assembly's move is its units' too (`_leaf_keys`), but for a unit with a motion of its
-    own."""
+    own. Every unit moved is resolved below `node`, a carried one as well as its carrier (A1 final fixes): one that
+    is not is refused, never keyed by its full path and left where it is built."""
     moves, inherited = {}, {}
     for unit, motion in motions:
         if not isinstance(unit, Part):
             raise EncapsulationError(f"{decl.label} moves {getattr(unit, 'path', unit)}, which is not a part below "
                                      f"{node.part.path}", path=node.part.path, source=decl.source)
-        frame = unit
+        frame = _unit_of(node, unit, decl)
         if isinstance(motion, Spin) and motion.carrier is not None:  # a carried part moves as its carrier
-            frame = motion.carrier
-            if not isinstance(frame, Part):
-                raise EncapsulationError(f"{decl.label} moves {unit.path} with {getattr(frame, 'path', frame)}, "
-                                         f"which is not a part below {node.part.path}",
-                                         path=node.part.path, source=decl.source)
-        trsf = _motion_trsf(node, motion, _unit_of(node, frame, decl))
+            if not isinstance(motion.carrier, Part):
+                raise EncapsulationError(f"{decl.label} moves {unit.path} with "
+                                         f"{getattr(motion.carrier, 'path', motion.carrier)}, which is not a part "
+                                         f"below {node.part.path}", path=node.part.path, source=decl.source)
+            frame = _unit_of(node, motion.carrier, decl)
+        trsf = _motion_trsf(node, motion, frame)
         key, *below = _leaf_keys(node, unit, decl)
         moves[key] = trsf
         for k in below:

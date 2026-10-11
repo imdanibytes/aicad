@@ -1,0 +1,66 @@
+"""examples/plotter (A1 spec §7, §9.2): the first whole machine. One `BeltAxis` class placed twice (the bed's turned
+90deg), each exporting its travel, belt, carriage and the parts the machine checks; a servo pen lift on X's
+carriage; a printed base split in four tiles by fdm.split, on rubber feet. It builds clean and passes each kind of
+check: the two axes' rectangle and the pen lift, both belts, the drives, holds on both belt loops and on the bed's
+weight through its bearings, and reach on the desk."""
+from pathlib import Path
+
+import pytest
+
+from aicad.project import build_file
+
+ROOT = Path(__file__).parents[1] / "examples" / "plotter"
+
+
+@pytest.fixture(scope="module")
+def result():
+    return build_file("parts/plotter.py", root=ROOT)
+
+
+def test_it_builds_clean(result):
+    assert result.ok, [d.message for d in result.diagnostics if d.level == "error"]
+    assert not [d for d in result.diagnostics if d.level == "warning" and d.suppressed_reason is None], [
+        d.message for d in result.diagnostics if d.level == "warning"]
+
+
+@pytest.mark.parametrize("prefix", ["turns(", "belt_ok(", "drives(", "sag(", "lifts(", "holds(", "reach(",
+                                    "screw_fits("])
+def test_it_passes_each_kind_of_check(result, prefix):
+    checks = [c for c in result.checks if c.name.startswith(prefix)]
+    assert checks and all(c.status == "pass" for c in checks), [c.message for c in checks if c.status != "pass"]
+
+
+def test_its_axes_are_one_class_placed_twice(result):
+    root = result.built.part
+    belt_axis = next(c for c in type(root.x).__mro__ if c.__name__ == "BeltAxis")  # the project's own class
+    assert isinstance(root.y, belt_axis) and type(root.x) is not type(root.y)
+    assert root.x.ports["travel"].kind == root.y.ports["travel"].kind == "motion"
+
+
+def test_the_rectangle_and_the_pen_lift_are_swept(result):
+    names = {c.name: c for c in result.checks}
+    rectangle = names["turns(x.carriage, y.carriage)"]
+    assert rectangle.status == "pass" and "over the rectangle" in rectangle.message, rectangle.message
+    lift = next(c for n, c in names.items() if n.startswith("turns(x.horn"))
+    assert lift.status == "pass" and "travels" in lift.message, lift.message
+
+
+def test_holds_carries_the_beds_weight_through_its_bearings(result):
+    weights = [c for c in result.checks if c.name.startswith("holds(") and "sliding joints" in c.message]
+    assert weights and all(c.status == "pass" for c in weights), [c.message for c in weights]
+    assert any("sliding on" in i.name for c in weights for i in c.inputs)
+
+
+def test_reach_stands_it_on_the_desk(result):
+    from aicad.parts import Foot
+
+    root = result.built.part
+    assert any(isinstance(c, Foot) for c in root.children.values())
+    reaches = [c for c in result.checks if c.name.startswith("reach(")]
+    assert reaches and not [c.name for c in reaches if c.name.endswith("at the bench")]
+
+
+def test_its_base_is_four_tiles_that_fit_the_bed(result):
+    root = result.built.part
+    assert len(root.base.pieces) == 4
+    assert not [d for d in result.diagnostics if d.code == "exceeds-build-volume"]

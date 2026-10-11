@@ -235,3 +235,12 @@ def test_head_bearing_and_shank_bearing_govern_where_they_are_least():
     # 200N across each screw: past friction, on 3mm of lid: 65.94 x 3 x 3 / 2.5 = 237N
     shank = _fits(PilotBase, 12, shear=500 * N, kind="short")
     assert not shank.passed and "shank bearing" in shank.message and "thicker plies" in shank.message
+
+
+def test_a_bosss_share_of_pull_out_rises_with_its_walls_without_a_cliff():
+    # SPIROL: a solid boss (walls a quarter of the hole, about 1.33 x d) keeps all of it, an infill-only one its
+    # infill; between, linear in the walls (E1 Fix C1: an M4's 1.2mm walls, 0.13mm short of solid, kept 0.4)
+    assert jt.boss_share(1.2, 0.4, 3.0) == 1.0  # M3: 1.2mm >= 0.25 x 1.33 x 3 = 1.0mm
+    assert jt.boss_share(1.2, 0.4, 4.0) == pytest.approx(0.4 + 0.6 * 1.2 / (0.25 * 1.33 * 4))
+    assert jt.boss_share(0.0, 0.4, 4.0) == pytest.approx(0.4)
+    assert jt.boss_share(1.33 - 1e-9, 0.4, 4.0) == pytest.approx(1.0)

@@ -84,9 +84,11 @@ def _sf(sf) -> str:
 
 
 def boss_share(walls_t: float, infill: float, d_mm: float) -> float:
-    """The share of an insert's or a pilot's pull-out its boss keeps (SPIROL): 1 for walls at least a quarter of its
-    hole (about 1.33 x d) thick, else its infill (linear in infill)."""
-    return 1.0 if walls_t >= 0.25 * 1.33 * d_mm else infill
+    """The share of an insert's or a pilot's pull-out its boss keeps (SPIROL: performance linear in infill, a solid
+    boss 1.5 to 2x the knurl): 1 for walls at least a quarter of its hole (about 1.33 x d) thick, its infill with no
+    walls, and between them linear in the walls (design choice: no step at the solid boss's walls; an M4's 1.2mm, 0.13mm
+    short of them, kept 0.4)."""
+    return infill + (1.0 - infill) * min(1.0, walls_t / (0.25 * 1.33 * d_mm))
 
 
 def rate(share: Share, *, kind: str, screw, into, through, case_kind: str, profile, t_through: float,

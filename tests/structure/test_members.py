@@ -225,6 +225,37 @@ def test_a_coaxial_hole_80mm_away_is_not_a_screw():
     assert link.screws == [] and link.contacts
 
 
+def _shelf(up):
+    class Low(Part):
+        """Shelf's leg and arm, the arm `up` above the base."""
+
+        process = "fdm"
+        material = "petg"
+
+        def build(self):
+            self.leg = Box(10 * mm, 20 * mm, (up + 5) * mm).at(-40 * mm, 0 * mm, 0 * mm)
+            self.arm = Box(100 * mm, 20 * mm, 5 * mm).at(5 * mm, 0 * mm, up * mm)
+            self.hole = Holes(hole.clearance(M3), at=[xyz(x=40 * mm, y=0 * mm)]).through(self.arm.top)
+
+    class Near(Assembly):
+        def build(self):
+            self.base = Base2()
+            self.shelf = Low()
+
+    return Graph(build(Near()).built).link("base", "shelf")
+
+
+@pytest.mark.parametrize("up", [20, 40])
+def test_a_coaxial_hole_across_more_air_than_a_tensioners_gap_is_not_a_screw(up):
+    # E1 Fix C1: a stock screw reached, so a shelf 20 or 40mm over a base's insert was screwed to it across the air
+    assert _shelf(up).screws == []
+
+
+def test_a_screw_across_a_tensioners_gap_is_one():
+    [s] = _shelf(7).screws  # the idler mount's pull screw crosses its slider's 7mm gap
+    assert (s.a, s.b, s.kind) == ("shelf", "base", "insert")
+
+
 class Tower(Assembly):
     def build(self):
         self.post = Post()

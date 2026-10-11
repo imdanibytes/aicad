@@ -404,7 +404,7 @@ def _rate_joint(model, j, total, across, case: Case, bound: str, path: "Path", p
     data_a, _, _, _ = path.info[j.a]
     data_b, along_b, temp_b, _ = path.info[j.b]
     screw = j.screws[0]
-    boss = 1.0 if path.walls_t >= 0.25 * 1.33 * screw.screw.d.value else path.infill
+    boss = jt.boss_share(path.walls_t, path.infill, screw.screw.d.value)
     worst = max((jt.rate(sh, kind=screw.kind, screw=screw.screw, into=data_b, through=data_a, case_kind=case.kind,
                          profile=profile, t_through=j.plies[0], t_into=j.plies[1], slot=screw.slot, boss=boss)
                  for sh in shares), key=lambda r: r.use)

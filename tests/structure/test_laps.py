@@ -151,28 +151,37 @@ def test_a_ply_a_screw_clamps_is_held_by_its_shank():
 
 
 class U(Part):
-    """A U: two 5mm arms 10mm apart, one clearance hole through both."""
+    """A U: two 5mm arms 10mm apart, a clearance hole through the upper and, in the lower, a clearance hole (a nut
+    beyond) or an insert (`far`)."""
 
     process = "fdm"
     material = "petg"
+    far = "clearance"
 
     def build(self):
         self.upper = Box(40 * mm, 40 * mm, 5 * mm).at(0 * mm, 0 * mm, 5 * mm)
         self.back = Box(5 * mm, 40 * mm, 20 * mm).at(-22.5 * mm, 0 * mm, -10 * mm)
         self.lower = Box(40 * mm, 40 * mm, 5 * mm).at(0 * mm, 0 * mm, -10 * mm)
         self.h = Holes(hole.clearance(M3), at=[xyz(x=0 * mm, y=0 * mm)]).through(self.upper.top)
+        spec = hole.clearance(M3) if self.far == "clearance" else hole.insert(M3_HEATSET)
+        self.h2 = Holes(spec, at=[xyz(x=0 * mm, y=0 * mm)]).through(self.lower.top)
 
 
 class Clamped(Assembly):
+    far = "clearance"
+
     def build(self):
-        self.u = U()
+        self.u = type("U2", (U,), {"far": self.far})()
         self.part = _ply("Middle", -5, hole.clearance(M3), thick=10.0)()
 
 
-def test_a_u_bolted_round_a_part_joins_the_part():
-    g = Graph(build(Clamped()).built)
+@pytest.mark.parametrize("far", ["clearance", "insert"])
+def test_a_u_bolted_round_a_part_joins_the_part(far):
+    # both arms drilled: a bolt through the U and the part with a nut beyond, or into an insert in the U's far arm
+    # (E1 Fix C1: the lower arm was left solid, so neither U branch was reached)
+    g = Graph(build(type("C", (Clamped,), {"far": far})()).built)
     [s] = g.link("u", "part").screws
-    assert s.kind == "clearance" and {s.a, s.b} == {"u", "part"}
+    assert s.kind == "clearance" and (s.a, s.b) == ("u", "part")
 
 
 def test_contacts_that_did_not_settle_are_said(monkeypatch):

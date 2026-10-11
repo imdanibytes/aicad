@@ -38,6 +38,8 @@ FLUSH = 0.01  # mm: two planar faces this close are in contact
 LEAST = 0.5  # mm²: the least common area a contact counts
 TOUCH = 0.1  # mm: a rod and a bore whose radii differ by this at most touch: a press bore (modelled 0.05mm clear a
 # side), not a slide bore (0.2)
+AIR = 10.0  # mm: the most air a screw crosses between two plies (a tensioner's screw its slider's 7mm gap; a shelf
+# 20mm over a base's insert is not screwed to it, though a stock screw would reach)
 TAKES = ("insert", "pilot", "nut_trap", "tapped")  # the holes a screw is driven into (a clearance: a nut beyond)
 
 
@@ -248,9 +250,9 @@ def _chained(bores: list[_Bore]) -> list[Screw]:
     """The screws of coaxial bores (see the module's docstring). On each axis the bores in order are plies (a child's
     bores that follow on, one ply); a run is plies each within `SPAN_GAP` of the next. Walking the axis each way, a
     clearance ply that starts a run is a head; the first ply after it that takes a screw is its into hole, when a
-    stock screw (`hole.checks.STOCK_MM`, at most 50mm) reaches from the head's outer face through the gap to its least engagement there
-    (a tensioner's screw across its slide's gap; not a hole 80mm away). A run of clearance plies no screw went into
-    is a bolt with a nut beyond."""
+    stock screw (`hole.checks.STOCK_MM`, at most 50mm) reaches from the head's outer face through the gap to its least
+    engagement there, across no more than `AIR` between any two plies (a tensioner's screw across its slide's gap;
+    not a hole 20mm away). A run of clearance plies no screw went into is a bolt with a nut beyond."""
     from aicad.hole.checks import STOCK_MM
 
     longest = float(max(STOCK_MM))
@@ -301,7 +303,9 @@ def _chained(bores: list[_Bore]) -> list[Screw]:
                 if head is not None:
                     outer = head[0] if way > 0 else -head[1]
                     entry = ply[0] if way > 0 else -ply[1]
-                    if entry - outer + _reach(hit.holes.spec) <= longest + 1e-9:
+                    walk = order[order.index(head):i + 1]
+                    air = max((q[0] - p[1] if way > 0 else p[0] - q[1]) for p, q in zip(walk, walk[1:]))
+                    if entry - outer + _reach(hit.holes.spec) <= longest + 1e-9 and air <= AIR + 1e-9:
                         hb = head[3][-1] if way > 0 else head[3][0]
                         between = order[order.index(head) + 1:i]
                         mids = _clamped(between, e, hb, {head[2], ply[2]})

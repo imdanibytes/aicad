@@ -66,6 +66,17 @@ def test_the_follower_meets_a_lid_as_it_rises():
     assert c.status == "fail" and "collar" in c.message and "cap" in c.message, c.message
 
 
+def test_the_pen_lift_reaches_the_servo_by_its_tabs_port():
+    """The G2b plan's recipe, `reach(self.servo.tabs)`, on the servo laid along +x: reached as its tab_holes."""
+
+    class Reached(PenLift):
+        def checks(self):
+            yield reach(self.servo.tabs)
+
+    [c] = build(Reached()).checks
+    assert c.name == "reach(servo.tab_holes)" and c.status == "pass" and "2 screws reachable" in c.message, c.message
+
+
 def test_swing_to_is_a_moved_rotation():
     lift = PenLift().record().lift()
     moved = lift.to(20 * deg)

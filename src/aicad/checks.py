@@ -511,11 +511,13 @@ class Reach(Declaration):
     tool: object = None
     room: float | None = None
     at: object = None
+    without: tuple = ()  # E1: the parts left out of the tool's way (a cover off)
 
     def default_name(self) -> str:
         names = ", ".join(_feature_name(t) if not isinstance(t, Port) else f"{short_name(t.owner)}.{t.name}"
                           for t in self.targets)
-        return f"reach({names})" + (f" at {self.at.label}" if self.at is not None else "")
+        off = f" without {', '.join(short_name(p) for p in self.without)}" if self.without else ""
+        return f"reach({names})" + (f" at {self.at.label}" if self.at is not None else "") + off
 
 
 def screw_fits(screw, length: Quantity, *, through, into, load=None, shear=None, kind: str = "sustained",

@@ -1128,12 +1128,14 @@ def _node_axis(node: Built) -> tuple:
 class _Unit:
     """A unit's solids as placed, ready to be measured again and again,
     moved rigidly: each face with its bounding box, and one point on each
-    solid. Measured once per check, never per step."""
+    solid. Measured once per check, never per step. `divide` False keeps its
+    faces whole (E1: a belt's band, re-solved at each step, whose faces are
+    many and local already; dividing them was most of a cold `turns`)."""
 
-    def __init__(self, built: Built):
+    def __init__(self, built: Built, divide: bool = True):
         self.built, self.shape = built, _shape(built)
         self.faces = []
-        for face in faces_of(_divided(self.shape)):
+        for face in faces_of(_divided(self.shape) if divide else self.shape):
             box = Bnd_Box()
             BRepBndLib.Add_s(face, box, False)
             self.faces.append((face, box))
@@ -1640,10 +1642,10 @@ class _Bands:
             sig = self._signature(self.belts[name], moves)
             entry = None if sig is None else self._shapes.get((name, sig[0]))
             if entry is None:
-                self._memo[(name, key)] = (_Unit(band_built(self.belts[name], band_shape(solved))), None)
+                self._memo[(name, key)] = (_Unit(band_built(self.belts[name], band_shape(solved)), divide=False), None)
             else:
                 if entry[2] is None:
-                    entry[2] = _Unit(band_built(self.belts[name], band_shape(entry[1])))
+                    entry[2] = _Unit(band_built(self.belts[name], band_shape(entry[1])), divide=False)
                 shift = tuple(a - b for a, b in zip(sig[1], entry[0]))
                 trsf = None
                 if any(abs(c) > 1e-12 for c in shift):

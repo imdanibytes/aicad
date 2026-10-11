@@ -309,14 +309,15 @@ def _fix(node, head: _Head, tool, hit: _Hit, bodies, room, name: str) -> str:
     return "; or ".join(fixes)
 
 
-def _bodies(node, moves, bands=None) -> list:
+def _bodies(node, moves, bands=None, without=frozenset()) -> list:
     """`(unit, shape, box, move)` of every direct child with a body but a `Tool`: its shape and box as built, and
     where `at=` moved it (`move`, or None); `_first_hit` moves the tool back by the inverse. A belt's band that
     `moves` carries a wrap or a clamp of is the band re-solved there (G2b, `bands`: `kernel.measure._Bands`, its
-    memo by the owners' translations), in the world or moved from one solved before."""
+    memo by the owners' translations), in the world or moved from one solved before. `without` the children's names
+    left out (E1: `reach(without=)`, a cover off)."""
     out = []
     for unit in node.children.values():
-        if unit.part.kind == "tool" or not unit.solids():
+        if unit.part.kind == "tool" or not unit.solids() or unit.part.name in without:
             continue
         if bands is not None and unit.part.name in bands:
             fresh, t = bands.placed(unit.part.name, moves, ("step", 0))
@@ -336,7 +337,55 @@ def _moved_belts(node, moves) -> list:
 
 
 def measure_reach(node, decl, profile):
-    """`decl` (a `Reach`) on `node`'s placed children (D1 spec §3)."""
+    """`decl` (a `Reach`) on `node`'s placed children (D1 spec §3); at `any_of` positions (E1), each screw in one."""
+    from aicad.access import AnyOf
+
+    if isinstance(decl.at, AnyOf):
+        return _any_of(node, decl, profile)
+    return _reach(node, decl, profile)[0]
+
+
+def _left_out(node, decl) -> frozenset:
+    """The children's names `reach(without=)` leaves out (a part pattern's instances)."""
+    from aicad.kernel.measure import _child
+
+    names = set()
+    for p in decl.without:
+        if hasattr(p, "instances"):
+            names.update(i.name for i in p.instances)
+        else:
+            names.add(_child(node, p, decl).part.name)
+    return frozenset(names)
+
+
+def _any_of(node, decl, profile):
+    """Each screw reachable in one of `decl.at`'s positions at least (E1 spec §6): a pass names the screws each
+    position clears; a screw blocked in every position fails with its block at the first."""
+    from dataclasses import replace
+
+    common, clears = None, {}
+    for at in decl.at.moveds:
+        result, blocked, heads = _reach(node, replace(decl, at=at), profile)
+        if blocked is None:  # the band cannot be solved there: that position's failure stands
+            return replace(result, name=decl.label)
+        clears[at.label] = [h for h in heads if h.label not in blocked]
+        common = set(blocked) if common is None else common & set(blocked)
+    if common:
+        first = decl.at.moveds[0]
+        result, _, _ = _reach(node, replace(decl, at=first), profile, only=common)
+        noun = "screw" if len(common) == 1 else "screws"
+        return replace(result, name=decl.label, message=f"{len(common)} {noun} blocked in every position "
+                       f"({', '.join(m.label for m in decl.at.moveds)}): {result.message}")
+    total = len({h.label for hs in clears.values() for h in hs})
+    parts = [f"at {label}: {', '.join(dict.fromkeys(h.group for h in hs))} ({len(hs)})"
+             for label, hs in clears.items() if hs]
+    return _result(node, decl, PASS, f"{total} screws reachable, each in one position at least: " + "; ".join(parts),
+                   Quantity(0.0, "volume"), Quantity(0.0, "volume"))
+
+
+def _reach(node, decl, profile, only=None):
+    """`(result, blocked labels or None when the band broke, heads)` of `decl` at its one position (`decl.at` a
+    `Moved` or None); `only` the screws' labels to check (`_any_of`'s screws blocked everywhere)."""
     moves = _step_moves(node, decl, decl.at.moves) if decl.at is not None else {}
     from types import SimpleNamespace
 
@@ -350,10 +399,10 @@ def measure_reach(node, decl, profile):
         pose = SimpleNamespace(belts=belts, steps=[(decl.at.label, ())], between=None)
         bands = _Bands(node, pose, hold=False)
     try:
-        bodies = _bodies(node, moves, bands)
+        bodies = _bodies(node, moves, bands, _left_out(node, decl))
     except _BandBroken as broke:
-        return _result(node, decl, FAIL, f"reach: {broke.message}", code=broke.code)
-    heads = _heads(node, decl, moves)
+        return _result(node, decl, FAIL, f"reach: {broke.message}", code=broke.code), None, []
+    heads = [h for h in _heads(node, decl, moves) if only is None or h.label in only]
     tilted, blocked = [], []
     for head in heads:
         tool = decl.tool if decl.tool is not None else tool_for(head.screw)
@@ -383,8 +432,9 @@ def measure_reach(node, decl, profile):
         on = f"; head on {', '.join(seats)}" if seats else ""
         tilts = "".join(f"; {h.label} tilted {t:g}deg toward {_direction_text(s)}" for h, (t, s) in tilted)
         noun = "screw" if len(heads) == 1 else "screws"
-        return _result(node, decl, PASS, f"{len(heads)} {noun} reachable{where}: {what}{on}{tilts}",
-                       Quantity(0.0, "volume"), Quantity(0.0, "volume"))
+        off = f" without {', '.join(sorted(_left_out(node, decl)))}" if decl.without else ""
+        return _result(node, decl, PASS, f"{len(heads)} {noun} reachable{where}{off}: {what}{on}{tilts}",
+                       Quantity(0.0, "volume"), Quantity(0.0, "volume")), set(), heads
     head, tool, hit = blocked[0]
     name = _name(hit.unit)
     p = hit.piece
@@ -398,5 +448,5 @@ def measure_reach(node, decl, profile):
                f"the {p.what} ({p.d:g}mm across, {p.start:g} to {p.start + p.length:g}mm out from the head) overlaps "
                f"{name} by {round(hit.volume, 3):g}mm³ at {_local_text(node, hit.centre)}, bounded by "
                f"{_faces_text(hit.names)}{more}; fix: {_fix(node, head, tool, hit, bodies, decl.room, name)}{hint}")
-    return _result(node, decl, FAIL, message, Quantity(hit.volume, "volume"), Quantity(0.0, "volume"),
-                   code="tool-blocked", location=hit.centre, marks=hit.marks)
+    return (_result(node, decl, FAIL, message, Quantity(hit.volume, "volume"), Quantity(0.0, "volume"),
+                    code="tool-blocked", location=hit.centre, marks=hit.marks), {h.label for h, _, _ in blocked}, heads)

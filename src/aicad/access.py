@@ -14,6 +14,8 @@ tilt that far (a ball-end key, Wera's 25deg).
     yield reach(self.carriage.nut_screws, tool=ball_key())       # tilting up to 25deg
     yield reach(self.plate.motor_screws, at=slide.to(0 * mm))    # with the carriage lowered (mech.Slide)
     yield reach([self.coupler.set_a, self.coupler.set_b])        # a port's screw, along its frame
+    yield reach(self.tray.board_screws, without=[self.cover])    # with the cover off (E1)
+    yield reach(self.bed.screws, at=any_of([y.to(-145 * mm), y.to(145 * mm)]))  # each in one position at least
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import itertools
@@ -201,7 +203,41 @@ def head_top(spec, screw) -> float:
     return -bear if screw.head == "flat" else screw.head_h.value - bear
 
 
-def reach(holes, tool=None, room=None, *, at=None, name: str | None = None):
+@dataclass(frozen=True)
+class AnyOf:
+    """`any_of([...])` (E1): positions of which each screw must be reachable in one at least; each a `Moved`
+    (`slide.to(70*mm)`), several together being one (`combine`)."""
+
+    moveds: tuple
+
+    @property
+    def label(self) -> str:
+        return "any of " + ", ".join(m.label for m in self.moveds)
+
+
+def any_of(positions) -> AnyOf:
+    """`reach(..., at=any_of([y.to(-145*mm), y.to(145*mm)]))` (E1 spec §6): each screw reachable in at least one of
+    the positions (a screw at the front with the bed pushed back, one at the back with it pushed forward); each
+    position a `slide.to(...)` or a list of them together. A screw blocked in every position fails, naming its first
+    block."""
+    from aicad.checks import Moved, combine
+
+    source = caller_source()
+    items = list(positions) if isinstance(positions, (list, tuple)) else [positions]
+    out = []
+    for item in items:
+        if isinstance(item, (list, tuple)) and item and all(isinstance(m, Moved) for m in item):
+            item = combine(list(item)) if len(item) > 1 else item[0]
+        if not isinstance(item, Moved):
+            raise _bad(f"any_of takes positions, slide.to(70*mm) (a Moved) or a list of them together, got "
+                       f"{value_text(item)}", source)
+        out.append(item)
+    if len(out) < 2:
+        raise _bad(f"any_of takes two positions or more (one is at=slide.to(...)), got {len(out)}", source)
+    return AnyOf(tuple(out))
+
+
+def reach(holes, tool=None, room=None, *, at=None, without=None, name: str | None = None):
     """Each screw of `holes` can be driven (D1 spec §3): `holes` a `hole.clearance` Holes of a direct child (each of
     its holes; a part pattern instance's too), a direct child's frame port whose `hardware` is a screw (a coupler's
     `set_a`), a hole-pattern port of such Holes (a servo's `tabs`, a board's `mounting`), or a list of them; `tool`
@@ -215,7 +251,9 @@ def reach(holes, tool=None, room=None, *, at=None, name: str | None = None):
     clamps (another child whose own clearance hole the axis runs through; a stack of up to four; at the mouth when
     none), or a `hole.nut_trap`, the screw driven from its bore's far end (G2b); `at` a list of positions is them
     together, in any order (a swing turns about its axis as built, then a slide carries it), `[x.to(105*mm),
-    y.to(0*mm)]`, and a belt whose clamps or wraps they move is re-solved there."""
+    y.to(0*mm)]`, and a belt whose clamps or wraps they move is re-solved there. `at=any_of([...])` (E1): each screw reachable in
+    one of the positions at least. `without` (E1) a direct child or a list of them left out of the tool's way (a
+    cover off): not the part whose screws it reaches."""
     from aicad.checks import Moved, Reach, combine
     from aicad.core.features import Holes
     from aicad.core.part import Port
@@ -251,7 +289,28 @@ def reach(holes, tool=None, room=None, *, at=None, name: str | None = None):
             raise _bad(f"reach at= takes a position, slide.to(70*mm), or a list of them, [x.to(105*mm), "
                        f"y.to(0*mm)], got {value_text(at)}", source)
         at = combine(at) if len(at) > 1 else at[0]
-    if at is not None and not isinstance(at, Moved):
-        raise _bad(f"reach at= takes a position, slide.to(70*mm) (a Moved), or a list of them, got "
+    if at is not None and not isinstance(at, (Moved, AnyOf)):
+        raise _bad(f"reach at= takes a position, slide.to(70*mm) (a Moved), a list of them, or any_of([...]), got "
                    f"{value_text(at)}", source)
-    return Reach(tuple(targets), tool, _room(room, source), at, name=name, source=source)
+    return Reach(tuple(targets), tool, _room(room, source), at, _without(without, targets, source), name=name,
+                 source=source)
+
+
+def _without(without, targets, source) -> tuple:
+    """`reach(without=)`'s parts: a direct child (or a part pattern) or a list of them, none of them a part whose
+    screws the check reaches."""
+    from aicad.core.features import Holes
+    from aicad.core.part import Part, PartPattern, Port
+
+    if without is None:
+        return ()
+    items = list(without) if isinstance(without, (list, tuple)) else [without]
+    if not items or not all(isinstance(p, (Part, PartPattern)) for p in items):
+        raise _bad(f"reach without= takes a part, self.cover, or a list of them (left out of the tool's way), got "
+                   f"{value_text(without)}", source)
+    owners = {id(t.owner) for t in targets if isinstance(t, (Holes, Port)) and t.owner is not None}
+    for p in items:
+        if id(p) in owners:
+            raise _bad(f"reach without= leaves out {p.name}, whose own screws it reaches: leave out only the parts in "
+                       f"the tool's way", source)
+    return tuple(items)

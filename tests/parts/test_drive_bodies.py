@@ -2,7 +2,8 @@
 material; the drawing's extents; ports where the belt, the shaft and the screws are."""
 import pytest
 
-from aicad import Assembly, N, build, g, joint, m, mm
+from aicad import (M3, M3_HEATSET, Assembly, Box, Cylinder, Holes, N, Part, build, g, hole, joint, m, mm,
+                   screw_fits)
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import evaluate, port_frame
 from aicad.kernel.faces import bounds, is_valid, solids_of, volume
@@ -162,6 +163,37 @@ def test_the_uno_holes_are_not_mirrored():
     assert world == drawn
     top, bottom = port_frame(built, built.part.top), port_frame(built, built.part.bottom)
     assert (round(top.origin[2], 3), tuple(top.n)) == (1.6, (0.0, 0.0, 1.0)) and tuple(bottom.n) == (0.0, 0.0, -1.0)
+
+
+class Standoffs(Part):
+    """A 90 x 70 x 4mm tray with four Ø8 x 5mm standoffs on the Uno's holes, an M3 heat-set insert in each."""
+
+    process = "fdm"
+
+    def build(self):
+        self.tray = Box(90 * mm, 70 * mm, 4 * mm)
+        self.standoffs = Cylinder(4 * mm, 5 * mm).on(self.tray.top).at_each(dd.ARDUINO_UNO.pattern())
+        self.inserts = Holes(hole.insert(M3_HEATSET)).through(self.standoffs.top)
+        self.port("board", self.inserts, hardware=M3_HEATSET)
+
+
+class Mounted(Assembly):
+    def build(self):
+        self.tray = Standoffs()
+        self.pcb = Board("arduino_uno")
+        joint(self.tray.board, self.pcb.mounting)
+
+    def checks(self):
+        yield screw_fits(M3, 8 * mm, through=self.pcb.mounting_holes, into=self.tray.inserts)
+
+
+def test_a_board_screws_down_from_above_into_its_standoffs():
+    """Stuck point 6 (A1 after-probe 3): the board's holes are drilled from its top, so an M3 driven down through
+    them into the standoffs' inserts below runs the inserts' way; its `mounting` port stays on the underside."""
+    result = build(Mounted())
+    [c] = [c for c in result.checks if c.name.startswith("screw_fits")]
+    assert c.passed, c.message
+    assert c.message == "M3x8 engages 6.4mm in the 6.7mm insert hole (needs 4.7mm), coaxial within 0.00mm"
 
 
 def test_boards_weigh_what_boards_do():

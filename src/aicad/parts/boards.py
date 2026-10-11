@@ -50,9 +50,11 @@ class Foot(Part):
 class Board(Part):
     """A controller board (`Board("arduino_uno")`, `"eibotboard"`, `"skr_mini_e3_v3"`, `"mks_dlc32"`): origin at
     its underside's centre, the board up to its thickness, its components envelope `parts_h` above it over the whole
-    outline, a Ø8 well round each hole (assumed) so a screw's head and key reach it. Ports `mounting` (the holes,
-    M3 close clearance: `joint(self.tray.standoffs, self.board.mounting, turn=0*deg)`, `screw_fits`, `reach`), `top`
-    (a frame on the board's top, n +z), `bottom` (its underside, `load="up"`: it rests on standoffs). Its material is
+    outline, a Ø8 well round each hole (assumed) so a screw's head and key reach it. Its holes `mounting_holes` (M3
+    close clearance) are drilled from the board's top, so a screw driven down through them into standoffs below fits:
+    `screw_fits(M3, 8*mm, through=self.board.mounting_holes, into=self.tray.inserts)`. Ports `mounting` (the holes,
+    on the underside, n -z: `joint(self.tray.standoffs, self.board.mounting, turn=0*deg)`, `reach`), `top` (a frame
+    on the board's top, n +z), `bottom` (its underside, `load="up"`: it rests on standoffs). Its material is
     `pcb_assembly`, an effective density over the solid envelope (a part has one material): the Uno reads Arduino's
     listed 25g, the others weigh by their volume at that density (the SKR Mini about 43g, the MKS DLC32 48g, the
     EiBotBoard 13g)."""
@@ -71,10 +73,11 @@ class Board(Part):
         t = _plain(s.thickness)
         points = [xyz(x=u, y=v) for u, v in s.pattern()]
         self.slab = Box(_plain(s.length), _plain(s.width), t)
+        # from the top, before the components envelope covers it: the screws go down into standoffs
+        self.mounting_holes = Holes(clearance(M3, "close"), at=points).through(self.slab.top)
         self.parts = Box(_plain(s.length), _plain(s.width), _plain(s.parts_h)).at(0 * mm, 0 * mm, t)
-        self.mounting_holes = Holes(clearance(M3, "close"), at=points).through(self.slab.bottom)
         self.top_frame = Datum.frame(at=(0 * mm, 0 * mm, t), normal="+z")
         self.wells = Holes(WELL, _plain(s.parts_h), at=points).through(self.parts.top)
-        self.port("mounting", self.mounting_holes, hardware=M3)
+        self.port("mounting", self.mounting_holes, face=self.slab.bottom, hardware=M3)
         self.port("top", self.top_frame)
         self.port("bottom", self.slab.bottom, load="up")

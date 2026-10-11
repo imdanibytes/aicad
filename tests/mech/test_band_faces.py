@@ -19,3 +19,18 @@ def test_a_band_keeps_its_faces_whole(monkeypatch):
     bands = [divide for name, divide in made if name == "Belt"]
     rigid = [divide for name, divide in made if name != "Belt"]
     assert bands and not any(bands) and rigid and all(rigid)
+
+
+def test_a_bands_distances_are_the_same_divided_or_whole():
+    """Whole faces only loosen the boxes that prune the search: each distance from the band is the one its divided
+    faces give (review T10 minor 7)."""
+    import pytest
+
+    result = build(type("A", (Axis,), {"post": LowPost})())
+    band = result.built.children["belt"]
+    whole, divided = measure._Unit(band, divide=False), measure._Unit(band)
+    others = [u for name, u in result.built.children.items() if name != "belt" and u.solids()]
+    assert others
+    for other in others:
+        unit = measure._Unit(other)
+        assert whole.distance(unit)[0] == pytest.approx(divided.distance(unit)[0], abs=1e-9), other.part.name

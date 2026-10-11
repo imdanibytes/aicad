@@ -94,7 +94,7 @@ def _port_owner(node, decl, target: Port):
     return owner
 
 
-def _heads(node, decl, moves) -> list[_Head]:
+def _heads(node, decl, moves, without=frozenset()) -> list[_Head]:
     out = []
     for target in decl.targets:
         if isinstance(target, Port):
@@ -126,7 +126,7 @@ def _heads(node, decl, moves) -> list[_Head]:
                 point = tuple(m + top * o for m, o in zip(mouth, out_axis))
                 seat = ""
                 if spec.purpose != "clearance":  # the head sits on what the screw clamps (review Important 1)
-                    lift, seat = _seat(node, owner, screw, _move(mouth, t), _turn(out_axis, t), moves)
+                    lift, seat = _seat(node, owner, screw, _move(mouth, t), _turn(out_axis, t), moves, without)
                     point = tuple(m + lift * o for m, o in zip(mouth, out_axis))
             out.append(_Head(a.name(target), target.path, _move(point, t), _turn(out_axis, t), screw, owner, seat))
     return out
@@ -135,17 +135,17 @@ def _heads(node, decl, moves) -> list[_Head]:
 SEAT_STACK = 4  # parts a screw is taken to clamp, at most
 
 
-def _seat(node, owner, screw, mouth, out, moves) -> tuple[float, str]:
+def _seat(node, owner, screw, mouth, out, moves, without=frozenset()) -> tuple[float, str]:
     """`(how far along out from the mouth the head sits, the part it sits on)` for a screw driven into `owner`'s
     pilot, insert or tapped hole (G2b review): out from the mouth, any other child whose material the axis passes with
     a gap (a clearance hole: the axis point is outside it, a point `d/2 + 0.5`mm to its side inside it) and that
     touches the last exit is the part clamped, and the head sits on its outer face; stacked parts to `SEAT_STACK`.
-    `mouth` and `out` are at the position (`moves`), each child's ray in its own as-built frame. Nothing clamped:
-    (0.0, "") the head at the mouth."""
+    `mouth` and `out` are at the position (`moves`), each child's ray in its own as-built frame; the children named
+    in `without` (`reach(without=)`, E1) are off. Nothing clamped: (0.0, "") the head at the mouth."""
     from aicad.kernel.hole_checks import Rays
 
     others = [u for u in node.children.values()
-              if u is not owner and u.part.kind != "tool" and u.solids()]
+              if u is not owner and u.part.kind != "tool" and u.part.name not in without and u.solids()]
     rays: dict = {}
     ref = (1.0, 0.0, 0.0) if abs(out[0]) < 0.9 else (0.0, 1.0, 0.0)
     u = _unit(_cross(out, ref))
@@ -342,50 +342,95 @@ def measure_reach(node, decl, profile):
 
     if isinstance(decl.at, AnyOf):
         return _any_of(node, decl, profile)
-    return _reach(node, decl, profile)[0]
+    return _reach(node, decl, profile).result
 
 
 def _left_out(node, decl) -> frozenset:
-    """The children's names `reach(without=)` leaves out (a part pattern's instances)."""
+    """The children's names `reach(without=)` leaves out (a part pattern's instances), each a direct child (or a
+    part pattern) of `node`, else refused as any check's part is (`_child`)."""
     from aicad.kernel.measure import _child
 
     names = set()
     for p in decl.without:
-        if hasattr(p, "instances"):
-            names.update(i.name for i in p.instances)
-        else:
-            names.add(_child(node, p, decl).part.name)
+        unit = _child(node, p, decl)
+        names.update(unit.children if hasattr(p, "instances") else (unit.part.name,))
     return frozenset(names)
 
 
+@dataclass(frozen=True)
+class _Reached:
+    """`_reach`'s outcome at one position: its `result`; `blocked` each blocked screw's label -> the part in its way
+    (None: a belt could not run there, `result` says why); the `heads` checked; the screws a ball-end key cleared
+    tilted, `(head, (tilt, azimuth))`."""
+
+    result: object
+    blocked: dict | None
+    heads: list
+    tilted: list
+
+
+def _cleared_text(node, decl, heads, tilted) -> str:
+    """A pass's words after its count: the tool for each target, clear of every part, the parts the heads sit on
+    and the tilts a ball-end key took."""
+    texts = {}  # each distinct tool's words: the targets that take it
+    for h in heads:
+        text = tool_text(decl.tool if decl.tool is not None else tool_for(h.screw), h.screw, decl.room)
+        texts.setdefault(text, {})[h.group] = None
+    what = (f"{next(iter(texts))}, clear of every part" if len(texts) == 1 else
+            "; ".join(f"{', '.join(groups)}: {text}" for text, groups in texts.items()) + "; each clear of every part")
+    seats = dict.fromkeys(h.seat for h in heads if h.seat)
+    on = f"; head on {', '.join(seats)}" if seats else ""
+    return what + on + "".join(f"; {h.label} tilted {t:g}deg toward {_direction_text(v)}" for h, (t, v) in tilted)
+
+
+def _without_text(node, decl) -> str:
+    return f" without {', '.join(sorted(_left_out(node, decl)))}" if decl.without else ""
+
+
 def _any_of(node, decl, profile):
-    """Each screw reachable in one of `decl.at`'s positions at least (E1 spec §6): a pass names the screws each
-    position clears; a screw blocked in every position fails with its block at the first."""
+    """Each screw reachable in one of `decl.at`'s positions at least (E1 spec §6). A pass names the screws each
+    position clears. A screw blocked in every position fails with its block at the first in full and its blocker at
+    each other (review T10-I2). A position where a belt cannot run clears nothing: it is named, and its failure is
+    the check's only when every position's is."""
     from dataclasses import replace
 
-    common, clears = None, {}
+    reached, broken = {}, {}
     for at in decl.at.moveds:
-        result, blocked, heads = _reach(node, replace(decl, at=at), profile)
-        if blocked is None:  # the band cannot be solved there: that position's failure stands
-            return replace(result, name=decl.label)
-        clears[at.label] = [h for h in heads if h.label not in blocked]
-        common = set(blocked) if common is None else common & set(blocked)
+        one = _reach(node, replace(decl, at=at), profile)
+        if one.blocked is None:
+            broken[at.label] = one.result
+        else:
+            reached[at.label] = (at, one)
+    if not reached:
+        return replace(next(iter(broken.values())), name=decl.label)
+    common = set.intersection(*(set(one.blocked) for _, one in reached.values()))
+    skipped = "".join(f"; at {label}: {result.message} (clears nothing)" for label, result in broken.items())
     if common:
-        first = decl.at.moveds[0]
-        result, _, _ = _reach(node, replace(decl, at=first), profile, only=common)
+        (at, _), *others = reached.values()
+        first = _reach(node, replace(decl, at=at), profile, only=common).result
+        elsewhere = "".join(f"; at {other.label}: {screw} blocked by {one.blocked[screw]}"
+                            for other, one in others for screw in sorted(common))
         noun = "screw" if len(common) == 1 else "screws"
-        return replace(result, name=decl.label, message=f"{len(common)} {noun} blocked in every position "
-                       f"({', '.join(m.label for m in decl.at.moveds)}): {result.message}")
-    total = len({h.label for hs in clears.values() for h in hs})
-    parts = [f"at {label}: {', '.join(dict.fromkeys(h.group for h in hs))} ({len(hs)})"
-             for label, hs in clears.items() if hs]
-    return _result(node, decl, PASS, f"{total} screws reachable, each in one position at least: " + "; ".join(parts),
+        return replace(first, name=decl.label, message=f"{len(common)} {noun} blocked in every position "
+                       f"({', '.join(m.label for m in decl.at.moveds)}): {first.message}{elsewhere}{skipped}")
+    heads = {h.label: h for _, one in reached.values() for h in one.heads}
+    tilted = {h.label: (h, t) for _, one in reached.values() for h, t in one.tilted}
+    noun = "screw" if len(heads) == 1 else "screws"
+    parts = []
+    for label, (_, one) in reached.items():
+        cleared = [h for h in one.heads if h.label not in one.blocked]
+        if cleared:
+            parts.append(f"at {label}: " + ", ".join(f"{g} ({sum(h.group == g for h in cleared)})"
+                                                     for g in dict.fromkeys(h.group for h in cleared)))
+    what = _cleared_text(node, decl, list(heads.values()), list(tilted.values()))
+    return _result(node, decl, PASS, f"{len(heads)} {noun} reachable, each in one position at least"
+                   f"{_without_text(node, decl)}: {what}; " + "; ".join(parts) + skipped,
                    Quantity(0.0, "volume"), Quantity(0.0, "volume"))
 
 
-def _reach(node, decl, profile, only=None):
-    """`(result, blocked labels or None when the band broke, heads)` of `decl` at its one position (`decl.at` a
-    `Moved` or None); `only` the screws' labels to check (`_any_of`'s screws blocked everywhere)."""
+def _reach(node, decl, profile, only=None) -> _Reached:
+    """`decl` at its one position (`decl.at` a `Moved` or None); `only` the screws' labels to check (`_any_of`'s
+    screws blocked everywhere)."""
     moves = _step_moves(node, decl, decl.at.moves) if decl.at is not None else {}
     from types import SimpleNamespace
 
@@ -398,11 +443,12 @@ def _reach(node, decl, profile, only=None):
         # no motions of its own, so a stand-in with those three serves; `hold=False` says it is a pose, not a stroke
         pose = SimpleNamespace(belts=belts, steps=[(decl.at.label, ())], between=None)
         bands = _Bands(node, pose, hold=False)
+    left = _left_out(node, decl)
     try:
-        bodies = _bodies(node, moves, bands, _left_out(node, decl))
+        bodies = _bodies(node, moves, bands, left)
     except _BandBroken as broke:
-        return _result(node, decl, FAIL, f"reach: {broke.message}", code=broke.code), None, []
-    heads = [h for h in _heads(node, decl, moves) if only is None or h.label in only]
+        return _Reached(_result(node, decl, FAIL, f"reach: {broke.message}", code=broke.code), None, [], [])
+    heads = [h for h in _heads(node, decl, moves, left) if only is None or h.label in only]
     tilted, blocked = [], []
     for head in heads:
         tool = decl.tool if decl.tool is not None else tool_for(head.screw)
@@ -418,23 +464,10 @@ def _reach(node, decl, profile, only=None):
         blocked.append((head, tool, hit))
     where = "" if decl.at is None else f" at {decl.at.label}"
     if not blocked:
-        texts = {}  # each distinct tool's words: the targets that take it
-        for h in heads:
-            text = tool_text(decl.tool if decl.tool is not None else tool_for(h.screw), h.screw, decl.room)
-            texts.setdefault(text, {})[h.group] = None
-        what = (f"{next(iter(texts))}, clear of every part" if len(texts) == 1 else
-                "; ".join(f"{', '.join(groups)}: {text}" for text, groups in texts.items())
-                + "; each clear of every part")
-        seats = {}
-        for h in heads:
-            if h.seat:
-                seats.setdefault(h.seat, None)
-        on = f"; head on {', '.join(seats)}" if seats else ""
-        tilts = "".join(f"; {h.label} tilted {t:g}deg toward {_direction_text(s)}" for h, (t, s) in tilted)
         noun = "screw" if len(heads) == 1 else "screws"
-        off = f" without {', '.join(sorted(_left_out(node, decl)))}" if decl.without else ""
-        return _result(node, decl, PASS, f"{len(heads)} {noun} reachable{where}{off}: {what}{on}{tilts}",
-                       Quantity(0.0, "volume"), Quantity(0.0, "volume")), set(), heads
+        return _Reached(_result(node, decl, PASS, f"{len(heads)} {noun} reachable{where}{_without_text(node, decl)}: "
+                                f"{_cleared_text(node, decl, heads, tilted)}", Quantity(0.0, "volume"),
+                                Quantity(0.0, "volume")), {}, heads, tilted)
     head, tool, hit = blocked[0]
     name = _name(hit.unit)
     p = hit.piece
@@ -448,5 +481,6 @@ def _reach(node, decl, profile, only=None):
                f"the {p.what} ({p.d:g}mm across, {p.start:g} to {p.start + p.length:g}mm out from the head) overlaps "
                f"{name} by {round(hit.volume, 3):g}mm³ at {_local_text(node, hit.centre)}, bounded by "
                f"{_faces_text(hit.names)}{more}; fix: {_fix(node, head, tool, hit, bodies, decl.room, name)}{hint}")
-    return (_result(node, decl, FAIL, message, Quantity(hit.volume, "volume"), Quantity(0.0, "volume"),
-                    code="tool-blocked", location=hit.centre, marks=hit.marks), {h.label for h, _, _ in blocked}, heads)
+    return _Reached(_result(node, decl, FAIL, message, Quantity(hit.volume, "volume"), Quantity(0.0, "volume"),
+                            code="tool-blocked", location=hit.centre, marks=hit.marks),
+                    {h.label: _name(x.unit) for h, _, x in blocked}, heads, tilted)

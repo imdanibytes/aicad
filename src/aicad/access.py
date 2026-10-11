@@ -218,8 +218,9 @@ class AnyOf:
 def any_of(positions) -> AnyOf:
     """`reach(..., at=any_of([y.to(-145*mm), y.to(145*mm)]))` (E1 spec §6): each screw reachable in at least one of
     the positions (a screw at the front with the bed pushed back, one at the back with it pushed forward); each
-    position a `slide.to(...)` or a list of them together. A screw blocked in every position fails, naming its first
-    block."""
+    position a `slide.to(...)` or a list of them together. A screw blocked in every position fails, naming its block
+    at the first position in full and its blocker at each other; a position where a belt cannot run clears nothing
+    (named; it fails the check only when no other position clears every screw)."""
     from aicad.checks import Moved, combine
 
     source = caller_source()
@@ -241,8 +242,9 @@ def reach(holes, tool=None, room=None, *, at=None, without=None, name: str | Non
     """Each screw of `holes` can be driven (D1 spec §3): `holes` a `hole.clearance` Holes of a direct child (each of
     its holes; a part pattern instance's too), a direct child's frame port whose `hardware` is a screw (a coupler's
     `set_a`), a hole-pattern port of such Holes (a servo's `tabs`, a board's `mounting`), or a list of them; `tool`
-    None (by each screw: `tool_for`) or `hex_key()`, `ball_key()`, `screwdriver()`, `thumb_screw(knob_d)`; `room` the tool shaft's length, where the hand grips it (the hand zone
-    starts that far out from the head's top; default the key's long arm); `at` a `Moved` (`slide.to(70*mm)`): the
+    None (by each screw: `tool_for`) or `hex_key()`, `ball_key()`, `screwdriver()`, `thumb_screw(knob_d)`; `room`
+    the tool shaft's length, where the hand grips it (the hand zone starts that far out from the head's top;
+    default the key's long arm); `at` a `Moved` (`slide.to(70*mm)`): the
     check at that position. A failure (`tool-blocked`) names the screw, the part in the way, where (its point and
     faces) and each fix found that clears it: a grip (room=) held straight, the key's short arm or a longer key; a
     ball-end key, tilted, at a grip; an access hole through the part. At a position, a part in the way that stayed
@@ -251,9 +253,10 @@ def reach(holes, tool=None, room=None, *, at=None, without=None, name: str | Non
     clamps (another child whose own clearance hole the axis runs through; a stack of up to four; at the mouth when
     none), or a `hole.nut_trap`, the screw driven from its bore's far end (G2b); `at` a list of positions is them
     together, in any order (a swing turns about its axis as built, then a slide carries it), `[x.to(105*mm),
-    y.to(0*mm)]`, and a belt whose clamps or wraps they move is re-solved there. `at=any_of([...])` (E1): each screw reachable in
-    one of the positions at least. `without` (E1) a direct child or a list of them left out of the tool's way (a
-    cover off): not the part whose screws it reaches."""
+    y.to(0*mm)]`, and a belt whose clamps or wraps they move is re-solved there. `at=any_of([...])` (E1): each
+    screw reachable in one of the positions at least. `without` (E1) a direct child, a part pattern, or a list of
+    them (empty: none) left out of the tool's way and off the head's seat (a cover off): not the part (or the
+    pattern) whose screws it reaches."""
     from aicad.checks import Moved, Reach, combine
     from aicad.core.features import Holes
     from aicad.core.part import Port
@@ -297,20 +300,22 @@ def reach(holes, tool=None, room=None, *, at=None, without=None, name: str | Non
 
 
 def _without(without, targets, source) -> tuple:
-    """`reach(without=)`'s parts: a direct child (or a part pattern) or a list of them, none of them a part whose
-    screws the check reaches."""
+    """`reach(without=)`'s parts: a direct child (or a part pattern) or a list of them (empty: none), none of them
+    a part, or a pattern of parts, whose screws the check reaches."""
     from aicad.core.features import Holes
     from aicad.core.part import Part, PartPattern, Port
 
     if without is None:
         return ()
     items = list(without) if isinstance(without, (list, tuple)) else [without]
-    if not items or not all(isinstance(p, (Part, PartPattern)) for p in items):
+    if not all(isinstance(p, (Part, PartPattern)) for p in items):
         raise _bad(f"reach without= takes a part, self.cover, or a list of them (left out of the tool's way), got "
                    f"{value_text(without)}", source)
     owners = {id(t.owner) for t in targets if isinstance(t, (Holes, Port)) and t.owner is not None}
     for p in items:
-        if id(p) in owners:
+        # a part pattern leaves out every instance: the one holding a target's screws too (review T10-I1)
+        held = list(p.instances) if isinstance(p, PartPattern) else [p]
+        if any(id(q) in owners for q in held):
             raise _bad(f"reach without= leaves out {p.name}, whose own screws it reaches: leave out only the parts in "
                        f"the tool's way", source)
     return tuple(items)

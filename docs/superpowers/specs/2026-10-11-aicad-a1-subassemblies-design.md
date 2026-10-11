@@ -1,6 +1,6 @@
 # A1: Machines from sub-assemblies
 
-**Status:** approved 2026-10-11. Claude chose this milestone under the user's standing instruction to own the product, and the user said "start the next one" (2026-10-11). The decisions below rest on:
+**Status:** done 2026-10-11 (see "Outcome" at the end). Approved 2026-10-11. Claude chose this milestone under the user's standing instruction to own the product, and the user said "start the next one" (2026-10-11). The decisions below rest on:
 - **The probe:** `docs/superpowers/practice/plotter-probe-after2/project/REPORT.md`, the E1 after-probe. Its stuck point 1 cost it a hand-written flat builder, and its stuck points 2 and 4 are folded in here.
 - **The code map** of every direct-child restriction, summarised in §1.
 - **Main spec principle 2, "strict encapsulation"**, which this milestone keeps.
@@ -137,3 +137,63 @@ When the checking root stands on supports, through `Foot` parts or a `Support(�
 - **Paths everywhere in the kernel.** Name-keyed moves were the D1 review's grandchild bug, and the code map shows they are the only real obstacle; transforms are already composed.
 - **The sliding joint and the desk are folded in** because both concern how parts relate across a machine, and the probe hit them building exactly this kind of machine.
 - **No `BeltAxis` kit yet.** The example's user-written class shows what the parameters should be. Making a kit before that is guessing.
+
+## Outcome
+
+A1 was built in 11 planned tasks from master `5dd6fb7f`, each reviewed, with review findings batched into two fix rounds (F1: exports and kernel; F2: holds, loads and the sliding joint). Then came an after-probe on the plotter brief, a final whole-branch review and one final fix round. Two follow-up sessions the user ran from task chips were merged into the branch: `fdm.split` keeps only the holes on each piece (with `Split.holding(name)`, which removed the example's workaround), and every refusal names one port for an unexported motion. The ledger is `.superpowers/sdd/progress.md`.
+
+**Changes from the spec, made during the work:**
+- **Where sizing checks are measured.** `drives`, `sag`, `lifts` and `belt_ok` are measured in the lowest assembly holding the named part, the motion's frame and (for `drives`) the belt and pulley, then reported in the checking part's frame. The plan's Decision 9 (measure where the named part lives) failed a motor exported from its mount.
+- **The flat view.** `holds` and the belt frame rule run on a flattened view of the checking node (`Built.unit`, `Built.whole`): a direct-child sub-assembly on a path, or as a `Support`, expands to its leaves.
+- **The sliding joint** is one joint per bore overlap, rated against THK's 265N for an LM8UU. A moment through it is rated as |F| + 6|M|/L, labelled as a design choice. A fallback support through a sliding joint keeps the joint's freedom.
+- **Encapsulation, closed by route.** The final review found six routes that read an unexported grandchild with no refusal: a gear pair or planetary named from a parent, `turns(also=)`, `reach(at=)`/`any_of` with an unexported motion, `drives(via=)` and `sag`/`lifts` loads. Two of them had been refused on master. The fixer found a seventh: a parent's `Swing` about a grandchild's port. All seven are refused now, naming the port to add (`tests/test_a1_encapsulation.py`).
+- **Hints name the class that builds.** For a subclass with no `build()` of its own, a hint names the first class in the MRO that defines one ("BeltAxis.build()", not "PenAxis.build()").
+
+**Found by the after-probe, fixed before merge:**
+- `aicad inspect PATH` crashed when a pattern was exported under its own name (`self.port("rods", self.rods)`).
+- `holds` read "the kernel failed to measure this check (SVD did not converge)": numpy's `gesdd` fails to converge on some finite constraint matrices. The frame solver now falls back to the transpose's SVD.
+
+**§9 criteria:**
+1. **Units:** met (`tests/core/test_exports.py`, `tests/kernel/test_units.py`, `tests/test_a1_encapsulation.py`).
+2. **Real models:** met.
+   - The nested plotter reads as its flat twin on all 141 checks, and the axes' collision is caught at the same place (`tests/test_a1_twin.py`).
+   - A flipped (`axis="-z"`) sub-assembly is pinned against its flat twin too.
+   - The carriage's weight reaches the end blocks and base through slide bores and LM8UU (`tests/structure/test_a1_sliding.py`).
+   - The desk blocks a screw driven from under a base on feet (`tests/reach/test_a1_desk.py`).
+   - `examples/plotter` builds clean with 145 checks.
+3. **Discovery:** met. `aicad help addressing` covers exports, every refusal names the export, and the README and the `building-mechanisms` skill show the recipe.
+4. **The after-probe** (`docs/superpowers/practice/plotter-probe-after3/project/REPORT.md`): met, with one gap.
+   - It built one `BeltAxis` class placed twice and passed 192 checks, including `holds` on both carriages' weight through 7 sliding joints and 36 `reach` checks with the desk.
+   - It used about 130 calls against about 140, and had 11 stuck points against 14.
+   - **The gap:** the base's inserts under each axis's towers are still placed by a hand-written mapping from axis frame to base, because a parent's part can't be drilled from a sub-assembly's exported hole pattern (§8 kept cuts across levels out of scope).
+
+**Carry-overs:**
+- **Holes across levels.** Drill a parent's part at a sub-assembly's exported hole pattern, so the base's inserts follow the towers.
+- **Planning and printing.**
+  - `fdm.split` over a non-convex outline, with seams placed clear of given footprints.
+  - Nested motion: a Slide carried by a Slide (a moving gantry; the CNC router's stacked axes).
+  - Linear rails with sag, stiffness and racking checks.
+  - A pen tip port and pen force.
+- **Small items** (task chips): `aicad.parts.Board` holes drilled from the top; `aicad help` with no topic, `help project` and `any_of`'s signature; `--no-checks` on `measure` and `render`; unused allows in `examples/plotter`.
+- **Final-review minors not fixed:**
+  - `frame_of`'s refusal names no fix.
+  - `Shift.frame` is `compare=False`.
+  - `Declaration.label` reads the ambient `_CHECKING`.
+  - Nested failures' "list it in carried=/rides=" hints point at the child's Slide.
+  - The frame is spelled `<part>.owner` in five places.
+  - No tests yet of:
+    - an exported belt `Train` swept from above;
+    - a two-level re-exported motion in a sweep;
+    - a still sub-assembly obstacle.
+  - A warning through an export names `unit.horn`.
+  - In the rigid bound, a pressed rod end acts as a pin while a slide end takes moment (documented).
+  - No direct test of the belt frame rule through bearings.
+- **`examples/plotter`.**
+  - Its insert mapping is by hand.
+  - Its docstring hard-codes its holds figures.
+  - Its root's `allow("needs-fea")` and `allow("capacity-unknown")` are machine-wide: `allow(on=)` can't scope check warnings, because those codes aren't in `SCOPABLE` and check warnings carry no flags.
+- **Gaps left open, by judgement.**
+  - A `rides=` naming a grandchild isn't export-checked. It only leaves pairs out of a sweep.
+  - A hand-made `Shift(frame=<grandchild>)` reads that frame's placement.
+- **Suite time.** `test_a1_twin.py` takes about 126s, and `examples/plotter` is built twice in the suite.
+- **Cache replay (§3).** The spec says every check that reads a nested export is tested for a cache replay. There is one such test (a change inside a sub-assembly is checked again). Replay is sound by construction, since the cache key covers the whole tree.

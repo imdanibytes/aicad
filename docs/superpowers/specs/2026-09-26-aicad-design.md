@@ -1288,6 +1288,7 @@ Milestone 1 is built as five sub-milestones, each with its own plan. Each one pr
 | **D1 Design know-how for printed mechanisms** | `docs/superpowers/specs/2026-10-10-aicad-d1-design-know-how-design.md`: `aicad.parts` (bought-in parts as sourced data and placeable Parts), `hole.nut_trap` and `screw_fits` into a nut, bearing bores with `shoulder=`, `reach()`, `mech.Slide` and `LeadScrewPair`, `Rack.for_stroke`, the `load-path` info, `aicad help addressing`/`api`/`materials`, `Holes.through(<datum>)`, the `building-mechanisms` skill | an agent designs a printed lead-screw stage from catalog parts and proves its stroke and tool access. **Done** (2026-10-10; "Milestone D1: done", below) |
 | **G2b Belts and the plotter drive** | `docs/superpowers/specs/2026-10-10-aicad-g2b-belts-plotter-design.md`: physical units, `aicad.parts` drive parts, `mech.Belt` and `belt_ok`, `hole.belt_clamp`, `mass()` in checks, `drives`/`sag`/`lifts`, `mech.Swing` and `Follower`, two-axis `turns`, `.at(axis=)`, `aicad help belts` | an agent designs a printed pen plotter with no drive part from memory, its belts solved and checked, its motors sized, its travel proved. **Done** (2026-10-11; "Milestone G2b: done", below) |
 | **E1 Frame strength for printed machines** | `docs/superpowers/specs/2026-10-11-aicad-e1-frame-strength-design.md`: printed material allowables, generated loads and supports, a frame model with bounds and validity behind `holds()`, joint capacity in `screw_fits(load=)`, `belt_ok`'s frame rule, `fdm.split`, `reach(without=, any_of)`, `aicad help structure`/`fdm` | an agent checks a printed machine frame against its real loads and designs one that holds. **Done** (2026-10-11; "Milestone E1: done", below) |
+| **A1 Machines from sub-assemblies** | `docs/superpowers/specs/2026-10-11-aicad-a1-subassemblies-design.md`: part and motion ports (exports) re-exported a level at a time, every check reading a sub-assembly's parts and motions only through them; paths in the kernel; a sliding joint in `holds`; a desk in `reach`; `examples/plotter` | an agent builds a machine from sub-assemblies placed many times and checks across them with no hand-written world mapping. **Done** (2026-10-11; "Milestone A1: done", below) |
 
 **M2a success criteria:**
 - The enclosure builds as an `Assembly` with the board jointed by its hole pattern (§3.8): no centre post; `fits(pcb, inside=case, margin=2mm)` passes with all four standoff tops as supports; removing `turn=` gives `ambiguous-joint` listing `turn=0deg` and `turn=180deg`; changing the case's `hole_dx` alone gives `port-mismatch` naming both spacings.
@@ -1641,6 +1642,22 @@ On the G2b probe's plotter, `holds` reproduces the research's hand calculation (
 - a desk plane in `reach`;
 - tee-nuts and plywood pull-out;
 - modal and racking checks.
+
+**Milestone A1: done** (2026-10-11, branch `a1`; spec `docs/superpowers/specs/2026-10-11-aicad-a1-subassemblies-design.md`, its "Outcome"). A machine can now be built from sub-assemblies and checked across them, with encapsulation kept:
+- **Exports.** A sub-assembly exports a part (`self.port("carriage", self.carriage)`) or a motion (`self.port("travel", self.slide)`), and re-exports a child's export a level at a time. A parent names `self.x.carriage` or `self.x.travel` in any check: `turns` (one axis, a rectangle of two, a pose), `belt_ok`, `drives`, `sag`, `lifts`, `reach`, `holds`, `no_interference`, `gap`, `screw_fits` and `threads_mate`. A check naming an unexported part is refused (`encapsulation`), naming the port to add and the class whose `build()` adds it.
+- **The kernel works by path.** Moves, belts, reach and loads are keyed by a unit's path from the checking node, so a sub-assembly class placed twice reads exactly as two flat copies: the probe's plotter gives the same 141 verdicts both ways.
+- **`holds`** carries load through a sliding joint (a rod in a slide bore, an LM8UU on a rod), free along and about the rod.
+- **`reach`** treats the plane under a root's feet as a desk; `desk=False` is for a screw driven at the bench.
+- **`examples/plotter`** is the first whole machine: one `BeltAxis` placed twice, a pen lift, a split base and feet.
+
+A fresh agent given the plotter brief built its axes as one class placed twice and passed 192 checks, including the carriages' weight through their bearings. It used about 130 calls against about 140, with 11 stuck points against 14 (`docs/superpowers/practice/plotter-probe-after3/project/REPORT.md`).
+
+**Milestone A1 carry-overs:** see the spec's "Outcome". In short:
+- drilling a parent's part at a sub-assembly's exported holes;
+- `fdm.split` over non-convex outlines;
+- nested motion (a Slide carried by a Slide);
+- linear rails' stiffness;
+- a pen tip port.
 
 **Removed in M3** (the first milestone after 1e; §3.7): `mate()`; a `Part` with child parts becomes the error `part-has-children`; the design guides (`aicad guide`, `aicad://guides`, the `aicad.guides` entry-point group) *(M2d Task 4)*; the tree port key `face` and `"guides"` (with the next schema version).
 

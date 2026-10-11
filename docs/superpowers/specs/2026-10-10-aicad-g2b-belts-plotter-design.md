@@ -1,6 +1,6 @@
 # G2b: Belts and the plotter drive
 
-**Status:** approved 2026-10-10. On 2026-10-10 the user adopted a 2-axis pen plotter as the north star ("agree, let's do the plotter") and asked Claude to set the scope from the probe and execute ("figure out what the scope needs to be when it returns and start executing"). The decisions below rest on:
+**Status:** done (2026-10-11, branch g2b). Approved 2026-10-10. On 2026-10-10 the user adopted a 2-axis pen plotter as the north star ("agree, let's do the plotter") and asked Claude to set the scope from the probe and execute ("figure out what the scope needs to be when it returns and start executing"). The decisions below rest on:
 - **The probe:** `docs/superpowers/practice/plotter-probe/project/REPORT.md`, a moving-gantry pen plotter on current master. It built, with 122 checks passing, about 150 tool calls and 17 stuck points.
 - **The research:** `docs/superpowers/research/reports/Belts and the plotter drive.md` and its notes. It covers GT2 practice from the Gates *Light Power & Precision* manual, sourced plotter parts data, and axis sizing checks. It builds on `research_notes/Gears II and threads in CAD/bevel_and_pulleys.md` §2.
 
@@ -232,3 +232,115 @@ self.y_belt = mech.Belt(
 - **Unsourced values ship labelled.** That covers horn dimensions, LM8UU seal drag, the 0.5 servo fraction, the ¼ unit, the belt's mass per metre, and the 0.1mm sag limit. Each is named in its check's caveats, so a user can replace it with their datasheet.
 - **Physical units now, minimally.** The checks need N, N·m, kg, rpm and mm/s². A small exponent-vector dimension keeps every existing length-power behaviour. This is the roadmap's M8a units in its smallest useful form.
 - **Placement along an axis is in scope** because it cost the probe about 40 lines and repeated bbox trials. It is a small core change that every horizontal part benefits from.
+
+## Outcome
+
+G2b was built in 11 planned tasks, each reviewed, almost all with a fix round. Then came an after-probe on the plotter brief, a final whole-branch review and one final fix round. It starts from master `66b77a0`; the ledger is `.superpowers/sdd/progress.md`.
+
+**Changes made during the build and review**
+
+*Units and parts*
+- **Physical units.** An exponent vector (length, mass, time) plus angle. An angle times an angle, or an angle times a time, stays refused. Compound units print as `g/(mm·s)`. Records round to 3 significant figures (`force_text`/`record_text`), with full precision kept in the JSON.
+- **Honest labels.** Gates' "¼" misalignment carries an assumed unit (degrees), and every assumed value says "assumed:".
+- **The servo horn is a part of its own** (plan Decision 9). It seats on the spline.
+- **Fitted masses.** Masses are fitted per servo model (SG90 9g, MG90S 13.4g). Boards use a fitted `pcb_assembly` density (Uno 25g); solid FR4 had read 2–5x too heavy.
+
+*Belts*
+- **The solver refuses impossible belts** (`bad-belt`): ends swapped (collinear spans overlapping), a span through a non-adjacent wrap, an untouched wrap, an idler behind a clamp, and a non-coaxial bearing stack.
+- **OCCT-047.** A near-zero back-idler arc crashed `GC_MakeArcOfCircle`; such pieces are now dropped and the wire joined.
+- **The belt link's direction is geometric** and measured at build: `s·sign(z·N)·sign(d·u)`. This revises plan Decision 16. Stroke messages name the measured direction.
+- **One shared length limit,** `stroke_limit` = T_min·L/EA, used by both `turns` and `belt_ok`'s `spans`. `spans` fails on the tension change over the whole stroke (a golden-section search finds it) and warns `belt-align` over ¼°. A tensioner stroke may change length.
+- **The clamp rule** measures how far the belt strays across the grip (≤ 0.2mm, assumed). `hole.belt_clamp` has the roles `clamp` and `teeth`.
+- **The band memo.** Bands are memoised by their owners' translations, which took a two-slide sweep from 7.1s to 1.8s. `reach(at=)` re-solves bands at the pose.
+
+*Checks*
+- **`mass()`** is readable in checks. One mass function serves both `aicad measure` and the checks.
+- **`drives`:**
+  - pull-out follows the MOONS curve shape by rpm (typical) for motors without their own curve;
+  - provenance is labelled per value: declared or datasheet;
+  - a lead screw's η is computed from the thread (μ 0.15, typical);
+  - the inertia ratio warns near 10 (30 closed-loop);
+  - placement is honoured for gravity and racking;
+  - its load is the first link of a Train (plan Decision 23).
+- **`sag`** is a warning (Decision 25) and ignores weight along a vertical rod.
+- **`lifts`** reads the arm from a `Follower`, and warns on a servo holding a preload.
+- **Racking:** the 2:1 rule uses the bushing's length along the motion.
+- **The verdict cache** never stored a build that had a `drives` check: a `Sourced` torque in its records failed the cache's exact `Quantity` test. Every command on the after-probe plotter took 53s; cached, it now takes 0.9s.
+
+*Motion*
+- **`Swing` and `Follower`.** A follower rises against the built root's gravity and is checked at the steps.
+- **Two-slide `turns`** sweeps per-pair lines, spaced under the pair's summed extents across the lines (revising Decision 31's serpentine, which passed a post between its lines). A belt rigid with the first slide is counted, so the slide order no longer matters.
+- **`reach`:**
+  - `at=` takes lists, applying each unit's rotations before its translations;
+  - it takes pilot, insert, tapped and nut-trap holes, and hole-pattern ports;
+  - a screw's head seats on the clamped part's outer face;
+  - the `rides=` hint fires only when nothing moved.
+- **`.at(axis=)`.** A bad direction is `bad-feature-args`. `HelicalSweep` and `SpurGear` refuse `axis=`. A cut placed above z=0 now says so.
+
+*Messages and docs*
+- **`aicad help belts`** was verified against the code.
+- **The skill.** `building-mechanisms` gained `belt`, `drive-sizing` and `pen-lift`. That makes 12 Check items, the cap, so the tensioner is folded into `belt`.
+- **`examples/plotter_axis`** has 42 checks.
+- **Documented after the probe:** `Slide` positions are on the user's scale along the slide, and sibling modules import as `from parts.<module> import`.
+
+**Criteria**
+1. **Sourced numbers.** Pinned by `tests/parts/test_drive_data.py`, `tests/mech/test_belt*.py` and `tests/mech/test_sizing.py`:
+   - 20T PD 12.73 and OD 12.22;
+   - teeth in mesh 10 at 180° and 5 at 90° (×0.8);
+   - idler minimums 12.7 and 25.4;
+   - EA 16.9kN;
+   - SG90 27.1 and 0.177N·m;
+   - pull-out at 600rpm;
+   - the probe gantry's inertia ratio of 8.6.
+2. **Real models.** Pinned by `tests/mech` (`test_belt.py`, `test_belt_motion.py`, `test_belt_ok.py`, `test_sizing.py`, `test_swing.py`, `test_two_axes.py`) and `tests/core/test_at_axis.py`:
+   - an open belt on a slide;
+   - the 5-tooth warning;
+   - F623 on the teeth warns;
+   - a closed loop snapping to stock;
+   - a clamp meeting a flange at the stroke's end;
+   - `drives` passing and warning;
+   - the pen lift's travel;
+   - the two-axis rectangle;
+   - `.at(axis=)`.
+3. **Discovery.** `aicad catalog gt2` and `sg90`, `aicad help belts`, and the `rides=` hint (`tests/test_g2b_discovery.py`).
+4. **After-probe.** The report is `docs/superpowers/practice/plotter-probe-after/project/REPORT.md`, against the first probe:
+
+   | | after | first probe |
+   |---|---|---|
+   | build | ok, 167 checks | ok, 122 checks |
+   | tool calls | about 75 | about 150 |
+   | stuck points | 16 (a new kind) | 17 |
+   | drive parts from memory | none | pulleys, belts, idlers, servo, feet, board |
+   | masses typed in | none | all |
+   | build time | 55s cold, 0.9s cached (after the final fix) | 25s cold, 0.9s cached |
+
+   - It used `mech.Belt` with `belt_ok`, `drives`, `sag`, `lifts`, and one `turns` over both axes.
+   - It chose a moving bed from `drives`' measured masses.
+
+**Carry-overs**
+- **Frame strength and printing:**
+  - frame stiffness: a `deflects()` check, and insert pull-out in `screw_fits`;
+  - an FDM seam/split helper for large printed pieces;
+  - counterbores on horizontal FDM axes, and the card's `pilot_hole()` returning a spec.
+- **Checks:**
+  - `reach(without=[part])` and `at=any_of(...)`;
+  - a parameter-range check (pen 8–12mm);
+  - comparing kinematic options cheaply.
+- **Missing parts and roles:**
+  - a set-screw-into-bore hole role;
+  - axle bolts, end stops, clips and wiring/drag chains;
+  - rod axial retention;
+  - pen contact force.
+- **Cold `turns` time:** 51s of the 55s on the after-probe plotter is distance queries and face splitting.
+- **Two-axis sweep limits.** The first contact isn't bisected across lines. Rounded parts whose touching slice is narrower than their boxes can slip between lines; the fix is the extent within the common normal slab.
+- **Belt limits:**
+  - a moving idler between about −140 and −150mm on the test layout routes oddly;
+  - a belt in a placed sub-assembly is covered only for a translate-and-turn.
+- **Data:**
+  - `sag` uses steel's E for any rod;
+  - EiBotBoard's mass is by volume;
+  - `ball_bearing("608ZZ")` is open.
+- **Later machines:** HTD/GT3 profiles, double-sided belts, roller chain, ball screws with BK/BF supports.
+- **G2c bevel gears.**
+- The review's other carry-overs are in `.superpowers/sdd/g2b-final-review.md`.
+

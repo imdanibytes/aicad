@@ -1279,6 +1279,7 @@ Milestone 1 is built as five sub-milestones, each with its own plan. Each one pr
 | **L1 Layout and measuring** | `docs/superpowers/specs/2026-10-08-aicad-l1-layout-measure-design.md`: `Stack` and `levels.check`, `xyz` points, length arithmetic, measures that reduce, `gap()` to a plane, failures that say where (overlaps, gaps, fillet/chamfer edges), per-part `print_direction` and `render --print`, quiet check reports and `--no-skills`, M2, `allow(on=<a Cut>)`, `aicad help layout` | an agent states heights and positions once and reads failures that say where. **Done** (2026-10-08; "Milestone L1: done", below) |
 | **G2a Gears II: helices** | `docs/superpowers/specs/2026-10-09-aicad-g2a-helices-design.md`: `Extrude(twist=, herringbone=)` and `HelicalSweep` in the core; `aicad.thread`, `Thread`, modelled `hole.tapped`, `threads_mate`; helical and herringbone gears, `WormPair`/`Worm`/`WormWheel`, `Rack`, `Train`, `turns` over a pair's or a train's motion | an agent designs a printed worm drive and rack slide with threads and proves it meshes over its full travel. **Done** (2026-10-10; "Milestone G2a: done", below) |
 | **D1 Design know-how for printed mechanisms** | `docs/superpowers/specs/2026-10-10-aicad-d1-design-know-how-design.md`: `aicad.parts` (bought-in parts as sourced data and placeable Parts), `hole.nut_trap` and `screw_fits` into a nut, bearing bores with `shoulder=`, `reach()`, `mech.Slide` and `LeadScrewPair`, `Rack.for_stroke`, the `load-path` info, `aicad help addressing`/`api`/`materials`, `Holes.through(<datum>)`, the `building-mechanisms` skill | an agent designs a printed lead-screw stage from catalog parts and proves its stroke and tool access. **Done** (2026-10-10; "Milestone D1: done", below) |
+| **G2b Belts and the plotter drive** | `docs/superpowers/specs/2026-10-10-aicad-g2b-belts-plotter-design.md`: physical units, `aicad.parts` drive parts, `mech.Belt` and `belt_ok`, `hole.belt_clamp`, `mass()` in checks, `drives`/`sag`/`lifts`, `mech.Swing` and `Follower`, two-axis `turns`, `.at(axis=)`, `aicad help belts` | an agent designs a printed pen plotter with no drive part from memory, its belts solved and checked, its motors sized, its travel proved. **Done** (2026-10-11; "Milestone G2b: done", below) |
 
 **M2a success criteria:**
 - The enclosure builds as an `Assembly` with the board jointed by its hole pattern (§3.8): no centre post; `fits(pcb, inside=case, margin=2mm)` passes with all four standoff tops as supports; removing `turn=` gives `ambiguous-joint` listing `turn=0deg` and `turn=180deg`; changing the case's `hole_dx` alone gives `port-mismatch` naming both spacings.
@@ -1597,6 +1598,24 @@ A fresh agent given the first probe's motorised-slide brief built it with 72 che
 A fresh agent given the first probe's focus-stage brief built it clean with 32 checks, about 60 tool calls against about 90, and 8 stuck points against 14. It recalled no bought-in dimension from memory (`docs/superpowers/practice/d1-probe-after/project/REPORT.md`).
 
 **Milestone D1 carry-overs:** see the spec's "Outcome". In short: `Chamfer` on several faces; a thumb-screw part and `screw_fits` on one part's two holes; the pilot-boss against round-top lint conflict; horizontal FDM nut traps from M5 up; a `Slide` checked against its screw's axis; a turning gear's swept envelope in stroke checks.
+
+**Milestone G2b: done** (2026-10-11, branch `g2b`; spec `docs/superpowers/specs/2026-10-10-aicad-g2b-belts-plotter-design.md`, its "Outcome"). aicad now designs a belt-driven machine and checks it like an engineer:
+- **Units.** Physical units: N, N·m, kg, s, rpm, mm/s².
+- **Drive parts.** `aicad.parts` drive parts with sourced data: GT2 pulleys, idlers and belt (Gates' tables), SG90/MG90S servos and horns, Bumpon and Keystone feet, four controller boards, and NEMA 17 torque and inertia with a pull-out curve.
+- **Belts.** `mech.Belt` solves a belt at the pitch line from its declared wraps and clamps (path, length to cut, wraps, teeth in mesh) and builds its band. It is a `Train` link whose direction is measured from the layout. `turns` re-solves it at every step. `belt_ok` checks Gates' rules, and `hole.belt_clamp` is a printed tooth clamp.
+- **Sizing checks.** `mass()` is readable in checks. `drives` sizes a motor with Oriental Motor's chain: torque at speed, the inertia ratio, belt pull and racking. `sag` checks rods, and `lifts` checks a servo. Every input carries its provenance.
+- **Motion.** `mech.Swing` and `mech.Follower` (a servo pen lift). `turns` over two slides at once. `reach` at several poses and into any screw hole. `.at(axis=)`.
+
+A fresh agent given the first plotter probe's brief built a moving-bed plotter with 167 checks. It used about 75 tool calls against about 150 and no drive part from memory, and chose its kinematics from `drives`' measured masses (`docs/superpowers/practice/plotter-probe-after/project/REPORT.md`).
+
+**Milestone G2b carry-overs:** see the spec's "Outcome". In short:
+- frame stiffness and insert pull-out;
+- an FDM seam/split helper;
+- `reach(without=)`;
+- cold `turns` time;
+- wiring and drag chains;
+- HTD/GT3 belts and ball screws for the router;
+- G2c bevel gears.
 
 **Removed in M3** (the first milestone after 1e; §3.7): `mate()`; a `Part` with child parts becomes the error `part-has-children`; the design guides (`aicad guide`, `aicad://guides`, the `aicad.guides` entry-point group) *(M2d Task 4)*; the tree port key `face` and `"guides"` (with the next schema version).
 

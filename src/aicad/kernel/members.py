@@ -1,6 +1,7 @@
 """A part on a load path as frame members (E1 spec §3, Task 4): sliced at stations along one of its own axes (the
-one nearest the line between its farthest attach points), each station's regions grouped (a piece a hole splits off
-for one station joins its neighbours: `sections.composite`), regions of neighbouring stations that overlap linked,
+one nearest the line between its farthest attach points), each station's regions grouped (the pieces a hole splits
+off over one station or a run of them, between one region before and one after, no longer than they are deep, join
+as one composite section a station: `sections.composite`), regions of neighbouring stations that overlap linked,
 chains of single links between junctions (a leg, a plate, a tongue) made beams whose compliance is integrated over
 the stations they span (1/EI, 1/EA, 1/GJ averaged over the length: "its stiffness is integrated"), nodes at
 junctions, chain ends, the stations nearest each attach point and every span/n. A portal's two legs are two chains
@@ -15,7 +16,7 @@ from aicad.kernel.evaluate import Built
 from aicad.kernel.sections import slice_regions, stations
 from aicad.structure.data import KAPPA, NU, core_stiffness
 from aicad.structure.frame import Beam, Frame, Tie
-from aicad.structure.sections import composite, overlaps
+from aicad.structure.sections import about, composite, overlaps, principal
 
 SPAN_NODES = 10  # about this many nodes along a chain (spec: about 10 stations)
 
@@ -65,8 +66,9 @@ class MemberBeam:
 
 @dataclass
 class Member:
-    """A path part made frame members: `name`, `built`, `axis`, its `stations` (groups per station), `nodes` (group
-    key -> frame node), `beams`, `e` and `g` (MPa), `slices` (how many it cut)."""
+    """A path part made frame members: `name`, `built`, `axis`, `e` and `g` (MPa), its `groups` (per station, its
+    `Group`s), `nodes` ((chain's first group key, height) -> frame node), `beams` (`MemberBeam`s), `slices` (how many
+    stations it cut), `chains` (per chain: its group keys, its node heights, its nodes)."""
 
     name: str
     built: Built
@@ -106,28 +108,64 @@ class Member:
         return k
 
 
+def _keyed(raw: list, k: int, axis) -> list:
+    """Station `k`'s regions, those that overlap one and the same region before it and one and the same after it (a
+    member a hole splits for one station) joined into one composite section."""
+    prev, nxt = raw[k - 1][2], raw[k + 1][2]
+    keyed: dict = {}
+    for r in raw[k][2]:
+        key = (tuple(i for i, q in enumerate(prev) if overlaps(r, q, axis)),
+               tuple(i for i, q in enumerate(nxt) if overlaps(r, q, axis)))
+        keyed.setdefault(key, []).append(r)
+    merged = []
+    for (before, after), rs in keyed.items():
+        if len(rs) > 1 and len(before) == 1 and len(after) == 1:
+            merged.append(composite(rs, axis))
+        else:
+            merged.extend(rs)
+    return merged
+
+
+def _split(raw: list, k: int, m: int, axis) -> bool:
+    """Whether stations `k` to `m` (each of several regions) are a hole's split: every piece at k overlaps one and
+    the same region before the run and nothing else there, every piece at m one and the same after it, and the run is
+    no longer than those regions are deep (a window longer than that is a portal's two legs, not a hole)."""
+    def single(pieces, others):
+        hits = {tuple(i for i, q in enumerate(others) if overlaps(r, q, axis)) for r in pieces}
+        return len(hits) == 1 and len(next(iter(hits))) == 1
+
+    if not (single(raw[k][2], raw[k - 1][2]) and single(raw[m][2], raw[m + 1][2])):
+        return False
+    before = next(q for q in raw[k - 1][2] if overlaps(raw[k][2][0], q, axis))
+    after = next(q for q in raw[m + 1][2] if overlaps(raw[m][2][0], q, axis))
+    return sum(raw[i][1] for i in range(k, m + 1)) <= min(before.depth, after.depth) + 1e-9
+
+
 def _group(raw: list, axis) -> list:
-    """Each station's regions as `Group`s; pieces of one station that overlap one and the same region before it and
-    one and the same after it (a member a hole splits for a moment) joined into one composite section. A portal's
-    legs overlap different regions below them, so they stay two."""
-    out = []
-    for k, (s, w, regs) in enumerate(raw):
-        if len(regs) > 1 and 0 < k < len(raw) - 1:
-            prev, nxt = raw[k - 1][2], raw[k + 1][2]
-            keyed: dict = {}
-            for r in regs:
-                key = (tuple(i for i, q in enumerate(prev) if overlaps(r, q, axis)),
-                       tuple(i for i, q in enumerate(nxt) if overlaps(r, q, axis)))
-                keyed.setdefault(key, []).append(r)
-            merged = []
-            for (before, after), rs in keyed.items():
-                if len(rs) > 1 and len(before) == 1 and len(after) == 1:
-                    merged.append(composite(rs, axis))
-                else:
-                    merged.extend(rs)
-            regs = merged
-        out.append([Group(s, w, r) for r in regs])
-    return out
+    """Each station's regions as `Group`s. A run of stations split into pieces between one region before and one
+    after (a hole across the member: a catalog hole's two stations, a nut trap's rows) joined into one composite
+    section a station (`_split`); otherwise each split station's pieces that share one region before and one after
+    joined as one (`_keyed`). A portal's legs overlap different regions below them, so they stay two."""
+    regs = [list(r) for _, _, r in raw]
+    k = 1
+    while k < len(raw) - 1:
+        if len(raw[k][2]) < 2:
+            k += 1
+            continue
+        m = k
+        while m + 1 < len(raw) - 1 and len(raw[m + 1][2]) > 1:
+            m += 1
+        if len(raw[m + 1][2]) > 1:  # the run reaches the member's last station: each station keyed alone, as before
+            for i in range(k, m + 1):
+                regs[i] = _keyed(raw, i, axis)
+        elif _split(raw, k, m, axis):
+            for i in range(k, m + 1):
+                regs[i] = [composite(raw[i][2], axis)]
+        else:
+            for i in range(k, m + 1):
+                regs[i] = _keyed(raw, i, axis)
+        k = m + 1
+    return [[Group(s, w, r) for r in rs] for (s, w, _), rs in zip(raw, regs)]
 
 
 def build_member(frame: Frame, b: Built, e: float, attach, *, walls_t: float = 0.0, phi: float = 1.0,
@@ -159,7 +197,6 @@ def build_member(frame: Frame, b: Built, e: float, attach, *, walls_t: float = 0
     spacing = span / n
     starts = [(k, i) for k in range(len(m.groups)) for i in range(len(m.groups[k]))
               if len(side((k, i), -1)) != 1 or len(side(side((k, i), -1)[0], +1)) != 1]
-    ends = {}
     for start in starts:
         chain, cur = [start], start
         while True:
@@ -181,8 +218,6 @@ def build_member(frame: Frame, b: Built, e: float, attach, *, walls_t: float = 0
         nodes = [_node_at(frame, m, chain, groups, h) for h in filled]
         for (h0, n0), (h1, n1) in zip(zip(filled, nodes), zip(filled[1:], nodes[1:])):
             _beam(frame, m, groups, h0, h1, n0, n1)
-        ends[chain[0]] = nodes[0]
-        ends[chain[-1]] = (nodes[0], nodes[-1])[1]
         m.chains.append((chain, filled, nodes))
     for chain, _, nodes in m.chains:  # chains that meet: a rigid arm across their shared plane
         for fwd in side(chain[-1], +1):
@@ -202,21 +237,30 @@ def _node_at(frame: Frame, m: Member, chain: list, groups: list, h: float) -> in
 
 
 def _beam(frame: Frame, m: Member, groups: list, h0: float, h1: float, n0: int, n1: int) -> None:
-    """A beam from height `h0` to `h1` along a chain, its compliance integrated over the stations it spans."""
-    flex = np.zeros(4)
+    """A beam from height `h0` to `h1` along a chain, its compliance integrated over the stations it spans, each
+    station's second moments taken about the beam's own y and z (at a step the principal axes may turn: a foot's are
+    not its post's). The beam's y is the first station's e1, unless the stations' summed second moments turn it."""
     spanned = []
     for g in groups:
         part = max(0.0, min(h1, g.s + g.w / 2) - max(h0, g.s - g.w / 2))
         if part > 0:
-            sec = g.section
-            flex += part / np.array((sec.area_eff, sec.i1_eff, sec.i2_eff, sec.j))
-            spanned.append(g)
+            spanned.append((part, g))
+    axis = np.asarray(m.axis, float)
+    y = np.asarray(spanned[0][1].section.e1, float)
+    total = sum(part * np.asarray(g.section.S_eff, float) for part, g in spanned)
+    i1, i2, e1, _ = principal(total, axis)
+    if i1 - i2 > 1e-9 * max(i1, 1e-300) and abs(about(total, axis, y) - i1) > 1e-6 * i1:
+        y = np.asarray(e1, float)
+    z = np.cross(axis, y)
+    flex = np.zeros(4)
+    for part, g in spanned:
+        sec = g.section
+        flex += part / np.array((sec.area_eff, about(sec.S_eff, axis, y), about(sec.S_eff, axis, z), sec.j))
     L = h1 - h0
     A, I1, I2, J = L / flex
-    first = spanned[0].section
-    beam = Beam(n0, n1, m.e, m.g, A, I1, I2, J, KAPPA.value * A, KAPPA.value * A, first.e1, tag=(m.name, h0, h1))
+    beam = Beam(n0, n1, m.e, m.g, A, I1, I2, J, KAPPA.value * A, KAPPA.value * A, tuple(y), tag=(m.name, h0, h1))
     frame.beams.append(beam)
-    m.beams.append(MemberBeam(beam, spanned, h0, h1))
+    m.beams.append(MemberBeam(beam, [g for _, g in spanned], h0, h1))
 
 
 def member_modulus(data, part, profile, axis, built: Built) -> float:

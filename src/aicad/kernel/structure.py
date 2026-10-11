@@ -218,12 +218,17 @@ def _stress(sec, axes, forces, kt: float = 1.0) -> tuple[float, float, float]:
     N and the two moments on the effective section, `kt` times it on a hole's edge; shear 1.5V/A + T·t/J), and the
     section's extent along the bending gradient."""
     N, Vy, Vz, T, My, Mz = forces
-    _, y, z = axes
+    x, y, z = (np.asarray(a, float) for a in axes)
     e1, e2 = np.asarray(sec.e1), np.asarray(sec.e2)
+    # the moment read in the section's own axes (its beam's y need not be its e1: a step turns them)
+    f = np.cross(x, e1)
+    f /= np.linalg.norm(f)
+    moment = My * y + Mz * z
+    M1, M2 = float(moment @ e1), float(moment @ f)
 
     def sigma(p, q):
         r = p * e1 + q * e2
-        return abs(N / sec.area_eff + My * float(r @ z) / sec.i1_eff - Mz * float(r @ y) / sec.i2_eff)
+        return abs(N / sec.area_eff + M1 * float(r @ f) / sec.i1_eff - M2 * float(r @ e1) / sec.i2_eff)
 
     best = max((sigma(p, q) for p, q in sec.edge), default=0.0)
     at_hole = kt * max((sigma(p, q) for p, q in sec.hole_edge), default=0.0)
@@ -231,7 +236,7 @@ def _stress(sec, axes, forces, kt: float = 1.0) -> tuple[float, float, float]:
     best = max(best, at_hole)
     thin = min(sec.extent(e1), sec.extent(e2))
     tau = 1.5 * math.hypot(Vy, Vz) / sec.area_eff + abs(T) * thin / sec.j
-    grad = My * z / sec.i1_eff - Mz * y / sec.i2_eff
+    grad = M1 * f / sec.i1_eff - M2 * e1 / sec.i2_eff
     depth = sec.extent(grad / np.linalg.norm(grad)) if np.linalg.norm(grad) > 1e-12 else thin
     return math.sqrt(best * best + 3 * tau * tau), depth, took
 

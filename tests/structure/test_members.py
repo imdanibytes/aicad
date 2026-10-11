@@ -4,10 +4,11 @@ a joint() found between children."""
 import numpy as np
 import pytest
 
-from aicad import M3, M3_HEATSET, Assembly, Box, Cylinder, Datum, Holes, Part, build, hole, mm, xyz
+from aicad import M3, M3_HEATSET, Assembly, Box, Cylinder, Datum, Holes, Part, build, hole, joint, mm, xyz
 from aicad.kernel.connections import Graph, on_face
 from aicad.kernel.members import build_member, member_axis
 from aicad.structure.frame import Frame
+from aicad.structure.sections import about
 
 
 class Portal(Part):
@@ -124,3 +125,229 @@ def test_screws_contacts_and_touches_are_found():
     rod = g.link("base", "rod")
     assert rod.contacts and rod.contacts[0].area == pytest.approx(np.pi * 16, rel=1e-3)
     assert g.neighbours("post") == ["base"]
+
+
+# --- E1 Fix A (Task 4 review): screws paired by span, press fits beside contacts, hole splits, turned steps, nesting
+
+def _plate(name, z, spec, thick=5.0):
+    class P(Part):
+        process = "fdm"
+        material = "petg"
+
+        def build(self):
+            self.p = Box(40 * mm, 40 * mm, thick * mm).at(0 * mm, 0 * mm, z * mm)
+            self.h = Holes(spec, at=[xyz(x=0 * mm, y=0 * mm)]).through(self.p.top)
+
+    P.__name__ = name
+    return P
+
+
+TopC = _plate("TopC", 5, hole.clearance(M3))
+MidC = _plate("MidC", 0, hole.clearance(M3))
+BotI = _plate("BotI", -10, hole.insert(M3_HEATSET), thick=10.0)
+
+
+class Bolted(Assembly):
+    """A bolt through two clearance plates: one screw (a nut beyond), not one each way."""
+
+    def build(self):
+        self.top = TopC()
+        self.mid = MidC()
+
+
+class Stack(Assembly):
+    """A screw through two clearance plates into an insert in a third."""
+
+    def build(self):
+        self.top = TopC()
+        self.mid = MidC()
+        self.bot = BotI()
+
+
+def test_a_bolt_through_two_clearance_plates_is_one_screw():
+    g = Graph(build(Bolted()).built)
+    [s] = g.link("top", "mid").screws
+    assert s.kind == "clearance" and {s.a, s.b} == {"top", "mid"}
+    assert np.allclose(s.axis, (0, 0, -1) if s.a == "top" else (0, 0, 1))
+
+
+def test_a_screw_through_a_stack_joins_its_head_to_the_insert():
+    """No phantom nut between the clearance plies and no head in the middle one: top's head, bot's insert, mid
+    clamped between (the boxes of top and bot do not touch: the screw still links them)."""
+    g = Graph(build(Stack()).built)
+    assert g.link("top", "mid").screws == [] and g.link("mid", "bot").screws == []
+    [s] = g.link("top", "bot").screws
+    assert (s.a, s.b, s.kind) == ("top", "bot", "insert") and np.allclose(s.axis, (0, 0, -1))
+    assert s.point == pytest.approx((0, 0, 0))  # where it enters the insert's part
+    assert "bot" in g.neighbours("top")
+
+
+class Base2(Part):
+    process = "fdm"
+    material = "petg"
+
+    def build(self):
+        self.plate = Box(120 * mm, 60 * mm, 10 * mm).at(0 * mm, 0 * mm, -10 * mm)
+        self.inserts = Holes(hole.insert(M3_HEATSET), at=[xyz(x=40 * mm, y=0 * mm)]).through(self.plate.top)
+
+
+class Shelf(Part):
+    """A leg standing on the base at x=-40 and an arm 80mm up over the base's insert, a clearance hole in it."""
+
+    process = "fdm"
+    material = "petg"
+
+    def build(self):
+        self.leg = Box(10 * mm, 20 * mm, 85 * mm).at(-40 * mm, 0 * mm, 0 * mm)
+        self.arm = Box(100 * mm, 20 * mm, 5 * mm).at(5 * mm, 0 * mm, 80 * mm)
+        self.hole = Holes(hole.clearance(M3), at=[xyz(x=40 * mm, y=0 * mm)]).through(self.arm.top)
+
+
+class Far(Assembly):
+    def build(self):
+        self.base = Base2()
+        self.shelf = Shelf()
+
+
+def test_a_coaxial_hole_80mm_away_is_not_a_screw():
+    g = Graph(build(Far()).built)
+    link = g.link("base", "shelf")
+    assert link.screws == [] and link.contacts
+
+
+class Tower(Assembly):
+    def build(self):
+        self.post = Post()
+
+
+class Outer(Assembly):
+    """Frame3's base and post, the post wrapped in a sub-assembly."""
+
+    def build(self):
+        self.base = Base()
+        self.tower = Tower().at(40 * mm, 0 * mm, 0 * mm)
+
+
+def test_a_sub_assemblys_screws_are_found():
+    g = Graph(build(Outer()).built)
+    link = g.link("base", "tower")
+    assert len(link.screws) == 2 and {(s.a, s.b, s.kind) for s in link.screws} == {("tower", "base", "insert")}
+
+
+class Block(Part):
+    """A block with a blind 8.1mm press bore 10 deep (0.05mm a side) and an 8.4mm slide bore beside it."""
+
+    process = "fdm"
+    material = "petg"
+
+    def build(self):
+        self.body = Box(40 * mm, 20 * mm, 20 * mm)
+        self.press = Holes(8.1 * mm, 10 * mm, at=[xyz(x=-10 * mm, y=0 * mm)]).through(self.body.top)
+        self.slide = Holes(8.4 * mm, 10 * mm, at=[xyz(x=10 * mm, y=0 * mm)]).through(self.body.top)
+
+
+class Pressed(Assembly):
+    def build(self):
+        self.block = Block()
+        self.rod = Rodded().at(-10 * mm, 0 * mm, 10 * mm)
+        self.loose = Rodded().at(10 * mm, 0 * mm, 10 * mm)
+
+
+def test_a_press_fit_on_its_bore_floor_keeps_its_touch_and_its_contact():
+    """A rod pressed in a blind bore bearing on its floor: the floor's contact and the bore's radial hold both (the
+    press fit was dropped whenever a planar contact was found); a rod in a slide bore is held by its floor alone."""
+    g = Graph(build(Pressed()).built)
+    link = g.link("block", "rod")
+    assert link.contacts and link.touch is not None and np.allclose(np.abs(link.touch.axis), (0, 0, 1))
+    assert link.touch.point[0] == pytest.approx(-10) and link.touch.point[1] == pytest.approx(0)
+    loose = g.link("block", "loose")
+    assert loose.contacts and loose.touch is None
+
+
+class A20(Part):
+    def build(self):
+        self.p = Box(20 * mm, 20 * mm, 5 * mm)
+        self.port("top", self.p.top)
+
+
+class B20(Part):
+    def build(self):
+        self.p = Box(20 * mm, 20 * mm, 5 * mm)
+        self.port("seat", self.p.bottom)
+
+
+class NearlyFlush(Assembly):
+    """Two plates 0.005mm apart (within FLUSH, 0.01mm), 15mm of them overlapping."""
+
+    def build(self):
+        self.a = A20()
+        self.b = B20().at(5 * mm, 0 * mm, 5.005 * mm)
+
+
+class Jointed2(Assembly):
+    def build(self):
+        self.a = A20()
+        self.b = B20()
+        joint(self.a.top, self.b.seat, offset=(0 * mm, 0 * mm, 5 * mm))
+
+
+def test_contacts_within_flush_and_a_bare_joint_are_found():
+    g = Graph(build(NearlyFlush()).built)
+    [c] = g.link("a", "b").contacts
+    assert c.area == pytest.approx(15 * 20, rel=1e-6)
+    g = Graph(build(Jointed2()).built)
+    link = g.link("a", "b")
+    assert not link.contacts and link.jointed is not None
+    assert g.link("a", "nothing") is not None and not g.link("a", "nothing")  # not a child: nothing joins it
+
+
+class Cleared(Part):
+    """Drilled's bar with a catalog M3 clearance hole (two stations of 1.7mm through it)."""
+
+    def build(self):
+        self.body = Box(20 * mm, 10 * mm, 100 * mm)
+        self.hole = Holes(hole.clearance(M3), at=[xyz(x=0 * mm, z=50 * mm)]).through(self.body.front)
+
+
+def test_a_catalog_holes_split_joins_back_across_its_stations():
+    """The split spans two stations: still one chain, each holed station one composite (it made 4 chains: two
+    3.4mm strips side by side)."""
+    m = build_member(Frame(), build(Cleared()).built, 1500.0, [(0, 0, 0), (0, 0, 100)])
+    assert len(m.chains) == 1 and all(len(station) == 1 for station in m.groups)
+    holed = [g[0].section for g in m.groups if g[0].section.area < 199]
+    assert len(holed) >= 2 and all(h.kind == "composite" for h in holed)
+
+
+def test_a_beam_across_a_turned_step_bends_about_its_own_axes():
+    """A 20 x 40 foot under a 20 x 10 post: the principal axes turn at the step. Each beam's Iy and Iz are its
+    stations' second moments about the beam's own y and z, integrated (the foot's I about the post's axes, not its
+    own: the first beam was 3.3x too stiff one way, 2.3x too soft the other)."""
+    frame = Frame()
+    m = build_member(frame, build(Post()).built, 1500.0, [(0, 0, 0), (0, 0, 65)])
+    axis = np.asarray(m.axis)
+    for mb in m.beams:
+        y = np.asarray(mb.beam.y)
+        z = np.cross(axis, y)
+        parts = [min(mb.h1, g.s + g.w / 2) - max(mb.h0, g.s - g.w / 2) for g in mb.groups]
+        iy = (mb.h1 - mb.h0) / sum(w / about(g.section.S_eff, axis, y) for w, g in zip(parts, mb.groups))
+        iz = (mb.h1 - mb.h0) / sum(w / about(g.section.S_eff, axis, z) for w, g in zip(parts, mb.groups))
+        assert mb.beam.Iy == pytest.approx(iy, rel=1e-9) and mb.beam.Iz == pytest.approx(iz, rel=1e-9)
+
+
+def test_a_stations_stress_is_read_in_its_own_axes_whatever_the_beams():
+    """A beam whose y is not its station's e1 (a step turned the axes): the same moment gives the same stress."""
+    from aicad.kernel.structure import _stress
+    from aicad.structure.sections import make
+
+    S = np.diag([10 * 20 ** 3 / 12, 20 * 10 ** 3 / 12, 0.0])  # 20 (x) by 10 (y)
+    sec = make(200, (0, 0, 0), (0, 0, 1), S, "solid", 4578.0, 200, S,
+               [(x, y, 0) for x in (-10, 10) for y in (-5, 5)], 0)
+    x = np.array((0.0, 0.0, 1.0))
+    e1, e2 = np.asarray(sec.e1), np.asarray(sec.e2)
+    own = (x, e1, np.cross(x, e1))
+    turned = (x, e2, np.cross(x, e2))
+    M = 1000.0 * e1 + 300.0 * e2  # N·mm, in the section's plane
+    forces = lambda axes: (0.0, 0.0, 0.0, 0.0, float(M @ axes[1]), float(M @ axes[2]))
+    a, b = _stress(sec, own, forces(own)), _stress(sec, turned, forces(turned))
+    assert a[0] == pytest.approx(b[0]) and a[1] == pytest.approx(b[1])
+    assert a[0] == pytest.approx(1000.0 * 10 / sec.i1 + 300.0 * 5 / sec.i2)  # about e1 strains along e2 (20 wide)

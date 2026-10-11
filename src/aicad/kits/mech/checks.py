@@ -219,15 +219,16 @@ def _signed(value: float, fmt: str = "g") -> str:
     return format(value + 0.0, "+" + fmt)  # + 0.0: no "-0"
 
 
-def _spin(kind: str, amount: Quantity, carrier=None, along=None):
+def _spin(kind: str, amount: Quantity, carrier=None, along=None, frame=None):
     """A member's motion: a turn (deg) about its own z; a rack's travel (mm) along its own x; a lead screw's nut's
-    lift (mm) along its screw's own z (`carrier`), or along `along` (a Slide's direction, a `Shift`)."""
+    lift (mm) along its screw's own z (`carrier`), or along `along` (a Slide's direction, a `Shift`, in `frame`'s
+    axes: A1, its own assembly's)."""
     if kind == "turn":
         return Spin(turn=amount.value)
     if kind == "travel":
         return Spin(shift=(amount.value, 0.0, 0.0))
     if along is not None:
-        return Shift(tuple(amount.value * c for c in along))
+        return Shift(tuple(amount.value * c for c in along), frame=frame)
     return Spin(shift=(0.0, 0.0, amount.value), carrier=carrier)
 
 
@@ -239,29 +240,48 @@ def _follow(motion, member):
     return Spin(motion.turn, motion.shift, carrier=motion.carrier if motion.carrier is not None else member)
 
 
+def _units(assembly) -> tuple:
+    """What a sweep of `assembly` measures one by one (A1 spec §3): the leaf parts below it, a sub-assembly replaced
+    by its own parts, recursively; `Tool`s left out. A direct child part is its own unit, as before."""
+    out = []
+
+    def walk(a):
+        for c in a.children.values():
+            if c.kind == "tool":
+                continue
+            if c.kind == "assembly":
+                walk(c)
+            else:
+                out.append(c)
+
+    walk(assembly)
+    return tuple(out)
+
+
 def _still(assembly, moving, rides) -> tuple:
-    """The direct children of `assembly` that do not move, are no `Tool` and are not ridden on (D1 Decision 26)."""
+    """The units of `assembly` (`_units`) that do not move, are no `Tool` and are not ridden on (D1 Decision 26)."""
     skip = {id(p) for p in (*moving, *rides)}
-    return tuple(c for c in assembly.children.values() if id(c) not in skip and c.kind != "tool")
+    return tuple(c for c in _units(assembly) if id(c) not in skip)
 
 
 def _moving_belts(assembly, moving) -> tuple:
-    """The child belts a stroke moves (G2b): one of whose wraps or clamps' owners moves; each is re-solved at every
-    step (its band deforms)."""
+    """The belts among `assembly`'s units a stroke moves (G2b): one of whose wraps or clamps' owners moves; each is
+    re-solved at every step (its band deforms)."""
     from aicad.kits.mech.belt import Belt
 
     ids = {id(p) for p in moving}
-    return tuple(c for c in assembly.children.values() if isinstance(c, Belt)
+    return tuple(c for c in _units(assembly) if isinstance(c, Belt)
                  and any(id(p) in ids for p in (*c.wrap_parts, *c.end_owners)))
 
 
 def _belt_pairs(assembly, belts, rides) -> tuple:
-    """Each re-solved belt against every direct child but itself, its wraps, its clamps' owners, the rides and
-    `Tool`s (G2b Decision 17); two re-solved belts once."""
+    """Each re-solved belt against every unit but itself, its wraps, its clamps' owners, the rides and `Tool`s (G2b
+    Decision 17); two re-solved belts once."""
     out = []
+    units = _units(assembly)
     for i, belt in enumerate(belts):
         skip = {id(p) for p in (belt, *belt.wrap_parts, *belt.end_owners, *rides)} | {id(b) for b in belts[:i]}
-        out += [(belt, c) for c in assembly.children.values() if id(c) not in skip and c.kind != "tool"]
+        out += [(belt, c) for c in units if id(c) not in skip]
     return tuple(out)
 
 
@@ -288,23 +308,59 @@ def _stroke(assembly, translating, rest, at, n: int, span: float, extra, rides, 
                       apart_fix=TRAIN_APART, source=source, name=name, belts=belts)
 
 
-def _children(assembly, parts, what: str, source, whose: str | None = None) -> None:
-    """Refuse a moving part that is not a direct child of `assembly` (`check_part`, then its owner)."""
+def motion_of(value, what: str, source):
+    """A motion as a check takes it (A1 spec §2): a motion port (`self.x.travel`) as the motion it exports
+    (`core.part.export_target`); a part port is refused (a motion was wanted); anything else as it is."""
+    from aicad.core.part import Port, export_target
+
+    if isinstance(value, Port) and value.kind == "motion":
+        return export_target(value)
+    if isinstance(value, Port) and value.kind == "part":
+        raise _bad(f"{what}: {value} is a part port; give a motion: the sub-assembly's motion port "
+                   f"(self.port(\"travel\", slide) in its build(), then self.{short_name(value.owner)}.travel)", source)
+    return value
+
+
+def exported_motion(assembly, motion) -> bool:
+    """Whether `motion` (declared in a sub-assembly below `assembly`) is exported up to one of `assembly`'s direct
+    children (A1 spec §2): that child has a motion port whose origin is it."""
+    from aicad.core.part import port_origin
+
+    holder = motion.part.owner
+    while holder is not None and holder.owner is not assembly:
+        holder = holder.owner
+    return holder is not None and any(p.kind == "motion" and port_origin(p).ref is motion
+                                      for p in holder.ports.values())
+
+
+def _children(assembly, parts, what: str, source, whose: str | None = None, motion=None) -> None:
+    """Refuse a moving part that is not a direct child of `assembly` (`check_part`, then its owner), unless `motion`,
+    the motion moving it, is exported up to one of `assembly`'s direct children (A1). An unexported one names the
+    port to add."""
     if not isinstance(assembly, Part):
         raise _bad(f"turns assembly: expected the assembly whose checks() this is (self), got "
                    f"{value_text(assembly)}", source)
     whose = whose or f"a {what}'s moving parts"
     for m in parts:
         check_part(m, f"turns {what}", source)
-        if m.owner is not assembly:
-            raise _bad(f"turns {what}: {m.path} is not a direct child of {assembly.path}: {whose} are the "
-                       f"assembly's own children", source)
+        if m.owner is assembly or (motion is not None and exported_motion(assembly, motion)):
+            continue
+        holder = m.owner
+        while holder is not None and holder.owner is not assembly:
+            holder = holder.owner
+        if holder is not None:  # below a direct child: its motion is that child's to export
+            raise ModelError(
+                f"turns {what}: {m.path} is inside {short_name(holder)}, which does not export this motion: add "
+                f"self.port(\"travel\", <the {what}>) in {type(holder).__name__}.build() and use "
+                f"self.{short_name(holder)}.travel", code="encapsulation", source=source)
+        raise _bad(f"turns {what}: {m.path} is not a direct child of {assembly.path}: {whose} are the "
+                   f"assembly's own children", source)
 
 
 def _slide_turns(assembly, slide, steps, over, also, name, source) -> RigidSweep:
     """`turns(self, slide)`: its part and carried parts along `slide.vector`, from the range's low end to its high
     (or from where it is built, `over` further), against every still child but its rides."""
-    _children(assembly, slide.moving, "slide", source)
+    _children(assembly, slide.moving, "slide", source, motion=slide)
     if over is None:
         p0, p1 = slide.lo, slide.hi
     else:
@@ -411,7 +467,7 @@ def _train_turns(assembly, train, steps, over, also, name, source) -> RigidSweep
     default `train.period`, the longest link's), every member by its own motion (`Spin`) and each carried part by
     its member's (`Spin.carrier`), each link's two members checked (and the pairs `also`)."""
     _children(assembly, train.members + tuple(part for part, _ in train.carried), "train", source,
-              "a train's members and carried parts")
+              "a train's members and carried parts", motion=train)
     moving = set(train.members) | {part for part, _ in train.carried}
     extra = _also(also, assembly, source, moving)
     label_name = name if name is not None else f"turns({', '.join(short_name(m) for m in train.members)})"
@@ -440,7 +496,8 @@ def _lift_turns(assembly, train, lifts, steps, over, extra, label_name, source) 
     direction is the layout's (G2b fix round 1): the kernel measures it (`RigidSweep.belt_links`) and builds the
     stroke with it (`RigidSweep.resolve`), so its steps are labelled, and an angle `over=` moves the carriage, the
     way the belt really runs."""
-    links = tuple((link.pair, link.a, train.slide(link.b).moving, train.slide(link.b).vector, link.b)
+    links = tuple((link.pair, link.a, train.slide(link.b).moving,
+                   Shift(train.slide(link.b).vector, frame=link.b.owner), link.b)
                   for link in train.links if train.kind(link.b) == "belt")
     if not links:
         return _lift_stroke(assembly, train, lifts, steps, over, extra, label_name, source, {})
@@ -488,7 +545,8 @@ def _lift_stroke(assembly, train, lifts, steps, over, extra, label_name, source,
 
     def at(t: float):
         d = t * span
-        moves = tuple((m, train.kind(m), _spin(train.kind(m), motion(m, d), train.driver(m), train.along(m)))
+        moves = tuple((m, train.kind(m), _spin(train.kind(m), motion(m, d), train.driver(m), train.along(m),
+                                               m.owner))
                       for m in train.members if m not in still_pulleys)
         spins = {m: s for m, _, s in moves}
         held = tuple((part, _follow(spins[member], member)) for part, member in train.carried)
@@ -514,7 +572,7 @@ def _swing_turns(assembly, swing, followers, steps, also, name, source) -> Rigid
     moving parts' farthest reach from the axis."""
     moving = tuple(swing.moving)
     lifted = tuple(p for f in followers for p in f.moving)
-    _children(assembly, moving + lifted, "swing", source)
+    _children(assembly, moving + lifted, "swing", source, motion=swing)
     for f in followers:
         if f.rides_on is not swing.part:
             raise _bad(f"turns: the follower {short_name(f.part)} rides on {short_name(f.rides_on)}, not the swing's "
@@ -589,16 +647,18 @@ def _grid_turns(assembly, slides, steps, also, name, source) -> Swept:
 
     sx, sy = slides
     moving = tuple(dict.fromkeys(p for s in slides for p in s.moving))
-    _children(assembly, moving, "slide", source)
+    for s in slides:
+        _children(assembly, s.moving, "slide", source, motion=s)
     rides = {(id(m), id(r)) for s in slides for m in s.moving for r in s.rides}
-    belts = [c for c in assembly.children.values() if isinstance(c, Belt)]
+    units = _units(assembly)
+    belts = [c for c in units if isinstance(c, Belt)]
     deform = {}
     for belt in belts:
         own = (*belt.wrap_parts, *belt.end_owners)
         rigid = frozenset(k for k, s in enumerate(slides) if all(p in s.moving for p in own))
         bend = frozenset(k for k, s in enumerate(slides) if any(p in s.moving for p in own)) - rigid
         deform[belt] = (rigid, bend)
-    children = [c for c in assembly.children.values() if c.kind != "tool"]
+    children = list(units)
     classes: dict = {}
     for i, a in enumerate(children):
         for b in children[i + 1:]:
@@ -642,20 +702,30 @@ def _grid_turns(assembly, slides, steps, also, name, source) -> Swept:
 
 
 def _moves_at(slides, positions) -> dict:
-    """Each moving unit's Shift with the slides at `positions` (mm), by id: the sum of the slides that move it."""
+    """Each moving unit's motion with the slides at `positions` (mm), by id: the sum of the slides that move it (A1:
+    of those in one frame; slides of two sub-assemblies, whose axes differ, composed)."""
+    from aicad.checks import Composed
+
     out = {}
     for s, p in zip(slides, positions):
         for m in s.moving:
-            v = s.shift(p).vector
-            had = out.get(id(m), (m, (0.0, 0.0, 0.0)))[1]
-            out[id(m)] = (m, tuple(a + b for a, b in zip(had, v)))
-    return out
+            out.setdefault(id(m), (m, []))[1].append(s.shift(p))
+    moves = {}
+    for key, (m, shifts) in out.items():
+        frames = {}
+        for sh in shifts:
+            had = frames.get(id(sh.frame))
+            frames[id(sh.frame)] = sh if had is None else Shift(tuple(a + b for a, b in zip(had.vector, sh.vector)),
+                                                                 frame=sh.frame)
+        parts = tuple(frames.values())
+        moves[key] = (m, parts[0] if len(parts) == 1 else Composed(parts))
+    return moves
 
 
 def _grid_step(slides, positions):
     moves = _moves_at(slides, positions)
     label = ", ".join(s.label(round(p, 6)) for s, p in zip(slides, positions))
-    return label, tuple((m, Shift(v)) for m, v in moves.values())
+    return label, tuple(moves.values())
 
 
 def _line(s, other, n: int):
@@ -690,9 +760,15 @@ def turns(first, second, mesh=None, *, sun=None, planets=None, ring=None, crank=
 
     `turns(self, [slide_x, slide_y])` (G2b): each pair along the motion it has relative to the other, the inside of
     the rectangle along lines; `turns(self, swing)` or `turns(self, [swing, follower])`: a swing over its range, each
-    follower solved at each sample, its travel reported."""
+    follower solved at each sample, its travel reported.
+
+    A sub-assembly's exported motion (`self.x.travel`, a motion port: A1) is swept from here as any motion, its parts
+    moved in their own assembly's axes; a list takes them too."""
     source = caller_source()
     from aicad.kits.mech.swing import Follower, Swing
+
+    second = ([motion_of(i, "turns", source) for i in second] if isinstance(second, (list, tuple))
+              else motion_of(second, "turns", source))
 
     for what, value in (("mesh", mesh), ("crank", crank), ("sun", sun), ("planets", planets), ("ring", ring),
                         ("over", over)):

@@ -1,0 +1,208 @@
+"""turns through exported motions (A1 spec §3, §4, §9.2): one sub-assembly class placed twice, the second turned
+90deg, swept over its rectangle from the machine above it, meets what its flat twin meets, where it meets it; one
+exported slide sweeps the whole machine; an exported swing and follower report the lift; an unexported motion is
+refused naming the port to add."""
+import re
+
+import pytest
+
+from aicad import Assembly, Box, Length, Part, build, deg, mm
+from aicad.kits import mech
+from tests.mech.test_swing import PenLift
+
+
+class Rail(Part):
+    def build(self):
+        self.beam = Box(200 * mm, 20 * mm, 10 * mm)  # along its x, z 0 to 10
+
+
+class Car(Part):
+    def build(self):
+        self.block = Box(20 * mm, 20 * mm, 2 * mm).at(-80 * mm, 0 * mm, 10 * mm)  # z 10 to 12, at x -80 when built
+
+
+class Pen(Part):
+    """A 4 x 4mm pen beside the car, 14mm out along its y, from z -27 to 12 (placed 40mm up: world z 13 to 52)."""
+
+    def build(self):
+        self.tip = Box(4 * mm, 4 * mm, 39 * mm).at(-80 * mm, 14 * mm, -27 * mm)
+
+
+class Pin(Part):
+    """A 2 x 2mm pin standing on the car, 14mm along it from the car's middle, 8mm to its -y, z 12 to 15."""
+
+    def build(self):
+        self.post = Box(2 * mm, 2 * mm, 3 * mm).at(-66 * mm, -8 * mm, 12 * mm)
+
+
+class Unit(Assembly):
+    """One axis: a car on a rail at `pos` (0 to 160mm along the rail's x), carrying the pen or the pin; it exports
+    its travel and its car."""
+
+    pos: Length = 0 * mm
+    tool = Pen
+
+    def build(self):
+        self.rail = Rail()
+        self.car = Car().at(self.pos, 0 * mm, 0 * mm)
+        self.tip = self.tool().at(self.pos, 0 * mm, 0 * mm)
+        self.slide = mech.Slide(self.car, along="+x", range=(0 * mm, 160 * mm), at=self.pos, carried=[self.tip],
+                                rides=[self.rail])
+        self.port("travel", self.slide)
+        self.port("car", self.car)
+
+
+class Bed(Unit):
+    tool = Pin
+
+
+class Machine(Assembly):
+    """The pen's unit 40mm up along world x; the pin's unit turned 90deg (its rail along world y), 60mm along -y:
+    the pin (world x 7 to 9, y pos - 127 to pos - 125, z 12 to 15) meets the pen (x pos - 82 to pos - 78, y 12 to
+    16, z 13 to 52) only inside the rectangle: the pen's car at 85 to 91mm, the bed's at 137 to 143mm."""
+
+    z = 40 * mm  # the pen's unit's height
+
+    def build(self):
+        self.x = Unit().at(0 * mm, 0 * mm, self.z)
+        self.y = Bed().at(0 * mm, -60 * mm, 0 * mm, turn=90 * deg)
+
+    def checks(self):
+        yield mech.turns(self, [self.x.travel, self.y.travel])
+
+
+class Flat(Assembly):
+    """`Machine`'s twin built flat: the same parts at the same places, the bed's turned by hand."""
+
+    z = 40 * mm
+
+    def build(self):
+        self.x_rail = Rail().at(0 * mm, 0 * mm, self.z)
+        self.x_car = Car().at(0 * mm, 0 * mm, self.z)
+        self.x_tip = Pen().at(0 * mm, 0 * mm, self.z)
+        self.y_rail = Rail().at(0 * mm, -60 * mm, 0 * mm, turn=90 * deg)
+        self.y_car = Car().at(0 * mm, -60 * mm, 0 * mm, turn=90 * deg)
+        self.y_tip = Pin().at(0 * mm, -60 * mm, 0 * mm, turn=90 * deg)
+
+    def checks(self):
+        x = mech.Slide(self.x_car, along="+x", range=(0 * mm, 160 * mm), carried=[self.x_tip], rides=[self.x_rail])
+        y = mech.Slide(self.y_car, along="+y", range=(0 * mm, 160 * mm), carried=[self.y_tip], rides=[self.y_rail])
+        yield mech.turns(self, [x, y])
+
+
+def _turns(assembly):
+    [c] = [c for c in build(assembly).checks if c.name.startswith("turns")]
+    return c
+
+
+def _positions(message: str) -> list[float]:
+    return [float(v) for v in re.findall(r"at (-?[\d.]+)mm", message)]
+
+
+@pytest.fixture(scope="module")
+def both():
+    return _turns(Machine()), _turns(Flat())
+
+
+def test_two_axes_from_one_class_meet_where_their_flat_twin_does(both):
+    nested, flat = both
+    assert nested.status == flat.status == "fail", (nested.message, flat.message)
+    assert nested.message.startswith("at x.car at 86mm, y.car at 137mm, machine.x.tip and machine.y.tip touch or "
+                                     "overlap"), nested.message
+    assert flat.message.startswith("at x_car at 86mm, y_car at 137mm, flat.x_tip and flat.y_tip"), flat.message
+    assert _positions(nested.message)[:2] == _positions(flat.message)[:2] == [86.0, 137.0]
+    assert nested.location == pytest.approx(flat.location, abs=1e-6)
+    assert nested.name == "turns(x.car, y.car)"
+
+
+def test_a_clear_machine_passes_as_its_flat_twin():
+    """The pen's unit 3mm higher: its tip at z 16, 1mm over the pin: each pair on the same lines as its twin's."""
+    nested = _turns(type("Higher", (Machine,), {"z": 43 * mm})())
+    flat = _turns(type("HigherFlat", (Flat,), {"z": 43 * mm})())
+    assert nested.status == flat.status == "pass", (nested.message, flat.message)
+    assert "over the rectangle: each pair on its own lines of y.car's range across x.car: 12 lines for 4 pairs" \
+        in nested.message, nested.message
+    assert "12 lines for 4 pairs" in flat.message, flat.message
+
+
+def test_one_exported_slide_sweeps_the_whole_machine():
+    class Along(Machine):
+        def build(self):
+            self.x = Unit().at(0 * mm, 0 * mm, 40 * mm)
+            self.y = Bed(pos=140 * mm).at(0 * mm, -60 * mm, 0 * mm, turn=90 * deg)  # the pin on the pen's line
+
+        def checks(self):
+            yield mech.turns(self, self.x.travel)
+
+    c = _turns(Along())
+    assert c.status == "fail" and c.name == "turns(x.car)", c.message
+    assert c.message.startswith("at x.car at 85") and "along.x.tip and along.y.tip touch or overlap" in c.message, \
+        c.message
+
+
+def test_an_exported_swing_and_follower_report_the_lift():
+    class Lift(PenLift):
+        def build(self):
+            super().build()
+            self.swing = self.lift()
+            self.pen = mech.Follower(self.collar, along="+z", rides_on=self.swing)
+            self.port("swing", self.swing)
+            self.port("pen", self.pen)
+
+    class Carriage(Assembly):
+        def build(self):
+            self.lift_unit = Lift().at(10 * mm, 0 * mm, 5 * mm, turn=90 * deg)
+
+        def checks(self):
+            yield mech.turns(self, [self.lift_unit.swing, self.lift_unit.pen])
+
+    [c] = [c for c in build(Carriage()).checks if c.path == "carriage"]
+    assert c.status == "pass" and "collar travels 4.8" in c.message, c.message
+    assert c.name == "turns(lift_unit.horn)"
+
+
+def test_an_unexported_motion_is_refused_naming_the_port():
+    class Quiet(Unit):
+        def build(self):
+            self.rail = Rail()
+            self.car = Car()
+            self.slide = mech.Slide(self.car, along="+x", range=(0 * mm, 160 * mm))
+
+    class Prying(Assembly):
+        def build(self):
+            self.x = Quiet()
+
+        def checks(self):
+            yield mech.turns(self, self.x.slide)
+
+    [c] = [c for c in build(Prying()).checks if c.path == "prying"]
+    assert c.status == "fail" and c.code == "encapsulation", c.message
+    assert 'x.car is inside x, which does not export this motion: add self.port("travel", <the slide>) in ' \
+           'Quiet.build() and use self.x.travel' in c.message, c.message
+
+
+def test_a_belt_in_an_exported_axis_is_re_solved_where_its_axis_is_placed():
+    """G2b's belt axis turned 90deg in a holder, its stroke swept from the holder through its export: the band passes
+    0.3mm over the low post at every step, as when the axis sweeps itself (tests/mech/test_belt_motion.py)."""
+    from tests.mech.test_belt_motion import Axis, LowPost
+
+    class Exporting(Axis):
+        post = LowPost
+
+        def build(self):
+            super().build()
+            self.port("travel", self.slide())
+
+    class Holder(Assembly):
+        def build(self):
+            self.axis = Exporting().at(50 * mm, 20 * mm, 0 * mm, turn=90 * deg)
+
+        def checks(self):
+            yield mech.turns(self, self.axis.travel)
+
+    checks = build(Holder()).checks
+    [mine] = [c for c in checks if c.path == "holder"]
+    [theirs] = [c for c in checks if c.path == "holder.axis"]
+    assert mine.status == theirs.status == "pass", (mine.message, theirs.message)
+    assert "(axis.belt re-solved at every step); closest holder.axis.belt and holder.axis.stop, 0.3mm" in mine.message
+    assert "(belt re-solved at every step); closest holder.axis.belt and holder.axis.stop, 0.3mm" in theirs.message

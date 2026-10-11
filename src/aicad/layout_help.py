@@ -45,7 +45,7 @@ _LINES = (
     "one face (a datum seat)",
     "  .diameter and .radius of a D-bore read its arc (diameter of its arc; 1 flat face not counted); .axis is the "
     "point and direction its cylinders turn about; .center is the centroid of the faces as cut (a hole shifts it), "
-    ".bbox_center the middle of their box",
+    ".bbox_center the middle of their box (and of a part's: aicad measure FILE kit.tray.bbox_center)",
     "  yield gap(self.board.top, self.lid.lip_end, at_least=5 * mm)  room for the board's parts under the lid's "
     "lip: lip_end is a datum port (Datum.offset(self.plate.bottom, 2 * mm)), and a datum or frame port is its "
     "infinite plane: the distance from the other end's nearest point, along its normal; two parallel planes, their "
@@ -67,6 +67,9 @@ _LINES = (
     "The build's text: the first line counts (ok — 18 checks passed, 1 warning); each failure follows in full, then "
     "the warnings; --checks (MCP checks=\"all\") lists the passing checks too; once you have read the skills, "
     "--no-skills (MCP skills=false) leaves their Check items out",
+    "measure and render answer about the geometry: the checks do not run (fast, and a pose given by -o does not "
+    "bury the answer under the checks it fails); --checks (MCP checks=true) runs them and prints the failures after "
+    "the output; render --highlight diagnostics runs them to mark the failed ones",
 )
 
 

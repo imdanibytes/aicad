@@ -295,7 +295,7 @@ def test_measure_json(enclosure, capsys):
     assert code == 0
     assert reply == {"schema": 1, "expr": "enclosure.lid.volume", "value": {"value": 4800.0, "unit": "mm3"},
                      "location": [0.0, 0.0, 1.0],  # warnings: the fixture's Part-with-children and mate() `deprecated` (M2a)
-                     "build": {"ok": True, "errors": 0, "warnings": 2, "failed_checks": 0}}
+                     "build": {"ok": True, "errors": 0, "warnings": 2, "failed_checks": 0, "checked": False}}
 
 
 def test_a_bad_measure_expression_exits_1_and_points_at_the_column(enclosure, capsys):

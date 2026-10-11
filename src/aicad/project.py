@@ -660,6 +660,7 @@ def build_file(
     root: str | os.PathLike | None = None,
     cache=None,
     debug: bool = False,
+    checks: bool = True,
 ) -> BuildResult:
     """Load `target` (see `load_part_class`), construct its part with the
     root's `overrides`, and `aicad.build()` it under `profile` (default:
@@ -667,9 +668,11 @@ def build_file(
     registered. Never raises for an `AicadError`: loading errors, a bad
     `project.toml` or a bad override are error diagnostics in the result,
     and so is user code calling `sys.exit()` (`user-code-error`).
-    `cache` (an `aicad.cache.BuildCache`) and `debug` (error diagnostics
-    carry `detail`, the formatted exception chain) are passed on to
-    `aicad.build()`; with `debug` a loading error carries a `detail` too.
+    `cache` (an `aicad.cache.BuildCache`), `debug` (error diagnostics
+    carry `detail`, the formatted exception chain) and `checks` (False: the
+    checks do not run) are passed on to `aicad.build()`; with `debug` a
+    loading error carries a `detail` too, and with `checks=False` its
+    result's `checked` is False.
     The result's `root` is the project root, so its text form (`str()`)
     shows sources relative to it."""
     caller = sys._getframe(1)
@@ -691,7 +694,7 @@ def build_file(
             if diagnostic is None:
                 raise
             return BuildResult(None, [diagnostic], [], {"hits": [], "misses": []} if cache is not None else None,
-                               root=root)
-        result = build(part, profile, overrides=plan, cache=cache, debug=debug)
+                               root=root, checked=checks)
+        result = build(part, profile, overrides=plan, cache=cache, debug=debug, checks=checks)
         result.root = root
         return result

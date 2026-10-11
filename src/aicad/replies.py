@@ -696,14 +696,19 @@ test_text.__test__ = False  # not a pytest test
 def build_summary(result: dict) -> dict:
     """`{"ok", "errors", "warnings", "failed_checks"}` from
     `BuildResult.to_dict()`: the counts the text form's status line shows
-    (allowed diagnostics are not counted)."""
+    (allowed diagnostics are not counted), and `"checked": false` when the
+    checks did not run (`measure` and `render` by default), so its `ok`
+    never reads as the checks passing."""
     counted = [d for d in result["diagnostics"] if d.get("suppressed_reason") is None]
-    return {
+    out = {
         "ok": bool(result["ok"]),
         "errors": sum(d["level"] == ERROR for d in counted),
         "warnings": sum(d["level"] == WARNING for d in counted),
         "failed_checks": sum(c["status"] != "pass" for c in result["checks"]),
     }
+    if result.get("checked") is False:
+        out["checked"] = False
+    return out
 
 
 def build_status(build_text: str) -> str:

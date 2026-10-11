@@ -452,3 +452,69 @@ def test_a_screw_exactly_one_pitch_past_the_nut_passes_saying_it_has_no_margin()
     # a fit at its limit to within float noise passes (FIT_TOL: numeric, not a print allowance), and says so
     ok = stack(12, face="bottom")
     assert ok.status == "pass" and "(needs one pitch, 0.5mm: exactly that, no margin)" in ok.message, ok.message
+
+
+# --- a tip standing out of a nut trap's part: into another part, and a deeper pocket ----------------------------
+
+
+def half_lap(length, floor_at=None):
+    """The E1 Task 9 seam: a 5mm upper ply (z 0..5), its M3 socket head in a counterbore, over a 5mm lower ply
+    (z -5..0) with an M3 nut trap drilled from its underside; with `floor_at`, a 5mm floor whose top is there."""
+
+    class Upper(Part):
+        process = "fdm"
+
+        def build(self):
+            self.slab = Box(40 * mm, 40 * mm, 5 * mm)
+            self.screw = Holes(hole.clearance(M3, seat="counterbore")).through(self.slab.top)
+
+    class Lower(Part):
+        process = "fdm"
+
+        def build(self):
+            self.slab = Box(40 * mm, 40 * mm, 5 * mm).at(0 * mm, 0 * mm, -5 * mm)
+            self.trap = Holes(hole.nut_trap(M3)).through(self.slab.bottom)
+
+    class Floor(Part):
+        process = "fdm"
+
+        def build(self):
+            self.slab = Box(40 * mm, 40 * mm, 5 * mm).at(0 * mm, 0 * mm, floor_at - 5 * mm)
+
+    class Seam(Assembly):
+        def build(self):
+            self.lower = Lower()
+            self.upper = Upper()
+            if floor_at is not None:
+                self.floor = Floor()
+
+        def checks(self):
+            yield screw_fits(M3, length * mm, through=self.upper.screw, into=self.lower.trap)
+
+    [check] = [c for c in build(Seam()).checks if c.name.startswith("screw_fits")]
+    return check
+
+
+def test_a_tip_standing_out_into_another_part_fails():
+    """A tip standing out of the trap's part's face warns where nothing meets that face, and fails, naming the part
+    it runs into, where something does: the M3x10 stands 3.2mm out of the lower ply's underside."""
+    clear = half_lap(10, floor_at=-8.5 * mm)  # the floor 3.5mm below the underside: the tip stops 0.3mm short
+    assert clear.status == "pass" and clear.warns == "screw-protrudes", clear.message
+    hit = half_lap(10, floor_at=-5 * mm)  # the floor under the underside
+    assert hit.status == "fail" and hit.warns is None, hit.message
+    assert "its tip stands 3.2mm out of seam.lower's far face, 3.2mm into seam.floor" in hit.message, hit.message
+    assert "allow(" not in hit.message
+    deep = half_lap(10, floor_at=-7 * mm)  # 2mm below: the tip runs 1.2mm into it
+    assert deep.status == "fail" and "1.2mm into seam.floor" in deep.message, deep.message
+
+
+def test_a_far_side_trap_names_a_deeper_pocket_when_no_stock_length_ends_inside():
+    """E1 Task 9's seam: the nut's far face 6.3mm from the head's seat leaves 0.5mm to the underside, so no stock
+    length reaches a pitch past it and ends inside; a pocket 0.8mm deeper takes an M3x6, not a slotted trap's
+    inset= (the trap opens on the underside)."""
+    check = half_lap(10)
+    assert check.status == "pass" and check.warns == "screw-protrudes", check.message
+    assert "its tip stands 3.2mm out of seam.lower's far face" in check.message, check.message
+    assert ("a deeper pocket, hole.nut_trap(M3, depth=3.7mm), takes an M3x6 0.5mm past the nut, ending 0.8mm "
+            "inside and leaving a 1.3mm wall over the nut") in check.message, check.message
+    assert "inset=" not in check.message

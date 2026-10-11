@@ -296,8 +296,13 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             from aicad.kernel.mass import MassReader
             from aicad.kernel.sizing import measure_drives, measure_lifts, measure_sag
 
-            home = _home(node, getattr(decl, {"Drives": "motor", "Sag": "rod", "Lifts": "servo"}[type(decl).__name__]),
-                         decl)
+            from aicad.kits.mech.slide import Exported
+
+            kind = type(decl).__name__
+            named = getattr(decl, {"Drives": "motor", "Sag": "rod", "Lifts": "servo"}[kind])
+            # the motion it measures: drives' slide; sag's load slide, lifts' follower, when the load is one
+            motion = decl.slide if kind == "Drives" else decl.load if isinstance(decl.load, Exported) else None
+            home = _home(node, named, decl, motion)
             reader = _MASS.get() or MassReader(node, profile)
             fn = {"Drives": measure_drives, "Sag": measure_sag, "Lifts": measure_lifts}[type(decl).__name__]
             return _reported(node, fn(home, decl, reader))
@@ -324,12 +329,25 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
     )
 
 
-def _home(node: Built, part, decl: Declaration) -> Built:
-    """Where a mechanism's check is measured (A1): the assembly holding `part` (a motor, a rod, a servo, a belt, named
-    directly or through its export: `_child` refuses an unexported one), whose own children its motion and belt are;
-    `node` itself for a direct child."""
+def _home(node: Built, part, decl: Declaration, motion=None) -> Built:
+    """Where a mechanism's check is measured (A1): the lowest assembly holding both `part` (a motor, a rod, a servo, a
+    belt, named directly or through its export: `_child` refuses an unexported one) and `motion` (the slide, swing or
+    follower it measures, when it names one), so the motion's axes, belt and moves are read there. That is the
+    motion's own assembly when `part` lives deeper (a motor exported from its mount: reached from there through its
+    export), `part`'s when the motion is its or has none, and the assembly holding both when the motion is the deeper
+    (its parts then below the measuring assembly, keyed by `rel`); `node` itself when that is the checking part."""
     _child(node, part, decl)
-    holder = part.owner
+    chain, p = [], part.owner
+    while p is not None and p is not node.part:
+        chain.append(p)
+        p = p.owner
+    chain.append(node.part)
+    holder = chain[0]
+    if motion is not None:
+        q = motion.frame
+        while q is not None and not any(q is c for c in chain):
+            q = q.owner
+        holder = node.part if q is None else q
     return node if holder is node.part else _unit_of(node, holder, decl)
 
 

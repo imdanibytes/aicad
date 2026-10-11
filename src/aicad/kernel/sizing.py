@@ -347,7 +347,7 @@ def child_depth(child: Built, a, into, radius: float) -> float:
 
 
 def measure_sag(node: Built, decl, reader):
-    from aicad.kernel.measure import _result
+    from aicad.kernel.measure import _result, _unit_of
     from aicad.kits.mech.slide import Slide
     from aicad.parts.linear import Rod
 
@@ -370,7 +370,9 @@ def measure_sag(node: Built, decl, reader):
     if decl.span is not None:
         L, how = decl.span.value, Input("span", decl.span, "declared")
     else:
-        found = _supports(node, rod)
+        # the rod's supports are its own assembly's children (A1: a rail unit's blocks, when the load's slide is
+        # the parent's and the check is measured there)
+        found = _supports(node if rod._owner is node.part else _unit_of(node, rod._owner, decl), rod)
         if found is None:
             L, how = rod.length.value, Input("span", rod.length, "measured", f"{rod.path}'s length: no two bores "
                                                                             f"found holding it (conservative)")

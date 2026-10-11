@@ -5,8 +5,10 @@ import pytest
 
 from aicad import Assembly, N, build, deg, g, kg, mm
 from aicad.kits import mech
+from aicad.parts import Idler, LinearBearing, Nema, Pulley, Rod, Servo, ServoHorn
 from tests.mech.test_belt_motion import Axis as BeltAxis
-from tests.mech.test_sizing import Lift, RailedAxis, Rail
+from tests.mech.test_sizing import R, Axis, Gantry, Lift, RailedAxis, Rail
+from tests.mech.test_swing import Collar, PenLift
 
 ACCEL = RailedAxis.accel
 
@@ -106,29 +108,30 @@ def test_belt_ok_through_an_exported_belt_and_travel_reads_each_rule_as_the_axis
             (rule, c.message, own[rule].message)
 
 
+class Raised(PenLift):
+    """`test_swing`'s pen lift with its horn built at 20deg, its range 0 to 30deg: at 0deg the collar sits clear on
+    its stop, so no warning; were the horn's move to 0deg missed, the collar would rest on the horn as built. Its
+    servo and follower exported."""
+
+    def build(self):
+        self.servo = Servo("SG90").at(0 * mm, 0 * mm, 0 * mm, axis="+x")
+        self.horn = ServoHorn("SG90", "single").at(30.3 * mm, 0 * mm, 0 * mm, axis="+x", turn=20 * deg)
+        self.collar = Collar()
+        self.pen = mech.Follower(self.collar, along="+z", rides_on=self.lift())
+        self.port("servo", self.servo)
+        self.port("pen", self.pen)
+
+    def lift(self):
+        return mech.Swing(self.horn, about=self.servo.shaft, range=(0 * deg, 30 * deg), at=20 * deg,
+                          rides=[self.servo])
+
+    def checks(self):
+        yield mech.lifts(self.servo, self.pen)
+
+
 def test_lifts_through_an_exported_follower_moves_its_swing_to_the_low_end():
-    """Task 4's carry-over: lifts' servo-preload probe moves the swing to its lowest, keyed by path. A pen lift built
-    with its horn at 20deg, its range 0 to 30deg: at 0deg the collar sits clear on its stop, so no warning; were the
-    horn's move missed, the collar would rest on the horn as built. Its servo and follower exported and the unit
-    turned 90deg in a carriage, the carriage's check reads as the unit's own."""
-    from aicad.parts import Servo, ServoHorn
-    from tests.mech.test_swing import Collar, PenLift
-
-    class Raised(PenLift):
-        def build(self):
-            self.servo = Servo("SG90").at(0 * mm, 0 * mm, 0 * mm, axis="+x")
-            self.horn = ServoHorn("SG90", "single").at(30.3 * mm, 0 * mm, 0 * mm, axis="+x", turn=20 * deg)
-            self.collar = Collar()
-            self.pen = mech.Follower(self.collar, along="+z", rides_on=self.lift())
-            self.port("servo", self.servo)
-            self.port("pen", self.pen)
-
-        def lift(self):
-            return mech.Swing(self.horn, about=self.servo.shaft, range=(0 * deg, 30 * deg), at=20 * deg,
-                              rides=[self.servo])
-
-        def checks(self):
-            yield mech.lifts(self.servo, self.pen)
+    """Task 4's carry-over: lifts' servo-preload probe moves the swing to its lowest, keyed by path. `Raised` turned
+    90deg in a carriage: the carriage's check reads as the unit's own."""
 
     class Carriage(Assembly):
         def build(self):
@@ -143,3 +146,158 @@ def test_lifts_through_an_exported_follower_moves_its_swing_to_the_low_end():
     assert (theirs.status, theirs.warns) == ("pass", None) and "rests on" not in theirs.message, theirs.message
     assert mine.path == "carriage" and (mine.status, mine.warns, mine.message) == \
         (theirs.status, theirs.warns, theirs.message), mine.message
+
+
+# Task 5 fix: measured in the assembly holding the motion. A motor, servo or rod exported from deeper is reached from
+# there through its export; a motion deeper than the named part is measured in the assembly holding both.
+
+
+class Mount(Assembly):
+    """A motor mount exporting its NEMA 17."""
+
+    def build(self):
+        self.motor = Nema(17, 40 * mm)
+        self.port("motor", self.motor)
+
+
+def _band(a):
+    """`test_sizing.Axis`'s pulley, idler, gantry and belt, its motor left to the caller."""
+    a.pulley = Pulley(20)
+    a.idler = Idler(20).at(300 * mm, 0 * mm, 5.75 * mm)
+    a.gantry = type("G", (Gantry,), {"depth": a.gantry_depth})()
+    a.belt = mech.Belt([(a.pulley, "ccw"), (a.idler, "ccw")], ends=(a.gantry.clamp_a, a.gantry.clamp_b))
+
+
+def _rails(a):
+    """`test_sizing.RailedAxis`'s two rods and four LM8UU."""
+    from aicad import Pose
+
+    y0 = R * mm + 30 * mm
+    a.rods = Rod(8 * mm, length=400 * mm).at_each([Pose(-50 * mm, y0 + dy, 30 * mm) for dy in (-20 * mm, 20 * mm)])
+    a.bushes = LinearBearing("LM8UU").at_each([Pose(x, y0 + dy, 30 * mm) for x in (110 * mm, 166 * mm)
+                                               for dy in (-20 * mm, 20 * mm)])
+
+
+def _drives(result, path):
+    return next(c for c in result.checks if c.path == path and c.name.startswith("drives"))
+
+
+def test_drives_of_a_motor_exported_from_its_mount_is_measured_in_the_axis():
+    """The motor in its own mount, where `test_sizing.Axis` places it: the axis' drives reads as with its own motor."""
+
+    class Mounted(Axis):
+        def build(self):
+            self.mount = Mount().at(0 * mm, 0 * mm, -10 * mm, axis="-z")
+            _band(self)
+
+        def checks(self):
+            yield mech.drives(self.mount.motor, self.train(), accel=self.accel, speed=self.speed,
+                              friction=self.friction)
+
+    mine, theirs = _drives(build(Mounted()), "mounted"), _drives(build(Axis()), "axis")
+    assert mine.status == theirs.status == "pass", mine.message
+    assert mine.name == "drives(mount.motor)" and mine.message == theirs.message, mine.message
+
+
+def test_drives_of_a_holders_motor_through_an_exported_train_is_measured_in_the_holder():
+    """The motor the holder's own, the railed axis (turned 90deg) exporting its train: the gantry and its bushings
+    move below the holder, in the axis' axes; it reads as the axis with its own motor."""
+
+    class Belted(RailedAxis):
+        def build(self):
+            _band(self)
+            _rails(self)
+            self.drive = self.train()
+            self.port("drive", self.drive)
+
+        def checks(self):
+            return ()
+
+    class Driven(Assembly):
+        def build(self):
+            self.motor = Nema(17, 40 * mm).at(0 * mm, 0 * mm, -10 * mm, axis="-z")
+            self.axis = Belted().at(0 * mm, 0 * mm, 0 * mm, turn=90 * deg)
+
+        def checks(self):
+            yield mech.drives(self.motor, self.axis.drive, accel=ACCEL, speed=RailedAxis.speed, friction=1.2 * N)
+
+    mine, theirs = _drives(build(Driven()), "driven"), _drives(build(RailedAxis()), "railed_axis")
+    assert mine.status == theirs.status == "pass", mine.message
+    assert "racking" in mine.message and mine.message == theirs.message, mine.message
+
+
+class ServoMount(Assembly):
+    """A servo mount exporting its SG90."""
+
+    def build(self):
+        self.servo = Servo("SG90")
+        self.port("servo", self.servo)
+
+
+def test_lifts_of_a_servo_exported_from_its_mount_is_measured_with_its_swing():
+    """`Raised` with its servo in a mount: its swing and follower are the unit's, so lifts is measured there and
+    reads as `Raised`'s (both built as `unit`)."""
+
+    class Mounted(Raised):
+        def build(self):
+            self.mount = ServoMount().at(0 * mm, 0 * mm, 0 * mm, axis="+x")
+            self.horn = ServoHorn("SG90", "single").at(30.3 * mm, 0 * mm, 0 * mm, axis="+x", turn=20 * deg)
+            self.collar = Collar()
+            self.pen = mech.Follower(self.collar, along="+z", rides_on=mech.Swing(
+                self.horn, about=self.mount.servo.shaft, range=(0 * deg, 30 * deg), at=20 * deg, rides=[self.mount]))
+
+        def checks(self):
+            yield mech.lifts(self.mount.servo, self.pen)
+
+    [mine] = [c for c in build(type("Unit", (Mounted,), {})()).checks if c.name.startswith("lifts")]
+    [theirs] = [c for c in build(type("Unit", (Raised,), {})()).checks if c.name.startswith("lifts")]
+    assert (mine.status, mine.warns) == ("pass", None) and mine.name == "lifts(mount.servo)", mine.message
+    assert mine.message == theirs.message, mine.message
+
+
+def test_lifts_of_a_holders_servo_moves_the_swing_below_it_by_path():
+    """The servo the carriage's own, the horn, its swing (about the horn's hub) and the pen a head's: lifts is
+    measured in the carriage, the horn's move keyed `head.horn`. At the swing's lowest (the hub's -20deg: the arm
+    raised 20deg) the collar rests on the horn, as `test_swing`'s held horn; were that move missed, the horn would
+    stay flat as built and the collar clear."""
+
+    class Head(Assembly):
+        def build(self):
+            self.horn = ServoHorn("SG90", "single").at(30.3 * mm, 0 * mm, 0 * mm, axis="+x")
+            self.collar = Collar()
+            swing = mech.Swing(self.horn, about=self.horn.hub, range=(-20 * deg, 0 * deg), at=0 * deg)
+            self.pen = mech.Follower(self.collar, along="+z", rides_on=swing)
+            self.port("pen", self.pen)
+
+    class Carriage(Assembly):
+        def build(self):
+            self.servo = Servo("SG90").at(0 * mm, 0 * mm, 0 * mm, axis="+x")
+            self.head = Head()
+
+        def checks(self):
+            yield mech.lifts(self.servo, self.head.pen)
+
+    [c] = [c for c in build(Carriage()).checks if c.name.startswith("lifts")]
+    assert c.path == "carriage" and (c.status, c.warns) == ("pass", "servo-preload"), c.message
+    assert "carriage.head.collar rests on carriage.head.horn" in c.message, c.message
+
+
+def test_sag_of_a_rail_units_rod_under_the_holders_slide_reads_the_rails_blocks():
+    """The rod in a rail unit (turned 90deg), the load the holder's slide: measured in the holder, its span still
+    from the rail's own blocks; it reads as the same load given as the slide's part."""
+
+    class Bed(Assembly):
+        def build(self):
+            self.rail = ExportedRail().at(0 * mm, 0 * mm, 50 * mm, turn=90 * deg)
+            self.car = Gantry()
+            self.travel = mech.Slide(self.car, along="+y", range=(0 * mm, 100 * mm))
+
+        def checks(self):
+            yield mech.sag(self.rail.rod, self.travel, share=2, name="slide")
+            yield mech.sag(self.rail.rod, [self.car], share=2, name="parts")
+
+    checks = {c.name: c for c in build(Bed()).checks if c.name in ("slide", "parts")}
+    mine, theirs = checks["slide"], checks["parts"]
+    assert mine.path == "bed" and mine.message == theirs.message, mine.message
+    inputs = {i.name: i for i in mine.inputs}
+    assert inputs["span"].value.value == pytest.approx(380.0, abs=0.01) and inputs["load"].source == "bed.car"

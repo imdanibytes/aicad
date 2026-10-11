@@ -1,0 +1,299 @@
+"""Section properties (E1 spec §3): a slice's region as a frame member reads it. Its area, centroid and second
+moments come from the kernel's exact face integration (`aicad.kernel.sections`); here are the principal axes, the
+torsion constant by the slice's class (Roark's rectangle for a solid, Σbt³/3 for a thin open wall, Bredt for a
+closed cell, πd⁴/32 for a round), the walls-plus-infill effective section (spec §1: E·I_eff = E·(I − (1 − φ)·I_core),
+the core the region inside the walls) and several regions of one station taken as one (a member a hole splits for a
+moment). mm, mm², mm⁴. Pure: numpy only."""
+import math
+from dataclasses import dataclass
+
+import numpy as np
+
+# THIN, GAP: numeric tolerances (design choice: classification thresholds, not sourced engineering data)
+THIN = 30.0  # a single loop, not convex, with perimeter²/area over this is a thin open wall (a 4:1 rectangle is 25)
+CONVEX = 0.95  # a single loop filling this share of its convex hull is convex: Roark's rectangle at any aspect
+
+
+def roark_rectangle(a: float, b: float) -> float:
+    """J of a solid a x b rectangle (Roark: ab³/3 − 0.21b⁴ + 0.0175b⁸/a⁴, a the long side; a square's 0.1406a⁴)."""
+    a, b = max(a, b), min(a, b)
+    return a * b ** 3 / 3 - 0.21 * b ** 4 + 0.0175 * b ** 8 / a ** 4
+
+
+def open_thin(perimeter: float, area: float) -> float:
+    """J of a thin open wall: Σbt³/3, with the median length U = P/2 and t = A/U (one mean wall: 11% to 39% low on an
+    angle or a slotted tube, where the wall varies; `open_wall` reads it round the loop)."""
+    u = perimeter / 2
+    return u * (area / u) ** 3 / 3
+
+
+def walls(starts, ends) -> tuple[np.ndarray, np.ndarray]:
+    """A single loop's wall read round it, from its pieces (2D `starts` and `ends`, arrays n x 2, in order round the
+    loop either way): each piece's length and the wall's thickness at its middle p, the diameter of the largest circle
+    inside the loop touching it there. About p + rn (n inward) a circle of radius r holds q when r exceeds
+    |q − p|²/2n·(q − p), so r is the least of that over every piece, each taken exactly (at its ends and where it is
+    least along it: b·s² + 2a·s + 2ga − bc = 0 with a = n·d₀, b = n·e, c = |d₀|², g = d₀·e): a far face read at its
+    points, not its pieces, reads the wall up to (t² + δ²)/t, δ half a piece."""
+    p0, p1 = np.asarray(starts, float), np.asarray(ends, float)
+    chord = p1 - p0
+    ds = np.linalg.norm(chord, axis=1)
+    turning = np.sign(np.sum(p0[:, 0] * p1[:, 1] - p1[:, 0] * p0[:, 1]))  # +: counter-clockwise, inward on the left
+    ns = turning * np.c_[-chord[:, 1], chord[:, 0]] / ds[:, None]
+    es = chord / ds[:, None]
+    mids = (p0 + p1) / 2
+    r = np.empty(len(mids))
+    for i in range(0, len(mids), 128):
+        d0 = p0[None, :, :] - mids[i:i + 128, None, :]  # each point (rows) to each piece's start (columns)
+        n = ns[i:i + 128, None, :]
+        a, b = (d0 * n).sum(axis=2), (es[None, :, :] * n).sum(axis=2)
+        c, g = (d0 * d0).sum(axis=2), (d0 * es[None, :, :]).sum(axis=2)
+        root = np.sqrt((a - b * g) ** 2 + b * b * (c - g * g))  # the discriminant, never negative (c ≥ g²)
+        q = -(a + np.where(a < 0, -root, root))
+        with np.errstate(divide="ignore", invalid="ignore"):
+            candidates = [np.zeros_like(a), np.broadcast_to(ds, a.shape), q / b, (2 * g * a - b * c) / q]
+            best = np.full(a.shape, np.inf)
+            for s in candidates:
+                s = np.where(np.isfinite(s), np.clip(s, 0.0, ds), 0.0)
+                ahead, dd = a + b * s, c + 2 * g * s + s * s
+                best = np.minimum(best, np.where(ahead > 1e-9 * np.sqrt(dd), dd / (2 * ahead), np.inf))
+        rows = np.arange(len(best))
+        best[rows, i + rows] = np.inf  # not its own piece (through p, where n·d is round-off)
+        r[i:i + 128] = best.min(axis=1)
+    return ds, 2 * r
+
+
+def open_wall(ds, t) -> float:
+    """J of a thin open wall read round its loop: ½∮t³/3 ds, `ds` the length each point stands for and `t` the wall's
+    thickness there (`walls`: the inscribed circle's diameter; the loop walks each face of the wall, so twice). A
+    b x t strip gives bt³/3 − t⁴/6: within t/2 of its ends' corners the circle shrinks, its end correction (Roark's
+    −0.21t⁴). Against Prandtl FD it lands +0.4% to −10% (the Task 2 review's angles and slotted tubes; a tee, a
+    channel and a Z −4% to −8%): a junction's extra stiffness is not counted, so it errs safe."""
+    ds, t = np.asarray(ds, float), np.asarray(t, float)
+    return float(0.5 * np.sum(ds * t ** 3) / 3)
+
+
+def wall_circuit(loops) -> float:
+    """A closed region's ∮ds/t (Bredt) from its loops, each as pieces (`starts`, `ends`: arrays n x 2 or n x 3, in any
+    order): the wall's thickness at each piece's middle the distance to the nearest other loop's piece, each piece
+    taken exactly (a far loop read at its points reads the wall up to √(t² + δ²), δ half a piece: Bredt's J 4-6% high
+    on a 300 x 40 x 0.8 tube); half of each loop's Σds/t summed (outline and hole together walk the wall twice)."""
+    pieces = [(np.asarray(a, float), np.asarray(b, float)) for a, b in loops]
+    total = 0.0
+    for i, (p0, p1) in enumerate(pieces):
+        a = np.vstack([q0 for k, (q0, _) in enumerate(pieces) if k != i])
+        chord = np.vstack([q1 for k, (_, q1) in enumerate(pieces) if k != i]) - a
+        sq = np.maximum((chord * chord).sum(axis=1), 1e-300)
+        mids, ds = (p0 + p1) / 2, np.linalg.norm(p1 - p0, axis=1)
+        t = np.empty(len(mids))
+        for j in range(0, len(mids), 256):
+            d = mids[j:j + 256, None, :] - a[None, :, :]
+            s = np.clip((d * chord[None, :, :]).sum(axis=2) / sq, 0.0, 1.0)
+            t[j:j + 256] = np.sqrt(((d - s[:, :, None] * chord[None, :, :]) ** 2).sum(axis=2).min(axis=1))
+        total += 0.5 * float(np.sum(ds / np.maximum(t, 1e-9)))
+    return total
+
+
+def bredt(area: float, enclosed: float, median: float, circuit: float | None = None) -> float:
+    """J of a thin closed cell (Bredt): 4·A_m²/∮ds/t. `circuit` the wall's ∮ds/t read round it (a varying wall: its
+    thin parts govern); without it a uniform wall t = A/L_m: 4·A_m²·A/L_m² (the mean wall overestimates J where the
+    wall varies: +21% on a 20mm square round an 18mm bore)."""
+    if circuit is not None and circuit > 0:
+        return 4 * enclosed ** 2 / circuit
+    return 4 * enclosed ** 2 * area / median ** 2
+
+
+def round_j(d_out: float, d_in: float = 0.0) -> float:
+    """J of a round bar or tube: π(D⁴ − d⁴)/32 (exact: only for a circle is J the polar moment)."""
+    return math.pi * (d_out ** 4 - d_in ** 4) / 32
+
+
+def hull_area(points) -> float:
+    """The area of the convex hull of 2D `points` (Andrew's monotone chain)."""
+    pts = sorted(set((float(x), float(y)) for x, y in points))
+    if len(pts) < 3:
+        return 0.0
+
+    def cross(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    lower, upper = [], []
+    for p in pts:
+        while len(lower) >= 2 and cross(lower[-2], lower[-1], p) <= 0:
+            lower.pop()
+        lower.append(p)
+    for p in reversed(pts):
+        while len(upper) >= 2 and cross(upper[-2], upper[-1], p) <= 0:
+            upper.pop()
+        upper.append(p)
+    hull = lower[:-1] + upper[:-1]
+    return 0.5 * abs(sum(hull[i][0] * hull[i - 1][1] - hull[i - 1][0] * hull[i][1] for i in range(len(hull))))
+
+
+def _basis(n) -> tuple[np.ndarray, np.ndarray]:
+    n = np.asarray(n, float) / np.linalg.norm(n)
+    a = np.cross(n, (1.0, 0.0, 0.0) if abs(n[0]) < 0.9 else (0.0, 1.0, 0.0))
+    a /= np.linalg.norm(a)
+    return a, np.cross(n, a)
+
+
+def principal(S, n) -> tuple[float, float, tuple, tuple]:
+    """`(i1, i2, e1, e2)` of a planar region with S = ∫ r rᵀ dA about its centroid and unit normal `n`: i1 ≥ i2 its
+    principal second moments, i1 about the axis e1 (bending about e1 strains along e2, the deeper direction)."""
+    S = np.asarray(S, float)
+    a, b = _basis(n)
+    M = np.array([[a @ S @ a, a @ S @ b], [b @ S @ a, b @ S @ b]])
+    w, V = np.linalg.eigh(M)
+    deep = V[:, 1][0] * a + V[:, 1][1] * b  # the direction the region spreads most along
+    shallow = V[:, 0][0] * a + V[:, 0][1] * b
+    return float(w[1]), float(w[0]), tuple(shallow), tuple(deep)
+
+
+def about(S, n, axis) -> float:
+    """The second moment of a region about the in-plane `axis` (unit): ∫ (r·(n×axis))² dA."""
+    w = np.cross(np.asarray(n, float), np.asarray(axis, float))
+    return float(w @ np.asarray(S, float) @ w)
+
+
+@dataclass(frozen=True)
+class Section:
+    """One station's region as a member reads it (mm): its `area`, `centre`, `normal` (the slicing axis), principal
+    `i1` ≥ `i2` about `e1` and `e2` (unit, in its plane), torsion constant `j` and the `kind` that chose it ("solid",
+    "open", "closed", "round", "composite"); the effective (walls and infill) `area_eff`, `i1_eff`, `i2_eff`; its
+    boundary as points (p, q) along e1 and e2 from the centre (`edge`); `holes`, the loops inside it (a hole through
+    the member: Kt); `S` and `S_eff` (∫ r rᵀ dA, 3x3); `core`, how the walls-and-infill core was found ("" none
+    asked; "offset" OCCT's 2D offset; "loops" its outline offset in less its holes offset out (OCCT-048); "annulus"
+    a round's, exact; "rectangle" the equivalent rectangle's, when OCCT could offset nothing)."""
+
+    area: float
+    centre: tuple
+    normal: tuple
+    i1: float
+    i2: float
+    e1: tuple
+    e2: tuple
+    j: float
+    kind: str
+    area_eff: float
+    i1_eff: float
+    i2_eff: float
+    edge: tuple
+    holes: int
+    S: tuple
+    S_eff: tuple
+    hole_edge: tuple = ()  # boundary points (p, q) on a hole's edge (a hole inside it, or the gap a hole split): Kt
+    core: str = ""
+
+    def extent(self, direction) -> float:
+        """The region's width along the in-plane `direction` (unit): its depth for a bending that strains along it."""
+        d = np.asarray(direction, float)
+        e1, e2 = np.asarray(self.e1), np.asarray(self.e2)
+        values = [p * (e1 @ d) + q * (e2 @ d) for p, q in self.edge]
+        return max(values) - min(values)
+
+    @property
+    def depth(self) -> float:
+        """Its largest extent across (the Saint-Venant zone's length, the L/d test's d when bending is unknown)."""
+        return max(self.extent(self.e1), self.extent(self.e2))
+
+    def box(self, a, b) -> tuple[float, float, float, float]:
+        """Its bounds along the in-plane directions `a` and `b`, from the slicing plane's origin (`overlaps`)."""
+        c = np.asarray(self.centre)
+        pts = [c + p * np.asarray(self.e1) + q * np.asarray(self.e2) for p, q in self.edge]
+        pa, pb = [x @ np.asarray(a) for x in pts], [x @ np.asarray(b) for x in pts]
+        return min(pa), max(pa), min(pb), max(pb)
+
+
+def overlaps(s: Section, t: Section, axis) -> bool:
+    """Whether two regions of neighbouring stations overlap seen along `axis` (their in-plane boxes share more than
+    0.01mm both ways): a member runs from one to the other."""
+    a, b = _basis(axis)
+    a0, a1, b0, b1 = s.box(a, b)
+    c0, c1, d0, d1 = t.box(a, b)
+    return min(a1, c1) - max(a0, c0) > 0.01 and min(b1, d1) - max(b0, d0) > 0.01
+
+
+def effective(S, area: float, core: list, phi: float, centre) -> tuple[float, np.ndarray]:
+    """`(area_eff, S_eff)`: the walls carry full stiffness, the core under them φ of it (spec §1, the shell-plus-core
+    estimate): A − (1 − φ)·A_core, S − (1 − φ)·S_core. `core` is the core's loops as `(area, centre, S, sign)`, sign +1
+    an outline and -1 a hole in one (each S about its own centre: moved to `centre` here); [] when the walls fill the
+    section (no core). S_eff stays about the geometric `centre`, not the modulus-weighted one: measured on an L
+    20x20x6 (walls 0.8, φ 0) the effective centroid lies 0.47mm off and i2_eff is 1% high (the Task 2 review)."""
+    if not core or phi >= 1.0:
+        return area, np.asarray(S, float)
+    core_area, core_S = 0.0, np.zeros((3, 3))
+    for a, c, s, sign in core:
+        d = np.asarray(c, float) - np.asarray(centre, float)
+        core_area += sign * a
+        core_S += sign * (np.asarray(s, float) + a * np.outer(d, d))
+    return area - (1 - phi) * core_area, np.asarray(S, float) - (1 - phi) * core_S
+
+
+def torsion(kind: str, area: float, perimeter: float, i2: float, *, outer: tuple | None = None,
+            enclosed: float = 0.0, median: float = 0.0, round_d: tuple | None = None, circuit: float | None = None,
+            hole_polar: float = 0.0, outer_j: float | None = None, wall: tuple | None = None) -> float:
+    """J by the slice's class (spec §3): "round" πd⁴/32 (`round_d` = (D, d), concentric); "solid" Roark's rectangle
+    of the equivalent rectangle (the region's area and smaller I); "open" Σbt³/3 (`wall` = (ds, t) read round its
+    loop, else one mean wall); "closed" Bredt's (with the wall's ∮ds/t, `circuit`, when read), at most the solid J of
+    its outline (`outer_j`, else Roark's of `outer` = (area, smaller I)) less what its holes take (`hole_polar`: each
+    hole's own J and its area's parallel-axis term): a thick wall round a small hole is near solid."""
+    def rect(a, i_small):
+        h = math.sqrt(12 * i_small / a)
+        return roark_rectangle(a / h, h)
+
+    if kind == "round":
+        return round_j(*round_d)
+    if kind == "open":
+        return open_wall(*wall) if wall is not None else open_thin(perimeter, area)
+    if kind == "solid":
+        return rect(area, i2)
+    cap = (outer_j if outer_j is not None else rect(*outer)) - hole_polar
+    return min(bredt(area, enclosed, median, circuit), cap)
+
+
+def make(area: float, centre, normal, S, kind: str, j: float, area_eff: float, S_eff, edge_points, holes: int,
+         hole_points=()) -> Section:
+    """A `Section` from a region's integrals: principal axes from `S`, the effective moments about the same axes from
+    `S_eff`, the boundary points (3D) as (p, q) from the centre, those on a hole's edge too (`hole_points`)."""
+    i1, i2, e1, e2 = principal(S, normal)
+    c = np.asarray(centre, float)
+
+    def pq(points):
+        return tuple((float((np.asarray(p) - c) @ np.asarray(e1)), float((np.asarray(p) - c) @ np.asarray(e2)))
+                     for p in points)
+
+    return Section(float(area), tuple(float(x) for x in c), tuple(float(x) for x in normal), i1, i2, e1, e2, float(j),
+                   kind, float(area_eff), about(S_eff, normal, e1), about(S_eff, normal, e2), pq(edge_points), holes,
+                   tuple(map(tuple, np.asarray(S, float))), tuple(map(tuple, np.asarray(S_eff, float))),
+                   pq(hole_points))
+
+
+GAP = 10.0  # mm: a piece's boundary point this near another piece's lies on the edge of the hole between them
+
+
+def composite(sections: list, normal) -> Section:
+    """Several regions of one station as one section: areas summed, S about their joint centroid, J summed
+    (conservative: each piece twists alone); each piece's boundary points within `GAP` of another piece's are the
+    hole's edge (Kt). One section is itself."""
+    if len(sections) == 1:
+        return sections[0]
+    A = sum(s.area for s in sections)
+    c = sum(s.area * np.asarray(s.centre) for s in sections) / A
+    A_eff = sum(s.area_eff for s in sections)
+    S, S_eff = np.zeros((3, 3)), np.zeros((3, 3))
+    for s in sections:
+        d = np.asarray(s.centre) - c
+        S += np.asarray(s.S) + s.area * np.outer(d, d)
+        S_eff += np.asarray(s.S_eff) + s.area_eff * np.outer(d, d)
+    def world(s, pts):
+        return [np.asarray(s.centre) + p * np.asarray(s.e1) + q * np.asarray(s.e2) for p, q in pts]
+
+    pieces = [np.array(world(s, s.edge)) for s in sections]
+    gap = []
+    for i, mine in enumerate(pieces):
+        others = np.vstack([o for k, o in enumerate(pieces) if k != i])
+        near = np.min(np.linalg.norm(mine[:, None, :] - others[None, :, :], axis=2), axis=1) < GAP
+        gap += list(mine[near])
+    holes = [p for s in sections for p in world(s, s.hole_edge)]
+    return make(A, c, normal, S, "composite", sum(s.j for s in sections), A_eff, S_eff,
+                [p for piece in pieces for p in piece], sum(s.holes for s in sections) + len(sections) - 1,
+                gap + holes)

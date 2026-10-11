@@ -62,8 +62,10 @@ help lints` (`aicad.lints`, M2d), `aicad://reference/gears` that of
 `aicad help gears` (`aicad.kits.mech.gears_text`, G1), `aicad://reference/belts` that of `aicad help belts`
 (`aicad.kits.mech.belts_text`, G2b), `aicad://reference/holes` that of
 `aicad help holes` (`aicad.hole.holes_text`, M6a), `aicad://reference/layout` that of
-`aicad help layout` (`aicad.layout_help.layout_text`, L1) and `aicad://reference/threads` that of
-`aicad help threads` (`aicad.thread.threads_text`, G2a); `aicad://reference/addressing`,
+`aicad help layout` (`aicad.layout_help.layout_text`, L1), `aicad://reference/threads` that of
+`aicad help threads` (`aicad.thread.threads_text`, G2a), `aicad://reference/fdm` that of `aicad help fdm`
+(`aicad.kits.fdm.fdm_text`, E1) and `aicad://reference/structure` that of `aicad help structure`
+(`aicad.structure.structure_text`, E1); `aicad://reference/addressing`,
 `/api` and `/materials` are those of `aicad help addressing`, `api` and `materials`
 (`aicad.help_pages`, D1); all are `text/plain`. The skills (M2d,
 `aicad.skills`, pure): `aicad://skills` is the index (`aicad skill`,
@@ -122,6 +124,8 @@ from aicad.lints import lints_text
 from aicad.reference import features_text, frames_text
 from aicad.thread import threads_text
 from aicad.help_pages import addressing_text, api_text, materials_text
+from aicad.kits.fdm import fdm_text
+from aicad.structure import structure_text
 from aicad.compare import sheet_text as compare_sheet_text
 from aicad.cards import CardError
 from aicad.replies import (build_status, build_summary, card_index_text, card_text, cards_lines, catalog_text,
@@ -160,6 +164,10 @@ the rest.
 For heights, offsets and measures, aicad://reference/layout: Stack, xyz, measuring a feature, gap() to a datum.
 For a screw thread (a printed bolt or nut, a lead screw), aicad://reference/threads: thread.metric, Thread,
 hole.tapped, threads_mate.
+For a printed part larger than the bed, or one that bends across its layers, aicad://reference/fdm: fdm.split, its
+seams, the across-layer rule.
+For a frame that must hold its loads (a belt loop's towers and base, a bracket, a tab), aicad://reference/structure:
+holds(), Load, Support, the bounds, allowables and joints; type no force the model already has.
 Bought-in parts (motors, couplers, lead screws, rods, linear and ball bearings, rails) are modelled in aicad.parts with
 sourced sizes: aicad catalog lm8uu. How faces, patterns and points are named: aicad://reference/addressing.
 Start with the designing-an-object skill (aicad://skills/designing-an-object); a build's reply lists the skills that
@@ -731,6 +739,8 @@ ADDRESSING_URI = "aicad://reference/addressing"  # aicad help addressing (D1)
 API_URI = "aicad://reference/api"  # aicad help api (D1)
 MATERIALS_URI = "aicad://reference/materials"  # aicad help materials (D1)
 BELTS_URI = "aicad://reference/belts"  # aicad help belts (G2b)
+FDM_URI = "aicad://reference/fdm"  # aicad help fdm (E1)
+STRUCTURE_URI = "aicad://reference/structure"  # aicad help structure (E1)
 GUIDES_URI = "aicad://guides"  # `aicad guide`: the index (deprecated)
 GUIDE_TEMPLATE = "aicad://guides/{name}"  # `aicad guide NAME` (deprecated)
 SKILLS_URI = "aicad://skills"  # `aicad skill`: the index
@@ -874,6 +884,13 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
     server.resource(BELTS_URI, name="belts", mime_type="text/plain",
                     description="GT2 belt drives: mech.Belt, belt_ok and its sources, hole.belt_clamp, tensioners, "
                                 "drives, sag and lifts (the text of aicad help belts)")(belts_text)
+    server.resource(FDM_URI, name="fdm", mime_type="text/plain",
+                    description="FDM printing: print direction, fdm.split and its seams, the across-layer rule (the "
+                                "text of aicad help fdm)")(fdm_text)
+    server.resource(STRUCTURE_URI, name="structure", mime_type="text/plain",
+                    description="frame strength: holds(), loads and supports, the frame model's bounds and validity, "
+                                "printed allowables, joints and seams (the text of aicad help structure)"
+                    )(structure_text)
     server.resource(SKILLS_URI, name="skills", mime_type="text/plain",
                     description="the skills: each one's name, what it matches and when to use it (the text of "
                                 "aicad skill)")(_skills_index)

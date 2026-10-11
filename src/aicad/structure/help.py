@@ -1,0 +1,182 @@
+"""`aicad help structure` (E1 spec §7; MCP aicad://reference/structure): loads, supports, paths and members, the
+bounds, validity and "needs FEA", allowables and their factors, joints, seams, the limits, and a worked tower-and-base
+example (`STRUCTURE_EXAMPLE`, built by tests/test_e1_discovery.py). Pure Python."""
+
+STRUCTURE_EXAMPLE = '''\
+from aicad import (M3, M3_HEATSET, Assembly, Box, Datum, Holes, Load, N, Part, Support, hole, holds, mm,
+                   screw_fits, xyz)
+
+
+class Base(Part):
+    """A 160 x 60 x 10mm PETG base, printed flat: two M3 inserts for the tower's foot; held at its left end."""
+
+    process = "fdm"
+    material = "petg"
+
+    def build(self):
+        self.plate = Box(160 * mm, 60 * mm, 10 * mm)
+        self.inserts = Holes(hole.insert(M3_HEATSET), at=[xyz(x=x, y=0 * mm) for x in (20 * mm, 60 * mm)]
+                             ).through(self.plate.top)
+        self.end_frame = Datum.frame(at=(-80 * mm, 0 * mm, 5 * mm), normal="-x")
+        self.port("end", self.end_frame)
+
+
+class Tower(Part):
+    """A 20 x 20mm PETG column 80mm tall on a 60 x 20 x 6mm foot, printed on its side (print_direction +y) so it
+    bends in its layers; the foot's two M3 20mm either side of the column; a port at its top."""
+
+    process = "fdm"
+    material = "petg"
+    print_direction = (0, 1, 0)
+
+    def build(self):
+        self.foot = Box(60 * mm, 20 * mm, 6 * mm)
+        self.column = Box(20 * mm, 20 * mm, 80 * mm).at(0 * mm, 0 * mm, 6 * mm)
+        self.foot_top = Datum.offset(self.origin, 6 * mm)
+        self.screws = Holes(hole.clearance(M3), at=[xyz(x=x, y=0 * mm) for x in (-20 * mm, 20 * mm)]
+                            ).through(self.foot_top)
+        self.top_frame = Datum.frame(at=(10 * mm, 0 * mm, 80 * mm), normal="+x")
+        self.port("top", self.top_frame)
+
+
+class Stand(Assembly):
+    """The tower on the base's right half, pushed sideways at its top (a hand: 10N, short)."""
+
+    def build(self):
+        self.base = Base()
+        self.tower = Tower().at(40 * mm, 0 * mm, 10 * mm)
+
+    def checks(self):
+        yield screw_fits(M3, 12 * mm, through=self.tower.screws, into=self.base.inserts, load=20 * N,
+                         kind="short")
+        yield holds(self.tower, self.base, loads=Load(self.tower.top, (-10 * N, 0 * N, 0 * N), kind="short"),
+                    supports=Support(self.base.end, "fixed"), deflection=3 * mm)'''
+
+
+def structure_text() -> str:
+    """The page."""
+    from aicad.structure import data as d
+
+    petg = d.PRINTED["petg"]
+    along = d.allowable(petg, True, "sustained").value.value
+    across = d.allowable(petg, False, "sustained").value.value
+    warm = d.temperature_factor(petg, d.STEPPER_TEMP).value
+    return "\n".join([
+        "Frame strength for printed machines: holds() checks that the parts on a load path hold their loads, as a",
+        "frame of beams, not FEA. Every number it uses is sourced or labelled (aicad help materials has the table).",
+        "",
+        "holds(*path, loads=None, supports=None, deflection=None)",
+        "  path: the parts the load runs through, in order (child parts, a part pattern, an fdm.split): a motor's",
+        "  tower, the base, the idler's tower. A part off the path that a load acts on (a motor, a pulley) carries",
+        "  it to the path through what joins them; a load that reaches no path part (it stands on feet off the",
+        "  path: to the floor) is said in the message, not dropped.",
+        "  loads (default: all the model's): each mech.Belt's span tension (Belt(..., tension=), else Gates'",
+        "  general, 44.5N for a 6mm GT2), \"weight\" (each part's mass at its centre of mass), each mech.drives",
+        "  check's peak force (m·a + friction, the band's mass counted), and your own Load(port, force, moment=,",
+        "  kind=\"sustained\" or \"short\"): a pen pressing, a hand pushing. Type no force the model already has.",
+        "  supports (default: the Foot parts under the path, then the parts off it standing on feet, else every part",
+        "  off it that joins it): Support(self.base.end, \"fixed\" or \"pinned\"), Support(self.desk) (a part off",
+        "  the path that holds it), Support(self.base, \"feet\"). A part off the path holds it where they join, per",
+        "  screw group: \"fixed\" rigid with the joints rigid and as a joint's pinned freedom with them pinned (a",
+        "  row of screws free to turn about its line, one screw every way, a spread pattern rigid), \"pinned\" that",
+        "  freedom in both bounds; its screw groups are rated from their reactions as joints are (a part with no",
+        "  strength data, a plywood board: what it would rate is said, not rated). A belt's pulls balance: a case",
+        "  of one belt alone is held against rigid motion only, unless you give supports=, which then hold every",
+        "  case (a tower screwed down to a board).",
+        "  deflection: a limit on how far the loads move (a belt's case: how far its wraps close).",
+        "",
+        "What it builds",
+        "  Each path part is sliced along one of its own axes (the one nearest the line between its farthest",
+        "  attach points) at about 10 stations and every step of its shape; each slice's area, second moments and",
+        "  torsion constant come from the real solid, less the infill: shell plus core, [fdm] walls x nozzle round",
+        "  an infill core at [fdm] infill (its modulus share, Krawulski). A part becomes beams: a portal's legs are",
+        "  two members meeting at its plate. Screws through one contact patch are a joint; a contact bears one way",
+        "  at its patch's corners; a rod pressed in a bore holds across its axis; a bare joint() is rigid. Each",
+        "  case is solved twice (Timoshenko beams, direct stiffness).",
+        "",
+        "The bounds",
+        "  Printed joints' stiffness is unpublished, so each case is solved with the joints rigid and with them",
+        "  pinned (a row of screws free to turn about its line, one screw every way; a spread pattern stays",
+        "  rigid). A member, a joint, a contact or a fold that fails in either bound fails the check, naming the",
+        "  bound. Where only the pinned bound is a mechanism, or passes deflection=, it passes with fixity-decides:",
+        "  stiffen the joint (more screws, a wider pattern, a rib) or the frame. A mechanism with rigid joints",
+        "  fails structure-unsolved, naming the free motion (a part free to move along an axis, or to turn about",
+        "  one) and what it found: the path's members and the axis each was sliced along, the joints it recognised",
+        "  (screw groups whose holes line up), the contacts and press fits, the supports; and the fix (screw the",
+        "  free part to a neighbour, or hold it). A deflection limit fails only with rigid joints.",
+        "",
+        "Validity: where the beam model stops",
+        "  L/d over 5 is a beam; 2 to 5 approximate (Timoshenko); under 2 \"not a beam: needs FEA\" (needs-fea).",
+        "  Within one section depth of a joint, a contact, a load or a support (Saint-Venant) a stress is not a",
+        "  beam's: the joint check covers it. A section whose stiffness steps over 1.5x between stations is an",
+        "  unrecognised notch (needs-fea). A rotation over 0.1 rad or a member bent past 10% of its length, or a",
+        "  plate past half its thickness, is outside small-deflection theory: it fails \"folds\" (its linear figure",
+        "  only says how far outside), naming where the frame turns most.",
+        "  A member in compression is a strut: Euler's or Johnson's load (MechaniCalc; K 1.0 held near both ends,",
+        "  else 2.1) over the safety factor.",
+        "",
+        "Allowables",
+        "  sigma_allow = sigma_XY x k_orient x k_infill x k_temp / SF (the research's composed allowable):",
+        "  k_orient 1 along the layers; across them the lower of 0.5 (bond tests 0.3-0.55) and the datasheet's",
+        "  Z share; 0.3 for ABS/ASA (printed without an enclosure). k_infill 1 (holds reads stresses at the walls",
+        "  of the shell-plus-core section). k_temp 1 to HDT - 30C, 0 at HDT - 5C: service_temp = 50 on a part's",
+        "  class, else 50C touching a stepper, else 25C; printed-near-heat within 20C of HDT (PLA next to a motor",
+        f"  is a known failure; PETG there keeps x{warm:.2g}: ABS or ASA). SF 2.5 short, 4 sustained: design",
+        "  choices, [fdm] safety overrides. Each member's stress is von Mises over its section's edge, Kt 3 at a",
+        "  hole's edge, judged along or across its part's print_direction.",
+        f"  PETG, sustained: {along:.3g}MPa along the layers, {across:.3g}MPa across.",
+        "",
+        "Joints",
+        "  Each screw group carries what crosses it (its screws and its patch's bearing), shared: the pull evenly, a",
+        "  moment prying about its patch's far edge, a lap's moment as the couple across its plies (its shear), the",
+        "  twist about the centroid. Each screw is rated,",
+        "  each capacity / SF: pull-out (M3 insert 1.17kN in PETG, 1.4kN in PLA; direct screw 1.16-1.39kN; nut",
+        "  trap 1.63kN, 0.84kN side-loaded: CNC Kitchen; inserts in ABS/ASA PEM's moulded x0.7; x a week's creep",
+        "  when sustained, PETG 0.8, PLA 0.9), the head's bearing (sigma_c x its area: solid within the walls round",
+        "  its hole, on infill beyond; a countersunk head's cone by its projected area; x creep when sustained),",
+        "  slip (mu against steel x the clamp: the least of T/(K·d) at the torque cap (K 0.3), the pull-out and",
+        "  the head's bearing, x creep, less the pull) else the shank's bearing on the plies; pull and shear",
+        "  together (P/Pa)² + (V/Va)² ≤ 1 (design choice). The torque cap is reported (M3: insert 1.5N·m, 0.8 in",
+        "  ABS/ASA; direct screw 0.5; nut trap 1; M4 x2.5). A nut trap's wall over its nut is named, not rated.",
+        "  A tab whose screws stand outside the part's section bends 6·T·e/(w·t²), T its screws' pull: the net pull",
+        "  shared, plus the prying of the moment that lifts its side (a tower pushed over lifts the tab on the far",
+        "  side of its column); a moment pressing its own tip down unloads its root. Along or across its layers: the",
+        "  classic printed failure.",
+        "  screw_fits(..., load=, shear=, kind=) rates a screw group the same way (kind= without a load refused); a",
+        "  screw whose tip stands out of a through nut trap's far face warns screw-protrudes, naming a length that",
+        "  ends inside (or, for a trap drilled from that face, a deeper pocket: hole.nut_trap(M3, depth=)); one",
+        "  whose tip runs into another part fails. A press fit, a joint() alone, or a size with no data (an M2",
+        "  insert) is capacity-unknown.",
+        "",
+        "Seams (fdm.split)",
+        "  A half-lap seam is a joint whose lever is its plies' spacing: in the pinned bound the seam's moment is a",
+        "  couple across its plies (the probe's 10mm base: 12.1N·m becomes 2.34kN over a lever of 5.19mm, 780N for",
+        "  each of three M3; the lever read from the shoulder's edge, so the couple a lower bound); in the rigid",
+        "  bound the lap grips its plies and the moment pries its screws. Its capacity is the screws' and the",
+        "  shoulders' bearing only: no seam test data exists (aicad help fdm).",
+        "",
+        "belt_ok's frame rule",
+        "  The belt's tension alone on the parts that close its loop (a holds of it in the same checks(), with its",
+        "  supports, else the parts between its wraps): the belt slackens by the frame's give (sum F·delta / T); the",
+        "  tensioner must take that up, else it reaches only take-up / (slack/T + L/EA), a linear estimate whose",
+        "  turn is read against small-deflection theory. Failing with rigid joints fails; only pinned,",
+        "  fixity-decides; with no tensioner, belt-tensioner past Gates' T_min·L/EA. Stiffen the frame between the",
+        "  wraps: a path at the belt's height (the rods bearing on both towers), ribs.",
+        "",
+        "Limits",
+        "  No FEA, plates beyond Roark's, buckling beyond Euler/Johnson struts, dynamics, resonance or fatigue; creep",
+        "  only as a week's clamp loss. One slicing axis per part: an L's other leg is no beam of its own. Cases are",
+        "  solved separately, not summed (contacts make them non-additive). Wood, sheet metal and CNC frames have no",
+        "  allowables here: a path part with no strength data fails the check, naming it: leave it off the path (a",
+        "  plywood board is a Support). Feet and supports hold both ways: tipping or lifting off a foot is not",
+        "  checked. The screws of the default supports (a part standing on feet, every part joining the path) are",
+        "  not rated: give Support(<part>) to rate them. A sliding fit (a rod in a slide bore, a linear bearing on",
+        "  its rod) passes no load yet: a path that needs one is not connected, and says so.",
+        "",
+        "Example: a tower on a base, pushed at its top",
+        *("  " + line if line else "" for line in STRUCTURE_EXAMPLE.strip().splitlines()),
+        "",
+        "  holds passes: 2 parts, 1 joints, the worst member at x0.0567 of its allowable, the top moving 1.71mm in",
+        "  both bounds (the tower's L/d 4.3: approximate); screw_fits: each screw at x0.0249 of its capacity, its",
+        "  head's bearing governing.",
+    ])

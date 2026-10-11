@@ -488,6 +488,11 @@ class ScrewFits(Declaration):
     length: Quantity | None = None
     through: object = None
     into: object = None
+    # E1 (spec §4): the pull along the screws and the force across them, each in total (shared evenly), and whether it
+    # is "sustained" or "short" (its safety factor and creep); None checks the fit alone
+    load: Quantity | None = None
+    shear: Quantity | None = None
+    kind: str = "sustained"
 
     def default_name(self) -> str:
         from aicad.hole.checks import size_name
@@ -499,21 +504,25 @@ class ScrewFits(Declaration):
 class Reach(Declaration):
     """`reach(...)`'s declaration (D1 spec §3, `aicad.access`): `targets` the holes (a `hole.clearance` Holes of a
     direct child) and ports (a direct child's frame port carrying a screw as its hardware) whose screws are driven;
-    `tool` (None: by each screw); `room` (mm, or None: the tool's own); `at` a `Moved`, or None as placed. Measured
-    on the placed assembly (`kernel.access`)."""
+    `tool` (None: by each screw); `room` (mm, or None: the tool's own); `at` a `Moved`, or None as placed, or an
+    `AnyOf` (E1: each screw reachable in one of its positions at least); `without` the children left out of the
+    tool's way (E1: a cover off; never a target's own holder). Measured on the placed assembly (`kernel.access`)."""
 
     targets: tuple = ()
     tool: object = None
     room: float | None = None
     at: object = None
+    without: tuple = ()  # E1: the parts left out of the tool's way (a cover off)
 
     def default_name(self) -> str:
         names = ", ".join(_feature_name(t) if not isinstance(t, Port) else f"{short_name(t.owner)}.{t.name}"
                           for t in self.targets)
-        return f"reach({names})" + (f" at {self.at.label}" if self.at is not None else "")
+        off = f" without {', '.join(short_name(p) for p in self.without)}" if self.without else ""
+        return f"reach({names})" + (f" at {self.at.label}" if self.at is not None else "") + off
 
 
-def screw_fits(screw, length: Quantity, *, through, into, name: str | None = None) -> ScrewFits:
+def screw_fits(screw, length: Quantity, *, through, into, load=None, shear=None, kind: str | None = None,
+               name: str | None = None) -> ScrewFits:
     """A screw of `length` (a socket head's under its head, ISO 4762; a flat head's overall, ISO 10642) through
     `through`, a `hole.clearance` `Holes` of one direct child, into `into`, a `hole.insert`, `hole.pilot` or
     `hole.tapped` `Holes` of another (M6a spec §4), or a `hole.nut_trap` (D1): each through hole is coaxial with its
@@ -524,7 +533,12 @@ def screw_fits(screw, length: Quantity, *, through, into, name: str | None = Non
     refused, G2a), and a seated `through` hole for its head (a socket head stands proud of a countersink): else
     `bad-check-args`. The holes may be a part pattern instance's (`self.lids[0].screws`). Into a `hole.nut_trap` (D1):
     the screw must reach one pitch past the nut's far face and, into a blind trap, not past its bore's end; the trap may
-    be drilled either way round (the nut is pulled toward the head)."""
+    be drilled either way round (the nut is pulled toward the head). `load` (E1, spec §4) the pull along the screws and
+    `shear` the force across them, each a force in total, shared evenly, `kind` "sustained" (the default) or "short"
+    (given only with a load):
+    when the fit passes, each screw is rated against what the printed parts hold (pull-out, its head's bearing, slip or
+    the shank's bearing; `aicad help structure`) and the check fails on a rating over 1; a fastener with no data warns
+    `capacity-unknown`."""
     from aicad.catalog import Bolt
     from aicad.core.features import Holes
 
@@ -550,7 +564,24 @@ def screw_fits(screw, length: Quantity, *, through, into, name: str | None = Non
             raise ModelError(_head_mismatch(screw, bolt, holes), code="bad-check-args", source=source)
         if what == "into" and holes.spec.purpose == "tapped" and _other_thread(item, screw):
             raise ModelError(_thread_mismatch(screw, item), code="bad-check-args", source=source)
-    return ScrewFits(screw, length, through, into, name=name, source=source)
+    forces = []
+    for what, value in (("load", load), ("shear", shear)):
+        if value is None:
+            forces.append(None)
+            continue
+        value = require(value, "force", f"screw_fits {what}", source)
+        if value.value < 0:
+            raise ModelError(f"screw_fits {what}= is a force of 0 or more in total, shared by the screws (load is the "
+                             f"pull along them), got {value}", code="bad-check-args", source=source)
+        forces.append(value)
+    if kind is not None and kind not in ("sustained", "short"):
+        raise ModelError(f"screw_fits kind= is \"sustained\" (a belt's tension, a weight: creep and a safety factor "
+                         f"of 4) or \"short\" (a push, a drive's peak: 2.5), got {value_text(kind)}",
+                         code="bad-check-args", source=source)
+    if kind is not None and load is None and shear is None:
+        raise ModelError(f"screw_fits kind={value_text(kind)} rates a load, and there is none: give load= or shear= with it "
+                         f"(alone it checks the fit only)", code="bad-check-args", source=source)
+    return ScrewFits(screw, length, through, into, *forces, kind or "sustained", name=name, source=source)
 
 
 def _holes_text(value) -> str:

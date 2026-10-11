@@ -364,3 +364,9 @@ def test_no_stock_length_in_the_range_names_the_nearest_two_and_what_each_lacks_
 def test_a_range_holding_a_stock_length_still_names_it():
     c = board_on_posts(5 * mm, pilot_depth=5 * mm)
     assert c.message.endswith("; M2x6 engages 4.4mm in the 5mm pilot hole")
+
+
+def test_a_screw_engaging_exactly_its_minimum_passes_saying_it_has_no_margin():
+    # E1 Fix C1: the 3.5mm lid takes 0.5mm more of the M3x8: it engages 4.7mm, the insert's minimum to float noise
+    c = result_of(stack(M3_FLAT, 8 * mm, thickness=3.5))
+    assert c.passed and "engages 4.7mm in the 6.7mm insert hole (needs 4.7mm: exactly that, no margin)" in c.message

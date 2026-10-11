@@ -510,6 +510,8 @@ With `hole_dx=45*mm` on the case only, the build stops with `port-mismatch`; wit
 - `bad-thread` (error): a thread (`aicad.thread`, `Thread`, a modelled `hole.tapped`) refused at its line: an unknown designation, a metric size below M5 on FDM (`hole.tapped(M3)` there: `M3x0.5: printed threads below M5 do not hold; use hole.insert(M3_HEATSET) or a pilot, hole.pilot(M3, kind='machine')`), an inch screw modelled, a thread that does not fit its stock (a `Thread` under two pitches long, a tapped hole with under two pitches of material along it) (*G2a*)
 - `bad-part` (error): a bought-in part (`aicad.parts`) of a size or variant the tables lack, naming the sizes they have: `Nema size 11: aicad.parts has NEMA 14, 17 and 23 (Nema(17)); a part of your own is ...` (*D1*)
 - `bad-belt` (error): a belt that cannot be solved: fewer than two wraps, crossing spans, a wrap or a clamp off the belt's plane, a toothed wrap on its back, ends that are not clamp frames, a closed loop with clamps (G2b)
+- `bad-load` (error): a load on no port, a support on nothing (or on a part of the path, which is held at a port), a path that is not connected, a `loads=` item that is not a load; at the line, or a failed `holds` with this code when found at measure time (E1)
+- `structure-unsolved` (error): a `holds` frame that is a mechanism under its loads with its joints rigid (a singular frame), naming the free motion ("b is free to move along y"): join it more stiffly, or hold it (`supports=`) (E1)
 - `bad-hole` (error): a hole spec (`aicad.hole`) misused, at its line: a seat that does not match the head (`seat="countersink"` needs a flat head, `"counterbore"` a socket head), `hole.tapped(..., modelled=False)` on an FDM part (a print cannot take a tap drill; *G2a: `hole.tapped` is modelled there otherwise*), a negative `recess`, a pilot `kind` other than forming or machine, a bore fit other than press, snug or slide, or a `Holes(spec, depth=)` no deeper than its seat *(M6a)*
 - `bad-stack` (error): a `Stack` misused: an unknown layer, a negative thickness, a bad axis (L1)
 - `bad-point` (error): an `xyz` that can't be placed on its face: an in-plane coordinate missing, a point more than 0.01mm off the face's plane, or a pattern of faces (each has its own (u, v)) (L1)
@@ -528,7 +530,7 @@ With `hole_dx=45*mm` on the case only, the build stops with `port-mismatch`; wit
 *Errors from loading a project* (`aicad.project`, §5.3–5.4):
 - `bad-target` (error): no such part file or class
 - `ambiguous-part` (error): the file defines several `Part` subclasses and no `__main_part__`
-- `no-part` (error): the file defines no `Part` subclass
+- `no-part` (error): the file defines no `Part` subclass, or sets `__main_part__ = None` (a helper module of shared part classes; `aicad test` skips it, *E1*)
 - `import-error` (error): the part file, or a module it imports, fails to import (a `SyntaxError` or `ImportError`, at the user's line)
 - `bad-override` (error): an override value that is not a quantity or catalog item of the parameter's kind, or an override of one instance of a part pattern (`posts[0].height`; §3.5)
 - `bad-project-path` (error): `read_project_file()` of a path outside the project root, or of a file that cannot be read
@@ -566,6 +568,11 @@ With `hole_dx=45*mm` on the case only, the build stops with `port-mismatch`; wit
 - `inertia-ratio` (warning, allowable: a passing `drives`, `lifts` or `sag` check's warning (G2b)): `drives`' load inertia reflected to the motor, m·r² over the rotor's, over 90% of Oriental Motor's limit (10 open loop, 30 with `closed_loop=True`; Technical Reference F-3 to F-5) or over it: the masses are measured, the rotor's inertia the catalogue's; a longer motor, a smaller pulley or a closed-loop driver.
 - `servo-preload` (warning, allowable: a passing `drives`, `lifts` or `sag` check's warning (G2b)): `lifts` with a `preload` (a spring or band pressing the pen down) the servo holds all the time (Evil Mad Scientist: rubber bands shorten the pen-lift motor's life); let gravity lower the pen.
 - `rod-sag` (warning, allowable: a passing `drives`, `lifts` or `sag` check's warning (G2b)): `sag`'s simply supported mid-span deflection of a guide rod under its share of the load and its own weight (F·L³/48EI + 5qL⁴/384EI) over its limit (0.1mm by default: a judgement, no published limit); a thicker rod, a shorter span, or `limit=`.
+- `capacity-unknown` (warning, allowable: a passing `screw_fits(load=)` or `holds` (E1)): a fastener carrying load with no capacity data in aicad (an M2 insert, a press fit, a bare `joint()`, glue): its share is reported, not rated
+- `fixity-decides` (warning, allowable: a passing `holds` or `belt_ok` frame rule (E1)): it passes with its joints rigid and, with them pinned, is a mechanism or deflects past its `deflection=` (printed joints' stiffness is unpublished; a stress, joint or fold failure in the pinned bound fails, naming the pinned joints): their fixity decides it; stiffen the joint (more screws, a wider pattern, a rib) or the frame
+- `needs-fea` (warning, allowable: a passing `holds` (E1)): a member outside the beam model, so its stresses are not a beam's: L/d under 2 ("not a beam"), or a section stepping over 1.5x between stations (an unrecognised notch: a fillet or taper there)
+- `printed-near-heat` (warning, allowable: a passing `holds` (E1)): a printed path part at a service temperature within 20°C of its HDT (`service_temp`, else 50°C touching a stepper, assumed): its allowable falls (PLA beside a motor is a known failure); ABS or ASA, or keep it off the motor
+- `screw-protrudes` (warning, allowable: a passing `screw_fits` into a through `hole.nut_trap` (E1 Fix C1)): the screw reaches a pitch past its nut but its tip stands out of the trap's part's far face; the message names the stock length that reaches past the nut and ends inside (else, for an unslotted trap drilled from that face, the deeper pocket, `hole.nut_trap(depth=)`, that takes the longest stock length ending inside, with the wall left over the nut; else: bury the nut deeper, or thicken the part); allow it where nothing meets that face. A tip that runs into another part of the assembly (read along rays from the face to the tip) fails instead, naming the part and how far
 - `draft-reduces` (warning): a `Draft` reduces a face's existing lean. A positive draft moves the face outward, because it already leaned further from the pull direction (a tapered or already drafted side, a loft side): `body.side[+u]: already leans 5deg from the pull direction; drafting to 2deg moves it outward (adds material). To lean 7deg in total, use 7deg.` Mirrored, a negative draft moves a face that already leaned further out inward (`... moves it inward (removes material)`; fix round 2). It builds; allow it when the reduction is meant (§3.4) *(M2b Task 6, fix round 1, controller decision)*
 
 *Advisory* (never stops the build, and cannot itself be allowed):
@@ -1280,6 +1287,7 @@ Milestone 1 is built as five sub-milestones, each with its own plan. Each one pr
 | **G2a Gears II: helices** | `docs/superpowers/specs/2026-10-09-aicad-g2a-helices-design.md`: `Extrude(twist=, herringbone=)` and `HelicalSweep` in the core; `aicad.thread`, `Thread`, modelled `hole.tapped`, `threads_mate`; helical and herringbone gears, `WormPair`/`Worm`/`WormWheel`, `Rack`, `Train`, `turns` over a pair's or a train's motion | an agent designs a printed worm drive and rack slide with threads and proves it meshes over its full travel. **Done** (2026-10-10; "Milestone G2a: done", below) |
 | **D1 Design know-how for printed mechanisms** | `docs/superpowers/specs/2026-10-10-aicad-d1-design-know-how-design.md`: `aicad.parts` (bought-in parts as sourced data and placeable Parts), `hole.nut_trap` and `screw_fits` into a nut, bearing bores with `shoulder=`, `reach()`, `mech.Slide` and `LeadScrewPair`, `Rack.for_stroke`, the `load-path` info, `aicad help addressing`/`api`/`materials`, `Holes.through(<datum>)`, the `building-mechanisms` skill | an agent designs a printed lead-screw stage from catalog parts and proves its stroke and tool access. **Done** (2026-10-10; "Milestone D1: done", below) |
 | **G2b Belts and the plotter drive** | `docs/superpowers/specs/2026-10-10-aicad-g2b-belts-plotter-design.md`: physical units, `aicad.parts` drive parts, `mech.Belt` and `belt_ok`, `hole.belt_clamp`, `mass()` in checks, `drives`/`sag`/`lifts`, `mech.Swing` and `Follower`, two-axis `turns`, `.at(axis=)`, `aicad help belts` | an agent designs a printed pen plotter with no drive part from memory, its belts solved and checked, its motors sized, its travel proved. **Done** (2026-10-11; "Milestone G2b: done", below) |
+| **E1 Frame strength for printed machines** | `docs/superpowers/specs/2026-10-11-aicad-e1-frame-strength-design.md`: printed material allowables, generated loads and supports, a frame model with bounds and validity behind `holds()`, joint capacity in `screw_fits(load=)`, `belt_ok`'s frame rule, `fdm.split`, `reach(without=, any_of)`, `aicad help structure`/`fdm` | an agent checks a printed machine frame against its real loads and designs one that holds. **Done** (2026-10-11; "Milestone E1: done", below) |
 
 **M2a success criteria:**
 - The enclosure builds as an `Assembly` with the board jointed by its hole pattern (§3.8): no centre post; `fits(pcb, inside=case, margin=2mm)` passes with all four standoff tops as supports; removing `turn=` gives `ambiguous-joint` listing `turn=0deg` and `turn=180deg`; changing the case's `hole_dx` alone gives `port-mismatch` naming both spacings.
@@ -1616,6 +1624,23 @@ A fresh agent given the first plotter probe's brief built a moving-bed plotter w
 - wiring and drag chains;
 - HTD/GT3 belts and ball screws for the router;
 - G2c bevel gears.
+
+**Milestone E1: done** (2026-10-11, branch `e1`; spec `docs/superpowers/specs/2026-10-11-aicad-e1-frame-strength-design.md`, its "Outcome"). aicad now checks whether a printed frame is strong and stiff enough, without FEA:
+- **Materials.** Printed materials carry sourced strength by layer orientation, giving allowables for sustained and short loads. They take account of walls, infill, temperature (`printed-near-heat`) and creep.
+- **Loads** are generated from the model: belt tension, drive forces and weight. `Support` and `Load` cover the rest.
+- **`holds()`** slices the real solids into members, joins them by their screws, contacts and press fits, and solves the frame with joints rigid and pinned. It checks stress against each part's print direction, and says where the beam model stops ("needs FEA", "folds"), naming every source.
+- **Joints and belts.** `screw_fits(load=)` rates pull-out, bearing, slip, prying and torque. `belt_ok`'s frame rule asks whether the tensioner can reach its tension.
+- **Printing and access.** `fdm.split` cuts an oversized part into bed-sized pieces with checked seams. `reach` gains `without=` and `any_of`.
+
+On the G2b probe's plotter, `holds` reproduces the research's hand calculation (seam 12.1 N·m, 780N a screw, tabs 28.8 MPa) and says the base folds. A fresh agent given the plotter brief designed a frame that holds its belt tension, closing 0.11–0.15mm at x0.50 of its allowable (`docs/superpowers/practice/plotter-probe-after2/project/REPORT.md`).
+
+**Milestone E1 carry-overs:** see the spec's "Outcome". In short:
+- checks on nested assemblies' parts;
+- a sliding-bearing joint in `holds`;
+- default supports' screws;
+- a desk plane in `reach`;
+- tee-nuts and plywood pull-out;
+- modal and racking checks.
 
 **Removed in M3** (the first milestone after 1e; §3.7): `mate()`; a `Part` with child parts becomes the error `part-has-children`; the design guides (`aicad guide`, `aicad://guides`, the `aicad.guides` entry-point group) *(M2d Task 4)*; the tree port key `face` and `"guides"` (with the next schema version).
 

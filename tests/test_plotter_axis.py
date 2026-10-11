@@ -19,7 +19,8 @@ def test_it_builds_clean(result):
         d.message for d in result.diagnostics]
 
 
-@pytest.mark.parametrize("prefix", ["belt_ok(", "drives(", "sag(", "lifts(", "turns(", "screw_fits(", "reach("])
+@pytest.mark.parametrize("prefix", ["belt_ok(", "drives(", "sag(", "lifts(", "turns(", "screw_fits(", "reach(",
+                                    "holds("])
 def test_it_passes_each_kind_of_check(result, prefix):
     checks = [c for c in result.checks if c.name.startswith(prefix)]
     assert checks and all(c.status == "pass" for c in checks), [c.message for c in checks]

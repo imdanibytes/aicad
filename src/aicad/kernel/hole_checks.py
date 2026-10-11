@@ -9,6 +9,7 @@ reported: a hole whose rays find no material where its wall or seat floor should
 off the part) reads 0mm and fails on its own, whatever its siblings measured."""
 import math
 from dataclasses import dataclass
+from typing import NamedTuple
 
 from OCP.BRepClass3d import BRepClass3d_SolidClassifier
 from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
@@ -123,6 +124,8 @@ class Outcome:
     location: tuple | None
     code: str | None = None
     turn: float | None = None
+    warns: str | None = None  # E1: a passing screw_fits(load=)'s warning (capacity-unknown)
+    inputs: tuple = ()  # E1: its ratings' lines
 
 
 @dataclass(frozen=True)
@@ -411,6 +414,15 @@ def _panel_outcome(node, spec, per_hole, axes, holes, several, reach) -> Outcome
 
 
 COAXIAL = 0.2  # mm: the most a screw's two holes may lie off one axis (M6a spec §4)
+# The tolerance policy (E1 Fix C1): a screw's fit at its limit (its least engagement, a pitch past its nut, a blind
+# hole's depth) to within FIT_TOL passes, and its message says it has no margin. FIT_TOL is float noise (a numeric
+# tolerance), not a print allowance: the minimums carry their own.
+FIT_TOL = 1e-6  # mm
+
+
+def _no_margin(margin: float) -> str:
+    """": exactly that, no margin" for a fit at its limit to within `FIT_TOL`, else ""."""
+    return ": exactly that, no margin" if abs(margin) <= FIT_TOL else ""
 PARALLEL = math.cos(math.radians(1.0))
 
 
@@ -517,7 +529,7 @@ def measure_screw_fits(node: Built, decl, profile) -> Outcome:
                              + ADDRESSING,
                        None, None, None)
     if into.spec.purpose == "nut_trap":
-        return _nut_fits(node, decl, t_holes, i_holes, t_built, i_built)
+        return _nut_fits(node, decl, t_holes, i_holes, t_built, i_built, profile)
     bear = bearing_depth(through.spec, decl.screw)
     lo_q, why = min_engagement(into.spec)
     lo, hi, length = lo_q.value, into.depth, decl.length.value
@@ -526,12 +538,12 @@ def measure_screw_fits(node: Built, decl, profile) -> Outcome:
     hole_text = f"the {hi:g}mm {kind} hole" if hi is not None else f"the {kind} hole"
     worst, widest, grips = None, 0.0, []
     for t_hole, i_hole in _paired(t_holes, i_holes):
-        (tp, td, ta), (ip, idir, ia) = t_hole, i_hole
+        (_, _, ta), (ip, _, ia) = t_hole, i_hole
         aligned = _aligned(node, decl, t_built, t_hole, i_hole, either_way=False)
         if isinstance(aligned, Outcome):
             return aligned
         _, along, off = aligned
-        if along < -1e-6:
+        if along < -FIT_TOL:
             return Outcome(FAIL, f"the into hole {ia.name(into)} starts {-along:.2f}mm before the through hole "
                                  f"{ta.name(through)}, along the screw: a screw passes through= first, then into= "
                                  f"(place {i_built.part.path} beyond {t_built.part.path})", None, None, ip)
@@ -543,13 +555,15 @@ def measure_screw_fits(node: Built, decl, profile) -> Outcome:
             worst = (margin, engaged, ip, f"{ta.name(through)} into {ia.name(into)}")
     margin, engaged, where, pair = worst
     measured = round(engaged, 6) * mm
-    if margin >= -1e-6:
-        return Outcome(PASS, f"{size}x{length:g} engages {engaged:.1f}mm in {hole_text} (needs {lo:g}mm), coaxial "
-                             f"within {widest:.2f}mm", measured, expected, where)
+    if margin >= -FIT_TOL:
+        return _rated(decl, profile, Outcome(PASS, f"{size}x{length:g} engages {engaged:.1f}mm in {hole_text} (needs "
+                                                  f"{lo:g}mm{_no_margin(margin)}), coaxial within {widest:.2f}mm",
+                                             measured, expected, where), t_built, i_built, len(grips),
+                      min(g for g, _ in grips), engaged)
     fits = _fitting(decl.screw, size, min(grips), max(grips), lo, hi, hole_text, kind)
-    uneven = max(grips)[0] - min(grips)[0] > 1e-6
+    uneven = max(grips)[0] - min(grips)[0] > FIT_TOL
     worst_pair = f" (worst: {pair})" if uneven else ""
-    if engaged < lo - 1e-6:
+    if engaged < lo - FIT_TOL:
         message = f"{size}x{length:g} engages only {engaged:.1f}mm < {lo:g}mm ({why}){fits}{worst_pair}"
     else:
         message = (f"{size}x{length:g} engages {engaged:.1f}mm, deeper than {hole_text}: it bottoms out{fits}"
@@ -557,18 +571,101 @@ def measure_screw_fits(node: Built, decl, profile) -> Outcome:
     return Outcome(FAIL, message, measured, expected, where)
 
 
-def _nut_fits(node: Built, decl, t_holes: list, i_holes: list, t_built: Built, i_built: Built) -> Outcome:
+GOVERNS_FIX = {  # what a screw_fits(load=) failure suggests, by what governs it
+    "pull-out": "more screws, a larger size, or a nut trap (1.63kN in PETG, loaded into solid plastic)",
+    "head bearing": "a washer or a larger head (its area under the head), or more screws",
+    "shank bearing": "thicker plies, more screws, or a tighter clamp (a larger size's preload)",
+    "pull and shear": "more screws or a larger size: each carries pull and shear together",
+}
+
+
+def _fix(governs: str, kind: str, slot: bool) -> str:
+    """What a failure suggests: `GOVERNS_FIX`'s, a nut trap's own when the hole is one already."""
+    if governs == "pull-out" and kind == "nut_trap":
+        return ("more screws or a larger size, or the trap's pocket loaded into solid plastic (1.63kN in PETG), not a "
+                "side slot's 0.84kN" if slot else "more screws or a larger size")
+    return GOVERNS_FIX.get(governs, "more screws or a larger size")
+
+
+def _rated(decl, profile, o: Outcome, t_built: Built, i_built: Built, n: int, t_through: float,
+           t_into: float, wall: float | None = None) -> Outcome:
+    """E1 (spec §4): a passing fit under `decl.load` (along the screws) and `decl.shear` (across them), each shared
+    evenly by its `n` screws, rated per screw (`aicad.structure.joints.rate`, its boss's share of pull-out from the
+    profile's walls and infill): a failure on a rating over 1 naming what governs and its fix; `capacity-unknown`
+    when a capacity has no data; the ratings' lines in the record. `t_through` and `t_into` the plies the shank bears
+    on (the grip; the engagement or the nut's height); `wall` a nut trap's wall over its nut. A warning the fit
+    already carries (`screw-protrudes`) is kept, a rating's unknown capacity then said beside it."""
+    from aicad.checks import Input
+    from aicad.core.units import Quantity, force_text
+    from aicad.process import mechanical_of
+    from aicad.structure import joints as jt
+
+    if decl.load is None and decl.shear is None:
+        return o
+    pull = decl.load.value / n if decl.load is not None else 0.0
+    across = decl.shear.value / n if decl.shear is not None else 0.0
+    _, through = mechanical_of(t_built.part, profile)
+    _, into = mechanical_of(i_built.part, profile)
+    spec = decl.into.spec
+    slot = spec.purpose == "nut_trap" and getattr(spec, "slot", None) is not None
+    boss = jt.boss_share(profile.walls * profile.nozzle.value, profile.infill, decl.screw.d.value)
+    rating = jt.rate(jt.Share(pull, across), kind=spec.purpose, screw=decl.screw, into=into, through=through,
+                     case_kind=decl.kind, profile=profile, t_through=max(t_through, 0.0), t_into=max(t_into, 0.0),
+                     slot=slot, boss=boss, wall=wall)
+    inputs = tuple(Input(f"each screw ({decl.kind})", line, "derived", "aicad.structure.joints: each line names its "
+                         "sources") for line in rating.lines)
+    each = (f"each of {n} screws carries {force_text(Quantity(pull, 'force'))} along it and "
+            f"{force_text(Quantity(across, 'force'))} across ({decl.kind})")
+    if rating.use > 1:
+        return Outcome(FAIL, f"{o.message}, but {each}: its {rating.governs} is x{rating.use:.3g} of its capacity: "
+                             f"{_fix(rating.governs, spec.purpose, slot)}", o.measured, o.expected, o.location,
+                       inputs=inputs)
+    if rating.unknown:
+        return Outcome(PASS, f"{o.message}; {each}: {rating.unknown}", o.measured, o.expected, o.location,
+                       warns=o.warns or "capacity-unknown", inputs=inputs)
+    governs = f", {rating.governs} governs" if rating.governs else ""
+    return Outcome(PASS, f"{o.message}; {each}: x{rating.use:.3g} of its capacity{governs}", o.measured, o.expected,
+                   o.location, warns=o.warns, inputs=inputs)
+
+
+def _trap_radius(spec) -> float:
+    """A radius round a nut trap's axis in the plastic beside its bore and inside its pocket's flats (mm): halfway
+    between them."""
+    bore = max(sg.d.value for sg in spec.segments if sg.shape == "circle") / 2
+    flats = next(sg.d.value for sg in spec.segments if sg.shape == "hex") / 2
+    return (bore + flats) / 2
+
+
+def _trap_reads(rays: Rays, ia: HoleAxis, spec, cos: float, inset: float, depth: float) -> tuple:
+    """A through nut trap's `(wall, beyond)` (mm, None where no material is read), from the plastic past its pocket's
+    end along the hole (rays round the bore in the pocket's footprint): drilled the screw's way, `wall` (between the
+    nut and the part's face toward the head) is its inset and `beyond` that plastic, on to the part's far face;
+    drilled from the far side, `wall` is that plastic, back to the face toward the head, and `beyond` None (its mouth
+    is the far face)."""
+    r = _trap_radius(spec)
+    runs = [rays.run(ia.at(inset + depth + STEP, r, 2 * math.pi * k / ACROSS), ia.direction) for k in range(ACROSS)]
+    runs = [x + STEP for x in runs if x is not None]
+    if not runs:
+        return (inset, None) if cos > 0 else (None, None)
+    return (inset, max(runs)) if cos > 0 else (min(runs), None)  # the far face's farthest; the wall's thinnest
+
+
+def _nut_fits(node: Built, decl, t_holes: list, i_holes: list, t_built: Built, i_built: Built,
+              profile) -> Outcome:
     """`screw_fits` into a nut trap (D1 Decision 16): each pair aligned as every screw_fits is (`_aligned`, either
     way round); the nut pulled toward the head, at the pocket's near end (a trap drilled the screw's way) or its floor
     (one drilled from the far side, whose bore must reach the screw's side); the grip from the head's bearing face to
-    the nut's far face (`_grip`); the tip one pitch past it and, into a blind trap, not past the bore's end. The worst
-    pair is reported, named when the pairs' grips differ."""
+    the nut's far face (`_grip`); the tip one pitch past it and, into a blind trap, not past the bore's end. A through
+    trap whose screw's tip stands out of the part's far face passes, warning `screw-protrudes` (E1 Fix C1), naming
+    the length that ends inside (`_ends_inside`), unless the tip runs into a part (`_tip_hits`): that fails. The
+    worst pair is reported, named when the pairs' grips differ; the wall over its nut goes to the rating
+    (`load=`)."""
     through, into, screw = decl.through, decl.into, decl.screw
     inset, depth, nut_h, pitch = nut_geometry(into.spec)
     bear, length, size = bearing_depth(through.spec, screw), decl.length.value, size_name(screw)
-    worst, pairs, rays = None, [], None
+    worst, pairs, rays, walls, outs = None, [], None, [], []
     for t_hole, i_hole in _paired(t_holes, i_holes):
-        (tp, td, ta), (ip, idir, ia) = t_hole, i_hole
+        (tp, td, ta), (ip, _, ia) = t_hole, i_hole
         aligned = _aligned(node, decl, t_built, t_hole, i_hole, either_way=True)
         if isinstance(aligned, Outcome):
             return aligned
@@ -582,7 +679,7 @@ def _nut_fits(node: Built, decl, t_holes: list, i_holes: list, t_built: Built, i
                                      f"through {ta.name(through)} cannot reach its nut; leave depth= out so the bore "
                                      "runs through", None, None, ip)
         n0 = along + inset if cos > 0 else along - inset - depth
-        if n0 < -1e-6:
+        if n0 < -FIT_TOL:
             return Outcome(FAIL, f"the nut's pocket in {ia.name(into)} starts {-n0:.2f}mm before the through hole "
                                  f"{ta.name(through)}: a screw passes through= first, then the nut", None, None, ip)
         grip = _grip(n0 + nut_h, bear)  # to the nut's far face, as a screw's length counts
@@ -592,24 +689,130 @@ def _nut_fits(node: Built, decl, t_holes: list, i_holes: list, t_built: Built, i
         margin = min(past - pitch, (room - past) if room is not None else math.inf)
         if worst is None or margin < worst[0]:
             worst = (margin, past, grip, room, ip, f"{ta.name(through)} into {ia.name(into)}")
+        if into.depth is None:  # a through trap: the wall over its nut, and where its far face is along the screw
+            rays = rays or Rays(i_built.local_body.shape)
+            wall, beyond = _trap_reads(rays, ia, into.spec, cos, inset, depth)
+            walls.append(wall)
+            far = along if cos < 0 else (along + inset + depth + beyond if beyond is not None else None)
+            if far is not None:  # the tip stands `length + bear - far` out; the room past the nut's far face
+                outs.append(_Out(length + bear - far, far - (n0 + nut_h), grip, f"{ta.name(through)} into "
+                                 f"{ia.name(into)}", cos, tuple(p + far * d for p, d in zip(tp, td)), td))
+        elif cos > 0:
+            walls.append(inset)
     margin, past, grip, room, where, pair = worst
     expected = Bound(">=", pitch * mm)
-    uneven = max(g for g, _ in pairs) - min(g for g, _ in pairs) > 1e-6
+    uneven = max(g for g, _ in pairs) - min(g for g, _ in pairs) > FIT_TOL
     worst_pair = f" (worst: {pair})" if uneven else ""
-    if margin >= -1e-6:
-        return Outcome(PASS, f"{size}x{length:g} reaches {past:.1f}mm past the nut in {into.path} (needs one pitch, "
-                             f"{pitch:g}mm){worst_pair}", round(past, 6) * mm, expected, where)
+    if margin >= -FIT_TOL:
+        message = (f"{size}x{length:g} reaches {past:.1f}mm past the nut in {into.path} (needs one pitch, "
+                   f"{pitch:g}mm{_no_margin(past - pitch)}){worst_pair}")
+        warns = None
+        out = max(outs, default=None, key=lambda o: o.stands)
+        if out is not None and out.stands > FIT_TOL:
+            several = out.stands - min(o.stands for o in outs) > FIT_TOL
+            fix = _ends_inside(screw, size, into.spec, outs, pitch, depth, [w for w in walls if w is not None])
+            stands = f", but its tip stands {out.stands:.1f}mm out of {i_built.part.path}'s far face"
+            hit = _tip_hits(node, outs, screw)
+            if hit is not None:
+                runs, part, at = hit
+                return Outcome(FAIL, f"{message}{stands}, {runs:.1f}mm into {part}{f' ({at})' if several else ''}: "
+                                     f"{fix}", round(past, 6) * mm, expected, where)
+            message += (f"{stands}{f' ({out.at})' if several else ''}: {fix}; or allow('screw-protrudes', "
+                        f"reason=...) where nothing meets that face")
+            warns = "screw-protrudes"
+        known = [w for w in walls if w is not None]
+        return _rated(decl, profile, Outcome(PASS, message, round(past, 6) * mm, expected, where, warns=warns),
+                      t_built, i_built, len(pairs), min(g for g, _ in pairs) - nut_h, nut_h,
+                      min(known) if known else None)
     # the shortest stock length one pitch past every pair's nut, within every blind pair's room
     deepest = max(g for g, _ in pairs)
     limits = [g + r for g, r in pairs if r is not None]
     best = fitting_length(screw, deepest, pitch, min(limits) - deepest if limits else None)
     fix = f"; {size}x{best:g} reaches {best - grip:.1f}mm past it" if best is not None else ""
-    if past < pitch - 1e-6:
+    if past < pitch - FIT_TOL:
         return Outcome(FAIL, f"{size}x{length:g} reaches only {past:.1f}mm past the nut in {into.path} (its far face "
                              f"{grip:.1f}mm from the head; needs one pitch, {pitch:g}mm){fix}{worst_pair}",
                        round(past, 6) * mm, expected, where)
     return Outcome(FAIL, f"{size}x{length:g} runs {past - room:.1f}mm into the blind trap's floor in {into.path}"
                          f"{fix}{worst_pair}", round(past, 6) * mm, expected, where)
+
+
+class _Out(NamedTuple):
+    """A through nut trap's pair whose tip may stand out of its part (mm, as placed): how far it `stands` out of the
+    far face, the `room` from the nut's far face to it, the pair's `grip`, its name (`at`), the `cos` between the
+    holes (below 0: the trap drilled from the far side, opening on that face), and where the screw crosses that face
+    (`start`) and runs on (`direction`)."""
+
+    stands: float
+    room: float
+    grip: float
+    at: str
+    cos: float
+    start: tuple
+    direction: tuple
+
+
+def _ends_inside(screw, size: str, spec, outs: list, pitch: float, depth: float, walls: list) -> str:
+    """What a tip standing out of a through trap's part suggests: the shortest stock length one pitch past every
+    pair's nut that ends inside; else, for a trap drilled from the far side (unslotted), whose nut sits on its
+    pocket's floor, a deeper pocket (`depth=`), which brings the nut toward the head and leaves the tip where it was,
+    taking the longest stock length that ends inside, with a wall left over the nut; else bury the nut or thicken."""
+    deepest = max(o.grip for o in outs)
+    best = fitting_length(screw, deepest, pitch, min(o.room + o.grip - deepest for o in outs))
+    if best is not None:
+        return f"{size}x{best:g} reaches {best - deepest:.1f}mm past the nut and ends inside"
+    if all(o.cos < 0 for o in outs) and getattr(spec, "slot", None) is None and size.startswith("M"):
+        flush = min(o.grip + o.room for o in outs)  # the length whose tip ends at the face
+        fits = [float(n) for n in STOCK_MM if n <= flush + FIT_TOL]
+        if fits:
+            length = fits[-1]
+            new = math.ceil((depth + deepest - length + pitch) * 10 - 1e-6) / 10  # one pitch past, to 0.1mm
+            extra, wall = new - depth, min(walls, default=None)
+            if wall is None or extra < wall - FIT_TOL:
+                left = f" and leaving a {wall - extra:.1f}mm wall over the nut" if wall is not None else ""
+                return (f"a deeper pocket, hole.nut_trap({size}, depth={new:g}mm), takes an {size}x{length:g} "
+                        f"{length - deepest + extra:.1f}mm past the nut, ending {flush - length:.1f}mm inside{left}")
+    return ("no stock length reaches a pitch past the nut and ends inside: bury the nut deeper (a slotted trap's "
+            "inset=) or thicken the part")
+
+
+def _tip_hits(node: Built, outs: list, screw) -> tuple | None:
+    """Whether a tip standing out of a through trap's part runs into a part of `node` (any of its placed bodies):
+    `(how far, the part's path, the pair)` for the deepest, read along rays from where the screw crosses the far
+    face (its axis and `ACROSS` round it, inside the thread) to the tip; else None."""
+    from aicad.kernel.measure import _placed_bodies
+
+    standing = [o for o in outs if o.stands > FIT_TOL]
+    r = 0.45 * screw.d.value
+    worst = None
+    for built, body in _placed_bodies(node):
+        rays = Rays(body.shape)
+        for o in standing:
+            u, v = _across(o.direction)
+            for k in range(ACROSS + 1):
+                a = 2 * math.pi * k / ACROSS
+                off = (0.0, 0.0, 0.0) if k == ACROSS else tuple(r * (math.cos(a) * x + math.sin(a) * y)
+                                                                 for x, y in zip(u, v))
+                start = tuple(s + STEP * d + w for s, d, w in zip(o.start, o.direction, off))
+                if rays.inside(start):
+                    t = 0.0
+                else:
+                    t = next(iter(rays.params(start, o.direction)), None)
+                    if t is None:
+                        continue
+                runs = o.stands - STEP - t
+                if runs > FIT_TOL and (worst is None or runs > worst[0]):
+                    worst = (runs, built.part.path, o.at)
+    return worst
+
+
+def _across(d: tuple) -> tuple[tuple, tuple]:
+    """Two unit vectors square to the unit `d` and to each other."""
+    ref = (1.0, 0.0, 0.0) if abs(d[0]) < 0.9 else (0.0, 1.0, 0.0)
+    u = (d[1] * ref[2] - d[2] * ref[1], d[2] * ref[0] - d[0] * ref[2], d[0] * ref[1] - d[1] * ref[0])
+    n = math.sqrt(sum(x * x for x in u))
+    u = tuple(x / n for x in u)
+    return u, (d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0])
 
 
 def _fitting(screw, size: str, shallowest: tuple, deepest: tuple, lo: float, hi: float | None, hole_text: str,

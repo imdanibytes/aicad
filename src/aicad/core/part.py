@@ -331,6 +331,9 @@ class Part(Node):
     # L1: the build direction in the part's own axes, as [fdm] print_direction; None defers to the nearest
     # ancestor, then the profile
     print_direction: tuple | None = None
+    # E1: the part's temperature in use, °C (a number), as `aicad.process.service_temp_of` reads it; None defers to the
+    # nearest ancestor, then 25°C
+    service_temp: float | None = None
 
     # Each spec is ("quantity", dim, default) for a Length/Angle param, or
     # ("hardware", type, default) for a param like `bolt: Bolt = M3`.
@@ -751,7 +754,9 @@ class Part(Node):
         others. A part pattern's prototype is consumed by the pattern (its
         instances are copies), so only the pattern needs assigning."""
         prototypes = {id(n.prototype) for n in made if isinstance(n, PartPattern)}
-        lost = [n for n in made if n._owner is None and id(n) not in prototypes]
+        # E1: a part a kit consumed (fdm.split's template: its pieces are assigned instead)
+        lost = [n for n in made if n._owner is None and id(n) not in prototypes
+                and n.__dict__.get("_consumed_by") is None]
         if not lost:
             return
         first = lost[0]

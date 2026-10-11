@@ -73,8 +73,9 @@ _AREAS = {
     "aicad.thread.mate": "checks (aicad.checks, aicad.access)", "aicad.catalog": "hardware (aicad.catalog)",
     "aicad.core.units": "units", "aicad._build": "building", "aicad.project": "building",
     "aicad.kernel.evaluate": "building", "aicad.diagnostics": "building",
+    "aicad.structure": "structure (aicad.structure: loads, supports, holds)",
 }
-_SUBPACKAGES = ("aicad.parts", "aicad.hole", "aicad.thread", "aicad.kits.mech", "aicad.cards")
+_SUBPACKAGES = ("aicad.parts", "aicad.hole", "aicad.thread", "aicad.kits.mech", "aicad.kits.fdm", "aicad.cards")
 
 
 def api_text() -> str:
@@ -129,4 +130,36 @@ def materials_text() -> str:
     lines += [f"  {name}  {density:g}g/cm³{_EFFECTIVE.get(name, '')}" for name, density in MATERIALS.items()]
     lines += ["", "  your own, in project.toml: [materials.<name>] density = \"1.2g/cm3\" (it overrides a built-in of "
               "that name); [material] density = ... for parts that name none"]
+    lines += ["", *strength_lines()]
     return "\n".join(lines)
+
+
+def strength_lines() -> list[str]:
+    """E1: the printed materials' stiffness and strength, as `holds` reads them, each value with its source and
+    specimen recipe; the metals' typical E and yield; how an allowable is composed."""
+    from aicad.structure import data as d
+
+    out = ["Strength (aicad help structure; holds reads these): printed specimens, 100% infill, as the makers test them",
+           "  material  E  across-layer E  in-plane strength  across the layers  compressive  HDT (ABS, ASA: a hook "
+           "test's softening, assumed)  week's clamp left"]
+    for p in d.PRINTED.values():
+        comp = f"{p.s_c.value:g}MPa" if p.s_c is not None else f"none sourced ({p.s_xy.value:g}MPa stands in)"
+        creep = f"{p.creep.value:g}" if p.creep is not None else f"none sourced ({d.CREEP_ASSUMED.value:g} assumed)"
+        out.append(f"  {p.name}  {p.e.value:g}MPa  x{p.e_ratio.value:g}  {p.s_xy.value:g}MPa  {p.s_z.value:.3g}MPa "
+                   f"(x{min(p.k_across.value, p.z_ratio.value):g})  {comp}  {p.hdt.value:g}°C  {creep}")
+    out.append("  sources:")
+    seen = []
+    for p in d.PRINTED.values():
+        for src in (p.e.source, p.e_ratio.source, p.s_xy.source, p.z_ratio.source, p.k_across.source,
+                    *((p.s_c.source,) if p.s_c is not None else ()), p.hdt.source):
+            if src not in seen:
+                seen.append(src)
+    out += [f"    {src} ({src.kind}{': ' + src.note if src.note else ''})" for src in seen]
+    out.append("  metals on a path (assumed: textbook values from Engineering ToolBox, not in the research; a "
+               "datasheet replaces them): " + ", ".join(
+        f"{m.name} E {m.e.value / 1000:g}GPa, yield {m.yield_.value:g}MPa" for m in d.METAL.values()))
+    out += ["  allowable = in-plane strength x k_orient (1 along the layers; 0.5 across, 0.3 ABS/ASA unenclosed; the "
+            "datasheet's Z share when lower) x k_infill x k_temp / SF (2.5 short, 4 sustained: design choices; "
+            "[fdm] safety overrides)",
+            "  PETG, sustained: 11.8MPa along the layers, 5.88MPa across (aicad help structure)"]
+    return out

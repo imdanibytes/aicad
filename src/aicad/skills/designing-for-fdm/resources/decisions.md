@@ -169,6 +169,25 @@ screw, an insert or a bearing are `fitting-parts`.
 - **PETG**: tougher, for snaps, clips, hooks, warm or outdoor use.
 - **Nylon (PA)**: for snaps used many times.
 
+## Strength across the layers
+A printed part holds about half its in-plane strength across its layers (bond tests 0.3 to 0.55; ABS and ASA without
+an enclosure 0.3). Orient a part so its bending runs in the layers: a tower that bends under a belt prints on its
+side, a tab that a screw pulls lies in the bed's plane. holds() reads each member and tab along or across its part's
+print direction; a part touching a motor runs near 50C, where PETG keeps about half and PLA nothing (ABS or ASA
+there). `aicad help structure` has the allowables and their sources.
+
+## Larger than the bed: fdm.split
+A plate longer than the bed is cut into pieces joined by half-laps, each piece its own printed part:
+
+    self.base = fdm.split(BasePlate(), at=[xyz(x=0 * mm)], seam="lap", screws=M3_FLAT, pitch=30 * mm)
+
+The overlap is three times the plate's thickness; the screws run through the upper ply into nut traps in the lower;
+odd pieces print upside down so every tongue lies on the bed. Too large both ways, cut both axes in one call
+(`at=[xyz(x=0 * mm), xyz(y=0 * mm)]`); a piece is not split again. A plate too thin for a screw to stay inside it
+(under 8.5mm for M3), or cuts too close together or to an end, are refused, naming what fits. A seam is a weak joint:
+its lever is about half the plate's thickness, so put it where the moment is small (away from a belt loop's towers),
+or bridge it with a rib; holds() names "the couple across this seam" (aicad help fdm).
+
 ## In aicad
 
 - `process = "fdm"` in `[project]` (or on a part's class) turns on the fdm

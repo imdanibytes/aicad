@@ -35,6 +35,9 @@ guide" is the M2c fdm-enclosures guide, whose rules these replace.
 | helical gear's helix angle | up to 30deg, 45deg as a herringbone, typical | aicad's rule (the G2a research: JLC3DP's 25deg and 20 to 30deg are blog claims) |
 | worm lead angle | 3deg or more printed axis-vertical, typical | aicad's rule (G2a) |
 | worm module | 1mm or more | https://wormgear.studio/ |
+| PETG's allowable, sustained | 11.8MPa along the layers, 5.88MPa across (47MPa x 0.5 / 4); at 50C beside a motor x0.52 | Prusament PETG's datasheet, https://www.3dprintergear.com.au/assets/files/technical-data-sheet%20(1).pdf; the composed allowable and its safety factors are typical (a design choice; aicad help structure) |
+| PLA beside a motor | about nothing at 50C (its HDT is 55C): ABS or ASA there | Prusament PLA's HDT, 55C (typical: its 0.45MPa HDT, aicad help materials) |
+| a split's half-lap | an overlap 3 x the plate's thickness, screws about 30mm apart | typical: the E1 research's rule (aicad help fdm) |
 
 Sources:
 - https://www.printables.com/model/567068-wall-hook-strong-print-orientation

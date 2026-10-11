@@ -1,0 +1,305 @@
+"""The loads `holds` checks (E1 spec §2, Task 5), generated from the model: a belt's span tension at its wraps and
+clamps, each part's weight at its centre of mass (gravity the built root's -z), a `drives` check's peak force at the
+moved mass's centre, and the agent's own `Load`s; each carried to the path through what joins the parts
+(`kernel.connections`), and the supports that hold the path. Working units N, mm, N·mm."""
+from collections import deque
+from dataclasses import dataclass
+
+import numpy as np
+
+from aicad.core.units import Quantity, record_text
+from aicad.kernel.evaluate import Built, placed_direction, port_frame
+
+G_MM = 9806.65  # mm/s², standard gravity (G2b's `drive_data.G`)
+
+
+@dataclass(eq=False)
+class Force:
+    """A load on the child `part`: `force` (N) and `moment` (N·mm) at the world `point` (mm), its `kind` ("sustained"
+    or "short"), the `case` it belongs to, and `what` it is in words."""
+
+    part: str
+    point: np.ndarray
+    force: np.ndarray
+    moment: np.ndarray
+    kind: str
+    case: str
+    what: str
+
+
+@dataclass(eq=False)
+class Carried:
+    """A load where it reaches the path: on `holder` (a path part) at `point`, `force` and `moment`, carried
+    through `via` (the children between, in order); `of` the load it came from."""
+
+    holder: str
+    point: np.ndarray
+    force: np.ndarray
+    moment: np.ndarray
+    via: tuple
+    of: Force
+
+
+def _n(newtons: float) -> str:
+    return record_text(Quantity(newtons, "force"))
+
+
+def child_of(node: Built, part) -> str | None:
+    """The name of `node`'s direct child that is `part` or holds it."""
+    while part is not None and part.__dict__.get("_owner") is not node.part:
+        part = part.__dict__.get("_owner")
+    return part.name if part is not None and part.name in node.children else None
+
+
+def belt_forces(node: Built, belt, tension: float, case: str) -> list[Force]:
+    """`belt`'s span tension `tension` (N) on each wrap (the two spans' pulls, at the wrap's centre) and each clamp
+    (its span's pull, at its exit point): sustained. The pulls of one belt balance."""
+    from aicad.kernel.belts import solve_belt, wrap_frame
+
+    solved = solve_belt(node, belt)
+    plane, spans = solved.plane, solved.path.spans
+
+    def unit(a, b):
+        d = np.asarray(plane.dir3(np.subtract(b, a) / max(np.linalg.norm(np.subtract(b, a)), 1e-12)))
+        return d / np.linalg.norm(d)
+
+    out = []
+    for k, w in enumerate(belt.wraps):
+        inc, outg = (spans[k], spans[k + 1]) if not belt.closed else (spans[k - 1], spans[k])
+        pull = tension * (unit(inc.end, inc.start) + unit(outg.start, outg.end))
+        origin, _ = wrap_frame(node, w)
+        out.append(Force(child_of(node, w.part), np.asarray(origin, float), pull, np.zeros(3), "sustained", case,
+                         f"{belt.name}'s {_n(tension)} spans on {w.spec.label}"))
+    for i, end in enumerate(solved.ends):
+        span = spans[0] if i == 0 else spans[-1]
+        a, b = (span.start, span.end) if i == 0 else (span.end, span.start)
+        out.append(Force(child_of(node, end.owner), np.asarray(plane.to3(end.point), float), tension * unit(a, b),
+                         np.zeros(3), "sustained", case, f"{belt.name}'s {_n(tension)} span at {end.port}"))
+    return out
+
+
+def weight_forces(node: Built, reader, names, case: str = "weight") -> list[Force]:
+    """Each child's (of `names`) weight at its centre of mass, along the world's -z: sustained."""
+    from aicad.kernel.mass import mass_and_centre
+
+    out = []
+    for name in names:
+        b = node.children[name]
+        grams, centre = mass_and_centre([b], reader.profile)
+        if centre is None or grams <= 0:
+            continue
+        out.append(Force(name, np.asarray(centre, float), np.array((0.0, 0.0, -grams / 1000 * G_MM / 1000)),
+                         np.zeros(3), "sustained", case, f"{name}'s weight, {record_text(Quantity(grams, 'mass'))}"))
+    return out
+
+
+def drive_forces(node: Built, decl, reader, case: str) -> list[Force]:
+    """A `drives` check's peak force, m·a plus its slide's friction (the check's own figures: m its moved mass and,
+    driven by its belt, the band's, all of which moves at its speed), at the moved parts' centre along the slide:
+    short."""
+    from aicad.kernel.mass import mass_and_centre
+    from aicad.kernel.sizing import _friction
+    from aicad.kits.mech.belt import Belt
+
+    slide = decl.slide
+    parts = list(slide.moving)
+    _, centre = mass_and_centre([n for p in parts for n in reader.nodes(p)], reader.profile)
+    if isinstance(decl.link, Belt):
+        parts.append(decl.link)  # as measure_drives counts it
+    grams, _ = mass_and_centre([n for p in parts for n in reader.nodes(p)], reader.profile)
+    m_kg = grams / 1000
+    v = np.asarray(placed_direction(node, slide.vector), float)
+    up = float(v[2])
+    fric = _friction(decl, m_kg, parts, max(0.0, 1 - up * up) ** 0.5)[0]
+    peak = m_kg * decl.accel.value / 1000 + fric
+    return [Force(child_of(node, slide.part), np.asarray(centre, float), peak * v, np.zeros(3), "short", case,
+                  f"{decl.label}'s peak {_n(peak)} (m·a + friction)")]
+
+
+def user_force(node: Built, load, case: str) -> Force:
+    """A `Load` as a `Force`: along its port's `load=` direction (else into its face, -n) or as given (x, y, z)."""
+    from aicad.structure.holds import LoadError
+
+    frame = port_frame(node, load.port)
+    holder = child_of(node, load.port.owner)
+    if holder is None:
+        raise LoadError(f"Load({load.port}): its part is not in this assembly: a load on no port; load a port of a "
+                        f"part this assembly holds", source=load.source)
+    if isinstance(load.force, tuple):
+        f = np.array([q.value for q in load.force], float)
+    else:
+        if load.port.load is not None:  # in its own part's axes: every placement above it applied
+            owner = _node_of(node.children[holder], load.port.owner) or node.children[holder]
+            d = np.asarray(placed_direction(owner, load.port.load), float)
+        else:
+            d = -np.asarray(frame.n, float)
+        f = load.force.value * d / np.linalg.norm(d)
+    moment = np.zeros(3) if load.moment is None else np.array([t.value * 1000 for t in load.moment])  # N·m -> N·mm
+    return Force(holder, np.asarray(frame.origin, float), f, moment, load.kind, case, f"the Load on {load.port}")
+
+
+def _node_of(b: Built, part) -> Built | None:
+    """The placed node of `part` in `b`'s tree."""
+    if b.part is part:
+        return b
+    for c in b.children.values():
+        got = _node_of(c, part)
+        if got is not None:
+            return got
+    return None
+
+
+def _structural(graph, name: str) -> bool:
+    """Whether loads may pass through child `name`: not a belt (its band touches its pulleys and clamps)."""
+    from aicad.kits.mech.belt import Belt
+
+    return not isinstance(graph.kids[name].part, Belt)
+
+
+def entry(link) -> np.ndarray:
+    """Where a link joins two children: its screws' centroid, else its largest contact's centre, else its touch,
+    else its joint's anchor."""
+    if link.screws:
+        return np.mean([s.point for s in link.screws], axis=0)
+    if link.contacts:
+        return np.asarray(max(link.contacts, key=lambda c: c.area).centre, float)
+    if link.touch is not None:
+        return np.asarray(link.touch.point, float)
+    return np.asarray(link.jointed.point, float)
+
+
+def carry(graph, force: Force, path: set) -> list[Carried]:
+    """Where `force` reaches the path: on its own part when that is on it; else on the path parts reached in the
+    fewest steps through the parts off it that hang on it (belts left out; a part off the path that stands on feet is
+    ground: a load reaching it goes to the floor, not the path); one holder, at the load's own point (an arm to it);
+    several, the load (its force and its moment) shared equally, each share at the link that enters its part (a rod
+    across two towers is simply supported by them); none: []."""
+    if force.part in path:
+        return [Carried(force.part, force.point, force.force, force.moment, (), force)]
+    if stands(graph, force.part, path):
+        return []
+    seen, queue, found, depth_found = {force.part: ()}, deque([force.part]), [], None
+    while queue:
+        cur = queue.popleft()
+        chain = seen[cur]
+        if depth_found is not None and len(chain) >= depth_found:
+            break
+        for nb in graph.neighbours(cur):
+            if nb in seen or not _structural(graph, nb):
+                continue
+            if nb in path:
+                found.append((nb, chain + (cur,)))
+                depth_found = len(chain) + 1
+                continue
+            if stands(graph, nb, path):
+                continue
+            seen[nb] = chain + (cur,)
+            queue.append(nb)
+    if not found:
+        return []
+    if len(found) == 1:
+        holder, chain = found[0]
+        return [Carried(holder, force.point, force.force, force.moment, chain, force)]
+    share = 1.0 / len(found)
+    return [Carried(h, entry(graph.link(chain[-1], h)), force.force * share, force.moment * share, chain, force)
+            for h, chain in found]
+
+
+@dataclass(eq=False)
+class Held:
+    """A support: path part `holder` held at `point` by the ground, through a tie in `frame` (rows) holding `dofs` (0-2
+    along, 3-5 about its rows) in the rigid bound and `pinned_dofs` in the pinned one (a row of screws is free to
+    turn about its line, one screw every way); `what` it is (a foot, a part standing on feet, a Support); `by` the
+    part off the path that holds it, and the `screws` (and the `contact` they pass through) of its screw group there,
+    if any; `rated`: its screws are rated from its reaction (an explicit `Support(<part>)`)."""
+
+    holder: str
+    point: np.ndarray
+    dofs: tuple
+    pinned_dofs: tuple
+    what: str
+    foot: bool = False
+    frame: tuple = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+    by: str = ""
+    screws: tuple = ()
+    contact: object = None
+    rated: bool = False
+
+
+def held_at(graph, p: str, nb: str, what: str) -> list[Held]:
+    """The supports where path part `p` joins `nb` (a part off the path that holds it): one per screw group (the
+    screws through one contact patch: fixed in the rigid bound; pinned, free to turn about a row's line, or every way
+    for one screw), else one at the link (held in place, free to turn in the pinned bound)."""
+    from aicad.kernel.frame_model import _group, _joint
+
+    link = graph.link(p, nb)
+    out = []
+    for screws, contact in _group(link.screws, link.contacts):
+        j = _joint(p, nb, screws, contact)
+        out.append(Held(p, j.point, (0, 1, 2, 3, 4, 5), j.held("pinned"), what, frame=j.frame, by=nb,
+                        screws=tuple(screws), contact=contact))
+    if not out:
+        out.append(Held(p, entry(link), (0, 1, 2, 3, 4, 5), (0, 1, 2), what, by=nb))
+    return out
+
+
+def default_supports(graph, path: set) -> list[Held]:
+    """The feet under the path (each `aicad.parts.Foot` touching a path part: held in place at its contact), then
+    the parts off the path that stand on feet (each held where it joins the path: `held_at`)."""
+    from aicad.parts import Foot
+
+    out = []
+    for p in sorted(path):
+        for nb in graph.neighbours(p):
+            if nb in path or not _structural(graph, nb):
+                continue
+            if isinstance(graph.kids[nb].part, Foot):
+                out.append(Held(p, entry(graph.link(p, nb)), (0, 1, 2), (0, 1, 2), f"the foot {nb}", foot=True))
+            elif stands(graph, nb, path):
+                out += held_at(graph, p, nb, f"{nb} (it stands on feet)")
+    return out
+
+
+def stands(graph, start: str, path: set) -> bool:
+    """Whether the child `start`, off the path, stands on feet: a Foot itself, or one reached through parts off the
+    path (memoised on the graph for this path)."""
+    from aicad.parts import Foot
+
+    memo = graph.__dict__.setdefault("_stands", {})
+    key = (start, frozenset(path))
+    if key in memo:
+        return memo[key]
+    seen, queue, found = {start}, deque([start]), False
+    while queue and not found:
+        cur = queue.popleft()
+        if isinstance(graph.kids[cur].part, Foot):
+            found = True
+            break
+        for nb in graph.neighbours(cur):
+            if nb not in seen and nb not in path and _structural(graph, nb):
+                seen.add(nb)
+                queue.append(nb)
+    memo[key] = found
+    return found
+
+
+def neighbour_supports(graph, path: set) -> list[Held]:
+    """Every part off the path that joins it, held where it joins (`held_at`): the fallback when nothing stands on
+    feet."""
+    out = []
+    for p in sorted(path):
+        for nb in graph.neighbours(p):
+            if nb not in path and _structural(graph, nb):
+                out += held_at(graph, p, nb, nb)
+    return out
+
+
+def balanced(forces) -> bool:
+    """Whether loads balance: their resultant force and moment (about the origin) vanish, to 1e-6 of their size."""
+    if not forces:
+        return True
+    F = sum(f.force for f in forces)
+    M = sum(f.moment + np.cross(f.point, f.force) for f in forces)
+    size = sum(np.linalg.norm(f.force) for f in forces) or 1.0
+    reach = max(np.linalg.norm(f.point) for f in forces) or 1.0
+    return np.linalg.norm(F) <= 1e-6 * size and np.linalg.norm(M) <= 1e-6 * size * reach

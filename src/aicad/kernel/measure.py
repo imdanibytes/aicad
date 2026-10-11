@@ -119,8 +119,11 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
     from aicad.checks import _MASS
     from aicad.kernel.mass import MassReader  # here: kernel.mass imports nothing of this module, but keeps it light
 
+    from aicad.kernel.connections import _GRAPHS  # E1: one connection graph per assembly per run
+
     results: list[CheckResult] = []
     token = _UNITS.set({})
+    graphs_token = _GRAPHS.set({})
     mass_token = _MASS.set(MassReader(built, profile))  # G2b: mass() and part.mass inside checks()
     try:
         for node in _walk(built):
@@ -129,6 +132,7 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
     finally:
         _UNITS.reset(token)
         _MASS.reset(mass_token)
+        _GRAPHS.reset(graphs_token)
     return results
 
 
@@ -172,9 +176,12 @@ def _run_part(node: Built, profile: Profile, on_error: OnError) -> list[CheckRes
     from aicad.hole.checks import auto_checks  # M6a: a spec-made Holes brings its own checks
 
     declared += auto_checks(part)
+    from aicad.kits.fdm import seam_checks  # E1: an fdm.split's seams bring their screw_fits
+
+    declared += seam_checks(part)
     narrow = [d for d in declared if isinstance(d, MinWall) and d.on is not None]
     mates = {d: None for d in declared if isinstance(d, ThreadsMate)}  # each measured once, a failing pair's hint
-    results = [_run_declared(node, decl, profile, on_error, narrow, mates) for decl in declared]
+    results = [_run_declared(node, decl, profile, on_error, narrow, mates, declared) for decl in declared]
     if error is not None:
         message, source, code = error
         results.append(CheckResult("checks", part.path, FAIL, message, source=source or part._source, code=code))
@@ -182,10 +189,10 @@ def _run_part(node: Built, profile: Profile, on_error: OnError) -> list[CheckRes
 
 
 def _run_declared(node: Built, decl: Declaration, profile: Profile, on_error: OnError,
-                  narrow: list | None = None, mates: dict | None = None) -> CheckResult:
+                  narrow: list | None = None, mates: dict | None = None, declared: list | None = None) -> CheckResult:
     try:
         with span(f"check.{type(decl).__name__}"):
-            return _run_one(node, decl, profile, narrow or [], mates)
+            return _run_one(node, decl, profile, narrow or [], mates, declared or [])
     except (Exception, SystemExit) as err:
         message, source, code = _handled(on_error, err, node.part.path)
         return CheckResult(decl.label, node.part.path, FAIL, message, source=source or decl.source, code=code)
@@ -224,7 +231,7 @@ def _phase_hint(node: Built, decl: NoInterference, result: CheckResult, mates: d
 
 
 def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | None = None,
-             mates: dict | None = None) -> CheckResult:
+             mates: dict | None = None, declared: list | None = None) -> CheckResult:
     if isinstance(decl, Check):
         return _check(node, decl)
     if isinstance(decl, (NoInterference, Fits, PartDistance, StackCheck)):
@@ -260,7 +267,8 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             from aicad.kernel.hole_checks import measure_screw_fits
 
             o = measure_screw_fits(node, decl, profile)
-            return _result(node, decl, o.status, o.message, o.measured, o.expected, location=o.location)
+            return _result(node, decl, o.status, o.message, o.measured, o.expected, location=o.location,
+                           warns=o.warns, inputs=o.inputs)
         if isinstance(decl, ThreadsMate):
             o = _mate(node, decl, mates)
             return _result(node, decl, o.status, o.message, o.measured, o.expected, code=o.code, location=o.location)
@@ -281,11 +289,19 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             reader = _MASS.get() or MassReader(node, profile)
             fn = {"Drives": measure_drives, "Sag": measure_sag, "Lifts": measure_lifts}[type(decl).__name__]
             return fn(node, decl, reader)
+        if type(decl).__name__ == "Holds":  # E1: a load path as a frame
+            from aicad.checks import _MASS
+            from aicad.kernel.mass import MassReader
+            from aicad.kernel.structure import measure_holds
+
+            return measure_holds(node, decl, profile, declared or [], _MASS.get() or MassReader(node, profile))
         if isinstance(decl, BeltRule):  # G2b
+            from aicad.checks import _MASS
             from aicad.kernel.belt_checks import measure_belt_rule
+            from aicad.kernel.mass import MassReader
 
             _child(node, decl.belt, decl)
-            return measure_belt_rule(node, decl)
+            return measure_belt_rule(node, decl, profile, declared or [], _MASS.get() or MassReader(node, profile))
     except AicadError as err:
         return _result(node, decl, FAIL, f"{decl.label}: {_own_message(err, node.part.path)}", code=err.code)
     except Exception as err:
@@ -1112,12 +1128,14 @@ def _node_axis(node: Built) -> tuple:
 class _Unit:
     """A unit's solids as placed, ready to be measured again and again,
     moved rigidly: each face with its bounding box, and one point on each
-    solid. Measured once per check, never per step."""
+    solid. Measured once per check, never per step. `divide` False keeps its
+    faces whole (E1: a belt's band, re-solved at each step, whose faces are
+    many and local already; dividing them was most of a cold `turns`)."""
 
-    def __init__(self, built: Built):
+    def __init__(self, built: Built, divide: bool = True):
         self.built, self.shape = built, _shape(built)
         self.faces = []
-        for face in faces_of(_divided(self.shape)):
+        for face in faces_of(_divided(self.shape) if divide else self.shape):
             box = Bnd_Box()
             BRepBndLib.Add_s(face, box, False)
             self.faces.append((face, box))
@@ -1624,10 +1642,10 @@ class _Bands:
             sig = self._signature(self.belts[name], moves)
             entry = None if sig is None else self._shapes.get((name, sig[0]))
             if entry is None:
-                self._memo[(name, key)] = (_Unit(band_built(self.belts[name], band_shape(solved))), None)
+                self._memo[(name, key)] = (_Unit(band_built(self.belts[name], band_shape(solved)), divide=False), None)
             else:
                 if entry[2] is None:
-                    entry[2] = _Unit(band_built(self.belts[name], band_shape(entry[1])))
+                    entry[2] = _Unit(band_built(self.belts[name], band_shape(entry[1])), divide=False)
                 shift = tuple(a - b for a, b in zip(sig[1], entry[0]))
                 trsf = None
                 if any(abs(c) > 1e-12 for c in shift):

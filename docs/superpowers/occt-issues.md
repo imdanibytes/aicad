@@ -651,6 +651,20 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Found:** G2b Task 5 (2026-10-10), probing the band on near-degenerate layouts.
 - **Upstream:** not a defect (documented); note only.
 
+## I. 2D offsets
+
+### OCCT-048: `BRepOffsetAPI_MakeOffset` is not done on a planar face whose hole is concentric with its outline
+
+- **Operation / API:** `BRepOffsetAPI_MakeOffset(face, join).Perform(-t)` on a slice's planar face, offsetting it inward by the walls' thickness to find the infill core under them (`kernel/sections.py`, E1 Task 2's walls-and-infill section).
+- **Class:** wrong geometry (silent) before the guard: `IsDone()` is False, and the caller fell back to an equivalent rectangle's core, which means nothing for a hollow section.
+- **Symptom:** a round tube's slice (Ø20 outside, Ø16 bore) is not offset for any t (0.2 to 1.2mm) with either `GeomAbs_Intersection` or `GeomAbs_Arc`; nor, by the Task 2 review, is a hand-built annulus. A 20 x 20 x 1 square tube's slice (an 18mm square hole) is not offset with `GeomAbs_Intersection` at any t (0.2 to 1.2mm), though `GeomAbs_Arc` offsets it. A Ø20 rod with a Ø6 hole 5mm off its centre, and a 20mm square round an 18mm bore, offset with both joins. Each loop alone (the outline as a face, each hole as a face) offsets. Before the guard the round tube's `area_eff` came out 62.7mm² at walls 0.8, φ 0.3 (true 97.3, −36%) and 75.7 at walls 1.2 (true 113.1: the walls fill its 2mm wall), from the equivalent rectangle's core.
+- **Trigger:** `tests/structure/test_slicing.py::test_occt048_offset_refuses_a_face_whose_hole_is_concentric` (the refusals, and the eccentric hole that offsets); the guards: `::test_a_round_tubes_core_is_an_annulus`, `::test_a_holed_face_the_offset_refuses_takes_its_loops_core`.
+- **Cause:** unknown (an outline and a hole the same shape about one centre; the offset algorithm's loop handling not investigated).
+- **aicad's handling:** `kernel/sections.py` `region`: a round's core is computed exactly (`_annulus_core`: between D − 2t and d + 2t, none when D − d ≤ 4t), never offset; any other face whose whole offset is refused, when it has holes, takes `_loops_core`: its outline offset in by t, less each hole offset out by t (`BRepAlgoAPI_Cut`); the equivalent rectangle (`_rect_core`) is left only for a face without holes that OCCT will not offset. The `Section.core` field says which was used ("offset", "loops", "annulus", "rectangle").
+- **Status:** handled.
+- **Found:** E1 Task 2 review (2026-10-11), fixed in E1 Fix A.
+- **Upstream:** candidate for upstream report (a two-circle annulus face is a minimal repro).
+
 ---
 
 ## Quirks that are handled and not defects
@@ -710,3 +724,4 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-045 | A rigid sweep read solids 168mm apart as touching (suspected classifier; not reproduced) | wrong result (silent) | handled (guarded) |
 | OCCT-046 | `UnifySameDomain` changes the union it merges in place (a D on a round end of its diameter) | wrong geometry (detected) | handled |
 | OCCT-047 | `GC_MakeArcOfCircle` raises a bare `Standard_Failure` for an arc under `Precision::Confusion` (a belt's barely-touching wrap) | misleading error | handled |
+| OCCT-048 | `BRepOffsetAPI_MakeOffset` is not done on a face whose hole is concentric with its outline (a round or square tube's slice) | wrong geometry (silent) | handled |

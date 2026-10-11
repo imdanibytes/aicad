@@ -16,7 +16,7 @@
                                               values with sources, roles, rules and conventions (M2e)
     aicad test    [DIR] [--checks] [--no-skills]
                                               every parts/*.py main part, a line each
-    aicad help    features|frames|lints|gears|belts|holes|layout|threads|addressing|api|materials
+    aicad help    features|frames|lints|gears|belts|holes|layout|threads|addressing|api|materials|fdm|structure
                                               every feature and sketch (arguments, roles, aliases, frames),
                                               how u, v and n are chosen, every lint (what it measures, its
                                               fix), the gear kit (G1, G2a), the hole vocabulary (M6a), layout
@@ -24,7 +24,8 @@
                                               modelled threads: specs, Thread, hole.tapped, threads_mate (G2a);
                                               how faces, patterns, points and frames are named, the exported
                                               names by area, the materials and their densities (D1), GT2 belt
-                                              drives: mech.Belt, belt_ok, hole.belt_clamp, drives, sag, lifts (G2b)
+                                              drives: mech.Belt, belt_ok, hole.belt_clamp, drives, sag, lifts (G2b),
+                                              printing (fdm.split) and frame strength (holds) (E1)
     aicad skill   [NAME [FILE] | NAME --example]
                                               the skills' index, a skill's SKILL.md, one of its
                                               resources (resources/decisions.md) or its example
@@ -481,10 +482,13 @@ def cmd_help(args) -> int:
     from aicad.thread import threads_text
 
     from aicad.help_pages import addressing_text, api_text, materials_text
+    from aicad.kits.fdm import fdm_text
+    from aicad.structure import structure_text
 
     texts = {"features": features_text, "frames": frames_text, "lints": lints_text, "gears": gears_text,
              "belts": belts_text, "holes": holes_text, "layout": layout_text, "threads": threads_text,
-             "addressing": addressing_text, "api": api_text, "materials": materials_text}
+             "addressing": addressing_text, "api": api_text, "materials": materials_text,
+             "fdm": fdm_text, "structure": structure_text}
     print(texts[args.topic]())
     return 0
 
@@ -700,10 +704,12 @@ def parser() -> argparse.ArgumentParser:
               "'holes' the hole vocabulary: specs, the process rule, checks and refusals; 'layout' Stack, xyz, what "
               "measures and checks take, and a part's print direction; 'threads' modelled threads: specs, "
               "[fits] thread, Thread, hole.tapped, threads_mate; 'addressing' how faces, patterns, points and frames "
-              "are named and when each is refused; 'api' the exported names by area; 'materials' the materials and "
-              "their densities", [])
+              "are named and when each is refused; 'api' the exported names by area; 'materials' the materials, "
+              "their densities and printed strengths; 'fdm' print direction, splitting a part larger than the bed "
+              "(fdm.split) and its seams, the across-layer rule; 'structure' holds(): loads, supports, the frame "
+              "model, its bounds and validity, allowables, joints and seams", [])
     cmd.add_argument("topic", choices=("features", "frames", "lints", "gears", "belts", "holes", "layout",
-                                       "threads", "addressing", "api", "materials"))
+                                       "threads", "addressing", "api", "materials", "fdm", "structure"))
 
     cmd = add("skill", cmd_skill, "the skills: their index, a skill's SKILL.md, one of its resources, or its "
               "example project", [])

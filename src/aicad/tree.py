@@ -235,7 +235,13 @@ def _node_code(node, counts: dict) -> str:
         return node.code()
     if isinstance(node, Part):
         params = ", ".join(f"{k}={_example(v)}" for k, v in node.params().items())
-        ref = node.__dict__["_placement"].ref
+        placement = node.__dict__["_placement"]
+        if placement is None:  # E1: an fdm.split piece, where its template was built
+            return f"self.{node.name} = {type(node).__name__}({params})"
+        if placement.ref is None:  # E1: an fdm.split piece, where its template was placed by .at()
+            how, source = node.__dict__.get("_placed_by") or (".at()", placement.source)
+            return f"self.{node.name} = {type(node).__name__}({params})  # placed as its template, by {how} at {source}"
+        ref = placement.ref
         return f"self.{node.name} = {type(node).__name__}({params}).on({ref.code() if hasattr(ref, 'code') else ref})"
     return node.code(counts)
 

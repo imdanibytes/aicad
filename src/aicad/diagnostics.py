@@ -43,7 +43,14 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              "belt-align",
              # G2b Task 8: a passing engineering check's warning: an inertia ratio near or over Oriental's limit, a
              # servo holding a preload, a rod's sag over its judged limit
-             "inertia-ratio", "servo-preload", "rod-sag")
+             "inertia-ratio", "servo-preload", "rod-sag",
+             # E1: a passing screw_fits(load=) or holds that warns: a joint carrying load with no capacity data
+             "capacity-unknown",
+             # E1: a passing holds (or belt_ok frame rule) that warns: only its pinned bound fails (joint fixity
+             # decides it), a member outside the beam model, a printed part near its HDT
+             "fixity-decides", "needs-fea", "printed-near-heat",
+             # E1 Fix C1: a passing screw_fits into a through nut trap whose screw's tip stands out of the far face
+             "screw-protrudes")
 # The allowable codes whose diagnostics carry `flags` (what they flagged), so `allow(code, on=x)` can narrow
 # them to one feature, instance, face or port (M2d Task 3). The rest flag nothing narrower than their part
 # (`exceeds-build-volume` measures the whole body): `on=` is refused for them, and they are allowed whole.
@@ -111,6 +118,10 @@ STOPPING = frozenset({
     # a belt that cannot be solved (G2b, aicad.kits.mech.Belt): fewer than two wraps, crossing spans, a wrap or a clamp
     # off its plane, a toothed wrap on its back, ends that are not clamp frames, a closed loop with clamps
     "bad-belt",
+    # E1 (aicad.structure): a load on no port, a support on nothing, a path that is not connected
+    "bad-load",
+    # E1: a holds frame that is a mechanism under its loads, its joints rigid (a singular frame)
+    "structure-unsolved",
     # a thread refused at its line (G2a, aicad.thread): an unknown designation, a size below the FDM floor, a profile
     # that does not fit its stock
     "bad-thread",

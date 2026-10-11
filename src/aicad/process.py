@@ -39,6 +39,8 @@ placement. The print lints,
 `export --each`'s pose read it. A value that is not three numbers, not all
 zero, is `bad-profile` at the class line that set it.
 
+**Mechanical data and service temperature** (E1): `mechanical_of` reads a material's stiffness and strength (`aicad.structure.data`); `service_temp_of` a part's `service_temp` (°C, a class attribute, inherited; 25°C by default), `bad-profile` when it is not a number from -50 to 300.
+
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 from dataclasses import dataclass
@@ -71,6 +73,11 @@ MATERIALS = {
     "pla": 1.24,
     "petg": 1.27,
     "abs": 1.04,
+    # E1: printed ASA and PolyMide CoPA (dry, and conditioned at 70% RH), typical (assumed: no density in the research's
+    # sources; makers list about 1.07 and 1.12)
+    "asa": 1.07,
+    "pa": 1.12,
+    "pa_wet": 1.12,
     "nylon": 1.01,  # PA12 as sintered (SLS/MJF); FDM PA6 is about 1.14: define your own
     "pa12": 1.01,  # the same as nylon
     "aluminium_6061": 2.70,
@@ -162,6 +169,14 @@ def _shown(value) -> str:
     """`'laser'` for a string; `(expected a string, got int)` for anything
     else, never a repr (which may carry an address)."""
     return repr(value) if isinstance(value, str) else f"(expected a string, got {type(value).__name__})"
+
+
+def _temp_shown(value) -> str:
+    """A service_temp as its refusal shows it: a string, a number (a bool, NaN) by its repr; anything else by its type,
+    never a repr (which may carry an address)."""
+    if isinstance(value, (str, int, float)):
+        return repr(value)
+    return f"(expected a number, got {type(value).__name__})"
 
 
 def _origin(part, where) -> str:
@@ -261,6 +276,33 @@ def print_direction_of(part, profile) -> Resolved:
     return Resolved(tuple(float(c) for c in value), _origin(part, where))
 
 
+def mechanical_of(part, profile):
+    """`(name, data)`: `part`'s effective material and its stiffness and strength (`aicad.structure.data.Printed` or
+    `Metal`), or `(name, None)` when aicad has none for it (E1)."""
+    from aicad.structure.data import material
+
+    name = material_of(part, profile).value
+    return name, material(name) if isinstance(name, str) else None
+
+
+def _temp_ok(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and -50 <= value <= 300
+
+
+def service_temp_of(part, profile) -> Resolved:
+    """`part`'s service temperature in °C (E1 spec §1): its class's `service_temp`, else its nearest ancestor's, else
+    25°C (`"project"`: aicad's default). A value that is not a number from -50 to 300 is `bad-profile` at the class
+    line that set it."""
+    value, where = _declared(part, "service_temp")
+    if where is None:
+        return Resolved(25.0, "project")
+    if not _temp_ok(value):
+        raise AicadError(f"service_temp is the part's temperature in use, in °C, a number like 50 (beside a stepper's "
+                         f"40-60°C case), got {_temp_shown(value)}",
+                         path=where.path, source=_setter_source(where, "service_temp"), code="bad-profile")
+    return Resolved(float(value), _origin(part, where))
+
+
 def check_parts(root, profile) -> None:
     """Raise `unknown-process`, `unknown-material` or (a bad
     `print_direction`) `bad-profile` for the first part in `root`'s
@@ -269,5 +311,6 @@ def check_parts(root, profile) -> None:
     process_of(root, profile)
     material_of(root, profile)
     print_direction_of(root, profile)
+    service_temp_of(root, profile)
     for child in root.__dict__.get("_children", {}).values():
         check_parts(child, profile)

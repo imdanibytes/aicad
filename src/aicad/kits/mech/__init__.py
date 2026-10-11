@@ -116,7 +116,7 @@ belt that cannot be solved is `bad-belt` at its line (`BeltError`):
 
 `mech.belt_ok(belt, slide=None)` yields one check per Gates rule the belt
 keeps (`belt_checks.RULES`: teeth in mesh, wrap, smallest pulley, idlers,
-faces, clamps, spans along the slide, length, tensioner, tension), each
+faces, clamps, spans along the slide, length, tensioner, tension, frame), each
 sourced: an error where a rule protects function, a warning (an allowable
 code: `belt-mesh`, `belt-idler`, `belt-face`, `belt-tensioner`) where it
 protects quiet running, info for the tension targets. A belt's end may be a

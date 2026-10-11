@@ -503,6 +503,14 @@ def test_test_reports_an_ambiguous_file(mixed, capsys):
     assert "ambiguous-part" in out
 
 
+def test_test_skips_a_helper_module_marked_none(mixed, capsys):
+    (mixed / "parts" / "bad.py").unlink()
+    (mixed / "parts" / "two.py").write_text(GOOD + BAD.replace("from aicad import Box, Part, mm\n", "")
+                                            + "\n__main_part__ = None\n")
+    code, out, _ = _run(capsys, "test")
+    assert code == 0 and "parts/two.py  skipped (no part)" in out.splitlines(), out
+
+
 def test_test_determinism(mixed, capsys):
     (mixed / "parts" / "bad.py").unlink()
     code, reply = _json(capsys, "test", "--determinism")

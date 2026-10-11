@@ -348,8 +348,9 @@ def unexported(assembly, motion) -> str | None:
     """The fix when `motion`, held by an assembly below `assembly`, is not exported up to one of its direct children
     (A1 spec §2: a motion named in a check is exported, as a part is): the exports to add, or, for a motion made by a
     method (`self.axis.train()`: a new one at each call, never the exported one), to keep and export one. None when
-    it is `assembly`'s own, exported all the way, or not below `assembly` (its own checks refuse that)."""
-    from aicad.core.part import export_gap, export_hint, one_level
+    it is `assembly`'s own, exported all the way, or not below `assembly` (its own checks refuse that). Its port is
+    named as `core.part.export_name` names it (a Slide's travel), the name `turns` refuses it with too."""
+    from aicad.core.part import export_gap, export_hint, export_name, one_level
 
     holder = motion.part.owner
     child = holder
@@ -359,16 +360,19 @@ def unexported(assembly, motion) -> str | None:
         return None
     if any(v is motion for v in vars(holder).values()):
         return f"{export_hint(export_gap(assembly, motion))}, and name it {one_level(assembly, motion)}"
-    kind = type(motion).__name__
+    kind, name = type(motion).__name__, export_name(holder, motion)
     return (f"the {kind} is made inside {holder.path}, not one it exports (a method makes a new one at each call): "
-            f"keep one and export it in {type(holder).__name__}.build() (self.drive = <the {kind}>; "
-            f"self.port(\"drive\", self.drive)), forwarded a level at a time, then name it self.{child.name}.drive")
+            f"keep one and export it in {type(holder).__name__}.build() (self.{name} = <the {kind}>; "
+            f"self.port(\"{name}\", self.{name})), forwarded a level at a time, then name it self.{child.name}.{name}")
 
 
 def _children(assembly, parts, what: str, source, whose: str | None = None, motion=None) -> None:
     """Refuse a moving part that is not a direct child of `assembly` (`check_part`, then its owner), unless `motion`,
     the motion moving it, is exported up to one of `assembly`'s direct children (A1). An unexported one names the
-    port to add."""
+    exports to add as `unexported` does for drives, sag, lifts and belt_ok (`self.port("travel", self.slide)`)."""
+    from aicad.core.part import export_name
+    from aicad.help_pages import ADDRESSING
+
     if not isinstance(assembly, Part):
         raise _bad(f"turns assembly: expected the assembly whose checks() this is (self), got "
                    f"{value_text(assembly)}", source)
@@ -381,11 +385,13 @@ def _children(assembly, parts, what: str, source, whose: str | None = None, moti
         while holder is not None and holder.owner is not assembly:
             holder = holder.owner
         if holder is not None:  # below a direct child: its motion is that child's to export
-            port = "travel" if what == "slide" else what
-            raise ModelError(
-                f"turns {what}: {m.path} is inside {short_name(holder)}, which does not export this motion: add "
-                f"self.port(\"{port}\", <the {what}>) in {type(holder).__name__}.build() and use "
-                f"self.{short_name(holder)}.{port}", code="encapsulation", source=source)
+            fix = unexported(assembly, motion) if motion is not None else None
+            if fix is None:  # a motion not held below (a train reaching into a child from here)
+                port = export_name(holder, motion) if motion is not None else what
+                fix = (f"add self.port(\"{port}\", <the {what}>) in {type(holder).__name__}.build(), and name it "
+                       f"self.{short_name(holder)}.{port}")
+            raise ModelError(f"turns {what}: {m.path} is inside {short_name(holder)}, which does not export this "
+                             f"motion: {fix}" + ADDRESSING, code="encapsulation", source=source)
         raise _bad(f"turns {what}: {m.path} is not a direct child of {assembly.path}: {whose} are the "
                    f"assembly's own children", source)
 

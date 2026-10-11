@@ -361,7 +361,8 @@ def test_an_unexported_follower_named_in_lifts_is_refused():
 
     [c] = [c for c in build(Carriage()).checks if c.path == "carriage"]
     assert c.status == "fail" and c.code == "encapsulation", c.message
-    assert 'add self.port("pen", self.pen) in Quiet.build()' in c.message, c.message
+    assert 'add self.port("follower", self.pen) in Quiet.build(), and name it self.unit.follower' in c.message, \
+        c.message
 
 
 def test_sag_under_a_list_of_part_ports_reads_as_the_parts():

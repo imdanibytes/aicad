@@ -298,7 +298,7 @@ def test_an_unexported_motion_at_a_child_names_the_line_and_the_class():
 
     with pytest.raises(EncapsulationError) as err:
         Up().record()
-    assert 'add self.port("lift", self.lift) in ClosedHead.build()' in err.value.message, err.value.message
+    assert 'add self.port("travel", self.lift) in ClosedHead.build()' in err.value.message, err.value.message
     assert err.value.message.endswith("(aicad help addressing)")
 
 

@@ -23,6 +23,8 @@ class Swing(Exported):
     high angles), built at `at` (default low); `carried` parts turn with it; `rides` are never swept against them.
     `turns(self, swing)` proves the range; `swing.to(angle)` is the swing elsewhere, for `reach(..., at=)`."""
 
+    port_name = "swing"
+
     def __init__(self, part, about, range, *, at=None, carried=(), rides=()):
         source = caller_source()
         if not isinstance(part, Part):
@@ -79,6 +81,8 @@ class Follower(Exported):
     rests where built, a pen on the paper). `rides_on` is the `Swing` (or its part) that lifts it; `carried` parts move with it. At each angle of a
     `turns(self, [swing, follower])` the kernel finds its lowest position clear of the swing's part; it is never swept
     against that part (it touches it by design), and its travel is in the pass message."""
+
+    port_name = "follower"
 
     def __init__(self, part, along, rides_on, *, carried=(), stop=None):
         source = caller_source()

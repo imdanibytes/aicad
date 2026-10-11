@@ -93,8 +93,8 @@ def test_the_pages_refusals_are_the_ones_it_says():
             yield mech.sag(self.x.rod, self.x.slide, share=2)
 
     [check] = [c for c in build(Sag(), Profile(process="fdm")).checks if c.name.startswith("sag")]
-    assert check.status == "fail" and 'add self.port("slide", self.slide) in Raw.build()' in check.message, \
-        check.message
+    assert check.status == "fail" and 'add self.port("travel", self.slide) in Raw.build(), and name it ' \
+        'self.x.travel' in check.message, check.message
 
 
 def test_the_skill_says_to_export_an_axis_motion():

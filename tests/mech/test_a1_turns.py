@@ -177,8 +177,8 @@ def test_an_unexported_motion_is_refused_naming_the_port():
 
     [c] = [c for c in build(Prying()).checks if c.path == "prying"]
     assert c.status == "fail" and c.code == "encapsulation", c.message
-    assert 'x.car is inside x, which does not export this motion: add self.port("travel", <the slide>) in ' \
-           'Quiet.build() and use self.x.travel' in c.message, c.message
+    assert 'x.car is inside x, which does not export this motion: add self.port("travel", self.slide) in ' \
+           'Quiet.build(), and name it self.x.travel (aicad help addressing)' in c.message, c.message
 
 
 def test_a_belt_in_an_exported_axis_is_re_solved_where_its_axis_is_placed():
@@ -263,7 +263,7 @@ def test_an_unexported_follower_is_refused_on_its_swings_export():
     [c] = [c for c in build(Carriage()).checks if c.path == "carriage"]
     assert c.status == "fail" and c.code == "encapsulation", c.message
     assert 'lift_unit.collar is inside lift_unit, which does not export this motion: add self.port("follower", ' \
-           '<the follower>) in Half.build()' in c.message, c.message
+           'self.pen) in Half.build(), and name it self.lift_unit.follower' in c.message, c.message
 
 
 class Hinge(Part):

@@ -169,6 +169,23 @@ def _own_name(holder: "Part", target: object) -> str:
     return next((k for k, v in vars(holder).items() if v is target and not k.startswith("_")), "motion")
 
 
+def _free(holder: "Part", name: str, target: object) -> bool:
+    """Whether `holder` can export `target` as `name`: no param, feature, child, other port, class attribute (a
+    `train()` method: `self.x.train` would find it) or attribute holding something else has the name."""
+    return (name not in holder._param_specs and not hasattr(type(holder), name) and name not in holder._children
+            and vars(holder).get(name, target) is target and not any(f._name == name for f in holder._features)
+            and (name not in holder._ports or _exported_by(holder._ports[name], target)))
+
+
+def export_name(holder: "Part", target: object) -> str:
+    """The name `holder` exports `target` under, the one every refusal names (A1): a part's or a pattern's own name;
+    a motion's kind's (`port_name`: a Slide's "travel", as `aicad help addressing` teaches) while `holder` has
+    nothing else by that name (`_free`: a `travel` param), else the attribute holding it (`self.lift`)."""
+    own = _own_name(holder, target)
+    name = None if isinstance(target, (Part, PartPattern)) else getattr(type(target), "port_name", None)
+    return name if name is not None and _free(holder, name, target) else own
+
+
 def _export_steps(top: "Part", target: object) -> list | None:
     """The levels from the part holding `target` up to `top`'s direct child (A1 spec §2): `[(level, the name it
     exports target under, the port() call it lacks or None, whole), ...]`, `whole` when that name is a pattern's
@@ -184,7 +201,7 @@ def _export_steps(top: "Part", target: object) -> list | None:
     for k, level in enumerate(chain):  # from the holder up to top's direct child, each forwarding its child's export
         port = _exporting(level, target)
         if port is None:
-            name = below.split(".")[-1]
+            name = export_name(level, target) if k == 0 else below.split(".")[-1]
             whole = instance
             steps.append((level, name, f'self.port("{name}", self.{below})', whole))
         else:
@@ -198,8 +215,9 @@ def export_gap(top: "Part", target: object) -> list[tuple["Part", str]]:
     """The exports missing for `top` to name `target`, a part (a part pattern, a pattern's instance) or a motion
     below one of `top`'s direct children (A1 spec §2): `[(the part that should export it, the port() call to add
     there), ...]` from the part holding it up to that child, empty when it is exported all the way (or is `top`'s
-    own child). Each level exports one step: the part holding it names it (`self.port("pen", self.pen)`), each level
-    above forwards its child's export (`self.port("pen", self.head.pen)`); an instance's pattern is exported whole."""
+    own child). Each level exports one step: the part holding it names it (`self.port("pen", self.pen)`, a Slide
+    `self.port("travel", self.slide)`: `export_name`), each level above forwards its child's export
+    (`self.port("pen", self.head.pen)`); an instance's pattern is exported whole."""
     return [(level, call) for level, _, call, _ in _export_steps(top, target) or () if call is not None]
 
 

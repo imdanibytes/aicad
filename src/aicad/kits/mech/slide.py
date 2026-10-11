@@ -39,9 +39,12 @@ def expand(items, what: str, source) -> tuple[Part, ...]:
 class Exported:
     """A1 (spec §2): a motion its assembly may export, `self.port("travel", slide)`, for a parent's checks
     (`self.x.travel`). Its direction is in the axes of the assembly holding its part (`frame`), wherever it is
-    checked from: the kernel applies that assembly's placement to its `Shift`s."""
+    checked from: the kernel applies that assembly's placement to its `Shift`s. `port_name` is the name every refusal
+    exports it under (`core.part.export_name`): a Slide's travel, a Swing's swing, a Follower's follower, a Train's
+    drive."""
 
     motion_kind = "motion"
+    port_name = "motion"
 
     @property
     def frame(self):
@@ -65,6 +68,8 @@ class Slide(Exported):
     proves the whole range; `slide.to(position)` is the slide elsewhere, for `reach(..., at=)`. Only `part` and
     `carried` move: a part placed on the carriage (a clamped tool) left out of `carried` stays put at every pose, and
     a check it then fails names it ("tube does not move at carriage at 0mm; ... list it in carried=")."""
+
+    port_name = "travel"
 
     def __init__(self, part, along, range, *, at=None, carried=(), rides=()):
         source = caller_source()

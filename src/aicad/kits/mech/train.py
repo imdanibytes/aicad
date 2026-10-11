@@ -175,6 +175,8 @@ class Train(Exported):
     re-solves the belt's band at every step of the stroke; `poses` places every member but a belt link's slide
     (place the carriage yourself, by its Slide's `at`)."""
 
+    port_name = "drive"  # not "train": an axis' train() method makes one, and self.axis.train would find it
+
     def __init__(self, links, same_shaft=(), carried=(), rides=()):
         source = caller_source()
         if not isinstance(links, (list, tuple)) or not links:

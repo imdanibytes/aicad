@@ -1,9 +1,13 @@
 """reach through exports (A1 spec §4): an exported part's screws reached from the machine above it, the part in the
 way named by its path; at= a position of an exported motion, moved in its own assembly's axes; without= an exported
 part."""
+import pytest
+
 from aicad import Assembly, build, deg, mm, reach
+from aicad.core.graph import ModelError
 from aicad.kits import mech
 from tests.reach.test_g2b_reach import Block, Roof
+from tests.reach.test_reach import Head
 
 
 class Covered(Assembly):
@@ -45,3 +49,76 @@ def test_without_the_exported_cover_it_passes():
     c = _reach(lambda b: reach(b.box.block.holes, without=[b.box.cover]))
     assert c.status == "pass" and c.name == "reach(box.block.holes) without box.cover", c.name
     assert "without box.cover" in c.message, c.message
+
+
+# --- Task 6 fix: a whole sub-assembly in without= or moved by at=, a port through an export --------------------------
+
+class Lid(Assembly):
+    """The roof inside a sub-assembly of its own (D1-era: a Slide or without= on a whole child assembly)."""
+
+    def build(self):
+        self.roof = Roof()
+
+
+def _lidded(declare):
+    class Box_(Assembly):
+        def build(self):
+            self.block = Block()
+            self.cover = Lid()
+            self.lid = mech.Slide(self.cover, along="+x", range=(0 * mm, 60 * mm))
+
+        def checks(self):
+            yield declare(self)
+
+    [c] = [c for c in build(Box_()).checks if c.name.startswith("reach")]
+    return c
+
+
+def test_a_sub_assembly_blocks_by_its_parts_path():
+    c = _lidded(lambda b: reach(b.block.holes))
+    assert c.status == "fail" and "is blocked by cover.roof" in c.message, c.message
+
+
+def test_without_a_sub_assembly_leaves_out_its_parts():
+    c = _lidded(lambda b: reach(b.block.holes, without=[b.cover]))
+    assert c.status == "pass" and c.name == "reach(block.holes) without cover", c.message
+    assert "without cover:" in c.message, c.message
+
+
+def test_at_a_slide_of_a_whole_sub_assembly_moves_its_parts():
+    c = _lidded(lambda b: reach(b.block.holes, at=b.lid.to(60 * mm)))
+    assert c.status == "pass" and "1 screw reachable at cover at 60mm" in c.message, c.message
+
+
+def test_without_refuses_an_assembly_holding_the_target():
+    """E1's rule up the tree: leaving out the box that holds the block leaves out the screws' own part."""
+    class Bench(Assembly):
+        def build(self):
+            self.box = Covered()
+
+    b = Bench()
+    b.record()
+    with pytest.raises(ModelError, match="leaves out box, which holds the screws it reaches"):
+        reach(b.box.block.holes, without=[b.box])
+
+
+class ExportedHead(Head):
+    def build(self):
+        super().build()
+        self.port("coupler", self.coupler)
+        self.port("plate", self.plate)
+
+
+def test_an_exported_parts_port_is_reached_where_its_sub_assembly_put_it():
+    """The head turned 90deg: the coupler's set screw points along world +y, at the exported plate, named by path."""
+    class Rig(Assembly):
+        def build(self):
+            self.head = ExportedHead().at(10 * mm, 0 * mm, 0 * mm, turn=90 * deg)
+
+        def checks(self):
+            yield reach([self.head.coupler.set_a])
+
+    [c] = [c for c in build(Rig()).checks if c.name.startswith("reach")]
+    assert c.status == "fail" and c.code == "tool-blocked", c.message
+    assert c.message.startswith("rig.head.coupler.set_a's") and "is blocked by head.plate" in c.message, c.message
+    assert "at (10, 47.25, 4.5)mm" in c.message, c.message

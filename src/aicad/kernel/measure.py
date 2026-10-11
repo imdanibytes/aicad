@@ -2032,10 +2032,23 @@ def _second_reading(ux: _Unit, uy: _Unit, tx: gp_Trsf | None, ty: gp_Trsf | None
         return None
 
 
+def _leaf_keys(node: Built, part, decl: Declaration) -> list[str]:
+    """The keys (`rel`) that `part`, moved by a motion or named in `without=`, stands for among `node`'s units
+    (`kernel.units.units`): its own first, then for a sub-assembly each unit below it (A1: D1's `Slide(self.cover)`
+    of a cover assembly moves the cover's parts, and `reach(without=[self.cover])` leaves them out)."""
+    from aicad.kernel.units import units
+
+    key = rel(node, part)
+    if getattr(part, "kind", None) != "assembly":
+        return [key]
+    return [key, *(rel(node, b.part) for b in units(_unit_of(node, part, decl)).values())]
+
+
 def _step_moves(node: Built, decl: RigidSweep, motions) -> dict:
     """One step's motions as world transforms, by path below `node` (A1) (`_motion_trsf`; a carried part's in its
-    carrier's frame)."""
-    moves = {}
+    carrier's frame). A sub-assembly's move is its units' too (`_leaf_keys`), but for a unit with a motion of its
+    own."""
+    moves, inherited = {}, {}
     for unit, motion in motions:
         if not isinstance(unit, Part):
             raise EncapsulationError(f"{decl.label} moves {getattr(unit, 'path', unit)}, which is not a part below "
@@ -2047,8 +2060,12 @@ def _step_moves(node: Built, decl: RigidSweep, motions) -> dict:
                 raise EncapsulationError(f"{decl.label} moves {unit.path} with {getattr(frame, 'path', frame)}, "
                                          f"which is not a part below {node.part.path}",
                                          path=node.part.path, source=decl.source)
-        moves[rel(node, unit)] = _motion_trsf(node, motion, _unit_of(node, frame, decl))
-    return moves
+        trsf = _motion_trsf(node, motion, _unit_of(node, frame, decl))
+        key, *below = _leaf_keys(node, unit, decl)
+        moves[key] = trsf
+        for k in below:
+            inherited.setdefault(k, trsf)
+    return {**inherited, **moves}
 
 
 RIDES_GAP = 1.0  # mm: a still part whose box is this close to a moving part's, both as built, may ride on it

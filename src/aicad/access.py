@@ -300,10 +300,11 @@ def reach(holes, tool=None, room=None, *, at=None, without=None, name: str | Non
 
 
 def _without(without, targets, source) -> tuple:
-    """`reach(without=)`'s parts: a direct child (or a part pattern) or a list of them (empty: none), none of them
-    a part, or a pattern of parts, whose screws the check reaches."""
+    """`reach(without=)`'s parts: a direct child (or a part pattern, or a part exported up to one: A1) or a list of
+    them (empty: none), none of them a part, or a pattern of parts, whose screws the check reaches, nor an assembly
+    holding one (A1)."""
     from aicad.core.features import Holes
-    from aicad.core.part import Part, PartPattern, Port
+    from aicad.core.part import Part, PartPattern, Port, port_origin
 
     if without is None:
         return ()
@@ -312,10 +313,21 @@ def _without(without, targets, source) -> tuple:
         raise _bad(f"reach without= takes a part, self.cover, or a list of them (left out of the tool's way), got "
                    f"{value_text(without)}", source)
     owners = {id(t.owner) for t in targets if isinstance(t, (Holes, Port)) and t.owner is not None}
+    above = set()  # A1: the assemblies holding a target's part (leaving one out leaves the part out too)
+    for t in targets:
+        part = port_origin(t).owner if isinstance(t, Port) else getattr(t, "owner", None)
+        if part is not None:
+            owners.add(id(part))
+        while part is not None and part.owner is not None:
+            part = part.owner
+            above.add(id(part))
     for p in items:
         # a part pattern leaves out every instance: the one holding a target's screws too (review T10-I1)
         held = list(p.instances) if isinstance(p, PartPattern) else [p]
         if any(id(q) in owners for q in held):
             raise _bad(f"reach without= leaves out {p.name}, whose own screws it reaches: leave out only the parts in "
                        f"the tool's way", source)
+        if any(id(q) in above for q in held):
+            raise _bad(f"reach without= leaves out {p.name}, which holds the screws it reaches: leave out only the "
+                       f"parts in the tool's way (inside {p.name}: the parts it exports, self.{p.name}.<port>)", source)
     return tuple(items)

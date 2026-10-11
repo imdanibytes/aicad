@@ -206,3 +206,37 @@ def test_a_belt_in_an_exported_axis_is_re_solved_where_its_axis_is_placed():
     assert mine.status == theirs.status == "pass", (mine.message, theirs.message)
     assert "(axis.belt re-solved at every step); closest holder.axis.belt and holder.axis.stop, 0.3mm" in mine.message
     assert "(belt re-solved at every step); closest holder.axis.belt and holder.axis.stop, 0.3mm" in theirs.message
+
+
+class Roof(Part):
+    def build(self):
+        self.plate = Box(40 * mm, 40 * mm, 3 * mm).at(0 * mm, 0 * mm, 30 * mm)
+
+
+class Wall(Part):
+    def build(self):
+        self.w = Box(5 * mm, 40 * mm, 40 * mm).at(50 * mm, 0 * mm, 20 * mm)
+
+
+class Lid(Assembly):
+    def build(self):
+        self.roof = Roof()
+
+
+class Hatch(Assembly):
+    """A slide on a whole sub-assembly (D1-era: `Slide(self.cover)`, the cover an Assembly): the roof (x -20 to 20)
+    runs into the wall at x 47.5 when the slide is 27.5mm along."""
+
+    def build(self):
+        self.cover = Lid()
+        self.wall = Wall()
+        self.lid = mech.Slide(self.cover, along="+x", range=(0 * mm, 60 * mm))
+
+    def checks(self):
+        yield mech.turns(self, self.lid)
+
+
+def test_a_slide_of_a_whole_sub_assembly_moves_its_parts():
+    [c] = [c for c in build(Hatch()).checks if c.name == "turns(cover)"]
+    assert c.status == "fail" and "at cover at 27.5" in c.message and "hatch.wall" in c.message, c.message
+    assert "cover.roof does not move" not in c.message, c.message

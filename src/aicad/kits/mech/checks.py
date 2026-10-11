@@ -258,9 +258,19 @@ def _units(assembly) -> tuple:
     return tuple(out)
 
 
+def _leaves(parts) -> tuple:
+    """`parts` as a sweep's units (`_units`): a sub-assembly replaced by its own parts, recursively (A1: D1's
+    `Slide(self.cover)` of a cover assembly moves the cover's parts, and a ride on one rides on its parts)."""
+    out = []
+    for p in parts:
+        out.extend(_units(p) if getattr(p, "kind", None) == "assembly" else (p,))
+    return tuple(out)
+
+
 def _still(assembly, moving, rides) -> tuple:
-    """The units of `assembly` (`_units`) that do not move, are no `Tool` and are not ridden on (D1 Decision 26)."""
-    skip = {id(p) for p in (*moving, *rides)}
+    """The units of `assembly` (`_units`) that do not move, are no `Tool` and are not ridden on (D1 Decision 26); a
+    moving or ridden sub-assembly's parts with it (`_leaves`)."""
+    skip = {id(p) for p in _leaves((*moving, *rides))}
     return tuple(c for c in _units(assembly) if id(c) not in skip)
 
 
@@ -269,7 +279,7 @@ def _moving_belts(assembly, moving) -> tuple:
     re-solved at every step (its band deforms)."""
     from aicad.kits.mech.belt import Belt
 
-    ids = {id(p) for p in moving}
+    ids = {id(p) for p in _leaves(moving)}
     return tuple(c for c in _units(assembly) if isinstance(c, Belt)
                  and any(id(p) in ids for p in (*c.wrap_parts, *c.end_owners)))
 
@@ -280,7 +290,7 @@ def _belt_pairs(assembly, belts, rides) -> tuple:
     out = []
     units = _units(assembly)
     for i, belt in enumerate(belts):
-        skip = {id(p) for p in (belt, *belt.wrap_parts, *belt.end_owners, *rides)} | {id(b) for b in belts[:i]}
+        skip = {id(p) for p in (belt, *belt.wrap_parts, *belt.end_owners, *_leaves(rides))} | {id(b) for b in belts[:i]}
         out += [(belt, c) for c in units if id(c) not in skip]
     return tuple(out)
 
@@ -294,6 +304,7 @@ def _stroke(assembly, translating, rest, at, n: int, span: float, extra, rides, 
     whose wraps or clamps move (G2b, `_moving_belts`) is no still part: the kernel re-solves its band at every step
     and probe (`RigidSweep.belts`), swept against all but its wraps, its clamps' owners and the rides."""
     ts = tuple(k / n for k in range(n + 1))
+    translating = _leaves(translating)  # A1: a moving sub-assembly is swept by its parts
     movers = (*translating, *(m for pair in rest for m in pair))
     belts = _moving_belts(assembly, movers)
     still = tuple(c for c in _still(assembly, translating, rides) if c not in belts)
@@ -587,10 +598,11 @@ def _swing_turns(assembly, swing, followers, steps, also, name, source) -> Rigid
 
     ts = tuple(k / n for k in range(n + 1))
     still = _still(assembly, moving + lifted, swing.rides)
+    moving, lifted, ridden = _leaves(moving), _leaves(lifted), _leaves(swing.rides)  # A1: a sub-assembly's parts
     pairs = tuple((m, s) for m in moving for s in still)
     # a follower rides only on its swing's part: it is swept against the swing's rides too (a pen's sleeve beside the
     # servo whose spline the horn sits on)
-    pairs += tuple((m, s) for f in followers for m in f.moving for s in still + tuple(swing.rides) + moving
+    pairs += tuple((m, s) for f in followers for m in _leaves(f.moving) for s in still + ridden + moving
                    if s is not f.rides_on)
     pairs += _also(also, assembly, source, set(moving + lifted))
     if not pairs:
@@ -604,7 +616,8 @@ def _relative(a, b, slides, deform) -> frozenset:
     """The slides along which `a` and `b` move apart (G2b): those that move one and not the other; a belt also
     deforms along each slide that moves some of its wraps and clamps but not all (`deform`)."""
     def moved(p):
-        return frozenset(k for k, s in enumerate(slides) if p in s.moving or (p in deform and k in deform[p][0]))
+        return frozenset(k for k, s in enumerate(slides)
+                         if p in _leaves(s.moving) or (p in deform and k in deform[p][0]))
 
     def bent(p):
         return deform[p][1] if p in deform else frozenset()
@@ -628,7 +641,7 @@ class _Grid:
         if any(part is b for b in self.rigid):
             return True
         items = part.instances if isinstance(part, PartPattern) else (part,)
-        return any(i in self.across.moving for i in items)
+        return any(i in _leaves(self.across.moving) for i in items)
 
     def line(self, p: float):
         def at(t: float):
@@ -646,17 +659,17 @@ def _grid_turns(assembly, slides, steps, also, name, source) -> Swept:
     from aicad.kits.mech.belt import Belt
 
     sx, sy = slides
-    moving = tuple(dict.fromkeys(p for s in slides for p in s.moving))
+    moving = tuple(dict.fromkeys(p for s in slides for p in _leaves(s.moving)))  # A1: a sub-assembly's parts
     for s in slides:
         _children(assembly, s.moving, "slide", source, motion=s)
-    rides = {(id(m), id(r)) for s in slides for m in s.moving for r in s.rides}
+    rides = {(id(m), id(r)) for s in slides for m in _leaves(s.moving) for r in _leaves(s.rides)}
     units = _units(assembly)
     belts = [c for c in units if isinstance(c, Belt)]
     deform = {}
     for belt in belts:
         own = (*belt.wrap_parts, *belt.end_owners)
-        rigid = frozenset(k for k, s in enumerate(slides) if all(p in s.moving for p in own))
-        bend = frozenset(k for k, s in enumerate(slides) if any(p in s.moving for p in own)) - rigid
+        rigid = frozenset(k for k, s in enumerate(slides) if all(p in _leaves(s.moving) for p in own))
+        bend = frozenset(k for k, s in enumerate(slides) if any(p in _leaves(s.moving) for p in own)) - rigid
         deform[belt] = (rigid, bend)
     children = list(units)
     classes: dict = {}

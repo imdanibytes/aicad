@@ -51,6 +51,8 @@ def _below(node: Built, part) -> Built | None:
     for q in reversed(chain):
         b = b.children.get(_name(q))
         if b is None:
+            # defensive: a tree that keys a child other than by its name (none does today: a view's `whole` is the
+            # tree as evaluated, `view` of a view too) is searched by identity instead
             return _search(node, part)
     return b
 
@@ -142,7 +144,7 @@ def view(node: Built) -> Built:
     if store is not None and id(node) in store:
         return store[id(node)][1]
     kids = {k: dataclasses.replace(b, unit=k) for k, b in units(node).items()}
-    out = dataclasses.replace(node, children=kids, whole=node)
+    out = dataclasses.replace(node, children=kids, whole=node.whole or node)  # a view of a view: the same tree
     if store is not None:
         store[id(node)] = (node, out)
     return out

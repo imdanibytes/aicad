@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 from aicad.checks import Declaration, check_part, short_name
 from aicad.core.graph import ModelError
-from aicad.core.part import Part, PartPattern, Port
+from aicad.core.part import Part, PartPattern, Port, export_target
 from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
 from aicad.structure.data import KINDS
@@ -77,14 +77,16 @@ class Load:
 class Support:
     """`Support(target, kind="fixed")`: what holds the path. `target` a port of a part on the path (held there:
     "fixed" all six ways, "pinned" in place but free to turn), or a child off the path that holds it (a wall, a
-    desk: the path held where it joins it, "fixed" or "pinned"), or a part on the path with "feet" (held at each
-    `aicad.parts.Foot` under it)."""
+    desk: the path held where it joins it, "fixed" or "pinned"; a sub-assembly holds it where its parts do), or a part
+    on the path with "feet" (held at each `aicad.parts.Foot` under it). A part port (an export) stands for its part."""
 
     def __init__(self, target, kind: str = "fixed"):
         source = caller_source()
         if kind not in SUPPORTS:
             raise _bad(f"Support kind is 'fixed', 'pinned' or 'feet', got {value_text(kind)}", source)
-        if isinstance(target, Port):
+        if isinstance(target, Port) and target.kind == "part":  # A1: an exported part, as the part itself
+            target = check_part(target, "Support target", source)
+        elif isinstance(target, Port):
             if kind == "feet":
                 raise _bad(f"Support(..., 'feet') takes a part (the feet under it), got the port {target}", source)
         elif isinstance(target, (Part, PartPattern)):
@@ -123,12 +125,8 @@ def _path(items, source) -> tuple:
         if isinstance(item, Split):  # an fdm.split (Task 9): its pieces
             out.extend(item.pieces)
             continue
-        if isinstance(item, PartPattern):
-            check_part(item, "holds path", source)
-            out.extend(item.instances)
-            continue
-        check_part(item, "holds path", source)
-        out.append(item)
+        item = check_part(item, "holds path", source)  # A1: a part port is the part it exports
+        out.extend(item.instances if isinstance(item, PartPattern) else (item,))
     if not out:
         raise _bad("holds takes the parts on the load path, in order: holds(self.tower, self.base, self.idler_tower)",
                    source)
@@ -144,6 +142,7 @@ def _loads(loads, source) -> tuple | None:
     if loads is None or loads is all:
         return None
     items = list(loads) if isinstance(loads, (list, tuple)) else [loads]
+    items = [export_target(item) for item in items]  # A1: a belt through its part port
     for item in items:
         ok = isinstance(item, (Belt, Load, Drives)) or item == WEIGHT
         if not ok:

@@ -266,7 +266,7 @@ class Built:
             self.drilled,
             self.points,
             self.unit,
-            self.whole,
+            None if self.whole is None else self.whole.moved(trsf),  # A1: a view's tree moves with it
         )
 
     def placement_of(self, child_name: str) -> dict:

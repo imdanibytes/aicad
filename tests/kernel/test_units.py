@@ -134,3 +134,25 @@ def test_a_change_inside_a_sub_assembly_is_checked_again(tmp_path):
     moved = build_file("parts/machine.py", root=tmp_path, cache=cache)
     status = [[c.status for c in r.checks if c.name.startswith("no_interference")] for r in (first, again, moved)]
     assert status == [["pass"], ["pass"], ["fail"]]
+
+
+# --- the A1 batch's F2 (the Task 7 review's minors 2 and 3): a view's tree as evaluated stays its own ---------------
+
+
+def test_a_moved_view_finds_its_parts_moved_and_a_view_of_a_view_keeps_the_tree():
+    from OCP.gp import gp_Trsf, gp_Vec
+
+    from aicad.kernel.connections import _box
+    from aicad.kernel.units import _below, view
+
+    m = Machine().record()
+    node = evaluate(m)
+    flat = view(node)
+    assert view(flat).whole is node  # by names through the tree as evaluated, not through the view's paths
+    shift = gp_Trsf()
+    shift.SetTranslation(gp_Vec(0.0, 0.0, 50.0))
+    moved = flat.moved(shift)
+    pen = m.gantry.head.pen
+    z = [_box(b.shape, 0.0).CornerMin().Z() for b in (_below(flat, pen), _below(moved, pen), moved.children[
+        "gantry.head.pen"])]
+    assert z[1] == pytest.approx(z[0] + 50.0) and z[2] == pytest.approx(z[1])

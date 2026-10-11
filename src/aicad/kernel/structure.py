@@ -13,8 +13,8 @@ from aicad.checks import FAIL, PASS, Input
 from aicad.core.units import Quantity, mm, record_text
 from aicad.kernel.connections import graph
 from aicad.kernel.frame_model import BOUNDS, build_model
-from aicad.kernel.loads import (balanced, belt_forces, carry, default_supports, drive_forces, neighbour_supports,
-                                user_force, weight_forces)
+from aicad.kernel.loads import (balanced, belt_forces, belt_name, carry, default_supports, drive_forces,
+                                holder_at, neighbour_supports, units_of, user_force, weight_forces)
 from aicad.structure import data as d
 from aicad.structure.frame import Unsolved, _axes, solve
 
@@ -155,9 +155,10 @@ def _cases(node, decl, declared, g, path: list, reader, profile) -> list[Case]:
         if carried:
             cases.append(Case(name, kind, carried, balanced(carried), left, belt, tension))
 
-    for belt in want_belts:
+    for belt in want_belts:  # A1: named by its path below the checking node (two placed copies are two)
         tension = (belt.tension if getattr(belt, "tension", None) is not None else belt.spec.t_general).value
-        case(f"{belt.name}'s tension", "sustained", belt_forces(node, belt, tension, belt.name), belt, tension)
+        name = belt_name(node, belt)
+        case(f"{name}'s tension", "sustained", belt_forces(node, belt, tension, name), belt, tension)
     if want_weight:
         names = [n for n, c in g.kids.items() if not isinstance(c.part, Belt)]
         case("the weight", "sustained", weight_forces(node, reader, names))
@@ -174,7 +175,7 @@ def _supports(node, decl, g, path: list) -> list:
     """The supports a case that does not balance is held by: `decl.supports`, else the feet under the path and the
     parts off it standing on feet, else every part off it that joins it."""
     from aicad.core.part import Port
-    from aicad.kernel.loads import Held, child_of, entry, held_at
+    from aicad.kernel.loads import Held, entry, held_at
     from aicad.kernel.evaluate import port_frame
     from aicad.parts import Foot
     from aicad.structure.holds import LoadError
@@ -185,16 +186,23 @@ def _supports(node, decl, g, path: list) -> list:
     out = []
     for s in decl.supports:
         if isinstance(s.target, Port):
-            holder = child_of(node, s.target.owner)
+            origin = port_frame(node.whole or node, s.target).origin
+            holder = holder_at(node, s.target.owner, origin)  # A1: a sub-assembly's port, on its unit there
             if holder not in on:
                 raise LoadError(f"Support({s.target}): its part {holder} is not on the path: support a part on it, or "
                                 f"put {holder} on the path", source=s.source)
             dofs = (0, 1, 2, 3, 4, 5) if s.kind == "fixed" else (0, 1, 2)
-            out.append(Held(holder, np.asarray(port_frame(node, s.target).origin, float), dofs, dofs,
-                            f"Support({s.target}, {s.kind!r})"))
+            out.append(Held(holder, np.asarray(origin, float), dofs, dofs, f"Support({s.target}, {s.kind!r})"))
             continue
-        names = ([child_of(node, i) for i in s.target.instances] if hasattr(s.target, "instances")
-                 else [child_of(node, s.target)])
+        names = units_of(node, s.target)  # a pattern's instances; a sub-assembly's units (A1)
+        if getattr(s.target, "kind", None) == "assembly" and len(names) > 1:
+            # A1: a sub-assembly the flat view replaced by its units holds the path where they do: with "feet" its
+            # units on the path that feet touch, else its units off the path that join it
+            if s.kind == "feet":
+                names = [n for n in names if n in on and any(isinstance(g.kids[nb].part, Foot)
+                                                             for nb in g.neighbours(n))] or names
+            else:
+                names = [n for n in names if n not in on and any(g.link(p, n) for p in path)] or names
         for name in names:
             if s.kind == "feet":
                 feet = [nb for nb in g.neighbours(name) if isinstance(g.kids[nb].part, Foot)]
@@ -573,7 +581,7 @@ def _turned(model, frame, sol) -> list:
             out.append((max(float(np.linalg.norm(a - b)) for a in rots for b in rots), name))
     for j in model.joints:
         out.append((float(np.linalg.norm(sol.u[j.nodes[0]][3:] - sol.u[j.nodes[1]][3:])), f"the joint {j.name}"))
-    return sorted(out, key=lambda t: -t[0])
+    return sorted(out, key=lambda t: -float(f"{t[0]:.4g}"))  # equal to 4 figures: in order (float noise ties)
 
 
 def _free_part(model, mode) -> str:
@@ -690,13 +698,23 @@ def _path_model(node, g, path: list, links: dict, info: dict, carried: list, hel
     return model, Path(path, info, profile.walls * profile.nozzle.value, profile.infill, others)
 
 
+def _units_on(node, parts) -> list:
+    """A holds path's parts as `node`'s children (A1: its flat view's units, a direct-child sub-assembly standing for
+    its units), each once, in order."""
+    return list(dict.fromkeys(k for p in parts for k in units_of(node, p)))
+
+
 def measure_holds(node, decl, profile, declared=(), reader=None):
     """`decl` (a `Holds`) on `node`'s placed children."""
-    from aicad.kernel.loads import child_of
     from aicad.kernel.measure import _result
-    from aicad.structure.holds import LoadError
+    from aicad.kernel.units import resolve
+    from aicad.kits.mech.belt import Belt
+    from aicad.structure.holds import Load, LoadError
 
-    path = [child_of(node, p) for p in decl.path]  # A1: `node` is the checking node's flat view
+    for x in decl.loads or ():  # A1: a load's port and a belt named by the user, each exported up to a direct child
+        if isinstance(x, (Load, Belt)):
+            resolve(node.whole or node, x.port.owner if isinstance(x, Load) else x, decl)
+    path = _units_on(node, decl.path)  # A1: `node` is the checking node's flat view
     g = graph(node)
     info, why = _path_info(node, path, g, profile)
     if why:
@@ -870,7 +888,8 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
             parts = [w for _, w in r.turned if not w.startswith("the joint")][:3]
             joint = next((w for _, w in r.turned if w.startswith("the joint")), "")
             where = ", ".join(parts) + (f", and at {joint}" if joint else "")
-            closes = f" and closes {r.case.belt.name}'s wraps {_mm(r.closing)}" if r.case.belt is not None else ""
+            closes = (f" and closes {belt_name(node, r.case.belt)}'s wraps {_mm(r.closing)}"
+                      if r.case.belt is not None else "")
             fails.append((0, f"folds under {r.case.name} ({r.bound} joints): linear theory turns it "
                              f"{r.rotation:.2g} rad{closes}, outside small-deflection theory (over "
                              f"{d.LARGE_ROTATION.value:g} rad, or a member bent past 10% of its length): most across "
@@ -879,7 +898,7 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
     over = {}
     for r in solved:
         for name, st in r.worst.items():
-            if st.use > 1 and (name not in over or st.use > over[name][0].use):
+            if st.use > 1 and (name not in over or _more(st.use, over[name][0].use)):
                 over[name] = (st, r)
     for name, (st, r) in over.items():
         fails.append((1, f"{name} at {_mm(st.s - model.members[name].start)} along it: {st.sigma:.3g}MPa"
@@ -891,10 +910,10 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
     for r in solved:
         for jr in r.joints:
             key = id(jr.joint)
-            if key not in seen_joints or jr.rating.use > seen_joints[key][0].rating.use:
+            if key not in seen_joints or _more(jr.rating.use, seen_joints[key][0].rating.use):
                 seen_joints[key] = (jr, r)
             tab = jr.tab[0] / jr.tab[1].value.value if jr.tab else 0.0
-            if jr.tab and (key not in seen_tabs or tab > seen_tabs[key][2]):
+            if jr.tab and (key not in seen_tabs or _more(tab, seen_tabs[key][2])):
                 seen_tabs[key] = (jr, r, tab)
     for key, (jr, r) in seen_joints.items():
         j = jr.joint
@@ -1004,7 +1023,7 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
             inputs.append(Input(f"{name} ({r.case.name}, {r.bound})", Quantity(st.sigma, "stress"), "derived",
                                 f"{st.allow.text()}; {_section_text(st)}"))
         if r.case.belt is not None:
-            inputs.append(Input(f"{r.case.belt.name} slack ({r.bound})", r.slack * mm, "derived",
+            inputs.append(Input(f"{belt_name(node, r.case.belt)} slack ({r.bound})", r.slack * mm, "derived",
                                 "Σ F·δ / T: the belt length the frame's give takes up"))
     worst = max((st.use for r in solved for st in r.worst.values()), default=0.0)
     moves = []
@@ -1050,6 +1069,12 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
                        warns=code, inputs=inputs)
     return _result(node, decl, PASS, head + (f"; {'; '.join(notes)}" if notes else ""), measured, decl.deflection,
                    inputs=inputs)
+
+
+def _more(a: float, b: float) -> bool:
+    """`a` over `b` by more than float noise (1e-6 of it): a tie keeps the first reading (rigid before pinned), so a
+    turned twin of a frame reads as the frame does (the A1 Task 7 review's minor 4)."""
+    return a > b * (1 + 1e-6) + 1e-12
 
 
 def _section_text(st) -> str:
@@ -1152,7 +1177,7 @@ def frame_path(node, belt, profile, declared=()) -> tuple[list, str, object]:
 
     for x in declared:
         if isinstance(x, Holds) and (x.loads is None or any(i is belt for i in x.loads)):
-            return [child_of(node, p) for p in x.path], "", x
+            return _units_on(node, x.path), "", x
     import heapq
 
     g = graph(node)

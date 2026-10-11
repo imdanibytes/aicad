@@ -9,7 +9,7 @@ import numpy as np
 
 from aicad.core.units import Quantity, record_text
 from aicad.kernel.evaluate import Built, placed_direction, port_frame
-from aicad.kernel.units import frame_of
+from aicad.kernel.units import frame_of, unit_of
 
 G_MM = 9806.65  # mm/s², standard gravity (G2b's `drive_data.G`)
 
@@ -47,9 +47,51 @@ def _n(newtons: float) -> str:
 
 def child_of(node: Built, part) -> str | None:
     """The name of `node`'s child that is `part` or holds it (A1: a flat view's unit, by path)."""
-    from aicad.kernel.units import unit_of
-
     return unit_of(node, part)
+
+
+def units_of(node: Built, part) -> list[str]:
+    """The names of `node`'s children that stand for `part` (A1): the one that is it or holds it; else, for a part
+    pattern, its instances', and for a sub-assembly the flat view replaced by its units, each unit below it, in
+    order; [] when none is."""
+    own = child_of(node, part)
+    if own is not None:
+        return [own]
+    if hasattr(part, "instances"):
+        return [k for i in part.instances for k in units_of(node, i)]
+    out = []
+    for key, b in node.children.items():
+        p = b.part
+        while p is not None and p is not node.part and p is not part:
+            p = p.__dict__.get("_owner")
+        if p is part:
+            out.append(key)
+    return out
+
+
+def holder_at(node: Built, part, point) -> str | None:
+    """The child standing for `part` that holds `point` (a port's origin): `part`'s own, or of a sub-assembly's units
+    (A1) the nearest to it."""
+    keys = units_of(node, part)
+    if len(keys) <= 1:
+        return keys[0] if keys else None
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+    from OCP.gp import gp_Pnt
+
+    vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*(float(x) for x in point))).Vertex()
+
+    def gap(key):
+        d = BRepExtrema_DistShapeShape(vertex, node.children[key].shape)
+        return d.Value() if d.IsDone() and d.NbSolution() > 0 else float("inf")
+
+    return min(keys, key=gap)
+
+
+def belt_name(node: Built, belt) -> str:
+    """A belt as a case, a message and a record name it: its path below `node` (A1: `x.belt`, so two placed copies
+    are two), else its own name."""
+    return child_of(node, belt) or belt.name
 
 
 def belt_forces(node: Built, belt, tension: float, case: str) -> list[Force]:
@@ -59,6 +101,7 @@ def belt_forces(node: Built, belt, tension: float, case: str) -> list[Force]:
 
     solved = solve_belt(node, belt)
     plane, spans = solved.plane, solved.path.spans
+    name = belt_name(node, belt)
 
     def unit(a, b):
         d = np.asarray(plane.dir3(np.subtract(b, a) / max(np.linalg.norm(np.subtract(b, a)), 1e-12)))
@@ -70,12 +113,12 @@ def belt_forces(node: Built, belt, tension: float, case: str) -> list[Force]:
         pull = tension * (unit(inc.end, inc.start) + unit(outg.start, outg.end))
         origin, _ = wrap_frame(node, w)
         out.append(Force(child_of(node, w.part), np.asarray(origin, float), pull, np.zeros(3), "sustained", case,
-                         f"{belt.name}'s {_n(tension)} spans on {w.spec.label}"))
+                         f"{name}'s {_n(tension)} spans on {w.spec.label}"))
     for i, end in enumerate(solved.ends):
         span = spans[0] if i == 0 else spans[-1]
         a, b = (span.start, span.end) if i == 0 else (span.end, span.start)
         out.append(Force(child_of(node, end.owner), np.asarray(plane.to3(end.point), float), tension * unit(a, b),
-                         np.zeros(3), "sustained", case, f"{belt.name}'s {_n(tension)} span at {end.port}"))
+                         np.zeros(3), "sustained", case, f"{name}'s {_n(tension)} span at {end.port}"))
     return out
 
 
@@ -121,8 +164,8 @@ def user_force(node: Built, load, case: str) -> Force:
     """A `Load` as a `Force`: along its port's `load=` direction (else into its face, -n) or as given (x, y, z)."""
     from aicad.structure.holds import LoadError
 
-    frame = port_frame(node, load.port)
-    holder = child_of(node, load.port.owner)
+    frame = port_frame(node.whole or node, load.port)  # A1: the tree as evaluated (a sub-assembly's own port)
+    holder = holder_at(node, load.port.owner, frame.origin)  # A1: a sub-assembly's port, on its unit there
     if holder is None:
         raise LoadError(f"Load({load.port}): its part is not in this assembly: a load on no port; load a port of a "
                         f"part this assembly holds", source=load.source)
@@ -130,7 +173,7 @@ def user_force(node: Built, load, case: str) -> Force:
         f = np.array([q.value for q in load.force], float)
     else:
         if load.port.load is not None:  # in its own part's axes: every placement above it applied
-            owner = _node_of(node.children[holder], load.port.owner) or node.children[holder]
+            owner = _node_of(node.whole or node, load.port.owner) or node.children[holder]
             d = np.asarray(placed_direction(owner, load.port.load), float)
         else:
             d = -np.asarray(frame.n, float)

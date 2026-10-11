@@ -13,7 +13,7 @@ from tests.mech.test_swing import Collar, PenLift
 ACCEL = RailedAxis.accel
 
 
-class Exported(RailedAxis):
+class ExportingAxis(RailedAxis):
     """The railed axis exporting its motor, belt and drive train; its own drives check kept."""
 
     def build(self):
@@ -25,7 +25,7 @@ class Exported(RailedAxis):
 
 class Holder(Assembly):
     def build(self):
-        self.axis = Exported().at(0 * mm, 0 * mm, 0 * mm, turn=90 * deg)
+        self.axis = ExportingAxis().at(0 * mm, 0 * mm, 0 * mm, turn=90 * deg)
 
     def checks(self):
         yield mech.drives(self.axis.motor, self.axis.drive, accel=ACCEL, speed=RailedAxis.speed, friction=1.2 * N)
@@ -301,3 +301,154 @@ def test_sag_of_a_rail_units_rod_under_the_holders_slide_reads_the_rails_blocks(
     assert mine.path == "bed" and mine.message == theirs.message, mine.message
     inputs = {i.name: i for i in mine.inputs}
     assert inputs["span"].value.value == pytest.approx(380.0, abs=0.01) and inputs["load"].source == "bed.car"
+
+
+# A1 batch fixes: a raw unexported motion refused (T5); a list of part ports as a load; a carriage deeper than the
+# belt; a drives' belt and pulley outside the motor's and slide's assembly.
+
+
+class Closed(RailedAxis):
+    """The railed axis exporting its motor only: its train is made by its method, its travel kept but not exported."""
+
+    def build(self):
+        super().build()
+        self.travel = mech.Slide(self.gantry, along="+x", range=(0 * mm, 100 * mm))
+        self.port("motor", self.motor)
+
+
+def _fails(holder_checks):
+    class H(Assembly):
+        def build(self):
+            self.axis = Closed()
+
+        checks = holder_checks
+
+    [c] = [c for c in build(H()).checks if c.path == "h"]
+    assert c.status == "fail" and c.code == "encapsulation", c.message
+    assert c.message.endswith("(aicad help addressing)"), c.message
+    return c.message
+
+
+def test_a_raw_train_of_a_sub_assembly_is_refused():
+    def checks(self):
+        yield mech.drives(self.axis.motor, self.axis.train(), accel=ACCEL, speed=RailedAxis.speed, friction=1.2 * N)
+
+    message = _fails(checks)
+    assert "made inside h.axis" in message and 'self.port("drive", self.drive)), forwarded' in message, message
+    assert "then name it self.axis.drive" in message, message
+
+
+def test_an_unexported_slide_named_in_sag_is_refused_naming_its_export():
+    def checks(self):
+        yield mech.sag(self.axis.rods[0], self.axis.travel, share=2)
+
+    message = _fails(checks)
+    assert 'add self.port("travel", self.travel) in Closed.build(), and name it self.axis.travel' in message, message
+
+
+def test_an_unexported_follower_named_in_lifts_is_refused():
+    class Quiet(Raised):
+        def build(self):
+            super().build()
+            del self._ports["pen"]
+
+    class Carriage(Assembly):
+        def build(self):
+            self.unit = Quiet()
+
+        def checks(self):
+            yield mech.lifts(self.unit.servo, self.unit.pen)
+
+    [c] = [c for c in build(Carriage()).checks if c.path == "carriage"]
+    assert c.status == "fail" and c.code == "encapsulation", c.message
+    assert 'add self.port("pen", self.pen) in Quiet.build()' in c.message, c.message
+
+
+def test_sag_under_a_list_of_part_ports_reads_as_the_parts():
+    class Cart(Assembly):
+        def build(self):
+            self.car = Gantry()
+            self.port("cart", self.car)
+
+    class Bed(Assembly):
+        def build(self):
+            self.rail = ExportedRail().at(0 * mm, 0 * mm, 50 * mm, turn=90 * deg)
+            self.unit = Cart()
+
+        def checks(self):
+            yield mech.sag(self.rail.rod, [self.unit.cart], share=2, name="ports")
+            yield mech.sag(self.rail.rod, [self.unit.car], share=2, name="parts")
+
+    checks = {c.name: c for c in build(Bed()).checks if c.name in ("ports", "parts")}
+    assert checks["ports"].status == checks["parts"].status, checks["ports"].message
+    assert checks["ports"].message == checks["parts"].message, checks["ports"].message
+
+
+def test_belt_ok_with_the_carriage_deeper_than_the_belt_reads_as_the_axis():
+    """The belt and its pulleys the holder's, the carriage and its slide a cart's (exported): each rule reads as
+    G2b's belt axis does."""
+    from tests.mech.test_belt_motion import Carriage as BeltCarriage
+
+    class Own(BeltAxis):
+        def checks(self):
+            yield from mech.belt_ok(self.belt, slide=self.slide())
+
+    class Cart(Assembly):
+        def build(self):
+            self.car = BeltCarriage()
+            self.travel = mech.Slide(self.car, along="+x", range=(0 * mm, 100 * mm))
+            self.port("car", self.car)
+            self.port("travel", self.travel)
+
+    class Holder(Assembly):
+        def build(self):
+            self.pulley = Pulley(20)
+            self.idler = Idler(20).at(300 * mm, 0 * mm, 5.75 * mm)
+            self.cart = Cart()
+            self.belt = mech.Belt([(self.pulley, "ccw"), (self.idler, "ccw")],
+                                  ends=(self.cart.car.clamp_a, self.cart.car.clamp_b))
+
+        def checks(self):
+            yield from mech.belt_ok(self.belt, slide=self.cart.travel)
+
+    own = {c.name.split(": ")[1]: c for c in build(Own()).checks if c.name.startswith("belt_ok")}
+    mine = {c.name.split(": ")[1]: c for c in build(Holder()).checks if c.path == "holder"}
+    assert sorted(own) == sorted(mine) and len(mine) == 11
+    for rule, c in mine.items():
+        assert (c.status, c.warns, str(c.measured)) == (own[rule].status, own[rule].warns, str(own[rule].measured)), \
+            (rule, c.message, own[rule].message)
+
+
+def test_drives_with_its_belt_outside_the_motors_and_slides_unit_is_measured_where_the_belt_is():
+    """The motor, gantry and slide a unit's (exported), the pulley, idler and belt the holder's, as `test_sizing.Axis`
+    lays them out: drives via the belt reads as the axis' own via its belt."""
+
+    class Via(Axis):
+        def checks(self):
+            slide = mech.Slide(self.gantry, along="+x", range=(0 * mm, 100 * mm))
+            yield mech.drives(self.motor, slide, via=self.belt, accel=self.accel, speed=self.speed,
+                              friction=self.friction)
+
+    class Unit(Assembly):
+        def build(self):
+            self.motor = Nema(17, 40 * mm).at(0 * mm, 0 * mm, -10 * mm, axis="-z")
+            self.gantry = Gantry()
+            self.travel = mech.Slide(self.gantry, along="+x", range=(0 * mm, 100 * mm))
+            for name in ("motor", "gantry", "travel"):
+                self.port(name, getattr(self, name))
+
+    class Holder(Assembly):
+        def build(self):
+            self.unit = Unit()
+            self.pulley = Pulley(20)
+            self.idler = Idler(20).at(300 * mm, 0 * mm, 5.75 * mm)
+            self.belt = mech.Belt([(self.pulley, "ccw"), (self.idler, "ccw")],
+                                  ends=(self.unit.gantry.clamp_a, self.unit.gantry.clamp_b))
+
+        def checks(self):
+            yield mech.drives(self.unit.motor, self.unit.travel, via=self.belt, accel=Axis.accel, speed=Axis.speed,
+                              friction=Axis.friction)
+
+    mine, theirs = _drives(build(Holder()), "holder"), _drives(build(Via()), "via")
+    assert mine.status == theirs.status == "pass", (mine.message, theirs.message)
+    assert mine.message == theirs.message, mine.message

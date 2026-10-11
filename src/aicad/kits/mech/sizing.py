@@ -36,7 +36,8 @@ def torque_text(q: Quantity) -> str:
 class Drives(Declaration):
     """`drives(...)`'s declaration (G2b spec §3): `motor` (a `Nema` child), the `slide` it moves and the `link` that
     moves it (a `Belt` and its `pulley`, or a `LeadScrewPair`), `accel`, `speed`, `safety`, `closed_loop`, `friction`
-    (a force, or None: by the slide's bearings)."""
+    (a force, or None: by the slide's bearings); `load` the motion as given (the `Train` or the `Slide`: A1, the one
+    a sub-assembly must export)."""
 
     motor: object = None
     slide: object = None
@@ -47,6 +48,7 @@ class Drives(Declaration):
     safety: float | None = None
     closed_loop: bool = False
     friction: Quantity | None = None
+    load: object = None
 
     def default_name(self) -> str:
         from aicad.checks import short_name
@@ -88,14 +90,16 @@ class Lifts(Declaration):
 
 
 def _load(load, what: str, source):
-    """A load: a `Slide` or a `Follower` (their moving parts), child parts or patterns, or a mass."""
+    """A load: a `Slide` or a `Follower` (their moving parts), child parts or patterns (or their exports: A1), or a
+    mass."""
+    from aicad.core.part import export_target
     from aicad.kits.mech.slide import Slide
 
     if isinstance(load, Slide) or type(load).__name__ == "Follower":
         return load
     if isinstance(load, Quantity):
         return require(load, "mass", f"{what} load", source)
-    items = list(load) if isinstance(load, (list, tuple)) else [load]
+    items = [export_target(p) for p in load] if isinstance(load, (list, tuple)) else [load]
     if items and all(isinstance(p, (Part, PartPattern)) for p in items):
         return tuple(items)
     raise _bad(f"{what} load is a mech.Slide (its moving parts), child parts, or a mass like 0.5*kg, got "
@@ -157,7 +161,7 @@ def drives(motor, load, *, accel, speed, safety=None, via=None, closed_loop=Fals
     if friction is not None:
         friction = require(friction, "force", "drives friction", source)
     return Drives(motor, slide, pair, pulley, accel, speed, None if safety is None else float(safety),
-                  bool(closed_loop), friction, name=name, source=source)
+                  bool(closed_loop), friction, load, name=name, source=source)
 
 
 def sag(rod, load, span=None, *, limit=None, share=None, name: str | None = None) -> Sag:

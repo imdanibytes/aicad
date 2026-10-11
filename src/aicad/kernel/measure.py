@@ -305,9 +305,11 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             named = getattr(decl, {"Drives": "motor", "Sag": "rod", "Lifts": "servo"}[kind])
             # the motion it measures: drives' slide; sag's load slide, lifts' follower, when the load is one
             motion = decl.slide if kind == "Drives" else decl.load if isinstance(decl.load, Exported) else None
-            home = _home(node, named, decl, motion)
+            _exported(node, decl.load, decl)  # A1: as given (a drives' Train), exported like a part
+            links = () if kind != "Drives" else (decl.link, decl.pulley)  # a train's belt and pulley: read there too
+            home = _home(node, named, decl, motion, links)
             reader = _MASS.get() or MassReader(node, profile)
-            fn = {"Drives": measure_drives, "Sag": measure_sag, "Lifts": measure_lifts}[type(decl).__name__]
+            fn = {"Drives": measure_drives, "Sag": measure_sag, "Lifts": measure_lifts}[kind]
             return _reported(node, fn(home, decl, reader))
         if type(decl).__name__ == "Holds":  # E1: a load path as a frame
             from aicad.checks import _MASS
@@ -326,6 +328,7 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             from aicad.kernel.mass import MassReader
             from aicad.kernel.units import view
 
+            _exported(node, decl.slide, decl)
             home = _home(node, decl.belt, decl)
             if decl.rule == "frame":  # A1: its loop may close through the checking part (a holds of it, its base)
                 home = view(node)
@@ -340,25 +343,41 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
     )
 
 
-def _home(node: Built, part, decl: Declaration, motion=None) -> Built:
+def _exported(node: Built, motion, decl: Declaration) -> None:
+    """Refuse a `mech` motion a check names (a slide, a follower, a drives' train) that a sub-assembly below `node`
+    holds but does not export (A1 spec §2), naming the export to add (`mech.checks.unexported`)."""
+    from aicad.help_pages import ADDRESSING
+    from aicad.kits.mech.checks import unexported
+    from aicad.kits.mech.slide import Exported
+
+    fix = unexported(node.part, motion) if isinstance(motion, Exported) else None
+    if fix is not None:
+        raise EncapsulationError(f"{motion!r} moves parts of {rel(node, motion.part.owner)}, which does not export it: "
+                                 f"{fix}" + ADDRESSING, path=node.part.path, source=decl.source)
+
+
+def _home(node: Built, part, decl: Declaration, motion=None, links=()) -> Built:
     """Where a mechanism's check is measured (A1): the lowest assembly holding both `part` (a motor, a rod, a servo, a
     belt, named directly or through its export: `_child` refuses an unexported one) and `motion` (the slide, swing or
     follower it measures, when it names one), so the motion's axes, belt and moves are read there. That is the
     motion's own assembly when `part` lives deeper (a motor exported from its mount: reached from there through its
     export), `part`'s when the motion is its or has none, and the assembly holding both when the motion is the deeper
-    (its parts then below the measuring assembly, keyed by `rel`); `node` itself when that is the checking part."""
+    (its parts then below the measuring assembly, keyed by `rel`); `node` itself when that is the checking part.
+    `links` (a drives' belt and pulley, A1 batch) are held there too, so the band is solved where it lives."""
     _child(node, part, decl)
     chain, p = [], part.owner
     while p is not None and p is not node.part:
         chain.append(p)
         p = p.owner
     chain.append(node.part)
-    holder = chain[0]
-    if motion is not None:
-        q = motion.frame
+    k = 0
+    for q in (motion.frame if motion is not None else None, *(getattr(x, "owner", None) for x in links)):
+        if q is None:
+            continue
         while q is not None and not any(q is c for c in chain):
             q = q.owner
-        holder = node.part if q is None else q
+        k = max(k, len(chain) - 1 if q is None else next(i for i, c in enumerate(chain) if c is q))
+    holder = chain[k]
     return node if holder is node.part else _unit_of(node, holder, decl)
 
 

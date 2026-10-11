@@ -240,3 +240,90 @@ def test_a_slide_of_a_whole_sub_assembly_moves_its_parts():
     [c] = [c for c in build(Hatch()).checks if c.name == "turns(cover)"]
     assert c.status == "fail" and "at cover at 27.5" in c.message and "hatch.wall" in c.message, c.message
     assert "cover.roof does not move" not in c.message, c.message
+
+
+# A1 batch fixes: a follower is refused unless exported (T4-I1); a sub-assembly moved whole by a swing or in a grid.
+
+
+def test_an_unexported_follower_is_refused_on_its_swings_export():
+    class Half(PenLift):
+        def build(self):
+            super().build()
+            self.swing = self.lift()
+            self.pen = mech.Follower(self.collar, along="+z", rides_on=self.swing)
+            self.port("swing", self.swing)
+
+    class Carriage(Assembly):
+        def build(self):
+            self.lift_unit = Half()
+
+        def checks(self):
+            yield mech.turns(self, [self.lift_unit.swing, self.lift_unit.pen])
+
+    [c] = [c for c in build(Carriage()).checks if c.path == "carriage"]
+    assert c.status == "fail" and c.code == "encapsulation", c.message
+    assert 'lift_unit.collar is inside lift_unit, which does not export this motion: add self.port("follower", ' \
+           '<the follower>) in Half.build()' in c.message, c.message
+
+
+class Hinge(Part):
+    """A small block at y -40, its axis frame at the origin along +y."""
+
+    def build(self):
+        from aicad import Datum
+
+        self.block = Box(2 * mm, 2 * mm, 2 * mm).at(0 * mm, -40 * mm, 0 * mm)
+        self.f = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+y")
+        self.port("axis", self.f)
+
+
+class Low(Part):
+    def build(self):
+        self.w = Box(5 * mm, 40 * mm, 20 * mm).at(32.5 * mm, 0 * mm, 10 * mm)  # x 30 to 35, z 0 to 20
+
+
+def test_a_swing_of_a_whole_sub_assembly_turns_its_parts():
+    """The lid (its roof z 28.5 to 31.5) swung 90deg about +y comes down at x 28.5 to 31.5 into the low wall."""
+
+    class Flap(Assembly):
+        def build(self):
+            self.hinge = Hinge()
+            self.cover = Lid()
+            self.wall = Low()
+
+        def checks(self):
+            yield mech.turns(self, mech.Swing(self.cover, about=self.hinge.axis, range=(0 * deg, 90 * deg),
+                                              rides=[self.hinge]))
+
+    [c] = [c for c in build(Flap()).checks if c.name == "turns(cover)"]
+    assert c.status == "fail" and "flap.wall" in c.message and "cover.roof" in c.message, c.message
+    assert "does not move" not in c.message, c.message
+
+
+def test_a_grid_with_a_whole_sub_assembly_on_one_slide_moves_its_parts():
+    class Peg(Part):
+        def build(self):
+            self.p = Box(4 * mm, 4 * mm, 4 * mm).at(0 * mm, -80 * mm, 0 * mm)
+
+    class Table(Assembly):
+        def build(self):
+            self.cover = Lid()
+            self.wall = Wall()
+            self.peg = Peg()
+
+        def checks(self):
+            yield mech.turns(self, [mech.Slide(self.cover, along="+x", range=(0 * mm, 60 * mm)),
+                                    mech.Slide(self.peg, along="+y", range=(0 * mm, 10 * mm))])
+
+    [c] = [c for c in build(Table()).checks if c.path == "table" and c.name.startswith("turns")]
+    assert c.status == "fail" and "table.wall" in c.message and "cover.roof" in c.message, c.message
+    assert "does not move" not in c.message, c.message
+
+
+def test_shifts_sum_within_one_frame_only():
+    from aicad.checks import Shift, sum_shifts
+
+    a, b = Unit(), Bed()
+    out = sum_shifts([Shift((1.0, 0.0, 0.0), frame=a), Shift((0.0, 0.0, 3.0), frame=b),
+                      Shift((0.0, 2.0, 0.0), frame=a)])
+    assert [(s.vector, s.frame) for s in out] == [((1.0, 2.0, 0.0), a), ((0.0, 0.0, 3.0), b)]

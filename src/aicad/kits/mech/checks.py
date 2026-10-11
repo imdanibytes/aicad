@@ -344,6 +344,27 @@ def exported_motion(assembly, motion) -> bool:
                                       for p in holder.ports.values())
 
 
+def unexported(assembly, motion) -> str | None:
+    """The fix when `motion`, held by an assembly below `assembly`, is not exported up to one of its direct children
+    (A1 spec §2: a motion named in a check is exported, as a part is): the exports to add, or, for a motion made by a
+    method (`self.axis.train()`: a new one at each call, never the exported one), to keep and export one. None when
+    it is `assembly`'s own, exported all the way, or not below `assembly` (its own checks refuse that)."""
+    from aicad.core.part import export_gap, export_hint, one_level
+
+    holder = motion.part.owner
+    child = holder
+    while child is not None and child is not assembly and child.owner is not assembly:
+        child = child.owner
+    if child is None or child is assembly or (exported_motion(assembly, motion) and not export_gap(assembly, motion)):
+        return None
+    if any(v is motion for v in vars(holder).values()):
+        return f"{export_hint(export_gap(assembly, motion))}, and name it {one_level(assembly, motion)}"
+    kind = type(motion).__name__
+    return (f"the {kind} is made inside {holder.path}, not one it exports (a method makes a new one at each call): "
+            f"keep one and export it in {type(holder).__name__}.build() (self.drive = <the {kind}>; "
+            f"self.port(\"drive\", self.drive)), forwarded a level at a time, then name it self.{child.name}.drive")
+
+
 def _children(assembly, parts, what: str, source, whose: str | None = None, motion=None) -> None:
     """Refuse a moving part that is not a direct child of `assembly` (`check_part`, then its owner), unless `motion`,
     the motion moving it, is exported up to one of `assembly`'s direct children (A1). An unexported one names the
@@ -360,10 +381,11 @@ def _children(assembly, parts, what: str, source, whose: str | None = None, moti
         while holder is not None and holder.owner is not assembly:
             holder = holder.owner
         if holder is not None:  # below a direct child: its motion is that child's to export
+            port = "travel" if what == "slide" else what
             raise ModelError(
                 f"turns {what}: {m.path} is inside {short_name(holder)}, which does not export this motion: add "
-                f"self.port(\"travel\", <the {what}>) in {type(holder).__name__}.build() and use "
-                f"self.{short_name(holder)}.travel", code="encapsulation", source=source)
+                f"self.port(\"{port}\", <the {what}>) in {type(holder).__name__}.build() and use "
+                f"self.{short_name(holder)}.{port}", code="encapsulation", source=source)
         raise _bad(f"turns {what}: {m.path} is not a direct child of {assembly.path}: {whose} are the "
                    f"assembly's own children", source)
 
@@ -583,7 +605,9 @@ def _swing_turns(assembly, swing, followers, steps, also, name, source) -> Rigid
     moving parts' farthest reach from the axis."""
     moving = tuple(swing.moving)
     lifted = tuple(p for f in followers for p in f.moving)
-    _children(assembly, moving + lifted, "swing", source, motion=swing)
+    _children(assembly, moving, "swing", source, motion=swing)
+    for f in followers:  # A1: each follower on its own export, never on its swing's
+        _children(assembly, tuple(f.moving), "follower", source, motion=f)
     for f in followers:
         if f.rides_on is not swing.part:
             raise _bad(f"turns: the follower {short_name(f.part)} rides on {short_name(f.rides_on)}, not the swing's "
@@ -717,7 +741,7 @@ def _grid_turns(assembly, slides, steps, also, name, source) -> Swept:
 def _moves_at(slides, positions) -> dict:
     """Each moving unit's motion with the slides at `positions` (mm), by id: the sum of the slides that move it (A1:
     of those in one frame; slides of two sub-assemblies, whose axes differ, composed)."""
-    from aicad.checks import Composed
+    from aicad.checks import Composed, sum_shifts
 
     out = {}
     for s, p in zip(slides, positions):
@@ -725,12 +749,7 @@ def _moves_at(slides, positions) -> dict:
             out.setdefault(id(m), (m, []))[1].append(s.shift(p))
     moves = {}
     for key, (m, shifts) in out.items():
-        frames = {}
-        for sh in shifts:
-            had = frames.get(id(sh.frame))
-            frames[id(sh.frame)] = sh if had is None else Shift(tuple(a + b for a, b in zip(had.vector, sh.vector)),
-                                                                 frame=sh.frame)
-        parts = tuple(frames.values())
+        parts = sum_shifts(shifts)
         moves[key] = (m, parts[0] if len(parts) == 1 else Composed(parts))
     return moves
 

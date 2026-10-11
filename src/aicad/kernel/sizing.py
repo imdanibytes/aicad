@@ -311,9 +311,9 @@ def _supports(node: Built, rod) -> tuple[float, int] | None:
             for a in hole_axes(child, holes):
                 mouth, into, _ = _world(child, a)
                 cos = abs(sum(x * y for x, y in zip(into, axis)))
-                rel = tuple(p - q for p, q in zip(mouth, o))
-                along = sum(x * y for x, y in zip(rel, axis))
-                off = math.sqrt(max(sum(x * x for x in rel) - along * along, 0.0))
+                d = tuple(p - q for p, q in zip(mouth, o))
+                along = sum(x * y for x, y in zip(d, axis))
+                off = math.sqrt(max(sum(x * x for x in d) - along * along, 0.0))
                 if cos < math.cos(math.radians(0.25)) or off > 0.2:
                     continue
                 depth = spec.depth.value if spec.depth is not None else child_depth(
@@ -372,7 +372,7 @@ def measure_sag(node: Built, decl, reader):
     else:
         # the rod's supports are its own assembly's children (A1: a rail unit's blocks, when the load's slide is
         # the parent's and the check is measured there)
-        found = _supports(node if rod._owner is node.part else _unit_of(node, rod._owner, decl), rod)
+        found = _supports(node if rod.owner is node.part else _unit_of(node, rod.owner, decl), rod)
         if found is None:
             L, how = rod.length.value, Input("span", rod.length, "measured", f"{rod.path}'s length: no two bores "
                                                                             f"found holding it (conservative)")

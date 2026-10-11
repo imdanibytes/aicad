@@ -336,22 +336,26 @@ def combine(moveds) -> "Moved":
         for unit, motion in moved.moves:
             if id(unit) not in turns:
                 order.append(unit)
-                turns[id(unit)], shifts[id(unit)] = [], None
+                turns[id(unit)], shifts[id(unit)] = [], []
             for m in motion.motions if isinstance(motion, Composed) else (motion,):
-                if isinstance(m, Shift):  # summed per frame (A1: two sub-assemblies' axes may differ)
-                    had = shifts[id(unit)] or {}
-                    old = had.get(id(m.frame))
-                    had[id(m.frame)] = m if old is None else Shift(tuple(a + b for a, b in zip(old.vector, m.vector)),
-                                                                  frame=m.frame)
-                    shifts[id(unit)] = had
-                else:
-                    turns[id(unit)].append(m)
+                (shifts if isinstance(m, Shift) else turns)[id(unit)].append(m)
 
     def motion(unit):
-        parts = (*turns[id(unit)], *(shifts[id(unit)] or {}).values())
+        parts = (*turns[id(unit)], *sum_shifts(shifts[id(unit)]))
         return parts[0] if len(parts) == 1 else Composed(parts)
 
     return Moved(" and ".join(m.label for m in moveds), tuple((u, motion(u)) for u in order))
+
+
+def sum_shifts(shifts) -> tuple:
+    """`Shift`s summed per frame, one each, in the order their frames first come (A1: shifts sum only within one
+    frame; two sub-assemblies' axes may differ, so theirs stay apart, composed). `combine`'s and `mech`'s grid's."""
+    frames = {}
+    for sh in shifts:
+        had = frames.get(id(sh.frame))
+        frames[id(sh.frame)] = sh if had is None else Shift(tuple(a + b for a, b in zip(had.vector, sh.vector)),
+                                                             frame=sh.frame)
+    return tuple(frames.values())
 
 
 @dataclass(frozen=True, eq=False)

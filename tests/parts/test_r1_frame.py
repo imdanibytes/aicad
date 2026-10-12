@@ -92,3 +92,66 @@ def test_the_catalog_line_says_how_to_import_and_place_an_extrusion(capsys):
     line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("extrusion HFS5-2040"))
     assert "(from aicad.parts import HFS5_2040)" in line and "grid=20mm" in line, line
     assert 'place it: Extrusion("HFS5-2040", length=...)' in line and line.count("check your part") == 1, line
+
+
+
+# --- the batch-3 review (the T5 minors) ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("given", ["40", "60", "80", "0", "20"])
+def test_a_size_that_is_not_a_whole_profile_name_is_refused(given):
+    """extrusion("40") gave HFS5-2040 (a suffix match): a size is matched whole, "2040", or refused."""
+    with pytest.raises(PartError) as exc:
+        fd.extrusion(given)
+    assert "HFS5-2020, HFS5-2040" in exc.value.message, exc.value.message
+
+
+@pytest.mark.parametrize("size, name", [("2040", "HFS5-2040"), ("3060", "HFS6-3060"), ("2020", "HFS5-2020")])
+def test_the_catalog_finds_one_profile_by_its_size(size, name):
+    from aicad.catalog import lookup
+
+    found = [i for i in lookup(size) if isinstance(i, fd.ExtrusionSpec)]
+    assert [i.name for i in found] == [name], [i.name for i in found]
+    assert [i.name for i in lookup("hfs6")] == ["HFS6-3030", "HFS6-3060"]
+    assert len([i for i in lookup("extrusion") if isinstance(i, fd.ExtrusionSpec)]) == 6
+
+
+@pytest.mark.parametrize("cls, name", [(TNut, "HNTT5-5"), (Bracket, "HBLFSN5")])
+def test_the_docstring_names_each_port(cls, name):
+    """The docstrings named ports that are Holes (`thread`, `holes_a`): agents read them through help."""
+    part = cls(name).record()
+    for port in part.ports:
+        assert f"`{port}`" in cls.__doc__, (cls.__name__, port)
+    assert "Ports `slot`" in TNut.__doc__ and "Holes `thread`" in TNut.__doc__
+    assert "Holes `holes_a`" in Bracket.__doc__
+
+
+def test_each_profile_cites_its_own_page():
+    assert fd.HFS5_2080.area.source.url.endswith("P2_0531-0532_F40_DE.pdf")
+    assert fd.HFS6_3060.area.source.url.endswith("p2_573.pdf")
+    assert fd.HFS5_2040.area.source.url.endswith("p2_529.pdf") and fd.HFS6_3030.area.source.url.endswith("p2_571.pdf")
+
+
+def test_part_numbers_not_in_the_research_say_so():
+    for value, listed in ((fd.HNTT6_5.slot, "HNTT6-6"), (fd.HBLFSN6.allowable, "HBLFSL6")):
+        assert value.source.note.startswith("assumed:") and listed in value.source.note, value.source.note
+    assert fd.TORSION_TYPICAL.note.startswith("assumed:"), fd.TORSION_TYPICAL.note
+
+
+def test_a_profile_of_your_own_weighs_its_own_mass_and_leaves_the_registry_alone():
+    """A spec of your own carries its density (mass per metre over its modelled section): it builds and weighs its
+    mass; nothing is added to MATERIALS. A catalogue profile's density there is the same formula."""
+    import dataclasses
+
+    from aicad.core.units import Quantity
+    from aicad.process import material_of
+    from aicad.profile import Profile
+
+    before = dict(MATERIALS)
+    mine = dataclasses.replace(fd.HFS5_2040, name="MY-2040", mass_per_m=Quantity(1000, "linear density"))
+    part = Extrusion(spec=mine, length=1000 * mm)
+    density = material_of(part, Profile()).density.value
+    grams = volume_props(evaluate(part).body.shape).Mass() / 1000 * density
+    assert grams == pytest.approx(1000, rel=0.005) and MATERIALS == before
+    for spec in fd.EXTRUSIONS.values():
+        assert MATERIALS[spec.material] == pytest.approx(spec.effective_density(), rel=0.002), spec.name

@@ -162,7 +162,8 @@ class Section:
     boundary as points (p, q) along e1 and e2 from the centre (`edge`); `holes`, the loops inside it (a hole through
     the member: Kt); `S` and `S_eff` (∫ r rᵀ dA, 3x3); `core`, how the walls-and-infill core was found ("" none
     asked; "offset" OCCT's 2D offset; "loops" its outline offset in less its holes offset out (OCCT-048); "annulus"
-    a round's, exact; "rectangle" the equivalent rectangle's, when OCCT could offset nothing)."""
+    a round's, exact; "rectangle" the equivalent rectangle's, when OCCT could offset nothing); `cite`, a catalog
+    section's sources as text (R1: the section's, its J's)."""
 
     area: float
     centre: tuple
@@ -182,6 +183,7 @@ class Section:
     S_eff: tuple
     hole_edge: tuple = ()  # boundary points (p, q) on a hole's edge (a hole inside it, or the gap a hole split): Kt
     core: str = ""
+    cite: tuple = ()  # R1: a catalog section's (how its section is known, how its J is), as its record names them
 
     def extent(self, direction) -> float:
         """The region's width along the in-plane `direction` (unit): its depth for a bending that strains along it."""

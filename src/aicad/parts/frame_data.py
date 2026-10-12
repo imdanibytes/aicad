@@ -13,19 +13,26 @@ from typing import ClassVar
 from aicad.cards._core import Source, sourced
 from aicad.catalog import M3, M4, M5, M6, M8, Bolt
 from aicad.core.units import Quantity, g, m, mm
-from aicad.parts.data import _BoughtIn, _refuse
+from aicad.errors import caller_source
+from aicad.parts.data import PartError, _BoughtIn, _refuse
+from aicad.structure.data import ALUMINIUM_6063, HYDRO  # noqa: F401 (EN AW-6063, the profiles' metal: its data's)
 
 # --- sources --------------------------------------------------------------------------------------------------------
 
-MISUMI_5 = Source("Misumi aluminium extrusions, 5 series (slot 6)", "p. 2-529 and 2-531/532: mass, A, Ix, Iy; the "
-                  "drawing's Ø4.2 bore (M5) and slot callout", "maker",
+MISUMI_5 = Source("Misumi aluminium extrusions, 5 series (slot 6)", "p. 2-529 (2020, 2040, 4040): mass, A, Ix, Iy; "
+                  "the drawing's Ø4.2 bore (M5) and slot callout", "maker",
                   url="https://stg0-my.misumi-ec.com/pdf/fa/2014/p2_529.pdf",
                   note="HFS5 is A6N01SS-T5 or 6005A-T5 (US page), EN AC-51400-T5 (German page): both T5")
-MISUMI_6 = Source("Misumi aluminium extrusions, 6 series (slot 8)", "p. 2-571 (3030), 2-573 (3060): mass, A, Ix, Iy; "
-                  "the drawing's Ø6.8 bore (M8)", "maker", url="https://stg0-my.misumi-ec.com/pdf/fa/2014/p2_571.pdf")
+MISUMI_5_DE = Source("Misumi aluminium extrusions, 5 series (slot 6), German catalogue", "p. 2-531/532 (2080): mass, "
+                     "A, Ix, Iy", "maker", url="https://de.misumi-ec.com/pdf/fa/2014/P2_0531-0532_F40_DE.pdf",
+                     note=MISUMI_5.note)
+MISUMI_6 = Source("Misumi aluminium extrusions, 6 series (slot 8)", "p. 2-571 (3030): mass, A, Ix, Iy; the drawing's "
+                  "Ø6.8 bore (M8)", "maker", url="https://stg0-my.misumi-ec.com/pdf/fa/2014/p2_571.pdf")
+MISUMI_6_3060 = Source("Misumi aluminium extrusions, 6 series (slot 8)", "p. 2-573 (3060): mass, A, Ix, Iy", "maker",
+                       url="https://stg0-my.misumi-ec.com/pdf/fa/2014/p2_573.pdf")
 TORSION_TYPICAL = Source("an open T-slot profile's torsion constant", "It about 0.1 of its smaller I", "typical",
                          url="https://www.item24.com/en-gb/directlink/pro/2603",
-                         note="assumed (R1 research): Misumi publishes no It; item's 20x20 has It/I 0.097, item's "
+                         note="assumed: Misumi publishes no It (R1 research); item's 20x20 has It/I 0.097, item's "
                               "and Bosch's 40x40s 0.13 to 0.15 (item Profile 8 40x40: It 1.88cm⁴ of Ix 13.96; Bosch "
                               "40x40L: 1.3 of 9.1). Never slice the profile: its centre bore reads as a closed cell")
 SLOT_TYPICAL = Source("a T-slot's depth", "HFS5 6mm (the 2mm lip and the 4mm cavity of Misumi's slot callout), HFS6 "
@@ -34,10 +41,6 @@ SLOT_TYPICAL = Source("a T-slot's depth", "HFS5 6mm (the 2mm lip and the 4mm cav
                            "sits in it; the real cavity is wider under the lip")
 END_TAP = Source("an extrusion's end tap", "15mm of thread in its centre bore", "typical",
                  note="assumed: Misumi names the tap (M5 in Ø4.2, M8 in Ø6.8), not its depth")
-HYDRO = Source("Hydro EN AW-6063 data sheet", "E 69GPa, G 26GPa; EN 755-2 T5 (t ≤ 10mm) Rp0.2 130MPa", "maker",
-               url="https://hydro.com/globalassets/08-about-hydro/hydro-worldwide/austria/nenzing/alloy-data-sheets/"
-                   "hydro-en-aw-6063.pdf",
-               note="the conservative T5 alloy of the T-slot families; Misumi's HFS alloys are stronger")
 
 
 @dataclass(frozen=True, repr=False)
@@ -45,11 +48,13 @@ class ExtrusionSpec(_BoughtIn):
     """An aluminium T-slot extrusion: `w` (along its own x) x `h` (along y) on a `grid` (Misumi's module), a slot
     `slot` wide centred on each module of each side, `slot_depth` deep (modelled a straight channel); its section's
     `area`, `ix` (about its own x: its height bends about it, a 2040's strong axis) and `iy`, its torsion constant `j`
-    (labelled: no maker publishes Misumi's), `mass_per_m`; each end tapped `tap` (the centre bore its drill)."""
+    (`holds` names its source: Misumi's is a labelled typical 0.1 of the smaller I, as Misumi publishes none; a
+    profile of your own gives its maker's It, item's or Bosch's, with its Source), `mass_per_m`; each end tapped `tap`
+    (the centre bore its drill). Found in the catalog by its name or its size ("2040"), whole."""
 
     kind: ClassVar[str] = "extrusion"
     aliases: ClassVar[tuple[str, ...]] = ("extrusion", "t-slot", "tslot", "aluminium extrusion", "aluminum extrusion",
-                                          "profile", "2020", "2040", "2080", "4040", "3030", "3060", "hfs5", "hfs6")
+                                          "profile")
 
     name: str
     w: Quantity
@@ -70,9 +75,35 @@ class ExtrusionSpec(_BoughtIn):
         return f'Extrusion("{self.name}", length=...)'
 
     @property
+    def words(self) -> tuple[str, ...]:
+        """Its size ("2040"), a catalog query word matched whole: "2040" is this profile, "40" none."""
+        size = self.name.rsplit("-", 1)[-1].lower()
+        return (size,) if size.isdigit() else ()
+
+    @property
     def material(self) -> str:
-        """Its effective material (`aicad.process.MATERIALS`): its mass per metre over its modelled section."""
-        return "extrusion_" + self.name.lower().replace("-", "_")
+        """Its effective material: its mass per metre over its modelled section. The six catalogue profiles' are in
+        `aicad.process.MATERIALS` (`extrusion_<name>`); a spec of your own is `extrusion_custom_<name>`, whose density
+        its `Extrusion` carries (`Extrusion.own_density`: nothing global is written). One with no mass or no section
+        reads the project's default material: `Extrusion` refuses it when it builds."""
+        key = self.name.lower().replace("-", "_")
+        if EXTRUSIONS.get(self.name) == self:
+            return "extrusion_" + key
+        try:
+            self.effective_density()
+        except PartError:
+            return "default"
+        return "extrusion_custom_" + key
+
+    def effective_density(self) -> float:
+        """Its mass per metre over its modelled section (g/cm³: g/m over mm²): the density at which its body weighs
+        `mass_per_m`."""
+        area = self.body_area()
+        if not (area > 0 and self.mass_per_m.value > 0):
+            raise PartError(f"ExtrusionSpec {self.name} has no mass or no section: give mass_per_m= above zero and an "
+                            f"outline (w=, h=) larger than its slots (slot= x slot_depth= on each module of grid=)",
+                            source=caller_source())
+        return self.mass_per_m.value / area
 
     def slots(self) -> tuple:
         """Each slot's centre on its side, `((side, offset), ...)`: side "+x", "-x", "+y", "-y", offset along it."""
@@ -87,7 +118,9 @@ class ExtrusionSpec(_BoughtIn):
         return self.w.value * self.h.value - len(self.slots()) * self.slot.value * self.slot_depth.value
 
     def extra(self) -> dict:
-        return {"slot": f"{self.slot}", "tap": self.tap.name, "J": f"{self.j} ({self.j.source.kind})"}
+        source = getattr(self.j, "source", None)
+        return {"slot": f"{self.slot}", "tap": self.tap.name,
+                "J": f"{self.j} ({source.kind if source is not None else 'your own'})"}
 
 
 def _profile(name, w, h, grid, slot, depth, kg, area, i_a, i_b, tap, source) -> ExtrusionSpec:
@@ -105,22 +138,20 @@ def _profile(name, w, h, grid, slot, depth, kg, area, i_a, i_b, tap, source) -> 
 #                           name         w   h   mod slot depth kg/m  A    Ix     Iy    tap
 HFS5_2020 = _profile("HFS5-2020", 20, 20, 20, 6, 6.0, 0.50, 183, 0.742, 0.742, M5, MISUMI_5)
 HFS5_2040 = _profile("HFS5-2040", 20, 40, 20, 6, 6.0, 0.88, 324, 1.358, 5.13, M5, MISUMI_5)
-HFS5_2080 = _profile("HFS5-2080", 20, 80, 20, 6, 6.0, 1.64, 605, 2.56, 36.0, M5, MISUMI_5)
+HFS5_2080 = _profile("HFS5-2080", 20, 80, 20, 6, 6.0, 1.64, 605, 2.56, 36.0, M5, MISUMI_5_DE)
 HFS5_4040 = _profile("HFS5-4040", 40, 40, 20, 6, 6.0, 1.28, 472, 8.89, 8.89, M5, MISUMI_5)
 HFS6_3030 = _profile("HFS6-3030", 30, 30, 30, 8, 7.0, 0.9, 333, 2.83, 2.83, M8, MISUMI_6)
-HFS6_3060 = _profile("HFS6-3060", 30, 60, 30, 8, 7.0, 1.6, 592, 5.33, 20.56, M8, MISUMI_6)
+HFS6_3060 = _profile("HFS6-3060", 30, 60, 30, 8, 7.0, 1.6, 592, 5.33, 20.56, M8, MISUMI_6_3060)
 EXTRUSIONS = {e.name: e for e in (HFS5_2020, HFS5_2040, HFS5_2080, HFS5_4040, HFS6_3030, HFS6_3060)}
 TAP_DEPTH = sourced(15 * mm, END_TAP)  # an end tap's thread depth
-ALUMINIUM_6063 = (sourced(Quantity(69000, "stress"), HYDRO), sourced(Quantity(130, "stress"), HYDRO),
-                  sourced(Quantity(26000, "stress"), HYDRO))  # E, yield (T5), G
 
 
 def extrusion(name: str = "HFS5-2020") -> ExtrusionSpec:
     """A Misumi T-slot extrusion by name: "HFS5-2020" (or "2020"), 2040, 2080, 4040 (slot 6), "HFS6-3030", 3060 (slot
     8)."""
     key = name.strip().upper() if isinstance(name, str) else None
-    if key is not None and key.isdigit():
-        key = next((k for k in EXTRUSIONS if k.endswith(key)), key)
+    if key is not None and key.isdigit():  # a size, whole: "2040" is HFS5-2040, "40" none
+        key = next((k for k in EXTRUSIONS if k.endswith("-" + key)), key)
     if key not in EXTRUSIONS:
         _refuse("Extrusion", name, ", ".join(EXTRUSIONS) + " (Misumi; 40-series slot-8 and slot-10 profiles are other "
                 "makers')", "Extrusion(spec=ExtrusionSpec(...)) from your profile's drawing")
@@ -172,13 +203,19 @@ class TNutSpec(_BoughtIn):
         return f'TNut("{self.name}")'
 
 
-def _tnut(name, slot, screw, length, depth) -> TNutSpec:
-    return TNutSpec(name, sourced(slot * mm, MISUMI_NUTS), screw, sourced((slot - 0.4) * mm, NUT_TYPICAL),
+MISUMI_NUTS_ANALOGY = Source(MISUMI_NUTS.title, MISUMI_NUTS.where, "maker", url=MISUMI_NUTS.url,
+                             note="assumed: HNTT6-5 (an M5 nut for slot 8) is named by analogy with HNTT5-5; the "
+                                  "research lists only HNTT6-6 for the 6 series: check the part number")
+
+
+def _tnut(name, slot, screw, length, depth, src=MISUMI_NUTS) -> TNutSpec:
+    return TNutSpec(name, sourced(slot * mm, src), screw, sourced((slot - 0.4) * mm, NUT_TYPICAL),
                     sourced(length * mm, NUT_TYPICAL), sourced((depth - 0.2) * mm, NUT_TYPICAL))
 
 
 HNTT5_3, HNTT5_4, HNTT5_5 = (_tnut(f"HNTT5-{s.name[1:]}", 6, s, 10, 6.0) for s in (M3, M4, M5))
-HNTT6_5, HNTT6_6 = (_tnut(f"HNTT6-{s.name[1:]}", 8, s, 12, 7.0) for s in (M5, M6))
+HNTT6_5 = _tnut("HNTT6-5", 8, M5, 12, 7.0, MISUMI_NUTS_ANALOGY)
+HNTT6_6 = _tnut("HNTT6-6", 8, M6, 12, 7.0)
 TNUTS = {t.name: t for t in (HNTT5_3, HNTT5_4, HNTT5_5, HNTT6_5, HNTT6_6)}
 
 
@@ -219,16 +256,23 @@ class BracketSpec(_BoughtIn):
                 "screw": self.screw.name}
 
 
-def _bracket(name, slot, screw, leg, width, t, hole_d, holes, allowable) -> BracketSpec:
+MISUMI_BRACKETS_6 = Source(MISUMI_BRACKETS.title, MISUMI_BRACKETS.where, "maker",
+                           url="https://stg0-my.misumi-ec.com/pdf/fa/2014/p2_585.pdf",
+                           note="assumed: HBLFSN6 is named by analogy with HBLFSN5; the research lists the 6 "
+                                "series' die-cast brackets as HBLFSL6, HBLFSNK6, HBLFSR6 and HBLFSH6, each 1176N with "
+                                "2 x CBM6: check the part number")
+
+
+def _bracket(name, slot, screw, leg, width, t, hole_d, holes, allowable, src=MISUMI_BRACKETS) -> BracketSpec:
     v = lambda x: sourced(x * mm, BRACKET_TYPICAL)  # noqa: E731
-    return BracketSpec(name, sourced(slot * mm, MISUMI_BRACKETS), screw, v(leg), v(width), v(t), v(hole_d), holes,
-                       sourced(Quantity(allowable, "force"), MISUMI_BRACKETS))
+    return BracketSpec(name, sourced(slot * mm, src), screw, v(leg), v(width), v(t), v(hole_d), holes,
+                       sourced(Quantity(allowable, "force"), src))
 
 
 HBLFSN5 = _bracket("HBLFSN5", 6, M5, 20, 20, 4, 5.3, 1, 1176)
 HBLFSSW5 = _bracket("HBLFSSW5", 6, M5, 20, 40, 4, 5.3, 2, 1470)
 HBLTH5 = _bracket("HBLTH5", 6, M5, 20, 20, 4, 5.3, 1, 833)
-HBLFSN6 = _bracket("HBLFSN6", 8, M6, 30, 30, 5, 6.4, 1, 1176)
+HBLFSN6 = _bracket("HBLFSN6", 8, M6, 30, 30, 5, 6.4, 1, 1176, MISUMI_BRACKETS_6)
 HBLSP6 = _bracket("HBLSP6", 8, M6, 30, 30, 5, 6.4, 1, 980)
 BRACKETS = {b.name: b for b in (HBLFSN5, HBLFSSW5, HBLTH5, HBLFSN6, HBLSP6)}
 

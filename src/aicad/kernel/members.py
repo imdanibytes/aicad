@@ -173,10 +173,23 @@ def _group(raw: list, axis) -> list:
     return [[Group(s, w, r) for r in rs] for (s, w, _), rs in zip(raw, regs)]
 
 
+def _cited(source) -> str:
+    """A catalog value's source as its record names it: a `Source` by `structure.data.cite` and what it states, else
+    the spec's own text."""
+    from aicad.cards._core import Source
+    from aicad.structure.data import cite
+
+    return f"{cite(source)}: {source.where}" if isinstance(source, Source) else str(source)
+
+
 def catalog_region(b: Built, sec: dict, axis, s: float):
     """R1: a bought part's catalog section at station `s` along `axis` (world) as a `Section`: its own x and y the
     section's axes (`ix` about x, `iy` about y), its centre on its own z axis, its outline its `w` x `h`, its J the
-    catalog's (kind "catalog")."""
+    spec's (kind "catalog"); `cite` names the section's source and its J's (a typical J says so)."""
+    import dataclasses
+
+    from aicad.cards._core import Source
+    from aicad.structure.data import cite
     from aicad.structure.sections import make
 
     x, y, _ = own_axes(b)
@@ -185,7 +198,11 @@ def catalog_region(b: Built, sec: dict, axis, s: float):
     S = sec["iy"] * np.outer(x, x) + sec["ix"] * np.outer(y, y)  # ∫xx dA = Iy, ∫yy dA = Ix
     w, h = sec["w"] / 2, sec["h"] / 2
     edge = [c + p * x + q * y for p in (-w, 0.0, w) for q in (-h, 0.0, h) if (p, q) != (0.0, 0.0)]
-    return make(sec["area"], c, axis, S, "catalog", sec["j"], sec["area"], S, edge, 0)
+    src = sec.get("source")
+    how = (f"the maker's catalogue section: {cite(src)}" if isinstance(src, Source) and src.kind == "maker" else
+           f"its catalogue section: {cite(src)}" if isinstance(src, Source) else f"its section: {src}")
+    return dataclasses.replace(make(sec["area"], c, axis, S, "catalog", sec["j"], sec["area"], S, edge, 0),
+                               cite=(how, _cited(sec.get("j_source"))))
 
 
 def build_member(frame: Frame, b: Built, e: float, attach, *, walls_t: float = 0.0, phi: float = 1.0,
@@ -198,11 +215,13 @@ def build_member(frame: Frame, b: Built, e: float, attach, *, walls_t: float = 0
     and supports attach at."""
     axis = member_axis(b, attach) if axis is None else np.asarray(axis, float)
     m = Member(uname(b) or b.part.path, b, axis, e, g if g is not None else e / (2 * (1 + NU.value)))
-    catalog = getattr(b.part, "catalog_section", None)
+    # the class's, not the part's: a plain part's __getattr__ would record it and read its caller per member
+    catalog = getattr(type(b.part), "catalog_section", None)
     if catalog is not None:  # R1: a bought extrusion is its catalog section: a slice would read its bore as closed
         axis = own_axes(b)[2] * (1.0 if float(own_axes(b)[2] @ axis) >= 0 else -1.0)
         m.axis = axis
-        raw = [(s, w, [catalog_region(b, catalog(), axis, s)]) for s, w in stations(b.shape, axis, n)]
+        sec = catalog(b.part)
+        raw = [(s, w, [catalog_region(b, sec, axis, s)]) for s, w in stations(b.shape, axis, n)]
     else:
         raw = [(s, w, slice_regions(b.shape, axis, s, walls_t, phi)) for s, w in stations(b.shape, axis, n)]
     m.slices = len(raw)

@@ -255,21 +255,25 @@ METAL = {
 }
 
 
-def _extrusions() -> dict:
-    """R1: EN AW-6063 T5 (Hydro), under its own name and each extrusion's effective-density material."""
-    from aicad.parts.frame_data import ALUMINIUM_6063, EXTRUSIONS
-
-    e, y, g = ALUMINIUM_6063
-    names = ["aluminium_6063", *(spec.material for spec in EXTRUSIONS.values())]
-    return {n: Metal(n, e, y, g) for n in names}
-
-
-METAL.update(_extrusions())
+# R1: EN AW-6063 T5, the T-slot extrusions' metal (its own here, so this module never loads aicad.parts)
+HYDRO = Source("Hydro EN AW-6063 data sheet", "E 69GPa, G 26GPa; EN 755-2 T5 (t ≤ 10mm) Rp0.2 130MPa", "maker",
+               url="https://hydro.com/globalassets/08-about-hydro/hydro-worldwide/austria/nenzing/alloy-data-sheets/"
+                   "hydro-en-aw-6063.pdf",
+               note="the conservative T5 alloy of the T-slot families; Misumi's HFS alloys are stronger")
+ALUMINIUM_6063 = (sourced(Quantity(69000, "stress"), HYDRO), sourced(Quantity(130, "stress"), HYDRO),
+                  sourced(Quantity(26000, "stress"), HYDRO))  # E, yield (T5), G
+METAL["aluminium_6063"] = Metal("aluminium_6063", *ALUMINIUM_6063)
+EXTRUSION_PREFIX = "extrusion_"  # an aicad.parts.Extrusion's effective-density material: `extrusion_<profile>`
 
 
 def material(name: str):
-    """The `Printed` or `Metal` entry named `name`, or None (no stiffness or strength data)."""
-    return PRINTED.get(name) or METAL.get(name)
+    """The `Printed` or `Metal` entry named `name`, or None (no stiffness or strength data). R1: any extrusion's
+    effective-density material (`extrusion_hfs5_2040`, a spec of your own's `extrusion_custom_<name>`) is EN AW-6063
+    T5's (Hydro), under its own name."""
+    found = PRINTED.get(name) or METAL.get(name)
+    if found is None and isinstance(name, str) and name.startswith(EXTRUSION_PREFIX):
+        return Metal(name, *ALUMINIUM_6063)
+    return found
 
 
 # --- the allowable's factors -----------------------------------------------------------------------------------------

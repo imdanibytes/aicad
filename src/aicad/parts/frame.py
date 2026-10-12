@@ -5,7 +5,7 @@ from aicad.core.datums import Datum
 from aicad.core.features import Box, Extrude, Holes
 from aicad.core.part import Part
 from aicad.core.sketch import Sketch
-from aicad.core.units import Length, mm
+from aicad.core.units import Length, Quantity, mm
 from aicad.core.xyz import xyz
 from aicad.hole import tapped
 from aicad.parts.data import _maker_holes, _plain, _screw_hardware
@@ -21,8 +21,8 @@ class Extrusion(Part):
     `end_a`, `end_b` (the tapped holes), `bottom` (z = 0, n −z), `top` (z = length, n +z), and a frame on each slot's
     mouth at the middle of its length, n out of it: `slot_x0` (+x side), `slot_y0` (+y side), `slot_-x0`, `slot_-y0`,
     numbered along the side (a T-nut's place: `joint(self.beam.slot_y0, self.nut.slot)`). In `holds` it is its
-    catalog section (A, Ix, Iy and J, the J labelled), never a slice of this body. Its material is an effective
-    density, so it weighs Misumi's kg/m."""
+    catalog section (A, Ix, Iy and J, each named by its source: Misumi's J a labelled typical), never a slice of this
+    body. Its material is an effective density (a spec of your own carries its own), so it weighs Misumi's kg/m."""
 
     process = "none"
     spec: ExtrusionSpec = HFS5_2020
@@ -39,15 +39,26 @@ class Extrusion(Part):
     def material(self) -> str:
         return self.spec.material
 
+    def own_density(self, name: str):
+        """The density of its spec's own material (an `ExtrusionSpec` of your own: its mass per metre over its
+        section), for `aicad.process.material_of`; None for any other (a catalogue profile's is in `MATERIALS`)."""
+        s = self.spec
+        if name != s.material or not name.startswith("extrusion_custom_"):
+            return None
+        return Quantity(s.effective_density(), "density")
+
     def catalog_section(self) -> dict:
         """Its section as `holds` reads it (R1 spec §2): the catalog's area, second moments about its own x and y (mm⁴)
-        and torsion constant, and its outline (`w`, `h`), in its own axes."""
+        and torsion constant, and its outline (`w`, `h`), in its own axes; `source` the section's (its area's) and
+        `j_source` its J's, each a `Source`, or the spec's own text for a plain value."""
         s = self.spec
+        own = s.source or "your own (no source given)"
         return {"area": s.area.value, "ix": s.ix.value, "iy": s.iy.value, "j": s.j.value, "w": s.w.value,
-                "h": s.h.value, "j_source": s.j.source}
+                "h": s.h.value, "source": getattr(s.area, "source", own), "j_source": getattr(s.j, "source", own)}
 
     def build(self):
         s = self.spec
+        s.effective_density()  # a spec with no mass or no section is refused, naming the fields
         w, h, L = _plain(s.w), _plain(s.h), self.length
         self.body = Box(w, h, L)
         slot, depth = _plain(s.slot), _plain(s.slot_depth)
@@ -82,8 +93,9 @@ class Extrusion(Part):
 class TNut(Part):
     """A T-nut in a T-slot (`TNut("HNTT5-5")`, Misumi): its core, top at z = 0 (the slot's mouth, flush), the rest
     below it in the slot, `length` along y; tapped through for its `screw` from the top. Ports `slot` (the top, n −z:
-    `joint(self.beam.slot_y0, self.nut.slot)` sets it in that slot, along the profile with `turn=`), `thread` (the
-    tapped hole, `screw_fits(M5, 10*mm, through=self.bracket.holes_a, into=self.nut.thread)`)."""
+    `joint(self.beam.slot_y0, self.nut.slot)` sets it in that slot, along the profile with `turn=`) and `screws` (the
+    tapped hole, its hardware the screw); Holes `thread` (`screw_fits(M5, 10*mm, through=self.bracket.holes_a,
+    into=self.nut.thread)`)."""
 
     process = "none"
     material = "steel"
@@ -108,8 +120,9 @@ class Bracket(Part):
     """A corner bracket (`Bracket("HBLFSN5")`, Misumi's allowable load, a typical envelope): an L, leg `a` along +x on
     z = 0 (its underside on one profile), leg `b` up +z at x = 0 (its back on the other), `width` along y, each
     `thickness` thick; each leg's holes for its `screw` drilled from inside the L, so the heads bear on it. Ports
-    `face_a` (leg a's underside, n −z), `face_b` (leg b's back, n −x), `holes_a`, `holes_b` (the Holes:
-    `screw_fits(M5, 10*mm, through=self.bracket.holes_a, into=self.nut_a.thread)`). Misumi rates it, every hole
+    `face_a` (leg a's underside, n −z), `face_b` (leg b's back, n −x), `screws_a`, `screws_b` (each leg's holes, its
+    hardware the screw); Holes `holes_a`, `holes_b` (`screw_fits(M5, 10*mm, through=self.bracket.holes_a,
+    into=self.nut_a.thread)`). Misumi rates it, every hole
     screwed, at `spec.allowable` (1176N for an HBLFSN5); no maker gives its stiffness: brace a corner that must not
     rack."""
 

@@ -1144,11 +1144,16 @@ def _section_text(st) -> str:
         return ""
     kt = (f", x Kt {d.KT_HOLE.value:g} at a hole's edge ({d.cite(d.KT_HOLE.source)})" if st.kt > 1 else
           f"; Kt {d.KT_HOLE.value:g} at a hole's edge ({d.cite(d.KT_HOLE.source)}) where it has one")
-    # R1: a bought extrusion's section is its maker's catalogue's, its J labelled (typical: 0.1 of its smaller I)
-    how = ("the maker's catalogue section; J typical, 0.1 of its smaller I" if sec.kind == "catalog" else
-           "effective: walls round an infill core")
+    if sec.kind == "catalog" and sec.cite:
+        # R1: a bought extrusion's section is its catalogue's and its J its own source's (Misumi's a labelled typical),
+        # each named; its torsion stress reads the outline as the wall, conservative for an open profile (T5 review)
+        how, j_how = sec.cite
+        return (f"section: A {record_text(Quantity(sec.area_eff, 'area'))}, I1 {sec.i1_eff:.3g}mm⁴, I2 "
+                f"{sec.i2_eff:.3g}mm⁴ ({how}), J {sec.j:.3g}mm⁴ ({j_how}); von Mises of N/A + M·c/I and 1.5V/A + "
+                f"T·t/J with t the outline's smaller side (conservative: an open profile's walls are thinner) at the "
+                f"section's edge{kt}")
     return (f"section: A {record_text(Quantity(sec.area_eff, 'area'))}, I1 {sec.i1_eff:.3g}mm⁴, I2 {sec.i2_eff:.3g}mm⁴ "
-            f"({how}), J {sec.j:.3g}mm⁴ ({sec.kind}); von Mises of N/A + M·c/I and "
+            f"(effective: walls round an infill core), J {sec.j:.3g}mm⁴ ({sec.kind}); von Mises of N/A + M·c/I and "
             f"1.5V/A + T·t/J at the section's edge{kt}")
 
 

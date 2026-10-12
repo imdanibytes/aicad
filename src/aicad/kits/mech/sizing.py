@@ -37,7 +37,7 @@ class Drives(Declaration):
     """`drives(...)`'s declaration (G2b spec §3): `motor` (a `Nema` child), the `slide` it moves and the `link` that
     moves it (a `Belt` and its `pulley`, or a `LeadScrewPair`), `accel`, `speed`, `safety`, `closed_loop`, `friction`
     (a force, or None: by the slide's bearings); `load` the motion as given (the `Train` or the `Slide`: A1, the one
-    a sub-assembly must export)."""
+    a sub-assembly must export); R1: `supply` (volts, or None)."""
 
     motor: object = None
     slide: object = None
@@ -49,6 +49,7 @@ class Drives(Declaration):
     closed_loop: bool = False
     friction: Quantity | None = None
     load: object = None
+    supply: float | None = None
 
     def default_name(self) -> str:
         from aicad.checks import short_name
@@ -106,7 +107,7 @@ def _load(load, what: str, source):
                f"{value_text(load)}", source)
 
 
-def drives(motor, load, *, accel, speed, safety=None, via=None, closed_loop=False, friction=None,
+def drives(motor, load, *, accel, speed, safety=None, via=None, closed_loop=False, friction=None, supply=None,
            name: str | None = None) -> Drives:
     """`motor` (a `Nema` child) drives `load` at `accel` and `speed` (G2b spec §3, Oriental Motor's chain): `load` a
     `Train` whose first link is a belt or lead-screw link driving a `Slide`, or a `Slide` with `via=` its `Belt` or
@@ -115,7 +116,9 @@ def drives(motor, load, *, accel, speed, safety=None, via=None, closed_loop=Fals
     `closed_loop`), the belt's pull against Gates' rated working tension x its teeth-in-mesh factor; `friction` a
     force replaces the bearings' (LM8UU: THK's 0.003 and 0.3N of seal drag each, extrapolated). On a slide off level
     the weight along it is added (gravity the built root's -z, named in the check's line and inputs): `friction` is
-    the guides' drag alone, never the weight (router probe: a Z axis given both counted it twice)."""
+    the guides' drag alone, never the weight (router probe: a Z axis given both counted it twice). R1: `supply` the
+    motor driver's supply in volts, a plain number (`supply=48`): the pull-out curve of the highest supply the motor
+    has a curve for at or under it (a NEMA 23 needs one; a NEMA 17's MOONS curves are 24V)."""
     from aicad.kits.mech.belt import Belt
     from aicad.kits.mech.slide import LeadScrewPair, Slide
     from aicad.kits.mech.train import Train
@@ -162,8 +165,12 @@ def drives(motor, load, *, accel, speed, safety=None, via=None, closed_loop=Fals
         raise _bad(f"drives safety is a factor of 1 or more (Oriental: 1.5 to 2), got {value_text(safety)}", source)
     if friction is not None:
         friction = require(friction, "force", "drives friction", source)
+    if supply is not None and (isinstance(supply, bool) or not isinstance(supply, (int, float)) or not supply > 0):
+        raise _bad(f"drives supply is the driver's supply in volts, a plain number like 48 (supply=48), got "
+                   f"{value_text(supply)}", source)
     return Drives(motor, slide, pair, pulley, accel, speed, None if safety is None else float(safety),
-                  bool(closed_loop), friction, load, name=name, source=source)
+                  bool(closed_loop), friction, load, None if supply is None else float(supply), name=name,
+                  source=source)
 
 
 def sag(rod, load, span=None, *, limit=None, share=None, name: str | None = None) -> Sag:

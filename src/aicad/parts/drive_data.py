@@ -746,7 +746,9 @@ _RPMS = (0, 300, 600, 900, 1200, 1800)
 class MotorTorque:
     """A stepper's torque data: `holding` torque, `rotor` inertia, its winding (`current` A, `resistance` ohm,
     `inductance` mH: plain numbers), and `pullout`, ((rpm, fraction of holding), ...) at 24V and about 2A; `source`
-    the curve's."""
+    the curve's. R1: `curves`, ((volts, ((rpm, fraction), ...)), ...) a NEMA 23's pull-out by supply (Novanta's, read
+    by eye to about ±10%; a model with no curve of its own takes its closest electrical twin's, `twin`), past the
+    last speed falling as 1/speed (Gecko) to twice it."""
 
     holding: Quantity
     rotor: Quantity
@@ -755,10 +757,37 @@ class MotorTorque:
     inductance: float | None
     pullout: tuple | None
     source: Source | None = None
+    curves: tuple = ()  # R1: ((volts, ((rpm, fraction), ...)), ...), lowest supply first
+    twin: str = ""  # R1: the model whose curves these are, when not its own
 
     def pullout_at(self, rpm_value: float) -> float | None:
         """The fraction of holding torque at `rpm_value`, linear between the table's speeds; None past its last."""
         return None if self.pullout is None else _pullout_at(self.pullout, rpm_value)
+
+    def supplies(self) -> tuple:
+        """The supplies (V) it has a curve for (R1: NEMA 23's 24, 45, 75; a NEMA 17's MOONS 24)."""
+        return tuple(v for v, _ in self.curves) if self.curves else ((24.0,) if self.pullout else ())
+
+    def at_supply(self, rpm_value: float, supply: float | None) -> tuple[float | None, float | None, bool]:
+        """`(fraction, the curve's volts, past its last speed)` at `rpm_value` on a `supply` (V): the curve of the
+        highest supply at or under it (torque rises with voltage: the conservative one); None when the motor has no
+        curve at or under it (or it needs a supply and none is given), or past twice the curve's last speed."""
+        if not self.curves:
+            if self.pullout is None or (supply is not None and supply < 24.0 - 1e-9):
+                return None, None, False
+            return self.pullout_at(rpm_value), 24.0, False
+        if supply is None:
+            return None, None, False
+        under = [(v, pts) for v, pts in self.curves if v <= supply + 1e-9]
+        if not under:
+            return None, None, False
+        volts, points = under[-1]
+        last = points[-1][0]
+        if rpm_value <= last + 1e-9:
+            return _pullout_at(points, rpm_value), volts, False
+        if rpm_value > ROLL_OFF.value * last + 1e-9:
+            return None, volts, True
+        return points[-1][1] * last / rpm_value, volts, True
 
     def available(self, speed: Quantity) -> Quantity | None:
         """The pull-out torque at `speed` (an angular speed), or None past the table."""
@@ -799,8 +828,102 @@ def pullout_shape_at(rpm_value: float) -> float | None:
 
 
 def motor_torque(size: int, length: Quantity) -> MotorTorque | None:
-    """NEMA `size`'s torque data at body `length`, or None (only NEMA 17 at 34, 40 and 48mm have it)."""
+    """NEMA `size`'s torque data at body `length`, or None (only NEMA 17 at 34, 40 and 48mm have it; a NEMA 23's
+    comes with its model, `nema23_model`)."""
     return MOTOR_TORQUE.get((size, round(length.value)))
+
+
+# --- NEMA 23 by model and supply (R1 spec §2) ----------------------------------------------------------------------
+
+_NOVANTA = "https://novanta.com/robotics-automation/wp-content/uploads/sites/3/2026/01/Nema23_motors_2022.pdf"
+NOVANTA_23 = Source("Novanta IMS NEMA 23 motors (2022)", "electrical tables; p. 3 speed-torque curves at 24, 45 and "
+                    "75V, read by eye at 300, 600 and 1200rpm, about ±10%", "maker", url=_NOVANTA,
+                    note="the drive conditions are not stated on the sheet")
+GECKO = Source("Geckodrive, step motor basics", "above the corner speed, torque falls roughly as 1/speed; doubling "
+               "the supply doubles the corner speed", "maker",
+               url="https://www.forum.linuxcnc.org/media/kunena/attachments/28339/Step_motor_basics.pdf",
+               note="R1: a curve read to 1200rpm is carried as 1/speed to twice that, then refused")
+STEPPERONLINE = Source("StepperOnline 23HS22-2804S and 23HS30-2804S (resellers' and the maker's titles)", "56mm, "
+                       "1.2 or 1.26N·m, 2.8A, 2.5mH; 76.5mm, 1.9 or 2.0N·m, 2.8A, 4.36mH, 500g·cm² (a search summary "
+                       "of its datasheet)", "typical",
+                       url="https://ozrobotics.com/shop/nema-23-bipolar-1-8deg-1-26nm-and-2-8a-with-4-wires/",
+                       note="the lower holding torque of the two listings is the value; omc-stepperonline.com was "
+                            "blocked")
+ORIENTAL_PKP = Source("Oriental Motor PKP268D28AA and PKP268D28M-L", "76mm, 2.26N·m, 2.8A, 4.4mH, 494g·cm²; with "
+                      "its power-off brake 112.5mm long, 640g·cm²", "maker",
+                      url="https://e2e.ti.com/cfs-file/__key/communityserver-discussions-components-files/38/"
+                          "PKP268D28M_2D00_L_2D00_StepperMotor.pdf")
+ROTOR_23_TYPICAL = Source("a 54 to 56mm NEMA 23's rotor inertia", "260g·cm² (Novanta M-2222-3.0)", "typical",
+                          url=_NOVANTA, note="assumed: the 23HS22-2804S's was not found")
+TWIN = Source("a NEMA 23 with no curve of its own", "its closest electrical twin's Novanta curve, as a fraction of "
+              "its holding torque", "typical", url=_NOVANTA,
+              note="assumed: the 23HS22 (2.5mH) takes the M-2222-3.0's (2.6mH), the 76mm motors the M-2231-3.0's "
+                   "(R1 research)")
+BRAKE_TYPICAL = Source("a stepper's power-off brake", "its static torque taken as the motor's holding torque",
+                       "typical", note="assumed: the research read the PKP268D28M-L's length and inertia, not its "
+                                       "brake's torque; give Nema(..., brake=) from your datasheet")
+NEMA23_SHAPE_SOURCE = Source("a NEMA 23 with no model", "the lower of Novanta's two curves at each speed and supply, "
+                             "as a fraction of holding", "typical", url=_NOVANTA,
+                             note="assumed: a declared holding torque with no curve of its own")
+ROLL_OFF = Factor(2.0, GECKO)  # a curve is carried past its last speed (1/speed) to this times it
+
+
+def _curve(f300, f600, f1200) -> tuple:
+    """A Novanta curve as fractions: flat below 300rpm (no reading under it), linear between readings."""
+    return ((0, f300), (300, f300), (600, f600), (1200, f1200))
+
+
+def _novanta(holding, readings) -> tuple:
+    """`readings` {volts: (N·cm at 300, 600, 1200rpm)} as fractions of `holding` (N·m)."""
+    return tuple((float(v), _curve(*(r / 100 / holding for r in pts))) for v, pts in sorted(readings.items()))
+
+
+M2222_CURVES = _novanta(1.02, {24: (68, 28, 8), 45: (76, 57, 18), 75: (84, 77, 50)})
+M2231_CURVES = _novanta(1.69, {24: (74, 29, 18), 45: (106, 53, 36), 75: (135, 106, 54)})
+NEMA23_SHAPE = tuple((v, tuple((r, min(fa, fb)) for (r, fa), (_, fb) in zip(a, b)))
+                     for (v, a), (_, b) in zip(M2222_CURVES, M2231_CURVES))
+
+
+@dataclass(frozen=True)
+class Nema23Model:
+    """A NEMA 23 catalogue motor (R1): `length` its body's, `shaft`, its `torque` (holding, rotor, winding and its
+    pull-out curves by supply), `brake` its power-off brake's static torque (None: none)."""
+
+    name: str
+    length: Quantity
+    shaft: Quantity
+    torque: MotorTorque
+    brake: Quantity | None = None
+
+
+def _model(name, length, shaft, holding, amps, ohm, mh, rotor, src, rotor_src, curves, twin="", brake=False):
+    curve_src = NOVANTA_23 if not twin else TWIN
+    torque = MotorTorque(sourced(holding * N * m, src), sourced(rotor * g * CM2, rotor_src), amps, ohm, mh, None,
+                         curve_src, curves=curves, twin=twin)
+    return Nema23Model(name, sourced(length * mm, src), sourced(shaft * mm, src), torque,
+                       sourced(holding * N * m, BRAKE_TYPICAL) if brake else None)
+
+
+NEMA23_MODELS = {m.name: m for m in (
+    _model("23HS22-2804S", 56, 6.35, 1.2, 2.8, 0.9, 2.5, 260, STEPPERONLINE, ROTOR_23_TYPICAL, M2222_CURVES,
+           "M-2222-3.0"),
+    _model("23HS30-2804S", 76.5, 6.35, 1.9, 2.8, 1.17, 4.36, 500, STEPPERONLINE, STEPPERONLINE, M2231_CURVES,
+           "M-2231-3.0"),
+    _model("PKP268D28AA", 76, 8, 2.26, 2.8, 1.23, 4.4, 494, ORIENTAL_PKP, ORIENTAL_PKP, M2231_CURVES, "M-2231-3.0"),
+    _model("PKP268D28M-L", 112.5, 8, 2.26, 2.8, 1.23, 4.4, 640, ORIENTAL_PKP, ORIENTAL_PKP, M2231_CURVES,
+           "M-2231-3.0", brake=True),
+    _model("M-2222-3.0", 54, 6.35, 1.02, 3.0, 0.85, 2.6, 260, NOVANTA_23, NOVANTA_23, M2222_CURVES),
+    _model("M-2231-3.0", 76, 6.35, 1.69, 3.0, 0.95, 3.36, 460, NOVANTA_23, NOVANTA_23, M2231_CURVES),
+)}
+
+
+def nema23_model(name: str) -> Nema23Model:
+    found = NEMA23_MODELS.get(name.strip().upper()) if isinstance(name, str) else None
+    if found is None:
+        _refuse("Nema(23) model", name, "NEMA 23 models " + ", ".join(NEMA23_MODELS),
+                "Nema(23, torque=1.26*N*m, inertia=260*g*cm**2) from your datasheet (it then takes the lower of "
+                "Novanta's two curves: give drives(..., supply=))")
+    return found
 
 
 # --- sizing constants -------------------------------------------------------------------------------------------------
@@ -840,6 +963,7 @@ __all__ = [
     "IDLER_16T", "IDLER_16T_9", "IDLER_16_SMOOTH", "IDLER_20T", "IDLER_20T_9", "IDLER_20_SMOOTH", "INERTIA_CLOSE",
     "INERTIA_CLOSED", "INERTIA_OPEN", "INSTALL_SLACK", "IdlerSpec", "KEYSTONE_FEET", "LM8UU_DYNAMIC", "LONG_SPAN",
     "MESH_TEETH", "MG90S", "MIN_GROOVES", "MIN_GROOVES_PREFERRED", "MIN_WRAP", "MISALIGN", "MKS_DLC32",
+    "NEMA23_MODELS", "NEMA23_SHAPE", "Nema23Model", "nema23_model", "M2222_CURVES", "M2231_CURVES", "ROLL_OFF",
     "MOTOR_TORQUE", "MU_BALL_BUSHING", "MU_NUT", "MU_PRINTED", "MU_RAIL", "MotorTorque", "PEN_MAX", "PULLEY_16T",
     "PULLEY_16T_9", "PULLEY_20T", "PULLEY_20T_9", "PULLEYS",
     "PULLOUT_SHAPE", "PulleySpec", "RACK_SPAN", "SAFETY", "SAG_LIMIT",

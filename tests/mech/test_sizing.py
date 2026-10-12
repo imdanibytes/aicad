@@ -232,7 +232,7 @@ def test_a_motor_with_its_curve_records_the_pull_out_it_used():
 
 @pytest.mark.parametrize("motor", [
     lambda: Nema(17, 40 * mm, torque=0.48 * N * 1000 * mm),  # a datasheet's torque: the table's curve is not its
-    lambda: Nema(23, torque=1.26 * N * 1000 * mm, inertia=300 * g * cm ** 2),  # no curve at all
+    # R1: a declared NEMA 23 takes the lower of Novanta's curves by supply (tests/parts/test_r1_nema23.py)
 ])
 def test_a_motor_with_no_curve_of_its_own_takes_moons_shape_not_a_flat_fraction(motor):
     """I1: at 1800rpm about 0.2 of holding (the lowest of MOONS' three curves, 0.18), never the flat 0.7; typical."""

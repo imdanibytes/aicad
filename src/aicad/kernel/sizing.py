@@ -113,16 +113,30 @@ def _given(name: str, q, how: str) -> Input:
     from aicad.cards._core import Source
 
     source = getattr(q, "source", None)
-    if isinstance(source, Source):
-        return Input(name, q, "datasheet", str(source))
+    if isinstance(source, Source):  # R1: a typical value (a braked model's brake, a rotor not found) says so
+        return Input(name, q, "typical" if source.kind == "typical" else "datasheet", str(source))
     return Input(name, q, "declared", f"Nema(..., {how}=)")
 
 
-def _pullout(torque, speed_rpm: float) -> tuple[float | None, Input | None, str]:
-    """`(fraction, its input, its words)`: the motor's own curve (MOONS', when its holding torque is the table's),
-    else MOONS' curve shape scaled by its holding torque, typical (`drive_data.PULLOUT_SHAPE`)."""
+def _pullout(torque, speed_rpm: float, supply: float | None = None) -> tuple[float | None, Input | None, str]:
+    """`(fraction, its input, its words)`: R1, a motor with curves by supply (a NEMA 23: Novanta's, or its twin's)
+    at the highest supply it has a curve for at or under `supply`, past its last speed as 1/speed (Gecko); the motor's
+    own MOONS curve (24V, when its holding torque is the table's), else MOONS' curve shape scaled by its holding
+    torque, typical (`drive_data.PULLOUT_SHAPE`)."""
     from aicad.cards._core import Source
 
+    if torque.curves:
+        fraction, volts, past = torque.at_supply(speed_rpm, supply)
+        if fraction is None:
+            return None, None, ""
+        whose = (f"{torque.twin}'s curve, its closest twin" if torque.twin else
+                 "the lower of Novanta's two curves" if torque.source is dd.NEMA23_SHAPE_SOURCE else "Novanta's curve")
+        words = (f"{whose} at {volts:g}V (for a {supply:g}V supply)" + (", past 1200rpm as 1/speed (Gecko)" if past
+                                                                        else ""))
+        return fraction, Input("pull-out", fraction, "datasheet" if not torque.twin else "typical",
+                               str(torque.source)), words
+    if supply is not None and supply < 24.0 - 1e-9:  # R1: MOONS' curves are 24V
+        return None, None, ""
     if torque.pullout is not None and isinstance(getattr(torque.holding, "source", None), Source):
         fraction = torque.pullout_at(speed_rpm)
         words = f"MOONS 2013, 24V, {torque.current:g}A"
@@ -200,6 +214,29 @@ def _racking(node: Built, decl, reader, parts, centre, pull: float) -> str:
             f"rule, PBC, μ {dd.MU_PRINTED.value:g}: a placeholder){tail}")
 
 
+def _no_curve(torque, speed_rpm: float, decl, drive) -> str:
+    """Why no pull-out torque is read (R1): no supply given to a motor with curves by supply, a supply under its
+    lowest curve, or a speed past its curve."""
+    if torque.curves and decl.supply is None:
+        return (f"{decl.motor.path}'s pull-out depends on its driver's supply: give it, drives(..., supply=48) (its "
+                f"curves: {', '.join(f'{v:g}V' for v in torque.supplies())})")
+    supplies = torque.supplies() or (24.0,)  # a declared motor's MOONS shape is the 24V one too
+    if decl.supply is not None and decl.supply < supplies[0] - 1e-9:
+        return (f"no pull-out curve at {decl.supply:g}V or under for {decl.motor.path} (its curves: "
+                f"{', '.join(f'{v:g}V' for v in supplies)}): a supply of {supplies[0]:g}V or more")
+    if not torque.curves:
+        return (f"{speed_rpm:.0f}rpm ({decl.speed} on the {drive.what}) is past MOONS' pull-out curve (1800rpm, 24V): "
+                f"slow it, or {drive.slower}")
+    return (f"{speed_rpm:.0f}rpm ({decl.speed} on the {drive.what}) is past {decl.motor.path}'s pull-out curve "
+            f"(read to 1200rpm, carried as 1/speed to 2400rpm): slow it, or {drive.slower}")
+
+
+def _supply_fix(torque, decl) -> str:
+    """A NEMA 23's short torque at speed: a higher supply, when it has a higher curve (R1)."""
+    higher = [v for v in torque.supplies() if decl.supply is not None and v > decl.supply + 1e-9]
+    return f", or a higher supply ({higher[0]:g}V: its pull-out holds to higher speeds)" if higher else ""
+
+
 def measure_drives(node: Built, decl, reader):
     from aicad.kernel.measure import _result
     from aicad.kits.mech.belt import Belt
@@ -207,7 +244,8 @@ def measure_drives(node: Built, decl, reader):
     torque = decl.motor.spec.torque
     if torque is None:
         return _result(node, decl, FAIL, f"{decl.motor.path} ({decl.motor.spec.name} {decl.motor.spec.length}) has no "
-                       f"torque data in aicad.parts (NEMA 17 at 34, 40 and 48mm): give its datasheet's, "
+                       f"torque data in aicad.parts (NEMA 17 at 34, 40 and 48mm; NEMA 23 by model, "
+                       f"Nema(23, model=\"23HS22-2804S\")): give its datasheet's, "
                        f"Nema(..., torque=0.45*N*m, inertia=57*g*cm**2)")
     slide = decl.slide
     parts = list(slide.moving)
@@ -233,7 +271,7 @@ def measure_drives(node: Built, decl, reader):
     need = (t_load + t_acc) * sf
     speed_rpm = v / (2 * math.pi * r) * 60
     holding = torque.holding.value * 1000  # N·mm
-    fraction, out_input, curve = _pullout(torque, speed_rpm)
+    fraction, out_input, curve = _pullout(torque, speed_rpm, decl.supply)
     tilt = math.degrees(math.asin(min(abs(up), 1.0)))
     slope = "vertical" if tilt > 90 - 1e-6 else f"{tilt:.3g}deg from level"
     lifted = [Input("weight", Quantity(rise, "force"), "derived", f"m·g along the slide ({slope}): drives adds it")] \
@@ -243,10 +281,10 @@ def measure_drives(node: Built, decl, reader):
               Input("S_f", sf, *(("declared",) if decl.safety is not None else ("datasheet", str(dd.SAFETY.source)))),
               *f_inputs, *lifted, _given("holding", torque.holding, "torque"), _given("rotor", torque.rotor, "inertia"),
               Input("speed", speed_rpm * rpm, "derived", f"v / (2π·r) on the {drive.what}"),
+              *([Input("supply", decl.supply, "declared", "drives(..., supply=)")] if decl.supply is not None else []),
               *([out_input] if out_input is not None else [])]
     if fraction is None:
-        return _result(node, decl, FAIL, f"{speed_rpm:.0f}rpm ({decl.speed} on the {drive.what}) is past MOONS' "
-                       f"pull-out curve (1800rpm, 24V): slow it, or {drive.slower}", inputs=inputs)
+        return _result(node, decl, FAIL, _no_curve(torque, speed_rpm, decl, drive), inputs=inputs)
     avail = holding * fraction
     ratio = (m_kg * 1000 * r * r) / rotor
     limit = (dd.INERTIA_CLOSED if decl.closed_loop else dd.INERTIA_OPEN).value
@@ -264,7 +302,7 @@ def measure_drives(node: Built, decl, reader):
             f"mid-band resonance and {unchecked}")
     inertia = f"; inertia ratio {ratio:.1f} (limit {limit:g}, Oriental)"
     if need > avail:
-        return _result(node, decl, FAIL, f"{head}: short; {drive.short}{inertia}{tail}",
+        return _result(node, decl, FAIL, f"{head}: short; {drive.short}{_supply_fix(torque, decl)}{inertia}{tail}",
                        Quantity(need / 1000, "torque"), Quantity(avail / 1000, "torque"), inputs=inputs)
     warns = None
     driver = "" if decl.closed_loop else ", or a closed-loop driver (limit 30)"

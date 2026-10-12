@@ -293,7 +293,8 @@ class NemaSpec(_BoughtIn):
     on a `bolts` square, `tapped` deep into the motor, or through `flange_hole`s in a `flange_t` flange on NEMA 23),
     its `shaft` (`shaft_length` from the boss face, a D-flat `flat` across over its last `flat_length`), its body
     `length` (one of `lengths`) and a `connector` keep-out (width, height, proud). Its `torque`: holding torque, rotor
-    inertia and the pull-out fractions, NEMA 17 at 34, 40 and 48mm only (G2b)."""
+    inertia and the pull-out fractions, NEMA 17 at 34, 40 and 48mm only (G2b); R1: a NEMA 23 `model` brings its own,
+    with pull-out curves by supply, and a `brake` its power-off brake's static torque (None: none)."""
 
     kind: ClassVar[str] = "motor"
     aliases: ClassVar[tuple[str, ...]] = ("motor", "stepper", "stepper motor", "nema", "nema motor")
@@ -317,10 +318,12 @@ class NemaSpec(_BoughtIn):
     source: str = field(default="", compare=False)
     torque: object = None  # a drive_data.MotorTorque, or None
     screw_source: Source | None = None  # why `screw` is the one it is, where its drawing does not name it (assumed)
+    model: str = ""  # R1: a NEMA 23's catalogue model (drive_data.NEMA23_MODELS)
+    brake: Quantity | None = None  # R1: a power-off brake's static torque (None: none)
 
     @property
     def name(self) -> str:
-        return f"NEMA{self.size}"
+        return f"NEMA{self.size}" + (f" {self.model}" if self.model else "")
 
     @property
     def words(self) -> tuple[str, ...]:
@@ -328,6 +331,8 @@ class NemaSpec(_BoughtIn):
 
     @property
     def part(self) -> str:
+        if self.model:
+            return f'Nema({self.size}, model="{self.model}")'
         return f"Nema({self.size}, length={self.length.value:g}*mm)"
 
     def pattern(self) -> list[tuple[Quantity, Quantity]]:
@@ -345,6 +350,11 @@ class NemaSpec(_BoughtIn):
             out["screw"] = self.screw.name
         if self.torque is not None:
             out["holding"] = f"{self.torque.holding}"
+            if self.torque.curves:
+                out["supplies"] = "/".join(f"{v:g}" for v in self.torque.supplies()) + "V" + (
+                    f" ({self.torque.twin}'s curves)" if self.torque.twin else "")
+        if self.brake is not None:
+            out["brake"] = f"{self.brake}"
         return out
 
 
@@ -360,20 +370,47 @@ _DEFAULT_LENGTH = {14: 36, 17: 40, 23: 55}
 
 
 def nema(size: int = 17, length: Quantity | None = None, torque: Quantity | None = None,
-         inertia: Quantity | None = None) -> NemaSpec:
+         inertia: Quantity | None = None, *, model: str | None = None, brake: Quantity | None = None) -> NemaSpec:
     """A NEMA 14, 17 or 23 stepper of body `length` (one of the drawings' families; default 36, 40 and 55mm): at its
     default length the module's `NEMA14`, `NEMA17` or `NEMA23` itself. `torque` (holding, N·m) and `inertia` (rotor,
-    g·cm²) from your motor's datasheet replace the table's (G2b: NEMA 17 at 34, 40 and 48mm has one)."""
-    spec = _nema(size, length)
+    g·cm²) from your motor's datasheet replace the table's (G2b: NEMA 17 at 34, 40 and 48mm has one). R1: a NEMA 23
+    `model` ("23HS22-2804S", ...: `drive_data.NEMA23_MODELS`) brings its length, shaft, torque and pull-out curves by
+    supply (and a braked model its brake); `brake` a power-off brake's static torque from your datasheet."""
+    if model is not None:
+        spec = _model23(size, model, length)
+    else:
+        spec = _nema(size, length)
+    if brake is not None:
+        spec = dataclasses.replace(spec, brake=require(brake, "torque", "Nema brake", caller_source()))
     if torque is not None or inertia is not None:
         return dataclasses.replace(spec, torque=_torque(spec, torque, inertia))
+    if model is not None or brake is not None:
+        return spec
     constant = _NEMA.get(size) if isinstance(size, int) else None
     return constant if constant is not None and spec == constant else spec
 
 
+def _model23(size, model, length=None) -> NemaSpec:
+    """A NEMA 23 catalogue model's spec (R1): NEMA 23's face, the model's length, shaft, torque and brake."""
+    from aicad.parts.drive_data import nema23_model
+
+    if size != 23:
+        _refuse("Nema model", model, "models for NEMA 23 only", f"Nema({size}, length=...)")
+    found = nema23_model(model)
+    if length is not None and abs(require(length, "length", "Nema length", caller_source()).value
+                                  - found.length.value) > 1e-6:
+        _refuse("Nema length", length, f"{found.name} at {found.length} only",
+                f'Nema(23, model="{found.name}") without length= (the model has its own), or Nema(23, length=...) '
+                f"with no model")
+    base = _nema(23, None)
+    return dataclasses.replace(base, length=found.length, lengths=(found.length,), shaft=found.shaft,
+                               torque=found.torque, model=found.name, brake=found.brake)
+
+
 def _torque(spec, torque, inertia):
-    """The motor's torque data (G2b): NEMA 17's table by length, the user's datasheet values replacing it."""
-    from aicad.parts.drive_data import MotorTorque
+    """The motor's torque data (G2b): NEMA 17's table by length, the user's datasheet values replacing it; a NEMA 23
+    of no model the lower of Novanta's two curves (R1), a supply then needed."""
+    from aicad.parts.drive_data import NEMA23_SHAPE, NEMA23_SHAPE_SOURCE, MotorTorque
 
     table = spec.torque
     source = caller_source()
@@ -384,8 +421,11 @@ def _torque(spec, torque, inertia):
     if holding is None or rotor is None:
         _refuse(f"Nema({spec.size}) torque data", f"{spec.length}", "torque data for NEMA 17 at 34, 40 and 48mm",
                 "give both: Nema(23, torque=1.26*N*m, inertia=300*g*cm**2) from your motor's datasheet")
+    if table is None and spec.size == 23:  # R1: no curve of its own: Novanta's lower, by supply
+        return MotorTorque(holding, rotor, None, None, None, None, NEMA23_SHAPE_SOURCE, curves=NEMA23_SHAPE)
     return MotorTorque(holding, rotor, *((table.current, table.resistance, table.inductance, table.pullout,
-                                          table.source) if table is not None else (None,) * 5))
+                                          table.source) if table is not None else (None,) * 5),
+                       **({"curves": table.curves, "twin": table.twin} if table is not None else {}))
 
 
 _NEMA: dict[int, NemaSpec] = {}
@@ -1221,8 +1261,14 @@ FINGERS = sourced(20 * mm, HAND_TYPICAL)  # a thumb screw's finger zone: its kno
 # aicad.parts/__init__ imports this module before drive_data: keep both orders (tests/parts/test_drive_data.py)
 NEMA14, NEMA17, NEMA23 = _nema(14, None), _nema(17, None), _nema(23, None)
 _NEMA.update({14: NEMA14, 17: NEMA17, 23: NEMA23})
+# R1: NEMA 23 catalogue models, with their pull-out curves by supply (drive_data.NEMA23_MODELS)
+NEMA23_23HS22, NEMA23_23HS30, NEMA23_PKP268, NEMA23_PKP268_BRAKE, NEMA23_M_2222, NEMA23_M_2231 = (
+    nema(23, model=name) for name in ("23HS22-2804S", "23HS30-2804S", "PKP268D28AA", "PKP268D28M-L", "M-2222-3.0",
+                                      "M-2231-3.0"))
+NEMA23_MODEL_ITEMS = (NEMA23_23HS22, NEMA23_23HS30, NEMA23_PKP268, NEMA23_PKP268_BRAKE, NEMA23_M_2222,
+                      NEMA23_M_2231)
 
-ITEMS = [NEMA14, NEMA17, NEMA23, *COUPLERS, TR8X2, TR8X8, T8, *RODS, *LINEAR_BEARINGS.values(),
+ITEMS = [NEMA14, NEMA17, NEMA23, *NEMA23_MODEL_ITEMS, *COUPLERS, TR8X2, TR8X8, T8, *RODS, *LINEAR_BEARINGS.values(),
          *SHAFT_SUPPORTS.values(), *BEARING_BLOCKS.values(), *RAILS.values(), *CARRIAGES.values(),
          *BALL_BEARINGS.values(), B688ZZ, F688ZZ,
          *PILLOW_BLOCKS.values(), *KEYS.values(), PH1, PH2, B695, F695]
@@ -1235,7 +1281,8 @@ __all__ = [
     "F624", "F625", "F626", "F688", "F688ZZ", "FINGERS", "HAND_D", "HAND_L", "ITEMS", "KEYS", "KFL08", "KP08", "LM10LUU",
     "LM10UU", "LM12LUU", "LM12UU", "LM8LUU", "LM8UU", "MGN12", "MGN12C", "MGN12H", "MGN9", "MGN9C", "MGN9H",
     "MGN15", "MGN15C", "MGN15H", "HGR15", "HGR20", "HGH15CA", "HGH20CA", "HGW15CC", "HGW20CC",
-    "NEMA14", "NEMA17", "NEMA23", "PH1", "PH2", "ROD10", "ROD12", "ROD8", "SC10UU", "SC12UU", "SC8UU", "SK10",
+    "NEMA14", "NEMA17", "NEMA23", "NEMA23_23HS22", "NEMA23_23HS30", "NEMA23_PKP268", "NEMA23_PKP268_BRAKE",
+    "NEMA23_M_2222", "NEMA23_M_2231", "PH1", "PH2", "ROD10", "ROD12", "ROD8", "SC10UU", "SC12UU", "SC8UU", "SK10",
     "SK12", "SK8", "T8", "TR8X2", "TR8X8",
     "BallBearingSpec", "BearingBlockSpec", "CarriageSpec", "CouplerSpec", "FlangeNutSpec", "HexKey",
     "LeadScrewSpec", "LinearBearingSpec", "NemaSpec", "PartError", "PillowBlockSpec", "RailSpec", "RodSpec",

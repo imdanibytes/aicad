@@ -23,6 +23,10 @@ class Nema(Part):
     (the flange face, n +z: `joint(self.plate.seat, self.motor.face)`), `shaft` (the boss face on the axis, n along the
     shaft), `shaft_tip`, `screws` (the tapped holes, the Holes `screw_holes`: `screw_fits(M3, 8*mm, through=plate.holes,
     into=motor.screw_holes)`).
+    R1: a NEMA 23 `model` (`Nema(23, model="23HS22-2804S")`, `Nema(23, model="PKP268D28M-L")`: `aicad catalog
+    nema23`) brings its length, shaft, holding torque, rotor inertia and Novanta's pull-out curves by supply (read by
+    `drives(..., supply=)`), a braked model its `spec.brake`; `brake=` a power-off brake's static torque from your
+    datasheet.
     NEMA 23 is through-bolted: its `screws` are the drawing's Ø5.0 holes through its `flange_t` flange (typical
     5mm), each `hole.clearance(M4, d=5*mm)` (R1: Novanta's 5.0 +/-0.25 clears an M4, not an M5), and the body behind
     is relieved at the corners so a nut and washer (up to M5's) sit behind each hole.
@@ -34,9 +38,9 @@ class Nema(Part):
     material = "stepper_motor"
     spec: NemaSpec = nema(17)
 
-    def __init__(self, size=None, length=None, torque=None, inertia=None, **params):
-        if size is not None or length is not None or torque is not None or inertia is not None:
-            params["spec"] = nema(17 if size is None else size, length, torque, inertia)
+    def __init__(self, size=None, length=None, torque=None, inertia=None, *, model=None, brake=None, **params):
+        if any(v is not None for v in (size, length, torque, inertia, model, brake)):
+            params["spec"] = nema(17 if size is None else size, length, torque, inertia, model=model, brake=brake)
         super().__init__(**params)
 
     def build(self):

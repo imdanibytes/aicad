@@ -44,3 +44,19 @@ def test_a_part_with_a_slide_of_its_own_inside_a_moved_sub_assembly_moves_with_b
     c = _reach(flip=flip)
     assert c.status == "fail" and c.code == "tool-blocked" and "by carrier.cover:" in c.message, c.message
     assert _reach(at_x=0, flip=flip).status == "pass" and _reach(at_y=0, flip=flip).status == "pass"
+
+
+def test_a_bought_parts_bare_hole_is_named_by_its_path_not_its_repr():
+    """Audit m7: reach on a bought part's bare hole (a spec of your own naming no screw) printed
+    `<aicad.core.features.Holes object at 0x...>`: it names the Holes by path and kind, and the field to give."""
+    import dataclasses
+
+    from aicad.core.graph import ModelError
+    from aicad.parts import EndSupport, screw_data
+
+    holes = EndSupport(spec=dataclasses.replace(screw_data.BK10, screw=None)).record().holes
+    with pytest.raises(ModelError) as exc:
+        reach(holes)
+    message = exc.value.message
+    assert "object at" not in message and "got end_support.holes (Holes(6.6mm), no hole spec)" in message, message
+    assert "holds no screw" in message and "EndSupportSpec(..., screw=M6)" in message, message

@@ -189,3 +189,12 @@ def test_covers_is_taught_with_z_in_by():
              "kits.mech": aicad.kits.mech.__doc__}
     for where, text in texts.items():
         assert "by=[x, y, z]" in text and "by=[x, y])" not in text, where
+
+
+def test_the_belts_pages_drives_paragraph_points_to_r1():
+    """R1 final review, carry-over 17: `aicad help belts`' Sizing paragraph named drives' G2b arguments alone; it
+    names supply=, force= and counter= and points to `aicad help screws` for a ball or lead screw."""
+    text = " ".join(line.strip() for line in topic_text("belts").splitlines())
+    sizing = text[text.index("Sizing: mech.drives("):text.index("A worked axis")]
+    for words in ("supply=48", "force=30*N", "counter=", "aicad help screws", "mech.BallScrewPair"):
+        assert words in sizing, words

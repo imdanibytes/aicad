@@ -23,7 +23,7 @@ def test_the_models():
 
 
 @pytest.mark.parametrize("supply, rpm, volts, mnm, past", [
-    (24, 300, 24, 800.0, False),  # 68N·cm of the M-2222's 102 at 300rpm, x 1.2N·m
+    (24, 300, 24, 729.4, False),  # 62N·cm of the M-2222's 102 at 300rpm, x 1.2N·m (batch 7: the fact-check's 62)
     (24, 1500, 24, 75.3, True),   # 8N·cm at 1200, then 1/speed: x 1200/1500
     (48, 1500, 45, 169.4, True),  # 48V reads the 45V curve: 18N·cm at 1200
     (75, 1500, 75, 470.6, True),
@@ -152,3 +152,30 @@ def test_a_model_on_a_size_that_is_no_number_is_refused_cleanly():
     with pytest.raises(PartError) as exc:
         Nema([17], model="zzz")
     assert "aicad.parts has models for NEMA 23 only" in exc.value.message, exc.value.message
+
+
+# --- batch 7 (audit m5, m10; the fact-check) ------------------------------------------------------------------------
+
+
+def test_a_negative_brake_is_refused_naming_the_field():
+    """Audit m10: brake=-1*N*m printed "its brake's -1N·m"; 0 (no torque) is still taken."""
+    with pytest.raises(PartError) as exc:
+        Nema(23, model="23HS22-2804S", brake=-1 * N * m)
+    assert "Nema brake -1N·m: a power-off brake's static torque is 0N·m or more" in exc.value.message, \
+        exc.value.message
+    assert "brake=1.5*N*m" in exc.value.message
+    assert Nema(23, model="23HS22-2804S", brake=0 * N * m).spec.brake.value == 0
+
+
+def test_the_pkp268d28aa_cites_the_listing_it_was_read_from():
+    """Audit m5: the AA's 76mm and 494g·cm² are Proax's listing, not the M-L's datasheet."""
+    aa, ml = dd.nema23_model("PKP268D28AA"), dd.nema23_model("PKP268D28M-L")
+    assert aa.length.source is dd.ORIENTAL_PKP_AA and aa.torque.rotor.source is dd.ORIENTAL_PKP_AA
+    assert "proax.ca" in dd.ORIENTAL_PKP_AA.url and ml.length.source is dd.ORIENTAL_PKP
+    assert "PKP268D28AA" not in dd.ORIENTAL_PKP.title
+
+
+def test_the_m2222s_24v_curve_at_300rpm_is_the_fact_checks_62():
+    """The fact-check: 62N·cm (88oz-in) at 300rpm on 24V, not 68 (the curve reaches 68 near 245rpm)."""
+    assert dd.M2222_CURVES[0][1][1] == (300, pytest.approx(62 / 100 / 1.02))
+    assert "62" in dd.NOVANTA_23.note

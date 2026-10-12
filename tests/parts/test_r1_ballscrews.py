@@ -12,7 +12,10 @@ from aicad.parts import BallNut, BallScrew, Coupler, EndSupport, PartError, data
 
 def test_the_screws_carry_hiwins_diameters_and_the_lower_rating():
     s = sd.SFU1204
-    assert (s.d, s.lead, s.pitch_d, s.root) == (12 * mm, 4 * mm, 12.25 * mm, 9.792 * mm)
+    assert (s.d, s.lead, s.pitch_d, s.root) == (12 * mm, 4 * mm, 12.25 * mm, 9.7 * mm)
+    # batch 7 (audit m2): the research's defaults table, 9.7 typical: Hiwin's 9.792 rounded down for TBI's 2.5mm ball
+    assert s.root.source is sd.CLONE_ROOT and s.root.source.kind == "typical" and "derived" in s.root.source.note
+    assert sd.SFU1605.root.source is sd.HIWIN_SHAFT and s.pitch_d.source is sd.HIWIN_SHAFT
     assert s.ca.value == pytest.approx(5800) and s.ca.source is sd.PHIDGETS  # the lower published rating
     assert s.ca_alt.value == pytest.approx(8850) and s.ca_alt.source is sd.TBI_NUTS
     assert sd.SFU1605.ca.value == pytest.approx(860 * 9.80665) and sd.SFU1605.ca.source is sd.HIWIN_ROLLED
@@ -21,19 +24,20 @@ def test_the_screws_carry_hiwins_diameters_and_the_lower_rating():
 
 
 def test_the_research_worked_numbers():
-    """R1 §7: an SFU1204 over 450mm fixed-supported: 7,302rpm critical, DN 4,082rpm, about 4.5kN buckling; 3.5kg on a
-    vertical 1204 back-drives it with about 20mN·m; a 2.26N·m motor stalls it at about 3.2kN (a BK10 is rated 3.1)."""
+    """R1 §7: an SFU1204 over 450mm fixed-supported: 7,233rpm critical (7,302 on Hiwin's 9.792 root: batch 7, the
+    clone's 9.7), DN 4,082rpm, about 4.4kN buckling; 3.5kg on a vertical 1204 back-drives it with about 20mN·m; a
+    2.26N·m motor stalls it at about 3.2kN (a BK10 is rated 3.1)."""
     s = sd.SFU1204
-    assert sd.critical_speed(s.root.value, 450, "fixed-supported") == pytest.approx(7302, abs=1)
+    assert sd.critical_speed(s.root.value, 450, "fixed-supported") == pytest.approx(7233, abs=1)
     assert sd.dn_speed(s.pitch_d.value) == pytest.approx(4082, abs=1)
-    assert sd.buckling(s.root.value, 450, "fixed-supported") == pytest.approx(4540, rel=1e-3)
+    assert sd.buckling(s.root.value, 450, "fixed-supported") == pytest.approx(4372, rel=1e-3)
     eta1, eta2, theta = sd.efficiencies(4, 12.25)
     assert theta == pytest.approx(5.93, abs=0.01) and eta1 == pytest.approx(0.911, abs=1e-3)
     assert eta2 == pytest.approx(0.902, abs=1e-3)
     assert sd.backdrive_torque(3.5 * 9.80665, 4, eta2) * 1000 == pytest.approx(19.7, abs=0.1)  # mN·m
     assert sd.stall_thrust(2.26, 4, eta1) == pytest.approx(3234, abs=2)
     assert sd.BK10.axial.value == pytest.approx(3100) and sd.BK10.axial.source is sd.THK_UNITS
-    assert sd.screw_yield(s.root.value) == pytest.approx(116 * 9.792 ** 2)
+    assert sd.screw_yield(s.root.value) == pytest.approx(116 * 9.7 ** 2)
     assert sd.fixity(("fixed", "supported")) == "fixed-supported" and sd.fixity(("fixed",)) == "fixed-free"
 
 
@@ -43,6 +47,7 @@ def test_the_support_units_are_thks_envelopes():
     assert (bk.hole_d, bk.cbore_d, bk.cbore_h, bk.screw) == (6.6 * mm, 10.8 * mm, 5 * mm, M6)
     assert bf.bore == 8 * mm and bf.style == "supported" and bk.style == "fixed" and fk.shape == "flange"
     assert sd.FF10.screw.name == "M3" and sd.FK15.screw.name == "M5"
+    assert "Ø5.5 under Ø9.5: M5" in sd.UNIT_SCREW.where  # batch 7 (audit m4): the FK15/FF15's M5 has its source
 
 
 @pytest.fixture(scope="module")
@@ -128,6 +133,10 @@ def test_the_bk10s_holes_are_its_own_for_m6():
     (lambda: BallScrew("SFU1204", fixed="BK12"), "take a 10mm journal: BK10, FK10"),  # R1 Task 2 (more refusals)
     (lambda: BallScrew("SFU1204", fixed="BK99"), "BK10, BK12, BK15, FK10, FK12, FK15"),
     (lambda: BallScrew("SFU1204", floating="BF99"), "BF10, BF12, BF15, FF10, FF12, FF15, or None"),
+    # batch 7 (audit m9): a list where a name goes was a TypeError (unhashable)
+    (lambda: BallScrew("SFU1204", floating=["BF10"]), "BallScrew floating end ['BF10']: aicad.parts has floating"),
+    (lambda: BallScrew("SFU1204", fixed=["BK10"]), "BallScrew fixed end ['BK10']: aicad.parts has fixed ends"),
+    (lambda: sd.ball_screw("SFU1204", floating=8), "BallScrew floating end 8: aicad.parts has floating"),
     (lambda: BallNut("SFU9999"), "SFU1204, SFU1605, SFU1610, SFU2005"),
     (lambda: Coupler(5 * mm, 8 * mm, kind="oldham"), "oldham: 6.35x10mm (od 25), 6.35x8mm (od 20)"),
 ])

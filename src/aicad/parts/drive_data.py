@@ -905,7 +905,9 @@ def motor_torque(size: int, length: Quantity) -> MotorTorque | None:
 _NOVANTA = "https://novanta.com/robotics-automation/wp-content/uploads/sites/3/2026/01/Nema23_motors_2022.pdf"
 NOVANTA_23 = Source("Novanta IMS NEMA 23 motors (2022)", "electrical tables; p. 3 speed-torque curves at 24, 45 and "
                     "75V, read by eye at 300, 600 and 1200rpm, about ±10%", "maker", url=_NOVANTA,
-                    note="the drive conditions are not stated on the sheet")
+                    note="the drive conditions are not stated on the sheet; the M-2222-3.0 at 24V, 300rpm is 62N·cm "
+                         "(88oz-in, the R1 fact-check's adjudicated reading of a 600dpi render: the curve reaches 68 "
+                         "only near 245rpm)")
 GECKO = Source("Geckodrive, step motor basics", "above the corner speed, torque falls roughly as 1/speed; doubling "
                "the supply doubles the corner speed", "maker",
                url="https://www.forum.linuxcnc.org/media/kunena/attachments/28339/Step_motor_basics.pdf",
@@ -916,8 +918,12 @@ STEPPERONLINE = Source("StepperOnline 23HS22-2804S and 23HS30-2804S (resellers' 
                        url="https://ozrobotics.com/shop/nema-23-bipolar-1-8deg-1-26nm-and-2-8a-with-4-wires/",
                        note="the lower holding torque of the two listings is the value; omc-stepperonline.com was "
                             "blocked")
-ORIENTAL_PKP = Source("Oriental Motor PKP268D28AA and PKP268D28M-L", "76mm, 2.26N·m, 2.8A, 4.4mH, 494g·cm²; with "
-                      "its power-off brake 112.5mm long, 640g·cm²", "maker",
+# batch 7 (audit m5): the AA's figures are the research's reading of Proax's listing (frame_motors_chains.md:189)
+ORIENTAL_PKP_AA = Source("Oriental Motor PKP268D28AA (Proax's listing)", "76mm (2.99in), 2.26N·m (320oz-in), 2.8A, "
+                         "1.23Ω, 4.4mH, 494g·cm² (2.70oz-in²)", "maker",
+                         url="https://proax.ca/en/product/2232589/oripkp268d28aa")
+ORIENTAL_PKP = Source("Oriental Motor PKP268D28M-L", "with its power-off brake 112.5mm long, 2.26N·m, 2.8A, 4.4mH, "
+                      "640g·cm²", "maker",
                       url="https://e2e.ti.com/cfs-file/__key/communityserver-discussions-components-files/38/"
                           "PKP268D28M_2D00_L_2D00_StepperMotor.pdf")
 ROTOR_23_TYPICAL = Source("a 54 to 56mm NEMA 23's rotor inertia", "260g·cm² (Novanta M-2222-3.0)", "typical",
@@ -961,7 +967,7 @@ def _novanta(holding, readings) -> tuple:
     return tuple((float(v), _curve(*(r / 100 / holding for r in pts))) for v, pts in sorted(readings.items()))
 
 
-M2222_CURVES = _novanta(1.02, {24: (68, 28, 8), 45: (76, 57, 18), 75: (84, 77, 50)})
+M2222_CURVES = _novanta(1.02, {24: (62, 28, 8), 45: (76, 57, 18), 75: (84, 77, 50)})
 M2231_CURVES = _novanta(1.69, {24: (74, 29, 18), 45: (106, 53, 36), 75: (135, 106, 54)})
 NEMA23_SHAPE = tuple((v, tuple((r, min(fa, fb)) for (r, fa), (_, fb) in zip(a, b)))
                      for (v, a), (_, b) in zip(M2222_CURVES, M2231_CURVES))
@@ -992,7 +998,8 @@ NEMA23_MODELS = {m.name: m for m in (
            "M-2222-3.0"),
     _model("23HS30-2804S", 76.5, 6.35, 1.9, 2.8, 1.17, 4.36, 500, STEPPERONLINE, STEPPERONLINE, M2231_CURVES,
            "M-2231-3.0"),
-    _model("PKP268D28AA", 76, 8, 2.26, 2.8, 1.23, 4.4, 494, ORIENTAL_PKP, ORIENTAL_PKP, M2231_CURVES, "M-2231-3.0"),
+    _model("PKP268D28AA", 76, 8, 2.26, 2.8, 1.23, 4.4, 494, ORIENTAL_PKP_AA, ORIENTAL_PKP_AA, M2231_CURVES,
+           "M-2231-3.0"),
     _model("PKP268D28M-L", 112.5, 8, 2.26, 2.8, 1.23, 4.4, 640, ORIENTAL_PKP, ORIENTAL_PKP, M2231_CURVES,
            "M-2231-3.0", brake=True),
     _model("M-2222-3.0", 54, 6.35, 1.02, 3.0, 0.85, 2.6, 260, NOVANTA_23, NOVANTA_23, M2222_CURVES),

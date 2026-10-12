@@ -39,7 +39,7 @@ def test_a_nema_23_needs_its_supply():
 
 
 @pytest.mark.parametrize("supply, fraction, words", [
-    (24, 68 / 102, "M-2222-3.0's curve, its closest twin at 24V (for a 24V supply)"),
+    (24, 62 / 102, "M-2222-3.0's curve, its closest twin at 24V (for a 24V supply)"),
     (48, 76 / 102, "M-2222-3.0's curve, its closest twin at 45V (for a 48V supply)"),
 ])
 def test_the_curve_at_or_under_the_supply(supply, fraction, words):

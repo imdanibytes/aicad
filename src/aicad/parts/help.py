@@ -40,7 +40,7 @@ _SCREWS = (
     "    a spring); a level slide has no weight to counter, so counter= there is refused.",
     "  speed: the screw's rpm against its critical speed (THK eq. 7, 0.8 in it, the supports' end fixity: BK fixed, BF",
     "    supported; over the span between them) and the DN limit of a rolled screw (TBI: Dm·n ≤ 50,000): an SFU1204",
-    "    over a 450mm span fixed-supported 7,302rpm, its DN limit 4,082rpm. Over either fails.",
+    "    over a 450mm span fixed-supported 7,233rpm, its DN limit 4,082rpm. Over either fails.",
     "  thrust: the peak thrust against buckling (THK eq. 5, the fixed support to the farthest nut position) and the",
     "    root's yield: over fails; a stalled motor's thrust (2π·T·η1/l) against the fixed support's axial rating and",
     "    its holding torque against the coupler's rating warns stall-thrust (2.26N·m into a BK10: 3.2kN, over its",

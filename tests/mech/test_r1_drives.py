@@ -118,7 +118,7 @@ def test_the_speed_rule(flat):
     assert span == pytest.approx(414.0, abs=0.5)  # BK10's bearings to BF10's, along the slide
     assert "fixed-supported" in c.message and "the DN limit 4082rpm (TBI C16" in c.message, c.message
     crit = next(i for i in c.inputs if i.name == "critical").value.value
-    assert crit == pytest.approx(sd.critical_speed(9.792, span, "fixed-supported"))
+    assert crit == pytest.approx(sd.critical_speed(sd.SFU1204.root.value, span, "fixed-supported"))
     fast = _results(type("A", (Axis,), {"speed": 300 * mm / s, "supply": 75})())["drives(motor): speed"]
     assert fast.status == "fail" and "4500rpm (300mm/s on a 4mm lead) is past the DN limit 4082rpm" in fast.message
     assert "a coarser lead (an SFU1610), or a ground screw (70,000: THK, Hiwin)" in fast.message, fast.message
@@ -131,8 +131,8 @@ def test_a_ball_screw_with_no_supports_names_them():
 
 def test_the_thrust_rule_and_the_crash_case(flat, big):
     c = flat["drives(motor): thrust"]
-    # the nut's farthest from the BK10 at the range's low end: 300mm (THK's fixed-supported 10, root 9.792)
-    assert "buckling 10.2kN (fixed-supported, 300mm from axis.bk to the farthest nut position" in c.message, c.message
+    # the nut's farthest from the BK10 at the range's low end: 300mm (THK's fixed-supported 10, the clone's root 9.7)
+    assert "buckling 9.84kN (fixed-supported, 300mm from axis.bk to the farthest nut position" in c.message, c.message
     assert "a stalled motor's 1.2N·m pushes 1.72kN into axis.bk, BK10 rated 3.1kN axial" in c.message and \
         c.warns is None
     big = big["drives(motor): thrust"]
@@ -348,7 +348,7 @@ def test_a_motor_with_no_torque_data_fails_its_torque_and_thrust_alone():
     got = _results(type("U", (Up,), {"model": None})())
     assert got["drives(motor)"].status == "fail" and "has no torque data" in got["drives(motor)"].message
     thrust = got["drives(motor): thrust"]
-    assert thrust.status == "fail" and "peak thrust 13.5N against buckling 10.2kN" in thrust.message, thrust.message
+    assert thrust.status == "fail" and "peak thrust 13.5N against buckling 9.84kN" in thrust.message, thrust.message
     assert "; the stall thrust (2π·T·η1/l) cannot be read without a holding torque: u.axis.motor (NEMA23 55mm) has " \
            "no torque data in aicad.parts" in thrust.message and "Nema(..., torque=0.45*N*m" in thrust.message
     assert got["drives(motor): speed"].status == "pass" and got["drives(motor): holding"].warns == "backdrives"
@@ -368,11 +368,11 @@ def test_a_ball_screw_held_at_one_fixed_end_is_fixed_free():
     span = next(i for i in speed.inputs if i.name == "span").value.value
     assert next(i for i in speed.inputs if i.name == "fixity").value == "fixed-free", speed.message
     assert next(i for i in speed.inputs if i.name == "critical").value.value == pytest.approx(
-        sd.critical_speed(9.792, span, "fixed-free"))
+        sd.critical_speed(sd.SFU1204.root.value, span, "fixed-free"))
     thrust = got["drives(motor): thrust"]
     assert "(fixed-free, 300mm from cantilever.bk to the farthest nut position" in thrust.message, thrust.message
     assert next(i for i in thrust.inputs if i.name == "buckling").value.value == pytest.approx(
-        sd.buckling(9.792, 300.0, "fixed-free"), rel=1e-3)
+        sd.buckling(sd.SFU1204.root.value, 300.0, "fixed-free"), rel=1e-3)
 
 
 class LeadStand(Stand):

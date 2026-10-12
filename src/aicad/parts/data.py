@@ -389,7 +389,11 @@ def nema(size: int = 17, length: Quantity | None = None, torque: Quantity | None
     else:
         spec = _nema(size, length)
     if brake is not None:
-        spec = dataclasses.replace(spec, brake=require(brake, "torque", "Nema brake", caller_source()))
+        brake = require(brake, "torque", "Nema brake", caller_source())
+        if brake.value < 0:  # batch 7 (audit m10)
+            raise PartError(f"Nema brake {brake}: a power-off brake's static torque is 0N·m or more, from your motor's "
+                            f"datasheet (brake=1.5*N*m)", source=caller_source())
+        spec = dataclasses.replace(spec, brake=brake)
     if torque is not None or inertia is not None:
         return dataclasses.replace(spec, torque=_torque(spec, torque, inertia))
     if model is not None or brake is not None:

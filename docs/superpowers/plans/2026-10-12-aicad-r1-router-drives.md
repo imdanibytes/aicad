@@ -42,7 +42,7 @@ Where the spec is open, or conflicts with the code or with what was measured, th
 
 *The ball-screw drive's parts (Task 2)*
 
-6. **Ratings: the lower published value is the default, the other noted** (`ca_alt`, `c0a_alt`): Phidgets' 5.8/11.1kN for an unbranded SFU1204 (TBI's own 8.85/18.48), Hiwin's rolled 860/1,760kgf (16x5) and 1,280/2,410kgf (20x5) against TBI's. Diameters are Hiwin's (pitch 12.25, root 9.792 on a 12x4); TBI publishes neither.
+6. **Ratings: the lower published value is the default, the other noted** (`ca_alt`, `c0a_alt`): Phidgets' 5.8/11.1kN for an unbranded SFU1204 (TBI's own 8.85/18.48), Hiwin's rolled 860/1,760kgf (16x5) and 1,280/2,410kgf (20x5) against TBI's. Diameters are Hiwin's (pitch 12.25, root 9.792 on a 12x4); TBI publishes neither. (Batch 7, audit m2: the 12x4's root is the research defaults table's 9.7, typical, derived: Hiwin's rounded down for a clone's 2.5mm ball; 7,233rpm and 4.37kN over 450mm.)
 7. **Play is the larger maker's** where they differ: 0.05mm (THK, TBI) for a 12mm screw, 0.08mm (TBI) for 16 and 20mm (THK allows 0.1 for 14 to 28: noted). Lead error C7, ±50µm per 300mm.
 8. **The BK10's bearing journal is THK's 39mm** (TBI and Hiwin draw 36): `BallScrew(..., journal=36*mm)` for a clone. Support units are THK's envelopes; the BK10's 3.1kN permissible axial load is THK's (TBI's rigidity column is mislabelled: THK's 65N/µm).
 9. **A ball nut is DIN 69051 form B with six holes** at TBI's pattern (0, 45, 135, 180, 225, 315deg, two flats across y), each a stated hole for its screw (X 4.5: M4; 5.5: M5; 6.6: M6; `NUT_SCREW`, typical).

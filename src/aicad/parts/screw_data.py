@@ -33,6 +33,12 @@ HIWIN_SHAFT = Source("Hiwin Ballscrews Technical Information (S99TE22-2009)", "p
                      "(12-4: 12.25, 9.792; 16-5 and 16-10: 16.6, 13.324; 20-5: 20.6, 17.324)", "maker", url=_HIWIN,
                      note="TBI publishes neither; TBI's 2.5mm ball on a 12x4 against Hiwin's 2.381 may put a clone's "
                           "root about 0.1mm under Hiwin's 9.792")
+# batch 7 (audit m2): the research's defaults table takes 9.7 for a 12x4 clone's root, typical (its last section)
+CLONE_ROOT = Source("an SFU1204 clone's root diameter", "9.7mm: Hiwin's 9.792 (p. 43, a 2.381mm ball) rounded down",
+                    "typical", url=_HIWIN,
+                    note="derived: TBI publishes no root and draws a 2.5mm ball on the 12x4, which may put a clone's "
+                         "root about 0.1mm under Hiwin's; the research's defaults table rounds it down to 9.7 (its "
+                         "critical speed and buckling then 1% and 4% under Hiwin's figures)")
 PHIDGETS = Source("Phidgets SFU01204 (product 654)", "'Static Load: 11.1 kN, Dynamic Load: 5.8 kN'", "typical",
                   url="https://www.phidgets.com/?prodid=654",
                   note="an unbranded SFU1204's lower published rating: TBI's own SFU01204-4 is 8.85 / 18.48kN")
@@ -81,8 +87,8 @@ THK_ENDS = Source("THK General Catalog, recommended shaft-end shapes", "A15-344 
                   note="TBI and Hiwin draw the BK10's bearing journal 36mm (Hiwin's thread 12); THK's 39 leaves room "
                        "for the lock nut: R1's default, `journal=36*mm` for a clone")
 UNIT_SCREW = Source("the screw a support unit's counterbored holes take", "Ø6.6 under Ø10.8 or Ø11: M6 cap screws; "
-                    "Ø4.5 under Ø8: M4; Ø3.4 under Ø6.5: M3", "typical",
-                    note="the research's reading of THK's counterbores (DIN 974-1's for M6, M4, M3)")
+                    "Ø5.5 under Ø9.5: M5; Ø4.5 under Ø8: M4; Ø3.4 under Ø6.5: M3", "typical",
+                    note="the research's reading of THK's counterbores (DIN 974-1's for M6, M5, M4, M3)")
 UNIT_ASSUMED = Source("a support unit's lid and collar", "THK's L1 and L3 as cylinders of its T and D", "typical",
                       note="assumed: the drawing's lid and lock nut modelled as one cylinder, its collar as another")
 
@@ -159,8 +165,8 @@ def _screw(name, d, lead, ball, pd, root, ratings, alt, k, play, play_src, kg_m,
 
 
 _K = 9.80665e-3  # kN per kgf
-SFU1204 = _screw("SFU1204", 12, 4, 2.5, 12.25, 9.792, (5.8, 11.1, PHIDGETS), (8.85, 18.48, TBI_NUTS), 255, 0.05,
-                 THK_PLAY, 0.87, "SFU1204", "BK10", "BF10")
+SFU1204 = replace(_screw("SFU1204", 12, 4, 2.5, 12.25, 9.792, (5.8, 11.1, PHIDGETS), (8.85, 18.48, TBI_NUTS), 255,
+                         0.05, THK_PLAY, 0.87, "SFU1204", "BK10", "BF10"), root=sourced(9.7 * mm, CLONE_ROOT))
 SFU1605 = _screw("SFU1605", 16, 5, 3.175, 16.6, 13.324, (860 * _K, 1760 * _K, HIWIN_ROLLED),
                  (13.53, 29.93, TBI_NUTS), 314, 0.08, TBI_PLAY, 1.56, "SFU1605", "BK12", "BF12")
 SFU1610 = _screw("SFU1610", 16, 10, 3.175, 16.6, 13.324, (10.82, 23.55, TBI_NUTS), (10.82, 23.55, TBI_NUTS), 255,
@@ -184,10 +190,10 @@ def ball_screw(name: str = "SFU1204", *, fixed: str | None = None, floating: str
         return spec
     fixed = spec.fixed if fixed is None else fixed
     floating = spec.floating if floating == "" else floating
-    if fixed not in FIXED_ENDS:
+    if not isinstance(fixed, str) or fixed not in FIXED_ENDS:  # batch 7 (audit m9): a list was a TypeError
         _refuse("BallScrew fixed end", fixed, f"fixed ends for {', '.join(FIXED_ENDS)}",
                 "BallScrew(spec=BallScrewSpec(...)) from your screw's drawing")
-    if floating is not None and floating not in FLOATING_ENDS:
+    if floating is not None and (not isinstance(floating, str) or floating not in FLOATING_ENDS):
         _refuse("BallScrew floating end", floating, f"floating ends for {', '.join(FLOATING_ENDS)}, or None (no "
                 "floating end: fixed-free)", "BallScrew(spec=BallScrewSpec(...)) from your screw's drawing")
     if abs(FIXED_ENDS[fixed].bearing.value - FIXED_ENDS[spec.fixed].bearing.value) > 1e-9:

@@ -131,8 +131,9 @@ class EndMill(Part):
     def build(self):
         s, c = self.spec, self.collet
         if not c.holds(s.shank):
+            whose = getattr(getattr(c.range_max, "source", None), "title", None)  # a ColletSpec of your own: none
             raise PartError(f"EndMill(\"{s.name}\"): its {s.shank} shank is outside the {c.name}'s "
-                            f"{c.range_min} to {c.range_max} ({c.range_max.source.title}): use {holder_fix(s, c)}",
+                            f"{c.range_min} to {c.range_max}{f' ({whose})' if whose else ''}: use {holder_fix(s, c)}",
                             source=caller_source())
         flute, oal = _plain(s.flute_l), _plain(s.oal)
         self.flutes = Cylinder(_plain(s.d) / 2, flute)

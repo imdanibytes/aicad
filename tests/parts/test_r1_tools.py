@@ -468,3 +468,22 @@ def test_no_hint_offers_a_collet_no_catalogue_head_takes():
     with pytest.raises(PartError) as exc:
         EndMill("C3D_211", collet="ER11").record()
     assert "ER16" not in exc.value.message and "the VFD80_2200W takes ER20" in exc.value.message, exc.value.message
+
+
+def test_an_insertion_under_the_collets_least_is_refused():
+    """Carry-over 2: insert= under a router collet's least insertion (Bosch's 20mm) moved the tip down by up to 18mm
+    unchecked: refused, naming the least; at the least it builds."""
+    with pytest.raises(PartError) as exc:
+        EndMill("C3D_201", collet="ROUTER_1_4", insert=5 * mm).record()
+    message = exc.value.message
+    assert "insert=5mm" in message and "20mm" in message and "insert=20*mm" in message, message
+    assert EndMill("C3D_201", collet="ROUTER_1_4", insert=20 * mm).stickout.value == pytest.approx(63.5 - 20)
+
+
+def test_a_collet_of_your_own_that_does_not_hold_the_shank_is_refused_not_crashed():
+    """Batch 8: a ColletSpec of your own has plain numbers (no source): the refusal names the range, never an
+    AttributeError."""
+    mine = td.ColletSpec("MY_COLLET", 3 * mm, 3 * mm, 19 * mm, 11.3 * mm, length=18 * mm)
+    with pytest.raises(PartError) as exc:
+        EndMill("C3D_201", collet=mine).record()
+    assert "outside the MY_COLLET's 3mm to 3mm: use" in exc.value.message, exc.value.message

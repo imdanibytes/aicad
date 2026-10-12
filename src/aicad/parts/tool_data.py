@@ -341,6 +341,14 @@ def stickout(cutter: EndMillSpec, holder: ColletSpec, insert: Quantity | None = 
                             f"{Quantity(shank_l, 'length')} of shank (its {cutter.oal} overall less {cutter.flute_l} "
                             f"of flutes): the flutes would sit inside the collet; give insert= up to that, or leave "
                             f"it off", source=caller_source())
+        least = holder.insert_min
+        if least is not None and insert.value < least.value - 1e-9:
+            fix = (f"give insert= at least that (insert={least.value:g}*mm), or leave it off for that least"
+                   if least.value <= shank_l + 1e-9 else
+                   f"its {Quantity(shank_l, 'length')} of shank is under it: a cutter with a longer shank")
+            whose = getattr(getattr(least, "source", None), "title", None)
+            raise PartError(f"EndMill(\"{cutter.name}\", insert={insert}): insert= is under the {holder.name}'s least "
+                            f"insertion, {least}{f' ({whose})' if whose else ''}: {fix}", source=caller_source())
         held = insert.value
     elif holder.length is not None:
         held = min(holder.length.value, shank_l)

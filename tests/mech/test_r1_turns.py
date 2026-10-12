@@ -63,8 +63,8 @@ class Mill(Assembly):
         yield mech.turns(self, [x, y, z], allow=allow, name="three")
 
 
-def _check(name="three", **attrs):
-    return next(c for c in build(type("M", (Mill,), attrs)()).checks if c.name == name)
+def _check(name="three", base=None, **attrs):
+    return next(c for c in build(type("M", (base or Mill,), attrs)()).checks if c.name == name)
 
 
 def test_three_slides_sweep_their_box():
@@ -305,3 +305,41 @@ def test_covers_refuses_a_slide_its_sub_assembly_does_not_export():
     [c] = [c for c in build(Reach()).checks if c.name == "covers"]
     assert c.status == "fail" and c.code == "encapsulation", (c.code, c.message)
     assert 'self.port("travel", self.slide) in LooseBed.build()' in c.message, c.message
+
+
+# --- batch 4 (T9 concern): a sacrificial part given as a part pattern or a sub-assembly: each of its parts ----------
+
+
+class Halves(Assembly):
+    """A spoilboard of two boards side by side, as a sub-assembly."""
+
+    def build(self):
+        self.left = Board().at(-60 * mm, 0 * mm, 0 * mm)
+        self.right = Board().at(60 * mm, 0 * mm, 0 * mm)
+
+
+class Split(Mill):
+    """The mill's spoilboard as two boards side by side, x -120 to 120: a part pattern, or the sub-assembly `Halves`;
+    no post (the right board would stand on it)."""
+
+    bed = "pattern"
+
+    def build(self):
+        self.table = Block(size=20 * mm).at(0 * mm, 0 * mm, -20 * mm)
+        self.board = Board().at_each([xyz(x, 0 * mm, 0 * mm) for x in (-60 * mm, 60 * mm)]) if self.bed == "pattern" \
+            else Halves()
+        self.head = Block(size=15 * mm).at(0 * mm, 0 * mm, 60 * mm)
+        self.pin = Pin().at(0 * mm, 0 * mm, 50 * mm)
+
+
+@pytest.mark.parametrize("bed", ["pattern", "assembly"])
+def test_allow_into_a_pattern_or_a_sub_assembly_is_into_each_of_its_parts(bed):
+    """The allow matched whole parts by identity: a pattern's or a sub-assembly's parts never matched it, so the pin
+    entering them failed as a plain collision."""
+    plain = _check(z_low=-15 * mm, bed=bed, base=Split)
+    assert not plain.passed and "touch or overlap" in plain.message, plain.message
+    ok = _check(z_low=-15 * mm, allow=2 * mm, bed=bed, base=Split)
+    assert ok.passed and "pin may enter board up to 2mm (allow=)" in ok.message, ok.message
+    deep = _check(z_low=-15 * mm, allow=0.5 * mm, bed=bed, base=Split)
+    assert not deep.passed and "pin enters board deeper than the 0.5mm allowed (turns allow=)" in deep.message, \
+        deep.message

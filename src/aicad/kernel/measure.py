@@ -1780,6 +1780,12 @@ def _pair_units(units: dict, bands: "_Bands", x: Built, y: Built, moves: dict, k
     return ux, uy, tx, ty
 
 
+def _within(path: str, part) -> bool:
+    """Whether the sweep unit at `path` is `part` or one of its parts: a part pattern's instance (`board[0]`), a
+    sub-assembly's part (`bed.left`) (R1 batch 4: `turns(..., allow=)` may name a spoilboard as either)."""
+    return path == part.path or path.startswith((part.path + ".", part.path + "["))
+
+
 def _allowed(bands: "_Bands", x: Built, y: Built, tx, ty):
     """R1 (`turns(..., allow=)`): a cutter's pair with the part it may enter is measured with that part moved `depth`
     along the cutter's tip direction (away from it), so the cutter clashes only past that depth; any other pair as
@@ -1791,13 +1797,18 @@ def _allowed(bands: "_Bands", x: Built, y: Built, tx, ty):
     key = (id(x.part), id(y.part))
     if key not in memo:
         memo[key] = None
+        xp, yp = x.part.path, y.part.path
         for cutter, part, depth in allow:
-            if {id(cutter), id(part)} != {id(x.part), id(y.part)}:
+            if _within(xp, cutter) and _within(yp, part):
+                side = "y"
+            elif _within(yp, cutter) and _within(xp, part):
+                side = "x"
+            else:
                 continue
             n = port_frame(bands.node, cutter.ports["tip"]).n
             shift = gp_Trsf()
             shift.SetTranslation(gp_Vec(*(depth * c for c in n)))
-            memo[key] = ("y" if y.part is part else "x", shift)
+            memo[key] = (side, shift)
     found = memo[key]
     if found is None:
         return tx, ty
@@ -2295,8 +2306,8 @@ def _sweep_with_bands(node: Built, decl: RigidSweep, bands: _Bands) -> CheckResu
                        f"than the {bad.limit * mm} a meshing pair may be (its flank gap + 0.25 x module): "
                        f"{decl.apart_fix}{said}", bad.distance * mm, expected, code=decl.apart_code,
                        location=bad.location)
-    entered = next(((c, p, depth) for c, p, depth in decl.allow
-                    if bad is not None and {bad.a, bad.b} == {c.path, p.path}), None)
+    entered = next(((c, p, depth) for c, p, depth in decl.allow if bad is not None and (
+        (_within(bad.a, c) and _within(bad.b, p)) or (_within(bad.b, c) and _within(bad.a, p)))), None)
     if entered is not None:  # R1: a cutter past its allowed depth in its sacrificial part
         c, p, depth = entered
         return _result(node, decl, FAIL, f"at {bad.label}, {short_name(c)} enters {short_name(p)} deeper than the "

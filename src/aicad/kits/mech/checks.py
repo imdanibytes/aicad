@@ -433,7 +433,8 @@ def _slide_turns(assembly, slide, steps, over, also, name, source, allow=()) -> 
 
 def _allow(allow, assembly, source) -> tuple:
     """`allow=[(cutter, part, depth), ...]` (R1): each a child cutter with a `tip` port (`aicad.parts.EndMill`, or
-    any part with one), a child part it may enter (a sacrificial spoilboard), and how deep, a length over 0."""
+    any part with one), a child part it may enter (a sacrificial spoilboard; a part pattern or a sub-assembly: each of
+    its parts, batch 4), and how deep, a length over 0."""
     if allow is None:
         return ()
     many = isinstance(allow, list) or (isinstance(allow, tuple) and all(isinstance(i, tuple) for i in allow))
@@ -876,7 +877,8 @@ def turns(first, second, mesh=None, *, sun=None, planets=None, ring=None, crank=
     the rectangle along lines; any number of slides (R1: `turns(self, [x, y, z])`, the box); `turns(self, swing)` or
     `turns(self, [swing, follower])`: a swing over its range, each follower solved at each sample, its travel
     reported. `allow=[(self.cutter, self.spoilboard, 2*mm)]` (R1, slides only): the cutter may enter that part up to
-    the depth along its `tip` port's direction (a sacrificial spoilboard); every other contact is a collision.
+    the depth along its `tip` port's direction (a sacrificial spoilboard; a part pattern or a sub-assembly: each of its
+    parts); every other contact is a collision.
 
     A sub-assembly's exported motion (`self.x.travel`, a motion port: A1) is swept from here as any motion, its parts
     moved in their own assembly's axes; a list takes them too."""

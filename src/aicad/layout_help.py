@@ -67,9 +67,9 @@ _LINES = (
     "The build's text: the first line counts (ok — 18 checks passed, 1 warning); each failure follows in full, then "
     "the warnings; --checks (MCP checks=\"all\") lists the passing checks too; once you have read the skills, "
     "--no-skills (MCP skills=false) leaves their Check items out",
-    "measure and render answer about the geometry: the checks do not run (fast, and a pose given by -o does not "
-    "bury the answer under the checks it fails); --checks (MCP checks=true) runs them and prints the failures after "
-    "the output; render --highlight diagnostics runs them to mark the failed ones",
+    "inspect, measure, query and render answer about the tree and the geometry: the checks do not run (fast, and "
+    "a pose given by -o does not bury the answer under the checks it fails); --checks (MCP checks=true) runs them "
+    "and prints the failures after the output; render --highlight diagnostics runs them to mark the failed ones",
 )
 
 

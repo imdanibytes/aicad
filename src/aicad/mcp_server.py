@@ -16,9 +16,10 @@ Every reply is a `CallToolResult`:
   with a one-line status (`build FAILED — 1 error, 0 checks passed`) and
   ends with the build's text form, whose own first line is its counts line
   (L1); passing checks are only counted unless `build` or `test` is given
-  `checks="all"`. `measure` and `render` do not run the model's checks
-  unless given `checks=true` (`render` with `highlight=["diagnostics"]`
-  does, unless `checks=false`), as the CLI's `--checks`. The `build` tool's text ends with the
+  `checks="all"`. `inspect`, `measure`, `query` and `render` do not run
+  the model's checks unless given `checks=true` (`render` with
+  `highlight=["diagnostics"]` does, unless `checks=false`), as the CLI's
+  `--checks`. The `build` tool's text ends with the
   skills block (`replies.skills_lines`: the skills the build points to and
   their Check items, M2d), then the cards block (`replies.cards_lines`:
   the cards it follows and their conventions as Check items, M2e), as
@@ -152,11 +153,11 @@ INSTRUCTIONS = """aicad builds parametric CAD parts written in Python (parts/*.p
 Edit the part files with your own file tools, then call `build` to see diagnostics and checks. Use `inspect` for the
 part tree, `measure` and `query` for geometry, `render` to look at it, `export` for STL/3MF/STEP, and `compare` to
 build two or more options side by side (the numbers and differences an options docstring cites). Every building
-tool's structured reply carries `build.ok`: an action can succeed on a failed build, so read it (`measure` and
-`render` skip the checks unless checks=true and say `build.checked: false`: `build` is the verdict). isError is set
-only for a request that was wrong (a bad param, file, override, expression, selector, path or view) or an
-aicad-internal failure (`worker-error`); a failed build, failed checks or a crashed build is a normal result to read
-and fix.
+tool's structured reply carries `build.ok`: an action can succeed on a failed build, so read it (`inspect`,
+`measure`, `query` and `render` skip the checks unless checks=true and say `build.checked: false`: `build` is the
+verdict). isError is set only for a request that was wrong (a bad param, file, override, expression, selector, path
+or view) or an aicad-internal failure (`worker-error`); a failed build, failed checks or a crashed build is a normal
+result to read and fix.
 For a part made to a standard (VESA, NEMA, ...), aicad://cards lists the spec cards and aicad://cards/NAME shows one:
 its sourced values, roles, rules and conventions; follow it with self.follows(spec, ...) so the build checks it.
 For gears (a gearbox, spur, helical or ring gears, a worm or a rack), aicad://reference/gears is the kit: start at
@@ -466,9 +467,11 @@ class AicadTools:
 
     async def inspect(self, file: File, path: Annotated[str | None, Field(
             description="a dotted path, full or relative to the root part: lid, floor.top, enclosure.top")] = None,
-            overrides: Overrides = None, root: Root = None, debug: Debug = False) -> CallToolResult:
+            overrides: Overrides = None, root: Root = None, debug: Debug = False,
+            checks: RunChecks = None) -> CallToolResult:
         """The part tree, or the part, feature, port or face at `path`. Use it to learn the names to measure,
-        query, highlight or override. Works on a failed build (the tree as far as it was recorded).
+        query, highlight or override. Works on a failed build (the tree as far as it was recorded). The model's
+        checks do not run unless `checks`.
 
         Returns a part's class, source line, its process and material with where each comes from
         (`process fdm (own)  material petg 1.27g/cm³ (inherited from enclosure)`; each part is linted for its
@@ -480,7 +483,7 @@ class AicadTools:
         placed orientation, not the world: a Box placed `.on(x.bottom)` has its `top` pointing down (-z).
         Structured: `{"path", "kind", "node"}`; a face's node has `"frame": {"origin": [quantities], "n", "u",
         "v"}`, a feature's `"faces": [{"role", "path", "faces", "n"?, "curved"?, "note"?}]`."""
-        params = self._params(file, overrides, root, debug, path=path)
+        params = self._params(file, overrides, root, debug, path=path, checks=checks)
         return await self._building("inspect", file, root, params, inspect_text)
 
     async def measure(self, file: File, expr: Annotated[str | list[str], Field(
@@ -508,7 +511,7 @@ class AicadTools:
             render: Annotated[bool, Field(description="also return a PNG with the faces highlighted")] = False,
             view: Annotated[View, Field(description="the view of the PNG")] = "iso",
             size: Size = None, out: Out = None, overrides: Overrides = None, root: Root = None,
-            debug: Debug = False) -> CallToolResult:
+            debug: Debug = False, checks: RunChecks = None) -> CallToolResult:
         """The faces a selector matches, with their type, area, center, normal and tags (the names to use in
         joints, checks and highlights). `tag=<glob>` matches tag paths, i.e. feature names, not op names:
         `faces(bracket, tag=*sink*)` finds the Chamfer named `sink`. A face ref with no face adds a `note` saying
@@ -516,8 +519,10 @@ class AicadTools:
 
         With `render`, also a preview PNG with them highlighted, returned as an image. It is the one file
         `query` writes: an idempotent preview at <root>/out/<part>-query-<view>.png (or under `out`), which is why
-        the tool still counts as read-only. Structured: `{"selector", "faces", "note"?, "path"?}`."""
-        params = self._params(file, overrides, root, debug, selector=selector, render=render, view=view, size=size)
+        the tool still counts as read-only. The model's checks do not run unless `checks`. Structured:
+        `{"selector", "faces", "note"?, "path"?}`."""
+        params = self._params(file, overrides, root, debug, selector=selector, render=render, view=view, size=size,
+                              checks=checks)
 
         def images(output, tree, project):
             if "png" not in output:

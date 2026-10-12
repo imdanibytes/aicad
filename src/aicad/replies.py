@@ -697,7 +697,7 @@ def build_summary(result: dict) -> dict:
     """`{"ok", "errors", "warnings", "failed_checks"}` from
     `BuildResult.to_dict()`: the counts the text form's status line shows
     (allowed diagnostics are not counted), and `"checked": false` when the
-    checks did not run (`measure` and `render` by default), so its `ok`
+    checks did not run (`inspect`, `measure`, `query` and `render` by default), so its `ok`
     never reads as the checks passing."""
     counted = [d for d in result["diagnostics"] if d.get("suppressed_reason") is None]
     out = {

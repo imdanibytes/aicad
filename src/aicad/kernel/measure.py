@@ -1812,7 +1812,7 @@ class _Bands:
         """`(each owner's translation less the first's, the first's)` for the belt's wraps and clamps' owners at
         `moves`, rounded to 1e-9mm; None when one of them turns (only a translation moves a solve rigidly)."""
         found = []
-        for part in (*belt.wrap_parts, *belt.end_owners):
+        for part in (*belt.wrap_parts, *belt.clamp_owners):  # R1 batch 9: what holds each clamp, as it moves
             trsf = moves.get(rel(self.node, part))
             if trsf is None:
                 found.append((0.0, 0.0, 0.0))
@@ -2319,7 +2319,10 @@ def _leaf_keys(node: Built, part, decl: Declaration) -> list[str]:
     key = rel(node, part)
     if getattr(part, "kind", None) != "assembly":
         return [key]
-    return [key, *(rel(node, b.part) for b in units(_unit_of(node, part, decl)).values())]
+    # R1 batch 9 (W1 feasibility): its sub-assemblies too, so a port one of them owns moves with it
+    found = _unit_of(node, part, decl)
+    nested = [rel(node, b.part) for b in _walk(found) if b is not found and b.part.kind == "assembly"]
+    return [key, *nested, *(rel(node, b.part) for b in units(found).values())]
 
 
 def _step_moves(node: Built, decl: RigidSweep, motions) -> dict:

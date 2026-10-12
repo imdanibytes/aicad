@@ -307,8 +307,12 @@ class Train(Exported):
 
     def ported_parts(self) -> tuple:
         """`Exported.ported_parts`, and the drag chains on the slides its links drive (R1 batch 6, as a Slide's own
-        export names them): a motion port's assembly holds them as its own children too."""
-        return (*super().ported_parts(), *dict.fromkeys(c for s in self._slides.values() for c in s.chains))
+        export names them): a motion port's assembly holds them as its own children too. Batch 7 (audit I11): and
+        each screw pair's own parts (its screw, nut, supports and coupler), so the export vouches for them as it does
+        for a belt link's band."""
+        pairs = (p for link in self.links if isinstance(link.pair, LeadScrewPair) for p in link.pair.parts)
+        return tuple(dict.fromkeys((*super().ported_parts(), *(c for s in self._slides.values() for c in s.chains),
+                                    *pairs)))
 
     def _reach(self, member, factor, source) -> None:
         old = self._factors.get(member)

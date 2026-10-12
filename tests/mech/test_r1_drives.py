@@ -643,3 +643,139 @@ def test_drives_counts_a_drag_chain_whole(flat):
            "moves)" in chained.source, chained.source
     force, _, peak = _peak_force(Chained(), "")
     assert force == pytest.approx(peak, rel=1e-9)
+
+
+# --- batch 7 (the R1 audit): the pair's units fit the screw's journals, its nut its lead -----------------------------
+
+
+def _pair_refusal(supports, nut=None, screw=None):
+    from aicad.kits.mech import GearError
+
+    a = Axis().record()
+    units = tuple(EndSupport(n) for n in supports)
+    with pytest.raises(GearError) as exc:
+        mech.BallScrewPair(screw or a.screw, nut or a.nut, supports=units)
+    return exc.value.message
+
+
+@pytest.mark.parametrize("supports, words", [
+    # audit I3: a BK12 takes a 12mm journal: an SFU1204's fixed end is a 10mm one (its stall check passed on it)
+    (("BK12", "BF10"), ["a BK12 (a 12mm journal)", "fixed end is machined for a 10mm journal: EndSupport(\"BK10\") or "
+                        "EndSupport(\"FK10\")", "a BK12 takes an SFU1605 or an SFU1610"]),
+    (("BK10", "BF12"), ["a BF12 (a 10mm journal)", "floating end is machined for an 8mm journal: "
+                        "EndSupport(\"BF10\") or EndSupport(\"FF10\")"]),
+    # a BK on the BF journal built fixed-fixed: an SFU1204 has one fixed end
+    (("BK10", "BK10"), ["are both fixed units", "one fixed end (for a BK10) and one floating end (for a BF10)",
+                        "EndSupport(\"BF10\")"]),
+    # audit I4: two floating units hold nothing along it (on a catalogue screw, one sits on the fixed journal)
+    (("BF10", "BF10"), ["are both floating units", "hold nothing along the screw", "EndSupport(\"BK10\")"]),
+])
+def test_a_ball_screws_units_fit_its_journals(supports, words):
+    message = _pair_refusal(supports)
+    for word in words:
+        assert word in message, message
+
+
+def test_a_floating_unit_on_a_fixed_free_screw_is_refused():
+    plain = sd.ball_screw("SFU1204", floating=None)
+    message = _pair_refusal(("BK10", "BF10"), screw=plain)
+    assert "the SFU1204's far end is a plain thread (floating=None)" in message and "the fixed unit alone" in message, message
+
+
+def test_a_nut_for_another_lead_is_refused():
+    """Audit I8: an SFU1605 nut is 16mm, as an SFU1610's is: the pair was accepted, drawn and sized with the wrong
+    nut."""
+    from aicad.kits.mech import GearError
+
+    for screw, nut in (("SFU1610", "SFU1605"), ("SFU1605", "SFU1610")):
+        with pytest.raises(GearError) as exc:
+            mech.BallScrewPair(sd.ball_screw(screw), sd.ball_nut(nut))
+        assert f"the {nut} nut is for an {nut} screw, the screw is {screw}" in exc.value.message, exc.value.message
+        assert f'BallNut("{screw}")' in exc.value.message, exc.value.message
+
+
+def test_the_catalogue_pairs_are_accepted():
+    for name in sd.BALL_SCREWS:
+        spec = sd.ball_screw(name)
+        mech.BallScrewPair(spec, sd.ball_nut(spec.nut))
+
+
+# --- batch 7 (audit I10, I11, m13): a drives Load's port, a pair's nut and an exported Train's parts, through exports
+
+
+def _loaded(hidden=()) -> dict:
+    """The Exported axis inside a Machine, driven against a 30N Load on its table's top (the table exported unless
+    hidden)."""
+    class Tabled(Exported):
+        def build(self):
+            super().build()
+            if "table" not in self.hidden:
+                self.port("table", self.table)
+
+    class Machine(Assembly):
+        def build(self):
+            self.axis = type("Y", (Tabled,), {"hidden": hidden})()
+
+        def checks(self):
+            a = self.axis
+            pair = mech.BallScrewPair(a.screw, a.nut, supports=(a.bk, a.bf), coupler=a.coupler)
+            yield mech.drives(a.motor, a.travel, via=pair, accel=1000 * mm / s ** 2, speed=100 * mm / s, supply=48,
+                              force=Load(a.table.top, (30 * N, 0 * N, 0 * N)))
+
+    return _results(Machine())
+
+
+def test_a_drives_load_on_a_hidden_part_is_refused():
+    """Audit I10: holds refused the Load on an unexported table; drives measured it as if exported."""
+    got = _loaded(hidden=("table",))
+    assert len(got) == 4
+    for c in got.values():
+        assert c.status == "fail" and c.code == "encapsulation", (c.name, c.code, c.message)
+        assert 'add self.port("table", self.table) in' in c.message, c.message
+
+
+def test_a_drives_load_on_an_exported_part_measures_as_the_axis_does():
+    got = _loaded()
+    flat = _results(type("A", (Axis,), {"force": lambda self: Load(self.table.top, (30 * N, 0 * N, 0 * N))})())
+    assert [c.status for c in got.values()] == ["pass"] * 4, [c.message for c in got.values()]
+    assert got["drives(axis.motor)"].measured.value == pytest.approx(flat["drives(motor)"].measured.value)
+    assert "and 30N of external force along it" in got["drives(axis.motor)"].message
+
+
+def test_a_pairs_hidden_nut_is_refused_as_its_screw_is():
+    """Audit m13: a hidden screw was refused, a hidden nut accepted."""
+    got = _machine(("nut",))
+    for c in got.values():
+        assert c.status == "fail" and c.code == "encapsulation", (c.name, c.code, c.message)
+        assert 'add self.port("nut", self.nut) in Exported.build()' in c.message, c.message
+
+
+class TrainAxis(Axis):
+    """The axis exporting its drive as a Train and its motor, nothing else of the pair (its screw, units and coupler
+    hidden)."""
+
+    def build(self):
+        super().build()
+        pair = mech.BallScrewPair(self.screw, self.nut, supports=(self.bk, self.bf), coupler=self.coupler)
+        self.drive = mech.Train([(pair, self.screw, self.slide())])
+        self.port("drive", self.drive)
+        self.port("motor", self.motor)
+
+    def checks(self):
+        return ()
+
+
+def test_an_exported_trains_pair_parts_come_with_it(flat):
+    """Audit I11: drives(self.axis.motor, self.axis.drive) refused the Train's own screw, units and coupler."""
+    class Machine(Assembly):
+        def build(self):
+            self.axis = TrainAxis()
+
+        def checks(self):
+            yield mech.drives(self.axis.motor, self.axis.drive, accel=1000 * mm / s ** 2, speed=100 * mm / s,
+                              supply=48)
+
+    got = _results(Machine())
+    assert [c.status for c in got.values()] == ["pass"] * 4, [c.message for c in got.values()]
+    assert got["drives(axis.motor)"].measured.value == pytest.approx(flat["drives(motor)"].measured.value)
+    assert "300mm from machine.axis.bk to the farthest nut position" in got["drives(axis.motor): thrust"].message

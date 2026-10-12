@@ -320,8 +320,15 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             if kind == "Drives" and isinstance(decl.load, Slide) and isinstance(decl.link, Belt):
                 _child(node, decl.link, decl)  # A1 final fixes: the via= belt is named (a Train's comes with it)
             named_parts = decl.link.parts if kind == "Drives" and isinstance(decl.link, LeadScrewPair) else ()
-            for p in named_parts:  # batch 4: a screw pair's screw, supports and coupler, each named, exported (A1)
-                _child(node, p, decl)
+            # batch 7 (audit I11): a Train a sub-assembly exports vouches for its pairs' parts (`Train.ported_parts`),
+            # as for a belt link's band; a Slide's via= pair, or a Train of this assembly's own, names each
+            vouched = ({id(p) for p in decl.load.ported_parts()} if isinstance(decl.load, Exported)
+                       and not isinstance(decl.load, Slide) and decl.load.part.owner is not node.part else set())
+            for p in named_parts:  # batch 4: a screw pair's screw, nut, supports and coupler, each named, exported (A1)
+                if id(p) not in vouched:
+                    _child(node, p, decl)
+            if kind == "Drives" and type(decl.force).__name__ == "Load":  # batch 7 (audit I10): its port, as holds'
+                _child(node, decl.force.port.owner, decl)
             if kind != "Drives" and isinstance(decl.load, tuple):
                 for p in decl.load:  # A1 final fixes: a load of parts is named, each exported
                     _child(node, p, decl)

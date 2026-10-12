@@ -222,6 +222,7 @@ def measure_drives(node: Built, decl, reader):
     sf = decl.safety if decl.safety is not None else dd.SAFETY.value
     # gravity is the built root's -z: the axis' placement applied (A1: in the frame of the assembly holding the slide)
     up = placed_direction(frame_of(node, slide), slide.vector)[2]
+    up = 0.0 if abs(up) < 1e-9 else up  # level within rounding: no weight along it
     fric, f_inputs, caveat = _friction(decl, m_kg, parts, math.sqrt(max(1 - up * up, 0.0)))
     rise = abs(up) * m_kg * G_MM / 1000  # N: a slide that lifts carries its weight
     load = fric + rise
@@ -233,10 +234,14 @@ def measure_drives(node: Built, decl, reader):
     speed_rpm = v / (2 * math.pi * r) * 60
     holding = torque.holding.value * 1000  # N·mm
     fraction, out_input, curve = _pullout(torque, speed_rpm)
+    tilt = math.degrees(math.asin(min(abs(up), 1.0)))
+    slope = "vertical" if tilt > 90 - 1e-6 else f"{tilt:.3g}deg from level"
+    lifted = [Input("weight", Quantity(rise, "force"), "derived", f"m·g along the slide ({slope}): drives adds it")] \
+        if rise else []
     inputs = [Input("m", grams * g, "measured", ", ".join(p.path for p in parts)),
               Input("a", decl.accel, "declared"), Input("v", decl.speed, "declared"), *drive.inputs,
               Input("S_f", sf, *(("declared",) if decl.safety is not None else ("datasheet", str(dd.SAFETY.source)))),
-              *f_inputs, _given("holding", torque.holding, "torque"), _given("rotor", torque.rotor, "inertia"),
+              *f_inputs, *lifted, _given("holding", torque.holding, "torque"), _given("rotor", torque.rotor, "inertia"),
               Input("speed", speed_rpm * rpm, "derived", f"v / (2π·r) on the {drive.what}"),
               *([out_input] if out_input is not None else [])]
     if fraction is None:
@@ -249,7 +254,10 @@ def measure_drives(node: Built, decl, reader):
             f"{torque_text(Quantity(avail / 1000, 'torque'))} available: {_times(avail, need, 1)}")
     unchecked = ("belt dynamics" if isinstance(decl.link, Belt) else
                  "the screw's own inertia (about 10 to 15% of the acceleration torque at NEMA 17 scale)")
-    tail = (f"; T_L = F·r/η with F {_n(load)} (friction{' and weight' if rise else ''}) and η {eta:.2g} (the "
+    # router probe: the weight along a vertical slide is drives' own; friction= given it as well counted it twice
+    forces = (f"friction {_n(fric)} and weight {_n(rise)}, the slide {slope}: drives adds the weight along it itself, "
+              f"so friction= is the guides' drag alone" if rise else "friction")
+    tail = (f"; T_L = F·r/η with F {_n(load)} ({forces}) and η {eta:.2g} (the "
             f"{drive.what}), T_a = m·a·r/η + "
             f"J_rotor·α (Oriental F-3 to F-5; its F-4 takes no η on the load's inertia: dividing by it is "
             f"conservative); pull-out {fraction:.2f} of holding at {speed_rpm:.0f}rpm ({curve}){caveat}; unchecked: "

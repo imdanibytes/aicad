@@ -212,6 +212,11 @@ def _inspect(result, params) -> dict:
         part = result.built.part
         full = path if path == root_path or path.startswith(root_path + ".") else f"{root_path}.{path}"
         found = resolve(part, full)
+        if str(found) in index:  # A1: a path through an export (`x.tool.shank`) inspects as the node it names
+            kind, node = index[str(found)]
+            if kind not in ("cut", "meeting", "kit"):
+                node = {**node, **_geometry(result.built, found)}
+            return {"path": str(found), "kind": kind, "node": node}
         kind = "datum" if _is_datum(found) else "ref"
         return {"path": str(found), "kind": kind, "node": {"path": str(found), **_geometry(result.built, found)}}
     import difflib
@@ -350,13 +355,16 @@ def _query(result, params) -> dict:
 
 
 def _render(result, params) -> dict:
+    from aicad.core.part import Part, export_target
     from aicad.kernel.query import resolve_path
     from aicad.kernel.render import BAD_ARGS_CODE, render
 
     part = params["part"]
     if part is not None and result.built is not None:  # full, or relative to the root (as `export` takes it)
         try:
-            part = resolve_path(result.built, part)[0]
+            name, found = resolve_path(result.built, part)
+            found = export_target(found)  # A1: a part port renders as the part it exports
+            part = found.path if isinstance(found, Part) else name
         except AicadError:
             pass  # render() names it: no such part in this build
     highlight = params["highlight"]

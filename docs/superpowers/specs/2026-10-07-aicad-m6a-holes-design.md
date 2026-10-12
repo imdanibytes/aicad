@@ -126,6 +126,7 @@ Its failure names the stock length that fits ("an M3x10 engages 6.1mm in the 6.7
 - **Patterns.** A pattern of identical instances writes one file, and the reply gives its count.
 - **Skipped.** Tools and parts without a body are not written. *(Final fix P4:)* a part whose effective process is `"none"` (bought in: a board) is not written when the export holds any part with a making process (fdm, sls, cnc); the reply lists it, `skipped: enclosure.pcb (process none: bought in)` (`"skipped": [{"part", "process", "why"}]`). When every part is `"none"` (a project with no process), all are written.
 - **Reply.** It lists each file, with its part, count and triangles. `--each` and `--part` together export each part in that subtree.
+- **Machined.** *(Router probe:)* a part whose effective process is `"cnc"` is no print: it is written as its STEP whatever `--format` (the file a CAM program reads), as modelled in its own frame with no pose, to `out/machine/<part path>.step`; its reply entry has `"process": "cnc"` and its line says `machined (cnc): its STEP, as modelled in its own axes`.
 
 **Smaller fixes the probe found:**
 - `aicad test` takes `--root` like every other command; the positional form keeps working.

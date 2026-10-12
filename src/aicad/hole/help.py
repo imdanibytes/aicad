@@ -128,7 +128,9 @@ _LINES = (
     "(5.0mm into the 6.7mm hole); yield no_interference(self.knob, self.shaft)",
     "  print files, export --each: aicad export parts/case.py --format stl --each writes each part in its print pose "
     "(print_direction up, on z = 0) to out/print/<part path>.stl, a pattern's alike instances one file; a bought-in "
-    "part (process = \"none\": the board) beside printed ones is skipped, and the reply says so",
+    "part (process = \"none\": the board) beside printed ones is skipped, and the reply says so; a machined part "
+    "(process = \"cnc\") is no print: its STEP, as modelled in its own axes, goes to out/machine/<part path>.step "
+    "whatever the format (the file a CAM program reads)",
 )
 
 

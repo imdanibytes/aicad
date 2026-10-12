@@ -51,7 +51,10 @@ What each name measures (all in world coordinates, as placed):
 - a path to a datum (`bookshelf.levels[3]`, an origin) or a datum, frame
   or hole-pattern port (M2a): `.center` (its origin) and `.normal` (its n);
   the bare path gives both.
-- a path to a part: `.volume`, `.mass`, `.bbox` (`{"min", "max", "size"}`),
+- a path to a part, or to a part port (A1: a sub-assembly's export, measured
+  as the part or part pattern it exports and noted `as <its path>, which it
+  exports`; a motion port is `not-measurable`, naming a part it moves):
+  `.volume`, `.mass`, `.bbox` (`{"min", "max", "size"}`),
   `.bbox_center` (the middle of that box, as a face set's), over every
   placed solid of its subtree. The bare path gives the first three,
   plus the part's effective `process` and `material` (`aicad.process`; the
@@ -122,7 +125,7 @@ from aicad.core.boolean import Cut, Meeting
 from aicad.core.datums import Datum, DatumPattern, DatumRef
 from aicad.core.features import Draft, Hole
 from aicad.core.graph import Feature, FeatureInstance, Ref
-from aicad.core.part import Part, PartPattern, Port
+from aicad.core.part import Part, PartPattern, Port, export_target
 from aicad.core.units import Quantity
 from aicad.diagnostics import INTERNAL
 from aicad.errors import AicadError
@@ -322,6 +325,17 @@ class _Evaluator:
         faces`). `whole` (for `bbox()`, M2c) also takes a whole part pattern
         (its instances' bodies)."""
         name, found = self.resolve(path)
+        if isinstance(found, Port) and found.kind == "motion":
+            moving = [str(p) for p in getattr(export_target(found), "moving", ())]
+            hint = f"; measure a part it moves, as in bbox({moving[0]})" if moving else ""
+            raise NotMeasurable(f"{name} is a motion port: a motion has no body or frame to measure{hint}",
+                                column=path.column)
+        if isinstance(found, Port) and found.kind == "part":  # A1: an export measures as the part it exports
+            exported = export_target(found)
+            if exported.path != name:  # a pattern exported under its own name is its own path
+                note = f"as {exported.path}, which it exports"
+                self.notes.append(f"{name} {note}" if named else note)
+            found = exported
         if isinstance(found, Port):
             if found.kind != "face":
                 frame = port_frame(self.built, found).frame

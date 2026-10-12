@@ -297,6 +297,8 @@ def _walk(root: Part, segments: list[Segment]):
     current: object = root
     for segment in segments[len(prefix):]:
         name, bracket, call = segment
+        if isinstance(current, Port) and current.kind == "part" and isinstance(current.ref, Part):
+            current = current.ref  # A1: an export stands for the part it exports (`plotter.x.pen.bore`)
         if isinstance(current, Part):
             features, children, ports, _ = part_state(current)
             if call is not None:
@@ -308,6 +310,10 @@ def _walk(root: Part, segments: list[Segment]):
             if bracket is not None:
                 if any(key.startswith(f"{name}[") for key in children):
                     current = _child_pattern(current, children, name, bracket)
+                    continue
+                port = ports.get(name)
+                if port is not None and port.kind == "part" and isinstance(port.ref, PartPattern):
+                    current = port[_index(str(port), bracket, port.ref.count, "instances")]  # A1: an exported pattern
                     continue
                 feature = next((f for f in features if f.name == name), None)
                 if feature is None:

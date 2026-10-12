@@ -150,7 +150,20 @@ def test_naming_the_default_material_is_the_anonymous_one():
 def test_the_builtin_materials():
     assert set(MATERIALS) == {"pla", "petg", "abs", "asa", "pa", "pa_wet", "nylon", "pa12", "aluminium_6061", "steel",
                               "stainless_316", "pine", "oak", "plywood", "brass", "fr4", "stepper_motor", "rolling_bearing",
-                              "gt2_belt", "rubber", "servo", "servo_mg90s", "pcb_assembly"}
+                              "gt2_belt", "rubber", "servo", "servo_mg90s", "pcb_assembly", "mdf", "hdf", "hardboard"}
+
+
+def test_the_fibreboards_are_built_in():
+    """Router probe: MDF (a spoilboard) and hardboard (a plotter's backing) were [materials.<name>] of the agent's
+    own, assumed. Each is typical, from a maker's datasheet; a part of them weighs by it."""
+    assert (MATERIALS["mdf"], MATERIALS["hdf"], MATERIALS["hardboard"]) == (0.75, 0.86, 0.95)
+
+    class Spoilboard(Slab):
+        material = "mdf"
+
+    result = build(Spoilboard(), Profile())
+    assert result.ok
+    assert material_of(result.built.part, result.profile).density == Quantity(0.75, "density")
 
 
 def test_a_project_material_overrides_a_builtin_one():
@@ -199,7 +212,7 @@ def test_an_unknown_material_stops_the_build_listing_the_known_ones():
     [d] = result.diagnostics
     assert (d.code, d.path) == ("unknown-material", "unobtainium")
     assert d.source == f"{HERE}:{line_of('class Unobtainium(')}"
-    assert d.message.startswith("unknown material 'unobtainium' (materials: abs, aluminium_6061, asa, brass, default, fr4, gt2_belt, nylon, oak, ")
+    assert d.message.startswith("unknown material 'unobtainium' (materials: abs, aluminium_6061, asa, brass, default, fr4, gt2_belt, hardboard, hdf, mdf, nylon, oak, ")
     assert "walnut" in d.message and "[materials.<name>]" in d.message
 
 

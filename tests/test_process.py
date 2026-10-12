@@ -150,7 +150,10 @@ def test_naming_the_default_material_is_the_anonymous_one():
 def test_the_builtin_materials():
     assert set(MATERIALS) == {"pla", "petg", "abs", "asa", "pa", "pa_wet", "nylon", "pa12", "aluminium_6061", "steel",
                               "stainless_316", "pine", "oak", "plywood", "brass", "fr4", "stepper_motor", "rolling_bearing",
-                              "gt2_belt", "rubber", "servo", "servo_mg90s", "pcb_assembly", "mdf", "hdf", "hardboard"}
+                              "gt2_belt", "rubber", "servo", "servo_mg90s", "pcb_assembly", "mdf", "hdf", "hardboard",
+                              # R1 Task 4: the spindles' effective densities
+                              "spindle_dc52_500w", "spindle_vfd65_1500w", "spindle_vfd80_2200w",
+                              "spindle_makita_rt0701c", "spindle_dewalt_dwp611", "spindle_kress_800"}
 
 
 def test_the_fibreboards_are_built_in():

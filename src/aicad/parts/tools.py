@@ -1,0 +1,104 @@
+"""A router's cutting head as parts (R1 spec §2): `Spindle` (a spindle or trim router: its clamp band, its body, its
+nose to the collet nut's face) and `EndMill` (its shank and flutes, its tip where the collet's hold leaves it). The
+cutting force acts at the cutter's `tip`: `Load(self.cutter.tip, ...)`. Pure Python."""
+from aicad.core.datums import Datum
+from aicad.core.features import Box, Cylinder
+from aicad.core.part import Part
+from aicad.core.units import Length, mm
+from aicad.errors import caller_source
+from aicad.parts.data import PartError, _plain
+from aicad.parts.tool_data import (C3D_201, ER11, DC52_500W, ColletSpec, EndMillSpec, ToolSpec, collet,
+                                   end_mill, spindle, stickout)
+
+
+class Spindle(Part):
+    """A spindle or trim router (`Spindle("DC52_500W", nose=45*mm)`): its tool axis along z, the clamp band's lower
+    edge at z = 0, its body up to `body_l` (the band its mount grips: the body's diameter, `clamp_d`; a Kress its 24mm
+    collar under a 67 x 71mm body), its nose down to the collet nut's face at z = -nose. `nose` (from the band's
+    lower edge to the nut's face) is the maker's where one publishes it (the Kress's 27.7mm) and else a parameter:
+    measure yours (no maker of a 52, 65 or 80mm spindle or a Makita or DeWalt publishes it; a wrong one moves the tip
+    and every Z check). Ports `clamp` (the band's lower edge on the axis, n +z: the mount's bore seats it), `nut`
+    (the nut's face on the axis, n -z: `joint(self.spindle.nut, self.cutter.nut)` puts a cutter in its collet),
+    `top`. A cutter's shank sits inside its nose by design: no no_interference between them. Its material is an
+    effective density, so it weighs its catalogue mass."""
+
+    process = "none"
+    spec: ToolSpec = DC52_500W
+    nose: Length = 0 * mm  # 0: the spec's (a parameter where the spec has none)
+    nose_d: Length = 0 * mm  # 0: the spec's
+
+    def __init__(self, name=None, **params):
+        if name is not None:
+            params["spec"] = spindle(name)
+        super().__init__(**params)
+
+    @property
+    def material(self) -> str:
+        return self.spec.material
+
+    def build(self):
+        s = self.spec
+        nose = self.nose if self.nose.value > 0 else (_plain(s.nose) if s.nose is not None else None)
+        if nose is None:
+            raise PartError(f"Spindle(\"{s.name}\") needs nose=, from its clamp band's lower edge to its collet nut's "
+                            f"face: no maker publishes it (only the Kress 800's, 27.7mm); measure yours, "
+                            f"Spindle(\"{s.name}\", nose=45*mm)", source=caller_source())
+        r = _plain(s.clamp_d) / 2
+        if s.band is not None:  # a router with a drawn collar: the band, a body above it
+            band = _plain(s.band)
+            self.band = Cylinder(r, band)
+            self.body = Box(67.1 * mm, 71.4 * mm, _plain(s.body_l) - band).at(0 * mm, 0 * mm, band)
+        else:
+            self.body = Cylinder(r, _plain(s.body_l))
+        d = self.nose_d if self.nose_d.value > 0 else _plain(s.nose_d)
+        self.nose_body = Cylinder(d / 2, nose).at(0 * mm, 0 * mm, -nose)
+        self.clamp_frame = Datum.frame(normal="+z")
+        self.nut_frame = Datum.frame(at=(0 * mm, 0 * mm, -nose), normal="-z")
+        self.top_frame = Datum.frame(at=(0 * mm, 0 * mm, _plain(s.body_l)), normal="+z")
+        self.port("clamp", self.clamp_frame, hardware=s)
+        self.port("nut", self.nut_frame)
+        self.port("top", self.top_frame)
+
+
+class EndMill(Part):
+    """An end mill (`EndMill("C3D_201", collet=collet("ER11"))`): its tip at z = 0, its flutes up to `flute_l`, its
+    shank up to `oal`; held in `collet` to the least of the collet's length and its shank's (no flutes inside), or
+    `insert` (a trim router's collet depth is unpublished: Bosch's 20mm least), so its tip stands `stickout` out of the
+    nut's face. A shank outside the collet's range is refused (an 8mm shank in a DIN ER11: an ER16, ER20 or a named
+    vendor collet). Ports `tip` (z = 0, n -z: where the cutting force acts, `Load(self.cutter.tip, ...)`), `nut` (the
+    plane that meets the nut's face, n +z: `joint(self.spindle.nut, self.cutter.nut)`), `top`."""
+
+    process = "none"
+    material = "steel"
+    spec: EndMillSpec = C3D_201
+    collet: ColletSpec = ER11
+    insert: Length = 0 * mm  # 0: as deep as the collet holds it
+
+    def __init__(self, name=None, **params):
+        if name is not None:
+            params["spec"] = end_mill(name)
+        if isinstance(params.get("collet"), str):
+            params["collet"] = collet(params["collet"])
+        super().__init__(**params)
+
+    @property
+    def stickout(self):
+        return stickout(self.spec, self.collet, self.insert if self.insert.value > 0 else None)
+
+    def build(self):
+        s, c = self.spec, self.collet
+        shank = s.shank.value
+        if not c.range_min.value - 1e-9 <= shank <= c.range_max.value + 1e-9:
+            raise PartError(f"EndMill(\"{s.name}\"): its {s.shank} shank is outside the {c.name}'s "
+                            f"{c.range_min} to {c.range_max} ({c.range_max.source.title}): a collet that holds it "
+                            f"(an ER16 or ER20; a named vendor collet, collet=\"C3D_ER11_8\")",
+                            source=caller_source())
+        flute, oal = _plain(s.flute_l), _plain(s.oal)
+        self.flutes = Cylinder(_plain(s.d) / 2, flute)
+        self.shank = Cylinder(_plain(s.shank) / 2, oal - flute).at(0 * mm, 0 * mm, flute)
+        self.tip_frame = Datum.frame(normal="-z")
+        self.nut_frame = Datum.frame(at=(0 * mm, 0 * mm, self.stickout), normal="+z")
+        self.top_frame = Datum.frame(at=(0 * mm, 0 * mm, oal), normal="+z")
+        self.port("tip", self.tip_frame, hardware=s)
+        self.port("nut", self.nut_frame)
+        self.port("top", self.top_frame)

@@ -583,13 +583,14 @@ def import_name(item: object) -> str | None:
 
 def all_items() -> list[object]:
     """The catalog's items, then the bought-in parts' (`aicad.parts.data.ITEMS`, D1; `aicad.parts.drive_data.ITEMS`,
-    G2b; `aicad.parts.screw_data.ITEMS`, R1), read when called: the catalog never imports `aicad.parts` while it
-    loads."""
+    G2b; `aicad.parts.screw_data.ITEMS` and `aicad.parts.tool_data.ITEMS`, R1), read when called: the catalog never
+    imports `aicad.parts` while it loads."""
     from aicad.parts.data import ITEMS as BOUGHT_IN
     from aicad.parts.drive_data import ITEMS as DRIVES
     from aicad.parts.screw_data import ITEMS as SCREWS
+    from aicad.parts.tool_data import ITEMS as TOOLS
 
-    return [*ITEMS, *BOUGHT_IN, *DRIVES, *SCREWS]
+    return [*ITEMS, *BOUGHT_IN, *DRIVES, *SCREWS, *TOOLS]
 
 
 def lookup(query: str) -> list[object]:

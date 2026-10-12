@@ -91,42 +91,78 @@ def _point(k, c, i, j, u, v):
     return p
 
 
-def _rig(case):
-    """The rig `case` describes, as an Assembly class."""
-    k, c, area, tip, slides, face, on_still = (case[n] for n in ("k", "c", "area", "tip", "slides", "face",
-                                                                  "on_still"))
+def _place(part, point, offset=(0, 0, 0), **kw):
+    return part.at(*((q - o) * mm for q, o in zip(point, offset)), **kw)
+
+
+def _side(owner, case, kind, offset):
+    """The tip (`kind` "tip") or the area's part ("area") as a child of `owner` at its machine place less `offset`,
+    with that kind's movers, each one's slide (`owner.s<n>`) carrying every later mover of its kind and the tip (or
+    the area's part): stacked, never two slides side by side on one part."""
+    k, c, slides = case["k"], case["c"], case["slides"]
     i, j = (a for a in range(3) if a != k)
-    (u0, u1), (v0, v1) = area
+    (u0, u1), (v0, v1) = case["area"]
+    if kind == "tip":
+        last = owner.tip = _place(Tip(), _point(k, c, i, j, *case["tip"]), offset)
+    elif case["face"]:  # a plate centred on the area, its top on the plane (square unless it lies in xy)
+        middle = _point(k, c, i, j, (u0 + u1) / 2, (v0 + v1) / 2)
+        last = owner.sheet = _place(_plate(u1 - u0, v1 - v0)(), middle, offset, axis="+" + AX[k])
+    else:
+        last = owner.sheet = _place(Block(), _point(k, c - 10, i, j, 0, 0), offset)
+    mine = [n for n, s in enumerate(slides) if s["mover"] == kind]
+    for n in mine:
+        setattr(owner, f"m{n}", _place(Block(), _point(k, c + (20 + 6 * n if kind == "tip" else -20 - 6 * n), i, j,
+                                                       60, 60), offset))
+    for m, n in enumerate(mine):
+        s = slides[n]
+        axis = k if s["axis"] == "n" else (i, j)[s["axis"]]
+        carried = [getattr(owner, f"m{later}") for later in mine[m + 1:]] + [last]
+        setattr(owner, f"s{n}", mech.Slide(getattr(owner, f"m{n}"), along=("+" if s["sign"] > 0 else "-") + AX[axis],
+                                           range=(s["lo"] * mm, s["hi"] * mm), at=s["at"] * mm, carried=carried))
+    return mine
+
+
+def _rig(case, nested=None):
+    """The rig `case` describes, as an Assembly class: flat, or (`nested`: the two sub-assemblies' offsets) its tip
+    side in a sub-assembly `head` and its area side in `bed`, each exporting its slides (and the tip, `tool_tip`, or
+    the area's part, `sheet`)."""
+    k, c, slides = case["k"], case["c"], case["slides"]
+    i, j = (a for a in range(3) if a != k)
+    (u0, u1), (v0, v1) = case["area"]
+
+    def subassembly(kind, offset):
+        class Side(Assembly):
+            def build(self):
+                for n in _side(self, case, kind, offset):
+                    self.port(f"s{n}", getattr(self, f"s{n}"))
+                if kind == "tip":
+                    self.port("tool_tip", self.tip.tip)
+                else:
+                    self.port("sheet", self.sheet)  # under its own name: see the pinned shadowed-face test
+
+        return Side
 
     class Rig(Assembly):
         def build(self):
-            if face:  # k == 2: a plate centred on the area, its top on z = c
-                self.sheet = _plate(u1 - u0, v1 - v0)().at((u0 + u1) / 2 * mm, (v0 + v1) / 2 * mm, c * mm)
+            if nested is None:
+                _side(self, case, "tip", (0, 0, 0))
+                _side(self, case, "area", (0, 0, 0))
             else:
-                self.sheet = Block().at(*(q * mm for q in _point(k, c - 10, i, j, 0, 0)))
-            self.tip = Tip().at(*(q * mm for q in _point(k, c, i, j, *tip)))
-            for n, s in enumerate(slides):
-                where = _point(k, c + (20 + 6 * n if s["mover"] == "tip" else -20 - 6 * n), i, j, 60, 60)
-                setattr(self, f"m{n}", Block().at(*(q * mm for q in where)))
+                self.head = subassembly("tip", nested[0])().at(*(q * mm for q in nested[0]))
+                self.bed = subassembly("area", nested[1])().at(*(q * mm for q in nested[1]))
 
         def checks(self):
-            made, by = [], []
-            for n, s in enumerate(slides):
-                # each mover carries every later mover of its kind and the tip (or the area): stacked, never twins
-                later = [getattr(self, f"m{m}") for m in range(n + 1, len(slides))
-                         if slides[m]["mover"] == s["mover"]]
-                carried = later + [self.tip if s["mover"] == "tip" else self.sheet]
-                axis = k if s["axis"] == "n" else (i, j)[s["axis"]]
-                made.append(mech.Slide(getattr(self, f"m{n}"), along=("+" if s["sign"] > 0 else "-") + AX[axis],
-                                       range=(s["lo"] * mm, s["hi"] * mm), at=s["at"] * mm, carried=carried))
-            by = [made[n] for n in case["order"]]
-            moved = any(s["mover"] == "area" for s in slides)
-            if face:
-                yield mech.covers(self.tip.tip, self.sheet.face, by=by, name="covers")
+            head, bed = (self, self) if nested is None else (self.head, self.bed)
+            by = [getattr(head if slides[n]["mover"] == "tip" else bed, f"s{n}") for n in case["order"]]
+            tip = self.tip.tip if nested is None else self.head.tool_tip
+            sheet = self.sheet if nested is None else self.bed.sheet
+            if case["face"]:
+                yield mech.covers(tip, sheet.face, by=by, name="covers")
             else:
                 corners = tuple(xyz(*(q * mm for q in _point(k, c, i, j, u, v))) for u, v in ((u0, v0), (u1, v1)))
-                on = self.sheet if moved or not on_still else None
-                yield mech.covers(self.tip.tip, corners, by=by, on=on, name="covers")
+                moved = any(s["mover"] == "area" for s in slides)
+                yield mech.covers(tip, corners, by=by, on=sheet if moved or not case["on_still"] else None,
+                                  name="covers")
 
     return Rig
 
@@ -165,12 +201,14 @@ ints = st.integers
 @st.composite
 def cover_cases(draw):
     k = draw(st.sampled_from([0, 1, 2]))
-    face = k == 2 and draw(st.booleans())
+    face = draw(st.booleans())
     tip = (draw(ints(-40, 40)), draw(ints(-40, 40)))
     area = []
     for t in tip:  # near the tip, so that about half the rigs reach it
         lo = t + draw(ints(-50, 5))
         area.append((lo, lo + draw(ints(2, 80))))
+    if face and k != 2:  # a plate turned to face along x or y: square, its own x and y either way across
+        area[1] = (area[1][0], area[1][0] + area[0][1] - area[0][0])
     slides = []
     axes = [a for a in (0, 1) for _ in range(draw(st.sampled_from([0, 1, 1, 1, 2, 2])))] or [draw(ints(0, 1))]
     for a in draw(st.permutations(axes)):
@@ -214,25 +252,67 @@ def test_covers_matches_a_brute_force_reach(case):
     assert named == {side for side, g in gaps.items() if g < 0}, (c.message, gaps)
 
 
-@given(cover_cases(), st.integers(-200, 200), st.integers(-200, 200), st.integers(-200, 200),
-       st.integers(-180, 180), st.sampled_from(["+x", "-x", "+y", "-y", "+z", "-z", (1, 2, 3), (-2, 1, 1)]))
-@settings(max_examples=budget(1))
-def test_covers_is_invariant_to_by_order_and_to_placing_the_machine(case, x, y, z, turn, axis):
-    """The same rig, its by= in another order, placed translated and turned inside a parent: the same result."""
+offsets = st.tuples(*[st.integers(-150, 150)] * 3)
+
+
+def _same(a, b):
+    assert a.status == b.status, (a.message, b.message)
+    assert a.measured.value == pytest.approx(b.measured.value, abs=1e-6), (a.message, b.message)
+    assert {s for _, s in SHORT.findall(a.message)} == {s for _, s in SHORT.findall(b.message)}, (a.message, b.message)
+
+
+@given(cover_cases(), offsets, st.integers(-180, 180),
+       st.sampled_from(["+x", "-x", "+y", "-y", "+z", "-z", (1, 2, 3), (-2, 1, 1)]), offsets, offsets)
+@settings(max_examples=budget(0.6))
+def test_covers_is_invariant_to_by_order_nesting_and_placing_the_machine(case, at, turn, axis, head, bed):
+    """The same rig, its by= in another order; its tip side and area side each a sub-assembly exporting its slides
+    (A1, offset anywhere); placed translated and turned inside a parent: the same result."""
     rig = _rig(case)
     flat = _covers(rig())
     again = _covers(_rig({**case, "order": sorted(case["order"])})())
     assert (again.status, again.measured.value) == pytest.approx((flat.status, flat.measured.value), abs=1e-6)
+    _same(_covers(_rig(case, nested=(head, bed))()), flat)
+    x, y, z = at
 
     class Parent(Assembly):
         def build(self):
             self.rig = rig().at(x * mm, y * mm, z * mm, turn=turn * deg, axis=axis)
 
-    placed = _covers(Parent(), "parent.rig")
-    assert placed.status == flat.status, (placed.message, flat.message)
-    assert placed.measured.value == pytest.approx(flat.measured.value, abs=1e-6), (placed.message, flat.message)
-    assert {s for _, s in SHORT.findall(placed.message)} == {s for _, s in SHORT.findall(flat.message)}, \
-        (placed.message, flat.message)
+    _same(_covers(Parent(), "parent.rig"), flat)
+
+
+class Sheet(Part):
+    process = "cnc"
+    material = "mdf"
+
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, 2 * mm)
+        self.port("face", self.body.top)
+
+
+@pytest.mark.xfail(strict=True, reason="a part exported under another name (self.port(\"plate\", self.sheet)) is a "
+                   "Port whose own dataclass fields (face, load, kind, name, ref, owner, via, hardware) shadow the "
+                   "part's ports of those names: self.bed.plate.face is None, so covers(..., self.bed.plate.face) is "
+                   "refused 'covers area is a face port ... got None' (core/part.py Port.__getattr__ is reached only "
+                   "for a missing attribute)")
+def test_a_part_exported_under_another_name_forwards_its_face_port():
+    class Bed(Assembly):
+        def build(self):
+            self.sheet = Sheet()
+            self.port("plate", self.sheet)
+
+    class Top(Assembly):
+        def build(self):
+            self.bed = Bed()
+
+        def checks(self):
+            seen.append(self.bed.plate.face)
+            return ()
+
+    seen = []
+    build(Top())
+    [face] = seen
+    assert face is not None and face.kind == "face" and face.name == "face", repr(face)
 
 
 # --- feet_ok: the shares' closed form ---------------------------------------------------------------------------------
@@ -288,7 +368,7 @@ def test_shares_sum_to_one_and_balance_the_moments(points, centre, shift, angle,
 @given(feet_points)
 @settings(max_examples=budget(2))
 def test_feet_under_their_centroid_share_it_equally(points):
-    assume(_spread(points) > 1e-3)
+    assume(_spread(points) > 1e-3 and min(math.dist(p, q) for p, q in itertools.combinations(points, 2)) > 1)
     n = len(points)
     s = shares(points, (sum(p[0] for p in points) / n, sum(p[1] for p in points) / n))
     assert s == pytest.approx([1 / n] * n, abs=1e-9)

@@ -1016,6 +1016,20 @@ def _balance(axis: _Axis, counter: float) -> str:
     return "falls" if under > axis.fric and under >= over else "rises"
 
 
+def _inward(lo: float, hi: float) -> tuple[str, str] | None:
+    """A counterbalance band's ends as a message prints them (`_n`'s three figures), rounded inward (final review
+    carry-over 5: 12.48N printed 12.5N, and a counterbalance at the printed figure fell): a counterbalance at either
+    is in the band. None when no three-figure value lies in it."""
+    def end(newtons: float, up: bool) -> float:
+        if newtons <= 0:
+            return 0.0
+        q = 10.0 ** (math.floor(math.log10(newtons)) - 2)
+        return (math.ceil if up else math.floor)(round(newtons / q, 9)) * q
+
+    a, b = end(lo, True), end(hi, False)
+    return (_n(a), _n(b)) if a <= b + 1e-12 else None
+
+
 def _holding_rule(node: Built, decl, axis: _Axis):
     """R1: an axis off level held when unpowered: by a self-locking lead screw (its lead angle under its friction
     angle), the guides' friction (batch 5: the weight along it less any counterbalance, `counter=`, either way, within
@@ -1061,9 +1075,10 @@ def _holding_rule(node: Built, decl, axis: _Axis):
         how = f"η2 {eta2:.2f} (its lead angle {math.degrees(lam):.2g}deg over its friction angle)"
     stroke = " over the stroke, as its drag chain's share changes" if ranged else ""
     state = _balance(axis, counter)
+    ends = _inward(lo, hi)
     if state == "held":
-        band = (f"only one within {_n(fric)} of it holds it" if _n(lo) == _n(hi) else
-                f"one from {_n(lo)} to {_n(hi)} holds it{stroke}")
+        band = (f"only one within {_n(fric)} of it holds it" if ends is None or ends[0] == ends[1] else
+                f"one from {ends[0]} to {ends[1]} holds it{stroke}")
         held = (f"the counterbalance's {_n(counter)} is within the guides' {_n(fric)} friction of {name}'s "
                 f"{w_text} weight along the slide ({band})" if counter else
                 f"the guides' {_n(fric)} friction holds {name}'s {w_text} weight along the slide")
@@ -1097,8 +1112,8 @@ def _holding_rule(node: Built, decl, axis: _Axis):
                 f"(drives(..., counter={counter_at}*N))" if ranged else
                 f"a counterbalance of its {_n(weight)} weight along the slide (drives(..., counter={counter_at}*N))")
                if counter_at is not None else "")
-    if balance:
-        band = (f"; the guides' {_n(fric)} friction holds it with a counterbalance from {_n(lo)} to {_n(hi)}"
+    if balance and ends is not None:
+        band = (f"; the guides' {_n(fric)} friction holds it with a counterbalance from {ends[0]} to {ends[1]}"
                 f"{axis.caveat}")
     elif ranged and hi < lo:
         band = (f"; no counterbalance holds it over the whole stroke: its {w_text} weight along the slide changes by "

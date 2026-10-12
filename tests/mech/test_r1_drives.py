@@ -235,13 +235,14 @@ def test_a_counterbalance_over_the_weight_is_a_load_the_motor_pushes_down():
 
 def test_a_counterbalance_holds_within_the_guides_friction_of_the_weight():
     """Batch 5 (the controller's band, overriding batch 4's equality to three figures): the four MGN12H blocks' seals
-    drag 2.4N on the vertical table (μ·m·g·cosθ is 0 there), so a counterbalance from 7.68N to 12.5N holds its 10.1N;
+    drag 2.4N on the vertical table (μ·m·g·cosθ is 0 there), so a counterbalance from 7.69N to 12.4N holds its 10.1N
+    (final review carry-over 5: its ends printed inward, 7.68N and 12.5N were each outside it);
     12N is decided by the band, not by the brake; 5N falls and 50N rises, each naming the imbalance and the band."""
     held = _results(type("U", (Up,), {"counter": 12 * N})())
     c = held["drives(motor): holding"]
     assert c.status == "pass" and c.warns is None, c.message
     assert "held when unpowered: the counterbalance's 12N is within the guides' 2.4N friction of table's 10.1N " \
-           "weight along the slide (one from 7.68N to 12.5N holds it)" in c.message, c.message
+           "weight along the slide (one from 7.69N to 12.4N holds it)" in c.message, c.message
     assert next(i for i in c.inputs if i.name == "guides").value.value == pytest.approx(2.4)
     assert "seal drag" in [i.name for i in c.inputs]
     assert "less a 12N counterbalance" in held["drives(motor)"].message  # the torque rule agrees: no over-balance
@@ -250,7 +251,7 @@ def test_a_counterbalance_holds_within_the_guides_friction_of_the_weight():
     assert "the counterbalance's 5N leaves 5.08N of its 10.1N weight along the slide, more than the guides' 2.4N " \
            "friction holds" in under.message, under.message
     assert "or a counterbalance of its 10.1N weight along the slide (drives(..., counter=10.1*N)); the guides' 2.4N " \
-           "friction holds it with a counterbalance from 7.68N to 12.5N" in under.message, under.message
+           "friction holds it with a counterbalance from 7.69N to 12.4N" in under.message, under.message
     over = _results(type("U", (Up,), {"counter": 50 * N})())
     assert "39.9N over its 10.1N weight along the slide, more than the guides' 2.4N friction holds" in \
         over["drives(motor): holding"].message
@@ -1091,3 +1092,28 @@ def test_a_rotor_bound_short_torque_names_a_coarser_lead_that_passes():
     named = _results(type("A", (Axis,), {"supply": 24, "screw_name": "SFU1610", "units": ("BK12", "BF12"),
                                          "bore": 10 * mm})())["drives(motor)"]
     assert named.status == "pass" and named.measured.to(N * mm) == pytest.approx(71.5, abs=0.5), named.message
+
+
+def test_a_counterbalance_at_either_printed_end_of_the_band_holds():
+    """Final review carry-over 5: the band's printed ends rounded outward (12.48N printed 12.5N), so a counterbalance
+    at a printed figure fell or rose. They round inward: each printed end holds."""
+    import re
+
+    c = _results(type("U", (Up,), {"counter": 10 * N})())["drives(motor): holding"]
+    lo, hi = (float(v) for v in re.search(r"one from ([\d.]+)N to ([\d.]+)N holds it", c.message).groups())
+    for end in (lo, hi):
+        held = _results(type("U", (Up,), {"counter": end * N})())["drives(motor): holding"]
+        assert held.warns is None and held.message.startswith("held when unpowered"), (end, held.message)
+
+
+def test_a_screw_pairs_supports_take_a_part_pattern_as_slide_takes_one():
+    """Final review carry-over 6: supports= refused a PartPattern (self.blocks = PillowBlock(...).at_each(...)) where
+    Slide expands one; it is its instances. A value that is no part, pattern, list or tuple names tuple(...)."""
+    from aicad.kits.mech import GearError
+
+    stand = type("L", (LeadStand,), {"count": 2})().record()
+    pair = mech.LeadScrewPair(stand.screw, stand.nut, supports=stand.blocks)
+    assert pair.supports == tuple(stand.blocks.instances)
+    with pytest.raises(GearError) as exc:
+        mech.LeadScrewPair(stand.screw, stand.nut, supports=(b for b in stand.blocks.instances))
+    assert "supports=(self.bk, self.bf), or tuple(...) of them" in exc.value.message, exc.value.message

@@ -78,8 +78,9 @@ def test_help_cutting_numbers_are_the_cuts():
     assert all(r in text for r in ratios) and cut.feed.value == pytest.approx(0.5 * cut.across.value)
     assert cut.axial.value == pytest.approx(0.3 * cut.ft.value)
     kcs = cutting.CUT_MATERIALS
-    assert f"aluminium_6061 ({kcs['aluminium_6061'].kc11:g}N/mm², mc {kcs['aluminium_6061'].mc:g}, " \
-           f"±{kcs['aluminium_6061'].band:.0%})" in text
+    al = kcs['aluminium_6061']  # batch 7 (T12 minor): 350 is kc1.1, at a 1mm chip, not kc
+    assert f"aluminium_6061 (kc1.1 {al.kc11:g}N/mm², at a 1mm chip, x hm^-{al.mc:g} at the cut's mean chip hm" in text
+    assert f"±{al.band:.0%}), by unit power" in text
     assert f"({kcs['hardwood'].kc:.0f}N/mm², ±{kcs['hardwood'].band:.0%}" in text and f"mdf ({kcs['mdf'].kc:.0f})" in text
     assert f"hdpe ({kcs['hdpe'].kc:.0f}, assumed)" in text
     for name in kcs:
@@ -93,6 +94,37 @@ def test_help_cutting_numbers_are_the_cuts():
     assert f"({sorbo.load_min.value / 1000:.2f} to {sorbo.load_max.value / 1000:.1f}kg each)" in text
     assert f"({newport.load_min.value / 1000:g} to {newport.load_max.value / 1000:g}kg, an M6 stud)" in text
     assert newport.screw.name == "M6" and f"{aicad.parts.HBLFSN5.allowable.value:.0f}N allowable" in text
+
+
+def test_help_screws_names_each_support_units_own_screw_from_its_spec():
+    """Batch 7 (T12-I1): the page said all four units take an M6; the FK10 takes an M4, the FF10 an M3. Each unit's
+    hole on the page is its spec's own, as the part draws it."""
+    from aicad.parts.data import _maker_holes
+
+    text = " ".join(line.strip() for line in topic_text("screws").splitlines())
+    for name in ("BK10", "BF10", "FK10", "FF10"):
+        spec = sd.END_SUPPORTS[name]
+        made = _maker_holes(spec.screw, spec.hole_d, (spec.cbore_d, spec.cbore_h))
+        assert re.search(rf"{name}( and \w+)? an {spec.screw.name} \({re.escape(str(made))}\)", text), (name, made)
+        assert str(aicad.parts.EndSupport(name).record().holes.spec) == str(made)
+    assert "FK10 an M4" in text and "FF10 an M3" in text
+
+
+def test_help_says_what_batch_7_changed():
+    """Batch 7 (the T11, T12 and B6 minors, the audit): a NEMA 23 of your own, the router collets' depth, the DC52's
+    ERM11, kc1.1, the design points' source, the T-slot's Holes and slots, covers with Z, the stud, holding with no
+    friction, the power cap below top speed, turns' two slides."""
+    screws = " ".join(line.strip() for line in topic_text("screws").splitlines())
+    cutting_ = " ".join(line.strip() for line in topic_text("cutting").splitlines())
+    for words in ("drives needs a model, or torque= and inertia= from your datasheet", "only a brake is named",
+                  "a larger screw and its unit"):
+        assert words in screws, words
+    for words in ('EndMill("C3D_201", collet="ERM11")', "unless insert= says how deep", "Sienci's stiffness rating",
+                  "Holes end_a and end_b", "slot_x1", "tapped to the slot's floor", "by=[x, y, z]",
+                  "A stud is no hole, so screw_fits and reach do not check it", "P·n/n_max", "for two slides as for three",
+                  "two carriages on one rail"):
+        assert words in cutting_, words
+    assert "(the R1 research)" not in cutting_ and "end_a and end_b (tapped)" not in cutting_
 
 
 _CALLS = re.compile(r"\b(?:BallScrew|BallNut|EndSupport|Coupler|Nema|Spindle|EndMill|DragChain|Foot|Extrusion|TNut|Bracket)"

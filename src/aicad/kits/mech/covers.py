@@ -2,7 +2,7 @@
 over its slides' ranges, the shortfall named on each side. A router's working area and a plotter's sheet are both
 this check. Measured by `aicad.kernel.covers`.
 
-    yield mech.covers(self.x.cutter.tip, self.y.spoilboard.top, by=[self.x.travel, self.y.travel])
+    yield mech.covers(self.x.cutter.tip, self.y.spoilboard.top, by=[self.x.travel, self.y.travel, self.z.travel])
     yield mech.covers(self.pen.tip, (xyz(x=-74*mm, y=-105*mm, z=0*mm), xyz(x=74*mm, y=105*mm, z=0*mm)),
                       by=[x, y], on=self.bed)
 
@@ -52,7 +52,8 @@ def covers(tip, area, *, by, on=None, name: str | None = None) -> Covers:
     taken square to each other and to the area, as turns' lines are, each axis once: a slide given twice, or two
     parallel slides that move the same part with neither carrying the other (a dual-drive gantry's two screws), is
     refused (batch 7: each slide's range is added to the reach); a fine stage on a coarse one's carriage adds its
-    range."""
+    range. `turns` takes a dual-drive gantry's two slides as one axis (final review M7); covers wants the one slide
+    that carries the part, whose range is the reach."""
     from aicad.kits.mech.checks import motion_of
     from aicad.kits.mech.slide import Slide
 

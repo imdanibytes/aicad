@@ -339,8 +339,9 @@ part and the motion, so a turned axis reads as it does alone. examples/plotter i
 A router's axis is bought parts on a machined bed: an SFU1204 between a BK10 (fixed, at the motor) and a BF10, its
 nut under the table, the table on four MGN12H, a NEMA 23 through a slit coupler (the 25mm class, 2N·m: a hobby
 helical coupler's 1N·m is under a 23HS22-2804S's 1.2N·m holding torque). Joint the screw to its supports by their
-shoulders and the coupler to the screw's motor journal; the nut sits on the screw's axis, 22mm up (the BK10's
-centre height), under the table:
+shoulders, the coupler to the screw's motor journal and the motor's shaft tip to the coupler (never .at(): a
+placement off its seat leaves the shaft short of it); the nut sits on the screw's axis, 22mm up (the BK10's centre
+height), under the table:
 
         self.bk = EndSupport("BK10").at(200 * mm, 0 * mm, 0 * mm, turn=-90 * deg)
         self.screw = BallScrew("SFU1204", 450 * mm)
@@ -348,9 +349,10 @@ centre height), under the table:
         self.bf = EndSupport("BF10")
         joint(self.screw.float_shoulder, self.bf.shoulder)
         self.nut = BallNut("SFU1204").at(0 * mm, 0 * mm, 22 * mm, axis="+x")
-        self.motor = Nema(23, model="23HS22-2804S").at(260 * mm, 0 * mm, 22 * mm, axis="-x")
         self.coupler = Coupler(6.35 * mm, 8 * mm, kind="slit")
         joint(self.screw.motor_tip, self.coupler.seat_b)
+        self.motor = Nema(23, model="23HS22-2804S")
+        joint(self.coupler.seat_a, self.motor.shaft_tip)
 
 The slide moves the table and carries the nut and the carriages; it rides the rails and the screw (the parts that
 stay put under what it moves):

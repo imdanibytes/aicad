@@ -476,3 +476,13 @@ def test_holds_drive_peak_is_the_thrust_rules(make, name, words):
     and the weight along a vertical slide (the screw lifts it) were not in the frame's short case."""
     force, what, peak = _peak_force(make(), name)
     assert force == pytest.approx(peak, rel=1e-9) and words in what, (force, peak, what)
+
+
+def test_a_swapped_ball_screw_link_is_named():
+    """Batch 4 (T8 M4): Train([(pair, self.nut, self.screw)]) on a ball screw is named as a lead screw's is."""
+    from aicad.kits.mech import GearError
+
+    a = Axis().record()
+    with pytest.raises(GearError) as exc:
+        mech.Train([(mech.BallScrewPair(a.screw, a.nut), a.nut, a.screw)])
+    assert "a ball screw pair's screw is a and its nut b: the screw first" in exc.value.message, exc.value.message

@@ -380,7 +380,11 @@ class EndSupportSpec(_BoughtIn):
         return f'EndSupport("{self.name}")'
 
     def extra(self) -> dict:
-        return {"bearing": self.bearing, **({"screw": f"{self.screw.name} ({UNIT_SCREW.where})"} if self.screw else {})}
+        # audit m8: THK does not dimension a BF's two holes along its length (the R1 research: assume them centred)
+        centred = ({"holes_along": "assumed: centred along its length (THK does not dimension them)"}
+                   if self.shape == "block" and self.holes == 2 else {})
+        return {"bearing": self.bearing, **({"screw": f"{self.screw.name} ({UNIT_SCREW.where})"} if self.screw else {}),
+                **centred}
 
 
 def _bk(name, d, L, L1, L3, B, H, h1, B1, H1, P, C1, d1, d2, h, T, D, bearing, ca, axial, k, kg, screw=M6):

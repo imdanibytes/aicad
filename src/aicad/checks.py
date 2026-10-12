@@ -577,7 +577,9 @@ def screw_fits(screw, length: Quantity, *, through, into, load=None, shear=None,
     `hole.tapped` `Holes` of another (M6a spec §4), or a `hole.nut_trap` (D1): each through hole is coaxial with its
     nearest into hole within 0.2mm, in the assembly's pose; the screw engages at least the minimum (an insert's length
     less 1mm, a pilot's 2·d, a tapped hole's 1·d) past the grip, read from the build; and it does not bottom out in a
-    blind hole. A failure names the stock length that fits every pair. Both holes are for the screw's diameter, a tapped
+    blind hole. A failure names the stock length that fits every pair. Both holes are for the screw's diameter (a
+    maker's stated hole, `hole.clearance(M6, d=6.6*mm)` on a bought part, any screw thinner than it whose head is
+    wider than it, R1), a tapped
     `into` hole for its thread (one made from a `ThreadSpec` of another pitch, a left hand or a trapezoidal thread is
     refused, G2a), and a seated `through` hole for its head (a socket head stands proud of a countersink): else
     `bad-check-args`. The holes may be a part pattern instance's (`self.lids[0].screws`). Into a `hole.nut_trap` (D1):
@@ -612,6 +614,8 @@ def screw_fits(screw, length: Quantity, *, through, into, load=None, shear=None,
                                  f"{holes.path}, the maker's {value_text(holes.spec.bore_d)} hole for {bolt.name}: "
                                  f"use {bolt.name}, or another screw thinner than {value_text(holes.spec.bore_d)}",
                                  code="bad-check-args", source=source)
+            if not screw.head_d.value > holes.spec.bore_d.value:  # audit I12: its head bears, or pulls through
+                raise ModelError(_head_passes(screw, bolt, holes), code="bad-check-args", source=source)
         elif bolt.d != screw.d:
             raise ModelError(f"screw_fits: the {what} hole is for {bolt.name}, not {screw.name}",
                              code="bad-check-args", source=source)
@@ -656,6 +660,23 @@ def _holes_text(value) -> str:
         return (f"port {value} (a {value.kind} port; screw_fits takes the Holes itself, a direct child's feature "
                 f"like self.base.inserts)")
     return value_text(value)
+
+
+def _head_passes(screw, bolt, holes) -> str:
+    """Why `screw`, thinner than a maker's stated hole, cannot clamp through it (audit I12): its head is no wider
+    than the hole and pulls through. The fix: the hole's own screw, or the catalog's screws of its head that pass
+    the hole and whose heads are wider than it."""
+    from aicad.catalog import ITEMS, Bolt
+
+    bore = holes.spec.bore_d
+    fits = sorted((b for b in ITEMS if isinstance(b, Bolt) and b.head == screw.head and b.name.startswith("M")
+                   and b.d.value < bore.value < b.head_d.value), key=lambda b: b.d.value)
+    names = [b.name for b in fits]
+    which = (f" ({names[0]})" if len(names) == 1 else f" ({names[0]} or {names[1]})" if len(names) == 2 else
+             f" ({names[0]} to {names[-1]})" if names else "")
+    return (f"screw_fits: {screw.name}'s head ({value_text(screw.head_d)}) passes through {holes.path}, the maker's "
+            f"{value_text(bore)} hole for {bolt.name}: use {bolt.name}, or a screw whose head is wider than "
+            f"{value_text(bore)}{which}")
 
 
 def screw_field_hint(holes) -> str:

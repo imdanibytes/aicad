@@ -173,3 +173,72 @@ def test_a_profile_of_your_own_with_no_mass_or_no_section_is_refused(field, word
     assert words in exc.value.message, exc.value.message
     result = build(Extrusion(spec=mine, length=100 * mm))
     assert not result.ok and words in result.diagnostics[0].message, result.diagnostics[0].message
+
+
+# --- batch 7 (the R1 audit: C1, I13, m10; the fact-check's M5 tap) --------------------------------------------------
+
+
+class ScrewedCorner(Corner):
+    """The Corner, one M5 of `screw_l` through leg a into its T-nut."""
+
+    screw_l = 10
+
+    def checks(self):
+        yield screw_fits(M5, self.screw_l * mm, through=self.bracket.holes_a, into=self.nut_a.thread)
+
+
+@pytest.mark.parametrize("length", [16, 40])
+def test_a_screw_longer_than_the_nut_and_the_slot_under_it_bottoms_out(length):
+    """Audit C1: the T-nut's thread was a through tap with no depth, so an M5x40 passed engaging 36mm in a 5.8mm nut
+    whose slot's floor is 0.2mm under it. Its thread now ends at the slot's floor (the nut's height and the slot's
+    free depth under it): a longer screw bottoms out, naming the stock length that fits (the leg is 4mm: M5x10)."""
+    [c] = build(type("C", (ScrewedCorner,), {"screw_l": length})()).checks
+    assert c.status == "fail" and "bottoms out" in c.message and "M5x10 engages 6.0mm" in c.message, c.message
+
+
+def test_the_stock_screw_into_a_t_nut_engages_the_nut_to_the_slots_floor():
+    [c] = build(ScrewedCorner()).checks
+    assert c.status == "pass" and "M5x10 engages 6.0mm in the 6mm tapped hole" in c.message, c.message
+    nut = TNut("HNTT5-5").record()
+    assert nut.thread.depth == pytest.approx(fd.HNTT5_5.height.value + fd.NUT_FREE.value)  # the slot's 6mm
+    assert fd.NUT_FREE.source is fd.NUT_TYPICAL and "slot" in TNut.__doc__ and "bottoms out" in TNut.__doc__
+
+
+@pytest.mark.parametrize("name, centres", [
+    ("HFS5-2020", [(0, 0)]),
+    ("HFS5-2040", [(0, -10), (0, 10)]),
+    ("HFS5-2080", [(0, -30), (0, -10), (0, 10), (0, 30)]),
+    ("HFS5-4040", [(-10, -10), (-10, 10), (10, -10), (10, 10)]),
+    ("HFS6-3030", [(0, 0)]),
+    ("HFS6-3060", [(0, -15), (0, 15)]),
+])
+def test_each_module_of_a_profile_is_tapped_at_its_bore(name, centres):
+    """Audit I13: the end taps sat at the section's centre for every profile, where a 2040, 2080, 4040 or 3060 has no
+    bore (Misumi drills one per module: "4-Ø4.2 corner holes on the 2040 and 4040"). One tap per module's bore, at
+    each end."""
+    from aicad.kernel.hole_checks import hole_axes
+
+    part = Extrusion(name, length=100 * mm)
+    built = evaluate(part)
+    for holes, z in ((part.end_a, 0.0), (part.end_b, 100.0)):
+        found = sorted((round(a.point[0], 6) + 0.0, round(a.point[1], 6) + 0.0) for a in hole_axes(built, holes))
+        assert found == sorted(centres), (name, found)
+        assert all(a.point[2] == pytest.approx(z) for a in hole_axes(built, holes))
+
+
+def test_the_end_tap_and_its_m5_say_they_are_assumed():
+    """Fact-check: Misumi's p. 2-529 prints only the Ø4.2 bore; M5 (its tap drill's thread) is read off it, so the
+    maker's source no longer credits the page for M5, and the end tap's source says it is assumed."""
+    assert "(M5)" not in fd.MISUMI_5.where and "(M8)" not in fd.MISUMI_6.where
+    note = fd.END_TAP.note
+    assert note.startswith("assumed:") and "Ø4.2" in note and "M5" in note and "module" in fd.END_TAP.where, note
+
+
+@pytest.mark.parametrize("length", [-5 * mm, 0 * mm])
+def test_an_extrusion_with_no_length_is_refused_naming_the_field(length):
+    """Audit m10: Extrusion(length=-5*mm) was refused as the kernel's "Box dz"."""
+    result = build(Extrusion("HFS5-2040", length=length))
+    assert not result.ok
+    [message] = [d.message for d in result.diagnostics if d.level == "error"]
+    assert "Extrusion(\"HFS5-2040\", length=" in message and "length= is its cut length" in message \
+        and "Extrusion(\"HFS5-2040\", length=400*mm)" in message and "Box" not in message, message

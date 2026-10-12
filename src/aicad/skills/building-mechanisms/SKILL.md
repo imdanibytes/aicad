@@ -89,7 +89,7 @@ More in `resources/sounds-like.md`.
 
 - `resources/decisions.md`: the recipes: guide rods, LM8UU retention, lead screws, motor mounts, the stroke, tool
   reach, the load path; a belt axis, a printed tooth clamp, an idler tensioner, a servo pen lift, a rod along an axis;
-  a stiff belt loop; two axes from one sub-assembly.
+  a stiff belt loop; two axes from one sub-assembly; a router's ball-screw axis.
 - `resources/numbers.md`: the bought-in parts' sizes, each with its source.
 - `resources/sounds-like.md`: a user's words, and what to apply.
 - `example/`: a lead-screw stand (base, top, two rods, LM8UU, Tr8x2, a T8 nut under the carriage).
@@ -100,4 +100,5 @@ More in `resources/sounds-like.md`.
 - `aicad help belts`: the belt's declaration, its rules and their sources, drives, sag and lifts.
 - `aicad help screws`: a ball-screw drive's parts and drives' speed, thrust and holding; `aicad help cutting`: the
   tip, the cut, turns(allow=), covers, drag chains, feet_ok.
-- `examples/router` (in aicad's repository): a desktop router, one ball-screw stage placed three times.
+- `examples/router` (in aicad's repository): a desktop router, one ball-screw stage placed three times: 300 x 300
+  x 80mm of travel on a moving table, Z counterbalanced, 48.2kg on five rated feet, 156 checks.

@@ -9,7 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from aicad import Box, Cylinder, Extrude, Holes, Part, Sketch, build, build_file, mm
+from aicad import Assembly, Box, Cylinder, Extrude, Holes, Part, Sketch, build, build_file, mm
+from aicad.kits import mech
 from aicad.core.datums import DatumPattern, DatumRef, Origin
 from aicad.core.graph import FeatureInstance, Ref, SelectorRef
 from aicad.errors import UnknownRoleError
@@ -212,3 +213,93 @@ def test_a_whole_part_pattern(bookshelf):
 
     found = _round_trips(bookshelf, "bookshelf.posts")
     assert isinstance(found, PartPattern) and found.count == 4
+
+
+# --- R1 batch 7 (audit m17, m18): render and export through exports ------------------------------------------------
+
+
+class Blk(Part):
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, 10 * mm)
+
+
+class Pin(Part):
+    def build(self):
+        self.body = Box(4 * mm, 4 * mm, 30 * mm)
+
+
+class Sub(Assembly):
+    """A block and two pins, exported as `block` and `pinset`; the block on a slide exported as `travel`."""
+
+    def build(self):
+        self.blk = Blk()
+        self.pins = Pin().at_each([(30 * mm, 0 * mm), (40 * mm, 0 * mm)])
+        self.port("block", self.blk)
+        self.port("pinset", self.pins)
+        self.port("travel", mech.Slide(self.blk, along="+x", range=(0 * mm, 20 * mm)))
+
+
+class Rig(Assembly):
+    def build(self):
+        self.sub = Sub()
+        self.port("tool", self.sub.block)
+        self.port("pegs", self.sub.pinset)
+
+
+@pytest.fixture(scope="module")
+def rig():
+    result = build(Rig())
+    assert result.ok, str(result)
+    return result
+
+
+def _draw(result, **params) -> dict:
+    from aicad.actions import _render
+
+    return _render(result, {"views": ["top"], "size": [64, 48], "highlight": None, "labels": False, "section": None,
+                            "print_pose": False, "part": None, **params})
+
+
+@pytest.mark.parametrize("path, same", [("tool", "sub.blk"), ("pegs[1]", "sub.pins[1]"), ("pegs", "sub.pins"),
+                                        ("sub.pinset", "sub.pins"), ("sub.block", "sub.blk")])
+def test_highlight_of_an_exported_part_or_pattern_is_the_part_it_exports(rig, path, same):
+    """Audit m17: `--highlight` on a part port (an exported part, pattern or pattern instance) failed with
+    bad-feature-args and a raw repr ("got a Blk"): it highlights the part it exports, as its own path does."""
+    assert _draw(rig, highlight=[path]) == _draw(rig, highlight=[same])
+    assert _draw(rig, highlight=[path]) != _draw(rig)
+
+
+def test_highlight_of_a_motion_names_the_part_it_moves(rig):
+    """A motion port is no geometry: bad-render-args naming the part the slide moves, whose highlight works."""
+    from aicad.errors import AicadError
+
+    with pytest.raises(AicadError) as exc:
+        _draw(rig, highlight=["sub.travel"])
+    assert exc.value.code == "bad-render-args", exc.value.code
+    message = exc.value.message
+    assert "highlight 'sub.travel'" in message and "a motion" in message and "--highlight rig.sub.blk" in message, \
+        message
+    assert "<" not in message, message
+    assert _draw(rig, highlight=["rig.sub.blk"]) != _draw(rig)
+
+
+@pytest.mark.parametrize("call", ["render", "export"])
+def test_part_suggests_only_paths_part_takes(rig, call, tmp_path):
+    """Audit m18: `render --part` and `export --part` suggested features and faces that `--part` then refuses
+    (`x.carriag` -> `plotter.x.carriage.ear`): their close matches are parts, part ports and pattern instances."""
+    from aicad.actions import _export
+    from aicad.errors import AicadError
+
+    if call == "render":
+        with pytest.raises(AicadError) as exc:
+            _draw(rig, part="sub.blk.bod")
+        message = exc.value.message
+    else:  # export answers with its error rather than raising
+        error = _export(rig, {"format": "step", "part": "sub.blk.bod", "out_dir": str(tmp_path), "each": False})["error"]
+        assert error["code"] == "unknown-path", error
+        message = error["message"]
+        assert message.startswith("sub.blk.bod: no part, feature, face or port under rig at this path"), message
+    assert "did you mean rig.sub.blk, rig.sub.block?" in message and ".body" not in message, message
+    with pytest.raises(AicadError) as exc:
+        _draw(rig, part="tol")
+    assert "did you mean rig.tool?" in exc.value.message, exc.value.message

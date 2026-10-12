@@ -104,7 +104,7 @@ def cutting_force(material, cutter, *, fz, ap, ae, spindle=None, rpm=None, kc=No
     "mdf", "pmma", ...), `cutter` an `EndMill` (part or spec: its diameter, flutes and flute length), `fz` the feed
     per tooth, `ap` the depth (at most its flutes) and `ae` the width of cut (a slot: ae = D). `spindle` (a `Spindle`
     part or its spec) and `rpm` (in its speed range; default its top speed) give the power cap, F̄t ≤ P/vc (its
-    shaft power at the cutter); `kc` a coefficient of your own (a stress over 0) replaces the table's. Returns a
+    shaft power at the cutter at its top speed, its torque held below it: P·n/n_max, derived); `kc` a coefficient of your own (a stress over 0) replaces the table's. Returns a
     `Cut`; no force is assumed: state the one you design to."""
     source = caller_source()
     from aicad.parts.tool_data import END_MILLS, EndMillSpec, ToolSpec
@@ -183,9 +183,14 @@ def cutting_force(material, cutter, *, fz, ap, ae, spindle=None, rpm=None, kc=No
     if head is not None:
         n = rpm.to(RPM) if rpm is not None else head.rpm_max.to(RPM)
         vc = math.pi * D / 1000 * n / 60  # m/s
-        cap_n = head.power_out.value / vc
+        top = head.rpm_max.to(RPM)
+        # audit m12: constant torque below its top speed (a VFD spindle's below its base speed: the R1 research)
+        power = head.power_out.value * min(1.0, n / top)
+        cap_n = power / vc
         cap = Quantity(cap_n, "force")
-        text += (f"; {head.name}'s {head.power_out} at the cutter caps F̄t at {f(cap_n)} at {n:.0f}rpm (P/vc)" +
+        at = (f" at {top:.0f}rpm, {Quantity(power, 'power')} at {n:.0f}rpm (derived: constant torque below its top "
+              f"speed)" if n < top - 1e-6 else "")
+        text += (f"; {head.name}'s {head.power_out} at the cutter{at} caps F̄t at {f(cap_n)} at {n:.0f}rpm (P/vc)" +
                  (": this cut asks more, the spindle stalls: a lighter cut" if ft > cap_n else ""))
     text += f"; design points 10, 25 to 30 and 50N ({DESIGN_POINTS.title}): state the force you design to"
     return Cut(Quantity(ft, "force"), Quantity(feed, "force"), Quantity(across, "force"), Quantity(axial, "force"),

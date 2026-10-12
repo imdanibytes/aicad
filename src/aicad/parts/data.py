@@ -143,8 +143,8 @@ def _plain(q: Quantity) -> Quantity:
 def _maker_holes(screw, d: Quantity, cbore: tuple | None = None):
     """What `Holes(...)` takes for a bought part's mounting holes (R1): the maker's hole of diameter `d` (and, with
     `cbore=(diameter, depth)`, its counterbore) for the spec's `screw`, as `hole.clearance(screw, d=, cbore=)`, so
-    `screw_fits` (any screw thinner than `d`) and `reach` read it; a bare diameter `d` when the spec names no `screw`
-    (a spec of your own: `screw_fits` and `reach` then say which spec field to give). A bare hole cannot state its
+    `screw_fits` (any screw thinner than `d`, its head wider) and `reach` read it; a bare diameter `d` when the spec
+    names no `screw` (a spec of your own: `screw_fits` and `reach` then say which spec field to give). A bare hole cannot state its
     counterbore, so `cbore` is not cut here then: the part cuts it as its own blind hole, `_bare_cbore`. `d` and
     `cbore` may be `Sourced` values: they are read plain."""
     d = _plain(d)

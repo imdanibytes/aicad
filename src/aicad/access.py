@@ -279,12 +279,16 @@ def reach(holes, tool=None, room=None, *, at=None, without=None, desk=True, name
         if not (ok_holes or ok_port):
             from aicad.checks import screw_field_hint
 
-            held = (f": {t.path} ({t.spec if t.spec is not None else 'a bare diameter'}) holds no screw"
-                    f"{screw_field_hint(t)}" if isinstance(t, Holes) else "")
+            if isinstance(t, Holes):  # audit m7: by its path and how it was made, never its repr
+                made = str(t.spec) if t.spec is not None else f"Holes({value_text(Quantity(2 * t.r, 'length'))}), " \
+                                                              f"no hole spec"
+                got = f"{t.path} ({made}), which holds no screw{screw_field_hint(t)}"
+            else:
+                got = value_text(t)
             raise _bad(f"reach takes a Holes a screw is driven through or into (hole.clearance, hole.pilot, "
                        f"hole.insert, hole.tapped, hole.nut_trap) of a direct child, a hole-pattern port of one (a "
                        f"servo's tabs), or a frame port whose hardware is a screw (a coupler's set_a, a pulley's "
-                       f"grub_a), got {value_text(t)}{held}", source)
+                       f"grub_a), got {got}", source)
     for t in targets:
         if isinstance(t, Holes) and t.spec.purpose == "nut_trap" and t.depth is not None:
             raise _bad(f"reach {t.path}: a blind nut trap's screw has no far end to be driven from: reach the "

@@ -110,8 +110,9 @@ class EndSupport(Part):
     """A ball screw's support unit (`EndSupport("BK10")`, THK): a block unit (BK, BF) stands on its base at z = 0,
     its bore along +y at `centre_h` (22mm on a BK10/BF10), its housing `length` along y and `width` across x (ears
     `ear_h` tall, the raised middle `body_w` wide to `height`), its counterbored holes from the ears' top for its
-    `screw` (M6 under Ø10.8 x 5 on a BK10: `hole.clearance(M6, d=6.6*mm, cbore=(10.8*mm, 5*mm))`); a fixed unit's
-    lid (lock nut) on +y and collar on −y. A flange unit (FK, FF) has its flange's mounting face at z = 0, its spigot
+    `screw` (M6 under Ø10.8 x 5 on a BK10: `hole.clearance(M6, d=6.6*mm, cbore=(10.8*mm, 5*mm))`; a BF's two
+    holes are assumed: centred along its length, as THK does not dimension them); a fixed unit's lid (lock nut) on +y and
+    collar on −y. A flange unit (FK, FF) has its flange's mounting face at z = 0, its spigot
     below, the bore along +z. Ports `base` (n −z; a flange unit's flange face), `axis` (a frame on the bore's axis
     at the housing's middle, n along it), `shoulder` (the screw-side face, where a fixed unit's collar meets the
     screw's shoulder, n toward the screw: `joint(self.screw.shoulder, self.bk.shoulder)`), `screws` (its holes)."""

@@ -51,11 +51,15 @@ from aicad.core.part import Part, PartPattern, Port
 from aicad.errors import AicadError
 from aicad.tree import part_state
 
-__all__ = ["UnknownPathError", "resolve", "role_listing", "valid_paths"]
+__all__ = ["UnknownPathError", "resolve", "resolve_from_root", "role_listing", "valid_paths"]
 
 
 class UnknownPathError(AicadError):
     code = "unknown-path"
+
+    def __init__(self, message: str, *, why: str | None = None, **kwargs):
+        super().__init__(message, **kwargs)
+        self.why = why  # what went wrong at a well-formed path (`standoffs has 4 instances (0-3)`), when known
 
 
 # The derived roles, by feature type: `role -> number of source refs`
@@ -439,4 +443,23 @@ def resolve(root: Part, path: str) -> "Part | Feature | FeatureInstance | Ref | 
     if why:
         message += f" ({why})"
     message += f"; did you mean {', '.join(close)}?" if close else f"; paths start with '{root.path}'"
-    raise UnknownPathError(message, path=text)
+    raise UnknownPathError(message, path=text, why=why)
+
+
+def resolve_from_root(root: Part, text: str) -> "tuple[str, Part | Feature | FeatureInstance | Ref | Port]":
+    """`(full path, what it names)` of `text`: a full path under `root`, else one relative to the root (the root's
+    name left out). When both fail, the error keeps the more specific reason: the relative try's when it knows why
+    (`bookshelf.posts has 4 instances (0-3)`: the path got as far as a bracket gone wrong) and the full try's does
+    not (its first name is not the root's), else the full try's, which has the user's own text and offsets."""
+    try:
+        return text, resolve(root, text)
+    except UnknownPathError as first:
+        if not isinstance(text, str) or text == root.path or text.startswith(root.path + "."):
+            raise
+        full = f"{root.path}.{text}"
+        try:
+            return full, resolve(root, full)
+        except UnknownPathError as second:
+            if second.why and not first.why:
+                raise UnknownPathError(second.message, path=first.path, why=second.why) from None
+            raise first from None

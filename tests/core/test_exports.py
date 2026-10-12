@@ -434,6 +434,43 @@ def test_an_exported_patterns_instance_is_indexed_through_the_export():
     assert "part pattern of 2 instances" in own["error"]["message"], own
 
 
+def test_a_relative_path_out_of_range_keeps_the_reason_it_failed():
+    """`mid.posts[2]` is tried as written, then under the root; the error says why the second try failed
+    (`deep.mid.posts has 2 instances (0-1)`), not just that the first named nothing."""
+    from aicad.kernel.measure_expr import measure
+    from aicad.kernel.query import query, resolve_path
+    from aicad.paths import UnknownPathError
+
+    class Mid(Assembly):
+        def build(self):
+            self.bank = Bank().at(0 * mm, 0 * mm, 5 * mm)
+            self.port("posts", self.bank.posts)
+
+    class Deep(Assembly):
+        def build(self):
+            self.mid = Mid()
+
+    result = build(Deep())
+    assert result.ok, str(result)
+    reason = "deep.mid.posts has 2 instances (0-1)"
+    out = measure(result, "bbox(mid.posts[2])")
+    assert out["error"]["code"] == "unknown-path" and reason in out["error"]["message"], out
+    assert out["error"]["message"].startswith("mid.posts[2]: "), out  # still the path as the user wrote it
+    assert measure(result, "bbox(deep.mid.posts[2])")["error"]["message"].count(reason) == 1
+    asked = query(result, "mid.posts[2]")
+    assert asked["error"]["code"] == "unknown-path" and reason in asked["error"]["message"], asked
+    with pytest.raises(UnknownPathError) as err:
+        resolve_path(result.built, "mid.posts[2]")
+    assert reason in err.value.message and err.value.path == "mid.posts[2]"
+    # a relative path that names nothing at all has no reason to keep
+    none = measure(result, "bbox(mid.nope)")["error"]
+    assert none["code"] == "unknown-path" and "instances" not in none["message"], none
+    # a malformed path says where, in the text as written (not in the root-prefixed text of the second try)
+    with pytest.raises(UnknownPathError) as err:
+        resolve_path(result.built, "mid.posts[2")
+    assert "(expected ']' at character 12)" in err.value.message
+
+
 def test_a_motion_port_is_not_measurable_naming_a_part_it_moves(machine):
     from aicad.kernel.measure_expr import measure
 

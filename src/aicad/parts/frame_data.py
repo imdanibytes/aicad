@@ -214,6 +214,9 @@ class TNutSpec(_BoughtIn):
     def part(self) -> str:
         return f'TNut("{self.name}")'
 
+    def extra(self) -> dict:
+        return {"screw": self.screw.name}  # batch 8 (carry-over 3): the catalog line names the thread it takes
+
 
 MISUMI_NUTS_ANALOGY = Source(MISUMI_NUTS.title, MISUMI_NUTS.where, "maker", url=MISUMI_NUTS.url,
                              note="assumed: HNTT6-5 (an M5 nut for slot 8) is named by analogy with HNTT5-5; the "
@@ -267,11 +270,18 @@ class BracketSpec(_BoughtIn):
         return f'Bracket("{self.name}")'
 
     def extra(self) -> dict:
-        return {"allowable": f"{self.allowable} per bracket ({MISUMI_BRACKETS.where.split(';')[0]})",
+        page = getattr(self.allowable, "source", None) or MISUMI_BRACKETS  # batch 8: its own page (6 series p. 2-585)
+        return {"allowable": f"{self.allowable} per bracket ({page.where.split(';')[0]})",
                 "screw": self.screw.name}
 
 
-MISUMI_BRACKETS_6 = Source(MISUMI_BRACKETS.title, MISUMI_BRACKETS.where, "maker",
+# batch 8 (carry-over 3): the 6 series' brackets cite their own page, p. 2-585, not the 5 series' p. 2-537
+MISUMI_BRACKETS_6_PAGE = Source(MISUMI_BRACKETS.title, "p. 2-585 on (6 series: die-cast 2 x CBM6 1176N, light HBLSP6 "
+                                "980N); 'the load applied when all mounting holes of the brackets are fixed with "
+                                "screws and the brackets can hold the position without break or sliding' (p. 2-535)",
+                                "maker", url="https://stg0-my.misumi-ec.com/pdf/fa/2014/p2_585.pdf",
+                                note=MISUMI_BRACKETS.note)
+MISUMI_BRACKETS_6 = Source(MISUMI_BRACKETS.title, MISUMI_BRACKETS_6_PAGE.where, "maker",
                            url="https://stg0-my.misumi-ec.com/pdf/fa/2014/p2_585.pdf",
                            note="assumed: HBLFSN6 is named by analogy with HBLFSN5; the research lists the 6 "
                                 "series' die-cast brackets as HBLFSL6, HBLFSNK6, HBLFSR6 and HBLFSH6, each 1176N with "
@@ -288,7 +298,7 @@ HBLFSN5 = _bracket("HBLFSN5", 6, M5, 20, 20, 4, 5.3, 1, 1176)
 HBLFSSW5 = _bracket("HBLFSSW5", 6, M5, 20, 40, 4, 5.3, 2, 1470)
 HBLTH5 = _bracket("HBLTH5", 6, M5, 20, 20, 4, 5.3, 1, 833)
 HBLFSN6 = _bracket("HBLFSN6", 8, M6, 30, 30, 5, 6.4, 1, 1176, MISUMI_BRACKETS_6)
-HBLSP6 = _bracket("HBLSP6", 8, M6, 30, 30, 5, 6.4, 1, 980)
+HBLSP6 = _bracket("HBLSP6", 8, M6, 30, 30, 5, 6.4, 1, 980, MISUMI_BRACKETS_6_PAGE)
 BRACKETS = {b.name: b for b in (HBLFSN5, HBLFSSW5, HBLTH5, HBLFSN6, HBLSP6)}
 
 

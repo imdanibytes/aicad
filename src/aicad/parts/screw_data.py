@@ -420,6 +420,12 @@ class EndSupportSpec(_BoughtIn):
     def part(self) -> str:
         return f'EndSupport("{self.name}")'
 
+    @property
+    def words(self) -> tuple[str, ...]:
+        """Batch 8 (carry-over 20): the catalog's own words for its style, "fixed support" a BK or FK, "floating
+        support" a BF or FF."""
+        return ("fixed",) if self.style == "fixed" else ("floating", "supported")
+
     def extra(self) -> dict:
         # audit m8: THK does not dimension a BF's two holes along its length (the R1 research: assume them centred)
         centred = ({"holes_along": "assumed: centred along its length (THK does not dimension them)"}

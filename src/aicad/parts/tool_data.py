@@ -131,7 +131,10 @@ class ColletSpec(_BoughtIn):
     trim router's own, its maker's)."""
 
     kind: ClassVar[str] = "collet"
-    aliases: ClassVar[tuple[str, ...]] = ("collet", "er collet", "er11", "er16", "er20")
+    # batch 8 (carry-over 20): no size words here, "er20" finds the ER20 by its name, not every collet; its phrases
+    # match only whole ("collet nut" finds the collets, "nut" alone the bolts)
+    aliases: ClassVar[tuple[str, ...]] = ("collet", "er collet")
+    phrases: ClassVar[tuple[str, ...]] = ("collet nut", "collet chuck")
 
     name: str
     range_min: Quantity

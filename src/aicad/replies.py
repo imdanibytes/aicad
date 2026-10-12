@@ -503,6 +503,23 @@ CUSTOM_BY_KIND = {
                     'flange_t=7*mm, pilot=28*mm, screw=M3, source="your unit\'s drawing")); a block draws centre_h, '
                     'body_w, ear_h (pitch_along for four holes), a flange flange_d, flange_t, pilot)'],
     "pillow_block": ['your own: PillowBlock(spec=PillowBlockSpec(name=..., bore=..., length=..., ...))'],
+    # batch 8 (carry-over 3): R1's frame and head kinds
+    "extrusion": ['your own: Extrusion(spec=dataclasses.replace(parts.HFS5_2040, name="MY_2040", mass_per_m=900*g/m, '
+                  'source="your profile\'s maker"), length=400*mm)  (and its slot=, slot_depth=, tap=, its section\'s '
+                  'area=, ix=, iy=, j= from its maker\'s table)'],
+    "t-nut": ['your own: TNut(spec=TNutSpec(name="MY_NUT", slot=6*mm, screw=M5, width=5.6*mm, length=10*mm, '
+              'height=5.8*mm, source="your nut\'s maker"))  (slot= its slot\'s opening: it joints only into a profile '
+              'with that slot)'],
+    "bracket": ['your own: Bracket(spec=BracketSpec(name="MY_BRACKET", slot=6*mm, screw=M5, leg=20*mm, width=20*mm, '
+                'thickness=4*mm, hole_d=5.5*mm, holes=1, allowable=1000*N, source="your bracket\'s maker"))'],
+    "spindle": ['your own: Spindle(spec=dataclasses.replace(parts.DC52_500W, name="MY_SPINDLE", mass=1600*g, '
+                'source="your spindle\'s listing"), nose=45*mm)  (a ToolSpec(...): its clamp_d, body_l, nose_d, mass, '
+                'power_in, power_out, rpm_min, rpm_max and collet, the name of the collet its nut takes)'],
+    "collet": ['your own: EndMill("C3D_201", collet=ColletSpec("MY_ER11", range_min=0.5*mm, range_max=7*mm, '
+               'nut_d=16*mm, nut_l=12*mm, length=18*mm))  (its nut_d and nut_l are its head\'s nut: a cutter joints '
+               'into a head whose collet has that nut; system="router" for a trim router\'s own)'],
+    "end_mill": ['your own: EndMill(spec=EndMillSpec(name="MY_6MM", shank=6*mm, d=6*mm, flute_l=22*mm, oal=50*mm, '
+                 'flutes=2), collet="ER11")'],
     "hex_key": ["your own: reach(..., room=<the key's arm>)"],
     "screwdriver": ["your own: reach(..., room=<the blade's length>)"],
     "pulley": ['your own: Pulley(spec=PulleySpec(name="GT2_24T_6", teeth=24, belt=6*mm, bore=8*mm, pd=15.28*mm, '

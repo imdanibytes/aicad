@@ -53,7 +53,7 @@ found there bisected back to where it starts."""
 import dataclasses
 import math
 
-from aicad.checks import PartDistance, RigidSweep, Shift, Spin, Swept, check_part, short_name
+from aicad.checks import PartDistance, RigidSweep, Roll, Shift, Spin, Swept, check_part, short_name
 from aicad.core.graph import ModelError
 from aicad.core.part import Part, PartPattern
 from aicad.core.units import Quantity, deg, mm, require, value_text
@@ -405,8 +405,9 @@ def _children(assembly, parts, what: str, source, whose: str | None = None, moti
 
 def _slide_turns(assembly, slide, steps, over, also, name, source, allow=()) -> RigidSweep:
     """`turns(self, slide)`: its part and carried parts along `slide.vector`, from the range's low end to its high
-    (or from where it is built, `over` further), against every still unit (`_units`) but its rides; a drag chain's
-    loop on it (R1, `Slide(chains=)`) at half its travel, against them, the still units and the rides (batch 6)."""
+    (or from where it is built, `over` further), against every still unit (`_units`) but its rides; a drag chain on
+    it (R1, `Slide(chains=)`; batch 7: re-solved whole by the kernel at each step, its bend at half the travel),
+    against them, the still units and the rides (batch 6)."""
     _children(assembly, (*slide.moving, *slide.chains), "slide", source, motion=slide)
     if over is None:
         p0, p1 = slide.lo, slide.hi
@@ -669,7 +670,7 @@ def _lift_stroke(assembly, train, lifts, steps, over, extra, label_name, source,
                       for m in train.members if m not in still_pulleys)
         spins = {m: s for m, _, s in moves}
         held = tuple((part, _follow(spins[member], member)) for part, member in train.carried)
-        halves = tuple((c, Shift(tuple(v / 2 for v in spins[m].vector), frame=spins[m].frame)) for c, m in chains)
+        halves = tuple((c, Roll(tuple(v / 2 for v in spins[m].vector), frame=spins[m].frame)) for c, m in chains)
         label = f"{short_name(train.input)} {_signed(d)}deg" + "".join(
             f" ({short_name(m)} {_signed(motion(m, d).value, '.4g')}mm)" for m in lifts)
         return label, tuple((m, s) for m, _, s in moves) + held + halves
@@ -936,7 +937,9 @@ def turns(first, second, mesh=None, *, sun=None, planets=None, ring=None, crank=
     `carried=`. A `Slide`'s positions keep to its range.
 
     `turns(self, [slide_x, slide_y])` (G2b): each pair along the motion it has relative to the other, the inside of
-    the rectangle along lines; any number of slides (R1: `turns(self, [x, y, z])`, the box); `turns(self, swing)` or
+    the rectangle along lines; any number of slides (R1: `turns(self, [x, y, z])`, the box: square to each other, or
+    along one line, two carriages on one rail swept along their relative travel; a list of one slide is that slide);
+    `turns(self, swing)` or
     `turns(self, [swing, follower])`: a swing over its range, each follower solved at each sample, its travel
     reported. `allow=[(self.cutter, self.spoilboard, 2*mm)]` (R1, slides only): the cutter may enter that part up to
     the depth along its `tip` port's direction (a sacrificial spoilboard; a part pattern or a sub-assembly: each of its
@@ -949,6 +952,8 @@ def turns(first, second, mesh=None, *, sun=None, planets=None, ring=None, crank=
 
     second = ([motion_of(i, "turns", source) for i in second] if isinstance(second, (list, tuple))
               else motion_of(second, "turns", source))
+    if isinstance(second, list) and len(second) == 1 and isinstance(second[0], Slide):
+        second = second[0]  # batch 7 (m1): a list of one slide is that slide, turns(self, slide)
 
     if allow is not None and not (isinstance(second, Slide) or (isinstance(second, (list, tuple)) and all(
             isinstance(i, Slide) for i in second))):

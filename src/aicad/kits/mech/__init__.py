@@ -158,7 +158,11 @@ Three axes and the tool (R1 spec §4): `mech.turns(self, [x, y, z])` sweeps
 any number of slides, each pair along the motion it has relative to the
 other; a pair several of them move, along each of those in turn, on the
 others' lines and where they are built (as two slides are: the list's
-order changes only which failure is named first; the slides square);
+order changes only which failure is named first). A box takes slides
+square to each other, or along one line: two carriages on one rail are
+swept along their travel relative to each other (their ranges summed);
+a slide at another angle is refused. A pair that never meets says how
+near its boxes come;
 `allow=[(cutter, spoilboard, 2*mm)]` lets a cutter (a part with a
 `tip` port) into a sacrificial part that deep along its tip.
 `mech.covers(tip, area, by=[x, y])` says whether a tip reaches all of a face

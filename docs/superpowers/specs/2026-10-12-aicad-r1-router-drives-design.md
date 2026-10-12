@@ -84,6 +84,8 @@ Each part comes with sourced data and the research's defaults; each table below 
   - inner and outer section, pitch, bend radius, and bend height and clearance;
   - **length from the stroke**, L = S/2 + K, with the fixed point at the stroke's centre;
   - a `DragChain` placed on a slide, whose loop moves at half the slide's travel in `turns` (like G2b's per-step belt).
+    Batch 7: drawn whole (its lower run on its tray, `tray=`, the bend, its upper run to its moving end) and re-solved at
+    every step of `turns`, one slide, several or a Train, as the belt is.
 - **Rated feet:**
   - Sorbothane feet and M6/M8 rubber mounts, each with a load window.
   - A foot without one (3M Bumpon) says so.

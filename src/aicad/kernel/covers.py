@@ -87,12 +87,15 @@ def measure_covers(node: Built, decl):
     reach = [[_dot(base, u)] * 2 for _, u in plane]
     height = [_dot(base, n)] * 2  # batch 5 (T9 minor): the tip over the area's plane, along its normal
     tip_part = port_origin(decl.tip).owner
-    lines, unused = [], []
+    _once(node, decl, tip_part, owner)
+    lines, unused, normal = [], [], []
     for slide in decl.slides:
         move = _motion_trsf(node, Shift(tuple(slide.vector), frame=slide.part.owner)).TranslationPart()
         v = (move.X(), move.Y(), move.Z())
         sign = int(_carried(tip_part, slide, node.part)) - int(owner is not None and _carried(owner, slide, node.part))
         cn = sign * _dot(v, n)
+        if abs(cn) > 1e-9:
+            normal.append(slide)  # it moves the tip toward or away from the area's plane
         height = [height[0] + min((slide.lo - slide.at) * cn, (slide.hi - slide.at) * cn),
                   height[1] + max((slide.lo - slide.at) * cn, (slide.hi - slide.at) * cn)]
         cs = [sign * _dot(v, u) for _, u in plane]
@@ -118,9 +121,16 @@ def measure_covers(node: Built, decl):
     side = "above" if height[0] > 1e-6 else "under" if height[1] < -1e-6 else ""
     stays = (_mm(abs(height[0])) if abs(height[1] - height[0]) < 1e-6 else
              f"{_mm(min(abs(h) for h in height))} to {_mm(max(abs(h) for h in height))}")
-    gap = (f"; the tip stays {stays} {side} its plane over these slides, never reaching it: "
-           f"{'lower' if side == 'above' else 'raise'} it (a longer slide range=) or name the slide that does in by="
-           if side else "")
+    lifts = ", ".join(_name(s) for s in normal)
+    if side == "above":
+        gap = (f"; the tip stays {stays} above its plane over these slides, never reaching it: lower it (a longer "
+               f"slide range=) or name the slide that does in by=")
+    elif side:  # batch 7 (m16): under the plane, into the area: raise it, and say which slide does
+        how = f"{lifts}: a range= that reaches the plane" if lifts else "a longer slide range="
+        gap = (f"; the tip stays {stays} under its plane (into the area) over these slides, never rising to it: raise "
+               f"it ({how}) or name the slide that does in by=")
+    else:
+        gap = ""
     tip = f"{rel(node, decl.tip.owner)}.{decl.tip.name}"
     if short:
         fix = "; ".join(f"short {_mm(-gap)} on {side}" for side, gap in short)
@@ -131,9 +141,41 @@ def measure_covers(node: Built, decl):
     tail = (f"; {', '.join(_name(s) for s in unused)}: no travel across the area (it moves along its normal, or "
             f"moves neither)" if unused else "")
     margins = ", ".join(f"{_mm(gap)} on {side}" for side, gap in spare)
-    return _result(node, decl, PASS, f"{tip} {'passes over' if side else 'reaches'} all of {what} ({size}) over "
+    verb = {"above": "passes over", "under": "passes under"}.get(side, "reaches")
+    return _result(node, decl, PASS, f"{tip} {verb} all of {what} ({size}) over "
                    f"{over}: to spare {margins}{tail}{gap}", Quantity(min(g for _, g in spare), "length"),
                    "0mm short", inputs=inputs)
+
+
+PARALLEL = 1e-9  # 1 - |cos| under this: two slides along one line
+
+
+def _once(node: Built, decl, tip_part, owner) -> None:
+    """Refuse two parallel slides of `by=` that move the same part (the tip's, or the area's) with neither carrying
+    the other (batch 7, I9: a dual-drive gantry's two screws, each slide's range added to the reach, so a shortfall
+    passed); a slide that carries the other's part (a fine stage on a coarse one's carriage) adds its range."""
+    from aicad.checks import short_name
+    from aicad.core.graph import ModelError
+    from aicad.kernel.measure import _motion_trsf
+    from aicad.kits.mech.covers import ONCE
+
+    vs = []
+    for slide in decl.slides:
+        move = _motion_trsf(node, Shift(tuple(slide.vector), frame=slide.part.owner)).TranslationPart()
+        vs.append((move.X(), move.Y(), move.Z()))
+    for i, a in enumerate(decl.slides):
+        for j in range(i + 1, len(decl.slides)):
+            b = decl.slides[j]
+            if 1 - abs(_dot(vs[i], vs[j])) > PARALLEL:
+                continue
+            if _carried(b.part, a, node.part) != _carried(a.part, b, node.part):
+                continue  # stacked: one rides on the other's carriage
+            moved = next((p for p in (tip_part, owner) if p is not None and _carried(p, a, node.part)
+                          and _carried(p, b, node.part)), None)
+            if moved is not None:
+                raise ModelError(f"covers by: {short_name(a.part)} and {short_name(b.part)} move "
+                                 f"{short_name(moved)} along the same line, neither carrying the other: {ONCE}",
+                                 path=node.part.path, code="bad-check-args", source=decl.source)
 
 
 def _carried(part, slide, top) -> bool:

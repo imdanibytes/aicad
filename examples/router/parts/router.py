@@ -43,19 +43,22 @@ the base, its travel along +y; the table's top at z 78, the spoilboard's at 90. 
 between the left upright (x -250 to -235) and the right (X's motor plate, 229.7 to 244.7), its rails' plane at y 134
 facing -y, their centre at z 272.5; Z's bed on X's plate, its travel along +z. The cutter's tip is at z 129, from 89
 (1mm into the spoilboard) to 169 over Z's travel; Z's bed ends at z 152.5, so work up to about 60mm thick passes
-under it. The machine is 596 x 580 x 509mm on its feet (Y's motor stands 46mm past the base at the back) and 48.2kg.
+under it. The machine is 596 x 580 x 509mm on its feet (Y's motor stands 46mm past the base at the back) and 48.3kg.
+X's drag chain lies on the beam's top, its fixed end at mid-stroke, drawn whole (its lower run on the beam, its bend,
+its upper run back to the plate).
 
 What it passes (156 checks, no warnings). turns over the three axes, each pair along each slide in turn, the cutter
 allowed 2mm into the spoilboard (closest: X's plate to its bed 2mm, Y's table over its motor 1.8mm; the cutter goes
-1mm into the board). covers on the 300 x 300 working area (0mm to spare: the travel is the area). drives on each axis,
-four results each: the torque (Y 155mN·m needed at 1500rpm against 169 available at 48V, x1.1; X 161, x1.1, its 10.2kg
-moving mass carrying Z; Z 93.1 against 894 at 300rpm), the speed (critical speeds 9,647 to 56,690rpm and the DN limit
-4,082rpm: x2.7), the thrust (a stalled 1.2N·m motor pushes 1.72kN into a BK10 rated 3.1kN, x1.8; under the
-coupler's 2N·m, x1.7) and the holding (Z's 34.9N weight, the strut's 35N within the guides' 2.4N friction of it: 32.5
-to 37.3N holds it). screw_fits and reach on every bought part's screws (rails, carriages, nuts, BK10s, BF10s, motors,
-the couplers' clamp screws, the board) and the router's own. The NEMA 23 card on each motor plate. feet_ok: 9.05 to
-10.1kg on each of five feet, within their 8 to 12kg, three under the gantry at the back where the centre of mass is
-(62.8mm behind the middle): six would carry 6 to 10kg each, under the window.
+1mm into the board), X's drag chain re-solved at every step, its lower run resting on the beam (its tray). covers on
+the 300 x 300 working area (0mm to spare: the travel is the area). drives on each axis, four results each: the
+torque (Y 155mN·m needed at 1500rpm against 169 available at 48V, x1.1; X 161, x1.1, its 10.3kg moving mass carrying
+Z; Z 93.1 against 894 at 300rpm), the speed (critical speeds 9,647 to 56,690rpm and the DN limit 4,082rpm: x2.7),
+the thrust (a stalled 1.2N·m motor pushes 1.72kN into a BK10 rated 3.1kN, x1.8; under the coupler's 2N·m, x1.7) and
+the holding (Z's 34.9N weight, the strut's 35N within the guides' 2.4N friction of it: 32.5 to 37.3N holds it).
+screw_fits and reach on every bought part's screws (rails, carriages, nuts, BK10s, BF10s, motors, the couplers'
+clamp screws, the board) and the router's own. The NEMA 23 card on each motor plate. feet_ok: 9.06 to 10.1kg on each
+of five feet, within their 8 to 12kg, three under the gantry at the back where the centre of mass is (63.1mm behind
+the middle): six would carry 6 to 10kg each, under the window.
 
 Not checked (R2): the tip's deflection under the cut (the cutter, the carriages, the screw and the frame in series);
 reach with a part removed (the carriage screws go in before the plates carry anything); the feet's M6 studs (a stud
@@ -78,7 +81,7 @@ X_Z = 272.5 * mm                   # the X rails' centre height: the tip 1mm int
 SPOIL_TOP = Y_Z + TOP + SPOIL_T    # 90mm: the spoilboard's top over the base's
 UP_L = -250 * mm                   # the left upright's outer face (15mm: its inner face the beam's end, at -235)
 UP_R = 150 * mm + BK_SETBACK + MOTOR_FACE   # the right upright's outer face: X's motor plate, the motor's face
-CHAIN_Y = 60 * mm + 9.65 * mm + 2 * mm   # the chain's lower run 2mm over the beam's top (X frame: the rib's face, y 60)
+CHAIN_Y = 60 * mm                  # the chain's lower run on the beam's top, its tray (X frame: the rib's face, y 60)
 CHAIN_Z = -26.5 * mm               # across the beam's 53mm top, in its middle
 BASE_X0, BASE_X1 = -295 * mm, 290 * mm
 BASE_Y0, BASE_Y1 = -262 * mm, 272 * mm
@@ -181,9 +184,10 @@ class ZStage(Stage):
 
 class XStage(Stage):
     """X, on the gantry's beam (its bed): carries Z (turned 90deg, its travel along X's +y) and the drag chain for Z's
-    cables. The chain's fixed end is on the beam's top at mid-stroke, its loop placed at `chain.bend(pos)` and rolled at
-    half the plate's travel (Slide chains=). Its lower run is held 2mm over the beam by its fixed end's bracket (not
-    modelled): turns sweeps the loop, and a loop touching the beam it ran on would be a collision."""
+    cables. The chain's fixed end is on the beam's top at mid-stroke, its moving end with the plate (`position=pos`),
+    drawn whole: its lower run lies on the beam (its tray: tray=self.bed), its bend at `chain.bend(pos)` and its
+    upper run back to the moving end. turns re-solves it at every step (Slide chains=): the lower run may rest on the
+    beam; anything else it meets fails."""
 
     stroke: Length = 300 * mm
     cs: Length = 100 * mm
@@ -211,8 +215,8 @@ class XStage(Stage):
 
     def extras(self, lay):
         self.z = ZStage(pos=self.z_pos).at(self.pos, 0 * mm, TOP + DEPTH, turn=90 * deg)
-        chain = DragChain("IGUS_08_20_R38", stroke=self.stroke)
-        self.chain = chain.at(chain.bend(self.pos), CHAIN_Y, CHAIN_Z, axis="+y")
+        self.chain = DragChain("IGUS_08_20_R38", stroke=self.stroke, position=self.pos, tray=self.bed).at(
+            0 * mm, CHAIN_Y, CHAIN_Z, axis="+y")
 
     def extra_carried(self):
         return [self.z]

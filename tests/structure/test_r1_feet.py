@@ -53,9 +53,9 @@ class Machine(Assembly):
         yield feet_ok(self)
 
 
-def _feet(**attrs):
+def _feet(base=None, **attrs):
     params = {k: attrs.pop(k) for k in ("off", "h") if k in attrs}  # Length params: given, not class attributes
-    return next(c for c in build(type("M", (Machine,), attrs)(**params)).checks if c.name == "feet_ok")
+    return next(c for c in build(type("M", (base or Machine,), attrs)(**params)).checks if c.name == "feet_ok")
 
 
 def test_within_the_window():
@@ -94,3 +94,93 @@ def test_an_unrated_foot_is_refused_naming_rated_ones():
 def test_feet_in_a_line_tip():
     c = _feet(n=2)
     assert not c.passed and "2 feet stand in a line, so the machine tips" in c.message, c.message
+
+
+# --- batch 7 (Task 10 review minors): a share below zero inside the feet rocks, outside tips; only the feet on the
+# plane the machine stands on carry it; the specs' windows read once; feet in their numbers' order -------------------
+
+
+CORNERS = [(-180, -130), (180, -130), (180, 130), (-180, 130)]
+
+
+class Corner(Machine):
+    """A 300mm steel block on the plate's corner at (150, 100): the centre of mass at about (129, 86), inside the feet
+    at (+/-180, +/-130), but feet[0]'s share 1/4 - 129/720 - 86/520 is below zero; `away` puts the block off the
+    plate at (400, 0), the centre of mass outside the feet."""
+
+    away = False
+
+    def build(self):
+        self.base = Base()
+        self.weight = Weight(h=300 * mm).at(*((400 * mm, 0 * mm) if self.away else (150 * mm, 100 * mm)), 12 * mm)
+        self.feet = Foot(self.foot).at_each([Pose(x * mm, y * mm, 0 * mm) for x, y in CORNERS])
+
+
+def test_a_share_below_zero_inside_the_feet_rocks_the_machine():
+    """It said the centre of mass "lies outside its feet ... (the machine tips)" with it inside them."""
+    c = _feet(Corner, foot="SORBOTHANE_200_70")
+    assert not c.passed and "lies inside its feet" in c.message and "outside" not in c.message, c.message
+    assert "feet[0] would have to pull (a share below zero), so it lifts off and the machine rocks on the others" in \
+        c.message and "centre the feet round the centre of mass (their middle is at (0.0, 0.0)mm), or add one " \
+                      "under it" in c.message, c.message
+    out = _feet(Corner, foot="SORBOTHANE_200_70", away=True)
+    assert not out.passed and "lies outside its feet" in out.message and "the machine tips" in out.message, out.message
+
+
+def test_only_the_feet_it_stands_on_carry_it():
+    """A Bumpon on the block's top (a lid's bumper) is no support: feet_ok refused the machine as unrated."""
+    class Bumper(Machine):
+        def build(self):
+            super().build()
+            self.bumper = Foot("SJ5023").at(0 * mm, 0 * mm, 200 * mm)
+
+    c = _feet(Bumper)
+    assert c.passed and c.message.startswith("16.1kg on 4 feet"), c.message
+    assert "bumper is above the plane it stands on: not a support" in c.message, c.message
+
+
+def test_mixed_feet_name_each_window():
+    class Mixed(Machine):
+        def build(self):
+            self.base = Base()
+            self.weight = Weight(h=self.h).at(self.off, 0 * mm, 12 * mm)
+            self.feet = Foot("SORBOTHANE_150_50").at_each([Pose(x * mm, -130 * mm, 0 * mm) for x in (-180, 180)])
+            self.more = Foot("SORBOTHANE_150_70").at_each([Pose(x * mm, 130 * mm, 0 * mm) for x in (-180, 180)])
+
+    c = _feet(Mixed)
+    windows = {i.name: i.value for i in c.inputs if i.name.endswith(" window")}
+    assert windows == {"SORBOTHANE_150_50 window": dd.foot("SORBOTHANE_150_50").window(),
+                       "SORBOTHANE_150_70 window": dd.foot("SORBOTHANE_150_70").window()}, windows
+    assert c.warns == "foot-load" and "more[0] 4.02kg, more[1] 4.02kg under SORBOTHANE_150_70's" in c.message and \
+        "feet[0]" not in c.message, c.message
+
+
+def test_a_keystone_foot_is_unrated_and_rs_pro_is_found_by_its_number():
+    c = _feet(foot="720")
+    assert not c.passed and c.code == "bad-check-args" and \
+        "720 has no load rating (none recorded from Keystone's catalogue, read for its sizes)" in c.message, c.message
+    assert dd.foot("RS PRO 1264314") is dd.RS_PRO_1264314 and dd.RS_PRO_1264314.span() == "up to 54.6kg"
+    assert dd.foot("SORBOTHANE_150_50").span() == "3.18kg to 6.35kg"
+
+
+def test_a_foot_of_your_own_with_no_source_is_declared():
+    from aicad.parts import FootSpec
+
+    own = FootSpec("MY_FOOT", "cylinder", 30 * mm, 20 * mm, load_min=2 * kg, load_max=8 * kg)
+
+    class Own(Machine):
+        def build(self):
+            self.base = Base()
+            self.weight = Weight(h=self.h).at(self.off, 0 * mm, 12 * mm)
+            self.feet = Foot(spec=own).at_each([Pose(x * mm, y * mm, 0 * mm) for x, y in CORNERS])
+
+    c = _feet(Own)
+    [window] = [i for i in c.inputs if i.name == "MY_FOOT window"]
+    assert window.provenance == "declared", window
+
+
+def test_feet_are_named_in_their_numbers_order():
+    from aicad.kernel.feet import _in_order
+
+    assert sorted(["m.feet[10]", "m.feet[2]", "m.base", "m.feet[1]"], key=_in_order) == \
+        ["m.base", "m.feet[1]", "m.feet[2]", "m.feet[10]"]

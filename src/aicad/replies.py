@@ -483,14 +483,44 @@ CUSTOM_BY_KIND = {
     "bearing_block": ['your own: BearingBlock(spec=BearingBlockSpec(name=..., shaft=..., axis_h=..., ...))'],
     "rail": ['your own: Rail(spec=RailSpec(name=..., width=..., height=..., ...), length=...)'],
     "carriage": ['your own: Carriage(spec=CarriageSpec(name=..., rail=..., height=..., ...))'],
-    "ball_screw": ['your own: BallScrew(spec=BallScrewSpec(name=..., d=..., lead=..., ball=..., ...), length=...)  '
-                   '(a catalog size with other ends: BallScrew("SFU1204", length=400*mm, fixed="FK10", '
-                   'floating="FF10"))'],
+    "ball_screw": ['your own: BallScrew(spec=BallScrewSpec(name="MY1204", d=12*mm, lead=4*mm, ball=2.5*mm, '
+                   'pitch_d=12.25*mm, root=9.7*mm, ca=5800*N, c0a=11100*N, ca_alt=5800*N, c0a_alt=11100*N, '
+                   'nut_k=255000*N/mm, play=0.05*mm, lead_error=0.05*mm, shaft_mass=870*g/m, nut="SFU1204", '
+                   'fixed="BK10", floating="BF10", source="your screw\'s drawing"), length=400*mm)',
+                   '  (ends for units aicad does not list: fixed_end=FixedEnd(...), floating_end=FloatingEnd(...) '
+                   'from its drawing, a FixedEnd as floating_end for fixed-fixed; fixed=None or floating=None a plain '
+                   'thread to that tip; a catalog size with other ends: BallScrew("SFU1204", length=400*mm, '
+                   'fixed="FK10", floating="FF10"))'],
     "ball_nut": ['your own: BallNut(spec=BallNutSpec(name=..., screw_d=..., body_d=..., flange_d=..., hole_d=..., '
                  'screw=M4, ...))'],
-    "end_support": ['your own: EndSupport(spec=EndSupportSpec(name=..., style="fixed", shape="block", bore=..., '
-                    'hole_d=..., screw=M6, ...))'],
+    "end_support": ['your own: EndSupport(spec=EndSupportSpec(name="MY_BK", style="fixed", shape="block", bore=10*mm, '
+                    'length=25*mm, width=60*mm, height=39*mm, hole_d=6.6*mm, cbore_d=10.8*mm, cbore_h=5*mm, '
+                    'pitch=46*mm, mass=390*g, ca=6080*N, axial=3100*N, centre_h=22*mm, body_w=34*mm, ear_h=32.5*mm, '
+                    'pitch_along=13*mm, screw=M6, source="your unit\'s drawing"))',
+                    '  (a floating flange unit: EndSupport(spec=EndSupportSpec(name="MY_FF", style="supported", '
+                    'shape="flange", bore=8*mm, length=12*mm, width=35*mm, height=43*mm, hole_d=3.4*mm, '
+                    'cbore_d=6.5*mm, cbore_h=4*mm, pitch=35*mm, mass=70*g, ca=3350*N, c0=1400*N, flange_d=43*mm, '
+                    'flange_t=7*mm, pilot=28*mm, screw=M3, source="your unit\'s drawing")); a block draws centre_h, '
+                    'body_w, ear_h (pitch_along for four holes), a flange flange_d, flange_t, pilot)'],
     "pillow_block": ['your own: PillowBlock(spec=PillowBlockSpec(name=..., bore=..., length=..., ...))'],
+    # batch 8 (carry-over 3): R1's frame and head kinds
+    "extrusion": ['your own: Extrusion(spec=dataclasses.replace(parts.HFS5_2040, name="MY_2040", mass_per_m=900*g/m, '
+                  'source="your profile\'s maker"), length=400*mm)  (and its slot=, slot_depth=, tap=, its section\'s '
+                  'area=, ix=, iy=, j= from its maker\'s table)'],
+    "t-nut": ['your own: TNut(spec=TNutSpec(name="MY_NUT", slot=6*mm, screw=M5, width=5.6*mm, length=10*mm, '
+              'height=5.8*mm, source="your nut\'s maker"))  (slot= its slot\'s opening: it joints only into a profile '
+              'with that slot)'],
+    "bracket": ['your own: Bracket(spec=BracketSpec(name="MY_BRACKET", slot=6*mm, screw=M5, leg=20*mm, width=20*mm, '
+                'thickness=4*mm, hole_d=5.5*mm, holes=1, allowable=1000*N, source="your bracket\'s maker"))'],
+    "spindle": ['your own: Spindle(spec=dataclasses.replace(parts.DC52_500W, name="MY_SPINDLE", mass=1600*g, '
+                'source="your spindle\'s listing"), nose=45*mm)  (a ToolSpec(...): its clamp_d, body_l, nose_d, mass, '
+                'power_in, power_out, rpm_min, rpm_max and collet, the name of the collet its nut takes)'],
+    "collet": ['your own: EndMill("C3D_201", collet=ColletSpec("MY_ER11", range_min=0.5*mm, range_max=7*mm, '
+               'nut_d=19*mm, nut_l=11.3*mm, length=18*mm))  (its nut_d and nut_l are its head\'s nut, here the '
+               'ER11\'s, which the VFD65_1500W takes: a cutter joints into a head whose collet has that nut; the '
+               'DC52_500W\'s ERM11 mini nut is 16 x 12mm; system="router" for a trim router\'s own)'],
+    "end_mill": ['your own: EndMill(spec=EndMillSpec(name="MY_6MM", shank=6*mm, d=6*mm, flute_l=22*mm, oal=50*mm, '
+                 'flutes=2), collet="ER11")'],
     "hex_key": ["your own: reach(..., room=<the key's arm>)"],
     "screwdriver": ["your own: reach(..., room=<the blade's length>)"],
     "pulley": ['your own: Pulley(spec=PulleySpec(name="GT2_24T_6", teeth=24, belt=6*mm, bore=8*mm, pd=15.28*mm, '

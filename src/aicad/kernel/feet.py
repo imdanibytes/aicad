@@ -78,7 +78,8 @@ def measure_feet(node: Built, decl, profile):
     from aicad.checks import short_name
     from aicad.kernel.access import _feet
     from aicad.kernel.measure import _result
-    from aicad.kernel.units import rel
+    from aicad.kernel.units import rel, units
+    from aicad.parts import Foot
 
     path = node.part.path
     if decl.machine is not node.part:
@@ -92,6 +93,13 @@ def measure_feet(node: Built, decl, profile):
     z0 = min(bounds(f.shape)[2] for f in every)
     feet = [f for f in every if bounds(f.shape)[2] <= z0 + STAND_TOL]
     above = [rel(node, f.part) for f in every if f not in feet]
+    # batch 8 (M10): a part reaching below the feet's plane is what the machine stands on, not its feet
+    low = [(bounds(u.shape)[2], name) for name, u in units(node).items()
+           if not isinstance(u.part, Foot) and u.solids() and bounds(u.shape)[2] < z0 - STAND_TOL]
+    if low:
+        z, name = min(low)
+        return _result(node, decl, FAIL, f"{name} reaches {z0 - z:.3g}mm below the feet's plane: the machine stands "
+                       f"on it, not its feet: longer feet, or raise {name}")
     specs = {}  # by name, in the feet's order: each spec once
     for f in feet:
         specs.setdefault(f.part.spec.name, f.part.spec)

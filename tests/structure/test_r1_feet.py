@@ -3,7 +3,7 @@ windows; the machine's weight shared by equal-stiffness feet under it, rigid; ov
 `foot-load`, an unrated foot (a Bumpon) is refused naming rated ones, feet in a line tip."""
 import pytest
 
-from aicad import Assembly, Box, Length, Part, Pose, build, feet_ok, kg, mm
+from aicad import Assembly, Box, Length, N, Part, Pose, build, feet_ok, kg, mm
 from aicad.parts import Foot, drive_data as dd
 
 
@@ -184,3 +184,55 @@ def test_feet_are_named_in_their_numbers_order():
 
     assert sorted(["m.feet[10]", "m.feet[2]", "m.base", "m.feet[1]"], key=_in_order) == \
         ["m.base", "m.feet[1]", "m.feet[2]", "m.feet[10]"]
+
+
+# --- batch 8 (M10, carry-over 10): a part hanging below the feet; a foot's window checked -----------------------------
+
+
+class Plate(Part):
+    process = "none"
+    material = "steel"
+
+    def build(self):
+        self.slab = Box(300 * mm, 300 * mm, 10 * mm)
+
+
+class Hanging(Machine):
+    """A 300 x 300 x 10 steel plate on four SORBOTHANE_150_70 (bottoms at z -19.05), and a 50 x 50 x 80 block whose
+    bottom is at z -`drop`, below the feet's plane at 60mm."""
+
+    drop: Length = 60 * mm
+
+    def build(self):
+        self.base = Plate()
+        self.block = Weight(h=80 * mm).at(0 * mm, 0 * mm, -self.drop)
+        self.feet = Foot("SORBOTHANE_150_70").at_each([Pose(x * mm, y * mm, 0 * mm) for x, y in
+                                                       [(-130, -130), (130, -130), (130, 130), (-130, 130)]])
+
+
+def test_a_part_below_the_feet_is_what_the_machine_stands_on():
+    """M10: the block reaching 40.95mm below the feet's plane passed, the weight shared over the feet."""
+    c = _feet(Hanging)
+    assert not c.passed, c.message
+    assert "block reaches 41mm below the feet's plane: the machine stands on it, not its feet: longer feet, or " \
+           "raise block" in c.message, c.message
+    [ok] = build(Hanging(drop=19 * mm)).checks  # its bottom 0.05mm above the plane: the feet carry it
+    assert "below the feet's plane" not in ok.message, ok.message
+
+
+@pytest.mark.parametrize("changes, words", [
+    ({"load_min": 2, "load_max": 8}, ["MY_FOOT", "load_min=", "a mass", "2*kg"]),
+    ({"load_min": 2 * kg, "load_max": 80 * N}, ["MY_FOOT", "load_max=", "a mass", "80N"]),
+    ({"load_min": 8 * kg, "load_max": 2 * kg}, ["MY_FOOT", "load_min= 8kg is over load_max= 2kg"]),
+    ({"load_min": -1 * kg, "load_max": 2 * kg}, ["MY_FOOT", "load_min= -1kg", "above zero"]),
+])
+def test_a_foots_window_is_two_masses_in_order(changes, words):
+    """Carry-over 10: a plain number crashed feet_ok, a force or length was read as grams, an inverted or negative
+    window was accepted: refused when the foot is built, naming the field."""
+    from aicad.parts import FootSpec, PartError
+
+    own = FootSpec("MY_FOOT", "cylinder", 30 * mm, 20 * mm, **changes)
+    with pytest.raises(PartError) as exc:
+        Foot(spec=own).record()
+    for word in words:
+        assert word in exc.value.message, exc.value.message

@@ -197,3 +197,18 @@ def test_only_the_extrusions_own_materials_read_as_6063():
     assert d.material("extrusion_hfs5_2040").e.value == pytest.approx(69000)
     assert d.material("extrusion_custom_item_8_4040").yield_.value == pytest.approx(130)
     assert d.material("extrusion_foo") is None
+
+
+class Overloaded(Post):
+    def checks(self):
+        yield holds(self.beam, loads=Load(self.beam.top, (2000 * N, 0 * N, 0 * N), kind="short"),
+                    supports=Support(self.beam.bottom, "fixed"))
+
+
+def test_an_extrusions_allowable_names_its_alloy_and_its_maker():
+    """Carry-over 13: it read "extrusion_hfs5_2020's typical yield": an effective-density key, and Hydro's maker value
+    for EN AW-6063 T5 called typical."""
+    [c] = build(Overloaded()).checks
+    assert not c.passed, c.message
+    assert "EN AW-6063 T5's yield 130MPa" in c.message and "typical yield" not in c.message, c.message
+    assert "extrusion_hfs5_2020's" not in c.message, c.message

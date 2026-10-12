@@ -10,7 +10,7 @@ from aicad.core.units import Length, Quantity, mm
 from aicad.errors import caller_source
 from aicad.parts.data import PartError, _plain
 from aicad.parts.tool_data import (C3D_201, ER11, DC52_500W, EQUIVALENT_D, ColletSpec, EndMillSpec, ToolSpec,
-                                   collet, end_mill, holder_fix, spindle, stickout)
+                                   collet, end_mill, holder_fix, seat_refusal, spindle, stickout)
 
 
 class Spindle(Part):
@@ -48,6 +48,16 @@ class Spindle(Part):
             return None
         return Quantity(s.effective_density(), "density")
 
+    def _joint_rule(self, name: str, other, source) -> None:
+        """Batch 8 (M1): the head's nut decides the collet. A cutter jointed to its `nut` sits in a collet this head
+        takes (`tool_data.seats`: a spindle's ER collet for its own nut, a router's own), or the joint is refused,
+        naming the collets it takes and the cutters they hold."""
+        cutter = other.owner
+        if name == "nut" and other.name == "nut" and isinstance(cutter, EndMill):
+            refusal = seat_refusal(self.spec, cutter.spec, cutter.collet)
+            if refusal is not None:
+                raise PartError(refusal, source=source)
+
     def build(self):
         s = self.spec
         if self.nose.value < 0:
@@ -83,7 +93,9 @@ class EndMill(Part):
     shank up to `oal`; held in `collet` to the least of the collet's length and its shank's (no flutes inside), or
     `insert` (a trim router's collet depth is unpublished: Bosch's 20mm least; at most its shank's length), so its tip
     stands `stickout` out of the nut's face. A shank outside the collet's range is refused, naming the collets and
-    cutters that fit (an 8mm shank in a DIN ER11: an ER16, an ER20 or the vendor's C3D_ER11_8). A carbide cutter
+    cutters that fit (an 8mm shank in a DIN ER11: the vendor's C3D_ER11_8 or an ER20). Its collet is the head's: a
+    cutter jointed to a `Spindle`'s nut in a collet that head does not take (another nut's, a router's collet in a
+    spindle or a spindle's in a router) is refused at the joint, naming the collets it takes. A carbide cutter
     weighs at carbide's density; in `holds` it is a round rod of 0.8 x its cutting diameter (`catalog_section`,
     Mitsubishi Materials' equivalent diameter), never a slice of this body. Ports `tip` (z = 0, n -z: where the cutting force acts,
     `Load(self.cutter.tip, ...)`), `nut` (the plane that meets the nut's face, n +z:
@@ -119,8 +131,9 @@ class EndMill(Part):
     def build(self):
         s, c = self.spec, self.collet
         if not c.holds(s.shank):
+            whose = getattr(getattr(c.range_max, "source", None), "title", None)  # a ColletSpec of your own: none
             raise PartError(f"EndMill(\"{s.name}\"): its {s.shank} shank is outside the {c.name}'s "
-                            f"{c.range_min} to {c.range_max} ({c.range_max.source.title}): use {holder_fix(s, c)}",
+                            f"{c.range_min} to {c.range_max}{f' ({whose})' if whose else ''}: use {holder_fix(s, c)}",
                             source=caller_source())
         flute, oal = _plain(s.flute_l), _plain(s.oal)
         self.flutes = Cylinder(_plain(s.d) / 2, flute)

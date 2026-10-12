@@ -34,7 +34,7 @@ def test_an_8mm_shank_in_an_er11_is_refused_naming_collets_that_hold_it():
         EndMill("C3D_211", collet="ER11").record()
     message = exc.value.message
     assert "its 8mm shank is outside the ER11's 0.5mm to 7mm" in message, message
-    for fix in ('collet="ER16"', '"ER20"', '"C3D_ER11_8"'):  # the collets of its system that hold 8mm
+    for fix in ('collet="ER20"', '"C3D_ER11_8"'):  # the collets a catalogue head takes that hold 8mm (batch 8: no ER16)
         assert fix in message, message
     assert 'collet="ERM11"' not in message and 'collet="ER11"' not in message, message  # neither holds it
     assert EndMill("C3D_211", collet="C3D_ER11_8").stickout.value == pytest.approx(75 - 18)
@@ -60,7 +60,8 @@ def test_a_quarter_inch_shank_in_the_vendors_8mm_collet_does_not_name_that_colle
     message = exc.value.message
     assert "its 6.35mm shank is outside the C3D_ER11_8's 8mm to 8mm" in message, message
     assert 'collet="C3D_ER11_8"' not in message, message
-    assert 'collet="ER11"' in message and '"ER16"' in message, message  # ER collets that hold a 1/4in shank
+    assert 'collet="ER11"' in message and '"ER20"' in message, message  # ER collets that hold a 1/4in shank
+    assert "ER16" not in message, message  # batch 8: no catalogue head takes one
     assert "C3D_211" in message, message  # the cutter this collet holds
 
 
@@ -69,7 +70,7 @@ def test_a_catalog_hint_names_a_collet_that_holds_the_shank():
     for name, spec in td.END_MILLS.items():
         placed = eval(spec.part, {"EndMill": EndMill})
         assert placed.record() is not None, (name, spec.part)
-    assert 'collet="ER16"' in td.C3D_211.part and 'collet="ER11"' in td.C3D_201.part
+    assert 'collet="C3D_ER11_8"' in td.C3D_211.part and 'collet="ER11"' in td.C3D_201.part  # batch 8: no ER16
 
 
 def test_a_collet_with_no_length_or_least_insertion_is_refused_naming_the_field():
@@ -278,8 +279,8 @@ def test_an_8mm_shank_in_an_er11_names_the_collet_its_nut_takes_first():
         EndMill("C3D_211", collet="ER11").record()
     message = exc.value.message
     assert 'a collet that holds it in this nut (collet="C3D_ER11_8")' in message, message
-    assert 'in a head with another nut (collet="ER16" or "ER20"' in message, message
-    assert message.index("C3D_ER11_8") < message.index("ER16"), message
+    assert 'in a head with another nut (collet="ER20": the VFD80_2200W takes ER20)' in message, message  # batch 8
+    assert message.index("C3D_ER11_8") < message.index("ER20") and "ER16" not in message, message
 
 
 def test_an_8mm_shank_in_the_mini_nut_names_no_collet_for_that_nut():
@@ -288,7 +289,7 @@ def test_an_8mm_shank_in_the_mini_nut_names_no_collet_for_that_nut():
     with pytest.raises(PartError) as exc:
         EndMill("C3D_211", collet="ERM11").record()
     message = exc.value.message
-    assert "in this nut" not in message and 'in a head with another nut (collet="ER16", "ER20" or "C3D_ER11_8"' in \
+    assert "in this nut" not in message and 'in a head with another nut (collet="ER20" or "C3D_ER11_8"' in \
         message, message
 
 
@@ -403,3 +404,104 @@ def test_a_collet_for_another_nut_names_each_head_that_takes_one():
         EndMill("C3D_211", collet="ERM11").record()
     message = exc.value.message
     assert "the VFD65_1500W takes C3D_ER11_8" in message and "the VFD80_2200W takes ER20" in message, message
+
+
+# --- batch 8 (M1): the head's nut decides the collet ----------------------------------------------------------------
+
+
+def _seated(head, cutter, holder, nose=45 * mm):
+    class Seated(Assembly):
+        def build(self):
+            self.spindle = Spindle(head, nose=nose)
+            self.cutter = EndMill(cutter, collet=holder)
+            joint(self.spindle.nut, self.cutter.nut)
+
+    return Seated()
+
+
+@pytest.mark.parametrize("head, cutter, holder, fix", [
+    ("DC52_500W", "C3D_211", "ER20", "the VFD80_2200W takes ER20"),  # no collet for the mini nut holds 8mm
+    ("DC52_500W", "C3D_211", "ER16", "the VFD65_1500W takes C3D_ER11_8"),
+    ("DC52_500W", "C3D_211", "ROUTER_8MM", "a cutter the DC52_500W's ERM11 holds (C3D_102"),
+    ("DC52_500W", "C3D_201", "ER11", 'EndMill("C3D_201", collet="ERM11")'),  # the ER11's nut is not the mini nut
+    ("MAKITA_RT0701C", "C3D_211", "ER16", "a cutter the MAKITA_RT0701C's ROUTER_1_4 holds (C3D_201"),
+    ("MAKITA_RT0701C", "C3D_201", "ER11", 'EndMill("C3D_201", collet="ROUTER_1_4")'),
+    ("KRESS_800", "C3D_201", "ROUTER_1_4", "a cutter the KRESS_800's ROUTER_8MM holds (C3D_211)"),
+])
+def test_a_cutter_in_a_collet_its_head_does_not_take_is_refused_naming_the_fix(head, cutter, holder, fix):
+    """M1: the head's nut decides the collet: a cutter jointed into a head in another nut's collet (or a spindle's
+    collet in a router, a router's in a spindle) is refused at the joint, naming the head's collet and what fits it;
+    never an ER16, which no catalogue head takes."""
+    result = build(_seated(head, cutter, holder))
+    assert not result.ok
+    message = result.diagnostics[0].message
+    assert head in message and td.spindle(head).collet in message and fix in message, message
+    assert "ER16" not in message.split(": use ")[-1].replace(f'collet="{holder}"', ""), message
+    assert result.diagnostics[0].code == "bad-part"
+
+
+@pytest.mark.parametrize("head, cutter, holder, out", [
+    ("VFD65_1500W", "C3D_211", "C3D_ER11_8", 57.0),  # the vendor's 8mm collet in the ER11 nut: 75 - 18
+    ("DC52_500W", "C3D_201", "ERM11", 45.5),
+    ("VFD80_2200W", "C3D_211", "ER20", 75 - 31.5),
+    ("MAKITA_RT0701C", "C3D_201", "ROUTER_1_4", 63.5 - 20),
+])
+def test_a_cutter_in_its_heads_own_nut_builds_at_its_stickout(head, cutter, holder, out):
+    result = build(_seated(head, cutter, holder))
+    assert result.ok, [d.message for d in result.diagnostics]
+    tip = port_frame(result.built.children["cutter"], result.built.part.cutter.tip)
+    assert tip.origin[2] == pytest.approx(-45 - out, abs=1e-6)
+
+
+def test_a_router_collet_of_your_own_fits_its_router():
+    """A ColletSpec(..., system="router") of your own (another shank for this router) is the escape hatch the refusal
+    names: it builds."""
+    mine = td.ColletSpec("MY_MAKITA_1_8", 3.175 * mm, 3.175 * mm, 25 * mm, 20 * mm, insert_min=20 * mm,
+                         system="router")
+    assert build(_seated("MAKITA_RT0701C", "C3D_102", mine)).ok
+
+
+def test_no_hint_offers_a_collet_no_catalogue_head_takes():
+    """M1: the ER16 holds 8mm but no catalogue head takes it: the 8mm cutter's catalog line and the ER11's refusal
+    offer the C3D_ER11_8 (the VFD65's nut) or the ER20 (the VFD80's)."""
+    assert 'collet="C3D_ER11_8"' in td.C3D_211.part, td.C3D_211.part
+    with pytest.raises(PartError) as exc:
+        EndMill("C3D_211", collet="ER11").record()
+    assert "ER16" not in exc.value.message and "the VFD80_2200W takes ER20" in exc.value.message, exc.value.message
+
+
+def test_an_insertion_under_the_collets_least_is_refused():
+    """Carry-over 2: insert= under a router collet's least insertion (Bosch's 20mm) moved the tip down by up to 18mm
+    unchecked: refused, naming the least; at the least it builds."""
+    with pytest.raises(PartError) as exc:
+        EndMill("C3D_201", collet="ROUTER_1_4", insert=5 * mm).record()
+    message = exc.value.message
+    assert "insert=5mm" in message and "20mm" in message and "insert=20*mm" in message, message
+    assert EndMill("C3D_201", collet="ROUTER_1_4", insert=20 * mm).stickout.value == pytest.approx(63.5 - 20)
+
+
+def test_a_collet_of_your_own_that_does_not_hold_the_shank_is_refused_not_crashed():
+    """Batch 8: a ColletSpec of your own has plain numbers (no source): the refusal names the range, never an
+    AttributeError."""
+    mine = td.ColletSpec("MY_COLLET", 3 * mm, 3 * mm, 19 * mm, 11.3 * mm, length=18 * mm)
+    with pytest.raises(PartError) as exc:
+        EndMill("C3D_201", collet=mine).record()
+    assert "outside the MY_COLLET's 3mm to 3mm: use" in exc.value.message, exc.value.message
+
+
+def test_the_catalogs_own_er11_collet_seats_in_the_er11_head():
+    """Batch 9 (review): the collet kind's "your own" line was ColletSpec("MY_ER11", ..., nut_d=16*mm, nut_l=12*mm):
+    the ERM11 mini nut's size, so the ER11 head (VFD65_1500W) refused the collet its own name says it is. It has the
+    ER11's nut (19 x 11.3mm) and seats there."""
+    from aicad.replies import CUSTOM_BY_KIND
+
+    line = CUSTOM_BY_KIND["collet"][0]
+    start, depth = line.index("ColletSpec("), 0
+    for i in range(start, len(line)):
+        depth += 1 if line[i] == "(" else -1 if line[i] == ")" else 0
+        if depth == 0 and line[i] == ")":
+            break
+    mine = eval(line[start:i + 1], {"ColletSpec": td.ColletSpec, "mm": mm})  # noqa: S307 (the catalog's own line)
+    assert '"MY_ER11"' in line and mine.nut_d.value == pytest.approx(td.ER11.nut_d.value), line
+    result = build(_seated("VFD65_1500W", "C3D_201", mine))
+    assert result.ok, [d.message for d in result.diagnostics]

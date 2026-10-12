@@ -213,8 +213,8 @@ def _journals(spec, supports, source) -> None:
     (a spec of your own naming none) is not read here (`drives` refuses two floating units on it)."""
     from aicad.parts.screw_data import BALL_SCREWS, FIXED_ENDS, FLOATING_ENDS
 
-    if spec.fixed not in FIXED_ENDS or not supports:
-        return
+    if spec.fixed not in FIXED_ENDS or not supports or spec.fixed_end is not None or spec.floating_end is not None:
+        return  # batch 8 (M3): a spec of your own's journals (fixed-fixed, say) are its drawing's, not read here
     name = spec.name
     fixed = [p for p in supports if support_kind(p) == "fixed"]
     floating = [p for p in supports if support_kind(p) != "fixed"]

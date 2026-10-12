@@ -5,11 +5,11 @@ from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder, Extrude, Holes
 from aicad.core.part import Part
 from aicad.core.sketch import Sketch
-from aicad.core.units import Length, Quantity, mm
+from aicad.core.units import Length, Quantity, mm, value_text
 from aicad.core.xyz import xyz
 from aicad.parts.data import PartError, _bare_cbore, _maker_holes, _plain, _screw_hardware
-from aicad.parts.screw_data import (NUT_1204, SFU1204, BK10, BallNutSpec, BallScrewSpec, EndSupportSpec, ball_nut,
-                                    ball_screw, end_support)
+from aicad.parts.screw_data import (NUT_1204, SFU1204, BK10, BallNutSpec, BallScrewSpec, EndSupportSpec, FixedEnd,
+                                    ball_nut, ball_screw, end_support)
 from aicad.errors import caller_source
 
 
@@ -19,7 +19,10 @@ class BallScrew(Part):
     groove), the thread (its outside, a plain cylinder), the fixed end's bearing journal (`journal` long, default
     THK's 39 for a BK10; 36 for a TBI or Hiwin clone), its M10x1 lock-nut thread drawn plain, the motor journal.
     `fixed` and `floating` name the support units the ends are machined for (default the spec's, BK10/BF10 on a
-    1204); `floating=None` leaves the far end a plain thread (fixed-free). Ports `bottom` (n −z), `float_shoulder`
+    1204); `floating=None` leaves the far end a plain thread (fixed-free). A `BallScrewSpec` of your own names units
+    aicad lists, or carries its own journals (`fixed_end=FixedEnd(...)`, `floating_end=FloatingEnd(...)`; a FixedEnd
+    there machines both ends for fixed units, fixed-fixed); `fixed=None` is a plain thread to the motor's tip. An end
+    aicad does not know is refused, naming the ones it does. Ports `bottom` (n −z), `float_shoulder`
     (the floating journal's shoulder, n −z: `joint(self.screw.float_shoulder, self.bf.shoulder)`), `shoulder` (the
     fixed end's, n +z: `joint(self.screw.shoulder, self.bk.shoulder)`), `motor_tip` (n +z: the coupler's seat),
     `centre`; `.thread_start`, `.thread_end` (z of the thread, mm) and `.lead`."""
@@ -44,22 +47,28 @@ class BallScrew(Part):
     def build(self):
         s = self.spec
         fixed, floating = s.ends()
-        e = _plain(s.journal) if s.journal is not None else _plain(fixed.e)
-        f = _plain(fixed.f)
+        if fixed is not None:
+            e = _plain(s.journal) if s.journal is not None else _plain(fixed.e)
+            f = _plain(fixed.f)
+        else:  # a plain thread to that tip
+            e = f = 0 * mm
         start = _plain(floating.e) if floating is not None else 0 * mm
         shoulder = self.length - e - f
         if not (shoulder - start).value > 0:
             raise PartError(f"BallScrew length {self.length} leaves no thread between its ends ({start} and "
                             f"{e + f}): a longer screw", source=caller_source())
         self.thread_start, self.thread_end = start.value, shoulder.value
-        if floating is not None:
+        if isinstance(floating, FixedEnd):  # batch 8 (M3): fixed-fixed, a bearing journal at the far end too
+            self.float_journal = Cylinder(_plain(floating.bearing) / 2, start)
+        elif floating is not None:
             at, w = _plain(floating.groove_at), _plain(floating.groove_w)
             self.float_tip = Cylinder(_plain(floating.d) / 2, start - at - w)
             self.groove = Cylinder(_plain(floating.groove_d) / 2, w).at(0 * mm, 0 * mm, start - at - w)
             self.float_journal = Cylinder(_plain(floating.d) / 2, at).at(0 * mm, 0 * mm, start - at)
         self.thread = Cylinder(_plain(s.d) / 2, shoulder - start).at(0 * mm, 0 * mm, start)
-        self.bearing_journal = Cylinder(_plain(fixed.bearing) / 2, e).at(0 * mm, 0 * mm, shoulder)
-        self.motor_journal = Cylinder(_plain(fixed.motor) / 2, f).at(0 * mm, 0 * mm, shoulder + e)
+        if fixed is not None:
+            self.bearing_journal = Cylinder(_plain(fixed.bearing) / 2, e).at(0 * mm, 0 * mm, shoulder)
+            self.motor_journal = Cylinder(_plain(fixed.motor) / 2, f).at(0 * mm, 0 * mm, shoulder + e)
         self.bottom_frame = Datum.frame(normal="-z")
         self.float_frame = Datum.frame(at=(0 * mm, 0 * mm, start), normal="-z")
         self.shoulder_frame = Datum.frame(at=(0 * mm, 0 * mm, shoulder), normal="+z")
@@ -106,6 +115,10 @@ class BallNut(Part):
         self.port("screws", self.holes, **_screw_hardware(s.screw))
 
 
+# batch 8 (M3): the fields each shape of support unit draws beyond EndSupportSpec's required ones
+_DRAWS = {"block": ("centre_h", "body_w", "ear_h"), "flange": ("flange_d", "flange_t", "pilot")}
+
+
 class EndSupport(Part):
     """A ball screw's support unit (`EndSupport("BK10")`, THK): a block unit (BK, BF) stands on its base at z = 0,
     its bore along +y at `centre_h` (22mm on a BK10/BF10), its housing `length` along y and `width` across x (ears
@@ -128,6 +141,22 @@ class EndSupport(Part):
 
     def build(self):
         s = self.spec
+        if s.shape not in _DRAWS:
+            raise PartError(f"EndSupportSpec {s.name}: shape={value_text(s.shape)}: give shape=\"block\" (a BK or BF "
+                            f"housing) or \"flange\" (an FK or FF)", source=caller_source())
+        need = list(_DRAWS[s.shape])
+        if s.shape == "block" and s.holes == 4:
+            need.append("pitch_along")
+        if s.shape == "block" and s.lid_l is not None:  # a fixed block unit's lid and collar
+            need += ["lid_d", "collar_l", "collar_d"]
+        missing = [n for n in need if getattr(s, n) is None]
+        if missing:
+            raise PartError(f"EndSupportSpec {s.name}: a {s.shape} unit draws {', '.join(need)}, and it has no "
+                            f"{', '.join(missing)}: give EndSupportSpec(..., "
+                            f"{', '.join(n + '=...' for n in missing)}) from your unit's drawing"
+                            + (" (or lid_l=None for no lid)" if any(n in missing for n in ("lid_d", "collar_l",
+                                                                                         "collar_d")) else ""),
+                            source=caller_source())
         made = _maker_holes(s.screw, s.hole_d, (s.cbore_d, s.cbore_h))
         if s.shape == "block":
             self._block(s, made)

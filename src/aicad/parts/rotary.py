@@ -44,7 +44,9 @@ class PillowBlock(Part):
     +y at z = axis_h, two holes ±hole_pitch/2 on x through its foot; `axis` a frame on the axis at its front face,
     n +y. Ports `base` (n −z), `axis`, `screws` (the two holes for its spec's `screw`, M4 (R1: `hole.clearance(M4,
     d=5*mm)`): the vendors' Ø4.8 to 5 holes are ISO 273's loose M4, 4.8, and pass no M5; the listings name no
-    screw); a spec of your own with no `screw` draws them bare, and screw_fits names the field."""
+    screw), drilled down from its top, where their heads sit (`screw_fits(M4, 20*mm, through=block.holes,
+    into=plate.taps)` on a KFL08; a KP08's run the block's whole height, its foot not drawn, which screw_fits says
+    beside the length it names); a spec of your own with no `screw` draws them bare, and screw_fits names the field."""
 
     process = "none"
     material = "steel"
@@ -61,7 +63,7 @@ class PillowBlock(Part):
         self.body = Box(_plain(s.length), W, _plain(s.height))
         half = _plain(s.hole_pitch) / 2
         self.holes = Holes(_maker_holes(s.screw, s.hole_d), at=[xyz(x=-half, y=0 * mm), xyz(x=half, y=0 * mm)]
-                           ).through(self.body.bottom)
+                           ).through(self.body.top)  # batch 8 (M2): from the top, where the heads sit
         if s.style == "pillow":
             h = _plain(s.axis_h)
             self.bore = Holes(_plain(s.bore), at=[xyz(x=0 * mm, z=h)]).through(self.body.front)
@@ -72,3 +74,11 @@ class PillowBlock(Part):
         self.port("base", self.body.bottom, hardware=s)
         self.port("axis", self.axis_frame)
         self.port("screws", self.holes, **_screw_hardware(s.screw))
+
+    def grip_note(self) -> str | None:
+        """What `screw_fits` says beside a length it names (batch 9): a KP's screws run its envelope's whole height,
+        its foot not drawn (no source gives the foot's thickness), so the length is longer than its foot takes."""
+        if self.spec.style != "pillow":
+            return None
+        return (f"its foot not drawn: the screw runs the block's {self.spec.height.value:g}mm height, longer than a "
+                f"real {self.spec.name}'s foot ears take; read the foot's thickness off its drawing")

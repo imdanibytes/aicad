@@ -652,6 +652,8 @@ def lookup(query: str) -> list[object]:
         whole = q in named and not (strict and any(short(w) for w in words))  # "2 wood screw" in "wood_12 wood .."
         if bought and re.search(rf"(?<![a-z0-9]){re.escape(q)}(?![a-z0-9])", kind_words):
             whole = True  # an alias or kind phrase, whole words ("lead screw")
+        if bought and q in getattr(item, "phrases", ()):
+            whole = True  # R1 batch 8: a phrase matched only whole ("collet nut"; "nut" alone is a bolt's)
         if whole or (words and all(hit(w) for w in words)):
             results.append(item)
     return results

@@ -93,6 +93,12 @@ UNIT_ASSUMED = Source("a support unit's lid and collar", "THK's L1 and L3 as cyl
                       note="assumed: the drawing's lid and lock nut modelled as one cylinder, its collar as another")
 
 
+def _given(value) -> str:
+    """A spec field as the call that gives it shows it: a name quoted (`"FK99"`), "" as `""`, anything else its
+    value's text."""
+    return f'"{value}"' if isinstance(value, str) else value_text(value)
+
+
 def _s(values, source: Source, unit: Quantity = mm) -> tuple:
     return tuple(sourced(v * unit, source) for v in values)
 
@@ -126,10 +132,15 @@ class BallScrewSpec(_BoughtIn):
     lead_error: Quantity
     shaft_mass: Quantity
     nut: str = ""
-    fixed: str = ""  # the support unit its fixed end is machined for (THK shape J or H)
+    # the support unit its fixed end is machined for (THK shape J or H); None: a plain thread to that tip
+    fixed: str | None = ""
     floating: str | None = ""  # the floating end's (shape K); None: none (fixed-free, the far end a plain thread)
     journal: Quantity | None = None  # the fixed end's bearing journal, when not THK's (36mm on a TBI or Hiwin BK10)
     source: str = field(default="", compare=False)
+    # batch 8 (M3): a spec of your own's journals, from its drawing, when its units are not in FIXED_ENDS or
+    # FLOATING_ENDS (`fixed`, `floating` then just name them); a FixedEnd as `floating_end` makes it fixed-fixed
+    fixed_end: "FixedEnd | None" = None
+    floating_end: "FloatingEnd | FixedEnd | None" = None
 
     @property
     def part(self) -> str:
@@ -140,16 +151,46 @@ class BallScrewSpec(_BoughtIn):
         return "right"
 
     def extra(self) -> dict:
-        return {"nut": self.nut, "ends": f"{self.fixed} / {self.floating or 'free'}"}
+        fixed = self.fixed or (self.fixed_end.unit if self.fixed_end is not None else "a plain thread")
+        far = self.floating or (self.floating_end.unit if self.floating_end is not None else "free")
+        return {"nut": self.nut, "ends": f"{fixed} / {far}"}
 
     def ends(self) -> tuple:
-        """`(FixedEnd, FloatingEnd or None)`: the journals its ends are machined for."""
-        return FIXED_ENDS[self.fixed], (FLOATING_ENDS[self.floating] if self.floating else None)
+        """`(FixedEnd or None, FloatingEnd, FixedEnd or None)`: the journals its ends are machined for, its own
+        `fixed_end` / `floating_end` or its units' from `FIXED_ENDS` / `FLOATING_ENDS`; None a plain thread to that
+        tip. A unit aicad does not know, with no journal of its own, is refused naming the ones it does."""
+        if self.fixed_end is not None:
+            fixed = self.fixed_end
+        elif self.fixed is None:
+            fixed = None
+        elif isinstance(self.fixed, str) and self.fixed in FIXED_ENDS:
+            fixed = FIXED_ENDS[self.fixed]
+        else:
+            raise PartError(f"BallScrewSpec {self.name}: fixed={_given(self.fixed)} "
+                            f"names no fixed end aicad knows ({', '.join(FIXED_ENDS)}): give fixed= one of those, "
+                            f"fixed_end=FixedEnd(...) from your screw's drawing (its bearing journal, lock nut thread "
+                            f"and motor journal), or fixed=None for a plain thread to that tip", source=caller_source())
+        if self.floating_end is not None:
+            floating = self.floating_end
+        elif not self.floating:
+            floating = None
+        elif isinstance(self.floating, str) and self.floating in FLOATING_ENDS:
+            floating = FLOATING_ENDS[self.floating]
+        else:
+            raise PartError(f"BallScrewSpec {self.name}: floating={_given(self.floating)} names no floating end "
+                            f"aicad knows ({', '.join(FLOATING_ENDS)}): give floating= one of those, "
+                            f"floating_end=FloatingEnd(...) from your screw's drawing (a FixedEnd(...) there: "
+                            f"fixed-fixed), or floating=None for a plain thread to that tip (fixed-free)",
+                            source=caller_source())
+        return fixed, floating
 
     @property
     def end_length(self) -> Quantity:
-        """The fixed end's journals' whole length (bearing journal + motor journal) beyond the thread."""
+        """The fixed end's journals' whole length (bearing journal + motor journal) beyond the thread; 0 for a plain
+        end."""
         fixed, _ = self.ends()
+        if fixed is None:
+            return Quantity(0.0, "length")
         e = self.journal if self.journal is not None else fixed.e
         return Quantity(e.value + fixed.f.value, "length")
 
@@ -378,6 +419,12 @@ class EndSupportSpec(_BoughtIn):
     @property
     def part(self) -> str:
         return f'EndSupport("{self.name}")'
+
+    @property
+    def words(self) -> tuple[str, ...]:
+        """Batch 8 (carry-over 20): the catalog's own words for its style, "fixed support" a BK or FK, "floating
+        support" a BF or FF."""
+        return ("fixed",) if self.style == "fixed" else ("floating", "supported")
 
     def extra(self) -> dict:
         # audit m8: THK does not dimension a BF's two holes along its length (the R1 research: assume them centred)

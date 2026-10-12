@@ -140,6 +140,15 @@ def _plain(q: Quantity) -> Quantity:
     return Quantity(q.value, q.dim)
 
 
+# batch 8 (carry-over 1): how much wider than a maker's stated hole a screw's head must be to bear on it
+HEAD_BEARS = Source("a screw head's bearing on a maker's stated hole", "the head at least 1mm wider than the hole "
+                    "(0.5mm a side)", "typical",
+                    note="assumed: no maker states one; it covers ISO 4762's least head diameter (0.22mm under the "
+                         "nominal on an M4) and the hole's edge chamfer. An M4's 7mm head on a BK10's 6.6mm hole "
+                         "bears 0.2mm a side and pulls through")
+HEAD_MARGIN = sourced(1.0 * mm, HEAD_BEARS)
+
+
 def _maker_holes(screw, d: Quantity, cbore: tuple | None = None):
     """What `Holes(...)` takes for a bought part's mounting holes (R1): the maker's hole of diameter `d` (and, with
     `cbore=(diameter, depth)`, its counterbore) for the spec's `screw`, as `hole.clearance(screw, d=, cbore=)`, so
@@ -588,6 +597,26 @@ def coupler(d1: Quantity = 5 * mm, d2: Quantity = 8 * mm, kind: str = "helical",
     if not found:
         have = sorted({f"{c.d1.value:g}x{c.d2.value:g}mm" + ("" if c.style == "helical" else f" (od {c.od.value:g})")
                        for c in COUPLERS if c.style == kind})
+        bores = {round(v.value, 6) for c in COUPLERS for v in (c.d1, c.d2)}
+        if round(max(a, b), 6) not in bores:  # batch 8 (carry-over 4): an SFU2005's 12mm journal, say
+            # batch 9: the D30's blue spider (4N·m, 46N·m/rad: its least, Misumi's), and a small bore it has (7 to
+            # 12mm: a 5mm motor shaft gets the 8mm a motor with an 8mm shaft takes)
+            big, little = max(a, b), min(a, b)
+            if little < 7:
+                little = 8.0
+            mine = f"MY_JAW_{little:g}X{big:g}".replace(".", "_")
+            small = ("; its bores start at 7mm, so the call here has an 8mm bore: a motor with an 8mm shaft, or "
+                     "another maker's coupler" if min(a, b) < 7 else "")
+            raise PartError(
+                f"Coupler {kind} bores {a:g}x{b:g}mm: no catalogue coupler has a {big:g}mm bore (an SFU2005's motor "
+                f"journal on a BK15 or FK15 is 12mm; aicad.parts has {kind}: {', '.join(have)}). Misumi's 30mm jaw "
+                f"class (CPJC D30: 35mm long, bores 7 to 12mm, 4 / 7.5 / 12.5N·m and 46 / 73 / 130N·m/rad with its "
+                f"blue / white / red spider, {MISUMI_JAW.where.split(':')[0]}{small}) is not tabulated here: a coupler "
+                f"of your own from its drawing, Coupler(spec=CouplerSpec(name=\"{mine}\", d1={little:g}*mm, "
+                f"d2={big:g}*mm, od=30*mm, length=35*mm, set_from_end=8*mm, style=\"jaw\", set_screw=M4, "
+                f"torque=4*N*m, stiffness=46*N*m, spider=\"blue\", clamped=True, source=\"Misumi CPJC D30, blue "
+                f"spider\")) (set_screw= and set_from_end= are placeholders: read them off its drawing; for a white or "
+                f"red spider, its torque and stiffness above)", source=source)
         _refuse(f"Coupler {kind} bores", f"{a:g}x{b:g}mm" + ("" if size is None else f", od {size:g}mm"),
                 f"{kind}: {', '.join(have)}", "a CouplerSpec(...) of your own")
     if kind == "jaw" and spider is None:

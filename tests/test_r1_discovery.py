@@ -33,7 +33,7 @@ def test_the_topics_are_listed():
 
 def test_help_screws_holds_the_codes_numbers():
     text = " ".join(line.strip() for line in topic_text("screws").splitlines())
-    assert f"{sd.critical_speed(sd.SFU1204.root.value, 450, 'fixed-supported'):,.0f}rpm" in text  # 7,302rpm
+    assert f"{sd.critical_speed(sd.SFU1204.root.value, 450, 'fixed-supported'):,.0f}rpm" in text  # 7,233rpm
     assert f"{sd.dn_speed(sd.SFU1204.pitch_d.value):,.0f}rpm" in text  # 4,082rpm
     assert f"up to {sd.SFU1204.play} of play" in text and "supply=48" in text and "counter=" in text
     for word in ("mech.BallScrewPair", "stall-thrust", "backdrives", "EndSupport(\"BK10\")", "kind=\"slit\"",
@@ -178,3 +178,69 @@ def test_the_skills_and_the_readme_point_to_them():
     readme = README.read_text(encoding="utf-8")
     assert "## Ball screws and a router" in readme and "](examples/router/)" in readme
     assert "`aicad help screws` and `aicad help cutting`" in readme
+
+
+# --- batch 8 (carry-overs 3, 20): the catalog's lines and words ---------------------------------------------------------
+
+
+def _own(kind: str) -> list[str]:
+    """The calls in a kind's "your own:" lines (each balanced from its part's name)."""
+    from aicad.replies import CUSTOM_BY_KIND
+
+    out = []
+    for line in CUSTOM_BY_KIND[kind]:
+        match = re.search(r"(Extrusion|TNut|Bracket|Spindle|EndMill)\(", line)
+        if match is None:
+            continue
+        start, depth = match.start(), 0
+        for i in range(start, len(line)):
+            depth += 1 if line[i] == "(" else -1 if line[i] == ")" else 0
+            if depth == 0 and line[i] == ")":
+                out.append(line[start:i + 1])
+                break
+    return out
+
+
+@pytest.mark.parametrize("kind", ["extrusion", "t-nut", "bracket", "spindle", "collet", "end_mill"])
+def test_every_r1_kind_has_a_your_own_line_that_builds(kind):
+    """Carry-over 3: CUSTOM_BY_KIND had no "your own" line for these kinds."""
+    import dataclasses
+
+    calls = _own(kind)
+    assert calls, kind
+    names = {**{n: getattr(aicad, n) for n in dir(aicad) if not n.startswith("_")}, **vars(aicad.parts),
+             "parts": aicad.parts, "dataclasses": dataclasses}
+    for call in calls:
+        assert build(eval(call, names)).ok, call  # noqa: S307 (the catalog's own line)
+
+
+def test_the_catalog_lines_name_a_t_nuts_screw_and_a_6_series_brackets_own_page():
+    """Carry-over 3: the T-nut line printed no screw; HBLFSN6 and HBLSP6 cited the 5 series' page."""
+    nut = next(line for line in _cli("catalog", "hntt5-5").splitlines() if line.startswith("t-nut HNTT5-5"))
+    assert "screw=M5" in nut, nut
+    for name in ("HBLFSN6", "HBLSP6"):
+        line = next(x for x in _cli("catalog", name.lower()).splitlines() if x.startswith(f"bracket {name}"))
+        assert "p2_585" in line and "p2_537" not in line and "2-585" in line, line
+
+
+@pytest.mark.parametrize("query, finds, not_found", [
+    ("er20", ["ER20"], ["ER11", "C3D_ER11_8", "ROUTER_1_4"]),  # was all seven collets
+    ("collet nut", ["ERM11"], []),
+    ("fixed support", ["BK10", "FK15"], ["BF10", "FF10"]),
+    ("floating support", ["BF10", "FF12"], ["BK10"]),
+    ("rubber mount", ["NEWPORT_M_SA2_FT_70"], []),
+    ("vibration", ["SORBOTHANE_150_70", "NEWPORT_M_SA2_FT_70"], ["SJ5003"]),
+    ("isolator", ["SORBOTHANE_150_70", "RS_PRO_1264314"], []),
+    ("leveling", ["NEWPORT_M_SA2_FT_70"], []),
+    ("levelling foot", ["RS_PRO_1264314"], []),
+])
+def test_the_catalog_finds_the_specs_own_words(query, finds, not_found):
+    """Carry-over 20: the spec's words for the rated mounts, a collet nut and a fixed support found nothing, and
+    "er20" found every collet."""
+    from aicad.catalog import lookup
+
+    names = [getattr(i, "name", None) for i in lookup(query)]
+    for name in finds:
+        assert name in names, (query, name, names)
+    for name in not_found:
+        assert name not in names, (query, name, names)

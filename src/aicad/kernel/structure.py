@@ -1038,9 +1038,10 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
                 _slide_rating(what, tf, r, path, profile, slid_over, warns, inputs, unknown)
             elif kind in ("touch", "jointed") and np.linalg.norm(tf[:3]) > 1e-6 and id(what) not in unknown:
                 unknown.add(id(what))  # once a bond, at the first reading it carries in
+                how, why = (("a press fit", "no data for a press fit or glue") if kind == "touch" else
+                            (what.how, what.unknown))  # R1 batch 8: a T-nut in its slot says so
                 warns.append(("capacity-unknown", f"{what.a}–{what.b} carries {_n(float(np.linalg.norm(tf[:3])))} by "
-                                                  f"{'a press fit' if kind == 'touch' else 'a joint() alone'} "
-                                                  f"({r.case.name}): capacity unknown (no data for a press fit or glue)"))
+                                                  f"{how} ({r.case.name}): capacity unknown ({why})"))
     fails += [(1, text) for _, text in slid_over.values()]
     if decl.deflection is not None:
         limit = decl.deflection.value

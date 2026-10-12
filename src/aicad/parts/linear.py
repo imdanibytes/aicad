@@ -67,7 +67,8 @@ class LinearBearing(Part):
 class ShaftSupport(Part):
     """A rod's end support (`ShaftSupport("SK8")`): its base on z = 0 (W along x, B along y), an upright block, the
     rod's bore along +y at z = axis_h. Ports `base` (n −z), `axis` (n +y), `screws` (two Ø5.5 holes for its spec's
-    `screw`, M5)."""
+    `screw`, M5, drilled down from the base plate's top, where their heads sit: `screw_fits(M5, 12*mm,
+    through=support.holes, into=plate.taps)`)."""
 
     process = "none"
     material = "aluminium_6061"
@@ -85,8 +86,10 @@ class ShaftSupport(Part):
         self.axis_frame = Datum.frame(at=(0 * mm, -_plain(s.thickness) / 2, _plain(s.axis_h)), normal="+y")
         self.rod_bore = Holes(_plain(s.shaft), at=[xyz(x=0 * mm, z=_plain(s.axis_h))]).through(self.block.front)
         half = _plain(s.hole_pitch) / 2
+        # batch 8 (M2): from the base plate's top, where the heads sit (the upright splits that face: a frame on it)
+        self.holes_frame = Datum.frame(at=(0 * mm, 0 * mm, _plain(s.base_t)), normal="+z")
         self.holes = Holes(_maker_holes(s.screw, s.hole_d), at=[xyz(x=-half, y=0 * mm), xyz(x=half, y=0 * mm)]
-                           ).through(self.base_plate.bottom)
+                           ).through(self.holes_frame)
         self.port("base", self.base_plate.bottom, hardware=s)
         self.port("axis", self.axis_frame)
         self.port("screws", self.holes, **_screw_hardware(s.screw))

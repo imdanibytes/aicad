@@ -1,8 +1,10 @@
 """T-slot extrusions, their T-nuts and corner brackets (R1 spec §2): Misumi's sections and masses, the slots a T-nut
 sits in, the tapped ends, a bracketed corner whose screws fit and are reached, M8 in the catalog."""
+import dataclasses
+
 import pytest
 
-from aicad import M5, M8, Assembly, build, deg, evaluate, joint, mm, no_interference, reach, screw_fits
+from aicad import M5, M8, Assembly, N, build, deg, evaluate, joint, mm, no_interference, reach, screw_fits
 from aicad.catalog import clearance_table
 from aicad.kernel.faces import bounds, volume_props
 from aicad.parts import Bracket, Extrusion, PartError, TNut, frame_data as fd
@@ -39,7 +41,7 @@ def test_each_profile_weighs_misumis_mass_per_metre(name):
 def test_a_2040_has_six_slots_and_tapped_ends():
     beam = Extrusion("HFS5-2040", length=200 * mm).record()
     slots = sorted(n for n in beam.ports if n.startswith("slot_"))
-    assert slots == ["slot_-x0", "slot_-x1", "slot_-y0", "slot_x0", "slot_x1", "slot_y0"]
+    assert slots == ["slot_nx0", "slot_nx1", "slot_ny0", "slot_x0", "slot_x1", "slot_y0"]  # batch 8 (M4): was slot_-x0
     assert str(beam.end_a.spec) == "hole.tapped(M5)" and beam.ports["bottom"].hardware is fd.HFS5_2040
 
 
@@ -193,15 +195,49 @@ def test_a_screw_longer_than_the_nut_and_the_slot_under_it_bottoms_out(length):
     whose slot's floor is 0.2mm under it. Its thread now ends at the slot's floor (the nut's height and the slot's
     free depth under it): a longer screw bottoms out, naming the stock length that fits (the leg is 4mm: M5x10)."""
     [c] = build(type("C", (ScrewedCorner,), {"screw_l": length})()).checks
-    assert c.status == "fail" and "bottoms out" in c.message and "M5x10 engages 6.0mm" in c.message, c.message
+    # batch 9 (review of carry-over 14): was "M5x10 engages 6.0mm" in the hint: it counted the 0.2mm of air under the
+    # nut that the passing message leaves out
+    assert c.status == "fail" and "bottoms out" in c.message and "M5x10 engages 5.8mm of its 5.8mm thread, its tip " \
+        "0.2mm past it" in c.message and "6.0mm" not in c.message.split(";")[1], c.message
 
 
 def test_the_stock_screw_into_a_t_nut_engages_the_nut_to_the_slots_floor():
     [c] = build(ScrewedCorner()).checks
-    assert c.status == "pass" and "M5x10 engages 6.0mm in the 6mm tapped hole" in c.message, c.message
+    # batch 8 (carry-over 14): was "engages 6.0mm in the 6mm tapped hole (needs 5mm: exactly that, no margin)": the
+    # 6.0 counted the slot's 0.2mm of air under the 5.8mm nut, and the zero margin was to the floor, not to the 5mm
+    assert c.status == "pass" and "M5x10 engages 5.8mm of its 5.8mm thread, its tip 0.2mm past it in the 6mm tapped " \
+        "hole (needs 5mm; its tip at the hole's floor, no room past it)" in c.message, c.message
+    assert "exactly that" not in c.message, c.message
     nut = TNut("HNTT5-5").record()
     assert nut.thread.depth == pytest.approx(fd.HNTT5_5.height.value + fd.NUT_FREE.value)  # the slot's 6mm
     assert fd.NUT_FREE.source is fd.NUT_TYPICAL and "slot" in TNut.__doc__ and "bottoms out" in TNut.__doc__
+
+
+class ThinNutCorner(ScrewedCorner):
+    """The ScrewedCorner with a T-nut of your own `height` tall (its tapped hole that and the slot's 0.2mm under it),
+    one M5 of `screw_l` into it."""
+
+    height = 4.9
+    screw_l = 9
+
+    def build(self):
+        self.post = Extrusion("HFS5-2020", length=200 * mm)
+        self.beam = Extrusion("HFS5-2020", length=200 * mm).at(10 * mm, 0 * mm, 78 * mm, axis="+x")
+        self.bracket = Bracket("HBLFSN5")
+        joint(self.post.slot_x0, self.bracket.face_b)
+        spec = dataclasses.replace(fd.HNTT5_5, name="MY_THIN", height=self.height * mm)
+        self.nut_a = TNut(spec=spec).at(22 * mm, 0 * mm, 88 * mm, turn=90 * deg)
+
+
+def test_a_nut_whose_thread_is_under_1d_is_said_to_be_short_not_bottomed_out():
+    """Batch 9 (review of carry-over 14): a 4.9mm T-nut of your own for M5 (its hole 5.1mm), an M5x9 through the 4mm
+    leg engages 5.0mm: it fails only on the nut's 4.9mm thread, yet read "deeper than the 5.1mm tapped hole: it
+    bottoms out". It says the thread is under 1·d, and a taller nut; the 5mm one it names passes."""
+    [c] = build(ThinNutCorner()).checks
+    assert c.status == "fail" and "bottoms out" not in c.message, c.message
+    assert "thread is 4.9mm, shorter than the 5mm" in c.message and "a taller nut" in c.message, c.message
+    [c] = build(type("C", (ThinNutCorner,), {"height": 5.0})()).checks
+    assert c.status == "pass", c.message
 
 
 @pytest.mark.parametrize("name, centres", [
@@ -242,3 +278,85 @@ def test_an_extrusion_with_no_length_is_refused_naming_the_field(length):
     [message] = [d.message for d in result.diagnostics if d.level == "error"]
     assert "Extrusion(\"HFS5-2040\", length=" in message and "length= is its cut length" in message \
         and "Extrusion(\"HFS5-2040\", length=400*mm)" in message and "Box" not in message, message
+
+
+# --- batch 8 (M4, carry-over 12): the slots' names, a T-nut of the slot's series --------------------------------------
+
+
+class InnerNut(Assembly):
+    """A T-nut in a 2040's -x slot, by its attribute name."""
+
+    def build(self):
+        self.beam = Extrusion("HFS5-2040", length=200 * mm)
+        self.nut = TNut("HNTT5-5")
+        joint(self.beam.slot_nx0, self.nut.slot)
+
+    def checks(self):
+        yield no_interference(self.beam, self.nut)
+
+
+def test_a_negative_side_slot_is_written_as_an_attribute():
+    """M4: `self.beam.slot_-x0` parsed as `slot_ - x0`: the -x and -y slots are slot_nx0, slot_ny0."""
+    result = build(InnerNut())
+    assert result.ok and all(c.passed for c in result.checks), [c.message for c in result.checks]
+    assert "slot_nx0" in Extrusion.__doc__ and "slot_-x0" not in Extrusion.__doc__
+
+
+class WrongSeries(Assembly):
+    def build(self):
+        self.beam = Extrusion("HFS6-3030", length=200 * mm)
+        self.nut = TNut("HNTT5-5")
+        joint(self.beam.slot_y0, self.nut.slot)
+
+
+def test_a_t_nut_for_another_slot_is_refused_naming_the_ones_that_fit():
+    """Carry-over 12: an HNTT5 (6mm slot) built clean in an HFS6's 8mm slot."""
+    result = build(WrongSeries())
+    assert not result.ok
+    message = result.diagnostics[0].message
+    assert "HNTT5-5" in message and "HFS6-3030" in message and "8mm" in message and "HNTT6-6" in message, message
+    assert 'TNut("HNTT6-5")' in message, message
+
+
+# --- batch 8 (M9): a metal joint's load is not rated as "x0 of its capacity" ------------------------------------------
+
+
+def _loaded(load, shear):
+    class LoadedCorner(Corner):
+        def checks(self):
+            yield screw_fits(M5, 10 * mm, through=self.bracket.holes_a, into=self.nut_a.thread, load=load,
+                             shear=shear)
+
+    return LoadedCorner()
+
+
+@pytest.mark.parametrize("load, shear", [(50000 * N, None), (None, 500 * N), (200 * N, 300 * N)])
+def test_a_metal_joints_load_is_capacity_unknown(load, shear):
+    """M9: a bracket into a T-nut under 50kN passed as "x0 of its capacity" (an M5 8.8's proof load is about 9kN), and
+    a shear printed "infkN": metal on metal, the screw's own strength is not rated: capacity-unknown, no inf."""
+    [c] = build(_loaded(load, shear)).checks
+    assert c.passed and c.warns == "capacity-unknown", (c.warns, c.message)
+    assert "metal on metal" in c.message and "x0 of its capacity" not in c.message, c.message
+    record = " ".join([c.message, *(str(i.value) for i in getattr(c, "inputs", ()) or ())])
+    assert "inf" not in record, record
+
+
+# --- batch 8 (carry-over 11): a T-nut in its slot holds the frame together -------------------------------------------
+
+
+class HeldCorner(Corner):
+    def checks(self):
+        from aicad import Load, Support, holds
+
+        yield holds(self, loads=Load(self.beam.top, (0 * N, 0 * N, -20 * N), kind="short"),
+                    supports=Support(self.post.bottom, "fixed"))
+
+
+def test_a_t_nut_placed_in_its_slot_joins_its_profile():
+    """Carry-over 11: a T-nut placed with .at() was linked to nothing, so holds called the bracketed corner a
+    mechanism ("bracket is free to move along z") with fixes an extrusion cannot take."""
+    [c] = build(HeldCorner()).checks
+    assert "mechanism" not in c.message, c.message
+    assert c.passed and "by a T-nut in its slot (the short loads): capacity unknown (Misumi rates a bracket" in \
+        c.message, c.message
+    assert "press fit or glue" not in c.message, c.message

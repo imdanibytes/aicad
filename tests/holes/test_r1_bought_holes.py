@@ -12,8 +12,8 @@ from aicad.core.graph import ModelError
 from aicad.hole import HoleError
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import volume_props
-from aicad.parts import (BallNut, BearingBlock, Board, EndSupport, FlangeNut, Foot, Nema, PillowBlock, Rail,
-                         ShaftSupport, data, drive_data, screw_data)
+from aicad.parts import (BallNut, BearingBlock, Board, Bracket, EndSupport, FlangeNut, Foot, Nema, PillowBlock, Rail,
+                         ShaftSupport, data, drive_data, frame_data, screw_data)
 from aicad.parts.data import _maker_holes, _plain, _screw_hardware
 
 
@@ -231,16 +231,17 @@ def test_a_recess_with_only_a_diameter_does_not_mention_a_counterbore():
 
 
 @pytest.mark.parametrize("part, holes, screw, words", [
+    # batch 8 (carry-over 1): the fix names screws whose heads are at least 1mm wider than the hole (was "wider than")
     (lambda: EndSupport("BK10"), "holes", M3, "M3's head (5.5mm) passes through end_support.holes, the maker's 6.6mm "
-                                              "hole for M6: use M6, or a screw whose head is wider than 6.6mm (M4 to "
-                                              "M6)"),
+                                              "hole for M6: use M6, or a screw whose head is at least 7.6mm across "
+                                              "(M5 or M6)"),
     (lambda: Nema(23), "screw_holes", M2, "M2's head (3.8mm) passes through nema.screw_holes, the maker's 5mm hole for "
-                                          "M4: use M4, or a screw whose head is wider than 5mm (M3 or M4)"),
-    (lambda: BallNut("SFU2005"), "holes", M3, "the maker's 6.6mm hole for M6: use M6, or a screw whose head is wider "
-                                              "than 6.6mm (M4 to M6)"),
+                                          "M4: use M4, or a screw whose head is at least 6mm across (M4)"),
+    (lambda: BallNut("SFU2005"), "holes", M3, "the maker's 6.6mm hole for M6: use M6, or a screw whose head is at "
+                                              "least 7.6mm across (M5 or M6)"),
     (lambda: Rail("HGR20", 200 * mm), "holes", M3, "M3's head (5.5mm) passes through rail.holes, the maker's 6mm hole "
-                                                   "for M5: use M5, or a screw whose head is wider than 6mm (M4 or "
-                                                   "M5)"),
+                                                   "for M5: use M5, or a screw whose head is at least 7mm across (M4 "
+                                                   "or M5)"),
 ])
 def test_a_screw_whose_head_passes_through_a_stated_hole_is_refused(part, holes, screw, words):
     """Audit I12: a screw thinner than the maker's hole passed whatever its head: an M3 (head 5.5) in a BK10's 6.6 hole
@@ -249,7 +250,23 @@ def test_a_screw_whose_head_passes_through_a_stated_hole_is_refused(part, holes,
     with pytest.raises(ModelError) as exc:
         screw_fits(screw, 30 * mm, through=getattr(part().record(), holes), into=_tapped(screw))
     assert exc.value.code == "bad-check-args" and words in exc.value.message, exc.value.message
-    assert screw_fits(M4, 30 * mm, through=getattr(part().record(), holes), into=_tapped(M4)) is not None
+    made = getattr(part().record(), holes)  # batch 8: the hole's own screw passes (an M4's head no longer bears on 6.6)
+    assert screw_fits(made.spec.item, 30 * mm, through=made, into=_tapped(made.spec.item)) is not None
+
+
+@pytest.mark.parametrize("part, holes, screw, words", [
+    (lambda: EndSupport("BK10"), "holes", M4, "M4's head (7mm) is only 0.4mm wider than end_support.holes, the "
+                                              "maker's 6.6mm hole for M6"),
+    (lambda: Bracket("HBLFSN5"), "holes_a", M3, "M3's head (5.5mm) is only 0.2mm wider than bracket.holes_a"),
+])
+def test_a_head_that_barely_overlaps_the_hole_is_refused(part, holes, screw, words):
+    """Carry-over 1: M4 through a BK10's 6.6 bore bore on 0.2mm a side, M3 through an HBLFSN5's 5.3 on 0.1mm: a head
+    at least 1mm wider than the hole (assumed), else refused naming the screws whose heads are."""
+    with pytest.raises(ModelError) as exc:
+        screw_fits(screw, 30 * mm, through=getattr(part().record(), holes), into=_tapped(screw))
+    message = exc.value.message
+    assert exc.value.code == "bad-check-args" and words in message and "1mm" in message, message
+    assert "M5" in message.split(": use ")[1], message
 
 
 def test_a_bf_units_holes_say_their_place_along_it_is_assumed():
@@ -350,3 +367,150 @@ def test_a_spec_naming_no_screw_draws_bare_holes_at_every_site(part, spec, holes
     assert made.spec is None and made.r > 0, (part, made.spec)
     assert getattr(built, port).hardware is None
     assert "its spec names no screw: give it one" in screw_field_hint(made), (part, screw_field_hint(made))
+
+
+# --- batch 8 (M2): a bought part's holes are drilled from the side its screw heads sit ------------------------------
+
+
+def _tapped_plate(screw, pitch):
+    class TappedPlate(Part):
+        process = "cnc"
+        material = "aluminium_6061"
+
+        def build(self):
+            self.slab = Box(80 * mm, 60 * mm, 10 * mm).at(0 * mm, 0 * mm, -10 * mm)
+            self.taps = Holes(hole.tapped(screw), 10 * mm, at=[xyz(x=-pitch / 2, y=0 * mm), xyz(x=pitch / 2, y=0 * mm)]
+                              ).through(self.slab.top)
+
+    return TappedPlate()
+
+
+@pytest.mark.parametrize("make, pitch, screw, length", [
+    (lambda: PillowBlock("KFL08"), data.KFL08.hole_pitch, M4, 20 * mm),  # 11 of flange, 9 into the plate
+    (lambda: PillowBlock("KP08"), data.KP08.hole_pitch, M4, 35 * mm),  # 29 of block, 6 into the plate
+    (lambda: ShaftSupport("SK8"), data.SK8.hole_pitch, M5, 12 * mm),  # 6 of base, 6 into the plate
+])
+def test_a_housed_bearing_and_a_shaft_support_screw_down_onto_a_tapped_plate(make, pitch, screw, length):
+    """M2: the KFL08, KP08 and SK8 holes were drilled from their mounting face, so screw_fits into a plate's taps said
+    they "face opposite ways" and reach brought the key from under the plate: drilled from the top (the flange's, the
+    foot's, the base plate's), both pass."""
+    class Mounted(Assembly):
+        def build(self):
+            self.plate = _tapped_plate(screw, _plain(pitch))
+            self.block = make()
+
+        def checks(self):
+            yield screw_fits(screw, length, through=self.block.holes, into=self.plate.taps)
+            yield reach(self.block.holes)
+
+    result = build(Mounted())
+    assert result.ok and len(result.checks) == 2 and all(c.passed for c in result.checks), \
+        [(c.passed, c.message) for c in result.checks] + [d.message for d in result.diagnostics]
+
+
+@pytest.mark.parametrize("length", [35, 50])
+def test_a_kp08s_screw_length_is_said_to_run_its_envelope_not_its_foot(length):
+    """Batch 9 (review of M2): a KP08's holes are drilled from the top of its 29mm envelope, its foot not drawn (no
+    source gives its thickness), so screw_fits fits it with M4x35, not the short screw a real one's foot ears take.
+    Its pass and its failure's stock length say the length is the envelope's; a KFL08 (its flange drawn) says not."""
+    class Mounted(Assembly):
+        def build(self):
+            self.plate = _tapped_plate(M4, _plain(data.KP08.hole_pitch))
+            self.block = PillowBlock("KP08")
+
+        def checks(self):
+            yield screw_fits(M4, length * mm, through=self.block.holes, into=self.plate.taps)
+
+    [c] = build(Mounted()).checks
+    assert "its foot not drawn: the screw runs the block's 29mm height" in c.message, c.message
+    assert "M4x35" in c.message and c.passed == (length == 35), c.message
+
+    class Flanged(Mounted):
+        def build(self):
+            self.plate = _tapped_plate(M4, _plain(data.KFL08.hole_pitch))
+            self.block = PillowBlock("KFL08")
+
+    [c] = build(Flanged()).checks
+    assert "foot not drawn" not in c.message, c.message
+
+
+# --- batch 8 (carry-over 21): every new bought part's holes, screwed down and reached ---------------------------------
+
+
+PLATE_T = 25  # mm: deep enough for an M6's 3·d of thread
+
+
+def _plate_for(points, axis: str, screw):
+    """A steel plate tapped for `screw` under each hole `point` (the hole's mouth, the part's own axes), its face on
+    the part's mounting plane (z = 0, or x = 0 for a bracket's leg b), drilled along `axis` as the part's holes are."""
+    t, d = PLATE_T * mm, 3 * screw.d.value * mm
+    us = [p[1 if axis == "-x" else 0] for p in points]
+    vs = [p[2 if axis == "-x" else 1] for p in points]
+    cu, cv = (min(us) + max(us)) / 2 * mm, (min(vs) + max(vs)) / 2 * mm
+    span = (max(max(us) - min(us), max(vs) - min(vs)) + 60) * mm
+
+    class TappedPlate(Part):
+        process = "cnc"
+        material = "steel"
+
+        def build(self):
+            if axis == "-z":
+                self.slab = Box(span, span, t).at(cu, cv, -t)
+                at = [xyz(x=p[0] * mm, y=p[1] * mm) for p in points]
+                self.face = Datum.frame(normal="+z")
+            elif axis == "+z":
+                self.slab = Box(span, span, t).at(cu, cv, 0 * mm)
+                at = [xyz(x=p[0] * mm, y=p[1] * mm) for p in points]
+                self.face = Datum.frame(normal="-z")
+            else:
+                self.slab = Box(t, span, span).at(-t / 2, cu, cv - span / 2)
+                at = [xyz(y=p[1] * mm, z=p[2] * mm) for p in points]
+                self.face = Datum.frame(normal="+x")
+            self.taps = Holes(hole.tapped(screw), d, at=at).through(self.face)
+
+    return TappedPlate()
+
+
+def _mounted(make, holes_name: str, axis: str):
+    """`make()`'s `holes_name` screwed into a tapped plate on its mounting plane with the shortest stock screw that
+    engages 1·d to 3·d (`fitting_length`, its grip from the hole's mouth less its counterbore to the plane), and
+    reached."""
+    from aicad.hole.checks import bearing_depth, fitting_length
+    from aicad.kernel.hole_checks import hole_axes
+
+    built = evaluate(make())
+    holes = getattr(built.part, holes_name)
+    screw, points = holes.spec.item, [a.point for a in hole_axes(built, holes)]
+    k = {"-z": 2, "+z": 2, "-x": 0}[axis]
+    grip = max(abs(p[k]) for p in points) - bearing_depth(holes.spec)
+    length = fitting_length(screw, grip, screw.d.value, 3 * screw.d.value)
+    assert length is not None, (holes.path, grip)
+
+    class Mount(Assembly):
+        def build(self):
+            self.plate = _plate_for(points, axis, screw)
+            self.part = make()
+
+        def checks(self):
+            yield screw_fits(screw, length * mm, through=getattr(self.part, holes_name), into=self.plate.taps)
+            yield reach(getattr(self.part, holes_name))
+
+    return Mount()
+
+
+NEW_HOLES = ([(f"EndSupport {n}", (lambda n=n: EndSupport(n)), "holes", "-z") for n in screw_data.END_SUPPORTS]
+             + [(f"BallNut {n}", (lambda n=n: BallNut(n)), "holes", "+z") for n in screw_data.BALL_NUTS]
+             + [(f"Rail {n}", (lambda n=n: Rail(n, 200 * mm)), "holes", "-z") for n in data.RAILS]
+             + [(f"Bracket {n} {h}", (lambda n=n: Bracket(n)), h, axis) for n in frame_data.BRACKETS
+                for h, axis in (("holes_a", "-z"), ("holes_b", "-x"))])
+
+
+@pytest.mark.parametrize("what, make, holes_name, axis", NEW_HOLES, ids=[w for w, *_ in NEW_HOLES])
+def test_every_new_bought_parts_holes_screw_down_and_are_reached(what, make, holes_name, axis):
+    """Carry-over 21 (spec §7.1): every END_SUPPORTS, BALL_NUTS, RAILS and BRACKETS entry's holes pass screw_fits with
+    their named screw into a plate tapped under them, and reach reads them (the R1 test only built the check objects
+    of the older parts)."""
+    result = build(_mounted(make, holes_name, axis))
+    ours = [c for c in result.checks if c.name.startswith(("screw_fits", "reach"))]
+    assert result.ok and len(ours) == 2 and all(c.passed for c in result.checks), \
+        [(c.name, c.passed, c.message) for c in result.checks] + [d.message for d in result.diagnostics]

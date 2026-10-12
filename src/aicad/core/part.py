@@ -2076,6 +2076,14 @@ def _joint(anchor: object, moving: object, offset, turn, flip, how: str, source:
             code="port-mismatch",
             source=source,
         )
+    if isinstance(anchor, Port):
+        # R1 batch 8 (M1): a part may refuse what joins one of its ports (a spindle's nut takes only a cutter in a
+        # collet its nut holds): `_joint_rule(port name, other port, source)` on the declaring part's class.
+        ends = (port_origin(anchor), port_origin(moving))
+        for mine, other in (ends, ends[::-1]):
+            rule = getattr(type(mine.owner), "_joint_rule", None)
+            if rule is not None:
+                rule(mine.owner, mine.name, other, source)
     if not isinstance(offset, (tuple, list)) or len(offset) != 3:
         raise ModelError(
             f"{how} offset must be (u, v, n), three lengths like (0*mm, 0*mm, 2*mm), got {value_text(offset)}",

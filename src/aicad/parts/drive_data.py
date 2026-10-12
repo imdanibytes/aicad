@@ -655,6 +655,14 @@ class FootSpec(_BoughtIn):
     def part(self) -> str:
         return f'Foot("{self.name}")'
 
+    @property
+    def words(self) -> tuple[str, ...]:
+        """Batch 8 (carry-over 20): the catalog's own words for a rated foot, as the spec and an agent name it (a
+        Sorbothane hemisphere an isolator; a stud mount a rubber, vibration or levelling mount); none for a bumper."""
+        return {"hemisphere": ("vibration", "isolator", "isolation", "damper", "anti-vibration"),
+                "stud": ("mount", "vibration", "isolator", "isolation", "anti-vibration", "leveling", "levelling")
+                }.get(self.family, ())
+
     def span(self) -> str:
         """`"6.35kg to 13.6kg"` or `"up to 54.6kg"`: its load window per foot, without its source (`feet_ok`'s
         refusals name it so); "" when it has none."""

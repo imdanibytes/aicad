@@ -30,7 +30,8 @@ def feet_ok(machine, *, name: str | None = None) -> FeetOk:
     shared by each foot's lever), within its load window. Over the window fails (a larger foot, or more); under it
     warns `foot-load` (it isolates poorly: Sorbothane's 20 to 30% deflection); a foot with no rating (a 3M Bumpon)
     is refused, naming rated feet; a share below zero fails: the machine tips (its centre of mass outside the feet)
-    or rocks on the others (inside them). Yield it in the machine's own checks(): `yield feet_ok(self)`."""
+    or rocks on the others (inside them); a part reaching below the feet's plane fails: the machine stands on it.
+    Yield it in the machine's own checks(): `yield feet_ok(self)`."""
     source = caller_source()
     if not isinstance(machine, Assembly):
         raise ModelError(f"feet_ok takes the machine standing on its feet, feet_ok(self) in its checks(), got "

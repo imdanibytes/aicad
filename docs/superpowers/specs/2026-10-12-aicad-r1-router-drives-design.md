@@ -158,7 +158,7 @@ Each part comes with sourced data and the research's defaults; each table below 
    - **Data:** each new spec's values match the research's tables, pinned.
    - **Holes:** every bought part's mounting holes pass `screw_fits` with their named screw and are read by `reach`. The flange nut's holes follow its data.
    - **The ball-screw drive** reproduces the research's worked numbers:
-     - critical speed 7,302rpm for a 12mm screw at 450mm, fixed and supported;
+     - critical speed 7,302rpm for a 12mm screw at 450mm, fixed and supported (Batch 7, audit m2: the 7,302rpm is on Hiwin's 9.792 root; R1 uses the research defaults table's 9.7 typical root for the clone, which gives 7,233rpm and 4.37kN over 450mm.);
      - a DN ceiling of about 4,082rpm for a rolled 1204;
      - buckling of about 4.5kN;
      - back-drive torque of about 20mN·m for a 3.5kg Z on a 1204;

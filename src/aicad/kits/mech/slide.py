@@ -191,6 +191,68 @@ def _ends(supports, coupler, source) -> tuple:
     return items, coupler
 
 
+def _an(name: str) -> str:
+    """`name` with its article: "an SFU1605", "a BK12", "an 8mm"."""
+    return f"{'an' if name[:1] in 'AEFHILMNORSX8' else 'a'} {name}"
+
+
+def _units(style: str, bore: float) -> str:
+    """The catalogue's support units of `style` for a journal of `bore` (mm), as calls."""
+    from aicad.parts.screw_data import END_SUPPORTS
+
+    return " or ".join(f'EndSupport("{k}")' for k, u in END_SUPPORTS.items()
+                       if u.style == style and abs(u.bore.value - bore) < 1e-9)
+
+
+def _journals(spec, supports, source) -> None:
+    """Batch 7 (audit I3, I4): a catalogue-machined ball screw's units fit its journals: one fixed unit (BK, FK) on
+    its fixed end's bearing journal, one floating unit (BF, FF, a pillow block) on its floating journal, each by its
+    bore; two floating units hold nothing along it, and it has one fixed end. A screw whose ends aicad does not know
+    (a spec of your own naming none) is not read here (`drives` refuses two floating units on it)."""
+    from aicad.parts.screw_data import BALL_SCREWS, FIXED_ENDS, FLOATING_ENDS
+
+    if spec.fixed not in FIXED_ENDS or not supports:
+        return
+    name = spec.name
+    fixed = [p for p in supports if support_kind(p) == "fixed"]
+    floating = [p for p in supports if support_kind(p) != "fixed"]
+    journal = FIXED_ENDS[spec.fixed].bearing.value
+    ends = FLOATING_ENDS.get(spec.floating) if spec.floating else None
+    if len(fixed) == 2:
+        far = (f"give its floating end a floating unit: self.bf = EndSupport(\"{spec.floating}\"), supports="
+               f"(self.{short_name(fixed[0])}, self.bf)" if ends is not None else
+               f"its far end is a plain thread (floating=None): the fixed unit alone, supports=self."
+               f"{short_name(fixed[0])}")
+        raise GearError(f"BallScrewPair: {short_name(fixed[0])} and {short_name(fixed[1])} are both fixed units, and "
+                        f"the {name} has one fixed end (for {_an(spec.fixed)}) and one floating end "
+                        f"({'for ' + _an(spec.floating) if ends is not None else 'none'}): {far}", source=source)
+    if len(floating) == 2:
+        raise GearError(f"BallScrewPair: {short_name(floating[0])} and {short_name(floating[1])} are both floating "
+                        f"units, which hold nothing along the screw (a BF or FF floats along its axis), and the "
+                        f"{name}'s fixed end takes a fixed unit: self.bk = EndSupport(\"{spec.fixed}\"), supports="
+                        f"(self.bk, self.{short_name(floating[1])})", source=source)
+    for p in fixed:
+        bore = p.spec.bore.value
+        if abs(bore - journal) > 1e-9:
+            fits = [k for k, sc in BALL_SCREWS.items() if abs(FIXED_ENDS[sc.fixed].bearing.value - bore) < 1e-9]
+            takes = f" ({_an(p.spec.name)} takes {' or '.join(_an(k) for k in fits)})" if fits else ""
+            raise GearError(f"BallScrewPair: {short_name(p)} is {_an(p.spec.name)} (a {bore:g}mm journal), and the "
+                            f"{name}'s fixed end is machined for a {journal:g}mm journal: "
+                            f"{_units('fixed', journal)}{takes}", source=source)
+    for p in floating:
+        bore = getattr(p.spec, "bore", None)
+        if ends is None:
+            unit = getattr(BALL_SCREWS.get(name), "floating", None) or "BF10"
+            raise GearError(f"BallScrewPair: {short_name(p)} is a floating unit, and the {name}'s far end is a plain "
+                            f"thread (floating=None), which no floating unit fits: the fixed unit alone (fixed-free), "
+                            f"or a screw machined for one, BallScrew(\"{name}\", ..., floating=\"{unit}\")",
+                            source=source)
+        if bore is not None and abs(bore.value - ends.d.value) > 1e-9:
+            raise GearError(f"BallScrewPair: {short_name(p)} is {_an(p.spec.name)} (a {bore.value:g}mm journal), and "
+                            f"the {name}'s floating end is machined for {_an(f'{ends.d.value:g}mm')} journal: "
+                            f"{_units('supported', ends.d.value)}", source=source)
+
+
 def support_kind(part) -> str:
     """"fixed" (a BK or FK unit) or "supported" (a BF or FF unit, a pillow block)."""
     spec = getattr(part, "spec", None)
@@ -228,6 +290,7 @@ class LeadScrewPair:
                                 f"screw, the screw is {spec.name}: a nut for its diameter", source=source)
         self.screw, self.nut, self.hand = spec, nut_spec, spec.thread.hand
         self._screw_part = screw if isinstance(screw, Part) else None
+        self._nut_part = nut if isinstance(nut, Part) else None
 
     def __repr__(self) -> str:
         return f"LeadScrewPair({self.screw.name})"
@@ -242,10 +305,15 @@ class LeadScrewPair:
         return getattr(self, "_screw_part", None)
 
     @property
+    def nut_part(self):
+        """The nut's part, when one was given (batch 7, audit m13: named, as the screw's is)."""
+        return getattr(self, "_nut_part", None)
+
+    @property
     def parts(self) -> tuple:
         """The parts it names (batch 4: `drives` resolves each as a check's named part, A1): its screw's part, its
-        supports and its coupler, those given."""
-        return tuple(p for p in (self.screw_part, *self.supports, self.coupler) if p is not None)
+        nut's (batch 7), its supports and its coupler, those given."""
+        return tuple(p for p in (self.screw_part, self.nut_part, *self.supports, self.coupler) if p is not None)
 
     def travel(self, angle) -> Quantity:
         """How far the nut moves (along the screw's +z) as the screw turns `angle`."""
@@ -282,8 +350,14 @@ class BallScrewPair(LeadScrewPair):
             if abs(nut_spec.screw_d.value - spec.d.value) > 1e-9:
                 raise GearError(f"BallScrewPair: the {nut_spec.name} nut is for a {nut_spec.screw_d.value:g}mm "
                                 f"screw, the screw is {spec.name}: BallNut(\"{spec.nut}\")", source=source)
+            if spec.nut and nut_spec.name != spec.nut:  # batch 7 (audit I8): a 1605's nut is 16mm, as a 1610's
+                raise GearError(f"BallScrewPair: the {nut_spec.name} nut is for an {nut_spec.name} screw, the screw "
+                                f"is {spec.name} (its lead {spec.lead}): its own nut, BallNut(\"{spec.nut}\")",
+                                source=source)
+        _journals(spec, self.supports, source)
         self.screw, self.nut, self.hand = spec, nut_spec, "right"
         self._screw_part = screw if isinstance(screw, Part) else None
+        self._nut_part = nut if isinstance(nut, Part) else None
 
     def __repr__(self) -> str:
         return f"BallScrewPair({self.screw.name})"

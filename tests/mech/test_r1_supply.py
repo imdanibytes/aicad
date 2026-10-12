@@ -39,7 +39,7 @@ def test_a_nema_23_needs_its_supply():
 
 
 @pytest.mark.parametrize("supply, fraction, words", [
-    (24, 68 / 102, "M-2222-3.0's curve, its closest twin at 24V (for a 24V supply)"),
+    (24, 62 / 102, "M-2222-3.0's curve, its closest twin at 24V (for a 24V supply)"),
     (48, 76 / 102, "M-2222-3.0's curve, its closest twin at 45V (for a 48V supply)"),
 ])
 def test_the_curve_at_or_under_the_supply(supply, fraction, words):
@@ -120,10 +120,26 @@ def test_the_roll_off_speeds_in_the_messages_come_from_the_curve():
     assert f"read to {last:g}rpm, carried as 1/speed to {dd.ROLL_OFF.value * last:g}rpm" in c.message, c.message
 
 
-def test_a_higher_supply_past_the_motors_useful_voltage_says_so():
-    """Gecko's 32·√L: the 23HS22's 2.5mH winding gains little past about 51V, so at 48V its 75V curve is not offered
-    as the fix without saying so."""
+def test_a_higher_supply_past_the_motors_useful_voltage_is_not_offered():
+    """Gecko's 32·√L: the 23HS22's 2.5mH winding gains little past about 51V. Batch 7 (audit I6): "a higher supply up
+    to about 51V" was offered at 48V, and 51V read the same 45V curve (no curve lies between): no supply is offered,
+    the reason is said, and a curve past the rule is credited as measured, said so where it is read."""
     c = _drives(supply=48, speed=1300 * mm / s, accel=6000 * mm / s ** 2)
     assert c.status == "fail", c.message
-    assert "up to about 51V (Gecko's 32·√L for its 2.5mH winding; its 75V curve is past that)" in c.message, \
-        c.message
+    assert "up to about 51V" not in c.message and "a higher supply (" not in c.message, c.message
+    assert "not a higher supply: its next curve is 75V, past the about 51V its 2.5mH winding makes use of (Gecko's " \
+           "32·√L)" in c.message, c.message
+    assert _drives(supply=51, speed=1300 * mm / s, accel=6000 * mm / s ** 2).message == c.message.replace(
+        "for a 48V supply", "for a 51V supply")
+    at75 = _drives(supply=75, speed=1300 * mm / s, accel=6000 * mm / s ** 2)
+    assert "its 75V curve credited as measured, past the about 51V Gecko's 32·√L gives its 2.5mH winding" in \
+        at75.message, at75.message
+
+
+def test_a_named_supply_changes_the_result():
+    """Audit I6: the supply a short torque names is one with a curve within the winding's rule, and giving it reads
+    that curve."""
+    c = _drives(supply=24, speed=1000 * mm / s, accel=3000 * mm / s ** 2)
+    assert "or a higher supply (45V: its pull-out holds to higher speeds)" in c.message, c.message
+    named = _drives(supply=45, speed=1000 * mm / s, accel=3000 * mm / s ** 2)
+    assert named.expected.value > c.expected.value and "at 45V (for a 45V supply)" in named.message, named.message

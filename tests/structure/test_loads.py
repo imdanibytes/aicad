@@ -293,3 +293,53 @@ def test_a_belts_tension_refusal_names_its_own_width():
         mech.Belt([(a.pulley, "ccw"), (a.idler, "ccw")], ends=(a.carriage.clamp_a, a.carriage.clamp_b), width=9 * mm,
                   tension=0 * N)
     assert "a 9mm GT2" in err.value.message and "6mm" not in err.value.message
+
+
+# --- batch 7 (audit I1, I2): a counterbalance relieves the screw, not the frame; a Load's (x, y, z) in its axes ------
+
+
+def _up_peak(counter):
+    from aicad.kernel.loads import drive_forces
+    from tests.mech.test_r1_drives import Up
+
+    result = build(type("U", (Up,), {"counter": counter})())
+    node = result.built.children["axis"]
+    decl = next(x for x in node.part.checks() if type(x).__name__ == "Drives")
+    [f] = drive_forces(node, decl, MassReader(node, Profile()), "drive")
+    return float(np.linalg.norm(f.force)), f.what
+
+
+def test_a_counterbalance_leaves_the_frames_drive_peak_whole():
+    """Audit I1: the stood-up axis' peak is m·a + friction + its 10.1N weight, 13.5N, whatever counter= is: the
+    counterbalance reacts on the frame through its own anchor (it moved 13.5N to 3.51N with counter=10N)."""
+    plain, _ = _up_peak(None)
+    for counter in (10.1 * N, 10 * N, 50 * N):
+        peak, what = _up_peak(counter)
+        assert peak == pytest.approx(plain) and peak == pytest.approx(13.5, abs=0.05), (peak, plain)
+        assert "its counter= relieves the screw, not the frame" in what, what
+
+
+class Sideways(Stack):
+    """The plate on its feet, its top pushed along the assembly's +x and down, and turned about its y, as (x, y, z)."""
+
+    def checks(self):
+        yield holds(self.plate, loads=[Load(self.plate.top, (20 * N, 0 * N, -5 * N),
+                                            moment=(0 * N * mm, 1000 * N * mm, 0 * N * mm), kind="short")])
+
+
+class TurnedSideways(Assembly):
+    def build(self):
+        self.side = Sideways().at(0 * mm, 0 * mm, 0 * mm, 90 * deg)
+
+
+def test_a_holds_load_as_x_y_z_is_in_its_declaring_assemblys_axes():
+    """Batch 7 (audit I2, the review): holds' own (x, y, z) Load and moment are in the axes of the assembly declaring
+    it, placed with it: turned 90° about z, the same check reads the same (they were read in the world's: 0mm)."""
+    def read(part):
+        [c] = [c for c in build(part, PETG).checks if c.name.startswith("holds")]
+        return c
+
+    flat, turned = read(Sideways()), read(TurnedSideways())
+    assert flat.status == turned.status == "pass", (flat.message, turned.message)
+    assert flat.measured.value > 0.01 and turned.measured.value == pytest.approx(flat.measured.value, rel=1e-6)
+    assert flat.message == turned.message, (flat.message, turned.message)

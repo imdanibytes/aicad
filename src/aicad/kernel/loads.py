@@ -10,7 +10,7 @@ import numpy as np
 from aicad.core.part import port_origin
 from aicad.core.units import Quantity, record_text
 from aicad.kernel.evaluate import Built, placed_direction, port_frame
-from aicad.kernel.units import frame_of, unit_of
+from aicad.kernel.units import unit_of
 
 G_MM = 9806.65  # mm/s², standard gravity (G2b's `drive_data.G`)
 
@@ -142,42 +142,40 @@ def weight_forces(node: Built, reader, names, case: str = "weight") -> list[Forc
 def drive_forces(node: Built, decl, reader, case: str) -> list[Force]:
     """A `drives` check's peak force, m·a plus its slide's friction (the check's own figures: m its moved mass and,
     driven by its belt, the band's, all of which moves at its speed), at the moved parts' centre along the slide:
-    short. R1 batch 4: the thrust rule's peak, so also the weight along a slide off level (less its counterbalance,
-    either way) and its `force=` along the slide: what the drive pushes through its screw or belt into the frame."""
+    short. R1 batch 4: also the weight along a slide off level and its `force=` along the slide: what the drive
+    pushes through its screw or belt into the frame. Batch 7 (audit I1): a counterbalance (`counter=`) is not taken
+    off: it reacts on the frame through its own anchor, relieving the screw, not the frame, so the frame carries
+    m·(g + a) + friction + the force whatever it is (drives' thrust, torque and holding rules count it)."""
     from aicad.kernel.mass import mass_and_centre
-    from aicad.kernel.sizing import G_MM, _external, _friction
-    from aicad.kits.mech.belt import Belt
+    from aicad.kernel.sizing import _axis
 
-    slide = decl.slide
-    parts = list(slide.moving)
-    _, centre = mass_and_centre([n for p in parts for n in reader.nodes(p)], reader.profile)
-    if isinstance(decl.link, Belt):
-        parts.append(decl.link)  # as measure_drives counts it
-    parts += list(getattr(slide, "chains", ()))  # R1 batch 6: its drag chains whole, as measure_drives counts them
-    grams, _ = mass_and_centre([n for p in parts for n in reader.nodes(p)], reader.profile)
-    m_kg = grams / 1000
-    v = np.asarray(placed_direction(frame_of(node, slide), slide.vector), float)
-    up = float(v[2])
-    fric = _friction(decl, m_kg, parts, max(0.0, 1 - up * up) ** 0.5)[0]
-    rise = (0.0 if abs(up) < 1e-9 else abs(up)) * m_kg * G_MM / 1000  # as drives reads it (`kernel.sizing._axis`)
-    # batch 5 (B4 re-review minor 1): a counterbalance offsets only the weight along the slide; on a level one drives
-    # refuses counter=, and its peak here counts none
-    counter = decl.counter.value if decl.counter is not None and rise else 0.0
-    external = _external(node, decl, tuple(v))[0]
-    peak = m_kg * decl.accel.value / 1000 + fric + abs(rise - counter) + external
+    axis = _axis(node, decl, reader)  # drives' own figures: the moved mass, friction, weight and force along it
+    _, centre = mass_and_centre([n for p in decl.slide.moving for n in reader.nodes(p)], reader.profile)
+    v = np.asarray(axis.v, float)
+    peak = axis.grams / 1000 * decl.accel.value / 1000 + axis.fric + axis.rise + axis.external
     words = "m·a + friction"
-    if rise:
-        words += " + the weight along it" + (" less its counterbalance, either way" if counter else "")
-    if external:
+    if axis.rise:
+        words += " + the weight along it"
+    if axis.external:
         words += " + its force= along the slide"
-    if decl.counter is not None and decl.counter.value > 0 and not rise:
-        words += "; its counter= not counted: the slide is level, with no weight along it to offset"
-    return [Force(child_of(node, slide.part), np.asarray(centre, float), peak * v, np.zeros(3), "short", case,
+    if decl.counter is not None and decl.counter.value > 0:
+        words += ("; its counter= relieves the screw, not the frame" if axis.rise else
+                  "; its counter= not counted: the slide is level, with no weight along it to offset")
+    return [Force(child_of(node, decl.slide.part), np.asarray(centre, float), peak * v, np.zeros(3), "short", case,
                   f"{decl.label}'s peak {_n(peak)} ({words})")]
 
 
-def user_force(node: Built, load, case: str) -> Force:
-    """A `Load` as a `Force`: along its port's `load=` direction (else into its face, -n) or as given (x, y, z)."""
+def _placed(node: Built, vector) -> np.ndarray:
+    """A vector in `node`'s own axes in world axes (`placed_direction`, its size kept)."""
+    v = np.asarray(vector, float)
+    size = float(np.linalg.norm(v))
+    return np.zeros(3) if size < 1e-12 else np.asarray(placed_direction(node, tuple(v / size)), float) * size
+
+
+def user_force(node: Built, load, case: str, axes: Built | None = None) -> Force:
+    """A `Load` as a `Force`: along its port's `load=` direction (else into its face, -n) or as given (x, y, z), and
+    its moment, in the axes of the assembly that declared it (batch 7, audit I2: `axes`, default `node`), placed into
+    the world's as every port and the gravity are."""
     from aicad.structure.holds import LoadError
 
     frame = port_frame(node.whole or node, load.port)  # A1: the tree as evaluated (a sub-assembly's own port)
@@ -185,8 +183,9 @@ def user_force(node: Built, load, case: str) -> Force:
     if holder is None:
         raise LoadError(f"Load({load.port}): its part is not in this assembly: a load on no port; load a port of a "
                         f"part this assembly holds", source=load.source)
+    axes = node if axes is None else axes
     if isinstance(load.force, tuple):
-        f = np.array([q.value for q in load.force], float)
+        f = _placed(axes, [q.value for q in load.force])
     else:
         if load.port.load is not None:  # in its own part's axes: every placement above it applied
             owner = _node_of(node.whole or node, load.port.owner) or node.children[holder]
@@ -194,7 +193,7 @@ def user_force(node: Built, load, case: str) -> Force:
         else:
             d = -np.asarray(frame.n, float)
         f = load.force.value * d / np.linalg.norm(d)
-    moment = np.zeros(3) if load.moment is None else np.array([t.value * 1000 for t in load.moment])  # N·m -> N·mm
+    moment = np.zeros(3) if load.moment is None else _placed(axes, [t.value * 1000 for t in load.moment])  # N·mm
     return Force(holder, np.asarray(frame.origin, float), f, moment, load.kind, case, f"the Load on {load.port}")
 
 

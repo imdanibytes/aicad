@@ -50,7 +50,10 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              # decides it), a member outside the beam model, a printed part near its HDT
              "fixity-decides", "needs-fea", "printed-near-heat",
              # E1 Fix C1: a passing screw_fits into a through nut trap whose screw's tip stands out of the far face
-             "screw-protrudes")
+             "screw-protrudes",
+             # R1: a screw drive's axis that falls when unpowered; a stalled motor's thrust past its support's or
+             # coupler's rating
+             "backdrives", "stall-thrust")
 # The allowable codes whose diagnostics carry `flags` (what they flagged), so `allow(code, on=x)` can narrow
 # them to one feature, instance, face or port (M2d Task 3). The rest flag nothing narrower than their part
 # (`exceeds-build-volume` measures the whole body): `on=` is refused for them, and they are allowed whole.

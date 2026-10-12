@@ -57,11 +57,20 @@ def _friction(decl, m_kg: float, moving, normal: float) -> tuple[float, list, st
     weight = m_kg * G_MM / 1000 * normal
     if balls or rails:
         mu = dd.MU_BALL_BUSHING if balls else dd.MU_RAIL
-        seals = len(balls) * dd.SEAL_DRAG.value
-        inputs = [Input("μ", mu.value, "datasheet", str(mu.source))]
         if balls:
-            inputs.append(Input("seal drag", f"{len(balls)} x {dd.SEAL_DRAG}", "typical", str(dd.SEAL_DRAG.source)))
-        caveat = "; seal drag extrapolated from THK LMF13's 0.294N" if balls else ""
+            seals = len(balls) * dd.SEAL_DRAG.value
+            inputs = [Input("μ", mu.value, "datasheet", str(mu.source)),
+                      Input("seal drag", f"{len(balls)} x {dd.SEAL_DRAG}", "typical", str(dd.SEAL_DRAG.source))]
+            return mu.value * weight + seals, inputs, "; seal drag extrapolated from THK LMF13's 0.294N"
+        # R1: HIWIN's μ and each block's seal drag (typical, by its rail's size)
+        drags = [dd.RAIL_SEAL.get(c.spec.rail, dd.RAIL_SEAL["MGN12"]) for c in rails]
+        seals = sum(d.value for d in drags)
+        unknown = sorted({c.spec.rail for c in rails if c.spec.rail not in dd.RAIL_SEAL})
+        inputs = [Input("μ", mu.value, "datasheet", str(mu.source)),
+                  Input("seal drag", f"{len(rails)} blocks, {_n(seals)}", "typical", str(dd.RAIL_SEAL_SOURCE))]
+        caveat = "; the blocks' seal drag typical (a generic miniature guide's" + (
+            f"; an MGN12's {dd.RAIL_SEAL['MGN12']} each for {', '.join(unknown)}, which aicad has no figure for)"
+            if unknown else ")")
         return mu.value * weight + seals, inputs, caveat
     return dd.MU_PRINTED.value * weight, [Input("μ", dd.MU_PRINTED.value, "typical", str(dd.MU_PRINTED.source))], \
         "; no bearing among its parts: a printed bushing's μ 0.25 (a placeholder)"
@@ -94,7 +103,19 @@ def _drive(decl) -> _Drive:
         return _Drive(r, f"{decl.pulley.spec.teeth}T pulley", inputs, dd.ETA.value,
                       "a smaller pulley (then check its teeth in mesh)", "a larger pulley",
                       "a longer motor, a smaller pulley or less acceleration")
+    from aicad.kits.mech.slide import BallScrewPair
+    from aicad.parts import screw_data as sd
+
     screw = decl.link.screw
+    if isinstance(decl.link, BallScrewPair):  # R1: Hiwin's efficiency at the balls' circle, TBI's rolled μ
+        eta, _, theta = sd.efficiencies(screw.lead.value, screw.pitch_d.value)
+        inputs = (Input("lead", screw.lead, "datasheet", screw.name),
+                  Input("η", eta, "derived", f"η1 = tanθ/tan(θ+β): θ {theta:.3g}deg at Dm {screw.pitch_d} "
+                                             f"({sd.HIWIN_EFF})"),
+                  Input("μ balls", sd.MU_ROLLED.value, "datasheet", str(sd.MU_ROLLED.source)))
+        return _Drive(screw.lead.value / (2 * math.pi), f"{screw.name} ball screw", inputs, eta,
+                      "a finer lead (more torque, less speed)", "a coarser lead (an SFU1610)",
+                      "a longer motor, a finer lead or less acceleration")
     thread = screw.thread
     d2 = thread.pitch_d.value
     eta, lam = dd.screw_efficiency(decl.link.lead.value, d2, thread.flank_angle.value, dd.MU_NUT.value)
@@ -254,69 +275,145 @@ def _supply_fix(torque, decl) -> str:
     return f", or a higher supply ({higher[0]:g}V: its pull-out holds to higher speeds)"
 
 
-def measure_drives(node: Built, decl, reader):
-    from aicad.kernel.measure import _result
+@dataclass
+class _Axis:
+    """What every drives rule reads of the axis (R1): the moved mass and its centre, the slide's world direction
+    `v` and its rise `up`, its slope in words, the friction, the weight along it, the external force along it, the
+    drive."""
+
+    parts: list
+    grams: float
+    centre: tuple | None
+    v: tuple
+    up: float
+    slope: str
+    fric: float
+    f_inputs: list
+    caveat: str
+    rise: float
+    external: float
+    x_inputs: list
+    drive: _Drive
+
+
+def _axis(node: Built, decl, reader) -> _Axis:
     from aicad.kits.mech.belt import Belt
 
-    torque = decl.motor.spec.torque
-    if torque is None:
-        return _result(node, decl, FAIL, f"{decl.motor.path} ({decl.motor.spec.name} {decl.motor.spec.length}) has no "
-                       f"torque data in aicad.parts (NEMA 17 at 34, 40 and 48mm; NEMA 23 by model, "
-                       f"Nema(23, model=\"23HS22-2804S\")): give its datasheet's, "
-                       f"Nema(..., torque=0.45*N*m, inertia=57*g*cm**2)")
     slide = decl.slide
     parts = list(slide.moving)
     if isinstance(decl.link, Belt):
         parts.append(decl.link)  # the band, counted whole: clamped to the carriage, all of it moves at its speed
     grams, centre = _moving_mass(reader, parts)
     m_kg = grams / 1000
-    drive = _drive(decl)
+    # gravity is the built root's -z: the axis' placement applied (A1: in the frame of the assembly holding the slide)
+    v = placed_direction(frame_of(node, slide), slide.vector)
+    up = v[2]
+    up = 0.0 if abs(up) < 1e-9 else up  # level within rounding: no weight along it
+    fric, f_inputs, caveat = _friction(decl, m_kg, parts, math.sqrt(max(1 - up * up, 0.0)))
+    rise = abs(up) * m_kg * G_MM / 1000  # N: a slide that lifts carries its weight
+    tilt = math.degrees(math.asin(min(abs(up), 1.0)))
+    slope = "vertical" if tilt > 90 - 1e-6 else f"{tilt:.3g}deg from level"
+    external, x_inputs = _external(node, decl, v)
+    return _Axis(parts, grams, centre, v, up, slope, fric, f_inputs, caveat, rise, external, x_inputs, _drive(decl))
+
+
+def _external(node: Built, decl, v) -> tuple[float, list]:
+    """R1: the external force's component along the slide (N, its size: it may oppose either way) and its input; a
+    plain force counts whole (the conservative reading)."""
+    if decl.force is None:
+        return 0.0, []
+    if isinstance(decl.force, Quantity):
+        return abs(decl.force.value), [Input("force", decl.force, "declared", "drives(..., force=): all of it along "
+                                                                             "the slide")]
+    from aicad.kernel.loads import user_force
+
+    f = user_force(node, decl.force, "drives").force
+    along = abs(sum(float(a) * b for a, b in zip(f, v)))
+    return along, [Input("force", Quantity(along, "force"), "declared",
+                         f"drives(..., force=Load({decl.force.port})): its component along the slide")]
+
+
+def measure_drives(node: Built, decl, reader):
+    """`drives` measured (G2b spec §3; R1 §3): by its `rule`, the torque (with a screw's accuracy), or a screw
+    drive's speed, thrust or holding."""
+    from aicad.kernel.measure import _result
+
+    torque = decl.motor.spec.torque
+    if torque is None and decl.rule in ("", "thrust"):  # the speed and holding rules read no torque
+        return _result(node, decl, FAIL, f"{decl.motor.path} ({decl.motor.spec.name} {decl.motor.spec.length}) has no "
+                       f"torque data in aicad.parts (NEMA 17 at 34, 40 and 48mm; NEMA 23 by model, "
+                       f"Nema(23, model=\"23HS22-2804S\")): give its datasheet's, Nema(..., torque=0.45*N*m, "
+                       f"inertia=57*g*cm**2)")
+    axis = _axis(node, decl, reader)
+    if decl.rule == "speed":
+        return _speed_rule(node, decl, axis)
+    if decl.rule == "thrust":
+        return _thrust_rule(node, decl, axis, torque)
+    if decl.rule == "holding":
+        return _holding_rule(node, decl, axis)
+    return _torque_rule(node, decl, axis, torque, reader)
+
+
+def _torque_rule(node: Built, decl, axis: _Axis, torque, reader):
+    from aicad.kernel.measure import _result
+    from aicad.kits.mech.belt import Belt
+    from aicad.kits.mech.slide import BallScrewPair
+
+    parts, grams, centre, drive = axis.parts, axis.grams, axis.centre, axis.drive
+    m_kg = grams / 1000
     r, eta = drive.r, drive.eta
     a = decl.accel.value  # mm/s²
     v = decl.speed.value  # mm/s
     sf = decl.safety if decl.safety is not None else dd.SAFETY.value
-    # gravity is the built root's -z: the axis' placement applied (A1: in the frame of the assembly holding the slide)
-    up = placed_direction(frame_of(node, slide), slide.vector)[2]
-    up = 0.0 if abs(up) < 1e-9 else up  # level within rounding: no weight along it
-    fric, f_inputs, caveat = _friction(decl, m_kg, parts, math.sqrt(max(1 - up * up, 0.0)))
-    rise = abs(up) * m_kg * G_MM / 1000  # N: a slide that lifts carries its weight
-    load = fric + rise
+    fric, rise, external = axis.fric, axis.rise, axis.external
+    load = fric + max(rise - (decl.counter.value if decl.counter is not None else 0.0), 0.0) + external
     t_load = load * r / eta  # N·mm
     alpha = a / r  # rad/s²
     rotor = torque.rotor.to(g * (10 * mm) ** 2) * 100  # g·mm²
-    t_acc = m_kg * a / 1000 * r / eta + rotor / 1e9 * 1e3 * alpha  # N·mm: J [kg·m²] · α → N·m → N·mm
+    screw_j, s_inputs = _screw_inertia(decl, reader)  # g·mm² (R1: a screw part's own)
+    t_acc = m_kg * a / 1000 * r / eta + (rotor + screw_j) / 1e9 * 1e3 * alpha  # N·mm: J [kg·m²] · α → N·m → N·mm
     need = (t_load + t_acc) * sf
     speed_rpm = v / (2 * math.pi * r) * 60
     holding = torque.holding.value * 1000  # N·mm
     fraction, out_input, curve = _pullout(torque, speed_rpm, decl.supply)
-    tilt = math.degrees(math.asin(min(abs(up), 1.0)))
-    slope = "vertical" if tilt > 90 - 1e-6 else f"{tilt:.3g}deg from level"
-    lifted = [Input("weight", Quantity(rise, "force"), "derived", f"m·g along the slide ({slope}): drives adds it")] \
-        if rise else []
+    lifted = [Input("weight", Quantity(rise, "force"), "derived", f"m·g along the slide ({axis.slope}): drives adds "
+                                                                  f"it")] if rise else []
+    countered = [Input("counter", decl.counter, "declared", "drives(..., counter=): a counterbalance's lift")] \
+        if decl.counter is not None else []
     inputs = [Input("m", grams * g, "measured", ", ".join(p.path for p in parts)),
               Input("a", decl.accel, "declared"), Input("v", decl.speed, "declared"), *drive.inputs,
               Input("S_f", sf, *(("declared",) if decl.safety is not None else ("datasheet", str(dd.SAFETY.source)))),
-              *f_inputs, *lifted, _given("holding", torque.holding, "torque"), _given("rotor", torque.rotor, "inertia"),
+              *axis.f_inputs, *lifted, *countered, *axis.x_inputs, *s_inputs,
+              _given("holding", torque.holding, "torque"), _given("rotor", torque.rotor, "inertia"),
               Input("speed", speed_rpm * rpm, "derived", f"v / (2π·r) on the {drive.what}"),
               *([Input("supply", decl.supply, "declared", "drives(..., supply=)")] if decl.supply is not None else []),
               *([out_input] if out_input is not None else [])]
     if fraction is None:
         return _result(node, decl, FAIL, _no_curve(torque, speed_rpm, decl, drive), inputs=inputs)
     avail = holding * fraction
-    ratio = (m_kg * 1000 * r * r) / rotor
+    ratio = (m_kg * 1000 * r * r + screw_j) / rotor  # R1: the load's inertia at the motor, its screw's too
     limit = (dd.INERTIA_CLOSED if decl.closed_loop else dd.INERTIA_OPEN).value
     head = (f"{torque_text(Quantity(need / 1000, 'torque'))} needed (x{sf:g}) at {speed_rpm:.0f}rpm, "
             f"{torque_text(Quantity(avail / 1000, 'torque'))} available: {_times(avail, need, 1)}")
     unchecked = ("belt dynamics" if isinstance(decl.link, Belt) else
+                 "the screw's preload drag and its supports' friction (unpublished)" if screw_j else
                  "the screw's own inertia (about 10 to 15% of the acceleration torque at NEMA 17 scale)")
     # router probe: the weight along a vertical slide is drives' own; friction= given it as well counted it twice
-    forces = (f"friction {_n(fric)} and weight {_n(rise)}, the slide {slope}: drives adds the weight along it itself, "
-              f"so friction= is the guides' drag alone" if rise else "friction")
+    forces = (f"friction {_n(fric)} and weight {_n(rise)}, the slide {axis.slope}: drives adds the weight along it "
+              f"itself, so friction= is the guides' drag alone" if rise else "friction")
+    if decl.counter is not None:
+        forces += f", less a {_n(decl.counter.value)} counterbalance"
+    if external:
+        forces += f", and {_n(external)} of external force along it"
     tail = (f"; T_L = F·r/η with F {_n(load)} ({forces}) and η {eta:.2g} (the "
             f"{drive.what}), T_a = m·a·r/η + "
-            f"J_rotor·α (Oriental F-3 to F-5; its F-4 takes no η on the load's inertia: dividing by it is "
-            f"conservative); pull-out {fraction:.2f} of holding at {speed_rpm:.0f}rpm ({curve}){caveat}; unchecked: "
-            f"mid-band resonance and {unchecked}")
+            f"J_rotor·α{' + J_screw·α' if screw_j else ''} (Oriental F-3 to F-5; its F-4 takes no η on the load's "
+            f"inertia: dividing by it is conservative); pull-out {fraction:.2f} of holding at {speed_rpm:.0f}rpm "
+            f"({curve}){axis.caveat}; unchecked: mid-band resonance and {unchecked}")
+    if isinstance(decl.link, BallScrewPair):  # R1: reported, not checked
+        sp = decl.link.screw
+        tail += (f"; accuracy: up to {sp.play} of play in a rolled nut ({sp.play.source.title}) and ±{sp.lead_error} "
+                 f"of lead error per 300mm (C7): firmware compensation removes the play, not the lead error")
     inertia = f"; inertia ratio {ratio:.1f} (limit {limit:g}, Oriental)"
     if need > avail:
         return _result(node, decl, FAIL, f"{head}: short; {drive.short}{_supply_fix(torque, decl)}{inertia}{tail}",
@@ -350,6 +447,278 @@ def measure_drives(node: Built, decl, reader):
     rack = _racking(node, decl, reader, parts, centre, m_kg * a / 1000 + load)
     return _result(node, decl, PASS, f"{head}{inertia}{belt}{rack}{tail}", Quantity(need / 1000, "torque"),
                    Quantity(avail / 1000, "torque"), warns=warns, inputs=inputs)
+
+
+def _screw_inertia(decl, reader) -> tuple[float, list]:
+    """R1: a screw part's own inertia about its axis (g·mm²), m·d²/8 from its measured mass and its outside, and its
+    input; 0 with no screw part (a belt, a screw given as a spec)."""
+    from aicad.kits.mech.slide import LeadScrewPair
+
+    if not isinstance(decl.link, LeadScrewPair) or decl.link.screw_part is None:
+        return 0.0, []
+    part = decl.link.screw_part
+    grams = reader(part)
+    d = decl.link.screw.d.value
+    j = grams * d * d / 8
+    return j, [Input("J_screw", Quantity(j / 100, "inertia"), "derived", f"{part.path}: m·d²/8, its "
+                                                                         f"{record_text(Quantity(grams, 'mass'))}")]
+
+
+def _along(node: Built, port, v) -> float:
+    """Where `port` is along the unit direction `v` (mm, world)."""
+    return sum(a * b for a, b in zip(port_frame(node, port).origin, v))
+
+
+def _span(node: Built, decl, axis: _Axis):
+    """R1: a screw drive's supports read: `(fixity, span, fixed support or None, root)`, the span between the two
+    supports' bearings (or a single support to the screw's far end, None with no screw part to read it from), along
+    the slide; None when the pair names no supports."""
+    from aicad.kits.mech.slide import BallScrewPair, support_kind
+    from aicad.parts import screw_data as sd
+
+    pair = decl.link
+    supports = pair.supports
+    if not supports:
+        return None
+    v = axis.v
+    at = {id(p): _along(node, p.ports["axis"], v) for p in supports}
+    kinds = [support_kind(p) for p in supports]
+    fixity = sd.fixity(tuple(kinds))
+    fixed = next((p for p, k in zip(supports, kinds) if k == "fixed"), None)
+    root = pair.screw.root.value if isinstance(pair, BallScrewPair) else pair.screw.thread.minor_d.value
+    if len(supports) == 2:
+        span = abs(at[id(supports[0])] - at[id(supports[1])])
+    elif pair.screw_part is None:
+        span = None
+    else:
+        screw = pair.screw_part
+        ends = [_along(node, screw.ports[name], v) for name in ("bottom", _tip_port(screw))]
+        span = max(abs(e - at[id(supports[0])]) for e in ends)
+    return fixity, span, fixed, root
+
+
+def _tip_port(part) -> str:
+    return "motor_tip" if "motor_tip" in part.ports else "top"
+
+
+def _speed_rule(node: Built, decl, axis: _Axis):
+    """R1: the screw's speed against its critical speed (THK eq. 7 with the supports' end fixity, over the span
+    between them) and, rolled ball screws, the DN limit (TBI C16); each fails, naming it."""
+    from aicad.kernel.measure import _result
+    from aicad.kits.mech.slide import BallScrewPair
+    from aicad.parts import screw_data as sd
+
+    pair = decl.link
+    lead = pair.lead.value
+    n = decl.speed.value * 60 / lead
+    ball = isinstance(pair, BallScrewPair)
+    read = _span(node, decl, axis)
+    inputs = [Input("speed", n * rpm, "derived", f"v·60/lead: {decl.speed} on a {lead:g}mm lead")]
+    if read is None:
+        if ball:
+            return _result(node, decl, FAIL, f"{pair.screw.name}'s supports are not given, so its critical speed and "
+                           f"buckling cannot be read: mech.BallScrewPair(self.screw, self.nut, supports=(self.bk, "
+                           f"self.bf), coupler=self.coupler)", inputs=inputs)
+        return _result(node, decl, PASS, f"{n:.0f}rpm; its critical speed unchecked: no supports given "
+                       f"(mech.LeadScrewPair(..., supports=(...)) reads it)", inputs=inputs)
+    fixity, span, _, root = read
+    if fixity == "free":
+        return _result(node, decl, FAIL, f"{pair.screw.name} has no fixed end: "
+                       f"{', '.join(f'{p.path} {_kind(p)}' for p in pair.supports)}, so nothing holds it along its "
+                       f"axis and THK gives no critical speed or buckling for it: hold one end in a fixed unit, "
+                       f"supports=(EndSupport(\"BK10\"), EndSupport(\"BF10\"))", inputs=inputs)
+    if span is None:
+        return _result(node, decl, FAIL, f"{pair.screw.name} on one support: give the screw's part, "
+                       f"mech.{type(pair).__name__}(self.screw, ...), so its free end is read", inputs=inputs)
+    crit = sd.critical_speed(root, span, fixity)
+    inputs += [Input("root", root * mm, *(("datasheet", str(pair.screw.root.source)) if ball else
+                                          ("derived", f"{pair.screw.name}'s minor diameter, from its thread's form"))),
+               Input("span", span * mm, "measured", "between its supports' bearings along the slide" if
+                     len(pair.supports) == 2 else "from its support to its far end"),
+               Input("fixity", fixity, "measured", ", ".join(f"{p.path} {_kind(p)}" for p in pair.supports)),
+               Input("critical", crit * rpm, "derived", str(sd.THK_SPEED))]
+    limits = [(crit, f"its critical speed {crit:.0f}rpm (THK eq. 7, x0.8 included, {fixity} over {_mm(span)})",
+               "shorter supports' span, a fixed-fixed mounting, or a larger screw")]
+    if ball:
+        dn = sd.dn_speed(pair.screw.pitch_d.value)
+        inputs.append(Input("DN", dn * rpm, "derived", f"{sd.DN_ROLLED.value:g} / Dm {pair.screw.pitch_d} "
+                                                      f"({sd.DN_ROLLED.source})"))
+        limits.append((dn, f"the DN limit {dn:.0f}rpm (TBI C16, rolled: Dm·n ≤ {sd.DN_ROLLED.value:,.0f})",
+                       "a coarser lead (an SFU1610), or a ground screw (70,000: THK, Hiwin)"))
+    slender = span / pair.screw.d.value
+    note = (f"; L/d {slender:.0f}, over TBI's {sd.SLENDER.value:g}: consult the maker" if slender > sd.SLENDER.value
+            else "")
+    over = [(lim, words, fix) for lim, words, fix in limits if n > lim]
+    if over:
+        lim, words, fix = min(over)
+        return _result(node, decl, FAIL, f"{n:.0f}rpm ({decl.speed} on a {lead:g}mm lead) is past {words}: slow it, "
+                       f"or {fix}{note}", n * rpm, lim * rpm, inputs=inputs)
+    lowest = min(lim for lim, _, _ in limits)
+    return _result(node, decl, PASS, f"{n:.0f}rpm: " + ", ".join(w for _, w, _ in limits) +
+                   f": {_times(lowest, n, 1)}{note}", n * rpm, lowest * rpm, inputs=inputs)
+
+
+def _kind(part) -> str:
+    from aicad.kits.mech.slide import support_kind
+
+    return support_kind(part)
+
+
+def _nut_reach(node: Built, decl, axis: _Axis, from_at: float) -> float:
+    """The farthest the nut gets from `from_at` (a support's place along the slide) over the slide's range: the
+    moving part carrying the pair's nut (else the slide's part), at both ends of the range."""
+    from aicad.kernel.measure import _unit_of
+
+    slide = decl.slide
+    spec = decl.link.nut
+    nut = next((p for p in slide.moving if spec is not None and getattr(p, "spec", None) is spec), slide.part)
+    here = sum(a * c for a, c in zip(_unit_of(node, nut, decl).to_world((0.0, 0.0, 0.0)), axis.v))
+    return max(abs(here + (p - slide.at) - from_at) for p in (slide.lo, slide.hi))
+
+
+def _stronger_coupler(spec, held: float) -> str:
+    """A catalogue coupler for the same two shafts rated over `held` (N·m), its call; else a current limit alone."""
+    from aicad.parts.data import COUPLERS
+
+    found = sorted((c for c in COUPLERS if c.torque is not None and c.torque.value > held and
+                    abs(c.d1.value - spec.d1.value) < 1e-9 and abs(c.d2.value - spec.d2.value) < 1e-9),
+                   key=lambda c: c.torque.value)
+    return (f"a coupler rated over it ({found[0].part}: {torque_text(found[0].torque)}) or a driver current limit"
+            if found else "a driver current limit under the coupler's rating, or a coupler of your own rated over it")
+
+
+def _thrust_rule(node: Built, decl, axis: _Axis, torque):
+    """R1: the peak thrust against buckling (THK eq. 5, from the fixed support to the farthest nut position) and the
+    root's yield (eq. 6): over either fails; the thrust a stalled motor pushes (2π·T·η1/l) against the fixed support's
+    permissible axial load, and its holding torque against the coupler's rating: over either warns `stall-thrust`."""
+    from aicad.kernel.measure import _result
+    from aicad.kits.mech.slide import BallScrewPair
+    from aicad.parts import screw_data as sd
+
+    pair = decl.link
+    lead = pair.lead.value
+    m_kg = axis.grams / 1000
+    peak = m_kg * decl.accel.value / 1000 + axis.fric + axis.rise + axis.external
+    inputs = [Input("peak", Quantity(peak, "force"), "derived", "m·a + friction + weight along it + external force")]
+    read = _span(node, decl, axis)
+    words = []
+    if read is None or read[1] is None or read[0] == "free":
+        buckle_text = ("buckling unchecked: no supports given" if read is None else
+                       "buckling unchecked: no fixed end (the speed rule names it)" if read[0] == "free" else
+                       "buckling unchecked: the screw's free end not read (the speed rule names it)")
+    else:
+        fixity, _, fixed, root = read
+        # from the fixed support (THK); with none (two supported ends), the farther support's: conservative
+        length, anchor = max((_nut_reach(node, decl, axis, _along(node, p.ports["axis"], axis.v)), i)
+                             for i, p in enumerate(pair.supports) if fixed is None or p is fixed)
+        anchor = pair.supports[anchor]
+        p_buckle = sd.buckling(root, length, fixity)
+        p_yield = sd.screw_yield(root)
+        cap = min(p_buckle, p_yield)
+        inputs += [Input("buckling length", length * mm, "measured", f"{anchor.path} to the farthest nut position"),
+                   Input("buckling", Quantity(p_buckle, "force"), "derived", str(sd.THK_BUCKLING)),
+                   Input("yield", Quantity(p_yield, "force"), "derived", "THK eq. 6: 116·dr²")]
+        buckle_text = (f"peak thrust {_n(peak)} against buckling {_n(p_buckle)} ({fixity}, {_mm(length)} from "
+                       f"{anchor.path} to the farthest nut position: THK eq. 5, x0.5 included) and the root's "
+                       f"yield {_n(p_yield)}: {_times(cap, peak, 0)}")
+        if peak > cap:
+            return _result(node, decl, FAIL, f"{buckle_text}: the screw buckles: a fixed-fixed mounting, a shorter "
+                           f"stroke or a larger screw", Quantity(peak, "force"), Quantity(cap, "force"),
+                           inputs=inputs)
+    if torque is None:  # no torque data (the torque result names it): no stall thrust to read
+        return _result(node, decl, PASS, f"{buckle_text}; the stall thrust unchecked: {decl.motor.path} has no torque "
+                       f"data (its torque result names the fix)", Quantity(peak, "force"), inputs=inputs)
+    eta1 = sd.efficiencies(lead, pair.screw.pitch_d.value)[0] if isinstance(pair, BallScrewPair) else axis.drive.eta
+    held = torque.holding.value
+    stall = sd.stall_thrust(held, lead, eta1)
+    inputs.append(Input("stall thrust", Quantity(stall, "force"), "derived",
+                        f"2π·T·η1/l: a stalled {decl.motor.path}'s {torque.holding} through the {lead:g}mm lead"))
+    fixed = read[2] if read is not None else None
+    axial = getattr(fixed.spec, "axial", None) if fixed is not None else None
+    if axial is not None:
+        rated = axial.value
+        crash = (f"a stalled motor's {torque_text(torque.holding)} pushes {_n(stall)} into {fixed.path}, "
+                 f"{fixed.spec.name} rated {_n(rated)} axial ({axial.source.title})")
+        if stall > rated:
+            words.append(crash + ": a crash at stall overloads it: a smaller motor, a driver current limit, or a "
+                                 "larger support unit")
+        else:
+            crash += f": {_times(rated, stall, 1)}"
+    elif not pair.supports:
+        crash = f"a stalled motor pushes {_n(stall)}; its support's axial rating unchecked: no supports given"
+    else:
+        crash = (f"a stalled motor pushes {_n(stall)}; no fixed support with an axial rating takes it (a BF, an FF or "
+                 f"a pillow block is a supported end: a BK or FK unit is rated axially)")
+    coupler = pair.coupler
+    if coupler is not None and coupler.spec.torque is not None:
+        c_rated = coupler.spec.torque.value
+        c_text = (f"its {torque_text(torque.holding)} against {coupler.path}'s rated {torque_text(coupler.spec.torque)}"
+                  f" ({coupler.spec.torque.source.title})")
+        if held > c_rated:
+            words.append(c_text + f": the coupler slips or breaks first: {_stronger_coupler(coupler.spec, held)}")
+        else:
+            c_text += f": {_times(c_rated, held, 1)}"
+    else:
+        c_text = "the coupler's rating unchecked (coupler= not given, or it has no rating)"
+    if words:
+        return _result(node, decl, PASS, f"{buckle_text}; " + "; ".join(words), Quantity(stall, "force"),
+                       warns="stall-thrust", inputs=inputs)
+    return _result(node, decl, PASS, f"{buckle_text}; {crash}; {c_text}", Quantity(peak, "force"), inputs=inputs)
+
+
+def _holding_rule(node: Built, decl, axis: _Axis):
+    """R1: an axis off level held when unpowered: by a self-locking lead screw (its lead angle under its friction
+    angle), a counterbalance at least the weight along it (`counter=`), or a brake of at least twice the back-driving
+    torque (the research's rule, no credit for the nut's drag or the motor's detent); else it warns `backdrives`."""
+    from aicad.checks import short_name
+    from aicad.kernel.measure import _result
+    from aicad.kits.mech.slide import BallScrewPair
+    from aicad.parts import screw_data as sd
+
+    pair = decl.link
+    name = short_name(decl.slide.part)
+    if not axis.rise:
+        return _result(node, decl, PASS, f"{name}'s slide is level: its weight does not back-drive the screw")
+    counter = decl.counter.value if decl.counter is not None else 0.0
+    weight = axis.rise
+    inputs = [Input("weight", Quantity(weight, "force"), "derived", f"m·g along the slide ({axis.slope})")]
+    if decl.counter is not None:
+        inputs.append(Input("counter", decl.counter, "declared", "drives(..., counter=)"))
+        if counter >= weight - 1e-9:
+            return _result(node, decl, PASS, f"held when unpowered: the counterbalance's {_n(counter)} carries "
+                           f"{name}'s {_n(weight)} along the slide (it rises, not falls)", inputs=inputs)
+    lead = pair.lead.value
+    if isinstance(pair, BallScrewPair):
+        _, eta2, theta = sd.efficiencies(lead, pair.screw.pitch_d.value)
+        how = f"η2 {eta2:.2f} (Hiwin M5, θ {theta:.3g}deg, μ {sd.MU_ROLLED.value:g})"
+    else:
+        thread = pair.screw.thread
+        lam = math.atan(lead / (math.pi * thread.pitch_d.value))
+        phi = math.atan(dd.MU_NUT.value / math.cos(math.radians(thread.flank_angle.value)))
+        if lam <= phi:
+            return _result(node, decl, PASS, f"held when unpowered: {pair.screw.name} self-locks, its lead angle "
+                           f"{math.degrees(lam):.2g}deg under its friction angle {math.degrees(phi):.2g}deg (μ "
+                           f"{dd.MU_NUT.value:g}, {dd.MU_NUT.source.title}; Shigley)", inputs=inputs)
+        eta2 = math.tan(lam - phi) / math.tan(lam)
+        how = f"η2 {eta2:.2f} (its lead angle {math.degrees(lam):.2g}deg over its friction angle)"
+    net = weight - counter
+    t_bd = sd.backdrive_torque(net, lead, eta2)
+    inputs.append(Input("back-drive", Quantity(t_bd, "torque"), "derived", f"F·l·η2/(2π) ({sd.HIWIN_EFF.title} "
+                                                                          f"M20)"))
+    brake = decl.motor.spec.brake
+    if brake is not None:
+        inputs.append(_given("brake", brake, "brake"))
+        if brake.value >= 2 * t_bd:
+            return _result(node, decl, PASS, f"held when unpowered by {decl.motor.path}'s brake: "
+                           f"{torque_text(brake)} against twice the {torque_text(Quantity(t_bd, 'torque'))} that "
+                           f"back-drives the screw ({_n(net)} along it, {how})", Quantity(t_bd, "torque"),
+                           inputs=inputs)
+    short = (f"; its brake's {torque_text(brake)} is under twice that" if brake is not None else "")
+    return _result(node, decl, PASS, f"{name} falls when unpowered: {torque_text(Quantity(t_bd, 'torque'))} "
+                   f"back-drives the screw ({_n(net)} along it, {how}; no credit for the nut's drag or the motor's "
+                   f"detent){short}; add a brake (Nema(..., brake=), or a braked model) or a counterbalance "
+                   f"(drives(..., counter=) at least {_n(weight)})", Quantity(t_bd, "torque"), warns="backdrives",
+                   inputs=inputs)
 
 
 def _supports(node: Built, rod) -> tuple[float, int] | None:

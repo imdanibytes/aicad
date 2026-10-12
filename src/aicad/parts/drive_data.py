@@ -949,7 +949,17 @@ SAFETY = Factor(2.0, ORIENTAL)  # S_f for an open-loop stepper (RK series)
 INERTIA_OPEN, INERTIA_CLOSED = Factor(10.0, ORIENTAL), Factor(30.0, ORIENTAL)
 INERTIA_CLOSE = Factor(0.9, CLOSE)  # warn over 90% of the limit
 MU_BALL_BUSHING = Factor(0.003, THK_FRICTION)  # 0.001 to 0.003: the conservative end
-MU_RAIL = Factor(0.003, THK_FRICTION)  # ball LM guides 0.002 to 0.003
+MU_RAIL = Factor(0.004, Source("HIWIN linear guideways (2024)", "§2.6.1: F = μ·W + S; 'In general, the friction "
+                                 "coefficient is about 0.004, depending on the series'", "maker",
+                                 url="https://www.albeco.com.pl/pl/katalog/preview/hiwin-linear-guideways-accessories.pdf",
+                                 note="R1: THK gives 0.002 to 0.003; HIWIN's is the conservative one"))
+RAIL_SEAL_SOURCE = Source("a miniature guide block's seal resistance", "size 9 0.2N, 12 0.59N, 15 1.18N per block (BSQ "
+                          "AM series, the unit inferred); HG 2.0N (THK HSR15 UU, a reseller snippet)", "typical",
+                          url="https://pibsales.com/wp-content/uploads/2024/03/BBSQ_Minature-Guide-1.pdf",
+                          note="assumed: no HIWIN figure; below 10% of C the seals and grease make most of the drag")
+RAIL_SEAL = {"MGN9": sourced(0.2 * N, RAIL_SEAL_SOURCE), "MGN12": sourced(0.6 * N, RAIL_SEAL_SOURCE),
+             "MGN15": sourced(1.2 * N, RAIL_SEAL_SOURCE), "HGR15": sourced(2.0 * N, RAIL_SEAL_SOURCE),
+             "HGR20": sourced(2.0 * N, RAIL_SEAL_SOURCE)}
 MU_PRINTED = Factor(0.25, PBC)
 SEAL_DRAG = sourced(0.3 * N, THK_SEAL)  # per sealed linear bushing
 LM8UU_DYNAMIC = sourced(265 * N, THK_388)
@@ -981,7 +991,8 @@ __all__ = [
     "MESH_TEETH", "MG90S", "MIN_GROOVES", "MIN_GROOVES_PREFERRED", "MIN_WRAP", "MISALIGN", "MKS_DLC32",
     "NEMA23_MODELS", "NEMA23_SHAPE", "Nema23Model", "nema23_model", "M2222_CURVES", "M2231_CURVES", "ROLL_OFF",
     "SUPPLY_PER_ROOT_MH", "useful_supply",
-    "MOTOR_TORQUE", "MU_BALL_BUSHING", "MU_NUT", "MU_PRINTED", "MU_RAIL", "MotorTorque", "PEN_MAX", "PULLEY_16T",
+    "MOTOR_TORQUE", "MU_BALL_BUSHING", "MU_NUT", "MU_PRINTED", "MU_RAIL", "RAIL_SEAL", "RAIL_SEAL_SOURCE",
+    "MotorTorque", "PEN_MAX", "PULLEY_16T",
     "PULLEY_16T_9", "PULLEY_20T", "PULLEY_20T_9", "PULLEYS",
     "PULLOUT_SHAPE", "PulleySpec", "RACK_SPAN", "SAFETY", "SAG_LIMIT",
     "SEAL_DRAG", "SERVOS", "SERVO_FRACTION", "SG90", "SKR_MINI_E3_V3", "ServoSpec", "TOOTH_IDLER_OD", "VORON_HZ",

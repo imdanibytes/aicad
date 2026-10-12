@@ -187,6 +187,8 @@ def _run_part_checks(node: Built, profile: Profile, on_error: OnError) -> list[C
             declared.append(decl)
     except (Exception, SystemExit) as err:  # sys.exit() in checks(): for `on_error` to judge
         error = _handled(on_error, err, part.path)
+    # R1: a declaration that gives several results (a screw drive's speed, thrust and holding) stands for them
+    declared = [x for d in declared for x in (d.expanded() if hasattr(d, "expanded") else (d,))]
     from aicad.hole.checks import auto_checks  # M6a: a spec-made Holes brings its own checks
 
     declared += auto_checks(part)

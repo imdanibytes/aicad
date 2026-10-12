@@ -447,7 +447,9 @@ def test_each_registered_lint_matches_its_implementation():
                                            # E1: warnings from screw_fits(load=), holds and belt_ok's frame rule,
                                            # not lints (Tasks 6, 7, 8; Fix C1's screw-protrudes)
                                            "capacity-unknown", "fixity-decides", "needs-fea", "printed-near-heat",
-                                           "screw-protrudes"}
+                                           "screw-protrudes",
+                                           # R1: warnings from drives' thrust and holding rules, not lints
+                                           "stall-thrust", "backdrives"}
 
 
 # --- fix round 1 (M2d Task 3 review) ---------------------------------------------------------------

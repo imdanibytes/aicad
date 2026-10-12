@@ -1,0 +1,237 @@
+"""A ball-screw drive's checks (R1 spec §3, §7): mech.BallScrewPair in drives, which gives four results (the torque,
+with the accuracy reported; speed: critical speed and DN; thrust: buckling and the stall thrust into the fixed
+support and through the coupler; holding: back-driving), with the supply, an external force and a counterbalance.
+The axis: an SFU1204 on a BK10 and a BF10, its nut under a 6061 table on four MGN12H, a NEMA 23 through a slit
+coupler."""
+import pytest
+
+from aicad import Assembly, Box, Length, Load, N, Part, Pose, build, deg, joint, kg, mm, s
+from aicad.kits import mech
+from aicad.parts import BallNut, BallScrew, Carriage, Coupler, EndSupport, Nema, Rail, screw_data as sd
+
+
+class Plate(Part):
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.slab = Box(500 * mm, 120 * mm, 10 * mm).at(0 * mm, 0 * mm, -10 * mm)
+
+
+class Table(Part):
+    process = "cnc"
+    material = "aluminium_6061"
+    t: Length = 12 * mm
+
+    def build(self):
+        self.slab = Box(150 * mm, 120 * mm, self.t)
+        self.port("top", self.slab.top)
+
+
+class Axis(Assembly):
+    """A ball-screw axis along +x: a BK10 at +x, a BF10 at -x, the SFU1204 450mm between."""
+
+    supply = 48
+    motor_model = "23HS22-2804S"
+    speed = 100 * mm / s
+    force = None
+    counter = None
+    supports = True
+
+    def build(self):
+        self.base = Plate()
+        self.bk = EndSupport("BK10").at(200 * mm, 0 * mm, 0 * mm, turn=-90 * deg)
+        self.screw = BallScrew("SFU1204", 450 * mm)
+        joint(self.bk.shoulder, self.screw.shoulder)
+        self.bf = EndSupport("BF10")
+        joint(self.screw.float_shoulder, self.bf.shoulder)
+        self.nut = BallNut("SFU1204").at(0 * mm, 0 * mm, 22 * mm, axis="+x")
+        self.table = Table().at(0 * mm, 0 * mm, 45 * mm)
+        self.rails = Rail("MGN12", 450 * mm).at_each([Pose(-225 * mm, y, 0 * mm) for y in (-50 * mm, 50 * mm)])
+        self.carriages = Carriage("MGN12H").at_each([Pose(x, y, 0 * mm) for x in (-40 * mm, 40 * mm)
+                                                     for y in (-50 * mm, 50 * mm)])
+        self.motor = Nema(23, model=self.motor_model).at(260 * mm, 0 * mm, 22 * mm, axis="-x")
+        self.coupler = Coupler(6.35 * mm, 8 * mm, kind="slit")
+        joint(self.screw.motor_tip, self.coupler.seat_b)
+
+    def slide(self):
+        return mech.Slide(self.table, along="+x", range=(-100 * mm, 100 * mm), at=0 * mm,
+                          carried=[self.nut, self.carriages], rides=[self.rails, self.screw])
+
+    def checks(self):
+        ends = dict(supports=(self.bk, self.bf), coupler=self.coupler) if self.supports else {}
+        pair = mech.BallScrewPair(self.screw, self.nut, **ends)
+        force = self.force() if callable(self.force) else self.force  # a Load is made here, of this axis' table
+        yield mech.drives(self.motor, self.slide(), via=pair, accel=1000 * mm / s ** 2, speed=self.speed,
+                          supply=self.supply, force=force, counter=self.counter)
+
+
+class Up(Assembly):
+    """The axis stood up: its slide along world -z (the motor lifts the table)."""
+
+    model = "23HS22-2804S"
+    counter = None
+
+    def build(self):
+        self.axis = type("A", (Axis,), {"motor_model": self.model, "counter": self.counter})().at(
+            0 * mm, 0 * mm, 0 * mm, axis="+y", turn=90 * deg)
+
+
+def _results(part) -> dict:
+    return {c.name: c for c in build(part).checks if c.name.startswith("drives")}
+
+
+@pytest.fixture(scope="module")
+def flat():
+    return _results(Axis())
+
+
+def test_a_screw_drive_gives_four_results(flat):
+    assert list(flat) == ["drives(motor)", "drives(motor): speed", "drives(motor): thrust", "drives(motor): holding"]
+    assert all(c.status == "pass" for c in flat.values()), [c.message for c in flat.values()]
+
+
+def test_the_torque_at_24_and_48v(flat):
+    """R1 §7: the probe's Y rapid, about 110mN·m at 1500rpm, fails on 24V (75.3mN·m) and passes on 48V (169mN·m)."""
+    ok = flat["drives(motor)"]
+    assert ok.measured.to(N * mm) == pytest.approx(107.8, abs=0.5) and ok.expected.to(N * mm) == pytest.approx(169.4,
+                                                                                                                abs=0.1)
+    short = _results(type("A", (Axis,), {"supply": 24})())["drives(motor)"]
+    assert short.status == "fail" and short.expected.to(N * mm) == pytest.approx(75.3, abs=0.1)
+    assert "or a higher supply (45V: its pull-out holds to higher speeds)" in short.message, short.message
+    names = [i.name for i in ok.inputs]
+    assert "J_screw" in names and "η" in names and "μ balls" in names and "supply" in names
+    assert "accuracy: up to 0.05mm of play in a rolled nut" in ok.message and "lead error per 300mm (C7)" in ok.message
+    assert "the blocks' seal drag typical" in ok.message and next(i for i in ok.inputs if i.name == "μ").value == 0.004
+
+
+def test_the_speed_rule(flat):
+    c = flat["drives(motor): speed"]
+    span = next(i for i in c.inputs if i.name == "span").value.value
+    assert span == pytest.approx(414.0, abs=0.5)  # BK10's bearings to BF10's, along the slide
+    assert "fixed-supported" in c.message and "the DN limit 4082rpm (TBI C16" in c.message, c.message
+    crit = next(i for i in c.inputs if i.name == "critical").value.value
+    assert crit == pytest.approx(sd.critical_speed(9.792, span, "fixed-supported"))
+    fast = _results(type("A", (Axis,), {"speed": 300 * mm / s, "supply": 75})())["drives(motor): speed"]
+    assert fast.status == "fail" and "4500rpm (300mm/s on a 4mm lead) is past the DN limit 4082rpm" in fast.message
+    assert "a coarser lead (an SFU1610), or a ground screw (70,000: THK, Hiwin)" in fast.message, fast.message
+
+
+def test_a_ball_screw_with_no_supports_names_them():
+    c = _results(type("A", (Axis,), {"supports": False})())["drives(motor): speed"]
+    assert c.status == "fail" and "supports=(self.bk, self.bf), coupler=self.coupler" in c.message, c.message
+
+
+def test_the_thrust_rule_and_the_crash_case(flat):
+    c = flat["drives(motor): thrust"]
+    # the nut's farthest from the BK10 at the range's low end: 300mm (THK's fixed-supported 10, root 9.792)
+    assert "buckling 10.2kN (fixed-supported, 300mm from axis.bk to the farthest nut position" in c.message, c.message
+    assert "a stalled motor's 1.2N·m pushes 1.72kN into axis.bk, BK10 rated 3.1kN axial" in c.message and \
+        c.warns is None
+    big = _results(type("A", (Axis,), {"motor_model": "PKP268D28AA"})())["drives(motor): thrust"]
+    assert big.status == "pass" and big.warns == "stall-thrust", big.message
+    assert "a stalled motor's 2.26N·m pushes 3.24kN into a.bk, BK10 rated 3.1kN axial" in big.message
+    assert "the coupler slips or breaks first" in big.message
+
+
+def test_a_vertical_ball_screw_back_drives_unless_held():
+    """R1 §7: η2 0.90 on a 1204: the table's 10.1N back-drives it with 5.8mN·m (no credit for the nut or detent)."""
+    c = _results(Up())["drives(motor): holding"]
+    assert c.status == "pass" and c.warns == "backdrives", c.message
+    assert "table falls when unpowered: 5.8mN·m back-drives the screw (10.1N along it, η2 0.90" in c.message
+    assert "add a brake (Nema(..., brake=), or a braked model) or a counterbalance (drives(..., counter=) at least " \
+           "10.1N)" in c.message
+    braked = _results(type("U", (Up,), {"model": "PKP268D28M-L"})())["drives(motor): holding"]
+    assert braked.warns is None and "held when unpowered by u.axis.motor's brake: 2.26N·m" in braked.message
+    assert next(i for i in braked.inputs if i.name == "brake").provenance == "typical"  # the holding torque, assumed
+    countered = _results(type("U", (Up,), {"counter": 12 * N})())
+    assert countered["drives(motor): holding"].warns is None
+    assert "less a 12N counterbalance" in countered["drives(motor)"].message
+
+
+def test_an_external_force_counts_along_the_slide():
+    whole = _results(type("A", (Axis,), {"force": 50 * N})())["drives(motor)"]
+    assert "and 50N of external force along it" in whole.message, whole.message
+    loaded = _results(type("A", (Axis,), {"force": lambda self: Load(self.table.top, (30 * N, 40 * N, 0 * N))})())
+    c = loaded["drives(motor)"]
+    assert "and 30N of external force along it" in c.message, c.message
+    assert next(i for i in c.inputs if i.name == "force").provenance == "declared"
+
+
+def test_a_ball_screw_pair_is_a_train_link_as_a_lead_screw_is():
+    class Trained(Axis):
+        def checks(self):
+            pair = mech.BallScrewPair(self.screw, self.nut, supports=(self.bk, self.bf), coupler=self.coupler)
+            train = mech.Train([(pair, self.screw, self.slide())])
+            yield mech.turns(self, train)
+            yield mech.drives(self.motor, train, accel=1000 * mm / s ** 2, speed=100 * mm / s, supply=48)
+
+    checks = {c.name: c for c in build(Trained()).checks if not c.name.startswith("holes")}
+    assert all(c.passed for c in checks.values()), [c.message for c in checks.values() if not c.passed]
+    assert "screw -9000deg (table +100mm)" in checks["turns(screw, table)"].message  # 4mm a turn, the rest up
+    assert checks["drives(motor)"].measured.to(N * mm) == pytest.approx(107.8, abs=0.5)
+
+
+# --- beyond the brief (Task 8's implementation): what its deviations pin -------------------------------------------
+
+
+def test_the_inertia_ratio_counts_the_screw_and_a_stronger_coupler_is_named(flat):
+    """The load's inertia at the motor is the table's m·r² and the screw's own (the research's 0.36 on the probe's
+    5.3kg Y); a coupler under the stalled motor's torque names the catalogue's coupler for its shafts rated over it."""
+    assert "inertia ratio 0.3 (limit 10, Oriental)" in flat["drives(motor)"].message, flat["drives(motor)"].message
+    big = _results(type("A", (Axis,), {"motor_model": "PKP268D28AA"})())["drives(motor): thrust"]
+    assert 'a coupler rated over it (Coupler(6.35*mm, 8*mm, kind="jaw", od=20*mm, spider="red"): 5N·m)' in \
+        big.message, big.message
+
+
+def test_a_ball_screw_on_one_supported_end_names_a_fixed_one():
+    """A BF alone holds nothing along the screw: THK has no factor for it, so the speed rule fails naming a fixed
+    unit, and the thrust rule leaves buckling to it."""
+    class Floating(Axis):
+        def checks(self):
+            pair = mech.BallScrewPair(self.screw, self.nut, supports=self.bf, coupler=self.coupler)
+            yield mech.drives(self.motor, self.slide(), via=pair, accel=1000 * mm / s ** 2, speed=100 * mm / s,
+                              supply=48)
+
+    got = _results(Floating())
+    speed = got["drives(motor): speed"]
+    assert speed.status == "fail" and "has no fixed end: floating.bf supported" in speed.message, speed.message
+    assert 'supports=(EndSupport("BK10"), EndSupport("BF10"))' in speed.message
+    thrust = got["drives(motor): thrust"]
+    assert thrust.status == "pass" and "buckling unchecked: no fixed end" in thrust.message, thrust.message
+
+
+def test_a_lead_screw_drive_gains_three_passing_results():
+    """Decisions 23, 24, 27: D1's stand (a vertical Tr8x2, no supports) gives its torque first, then its speed
+    (unchecked: no supports), its thrust and its holding (a Tr8x2 self-locks), all passing."""
+    from aicad.parts import Nema
+    from tests.mech.test_lead_screw import Stand
+
+    class Driven(Stand):
+        def build(self):
+            super().build()
+            self.motor = Nema(17, 40 * mm).at(0 * mm, 0 * mm, -60 * mm)
+
+        def checks(self):
+            slide = mech.Slide(self.carriage, along="+z", range=(0 * mm, 60 * mm), carried=[self.nut, self.bearings],
+                               rides=[self.rods])
+            yield mech.drives(self.motor, slide, via=mech.LeadScrewPair(self.screw, self.nut),
+                              accel=500 * mm / s ** 2, speed=10 * mm / s)
+
+    got = _results(Driven())
+    assert list(got) == ["drives(motor)", "drives(motor): speed", "drives(motor): thrust", "drives(motor): holding"]
+    assert all(c.status == "pass" and c.warns is None for c in got.values()), [c.message for c in got.values()]
+    assert "its critical speed unchecked: no supports given" in got["drives(motor): speed"].message
+    assert "its support's axial rating unchecked: no supports given" in got["drives(motor): thrust"].message, \
+        got["drives(motor): thrust"].message
+    assert "Tr8x2 self-locks" in got["drives(motor): holding"].message
+
+
+def test_drives_force_is_a_force_or_a_load():
+    from aicad.errors import AicadError
+
+    a = Axis().record()
+    with pytest.raises(AicadError) as exc:
+        mech.drives(a.motor, a.slide(), via=mech.BallScrewPair(a.screw, a.nut), accel=1000 * mm / s ** 2,
+                    speed=100 * mm / s, supply=48, force=(30 * N, 0 * N, 0 * N))
+    assert exc.value.code == "bad-check-args" and "force=Load(self.table.top" in exc.value.message, exc.value.message

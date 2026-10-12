@@ -168,15 +168,15 @@ from aicad.kits.mech.parts import Rack, RackPiece, RingGear, SpurGear, Worm, Wor
 from aicad.kits.mech.planetary import MODULES, Options, Planetary, Rejected
 from aicad.kits.mech.rack import RackSpec
 from aicad.kits.mech.sizing import drives, lifts, sag
-from aicad.kits.mech.slide import LeadScrewPair, Slide
+from aicad.kits.mech.slide import BallScrewPair, LeadScrewPair, Slide
 from aicad.kits.mech.spec import GearError, GearSpec, check_of, inv, inv_inverse
 from aicad.kits.mech.swing import Follower, Swing
 from aicad.kits.mech.tooth import flank_start, gear_sketch, ring_sketch
 from aicad.kits.mech.train import Train
 from aicad.kits.mech.worm import WormPair, WormSpec
 
-__all__ = ["Belt", "BeltError", "Follower", "GearError", "GearSpec", "Idler", "LeadScrewPair", "MODULES", "Mesh",
-           "Options", "Planetary", "Rack", "RackPiece", "RackSpec", "Rejected", "RingGear", "Slide", "SpurGear",
-           "Swing", "Train", "Worm", "WormPair", "WormSpec", "WormWheel", "belt_checks", "belt_ok", "belts_text",
-           "check_of", "drives", "flank_start", "gear_sketch", "gears_text", "inv", "inv_inverse", "lifts", "meshes", "planar_motion",
-           "ring_sketch", "sag", "turns"]
+__all__ = ["BallScrewPair", "Belt", "BeltError", "Follower", "GearError", "GearSpec", "Idler", "LeadScrewPair",
+           "MODULES", "Mesh", "Options", "Planetary", "Rack", "RackPiece", "RackSpec", "Rejected", "RingGear", "Slide",
+           "SpurGear", "Swing", "Train", "Worm", "WormPair", "WormSpec", "WormWheel", "belt_checks", "belt_ok",
+           "belts_text", "check_of", "drives", "flank_start", "gear_sketch", "gears_text", "inv", "inv_inverse",
+           "lifts", "meshes", "planar_motion", "ring_sketch", "sag", "turns"]

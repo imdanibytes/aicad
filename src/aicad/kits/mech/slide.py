@@ -137,16 +137,51 @@ class Slide(Exported):
         return Moved(self.label(p), tuple((m, move) for m in self.moving), (self,))  # A1: held to its export
 
 
-class LeadScrewPair:
-    """`mech.LeadScrewPair(screw, nut=None)` (D1 spec §4): a lead screw (`LeadScrew` part, or its spec) and its nut
-    (`FlangeNut` or its spec, for the screw's diameter) as a `Train` link: `Train([(lead, self.screw, self.nut)])`.
-    The nut travels `lead` per turn along the screw's own axis, toward −z for a right-hand screw turned
-    counterclockwise about +z (`travel`)."""
+def _ends(supports, coupler, source) -> tuple:
+    """`(supports, coupler)` of a screw pair (R1): each support an `aicad.parts.EndSupport` (a BK or FK holds it
+    fixed, a BF or FF supported) or a `PillowBlock` (supported), at most two; the coupler a `Coupler` part, or None."""
+    from aicad.parts.ballscrews import EndSupport
+    from aicad.parts.motors import Coupler
+    from aicad.parts.rotary import PillowBlock
 
-    def __init__(self, screw, nut=None):
+    items = tuple(supports) if isinstance(supports, (list, tuple)) else (supports,)
+    for part in items:
+        if not isinstance(part, (EndSupport, PillowBlock)):
+            raise GearError(f"a screw pair's supports are its end supports, EndSupport(\"BK10\") and "
+                            f"EndSupport(\"BF10\") (a PillowBlock is a supported end), got {value_text(part)}",
+                            source=source)
+    if len(items) > 2:
+        raise GearError(f"a screw has two ends: supports=(fixed, floating), got {len(items)} supports", source=source)
+    if len(items) == 2 and items[0] is items[1]:
+        raise GearError("a screw pair's supports are its two ends' units, two parts: supports=(self.bk, self.bf), got "
+                        "the same one twice", source=source)
+    if coupler is not None and not isinstance(coupler, Coupler):
+        raise GearError(f"a screw pair's coupler is its Coupler part (self.coupler), got {value_text(coupler)}",
+                        source=source)
+    return items, coupler
+
+
+def support_kind(part) -> str:
+    """"fixed" (a BK or FK unit) or "supported" (a BF or FF unit, a pillow block)."""
+    spec = getattr(part, "spec", None)
+    return getattr(spec, "style", "supported") if getattr(spec, "kind", "") == "end_support" else "supported"
+
+
+class LeadScrewPair:
+    """`mech.LeadScrewPair(screw, nut=None, *, supports=(), coupler=None)` (D1 spec §4): a lead screw (`LeadScrew`
+    part, or its spec) and its nut (`FlangeNut` or its spec, for the screw's diameter) as a `Train` link:
+    `Train([(lead, self.screw, self.nut)])`. The nut travels `lead` per turn along the screw's own axis, toward −z
+    for a right-hand screw turned counterclockwise about +z (`travel`). R1: `supports` (its end supports: a pillow
+    block is a supported end) and `coupler` let `drives` check its critical speed, buckling and the thrust a stalled
+    motor pushes into them."""
+
+    kind = "lead"
+
+    def __init__(self, screw, nut=None, *, supports=(), coupler=None):
         from aicad.parts.data import FlangeNutSpec, LeadScrewSpec
 
         source = caller_source()
+        self.supports, self.coupler = _ends(supports, coupler, source)
         spec = screw.spec if isinstance(screw, Part) and isinstance(getattr(screw, "spec", None), LeadScrewSpec) \
             else screw
         if not isinstance(spec, LeadScrewSpec):
@@ -161,6 +196,7 @@ class LeadScrewPair:
                 raise GearError(f"LeadScrewPair: the {nut_spec.name} nut is for a {nut_spec.thread_d.value:g}mm "
                                 f"screw, the screw is {spec.name}: a nut for its diameter", source=source)
         self.screw, self.nut, self.hand = spec, nut_spec, spec.thread.hand
+        self._screw_part = screw if isinstance(screw, Part) else None
 
     def __repr__(self) -> str:
         return f"LeadScrewPair({self.screw.name})"
@@ -169,8 +205,47 @@ class LeadScrewPair:
     def lead(self) -> Quantity:
         return self.screw.lead
 
+    @property
+    def screw_part(self):
+        """The screw's part, when one was given (R1: what `drives` reads its length, mass and place from)."""
+        return getattr(self, "_screw_part", None)
+
     def travel(self, angle) -> Quantity:
         """How far the nut moves (along the screw's +z) as the screw turns `angle`."""
         a = require(angle, "angle", "LeadScrewPair.travel angle", caller_source()).value
         h = 1.0 if self.hand == "right" else -1.0
         return Quantity(round(-h * self.lead.value * a / 360.0, 12) + 0.0, "length")
+
+
+class BallScrewPair(LeadScrewPair):
+    """`mech.BallScrewPair(screw, nut=None, *, supports=(), coupler=None)` (R1 spec §3): a ball screw
+    (`aicad.parts.BallScrew` or its spec) and its nut (`BallNut` or its spec, for its size), a `LeadScrewPair` in
+    every way the kits read one (a `Train` link, `turns`, a `Slide`'s drive), with a ball screw's efficiency (Hiwin:
+    about 0.9 both ways) in `drives`, and its `supports` (`EndSupport("BK10")` fixed, `EndSupport("BF10")`
+    supported) and `coupler` for its speed, buckling and stall checks: `drives` refuses a ball screw with none."""
+
+    kind = "ball"
+
+    def __init__(self, screw, nut=None, *, supports=(), coupler=None):
+        from aicad.parts.screw_data import BallNutSpec, BallScrewSpec
+
+        source = caller_source()
+        self.supports, self.coupler = _ends(supports, coupler, source)
+        spec = screw.spec if isinstance(screw, Part) and isinstance(getattr(screw, "spec", None), BallScrewSpec) \
+            else screw
+        if not isinstance(spec, BallScrewSpec):
+            raise GearError(f"BallScrewPair screw is a BallScrew part or a ball screw spec (parts.ball_screw("
+                            f"\"SFU1204\")), got {value_text(screw)}", source=source)
+        nut_spec = nut.spec if isinstance(nut, Part) and isinstance(getattr(nut, "spec", None), BallNutSpec) else nut
+        if nut_spec is not None:
+            if not isinstance(nut_spec, BallNutSpec):
+                raise GearError(f"BallScrewPair nut is a BallNut part or its spec, got {value_text(nut)}",
+                                source=source)
+            if abs(nut_spec.screw_d.value - spec.d.value) > 1e-9:
+                raise GearError(f"BallScrewPair: the {nut_spec.name} nut is for a {nut_spec.screw_d.value:g}mm "
+                                f"screw, the screw is {spec.name}: BallNut(\"{spec.nut}\")", source=source)
+        self.screw, self.nut, self.hand = spec, nut_spec, "right"
+        self._screw_part = screw if isinstance(screw, Part) else None
+
+    def __repr__(self) -> str:
+        return f"BallScrewPair({self.screw.name})"

@@ -131,7 +131,7 @@ def _cases(node, decl, declared, g, path: list, reader, profile) -> list[Case]:
     on = set(path)
     chosen = decl.loads
     belts = [c.part for c in node.children.values() if isinstance(c.part, Belt)]
-    drives = [x for x in declared if isinstance(x, Drives)]
+    drives = [x for x in declared if isinstance(x, Drives) and not x.rule]  # R1: a screw drive's torque, once
     loads = [x for x in (chosen or ()) if isinstance(x, Load)]
     if chosen is None:
         want_belts, want_weight, want_drives = belts, True, drives

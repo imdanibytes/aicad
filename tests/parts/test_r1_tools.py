@@ -10,7 +10,8 @@ from aicad.core.units import N, Quantity, g, m, s
 from aicad.kernel.evaluate import port_frame
 from aicad.kernel.faces import volume_props
 from aicad.parts import EndMill, PartError, Spindle, tool_data as td
-from aicad.process import MATERIALS
+from aicad.process import MATERIALS, material_of
+from aicad.profile import Profile
 
 
 @pytest.mark.parametrize("cutter, holder, out", [
@@ -160,16 +161,13 @@ def _mine(**changes) -> td.ToolSpec:
 
 def test_a_spindle_of_your_own_builds_and_weighs_its_mass():
     """`Spindle(spec=ToolSpec(...))` is the escape hatch `spindle()` advertises: it builds, at the effective density of
-    its own mass over its body (not a material the registry lacks)."""
+    its own mass over its body (not a material the registry lacks), which the part carries itself (batch 3: the
+    global MATERIALS is not written)."""
     part = Spindle(spec=_mine(), nose=1 * mm)
-    key = part.material
-    try:
-        built = evaluate(part)
-        grams = volume_props(built.body.shape).Mass() / 1000 * MATERIALS[key]
-        assert grams == pytest.approx(2000, rel=0.01), grams
-        assert build(part).ok
-    finally:
-        MATERIALS.pop(key, None)
+    built = evaluate(part)
+    grams = volume_props(built.body.shape).Mass() / 1000 * material_of(part, Profile()).density.value
+    assert grams == pytest.approx(2000, rel=0.01), grams
+    assert build(part).ok
 
 
 def test_a_spindle_of_your_own_named_like_a_catalogue_head_does_not_change_the_catalogue_s():
@@ -179,11 +177,22 @@ def test_a_spindle_of_your_own_named_like_a_catalogue_head_does_not_change_the_c
     mine = dataclasses.replace(td.DC52_500W, mass=3000 * g)  # same name, another mass: not the catalogue's
     part = Spindle(spec=mine, nose=1 * mm)
     key = part.material
-    try:
-        assert key != "spindle_dc52_500w" and MATERIALS[key] == pytest.approx(before * 3000 / 1400, rel=1e-3)
-        assert MATERIALS["spindle_dc52_500w"] == before and Spindle("DC52_500W").material == "spindle_dc52_500w"
-    finally:
-        MATERIALS.pop(key, None)
+    assert key != "spindle_dc52_500w"
+    assert material_of(part, Profile()).density.value == pytest.approx(before * 3000 / 1400, rel=1e-3)
+    assert MATERIALS["spindle_dc52_500w"] == before and Spindle("DC52_500W").material == "spindle_dc52_500w"
+
+
+def test_a_spindle_of_your_own_leaves_the_material_registry_alone():
+    """B2 concern: reading a custom head's material (and building it) does not write the global MATERIALS, so a
+    long-lived worker does not grow it; two specs of one name keep their own densities."""
+    before = dict(MATERIALS)
+    light = Spindle(spec=_mine(), nose=1 * mm)
+    heavy = Spindle(spec=dataclasses.replace(_mine(), mass=3000 * g), nose=1 * mm)
+    assert light.material == heavy.material and build(light).ok and build(heavy).ok
+    assert MATERIALS == before
+    ratio = material_of(heavy, Profile()).density.value / material_of(light, Profile()).density.value
+    assert ratio == pytest.approx(1.5, rel=1e-9)
+    assert material_of(light, Profile()).to_dict().get("density") is not None  # the tree shows it
 
 
 @pytest.mark.parametrize("changes, words", [

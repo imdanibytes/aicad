@@ -246,8 +246,17 @@ def material_names(profile) -> list[str]:
     return sorted(set(MATERIALS) | set(profile.materials) | {ANONYMOUS})
 
 
+def _own_density(part, name: str) -> Quantity | None:
+    """R1: the density a bought part carries for a material of its own (a `Spindle` or an `Extrusion` of a spec of
+    your own: its mass over its body), from its class's `own_density(name)`; None when it has none. The part carries
+    it, so no global registry is written (and two specs of one name keep their own)."""
+    own = getattr(type(part), "own_density", None)
+    return own(part, name) if callable(own) else None
+
+
 def material_of(part, profile, *, strict: bool = True) -> Resolved:
-    """`part`'s effective material under `profile`, with its density. No
+    """`part`'s effective material under `profile`, with its density (the
+    project's, the built-in, or one the part carries itself: `_own_density`). No
     material named anywhere is the project's anonymous material (name None,
     `profile.density`), shown as `"default"`. With `strict`, an unknown
     name raises `unknown-material`; without, it comes back with no density."""
@@ -258,6 +267,8 @@ def material_of(part, profile, *, strict: bool = True) -> Resolved:
             return Resolved(ANONYMOUS, "project", profile.density)
         return Resolved(name, "project", material_density(name, profile))
     density = material_density(value, profile) if isinstance(value, str) else None
+    if density is None and isinstance(value, str):
+        density = _own_density(where, value)
     if density is None and strict:
         raise UnknownMaterialError(
             f"unknown material {_shown(value)} (materials: {', '.join(material_names(profile))}; "

@@ -4,7 +4,7 @@ cutting force acts at the cutter's `tip`: `Load(self.cutter.tip, ...)`. Pure Pyt
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder
 from aicad.core.part import Part
-from aicad.core.units import Length, mm
+from aicad.core.units import Length, Quantity, mm
 from aicad.errors import caller_source
 from aicad.parts.data import PartError, _plain
 from aicad.parts.tool_data import (C3D_201, ER11, DC52_500W, ColletSpec, EndMillSpec, ToolSpec, collet,
@@ -16,12 +16,12 @@ class Spindle(Part):
     edge at z = 0, its body up to `body_l` (the band its mount grips: the body's diameter, `clamp_d`; a Kress its 24mm
     collar under a body of the spec's `section_w` x `section_h`), its nose down to the collet nut's face at z = -nose.
     `nose` (from the band's lower edge to the nut's face) is the maker's where one publishes it (the Kress's 27.7mm)
-    and else a parameter: measure yours (no maker of a 52, 65 or 80mm spindle or a Makita or DeWalt publishes it; a wrong one moves the tip
-    and every Z check). Ports `clamp` (the band's lower edge on the axis, n +z: the mount's bore seats it), `nut`
-    (the nut's face on the axis, n -z: `joint(self.spindle.nut, self.cutter.nut)` puts a cutter in its collet),
-    `top`. A cutter's shank sits inside its nose by design: no no_interference between them. Its material is an
-    effective density (its spec's mass over its body; a `ToolSpec` of your own gets its own), so it weighs its
-    catalogue mass."""
+    and else a parameter: measure yours (no maker of a 52, 65 or 80mm spindle or a Makita or DeWalt publishes it; a
+    wrong one moves the tip and every Z check). Ports `clamp` (the band's lower edge on the axis, n +z: the mount's
+    bore seats it), `nut` (the nut's face on the axis, n -z: `joint(self.spindle.nut, self.cutter.nut)` puts a cutter
+    in its collet), `top`. A cutter's shank sits inside its nose by design: no no_interference between them. Its
+    material is an effective density (its spec's mass over its body; a `ToolSpec` of your own carries its own,
+    `own_density`), so it weighs its catalogue mass."""
 
     process = "none"
     spec: ToolSpec = DC52_500W
@@ -36,6 +36,14 @@ class Spindle(Part):
     @property
     def material(self) -> str:
         return self.spec.material
+
+    def own_density(self, name: str):
+        """The density of its spec's own material (a `ToolSpec` of your own: its mass over its body), for
+        `aicad.process.material_of`; None for any other material (a catalogue head's is in `MATERIALS`)."""
+        s = self.spec
+        if name != s.material or not name.startswith("spindle_custom_"):
+            return None
+        return Quantity(s.effective_density(), "density")
 
     def build(self):
         s = self.spec

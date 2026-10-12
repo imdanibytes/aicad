@@ -655,14 +655,21 @@ class FootSpec(_BoughtIn):
     def part(self) -> str:
         return f'Foot("{self.name}")'
 
+    def span(self) -> str:
+        """`"6.35kg to 13.6kg"` or `"up to 54.6kg"`: its load window per foot, without its source (`feet_ok`'s
+        refusals name it so); "" when it has none."""
+        if self.load_max is None:
+            return ""
+        lo = f"{self.load_min.value / 1000:.3g}kg to " if self.load_min is not None else "up to "
+        return f"{lo}{self.load_max.value / 1000:.3g}kg"
+
     def window(self) -> str:
         """`"6.35kg to 13.6kg per foot (Sorbothane ...)"`, or `"no load rating (3M ...)"`."""
         if self.load_max is None:
             return f"no load rating ({self._unrated()})"
-        lo = f"{self.load_min.value / 1000:.3g}kg to " if self.load_min is not None else "up to "
         where = getattr(self.load_max, "source", None)
         own = self.source or "your own (no source given)"
-        return f"{lo}{self.load_max.value / 1000:.3g}kg per foot ({where.title if where is not None else own})"
+        return f"{self.span()} per foot ({where.title if where is not None else own})"
 
     def _unrated(self) -> str:
         """Why a foot has no load window: 3M's Bumpons have none; aicad read Keystone's catalogue for its sizes; a

@@ -165,7 +165,7 @@ def test_a_coefficient_of_your_own_is_used_linearly(cut, kc, k):
 @examples(200)
 def test_the_spindles_cap_is_constant_torque_and_stalls_when_over(cut, head, at):
     """F̄t ≤ P·min(1, n/n_max)/vc: below its top speed the cap does not change with rpm (constant torque)."""
-    material, spec, fz, ap, ae = cut
+    spec = cut[1]
     power, lo, hi = SPINDLES[head]
     n = hi if at is None else lo + (hi - lo) * at
     kw = {"spindle": td.SPINDLES[head]} if at is None else {"spindle": td.SPINDLES[head], "rpm": n * rpm}

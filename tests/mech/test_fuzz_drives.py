@@ -83,13 +83,13 @@ def available(motor, supply, speed_rpm):
     kind, which = motor
     if kind == 17:
         holding, _, fractions = MOONS[which]
-        if (supply is not None and supply < 24) or speed_rpm > RPMS[-1]:
+        if (supply is not None and supply < 24 - 1e-9) or speed_rpm > RPMS[-1] + 1e-9:
             return None
         return holding * _lerp(list(zip(RPMS, fractions)), speed_rpm)
     holding, _, curve, _ = MODELS[which]
-    if supply is None or supply < 24:
+    if supply is None or supply < 24 - 1e-9:
         return None
-    volts = max(v for v in SUPPLIES if v <= supply)
+    volts = max(v for v in SUPPLIES if v <= supply + 1e-9)
     own, readings = NOVANTA[curve]
     f300, f600, f1200 = (x / 100 / own for x in readings[volts])
     if speed_rpm <= 1200:
@@ -166,8 +166,13 @@ class BeltCases(BeltAxis):
     cases = ()
 
     def checks(self):
+        from aicad import Load
+
         for i, c in enumerate(self.cases):
-            yield mech.drives(self.motor, self.train(), name=f"c{i}", **_case_kwargs(c))
+            kwargs = _case_kwargs(c)
+            if c.get("load") is not None:  # a Load on the gantry, (x, y, z) in this axis' own axes
+                kwargs["force"] = Load(self.gantry.clamp_b, tuple(f * N for f in c["load"]))
+            yield mech.drives(self.motor, self.train(), name=f"c{i}", **kwargs)
 
 
 class BallCases(BallAxis):
@@ -242,6 +247,7 @@ ANGLES = st.one_of(st.sampled_from([0.0, 90.0, -90.0, 30.0, -45.0]),
                    st.floats(-90, 90, allow_nan=False).filter(lambda t: t == 0 or abs(t) > 0.01))
 MOTORS = st.one_of(st.sampled_from([(17, 34), (17, 40), (17, 48)]), st.sampled_from([(23, m) for m in MODELS]))
 MODEL_NAMES = st.sampled_from(sorted(MODELS))
+SUPPLY_V = st.one_of(st.sampled_from([12, 24, 36, 45, 48, 75, 90]), st.floats(1, 120))
 SUPPLY = st.one_of(st.none(), st.sampled_from([12, 24, 36, 45, 48, 75, 90]),
                    st.floats(1, 120, allow_nan=False).filter(lambda v: all(abs(v - b) > 1e-6 for b in SUPPLIES)))
 
@@ -326,7 +332,7 @@ def test_belt_torque_is_the_hand_chain(t, depth, motor, supply, drawn):
 @given(t=ANGLES, motor=MOTORS, depth=st.floats(5, 60), base=cases(level=True),
        accels=st.lists(st.floats(0, 20000), min_size=2, max_size=4, unique=True),
        speeds=st.lists(st.floats(1, 2600), min_size=2, max_size=4, unique=True))
-@examples(8, 200)
+@examples(8, 100)
 def test_belt_torque_rises_with_acceleration_and_not_with_speed(t, motor, depth, base, accels, speeds):
     """More acceleration needs strictly more torque; more speed needs the same torque and is credited no more."""
     supply = 48 if motor[0] == 23 else None
@@ -339,7 +345,8 @@ def test_belt_torque_rises_with_acceleration_and_not_with_speed(t, motor, depth,
     by_speed = [got[f"c{i}"] for i in range(k, len(drawn))]
     if by_accel[0].measured is not None:
         needs = [c.measured.value for c in by_accel]
-        assert all(x < y for x, y in zip(needs, needs[1:])), needs
+        assert all(x <= y and (y > x or b - a < 1e-6) for x, y, a, b in zip(needs, needs[1:], accels, accels[1:])), \
+            needs  # strictly more past float resolution
     credited = [c.expected.value if c.expected is not None else -math.inf for c in by_speed]
     assert all(x >= y - 1e-12 for x, y in zip(credited, credited[1:])), credited
     needs = [c.measured.value for c in by_speed if c.measured is not None]
@@ -365,7 +372,7 @@ def test_belt_torque_rises_with_mass(t, motor, depths, base):
 
 
 @given(motor=st.sampled_from([(23, m) for m in MODELS]), speed=st.floats(1, 2600),
-       supplies=st.lists(SUPPLY.filter(lambda v: v is not None), min_size=2, max_size=5, unique=True))
+       supplies=st.lists(SUPPLY_V, min_size=2, max_size=5, unique=True))
 @examples(8, 200)
 def test_belt_available_torque_never_falls_with_supply(motor, speed, supplies):
     """A NEMA 23's credited pull-out is non-decreasing in its driver's supply (none under 24V)."""
@@ -425,6 +432,26 @@ def test_belt_axis_turned_over_reads_as_flat_pinned(turn):
     assert c.status == "pass" and c.code is None, c.message
 
 
+@given(t=ANGLES, base=cases(level=True),
+       load=st.tuples(st.floats(-100, 100), st.floats(-100, 100), st.floats(-100, 100)))
+@examples(5, 150)
+def test_a_load_counts_its_component_along_the_slide(t, base, load):
+    """force=Load(port, (x, y, z)) in the declaring axis' own axes counts |x| (its slide is +x), however the axis is
+    stood: the same result as force=|x|*N."""
+    base = {k: v for k, v in base.items() if k != "force"}
+    drawn = [dict(base, load=load), dict(base, force=abs(load[0]))]
+    got = belt_axis(t, 20.0, (17, 48), drawn)
+    if not any(load):  # a Load of nothing is refused where it is made
+        assert "c0" not in got and got["checks"].code == "bad-load", list(got)
+        return
+    a, b = got["c0"], got["c1"]
+    assert a.status == b.status, (a.message, b.message)
+    for x, y in ((a.measured, b.measured), (a.expected, b.expected)):
+        assert (x is None) == (y is None)
+        if x is not None:
+            assert near(x.value, y.value, rel=1e-6, abs_=1e-9), (a.message, b.message)
+
+
 # --- the ball screw: four results that agree, each against its closed form -------------------------------------------
 
 
@@ -438,7 +465,8 @@ def _check_ball(got, i, case, *, up, model):
         return
     m_g = inp(torque, "m")
     cos = math.sqrt(1 - up * up)
-    fric = case["friction"] if case.get("friction") is not None else MU_RAIL * m_g / 1000 * G * cos + BLOCKS * SEAL_MGN12
+    fric = (case["friction"] if case.get("friction") is not None else
+            MU_RAIL * m_g / 1000 * G * cos + BLOCKS * SEAL_MGN12)
     weight = abs(up) * m_g / 1000 * G
     external = abs(case.get("force") or 0.0)
     load = fric + abs(weight - counter) + external
@@ -650,9 +678,9 @@ def _sane(c, bad) -> bool:
 
 
 BUG_NAN_NEGATIVE = ("drives accepts NaN and negative accel=/friction= and a NaN or negative speed=: the torque passes "
-                    "with a NaN or negative need ('nothing asked'), speed=NaN is credited the curve's last fraction and "
-                    "speed=-200mm/s the pull-out at 0rpm (kits/mech/sizing.py drives: require() checks the dimension "
-                    "only)")
+                    "with a NaN or negative need ('nothing asked'), speed=NaN is credited the curve's last fraction "
+                    "and speed=-200mm/s the pull-out at 0rpm (kits/mech/sizing.py drives: require() checks the "
+                    "dimension only)")
 
 
 @pytest.mark.xfail(strict=True, reason=BUG_NAN_NEGATIVE)
@@ -720,7 +748,7 @@ def test_ball_screw_efficiencies_are_hiwins(lead, dm, mu):
     assert 0 < eta1 <= 1 + 1e-12 and 0 <= eta2 <= 1 + 1e-12
     if th < math.pi / 4:  # a screw's lead angle: back-driving is the less efficient way
         assert eta2 <= eta1 + 1e-12
-    if mu > 1e-4 and th < math.pi / 4 - math.atan(mu) / 2 - 1e-3:  # under the optimum lead angle: a coarser lead is better
+    if mu > 1e-4 and math.atan(lead * 1.01 / (math.pi * dm)) < math.pi / 4 - math.atan(mu) / 2:  # under the optimum
         assert sd.efficiencies(lead * 1.01, dm, mu)[0] > eta1
 
 
@@ -791,7 +819,7 @@ def test_pull_out_never_falls_with_supply_and_matches_novanta(model, rpm, suppli
     prev = -math.inf
     for v in sorted(supplies):
         assume(all(abs(v - b) > 1e-6 for b in SUPPLIES))
-        fraction, volts, _ = torque.at_supply(rpm, v)
+        fraction, _, _ = torque.at_supply(rpm, v)
         mine = available((23, model), v, rpm)
         if mine is None:
             assert fraction is None

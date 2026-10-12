@@ -720,3 +720,45 @@ def test_a_chain_whose_k_leaves_no_run_is_refused_at_its_line():
     for k in (None, 120 * mm):
         chain = DragChain(spec=dataclasses.replace(spec, k=k), stroke=300 * mm, position=150 * mm)
         assert volume(build(chain).built.shape) > 0
+
+
+# --- R1 final review (batch 8) carry-over 8: a chain's lines spaced under the pair's combined width, over a band ----
+
+
+class Thin(Part):
+    """A fin `t` thick along the chain's slide, 60mm across, 80mm tall."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+    t: Length = 1 * mm
+
+    def build(self):
+        self.body = Box(self.t, 60 * mm, 80 * mm)
+
+
+class ThinGrid(Grid):
+    """Grid with a thin fin on the y table at x -100, over the upper run (`fin_z` 100: clear of it; 60: in its way)."""
+
+    fin_t: Length = 0.3 * mm
+    fin_z: Length = 100 * mm
+
+    def build(self):
+        super().build()
+        self.fin = Thin(t=self.fin_t).at(-100 * mm, 100 * mm, self.fin_z)
+        self.y = mech.Slide(self.fin, along="+y", range=(-100 * mm, 100 * mm), at=0 * mm)
+
+
+def test_a_thin_part_by_a_chain_is_swept_on_few_lines():
+    """Carry-over 8: lines along the chain's own slide were spaced under the other's width alone, over the whole
+    range: a 0.3mm fin took 1040 lines (45s in the review's case). They are spaced under the fin's width and the
+    chain's height (the least any piece of it spans along the slide), over the band where the fin can meet it: 22."""
+    c = _turns(ThinGrid())
+    assert c.passed, c.message
+    lines = int(c.message.split("each pair on its own lines of fin's range across carriage: ", 1)[1].split(" ")[0])
+    assert lines <= 30, c.message
+    assert "a drag chain's width along its own slide its height (its bend's thickness, its least)" in c.message
+
+
+def test_a_thin_part_in_the_chains_way_is_still_found():
+    c = _turns(ThinGrid(fin_z=60 * mm))
+    assert not c.passed and "chain and" in c.message and "fin touch or overlap" in c.message, c.message

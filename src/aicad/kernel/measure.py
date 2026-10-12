@@ -2880,6 +2880,8 @@ def _grid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
         message = (f"each pair along each of its slides in turn, the others on lines (where they are built, and "
                    f"spaced under the pair's combined width across each over the band where their boxes meet): "
                    f"{count(lines_total, met)}{tail}")
+    if any(x.chains for x in grid.slides):  # final review c8: what a drag chain's width is along its own slide
+        message += "; a drag chain's width along its own slide its height (its bend's thickness, its least)"
     message += _never_text(never, across, nearest)
     measured = [r for r in results if r.measured is not None]
     if measured:
@@ -3023,10 +3025,12 @@ def _chain_lines(node: Built, decl: RigidSweep, grid, i: int, chain, other, unit
     """A drag chain's pair's lines along the chain's own slide (`grid.slides[i]`, R1 batch 7): the slide re-solves
     the chain (its runs change length), so the rigid band (`grid_band`) does not hold. Where the chain's extent
     along the slide over its whole range (its two ends' boxes hold every place between: `kernel.chains.extent_along`)
-    meets the other's (moved with the slide too, when it moves it), lines over the slide's whole range spaced under
-    the other's width along it (every point of the chain moves at most as fast as the slide, relative to the other
-    too, so a region where they touch spans at least that width), its ends and where it is built; else none (they
-    never meet)."""
+    meets the other's (moved with the slide too, when it moves it), lines over the band of positions at which the
+    other's extent meets that one (the whole range when the slide does not move it), spaced under the pair's
+    combined width along it: the other's and the chain's height (final review carry-over 8: the other's alone made
+    a 0.3mm part's sweep take 45s; every piece of the drawn chain, a run or its bend, is at least its height along
+    the slide and moves at most as fast as the slide, relative to the other too, so a region where they touch spans
+    at least that width), the band's ends and where it is built; else none (they never meet)."""
     from aicad.kernel.chains import extent_along, travel_of
 
     slide = grid.slides[i]
@@ -3042,11 +3046,14 @@ def _chain_lines(node: Built, decl: RigidSweep, grid, i: int, chain, other, unit
         if gaps is not None:
             gaps.append(max(o0 + d0 - c1, c0 - (o1 + d1)))
         return []
-    width = o1 - o0
-    k = max(1, math.ceil((slide.hi - slide.lo) / max(width - GRID_EPS, GRID_EPS)))
+    p0, p1 = slide.lo, slide.hi
+    if moved:  # final review c8: where the other's extent, moved with the slide, meets the chain's whole sweep
+        p0, p1 = grid_band(slide, (o0, o1), (c0, c1), moved) or (slide.lo, slide.hi)
+    width = (o1 - o0) + chain.spec.outer_h.value
+    k = max(1, math.ceil((p1 - p0) / max(width - GRID_EPS, GRID_EPS)))
     k += 1 - k % 2
-    lines = [slide.lo + (j + 0.5) * (slide.hi - slide.lo) / k for j in range(k)]
-    return sorted({round(p, 9) for p in (*lines, slide.lo, slide.hi, slide.at)})
+    lines = [p0 + (j + 0.5) * (p1 - p0) / k for j in range(k)]
+    return sorted({round(p, 9) for p in (*lines, p0, p1, *((slide.at,) if p0 <= slide.at <= p1 else ()))})
 
 
 def _allow_note(result: CheckResult, allow) -> CheckResult:

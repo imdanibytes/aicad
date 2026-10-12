@@ -596,7 +596,13 @@ def screw_fits(screw, length: Quantity, *, through, into, load=None, shear=None,
                              code="bad-check-args", source=source)
         item = holes.spec.item
         bolt = item.bolt if holes.spec.purpose == "insert" else item
-        if bolt.d != screw.d:
+        if holes.spec.fit == "stated":  # R1: a maker's hole of a stated diameter passes any screw thinner than it
+            if not screw.d.value < holes.spec.bore_d.value:
+                raise ModelError(f"screw_fits: {screw.name} ({value_text(screw.d)}) does not pass through "
+                                 f"{holes.path}, the maker's {value_text(holes.spec.bore_d)} hole for {bolt.name}: "
+                                 f"{bolt.name}, or another screw thinner than {value_text(holes.spec.bore_d)}",
+                                 code="bad-check-args", source=source)
+        elif bolt.d != screw.d:
             raise ModelError(f"screw_fits: the {what} hole is for {bolt.name}, not {screw.name}",
                              code="bad-check-args", source=source)
         if what == "through" and holes.spec.seat is not None and bolt.head != screw.head:
@@ -631,7 +637,7 @@ def _holes_text(value) -> str:
 
     if isinstance(value, Holes):
         made = str(value.spec) if value.spec is not None else f"Holes({value_text(2 * value.r * mm)}), no hole spec"
-        return f"{value.path} ({made})"
+        return f"{value.path} ({made}){screw_field_hint(value)}"
     if isinstance(value, Port):
         ref = value.ref
         if isinstance(ref, Holes) and ref.owner is value.owner:
@@ -640,6 +646,21 @@ def _holes_text(value) -> str:
         return (f"port {value} (a {value.kind} port; screw_fits takes the Holes itself, a direct child's feature "
                 f"like self.base.inserts)")
     return value_text(value)
+
+
+def screw_field_hint(holes) -> str:
+    """R1: a bare `Holes` of a bought part whose spec has a `screw` field left None (a spec of your own): the field
+    to add, `"; its spec names no screw: give it one, PillowBlockSpec(..., screw=M4)"`; else ""."""
+    import dataclasses
+
+    if holes.spec is not None:
+        return ""
+    spec = getattr(holes.owner, "spec", None)
+    if not dataclasses.is_dataclass(spec) or "screw" not in {f.name for f in dataclasses.fields(spec)}:
+        return ""
+    if spec.screw is not None:
+        return ""
+    return f"; its spec names no screw: give it one, {type(spec).__name__}(..., screw=M4)"
 
 
 def _other_thread(item, screw) -> bool:

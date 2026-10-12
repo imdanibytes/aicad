@@ -1,7 +1,6 @@
 """Feet and controller boards (G2b spec §1): `Foot` (3M Bumpon self-adhesive, Keystone screw-on) and `Board` (an
 Arduino Uno with a CNC shield, the EiBotBoard, BTT SKR Mini E3 V3, MKS DLC32), each with its sourced outline and
 holes. Pure Python."""
-from aicad.catalog import M3
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder, Holes
 from aicad.core.part import Part
@@ -40,9 +39,9 @@ class Foot(Part):
             self.body = Cylinder(d / 2, h).at(0 * mm, 0 * mm, -h)
         self.base_frame = Datum.frame(normal="+z")
         self.port("base", self.base_frame, hardware=s)
-        if s.family == "screw":
-            self.hole = Holes(_plain(s.hole_d)).through(self.body.top)
-            self.counterbore = Holes(_plain(s.cb_d), _plain(s.cb_depth)).through(self.body.bottom)
+        if s.family == "screw":  # R1: its hole for its screw, the head in its counterbore from below
+            self.hole = Holes(clearance(s.screw, d=_plain(s.hole_d), cbore=(_plain(s.cb_d), _plain(s.cb_depth)))
+                              ).through(self.body.bottom)
             self.screw_frame = Datum.frame(at=(0 * mm, 0 * mm, -h + _plain(s.cb_depth)), normal="-z")
             self.port("screw", self.screw_frame, hardware=s.screw)
 
@@ -74,10 +73,13 @@ class Board(Part):
         points = [xyz(x=u, y=v) for u, v in s.pattern()]
         self.slab = Box(_plain(s.length), _plain(s.width), t)
         # from the top, before the components envelope covers it: the screws go down into standoffs
-        self.mounting_holes = Holes(clearance(M3, "close"), at=points).through(self.slab.top)
+        # R1: the board's own drawn hole (the Uno's Ø3.2, the EBB's Ø3.302) for its spec's screw
+        made = clearance(s.screw, d=_plain(s.hole_d)) if s.screw is not None else _plain(s.hole_d)
+        self.mounting_holes = Holes(made, at=points).through(self.slab.top)
         self.parts = Box(_plain(s.length), _plain(s.width), _plain(s.parts_h)).at(0 * mm, 0 * mm, t)
         self.top_frame = Datum.frame(at=(0 * mm, 0 * mm, t), normal="+z")
         self.wells = Holes(WELL, _plain(s.parts_h), at=points).through(self.parts.top)
-        self.port("mounting", self.mounting_holes, face=self.slab.bottom, hardware=M3)
+        self.port("mounting", self.mounting_holes, face=self.slab.bottom,
+                  **({"hardware": s.screw} if s.screw is not None else {}))
         self.port("top", self.top_frame)
         self.port("bottom", self.slab.bottom, load="up")

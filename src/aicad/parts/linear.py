@@ -1,5 +1,4 @@
 """Rods, linear bearings, their supports and housings, miniature rails and their carriages (D1 spec §1). Pure."""
-from aicad.catalog import M3, M5
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder, Extrude, Holes
 from aicad.core.part import Part
@@ -65,7 +64,8 @@ class LinearBearing(Part):
 
 class ShaftSupport(Part):
     """A rod's end support (`ShaftSupport("SK8")`): its base on z = 0 (W along x, B along y), an upright block, the
-    rod's bore along +y at z = axis_h. Ports `base` (n −z), `axis` (n +y), `screws` (two Ø5.5 holes: M5)."""
+    rod's bore along +y at z = axis_h. Ports `base` (n −z), `axis` (n +y), `screws` (two Ø5.5 holes for its spec's
+    `screw`, M5)."""
 
     process = "none"
     material = "aluminium_6061"
@@ -83,19 +83,20 @@ class ShaftSupport(Part):
         self.axis_frame = Datum.frame(at=(0 * mm, -_plain(s.thickness) / 2, _plain(s.axis_h)), normal="+y")
         self.rod_bore = Holes(_plain(s.shaft), at=[xyz(x=0 * mm, z=_plain(s.axis_h))]).through(self.block.front)
         half = _plain(s.hole_pitch) / 2
-        self.holes = Holes(clearance(M5), at=[xyz(x=-half, y=0 * mm), xyz(x=half, y=0 * mm)]).through(
+        made = clearance(s.screw, d=_plain(s.hole_d)) if s.screw is not None else _plain(s.hole_d)
+        self.holes = Holes(made, at=[xyz(x=-half, y=0 * mm), xyz(x=half, y=0 * mm)]).through(
             self.base_plate.bottom)
         self.port("base", self.base_plate.bottom, hardware=s)
         self.port("axis", self.axis_frame)
-        self.port("screws", self.holes, hardware=M5)
+        self.port("screws", self.holes, **({"hardware": s.screw} if s.screw is not None else {}))
 
 
 class BearingBlock(Part):
     """A linear bearing's housing (`BearingBlock("SC8UU")`): its base on z = 0 (`width` along x, `length` along y),
     the rod's bore along +y at z = axis_h. Ports `base` (n −z), `top` (n +z), `axis` (a frame on the axis at its
     front face, n +y), `screws` (the four taps in its top, the Holes `taps`: `screw_fits(M4, 8*mm, through=plate.holes,
-    into=block.taps)`), `through` (the same four as MYT's `hole_d` holes through the block, Ø3.4: an M3 from below,
-    hardware M3)."""
+    into=block.taps)`), `through` (the same four as MYT's `hole_d` holes through the block for its spec's `screw`: an
+    SC8UU's Ø3.4 takes an M3 from below, an SC10UU's Ø4.3 an M4)."""
 
     process = "none"
     material = "aluminium_6061"
@@ -114,22 +115,24 @@ class BearingBlock(Part):
         self.taps = Holes(tapped(s.tap), _plain(s.tap_depth),
                           at=[xyz(x=x, y=y) for x, y in ((-u, -v), (u, -v), (u, v), (-u, v))]).through(self.body.top)
         # the taps' drill goes on through the block (MYT's through holes), so an M3 bolts it down from below
-        self.through_holes = Holes(_plain(s.hole_d),
-                                   at=[xyz(x=x, y=y) for x, y in ((-u, -v), (u, -v), (u, v), (-u, v))]).through(
-            self.body.bottom)
+        made = clearance(s.screw, d=_plain(s.hole_d)) if s.screw is not None else _plain(s.hole_d)
+        # the whole block's height: a spec hole would stop where it first comes out (into a tap's drill)
+        self.through_holes = Holes(made, _plain(s.height),
+                                   at=[xyz(x=x, y=y) for x, y in ((-u, -v), (u, -v), (u, v), (-u, v))]
+                                   ).through(self.body.bottom)
         self.axis_frame = Datum.frame(at=(0 * mm, -_plain(s.length) / 2, _plain(s.axis_h)), normal="+y")
         self.port("base", self.body.bottom, hardware=s)
         self.port("top", self.body.top)
         self.port("axis", self.axis_frame)
         self.port("screws", self.taps, hardware=s.tap)
-        self.port("through", self.through_holes, hardware=M3)
+        self.port("through", self.through_holes, **({"hardware": s.screw} if s.screw is not None else {}))
 
 
 class Rail(Part):
     """A miniature linear rail (`Rail("MGN12", length=200*mm)`): along +x from x = 0 to `length`, centred on y = 0,
     its base on z = 0. Ports `base` (n −z), `top` (n +z: a carriage's seat), `screws` (its counterbored holes, at
-    `pitch` and centred: `spec.holes(length)`; drawn as ISO 273's loose M3, Ø3.6, for HIWIN's Ø3.5, so
-    `screw_fits(through=rail.holes)` reads them, under HIWIN's Ø6.0 x 4.5 counterbore)."""
+    `pitch` and centred: `spec.holes(length)`; HIWIN's own Ø3.5 under its Ø6.0 x 4.5 counterbore for the rail table's
+    M3, `hole.clearance(M3, d=3.5*mm, cbore=(6*mm, 4.5*mm))` (R1), so `screw_fits(through=rail.holes)` reads them)."""
 
     process = "none"
     material = "steel"
@@ -147,10 +150,9 @@ class Rail(Part):
         s = self.spec
         L = self.length
         self.body = Box(L, _plain(s.width), _plain(s.height)).at(L / 2, 0 * mm, 0 * mm)
-        # the counterbore is the screw's head + recess deep: MGN12's 4.5mm is M3's 3mm head + 1.5, MGN9's 3.5 + 0.5
-        recess = _plain(s.cbore_h) - s.screw.head_h
-        self.holes = Holes(clearance(s.screw, "loose", seat="counterbore", recess=recess),
-                           at=[xyz(x=x, y=0 * mm) for x in s.holes(L)]).through(self.body.top)
+        # R1: HIWIN's own hole and counterbore (MGN12: Ø3.5 under Ø6.0 x 4.5) for the rail table's screw
+        made = clearance(s.screw, d=_plain(s.hole_d), cbore=(_plain(s.cbore_d), _plain(s.cbore_h)))
+        self.holes = Holes(made, at=[xyz(x=x, y=0 * mm) for x in s.holes(L)]).through(self.body.top)
         self.port("base", self.body.bottom, hardware=s)
         self.port("top", self.body.top)
         self.port("screws", self.holes, hardware=s.screw)

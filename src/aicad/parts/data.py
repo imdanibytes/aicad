@@ -91,6 +91,15 @@ WIHA_PH2 = Source("Wiha SoftFinish PH2", "shaft Ø6, handle Ø36 (search summary
 FLANGE_23_TYPICAL = Source("a NEMA 23's flange", "5mm thick, its through holes in it", "typical",
                            note="MOONS' p. 43 drawing read gives no flange thickness; 57mm steppers' flanges are about "
                                 "5mm: check your part")
+SCREW_FOR_HOLE = Source("the screw a maker's hole takes", "the metric screw whose ISO 273 clearances (close to "
+                        "loose) bracket the hole", "typical",
+                        note="assumed: the drawings give the hole, not the screw (R1: aicad names the screw so "
+                             "screw_fits and reach can read the hole)")
+NEMA23_SCREW = Source("the screw a NEMA 23's flange holes take", "M4: the Ø5.0 +/-0.25 holes (Novanta) clear it at any "
+                      "tolerance; #10 (4.83mm) only near nominal; M5 (5.0mm) not", "typical",
+                      url="https://novanta.com/robotics-automation/wp-content/uploads/sites/3/2026/01/"
+                          "Nema23_motors_2022.pdf",
+                      note="R1 research: the hole equals M5's nominal diameter rather than clearing it")
 HAND_TYPICAL = Source("the hand turning a key or a driver", "a Ø20 x 20mm zone beyond its shaft", "typical",
                       note="the D1 spec's Ø20mm; no source on tool-swing room: the reach check is conservative")
 
@@ -169,6 +178,11 @@ class _BoughtIn:
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}({self.name})"
+
+
+def _screw_extra(screw, source: Source = SCREW_FOR_HOLE) -> dict:
+    """The catalog's line for the screw a part's holes take (R1), its source named; nothing when it names none."""
+    return {} if screw is None else {"screw": f"{screw.name} ({source.where})"}
 
 
 def _refuse(what: str, given, have: str, own: str):
@@ -300,7 +314,7 @@ def _nema(size, length) -> NemaSpec:
                         card.SHAFT_L_17, card.FLAT_L_17, card.FLAT_17, face.tapped, None, M3, CONNECTOR,
                         torque=torque)
     return NemaSpec(23, chosen, lengths, face.flange, face.bolts, face.pilot, face.pilot_h, face.shaft,
-                    card.SHAFT_L_23, card.FLAT_L_23, card.FLAT_23, None, face.flange_hole, M5, CONNECTOR,
+                    card.SHAFT_L_23, card.FLAT_L_23, card.FLAT_23, None, face.flange_hole, face.screw, CONNECTOR,
                     sourced(5 * mm, FLANGE_23_TYPICAL), torque=torque)
 
 
@@ -429,6 +443,7 @@ class FlangeNutSpec(_BoughtIn):
     hole_d: Quantity
     pcd: Quantity
     holes: int = 4
+    screw: Bolt | None = None  # R1: the screw its holes take (None: a spec of your own that names none)
     source: str = field(default="", compare=False)
 
     @property
@@ -436,7 +451,7 @@ class FlangeNutSpec(_BoughtIn):
         return f'FlangeNut("{self.name}")'
 
     def extra(self) -> dict:
-        return {"holes": self.holes}
+        return {"holes": self.holes, **_screw_extra(self.screw)}
 
     def pattern(self) -> list[tuple[Quantity, Quantity]]:
         """The holes' centres about the nut's axis, from 45deg counter-clockwise, for `Holes(at=)`."""
@@ -445,7 +460,7 @@ class FlangeNutSpec(_BoughtIn):
                 for a in (math.radians(45 + 360 * k / self.holes) for k in range(self.holes))]
 
 
-T8 = FlangeNutSpec("T8", *_s((8, 22, 3.5, 15, 10, 3.5, 16), T8_VENDORS))
+T8 = FlangeNutSpec("T8", *_s((8, 22, 3.5, 15, 10, 3.5, 16), T8_VENDORS), screw=M3)
 FLANGE_NUTS = {"T8": T8}
 
 
@@ -551,16 +566,20 @@ class ShaftSupportSpec(_BoughtIn):
     thickness: Quantity
     hole_d: Quantity
     block_w: Quantity
+    screw: Bolt | None = None  # R1: the screw its holes take
     source: str = field(default="", compare=False)
 
     @property
     def part(self) -> str:
         return f'ShaftSupport("{self.name}")'
 
+    def extra(self) -> dict:
+        return _screw_extra(self.screw)
+
 
 _SH = {"SK8": (8, 20, 42, 32.8, 6, 32, 14, 5.5, 21), "SK10": (10, 20, 42, 32.8, 6, 32, 14, 5.5, 21),
        "SK12": (12, 23, 42, 37.5, 6, 32, 14, 5.5, 21)}
-SHAFT_SUPPORTS = {n: ShaftSupportSpec(n, *_s(v, MYT_SH)) for n, v in _SH.items()}
+SHAFT_SUPPORTS = {n: ShaftSupportSpec(n, *_s(v, MYT_SH), screw=M5) for n, v in _SH.items()}
 SK8, SK10, SK12 = SHAFT_SUPPORTS.values()
 
 
@@ -588,6 +607,7 @@ class BearingBlockSpec(_BoughtIn):
     tap_depth: Quantity
     hole_d: Quantity
     tap: Bolt = M4
+    screw: Bolt | None = None  # R1: the screw its `hole_d` through holes take, from below
     source: str = field(default="", compare=False)
 
     @property
@@ -599,12 +619,13 @@ class BearingBlockSpec(_BoughtIn):
         return ("bearing block", "linear bearing block", "pillow linear", "scs", "sc", "scs" + self.name[2:].lower())
 
     def extra(self) -> dict:
-        return {"tap": self.tap.name}
+        return {"tap": self.tap.name, **_screw_extra(self.screw)}
 
 
-_SC = {"SC8UU": ((8, 11, 34, 22, 24, 18, 30, 8, 3.4), M4), "SC10UU": ((10, 13, 40, 26, 28, 21, 35, 12, 4.3), M5),
-       "SC12UU": ((12, 15, 42, 28, 30.5, 26, 36, 12, 4.3), M5)}
-BEARING_BLOCKS = {n: BearingBlockSpec(n, *_s(v, MYT_SC), tap) for n, (v, tap) in _SC.items()}
+_SC = {"SC8UU": ((8, 11, 34, 22, 24, 18, 30, 8, 3.4), M4, M3),
+       "SC10UU": ((10, 13, 40, 26, 28, 21, 35, 12, 4.3), M5, M4),
+       "SC12UU": ((12, 15, 42, 28, 30.5, 26, 36, 12, 4.3), M5, M4)}
+BEARING_BLOCKS = {n: BearingBlockSpec(n, *_s(v, MYT_SC), tap, screw) for n, (v, tap, screw) in _SC.items()}
 SC8UU, SC10UU, SC12UU = BEARING_BLOCKS.values()
 
 
@@ -804,11 +825,15 @@ class PillowBlockSpec(_BoughtIn):
     hole_pitch: Quantity
     axis_h: Quantity | None = None
     style: str = "flange"
+    screw: Bolt | None = None  # R1: the screw its holes take (None: a spec of your own that names none)
     source: str = field(default="", compare=False)
 
     @property
     def part(self) -> str:
         return f'PillowBlock("{self.name}")'
+
+    def extra(self) -> dict:
+        return _screw_extra(self.screw)
 
 
 def _span(v: float, lo: float, hi: float, source: Source) -> Sourced:
@@ -816,9 +841,9 @@ def _span(v: float, lo: float, hi: float, source: Source) -> Sourced:
 
 
 KFL08 = PillowBlockSpec("KFL08", *_s((8,), KFL_VENDORS), _span(48, 47, 48, KFL_VENDORS), *_s((27, 11), KFL_VENDORS),
-                        _span(5, 4.8, 5, KFL_VENDORS), _span(36.5, 36, 37, KFL_VENDORS))
+                        _span(5, 4.8, 5, KFL_VENDORS), _span(36.5, 36, 37, KFL_VENDORS), screw=M4)
 KP08 = PillowBlockSpec("KP08", *_s((8, 55, 13, 29), KP_VENDORS), _span(5, 4.8, 5, KP_VENDORS),
-                       *_s((42, 15), KP_VENDORS), style="pillow")
+                       *_s((42, 15), KP_VENDORS), style="pillow", screw=M4)
 PILLOW_BLOCKS = {"KFL08": KFL08, "KP08": KP08}
 
 

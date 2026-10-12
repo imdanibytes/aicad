@@ -26,7 +26,7 @@ def test_nema_14_and_23():
     assert (m14.flange, m14.bolts, m14.tapped, m14.pilot, m14.length) == (35.3 * mm, 26 * mm, 3 * mm, 22 * mm, 36 * mm)
     assert (m23.flange, m23.bolts, m23.flange_hole, m23.pilot, m23.pilot_h, m23.shaft, m23.shaft_length,
             m23.flat) == (56.4 * mm, 47.14 * mm, 5 * mm, 38.1 * mm, 1.6 * mm, 6.35 * mm, 20.6 * mm, 5.8 * mm)
-    assert m23.tapped is None and m23.screw is M5 and m23.length == 55 * mm
+    assert m23.tapped is None and m23.screw is M4 and m23.length == 55 * mm  # R1: Novanta's Ø5.0 clears no M5
     assert data.nema(17, length=48 * mm).length == 48 * mm
 
 

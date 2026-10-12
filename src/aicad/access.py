@@ -277,8 +277,10 @@ def reach(holes, tool=None, room=None, *, at=None, without=None, desk=True, name
                     and screw_of(t.spec) is not None)
         ok_port = isinstance(t, Port) and t.kind in ("frame", "datum") and isinstance(t.hardware, (Bolt, WoodScrew))
         if not (ok_holes or ok_port):
+            from aicad.checks import screw_field_hint
+
             held = (f": {t.path} ({t.spec if t.spec is not None else 'a bare diameter'}) holds no screw"
-                    if isinstance(t, Holes) else "")
+                    f"{screw_field_hint(t)}" if isinstance(t, Holes) else "")
             raise _bad(f"reach takes a Holes a screw is driven through or into (hole.clearance, hole.pilot, "
                        f"hole.insert, hole.tapped, hole.nut_trap) of a direct child, a hole-pattern port of one (a "
                        f"servo's tabs), or a frame port whose hardware is a screw (a coupler's set_a, a pulley's "

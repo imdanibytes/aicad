@@ -3,8 +3,8 @@ sizes), and the plate that carries it. One spec constructor, `face(size)`:
 
 - `face(17)`: a 42.3mm flange, its 22.0mm pilot boss 2.0mm proud, four tapped holes on a 31.0mm square (M3 on
   metric motors, #4-40 UNC on inch ones), a 5mm shaft;
-- `face(23)`: a 56.4mm flange, its 38.1mm pilot boss 1.6mm proud, four 5mm through holes on a 47.14mm square (M5 or
-  #10 screws), a 6.35mm (1/4in) shaft.
+- `face(23)`: a 56.4mm flange, its 38.1mm pilot boss 1.6mm proud, four 5mm through holes on a 47.14mm square (M4
+  screws: the holes' 5.0 +/-0.25mm clears no M5; #10 near nominal), a 6.35mm (1/4in) shaft.
 
     from aicad.cards import nema_motor
     spec = nema_motor.face(17)
@@ -39,14 +39,14 @@ from aicad.cards import (Card, CardError, Convention, Outcome, Role, Rule, Sourc
                          rule, sourced)
 from aicad.cards._core import plain, project_allowance, whole
 from aicad.cards._geometry import dot, fit_rectangle, mm_text, perpendiculars, xyz
-from aicad.catalog import M3, M5, Bolt
+from aicad.catalog import M3, M4, Bolt
 from aicad.core.units import Quantity, inch, mm
 
 register_card(Card(
     name="nema_motor",
     title="NEMA 17 and 23 stepper motor faces (NEMA ICS 16 flange sizes)",
     summary="A stepper's mounting face and the plate that carries it: the pilot boss (22.0mm on NEMA 17, 38.1mm on "
-            "NEMA 23) and the plate's hole for it, the screws' square (31.0mm, M3 or #4-40; 47.14mm, M5 or #10) "
+            "NEMA 23) and the plate's hole for it, the screws' square (31.0mm, M3 or #4-40; 47.14mm, M4 or #10) "
             "centred on the pilot; the pilot recess's depth, the screws' length and the flange seating flat.",
     keywords=("NEMA 17", "NEMA17", "NEMA 23", "NEMA23", "ICS 16", "stepper", "stepper motor", "NEMA", "motor mount",
               "motor plate"),
@@ -81,8 +81,12 @@ SQUARE_TOL = Source("the makers' tolerance on the screws' square", "Trinamic QSH
 CENTRE_PLAY = Source("aicad, from ISO 273's fine clearance for M3", "(3.2mm - 3mm) / 2: the play each way a close "
                      "clearance hole leaves the screw", "typical",
                      note="the pilot places the motor, so its screws' holes must be centred on it within that play")
-M5_TYPICAL = Source("the bolt a NEMA 23 flange's 5.0 to 5.2mm through holes take", "M5 (5mm), or #10 (4.83mm)",
-                    "typical", note="no maker drawing read names the bolt; the holes are a clearance for either")
+M4_TYPICAL = Source("the bolt a NEMA 23 flange's Ø5.0 +/-0.25mm through holes take", "M4 (4mm) at any tolerance; "
+                    "#10 (4.83mm) near nominal; not M5 (5mm)", "typical",
+                    url="https://novanta.com/robotics-automation/wp-content/uploads/sites/3/2026/01/"
+                        "Nema23_motors_2022.pdf",
+                    note="no maker drawing read names the bolt; R1's research: the hole equals M5's nominal diameter "
+                         "rather than clearing it (Omega's 5.1 or 5.2 is the looser maker)")
 E_PLATE = Source("aicad working-to-a-standard, the motor plate example", "the plate thicker than the boss is tall",
                  "typical", note="a printed plate's pilot as a recess or through hole; nothing proud under the flange")
 _MOONS_URL = "https://shop.mev-elektronik.com/wp-content/uploads/MOONS_Hybrid_Stepper_Motors.pdf"
@@ -241,10 +245,10 @@ SCREWS_17 = Convention("screws", f"The screws are named: {M3} on a metric motor 
                        "#4-40 UNC on an inch one, from the plate side into the motor's tapped holes, as long as the "
                        f"plate is thick at the holes plus at most {TAPPED_17} (the threads' depth), so they clamp "
                        "before they bottom out.", NOVANTA_17)
-SCREWS_23 = Convention("flange-bolts", f"The bolts are named: {M5} typically (or #10 on an inch build; no maker "
-                       f"drawing names the bolt) through the flange's {FLANGE_HOLE_23} holes, into a tapped plate or "
-                       "through the plate's clearance holes to nuts, each reachable with a driver with the motor in "
-                       "place.", M5_TYPICAL)
+SCREWS_23 = Convention("flange-bolts", f"The bolts are named: {M4} (or #10 on an inch build; no maker drawing "
+                       f"names the bolt, and an M5 does not clear the hole at its tolerance) through the flange's "
+                       f"{FLANGE_HOLE_23} holes, into a tapped plate or through the plate's clearance holes to nuts, "
+                       "each reachable with a driver with the motor in place.", M4_TYPICAL)
 
 
 # --- the spec ------------------------------------------------------------------------------------------------------
@@ -311,7 +315,7 @@ class Nema17(NemaFace):
 
 @dataclass(frozen=True)
 class Nema23(NemaFace):
-    """NEMA 23: M5 (or #10) bolts through the flange's `flange_hole` through holes."""
+    """NEMA 23: M4 (or #10) bolts through the flange's `flange_hole` through holes (R1: M5 does not clear them)."""
 
     conventions: ClassVar[tuple[Convention, ...]] = (PILOT_DEPTH, FLANGE_SEAT, SCREWS_23)
 
@@ -334,7 +338,7 @@ def face(size: int = 17) -> NemaFace:
                       pilot_h=PILOT_H_17, shaft=SHAFT_17, shaft_length=SHAFT_L_17, flat_length=FLAT_L_17,
                       flat=FLAT_17, tapped=TAPPED_17, **common)
     if n == 23:
-        return Nema23("NEMA 23", size=23, screw=M5, flange=FLANGE_23, bolts=BOLTS_23, pilot=PILOT_23,
+        return Nema23("NEMA 23", size=23, screw=M4, flange=FLANGE_23, bolts=BOLTS_23, pilot=PILOT_23,
                       pilot_h=PILOT_H_23, shaft=SHAFT_23, shaft_length=SHAFT_L_23, flat_length=FLAT_L_23,
                       flat=FLAT_23, flange_hole=FLANGE_HOLE_23, **common)
     raise CardError(f"nema_motor.face({size!r}): the card has NEMA 17 and NEMA 23 faces: face(17) or face(23)",

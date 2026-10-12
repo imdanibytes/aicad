@@ -192,7 +192,7 @@ def test_the_rail_holes_are_counterbored_6_by_4_5(bodies):
     _, rail = bodies["rail"]
     walls = sorted({(c[2], c[5]) for c in _cylinders(rail, 3.0)})
     assert walls == [(3.5, 8.0)]  # Ø6.0 x 4.5 deep from the rail's top (8)
-    assert sorted({(c[2], c[5]) for c in _cylinders(rail, 1.8)}) == [(0.0, 3.5)]  # loose M3 (3.6) below it
+    assert sorted({(c[2], c[5]) for c in _cylinders(rail, 1.75)}) == [(0.0, 3.5)]  # HIWIN's own Ø3.5 below it (R1)
 
 
 def test_the_carriage_has_the_drawings_extent(bodies):

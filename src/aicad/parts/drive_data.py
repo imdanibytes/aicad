@@ -685,11 +685,15 @@ class BoardSpec(_BoughtIn):
     parts_h: Quantity
     holes: tuple = field(default=(), compare=False)
     own_words: tuple = field(default=(), compare=False)
+    screw: Bolt | None = M3  # R1: the screw its holes take (None: a spec of your own that names none)
     source: str = field(default="", compare=False)
 
     @property
     def words(self) -> tuple[str, ...]:
         return self.own_words
+
+    def extra(self) -> dict:
+        return {} if self.screw is None else {"screw": self.screw.name}
 
     @property
     def part(self) -> str:

@@ -1,11 +1,11 @@
 """Ball bearings and housed bearings (D1 spec §1): `BallBearing` (NSK's miniature bearings, open or flanged) and
 `PillowBlock` (vendor-typical KFL08 and KP08). Pure Python."""
-from aicad.catalog import M4
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder, Holes
 from aicad.core.part import Part
 from aicad.core.units import mm
 from aicad.core.xyz import xyz
+from aicad.hole import clearance
 from aicad.parts.data import BallBearingSpec, PillowBlockSpec, _plain, ball_bearing, pillow_block
 
 
@@ -42,8 +42,9 @@ class PillowBlock(Part):
     (y) plate `height` thick, its bore along +z through, two holes ±hole_pitch/2 on x; `axis` a frame on the bore's
     axis at the base, n +z. A pillow block (KP): `length` (x) x `width` (y, along the shaft) x `height`, its bore along
     +y at z = axis_h, two holes ±hole_pitch/2 on x through its foot; `axis` a frame on the axis at its front face,
-    n +y. Ports `base` (n −z), `axis`, `screws` (the two holes, M4: the vendors' Ø4.8 to 5 holes are ISO 273's
-    loose M4, 4.8, and pass no M5; the vendors' listings name no screw)."""
+    n +y. Ports `base` (n −z), `axis`, `screws` (the two holes for its spec's `screw`, M4 (R1: `hole.clearance(M4,
+    d=5*mm)`): the vendors' Ø4.8 to 5 holes are ISO 273's loose M4, 4.8, and pass no M5; the listings name no
+    screw); a spec of your own with no `screw` draws them bare, and screw_fits names the field."""
 
     process = "none"
     material = "steel"
@@ -59,8 +60,8 @@ class PillowBlock(Part):
         W = _plain(s.width)
         self.body = Box(_plain(s.length), W, _plain(s.height))
         half = _plain(s.hole_pitch) / 2
-        self.holes = Holes(_plain(s.hole_d), at=[xyz(x=-half, y=0 * mm), xyz(x=half, y=0 * mm)]).through(
-            self.body.bottom)
+        made = clearance(s.screw, d=_plain(s.hole_d)) if s.screw is not None else _plain(s.hole_d)
+        self.holes = Holes(made, at=[xyz(x=-half, y=0 * mm), xyz(x=half, y=0 * mm)]).through(self.body.bottom)
         if s.style == "pillow":
             h = _plain(s.axis_h)
             self.bore = Holes(_plain(s.bore), at=[xyz(x=0 * mm, z=h)]).through(self.body.front)
@@ -70,4 +71,4 @@ class PillowBlock(Part):
             self.axis_frame = Datum.frame(normal="+z")
         self.port("base", self.body.bottom, hardware=s)
         self.port("axis", self.axis_frame)
-        self.port("screws", self.holes, hardware=M4)
+        self.port("screws", self.holes, **({"hardware": s.screw} if s.screw is not None else {}))

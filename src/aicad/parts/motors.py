@@ -7,7 +7,7 @@ from aicad.core.features import Box, Cylinder, Extrude, Holes
 from aicad.core.part import Part
 from aicad.core.sketch import Sketch
 from aicad.core.units import mm
-from aicad.hole import tapped
+from aicad.hole import clearance, tapped
 from aicad.parts.data import CouplerSpec, NemaSpec, _plain, coupler, nema, set_screw
 
 # How far a NEMA 23's body stands back from each flange hole's axis behind the flange: an M5 washer's Ø10 (typical,
@@ -24,7 +24,8 @@ class Nema(Part):
     shaft), `shaft_tip`, `screws` (the tapped holes, the Holes `screw_holes`: `screw_fits(M3, 8*mm, through=plate.holes,
     into=motor.screw_holes)`).
     NEMA 23 is through-bolted: its `screws` are the drawing's Ø5.0 holes through its `flange_t` flange (typical
-    5mm), and the body behind is relieved at the corners so an M5 nut and washer sit behind each hole.
+    5mm), each `hole.clearance(M4, d=5*mm)` (R1: Novanta's 5.0 +/-0.25 clears an M4, not an M5), and the body behind
+    is relieved at the corners so a nut and washer (up to M5's) sit behind each hole.
 
     Its material is `stepper_motor`, an effective density: the solid body weighs what a motor does (280g for a
     NEMA 17-40, Leison/Hanpose 17HS4401)."""
@@ -61,7 +62,11 @@ class Nema(Part):
         self.connector = Box(w, proud, h).at(0 * mm, -(f / 2 + proud / 2), -L)
         if s.tapped is not None:
             self.screw_holes = Holes(tapped(s.screw), _plain(s.tapped), at=s.pattern()).through(self.body.top)
-        else:  # NEMA 23: the drawing's Ø5.0 through the flange (the motor's own hole, not an ISO 273 fit)
+        elif s.screw is not None:  # NEMA 23 (R1): the drawing's Ø5.0 for its screw (M4), from the flange's back:
+            # the bolt's head behind the flange, in the relieved corner, its shank through into the plate
+            self.screw_holes = Holes(clearance(s.screw, d=_plain(s.flange_hole)), at=s.pattern()).through(
+                self.back_frame)
+        else:  # a spec of your own naming no screw: a bare hole (screw_fits names the field to add)
             self.screw_holes = Holes(_plain(s.flange_hole), at=s.pattern()).through(self.body.top)
         self.face_frame = Datum.frame(normal="+z")
         self.shaft_frame = Datum.frame(at=(0 * mm, 0 * mm, _plain(s.pilot_h)), normal="+z")

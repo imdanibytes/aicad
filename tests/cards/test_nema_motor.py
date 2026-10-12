@@ -6,7 +6,7 @@ import math
 
 import pytest
 
-from aicad import M3, M5, Assembly, Box, Extrude, Holes, Part, Sketch, build, clearance, deg, fit, mm
+from aicad import M3, M4, M5, Assembly, Box, Extrude, Holes, Part, Sketch, build, clearance, deg, fit, mm
 from aicad.cards import CardError, get_card, nema_motor, spec_call
 from aicad.cli import main
 from aicad.core.units import Quantity
@@ -170,7 +170,7 @@ def test_the_values():
         42.3 * mm, 31 * mm, 22 * mm, 2 * mm, 5 * mm, 4.5 * mm)
     assert (N23.flange, N23.bolts, N23.pilot, N23.pilot_h, N23.shaft, N23.flange_hole) == (
         56.4 * mm, 47.14 * mm, 38.1 * mm, 1.6 * mm, 6.35 * mm, 5 * mm)
-    assert N17.screw is M3 and N23.screw is M5
+    assert N17.screw is M3 and N23.screw is M4  # R1: the Ø5.0 +/-0.25 holes clear no M5
     for spec in (N17, N23):
         assert (spec.position, spec.centring, spec.pilot_headroom) == (0.2 * mm, 0.1 * mm, 0.2 * mm)
     assert str(N17) == "nema_motor NEMA 17" and str(N23) == "nema_motor NEMA 23"

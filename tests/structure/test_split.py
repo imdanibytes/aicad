@@ -5,8 +5,8 @@ import re
 
 import pytest
 
-from aicad import (M3, M3_FLAT, M3_HEATSET, M4, M4_FLAT, Assembly, Box, Datum, Extrude, Holes, N, Part, Sketch, build,
-                   hole, mm, no_interference, xyz)
+from aicad import (M3, M3_FLAT, M3_HEATSET, M4, M4_FLAT, Assembly, Box, Cylinder, Datum, Extrude, Holes, N, Part, Pose,
+                   Sketch, build, hole, mm, no_interference, xyz)
 from aicad.core.graph import ModelError
 from aicad.errors import UnknownRoleError
 from aicad.kits import fdm
@@ -507,3 +507,92 @@ def test_a_hole_given_as_u_v_is_refused():
     assert not result.ok and any(d.code == "bad-feature-args" and "Offsets.bolt" in d.message
                                  and "xyz(x=..., y=...)" in d.message for d in result.diagnostics), \
         [d.message for d in result.diagnostics]
+
+
+# --- the plate's extent (the A1 after-probe 3's stuck point 9: standoffs on the template made the plate read 15mm
+# thick, and a seam screw failed `bad-hole` naming no cause) ----------------------------------------------------------
+
+class Standoffs(BasePlate):
+    """BasePlate with two 5mm standoffs on its top, well away from the seam at x=0."""
+
+    def build(self):
+        super().build()
+        self.posts = Cylinder(4 * mm, 5 * mm).at_each([Pose(100 * mm, 50 * mm, 10 * mm),
+                                                       Pose(140 * mm, 50 * mm, 10 * mm)])
+
+
+def _split(template, **kw):
+    class Machine(Assembly):
+        def build(self):
+            self.base = fdm.split(template(), at=[xyz(x=0 * mm)], **kw)
+
+    return build(Machine(), PETG)
+
+
+def test_an_extent_raised_by_what_stands_on_the_plate_is_refused_naming_it():
+    result = _split(Standoffs)
+    [refused] = [d for d in result.diagnostics if d.code == "bad-feature-args"]
+    for words in ("fdm.split took Standoffs as 15mm thick (z 0 to 15mm, from its Boxes and Cylinders: "
+                  "Standoffs.posts reaches up to z 15mm)", "the seam at x=0mm has 10mm of it at its screws (z 0 to "
+                  "10mm)", "extent=((-200, -100, 0), (200, 100, 10))"):
+        assert words in refused.message, refused.message
+    assert not [d for d in result.diagnostics if d.code == "bad-hole"]
+    assert _split(Standoffs, extent=((-200, -100, 0), (200, 100, 10))).ok  # the extent it names builds
+
+
+class Plus(Part):
+    """Two crossing bars, 10mm thick: a cut across one bar runs on into the empty corners."""
+
+    process = "fdm"
+    material = "petg"
+
+    def build(self):
+        self.across = Box(400 * mm, 60 * mm, 10 * mm)
+        self.along = Box(60 * mm, 300 * mm, 10 * mm)
+
+
+def test_a_seam_screw_off_the_part_is_refused():
+    class Machine(Assembly):
+        def build(self):
+            self.base = fdm.split(Plus(), at=[xyz(x=-120 * mm)])
+
+    result = build(Machine(), PETG)
+    [refused] = [d for d in result.diagnostics if d.code == "bad-feature-args"]
+    assert "the seam at x=-120mm has a screw at (-120, -144)mm where Plus has no material" in refused.message, \
+        refused.message
+    assert "cuts each plane across the whole part" in refused.message
+
+
+def test_a_seam_hole_too_deep_for_the_plate_names_the_extent_it_was_sized_for():
+    """A given extent= thicker than the plate (the kit cannot read the plate then): the seam hole's bad-hole names
+    the plate the seam was sized for and extent=."""
+    result = _split(BasePlate, extent=((-200, -100, 0), (200, 100, 15)))
+    bad = [d for d in result.diagnostics if d.code == "bad-hole"]
+    assert bad and all("fdm.split sized seam 0 for a plate 15mm thick (z 0 to 15mm, its extent)" in d.message
+                       and "extent=" in d.message for d in bad), [d.message for d in result.diagnostics]
+
+
+class OwnPosts(BasePlate):
+    """BasePlate whose posts stand on piece 1 alone (its `fdm_split` key): the part itself has none."""
+
+    def build(self):
+        super().build()
+        piece = getattr(type(self), "fdm_split", None)
+        if piece and piece[0] == "1":
+            self.posts = Cylinder(4 * mm, 5 * mm).at_each([Pose(100 * mm, 50 * mm, 10 * mm)])
+
+
+def test_a_post_built_on_its_own_piece_leaves_the_extent_alone():
+    from aicad.kernel.faces import bounds
+
+    result = _split(OwnPosts)
+    assert result.ok, [d.message for d in result.diagnostics if d.level == "error"]
+    heights = {name: bounds(b.shape)[5] for name, b in result.built.children.items()}
+    assert heights == {"base_0": pytest.approx(10.0), "base_1": pytest.approx(15.0)}
+
+
+def test_help_fdm_says_what_the_extent_reads_and_names_fdm_split():
+    text = fdm.fdm_text()
+    for words in ("everything on the plate counts (a standoff, a boss)", "type(self).fdm_split",
+                  "the piece's key"):
+        assert words in text, words

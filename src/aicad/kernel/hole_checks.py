@@ -8,7 +8,7 @@ D, or on FDM across a horizontal axis the teardrop of the profile's `max_overhan
 reported: a hole whose rays find no material where its wall or seat floor should be (it opens into a void, or lies
 off the part) reads 0mm and fails on its own, whatever its siblings measured."""
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import NamedTuple
 
 from OCP.BRepClass3d import BRepClass3d_SolidClassifier
@@ -527,7 +527,20 @@ def _grip(to: float, bear: float) -> float:
 def measure_screw_fits(node: Built, decl, profile) -> Outcome:
     """`decl` (a `ScrewFits`) on `node`'s placed children: coaxial pairs, the engagement past the grip read from the
     build (Decision 16), the blind depth; the worst pair reported (and the largest offset). A pair that faces
-    opposite ways, or whose into hole starts before its through hole, fails naming both holes."""
+    opposite ways, or whose into hole starts before its through hole, fails naming both holes. A through part drawn
+    as an envelope its screws run the height of (a KP pillow block, its foot not drawn: `grip_note()`) says so beside
+    any length it names (batch 9)."""
+    o = _screw_fits(node, decl, profile)
+    t_built = _holder(node, decl.through, "through", decl)
+    note_of = getattr(type(t_built.part), "grip_note", None)
+    note = note_of(t_built.part) if callable(note_of) else None
+    if note and (o.status == PASS or f"{size_name(decl.screw)}x" in o.message):
+        o = replace(o, message=f"{o.message} ({note})")
+    return o
+
+
+def _screw_fits(node: Built, decl, profile) -> Outcome:
+    """`measure_screw_fits`'s measure, before a through part's `grip_note`."""
     through, into = decl.through, decl.into
     t_built, i_built = _holder(node, through, "through", decl), _holder(node, into, "into", decl)
     if t_built is i_built:
@@ -582,9 +595,16 @@ def measure_screw_fits(node: Built, decl, profile) -> Outcome:
                                                   f"coaxial within {widest:.2f}mm",
                                              measured, expected, where), t_built, i_built, len(grips),
                       min(g for g, _ in grips), threaded)
-    fits = _fitting(decl.screw, size, min(grips), max(grips), lo, hi, hole_text, kind)
     uneven = max(grips)[0] - min(grips)[0] > FIT_TOL
     worst_pair = f" (worst: {pair})" if uneven else ""
+    if thread is not None and thread < lo - FIT_TOL:  # batch 9: no length fixes a thread under the least engagement
+        bottoms = (f", and it bottoms out, running {engaged:.1f}mm into {hole_text}"
+                   if hi is not None and engaged > hi + FIT_TOL else "")
+        return Outcome(FAIL, f"{size}x{length:g} engages at most {min(engaged, thread):.1f}mm: {i_built.part.path}'s "
+                             f"thread is {thread:g}mm, shorter than the {lo:g}mm of thread {size} needs ({why})"
+                             f"{bottoms}{worst_pair}; no screw length fixes that: a taller nut (at least {lo:g}mm of "
+                             "thread), or a smaller screw in a nut tapped for it", measured, expected, where)
+    fits = _fitting(decl.screw, size, min(grips), max(grips), lo, hi, hole_text, kind, thread)
     if engaged < lo - FIT_TOL:
         message = f"{size}x{length:g} engages only {engaged:.1f}mm < {lo:g}mm ({why}){fits}{worst_pair}"
     else:
@@ -838,11 +858,12 @@ def _across(d: tuple) -> tuple[tuple, tuple]:
 
 
 def _fitting(screw, size: str, shallowest: tuple, deepest: tuple, lo: float, hi: float | None, hole_text: str,
-             kind: str) -> str:
+             kind: str, thread: float | None = None) -> str:
     """What a failure suggests: the shortest stock length that engages `lo` to `hi` past every pair's grip (the
     pairs' grips span `shallowest` to `deepest`, each `(grip, into hole's name)`), else, for a metric screw, the
     nearest stock lengths either side and what each lacks or exceeds, else the range of lengths that would, else
-    why no one length does."""
+    why no one length does. `thread` a part's own thread shorter than its hole (a T-nut's, batch 9): the engagement
+    said is at most it, the tip past it, as the passing message says it."""
     (low, low_hole), (high, _) = shallowest, deepest
     room = None if hi is None else hi - (high - low)
     if room is not None and room < lo - 1e-9:
@@ -850,7 +871,14 @@ def _fitting(screw, size: str, shallowest: tuple, deepest: tuple, lo: float, hi:
                 f"{hi - lo:g}mm the hole allows; make the stacks even")
     best = fitting_length(screw, high, lo, room)
     if best is not None:
-        reach = f"{best - high:.1f}mm" if high - low <= 1e-6 else f"{best - high:.1f}mm to {best - low:.1f}mm"
+        least, most = best - high, best - low
+        if thread is not None and most > thread + 1e-6:
+            past = most - thread
+            reach = (f"{min(least, thread):.1f}mm" if high - low <= 1e-6 else
+                     f"{min(least, thread):.1f}mm to {thread:.1f}mm") + (
+                f" of its {thread:g}mm thread, its tip {'' if high - low <= 1e-6 else 'up to '}{past:.1f}mm past it")
+        else:
+            reach = f"{least:.1f}mm" if high - low <= 1e-6 else f"{least:.1f}mm to {most:.1f}mm"
         return f"; {size}x{best:g} engages {reach} in {hole_text}"
     fits = f"a length from {high + lo:.1f}mm" + (f" to {low + hi:.1f}mm" if hi is not None else "") + " fits"
     short, long = nearest_lengths(low, high, lo, hi) if size.startswith("M") else (None, None)

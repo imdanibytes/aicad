@@ -408,6 +408,32 @@ def test_a_housed_bearing_and_a_shaft_support_screw_down_onto_a_tapped_plate(mak
         [(c.passed, c.message) for c in result.checks] + [d.message for d in result.diagnostics]
 
 
+@pytest.mark.parametrize("length", [35, 50])
+def test_a_kp08s_screw_length_is_said_to_run_its_envelope_not_its_foot(length):
+    """Batch 9 (review of M2): a KP08's holes are drilled from the top of its 29mm envelope, its foot not drawn (no
+    source gives its thickness), so screw_fits fits it with M4x35, not the short screw a real one's foot ears take.
+    Its pass and its failure's stock length say the length is the envelope's; a KFL08 (its flange drawn) says not."""
+    class Mounted(Assembly):
+        def build(self):
+            self.plate = _tapped_plate(M4, _plain(data.KP08.hole_pitch))
+            self.block = PillowBlock("KP08")
+
+        def checks(self):
+            yield screw_fits(M4, length * mm, through=self.block.holes, into=self.plate.taps)
+
+    [c] = build(Mounted()).checks
+    assert "its foot not drawn: the screw runs the block's 29mm height" in c.message, c.message
+    assert "M4x35" in c.message and c.passed == (length == 35), c.message
+
+    class Flanged(Mounted):
+        def build(self):
+            self.plate = _tapped_plate(M4, _plain(data.KFL08.hole_pitch))
+            self.block = PillowBlock("KFL08")
+
+    [c] = build(Flanged()).checks
+    assert "foot not drawn" not in c.message, c.message
+
+
 # --- batch 8 (carry-over 21): every new bought part's holes, screwed down and reached ---------------------------------
 
 

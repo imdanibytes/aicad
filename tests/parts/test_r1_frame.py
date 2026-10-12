@@ -1,5 +1,7 @@
 """T-slot extrusions, their T-nuts and corner brackets (R1 spec §2): Misumi's sections and masses, the slots a T-nut
 sits in, the tapped ends, a bracketed corner whose screws fit and are reached, M8 in the catalog."""
+import dataclasses
+
 import pytest
 
 from aicad import M5, M8, Assembly, N, build, deg, evaluate, joint, mm, no_interference, reach, screw_fits
@@ -193,7 +195,10 @@ def test_a_screw_longer_than_the_nut_and_the_slot_under_it_bottoms_out(length):
     whose slot's floor is 0.2mm under it. Its thread now ends at the slot's floor (the nut's height and the slot's
     free depth under it): a longer screw bottoms out, naming the stock length that fits (the leg is 4mm: M5x10)."""
     [c] = build(type("C", (ScrewedCorner,), {"screw_l": length})()).checks
-    assert c.status == "fail" and "bottoms out" in c.message and "M5x10 engages 6.0mm" in c.message, c.message
+    # batch 9 (review of carry-over 14): was "M5x10 engages 6.0mm" in the hint: it counted the 0.2mm of air under the
+    # nut that the passing message leaves out
+    assert c.status == "fail" and "bottoms out" in c.message and "M5x10 engages 5.8mm of its 5.8mm thread, its tip " \
+        "0.2mm past it" in c.message and "6.0mm" not in c.message.split(";")[1], c.message
 
 
 def test_the_stock_screw_into_a_t_nut_engages_the_nut_to_the_slots_floor():
@@ -206,6 +211,33 @@ def test_the_stock_screw_into_a_t_nut_engages_the_nut_to_the_slots_floor():
     nut = TNut("HNTT5-5").record()
     assert nut.thread.depth == pytest.approx(fd.HNTT5_5.height.value + fd.NUT_FREE.value)  # the slot's 6mm
     assert fd.NUT_FREE.source is fd.NUT_TYPICAL and "slot" in TNut.__doc__ and "bottoms out" in TNut.__doc__
+
+
+class ThinNutCorner(ScrewedCorner):
+    """The ScrewedCorner with a T-nut of your own `height` tall (its tapped hole that and the slot's 0.2mm under it),
+    one M5 of `screw_l` into it."""
+
+    height = 4.9
+    screw_l = 9
+
+    def build(self):
+        self.post = Extrusion("HFS5-2020", length=200 * mm)
+        self.beam = Extrusion("HFS5-2020", length=200 * mm).at(10 * mm, 0 * mm, 78 * mm, axis="+x")
+        self.bracket = Bracket("HBLFSN5")
+        joint(self.post.slot_x0, self.bracket.face_b)
+        spec = dataclasses.replace(fd.HNTT5_5, name="MY_THIN", height=self.height * mm)
+        self.nut_a = TNut(spec=spec).at(22 * mm, 0 * mm, 88 * mm, turn=90 * deg)
+
+
+def test_a_nut_whose_thread_is_under_1d_is_said_to_be_short_not_bottomed_out():
+    """Batch 9 (review of carry-over 14): a 4.9mm T-nut of your own for M5 (its hole 5.1mm), an M5x9 through the 4mm
+    leg engages 5.0mm: it fails only on the nut's 4.9mm thread, yet read "deeper than the 5.1mm tapped hole: it
+    bottoms out". It says the thread is under 1·d, and a taller nut; the 5mm one it names passes."""
+    [c] = build(ThinNutCorner()).checks
+    assert c.status == "fail" and "bottoms out" not in c.message, c.message
+    assert "thread is 4.9mm, shorter than the 5mm" in c.message and "a taller nut" in c.message, c.message
+    [c] = build(type("C", (ThinNutCorner,), {"height": 5.0})()).checks
+    assert c.status == "pass", c.message
 
 
 @pytest.mark.parametrize("name, centres", [

@@ -22,16 +22,24 @@ flat)`:
 | action | params (beyond `target`, `overrides`, `root`, `debug` when it builds) | output |
 |---|---|---|
 | `build` | `checks?` (L1: the text lists the passing checks too) | none: the reply is the build |
-| `inspect` | `path?` | `{"path", "kind": "part"/"feature"/"port"/"ref", "node"}` |
-| `measure` | `expr` (a string, or a list of them: M2d Task 8) | `aicad.kernel.measure_expr.measure`: `{"expr", "value", "location"?}`; for a list, `{"results": [...]}` |
-| `query` | `selector`, `render?`, `view?`, `size?` | `aicad.kernel.query.query`, `png` base64 |
-| `render` | `part?` (full, or relative to the root), `views?`, `size?`, `highlight?`, `labels?`, `section?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}` |
+| `inspect` | `path?`, `checks?` | `{"path", "kind": "part"/"feature"/"port"/"ref", "node"}` |
+| `measure` | `expr` (a string, or a list of them: M2d Task 8), `checks?` | `aicad.kernel.measure_expr.measure`: `{"expr", "value", "location"?}`; for a list, `{"results": [...]}` |
+| `query` | `selector`, `render?`, `view?`, `size?`, `checks?` | `aicad.kernel.query.query`, `png` base64 |
+| `render` | `part?` (full, or relative to the root), `views?`, `size?`, `highlight?`, `labels?`, `section?`, `checks?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}` |
 | `export` | `format`, `part?`, `out_dir?` | `aicad.kernel.export.export`: `{"format", "files", ...}` |
 | `catalog` | `query`, `root?` | `{"query", "items": [...], "fits", "cards": [{"name", "title"}]}` |
 | `card` | `name?` | `{"cards": [{"name", "title", "keywords", "summary"}]}` (and `"broken": [{"name", "error"}]` when a card module does not import), or `{"card": ...}` (`aicad.cards.card_data`) |
 | `test` | `dir`, `debug?`, `determinism?`, `checks?` (L1) | `run_tests()` |
 | `compare` | `options` (`[{"name"?, "file", "overrides"?}]`, two or more), `root?`, `out?`, `debug?` | `{"options": [row], "differences", "sheet", "png"}` (`_compare`) |
 | `ping` | | `{"pong", "pid"}`, flat in the reply |
+
+`inspect`, `measure`, `query` and `render` (`READS`) build without the
+model's checks unless `checks` is true (`runs_checks`): they read the tree
+and the geometry, the checks are `build`'s verdict and most of a cold
+build, and a pose given by override fails checks by design. `render` with
+`highlight=["diagnostics"]` runs them, since it marks the failed checks,
+unless `checks` is false. `export` always runs them: it reports the failed
+checks of what it writes.
 
 `run_tests(dir)` is the directory runner behind `aicad test`: it builds the
 main part of every `parts/*.py` under `dir` (the project root), skips
@@ -93,6 +101,7 @@ def _strings(value) -> bool:
 REQUIRED_STRING = Param(_string, "string", required=True)
 STRING_OR_NULL = Param(_optional(_string), "must be a string or null")
 BOOL = Param(_bool, "must be true or false", default=False)
+CHECKS = Param(_optional(_bool), "must be true, false or null")  # null: the action's own default (`runs_checks`)
 
 BUILD_PARAMS = {
     "target": REQUIRED_STRING,
@@ -125,6 +134,22 @@ def validate(name: str, action: "Action", request: dict) -> dict:
 
 
 # --- running an action ------------------------------------------------------------------------------
+
+
+# the actions that read the tree or the geometry: their builds skip the checks unless asked (`runs_checks`)
+READS = ("inspect", "measure", "query", "render")
+
+
+def runs_checks(name: str, params: dict) -> bool:
+    """Whether the build behind action `name` runs the model's checks: every
+    action's does but those in `READS`, which do when `checks` is true, and
+    `render`'s with `highlight=["diagnostics"]` (it marks the failed checks)
+    unless `checks` is false."""
+    if name not in READS:
+        return True
+    if params.get("checks") is not None:
+        return params["checks"]
+    return name == "render" and params.get("highlight") == ["diagnostics"]
 
 
 class Action(NamedTuple):
@@ -288,9 +313,11 @@ def _tree_index(tree: dict) -> dict:
             out[f"{node['path']}.{call['name']}"] = ("kit", call)
         for child in node["children"]:
             if "pattern" in child:  # a part pattern, as a whole: its class, count and instances
-                kind, pattern = out.setdefault(child["pattern"], ("pattern", {
-                    "path": child["pattern"], "class": child["class"], "count": 0, "instances": [],
-                    "source": (child.get("placement") or {}).get("source")}))
+                kind, pattern = out.get(child["pattern"], (None, None))
+                if kind != "pattern":  # a port exporting the pattern under its own name (A1) has its path: it is it
+                    kind, pattern = out[child["pattern"]] = ("pattern", {
+                        "path": child["pattern"], "class": child["class"], "count": 0, "instances": [],
+                        "source": (child.get("placement") or {}).get("source")})
                 pattern["count"] += 1
                 pattern["instances"].append(child["path"])
             walk(child)
@@ -684,13 +711,13 @@ ACTIONS: dict[str, Action] = {
     "build": Action(_build, {**BUILD_PARAMS, "checks": BOOL}, needs_build=True),
     "test": Action(_test, {"dir": REQUIRED_STRING, "debug": BOOL, "determinism": BOOL, "checks": BOOL},
                    needs_build=False),
-    "inspect": Action(_inspect, {**BUILD_PARAMS, "path": STRING_OR_NULL}, needs_build=True),
+    "inspect": Action(_inspect, {**BUILD_PARAMS, "path": STRING_OR_NULL, "checks": CHECKS}, needs_build=True),
     "measure": Action(_measure, {**BUILD_PARAMS, "expr": Param(
         lambda v: _string(v) or (isinstance(v, list) and bool(v) and all(isinstance(e, str) for e in v)),
-        "string", required=True)}, needs_build=True),  # or a non-empty list of strings (M2d Task 8)
+        "string", required=True), "checks": CHECKS}, needs_build=True),  # or a non-empty list of strings (M2d Task 8)
     "query": Action(_query, {
         **BUILD_PARAMS, "selector": REQUIRED_STRING, "render": BOOL,
-        "view": Param(_string, "must be a view name", default="iso"), "size": SIZE,
+        "view": Param(_string, "must be a view name", default="iso"), "size": SIZE, "checks": CHECKS,
     }, needs_build=True),
     "render": Action(_render, {
         **BUILD_PARAMS, "part": STRING_OR_NULL,
@@ -701,6 +728,7 @@ ACTIONS: dict[str, Action] = {
         "labels": BOOL,
         "section": Param(_optional(lambda v: isinstance(v, dict)), "must be an object or null"),
         "print_pose": BOOL,
+        "checks": CHECKS,
     }, needs_build=True),
     "export": Action(_export, {
         **BUILD_PARAMS, "format": REQUIRED_STRING, "part": STRING_OR_NULL, "out_dir": STRING_OR_NULL,

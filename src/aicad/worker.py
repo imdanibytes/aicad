@@ -197,7 +197,7 @@ class Worker:
         action on that result: the reply is the build's (`result`, `text`,
         `cache`) plus the action's output as `action` (none for `build`)."""
         import aicad.project
-        from aicad.actions import run
+        from aicad.actions import run, runs_checks
         from aicad.diagnostics import format_result
         from aicad.project import resolve_target
 
@@ -207,14 +207,16 @@ class Worker:
         with self._progress(request_id):
             try:
                 result = aicad.project.build_file(target, overrides=params["overrides"] or None, root=root,
-                                                  cache=self.cache, debug=params["debug"])
+                                                  cache=self.cache, debug=params["debug"],
+                                                  checks=runs_checks(name, params))
             except SystemExit as err:  # second guard: user code must never end the worker
                 result = _exit_result(err, target)
                 result.cache, result.root = {"hits": [], "misses": []}, root
         reply = {
             "id": request_id,
             "result": result.to_dict(),
-            "text": format_result(result, root=root, passed=bool(params.get("checks"))),  # only build has checks
+            # build's `checks` lists the passing checks; measure's and render's only run them
+            "text": format_result(result, root=root, passed=name == "build" and params["checks"]),
             "cache": {
                 "dir": str(self.cache.dir) if self.cache.dir is not None else None,
                 "entries": self.cache.memory_entries,

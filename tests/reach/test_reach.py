@@ -171,7 +171,9 @@ def test_a_grandchilds_port_is_refused():
     moved carriage's set screw read "reachable" behind a wall: it is refused, as a grandchild's holes are."""
     check = _refusal(lambda self: reach([self.head.coupler.set_a]))
     assert check.code == "encapsulation", check.message
-    assert "reach takes a direct child's port (self.coupler.set_a)" in check.message, check.message
+    # A1: the refusal names the export to add
+    assert 'rig.head.coupler is inside head, which does not export it: add self.port("coupler", self.coupler) in ' \
+           'Head.build()' in check.message, check.message
     assert check.message.endswith("(aicad help addressing)"), check.message
 
 
@@ -179,7 +181,9 @@ def test_a_grandchilds_holes_are_refused_by_reach_by_name():
     """Review N1: the refusal names the check it is (reach), not screw_fits."""
     check = _refusal(lambda self: reach(self.head.plate.screws))
     assert check.code == "encapsulation", check.message
-    assert "reach takes a direct child's holes" in check.message and "screw_fits" not in check.message, check.message
+    # A1: the refusal names the export to add
+    assert 'add self.port("plate", self.plate) in Head.build()' in check.message, check.message
+    assert "screw_fits" not in check.message, check.message
     assert check.message.endswith("(aicad help addressing)"), check.message
 
 

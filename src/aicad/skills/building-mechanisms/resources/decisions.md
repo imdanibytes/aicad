@@ -304,3 +304,33 @@ holds(...) on the loop and belt_ok's frame rule:
 
 With the probe's towers on a split base, holds names the folding tiles and the seams' couple; with the rods bearing on
 both towers (and the motor's bridge on foot blocks, not 6mm tabs bending across their layers) it passes.
+
+## Two axes from one sub-assembly
+A machine of repeated axes (a plotter's X and Y) builds the axis once, as an Assembly in its own frame, and places
+it twice; the second turned (`.at(..., turn=90 * deg)`). The axis exports what the machine checks: its travel (a
+motion port), its belt and carriage (part ports):
+
+    class LoopAxis(StiffLoop):
+        def build(self):
+            super().build()
+            self.slide = mech.Slide(self.carriage, along="+x", range=(-20 * mm, 8 * mm), at=0 * mm)
+            self.port("travel", self.slide)
+            self.port("carriage", self.carriage)
+            self.port("belt", self.belt)
+
+
+    class TwoAxes(Assembly):
+        def build(self):
+            self.x = LoopAxis().at(0 * mm, 0 * mm, 60 * mm)
+            self.y = LoopAxis().at(0 * mm, 0 * mm, 0 * mm, turn=90 * deg)
+
+        def checks(self):
+            yield mech.turns(self, [self.x.travel, self.y.travel])
+            yield from mech.belt_ok(self.y.belt, slide=self.y.travel)
+
+The axis' own checks (its drive, its rods' sag, its screws) stay in its checks(); the machine's are the ones that
+meet both axes: the rectangle, reach (a screw of one axis under the other's carriage), holds through the base. A
+check that names a part the axis does not export is refused, naming the port to add. Exports go one level at a time: a
+Swing and its Follower each have their own, and a level up forwards its child's (`self.port("pen", self.head.pen)`,
+never `self.gantry.head.pen`). drives, sag, lifts and belt_ok are measured inside the lowest sub-assembly holding the
+part and the motion, so a turned axis reads as it does alone. examples/plotter is the whole machine.

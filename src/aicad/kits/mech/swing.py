@@ -13,15 +13,17 @@ from aicad.checks import Moved, Rotate, short_name
 from aicad.core.part import Part, Port
 from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
-from aicad.kits.mech.slide import AXES, expand
+from aicad.kits.mech.slide import AXES, Exported, expand
 from aicad.kits.mech.spec import GearError
 
 
-class Swing:
+class Swing(Exported):
     """`mech.Swing(part, about, range, *, at=None, carried=(), rides=())` (G2b spec §4): `part` (a direct child)
     turns about `about` (a frame or datum port of a direct child: its origin and n, right-handed) over `range` (low,
     high angles), built at `at` (default low); `carried` parts turn with it; `rides` are never swept against them.
     `turns(self, swing)` proves the range; `swing.to(angle)` is the swing elsewhere, for `reach(..., at=)`."""
+
+    port_name = "swing"
 
     def __init__(self, part, about, range, *, at=None, carried=(), rides=()):
         source = caller_source()
@@ -68,10 +70,10 @@ class Swing:
         if not self.lo - 1e-9 <= a <= self.hi + 1e-9:
             raise GearError(f"Swing.to {a:g}deg lies outside its range {self.lo:g} to {self.hi:g}deg", source=source)
         move = self.rotate(a)
-        return Moved(self.label(a), tuple((m, move) for m in self.moving))
+        return Moved(self.label(a), tuple((m, move) for m in self.moving), (self,))  # A1: held to its export
 
 
-class Follower:
+class Follower(Exported):
     """`mech.Follower(part, along, rides_on, *, carried=(), stop=None)` (G2b spec §4): `part` (a direct child) moves
     on the line `along` (`"+z"` ... or a direction, in the assembly's axes): it rises along it, whichever way points up
     in the built root (gravity is its -z; a line square to gravity is refused when checked), when what it rides on
@@ -79,6 +81,8 @@ class Follower:
     rests where built, a pen on the paper). `rides_on` is the `Swing` (or its part) that lifts it; `carried` parts move with it. At each angle of a
     `turns(self, [swing, follower])` the kernel finds its lowest position clear of the swing's part; it is never swept
     against that part (it touches it by design), and its travel is in the pass message."""
+
+    port_name = "follower"
 
     def __init__(self, part, along, rides_on, *, carried=(), stop=None):
         source = caller_source()

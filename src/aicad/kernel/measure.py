@@ -78,7 +78,7 @@ from OCP.TopoDS import TopoDS_Compound
 
 from aicad.checks import (FAIL, PASS, BeltRule, Check, CheckResult, Composed, Declaration, Fits, Gap, HoleCheck,
                           MaxOverhang, MinWall, NoInterference, PartDistance, Reach, RigidSweep, Rotate, ScrewFits,
-                          Shift, Spin, StackCheck, Swept, ThreadsMate)
+                          Shift, Spin, StackCheck, Swept, ThreadsMate, short_name)
 from aicad.core.datums import Datum, DatumRef
 from aicad.core.graph import EncapsulationError, ModelError, Ref
 from aicad.timing import span, timed
@@ -87,6 +87,7 @@ from aicad.core.units import Bound, Quantity, mm
 from aicad.diagnostics import coord_text, point_text
 from aicad.errors import AicadError, _text
 from aicad.kernel.evaluate import Built, port_frame
+from aicad.kernel.units import frame_of, rel, resolve
 from aicad.kernel.history import shapes_of
 from aicad.kernel.mass import nodes as _walk  # every node, parent first (kernel.cards walks it too)
 from aicad.kernel.faces import (FaceKey, centroid, edges_of, faces_of, is_planar, plane_normal, solids_of,
@@ -120,10 +121,12 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
     from aicad.kernel.mass import MassReader  # here: kernel.mass imports nothing of this module, but keeps it light
 
     from aicad.kernel.connections import _GRAPHS  # E1: one connection graph per assembly per run
+    from aicad.kernel.units import _VIEWS  # A1: one flat view per checking node per run
 
     results: list[CheckResult] = []
     token = _UNITS.set({})
     graphs_token = _GRAPHS.set({})
+    views_token = _VIEWS.set({})
     mass_token = _MASS.set(MassReader(built, profile))  # G2b: mass() and part.mass inside checks()
     try:
         for node in _walk(built):
@@ -133,6 +136,7 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
         _UNITS.reset(token)
         _MASS.reset(mass_token)
         _GRAPHS.reset(graphs_token)
+        _VIEWS.reset(views_token)
     return results
 
 
@@ -150,6 +154,16 @@ def _handled(on_error: OnError, err: BaseException, check_path: str) -> tuple[st
 
 
 def _run_part(node: Built, profile: Profile, on_error: OnError) -> list[CheckResult]:
+    from aicad.checks import _CHECKING
+
+    token = _CHECKING.set(node.part)  # A1: names below a direct child read as paths from here (`short_name`)
+    try:
+        return _run_part_checks(node, profile, on_error)
+    finally:
+        _CHECKING.reset(token)
+
+
+def _run_part_checks(node: Built, profile: Profile, on_error: OnError) -> list[CheckResult]:
     part = node.part
     declared: list[Declaration] = []
     error: tuple[str, str | None, str | None] | None = None
@@ -243,6 +257,13 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
                              code="needs-body", source=decl.source)
     else:
         placed = []
+    if isinstance(decl, (RigidSweep, Swept)):  # A1 final fixes: the parts the user named (a pair, also=), exported
+        for p in decl.named:
+            _child(node, p, decl)
+    if isinstance(decl, Reach):  # A1 final fixes: the motions its position comes from, exported as turns' are
+        from aicad.kernel.access import positions_named
+
+        positions_named(node, decl)
     try:
         if isinstance(decl, MinWall):
             return _min_wall(node, decl, profile, narrow or [])
@@ -285,23 +306,49 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             from aicad.kernel.mass import MassReader
             from aicad.kernel.sizing import measure_drives, measure_lifts, measure_sag
 
-            _child(node, getattr(decl, {"Drives": "motor", "Sag": "rod", "Lifts": "servo"}[type(decl).__name__]), decl)
+            from aicad.kits.mech.belt import Belt
+            from aicad.kits.mech.slide import Exported, Slide
+
+            kind = type(decl).__name__
+            named = getattr(decl, {"Drives": "motor", "Sag": "rod", "Lifts": "servo"}[kind])
+            # the motion it measures: drives' slide; sag's load slide, lifts' follower, when the load is one
+            motion = decl.slide if kind == "Drives" else decl.load if isinstance(decl.load, Exported) else None
+            _exported(node, decl.load, decl)  # A1: as given (a drives' Train), exported like a part
+            if kind == "Drives" and isinstance(decl.load, Slide) and isinstance(decl.link, Belt):
+                _child(node, decl.link, decl)  # A1 final fixes: the via= belt is named (a Train's comes with it)
+            if kind != "Drives" and isinstance(decl.load, tuple):
+                for p in decl.load:  # A1 final fixes: a load of parts is named, each exported
+                    _child(node, p, decl)
+            links = () if kind != "Drives" else (decl.link, decl.pulley)  # a train's belt and pulley: read there too
+            home = _home(node, named, decl, motion, links)
             reader = _MASS.get() or MassReader(node, profile)
-            fn = {"Drives": measure_drives, "Sag": measure_sag, "Lifts": measure_lifts}[type(decl).__name__]
-            return fn(node, decl, reader)
+            fn = {"Drives": measure_drives, "Sag": measure_sag, "Lifts": measure_lifts}[kind]
+            return _reported(node, fn(home, decl, reader))
         if type(decl).__name__ == "Holds":  # E1: a load path as a frame
             from aicad.checks import _MASS
             from aicad.kernel.mass import MassReader
             from aicad.kernel.structure import measure_holds
+            from aicad.kernel.units import view
 
-            return measure_holds(node, decl, profile, declared or [], _MASS.get() or MassReader(node, profile))
+            for p in decl.path:  # A1: each named part a direct child or exported (the supports' parts too)
+                _child(node, p, decl)
+            for s in decl.supports:
+                _child(node, s.target.owner if isinstance(s.target, Port) else s.target, decl)
+            return measure_holds(view(node), decl, profile, declared or [], _MASS.get() or MassReader(node, profile))
         if isinstance(decl, BeltRule):  # G2b
             from aicad.checks import _MASS
             from aicad.kernel.belt_checks import measure_belt_rule
             from aicad.kernel.mass import MassReader
+            from aicad.kernel.units import view
 
-            _child(node, decl.belt, decl)
-            return measure_belt_rule(node, decl, profile, declared or [], _MASS.get() or MassReader(node, profile))
+            _exported(node, decl.slide, decl)
+            if decl.rule == "frame":  # A1: its loop may close through the checking part (a holds of it, its base)
+                _child(node, decl.belt, decl)  # the belt named: a direct child or exported
+                home = view(node)
+            else:
+                home = _home(node, decl.belt, decl)
+            return _reported(node, measure_belt_rule(home, decl, profile, declared or [],
+                                                     _MASS.get() or MassReader(node, profile)))
     except AicadError as err:
         return _result(node, decl, FAIL, f"{decl.label}: {_own_message(err, node.part.path)}", code=err.code)
     except Exception as err:
@@ -309,6 +356,52 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
     raise ModelError(
         f"unsupported check {type(decl).__name__}", path=node.part.path, code="unsupported-check", source=decl.source
     )
+
+
+def _exported(node: Built, motion, decl: Declaration) -> None:
+    """Refuse a `mech` motion a check names (a slide, a follower, a drives' train) that a sub-assembly below `node`
+    holds but does not export (A1 spec §2), naming the export to add (`mech.checks.unexported`)."""
+    from aicad.help_pages import ADDRESSING
+    from aicad.kits.mech.checks import unexported
+    from aicad.kits.mech.slide import Exported
+
+    fix = unexported(node.part, motion) if isinstance(motion, Exported) else None
+    if fix is not None:
+        raise EncapsulationError(f"{motion!r} moves parts of {rel(node, motion.part.owner)}, which does not export it: "
+                                 f"{fix}" + ADDRESSING, path=node.part.path, source=decl.source)
+
+
+def _home(node: Built, part, decl: Declaration, motion=None, links=()) -> Built:
+    """Where a mechanism's check is measured (A1): the lowest assembly holding both `part` (a motor, a rod, a servo, a
+    belt, named directly or through its export: `_child` refuses an unexported one) and `motion` (the slide, swing or
+    follower it measures, when it names one), so the motion's axes, belt and moves are read there. That is the
+    motion's own assembly when `part` lives deeper (a motor exported from its mount: reached from there through its
+    export), `part`'s when the motion is its or has none, and the assembly holding both when the motion is the deeper
+    (its parts then below the measuring assembly, keyed by `rel`); `node` itself when that is the checking part.
+    `links` (a drives' belt and pulley, A1 batch) are held there too, so the band is solved where it lives."""
+    _child(node, part, decl)
+    chain, p = [], part.owner
+    while p is not None and p is not node.part:
+        chain.append(p)
+        p = p.owner
+    chain.append(node.part)
+    k = 0
+    for q in (motion.frame if motion is not None else None, *(getattr(x, "owner", None) for x in links)):
+        if q is None:
+            continue
+        while q is not None and not any(q is c for c in chain):
+            q = q.owner
+        k = max(k, len(chain) - 1 if q is None else next(i for i, c in enumerate(chain) if c is q))
+    holder = chain[k]
+    return node if holder is node.part else _unit_of(node, holder, decl)
+
+
+def _reported(node: Built, result: CheckResult) -> CheckResult:
+    """A result measured in a sub-assembly (`_home`) reported at the checking part, its location in its frame."""
+    if result.path == node.part.path:
+        return result
+    local = None if result.location is None or result.local_location is None else node.to_local(result.location)
+    return dataclasses.replace(result, path=node.part.path, local_location=local)
 
 
 def _names(message: str, path: str) -> bool:
@@ -329,28 +422,15 @@ def _own_message(err: AicadError, check_path: str) -> str:
 
 
 def _child(node: Built, part: "Part | PartPattern", decl: Declaration) -> Built:
-    """The placed, evaluated subtree of `part`, which must be a direct child
-    of the checking part, or the checking part itself (its own body only,
-    without its children). A part pattern is a group: a `Built` whose
-    `part` is the pattern and whose children are its instances (`_units`)."""
-    owner = node.part
-    if part is owner:
-        return Built(owner, node.body, local_body=node.local_body, placement=node.placement, drilled=node.drilled)
-    if isinstance(part, PartPattern):
-        if part.owner is not owner or any(node.children.get(i.name) is None for i in part.instances):
-            raise EncapsulationError(
-                f"{decl.label} uses {part.path}, which is not a part pattern of {owner.path}; checks can only name "
-                f"its own children ({', '.join(node.children) or 'none'}) or self",
-                path=owner.path, source=decl.source,
-            )
-        return Built(part, None, {i.name: node.children[i.name] for i in part.instances})
-    if part.owner is not owner or node.children.get(part.name) is None:
-        raise EncapsulationError(
-            f"{decl.label} uses {part.path}, which is not a direct child of {owner.path}; "
-            f"checks can only name its own children ({', '.join(node.children) or 'none'}) or self",
-            path=owner.path, source=decl.source,
-        )
-    return node.children[part.name]
+    """The placed, evaluated subtree of `part`, a part the check names: the checking part itself (its own body only),
+    a direct child, or a part exported up to one (A1, `kernel.units.resolve`). A part pattern is a group: a `Built`
+    whose `part` is the pattern and whose children are its instances (`_units`)."""
+    return resolve(node, part, decl)
+
+
+def _unit_of(node: Built, part, decl: Declaration) -> Built:
+    """A sweep's unit (A1): any part below `node`, as the kit's declaration vouched for it (`resolve(named=False)`)."""
+    return resolve(node, part, decl, named=False)
 
 
 def _units(built: Built) -> list[Built]:
@@ -818,7 +898,7 @@ def _gap_faces(node: Built, face: "Port | Ref", decl: Gap) -> list:
     `not-measurable` with its cause."""
     owner = node.part
     if isinstance(face, Port):
-        ok = face.owner is owner or (face.owner.owner is owner and node.children.get(face.owner.name) is not None)
+        ok = face.owner is owner or _reachable(node, face.owner, decl)
         ref, what = face.ref, f"port {face}"
     else:
         ok = face.node.owner is owner
@@ -833,6 +913,16 @@ def _gap_faces(node: Built, face: "Port | Ref", decl: Gap) -> list:
     if not faces:
         raise ModelError(node.no_face_message(ref), path=owner.path, code="not-measurable", source=decl.source)
     return faces
+
+
+def _reachable(node: Built, part, decl) -> bool:
+    """Whether a check may name `part`'s ports (A1): True for a direct child with a node, or a part exported up to
+    one; False only for a direct child without one. An unexported or unrelated part raises its `encapsulation`
+    (`resolve`, naming the port to add) rather than returning False."""
+    if part.owner is node.part:
+        return node.children.get(part.name) is not None
+    resolve(node, part, decl)
+    return True
 
 
 class FramesMeet(Exception):
@@ -890,7 +980,7 @@ def _gap_end(node: Built, end, decl: Gap) -> tuple:
     child's port is `encapsulation`."""
     owner = node.part
     if isinstance(end, Port) and end.kind in ("datum", "frame"):
-        if not (end.owner is owner or (end.owner.owner is owner and node.children.get(end.owner.name) is not None)):
+        if not (end.owner is owner or _reachable(node, end.owner, decl)):
             raise EncapsulationError(
                 f"{decl.label} uses port {end}; a check names its own faces or a direct child's ports "
                 f"({', '.join(node.children) or 'no children'})", path=owner.path, source=decl.source)
@@ -1399,8 +1489,9 @@ class Sample:
 def _motion_trsf(node: Built, motion, unit: Built | None = None) -> gp_Trsf:
     """A motion as a world transform: a planar `(turn_deg, du, dv)` in `node`'s own frame, P·(shift∘turn)·P⁻¹ with
     P the node's placement; a `Spin` in the unit's own frame, U·(shift∘turn)·U⁻¹ with U the unit's (G2a): for a
-    carried part, `unit` is its carrier's (`Spin.carrier`); a `Shift` (D1) a translation in `node`'s own axes,
-    P·T·P⁻¹; a `Rotate` (G2b) about its port's placed axis; a `Composed` each of its motions in turn."""
+    carried part, `unit` is its carrier's (`Spin.carrier`); a `Shift` (D1) a translation in its frame's axes,
+    F·T·F⁻¹ with F the placement of `Shift.frame` (A1: a `mech` motion's own assembly, `frame_of`; else `node`'s);
+    a `Rotate` (G2b) about its port's placed axis; a `Composed` each of its motions in turn."""
     if isinstance(motion, Composed):  # G2b: reach(at=[...]): each motion in turn
         out = gp_Trsf()
         for m in motion.motions:
@@ -1411,11 +1502,11 @@ def _motion_trsf(node: Built, motion, unit: Built | None = None) -> gp_Trsf:
         rot = gp_Trsf()
         rot.SetRotation(gp_Ax1(gp_Pnt(*frame.origin), gp_Dir(*frame.n)), math.radians(motion.degrees))
         return rot
-    if isinstance(motion, Shift):  # D1: a straight line in the checking assembly's own axes
+    if isinstance(motion, Shift):  # D1: a straight line in the checking assembly's own axes (A1: or its frame's)
         move = gp_Trsf()
         move.SetTranslation(gp_Vec(*motion.vector))
-        return move if node.placement is None else node.placement.Multiplied(move).Multiplied(
-            node.placement.Inverted())
+        place = frame_of(node, motion).placement
+        return move if place is None else place.Multiplied(move).Multiplied(place.Inverted())
     rot, shift = gp_Trsf(), gp_Trsf()
     if isinstance(motion, Spin):
         rot.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), math.radians(motion.turn))
@@ -1498,7 +1589,8 @@ STROKE_BELT_FIX = "shorten the stroke (Slide range=, turns over=) or move the pu
 class _Bands:
     """A sweep's re-solved belts (G2b, `RigidSweep.belts`): each belt's band as a `_Unit` at a step's moves,
     solved and swept once per set of moves (`kernel.belts`), in the world, so its transform is None. Memoised by
-    (belt name, step key), never by the band's cache key, which every belt shares (`kernel.belts.band_step`). Each
+    (belt path, step key), never by the band's cache key, which every belt shares (`kernel.belts.band_step`); a
+    belt's path is its `rel` below the node (A1: `x.belt`, so two placed copies are two belts). Each
     solve is checked (fix round 1 I2): a path that cannot be solved raises `_BandBroken` at the step's label, worded
     for what moved; while no wrap moves (fix round 2 R1: a carriage's stroke, its clamps moving past still pulleys),
     so does an open belt whose length (path and clamps' engagement) ranges, over the steps and probes solved so far
@@ -1515,14 +1607,14 @@ class _Bands:
 
     def __init__(self, node: Built, decl: RigidSweep, shared: dict | None = None, hold: bool = True):
         # `hold` False (G2b Task 10, `reach(at=)`): a pose, not a stroke, so the open length is not held
-        self.node, self.decl, self.belts, self.hold = node, decl, {b.name: b for b in decl.belts}, hold
+        self.node, self.decl, self.belts, self.hold = node, decl, {rel(node, b): b for b in decl.belts}, hold
         store = {} if shared is None else shared
         self._memo: dict = {}
         self._solved: dict = {}
-        self._shapes = store.setdefault("shapes", {})  # (belt name, owners' moves less the first's) -> [its
+        self._shapes = store.setdefault("shapes", {})  # (belt path, owners' moves less the first's) -> [its
         # translation, the Solved, its _Unit or None until asked]
-        self._built = store.setdefault("built", {})  # belt name -> its open length as built
-        self._range = store.setdefault("range", {})  # belt name -> [shortest, longest] open length so far, as built
+        self._built = store.setdefault("built", {})  # belt path -> its open length as built
+        self._range = store.setdefault("range", {})  # belt path -> [shortest, longest] open length so far, as built
 
     def __contains__(self, name) -> bool:
         return name in self.belts
@@ -1591,18 +1683,18 @@ class _Bands:
                 f"tangent, parallel to the slide; or {STROKE_BELT_FIX}"))
 
     def _moved_wraps(self, belt, moves: dict) -> list[str]:
-        """The names of `belt`'s wraps whose belt frame `moves` carries off its place (a turn about its own axis
-        moves none)."""
+        """The paths (`rel`, A1) of `belt`'s wraps whose belt frame `moves` carries off its place (a turn about its
+        own axis moves none)."""
         from aicad.kernel.belts import wrap_frame
 
         out = []
         for w in belt.wraps:
-            if not any(moves.get(p.name) is not None for p in w.parts):
+            if not any(moves.get(rel(self.node, p)) is not None for p in w.parts):
                 continue
             here, there = wrap_frame(self.node, w, None, belt.source)[0], wrap_frame(self.node, w, moves,
                                                                                        belt.source)[0]
             if math.dist(here, there) > 1e-6:
-                out.append(w.part.name)
+                out.append(rel(self.node, w.part))
         return out
 
     def first_broken(self, steps: list) -> tuple[int, "_BandBroken"] | None:
@@ -1615,13 +1707,12 @@ class _Bands:
                     return k, broke
         return None
 
-    @staticmethod
-    def _signature(belt, moves: dict) -> tuple | None:
+    def _signature(self, belt, moves: dict) -> tuple | None:
         """`(each owner's translation less the first's, the first's)` for the belt's wraps and clamps' owners at
         `moves`, rounded to 1e-9mm; None when one of them turns (only a translation moves a solve rigidly)."""
         found = []
         for part in (*belt.wrap_parts, *belt.end_owners):
-            trsf = moves.get(part.name)
+            trsf = moves.get(rel(self.node, part))
             if trsf is None:
                 found.append((0.0, 0.0, 0.0))
                 continue
@@ -1660,10 +1751,11 @@ def _pair_units(units: dict, bands: "_Bands", x: Built, y: Built, moves: dict, k
     or one solved before, moved), any other unit as measured, moved by its own transform."""
     out = []
     for b in (x, y):
-        if b.part.name in bands:
-            out += list(bands.placed(b.part.name, moves, key))
+        k = rel(bands.node, b.part)
+        if k in bands:
+            out += list(bands.placed(k, moves, key))
         else:
-            out += [_unit(units, b), moves.get(b.part.name)]
+            out += [_unit(units, b), moves.get(k)]
     ux, tx, uy, ty = out
     return ux, uy, tx, ty
 
@@ -1677,18 +1769,19 @@ def _probe(node: Built, decl: RigidSweep, ux: _Unit | None, uy: _Unit | None, x:
     moves instead. A pair with a follower (G2b) solves the followers at t's moves too, so a touch found at a step is
     bisected back to where they first meet."""
     clear = decl.clear.value
-    follows = {p.name for f in decl.followers for p in f.moving}
-    lifted = units is not None and (x.part.name in follows or y.part.name in follows)
+    kx, ky = rel(node, x.part), rel(node, y.part)
+    follows = {rel(node, p) for f in decl.followers for p in f.moving}
+    lifted = units is not None and (kx in follows or ky in follows)
 
     def at(t: float):
         label, motions = decl.between(t)
         moves = _step_moves(node, decl, motions)
         if lifted:
             moves = _followed(node, decl, moves, units, None, 0)
-        if bands is not None and (x.part.name in bands or y.part.name in bands):
+        if bands is not None and (kx in bands or ky in bands):
             vx, vy, tx, ty = _pair_units(units, bands, x, y, moves, ("t", t))
         else:
-            vx, vy, tx, ty = ux, uy, moves.get(x.part.name), moves.get(y.part.name)
+            vx, vy, tx, ty = ux, uy, moves.get(kx), moves.get(ky)
         held: list = []
         value, pairs = vx.distance(vy, tx, ty, axis, held)
         value = 0.0 if value <= _EPS else value
@@ -1758,7 +1851,7 @@ def _swing_stroke(node: Built, decl: RigidSweep, units: dict) -> float:
     o, n = frame.origin, frame.n
     reach = 0.0
     for part in moving:
-        box = _unit(units, _child(node, part, decl)).box_at(None)
+        box = _unit(units, _unit_of(node, part, decl)).box_at(None)
         lo, hi = box.CornerMin(), box.CornerMax()
         x0, y0, z0, x1, y1, z1 = lo.X(), lo.Y(), lo.Z(), hi.X(), hi.Y(), hi.Z()
         for c in ((x, y, z) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)):
@@ -1776,7 +1869,7 @@ def follower_up(node: Built, f) -> tuple[tuple, float]:
     its -z; G2b Task 9 fix round 1) and its stop as a position along it; a line square to gravity is `bad-gear`."""
     from aicad.kits.mech.spec import GearError
 
-    up = _motion_trsf(node, Shift(tuple(f.vector))).TranslationPart().Z()
+    up = _motion_trsf(node, Shift(tuple(f.vector), frame=f.part.owner)).TranslationPart().Z()
     if abs(up) < 1e-9:
         raise GearError(f"Follower along {f.along!r} lies square to gravity (the built root's -z), so "
                         f"{f.part.path} would never fall back onto {f.rides_on.path}: along is the line it rises "
@@ -1793,13 +1886,13 @@ def _followed(node: Built, decl: RigidSweep, moves: dict, units: dict, travels: 
     is built."""
     out = dict(moves)
     for f in decl.followers:
-        unit = _unit(units, _child(node, f.part, decl))
-        base = _child(node, f.rides_on, decl)
-        ub, tb = _unit(units, base), moves.get(base.part.name)
+        unit = _unit(units, _unit_of(node, f.part, decl))
+        base = _unit_of(node, f.rides_on, decl)
+        ub, tb = _unit(units, base), moves.get(rel(node, base.part))
         rise, stop = follower_up(node, f)
 
         def lift(s: float):
-            return _motion_trsf(node, Shift(tuple(s * c for c in rise)))
+            return _motion_trsf(node, Shift(tuple(s * c for c in rise), frame=f.part.owner))
 
         def clear(s: float) -> bool:
             return unit.distance(ub, lift(s), tb)[0] > decl.clear.value
@@ -1821,7 +1914,7 @@ def _followed(node: Built, decl: RigidSweep, moves: dict, units: dict, travels: 
             position = lo
         move = lift(position)
         for p in f.moving:
-            out[p.name] = move
+            out[rel(node, p)] = move
         if travels is not None:
             travels.setdefault(f.part.path, {})[k] = position
     return out
@@ -1854,7 +1947,7 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
         raise ModelError(f"{decl.label} has no {'steps' if not decl.steps else 'pairs'} to sweep: a check that "
                          f"measures nothing proves nothing", path=node.part.path, code="bad-check-args",
                          source=decl.source)
-    groups = [(_child(node, a, decl), _child(node, b, decl)) for a, b in decl.pairs]
+    groups = [(_unit_of(node, a, decl), _unit_of(node, b, decl)) for a, b in decl.pairs]
     units: dict[int, _Unit] = {}
     bands = _Bands(node, decl) if bands is None else bands  # G2b: belts re-solved at every step and probe
     axis = _node_axis(node)
@@ -1865,10 +1958,9 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
         steps = [(label, _followed(node, decl, moves, units, travels, k)) for k, (label, moves) in enumerate(steps)]
     per_step: list[list[Sample]] = [[] for _ in steps]
     continuous = decl.between is not None and decl.stroke > 0 and len(decl.ts) == len(steps)
-    turning = {getattr(unit, "name", None) for _, motions in decl.steps for unit, motion in motions
-               if _turns(motion)}
-    turning |= {p.name for f in decl.followers for p in f.moving}  # G2b: a follower is checked at its steps only
-    moving = {getattr(unit, "name", None) for _, motions in decl.steps for unit, _ in motions}
+    turning = {rel(node, unit) for _, motions in decl.steps for unit, motion in motions if _turns(motion)}
+    turning |= {rel(node, p) for f in decl.followers for p in f.moving}  # G2b: a follower is checked at its steps only
+    moving = {rel(node, unit) for _, motions in decl.steps for unit, _ in motions}
     values: dict = {}  # (id(x), id(y)) -> each step's distance, or its boxes' gap where it was not measured
     touching: dict = {}  # (id(x), id(y)) -> each step: a touch the slack does not part (a clash)
     whole = set()  # pairs proved apart throughout by their boxes alone
@@ -1884,8 +1976,8 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
             gaps[(id(x), id(y))] = gap
             if min(gap) <= SWEEP_MARGIN:
                 continue
-            if continuous and _refines(x, y, turning):
-                scale = decl.stroke * (2.0 if _both_move(x, y, moving, bands) else 1.0)
+            if continuous and _refines(node, x, y, turning):
+                scale = decl.stroke * (2.0 if _both_move(node, x, y, moving, bands) else 1.0)
                 if any(gap[k] + gap[k + 1] <= (decl.ts[k + 1] - decl.ts[k]) * scale + 2 * SWEEP_MARGIN
                        for k in range(len(gap) - 1)):
                     if between is not None:  # never measured at a step: it may meet between two, refined below
@@ -1928,25 +2020,26 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
                 key = (id(x), id(y))
                 if key in whole or key not in values:
                     continue
-                probe = _probe(node, decl, None if x.part.name in bands else _unit(units, x),
-                               None if y.part.name in bands else _unit(units, y), x, y, axis, bands, units)
-                both = _both_move(x, y, moving, bands)
+                probe = _probe(node, decl, None if rel(node, x.part) in bands else _unit(units, x),
+                               None if rel(node, y.part) in bands else _unit(units, y), x, y, axis, bands, units)
+                both = _both_move(node, x, y, moving, bands)
                 found = _refine(decl, probe, values[key], touching.get(key, [False] * len(steps)),
-                                _refines(x, y, turning), both)
+                                _refines(node, x, y, turning), both)
                 if found is not None:
                     later.setdefault(found[0], []).append(found[1])
     return [s for k in range(len(steps)) for s in (*per_step[k], *later.get(k, ()))]
 
 
-def _both_move(x: Built, y: Built, moving: set, bands: _Bands) -> bool:
+def _both_move(node: Built, x: Built, y: Built, moving: set, bands: _Bands) -> bool:
     """Whether the refinement's bound doubles for the pair: both units move, or one is a re-solved belt's band
-    (G2b: its points move no faster than its fastest end or wrap, and the other may move too)."""
-    return (x.part.name in moving and y.part.name in moving) or x.part.name in bands or y.part.name in bands
+    (G2b: its points move no faster than its fastest end or wrap, and the other may move too). By path (A1)."""
+    kx, ky = rel(node, x.part), rel(node, y.part)
+    return (kx in moving and ky in moving) or kx in bands or ky in bands
 
 
-def _refines(x: Built, y: Built, turning: set) -> bool:
+def _refines(node: Built, x: Built, y: Built, turning: set) -> bool:
     """Whether the continuous refinement may bisect the pair: neither unit turns at any step."""
-    return x.part.name not in turning and y.part.name not in turning
+    return rel(node, x.part) not in turning and rel(node, y.part) not in turning
 
 
 def _second_reading(ux: _Unit, uy: _Unit, tx: gp_Trsf | None, ty: gp_Trsf | None, clear: float) -> float | None:
@@ -1977,24 +2070,41 @@ def _second_reading(ux: _Unit, uy: _Unit, tx: gp_Trsf | None, ty: gp_Trsf | None
         return None
 
 
+def _leaf_keys(node: Built, part, decl: Declaration) -> list[str]:
+    """The keys (`rel`) that `part`, moved by a motion or named in `without=`, stands for among `node`'s units
+    (`kernel.units.units`): its own first, then for a sub-assembly each unit below it (A1: D1's `Slide(self.cover)`
+    of a cover assembly moves the cover's parts, and `reach(without=[self.cover])` leaves them out)."""
+    from aicad.kernel.units import units
+
+    key = rel(node, part)
+    if getattr(part, "kind", None) != "assembly":
+        return [key]
+    return [key, *(rel(node, b.part) for b in units(_unit_of(node, part, decl)).values())]
+
+
 def _step_moves(node: Built, decl: RigidSweep, motions) -> dict:
-    """One step's motions as world transforms, by unit name (`_motion_trsf`; a carried part's in its carrier's
-    frame)."""
-    moves = {}
+    """One step's motions as world transforms, by path below `node` (A1) (`_motion_trsf`; a carried part's in its
+    carrier's frame). A sub-assembly's move is its units' too (`_leaf_keys`), but for a unit with a motion of its
+    own. Every unit moved is resolved below `node`, a carried one as well as its carrier (A1 final fixes): one that
+    is not is refused, never keyed by its full path and left where it is built."""
+    moves, inherited = {}, {}
     for unit, motion in motions:
-        if not isinstance(unit, Part) or unit.owner is not node.part or node.children.get(unit.name) is None:
-            raise EncapsulationError(f"{decl.label} moves {getattr(unit, 'path', unit)}, which is not a direct "
-                                     f"child of {node.part.path}", path=node.part.path, source=decl.source)
-        frame = unit
+        if not isinstance(unit, Part):
+            raise EncapsulationError(f"{decl.label} moves {getattr(unit, 'path', unit)}, which is not a part below "
+                                     f"{node.part.path}", path=node.part.path, source=decl.source)
+        frame = _unit_of(node, unit, decl)
         if isinstance(motion, Spin) and motion.carrier is not None:  # a carried part moves as its carrier
-            frame = motion.carrier
-            if (not isinstance(frame, Part) or frame.owner is not node.part
-                    or node.children.get(frame.name) is None):
-                raise EncapsulationError(f"{decl.label} moves {unit.path} with {getattr(frame, 'path', frame)}, "
-                                         f"which is not a direct child of {node.part.path}",
-                                         path=node.part.path, source=decl.source)
-        moves[unit.name] = _motion_trsf(node, motion, node.children[frame.name])
-    return moves
+            if not isinstance(motion.carrier, Part):
+                raise EncapsulationError(f"{decl.label} moves {unit.path} with "
+                                         f"{getattr(motion.carrier, 'path', motion.carrier)}, which is not a part "
+                                         f"below {node.part.path}", path=node.part.path, source=decl.source)
+            frame = _unit_of(node, motion.carrier, decl)
+        trsf = _motion_trsf(node, motion, frame)
+        key, *below = _leaf_keys(node, unit, decl)
+        moves[key] = trsf
+        for k in below:
+            inherited.setdefault(k, trsf)
+    return {**inherited, **moves}
 
 
 RIDES_GAP = 1.0  # mm: a still part whose box is this close to a moving part's, both as built, may ride on it
@@ -2011,21 +2121,20 @@ def rides_hint(still: Built, movers, label: str) -> str:
     if not near or not still.solids():
         return ""
     mover = min(near, key=lambda x: x[0])[1]
-    name = still.part.path.rsplit(".", 1)[-1]
-    return (f"; {name} does not move at {label}; if it rides on {mover.part.path.rsplit('.', 1)[-1]}, list it in "
-            f"carried=")
+    name = short_name(still.part)
+    return f"; {name} does not move at {label}; if it rides on {short_name(mover.part)}, list it in carried="
 
 
 def _still_and_mover(node: Built, decl: RigidSweep, bad):
     """`(still, mover)` of a stroke's failing pair when one moves in the stroke and the other does not, else None."""
     if decl.between is None:
         return None
-    moving = {getattr(unit, "name", None) for _, motions in decl.steps for unit, _ in motions}
-    units = {c.part.path: c for c in node.children.values()}
+    moving = {rel(node, unit) for _, motions in decl.steps for unit, _ in motions}
+    units = {b.part.path: b for b in _walk(node)}
     a, b = units.get(bad.a), units.get(bad.b)
-    if a is None or b is None or (a.part.name in moving) == (b.part.name in moving):
+    if a is None or b is None or (rel(node, a.part) in moving) == (rel(node, b.part) in moving):
         return None
-    return (b, a) if a.part.name in moving else (a, b)
+    return (b, a) if rel(node, a.part) in moving else (a, b)
 
 
 def _sweep_rides_hint(node: Built, decl: RigidSweep, bad) -> str:
@@ -2053,7 +2162,7 @@ def _as_built_hint(node: Built, decl: RigidSweep, bad) -> str:
     step = next((motions for label, motions in decl.steps if label == bad.label), None)
     if pair is None or step is None or not all(_still_motion(m) for _, m in step):
         return ""
-    return f"; they touch as built: if they touch by design, list {pair[0].part.name} in rides="
+    return f"; they touch as built: if they touch by design, list {short_name(pair[0].part)} in rides="
 
 
 def _rigid_sweep(node: Built, decl: RigidSweep, shared: dict | None = None) -> CheckResult:
@@ -2096,7 +2205,7 @@ def _rigid_sweep(node: Built, decl: RigidSweep, shared: dict | None = None) -> C
 
 
 def _broken(node: Built, decl: RigidSweep, broke: _BandBroken, note: str) -> CheckResult:
-    return _result(node, decl, FAIL, broke.message + note, None, f"{', '.join(b.name for b in decl.belts)} at its "
+    return _result(node, decl, FAIL, broke.message + note, None, f"{', '.join(short_name(b) for b in decl.belts)} at its "
                    f"built length at every step", code=broke.code)
 
 
@@ -2145,10 +2254,11 @@ def _sweep_with_bands(node: Built, decl: RigidSweep, bands: _Bands) -> CheckResu
                        bad.distance * mm, expected, code=decl.code or None, location=bad.location)
     span = f"{len(decl.steps)} steps, {decl.steps[0][0]} to {decl.steps[-1][0]}"
     if decl.belts:  # G2b: the bands deformed with the stroke
-        span += f" ({', '.join(b.name for b in decl.belts)} re-solved at every step)"
+        span += f" ({', '.join(short_name(b) for b in decl.belts)} re-solved at every step)"
+    followed = {f.part.path: short_name(f.part) for f in decl.followers}
     for path, at in travels.items():  # G2b: a follower's travel over the swing
         first, last = at[0], at[len(decl.steps) - 1]
-        span += (f"; {path.rsplit('.', 1)[-1]} travels {_mm3(last - first)}mm ({decl.steps[0][0]}: "
+        span += (f"; {followed.get(path, path)} travels {_mm3(last - first)}mm ({decl.steps[0][0]}: "
                  f"{_mm3(first)}mm, {decl.steps[-1][0]}: {_mm3(last)}mm), checked at the steps (a touch "
                  f"there bisected back to where it starts)")
     bisected = f"{len(between)} measured only between the steps (bisected, proved apart)" if between else ""
@@ -2181,7 +2291,7 @@ GRID_EPS = 0.01  # mm: a pair's lines lie at least this much less than its combi
 def _across(node: Built, decl: RigidSweep, part, units: dict, v: tuple) -> tuple[float, float]:
     """`part`'s extent along `v` (world), as built: its units' boxes' corners projected."""
     lo, hi = math.inf, -math.inf
-    for unit in _units(_child(node, part, decl)):
+    for unit in _units(_unit_of(node, part, decl)):
         box = _unit(units, unit).box_at(None)
         a, b = box.CornerMin(), box.CornerMax()
         for c in ((x, y, z) for x in (a.X(), b.X()) for y in (a.Y(), b.Y()) for z in (a.Z(), b.Z())):
@@ -2225,10 +2335,8 @@ def _grid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
     second slide's whole range on its own lines of the first (`grid_lines`, from the pair's boxes as built), every
     line a stroke of its own (`_rigid_sweep`), the bands shared by all of them (`_Bands`); the first failure, else a
     pass naming the lines and the nearest line's reading."""
-    from aicad.checks import short_name
-
     grid = decl.grid
-    move = _motion_trsf(node, Shift(tuple(grid.across.vector))).TranslationPart()
+    move = _motion_trsf(node, Shift(tuple(grid.across.vector), frame=grid.across.part.owner)).TranslationPart()
     v = (move.X(), move.Y(), move.Z())
     units: dict = {}
     shared: dict = {}

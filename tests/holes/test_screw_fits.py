@@ -151,8 +151,9 @@ def test_holes_of_a_grandchild_are_encapsulation():
             yield screw_fits(M3_FLAT, 8 * mm, through=self.inner.lid.screws, into=self.base.inserts)
 
     c = next(c for c in build(Outer()).checks if c.name == "screw_fits(M3x8)" and c.path == "outer")
-    assert not c.passed and c.code == "encapsulation" and "not a hole of a direct child of outer" in c.message
-    assert c.message.count("screw_fits(M3x8)") == 1 and "self.lids[0].screws" in c.message
+    assert not c.passed and c.code == "encapsulation"  # A1: the refusal names the export to add
+    assert 'outer.inner.lid is inside inner, which does not export it: add self.port("lid", self.lid)' in c.message
+    assert c.message.count("screw_fits(M3x8)") == 1 and c.message.endswith("(aicad help addressing)")
 
 
 # --- fix round 1 ---------------------------------------------------------------------------------------------------

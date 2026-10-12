@@ -1,5 +1,6 @@
 """The addressing page's snippets, each in a part that builds clean (D1 Task 8, spec §5)."""
-from aicad import M3, M3_HEATSET, Assembly, Box, Cylinder, Datum, Holes, Part, Pose, hole, mm, screw_fits, xyz
+from aicad import M3, M3_HEATSET, Assembly, Box, Cylinder, Datum, Holes, Part, Pose, deg, hole, mm, screw_fits, xyz
+from aicad.kits import mech
 
 
 class Base(Part):
@@ -47,3 +48,52 @@ class Plate(Part):
         self.plate = Box(50 * mm, 30 * mm, 4 * mm)
         self.bosses = Cylinder(4 * mm, 6 * mm).on(self.plate.top).at_each([xyz(x=-15 * mm, y=0 * mm), xyz(x=15 * mm, y=0 * mm)])
         self.inserts = Holes(hole.insert(M3_HEATSET)).through(self.bosses.top)
+
+
+# --- A1: exports ---------------------------------------------------------------------------------------------------
+class Rail(Part):
+    """A 100 x 10 x 6mm rail along x."""
+
+    process = "fdm"
+
+    def build(self):
+        self.beam = Box(100 * mm, 10 * mm, 6 * mm)
+
+
+class Carriage(Part):
+    """A 20 x 16 x 6mm carriage on the rail, at its -x end when built."""
+
+    process = "fdm"
+
+    def build(self):
+        self.block = Box(20 * mm, 16 * mm, 6 * mm).at(-40 * mm, 0 * mm, 6 * mm)
+
+
+class Axis(Assembly):
+    """One axis: a carriage on a rail, its travel and its carriage exported for the machine's checks."""
+
+    def build(self):
+        self.rail = Rail()
+        self.carriage = Carriage()
+        self.slide = mech.Slide(self.carriage, along="+x", range=(0 * mm, 60 * mm), rides=[self.rail])
+        self.port("carriage", self.carriage)
+        self.port("travel", self.slide)
+
+
+class Gantry(Assembly):
+    """An axis inside a gantry, its carriage re-exported a level up."""
+
+    def build(self):
+        self.x = Axis()
+        self.port("carriage", self.x.carriage)
+
+
+class TwoAxes(Assembly):
+    """One axis class placed twice, the second turned 90deg under the first."""
+
+    def build(self):
+        self.x = Axis().at(0 * mm, 0 * mm, 30 * mm)
+        self.y = Axis().at(0 * mm, 0 * mm, 0 * mm, turn=90 * deg)
+
+    def checks(self):
+        yield mech.turns(self, [self.x.travel, self.y.travel])

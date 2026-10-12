@@ -286,17 +286,18 @@ def test_port_of_a_box_feature_is_bad_port():
     err = _error(Bracket())
     assert err.code == "bad-port"
     assert str(err).startswith("bracket.mount: ")
-    assert err.message == "port() takes a face, a datum, a frame or a Holes feature, got the Box 'base'"
+    assert err.message == ("port() takes a face, a datum, a frame, a Holes feature, a child part or a mech motion, "
+                           "got the Box 'base'")
 
 
-def test_port_of_a_part_is_bad_port():
+def test_port_of_a_part_not_below_is_bad_port():
+    # A1: a port on a child part is an export (tests/core/test_exports.py); one on a part not below is refused
     class Kit(Assembly):
         def build(self):
-            self.a = Plate()
-            self.port("mount", self.a)
+            self.port("mount", Plate())
 
     err = _error(Kit())
-    assert err.code == "bad-port" and err.message.endswith("got the Plate 'a'")
+    assert err.code == "bad-port" and "which is not below kit" in err.message
 
 
 def test_port_of_a_non_reference_is_bad_port():

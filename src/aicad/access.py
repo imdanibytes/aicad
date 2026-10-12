@@ -238,7 +238,7 @@ def any_of(positions) -> AnyOf:
     return AnyOf(tuple(out))
 
 
-def reach(holes, tool=None, room=None, *, at=None, without=None, name: str | None = None):
+def reach(holes, tool=None, room=None, *, at=None, without=None, desk=True, name: str | None = None):
     """Each screw of `holes` can be driven (D1 spec §3): `holes` a `hole.clearance` Holes of a direct child (each of
     its holes; a part pattern instance's too), a direct child's frame port whose `hardware` is a screw (a coupler's
     `set_a`), a hole-pattern port of such Holes (a servo's `tabs`, a board's `mounting`), or a list of them; `tool`
@@ -256,7 +256,10 @@ def reach(holes, tool=None, room=None, *, at=None, without=None, name: str | Non
     y.to(0*mm)]`, and a belt whose clamps or wraps they move is re-solved there. `at=any_of([...])` (E1): each
     screw reachable in one of the positions at least. `without` (E1) a direct child, a part pattern, or a list of
     them (empty: none) left out of the tool's way and off the head's seat (a cover off): not the part (or the
-    pattern) whose screws it reaches."""
+    pattern) whose screws it reaches. A machine standing on feet (`aicad.parts.Foot` below this assembly) stands on a
+    desk (A1): a tool reaching below the plane under its lowest foot (the feet taken to point down: the plane is
+    level) is blocked by it ("drive it from above, or at the bench before the machine stands"); `desk=False` leaves
+    it out, for a screw driven at the bench, and the check says so."""
     from aicad.checks import Moved, Reach, combine
     from aicad.core.features import Holes
     from aicad.core.part import Port
@@ -295,27 +298,41 @@ def reach(holes, tool=None, room=None, *, at=None, without=None, name: str | Non
     if at is not None and not isinstance(at, (Moved, AnyOf)):
         raise _bad(f"reach at= takes a position, slide.to(70*mm) (a Moved), a list of them, or any_of([...]), got "
                    f"{value_text(at)}", source)
-    return Reach(tuple(targets), tool, _room(room, source), at, _without(without, targets, source), name=name,
-                 source=source)
+    return Reach(tuple(targets), tool, _room(room, source), at, _without(without, targets, source), bool(desk),
+                 name=name, source=source)
 
 
 def _without(without, targets, source) -> tuple:
-    """`reach(without=)`'s parts: a direct child (or a part pattern) or a list of them (empty: none), none of them
-    a part, or a pattern of parts, whose screws the check reaches."""
+    """`reach(without=)`'s parts: a direct child (or a part pattern, or a part exported up to one, or its part port:
+    A1) or a list of them (empty: none), none of them a part, or a pattern of parts, whose screws the check reaches,
+    nor an assembly holding one (A1)."""
     from aicad.core.features import Holes
-    from aicad.core.part import Part, PartPattern, Port
+    from aicad.core.part import Part, PartPattern, Port, export_target, port_origin
 
     if without is None:
         return ()
     items = list(without) if isinstance(without, (list, tuple)) else [without]
+    # A1 final fixes: a part port (self.mast.t) stands for its part, as `check_part` takes it
+    items = [export_target(p) if isinstance(p, Port) and p.kind == "part" else p for p in items]
     if not all(isinstance(p, (Part, PartPattern)) for p in items):
         raise _bad(f"reach without= takes a part, self.cover, or a list of them (left out of the tool's way), got "
                    f"{value_text(without)}", source)
     owners = {id(t.owner) for t in targets if isinstance(t, (Holes, Port)) and t.owner is not None}
+    above = set()  # A1: the assemblies holding a target's part (leaving one out leaves the part out too)
+    for t in targets:
+        part = port_origin(t).owner if isinstance(t, Port) else getattr(t, "owner", None)
+        if part is not None:
+            owners.add(id(part))
+        while part is not None and part.owner is not None:
+            part = part.owner
+            above.add(id(part))
     for p in items:
         # a part pattern leaves out every instance: the one holding a target's screws too (review T10-I1)
         held = list(p.instances) if isinstance(p, PartPattern) else [p]
         if any(id(q) in owners for q in held):
             raise _bad(f"reach without= leaves out {p.name}, whose own screws it reaches: leave out only the parts in "
                        f"the tool's way", source)
+        if any(id(q) in above for q in held):
+            raise _bad(f"reach without= leaves out {p.name}, which holds the screws it reaches: leave out only the "
+                       f"parts in the tool's way (inside {p.name}: the parts it exports, self.{p.name}.<port>)", source)
     return tuple(items)

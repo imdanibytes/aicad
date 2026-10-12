@@ -29,6 +29,7 @@ from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built
 from aicad.kernel.faces import faces_of, plane_normal, vertices_of
 from aicad.kernel.sections import _boundary, props
+from aicad.kernel.units import uname, unit_of
 
 # numeric tolerances (design choice: geometric tolerances, not sourced engineering data)
 COAXIAL = 0.2  # mm: a screw's holes on one axis within this (screw_fits' own)
@@ -347,7 +348,8 @@ def _chained(bores: list[_Bore]) -> list[Screw]:
 
 def screws(a: Built, b: Built) -> list[Screw]:
     """Screws between `a` and `b` (and their descendants), either way round (named by their parts)."""
-    return [s for s in _chained(_bores({a.part.name: a, b.part.name: b})) if {s.a, s.b} == {a.part.name, b.part.name}]
+    na, nb = uname(a), uname(b)
+    return [s for s in _chained(_bores({na: a, nb: b})) if {s.a, s.b} == {na, nb}]
 
 
 def _planes(shape) -> list:
@@ -379,7 +381,7 @@ def contacts(a: Built, b: Built) -> list[Contact]:
             if area < LEAST:
                 continue
             centre = sum(p[0] * p[1] for p in parts) / area
-            out.append(Contact(a.part.name, b.part.name, tuple(centre), tuple(na), float(area), tuple(common)))
+            out.append(Contact(uname(a), uname(b), tuple(centre), tuple(na), float(area), tuple(common)))
     return out
 
 
@@ -391,20 +393,84 @@ def touch(a: Built, b: Built) -> Touch | None:
     best = _coaxial(a, b, TOUCH)
     if best is None:
         return None
-    return Touch(a.part.name, b.part.name, tuple(float(x) for x in best[1]), tuple(float(x) for x in best[2]))
+    return Touch(uname(a), uname(b), tuple(float(x) for x in best[1]), tuple(float(x) for x in best[2]))
 
 
-def slides(a: Built, b: Built) -> bool:
-    """Whether `a` and `b` meet in a sliding fit: a rod in a slide bore (coaxial cylinders whose radii differ by more
-    than `TOUCH` and at most `SLIDE`), which holds across its axis and slides along it. `holds` cannot pass a load
-    through one yet: its "not connected" message names it (E1 final fixes, the after-probe's stuck point 2)."""
-    return _coaxial(a, b, SLIDE) is not None and touch(a, b) is None
+@dataclass(frozen=True)
+class Slid:
+    """A sliding joint between children `a` and `b` (A1 spec §5): a rod in a slide bore, or a linear bearing on its
+    rod. It holds force and moment across its `axis` and nothing along it or about it; `point` the middle of the
+    overlap, `length` the overlap along the axis (mm), `d` the rod's diameter (mm), `bearing` the linear bearing's
+    name when one carries it (else ""), `spec` its catalogue name (`LM8UU`)."""
+
+    a: str
+    b: str
+    point: tuple
+    axis: tuple
+    length: float
+    d: float
+    bearing: str = ""
+    spec: str = ""
+
+
+def _rides(a: Built, b: Built) -> bool:
+    """A linear bearing and a rod, either way round: the bearing slides along it (A1 spec §5)."""
+    from aicad.parts import LinearBearing, Rod
+
+    return ((isinstance(a.part, LinearBearing) and isinstance(b.part, Rod))
+            or (isinstance(b.part, LinearBearing) and isinstance(a.part, Rod)))
+
+
+def _slid(a: Built, b: Built, t: Touch) -> Slid:
+    """A linear bearing's touch on its rod as the sliding joint it is: its length the bearing's, its d the rod's."""
+    from aicad.parts import LinearBearing
+
+    bearing = a if isinstance(a.part, LinearBearing) else b
+    spec = bearing.part.spec
+    return Slid(t.a, t.b, t.point, t.axis, spec.length.value, spec.bore.value, uname(bearing), spec.name)
+
+
+def sliding(a: Built, b: Built) -> list[Slid]:
+    """The sliding joints between `a` and `b` (A1 spec §5), one per bore (empty: none): a rod in a slide bore, coaxial
+    cylinders whose radii differ by more than `TOUCH` and at most `SLIDE` (a press bore touches, `touch`)."""
+    return [] if touch(a, b) is not None else _slides(a, b)
+
+
+def _slides(a: Built, b: Built) -> list[Slid]:
+    """`sliding` once `touch` found none: each overlap of a cylinder of `a` and one of `b` on one axis, within
+    `SLIDE`, its own joint (two bosses bored for one rod, 40mm apart, hold its moment as a couple: the Task 8 review's
+    I2), the overlaps on one line along it merged (a bore's two half faces are one bore)."""
+    found = sorted(_overlaps(a, b, SLIDE), key=lambda o: float(o[2] @ o[3]) + o[0])  # by where each starts
+    runs: list = []  # [lo, hi, a point on the axis, the axis, r]
+    for lo, hi, on, axis, r in found:
+        for run in runs:
+            v = on - run[2]
+            if abs(float(axis @ run[3])) >= PARALLEL and np.linalg.norm(v - (v @ run[3]) * run[3]) <= TOUCH:
+                s = float(v @ run[3])  # this overlap along the run's axis
+                lo2, hi2 = sorted((s + lo * float(axis @ run[3]), s + hi * float(axis @ run[3])))
+                if lo2 <= run[1] + TOUCH and hi2 >= run[0] - TOUCH:
+                    run[0], run[1], run[4] = min(run[0], lo2), max(run[1], hi2), min(run[4], r)
+                    break
+        else:
+            runs.append([lo, hi, on, axis, r])
+    return [Slid(uname(a), uname(b), tuple(float(x) for x in run[2] + (run[0] + run[1]) / 2 * run[3]),
+                 tuple(float(x) for x in run[3]), float(run[1] - run[0]), 2 * float(run[4])) for run in runs]
 
 
 def _coaxial(a: Built, b: Built, tol: float):
     """The longest overlap of a cylinder of `a` and one of `b` on one axis (parallel, within `TOUCH`), their radii
-    within `tol`: `(its length, its middle on the axis, the axis)`, else None."""
+    within `tol`: `(its length, its middle on the axis, the axis, the smaller radius)`, else None."""
     best = None
+    for lo, hi, oa, da, r in _overlaps(a, b, tol):
+        if best is None or hi - lo > best[0]:
+            best = (hi - lo, oa + (lo + hi) / 2 * da, da, r)
+    return best
+
+
+def _overlaps(a: Built, b: Built, tol: float) -> list:
+    """Every overlap longer than `TOUCH` of a cylinder of `a` and one of `b` on one axis (parallel, within `TOUCH`),
+    their radii within `tol`: `(lo, hi, a's axis origin, its direction, the smaller radius)`, lo and hi along it."""
+    out = []
     rb = [r for r in _round_faces(b.shape)]
     for oa, da, ra, (a0, a1) in _round_faces(a.shape):
         for ob, db, r2, (b0, b1) in rb:
@@ -417,9 +483,9 @@ def _coaxial(a: Built, b: Built, tol: float):
             t = float(v @ da)  # b's span along a's axis
             c0, c1 = sorted((t + b0 * cos, t + b1 * cos))
             lo, hi = max(a0, c0), min(a1, c1)
-            if hi - lo > TOUCH and (best is None or hi - lo > best[0]):
-                best = (hi - lo, oa + (lo + hi) / 2 * da, da)
-    return best
+            if hi - lo > TOUCH:
+                out.append((lo, hi, oa, da, min(ra, r2)))
+    return out
 
 
 def on_face(contact: Contact, point, axis, tol: float = 0.05) -> bool:
@@ -458,15 +524,16 @@ def corners(contact: Contact) -> list[tuple]:
 
 @dataclass
 class Link:
-    """What joins two children: its screws, contacts, touch (or None) and `joint()` (or None)."""
+    """What joins two children: its screws, contacts, touch (or None), `joint()` (or None) and sliding joints."""
 
     screws: list
     contacts: list
     touch: Touch | None
     jointed: Jointed | None
+    slides: list = field(default_factory=list)  # A1: its sliding joints (`Slid`)
 
     def __bool__(self) -> bool:
-        return bool(self.screws or self.contacts or self.touch or self.jointed)
+        return bool(self.screws or self.contacts or self.touch or self.jointed or self.slides)
 
 
 class Graph:
@@ -501,7 +568,10 @@ class Graph:
             if self.boxes[key[0]].IsOut(self.boxes[key[1]]):
                 found = Link(sc, [], None, None)
             else:
-                found = Link(sc, contacts(x, y), touch(x, y), None)
+                t = touch(x, y)
+                found = Link(sc, contacts(x, y), t, None, [] if t is not None else _slides(x, y))
+                if found.touch is not None and _rides(x, y):  # a linear bearing on its rod slides along it
+                    found.touch, found.slides = None, [_slid(x, y, found.touch)]
             if not found and key in self._joints:
                 found.jointed = Jointed(key[0], key[1], self._joints[key])
             self._links[key] = found
@@ -518,12 +588,10 @@ def _joined(node: Built) -> dict:
     from aicad.kernel.evaluate import port_frame
 
     def child_of(part):
-        while part is not None and part.__dict__.get("_owner") is not node.part:
-            part = part.__dict__.get("_owner")
-        return part.name if part is not None and part.name in node.children else None
+        return unit_of(node, part)
 
     out = {}
-    for j in node.part.joints:
+    for j in (j for part in _assemblies(node) for j in part.joints):
         if not isinstance(j.anchor, Port) or not isinstance(j.moving, Port):
             continue
         a, b = child_of(j.anchor.owner), child_of(j.moving.owner)
@@ -534,6 +602,19 @@ def _joined(node: Built) -> dict:
         except AicadError:  # a joint whose frame cannot be read joins nothing here; its own checks say why
             continue
         out[tuple(sorted((a, b)))] = point
+    return out
+
+
+def _assemblies(node: Built) -> list:
+    """The parts whose joints join `node`'s children: its own, and in a flat view (A1) the sub-assemblies its
+    units came from."""
+    out, seen = [node.part], {id(node.part)}
+    for b in node.children.values():
+        p = b.part.__dict__.get("_owner")
+        while p is not None and p is not node.part and id(p) not in seen:
+            seen.add(id(p))
+            out.append(p)
+            p = p.__dict__.get("_owner")
     return out
 
 

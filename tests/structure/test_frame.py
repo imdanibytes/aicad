@@ -327,3 +327,25 @@ def test_a_contact_redundant_with_a_rigid_joint_keeps_the_frame_in_balance():
     load = np.array([0.0, 10.0, 20.0, 0, 0, 0])
     sol = solve(f, {a[0]: range(6)}, {b[-1]: load})
     assert sol.reactions[a[0]][:3] == pytest.approx(-load[:3], abs=1e-6)
+
+
+def test_a_null_space_lapack_fails_to_converge_on_is_found_another_way(monkeypatch):
+    """A1 after-probe 3: LAPACK's divide-and-conquer SVD (numpy's) fails to converge on some finite constraint matrices
+    (the probe's belt loop with its carriage run out: 62 x 694, entries down to 5e-34), and `holds` read "the kernel
+    failed to measure this check". The transpose takes another path and gives the same null space."""
+    from aicad.structure import frame as fr
+
+    C = np.array([[1.0, 1.0, 0.0], [0.0, 1.0, 1.0]])
+    want = fr._null(C, 3)
+    real = np.linalg.svd
+
+    def flaky(a, *args, **kwargs):
+        if a.shape == C.shape:
+            raise np.linalg.LinAlgError("SVD did not converge")
+        return real(a, *args, **kwargs)
+
+    monkeypatch.setattr(fr.np.linalg, "svd", flaky)
+    got = fr._null(C, 3)
+    assert got.shape == want.shape == (3, 1)
+    assert np.abs(C @ got).max() < 1e-12
+    assert abs(float(got[:, 0] @ want[:, 0])) == pytest.approx(1.0)

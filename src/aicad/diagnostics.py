@@ -324,13 +324,15 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
     """The compact text form of a `BuildResult` (L1 spec §6). The first line counts:
     `ok — 18 checks passed, 1 warning, 1 info` or `FAILED — 1 error, 18 checks passed, 1 failed, 1 warning`:
     zero counts are left out, except checks passed (always shown: `0 checks passed` means no checks ran); errors
-    come first, info last; allowed diagnostics are listed but not counted. Then one row per item: errors, failed
-    checks (each followed, indented four spaces, by `measured X; required Y` where its message does not already say
-    them, and an engineering check's inputs, G2b), passing checks with `passed` only (`--checks`, MCP
-    `checks="all"`; an engineering check's inputs under its row), warnings, then info. Columns are separated by two
-    spaces and left-aligned; sources are shown relative to `root` when under it (by default the result's own `root`,
-    else the working directory). Newlines in a cell read ` ⏎ `; identical diagnostics share
-    one row with a ` (×N)` suffix. A diagnostic's `detail` (debug builds) follows its row, indented four spaces."""
+    come first, info last; allowed diagnostics are listed but not counted; a result whose checks did not run
+    (`checked` False: `inspect`, `measure`, `query` and `render` by default) reads `checks not run` in place of
+    the checks passed. Then one row per item: errors, failed checks (each followed, indented four spaces, by
+    `measured X; required Y` where its message does not already say them, and an engineering check's inputs, G2b),
+    passing checks with `passed` only (`--checks`, MCP `checks="all"`; an engineering check's inputs under its row),
+    warnings, then info. Columns are separated by two spaces and left-aligned; sources are shown relative to `root`
+    when under it (by default the result's own `root`, else the working directory). Newlines in a cell read ` ⏎ `;
+    identical diagnostics share one row with a ` (×N)` suffix. A diagnostic's `detail` (debug builds) follows its
+    row, indented four spaces."""
     if root is None:
         root = getattr(result, "root", None)
     diags = sort_diagnostics(result.diagnostics)
@@ -365,6 +367,7 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
     warnings = sum(d.level == WARNING for d in unsuppressed)
     infos = sum(d.level == INFO for d in unsuppressed)
     counts = [_count(errors, "error") if errors else None,
+              "checks not run" if not getattr(result, "checked", True) else
               f"{len(passing)} check passed" if len(passing) == 1 else f"{len(passing)} checks passed",
               f"{len(failed)} failed" if failed else None,
               _count(warnings, "warning") if warnings else None,

@@ -132,7 +132,7 @@ def test_a_sweep_that_moves_a_part_not_its_child_is_encapsulation():
                              code="gear-interference", fix="move b", name="sweep")
 
     [sweep] = build(Moves()).checks
-    assert sweep.status == "fail" and sweep.code == "encapsulation" and "not a direct child" in sweep.message
+    assert sweep.status == "fail" and sweep.code == "encapsulation" and "is not a part of moves" in sweep.message
 
 
 def test_a_sweep_with_no_steps_is_refused():

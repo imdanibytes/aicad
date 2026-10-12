@@ -192,7 +192,7 @@ def test_encapsulation_error_from_checks_becomes_a_failed_check():
     assert not result.ok
     assert [d for d in result.diagnostics if d.level == "error"] == []
     [r] = result.checks
-    assert (r.name, r.path, r.status) == ("no_interference(a, b)", "outer", "fail")
+    assert (r.name, r.path, r.status) == ("no_interference(inner.a, inner.b)", "outer", "fail")  # A1: by path
     assert "outer.inner.a" in r.message
 
 
@@ -313,7 +313,7 @@ def test_a_failing_declaration_does_not_hide_the_others():
 
     results = build(Outer()).checks
     assert [(r.name, r.status) for r in results] == [
-        ("before", "pass"), ("no_interference(a, other)", "fail"), ("after", "fail"),
+        ("before", "pass"), ("no_interference(inner.a, other)", "fail"), ("after", "fail"),  # A1: by path
     ]
 
 

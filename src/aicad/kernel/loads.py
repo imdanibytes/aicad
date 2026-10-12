@@ -7,8 +7,10 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from aicad.core.part import port_origin
 from aicad.core.units import Quantity, record_text
 from aicad.kernel.evaluate import Built, placed_direction, port_frame
+from aicad.kernel.units import frame_of, unit_of
 
 G_MM = 9806.65  # mm/s², standard gravity (G2b's `drive_data.G`)
 
@@ -45,10 +47,53 @@ def _n(newtons: float) -> str:
 
 
 def child_of(node: Built, part) -> str | None:
-    """The name of `node`'s direct child that is `part` or holds it."""
-    while part is not None and part.__dict__.get("_owner") is not node.part:
-        part = part.__dict__.get("_owner")
-    return part.name if part is not None and part.name in node.children else None
+    """The name of `node`'s child that is `part` or holds it (A1: a flat view's unit, by path)."""
+    return unit_of(node, part)
+
+
+def units_of(node: Built, part) -> list[str]:
+    """The names of `node`'s children that stand for `part` (A1): the one that is it or holds it; else, for a part
+    pattern, its instances', and for a sub-assembly the flat view replaced by its units, each unit below it, in
+    order; [] when none is."""
+    own = child_of(node, part)
+    if own is not None:
+        return [own]
+    if hasattr(part, "instances"):
+        return [k for i in part.instances for k in units_of(node, i)]
+    out = []
+    for key, b in node.children.items():
+        p = b.part
+        while p is not None and p is not node.part and p is not part:
+            p = p.__dict__.get("_owner")
+        if p is part:
+            out.append(key)
+    return out
+
+
+def holder_at(node: Built, port, point) -> str | None:
+    """The child standing for `port`'s part that holds `point` (its origin): the part the port is declared on (A1
+    final fixes: a forwarded port's own, `port_origin`), else its owner's; of a sub-assembly's units (A1) the nearest
+    to it only when that part is itself a sub-assembly (a neighbour touching the port never wins a tie)."""
+    keys = units_of(node, port_origin(port).owner) or units_of(node, port.owner)
+    if len(keys) <= 1:
+        return keys[0] if keys else None
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+    from OCP.gp import gp_Pnt
+
+    vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*(float(x) for x in point))).Vertex()
+
+    def gap(key):
+        d = BRepExtrema_DistShapeShape(vertex, node.children[key].shape)
+        return d.Value() if d.IsDone() and d.NbSolution() > 0 else float("inf")
+
+    return min(keys, key=gap)
+
+
+def belt_name(node: Built, belt) -> str:
+    """A belt as a case, a message and a record name it: its path below `node` (A1: `x.belt`, so two placed copies
+    are two), else its own name."""
+    return child_of(node, belt) or belt.name
 
 
 def belt_forces(node: Built, belt, tension: float, case: str) -> list[Force]:
@@ -58,6 +103,7 @@ def belt_forces(node: Built, belt, tension: float, case: str) -> list[Force]:
 
     solved = solve_belt(node, belt)
     plane, spans = solved.plane, solved.path.spans
+    name = belt_name(node, belt)
 
     def unit(a, b):
         d = np.asarray(plane.dir3(np.subtract(b, a) / max(np.linalg.norm(np.subtract(b, a)), 1e-12)))
@@ -69,12 +115,12 @@ def belt_forces(node: Built, belt, tension: float, case: str) -> list[Force]:
         pull = tension * (unit(inc.end, inc.start) + unit(outg.start, outg.end))
         origin, _ = wrap_frame(node, w)
         out.append(Force(child_of(node, w.part), np.asarray(origin, float), pull, np.zeros(3), "sustained", case,
-                         f"{belt.name}'s {_n(tension)} spans on {w.spec.label}"))
+                         f"{name}'s {_n(tension)} spans on {w.spec.label}"))
     for i, end in enumerate(solved.ends):
         span = spans[0] if i == 0 else spans[-1]
         a, b = (span.start, span.end) if i == 0 else (span.end, span.start)
         out.append(Force(child_of(node, end.owner), np.asarray(plane.to3(end.point), float), tension * unit(a, b),
-                         np.zeros(3), "sustained", case, f"{belt.name}'s {_n(tension)} span at {end.port}"))
+                         np.zeros(3), "sustained", case, f"{name}'s {_n(tension)} span at {end.port}"))
     return out
 
 
@@ -108,7 +154,7 @@ def drive_forces(node: Built, decl, reader, case: str) -> list[Force]:
         parts.append(decl.link)  # as measure_drives counts it
     grams, _ = mass_and_centre([n for p in parts for n in reader.nodes(p)], reader.profile)
     m_kg = grams / 1000
-    v = np.asarray(placed_direction(node, slide.vector), float)
+    v = np.asarray(placed_direction(frame_of(node, slide), slide.vector), float)
     up = float(v[2])
     fric = _friction(decl, m_kg, parts, max(0.0, 1 - up * up) ** 0.5)[0]
     peak = m_kg * decl.accel.value / 1000 + fric
@@ -120,8 +166,8 @@ def user_force(node: Built, load, case: str) -> Force:
     """A `Load` as a `Force`: along its port's `load=` direction (else into its face, -n) or as given (x, y, z)."""
     from aicad.structure.holds import LoadError
 
-    frame = port_frame(node, load.port)
-    holder = child_of(node, load.port.owner)
+    frame = port_frame(node.whole or node, load.port)  # A1: the tree as evaluated (a sub-assembly's own port)
+    holder = holder_at(node, load.port, frame.origin)  # A1: a sub-assembly's port, on its unit there
     if holder is None:
         raise LoadError(f"Load({load.port}): its part is not in this assembly: a load on no port; load a port of a "
                         f"part this assembly holds", source=load.source)
@@ -129,7 +175,7 @@ def user_force(node: Built, load, case: str) -> Force:
         f = np.array([q.value for q in load.force], float)
     else:
         if load.port.load is not None:  # in its own part's axes: every placement above it applied
-            owner = _node_of(node.children[holder], load.port.owner) or node.children[holder]
+            owner = _node_of(node.whole or node, load.port.owner) or node.children[holder]
             d = np.asarray(placed_direction(owner, load.port.load), float)
         else:
             d = -np.asarray(frame.n, float)
@@ -158,13 +204,15 @@ def _structural(graph, name: str) -> bool:
 
 def entry(link) -> np.ndarray:
     """Where a link joins two children: its screws' centroid, else its largest contact's centre, else its touch,
-    else its joint's anchor."""
+    else its first sliding joint, else its joint's anchor."""
     if link.screws:
         return np.mean([s.point for s in link.screws], axis=0)
     if link.contacts:
         return np.asarray(max(link.contacts, key=lambda c: c.area).centre, float)
     if link.touch is not None:
         return np.asarray(link.touch.point, float)
+    if link.slides:
+        return np.asarray(link.slides[0].point, float)
     return np.asarray(link.jointed.point, float)
 
 
@@ -229,10 +277,18 @@ class Held:
 def held_at(graph, p: str, nb: str, what: str) -> list[Held]:
     """The supports where path part `p` joins `nb` (a part off the path that holds it): one per screw group (the
     screws through one contact patch: fixed in the rigid bound; pinned, free to turn about a row's line, or every way
-    for one screw), else one at the link (held in place, free to turn in the pinned bound)."""
+    for one screw), else one at the link (held in place, free to turn in the pinned bound). A1: a sliding joint
+    holds only across its axis (force, and moment with the joints rigid), never along it or about it: a link of
+    sliding joints alone is held so at each, and a linear bearing riding a rod holds `p` as its ride does (the Task 8
+    review's I1: they held a carriage along its rods)."""
     from aicad.kernel.frame_model import _group, _joint
 
     link = graph.link(p, nb)
+    if link.slides and not (link.screws or link.contacts or link.touch or link.jointed):
+        return [_slid_held(p, s.point, s.axis, what, nb) for s in link.slides]
+    rides = _rides_on(graph, nb)
+    if rides:
+        return [_slid_held(p, entry(link), rides[0].axis, what, nb)]
     out = []
     for screws, contact in _group(link.screws, link.contacts):
         j = _joint(p, nb, screws, contact)
@@ -243,6 +299,30 @@ def held_at(graph, p: str, nb: str, what: str) -> list[Held]:
     return out
 
 
+def _slid_held(p: str, point, axis, what: str, nb: str) -> Held:
+    """A support through a sliding joint along `axis`: across it only, its rows the joint's (`frame_model`'s slide
+    bond: (1, 2, 4, 5) rigid, (1, 2) pinned)."""
+    from aicad.kernel.frame_model import _frame_of
+
+    return Held(p, np.asarray(point, float), (1, 2, 4, 5), (1, 2), what, frame=_frame_of(axis), by=nb)
+
+
+def _rides_on(graph, name: str) -> list:
+    """The sliding joints child `name` rides on when it is a linear bearing (A1): each `Slid` of it on a rod."""
+    from aicad.parts import LinearBearing
+
+    if not isinstance(graph.kids[name].part, LinearBearing):
+        return []
+    return [s for nb in graph.neighbours(name) for s in graph.link(name, nb).slides if s.bearing]
+
+
+def is_joint(graph, name: str, path) -> bool:
+    """Whether child `name`, off the path, is a joint between two path parts rather than a support: a linear bearing
+    riding a path rod and held in another path part (`structure._through_bearings` joins them by it)."""
+    rides = [nb for nb in graph.neighbours(name) if nb in path and any(s.bearing for s in graph.link(name, nb).slides)]
+    return bool(rides) and any(nb in path and nb not in rides for nb in graph.neighbours(name))
+
+
 def default_supports(graph, path: set) -> list[Held]:
     """The feet under the path (each `aicad.parts.Foot` touching a path part: held in place at its contact), then
     the parts off the path that stand on feet (each held where it joins the path: `held_at`)."""
@@ -251,7 +331,7 @@ def default_supports(graph, path: set) -> list[Held]:
     out = []
     for p in sorted(path):
         for nb in graph.neighbours(p):
-            if nb in path or not _structural(graph, nb):
+            if nb in path or not _structural(graph, nb) or is_joint(graph, nb, path):
                 continue
             if isinstance(graph.kids[nb].part, Foot):
                 out.append(Held(p, entry(graph.link(p, nb)), (0, 1, 2), (0, 1, 2), f"the foot {nb}", foot=True))
@@ -289,7 +369,7 @@ def neighbour_supports(graph, path: set) -> list[Held]:
     out = []
     for p in sorted(path):
         for nb in graph.neighbours(p):
-            if nb not in path and _structural(graph, nb):
+            if nb not in path and _structural(graph, nb) and not is_joint(graph, nb, path):
                 out += held_at(graph, p, nb, nb)
     return out
 

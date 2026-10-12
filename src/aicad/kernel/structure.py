@@ -13,8 +13,8 @@ from aicad.checks import FAIL, PASS, Input
 from aicad.core.units import Quantity, mm, record_text
 from aicad.kernel.connections import graph
 from aicad.kernel.frame_model import BOUNDS, build_model
-from aicad.kernel.loads import (balanced, belt_forces, carry, default_supports, drive_forces, neighbour_supports,
-                                user_force, weight_forces)
+from aicad.kernel.loads import (balanced, belt_forces, belt_name, carry, default_supports, drive_forces,
+                                holder_at, neighbour_supports, units_of, user_force, weight_forces)
 from aicad.structure import data as d
 from aicad.structure.frame import Unsolved, _axes, solve
 
@@ -155,9 +155,10 @@ def _cases(node, decl, declared, g, path: list, reader, profile) -> list[Case]:
         if carried:
             cases.append(Case(name, kind, carried, balanced(carried), left, belt, tension))
 
-    for belt in want_belts:
+    for belt in want_belts:  # A1: named by its path below the checking node (two placed copies are two)
         tension = (belt.tension if getattr(belt, "tension", None) is not None else belt.spec.t_general).value
-        case(f"{belt.name}'s tension", "sustained", belt_forces(node, belt, tension, belt.name), belt, tension)
+        name = belt_name(node, belt)
+        case(f"{name}'s tension", "sustained", belt_forces(node, belt, tension, name), belt, tension)
     if want_weight:
         names = [n for n, c in g.kids.items() if not isinstance(c.part, Belt)]
         case("the weight", "sustained", weight_forces(node, reader, names))
@@ -174,7 +175,7 @@ def _supports(node, decl, g, path: list) -> list:
     """The supports a case that does not balance is held by: `decl.supports`, else the feet under the path and the
     parts off it standing on feet, else every part off it that joins it."""
     from aicad.core.part import Port
-    from aicad.kernel.loads import Held, child_of, entry, held_at
+    from aicad.kernel.loads import Held, entry, held_at
     from aicad.kernel.evaluate import port_frame
     from aicad.parts import Foot
     from aicad.structure.holds import LoadError
@@ -185,15 +186,23 @@ def _supports(node, decl, g, path: list) -> list:
     out = []
     for s in decl.supports:
         if isinstance(s.target, Port):
-            holder = child_of(node, s.target.owner)
+            origin = port_frame(node.whole or node, s.target).origin
+            holder = holder_at(node, s.target, origin)  # A1: a sub-assembly's port, on its unit there
             if holder not in on:
                 raise LoadError(f"Support({s.target}): its part {holder} is not on the path: support a part on it, or "
                                 f"put {holder} on the path", source=s.source)
             dofs = (0, 1, 2, 3, 4, 5) if s.kind == "fixed" else (0, 1, 2)
-            out.append(Held(holder, np.asarray(port_frame(node, s.target).origin, float), dofs, dofs,
-                            f"Support({s.target}, {s.kind!r})"))
+            out.append(Held(holder, np.asarray(origin, float), dofs, dofs, f"Support({s.target}, {s.kind!r})"))
             continue
-        names = [i.name for i in s.target.instances] if hasattr(s.target, "instances") else [s.target.name]
+        names = units_of(node, s.target)  # a pattern's instances; a sub-assembly's units (A1)
+        if getattr(s.target, "kind", None) == "assembly" and len(names) > 1:
+            # A1: a sub-assembly the flat view replaced by its units holds the path where they do: with "feet" its
+            # units on the path that feet touch, else its units off the path that join it
+            if s.kind == "feet":
+                names = [n for n in names if n in on and any(isinstance(g.kids[nb].part, Foot)
+                                                             for nb in g.neighbours(n))] or names
+            else:
+                names = [n for n in names if n not in on and any(g.link(p, n) for p in path)] or names
         for name in names:
             if s.kind == "feet":
                 feet = [nb for nb in g.neighbours(name) if isinstance(g.kids[nb].part, Foot)]
@@ -300,7 +309,7 @@ def _readings(model, case: Case, bound: str, path: Path, profile, decl) -> Readi
                 if not r.free.startswith("it turns about the joint"):
                     held = (None if case.balance and not decl.supports else
                             [*model.supports, *(sp for sp in model.spares if sp in extra)])
-                    r.found = _found(model, bound, held, part)
+                    r.found = _found(model, bound, held, part, un.mode)
                 return r
             extra += more  # a part free under these loads: held where the parts off the path hold it
             frame = model.tied(bound, extra=tuple(extra))
@@ -355,10 +364,10 @@ def _readings(model, case: Case, bound: str, path: Path, profile, decl) -> Readi
     across: dict = {}  # all that passes from part a to part b (joints, grips, contacts): force, moment about the origin
     held: dict = {}  # a rated support's screw group: its reaction, on the group's b from its a, about the origin
     for i, tie in enumerate(frame.ties):
-        if not tie.tag or tie.tag[0] not in ("joint", "grip", "contact", "touch", "jointed", "support"):
+        if not tie.tag or tie.tag[0] not in ("joint", "grip", "contact", "touch", "jointed", "support", "slide"):
             continue
         tf = sol.tie_forces[i]
-        if tie.tag[0] in ("touch", "jointed"):
+        if tie.tag[0] in ("touch", "jointed", "slide"):
             r.bonds.append((tie.tag[0], tie.tag[1], tf))
             continue
         rows = np.asarray(tie.frame, float)
@@ -572,7 +581,7 @@ def _turned(model, frame, sol) -> list:
             out.append((max(float(np.linalg.norm(a - b)) for a in rots for b in rots), name))
     for j in model.joints:
         out.append((float(np.linalg.norm(sol.u[j.nodes[0]][3:] - sol.u[j.nodes[1]][3:])), f"the joint {j.name}"))
-    return sorted(out, key=lambda t: -t[0])
+    return sorted(out, key=lambda t: -float(f"{t[0]:.4g}"))  # equal to 4 figures: in order (float noise ties)
 
 
 def _free_part(model, mode) -> str:
@@ -620,14 +629,16 @@ def _along(axis) -> str:
     return "xyz"[k] if abs(a[k]) > 0.999 else "(" + ", ".join(f"{x:.2g}" for x in a) + ")"
 
 
-def _found(model, bound: str, held, part: str) -> str:
+def _found(model, bound: str, held, part: str, mode=None) -> str:
     """A mechanism's diagnosis (the after-probe's stuck point 3: a free motion named with nothing else): the members
     the path made (and the axis each was sliced along), the joints it recognised between them (their screws), the
     contacts, press fits and bare joint()s, the supports (`held`; None: the loads balance, so the frame is held against
-    rigid motion only, at its first part), and the fix for the free `part`."""
+    rigid motion only, at its first part), and the fix for the free `part` (in its free motion `mode`: sliding along
+    its sliding joints, the axis' own motion, its drive's to hold)."""
     members = ", ".join(f"{n} (along {_along(m.axis)})" for n, m in model.members.items())
     joints = ", ".join(j.name for j in model.joints) or "none"
-    kinds = {"contact": "contacts", "touch": "press fits", "jointed": "joint()s alone", "clamp": "plies clamped"}
+    kinds = {"contact": "contacts", "touch": "press fits", "jointed": "joint()s alone", "clamp": "plies clamped",
+             "slide": "sliding joints"}
     bonds = {}
     for kind, a, b, _, _, only in model.bonds:
         if only is None or only == bound:
@@ -645,14 +656,43 @@ def _found(model, bound: str, held, part: str) -> str:
     near = model.near.get(part, [])
     on = [nb for nb in near if nb in model.members and nb != part]
     off = [nb for nb in near if nb not in model.members]
-    if on:
+    rides = _riding(model, bound, part, mode)
+    if rides:  # A1: free along its sliding joints, the axis' own motion (the Task 8 review's minor 2: not a screw)
+        axis, slid = rides
+        fix = (f"{part} slides along {axis} on its sliding joints ({', '.join(slid)}): that is its axis' motion, "
+               f"which its drive holds, not the frame: size a push along it with mech.drives and load {part} across "
+               f"its rods here, or hold it where its drive does (supports=[Support(<a port of {part}>)])")
+    elif on:
         fix = (f"screw {part} to {on[0]} (holes that line up: screw_fits(..., load=) rates them), or a joint(), "
                f"or hold it: supports=[Support(<a port of {part}>)]")
     else:
         fix = f"hold it: supports=[Support(<a port of {part}>)]"
-    if off:
+    if off and not rides:
         fix += f" or Support(self.{off[0]}) (it joins {part}, off the path)"
     return (f"the path's members: {members}; joints: {joints}; {bonded}; supports: {supports}. Fix: {fix}")
+
+
+def _riding(model, bound: str, part: str, mode) -> tuple | None:
+    """`(axis, joints)` when `part`'s free motion `mode` slides it along all its sliding joints (each joint's axis
+    along its motion, which turns it less than it moves it): the world axis it slides along and the joints; else
+    None."""
+    if mode is None or part not in model.members:
+        return None
+    joints = [what for kind, a, b, _, what, only in model.bonds
+              if kind == "slide" and part in (a, b) and only in (None, bound)]
+    if not joints:
+        return None
+    m = model.members[part]
+    keys = list(m.nodes.values())
+    v = max((mode[k][:3] for k in keys), key=np.linalg.norm)
+    w = np.mean([mode[k][3:] for k in keys], axis=0)
+    size = float(np.linalg.norm(v))
+    if size < 1e-12 or float(np.linalg.norm(w)) * m.length > 0.5 * size:
+        return None
+    along = v / size
+    if not all(abs(float(np.asarray(t.axis, float) @ along)) > 0.99 for t in joints):
+        return None
+    return "xyz"[int(np.argmax(np.abs(along)))], list(dict.fromkeys(f"{t.a}–{t.b}" for t in joints))
 
 
 def _path_info(node, path: list, g, profile) -> tuple[dict, str]:
@@ -688,22 +728,33 @@ def _path_model(node, g, path: list, links: dict, info: dict, carried: list, hel
     return model, Path(path, info, profile.walls * profile.nozzle.value, profile.infill, others)
 
 
+def _units_on(node, parts) -> list:
+    """A holds path's parts as `node`'s children (A1: its flat view's units, a direct-child sub-assembly standing for
+    its units), each once, in order."""
+    return list(dict.fromkeys(k for p in parts for k in units_of(node, p)))
+
+
 def measure_holds(node, decl, profile, declared=(), reader=None):
     """`decl` (a `Holds`) on `node`'s placed children."""
-    from aicad.kernel.measure import _child, _result
-    from aicad.structure.holds import LoadError
+    from aicad.kernel.measure import _result
+    from aicad.kernel.units import resolve
+    from aicad.kits.mech.belt import Belt
+    from aicad.structure.holds import Load, LoadError
 
-    path = [_child(node, p, decl).part.name for p in decl.path]
+    for x in decl.loads or ():  # A1: a load's port and a belt named by the user, each exported up to a direct child
+        if isinstance(x, (Load, Belt)):
+            resolve(node.whole or node, x.port.owner if isinstance(x, Load) else x, decl)
+    path = _units_on(node, decl.path)  # A1: `node` is the checking node's flat view
     g = graph(node)
     info, why = _path_info(node, path, g, profile)
     if why:
         return _result(node, decl, FAIL, why)
-    links = {(a, b): g.link(a, b) for a, b in combinations(path, 2) if g.link(a, b)}
+    links = _path_links(g, path)
     lonely = _disconnected(path, links)
     if lonely:
         return _result(node, decl, FAIL, f"the path is not connected: {', '.join(lonely)} joins none of "
-                       f"{', '.join(p for p in path if p not in lonely)} (no screw, contact, press fit or joint() "
-                       f"between them){_sliding(g, path, lonely)}: list the parts between, or join them",
+                       f"{', '.join(p for p in path if p not in lonely)} (no screw, contact, press fit, sliding fit "
+                       f"or joint() between them): list the parts between, or join them",
                        code="bad-load")
     try:
         cases = _cases(node, decl, declared, g, path, reader, profile)
@@ -719,10 +770,11 @@ def measure_holds(node, decl, profile, declared=(), reader=None):
         return _result(node, decl, FAIL, f"nothing holds this path against {next(c.name for c in cases if not c.balance)}"
                        f": no Foot under it and no part off it that joins it; give supports=[Support(...)]",
                        code="bad-load")
-    from aicad.kernel.loads import held_at, _structural
+    from aicad.kernel.loads import _structural, held_at, is_joint
 
     spare = [] if decl.supports else [h for p in path for nb in g.neighbours(p) if nb not in path
-                                      and _structural(g, nb) for h in held_at(g, p, nb, f"{nb} (off the path)")
+                                      and _structural(g, nb) and not is_joint(g, nb, path)
+                                      for h in held_at(g, p, nb, f"{nb} (off the path)")
                                       if all(h.point.tolist() != x.point.tolist() for x in held)]
     model, p = _path_model(node, g, path, links, info, [c for case in cases for c in case.carried], held, profile,
                            spare)
@@ -765,28 +817,94 @@ def _zones(model, name: str, m) -> list:
     return out
 
 
-def _sliding(g, path: list, lonely: list) -> str:
-    """The sliding fits a broken path stops at, in words: a lonely part in a slide bore of a path part, or joined to
-    one only through a linear bearing off the path (the after-probe's stuck point 2); "" when none."""
-    from aicad.kernel.connections import slides
+def _through_bearings(g, path: list, links: dict) -> dict:
+    """A1 (spec §5): a linear bearing off the path (it has no stiffness data), pressed in one path part and riding a
+    rod on it, joins the two by a sliding joint at the bearing's middle, along the rod: one per bearing, so two on a
+    rod hold its moment as a couple. `(a, b)` in path order -> the `Link` of their sliding joints."""
+    from dataclasses import replace
+
+    from aicad.kernel.connections import Link
     from aicad.parts import LinearBearing
 
-    said = []
-    rest = [p for p in path if p not in lonely]
-    for p in lonely:
-        for q in rest:
-            if slides(g.kids[p], g.kids[q]):
-                said.append(f"{p} sits in a sliding fit in {q} (a rod in a slide bore: it bears across its axis, free "
-                            f"along it)")
-        for nb in g.neighbours(p):
-            if nb not in path and isinstance(g.kids[nb].part, LinearBearing):
-                said += [f"{p} joins {q} only through {nb}, a linear bearing (it slides along its rod)"
-                         for q in path if q != p and g.link(nb, q)]
-    if not said:
-        return ""
-    return (f"; {'; '.join(dict.fromkeys(said))}: holds cannot pass a load through a sliding fit yet (check a rod's "
-            f"bending with mech.sag, and the blocks holding it by hand), so leave it off the path, or press the rod "
-            f"at that end (hole.bore(..., fit=\"press\"))")
+    out: dict = {}
+    for name, kid in g.kids.items():
+        if name in path or not isinstance(kid.part, LinearBearing):
+            continue
+        # its rods: the path parts it rides (an LM8UU on its rod); its holders: those it is pressed in, or sits in a
+        # pocket of with a sliding fit (a snug pocket, +0.25mm: held in it as pressed, the Task 8 review's minor 5)
+        rides = [p for p in path if any(s.bearing for s in g.link(name, p).slides)]
+        holders = [p for p in path if p not in rides and (g.link(name, p).touch is not None or g.link(name, p).slides)]
+        for r in rides:
+            for h in holders:
+                key = (h, r) if path.index(h) < path.index(r) else (r, h)
+                if key not in out:  # a pair already joined some other way keeps its bearings' joints too (minor 6)
+                    had = links.get(key)
+                    out[key] = Link([], [], None, None) if had is None else replace(had, slides=list(had.slides))
+                out[key].slides += [replace(s, a=key[0], b=key[1]) for s in g.link(name, r).slides if s.bearing]
+    return out
+
+
+def _path_links(g, path: list) -> dict:
+    """What joins the path's parts pairwise, `(a, b)` in path order -> `Link`: the graph's links and the sliding
+    joints of the linear bearings between them (`_through_bearings`). `measure_holds` and belt_ok's frame rule share
+    it (the Task 8 review's minor 4: the rule did not join a carriage through its bearings)."""
+    links = {(a, b): g.link(a, b) for a, b in combinations(path, 2) if g.link(a, b)}
+    links.update(_through_bearings(g, path, links))
+    return links
+
+
+# a sliding joint's moment across it as an edge load: a linear pressure along its length L (a beam's M·c/I on its
+# projected length: 6M/L at its ends over the mean), so |F| + 6|M|/L is the peak pressure's equivalent force (design
+# choice: THK rates a linear bushing for a load through its middle, "not for an eccentric load"; the Task 8 review's
+# minor 1: the moment was carried, never rated)
+EDGE = ("|F| + 6|M|/L: the moment across it as a linear pressure along its length (design choice: a beam's M·c/I "
+        "on its projected length; THK rates a bushing for a load through its middle)")
+
+
+def _slide_rating(s, tf, r, path, profile, over: dict, warns: list, inputs: list, unknown: set) -> None:
+    """A sliding joint's reading (A1 spec §5) from its tie's forces `tf` (in its rows: along, across; moments about
+    them, N·mm): the force across it and its moment as an edge load (`EDGE`), against a linear bearing's catalogue
+    rating (an LM8UU's dynamic C, THK; another bearing's is `capacity-unknown`), or, a rod in a printed bore, against
+    the bore's bearing, its weaker printed side's σ_c over the rod's projected area d x length, / SF (as a contact
+    bears). Over it, `over` keeps the joint's worst reading (one line a joint, the Task 8 review's minor 10)."""
+    from aicad.parts.drive_data import LM8UU_DYNAMIC
+    from aicad.structure.joints import _sc
+
+    across = float(np.linalg.norm(tf[:3]))
+    moment = float(np.linalg.norm(tf[3:6]))
+    force = across + 6 * moment / max(s.length, 1e-9)
+    at = f"({r.case.name}, {r.bound})"
+    carried = f"{_n(across)} and {record_text(Quantity(moment / 1000, 'torque'))} across it, as {EDGE}"
+    if s.bearing:
+        if s.spec != "LM8UU":
+            if force > 1e-6 and id(s) not in unknown:
+                unknown.add(id(s))
+                warns.append(("capacity-unknown", f"{s.a}–{s.b} carries {_n(force)} by {s.bearing}, a {s.spec} "
+                                                  f"({r.case.name}): capacity unknown (no rating in aicad.parts)"))
+            return
+        cap = LM8UU_DYNAMIC.value  # N
+        inputs.append(Input(f"{s.a}–{s.b} sliding on {s.bearing} {at}", Quantity(force, "force"), "derived",
+                            f"{carried}; against an LM8UU's dynamic load rating {_n(cap)} "
+                            f"({d.cite(LM8UU_DYNAMIC.source)})"))
+        if force > cap and (id(s) not in over or force > over[id(s)][0]):
+            over[id(s)] = (force, f"the sliding joint {s.a}–{s.b} on {s.bearing} carries {_n(force)} {at}, over an "
+                                  f"LM8UU's dynamic load rating {_n(cap)} (THK): a larger bearing, or two farther apart")
+        return
+    printed = [x for x in (path.info[s.a][0], path.info[s.b][0]) if isinstance(x, d.Printed)]
+    if not printed:
+        return
+    data = min(printed, key=lambda x: x.compressive.value)
+    sf = d.safety(r.case.kind, profile)
+    area = s.d * s.length
+    allow = data.compressive.value * area / sf.value
+    inputs.append(Input(f"{s.a}–{s.b} sliding {at}", Quantity(force, "force"), "derived",
+                        f"{carried}; against its bore's bearing {_n(allow)}: {data.name}'s "
+                        f"{data.compressive.value:g}MPa ({_sc(data)}) on {s.d:g} x {s.length:.3g}mm, / SF "
+                        f"{sf.value:g} ({d.cite(sf.source)})"))
+    if force > allow and (id(s) not in over or force > over[id(s)][0]):
+        over[id(s)] = (force, f"the sliding joint {s.a}–{s.b} bears {_n(force)} on its {s.d:g} x {s.length:.3g}mm "
+                              f"bore {at}, over {_n(allow)} ({data.name}'s {data.compressive.value:g}MPa, {_sc(data)}, "
+                              f"/ SF {sf.value:g}): a longer bore, or a linear bearing")
 
 
 def _disconnected(path: list, links: dict) -> list:
@@ -828,7 +946,8 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
             parts = [w for _, w in r.turned if not w.startswith("the joint")][:3]
             joint = next((w for _, w in r.turned if w.startswith("the joint")), "")
             where = ", ".join(parts) + (f", and at {joint}" if joint else "")
-            closes = f" and closes {r.case.belt.name}'s wraps {_mm(r.closing)}" if r.case.belt is not None else ""
+            closes = (f" and closes {belt_name(node, r.case.belt)}'s wraps {_mm(r.closing)}"
+                      if r.case.belt is not None else "")
             fails.append((0, f"folds under {r.case.name} ({r.bound} joints): linear theory turns it "
                              f"{r.rotation:.2g} rad{closes}, outside small-deflection theory (over "
                              f"{d.LARGE_ROTATION.value:g} rad, or a member bent past 10% of its length): most across "
@@ -837,7 +956,7 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
     over = {}
     for r in solved:
         for name, st in r.worst.items():
-            if st.use > 1 and (name not in over or st.use > over[name][0].use):
+            if st.use > 1 and (name not in over or _more(st.use, over[name][0].use)):
                 over[name] = (st, r)
     for name, (st, r) in over.items():
         fails.append((1, f"{name} at {_mm(st.s - model.members[name].start)} along it: {st.sigma:.3g}MPa"
@@ -849,10 +968,10 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
     for r in solved:
         for jr in r.joints:
             key = id(jr.joint)
-            if key not in seen_joints or jr.rating.use > seen_joints[key][0].rating.use:
+            if key not in seen_joints or _more(jr.rating.use, seen_joints[key][0].rating.use):
                 seen_joints[key] = (jr, r)
             tab = jr.tab[0] / jr.tab[1].value.value if jr.tab else 0.0
-            if jr.tab and (key not in seen_tabs or tab > seen_tabs[key][2]):
+            if jr.tab and (key not in seen_tabs or _more(tab, seen_tabs[key][2])):
                 seen_tabs[key] = (jr, r, tab)
     for key, (jr, r) in seen_joints.items():
         j = jr.joint
@@ -898,6 +1017,7 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
                                     f"the research's plain cantilever, no prying amplification); against "
                                     f"{allow.text()}"))
     unknown: set = set()
+    slid_over: dict = {}
     for r in solved:
         for kind, what, tf in r.bonds:
             if kind == "contact" and tf[0] > 0:
@@ -914,11 +1034,14 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
                         fails.append((1, f"the contact {what.a}–{what.b} bears {_n(tf[0])} on {what.area:.3g}mm², over "
                                          f"{_n(allow)} ({r.case.name}: {data.name}'s {data.compressive.value:g}MPa, "
                                          f"{_sc(data)}, / SF {sf.value:g}, {d.cite(sf.source)})"))
+            elif kind == "slide":  # A1: a sliding joint, by its bearing's rating or its bore's bearing pressure
+                _slide_rating(what, tf, r, path, profile, slid_over, warns, inputs, unknown)
             elif kind in ("touch", "jointed") and np.linalg.norm(tf[:3]) > 1e-6 and id(what) not in unknown:
                 unknown.add(id(what))  # once a bond, at the first reading it carries in
                 warns.append(("capacity-unknown", f"{what.a}–{what.b} carries {_n(float(np.linalg.norm(tf[:3])))} by "
                                                   f"{'a press fit' if kind == 'touch' else 'a joint() alone'} "
                                                   f"({r.case.name}): capacity unknown (no data for a press fit or glue)"))
+    fails += [(1, text) for _, text in slid_over.values()]
     if decl.deflection is not None:
         limit = decl.deflection.value
         for r in solved:
@@ -960,7 +1083,7 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
             inputs.append(Input(f"{name} ({r.case.name}, {r.bound})", Quantity(st.sigma, "stress"), "derived",
                                 f"{st.allow.text()}; {_section_text(st)}"))
         if r.case.belt is not None:
-            inputs.append(Input(f"{r.case.belt.name} slack ({r.bound})", r.slack * mm, "derived",
+            inputs.append(Input(f"{belt_name(node, r.case.belt)} slack ({r.bound})", r.slack * mm, "derived",
                                 "Σ F·δ / T: the belt length the frame's give takes up"))
     worst = max((st.use for r in solved for st in r.worst.values()), default=0.0)
     moves = []
@@ -974,6 +1097,8 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
                 moves.append(f"{case.name} moves its loads {_mm(pair['rigid'].deflection)} to "
                              f"{_mm(pair['pinned'].deflection)}")
     groups = (f", {len(model.held_joints)} support screw groups" if model.held_joints else "")
+    slid = sum(1 for kind, *_, only in model.bonds if kind == "slide" and only == "rigid")
+    groups += f", {slid} sliding joints" if slid else ""
     head = "; ".join(x for x in (f"{len(model.members)} parts, {len(model.joints)} joints{groups}, "
                                  f"{len(readings) // 2} cases, both bounds", f"the worst member at x{_x(worst)} of its "
                                  f"allowable", *moves) if x)
@@ -1004,6 +1129,12 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
                        warns=code, inputs=inputs)
     return _result(node, decl, PASS, head + (f"; {'; '.join(notes)}" if notes else ""), measured, decl.deflection,
                    inputs=inputs)
+
+
+def _more(a: float, b: float) -> bool:
+    """`a` over `b` by more than float noise (1e-6 of it): a tie keeps the first reading (rigid before pinned), so a
+    turned twin of a frame reads as the frame does (the A1 Task 7 review's minor 4)."""
+    return a > b * (1 + 1e-6) + 1e-12
 
 
 def _section_text(st) -> str:
@@ -1106,7 +1237,7 @@ def frame_path(node, belt, profile, declared=()) -> tuple[list, str, object]:
 
     for x in declared:
         if isinstance(x, Holds) and (x.loads is None or any(i is belt for i in x.loads)):
-            return [p.name for p in x.path], "", x
+            return _units_on(node, x.path), "", x
     import heapq
 
     g = graph(node)
@@ -1162,7 +1293,7 @@ def belt_frame(node, belt, profile, declared, reader) -> tuple[list, list, str]:
     info, why = _path_info(node, path, g, profile)
     if why:
         return path, [], why
-    links = {(a, b): g.link(a, b) for a, b in combinations(path, 2) if g.link(a, b)}
+    links = _path_links(g, path)
     if _disconnected(path, links):
         return path, [], f"{', '.join(_disconnected(path, links))} joins none of the rest"
     cases = _cases(node, decl, declared, g, path, reader, profile)

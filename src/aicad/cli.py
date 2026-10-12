@@ -3,10 +3,13 @@
 
     aicad build   TARGET [--checks] [--no-skills]
                                               the build: a short part tree, then the text form
-    aicad inspect TARGET [PATH]               the part tree, or the node at PATH
-    aicad measure TARGET EXPR [EXPR ...]      a value with units, a line each
-    aicad query   TARGET SELECTOR [--render]  the matching faces
-    aicad render  TARGET [--views iso,top]    PNGs written to <root>/out/
+    aicad inspect TARGET [PATH] [--checks]    the part tree, or the node at PATH
+    aicad measure TARGET EXPR [EXPR ...] [--checks]
+                                              a value with units, a line each
+    aicad query   TARGET SELECTOR [--render] [--checks]
+                                              the matching faces
+    aicad render  TARGET [--views iso,top] [--checks]
+                                              PNGs written to <root>/out/
     aicad export  TARGET --format stl|3mf|step
     aicad compare FILE [FILE ...] [--option "NAME FILE [-o K=V ...]"]
                                               two or more options side by side: one sheet of
@@ -16,16 +19,19 @@
                                               values with sources, roles, rules and conventions (M2e)
     aicad test    [DIR] [--checks] [--no-skills]
                                               every parts/*.py main part, a line each
-    aicad help    features|frames|lints|gears|belts|holes|layout|threads|addressing|api|materials|fdm|structure
-                                              every feature and sketch (arguments, roles, aliases, frames),
-                                              how u, v and n are chosen, every lint (what it measures, its
+    aicad help    [TOPIC]                     the topics, a line each; or a topic's page (features, frames,
+                                              lints, gears, belts, holes, layout, threads, addressing, api,
+                                              materials, fdm, structure, project): every feature and sketch
+                                              (arguments, roles, aliases, frames), how u, v and n are chosen,
+                                              every lint (what it measures, its
                                               fix), the gear kit (G1, G2a), the hole vocabulary (M6a), layout
                                               without hand arithmetic: Stack, xyz, what measures take (L1), or
                                               modelled threads: specs, Thread, hole.tapped, threads_mate (G2a);
                                               how faces, patterns, points and frames are named, the exported
                                               names by area, the materials and their densities (D1), GT2 belt
                                               drives: mech.Belt, belt_ok, hole.belt_clamp, drives, sag, lifts (G2b),
-                                              printing (fdm.split) and frame strength (holds) (E1)
+                                              printing (fdm.split) and frame strength (holds) (E1), every
+                                              project.toml key, its default and what reads it
     aicad skill   [NAME [FILE] | NAME --example]
                                               the skills' index, a skill's SKILL.md, one of its
                                               resources (resources/decisions.md) or its example
@@ -54,6 +60,19 @@ the `build` block next to its output (`{"ok", "errors", "warnings",
 with the MCP server.
 PNGs and exported files go to `<root>/out/` (or `--out DIR`), never a
 temporary directory; their absolute paths are printed.
+
+`inspect`, `measure`, `query` and `render` build without the model's
+checks (the geometry and the lints still build;
+`aicad.actions.runs_checks`): they answer about the tree and the
+geometry, a cold build of a large model is mostly checks (39s of 41s
+for the plotter probe's), and a pose given by `-o` fails checks by design,
+which buried the one line asked for (plotter after-probe 3, stuck point
+10). `--checks` runs them, and a failed one fails the command and its rows
+follow the output, as before; `--no-checks` is the default spelled out;
+`render --highlight diagnostics` runs them, since it marks the failed
+checks. Without them the JSON's `build` block says `"checked": false` and
+a failed build's counts line `checks not run`. `build`, `test`,
+`export` and `compare` always run them.
 
 `aicad build`'s text ends, after the rows, with the skills block
 (`replies.skills_lines`): `skills: <name>, ... (aicad skill NAME,
@@ -116,8 +135,9 @@ import sys
 from pathlib import Path
 
 from aicad import trace
-from aicad.actions import ACTIONS, run, validate
+from aicad.actions import ACTIONS, run, runs_checks, validate
 from aicad.client import WorkerError
+from aicad.help_pages import TOPICS
 from aicad.replies import (build_summary, card_index_text, card_text, cards_lines, catalog_text, compare_files,
                            error_text, export_text, inspect_text, legend_text, measure_text, part_path, query_text,
                            render_file, short_tree, skills_lines, test_dir, test_text, write_png)
@@ -205,7 +225,8 @@ def _build(args, name: str, **extra):
     except WorkerError as err:
         print(f"aicad {name}: {err}", file=sys.stderr)
         return 2
-    result = build_file(target, overrides=params["overrides"], root=root, cache=_cache(root), debug=args.debug)
+    result = build_file(target, overrides=params["overrides"], root=root, cache=_cache(root), debug=args.debug,
+                        checks=runs_checks(name, params))
     out = run(action, result, params)
     if getattr(args, "trace", None) is not None:  # `to_dict()` only when traced
         try:
@@ -275,6 +296,9 @@ def _out_dir(args, root: Path) -> Path:
     return Path(args.out).resolve() if args.out else root / "out"
 
 
+CHECKS_HELP = ("run the model's checks too, as build does, and print the failures after the output (by default "
+               "they do not run: only the geometry and the lints, and a cold build is mostly checks)")
+
 NO_SKILLS_HELP = ("leave the skills block (each skill's Check items) and the cards block out of the text; the JSON "
                   "keeps \"skills\" and \"cards\" (aicad test's text never has the blocks)")
 
@@ -299,7 +323,7 @@ def cmd_build(args) -> int:
 
 
 def cmd_inspect(args) -> int:
-    built = _build(args, "inspect", path=args.path)
+    built = _build(args, "inspect", path=args.path, checks=args.checks)
     if isinstance(built, int):
         return built
     result, out, root, _ = built
@@ -311,7 +335,7 @@ def cmd_measure(args) -> int:
     """One expression, or several from one build (a line each; exit 1 when
     any of them is an error)."""
     expr = args.expr[0] if len(args.expr) == 1 else list(args.expr)
-    built = _build(args, "measure", expr=expr)
+    built = _build(args, "measure", expr=expr, checks=args.checks)
     if isinstance(built, int):
         return built
     result, out, root, _ = built
@@ -321,7 +345,7 @@ def cmd_measure(args) -> int:
 
 
 def cmd_query(args) -> int:
-    extra = {"selector": args.selector, "render": args.render, "view": args.view}
+    extra = {"selector": args.selector, "render": args.render, "view": args.view, "checks": args.checks}
     if args.size:
         extra["size"] = args.size
     built = _build(args, "query", **extra)
@@ -343,7 +367,7 @@ def cmd_query(args) -> int:
 
 
 def cmd_render(args) -> int:
-    extra = {"part": args.part, "labels": args.labels}
+    extra = {"part": args.part, "labels": args.labels, "checks": args.checks}
     for key in ("views", "size", "highlight"):
         if getattr(args, key):
             extra[key] = getattr(args, key)
@@ -473,23 +497,10 @@ def cmd_compare(args) -> int:
 
 
 def cmd_help(args) -> int:
-    from aicad.lints import lints_text
-    from aicad.reference import features_text, frames_text
+    """A topic's page, or with none the index of topics (`aicad.help_pages.TOPICS`)."""
+    from aicad.help_pages import help_index_text, topic_text
 
-    from aicad.hole import holes_text
-    from aicad.kits.mech import belts_text, gears_text
-    from aicad.layout_help import layout_text
-    from aicad.thread import threads_text
-
-    from aicad.help_pages import addressing_text, api_text, materials_text
-    from aicad.kits.fdm import fdm_text
-    from aicad.structure import structure_text
-
-    texts = {"features": features_text, "frames": frames_text, "lints": lints_text, "gears": gears_text,
-             "belts": belts_text, "holes": holes_text, "layout": layout_text, "threads": threads_text,
-             "addressing": addressing_text, "api": api_text, "materials": materials_text,
-             "fdm": fdm_text, "structure": structure_text}
-    print(texts[args.topic]())
+    print(topic_text(args.topic) if args.topic else help_index_text())
     return 0
 
 
@@ -612,14 +623,17 @@ def parser() -> argparse.ArgumentParser:
 
     cmd = add("inspect", cmd_inspect, "the part tree, or the part, feature, port or face at PATH", [builds, limit])
     cmd.add_argument("path", nargs="?", help="a dotted path, full or relative to the root part")
+    cmd.add_argument("--checks", action=argparse.BooleanOptionalAction, help=CHECKS_HELP)
 
     cmd = add("measure", cmd_measure, "measure one or more expressions from one build, a line each: a path's "
               "property (enclosure.lid.volume, .area, .center (the centroid of the faces as cut), .bbox_center, "
               ".normal, .diameter, .axis, .count, .bbox, .mass) or a function: distance(a, b) (the nearest "
               "distance between two parts or faces, naming the face each nearest point lies on: what a gap() check "
               "reads), angle(a, b), bbox(x), volume(x), area(x), mass(x); a feature or pattern instance measures "
-              "as its faces, and a face split by later cuts as its pieces (the reply says so)", [builds, limit])
+              "as its faces, and a face split by later cuts as its pieces (the reply says so); the checks do not "
+              "run unless --checks", [builds, limit])
     cmd.add_argument("expr", nargs="+", help="an expression; several are measured from one build")
+    cmd.add_argument("--checks", action=argparse.BooleanOptionalAction, help=CHECKS_HELP)
 
     cmd = add("query", cmd_query, "the faces a selector matches, e.g. faces(enclosure.lid, normal=+z)",
               [builds, limit, writes])
@@ -627,6 +641,7 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--render", action="store_true", help="also write a PNG with the faces highlighted")
     cmd.add_argument("--view", default="iso", help="the view of --render (default: iso)")
     cmd.add_argument("--size", type=parse_size, metavar="WxH", help="image size in pixels (default: 800x600)")
+    cmd.add_argument("--checks", action=argparse.BooleanOptionalAction, help=CHECKS_HELP)
 
     cmd = add("render", cmd_render, "render PNGs (default views: iso, front, top), written as <part>-<view>.png; "
               "a section as <part>-<view>-section-<plane>[-<offset>mm][-flip].png (-5mm as m5mm), so the plain views "
@@ -639,7 +654,8 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--part", help="render this part's subtree only")
     cmd.add_argument("--size", type=parse_size, metavar="WxH", help="image size in pixels (default: 800x600)")
     cmd.add_argument("--highlight", action="append", metavar="PATH",
-                     help="draw these faces red (repeatable; 'diagnostics' alone for the build's findings)")
+                     help="draw these faces red (repeatable; 'diagnostics' alone for the build's findings, which "
+                     "runs the checks unless --no-checks)")
     cmd.add_argument("--labels", action="store_true", help="number the faces and print the legend")
     cmd.add_argument("--section", type=parse_section, metavar="PLANE[:OFFSET]",
                      help="cut with a plane at OFFSET mm along its normal (default 0): xy (normal z, a "
@@ -651,6 +667,7 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--print", dest="print_pose", action="store_true",
                      help="render --part's own body in its print pose, as export --each writes it (its "
                      "print_direction up, on z = 0), as <part>-print-<view>.png")
+    cmd.add_argument("--checks", action=argparse.BooleanOptionalAction, help=CHECKS_HELP)
 
     cmd = add("export", cmd_export, "write STL, 3MF or STEP to <root>/out", [builds, limit, writes])
     cmd.add_argument("--format", required=True, choices=("stl", "3mf", "step"))
@@ -697,19 +714,10 @@ def parser() -> argparse.ArgumentParser:
                      "counted)")
     cmd.add_argument("--no-skills", action="store_true", help=NO_SKILLS_HELP)
 
-    cmd = add("help", cmd_help, "reference text: 'features' lists every feature and sketch with its arguments, roles, "
-              "aliases, sketch keys and default-pose frames; 'frames' how u, v and n are chosen; 'lints' every "
-              "lint, what it measures and its fix; 'gears' the gear kit: layers, conventions, checks and fixes; "
-              "'belts' GT2 belt drives: mech.Belt, belt_ok, hole.belt_clamp, drives, sag, lifts; "
-              "'holes' the hole vocabulary: specs, the process rule, checks and refusals; 'layout' Stack, xyz, what "
-              "measures and checks take, and a part's print direction; 'threads' modelled threads: specs, "
-              "[fits] thread, Thread, hole.tapped, threads_mate; 'addressing' how faces, patterns, points and frames "
-              "are named and when each is refused; 'api' the exported names by area; 'materials' the materials, "
-              "their densities and printed strengths; 'fdm' print direction, splitting a part larger than the bed "
-              "(fdm.split) and its seams, the across-layer rule; 'structure' holds(): loads, supports, the frame "
-              "model, its bounds and validity, allowables, joints and seams", [])
-    cmd.add_argument("topic", choices=("features", "frames", "lints", "gears", "belts", "holes", "layout",
-                                       "threads", "addressing", "api", "materials", "fdm", "structure"))
+    cmd = add("help", cmd_help, "reference text: with no topic, the topics a line each; "
+              + "; ".join(f"'{name}' {summary}" for name, _, summary in TOPICS), [])
+    cmd.add_argument("topic", nargs="?", choices=[name for name, _, _ in TOPICS],
+                     help="a topic (aicad help alone lists them)")
 
     cmd = add("skill", cmd_skill, "the skills: their index, a skill's SKILL.md, one of its resources, or its "
               "example project", [])

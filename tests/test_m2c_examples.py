@@ -29,7 +29,8 @@ EXAMPLES = REPO / "examples"
 README = REPO / "README.md"
 QUIET = REPO / "tools" / "quiet.py"
 PROJECTS = ["enclosure", "bookshelf", "knob", "gearbox", "slide", "stage",  # D1 Task 9: the stage
-            "plotter_axis"]  # G2b Task 11: the plotter axis
+            "plotter_axis",  # G2b Task 11: the plotter axis
+            "plotter"]  # A1 Task 10: the plotter
 IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
 
 
@@ -79,7 +80,8 @@ def test_the_examples_are_exactly_these():
     assert tops == {"wall_bracket.py", "enclosure", "bookshelf", "knob", "gearbox",  # G1 Task 7: the gearbox
                     "slide",  # G2a Task 10: the slide
                     "stage",  # D1 Task 9: the stage
-                    "plotter_axis"}  # G2b Task 11: the plotter axis
+                    "plotter_axis",  # G2b Task 11: the plotter axis
+                    "plotter"}  # A1 Task 10: the plotter
     for name in PROJECTS:
         assert (EXAMPLES / name / "project.toml").is_file() and (EXAMPLES / name / ".gitignore").is_file()
         assert (EXAMPLES / name / ".gitignore").read_text() == "out/\n.aicad/\n"

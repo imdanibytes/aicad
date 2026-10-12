@@ -36,7 +36,27 @@ def expand(items, what: str, source) -> tuple[Part, ...]:
     return tuple(out)
 
 
-class Slide:
+class Exported:
+    """A1 (spec §2): a motion its assembly may export, `self.port("travel", slide)`, for a parent's checks
+    (`self.x.travel`). Its direction is in the axes of the assembly holding its part (`frame`), wherever it is
+    checked from: the kernel applies that assembly's placement to its `Shift`s. `port_name` is the name every refusal
+    exports it under (`core.part.export_name`): a Slide's travel, a Swing's swing, a Follower's follower, a Train's
+    drive."""
+
+    motion_kind = "motion"
+    port_name = "motion"
+
+    @property
+    def frame(self):
+        """The assembly whose axes the motion's direction is in: its part's."""
+        return self.part.owner
+
+    def ported_parts(self) -> tuple:
+        """Every part the motion names: what a motion port's assembly must hold as its own children."""
+        return (*self.moving, *getattr(self, "rides", ()))
+
+
+class Slide(Exported):
     """`mech.Slide(part, along, range, *, at=None, carried=(), rides=())` (D1 spec §4): `part` (a direct child)
     slides along `along` (`"+x"` ... `"-z"` or a direction, in the assembly's axes) over `range` (low, high), built
     at `at` (default low). `range`, `at` and every position (`to()`, a stroke's labels) are on one scale along the
@@ -48,6 +68,8 @@ class Slide:
     proves the whole range; `slide.to(position)` is the slide elsewhere, for `reach(..., at=)`. Only `part` and
     `carried` move: a part placed on the carriage (a clamped tool) left out of `carried` stays put at every pose, and
     a check it then fails names it ("tube does not move at carriage at 0mm; ... list it in carried=")."""
+
+    port_name = "travel"
 
     def __init__(self, part, along, range, *, at=None, carried=(), rides=()):
         source = caller_source()
@@ -101,7 +123,7 @@ class Slide:
 
     def shift(self, position: float) -> Shift:
         """The motion from where the part is built to `position` (mm along the slide)."""
-        return Shift(tuple(round((position - self.at) * c, 12) + 0.0 for c in self.vector))
+        return Shift(tuple(round((position - self.at) * c, 12) + 0.0 for c in self.vector), frame=self.frame)
 
     def label(self, position: float) -> str:
         return f"{short_name(self.part)} at {position:g}mm"
@@ -112,7 +134,7 @@ class Slide:
         p = require(position, "length", "Slide.to position", source).value
         self.check(p, "Slide.to", source)
         move = self.shift(p)
-        return Moved(self.label(p), tuple((m, move) for m in self.moving))
+        return Moved(self.label(p), tuple((m, move) for m in self.moving), (self,))  # A1: held to its export
 
 
 class LeadScrewPair:

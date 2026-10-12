@@ -84,7 +84,9 @@ class BuildResult:
     diagnostic codes then. `cards` (M2e) is the spec cards the build
     follows, as `"cards"` entries (`card_entries`); None for a result made
     by hand, whose `to_dict()` reads them from its evaluated part (`[]`
-    without one)."""
+    without one). `checked` is False for a build asked not to run its
+    checks (`build(checks=False)`: `inspect`, `measure`, `query` and `render` by default), whose
+    `checks` are then empty and whose `ok` says nothing about them."""
 
     built: Built | None = field(repr=False)
     diagnostics: list[Diagnostic] = field(default_factory=list)
@@ -96,6 +98,7 @@ class BuildResult:
     guides: list[str] | None = field(default=None, repr=False)
     skills: list[dict] | None = field(default=None, repr=False)
     cards: list[dict] | None = field(default=None, repr=False)
+    checked: bool = True
 
     @property
     def ok(self) -> bool:
@@ -119,8 +122,9 @@ class BuildResult:
         (`aicad.skills.matching`, M2d), and `cards` the spec cards the build
         follows, sorted by name: `[{"name", "specs", "why", "checks": [{"id",
         "text", "source"}]}]`, `checks` the followed specs' conventions, each
-        once (M2e Task 4)."""
-        return {
+        once (M2e Task 4). A build that skipped its checks adds `"checked":
+        false`; any other leaves the key out."""
+        out = {
             "schema": SCHEMA,
             "ok": self.ok,
             "diagnostics": [d.to_dict() for d in sort_diagnostics(self.diagnostics)],
@@ -136,6 +140,9 @@ class BuildResult:
             "cards": (list(self.cards) if self.cards is not None else
                       card_entries(_followed(self.built.part)) if self.built is not None else []),
         }
+        if not self.checked:
+            out["checked"] = False
+        return out
 
     def __str__(self) -> str:
         return format_result(self)
@@ -146,6 +153,7 @@ BuildResult.__module__ = "aicad"
 
 def build(
     part: Part, profile: Profile | None = None, *, overrides=None, cache=None, debug: bool = False,
+    checks: bool = True,
 ) -> BuildResult:
     """Record, evaluate, lint and check `part` (and its descendants) against
     `profile` (default: `Profile()`). Evaluation errors stop the build with a
@@ -169,6 +177,13 @@ def build(
     `detail`: its formatted exception chain (the raw kernel exception
     included), which the text form shows under the row (spec §5.5).
 
+    With `checks=False` the parts' checks and card rules do not run (the
+    geometry and the lints do): `inspect`, `measure`, `query` and `render` read the geometry,
+    and on a large model the checks are most of a cold build. The result's
+    `checked` is False and it neither replays nor stores the cached
+    verdicts. A port only a check could use is then not called unused, nor
+    is an allow only a check's warning could use.
+
     A part already recorded under another profile (an earlier `build()`
     with different fits), or recorded before these overrides applied, is
     not re-recorded in place: the build records a fresh copy of it
@@ -179,10 +194,10 @@ def build(
         if part._recorded and (overrides is not None or not part.recorded_under(profile)):
             part = _fresh_copy(part, overrides)
         if overrides is None:
-            return _build(part, profile, cache=cache, debug=debug)
+            return _build(part, profile, cache=cache, debug=debug, checking=checks)
         token = _overrides.set(overrides)
         try:
-            return _build(part, profile, overrides, cache=cache, debug=debug)
+            return _build(part, profile, overrides, cache=cache, debug=debug, checking=checks)
         finally:
             _overrides.reset(token)
 
@@ -224,7 +239,8 @@ def _record_tree(part: Part) -> None:
         _record_tree(child)
 
 
-def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool = False) -> BuildResult:
+def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool = False,
+           checking: bool = True) -> BuildResult:
     stats = {"hits": [], "misses": []} if cache is not None else None
     kept = getattr(overrides, "kept", None)
     if kept is not None:
@@ -247,9 +263,9 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
         _uncacheable(stats)
         # what recording registered before the error (`Part._partial`)
         return _with_guides(BuildResult(None, [diagnostic, *_deprecations(part)], [], stats,
-                                        tree=part_tree(part, profile), profile=profile), part)
+                                        tree=part_tree(part, profile), profile=profile, checked=checking), part)
 
-    key = _verdict_key(cache, built, stats, profile, debug)
+    key = _verdict_key(cache, built, stats, profile, debug) if checking else None  # the lints alone are not kept
     with span("build.verdicts"):
         stored = _stored_verdicts(cache, key)
     outer = verdicts._reads.get()  # this build runs inside another's checks, whose verdicts depend on its reads too
@@ -259,27 +275,29 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
         reads = []
         token = verdicts._reads.set(reads)
         try:
-            diagnostics, checks, linted = _verdicts(part, built, profile, debug)
+            diagnostics, checks, linted = _verdicts(part, built, profile, debug, checking)
         finally:
             verdicts._reads.reset(token)
         _store_verdicts(cache, key, part, diagnostics, checks, linted, reads)
     if outer is not None:
         outer.extend(reads)
-    # a port a `gap` check measures from is used, as a jointed one is
+    # a port a `gap` check measures from is used, as a jointed one is; without the checks no port is known unused
     gapped = {str(port) for c in checks for port in c.ports}
-    diagnostics = [d for d in diagnostics if not (d.code == "unused-port" and d.path in gapped)]
+    diagnostics = [d for d in diagnostics if not (d.code == "unused-port" and (not checking or d.path in gapped))]
     diagnostics += uncacheable + list(kept or ()) + _deprecations(part)
     with span("build.tree"):
         tree = part_tree(part, profile, evaluated_placements(built), removed_volumes(built), meeting_records(built),
                          _load_angles(built))
-    return _with_guides(BuildResult(built, _apply_allows(part, diagnostics, report_unused=linted), checks, stats,
-                                    tree=tree, profile=profile), part)
+    return _with_guides(BuildResult(built, _apply_allows(part, diagnostics, report_unused=linted and checking),
+                                    checks, stats, tree=tree, profile=profile, checked=checking), part)
 
 
-def _verdicts(part: Part, built: Built, profile: Profile, debug: bool) -> tuple[list, list, bool]:
+def _verdicts(part: Part, built: Built, profile: Profile, debug: bool,
+              checking: bool = True) -> tuple[list, list, bool]:
     """`(diagnostics, checks, linted)`: the lints, checks and card rules of
-    `built`. Lints and checks fail separately: an error in one keeps the
-    other. `linted` is False when the lints raised."""
+    `built` (the lints alone when not `checking`). Lints and checks fail
+    separately: an error in one keeps the other. `linted` is False when the
+    lints raised."""
     diagnostics: list[Diagnostic] = []
     checks: list[CheckResult] = []
     linted = True
@@ -290,6 +308,8 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool) -> tuple[
     except Exception as err:
         linted = False
         diagnostics.append(_diagnostic_or_raise(err, part, debug))
+    if not checking:
+        return diagnostics, checks, linted
     try:
         with span("build.checks"):
             checks = run_checks(built, profile, on_error=_check_error)

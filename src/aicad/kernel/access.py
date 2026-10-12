@@ -1,10 +1,12 @@
 """`reach` measured (D1 spec §3): each screw's tool envelope (`aicad.access.envelope`), cylinders along its axis
-outward from the head's top, cut (`BRepAlgoAPI_Common`) against every other direct child of the checking assembly
-but `Tool`s, boxes first. A part `at=` moves is tested where it went (the envelope moved back into its frame, so
-its faces keep their names). A port is a direct child's (review I1). A blocked screw's fixes are searched, each
-that clears listed: a grip (`room`: the short arm, a shorter or longer key) held straight, a ball-end key's tilts at
-a grip, then an access hole through the part in the way; at a position, a part in the way that stayed put beside
-one that moved is named for `carried=` (after-probe P2)."""
+outward from the head's top, cut (`BRepAlgoAPI_Common`) against every other unit below the checking assembly (A1:
+a sub-assembly's parts one by one, keyed by path) but `Tool`s, boxes first. A part `at=` moves is tested where it went
+(the envelope moved back into its frame, so its faces keep their names); a sub-assembly `at=` moves or `without=`
+names stands for its parts (`kernel.measure._leaf_keys`). A port is a direct child's or exported up to one (review
+I1, A1). A blocked screw's fixes are searched, each that clears listed: a grip (`room`: the short arm, a shorter or
+longer key) held straight, a ball-end key's tilts at a grip, then an access hole through the part in the way; at a
+position, a part in the way that stayed put beside one that moved is named for `carried=` (after-probe P2). A machine
+on feet stands on a desk: the plane under its lowest foot is solid (A1), unless `desk=False`."""
 import math
 from dataclasses import dataclass
 
@@ -25,6 +27,7 @@ from aicad.kernel.faces import extent_along, volume_props
 from aicad.kernel.hole_checks import _holder, _world, hole_axes
 from aicad.kernel.measure import _bounding, _faces_text, _local_text, _result, _step_moves, rides_hint
 from aicad.kernel.sizing import child_depth
+from aicad.kernel.units import rel, resolve, units as _units_of
 from aicad.access import BALL_TILT, TILT_STEPS, KeyTool, Piece, _key, envelope, head_top, screw_of, tool_for, tool_text
 
 BLOCK = 1e-3  # mm³: an overlap above this blocks a tool (a boolean's noise is far below)
@@ -82,15 +85,21 @@ def _turn(v, trsf):
 
 
 def _port_owner(node, decl, target: Port):
-    """The direct child of `node` whose port `target` is; else refused, as `_holder` refuses holes (review I1: a
-    grandchild's port was checked where it was built, whatever `at=` moved)."""
-    part = target.owner
+    """The placed part holding port `target`: a direct child, or the part a forwarded port's origin is on, or a
+    part exported up to a direct child (A1); else refused, as `_holder` refuses holes (review I1: a grandchild's
+    port was checked where it was built, whatever `at=` moved)."""
+    from aicad.core.part import port_origin
+
+    part = port_origin(target).owner  # A1: a forwarded port moves with the part that holds it
     owner = node.children.get(part.name) if part is not None and part.owner is node.part else None
+    if owner is None and part is not None and part.owner is not None and target.owner is not node.part:
+        owner = resolve(node, part, decl, named=target.owner.owner is not node.part)
     if owner is None:
         raise EncapsulationError(
-            f"the reach port {target.owner.path}.{target.name} is not a port of a direct child of {node.part.path}: "
-            f"reach takes a direct child's port (self.coupler.set_a), declared in the checks() of the assembly "
-            f"holding it" + ADDRESSING, path=node.part.path, source=decl.source)
+            f"the reach port {target.owner.path}.{target.name} is not a port of a part below {node.part.path}: "
+            f"reach takes the port of a direct child (self.coupler.set_a) or of a part exported up to one "
+            f"(self.head.coupler.set_a), declared in the checks() of the assembly holding it" + ADDRESSING,
+            path=node.part.path, source=decl.source)
     return owner
 
 
@@ -100,12 +109,12 @@ def _heads(node, decl, moves, without=frozenset()) -> list[_Head]:
         if isinstance(target, Port):
             owner = _port_owner(node, decl, target)
             frame = port_frame(node, target)
-            t = moves.get(target.owner.name)
+            t = moves.get(rel(node, owner.part))
             label = f"{target.owner.path}.{target.name}"
             out.append(_Head(label, label, _move(frame.point(), t), _turn(frame.n, t), target.hardware, owner))
             continue
         owner = _holder(node, target, "reach", decl, check="reach")
-        t = moves.get(owner.part.name)
+        t = moves.get(rel(node, owner.part))
         spec = target.spec
         screw = screw_of(spec)
         # G2b: a screw driven into a pilot, an insert or a tapped hole has its head on the outer face of the part it
@@ -137,27 +146,38 @@ SEAT_STACK = 4  # parts a screw is taken to clamp, at most
 
 def _seat(node, owner, screw, mouth, out, moves, without=frozenset()) -> tuple[float, str]:
     """`(how far along out from the mouth the head sits, the part it sits on)` for a screw driven into `owner`'s
-    pilot, insert or tapped hole (G2b review): out from the mouth, any other child whose material the axis passes with
-    a gap (a clearance hole: the axis point is outside it, a point `d/2 + 0.5`mm to its side inside it) and that
-    touches the last exit is the part clamped, and the head sits on its outer face; stacked parts to `SEAT_STACK`.
-    `mouth` and `out` are at the position (`moves`), each child's ray in its own as-built frame; the children named
-    in `without` (`reach(without=)`, E1) are off. Nothing clamped: (0.0, "") the head at the mouth."""
+    pilot, insert or tapped hole (G2b review): out from the mouth, any other unit below `node` (A1, by path) whose
+    material the axis passes with a gap (a clearance hole: the axis point is outside it, a point `d/2 + 0.5`mm to
+    its side inside it) and that touches the last exit is the part clamped, and the head sits on its outer face;
+    stacked parts to `SEAT_STACK`. `mouth` and `out` are at the position (`moves`), each unit's ray in its own
+    as-built frame; the units in `without` (`reach(without=)`, E1) are off. Nothing clamped: (0.0, "") the head
+    at the mouth. Only units whose box, where `moves` puts it, comes within the rays' reach of the axis are cast."""
+    from OCP.gp import gp_Lin
+
     from aicad.kernel.hole_checks import Rays
 
-    others = [u for u in node.children.values()
-              if u is not owner and u.part.kind != "tool" and u.part.name not in without and u.solids()]
+    radii = sorted({screw.d.value / 2 + 0.5, screw.head_d.value / 2 + 0.5})
+    line = gp_Lin(gp_Pnt(*mouth), gp_Dir(*out))
+
+    def near(key, unit) -> bool:  # A1 batch: a deep machine's many units, most far off the screw's axis
+        box, t = _box(unit.shape), moves.get(key)
+        box = box if t is None else box.Transformed(t)
+        box.Enlarge(radii[-1] + 1e-3)
+        return not box.IsOut(line)
+
+    others = [u for k, u in _units_of(node).items()
+              if u is not owner and u.part.kind != "tool" and k not in without and u.solids() and near(k, u)]
     rays: dict = {}
     ref = (1.0, 0.0, 0.0) if abs(out[0]) < 0.9 else (0.0, 1.0, 0.0)
     u = _unit(_cross(out, ref))
     v = _cross(out, u)
-    radii = sorted({screw.d.value / 2 + 0.5, screw.head_d.value / 2 + 0.5})
     lift, seat, used = 0.0, "", set()
     for _ in range(SEAT_STACK):
         found = None
         for unit in others:
             if id(unit) in used:
                 continue
-            t = moves.get(unit.part.name)
+            t = moves.get(rel(node, unit.part))
             back = None if t is None else t.Inverted()
             if id(unit) not in rays:
                 rays[id(unit)] = Rays(unit.shape)
@@ -179,6 +199,47 @@ def _seat(node, owner, screw, mouth, out, moves, without=frozenset()) -> tuple[f
     return lift, seat
 
 
+DESK = "the desk under the feet"  # A1: the unit a desk block names
+DESK_FIX = "drive it from above, or at the bench before the machine stands (reach(..., desk=False))"
+BENCH = " at the bench (desk=False: the desk under the feet left out)"
+BENCH_NO_FEET = " at the bench (desk=False; nothing stands on aicad.parts.Foot, so there is no desk)"
+# assumed: the desk's margin round the machine and its depth under the feet, past any key's or screwdriver's length
+DESK_DEPTH = 500.0  # mm
+
+
+def _feet(node) -> list:
+    """The `aicad.parts.Foot` units with a body below `node` (A1: at any depth). Only feet below the checking node
+    count: a sub-assembly's own checks get no desk from feet in the machine above it."""
+    from aicad.parts import Foot
+
+    return [u for u in _units_of(node).values() if isinstance(u.part, Foot) and u.solids()]
+
+
+def _bench(node, decl, feet=None) -> str:
+    """A pass's words for `desk=False` (A1): at the bench, with the desk left out, or with no feet to stand on."""
+    if decl.desk:
+        return ""
+    return BENCH if (_feet(node) if feet is None else feet) else BENCH_NO_FEET
+
+
+def _desk(node, feet=None) -> list:
+    """A1 (spec §6): when `node` stands on `aicad.parts.Foot`s (`feet`, else `_feet`), the plane under the lowest of
+    them as a solid slab `DESK_DEPTH` round the machine and as deep: `[(DESK, shape, box, None)]`, else []. The feet
+    are taken to point down: the plane is the world's horizontal, under the built root's gravity (-z), whatever
+    way the feet face (a machine laid on its side gets a desk at its lowest foot's z all the same)."""
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+
+    feet = _feet(node) if feet is None else feet
+    if not feet:
+        return []
+    z0 = min(_box(f.shape).CornerMin().Z() for f in feet)
+    whole = _box(node.shape)
+    lo, hi = whole.CornerMin(), whole.CornerMax()
+    m = DESK_DEPTH
+    slab = BRepPrimAPI_MakeBox(gp_Pnt(lo.X() - m, lo.Y() - m, z0 - m), gp_Pnt(hi.X() + m, hi.Y() + m, z0)).Shape()
+    return [(DESK, slab, _box(slab), None)]
+
+
 def _first_hit(point, axis, pieces, bodies) -> _Hit | None:
     """The first piece, nearest the head first, that a body overlaps by more than `BLOCK`, with where. A body `at=`
     moved is cut as built, the piece moved back by the inverse of its move: both boxes and the boolean in the body's
@@ -197,7 +258,7 @@ def _first_hit(point, axis, pieces, bodies) -> _Hit | None:
             props = volume_props(op.Shape())
             if props.Mass() > BLOCK:
                 c = props.CentreOfMass()
-                names, marks = _bounding(op, unit, op.Shape())
+                names, marks = ([], []) if unit is DESK else _bounding(op, unit, op.Shape())
                 return _Hit(piece, unit, props.Mass(), _move((c.X(), c.Y(), c.Z()), trsf), names, tuple(marks),
                             trsf)
     return None
@@ -238,7 +299,11 @@ def _direction_text(v) -> str:
 
 
 def _name(unit) -> str:
-    return unit.part.path.rsplit(".", 1)[-1]
+    """A part in the tool's way as a message names it: by its path from the checking part (A1: `y.bed`), the desk as
+    the desk."""
+    from aicad.checks import short_name
+
+    return DESK if unit is DESK else short_name(unit.part)
 
 
 def _rooms(head: _Head, key, bodies) -> list[tuple[float, str]]:
@@ -310,34 +375,61 @@ def _fix(node, head: _Head, tool, hit: _Hit, bodies, room, name: str) -> str:
 
 
 def _bodies(node, moves, bands=None, without=frozenset()) -> list:
-    """`(unit, shape, box, move)` of every direct child with a body but a `Tool`: its shape and box as built, and
-    where `at=` moved it (`move`, or None); `_first_hit` moves the tool back by the inverse. A belt's band that
-    `moves` carries a wrap or a clamp of is the band re-solved there (G2b, `bands`: `kernel.measure._Bands`, its
-    memo by the owners' translations), in the world or moved from one solved before. `without` the children's names
-    left out (E1: `reach(without=)`, a cover off)."""
+    """`(unit, shape, box, move)` of every unit below `node` with a body but a `Tool` (A1: a sub-assembly's parts
+    one by one, by path, `kernel.units.units`): its shape and box as built, and where `at=` moved it (`move`, or
+    None); `_first_hit` moves the tool back by the inverse. A belt's band that `moves` carries a wrap or a clamp of
+    is the band re-solved there (G2b, `bands`: `kernel.measure._Bands`, its memo by the owners' translations), in
+    the world or moved from one solved before. `without` the units' paths left out (E1: `reach(without=)`, a cover
+    off; `_left_out`)."""
     out = []
-    for unit in node.children.values():
-        if unit.part.kind == "tool" or not unit.solids() or unit.part.name in without:
+    for key, unit in _units_of(node).items():
+        if unit.part.kind == "tool" or not unit.solids() or key in without:
             continue
-        if bands is not None and unit.part.name in bands:
-            fresh, t = bands.placed(unit.part.name, moves, ("step", 0))
+        if bands is not None and key in bands:
+            fresh, t = bands.placed(key, moves, ("step", 0))
             out.append((fresh.built, fresh.shape, _box(fresh.shape), t))
             continue
-        t = moves.get(unit.part.name)
+        t = moves.get(key)
         out.append((unit, unit.shape, _box(unit.shape), t))
     return out
 
 
 def _moved_belts(node, moves) -> list:
-    """The belts among `node`'s children whose wraps or clamps' parts `moves` moves (G2b): their bands change."""
+    """The belts among the units below `node` (A1, by path) whose wraps or clamps' parts `moves` moves (G2b): their
+    bands change."""
     from aicad.kits.mech.belt import Belt
 
-    return [u.part for u in node.children.values()
-            if isinstance(u.part, Belt) and any(p.name in moves for p in (*u.part.wrap_parts, *u.part.end_owners))]
+    return [u.part for u in _units_of(node).values() if isinstance(u.part, Belt)
+            and any(rel(node, p) in moves for p in (*u.part.wrap_parts, *u.part.end_owners))]
+
+
+def positions_named(node, decl) -> None:
+    """Refuse a position (`decl.at`: a `Moved`, or each of `any_of`'s) that reaches past an export (A1 final fixes,
+    review I1): each `mech` motion it comes from (`Moved.motions`: `Slide.to`, `Swing.to`) must be exported up to a
+    direct child, as `turns` refuses one (`mech.checks._children`: an unexported motion names its export; a Slide of
+    this assembly's on a grandchild is refused), a swing of this assembly's own turning about a part's port that part
+    named (`own_axis`); and each part a hand-made `Moved` moves is named, a direct child or exported up to one
+    (`_child`). Only then are the moved units read without the export rule (`_step_moves`)."""
+    from aicad.access import AnyOf
+    from aicad.kernel.measure import _child
+    from aicad.kits.mech.checks import _children, own_axis
+
+    at = decl.at
+    for moved in () if at is None else at.moveds if isinstance(at, AnyOf) else (at,):
+        vouched = set()
+        for m in moved.motions:
+            _children(node.part, m.moving, type(m).__name__.lower(), decl.source, motion=m, call="")
+            for p in own_axis(node.part, m):
+                _child(node, p, decl)
+            vouched.update(id(p) for p in m.moving)
+        for unit, _ in moved.moves:
+            if id(unit) not in vouched:
+                _child(node, unit, decl)
 
 
 def measure_reach(node, decl, profile):
-    """`decl` (a `Reach`) on `node`'s placed children (D1 spec §3); at `any_of` positions (E1), each screw in one."""
+    """`decl` (a `Reach`) on the placed units below `node` (D1 spec §3, A1); at `any_of` positions (E1), each screw
+    in one."""
     from aicad.access import AnyOf
 
     if isinstance(decl.at, AnyOf):
@@ -345,15 +437,21 @@ def measure_reach(node, decl, profile):
     return _reach(node, decl, profile).result
 
 
-def _left_out(node, decl) -> frozenset:
-    """The children's names `reach(without=)` leaves out (a part pattern's instances), each a direct child (or a
-    part pattern) of `node`, else refused as any check's part is (`_child`)."""
-    from aicad.kernel.measure import _child
+def _left_out(node, decl, leaves: bool = True) -> frozenset:
+    """The units' paths `reach(without=)` leaves out (A1): a part's own, a part pattern's instances', a
+    sub-assembly's parts' one by one (`_leaf_keys`); each part a direct child, a part pattern or exported up to one,
+    else refused as any check's part is (`_child`). `leaves=False`: the paths as the message names them (a
+    sub-assembly by its own)."""
+    from aicad.kernel.measure import _child, _leaf_keys
 
     names = set()
     for p in decl.without:
         unit = _child(node, p, decl)
-        names.update(unit.children if hasattr(p, "instances") else (unit.part.name,))
+        if hasattr(p, "instances"):
+            names.update(unit.children)
+        else:
+            keys = _leaf_keys(node, p, decl)
+            names.update(keys if leaves else keys[:1])
     return frozenset(names)
 
 
@@ -384,7 +482,8 @@ def _cleared_text(node, decl, heads, tilted) -> str:
 
 
 def _without_text(node, decl) -> str:
-    return f" without {', '.join(sorted(_left_out(node, decl)))}" if decl.without else ""
+    """` without cover, box.lid`: the parts `reach(without=)` names, by path (a pattern by its instances)."""
+    return f" without {', '.join(sorted(_left_out(node, decl, leaves=False)))}" if decl.without else ""
 
 
 def _any_of(node, decl, profile):
@@ -424,7 +523,7 @@ def _any_of(node, decl, profile):
                                                      for g in dict.fromkeys(h.group for h in cleared)))
     what = _cleared_text(node, decl, list(heads.values()), list(tilted.values()))
     return _result(node, decl, PASS, f"{len(heads)} {noun} reachable, each in one position at least"
-                   f"{_without_text(node, decl)}: {what}; " + "; ".join(parts) + skipped,
+                   f"{_without_text(node, decl)}{_bench(node, decl)}: {what}; " + "; ".join(parts) + skipped,
                    Quantity(0.0, "volume"), Quantity(0.0, "volume"))
 
 
@@ -448,6 +547,9 @@ def _reach(node, decl, profile, only=None) -> _Reached:
         bodies = _bodies(node, moves, bands, left)
     except _BandBroken as broke:
         return _Reached(_result(node, decl, FAIL, f"reach: {broke.message}", code=broke.code), None, [], [])
+    feet = _feet(node)
+    if decl.desk:
+        bodies += _desk(node, feet)
     heads = [h for h in _heads(node, decl, moves, left) if only is None or h.label in only]
     tilted, blocked = [], []
     for head in heads:
@@ -465,21 +567,29 @@ def _reach(node, decl, profile, only=None) -> _Reached:
     where = "" if decl.at is None else f" at {decl.at.label}"
     if not blocked:
         noun = "screw" if len(heads) == 1 else "screws"
-        return _Reached(_result(node, decl, PASS, f"{len(heads)} {noun} reachable{where}{_without_text(node, decl)}: "
-                                f"{_cleared_text(node, decl, heads, tilted)}", Quantity(0.0, "volume"),
+        return _Reached(_result(node, decl, PASS, f"{len(heads)} {noun} reachable{where}{_without_text(node, decl)}"
+                                f"{_bench(node, decl, feet)}: {_cleared_text(node, decl, heads, tilted)}", Quantity(0.0, "volume"),
                                 Quantity(0.0, "volume")), {}, heads, tilted)
     head, tool, hit = blocked[0]
     name = _name(hit.unit)
+    if hit.unit is DESK:
+        more = f" ({len(blocked) - 1} more blocked)" if len(blocked) > 1 else ""
+        message = (f"{head.label}'s {head.screw} is blocked{where} by {DESK}: {tool_text(tool, head.screw, decl.room)} "
+                   f"reaches below the plane the machine stands on{more}; fix: {DESK_FIX}")
+        return _Reached(_result(node, decl, FAIL, message, Quantity(hit.volume, "volume"), Quantity(0.0, "volume"),
+                                code="tool-blocked", location=hit.centre),
+                        {h.label: _name(x.unit) for h, _, x in blocked}, heads, tilted)
     p = hit.piece
     more = f" ({len(blocked) - 1} more blocked)" if len(blocked) > 1 else ""
     hint = ""
-    if decl.at is not None and hit.move is None and (bands is None or hit.unit.part.name not in bands):
+    if decl.at is not None and hit.move is None and (bands is None or rel(node, hit.unit.part) not in bands):
         # in the way where it stayed: a part left out of carried= (P2)
-        hint = rides_hint(hit.unit, [u for u in node.children.values() if u.part.name in moves], decl.at.label)
+        hint = rides_hint(hit.unit, [u for k, u in _units_of(node).items() if k in moves], decl.at.label)
     sat = f" (its head on {head.seat})" if head.seat else ""
-    message = (f"{head.label}'s {head.screw}{sat} is blocked{where} by {name}: {tool_text(tool, head.screw, decl.room)}; "
-               f"the {p.what} ({p.d:g}mm across, {p.start:g} to {p.start + p.length:g}mm out from the head) overlaps "
-               f"{name} by {round(hit.volume, 3):g}mm³ at {_local_text(node, hit.centre)}, bounded by "
+    message = (f"{head.label}'s {head.screw}{sat} is blocked{where} by {name}: "
+               f"{tool_text(tool, head.screw, decl.room)}; the {p.what} ({p.d:g}mm across, {p.start:g} to "
+               f"{p.start + p.length:g}mm out from the head) overlaps {name} by {round(hit.volume, 3):g}mm³ at "
+               f"{_local_text(node, hit.centre)}, bounded by "
                f"{_faces_text(hit.names)}{more}; fix: {_fix(node, head, tool, hit, bodies, decl.room, name)}{hint}")
     return _Reached(_result(node, decl, FAIL, message, Quantity(hit.volume, "volume"), Quantity(0.0, "volume"),
                             code="tool-blocked", location=hit.centre, marks=hit.marks),

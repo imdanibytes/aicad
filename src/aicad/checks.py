@@ -167,9 +167,23 @@ class MaxOverhang(Declaration):
         return "max_overhang"
 
 
+# A1: the part whose checks() run (`kernel.measure._run_part` sets it while it declares and measures them)
+_CHECKING: ContextVar = ContextVar("aicad_checking", default=None)
+
+
 def short_name(part: "Part | PartPattern") -> str:
     """A part as a check's default name shows it: its own name (`lid`), else its path. Kits name their checks with
-    it (`mech.meshes`)."""
+    it (`mech.meshes`). A part below a direct child of the part whose checks run (A1: an export) is named by its path
+    from there (`x.carriage`), so the two axes' carriages are told apart; the checking part itself by its own name."""
+    checking = _CHECKING.get()
+    owner = part.owner if isinstance(part, PartPattern) else part._owner
+    if checking is not None and owner is not None and owner is not checking and part is not checking:
+        names, p = [], part
+        while p is not None and p is not checking:
+            names.append(p.name if isinstance(p, PartPattern) else p._name)
+            p = p.owner if isinstance(p, PartPattern) else p._owner
+        if p is checking and all(names):
+            return ".".join(reversed(names))
     return part._name or part.path
 
 
@@ -288,9 +302,12 @@ class Spin:
 @dataclass(frozen=True)
 class Shift:
     """A straight-line motion (D1): a unit moved `vector` (mm) in the checking assembly's own axes, wherever it was
-    placed: a carriage along its rods (`mech.Slide`), a part moved out of a tool's way (`reach(..., at=)`)."""
+    placed: a carriage along its rods (`mech.Slide`), a part moved out of a tool's way (`reach(..., at=)`). `frame`
+    (A1): the assembly whose axes `vector` is in instead, a `mech` motion's own (its part's assembly); the kernel
+    applies that assembly's placement. Not compared: a shift equals another of the same vector."""
 
     vector: tuple = (0.0, 0.0, 0.0)
+    frame: object = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -313,35 +330,47 @@ def combine(moveds) -> "Moved":
     """Several `Moved`s as one (G2b): each unit moved by every one that moves it, its turns (a `Rotate`, a `Spin`)
     first, in list order, then its `Shift`s summed: a swing's angle is about its axis as built, and the axis' owner
     rides the same slide, so the list's order never matters (G2b final fixes: a shift listed first moved the unit off
-    the axis it then turned about). The labels joined by " and "."""
+    the axis it then turned about). The labels joined by " and ", the `mech` motions each came from kept (A1 final
+    fixes: `Moved.motions`)."""
     order, turns, shifts = [], {}, {}
     for moved in moveds:
         for unit, motion in moved.moves:
             if id(unit) not in turns:
                 order.append(unit)
-                turns[id(unit)], shifts[id(unit)] = [], None
+                turns[id(unit)], shifts[id(unit)] = [], []
             for m in motion.motions if isinstance(motion, Composed) else (motion,):
-                if isinstance(m, Shift):
-                    had = shifts[id(unit)]
-                    shifts[id(unit)] = m if had is None else Shift(tuple(a + b for a, b in zip(had.vector, m.vector)))
-                else:
-                    turns[id(unit)].append(m)
+                (shifts if isinstance(m, Shift) else turns)[id(unit)].append(m)
 
     def motion(unit):
-        parts = (*turns[id(unit)], *(() if shifts[id(unit)] is None else (shifts[id(unit)],)))
+        parts = (*turns[id(unit)], *sum_shifts(shifts[id(unit)]))
         return parts[0] if len(parts) == 1 else Composed(parts)
 
-    return Moved(" and ".join(m.label for m in moveds), tuple((u, motion(u)) for u in order))
+    return Moved(" and ".join(m.label for m in moveds), tuple((u, motion(u)) for u in order),
+                 tuple(dict.fromkeys(m for moved in moveds for m in moved.motions)))
+
+
+def sum_shifts(shifts) -> tuple:
+    """`Shift`s summed per frame, one each, in the order their frames first come (A1: shifts sum only within one
+    frame; two sub-assemblies' axes may differ, so theirs stay apart, composed). `combine`'s and `mech`'s grid's."""
+    frames = {}
+    for sh in shifts:
+        had = frames.get(id(sh.frame))
+        frames[id(sh.frame)] = sh if had is None else Shift(tuple(a + b for a, b in zip(had.vector, sh.vector)),
+                                                             frame=sh.frame)
+    return tuple(frames.values())
 
 
 @dataclass(frozen=True, eq=False)
 class Moved:
     """Parts at another position (D1, `reach(..., at=)`): `moves` `((unit, motion), ...)`, each motion a `Shift`, a
     `Spin`, a `Rotate` or a `Composed` (G2b), as a sweep's step's; `label` says where (`"carriage at 70mm"`).
-    `mech.Slide.to(position)` and `mech.Swing.to(angle)` make one."""
+    `mech.Slide.to(position)` and `mech.Swing.to(angle)` make one. `motions` (A1 final fixes): the `mech` motions it
+    comes from (`combine`: each one's), which the kernel holds to the export rule as `turns` does; the parts a
+    hand-made one moves are named, each a direct child or exported up to one."""
 
     label: str
     moves: tuple
+    motions: tuple = ()
 
 
 @dataclass(frozen=True, eq=False)
@@ -394,7 +423,13 @@ class RigidSweep(Declaration):
     per belt link, and the kernel measures each link's sign
     (`kernel.belts.belt_direction`: +1 when a + turn of the pulley moves
     the slide's part along its direction) and runs `resolve({part: sign})`,
-    the stroke built with it, naming the direction in its message."""
+    the stroke built with it, naming the direction in its message.
+
+    `named` (A1 final fixes): the parts the user named (a pair's two, a
+    planetary's sun, planets and ring, `also=`'s), which the kernel resolves
+    as any check's named part (exported up to a direct child, else
+    `encapsulation`) before the sweep; the units a sweep moves and keeps
+    still for its motion are its own, read without the export rule."""
 
     steps: tuple = ()
     pairs: tuple = ()
@@ -417,6 +452,7 @@ class RigidSweep(Declaration):
     # G2b Task 9 fix round 1: two slides' rectangle (`mech.checks._Grid`): the kernel sweeps each pair on its own lines
     # of the second slide's range, at positions of the first it picks from the pair's boxes; `steps` is then empty
     grid: object = field(default=None, compare=False)
+    named: tuple = ()  # A1 final fixes: the parts the user named, resolved with the export rule before the sweep
 
     def default_name(self) -> str:
         return "sweep"
@@ -445,6 +481,7 @@ class Swept(Declaration):
 
     sweeps: tuple = ()
     what: tuple = ()  # each sweep's words ("along carriage", "over the rectangle")
+    named: tuple = ()  # A1 final fixes: the parts the user named (`also=`'s), as `RigidSweep.named`
 
     def default_name(self) -> str:
         return "sweep"
@@ -513,12 +550,14 @@ class Reach(Declaration):
     room: float | None = None
     at: object = None
     without: tuple = ()  # E1: the parts left out of the tool's way (a cover off)
+    desk: bool = True  # A1: the plane under the feet is solid (False: a screw driven at the bench)
 
     def default_name(self) -> str:
         names = ", ".join(_feature_name(t) if not isinstance(t, Port) else f"{short_name(t.owner)}.{t.name}"
                           for t in self.targets)
         off = f" without {', '.join(short_name(p) for p in self.without)}" if self.without else ""
-        return f"reach({names})" + (f" at {self.at.label}" if self.at is not None else "") + off
+        bench = "" if self.desk else " at the bench"  # A1: desk=False
+        return f"reach({names})" + (f" at {self.at.label}" if self.at is not None else "") + off + bench
 
 
 def screw_fits(screw, length: Quantity, *, through, into, load=None, shear=None, kind: str | None = None,
@@ -645,6 +684,9 @@ def check_part(value: object, what: str, source: str | None, *, tool: bool = Fal
     of one) is `bad-check-args` (spec M2d §1) unless `tool` (no_interference
     checks a tool's envelope). Kits validate their checks' parts with it
     (`mech.meshes`, `mech.turns`)."""
+    from aicad.core.part import export_target
+
+    value = export_target(value) if isinstance(value, Port) and value.kind == "part" else value  # A1: a part port
     if not isinstance(value, (Part, PartPattern)):
         raise ModelError(
             f"{what}: expected a child Part like self.lid (or a part pattern like self.posts), got {value_text(value)}",

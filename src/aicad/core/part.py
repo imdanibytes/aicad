@@ -92,9 +92,160 @@ class Port:
     def __str__(self) -> str:
         return f"{self.owner.path}.{self.name}"
 
+    def __getattr__(self, name: str):
+        # A1: an export stands for what it exports: a part port's part (`self.x.pen.bore`), a motion port's motion
+        # (`self.x.travel.to(105*mm)`). Only reached for a missing attribute.
+        if name.startswith("_") or self.__dict__.get("kind") not in ("part", "motion"):
+            raise AttributeError(name)  # builtin-ok: the attribute protocol (copy, pickle, hasattr) expects it
+        return getattr(export_target(self), name)
+
+    def __getitem__(self, i):
+        # A1: a pattern's export indexed (`self.bank.posts[1]`) is that instance, forwarded through this port
+        target = export_target(self)
+        if not isinstance(target, PartPattern):
+            raise ModelError(f"port {self} is a {self.kind} port, not a part pattern's export: only a pattern's export "
+                             f"takes an index", path=str(self), code="bad-port", source=caller_source())
+        instance = target[i]
+        return Port(self.owner, f"{self.name}[{instance._pattern[1]}]", instance, via=self, kind="part")
+
+    __iter__ = None  # indexing is a pattern export's; a port is never iterated
+
 
 # How a joint message names a kind of joint end (spec §3.6).
-_KIND_NOUN = {"pattern": "a hole pattern", "face": "a face", "datum": "a datum", "frame": "a frame"}
+_KIND_NOUN = {"pattern": "a hole pattern", "face": "a face", "datum": "a datum", "frame": "a frame",
+              "part": "a part port", "motion": "a motion port"}
+
+
+def port_origin(port: Port) -> Port:
+    """The port a forwarded port re-exposes, followed down to the one declared on its own part (A1)."""
+    while port.via is not None:
+        port = port.via
+    return port
+
+
+def export_target(value: object) -> object:
+    """What an export stands for (A1 spec §2): a part port's part, part pattern or pattern instance, a motion port's
+    motion (its direction stays in its own assembly's axes: `mech`'s `Exported.frame`); anything else as it is. A
+    forwarded export keeps what it exports as its own `ref`."""
+    if not isinstance(value, Port) or value.kind not in ("part", "motion"):
+        return value
+    return value.ref
+
+
+def _exported_by(port: Port, target: object) -> bool:
+    """Whether part or motion port `port` exports `target`: itself, or one instance of the pattern it exports."""
+    return port.ref is target or (isinstance(port.ref, PartPattern) and target in port.ref.instances)
+
+
+def _exporting(container: "Part", target: object) -> "Port | None":
+    """The part or motion port of `container` exporting `target` (`_exported_by`), the one naming it first."""
+    found = [p for p in container._ports.values() if p.kind in ("part", "motion") and _exported_by(p, target)]
+    return next((p for p in found if p.ref is target), found[0] if found else None)
+
+
+def _exports(container: "Part", target: object) -> bool:
+    """Whether a part or motion port of `container` exports `target` (a part, a part pattern, one of an exported
+    pattern's instances, or a motion)."""
+    return _exporting(container, target) is not None
+
+
+def _holder(target: object) -> "Part | None":
+    """The part holding `target`: a part's or a pattern's owner, a `mech` motion's (its part's owner)."""
+    if isinstance(target, PartPattern):
+        return target.owner
+    if isinstance(target, Part):
+        return target._owner
+    part = getattr(target, "part", None)
+    return part._owner if isinstance(part, Part) else None
+
+
+def _own_name(holder: "Part", target: object) -> str:
+    """How `holder`'s build() names `target`: a part's or a pattern's name (an instance: its pattern's), a motion's
+    attribute (`self.lift`), else "motion"."""
+    if isinstance(target, Part):
+        return target._pattern[0].name if target._pattern is not None else target._name
+    if isinstance(target, PartPattern):
+        return target.name
+    return next((k for k, v in vars(holder).items() if v is target and not k.startswith("_")), "motion")
+
+
+def _free(holder: "Part", name: str, target: object) -> bool:
+    """Whether `holder` can export `target` as `name`: no param, feature, child, other port, class attribute (a
+    `train()` method: `self.x.train` would find it) or attribute holding something else has the name."""
+    return (name not in holder._param_specs and not hasattr(type(holder), name) and name not in holder._children
+            and vars(holder).get(name, target) is target and not any(f._name == name for f in holder._features)
+            and (name not in holder._ports or _exported_by(holder._ports[name], target)))
+
+
+def export_name(holder: "Part", target: object) -> str:
+    """The name `holder` exports `target` under, the one every refusal names (A1): a part's or a pattern's own name;
+    a motion's kind's (`port_name`: a Slide's "travel", as `aicad help addressing` teaches) while `holder` has
+    nothing else by that name (`_free`: a `travel` param), else the attribute holding it (`self.lift`)."""
+    own = _own_name(holder, target)
+    name = None if isinstance(target, (Part, PartPattern)) else getattr(type(target), "port_name", None)
+    return name if name is not None and _free(holder, name, target) else own
+
+
+def _export_steps(top: "Part", target: object) -> list | None:
+    """The levels from the part holding `target` up to `top`'s direct child (A1 spec §2): `[(level, the name it
+    exports target under, the port() call it lacks or None, whole), ...]`, `whole` when that name is a pattern's
+    (an instance is then named `name[i]` a level up); None when `target` is not below `top`."""
+    chain, owner = [], _holder(target)
+    while owner is not None and owner is not top:
+        chain.append(owner)
+        owner = owner._owner
+    if owner is None:
+        return None
+    steps, below, whole = [], _own_name(chain[0], target) if chain else "", False
+    instance = isinstance(target, Part) and target._pattern is not None
+    for k, level in enumerate(chain):  # from the holder up to top's direct child, each forwarding its child's export
+        port = _exporting(level, target)
+        if port is None:
+            name = export_name(level, target) if k == 0 else below.split(".")[-1]
+            whole = instance
+            steps.append((level, name, f'self.port("{name}", self.{below})', whole))
+        else:
+            name, whole = port.name, isinstance(port.ref, PartPattern) and port.ref is not target
+            steps.append((level, name, None, whole))
+        below = f"{level._name}.{name}"
+    return steps
+
+
+def export_gap(top: "Part", target: object) -> list[tuple["Part", str]]:
+    """The exports missing for `top` to name `target`, a part (a part pattern, a pattern's instance) or a motion
+    below one of `top`'s direct children (A1 spec §2): `[(the part that should export it, the port() call to add
+    there), ...]` from the part holding it up to that child, empty when it is exported all the way (or is `top`'s
+    own child). Each level exports one step: the part holding it names it (`self.port("pen", self.pen)`, a Slide
+    `self.port("travel", self.slide)`: `export_name`), each level above forwards its child's export
+    (`self.port("pen", self.head.pen)`); an instance's pattern is exported whole."""
+    return [(level, call) for level, _, call, _ in _export_steps(top, target) or () if call is not None]
+
+
+def build_name(part: "Part") -> str:
+    """`Head.build()`: where `part`'s exports are added, the build() of the first class in its MRO that defines one
+    (A1 final fixes: a subclass that only sets what its base builds, examples/plotter's PenAxis, has none of its own:
+    BeltAxis.build())."""
+    owner = next((c for c in type(part).__mro__ if "build" in vars(c)), type(part))
+    return f"{owner.__name__}.build()"
+
+
+def export_hint(missing: list) -> str:
+    """`export_gap`'s calls in words: `add self.port("pen", self.pen) in Head.build(), and self.port("pen",
+    self.head.pen) in Gantry.build()` (`build_name`); empty when nothing is missing."""
+    if not missing:
+        return ""
+    return "add " + ", and ".join(f"{call} in {build_name(level)}" for level, call in missing)
+
+
+def one_level(top: "Part", target: object) -> str | None:
+    """How `top`'s build() names `target` through its direct child's export, one level at a time, once exported all
+    the way (`self.gantry.pen`, an instance `self.bank.posts[1]`); None when it is not below `top`."""
+    steps = _export_steps(top, target)
+    if not steps:
+        return None
+    level, name, _, whole = steps[-1]
+    index = f"[{target._pattern[1]}]" if whole else ""
+    return f"self.{level._name}.{name}{index}"
 
 # The `bad-joint` message of a pattern joint with an in-plane offset (spec §3.6).
 PATTERN_OFFSET = ("a hole-pattern joint takes only an n offset (a spacer's gap); a u or v offset would pull the "
@@ -1118,7 +1269,9 @@ class Part(Node):
 
     def port(self, name: str, ref: object, *, face: object | None = None, hardware: object | None = None,
              load: object = None) -> Port:
-        """Declare port `name` (spec §3.2): a frame the parent may use. `ref`
+        """Declare port `name` (spec §3.2): a frame the parent may use. A child part or part pattern is a part
+        port, and a `mech` motion of this assembly's own children a motion port (A1: exports for the parent's
+        checks, re-exported a level up as `self.port("pen", self.head.pen)`). `ref`
         is a face ref (a role or a scoped selector: kind `"face"`), a datum,
         a datum pattern's instance or an origin (`"datum"`), a `Datum.frame`
         (`"frame"`), or a direct child's port (forwarded, keeping its kind).
@@ -1146,6 +1299,8 @@ class Part(Node):
         # one thing, so a port cannot share a feature's, child's or param's name.
         clash = (next((f for f in self._features if f._name == name), None) or self._children.get(name)
                  or (self.__dict__.get(name) if isinstance(self.__dict__.get(name), PartPattern) else None))
+        if clash is not None and clash is ref:  # A1: a part exported under its own name names one thing
+            clash = None
         if clash is not None or name in self._param_specs:
             what, kind = (("a feature", "features") if isinstance(clash, Feature) else
                           ("a child part", "parts") if clash is not None else ("a parameter", "parameters"))
@@ -1153,7 +1308,11 @@ class Part(Node):
                 f"'{name}' is already {what}; ports and {kind} share one namespace, pick another port name",
                 path=self.path, source=source,
             )
+        if isinstance(ref, (Part, PartPattern)) or hasattr(type(ref), "motion_kind"):  # A1: an export
+            return self._export(name, ref, face, hardware, load, source)
         if isinstance(ref, Port):
+            if ref.kind in ("part", "motion") and (hardware is not None or load is not None or face is not None):
+                return self._export(name, ref, face, hardware, load, source)  # refused: an export takes none
             if ref.owner._owner is not self:
                 raise EncapsulationError(
                     f"port {self.path}.{name} uses {ref}, which is internal to {ref.owner.path}; "
@@ -1184,6 +1343,56 @@ class Part(Node):
         self._ports[name] = Port(self, name, ref, hardware=hardware, kind=kind, face=face, load=loaded)
         return self._ports[name]
 
+    def _export(self, name: str, ref: object, face, hardware, load, source: str | None) -> Port:
+        """`self.port(name, part)` or `self.port(name, motion)` (A1 spec §2): a part port exports a child part or
+        part pattern (or re-exports a direct child's export: `self.head.pen`) for the parent's checks; a motion
+        port a `mech.Slide`, `Swing`, `Follower` or `Train` whose parts are this assembly's own children (or
+        re-exports a direct child's motion port). Exports are for checks only: no face=, hardware= or load=."""
+        path = f"{self.path}.{name}"
+        for what, given in (("face", face), ("hardware", hardware), ("load", load)):
+            if given is not None:
+                raise ModelError(f"{what}= is for a face, datum, frame or hole-pattern port; a part or motion port "
+                                 f"exports it for the parent's checks only", path=path, code="bad-port", source=source)
+        motion = not isinstance(ref, (Part, PartPattern))
+        kind = "motion" if motion else "part"
+        holder = _holder(ref)
+        if motion:
+            parts = tuple(ref.ported_parts())
+            if all(p._owner is self for p in parts):
+                self._ports[name] = Port(self, name, ref, kind="motion")
+                return self._ports[name]
+            stray = next((p for p in parts if p._owner is not holder), None)
+            if holder is None or stray is not None or not any(v is ref for v in vars(holder).values()):
+                stray = stray or next(p for p in parts if p._owner is not self)
+                raise ModelError(
+                    f"port {path} exports a {type(ref).__name__}, which moves {stray.path}, not a child of {self.path}: a motion "
+                    f"port exports a motion of this assembly's own children (declare it in the build() of the "
+                    f"assembly holding {stray._name}, and export it there), or re-exports a direct child's motion "
+                    f"port (self.port(\"{name}\", self.<child>.<its port>))", path=path, code="bad-port", source=source)
+        elif holder is self:
+            self._ports[name] = Port(self, name, ref, kind="part")
+            return self._ports[name]
+        child = holder
+        while child is not None and child._owner is not self:
+            child = child._owner
+        if child is None:
+            raise ModelError(f"port {path} exports {ref.path}, which is not below {self.path}: export a child part "
+                             f"(self.port(\"{name}\", self.<child>))", path=path, code="bad-port", source=source)
+        via = _exporting(child, ref)
+        shown = ref.path if not motion else f"{holder.path}.{_own_name(holder, ref)}"
+        missing = export_gap(self, ref)
+        if holder is not child:  # named through the child's insides (self.gantry.head.pen): one level at a time
+            line = f'self.port("{name}", {one_level(self, ref)}) in {build_name(self)}'
+            hint = f"{export_hint(missing)}, then {line}" if missing else f"forward its export instead: {line}"
+            raise EncapsulationError(f"port {path} names {shown} through the insides of {child.path}; a port "
+                                     f"forwards a direct child's export, a level at a time: {hint}" + ADDRESSING,
+                                     path=path, source=source)
+        if via is None:
+            raise EncapsulationError(f"port {path} uses {shown}, which {child.path} does not export: "
+                                     f"{export_hint(missing)}" + ADDRESSING, path=path, source=source)
+        self._ports[name] = Port(self, name, ref, via=via, kind=kind)
+        return self._ports[name]
+
     def _port_kind(self, name: str, ref: object, source: str | None) -> tuple[str, object]:
         """The kind of a port on `ref`, and the reference whose owner the
         encapsulation check reads (a datum's `DatumRef`)."""
@@ -1205,8 +1414,8 @@ class Part(Node):
 
         if isinstance(ref, Holes):
             return "pattern", ref.wall  # the encapsulation check reads the feature's owner
-        raise ModelError(f"port() takes a face, a datum, a frame or a Holes feature, got {_what(ref)}", path=path,
-                         code="bad-port", source=source)
+        raise ModelError(f"port() takes a face, a datum, a frame, a Holes feature, a child part or a mech motion, "
+                         f"got {_what(ref)}", path=path, code="bad-port", source=source)
 
     def allow(self, code: str, reason: str | None = None, *, on: object = None) -> None:
         """Inside `build()`: accept diagnostic `code` on this part and its
@@ -1760,6 +1969,10 @@ def _joint_end(part: "Part", value: object, end: str, how: str, source: str | No
     from aicad.core.datums import Datum, DatumPattern, DatumRef, Origin
 
     if isinstance(value, Port):
+        if value.kind in ("part", "motion"):
+            raise ModelError(f"{how} takes a face, datum, frame or hole-pattern port; {value} is "
+                             f"{_KIND_NOUN[value.kind]}, an export for checks with no frame of its own: joint by a "
+                             f"port on the part", path=part.path, code="bad-joint", source=source)
         return value
     if isinstance(value, (Datum, DatumRef)):
         datum = value.datum if isinstance(value, DatumRef) else value

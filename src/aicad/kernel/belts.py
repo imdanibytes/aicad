@@ -17,6 +17,7 @@ from OCP.gp import gp_Dir, gp_Pnt
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import FaceKey, faces_of
 from aicad.kernel.tagged import TaggedShape
+from aicad.kernel.units import frame_of, rel
 from aicad.kits.mech.belt import BeltError
 from aicad.kits.mech.belt_path import Arc2, Circle2, PathError, Point2, solve, teeth_in_mesh
 from aicad.refs.tags import Tag, TagTable
@@ -144,7 +145,7 @@ def wrap_frame(node: Built, wrap, moves: dict | None = None, source: str | None 
     ports = [wrap.part.belt] if wrap.spec.kind != "bearing" else [p.centre for p in wrap.parts]
     for port in ports:
         frame = port_frame(node, port)
-        trsf = None if moves is None else moves.get(port.owner.name)
+        trsf = None if moves is None else moves.get(rel(node, port.owner))
         found.append(_moved(frame.origin, frame.n, trsf))
     (o0, a0), cos_tol = found[0], math.cos(math.radians(AXIS_TOL))
     a0 = _unit(a0)
@@ -172,7 +173,7 @@ def end_exits(node: Built, port, moves: dict | None = None) -> list[tuple[tuple,
     from aicad.hole.make import CLAMP_DEPTH, clamp_axes, clamp_pitch_offset
 
     frame = port_frame(node, port)
-    trsf = None if moves is None else moves.get(port.owner.name)
+    trsf = None if moves is None else moves.get(rel(node, port.owner))
     ref = port.ref
     if isinstance(ref, Holes) and ref.spec is not None and ref.spec.purpose == "belt_clamp":
         spec = ref.spec
@@ -297,9 +298,11 @@ def belt_direction(node: Built, belt, pulley, moving, along) -> tuple[int, str]:
     span = solved.path.spans[0] if first else solved.path.spans[-1]
     d2 = span.direction if span.length > 1e-9 else (end.direction if first else tuple(-c for c in end.direction))
     d = solved.plane.dir3(d2)
-    u = tuple(along)
-    if node.placement is not None:  # the frames are placed: the slide's direction too
-        moved = gp_Dir(*u).Transformed(node.placement)
+    frame = frame_of(node, along)  # A1: a slide's direction is in its own assembly's axes
+    along = tuple(getattr(along, "vector", along))
+    u = along
+    if frame.placement is not None:  # the frames are placed: the slide's direction too
+        moved = gp_Dir(*u).Transformed(frame.placement)
         u = (moved.X(), moved.Y(), moved.Z())
     across = _dot(d, u)
     clamp = f"{end.port.owner.name}.{end.port.name}"

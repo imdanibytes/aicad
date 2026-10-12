@@ -16,7 +16,10 @@ Every reply is a `CallToolResult`:
   with a one-line status (`build FAILED — 1 error, 0 checks passed`) and
   ends with the build's text form, whose own first line is its counts line
   (L1); passing checks are only counted unless `build` or `test` is given
-  `checks="all"`. The `build` tool's text ends with the
+  `checks="all"`. `inspect`, `measure`, `query` and `render` do not run
+  the model's checks unless given `checks=true` (`render` with
+  `highlight=["diagnostics"]` does, unless `checks=false`), as the CLI's
+  `--checks`. The `build` tool's text ends with the
   skills block (`replies.skills_lines`: the skills the build points to and
   their Check items, M2d), then the cards block (`replies.cards_lines`:
   the cards it follows and their conventions as Check items, M2e), as
@@ -25,7 +28,7 @@ Every reply is a `CallToolResult`:
 - **structured content**: the CLI's `--json` payload. For a building tool
   it carries `build: {"ok", "errors", "warnings", "failed_checks"}` next
   to the action's output, so an action that worked on a failed build never
-  reads as success.
+  reads as success; with `"checked": false` when the checks did not run.
 - **images**: `render` and `query` with `render=true` return one PNG
   (`ImageContent`) per view, and also write it to `<root>/out/` (or `out`)
   as the CLI does. `compare` returns the CLI's text (the table, errors,
@@ -67,7 +70,9 @@ help lints` (`aicad.lints`, M2d), `aicad://reference/gears` that of
 (`aicad.kits.fdm.fdm_text`, E1) and `aicad://reference/structure` that of `aicad help structure`
 (`aicad.structure.structure_text`, E1); `aicad://reference/addressing`,
 `/api` and `/materials` are those of `aicad help addressing`, `api` and `materials`
-(`aicad.help_pages`, D1); all are `text/plain`. The skills (M2d,
+(`aicad.help_pages`, D1), `aicad://reference/project` that of `aicad help project` and `aicad://reference` the
+index of `aicad help` alone (`aicad.help_pages.project_text`, `help_index_text`); all are `text/plain`, one per
+`aicad.help_pages.TOPICS` entry (tests/test_help_discovery.py checks it). The skills (M2d,
 `aicad.skills`, pure): `aicad://skills` is the index (`aicad skill`,
 `text/plain`), and the templates `aicad://skills/{name}` a skill's
 `SKILL.md` (`aicad skill NAME`, `text/markdown`),
@@ -123,7 +128,7 @@ from aicad.layout_help import layout_text
 from aicad.lints import lints_text
 from aicad.reference import features_text, frames_text
 from aicad.thread import threads_text
-from aicad.help_pages import addressing_text, api_text, materials_text
+from aicad.help_pages import addressing_text, api_text, help_index_text, materials_text, project_text
 from aicad.kits.fdm import fdm_text
 from aicad.structure import structure_text
 from aicad.compare import sheet_text as compare_sheet_text
@@ -150,9 +155,11 @@ INSTRUCTIONS = """aicad builds parametric CAD parts written in Python (parts/*.p
 Edit the part files with your own file tools, then call `build` to see diagnostics and checks. Use `inspect` for the
 part tree, `measure` and `query` for geometry, `render` to look at it, `export` for STL/3MF/STEP, and `compare` to
 build two or more options side by side (the numbers and differences an options docstring cites). Every building
-tool's structured reply carries `build.ok`: an action can succeed on a failed build, so read it. isError is set only
-for a request that was wrong (a bad param, file, override, expression, selector, path or view) or an aicad-internal
-failure (`worker-error`); a failed build, failed checks or a crashed build is a normal result to read and fix.
+tool's structured reply carries `build.ok`: an action can succeed on a failed build, so read it (`inspect`,
+`measure`, `query` and `render` skip the checks unless checks=true and say `build.checked: false`: `build` is the
+verdict). isError is set only for a request that was wrong (a bad param, file, override, expression, selector, path
+or view) or an aicad-internal failure (`worker-error`); a failed build, failed checks or a crashed build is a normal
+result to read and fix.
 For a part made to a standard (VESA, NEMA, ...), aicad://cards lists the spec cards and aicad://cards/NAME shows one:
 its sourced values, roles, rules and conventions; follow it with self.follows(spec, ...) so the build checks it.
 For gears (a gearbox, spur, helical or ring gears, a worm or a rack), aicad://reference/gears is the kit: start at
@@ -170,6 +177,8 @@ For a frame that must hold its loads (a belt loop's towers and base, a bracket, 
 holds(), Load, Support, the bounds, allowables and joints; type no force the model already has.
 Bought-in parts (motors, couplers, lead screws, rods, linear and ball bearings, rails) are modelled in aicad.parts with
 sourced sizes: aicad catalog lm8uu. How faces, patterns and points are named: aicad://reference/addressing.
+project.toml's keys (the printer, fits, materials), each with its default: aicad://reference/project; every
+reference page, a line each: aicad://reference.
 Start with the designing-an-object skill (aicad://skills/designing-an-object); a build's reply lists the skills that
 apply and their Check items: answer each. aicad://reference/frames explains u, v and n; aicad://reference/lints the
 lints."""
@@ -186,6 +195,10 @@ Root = Annotated[str | None, Field(description="the project root (default: the n
 Debug = Annotated[bool, Field(description="attach the exception chain to each error diagnostic")]
 Checks = Annotated[Literal["failed", "all"], Field(
     description="'all' also lists the passing checks (by default they are only counted)")]
+RunChecks = Annotated[bool | None, Field(
+    description="true runs the model's checks too, as build does, and adds the failures after the output; by default "
+                "they do not run (only the geometry and the lints: a cold build is mostly checks), and the structured "
+                "build block says \"checked\": false")]
 Skills = Annotated[bool, Field(
     description="false leaves the skills block (each skill's Check items) and the cards block out of the text; the "
                 "structured reply keeps \"skills\" and \"cards\" (test's text never has the blocks)")]
@@ -458,9 +471,11 @@ class AicadTools:
 
     async def inspect(self, file: File, path: Annotated[str | None, Field(
             description="a dotted path, full or relative to the root part: lid, floor.top, enclosure.top")] = None,
-            overrides: Overrides = None, root: Root = None, debug: Debug = False) -> CallToolResult:
+            overrides: Overrides = None, root: Root = None, debug: Debug = False,
+            checks: RunChecks = None) -> CallToolResult:
         """The part tree, or the part, feature, port or face at `path`. Use it to learn the names to measure,
-        query, highlight or override. Works on a failed build (the tree as far as it was recorded).
+        query, highlight or override. Works on a failed build (the tree as far as it was recorded). The model's
+        checks do not run unless `checks`.
 
         Returns a part's class, source line, its process and material with where each comes from
         (`process fdm (own)  material petg 1.27g/cm³ (inherited from enclosure)`; each part is linted for its
@@ -472,25 +487,27 @@ class AicadTools:
         placed orientation, not the world: a Box placed `.on(x.bottom)` has its `top` pointing down (-z).
         Structured: `{"path", "kind", "node"}`; a face's node has `"frame": {"origin": [quantities], "n", "u",
         "v"}`, a feature's `"faces": [{"role", "path", "faces", "n"?, "curved"?, "note"?}]`."""
-        params = self._params(file, overrides, root, debug, path=path)
+        params = self._params(file, overrides, root, debug, path=path, checks=checks)
         return await self._building("inspect", file, root, params, inspect_text)
 
     async def measure(self, file: File, expr: Annotated[str | list[str], Field(
             description="one expression or a list (measured from one build, a line each), e.g. "
                         "enclosure.lid.volume, distance(enclosure.lid.plate.bottom, enclosure.floor.top), "
                         "angle(a.top, b.side), bbox(enclosure), mass(enclosure), area(enclosure.floor.top)")],
-            overrides: Overrides = None, root: Root = None, debug: Debug = False) -> CallToolResult:
+            overrides: Overrides = None, root: Root = None, debug: Debug = False,
+            checks: RunChecks = None) -> CallToolResult:
         """Measure one or more expressions on a fresh build: a value with units, and where it was measured.
         Functions: distance(a, b) (the nearest distance between two parts or faces: what a gap() check reads),
         angle(a, b), bbox(x), volume(x), area(x), mass(x); a path's property (.volume, .area, .center (the
-        centroid of the faces as cut), .bbox_center, .normal, .diameter, .axis, .count). A feature or pattern
-        instance measures as its faces, a face split by later cuts as its pieces; the reply's note says so.
+        centroid of the faces as cut), .bbox_center (of faces or a part: the middle of its box), .normal,
+        .diameter, .axis, .count). A feature or pattern instance measures as its faces, a face split by later
+        cuts as its pieces; the reply's note says so. The model's checks do not run unless `checks`.
 
         Returns `EXPR = 4800mm³  at (0, 0, 1)`, a line per expression. Structured: `{"expr", "value": {"value",
         "unit"}, "location", "note"?}` (mm, mm2, mm3, deg, g); for a list, `{"results": [...]}`, one such reply
         each. A bad expression is an error pointing at its column (in a list, that expression's reply, and the
         whole reply is an error, as the CLI exits 1)."""
-        params = self._params(file, overrides, root, debug, expr=expr)
+        params = self._params(file, overrides, root, debug, expr=expr, checks=checks)
         return await self._building("measure", file, root, params, lambda out, _: measure_text(out))
 
     async def query(self, file: File, selector: Annotated[str, Field(
@@ -498,7 +515,7 @@ class AicadTools:
             render: Annotated[bool, Field(description="also return a PNG with the faces highlighted")] = False,
             view: Annotated[View, Field(description="the view of the PNG")] = "iso",
             size: Size = None, out: Out = None, overrides: Overrides = None, root: Root = None,
-            debug: Debug = False) -> CallToolResult:
+            debug: Debug = False, checks: RunChecks = None) -> CallToolResult:
         """The faces a selector matches, with their type, area, center, normal and tags (the names to use in
         joints, checks and highlights). `tag=<glob>` matches tag paths, i.e. feature names, not op names:
         `faces(bracket, tag=*sink*)` finds the Chamfer named `sink`. A face ref with no face adds a `note` saying
@@ -506,8 +523,10 @@ class AicadTools:
 
         With `render`, also a preview PNG with them highlighted, returned as an image. It is the one file
         `query` writes: an idempotent preview at <root>/out/<part>-query-<view>.png (or under `out`), which is why
-        the tool still counts as read-only. Structured: `{"selector", "faces", "note"?, "path"?}`."""
-        params = self._params(file, overrides, root, debug, selector=selector, render=render, view=view, size=size)
+        the tool still counts as read-only. The model's checks do not run unless `checks`. Structured:
+        `{"selector", "faces", "note"?, "path"?}`."""
+        params = self._params(file, overrides, root, debug, selector=selector, render=render, view=view, size=size,
+                              checks=checks)
 
         def images(output, tree, project):
             if "png" not in output:
@@ -541,10 +560,13 @@ class AicadTools:
             print_pose: Annotated[bool, Field(description="render part's own body in its print pose, as export "
                                                           "each= writes it (its print_direction up, on z = 0), "
                                                           "written as <part>-print-<view>.png; needs part")] = False,
-            out: Out = None, overrides: Overrides = None, root: Root = None, debug: Debug = False) -> CallToolResult:
+            out: Out = None, overrides: Overrides = None, root: Root = None, debug: Debug = False,
+            checks: RunChecks = None) -> CallToolResult:
         """Render the part: one PNG per view, returned as images and written to <root>/out/<part>-<view>.png.
         Use it to check what you built looks right; `highlight` and `labels` show where faces are. With `part`,
         `print_pose` draws that part alone in its print pose, written to <root>/out/<part>-print-<view>.png.
+        The model's checks do not run unless `checks`, or `highlight=['diagnostics']` (it marks the failed
+        checks) without `checks=false`.
 
         Returns a line per view (`iso  800x600  /abs/out/enclosure-iso.png`) with the numbered legend under it
         when labelled. Structured: `{"views": [{"view", "width", "height", "path", "markers", "legend"}]}`."""
@@ -555,7 +577,7 @@ class AicadTools:
                 return self._refused(f"section {section_error(section)}")
             cut.update({"flip": True} if flip else {})
         params = self._params(file, overrides, root, debug, views=views, part=part, size=size, highlight=highlight,
-                              labels=labels, section=cut, print_pose=print_pose)
+                              labels=labels, section=cut, print_pose=print_pose, checks=checks)
 
         def images(output, tree, project):
             directory, name, pngs = self._out_dir(out, root, project), part_path(tree, part), []
@@ -741,6 +763,8 @@ MATERIALS_URI = "aicad://reference/materials"  # aicad help materials (D1)
 BELTS_URI = "aicad://reference/belts"  # aicad help belts (G2b)
 FDM_URI = "aicad://reference/fdm"  # aicad help fdm (E1)
 STRUCTURE_URI = "aicad://reference/structure"  # aicad help structure (E1)
+PROJECT_URI = "aicad://reference/project"  # aicad help project
+REFERENCE_URI = "aicad://reference"  # aicad help alone: the topics' index
 GUIDES_URI = "aicad://guides"  # `aicad guide`: the index (deprecated)
 GUIDE_TEMPLATE = "aicad://guides/{name}"  # `aicad guide NAME` (deprecated)
 SKILLS_URI = "aicad://skills"  # `aicad skill`: the index
@@ -891,6 +915,11 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
                     description="frame strength: holds(), loads and supports, the frame model's bounds and validity, "
                                 "printed allowables, joints and seams (the text of aicad help structure)"
                     )(structure_text)
+    server.resource(PROJECT_URI, name="project", mime_type="text/plain",
+                    description="every key project.toml takes: its default and the lint or check that reads it (the "
+                                "text of aicad help project)")(project_text)
+    server.resource(REFERENCE_URI, name="reference", mime_type="text/plain",
+                    description="the reference pages, a line each (the text of aicad help)")(help_index_text)
     server.resource(SKILLS_URI, name="skills", mime_type="text/plain",
                     description="the skills: each one's name, what it matches and when to use it (the text of "
                                 "aicad skill)")(_skills_index)

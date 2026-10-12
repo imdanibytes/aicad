@@ -1,0 +1,13 @@
+[project]
+process = "fdm"
+material = "petg"
+
+# The printer (the brief): 0.4mm nozzle, 220 x 220 x 250mm bed.
+[fdm]
+nozzle = "0.4mm"
+min_wall = "1.2mm"          # three perimeters at 0.4mm
+max_overhang = "45deg"
+build_volume = ["220mm", "220mm", "250mm"]
+
+[fits]
+hole = "0.2mm"              # added to every printed hole spec (a bore takes its fit's own allowance)

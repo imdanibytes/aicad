@@ -534,8 +534,8 @@ class Nosy(Part):
 
 def test_non_child_part_is_a_failed_check_naming_it():
     (r,) = [r for r in run(Nosy()) if r.path == "nosy"]
-    assert r.status == "fail" and r.name == "no_interference(a, b)"
-    assert "nosy.inner.b" in r.message and "not a direct child" in r.message
+    assert r.status == "fail" and r.name == "no_interference(a, inner.b)"  # A1: a grandchild named by its path
+    assert "nosy.inner.b" in r.message and "inner, which does not export it" in r.message  # A1: names the export
     assert r.source == Nosy.checks_source
 
 
@@ -809,7 +809,8 @@ def test_an_error_on_the_checking_part_itself_is_not_prefixed_with_its_path():
 
     assert only(run(Own()), "checks").message == "the lid is off"
     (r,) = [r for r in run(Nosy()) if r.path == "nosy"]
-    assert r.message.startswith("no_interference(a, b) uses nosy.inner.b, which is not a direct child of nosy")
+    assert r.message.startswith('nosy.inner.b is inside inner, which does not export it: add self.port("b", '
+                                'self.b) in Stack.build()')  # A1: names the export
 
 
 @pytest.mark.parametrize(

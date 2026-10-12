@@ -7,7 +7,7 @@ life and quiet running (teeth 3 to 5, a small idler, a narrow face, a tensioner)
     yield from mech.belt_ok(self.y_belt, slide=y_slide)
 
 Pure Python: never imports OCP or `aicad.kernel`."""
-from aicad.checks import BeltRule, check_part
+from aicad.checks import BeltRule, check_part, short_name
 from aicad.core.graph import ModelError
 from aicad.core.units import require, value_text
 from aicad.errors import caller_source
@@ -23,6 +23,9 @@ def belt_ok(belt, slide=None, *, slack=None):
     from aicad.kits.mech.slide import Slide
 
     source = caller_source()
+    from aicad.core.part import export_target
+
+    belt, slide = export_target(belt), export_target(slide)  # A1: a sub-assembly's belt and travel, exported
     if not isinstance(belt, Belt):
         raise ModelError(f"belt_ok takes a child mech.Belt (self.y_belt), got {value_text(belt)}",
                          code="bad-check-args", source=source)
@@ -37,4 +40,4 @@ def belt_ok(belt, slide=None, *, slack=None):
     if slack is not None:
         require(slack, "length", "belt_ok slack", source)
     for rule in RULES:
-        yield BeltRule(belt, rule, slide, slack, name=f"belt_ok({belt.name}): {rule}", source=source)
+        yield BeltRule(belt, rule, slide, slack, name=f"belt_ok({short_name(belt)}): {rule}", source=source)

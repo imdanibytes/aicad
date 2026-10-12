@@ -1,0 +1,829 @@
+part plotter (Plotter)  parts/plotter.py:139
+  kind assembly
+  process fdm (project default)  material petg 1.27g/cm³ (project default)
+  params  x_travel=0mm y_travel=0mm lift=0deg rim=24mm
+  base  fdm.split(?, ?, seam=lap, pitch=30.0)  parts/plotter.py:149
+    self.base_0_0 = BasePiece0_0(rim=24*mm)
+    self.base_0_1 = BasePiece0_1(rim=24*mm)
+    self.base_0_2 = BasePiece0_2(rim=24*mm)
+    self.base_1_0 = BasePiece1_0(rim=24*mm)
+    self.base_1_1 = BasePiece1_1(rim=24*mm)
+    self.base_1_2 = BasePiece1_2(rim=24*mm)
+    self.base_2_0 = BasePiece2_0(rim=24*mm)
+    self.base_2_1 = BasePiece2_1(rim=24*mm)
+    self.base_2_2 = BasePiece2_2(rim=24*mm)
+  part plotter.base_0_0 (BasePiece0_0)  -
+    kind part  unplaced (on the owner's origin)
+    process fdm (own)  material petg 1.27g/cm³ (project default)
+    params  rim=24mm
+    feature plotter.base_0_0.plate (Box)  parts/plotter.py:108
+    feature plotter.base_0_0.top (Datum)  parts/plotter.py:109
+    feature plotter.base_0_0.window_0_0 (Extrude)  parts/plotter.py:124
+    feature plotter.base_0_0.seam_edge_0 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_0_0.seam_cut_0 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_0_0.seam_lap_frame_0 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_0_0.seam_lap_0 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_0_0.seam_under_0 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_0_0.seam_nuts_0 (Holes)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_0_0.seam_edge_2 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_0_0.seam_cut_2 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_0_0.seam_lap_frame_2 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_0_0.seam_lap_2 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_0_0.seam_under_2 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_0_0.seam_nuts_2 (Holes)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+  part plotter.base_0_1 (BasePiece0_1)  -
+    kind part  unplaced (on the owner's origin)
+    process fdm (own)  material petg 1.27g/cm³ (project default)
+    params  rim=24mm
+    feature plotter.base_0_1.plate (Box)  parts/plotter.py:108
+    feature plotter.base_0_1.top (Datum)  parts/plotter.py:109
+    feature plotter.base_0_1.x_left_end (Holes)  parts/plotter.py:118
+    feature plotter.base_0_1.x_post_a (Holes)  parts/plotter.py:118
+    feature plotter.base_0_1.x_post_b (Holes)  parts/plotter.py:118
+    feature plotter.base_0_1.seam_edge_0 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_0_1.seam_cut_0 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_0_1.seam_lap_frame_0 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_0_1.seam_lap_0 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_0_1.seam_over_0 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_0_1.seam_screws_0 (Holes)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_0_1.seam_edge_2 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_0_1.seam_cut_2 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_0_1.seam_lap_frame_2 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_0_1.seam_lap_2 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_0_1.seam_over_2 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_0_1.seam_screws_2 (Holes)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_0_1.seam_edge_3 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_0_1.seam_cut_3 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_0_1.seam_lap_frame_3 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_0_1.seam_lap_3 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_0_1.seam_over_3 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_0_1.seam_screws_3 (Holes)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_0_1.seam_crossing_frame_0 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_0_1.seam_crossing_0 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+  part plotter.base_0_2 (BasePiece0_2)  -
+    kind part  unplaced (on the owner's origin)
+    process fdm (own)  material petg 1.27g/cm³ (project default)
+    params  rim=24mm
+    port plotter.base_0_2.board -> plotter.base_0_2.board_inserts hardware M3_HEATSET  pattern, 4 holes  parts/plotter.py:136
+    feature plotter.base_0_2.plate (Box)  parts/plotter.py:108
+    feature plotter.base_0_2.top (Datum)  parts/plotter.py:109
+    feature plotter.base_0_2.standoffs (Cylinder x4)  parts/plotter.py:128
+    feature plotter.base_0_2.standoff_top (Datum)  parts/plotter.py:130
+    feature plotter.base_0_2.board_inserts (Holes)  parts/plotter.py:131
+    feature plotter.base_0_2.cover_inserts (Holes)  parts/plotter.py:134
+    feature plotter.base_0_2.seam_edge_0 (Datum)  parts/plotter.py:157
+    feature plotter.base_0_2.seam_cut_0 (Extrude)  parts/plotter.py:157
+    feature plotter.base_0_2.seam_lap_frame_0 (Datum)  parts/plotter.py:157
+    feature plotter.base_0_2.seam_lap_0 (Extrude)  parts/plotter.py:157
+    feature plotter.base_0_2.seam_under_0 (Datum)  parts/plotter.py:157
+    feature plotter.base_0_2.seam_nuts_0 (Holes)  parts/plotter.py:157
+    feature plotter.base_0_2.seam_edge_3 (Datum)  parts/plotter.py:157
+    feature plotter.base_0_2.seam_cut_3 (Extrude)  parts/plotter.py:157
+    feature plotter.base_0_2.seam_lap_frame_3 (Datum)  parts/plotter.py:157
+    feature plotter.base_0_2.seam_lap_3 (Extrude)  parts/plotter.py:157
+    feature plotter.base_0_2.seam_under_3 (Datum)  parts/plotter.py:157
+    feature plotter.base_0_2.seam_nuts_3 (Holes)  parts/plotter.py:157
+    feature plotter.base_0_2.seam_crossing_frame_0 (Datum)  parts/plotter.py:157
+    feature plotter.base_0_2.seam_crossing_0 (Extrude)  parts/plotter.py:157
+  part plotter.base_1_0 (BasePiece1_0)  -
+    kind part  unplaced (on the owner's origin)
+    process fdm (own)  material petg 1.27g/cm³ (project default)
+    params  rim=24mm
+    feature plotter.base_1_0.plate (Box)  parts/plotter.py:108
+    feature plotter.base_1_0.top (Datum)  parts/plotter.py:109
+    feature plotter.base_1_0.y_left_end (Holes)  parts/plotter.py:118
+    feature plotter.base_1_0.y_bridge (Holes)  parts/plotter.py:118
+    feature plotter.base_1_0.seam_edge_0 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_0.seam_cut_0 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_0.seam_lap_frame_0 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_0.seam_lap_0 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_0.seam_over_0 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_0.seam_screws_0 (Holes)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_0.seam_edge_1 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_0.seam_cut_1 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_0.seam_lap_frame_1 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_0.seam_lap_1 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_0.seam_over_1 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_0.seam_screws_1 (Holes)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_0.seam_edge_2 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_0.seam_cut_2 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_0.seam_lap_frame_2 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_0.seam_lap_2 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_0.seam_over_2 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_0.seam_screws_2 (Holes)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+  part plotter.base_1_1 (BasePiece1_1)  -
+    kind part  unplaced (on the owner's origin)
+    process fdm (own)  material petg 1.27g/cm³ (project default)
+    params  rim=24mm
+    feature plotter.base_1_1.plate (Box)  parts/plotter.py:108
+    feature plotter.base_1_1.top (Datum)  parts/plotter.py:109
+    feature plotter.base_1_1.window_1_1 (Extrude)  parts/plotter.py:124
+    feature plotter.base_1_1.seam_edge_0 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_1.seam_cut_0 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_1.seam_lap_frame_0 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_1.seam_lap_0 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_1.seam_under_0 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_1.seam_nuts_0 (Holes)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_1.seam_edge_1 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_1.seam_cut_1 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_1.seam_lap_frame_1 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_1.seam_lap_1 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_1.seam_under_1 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_1.seam_nuts_1 (Holes)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_1.seam_edge_2 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_1.seam_cut_2 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_1.seam_lap_frame_2 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_1.seam_lap_2 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_1.seam_under_2 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_1.seam_nuts_2 (Holes)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_1.seam_edge_3 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_1.seam_cut_3 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_1.seam_lap_frame_3 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_1.seam_lap_3 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_1.seam_under_3 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_1.seam_nuts_3 (Holes)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_1.seam_crossing_frame_0 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_1.seam_crossing_0 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_1.seam_crossing_frame_1 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_1.seam_crossing_1 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+  part plotter.base_1_2 (BasePiece1_2)  -
+    kind part  unplaced (on the owner's origin)
+    process fdm (own)  material petg 1.27g/cm³ (project default)
+    params  rim=24mm
+    feature plotter.base_1_2.plate (Box)  parts/plotter.py:108
+    feature plotter.base_1_2.top (Datum)  parts/plotter.py:109
+    feature plotter.base_1_2.y_right_end (Holes)  parts/plotter.py:118
+    feature plotter.base_1_2.y_mount (Holes)  parts/plotter.py:118
+    feature plotter.base_1_2.seam_edge_0 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_2.seam_cut_0 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_2.seam_lap_frame_0 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_2.seam_lap_0 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_2.seam_over_0 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_2.seam_screws_0 (Holes)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_2.seam_edge_1 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_2.seam_cut_1 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_2.seam_lap_frame_1 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_2.seam_lap_1 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_2.seam_over_1 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_2.seam_screws_1 (Holes)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_2.seam_edge_3 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_2.seam_cut_3 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_2.seam_lap_frame_3 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_2.seam_lap_3 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_2.seam_over_3 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_2.seam_screws_3 (Holes)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_2.seam_crossing_frame_0 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_2.seam_crossing_0 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_2.seam_crossing_frame_1 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_1_2.seam_crossing_1 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+  part plotter.base_2_0 (BasePiece2_0)  -
+    kind part  unplaced (on the owner's origin)
+    process fdm (own)  material petg 1.27g/cm³ (project default)
+    params  rim=24mm
+    feature plotter.base_2_0.plate (Box)  parts/plotter.py:108
+    feature plotter.base_2_0.top (Datum)  parts/plotter.py:109
+    feature plotter.base_2_0.window_2_0 (Extrude)  parts/plotter.py:124
+    feature plotter.base_2_0.seam_edge_1 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_0.seam_cut_1 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_0.seam_lap_frame_1 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_0.seam_lap_1 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_0.seam_under_1 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_0.seam_nuts_1 (Holes)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_0.seam_edge_2 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_0.seam_cut_2 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_0.seam_lap_frame_2 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_0.seam_lap_2 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_0.seam_under_2 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_0.seam_nuts_2 (Holes)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+  part plotter.base_2_1 (BasePiece2_1)  -
+    kind part  unplaced (on the owner's origin)
+    process fdm (own)  material petg 1.27g/cm³ (project default)
+    params  rim=24mm
+    feature plotter.base_2_1.plate (Box)  parts/plotter.py:108
+    feature plotter.base_2_1.top (Datum)  parts/plotter.py:109
+    feature plotter.base_2_1.x_right_end (Holes)  parts/plotter.py:118
+    feature plotter.base_2_1.x_mount (Holes)  parts/plotter.py:118
+    feature plotter.base_2_1.seam_edge_1 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_1.seam_cut_1 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_1.seam_lap_frame_1 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_1.seam_lap_1 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_1.seam_over_1 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_1.seam_screws_1 (Holes)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_1.seam_edge_2 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_1.seam_cut_2 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_1.seam_lap_frame_2 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_1.seam_lap_2 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_1.seam_over_2 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_1.seam_screws_2 (Holes)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_1.seam_edge_3 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_1.seam_cut_3 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_1.seam_lap_frame_3 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_1.seam_lap_3 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_1.seam_over_3 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_1.seam_screws_3 (Holes)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_1.seam_crossing_frame_0 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_1.seam_crossing_0 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+  part plotter.base_2_2 (BasePiece2_2)  -
+    kind part  unplaced (on the owner's origin)
+    process fdm (own)  material petg 1.27g/cm³ (project default)
+    params  rim=24mm
+    feature plotter.base_2_2.plate (Box)  parts/plotter.py:108
+    feature plotter.base_2_2.top (Datum)  parts/plotter.py:109
+    feature plotter.base_2_2.window_2_2 (Extrude)  parts/plotter.py:124
+    feature plotter.base_2_2.seam_edge_1 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_2.seam_cut_1 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_2.seam_lap_frame_1 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_2.seam_lap_1 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_2.seam_under_1 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_2.seam_nuts_1 (Holes)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_2.seam_edge_3 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_2.seam_cut_3 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_2.seam_lap_frame_3 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_2.seam_lap_3 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_2.seam_under_3 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_2.seam_nuts_3 (Holes)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_2.seam_crossing_frame_0 (Datum)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+    feature plotter.base_2_2.seam_crossing_0 (Extrude)  /Users/danibytes/workspace/aicad/.venv/bin/aicad:10
+  part plotter.feet[0] (Foot)  parts/plotter.py:152
+    kind part  instance 0 of plotter.feet  placed at (-282, -251.5, -10)mm turn 0deg
+    process none (own)  material rubber 1.1g/cm³ (own)
+    params  spec=SJ5003
+    port plotter.feet[0].base -> plotter.feet[0].base_frame hardware SJ5003  frame  parts/plotter.py:152
+    feature plotter.feet[0].body (Cylinder)  parts/plotter.py:152
+    feature plotter.feet[0].base_frame (Datum)  parts/plotter.py:152
+  part plotter.feet[1] (Foot)  parts/plotter.py:152
+    kind part  instance 1 of plotter.feet  placed at (-282, -114, -10)mm turn 0deg
+    process none (own)  material rubber 1.1g/cm³ (own)
+    params  spec=SJ5003
+    port plotter.feet[1].base -> plotter.feet[1].base_frame hardware SJ5003  frame  parts/plotter.py:152
+    feature plotter.feet[1].body (Cylinder)  parts/plotter.py:152
+    feature plotter.feet[1].base_frame (Datum)  parts/plotter.py:152
+  part plotter.feet[2] (Foot)  parts/plotter.py:152
+    kind part  instance 2 of plotter.feet  placed at (-282, 46, -10)mm turn 0deg
+    process none (own)  material rubber 1.1g/cm³ (own)
+    params  spec=SJ5003
+    port plotter.feet[2].base -> plotter.feet[2].base_frame hardware SJ5003  frame  parts/plotter.py:152
+    feature plotter.feet[2].body (Cylinder)  parts/plotter.py:152
+    feature plotter.feet[2].base_frame (Datum)  parts/plotter.py:152
+  part plotter.feet[3] (Foot)  parts/plotter.py:152
+    kind part  instance 3 of plotter.feet  placed at (-282, 187.5, -10)mm turn 0deg
+    process none (own)  material rubber 1.1g/cm³ (own)
+    params  spec=SJ5003
+    port plotter.feet[3].base -> plotter.feet[3].base_frame hardware SJ5003  frame  parts/plotter.py:152
+    feature plotter.feet[3].body (Cylinder)  parts/plotter.py:152
+    feature plotter.feet[3].base_frame (Datum)  parts/plotter.py:152
+  part plotter.feet[4] (Foot)  parts/plotter.py:152
+    kind part  instance 4 of plotter.feet  placed at (-100, -251.5, -10)mm turn 0deg
+    process none (own)  material rubber 1.1g/cm³ (own)
+    params  spec=SJ5003
+    port plotter.feet[4].base -> plotter.feet[4].base_frame hardware SJ5003  frame  parts/plotter.py:152
+    feature plotter.feet[4].body (Cylinder)  parts/plotter.py:152
+    feature plotter.feet[4].base_frame (Datum)  parts/plotter.py:152
+  part plotter.feet[5] (Foot)  parts/plotter.py:152
+    kind part  instance 5 of plotter.feet  placed at (-100, -114, -10)mm turn 0deg
+    process none (own)  material rubber 1.1g/cm³ (own)
+    params  spec=SJ5003
+    port plotter.feet[5].base -> plotter.feet[5].base_frame hardware SJ5003  frame  parts/plotter.py:152
+    feature plotter.feet[5].body (Cylinder)  parts/plotter.py:152
+    feature plotter.feet[5].base_frame (Datum)  parts/plotter.py:152
+  part plotter.feet[6] (Foot)  parts/plotter.py:152
+    kind part  instance 6 of plotter.feet  placed at (-100, 46, -10)mm turn 0deg
+    process none (own)  material rubber 1.1g/cm³ (own)
+    params  spec=SJ5003
+    port plotter.feet[6].base -> plotter.feet[6].base_frame hardware SJ5003  frame  parts/plotter.py:152
+    feature plotter.feet[6].body (Cylinder)  parts/plotter.py:152
+    feature plotter.feet[6].base_frame (Datum)  parts/plotter.py:152
+  part plotter.feet[7] (Foot)  parts/plotter.py:152
+    kind part  instance 7 of plotter.feet  placed at (-100, 187.5, -10)mm turn 0deg
+    process none (own)  material rubber 1.1g/cm³ (own)
+    params  spec=SJ5003
+    port plotter.feet[7].base -> plotter.feet[7].base_frame hardware SJ5003  frame  parts/plotter.py:152
+    feature plotter.feet[7].body (Cylinder)  parts/plotter.py:152
+    feature plotter.feet[7].base_frame (Datum)  parts/plotter.py:152
+  part plotter.feet[8] (Foot)  parts/plotter.py:152
+    kind part  instance 8 of plotter.feet  placed at (70, -251.5, -10)mm turn 0deg
+    process none (own)  material rubber 1.1g/cm³ (own)
+    params  spec=SJ5003
+    port plotter.feet[8].base -> plotter.feet[8].base_frame hardware SJ5003  frame  parts/plotter.py:152
+    feature plotter.feet[8].body (Cylinder)  parts/plotter.py:152
+    feature plotter.feet[8].base_frame (Datum)  parts/plotter.py:152
+  part plotter.feet[9] (Foot)  parts/plotter.py:152
+    kind part  instance 9 of plotter.feet  placed at (70, -114, -10)mm turn 0deg
+    process none (own)  material rubber 1.1g/cm³ (own)
+    params  spec=SJ5003
+    port plotter.feet[9].base -> plotter.feet[9].base_frame hardware SJ5003  frame  parts/plotter.py:152
+    feature plotter.feet[9].body (Cylinder)  parts/plotter.py:152
+    feature plotter.feet[9].base_frame (Datum)  parts/plotter.py:152
+  part plotter.feet[10] (Foot)  parts/plotter.py:152
+    kind part  instance 10 of plotter.feet  placed at (70, 46, -10)mm turn 0deg
+    process none (own)  material rubber 1.1g/cm³ (own)
+    params  spec=SJ5003
+    port plotter.feet[10].base -> plotter.feet[10].base_frame hardware SJ5003  frame  parts/plotter.py:152
+    feature plotter.feet[10].body (Cylinder)  parts/plotter.py:152
+    feature plotter.feet[10].base_frame (Datum)  parts/plotter.py:152
+  part plotter.feet[11] (Foot)  parts/plotter.py:152
+    kind part  instance 11 of plotter.feet  placed at (70, 187.5, -10)mm turn 0deg
+    process none (own)  material rubber 1.1g/cm³ (own)
+    params  spec=SJ5003
+    port plotter.feet[11].base -> plotter.feet[11].base_frame hardware SJ5003  frame  parts/plotter.py:152
+    feature plotter.feet[11].body (Cylinder)  parts/plotter.py:152
+    feature plotter.feet[11].base_frame (Datum)  parts/plotter.py:152
+  part plotter.feet[12] (Foot)  parts/plotter.py:152
+    kind part  instance 12 of plotter.feet  placed at (242, -251.5, -10)mm turn 0deg
+    process none (own)  material rubber 1.1g/cm³ (own)
+    params  spec=SJ5003
+    port plotter.feet[12].base -> plotter.feet[12].base_frame hardware SJ5003  frame  parts/plotter.py:152
+    feature plotter.feet[12].body (Cylinder)  parts/plotter.py:152
+    feature plotter.feet[12].base_frame (Datum)  parts/plotter.py:152
+  part plotter.feet[13] (Foot)  parts/plotter.py:152
+    kind part  instance 13 of plotter.feet  placed at (242, -114, -10)mm turn 0deg
+    process none (own)  material rubber 1.1g/cm³ (own)
+    params  spec=SJ5003
+    port plotter.feet[13].base -> plotter.feet[13].base_frame hardware SJ5003  frame  parts/plotter.py:152
+    feature plotter.feet[13].body (Cylinder)  parts/plotter.py:152
+    feature plotter.feet[13].base_frame (Datum)  parts/plotter.py:152
+  part plotter.feet[14] (Foot)  parts/plotter.py:152
+    kind part  instance 14 of plotter.feet  placed at (242, 46, -10)mm turn 0deg
+    process none (own)  material rubber 1.1g/cm³ (own)
+    params  spec=SJ5003
+    port plotter.feet[14].base -> plotter.feet[14].base_frame hardware SJ5003  frame  parts/plotter.py:152
+    feature plotter.feet[14].body (Cylinder)  parts/plotter.py:152
+    feature plotter.feet[14].base_frame (Datum)  parts/plotter.py:152
+  part plotter.feet[15] (Foot)  parts/plotter.py:152
+    kind part  instance 15 of plotter.feet  placed at (242, 187.5, -10)mm turn 0deg
+    process none (own)  material rubber 1.1g/cm³ (own)
+    params  spec=SJ5003
+    port plotter.feet[15].base -> plotter.feet[15].base_frame hardware SJ5003  frame  parts/plotter.py:152
+    feature plotter.feet[15].body (Cylinder)  parts/plotter.py:152
+    feature plotter.feet[15].base_frame (Datum)  parts/plotter.py:152
+  part plotter.x (PenAxis)  lib/axis.py:537
+    kind assembly  placed at (-16, -40, 72.5)mm turn 0deg
+    process fdm (project default)  material petg 1.27g/cm³ (project default)
+    params  pos=0mm up=0deg
+    port plotter.x.lift -> Swing(horn, 0 to 30deg)  motion  lib/axis.py:558
+    port plotter.x.pen -> Follower(sleeve on horn)  motion  lib/axis.py:559
+    port plotter.x.travel -> Slide(carriage, -145 to 145mm)  motion  lib/axis.py:342
+    port plotter.x.belt -> plotter.x.belt  part  lib/axis.py:343
+    port plotter.x.carriage -> plotter.x.carriage  part  lib/axis.py:347
+    port plotter.x.left_end -> plotter.x.left_end  part  lib/axis.py:347
+    port plotter.x.right_end -> plotter.x.right_end  part  lib/axis.py:347
+    port plotter.x.rods -> plotter.x.rods  part  lib/axis.py:347
+    port plotter.x.bearings -> plotter.x.bearings  part  lib/axis.py:347
+    port plotter.x.bridge -> plotter.x.bridge  part  lib/axis.py:347
+    port plotter.x.post_a -> plotter.x.post_a  part  lib/axis.py:347
+    port plotter.x.post_b -> plotter.x.post_b  part  lib/axis.py:347
+    port plotter.x.mount -> plotter.x.mount  part  lib/axis.py:347
+    port plotter.x.motor -> plotter.x.motor  part  lib/axis.py:347
+    port plotter.x.pulley -> plotter.x.pulley  part  lib/axis.py:347
+    port plotter.x.slider -> plotter.x.slider  part  lib/axis.py:347
+    port plotter.x.servo -> plotter.x.servo  part  lib/axis.py:347
+    port plotter.x.sleeve -> plotter.x.sleeve  part  lib/axis.py:347
+    part plotter.x.left_end (XFixedEnd)  lib/axis.py:505
+      kind part  placed at (-195, 0, 0)mm turn 0deg
+      process fdm (own)  material petg 1.27g/cm³ (project default)
+      feature plotter.x.left_end.block (Box)  lib/axis.py:105
+      feature plotter.x.left_end.foot (Box)  lib/axis.py:106
+      feature plotter.x.left_end.front_bore (Holes)  lib/axis.py:108
+      feature plotter.x.left_end.back_bore (Holes)  lib/axis.py:109
+      feature plotter.x.left_end.foot_top (Datum)  lib/axis.py:110
+      feature plotter.x.left_end.foot_screws (Holes)  lib/axis.py:111
+    part plotter.x.right_end (XEnd)  lib/axis.py:501
+      kind part  placed at (195, 0, 0)mm turn 0deg
+      process fdm (own)  material petg 1.27g/cm³ (project default)
+      feature plotter.x.right_end.block (Box)  lib/axis.py:105
+      feature plotter.x.right_end.foot (Box)  lib/axis.py:106
+      feature plotter.x.right_end.front_bore (Holes)  lib/axis.py:108
+      feature plotter.x.right_end.back_bore (Holes)  lib/axis.py:109
+      feature plotter.x.right_end.foot_top (Datum)  lib/axis.py:110
+      feature plotter.x.right_end.foot_screws (Holes)  lib/axis.py:111
+    part plotter.x.rods[0] (Rod)  lib/axis.py:317
+      kind part  instance 0 of plotter.x.rods  placed at (-205, -20, 25)mm axis +x turn 0deg
+      process none (own)  material steel 7.85g/cm³ (own)
+      params  spec=ROD8 length=414mm
+      port plotter.x.rods[0].bottom -> plotter.x.rods[0].body.bottom hardware ROD8  lib/axis.py:317
+      port plotter.x.rods[0].top -> plotter.x.rods[0].body.top  lib/axis.py:317
+      port plotter.x.rods[0].centre -> plotter.x.rods[0].centre_frame  frame  lib/axis.py:317
+      feature plotter.x.rods[0].body (Cylinder)  lib/axis.py:317
+      feature plotter.x.rods[0].centre_frame (Datum)  lib/axis.py:317
+    part plotter.x.rods[1] (Rod)  lib/axis.py:317
+      kind part  instance 1 of plotter.x.rods  placed at (-205, 20, 25)mm axis +x turn 0deg
+      process none (own)  material steel 7.85g/cm³ (own)
+      params  spec=ROD8 length=414mm
+      port plotter.x.rods[1].bottom -> plotter.x.rods[1].body.bottom hardware ROD8  lib/axis.py:317
+      port plotter.x.rods[1].top -> plotter.x.rods[1].body.top  lib/axis.py:317
+      port plotter.x.rods[1].centre -> plotter.x.rods[1].centre_frame  frame  lib/axis.py:317
+      feature plotter.x.rods[1].body (Cylinder)  lib/axis.py:317
+      feature plotter.x.rods[1].centre_frame (Datum)  lib/axis.py:317
+    part plotter.x.bridge (BridgePlate)  lib/axis.py:159
+      kind part  placed at (-240, 0, 0)mm turn 0deg
+      process fdm (own)  material asa 1.07g/cm³ (own)
+      port plotter.x.bridge.motor -> plotter.x.bridge.seat  frame  lib/axis.py:172
+      feature plotter.x.bridge.plate (Box)  lib/axis.py:168
+      feature plotter.x.bridge.pilot (Holes)  lib/axis.py:169
+      feature plotter.x.bridge.screws (Holes)  lib/axis.py:170
+      feature plotter.x.bridge.seat (Datum)  lib/axis.py:171
+      feature plotter.x.bridge.post_screws_a (Holes)  lib/axis.py:174
+      feature plotter.x.bridge.post_screws_b (Holes)  lib/axis.py:176
+    part plotter.x.post_a (XPostA)  lib/axis.py:509
+      kind part  placed at (-269, 0, 0)mm turn 0deg
+      process fdm (own)  material asa 1.07g/cm³ (own)
+      feature plotter.x.post_a.post (Box)  lib/axis.py:197
+      feature plotter.x.post_a.toes (Box)  lib/axis.py:198
+      feature plotter.x.post_a.inserts (Holes)  lib/axis.py:199
+      feature plotter.x.post_a.toe_top (Datum)  lib/axis.py:201
+      feature plotter.x.post_a.foot_screws (Holes)  lib/axis.py:202
+    part plotter.x.post_b (XPostB)  lib/axis.py:513
+      kind part  placed at (-211, 0, 0)mm turn 0deg
+      process fdm (own)  material asa 1.07g/cm³ (own)
+      feature plotter.x.post_b.post (Box)  lib/axis.py:197
+      feature plotter.x.post_b.toes (Box)  lib/axis.py:198
+      feature plotter.x.post_b.inserts (Holes)  lib/axis.py:199
+      feature plotter.x.post_b.toe_top (Datum)  lib/axis.py:201
+      feature plotter.x.post_b.foot_screws (Holes)  lib/axis.py:202
+    part plotter.x.motor (Nema)  lib/axis.py:323
+      kind part  joint plotter.x.bridge.motor <- plotter.x.motor.face turn 0deg
+      process none (own)  material stepper_motor 3.79g/cm³ (own)
+      params  spec=NEMA17
+      port plotter.x.motor.face -> plotter.x.motor.face_frame hardware NEMA17  frame  lib/axis.py:323
+      port plotter.x.motor.shaft -> plotter.x.motor.shaft_frame  frame  lib/axis.py:323
+      port plotter.x.motor.shaft_tip -> plotter.x.motor.tip_frame  frame  lib/axis.py:323
+      port plotter.x.motor.screws -> plotter.x.motor.screw_holes hardware M3  pattern, 4 holes  lib/axis.py:323
+      feature plotter.x.motor.body (Box)  lib/axis.py:323
+      feature plotter.x.motor.pilot (Cylinder)  lib/axis.py:323
+      feature plotter.x.motor.shaft_round (Extrude)  lib/axis.py:323
+      feature plotter.x.motor.shaft_flat (Extrude)  lib/axis.py:323
+      feature plotter.x.motor.connector (Box)  lib/axis.py:323
+      feature plotter.x.motor.screw_holes (Holes)  lib/axis.py:323
+      feature plotter.x.motor.face_frame (Datum)  lib/axis.py:323
+      feature plotter.x.motor.shaft_frame (Datum)  lib/axis.py:323
+      feature plotter.x.motor.tip_frame (Datum)  lib/axis.py:323
+    part plotter.x.pulley (Pulley)  lib/axis.py:325
+      kind part  joint plotter.x.motor.shaft <- plotter.x.pulley.bore turn 180deg offset (0, 0, 3)mm
+      process none (own)  material aluminium_6061 2.7g/cm³ (own)
+      params  spec=GT2_20T_6
+      port plotter.x.pulley.bore -> plotter.x.pulley.bore_frame  frame  lib/axis.py:325
+      port plotter.x.pulley.belt -> plotter.x.pulley.belt_frame hardware GT2_20T_6  frame  lib/axis.py:325
+      port plotter.x.pulley.grub_a -> plotter.x.pulley.grub_a_frame hardware M3 set screw  frame  lib/axis.py:325
+      port plotter.x.pulley.grub_b -> plotter.x.pulley.grub_b_frame hardware M3 set screw  frame  lib/axis.py:325
+      feature plotter.x.pulley.hub (Cylinder)  lib/axis.py:325
+      feature plotter.x.pulley.flange_a (Cylinder)  lib/axis.py:325
+      feature plotter.x.pulley.teeth (Cylinder)  lib/axis.py:325
+      feature plotter.x.pulley.flange_b (Cylinder)  lib/axis.py:325
+      feature plotter.x.pulley.bore_hole (Holes)  lib/axis.py:325
+      feature plotter.x.pulley.bore_frame (Datum)  lib/axis.py:325
+      feature plotter.x.pulley.belt_frame (Datum)  lib/axis.py:325
+      feature plotter.x.pulley.grub_a_frame (Datum)  lib/axis.py:325
+      feature plotter.x.pulley.grub_b_frame (Datum)  lib/axis.py:325
+    part plotter.x.mount (XMount)  lib/axis.py:517
+      kind part  placed at (235, 0, 0)mm turn 0deg
+      process fdm (own)  material petg 1.27g/cm³ (project default)
+      feature plotter.x.mount.pedestal (Box)  lib/axis.py:232
+      feature plotter.x.mount.rails (Box x2)  lib/axis.py:233
+      feature plotter.x.mount.lug (Box)  lib/axis.py:235
+      feature plotter.x.mount.pull (Holes)  lib/axis.py:236
+      feature plotter.x.mount.foot (Box)  lib/axis.py:238
+      feature plotter.x.mount.foot_top (Datum)  lib/axis.py:239
+      feature plotter.x.mount.foot_screws (Holes)  lib/axis.py:242
+    part plotter.x.slider (IdlerSlider)  lib/axis.py:249
+      kind part  placed at (235, 0, 0)mm turn 0deg
+      process fdm (own)  material petg 1.27g/cm³ (project default)
+      feature plotter.x.slider.body (Box)  lib/axis.py:257
+      feature plotter.x.slider.nut (Holes)  lib/axis.py:258
+      feature plotter.x.slider.axle (Holes)  lib/axis.py:260
+    part plotter.x.idler (Idler)  lib/axis.py:330
+      kind part  placed at (235, 0, 52.75)mm turn 0deg
+      process none (own)  material aluminium_6061 2.7g/cm³ (own)
+      params  spec=GT2_IDLER_20T_6
+      port plotter.x.idler.bore -> plotter.x.idler.flange_a.bottom  lib/axis.py:330
+      port plotter.x.idler.belt -> plotter.x.idler.belt_frame hardware GT2_IDLER_20T_6  frame  lib/axis.py:330
+      port plotter.x.idler.top -> plotter.x.idler.flange_b.top  lib/axis.py:330
+      feature plotter.x.idler.flange_a (Cylinder)  lib/axis.py:330
+      feature plotter.x.idler.rim (Cylinder)  lib/axis.py:330
+      feature plotter.x.idler.flange_b (Cylinder)  lib/axis.py:330
+      feature plotter.x.idler.bore_hole (Holes)  lib/axis.py:330
+      feature plotter.x.idler.belt_frame (Datum)  lib/axis.py:330
+    part plotter.x.carriage (PenCarriage)  lib/axis.py:381
+      kind part  placed at (0, 0, 0)mm turn 0deg
+      process fdm (own)  material petg 1.27g/cm³ (project default)
+      port plotter.x.carriage.clamp_a -> plotter.x.carriage.slot_a  pattern, 1 hole  lib/axis.py:290
+      port plotter.x.carriage.clamp_b -> plotter.x.carriage.slot_b  pattern, 1 hole  lib/axis.py:291
+      feature plotter.x.carriage.body (Box)  lib/axis.py:276
+      feature plotter.x.carriage.left_pockets (Holes)  lib/axis.py:278
+      feature plotter.x.carriage.right_pockets (Holes)  lib/axis.py:280
+      feature plotter.x.carriage.tower (Box)  lib/axis.py:282
+      feature plotter.x.carriage.slot_a (Holes)  lib/axis.py:283
+      feature plotter.x.carriage.slot_b (Holes)  lib/axis.py:284
+      feature plotter.x.carriage.ear (Box)  lib/axis.py:388
+      feature plotter.x.carriage.sleeve_bore (Holes)  lib/axis.py:389
+      feature plotter.x.carriage.servo_block (Box)  lib/axis.py:391
+      feature plotter.x.carriage.servo_pocket (Extrude)  lib/axis.py:393
+      feature plotter.x.carriage.servo_pilots (Holes)  lib/axis.py:395
+    part plotter.x.bearings[0] (LinearBearing)  lib/axis.py:334
+      kind part  instance 0 of plotter.x.bearings  placed at (-30, -20, 25)mm axis +x turn 0deg
+      process none (own)  material rolling_bearing 4.9g/cm³ (own)
+      params  spec=LM8UU
+      port plotter.x.bearings[0].bottom -> plotter.x.bearings[0].body.bottom hardware LM8UU  lib/axis.py:334
+      port plotter.x.bearings[0].top -> plotter.x.bearings[0].body.top  lib/axis.py:334
+      port plotter.x.bearings[0].groove_a -> plotter.x.bearings[0].groove_a_frame  frame  lib/axis.py:334
+      port plotter.x.bearings[0].groove_b -> plotter.x.bearings[0].groove_b_frame  frame  lib/axis.py:334
+      feature plotter.x.bearings[0].body (Cylinder)  lib/axis.py:334
+      feature plotter.x.bearings[0].bore (Holes)  lib/axis.py:334
+      feature plotter.x.bearings[0].groove_a_frame (Datum)  lib/axis.py:334
+      feature plotter.x.bearings[0].groove_b_frame (Datum)  lib/axis.py:334
+    part plotter.x.bearings[1] (LinearBearing)  lib/axis.py:334
+      kind part  instance 1 of plotter.x.bearings  placed at (-30, 20, 25)mm axis +x turn 0deg
+      process none (own)  material rolling_bearing 4.9g/cm³ (own)
+      params  spec=LM8UU
+      port plotter.x.bearings[1].bottom -> plotter.x.bearings[1].body.bottom hardware LM8UU  lib/axis.py:334
+      port plotter.x.bearings[1].top -> plotter.x.bearings[1].body.top  lib/axis.py:334
+      port plotter.x.bearings[1].groove_a -> plotter.x.bearings[1].groove_a_frame  frame  lib/axis.py:334
+      port plotter.x.bearings[1].groove_b -> plotter.x.bearings[1].groove_b_frame  frame  lib/axis.py:334
+      feature plotter.x.bearings[1].body (Cylinder)  lib/axis.py:334
+      feature plotter.x.bearings[1].bore (Holes)  lib/axis.py:334
+      feature plotter.x.bearings[1].groove_a_frame (Datum)  lib/axis.py:334
+      feature plotter.x.bearings[1].groove_b_frame (Datum)  lib/axis.py:334
+    part plotter.x.bearings[2] (LinearBearing)  lib/axis.py:334
+      kind part  instance 2 of plotter.x.bearings  placed at (6, -20, 25)mm axis +x turn 0deg
+      process none (own)  material rolling_bearing 4.9g/cm³ (own)
+      params  spec=LM8UU
+      port plotter.x.bearings[2].bottom -> plotter.x.bearings[2].body.bottom hardware LM8UU  lib/axis.py:334
+      port plotter.x.bearings[2].top -> plotter.x.bearings[2].body.top  lib/axis.py:334
+      port plotter.x.bearings[2].groove_a -> plotter.x.bearings[2].groove_a_frame  frame  lib/axis.py:334
+      port plotter.x.bearings[2].groove_b -> plotter.x.bearings[2].groove_b_frame  frame  lib/axis.py:334
+      feature plotter.x.bearings[2].body (Cylinder)  lib/axis.py:334
+      feature plotter.x.bearings[2].bore (Holes)  lib/axis.py:334
+      feature plotter.x.bearings[2].groove_a_frame (Datum)  lib/axis.py:334
+      feature plotter.x.bearings[2].groove_b_frame (Datum)  lib/axis.py:334
+    part plotter.x.bearings[3] (LinearBearing)  lib/axis.py:334
+      kind part  instance 3 of plotter.x.bearings  placed at (6, 20, 25)mm axis +x turn 0deg
+      process none (own)  material rolling_bearing 4.9g/cm³ (own)
+      params  spec=LM8UU
+      port plotter.x.bearings[3].bottom -> plotter.x.bearings[3].body.bottom hardware LM8UU  lib/axis.py:334
+      port plotter.x.bearings[3].top -> plotter.x.bearings[3].body.top  lib/axis.py:334
+      port plotter.x.bearings[3].groove_a -> plotter.x.bearings[3].groove_a_frame  frame  lib/axis.py:334
+      port plotter.x.bearings[3].groove_b -> plotter.x.bearings[3].groove_b_frame  frame  lib/axis.py:334
+      feature plotter.x.bearings[3].body (Cylinder)  lib/axis.py:334
+      feature plotter.x.bearings[3].bore (Holes)  lib/axis.py:334
+      feature plotter.x.bearings[3].groove_a_frame (Datum)  lib/axis.py:334
+      feature plotter.x.bearings[3].groove_b_frame (Datum)  lib/axis.py:334
+    part plotter.x.belt (Belt)  lib/axis.py:336
+      kind part  unplaced (on the owner's origin)
+      process none (own)  material gt2_belt 1.33g/cm³ (own)
+    part plotter.x.servo (Servo)  lib/axis.py:549
+      kind part  placed at (-25, 32, 46)mm axis +x turn 0deg
+      process none (own)  material servo 1.15g/cm³ (own)
+      params  spec=SG90
+      port plotter.x.servo.tabs -> plotter.x.servo.tab_holes hardware M2  pattern, 2 holes  lib/axis.py:549
+      port plotter.x.servo.shaft -> plotter.x.servo.shaft_frame hardware SG90  frame  lib/axis.py:549
+      port plotter.x.servo.base -> plotter.x.servo.body.bottom  lib/axis.py:549
+      feature plotter.x.servo.body (Box)  lib/axis.py:549
+      feature plotter.x.servo.tab_bar (Box)  lib/axis.py:549
+      feature plotter.x.servo.boss (Cylinder)  lib/axis.py:549
+      feature plotter.x.servo.tab_plane (Datum)  lib/axis.py:549
+      feature plotter.x.servo.tab_holes (Holes)  lib/axis.py:549
+      feature plotter.x.servo.shaft_frame (Datum)  lib/axis.py:549
+    part plotter.x.horn (ServoHorn)  lib/axis.py:550
+      kind part  joint plotter.x.servo.shaft <- plotter.x.horn.hub turn 0deg
+      process none (own)  material nylon 1.01g/cm³ (own)
+      params  spec=HORN_SINGLE fits=SG90
+      port plotter.x.horn.hub -> plotter.x.horn.hub_frame  frame  lib/axis.py:550
+      port plotter.x.horn.tip -> plotter.x.horn.tip_frame  frame  lib/axis.py:550
+      feature plotter.x.horn.boss (Cylinder)  lib/axis.py:550
+      feature plotter.x.horn.arm_0 (Box)  lib/axis.py:550
+      feature plotter.x.horn.bore (Holes)  lib/axis.py:550
+      feature plotter.x.horn.hub_frame (Datum)  lib/axis.py:550
+      feature plotter.x.horn.tip_frame (Datum)  lib/axis.py:550
+    part plotter.x.sleeve (PenSleeve)  lib/axis.py:398
+      kind part  placed at (0, 0, 0)mm turn 0deg
+      process fdm (own)  material petg 1.27g/cm³ (project default)
+      port plotter.x.sleeve.grub_a -> plotter.x.sleeve.grub_a_frame hardware M3 set screw  frame  lib/axis.py:419
+      port plotter.x.sleeve.grub_b -> plotter.x.sleeve.grub_b_frame hardware M3 set screw  frame  lib/axis.py:420
+      feature plotter.x.sleeve.tube (Cylinder)  lib/axis.py:410
+      feature plotter.x.sleeve.collar (Box)  lib/axis.py:411
+      feature plotter.x.sleeve.bore (Holes)  lib/axis.py:412
+      feature plotter.x.sleeve.boss (Box)  lib/axis.py:414
+      feature plotter.x.sleeve.grub_a_frame (Datum)  lib/axis.py:415
+      feature plotter.x.sleeve.grub_b_frame (Datum)  lib/axis.py:416
+      feature plotter.x.sleeve.grub_a_hole (Holes)  lib/axis.py:417
+      feature plotter.x.sleeve.grub_b_hole (Holes)  lib/axis.py:418
+    part plotter.x.marker (Pen)  lib/axis.py:426
+      kind part  placed at (0, 0, 0)mm turn 0deg
+      process none (own)  material abs 1.04g/cm³ (own)
+      feature plotter.x.marker.body (Cylinder)  lib/axis.py:433
+  part plotter.y (BedAxis)  lib/axis.py:587
+    kind assembly  placed at (0, -28, 0)mm turn 90deg
+    process fdm (project default)  material petg 1.27g/cm³ (project default)
+    params  pos=0mm
+    port plotter.y.travel -> Slide(carriage, -102.5 to 102.5mm)  motion  lib/axis.py:342
+    port plotter.y.belt -> plotter.y.belt  part  lib/axis.py:343
+    port plotter.y.carriage -> plotter.y.carriage  part  lib/axis.py:347
+    port plotter.y.left_end -> plotter.y.left_end  part  lib/axis.py:347
+    port plotter.y.right_end -> plotter.y.right_end  part  lib/axis.py:347
+    port plotter.y.rods -> plotter.y.rods  part  lib/axis.py:347
+    port plotter.y.bearings -> plotter.y.bearings  part  lib/axis.py:347
+    port plotter.y.bridge -> plotter.y.bridge  part  lib/axis.py:347
+    port plotter.y.mount -> plotter.y.mount  part  lib/axis.py:347
+    port plotter.y.motor -> plotter.y.motor  part  lib/axis.py:347
+    port plotter.y.pulley -> plotter.y.pulley  part  lib/axis.py:347
+    port plotter.y.slider -> plotter.y.slider  part  lib/axis.py:347
+    port plotter.y.deck -> plotter.y.deck  part  lib/axis.py:347
+    port plotter.y.bed -> plotter.y.bed  part  lib/axis.py:347
+    part plotter.y.left_end (YFixedEnd)  lib/axis.py:525
+      kind part  placed at (-152.5, 0, 0)mm turn 0deg
+      process fdm (own)  material petg 1.27g/cm³ (project default)
+      feature plotter.y.left_end.block (Box)  lib/axis.py:105
+      feature plotter.y.left_end.foot (Box)  lib/axis.py:106
+      feature plotter.y.left_end.front_bore (Holes)  lib/axis.py:108
+      feature plotter.y.left_end.back_bore (Holes)  lib/axis.py:109
+      feature plotter.y.left_end.foot_top (Datum)  lib/axis.py:110
+      feature plotter.y.left_end.foot_screws (Holes)  lib/axis.py:111
+    part plotter.y.right_end (YEnd)  lib/axis.py:521
+      kind part  placed at (152.5, 0, 0)mm turn 0deg
+      process fdm (own)  material petg 1.27g/cm³ (project default)
+      feature plotter.y.right_end.block (Box)  lib/axis.py:105
+      feature plotter.y.right_end.foot (Box)  lib/axis.py:106
+      feature plotter.y.right_end.front_bore (Holes)  lib/axis.py:108
+      feature plotter.y.right_end.back_bore (Holes)  lib/axis.py:109
+      feature plotter.y.right_end.foot_top (Datum)  lib/axis.py:110
+      feature plotter.y.right_end.foot_screws (Holes)  lib/axis.py:111
+    part plotter.y.rods[0] (Rod)  lib/axis.py:317
+      kind part  instance 0 of plotter.y.rods  placed at (-162.5, -20, 25)mm axis +x turn 0deg
+      process none (own)  material steel 7.85g/cm³ (own)
+      params  spec=ROD8 length=329mm
+      port plotter.y.rods[0].bottom -> plotter.y.rods[0].body.bottom hardware ROD8  lib/axis.py:317
+      port plotter.y.rods[0].top -> plotter.y.rods[0].body.top  lib/axis.py:317
+      port plotter.y.rods[0].centre -> plotter.y.rods[0].centre_frame  frame  lib/axis.py:317
+      feature plotter.y.rods[0].body (Cylinder)  lib/axis.py:317
+      feature plotter.y.rods[0].centre_frame (Datum)  lib/axis.py:317
+    part plotter.y.rods[1] (Rod)  lib/axis.py:317
+      kind part  instance 1 of plotter.y.rods  placed at (-162.5, 20, 25)mm axis +x turn 0deg
+      process none (own)  material steel 7.85g/cm³ (own)
+      params  spec=ROD8 length=329mm
+      port plotter.y.rods[1].bottom -> plotter.y.rods[1].body.bottom hardware ROD8  lib/axis.py:317
+      port plotter.y.rods[1].top -> plotter.y.rods[1].body.top  lib/axis.py:317
+      port plotter.y.rods[1].centre -> plotter.y.rods[1].centre_frame  frame  lib/axis.py:317
+      feature plotter.y.rods[1].body (Cylinder)  lib/axis.py:317
+      feature plotter.y.rods[1].centre_frame (Datum)  lib/axis.py:317
+    part plotter.y.bridge (YBridge)  lib/axis.py:529
+      kind part  placed at (-197.5, 0, 0)mm turn 0deg
+      process fdm (own)  material asa 1.07g/cm³ (own)
+      port plotter.y.bridge.motor -> plotter.y.bridge.seat  frame  lib/axis.py:148
+      feature plotter.y.bridge.plate (Box)  lib/axis.py:143
+      feature plotter.y.bridge.legs (Box x2)  lib/axis.py:144
+      feature plotter.y.bridge.pilot (Holes)  lib/axis.py:145
+      feature plotter.y.bridge.screws (Holes)  lib/axis.py:146
+      feature plotter.y.bridge.seat (Datum)  lib/axis.py:147
+      feature plotter.y.bridge.foot_screws (Holes)  lib/axis.py:150
+    part plotter.y.motor (Nema)  lib/axis.py:323
+      kind part  joint plotter.y.bridge.motor <- plotter.y.motor.face turn 0deg
+      process none (own)  material stepper_motor 3.79g/cm³ (own)
+      params  spec=NEMA17
+      port plotter.y.motor.face -> plotter.y.motor.face_frame hardware NEMA17  frame  lib/axis.py:323
+      port plotter.y.motor.shaft -> plotter.y.motor.shaft_frame  frame  lib/axis.py:323
+      port plotter.y.motor.shaft_tip -> plotter.y.motor.tip_frame  frame  lib/axis.py:323
+      port plotter.y.motor.screws -> plotter.y.motor.screw_holes hardware M3  pattern, 4 holes  lib/axis.py:323
+      feature plotter.y.motor.body (Box)  lib/axis.py:323
+      feature plotter.y.motor.pilot (Cylinder)  lib/axis.py:323
+      feature plotter.y.motor.shaft_round (Extrude)  lib/axis.py:323
+      feature plotter.y.motor.shaft_flat (Extrude)  lib/axis.py:323
+      feature plotter.y.motor.connector (Box)  lib/axis.py:323
+      feature plotter.y.motor.screw_holes (Holes)  lib/axis.py:323
+      feature plotter.y.motor.face_frame (Datum)  lib/axis.py:323
+      feature plotter.y.motor.shaft_frame (Datum)  lib/axis.py:323
+      feature plotter.y.motor.tip_frame (Datum)  lib/axis.py:323
+    part plotter.y.pulley (Pulley)  lib/axis.py:325
+      kind part  joint plotter.y.motor.shaft <- plotter.y.pulley.bore turn 180deg offset (0, 0, 3)mm
+      process none (own)  material aluminium_6061 2.7g/cm³ (own)
+      params  spec=GT2_20T_6
+      port plotter.y.pulley.bore -> plotter.y.pulley.bore_frame  frame  lib/axis.py:325
+      port plotter.y.pulley.belt -> plotter.y.pulley.belt_frame hardware GT2_20T_6  frame  lib/axis.py:325
+      port plotter.y.pulley.grub_a -> plotter.y.pulley.grub_a_frame hardware M3 set screw  frame  lib/axis.py:325
+      port plotter.y.pulley.grub_b -> plotter.y.pulley.grub_b_frame hardware M3 set screw  frame  lib/axis.py:325
+      feature plotter.y.pulley.hub (Cylinder)  lib/axis.py:325
+      feature plotter.y.pulley.flange_a (Cylinder)  lib/axis.py:325
+      feature plotter.y.pulley.teeth (Cylinder)  lib/axis.py:325
+      feature plotter.y.pulley.flange_b (Cylinder)  lib/axis.py:325
+      feature plotter.y.pulley.bore_hole (Holes)  lib/axis.py:325
+      feature plotter.y.pulley.bore_frame (Datum)  lib/axis.py:325
+      feature plotter.y.pulley.belt_frame (Datum)  lib/axis.py:325
+      feature plotter.y.pulley.grub_a_frame (Datum)  lib/axis.py:325
+      feature plotter.y.pulley.grub_b_frame (Datum)  lib/axis.py:325
+    part plotter.y.mount (YMount)  lib/axis.py:533
+      kind part  placed at (192.5, 0, 0)mm turn 0deg
+      process fdm (own)  material petg 1.27g/cm³ (project default)
+      feature plotter.y.mount.pedestal (Box)  lib/axis.py:232
+      feature plotter.y.mount.rails (Box x2)  lib/axis.py:233
+      feature plotter.y.mount.lug (Box)  lib/axis.py:235
+      feature plotter.y.mount.pull (Holes)  lib/axis.py:236
+      feature plotter.y.mount.foot_top (Datum)  lib/axis.py:241
+      feature plotter.y.mount.foot_screws (Holes)  lib/axis.py:242
+    part plotter.y.slider (IdlerSlider)  lib/axis.py:249
+      kind part  placed at (192.5, 0, 0)mm turn 0deg
+      process fdm (own)  material petg 1.27g/cm³ (project default)
+      feature plotter.y.slider.body (Box)  lib/axis.py:257
+      feature plotter.y.slider.nut (Holes)  lib/axis.py:258
+      feature plotter.y.slider.axle (Holes)  lib/axis.py:260
+    part plotter.y.idler (Idler)  lib/axis.py:330
+      kind part  placed at (192.5, 0, 52.75)mm turn 0deg
+      process none (own)  material aluminium_6061 2.7g/cm³ (own)
+      params  spec=GT2_IDLER_20T_6
+      port plotter.y.idler.bore -> plotter.y.idler.flange_a.bottom  lib/axis.py:330
+      port plotter.y.idler.belt -> plotter.y.idler.belt_frame hardware GT2_IDLER_20T_6  frame  lib/axis.py:330
+      port plotter.y.idler.top -> plotter.y.idler.flange_b.top  lib/axis.py:330
+      feature plotter.y.idler.flange_a (Cylinder)  lib/axis.py:330
+      feature plotter.y.idler.rim (Cylinder)  lib/axis.py:330
+      feature plotter.y.idler.flange_b (Cylinder)  lib/axis.py:330
+      feature plotter.y.idler.bore_hole (Holes)  lib/axis.py:330
+      feature plotter.y.idler.belt_frame (Datum)  lib/axis.py:330
+    part plotter.y.carriage (BedCarriage)  lib/axis.py:451
+      kind part  placed at (0, 0, 0)mm turn 0deg
+      process fdm (own)  material petg 1.27g/cm³ (project default)
+      port plotter.y.carriage.clamp_a -> plotter.y.carriage.slot_a  pattern, 1 hole  lib/axis.py:290
+      port plotter.y.carriage.clamp_b -> plotter.y.carriage.slot_b  pattern, 1 hole  lib/axis.py:291
+      feature plotter.y.carriage.body (Box)  lib/axis.py:276
+      feature plotter.y.carriage.left_pockets (Holes)  lib/axis.py:278
+      feature plotter.y.carriage.right_pockets (Holes)  lib/axis.py:280
+      feature plotter.y.carriage.tower (Box)  lib/axis.py:282
+      feature plotter.y.carriage.slot_a (Holes)  lib/axis.py:283
+      feature plotter.y.carriage.slot_b (Holes)  lib/axis.py:284
+      feature plotter.y.carriage.deck_inserts (Holes)  lib/axis.py:457
+    part plotter.y.bearings[0] (LinearBearing)  lib/axis.py:334
+      kind part  instance 0 of plotter.y.bearings  placed at (-30, -20, 25)mm axis +x turn 0deg
+      process none (own)  material rolling_bearing 4.9g/cm³ (own)
+      params  spec=LM8UU
+      port plotter.y.bearings[0].bottom -> plotter.y.bearings[0].body.bottom hardware LM8UU  lib/axis.py:334
+      port plotter.y.bearings[0].top -> plotter.y.bearings[0].body.top  lib/axis.py:334
+      port plotter.y.bearings[0].groove_a -> plotter.y.bearings[0].groove_a_frame  frame  lib/axis.py:334
+      port plotter.y.bearings[0].groove_b -> plotter.y.bearings[0].groove_b_frame  frame  lib/axis.py:334
+      feature plotter.y.bearings[0].body (Cylinder)  lib/axis.py:334
+      feature plotter.y.bearings[0].bore (Holes)  lib/axis.py:334
+      feature plotter.y.bearings[0].groove_a_frame (Datum)  lib/axis.py:334
+      feature plotter.y.bearings[0].groove_b_frame (Datum)  lib/axis.py:334
+    part plotter.y.bearings[1] (LinearBearing)  lib/axis.py:334
+      kind part  instance 1 of plotter.y.bearings  placed at (-30, 20, 25)mm axis +x turn 0deg
+      process none (own)  material rolling_bearing 4.9g/cm³ (own)
+      params  spec=LM8UU
+      port plotter.y.bearings[1].bottom -> plotter.y.bearings[1].body.bottom hardware LM8UU  lib/axis.py:334
+      port plotter.y.bearings[1].top -> plotter.y.bearings[1].body.top  lib/axis.py:334
+      port plotter.y.bearings[1].groove_a -> plotter.y.bearings[1].groove_a_frame  frame  lib/axis.py:334
+      port plotter.y.bearings[1].groove_b -> plotter.y.bearings[1].groove_b_frame  frame  lib/axis.py:334
+      feature plotter.y.bearings[1].body (Cylinder)  lib/axis.py:334
+      feature plotter.y.bearings[1].bore (Holes)  lib/axis.py:334
+      feature plotter.y.bearings[1].groove_a_frame (Datum)  lib/axis.py:334
+      feature plotter.y.bearings[1].groove_b_frame (Datum)  lib/axis.py:334
+    part plotter.y.bearings[2] (LinearBearing)  lib/axis.py:334
+      kind part  instance 2 of plotter.y.bearings  placed at (6, -20, 25)mm axis +x turn 0deg
+      process none (own)  material rolling_bearing 4.9g/cm³ (own)
+      params  spec=LM8UU
+      port plotter.y.bearings[2].bottom -> plotter.y.bearings[2].body.bottom hardware LM8UU  lib/axis.py:334
+      port plotter.y.bearings[2].top -> plotter.y.bearings[2].body.top  lib/axis.py:334
+      port plotter.y.bearings[2].groove_a -> plotter.y.bearings[2].groove_a_frame  frame  lib/axis.py:334
+      port plotter.y.bearings[2].groove_b -> plotter.y.bearings[2].groove_b_frame  frame  lib/axis.py:334
+      feature plotter.y.bearings[2].body (Cylinder)  lib/axis.py:334
+      feature plotter.y.bearings[2].bore (Holes)  lib/axis.py:334
+      feature plotter.y.bearings[2].groove_a_frame (Datum)  lib/axis.py:334
+      feature plotter.y.bearings[2].groove_b_frame (Datum)  lib/axis.py:334
+    part plotter.y.bearings[3] (LinearBearing)  lib/axis.py:334
+      kind part  instance 3 of plotter.y.bearings  placed at (6, 20, 25)mm axis +x turn 0deg
+      process none (own)  material rolling_bearing 4.9g/cm³ (own)
+      params  spec=LM8UU
+      port plotter.y.bearings[3].bottom -> plotter.y.bearings[3].body.bottom hardware LM8UU  lib/axis.py:334
+      port plotter.y.bearings[3].top -> plotter.y.bearings[3].body.top  lib/axis.py:334
+      port plotter.y.bearings[3].groove_a -> plotter.y.bearings[3].groove_a_frame  frame  lib/axis.py:334
+      port plotter.y.bearings[3].groove_b -> plotter.y.bearings[3].groove_b_frame  frame  lib/axis.py:334
+      feature plotter.y.bearings[3].body (Cylinder)  lib/axis.py:334
+      feature plotter.y.bearings[3].bore (Holes)  lib/axis.py:334
+      feature plotter.y.bearings[3].groove_a_frame (Datum)  lib/axis.py:334
+      feature plotter.y.bearings[3].groove_b_frame (Datum)  lib/axis.py:334
+    part plotter.y.belt (Belt)  lib/axis.py:336
+      kind part  unplaced (on the owner's origin)
+      process none (own)  material gt2_belt 1.33g/cm³ (own)
+    part plotter.y.deck (Deck)  lib/axis.py:461
+      kind part  placed at (0, 0, 0)mm turn 0deg
+      process fdm (own)  material petg 1.27g/cm³ (project default)
+      feature plotter.y.deck.plate (Box)  lib/axis.py:468
+      feature plotter.y.deck.screws (Holes)  lib/axis.py:469
+      feature plotter.y.deck.corner_inserts (Holes)  lib/axis.py:471
+    part plotter.y.bed (Bed)  lib/axis.py:478
+      kind part  placed at (0, 0, 0)mm turn 0deg
+      process none (own)  material plywood 0.6g/cm³ (own)
+      feature plotter.y.bed.board (Box)  lib/axis.py:487
+      feature plotter.y.bed.screws (Holes)  lib/axis.py:488
+      feature plotter.y.bed.access (Holes)  lib/axis.py:491
+  part plotter.pcb (ControllerBoard)  lib/controller.py:32
+    kind part  joint plotter.base_0_2.board <- plotter.pcb.mount turn 0deg
+    process none (own)  material fr4 1.85g/cm³ (own)
+    port plotter.pcb.mount -> plotter.pcb.holes hardware M3  pattern, 4 holes  lib/controller.py:44
+    port plotter.pcb.underside -> plotter.pcb.board.bottom  load +z (up)  lib/controller.py:45
+    feature plotter.pcb.board (Box)  lib/controller.py:40
+    feature plotter.pcb.holes (Holes)  lib/controller.py:41
+    feature plotter.pcb.parts (Box)  lib/controller.py:43
+  part plotter.cover (Cover)  lib/controller.py:63
+    kind part  placed at (-190, 120, 0)mm turn 0deg
+    process fdm (own)  material petg 1.27g/cm³ (project default)
+    feature plotter.cover.body (Box)  lib/controller.py:72
+    feature plotter.cover.cavity (Shell)  lib/controller.py:73
+    feature plotter.cover.bosses (Cylinder x4)  lib/controller.py:75
+    feature plotter.cover.screws (Holes)  lib/controller.py:77
+    feature plotter.cover.vents (Extrude x5)  lib/controller.py:81
+    feature plotter.cover.notch (Extrude)  lib/controller.py:83

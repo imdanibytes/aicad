@@ -306,7 +306,7 @@ def test_the_test_action(worker, suite):
     ({"action": "catalog"}, "catalog needs a 'query' string"),
     ({"action": "test"}, "test needs a 'dir' string"),
     ({"action": "measure", "target": "x.py", "expr": "a", "colour": "red"},
-     "measure takes no 'colour' (it takes: target, overrides, root, debug, expr)"),
+     "measure takes no 'colour' (it takes: target, overrides, root, debug, expr, checks)"),
     ({"action": "build", "target": "x.py", "overrides": [1]}, "overrides must be an object"),
 ])
 def test_a_bad_parameter_is_a_worker_error_naming_it(worker, request_, message):

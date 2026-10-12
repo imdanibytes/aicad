@@ -200,6 +200,14 @@ def test_the_belts_pages_drives_paragraph_points_to_r1():
         assert words in sizing, words
 
 
+def test_help_cutting_says_the_areas_corners_are_read_where_the_parts_are_built():
+    """R1 final review, M13: examples/router's area, two fixed corners on the moving table, fell off it when the table
+    was built elsewhere (-o y_pos=-150mm); the page says where the corners are read and how to keep them on it."""
+    text = " ".join(line.strip() for line in topic_text("cutting").splitlines())
+    assert "its corners are read where the parts are built" in text
+    assert "xyz(x=-150*mm, y=self.y_pos - 150*mm, z=...)" in text
+
+
 def test_the_readme_lists_every_mcp_resource():
     """R1 final review, carry-over 19: the README's MCP paragraph omitted aicad://reference/screws, /cutting and
     others; it lists every resource and template the server registers (a template's {name} written <name>)."""

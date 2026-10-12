@@ -300,3 +300,48 @@ def test_a_slide_inside_a_sub_assembly_another_slide_moves(three):
     tower = _turns(type("Gantry", (kind,), {"tower": True})())
     assert not tower.passed and "axis.carriage and gantry.post touch or overlap" in tower.message, tower.message
     assert _turns(kind(post_x=280 * mm)).passed
+
+
+# --- batch 6 (Task 10 review I2): the loop touches none of its slide's rides by design (a rail, the lead screw, their
+# end blocks): it is swept against them as against any still part ---------------------------------------------------
+
+
+def _ride(slide, post):
+    return mech.Slide(slide.part, along="+x", range=(slide.lo * mm, slide.hi * mm), at=slide.at * mm,
+                      carried=list(slide.carried), rides=[*slide.rides, post], chains=list(slide.chains))
+
+
+@pytest.mark.parametrize("kind", ["one", "two", "three"])
+def test_the_loop_is_swept_against_its_slides_rides(kind):
+    """The post at 210 listed in the carriage's rides=: the loop still meets it at 124.863mm, for one slide, the
+    rectangle and the box (it passed: a ride was left out for the loop as for the carriage)."""
+    class Riding(Grid):
+        def build(self):
+            super().build()
+            self.slide = _ride(self.slide, self.post)
+
+        def checks(self):
+            if kind == "one":
+                yield mech.turns(self, self.slide)
+            else:
+                yield mech.turns(self, [self.slide, self.y, self.z] if kind == "three" else [self.slide, self.y])
+
+    c = _turns(Riding(post_x=210 * mm))
+    assert not c.passed and "riding.chain and riding.post touch or overlap" in c.message, c.message
+    assert _at(c.message) == pytest.approx(124.863, abs=0.01), c.message
+    assert _turns(Riding(post_x=260 * mm)).passed  # the carriage still rides on it: never swept against it
+
+
+class LiftedRide(Lifted):
+    """Lifted with the block among the slide's rides."""
+
+    def slide(self, hi=60 * mm):
+        s = super().slide(hi)
+        return mech.Slide(self.carriage, along="+z", range=(0 * mm, hi), carried=list(s.carried),
+                          rides=[*s.rides, self.block], chains=[self.chain])
+
+
+def test_a_train_driven_loop_is_swept_against_its_slides_rides():
+    c = _turns(LiftedRide())
+    assert not c.passed and "lifted_ride.chain and lifted_ride.block touch or overlap" in c.message, c.message
+    assert float(c.message.split("(carriage +", 1)[1].split("mm", 1)[0]) == pytest.approx(45.54, abs=0.1), c.message

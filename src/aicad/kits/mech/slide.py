@@ -70,7 +70,7 @@ class Slide(Exported):
     `carried` move: a part placed on the carriage (a clamped tool) left out of `carried` stays put at every pose, and
     a check it then fails names it ("tube does not move at carriage at 0mm; ... list it in carried="). `chains` (R1):
     `aicad.parts.DragChain` children fixed at mid-stroke, whose loop rolls at half the part's travel (`half`): in
-    `turns` against still parts and the slide's own (never its rides), and in `to()`."""
+    `turns` against still parts, the slide's own and its rides (batch 6), and in `to()`."""
 
     port_name = "travel"
 

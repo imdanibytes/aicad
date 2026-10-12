@@ -103,7 +103,7 @@ def screw_for_hole(d: Quantity) -> Bolt | None:
 
 
 MAKER_HOLE = ("the maker's own hole: its drawing's diameter (and counterbore), not an ISO 273 fit; "
-              "screw_fits passes any screw thinner than it")
+              "screw_fits passes any screw thinner than it, its head wider than it")
 
 
 def _stated(bolt: Bolt, fit, seat, recess, d, cbore, source) -> HoleSpec:

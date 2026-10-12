@@ -5,7 +5,7 @@ import dataclasses
 
 import pytest
 
-from aicad import M2_5, M3, M4, M5, M6, Assembly, Box, Datum, Holes, Part, build, hole, mm, reach, screw_fits, xyz
+from aicad import M2, M2_5, M3, M4, M5, M6, Assembly, Box, Datum, Holes, Part, build, hole, mm, reach, screw_fits, xyz
 from aicad.catalog import UNC6_32
 from aicad.checks import screw_field_hint
 from aicad.core.graph import ModelError
@@ -228,6 +228,32 @@ def test_a_recess_with_only_a_diameter_does_not_mention_a_counterbore():
     with pytest.raises(HoleError) as exc:
         hole.clearance(M6, d=6.6 * mm, cbore=(10.8 * mm, 5 * mm), recess=1 * mm)
     assert "cbore= states the counterbore's own depth" in exc.value.message, exc.value.message
+
+
+@pytest.mark.parametrize("part, holes, screw, words", [
+    (lambda: EndSupport("BK10"), "holes", M3, "M3's head (5.5mm) passes through end_support.holes, the maker's 6.6mm "
+                                              "hole for M6: use M6, or a screw whose head is wider than 6.6mm (M4 to "
+                                              "M6)"),
+    (lambda: Nema(23), "screw_holes", M2, "M2's head (3.8mm) passes through nema.screw_holes, the maker's 5mm hole for "
+                                          "M4: use M4, or a screw whose head is wider than 5mm (M3 or M4)"),
+    (lambda: BallNut("SFU2005"), "holes", M3, "the maker's 6.6mm hole for M6: use M6, or a screw whose head is wider "
+                                              "than 6.6mm (M4 to M6)"),
+    (lambda: Rail("HGR20", 200 * mm), "holes", M3, "M3's head (5.5mm) passes through rail.holes, the maker's 6mm hole "
+                                                   "for M5: use M5, or a screw whose head is wider than 6mm (M4 or "
+                                                   "M5)"),
+])
+def test_a_screw_whose_head_passes_through_a_stated_hole_is_refused(part, holes, screw, words):
+    """Audit I12: a screw thinner than the maker's hole passed whatever its head: an M3 (head 5.5) in a BK10's 6.6 hole
+    engaged and was rated, its head pulling straight through. Its head must be wider than the hole; the fix names the
+    screws whose heads bear on it and that pass through it."""
+    with pytest.raises(ModelError) as exc:
+        screw_fits(screw, 30 * mm, through=getattr(part().record(), holes), into=_tapped(screw))
+    assert exc.value.code == "bad-check-args" and words in exc.value.message, exc.value.message
+    assert screw_fits(M4, 30 * mm, through=getattr(part().record(), holes), into=_tapped(M4)) is not None
+
+
+def test_the_maker_hole_says_its_screws_head_must_bear():
+    assert "its head wider than it" in hole.clearance(M4, d=5 * mm).explain("cnc")
 
 
 def test_the_stated_refusal_in_screw_fits_names_what_to_do():

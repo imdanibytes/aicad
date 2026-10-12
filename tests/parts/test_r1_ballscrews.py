@@ -369,3 +369,25 @@ def test_a_12mm_bore_says_no_catalogue_coupler_has_one_and_how_to_write_yours(ki
             break
     part = eval(call, _names())  # noqa: S307 (the refusal's own call)
     assert build(part).ok and part.spec.d2.value == pytest.approx(12), call
+
+
+@pytest.mark.parametrize("d1", [5, 8])
+def test_the_12mm_bore_refusals_coupler_is_the_blue_spiders_and_names_its_placeholders(d1):
+    """Batch 9 (review of carry-over 4): the CouplerSpec in the 12mm refusal rated the D30 at its red spider's 12.5N·m
+    and gave set_screw=M4, set_from_end=8mm as if from "your coupler's drawing"; for a 5mm motor shaft it offered a 5mm
+    bore the D30 lacks (bores 7 to 12mm). Now: the blue spider's 4N·m and 46N·m/rad (the least, Misumi's), the two
+    unsourced fields named as placeholders, and the small bore at 8mm."""
+    with pytest.raises(PartError) as exc:
+        data.coupler(d1 * mm, 12 * mm, "jaw")
+    message = exc.value.message
+    start = message.index("Coupler(spec=")
+    call, depth = None, 0
+    for i in range(start, len(message)):
+        depth += 1 if message[i] == "(" else -1 if message[i] == ")" else 0
+        if depth == 0 and message[i] == ")":
+            call = message[start:i + 1]
+            break
+    assert "torque=4*N*m" in call and 'spider="blue"' in call and "12.5*N*m" not in call, call
+    assert "set_screw= and set_from_end= are placeholders" in message, message
+    part = eval(call, _names())  # noqa: S307 (the refusal's own call)
+    assert build(part).ok and part.spec.d1.value >= 7 and part.spec.d2.value == pytest.approx(12), call

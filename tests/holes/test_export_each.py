@@ -372,3 +372,16 @@ def test_the_help_says_where_a_machined_part_goes(capsys):
         main(["export", "--help"])
     usage = " ".join(capsys.readouterr().out.split())
     assert "a machined part (process cnc) is its STEP as modelled, in its own axes, under <out>/machine/" in usage
+
+
+def test_render_print_refuses_a_machined_part_naming_the_fix():
+    """A cnc part has no print pose (export --each writes it as modelled): render --print says so, not a pose."""
+    from aicad.errors import AicadError
+    from aicad.kernel.render import render
+
+    result = build(Mill())
+    with pytest.raises(AicadError) as err:
+        render(result, part="mill.plates[0]", views=["iso"], size=(64, 48), print_pose=True)
+    assert err.value.code == "bad-render-args" and "is machined (process cnc), not printed" in err.value.message
+    assert "render it without --print" in err.value.message
+    assert render(result, part="mill.case", views=["iso"], size=(64, 48), print_pose=True)  # a printed part poses

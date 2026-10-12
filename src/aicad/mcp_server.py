@@ -559,7 +559,8 @@ class AicadTools:
                                                     "outside of the half nearer it")] = False,
             print_pose: Annotated[bool, Field(description="render part's own body in its print pose, as export "
                                                           "each= writes it (its print_direction up, on z = 0), "
-                                                          "written as <part>-print-<view>.png; needs part")] = False,
+                                                          "written as <part>-print-<view>.png; needs part, not "
+                                                          "a machined (cnc) one")] = False,
             out: Out = None, overrides: Overrides = None, root: Root = None, debug: Debug = False,
             checks: RunChecks = None) -> CallToolResult:
         """Render the part: one PNG per view, returned as images and written to <root>/out/<part>-<view>.png.

@@ -666,7 +666,7 @@ def parser() -> argparse.ArgumentParser:
                      "the outside of the half nearer it")
     cmd.add_argument("--print", dest="print_pose", action="store_true",
                      help="render --part's own body in its print pose, as export --each writes it (its "
-                     "print_direction up, on z = 0), as <part>-print-<view>.png")
+                     "print_direction up, on z = 0), as <part>-print-<view>.png; a machined (cnc) part has none")
     cmd.add_argument("--checks", action=argparse.BooleanOptionalAction, help=CHECKS_HELP)
 
     cmd = add("export", cmd_export, "write STL, 3MF or STEP to <root>/out", [builds, limit, writes])

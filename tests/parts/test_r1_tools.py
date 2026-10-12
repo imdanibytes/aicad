@@ -487,3 +487,21 @@ def test_a_collet_of_your_own_that_does_not_hold_the_shank_is_refused_not_crashe
     with pytest.raises(PartError) as exc:
         EndMill("C3D_201", collet=mine).record()
     assert "outside the MY_COLLET's 3mm to 3mm: use" in exc.value.message, exc.value.message
+
+
+def test_the_catalogs_own_er11_collet_seats_in_the_er11_head():
+    """Batch 9 (review): the collet kind's "your own" line was ColletSpec("MY_ER11", ..., nut_d=16*mm, nut_l=12*mm):
+    the ERM11 mini nut's size, so the ER11 head (VFD65_1500W) refused the collet its own name says it is. It has the
+    ER11's nut (19 x 11.3mm) and seats there."""
+    from aicad.replies import CUSTOM_BY_KIND
+
+    line = CUSTOM_BY_KIND["collet"][0]
+    start, depth = line.index("ColletSpec("), 0
+    for i in range(start, len(line)):
+        depth += 1 if line[i] == "(" else -1 if line[i] == ")" else 0
+        if depth == 0 and line[i] == ")":
+            break
+    mine = eval(line[start:i + 1], {"ColletSpec": td.ColletSpec, "mm": mm})  # noqa: S307 (the catalog's own line)
+    assert '"MY_ER11"' in line and mine.nut_d.value == pytest.approx(td.ER11.nut_d.value), line
+    result = build(_seated("VFD65_1500W", "C3D_201", mine))
+    assert result.ok, [d.message for d in result.diagnostics]

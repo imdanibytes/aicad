@@ -516,8 +516,9 @@ CUSTOM_BY_KIND = {
                 'source="your spindle\'s listing"), nose=45*mm)  (a ToolSpec(...): its clamp_d, body_l, nose_d, mass, '
                 'power_in, power_out, rpm_min, rpm_max and collet, the name of the collet its nut takes)'],
     "collet": ['your own: EndMill("C3D_201", collet=ColletSpec("MY_ER11", range_min=0.5*mm, range_max=7*mm, '
-               'nut_d=16*mm, nut_l=12*mm, length=18*mm))  (its nut_d and nut_l are its head\'s nut: a cutter joints '
-               'into a head whose collet has that nut; system="router" for a trim router\'s own)'],
+               'nut_d=19*mm, nut_l=11.3*mm, length=18*mm))  (its nut_d and nut_l are its head\'s nut, here the '
+               'ER11\'s, which the VFD65_1500W takes: a cutter joints into a head whose collet has that nut; the '
+               'DC52_500W\'s ERM11 mini nut is 16 x 12mm; system="router" for a trim router\'s own)'],
     "end_mill": ['your own: EndMill(spec=EndMillSpec(name="MY_6MM", shank=6*mm, d=6*mm, flute_l=22*mm, oal=50*mm, '
                  'flutes=2), collet="ER11")'],
     "hex_key": ["your own: reach(..., room=<the key's arm>)"],

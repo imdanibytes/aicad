@@ -12,16 +12,17 @@ from aicad.core.xyz import xyz
 from aicad.errors import caller_source
 from aicad.hole import tapped
 from aicad.parts.data import PartError, _maker_holes, _plain, _screw_hardware
-from aicad.parts.frame_data import (HBLFSN5, HFS5_2020, HNTT5_5, IGUS_08_CHAINS, TAP_DEPTH, BracketSpec, ChainSpec,
-                                    ExtrusionSpec, TNutSpec, bracket, drag_chain, extrusion, t_nut)
+from aicad.parts.frame_data import (HBLFSN5, HFS5_2020, HNTT5_5, IGUS_08_CHAINS, NUT_FREE, TAP_DEPTH, BracketSpec,
+                                    ChainSpec, ExtrusionSpec, TNutSpec, bracket, drag_chain, extrusion, t_nut)
 
 
 class Extrusion(Part):
     """A T-slot extrusion (`Extrusion("HFS5-2040", length=400*mm)`, Misumi): its section in the part's xy plane
     (`w` along x, `h` along y, centred on the z axis), along +z from z = 0 to `length`; each slot a channel `slot`
-    wide and `slot_depth` deep (a `TNut`'s core sits in it), each end tapped for its `tap` (`end_a` at z = 0,
-    `end_b` at `length`: `screw_fits(M5, 20*mm, through=self.plate.holes, into=self.beam.end_a)`). Ports
-    `end_a`, `end_b` (the tapped holes), `bottom` (z = 0, n −z), `top` (z = length, n +z), and a frame on each slot's
+    wide and `slot_depth` deep (a `TNut`'s core sits in it), each module's bore tapped for its `tap` at each end, 15mm
+    deep (Holes `end_a` at z = 0, `end_b` at `length`, one tap per module: a 2040's two, a 4040's four;
+    `screw_fits(M5, 20*mm, through=self.plate.holes, into=self.beam.end_a)`, the plate's holes at the same centres).
+    Ports `bottom` (z = 0, n −z), `top` (z = length, n +z), and a frame on each slot's
     mouth at the middle of its length, n out of it: `slot_x0` (+x side), `slot_y0` (+y side), `slot_-x0`, `slot_-y0`,
     numbered along the side (a T-nut's place: `joint(self.beam.slot_y0, self.nut.slot)`). In `holds` it is its
     catalog section (A, Ix, Iy and J, each named by its source: Misumi's J a labelled typical), never a slice of this
@@ -61,6 +62,9 @@ class Extrusion(Part):
 
     def build(self):
         s = self.spec
+        if not self.length.value > 0:  # audit m10: else the kernel's "Box dz" refuses it
+            raise PartError(f"Extrusion(\"{s.name}\", length={self.length}): length= is its cut length, above zero: "
+                            f"Extrusion(\"{s.name}\", length=400*mm)", source=caller_source())
         s.effective_density()  # a spec with no mass or no section is refused, naming the fields
         w, h, L = _plain(s.w), _plain(s.h), self.length
         self.body = Box(w, h, L)
@@ -87,18 +91,20 @@ class Extrusion(Part):
                                                  L, cut=True))
             setattr(self, f"{name}_frame", Datum.frame(at=mouth, normal=normal))
             self.port(name, getattr(self, f"{name}_frame"))
-        self.end_a = Holes(tapped(s.tap), _plain(TAP_DEPTH)).through(self.body.bottom)
-        self.end_b = Holes(tapped(s.tap), _plain(TAP_DEPTH)).through(self.body.top)
+        taps = [xyz(x=x * mm, y=y * mm) for x, y in s.taps()]  # one per module's bore (audit I13)
+        self.end_a = Holes(tapped(s.tap), _plain(TAP_DEPTH), at=taps).through(self.body.bottom)
+        self.end_b = Holes(tapped(s.tap), _plain(TAP_DEPTH), at=taps).through(self.body.top)
         self.port("bottom", self.body.bottom, hardware=s)
         self.port("top", self.body.top)
 
 
 class TNut(Part):
     """A T-nut in a T-slot (`TNut("HNTT5-5")`, Misumi): its core, top at z = 0 (the slot's mouth, flush), the rest
-    below it in the slot, `length` along y; tapped through for its `screw` from the top. Ports `slot` (the top, n −z:
-    `joint(self.beam.slot_y0, self.nut.slot)` sets it in that slot, along the profile with `turn=`) and `screws` (the
-    tapped hole, its hardware the screw); Holes `thread` (`screw_fits(M5, 10*mm, through=self.bracket.holes_a,
-    into=self.nut.thread)`)."""
+    below it in the slot, `length` along y; tapped for its `screw` from the top down to the slot's floor (its height
+    and the slot's free depth under it, 6mm on an HNTT5: a screw longer than its grip and that bottoms out on the
+    profile). Ports `slot` (the top, n −z: `joint(self.beam.slot_y0, self.nut.slot)` sets it in that slot, along the
+    profile with `turn=`) and `screws` (the tapped hole, its hardware the screw); Holes `thread`
+    (`screw_fits(M5, 10*mm, through=self.bracket.holes_a, into=self.nut.thread)`: a 4mm bracket leg and 6mm in it)."""
 
     process = "none"
     material = "steel"
@@ -113,7 +119,9 @@ class TNut(Part):
         s = self.spec
         h = _plain(s.height)
         self.body = Box(_plain(s.width), _plain(s.length), h).at(0 * mm, 0 * mm, -h)
-        self.thread = Holes(tapped(s.screw)).through(self.body.top)  # through: the screw may pass into the slot
+        # audit C1: tapped to the slot's floor (the nut's height and the free depth under it), not through: a screw
+        # past it bottoms out on the profile
+        self.thread = Holes(tapped(s.screw), h + _plain(NUT_FREE)).through(self.body.top)
         self.mouth = Datum.frame(normal="-z")
         self.port("slot", self.mouth, hardware=s)
         self.port("screws", self.thread, hardware=s.screw)

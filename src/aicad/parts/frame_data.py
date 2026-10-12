@@ -22,14 +22,14 @@ from aicad.structure.data import ALUMINIUM_6063, HYDRO  # noqa: F401 (EN AW-6063
 # --- sources --------------------------------------------------------------------------------------------------------
 
 MISUMI_5 = Source("Misumi aluminium extrusions, 5 series (slot 6)", "p. 2-529 (2020, 2040, 4040): mass, A, Ix, Iy; "
-                  "the drawing's Ø4.2 bore (M5) and slot callout", "maker",
+                  "the drawing's Ø4.2 bores and slot callout", "maker",
                   url="https://stg0-my.misumi-ec.com/pdf/fa/2014/p2_529.pdf",
                   note="HFS5 is A6N01SS-T5 or 6005A-T5 (US page), EN AC-51400-T5 (German page): both T5")
 MISUMI_5_DE = Source("Misumi aluminium extrusions, 5 series (slot 6), German catalogue", "p. 2-531/532 (2080): mass, "
                      "A, Ix, Iy", "maker", url="https://de.misumi-ec.com/pdf/fa/2014/P2_0531-0532_F40_DE.pdf",
                      note=MISUMI_5.note)
 MISUMI_6 = Source("Misumi aluminium extrusions, 6 series (slot 8)", "p. 2-571 (3030): mass, A, Ix, Iy; the drawing's "
-                  "Ø6.8 bore (M8)", "maker", url="https://stg0-my.misumi-ec.com/pdf/fa/2014/p2_571.pdf")
+                  "Ø6.8 bore", "maker", url="https://stg0-my.misumi-ec.com/pdf/fa/2014/p2_571.pdf")
 MISUMI_6_3060 = Source("Misumi aluminium extrusions, 6 series (slot 8)", "p. 2-573 (3060): mass, A, Ix, Iy", "maker",
                        url="https://stg0-my.misumi-ec.com/pdf/fa/2014/p2_573.pdf")
 TORSION_TYPICAL = Source("an open T-slot profile's torsion constant", "It about 0.1 of its smaller I", "typical",
@@ -41,8 +41,10 @@ SLOT_TYPICAL = Source("a T-slot's depth", "HFS5 6mm (the 2mm lip and the 4mm cav
                       "7mm (its callout)", "typical",
                       note="assumed: the slot is modelled as a straight channel its opening wide, so a T-nut's core "
                            "sits in it; the real cavity is wider under the lip")
-END_TAP = Source("an extrusion's end tap", "15mm of thread in its centre bore", "typical",
-                 note="assumed: Misumi names the tap (M5 in Ø4.2, M8 in Ø6.8), not its depth")
+END_TAP = Source("an extrusion's end taps", "15mm of thread in each module's bore (one on a 2020 or 3030, two on a "
+                 "2040 or 3060, four on a 2080 or 4040)", "typical",
+                 note="assumed: Misumi's drawings give the bores (Ø4.2 on the 5 series, '4-Ø4.2' on the 4040; Ø6.8 on "
+                      "the 6 series), not their thread nor its depth: M5 is Ø4.2's tap drill's thread and M8 Ø6.8's")
 
 
 @dataclass(frozen=True, repr=False)
@@ -51,8 +53,9 @@ class ExtrusionSpec(_BoughtIn):
     `slot` wide centred on each module of each side, `slot_depth` deep (modelled a straight channel); its section's
     `area`, `ix` (about its own x: its height bends about it, a 2040's strong axis) and `iy`, its torsion constant `j`
     (`holds` names its source: Misumi's is a labelled typical 0.1 of the smaller I, as Misumi publishes none; a
-    profile of your own gives its maker's It, item's or Bosch's, with its Source), `mass_per_m`; each end tapped `tap`
-    (the centre bore its drill). Found in the catalog by its name or its size ("2040"), whole."""
+    profile of your own gives its maker's It, item's or Bosch's, with its Source), `mass_per_m`; each module's bore tapped `tap`
+    at each end (`taps()`: the bore its drill, END_TAP's assumption). Found in the catalog by its name or its size
+    ("2040"), whole."""
 
     kind: ClassVar[str] = "extrusion"
     aliases: ClassVar[tuple[str, ...]] = ("extrusion", "t-slot", "tslot", "aluminium extrusion", "aluminum extrusion",
@@ -114,6 +117,13 @@ class ExtrusionSpec(_BoughtIn):
             k = round(length / self.grid.value)
             out += [(side, (i - (k - 1) / 2) * self.grid.value) for i in range(k)]
         return tuple(out)
+
+    def taps(self) -> tuple:
+        """Each end tap's centre in the section, `((x, y), ...)` (mm): one per module, at its bore (Misumi drills one
+        per module: the 2020's centre, a 2040's two, a 4040's four corners)."""
+        g = self.grid.value
+        kx, ky = max(1, round(self.w.value / g)), max(1, round(self.h.value / g))
+        return tuple(((i - (kx - 1) / 2) * g, (j - (ky - 1) / 2) * g) for i in range(kx) for j in range(ky))
 
     def body_area(self) -> float:
         """The modelled section's area (mm²): its outline less its slots' channels."""
@@ -210,9 +220,12 @@ MISUMI_NUTS_ANALOGY = Source(MISUMI_NUTS.title, MISUMI_NUTS.where, "maker", url=
                                   "research lists only HNTT6-6 for the 6 series: check the part number")
 
 
+NUT_FREE = sourced(0.2 * mm, NUT_TYPICAL)  # the slot's free depth under a T-nut's core: its thread ends at the floor
+
+
 def _tnut(name, slot, screw, length, depth, src=MISUMI_NUTS) -> TNutSpec:
     return TNutSpec(name, sourced(slot * mm, src), screw, sourced((slot - 0.4) * mm, NUT_TYPICAL),
-                    sourced(length * mm, NUT_TYPICAL), sourced((depth - 0.2) * mm, NUT_TYPICAL))
+                    sourced(length * mm, NUT_TYPICAL), sourced(depth * mm - NUT_FREE, NUT_TYPICAL))
 
 
 HNTT5_3, HNTT5_4, HNTT5_5 = (_tnut(f"HNTT5-{s.name[1:]}", 6, s, 10, 6.0) for s in (M3, M4, M5))

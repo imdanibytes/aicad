@@ -2,6 +2,9 @@
 check of this file (a cold build is about a minute). It builds clean and passes each kind of check: the three axes'
 sweep with the cutter allowed into the spoilboard, the working area, the drives at their stated cut and supply with
 Z held by its counterbalance, every bought part's screws, the feet."""
+import ast
+import math
+import re
 import shutil
 from pathlib import Path
 
@@ -126,3 +129,55 @@ def test_the_feet_carry_the_machine(router):
     assert c.passed and c.warns is None, c.message
     assert c.message.startswith("48.3kg on 5 feet") and "within NEWPORT_M_SA2_FT_70's 8kg to 12kg per foot" in \
         c.message, c.message
+
+
+SOURCE = (ROUTER / "parts" / "router.py").read_text(encoding="utf-8")
+DOC = ast.get_docstring(ast.parse(SOURCE))
+
+
+def _flat(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _inward(value: float, up: bool) -> str:
+    """`value` to three significant figures, rounded toward the band's inside (R1 final review, carry-over 5)."""
+    step = 10 ** (math.floor(math.log10(value)) - 2)
+    n = value / step
+    return f"{(math.ceil(n - 1e-9) if up else math.floor(n + 1e-9)) * step:.3g}"
+
+
+def test_the_docstrings_numbers_are_the_builds(router):
+    """R1 final review, carry-overs 5 and 15: the docstring's critical speeds were stale (the 9.7 root gives 9,556 to
+    56,157rpm) and its holding band rounded outward (a 37.3N strut lifts Z; 37.2N holds it). Both are the build's."""
+    speeds = [_input(c, "critical").value.value for c in _checks(router, "drives(") if c.name.endswith(": speed")]
+    assert f"critical speeds {min(speeds):,.0f} to {max(speeds):,.0f}rpm" in _flat(DOC), (min(speeds), max(speeds))
+    [hold] = [c for c in _checks(router, "drives(") if c.path == "router.x.z" and c.name.endswith(": holding")]
+    weight, guides = _input(hold, "weight").value.value, _input(hold, "guides").value.value
+    band = f"{_inward(weight - guides, True)} to {_inward(weight + guides, False)}N holds it"
+    assert band == "32.5 to 37.2N holds it", band
+    assert _flat(SOURCE).count(band) == 2, band  # the module's docstring and ZStage's
+
+
+@pytest.fixture(scope="module")
+def moved(tmp_path_factory):
+    """The docstring's second command, the axes at a corner of their travel: one more router build (about a minute)."""
+    [line] = [line for line in DOC.splitlines() if "the axes moved" in line]
+    overrides = dict(o.split("=") for o in re.findall(r"-o (\S+)", line))
+    assert overrides == {"x_pos": "150mm", "y_pos": "-150mm", "z_pos": "-40mm"}, overrides
+    root = Path(shutil.copytree(ROUTER, tmp_path_factory.mktemp("m") / "router", ignore=IGNORE))
+    return build_file("parts/router.py", root=root, overrides=overrides)
+
+
+def test_the_documented_moved_pose_builds_and_covers_its_area(moved):
+    """R1 final review, M13: at the docstring's moved pose covers failed ("short 150mm on +y": the area's corners were
+    fixed machine coordinates read at the built pose, so moving the table moved the area off it). The area goes with
+    the table; feet_ok reads the built pose and warns of the one foot under its window, as the docstring says."""
+    assert moved.ok, [d.message for d in moved.diagnostics if d.level == "error"]
+    [c] = _checks(moved, "covers")
+    assert c.passed and "x.z.cutter.tip reaches all of" in c.message and "(300mm x 300mm)" in c.message, c.message
+    assert "to spare 0mm on -x, 0mm on +x, 0mm on -y, 0mm on +y" in c.message, c.message
+    others = [c for c in moved.checks if not c.passed or c.warns]
+    assert [(c.name, c.passed, c.warns) for c in others] == [("feet_ok", True, "foot-load")], \
+        [c.message for c in others]
+    assert "feet[2] 7.83kg under NEWPORT_M_SA2_FT_70's 8kg to 12kg per foot" in others[0].message, others[0].message
+    assert "feet[2] carries 7.83kg" in _flat(DOC)

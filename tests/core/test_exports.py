@@ -495,6 +495,25 @@ def test_an_export_inspects_and_renders_as_the_part_it_exports(machine):
     assert "error" not in shown and [v["view"] for v in shown["views"]] == ["iso"], shown.get("error")
 
 
+def test_render_and_export_part_of_a_motion_port_name_the_part_it_moves(machine):
+    """R1 final review, carry-over 18: `render --part` and `export --part` of a motion port said "is something other
+    than a part, not a part of this build"; they name the part it moves, as `--highlight` does."""
+    from aicad.actions import ACTIONS, run
+    from aicad.kernel.export import export
+
+    said = ("machine.gantry.lift: is a motion (a slide or a swing), not a part: give the part it moves, "
+            "machine.gantry.head.pen")
+    shown = run(ACTIONS["render"], machine, {"part": "gantry.lift", "views": ["iso"], "size": [160, 120],
+                                             "highlight": None, "labels": False, "section": None,
+                                             "print_pose": False})
+    assert shown["error"] == {"code": "bad-target", "message": said}, shown
+    out = export(machine, "stl", part="gantry.lift")
+    assert out["error"] == {"code": "bad-export-args", "message": said}, out
+    assert "error" not in run(ACTIONS["render"], machine, {"part": "machine.gantry.head.pen", "views": ["iso"],
+                                                           "size": [160, 120], "highlight": None, "labels": False,
+                                                           "section": None, "print_pose": False})
+
+
 def test_help_addressing_says_an_export_measures_as_its_part():
     from aicad.help_pages import addressing_text
 

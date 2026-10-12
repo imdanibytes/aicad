@@ -35,3 +35,18 @@ def test_each_code_line_is_a_recipe_line():
     source = inspect.getsource(recipes)
     missing = [line for line in lines if line not in source]
     assert lines and not missing, missing
+
+
+def test_the_motor_is_jointed_to_the_coupler():
+    """R1 final review, carry-over 16: the recipe placed the motor with .at(), 0.3mm off the coupler's seat; it is
+    jointed to it, as the README's axis is."""
+    import math
+
+    from aicad.kernel.evaluate import evaluate, port_frame
+
+    text = skills.resource_text("building-mechanisms", "decisions.md")
+    assert "joint(self.coupler.seat_a, self.motor.shaft_tip)" in text and "Nema(23, model=\"23HS22-2804S\").at(" \
+        not in text
+    built = evaluate(recipes.BallScrewAxis())
+    tip, seat = port_frame(built, built.part.motor.shaft_tip), port_frame(built, built.part.coupler.seat_a)
+    assert math.dist(tip.origin, seat.origin) < 1e-6, (tip.origin, seat.origin)

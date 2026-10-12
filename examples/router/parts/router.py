@@ -52,13 +52,20 @@ allowed 2mm into the spoilboard (closest: X's plate to its bed 2mm, Y's table ov
 1mm into the board), X's drag chain re-solved at every step, its lower run resting on the beam (its tray). covers on
 the 300 x 300 working area (0mm to spare: the travel is the area). drives on each axis, four results each: the
 torque (Y 155mN·m needed at 1500rpm against 169 available at 48V, x1.1; X 161, x1.1, its 10.3kg moving mass carrying
-Z; Z 93.1 against 894 at 300rpm), the speed (critical speeds 9,647 to 56,690rpm and the DN limit 4,082rpm: x2.7),
+Z; Z 93.1 against 894 at 300rpm), the speed (critical speeds 9,556 to 56,157rpm and the DN limit 4,082rpm: x2.7),
 the thrust (a stalled 1.2N·m motor pushes 1.72kN into a BK10 rated 3.1kN, x1.8; under the coupler's 2N·m, x1.7) and
 the holding (Z's 34.9N weight, the strut's 35N within the guides' 2.4N friction of it: 32.5 to 37.2N holds it).
 screw_fits and reach on every bought part's screws (rails, carriages, nuts, BK10s, BF10s, motors, the couplers'
 clamp screws, the board) and the router's own. The NEMA 23 card on each motor plate. feet_ok: 9.06 to 10.1kg on each
 of five feet, within their 8 to 12kg, three under the gantry at the back where the centre of mass is (63.1mm behind
 the middle): six would carry 6 to 10kg each, under the window.
+
+The axes moved (the second command: X and Y at a corner of their travel, Z 40mm down). The working area goes with the
+table (its corners are read where the parts are built: y offset by y_pos), and every check passes as above but one:
+feet_ok reads the built pose, and there feet[2] carries 7.83kg (the back left), under its 8kg: a foot-load
+warning. The table's 5.3kg and X's 10.3kg move the centre of mass 63 x 33mm over the travel, more than five of these
+feet under this base can keep within 8 to 12kg at every corner (estimated, placing them for it): the feet are placed
+for the machine built mid-travel, the first command, where each is within its window.
 
 Not checked (R2): the tip's deflection under the cut (the cutter, the carriages, the screw and the frame in series);
 reach with a part removed (the carriage screws go in before the plates carry anything); the feet's M6 studs (a stud
@@ -285,7 +292,10 @@ class Router(Assembly):
     def checks(self):
         x, y, z = self.x.travel, self.y.travel, self.x.ztravel
         yield mech.turns(self, [x, y, z], allow=[(self.x.cutter, self.y.spoil, 2 * mm)])  # into the spoilboard
-        area = (xyz(x=-150 * mm, y=-150 * mm, z=SPOIL_TOP), xyz(x=150 * mm, y=150 * mm, z=SPOIL_TOP))
+        # the area on the table, which Y moves along +y: its corners are read where the parts are built, so they go
+        # with the table's own position (at any -o y_pos=) and the spindle's axis over x 0, y 0 at mid-travel
+        area = (xyz(x=-150 * mm, y=self.y_pos - 150 * mm, z=SPOIL_TOP),
+                xyz(x=150 * mm, y=self.y_pos + 150 * mm, z=SPOIL_TOP))
         yield mech.covers(self.x.cutter.tip, area, by=[x, y, z], on=self.y.spoil)
         yield feet_ok(self)
         yield screw_fits(M5, 20 * mm, through=self.left.bed_screws, into=self.x.bed.left_taps)

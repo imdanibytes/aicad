@@ -413,9 +413,10 @@ class BallScrewAxis(Assembly):
         self.rails = Rail("MGN12", 450 * mm).at_each([Pose(-225 * mm, y, 0 * mm) for y in (-50 * mm, 50 * mm)])
         self.carriages = Carriage("MGN12H").at_each([Pose(x, y, 0 * mm) for x in (-40 * mm, 40 * mm)
                                                      for y in (-50 * mm, 50 * mm)])
-        self.motor = Nema(23, model="23HS22-2804S").at(260 * mm, 0 * mm, 22 * mm, axis="-x")
         self.coupler = Coupler(6.35 * mm, 8 * mm, kind="slit")
         joint(self.screw.motor_tip, self.coupler.seat_b)
+        self.motor = Nema(23, model="23HS22-2804S")
+        joint(self.coupler.seat_a, self.motor.shaft_tip)
 
     def checks(self):
         slide = mech.Slide(self.table, along="+x", range=(-100 * mm, 100 * mm), at=0 * mm,

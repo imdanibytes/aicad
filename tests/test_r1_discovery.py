@@ -244,3 +244,48 @@ def test_the_catalog_finds_the_specs_own_words(query, finds, not_found):
         assert name in names, (query, name, names)
     for name in not_found:
         assert name not in names, (query, name, names)
+
+
+def test_covers_is_taught_with_z_in_by():
+    """R1 final review, M12: the skill, the README and the kit's docstring taught covers(..., by=[x, y]), which never
+    tests Z; each teaches every slide that moves the tip, Z included."""
+    import aicad.kits.mech
+
+    texts = {"skill": _cli("skill", "building-mechanisms"), "readme": README.read_text(encoding="utf-8"),
+             "kits.mech": aicad.kits.mech.__doc__}
+    for where, text in texts.items():
+        assert "by=[x, y, z]" in text and "by=[x, y])" not in text, where
+
+
+def test_the_belts_pages_drives_paragraph_points_to_r1():
+    """R1 final review, carry-over 17: `aicad help belts`' Sizing paragraph named drives' G2b arguments alone; it
+    names supply=, force= and counter= and points to `aicad help screws` for a ball or lead screw."""
+    text = " ".join(line.strip() for line in topic_text("belts").splitlines())
+    sizing = text[text.index("Sizing: mech.drives("):text.index("A worked axis")]
+    for words in ("supply=48", "force=30*N", "counter=", "aicad help screws", "mech.BallScrewPair"):
+        assert words in sizing, words
+
+
+def test_help_cutting_says_the_areas_corners_are_read_where_the_parts_are_built():
+    """R1 final review, M13: examples/router's area, two fixed corners on the moving table, fell off it when the table
+    was built elsewhere (-o y_pos=-150mm); the page says where the corners are read and how to keep them on it."""
+    text = " ".join(line.strip() for line in topic_text("cutting").splitlines())
+    assert "its corners are read where the parts are built" in text
+    assert "xyz(x=-150*mm, y=self.y_pos - 150*mm, z=...)" in text
+
+
+def test_the_readme_lists_every_mcp_resource():
+    """R1 final review, carry-over 19: the README's MCP paragraph omitted aicad://reference/screws, /cutting and
+    others; it lists every resource and template the server registers (a template's {name} written <name>)."""
+    pytest.importorskip("mcp")
+    import anyio
+
+    from aicad.mcp_server import create_server
+
+    server = create_server()
+    uris = {str(r.uri) for r in anyio.run(server.list_resources)}
+    uris |= {t.uri_template.replace("{", "<").replace("}", ">") for t in anyio.run(server.list_resource_templates)}
+    [para] = [line for line in README.read_text(encoding="utf-8").splitlines()
+              if line.startswith("The server has one tool per CLI command")]
+    listed = set(re.findall(r"`(aicad://[^`]*)`", para))
+    assert not uris - listed and not listed - uris, (sorted(uris - listed), sorted(listed - uris))

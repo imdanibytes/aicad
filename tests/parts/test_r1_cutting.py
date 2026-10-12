@@ -4,6 +4,7 @@ cap; no default force. The research's table, row by row."""
 import pytest
 
 from aicad import N, mm, rpm
+from aicad.core.units import force_text
 from aicad.core.graph import ModelError
 from aicad.core.units import Quantity
 from aicad.parts import EndMill, cutting, cutting_force, tool_data as td
@@ -40,7 +41,7 @@ def test_the_cut_names_its_coefficient_source_and_spread():
     assert cut.hm == pytest.approx(2 * 0.03 * 6 / (6 * 3.14159265), rel=1e-6)  # a slot: φe = π
     assert cut.across.to(N) == pytest.approx(3.14159265 / 4 * cut.ft.to(N), rel=1e-6)
     assert cut.axial.to(N) == pytest.approx(0.3 * cut.ft.to(N), rel=1e-6)
-    assert cutting.KIENZLE_AL.kind == "public" and cutting.PLASTICS_ASSUMED.note.startswith("assumed")
+    assert cutting.KIENZLE_AL.kind == "public" and cutting.PLASTICS_ASSUMED.note.startswith("assumed:")
 
 
 def test_the_spindles_power_caps_the_force():
@@ -56,7 +57,7 @@ def test_an_endmill_part_is_its_spec_and_a_coefficient_of_your_own():
     part = EndMill("C3D_201")
     a = cutting_force("hardwood", part, fz=0.1 * mm, ap=4 * mm, ae=6 * mm)
     b = cutting_force("hardwood", td.C3D_201, fz=0.1 * mm, ap=4 * mm, ae=6 * mm)
-    assert a.ft == b.ft
+    assert a.ft.to(N) == pytest.approx(b.ft.to(N), rel=1e-12)
     own = cutting_force("walnut", C6_2, fz=0.1 * mm, ap=4 * mm, ae=6 * mm, kc=Quantity(300, "stress"))
     assert own.kc == 300 and "your kc" in str(own)
 
@@ -70,3 +71,88 @@ def test_refusals_name_the_fix(call, words):
     with pytest.raises(ModelError) as exc:
         call()
     assert words in exc.value.message, exc.value.message
+
+
+# --- the batch-3 review (T7-I1..I3 and minors) ------------------------------------------------------------------------
+
+
+def test_a_slot_a_hair_wider_than_the_cutter_is_the_slot():
+    """T7-I1: a width computed from a diameter (float noise over D) is the slot, not a stray ValueError from acos."""
+    slot = cutting_force("hardwood", C6_2, fz=0.1 * mm, ap=2 * mm, ae=6 * mm)
+    noisy = cutting_force("hardwood", C6_2, fz=0.1 * mm, ap=2 * mm, ae=6 * (1 + 1e-12) * mm)
+    assert noisy.ft.to(N) == pytest.approx(slot.ft.to(N), rel=1e-9)
+    assert noisy.hm == slot.hm is None and "slot means" in str(noisy)
+
+
+@pytest.mark.parametrize("kwargs, words", [
+    ({"spindle": "DC52_500W"}, ["cutting_force spindle is a Spindle", "parts.spindle('DC52_500W')"]),
+    ({"spindle": td.DC52_500W, "rpm": 0 * rpm}, ["DC52_500W runs 3000rpm to 12000rpm", "rpm=12000*rpm"]),
+    ({"spindle": td.DC52_500W, "rpm": -100 * rpm}, ["DC52_500W runs 3000rpm to 12000rpm"]),
+    ({"spindle": td.DC52_500W, "rpm": 20000 * rpm}, ["DC52_500W runs 3000rpm to 12000rpm", "leave rpm= off"]),
+    ({"rpm": 12000 * rpm}, ["rpm= is the spindle's speed", "spindle=parts.spindle('DC52_500W')"]),
+    ({"ap": 21 * mm}, ["deeper than the MY_6MM_2F's 20mm of flutes", "passes of at most 20mm"]),
+    ({"kc": Quantity(0, "stress")}, ["kc is a specific cutting force over 0", "kc=300*N/mm**2"]),
+    ({"kc": Quantity(-50, "stress")}, ["kc is a specific cutting force over 0"]),
+])
+def test_a_spindle_speed_depth_or_coefficient_it_cannot_take_is_refused_naming_the_fix(kwargs, words):
+    """T7-I2 and the minors: a string for the spindle, a speed it does not run at (0, negative, over its top), a
+    speed with no spindle, a depth past the flutes, a coefficient of 0 or less: each a ModelError naming the fix."""
+    cut = {"fz": 0.1 * mm, "ap": 4 * mm, "ae": 6 * mm, **kwargs}
+    with pytest.raises(ModelError) as exc:
+        cutting_force("hardwood", C6_2, **cut)
+    assert exc.value.code == "bad-check-args"
+    for word in words:
+        assert word in exc.value.message, exc.value.message
+
+
+def test_a_depth_past_a_catalogue_cutters_flutes_names_a_longer_one():
+    with pytest.raises(ModelError) as exc:
+        cutting_force("hardwood", td.C3D_201, fz=0.05 * mm, ap=22 * mm, ae=6.35 * mm)
+    assert "C3D_205E" in exc.value.message and "19.05mm of flutes" in exc.value.message, exc.value.message
+
+
+def test_the_forces_print_as_forces_never_in_scientific_notation():
+    """T7-I3: a heavy cut (1in of flutes deep in 6061) prints its forces through force_text: kN, never 1.6e+02N."""
+    cut = cutting_force("aluminium_6061", td.C3D_205E, fz=0.2 * mm, ap=25 * mm, ae=6.35 * mm,
+                        spindle=td.VFD65_1500W)
+    text = str(cut)
+    assert "e+0" not in text and "e-0" not in text, text
+    for q in (cut.ft, cut.feed, cut.across, cut.axial, cut.cap):
+        assert force_text(q) in text, (force_text(q), text)
+    assert force_text(cut.ft).endswith("kN"), text
+
+
+def test_a_cut_under_the_spindles_power_does_not_stall_it():
+    cut = cutting_force("hardwood", C6_2, fz=0.05 * mm, ap=1 * mm, ae=6 * mm, spindle=td.DC52_500W,
+                        rpm=12000 * rpm)
+    assert cut.ft.to(N) < cut.cap.to(N) and "caps F̄t at 50.4N at 12000rpm" in str(cut)
+    assert "stalls" not in str(cut), str(cut)
+
+
+def test_a_wood_or_plastic_cut_prints_its_band_and_a_plastic_says_assumed():
+    wood = str(cutting_force("hardwood", C6_2, fz=0.1 * mm, ap=2 * mm, ae=6 * mm))
+    plastic = str(cutting_force("hdpe", C6_2, fz=0.1 * mm, ap=2 * mm, ae=6 * mm))
+    assert "spread ±40%" in wood and "spread ±40%" in plastic and "assumed: " in plastic, plastic
+    assert "assumed" not in wood, wood
+
+
+def test_mdf_names_tengs_conflicting_figure():
+    """The research's other MDF figure (Teng 2014: 800 to 1600N/mm² in orthogonal cutting) is noted beside the 91."""
+    text = str(cutting_force("mdf", td.C3D_251, fz=0.1 * mm, ap=6 * mm, ae=6.35 * mm))
+    assert "Teng" in text and "800 to 1600N/mm²" in text, text
+
+
+def test_a_partial_width_cut_says_its_components_are_the_slots_ratios():
+    """The components are the slot's means (π/4 splits): exact for ae = D only; F̄t holds at any width."""
+    adaptive = str(cutting_force("aluminium_6061", C6_2, fz=0.03 * mm, ap=6 * mm, ae=0.6 * mm))
+    assert "slot means" not in adaptive and "the slot's ratios" in adaptive, adaptive
+    assert "slot means" in str(cutting_force("aluminium_6061", C6_2, fz=0.03 * mm, ap=0.5 * mm, ae=6 * mm))
+
+
+def test_kienzles_band_is_said_to_widen_outside_the_measured_chip_thickness():
+    """Kienzle's (350, 0.25) is within ±35% of Rubeo and Schmitz's 6061 at hm 0.016 to 0.078mm; a 0.6µm chip is past
+    it, and the text says so."""
+    thin = cutting_force("aluminium_6061", C6_2, fz=0.03 * mm, ap=1 * mm, ae=0.001 * mm)
+    assert thin.hm < 0.016 and "outside the measured hm 0.016 to 0.078mm" in str(thin), str(thin)
+    inside = cutting_force("aluminium_6061", C6_2, fz=0.05 * mm, ap=1 * mm, ae=6 * mm)
+    assert 0.016 <= inside.hm <= 0.078 and "outside the measured" not in str(inside), str(inside)

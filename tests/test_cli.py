@@ -187,7 +187,7 @@ def test_an_unknown_override_is_a_build_error(enclosure, capsys):
     lines = out.splitlines()
     # M2d: the skills block; L1: the counts line comes before the rows
     [status] = [line for line in ends(lines, [*EVERY_BUILD, FDM]) if line.startswith(("ok — ", "FAILED — "))]
-    assert status.startswith("FAILED — 1 error")
+    assert status.startswith("FAILED — 1 error (unknown-param), 0 checks passed")
 
 
 def test_a_failed_build_still_shows_the_partial_tree(mixed, capsys):
@@ -496,7 +496,7 @@ def test_test_summarises_each_file_and_totals(mixed, capsys):
     code, out, _ = _run(capsys, "test")
     assert code == 1
     lines = out.splitlines()
-    assert lines[0].startswith("parts/bad.py  FAILED — 1 error")
+    assert lines[0] == "parts/bad.py  FAILED — 1 error (user-code-error), 0 checks passed"
     assert any("user-code-error" in line and line.startswith("  ") for line in lines)
     assert "parts/good.py  ok — 0 checks passed" in lines
     assert "parts/helper.py  skipped (no part)" in lines

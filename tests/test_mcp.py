@@ -284,16 +284,16 @@ def test_an_action_on_a_failed_build_says_so_first(tools, enclosure):
                                                   "checked": False}
     assert result.structured_content["kind"] == "part"
     lines = text_of(result).splitlines()
-    assert lines[0] == "build FAILED — 1 error, checks not run"
+    assert lines[0] == "build FAILED — 1 error (user-code-error), checks not run"
     assert "part bad (Bad)  parts/bad.py:4  [incomplete]" in lines
-    assert "user-code-error" in lines[-1] and lines[-2] == "FAILED — 1 error, checks not run"
+    assert "user-code-error" in lines[-1] and lines[-2] == "FAILED — 1 error (user-code-error), checks not run"
 
 
 def test_a_failed_build_is_not_an_error(tools, enclosure):
     result = call(tools.build, file="parts/bad.py")
     assert not result.is_error
     assert result.structured_content["ok"] is False and result.structured_content["build"]["errors"] == 1
-    assert text_of(result).splitlines()[0] == "build FAILED — 1 error, 0 checks passed"
+    assert text_of(result).splitlines()[0] == "build FAILED — 1 error (user-code-error), 0 checks passed"
     result = call(tools.export, file="parts/bad.py", format="stl")
     assert not result.is_error and result.structured_content["error"]["code"] == "export-blocked"
 
@@ -392,7 +392,7 @@ def test_a_worker_that_cannot_start_is_an_internal_failure(enclosure):
     reply = result.structured_content
     assert reply["ok"] is False and reply["diagnostics"][0]["code"] == "worker-error" and reply["tree"] is None
     assert reply["build"] == {"ok": False, "errors": 1, "warnings": 0, "failed_checks": 0}
-    assert text_of(result).splitlines()[0] == "build FAILED — 1 error, 0 checks passed"
+    assert text_of(result).splitlines()[0] == "build FAILED — 1 error (worker-error), 0 checks passed"
     result = call(broken.measure, file="parts/enclosure.py", expr="enclosure.lid.volume")
     assert result.is_error and result.structured_content["error"]["code"] == "worker-error"
     assert result.structured_content["build"]["ok"] is False
@@ -422,7 +422,7 @@ def test_a_worker_that_dies_is_a_structured_result(tools, enclosure):
     assert not result.is_error
     assert result.structured_content["error"]["code"] == "worker-exit"
     assert result.structured_content["build"]["ok"] is False
-    assert text_of(result).splitlines()[0] == "build FAILED — 1 error, 0 checks passed"
+    assert text_of(result).splitlines()[0] == "build FAILED — 1 error (worker-exit), 0 checks passed"
     assert "worker-exit" in text_of(result)
     result = call(tools.build, file="parts/exits.py")
     assert not result.is_error and result.structured_content["diagnostics"][0]["code"] == "worker-exit"

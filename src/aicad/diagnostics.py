@@ -280,6 +280,16 @@ def _count(n: int, noun: str) -> str:
     return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
 
 
+def _error_count(codes: list[str]) -> str | None:
+    """The errors' share of the counts line, naming the first error's code so a reader of that line alone knows why
+    the build failed: `1 error (bad-override)`, `3 errors (bad-override, +2)` (`+2` more errors, whatever their
+    codes); None where there are none."""
+    if not codes:
+        return None
+    rest = f", +{len(codes) - 1}" if len(codes) > 1 else ""
+    return f"{_count(len(codes), 'error')} ({codes[0]}{rest})"
+
+
 def _check_message(check) -> str:
     """A failed check's message as its text-form row shows it: a `follows-rule` check's (M2e) leaves out the rule
     sentence its name already ends with, `measured 129mm, expected <= 115mm (<source>)`."""
@@ -322,11 +332,12 @@ def _inputs_detail(check) -> str | None:
 
 def format_result(result, root: str | os.PathLike | None = None, *, passed: bool = False) -> str:
     """The compact text form of a `BuildResult` (L1 spec §6). The first line counts:
-    `ok — 18 checks passed, 1 warning, 1 info` or `FAILED — 1 error, 18 checks passed, 1 failed, 1 warning`:
-    zero counts are left out, except checks passed (always shown: `0 checks passed` means no checks ran); errors
-    come first, info last; allowed diagnostics are listed but not counted; a result whose checks did not run
-    (`checked` False: `inspect`, `measure`, `query` and `render` by default) reads `checks not run` in place of
-    the checks passed. Then one row per item: errors, failed checks (each followed, indented four spaces, by
+    `ok — 18 checks passed, 1 warning, 1 info` or `FAILED — 1 error (bad-override), 18 checks passed, 1 failed,
+    1 warning`: the errors' count names the first error's code (`3 errors (bad-override, +2)`: two more follow),
+    so the line alone says why a build failed; zero counts are left out, except checks passed (always shown:
+    `0 checks passed` means no checks ran); errors come first, info last; allowed diagnostics are listed but not
+    counted; a result whose checks did not run (`checked` False: `inspect`, `measure`, `query` and `render` by
+    default) reads `checks not run` in place of the checks passed. Then one row per item: errors, failed checks (each followed, indented four spaces, by
     `measured X; required Y` where its message does not already say them, and an engineering check's inputs, G2b),
     passing checks with `passed` only (`--checks`, MCP `checks="all"`; an engineering check's inputs under its row),
     warnings, then info. Columns are separated by two spaces and left-aligned; sources are shown relative to `root`
@@ -363,10 +374,10 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
     rows = [(tuple(_one_line(cell) for cell in row), detail) for row, detail in rows]
 
     unsuppressed = [d for d in diags if d.suppressed_reason is None]
-    errors = sum(d.level == ERROR for d in unsuppressed)
+    error_codes = [d.code for d in unsuppressed if d.level == ERROR]
     warnings = sum(d.level == WARNING for d in unsuppressed)
     infos = sum(d.level == INFO for d in unsuppressed)
-    counts = [_count(errors, "error") if errors else None,
+    counts = [_error_count(error_codes),
               "checks not run" if not getattr(result, "checked", True) else
               f"{len(passing)} check passed" if len(passing) == 1 else f"{len(passing)} checks passed",
               f"{len(failed)} failed" if failed else None,

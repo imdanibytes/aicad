@@ -158,7 +158,7 @@ def test_measure_json_says_the_checks_did_not_run(project, capsys):
 def test_measure_on_a_failed_build_still_reports_its_error(project, capsys):
     code, out = _run(capsys, "measure", "parts/bad.py", "bad.volume")
     assert code == 1
-    assert "FAILED — 1 error, checks not run" in out.splitlines()
+    assert "FAILED — 1 error (user-code-error), checks not run" in out.splitlines()
     assert "user-code-error" in out
 
 

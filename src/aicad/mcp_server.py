@@ -13,9 +13,9 @@ Every reply is a `CallToolResult`:
 
 - **text**: the CLI's text form (`aicad.replies`), which is compact, with
   sources relative to the project root. When the build is not ok it starts
-  with a one-line status (`build FAILED — 1 error, 0 checks passed`) and
-  ends with the build's text form, whose own first line is its counts line
-  (L1); passing checks are only counted unless `build` or `test` is given
+  with a one-line status (`build FAILED — 1 error (bad-override), 0 checks
+  passed`) and ends with the build's text form, whose own first line is its
+  counts line (L1); passing checks are only counted unless `build` or `test` is given
   `checks="all"`. `inspect`, `measure`, `query` and `render` do not run
   the model's checks unless given `checks=true` (`render` with
   `highlight=["diagnostics"]` does, unless `checks=false`), as the CLI's
@@ -441,9 +441,9 @@ class AicadTools:
         """Build a part file and report its diagnostics and checks. Call it after every edit.
 
         Returns the short part tree (a line per part: path, params with values, port count), then the counts line
-        (`ok — 18 checks passed, 1 warning` or `FAILED — 1 error, ...`), then one row per error, failed check
-        (with what it measured and needs), warning and info (`source  path  level  code  message`; the passing
-        checks too with `checks="all"`), and last the skills that apply to the design
+        (`ok — 18 checks passed, 1 warning` or `FAILED — 1 error (bad-override), ...`: the first error's code is on it),
+        then one row per error, failed check (with what it measured and needs), warning and info
+        (`source  path  level  code  message`; the passing checks too with `checks="all"`), and last the skills that apply to the design
         (`skills: designing-an-object, ... (aicad skill NAME, aicad://skills/NAME)`), each with why and its
         Check items (`[ ] intake: ...`): read each skill and answer each item (`skills=false` leaves them out of
         the text once read, and the cards block with them). Structured: `BuildResult.to_dict()`

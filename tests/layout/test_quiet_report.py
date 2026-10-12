@@ -61,7 +61,7 @@ def test_a_passing_build_is_one_line():
 
 def test_errors_lead_the_counts():
     error = Diagnostic("error", "feature-failed", "a.round", "fillet r=3mm failed", source="a.py:4")
-    assert format_result(result_of([], [error])).splitlines()[0] == "FAILED — 1 error, 0 checks passed"
+    assert format_result(result_of([], [error])).splitlines()[0] == "FAILED — 1 error (feature-failed), 0 checks passed"
 
 
 def test_a_failed_check_gives_measured_and_required_when_its_message_does_not():
@@ -98,6 +98,23 @@ def test_build_status_and_test_text_read_the_first_line():
                               "parts/b.py  ok — 2 checks passed",
                               "FAILED — 1 of 2 parts failed"]
     assert "  b.py:1  b  pass  wide  passed" in test_text(out, checks=True)
+
+
+def test_the_first_errors_code_reaches_the_status_line_and_each_files_line():
+    # `aicad test` prints a file's counts line after its name and MCP labels a build's, so the code travels with it
+    errors = [Diagnostic("error", "bad-override", "a", "x", source="a.py:2"),
+              Diagnostic("error", "unknown-param", "b", "y", source="a.py:3"),
+              Diagnostic("error", "bad-override", "c", "z", source="a.py:4")]
+    text = format_result(result_of([], errors))
+    assert text.splitlines()[0] == "FAILED — 3 errors (bad-override, +2), 0 checks passed"
+    assert build_status(text) == "build FAILED — 3 errors (bad-override, +2), 0 checks passed"
+    one = format_result(result_of([], errors[:1]))
+    out = {"root": "/r", "skipped": [], "parts": [
+        {"target": "parts/a.py", "ok": False, "text": text, "result": {}},
+        {"target": "parts/b.py", "ok": False, "text": one, "result": {}}]}
+    lines = test_text(out)
+    assert "parts/a.py  FAILED — 3 errors (bad-override, +2), 0 checks passed" in lines
+    assert "parts/b.py  FAILED — 1 error (bad-override), 0 checks passed" in lines
 
 
 def test_the_cli_build_and_test_take_checks(project, capsys):

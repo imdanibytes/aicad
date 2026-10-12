@@ -350,3 +350,42 @@ def test_a_spec_naming_no_screw_draws_bare_holes_at_every_site(part, spec, holes
     assert made.spec is None and made.r > 0, (part, made.spec)
     assert getattr(built, port).hardware is None
     assert "its spec names no screw: give it one" in screw_field_hint(made), (part, screw_field_hint(made))
+
+
+# --- batch 8 (M2): a bought part's holes are drilled from the side its screw heads sit ------------------------------
+
+
+def _tapped_plate(screw, pitch):
+    class TappedPlate(Part):
+        process = "cnc"
+        material = "aluminium_6061"
+
+        def build(self):
+            self.slab = Box(80 * mm, 60 * mm, 10 * mm).at(0 * mm, 0 * mm, -10 * mm)
+            self.taps = Holes(hole.tapped(screw), 10 * mm, at=[xyz(x=-pitch / 2, y=0 * mm), xyz(x=pitch / 2, y=0 * mm)]
+                              ).through(self.slab.top)
+
+    return TappedPlate()
+
+
+@pytest.mark.parametrize("make, pitch, screw, length", [
+    (lambda: PillowBlock("KFL08"), data.KFL08.hole_pitch, M4, 20 * mm),  # 11 of flange, 9 into the plate
+    (lambda: PillowBlock("KP08"), data.KP08.hole_pitch, M4, 35 * mm),  # 29 of block, 6 into the plate
+    (lambda: ShaftSupport("SK8"), data.SK8.hole_pitch, M5, 12 * mm),  # 6 of base, 6 into the plate
+])
+def test_a_housed_bearing_and_a_shaft_support_screw_down_onto_a_tapped_plate(make, pitch, screw, length):
+    """M2: the KFL08, KP08 and SK8 holes were drilled from their mounting face, so screw_fits into a plate's taps said
+    they "face opposite ways" and reach brought the key from under the plate: drilled from the top (the flange's, the
+    foot's, the base plate's), both pass."""
+    class Mounted(Assembly):
+        def build(self):
+            self.plate = _tapped_plate(screw, _plain(pitch))
+            self.block = make()
+
+        def checks(self):
+            yield screw_fits(screw, length, through=self.block.holes, into=self.plate.taps)
+            yield reach(self.block.holes)
+
+    result = build(Mounted())
+    assert result.ok and len(result.checks) == 2 and all(c.passed for c in result.checks), \
+        [(c.passed, c.message) for c in result.checks] + [d.message for d in result.diagnostics]

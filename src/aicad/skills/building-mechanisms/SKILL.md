@@ -101,4 +101,4 @@ More in `resources/sounds-like.md`.
 - `aicad help screws`: a ball-screw drive's parts and drives' speed, thrust and holding; `aicad help cutting`: the
   tip, the cut, turns(allow=), covers, drag chains, feet_ok.
 - `examples/router` (in aicad's repository): a desktop router, one ball-screw stage placed three times: 300 x 300
-  x 80mm of travel on a moving table, Z counterbalanced, 48.2kg on five rated feet, 156 checks.
+  x 80mm of travel on a moving table, Z counterbalanced, 48.3kg on five rated feet, 156 checks.

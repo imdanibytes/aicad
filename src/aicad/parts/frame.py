@@ -120,9 +120,10 @@ class TNut(Part):
     """A T-nut in a T-slot (`TNut("HNTT5-5")`, Misumi): its core, top at z = 0 (the slot's mouth, flush), the rest
     below it in the slot, `length` along y; tapped for its `screw` from the top down to the slot's floor (its height
     and the slot's free depth under it, 6mm on an HNTT5: a screw longer than its grip and that bottoms out on the
-    profile). Ports `slot` (the top, n −z: `joint(self.beam.slot_y0, self.nut.slot)` sets it in that slot, along the
-    profile with `turn=`) and `screws` (the tapped hole, its hardware the screw); Holes `thread`
-    (`screw_fits(M5, 10*mm, through=self.bracket.holes_a, into=self.nut.thread)`: a 4mm bracket leg and 6mm in it)."""
+    profile; `screw_fits` counts only its thread, its height, as engagement). Ports `slot` (the top, n −z:
+    `joint(self.beam.slot_y0, self.nut.slot)` sets it in that slot, along the profile with `turn=`) and `screws` (the
+    tapped hole, its hardware the screw); Holes `thread` (`screw_fits(M5, 10*mm, through=self.bracket.holes_a,
+    into=self.nut.thread)`: a 4mm bracket leg, 5.8mm in its thread, its tip at the slot's floor)."""
 
     process = "none"
     material = "steel"
@@ -132,6 +133,11 @@ class TNut(Part):
         if name is not None:
             params["spec"] = t_nut(name)
         super().__init__(**params)
+
+    def thread_length(self) -> float:
+        """Its own thread (mm, batch 8): its height; its tapped hole runs on to the slot's floor under it, air that
+        `screw_fits` counts as room for the tip, not as engagement."""
+        return self.spec.height.value
 
     def build(self):
         s = self.spec

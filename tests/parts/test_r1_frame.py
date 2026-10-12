@@ -198,7 +198,11 @@ def test_a_screw_longer_than_the_nut_and_the_slot_under_it_bottoms_out(length):
 
 def test_the_stock_screw_into_a_t_nut_engages_the_nut_to_the_slots_floor():
     [c] = build(ScrewedCorner()).checks
-    assert c.status == "pass" and "M5x10 engages 6.0mm in the 6mm tapped hole" in c.message, c.message
+    # batch 8 (carry-over 14): was "engages 6.0mm in the 6mm tapped hole (needs 5mm: exactly that, no margin)": the
+    # 6.0 counted the slot's 0.2mm of air under the 5.8mm nut, and the zero margin was to the floor, not to the 5mm
+    assert c.status == "pass" and "M5x10 engages 5.8mm of its 5.8mm thread, its tip 0.2mm past it in the 6mm tapped " \
+        "hole (needs 5mm; its tip at the hole's floor, no room past it)" in c.message, c.message
+    assert "exactly that" not in c.message, c.message
     nut = TNut("HNTT5-5").record()
     assert nut.thread.depth == pytest.approx(fd.HNTT5_5.height.value + fd.NUT_FREE.value)  # the slot's 6mm
     assert fd.NUT_FREE.source is fd.NUT_TYPICAL and "slot" in TNut.__doc__ and "bottoms out" in TNut.__doc__

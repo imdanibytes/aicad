@@ -548,6 +548,10 @@ def measure_screw_fits(node: Built, decl, profile) -> Outcome:
     size, kind = size_name(decl.screw), into.spec.purpose
     expected = f"{lo:g}mm to {hi:g}mm" if hi is not None else Bound(">=", lo_q)
     hole_text = f"the {hi:g}mm {kind} hole" if hi is not None else f"the {kind} hole"
+    # R1 batch 8 (carry-over 14): a part whose thread is shorter than its tapped hole (a T-nut: its height, the hole
+    # on to the slot's floor) says so; a screw engages only its thread, its tip in the rest
+    thread_of = getattr(type(i_built.part), "thread_length", None)
+    thread = thread_of(i_built.part) if callable(thread_of) else None
     worst, widest, grips = None, 0.0, []
     for t_hole, i_hole in _paired(t_holes, i_holes):
         (_, _, ta), (ip, _, ia) = t_hole, i_hole
@@ -562,16 +566,22 @@ def measure_screw_fits(node: Built, decl, profile) -> Outcome:
         grip, widest = _grip(along, bear), max(widest, off)
         grips.append((grip, ia.name(into)))
         engaged = length - grip
-        margin = min(engaged - lo, (hi - engaged) if hi is not None else math.inf)
+        margin = min(min(engaged, thread if thread is not None else engaged) - lo,
+                     (hi - engaged) if hi is not None else math.inf)
         if worst is None or margin < worst[0]:
             worst = (margin, engaged, ip, f"{ta.name(through)} into {ia.name(into)}")
     margin, engaged, where, pair = worst
     measured = round(engaged, 6) * mm
     if margin >= -FIT_TOL:
-        return _rated(decl, profile, Outcome(PASS, f"{size}x{length:g} engages {engaged:.1f}mm in {hole_text} (needs "
-                                                  f"{lo:g}mm{_no_margin(margin)}), coaxial within {widest:.2f}mm",
+        threaded = min(engaged, thread) if thread is not None else engaged
+        said = (f"{size}x{length:g} engages {threaded:.1f}mm of its {thread:g}mm thread, its tip "
+                f"{engaged - thread:.1f}mm past it in {hole_text}" if thread is not None and engaged > thread + FIT_TOL
+                else f"{size}x{length:g} engages {engaged:.1f}mm in {hole_text}")
+        floor = "; its tip at the hole's floor, no room past it" if hi is not None and hi - engaged <= FIT_TOL else ""
+        return _rated(decl, profile, Outcome(PASS, f"{said} (needs {lo:g}mm{_no_margin(threaded - lo)}{floor}), "
+                                                  f"coaxial within {widest:.2f}mm",
                                              measured, expected, where), t_built, i_built, len(grips),
-                      min(g for g, _ in grips), engaged)
+                      min(g for g, _ in grips), threaded)
     fits = _fitting(decl.screw, size, min(grips), max(grips), lo, hi, hole_text, kind)
     uneven = max(grips)[0] - min(grips)[0] > FIT_TOL
     worst_pair = f" (worst: {pair})" if uneven else ""

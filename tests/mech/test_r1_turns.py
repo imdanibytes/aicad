@@ -670,3 +670,90 @@ def test_a_box_of_slides_not_square_is_refused(listed):
     assert not c.passed and c.code == "bad-check-args", (c.code, c.message)
     assert "head's and pin's slides are not square to each other" in c.message, c.message
     assert _check("slant", base=Slanted, listed="xy").passed
+
+
+# --- batch 7: turns([one slide]); covers counts each axis once and says when the tip stays under the area; an allowed
+# pair's closest reading labelled; a skewed box names how far off square ------------------------------------------------
+
+
+def test_a_list_of_one_slide_is_that_slide():
+    """m1: turns(self, [x]) was refused ("turns takes a list of Slides ... got [Slide(...)]"): it sweeps x, as
+    turns(self, x) does."""
+    class One(Mill):
+        def checks(self):
+            x = self.slides()[0]
+            yield mech.turns(self, [x], name="listed")
+            yield mech.turns(self, x, name="alone")
+
+    got = {c.name: c for c in build(One()).checks if c.name in ("listed", "alone")}
+    assert got["listed"].passed and got["listed"].message == got["alone"].message, got["listed"].message
+
+
+class Twice(Mill):
+    """by= with x given twice, or a second slide moving the head along x (a dual-drive gantry's other screw), or a
+    fine stage on the pin, ±10mm along x on the head (it carries the pin): stacked, it adds reach."""
+
+    by = "twice"
+
+    def checks(self):
+        x, y, z = self.slides()
+        x2 = mech.Slide(self.head, along="+x", range=(-40 * mm, 40 * mm), at=0 * mm, carried=[self.pin])
+        fine = mech.Slide(self.pin, along="+x", range=(-10 * mm, 10 * mm), at=0 * mm)
+        by = {"twice": [x, x, y], "parallel": [x, x2, y], "stacked": [x, fine, y]}[self.by]
+        yield mech.covers(self.pin.tip, self.board.face, by=by, name="covers")
+
+
+@pytest.mark.parametrize("by, words", [
+    ("twice", "covers by: head is given twice: give each axis once; for a dual-drive gantry, the one slide that "
+              "carries it"),
+    ("parallel", "covers by: head and head move pin along the same line, neither carrying the other: give each axis "
+                 "once; for a dual-drive gantry, the one slide that carries it"),
+])
+def test_covers_counts_each_axis_once(by, words):
+    """I9: by=[x, x, y] passed "to spare 20mm" on every side where by=[x, y] is short 20mm (each slide's range added
+    to the reach); two parallel slides of one carriage the same."""
+    [c] = [c for c in build(type("T", (Twice,), {"by": by})()).checks if not c.passed]
+    assert c.status == "fail" and c.code == "bad-check-args" and words in c.message, (c.code, c.message)
+
+
+def test_covers_adds_a_stacked_stage():
+    """A fine stage on the coarse one's carriage (the coarse slide carries the fine one's part) adds its reach."""
+    c = _check("covers", base=Twice, by="stacked")
+    assert not c.passed and "short 10mm on -x; short 10mm on +x; short 20mm on -y; short 20mm on +y" in c.message, \
+        c.message
+
+
+def test_covers_says_when_the_tip_stays_under_the_area():
+    """m16: a tip under the area's plane read "passes over ... never reaching it: raise it"."""
+    class Under(Mill):
+        def checks(self):
+            x, y, z = self.slides()
+            yield mech.covers(self.pin.tip, (xyz(x=-30 * mm, y=-30 * mm, z=30 * mm), xyz(x=30 * mm, y=30 * mm,
+                                                                                       z=30 * mm)),
+                              by=[x, y, z], on=self.board, name="covers")
+
+    c = _check("covers", base=Under, reach=70 * mm)
+    assert c.passed and "pin.tip passes under all of" in c.message and "passes over" not in c.message, c.message
+    assert "the tip stays 10mm to 20mm under its plane (into the area) over these slides, never rising to it: raise " \
+           "it (pin: a range= that reaches the plane) or name the slide that does in by=" in c.message, c.message
+
+
+def test_an_allowed_pairs_closest_reading_says_how_deep_it_enters():
+    """T11 (a): the closest reading of an allowed pair is its margin to the allowed depth: "closest m.board and m.pin,
+    1mm" read as 1mm of clearance while the pin is 1mm into the board."""
+    c = _check(z_low=-15 * mm, allow=2 * mm)
+    assert c.passed and "closest m.board and m.pin: pin enters board 1mm of its 2mm allowed, at head at -40mm" in \
+        c.message, c.message
+    assert "closest m.board and m.pin, 1mm" not in c.message, c.message
+
+
+def test_a_box_slightly_off_square_says_how_far():
+    """B6 nit: a slide 0.0057deg off square read "(90deg apart)" in a refusal saying the slides are not square."""
+    class Skew(Slanted):
+        def slides(self):
+            x, y, _ = Mill.slides(self)
+            return x, y, mech.Slide(self.pin, along=(1e-4, 0.0, 1.0), range=(-10 * mm, 0 * mm), at=0 * mm)
+
+    c = _check("slant", base=Skew, listed="xz")
+    assert not c.passed and c.code == "bad-check-args", (c.code, c.message)
+    assert "(0.00573deg off square)" in c.message and "90deg apart" not in c.message, c.message

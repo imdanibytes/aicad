@@ -2351,9 +2351,25 @@ def _sweep_with_bands(node: Built, decl: RigidSweep, bands: _Bands) -> CheckResu
                    f"touch, each parted by a {decl.slack} shift (the solids' own error), first {near.a} and "
                    f"{near.b} at {near.label}")
     else:
-        message = f"clear at {span}; closest {near.a} and {near.b}, {near_d * mm} at {near.label}"
+        message = f"clear at {span}; closest {_closest_text(decl, near, near_d)}"
     return _result(node, decl, PASS, message + far + said, near_d * mm, expected,
                    location=None if id(near) in disputed else near.location)
+
+
+def _closest_text(decl: RigidSweep, near: Sample, d: float) -> str:
+    """A pass's closest reading, `"a and b, 2mm at <label>"`; an allowed pair's (R1 `allow=`, measured with the part
+    moved `depth` away: its margin to the allowed depth) says how deep the cutter enters, or how far it stays off
+    (batch 7, T11 (a): "closest y.spoil and z.cutter, 1mm" read as clearance with the cutter 1mm into the board)."""
+    entered = next(((c, p, depth) for c, p, depth in decl.allow if (_within(near.a, c) and _within(near.b, p))
+                    or (_within(near.b, c) and _within(near.a, p))), None)
+    if entered is None:
+        return f"{near.a} and {near.b}, {d * mm} at {near.label}"
+    c, p, depth = entered
+    into = depth - d
+    if into > _EPS:
+        return (f"{near.a} and {near.b}: {short_name(c)} enters {short_name(p)} {into * mm} of its {depth * mm} "
+                f"allowed, at {near.label}")
+    return f"{near.a} and {near.b}, {max(-into, 0.0) * mm} at {near.label} (its {depth * mm} allowed into it unused)"
 
 
 GRID_EPS = 0.01  # mm: a pair's lines lie at least this much less than its combined width apart
@@ -2442,12 +2458,13 @@ def _square(node: Built, decl: Swept) -> None:
             cos = sum(p * q for p, q in zip(vs[i], vs[j]))
             if abs(cos) > SQUARE_EPS:
                 a, b = (short_name(sweep.grid.slides[k].part) for k in (i, j))
-                raise ModelError(f"turns: {a}'s and {b}'s slides are not square to each other "
-                                 f"({math.degrees(math.acos(max(-1.0, min(1.0, cos)))):.3g}deg apart): a box of slides "
-                                 f"reads each pair's lines across each slide as built, which holds for square slides "
-                                 f"alone: give them square directions (Slide along=), or sweep each on its own, "
-                                 f"mech.turns(self, slide)", path=node.part.path, code="bad-check-args",
-                                 source=decl.source)
+                off = math.degrees(math.asin(min(1.0, abs(cos))))  # batch 7: how far off square, not the angle
+                raise ModelError(f"turns: {a}'s and {b}'s slides are not square to each other ({off:.3g}deg off "
+                                 f"square): a box of slides reads each pair's lines across each slide as built, which "
+                                 f"holds for square slides alone: give them square directions (Slide along=), or "
+                                 f"sweep each on its own, mech.turns(self, slide), which checks each against the "
+                                 f"other where it is built, not the two moving together", path=node.part.path,
+                                 code="bad-check-args", source=decl.source)
 
 
 def _grid_sweep(node: Built, decl: RigidSweep) -> CheckResult:

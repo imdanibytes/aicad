@@ -17,6 +17,9 @@ from aicad.core.xyz import PartPoint
 from aicad.errors import caller_source
 
 
+ONCE = "give each axis once; for a dual-drive gantry, the one slide that carries it"  # batch 7 (I9)
+
+
 def _bad(message: str, source) -> ModelError:
     return ModelError(message, code="bad-check-args", source=source)
 
@@ -44,7 +47,10 @@ def covers(tip, area, *, by, on=None, name: str | None = None) -> Covers:
     one plane, moving with the part `on` when given) over the ranges of the `by` slides (`mech.Slide`s, or a
     sub-assembly's exported travel): each slide moves the tip when it moves the tip's part and the area the other way
     when it moves the area's. A failure names the shortfall on each side and the slide to lengthen. The slides are
-    taken square to each other and to the area, as turns' lines are."""
+    taken square to each other and to the area, as turns' lines are, each axis once: a slide given twice, or two
+    parallel slides that move the same part with neither carrying the other (a dual-drive gantry's two screws), is
+    refused (batch 7: each slide's range is added to the reach); a fine stage on a coarse one's carriage adds its
+    range."""
     from aicad.kits.mech.checks import motion_of
     from aicad.kits.mech.slide import Slide
 
@@ -71,6 +77,9 @@ def covers(tip, area, *, by, on=None, name: str | None = None) -> Covers:
     if not slides or not all(isinstance(s, Slide) for s in slides):
         raise _bad(f"covers by is the slides the tip reaches over, [self.x.travel, self.y.travel], got "
                    f"{value_text(by)}", source)
+    twice = next((s for i, s in enumerate(slides) if any(s is t for t in slides[:i])), None)
+    if twice is not None:  # batch 7 (I9): each slide's range is added to the reach, so a repeated one counts twice
+        raise _bad(f"covers by: {short_name(twice.part)} is given twice: {ONCE}", source)
     if on is not None:
         if isinstance(area, Port):
             raise _bad("covers on= is for a corner area: a face port moves with its own part", source)

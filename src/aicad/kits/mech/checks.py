@@ -949,6 +949,8 @@ def turns(first, second, mesh=None, *, sun=None, planets=None, ring=None, crank=
 
     second = ([motion_of(i, "turns", source) for i in second] if isinstance(second, (list, tuple))
               else motion_of(second, "turns", source))
+    if isinstance(second, list) and len(second) == 1 and isinstance(second[0], Slide):
+        second = second[0]  # batch 7 (m1): a list of one slide is that slide, turns(self, slide)
 
     if allow is not None and not (isinstance(second, Slide) or (isinstance(second, (list, tuple)) and all(
             isinstance(i, Slide) for i in second))):

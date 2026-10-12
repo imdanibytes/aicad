@@ -4,7 +4,7 @@ a depth (allow=), covers: a tip reaching a rectangle over its slides. A mill in 
 spoilboard, a head on x carrying a pin (the cutter, its tip 14mm over the board) on a z slide."""
 import pytest
 
-from aicad import Assembly, Box, Cylinder, Datum, Length, Part, build, mm, xyz
+from aicad import Assembly, Box, Cylinder, Datum, Length, Part, build, deg, mm, xyz
 from aicad.kits import mech
 
 
@@ -949,6 +949,49 @@ def test_a_stacked_fine_stage_still_adds_its_reach():
     got = {c.name: c for c in build(Fine()).checks}
     assert got["coarse"].passed, got["coarse"].message
     assert not got["stacked"].passed and "pin and" in got["stacked"].message, got["stacked"].message
+
+
+class Shuttle(Assembly):
+    """A unit that moves all of itself along its own +y (its travel exported), turned 90deg in the machine: its +y
+    the machine's -x."""
+
+    def build(self):
+        self.beam = Block(size=10 * mm)
+        self.pad = Block(size=6 * mm).at(0 * mm, 0 * mm, 10 * mm)
+        self.port("travel", mech.Slide(self.beam, along="+y", range=(-30 * mm, 30 * mm), at=0 * mm,
+                                       carried=[self.pad]))
+
+
+class TwoFrames(Assembly):
+    """The shuttle driven twice along one line: from the machine (along -x) and by its own exported travel (its +y,
+    the machine's -x), declared in two assemblies' axes. A stop 50mm off: one axis (30mm) never meets it, the two
+    ranges summed (60mm) do. `one` gives the fix: the machine's slide alone."""
+
+    one = False
+
+    def build(self):
+        self.unit = Shuttle().at(0 * mm, 0 * mm, 0 * mm, turn=90 * deg)
+        self.stop = Block(size=10 * mm).at(-50 * mm, 0 * mm, 0 * mm)  # its +x face at -45; the beam's -x at -5 - x
+
+    def checks(self):
+        drive = mech.Slide(self.unit, along="-x", range=(-30 * mm, 30 * mm), at=0 * mm)
+        yield mech.turns(self, [drive] if self.one else [drive, self.unit.travel], name="gantry")
+
+
+def test_two_parallel_slides_of_one_part_in_two_assemblies_axes_are_refused_not_summed():
+    """Final review (batch 8 minor): turns merges two parallel slides moving one part only when both are in one
+    assembly's axes; from two (the machine's and the unit's own exported travel) they were swept as two axes, the
+    ranges summed, so the shuttle met a stop at 50mm that 30mm of travel never reaches. The kernel reads their world
+    directions: along one line, moving one part, neither carrying the other, they are refused with covers' ONCE fix,
+    and that fix passes."""
+    from aicad.kits.mech.covers import ONCE
+
+    c = next(c for c in build(TwoFrames()).checks if c.name == "gantry")
+    assert c.code == "bad-check-args" and ONCE in c.message, c.message
+    assert ("turns: unit and unit.beam move unit.beam along the same line, neither carrying the other, declared in two "
+            "assemblies' axes") in c.message, c.message
+    fixed = next(c for c in build(type("T", (TwoFrames,), {"one": True})()).checks if c.name == "gantry")
+    assert fixed.passed, fixed.message
 
 
 # --- R1 final review (batch 8) M8: combine's nested motion is the deepest moved sub-assembly's, in any list order ---

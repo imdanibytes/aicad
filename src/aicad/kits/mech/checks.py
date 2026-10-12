@@ -830,7 +830,9 @@ def _carries(a, b) -> bool:
 def _together(a, b) -> int:
     """Final review M7: `a` and `b` as one axis: 0 when not (no part moved by both, one carrying the other's part, or
     not along one line in their assembly's axes: square slides of one part add, a 2D stage), else the sense of b
-    along a (1, or -1 when it runs the other way). A slide given twice is 1."""
+    along a (1, or -1 when it runs the other way). A slide given twice is 1. Two in different assemblies' axes are
+    never merged here (their world directions are the kernel's): the kernel refuses them along one line
+    (`kernel.measure._once`), so their ranges are never summed."""
     if a is b:
         return 1
     if a.frame is not b.frame or _carries(a, b) != _carries(b, a):
@@ -1017,7 +1019,8 @@ def turns(first, second, mesh=None, *, sun=None, planets=None, ring=None, crank=
     the rectangle along lines; any number of slides (R1: `turns(self, [x, y, z])`, the box: square to each other, or
     along one line, two carriages on one rail swept along their relative travel; two slides of one part along one
     line, neither carrying the other (a dual-drive gantry's two screws), or a slide given twice, one axis over the
-    positions both reach; a list of one slide is that slide);
+    positions both reach, declared in one assembly's axes (from two, refused: give the one that carries it; covers
+    takes that one slide alone); a list of one slide is that slide);
     `turns(self, swing)` or
     `turns(self, [swing, follower])`: a swing over its range, each follower solved at each sample, its travel
     reported. `allow=[(self.cutter, self.spoilboard, 2*mm)]` (R1, slides only): the cutter may enter that part up to

@@ -2773,6 +2773,30 @@ def _square(node: Built, decl: Swept) -> None:
                                  path=node.part.path, code="bad-check-args", source=decl.source)
 
 
+def _once(node: Built, decl: Swept) -> None:
+    """Refuse two slides of a box along one line (world) that move one part, neither carrying the other (batch 8,
+    after final review M7): `mech.turns` merges them into one axis when both are in one assembly's axes
+    (`kits.mech.checks._together`); from two assemblies' axes they would be swept as two, their ranges summed."""
+    from aicad.kits.mech.checks import _carries, _leaves
+    from aicad.kits.mech.covers import ONCE
+
+    for sweep in decl.sweeps:
+        if sweep.grid is None:
+            continue
+        slides, vs = sweep.grid.slides, _grid_vectors(node, sweep.grid)
+        for i, j in itertools.combinations(range(len(vs)), 2):
+            a, b = slides[i], slides[j]
+            if 1 - abs(sum(p * q for p, q in zip(vs[i], vs[j]))) > PARALLEL_EPS or _carries(a, b) != _carries(b, a):
+                continue
+            ids = {id(p) for p in _leaves(b.moving)}
+            moved = next((p for p in _leaves(a.moving) if id(p) in ids), None)
+            if moved is not None:
+                raise ModelError(f"turns: {short_name(a.part)} and {short_name(b.part)} move {short_name(moved)} "
+                                 f"along the same line, neither carrying the other, declared in two assemblies' axes "
+                                 f"(turns takes them as one axis only from one): {ONCE}",
+                                 path=node.part.path, code="bad-check-args", source=decl.source)
+
+
 def _parallel(vs) -> list[list[int]]:
     """A box's slides grouped by line (batch 7, B6 (a)): each group the indices of slides along one line (parallel,
     either way), in order of their first slide."""
@@ -3092,6 +3116,7 @@ def _swept(node: Built, decl: Swept) -> CheckResult:
     """Each sweep of a `Swept` (G2b); the first failure, else one pass naming each part of the motion. A box of
     slides not square to each other is refused first (`_square`)."""
     _square(node, decl)
+    _once(node, decl)
     passes = []
     for sweep, words in zip(decl.sweeps, decl.what):
         if sweep.grid is not None and len(_parallel(_grid_vectors(node, sweep.grid))) < len(sweep.grid.slides):

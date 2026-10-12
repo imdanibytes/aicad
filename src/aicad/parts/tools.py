@@ -14,9 +14,9 @@ from aicad.parts.tool_data import (C3D_201, ER11, DC52_500W, ColletSpec, EndMill
 class Spindle(Part):
     """A spindle or trim router (`Spindle("DC52_500W", nose=45*mm)`): its tool axis along z, the clamp band's lower
     edge at z = 0, its body up to `body_l` (the band its mount grips: the body's diameter, `clamp_d`; a Kress its 24mm
-    collar under a body of the spec's `section_w` x `section_h`), its nose down to the collet nut's face at z = -nose. `nose` (from the band's
-    lower edge to the nut's face) is the maker's where one publishes it (the Kress's 27.7mm) and else a parameter:
-    measure yours (no maker of a 52, 65 or 80mm spindle or a Makita or DeWalt publishes it; a wrong one moves the tip
+    collar under a body of the spec's `section_w` x `section_h`), its nose down to the collet nut's face at z = -nose.
+    `nose` (from the band's lower edge to the nut's face) is the maker's where one publishes it (the Kress's 27.7mm)
+    and else a parameter: measure yours (no maker of a 52, 65 or 80mm spindle or a Makita or DeWalt publishes it; a wrong one moves the tip
     and every Z check). Ports `clamp` (the band's lower edge on the axis, n +z: the mount's bore seats it), `nut`
     (the nut's face on the axis, n -z: `joint(self.spindle.nut, self.cutter.nut)` puts a cutter in its collet),
     `top`. A cutter's shank sits inside its nose by design: no no_interference between them. Its material is an
@@ -73,8 +73,9 @@ class EndMill(Part):
     `insert` (a trim router's collet depth is unpublished: Bosch's 20mm least; at most its shank's length), so its tip
     stands `stickout` out of the nut's face. A shank outside the collet's range is refused, naming the collets and
     cutters that fit (an 8mm shank in a DIN ER11: an ER16, an ER20 or the vendor's C3D_ER11_8). A carbide cutter
-    weighs at carbide's density. Ports `tip` (z = 0, n -z: where the cutting force acts, `Load(self.cutter.tip, ...)`), `nut` (the
-    plane that meets the nut's face, n +z: `joint(self.spindle.nut, self.cutter.nut)`), `top`."""
+    weighs at carbide's density. Ports `tip` (z = 0, n -z: where the cutting force acts,
+    `Load(self.cutter.tip, ...)`), `nut` (the plane that meets the nut's face, n +z:
+    `joint(self.spindle.nut, self.cutter.nut)`), `top`."""
 
     process = "none"
     material = "carbide"

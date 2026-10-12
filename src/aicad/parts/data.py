@@ -154,8 +154,8 @@ def _maker_holes(screw, d: Quantity, cbore: tuple | None = None):
 
 
 def _bare_cbore(screw, cbore_d: Quantity, cbore_h: Quantity) -> tuple | None:
-    """What a part cuts as its own blind counterbore, `Holes(*_bare_cbore(...), at=)`: `(diameter, depth)` plain when the
-    spec names no `screw` (its hole is bare and cannot state one), else None (`_maker_holes` states it)."""
+    """What a part cuts as its own blind counterbore, `Holes(*_bare_cbore(...), at=)`: `(diameter, depth)` plain when
+    the spec names no `screw` (its hole is bare and cannot state one), else None (`_maker_holes` states it)."""
     return None if screw is not None else (_plain(cbore_d), _plain(cbore_h))
 
 

@@ -128,4 +128,5 @@ def test_a_dimension_named_like_a_non_bought_reply_key_prints_as_a_dimension(cap
     assert "clearance=3mm" in line and "unit=mm" not in line, line
     assert main(["catalog", "mgn12c", "--json"]) == 0
     item = json.loads(capsys.readouterr().out)["items"][0]
-    assert item["clearance"] == {"value": 3.0, "unit": "mm"} and item["module"] == "aicad.parts"  # the reply is as before
+    assert item["clearance"] == {"value": 3.0, "unit": "mm"}  # the reply is as before
+    assert item["module"] == "aicad.parts"

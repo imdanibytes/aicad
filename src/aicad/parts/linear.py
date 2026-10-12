@@ -8,8 +8,8 @@ from aicad.core.units import Length, mm
 from aicad.core.xyz import xyz
 from aicad.hole import tapped
 from aicad.parts.data import (BearingBlockSpec, CarriageSpec, LinearBearingSpec, RailSpec, RodSpec, ShaftSupportSpec,
-                              _bare_cbore, _maker_holes, _plain, _screw_hardware, bearing_block, carriage, linear_bearing, rail, rod,
-                              shaft_support)
+                              _bare_cbore, _maker_holes, _plain, _screw_hardware, bearing_block, carriage,
+                              linear_bearing, rail, rod, shaft_support)
 
 
 class Rod(Part):

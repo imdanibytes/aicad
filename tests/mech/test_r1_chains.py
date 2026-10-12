@@ -1,10 +1,12 @@
 """Drag chains (R1 spec §2): igus' series 08 and a generic 10x15, the length from the stroke (L = S/2 + K, whole
 links), the bend's place, and its loop rolling at half the slide's travel in turns."""
+import math
+
 import pytest
 
-from aicad import Assembly, Box, Length, Part, build, evaluate, mm
-from aicad.checks import Shift
-from aicad.kernel.faces import bounds
+from aicad import Assembly, Box, Length, Part, build, deg, evaluate, mm
+from aicad.checks import Roll, Shift
+from aicad.kernel.faces import bounds, volume
 from aicad.kits import mech
 from aicad.parts import DragChain, PartError, frame_data as fd
 from tests.mech.test_slide import Glide
@@ -23,8 +25,8 @@ def test_igus_series_08():
 def test_the_length_from_the_stroke():
     """igus: L = S/2 + K with the fixed end at mid-stroke, in whole links: 600mm on R38: 300 + 160 = 460, 23 links."""
     chain = DragChain("IGUS_08_20_R38", stroke=600 * mm)
-    assert chain.length == 460 * mm and chain.links == 23
-    assert DragChain("IGUS_08_20_R38", stroke=300 * mm).length == 320 * mm  # 310 up to whole links
+    assert chain.length.value == pytest.approx(460) and chain.links == 23
+    assert DragChain("IGUS_08_20_R38", stroke=300 * mm).length.value == pytest.approx(320)  # 310 up to whole links
     assert chain.bend(0 * mm).value == pytest.approx((460 - 3.14159265 * 38) / 2, abs=1e-6)
     assert chain.bend(300 * mm).value - chain.bend(0 * mm).value == pytest.approx(150)  # half the travel
 
@@ -34,13 +36,59 @@ def test_a_generic_chains_pitch_is_a_parameter():
         DragChain("CHAIN_10X15_R18", stroke=300 * mm).length
     assert "its pitch is unpublished: give it, pitch=15*mm" in exc.value.message
     # K = π·R + 2·pitch (igus' rule, unpublished for it): 150 + 86.5 = 236.5, 16 links of 15
-    assert DragChain("CHAIN_10X15_R18", stroke=300 * mm, pitch=15 * mm).length == 240 * mm
+    assert DragChain("CHAIN_10X15_R18", stroke=300 * mm, pitch=15 * mm).length.value == pytest.approx(240)
 
 
-def test_the_loop_is_a_half_ring_of_its_outer_section():
-    x0, y0, z0, x1, y1, z1 = bounds(evaluate(DragChain("IGUS_08_20_R38", stroke=600 * mm)).shape)
-    assert (x0, x1) == pytest.approx((0.0, 38 + 9.65), abs=1e-6) and y1 - y0 == pytest.approx(28.2)
-    assert (z0, z1) == pytest.approx((-9.65, 2 * 38 + 9.65), abs=1e-6)
+# --- batch 7 (USER-VISIBLE): the whole chain, its runs and its bend, at its moving end's place ----------------------
+
+HALF_RING = math.pi * ((38 + 9.65) ** 2 - (38 - 9.65) ** 2) / 2 * 28.2  # the bend's half annulus, mm³
+SECTION = 28.2 * 19.3  # a run's outer section, mm²
+
+
+@pytest.mark.parametrize("position, lower, upper", [(-300, 20.31, 320.31), (0, 170.31, 170.31),
+                                                     (300, 320.31, 20.31)])
+def test_the_runs_at_both_stroke_ends_and_mid(position, lower, upper):
+    """600mm of stroke on R38: L 460, L - π·R = 340.62 shared by the runs, the lower (fixed end to bend)
+    (340.62 + p)/2, the upper (bend back to the moving end) (340.62 - p)/2; the chain built there: its lower run from
+    0.01 (its end short of its port) to the bend, the ring 47.65 past it, its upper run back to the moving end at p,
+    the whole 95.3 tall (2·R + outer height: igus' bend height H 95) and 28.2 wide."""
+    chain = DragChain("IGUS_08_20_R38", stroke=600 * mm, position=position * mm)
+    low, up = chain.runs(position * mm)
+    assert (low.value, up.value) == pytest.approx((lower, upper), abs=0.01)
+    built = evaluate(chain)
+    x0, y0, z0, x1, y1, z1 = bounds(built.shape)
+    assert x0 == pytest.approx(min(0, position) + 0.01, abs=1e-6) and x1 == pytest.approx(lower + 47.65, abs=0.01)
+    assert (z0, z1) == pytest.approx((0.0, 95.3), abs=1e-6) and y1 - y0 == pytest.approx(28.2)
+    assert volume(built.shape) == pytest.approx((low.value + up.value - 0.02) * SECTION + HALF_RING, rel=1e-6)
+    assert len(built.solids()) == 1
+
+
+def test_a_chains_ports_are_its_ends():
+    chain = DragChain("IGUS_08_20_R38", stroke=600 * mm, position=-120 * mm)
+    built = evaluate(chain)
+    fixed, moving = (built.frame_of(chain.ports[name].ref) for name in ("fixed", "moving"))
+    assert tuple(fixed.origin) == pytest.approx((0, 0, 9.65)) and tuple(fixed.n) == pytest.approx((-1, 0, 0))
+    assert tuple(moving.origin) == pytest.approx((-120, 0, 76 + 9.65)) and tuple(moving.n) == pytest.approx((-1, 0, 0))
+
+
+@pytest.mark.parametrize("make, words", [
+    (lambda: DragChain("IGUS_08_20_R38", stroke=-5 * mm), "stroke is its moving end's travel, a length over 0: "
+                                                            "stroke=300*mm, got -5mm"),
+    (lambda: DragChain("IGUS_08_20_R38", stroke=0 * mm), "a length over 0"),
+    (lambda: DragChain("IGUS_08_20_R38", stroke=300 * mm, position=200 * mm),
+     "position is its moving end's place from mid-stroke (its fixed end), within ±150mm for its stroke 300mm, got "
+     "200mm: a longer stroke=, or a place within it"),
+    (lambda: DragChain("IGUS_08_20_R38", stroke=600 * mm).bend(-400 * mm),
+     "bend position is its moving end's place from mid-stroke (its fixed end), within ±300mm for its stroke 600mm, "
+     "got -400mm"),
+    (lambda: DragChain("IGUS_08_20_R38", stroke=600 * mm, tray="beam"), "tray is the part its lower run rests on, a "
+                                                                          "child part like tray=self.beam"),
+])
+def test_a_chain_refuses_what_it_cannot_be(make, words):
+    """m10: a stroke of 0 or under was accepted; m15: bend(-400) on a 600mm stroke read -29.7mm."""
+    with pytest.raises(PartError) as exc:
+        make()
+    assert words in exc.value.message, exc.value.message
 
 
 class Plate(Part):
@@ -59,15 +107,24 @@ class Post(Part):
         self.body = Box(10 * mm, 60 * mm, 120 * mm)
 
 
+LIFT = -9.65 * mm  # the chain's lower run's pitch line on z = 0 (the loop's tests placed it so)
+
+
+def _chain():
+    """A 300mm chain, its fixed end at x = 0, its moving end at mid-stroke over it, its bend at 100.31."""
+    return DragChain("IGUS_08_20_R38", stroke=300 * mm).at(0 * mm, 0 * mm, LIFT)
+
+
 class Run(Assembly):
-    """A carriage over a 300mm stroke, its chain's fixed end at x = 0 and its bend built at mid-stroke, a post at
-    `post_x` in the bend's way: the bend reaches 148mm + half the carriage's travel at the post's lower end."""
+    """A carriage over a 300mm stroke, its chain's fixed end at x = 0 and its moving end built at mid-stroke, a post
+    at `post_x` in the bend's way: the bend reaches 148mm + half the carriage's travel at the post's lower end."""
 
     post_x: Length = 400 * mm
+    stroke: Length = 300 * mm  # the chain's
+    turn = 0 * deg  # the chain's, about z
 
     def build(self):
-        chain = DragChain("IGUS_08_20_R38", stroke=300 * mm)
-        self.chain = chain.at(chain.bend(0 * mm), 0 * mm, 0 * mm)
+        self.chain = DragChain("IGUS_08_20_R38", stroke=self.stroke).at(0 * mm, 0 * mm, LIFT, turn=self.turn)
         self.carriage = Plate().at(0 * mm, 0 * mm, 200 * mm)
         self.post = Post().at(self.post_x, 0 * mm, 60 * mm)
         self.slide = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=0 * mm,
@@ -151,7 +208,9 @@ def test_the_loop_rolls_at_half_speed_over_several_slides(three):
     assert _at(still.message) == pytest.approx(124.863, abs=0.01), still.message
     moved = _turns(kind(block_x=210 * mm))
     assert not moved.passed and "g.chain and g.block touch or overlap" in moved.message, moved.message
-    assert _at(moved.message) >= 124.8, moved.message  # the loop's x where it reaches the block's face, or past it
+    # the loop's x where it reaches the block's face or past it, with the table where the block meets its width
+    assert 124.8 <= _at(moved.message) <= 150 and float(moved.message.split("block at ", 1)[1].split("mm", 1)[0]) \
+        <= -55.9, moved.message
     clear = _turns(kind(post_x=260 * mm, block_x=240 * mm))
     assert clear.passed, clear.message
 
@@ -196,8 +255,7 @@ class Axis(Assembly):
     """A1: the carriage, its chain and its slide in a sub-assembly that exports the slide."""
 
     def build(self):
-        chain = DragChain("IGUS_08_20_R38", stroke=300 * mm)
-        self.chain = chain.at(chain.bend(0 * mm), 0 * mm, 0 * mm)
+        self.chain = _chain()
         self.carriage = Plate().at(0 * mm, 0 * mm, 200 * mm)
         self.slide = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=0 * mm,
                                 chains=[self.chain])
@@ -231,25 +289,28 @@ def test_an_exported_slide_rolls_its_loop(grid):
 
 
 def test_slide_to_moves_the_loop_half_as_far():
+    """Its bend half as far (batch 7: a `Roll`, which the kernel re-solves the whole chain at: its moving end at
+    100mm)."""
     run = Run().record()
     moved = run.slide.to(100 * mm)
     moves = {id(u): m for u, m in moved.moves}
-    assert moves[id(run.carriage)] == Shift((100.0, 0.0, 0.0)) and moves[id(run.chain)] == Shift((50.0, 0.0, 0.0))
+    assert moves[id(run.carriage)] == Shift((100.0, 0.0, 0.0)) and moves[id(run.chain)] == Roll((50.0, 0.0, 0.0))
 
 
 class Lifted(Glide):
     """D1's lead-screw stage (`tests.mech.test_slide.Glide`) driven through a Train whose screw link's b is the Slide,
-    with a chain on the slide off to one side and a block `block_z` up over its loop: the loop rises at half the
-    carriage's 60mm, its top 83.23mm up under the block's near edge (15mm out from the bend: 38 + √(47.65² − 15²)), so
-    it meets a block at 106mm with the carriage at 45.54mm (a full-speed loop at 22.77mm, a still one never)."""
+    with a chain on the slide off to one side, its runs up along z (its fixed end at z 0, x 300), and a block
+    `block_z` up over its bend: the bend rises at half the carriage's 60mm, its top at 100.31 + 47.65 = 147.96mm as
+    built, so it meets a block at 170mm with the carriage at 2·(170 − 147.96) = 44.08mm (a full-speed bend at
+    22.04mm, a still one never; batch 7: the whole chain, along its slide, re-solved at every step)."""
 
-    block_z: Length = 106 * mm
+    block_z: Length = 170 * mm
 
     def build(self):
         super().build()
-        chain = DragChain("IGUS_08_20_R38", stroke=300 * mm)
-        self.chain = chain.at(300 * mm, 0 * mm, 0 * mm)
-        self.block = Post().at(320 * mm, 0 * mm, self.block_z)
+        self.chain = DragChain("IGUS_08_20_R38", stroke=300 * mm).at(300 * mm, 0 * mm, 0 * mm, axis="+x",
+                                                                      turn=90 * deg)
+        self.block = Post().at(347.65 * mm, 0 * mm, self.block_z)
 
     def slide(self, hi=60 * mm):
         return mech.Slide(self.carriage, along="+z", range=(0 * mm, hi), carried=[self.bearings, self.nut],
@@ -263,8 +324,8 @@ class Lifted(Glide):
 def test_a_train_driven_slide_rolls_its_loop():
     c = _turns(Lifted())
     assert not c.passed and "lifted.chain and lifted.block touch or overlap" in c.message, c.message
-    assert float(c.message.split("(carriage +", 1)[1].split("mm", 1)[0]) == pytest.approx(45.54, abs=0.1), c.message
-    assert _turns(Lifted(block_z=120 * mm)).passed
+    assert float(c.message.split("(carriage +", 1)[1].split("mm", 1)[0]) == pytest.approx(44.08, abs=0.1), c.message
+    assert _turns(Lifted(block_z=200 * mm)).passed
 
 
 class Gantry(Assembly):
@@ -344,7 +405,7 @@ class LiftedRide(Lifted):
 def test_a_train_driven_loop_is_swept_against_its_slides_rides():
     c = _turns(LiftedRide())
     assert not c.passed and "lifted_ride.chain and lifted_ride.block touch or overlap" in c.message, c.message
-    assert float(c.message.split("(carriage +", 1)[1].split("mm", 1)[0]) == pytest.approx(45.54, abs=0.1), c.message
+    assert float(c.message.split("(carriage +", 1)[1].split("mm", 1)[0]) == pytest.approx(44.08, abs=0.1), c.message
 
 
 # --- batch 6 (Task 10 follow-ups): reach at an exported slide's position rolls its loop; a Train's export holds its
@@ -371,6 +432,51 @@ def test_reach_at_an_exported_slides_position_rolls_its_loop():
     assert got["over"].status == "fail" and got["over"].code == "tool-blocked", got["over"].message
     assert "by axis.chain:" in got["over"].message, got["over"].message
     assert got["away"].status == "pass", got["away"].message
+
+
+def test_a_belt_driven_slide_rolls_its_chain():
+    """T10 review gap: a chain on a slide a belt link drives (G2b) is re-solved as on a lead screw's: 200mm of stroke
+    (L 260, L - π·R 140.62), its moving end built 100mm behind its fixed end, its bend 20.31 out, its ring's front
+    67.96; it reaches a block 98mm out with the carriage at 2·(98 - 47.65) - 140.62 + 100 = 60.08mm."""
+    from tests.mech.test_belt_motion import Axis as BeltAxis
+
+    class Belted(BeltAxis):
+        block_x = 98 * mm
+
+        def build(self):
+            super().build()
+            self.chain = DragChain("IGUS_08_20_R38", stroke=200 * mm, position=-100 * mm).at(0 * mm, 60 * mm, 0 * mm)
+            self.block = Post().at(self.block_x + 5 * mm, 60 * mm, 0 * mm)
+
+        def slide(self):
+            return mech.Slide(self.carriage, along="+x", range=(self.lo, self.hi), at=self.start, chains=[self.chain])
+
+        def checks(self):
+            yield mech.turns(self, mech.Train([(self.belt, self.pulley, self.slide())]), over=100 * mm)
+
+    c = _turns(Belted())
+    assert not c.passed and "belted.chain and belted.block touch or overlap" in c.message, c.message
+    assert float(c.message.split("(carriage +", 1)[1].split("mm", 1)[0]) == pytest.approx(60.08, abs=0.1), c.message
+    assert _turns(type("B", (Belted,), {"block_x": 120 * mm})()).passed
+
+
+def test_reach_at_a_slides_position_rebuilds_the_chain_there():
+    """Batch 7: at the carriage at 100mm the lower run reaches from the fixed end (x 20) to its bend at 170: a pilot
+    at x 60 is under it. Moved rigidly by its bend's 50mm, the chain left x 20 to 70 bare, and the pilot read
+    reachable."""
+    from aicad import reach
+    from tests.reach.test_g2b_reach import Block
+
+    class Bench(Assembly):
+        def build(self):
+            self.axis = Axis().at(20 * mm, 0 * mm, 0 * mm)
+            self.block = Block().at(60 * mm, 0 * mm, -40 * mm)
+
+        def checks(self):
+            yield reach(self.block.holes, at=self.axis.travel.to(100 * mm), name="under")
+
+    [c] = [c for c in build(Bench()).checks if c.name == "under"]
+    assert c.status == "fail" and c.code == "tool-blocked" and "by axis.chain:" in c.message, c.message
 
 
 def test_a_trains_export_holds_its_slides_chains():
@@ -410,3 +516,90 @@ def test_the_your_own_line_for_a_drag_chain_makes_one():
     chain = eval(line.removeprefix("your own: "), {"DragChain": DragChain, "ChainSpec": ChainSpec, "mm": mm})
     assert chain.length.value == pytest.approx(320)  # 150 + π·38 + 2·20, up to whole links
     assert any("load_min=" in x and "load_max=" in x for x in CUSTOM_BY_KIND["foot"]), CUSTOM_BY_KIND["foot"]
+
+
+# --- batch 7 (USER-VISIBLE): the whole chain swept, its runs re-solved at every step; its lower run on its tray ------
+
+
+class Beam(Part):
+    """A beam under the chain, its top `top` (0: the chain's underside, LIFT)."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+    top: Length = 0 * mm
+
+    def build(self):
+        self.body = Box(500 * mm, 40 * mm, 20 * mm).at(0 * mm, 0 * mm, LIFT - 20 * mm + self.top)
+
+
+class Tray(Run):
+    """Run with the chain's lower run on a beam (`tray`: given as its tray), and a small block `block_x` along the
+    upper run's height (z 70 to 80), where only the upper run ever goes: the loop alone never reaches x under 25.3."""
+
+    tray = True
+    top: Length = 0 * mm
+    block_x: Length = -300 * mm
+    over = None
+
+    def build(self):
+        self.beam = Beam(top=self.top)
+        self.chain = DragChain("IGUS_08_20_R38", stroke=300 * mm, tray=self.beam if self.tray else None).at(
+            0 * mm, 0 * mm, LIFT)
+        self.carriage = Plate().at(0 * mm, 0 * mm, 200 * mm)
+        self.post = Post().at(self.post_x, 0 * mm, 60 * mm)
+        self.block = Plate().at(self.block_x, 0 * mm, 70 * mm)
+        self.slide = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=0 * mm,
+                                chains=[self.chain])
+
+    def checks(self):
+        yield mech.turns(self, self.slide, over=self.over)
+
+
+def test_the_lower_run_rests_on_its_tray():
+    """Its lower run on the beam it runs along (no lift) is no collision when the beam is its tray; anything else the
+    chain meets is: the same beam without tray= touches it as built (it said: list it in rides=)."""
+    c = _turns(Tray())
+    assert c.passed and "(chain re-solved at every step)" in c.message, c.message
+    bare = _turns(type("Tray", (Tray,), {"tray": False})())
+    assert not bare.passed and "tray.chain and tray.beam touch or overlap" in bare.message, bare.message
+    assert "if its lower run rests on beam by design, give the chain tray=self.beam" in bare.message, bare.message
+    assert "rides=" not in bare.message, bare.message
+
+
+def test_a_tray_into_the_chain_is_a_collision():
+    """A tray 0.5mm up into the chain's lower run is no resting place: it fails as built."""
+    c = _turns(Tray(top=0.5 * mm))
+    assert not c.passed and "tray.chain and tray.beam touch or overlap" in c.message, c.message
+
+
+def test_the_upper_run_is_swept():
+    """A block where only the upper run goes, 120 to 80mm back from the fixed end at its height: the moving end
+    meets it at the carriage at -80.01mm (its end 0.01mm short of its port; the loop alone never came behind
+    25.3mm)."""
+    c = _turns(type("Tray", (Tray,), {"over": -150 * mm})(block_x=-100 * mm))
+    assert not c.passed and "tray.chain and tray.block touch or overlap" in c.message, c.message
+    assert _at(c.message) == pytest.approx(-80.01, abs=0.1), c.message
+
+
+@pytest.mark.parametrize("three", [False, True])
+def test_the_upper_run_meets_a_part_another_slide_moves(three):
+    """Grid's block on the y table at x -100 (its z 60 to 180, over the upper run's 66 to 86): the box's lines along
+    the chain's own slide (it is re-solved there, never a rigid body) find the upper run meeting it with the table
+    at -55.9mm or under and the carriage at -80mm or under."""
+    kind = type("G", (Grid,), {"three": three})
+    c = _turns(kind(block_x=-100 * mm))
+    assert not c.passed and "g.chain and g.block touch or overlap" in c.message, c.message
+    assert _at(c.message) <= -80.0 + 0.1, c.message
+
+
+def test_a_chain_shorter_than_its_slides_travel_fails_where_it_runs_out():
+    c = _turns(type("Short", (Run,), {})(stroke=200 * mm))
+    assert not c.passed and c.message.startswith("at carriage at -150mm, short.chain's moving end is -150mm from "
+                                                 "mid-stroke, past its stroke's ±100mm: a longer stroke "
+                                                 "(DragChain(..., stroke=300*mm)"), c.message
+
+
+def test_a_chain_across_its_slide_is_refused():
+    c = _turns(type("Across", (Run,), {"turn": 90 * deg})())
+    assert c.code == "bad-check-args" and "across.chain's runs lie along (0, 1, 0), but its slide moves its moving " \
+                                          "end along (1, 0, 0)" in c.message, (c.code, c.message)

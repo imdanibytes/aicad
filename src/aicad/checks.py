@@ -311,6 +311,14 @@ class Shift:
 
 
 @dataclass(frozen=True)
+class Roll(Shift):
+    """A drag chain's motion on its slide (R1 batch 7, `mech.Slide.half`): `vector` its bend's, half the slide's
+    travel (a fixed end at mid-stroke: igus), so a reader that moves the chain rigidly moves its bend right; the
+    kernel's sweeps and `reach(at=)` re-solve the whole chain instead, its moving end moved twice `vector` along its
+    runs (`kernel.chains`). Never summed with a `Shift` (`sum_shifts`)."""
+
+
+@dataclass(frozen=True)
 class Rotate:
     """A rotation (G2b, `mech.Swing`): its unit turned `degrees` about the axis of `about` (a frame or datum port of
     a direct child: through its origin, along its n, right-handed), resolved by the kernel on the placed model."""
@@ -333,7 +341,10 @@ def combine(moveds) -> "Moved":
     the axis it then turned about). The labels joined by " and ", the `mech` motions each came from kept (A1 final
     fixes: `Moved.motions`). A unit inside a sub-assembly another of them moves (an axis' carriage on a gantry: R1
     batch 6, as `mech`'s grid since b78c6d0f) takes that sub-assembly's motion too, with its own: the kernel gives a
-    unit's own motion precedence over its sub-assembly's, so the gantry's alone was dropped."""
+    unit's own motion precedence over its sub-assembly's, so the gantry's alone was dropped. When a sub-assembly above
+    it turns (a slide inside a swinging arm: R1 batch 7), each level's motion is applied in turn, its own first: its
+    slide's shift is along the arm as built, then the arm turns it (applied after the arm's turn, it moved along the
+    slide's direction as built, the arm's turn left out of it)."""
     order, own, seq = [], {}, 0
     for moved in moveds:
         for unit, motion in moved.moves:
@@ -344,13 +355,21 @@ def combine(moveds) -> "Moved":
                 own[id(unit)].append((seq, m))
                 seq += 1
 
+    def split(level) -> tuple:
+        ms = [m for _, m in sorted(level, key=lambda x: x[0])]  # in list order
+        return [m for m in ms if not isinstance(m, Shift)], [m for m in ms if isinstance(m, Shift)]
+
     def motion(unit):
-        mine, holder = list(own[id(unit)]), getattr(unit, "owner", None)
+        levels, holder = [list(own[id(unit)])], getattr(unit, "owner", None)
         while holder is not None:  # each sub-assembly above it that one of them moves
-            mine += own.get(id(holder), [])
+            levels.append(list(own.get(id(holder), [])))
             holder = getattr(holder, "owner", None)
-        ms = [m for _, m in sorted(mine, key=lambda x: x[0])]  # in list order
-        parts = (*(m for m in ms if not isinstance(m, Shift)), *sum_shifts([m for m in ms if isinstance(m, Shift)]))
+        if any(split(level)[0] for level in levels[1:]):  # batch 7: a turning sub-assembly above: level by level
+            parts = tuple(m for level in levels for turns, shifts in (split(level),)
+                          for m in (*turns, *sum_shifts(shifts)))
+        else:
+            turns, shifts = split([m for level in levels for m in level])
+            parts = (*turns, *sum_shifts(shifts))
         return parts[0] if len(parts) == 1 else Composed(parts)
 
     return Moved(" and ".join(m.label for m in moveds), tuple((u, motion(u)) for u in order),
@@ -362,9 +381,10 @@ def sum_shifts(shifts) -> tuple:
     frame; two sub-assemblies' axes may differ, so theirs stay apart, composed). `combine`'s and `mech`'s grid's."""
     frames = {}
     for sh in shifts:
-        had = frames.get(id(sh.frame))
-        frames[id(sh.frame)] = sh if had is None else Shift(tuple(a + b for a, b in zip(had.vector, sh.vector)),
-                                                             frame=sh.frame)
+        key = (id(sh.frame), type(sh))  # batch 7: a chain's Roll is re-solved, never summed into a rigid Shift
+        had = frames.get(key)
+        frames[key] = sh if had is None else type(sh)(tuple(a + b for a, b in zip(had.vector, sh.vector)),
+                                                      frame=sh.frame)
     return tuple(frames.values())
 
 
@@ -457,8 +477,9 @@ class RigidSweep(Declaration):
     resolve: object = field(default=None, compare=False)  # G2b fix round 1: {slide part: sign} -> the RigidSweep
     swing: tuple | None = None  # G2b: (about port, span deg, moving units): the kernel bounds the bisection by r·dθ
     followers: tuple = ()  # G2b: mech.Followers solved at every step against what they ride on
-    # G2b Task 9 fix round 1: two slides' rectangle (`mech.checks._Grid`): the kernel sweeps each pair on its own lines
-    # of the second slide's range, at positions of the first it picks from the pair's boxes; `steps` is then empty
+    # a box of slides (`mech.checks._Grid`; G2b's rectangle, R1's N slides, batch 6): the kernel sweeps each pair along
+    # each slide of its class in turn, on lines of the others it picks from the pair's boxes, slides along one line as
+    # one axis, their relative travel (batch 7); `steps` is then empty
     grid: object = field(default=None, compare=False)
     named: tuple = ()  # A1 final fixes: the parts the user named, resolved with the export rule before the sweep
     allow: tuple = ()  # R1: (cutter, part, depth mm) pairs: the cutter may enter the part so deep along its tip

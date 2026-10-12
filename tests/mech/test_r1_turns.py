@@ -673,7 +673,7 @@ def test_a_box_of_slides_not_square_is_refused(listed):
 
 
 # --- batch 7: turns([one slide]); covers counts each axis once and says when the tip stays under the area; an allowed
-# pair's closest reading labelled; a skewed box names how far off square ------------------------------------------------
+# pair's closest reading labelled; a skewed box names how far off square ----------------------------------------------
 
 
 def test_a_list_of_one_slide_is_that_slide():
@@ -757,3 +757,92 @@ def test_a_box_slightly_off_square_says_how_far():
     c = _check("slant", base=Skew, listed="xz")
     assert not c.passed and c.code == "bad-check-args", (c.code, c.message)
     assert "(0.00573deg off square)" in c.message and "90deg apart" not in c.message, c.message
+
+
+class Rail(Part):
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(400 * mm, 12 * mm, 8 * mm)
+
+
+class OneRail(Assembly):
+    """B6 (a): two carriages on one rail, their slides along the same line, each 20mm long, 100mm apart as built:
+    they meet only when a's position and b's (b runs along -x) sum to 80mm, which neither alone reaches (a moves
+    `reach` at most, b 60mm less) but the two together do when `reach` is over 70. A z head over both (a square third
+    slide)."""
+
+    reach = 60 * mm
+    three = False
+
+    def build(self):
+        self.rail = Rail()
+        self.c1 = Block(size=20 * mm).at(-50 * mm, 0 * mm, 8 * mm)
+        self.c2 = Block(size=20 * mm).at(50 * mm, 0 * mm, 8 * mm)
+        self.head = Block(size=10 * mm).at(0 * mm, 0 * mm, 60 * mm)
+
+    def slides(self):
+        r = self.reach
+        a = mech.Slide(self.c1, along="+x", range=(-60 * mm, r), at=0 * mm, rides=[self.rail])
+        b = mech.Slide(self.c2, along="-x", range=(-60 * mm, r - 60 * mm), at=0 * mm, rides=[self.rail])
+        z = mech.Slide(self.head, along="+z", range=(-20 * mm, 0 * mm), at=0 * mm)
+        return a, b, z
+
+    def checks(self):
+        a, b, z = self.slides()
+        yield mech.turns(self, [a, b, z] if self.three else [a, b], name="both")
+        yield mech.turns(self, a, name="a")
+        yield mech.turns(self, b, name="b")
+
+
+@pytest.mark.parametrize("three", [False, True])
+def test_two_carriages_on_one_rail_are_swept_along_their_relative_travel(three):
+    """B6 (a): a box refused two slides along one line (G2b's rectangle had passed them unsoundly): each pair is
+    swept along the travel it has relative to the other (their ranges' sum), so the carriages that meet only when
+    both move fail, where neither slide alone does. b runs along -x: its range counts the other way."""
+    got = {c.name: c for c in build(type("R", (OneRail,), {"reach": 75 * mm, "three": three})()).checks}
+    assert got["a"].passed and got["b"].passed, (got["a"].message, got["b"].message)
+    both = got["both"]
+    assert not both.passed and "r.c1 and r.c2 touch or overlap" in both.message, both.message
+    pa = float(both.message.split("c1 at ", 1)[1].split("mm", 1)[0])
+    pb = float(both.message.split("c2 at ", 1)[1].split("mm", 1)[0])
+    assert pa + pb == pytest.approx(80, abs=0.15), both.message  # c1's right face meets c2's left
+    ok = {c.name: c for c in build(type("R", (OneRail,), {"reach": 60 * mm, "three": three})()).checks}["both"]
+    assert ok.passed and "c1 and c2 slide along one line: swept along their relative travel" in ok.message, \
+        ok.message
+    # B6 (b): a pair that never meets says how near its boxes come (a lower bound on its distance), in a square box too
+    square = _check()
+    assert "2 pairs never meet across head, table and pin (their boxes; the nearest, board and pin, stay at least " \
+           "4mm apart)" in square.message, square.message  # the pin's tip 14mm over the board, z going 10mm down
+    assert "1 pair never meets across c1 and c2 (their boxes; the nearest, c1 and c2, stay at least 20mm apart)" in \
+        ok.message, ok.message
+
+
+class Arm(Assembly):
+    """An arm swinging about a pivot, a slider on it sliding along it (+x as built)."""
+
+    def build(self):
+        self.pivot = Pin()
+        self.slider = Block().at(40 * mm, 0 * mm, 0 * mm)
+
+
+class Swinger(Assembly):
+    def build(self):
+        self.arm = Arm()
+
+
+def test_combine_moves_a_slide_inside_a_swinging_arm_along_the_arm():
+    """B6 (d): combine applied a turning sub-assembly's turn before a unit's own shift, so the slider moved along its
+    slide as built, not along the arm as turned: its own shift first, then the arm's turn (level by level); with no
+    turn above it, its shifts still sum with its sub-assembly's as before."""
+    from aicad.checks import Composed, Moved, Rotate, Shift, combine
+
+    s = Swinger().record()
+    turn = Moved("arm at 30deg", ((s.arm, Rotate(s.arm.pivot.tip, 30.0)),))
+    slide = Moved("slider at 10mm", ((s.arm.slider, Shift((10.0, 0.0, 0.0))),))
+    for order in ((turn, slide), (slide, turn)):
+        moves = dict((u.name, m) for u, m in combine(list(order)).moves)
+        assert moves["slider"] == Composed((Shift((10.0, 0.0, 0.0)), Rotate(s.arm.pivot.tip, 30.0))), moves
+    lift = Moved("arm at 5mm", ((s.arm, Shift((0.0, 0.0, 5.0))),))
+    assert dict((u.name, m) for u, m in combine([lift, slide]).moves)["slider"] == Shift((10.0, 0.0, 5.0))

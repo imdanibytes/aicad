@@ -49,9 +49,10 @@ def test_three_axes_sweep_with_the_cutter_allowed_into_the_spoilboard(router):
     assert c.name == "turns(x.plate, y.plate, x.z.plate)", c.name
     assert "over x.plate, y.plate and x.z.plate: each pair along each of its slides in turn" in c.message, c.message
     assert "x.z.cutter may enter y.spoil up to 2mm (allow=)" in c.message, c.message
-    # the cutter 1mm into the board at Z's low end: the reading is its margin to the 2mm allowed (the kernel moves the
-    # board 2mm away along the tip), here 1mm too
-    assert "closest router.y.spoil and router.x.z.cutter, 1mm at" in c.message, c.message
+    # the cutter 1mm into the board at Z's low end, said so (batch 7, T11 (a): it read "closest ..., 1mm", its margin
+    # to the 2mm allowed, as if clearance)
+    assert "closest router.y.spoil and router.x.z.cutter: x.z.cutter enters y.spoil 1mm of its 2mm allowed, at" in \
+        c.message, c.message
     assert {c.path for c in _checks(router, "turns(plate)")} == set(STAGES)  # each axis alone, in its own frame
 
 
@@ -100,8 +101,28 @@ def test_the_motor_plates_follow_the_nema_23_card(router):
     assert len(card) == 6 and {c.path.rsplit(".", 1)[0] for c in card} == set(STAGES), [c.path for c in card]
 
 
+def test_xs_drag_chain_lies_on_the_beam_whole(router):
+    """Batch 7: the chain drawn whole, its lower run on the beam's top (its tray, no lift), re-solved at every step of
+    the three axes' sweep and of X's own."""
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+
+    from aicad.kernel.faces import bounds
+
+    x = router.built.children["x"]
+    chain, bed = x.children["chain"], x.children["bed"]
+    box = bounds(chain.shape)
+    assert any(box[i + 3] - box[i] == pytest.approx(95.3, abs=1e-6) for i in range(3)), box  # 2·R + its section
+    assert chain.part.tray is bed.part and BRepExtrema_DistShapeShape(chain.shape, bed.shape).Value() < 1e-6
+    [box] = _checks(router, "turns(x.plate, y.plate, x.z.plate)")
+    [own] = [c for c in router.checks if c.path == "router.x" and c.name.startswith("turns")]
+    for c in (box, own):
+        assert c.passed and "chain re-solved at every step" in c.message, c.message
+    assert "x.chain rests on its tray x.bed" in box.message and "chain rests on its tray bed" in own.message, \
+        (box.message, own.message)
+
+
 def test_the_feet_carry_the_machine(router):
     [c] = _checks(router, "feet_ok")
     assert c.passed and c.warns is None, c.message
-    assert c.message.startswith("48.2kg on 5 feet") and "within NEWPORT_M_SA2_FT_70's 8kg to 12kg per foot" in \
+    assert c.message.startswith("48.3kg on 5 feet") and "within NEWPORT_M_SA2_FT_70's 8kg to 12kg per foot" in \
         c.message, c.message

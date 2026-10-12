@@ -511,8 +511,9 @@ CUSTOM_BY_KIND = {
     "drag_chain": ['your own: DragChain(spec=ChainSpec(name="MY_CHAIN", inner_h=15*mm, inner_w=20*mm, '
                    'outer_h=19.3*mm, outer_w=28.2*mm, r=38*mm, bend_h=95*mm, clearance=110*mm, pitch=20*mm, '
                    'source="..."), stroke=300*mm)',
-                   '  (r to its pitch line; k= the length\'s add-on for its bend, π·R + 2·pitch left out; on the '
-                   'slide: mech.Slide(..., chains=[self.chain]), its loop rolling at half the travel)'],
+                   '  (r to its pitch line; k= the length\'s add-on for its bend (default π·R + 2·pitch); on the '
+                   'slide: mech.Slide(..., chains=[self.chain]), the whole chain re-solved as it moves, its bend at '
+                   'half the travel; tray= the part its lower run rests on)'],
     "board": ['your own: Board(spec=BoardSpec(name="my_board", length=60*mm, width=55*mm, thickness=1.6*mm, '
               'hole_d=3.2*mm, screw=M3, parts_h=14*mm, holes=((3.5*mm, 3.5*mm), ...), source="your board\'s drawing"))'],
 }

@@ -12,7 +12,7 @@ turns; a right-hand screw turned counterclockwise about +z draws its nut toward 
     yield mech.turns(self, train, over=60 * mm)                 # the nut's 60mm: 30 turns of a 2mm lead"""
 import math
 
-from aicad.checks import Moved, Shift, short_name
+from aicad.checks import Moved, Roll, Shift, short_name
 from aicad.core.part import Part, PartPattern, export_target
 from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
@@ -69,8 +69,9 @@ class Slide(Exported):
     proves the whole range; `slide.to(position)` is the slide elsewhere, for `reach(..., at=)`. Only `part` and
     `carried` move: a part placed on the carriage (a clamped tool) left out of `carried` stays put at every pose, and
     a check it then fails names it ("tube does not move at carriage at 0mm; ... list it in carried="). `chains` (R1):
-    `aicad.parts.DragChain` children fixed at mid-stroke, whose loop rolls at half the part's travel (`half`): in
-    `turns` against still parts, the slide's own and its rides (batch 6), and in `to()`."""
+    `aicad.parts.DragChain` children fixed at mid-stroke, their moving end going with the part, their bend at half
+    its travel (`half`; batch 7: each re-solved whole there): in `turns` against still parts, the slide's own and its
+    rides (batch 6), and in `to()`."""
 
     port_name = "travel"
 
@@ -134,9 +135,10 @@ class Slide(Exported):
         return Shift(tuple(round((position - self.at) * c, 12) + 0.0 for c in self.vector), frame=self.frame)
 
     def half(self, position: float) -> Shift:
-        """A drag chain's loop's motion (R1): half the part's, from where it is built (a chain fixed at mid-stroke
-        rolls its loop at half the carriage's speed: igus)."""
-        return Shift(tuple(round((position - self.at) * c / 2, 12) + 0.0 for c in self.vector), frame=self.frame)
+        """A drag chain's motion (R1): its bend's, half the part's, from where it is built (a chain fixed at
+        mid-stroke rolls its bend at half the carriage's speed: igus), a `Roll`, which the kernel re-solves the whole
+        chain at (batch 7)."""
+        return Roll(tuple(round((position - self.at) * c / 2, 12) + 0.0 for c in self.vector), frame=self.frame)
 
     def label(self, position: float) -> str:
         return f"{short_name(self.part)} at {position:g}mm"

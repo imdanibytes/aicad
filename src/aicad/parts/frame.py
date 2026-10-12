@@ -1,13 +1,13 @@
 """A router's frame parts (R1 spec §2): `Extrusion` (a Misumi T-slot profile: its outline, its slots as channels a
 T-nut's core sits in, its tapped ends; in `holds` its catalog section, never a slice), `TNut`, `Bracket` and
-`DragChain`. Pure Python."""
+`DragChain` (whole: its runs and its bend, re-solved by `turns` as its slide moves). Pure Python."""
 import math
 
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder, Extrude, Holes
-from aicad.core.part import Part
+from aicad.core.part import Part, PartPattern
 from aicad.core.sketch import Sketch
-from aicad.core.units import Length, Quantity, mm, require
+from aicad.core.units import Length, Quantity, mm, require, value_text
 from aicad.core.xyz import xyz
 from aicad.errors import caller_source
 from aicad.hole import tapped
@@ -158,26 +158,58 @@ class Bracket(Part):
         self.port("screws_b", self.holes_b, **_screw_hardware(s.screw))
 
 
+END_GAP = 0.01 * mm  # a chain's ends stop this short of its ports: a bracket there does not touch it
+
+
 class DragChain(Part):
-    """A cable drag chain's loop (`DragChain("IGUS_08_20_R38", stroke=300*mm)`): its bend, a half ring of its outer
-    section round its radius `r` (to its pitch line), in the xz plane: the lower run's end at the origin, the upper
-    run's 2·r above it, both running off along -x, the bend bulging +x, `outer_w` wide across y. Its `length` (igus':
-    L = S/2 + K, whole links) and `links` for the `stroke`; `pitch` for a generic chain (unpublished). Placed where
-    its bend sits with the carriage built (`bend(position)`: from the fixed end along the runs, for the moving end
-    `position` from mid-stroke), it rolls at half the carriage's travel: `mech.Slide(..., chains=[self.chain])`.
-    The runs are not modelled (keep their tray clear): `turns` sweeps the loop. Ports `lower`, `upper` (the runs'
-    ends at the bend, n -x)."""
+    """A cable drag chain, whole (`DragChain("IGUS_08_20_R38", stroke=300*mm, position=0*mm, tray=self.beam)`, R1
+    batch 7): its lower run from its fixed end along +x, resting on z = 0 (its tray), its bend, a half ring of its
+    outer section round its radius `r` (to its pitch line) bulging +x, and its upper run back along -x to its moving
+    end, `outer_w` wide across y, `2·r + outer_h` tall. Its `length` (igus: L = S/2 + K for a fixed end at mid-stroke,
+    whole links) and `links` for the `stroke`; `pitch` for a generic chain (unpublished). `position` is where its
+    moving end is as built, from mid-stroke (its fixed end's x): the bend sits at `bend(position)` from the fixed end
+    and the runs are `runs(position)` long. On a slide (`mech.Slide(..., chains=[self.chain])`, its runs along the
+    slide) the moving end goes with the carriage, the bend at half its speed, the runs changing length: `turns`
+    re-solves the whole chain at every step and probe (one slide, several, a Train), as a belt's band is. `tray` (a
+    child part: the beam or the trough under it) is what the lower run rests on: their contact is not a collision
+    (swept with the chain lifted 0.01mm off it); every other contact is. Its ends stop 0.01mm short of its ports, so a
+    bracket on a port does not touch it. Ports `fixed` (the fixed end, at its section's middle, n -x) and `moving`
+    (the moving end's, as built, n -x). An envelope: solid PA, about 0.61kg/m on an 08.20, near igus' 0.21 to
+    0.37kg/m plus its 0.3kg/m cable fill."""
 
     process = "none"
-    material = "pa"  # igus PA (an envelope: a solid half ring weighs about twice the real loop's)
+    material = "pa"  # igus PA: a solid envelope of its outer section (about the chain plus a typical cable fill)
     spec: ChainSpec = IGUS_08_CHAINS["IGUS_08_20_R38"]
     stroke: Length = 300 * mm
     pitch: Length = 0 * mm  # 0: the spec's
+    position: Length = 0 * mm  # the moving end as built, from mid-stroke (the fixed end's x)
 
-    def __init__(self, name=None, **params):
+    def __init__(self, name=None, *, tray=None, **params):
+        source = caller_source()
         if name is not None:
             params["spec"] = drag_chain(name)
         super().__init__(**params)
+        if tray is not None and not isinstance(tray, (Part, PartPattern)):
+            raise PartError(f"DragChain(\"{self.spec.name}\") tray is the part its lower run rests on, a child part "
+                            f"like tray=self.beam, got {value_text(tray)}", source=source)
+        object.__setattr__(self, "_tray", tray)
+        if not self.stroke.value > 0:  # batch 7 (m10)
+            raise PartError(f"DragChain(\"{self.spec.name}\") stroke is its moving end's travel, a length over 0: "
+                            f"stroke=300*mm, got {self.stroke}", source=source)
+        self._within(self.position.value, "position", source)
+
+    @property
+    def tray(self):
+        """The part its lower run rests on (`tray=`), or None."""
+        return self._tray
+
+    def _within(self, p: float, what: str, source) -> None:
+        """Refuse a moving end's place outside ±stroke/2 from mid-stroke (batch 7, m15): igus' length covers that."""
+        half = self.stroke.value / 2
+        if abs(p) > half + 1e-9:
+            raise PartError(f"DragChain(\"{self.spec.name}\") {what} is its moving end's place from mid-stroke (its "
+                            f"fixed end), within ±{Quantity(half, 'length')} for its stroke {self.stroke}, got "
+                            f"{Quantity(p, 'length')}: a longer stroke=, or a place within it", source=source)
 
     @property
     def _pitch(self):
@@ -199,19 +231,36 @@ class DragChain(Part):
 
     def bend(self, position) -> Quantity:
         """How far the bend sits from the fixed end along the runs when the moving end is `position` from
-        mid-stroke: (L - π·R + position)/2."""
-        p = require(position, "length", "DragChain.bend position", caller_source()).value
+        mid-stroke (within ±stroke/2): (L - π·R + position)/2."""
+        source = caller_source()
+        p = require(position, "length", "DragChain.bend position", source).value
+        self._within(p, "bend position", source)
         return Quantity((self.length.value - math.pi * self.spec.r.value + p) / 2, "length")
+
+    def runs(self, position) -> tuple[Quantity, Quantity]:
+        """`(lower, upper)`: each run's length, from the fixed end to the bend and from the bend back to the moving
+        end, with the moving end `position` from mid-stroke: (L - π·R ± position)/2."""
+        b = self.bend(position)
+        p = require(position, "length", "DragChain.runs position", caller_source()).value
+        return b, Quantity(b.value - p, "length")
 
     def build(self):
         s = self.spec
         r, h, w = _plain(s.r), _plain(s.outer_h), _plain(s.outer_w)
-        self.ring = Cylinder(r + h / 2, w).at(0 * mm, -w / 2, r, axis="+y")
-        self.ring_frame = Datum.frame(at=(0 * mm, w / 2, r), normal="+y")
+        q, gap = self.position, END_GAP
+        b = self.bend(q)
+        if not (b - gap).value > 0 or not (b - q - gap).value > 0:
+            raise PartError(f"DragChain(\"{s.name}\"): a run would be {min(b, b - q)} long at position {q}: its "
+                            f"length {self.length} is short of π·R + |position| (its k= too small)", source=None)
+        mid = h / 2 + r  # the bend's centre over the tray
+        self.ring = Cylinder(r + h / 2, w).at(b, -w / 2, mid, axis="+y")
+        self.ring_frame = Datum.frame(at=(b, w / 2, mid), normal="+y")
         self.inner = Holes(2 * r - h).through(self.ring_frame)
-        self.half_frame = Datum.frame(at=(-(r + h), 0 * mm, 2 * r + h), normal="+z")
+        self.half_frame = Datum.frame(at=(b - (r + h), 0 * mm, 2 * r + 3 * h / 2), normal="+z")
         self.half = Extrude(Sketch.rect(2 * (r + h), 2 * w).on(self.half_frame), 2 * r + 2 * h, cut=True)
-        self.lower_frame = Datum.frame(normal="-x")
-        self.upper_frame = Datum.frame(at=(0 * mm, 0 * mm, 2 * r), normal="-x")
-        self.port("lower", self.lower_frame, hardware=s)
-        self.port("upper", self.upper_frame)
+        self.lower = Box(b - gap, w, h).at((b + gap) / 2, 0 * mm, 0 * mm)
+        self.upper = Box(b - q - gap, w, h).at((b + q + gap) / 2, 0 * mm, 2 * r)
+        self.fixed_frame = Datum.frame(at=(0 * mm, 0 * mm, h / 2), normal="-x")
+        self.moving_frame = Datum.frame(at=(q, 0 * mm, 2 * r + h / 2), normal="-x")
+        self.port("fixed", self.fixed_frame, hardware=s)
+        self.port("moving", self.moving_frame)

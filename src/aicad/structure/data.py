@@ -376,7 +376,11 @@ class Allowable:
         sf = f"SF {self.sf.value:g}{', a design choice' if 'design choice' in cite(self.sf.source) else ''}"
         source = getattr(self.strength, "source", None)
         if self.metal:
-            return (f"{self.value.value:.3g}MPa ({self.metal}'s typical yield {self.strength.value:g}MPa / {sf}"
+            # batch 8 (carry-over 13): an extrusion's effective-density key is EN AW-6063 T5, and Hydro's value is
+            # the maker's, not typical
+            who = "EN AW-6063 T5" if self.metal.startswith(EXTRUSION_PREFIX) else self.metal
+            typical = "typical " if source is None or getattr(source, "kind", None) == "typical" else ""
+            return (f"{self.value.value:.3g}MPa ({who}'s {typical}yield {self.strength.value:g}MPa / {sf}"
                     f"{': ' + cite(source) if source is not None else ''})")
         where = "along" if self.along else "across"
         of = f"{source.title}'s " if source is not None else ""

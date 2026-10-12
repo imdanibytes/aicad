@@ -324,6 +324,78 @@ def test_a_cutter_on_a_holds_path_has_carbides_stiffness_and_strength():
     assert "azom.com" in carbide.e.source.url
 
 
+class CutterRig(Assembly):
+    """A #201 held at its nut, 50N across its tip, on a holds path."""
+
+    def build(self):
+        self.cutter = EndMill("C3D_201", collet="ER11")
+
+    def checks(self):
+        from aicad.structure import Load, Support, holds
+
+        yield holds(self.cutter, loads=Load(self.cutter.tip, (50 * N, 0 * N, 0 * N), kind="short"),
+                    supports=Support(self.cutter.nut, "fixed"), deflection=0.001 * mm)
+
+
+def test_a_cutter_on_a_holds_path_is_a_rod_of_its_equivalent_diameter():
+    """Audit m3: a cutter on a holds path was a solid carbide rod of its cutting diameter, 1.1 to 1.8 x too stiff.
+    Mitsubishi Materials' rule (the R1 research's default): a round rod of 0.8·D over its stickout, so 3EI/L³ with
+    I = π(0.8·D)⁴/64: 50N at the tip of a #201 45.5mm out of an ER11 deflects it about 0.080mm (0.033 as full D)."""
+    import math
+
+    from aicad.profile import Profile
+
+    sec = EndMill("C3D_201").catalog_section()
+    de = td.EQUIVALENT_D.value * 0.25 * 25.4
+    assert td.EQUIVALENT_D.value == pytest.approx(0.8) and td.EQUIVALENT_D.source is td.MMC_ROD
+    assert sec["ix"] == pytest.approx(math.pi * de ** 4 / 64) and sec["j"] == pytest.approx(2 * sec["ix"])
+    assert sec["source"] is td.MMC_ROD and "0.7" in td.MMC_ROD.where and td.MMC_ROD.url
+    [c] = build(CutterRig(), Profile(process="fdm", material="petg")).checks
+    expected = 50 * 45.5 ** 3 / (3 * 600000 * math.pi * de ** 4 / 64)
+    assert c.measured.value == pytest.approx(expected, rel=0.05), (c.measured, expected, c.message)
+
+
+def test_a_vfd_heads_nose_and_input_power_say_where_they_come_from():
+    """Audit m6: the VFD heads' nose Ø (19, 35) and input power (their rated output) were credited to listings that do
+    not state them: the 65mm's nose is REGO-FIX's ER11 nut, the 80mm's an ER20-A nut (typical), and each input power
+    says it is assumed equal to the rating."""
+    assert td.VFD65_1500W.nose_d.source is td.REGO_FIX
+    nut = td.VFD80_2200W.nose_d.source
+    assert nut is td.ER20A_NUT and "ER20-A" in nut.where and "35" in nut.where and nut.kind == "typical" and nut.url
+    for spec in (td.VFD65_1500W, td.VFD80_2200W):
+        assert spec.power_in.source.note.startswith("assumed:"), spec.power_in.source.note
+        assert spec.power_in == spec.power_out
+
+
+def test_the_rego_fix_catalogue_is_cited_at_a_url_that_answers():
+    """Fact-check: the productivity.com copy of COL1125 answered "Page not found" to the checkers: every REGO-FIX
+    source cites the archive.org copy of it."""
+    for source in (td.REGO_FIX, td.DIN_RUNOUT):
+        assert source.url.startswith("https://web.archive.org/web/") and "Rego-Fix-_ER_System" in source.url
+
+
+def test_stickout_refuses_an_insertion_that_is_not_a_length():
+    """Audit m9: stickout(..., insert=5) raised a bare AttributeError."""
+    from aicad.errors import AicadError
+
+    with pytest.raises(AicadError) as exc:
+        td.stickout(td.C3D_201, td.ER11, insert=5)
+    assert "insert" in exc.value.message and "18*mm" in exc.value.message, exc.value.message
+
+
+def test_a_spindle_weighs_its_catalogue_mass_and_its_nose():
+    """Audit m14: the nose (a parameter) is drawn at the head's density over its catalogue mass: a 45mm nose adds its
+    own volume's worth (about 3% on a DC52), and the docstring says so."""
+    import math
+
+    spec = td.DC52_500W
+    part = Spindle("DC52_500W", nose=45 * mm)
+    grams = volume_props(evaluate(part).body.shape).Mass() / 1000 * MATERIALS[part.material]
+    nose = math.pi * (spec.nose_d.value / 2) ** 2 * 45 / 1000 * MATERIALS[part.material]
+    assert grams == pytest.approx(spec.mass.value + nose, rel=0.01), (grams, spec.mass, nose)
+    assert "nose adds" in " ".join(Spindle.__doc__.split())
+
+
 def test_a_collet_for_another_nut_names_each_head_that_takes_one():
     """Batch 4 (B3 minor): heads were matched by their collet's name, so the C3D_ER11_8 (the ER11 nut's) named no
     head; each head is named by its nut, with the collet it takes."""

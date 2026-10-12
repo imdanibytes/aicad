@@ -12,15 +12,19 @@ from dataclasses import dataclass, field
 from typing import ClassVar
 
 from aicad.cards._core import Source, sourced
-from aicad.core.units import Quantity, W, g, inch, mm, rpm
+from aicad.core.units import Quantity, W, g, inch, mm, require, rpm
 from aicad.errors import caller_source
 from aicad.parts.data import PartError, _BoughtIn, _refuse
+from aicad.parts.drive_data import Factor
 
 # --- sources --------------------------------------------------------------------------------------------------------
 
 REGO_FIX = Source("REGO-FIX ER System catalogue (COL1125)", "clamping ranges, Hi-Q/ER and ERM nuts (OD x length, "
                   "thread), concentricity", "maker",
-                  url="https://www.productivity.com/wp-content/uploads/2020/04/Rego-Fix-_ER_System-3-25-20-Interactive.pdf")
+                  url="https://web.archive.org/web/20210916105033/https://www.productivity.com/wp-content/uploads/"
+                      "2020/04/Rego-Fix-_ER_System-3-25-20-Interactive.pdf",
+                  note="COL1125 01/2015, Productivity Inc.'s copy as archive.org saved it (the live link answered "
+                       "'Page not found' to the R1 fact-check)")
 KENNAMETAL = Source("Kennametal ER collets (DIN 6499)", "overall length: ER11 18, ER16 27.5, ER20 31.5mm", "typical",
                     url="https://kennametal.com/hu/en/products/p.er-standard-collets-metric.1025778.html",
                     note="a search snippet: the page is rendered by script")
@@ -92,6 +96,19 @@ VFD80_SPEED = Source("Sienci's 1.5 and 2.2kW spindle specifications", "7500 to 2
 VFD80_BODY = Source(VFD80.title, "Ø80 x 213mm (the nut not counted)", "typical", url=VFD80.url,
                     note="assumed: the listing's 213mm taken as the housing's length, as body_l means it (the nut and "
                          "the cable connector are not counted; 230 to 240mm with the nose and nut)")
+ER20A_NUT = Source("the ER20-A collet nut on 80mm spindles", "Ø35mm, M25x1.5 (an ER20 M nut: Ø28, M24x1); Sienci's "
+                   "80mm spindles name 'ER20-A, M25x1.50mm'", "typical",
+                   url="https://forum.langmuirsystems.com/t/mr1-er20-collet-nut-issue-solved/30457/2",
+                   note="a search summary of nut listings (the R1 research): the page it came from was not read")
+VFD_POWER_IN = Source("a VFD spindle's input power", "its listed rating (1.5kW, 2.2kW)", "typical",
+                      note="assumed: the listings rate the motor's output only; its input (the VFD's and the motor's "
+                           "losses on top) is taken as the rating, the lower bound")
+MMC_ROD = Source("Mitsubishi Materials: an end mill's deflection", "a round rod of an equivalent diameter 0.7 to 0.8 x "
+                 "its cutting diameter: deflection with the cube of the overhang, the fourth power of the diameter",
+                 "maker", url="https://www.mmc-carbide.com/permanent/courses/70/cutting-edge-classification.html",
+                 note="the R1 research's default 0.8·D (0.7·D its conservative bound; E 600GPa), taken over the "
+                      "whole stickout as its figures take it")
+EQUIVALENT_D = Factor(0.8, MMC_ROD)  # an end mill's equivalent diameter over its cutting diameter (holds)
 NOSE_ASSUMED = Source("a trim router's nose and collet nut", "Ø25 round a 1/4in router's collet nut (Makita, "
                       "DeWalt), Ø20 round the Kress's 8mm one; the nut 20mm long", "typical",
                       note="assumed: no maker gives it; measure yours, Spindle(..., nose_d=)")
@@ -262,6 +279,8 @@ def stickout(cutter: EndMillSpec, holder: ColletSpec, insert: Quantity | None = 
     nut face - (OAL - insertion)), which is at most the shank's length: a deeper one buries the flutes."""
     shank_l = cutter.oal.value - cutter.flute_l.value
     if insert is not None:
+        insert = require(insert, "length", f"EndMill(\"{cutter.name}\") insert= (how deep its shank sits in the "
+                         f"collet, insert=18*mm)", caller_source())
         if insert.value < 0:
             raise PartError(f"EndMill(\"{cutter.name}\", insert={insert}): insert= is negative: it is how deep the "
                             f"shank sits in the collet; leave it off for the {holder.name}'s own depth",
@@ -386,9 +405,9 @@ def _head(name, family, clamp, body, nose_d, kg, p_in, p_out, lo, hi, collet_nam
 DC52_500W = _head("DC52_500W", "spindle", 52, 155, 16, 1.4, 500, 190, 3000, 12000, "ERM11", DC52, runout=0.05,
                   body_src=DC52_BODY, nose_d_src=DC52_BODY, lo_src=DC52_SPEED)
 VFD65_1500W = _head("VFD65_1500W", "spindle", 65, 195, 19, 3.0, 1500, 1500, 8000, 24000, "ER11", VFD65,
-                    body_src=VFD65_BODY, lo_src=VFD65_SPEED)
+                    body_src=VFD65_BODY, lo_src=VFD65_SPEED, nose_d_src=REGO_FIX, in_src=VFD_POWER_IN)
 VFD80_2200W = _head("VFD80_2200W", "spindle", 80, 213, 35, 5.4, 2200, 2200, 7500, 24000, "ER20", VFD80, runout=0.01,
-                    body_src=VFD80_BODY, lo_src=VFD80_SPEED)
+                    body_src=VFD80_BODY, lo_src=VFD80_SPEED, nose_d_src=ER20A_NUT, in_src=VFD_POWER_IN)
 MAKITA_RT0701C = _head("MAKITA_RT0701C", "router", 65, 150, 25, 1.8, 710, 450, 10000, 30000, "ROUTER_1_4", MAKITA,
                        clamp_src=MAKITA_CLAMP, body_src=BODY_ASSUMED, nose_d_src=NOSE_ASSUMED, out_src=ROUTER_POWER)
 DEWALT_DWP611 = _head("DEWALT_DWP611", "router", 69, 150, 25, 2.09, 840, 450, 16000, 27000, "ROUTER_1_4", DEWALT,

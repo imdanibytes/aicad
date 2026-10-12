@@ -52,6 +52,24 @@ def test_the_spindles_power_caps_the_force():
     assert "the spindle stalls: a lighter cut" in str(heavy)
 
 
+def test_a_spindle_below_its_top_speed_gives_its_top_speeds_torque_not_its_power():
+    """Audit m12: the cap held the power constant, so a VFD80 at 7500rpm capped F̄t at 882N; a VFD spindle is
+    constant-torque below its base speed (the R1 research), P·n/n_max: 687.5W at 7500rpm, about 276N on a 1/4in
+    cutter (2.49m/s). At its top speed the cap is unchanged."""
+    import math
+
+    cut = cutting_force("hardwood", td.C3D_201, fz=0.05 * mm, ap=2 * mm, ae=6.35 * mm, spindle=td.VFD80_2200W,
+                        rpm=7500 * rpm)
+    vc = math.pi * 6.35 / 1000 * 7500 / 60
+    assert cut.cap.to(N) == pytest.approx(2200 * 7500 / 24000 / vc, rel=1e-6)
+    text = str(cut)
+    assert "VFD80_2200W's 2200W at the cutter at 24000rpm, 687.5W at 7500rpm (derived: constant torque below its top " \
+           "speed) caps F̄t at 276N at 7500rpm" in text, text
+    top = cutting_force("hardwood", td.C3D_201, fz=0.05 * mm, ap=2 * mm, ae=6.35 * mm, spindle=td.VFD80_2200W)
+    assert top.cap.to(N) == pytest.approx(2200 / (math.pi * 6.35 / 1000 * 400), rel=1e-6)
+    assert "derived" not in str(top).split("caps")[0].split("VFD80_2200W's")[1], str(top)
+
+
 def test_an_endmill_part_is_its_spec_and_a_coefficient_of_your_own():
     part = EndMill("C3D_201")
     a = cutting_force("hardwood", part, fz=0.1 * mm, ap=4 * mm, ae=6 * mm)

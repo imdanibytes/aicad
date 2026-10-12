@@ -1,14 +1,16 @@
 """A router's cutting head as parts (R1 spec §2): `Spindle` (a spindle or trim router: its clamp band, its body, its
 nose to the collet nut's face) and `EndMill` (its shank and flutes, its tip where the collet's hold leaves it). The
 cutting force acts at the cutter's `tip`: `Load(self.cutter.tip, ...)`. Pure Python."""
+import math
+
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder
 from aicad.core.part import Part
 from aicad.core.units import Length, Quantity, mm
 from aicad.errors import caller_source
 from aicad.parts.data import PartError, _plain
-from aicad.parts.tool_data import (C3D_201, ER11, DC52_500W, ColletSpec, EndMillSpec, ToolSpec, collet,
-                                   end_mill, holder_fix, spindle, stickout)
+from aicad.parts.tool_data import (C3D_201, ER11, DC52_500W, EQUIVALENT_D, ColletSpec, EndMillSpec, ToolSpec,
+                                   collet, end_mill, holder_fix, spindle, stickout)
 
 
 class Spindle(Part):
@@ -21,7 +23,8 @@ class Spindle(Part):
     bore seats it), `nut` (the nut's face on the axis, n -z: `joint(self.spindle.nut, self.cutter.nut)` puts a cutter
     in its collet), `top`. A cutter's shank sits inside its nose by design: no no_interference between them. Its
     material is an effective density (its spec's mass over its body; a `ToolSpec` of your own carries its own,
-    `own_density`), so it weighs its catalogue mass."""
+    `own_density`), so its body weighs its catalogue mass; the nose adds its own volume at that density (about 3% on
+    a DC52 with a 45mm nose: the heavier figure, a Z axis's load)."""
 
     process = "none"
     spec: ToolSpec = DC52_500W
@@ -81,7 +84,8 @@ class EndMill(Part):
     `insert` (a trim router's collet depth is unpublished: Bosch's 20mm least; at most its shank's length), so its tip
     stands `stickout` out of the nut's face. A shank outside the collet's range is refused, naming the collets and
     cutters that fit (an 8mm shank in a DIN ER11: an ER16, an ER20 or the vendor's C3D_ER11_8). A carbide cutter
-    weighs at carbide's density. Ports `tip` (z = 0, n -z: where the cutting force acts,
+    weighs at carbide's density; in `holds` it is a round rod of 0.8 x its cutting diameter (`catalog_section`,
+    Mitsubishi Materials' equivalent diameter), never a slice of this body. Ports `tip` (z = 0, n -z: where the cutting force acts,
     `Load(self.cutter.tip, ...)`), `nut` (the plane that meets the nut's face, n +z:
     `joint(self.spindle.nut, self.cutter.nut)`), `top`."""
 
@@ -97,6 +101,16 @@ class EndMill(Part):
         if isinstance(params.get("collet"), str):
             params["collet"] = collet(params["collet"])
         super().__init__(**params)
+
+    def catalog_section(self) -> dict:
+        """Its section as `holds` reads it (audit m3): a round carbide rod of the equivalent diameter, 0.8 x its cutting
+        diameter (`tool_data.EQUIVALENT_D`, Mitsubishi Materials' rule: its flutes are no solid rod), over its whole
+        length; the area, second moments, J (2·I, a round section's), outline and their source, as
+        `Extrusion.catalog_section` gives them."""
+        de = EQUIVALENT_D.value * self.spec.d.value
+        i = math.pi * de ** 4 / 64
+        return {"area": math.pi * de * de / 4, "ix": i, "iy": i, "j": 2 * i, "w": de, "h": de,
+                "source": EQUIVALENT_D.source, "j_source": EQUIVALENT_D.source}
 
     @property
     def stickout(self):

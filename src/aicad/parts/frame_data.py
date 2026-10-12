@@ -53,9 +53,9 @@ class ExtrusionSpec(_BoughtIn):
     `slot` wide centred on each module of each side, `slot_depth` deep (modelled a straight channel); its section's
     `area`, `ix` (about its own x: its height bends about it, a 2040's strong axis) and `iy`, its torsion constant `j`
     (`holds` names its source: Misumi's is a labelled typical 0.1 of the smaller I, as Misumi publishes none; a
-    profile of your own gives its maker's It, item's or Bosch's, with its Source), `mass_per_m`; each module's bore tapped `tap`
-    at each end (`taps()`: the bore its drill, END_TAP's assumption). Found in the catalog by its name or its size
-    ("2040"), whole."""
+    profile of your own gives its maker's It, item's or Bosch's, with its Source), `mass_per_m`; each module's bore
+    tapped `tap` at each end (`taps()`: the bore its drill, END_TAP's assumption). Found in the catalog by its name or
+    its size ("2040"), whole."""
 
     kind: ClassVar[str] = "extrusion"
     aliases: ClassVar[tuple[str, ...]] = ("extrusion", "t-slot", "tslot", "aluminium extrusion", "aluminum extrusion",

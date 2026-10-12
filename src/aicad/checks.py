@@ -614,7 +614,7 @@ def screw_fits(screw, length: Quantity, *, through, into, load=None, shear=None,
                                  f"{holes.path}, the maker's {value_text(holes.spec.bore_d)} hole for {bolt.name}: "
                                  f"use {bolt.name}, or another screw thinner than {value_text(holes.spec.bore_d)}",
                                  code="bad-check-args", source=source)
-            if not screw.head_d.value > holes.spec.bore_d.value:  # audit I12: its head bears on the part, or pulls through
+            if not screw.head_d.value > holes.spec.bore_d.value:  # audit I12: its head bears, or pulls through
                 raise ModelError(_head_passes(screw, bolt, holes), code="bad-check-args", source=source)
         elif bolt.d != screw.d:
             raise ModelError(f"screw_fits: the {what} hole is for {bolt.name}, not {screw.name}",

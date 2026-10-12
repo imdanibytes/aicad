@@ -314,13 +314,14 @@ def _same(n, f):
     nested, flat = _flat_names(n.message), f.message
     # Where two boxes are nearest is often a whole face (a face beside a face, a face sliding past a face over a
     # stretch of the stroke): which point, and where along the stroke, the kernel reports then turns on float noise,
-    # so a nearest point (a clear check's location, a gap's points, a clear sweep's closest position) is not
-    # compared, only the distance; an overlap's centre and a sweep's first contact are.
+    # so a nearest point (a clear check's location, a gap's points, a clear sweep's closest position, a point of a
+    # sweep's first contact) is not compared, only the distance; an overlap's centre and a sweep's first contact
+    # position along the stroke are.
     if n.status == "pass" and n.name in ("turns", "rect"):
         nested, flat = _CLOSEST_AT.sub(r"\1", nested), _CLOSEST_AT.sub(r"\1", flat)
     elif n.name == "gap":
         nested, flat = _NEAREST.sub("", nested), _NEAREST.sub("", flat)
-    elif f.location is not None and n.status == "fail":
+    elif f.location is not None and n.status == "fail" and n.name in ("ni", "ni2"):
         assert all(math.isclose(a, b, abs_tol=1e-6) for a, b in zip(n.location, f.location)), \
             (key, n.location, f.location)
     assert nested == flat, (key, n.message, f.message)

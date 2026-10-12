@@ -38,21 +38,25 @@ class Axis(Assembly):
     force = None
     counter = None
     supports = True
+    screw_name = "SFU1204"  # batch 7: the screw, its units (and the fixed one's placing) and the coupler's motor bore
+    units = ("BK10", "BF10")
+    placed = {"turn": -90 * deg}
+    bore = 8 * mm
 
     def build(self):
         self.base = Plate()
-        self.bk = EndSupport("BK10").at(200 * mm, 0 * mm, 0 * mm, turn=-90 * deg)
-        self.screw = BallScrew("SFU1204", 450 * mm)
+        self.bk = EndSupport(self.units[0]).at(200 * mm, 0 * mm, 0 * mm, **self.placed)
+        self.screw = BallScrew(self.screw_name, 450 * mm)
         joint(self.bk.shoulder, self.screw.shoulder)
-        self.bf = EndSupport("BF10")
+        self.bf = EndSupport(self.units[1])
         joint(self.screw.float_shoulder, self.bf.shoulder)
-        self.nut = BallNut("SFU1204").at(0 * mm, 0 * mm, 22 * mm, axis="+x")
+        self.nut = BallNut(self.screw_name).at(0 * mm, 0 * mm, 22 * mm, axis="+x")
         self.table = Table().at(0 * mm, 0 * mm, 45 * mm)
         self.rails = Rail("MGN12", 450 * mm).at_each([Pose(-225 * mm, y, 0 * mm) for y in (-50 * mm, 50 * mm)])
         self.carriages = Carriage("MGN12H").at_each([Pose(x, y, 0 * mm) for x in (-40 * mm, 40 * mm)
                                                      for y in (-50 * mm, 50 * mm)])
         self.motor = Nema(23, model=self.motor_model).at(260 * mm, 0 * mm, 22 * mm, axis="-x")
-        self.coupler = Coupler(6.35 * mm, 8 * mm, kind="slit")
+        self.coupler = Coupler(6.35 * mm, self.bore, kind="slit")
         joint(self.screw.motor_tip, self.coupler.seat_b)
 
     def slide(self):
@@ -121,7 +125,12 @@ def test_the_speed_rule(flat):
     assert crit == pytest.approx(sd.critical_speed(sd.SFU1204.root.value, span, "fixed-supported"))
     fast = _results(type("A", (Axis,), {"speed": 300 * mm / s, "supply": 75})())["drives(motor): speed"]
     assert fast.status == "fail" and "4500rpm (300mm/s on a 4mm lead) is past the DN limit 4082rpm" in fast.message
-    assert "a coarser lead (an SFU1610), or a ground screw (70,000: THK, Hiwin)" in fast.message, fast.message
+    # batch 7 (audit I5): the fixes built from the axis: the highest speed that passes, the catalogue's coarser lead
+    # that passes there (an SFU1605's 5mm lead is past its own DN limit), no ground screw aicad cannot state
+    assert "slow it to 272mm/s or under (drives(..., speed=272*mm/s)), or a coarser lead: an SFU1610 (1800rpm at " \
+           "300mm/s, under its DN limit 3012rpm and its critical speed; its units a BK12 and a BF12)" in fast.message, \
+        fast.message
+    assert "ground screw" not in fast.message and "SFU1605" not in fast.message
 
 
 def test_a_ball_screw_with_no_supports_names_them():
@@ -350,7 +359,9 @@ def test_a_motor_with_no_torque_data_fails_its_torque_and_thrust_alone():
     thrust = got["drives(motor): thrust"]
     assert thrust.status == "fail" and "peak thrust 13.5N against buckling 9.84kN" in thrust.message, thrust.message
     assert "; the stall thrust (2π·T·η1/l) cannot be read without a holding torque: u.axis.motor (NEMA23 55mm) has " \
-           "no torque data in aicad.parts" in thrust.message and "Nema(..., torque=0.45*N*m" in thrust.message
+           "no torque data in aicad.parts" in thrust.message
+    # batch 7 (audit m11): a NEMA 23's example values, not a NEMA 17's 0.45N·m and 57g·cm²
+    assert "Nema(..., torque=1.26*N*m, inertia=300*g*cm**2)" in thrust.message and "0.45" not in thrust.message
     assert got["drives(motor): speed"].status == "pass" and got["drives(motor): holding"].warns == "backdrives"
 
 
@@ -809,3 +820,151 @@ def test_a_loads_xyz_is_in_its_assemblys_axes_wherever_it_is_placed(place):
     assert next(i for i in c.inputs if i.name == "force").value.value == pytest.approx(30)
     force, what, peak = _peak_force(Placed(), "axis")
     assert force == pytest.approx(peak, rel=1e-9) and "its force= along the slide" in what, (force, peak, what)
+
+
+# --- batch 7 (audit I3 to I7, m11): the fixes built from the axis; two floating units; a screw square to its slide ---
+
+
+def test_the_stall_fix_names_a_screw_and_unit_that_take_it(big):
+    """Audit I3: "a larger support unit" fits no catalogue screw (an SFU1204 takes a BK10 or FK10 alone): name the
+    driver current limit, a smaller motor, or a larger screw whose own unit takes its stall thrust."""
+    c = big["drives(motor): thrust"]
+    assert "a driver current limit (allow(\"stall-thrust\", reason=...)), a smaller motor, or a larger screw and its " \
+           "unit: an SFU1605 on a BK12 (2.57kN at stall against its 3.25kN)" in c.message, c.message
+    assert "a larger support unit" not in c.message
+
+
+class TwoFloating(Axis):
+    """The axis held by two BF10s, its screw a spec of your own naming no ends (so the journal check cannot read it)."""
+
+    def build(self):
+        super().build()
+        self.bf2 = EndSupport("BF10").at(150 * mm, 0 * mm, 0 * mm, turn=-90 * deg)
+
+    def checks(self):
+        import dataclasses
+
+        own = dataclasses.replace(sd.SFU1204, name="MY1204", fixed="", floating="")
+        pair = mech.BallScrewPair(own, self.nut, supports=(self.bf2, self.bf), coupler=self.coupler)
+        yield mech.drives(self.motor, self.slide(), via=pair, accel=1000 * mm / s ** 2, speed=100 * mm / s, supply=48)
+
+
+def test_a_ball_screw_on_two_floating_units_has_no_fixed_end():
+    """Audit I4: two BFs passed as supported-supported (critical speed and buckling), though neither holds the screw
+    along its axis; a lead screw's pillow blocks still read supported-supported (its own test above)."""
+    got = _results(TwoFloating())
+    speed = got["drives(motor): speed"]
+    assert speed.status == "fail" and "MY1204 has no fixed end: two_floating.bf2 supported, two_floating.bf " \
+           "supported" in speed.message, speed.message
+    assert 'self.bk = EndSupport("BK10")' in speed.message and "supports=(self.bk, self.bf)" in speed.message
+    thrust = got["drives(motor): thrust"]
+    assert thrust.status == "pass" and "buckling unchecked: no fixed end" in thrust.message, thrust.message
+
+
+def test_an_sfu1610_at_speed_is_told_the_speed_that_passes_not_itself():
+    """Audit I5: an SFU1610 (the catalogue's coarsest lead) past its DN limit was told "a coarser lead (an SFU1610)";
+    past its motor's curve the same."""
+    got = _results(type("A", (Axis,), {"screw_name": "SFU1610", "units": ("BK12", "BF12"), "bore": 10 * mm,
+                                       "speed": 600 * mm / s})())
+    speed = got["drives(motor): speed"]
+    assert speed.status == "fail" and "3600rpm (600mm/s on a 10mm lead) is past the DN limit 3012rpm" in \
+        speed.message, speed.message
+    assert "slow it to 502mm/s or under (drives(..., speed=502*mm/s))" in speed.message, speed.message
+    torque = got["drives(motor)"]
+    assert torque.status == "fail" and "slow it to 400mm/s or under" in torque.message, torque.message
+    for c in (speed, torque):
+        assert "an SFU1610" not in c.message and "ground screw" not in c.message, c.message
+    slowed = _results(type("A", (Axis,), {"screw_name": "SFU1610", "units": ("BK12", "BF12"), "bore": 10 * mm,
+                                          "speed": 400 * mm / s})())
+    assert "DN limit" in slowed["drives(motor): speed"].message and slowed["drives(motor): speed"].passed
+
+
+def test_the_critical_speed_fixes_are_the_axis_own():
+    """Audit I5: a fixed-fixed mounting was offered to a fixed-fixed axis (and to a ball screw, which has one fixed
+    end): the span that passes is named, fixed-fixed only for a lead screw not already so."""
+    from aicad.kernel.sizing import _critical_fixes
+
+    lead = mech.LeadScrewPair(LeadStand().record().screw)
+    assert "fixed-fixed" not in _critical_fixes(lead, "fixed-fixed", 9.0, 600.0, 3000.0)
+    assert "a fixed unit at each end (fixed-fixed)" in _critical_fixes(lead, "fixed-supported", 9.0, 600.0, 3000.0)
+    ball = mech.BallScrewPair(Axis().record().screw)
+    fixes = _critical_fixes(ball, "fixed-supported", 9.7, 600.0, 5000.0)
+    assert "fixed-fixed" not in fixes and "supports under 541mm apart" in fixes, fixes
+    assert 'a floating unit at its far end (EndSupport("BF10"): fixed-supported)' in \
+        _critical_fixes(ball, "fixed-free", 9.7, 600.0, 5000.0)
+
+
+class Flanged(Axis):
+    """The axis on an FK10 and an FF10."""
+
+    units = ("FK10", "FF10")
+
+
+def test_a_screw_square_to_its_slide_is_refused_naming_the_unit_to_turn():
+    """Audit I7: an FK10 placed as the BK10 was (its bore along its +z, the BK10's along its +y) stood the screw up:
+    the span along the slide was 0 (the speed rule divided by it) and buckling passed on the wrong length."""
+    got = _results(Flanged())
+    for name in ("drives(motor): speed", "drives(motor): thrust"):
+        c = got[name]
+        assert c.status == "fail" and c.code == "bad-check-args", (name, c.message)
+        assert "flanged.screw runs along z, its slide along x: flanged.bk (an FK10, its bore along its own +z) " \
+               "holds it: place it with its bore along the slide, EndSupport(\"FK10\").at(..., axis=\"+x\")" in \
+            c.message, c.message
+    fixed = _results(type("F", (Flanged,), {"placed": {"axis": "+x"}})())
+    assert [c.status for c in fixed.values()] == ["pass"] * 4, [c.message for c in fixed.values()]
+    assert "fixed-supported" in fixed["drives(motor): speed"].message
+
+
+# --- batch 7 (B6 minors): a drag chain in the moved mass alone; the held band; a counterbalance over the stroke -----
+
+
+class BareChained(Bare):
+    """Bare's slide (a printed bushing's μ 0.25, so a chain's weight on the guides would show) with Chained's chain."""
+
+    def build(self):
+        from aicad.parts import DragChain
+
+        super().build()
+
+        self.chain = DragChain("IGUS_08_20_R38", stroke=200 * mm).at(0 * mm, 150 * mm, 0 * mm)
+
+    def slide(self):
+        return mech.Slide(self.table, along="+x", range=(-100 * mm, 100 * mm), at=0 * mm, carried=[self.nut],
+                          rides=[self.rails, self.screw], chains=[self.chain])
+
+
+def test_a_drag_chain_is_not_in_the_guides_friction():
+    """B6 re-review: the chain rests on its own run, not on the guides: the level axis' F (its friction, μ 0.25 of
+    the carried weight) is the chainless axis', its moved mass more by the chain's."""
+    plain, chained = (_results(make())["drives(motor)"] for make in (Bare, BareChained))
+    assert _f(chained.message) == pytest.approx(_f(plain.message)), (plain.message, chained.message)
+    m = [next(i for i in c.inputs if i.name == "m").value.value for c in (plain, chained)]
+    assert m[1] > m[0] + 10, m
+
+
+def test_a_counterbalance_within_a_hairs_friction_names_no_band():
+    """B6 re-review: "one from 10.1N to 10.1N holds it" when the friction is under the weight's third figure."""
+    w = _weight(_holding(axis_kind=Guided, friction=0.01 * N))
+    c = _holding(axis_kind=Guided, friction=0.01 * N, counter=w * N)
+    assert c.warns is None and "held when unpowered: the counterbalance's 10.1N is within the guides' 0.01N friction " \
+        "of table's 10.1N weight along the slide (only one within 0.01N of it holds it)" in c.message, c.message
+    assert "from 10.1N to 10.1N" not in c.message
+
+
+class UpChained(Up):
+    def build(self):
+        self.axis = type("A", (Chained,), {"counter": self.counter})().at(0 * mm, 0 * mm, 0 * mm, axis="+y",
+                                                                          turn=90 * deg)
+
+
+def test_a_vertical_slides_chain_share_changes_over_the_stroke():
+    """B6 re-review: the whole chain's weight named as counter= over-balanced the slide by the chain's weight at the
+    stroke's end where little of it hangs on the carriage: the weight along it is a range, the counterbalance named
+    holds over all of it, and one that holds at one end only is told so."""
+    c = _results(UpChained())["drives(motor): holding"]
+    assert c.warns == "backdrives" and "over the stroke, as its drag chain's share changes" in c.message, c.message
+    import re
+
+    named = float(re.search(r"counter=([\d.]+)\*N", c.message).group(1))
+    held = _results(type("U", (UpChained,), {"counter": named * N})())["drives(motor): holding"]
+    assert held.warns is None and held.message.startswith("held when unpowered"), held.message

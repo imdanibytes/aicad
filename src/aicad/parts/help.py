@@ -44,7 +44,7 @@ _SCREWS = (
     "  thrust: the peak thrust against buckling (THK eq. 5, the fixed support to the farthest nut position) and the",
     "    root's yield: over fails; a stalled motor's thrust (2π·T·η1/l) against the fixed support's axial rating and",
     "    its holding torque against the coupler's rating warns stall-thrust (2.26N·m into a BK10: 3.2kN, over its",
-    "    3.1kN: a driver current limit, a smaller motor, a larger unit).",
+    "    3.1kN: a driver current limit, a smaller motor, a larger screw and its unit: an SFU1605 on a BK12).",
     "  holding: an axis off level is held when unpowered by a brake of at least twice the back-driving torque, by the",
     "    guides' friction (its weight along the slide less counter=, either way, within the friction drives reads for",
     "    the guides) or by a self-locking lead screw; else it warns backdrives: it falls (add a brake or counter= its",

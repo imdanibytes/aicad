@@ -145,7 +145,8 @@ def drives(motor, load, *, accel, speed, safety=None, via=None, closed_loop=Fals
     R1: `supply` the motor driver's supply in volts, a plain number (`supply=48`): the pull-out curve of the highest
     supply the motor has a curve for at or under it (a NEMA 23 needs one; a NEMA 17's MOONS curves are 24V). `force` an
     external force on the slide: a force (all of it along the slide, the conservative reading) or a
-    `structure.Load` (its component along the slide: a stated cutting force at a cutter's tip, `aicad help cutting`).
+    `structure.Load` (its component along the slide: a stated cutting force at a cutter's tip, `aicad help cutting`;
+    its (x, y, z) in the axes of the assembly whose checks() declares it, wherever that is placed).
     On a lead or ball screw (`mech.BallScrewPair`, its `supports` and `coupler`) it gives three more results: speed
     (critical speed with the supports' end fixity, THK; the DN limit of a rolled ball screw, TBI), thrust (buckling
     under the peak thrust, THK; the thrust a stalled motor pushes into the fixed support and its torque through the
@@ -154,7 +155,10 @@ def drives(motor, load, *, accel, speed, safety=None, via=None, closed_loop=Fals
     along the slide, either way, within the friction drives reads for the guides) or a self-locking lead screw holds
     it; a counterbalance over the weight by more lifts it, warned the same way); its accuracy (play, lead error) is
     reported. The torque and thrust count the weight less `counter` either way: an over-balance is a load the motor
-    pushes down. A counterbalance acts against the weight along the slide: `counter` on a level slide is refused."""
+    pushes down; `holds`' drive case does not (a counterbalance relieves the screw, not the frame). A counterbalance
+    acts against the weight along the slide: `counter` on a level slide is refused. A slide's drag chains are in its
+    moved mass, not in its guides' friction; on a slide off level their share of the weight changes over the stroke,
+    and the holding rule reads both ends. A `BallScrewPair`'s units fit its screw's journals and its nut its lead."""
     from aicad.kits.mech.belt import Belt
     from aicad.kits.mech.slide import LeadScrewPair, Slide
     from aicad.kits.mech.train import Train

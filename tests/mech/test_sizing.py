@@ -255,7 +255,7 @@ def test_a_declared_motor_value_is_declared_and_the_tables_stays_datasheet(given
     assert _input(c, datasheet).provenance == "datasheet" and "MOONS" in _input(c, datasheet).source
 
 
-def _screw_drive(accel):
+def _screw_drive(accel, force=None):
     from tests.mech.test_lead_screw import Stand
 
     class Driven(Stand):
@@ -269,7 +269,7 @@ def _screw_drive(accel):
             lead = mech.LeadScrewPair(self.screw, self.nut)
             slide = mech.Slide(self.carriage, along="+z", range=(0 * mm, 60 * mm),
                                carried=[self.nut, self.bearings], rides=[self.rods])
-            yield mech.drives(self.motor, slide, via=lead, accel=self.motor_accel, speed=10 * mm / s)
+            yield mech.drives(self.motor, slide, via=lead, accel=self.motor_accel, speed=10 * mm / s, force=force)
 
     return next(c for c in build(Driven()).checks if c.name.startswith("drives"))
 
@@ -283,10 +283,14 @@ def test_a_lead_screw_drive_takes_the_screws_efficiency_and_names_the_screw_in_i
     assert eta.value == pytest.approx(math.tan(lam) / math.tan(lam + phi)) and 0.3 < eta.value < 0.4
     assert eta.provenance == "derived" and mu.value == pytest.approx(0.15) and mu.provenance == "typical"
     assert ok.status == "pass" and "Tr8x2 lead screw" in ok.message and "belt" not in ok.message, ok.message
+    # final review M6: at 20000mm/s² on a 2mm lead the rotor's J·α is most of the torque: a coarser lead cures it
     short = _screw_drive(20000 * mm / s ** 2)
-    assert short.status == "fail" and "a finer lead" in short.message and "a ball screw" in short.message, \
-        short.message
-    assert "pulley" not in short.message
+    assert short.status == "fail" and "a coarser lead (J·α is most of the torque" in short.message, short.message
+    assert "a finer lead" not in short.message and "pulley" not in short.message
+    pushed = _screw_drive(500 * mm / s ** 2, force=200 * N)  # F·l/(2πη) most of it: a finer lead, or a ball screw
+    assert pushed.status == "fail" and "a finer lead" in pushed.message and "a ball screw" in pushed.message, \
+        pushed.message
+    assert "pulley" not in pushed.message and "coarser" not in pushed.message
 
 
 def test_drives_of_a_slide_via_its_belt():

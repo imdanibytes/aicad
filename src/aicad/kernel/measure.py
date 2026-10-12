@@ -2323,9 +2323,11 @@ def _leaf_keys(node: Built, part, decl: Declaration) -> list[str]:
 def _step_moves(node: Built, decl: RigidSweep, motions) -> dict:
     """One step's motions as world transforms, by path below `node` (A1) (`_motion_trsf`; a carried part's in its
     carrier's frame). A sub-assembly's move is its units' too (`_leaf_keys`), but for a unit with a motion of its
-    own. Every unit moved is resolved below `node`, a carried one as well as its carrier (A1 final fixes): one that
-    is not is refused, never keyed by its full path and left where it is built."""
-    moves, inherited, rolls = {}, {}, {}
+    own, the deepest moved sub-assembly's above it (final review M8: `combine` folds each ancestor's motion into a
+    sub-assembly's own, so the deepest is complete; the first listed dropped a nested head's shift in one list order).
+    Every unit moved is resolved below `node`, a carried one as well as its carrier (A1 final fixes): one that is not
+    is refused, never keyed by its full path and left where it is built."""
+    moves, inherited, rolls, depth = {}, {}, {}, {}
     for unit, motion in motions:
         if not isinstance(unit, Part):
             raise EncapsulationError(f"{decl.label} moves {getattr(unit, 'path', unit)}, which is not a part below "
@@ -2343,8 +2345,10 @@ def _step_moves(node: Built, decl: RigidSweep, motions) -> dict:
         rolled = _rolled(node, motion, frame)
         if rolled is not None:
             rolls[key] = rolled
+        level = key.count(".")
         for k in below:
-            inherited.setdefault(k, trsf)
+            if level >= depth.get(k, -1):
+                inherited[k], depth[k] = trsf, level
     out = _Moves({**inherited, **moves})
     out.rolls = rolls
     return out
@@ -2702,7 +2706,7 @@ def grid_gap(across, ia: tuple, ib: tuple, s: float) -> float:
     return min(gaps)
 
 
-def grid_lines(across, ia: tuple, ib: tuple, s: float, bends: bool) -> list[float]:
+def grid_lines(across, ia: tuple, ib: tuple, s: float, bends: bool, widen: tuple = (0.0, 0.0)) -> list[float]:
     """A pair's lines along one slide of a box (G2b Task 9 fix round 1; R1): positions of `across` (mm along it) at
     which the kernel sweeps another slide's whole range. `ia`, `ib` the pair's extents along `across` as built, `s` how
     `across` moves a relative to b (+1, -1; 0 neither). Where they can touch, their boxes overlap along `across`
@@ -2713,9 +2717,10 @@ def grid_lines(across, ia: tuple, ib: tuple, s: float, bends: bool) -> list[floa
     region cut there reaches it). With one slide swept across a band (G2b's rectangle), a region where the pair
     touches that spans the band's width is crossed by a line. A belt `across` bends (`bends`) adds both ends of the
     range: its band is its loop less the gap between its clamps, which moves with the slide, so every point of the
-    loop is present at one end or at neither."""
+    loop is present at one end or at neither. `widen` (final review c9): how far a's extent reaches further, low and
+    high, as other slides along the same line move it (the band only: the lines' spacing is the pair's width)."""
     lines: list[float] = []
-    band = grid_band(across, ia, ib, s)
+    band = grid_band(across, (ia[0] + widen[0], ia[1] + widen[1]), ib, s)
     if band is not None:
         p0, p1 = band
         width = (ia[1] - ia[0]) + (ib[1] - ib[0])
@@ -2768,6 +2773,30 @@ def _square(node: Built, decl: Swept) -> None:
                                  path=node.part.path, code="bad-check-args", source=decl.source)
 
 
+def _once(node: Built, decl: Swept) -> None:
+    """Refuse two slides of a box along one line (world) that move one part, neither carrying the other (batch 8,
+    after final review M7): `mech.turns` merges them into one axis when both are in one assembly's axes
+    (`kits.mech.checks._together`); from two assemblies' axes they would be swept as two, their ranges summed."""
+    from aicad.kits.mech.checks import _carries, _leaves
+    from aicad.kits.mech.covers import ONCE
+
+    for sweep in decl.sweeps:
+        if sweep.grid is None:
+            continue
+        slides, vs = sweep.grid.slides, _grid_vectors(node, sweep.grid)
+        for i, j in itertools.combinations(range(len(vs)), 2):
+            a, b = slides[i], slides[j]
+            if 1 - abs(sum(p * q for p, q in zip(vs[i], vs[j]))) > PARALLEL_EPS or _carries(a, b) != _carries(b, a):
+                continue
+            ids = {id(p) for p in _leaves(b.moving)}
+            moved = next((p for p in _leaves(a.moving) if id(p) in ids), None)
+            if moved is not None:
+                raise ModelError(f"turns: {short_name(a.part)} and {short_name(b.part)} move {short_name(moved)} "
+                                 f"along the same line, neither carrying the other, declared in two assemblies' axes "
+                                 f"(turns takes them as one axis only from one): {ONCE}",
+                                 path=node.part.path, code="bad-check-args", source=decl.source)
+
+
 def _parallel(vs) -> list[list[int]]:
     """A box's slides grouped by line (batch 7, B6 (a)): each group the indices of slides along one line (parallel,
     either way), in order of their first slide."""
@@ -2794,11 +2823,12 @@ class _Axis:
     at: float
     lines: list
     skip: bool = False
+    relative: bool = False  # final review c9: `d`, a pair's travel along a line, even with one slide on it
 
     def realize(self, x: float, grid) -> dict:
         """Each of its slides' position (mm along it) at the coordinate `x`: a slide's own; along one line, from the
         end of each that gives the least travel, each slide in turn moved to its other end until `x` is reached."""
-        if len(self.slides) == 1:
+        if len(self.slides) == 1 and not self.relative:
             return {self.slides[0]: x}
         out, left = {}, x - self.lo
         for i, c in zip(self.slides, self.coef):
@@ -2876,6 +2906,8 @@ def _grid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
         message = (f"each pair along each of its slides in turn, the others on lines (where they are built, and "
                    f"spaced under the pair's combined width across each over the band where their boxes meet): "
                    f"{count(lines_total, met)}{tail}")
+    if any(x.chains for x in grid.slides):  # final review c8: what a drag chain's width is along its own slide
+        message += "; a drag chain's width along its own slide its height (its bend's thickness, its least)"
     message += _never_text(never, across, nearest)
     measured = [r for r in results if r.measured is not None]
     if measured:
@@ -2924,13 +2956,23 @@ def _grouped_sweep(node: Built, decl: RigidSweep, vs, groups) -> CheckResult:
     along that line relative to the other, `d` = Σ coef·(p - at) (coef the slide's speed of one less the other's,
     signed by its direction: `_Axis`), so they are one axis of its box, swept continuously over d's whole range (the
     slides moved in turn, each from one end to the other) or held on lines of it (`grid_lines` across the line, the
-    pair's boxes as built) while each other axis is swept. A pair that rides along such a slide, a belt it bends or a
-    drag chain on it is refused: sweep that slide on its own."""
+    pair's boxes as built) while each other axis is swept. A pair that rides along some of such slides (final review
+    carry-over 9: a fine stage's carriage on its own rail, carried along the coarse one's: refused, naming a sweep of
+    each alone, which missed the two moving together) holds those on lines of their travel (`d` split: the ridden
+    slides' and the others', each line band widened by the other part's range) and sweeps the others along each. A
+    belt such a slide bends or a drag chain on it is refused: sweep that slide on its own."""
     from types import SimpleNamespace
 
     from aicad.kits.mech.checks import _grid_step
 
     grid = decl.grid
+    layout = []  # final review c9: each axis' slides, whether the class rides along them, its line's other part
+    for g in groups:
+        swept, held = tuple(i for i in g if i not in grid.skip), tuple(i for i in g if i in grid.skip)
+        if len(g) == 1 or not (swept and held):
+            layout.append((tuple(g), bool(held), ()))
+        else:
+            layout += [(swept, False, held), (held, True, swept)]
     units: dict = {}
     shared: dict = {}
     results, met, never, lines_total = [], 0, 0, 0
@@ -2938,35 +2980,41 @@ def _grouped_sweep(node: Built, decl: RigidSweep, vs, groups) -> CheckResult:
     meeting = []
     for a, b in decl.pairs:
         axes, gaps = [], []
-        for g in groups:
-            if len(g) == 1:
-                i = g[0]
+        for idx, skip, partner in layout:
+            if len(idx) == 1 and not partner:
+                i = idx[0]
                 sl = grid.slides[i]
                 axes.append(_Axis((i,), (1.0,), sl.lo, sl.hi, sl.at,
-                                  _slide_lines(node, decl, grid, i, a, b, units, vs, shared, gaps), i in grid.skip))
+                                  _slide_lines(node, decl, grid, i, a, b, units, vs, shared, gaps), skip))
                 continue
-            names = _listed_names([short_name(grid.slides[i].part) for i in g])
-            if any(i in grid.skip or any(x is a or x is b for x in grid.bent[i]) or
-                   any(p is c for p in (a, b) for c in grid.slides[i].chains) for i in g):
-                raise ModelError(f"turns: {names} slide along one line, and {short_name(a)} and {short_name(b)} ride "
-                                 f"on one of them, or are a belt or a drag chain it moves: sweep each of those slides "
-                                 f"on its own, mech.turns(self, slide)", path=node.part.path, code="bad-check-args",
+            line_of = (*idx, *partner)
+            names = _listed_names([short_name(grid.slides[i].part) for i in line_of])
+            if any(any(x is a or x is b for x in grid.bent[i]) or
+                   any(p is c for p in (a, b) for c in grid.slides[i].chains) for i in line_of):
+                raise ModelError(f"turns: {names} slide along one line, and {short_name(a)} or {short_name(b)} is a "
+                                 f"belt or a drag chain one of them moves: sweep each of those slides on its own, "
+                                 f"mech.turns(self, slide)", path=node.part.path, code="bad-check-args",
                                  source=decl.source)
-            v = vs[g[0]]
-            coef = tuple((1.0 if sum(p * q for p, q in zip(vs[i], v)) > 0 else -1.0) *
-                         (grid.moves(a, i) - grid.moves(b, i)) for i in g)
-            ends = [sorted((c * (grid.slides[i].lo - grid.slides[i].at), c * (grid.slides[i].hi - grid.slides[i].at)))
-                    for i, c in zip(g, coef)]
-            lo, hi = sum(e[0] for e in ends), sum(e[1] for e in ends)
+            v = vs[line_of[0]]
+
+            def travel(ks):
+                cs = tuple((1.0 if sum(p * q for p, q in zip(vs[i], v)) > 0 else -1.0) *
+                           (grid.moves(a, i) - grid.moves(b, i)) for i in ks)
+                ends = [sorted((c * (grid.slides[i].lo - grid.slides[i].at),
+                                c * (grid.slides[i].hi - grid.slides[i].at))) for i, c in zip(ks, cs)]
+                return cs, sum(e[0] for e in ends), sum(e[1] for e in ends)
+
+            coef, lo, hi = travel(idx)
+            _, w0, w1 = travel(partner) if partner else ((), 0.0, 0.0)  # the line's other part's travel
             line = SimpleNamespace(lo=lo, hi=hi, at=0.0)
             ia, ib = _across(node, decl, a, units, v), _across(node, decl, b, units, v)
-            here = grid_lines(line, ia, ib, 1.0, False)
-            band = grid_band(line, ia, ib, 1.0)
+            here = grid_lines(line, ia, ib, 1.0, False, widen=(w0, w1))
+            band = grid_band(line, (ia[0] + w0, ia[1] + w1), ib, 1.0)
             if here and band is not None and band[0] <= 0.0 <= band[1]:
                 here = sorted({*here, 0.0})
             if not here:
-                gaps.append(grid_gap(line, ia, ib, 1.0))
-            axes.append(_Axis(tuple(g), coef, lo, hi, 0.0, here))
+                gaps.append(grid_gap(line, (ia[0] + w0, ia[1] + w1), ib, 1.0))
+            axes.append(_Axis(tuple(idx), coef, lo, hi, 0.0, here, skip, relative=True))
         if not all(ax.lines for ax in axes):
             never += 1
             if gaps and (nearest is None or max(gaps) < nearest[0]):
@@ -2975,7 +3023,7 @@ def _grouped_sweep(node: Built, decl: RigidSweep, vs, groups) -> CheckResult:
         met += 1
         meeting.append((a, b, axes))
     every = (*grid.slides, *grid.others)
-    for k in range(len(groups) - 1, -1, -1):
+    for k in range(len(layout) - 1, -1, -1):
         for a, b, axes in meeting:
             ax = axes[k]
             if ax.skip or ax.hi - ax.lo <= 1e-12:
@@ -3002,6 +3050,11 @@ def _grouped_sweep(node: Built, decl: RigidSweep, vs, groups) -> CheckResult:
                 results.append(result)
     lined = "; ".join(f"{_listed_names([short_name(grid.slides[i].part) for i in g])} slide along one line: swept "
                       f"along their relative travel" for g in groups if len(g) > 1)
+    held = [_listed_names([short_name(grid.slides[i].part) for i in idx]) for idx, skip, partner in layout
+            if skip and partner]
+    if held:  # final review c9
+        lined += (f" ({_listed_names(held)} held on lines of {'its' if len(held) == 1 else 'their'} travel, a pair "
+                  f"riding on it, the other swept along each)")
     message = (f"each pair along each line of its motion in turn, the others on lines (where they are built, and "
                f"spaced under the pair's combined width across each over the band where their boxes meet): "
                f"{lines_total} line{'' if lines_total == 1 else 's'} for {met} pair{'' if met == 1 else 's'}; {lined}")
@@ -3019,10 +3072,12 @@ def _chain_lines(node: Built, decl: RigidSweep, grid, i: int, chain, other, unit
     """A drag chain's pair's lines along the chain's own slide (`grid.slides[i]`, R1 batch 7): the slide re-solves
     the chain (its runs change length), so the rigid band (`grid_band`) does not hold. Where the chain's extent
     along the slide over its whole range (its two ends' boxes hold every place between: `kernel.chains.extent_along`)
-    meets the other's (moved with the slide too, when it moves it), lines over the slide's whole range spaced under
-    the other's width along it (every point of the chain moves at most as fast as the slide, relative to the other
-    too, so a region where they touch spans at least that width), its ends and where it is built; else none (they
-    never meet)."""
+    meets the other's (moved with the slide too, when it moves it), lines over the band of positions at which the
+    other's extent meets that one (the whole range when the slide does not move it), spaced under the pair's
+    combined width along it: the other's and the chain's height (final review carry-over 8: the other's alone made
+    a 0.3mm part's sweep take 45s; every piece of the drawn chain, a run or its bend, is at least its height along
+    the slide and moves at most as fast as the slide, relative to the other too, so a region where they touch spans
+    at least that width), the band's ends and where it is built; else none (they never meet)."""
     from aicad.kernel.chains import extent_along, travel_of
 
     slide = grid.slides[i]
@@ -3038,11 +3093,14 @@ def _chain_lines(node: Built, decl: RigidSweep, grid, i: int, chain, other, unit
         if gaps is not None:
             gaps.append(max(o0 + d0 - c1, c0 - (o1 + d1)))
         return []
-    width = o1 - o0
-    k = max(1, math.ceil((slide.hi - slide.lo) / max(width - GRID_EPS, GRID_EPS)))
+    p0, p1 = slide.lo, slide.hi
+    if moved:  # final review c8: where the other's extent, moved with the slide, meets the chain's whole sweep
+        p0, p1 = grid_band(slide, (o0, o1), (c0, c1), moved) or (slide.lo, slide.hi)
+    width = (o1 - o0) + chain.spec.outer_h.value
+    k = max(1, math.ceil((p1 - p0) / max(width - GRID_EPS, GRID_EPS)))
     k += 1 - k % 2
-    lines = [slide.lo + (j + 0.5) * (slide.hi - slide.lo) / k for j in range(k)]
-    return sorted({round(p, 9) for p in (*lines, slide.lo, slide.hi, slide.at)})
+    lines = [p0 + (j + 0.5) * (p1 - p0) / k for j in range(k)]
+    return sorted({round(p, 9) for p in (*lines, p0, p1, *((slide.at,) if p0 <= slide.at <= p1 else ()))})
 
 
 def _allow_note(result: CheckResult, allow) -> CheckResult:
@@ -3058,6 +3116,7 @@ def _swept(node: Built, decl: Swept) -> CheckResult:
     """Each sweep of a `Swept` (G2b); the first failure, else one pass naming each part of the motion. A box of
     slides not square to each other is refused first (`_square`)."""
     _square(node, decl)
+    _once(node, decl)
     passes = []
     for sweep, words in zip(decl.sweeps, decl.what):
         if sweep.grid is not None and len(_parallel(_grid_vectors(node, sweep.grid))) < len(sweep.grid.slides):

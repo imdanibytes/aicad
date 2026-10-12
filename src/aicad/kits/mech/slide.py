@@ -175,12 +175,17 @@ def _ends(supports, coupler, source) -> tuple:
     from aicad.parts.motors import Coupler
     from aicad.parts.rotary import PillowBlock
 
-    items = tuple(export_target(p) for p in (supports if isinstance(supports, (list, tuple)) else (supports,)))
+    items = []
+    for p in (supports if isinstance(supports, (list, tuple)) else (supports,)):
+        p = export_target(p)
+        items.extend(p.instances if isinstance(p, PartPattern) else (p,))  # final review c6: a pattern, as Slide's
+    items = tuple(items)
     coupler = export_target(coupler)  # A1: an export stands for its part (batch 4: each a part drives names)
     for part in items:
         if not isinstance(part, (EndSupport, PillowBlock)):
             raise GearError(f"a screw pair's supports are its end supports, EndSupport(\"BK10\") and "
-                            f"EndSupport(\"BF10\") (a PillowBlock is a supported end), got {value_text(part)}",
+                            f"EndSupport(\"BF10\") (a PillowBlock is a supported end; a part pattern of them is its "
+                            f"parts): supports=(self.bk, self.bf), or tuple(...) of them, got {value_text(part)}",
                             source=source)
     if len(items) > 2:
         raise GearError(f"a screw has two ends: supports=(fixed, floating), got {len(items)} supports", source=source)

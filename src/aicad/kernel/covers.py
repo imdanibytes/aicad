@@ -95,13 +95,14 @@ def measure_covers(node: Built, decl):
         sign = int(_carried(tip_part, slide, node.part)) - int(owner is not None and _carried(owner, slide, node.part))
         cn = sign * _dot(v, n)
         if abs(cn) > 1e-9:
-            normal.append(slide)  # it moves the tip toward or away from the area's plane
+            normal.append((slide, cn))  # it moves the tip toward or away from the area's plane
         height = [height[0] + min((slide.lo - slide.at) * cn, (slide.hi - slide.at) * cn),
                   height[1] + max((slide.lo - slide.at) * cn, (slide.hi - slide.at) * cn)]
         cs = [sign * _dot(v, u) for _, u in plane]
         if all(abs(c) < 1e-9 for c in cs):  # it moves neither, or only across the area's plane (a Z over a table)
             unused.append(slide)
             continue
+        _square(node, decl, slide, plane, cs)
         for k, c in enumerate(cs):
             lo, hi = (slide.lo - slide.at) * c, (slide.hi - slide.at) * c
             reach[k][0] += min(lo, hi)
@@ -117,37 +118,81 @@ def measure_covers(node: Built, decl):
     inputs = [Input("area", f"{what}: {size}", "measured"), Input("slides", over, "declared"),
               Input("height", f"{_mm(height[0])} to {_mm(height[1])}", "measured",
                     "the tip over the area's plane, along its normal, over the slides")]
-    # the reach is in the plane (Decision 31); a tip that never gets down to it passes over it, said with its height
+    # the reach is in the plane (Decision 31); final review M11: a tip that never gets to the plane reaches none of
+    # the area (it passed over it, "never reaching it", a Z too short for the spoilboard included): it fails, naming
+    # the travel it lacks along the normal and the range that gives it, or the slide to add when none moves it there
     side = "above" if height[0] > 1e-6 else "under" if height[1] < -1e-6 else ""
     stays = (_mm(abs(height[0])) if abs(height[1] - height[0]) < 1e-6 else
              f"{_mm(min(abs(h) for h in height))} to {_mm(max(abs(h) for h in height))}")
-    lifts = ", ".join(_name(s) for s in normal)
-    if side == "above":
-        gap = (f"; the tip stays {stays} above its plane over these slides, never reaching it: lower it (a longer "
-               f"slide range=) or name the slide that does in by=")
-    elif side:  # batch 7 (m16): under the plane, into the area: raise it, and say which slide does
-        how = f"{lifts}: a range= that reaches the plane" if lifts else "a longer slide range="
-        gap = (f"; the tip stays {stays} under its plane (into the area) over these slides, never rising to it: raise "
-               f"it ({how}) or name the slide that does in by=")
-    else:
-        gap = ""
+    miss = _off_plane(side, stays, min(abs(h) for h in height), normal)
     tip = f"{rel(node, decl.tip.owner)}.{decl.tip.name}"
     if short:
         fix = "; ".join(f"short {_mm(-gap)} on {side}" for side, gap in short)
         how = (f"lengthen the slides' ranges ({', '.join(_name(s) for s in lines)}: Slide range=), or a smaller area"
-               if lines else "give by= the slides that move the tip or the area across it (covers(..., by=[x, y]))")
-        return _result(node, decl, FAIL, f"{tip} does not reach all of {what} ({size}) over {over}: {fix}: {how}{gap}",
-                       Quantity(-min(g for _, g in short), "length"), "0mm short on every side", inputs=inputs)
+               if lines else "give by= the slides that move the tip or the area across it (covers(..., by=[x, y, z]))")
+        return _result(node, decl, FAIL, f"{tip} does not reach all of {what} ({size}) over {over}: {fix}: {how}"
+                       f"{'; ' + miss if miss else ''}", Quantity(-min(g for _, g in short), "length"),
+                       "0mm short on every side", inputs=inputs)
     tail = (f"; {', '.join(_name(s) for s in unused)}: no travel across the area (it moves along its normal, or "
             f"moves neither)" if unused else "")
     margins = ", ".join(f"{_mm(gap)} on {side}" for side, gap in spare)
-    verb = {"above": "passes over", "under": "passes under"}.get(side, "reaches")
-    return _result(node, decl, PASS, f"{tip} {verb} all of {what} ({size}) over "
-                   f"{over}: to spare {margins}{tail}{gap}", Quantity(min(g for _, g in spare), "length"),
+    if miss:
+        return _result(node, decl, FAIL, f"{tip} does not reach {what} ({size}) over {over}: {miss}; across it, to "
+                       f"spare {margins}{tail}", Quantity(min(abs(h) for h in height), "length"),
+                       "0mm from its plane", inputs=inputs)
+    return _result(node, decl, PASS, f"{tip} reaches all of {what} ({size}) over "
+                   f"{over}: to spare {margins}{tail}", Quantity(min(g for _, g in spare), "length"),
                    "0mm short", inputs=inputs)
 
 
+def _off_plane(side: str, stays: str, gap: float, normal) -> str:
+    """Final review M11: why a tip that never gets to the area's plane fails, and its fix: `side` "above" or "under"
+    ("" when it gets there: ""), `gap` its least distance from the plane (mm), `normal` the by= slides that move it
+    along the normal with their rate (`(slide, mm of height per mm of travel)`): each one's range that closes the gap
+    alone, else the slide to give by=."""
+    if not side:
+        return ""
+    down = side == "above"
+    toward = "lower" if down else "raise"
+    where = "above its plane" if down else "under its plane (into the area)"
+    if not normal:
+        return (f"the tip stays {stays} {where} and no slide of by= moves it toward the plane: give by= the slide "
+                f"that {toward}s it (a router's Z: by=[x, y, z]); for a tip a swing {toward}s (a pen lift), give the "
+                f"area as two xyz corners at the tip's height")
+    fixes = []
+    for slide, cn in normal:
+        step = gap / abs(cn)  # the travel that closes the gap
+        if (cn > 0) == down:  # the tip goes toward the plane with the slide's position falling
+            lo, hi = math.floor((slide.lo - step) * 10 + 1e-9) / 10, slide.hi
+        else:
+            lo, hi = slide.lo, math.ceil((slide.hi + step) * 10 - 1e-9) / 10
+        fixes.append(f"{_name(slide)}'s range=({lo:g}*mm, {hi:g}*mm)")
+    return (f"the tip stays {stays} {where} over these slides, never reaching it: short {_mm(gap)} along its normal: "
+            f"{toward} it, {' or '.join(fixes)} (Slide range=), or the area to the tip")
+
+
 PARALLEL = 1e-9  # 1 - |cos| under this: two slides along one line
+SQUARE = 1e-6  # a slide's in-plane travel off an axis by under this fraction: along it (turns' SQUARE_EPS)
+
+
+def _square(node: Built, decl, slide, plane, cs) -> None:
+    """Refuse a slide that moves the tip across the area off the plane's two axes (final review carry-over 7): the
+    reach is read as a rectangle along them, each slide's range added along each axis it moves, so one diagonal slide
+    read as the square its line spans; slides along them are square to each other, as turns' box takes them."""
+    from aicad.checks import short_name
+    from aicad.core.graph import ModelError
+
+    big = max(range(len(cs)), key=lambda k: abs(cs[k]))
+    small = min(abs(c) for c in cs)
+    if small <= SQUARE * abs(cs[big]):
+        return
+    off = math.degrees(math.atan2(small, abs(cs[big])))
+    names = " and ".join(name for name, _ in plane)
+    raise ModelError(f"covers by: {short_name(slide.part)} moves the tip across the area {off:.3g}deg off "
+                     f"{plane[big][0]}: covers reads the reach as a rectangle along {names}, which square slides "
+                     f"along them make, not a slanted line: give by= slides along {names} (Slide along=), or check it "
+                     f"from the assembly whose axes they run along", path=node.part.path, code="bad-check-args",
+                     source=decl.source)
 
 
 def _once(node: Built, decl, tip_part, owner) -> None:

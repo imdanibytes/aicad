@@ -4,7 +4,7 @@ a depth (allow=), covers: a tip reaching a rectangle over its slides. A mill in 
 spoilboard, a head on x carrying a pin (the cutter, its tip 14mm over the board) on a z slide."""
 import pytest
 
-from aicad import Assembly, Box, Cylinder, Datum, Length, Part, build, mm, xyz
+from aicad import Assembly, Box, Cylinder, Datum, Length, Part, build, deg, mm, xyz
 from aicad.kits import mech
 
 
@@ -144,8 +144,9 @@ class Cover(Mill):
     def checks(self):
         x, y, z = self.slides()
         yield mech.covers(self.pin.tip, self.board.face, by=[x, y, z])
-        yield mech.covers(self.pin.tip, (xyz(x=-30 * mm, y=-30 * mm, z=6 * mm), xyz(x=30 * mm, y=30 * mm, z=6 * mm)),
-                          by=[x, y], on=self.board, name="corners")
+        yield mech.covers(self.pin.tip, (xyz(x=-30 * mm, y=-30 * mm, z=12 * mm), xyz(x=30 * mm, y=30 * mm,
+                                                                                  z=12 * mm)),
+                          by=[x, y, z], on=self.board, name="corners")
 
 
 def test_covers_names_the_shortfall_on_each_side():
@@ -158,7 +159,8 @@ def test_covers_names_the_shortfall_on_each_side():
 
 
 def test_covers_passes_with_the_spare_and_leaves_out_a_slide_along_the_normal():
-    c = next(c for c in build(type("C", (Cover,), {"reach": 70 * mm})()).checks if c.name.startswith("cov"))
+    c = next(c for c in build(type("C", (Cover,), {"reach": 70 * mm, "z_low": -15 * mm})()).checks
+             if c.name.startswith("cov"))
     assert c.passed and "to spare 10mm on -x, 10mm on +x, 10mm on -y, 10mm on +y" in c.message, c.message
     assert "pin: no travel across the area" in c.message, c.message
 
@@ -442,16 +444,36 @@ def test_the_box_sweeps_a_ride_along_the_slides_it_does_not_ride():
 
 
 def test_covers_says_when_the_tip_never_gets_down_to_the_area():
-    """The mill's z goes 10mm down: the pin's tip stays 4mm to 14mm over the board's face, so it passes over all of
-    it, not on it (it said "reaches all of")."""
+    """The mill's z goes 10mm down: the pin's tip stays 4mm to 14mm over the board's face. Final review M11: it
+    passed ("passes over all of"), so a Z too short for the spoilboard proved the working area; it fails, naming the
+    z range that reaches the plane, and that range passes."""
     c = next(c for c in build(type("C", (Cover,), {"reach": 70 * mm})()).checks if c.name.startswith("cov"))
-    assert c.passed and "pin.tip passes over all of board.face (120mm x 120mm)" in c.message, c.message
-    assert "the tip stays 4mm to 14mm above its plane over these slides, never reaching it: lower it (a longer " \
-           "slide range=) or name the slide that does in by=" in c.message, c.message
-    deep = next(c for c in build(type("C", (Cover,), {"reach": 70 * mm, "z_low": -15 * mm})()).checks
+    assert not c.passed and c.message.startswith("pin.tip does not reach board.face (120mm x 120mm) over "), \
+        c.message
+    assert "the tip stays 4mm to 14mm above its plane over these slides, never reaching it: short 4mm along its " \
+           "normal: lower it, pin's range=(-14*mm, 0*mm) (Slide range=), or the area to the tip" in c.message, c.message
+    assert c.measured.value == pytest.approx(4.0), c.measured
+    deep = next(c for c in build(type("C", (Cover,), {"reach": 70 * mm, "z_low": -14 * mm})()).checks
                 if c.name.startswith("cov"))
     assert deep.passed and "pin.tip reaches all of board.face" in deep.message and "stays" not in deep.message, \
         deep.message
+
+
+def test_covers_fails_a_tip_off_the_plane_with_no_slide_toward_it():
+    """M11: by=[x, y] alone, the tip 14mm over the board: it passed over it; it fails naming the slide to add (the Z),
+    and with it, its range lowered, it passes."""
+    class Flat(Mill):
+        by_z = False
+
+        def checks(self):
+            x, y, z = self.slides()
+            yield mech.covers(self.pin.tip, self.board.face, by=[x, y, z] if self.by_z else [x, y], name="covers")
+
+    c = _check("covers", base=Flat, reach=70 * mm)
+    assert not c.passed and "the tip stays 14mm above its plane and no slide of by= moves it toward the plane: give " \
+                            "by= the slide that lowers it (a router's Z: by=[x, y, z]); for a tip a swing lowers (a " \
+                            "pen lift), give the area as two xyz corners at the tip's height" in c.message, c.message
+    assert _check("covers", base=Flat, reach=70 * mm, by_z=True, z_low=-14 * mm).passed
 
 
 class Lopsided(Cover):
@@ -477,7 +499,7 @@ def test_covers_on_a_sub_assembly_moves_with_its_parts():
         bed = BedOut
 
         def checks(self):
-            slides = [self.head.x_travel, self.y.travel]
+            slides = [self.head.x_travel, self.y.travel, self.head.z_travel]  # M11: the tip down to the corners
             yield mech.covers(self.head.tip, (xyz(x=-60 * mm, y=-60 * mm, z=6 * mm), xyz(x=60 * mm, y=60 * mm,
                                                                                      z=6 * mm)),
                               by=slides, on=self.y, name="covers")
@@ -733,9 +755,17 @@ def test_covers_says_when_the_tip_stays_under_the_area():
                               by=[x, y, z], on=self.board, name="covers")
 
     c = _check("covers", base=Under, reach=70 * mm)
-    assert c.passed and "pin.tip passes under all of" in c.message and "passes over" not in c.message, c.message
-    assert "the tip stays 10mm to 20mm under its plane (into the area) over these slides, never rising to it: raise " \
-           "it (pin: a range= that reaches the plane) or name the slide that does in by=" in c.message, c.message
+    assert not c.passed and "passes" not in c.message, c.message  # final review M11: it passed under all of it
+    assert "the tip stays 10mm to 20mm under its plane (into the area) over these slides, never reaching it: short " \
+           "10mm along its normal: raise it, pin's range=(-10*mm, 10*mm) (Slide range=), or the area to the tip" in \
+        c.message, c.message
+
+    class Raised(Under):
+        def slides(self):
+            x, y, _ = Mill.slides(self)
+            return x, y, mech.Slide(self.pin, along="+z", range=(-10 * mm, 10 * mm), at=0 * mm)
+
+    assert _check("covers", base=Raised, reach=70 * mm).passed
 
 
 def test_an_allowed_pairs_closest_reading_says_how_deep_it_enters():
@@ -846,3 +876,264 @@ def test_combine_moves_a_slide_inside_a_swinging_arm_along_the_arm():
         assert moves["slider"] == Composed((Shift((10.0, 0.0, 0.0)), Rotate(s.arm.pivot.tip, 30.0))), moves
     lift = Moved("arm at 5mm", ((s.arm, Shift((0.0, 0.0, 5.0))),))
     assert dict((u.name, m) for u, m in combine([lift, slide]).moves)["slider"] == Shift((10.0, 0.0, 5.0))
+
+
+# --- R1 final review (batch 8) M7: a slide given twice, and a dual-drive gantry's two slides, are one axis ---------
+
+
+class Gantry(Mill):
+    """The table driven by two screws: y1 over +/-40mm, y2 (the same table and board, along one line, neither
+    carrying the other) over -40 to 20mm, given `y2_along` ("-y": the same travel counted the other way), and a stop
+    off the board's +y edge that the board meets past y 25mm: y1 alone reaches it, the two together do not."""
+
+    y2_along = "+y"
+    listed = "y1 y2"
+    stop_y = 90 * mm  # the stop's -y face 5mm short of it; the board's +y edge at 60mm + y
+
+    def build(self):
+        super().build()
+        self.stop = Block(size=10 * mm).at(0 * mm, self.stop_y, 0 * mm)
+
+    def checks(self):
+        x, y1, z = self.slides()
+        span = (-40 * mm, 20 * mm) if self.y2_along == "+y" else (-20 * mm, 40 * mm)
+        y2 = mech.Slide(self.table, along=self.y2_along, range=span, at=0 * mm, carried=[self.board])
+        named = {"x": x, "y1": y1, "y2": y2, "z": z}
+        yield mech.turns(self, [named[k] for k in self.listed.split()], name="gantry")
+        yield mech.turns(self, y1, name="y1")
+        yield mech.turns(self, x, name="x")
+        yield mech.turns(self, [x, x], name="x twice")
+
+
+@pytest.mark.parametrize("listed", ["y1 y2", "y2 y1", "x y1 y2", "x y1 y2 z", "y1 x y2"])
+@pytest.mark.parametrize("y2_along", ["+y", "-y"])
+def test_a_dual_drive_gantry_is_one_axis_over_both_ranges(listed, y2_along):
+    """Final review M7: batch 7 swept two parallel slides of one part over the sum of their ranges ("head at 40mm,
+    head at 7.5mm", 47.5mm on a +/-40mm slide), failing a dual gantry at 60mm with "shorten the stroke". They move
+    the table together: one axis, over the positions both reach (-40 to 20mm), so the stop past 25mm is never met."""
+    got = {c.name: c for c in build(type("G", (Gantry,), {"listed": listed, "y2_along": y2_along})()).checks}
+    assert not got["y1"].passed and "g.board and g.stop touch or overlap" in got["y1"].message, got["y1"].message
+    c = got["gantry"]
+    assert c.passed and c.code is None, c.message
+    assert "table together" in c.message and "table at 60mm" not in c.message, c.message
+
+
+def test_a_dual_drive_gantry_still_meets_what_both_reach():
+    """The stop moved inside the shared range: the two together meet it, at y 15mm or more (and 20mm at most)."""
+    c = {c.name: c for c in build(type("G", (Gantry,), {"stop_y": 80 * mm})()).checks}["gantry"]
+    assert not c.passed and "board and" in c.message and "stop touch or overlap" in c.message, c.message
+    at = float(c.message.split("table at ", 1)[1].split("mm", 1)[0])
+    assert 15 - 0.15 <= at <= 20, c.message
+
+
+def test_a_slide_given_twice_is_swept_once():
+    """M7: turns(self, [x, x]) failed at "head at 40mm, head at 7.5mm" where turns(self, x) passes."""
+    got = {c.name: c for c in build(Gantry()).checks}
+    assert got["x twice"].passed and got["x twice"].message == got["x"].message, got["x twice"].message
+
+
+def test_a_stacked_fine_stage_still_adds_its_reach():
+    """M7: a fine stage on the coarse one's carriage (x carries the pin, the fine stage's part) is no dual drive:
+    the two add, so the pin meets a wall the coarse slide alone never reaches."""
+    class Fine(Mill):
+        def build(self):
+            super().build()
+            self.wall = Block(size=10 * mm).at(57 * mm, 0 * mm, 30 * mm)  # x 52 to 62; the pin's edge at 43 + x
+
+        def checks(self):
+            x, y, z = self.slides()
+            fine = mech.Slide(self.pin, along="+x", range=(-10 * mm, 10 * mm), at=0 * mm)
+            yield mech.turns(self, [x, fine], name="stacked")
+            yield mech.turns(self, x, name="coarse")
+
+    got = {c.name: c for c in build(Fine()).checks}
+    assert got["coarse"].passed, got["coarse"].message
+    assert not got["stacked"].passed and "pin and" in got["stacked"].message, got["stacked"].message
+
+
+class Shuttle(Assembly):
+    """A unit that moves all of itself along its own +y (its travel exported), turned 90deg in the machine: its +y
+    the machine's -x."""
+
+    def build(self):
+        self.beam = Block(size=10 * mm)
+        self.pad = Block(size=6 * mm).at(0 * mm, 0 * mm, 10 * mm)
+        self.port("travel", mech.Slide(self.beam, along="+y", range=(-30 * mm, 30 * mm), at=0 * mm,
+                                       carried=[self.pad]))
+
+
+class TwoFrames(Assembly):
+    """The shuttle driven twice along one line: from the machine (along -x) and by its own exported travel (its +y,
+    the machine's -x), declared in two assemblies' axes. A stop 50mm off: one axis (30mm) never meets it, the two
+    ranges summed (60mm) do. `one` gives the fix: the machine's slide alone."""
+
+    one = False
+
+    def build(self):
+        self.unit = Shuttle().at(0 * mm, 0 * mm, 0 * mm, turn=90 * deg)
+        self.stop = Block(size=10 * mm).at(-50 * mm, 0 * mm, 0 * mm)  # its +x face at -45; the beam's -x at -5 - x
+
+    def checks(self):
+        drive = mech.Slide(self.unit, along="-x", range=(-30 * mm, 30 * mm), at=0 * mm)
+        yield mech.turns(self, [drive] if self.one else [drive, self.unit.travel], name="gantry")
+
+
+def test_two_parallel_slides_of_one_part_in_two_assemblies_axes_are_refused_not_summed():
+    """Final review (batch 8 minor): turns merges two parallel slides moving one part only when both are in one
+    assembly's axes; from two (the machine's and the unit's own exported travel) they were swept as two axes, the
+    ranges summed, so the shuttle met a stop at 50mm that 30mm of travel never reaches. The kernel reads their world
+    directions: along one line, moving one part, neither carrying the other, they are refused with covers' ONCE fix,
+    and that fix passes."""
+    from aicad.kits.mech.covers import ONCE
+
+    c = next(c for c in build(TwoFrames()).checks if c.name == "gantry")
+    assert c.code == "bad-check-args" and ONCE in c.message, c.message
+    assert ("turns: unit and unit.beam move unit.beam along the same line, neither carrying the other, declared in two "
+            "assemblies' axes") in c.message, c.message
+    fixed = next(c for c in build(type("T", (TwoFrames,), {"one": True})()).checks if c.name == "gantry")
+    assert fixed.passed, fixed.message
+
+
+# --- R1 final review (batch 8) M8: combine's nested motion is the deepest moved sub-assembly's, in any list order ---
+
+
+class Carriage(Assembly):
+    def build(self):
+        self.slider = Block()
+
+
+class Bridge(Assembly):
+    def build(self):
+        self.head = Carriage()
+
+
+class Holder(Assembly):
+    def build(self):
+        self.arm = Arm()
+
+
+class Nested(Assembly):
+    """Nested sub-assemblies whose own motions combine: g > head > slider (no motion of its own), and h > arm >
+    slider, the arm swinging inside h."""
+
+    def build(self):
+        self.g = Bridge()
+        self.h = Holder()
+
+
+def _at(moves, key, point=(0.0, 0.0, 0.0)) -> tuple:
+    from OCP.gp import gp_Pnt
+
+    p = gp_Pnt(*point).Transformed(moves[key])
+    return round(p.X(), 6) + 0.0, round(p.Y(), 6) + 0.0, round(p.Z(), 6) + 0.0
+
+
+def test_combine_moves_a_nested_unit_by_its_deepest_moved_sub_assembly_in_any_order():
+    """M8: a unit with no motion of its own inherited the first moved sub-assembly listed above it, not the deepest
+    (which `combine` already folds its ancestors into): combine([x, y]) moved the slider (50, 100, 0), combine([y, x])
+    (0, 100, 0); with an arm swinging inside h, [turn, lift] and [lift, turn] put it in two places."""
+    from aicad.checks import Moved, Rotate, Shift, combine
+    from aicad.kernel.evaluate import evaluate
+    from aicad.kernel.measure import _step_moves
+
+    class Decl:
+        label, source = "test", None
+
+    s = Nested().record()
+    node = evaluate(s)
+    x = Moved("head at 50mm", ((s.g.head, Shift((50.0, 0.0, 0.0))),))
+    y = Moved("g at 100mm", ((s.g, Shift((0.0, 100.0, 0.0))),))
+    got = {order: _at(_step_moves(node, Decl, combine(list(order)).moves), "g.head.slider") for order in ((x, y), (y, x))}
+    assert got[(x, y)] == got[(y, x)] == (50.0, 100.0, 0.0), got
+    turn = Moved("arm at 90deg", ((s.h.arm, Rotate(s.h.arm.pivot.tip, 90.0)),))
+    lift = Moved("h at 60mm", ((s.h, Shift((0.0, 60.0, 0.0))),))
+    one, two = (_at(_step_moves(node, Decl, combine(list(order)).moves), "h.arm.slider", (40.0, 0.0, 0.0))
+                for order in ((turn, lift), (lift, turn)))
+    assert one == two and one[1] != 0.0 and abs(one[0]) < 1e-6, (one, two)  # turned off +x, then lifted
+
+
+def test_covers_refuses_a_slide_across_the_area_off_its_axes():
+    """Final review carry-over 7: covers read the reach as a rectangle along the checking assembly's axes, so one
+    diagonal slide "reached all of" 80 x 80 (its line read as the square it spans). A slide moving the tip across
+    the area off those axes is refused, as turns refuses a box not square, naming how far off and the fix."""
+    class Diagonal(Mill):
+        def checks(self):
+            x, y, z = self.slides()
+            diag = mech.Slide(self.head, along=(1.0, 1.0, 0.0), range=(-60 * mm, 60 * mm), at=0 * mm,
+                              carried=[self.pin])
+            area = (xyz(x=-40 * mm, y=-40 * mm, z=12 * mm), xyz(x=40 * mm, y=40 * mm, z=12 * mm))
+            yield mech.covers(self.pin.tip, area, by=[diag, z], name="covers")
+
+    c = _check("covers", base=Diagonal)
+    assert not c.passed and c.code == "bad-check-args", (c.code, c.message)
+    assert "covers by: head moves the tip across the area 45deg off x" in c.message, c.message
+    assert "give by= slides along x and y (Slide along=)" in c.message, c.message
+
+
+# --- R1 final review (batch 8) carry-over 9: stacked slides along one line, a pair riding on one of them ------------
+
+
+class StopRail(Part):
+    """A rail along x (z 0 to 8), its end stop at `stop_x` (10mm along x, 40mm across, 20mm tall)."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+    stop_x: Length = 195 * mm
+
+    def build(self):
+        self.body = Box(700 * mm, 12 * mm, 8 * mm)
+        self.stop = Box(10 * mm, 40 * mm, 20 * mm).at(self.stop_x, 0 * mm, 0 * mm)
+
+
+class FineRail(Part):
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(60 * mm, 12 * mm, 4 * mm)
+
+
+class Hook(Part):
+    """A fine carriage on the fine rail (z 32 to 42, out to y 16), a finger hanging beside the coarse carriage and the
+    rail to z 5 (x -2 to 2, y 12 to 16): the rail's end stop is in its way."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(10 * mm, 22 * mm, 10 * mm).at(0 * mm, 5 * mm, 32 * mm)
+        self.finger = Box(4 * mm, 4 * mm, 37 * mm).at(0 * mm, 14 * mm, 5 * mm)
+
+
+class Stacked(Assembly):
+    """A coarse carriage on the rail (a: up to 150mm, riding on it) carrying a fine rail and the hook, which a fine
+    slide moves along it (b: up to 100mm, riding on the fine rail), both along x: the hook's finger (x -52 to -48)
+    meets the end stop (its -x face at 190mm) when a and b together move it 238mm, which neither does alone."""
+
+    stop_x = 195 * mm
+
+    def build(self):
+        self.rail = StopRail(stop_x=self.stop_x)
+        self.coarse = Block(size=20 * mm).at(-50 * mm, 0 * mm, 8 * mm)
+        self.fine_rail = FineRail().at(-50 * mm, 0 * mm, 28 * mm)
+        self.hook = Hook().at(-50 * mm, 0 * mm, 0 * mm)
+
+    def checks(self):
+        a = mech.Slide(self.coarse, along="+x", range=(-10 * mm, 150 * mm), at=0 * mm,
+                       carried=[self.fine_rail, self.hook], rides=[self.rail])
+        b = mech.Slide(self.hook, along="+x", range=(-10 * mm, 100 * mm), at=0 * mm, rides=[self.fine_rail])
+        yield mech.turns(self, [a, b], name="both")
+
+
+def test_stacked_slides_along_one_line_with_a_ride_are_swept_together():
+    """Carry-over 9: a box refused two slides along one line when a pair rode on one of them, naming "sweep each of
+    those slides on its own", which misses the two moving together. The ridden slide is held on lines of its travel
+    and the other swept along each: the hook meets the stop with a and b at 238mm together; 300mm off, it passes."""
+    both = {c.name: c for c in build(Stacked()).checks}["both"]
+    assert not both.passed and both.code is None and "stacked.hook and stacked.rail touch or overlap" in both.message, \
+        both.message
+    pa = float(both.message.split("coarse at ", 1)[1].split("mm", 1)[0])
+    pb = float(both.message.split("hook at ", 1)[1].split("mm", 1)[0])
+    assert pa + pb == pytest.approx(238, abs=0.15), both.message
+    far = {c.name: c for c in build(type("S", (Stacked,), {"stop_x": 300 * mm})()).checks}["both"]
+    assert far.passed, far.message

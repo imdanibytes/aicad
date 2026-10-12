@@ -235,13 +235,14 @@ def test_a_counterbalance_over_the_weight_is_a_load_the_motor_pushes_down():
 
 def test_a_counterbalance_holds_within_the_guides_friction_of_the_weight():
     """Batch 5 (the controller's band, overriding batch 4's equality to three figures): the four MGN12H blocks' seals
-    drag 2.4N on the vertical table (μ·m·g·cosθ is 0 there), so a counterbalance from 7.68N to 12.5N holds its 10.1N;
+    drag 2.4N on the vertical table (μ·m·g·cosθ is 0 there), so a counterbalance from 7.69N to 12.4N holds its 10.1N
+    (final review carry-over 5: its ends printed inward, 7.68N and 12.5N were each outside it);
     12N is decided by the band, not by the brake; 5N falls and 50N rises, each naming the imbalance and the band."""
     held = _results(type("U", (Up,), {"counter": 12 * N})())
     c = held["drives(motor): holding"]
     assert c.status == "pass" and c.warns is None, c.message
     assert "held when unpowered: the counterbalance's 12N is within the guides' 2.4N friction of table's 10.1N " \
-           "weight along the slide (one from 7.68N to 12.5N holds it)" in c.message, c.message
+           "weight along the slide (one from 7.69N to 12.4N holds it)" in c.message, c.message
     assert next(i for i in c.inputs if i.name == "guides").value.value == pytest.approx(2.4)
     assert "seal drag" in [i.name for i in c.inputs]
     assert "less a 12N counterbalance" in held["drives(motor)"].message  # the torque rule agrees: no over-balance
@@ -250,7 +251,7 @@ def test_a_counterbalance_holds_within_the_guides_friction_of_the_weight():
     assert "the counterbalance's 5N leaves 5.08N of its 10.1N weight along the slide, more than the guides' 2.4N " \
            "friction holds" in under.message, under.message
     assert "or a counterbalance of its 10.1N weight along the slide (drives(..., counter=10.1*N)); the guides' 2.4N " \
-           "friction holds it with a counterbalance from 7.68N to 12.5N" in under.message, under.message
+           "friction holds it with a counterbalance from 7.69N to 12.4N" in under.message, under.message
     over = _results(type("U", (Up,), {"counter": 50 * N})())
     assert "39.9N over its 10.1N weight along the slide, more than the guides' 2.4N friction holds" in \
         over["drives(motor): holding"].message
@@ -1052,3 +1053,80 @@ def test_a_train_whose_unit_sits_in_an_exported_child_is_exported(flat):
     got = {c.name: c for c in result.checks if c.name.startswith("drives")}
     assert [c.status for c in got.values()] == ["pass"] * 4, [c.message for c in got.values()]
     assert got["drives(axis.motor)"].measured.value == pytest.approx(flat["drives(motor)"].measured.value)
+
+
+# --- R1 final review (batch 8): a drives Load on a sibling sub-assembly's part; the torque fix's lead advice ---
+
+
+def test_a_drives_load_on_a_siblings_part_measures_as_on_the_slides_own():
+    """Final review M5: the router's pattern, one cutting Load on the cutter's tip (in router.x.z) used for Y's drives
+    declared at router level: the Load was resolved in the slide's sub-assembly, and all four results failed "not part
+    of outer.a", speed and holding too, which never read it."""
+    class Outer(Assembly):
+        def build(self):
+            self.a = Exported()
+            self.tool = Table().at(0 * mm, 300 * mm, 0 * mm)
+
+        def checks(self):
+            a = self.a
+            pair = mech.BallScrewPair(a.screw, a.nut, supports=(a.bk, a.bf), coupler=a.coupler)
+            yield mech.drives(a.motor, a.travel, via=pair, accel=1000 * mm / s ** 2, speed=100 * mm / s, supply=48,
+                              force=Load(self.tool.top, (30 * N, 0 * N, 0 * N)))
+
+    got = _results(Outer())
+    own = _results(type("A", (Axis,), {"force": lambda self: Load(self.table.top, (30 * N, 0 * N, 0 * N))})())
+    assert [c.status for c in got.values()] == ["pass"] * 4, [c.message for c in got.values()]
+    assert got["drives(a.motor)"].measured.value == pytest.approx(own["drives(motor)"].measured.value)
+    assert "and 30N of external force along it" in got["drives(a.motor)"].message
+
+
+def test_a_rotor_bound_short_torque_names_a_coarser_lead_that_passes():
+    """Final review M6: at 24V the test axis' J_rotor·α is 51.5 of its 53.9N·mm a unit of S_f; the fix said "a finer
+    lead", which turns the rotor faster and fails by more (and the SFU1204 is the catalogue's finest). It names the
+    catalogue's coarser screw that passes, and that screw does."""
+    short = _results(type("A", (Axis,), {"supply": 24})())["drives(motor)"]
+    assert short.status == "fail" and "a finer lead" not in short.message, short.message
+    assert ("a longer motor, less acceleration or a coarser lead (J·α is most of the torque: a coarser lead turns the "
+            "rotor slower): an SFU1610 (600rpm at 100mm/s") in short.message, short.message
+    assert "x4.6; its units a BK12 and a BF12)" in short.message and "SFU1605" not in short.message, short.message
+    named = _results(type("A", (Axis,), {"supply": 24, "screw_name": "SFU1610", "units": ("BK12", "BF12"),
+                                         "bore": 10 * mm})())["drives(motor)"]
+    assert named.status == "pass" and named.measured.to(N * mm) == pytest.approx(71.5, abs=0.5), named.message
+
+
+def test_a_force_bound_short_torque_past_the_curves_corner_names_a_coarser_lead():
+    """Final review (batch 8 minor): _short named "a finer lead" whenever F·l/(2πη) outweighed J·α. At 24V and
+    100mm/s the SFU1204 turns 1500rpm, past the curve's corner (read as 1/speed): a finer lead turns it faster and
+    loses more torque than the lead saves (the margin falls), so a coarser lead is named, and why."""
+    short = _results(type("A", (Axis,), {"supply": 24, "force": 150 * N})())["drives(motor)"]
+    assert short.status == "fail" and "a longer motor, a finer lead" not in short.message, short.message
+    assert ("a longer motor, less acceleration or a coarser lead (past the pull-out curve's corner at 1500rpm: a finer lead turns the motor faster, where "
+            "it loses more torque than the lead saves)") in short.message, short.message
+    slow = _results(type("A", (Axis,), {"supply": 48, "speed": 20 * mm / s, "force": 1500 * N})())["drives(motor)"]
+    assert slow.status == "fail" and "a longer motor, a finer lead" in slow.message, slow.message
+    assert "coarser" not in slow.message, slow.message
+
+
+def test_a_counterbalance_at_either_printed_end_of_the_band_holds():
+    """Final review carry-over 5: the band's printed ends rounded outward (12.48N printed 12.5N), so a counterbalance
+    at a printed figure fell or rose. They round inward: each printed end holds."""
+    import re
+
+    c = _results(type("U", (Up,), {"counter": 10 * N})())["drives(motor): holding"]
+    lo, hi = (float(v) for v in re.search(r"one from ([\d.]+)N to ([\d.]+)N holds it", c.message).groups())
+    for end in (lo, hi):
+        held = _results(type("U", (Up,), {"counter": end * N})())["drives(motor): holding"]
+        assert held.warns is None and held.message.startswith("held when unpowered"), (end, held.message)
+
+
+def test_a_screw_pairs_supports_take_a_part_pattern_as_slide_takes_one():
+    """Final review carry-over 6: supports= refused a PartPattern (self.blocks = PillowBlock(...).at_each(...)) where
+    Slide expands one; it is its instances. A value that is no part, pattern, list or tuple names tuple(...)."""
+    from aicad.kits.mech import GearError
+
+    stand = type("L", (LeadStand,), {"count": 2})().record()
+    pair = mech.LeadScrewPair(stand.screw, stand.nut, supports=stand.blocks)
+    assert pair.supports == tuple(stand.blocks.instances)
+    with pytest.raises(GearError) as exc:
+        mech.LeadScrewPair(stand.screw, stand.nut, supports=(b for b in stand.blocks.instances))
+    assert "supports=(self.bk, self.bf), or tuple(...) of them" in exc.value.message, exc.value.message

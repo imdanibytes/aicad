@@ -307,3 +307,24 @@ def test_a_metal_joints_load_is_capacity_unknown(load, shear):
     assert "metal on metal" in c.message and "x0 of its capacity" not in c.message, c.message
     record = " ".join([c.message, *(str(i.value) for i in getattr(c, "inputs", ()) or ())])
     assert "inf" not in record, record
+
+
+# --- batch 8 (carry-over 11): a T-nut in its slot holds the frame together -------------------------------------------
+
+
+class HeldCorner(Corner):
+    def checks(self):
+        from aicad import Load, Support, holds
+
+        yield holds(self, loads=Load(self.beam.top, (0 * N, 0 * N, -20 * N), kind="short"),
+                    supports=Support(self.post.bottom, "fixed"))
+
+
+def test_a_t_nut_placed_in_its_slot_joins_its_profile():
+    """Carry-over 11: a T-nut placed with .at() was linked to nothing, so holds called the bracketed corner a
+    mechanism ("bracket is free to move along z") with fixes an extrusion cannot take."""
+    [c] = build(HeldCorner()).checks
+    assert "mechanism" not in c.message, c.message
+    assert c.passed and "by a T-nut in its slot (the short loads): capacity unknown (Misumi rates a bracket" in \
+        c.message, c.message
+    assert "press fit or glue" not in c.message, c.message

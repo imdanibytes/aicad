@@ -536,9 +536,16 @@ def _short(node: Built, decl, axis: _Axis, torque, terms) -> str:
 
     drive = axis.drive
     force, t_spin, rotor, screw_j, sf = terms
-    if isinstance(decl.link, Belt) or t_spin <= force * drive.r / drive.eta:
+    if isinstance(decl.link, Belt):
         return drive.short
-    why = "(J·α is most of the torque: a coarser lead turns the rotor slower)"
+    if t_spin > force * drive.r / drive.eta:
+        why = "(J·α is most of the torque: a coarser lead turns the rotor slower)"
+    elif _finer_helps(decl, torque, terms):
+        return drive.short
+    else:  # batch 8 (review minor): F·l/(2πη) the larger, but past the curve's corner a finer lead loses more
+        rpm_ = decl.speed.value * 60 / (2 * math.pi * drive.r)
+        why = (f"(past the pull-out curve's corner at {rpm_:.0f}rpm: a finer lead turns the motor faster, where it "
+               f"loses more torque than the lead saves)")
     if not isinstance(decl.link, BallScrewPair):
         return f"a longer motor, a coarser lead {why} or less acceleration"
     pair, a = decl.link, decl.accel.value
@@ -560,6 +567,33 @@ def _short(node: Built, decl, axis: _Axis, torque, terms) -> str:
 
     coarser = _others(node, decl, axis, coarser=True, fits=fits)
     return f"a longer motor, less acceleration or a coarser lead {why}" + (f": {coarser}" if coarser else "")
+
+
+def _finer_helps(decl, torque, terms) -> bool:
+    """Batch 8 (final review minor, after M6): whether a lead 10% finer raises the torque margin (available over
+    needed) of a screw axis whose F·l/(2πη) outweighs J·α. Below the pull-out curve's corner it does (the needed
+    torque falls with the lead); past it, the finer lead's higher speed reads less torque than the lead saves (on the
+    1/speed tail always). `terms` as `_short`'s; η from the lead, as `_drive` reads it."""
+    from aicad.kits.mech.slide import BallScrewPair
+    from aicad.parts import screw_data as sd
+
+    force, _, rotor, screw_j, sf = terms
+    pair, a = decl.link, decl.accel.value
+
+    def margin(lead: float) -> float:
+        if isinstance(pair, BallScrewPair):
+            eta = sd.efficiencies(lead, pair.screw.pitch_d.value)[0]
+        else:
+            thread = pair.screw.thread
+            eta = dd.screw_efficiency(lead, thread.pitch_d.value, thread.flank_angle.value, dd.MU_NUT.value)[0]
+        r = lead / (2 * math.pi)
+        fraction = _pullout(torque, decl.speed.value / (2 * math.pi * r) * 60, decl.supply)[0]
+        if fraction is None or eta <= 0:
+            return 0.0
+        return torque.holding.value * 1000 * fraction / ((force * r / eta + (rotor + screw_j) / 1e6 * a / r) * sf)
+
+    lead = pair.lead.value
+    return margin(lead * 0.9) > margin(lead)
 
 
 def _screw_inertia(decl, reader) -> tuple[float, list]:

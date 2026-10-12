@@ -1094,6 +1094,19 @@ def test_a_rotor_bound_short_torque_names_a_coarser_lead_that_passes():
     assert named.status == "pass" and named.measured.to(N * mm) == pytest.approx(71.5, abs=0.5), named.message
 
 
+def test_a_force_bound_short_torque_past_the_curves_corner_names_a_coarser_lead():
+    """Final review (batch 8 minor): _short named "a finer lead" whenever F·l/(2πη) outweighed J·α. At 24V and
+    100mm/s the SFU1204 turns 1500rpm, past the curve's corner (read as 1/speed): a finer lead turns it faster and
+    loses more torque than the lead saves (the margin falls), so a coarser lead is named, and why."""
+    short = _results(type("A", (Axis,), {"supply": 24, "force": 150 * N})())["drives(motor)"]
+    assert short.status == "fail" and "a longer motor, a finer lead" not in short.message, short.message
+    assert ("a longer motor, less acceleration or a coarser lead (past the pull-out curve's corner at 1500rpm: a finer lead turns the motor faster, where "
+            "it loses more torque than the lead saves)") in short.message, short.message
+    slow = _results(type("A", (Axis,), {"supply": 48, "speed": 20 * mm / s, "force": 1500 * N})())["drives(motor)"]
+    assert slow.status == "fail" and "a longer motor, a finer lead" in slow.message, slow.message
+    assert "coarser" not in slow.message, slow.message
+
+
 def test_a_counterbalance_at_either_printed_end_of_the_band_holds():
     """Final review carry-over 5: the band's printed ends rounded outward (12.48N printed 12.5N), so a counterbalance
     at a printed figure fell or rose. They round inward: each printed end holds."""

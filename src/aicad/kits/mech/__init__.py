@@ -165,9 +165,11 @@ a slide at another angle is refused. A pair that never meets says how
 near its boxes come;
 `allow=[(cutter, spoilboard, 2*mm)]` lets a cutter (a part with a
 `tip` port) into a sacrificial part that deep along its tip.
-`mech.covers(tip, area, by=[x, y])` says whether a tip reaches all of a face
-port (or two `xyz` corners) over the slides' ranges, naming the shortfall
-on each side, and the tip's height when it never gets down to the area:
+`mech.covers(tip, area, by=[x, y, z])` says whether a tip reaches all of a
+face port (or two `xyz` corners) over the slides' ranges, naming the
+shortfall on each side; a tip that never gets to the area's plane fails,
+naming the Z range that takes it there, or the slide to add to by= (a
+router's Z) when none of them moves it toward the plane:
 
     yield mech.turns(self, [x, y, z], allow=[(self.z.cutter, self.y.spoilboard, 2 * mm)])
     yield mech.covers(self.z.cutter.tip, self.y.spoilboard.top, by=[x, y, z])

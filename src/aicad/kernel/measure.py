@@ -2113,10 +2113,11 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
     2·`SWEEP_MARGIN`); a pair refined that no step measured has its paths in
     `between` (when given), not `skipped`.
 
-    A drag chain's pair with its tray (R1 batch 7, `DragChain(tray=)`), neither moved by any other motion, rests at
-    `TRAY_LIFT` throughout, which no bisection can prove apart: it is measured once, against the chain's whole sweep
-    (`_Bands.tray_envelope`), and when clear, left out of the steps, its paths in `rested` (when given); one that
-    touches the envelope is swept step by step, to name where."""
+    A drag chain's pair with its tray (R1 batch 7, `DragChain(tray=)`), moved alike but for the chain's roll (by no
+    other motion, or by one slide carrying both: `_same_rigid`), rests at `TRAY_LIFT` throughout, which no bisection
+    can prove apart: it is measured once, against the chain's whole sweep (`_Bands.tray_envelope`), and when clear,
+    left out of the steps, its `(chain, tray)` paths in `rested` (when given); one that touches the envelope, or that
+    another motion moves apart, is swept step by step, to name where."""
     if not decl.steps or not decl.pairs:
         raise ModelError(f"{decl.label} has no {'steps' if not decl.steps else 'pairs'} to sweep: a check that "
                          f"measures nothing proves nothing", path=node.part.path, code="bad-check-args",
@@ -2142,10 +2143,11 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
     resting = set()  # R1 batch 7: a chain and its tray, proved clear (but for its lower run's resting) at once
     for a, b in groups:
         for x, y in _pairs(a, b):
-            if _rests(node, decl, bands, x, y, steps, units):
+            on = _rests(node, decl, bands, x, y, steps, units)
+            if on is not None:
                 resting.add((id(x), id(y)))
                 if rested is not None:
-                    rested.append((x.part.path, y.part.path))
+                    rested.append(on)
     for i, (a, b) in enumerate(groups):
         if not prune or (i < len(decl.engaged) and decl.engaged[i] is not None):
             continue  # a meshing pair is measured at every step: its distance may be too far (apart)
@@ -2215,9 +2217,11 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
     return [s for k in range(len(steps)) for s in (*per_step[k], *later.get(k, ()))]
 
 
-def _rests(node: Built, decl: RigidSweep, bands: _Bands, x: Built, y: Built, steps: list, units: dict) -> bool:
-    """Whether `x`, `y` are a drag chain and its tray (R1 batch 7), neither moved but by the chain's own slide at any
-    step, and the tray clear of the chain's whole sweep lifted `TRAY_LIFT` off it (`_Bands.tray_envelope`)."""
+def _rests(node: Built, decl: RigidSweep, bands: _Bands, x: Built, y: Built, steps: list,
+           units: dict) -> tuple[str, str] | None:
+    """`(chain path, tray path)` when `x`, `y` are a drag chain and its tray (R1 batch 7), moved alike at every step
+    but for the chain's own slide's roll (`_same_rigid`: a slide carrying both, or none), and the tray clear of the
+    chain's whole sweep lifted `TRAY_LIFT` off it (`_Bands.tray_envelope`); else None (swept step by step)."""
     from aicad.kernel.chains import is_chain
 
     for chain, tray in ((x, y), (y, x)):
@@ -2226,22 +2230,32 @@ def _rests(node: Built, decl: RigidSweep, bands: _Bands, x: Built, y: Built, ste
             continue
         kc, kt = rel(node, chain.part), rel(node, tray.part)
         if kc not in bands.chains:
-            return False
+            return None
         qs = []
         for k, (_, moves) in enumerate(steps):
-            rolled = getattr(moves, "rolls", {}).get(kc)
-            if moves.get(kt) is not None or (rolled is None and moves.get(kc) is not None) or \
-                    (rolled is not None and rolled[0] is not None):
-                return False  # another motion moves one of them: swept step by step
-            qs.append(bands.chain_place(kc, moves, ("step", k))[0])
+            try:
+                q, rigid = bands.chain_place(kc, moves, ("step", k))
+            except _BandBroken:
+                return None  # past its stroke at a step: the sweep fails there, after the steps before it
+            if not _same_rigid(rigid, moves.get(kt)):
+                return None  # another motion moves one of them apart from the other: swept step by step
+            qs.append(q)
         envelope = bands.tray_envelope(kc, min(qs), max(qs))
         lift = gp_Trsf()
         from aicad.kernel.chains import up_from_tray
 
         lift.SetTranslation(gp_Vec(*(TRAY_LIFT * c for c in up_from_tray(chain))))
         value, _ = envelope.distance(_unit(units, tray), lift, None, _node_axis(node))
-        return value > decl.clear.value
-    return False
+        return (chain.part.path, tray.part.path) if value > decl.clear.value else None
+    return None
+
+
+def _same_rigid(a: gp_Trsf | None, b: gp_Trsf | None) -> bool:
+    """Whether two rigid transforms (None: as built) move alike, within 1e-9 (review of R1 batch 7: a chain and its
+    tray carried by one slide, or held where built by a box's other slide's identity `Shift(0)`, keep their distance,
+    so the chain's sweep measured against its tray as built holds)."""
+    a, b = a or gp_Trsf(), b or gp_Trsf()
+    return all(abs(a.Value(i, j) - b.Value(i, j)) <= 1e-9 for i in (1, 2, 3) for j in (1, 2, 3, 4))
 
 
 def _both_move(node: Built, x: Built, y: Built, moving: set, bands: _Bands) -> bool:
@@ -2460,6 +2474,19 @@ def _by_path(node: Built, path: str):
     return next((b.part for b in _walk(node) if b.part.path == path), path)
 
 
+def _on_tray(node: Built, a: str, b: str) -> tuple[str, str] | None:
+    """`(chain path, tray path)` when a sample's pair (`a`, `b`: full paths) is a drag chain and its tray (or one of
+    its parts), else None."""
+    from aicad.kernel.chains import is_chain
+
+    for c, t in ((a, b), (b, a)):
+        chain = _by_path(node, c)
+        tray = getattr(chain, "tray", None) if is_chain(chain) else None
+        if tray is not None and _within(t, tray):
+            return c, t
+    return None
+
+
 def _tray_hint(node: Built, decl: RigidSweep, bad) -> str:
     """R1 batch 7: a stroke's failure between a drag chain with no tray and a still part, met at the chain's
     underside (within `TRAY_HINT` of it), says that a part its lower run rests on by design is its tray
@@ -2574,11 +2601,26 @@ def _sweep_with_bands(node: Built, decl: RigidSweep, bands: _Bands) -> CheckResu
                            expected)
         return _result(node, decl, PASS, f"clear at {span}: all {len(skipped) + len(between)} pairs stay more than "
                        f"{SWEEP_MARGIN:g}mm apart at every step (their moved boxes){tail}", None, expected)
-    near = min(samples, key=lambda s: disputed[id(s)][1] if id(s) in disputed else s.distance)
-    near_d = disputed[id(near)][1] if id(near) in disputed else near.distance
     total = len({(s.a, s.b) for s in samples} - set(between)) + len(skipped) + len(between)
     far = (f"; {len(skipped)} of {total} pairs skipped, their moved boxes more than {SWEEP_MARGIN:g}mm apart at "
            f"every step" if skipped else "") + (f"; {bisected}" if between else "")
+    # review of batch 7: a chain on its tray swept step by step reads TRAY_LIFT, the lift the check gives it, which
+    # is no clearance: it is named resting, and the closest reading is the next pair's
+    trays = {pair: _on_tray(node, *pair) for pair in {(s.a, s.b) for s in samples}}
+    lying = [s for s in samples if trays[(s.a, s.b)] is not None and id(s) not in disputed
+             and s.distance <= TRAY_LIFT + 1e-6]
+    for s in lying:
+        note = (f"; {short_name(_by_path(node, trays[(s.a, s.b)][0]))} rests on its tray "
+                f"{short_name(_by_path(node, trays[(s.a, s.b)][1]))}, clear of it but for that (swept step by step)")
+        if note not in rests:
+            rests += note
+    pool = [s for s in samples if s not in lying]
+    if not pool:  # only the chain on its tray came within the margin
+        return _result(node, decl, PASS, f"clear at {span}" + far + rests + said, None, expected)
+    near = min(pool, key=lambda s: disputed[id(s)][1] if id(s) in disputed else s.distance)
+    near_d = disputed[id(near)][1] if id(near) in disputed else near.distance
+    if trays[(near.a, near.b)] is not None and id(near) not in disputed:
+        near_d = near.distance - TRAY_LIFT  # read with the chain lifted off its tray: at least this apart
     touching = sum(s.slack for s in samples)
     if touching:
         message = (f"touching within the {decl.slack} slack at {span}: {touching} of {len(samples)} pair samples "
@@ -2586,6 +2628,8 @@ def _sweep_with_bands(node: Built, decl: RigidSweep, bands: _Bands) -> CheckResu
                    f"{near.b} at {near.label}")
     else:
         message = f"clear at {span}; closest {_closest_text(decl, near, near_d)}"
+        if trays[(near.a, near.b)] is not None and id(near) not in disputed:
+            message += f" (the chain over its tray: read {TRAY_LIFT * mm} lifted off it, less that)"
     return _result(node, decl, PASS, message + far + rests + said, near_d * mm, expected,
                    location=None if id(near) in disputed else near.location)
 

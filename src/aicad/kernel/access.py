@@ -540,8 +540,9 @@ def _reach(node, decl, profile, only=None) -> _Reached:
     bands = None
     if belts or getattr(moves, "rolls", None):  # G2b: the band as its clamps and wraps stand; R1: a chain re-solved
         # `_Bands` reads a RigidSweep's `belts`, `steps` (for a step's label) and `between`: a pose is one step with
-        # no motions of its own, so a stand-in with those three serves; `hold=False` says it is a pose, not a stroke
-        pose = SimpleNamespace(belts=belts, steps=[(decl.at.label, ())], between=None)
+        # no motions of its own, so a stand-in with those three (and `source`, for a chain refused at it) serves;
+        # `hold=False` says it is a pose, not a stroke
+        pose = SimpleNamespace(belts=belts, steps=[(decl.at.label, ())], between=None, source=decl.source)
         bands = _Bands(node, pose, hold=False)
     left = _left_out(node, decl)
     try:

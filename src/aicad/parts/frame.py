@@ -197,6 +197,25 @@ class DragChain(Part):
             raise PartError(f"DragChain(\"{self.spec.name}\") stroke is its moving end's travel, a length over 0: "
                             f"stroke=300*mm, got {self.stroke}", source=source)
         self._within(self.position.value, "position", source)
+        self._runs_fit(source)
+
+    def _runs_fit(self, source) -> None:
+        """Refuse a length that leaves a run `END_GAP` or under at a stroke's end, its shortest (review of batch 7: a
+        ChainSpec k= under π·R; at either end both runs are (L - π·R - stroke/2)/2). A pitch unpublished is refused
+        where its length is first asked for."""
+        if self.pitch.value < 0 or (self.pitch.value == 0 and self.spec.pitch is None):
+            return
+        s, half = self.spec, self.stroke.value / 2
+        run = (self.length.value - math.pi * s.r.value - half) / 2
+        if run > END_GAP.value:
+            return
+        pr = math.pi * s.r.value
+        k = "the default" if s.k is None else f"k={s.k}"
+        raise PartError(f"DragChain(\"{s.name}\"): a run would be {Quantity(run, 'length')} long at the stroke's end "
+                        f"(position ±{Quantity(half, 'length')}): its length {self.length} is short of π·R + stroke/2 "
+                        f"(its ChainSpec {k} too small): a larger ChainSpec(..., k=), over π·R + 2·0.01mm "
+                        f"({Quantity(pr + 2 * END_GAP.value, 'length')}), or k=None for the default π·R + 2·pitch "
+                        f"({Quantity(pr + 2 * self._pitch.value, 'length')})", source=source)
 
     @property
     def tray(self):
@@ -248,10 +267,7 @@ class DragChain(Part):
         s = self.spec
         r, h, w = _plain(s.r), _plain(s.outer_h), _plain(s.outer_w)
         q, gap = self.position, END_GAP
-        b = self.bend(q)
-        if not (b - gap).value > 0 or not (b - q - gap).value > 0:
-            raise PartError(f"DragChain(\"{s.name}\"): a run would be {min(b, b - q)} long at position {q}: its "
-                            f"length {self.length} is short of π·R + |position| (its k= too small)", source=None)
+        b = self.bend(q)  # each run over END_GAP long: `_runs_fit`, at its stroke's ends, where they are shortest
         mid = h / 2 + r  # the bend's centre over the tray
         self.ring = Cylinder(r + h / 2, w).at(b, -w / 2, mid, axis="+y")
         self.ring_frame = Datum.frame(at=(b, w / 2, mid), normal="+y")

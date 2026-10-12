@@ -603,3 +603,120 @@ def test_a_chain_across_its_slide_is_refused():
     c = _turns(type("Across", (Run,), {"turn": 90 * deg})())
     assert c.code == "bad-check-args" and "across.chain's runs lie along (0, 1, 0), but its slide moves its moving " \
                                           "end along (1, 0, 0)" in c.message, (c.code, c.message)
+
+
+class TrayAxis(Assembly):
+    """Tray's beam, chain (tray=self.beam) and carriage in a sub-assembly that exports the carriage's slide: the
+    moving-gantry layout's X axis, carried whole by another slide."""
+
+    def build(self):
+        self.beam = Beam()
+        self.chain = DragChain("IGUS_08_20_R38", stroke=300 * mm, tray=self.beam).at(0 * mm, 0 * mm, LIFT)
+        self.carriage = Plate().at(0 * mm, 0 * mm, 200 * mm)
+        self.slide = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=0 * mm,
+                                chains=[self.chain])
+        self.port("travel", self.slide)
+
+
+class OnGantry(Assembly):
+    """TrayAxis carried along y by a gantry slide (its beam, the chain's tray, moves with it), swept in a box."""
+
+    def build(self):
+        self.axis = TrayAxis().at(20 * mm, 0 * mm, 0 * mm)
+        self.y = mech.Slide(self.axis, along="+y", range=(-100 * mm, 100 * mm), at=0 * mm)
+
+    def checks(self):
+        yield mech.turns(self, [self.axis.travel, self.y])
+
+
+def test_a_tray_moved_with_its_chain_still_rests():
+    """Review (batch 7 S): the tray moved by the same rigid motion as its chain (the gantry's, or the identity a box's
+    other slide holds it at) is clear of the chain's whole sweep as built, measured once: never bisected down to the
+    0.01mm it rests at, never read as a 0.01mm clearance."""
+    c = _turns(OnGantry())
+    assert c.passed and "axis.chain rests on its tray axis.beam" in c.message, c.message
+    assert "0.01mm" not in c.message, c.message
+
+
+class CarriedTray(Tray):
+    """Tray with its beam carried by the carriage: the tray moves by another motion than its chain, so the pair is
+    swept step by step (2mm of stroke, 3 steps: quick)."""
+
+    def build(self):
+        super().build()
+        self.slide = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=0 * mm,
+                                carried=[self.beam], chains=[self.chain])
+
+    def checks(self):
+        yield mech.turns(self, self.slide, over=2 * mm, steps=2)
+
+
+class Lid(CarriedTray):
+    """CarriedTray with a plate 0.5mm over the upper run's top (85.65)."""
+
+    def build(self):
+        super().build()
+        self.lid = Plate().at(100 * mm, 0 * mm, 86.15 * mm)
+
+
+def test_a_chain_on_its_tray_swept_step_by_step_is_no_clearance():
+    """Review (batch 7 S): the 0.01mm the chain is lifted off its tray is not read as the closest clearance: the
+    chain rests on its tray, and the closest reading is the next pair's."""
+    c = _turns(CarriedTray())
+    assert c.passed, c.message
+    assert "closest carried_tray.chain and carried_tray.beam, 0.01mm" not in c.message, c.message
+    assert "chain rests on its tray beam, clear of it but for that (swept step by step)" in c.message, c.message
+    assert "0.01mm" not in c.message, c.message
+    lid = _turns(Lid())
+    assert lid.passed and "closest lid.chain and lid.lid, 0.5mm" in lid.message, lid.message
+    assert "chain rests on its tray beam" in lid.message, lid.message
+    low = _turns(CarriedTray(top=-0.3 * mm))  # 0.3mm under the chain: a clearance, less the lift it is read at
+    assert low.passed and "closest carried_tray.chain and carried_tray.beam, 0.3mm" in low.message, low.message
+    assert low.measured.value == pytest.approx(0.3, abs=1e-6), low.measured
+
+
+def test_reach_at_a_chain_across_its_slide_is_refused_at_its_line():
+    """Review (batch 7 S): reach(at=)'s refusal of a chain across its slide lands on the reach's line, as turns'
+    does."""
+    from aicad import reach
+    from tests.reach.test_g2b_reach import Block
+
+    class AcrossAxis(Assembly):
+        def build(self):
+            self.carriage = Plate().at(0 * mm, 0 * mm, 200 * mm)
+            self.chain = DragChain("IGUS_08_20_R38", stroke=300 * mm).at(0 * mm, 0 * mm, LIFT, turn=90 * deg)
+            self.slide = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=0 * mm,
+                                    chains=[self.chain])
+            self.port("travel", self.slide)
+
+    class Bench(Assembly):
+        def build(self):
+            self.axis = AcrossAxis().at(20 * mm, 0 * mm, 0 * mm)
+            self.block = Block().at(195 * mm, 0 * mm, -40 * mm)
+
+        def checks(self):
+            yield reach(self.block.holes, at=self.axis.travel.to(100 * mm), name="over")
+
+    result = build(Bench())
+    found = [(c.code, c.message, str(c.source)) for c in result.checks if c.name == "over"] + \
+        [(d.code, d.message, str(d.source)) for d in result.diagnostics]
+    hit = [f for f in found if "a drag chain follows its slide along its runs" in f[1]]
+    assert hit and hit[0][0] == "bad-check-args", found
+    assert "test_r1_chains.py" in hit[0][2], hit
+
+
+def test_a_chain_whose_k_leaves_no_run_is_refused_at_its_line():
+    """Review (batch 7 S): a ChainSpec k= under π·R leaves a run under 0 at a stroke end (k 100: L 260, L - π·38 -
+    150 = -9.38, a run of -4.69mm): refused where the chain is made, naming the k= that fits; the one it names builds."""
+    import dataclasses
+
+    spec = dataclasses.replace(fd.IGUS_08_CHAINS["IGUS_08_20_R38"], k=100 * mm)
+    with pytest.raises(PartError) as exc:
+        DragChain(spec=spec, stroke=300 * mm)
+    assert "a run would be -4.69026mm long at the stroke's end (position ±150mm): its length 260mm is short of π·R " \
+           "+ stroke/2 (its ChainSpec k=100mm too small): a larger ChainSpec(..., k=), over π·R + 2·0.01mm " \
+           "(119.401mm), or k=None for the default π·R + 2·pitch (159.381mm)" in exc.value.message, exc.value.message
+    assert "test_r1_chains.py" in str(exc.value.source), exc.value.source
+    for k in (None, 120 * mm):
+        chain = DragChain(spec=dataclasses.replace(spec, k=k), stroke=300 * mm, position=150 * mm)
+        assert volume(build(chain).built.shape) > 0

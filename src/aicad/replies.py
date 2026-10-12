@@ -505,7 +505,14 @@ CUSTOM_BY_KIND = {
     "foot": ['your own: Foot(spec=FootSpec(name="MY_FOOT", family="cylinder", d=15*mm, h=5*mm, source="..."))',
              '  (a recessed one for a screw: FootSpec(name="MY_FOOT", family="screw", d=12.7*mm, h=6.4*mm, '
              'cb_d=6.4*mm, cb_depth=4.7*mm, hole_d=3.2*mm, screw=M3, source="..."); screw= is what screw_fits and '
-             'reach read)'],
+             'reach read)',
+             '  (its maker\'s load window per foot, which feet_ok reads: FootSpec(..., load_min=2*kg, load_max=6*kg, '
+             'source="..."); without them feet_ok cannot check its load)'],
+    "drag_chain": ['your own: DragChain(spec=ChainSpec(name="MY_CHAIN", inner_h=15*mm, inner_w=20*mm, '
+                   'outer_h=19.3*mm, outer_w=28.2*mm, r=38*mm, bend_h=95*mm, clearance=110*mm, pitch=20*mm, '
+                   'source="..."), stroke=300*mm)',
+                   '  (r to its pitch line; k= the length\'s add-on for its bend, π·R + 2·pitch left out; on the '
+                   'slide: mech.Slide(..., chains=[self.chain]), its loop rolling at half the travel)'],
     "board": ['your own: Board(spec=BoardSpec(name="my_board", length=60*mm, width=55*mm, thickness=1.6*mm, '
               'hole_d=3.2*mm, screw=M3, parts_h=14*mm, holes=((3.5*mm, 3.5*mm), ...), source="your board\'s drawing"))'],
 }

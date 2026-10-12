@@ -331,18 +331,26 @@ def combine(moveds) -> "Moved":
     first, in list order, then its `Shift`s summed: a swing's angle is about its axis as built, and the axis' owner
     rides the same slide, so the list's order never matters (G2b final fixes: a shift listed first moved the unit off
     the axis it then turned about). The labels joined by " and ", the `mech` motions each came from kept (A1 final
-    fixes: `Moved.motions`)."""
-    order, turns, shifts = [], {}, {}
+    fixes: `Moved.motions`). A unit inside a sub-assembly another of them moves (an axis' carriage on a gantry: R1
+    batch 6, as `mech`'s grid since b78c6d0f) takes that sub-assembly's motion too, with its own: the kernel gives a
+    unit's own motion precedence over its sub-assembly's, so the gantry's alone was dropped."""
+    order, own, seq = [], {}, 0
     for moved in moveds:
         for unit, motion in moved.moves:
-            if id(unit) not in turns:
+            if id(unit) not in own:
                 order.append(unit)
-                turns[id(unit)], shifts[id(unit)] = [], []
+                own[id(unit)] = []
             for m in motion.motions if isinstance(motion, Composed) else (motion,):
-                (shifts if isinstance(m, Shift) else turns)[id(unit)].append(m)
+                own[id(unit)].append((seq, m))
+                seq += 1
 
     def motion(unit):
-        parts = (*turns[id(unit)], *sum_shifts(shifts[id(unit)]))
+        mine, holder = list(own[id(unit)]), getattr(unit, "owner", None)
+        while holder is not None:  # each sub-assembly above it that one of them moves
+            mine += own.get(id(holder), [])
+            holder = getattr(holder, "owner", None)
+        ms = [m for _, m in sorted(mine, key=lambda x: x[0])]  # in list order
+        parts = (*(m for m in ms if not isinstance(m, Shift)), *sum_shifts([m for m in ms if isinstance(m, Shift)]))
         return parts[0] if len(parts) == 1 else Composed(parts)
 
     return Moved(" and ".join(m.label for m in moveds), tuple((u, motion(u)) for u in order),

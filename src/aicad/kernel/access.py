@@ -418,10 +418,11 @@ def positions_named(node, decl) -> None:
     for moved in () if at is None else at.moveds if isinstance(at, AnyOf) else (at,):
         vouched = set()
         for m in moved.motions:
-            _children(node.part, m.moving, type(m).__name__.lower(), decl.source, motion=m, call="")
+            named = (*m.moving, *getattr(m, "chains", ()))  # R1 batch 6: an exported slide carries its drag chains
+            _children(node.part, named, type(m).__name__.lower(), decl.source, motion=m, call="")
             for p in own_axis(node.part, m):
                 _child(node, p, decl)
-            vouched.update(id(p) for p in m.moving)
+            vouched.update(id(p) for p in named)
         for unit, _ in moved.moves:
             if id(unit) not in vouched:
                 _child(node, unit, decl)

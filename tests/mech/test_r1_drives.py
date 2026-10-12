@@ -611,3 +611,35 @@ def test_friction_under_the_weights_third_figure_names_no_counterbalance():
     held = _holding(axis_kind=Guided, friction=0.06 * N, counter=10.1 * N)
     assert held.warns is None and "held when unpowered: the counterbalance's 10.1N is within" in held.message, \
         held.message
+
+
+class Chained(Axis):
+    """The axis with a drag chain on its slide, its loop off the table's side."""
+
+    def build(self):
+        from aicad.parts import DragChain
+
+        super().build()
+        self.chain = DragChain("IGUS_08_20_R38", stroke=200 * mm).at(0 * mm, 150 * mm, 0 * mm)
+
+    def slide(self):
+        return mech.Slide(self.table, along="+x", range=(-100 * mm, 100 * mm), at=0 * mm,
+                          carried=[self.nut, self.carriages], rides=[self.rails, self.screw], chains=[self.chain])
+
+
+def test_drives_counts_a_drag_chain_whole(flat):
+    """Batch 6 (Task 10 follow-up): the loop's mass was left out of the moved mass. Counted whole at the slide's
+    speed (conservative: at the stroke's end nearly all of it moves with the table), in the torque rule and in holds'
+    drive case alike."""
+    from aicad.kernel.mass import MassReader
+    from aicad.profile import Profile
+
+    result = build(Chained())
+    loop = MassReader(result.built, Profile())(result.built.part.chain)
+    plain = next(i for i in flat["drives(motor)"].inputs if i.name == "m")
+    chained = next(i for c in result.checks if c.name == "drives(motor)" for i in c.inputs if i.name == "m")
+    assert loop > 0 and chained.value.value == pytest.approx(plain.value.value + loop), (plain, chained, loop)
+    assert "chained.chain (a drag chain counted whole at the slide's speed: at the stroke's end nearly all of it " \
+           "moves)" in chained.source, chained.source
+    force, _, peak = _peak_force(Chained(), "")
+    assert force == pytest.approx(peak, rel=1e-9)

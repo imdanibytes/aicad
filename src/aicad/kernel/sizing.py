@@ -31,6 +31,11 @@ def _times(capacity: float, demand: float, digits: int) -> str:
     return f"x{capacity / demand:.{digits}f}" if demand > 0 else "nothing asked"
 
 
+# R1 batch 6: a drag chain's moving run, at the slide's speed, is all of it but the bend at the stroke's end, where the
+# fixed end's run has rolled onto the moving one: counted whole, the conservative reading, as a belt's band is
+CHAIN_WHOLE = " (a drag chain counted whole at the slide's speed: at the stroke's end nearly all of it moves)"
+
+
 def _moving_mass(reader, parts) -> tuple[float, tuple | None]:
     nodes = [n for p in parts for n in reader.nodes(p)]
     return mass_and_centre(nodes, reader.profile)
@@ -300,6 +305,7 @@ def _axis(node: Built, decl, reader) -> _Axis:
     parts = list(slide.moving)
     if isinstance(decl.link, Belt):
         parts.append(decl.link)  # the band, counted whole: clamped to the carriage, all of it moves at its speed
+    parts += list(getattr(slide, "chains", ()))  # R1 batch 6: a drag chain whole, at the slide's speed (`CHAIN_WHOLE`)
     grams, centre = _moving_mass(reader, parts)
     m_kg = grams / 1000
     # gravity is the built root's -z: the axis' placement applied (A1: in the frame of the assembly holding the slide)
@@ -389,7 +395,8 @@ def _torque_rule(node: Built, decl, axis: _Axis, torque, reader):
                                                                   f"it")] if rise else []
     countered = [Input("counter", decl.counter, "declared", "drives(..., counter=): a counterbalance's lift")] \
         if decl.counter is not None else []
-    inputs = [Input("m", grams * g, "measured", ", ".join(p.path for p in parts)),
+    inputs = [Input("m", grams * g, "measured", ", ".join(p.path for p in parts)
+                    + (CHAIN_WHOLE if getattr(decl.slide, "chains", ()) else "")),
               Input("a", decl.accel, "declared"), Input("v", decl.speed, "declared"), *drive.inputs,
               Input("S_f", sf, *(("declared",) if decl.safety is not None else ("datasheet", str(dd.SAFETY.source)))),
               *axis.f_inputs, *lifted, *countered, *axis.x_inputs, *s_inputs,

@@ -153,6 +153,7 @@ def drive_forces(node: Built, decl, reader, case: str) -> list[Force]:
     _, centre = mass_and_centre([n for p in parts for n in reader.nodes(p)], reader.profile)
     if isinstance(decl.link, Belt):
         parts.append(decl.link)  # as measure_drives counts it
+    parts += list(getattr(slide, "chains", ()))  # R1 batch 6: its drag chains whole, as measure_drives counts them
     grams, _ = mass_and_centre([n for p in parts for n in reader.nodes(p)], reader.profile)
     m_kg = grams / 1000
     v = np.asarray(placed_direction(frame_of(node, slide), slide.vector), float)

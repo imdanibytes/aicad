@@ -345,3 +345,68 @@ def test_a_train_driven_loop_is_swept_against_its_slides_rides():
     c = _turns(LiftedRide())
     assert not c.passed and "lifted_ride.chain and lifted_ride.block touch or overlap" in c.message, c.message
     assert float(c.message.split("(carriage +", 1)[1].split("mm", 1)[0]) == pytest.approx(45.54, abs=0.1), c.message
+
+
+# --- batch 6 (Task 10 follow-ups): reach at an exported slide's position rolls its loop; a Train's export holds its
+# slides' chains; the your-own line for a chain ------------------------------------------------------------------------
+
+
+def test_reach_at_an_exported_slides_position_rolls_its_loop():
+    """reach(at=self.axis.travel.to(p)) refused the chain the export carries ("axis.chain is inside axis, which does
+    not export it"). Moved, the loop (x 120 to 168 as built) is over a pilot at x 195 with the carriage at 100mm,
+    and clear of it at -100mm."""
+    from aicad import reach
+    from tests.reach.test_g2b_reach import Block
+
+    class Bench(Assembly):
+        def build(self):
+            self.axis = Axis().at(20 * mm, 0 * mm, 0 * mm)
+            self.block = Block().at(195 * mm, 0 * mm, -40 * mm)
+
+        def checks(self):
+            yield reach(self.block.holes, at=self.axis.travel.to(100 * mm), name="over")
+            yield reach(self.block.holes, at=self.axis.travel.to(-100 * mm), name="away")
+
+    got = {c.name: c for c in build(Bench()).checks}
+    assert got["over"].status == "fail" and got["over"].code == "tool-blocked", got["over"].message
+    assert "by axis.chain:" in got["over"].message, got["over"].message
+    assert got["away"].status == "pass", got["away"].message
+
+
+def test_a_trains_export_holds_its_slides_chains():
+    """Exported.ported_parts names a Slide's chains; a Train's left out the chains on the slides its links drive."""
+    from aicad.core.graph import ModelError
+
+    class Cables(Assembly):
+        def build(self):
+            self.chain = DragChain("IGUS_08_20_R38", stroke=300 * mm)
+
+    def stage(what):
+        class Stage(Glide):
+            def build(self):
+                super().build()
+                self.cables = Cables().at(300 * mm, 0 * mm, 0 * mm)
+                slide = mech.Slide(self.carriage, along="+z", range=(0 * mm, 60 * mm),
+                                   carried=[self.bearings, self.nut], rides=[self.rods, self.screw],
+                                   chains=[self.cables.chain])
+                lead = mech.LeadScrewPair(self.screw, self.nut)
+                self.port("lift", slide if what == "slide" else mech.Train([(lead, self.screw, slide)]))
+
+        return Stage
+
+    for what in ("slide", "train"):
+        with pytest.raises(ModelError) as err:
+            stage(what)().record()
+        assert err.value.code == "bad-port" and "cables.chain, not a child of" in err.value.message, \
+            (what, err.value.message)
+
+
+def test_the_your_own_line_for_a_drag_chain_makes_one():
+    from aicad.parts import ChainSpec
+    from aicad.replies import CUSTOM_BY_KIND
+
+    line = CUSTOM_BY_KIND["drag_chain"][0]
+    assert line.startswith("your own: DragChain(spec=ChainSpec("), line
+    chain = eval(line.removeprefix("your own: "), {"DragChain": DragChain, "ChainSpec": ChainSpec, "mm": mm})
+    assert chain.length.value == pytest.approx(320)  # 150 + π·38 + 2·20, up to whole links
+    assert any("load_min=" in x and "load_max=" in x for x in CUSTOM_BY_KIND["foot"]), CUSTOM_BY_KIND["foot"]

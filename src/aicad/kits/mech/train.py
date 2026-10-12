@@ -305,6 +305,11 @@ class Train(Exported):
         """The input: its assembly's axes are the train's (`Exported.frame`)."""
         return self.input
 
+    def ported_parts(self) -> tuple:
+        """`Exported.ported_parts`, and the drag chains on the slides its links drive (R1 batch 6, as a Slide's own
+        export names them): a motion port's assembly holds them as its own children too."""
+        return (*super().ported_parts(), *dict.fromkeys(c for s in self._slides.values() for c in s.chains))
+
     def _reach(self, member, factor, source) -> None:
         old = self._factors.get(member)
         if old is not None and (old[0] != factor[0] or abs(old[1] - factor[1]) > 1e-12 * max(1.0, abs(old[1]))):

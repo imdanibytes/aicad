@@ -57,9 +57,12 @@ __all__ = ["UnknownPathError", "resolve", "resolve_from_root", "role_listing", "
 class UnknownPathError(AicadError):
     code = "unknown-path"
 
-    def __init__(self, message: str, *, why: str | None = None, **kwargs):
+    def __init__(self, message: str, *, why: str | None = None, hint: str = "", **kwargs):
         super().__init__(message, **kwargs)
         self.why = why  # what went wrong at a well-formed path (`standoffs has 4 instances (0-3)`), when known
+        # what follows the message's first clause, for a caller that words its own (`render --part`): why in
+        # brackets, then the close matches or where paths start (` (why); did you mean a, b?`)
+        self.hint = hint
 
 
 # The derived roles, by feature type: `role -> number of source refs`
@@ -424,42 +427,56 @@ def resolve(root: Part, path: str) -> "Part | Feature | FeatureInstance | Ref | 
     face ref, selector, origin or port at the full dotted `path` under
     `root` (see the module docstring). Raises `unknown-path`, with close
     matches from `valid_paths(root)` and why when known, for anything else."""
-    found, why = None, None
-    if isinstance(path, str):
-        try:
-            parsed, end = _parse(path)
-            if end != len(path):
-                raise _Syntax(f"unexpected {path[end]!r} at character {end + 1}")
-            found = _walk(root, parsed)
-        except (_Syntax, _NotThere) as err:
-            why = str(err)
-    else:
-        why = f"a path is a string, got {type(path).__name__}"
-    if found is not None:
-        return found
+    found, why = _lookup(root, path)
+    if found is None:
+        raise _unknown(root, path, why)
+    return found
+
+
+def _lookup(root: Part, path) -> tuple[object, str | None]:
+    """`(what the full path names, None)`, or `(None, why not)`, why None when only nothing matched."""
+    if not isinstance(path, str):
+        return None, f"a path is a string, got {type(path).__name__}"
+    try:
+        parsed, end = _parse(path)
+        if end != len(path):
+            raise _Syntax(f"unexpected {path[end]!r} at character {end + 1}")
+        return _walk(root, parsed), None
+    except (_Syntax, _NotThere) as err:
+        return None, str(err)
+
+
+def _unknown(root: Part, path, why: str | None, relative: bool = False) -> UnknownPathError:
+    """`unknown-path` for `path` under `root`: why when known, then close matches from `valid_paths(root)`, else
+    where paths start. A `relative` path (the root's name left out) is matched against the paths with the root's
+    name left out too, so the shared prefix does not make every sibling look close (`nope`, `bookshelf.spare`);
+    when that finds nothing, against the full paths (a misspelt root's name, `bookshef.posts[1]`)."""
     text = path if isinstance(path, str) else repr(path)
-    close = difflib.get_close_matches(text, valid_paths(root), n=3, cutoff=0.6) if isinstance(path, str) else []
-    message = f"no part, feature, face or port under {root.path} at this path"
-    if why:
-        message += f" ({why})"
-    message += f"; did you mean {', '.join(close)}?" if close else f"; paths start with '{root.path}'"
-    raise UnknownPathError(message, path=text, why=why)
+    close = []
+    if isinstance(path, str):
+        paths, prefix = valid_paths(root), f"{root.path}."
+        if relative:
+            under = {p[len(prefix):]: p for p in paths if p.startswith(prefix)}
+            close = [under[p] for p in difflib.get_close_matches(text, list(under), n=3, cutoff=0.6)]
+        close = close or difflib.get_close_matches(text, paths, n=3, cutoff=0.6)
+    hint = f" ({why})" if why else ""
+    hint += f"; did you mean {', '.join(close)}?" if close else f"; paths start with '{root.path}'"
+    return UnknownPathError(f"no part, feature, face or port under {root.path} at this path{hint}",
+                            path=text, why=why, hint=hint)
 
 
 def resolve_from_root(root: Part, text: str) -> "tuple[str, Part | Feature | FeatureInstance | Ref | Port]":
     """`(full path, what it names)` of `text`: a full path under `root`, else one relative to the root (the root's
-    name left out). When both fail, the error keeps the more specific reason: the relative try's when it knows why
-    (`bookshelf.posts has 4 instances (0-3)`: the path got as far as a bracket gone wrong) and the full try's does
-    not (its first name is not the root's), else the full try's, which has the user's own text and offsets."""
-    try:
-        return text, resolve(root, text)
-    except UnknownPathError as first:
-        if not isinstance(text, str) or text == root.path or text.startswith(root.path + "."):
-            raise
-        full = f"{root.path}.{text}"
-        try:
-            return full, resolve(root, full)
-        except UnknownPathError as second:
-            if second.why and not first.why:
-                raise UnknownPathError(second.message, path=first.path, why=second.why) from None
-            raise first from None
+    name left out). When both fail, the error is the path as written, with the relative try's reason
+    (`bookshelf.posts has 4 instances (0-3)`: the path got as far as a bracket gone wrong) and close matches from
+    under the root; a malformed path keeps the full try's reason, whose offsets are in the text as written."""
+    found, why = _lookup(root, text)
+    if found is not None:
+        return text, found
+    if not isinstance(text, str) or text == root.path or text.startswith(root.path + "."):
+        raise _unknown(root, text, why)
+    full = f"{root.path}.{text}"
+    found, under = _lookup(root, full)
+    if found is not None:
+        return full, found
+    raise _unknown(root, text, why or under, relative=True)

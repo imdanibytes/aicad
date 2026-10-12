@@ -13,7 +13,7 @@ from aicad import Box, Cylinder, Extrude, Holes, Part, Sketch, build, build_file
 from aicad.core.datums import DatumPattern, DatumRef, Origin
 from aicad.core.graph import FeatureInstance, Ref, SelectorRef
 from aicad.errors import UnknownRoleError
-from aicad.paths import UnknownPathError, resolve, role_listing, valid_paths
+from aicad.paths import UnknownPathError, resolve, resolve_from_root, role_listing, valid_paths
 
 SCENE = Path(__file__).parent / "fixtures" / "projects" / "m2a_scene"
 
@@ -117,6 +117,33 @@ def test_an_unknown_key_lists_the_keys(post):
     with pytest.raises(UnknownPathError) as err:
         resolve(post, "post.stock.side[+w]")
     assert "post.stock.side has no key '+w' (keys: +u, -u, +v, -v)" in err.value.message
+
+
+@pytest.mark.parametrize("text, reason", [
+    ("stock.side[+w]", "post.stock.side has no key '+w' (keys: +u, -u, +v, -v)"),
+    ("stock[0]", "post.stock is not a pattern, so it takes no [0]"),
+])
+def test_a_relative_path_keeps_the_full_paths_reason(post, text, reason):
+    with pytest.raises(UnknownPathError) as err:
+        resolve_from_root(post, text)
+    assert err.value.path == text and err.value.why == reason and f"({reason})" in err.value.message
+
+
+def test_a_relative_path_suggests_paths_under_the_root(bookshelf):
+    """Close matches for a relative path compare it with the paths under the root, the root's name left out."""
+    with pytest.raises(UnknownPathError) as err:
+        resolve_from_root(bookshelf, "postz[1]")
+    assert err.value.path == "postz[1]" and err.value.why is None
+    assert "; did you mean bookshelf.posts[1]," in err.value.message
+    with pytest.raises(UnknownPathError) as err:
+        resolve_from_root(bookshelf, "nope")
+    assert err.value.message.endswith("; paths start with 'bookshelf'")
+
+
+def test_a_malformed_relative_path_says_where_in_the_text_as_written(bookshelf):
+    with pytest.raises(UnknownPathError) as err:
+        resolve_from_root(bookshelf, "posts[1")
+    assert "(expected ']' at character 8)" in err.value.message
 
 
 def test_a_bracket_where_none_belongs(post, bookshelf):

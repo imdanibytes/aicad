@@ -355,18 +355,16 @@ def _query(result, params) -> dict:
 
 
 def _render(result, params) -> dict:
-    from aicad.core.part import Part, export_target
-    from aicad.kernel.query import resolve_path
+    from aicad.kernel.query import part_node
     from aicad.kernel.render import BAD_ARGS_CODE, render
+    from aicad.paths import UnknownPathError
 
     part = params["part"]
     if part is not None and result.built is not None:  # full, or relative to the root (as `export` takes it)
-        try:
-            name, found = resolve_path(result.built, part)
-            found = export_target(found)  # A1: a part port renders as the part it exports
-            part = found.path if isinstance(found, Part) else name
-        except AicadError:
-            pass  # render() names it: no such part in this build
+        try:  # A1: a part port renders as the part it exports; a datum or a whole pattern is named for what it is
+            part = part_node(result.built, part, code="bad-target").part.path
+        except UnknownPathError as err:  # why, and the close matches
+            raise AicadError(f"{part}: no such part in this build{err.hint}", code="bad-target") from None
     highlight = params["highlight"]
     if isinstance(highlight, list) and "diagnostics" in highlight:
         # the CLI (`--highlight`, repeatable) and MCP (`highlight: list[str]`) can only ever send a list, so a

@@ -281,6 +281,60 @@ def test_a_relative_path_out_of_range_keeps_the_reason_it_failed(bookshelf):
     assert "instances" not in error(bookshelf, "bbox(nope)")["message"]
 
 
+@pytest.mark.parametrize("path, reason", [
+    ("stock.side[+w]", "post.stock.side has no key '+w' (keys: +u, -u, +v, -v)"),
+    ("stock[0].top", "post.stock is not a pattern, so it takes no [0]"),
+])
+def test_a_relative_path_with_a_bad_key_or_bracket_keeps_the_reason_it_failed(post, path, reason):
+    err = error(post, f"{path}.area")
+    assert err["code"] == "unknown-path" and reason in err["message"], err
+    assert err["message"].startswith(f"{path}: ") and err["column"] == 1, err  # as written, where written
+    out = query(post, path)
+    assert out["error"]["code"] == "unknown-path" and reason in out["error"]["message"], out
+
+
+def test_a_misspelt_relative_path_suggests_from_under_the_root(bookshelf):
+    """A relative path with no reason (a name that is not there) is matched against the paths under the root
+    with the root's name left out, so `postz[1]` finds `posts[1]`, and `nope` finds nothing rather than every
+    sibling that shares the root's prefix."""
+    assert "did you mean bookshelf.posts[1]," in error(bookshelf, "bbox(postz[1])")["message"]
+    assert error(bookshelf, "bbox(shelff)")["message"].endswith("; did you mean bookshelf.shelf?")
+    assert error(bookshelf, "bbox(nope)")["message"].endswith("; paths start with 'bookshelf'")
+    assert "did you mean bookshelf.posts[1]," in query(bookshelf, "postz[1]")["error"]["message"]
+
+
+def _render(result, **params) -> dict:
+    from aicad.actions import ACTIONS, run, validate
+
+    action = ACTIONS["render"]
+    request = {"target": "parts/scene.py", "views": ["top"], "size": [32, 32], **params}
+    return run(action, result, validate("render", action, request))
+
+
+@pytest.mark.parametrize("root, part, reason", [
+    ("bookshelf", "posts[4]", "(bookshelf.posts has 4 instances (0-3)); did you mean bookshelf.posts[3],"),
+    ("bookshelf", "bookshelf.posts[4]", "(bookshelf.posts has 4 instances (0-3)); did you mean bookshelf.posts[3],"),
+    ("post", "stock.side[+w]", "(post.stock.side has no key '+w' (keys: +u, -u, +v, -v))"),
+    ("bookshelf", "postz[1]", "; did you mean bookshelf.posts[1],"),
+])
+def test_render_of_a_bad_part_path_says_why(request, root, part, reason):
+    """`render --part`, full or relative to the root: an unknown path is `bad-target` with why and the close
+    matches, as `measure`, `query` and `export` give them."""
+    out = _render(request.getfixturevalue(root), part=part)["error"]
+    assert out["code"] == "bad-target" and out["message"].startswith(f"{part}: no such part in this build"), out
+    assert reason in out["message"], out
+
+
+@pytest.mark.parametrize("part, what", [
+    ("back_plane", "bookshelf.back_plane: is a datum, not a part of this build; give a part's path"),
+    ("posts", "bookshelf.posts: is a part pattern, not a part of this build; give a part's path "
+              "(one instance, as in bookshelf.posts[0])"),
+])
+def test_render_of_a_path_that_is_not_a_part_says_what_it_is(bookshelf, part, what):
+    out = _render(bookshelf, part=part)["error"]
+    assert out == {"code": "bad-target", "message": what}, out
+
+
 # --- faces() of a whole part pattern, and plain words for what a path is (Task 12, Task 11 carry-over) -------
 
 

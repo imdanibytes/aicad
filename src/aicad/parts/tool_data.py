@@ -204,8 +204,9 @@ class EndMillSpec(_BoughtIn):
 
     @property
     def part(self) -> str:
-        """The call that places it: in the first ER collet that holds its shank (an 8mm shank is no ER11's)."""
-        holder = next((n for n in ("ER11", "ER16", "ER20") if COLLETS[n].holds(self.shank)), None)
+        """The call that places it: in the first ER collet a catalogue head takes that holds its shank (an 8mm shank
+        is no ER11's: the vendor's C3D_ER11_8 in the ER11's nut, or an ER20; no catalogue head takes an ER16)."""
+        holder = next((n for n in ("ER11", "C3D_ER11_8", "ER20") if COLLETS[n].holds(self.shank)), None)
         return f'EndMill("{self.name}", collet="{holder}")' if holder else \
             f'EndMill("{self.name}", collet=<a ColletSpec that holds its {self.shank} shank>)'
 
@@ -241,27 +242,77 @@ def _names(names) -> str:
     return "collet=" + (", ".join(quoted[:-1]) + " or " if len(quoted) > 1 else "") + quoted[-1]
 
 
+def _same_nut(c: ColletSpec, other: ColletSpec) -> bool:
+    return abs(c.nut_d.value - other.nut_d.value) < 1e-6 and abs(c.nut_l.value - other.nut_l.value) < 1e-6
+
+
+def seats(head: "ToolSpec", c: ColletSpec) -> bool:
+    """Whether head `head` takes collet `c` (batch 8, M1: the head's nut decides the collet): a spindle an ER collet
+    for its own collet's nut (an ER11 in an ER11 nut; never an ER20, nor the ER11 nut's collet on the DC52's mini
+    nut); a trim router its maker's own collet, or a `ColletSpec(..., system="router")` of your own. A head whose
+    collet is not in `COLLETS` (a ToolSpec of your own) takes any."""
+    own = COLLETS.get(head.collet)
+    if own is None:
+        return True
+    if head.family == "router":
+        return c == own or (c.system == "router" and COLLETS.get(c.name) != c)
+    return c.system == own.system and _same_nut(c, own)
+
+
+def _takers(shank: Quantity, fits=None) -> list[tuple[str, list[str]]]:
+    """Each catalogue head and the collets of `fits` (default: the catalogue's) it takes that hold `shank`."""
+    fits = list(COLLETS.values()) if fits is None else fits
+    return [(h.name, [c.name for c in fits if seats(h, c) and c.holds(shank)]) for h in SPINDLES.values()]
+
+
+def seat_refusal(head: "ToolSpec", cutter: EndMillSpec, holder: ColletSpec) -> str | None:
+    """Why `cutter` in `holder` does not fit `head` (`joint(spindle.nut, cutter.nut)`), naming the fix; None when it
+    fits. The fix: the collets the head takes that hold this shank; else the cutters its collet holds, the heads
+    whose nut takes a collet that holds it, and a collet of your own."""
+    if seats(head, holder):
+        return None
+    own = COLLETS[head.collet]
+    took = [c for c in COLLETS.values() if seats(head, c)]
+    if head.family == "router":
+        why = f"a trim router takes its maker's collet, the {own.name}"
+    elif holder.system != own.system:
+        why = f"the {holder.name} is a trim router's collet; its nut is the {own.name}'s"
+    else:
+        why = f"its nut is the {own.name}'s ({own.nut_d} x {own.nut_l}), not the {holder.name}'s"
+    said = f"the {cutter.name} in the {holder.name} does not fit the {head.name}: {why}"
+    held = [c.name for c in took if c.holds(cutter.shank)]
+    if held:
+        return f'{said}: use EndMill("{cutter.name}", {_names(held)})'
+    cutters = [n for n, e in END_MILLS.items() if any(c.holds(e.shank) for c in took)]
+    fixes = [f"a cutter the {head.name}'s {own.name} holds ({', '.join(cutters)})"] if cutters else []
+    heads = ", ".join(f"the {h} takes {' or '.join(names)}" for h, names in _takers(cutter.shank) if names)
+    if heads:
+        fixes.append(f"this cutter in another head ({heads})")
+    fixes.append('a ColletSpec(..., system="router") of your own for this shank, from your router\'s maker'
+                 if head.family == "router" else f"a ColletSpec(...) of your own for this shank in the {own.name}'s "
+                                                 f"nut (nut_d={own.nut_d}, nut_l={own.nut_l})")
+    return (f"{said}; no collet it takes holds its {cutter.shank} shank: use " + ", ".join(fixes[:-1])
+            + (", or " if len(fixes) > 1 else "") + fixes[-1])
+
+
 def holder_fix(cutter: EndMillSpec, holder: ColletSpec) -> str:
-    """What to do about a shank outside `holder`'s range: for an ER collet, the ER collets that hold it, those for
-    this nut first (an ER16 or ER20 does not fit an ER11's nut: another head's); the cutters `holder` holds; a
-    `ColletSpec(...)` of your own. A router's collet is its maker's: no other collet is named for it (another
-    router's does not fit), and the ColletSpec it is told to write is marked `system="router"`."""
+    """What to do about a shank outside `holder`'s range: for an ER collet, the ER collets that hold it and that a
+    catalogue head takes (batch 8: never an ER16, which none does), those for this nut first (an ER20 does not fit an
+    ER11's nut: another head's); the cutters `holder` holds; a `ColletSpec(...)` of your own. A router's collet is its
+    maker's: no other collet is named for it (another router's does not fit), and the ColletSpec it is told to write
+    is marked `system="router"`."""
     fits = [] if holder.system == "router" else [
-        c for c in COLLETS.values() if c.system == holder.system and c is not holder and c.holds(cutter.shank)]
-
-    def same_nut(c, other=holder):
-        return abs(c.nut_d.value - other.nut_d.value) < 1e-6 and abs(c.nut_l.value - other.nut_l.value) < 1e-6
-
-    here = [c.name for c in fits if same_nut(c)]
-    there = [c.name for c in fits if not same_nut(c)]
+        c for c in COLLETS.values() if c.system == holder.system and c is not holder and c.holds(cutter.shank)
+        and any(seats(h, c) for h in SPINDLES.values())]
+    here = [c.name for c in fits if _same_nut(c, holder)]
+    there = [c.name for c in fits if not _same_nut(c, holder)]
     cutters = [n for n, e in END_MILLS.items() if holder.holds(e.shank)]
     fixes = []
     if here:
         fixes.append(f"a collet that holds it in this nut ({_names(here)})")
     if there:
         # batch 4: a head by its own collet's nut, so the C3D_ER11_8 names the ER11 heads (not by its collet's name)
-        heads = [(h.name, [c.name for c in fits if c.name in there and same_nut(c, COLLETS[h.collet])])
-                 for h in SPINDLES.values() if h.collet in COLLETS]
+        heads = _takers(cutter.shank, [c for c in fits if c.name in there])
         said = ", ".join(f"the {head} takes {' or '.join(names)}" for head, names in heads if names)
         fixes.append(f"{'one' if here else 'a collet that holds it'} in a head with another nut ({_names(there)}"
                      + (f": {said})" if said else ")"))

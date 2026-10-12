@@ -186,10 +186,19 @@ def test_a_spindle_of_your_own_named_like_a_catalogue_head_does_not_change_the_c
         MATERIALS.pop(key, None)
 
 
-def test_a_spindle_with_no_body_is_refused_naming_the_field():
-    with pytest.raises(PartError) as exc:
-        Spindle(spec=_mine(body_l=0 * mm), nose=1 * mm).material
-    assert "MY_SPINDLE" in exc.value.message and "body_l" in exc.value.message, exc.value.message
+@pytest.mark.parametrize("changes, words", [
+    ({"body_l": 0 * mm}, ["MY_SPINDLE", "body_l"]),
+    ({"band": 20 * mm}, ["MY_SPINDLE", "section_w=", "section_h="]),  # a collar needs the body's section
+])
+def test_a_spindle_with_no_body_is_refused_naming_the_field(changes, words):
+    """The build refuses it (a diagnostic at the user's line, not a traceback from the tree, which still reads a
+    material for it)."""
+    part = Spindle(spec=_mine(**changes), nose=1 * mm)
+    result = build(part)
+    assert not result.ok
+    for word in words:
+        assert word in result.diagnostics[0].message, result.diagnostics[0].message
+    assert part.material == "default"
 
 
 def test_a_negative_nose_says_so():

@@ -311,11 +311,15 @@ class ToolSpec(_BoughtIn):
         """Its effective material (`aicad.process.MATERIALS`): its mass over its modelled body. The six catalogue
         heads have theirs there already (`spindle_<name>`); a spec of your own registers its own,
         `spindle_custom_<name>`, from `effective_density()` the first time it is read (a catalogue head's name with
-        other numbers is yours, not the catalogue's)."""
+        other numbers is yours, not the catalogue's). A spec with no mass or no body reads the project's default
+        material: `Spindle` refuses it when it builds."""
         if SPINDLES.get(self.name) == self:
             return "spindle_" + self.name.lower()
         key = "spindle_custom_" + self.name.lower()
-        MATERIALS[key] = self.effective_density()
+        try:
+            MATERIALS[key] = self.effective_density()
+        except PartError:  # the build refuses such a spec, naming the field; the tree still reads a material
+            return "default"
         return key
 
     def extra(self) -> dict:

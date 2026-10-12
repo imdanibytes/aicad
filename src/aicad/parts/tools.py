@@ -43,6 +43,7 @@ class Spindle(Part):
             raise PartError(f"Spindle(\"{s.name}\", nose={self.nose}): nose= is negative: it is the distance from the "
                             f"clamp band's lower edge down to the collet nut's face; measure yours, "
                             f"Spindle(\"{s.name}\", nose=45*mm)", source=caller_source())
+        s.effective_density()  # a spec with no mass or no body (or a band with no section) is refused, naming the field
         nose = self.nose if self.nose.value > 0 else (_plain(s.nose) if s.nose is not None else None)
         if nose is None:
             raise PartError(f"Spindle(\"{s.name}\") needs nose=, from its clamp band's lower edge to its collet nut's "
@@ -52,7 +53,6 @@ class Spindle(Part):
         if s.band is not None:  # a router with a drawn collar: the band, a body above it
             band = _plain(s.band)
             self.band = Cylinder(r, band)
-            s.body_volume()  # a band needs the body's section: refused here, naming the fields
             self.body = Box(_plain(s.section_w), _plain(s.section_h), _plain(s.body_l) - band).at(
                 0 * mm, 0 * mm, band)
         else:

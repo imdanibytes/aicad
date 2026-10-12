@@ -144,8 +144,9 @@ class Cover(Mill):
     def checks(self):
         x, y, z = self.slides()
         yield mech.covers(self.pin.tip, self.board.face, by=[x, y, z])
-        yield mech.covers(self.pin.tip, (xyz(x=-30 * mm, y=-30 * mm, z=6 * mm), xyz(x=30 * mm, y=30 * mm, z=6 * mm)),
-                          by=[x, y], on=self.board, name="corners")
+        yield mech.covers(self.pin.tip, (xyz(x=-30 * mm, y=-30 * mm, z=12 * mm), xyz(x=30 * mm, y=30 * mm,
+                                                                                  z=12 * mm)),
+                          by=[x, y, z], on=self.board, name="corners")
 
 
 def test_covers_names_the_shortfall_on_each_side():
@@ -158,7 +159,8 @@ def test_covers_names_the_shortfall_on_each_side():
 
 
 def test_covers_passes_with_the_spare_and_leaves_out_a_slide_along_the_normal():
-    c = next(c for c in build(type("C", (Cover,), {"reach": 70 * mm})()).checks if c.name.startswith("cov"))
+    c = next(c for c in build(type("C", (Cover,), {"reach": 70 * mm, "z_low": -15 * mm})()).checks
+             if c.name.startswith("cov"))
     assert c.passed and "to spare 10mm on -x, 10mm on +x, 10mm on -y, 10mm on +y" in c.message, c.message
     assert "pin: no travel across the area" in c.message, c.message
 
@@ -442,16 +444,36 @@ def test_the_box_sweeps_a_ride_along_the_slides_it_does_not_ride():
 
 
 def test_covers_says_when_the_tip_never_gets_down_to_the_area():
-    """The mill's z goes 10mm down: the pin's tip stays 4mm to 14mm over the board's face, so it passes over all of
-    it, not on it (it said "reaches all of")."""
+    """The mill's z goes 10mm down: the pin's tip stays 4mm to 14mm over the board's face. Final review M11: it
+    passed ("passes over all of"), so a Z too short for the spoilboard proved the working area; it fails, naming the
+    z range that reaches the plane, and that range passes."""
     c = next(c for c in build(type("C", (Cover,), {"reach": 70 * mm})()).checks if c.name.startswith("cov"))
-    assert c.passed and "pin.tip passes over all of board.face (120mm x 120mm)" in c.message, c.message
-    assert "the tip stays 4mm to 14mm above its plane over these slides, never reaching it: lower it (a longer " \
-           "slide range=) or name the slide that does in by=" in c.message, c.message
-    deep = next(c for c in build(type("C", (Cover,), {"reach": 70 * mm, "z_low": -15 * mm})()).checks
+    assert not c.passed and c.message.startswith("pin.tip does not reach board.face (120mm x 120mm) over "), \
+        c.message
+    assert "the tip stays 4mm to 14mm above its plane over these slides, never reaching it: short 4mm along its " \
+           "normal: lower it, pin's range=(-14*mm, 0*mm) (Slide range=), or the area to the tip" in c.message, c.message
+    assert c.measured.value == pytest.approx(4.0), c.measured
+    deep = next(c for c in build(type("C", (Cover,), {"reach": 70 * mm, "z_low": -14 * mm})()).checks
                 if c.name.startswith("cov"))
     assert deep.passed and "pin.tip reaches all of board.face" in deep.message and "stays" not in deep.message, \
         deep.message
+
+
+def test_covers_fails_a_tip_off_the_plane_with_no_slide_toward_it():
+    """M11: by=[x, y] alone, the tip 14mm over the board: it passed over it; it fails naming the slide to add (the Z),
+    and with it, its range lowered, it passes."""
+    class Flat(Mill):
+        by_z = False
+
+        def checks(self):
+            x, y, z = self.slides()
+            yield mech.covers(self.pin.tip, self.board.face, by=[x, y, z] if self.by_z else [x, y], name="covers")
+
+    c = _check("covers", base=Flat, reach=70 * mm)
+    assert not c.passed and "the tip stays 14mm above its plane and no slide of by= moves it toward the plane: give " \
+                            "by= the slide that lowers it (a router's Z: by=[x, y, z]); for a tip a swing lowers (a " \
+                            "pen lift), give the area as two xyz corners at the tip's height" in c.message, c.message
+    assert _check("covers", base=Flat, reach=70 * mm, by_z=True, z_low=-14 * mm).passed
 
 
 class Lopsided(Cover):
@@ -477,7 +499,7 @@ def test_covers_on_a_sub_assembly_moves_with_its_parts():
         bed = BedOut
 
         def checks(self):
-            slides = [self.head.x_travel, self.y.travel]
+            slides = [self.head.x_travel, self.y.travel, self.head.z_travel]  # M11: the tip down to the corners
             yield mech.covers(self.head.tip, (xyz(x=-60 * mm, y=-60 * mm, z=6 * mm), xyz(x=60 * mm, y=60 * mm,
                                                                                      z=6 * mm)),
                               by=slides, on=self.y, name="covers")
@@ -733,9 +755,17 @@ def test_covers_says_when_the_tip_stays_under_the_area():
                               by=[x, y, z], on=self.board, name="covers")
 
     c = _check("covers", base=Under, reach=70 * mm)
-    assert c.passed and "pin.tip passes under all of" in c.message and "passes over" not in c.message, c.message
-    assert "the tip stays 10mm to 20mm under its plane (into the area) over these slides, never rising to it: raise " \
-           "it (pin: a range= that reaches the plane) or name the slide that does in by=" in c.message, c.message
+    assert not c.passed and "passes" not in c.message, c.message  # final review M11: it passed under all of it
+    assert "the tip stays 10mm to 20mm under its plane (into the area) over these slides, never reaching it: short " \
+           "10mm along its normal: raise it, pin's range=(-10*mm, 10*mm) (Slide range=), or the area to the tip" in \
+        c.message, c.message
+
+    class Raised(Under):
+        def slides(self):
+            x, y, _ = Mill.slides(self)
+            return x, y, mech.Slide(self.pin, along="+z", range=(-10 * mm, 10 * mm), at=0 * mm)
+
+    assert _check("covers", base=Raised, reach=70 * mm).passed
 
 
 def test_an_allowed_pairs_closest_reading_says_how_deep_it_enters():

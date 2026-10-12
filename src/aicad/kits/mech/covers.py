@@ -46,7 +46,9 @@ def covers(tip, area, *, by, on=None, name: str | None = None) -> Covers:
     child, its face's extent in its plane; or two `xyz` corners of a rectangle in the checking assembly's axes, on
     one plane, moving with the part `on` when given) over the ranges of the `by` slides (`mech.Slide`s, or a
     sub-assembly's exported travel): each slide moves the tip when it moves the tip's part and the area the other way
-    when it moves the area's. A failure names the shortfall on each side and the slide to lengthen. The slides are
+    when it moves the area's. A failure names the shortfall on each side and the slide to lengthen; a tip that never
+    gets to the area's plane fails too (final review M11), naming the range along the normal that takes it there, or,
+    with no slide of `by` moving it toward the plane, the slide to add (a router's Z: by=[x, y, z]). The slides are
     taken square to each other and to the area, as turns' lines are, each axis once: a slide given twice, or two
     parallel slides that move the same part with neither carrying the other (a dual-drive gantry's two screws), is
     refused (batch 7: each slide's range is added to the reach); a fine stage on a coarse one's carriage adds its

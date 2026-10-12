@@ -198,3 +198,20 @@ def test_the_belts_pages_drives_paragraph_points_to_r1():
     sizing = text[text.index("Sizing: mech.drives("):text.index("A worked axis")]
     for words in ("supply=48", "force=30*N", "counter=", "aicad help screws", "mech.BallScrewPair"):
         assert words in sizing, words
+
+
+def test_the_readme_lists_every_mcp_resource():
+    """R1 final review, carry-over 19: the README's MCP paragraph omitted aicad://reference/screws, /cutting and
+    others; it lists every resource and template the server registers (a template's {name} written <name>)."""
+    pytest.importorskip("mcp")
+    import anyio
+
+    from aicad.mcp_server import create_server
+
+    server = create_server()
+    uris = {str(r.uri) for r in anyio.run(server.list_resources)}
+    uris |= {t.uri_template.replace("{", "<").replace("}", ">") for t in anyio.run(server.list_resource_templates)}
+    [para] = [line for line in README.read_text(encoding="utf-8").splitlines()
+              if line.startswith("The server has one tool per CLI command")]
+    listed = set(re.findall(r"`(aicad://[^`]*)`", para))
+    assert not uris - listed and not listed - uris, (sorted(uris - listed), sorted(listed - uris))

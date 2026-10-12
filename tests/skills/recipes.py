@@ -1,12 +1,14 @@
 """The D1 recipes (spec §6), each as the skills' resources write it, built by tests/skills/test_d1_recipes.py; the G2b
 recipes after them (G2b spec §6), built by tests/skills/test_g2b_recipes.py; the E1 recipe (E1 spec §7), built by
-tests/skills/test_e1_recipes.py; the A1 recipe last (A1 spec §7), built by tests/skills/test_a1_recipes.py."""
-from aicad import (M3, Assembly, Box, Cylinder, Datum, Extrude, Holes, Length, Part, Pose, Sketch, Stack, check, deg,
-                   hole, holds, joint, min_wall, mm, reach, s, screw_fits, xyz)
+tests/skills/test_e1_recipes.py; the A1 recipe (A1 spec §7), built by tests/skills/test_a1_recipes.py; the R1 recipe
+last (R1 spec §5), built by tests/skills/test_r1_recipes.py."""
+from aicad import (M3, Assembly, Box, Cylinder, Datum, Extrude, Holes, Length, N, Part, Pose, Sketch, Stack, check,
+                   deg, hole, holds, joint, min_wall, mm, reach, s, screw_fits, xyz)
 from aicad.cards import nema_motor
 from aicad.hole import clamp_pitch_offset
 from aicad.kits import mech
-from aicad.parts import B608, LM8UU, Coupler, Idler, LeadScrew, Nema, Pulley, Rod, Servo, ServoHorn
+from aicad.parts import (B608, LM8UU, BallNut, BallScrew, Carriage, Coupler, EndSupport, Idler, LeadScrew, Nema, Pulley,
+                         Rail, Rod, Servo, ServoHorn)
 
 MOTOR = nema_motor.face(17)
 
@@ -370,3 +372,55 @@ class TwoAxes(Assembly):
     def checks(self):
         yield mech.turns(self, [self.x.travel, self.y.travel])
         yield from mech.belt_ok(self.y.belt, slide=self.y.travel)
+
+
+# --- R1 (spec §5): a router's ball-screw axis, built by tests/skills/test_r1_recipes.py ------------------------------
+class AxisBed(Part):
+    """The axis' bed: a 500 x 120 x 10 6061 plate under the rails and the supports."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.slab = Box(500 * mm, 120 * mm, 10 * mm).at(0 * mm, 0 * mm, -10 * mm)
+
+
+class AxisTable(Part):
+    """The moving table, 150 x 120 x 12 6061, on four MGN12H; the cut acts at its top."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.slab = Box(150 * mm, 120 * mm, 12 * mm)
+        self.port("top", self.slab.top)
+
+
+class BallScrewAxis(Assembly):
+    """An SFU1204 on a BK10 and a BF10, its nut under a table on four MGN12H, a 56mm stepper (23HS22-2804S) at 48V
+    through a slit coupler. (Its docstring names no motor standard: the card lint reads this module's text, and the
+    D1 recipes beside it must not be told to follow a card.)"""
+
+    def build(self):
+        self.bed = AxisBed()
+        self.bk = EndSupport("BK10").at(200 * mm, 0 * mm, 0 * mm, turn=-90 * deg)
+        self.screw = BallScrew("SFU1204", 450 * mm)
+        joint(self.bk.shoulder, self.screw.shoulder)
+        self.bf = EndSupport("BF10")
+        joint(self.screw.float_shoulder, self.bf.shoulder)
+        self.nut = BallNut("SFU1204").at(0 * mm, 0 * mm, 22 * mm, axis="+x")
+        self.table = AxisTable().at(0 * mm, 0 * mm, 45 * mm)
+        self.rails = Rail("MGN12", 450 * mm).at_each([Pose(-225 * mm, y, 0 * mm) for y in (-50 * mm, 50 * mm)])
+        self.carriages = Carriage("MGN12H").at_each([Pose(x, y, 0 * mm) for x in (-40 * mm, 40 * mm)
+                                                     for y in (-50 * mm, 50 * mm)])
+        self.motor = Nema(23, model="23HS22-2804S").at(260 * mm, 0 * mm, 22 * mm, axis="-x")
+        self.coupler = Coupler(6.35 * mm, 8 * mm, kind="slit")
+        joint(self.screw.motor_tip, self.coupler.seat_b)
+
+    def checks(self):
+        slide = mech.Slide(self.table, along="+x", range=(-100 * mm, 100 * mm), at=0 * mm,
+                           carried=[self.nut, self.carriages], rides=[self.rails, self.screw])
+        pair = mech.BallScrewPair(self.screw, self.nut, supports=(self.bk, self.bf), coupler=self.coupler)
+        yield mech.drives(self.motor, slide, via=pair, accel=1000 * mm / s ** 2, speed=100 * mm / s, supply=48,
+                          force=30 * N)
+        yield mech.turns(self, slide)

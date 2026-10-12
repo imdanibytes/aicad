@@ -334,3 +334,31 @@ check that names a part the axis does not export is refused, naming the port to 
 Swing and its Follower each have their own, and a level up forwards its child's (`self.port("pen", self.head.pen)`,
 never `self.gantry.head.pen`). drives, sag, lifts and belt_ok are measured inside the lowest sub-assembly holding the
 part and the motion, so a turned axis reads as it does alone. examples/plotter is the whole machine.
+
+## A router's ball-screw axis
+A router's axis is bought parts on a machined bed: an SFU1204 between a BK10 (fixed, at the motor) and a BF10, its
+nut under the table, the table on four MGN12H, a NEMA 23 through a slit coupler (the 25mm class, 2N·m: a hobby
+helical coupler's 1N·m is under a 23HS22-2804S's 1.2N·m holding torque). Joint the screw to its supports by their
+shoulders and the coupler to the screw's motor journal:
+
+        self.bk = EndSupport("BK10").at(200 * mm, 0 * mm, 0 * mm, turn=-90 * deg)
+        self.screw = BallScrew("SFU1204", 450 * mm)
+        joint(self.bk.shoulder, self.screw.shoulder)
+        self.bf = EndSupport("BF10")
+        joint(self.screw.float_shoulder, self.bf.shoulder)
+        self.motor = Nema(23, model="23HS22-2804S").at(260 * mm, 0 * mm, 22 * mm, axis="-x")
+        self.coupler = Coupler(6.35 * mm, 8 * mm, kind="slit")
+        joint(self.screw.motor_tip, self.coupler.seat_b)
+
+and drive it as a ball screw, its supports and coupler named, at its driver's supply, with the cut stated:
+
+        pair = mech.BallScrewPair(self.screw, self.nut, supports=(self.bk, self.bf), coupler=self.coupler)
+        yield mech.drives(self.motor, slide, via=pair, accel=1000 * mm / s ** 2, speed=100 * mm / s, supply=48,
+                          force=30 * N)
+
+drives gives four results: the torque (its accuracy reported), the speed (critical speed, the DN limit), the thrust
+(buckling; a stalled motor into the BK10 and through the coupler) and the holding. A vertical axis falls when
+unpowered unless a brake holds it (`Nema(23, model="PKP268D28M-L")`, or `brake=`), a counterbalance (`counter=`) or
+its guides' friction does; a 2.26N·m motor stalled on a 1204 pushes 3.2kN into a BK10 rated 3.1kN, so a driver
+current limit, or a 1.2N·m motor. The machine sweeps its three axes with the cutter allowed into the spoilboard and
+checks the area: `aicad help cutting`. examples/router is a whole router built from this axis.

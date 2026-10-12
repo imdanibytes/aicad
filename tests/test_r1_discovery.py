@@ -1,0 +1,148 @@
+"""R1's discovery (spec §5): `aicad help screws` and `aicad help cutting`, their numbers the code's; the catalog finds
+the new kinds by the words an agent uses; the skills and the README point to them and to examples/router."""
+import contextlib
+import io
+import re
+
+from pathlib import Path
+
+import pytest
+
+import aicad
+import aicad.parts
+from aicad import build, mm
+from aicad.cli import main
+from aicad.help_pages import TOPICS, api_text, topic_text
+from aicad.parts import cutting, cutting_force, drive_data as dd, screw_data as sd, tool_data as td
+
+README = Path(__file__).parent.parent / "README.md"
+
+
+def _cli(*argv) -> str:
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        assert main(list(argv)) == 0
+    return out.getvalue()
+
+
+def test_the_topics_are_listed():
+    names = [name for name, _, _ in TOPICS]
+    assert "screws" in names and "cutting" in names
+    assert names.index("screws") == names.index("belts") + 1  # the drives together
+
+
+def test_help_screws_holds_the_codes_numbers():
+    text = " ".join(line.strip() for line in topic_text("screws").splitlines())
+    assert f"{sd.critical_speed(sd.SFU1204.root.value, 450, 'fixed-supported'):,.0f}rpm" in text  # 7,302rpm
+    assert f"{sd.dn_speed(sd.SFU1204.pitch_d.value):,.0f}rpm" in text  # 4,082rpm
+    assert f"up to {sd.SFU1204.play} of play" in text and "supply=48" in text and "counter=" in text
+    for word in ("mech.BallScrewPair", "stall-thrust", "backdrives", "EndSupport(\"BK10\")", "kind=\"slit\"",
+                 "Nema(23, model=\"23HS22-2804S\")", "flange holes take M4"):
+        assert word in text, word
+
+
+def test_help_cutting_holds_the_codes_numbers():
+    text = " ".join(line.strip() for line in topic_text("cutting").splitlines())
+    assert f"{td.stickout(td.C3D_201, td.ER11).value:g}mm for a #201 in an ER11" in text  # 45.5mm
+    assert "10N finishing, 25 to 30N wood roughing with 1/4in tools, 50N aggressive" in text
+    for word in ("cutting_force(", "allow=[(self.cutter, self.spoilboard, 2*mm)]", "mech.covers(", "chains=",
+                 "feet_ok(self)", "nose=45*mm", "measure yours", "out/machine/"):
+        assert word in text, word
+
+
+def test_help_screws_numbers_are_the_checks():
+    """The stall thrust, the back-driving torque, the pull-out's reach, the couplers and the motors the page names."""
+    text = " ".join(line.strip() for line in topic_text("screws").splitlines())
+    eta1, eta2, _ = sd.efficiencies(4.0, sd.SFU1204.pitch_d.value, sd.MU_ROLLED.value)
+    assert f"{sd.stall_thrust(2.26, 4.0, eta1) / 1000:.1f}kN, over its {sd.BK10.axial.value / 1000:.1f}kN" in text
+    assert f"η2 {eta2:.2f} on a 1204; 3.5kg on it, about {sd.backdrive_torque(3.5 * 9.80665, 4.0, eta2) * 1000:.0f}mN·m" \
+        in text
+    assert f"to {dd.ROLL_OFF.value * 1200:.0f}rpm" in text and "45V's" in text
+    for model, spec in dd.NEMA23_MODELS.items():
+        assert model in text, model
+        assert spec.torque.supplies() == (24.0, 45.0, 75.0)
+    assert "at 24, 45 and 75V" in text
+    slit = {c.od.value: c.torque for c in (aicad.parts.COUPLER_SLIT_25_6_35X8, aicad.parts.COUPLER_SLIT_20_6_35X8)}
+    assert f"the 25mm class ({slit[25.0]}) unless od=20*mm ({slit[20.0]})" in text
+    assert f"rated {aicad.parts.COUPLER_6_35X8.torque} (typical)" in text and aicad.parts.COUPLER_6_35X8.torque.typical
+    assert f"{dd.NEMA23_MODELS['23HS22-2804S'].torque.holding}" in text  # its 1.2N·m, against the hobby coupler
+    for name in ("SFU1204", "SFU1605", "SFU1610", "SFU2005", "BK10", "BF10", "FK10", "FF10"):
+        assert name in text and hasattr(sd, name), name
+
+
+def test_help_cutting_numbers_are_the_cuts():
+    text = " ".join(line.strip() for line in topic_text("cutting").splitlines())
+    cut = cutting_force("hardwood", aicad.parts.EndMill("C3D_201"), fz=0.04 * mm, ap=3 * mm, ae=6.35 * mm)
+    assert f"cut.ft ({cut.ft.value:.0f}N here)" in text
+    ratios = ("0.5·(π/4)·F̄t", "(π/4)·F̄t", "0.3·F̄t")
+    assert all(r in text for r in ratios) and cut.feed.value == pytest.approx(0.5 * cut.across.value)
+    assert cut.axial.value == pytest.approx(0.3 * cut.ft.value)
+    kcs = cutting.CUT_MATERIALS
+    assert f"aluminium_6061 ({kcs['aluminium_6061'].kc11:g}N/mm², mc {kcs['aluminium_6061'].mc:g}, " \
+           f"±{kcs['aluminium_6061'].band:.0%})" in text
+    assert f"({kcs['hardwood'].kc:.0f}N/mm², ±{kcs['hardwood'].band:.0%}" in text and f"mdf ({kcs['mdf'].kc:.0f})" in text
+    assert f"hdpe ({kcs['hdpe'].kc:.0f}, assumed)" in text
+    for name in kcs:
+        assert name in text, name
+    assert cutting.DESIGN_POINTS.where in text
+    for name in ("VFD65_1500W", "VFD80_2200W", "MAKITA_RT0701C", "DEWALT_DWP611", "KRESS_800", "ROUTER_1_4", "ROUTER_8MM"):
+        assert name in text and (name in td.SPINDLES or name in td.COLLETS), name
+    for name, collet in (("DC52_500W", "ERM11"), ("VFD65_1500W", "ER11"), ("VFD80_2200W", "ER20")):
+        assert td.SPINDLES[name].collet == collet and f"{collet} on a {name[:4]}" in text
+    sorbo, newport = aicad.parts.SORBOTHANE_150_70, aicad.parts.NEWPORT_M_SA2_FT_70
+    assert f"({sorbo.load_min.value / 1000:.2f} to {sorbo.load_max.value / 1000:.1f}kg each)" in text
+    assert f"({newport.load_min.value / 1000:g} to {newport.load_max.value / 1000:g}kg, an M6 stud)" in text
+    assert newport.screw.name == "M6" and f"{aicad.parts.HBLFSN5.allowable.value:.0f}N allowable" in text
+
+
+_CALLS = re.compile(r"\b(?:BallScrew|BallNut|EndSupport|Coupler|Nema|Spindle|EndMill|DragChain|Foot|Extrusion|TNut|Bracket)"
+                    r"\((?:\"[^\"]*\"|[^()\"])*\)")
+
+
+@pytest.mark.parametrize("topic", ["screws", "cutting"])
+def test_each_part_the_pages_place_builds(topic):
+    """Every constructor call the page writes in full (no ..., no self) is a part that builds."""
+    text = topic_text(topic)
+    calls = [c for c in _CALLS.findall(text) if "..." not in c and "self" not in c]
+    assert len(calls) >= 4, calls
+    names = {**vars(aicad), **vars(aicad.parts)}
+    for call in dict.fromkeys(calls):
+        result = build(eval(call, names))  # noqa: S307 (the page's own text, held to the code)
+        assert result.ok, (call, [d.message for d in result.diagnostics if d.level == "error"])
+
+
+def test_the_pages_cut_runs():
+    text = topic_text("cutting")
+    [line] = [line.strip() for line in text.splitlines() if line.strip().startswith("cut = cutting_force(")]
+    names = {**vars(aicad), **vars(aicad.parts)}
+    exec(line, names)  # noqa: S102 (the page's own line)
+    assert names["cut"].ft.value == pytest.approx(31.28, abs=0.01) and "state the force you design to" in str(names["cut"])
+    assert "from aicad.parts import EndMill, cutting_force" in text
+
+
+@pytest.mark.parametrize("query, finds", [
+    ("ball screw", "SFU1204"), ("bk10", "BK10"), ("spindle", "DC52_500W"), ("end mill", "C3D_201"),
+    ("collet", "ER11"), ("extrusion", "HFS5-2020"), ("t-nut", "HNTT5-5"), ("bracket", "HBLFSN5"),
+    ("drag chain", "IGUS_08_20_R38"), ("sorbothane", "SORBOTHANE_150_70"), ("coupling", "COUPLER_SLIT_25_6_35X8"),
+    ("nema 23", "NEMA23 23HS22-2804S"),
+])
+def test_the_catalog_finds_the_new_parts(query, finds):
+    assert finds in _cli("catalog", query)
+
+
+def test_the_api_lists_the_new_names():
+    text = api_text()
+    assert "feet_ok" in text and "W" in text.split("units: ")[1].split("\n")[0]
+    for name in ("BallScrew", "EndSupport", "Spindle", "EndMill", "Extrusion", "DragChain", "cutting_force"):
+        assert name in text, name
+
+
+def test_the_skills_and_the_readme_point_to_them():
+    mech = _cli("skill", "building-mechanisms")
+    for word in ("mech.BallScrewPair", "aicad help cutting", "aicad help screws", "examples/router", "supply=48",
+                 "allow=[(cutter, spoilboard, 2*mm)]"):
+        assert word in mech, word
+    assert "examples/router" in _cli("skill", "machining-parts")
+    readme = README.read_text(encoding="utf-8")
+    assert "## Ball screws and a router" in readme and "](examples/router/)" in readme
+    assert "`aicad help screws` and `aicad help cutting`" in readme

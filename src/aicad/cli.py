@@ -20,8 +20,9 @@
     aicad test    [DIR] [--checks] [--no-skills]
                                               every parts/*.py main part, a line each
     aicad help    [TOPIC]                     the topics, a line each; or a topic's page (features, frames,
-                                              lints, gears, belts, holes, layout, threads, addressing, api,
-                                              materials, fdm, structure, project): every feature and sketch
+                                              lints, gears, belts, screws, cutting, holes, layout, threads,
+                                              addressing, api, materials, fdm, structure, project): every
+                                              feature and sketch
                                               (arguments, roles, aliases, frames), how u, v and n are chosen,
                                               every lint (what it measures, its
                                               fix), the gear kit (G1, G2a), the hole vocabulary (M6a), layout
@@ -30,6 +31,7 @@
                                               how faces, patterns, points and frames are named, the exported
                                               names by area, the materials and their densities (D1), GT2 belt
                                               drives: mech.Belt, belt_ok, hole.belt_clamp, drives, sag, lifts (G2b),
+                                              ball-screw drives and a router's tip, cut, travel and feet (R1),
                                               printing (fdm.split) and frame strength (holds) (E1), every
                                               project.toml key, its default and what reads it
     aicad skill   [NAME [FILE] | NAME --example]

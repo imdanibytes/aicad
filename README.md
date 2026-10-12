@@ -141,6 +141,7 @@ Each is built clean in CI (`tests/test_m2c_examples.py`, `tests/test_m2d_example
 - [examples/stage/](examples/stage/): a motorised focus stage for a USB microscope, printed in PETG (D1). Every bought-in part is an `aicad.parts` part: a NEMA 17 on a plate made to the `nema_motor` card, a helical coupler, a Tr8x2 lead screw fixed at the coupler only, its T8 nut's flange under the carriage, two 8mm rods (one pressed, one sliding) and four LM8UU pressed against lips (`hole.bore(LM8UU, fit="press", shoulder=True)`); the frame screws down to a base plate's nut traps (`hole.nut_trap(M3)`). `mech.turns(self, train)`, the screw driving a `mech.Slide`, proves the 70mm stroke, `screw_fits` every screw's length and `reach` the key of every screw driven in place (the frame's, the plate's, the coupler's set screws and the motor's, these with the carriage lowered, `at=slide.to(0*mm)`: raised, the carriage blocks them); the T8 nut's four M3 are driven at the bench, before the lead screw goes through it. Follows `building-mechanisms`, `designing-for-fdm`, `fitting-parts` and `working-to-a-standard`.
 - [examples/plotter_axis/](examples/plotter_axis/): one X axis of a pen plotter, printed in PETG and ASA (G2b). A NEMA 17 under a bridge made to the `nema_motor` card drives an open GT2 belt (`mech.Belt`) over a 20T pulley and a 20T idler, its two ends pressed into printed tooth clamps (`hole.belt_clamp()`) on a carriage that runs on two 8mm rods and four LM8UU; the idler rides a slider locked by an M3 pull screw into a captive nut, the belt's tensioner. An SG90 on the carriage lifts the pen: a `mech.Swing` on its horn and a `mech.Follower` on the pen's sleeve, gravity lowering it. `mech.belt_ok` (its frame rule too), `mech.drives`, `mech.sag`, `mech.lifts` and `mech.turns` (the band re-solved at every step) pass, `holds` on its belt loop (the rods bearing on the motor's bridge and the idler's mount, both screwed down to the board, their screws rated as the board's support), and every screw's length and reach. `-o travel=60mm` moves the carriage (-60 to 60mm), `-o lift=30deg` lifts the pen. Follows `building-mechanisms`, `designing-for-fdm`, `fitting-parts` and `working-to-a-standard`.
 - [examples/plotter/](examples/plotter/): an A6 pen plotter printed in PETG (A1), the first whole machine. One `BeltAxis` sub-assembly (a NEMA 17 driving a GT2 belt round an idler on a tensioner, a carriage on two rods and four LM8UU) placed twice, the bed's turned 90deg, each exporting its travel, belt, carriage and the parts the machine checks; an SG90 pen lift on X's carriage; a printed base split in four tiles (`fdm.split`) on rubber feet. `mech.turns` over both axes' rectangle and over the pen lift, `belt_ok` on both belts, `drives`, `holds` on both belt loops and on the bed's weight through its bearings (sliding joints), and every screw's `reach` on the desk pass. Follows `building-mechanisms`, `designing-for-fdm` and `fitting-parts`.
+- [examples/router/](examples/router/): a desktop CNC router of 6061 plates, machined (R1). One ball-screw `Stage` (an SFU1204 on a BK10 and a BF10, MGN12H blocks, a NEMA 23 at 48V through a slit coupler) placed three times, Z on X's plate; a spindle with a 1/4in cutter in its collet, a spoilboard, a drag chain on X and rated feet. `mech.turns` over the three axes with the cutter allowed into the spoilboard, `mech.covers` on the working area, `mech.drives` on each axis with a stated cut (Z held against back-driving), every bought part's screws fitted and reached, and `feet_ok` pass. Follows `building-mechanisms` and `machining-parts`.
 
 Each skill's example builds a piece of its own, none of them one of these (`aicad skill NAME --example`): a lead-screw stand (`building-mechanisms`), a printed wall hook (`designing-an-object`), a pine drawer (`making-joints`), a headphone hanger (`mounting-and-bracing`), a flange block for a 608 bearing (`fitting-parts`), a sensor box with a USB-C socket (`housing-electronics`), a phone stand printed on its side (`designing-for-fdm`), an aluminium adapter plate (`machining-parts`) and a plate for a NEMA 17 stepper (`working-to-a-standard`). [renders](docs/images/m2d/skills/)
 
@@ -619,6 +620,39 @@ class Axis(Assembly):
 ```
 
 [examples/plotter_axis/](examples/plotter_axis/) is one X axis of a pen plotter: this belt on a NEMA 17, the carriage on two rods and four LM8UU, an idler tensioner locked by a pull screw, and an SG90 pen lift on the carriage, with `belt_ok` (its frame rule too), `drives`, `sag`, `lifts` and `turns` passing, and `holds` on its belt loop.
+
+## Ball screws and a router
+
+A router's axes are ball screws, rails and a spindle, all bought: `aicad catalog sfu1204`, `aicad catalog bk10`, `aicad catalog spindle`, `aicad catalog extrusion`, each value with its source, the conservative one where makers disagree, and a parameter where none publishes one (a spindle's nose, `Spindle("DC52_500W", nose=45*mm)`: measure yours). Every bought part's holes name their screw (a NEMA 23's Ø5.0 takes an M4, a BK10's Ø6.6 under its Ø10.8 counterbore an M6), so `screw_fits` and `reach` read them. `mech.BallScrewPair(screw, nut, supports=(bk, bf), coupler=)` drives a slide as a lead screw does, and `drives` on it gives four results: the torque at the driver's supply (`supply=48`: Novanta's NEMA 23 curves at 24, 45 and 75V) with the cut you state (`force=`), the screw's critical speed and DN limit, its buckling and the thrust a stalled motor pushes into the BK10 (a warning, `stall-thrust`), and whether an axis off level falls when unpowered (a brake, `counter=` or the guides' friction hold it; else a `backdrives` warning names the fix). aicad estimates the cut, `cutting_force(material, cutter, fz=, ap=, ae=)`, and prints its coefficient's source and spread; you state the force you design to, there is no default. `mech.turns(self, [x, y, z], allow=[(cutter, spoilboard, 2*mm)])` sweeps the three axes with the cutter allowed into the spoilboard, `mech.covers(cutter.tip, area, by=[x, y])` checks the working area, a `DragChain` on a slide rolls at half its travel, and `feet_ok(self)` puts the machine's weight on rated feet. `aicad help screws` and `aicad help cutting` have the rules.
+
+```python fragment
+from aicad import Assembly, N, joint, mm, s
+from aicad.kits import mech
+from aicad.parts import BallNut, BallScrew, Coupler, EndSupport, Nema
+
+
+class Axis(Assembly):
+    def build(self):
+        ...  # the bed, the rails and carriages, the table (6061 plates of your own)
+        self.bk = EndSupport("BK10")
+        self.screw = BallScrew("SFU1204", 450*mm)
+        joint(self.bk.shoulder, self.screw.shoulder)
+        self.bf = EndSupport("BF10")
+        joint(self.screw.float_shoulder, self.bf.shoulder)
+        self.nut = BallNut("SFU1204")
+        joint(self.table.nut_seat, self.nut.flange)
+        self.coupler = Coupler(6.35*mm, 8*mm, kind="slit")
+        joint(self.screw.motor_tip, self.coupler.seat_b)
+        self.motor = Nema(23, model="23HS22-2804S")
+        joint(self.coupler.seat_a, self.motor.shaft_tip)
+
+    def checks(self):
+        slide = mech.Slide(self.table, along="+x", range=(-150*mm, 150*mm), at=0*mm, carried=[self.nut])
+        pair = mech.BallScrewPair(self.screw, self.nut, supports=(self.bk, self.bf), coupler=self.coupler)
+        yield mech.drives(self.motor, slide, via=pair, accel=1000*mm/s**2, speed=100*mm/s, supply=48, force=30*N)
+```
+
+[examples/router/](examples/router/) is a whole desktop router built from one such axis placed three times.
 
 ## Frame strength
 

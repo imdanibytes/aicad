@@ -63,7 +63,8 @@ features`, `aicad://reference/frames` that of `aicad help frames`
 (`aicad.reference`, pure) and `aicad://reference/lints` that of `aicad
 help lints` (`aicad.lints`, M2d), `aicad://reference/gears` that of
 `aicad help gears` (`aicad.kits.mech.gears_text`, G1), `aicad://reference/belts` that of `aicad help belts`
-(`aicad.kits.mech.belts_text`, G2b), `aicad://reference/holes` that of
+(`aicad.kits.mech.belts_text`, G2b), `aicad://reference/screws` and `/cutting` those of `aicad help screws` and
+`cutting` (`aicad.parts.help`, R1), `aicad://reference/holes` that of
 `aicad help holes` (`aicad.hole.holes_text`, M6a), `aicad://reference/layout` that of
 `aicad help layout` (`aicad.layout_help.layout_text`, L1), `aicad://reference/threads` that of
 `aicad help threads` (`aicad.thread.threads_text`, G2a), `aicad://reference/fdm` that of `aicad help fdm`
@@ -131,6 +132,7 @@ from aicad.thread import threads_text
 from aicad.help_pages import addressing_text, api_text, help_index_text, materials_text, project_text
 from aicad.kits.fdm import fdm_text
 from aicad.structure import structure_text
+from aicad.parts.help import cutting_text, screws_text
 from aicad.compare import sheet_text as compare_sheet_text
 from aicad.cards import CardError
 from aicad.replies import (build_status, build_summary, card_index_text, card_text, cards_lines, catalog_text,
@@ -166,6 +168,9 @@ For gears (a gearbox, spur, helical or ring gears, a worm or a rack), aicad://re
 mech.Planetary.options, mech.WormPair or mech.Mesh.
 For a belt drive (GT2 pulleys, an open belt clamped at a carriage, a tensioner, a plotter's axis),
 aicad://reference/belts: mech.Belt, belt_ok, hole.belt_clamp, drives, sag and lifts.
+For a ball-screw drive (an SFU on BK/BF supports, a NEMA 23 by model and supply), aicad://reference/screws:
+mech.BallScrewPair and drives' speed, thrust and holding. For a router's spindle, cutter, cut, travel and feet,
+aicad://reference/cutting: cutting_force (state the force you design to), turns(allow=), covers, feet_ok.
 For a screw, insert, shaft or panel-part hole, aicad://reference/holes is the vocabulary: hole.clearance(M3) and
 the rest.
 For heights, offsets and measures, aicad://reference/layout: Stack, xyz, measuring a feature, gap() to a datum.
@@ -765,6 +770,8 @@ ADDRESSING_URI = "aicad://reference/addressing"  # aicad help addressing (D1)
 API_URI = "aicad://reference/api"  # aicad help api (D1)
 MATERIALS_URI = "aicad://reference/materials"  # aicad help materials (D1)
 BELTS_URI = "aicad://reference/belts"  # aicad help belts (G2b)
+SCREWS_URI = "aicad://reference/screws"  # aicad help screws (R1)
+CUTTING_URI = "aicad://reference/cutting"  # aicad help cutting (R1)
 FDM_URI = "aicad://reference/fdm"  # aicad help fdm (E1)
 STRUCTURE_URI = "aicad://reference/structure"  # aicad help structure (E1)
 PROJECT_URI = "aicad://reference/project"  # aicad help project
@@ -912,6 +919,12 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
     server.resource(BELTS_URI, name="belts", mime_type="text/plain",
                     description="GT2 belt drives: mech.Belt, belt_ok and its sources, hole.belt_clamp, tensioners, "
                                 "drives, sag and lifts (the text of aicad help belts)")(belts_text)
+    server.resource(SCREWS_URI, name="screws", mime_type="text/plain",
+                    description="ball and lead screw drives: BallScrew, BallNut, EndSupport, mech.BallScrewPair, "
+                                "drives' speed, thrust and holding (the text of aicad help screws)")(screws_text)
+    server.resource(CUTTING_URI, name="cutting", mime_type="text/plain",
+                    description="a router's tip and cut: Spindle, EndMill, cutting_force, turns(allow=), covers, "
+                                "drag chains, feet_ok (the text of aicad help cutting)")(cutting_text)
     server.resource(FDM_URI, name="fdm", mime_type="text/plain",
                     description="FDM printing: print direction, fdm.split and its seams, the across-layer rule (the "
                                 "text of aicad help fdm)")(fdm_text)

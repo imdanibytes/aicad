@@ -15,8 +15,9 @@ What a picture shows:
   meets the background, another body, or a big jump in depth.
 - A small X/Y/Z triad in the bottom-left corner and the view name top left.
 - `highlight`: faces drawn in red. Refs, ports, features, parts, `FaceSet`s,
-  dotted path strings (when `aicad.paths.resolve` is available; an unknown
-  one is `bad-render-args`), or `"diagnostics"`: every unsuppressed error
+  dotted path strings, full or relative to the root (when `aicad.paths` is
+  available; an unknown one is `bad-render-args`, with why and the close
+  matches), or `"diagnostics"`: every unsuppressed error
   or warning and every failed check with a `location` gets a red marker
   there, and the faces nearest that location are drawn red. A datum (each
   of a datum pattern's), an origin, and a datum, frame or hole-pattern
@@ -460,18 +461,19 @@ def _face_maps(bodies) -> list[ShapeMap]:
 
 
 def _resolve_path(root: Built, path: str):
-    """A dotted path (`bracket.base.top`) to what it names, through
-    `aicad.paths.resolve` when it is available."""
+    """A dotted path, full (`bracket.base.top`) or relative to the root
+    (`base.top`, as `--part` takes it), to what it names, through
+    `aicad.paths.resolve_from_root` when it is available."""
     try:
-        from aicad.paths import resolve
+        from aicad.paths import resolve_from_root
     except ImportError:
         raise AicadError(
             f"highlight {path!r}: dotted paths need aicad.paths; pass the ref itself (self.base.top)",
             code=BAD_ARGS_CODE,
         ) from None
-    try:
-        return resolve(root.part, path)
-    except AicadError as err:  # `unknown-path`: a bad argument of this call
+    try:  # what a path names is labelled by its own name (a triad's is its full path), not the text as typed
+        return resolve_from_root(root.part, path)[1]
+    except AicadError as err:  # `unknown-path` (why, and close matches from under the root): a bad argument
         raise AicadError(f"highlight {path!r}: {err.message}", code=BAD_ARGS_CODE) from None
 
 

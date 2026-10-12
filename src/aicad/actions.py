@@ -25,7 +25,7 @@ flat)`:
 | `inspect` | `path?`, `checks?` | `{"path", "kind": "part"/"feature"/"port"/"ref", "node"}` |
 | `measure` | `expr` (a string, or a list of them: M2d Task 8), `checks?` | `aicad.kernel.measure_expr.measure`: `{"expr", "value", "location"?}`; for a list, `{"results": [...]}` |
 | `query` | `selector`, `render?`, `view?`, `size?`, `checks?` | `aicad.kernel.query.query`, `png` base64 |
-| `render` | `part?` (full, or relative to the root), `views?`, `size?`, `highlight?`, `labels?`, `section?`, `checks?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}` |
+| `render` | `part?` (full, or relative to the root), `views?`, `size?`, `highlight?` (paths, full or relative to the root), `labels?`, `section?`, `checks?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}` |
 | `export` | `format`, `part?`, `out_dir?` | `aicad.kernel.export.export`: `{"format", "files", ...}` |
 | `catalog` | `query`, `root?` | `{"query", "items": [...], "fits", "cards": [{"name", "title"}]}` |
 | `card` | `name?` | `{"cards": [{"name", "title", "keywords", "summary"}]}` (and `"broken": [{"name", "error"}]` when a card module does not import), or `{"card": ...}` (`aicad.cards.card_data`) |

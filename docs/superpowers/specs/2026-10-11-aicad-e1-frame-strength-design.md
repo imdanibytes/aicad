@@ -56,7 +56,7 @@ A new pure package, `aicad.structure`.
 
 **Loads** (`Load(port, force, *, moment=None, kind="sustained"|"short")`) come from:
 - **belts:** each `mech.Belt` gives its spans' tension (Gates' general by default, or `tension=`) at its wraps' and clamps' ports, as sustained loads;
-- **drives:** each `drives` check's peak force (m·a + friction) at the carriage, short;
+- **drives:** each `drives` check's peak force at the carriage, short: the thrust rule's peak, m·a + friction + the weight along an off-level slide less any counterbalance (either way) + its `force=` along the slide *(R1 batch 4: it was m·a + friction)*;
 - **gravity:** every part's weight at its centre of mass, sustained (gravity is the built root's −z);
 - **the agent's own:** `Load(self.pen.tip, 2*N, kind="short")` for anything external.
 

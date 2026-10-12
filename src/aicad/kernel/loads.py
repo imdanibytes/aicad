@@ -159,14 +159,18 @@ def drive_forces(node: Built, decl, reader, case: str) -> list[Force]:
     up = float(v[2])
     fric = _friction(decl, m_kg, parts, max(0.0, 1 - up * up) ** 0.5)[0]
     rise = (0.0 if abs(up) < 1e-9 else abs(up)) * m_kg * G_MM / 1000  # as drives reads it (`kernel.sizing._axis`)
-    counter = decl.counter.value if decl.counter is not None else 0.0
+    # batch 5 (B4 re-review minor 1): a counterbalance offsets only the weight along the slide; on a level one drives
+    # refuses counter=, and its peak here counts none
+    counter = decl.counter.value if decl.counter is not None and rise else 0.0
     external = _external(node, decl, tuple(v))[0]
     peak = m_kg * decl.accel.value / 1000 + fric + abs(rise - counter) + external
     words = "m·a + friction"
-    if rise or counter:
+    if rise:
         words += " + the weight along it" + (" less its counterbalance, either way" if counter else "")
     if external:
         words += " + its force= along the slide"
+    if decl.counter is not None and decl.counter.value > 0 and not rise:
+        words += "; its counter= not counted: the slide is level, with no weight along it to offset"
     return [Force(child_of(node, slide.part), np.asarray(centre, float), peak * v, np.zeros(3), "short", case,
                   f"{decl.label}'s peak {_n(peak)} ({words})")]
 

@@ -97,7 +97,8 @@ def order_fault(pair, a, b) -> str | None:
         from aicad.parts.screws import FlangeNut, LeadScrew
 
         if isinstance(a, (FlangeNut, BallNut)) or isinstance(b, (LeadScrew, BallScrew)):
-            return f"a {'ball' if pair.kind == 'ball' else 'lead'} screw pair's screw is a and its nut b: the screw first"
+            kind = "ball" if pair.kind == "ball" else "lead"
+            return f"a {kind} screw pair's screw is a and its nut b: the screw first"
         return None
     if not isinstance(pair, Mesh):
         return None

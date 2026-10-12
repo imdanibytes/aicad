@@ -150,10 +150,11 @@ def drives(motor, load, *, accel, speed, safety=None, via=None, closed_loop=Fals
     (critical speed with the supports' end fixity, THK; the DN limit of a rolled ball screw, TBI), thrust (buckling
     under the peak thrust, THK; the thrust a stalled motor pushes into the fixed support and its torque through the
     coupler, a warning `stall-thrust`) and holding (an axis off level that falls when unpowered warns `backdrives`,
-    unless a brake (`Nema(..., brake=)`), a counterbalance `counter` of its weight (its lift along the slide) or a
-    self-locking lead screw holds it; one over the weight lifts it, warned the same way); its accuracy (play, lead
-    error) is reported. The torque and thrust count the weight less `counter` either way: an over-balance is a load
-    the motor pushes down."""
+    unless a brake (`Nema(..., brake=)`), the guides' friction (its weight less a counterbalance `counter`, its lift
+    along the slide, either way, within the friction drives reads for the guides) or a self-locking lead screw holds
+    it; a counterbalance over the weight by more lifts it, warned the same way); its accuracy (play, lead error) is
+    reported. The torque and thrust count the weight less `counter` either way: an over-balance is a load the motor
+    pushes down. A counterbalance acts against the weight along the slide: `counter` on a level slide is refused."""
     from aicad.kits.mech.belt import Belt
     from aicad.kits.mech.slide import LeadScrewPair, Slide
     from aicad.kits.mech.train import Train

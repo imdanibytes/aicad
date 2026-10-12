@@ -187,9 +187,61 @@ def test_a_counterbalance_over_the_weight_is_a_load_the_motor_pushes_down():
         held.message, held.message
     assert "a counterbalance of its 10.1N weight along the slide (drives(..., counter=10.1*N)), or a brake" in \
         held.message
-    braked = _results(type("U", (Up,), {"counter": 12 * N, "model": "PKP268D28M-L"})())["drives(motor): holding"]
+    # batch 5 (the controller's band): 15N is 4.92N over, past the guides' 2.4N friction; a brake holds it
+    braked = _results(type("U", (Up,), {"counter": 15 * N, "model": "PKP268D28M-L"})())["drives(motor): holding"]
     assert braked.warns is None and "held when unpowered by u.axis.motor's brake" in braked.message, braked.message
-    assert "(1.92N up along it: the counterbalance's 12N over its 10.1N weight" in braked.message
+    assert "(4.92N up along it: the counterbalance's 15N over its 10.1N weight" in braked.message
+
+
+def test_a_counterbalance_holds_within_the_guides_friction_of_the_weight():
+    """Batch 5 (the controller's band, overriding batch 4's equality to three figures): the four MGN12H blocks' seals
+    drag 2.4N on the vertical table (μ·m·g·cosθ is 0 there), so a counterbalance from 7.68N to 12.5N holds its 10.1N;
+    12N is decided by the band, not by the brake; 5N falls and 50N rises, each naming the imbalance and the band."""
+    held = _results(type("U", (Up,), {"counter": 12 * N})())
+    c = held["drives(motor): holding"]
+    assert c.status == "pass" and c.warns is None, c.message
+    assert "held when unpowered: the counterbalance's 12N is within the guides' 2.4N friction of table's 10.1N " \
+           "weight along the slide (one from 7.68N to 12.5N holds it)" in c.message, c.message
+    assert next(i for i in c.inputs if i.name == "guides").value.value == pytest.approx(2.4)
+    assert "seal drag" in [i.name for i in c.inputs]
+    assert "less a 12N counterbalance" in held["drives(motor)"].message  # the torque rule agrees: no over-balance
+    under = _results(type("U", (Up,), {"counter": 5 * N})())["drives(motor): holding"]
+    assert under.warns == "backdrives" and "table falls when unpowered" in under.message, under.message
+    assert "the counterbalance's 5N leaves 5.08N of its 10.1N weight along the slide, more than the guides' 2.4N " \
+           "friction holds" in under.message, under.message
+    assert "or a counterbalance of its 10.1N weight along the slide (drives(..., counter=10.1*N)); the guides' 2.4N " \
+           "friction holds it with a counterbalance from 7.68N to 12.5N" in under.message, under.message
+    over = _results(type("U", (Up,), {"counter": 50 * N})())
+    assert "39.9N over its 10.1N weight along the slide, more than the guides' 2.4N friction holds" in \
+        over["drives(motor): holding"].message
+    assert "against a 50N counterbalance: 39.9N over the weight" in over["drives(motor)"].message
+
+
+def test_a_counterbalance_on_a_level_slide_is_refused():
+    """Batch 5 (B4 re-review minor 1): a counterbalance acts against the weight along the slide; on a level one it
+    counted as a load the motor pushes (F 52.4N for 50N) while the holding rule said "level"."""
+    got = _results(type("A", (Axis,), {"counter": 50 * N})())
+    assert len(got) == 4
+    for c in got.values():
+        assert c.status == "fail" and c.code == "bad-check-args", (c.name, c.message)
+        assert "drives counter: a counterbalance acts against the weight along the slide, and table's slide is level " \
+               "(no weight along it): leave counter= out" in c.message, c.message
+    # holds' drive case agrees: no counterbalance counted on a level slide, and it says so
+    import numpy as np
+
+    from aicad.kernel.loads import drive_forces
+    from aicad.kernel.mass import MassReader
+    from aicad.profile import Profile
+
+    peaks = []
+    for counter in (None, 50 * N):
+        node = build(type("A", (Axis,), {"counter": counter})()).built
+        decl = next(x for x in node.part.checks() if type(x).__name__ == "Drives")
+        [f] = drive_forces(node, decl, MassReader(node, Profile()), "drive")
+        peaks.append((float(np.linalg.norm(f.force)), f.what))
+    assert peaks[1][0] == pytest.approx(peaks[0][0]) and "counterbalance" not in peaks[0][1], peaks
+    assert "(m·a + friction; its counter= not counted: the slide is level, with no weight along it to offset)" in \
+        peaks[1][1], peaks
 
 
 def test_a_counterbalance_of_nothing_is_not_named():
@@ -256,7 +308,6 @@ def test_a_lead_screw_drive_gains_three_passing_results():
     """Decisions 23, 24, 27: D1's stand (a vertical Tr8x2, no supports) gives its torque first, then its speed
     (unchecked: no supports), its thrust and its holding (a Tr8x2 self-locks), all passing."""
     from aicad.parts import Nema
-    from tests.mech.test_lead_screw import Stand
 
     class Driven(Stand):
         def build(self):

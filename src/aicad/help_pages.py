@@ -86,6 +86,8 @@ _LINES = (
     "  its path from the checking part (x.carriage at 40mm). An export is for checks: joint() still takes a face,",
     "  datum or frame port. Build once, place many: one sub-assembly class placed twice, the second turned",
     "  (.at(..., turn=90 * deg)), checks as two flat copies would (examples/plotter).",
+    "  aicad measure, inspect, render --part and export --part read a part's export as the part: bbox(x.tool),",
+    "  x.tool.shank.top, x.posts[1]. A motion port has no body to measure: measure a part it moves.",
 )
 
 

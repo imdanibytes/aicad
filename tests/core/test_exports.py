@@ -366,3 +366,101 @@ def test_a_pattern_exported_under_its_own_name_inspects_as_the_pattern():
     tree = part_tree(bank)
     kind, node = _tree_index(tree)[f"{tree['path']}.posts"]
     assert kind == "pattern" and node["count"] == 2, (kind, node)
+
+
+# Router probe stuck point 11: `aicad measure "bbox(x.tool)"` of an exported part was refused ("frame_of must be a
+# datum, an origin or a face"). An export measures, inspects and renders as the part it exports.
+
+
+@pytest.fixture(scope="module")
+def machine():
+    result = build(Machine(), Profile(process="fdm", material="petg"))
+    assert result.ok, str(result)
+    return result
+
+
+def test_an_exported_part_measures_as_the_part_it_exports(machine):
+    from aicad.kernel.measure_expr import measure
+
+    for expr in ("bbox({})", "{}", "{}.volume", "{}.mass", "{}.bbox_center", "volume({})", "mass({})", "area({})"):
+        exported, direct = measure(machine, expr.format("gantry.pen")), measure(machine, expr.format("gantry.head.pen"))
+        assert "error" not in exported, exported
+        assert exported["value"] == direct["value"] and exported["location"] == direct["location"], expr
+        assert "as machine.gantry.head.pen, which it exports" in exported["note"], exported
+    box = measure(machine, "bbox(gantry.pen)")["value"]
+    assert [q["value"] for q in box["min"]] == [95.0, -5.0, 20.0]  # placed: gantry at x 100, head at z 20
+    gap = measure(machine, "distance(gantry.pen, gantry.head.frame)")
+    assert gap["value"]["value"] == 20.0, gap
+
+
+def test_a_path_through_an_export_names_what_is_under_the_part(machine):
+    from aicad.paths import resolve
+
+    m = machine.built.part
+    pen = m.gantry.head.pen
+    assert resolve(m, "machine.gantry.pen.body") is pen.body
+    assert resolve(m, "machine.gantry.pen.top") is pen.ports["top"]
+    assert str(resolve(m, "machine.gantry.pen.body.top")) == "machine.gantry.head.pen.body.top"
+    assert resolve(m, "machine.gantry.pen").kind == "part"  # the export itself is still the port
+
+
+def test_an_exported_patterns_instance_is_indexed_through_the_export():
+    from aicad.kernel.measure_expr import measure
+    from aicad.paths import UnknownPathError, resolve
+
+    class Mid(Assembly):
+        def build(self):
+            self.bank = Bank().at(0 * mm, 0 * mm, 5 * mm)
+            self.port("posts", self.bank.posts)
+
+    class Deep(Assembly):
+        def build(self):
+            self.mid = Mid()
+
+    result = build(Deep())
+    assert result.ok, str(result)
+    deep = result.built.part
+    assert export_target(resolve(deep, "deep.mid.posts[1]")) is deep.mid.bank.posts[1]
+    with pytest.raises(UnknownPathError) as err:
+        resolve(deep, "deep.mid.posts[2]")
+    assert "deep.mid.posts has 2 instances (0-1)" in err.value.message
+    one = measure(result, "bbox(mid.posts[1])")
+    assert [q["value"] for q in one["value"]["min"]] == [15.0, -5.0, 5.0], one
+    whole = measure(result, "bbox(mid.posts)")
+    assert [q["value"] for q in whole["value"]["size"]] == [30.0, 10.0, 10.0], whole
+    bare = measure(result, "mid.posts")
+    assert bare["error"]["code"] == "not-measurable" and "deep.mid.posts[0]" in bare["error"]["message"], bare
+    own = measure(result, "mid.bank.posts")  # a pattern exported under its own name: the pattern, not a frame
+    assert "part pattern of 2 instances" in own["error"]["message"], own
+
+
+def test_a_motion_port_is_not_measurable_naming_a_part_it_moves(machine):
+    from aicad.kernel.measure_expr import measure
+
+    out = measure(machine, "bbox(gantry.lift)")
+    assert out["error"] == {"code": "not-measurable", "column": 6, "message": (
+        "machine.gantry.lift is a motion port: a motion has no body or frame to measure; measure a part it moves, "
+        "as in bbox(machine.gantry.head.pen)")}, out
+
+
+def test_an_export_inspects_and_renders_as_the_part_it_exports(machine):
+    from aicad.actions import ACTIONS, run
+    from aicad.kernel.query import part_node
+
+    port = run(ACTIONS["inspect"], machine, {"path": "gantry.pen"})
+    assert port["kind"] == "port" and "note" not in port["node"], port  # no frame_of refusal for a part port
+    body = run(ACTIONS["inspect"], machine, {"path": "gantry.pen.body"})
+    assert (body["kind"], body["path"]) == ("feature", "machine.gantry.head.pen.body"), body
+    assert part_node(machine.built, "gantry.pen").part is machine.built.part.gantry.head.pen
+    shown = run(ACTIONS["render"], machine, {"part": "gantry.pen", "views": ["iso"], "size": [160, 120],
+                                             "highlight": None, "labels": False, "section": None,
+                                             "print_pose": False})
+    assert "error" not in shown and [v["view"] for v in shown["views"]] == ["iso"], shown.get("error")
+
+
+def test_help_addressing_says_an_export_measures_as_its_part():
+    from aicad.help_pages import addressing_text
+
+    text = " ".join(line.strip() for line in addressing_text().splitlines())
+    assert "aicad measure, inspect, render --part and export --part read a part's export as the part" in text
+    assert "bbox(x.tool)" in text and "A motion port has no body to measure" in text

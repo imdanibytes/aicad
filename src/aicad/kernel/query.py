@@ -54,7 +54,7 @@ from OCP.gp import gp_Pnt
 from aicad.core.datums import Datum, DatumPattern, DatumRef, Origin
 from aicad.core.features import Draft
 from aicad.core.graph import Feature, FeatureInstance, Ref
-from aicad.core.part import Part, PartPattern, Port
+from aicad.core.part import Part, PartPattern, Port, export_target
 from aicad.core.units import Quantity
 from aicad.diagnostics import INTERNAL
 from aicad.errors import AicadError
@@ -127,6 +127,7 @@ def part_node(built: Built, part, code: str = "bad-export-args") -> Built:
         name, found = part.path, part
     else:
         name, found = resolve_path(built, part)
+        found = export_target(found)  # A1: a part port stands for the part it exports
     node = find_node(built, found) if isinstance(found, Part) else None
     if node is None:
         hint = f" (one instance, as in {name}[0])" if isinstance(found, PartPattern) else ""
@@ -137,7 +138,7 @@ def part_node(built: Built, part, code: str = "bad-export-args") -> Built:
 def part_nodes(built: Built, part, code: str = "bad-export-args") -> list[Built]:
     """`part_node`, except that a whole part pattern (`bookshelf.posts`)
     gives every instance's subtree, in index order."""
-    found = part if isinstance(part, (Part, PartPattern)) else resolve_path(built, part)[1]
+    found = part if isinstance(part, (Part, PartPattern)) else export_target(resolve_path(built, part)[1])
     if isinstance(found, PartPattern):
         return [part_node(built, instance, code) for instance in found.instances]
     return [part_node(built, part, code)]
@@ -574,11 +575,13 @@ def port_detail(built: Built, port: Port) -> dict:
     """What `inspect` adds to a datum, frame or hole-pattern port: its
     placed `frame`, and for a hole pattern its hole centres as `points`
     ([u, v] quantities in that frame) and their `spacing` (`4 holes 43 x
-    23mm`). A face port's face is inspected at its ref's path."""
+    23mm`). A face port's face is inspected at its ref's path; a part or
+    motion port (A1) has no frame: its part or motion is inspected at its own
+    path."""
     from aicad.kernel.evaluate import port_frame
     from aicad.kernel.frames import spacing_text
 
-    if port.kind == "face":
+    if port.kind in ("face", "part", "motion"):
         return {}
     try:
         pf = port_frame(built, port)

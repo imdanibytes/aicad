@@ -171,6 +171,38 @@ class MaxOverhang(Declaration):
 _CHECKING: ContextVar = ContextVar("aicad_checking", default=None)
 
 
+@dataclass(frozen=True, eq=False)
+class Refused(Declaration):
+    """R1 batch 9: a check refused at its line while checks() ran (`declares`): measured, it is that check's failure
+    (its `error`'s code, message and line), and the checks after it still run."""
+
+    error: AicadError | None = field(default=None, compare=False)
+    what: str = ""
+
+    def default_name(self) -> str:
+        return self.what
+
+
+def declares(fn):
+    """A check function whose refusal at its line, while a part's checks() run, is that check's failure (a `Refused`)
+    rather than the end of checks() (R1 batch 9, probe b: `screw_fits(into=[...])` stopped the 157 checks after it).
+    Called anywhere else, it raises as before."""
+    import functools
+
+    @functools.wraps(fn)
+    def declare(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except AicadError as err:
+            if _CHECKING.get() is None or not getattr(err, "code", None):
+                raise
+            name = kwargs.get("name")
+            return Refused(error=err, what=fn.__name__, name=name if isinstance(name, str) else None,
+                           source=err.source)
+
+    return declare
+
+
 def short_name(part: "Part | PartPattern") -> str:
     """A part as a check's default name shows it: its own name (`lid`), else its path. Kits name their checks with
     it (`mech.meshes`). A part below a direct child of the part whose checks run (A1: an export) is named by its path
@@ -591,6 +623,7 @@ class Reach(Declaration):
         return f"reach({names})" + (f" at {self.at.label}" if self.at is not None else "") + off + bench
 
 
+@declares
 def screw_fits(screw, length: Quantity, *, through, into, load=None, shear=None, kind: str | None = None,
                name: str | None = None) -> ScrewFits:
     """A screw of `length` (a socket head's under its head, ISO 4762; a flat head's overall, ISO 10642) through
@@ -798,6 +831,7 @@ def _not_a_tool(part: Part, named: object, source: str | None) -> None:
         raise ModelError(f"{named.path} {TOOL_CHECK}", path=named.path, code="bad-check-args", source=source)
 
 
+@declares
 def min_wall(t: Quantity | None = None, *, on: object = None, name: str | None = None) -> MinWall:
     """Every wall of this part (and its children) is at least `t` thick;
     `None` uses the profile's `min_wall`. Heuristic: opposite flat faces, as
@@ -827,6 +861,7 @@ def min_wall(t: Quantity | None = None, *, on: object = None, name: str | None =
     return MinWall(t, on=on, name=name, source=source)
 
 
+@declares
 def max_overhang(a: Quantity | None = None, *, name: str | None = None) -> MaxOverhang:
     """No face of this part (and its children) overhangs more than `a` from
     vertical; `None` uses the profile's `max_overhang`. Heuristic, as the
@@ -837,6 +872,7 @@ def max_overhang(a: Quantity | None = None, *, name: str | None = None) -> MaxOv
     return MaxOverhang(a, name=name, source=source)
 
 
+@declares
 def no_interference(a: Part, b: Part, *, allow: Quantity | None = None, name: str | None = None) -> NoInterference:
     """Direct children `a` and `b`, as placed, share no volume (touching is fine), or, with `allow` (a volume,
     `8*mm3`), at most that much: an intended overlap, a machined press fit, passes without deleting the check. The
@@ -857,6 +893,7 @@ def no_interference(a: Part, b: Part, *, allow: Quantity | None = None, name: st
     )
 
 
+@declares
 def fits(x: Part, inside: Part, margin: Quantity = 0 * mm, *, name: str | None = None) -> Fits:
     """Direct child `x` lies within `inside`'s bounding box, does not
     interfere with it, and stays at least `margin` away from every face of
@@ -894,6 +931,7 @@ def _gap_face(value: object, what: str, source: str | None) -> "Port | Ref":
     )
 
 
+@declares
 def gap(a: "Port | Ref", b: "Port | Ref", *, at_least: Quantity | None = None, at_most: Quantity | None = None,
         name: str | None = None) -> Gap:
     """The smallest distance between `a` and `b`, as placed, is at least
@@ -918,6 +956,7 @@ def gap(a: "Port | Ref", b: "Port | Ref", *, at_least: Quantity | None = None, a
                source=source)
 
 
+@declares
 def check(name: str, ok: bool, measured=None, expected=None) -> Check:
     """A custom test: passes when `ok` is truthy."""
     source = caller_source()

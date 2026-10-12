@@ -11,10 +11,12 @@ from aicad.checks import BeltRule, check_part, short_name
 from aicad.core.graph import ModelError
 from aicad.core.units import require, value_text
 from aicad.errors import caller_source
+from aicad.checks import declares
 
 RULES = ("teeth", "wrap", "smallest", "idlers", "faces", "clamps", "spans", "length", "tensioner", "tension", "frame")
 
 
+@declares
 def belt_ok(belt, slide=None, *, slack=None):
     """Each of `RULES` for `belt` (a child `mech.Belt` of this assembly), against `slide` (the `mech.Slide` its clamps
     ride on: the spans that change length must be parallel to it) when given; `slack` the installation slack, as

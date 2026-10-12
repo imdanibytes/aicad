@@ -64,6 +64,7 @@ from aicad.kits.mech.slide import Slide
 from aicad.kits.mech.spec import GearError
 from aicad.kits.mech.train import Train, order_fault, pair_relation
 from aicad.kits.mech.worm import WormPair
+from aicad.checks import declares
 
 MESH_TOL = 0.02 * mm  # meshes' default tolerance on the flank gap
 # The slack: above the splines' overlap at zero backlash (about 2.9µm at module 1.5, about 0.002·module; G1 Task 3
@@ -120,6 +121,7 @@ def _angle(value: object, what: str, source: str | None) -> Quantity:
     return value
 
 
+@declares
 def meshes(a, b, mesh, *, tol=MESH_TOL, name: str | None = None) -> PartDistance:
     """Each gear of `a` against each of `b` (direct children; a pattern's
     instances), as placed: the smallest distance is `mesh.flank_gap` within
@@ -993,6 +995,7 @@ def _line(s, others, n: int):
     return at, tuple(k / n for k in range(n + 1)), s.hi - s.lo
 
 
+@declares
 def turns(first, second, mesh=None, *, sun=None, planets=None, ring=None, crank=None, steps=None, over=None,
           also=None, allow=None, name: str | None = None) -> RigidSweep | Swept:
     """The gears turn (spec §2.6, G2a §3.4), by rigid transforms of the evaluated solids, never a rebuild:

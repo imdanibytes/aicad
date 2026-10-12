@@ -89,8 +89,9 @@ def test_each_screw_needs_one_hole_of_each():
 
 def test_a_through_hole_that_is_no_clearance_hole_is_bad_check_args():
     c = result_of(stack(M3_FLAT, 8 * mm, swap=True))
-    assert c.name == "checks" and c.code == "bad-check-args" and "through= takes a Holes made from hole.clearance" \
-        in c.message
+    # R1 batch 9: refused at its line inside checks(), it is screw_fits' own failure (it was the whole "checks")
+    assert c.name == "screw_fits" and c.code == "bad-check-args" and "through= takes a Holes made from " \
+        "hole.clearance" in c.message
 
 
 def test_a_screw_of_another_thread_is_bad_check_args():
@@ -161,7 +162,7 @@ def test_holes_of_a_grandchild_are_encapsulation():
 
 def test_a_socket_head_through_a_countersink_is_refused():
     c = result_of(stack(M3, 8 * mm))
-    assert c.name == "checks" and c.code == "bad-check-args"
+    assert c.name == "screw_fits" and c.code == "bad-check-args"  # R1 batch 9: its own failure, was "checks"
     assert ("M3 is a socket head but stack.lid.screws is countersunk for M3_FLAT: use M3_FLAT, or "
             "hole.clearance(M3, seat='counterbore')") in c.message
 

@@ -78,8 +78,8 @@ from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Compound
 
 from aicad.checks import (FAIL, PASS, BeltRule, Check, CheckResult, Composed, Declaration, Fits, Gap, HoleCheck,
-                          MaxOverhang, MinWall, NoInterference, PartDistance, Reach, RigidSweep, Roll, Rotate,
-                          ScrewFits, Shift, Spin, StackCheck, Swept, ThreadsMate, short_name)
+                          MaxOverhang, MinWall, NoInterference, PartDistance, Reach, Refused, RigidSweep, Roll,
+                          Rotate, ScrewFits, Shift, Spin, StackCheck, Swept, ThreadsMate, short_name)
 from aicad.core.datums import Datum, DatumRef
 from aicad.core.graph import EncapsulationError, ModelError, Ref
 from aicad.timing import span, timed
@@ -249,6 +249,8 @@ def _phase_hint(node: Built, decl: NoInterference, result: CheckResult, mates: d
 
 def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | None = None,
              mates: dict | None = None, declared: list | None = None) -> CheckResult:
+    if isinstance(decl, Refused):  # R1 batch 9: refused at its line in checks(): this check's failure alone
+        raise decl.error
     if isinstance(decl, Check):
         return _check(node, decl)
     if isinstance(decl, (NoInterference, Fits, PartDistance, StackCheck)):

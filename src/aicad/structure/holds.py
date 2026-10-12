@@ -20,6 +20,7 @@ from aicad.core.part import Part, PartPattern, Port, export_target
 from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
 from aicad.structure.data import KINDS
+from aicad.checks import declares
 
 SUPPORTS = ("fixed", "pinned", "feet")
 WEIGHT = "weight"
@@ -156,6 +157,7 @@ def _loads(loads, source) -> tuple | None:
     return tuple(items)
 
 
+@declares
 def holds(*path, loads=None, supports=None, deflection=None, name: str | None = None) -> Holds:
     """The parts of `path` (in order along the load path: child parts, part patterns, an `fdm.split`) hold their
     `loads` (default all: every belt's tension, the parts' weight, every `drives` check's peak force, every `Load`

@@ -1052,3 +1052,42 @@ def test_a_train_whose_unit_sits_in_an_exported_child_is_exported(flat):
     got = {c.name: c for c in result.checks if c.name.startswith("drives")}
     assert [c.status for c in got.values()] == ["pass"] * 4, [c.message for c in got.values()]
     assert got["drives(axis.motor)"].measured.value == pytest.approx(flat["drives(motor)"].measured.value)
+
+
+# --- R1 final review (batch 8): a drives Load on a sibling sub-assembly's part; the torque fix's lead advice ---
+
+
+def test_a_drives_load_on_a_siblings_part_measures_as_on_the_slides_own():
+    """Final review M5: the router's pattern, one cutting Load on the cutter's tip (in router.x.z) used for Y's drives
+    declared at router level: the Load was resolved in the slide's sub-assembly, and all four results failed "not part
+    of outer.a", speed and holding too, which never read it."""
+    class Outer(Assembly):
+        def build(self):
+            self.a = Exported()
+            self.tool = Table().at(0 * mm, 300 * mm, 0 * mm)
+
+        def checks(self):
+            a = self.a
+            pair = mech.BallScrewPair(a.screw, a.nut, supports=(a.bk, a.bf), coupler=a.coupler)
+            yield mech.drives(a.motor, a.travel, via=pair, accel=1000 * mm / s ** 2, speed=100 * mm / s, supply=48,
+                              force=Load(self.tool.top, (30 * N, 0 * N, 0 * N)))
+
+    got = _results(Outer())
+    own = _results(type("A", (Axis,), {"force": lambda self: Load(self.table.top, (30 * N, 0 * N, 0 * N))})())
+    assert [c.status for c in got.values()] == ["pass"] * 4, [c.message for c in got.values()]
+    assert got["drives(a.motor)"].measured.value == pytest.approx(own["drives(motor)"].measured.value)
+    assert "and 30N of external force along it" in got["drives(a.motor)"].message
+
+
+def test_a_rotor_bound_short_torque_names_a_coarser_lead_that_passes():
+    """Final review M6: at 24V the test axis' J_rotor·α is 51.5 of its 53.9N·mm a unit of S_f; the fix said "a finer
+    lead", which turns the rotor faster and fails by more (and the SFU1204 is the catalogue's finest). It names the
+    catalogue's coarser screw that passes, and that screw does."""
+    short = _results(type("A", (Axis,), {"supply": 24})())["drives(motor)"]
+    assert short.status == "fail" and "a finer lead" not in short.message, short.message
+    assert ("a longer motor, less acceleration or a coarser lead (J·α is most of the torque: a coarser lead turns the "
+            "rotor slower): an SFU1610 (600rpm at 100mm/s") in short.message, short.message
+    assert "x4.6; its units a BK12 and a BF12)" in short.message and "SFU1605" not in short.message, short.message
+    named = _results(type("A", (Axis,), {"supply": 24, "screw_name": "SFU1610", "units": ("BK12", "BF12"),
+                                         "bore": 10 * mm})())["drives(motor)"]
+    assert named.status == "pass" and named.measured.to(N * mm) == pytest.approx(71.5, abs=0.5), named.message

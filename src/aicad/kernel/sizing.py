@@ -377,7 +377,9 @@ def _external(node: Built, decl, v, axes: Built | None = None) -> tuple[float, l
                                                                              "the slide")]
     from aicad.kernel.loads import user_force
 
-    f = user_force(node, decl.force, "drives", axes).force
+    # final review M5: resolved at the declaring assembly, which holds a sibling's part (a cutter's tip in router.x.z
+    # for Y's drives declared at router level), not at the slide's sub-assembly
+    f = user_force(axes or node, decl.force, "drives", axes).force
     along = abs(sum(float(a) * b for a, b in zip(f, v)))
     along = 0.0 if along < 1e-9 else along  # square to the slide within rounding: none along it
     return along, [Input("force", Quantity(along, "force"), "declared",
@@ -438,7 +440,8 @@ def _torque_rule(node: Built, decl, axis: _Axis, torque, reader):
     alpha = a / r  # rad/s²
     rotor = torque.rotor.to(g * (10 * mm) ** 2) * 100  # g·mm²
     screw_j, s_inputs = _screw_inertia(decl, reader)  # g·mm² (R1: a screw part's own)
-    t_acc = m_kg * a / 1000 * r / eta + (rotor + screw_j) / 1e9 * 1e3 * alpha  # N·mm: J [kg·m²] · α → N·m → N·mm
+    t_spin = (rotor + screw_j) / 1e9 * 1e3 * alpha  # N·mm: J [kg·m²] · α → N·m → N·mm
+    t_acc = m_kg * a / 1000 * r / eta + t_spin
     need = (t_load + t_acc) * sf
     speed_rpm = v / (2 * math.pi * r) * 60
     holding = torque.holding.value * 1000  # N·mm
@@ -488,7 +491,8 @@ def _torque_rule(node: Built, decl, axis: _Axis, torque, reader):
                  f"of lead error per 300mm (C7): firmware compensation removes the play, not the lead error")
     inertia = f"; inertia ratio {ratio:.1f} (limit {limit:g}, Oriental)"
     if need > avail:
-        return _result(node, decl, FAIL, f"{head}: short; {drive.short}{_supply_fix(torque, decl)}{inertia}{tail}",
+        short = _short(node, decl, axis, torque, (load + m_kg * a / 1000, t_spin, rotor, screw_j, sf))
+        return _result(node, decl, FAIL, f"{head}: short; {short}{_supply_fix(torque, decl)}{inertia}{tail}",
                        Quantity(need / 1000, "torque"), Quantity(avail / 1000, "torque"), inputs=inputs)
     warns = None
     driver = "" if decl.closed_loop else ", or a closed-loop driver (limit 30)"
@@ -519,6 +523,43 @@ def _torque_rule(node: Built, decl, axis: _Axis, torque, reader):
     rack = _racking(node, decl, reader, axis.carried, centre, m_kg * a / 1000 + load)  # batch 7: no chain in it
     return _result(node, decl, PASS, f"{head}{inertia}{belt}{rack}{tail}", Quantity(need / 1000, "torque"),
                    Quantity(avail / 1000, "torque"), warns=warns, inputs=inputs)
+
+
+def _short(node: Built, decl, axis: _Axis, torque, terms) -> str:
+    """Final review M6: a screw's short torque, its fix in the lead that cures it. `terms`: the force on the nut (N:
+    the load and m·a), the rotor's and screw's J·α (N·mm), the rotor's and the screw's J (g·mm²), S_f. The torque is
+    F·l/(2πη) + J·α·2π/l: a coarser lead lowers it while J·α is the larger term (its derivative in l), so it is named
+    then (for a ball screw, the catalogue's first coarser screw that passes, read as this rule reads the axis), a finer
+    lead only when F·l/(2πη) is."""
+    from aicad.kits.mech.belt import Belt
+    from aicad.kits.mech.slide import BallScrewPair
+
+    drive = axis.drive
+    force, t_spin, rotor, screw_j, sf = terms
+    if isinstance(decl.link, Belt) or t_spin <= force * drive.r / drive.eta:
+        return drive.short
+    why = "(J·α is most of the torque: a coarser lead turns the rotor slower)"
+    if not isinstance(decl.link, BallScrewPair):
+        return f"a longer motor, a coarser lead {why} or less acceleration"
+    pair, a = decl.link, decl.accel.value
+
+    def fits(spec) -> str | None:  # the torque rule on `spec`: its lead, η, and its shaft's J (TBI's mass per metre)
+        from aicad.parts import screw_data as sd
+
+        r = spec.lead.value / (2 * math.pi)
+        eta = sd.efficiencies(spec.lead.value, spec.pitch_d.value)[0]
+        j = screw_j * spec.shaft_mass.value / pair.screw.shaft_mass.value * (spec.d.value / pair.screw.d.value) ** 2
+        rpm_ = decl.speed.value / (2 * math.pi * r) * 60
+        fraction = _pullout(torque, rpm_, decl.supply)[0]
+        need = (force * r / eta + (rotor + j) / 1e6 * a / r) * sf
+        avail = None if fraction is None else torque.holding.value * 1000 * fraction
+        if avail is None or avail < need:
+            return None
+        return (f"{torque_text(Quantity(need / 1000, 'torque'))} needed at {rpm_:.0f}rpm, "
+                f"{torque_text(Quantity(avail / 1000, 'torque'))} available: {_times(avail, need, 1)}")
+
+    coarser = _others(node, decl, axis, coarser=True, fits=fits)
+    return f"a longer motor, less acceleration or a coarser lead {why}" + (f": {coarser}" if coarser else "")
 
 
 def _screw_inertia(decl, reader) -> tuple[float, list]:
@@ -643,10 +684,11 @@ def _tip_port(part) -> str:
     return "motor_tip" if "motor_tip" in part.ports else "top"
 
 
-def _others(node: Built, decl, axis: _Axis, *, coarser: bool, read=None) -> str:
+def _others(node: Built, decl, axis: _Axis, *, coarser: bool, read=None, fits=None) -> str:
     """Batch 7 (audit I5): the first catalogue ball screw that runs this axis' speed, coarser in lead (`coarser`) or
     larger at its root: within its own DN limit, its critical speed over this span and fixity, and the speed its
-    motor's pull-out is read to; in words, with its units; "" for none (or a lead screw)."""
+    motor's pull-out is read to; in words, with its units; "" for none (or a lead screw). `fits` (final review M6):
+    the torque rule on a spec, its figures in words, None when short there."""
     from aicad.kits.mech.slide import BallScrewPair
     from aicad.parts import screw_data as sd
 
@@ -667,9 +709,12 @@ def _others(node: Built, decl, axis: _Axis, *, coarser: bool, read=None) -> str:
                 and read[0] != "free" else None)
         if n > dn or n > top or (crit is not None and n > crit):
             continue
+        torque = "" if fits is None else fits(spec)
+        if torque is None:
+            continue
         return (f"{_an(spec.name)} ({n:.0f}rpm at {decl.speed}, under its DN limit {dn:.0f}rpm"
-                f"{' and its critical speed' if crit is not None else ''}; its units {_an(spec.fixed)} and "
-                f"{_an(spec.floating)})")
+                f"{' and its critical speed' if crit is not None else ''}{'; ' + torque if torque else ''}; its units "
+                f"{_an(spec.fixed)} and {_an(spec.floating)})")
     return ""
 
 

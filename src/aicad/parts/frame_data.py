@@ -189,9 +189,13 @@ MISUMI_BRACKETS = Source("Misumi brackets for aluminium extrusions, allowable lo
                               "bracketed corner is near-pinned for racking (brace it)")
 BRACKET_TYPICAL = Source("a die-cast corner bracket's envelope", "an L of two legs the profile's width wide, as long, "
                          "4mm thick (5 on slot 8); one hole per leg each screw pair side by side on a double-width "
-                         "bracket; Ø5.3 for M5, Ø6.4 for M6", "typical",
+                         "bracket; Ø5.3 for M5, Ø6.4 for M6; each leg's hole over its profile's slot centre, half "
+                         "the leg (the series) from the corner's outside face: 10mm on the 5 series, 15 on the 6",
+                         "typical",
                          note="assumed: Misumi's drawings were not tabulated (R1 research); the 5-series L bracket is "
-                              "20 x 20 with Ø5.2 to 5.3 holes")
+                              "20 x 20 with Ø5.2 to 5.3 holes; a bracket screws into its profiles' slots, whose "
+                              "centres lie half the series from a profile's edge (R1 batch 9: the leg's middle, 12mm "
+                              "from the corner, put an HBLFSN5's screws 2mm off a 20-series slot)")
 
 
 @dataclass(frozen=True, repr=False)
@@ -268,6 +272,14 @@ class BracketSpec(_BoughtIn):
     @property
     def part(self) -> str:
         return f'Bracket("{self.name}")'
+
+    @property
+    def hole_at(self) -> Quantity:
+        """Where each leg's hole is, from the corner's outside face (the other leg's back): over its profile's slot
+        centre, half the leg (a leg as long as its profile is wide, BRACKET_TYPICAL), derived (R1 batch 9)."""
+        source = getattr(self.leg, "source", None)
+        half = Quantity(self.leg.value / 2, "length")
+        return sourced(half, source) if source is not None else half
 
     def extra(self) -> dict:
         page = getattr(self.allowable, "source", None) or MISUMI_BRACKETS  # batch 8: its own page (6 series p. 2-585)

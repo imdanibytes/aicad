@@ -1632,7 +1632,33 @@ def _pattern_face(owner: Built, port: Port, holes: Holes, centres: list, n, bad)
     return Frame(centre, frame.u, frame.v, frame.n)
 
 
-def _pattern_turn(part: Part, j: Joint, anchor: PortFrame, moving: PortFrame) -> float:
+def _any_turn(built: "Built", part: Part, j: Joint, names: tuple) -> str:
+    """The `ambiguous-joint` of two single holes, naming the fix (R1 batch 9, router after-probe b: "join at any turn;
+    say which" named none): `turn=`; a T-nut jointed to a clearance hole lands on the screw's head side, so it also
+    names `flip=True` and the offset that sets its top on the far face (the anchor part's thickness at the hole, as
+    modelled), at the turn that lays it along its slot."""
+    from aicad.parts.frame import TNut
+
+    flip = ", flip=True" if j.flip else ""
+    text = (f"{names[0]} and {names[1]} join at any turn (one hole each: the part may spin about it); say which with "
+            f"turn=, as joint(self.{names[0]}, self.{names[1]}, turn=0*deg{flip})")
+    holes, child = j.anchor.ref, moved_child(part, j.anchor)
+    if (not isinstance(j.moving.owner, TNut) or child is None or not isinstance(holes, Holes)
+            or holes.spec is None or holes.spec.purpose != "clearance"):
+        return text
+    from aicad.kernel.hole_checks import through_depth_of
+
+    t = through_depth_of(built.children[child.name], holes, active_profile())
+    if t is None:
+        return text
+    t = round(t, 3) + 0.0
+    return (f"{text}; a T-nut under a clearance hole sits past its far face: joint(self.{names[0]}, self.{names[1]}, "
+            f"offset=(0*mm, 0*mm, -{t:g}*mm), turn=0*deg, flip=True) sets its top there ({t:g}mm: {child.path} at "
+            f"the hole, as modelled), at the turn that lays its length along its slot, 0deg or 90deg")
+
+
+def _pattern_turn(part: Part, j: Joint, anchor: PortFrame, moving: PortFrame,
+                  built: "Built | None" = None) -> float:
     """The turn a pattern joint applies (spec §3.6): `turn=` when the moving
     holes land on the anchor holes at it, else `port-mismatch`; without
     `turn=` the one candidate turn, or `ambiguous-joint` when several fit.
@@ -1646,8 +1672,9 @@ def _pattern_turn(part: Part, j: Joint, anchor: PortFrame, moving: PortFrame) ->
     where = {"path": part.path, "source": j._source}
     if any_turn(a, m):
         if not given:
-            raise ModelError(f"{names[0]} and {names[1]} join at any turn; say which", code="ambiguous-joint",
-                             **where)
+            text = (_any_turn(built, part, j, names) if built is not None else
+                    f"{names[0]} and {names[1]} join at any turn; say which with turn=")
+            raise ModelError(text, code="ambiguous-joint", **where)
         return j.turn
     if given and turn_fits(a, m, j.turn):  # a given turn is checked directly, first
         return j.turn
@@ -1861,7 +1888,7 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
             if what.moving.kind == "pattern":  # the anchor is a pattern port too (`joint()` checks)
                 anchor_port = port_frame(built, what.anchor)
                 moving = port_frame(moving_built, what.moving)
-                turn = _pattern_turn(part, what, anchor_port, moving)
+                turn = _pattern_turn(part, what, anchor_port, moving, built)
                 anchor = anchor_port.frame
             else:
                 anchor = _frame_in(built, what.anchor, moving_child.path)  # an error names the child it places

@@ -279,9 +279,11 @@ def _supply_fix(torque, decl) -> str:
 
 @dataclass
 class _Axis:
-    """What every drives rule reads of the axis (R1): the moved mass and its centre, the slide's world direction
-    `v` and its rise `up`, its slope in words, the friction, the weight along it, the external force along it, the
-    drive."""
+    """What every drives rule reads of the axis (R1): the moved parts (`parts`, its drag chains among them) and their
+    mass, the centre of the moved parts but its chains (`centre`, `carried` those parts: batch 7, a chain rests on
+    its own run, not on the guides), the slide's world direction `v` and its rise `up`, its slope in words, the
+    guides' friction (of the carried parts' weight), the weight along it (`rise`, its chains' whole; `rise_lo` with
+    none of them: a chain's share of it changes over the stroke), the external force along it, the drive."""
 
     parts: list
     grams: float
@@ -296,33 +298,41 @@ class _Axis:
     external: float
     x_inputs: list
     drive: _Drive
+    carried: list
+    rise_lo: float
 
 
-def _axis(node: Built, decl, reader) -> _Axis:
+def _axis(node: Built, decl, reader, axes: Built | None = None) -> _Axis:
+    """The axis read at `node` (where its parts are measured); `axes` the node of the assembly that declared the
+    check (a `Load`'s (x, y, z) is in its axes: batch 7, audit I2), `node` when None."""
     from aicad.kits.mech.belt import Belt
 
     slide = decl.slide
-    parts = list(slide.moving)
+    carried = list(slide.moving)
     if isinstance(decl.link, Belt):
-        parts.append(decl.link)  # the band, counted whole: clamped to the carriage, all of it moves at its speed
-    parts += list(getattr(slide, "chains", ()))  # R1 batch 6: a drag chain whole, at the slide's speed (`CHAIN_WHOLE`)
-    grams, centre = _moving_mass(reader, parts)
-    m_kg = grams / 1000
+        carried.append(decl.link)  # the band, counted whole: clamped to the carriage, all of it moves at its speed
+    chains = list(getattr(slide, "chains", ()))  # R1 batch 6: a drag chain whole, at the slide's speed (`CHAIN_WHOLE`)
+    parts = carried + chains
+    grams, _ = _moving_mass(reader, parts)
+    bare, centre = _moving_mass(reader, carried)  # batch 7 (B6 re-review): a chain moves, but rests on its own run
     # gravity is the built root's -z: the axis' placement applied (A1: in the frame of the assembly holding the slide)
     v = placed_direction(frame_of(node, slide), slide.vector)
     up = v[2]
     up = 0.0 if abs(up) < 1e-9 else up  # level within rounding: no weight along it
-    fric, f_inputs, caveat = _friction(decl, m_kg, parts, math.sqrt(max(1 - up * up, 0.0)))
-    rise = abs(up) * m_kg * G_MM / 1000  # N: a slide that lifts carries its weight
+    fric, f_inputs, caveat = _friction(decl, bare / 1000, carried, math.sqrt(max(1 - up * up, 0.0)))
+    rise = abs(up) * grams / 1000 * G_MM / 1000  # N: a slide that lifts carries its weight, its chains' at most
+    rise_lo = abs(up) * bare / 1000 * G_MM / 1000  # and at least its own (a chain's share then ~0)
     tilt = math.degrees(math.asin(min(abs(up), 1.0)))
     slope = "vertical" if tilt > 90 - 1e-6 else f"{tilt:.3g}deg from level"
-    external, x_inputs = _external(node, decl, v)
-    return _Axis(parts, grams, centre, v, up, slope, fric, f_inputs, caveat, rise, external, x_inputs, _drive(decl))
+    external, x_inputs = _external(node, decl, v, axes)
+    return _Axis(parts, grams, centre, v, up, slope, fric, f_inputs, caveat, rise, external, x_inputs, _drive(decl),
+                 carried, rise_lo)
 
 
-def _external(node: Built, decl, v) -> tuple[float, list]:
+def _external(node: Built, decl, v, axes: Built | None = None) -> tuple[float, list]:
     """R1: the external force's component along the slide (N, its size: it may oppose either way) and its input; a
-    plain force counts whole (the conservative reading)."""
+    plain force counts whole (the conservative reading); a `Load`'s (x, y, z) in the axes of `axes`, the assembly
+    that declared the check (batch 7, audit I2: `v` is in the world's)."""
     if decl.force is None:
         return 0.0, []
     if isinstance(decl.force, Quantity):
@@ -330,19 +340,20 @@ def _external(node: Built, decl, v) -> tuple[float, list]:
                                                                              "the slide")]
     from aicad.kernel.loads import user_force
 
-    f = user_force(node, decl.force, "drives").force
+    f = user_force(node, decl.force, "drives", axes).force
     along = abs(sum(float(a) * b for a, b in zip(f, v)))
+    along = 0.0 if along < 1e-9 else along  # square to the slide within rounding: none along it
     return along, [Input("force", Quantity(along, "force"), "declared",
                          f"drives(..., force=Load({decl.force.port})): its component along the slide")]
 
 
-def measure_drives(node: Built, decl, reader):
+def measure_drives(node: Built, decl, reader, axes: Built | None = None):
     """`drives` measured (G2b spec §3; R1 §3): by its `rule`, the torque (with a screw's accuracy), or a screw
-    drive's speed, thrust or holding."""
+    drive's speed, thrust or holding; `axes` the declaring assembly's node (a `Load`'s axes), `node` when None."""
     from aicad.kernel.measure import _result
 
     torque = decl.motor.spec.torque
-    axis = _axis(node, decl, reader)
+    axis = _axis(node, decl, reader, axes)
     if decl.counter is not None and decl.counter.value > 0 and not axis.rise:  # batch 5 (B4 re-review minor 1)
         from aicad.checks import short_name
 
@@ -463,7 +474,7 @@ def _torque_rule(node: Built, decl, axis: _Axis, torque, reader):
         if pull > rated:
             return _result(node, decl, FAIL, f"{head}{inertia}{belt}: the belt's pull is over its rating: a wider belt "
                            f"or less acceleration{tail}", inputs=inputs)
-    rack = _racking(node, decl, reader, parts, centre, m_kg * a / 1000 + load)
+    rack = _racking(node, decl, reader, axis.carried, centre, m_kg * a / 1000 + load)  # batch 7: no chain in it
     return _result(node, decl, PASS, f"{head}{inertia}{belt}{rack}{tail}", Quantity(need / 1000, "torque"),
                    Quantity(avail / 1000, "torque"), warns=warns, inputs=inputs)
 

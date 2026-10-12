@@ -519,14 +519,23 @@ def _peak_force(part, name: str) -> tuple[float, str, float]:
 @pytest.mark.parametrize("make, name, words", [
     (lambda: type("A", (Axis,), {"force": 50 * N})(), "", "(m·a + friction + its force= along the slide)"),
     (lambda: Up(), "axis", "(m·a + friction + the weight along it)"),
-    (lambda: type("U", (Up,), {"counter": 50 * N})(), "axis",
-     "(m·a + friction + the weight along it less its counterbalance, either way)"),
 ])
 def test_holds_drive_peak_is_the_thrust_rules(make, name, words):
     """holds' drive case (kernel.loads.drive_forces) counted m·a and friction alone: a cutting force given to drives
     and the weight along a vertical slide (the screw lifts it) were not in the frame's short case."""
     force, what, peak = _peak_force(make(), name)
     assert force == pytest.approx(peak, rel=1e-9) and words in what, (force, peak, what)
+
+
+def test_holds_drive_peak_keeps_the_weight_a_counterbalance_takes_off_the_screw():
+    """Batch 7 (audit I1, replacing batch 4's equality with the thrust peak under a counterbalance): the counterbalance
+    reacts on the frame through its own anchor, so the frame's short case is the uncountered peak; the screw's thrust
+    still counts the counterbalance."""
+    plain, _, plain_peak = _peak_force(Up(), "axis")
+    force, what, peak = _peak_force(type("U", (Up,), {"counter": 50 * N})(), "axis")
+    assert force == pytest.approx(plain_peak, rel=1e-9) and force == pytest.approx(plain, rel=1e-9), (force, plain)
+    assert peak != pytest.approx(force) and "(m·a + friction + the weight along it; its counter= relieves the " \
+        "screw, not the frame)" in what, what
 
 
 def test_a_swapped_ball_screw_link_is_named():
@@ -779,3 +788,24 @@ def test_an_exported_trains_pair_parts_come_with_it(flat):
     assert [c.status for c in got.values()] == ["pass"] * 4, [c.message for c in got.values()]
     assert got["drives(axis.motor)"].measured.value == pytest.approx(flat["drives(motor)"].measured.value)
     assert "300mm from machine.axis.bk to the farthest nut position" in got["drives(axis.motor): thrust"].message
+
+
+def _along_own_x(self):
+    return Load(self.table.top, (30 * N, 0 * N, 0 * N))  # along the axis' own +x: its slide
+
+
+@pytest.mark.parametrize("place", [dict(turn=90 * deg), dict(axis="+y", turn=90 * deg)])
+def test_a_loads_xyz_is_in_its_assemblys_axes_wherever_it_is_placed(place):
+    """Audit I2: the slide's direction was placed into the root's axes, the Load's (x, y, z) taken raw: turned, the
+    cut along the stage's own +x read 0N; stood up, none at all. Both read 30N, in the torque rule and in holds'
+    drive case alike."""
+    class Placed(Assembly):
+        def build(self):
+            self.axis = type("A", (Axis,), {"force": _along_own_x})().at(0 * mm, 0 * mm, 0 * mm, **place)
+
+    got = _results(Placed())
+    c = got["drives(motor)"]
+    assert "and 30N of external force along it" in c.message, c.message
+    assert next(i for i in c.inputs if i.name == "force").value.value == pytest.approx(30)
+    force, what, peak = _peak_force(Placed(), "axis")
+    assert force == pytest.approx(peak, rel=1e-9) and "its force= along the slide" in what, (force, peak, what)

@@ -336,7 +336,9 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             links = () if kind != "Drives" else (decl.link, decl.pulley, *named_parts)
             home = _home(node, named, decl, motion, links)
             reader = _MASS.get() or MassReader(node, profile)
-            fn = {"Drives": measure_drives, "Sag": measure_sag, "Lifts": measure_lifts}[kind]
+            if kind == "Drives":  # batch 7 (audit I2): a Load's (x, y, z) is in the declaring assembly's axes
+                return _reported(node, measure_drives(home, decl, reader, node))
+            fn = {"Sag": measure_sag, "Lifts": measure_lifts}[kind]
             return _reported(node, fn(home, decl, reader))
         if type(decl).__name__ == "Covers":  # R1: a tip over an area
             from aicad.kernel.covers import measure_covers

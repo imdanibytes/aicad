@@ -410,6 +410,9 @@ def catalog_item(item, profile) -> dict:
                                clearance_table, fit, import_name)
 
     if getattr(item, "bought_in", False):  # D1: a bought-in part, its dimensions sourced, the call that places it
+        from aicad.parts.data import check_reply_keys
+
+        check_reply_keys(item)  # a dimension named like the reply's own keys would overwrite them
         out = {"kind": item.kind, "name": item.name, "module": "aicad.parts", "part": item.part}
         if item.import_name is not None:
             out["import"] = item.import_name

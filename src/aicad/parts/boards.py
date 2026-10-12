@@ -6,7 +6,7 @@ from aicad.core.features import Box, Cylinder, Holes
 from aicad.core.part import Part
 from aicad.core.units import mm
 from aicad.core.xyz import xyz
-from aicad.parts.data import _maker_holes, _plain, _screw_hardware
+from aicad.parts.data import _bare_cbore, _maker_holes, _plain, _screw_hardware
 from aicad.parts.drive_data import ARDUINO_UNO, BoardSpec, FootSpec, board, foot
 
 WELL = 8 * mm  # the clear well round each board hole in the components envelope (assumed: an M3 head and its key)
@@ -40,8 +40,9 @@ class Foot(Part):
         self.port("base", self.base_frame, hardware=s)
         if s.family == "screw":  # R1: its hole for its screw, the head in its counterbore from below
             self.hole = Holes(_maker_holes(s.screw, s.hole_d, (s.cb_d, s.cb_depth))).through(self.body.bottom)
-            if s.screw is None:  # a foot of your own naming no screw: a bare hole, and the counterbore its own cut
-                self.counterbore = Holes(_plain(s.cb_d), _plain(s.cb_depth)).through(self.body.bottom)
+            bare = _bare_cbore(s.screw, s.cb_d, s.cb_depth)
+            if bare is not None:  # a foot of your own naming no screw: a bare hole, and the counterbore its own cut
+                self.counterbore = Holes(*bare).through(self.body.bottom)
             self.screw_frame = Datum.frame(at=(0 * mm, 0 * mm, -h + _plain(s.cb_depth)), normal="-z")
             self.port("screw", self.screw_frame, **_screw_hardware(s.screw))
 

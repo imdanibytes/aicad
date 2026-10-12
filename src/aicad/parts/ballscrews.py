@@ -7,7 +7,7 @@ from aicad.core.part import Part
 from aicad.core.sketch import Sketch
 from aicad.core.units import Length, Quantity, mm
 from aicad.core.xyz import xyz
-from aicad.parts.data import PartError, _maker_holes, _plain, _screw_hardware
+from aicad.parts.data import PartError, _bare_cbore, _maker_holes, _plain, _screw_hardware
 from aicad.parts.screw_data import (NUT_1204, SFU1204, BK10, BallNutSpec, BallScrewSpec, EndSupportSpec, ball_nut,
                                     ball_screw, end_support)
 from aicad.errors import caller_source
@@ -147,7 +147,11 @@ class EndSupport(Part):
         u = _plain(s.pitch) / 2
         along = [-_plain(s.pitch_along) / 2, _plain(s.pitch_along) / 2] if s.holes == 4 else [0 * mm]
         self.ear_top = Datum.frame(at=(0 * mm, 0 * mm, _plain(s.ear_h)), normal="+z")
-        self.holes = Holes(made, at=[xyz(x=x, y=y) for x in (-u, u) for y in along]).through(self.ear_top)
+        at = [xyz(x=x, y=y) for x in (-u, u) for y in along]
+        self.holes = Holes(made, at=at).through(self.ear_top)
+        bare = _bare_cbore(s.screw, s.cbore_d, s.cbore_h)
+        if bare is not None:  # a spec of your own naming no screw: the counterbore is its own blind hole
+            self.counterbores = Holes(*bare, at=at).through(self.ear_top)
         self.axis_frame = Datum.frame(at=(0 * mm, 0 * mm, h), normal="+y")
         self.port("base", self.ears.bottom, hardware=s)
         self.port("axis", self.axis_frame)
@@ -164,7 +168,11 @@ class EndSupport(Part):
         self.spigot = Cylinder(_plain(s.pilot) / 2, L - t).at(0 * mm, 0 * mm, -(L - t))
         self.bore = Holes(_plain(s.bore)).through(self.flange.top)
         r = _plain(s.pitch) / 2 * 0.5 ** 0.5  # on the diagonals: a PCD as wide as the square
-        self.holes = Holes(made, at=[xyz(x=x, y=y) for x in (-r, r) for y in (-r, r)]).through(self.flange.top)
+        at = [xyz(x=x, y=y) for x in (-r, r) for y in (-r, r)]
+        self.holes = Holes(made, at=at).through(self.flange.top)
+        bare = _bare_cbore(s.screw, s.cbore_d, s.cbore_h)
+        if bare is not None:  # a spec of your own naming no screw: the counterbore is its own blind hole
+            self.counterbores = Holes(*bare, at=at).through(self.flange.top)
         self.axis_frame = Datum.frame(at=(0 * mm, 0 * mm, -(L - t) / 2), normal="+z")
         self.shoulder_frame = Datum.frame(at=(0 * mm, 0 * mm, -(L - t)), normal="-z")
         self.port("base", self.flange.bottom, hardware=s)

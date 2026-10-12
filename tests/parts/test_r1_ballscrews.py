@@ -184,20 +184,22 @@ def test_a_spider_the_coupler_does_not_have_is_named(call, words):
      ["BallScrew SFU1204 floating end 'BF15'", "journal under the 12mm thread", "BF10, BF12, FF10, FF12"]),
     (lambda: BallScrew("SFU1204", journal=5 * mm), ["BallScrew journal 5mm", "16mm", "lock nut", "journal=36*mm"]),
     (lambda: BallScrew("SFU1204", journal=-5 * mm), ["BallScrew journal -5mm", "16mm"]),
+    # a journal exactly the lock nut's thread long leaves the bearing no seat (R1 batch 2)
+    (lambda: BallScrew("SFU1204", journal=16 * mm), ["BallScrew journal 16mm", "longer than", "seat", "journal=36*mm"]),
 ])
 def test_a_screws_ends_that_cannot_be_machined_are_refused(call, words):
-    """The floating end's journal must be thinner than the thread; the fixed end's bearing journal must be long
-    enough to carry its lock-nut thread. Both are PartErrors naming the fix, not a nonsense model."""
+    """The floating end's journal must be thinner than the thread; the fixed end's bearing journal must be longer than
+    its lock-nut thread (the bearing needs its seat too). Both are PartErrors naming the fix, not a nonsense model."""
     with pytest.raises(PartError) as exc:
         call()
     for word in words:
         assert word in exc.value.message, exc.value.message
 
 
-def test_a_floating_end_under_the_thread_and_a_journal_at_the_lock_nut_are_accepted():
+def test_a_floating_end_under_the_thread_and_a_journal_past_the_lock_nut_are_accepted():
     assert _thread(floating="FF12") == (11.0, 396.0)
     assert BallScrew("SFU1605", 450 * mm, floating="BF15").record().thread_start == pytest.approx(13.0)
-    assert BallScrew("SFU1204", 450 * mm, journal=16 * mm).record().thread_end == pytest.approx(419.0)
+    assert BallScrew("SFU1204", 450 * mm, journal=17 * mm).record().thread_end == pytest.approx(418.0)
 
 
 def test_an_end_fixity_with_no_factor_is_refused_naming_the_supports():
@@ -220,6 +222,8 @@ def test_the_end_factors_are_sourced():
     assert sd.BUCKLING_FACTOR["supported-supported"].value == pytest.approx(5.0)
     assert sd.BUCKLING_FACTOR["supported-supported"].source is sd.TBI_BUCKLING
     assert sd.TBI_BUCKLING.kind == "maker" and "5.1" in sd.TBI_BUCKLING.where
+    assert "C13" in sd.TBI_BUCKLING.where and "C16" in sd.TBI_BUCKLING.where  # the catalogue's pages (the research's)
+    assert sd.TBI_BUCKLING.note.startswith("derived:") and "9.807" in sd.TBI_BUCKLING.note  # kgf to N, rounded
     assert sd.SLENDER.source.kind == "maker" and sd.YIELD_FACTOR.source is sd.THK_BUCKLING
 
 

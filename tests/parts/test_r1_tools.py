@@ -149,30 +149,6 @@ def test_the_spindle_data_names_its_power_and_speed():
 def test_the_watt_is_a_newton_metre_per_second():
     assert (500 * W).to(N * m / s) == pytest.approx(500) and str(500 * W) == "500W"
     assert isinstance(2 * N * 3 * m / s, Quantity) and str(2 * N * 3 * m / s) == "6W"
-class Head(Assembly):
-    def build(self):
-        self.spindle = Spindle("DC52_500W", nose=45 * mm)
-        self.cutter = EndMill("C3D_201", collet="ERM11")
-        joint(self.spindle.nut, self.cutter.nut)
-
-
-def test_the_tip_is_the_nut_face_less_the_stickout():
-    result = build(Head())
-    assert result.ok
-    tip = port_frame(result.built.children["cutter"], result.built.part.cutter.tip)
-    assert tip.origin == pytest.approx((0.0, 0.0, -45 - 45.5), abs=1e-6) and tip.n == pytest.approx((0, 0, -1))
-
-
-def test_the_spindle_data_names_its_power_and_speed():
-    s52 = td.DC52_500W
-    assert (s52.power_in, s52.power_out) == (500 * W, 190 * W) and s52.collet == "ERM11"
-    assert s52.power_out.source.kind == "typical"  # derived from the stall torque and free speed
-    assert td.VFD80_2200W.collet == "ER20" and td.MAKITA_RT0701C.clamp_d.value == pytest.approx(65)
-
-
-def test_the_watt_is_a_newton_metre_per_second():
-    assert (500 * W).to(N * m / s) == pytest.approx(500) and str(500 * W) == "500W"
-    assert isinstance(2 * N * 3 * m / s, Quantity) and str(2 * N * 3 * m / s) == "6W"
 
 
 # --- a head of your own (T4-I2) -------------------------------------------------------------------------------------

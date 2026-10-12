@@ -8,7 +8,7 @@ from aicad.core.units import Length, mm
 from aicad.core.xyz import xyz
 from aicad.hole import tapped
 from aicad.parts.data import (BearingBlockSpec, CarriageSpec, LinearBearingSpec, RailSpec, RodSpec, ShaftSupportSpec,
-                              _maker_holes, _plain, _screw_hardware, bearing_block, carriage, linear_bearing, rail, rod,
+                              _bare_cbore, _maker_holes, _plain, _screw_hardware, bearing_block, carriage, linear_bearing, rail, rod,
                               shaft_support)
 
 
@@ -153,7 +153,11 @@ class Rail(Part):
         self.body = Box(L, _plain(s.width), _plain(s.height)).at(L / 2, 0 * mm, 0 * mm)
         # R1: HIWIN's own hole and counterbore (MGN12: Ø3.5 under Ø6.0 x 4.5) for the rail table's screw
         made = _maker_holes(s.screw, s.hole_d, (s.cbore_d, s.cbore_h))
-        self.holes = Holes(made, at=[xyz(x=x, y=0 * mm) for x in s.holes(L)]).through(self.body.top)
+        at = [xyz(x=x, y=0 * mm) for x in s.holes(L)]
+        self.holes = Holes(made, at=at).through(self.body.top)
+        bare = _bare_cbore(s.screw, s.cbore_d, s.cbore_h)
+        if bare is not None:  # a spec of your own naming no screw: the counterbore is its own blind hole
+            self.counterbores = Holes(*bare, at=at).through(self.body.top)
         self.port("base", self.body.bottom, hardware=s)
         self.port("top", self.body.top)
         self.port("screws", self.holes, **_screw_hardware(s.screw))

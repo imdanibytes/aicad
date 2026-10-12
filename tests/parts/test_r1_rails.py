@@ -51,6 +51,7 @@ def test_a_rails_mass_cites_the_catalog_it_came_from():
     assert data.MGN12.mass_per_m.source.url == data.HIWIN.url and "3.81" in data.MGN12.mass_per_m.source.where
     for rail in (data.HGR15, data.HGR20):
         assert rail.mass_per_m.source.url == data.HIWIN_HG.url and "3.9" in rail.mass_per_m.source.where
+        assert "mass" in rail.mass_per_m.source.where  # the table that carries the rail's kg/m says so
 
 
 def test_the_hgw_taps_depth_is_labelled_t2():

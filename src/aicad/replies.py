@@ -502,9 +502,12 @@ CUSTOM_BY_KIND = {
     "servo": ['your own: Servo(spec=dataclasses.replace(parts.SG90, name="MY_SERVO", hole_pitch=28*mm, '
               'source="your servo\'s drawing"))'],
     "horn": ['your own: ServoHorn(spec=dataclasses.replace(parts.horn("single"), arm=15*mm))'],
-    "foot": ['your own: Foot(spec=FootSpec(name="MY_FOOT", family="cylinder", d=15*mm, h=5*mm, source="..."))'],
+    "foot": ['your own: Foot(spec=FootSpec(name="MY_FOOT", family="cylinder", d=15*mm, h=5*mm, source="..."))',
+             '  (a recessed one for a screw: FootSpec(name="MY_FOOT", family="screw", d=12.7*mm, h=6.4*mm, '
+             'cb_d=6.4*mm, cb_depth=4.7*mm, hole_d=3.2*mm, screw=M3, source="..."); screw= is what screw_fits and '
+             'reach read)'],
     "board": ['your own: Board(spec=BoardSpec(name="my_board", length=60*mm, width=55*mm, thickness=1.6*mm, '
-              'hole_d=3.2*mm, parts_h=14*mm, holes=((3.5*mm, 3.5*mm), ...), source="your board\'s drawing"))'],
+              'hole_d=3.2*mm, screw=M3, parts_h=14*mm, holes=((3.5*mm, 3.5*mm), ...), source="your board\'s drawing"))'],
 }
 
 
@@ -521,20 +524,22 @@ def catalog_text(out: dict) -> list[str]:
     lines = []
     for item in out["items"]:
         bought = item.get("module") == "aicad.parts"  # D1: a bought-in part, with how to place it and its source
-        own = ("kind", "name", "import", "what", "hole_clearance", "hole_allowance", "clearance",
-               *(("module", "part", "values", "source") if bought else ()))
+        # a bought part's reply keeps only its own keys (parts.data.REPLY_KEYS): `what`, `clearance` and the like are
+        # its dimensions (a carriage's `clearance`), listed with the others; a bolt's are the hole sizes' lines
+        own = ("kind", "name", "import", *(("module", "part", "values", "source") if bought else (
+            "what", "hole_clearance", "hole_allowance", "clearance")))
         flat = {k: v for k, v in item.items() if k not in own and not (isinstance(v, dict) and not _is_quantity(v))}
         nested = {k: v for k, v in item.items() if k not in own and isinstance(v, dict) and not _is_quantity(v) and v}
         cells = [f"{item['kind']} {item['name']}" + (f" (from {item.get('module', 'aicad')} import {item['import']})"
                                                        if item.get("import") else "")
-                 + (f" ({item['what']})" if item.get("what") else "")]
+                 + (f" ({item['what']})" if item.get("what") and not bought else "")]
         if flat:
             cells.append(_params(flat))
-        if item.get("hole_clearance"):  # M6a: hole.clearance's sizes first, each fit with its aliases
+        if item.get("hole_clearance") and not bought:  # M6a: hole.clearance's sizes first, each fit with its aliases
             sizes = " ".join(f"{FIT_NAMES.get(k, k)}={fmt(v)}" for k, v in item["hole_clearance"].items())
             cells.append(f"hole.clearance {sizes} (ISO 273, as drilled; on an FDM part hole.clearance adds [fits] "
                          f"hole {fmt(item['hole_allowance'])})")
-        if item.get("clearance"):
+        if item.get("clearance") and not bought:
             cells.append(f"{'clearance()' if item.get('hole_clearance') else 'clearance'} {_params(item['clearance'])}")
         cells += [f"{k} {_params(v)}" for k, v in nested.items()]
         if bought:

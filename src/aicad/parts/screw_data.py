@@ -60,9 +60,10 @@ HIWIN_EFF = Source("Hiwin Ballscrews Technical Information", "M3-M6: forward η1
 THK_SPEED = Source("THK General Catalog A15-32, eq. 7", "critical speed N = λ2·dr/L²·10⁷ rpm, x0.8 included: λ2 3.4 "
                    "fixed-free, 9.7 supported-supported, 15.1 fixed-supported, 21.9 fixed-fixed; L the span between "
                    "the bearings", "maker", url="https://tech.thk.com/en/products/pdfs/en_a15_032.pdf")
-TBI_BUCKLING = Source("TBI Motion ball screw catalogue", "the buckling factor η2 for both ends supported: 5.1 (in "
-                      "kgf), taken as 5.0 in N", "maker", url=_TBI,
-                      note="THK's table has no factor for this case (1.3, 10 and 20 only)")
+TBI_BUCKLING = Source("TBI Motion ball screw catalogue", "C13 and C16: the buckling factor m for floated-floated "
+                      "ends, 5.1 (in the kgf form, P = m·dr⁴/L²·10³ kgf, α 0.5)", "maker", url=_TBI,
+                      note="derived: 5.1 kgf x 9.807 N/kgf / 10 = 5.0, THK's N form (P = η2·dr⁴/L²·10⁴ N); THK's table "
+                           "has no factor for this case (1.3, 10 and 20 only)")
 THK_BUCKLING = Source("THK General Catalog A15-30, eq. 5 and 6", "buckling P = η2·dr⁴/L²·10⁴ N, x0.5 included: η2 "
                       "1.3 fixed-free, 10 fixed-supported, 20 fixed-fixed; L the fixed bearing to the farthest nut "
                       "position; yield P2 = 116·dr²", "maker",
@@ -202,11 +203,11 @@ def ball_screw(name: str = "SFU1204", *, fixed: str | None = None, floating: str
     if journal is not None:
         journal = require(journal, "length", "BallScrew journal", source)
         end = FIXED_ENDS[fixed]
-        if not journal.value >= end.thread_l.value:
+        if not journal.value > end.thread_l.value:
             raise PartError(f"BallScrew journal {value_text(journal)}: {fixed}'s bearing journal carries its "
-                            f"{end.thread} lock nut thread over its last {end.thread_l.value:g}mm, so it is at least "
-                            f"that long: give journal={end.thread_l.value:g}*mm or more (36*mm on a TBI or Hiwin "
-                            f"clone: journal=36*mm), or leave it off", source=source)
+                            f"{end.thread} lock nut thread over its last {end.thread_l.value:g}mm, so it is longer "
+                            f"than that, to leave the bearing its seat: give journal=36*mm (a TBI or Hiwin clone's) "
+                            f"or any length over {end.thread_l.value:g}mm, or leave it off", source=source)
     return replace(spec, fixed=fixed, floating=floating, journal=journal)
 
 

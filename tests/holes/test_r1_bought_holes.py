@@ -10,6 +10,8 @@ from aicad.catalog import UNC6_32
 from aicad.checks import screw_field_hint
 from aicad.core.graph import ModelError
 from aicad.hole import HoleError
+from aicad.kernel.evaluate import evaluate
+from aicad.kernel.faces import volume_props
 from aicad.parts import (BallNut, BearingBlock, Board, EndSupport, FlangeNut, Foot, Nema, PillowBlock, Rail,
                          ShaftSupport, data, drive_data, screw_data)
 from aicad.parts.data import _maker_holes, _plain, _screw_hardware
@@ -241,6 +243,55 @@ def test_the_nema_23s_assumed_screw_says_so():
 
     assert nema_motor.M4_TYPICAL.note.startswith("assumed:") and data.NEMA23_SCREW.note.startswith("assumed:")
     assert data.NEMA23.extra()["screw"].startswith("M4 (assumed:") and data.NEMA17.extra()["screw"] == "M3"
+
+
+def _volume(part) -> float:
+    return volume_props(evaluate(part).body.shape).Mass()
+
+
+@pytest.mark.parametrize("part, spec, kwargs", [
+    (Rail, data.MGN12, {"length": 100 * mm}),
+    (EndSupport, screw_data.BK10, {}),  # a block
+    (EndSupport, screw_data.FK10, {}),  # a flange
+])
+def test_a_spec_naming_no_screw_keeps_its_counterbore(part, spec, kwargs):
+    """R1 batch 2: a bare hole cannot state a counterbore, but the maker's counterbore is still on the drawing: a Rail
+    or an EndSupport of your own naming no screw cuts it as its own blind hole (as the Foot does), so it weighs and
+    looks what the stated one does."""
+    stated = _volume(part(spec=spec, **kwargs))
+    bare = _volume(part(spec=dataclasses.replace(spec, screw=None), **kwargs))
+    assert bare == pytest.approx(stated, rel=1e-6), (bare, stated)
+
+
+def test_the_nema_23_label_is_only_the_catalogs_and_a_spec_with_no_screw_does_not_crash():
+    """R1 batch 2: "assumed: no maker drawing names the bolt" is the catalog NEMA 23's (its drawing gives the hole);
+    a through-bolted spec of your own that names its bolt from its drawing is not labelled assumed, and a spec naming no
+    screw says so rather than raising."""
+    assert data.NEMA23.extra()["screw"].startswith("M4 (assumed:")
+    mine = dataclasses.replace(data.NEMA23, screw=M5, screw_source=None, source="the maker's drawing")
+    assert mine.extra()["screw"] == "M5"
+    bare = dataclasses.replace(data.NEMA23, screw=None, screw_source=None)
+    assert "no screw" in bare.extra()["screw"] and "screw=" in bare.extra()["screw"], bare.extra()
+    assert data.NEMA17.extra()["screw"] == "M3"
+
+
+def test_the_helical_couplers_rating_note_begins_assumed():
+    assert data.HELICAL_RATED.note.startswith("assumed:")
+
+
+@pytest.mark.parametrize("query, kind, needle", [
+    ("arduino_uno", "board", "screw=M3"),
+    ("keystone 720", "foot", "screw=M3"),
+])
+def test_the_your_own_lines_for_a_board_and_a_foot_show_the_screw(capsys, query, kind, needle):
+    """R1 batch 2: a custom board or foot builds bare without `screw=`; its example says where to give one."""
+    from aicad.cli import main
+    from aicad.replies import CUSTOM_BY_KIND
+
+    assert any(needle in line for line in CUSTOM_BY_KIND[kind]), CUSTOM_BY_KIND[kind]
+    assert main(["catalog", query]) == 0
+    own = [line for line in capsys.readouterr().out.splitlines() if line.startswith(("your own: ", "  ("))]
+    assert any(needle in line for line in own), own
 
 
 @pytest.mark.parametrize("part, spec, holes, port", [

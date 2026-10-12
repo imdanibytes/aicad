@@ -78,7 +78,7 @@ HIWIN_RATINGS = Source("HIWIN MGN/MGW catalog (GW-11-5-EN-2207-K)", "table 3.76 
                        note="resellers drift from Hiwin (one lists the MGN12H at 4.27kN): Hiwin's are the values; "
                             "an unbranded rail is not Hiwin's (its play, its preload, its ratings unverified)")
 HIWIN_HG = Source("HIWIN HG/QH catalog (GW-11-6-EN-2302-K)", "tables 3.4 (ratings), 3.5 (rigidity Z0, ZA, ZB), 3.6 "
-                  "and 3.8 (HGH, HGW blocks), 3.9 (HGR rails)", "maker",
+                  "and 3.8 (HGH, HGW blocks), 3.9 (HGR rails, with their mass per metre)", "maker",
                   url="https://almotion.nl/wp-content/uploads/2020/01/HG_QH_serie.pdf")
 HIWIN_HG_T2 = Source("HIWIN HG/QH catalog (GW-11-6-EN-2302-K)", "table 3.8: an HGW block's thread depth T2 (HGW15CC "
                      "7.0, HGW20CC 9.5)", "maker", url=HIWIN_HG.url,
@@ -118,7 +118,7 @@ NEMA23_SCREW = Source("the screw a NEMA 23's flange holes take", "M4: the Ø5.0 
                            "than clearing it (R1 research)")
 HELICAL_RATED = Source("a hobby D20L25 helical coupler's rating", "taken as Misumi's CPLCN20 slit coupling: 1N·m, "
                        "170N·m/rad", "typical", url="https://mx.misumi-ec.com/en/pdf/fa/2019/2019_US_1124.pdf",
-                       note="assumed (R1 research): the hobby coupler has no published rating; a NEMA 23's holding "
+                       note="assumed: the hobby coupler has no published rating (R1 research); a NEMA 23's holding "
                             "torque outlasts it: the 25mm class at 2N·m is the safer choice")
 MISUMI_SLIT = Source("Misumi slit couplings, clamping (CPLCN)", "2019 US catalogue p. 1124-1125: L, hub length, "
                      "rated torque, torsional stiffness, misalignment", "maker",
@@ -144,12 +144,19 @@ def _maker_holes(screw, d: Quantity, cbore: tuple | None = None):
     """What `Holes(...)` takes for a bought part's mounting holes (R1): the maker's hole of diameter `d` (and, with
     `cbore=(diameter, depth)`, its counterbore) for the spec's `screw`, as `hole.clearance(screw, d=, cbore=)`, so
     `screw_fits` (any screw thinner than `d`) and `reach` read it; a bare diameter `d` when the spec names no `screw`
-    (a spec of your own: `screw_fits` and `reach` then say which spec field to give, and a counterbore is not cut:
-    a part draws it itself). `d` and `cbore` may be `Sourced` values: they are read plain."""
+    (a spec of your own: `screw_fits` and `reach` then say which spec field to give). A bare hole cannot state its
+    counterbore, so `cbore` is not cut here then: the part cuts it as its own blind hole, `_bare_cbore`. `d` and
+    `cbore` may be `Sourced` values: they are read plain."""
     d = _plain(d)
     if screw is None:
         return d
     return clearance(screw, d=d, cbore=None if cbore is None else tuple(_plain(c) for c in cbore))
+
+
+def _bare_cbore(screw, cbore_d: Quantity, cbore_h: Quantity) -> tuple | None:
+    """What a part cuts as its own blind counterbore, `Holes(*_bare_cbore(...), at=)`: `(diameter, depth)` plain when the
+    spec names no `screw` (its hole is bare and cannot state one), else None (`_maker_holes` states it)."""
+    return None if screw is not None else (_plain(cbore_d), _plain(cbore_h))
 
 
 def _screw_hardware(screw) -> dict:
@@ -175,12 +182,51 @@ def _source_text(value: Sourced, said: bool = True) -> str:
     return ("typical, check your part: " + text) if said else text + " (typical)"
 
 
+# The keys of a bought part's catalog reply (`aicad catalog`, `actions.catalog_item`): the reply is flat, a spec's
+# dimensions and extras are added by name, so none may take one of these. `name` and `source` are the spec's own text
+# fields (not dimensions), and `kind` its class variable, so only these three can be a spec's field.
+REPLY_FIELDS = {"module": "the import's module (aicad.parts)", "part": "how to place it",
+                "values": 'whether its values are "typical" or the "datasheet"\'s'}
+REPLY_KEYS = ("kind", "name", "module", "part", "import", "values", "source")
+
+
+def _own_annotations(cls) -> dict:
+    """The annotations `cls` itself declares (its dataclass fields and class variables), by name."""
+    try:
+        import annotationlib  # Python 3.14: annotations are evaluated lazily; a forward reference stays a name
+    except ImportError:
+        import inspect
+
+        return inspect.get_annotations(cls)
+    return annotationlib.get_annotations(cls, format=annotationlib.Format.FORWARDREF)
+
+
+def check_reply_keys(item) -> None:
+    """Refuses a bought part whose dimension or extra takes a key of the catalog reply (`REPLY_KEYS`), naming it."""
+    for where, keys in (("field", item.values()), ("extra", item.extra())):
+        for key in keys:
+            if key in REPLY_KEYS:
+                raise PartError(f"{type(item).__name__} {item.name} has the {where} `{key}`, a key of the catalog's "
+                                f"reply: rename it (`grid` rather than `module`), or the line loses what it names",
+                                source=caller_source())
+
+
 class _BoughtIn:
-    """What every bought-in spec has: its values with their sources, how to place it, its catalog words."""
+    """What every bought-in spec has: its values with their sources, how to place it, its catalog words. A spec's
+    dimensions are fields (and `extra()` keys) that the catalog reply lists by name: none may be called `module`,
+    `part` or `values`, which the reply keeps for itself (`REPLY_FIELDS`)."""
 
     bought_in: ClassVar[bool] = True
     aliases: ClassVar[tuple[str, ...]] = ()
     words: ClassVar[tuple[str, ...]] = ()
+
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        for name in _own_annotations(cls):
+            if name in REPLY_FIELDS:
+                raise PartError(f"{cls.__name__} has a field `{name}`, which the catalog's reply keeps for "
+                                f"{REPLY_FIELDS[name]}: rename it (`grid` rather than `module`), or its catalog line "
+                                f"loses what that key names", source=caller_source())
 
     def values(self) -> dict[str, Quantity]:
         """Its dimensions by field name, in field order (a `Sourced` value each in the tables)."""
@@ -265,11 +311,12 @@ class NemaSpec(_BoughtIn):
     flat: Quantity
     tapped: Quantity | None
     flange_hole: Quantity | None
-    screw: Bolt
+    screw: Bolt | None
     connector: tuple
     flange_t: Quantity | None = None
     source: str = field(default="", compare=False)
     torque: object = None  # a drive_data.MotorTorque, or None
+    screw_source: Source | None = None  # why `screw` is the one it is, where its drawing does not name it (assumed)
 
     @property
     def name(self) -> str:
@@ -289,9 +336,13 @@ class NemaSpec(_BoughtIn):
         return [(-h, -h), (h, -h), (h, h), (-h, h)]
 
     def extra(self) -> dict:
-        out = {"lengths": "/".join(f"{x.value:g}" for x in self.lengths) + "mm", "screw": self.screw.name}
-        if self.tapped is None:  # through-bolted (NEMA 23): its drawing gives the hole, not the bolt
-            out["screw"] = f"{self.screw.name} ({NEMA23_SCREW.note})"
+        out = {"lengths": "/".join(f"{x.value:g}" for x in self.lengths) + "mm"}
+        if self.screw is None:
+            out["screw"] = "none: its spec names no screw (NemaSpec(..., screw=M4): screw_fits and reach read it)"
+        elif self.screw_source is not None:  # the catalog NEMA 23: its drawing gives the hole, not the bolt
+            out["screw"] = f"{self.screw.name} ({self.screw_source.note})"
+        else:
+            out["screw"] = self.screw.name
         if self.torque is not None:
             out["holding"] = f"{self.torque.holding}"
         return out
@@ -366,7 +417,7 @@ def _nema(size, length) -> NemaSpec:
                         torque=torque)
     return NemaSpec(23, chosen, lengths, face.flange, face.bolts, face.pilot, face.pilot_h, face.shaft,
                     card.SHAFT_L_23, card.FLAT_L_23, card.FLAT_23, None, face.flange_hole, face.screw, CONNECTOR,
-                    sourced(5 * mm, FLANGE_23_TYPICAL), torque=torque)
+                    sourced(5 * mm, FLANGE_23_TYPICAL), torque=torque, screw_source=NEMA23_SCREW)
 
 
 @dataclass(frozen=True, repr=False)

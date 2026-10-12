@@ -252,6 +252,14 @@ def test_a_screw_whose_head_passes_through_a_stated_hole_is_refused(part, holes,
     assert screw_fits(M4, 30 * mm, through=getattr(part().record(), holes), into=_tapped(M4)) is not None
 
 
+def test_a_bf_units_holes_say_their_place_along_it_is_assumed():
+    """Audit m8: THK does not dimension a BF's two holes along its length; they are centred, and say so."""
+    for name in ("BF10", "BF12", "BF15"):
+        assert screw_data.END_SUPPORTS[name].extra()["holes_along"].startswith("assumed: centred along"), name
+    assert "holes_along" not in screw_data.BK10.extra() and "holes_along" not in screw_data.FF10.extra()
+    assert "assumed: centred along its length" in " ".join(EndSupport.__doc__.split())
+
+
 def test_the_maker_hole_says_its_screws_head_must_bear():
     assert "its head wider than it" in hole.clearance(M4, d=5 * mm).explain("cnc")
 

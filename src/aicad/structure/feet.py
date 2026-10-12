@@ -1,0 +1,36 @@
+"""`feet_ok` (R1 spec §2): a machine's weight shared over its feet, each foot's share against its load window (the
+maker's: Sorbothane, Newport, RS PRO; `aicad.parts.drive_data.RATED_FEET`). The kernel measures it
+(`aicad.kernel.feet`): the built machine's mass and centre of mass, each `aicad.parts.Foot`'s contact point, the
+shares of equal-stiffness feet under a rigid machine. Pure Python."""
+from dataclasses import dataclass
+
+from aicad.checks import Declaration
+from aicad.core.graph import ModelError
+from aicad.core.part import Assembly
+from aicad.core.units import value_text
+from aicad.errors import caller_source
+
+__all__ = ["FeetOk", "feet_ok"]
+
+
+@dataclass(frozen=True, eq=False)
+class FeetOk(Declaration):
+    """`feet_ok(self)`'s declaration: `machine`, the assembly standing on its feet (the checking part)."""
+
+    machine: object = None
+
+    def default_name(self) -> str:
+        return "feet_ok"
+
+
+def feet_ok(machine, *, name: str | None = None) -> FeetOk:
+    """The machine's weight over its feet (every `aicad.parts.Foot` below it, at any depth): each foot's share,
+    for equal-stiffness feet under a rigid machine (W/n plus the centre of mass's offset shared by each foot's
+    lever), within its load window. Over the window fails (a larger foot, or more); under it warns `foot-load`
+    (it isolates poorly: Sorbothane's 20 to 30% deflection); a foot with no rating (a 3M Bumpon) is refused,
+    naming rated feet. Yield it in the machine's own checks(): `yield feet_ok(self)`."""
+    source = caller_source()
+    if not isinstance(machine, Assembly):
+        raise ModelError(f"feet_ok takes the machine standing on its feet, feet_ok(self) in its checks(), got "
+                         f"{value_text(machine)}", code="bad-check-args", source=source)
+    return FeetOk(machine, name=name, source=source)

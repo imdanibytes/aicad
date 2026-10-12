@@ -353,6 +353,10 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             for s in decl.supports:
                 _child(node, s.target.owner if isinstance(s.target, Port) else s.target, decl)
             return measure_holds(view(node), decl, profile, declared or [], _MASS.get() or MassReader(node, profile))
+        if type(decl).__name__ == "FeetOk":  # R1: the machine's weight over its rated feet
+            from aicad.kernel.feet import measure_feet
+
+            return measure_feet(node, decl, profile)
         if isinstance(decl, BeltRule):  # G2b
             from aicad.checks import _MASS
             from aicad.kernel.belt_checks import measure_belt_rule

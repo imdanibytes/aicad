@@ -52,14 +52,15 @@ class Exported:
         return self.part.owner
 
     def ported_parts(self) -> tuple:
-        """Every part the motion names: what a motion port's assembly must hold as its own children."""
-        return (*self.moving, *getattr(self, "rides", ()))
+        """Every part the motion names: what a motion port's assembly must hold as its own children (R1: a slide's
+        drag chains too)."""
+        return (*self.moving, *getattr(self, "rides", ()), *getattr(self, "chains", ()))
 
 
 class Slide(Exported):
-    """`mech.Slide(part, along, range, *, at=None, carried=(), rides=())` (D1 spec §4): `part` (a direct child)
-    slides along `along` (`"+x"` ... `"-z"` or a direction, in the assembly's axes) over `range` (low, high), built
-    at `at` (default low). `range`, `at` and every position (`to()`, a stroke's labels) are on one scale along the
+    """`mech.Slide(part, along, range, *, at=None, carried=(), rides=(), chains=())` (D1 spec §4): `part` (a direct
+    child) slides along `along` (`"+x"` ... `"-z"` or a direction, in the assembly's axes) over `range` (low, high),
+    built at `at` (default low). `range`, `at` and every position (`to()`, a stroke's labels) are on one scale along the
     slide that you choose, not offsets from where the part is placed: `at` says where on it the part is built, and
     position p moves it p - at from there (its placement is never read). A carriage placed at x = 40mm + travel takes
     `range=(-50*mm, 130*mm), at=40*mm + travel` or, the same motion, `range=(-90*mm, 90*mm), at=travel`. `carried`
@@ -67,11 +68,13 @@ class Slide(Exported):
     the lead screw: what it touches by design) are never swept against the moving parts. `turns(self, slide)`
     proves the whole range; `slide.to(position)` is the slide elsewhere, for `reach(..., at=)`. Only `part` and
     `carried` move: a part placed on the carriage (a clamped tool) left out of `carried` stays put at every pose, and
-    a check it then fails names it ("tube does not move at carriage at 0mm; ... list it in carried=")."""
+    a check it then fails names it ("tube does not move at carriage at 0mm; ... list it in carried="). `chains` (R1):
+    `aicad.parts.DragChain` children fixed at mid-stroke, whose loop rolls at half the part's travel (`half`): in
+    `turns` against still parts and the slide's own (never its rides), and in `to()`."""
 
     port_name = "travel"
 
-    def __init__(self, part, along, range, *, at=None, carried=(), rides=()):
+    def __init__(self, part, along, range, *, at=None, carried=(), rides=(), chains=()):
         source = caller_source()
         if not isinstance(part, Part):
             raise GearError(f"Slide takes a child part (self.carriage), got {value_text(part)}", source=source)
@@ -96,6 +99,11 @@ class Slide(Exported):
         self.part, self.vector, self.at = part, vector, position
         self.carried = expand(carried, "Slide carried", source)
         self.rides = expand(rides, "Slide rides", source)
+        self.chains = _chains(chains, source)
+        both = next((c for c in self.chains if any(c is m for m in self.moving)), None)
+        if both is not None:
+            raise GearError(f"Slide chains: {short_name(both)} is also the slide's part or carried, but its loop rolls "
+                            f"at half the slide's travel: list it in chains= alone", source=source)
 
     def __repr__(self) -> str:
         return f"Slide({short_name(self.part)}, {self.lo:g} to {self.hi:g}mm)"
@@ -125,6 +133,11 @@ class Slide(Exported):
         """The motion from where the part is built to `position` (mm along the slide)."""
         return Shift(tuple(round((position - self.at) * c, 12) + 0.0 for c in self.vector), frame=self.frame)
 
+    def half(self, position: float) -> Shift:
+        """A drag chain's loop's motion (R1): half the part's, from where it is built (a chain fixed at mid-stroke
+        rolls its loop at half the carriage's speed: igus)."""
+        return Shift(tuple(round((position - self.at) * c / 2, 12) + 0.0 for c in self.vector), frame=self.frame)
+
     def label(self, position: float) -> str:
         return f"{short_name(self.part)} at {position:g}mm"
 
@@ -133,8 +146,24 @@ class Slide(Exported):
         source = caller_source()
         p = require(position, "length", "Slide.to position", source).value
         self.check(p, "Slide.to", source)
-        move = self.shift(p)
-        return Moved(self.label(p), tuple((m, move) for m in self.moving), (self,))  # A1: held to its export
+        move, half = self.shift(p), self.half(p)
+        return Moved(self.label(p), (*((m, move) for m in self.moving), *((c, half) for c in self.chains)),
+                     (self,))  # A1: held to its export
+
+
+def _chains(chains, source) -> tuple:
+    """`Slide(chains=)` (R1): the drag chains whose loop the slide rolls at half its travel (`aicad.parts.DragChain`
+    children of the slide's own assembly)."""
+    if not chains:
+        return ()
+    from aicad.parts.frame import DragChain
+
+    out = expand(chains if isinstance(chains, (list, tuple)) else (chains,), "Slide chains", source)
+    for c in out:
+        if not isinstance(c, DragChain):
+            raise GearError(f"Slide chains takes aicad.parts.DragChain children (their loop rolls at half the slide's "
+                            f"travel), got {value_text(c)}", source=source)
+    return out
 
 
 def _ends(supports, coupler, source) -> tuple:

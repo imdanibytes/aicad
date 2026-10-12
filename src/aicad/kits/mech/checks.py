@@ -405,8 +405,9 @@ def _children(assembly, parts, what: str, source, whose: str | None = None, moti
 
 def _slide_turns(assembly, slide, steps, over, also, name, source, allow=()) -> RigidSweep:
     """`turns(self, slide)`: its part and carried parts along `slide.vector`, from the range's low end to its high
-    (or from where it is built, `over` further), against every still unit (`_units`) but its rides."""
-    _children(assembly, slide.moving, "slide", source, motion=slide)
+    (or from where it is built, `over` further), against every still unit (`_units`) but its rides; a drag chain's
+    loop on it (R1, `Slide(chains=)`) at half its travel, against them and the still units."""
+    _children(assembly, (*slide.moving, *slide.chains), "slide", source, motion=slide)
     if over is None:
         p0, p1 = slide.lo, slide.hi
     else:
@@ -422,12 +423,16 @@ def _slide_turns(assembly, slide, steps, over, also, name, source, allow=()) -> 
 
     def at(t: float):
         p = p0 + t * (p1 - p0)
-        move = slide.shift(p)
-        return slide.label(round(p, 6)), tuple((m, move) for m in slide.moving)
+        move, half = slide.shift(p), slide.half(p)
+        return slide.label(round(p, 6)), (*((m, move) for m in slide.moving), *((c, half) for c in slide.chains))
 
-    extra = _also(also, assembly, source, set(slide.moving))
-    sweep = _stroke(assembly, slide.moving, (), at, n, abs(p1 - p0), extra, slide.rides,
+    extra = _also(also, assembly, source, {*slide.moving, *slide.chains})
+    ridden = _leaves(slide.rides)
+    # each loop against its slide's own parts, which it moves apart from (the slide's, vouched for by its export: A1)
+    chained = tuple((c, m) for c in slide.chains for m in _leaves(slide.moving) if m not in ridden)
+    sweep = _stroke(assembly, (*slide.moving, *slide.chains), (), at, n, abs(p1 - p0), extra + chained, slide.rides,
                     name if name is not None else f"turns({short_name(slide.part)})", source)
+    sweep = dataclasses.replace(sweep, named=_named(extra)) if chained else sweep
     return dataclasses.replace(sweep, allow=allow, named=sweep.named + _allowed_parts(allow)) if allow else sweep
 
 
@@ -567,9 +572,9 @@ def _train_turns(assembly, train, steps, over, also, name, source) -> RigidSweep
     """`turns(self, train)`: the input turned by k·over/steps from where the members are placed (`_samples`:
     default `train.period`, the longest link's), every member by its own motion (`Spin`) and each carried part by
     its member's (`Spin.carrier`), each link's two members checked (and the pairs `also`)."""
-    _children(assembly, train.members + tuple(part for part, _ in train.carried), "train", source,
-              "a train's members and carried parts", motion=train)
-    moving = set(train.members) | {part for part, _ in train.carried}
+    _children(assembly, train.members + tuple(part for part, _ in train.carried) + _train_chains(train), "train",
+              source, "a train's members and carried parts", motion=train)
+    moving = set(train.members) | {part for part, _ in train.carried} | set(_train_chains(train))
     extra = _also(also, assembly, source, moving)
     label_name = name if name is not None else f"turns({', '.join(short_name(m) for m in train.members)})"
     lifts = [link.b for link in train.links if train.kind(link.b) in ("lift", "belt")]
@@ -590,6 +595,11 @@ def _train_turns(assembly, train, steps, over, also, name, source) -> RigidSweep
     return RigidSweep(steps=tuple(run), pairs=pairs, slack=slack, slack_along=along, engaged=engaged,
                       code="gear-interference", fix=TRAIN_FIX, apart_code="gear-mesh-gap", apart_fix=TRAIN_APART,
                       source=source, name=label_name, named=_named(extra))
+
+
+def _train_chains(train) -> tuple:
+    """The drag chains (R1, `Slide(chains=)`) on the slides a train's lead-screw and belt links drive."""
+    return tuple(c for m in train.members if train.slide(m) is not None for c in train.slide(m).chains)
 
 
 def _lift_turns(assembly, train, lifts, steps, over, extra, label_name, source) -> RigidSweep:
@@ -635,7 +645,13 @@ def _lift_stroke(assembly, train, lifts, steps, over, extra, label_name, source,
                                                          f"turns over: {short_name(m)} at")
         if why is not None:
             raise _bad(why, source)
+    # R1: a slide link's drag chains roll at half its member's travel (`Slide(chains=)`), swept against still parts
+    # and against the member and the parts it carries
+    chains = tuple((c, m) for m in lifts if train.slide(m) is not None for c in train.slide(m).chains)
     translating = tuple(lifts) + tuple(part for part, member in train.carried if member in lifts)
+    chained = tuple((c, p) for c, m in chains for p in (m, *(part for part, member in train.carried if member is m))
+                    if p not in _leaves(train.rides))
+    translating += tuple(c for c, _ in chains)
     gears = [link for link in train.links if train.kind(link.b) not in ("lift", "belt")]
     rest = tuple((link.a, link.b) for link in gears)
     n = STROKE_STEPS if steps is None else _steps(steps, source)
@@ -651,9 +667,10 @@ def _lift_stroke(assembly, train, lifts, steps, over, extra, label_name, source,
                       for m in train.members if m not in still_pulleys)
         spins = {m: s for m, _, s in moves}
         held = tuple((part, _follow(spins[member], member)) for part, member in train.carried)
+        halves = tuple((c, Shift(tuple(v / 2 for v in spins[m].vector), frame=spins[m].frame)) for c, m in chains)
         label = f"{short_name(train.input)} {_signed(d)}deg" + "".join(
             f" ({short_name(m)} {_signed(motion(m, d).value, '.4g')}mm)" for m in lifts)
-        return label, tuple((m, s) for m, _, s in moves) + held
+        return label, tuple((m, s) for m, _, s in moves) + held + halves
 
     # the bisection's bound: the most any unit translates, a nut or a rack (and the parts each carries)
     stroke = max(abs(motion(m, span).value) for m in train.members if train.kind(m) != "turn")
@@ -661,9 +678,10 @@ def _lift_stroke(assembly, train, lifts, steps, over, extra, label_name, source,
     # member (a gear, a pulley on the screw's end) is, at the samples, as it turns
     ridden = train.rides + tuple(dict.fromkeys(d for d in (train.driver(m) for m in lifts) if d is not None))
     slack = min((slack_for(pair_relation(link.pair)[3]).value for link in gears), default=0.0) * mm
-    return _stroke(assembly, translating, rest, at, n, stroke, extra, ridden, label_name, source, slack=slack,
-                   along=tuple(_along(link.pair) for link in gears),
-                   engaged=tuple(_engaged(link.pair) for link in gears))
+    sweep = _stroke(assembly, translating, rest, at, n, stroke, extra + chained, ridden, label_name, source,
+                    slack=slack, along=tuple(_along(link.pair) for link in gears),
+                    engaged=tuple(_engaged(link.pair) for link in gears))
+    return dataclasses.replace(sweep, named=_named(extra)) if chained else sweep
 
 
 def _swing_turns(assembly, swing, followers, steps, also, name, source) -> RigidSweep:
@@ -708,15 +726,18 @@ def _swing_turns(assembly, swing, followers, steps, also, name, source) -> Rigid
 
 def _relative(a, b, slides, deform) -> frozenset:
     """The slides along which `a` and `b` move apart (G2b): those that move one and not the other; a belt also
-    deforms along each slide that moves some of its wraps and clamps but not all (`deform`)."""
+    deforms along each slide that moves some of its wraps and clamps but not all (`deform`); a drag chain's loop (R1,
+    `Slide(chains=)`) moves at half its slide's speed, so apart from that slide's parts as well as from still ones."""
     def moved(p):
         return frozenset(k for k, s in enumerate(slides)
-                         if p in _leaves(s.moving) or (p in deform and k in deform[p][0]))
+                         if p in _leaves(s.moving) or p in s.chains or (p in deform and k in deform[p][0]))
 
     def bent(p):
         return deform[p][1] if p in deform else frozenset()
 
-    return (moved(a) ^ moved(b)) | bent(a) | bent(b)
+    halves = frozenset(k for k, s in enumerate(slides) for p, q in ((a, b), (b, a))
+                       if p in s.chains and q in _leaves(s.moving))
+    return (moved(a) ^ moved(b)) | bent(a) | bent(b) | halves
 
 
 class _Grid:
@@ -740,10 +761,12 @@ class _Grid:
 
     def moves(self, part, i: int) -> float:
         """How fast `slides[i]` moves `part`, per mm of its own travel: 1 for a part it moves (a pattern: any of its
-        instances; a belt it moves whole: G2b final fixes), else 0."""
+        instances; a belt it moves whole: G2b final fixes), 0.5 for a drag chain's loop on it (R1), else 0."""
         slide = self.slides[i]
         if any(part is b for b in self.rigid[i]):
             return 1.0
+        if part in slide.chains:
+            return 0.5
         items = part.instances if isinstance(part, PartPattern) else (part,)
         return 1.0 if any(p in _leaves(slide.moving) for p in items) else 0.0
 
@@ -771,12 +794,13 @@ def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
     cutter may enter the part up to `depth`."""
     from aicad.kits.mech.belt import Belt
 
-    moving = tuple(dict.fromkeys(p for s in slides for p in _leaves(s.moving)))  # A1: a sub-assembly's parts
+    # A1: a sub-assembly's parts; R1: a slide's drag chains, whose loop rolls at half its travel
+    moving = tuple(dict.fromkeys(p for s in slides for p in (*_leaves(s.moving), *s.chains)))
     for s in slides:
-        _children(assembly, s.moving, "slide", source, motion=s)
-    rides = {(id(m), id(r)) for s in slides for m in _leaves(s.moving) for r in _leaves(s.rides)}
+        _children(assembly, (*s.moving, *s.chains), "slide", source, motion=s)
+    rides = {(id(m), id(r)) for s in slides for m in (*_leaves(s.moving), *s.chains) for r in _leaves(s.rides)}
     each = len(slides) > 2
-    ridden = [{(id(m), id(r)) for m in _leaves(s.moving) for r in _leaves(s.rides)} for s in slides]
+    ridden = [{(id(m), id(r)) for m in (*_leaves(s.moving), *s.chains) for r in _leaves(s.rides)} for s in slides]
     units = _units(assembly)
     belts = [c for c in units if isinstance(c, Belt)]
     deform = {}
@@ -849,13 +873,16 @@ def _listed(names) -> str:
 
 def _moves_at(slides, positions) -> dict:
     """Each moving unit's motion with the slides at `positions` (mm), by id: the sum of the slides that move it (A1:
-    of those in one frame; slides of two sub-assemblies, whose axes differ, composed)."""
+    of those in one frame; slides of two sub-assemblies, whose axes differ, composed); a drag chain's loop half its
+    slide's (R1)."""
     from aicad.checks import Composed, sum_shifts
 
     out = {}
     for s, p in zip(slides, positions):
         for m in s.moving:
             out.setdefault(id(m), (m, []))[1].append(s.shift(p))
+        for c in s.chains:
+            out.setdefault(id(c), (c, []))[1].append(s.half(p))
     moves = {}
     for key, (m, shifts) in out.items():
         parts = sum_shifts(shifts)

@@ -1,6 +1,6 @@
-"""Feet and controller boards (G2b spec §1): `Foot` (3M Bumpon self-adhesive, Keystone screw-on) and `Board` (an
-Arduino Uno with a CNC shield, the EiBotBoard, BTT SKR Mini E3 V3, MKS DLC32), each with its sourced outline and
-holes. Pure Python."""
+"""Feet and controller boards (G2b spec §1): `Foot` (3M Bumpon self-adhesive, Keystone screw-on; R1: rated feet,
+Sorbothane, Newport, RS PRO) and `Board` (an Arduino Uno with a CNC shield, the EiBotBoard, BTT SKR Mini E3 V3, MKS
+DLC32), each with its sourced outline and holes. Pure Python."""
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder, Holes
 from aicad.core.part import Part
@@ -13,12 +13,15 @@ WELL = 8 * mm  # the clear well round each board hole in the components envelope
 
 
 class Foot(Part):
-    """A bumper foot (`Foot("SJ5003")`, `Foot("720")`): origin at the face it mounts by, +z into the part it holds,
-    its body below (−z). A dome or a cylinder is its d x h envelope; a square a d x d x h block; a Keystone screw-on
-    foot a cylinder with its screw's hole and, from its bottom, the counterbore its head sits in. Ports `base` (the
-    mounting face, n +z: `joint(self.plate.foot_a, self.feet[0].base)`) and on a screw foot `screw` (the
-    counterbore's floor, n −z, hardware its screw). A dome is modelled as its full d x h cylinder, an envelope: its
-    volume, and so its mass, reads about three times a real dome's (SJ5027: 1.75g against about 0.6g)."""
+    """A bumper foot (`Foot("SJ5003")`, `Foot("720")`, `Foot("SORBOTHANE_150_70")`): origin at the face it mounts by,
+    +z into the part it holds, its body below (−z). A dome or a cylinder is its d x h envelope; a square a d x d x h
+    block; a Keystone screw-on foot a cylinder with its screw's hole and, from its bottom, the counterbore its head
+    sits in; a Sorbothane hemisphere its d x h envelope (self-adhesive); a stud mount (Newport, RS PRO) its d x h
+    body, its stud's thread its spec's `screw` (the part it holds is tapped for it). A rated foot's spec carries its
+    load window (`feet_ok`). Ports `base` (the mounting face, n +z: `joint(self.plate.foot_a, self.feet[0].base)`)
+    and on a screw foot `screw` (the counterbore's floor, n −z, hardware its screw). A dome is modelled as its full
+    d x h cylinder, an envelope: its volume, and so its mass, reads about three times a real dome's (SJ5027: 1.75g
+    against about 0.6g)."""
 
     process = "none"
     material = "rubber"

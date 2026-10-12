@@ -1,9 +1,10 @@
 """The belt drive's and the plotter's bought-in data (G2b spec §1): GT2 pulleys, idlers and belt; the Gates rules a
-belt drive is checked by; hobby servos and their horns; bumper feet; controller boards; NEMA 17 torque; and the
-constants the sizing checks use (friction, efficiency, safety factor, limits). Every value is a `Sourced` value
-(`aicad.cards`' type), a count or a `Factor` with its `Source`: `standard` (the GT2 profile's geometry), `maker`
-(Gates' Light Power & Precision manual, Misumi, TowerPro, NSK, 3M, Keystone, Arduino, BTT, MKS, MOONS, THK,
-Oriental Motor, Evil Mad Scientist) or `typical` (NopSCADlib and MCAD, vendor listings, project docs; and every value
+belt drive is checked by; hobby servos and their horns; bumper feet (R1: rated feet with their load windows,
+Sorbothane's, Newport's and RS PRO's); controller boards; NEMA 17 torque; and the constants the sizing checks use
+(friction, efficiency, safety factor, limits). Every value is a `Sourced` value (`aicad.cards`' type), a count or a
+`Factor` with its `Source`: `standard` (the GT2 profile's geometry), `maker` (Gates' Light Power & Precision manual,
+Misumi, TowerPro, NSK, 3M, Keystone, Arduino, BTT, MKS, MOONS, THK, Oriental Motor, Evil Mad Scientist, Sorbothane,
+Newport) or `typical` (NopSCADlib and MCAD, vendor listings, project docs; and every value
 no source gives, its note beginning "assumed:"). A size the tables lack is `bad-part`, naming the sizes they have.
 
 The numbers come from docs/superpowers/research/research_notes/Belts and the plotter drive/ (belt_drive_practice.md,
@@ -17,8 +18,8 @@ from dataclasses import dataclass, field
 from typing import ClassVar
 
 from aicad.cards._core import Source, Sourced, sourced
-from aicad.catalog import M2_5, M3, M4, M5, Bolt
-from aicad.core.units import N, Hz, Quantity, deg, g, m, mm, require, rpm, s, value_text
+from aicad.catalog import M2_5, M3, M4, M5, M6, M8, Bolt
+from aicad.core.units import N, Hz, Quantity, deg, g, kg, m, mm, require, rpm, s, value_text
 from aicad.errors import caller_source
 from aicad.parts.data import _BoughtIn, _refuse
 
@@ -143,6 +144,20 @@ KEYSTONE_SCREW = Source("a Keystone foot's metric screw", "#4 M3 (hole 3.2), #4 
                         "#10 M5", "typical",
                         note="assumed: the research's reading of the through holes (a #4 is 2.84mm, so an M3 passes "
                              "only a 3.2 hole); #10 as M5 is a guess")
+SORBOTHANE = Source("Sorbothane isolation hemisphere (PSA)", "load range per hemisphere, 50 and 70 duro; 'expect a "
+                    "20 to 30% deflection when statically loaded'", "maker",
+                    url="https://www.sorbothane.com/sorbothane-products/standard-industrial-products/product/"
+                        "isolation-hemisphere-with-psa/",
+                    note="lb converted at 0.4536kg; under the window it isolates poorly, over it it bottoms out")
+NEWPORT_FOOT = Source("Newport M-SA2-FT-70 Sorbothane foot", "70 duro, M6 thread, 25.4mm tall, Ø38.1 base, 8 to 12kg "
+                      "per mount", "maker", url="https://www.newport.com/p/M-SA2-FT-70")
+RS_PRO_MOUNT = Source("RS PRO cylindrical anti-vibration mount 1264314", "30 x 30mm, M8, 60 Shore A, 54.56kg "
+                      "compression", "typical", url="https://uk.rs-online.com/web/p/anti-vibration-mounts/1264314",
+                      note="a reseller's search summary; no lower bound: so stiff a mount damps rather than isolates "
+                           "at a desktop machine's load")
+BUMPON_UNRATED = Source("3M Bumpon product pages", "hardness and size; 'high load-bearing capacity', no number",
+                        "maker", url="https://www.3m.com/3M/en_US/p/dc/v000057377/",
+                        note="3M publishes no load rating for a Bumpon")
 ARDUINO = Source("Arduino Uno R3 datasheet (A000066)", "§5.4: 68.58 x 53.34, 4 x Ø3.20 holes", "maker",
                  url="https://docs.arduino.cc/resources/datasheets/A000066-datasheet.pdf",
                  note="NopSCADlib's ArduinoUno3 agrees; a CNC Shield V3 has the same footprint")
@@ -614,9 +629,12 @@ def horn(style: str = "single") -> HornSpec:
 
 @dataclass(frozen=True, repr=False)
 class FootSpec(_BoughtIn):
-    """A bumper foot: `family` "dome", "cylinder" or "square" (a 3M Bumpon, self-adhesive: `d` across, `h` tall) or
+    """A bumper foot: `family` "dome", "cylinder" or "square" (a 3M Bumpon, self-adhesive: `d` across, `h` tall),
     "screw" (a Keystone recessed bumper: a `d` x `h` cylinder, a `cb_d` x `cb_depth` counterbore from its bottom for
-    the head, a `hole_d` hole for its `screw`)."""
+    the head, a `hole_d` hole for its `screw`), "hemisphere" (a Sorbothane hemisphere, self-adhesive) or "stud" (a
+    mount with a threaded stud up, its `screw`, into a tapped hole of the part it holds). R1: `load_min`/`load_max`
+    (masses) are its load window per foot, the maker's; None where none is published (a Bumpon: `feet_ok` names
+    it unrated)."""
 
     kind: ClassVar[str] = "foot"
     aliases: ClassVar[tuple[str, ...]] = ("foot", "feet", "bumper", "bumper foot", "bumpon", "rubber foot")
@@ -629,14 +647,39 @@ class FootSpec(_BoughtIn):
     cb_depth: Quantity | None = None
     hole_d: Quantity | None = None
     screw: Bolt | None = None
+    load_min: Quantity | None = None
+    load_max: Quantity | None = None
     source: str = field(default="", compare=False)
 
     @property
     def part(self) -> str:
         return f'Foot("{self.name}")'
 
+    def window(self) -> str:
+        """`"6.35kg to 13.6kg per foot (Sorbothane ...)"`, or `"no load rating (3M ...)"`."""
+        if self.load_max is None:
+            return f"no load rating ({self._unrated()})"
+        lo = f"{self.load_min.value / 1000:.3g}kg to " if self.load_min is not None else "up to "
+        where = getattr(self.load_max, "source", None)
+        own = self.source or "your own (no source given)"
+        return f"{lo}{self.load_max.value / 1000:.3g}kg per foot ({where.title if where is not None else own})"
+
+    def _unrated(self) -> str:
+        """Why a foot has no load window: 3M's Bumpons have none; aicad read Keystone's catalogue for its sizes; a
+        foot of your own names its maker's."""
+        made = getattr(self.d, "source", None)
+        if made is BUMPON:
+            return BUMPON_UNRATED.note
+        if made is KEYSTONE:
+            return "none recorded from Keystone's catalogue, read for its sizes"
+        return "none given: FootSpec(..., load_min=, load_max=), its maker's window per foot"
+
     def extra(self) -> dict:
-        return {"screw": f"{self.screw.name} ({KEYSTONE_SCREW.where})"} if self.screw is not None else {}
+        out = {"load": self.window()}
+        if self.screw is not None:
+            out["screw"] = (f"{self.screw.name} ({KEYSTONE_SCREW.where})" if self.family == "screw" else
+                            f"{self.screw.name} stud, into a tapped hole of the part it holds")
+        return out
 
 
 _BUMPON = {"SJ5382": ("dome", 6.4, 1.9), "SJ5302": ("dome", 7.9, 2.2), "SJ5306": ("dome", 9.5, 3.8),
@@ -653,16 +696,40 @@ _KEYSTONE = {"720": (12.7, 6.4, 6.4, 4.7, 3.2, M3), "721": (15.9, 7.9, 6.4, 4.7,
              "726": (27.0, 11.1, 11.9, 5.9, 5.1, M5), "727": (14.3, 9.5, 5.5, 4.7, 2.9, M2_5),
              "728": (19.1, 11.1, 6.7, 6.4, 3.8, M3), "729": (23.8, 15.9, 9.1, 8.3, 4.4, M4)}
 KEYSTONE_FEET = {n: FootSpec(n, "screw", *_s(v[:5], KEYSTONE), screw=v[5]) for n, v in _KEYSTONE.items()}
-FEET = {**BUMPONS, **KEYSTONE_FEET}
+# R1: rated feet. Sorbothane's hemispheres (diameter in inches, height half of it) at 50 and 70 duro, lb per foot
+_SORBOTHANE = {(1.5, 50): (7, 14), (1.75, 50): (12, 19), (2.0, 50): (17, 24), (2.25, 50): (31, 42),
+               (2.5, 50): (45, 60), (1.5, 70): (14, 30), (1.75, 70): (15, 27), (2.0, 70): (25, 38),
+               (2.25, 70): (38, 52), (2.5, 70): (60, 80)}
+LB = 0.4536  # kg per lb
+
+
+def _sorbothane(d_in: float, duro: int, lo_lb: float, hi_lb: float) -> FootSpec:
+    d = d_in * 25.4
+    return FootSpec(f"SORBOTHANE_{round(d_in * 100)}_{duro}", "hemisphere", sourced(d * mm, SORBOTHANE),
+                    sourced(d / 2 * mm, SORBOTHANE), load_min=sourced(lo_lb * LB * kg, SORBOTHANE),
+                    load_max=sourced(hi_lb * LB * kg, SORBOTHANE))
+
+
+SORBOTHANE_FEET = {f.name: f for f in (_sorbothane(d, duro, lo, hi) for (d, duro), (lo, hi) in _SORBOTHANE.items())}
+NEWPORT_M_SA2_FT_70 = FootSpec("NEWPORT_M_SA2_FT_70", "stud", *_s((38.1, 25.4), NEWPORT_FOOT), screw=M6,
+                               load_min=sourced(8 * kg, NEWPORT_FOOT), load_max=sourced(12 * kg, NEWPORT_FOOT))
+RS_PRO_1264314 = FootSpec("RS_PRO_1264314", "stud", *_s((30, 30), RS_PRO_MOUNT), screw=M8,
+                          load_max=sourced(54.56 * kg, RS_PRO_MOUNT))
+RATED_FEET = {**SORBOTHANE_FEET, NEWPORT_M_SA2_FT_70.name: NEWPORT_M_SA2_FT_70, RS_PRO_1264314.name: RS_PRO_1264314}
+globals().update(SORBOTHANE_FEET)  # SORBOTHANE_150_70 ... importable by name
+FEET = {**BUMPONS, **KEYSTONE_FEET, **RATED_FEET}
 globals().update({name: spec for name, spec in BUMPONS.items()})  # SJ5003 ... importable by name
 globals().update({f"KEYSTONE_FOOT_{n}": spec for n, spec in KEYSTONE_FEET.items()})
 
 
 def foot(name: str = "SJ5003") -> FootSpec:
-    key = name.strip().upper().removeprefix("KEYSTONE").strip("_ ") if isinstance(name, str) else None
+    """A foot by name: a 3M Bumpon ("SJ5003"), a Keystone foot ("720"), a rated foot ("SORBOTHANE_150_70", a maker's
+    part number as written: "Newport M-SA2-FT-70", "RS PRO 1264314")."""
+    key = (name.strip().upper().replace("-", "_").replace(" ", "_").removeprefix("KEYSTONE").strip("_ ")
+           if isinstance(name, str) else None)
     if key not in FEET:
-        _refuse("Foot", name, f"3M Bumpons {', '.join(BUMPONS)} and Keystone feet {', '.join(KEYSTONE_FEET)}",
-                "Foot(spec=FootSpec(...))")
+        _refuse("Foot", name, f"3M Bumpons {', '.join(BUMPONS)}, Keystone feet {', '.join(KEYSTONE_FEET)} and "
+                f"rated feet {', '.join(RATED_FEET)}", "Foot(spec=FootSpec(...))")
     return FEET[key]
 
 
@@ -1000,4 +1067,5 @@ __all__ = [
     "pullout_shape_at", "screw_efficiency", "servo",
     "stock_lengths", "teeth_factor", "CLAMP_TEETH_MIN_SOURCE", "CLAMP_TEETH_SOURCE", "HOBBY_LOOPS_SOURCE",
     "LONG_SPAN_SOURCE", "MESH_TEETH_SOURCE", "PRINTER_PULLEYS", *BUMPONS, *(f"KEYSTONE_FOOT_{n}" for n in KEYSTONE_FEET),
+    "RATED_FEET", "SORBOTHANE_FEET", *SORBOTHANE_FEET, "NEWPORT_M_SA2_FT_70", "RS_PRO_1264314",
 ]

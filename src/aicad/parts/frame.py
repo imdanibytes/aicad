@@ -1,16 +1,19 @@
 """A router's frame parts (R1 spec §2): `Extrusion` (a Misumi T-slot profile: its outline, its slots as channels a
-T-nut's core sits in, its tapped ends; in `holds` its catalog section, never a slice), `TNut` and `Bracket`. Pure
-Python."""
+T-nut's core sits in, its tapped ends; in `holds` its catalog section, never a slice), `TNut`, `Bracket` and
+`DragChain`. Pure Python."""
+import math
+
 from aicad.core.datums import Datum
-from aicad.core.features import Box, Extrude, Holes
+from aicad.core.features import Box, Cylinder, Extrude, Holes
 from aicad.core.part import Part
 from aicad.core.sketch import Sketch
-from aicad.core.units import Length, Quantity, mm
+from aicad.core.units import Length, Quantity, mm, require
 from aicad.core.xyz import xyz
+from aicad.errors import caller_source
 from aicad.hole import tapped
-from aicad.parts.data import _maker_holes, _plain, _screw_hardware
-from aicad.parts.frame_data import (HBLFSN5, HFS5_2020, HNTT5_5, TAP_DEPTH, BracketSpec, ExtrusionSpec, TNutSpec,
-                                    bracket, extrusion, t_nut)
+from aicad.parts.data import PartError, _maker_holes, _plain, _screw_hardware
+from aicad.parts.frame_data import (HBLFSN5, HFS5_2020, HNTT5_5, IGUS_08_CHAINS, TAP_DEPTH, BracketSpec, ChainSpec,
+                                    ExtrusionSpec, TNutSpec, bracket, drag_chain, extrusion, t_nut)
 
 
 class Extrusion(Part):
@@ -153,3 +156,62 @@ class Bracket(Part):
         self.port("face_b", self.face_b_frame)
         self.port("screws_a", self.holes_a, **_screw_hardware(s.screw))
         self.port("screws_b", self.holes_b, **_screw_hardware(s.screw))
+
+
+class DragChain(Part):
+    """A cable drag chain's loop (`DragChain("IGUS_08_20_R38", stroke=300*mm)`): its bend, a half ring of its outer
+    section round its radius `r` (to its pitch line), in the xz plane: the lower run's end at the origin, the upper
+    run's 2·r above it, both running off along -x, the bend bulging +x, `outer_w` wide across y. Its `length` (igus':
+    L = S/2 + K, whole links) and `links` for the `stroke`; `pitch` for a generic chain (unpublished). Placed where
+    its bend sits with the carriage built (`bend(position)`: from the fixed end along the runs, for the moving end
+    `position` from mid-stroke), it rolls at half the carriage's travel: `mech.Slide(..., chains=[self.chain])`.
+    The runs are not modelled (keep their tray clear): `turns` sweeps the loop. Ports `lower`, `upper` (the runs'
+    ends at the bend, n -x)."""
+
+    process = "none"
+    material = "pa"  # igus PA (an envelope: a solid half ring weighs about twice the real loop's)
+    spec: ChainSpec = IGUS_08_CHAINS["IGUS_08_20_R38"]
+    stroke: Length = 300 * mm
+    pitch: Length = 0 * mm  # 0: the spec's
+
+    def __init__(self, name=None, **params):
+        if name is not None:
+            params["spec"] = drag_chain(name)
+        super().__init__(**params)
+
+    @property
+    def _pitch(self):
+        if self.pitch.value < 0:
+            raise PartError(f"DragChain(\"{self.spec.name}\") pitch is a link's length over 0 (0: the spec's), got "
+                            f"{self.pitch}", source=caller_source())
+        return self.pitch if self.pitch.value > 0 else self.spec.pitch
+
+    @property
+    def length(self):
+        if self._pitch is None:
+            raise PartError(f"DragChain(\"{self.spec.name}\"): its pitch is unpublished: give it, pitch=15*mm",
+                            source=caller_source())
+        return self.spec.length(self.stroke, self._pitch)
+
+    @property
+    def links(self) -> int:
+        return round(self.length.value / self._pitch.value)
+
+    def bend(self, position) -> Quantity:
+        """How far the bend sits from the fixed end along the runs when the moving end is `position` from
+        mid-stroke: (L - π·R + position)/2."""
+        p = require(position, "length", "DragChain.bend position", caller_source()).value
+        return Quantity((self.length.value - math.pi * self.spec.r.value + p) / 2, "length")
+
+    def build(self):
+        s = self.spec
+        r, h, w = _plain(s.r), _plain(s.outer_h), _plain(s.outer_w)
+        self.ring = Cylinder(r + h / 2, w).at(0 * mm, -w / 2, r, axis="+y")
+        self.ring_frame = Datum.frame(at=(0 * mm, w / 2, r), normal="+y")
+        self.inner = Holes(2 * r - h).through(self.ring_frame)
+        self.half_frame = Datum.frame(at=(-(r + h), 0 * mm, 2 * r + h), normal="+z")
+        self.half = Extrude(Sketch.rect(2 * (r + h), 2 * w).on(self.half_frame), 2 * r + 2 * h, cut=True)
+        self.lower_frame = Datum.frame(normal="-x")
+        self.upper_frame = Datum.frame(at=(0 * mm, 0 * mm, 2 * r), normal="-x")
+        self.port("lower", self.lower_frame, hardware=s)
+        self.port("upper", self.upper_frame)

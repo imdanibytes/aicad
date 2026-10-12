@@ -156,7 +156,9 @@ def test_the_20t_idler_cites_each_value_to_its_own_source():
 def test_a_keystone_727_takes_an_m2_5_and_the_rest_as_before():
     assert dd.foot("727").screw.name == "M2_5" and dd.foot("727").hole_d == 2.9 * mm
     assert [dd.foot(n).screw.name for n in ("720", "723", "726")] == ["M3", "M4", "M5"]
-    assert dd.foot("720").extra()["screw"].startswith("M3 (") and dd.foot("SJ5003").extra() == {}
+    # R1 Task 10: a foot's catalog line names its load window, or that it has none
+    assert dd.foot("720").extra()["screw"].startswith("M3 (")
+    assert dd.foot("SJ5003").extra() == {"load": "no load rating (3M publishes no load rating for a Bumpon)"}
 
 
 def test_more_pins_on_the_data():

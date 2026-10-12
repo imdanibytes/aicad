@@ -1,18 +1,20 @@
 """A router's frame, bought in (R1 spec §2): aluminium T-slot extrusions (Misumi HFS5 and HFS6: their slot, section
 properties and mass; the torsion constant item and Bosch publish for their own 40x40s, and a labelled 0.1·I where
-Misumi publishes none), the T-nuts that sit in their slots and the corner brackets with Misumi's allowable loads.
+Misumi publishes none), the T-nuts that sit in their slots, the corner brackets with Misumi's allowable loads, igus'
+series 08 drag chain and a generic 10x15 one (length from the stroke, L = S/2 + K).
 Every value is a `Sourced` value or a `Factor` on its `Source`.
 
 The numbers come from docs/superpowers/research/research_notes/Router drive parts and tool tip/
 frame_motors_chains.md (retrieved 2026-10-12).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+import math
 from dataclasses import dataclass, field
 from typing import ClassVar
 
 from aicad.cards._core import Source, sourced
 from aicad.catalog import M3, M4, M5, M6, M8, Bolt
-from aicad.core.units import Quantity, g, m, mm
+from aicad.core.units import Quantity, g, m, mm, require
 from aicad.errors import caller_source
 from aicad.parts.data import PartError, _BoughtIn, _refuse
 from aicad.structure.data import ALUMINIUM_6063, HYDRO  # noqa: F401 (EN AW-6063, the profiles' metal: its data's)
@@ -285,7 +287,85 @@ def bracket(name: str = "HBLFSN5") -> BracketSpec:
     return BRACKETS[key]
 
 
-ITEMS = [*EXTRUSIONS.values(), *TNUTS.values(), *BRACKETS.values()]
-__all__ = ["ALUMINIUM_6063", "BRACKETS", "BracketSpec", "EXTRUSIONS", "ExtrusionSpec", "TNUTS", "TNutSpec", "HFS5_2020",
-           "HFS5_2040", "HFS5_2080", "HFS5_4040", "HFS6_3030", "HFS6_3060", "HNTT5_3", "HNTT5_4", "HNTT5_5", "HNTT6_5",
-           "HNTT6_6", *BRACKETS, "bracket", "extrusion", "t_nut"]
+# --- drag chains ------------------------------------------------------------------------------------------------------
+
+IGUS_08 = Source("igus E2 micro series 08", "inner height 15, outer 19.3, pitch 20; inner widths 10 to 50 (outer "
+                 "+8.2); R 025, 028, 038, 048 with bend height H 69, 75, 95, 115 and add-on K 120, 130, 160, 195; "
+                 "clearance H + 15", "maker", url="https://static.chipdip.ru/lib/417/DOC038417326.pdf",
+                 note="igus' length for a fixed end at mid-stroke: L = S/2 + K (e-chain calculation)")
+GENERIC_CHAIN = Source("a generic 10 x 15mm drag chain (VXB)", "inner 10 x 15, outer 15 x 23, R18, 'Total Bending "
+                       "Height: 51 mm'", "typical",
+                       url="https://vxb.com/es/products/10-x-15-mm-inner-height-by-width-drag-chain-cable",
+                       note="its pitch is unpublished: a parameter (K = π·R + 2·pitch, the igus rule); assumed: "
+                            "its clearance H + 15, igus' rule")
+
+
+@dataclass(frozen=True, repr=False)
+class ChainSpec(_BoughtIn):
+    """A cable drag chain: inner `inner_h` x `inner_w`, outer `outer_h` x `outer_w`, `pitch` per link (None:
+    unpublished, a parameter), bend radius `r` (to its pitch line), bend height `bend_h` (outer to outer), `k` the
+    length's add-on for its bend (None: π·R + 2·pitch); its clearance over the bend `clearance`."""
+
+    kind: ClassVar[str] = "drag_chain"
+    aliases: ClassVar[tuple[str, ...]] = ("drag chain", "cable chain", "energy chain", "e-chain", "cable carrier")
+
+    name: str
+    inner_h: Quantity
+    inner_w: Quantity
+    outer_h: Quantity
+    outer_w: Quantity
+    r: Quantity
+    bend_h: Quantity
+    clearance: Quantity
+    pitch: Quantity | None = None
+    k: Quantity | None = None
+    source: str = field(default="", compare=False)
+
+    @property
+    def part(self) -> str:
+        return f'DragChain("{self.name}", stroke=...' + (")" if self.pitch is not None else ", pitch=...)")
+
+    def length(self, stroke: Quantity, pitch: Quantity | None = None) -> Quantity:
+        """igus' length for a fixed end at mid-stroke, L = S/2 + K, rounded up to whole links (`pitch`: a generic
+        chain's, unpublished)."""
+        source = caller_source()
+        s = require(stroke, "length", f"{self.name} length stroke", source).value
+        given = pitch if pitch is not None else self.pitch
+        if given is None:
+            raise PartError(f"ChainSpec {self.name}: its pitch is unpublished: give it, length(stroke, pitch=15*mm)",
+                            source=source)
+        p = require(given, "length", f"{self.name} length pitch", source).value
+        if not (s > 0 and p > 0):
+            raise PartError(f"ChainSpec {self.name}: its stroke and pitch are lengths over 0, got {stroke} and "
+                            f"{given}", source=source)
+        k = self.k.value if self.k is not None else math.pi * self.r.value + 2 * p
+        return Quantity(math.ceil((s / 2 + k) / p - 1e-9) * p, "length")
+
+
+def _igus(width, r, h, k) -> ChainSpec:
+    v = lambda x: sourced(x * mm, IGUS_08)  # noqa: E731
+    return ChainSpec(f"IGUS_08_{width}_R{r}", v(15), v(width), v(19.3), v(width + 8.2), v(r), v(h), v(h + 15),
+                     v(20), v(k))
+
+
+IGUS_08_CHAINS = {c.name: c for w in (10, 13, 16, 20, 30, 40, 50) for c in (
+    *((_igus(w, 25, 69, 120),) if w in (10, 20) else ()), _igus(w, 28, 75, 130), _igus(w, 38, 95, 160),
+    _igus(w, 48, 115, 195))}
+CHAIN_10X15 = ChainSpec("CHAIN_10X15_R18", *(sourced(x * mm, GENERIC_CHAIN) for x in (10, 15, 15, 23, 18, 51, 66)))
+CHAINS = {**IGUS_08_CHAINS, CHAIN_10X15.name: CHAIN_10X15}
+
+
+def drag_chain(name: str = "IGUS_08_20_R38") -> ChainSpec:
+    key = name.strip().upper() if isinstance(name, str) else None
+    if key not in CHAINS:
+        _refuse("DragChain", name, "igus series 08 (IGUS_08_<inner width>_R<radius>: widths 10, 13, 16, 20, 30, 40, "
+                "50; R28, R38, R48, and R25 on 10 and 20) and CHAIN_10X15_R18", "DragChain(spec=ChainSpec(...))")
+    return CHAINS[key]
+
+
+ITEMS = [*EXTRUSIONS.values(), *TNUTS.values(), *BRACKETS.values(), *CHAINS.values()]
+globals().update(IGUS_08_CHAINS)  # IGUS_08_20_R38 ... importable by name
+__all__ = ["ALUMINIUM_6063", "BRACKETS", "BracketSpec", "CHAINS", "CHAIN_10X15", "ChainSpec", "EXTRUSIONS",
+           "ExtrusionSpec", "IGUS_08_CHAINS", "TNUTS", "TNutSpec", "HFS5_2020", "HFS5_2040", "HFS5_2080", "HFS5_4040",
+           "HFS6_3030", "HFS6_3060", "HNTT5_3", "HNTT5_4", "HNTT5_5", "HNTT6_5", "HNTT6_6", *BRACKETS,
+           *IGUS_08_CHAINS, "bracket", "drag_chain", "extrusion", "t_nut"]

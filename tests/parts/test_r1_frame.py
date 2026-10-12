@@ -2,7 +2,7 @@
 sits in, the tapped ends, a bracketed corner whose screws fit and are reached, M8 in the catalog."""
 import pytest
 
-from aicad import M5, M8, Assembly, build, deg, evaluate, joint, mm, no_interference, reach, screw_fits
+from aicad import M5, M8, Assembly, N, build, deg, evaluate, joint, mm, no_interference, reach, screw_fits
 from aicad.catalog import clearance_table
 from aicad.kernel.faces import bounds, volume_props
 from aicad.parts import Bracket, Extrusion, PartError, TNut, frame_data as fd
@@ -280,3 +280,26 @@ def test_a_t_nut_for_another_slot_is_refused_naming_the_ones_that_fit():
     message = result.diagnostics[0].message
     assert "HNTT5-5" in message and "HFS6-3030" in message and "8mm" in message and "HNTT6-6" in message, message
     assert 'TNut("HNTT6-5")' in message, message
+
+
+# --- batch 8 (M9): a metal joint's load is not rated as "x0 of its capacity" ------------------------------------------
+
+
+def _loaded(load, shear):
+    class LoadedCorner(Corner):
+        def checks(self):
+            yield screw_fits(M5, 10 * mm, through=self.bracket.holes_a, into=self.nut_a.thread, load=load,
+                             shear=shear)
+
+    return LoadedCorner()
+
+
+@pytest.mark.parametrize("load, shear", [(50000 * N, None), (None, 500 * N), (200 * N, 300 * N)])
+def test_a_metal_joints_load_is_capacity_unknown(load, shear):
+    """M9: a bracket into a T-nut under 50kN passed as "x0 of its capacity" (an M5 8.8's proof load is about 9kN), and
+    a shear printed "infkN": metal on metal, the screw's own strength is not rated: capacity-unknown, no inf."""
+    [c] = build(_loaded(load, shear)).checks
+    assert c.passed and c.warns == "capacity-unknown", (c.warns, c.message)
+    assert "metal on metal" in c.message and "x0 of its capacity" not in c.message, c.message
+    record = " ".join([c.message, *(str(i.value) for i in getattr(c, "inputs", ()) or ())])
+    assert "inf" not in record, record

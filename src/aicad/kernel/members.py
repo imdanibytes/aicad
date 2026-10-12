@@ -173,8 +173,23 @@ def _group(raw: list, axis) -> list:
     return [[Group(s, w, r) for r in rs] for (s, w, _), rs in zip(raw, regs)]
 
 
+def catalog_region(b: Built, sec: dict, axis, s: float):
+    """R1: a bought part's catalog section at station `s` along `axis` (world) as a `Section`: its own x and y the
+    section's axes (`ix` about x, `iy` about y), its centre on its own z axis, its outline its `w` x `h`, its J the
+    catalog's (kind "catalog")."""
+    from aicad.structure.sections import make
+
+    x, y, _ = own_axes(b)
+    o = np.asarray(b.to_world((0.0, 0.0, 0.0)), float)
+    c = o + (s - float(o @ axis)) * np.asarray(axis, float)
+    S = sec["iy"] * np.outer(x, x) + sec["ix"] * np.outer(y, y)  # ∫xx dA = Iy, ∫yy dA = Ix
+    w, h = sec["w"] / 2, sec["h"] / 2
+    edge = [c + p * x + q * y for p in (-w, 0.0, w) for q in (-h, 0.0, h) if (p, q) != (0.0, 0.0)]
+    return make(sec["area"], c, axis, S, "catalog", sec["j"], sec["area"], S, edge, 0)
+
+
 def build_member(frame: Frame, b: Built, e: float, attach, *, walls_t: float = 0.0, phi: float = 1.0,
-                 axis=None, n: int = SPAN_NODES) -> Member:
+                 axis=None, n: int = SPAN_NODES, g: float | None = None) -> Member:
     """`b` (a placed child) as frame members in `frame`: slice it (`walls_t` of walls over a core of stiffness share
     `phi`), group, link, chain. Each chain covers its stations' extent (to the part's faces at its ends); its nodes
     lie on its centroid line at its ends, at each attach point's height along it and about every span/n between;
@@ -182,8 +197,14 @@ def build_member(frame: Frame, b: Built, e: float, attach, *, walls_t: float = 0
     together by a rigid arm across their shared plane. `e` the modulus (MPa); `attach` the world points joints, loads
     and supports attach at."""
     axis = member_axis(b, attach) if axis is None else np.asarray(axis, float)
-    m = Member(uname(b) or b.part.path, b, axis, e, e / (2 * (1 + NU.value)))
-    raw = [(s, w, slice_regions(b.shape, axis, s, walls_t, phi)) for s, w in stations(b.shape, axis, n)]
+    m = Member(uname(b) or b.part.path, b, axis, e, g if g is not None else e / (2 * (1 + NU.value)))
+    catalog = getattr(b.part, "catalog_section", None)
+    if catalog is not None:  # R1: a bought extrusion is its catalog section: a slice would read its bore as closed
+        axis = own_axes(b)[2] * (1.0 if float(own_axes(b)[2] @ axis) >= 0 else -1.0)
+        m.axis = axis
+        raw = [(s, w, [catalog_region(b, catalog(), axis, s)]) for s, w in stations(b.shape, axis, n)]
+    else:
+        raw = [(s, w, slice_regions(b.shape, axis, s, walls_t, phi)) for s, w in stations(b.shape, axis, n)]
     m.slices = len(raw)
     m.groups = _group(raw, axis)
     links: dict = {}

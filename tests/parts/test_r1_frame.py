@@ -1,0 +1,94 @@
+"""T-slot extrusions, their T-nuts and corner brackets (R1 spec §2): Misumi's sections and masses, the slots a T-nut
+sits in, the tapped ends, a bracketed corner whose screws fit and are reached, M8 in the catalog."""
+import pytest
+
+from aicad import M5, M8, Assembly, build, deg, evaluate, joint, mm, no_interference, reach, screw_fits
+from aicad.catalog import clearance_table
+from aicad.kernel.faces import bounds, volume_props
+from aicad.parts import Bracket, Extrusion, PartError, TNut, frame_data as fd
+from aicad.process import MATERIALS
+
+
+@pytest.mark.parametrize("name, area, ix, iy, kg_m, tap", [
+    ("HFS5-2020", 183, 7420, 7420, 0.50, "M5"),
+    ("HFS5-2040", 324, 51300, 13580, 0.88, "M5"),
+    ("HFS6-3030", 333, 28300, 28300, 0.90, "M8"),
+])
+def test_the_profiles_are_misumis(name, area, ix, iy, kg_m, tap):
+    s = fd.extrusion(name)
+    assert s.area.value == pytest.approx(area) and s.ix.value == pytest.approx(ix) and s.iy.value == pytest.approx(iy)
+    assert s.mass_per_m.value == pytest.approx(kg_m * 1000) and s.tap.name == tap
+    assert s.j.value == pytest.approx(0.1 * iy) and s.j.source is fd.TORSION_TYPICAL  # labelled: none published
+    assert s.ix.source.kind == "maker"
+
+
+def test_a_profile_by_its_size_alone():
+    assert fd.extrusion("2040") is fd.HFS5_2040 and fd.extrusion("3060") is fd.HFS6_3060
+    with pytest.raises(PartError) as exc:
+        fd.extrusion("4080")
+    assert "HFS5-2020, HFS5-2040" in exc.value.message
+
+
+@pytest.mark.parametrize("name", list(fd.EXTRUSIONS))
+def test_each_profile_weighs_misumis_mass_per_metre(name):
+    part = Extrusion(name, length=1000 * mm)
+    grams = volume_props(evaluate(part).body.shape).Mass() / 1000 * MATERIALS[part.material]
+    assert grams == pytest.approx(fd.EXTRUSIONS[name].mass_per_m.value, rel=0.005)
+
+
+def test_a_2040_has_six_slots_and_tapped_ends():
+    beam = Extrusion("HFS5-2040", length=200 * mm).record()
+    slots = sorted(n for n in beam.ports if n.startswith("slot_"))
+    assert slots == ["slot_-x0", "slot_-x1", "slot_-y0", "slot_x0", "slot_x1", "slot_y0"]
+    assert str(beam.end_a.spec) == "hole.tapped(M5)" and beam.ports["bottom"].hardware is fd.HFS5_2040
+
+
+class Corner(Assembly):
+    """A 2020 post, a 2020 beam butting its +x face, an HBLFSN5 in the corner above the beam, a T-nut under each
+    hole: the beam's top slot under leg a, the post's +x slot behind leg b."""
+
+    def build(self):
+        self.post = Extrusion("HFS5-2020", length=200 * mm)
+        self.beam = Extrusion("HFS5-2020", length=200 * mm).at(10 * mm, 0 * mm, 78 * mm, axis="+x")  # top at z 88
+        self.bracket = Bracket("HBLFSN5")
+        joint(self.post.slot_x0, self.bracket.face_b)  # its back on the post's +x slot, at z = 100
+        self.nut_a = TNut("HNTT5-5").at(22 * mm, 0 * mm, 88 * mm, turn=90 * deg)
+        self.nut_b = TNut("HNTT5-5").at(10 * mm, 0 * mm, 100 * mm, axis="+x")
+
+    def checks(self):
+        for a, b in ((self.post, self.beam), (self.bracket, self.post), (self.bracket, self.beam),
+                     (self.nut_a, self.beam), (self.nut_b, self.post)):
+            yield no_interference(a, b)
+        yield screw_fits(M5, 10 * mm, through=self.bracket.holes_a, into=self.nut_a.thread)
+        yield screw_fits(M5, 10 * mm, through=self.bracket.holes_b, into=self.nut_b.thread)
+        yield reach(self.bracket.holes_a)
+        yield reach(self.bracket.holes_b)
+
+
+def test_a_bracketed_corner_fits_and_its_screws_are_reached():
+    result = build(Corner())
+    assert result.ok and all(c.passed for c in result.checks), [c.message for c in result.checks]
+    nut = bounds(result.built.children["nut_a"].shape)
+    assert nut[2] == pytest.approx(82.2) and nut[5] == pytest.approx(88.0)  # 5.8 deep in the 6mm slot, flush
+
+
+def test_the_brackets_rating_is_misumis():
+    b = fd.bracket("HBLFSN5")
+    assert b.allowable.value == pytest.approx(1176) and b.allowable.source is fd.MISUMI_BRACKETS
+    assert b.leg.source is fd.BRACKET_TYPICAL and b.screw is M5 and fd.HBLFSSW5.holes == 2
+    assert fd.t_nut("hntt6-6").screw.name == "M6" and fd.t_nut("HNTT6-6").slot.value == 8
+
+
+def test_m8_is_in_the_catalog():
+    assert (M8.d, M8.head_d, M8.head_h, M8.pitch) == (8 * mm, 13 * mm, 8 * mm, 1.25 * mm)
+    assert clearance_table(M8) == {"close": 8.4 * mm, "normal": 9 * mm, "loose": 10 * mm}
+
+
+def test_the_catalog_line_says_how_to_import_and_place_an_extrusion(capsys):
+    """The reply's `module` key is the import's: a spec field of that name (the profile's grid) would overwrite it."""
+    from aicad.cli import main
+
+    assert main(["catalog", "hfs5-2040"]) == 0
+    line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("extrusion HFS5-2040"))
+    assert "(from aicad.parts import HFS5_2040)" in line and "grid=20mm" in line, line
+    assert 'place it: Extrusion("HFS5-2040", length=...)' in line and line.count("check your part") == 1, line

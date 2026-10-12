@@ -546,8 +546,8 @@ def test_the_catalog_wood_screws(capsys):
     assert lookup("#2 wood screw") == [] and [s.name for s in lookup("#12 wood screw")] == ["WOOD_12", "WOOD_12_PAN"]
     assert not any(isinstance(s, WoodScrew) for s in lookup("#1"))  # not #10 and #12 by a digit inside them
     # D1: "nut" also finds the lead screw's flange nut (aicad.parts); no wood screw or insert is a nut; R1: and the
-    # ball nuts
-    assert all(s.kind in ("bolt", "flange_nut", "ball_nut") for s in lookup("nut"))
+    # ball nuts (Task 2) and the T-nuts (Task 5)
+    assert all(s.kind in ("bolt", "flange_nut", "ball_nut", "t-nut") for s in lookup("nut"))
     assert all(s.kind == "bolt" for s in lookup("bolt"))
     assert main(["catalog", "#8 wood screw"]) == 0
     out = capsys.readouterr().out.splitlines()

@@ -153,7 +153,10 @@ def test_the_builtin_materials():
                               "gt2_belt", "rubber", "servo", "servo_mg90s", "pcb_assembly", "mdf", "hdf", "hardboard",
                               # R1 Task 4: the spindles' effective densities
                               "spindle_dc52_500w", "spindle_vfd65_1500w", "spindle_vfd80_2200w",
-                              "spindle_makita_rt0701c", "spindle_dewalt_dwp611", "spindle_kress_800"}
+                              "spindle_makita_rt0701c", "spindle_dewalt_dwp611", "spindle_kress_800",
+                              # R1 Task 5: EN AW-6063 and the extrusions' effective densities
+                              "aluminium_6063", "extrusion_hfs5_2020", "extrusion_hfs5_2040", "extrusion_hfs5_2080",
+                              "extrusion_hfs5_4040", "extrusion_hfs6_3030", "extrusion_hfs6_3060"}
 
 
 def test_the_fibreboards_are_built_in():
@@ -215,7 +218,8 @@ def test_an_unknown_material_stops_the_build_listing_the_known_ones():
     [d] = result.diagnostics
     assert (d.code, d.path) == ("unknown-material", "unobtainium")
     assert d.source == f"{HERE}:{line_of('class Unobtainium(')}"
-    assert d.message.startswith("unknown material 'unobtainium' (materials: abs, aluminium_6061, asa, brass, default, fr4, gt2_belt, hardboard, hdf, mdf, nylon, oak, ")
+    # R1 Task 5: EN AW-6063 and the extrusions' materials join the list
+    assert d.message.startswith("unknown material 'unobtainium' (materials: abs, aluminium_6061, aluminium_6063, asa, brass, default, extrusion_hfs5_2020, extrusion_hfs5_2040, extrusion_hfs5_2080, extrusion_hfs5_4040, extrusion_hfs6_3030, extrusion_hfs6_3060, fr4, gt2_belt, hardboard, hdf, mdf, nylon, oak, ")
     assert "walnut" in d.message and "[materials.<name>]" in d.message
 
 

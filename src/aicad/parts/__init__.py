@@ -8,12 +8,15 @@ from aicad.parts import screw_data  # R1: the ball-screw drive's data
 from aicad.parts.screw_data import *  # noqa: F403
 from aicad.parts import tool_data  # R1: spindles, collets and cutters
 from aicad.parts.tool_data import *  # noqa: F403
+from aicad.parts import frame_data  # R1: extrusions, T-nuts, brackets
+from aicad.parts.frame_data import *  # noqa: F403
 from aicad.parts.data import (ITEMS, PartError, ball_bearing, bearing_block, carriage, coupler, flange_nut, hex_key,
                               key_for, lead_screw, linear_bearing, nema, pillow_block, rail, rod, screwdriver,
                               shaft_support)
 from aicad.parts.ballscrews import BallNut, BallScrew, EndSupport
 from aicad.parts.boards import Board, Foot
 from aicad.parts.drives import Idler, Pulley
+from aicad.parts.frame import Bracket, Extrusion, TNut
 from aicad.parts.linear import BearingBlock, Carriage, LinearBearing, Rail, Rod, ShaftSupport
 from aicad.parts.motors import Coupler, Nema
 from aicad.parts.rotary import BallBearing, PillowBlock
@@ -24,6 +27,7 @@ from aicad.parts.tools import EndMill, Spindle
 __all__ = [
     "BallNut", "BallScrew", "EndSupport", "screw_data", *screw_data.__all__,
     "EndMill", "Spindle", "tool_data", *tool_data.__all__,
+    "Bracket", "Extrusion", "TNut", "frame_data", *frame_data.__all__,
     "COUPLER_SLIT_20_6_35X8", "COUPLER_SLIT_25_6_35X8", "COUPLER_SLIT_25_6_35X10", "COUPLER_SLIT_25_8X10",
     "COUPLER_OLDHAM_20_6_35X8", "COUPLER_OLDHAM_25_6_35X10", "COUPLER_JAW_20B_6_35X8", "COUPLER_JAW_20R_6_35X8",
     "BallBearing", "BearingBlock", "Board", "Carriage", "Coupler", "FlangeNut", "Foot", "Idler", "LeadScrew",

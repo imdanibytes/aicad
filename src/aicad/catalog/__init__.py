@@ -480,6 +480,7 @@ from aicad.catalog.data import (  # noqa: E402
     KEYSTONE_5250,
     KEYSTONE_5251,
     M6,
+    M8,
     OVERMOLD_RANGES,
     UNC1_4_20,
     UNC3_8_16,
@@ -583,14 +584,15 @@ def import_name(item: object) -> str | None:
 
 def all_items() -> list[object]:
     """The catalog's items, then the bought-in parts' (`aicad.parts.data.ITEMS`, D1; `aicad.parts.drive_data.ITEMS`,
-    G2b; `aicad.parts.screw_data.ITEMS` and `aicad.parts.tool_data.ITEMS`, R1), read when called: the catalog never
-    imports `aicad.parts` while it loads."""
+    G2b; `aicad.parts.screw_data.ITEMS`, `aicad.parts.frame_data.ITEMS` and `aicad.parts.tool_data.ITEMS`, R1), read
+    when called: the catalog never imports `aicad.parts` while it loads."""
     from aicad.parts.data import ITEMS as BOUGHT_IN
     from aicad.parts.drive_data import ITEMS as DRIVES
+    from aicad.parts.frame_data import ITEMS as FRAMES
     from aicad.parts.screw_data import ITEMS as SCREWS
     from aicad.parts.tool_data import ITEMS as TOOLS
 
-    return [*ITEMS, *BOUGHT_IN, *DRIVES, *SCREWS, *TOOLS]
+    return [*ITEMS, *BOUGHT_IN, *DRIVES, *SCREWS, *FRAMES, *TOOLS]
 
 
 def lookup(query: str) -> list[object]:
@@ -659,7 +661,7 @@ __all__ = [
     "D_SHAFT_6", "JACK_712A", "M3_FLAT", "M4_FLAT", "M5_FLAT", "M6_FLAT", "PANEL_M8", "PANEL_M12", "SHAFT_1_4",
     "BEARING_608", "KEYSTONE_204", "KEYSTONE_209", "KEYSTONE_228", "KEYSTONE_238", "KEYSTONE_290", "KEYSTONE_291",
     "KEYSTONE_5240", "KEYSTONE_5241", "KEYSTONE_5250", "KEYSTONE_5251", "M2", "M2_5", "M2_5_HEATSET", "M2_HEATSET",
-    "M3", "M3_HEATSET", "M4", "M4_HEATSET", "M5", "M6", "UNC1_4_20", "UNC3_8_16", "UNC6_32", "USB_C", "WOOD_6", "WOOD_6_PAN", "WOOD_8",
+    "M3", "M3_HEATSET", "M4", "M4_HEATSET", "M5", "M6", "M8", "UNC1_4_20", "UNC3_8_16", "UNC6_32", "USB_C", "WOOD_6", "WOOD_6_PAN", "WOOD_8",
     "WOOD_8_PAN", "WOOD_10", "WOOD_10_PAN", "WOOD_12", "WOOD_12_PAN", "Bearing", "Bolt", "CatalogError", "Connector",
     "Contact", "Insert", "PanelPart", "Shaft", "WoodScrew", "all_items", "clearance", "clearance_table", "counterbore", "fit", "import_name", "insert_hole", "lookup",
 ]

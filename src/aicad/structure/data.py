@@ -231,11 +231,13 @@ MU_ASSUMED = _f(0.1, Source("E1 research", "friction against steel", "typical", 
 
 @dataclass(frozen=True)
 class Metal:
-    """A metal on a frame's path (a steel rod, an aluminium extrusion): `e` and `yield_`, typical."""
+    """A metal on a frame's path (a steel rod, an aluminium extrusion): `e` and `yield_`, typical; `g` its shear
+    modulus where a maker gives it (R1: Hydro's 6063), else E/(2(1 + ν))."""
 
     name: str
     e: Sourced
     yield_: Sourced
+    g: Sourced | None = None
 
 
 METAL = {
@@ -244,6 +246,18 @@ METAL = {
     "aluminium_6061": Metal("aluminium_6061", sourced(69000 * MPA, METALS), sourced(276 * MPA, METALS)),
     "brass": Metal("brass", sourced(100000 * MPA, METALS), sourced(200 * MPA, METALS)),
 }
+
+
+def _extrusions() -> dict:
+    """R1: EN AW-6063 T5 (Hydro), under its own name and each extrusion's effective-density material."""
+    from aicad.parts.frame_data import ALUMINIUM_6063, EXTRUSIONS
+
+    e, y, g = ALUMINIUM_6063
+    names = ["aluminium_6063", *(spec.material for spec in EXTRUSIONS.values())]
+    return {n: Metal(n, e, y, g) for n in names}
+
+
+METAL.update(_extrusions())
 
 
 def material(name: str):

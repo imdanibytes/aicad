@@ -178,3 +178,14 @@ def test_the_skills_and_the_readme_point_to_them():
     readme = README.read_text(encoding="utf-8")
     assert "## Ball screws and a router" in readme and "](examples/router/)" in readme
     assert "`aicad help screws` and `aicad help cutting`" in readme
+
+
+def test_covers_is_taught_with_z_in_by():
+    """R1 final review, M12: the skill, the README and the kit's docstring taught covers(..., by=[x, y]), which never
+    tests Z; each teaches every slide that moves the tip, Z included."""
+    import aicad.kits.mech
+
+    texts = {"skill": _cli("skill", "building-mechanisms"), "readme": README.read_text(encoding="utf-8"),
+             "kits.mech": aicad.kits.mech.__doc__}
+    for where, text in texts.items():
+        assert "by=[x, y, z]" in text and "by=[x, y])" not in text, where

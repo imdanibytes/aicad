@@ -742,19 +742,18 @@ def _relative(a, b, slides, deform) -> frozenset:
 
 class _Grid:
     """Several slides' box (G2b Task 9 fix round 1, overriding Decision 31's lines at a fixed spacing; R1: N slides;
-    batch 5, overriding Decision 29): `slides` the slides that move a class of pairs apart, in the list's order, a
-    pair swept continuously along one of them on lines of the others that the kernel picks for it from its boxes
-    (`kernel.measure._grid_sweep`). `each` (three or more slides listed): each slide of the class swept in turn, the
-    others on their lines and where they are built; else (G2b's rectangle, two slides listed) the second along lines
-    of the first. `line(k, ps)`: `slides[k]`'s whole range, each other slide of the class at its position in `ps` (mm
-    along it, in order), the slides of `others` where they are built: a continuous stroke `(at, ts, span)` of `n`
-    steps, its labels naming the slides in the list's order. `bent[i]`: the belts that `slides[i]` bends (some of
-    their wraps and clamps' owners move with it, not all); `rigid[i]`: the belts it moves whole (every wrap and
-    clamp's owner moves with it), which it moves as it moves a part. `skip`: the indices of the slides the class's
-    pairs ride along (`Slide(rides=)`, three or more slides listed), not swept along but on lines of."""
+    batch 5, overriding Decision 29; batch 6: two slides too): `slides` the slides that move a class of pairs apart,
+    in the list's order, a pair swept continuously along each of them in turn on lines of the others that the kernel
+    picks for it from its boxes, with where each is built among them (`kernel.measure._grid_sweep`). `line(k, ps)`:
+    `slides[k]`'s whole range, each other slide of the class at its position in `ps` (mm along it, in order), the
+    slides of `others` where they are built: a continuous stroke `(at, ts, span)` of `n` steps, its labels naming
+    the slides in the list's order. `bent[i]`: the belts that `slides[i]` bends (some of their wraps and clamps'
+    owners move with it, not all); `rigid[i]`: the belts it moves whole (every wrap and clamp's owner moves with it),
+    which it moves as it moves a part. `skip`: the indices of the slides the class's pairs ride along
+    (`Slide(rides=)`), not swept along but on lines of."""
 
-    def __init__(self, slides, n: int, bent=(), rigid=(), others=(), each: bool = False, skip=()):
-        self.slides, self.n, self.each, self.skip = tuple(slides), n, each, tuple(skip)
+    def __init__(self, slides, n: int, bent=(), rigid=(), others=(), skip=()):
+        self.slides, self.n, self.skip = tuple(slides), n, tuple(skip)
         self.bent = tuple(tuple(b) for b in bent) or tuple(() for _ in self.slides)
         self.rigid = tuple(tuple(r) for r in rigid) or tuple(() for _ in self.slides)
         self.others = tuple(others)
@@ -783,23 +782,24 @@ class _Grid:
 
 def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
     """`turns(self, [slide_x, slide_y, ...])` (G2b Decision 31, its rectangle overridden by fix round 1; R1: any
-    number of slides; batch 5): each pair swept along the motion it has relative to the other: one slide's line (the
-    others where they are built), or, moved by several, along lines of them that the kernel picks for that pair from
-    its boxes (`_Grid`: along each slide, spaced under the two parts' combined width across it, over the band where
-    their boxes meet), continuous on every line. Two slides listed: the second's whole range on lines of the first
-    (G2b's rectangle). Three or more (batch 5, overriding Decision 29's last slide on the product of the others'
-    lines, which missed what a sweep of some of the slides found and changed with the list's order): each slide of
-    the pair's in turn, over its whole range, on the product of the others' lines with where each is built among
-    them. `also` pairs join the class of their own relative motion. `allow` (R1): (cutter, part, depth) pairs whose
-    cutter may enter the part up to `depth`."""
+    number of slides; batch 5; batch 6: two slides too): each pair swept along the motion it has relative to the
+    other: one slide's line (the others where they are built), or, moved by several, along each of them in turn over
+    its whole range, on the product of the others' lines that the kernel picks for that pair from its boxes (`_Grid`:
+    along each slide, spaced under the two parts' combined width across it, over the band where their boxes meet)
+    with where each is built among them. So no sweep of some of the slides (one alone, or a pair in either order)
+    finds what this passes, and the list's order changes only which failure is named first (batch 5 overrode
+    Decision 29's last slide on the product of the others' lines, batch 6 G2b's second slide on the first's lines
+    alone, rides left out wholesale: each missed what a sweep of one of the slides found, and changed with the list's
+    order). A ride is its own slide's (as `turns(self, slide)` reads it): the pair is left out along the slides it
+    rides on and swept along the others. `also` pairs join the class of their own relative motion, swept along every
+    slide that moves them apart, a ride's too (batch 6, B5-I1: they asked for it). `allow` (R1): (cutter, part,
+    depth) pairs whose cutter may enter the part up to `depth`."""
     from aicad.kits.mech.belt import Belt
 
     # A1: a sub-assembly's parts; R1: a slide's drag chains, whose loop rolls at half its travel
     moving = tuple(dict.fromkeys(p for s in slides for p in (*_leaves(s.moving), *s.chains)))
     for s in slides:
         _children(assembly, (*s.moving, *s.chains), "slide", source, motion=s)
-    rides = {(id(m), id(r)) for s in slides for m in (*_leaves(s.moving), *s.chains) for r in _leaves(s.rides)}
-    each = len(slides) > 2
     ridden = [{(id(m), id(r)) for m in (*_leaves(s.moving), *s.chains) for r in _leaves(s.rides)} for s in slides]
     units = _units(assembly)
     belts = [c for c in units if isinstance(c, Belt)]
@@ -809,31 +809,32 @@ def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
         rigid = frozenset(k for k, s in enumerate(slides) if all(p in _leaves(s.moving) for p in own))
         bend = frozenset(k for k, s in enumerate(slides) if any(p in _leaves(s.moving) for p in own)) - rigid
         deform[belt] = (rigid, bend)
+    n = STROKE_STEPS if steps is None else _steps(steps, source)
+    extra = _also(also, assembly, source, set(moving))
+    asked = {frozenset((id(a), id(b))) for a, b in extra}
     children = list(units)
     classes: dict = {}
     for i, a in enumerate(children):
         for b in children[i + 1:]:
-            if not each and ((id(a), id(b)) in rides or (id(b), id(a)) in rides):
-                continue
             if any(isinstance(x, Belt) and y in (*x.wrap_parts, *x.end_owners) for x, y in ((a, b), (b, a))):
                 continue
+            if frozenset((id(a), id(b))) in asked:  # also=: its own class, below, along every slide that moves it
+                continue
             rel = _relative(a, b, slides, deform)
-            # batch 5: three or more slides, a ride is its own slide's (as `turns(self, slide)` reads it): the pair is
-            # left out along the slides it rides on, and swept along the others (z plunging a part x carries into
-            # what x rides on)
+            # batch 5: a ride is its own slide's (as `turns(self, slide)` reads it): the pair is left out along the
+            # slides it rides on, and swept along the others (z plunging a part x carries into what x rides on)
             riding = frozenset(k for k in rel if (id(a), id(b)) in ridden[k] or (id(b), id(a)) in ridden[k])
             if rel and riding != rel:
                 first = a if (a in moving or a in deform) else b
                 classes.setdefault((rel, riding), []).append((first, b if first is a else a))
-    n = STROKE_STEPS if steps is None else _steps(steps, source)
-    extra = _also(also, assembly, source, set(moving))
     for a, b in extra:
         rel = _relative(a, b, slides, deform)
         if not rel:
             raise _bad(f"turns also: {short_name(a)} and {short_name(b)} move together with these slides, so the "
                        f"sweep would never move them apart", source)
-        if not any((a, b) in got or (b, a) in got for (r, _), got in classes.items() if r == rel):
-            classes.setdefault((rel, frozenset()), []).append((a, b))
+        got = classes.setdefault((rel, frozenset()), [])
+        if not any((a, b) == p or (b, a) == p for p in got):
+            got.append((a, b))
     sweeps, what = [], []
     for rel, riding in sorted(classes, key=lambda key: (sorted(key[0]), sorted(key[1]))):
         pairs = tuple(classes[(rel, riding)])
@@ -843,15 +844,16 @@ def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
             grid = _Grid(tuple(slides[k] for k in ks), n,
                          bent=tuple(tuple(b for b in belts if k in deform[b][1]) for k in ks),
                          rigid=tuple(tuple(b for b in belts if k in deform[b][0]) for k in ks),
-                         others=tuple(slides[k] for k in range(len(slides)) if k not in rel), each=each,
+                         others=tuple(slides[k] for k in range(len(slides)) if k not in rel),
                          skip=tuple(i for i, k in enumerate(ks) if k in riding))
             sweeps.append(RigidSweep(steps=(), pairs=pairs, grid=grid, fix=STROKE_FIX, source=source,
                                      belts=belts_here, name=name, allow=allow))
             words = "over the rectangle" if len(slides) == 2 else \
                 f"over {_listed([short_name(slides[k].part) for k in ks])}"
             if riding:
+                alone = [short_name(slides[k].part) for k in ks if k not in riding]
                 words += (f" (riding on {_listed([short_name(slides[k].part) for k in sorted(riding)])}'s rides: "
-                          f"along the others alone)")
+                          f"along {_listed(alone)} alone)")
             what.append(words)
             continue
         k = next(iter(rel))

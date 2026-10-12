@@ -2418,45 +2418,80 @@ def _mm3(x: float) -> str:
     return f"{round(x, 3) + 0.0:g}"
 
 
-def _grid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
-    """Several slides' box (G2b Task 9 fix round 1, `RigidSweep.grid`; R1: N slides; batch 5): each pair swept
-    continuously along one slide's whole range on its own lines of the others (`grid_lines` along each, from the
-    pair's boxes as built), every line a stroke of its own (`_rigid_sweep`), the bands shared by all of them
-    (`_Bands`); the first failure, else a pass naming what was swept and the nearest line's reading. Two slides
-    listed (G2b's rectangle): the second along the first's lines. Three or more (`grid.each`, batch 5): each slide
-    of the pair's in turn (but those it rides along, `grid.skip`), the last listed first, on the product of the
-    others' lines and where each is built (when the pair's boxes meet along it there: elsewhere no line of it can
-    touch), so no sweep of some of the slides (one alone, a pair of them, in either order) finds what this passes,
-    and the list's order changes nothing but which failure is named first. The slides are taken square to each
-    other, as the rectangle's were."""
-    grid = decl.grid
+SQUARE_EPS = 1e-6  # |cos| between two slides of a box taken as square (batch 6, B5 minor: the band filters need it)
+
+
+def _grid_vectors(node: Built, grid) -> list[tuple]:
+    """Each slide of a box's world direction, as built (A1: in its own assembly's axes, placed)."""
     vs = []
     for slide in grid.slides:
         move = _motion_trsf(node, Shift(tuple(slide.vector), frame=slide.part.owner)).TranslationPart()
         vs.append((move.X(), move.Y(), move.Z()))
+    return vs
+
+
+def _square(node: Built, decl: Swept) -> None:
+    """Refuse a box whose slides are not square to each other (batch 6, B5 minor): each pair's lines and bands are
+    read across each slide as built, and another slide's travel changes a part's extent across it unless the two are
+    square, so the lines would miss where the pair meets."""
+    for sweep in decl.sweeps:
+        if sweep.grid is None:
+            continue
+        vs = _grid_vectors(node, sweep.grid)
+        for i, j in itertools.combinations(range(len(vs)), 2):
+            cos = sum(p * q for p, q in zip(vs[i], vs[j]))
+            if abs(cos) > SQUARE_EPS:
+                a, b = (short_name(sweep.grid.slides[k].part) for k in (i, j))
+                raise ModelError(f"turns: {a}'s and {b}'s slides are not square to each other "
+                                 f"({math.degrees(math.acos(max(-1.0, min(1.0, cos)))):.3g}deg apart): a box of slides "
+                                 f"reads each pair's lines across each slide as built, which holds for square slides "
+                                 f"alone: give them square directions (Slide along=), or sweep each on its own, "
+                                 f"mech.turns(self, slide)", path=node.part.path, code="bad-check-args",
+                                 source=decl.source)
+
+
+def _grid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
+    """Several slides' box (G2b Task 9 fix round 1, `RigidSweep.grid`; R1: N slides; batch 5; batch 6: two slides
+    too): each pair swept continuously along each slide of its class in turn (but those it rides along,
+    `grid.skip`), over its whole range, on the product of its own lines of the others (`grid_lines` along each, from
+    the pair's boxes as built) and where each is built (when the pair's boxes meet along it there: elsewhere no line
+    of it can touch), every line a stroke of its own (`_rigid_sweep`), the bands shared by all of them (`_Bands`).
+    So no sweep of some of the slides (one alone, a pair of them, in either order) finds what this passes, and the
+    list's order changes nothing but which failure is named first. Slide by slide, the last listed first, every pair
+    along it (two slides: G2b's rectangle, the second along the first's lines, then the other way), so a collision
+    the rectangle met is named first, as fast as before. The first failure, else a pass naming what was swept and the
+    nearest line's reading. The slides are square to each other (`_square` refuses others), as the rectangle's
+    were."""
+    grid = decl.grid
+    vs = _grid_vectors(node, grid)
     units: dict = {}
     shared: dict = {}
-    results, lines_total, met, never = [], 0, 0, 0
+    results, met, never = [], 0, 0
+    swept = [[0, 0] for _ in grid.slides]  # lines and pairs along each slide
     last = len(grid.slides) - 1
+    meeting = []
     for a, b in decl.pairs:
         lines = []
-        for i, slide in enumerate(grid.slides if grid.each else grid.slides[:last]):
+        for i, slide in enumerate(grid.slides):
             s = grid.moves(a, i) - grid.moves(b, i)
             bends = any(x is a or x is b for x in grid.bent[i])
             ia, ib = _across(node, decl, a, units, vs[i]), _across(node, decl, b, units, vs[i])
             here = grid_lines(slide, ia, ib, s, bends)
             band = grid_band(slide, ia, ib, s)
-            if grid.each and here and (bends or (band is not None and band[0] <= slide.at <= band[1])):
+            if here and (bends or (band is not None and band[0] <= slide.at <= band[1])):
                 here = sorted({*here, round(slide.at, 9)})  # where it is built: its sweep alone, or with another's
             lines.append(here)
         if not all(lines):
             never += 1
             continue
         met += 1
-        belts = tuple(x for x in decl.belts if x is a or x is b)
-        for k in ((k for k in range(last, -1, -1) if k not in grid.skip) if grid.each else (last,)):
+        meeting.append((a, b, lines))
+    for k in (k for k in range(last, -1, -1) if k not in grid.skip):
+        for a, b, lines in meeting:
+            belts = tuple(x for x in decl.belts if x is a or x is b)
+            swept[k][1] += 1
             for ps in itertools.product(*(lines[:k] + lines[k + 1:])):
-                lines_total += 1
+                swept[k][0] += 1
                 at, ts, span = grid.line(k, ps)
                 line = RigidSweep(steps=tuple(at(t) for t in ts), pairs=((a, b),), between=at, ts=ts, stroke=span,
                                   fix=decl.fix, source=decl.source, belts=belts, name=decl.name, allow=decl.allow)
@@ -2464,18 +2499,23 @@ def _grid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
                 if not result.passed:
                     return result
                 results.append(result)
+
+    def count(lines: int, pairs: int) -> str:
+        return f"{lines} line{'' if lines == 1 else 's'} for {pairs} pair{'' if pairs == 1 else 's'}"
+
     names = [short_name(x.part) for x in grid.slides]
-    count = f"{lines_total} line{'' if lines_total == 1 else 's'} for {met} pair{'' if met == 1 else 's'}"
-    if grid.each:
+    across = _listed_names(names)
+    lines_total = sum(n for n, _ in swept)
+    tail = " (not swept between them)" if lines_total else ""
+    if len(grid.slides) == 2:  # the rectangle both ways (G2b's, the second along the first's lines, first)
+        ways = [f"of {names[k]}'s range across {names[1 - k]}: {count(*swept[k])}" for k in (1, 0)
+                if swept[k][1] or k == 1 and not lines_total]
+        message = (f"each pair on its own lines {', and '.join(ways)}, spaced under the pair's combined width across "
+                   f"each over the band where their boxes meet, and where each is built{tail}")
+    else:
         message = (f"each pair along each of its slides in turn, the others on lines (where they are built, and "
                    f"spaced under the pair's combined width across each over the band where their boxes meet): "
-                   f"{count}{' (not swept between them)' if lines_total else ''}")
-        across = _listed_names(names)
-    else:
-        across, along = _listed_names(names[:last]), names[last]
-        message = (f"each pair on its own lines of {along}'s range across {across}: {count}, spaced under the pair's "
-                   f"combined width across {across} over the band where their boxes meet (a region where they touch "
-                   f"spans that width, so a line crosses it)")
+                   f"{count(lines_total, met)}{tail}")
     if never:
         message += f"; {never} pair{'' if never == 1 else 's'} never meet{'s' if never == 1 else ''} across {across} " \
                    f"(their boxes)"
@@ -2497,7 +2537,9 @@ def _allow_note(result: CheckResult, allow) -> CheckResult:
 
 
 def _swept(node: Built, decl: Swept) -> CheckResult:
-    """Each sweep of a `Swept` (G2b); the first failure, else one pass naming each part of the motion."""
+    """Each sweep of a `Swept` (G2b); the first failure, else one pass naming each part of the motion. A box of
+    slides not square to each other is refused first (`_square`)."""
+    _square(node, decl)
     passes = []
     for sweep, words in zip(decl.sweeps, decl.what):
         result = _rigid_sweep(node, dataclasses.replace(sweep, name=decl.label))

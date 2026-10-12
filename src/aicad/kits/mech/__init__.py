@@ -144,9 +144,10 @@ the swing over its range, the follower solved at each angle (checked at the
 steps), its travel in the pass message; `swing.to(30*deg)` is a pose for
 `reach(..., at=)`. `mech.turns(self, [slide_x, slide_y])` sweeps each pair
 along the motion it has relative to the other: one slide's line, or (a
-carriage riding a gantry against a still part) its own lines over the
-rectangle, spaced under the two parts' combined width across them, so a
-part met anywhere inside the travel is found:
+carriage riding a gantry against a still part) the rectangle: each slide
+over its range on the pair's own lines of the other (spaced under the two
+parts' combined width across it) and where the other is built, so it
+finds whatever a sweep of either slide alone finds, in either order:
 
     lift = mech.Swing(self.horn, about=self.servo.shaft, range=(0 * deg, 30 * deg), rides=[self.servo])
     pen = mech.Follower(self.sleeve, along="+z", rides_on=lift, carried=[self.pen])
@@ -156,7 +157,8 @@ part met anywhere inside the travel is found:
 Three axes and the tool (R1 spec §4): `mech.turns(self, [x, y, z])` sweeps
 any number of slides, each pair along the motion it has relative to the
 other; a pair several of them move, along each of those in turn, on the
-others' lines and where they are built (the list's order changes nothing);
+others' lines and where they are built (as two slides are: the list's
+order changes only which failure is named first; the slides square);
 `allow=[(cutter, spoilboard, 2*mm)]` lets a cutter (a part with a
 `tip` port) into a sacrificial part that deep along its tip.
 `mech.covers(tip, area, by=[x, y])` says whether a tip reaches all of a face

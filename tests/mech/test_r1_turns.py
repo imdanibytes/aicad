@@ -539,3 +539,134 @@ def test_covers_plane_axes_are_square_on_a_plane_tilted_two_ways():
     dot = lambda a, b: sum(p * q for p, q in zip(a, b))  # noqa: E731
     assert dot(u, v) == pytest.approx(0, abs=1e-12) and dot(u, n) == pytest.approx(0, abs=1e-12)
     assert dot(v, n) == pytest.approx(0, abs=1e-12) and dot(v, v) == pytest.approx(1)
+
+
+# --- batch 6: two slides take the box's scheme (each along the other's lines and where it is built), so the list's
+# order changes nothing and no sweep of one of them finds what the two pass; an also= pair is swept along every slide
+# that moves it; a box takes square slides ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("order", ["xz", "zx"])
+def test_two_slides_never_pass_what_one_of_them_fails(order):
+    """The pin built over the L's -x leg: z alone plunges into it; [x, z] passed (z on x's lines alone, 17.75 and
+    40, leaving out where x is built)."""
+    c = _check(base=EllMill, pin_x=-28.5 * mm, order=order)
+    assert not c.passed and "touch or overlap" in c.message and {"m.board", "m.pin"} <= set(c.message.split()), \
+        c.message
+
+
+@pytest.mark.parametrize("order", ["yz", "zy"])
+def test_two_slides_find_the_l_in_either_order(order):
+    """The L centred under the pin: [y, z] passed (z on y's lines at -22, 0 and 22, the legs between them) while
+    [z, y] failed (y along z's lines)."""
+    c = _check(base=EllMill, order=order)
+    assert not c.passed and "touch or overlap" in c.message and {"m.board", "m.pin"} <= set(c.message.split()), \
+        c.message
+
+
+class TwoRideMill(RideMill):
+    order = "xz"
+
+    def checks(self):
+        named = dict(zip("xyz", self.slides()))
+        yield mech.turns(self, [named[c] for c in self.order], name="two")
+
+
+@pytest.mark.parametrize("order", ["xz", "zx"])
+def test_two_slides_sweep_a_ride_along_the_other(order):
+    """The pin, carried by x, plunged by z into the post x rides on: two slides left the pair out wholesale."""
+    c = _check("two", base=TwoRideMill, order=order)
+    assert not c.passed and "m.pin and m.post touch or overlap" in c.message, c.message
+    assert "pin at -10mm" in c.message, c.message
+
+
+class Fins(Part):
+    """Two 1mm fins 25mm high at x 27 and 43 on a 30 x 20 x 5mm base (x 20 to 50) that the pin never reaches: the
+    pair's box puts x's lines at 23, 35 and 47, between the fins."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.base = Box(30 * mm, 20 * mm, 5 * mm).at(35 * mm, 0 * mm, 0 * mm)
+        self.fin_a = Box(1 * mm, 20 * mm, 25 * mm).at(27 * mm, 0 * mm, 5 * mm)
+        self.fin_b = Box(1 * mm, 20 * mm, 25 * mm).at(43 * mm, 0 * mm, 5 * mm)
+
+
+class FinMill(Mill):
+    """The B5 review's probe: x rides on the fins, the pin (x's, plunged by z) is asked against them with also=, as
+    a carried carriage passing a rail is; x alone meets the first fin at 23.53mm."""
+
+    reach = 60 * mm
+    order = "xz"
+    fenced = True
+
+    def build(self):
+        self.table = Block(size=20 * mm).at(0 * mm, 0 * mm, -20 * mm)
+        self.board = Block(size=6 * mm).at(0 * mm, -50 * mm, 0 * mm)
+        self.head = Block(size=15 * mm).at(0 * mm, 0 * mm, 60 * mm)
+        self.pin = Pin().at(0 * mm, 0 * mm, 50 * mm)
+        self.fins = Fins()
+
+    def slides(self):
+        x, y, z = super().slides()
+        return mech.Slide(self.head, along="+x", range=(-60 * mm, 60 * mm), at=0 * mm, carried=[self.pin],
+                          rides=[self.fins]), y, z
+
+    def checks(self):
+        named = dict(zip("xyz", self.slides()))
+        slides = [named[c] for c in self.order]
+        yield mech.turns(self, slides if len(slides) > 1 else slides[0],
+                         also=[(self.pin, self.fins)] if self.fenced else None, name="fins")
+
+
+@pytest.mark.parametrize("order", ["x", "xz", "zx", "xyz", "zyx", "yzx"])
+def test_an_also_pair_that_rides_is_swept_along_every_slide_that_moves_it(order):
+    """B5-I1: also=[(pin, fins)] kept the ride's skip in a box of three (passing what x alone fails, in every order),
+    and [x, z] swept z alone, on x's lines between the fins. Without also= the ride is honoured: each passes."""
+    c = _check("fins", base=FinMill, order=order)
+    assert not c.passed and "m.pin and m.fins touch or overlap" in c.message, c.message
+    assert _check("fins", base=FinMill, order=order, fenced=False).passed
+
+
+class HighTower(Tower):
+    """The tower over the head's top: met by nothing, in the two slides' class."""
+
+    def build(self):
+        Mill.build(self)
+        self.tower = Block(size=10 * mm).at(30 * mm, 30 * mm, 90 * mm)
+
+
+def test_two_slides_say_what_they_swept():
+    """Each of the two along the other's lines and where it is built: the rectangle both ways, claiming no more."""
+    c = _check("two", base=HighTower)
+    assert c.passed, c.message
+    assert "over the rectangle: each pair on its own lines of table's range across head: 17 lines for 6 pairs, and " \
+           "of head's range across table: 17 lines for 6 pairs, spaced under the pair's combined width across each " \
+           "over the band where their boxes meet, and where each is built (not swept between them)" in c.message, \
+        c.message
+    assert "so a line crosses it" not in c.message, c.message
+
+
+class Slanted(Mill):
+    """z along (0.7, 0, 1): not square to x."""
+
+    listed = "xyz"
+
+    def slides(self):
+        x, y, _ = super().slides()
+        return x, y, mech.Slide(self.pin, along=(0.7, 0.0, 1.0), range=(-10 * mm, 0 * mm), at=0 * mm)
+
+    def checks(self):
+        named = dict(zip("xyz", self.slides()))
+        yield mech.turns(self, [named[c] for c in self.listed], name="slant")
+
+
+@pytest.mark.parametrize("listed", ["xyz", "xz"])
+def test_a_box_of_slides_not_square_is_refused(listed):
+    """B5 minor: the box reads each pair's lines across each slide as built, which holds for slides square to each
+    other; a slanted one is refused, named."""
+    c = _check("slant", base=Slanted, listed=listed)
+    assert not c.passed and c.code == "bad-check-args", (c.code, c.message)
+    assert "head's and pin's slides are not square to each other" in c.message, c.message
+    assert _check("slant", base=Slanted, listed="xy").passed

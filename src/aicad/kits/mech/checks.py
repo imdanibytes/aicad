@@ -50,6 +50,7 @@ parts until proved apart, so such a collision anywhere along the stroke
 fails, naming the position; a
 turning gear or pulley on the screw is checked at the samples, a contact
 found there bisected back to where it starts."""
+import dataclasses
 import math
 
 from aicad.checks import PartDistance, RigidSweep, Shift, Spin, Swept, check_part, short_name
@@ -402,7 +403,7 @@ def _children(assembly, parts, what: str, source, whose: str | None = None, moti
                    f"assembly's own children", source)
 
 
-def _slide_turns(assembly, slide, steps, over, also, name, source) -> RigidSweep:
+def _slide_turns(assembly, slide, steps, over, also, name, source, allow=()) -> RigidSweep:
     """`turns(self, slide)`: its part and carried parts along `slide.vector`, from the range's low end to its high
     (or from where it is built, `over` further), against every still unit (`_units`) but its rides."""
     _children(assembly, slide.moving, "slide", source, motion=slide)
@@ -425,8 +426,39 @@ def _slide_turns(assembly, slide, steps, over, also, name, source) -> RigidSweep
         return slide.label(round(p, 6)), tuple((m, move) for m in slide.moving)
 
     extra = _also(also, assembly, source, set(slide.moving))
-    return _stroke(assembly, slide.moving, (), at, n, abs(p1 - p0), extra, slide.rides,
-                   name if name is not None else f"turns({short_name(slide.part)})", source)
+    sweep = _stroke(assembly, slide.moving, (), at, n, abs(p1 - p0), extra, slide.rides,
+                    name if name is not None else f"turns({short_name(slide.part)})", source)
+    return dataclasses.replace(sweep, allow=allow, named=sweep.named + _allowed_parts(allow)) if allow else sweep
+
+
+def _allow(allow, assembly, source) -> tuple:
+    """`allow=[(cutter, part, depth), ...]` (R1): each a child cutter with a `tip` port (`aicad.parts.EndMill`, or
+    any part with one), a child part it may enter (a sacrificial spoilboard), and how deep, a length over 0."""
+    if allow is None:
+        return ()
+    many = isinstance(allow, list) or (isinstance(allow, tuple) and all(isinstance(i, tuple) for i in allow))
+    items = list(allow) if many else [allow]  # a list or tuple of triples, or one triple
+    out = []
+    for item in items:
+        if not (isinstance(item, tuple) and len(item) == 3):
+            raise _bad(f"turns allow: each item is (cutter, part, depth), a cutter that may enter a sacrificial part "
+                       f"so deep: allow=[(self.z.cutter, self.y.spoilboard, 2*mm)], got {value_text(item)}", source)
+        cutter, part = (check_part(x, "turns allow", source) for x in item[:2])
+        depth = require(item[2], "length", "turns allow depth", source)
+        if not depth.value > 0:
+            raise _bad(f"turns allow depth is how far the cutter may enter, over 0, got {depth}", source)
+        tip = cutter.ports.get("tip") if isinstance(cutter, Part) else None
+        if tip is None:
+            raise _bad(f"turns allow: {short_name(cutter)} has no tip port: a cutter enters along its tip's direction "
+                       f"(aicad.parts.EndMill has one; give your part self.port(\"tip\", Datum.frame(..., "
+                       f"normal=\"-z\")))", source)
+        out.append((cutter, part, depth.value))
+    return tuple(out)
+
+
+def _allowed_parts(allow) -> tuple:
+    """The parts `allow` names, once each: resolved with the export rule as any named part (A1)."""
+    return tuple(dict.fromkeys(p for c, part, _ in allow for p in (c, part)))
 
 
 def _label(lead, d: float, moves) -> str:
@@ -679,39 +711,51 @@ def _relative(a, b, slides, deform) -> frozenset:
 
 
 class _Grid:
-    """Two slides' rectangle (G2b Task 9 fix round 1, overriding Decision 31's lines at a fixed spacing): `line(p)` is
-    `along`'s whole range with `across` at `p` (mm along it), a continuous stroke `(at, ts, span)` of `n` steps; the
-    kernel picks each pair's positions `p` from the pair's boxes (`kernel.measure._grid_sweep`). `bent`: the belts
-    that `across` bends (some of their wraps and clamps' owners move with it, not all); `rigid`: the belts it moves
-    whole (every wrap and clamp's owner moves with it), which it moves as it moves a part."""
+    """Two or more slides' box (G2b Task 9 fix round 1, overriding Decision 31's lines at a fixed spacing; R1: N
+    slides): `line(ps)` is `along`'s whole range with each slide of `across` at its position in `ps` (mm along it)
+    and the slides of `others` where they are built, a continuous stroke `(at, ts, span)` of `n` steps; the kernel
+    picks each pair's positions along each `across` slide from the pair's boxes (`kernel.measure._grid_sweep`), the
+    lines their product. `bent[i]`: the belts that `across[i]` bends (some of their wraps and clamps' owners move with
+    it, not all); `rigid[i]`: the belts it moves whole (every wrap and clamp's owner moves with it), which it moves as
+    it moves a part."""
 
-    def __init__(self, across, along, n: int, bent=(), rigid=()):
-        self.across, self.along, self.n, self.bent, self.rigid = across, along, n, tuple(bent), tuple(rigid)
+    def __init__(self, across, along, n: int, bent=(), rigid=(), others=()):
+        self.across, self.along, self.n = tuple(across), along, n
+        self.bent = tuple(tuple(b) for b in bent) or tuple(() for _ in self.across)
+        self.rigid = tuple(tuple(r) for r in rigid) or tuple(() for _ in self.across)
+        self.others = tuple(others)
 
-    def moves(self, part) -> bool:
-        """Whether `across` moves `part` (a pattern: any of its instances; a belt it moves whole: G2b final fixes, a
-        belt rigid with the first-listed slide was never swept against still parts)."""
-        if any(part is b for b in self.rigid):
-            return True
+    def moves(self, part, i: int = 0) -> float:
+        """How fast `across[i]` moves `part`, per mm of its own travel: 1 for a part it moves (a pattern: any of its
+        instances; a belt it moves whole: G2b final fixes, a belt rigid with the first-listed slide was never swept
+        against still parts), else 0."""
+        slide = self.across[i]
+        if any(part is b for b in self.rigid[i]):
+            return 1.0
         items = part.instances if isinstance(part, PartPattern) else (part,)
-        return any(i in _leaves(self.across.moving) for i in items)
+        return 1.0 if any(p in _leaves(slide.moving) for p in items) else 0.0
 
-    def line(self, p: float):
+    def line(self, ps):
+        ps = tuple(ps) if isinstance(ps, (tuple, list)) else (ps,)
+        slides = (*self.across, self.along, *self.others)
+
         def at(t: float):
-            return _grid_step((self.across, self.along), (p, self.along.lo + t * (self.along.hi - self.along.lo)))
+            return _grid_step(slides, (*ps, self.along.lo + t * (self.along.hi - self.along.lo),
+                                       *(o.at for o in self.others)))
 
         return at, tuple(k / self.n for k in range(self.n + 1)), self.along.hi - self.along.lo
 
 
-def _grid_turns(assembly, slides, steps, also, name, source) -> Swept:
-    """`turns(self, [slide_x, slide_y])` (G2b Decision 31, its rectangle overridden by fix round 1): each pair swept
-    along the motion it has relative to the other: one slide's line (the other where it is built), or, moved by
-    both, the second slide's whole range on lines of the first that the kernel picks for that pair from its boxes
-    (`_Grid`: spaced under the two parts' combined width across the lines, over the band where their boxes meet),
-    continuous on every line. `also` pairs join the class of their own relative motion."""
+def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
+    """`turns(self, [slide_x, slide_y, ...])` (G2b Decision 31, its rectangle overridden by fix round 1; R1: any
+    number of slides): each pair swept along the motion it has relative to the other: one slide's line (the others
+    where they are built), or, moved by several, the last of them's whole range on lines of the others that the
+    kernel picks for that pair from its boxes (`_Grid`: along each, spaced under the two parts' combined width
+    across it, over the band where their boxes meet; the lines their product), continuous on every line. `also`
+    pairs join the class of their own relative motion. `allow` (R1): (cutter, part, depth) pairs whose cutter may
+    enter the part up to `depth`."""
     from aicad.kits.mech.belt import Belt
 
-    sx, sy = slides
     moving = tuple(dict.fromkeys(p for s in slides for p in _leaves(s.moving)))  # A1: a sub-assembly's parts
     for s in slides:
         _children(assembly, s.moving, "slide", source, motion=s)
@@ -749,23 +793,31 @@ def _grid_turns(assembly, slides, steps, also, name, source) -> Swept:
     for rel in sorted(classes, key=sorted):
         pairs = tuple(classes[rel])
         belts_here = tuple(b for b in belts if any(b in p for p in pairs))
-        if rel == frozenset({0, 1}):
-            grid = _Grid(sx, sy, n, bent=tuple(b for b in belts if 0 in deform[b][1]),
-                         rigid=tuple(b for b in belts if 0 in deform[b][0]))
+        if len(rel) > 1:
+            ks = sorted(rel)
+            across, along = tuple(slides[k] for k in ks[:-1]), slides[ks[-1]]
+            grid = _Grid(across, along, n, bent=tuple(tuple(b for b in belts if k in deform[b][1]) for k in ks[:-1]),
+                         rigid=tuple(tuple(b for b in belts if k in deform[b][0]) for k in ks[:-1]),
+                         others=tuple(slides[k] for k in range(len(slides)) if k not in rel))
             sweeps.append(RigidSweep(steps=(), pairs=pairs, grid=grid, fix=STROKE_FIX, source=source,
-                                     belts=belts_here, name=name))
-            what.append("over the rectangle")
+                                     belts=belts_here, name=name, allow=allow))
+            what.append("over the rectangle" if len(slides) == 2 else
+                        f"over {_listed([short_name(slides[k].part) for k in ks])}")
             continue
-        s = slides[next(iter(rel))]
-        other = slides[1 - next(iter(rel))]
-        at, ts, span = _line(s, other, n)
+        k = next(iter(rel))
+        at, ts, span = _line(slides[k], tuple(o for j, o in enumerate(slides) if j != k), n)
         sweeps.append(RigidSweep(steps=tuple(at(t) for t in ts), pairs=pairs, between=at, ts=ts, stroke=span,
-                                 fix=STROKE_FIX, source=source, belts=belts_here, name=name))
-        what.append(f"along {short_name(s.part)}")
+                                 fix=STROKE_FIX, source=source, belts=belts_here, name=name, allow=allow))
+        what.append(f"along {short_name(slides[k].part)}")
     if not sweeps:
         raise _bad("turns: nothing to sweep: no two children move apart with these slides", source)
-    return Swept(sweeps=tuple(sweeps), what=tuple(what), source=source, named=_named(extra),
-                 name=name if name is not None else f"turns({short_name(sx.part)}, {short_name(sy.part)})")
+    return Swept(sweeps=tuple(sweeps), what=tuple(what), source=source, named=_named(extra) + _allowed_parts(allow),
+                 name=name if name is not None else f"turns({', '.join(short_name(s.part) for s in slides)})")
+
+
+def _listed(names) -> str:
+    """`x and y`, `x, y and z`."""
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
 def _moves_at(slides, positions) -> dict:
@@ -790,16 +842,16 @@ def _grid_step(slides, positions):
     return label, tuple(moves.values())
 
 
-def _line(s, other, n: int):
-    """One slide's whole range, the other where it is built: `(at, ts, span)`."""
+def _line(s, others, n: int):
+    """One slide's whole range, the others where they are built: `(at, ts, span)`."""
     def at(t: float):
-        return _grid_step((s, other), (s.lo + t * (s.hi - s.lo), other.at))
+        return _grid_step((s, *others), (s.lo + t * (s.hi - s.lo), *(o.at for o in others)))
 
     return at, tuple(k / n for k in range(n + 1)), s.hi - s.lo
 
 
 def turns(first, second, mesh=None, *, sun=None, planets=None, ring=None, crank=None, steps=None, over=None,
-          also=None, name: str | None = None) -> RigidSweep | Swept:
+          also=None, allow=None, name: str | None = None) -> RigidSweep | Swept:
     """The gears turn (spec §2.6, G2a §3.4), by rigid transforms of the evaluated solids, never a rebuild:
     `turns(self, gb, sun=, planets=, ring=)` a planetary (G1); `turns(a, b, mesh)` a pair (a `Mesh` of gears or
     a rack, a `WormPair`: a the worm) over one mesh period of a (a tooth; a rack's pitch; a worm's lead) at
@@ -821,8 +873,10 @@ def turns(first, second, mesh=None, *, sun=None, planets=None, ring=None, crank=
     `carried=`. A `Slide`'s positions keep to its range.
 
     `turns(self, [slide_x, slide_y])` (G2b): each pair along the motion it has relative to the other, the inside of
-    the rectangle along lines; `turns(self, swing)` or `turns(self, [swing, follower])`: a swing over its range, each
-    follower solved at each sample, its travel reported.
+    the rectangle along lines; any number of slides (R1: `turns(self, [x, y, z])`, the box); `turns(self, swing)` or
+    `turns(self, [swing, follower])`: a swing over its range, each follower solved at each sample, its travel
+    reported. `allow=[(self.cutter, self.spoilboard, 2*mm)]` (R1, slides only): the cutter may enter that part up to
+    the depth along its `tip` port's direction (a sacrificial spoilboard); every other contact is a collision.
 
     A sub-assembly's exported motion (`self.x.travel`, a motion port: A1) is swept from here as any motion, its parts
     moved in their own assembly's axes; a list takes them too."""
@@ -832,6 +886,10 @@ def turns(first, second, mesh=None, *, sun=None, planets=None, ring=None, crank=
     second = ([motion_of(i, "turns", source) for i in second] if isinstance(second, (list, tuple))
               else motion_of(second, "turns", source))
 
+    if allow is not None and not (isinstance(second, Slide) or (isinstance(second, (list, tuple)) and all(
+            isinstance(i, Slide) for i in second))):
+        raise _bad("turns allow= is for slides (a cutter entering a spoilboard as the axes move): "
+                   "mech.turns(self, [x, y, z], allow=[(self.cutter, self.spoilboard, 2*mm)])", source)
     for what, value in (("mesh", mesh), ("crank", crank), ("sun", sun), ("planets", planets), ("ring", ring),
                         ("over", over)):
         if value is not None and isinstance(second, Swing):
@@ -846,18 +904,18 @@ def turns(first, second, mesh=None, *, sun=None, planets=None, ring=None, crank=
                 raise _bad(f"turns of a list takes no {what}: mech.turns(self, [slide_x, slide_y]) or "
                            f"mech.turns(self, [swing, follower])", source)
         items = list(second)
-        if len(items) == 2 and all(isinstance(i, Slide) for i in items):
-            return _grid_turns(first, items, steps, also, name, source)
+        if len(items) >= 2 and all(isinstance(i, Slide) for i in items):
+            return _grid_turns(first, items, steps, also, name, source, _allow(allow, first, source))
         if items and isinstance(items[0], Swing) and all(isinstance(i, Follower) for i in items[1:]):
             return _swing_turns(first, items[0], items[1:], steps, also, name, source)
-        raise _bad(f"turns takes a list of two Slides ([slide_x, slide_y]) or a Swing and its Followers ([swing, "
+        raise _bad(f"turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, "
                    f"pen]), got {value_text(second)}", source)
     if isinstance(second, Slide):
         for what, value in (("mesh", mesh), ("crank", crank), ("sun", sun), ("planets", planets), ("ring", ring)):
             if value is not None:
                 raise _bad(f"turns of a slide takes no {what}: mech.turns(self, slide), over= for a stroke from "
                            f"where it is built", source)
-        return _slide_turns(first, second, steps, over, also, name, source)
+        return _slide_turns(first, second, steps, over, also, name, source, _allow(allow, first, source))
     if sun is not None or planets is not None or ring is not None or isinstance(second, Planetary):
         for what, value in (("mesh", mesh), ("also", also)):
             if value is not None:

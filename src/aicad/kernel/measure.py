@@ -51,6 +51,7 @@ All lengths are in mm; `location` and `marks` are world points, and the points a
 part's frame."""
 import dataclasses
 import functools
+import itertools
 import math
 import re
 from collections.abc import Callable
@@ -300,9 +301,9 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
 
             return measure_reach(node, decl, profile)
         if isinstance(decl, RigidSweep):
-            return _rigid_sweep(node, decl)
+            return _allow_note(_rigid_sweep(node, decl), decl.allow)
         if isinstance(decl, Swept):  # G2b: two slides, each pair along its own relative motion
-            return _swept(node, decl)
+            return _allow_note(_swept(node, decl), decl.sweeps[0].allow if decl.sweeps else ())
         if type(decl).__name__ in ("Drives", "Sag", "Lifts"):  # G2b: the engineering checks
             from aicad.checks import _MASS
             from aicad.kernel.mass import MassReader
@@ -326,6 +327,17 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             reader = _MASS.get() or MassReader(node, profile)
             fn = {"Drives": measure_drives, "Sag": measure_sag, "Lifts": measure_lifts}[kind]
             return _reported(node, fn(home, decl, reader))
+        if type(decl).__name__ == "Covers":  # R1: a tip over an area
+            from aicad.kernel.covers import measure_covers
+
+            _child(node, decl.tip.owner, decl)  # A1: the tip's, the area's and on='s parts named, each exported
+            if isinstance(decl.area, Port):
+                _child(node, decl.area.owner, decl)
+            if decl.on is not None:
+                _child(node, decl.on, decl)
+            for slide in decl.slides:
+                _exported(node, slide, decl)
+            return measure_covers(node, decl)
         if type(decl).__name__ == "Holds":  # E1: a load path as a frame
             from aicad.checks import _MASS
             from aicad.kernel.mass import MassReader
@@ -1613,6 +1625,7 @@ class _Bands:
         store = {} if shared is None else shared
         self._memo: dict = {}
         self._solved: dict = {}
+        self.allowed: dict = {}  # R1 (`_allowed`): (id(x part), id(y part)) -> (side, shift) or None
         self._shapes = store.setdefault("shapes", {})  # (belt path, owners' moves less the first's) -> [its
         # translation, the Solved, its _Unit or None until asked]
         self._built = store.setdefault("built", {})  # belt path -> its open length as built
@@ -1759,7 +1772,35 @@ def _pair_units(units: dict, bands: "_Bands", x: Built, y: Built, moves: dict, k
         else:
             out += [_unit(units, b), moves.get(k)]
     ux, tx, uy, ty = out
+    tx, ty = _allowed(bands, x, y, tx, ty)
     return ux, uy, tx, ty
+
+
+def _allowed(bands: "_Bands", x: Built, y: Built, tx, ty):
+    """R1 (`turns(..., allow=)`): a cutter's pair with the part it may enter is measured with that part moved `depth`
+    along the cutter's tip direction (away from it), so the cutter clashes only past that depth; any other pair as
+    given. Memoised per pair on `bands` (one sweep's)."""
+    allow = getattr(bands.decl, "allow", ())  # a reach pose's stand-in (`kernel.access`) has none
+    if not allow:
+        return tx, ty
+    memo = bands.allowed
+    key = (id(x.part), id(y.part))
+    if key not in memo:
+        memo[key] = None
+        for cutter, part, depth in allow:
+            if {id(cutter), id(part)} != {id(x.part), id(y.part)}:
+                continue
+            n = port_frame(bands.node, cutter.ports["tip"]).n
+            shift = gp_Trsf()
+            shift.SetTranslation(gp_Vec(*(depth * c for c in n)))
+            memo[key] = ("y" if y.part is part else "x", shift)
+    found = memo[key]
+    if found is None:
+        return tx, ty
+    side, shift = found
+    if side == "y":
+        return tx, (shift if ty is None else shift.Multiplied(ty))
+    return (shift if tx is None else shift.Multiplied(tx)), ty
 
 
 def _probe(node: Built, decl: RigidSweep, ux: _Unit | None, uy: _Unit | None, x: Built, y: Built, axis,
@@ -1784,6 +1825,8 @@ def _probe(node: Built, decl: RigidSweep, ux: _Unit | None, uy: _Unit | None, x:
             vx, vy, tx, ty = _pair_units(units, bands, x, y, moves, ("t", t))
         else:
             vx, vy, tx, ty = ux, uy, moves.get(kx), moves.get(ky)
+            if bands is not None:
+                tx, ty = _allowed(bands, x, y, tx, ty)  # R1: a cutter entering its sacrificial part
         held: list = []
         value, pairs = vx.distance(vy, tx, ty, axis, held)
         value = 0.0 if value <= _EPS else value
@@ -2248,6 +2291,13 @@ def _sweep_with_bands(node: Built, decl: RigidSweep, bands: _Bands) -> CheckResu
                        f"than the {bad.limit * mm} a meshing pair may be (its flank gap + 0.25 x module): "
                        f"{decl.apart_fix}{said}", bad.distance * mm, expected, code=decl.apart_code,
                        location=bad.location)
+    entered = next(((c, p, depth) for c, p, depth in decl.allow
+                    if bad is not None and {bad.a, bad.b} == {c.path, p.path}), None)
+    if entered is not None:  # R1: a cutter past its allowed depth in its sacrificial part
+        c, p, depth = entered
+        return _result(node, decl, FAIL, f"at {bad.label}, {short_name(c)} enters {short_name(p)} deeper than the "
+                       f"{depth * mm} allowed (turns allow=): raise the cutter (a shorter stickout, Slide range=), or "
+                       f"allow it deeper{said}", bad.distance * mm, expected, location=bad.location)
     if bad is not None:
         # a stroke's failure (no code) is a plain failed check, naming the position (D1)
         hint = _sweep_rides_hint(node, decl, bad) + _as_built_hint(node, decl, bad)
@@ -2302,12 +2352,18 @@ def _across(node: Built, decl: RigidSweep, part, units: dict, v: tuple) -> tuple
     return lo, hi
 
 
-def grid_lines(across, ia: tuple, ib: tuple, s: int, bends: bool) -> list[float]:
+def _listed_names(names) -> str:
+    """`x`, `x and y`, `x, y and z`."""
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def grid_lines(across, ia: tuple, ib: tuple, s: float, bends: bool) -> list[float]:
     """A pair's lines over two slides' rectangle (G2b Task 9 fix round 1): positions of `across` (mm along it) at
     which the kernel sweeps the other slide's whole range. `ia`, `ib` the pair's extents along `across` as built,
     `s` how `across` moves a relative to b (+1, -1; 0 neither). Where they can touch, their boxes overlap along
     `across`: a band of positions at most their combined width wide (the Minkowski difference's extent), and a region
-    where they touch spans that width. Lines at the middles of k equal parts of the band, k odd (one at its middle,
+    where they touch spans that width. `s` may be a half (R1: a drag chain's loop, at half its slide's speed): the
+    band is then twice as long. Lines at the middles of k equal parts of the band, k odd (one at its middle,
     where parts centred in their boxes meet) and enough that the lines lie under the width less `GRID_EPS` apart,
     cross every such region; a band cut short by the range adds the range's end (a region cut there reaches it). A
     belt `across` bends (`bends`) adds both ends of the range: its band is its loop less the gap between its clamps,
@@ -2333,36 +2389,41 @@ def _mm3(x: float) -> str:
 
 
 def _grid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
-    """Two slides' rectangle (G2b Task 9 fix round 1, `RigidSweep.grid`): each pair swept continuously along the
-    second slide's whole range on its own lines of the first (`grid_lines`, from the pair's boxes as built), every
-    line a stroke of its own (`_rigid_sweep`), the bands shared by all of them (`_Bands`); the first failure, else a
-    pass naming the lines and the nearest line's reading."""
+    """Two or more slides' box (G2b Task 9 fix round 1, `RigidSweep.grid`; R1: N slides): each pair swept
+    continuously along the last slide's whole range on its own lines of the others (`grid_lines` along each, from
+    the pair's boxes as built; the lines their product), every line a stroke of its own (`_rigid_sweep`), the bands
+    shared by all of them (`_Bands`); the first failure, else a pass naming the lines and the nearest line's
+    reading. The slides are taken square to each other, as the rectangle's were."""
     grid = decl.grid
-    move = _motion_trsf(node, Shift(tuple(grid.across.vector), frame=grid.across.part.owner)).TranslationPart()
-    v = (move.X(), move.Y(), move.Z())
+    vs = []
+    for slide in grid.across:
+        move = _motion_trsf(node, Shift(tuple(slide.vector), frame=slide.part.owner)).TranslationPart()
+        vs.append((move.X(), move.Y(), move.Z()))
     units: dict = {}
     shared: dict = {}
-    bent = {id(b) for b in grid.bent}
     results, lines_total, met, never = [], 0, 0, 0
     for a, b in decl.pairs:
-        s = int(grid.moves(a)) - int(grid.moves(b))
-        bends = id(a) in bent or id(b) in bent
-        lines = grid_lines(grid.across, _across(node, decl, a, units, v), _across(node, decl, b, units, v), s, bends)
-        if not lines:
+        each = []
+        for i, slide in enumerate(grid.across):
+            s = grid.moves(a, i) - grid.moves(b, i)
+            bends = any(x is a or x is b for x in grid.bent[i])
+            each.append(grid_lines(slide, _across(node, decl, a, units, vs[i]), _across(node, decl, b, units, vs[i]),
+                                   s, bends))
+        if not all(each):
             never += 1
             continue
         met += 1
-        lines_total += len(lines)
         belts = tuple(x for x in decl.belts if x is a or x is b)
-        for p in lines:
-            at, ts, span = grid.line(p)
+        for ps in itertools.product(*each):
+            lines_total += 1
+            at, ts, span = grid.line(ps)
             line = RigidSweep(steps=tuple(at(t) for t in ts), pairs=((a, b),), between=at, ts=ts, stroke=span,
-                              fix=decl.fix, source=decl.source, belts=belts, name=decl.name)
+                              fix=decl.fix, source=decl.source, belts=belts, name=decl.name, allow=decl.allow)
             result = _rigid_sweep(node, line, shared)
             if not result.passed:
                 return result
             results.append(result)
-    across, along = short_name(grid.across.part), short_name(grid.along.part)
+    across, along = _listed_names([short_name(x.part) for x in grid.across]), short_name(grid.along.part)
     message = (f"each pair on its own lines of {along}'s range across {across}: {lines_total} line"
                f"{'' if lines_total == 1 else 's'} for {met} pair{'' if met == 1 else 's'}, spaced under the pair's "
                f"combined width across {across} over the band where their boxes meet (a region where they touch "
@@ -2376,6 +2437,15 @@ def _grid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
         message += f"; nearest line: {near.message}"
         return _result(node, decl, PASS, message, near.measured, near.expected, location=near.location)
     return _result(node, decl, PASS, message)
+
+
+def _allow_note(result: CheckResult, allow) -> CheckResult:
+    """A passing sweep with `allow=` (R1) says what it let through: "; z.cutter may enter y.spoilboard up to 2mm
+    (allow=)"."""
+    if not allow or not result.passed:
+        return result
+    note = "; ".join(f"{short_name(c)} may enter {short_name(p)} up to {depth * mm} (allow=)" for c, p, depth in allow)
+    return dataclasses.replace(result, message=f"{result.message}; {note}")
 
 
 def _swept(node: Built, decl: Swept) -> CheckResult:

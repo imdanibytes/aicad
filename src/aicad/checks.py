@@ -453,6 +453,7 @@ class RigidSweep(Declaration):
     # of the second slide's range, at positions of the first it picks from the pair's boxes; `steps` is then empty
     grid: object = field(default=None, compare=False)
     named: tuple = ()  # A1 final fixes: the parts the user named, resolved with the export rule before the sweep
+    allow: tuple = ()  # R1: (cutter, part, depth mm) pairs: the cutter may enter the part so deep along its tip
 
     def default_name(self) -> str:
         return "sweep"

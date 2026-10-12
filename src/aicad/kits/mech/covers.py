@@ -1,0 +1,73 @@
+"""`covers(tip, area, by=[slides])` (R1 spec §4): a tip reaches every point of a rectangle (a face, or two corners)
+over its slides' ranges, the shortfall named on each side. A router's working area and a plotter's sheet are both
+this check. Measured by `aicad.kernel.covers`.
+
+    yield mech.covers(self.x.cutter.tip, self.y.spoilboard.top, by=[self.x.travel, self.y.travel])
+    yield mech.covers(self.pen.tip, (xyz(x=-74*mm, y=-105*mm, z=0*mm), xyz(x=74*mm, y=105*mm, z=0*mm)),
+                      by=[x, y], on=self.bed)
+
+Pure Python: never imports OCP or `aicad.kernel`."""
+from dataclasses import dataclass
+
+from aicad.checks import Declaration, check_part, short_name
+from aicad.core.graph import ModelError
+from aicad.core.part import Port, export_target
+from aicad.core.units import value_text
+from aicad.core.xyz import PartPoint
+from aicad.errors import caller_source
+
+
+def _bad(message: str, source) -> ModelError:
+    return ModelError(message, code="bad-check-args", source=source)
+
+
+@dataclass(frozen=True, eq=False)
+class Covers(Declaration):
+    """`covers(...)`'s declaration: `tip` a frame port (a cutter's or a pen's tip), `area` a face port or two
+    `xyz` corners in the checking assembly's axes, `slides` the motions it reaches over, `on` the part a corner
+    area moves with (None: fixed)."""
+
+    tip: object = None
+    area: object = None
+    slides: tuple = ()
+    on: object = None
+
+    def default_name(self) -> str:
+        what = (f"{short_name(self.area.owner)}.{self.area.name}" if isinstance(self.area, Port) else
+                f"{self.area[0]} to {self.area[1]}")
+        return f"covers({short_name(self.tip.owner)}.{self.tip.name}, {what})"
+
+
+def covers(tip, area, *, by, on=None, name: str | None = None) -> Covers:
+    """The `tip` (a frame or datum port of a child: an `EndMill`'s `tip`) reaches all of `area` (a face port of a
+    child, its face's extent in its plane; or two `xyz` corners of a rectangle in the checking assembly's axes, on
+    one plane, moving with the part `on` when given) over the ranges of the `by` slides (`mech.Slide`s, or a
+    sub-assembly's exported travel): each slide moves the tip when it moves the tip's part and the area the other way
+    when it moves the area's. A failure names the shortfall on each side and the slide to lengthen. The slides are
+    taken square to each other and to the area, as turns' lines are."""
+    from aicad.kits.mech.checks import motion_of
+    from aicad.kits.mech.slide import Slide
+
+    source = caller_source()
+    if not (isinstance(tip, Port) and tip.kind in ("frame", "datum")):
+        raise _bad(f"covers tip is a child's frame port, its tip (self.cutter.tip), got {value_text(tip)}", source)
+    if isinstance(area, Port):
+        if area.kind != "face":
+            raise _bad(f"covers area is a face port (self.spoilboard.top) or two corners (xyz(...), xyz(...)), got "
+                       f"the {area.kind} port {area}", source)
+    elif not (isinstance(area, (tuple, list)) and len(area) == 2 and all(isinstance(p, PartPoint) for p in area)
+              and all(c is not None for p in area for c in p.coords)):
+        raise _bad(f"covers area is a face port (self.spoilboard.top) or two corners with x, y and z each "
+                   f"((xyz(x=-150*mm, y=-150*mm, z=0*mm), xyz(x=150*mm, y=150*mm, z=0*mm))), got "
+                   f"{value_text(area)}", source)
+    else:
+        area = tuple(area)
+    slides = tuple(motion_of(s, "covers by", source) for s in (by if isinstance(by, (list, tuple)) else [by]))
+    if not slides or not all(isinstance(s, Slide) for s in slides):
+        raise _bad(f"covers by is the slides the tip reaches over, [self.x.travel, self.y.travel], got "
+                   f"{value_text(by)}", source)
+    if on is not None:
+        if isinstance(area, Port):
+            raise _bad("covers on= is for a corner area: a face port moves with its own part", source)
+        on = check_part(export_target(on), "covers on", source)
+    return Covers(tip, area, slides, on, name=name, source=source)

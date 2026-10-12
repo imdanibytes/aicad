@@ -139,14 +139,56 @@ def test_a_vertical_ball_screw_back_drives_unless_held():
     c = _results(Up())["drives(motor): holding"]
     assert c.status == "pass" and c.warns == "backdrives", c.message
     assert "table falls when unpowered: 5.8mN·m back-drives the screw (10.1N along it, η2 0.90" in c.message
-    assert "add a brake (Nema(..., brake=), or a braked model) or a counterbalance (drives(..., counter=) at least " \
-           "10.1N)" in c.message
+    assert "add a brake (Nema(..., brake=), or a braked model) or a counterbalance of its 10.1N weight along the " \
+           "slide (drives(..., counter=10.1*N))" in c.message
     braked = _results(type("U", (Up,), {"model": "PKP268D28M-L"})())["drives(motor): holding"]
     assert braked.warns is None and "held when unpowered by u.axis.motor's brake: 2.26N·m" in braked.message
     assert next(i for i in braked.inputs if i.name == "brake").provenance == "typical"  # the holding torque, assumed
-    countered = _results(type("U", (Up,), {"counter": 12 * N})())
-    assert countered["drives(motor): holding"].warns is None
-    assert "less a 12N counterbalance" in countered["drives(motor)"].message
+    # batch 4 (T8-I1): a counterbalance of the weight holds it; over it, it lifts the table (the next test)
+    countered = _results(type("U", (Up,), {"counter": 10.1 * N})())
+    assert countered["drives(motor): holding"].warns is None, countered["drives(motor): holding"].message
+    assert "less a 10.1N counterbalance" in countered["drives(motor)"].message
+
+
+def _f(message: str) -> float:
+    """The torque rule's F (N), from its `T_L = F·r/η with F 12.5N (...)`."""
+    import re
+
+    return float(re.search(r"with F ([\d.]+)N", message).group(1))
+
+
+def _weight(c) -> float:
+    return next(i for i in c.inputs if i.name == "weight").value.value
+
+
+def test_a_counterbalance_over_the_weight_is_a_load_the_motor_pushes_down():
+    """Batch 4 (T8-I1): a 50N counterbalance on the 10.1N table leaves 39.9N the motor pushes down: the torque and the
+    thrust count it (they counted none: the friction alone, x1.6), and the table rises when unpowered, warned."""
+    plain, over = _results(Up()), _results(type("U", (Up,), {"counter": 50 * N})())
+    w = _weight(plain["drives(motor): holding"])
+    fric = _f(plain["drives(motor)"].message) - w
+    torque = over["drives(motor)"]
+    assert _f(torque.message) == pytest.approx(fric + 50 - w, abs=0.06), torque.message
+    assert "against a 50N counterbalance: 39.9N over the weight, which the motor pushes down" in torque.message
+    assert torque.measured.value > plain["drives(motor)"].measured.value
+    peak = next(i for i in over["drives(motor): thrust"].inputs if i.name == "peak").value.value
+    plain_peak = next(i for i in plain["drives(motor): thrust"].inputs if i.name == "peak").value.value
+    assert peak == pytest.approx(plain_peak - w + (50 - w), abs=1e-6)
+    held = over["drives(motor): holding"]
+    assert held.status == "pass" and held.warns == "backdrives", held.message
+    assert "table rises when unpowered: the counterbalance's 50N is 39.9N over its 10.1N weight along the slide" in \
+        held.message, held.message
+    assert "a counterbalance of its 10.1N weight along the slide (drives(..., counter=10.1*N)), or a brake" in \
+        held.message
+    braked = _results(type("U", (Up,), {"counter": 12 * N, "model": "PKP268D28M-L"})())["drives(motor): holding"]
+    assert braked.warns is None and "held when unpowered by u.axis.motor's brake" in braked.message, braked.message
+    assert "(1.92N up along it: the counterbalance's 12N over its 10.1N weight" in braked.message
+
+
+def test_a_counterbalance_of_nothing_is_not_named():
+    """Batch 4 (T8 M3): counter=0*N printed "less a 0N counterbalance"."""
+    c = _results(type("U", (Up,), {"counter": 0 * N})())["drives(motor)"]
+    assert "counterbalance" not in c.message, c.message
 
 
 def test_an_external_force_counts_along_the_slide():

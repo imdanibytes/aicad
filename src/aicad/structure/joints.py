@@ -222,7 +222,7 @@ def rate(share: Share, *, kind: str, screw, into, through, case_kind: str, profi
             t_text = ", ".join(f"{t:.3g}mm" for _, t in plies)
             lines.append(f"shear {_n(share.shear)} past friction's {_n(slip)}{': ' + clamp_text if clamp_text else ''}"
                          f"; the shank bears on the plies, {_n(bearing)} ({sc} x d {dia:g}mm x t "
-                         f"{t_text or '?'} / {_sf(sf)})")
+                         f"{t_text} / {_sf(sf)})")
     use, governs = max([*tension, *shear], default=(0.0, ""))
     if tension and shear:
         p, v = max(tension)[0], max(shear)[0]

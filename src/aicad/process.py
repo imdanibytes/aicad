@@ -85,6 +85,9 @@ MATERIALS = {
     "stainless_316": 8.00,
     "brass": 8.50,  # typical: free-cutting brass (CW614N, C36000), 8.4 to 8.5
     "fr4": 1.85,  # typical: FR-4 circuit board, 1.8 to 1.9
+    # typical: cemented carbide, WC-6%Co 14.95 (Goodfellow, https://www.azom.com/article.aspx?ArticleID=2278); WC-Co
+    # grades run 13.4 (20% Co) to 15 (a hobby end mill's 6 to 10% Co, about 14.5 to 14.95); the research gives none
+    "carbide": 14.95,
     # effective densities of bought-in envelopes (aicad.parts), so a solid body weighs what the part does:
     # a stepper's 280g over aicad.parts.Nema(17)'s 40mm body (73.9cm³; Leison/Hanpose 17HS4401: its 34 and 48mm
     # motors read 240 and 334g against 220 and 350g)

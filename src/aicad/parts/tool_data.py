@@ -7,12 +7,15 @@ The numbers come from docs/superpowers/research/research_notes/Router drive part
 (retrieved 2026-10-12).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+import math
 from dataclasses import dataclass, field
 from typing import ClassVar
 
 from aicad.cards._core import Source, sourced
 from aicad.core.units import Quantity, W, g, inch, mm, rpm
-from aicad.parts.data import _BoughtIn, _refuse
+from aicad.errors import caller_source
+from aicad.parts.data import PartError, _BoughtIn, _refuse
+from aicad.process import MATERIALS
 
 # --- sources --------------------------------------------------------------------------------------------------------
 
@@ -43,23 +46,38 @@ MAKITA_CLAMP = Source("Carbide 3D's 65mm router mount and bushing", "'a 65mm dia
 DEWALT = Source("DeWalt DWP611 manual", "16,000 to 27,000rpm, 7A, a 1/4in collet; insert the bit fully, back it out "
                 "1.6mm", "maker",
                 url="https://assets.dewalt.com/GLOBALBOM/QU/DWP611/1/Instruction_Manual/EN/N336740_DWP611.pdf")
+DEWALT_POWER = Source("DeWalt DWP611 manual", "7A at 120V (the manual gives the current, not the watts)", "typical",
+                      url=DEWALT.url, note="derived: 7A x 120V = 840W, the apparent power: the real input power is "
+                                           "lower, so this is the upper bound")
 DEWALT_TYPICAL = Source("the DWP611's clamp and mass", "69mm nominal (68 to 68.75 measured, 71 in one Sienci FAQ); "
                         "1.86 to 2.09kg (retail listings)", "typical",
                         url="https://forum.onefinitycnc.com/t/router-diameter/22758",
                         note="DeWalt publishes neither: the heavier mass is the value (the Z's load)")
-KRESS = Source("DamenCNC drawing 3246, AMB (Kress) 800 FME-Q", "Ø43 -0.02/-0.15 over a 24mm collar; the collet nut's "
-               "face 27.7mm ahead of it (280 - 252.3); 1.4kg; 800W in, 420W out; 10,000 to 29,000rpm", "maker",
+KRESS = Source("DamenCNC drawing 3246, AMB (Kress) 800 FME-Q", "Ø43 -0.02/-0.15 over a 24mm collar; the body above "
+               "it 67.1 x 71.4mm in section; the collet nut's face 27.7mm ahead of it (280 - 252.3); 1.4kg; 800W in, "
+               "420W out; 10,000 to 29,000rpm", "maker",
                url="https://www.damencnc.com/userdata/file/3246-3_AMB_%28Kress%29_800_FME-Q_%28230VAC%29_2D_Dimensions.pdf")
 DC52 = Source("52mm 500W ER11 DC spindles (TwoTrees, VXB listings)", "Ø52, about 200mm with its fan, 1.4kg, 12,000rpm "
               "at 48V, 0.6N·m peak, runout 0.01 to 0.05mm", "typical",
               url="https://grobotronics.com/twotrees-500w-high-speed-spindle-motor-kit.html",
               note="generic; its 500W is input: shaft power about T_stall·ω0/4 = 190W (derived)")
+DC52_BODY = Source("52mm 500W ER11 DC spindle (Walmart listing, through a search summary)", "about 200mm in all, "
+                   "its 'collet part' about 45mm, its 'chuck part' about Ø16mm", "typical",
+                   url="https://www.walmart.com/ip/12592002249",
+                   note="derived: 200 - 45 = 155mm, the housing above the collet part (a snippet: the page itself was "
+                        "not read); the Ø16 chuck part matches an ERM11 mini nut")
 VFD65 = Source("65mm 1.5kW air-cooled ER11 VFD spindle (VXB listing)", "Ø65 x 195mm, about 3.0kg, 24,000rpm",
                "typical", url="https://vxb.com/products/15kw-er11-air-cooled-spindle-motor-65mm-shaft-110v")
+VFD65_BODY = Source(VFD65.title, "Ø65 x 195mm", "typical", url=VFD65.url,
+                    note="assumed: the listing's 195mm taken as the housing's length, as body_l means it (the listing "
+                         "does not say whether the collet nut is counted)")
 VFD80 = Source("80mm 2.2kW water-cooled ER20 spindle (RatRig; Sienci's ER20-A nut)", "Ø80 x 213mm (the nut not "
                "counted), 5.3kg, 2.2kW, 24,000rpm, runout 0.01mm; ER20-A nut M25x1.5", "typical",
                url="https://ratrig.com/products/spindle-kit-80mm-2-2kw-spindle-with-huanyang-vfd-collet-set-water-cooled",
                note="vendors' data; Sienci's is 5.4kg: the heavier is the value")
+VFD80_BODY = Source(VFD80.title, "Ø80 x 213mm (the nut not counted)", "typical", url=VFD80.url,
+                    note="assumed: the listing's 213mm taken as the housing's length, as body_l means it (the nut and "
+                         "the cable connector are not counted; 230 to 240mm with the nose and nut)")
 NOSE_ASSUMED = Source("a trim router's nose", "Ø25 round its collet nut", "typical",
                       note="assumed: no maker gives it; measure yours, Spindle(..., nose_d=)")
 ROUTER_POWER = Source("a 1.25hp trim router's power at the cutter", "about 450W", "typical",
@@ -76,7 +94,9 @@ BODY_ASSUMED = Source("a trim router's motor body above its clamp band", "its cl
 class ColletSpec(_BoughtIn):
     """A collet and its nut: it holds shanks `range_min` to `range_max` (each collet of the set `collapse` down from
     its size), it is `length` long (how far a shank may go in: `None` when unpublished, then `insert_min` the least a
-    maker allows), its nut `nut_d` x `nut_l`; its runout `runout` (a DIN 6499 form B collet's)."""
+    maker allows; give one of the two, or an `EndMill(insert=)`), its nut `nut_d` x `nut_l`; its runout `runout` (a
+    DIN 6499 form B collet's). Its `system`: "ER" (a spindle's, swapped for another of the ER family) or "router" (a
+    trim router's own, its maker's)."""
 
     kind: ClassVar[str] = "collet"
     aliases: ClassVar[tuple[str, ...]] = ("collet", "er collet", "er11", "er16", "er20")
@@ -90,10 +110,15 @@ class ColletSpec(_BoughtIn):
     insert_min: Quantity | None = None
     runout: Quantity | None = None
     source: str = field(default="", compare=False)
+    system: str = "ER"
 
     @property
     def part(self) -> str:
         return f'EndMill(..., collet="{self.name}")'
+
+    def holds(self, shank: Quantity) -> bool:
+        """Whether a shank of this diameter is inside the collet's clamping range."""
+        return self.range_min.value - 1e-9 <= shank.value <= self.range_max.value + 1e-9
 
 
 def _er(name, lo, hi, nut_d, nut_l, length, nut_src=REGO_FIX) -> ColletSpec:
@@ -110,9 +135,9 @@ C3D_ER11_8 = ColletSpec("C3D_ER11_8", sourced(8 * mm, C3D_COLLET), sourced(8 * m
                       sourced(11.3 * mm, REGO_FIX), sourced(18 * mm, KENNAMETAL))
 ROUTER_1_4 = ColletSpec("ROUTER_1_4", sourced(0.25 * inch, MAKITA), sourced(0.25 * inch, MAKITA),
                         sourced(25 * mm, NOSE_ASSUMED), sourced(20 * mm, NOSE_ASSUMED),
-                        insert_min=sourced(20 * mm, BOSCH_INSERT))
+                        insert_min=sourced(20 * mm, BOSCH_INSERT), system="router")
 ROUTER_8MM = ColletSpec("ROUTER_8MM", sourced(8 * mm, KRESS), sourced(8 * mm, KRESS), sourced(20 * mm, NOSE_ASSUMED),
-                        sourced(20 * mm, NOSE_ASSUMED), insert_min=sourced(20 * mm, BOSCH_INSERT))
+                        sourced(20 * mm, NOSE_ASSUMED), insert_min=sourced(20 * mm, BOSCH_INSERT), system="router")
 COLLETS = {c.name: c for c in (ER11, ERM11, ER16, ER20, C3D_ER11_8, ROUTER_1_4, ROUTER_8MM)}
 
 
@@ -145,7 +170,10 @@ class EndMillSpec(_BoughtIn):
 
     @property
     def part(self) -> str:
-        return f'EndMill("{self.name}", collet="ER11")'
+        """The call that places it: in the first ER collet that holds its shank (an 8mm shank is no ER11's)."""
+        holder = next((n for n in ("ER11", "ER16", "ER20") if COLLETS[n].holds(self.shank)), None)
+        return f'EndMill("{self.name}", collet="{holder}")' if holder else \
+            f'EndMill("{self.name}", collet=<a ColletSpec that holds its {self.shank} shank>)'
 
     def extra(self) -> dict:
         return {"flutes": self.flutes, "end": self.end}
@@ -173,17 +201,49 @@ def end_mill(name: str = "C3D_201") -> EndMillSpec:
     return END_MILLS[key]
 
 
+def holder_fix(cutter: EndMillSpec, holder: ColletSpec) -> str:
+    """What to do about a shank outside `holder`'s range: the collets of its system that hold it (an ER collet for an
+    ER nut; a router's own is its maker's, so none is named for a router that does not hold the shank), the cutters
+    `holder` holds, a `ColletSpec(...)` of your own."""
+    same = [c.name for c in COLLETS.values() if c.system == holder.system and c is not holder and c.holds(cutter.shank)]
+    cutters = [n for n, e in END_MILLS.items() if holder.holds(e.shank)]
+    fixes = []
+    if same:
+        quoted = [f'"{n}"' for n in same]
+        fixes.append("a collet that holds it (collet=" + (", ".join(quoted[:-1]) + " or " if len(quoted) > 1 else "")
+                     + quoted[-1] + ")")
+    if cutters:
+        fixes.append(f"a cutter the {holder.name} holds ({', '.join(cutters)})")
+    fixes.append("a ColletSpec(...) of your own for this shank, from " + (
+        "your router's maker" if holder.system == "router" else "your collet's maker"))
+    return ", ".join(fixes[:-1]) + (", or " if len(fixes) > 1 else "") + fixes[-1]
+
+
 def stickout(cutter: EndMillSpec, holder: ColletSpec, insert: Quantity | None = None) -> Quantity:
     """How far the cutter's tip stands out of the nut's face: its overall length less what the collet holds, the
     least of the collet's length and the shank's (no flutes inside the collet), or `insert` (R1 research: tip =
-    nut face - (OAL - insertion))."""
+    nut face - (OAL - insertion)), which is at most the shank's length: a deeper one buries the flutes."""
     shank_l = cutter.oal.value - cutter.flute_l.value
     if insert is not None:
+        if insert.value < 0:
+            raise PartError(f"EndMill(\"{cutter.name}\", insert={insert}): insert= is negative: it is how deep the "
+                            f"shank sits in the collet; leave it off for the {holder.name}'s own depth",
+                            source=caller_source())
+        if insert.value > shank_l + 1e-9:
+            raise PartError(f"EndMill(\"{cutter.name}\", insert={insert}): insert= is more than its "
+                            f"{Quantity(shank_l, 'length')} of shank (its {cutter.oal} overall less {cutter.flute_l} "
+                            f"of flutes): the flutes would sit inside the collet; give insert= up to that, or leave "
+                            f"it off", source=caller_source())
         held = insert.value
     elif holder.length is not None:
         held = min(holder.length.value, shank_l)
-    else:
+    elif holder.insert_min is not None:
         held = min(holder.insert_min.value, shank_l)
+    else:
+        raise PartError(f"EndMill(\"{cutter.name}\") in the {holder.name}: the collet gives neither length= (how far "
+                        f"a shank goes into it) nor insert_min= (the least a maker allows): give one on "
+                        f"ColletSpec(..., length=18*mm), or say how deep this cutter sits, EndMill(..., insert=18*mm)",
+                        source=caller_source())
     return Quantity(cutter.oal.value - held, "length")
 
 
@@ -193,10 +253,12 @@ def stickout(cutter: EndMillSpec, holder: ColletSpec, insert: Quantity | None = 
 @dataclass(frozen=True, repr=False)
 class ToolSpec(_BoughtIn):
     """A spindle or trim router as a bought part: `family` "spindle" or "router"; its clamp band `clamp_d` (the body
-    its mount grips; `band` long where the maker draws one), its body `body_l` above the band's lower edge, its nose
-    from there to the collet nut's face (`nose`, None where unpublished: a parameter), the nose's `nose_d` (its nut's);
-    `mass`; `power_in` (its rating) and `power_out` (at the cutter, estimated where only input is given); `rpm_min` to
-    `rpm_max`; its `collet`; `runout`."""
+    its mount grips; `band` long where the maker draws one, the body above it `section_w` x `section_h` where that is
+    not round), its body `body_l`: the clamped housing's length, from the band's lower edge up to its back end,
+    without the collet nut and the nose (a listing's overall length less its collet part, where it counts them); its
+    nose from the band's lower edge to the collet nut's face (`nose`, None where unpublished: a parameter), the nose's
+    `nose_d` (its nut's); `mass`; `power_in` (its rating) and `power_out` (at the cutter, estimated where only input
+    is given); `rpm_min` to `rpm_max`; its `collet`; `runout`. Each `body_l` says on its Source how it was got."""
 
     kind: ClassVar[str] = "spindle"
     aliases: ClassVar[tuple[str, ...]] = ("spindle", "router", "trim router", "dc spindle", "vfd spindle",
@@ -217,43 +279,78 @@ class ToolSpec(_BoughtIn):
     band: Quantity | None = None
     runout: Quantity | None = None
     source: str = field(default="", compare=False)
+    section_w: Quantity | None = None
+    section_h: Quantity | None = None
 
     @property
     def part(self) -> str:
         return f'Spindle("{self.name}", nose=...)' if self.nose is None else f'Spindle("{self.name}")'
 
+    def body_volume(self) -> float:
+        """The modelled body's volume (mm³; the nose, a parameter, is left out): the clamp's cylinder `body_l` long, or
+        with a `band` its collar and the `section_w` x `section_h` box above it."""
+        r, body = self.clamp_d.value / 2, self.body_l.value
+        if self.band is None:
+            return math.pi * r * r * body
+        if self.section_w is None or self.section_h is None:
+            raise PartError(f"ToolSpec {self.name} has a band= but no body section: give section_w= and section_h= "
+                            f"(the body above the band, across), or drop band=", source=caller_source())
+        return math.pi * r * r * self.band.value + self.section_w.value * self.section_h.value * (
+            body - self.band.value)
+
+    def effective_density(self) -> float:
+        """Its mass over its modelled body (g/cm³): the density at which the body weighs the catalogue's mass."""
+        volume = self.body_volume()
+        if not (volume > 0 and self.mass.value > 0):
+            raise PartError(f"ToolSpec {self.name} has no mass or no body: give mass= and body_l= (and clamp_d=) "
+                            f"above zero", source=caller_source())
+        return self.mass.value / (volume / 1000)
+
     @property
     def material(self) -> str:
-        """Its effective material: its mass over its modelled body (`aicad.process.MATERIALS`)."""
-        return "spindle_" + self.name.lower()
+        """Its effective material (`aicad.process.MATERIALS`): its mass over its modelled body. The six catalogue
+        heads have theirs there already (`spindle_<name>`); a spec of your own registers its own,
+        `spindle_custom_<name>`, from `effective_density()` the first time it is read (a catalogue head's name with
+        other numbers is yours, not the catalogue's)."""
+        if SPINDLES.get(self.name) == self:
+            return "spindle_" + self.name.lower()
+        key = "spindle_custom_" + self.name.lower()
+        MATERIALS[key] = self.effective_density()
+        return key
 
     def extra(self) -> dict:
         return {"collet": self.collet, "nose": f"{self.nose}" if self.nose is not None else "a parameter: nose="}
 
 
 def _head(name, family, clamp, body, nose_d, kg, p_in, p_out, lo, hi, collet_name, src, *, nose=None, band=None,
-          runout=None, clamp_src=None, body_src=None, nose_d_src=None, mass_src=None, out_src=None):
+          runout=None, section=None, clamp_src=None, body_src=None, nose_d_src=None, mass_src=None, in_src=None,
+          out_src=None):
     """A head's spec, each value on `src` unless its own source is given (a trim router's clamp, body, nose and
-    power at the cutter are others': typical)."""
+    power at the cutter are others': typical; a derived or assumed number its own, which says so). `section` the
+    body's width and depth above its band."""
     def s(x, own=None):
         return sourced(x, own or src)
 
+    w, h = (None, None) if section is None else (s(section[0] * mm), s(section[1] * mm))
     return ToolSpec(name, family, s(clamp * mm, clamp_src), s(body * mm, body_src), s(nose_d * mm, nose_d_src),
-                    s(kg * 1000 * g, mass_src), s(p_in * W), s(p_out * W, out_src), s(lo * rpm), s(hi * rpm),
+                    s(kg * 1000 * g, mass_src), s(p_in * W, in_src), s(p_out * W, out_src), s(lo * rpm), s(hi * rpm),
                     collet_name, None if nose is None else s(nose * mm), None if band is None else s(band * mm),
-                    None if runout is None else s(runout * mm))
+                    None if runout is None else s(runout * mm), section_w=w, section_h=h)
 
 
-DC52_500W = _head("DC52_500W", "spindle", 52, 155, 16, 1.4, 500, 190, 3000, 12000, "ERM11", DC52, runout=0.05)
-VFD65_1500W = _head("VFD65_1500W", "spindle", 65, 195, 19, 3.0, 1500, 1500, 8000, 24000, "ER11", VFD65)
-VFD80_2200W = _head("VFD80_2200W", "spindle", 80, 213, 35, 5.4, 2200, 2200, 7500, 24000, "ER20", VFD80, runout=0.01)
+DC52_500W = _head("DC52_500W", "spindle", 52, 155, 16, 1.4, 500, 190, 3000, 12000, "ERM11", DC52, runout=0.05,
+                  body_src=DC52_BODY, nose_d_src=DC52_BODY)
+VFD65_1500W = _head("VFD65_1500W", "spindle", 65, 195, 19, 3.0, 1500, 1500, 8000, 24000, "ER11", VFD65,
+                    body_src=VFD65_BODY)
+VFD80_2200W = _head("VFD80_2200W", "spindle", 80, 213, 35, 5.4, 2200, 2200, 7500, 24000, "ER20", VFD80, runout=0.01,
+                    body_src=VFD80_BODY)
 MAKITA_RT0701C = _head("MAKITA_RT0701C", "router", 65, 150, 25, 1.8, 710, 450, 10000, 30000, "ROUTER_1_4", MAKITA,
                        clamp_src=MAKITA_CLAMP, body_src=BODY_ASSUMED, nose_d_src=NOSE_ASSUMED, out_src=ROUTER_POWER)
 DEWALT_DWP611 = _head("DEWALT_DWP611", "router", 69, 150, 25, 2.09, 840, 450, 16000, 27000, "ROUTER_1_4", DEWALT,
                       clamp_src=DEWALT_TYPICAL, body_src=BODY_ASSUMED, nose_d_src=NOSE_ASSUMED, mass_src=DEWALT_TYPICAL,
-                      out_src=ROUTER_POWER)
+                      in_src=DEWALT_POWER, out_src=ROUTER_POWER)
 KRESS_800 = _head("KRESS_800", "router", 43, 228.3 + 24, 20, 1.4, 800, 420, 10000, 29000, "ROUTER_8MM", KRESS,
-                  nose=27.7, band=24, nose_d_src=NOSE_ASSUMED)
+                  nose=27.7, band=24, section=(67.1, 71.4), nose_d_src=NOSE_ASSUMED)
 SPINDLES = {h.name: h for h in (DC52_500W, VFD65_1500W, VFD80_2200W, MAKITA_RT0701C, DEWALT_DWP611,
                                 KRESS_800)}
 

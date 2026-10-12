@@ -785,6 +785,79 @@ class _Grid:
         return at, tuple(j / self.n for j in range(self.n + 1)), along.hi - along.lo
 
 
+class _Together(Slide):
+    """Final review M7: slides along one line (in one assembly's axes) that move one part together, neither carrying
+    the other's part (a dual-drive gantry's two screws), or one slide given twice: one axis. Its position is the
+    first's; each other moves to its own `at` plus its offset (counted the other way when it runs along -v), over the
+    positions all of them reach (their ranges' overlap), every part of all of them moved once, by the first's shift.
+    Batch 7 swept them over the sum of their ranges (each slide's travel added: 60mm on a +/-40mm gantry)."""
+
+    def __init__(self, members, senses):  # never Slide's own: its fields are its members'
+        first = members[0]
+        self.members, self.senses = tuple(members), tuple(senses)
+        self.part, self.vector, self.at = first.part, first.vector, first.at
+        offs = [sorted((s * (m.lo - m.at), s * (m.hi - m.at))) for m, s in zip(members, senses)]
+        self.lo, self.hi = first.at + max(o[0] for o in offs), first.at + min(o[1] for o in offs)
+        self.carried = tuple(dict.fromkeys(p for m in members for p in m.moving if p is not first.part))
+        self.rides = tuple(dict.fromkeys(r for m in members for r in m.rides))
+        self.chains = tuple(dict.fromkeys(c for m in members for c in m.chains))
+
+    def __repr__(self) -> str:
+        return f"Slide({self.words}, {self.lo:g} to {self.hi:g}mm)"
+
+    @property
+    def words(self) -> str:
+        return _listed(list(dict.fromkeys(short_name(m.part) for m in self.members))) + " together"
+
+    def label(self, position: float) -> str:
+        """Each member's part at its position, a part two of them move named once (at the first's)."""
+        named = {}
+        for m, s in zip(self.members, self.senses):
+            named.setdefault(id(m.part), m.label(round(m.at + s * (position - self.at), 6)))
+        return ", ".join(named.values())
+
+    def ride_pairs(self) -> set:
+        """Each member's moving parts against its own rides (a carriage on its own rail, not the other's)."""
+        return {(id(p), id(r)) for m in self.members for p in _leaves(m.moving) for r in _leaves(m.rides)}
+
+
+def _carries(a, b) -> bool:
+    """Whether slide `a` moves slide `b`'s part (a stacked stage: b's carriage on a's)."""
+    moved = {id(p) for p in _leaves(a.moving)}
+    return all(id(p) in moved for p in _leaves((b.part,)))
+
+
+def _together(a, b) -> int:
+    """Final review M7: `a` and `b` as one axis: 0 when not (no part moved by both, one carrying the other's part, or
+    not along one line in their assembly's axes: square slides of one part add, a 2D stage), else the sense of b
+    along a (1, or -1 when it runs the other way). A slide given twice is 1."""
+    if a is b:
+        return 1
+    if a.frame is not b.frame or _carries(a, b) != _carries(b, a):
+        return 0
+    if not {id(p) for p in _leaves(a.moving)} & {id(p) for p in _leaves(b.moving)}:
+        return 0
+    dot = sum(p * q for p, q in zip(a.vector, b.vector))
+    return (1 if dot > 0 else -1) if 1 - abs(dot) <= 1e-9 else 0
+
+
+def _as_axes(slides) -> list:
+    """The slides as the axes they move along (final review M7): those moving one part together (`_together`), and a
+    slide given twice, one `_Together` (the first's place in the list); the others as given."""
+    groups: list = []
+    for s in slides:
+        home = next((g for g in groups if any(_together(t, s) for t in g)), None)
+        if home is None:
+            groups.append([s])
+        elif not any(s is t for t in home):
+            home.append(s)
+    return [g[0] if len(g) == 1 else _Together(g, [_together(g[0], m) for m in g]) for g in groups]
+
+
+def _slide_name(slide) -> str:
+    return slide.words if isinstance(slide, _Together) else short_name(slide.part)
+
+
 def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
     """`turns(self, [slide_x, slide_y, ...])` (G2b Decision 31, its rectangle overridden by fix round 1; R1: any
     number of slides; batch 5; batch 6: two slides too): each pair swept along the motion it has relative to the
@@ -801,12 +874,17 @@ def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
     depth) pairs whose cutter may enter the part up to `depth`."""
     from aicad.kits.mech.belt import Belt
 
-    # A1: a sub-assembly's parts; R1: a slide's drag chains, whose loop rolls at half its travel
-    moving = tuple(dict.fromkeys(p for s in slides for p in (*_leaves(s.moving), *s.chains)))
     for s in slides:
         _children(assembly, (*s.moving, *s.chains), "slide", source, motion=s)
+    label = name if name is not None else f"turns({', '.join(short_name(s.part) for s in slides)})"
+    slides = _as_axes(slides)  # final review M7: a dual-drive gantry's two slides, a slide given twice: one axis
+    if len(slides) == 1 and not isinstance(slides[0], _Together):
+        return _slide_turns(assembly, slides[0], steps, None, also, label, source, allow)
+    # A1: a sub-assembly's parts; R1: a slide's drag chains, whose loop rolls at half its travel
+    moving = tuple(dict.fromkeys(p for s in slides for p in (*_leaves(s.moving), *s.chains)))
     # batch 6 (T10 review I2): a slide's drag chain rides on none of its rides (the carriage does, not its loop)
-    ridden = [{(id(m), id(r)) for m in _leaves(s.moving) for r in _leaves(s.rides)} for s in slides]
+    ridden = [s.ride_pairs() if isinstance(s, _Together) else
+              {(id(m), id(r)) for m in _leaves(s.moving) for r in _leaves(s.rides)} for s in slides]
     units = _units(assembly)
     belts = [c for c in units if isinstance(c, Belt)]
     deform = {}
@@ -855,10 +933,10 @@ def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
             sweeps.append(RigidSweep(steps=(), pairs=pairs, grid=grid, fix=STROKE_FIX, source=source,
                                      belts=belts_here, name=name, allow=allow))
             words = "over the rectangle" if len(slides) == 2 else \
-                f"over {_listed([short_name(slides[k].part) for k in ks])}"
+                f"over {_listed([_slide_name(slides[k]) for k in ks])}"
             if riding:
-                alone = [short_name(slides[k].part) for k in ks if k not in riding]
-                words += (f" (riding on {_listed([short_name(slides[k].part) for k in sorted(riding)])}'s rides: "
+                alone = [_slide_name(slides[k]) for k in ks if k not in riding]
+                words += (f" (riding on {_listed([_slide_name(slides[k]) for k in sorted(riding)])}'s rides: "
                           f"along {_listed(alone)} alone)")
             what.append(words)
             continue
@@ -866,12 +944,11 @@ def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
         at, ts, span = _line(slides[k], tuple(o for j, o in enumerate(slides) if j != k), n)
         sweeps.append(RigidSweep(steps=tuple(at(t) for t in ts), pairs=pairs, between=at, ts=ts, stroke=span,
                                  fix=STROKE_FIX, source=source, belts=belts_here, name=name, allow=allow))
-        what.append(f"along {short_name(slides[k].part)}")
+        what.append(f"along {_slide_name(slides[k])}")
     if not sweeps:
         raise _bad("turns: nothing to sweep: no two children move apart with these slides", source)
     return Swept(sweeps=tuple(sweeps), what=tuple(what), source=source, named=_named(extra) + _allowed_parts(allow),
-                 allow=allow,
-                 name=name if name is not None else f"turns({', '.join(short_name(s.part) for s in slides)})")
+                 allow=allow, name=label)
 
 
 def _listed(names) -> str:
@@ -938,7 +1015,9 @@ def turns(first, second, mesh=None, *, sun=None, planets=None, ring=None, crank=
 
     `turns(self, [slide_x, slide_y])` (G2b): each pair along the motion it has relative to the other, the inside of
     the rectangle along lines; any number of slides (R1: `turns(self, [x, y, z])`, the box: square to each other, or
-    along one line, two carriages on one rail swept along their relative travel; a list of one slide is that slide);
+    along one line, two carriages on one rail swept along their relative travel; two slides of one part along one
+    line, neither carrying the other (a dual-drive gantry's two screws), or a slide given twice, one axis over the
+    positions both reach; a list of one slide is that slide);
     `turns(self, swing)` or
     `turns(self, [swing, follower])`: a swing over its range, each follower solved at each sample, its travel
     reported. `allow=[(self.cutter, self.spoilboard, 2*mm)]` (R1, slides only): the cutter may enter that part up to

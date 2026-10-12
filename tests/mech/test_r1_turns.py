@@ -846,3 +846,76 @@ def test_combine_moves_a_slide_inside_a_swinging_arm_along_the_arm():
         assert moves["slider"] == Composed((Shift((10.0, 0.0, 0.0)), Rotate(s.arm.pivot.tip, 30.0))), moves
     lift = Moved("arm at 5mm", ((s.arm, Shift((0.0, 0.0, 5.0))),))
     assert dict((u.name, m) for u, m in combine([lift, slide]).moves)["slider"] == Shift((10.0, 0.0, 5.0))
+
+
+# --- R1 final review (batch 8) M7: a slide given twice, and a dual-drive gantry's two slides, are one axis ---------
+
+
+class Gantry(Mill):
+    """The table driven by two screws: y1 over +/-40mm, y2 (the same table and board, along one line, neither
+    carrying the other) over -40 to 20mm, given `y2_along` ("-y": the same travel counted the other way), and a stop
+    off the board's +y edge that the board meets past y 25mm: y1 alone reaches it, the two together do not."""
+
+    y2_along = "+y"
+    listed = "y1 y2"
+    stop_y = 90 * mm  # the stop's -y face 5mm short of it; the board's +y edge at 60mm + y
+
+    def build(self):
+        super().build()
+        self.stop = Block(size=10 * mm).at(0 * mm, self.stop_y, 0 * mm)
+
+    def checks(self):
+        x, y1, z = self.slides()
+        span = (-40 * mm, 20 * mm) if self.y2_along == "+y" else (-20 * mm, 40 * mm)
+        y2 = mech.Slide(self.table, along=self.y2_along, range=span, at=0 * mm, carried=[self.board])
+        named = {"x": x, "y1": y1, "y2": y2, "z": z}
+        yield mech.turns(self, [named[k] for k in self.listed.split()], name="gantry")
+        yield mech.turns(self, y1, name="y1")
+        yield mech.turns(self, x, name="x")
+        yield mech.turns(self, [x, x], name="x twice")
+
+
+@pytest.mark.parametrize("listed", ["y1 y2", "y2 y1", "x y1 y2", "x y1 y2 z", "y1 x y2"])
+@pytest.mark.parametrize("y2_along", ["+y", "-y"])
+def test_a_dual_drive_gantry_is_one_axis_over_both_ranges(listed, y2_along):
+    """Final review M7: batch 7 swept two parallel slides of one part over the sum of their ranges ("head at 40mm,
+    head at 7.5mm", 47.5mm on a +/-40mm slide), failing a dual gantry at 60mm with "shorten the stroke". They move
+    the table together: one axis, over the positions both reach (-40 to 20mm), so the stop past 25mm is never met."""
+    got = {c.name: c for c in build(type("G", (Gantry,), {"listed": listed, "y2_along": y2_along})()).checks}
+    assert not got["y1"].passed and "g.board and g.stop touch or overlap" in got["y1"].message, got["y1"].message
+    c = got["gantry"]
+    assert c.passed and c.code is None, c.message
+    assert "table together" in c.message and "table at 60mm" not in c.message, c.message
+
+
+def test_a_dual_drive_gantry_still_meets_what_both_reach():
+    """The stop moved inside the shared range: the two together meet it, at y 15mm or more (and 20mm at most)."""
+    c = {c.name: c for c in build(type("G", (Gantry,), {"stop_y": 80 * mm})()).checks}["gantry"]
+    assert not c.passed and "board and" in c.message and "stop touch or overlap" in c.message, c.message
+    at = float(c.message.split("table at ", 1)[1].split("mm", 1)[0])
+    assert 15 - 0.15 <= at <= 20, c.message
+
+
+def test_a_slide_given_twice_is_swept_once():
+    """M7: turns(self, [x, x]) failed at "head at 40mm, head at 7.5mm" where turns(self, x) passes."""
+    got = {c.name: c for c in build(Gantry()).checks}
+    assert got["x twice"].passed and got["x twice"].message == got["x"].message, got["x twice"].message
+
+
+def test_a_stacked_fine_stage_still_adds_its_reach():
+    """M7: a fine stage on the coarse one's carriage (x carries the pin, the fine stage's part) is no dual drive:
+    the two add, so the pin meets a wall the coarse slide alone never reaches."""
+    class Fine(Mill):
+        def build(self):
+            super().build()
+            self.wall = Block(size=10 * mm).at(57 * mm, 0 * mm, 30 * mm)  # x 52 to 62; the pin's edge at 43 + x
+
+        def checks(self):
+            x, y, z = self.slides()
+            fine = mech.Slide(self.pin, along="+x", range=(-10 * mm, 10 * mm), at=0 * mm)
+            yield mech.turns(self, [x, fine], name="stacked")
+            yield mech.turns(self, x, name="coarse")
+
+    got = {c.name: c for c in build(Fine()).checks}
+    assert got["coarse"].passed, got["coarse"].message
+    assert not got["stacked"].passed and "pin and" in got["stacked"].message, got["stacked"].message

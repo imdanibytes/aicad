@@ -669,7 +669,7 @@ def parser() -> argparse.ArgumentParser:
                      help="iso (from +x+y+z), front (looking along +y), back, left, right, top (looking down), "
                      "bottom (looking up); along+x ... along-z (looking along that axis); from+x-y+z (an iso from "
                      "that corner, any signs: from+x-y+z sees the front, from+x-y-z the underside)")
-    cmd.add_argument("--part", help="render this part's subtree only")
+    cmd.add_argument("--part", help="render this part's subtree only: its path, full or relative to the root part")
     cmd.add_argument("--size", type=parse_size, metavar="WxH", help="image size in pixels (default: 800x600)")
     cmd.add_argument("--highlight", action="append", metavar="PATH",
                      help="draw these faces red: a dotted path, full or relative to the root part (repeatable; "
@@ -689,7 +689,7 @@ def parser() -> argparse.ArgumentParser:
 
     cmd = add("export", cmd_export, "write STL, 3MF or STEP to <root>/out", [builds, limit, writes])
     cmd.add_argument("--format", required=True, choices=("stl", "3mf", "step"))
-    cmd.add_argument("--part", help="export this part's subtree only")
+    cmd.add_argument("--part", help="export this part's subtree only: its path, full or relative to the root part")
     cmd.add_argument("--each", action="store_true", help="one file per part with a body, each in its print pose "
                      "(print_direction up, its lowest point on z = 0, centred), under <out>/print/; a machined part "
                      "(process cnc) is its STEP as modelled, in its own axes, under <out>/machine/, whatever the "

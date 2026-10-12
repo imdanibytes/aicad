@@ -113,7 +113,9 @@ def drives(motor, load, *, accel, speed, safety=None, via=None, closed_loop=Fals
     `LeadScrewPair`. The required torque (T_L + T_a) x `safety` (default 2, Oriental's for an open-loop stepper)
     against the pull-out torque at the speed's rpm (MOONS' fractions), the inertia ratio against 10 (30 with
     `closed_loop`), the belt's pull against Gates' rated working tension x its teeth-in-mesh factor; `friction` a
-    force replaces the bearings' (LM8UU: THK's 0.003 and 0.3N of seal drag each, extrapolated)."""
+    force replaces the bearings' (LM8UU: THK's 0.003 and 0.3N of seal drag each, extrapolated). On a slide off level
+    the weight along it is added (gravity the built root's -z, named in the check's line and inputs): `friction` is
+    the guides' drag alone, never the weight (router probe: a Z axis given both counted it twice)."""
     from aicad.kits.mech.belt import Belt
     from aicad.kits.mech.slide import LeadScrewPair, Slide
     from aicad.kits.mech.train import Train

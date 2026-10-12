@@ -400,9 +400,31 @@ def test_an_axis_stood_up_lifts_its_gantrys_weight():
     weight joins the load (it read the axis' own z, so a vertical axis needed what a flat one did)."""
     c = _drives_of(Upright())
     m = next(i.value for i in c.inputs if i.name == "m").to(kg)
-    assert "(friction and weight)" in c.message, c.message
+    assert "(friction 1.2N and weight 11.8N, the slide vertical: drives adds the weight along it itself" in c.message, \
+        c.message
     need = ((1.2 + m * 9.80665) * R / 0.85 + (m * 2000 / 1000 * R / 0.85 + 57e-7 * 2000 / R * 1000)) * 2 / 1000
     assert c.measured.to(N * mm) / 1000 == pytest.approx(need, rel=1e-3)
+
+
+def test_drives_names_the_weight_it_adds_and_says_friction_is_the_drag_alone():
+    """Router probe: the agent did not know drives adds a vertical axis' weight itself, passed it again as friction=,
+    and doubled it. The line names the weight and what friction= is; the inputs carry it; a level axis has none."""
+    c = _drives_of(Upright())
+    m = next(i.value for i in c.inputs if i.name == "m").to(kg)
+    weight = next(i for i in c.inputs if i.name == "weight")
+    assert weight.value.to(N) == pytest.approx(m * 9.80665, rel=1e-6) and weight.provenance == "derived"
+    assert "vertical" in weight.source and "drives adds it" in weight.source
+    assert "so friction= is the guides' drag alone" in c.message, c.message
+    flat, _ = _drives()
+    assert "(friction) and η" in flat.message and not [i for i in flat.inputs if i.name == "weight"], flat.message
+    turned = _drives_of(Turned())  # turned about z: still level, no weight from rounding
+    assert "(friction) and η" in turned.message, turned.message
+
+
+def test_help_belts_says_drives_adds_the_weight_and_what_friction_is():
+    text = " ".join(line.strip() for line in mech.belts_text().splitlines())
+    assert "On a slide off level (a Z axis, stood up or inclined), drives adds the weight of what moves along it" in text
+    assert "friction= is the guides' drag alone" in text and "never add the weight to it, or it counts twice" in text
 
 
 def test_drives_of_a_train_whose_first_link_is_a_gear_stage_is_refused():

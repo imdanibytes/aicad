@@ -157,6 +157,29 @@ def test_an_override_value_may_hold_an_equals_sign(enclosure, capsys):
     assert parse_override("a=b=c") == ("a", "b=c")
 
 
+@pytest.mark.parametrize("word", ["-o wall=3mm -o bolt=M4", "-o wall=3mm --override bolt=M4",
+                                  "-o wall=3mm -obolt=M4", "-o wall=3mm --override=bolt=M4", "-o wall=3mm bolt=M4",
+                                  "--override=wall=3mm bolt=M4"])
+def test_several_overrides_in_one_argument_are_bad_usage(enclosure, capsys, word):
+    """Router probe stuck point 10: in zsh, `for o in "-o work_h=50mm -o z_pos=40mm"; do aicad build ... $o; done`
+    passes `$o` as one word (zsh does not split an unquoted variable), argparse gave `-o` the rest of it, and the
+    build failed as `bad-override` (`'50mm -o z_pos=40mm'`), a row a grep dropped: it read as a flaky build. The
+    word is refused as bad usage, naming the fix."""
+    with pytest.raises(SystemExit) as exc:
+        main(["build", "parts/enclosure.py", word])
+    assert exc.value.code == 2
+    err = capsys.readouterr().err
+    assert "several overrides in one argument" in err
+    assert "-o KEY=VALUE -o KEY=VALUE" in err and "${=" in err
+
+
+def test_one_override_in_one_argument_still_builds(enclosure, capsys):
+    """`-o wall=3mm` as one word (a quoted `"$o"`, or zsh's unquoted `$o`) is `-o` with ` wall=3mm`: one override."""
+    code, out, _ = _run(capsys, "build", "parts/enclosure.py", "-o wall=3mm")
+    assert code == 0
+    assert out.splitlines()[0] == "enclosure  wall=3mm bolt=M3  1 port"
+
+
 def test_an_unknown_override_is_a_build_error(enclosure, capsys):
     code, out, _ = _run(capsys, "build", "parts/enclosure.py", "--override", "wal=3mm")
     assert code == 1

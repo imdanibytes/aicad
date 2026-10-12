@@ -40,7 +40,9 @@
 
 For developers: `AICAD_TRACE=<path>` appends one JSON line per command; see `evals/README.md`.
 
-The commands that build take `--override k=v` (repeatable), `--root DIR`
+The commands that build take `--override k=v` (repeatable, each its own
+word: several in one, `"-o a=1mm -o b=2mm"` as zsh passes an unquoted
+`$var`, are a usage error naming the fix), `--root DIR`
 (the project root; a relative TARGET is then relative to it, else to the
 working directory), `--debug` (error rows carry the exception chain),
 `--timeout SECONDS` and `--json`. A project (a root holding `project.toml`) builds through its disk
@@ -152,12 +154,25 @@ MCP_MISSING = "aicad mcp serve needs the mcp extra: uv add 'aicad[mcp]' (or pip 
 # --- argument types ---------------------------------------------------------------------------------
 
 
+SEVERAL_OVERRIDES = ("several overrides in one argument, {text!r}: give each as its own word, -o KEY=VALUE -o "
+                     "KEY=VALUE (zsh does not split an unquoted $var into words: write ${{=var}}, or keep them in an "
+                     "array)")
+
+
 def parse_override(text: str) -> tuple[str, str]:
-    """`"wall=3mm"` -> `("wall", "3mm")`; the value may hold `=`."""
+    """`"wall=3mm"` -> `("wall", "3mm")`; the value may hold `=`. A value
+    with another override after a space (`" wall=3mm -o bolt=M4"`, which
+    argparse hands `-o` when `"-o wall=3mm -o bolt=M4"` arrives as one word,
+    as zsh passes an unquoted `$o`; or `"wall=3mm bolt=M4"`) is refused,
+    naming the fix: read as one value it failed the build as `bad-override`,
+    a row a grep of the output can drop (router probe stuck point 10)."""
     key, sep, value = text.partition("=")
     key, value = key.strip(), value.strip()
     if not sep or not key or not value:
         raise argparse.ArgumentTypeError(f"expected KEY=VALUE (e.g. wall=3mm), got {text!r}")
+    if any(word in ("-o", "--override") or word.startswith(("-o", "--override=")) or "=" in word
+           for word in value.split()[1:]):
+        raise argparse.ArgumentTypeError(SEVERAL_OVERRIDES.format(text=text.strip()))
     return key, value
 
 

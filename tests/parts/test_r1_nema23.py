@@ -133,3 +133,15 @@ def test_the_roll_off_is_labelled_assumed_and_the_twin_note_says_it_is_scaled_by
     assert dd.ROLL_OFF.value == 2.0 and dd.ROLL_OFF.source.note.startswith("assumed:")
     assert dd.ROLL_OFF.source.kind == "typical" and dd.ROLL_OFF.source.url == dd.GECKO.url
     assert "holding torque" in dd.TWIN.note and "optimistic" in dd.TWIN.note, dd.TWIN.note
+
+
+def test_a_nema_23_of_your_own_screw_drops_the_catalogs_assumed_label():
+    """B2 follow-up: dataclasses.replace(NEMA23, screw=M5), the way the catalog line says to make your own, prints its
+    own screw, not the catalog M4's "assumed" label."""
+    import dataclasses
+
+    from aicad.catalog import M4, M5
+
+    assert data.NEMA23.extra()["screw"].startswith("M4 (assumed:")
+    assert dataclasses.replace(data.NEMA23, screw=M5).extra()["screw"] == "M5"
+    assert dataclasses.replace(data.NEMA23, screw=M4).extra()["screw"].startswith("M4 (assumed:")

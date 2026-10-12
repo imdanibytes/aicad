@@ -240,3 +240,76 @@ def test_the_derived_and_assumed_head_numbers_say_so():
     assert td.VFD65_1500W.body_l.source.note.startswith("assumed:") and td.VFD80_2200W.body_l.source.note.startswith(
         "assumed:")
     assert "body_l" in td.ToolSpec.__doc__ and "housing" in td.ToolSpec.__doc__
+
+
+
+# --- the batch-3 review (B2-I1, the B2 minors and follow-ups) ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("cutter, holder, other_router, held", [
+    ("C3D_211", "ROUTER_1_4", "ROUTER_8MM", ["C3D_201", "C3D_251"]),  # 8mm in a Makita's 1/4in: not the Kress's
+    ("C3D_201", "ROUTER_8MM", "ROUTER_1_4", ["C3D_211"]),  # 1/4in in the Kress's 8mm: not the Makita's
+])
+def test_a_routers_collet_never_names_another_routers_collet(cutter, holder, other_router, held):
+    """B2-I1: a router's collet is its maker's: another router's collet does not fit it, so the fix is a cutter this
+    collet holds or a ColletSpec of the router maker's own, marked system="router"."""
+    with pytest.raises(PartError) as exc:
+        EndMill(cutter, collet=holder).record()
+    message = exc.value.message
+    assert other_router not in message and "collet=" not in message.split("use ")[1], message
+    for name in held:
+        assert name in message, message
+    assert 'ColletSpec(..., system="router")' in message, message
+
+
+def test_an_8mm_shank_in_an_er11_names_the_collet_its_nut_takes_first():
+    """B2 minor: an ER16 or ER20 does not fit an ER11's nut: the vendor's 8mm ER11 collet (C3D_ER11_8, the ER11 nut)
+    is the collet for this head; an ER16 or ER20 is a head with that nut."""
+    with pytest.raises(PartError) as exc:
+        EndMill("C3D_211", collet="ER11").record()
+    message = exc.value.message
+    assert 'a collet that holds it in this nut (collet="C3D_ER11_8")' in message, message
+    assert 'in a head with another nut (collet="ER16" or "ER20"' in message, message
+    assert message.index("C3D_ER11_8") < message.index("ER16"), message
+
+
+def test_an_8mm_shank_in_the_mini_nut_names_no_collet_for_that_nut():
+    """The ERM11 (the DC52's mini nut, M13x0.75) takes no 8mm collet in aicad.parts: every collet that holds 8mm is
+    for another nut."""
+    with pytest.raises(PartError) as exc:
+        EndMill("C3D_211", collet="ERM11").record()
+    message = exc.value.message
+    assert "in this nut" not in message and 'in a head with another nut (collet="ER16", "ER20" or "C3D_ER11_8"' in \
+        message, message
+
+
+def test_a_band_longer_than_the_body_is_refused():
+    part = Spindle(spec=_mine(band=200 * mm, section_w=50 * mm, section_h=50 * mm), nose=1 * mm)
+    result = build(part)
+    assert not result.ok
+    message = result.diagnostics[0].message
+    assert "MY_SPINDLE" in message and "band= 200mm" in message and "body_l= 155mm" in message, message
+
+
+def test_the_router_collets_numbers_say_whose_they_are():
+    """B2 follow-ups: the nose's typical Ø names both routers' nuts; the speed floors cite a source that gives them;
+    the ER collets' runout is DIN 6499's class for their bores (0.020 past 10mm: the ER20's); the vendor's 8mm ER11
+    collet's length is the DIN ER11's, borrowed, and says so."""
+    assert "Ø25" in td.NOSE_ASSUMED.where and "Ø20" in td.NOSE_ASSUMED.where
+    assert "3000" in td.DC52_500W.rpm_min.source.where and td.DC52_500W.rpm_min.source.url
+    assert "8000" in td.VFD65_1500W.rpm_min.source.where and td.VFD65_1500W.rpm_min.source.url
+    assert "7500" in td.VFD80_2200W.rpm_min.source.where and td.VFD80_2200W.rpm_min.source.url
+    assert td.ER11.runout.value == pytest.approx(0.015) and td.ER16.runout.value == pytest.approx(0.015)
+    assert td.ER20.runout.value == pytest.approx(0.020) and "Form B" in td.ER20.runout.source.where
+    assert td.C3D_ER11_8.length.source.note.startswith("assumed:"), td.C3D_ER11_8.length.source.note
+
+
+def test_a_cutter_on_a_holds_path_has_carbides_stiffness_and_strength():
+    """B2 minor: an EndMill is carbide, and carbide has E and a strength (typical, a handbook's WC-6%Co): a holds path
+    through a cutter is not refused for want of data."""
+    from aicad.structure import data as sdata
+
+    carbide = sdata.material("carbide")
+    assert carbide.e.value == pytest.approx(600000) and carbide.yield_.value == pytest.approx(1440)
+    assert carbide.e.source.kind == "typical" and carbide.e.source.note.startswith("assumed:")
+    assert "azom.com" in carbide.e.source.url

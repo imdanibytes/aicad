@@ -240,11 +240,18 @@ class Metal:
     g: Sourced | None = None
 
 
+# R1 (batch 3): an EndMill is carbide; a holds path through one needs its stiffness and strength
+CARBIDE = Source("Goodfellow tungsten carbide WC 94/Co 6 (AZoM)", "tensile modulus 600GPa, tensile strength 1440MPa, "
+                 "compressive strength 5300 to 7000MPa", "typical",
+                 url="https://www.azom.com/article.aspx?ArticleID=2278",
+                 note="assumed: a handbook value, not in the R1 research; carbide is brittle: its tensile strength "
+                      "stands for the yield")
 METAL = {
     "steel": Metal("steel", sourced(200000 * MPA, METALS), sourced(250 * MPA, METALS)),
     "stainless_316": Metal("stainless_316", sourced(193000 * MPA, METALS), sourced(205 * MPA, METALS)),
     "aluminium_6061": Metal("aluminium_6061", sourced(69000 * MPA, METALS), sourced(276 * MPA, METALS)),
     "brass": Metal("brass", sourced(100000 * MPA, METALS), sourced(200 * MPA, METALS)),
+    "carbide": Metal("carbide", sourced(600000 * MPA, CARBIDE), sourced(1440 * MPA, CARBIDE)),
 }
 
 

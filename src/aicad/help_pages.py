@@ -212,8 +212,9 @@ def strength_lines() -> list[str]:
             if src not in seen:
                 seen.append(src)
     out += [f"    {src} ({src.kind}{': ' + src.note if src.note else ''})" for src in seen]
-    out.append("  metals on a path (assumed: textbook values from Engineering ToolBox, not in the research; a "
-               "datasheet replaces them): " + ", ".join(
+    out.append("  metals on a path (assumed: textbook values from Engineering ToolBox, not in the research, carbide "
+               "Goodfellow's WC-6%Co; EN AW-6063 and the extrusions Hydro's data sheet; a datasheet replaces them): "
+               + ", ".join(
         f"{m.name} E {m.e.value / 1000:g}GPa, yield {m.yield_.value:g}MPa" for m in d.METAL.values()))
     out += ["  allowable = in-plane strength x k_orient (1 along the layers; 0.5 across, 0.3 ABS/ASA unenclosed; the "
             "datasheet's Z share when lower) x k_infill x k_temp / SF (2.5 short, 4 sustained: design choices; "

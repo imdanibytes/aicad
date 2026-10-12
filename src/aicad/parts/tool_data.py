@@ -28,6 +28,14 @@ KENNAMETAL = Source("Kennametal ER collets (DIN 6499)", "overall length: ER11 18
 C3D_COLLET = Source("Carbide 3D ER-11 collet and nut", "an 8mm ER11 collet", "typical",
                     url="https://shop.carbide3d.com/products/er-11-collet-and-nut",
                     note="REGO-FIX's ER11 range ends at 7.0mm: a DIN ER11 refuses an 8mm shank")
+C3D_COLLET_LENGTH = Source(KENNAMETAL.title, "ER11 18mm", "typical", url=KENNAMETAL.url,
+                           note="assumed: the DIN ER11's 18mm, borrowed: Carbide 3D gives no length for its 8mm ER11 "
+                                "collet")
+DIN_RUNOUT = Source("REGO-FIX ER System catalogue (COL1125), concentricity", "DIN 6499 / ISO 15488 Form B: 0.015mm "
+                    "for 1 to 10mm bores, 0.020mm for 10 to 26mm (REGO-FIX's own ER 0.010, ER-UP 0.005)", "standard",
+                    url=REGO_FIX.url,
+                    note="the DIN class, the loosest a collet may be: an ER20, whose bores reach 13mm, takes the "
+                         "0.020mm class")
 BOSCH_INSERT = Source("Bosch GOF 20-12 manual", "'The shank of the router bit must be immersed at least 20 mm into "
                       "the collet'", "maker",
                       url="https://www.bosch-pt.com.ph/manuals/professional/ph/en/online-manual/200638923/en-GB/"
@@ -61,6 +69,9 @@ DC52 = Source("52mm 500W ER11 DC spindles (TwoTrees, VXB listings)", "Ø52, abou
               "at 48V, 0.6N·m peak, runout 0.01 to 0.05mm", "typical",
               url="https://grobotronics.com/twotrees-500w-high-speed-spindle-motor-kit.html",
               note="generic; its 500W is input: shaft power about T_stall·ω0/4 = 190W (derived)")
+DC52_SPEED = Source("a 500W 52mm DC spindle kit (Tindie listing)", "3000 to 12000rpm (the 300W Genmitsu: 3000 at 12V, "
+                    "12000 at 48V)", "typical",
+                    url="https://tindie.com/products/topdirect2023/cnc-spindle-motor-kit-500w-spindel-power-supply")
 DC52_BODY = Source("52mm 500W ER11 DC spindle (Walmart listing, through a search summary)", "about 200mm in all, "
                    "its 'collet part' about 45mm, its 'chuck part' about Ø16mm", "typical",
                    url="https://www.walmart.com/ip/12592002249",
@@ -68,6 +79,8 @@ DC52_BODY = Source("52mm 500W ER11 DC spindle (Walmart listing, through a search
                         "not read); the Ø16 chuck part matches an ERM11 mini nut")
 VFD65 = Source("65mm 1.5kW air-cooled ER11 VFD spindle (VXB listing)", "Ø65 x 195mm, about 3.0kg, 24,000rpm",
                "typical", url="https://vxb.com/products/15kw-er11-air-cooled-spindle-motor-65mm-shaft-110v")
+VFD65_SPEED = Source("Carbide 3D 65mm VFD Spindle Kit", "8000 to 24000rpm (8k to 24k)", "typical",
+                     url="https://shop.carbide3d.com/products/vfd-spindle-kit")
 VFD65_BODY = Source(VFD65.title, "Ø65 x 195mm", "typical", url=VFD65.url,
                     note="assumed: the listing's 195mm taken as the housing's length, as body_l means it (the listing "
                          "does not say whether the collet nut is counted)")
@@ -75,10 +88,13 @@ VFD80 = Source("80mm 2.2kW water-cooled ER20 spindle (RatRig; Sienci's ER20-A nu
                "counted), 5.3kg, 2.2kW, 24,000rpm, runout 0.01mm; ER20-A nut M25x1.5", "typical",
                url="https://ratrig.com/products/spindle-kit-80mm-2-2kw-spindle-with-huanyang-vfd-collet-set-water-cooled",
                note="vendors' data; Sienci's is 5.4kg: the heavier is the value")
+VFD80_SPEED = Source("Sienci's 1.5 and 2.2kW spindle specifications", "7500 to 24000rpm", "typical",
+                     url="https://resources.sienci.com/?p=22503")
 VFD80_BODY = Source(VFD80.title, "Ø80 x 213mm (the nut not counted)", "typical", url=VFD80.url,
                     note="assumed: the listing's 213mm taken as the housing's length, as body_l means it (the nut and "
                          "the cable connector are not counted; 230 to 240mm with the nose and nut)")
-NOSE_ASSUMED = Source("a trim router's nose", "Ø25 round its collet nut", "typical",
+NOSE_ASSUMED = Source("a trim router's nose and collet nut", "Ø25 round a 1/4in router's collet nut (Makita, "
+                      "DeWalt), Ø20 round the Kress's 8mm one; the nut 20mm long", "typical",
                       note="assumed: no maker gives it; measure yours, Spindle(..., nose_d=)")
 ROUTER_POWER = Source("a 1.25hp trim router's power at the cutter", "about 450W", "typical",
                       url="https://shapeokoenthusiasts.gitbook.io/shapeoko-cnc-a-to-z/feeds-and-speeds-basics",
@@ -122,17 +138,19 @@ class ColletSpec(_BoughtIn):
 
 
 def _er(name, lo, hi, nut_d, nut_l, length, nut_src=REGO_FIX) -> ColletSpec:
+    """An ER collet and its nut; its runout DIN 6499's Form B class for its largest bore (0.015mm to 10mm, then
+    0.020mm)."""
     return ColletSpec(name, sourced(lo * mm, REGO_FIX), sourced(hi * mm, REGO_FIX), sourced(nut_d * mm, nut_src),
                       sourced(nut_l * mm, nut_src), sourced(length * mm, KENNAMETAL),
-                      runout=sourced(0.015 * mm, REGO_FIX))
+                      runout=sourced((0.015 if hi <= 10 else 0.020) * mm, DIN_RUNOUT))
 
 
 ER11 = _er("ER11", 0.5, 7.0, 19, 11.3, 18)
 ERM11 = _er("ERM11", 0.5, 7.0, 16, 12.0, 18)  # the mini nut on a 52mm DC spindle
 ER16 = _er("ER16", 0.5, 10, 28, 17.5, 27.5)
 ER20 = _er("ER20", 0.5, 13, 34, 19.0, 31.5)
-C3D_ER11_8 = ColletSpec("C3D_ER11_8", sourced(8 * mm, C3D_COLLET), sourced(8 * mm, C3D_COLLET), sourced(19 * mm, REGO_FIX),
-                      sourced(11.3 * mm, REGO_FIX), sourced(18 * mm, KENNAMETAL))
+C3D_ER11_8 = ColletSpec("C3D_ER11_8", sourced(8 * mm, C3D_COLLET), sourced(8 * mm, C3D_COLLET),
+                        sourced(19 * mm, REGO_FIX), sourced(11.3 * mm, REGO_FIX), sourced(18 * mm, C3D_COLLET_LENGTH))
 ROUTER_1_4 = ColletSpec("ROUTER_1_4", sourced(0.25 * inch, MAKITA), sourced(0.25 * inch, MAKITA),
                         sourced(25 * mm, NOSE_ASSUMED), sourced(20 * mm, NOSE_ASSUMED),
                         insert_min=sourced(20 * mm, BOSCH_INSERT), system="router")
@@ -201,21 +219,39 @@ def end_mill(name: str = "C3D_201") -> EndMillSpec:
     return END_MILLS[key]
 
 
+def _names(names) -> str:
+    """`collet="A", "B" or "C"`."""
+    quoted = [f'"{n}"' for n in names]
+    return "collet=" + (", ".join(quoted[:-1]) + " or " if len(quoted) > 1 else "") + quoted[-1]
+
+
 def holder_fix(cutter: EndMillSpec, holder: ColletSpec) -> str:
-    """What to do about a shank outside `holder`'s range: the collets of its system that hold it (an ER collet for an
-    ER nut; a router's own is its maker's, so none is named for a router that does not hold the shank), the cutters
-    `holder` holds, a `ColletSpec(...)` of your own."""
-    same = [c.name for c in COLLETS.values() if c.system == holder.system and c is not holder and c.holds(cutter.shank)]
+    """What to do about a shank outside `holder`'s range: for an ER collet, the ER collets that hold it, those for
+    this nut first (an ER16 or ER20 does not fit an ER11's nut: another head's); the cutters `holder` holds; a
+    `ColletSpec(...)` of your own. A router's collet is its maker's: no other collet is named for it (another
+    router's does not fit), and the ColletSpec it is told to write is marked `system="router"`."""
+    fits = [] if holder.system == "router" else [
+        c for c in COLLETS.values() if c.system == holder.system and c is not holder and c.holds(cutter.shank)]
+
+    def same_nut(c):
+        return abs(c.nut_d.value - holder.nut_d.value) < 1e-6 and abs(c.nut_l.value - holder.nut_l.value) < 1e-6
+
+    here = [c.name for c in fits if same_nut(c)]
+    there = [c.name for c in fits if not same_nut(c)]
     cutters = [n for n, e in END_MILLS.items() if holder.holds(e.shank)]
     fixes = []
-    if same:
-        quoted = [f'"{n}"' for n in same]
-        fixes.append("a collet that holds it (collet=" + (", ".join(quoted[:-1]) + " or " if len(quoted) > 1 else "")
-                     + quoted[-1] + ")")
+    if here:
+        fixes.append(f"a collet that holds it in this nut ({_names(here)})")
+    if there:
+        heads = [h.name for h in SPINDLES.values() if h.collet in there]
+        said = " and ".join(heads) + (" takes one" if len(heads) == 1 else " take one each")
+        fixes.append(f"{'one' if here else 'a collet that holds it'} in a head with another nut ({_names(there)}"
+                     + (f": the {said})" if heads else ")"))
     if cutters:
         fixes.append(f"a cutter the {holder.name} holds ({', '.join(cutters)})")
-    fixes.append("a ColletSpec(...) of your own for this shank, from " + (
-        "your router's maker" if holder.system == "router" else "your collet's maker"))
+    fixes.append('a ColletSpec(..., system="router") of your own for this shank, from your router\'s maker'
+                 if holder.system == "router" else "a ColletSpec(...) of your own for this shank, from your collet's "
+                                                   "maker")
     return ", ".join(fixes[:-1]) + (", or " if len(fixes) > 1 else "") + fixes[-1]
 
 
@@ -292,6 +328,10 @@ class ToolSpec(_BoughtIn):
         r, body = self.clamp_d.value / 2, self.body_l.value
         if self.band is None:
             return math.pi * r * r * body
+        if self.band.value > body + 1e-9:
+            raise PartError(f"ToolSpec {self.name}: its band= {self.band} is longer than its body_l= {self.body_l}: "
+                            f"body_l is the whole housing from the band's lower edge, the band and the body above "
+                            f"it; give body_l= at least the band, or a shorter band=", source=caller_source())
         if self.section_w is None or self.section_h is None:
             raise PartError(f"ToolSpec {self.name} has a band= but no body section: give section_w= and section_h= "
                             f"(the body above the band, across), or drop band=", source=caller_source())
@@ -328,7 +368,7 @@ class ToolSpec(_BoughtIn):
 
 def _head(name, family, clamp, body, nose_d, kg, p_in, p_out, lo, hi, collet_name, src, *, nose=None, band=None,
           runout=None, section=None, clamp_src=None, body_src=None, nose_d_src=None, mass_src=None, in_src=None,
-          out_src=None):
+          out_src=None, lo_src=None):
     """A head's spec, each value on `src` unless its own source is given (a trim router's clamp, body, nose and
     power at the cutter are others': typical; a derived or assumed number its own, which says so). `section` the
     body's width and depth above its band."""
@@ -337,17 +377,17 @@ def _head(name, family, clamp, body, nose_d, kg, p_in, p_out, lo, hi, collet_nam
 
     w, h = (None, None) if section is None else (s(section[0] * mm), s(section[1] * mm))
     return ToolSpec(name, family, s(clamp * mm, clamp_src), s(body * mm, body_src), s(nose_d * mm, nose_d_src),
-                    s(kg * 1000 * g, mass_src), s(p_in * W, in_src), s(p_out * W, out_src), s(lo * rpm), s(hi * rpm),
-                    collet_name, None if nose is None else s(nose * mm), None if band is None else s(band * mm),
+                    s(kg * 1000 * g, mass_src), s(p_in * W, in_src), s(p_out * W, out_src), s(lo * rpm, lo_src),
+                    s(hi * rpm), collet_name, None if nose is None else s(nose * mm), None if band is None else s(band * mm),
                     None if runout is None else s(runout * mm), section_w=w, section_h=h)
 
 
 DC52_500W = _head("DC52_500W", "spindle", 52, 155, 16, 1.4, 500, 190, 3000, 12000, "ERM11", DC52, runout=0.05,
-                  body_src=DC52_BODY, nose_d_src=DC52_BODY)
+                  body_src=DC52_BODY, nose_d_src=DC52_BODY, lo_src=DC52_SPEED)
 VFD65_1500W = _head("VFD65_1500W", "spindle", 65, 195, 19, 3.0, 1500, 1500, 8000, 24000, "ER11", VFD65,
-                    body_src=VFD65_BODY)
+                    body_src=VFD65_BODY, lo_src=VFD65_SPEED)
 VFD80_2200W = _head("VFD80_2200W", "spindle", 80, 213, 35, 5.4, 2200, 2200, 7500, 24000, "ER20", VFD80, runout=0.01,
-                    body_src=VFD80_BODY)
+                    body_src=VFD80_BODY, lo_src=VFD80_SPEED)
 MAKITA_RT0701C = _head("MAKITA_RT0701C", "router", 65, 150, 25, 1.8, 710, 450, 10000, 30000, "ROUTER_1_4", MAKITA,
                        clamp_src=MAKITA_CLAMP, body_src=BODY_ASSUMED, nose_d_src=NOSE_ASSUMED, out_src=ROUTER_POWER)
 DEWALT_DWP611 = _head("DEWALT_DWP611", "router", 69, 150, 25, 2.09, 840, 450, 16000, 27000, "ROUTER_1_4", DEWALT,

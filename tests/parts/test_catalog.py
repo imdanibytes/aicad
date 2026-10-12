@@ -12,7 +12,7 @@ from aicad.catalog import lookup
 from aicad.cli import main
 from aicad.core.units import Quantity
 from aicad.parts import PartError, tool_data
-from aicad.parts.data import _BoughtIn
+from aicad.parts.data import _BoughtIn, check_reply_keys
 from aicad.process import MATERIALS
 from aicad.profile import Profile
 
@@ -130,3 +130,18 @@ def test_a_dimension_named_like_a_non_bought_reply_key_prints_as_a_dimension(cap
     item = json.loads(capsys.readouterr().out)["items"][0]
     assert item["clearance"] == {"value": 3.0, "unit": "mm"}  # the reply is as before
     assert item["module"] == "aicad.parts"
+
+
+def test_a_dimension_named_like_a_reply_key_is_refused_in_the_reply():
+    """`check_reply_keys`' field branch: a dimension (a Quantity field) named `source` would overwrite the line's
+    source in the flat reply."""
+    @dataclass(frozen=True, repr=False)
+    class OddSpec(_BoughtIn):
+        kind: ClassVar[str] = "odd"
+        name: str
+        source: Quantity  # a dimension named like the reply's own `source`
+
+    with pytest.raises(PartError) as exc:
+        check_reply_keys(OddSpec("ODD", Quantity(3, "length")))
+    assert "OddSpec ODD has the field `source`" in exc.value.message and "rename it" in exc.value.message, \
+        exc.value.message

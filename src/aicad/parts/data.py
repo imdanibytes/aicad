@@ -351,7 +351,8 @@ class NemaSpec(_BoughtIn):
         out = {"lengths": "/".join(f"{x.value:g}" for x in self.lengths) + "mm"}
         if self.screw is None:
             out["screw"] = "none: its spec names no screw (NemaSpec(..., screw=M4): screw_fits and reach read it)"
-        elif self.screw_source is not None:  # the catalog NEMA 23: its drawing gives the hole, not the bolt
+        elif self.screw_source is not None and self.screw == getattr(_NEMA.get(self.size), "screw", None):
+            # the catalog NEMA 23's own bolt: its drawing gives the hole, not the bolt (a screw of your own is not)
             out["screw"] = f"{self.screw.name} ({self.screw_source.note})"
         else:
             out["screw"] = self.screw.name

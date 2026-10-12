@@ -29,6 +29,9 @@ BK, BF, NUT = screw_data.BK10, screw_data.BF10, screw_data.NUT_1204
 RIB_W = 28 * mm             # a rib: an MGN12 (12mm) and its counterbored screws' heads, 8mm each side
 TRENCH_DEPTH = 39 * mm      # the BK10's and BF10's height (THK's H): on the trench's floor, tops on the rails' plane
 FLOOR = 14 * mm             # the floor under the trench: the supports' M6 taps 12 deep in it
+MOUNT_RECESS = 2.5 * mm     # the floor's M5 counterbored 7.5 deep (an M5 head's 5mm and this): 6.5mm of floor under
+                            # the head, so a stock M5x12 engages 5.5mm whether the bed sits on a plate's tap or on a
+                            # 6mm T-nut in a 20-series slot (5.8mm of thread); at 5.2 deep no stock M5 fits a T-nut
 DEPTH = TRENCH_DEPTH + FLOOR
 AXIS_Z = BK.centre_h - TRENCH_DEPTH   # the screw's axis, 17mm under the rails' plane (THK's h1, 22mm, over the floor)
 CARRIAGE_TOP = 13 * mm      # MGN12H: its top over the rail's base (aicad catalog mgn12h)
@@ -50,7 +53,9 @@ MOTOR = nema_motor.face(23)  # the NEMA 23's face: its 38.1mm pilot, its four ho
 class Bed(Part):
     """The stage's bed: a floor (14) and two ribs (28 wide), 6061, milled from a plate in two setups (rail plane up,
     then the end face); the trench between the ribs the screw's. Holes: the rails' M3 taps in the rib tops, the BK10's
-    four and the BF10's two M6 taps in the trench's floor, the motor plate's M5 taps in its end face."""
+    four and the BF10's two M6 taps in the trench's floor, the motor plate's M5 taps in its end face, and with
+    `mount_x` its floor's M5 down into what carries it, counterbored 7.5mm (`MOUNT_RECESS`): an M5x12 into a plate's
+    tap or a T-nut in an extrusion's slot."""
 
     process = "cnc"
     material = "aluminium_6061"
@@ -97,7 +102,7 @@ class Bed(Part):
             self.left_taps = Holes(hole.tapped(M5), 12 * mm, at=pts).through(self.left_plane)
         xs_m = [x for x in (self.mount_x, self.mount_x2) if x > 0 * mm]
         if xs_m:
-            self.mount_taps = Holes(hole.clearance(M5, seat="counterbore"),
+            self.mount_taps = Holes(hole.clearance(M5, seat="counterbore", recess=MOUNT_RECESS),
                                     at=[xyz(x=sx * x, y=sy * self.mount_y) for x in xs_m for sx in (-1, 1)
                                         for sy in (-1, 1)]).through(self.floor_plane)
 

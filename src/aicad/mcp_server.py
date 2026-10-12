@@ -605,17 +605,20 @@ class AicadTools:
                      part: Part = None, out: Out = None, overrides: Overrides = None, root: Root = None,
                      debug: Debug = False,
                      each: Annotated[bool, Field(description="one file per part with a body, each in its print "
-                                                             "pose, under <root>/out/print/; alike pattern "
-                                                             "instances are one file; bought-in parts (process "
-                                                             "none) beside made ones skipped")] = False) -> CallToolResult:
+                                                             "pose, under <root>/out/print/; a machined part "
+                                                             "(process cnc) its STEP as modelled, under "
+                                                             "<root>/out/machine/, whatever the format; alike "
+                                                             "pattern instances are one file; bought-in parts "
+                                                             "(process none) beside made ones skipped")] = False
+                     ) -> CallToolResult:
         """Write the part as STL, 3MF or STEP to <root>/out/ (or `out`). Refused (`export-blocked`) while the
-        build has errors. `each`: per-piece print files.
+        build has errors. `each`: per-piece print files, and a machined part's STEP.
 
         Returns `wrote /abs/out/enclosure.stl  27484 bytes`, then triangles, warnings and failed checks; with
         `each`, a line per file naming its part, count and triangles. Structured: `{"format", "files": [{"path"
         (absolute), "bytes", "format", "part"}], ...}`, and with `each` `"each": true`, each file's `count`
-        and `triangles`, and `"skipped": [{"part", "process", "why"}]`: a bought-in part (process none) beside
-        parts that are made is not written."""
+        and `triangles` (a machined file's `"process": "cnc"`), and `"skipped": [{"part", "process", "why"}]`:
+        a bought-in part (process none) beside parts that are made is not written."""
         project = project_root(root, file)
         out_dir = str(self._out_dir(out, root, project)) if out else None
         params = self._params(file, overrides, root, debug, format=format, part=part, out_dir=out_dir, each=each)

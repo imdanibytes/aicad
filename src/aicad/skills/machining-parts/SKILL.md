@@ -79,6 +79,10 @@ Rules in `resources/decisions.md`; numbers in `resources/numbers.md`.
    depth, thread length), with the rule in its name. Measure the holes
    (`aicad measure FILE "plate.mount_holes.wall.diameter"`) and look through
    them: `aicad render FILE --section xz:0`.
+7. **Files.** `aicad export FILE --format step --each` writes each machined
+   part as its STEP, as modelled in its own axes, to
+   `out/machine/<part path>.step` (printed parts go to `out/print/`); the CAM
+   program sets the work's zero.
 
 ## Sounds like
 

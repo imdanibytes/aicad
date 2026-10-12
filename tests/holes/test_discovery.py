@@ -268,8 +268,11 @@ def test_the_export_line_writes_each_part_in_its_print_pose(worked, monkeypatch)
     root, _ = worked
     monkeypatch.chdir(root)
     assert main([*EXPORT.split()[1:]], supervise=False) == 0
-    for name in ("case", "lid", "knob", "hub", "pin"):
+    for name in ("case", "lid", "knob"):
         assert (root / "out" / "print" / f"kit.{name}.stl").is_file(), name
+    for name in ("hub", "pin"):  # machined (cnc): no print, its STEP as modelled (router probe)
+        assert (root / "out" / "machine" / f"kit.{name}.step").is_file(), name
+        assert not (root / "out" / "print" / f"kit.{name}.stl").exists(), name
     for name in ("shaft", "board"):  # bought in (process none) beside made parts: skipped (P4)
         assert not (root / "out" / "print" / f"kit.{name}.stl").exists(), name
 

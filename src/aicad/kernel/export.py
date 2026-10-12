@@ -35,8 +35,13 @@ profile's) is +z, its lowest point on z = 0, its footprint centred
 on the origin); a part pattern whose instances are alike (congruent as
 modelled: `_same_body`) is one file, and its reply entry says how many
 (`count`); an unlike instance is its own file (`<pattern>[i]`). Tools and
-bodiless parts are not written. The reply gains `"each": true` and each file's `part`, `count` and
-(stl, 3mf) `triangles`.
+bodiless parts are not written. A machined piece (effective process `cnc`;
+router probe) is no print: it is its STEP, whatever the format asked (the
+file a CAM program reads; a mesh loses the exact faces and arcs), its body as
+modelled in its own axes, at `<out_dir>/machine/<part path>.step`. The reply
+gains `"each": true` and each file's `part`, `count` and (stl, 3mf)
+`triangles`; a machined file's entry has `"process": "cnc"` and format
+`step`.
 
 A user mistake is never raised: the reply is `{"format", "error": {"code",
 "message", "errors"?}}` with code `export-blocked` (the build has errors,
@@ -212,6 +217,7 @@ def _export(result, fmt, part, out_dir, profile) -> dict:
 # --- per-piece print files (M6a) ----------------------------------------------------------------------
 
 PRINT_DIR = "print"  # `--each` writes under <out>/print/ (M6a spec §5)
+MACHINE_DIR = "machine"  # and a machined (cnc) piece's STEP under <out>/machine/ (router probe)
 
 
 def _box(shape) -> tuple[gp_Pnt, gp_Pnt]:
@@ -323,12 +329,25 @@ def _made(found: list, profile) -> tuple[list, list[dict]]:
     return kept, skipped
 
 
+def _machined(path: str, count: int, built, profile, out_dir: Path) -> dict:
+    """A machined (cnc) piece's file (router probe): its STEP, the file a CAM program reads, whatever `fmt` the
+    export asked for (a mesh loses the exact faces and arcs), its body as modelled in its own axes (no print pose: a
+    machinist sets the work's zero), at `<out_dir>/machine/<path>.step`."""
+    bodies = [(SimpleNamespace(part=SimpleNamespace(path=path)), SimpleNamespace(shape=built.local_body.shape))]
+    data, _ = _write_format("step", bodies, profile, path)
+    target = out_dir / MACHINE_DIR / f"{path}.step"
+    _write(target, data)
+    return {"path": str(target), "bytes": len(data), "format": "step", "part": path, "count": count,
+            "process": "cnc"}
+
+
 def _export_each(result, fmt, part, out_dir, profile) -> dict:
     """`export(..., each=True)`: a file per piece (`pieces`), its body in
     its print pose (`print_pose`), at `<out_dir>/print/<path>.<ext>`; a
+    machined (cnc) piece as its STEP in its own axes at `<out_dir>/machine/<path>.step` (`_machined`); a
     bought-in piece beside made ones skipped (`_made`). Each piece is posed along its own print direction
     (L1: `print_direction_of`)."""
-    from aicad.process import print_direction_of
+    from aicad.process import print_direction_of, process_of
 
     name, node, profile, out_dir = _prepared(result, fmt, part, out_dir, profile)
     found = pieces(node)
@@ -337,6 +356,9 @@ def _export_each(result, fmt, part, out_dir, profile) -> dict:
     found, skipped = _made(found, profile)
     files, total = [], 0
     for path, count, built in found:
+        if process_of(built.part, profile).value == "cnc":
+            files.append(_machined(path, count, built, profile, out_dir))
+            continue
         posed = print_pose(built.local_body.shape, print_direction_of(built.part, profile).value)
         # the writers read `node.part.path` and `body.shape`: this piece, named by its path, as posed
         bodies = [(SimpleNamespace(part=SimpleNamespace(path=path)), SimpleNamespace(shape=posed))]

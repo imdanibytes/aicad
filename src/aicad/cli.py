@@ -673,8 +673,10 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--format", required=True, choices=("stl", "3mf", "step"))
     cmd.add_argument("--part", help="export this part's subtree only")
     cmd.add_argument("--each", action="store_true", help="one file per part with a body, each in its print pose "
-                     "(print_direction up, its lowest point on z = 0, centred), under <out>/print/; alike pattern "
-                     "instances are one file; a bought-in part (process none) beside parts that are made is skipped")
+                     "(print_direction up, its lowest point on z = 0, centred), under <out>/print/; a machined part "
+                     "(process cnc) is its STEP as modelled, in its own axes, under <out>/machine/, whatever the "
+                     "format; alike pattern instances are one file; a bought-in part (process none) beside parts "
+                     "that are made is skipped")
 
     cmd = add("compare", cmd_compare, "build two or more options (files, or one file under different -o "
               "overrides) and write one comparison sheet: the iso renders side by side, size, mass, part count, "

@@ -297,3 +297,78 @@ def test_each_writes_every_part_of_a_project_that_makes_none(tmp_path):
 def test_each_writes_a_bought_in_part_exported_on_its_own(tmp_path):
     out = export(build(Housing()), "stl", part="housing.board", out_dir=tmp_path, each=True)
     assert [f["part"] for f in out["files"]] == ["housing.board"] and "skipped" not in out
+
+
+# --- router probe: a machined part is no print ----------------------------------------------------------------------
+
+
+class Plate(Part):
+    """A machined plate, its body off its own origin (x 80..120, z 20..26), so a pose would show."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(40 * mm, 30 * mm, 6 * mm).at(100 * mm, 0 * mm, 20 * mm)
+
+
+class Mill(Assembly):
+    """A printed case, two machined plates placed high, a bought-in board."""
+
+    process = "fdm"
+
+    def build(self):
+        self.case = Case()
+        self.plates = Plate().at_each([Pose(0 * mm, 0 * mm, 50 * mm), Pose(0 * mm, 100 * mm, 50 * mm)])
+        self.board = Board().at(0 * mm, 0 * mm, 2 * mm)
+
+
+def step_extent(path: str) -> tuple:
+    from OCP.Bnd import Bnd_Box
+    from OCP.BRepBndLib import BRepBndLib
+    from OCP.IFSelect import IFSelect_RetDone
+    from OCP.STEPControl import STEPControl_Reader
+
+    reader = STEPControl_Reader()
+    assert reader.ReadFile(path) == IFSelect_RetDone
+    reader.TransferRoots()
+    box = Bnd_Box()
+    BRepBndLib.AddOptimal_s(reader.OneShape(), box, False, False)
+    lo, hi = box.CornerMin(), box.CornerMax()
+    return tuple(round(c, 6) for c in (lo.X(), lo.Y(), lo.Z(), hi.X(), hi.Y(), hi.Z()))
+
+
+@pytest.mark.parametrize("fmt", ["stl", "step"])
+def test_each_writes_a_machined_part_as_its_step_in_its_own_axes(tmp_path, fmt):
+    """Router probe: `export --each` wrote machined plates to out/print/ as STL "in print pose"; their machining file
+    is the STEP. A cnc piece is its STEP under out/machine/, as modelled, whatever the format; printed pieces are as
+    before."""
+    from aicad.replies import export_text
+
+    out = export(build(Mill()), fmt, out_dir=tmp_path, each=True)
+    assert "error" not in out, out
+    files = {f["part"]: f for f in out["files"]}
+    assert set(files) == {"mill.case", "mill.plates"} and out["skipped"][0]["part"] == "mill.board"
+    plate = files["mill.plates"]
+    assert plate["path"] == str((tmp_path / "machine" / "mill.plates.step").resolve())
+    assert (plate["format"], plate["process"], plate["count"]) == ("step", "cnc", 2) and "triangles" not in plate
+    assert step_extent(plate["path"]) == (80.0, -15.0, 20.0, 120.0, 15.0, 26.0)  # its own axes: not placed, not posed
+    assert not (tmp_path / "print" / f"mill.plates.{fmt}").exists()
+    case = files["mill.case"]
+    assert case["path"] == str((tmp_path / "print" / f"mill.case.{fmt}").resolve()) and "process" not in case
+    if fmt == "stl":
+        assert out["triangles"] == case["triangles"]
+    [line] = [x for x in export_text(out) if "mill.plates" in x]
+    assert line.endswith("mill.plates ×2  machined (cnc): its STEP, as modelled in its own axes"), line
+    assert "print" not in line.split("  ", 1)[1]  # nothing after its path speaks of printing
+
+
+def test_the_help_says_where_a_machined_part_goes(capsys):
+    from aicad.hole import holes_text
+
+    assert "its STEP, as modelled in its own axes, goes to out/machine/<part path>.step whatever the format" in \
+        holes_text()
+    with pytest.raises(SystemExit):
+        main(["export", "--help"])
+    usage = " ".join(capsys.readouterr().out.split())
+    assert "a machined part (process cnc) is its STEP as modelled, in its own axes, under <out>/machine/" in usage

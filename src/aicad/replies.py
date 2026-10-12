@@ -627,7 +627,9 @@ def legend_text(legend: list[str]) -> list[str]:
 def export_text(out: dict) -> list[str]:
     if out.get("each"):  # M6a: a line per part, with its count and triangles
         lines = [f"wrote {f['path']}  {f['bytes']} bytes  {f['part']}" + (f" ×{f['count']}" if f["count"] > 1 else "")
-                 + (f"  {f['triangles']} triangles" if "triangles" in f else "") for f in out["files"]]
+                 + (f"  {f['triangles']} triangles" if "triangles" in f else "")
+                 + ("  machined (cnc): its STEP, as modelled in its own axes" if f.get("process") == "cnc" else "")
+                 for f in out["files"]]
         lines += [f"skipped: {s['part']} (process {s['process']}: {s['why']})" for s in out.get("skipped", [])]
     else:
         lines = [f"wrote {f['path']}  {f['bytes']} bytes" for f in out["files"]]

@@ -54,7 +54,7 @@ the 300 x 300 working area (0mm to spare: the travel is the area). drives on eac
 torque (Y 155mN·m needed at 1500rpm against 169 available at 48V, x1.1; X 161, x1.1, its 10.3kg moving mass carrying
 Z; Z 93.1 against 894 at 300rpm), the speed (critical speeds 9,647 to 56,690rpm and the DN limit 4,082rpm: x2.7),
 the thrust (a stalled 1.2N·m motor pushes 1.72kN into a BK10 rated 3.1kN, x1.8; under the coupler's 2N·m, x1.7) and
-the holding (Z's 34.9N weight, the strut's 35N within the guides' 2.4N friction of it: 32.5 to 37.3N holds it).
+the holding (Z's 34.9N weight, the strut's 35N within the guides' 2.4N friction of it: 32.5 to 37.2N holds it).
 screw_fits and reach on every bought part's screws (rails, carriages, nuts, BK10s, BF10s, motors, the couplers'
 clamp screws, the board) and the router's own. The NEMA 23 card on each motor plate. feet_ok: 9.06 to 10.1kg on each
 of five feet, within their 8 to 12kg, three under the gantry at the back where the centre of mass is (63.1mm behind
@@ -134,7 +134,7 @@ class ZStage(Stage):
     """Z, on X's plate: 80mm of travel. Its plate's cradle and two caps clamp the spindle's band (its lower edge on the
     cradle's lower face: the plate's `saddle`), the cutter in the spindle's ERM11 collet, 45.5mm out of the nut. Its
     3.56kg (34.9N along the slide) is held up by a 35N gas strut (bought, not modelled), within the guides' 2.4N of
-    friction of the weight (drives' holding: 32.5 to 37.3N holds it; 40N would lift it, 30N let it fall)."""
+    friction of the weight (drives' holding: 32.5 to 37.2N holds it; 40N would lift it, 30N let it fall)."""
 
     stroke: Length = 80 * mm
     cs: Length = 85 * mm

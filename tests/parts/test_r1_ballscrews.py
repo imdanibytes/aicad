@@ -2,6 +2,8 @@
 numbers (critical speed, DN, buckling, back-driving, stall thrust), each part's envelope and ports, the BK10's holes
 for M6 under its own counterbore, a screw assembled into a BK10 and a BF10 with no interference, Misumi's couplers by
 class and rating."""
+import dataclasses
+
 import pytest
 
 from aicad import M2_5, M3, M4, M6, Assembly, Box, Holes, Part, build, deg, hole, joint, mm, no_interference, reach
@@ -261,3 +263,90 @@ def test_a_screw_machined_for_other_units_or_for_none():
     assert _thread(floating=None) == (0.0, 396.0)
     assert _thread(fixed="FK10", floating="FF10") == (10.0, 399.0)
     assert _thread(journal=36 * mm) == (10.0, 399.0)
+
+
+# --- batch 8 (M3): a ball screw or support unit of your own -----------------------------------------------------------
+
+
+def _call(line: str, head: str) -> str:
+    """The balanced call starting at `head` in a catalog line."""
+    start, depth = line.index(head), 0
+    for i in range(start, len(line)):
+        depth += 1 if line[i] == "(" else -1 if line[i] == ")" else 0
+        if depth == 0 and line[i] == ")":
+            return line[start:i + 1]
+    return line[start:]
+
+
+def _names() -> dict:
+    import aicad
+    import aicad.parts as parts
+
+    return {**{n: getattr(aicad, n) for n in dir(aicad) if not n.startswith("_")},
+            **{n: getattr(parts, n) for n in dir(parts) if not n.startswith("_")}, "parts": parts}
+
+
+@pytest.mark.parametrize("kind, head", [
+    ("ball_screw", "BallScrew(spec="), ("end_support", "EndSupport(spec="),
+])
+def test_the_catalogs_own_examples_build(kind, head):
+    """M3: the catalog's "your own:" lines for a ball screw and a support unit (a fixed block, and a floating flange)
+    were placeholders, and a complete spec of your own crashed bare: each example builds."""
+    from aicad.replies import CUSTOM_BY_KIND
+
+    calls = [_call(line, head) for line in CUSTOM_BY_KIND[kind] if head in line]
+    assert calls, CUSTOM_BY_KIND[kind]
+    for call in calls:
+        assert build(eval(call, _names())).ok, call
+    if kind == "end_support":
+        specs = [eval(c, _names()).spec for c in calls]
+        assert {(s.style, s.shape) for s in specs} == {("fixed", "block"), ("supported", "flange")}
+
+
+def _mine(**changes):
+    return dataclasses.replace(sd.SFU1204, name="MY1204", **changes)
+
+
+@pytest.mark.parametrize("changes, words", [
+    ({"fixed": ""}, ["MY1204", 'fixed=""', "BK10", "FK15", "fixed_end=FixedEnd("]),
+    ({"fixed": "FK99"}, ['fixed="FK99"', "BK10", "fixed_end=FixedEnd("]),
+    ({"floating": "BF99"}, ['floating="BF99"', "BF10", "FF15", "floating_end=FloatingEnd("]),
+])
+def test_an_end_aicad_does_not_know_is_refused_naming_the_ends(changes, words):
+    """M3: `fixed` defaulting to "" or naming no unit raised a bare KeyError: refused, naming the ends aicad knows and
+    how to give your own."""
+    with pytest.raises(PartError) as exc:
+        BallScrew(spec=_mine(**changes), length=400 * mm).record()
+    for word in words:
+        assert word in exc.value.message, exc.value.message
+
+
+def test_a_screw_of_your_own_carries_its_own_journals():
+    """M3: a spec of your own gives its ends' journals (FixedEnd, FloatingEnd from its drawing); a FixedEnd at the far
+    end makes it fixed-fixed; fixed=None or floating=None is a plain thread to that tip."""
+    bk, bf = sd.FIXED_ENDS["BK10"], sd.FLOATING_ENDS["BF10"]
+    own = dataclasses.replace(bk, unit="MY_BK", e=30 * mm)
+    r = BallScrew(spec=_mine(fixed="MY_BK", fixed_end=own, floating_end=bf), length=400 * mm).record()
+    assert (r.thread_start, r.thread_end) == (pytest.approx(10.0), pytest.approx(400 - 30 - 15))
+    both = BallScrew(spec=_mine(floating="BK10", floating_end=bk), length=400 * mm)
+    r = both.record()
+    assert (r.thread_start, r.thread_end) == (pytest.approx(39.0), pytest.approx(400 - 39 - 15))
+    assert build(both).ok
+    plain = BallScrew(spec=_mine(fixed=None, floating=None), length=400 * mm)
+    r = plain.record()
+    assert (r.thread_start, r.thread_end) == (pytest.approx(0.0), pytest.approx(400.0))
+    assert build(plain).ok and "free" in plain.spec.extra()["ends"] and "plain" in plain.spec.extra()["ends"]
+
+
+@pytest.mark.parametrize("spec, words", [
+    (dataclasses.replace(sd.BK10, name="MY_BK", centre_h=None, ear_h=None), ["MY_BK", "centre_h=", "ear_h="]),
+    (dataclasses.replace(sd.FK10, name="MY_FK", pilot=None), ["MY_FK", "pilot="]),
+    (dataclasses.replace(sd.BK10, name="MY_BK", collar_d=None), ["MY_BK", "collar_d="]),
+    (dataclasses.replace(sd.BK10, name="MY_BK", shape="cube"), ["MY_BK", 'shape="block"', '"flange"']),
+])
+def test_a_support_unit_missing_a_field_its_shape_draws_is_refused_naming_it(spec, words):
+    """M3: `EndSupportSpec(style="fixed", shape="block", ...)` without its block's fields raised an AttributeError."""
+    with pytest.raises(PartError) as exc:
+        EndSupport(spec=spec).record()
+    for word in words:
+        assert word in exc.value.message, exc.value.message

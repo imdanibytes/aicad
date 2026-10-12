@@ -85,7 +85,7 @@ class BuildResult:
     follows, as `"cards"` entries (`card_entries`); None for a result made
     by hand, whose `to_dict()` reads them from its evaluated part (`[]`
     without one). `checked` is False for a build asked not to run its
-    checks (`build(checks=False)`: `measure` and `render` by default), whose
+    checks (`build(checks=False)`: `inspect`, `measure`, `query` and `render` by default), whose
     `checks` are then empty and whose `ok` says nothing about them."""
 
     built: Built | None = field(repr=False)
@@ -178,7 +178,7 @@ def build(
     included), which the text form shows under the row (spec §5.5).
 
     With `checks=False` the parts' checks and card rules do not run (the
-    geometry and the lints do): `measure` and `render` read the geometry,
+    geometry and the lints do): `inspect`, `measure`, `query` and `render` read the geometry,
     and on a large model the checks are most of a cold build. The result's
     `checked` is False and it neither replays nor stores the cached
     verdicts. A port only a check could use is then not called unused, nor

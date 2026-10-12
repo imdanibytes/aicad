@@ -272,7 +272,7 @@ def test_json_of_a_non_build_command_carries_the_build_block(mixed, capsys):
     code, reply = _json(capsys, "inspect", "parts/bad.py")
     assert code == 1
     assert reply["kind"] == "part" and "error" not in reply
-    assert reply["build"] == {"ok": False, "errors": 1, "warnings": 0, "failed_checks": 0}
+    assert reply["build"] == {"ok": False, "errors": 1, "warnings": 0, "failed_checks": 0, "checked": False}
     code, reply = _json(capsys, "export", "parts/bad.py", "--format", "stl")
     assert reply["error"]["code"] == "export-blocked" and reply["build"]["ok"] is False
     code, reply = _json(capsys, "catalog", "m3")

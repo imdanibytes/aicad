@@ -134,7 +134,7 @@ def test_a_building_tool_matches_the_cli(tools, enclosure, capsys, tool, params,
     result = call(getattr(tools, tool), file="parts/enclosure.py", **params)
     assert not result.is_error
     assert result.structured_content == cli_json(capsys, *argv)
-    unchecked = tool in ("measure", "render") and not params.get("checks")
+    unchecked = tool in ("inspect", "measure", "query", "render") and not params.get("checks")
     assert result.structured_content["build"] == (UNCHECKED if unchecked else OK)
     assert text_of(result) == cli(capsys, *argv)[1].rstrip("\n")
 
@@ -171,6 +171,23 @@ def test_measure_and_render_run_the_checks_only_when_asked(tools, enclosure):
     assert call(tools.render, **picture, highlight=["diagnostics"]).structured_content["build"]["failed_checks"] == 1
     assert call(tools.render, **picture, highlight=["diagnostics"], checks=False).structured_content["build"] == \
         unchecked
+
+
+@pytest.mark.parametrize("tool, params", [
+    ("inspect", {}),
+    ("inspect", {"path": "failing.body"}),
+    ("query", {"selector": "faces(failing, normal=+z)"}),
+])
+def test_inspect_and_query_run_the_checks_only_when_asked(tools, enclosure, tool, params):
+    (enclosure / "parts" / "failing.py").write_text(FAILING)
+    result = call(getattr(tools, tool), file="parts/failing.py", **params)
+    assert not result.is_error
+    assert result.structured_content["build"] == {"ok": True, "errors": 0, "warnings": 0, "failed_checks": 0,
+                                                  "checked": False}
+    assert "screw reach" not in text_of(result)
+    result = call(getattr(tools, tool), file="parts/failing.py", checks=True, **params)
+    assert result.structured_content["build"]["failed_checks"] == 1
+    assert "screw reach" in text_of(result)
 
 
 def test_catalog_and_test_match_the_cli(tools, enclosure, capsys):
@@ -263,12 +280,13 @@ def test_a_file_relative_to_root(tools, enclosure, tmp_path, monkeypatch):
 def test_an_action_on_a_failed_build_says_so_first(tools, enclosure):
     result = call(tools.inspect, file="parts/bad.py")
     assert not result.is_error  # a failed build is a normal result: the AI must read it
-    assert result.structured_content["build"] == {"ok": False, "errors": 1, "warnings": 0, "failed_checks": 0}
+    assert result.structured_content["build"] == {"ok": False, "errors": 1, "warnings": 0, "failed_checks": 0,
+                                                  "checked": False}
     assert result.structured_content["kind"] == "part"
     lines = text_of(result).splitlines()
-    assert lines[0] == "build FAILED — 1 error, 0 checks passed"
+    assert lines[0] == "build FAILED — 1 error, checks not run"
     assert "part bad (Bad)  parts/bad.py:4  [incomplete]" in lines
-    assert "user-code-error" in lines[-1] and lines[-2] == "FAILED — 1 error, 0 checks passed"
+    assert "user-code-error" in lines[-1] and lines[-2] == "FAILED — 1 error, checks not run"
 
 
 def test_a_failed_build_is_not_an_error(tools, enclosure):

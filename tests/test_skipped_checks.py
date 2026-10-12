@@ -1,11 +1,13 @@
 """`measure` and `render` skip the model's checks by default (plotter
-after-probe 3, stuck point 10): the geometry and the lints still run, the
-checks and the card rules do not, and the reply says so (`checked` false in
-the JSON, `checks not run` on the counts line). `--checks` runs them
+after-probe 3, stuck point 10), and so do `inspect` and `query`, which read
+the tree and the geometry as they do: the geometry and the lints still run,
+the checks and the card rules do not, and the reply says so (`checked` false
+in the JSON, `checks not run` on the counts line). `--checks` runs them
 (`--no-checks` is the default spelled out); `render --highlight diagnostics`
-runs them, since it marks the failed checks. Underneath, `aicad.build(part,
-checks=False)` and `build_file(..., checks=False)`. And a part's
-`.bbox_center` in `measure`."""
+runs them, since it marks the failed checks. `build`, `test`, `export` and
+`compare` always run them. Underneath, `aicad.build(part, checks=False)`
+and `build_file(..., checks=False)`. And a part's `.bbox_center` in
+`measure`."""
 import json
 from pathlib import Path
 
@@ -174,6 +176,26 @@ def test_render_highlight_diagnostics_runs_the_checks_it_marks(project, capsys):
     assert code == 1 and "screw reach" in out
     code, out = _run(capsys, *args, "--no-checks")
     assert code == 0 and "screw reach" not in out
+
+
+@pytest.mark.parametrize("argv", [
+    ("inspect", "parts/failing.py"),
+    ("inspect", "parts/failing.py", "failing.body"),
+    ("query", "parts/failing.py", "faces(failing, normal=+z)"),
+])
+def test_inspect_and_query_skip_the_checks_unless_asked(project, capsys, argv):
+    code, out = _run(capsys, *argv)
+    assert code == 0 and "screw reach" not in out and "FAILED" not in out
+    assert _run(capsys, *argv, "--no-checks") == (code, out)
+    code, reply = _run(capsys, *argv, "--json")
+    assert json.loads(reply)["build"]["checked"] is False
+    code, out = _run(capsys, *argv, "--checks")
+    assert code == 1 and "screw reach" in out
+
+
+def test_export_still_runs_the_checks(project, capsys):
+    code, out = _run(capsys, "export", "parts/failing.py", "--format", "stl")
+    assert code == 1 and "screw reach" in out
 
 
 # --- a part's .bbox_center ----------------------------------------------------------------------------

@@ -3,10 +3,11 @@
 
     aicad build   TARGET [--checks] [--no-skills]
                                               the build: a short part tree, then the text form
-    aicad inspect TARGET [PATH]               the part tree, or the node at PATH
+    aicad inspect TARGET [PATH] [--checks]    the part tree, or the node at PATH
     aicad measure TARGET EXPR [EXPR ...] [--checks]
                                               a value with units, a line each
-    aicad query   TARGET SELECTOR [--render]  the matching faces
+    aicad query   TARGET SELECTOR [--render] [--checks]
+                                              the matching faces
     aicad render  TARGET [--views iso,top] [--checks]
                                               PNGs written to <root>/out/
     aicad export  TARGET --format stl|3mf|step
@@ -60,16 +61,18 @@ with the MCP server.
 PNGs and exported files go to `<root>/out/` (or `--out DIR`), never a
 temporary directory; their absolute paths are printed.
 
-`measure` and `render` build without the model's checks (the geometry
-and the lints still build; `aicad.actions.runs_checks`): they answer about
-the geometry, a cold build of a large model is mostly checks (39s of 41s
+`inspect`, `measure`, `query` and `render` build without the model's
+checks (the geometry and the lints still build;
+`aicad.actions.runs_checks`): they answer about the tree and the
+geometry, a cold build of a large model is mostly checks (39s of 41s
 for the plotter probe's), and a pose given by `-o` fails checks by design,
 which buried the one line asked for (plotter after-probe 3, stuck point
 10). `--checks` runs them, and a failed one fails the command and its rows
 follow the output, as before; `--no-checks` is the default spelled out;
 `render --highlight diagnostics` runs them, since it marks the failed
 checks. Without them the JSON's `build` block says `"checked": false` and
-a failed build's counts line `checks not run`.
+a failed build's counts line `checks not run`. `build`, `test`,
+`export` and `compare` always run them.
 
 `aicad build`'s text ends, after the rows, with the skills block
 (`replies.skills_lines`): `skills: <name>, ... (aicad skill NAME,
@@ -320,7 +323,7 @@ def cmd_build(args) -> int:
 
 
 def cmd_inspect(args) -> int:
-    built = _build(args, "inspect", path=args.path)
+    built = _build(args, "inspect", path=args.path, checks=args.checks)
     if isinstance(built, int):
         return built
     result, out, root, _ = built
@@ -342,7 +345,7 @@ def cmd_measure(args) -> int:
 
 
 def cmd_query(args) -> int:
-    extra = {"selector": args.selector, "render": args.render, "view": args.view}
+    extra = {"selector": args.selector, "render": args.render, "view": args.view, "checks": args.checks}
     if args.size:
         extra["size"] = args.size
     built = _build(args, "query", **extra)
@@ -620,6 +623,7 @@ def parser() -> argparse.ArgumentParser:
 
     cmd = add("inspect", cmd_inspect, "the part tree, or the part, feature, port or face at PATH", [builds, limit])
     cmd.add_argument("path", nargs="?", help="a dotted path, full or relative to the root part")
+    cmd.add_argument("--checks", action=argparse.BooleanOptionalAction, help=CHECKS_HELP)
 
     cmd = add("measure", cmd_measure, "measure one or more expressions from one build, a line each: a path's "
               "property (enclosure.lid.volume, .area, .center (the centroid of the faces as cut), .bbox_center, "
@@ -637,6 +641,7 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--render", action="store_true", help="also write a PNG with the faces highlighted")
     cmd.add_argument("--view", default="iso", help="the view of --render (default: iso)")
     cmd.add_argument("--size", type=parse_size, metavar="WxH", help="image size in pixels (default: 800x600)")
+    cmd.add_argument("--checks", action=argparse.BooleanOptionalAction, help=CHECKS_HELP)
 
     cmd = add("render", cmd_render, "render PNGs (default views: iso, front, top), written as <part>-<view>.png; "
               "a section as <part>-<view>-section-<plane>[-<offset>mm][-flip].png (-5mm as m5mm), so the plain views "

@@ -5,7 +5,7 @@ The axis: an SFU1204 on a BK10 and a BF10, its nut under a 6061 table on four MG
 coupler."""
 import pytest
 
-from aicad import Assembly, Box, Length, Load, N, Part, Pose, build, deg, joint, kg, mm, s
+from aicad import Assembly, Box, Length, Load, N, Part, Pose, build, deg, joint, mm, s
 from aicad.kits import mech
 from aicad.parts import BallNut, BallScrew, Carriage, Coupler, EndSupport, Nema, PillowBlock, Rail, screw_data as sd
 from tests.mech.test_lead_screw import Stand

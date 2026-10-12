@@ -16,8 +16,8 @@ from dataclasses import dataclass, field, fields
 from typing import ClassVar
 
 from aicad.cards._core import Source, Sourced, sourced
-from aicad.catalog import M2_5, M3, M4, M5, Bearing, Bolt
-from aicad.core.units import N, Quantity, deg, m, mm, require, value_text
+from aicad.catalog import M2_5, M3, M4, M5, M6, Bearing, Bolt
+from aicad.core.units import N, Quantity, deg, g, m, mm, require, value_text
 from aicad.errors import AicadError, caller_source
 
 
@@ -71,6 +71,16 @@ MYT_SH = Source("MYT slide support SH (the generic SK)", "p. 66", "maker",
                 url="https://in.c.misumi-ec.com/book/VONA1_MYT_V/pdf/0073.pdf")
 HIWIN = Source("HIWIN MGN/MGW catalog (GW-11-5-EN-2207-K)", "tables 3.79 and 3.81", "maker",
                url="https://damencnc.com/userdata/file/3455-3_HIWIN_MGN_and_MGW_Product_Catalog_2023.pdf")
+HIWIN_RATINGS = Source("HIWIN MGN/MGW catalog (GW-11-5-EN-2207-K)", "table 3.76 (C over 50km, C0, M0X/M0Y/M0Z), "
+                       "table 3.77 (radial rigidity Z0, Z1), table 3.79 (masses)", "maker",
+                       url="https://damencnc.com/userdata/file/3455-3_HIWIN_MGN_and_MGW_Product_Catalog_2023.pdf",
+                       note="resellers drift from Hiwin (one lists the MGN12H at 4.27kN): Hiwin's are the values; "
+                            "an unbranded rail is not Hiwin's (its play, its preload, its ratings unverified)")
+HIWIN_HG = Source("HIWIN HG/QH catalog (GW-11-6-EN-2302-K)", "tables 3.4 (ratings), 3.5 (rigidity Z0, ZA, ZB), 3.6 "
+                  "and 3.8 (HGH, HGW blocks), 3.9 (HGR rails)", "maker",
+                  url="https://almotion.nl/wp-content/uploads/2020/01/HG_QH_serie.pdf")
+HIWIN_RAIL_MASS = Source("HIWIN MGN/MGW and HG catalogs", "rail mass per metre (tables 3.81, 3.9)", "maker",
+                         url="https://damencnc.com/userdata/file/3455-3_HIWIN_MGN_and_MGW_Product_Catalog_2023.pdf")
 NSK = Source("NSK miniature ball bearings (E126h)", "the abutment and fillet dimensions", "maker",
              url="https://www.nsk.com/content/dam/nsk/common/catalogs/ctrgPdf/bearings/e126h.pdf")
 NTN = Source("NTN 608 (MROSupply's listing quoting NTN)", "da max 12.2mm", "public",
@@ -708,12 +718,13 @@ def bearing_block(name: str = "SC8UU") -> BearingBlockSpec:
 
 @dataclass(frozen=True, repr=False)
 class RailSpec(_BoughtIn):
-    """A miniature linear rail: `width` x `height`; `hole_d` holes, counterbored `cbore_d` x `cbore_h`, `pitch`
-    apart, the first at least `end_min` and at most `end_max` from an end (the research's "standard end distance" 30
-    and 35 is larger than both, so it is not carried)."""
+    """A linear rail (HIWIN MGN, or R1's HGR): `width` x `height`; `hole_d` holes, counterbored `cbore_d` x
+    `cbore_h`, `pitch` apart, the first at least `end_min` and at most `end_max` from an end (the research's "standard
+    end distance" 30 and 35 is larger than both, so it is not carried); `screw` its thread (the rail table's; its
+    length is `screw_fits`' to choose by engagement: HIWIN prints M3x10 and M3x8 for an MGN12), `mass_per_m`."""
 
     kind: ClassVar[str] = "rail"
-    aliases: ClassVar[tuple[str, ...]] = ("rail", "linear rail", "linear guide", "mgn")
+    aliases: ClassVar[tuple[str, ...]] = ("rail", "linear rail", "linear guide", "mgn", "hgr", "profile rail")
 
     name: str
     width: Quantity
@@ -725,6 +736,7 @@ class RailSpec(_BoughtIn):
     end_min: Quantity
     end_max: Quantity
     screw: Bolt = M3
+    mass_per_m: Quantity | None = None  # R1: HIWIN's kg/m
     source: str = field(default="", compare=False)
 
     @property
@@ -742,9 +754,16 @@ class RailSpec(_BoughtIn):
         return [Quantity(round(first + k * p, 9), "length") for k in range(n)]
 
 
-RAILS = {"MGN9": RailSpec("MGN9", *_s((9, 6.5, 6.0, 3.5, 3.5, 20, 5, 15), HIWIN)),
-         "MGN12": RailSpec("MGN12", *_s((12, 8, 6.0, 4.5, 3.5, 25, 5, 20), HIWIN))}
-MGN9, MGN12 = RAILS.values()
+def _rail(name, values, source, screw, kg_m) -> RailSpec:
+    return RailSpec(name, *_s(values, source), screw=screw, mass_per_m=sourced(kg_m * 1000 * g / m, HIWIN_RAIL_MASS))
+
+
+RAILS = {"MGN9": _rail("MGN9", (9, 6.5, 6.0, 3.5, 3.5, 20, 5, 15), HIWIN, M3, 0.38),
+         "MGN12": _rail("MGN12", (12, 8, 6.0, 4.5, 3.5, 25, 5, 20), HIWIN, M3, 0.65),
+         "MGN15": _rail("MGN15", (15, 10, 6.0, 4.5, 3.5, 40, 6, 34), HIWIN, M3, 1.06),
+         "HGR15": _rail("HGR15", (15, 15, 7.5, 5.3, 4.5, 60, 6, 54), HIWIN_HG, M4, 1.45),
+         "HGR20": _rail("HGR20", (20, 17.5, 9.5, 8.5, 6.0, 60, 7, 53), HIWIN_HG, M5, 2.21)}
+MGN9, MGN12, MGN15, HGR15, HGR20 = RAILS.values()
 
 
 def rail(name: str = "MGN12") -> RailSpec:
@@ -774,6 +793,15 @@ class CarriageSpec(_BoughtIn):
     length: Quantity
     tap_depth: Quantity
     tap: Bolt = M3
+    # R1: its ratings (HIWIN, C over 50km), its static moments (roll M0X, pitch M0Y, yaw M0Z), its radial rigidity by
+    # preload class ((class, N/µm as N/mm), ...: Z0 and Z1 on an MGN, Z0, ZA and ZB on an HG), its mass
+    c: Quantity | None = None
+    c0: Quantity | None = None
+    m0x: Quantity | None = None
+    m0y: Quantity | None = None
+    m0z: Quantity | None = None
+    rigidity: tuple = field(default=(), compare=False)
+    mass: Quantity | None = None
     source: str = field(default="", compare=False)
 
     @property
@@ -781,15 +809,57 @@ class CarriageSpec(_BoughtIn):
         return f'Carriage("{self.name}")'
 
     def extra(self) -> dict:
-        return {"tap": self.tap.name}
+        out = {"tap": self.tap.name}
+        if self.c is not None:
+            out["rigidity"] = ", ".join(f"{cls} {k.value / 1000:g}N/µm" for cls, k in self.rigidity)
+        return out
+
+    def stiffness(self, preload: str = "Z0") -> Quantity:
+        """Its radial rigidity at preload class `preload` (HIWIN publishes radial only: lateral and reverse-radial
+        taken equal, unverified)."""
+        found = dict(self.rigidity).get(preload)
+        if found is None:
+            _refuse(f"Carriage({self.name}) preload", preload, "classes " + ", ".join(c for c, _ in self.rigidity),
+                    "a class it is sold in (Z0 on an unmachined face: its allowances are the loosest)")
+        return found
 
 
-_BLOCKS = {"MGN9C": ("MGN9", (10, 2.0, 5.5, 20, 15, 10, 18.9, 28.9, 3)),
-           "MGN9H": ("MGN9", (10, 2.0, 5.5, 20, 15, 16, 29.9, 39.9, 3)),
-           "MGN12C": ("MGN12", (13, 3.0, 7.5, 27, 20, 15, 21.7, 34.7, 3.5)),
-           "MGN12H": ("MGN12", (13, 3.0, 7.5, 27, 20, 20, 32.4, 45.4, 3.5))}
-CARRIAGES = {n: CarriageSpec(n, r, *_s(v, HIWIN)) for n, (r, v) in _BLOCKS.items()}
-MGN9C, MGN9H, MGN12C, MGN12H = CARRIAGES.values()
+_BLOCKS = {"MGN9C": ("MGN9", (10, 2.0, 5.5, 20, 15, 10, 18.9, 28.9, 3), M3),
+           "MGN9H": ("MGN9", (10, 2.0, 5.5, 20, 15, 16, 29.9, 39.9, 3), M3),
+           "MGN12C": ("MGN12", (13, 3.0, 7.5, 27, 20, 15, 21.7, 34.7, 3.5), M3),
+           "MGN12H": ("MGN12", (13, 3.0, 7.5, 27, 20, 20, 32.4, 45.4, 3.5), M3),
+           "MGN15C": ("MGN15", (16, 4.0, 8.5, 32, 25, 20, 26.7, 42.1, 4), M3),
+           "MGN15H": ("MGN15", (16, 4.0, 8.5, 32, 25, 25, 43.4, 58.8, 4), M3),
+           "HGH15CA": ("HGR15", (28, 4.3, 9.5, 34, 26, 26, 39.4, 61.4, 5), M4),
+           "HGH20CA": ("HGR20", (30, 4.6, 12.0, 44, 32, 36, 50.5, 77.5, 6), M5),
+           "HGW15CC": ("HGR15", (24, 4.3, 16.0, 47, 38, 30, 39.4, 61.4, 7.0), M5),
+           "HGW20CC": ("HGR20", (30, 4.6, 21.5, 63, 53, 40, 50.5, 77.5, 9.5), M6)}
+# C (kN, 50km), C0 (kN), M0X, M0Y = M0Z (N·m), rigidity by class (N/µm), mass (kg): HIWIN tables 3.76/3.77, 3.4/3.5
+_RATINGS = {"MGN9C": (1.86, 2.55, 11.8, 7.4, (("Z0", 37), ("Z1", 48)), 0.020),
+            "MGN9H": (2.55, 4.02, 19.6, 18.6, (("Z0", 56), ("Z1", 73)), 0.030),
+            "MGN12C": (2.84, 3.92, 25.5, 13.7, (("Z0", 44), ("Z1", 56)), 0.030),
+            "MGN12H": (3.72, 5.88, 38.2, 36.3, (("Z0", 63), ("Z1", 81)), 0.050),
+            "MGN15C": (4.61, 5.59, 45.1, 21.6, (("Z0", 57), ("Z1", 74)), 0.060),
+            "MGN15H": (6.37, 9.11, 73.5, 57.8, (("Z0", 87), ("Z1", 113)), 0.090),
+            "HGH15CA": (14.7, 23.47, 120, 100, (("Z0", 196), ("ZA", 365), ("ZB", 483)), 0.18),
+            "HGH20CA": (27.1, 36.68, 270, 200, (("Z0", 232), ("ZA", 460), ("ZB", 678)), 0.30),
+            "HGW15CC": (14.7, 23.47, 120, 100, (("Z0", 196), ("ZA", 365), ("ZB", 483)), 0.17),
+            "HGW20CC": (27.1, 36.68, 270, 200, (("Z0", 232), ("ZA", 460), ("ZB", 678)), 0.40)}
+
+
+def _block(name, rail_name, values, tap) -> CarriageSpec:
+    hg = rail_name.startswith("HG")
+    dims, ratings = (HIWIN_HG, HIWIN_HG) if hg else (HIWIN, HIWIN_RATINGS)
+    c, c0, mx, my, k, kg = _RATINGS[name]
+    return CarriageSpec(name, rail_name, *_s(values, dims), tap, sourced(c * 1000 * N, ratings),
+                        sourced(c0 * 1000 * N, ratings), sourced(mx * N * m, ratings), sourced(my * N * m, ratings),
+                        sourced(my * N * m, ratings),
+                        tuple((cls, sourced(Quantity(v * 1000, "stiffness"), ratings)) for cls, v in k),
+                        sourced(kg * 1000 * g, ratings))
+
+
+CARRIAGES = {n: _block(n, r, v, tap) for n, (r, v, tap) in _BLOCKS.items()}
+MGN9C, MGN9H, MGN12C, MGN12H, MGN15C, MGN15H, HGH15CA, HGH20CA, HGW15CC, HGW20CC = CARRIAGES.values()
 
 
 def carriage(name: str = "MGN12C") -> CarriageSpec:
@@ -1067,6 +1137,7 @@ __all__ = [
     "F608", "F623",
     "F624", "F625", "F626", "F688", "F688ZZ", "FINGERS", "HAND_D", "HAND_L", "ITEMS", "KEYS", "KFL08", "KP08", "LM10LUU",
     "LM10UU", "LM12LUU", "LM12UU", "LM8LUU", "LM8UU", "MGN12", "MGN12C", "MGN12H", "MGN9", "MGN9C", "MGN9H",
+    "MGN15", "MGN15C", "MGN15H", "HGR15", "HGR20", "HGH15CA", "HGH20CA", "HGW15CC", "HGW20CC",
     "NEMA14", "NEMA17", "NEMA23", "PH1", "PH2", "ROD10", "ROD12", "ROD8", "SC10UU", "SC12UU", "SC8UU", "SK10",
     "SK12", "SK8", "T8", "TR8X2", "TR8X8",
     "BallBearingSpec", "BearingBlockSpec", "CarriageSpec", "CouplerSpec", "FlangeNutSpec", "HexKey",

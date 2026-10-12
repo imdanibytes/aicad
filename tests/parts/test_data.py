@@ -44,7 +44,7 @@ def test_typical_lengths_and_the_connector_say_so():
     (lambda: data.coupler(5 * mm, 8 * mm, kind="disc"), "helical, slit, oldham, jaw"),  # R1: Misumi's kinds
     (lambda: data.rod(6 * mm), "8, 10, 12mm"),
     (lambda: data.hex_key(7), "1.5, 2, 2.5, 3, 4, 5, 6, 8"),
-    (lambda: data.rail("MGN15"), "MGN9, MGN12"),
+    (lambda: data.rail("MGN20"), "MGN9, MGN12, MGN15, HGR15, HGR20"),  # R1: MGN15 and HGR are aicad's
 ])
 def test_an_unknown_size_is_bad_part_naming_the_sizes(call, words):
     with pytest.raises(PartError) as exc:

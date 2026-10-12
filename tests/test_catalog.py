@@ -28,7 +28,8 @@ from aicad.catalog import (
     insert_hole,
     lookup,
 )
-from aicad.parts import T8, TR8X2, TR8X8
+from aicad.parts import (BF10, BF12, BF15, BK10, BK12, BK15, FF10, FF12, FF15, FK10, FK12, FK15, NUT_1204, NUT_1605,
+                         NUT_1610, NUT_2005, SFU1204, SFU1605, SFU1610, SFU2005, T8, TR8X2, TR8X8)
 from aicad.core.graph import ModelError
 from aicad.core.part import ParamError, mate
 from aicad.catalog.data import WOOD_SCREWS
@@ -296,9 +297,13 @@ def test_forwarded_port_hardware_can_be_overridden():
 
 
 @pytest.mark.parametrize("query, expected", [
-    ("nut", [M2, M2_5, M3, M4, M5, M6, UNC6_32, UNC1_4_20, UNC3_8_16, T8]),  # D1: and the lead screw's flange nut
-    # M2e Task 9: and wood screws; D1: and the lead screws and their nut (not the screwdrivers: whole words)
-    ("screw", [M2, M2_5, M3, M4, M5, M6, UNC6_32, UNC1_4_20, UNC3_8_16, *WOOD_SCREWS, TR8X2, TR8X8, T8]),
+    # D1: and the lead screw's flange nut; R1 Task 2: and the ball nuts
+    ("nut", [M2, M2_5, M3, M4, M5, M6, UNC6_32, UNC1_4_20, UNC3_8_16, T8, NUT_1204, NUT_1605, NUT_1610, NUT_2005]),
+    # M2e Task 9: and wood screws; D1: and the lead screws and their nut (not the screwdrivers: whole words); R1 Task 2:
+    # and the ball screws, their nuts and their support units
+    ("screw", [M2, M2_5, M3, M4, M5, M6, UNC6_32, UNC1_4_20, UNC3_8_16, *WOOD_SCREWS, TR8X2, TR8X8, T8, SFU1204,
+               SFU1605, SFU1610, SFU2005, NUT_1204, NUT_1605, NUT_1610, NUT_2005, BK10, BK12, BK15, BF10, BF12, BF15,
+               FK10, FK12, FK15, FF10, FF12, FF15]),
     ("bolt", [M2, M2_5, M3, M4, M5, M6, UNC6_32, UNC1_4_20, UNC3_8_16]),
     ("6-32", [UNC6_32]),
     ("#6-32", [UNC6_32]),

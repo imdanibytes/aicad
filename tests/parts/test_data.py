@@ -41,7 +41,7 @@ def test_typical_lengths_and_the_connector_say_so():
     (lambda: data.nema(17, length=38 * mm), "20, 34, 40, 48, 60mm"),
     (lambda: data.linear_bearing("LM9UU"), "LM8UU, LM10UU, LM12UU, LM8LUU, LM10LUU, LM12LUU"),
     (lambda: data.ball_bearing("609"), "623, 624, 625, 626, 688, 608"),
-    (lambda: data.coupler(5 * mm, 8 * mm, kind="jaw"), "helical"),
+    (lambda: data.coupler(5 * mm, 8 * mm, kind="disc"), "helical, slit, oldham, jaw"),  # R1: Misumi's kinds
     (lambda: data.rod(6 * mm), "8, 10, 12mm"),
     (lambda: data.hex_key(7), "1.5, 2, 2.5, 3, 4, 5, 6, 8"),
     (lambda: data.rail("MGN15"), "MGN9, MGN12"),

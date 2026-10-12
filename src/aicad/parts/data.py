@@ -16,8 +16,8 @@ from dataclasses import dataclass, field, fields
 from typing import ClassVar
 
 from aicad.cards._core import Source, Sourced, sourced
-from aicad.catalog import M3, M4, M5, Bearing, Bolt
-from aicad.core.units import Quantity, mm, require, value_text
+from aicad.catalog import M2_5, M3, M4, M5, Bearing, Bolt
+from aicad.core.units import N, Quantity, deg, m, mm, require, value_text
 from aicad.errors import AicadError, caller_source
 
 
@@ -100,6 +100,21 @@ NEMA23_SCREW = Source("the screw a NEMA 23's flange holes take", "M4: the Ø5.0 
                       url="https://novanta.com/robotics-automation/wp-content/uploads/sites/3/2026/01/"
                           "Nema23_motors_2022.pdf",
                       note="R1 research: the hole equals M5's nominal diameter rather than clearing it")
+HELICAL_RATED = Source("a hobby D20L25 helical coupler's rating", "taken as Misumi's CPLCN20 slit coupling: 1N·m, "
+                       "170N·m/rad", "typical", url="https://mx.misumi-ec.com/en/pdf/fa/2019/2019_US_1124.pdf",
+                       note="assumed (R1 research): the hobby coupler has no published rating; a NEMA 23's holding "
+                            "torque outlasts it: the 25mm class at 2N·m is the safer choice")
+MISUMI_SLIT = Source("Misumi slit couplings, clamping (CPLCN)", "2019 US catalogue p. 1124-1125: L, hub length, "
+                     "rated torque, torsional stiffness, misalignment", "maker",
+                     url="https://mx.misumi-ec.com/en/pdf/fa/2019/2019_US_1124.pdf")
+MISUMI_OLDHAM = Source("Misumi Oldham couplings, clamping (CPOC)", "2019 US catalogue p. 1114-1115", "maker",
+                       url="https://mx.misumi-ec.com/en/pdf/fa/2019/2019_US_1114.pdf",
+                       note="'When more than one misalignments are occuring simultaneously, the allowable maximum "
+                            "value of each will be reduced by 1/2'")
+MISUMI_JAW = Source("Misumi jaw couplings, clamping (CPJC)", "2019 US catalogue p. 1118-1119: blue (80A) and red "
+                    "(98A) spiders", "maker", url="https://mx.misumi-ec.com/en/pdf/fa/2019/2019_US_1118.pdf")
+HUB_ASSUMED = Source("a clamping hub's screw", "at the hub's middle", "typical",
+                     note="assumed: Misumi's Oldham and jaw drawings read give no hub length")
 HAND_TYPICAL = Source("the hand turning a key or a driver", "a Ø20 x 20mm zone beyond its shaft", "typical",
                       note="the D1 spec's Ø20mm; no source on tool-swing room: the reach check is conservative")
 
@@ -321,10 +336,13 @@ def _nema(size, length) -> NemaSpec:
 @dataclass(frozen=True, repr=False)
 class CouplerSpec(_BoughtIn):
     """A shaft coupler joining a `d1` and a `d2` shaft: `od` x `length`, its `set_screw`s `set_from_end` from each
-    end. `style` "helical" (the only one with data)."""
+    end (a clamping hub's cap screws, `clamped`). `style` "helical", or (R1, Misumi) "slit", "oldham" or "jaw" (its
+    `spider`); its rated `torque`, its torsional `stiffness` (a torque per radian: N·m/rad), the misalignment it
+    takes, `lateral` and `angular`."""
 
     kind: ClassVar[str] = "coupler"
-    aliases: ClassVar[tuple[str, ...]] = ("coupler", "coupling", "shaft coupler", "flexible coupler", "helical coupler")
+    aliases: ClassVar[tuple[str, ...]] = ("coupler", "coupling", "shaft coupler", "flexible coupler", "helical coupler",
+                                          "slit coupler", "oldham coupler", "jaw coupler")
 
     name: str
     d1: Quantity
@@ -334,39 +352,91 @@ class CouplerSpec(_BoughtIn):
     set_from_end: Quantity
     style: str = "helical"
     set_screw: Bolt = M3
+    torque: Quantity | None = None  # R1: its rated torque
+    stiffness: Quantity | None = None  # R1: torsional, N·m per radian (stored as a torque: per radian)
+    lateral: Quantity | None = None  # R1: the parallel misalignment it takes
+    angular: Quantity | None = None  # R1: the angular misalignment it takes
+    clamped: bool = False  # R1: clamping hubs, their screws cap screws (not set screws)
+    spider: str = ""  # R1: a jaw coupler's spider ("blue", "red")
     source: str = field(default="", compare=False)
 
     @property
     def part(self) -> str:
-        return f"Coupler({self.d1.value:g}*mm, {self.d2.value:g}*mm)"
+        more = "" if self.style == "helical" else f', kind="{self.style}", od={self.od.value:g}*mm' + (
+            f', spider="{self.spider}"' if self.spider else "")
+        return f"Coupler({self.d1.value:g}*mm, {self.d2.value:g}*mm{more})"
 
     def extra(self) -> dict:
-        return {"set_screw": self.set_screw.name, "style": self.style}
+        out = {"set_screw" if not self.clamped else "clamp_screw": self.set_screw.name, "style": self.style}
+        if self.torque is not None:
+            out["rated"] = f"{self.torque}"
+        return out
 
 
 def _coupler(d1: float, d2: float) -> CouplerSpec:
     name = "COUPLER_" + f"{d1:g}X{d2:g}".replace(".", "_")
     source = COUPLER_VENDORS if (d1, d2) == (5, 8) else COUPLER_SAME
     return CouplerSpec(name, *_s((d1, d2), source), *_s((19, 25), source), sourced(4.5 * mm, SET_SCREW_TYPICAL),
-                       set_screw=M4 if 6.35 in (d1, d2) else M3)
+                       set_screw=M4 if 6.35 in (d1, d2) else M3, torque=sourced(1 * N * m, HELICAL_RATED),
+                       stiffness=sourced(170 * N * m, HELICAL_RATED))
 
 
 COUPLER_5X8, COUPLER_5X5, COUPLER_6_35X8 = _coupler(5, 8), _coupler(5, 5), _coupler(6.35, 8)
-COUPLERS = (COUPLER_5X8, COUPLER_5X5, COUPLER_6_35X8)
 
 
-def coupler(d1: Quantity = 5 * mm, d2: Quantity = 8 * mm, kind: str = "helical") -> CouplerSpec:
-    """The helical coupler joining a `d1` and a `d2` shaft (either order)."""
-    if kind != "helical":
-        _refuse("Coupler kind", kind, "helical couplers only (no sourced data for jaw or Oldham couplers; print an "
-                "Oldham coupler)", "a CouplerSpec(...) of your own: Coupler(spec=...)")
-    a = require(d1, "length", "Coupler d1", caller_source()).value
-    b = require(d2, "length", "Coupler d2", caller_source()).value
-    found = next((c for c in COUPLERS if {round(c.d1.value, 6), round(c.d2.value, 6)} == {round(a, 6), round(b, 6)}),
-                 None)
-    if found is None:
-        _refuse("Coupler bores", f"{a:g}x{b:g}mm", "5x8, 5x5 and 6.35x8mm", "a CouplerSpec(...) of your own")
-    return found
+def _misumi(style, od, length, d1, d2, torque, stiffness, lateral, angular, screw, from_end, source, spider=""):
+    """A Misumi clamping coupling (R1): `from_end` where its clamp screws sit (a slit hub's middle, Misumi's hub
+    length; else the hub's middle assumed), the rest its catalogue's."""
+    tag = {"slit": "SLIT", "oldham": "OLDHAM", "jaw": "JAW"}[style] + f"_{od:g}" + (spider[:1].upper() if spider
+                                                                                      else "")
+    name = f"COUPLER_{tag}_" + f"{d1:g}X{d2:g}".replace(".", "_")
+    at = sourced(from_end * mm, source if style == "slit" else HUB_ASSUMED)
+    return CouplerSpec(name, *_s((d1, d2, od, length), source), at, style, screw,
+                       torque=sourced(torque * N * m, source), stiffness=sourced(stiffness * N * m, source),
+                       lateral=sourced(lateral * mm, source), angular=sourced(angular * deg, source), clamped=True,
+                       spider=spider)
+
+
+#                                    style    od  L   d1    d2  torque stiff lat  ang screw from_end source
+COUPLER_SLIT_20_6_35X8 = _misumi("slit", 20, 26, 6.35, 8, 1, 170, 0.10, 2, M2_5, 3.75, MISUMI_SLIT)
+COUPLER_SLIT_25_6_35X8 = _misumi("slit", 25, 31, 6.35, 8, 2, 380, 0.15, 2, M3, 4.25, MISUMI_SLIT)
+COUPLER_SLIT_25_6_35X10 = _misumi("slit", 25, 31, 6.35, 10, 2, 380, 0.15, 2, M3, 4.25, MISUMI_SLIT)
+COUPLER_SLIT_25_8X10 = _misumi("slit", 25, 31, 8, 10, 2, 380, 0.15, 2, M3, 4.25, MISUMI_SLIT)
+COUPLER_OLDHAM_20_6_35X8 = _misumi("oldham", 20, 33, 6.35, 8, 1.2, 60, 1.5, 3, M2_5, 5, MISUMI_OLDHAM)
+COUPLER_OLDHAM_25_6_35X10 = _misumi("oldham", 25, 39, 6.35, 10, 2, 140, 2.0, 3, M3, 6, MISUMI_OLDHAM)
+COUPLER_JAW_20B_6_35X8 = _misumi("jaw", 20, 30, 6.35, 8, 1.8, 16, 0.20, 1, M2_5, 5, MISUMI_JAW, "blue")
+COUPLER_JAW_20R_6_35X8 = _misumi("jaw", 20, 30, 6.35, 8, 5, 55, 0.10, 1, M2_5, 5, MISUMI_JAW, "red")
+CLAMPING_COUPLERS = (COUPLER_SLIT_20_6_35X8, COUPLER_SLIT_25_6_35X8, COUPLER_SLIT_25_6_35X10, COUPLER_SLIT_25_8X10,
+                     COUPLER_OLDHAM_20_6_35X8, COUPLER_OLDHAM_25_6_35X10, COUPLER_JAW_20B_6_35X8,
+                     COUPLER_JAW_20R_6_35X8)
+COUPLERS = (COUPLER_5X8, COUPLER_5X5, COUPLER_6_35X8, *CLAMPING_COUPLERS)
+COUPLER_KINDS = ("helical", "slit", "oldham", "jaw")
+
+
+def coupler(d1: Quantity = 5 * mm, d2: Quantity = 8 * mm, kind: str = "helical", od: Quantity | None = None,
+            spider: str | None = None) -> CouplerSpec:
+    """The coupler joining a `d1` and a `d2` shaft (either order): `kind` "helical" (vendor-typical Ø19 x 25), or
+    Misumi's clamping "slit", "oldham" or "jaw" (R1, with their rated torque and stiffness); `od` picks a class (20
+    or 25mm; default the highest rated that has the bores: a NEMA 23 needs the 25mm class's 2N·m), `spider` a jaw
+    coupler's ("blue" or "red", default red, the stiffer)."""
+    source = caller_source()
+    if kind not in COUPLER_KINDS:
+        _refuse("Coupler kind", kind, ", ".join(COUPLER_KINDS) + " couplers", "a CouplerSpec(...) of your own: "
+                "Coupler(spec=...)")
+    a = require(d1, "length", "Coupler d1", source).value
+    b = require(d2, "length", "Coupler d2", source).value
+    size = None if od is None else require(od, "length", "Coupler od", source).value
+    found = [c for c in COUPLERS if c.style == kind and {round(c.d1.value, 6), round(c.d2.value, 6)} ==
+             {round(a, 6), round(b, 6)} and (size is None or abs(c.od.value - size) < 1e-6)
+             and (spider is None or c.spider == spider)]
+    if not found:
+        have = sorted({f"{c.d1.value:g}x{c.d2.value:g}mm" + ("" if c.style == "helical" else f" (od {c.od.value:g})")
+                       for c in COUPLERS if c.style == kind})
+        _refuse(f"Coupler {kind} bores", f"{a:g}x{b:g}mm" + ("" if size is None else f", od {size:g}mm"),
+                f"{kind}: {', '.join(have)}", "a CouplerSpec(...) of your own")
+    if kind == "jaw" and spider is None:
+        found = [c for c in found if c.spider == "red"] or found
+    return max(found, key=lambda c: c.torque.value if c.torque is not None else 0.0)
 
 
 # --- lead screws and their nuts --------------------------------------------------------------------------------------
@@ -992,6 +1062,8 @@ ITEMS = [NEMA14, NEMA17, NEMA23, *COUPLERS, TR8X2, TR8X8, T8, *RODS, *LINEAR_BEA
 
 __all__ = [
     "B608", "B623", "B624", "B625", "B626", "B688", "B688ZZ", "B695", "F695", "COUPLER_5X5", "COUPLER_5X8", "COUPLER_6_35X8",
+    "COUPLER_SLIT_20_6_35X8", "COUPLER_SLIT_25_6_35X8", "COUPLER_SLIT_25_6_35X10", "COUPLER_SLIT_25_8X10",
+    "COUPLER_OLDHAM_20_6_35X8", "COUPLER_OLDHAM_25_6_35X10", "COUPLER_JAW_20B_6_35X8", "COUPLER_JAW_20R_6_35X8",
     "F608", "F623",
     "F624", "F625", "F626", "F688", "F688ZZ", "FINGERS", "HAND_D", "HAND_L", "ITEMS", "KEYS", "KFL08", "KP08", "LM10LUU",
     "LM10UU", "LM12LUU", "LM12UU", "LM8LUU", "LM8UU", "MGN12", "MGN12C", "MGN12H", "MGN9", "MGN9C", "MGN9H",

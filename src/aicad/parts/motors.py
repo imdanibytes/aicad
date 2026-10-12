@@ -82,15 +82,17 @@ class Coupler(Part):
     from the bottom, d2 from the top. Ports `end_a`/`end_b` (its end faces), `seat_a`/`seat_b` (where each shaft's
     tip sits, 0.5mm either side of the middle: `joint(self.motor.shaft_tip, self.coupler.seat_a)`), `set_a`/`set_b`
     (the set screws' sockets on its side, n +x, hardware an M3 set screw, ISO 4026's 1.5mm key; M4 with a 6.35mm
-    bore: `reach(self.coupler.set_a)`)."""
+    bore: `reach(self.coupler.set_a)`). R1: Misumi's clamping slit, Oldham and jaw couplings with their rated torque
+    and stiffness, `Coupler(6.35*mm, 8*mm, kind="slit")` (the 25mm class, 2N·m; `od=20*mm` the 20mm's 1N·m), their
+    `set_a`/`set_b` the clamp screws (cap screws, M2.5 or M3)."""
 
     process = "none"
     material = "aluminium_6061"
     spec: CouplerSpec = coupler()
 
-    def __init__(self, d1=None, d2=None, kind="helical", **params):
-        if d1 is not None or d2 is not None or kind != "helical":
-            params["spec"] = coupler(5 * mm if d1 is None else d1, 8 * mm if d2 is None else d2, kind)
+    def __init__(self, d1=None, d2=None, kind="helical", od=None, spider=None, **params):
+        if d1 is not None or d2 is not None or kind != "helical" or od is not None or spider is not None:
+            params["spec"] = coupler(5 * mm if d1 is None else d1, 8 * mm if d2 is None else d2, kind, od, spider)
         super().__init__(**params)
 
     def build(self):
@@ -110,5 +112,7 @@ class Coupler(Part):
         self.port("end_b", self.end_b_frame)
         self.port("seat_a", self.seat_a_frame)
         self.port("seat_b", self.seat_b_frame)
-        self.port("set_a", self.set_a_frame, hardware=set_screw(s.set_screw))  # a grub screw: ISO 4026's key
-        self.port("set_b", self.set_b_frame, hardware=set_screw(s.set_screw))
+        # a grub screw (ISO 4026's key), or a clamping hub's cap screw (R1: DIN 912's key)
+        screw = s.set_screw if s.clamped else set_screw(s.set_screw)
+        self.port("set_a", self.set_a_frame, hardware=screw)
+        self.port("set_b", self.set_b_frame, hardware=screw)

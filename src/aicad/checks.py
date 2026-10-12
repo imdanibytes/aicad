@@ -483,6 +483,7 @@ class Swept(Declaration):
     sweeps: tuple = ()
     what: tuple = ()  # each sweep's words ("along carriage", "over the rectangle")
     named: tuple = ()  # A1 final fixes: the parts the user named (`also=`'s), as `RigidSweep.named`
+    allow: tuple = ()  # R1: `RigidSweep.allow`, which each of its sweeps carries too (named once in its pass)
 
     def default_name(self) -> str:
         return "sweep"

@@ -155,11 +155,13 @@ part met anywhere inside the travel is found:
 
 Three axes and the tool (R1 spec §4): `mech.turns(self, [x, y, z])` sweeps
 any number of slides, each pair along the motion it has relative to the
-other; `allow=[(cutter, spoilboard, 2*mm)]` lets a cutter (a part with a
+other; a pair several of them move, along each of those in turn, on the
+others' lines and where they are built (the list's order changes nothing);
+`allow=[(cutter, spoilboard, 2*mm)]` lets a cutter (a part with a
 `tip` port) into a sacrificial part that deep along its tip.
 `mech.covers(tip, area, by=[x, y])` says whether a tip reaches all of a face
 port (or two `xyz` corners) over the slides' ranges, naming the shortfall
-on each side:
+on each side, and the tip's height when it never gets down to the area:
 
     yield mech.turns(self, [x, y, z], allow=[(self.z.cutter, self.y.spoilboard, 2 * mm)])
     yield mech.covers(self.z.cutter.tip, self.y.spoilboard.top, by=[x, y, z])

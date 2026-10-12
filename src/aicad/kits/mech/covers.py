@@ -62,6 +62,11 @@ def covers(tip, area, *, by, on=None, name: str | None = None) -> Covers:
                    f"{value_text(area)}", source)
     else:
         area = tuple(area)
+        same = sum(abs(p - q) < 1e-6 for p, q in zip(area[0].coords, area[1].coords))
+        if same != 1:  # batch 5 (T9 minor): named here, at the user's line, and in the right words
+            shape = {0: "span a box", 2: "span a line", 3: "are one point"}[same]
+            raise _bad(f"covers: the corners {area[0]} and {area[1]} {shape}, not a rectangle: give them one "
+                       f"coordinate the same (the plane's height) and the other two different", source)
     slides = tuple(motion_of(s, "covers by", source) for s in (by if isinstance(by, (list, tuple)) else [by]))
     if not slides or not all(isinstance(s, Slide) for s in slides):
         raise _bad(f"covers by is the slides the tip reaches over, [self.x.travel, self.y.travel], got "

@@ -115,7 +115,7 @@ Each part comes with sourced data and the research's defaults; each table below 
   - HDPE (150) and the plastics' grouping are labelled assumed.
   - It is capped by the spindle's power at the tip: F ≤ ηP/vc.
 - **The cutting load** is an ordinary `Load` on the tool's tip port. It feeds `drives` now and R2's stiffness check later.
-- **Three-axis travel.** `turns(self, [x, y, z])` sweeps N slides: each alone, and their box, with line spacing per pair as G2b's rectangle has.
+- **Three-axis travel.** `turns(self, [x, y, z])` sweeps N slides: each alone, and their box, with line spacing per pair as G2b's rectangle has. *(Batch 5, overriding plan Decision 29's product lattice with the last slide continuous, which missed what a sweep of some of the slides found and changed with the list's order: a pair several slides move is swept along each of them in turn, on the product of the others' lines with where each is built among them.)*
   - **`allow=[(cutter, spoilboard, depth)]`** lets a cutter enter a sacrificial part up to a depth, so the tool can touch and plunge into the spoilboard.
   - Every other contact is still a collision.
 - **`covers(tip, area, by=[slides])`** checks that a tip reaches a rectangle (a face, or two xyz corners) over its slides' ranges, naming the shortfall on each side. The router's working area and the plotter's sheet are both this check, which was a hand-written `check()` in both probes.

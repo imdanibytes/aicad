@@ -343,3 +343,199 @@ def test_allow_into_a_pattern_or_a_sub_assembly_is_into_each_of_its_parts(bed):
     deep = _check(z_low=-15 * mm, allow=0.5 * mm, bed=bed, base=Split)
     assert not deep.passed and "pin enters board deeper than the 0.5mm allowed (turns allow=)" in deep.message, \
         deep.message
+
+
+# --- batch 5 (T9-I1, Decision 29 overridden): a pair several slides move is swept along each of them in turn, the
+# others on their lines and where they are built: the list's order changes nothing, and the box never passes what a
+# sweep of some of its slides fails ----------------------------------------------------------------------------------
+
+
+class Ell(Part):
+    """An L bracket, its legs 60 x 3 x 20mm along its -x and -y edges (z 0 to 20), its box 60 x 60 about its origin:
+    a footprint the lattice of each axis' lines (x and y at -22, 0, 22) misses."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.leg_x = Box(60 * mm, 3 * mm, 20 * mm).at(0 * mm, -28.5 * mm, 0 * mm)
+        self.leg_y = Box(3 * mm, 60 * mm, 20 * mm).at(-28.5 * mm, 0 * mm, 0 * mm)
+
+
+class EllMill(Mill):
+    """The review's probe: the mill with the L on its table for a board, the pin's tip 5mm over it and 10mm down
+    into its height at the bottom of z; the head and the pin built at x `pin_x`; `order` the slides' order."""
+
+    z_low = -15 * mm
+    pin_x = 0 * mm
+    order = "xyz"
+
+    def build(self):
+        self.table = Block(size=20 * mm).at(0 * mm, 0 * mm, -20 * mm)
+        self.board = Ell()
+        self.head = Block(size=15 * mm).at(self.pin_x, 0 * mm, 60 * mm)
+        self.pin = Pin().at(self.pin_x, 0 * mm, 55 * mm)
+
+    def checks(self):
+        named = dict(zip("xyz", self.slides()))
+        slides = [named[c] for c in self.order]
+        yield mech.turns(self, slides if len(slides) > 1 else slides[0], name="three")
+
+
+@pytest.mark.parametrize("order", ["xyz", "xzy", "yxz", "yzx", "zxy", "zyx"])
+def test_the_box_finds_an_l_between_its_lines_in_any_order(order):
+    """The L centred under the pin: [x, y, z] and [y, x, z] passed (z swept on the lattice of x's and y's lines, which
+    the legs fall between), the other orders failed."""
+    c = _check(base=EllMill, order=order)
+    assert not c.passed and "m.board and m.pin touch or overlap" in c.message, c.message
+
+
+@pytest.mark.parametrize("order", ["z", "yz", "zy", "xyz", "yxz", "zyx"])
+def test_the_box_never_passes_what_some_of_its_slides_fail(order):
+    """The pin built over the L's -x leg (x -28.5): z alone plunges into it, and so do [y, z] and [z, y]; [x, y, z]
+    passed, x's lines (17.75 and 40) leaving out where it is built."""
+    c = _check(base=EllMill, pin_x=-28.5 * mm, order=order)
+    assert not c.passed and "touch or overlap" in c.message and "m.board" in c.message, c.message
+
+
+def test_the_box_says_what_it_swept():
+    """The pass names each slide swept in turn, the others on lines and where they are built, and claims no more."""
+    c = _check()
+    assert c.passed, c.message
+    assert "over head, table and pin: each pair along each of its slides in turn, the others on lines" in c.message, \
+        c.message
+    assert "so a line crosses it" not in c.message.split("over head, table and pin")[1], c.message
+
+
+class RideMill(Mill):
+    """The head rides on a post (x's rides=) that the pin, carried by x, plunges into along z: a ride is the riding
+    slide's, so z alone sweeps the pin into it; the box skipped the pair for every slide."""
+
+    def build(self):
+        self.table = Block(size=20 * mm).at(0 * mm, 0 * mm, -20 * mm)
+        self.board = Block(size=6 * mm).at(0 * mm, 50 * mm, 0 * mm)
+        self.head = Block(size=15 * mm).at(0 * mm, 0 * mm, 60 * mm)
+        self.pin = Pin().at(0 * mm, 0 * mm, 50 * mm)
+        self.post = Block(size=8 * mm).at(0 * mm, 0 * mm, 8 * mm)  # under the pin: z at -10mm takes its tip to 10
+
+    def slides(self):
+        x, y, z = super().slides()
+        return mech.Slide(self.head, along="+x", range=(-40 * mm, 40 * mm), at=0 * mm, carried=[self.pin],
+                          rides=[self.post]), y, z
+
+    def checks(self):
+        x, y, z = self.slides()
+        yield mech.turns(self, z, name="z")
+        yield mech.turns(self, [x, y, z], name="three")
+
+
+def test_the_box_sweeps_a_ride_along_the_slides_it_does_not_ride():
+    got = {c.name: c for c in build(RideMill()).checks if c.name in ("z", "three")}
+    assert not got["z"].passed and "pin and ride_mill.post touch or overlap" in got["z"].message, got["z"].message
+    three = got["three"]
+    assert not three.passed and "ride_mill.pin and ride_mill.post touch or overlap" in three.message, three.message
+    assert "pin at -10mm" in three.message, three.message
+
+
+# --- batch 5 (T9 minors): covers' height over the area's plane, its signs, on= a sub-assembly, a line of corners;
+# allow= given twice ------------------------------------------------------------------------------------------------
+
+
+def test_covers_says_when_the_tip_never_gets_down_to_the_area():
+    """The mill's z goes 10mm down: the pin's tip stays 4mm to 14mm over the board's face, so it passes over all of
+    it, not on it (it said "reaches all of")."""
+    c = next(c for c in build(type("C", (Cover,), {"reach": 70 * mm})()).checks if c.name.startswith("cov"))
+    assert c.passed and "pin.tip passes over all of board.face (120mm x 120mm)" in c.message, c.message
+    assert "the tip stays 4mm to 14mm above its plane over these slides, never reaching it: lower it (a longer " \
+           "slide range=) or name the slide that does in by=" in c.message, c.message
+    deep = next(c for c in build(type("C", (Cover,), {"reach": 70 * mm, "z_low": -15 * mm})()).checks
+                if c.name.startswith("cov"))
+    assert deep.passed and "pin.tip reaches all of board.face" in deep.message and "stays" not in deep.message, \
+        deep.message
+
+
+class Lopsided(Cover):
+    """The table's range lopsided, -10mm to 70mm: the board moves under the tip the other way, so the tip reaches 70mm
+    to -y over it and 10mm to +y."""
+
+    reach = 70 * mm
+
+    def slides(self):
+        x, y, z = super().slides()
+        return x, mech.Slide(self.table, along="+y", range=(-10 * mm, 70 * mm), at=0 * mm, carried=[self.board]), z
+
+
+def test_covers_moves_the_area_the_other_way():
+    c = next(c for c in build(Lopsided()).checks if c.name.startswith("cov"))
+    assert not c.passed and "short 50mm on +y" in c.message and "-y" not in c.message.split(":")[1], c.message
+
+
+def test_covers_on_a_sub_assembly_moves_with_its_parts():
+    """`on=` the bed sub-assembly, whose slide moves its table and board and not the bed itself: the corners move with
+    them (they read as still, short 70mm a side along y)."""
+    class OnBed(Machine):
+        bed = BedOut
+
+        def checks(self):
+            slides = [self.head.x_travel, self.y.travel]
+            yield mech.covers(self.head.tip, (xyz(x=-60 * mm, y=-60 * mm, z=6 * mm), xyz(x=60 * mm, y=60 * mm,
+                                                                                     z=6 * mm)),
+                              by=slides, on=self.y, name="covers")
+
+    [c] = [c for c in build(OnBed()).checks if c.name == "covers"]
+    assert c.passed and "to spare 10mm on -x, 10mm on +x, 10mm on -y, 10mm on +y" in c.message, c.message
+
+    class BasedBed(BedOut):
+        def build(self):
+            super().build()
+            self.base = Block(size=10 * mm).at(0 * mm, 90 * mm, -40 * mm)  # still: the slide does not move it
+
+    [c] = [c for c in build(type("M", (OnBed,), {"bed": BasedBed})()).checks if c.name == "covers"]
+    assert c.code == "bad-check-args" and "on=y: y.table's slide moves some of its parts and not others: give on= " \
+                                          "the part the corners lie on (one of y's, exported from it)" in c.message, \
+        c.message
+
+
+@pytest.mark.parametrize("corners, words", [
+    ((0, 0, 6, 30, 0, 6), "span a line, not a rectangle"),
+    ((5, 5, 6, 5, 5, 6), "are one point, not a rectangle"),
+])
+def test_covers_names_corners_that_are_no_rectangle(corners, words):
+    class Bad(Mill):
+        def checks(self):
+            x, y, z = self.slides()
+            a, b = xyz(*(v * mm for v in corners[:3])), xyz(*(v * mm for v in corners[3:]))
+            yield mech.covers(self.pin.tip, (a, b), by=[x, y])
+
+    [c] = [c for c in build(Bad()).checks if not c.passed]
+    assert words in c.message and c.code == "bad-check-args", (c.code, c.message)
+
+
+@pytest.mark.parametrize("allow, words", [
+    (lambda s: [(s.pin, s.board, 2 * mm), (s.pin, s.board, 1 * mm)],
+     "turns allow: pin and board are given twice (2mm and 1mm): give each pair once"),
+    (lambda s: [(s.pin, s.pin, 2 * mm)], "turns allow: pin is both the cutter and the part it enters"),
+])
+def test_allow_takes_each_pair_once(allow, words):
+    class Bad(Mill):
+        def checks(self):
+            yield mech.turns(self, list(self.slides()), allow=allow(self))
+
+    [c] = [c for c in build(Bad()).checks if not c.passed]
+    assert words in c.message and c.code == "bad-check-args", (c.code, c.message)
+
+
+def test_covers_plane_axes_are_square_on_a_plane_tilted_two_ways():
+    """`_plane_axes` kept a second axis only if its projection was square to the first: a plane tilted about two
+    axes kept one, and covers checked one direction. Gram-Schmidt keeps two, square to each other and the normal."""
+    import math
+
+    from aicad.kernel.covers import _in_plane
+
+    n = (math.sin(0.3) * math.cos(0.2), math.sin(0.2), math.cos(0.3) * math.cos(0.2))
+    axes = _in_plane([("x", (1.0, 0.0, 0.0)), ("y", (0.0, 1.0, 0.0)), ("z", (0.0, 0.0, 1.0))], n)
+    assert sorted(name for name, _ in axes) == ["x", "y"]  # the nearest the plane first: y, then x
+    (_, u), (_, v) = axes
+    dot = lambda a, b: sum(p * q for p, q in zip(a, b))  # noqa: E731
+    assert dot(u, v) == pytest.approx(0, abs=1e-12) and dot(u, n) == pytest.approx(0, abs=1e-12)
+    assert dot(v, n) == pytest.approx(0, abs=1e-12) and dot(v, v) == pytest.approx(1)

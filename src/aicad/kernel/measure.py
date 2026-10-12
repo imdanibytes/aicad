@@ -303,7 +303,7 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
         if isinstance(decl, RigidSweep):
             return _allow_note(_rigid_sweep(node, decl), decl.allow)
         if isinstance(decl, Swept):  # G2b: two slides, each pair along its own relative motion
-            return _allow_note(_swept(node, decl), decl.sweeps[0].allow if decl.sweeps else ())
+            return _allow_note(_swept(node, decl), decl.allow)
         if type(decl).__name__ in ("Drives", "Sag", "Lifts"):  # G2b: the engineering checks
             from aicad.checks import _MASS
             from aicad.kernel.mass import MassReader
@@ -1645,7 +1645,7 @@ class _Bands:
     def solved(self, name: str, moves: dict, key):
         """The belt `name` solved at `moves` (`key` names the step or probe), checked."""
         if (name, key) not in self._solved:
-            from aicad.kernel.belts import open_length, solve_belt
+            from aicad.kernel.belts import solve_belt
             from aicad.kits.mech.belt import BeltError
 
             belt = self.belts[name]
@@ -2372,27 +2372,38 @@ def _listed_names(names) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
+def grid_band(across, ia: tuple, ib: tuple, s: float) -> tuple[float, float] | None:
+    """The positions of `across` (mm along it, within its range) at which a pair's boxes overlap along it, `(p0, p1)`,
+    or None where they never do: `ia`, `ib` the pair's extents along `across` as built, `s` how `across` moves a
+    relative to b (+1, -1, a half: R1's drag chain loop; 0 neither: None)."""
+    if not s:
+        return None
+    d0, d1 = sorted(((ib[0] - ia[1]) / s, (ib[1] - ia[0]) / s))
+    p0, p1 = max(across.lo, across.at + d0), min(across.hi, across.at + d1)
+    return (p0, p1) if p0 <= p1 else None
+
+
 def grid_lines(across, ia: tuple, ib: tuple, s: float, bends: bool) -> list[float]:
-    """A pair's lines over two slides' rectangle (G2b Task 9 fix round 1): positions of `across` (mm along it) at
-    which the kernel sweeps the other slide's whole range. `ia`, `ib` the pair's extents along `across` as built,
-    `s` how `across` moves a relative to b (+1, -1; 0 neither). Where they can touch, their boxes overlap along
-    `across`: a band of positions at most their combined width wide (the Minkowski difference's extent), and a region
-    where they touch spans that width. `s` may be a half (R1: a drag chain's loop, at half its slide's speed): the
-    band is then twice as long. Lines at the middles of k equal parts of the band, k odd (one at its middle,
-    where parts centred in their boxes meet) and enough that the lines lie under the width less `GRID_EPS` apart,
-    cross every such region; a band cut short by the range adds the range's end (a region cut there reaches it). A
-    belt `across` bends (`bends`) adds both ends of the range: its band is its loop less the gap between its clamps,
-    which moves with the slide, so every point of the loop is present at one end or at neither."""
+    """A pair's lines along one slide of a box (G2b Task 9 fix round 1; R1): positions of `across` (mm along it) at
+    which the kernel sweeps another slide's whole range. `ia`, `ib` the pair's extents along `across` as built, `s` how
+    `across` moves a relative to b (+1, -1; 0 neither). Where they can touch, their boxes overlap along `across`
+    (`grid_band`): a band of positions at most their combined width wide (the Minkowski difference's extent). `s`
+    may be a half (R1: a drag chain's loop, at half its slide's speed): the band is then twice as long. Lines at the
+    middles of k equal parts of the band, k odd (one at its middle, where parts centred in their boxes meet) and enough
+    that the lines lie under the width less `GRID_EPS` apart; a band cut short by the range adds the range's end (a
+    region cut there reaches it). With one slide swept across a band (G2b's rectangle), a region where the pair
+    touches that spans the band's width is crossed by a line. A belt `across` bends (`bends`) adds both ends of the
+    range: its band is its loop less the gap between its clamps, which moves with the slide, so every point of the
+    loop is present at one end or at neither."""
     lines: list[float] = []
-    if s:
-        d0, d1 = sorted(((ib[0] - ia[1]) / s, (ib[1] - ia[0]) / s))
-        p0, p1 = max(across.lo, across.at + d0), min(across.hi, across.at + d1)
-        if p0 <= p1:
-            width = (ia[1] - ia[0]) + (ib[1] - ib[0])
-            k = max(1, math.ceil((p1 - p0) / max(width - GRID_EPS, GRID_EPS)))
-            k += 1 - k % 2
-            lines = [p0 + (j + 0.5) * (p1 - p0) / k for j in range(k)]
-            lines += [p for p in (across.lo, across.hi) if abs(p - p0) < 1e-9 or abs(p - p1) < 1e-9]
+    band = grid_band(across, ia, ib, s)
+    if band is not None:
+        p0, p1 = band
+        width = (ia[1] - ia[0]) + (ib[1] - ib[0])
+        k = max(1, math.ceil((p1 - p0) / max(width - GRID_EPS, GRID_EPS)))
+        k += 1 - k % 2
+        lines = [p0 + (j + 0.5) * (p1 - p0) / k for j in range(k)]
+        lines += [p for p in (across.lo, across.hi) if abs(p - p0) < 1e-9 or abs(p - p1) < 1e-9]
     if bends:
         lines += [across.lo, across.hi]
     return sorted({round(p, 9) for p in lines})
@@ -2404,45 +2415,63 @@ def _mm3(x: float) -> str:
 
 
 def _grid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
-    """Two or more slides' box (G2b Task 9 fix round 1, `RigidSweep.grid`; R1: N slides): each pair swept
-    continuously along the last slide's whole range on its own lines of the others (`grid_lines` along each, from
-    the pair's boxes as built; the lines their product), every line a stroke of its own (`_rigid_sweep`), the bands
-    shared by all of them (`_Bands`); the first failure, else a pass naming the lines and the nearest line's
-    reading. The slides are taken square to each other, as the rectangle's were."""
+    """Several slides' box (G2b Task 9 fix round 1, `RigidSweep.grid`; R1: N slides; batch 5): each pair swept
+    continuously along one slide's whole range on its own lines of the others (`grid_lines` along each, from the
+    pair's boxes as built), every line a stroke of its own (`_rigid_sweep`), the bands shared by all of them
+    (`_Bands`); the first failure, else a pass naming what was swept and the nearest line's reading. Two slides
+    listed (G2b's rectangle): the second along the first's lines. Three or more (`grid.each`, batch 5): each slide
+    of the pair's in turn (but those it rides along, `grid.skip`), the last listed first, on the product of the
+    others' lines and where each is built (when the pair's boxes meet along it there: elsewhere no line of it can
+    touch), so no sweep of some of the slides (one alone, a pair of them, in either order) finds what this passes,
+    and the list's order changes nothing but which failure is named first. The slides are taken square to each
+    other, as the rectangle's were."""
     grid = decl.grid
     vs = []
-    for slide in grid.across:
+    for slide in grid.slides:
         move = _motion_trsf(node, Shift(tuple(slide.vector), frame=slide.part.owner)).TranslationPart()
         vs.append((move.X(), move.Y(), move.Z()))
     units: dict = {}
     shared: dict = {}
     results, lines_total, met, never = [], 0, 0, 0
+    last = len(grid.slides) - 1
     for a, b in decl.pairs:
-        each = []
-        for i, slide in enumerate(grid.across):
+        lines = []
+        for i, slide in enumerate(grid.slides if grid.each else grid.slides[:last]):
             s = grid.moves(a, i) - grid.moves(b, i)
             bends = any(x is a or x is b for x in grid.bent[i])
-            each.append(grid_lines(slide, _across(node, decl, a, units, vs[i]), _across(node, decl, b, units, vs[i]),
-                                   s, bends))
-        if not all(each):
+            ia, ib = _across(node, decl, a, units, vs[i]), _across(node, decl, b, units, vs[i])
+            here = grid_lines(slide, ia, ib, s, bends)
+            band = grid_band(slide, ia, ib, s)
+            if grid.each and here and (bends or (band is not None and band[0] <= slide.at <= band[1])):
+                here = sorted({*here, round(slide.at, 9)})  # where it is built: its sweep alone, or with another's
+            lines.append(here)
+        if not all(lines):
             never += 1
             continue
         met += 1
         belts = tuple(x for x in decl.belts if x is a or x is b)
-        for ps in itertools.product(*each):
-            lines_total += 1
-            at, ts, span = grid.line(ps)
-            line = RigidSweep(steps=tuple(at(t) for t in ts), pairs=((a, b),), between=at, ts=ts, stroke=span,
-                              fix=decl.fix, source=decl.source, belts=belts, name=decl.name, allow=decl.allow)
-            result = _rigid_sweep(node, line, shared)
-            if not result.passed:
-                return result
-            results.append(result)
-    across, along = _listed_names([short_name(x.part) for x in grid.across]), short_name(grid.along.part)
-    message = (f"each pair on its own lines of {along}'s range across {across}: {lines_total} line"
-               f"{'' if lines_total == 1 else 's'} for {met} pair{'' if met == 1 else 's'}, spaced under the pair's "
-               f"combined width across {across} over the band where their boxes meet (a region where they touch "
-               f"spans that width, so a line crosses it)")
+        for k in ((k for k in range(last, -1, -1) if k not in grid.skip) if grid.each else (last,)):
+            for ps in itertools.product(*(lines[:k] + lines[k + 1:])):
+                lines_total += 1
+                at, ts, span = grid.line(k, ps)
+                line = RigidSweep(steps=tuple(at(t) for t in ts), pairs=((a, b),), between=at, ts=ts, stroke=span,
+                                  fix=decl.fix, source=decl.source, belts=belts, name=decl.name, allow=decl.allow)
+                result = _rigid_sweep(node, line, shared)
+                if not result.passed:
+                    return result
+                results.append(result)
+    names = [short_name(x.part) for x in grid.slides]
+    count = f"{lines_total} line{'' if lines_total == 1 else 's'} for {met} pair{'' if met == 1 else 's'}"
+    if grid.each:
+        message = (f"each pair along each of its slides in turn, the others on lines (where they are built, and "
+                   f"spaced under the pair's combined width across each over the band where their boxes meet): "
+                   f"{count}{' (not swept between them)' if lines_total else ''}")
+        across = _listed_names(names)
+    else:
+        across, along = _listed_names(names[:last]), names[last]
+        message = (f"each pair on its own lines of {along}'s range across {across}: {count}, spaced under the pair's "
+                   f"combined width across {across} over the band where their boxes meet (a region where they touch "
+                   f"spans that width, so a line crosses it)")
     if never:
         message += f"; {never} pair{'' if never == 1 else 's'} never meet{'s' if never == 1 else ''} across {across} " \
                    f"(their boxes)"

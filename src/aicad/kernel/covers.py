@@ -22,12 +22,20 @@ def _mm(v: float) -> str:
 def _plane_axes(node: Built, n) -> tuple:
     """Two in-plane axes for a plane of normal `n` (world), each the checking assembly's axis nearest it, named
     (`(("x", u), ("y", v))`): the sides a message names."""
-    axes = [(name, _world(node, a)) for name, a in AXES]
+    return _in_plane([(name, _world(node, a)) for name, a in AXES], n)
+
+
+def _in_plane(axes, n) -> tuple:
+    """`axes` (named world directions) nearest the plane of normal `n` first, each projected into it and made square
+    to those picked before it (Gram-Schmidt: batch 5, T9 minor; a plane tilted about two axes kept only one, and
+    covers checked one direction), until two."""
     picked = []
     for name, a in sorted(axes, key=lambda item: abs(_dot(item[1], n))):
         d = tuple(c - _dot(a, n) * m for c, m in zip(a, n))
+        for _, p in picked:
+            d = tuple(c - _dot(d, p) * q for c, q in zip(d, p))
         size = math.sqrt(_dot(d, d))
-        if size < 1e-9 or any(abs(_dot(d, p)) > 1e-6 for _, p in picked):
+        if size < 1e-6:
             continue
         picked.append((name, tuple(c / size for c in d)))
         if len(picked) == 2:
@@ -59,10 +67,8 @@ def measure_covers(node: Built, decl):
         o = area.origin
     else:
         owner = decl.on
-        flat = [i for i in range(3) if abs(decl.area[1].coords[i] - decl.area[0].coords[i]) < 1e-6]  # its own axes
-        if len(flat) != 1:
-            return _result(node, decl, FAIL, f"covers: the corners {decl.area[0]} and {decl.area[1]} span a box, not "
-                           f"a rectangle: give them one coordinate the same (the plane's height)")
+        # its own axes; one coordinate the same (`mech.covers` refuses other corners)
+        flat = [i for i in range(3) if abs(decl.area[1].coords[i] - decl.area[0].coords[i]) < 1e-6]
         a, b = (node.to_world(p.coords) for p in decl.area)
         n = _world(node, AXES[flat[0]][1])
         o, faces, what = a, None, f"{decl.area[0]} to {decl.area[1]}"
@@ -79,12 +85,16 @@ def measure_covers(node: Built, decl):
     # the tip's reach relative to the area, along each axis
     base = tuple(t - p for t, p in zip(tip.origin, o))
     reach = [[_dot(base, u)] * 2 for _, u in plane]
+    height = [_dot(base, n)] * 2  # batch 5 (T9 minor): the tip over the area's plane, along its normal
     tip_part = port_origin(decl.tip).owner
     lines, unused = [], []
     for slide in decl.slides:
         move = _motion_trsf(node, Shift(tuple(slide.vector), frame=slide.part.owner)).TranslationPart()
         v = (move.X(), move.Y(), move.Z())
         sign = int(_carried(tip_part, slide, node.part)) - int(owner is not None and _carried(owner, slide, node.part))
+        cn = sign * _dot(v, n)
+        height = [height[0] + min((slide.lo - slide.at) * cn, (slide.hi - slide.at) * cn),
+                  height[1] + max((slide.lo - slide.at) * cn, (slide.hi - slide.at) * cn)]
         cs = [sign * _dot(v, u) for _, u in plane]
         if all(abs(c) < 1e-9 for c in cs):  # it moves neither, or only across the area's plane (a Z over a table)
             unused.append(slide)
@@ -101,31 +111,55 @@ def measure_covers(node: Built, decl):
     size = " x ".join(_mm(e1 - e0) for e0, e1 in extent)
     over = (", ".join(f"{_name(s)} {_mm(s.lo)} to {_mm(s.hi)}" for s in lines)
             or "no travel (no slide moves the tip across the area)")
-    inputs = [Input("area", f"{what}: {size}", "measured"), Input("slides", over, "declared")]
+    inputs = [Input("area", f"{what}: {size}", "measured"), Input("slides", over, "declared"),
+              Input("height", f"{_mm(height[0])} to {_mm(height[1])}", "measured",
+                    "the tip over the area's plane, along its normal, over the slides")]
+    # the reach is in the plane (Decision 31); a tip that never gets down to it passes over it, said with its height
+    side = "above" if height[0] > 1e-6 else "under" if height[1] < -1e-6 else ""
+    stays = (_mm(abs(height[0])) if abs(height[1] - height[0]) < 1e-6 else
+             f"{_mm(min(abs(h) for h in height))} to {_mm(max(abs(h) for h in height))}")
+    gap = (f"; the tip stays {stays} {side} its plane over these slides, never reaching it: "
+           f"{'lower' if side == 'above' else 'raise'} it (a longer slide range=) or name the slide that does in by="
+           if side else "")
+    tip = f"{rel(node, decl.tip.owner)}.{decl.tip.name}"
     if short:
         fix = "; ".join(f"short {_mm(-gap)} on {side}" for side, gap in short)
         how = (f"lengthen the slides' ranges ({', '.join(_name(s) for s in lines)}: Slide range=), or a smaller area"
                if lines else "give by= the slides that move the tip or the area across it (covers(..., by=[x, y]))")
-        return _result(node, decl, FAIL, f"{rel(node, decl.tip.owner)}.{decl.tip.name} does not reach all of {what} "
-                       f"({size}) over {over}: {fix}: {how}", Quantity(-min(g for _, g in short), "length"),
-                       "0mm short on every side", inputs=inputs)
+        return _result(node, decl, FAIL, f"{tip} does not reach all of {what} ({size}) over {over}: {fix}: {how}{gap}",
+                       Quantity(-min(g for _, g in short), "length"), "0mm short on every side", inputs=inputs)
     tail = (f"; {', '.join(_name(s) for s in unused)}: no travel across the area (it moves along its normal, or "
             f"moves neither)" if unused else "")
     margins = ", ".join(f"{_mm(gap)} on {side}" for side, gap in spare)
-    return _result(node, decl, PASS, f"{rel(node, decl.tip.owner)}.{decl.tip.name} reaches all of {what} ({size}) over "
-                   f"{over}: to spare {margins}{tail}", Quantity(min(g for _, g in spare), "length"), "0mm short",
-                   inputs=inputs)
+    return _result(node, decl, PASS, f"{tip} {'passes over' if side else 'reaches'} all of {what} ({size}) over "
+                   f"{over}: to spare {margins}{tail}{gap}", Quantity(min(g for _, g in spare), "length"),
+                   "0mm short", inputs=inputs)
 
 
 def _carried(part, slide, top) -> bool:
-    """Whether `slide` moves `part`: it, or an assembly holding it below `top`, is one of the slide's moving parts."""
+    """Whether `slide` moves `part`: it, or an assembly holding it below `top`, is one of the slide's moving parts;
+    a sub-assembly (`covers on=`, batch 5) when it moves all of its parts (the bed's table and board moved by its own
+    slide, the bed itself not), refused when it moves some of them."""
+    from aicad.kits.mech.checks import _leaves
+
     ids = {id(p) for p in slide.moving}
     p = part
     while p is not None and p is not top:
         if id(p) in ids:
             return True
         p = p.owner
-    return False
+    if getattr(part, "kind", None) != "assembly":
+        return False
+    leaves = _leaves((part,))
+    moved = [_carried(leaf, slide, part) or any(leaf is m for m in _leaves(slide.moving)) for leaf in leaves]
+    if any(moved) and not all(moved):
+        from aicad.checks import short_name
+        from aicad.core.graph import ModelError
+
+        raise ModelError(f"on={short_name(part)}: {short_name(slide.part)}'s slide moves some of its parts and not "
+                         f"others: give on= the part the corners lie on (one of {short_name(part)}'s, exported from "
+                         f"it)", code="bad-check-args")
+    return bool(moved) and all(moved)
 
 
 def _name(slide) -> str:

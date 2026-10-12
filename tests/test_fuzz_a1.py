@@ -312,11 +312,15 @@ def _same(n, f):
         assert str(n.measured) == str(f.measured), (key, n.measured, f.measured)
     assert (n.location is None) == (f.location is None), (key, n.location, f.location)
     nested, flat = _flat_names(n.message), f.message
+    # Where two boxes are nearest is often a whole face (a face beside a face, a face sliding past a face over a
+    # stretch of the stroke): which point, and where along the stroke, the kernel reports then turns on float noise,
+    # so a nearest point (a clear check's location, a gap's points, a clear sweep's closest position) is not
+    # compared, only the distance; an overlap's centre and a sweep's first contact are.
     if n.status == "pass" and n.name in ("turns", "rect"):
-        # a clear sweep's closest distance is often held over a stretch of the stroke (a face sliding past a face):
-        # where along it the kernel reports it, and the point, turn on float noise, so only the distance is compared
         nested, flat = _CLOSEST_AT.sub(r"\1", nested), _CLOSEST_AT.sub(r"\1", flat)
-    elif f.location is not None:
+    elif n.name == "gap":
+        nested, flat = _NEAREST.sub("", nested), _NEAREST.sub("", flat)
+    elif f.location is not None and n.status == "fail":
         assert all(math.isclose(a, b, abs_tol=1e-6) for a, b in zip(n.location, f.location)), \
             (key, n.location, f.location)
     assert nested == flat, (key, n.message, f.message)
@@ -324,6 +328,8 @@ def _same(n, f):
 
 # "closest rig.x_car and rig.ob, 1mm at x_car at 3mm, y_car at 0mm;": the positions after the distance
 _CLOSEST_AT = re.compile(r"(closest [\w.]+ and [\w.]+, [\d.]+mm) at (?:[\w.]+ at -?[\d.]+mm(?:, )?)+")
+# "; nearest points (-9.5, 2.5, 9)mm on rig.x_car.block.top and (-9.5, 2.5, 6)mm on rig.ob.body.top"
+_NEAREST = re.compile(r"; nearest points .*$")
 
 
 def _errors(result) -> list:

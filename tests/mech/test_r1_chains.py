@@ -266,3 +266,37 @@ def test_a_train_driven_slide_rolls_its_loop():
     assert float(c.message.split("(carriage +", 1)[1].split("mm", 1)[0]) == pytest.approx(45.54, abs=0.1), c.message
     assert _turns(Lifted(block_z=120 * mm)).passed
 
+
+class Gantry(Assembly):
+    """The axis (its exported travel and chain, 20mm along x) carried along y by a gantry slide, a post `post_y`
+    across: its parts move with both slides, so the loop meets a post 110mm across only with the axis 65.9mm or more
+    along y and the carriage 124.86mm or more along x (and the carriage a tower at x 100 with the axis 50mm along).
+    `three` adds a lift sliding along z clear of all."""
+
+    post_x: Length = 230 * mm
+    post_y: Length = 110 * mm
+    tower = False
+    three = False
+
+    def build(self):
+        self.axis = Axis().at(20 * mm, 0 * mm, 0 * mm)
+        self.post = Post().at(*((100 * mm, self.post_y, 150 * mm) if self.tower else
+                                (self.post_x, self.post_y, 60 * mm)))
+        self.lift = Plate().at(-400 * mm, 0 * mm, 0 * mm)
+        self.y = mech.Slide(self.axis, along="+y", range=(-100 * mm, 100 * mm), at=0 * mm)
+        self.z = mech.Slide(self.lift, along="+z", range=(0 * mm, 50 * mm), at=0 * mm)
+
+    def checks(self):
+        yield mech.turns(self, [self.axis.travel, self.y, self.z] if self.three else [self.axis.travel, self.y])
+
+
+@pytest.mark.parametrize("three", [False, True])
+def test_a_slide_inside_a_sub_assembly_another_slide_moves(three):
+    """A part with a slide of its own (the axis' carriage, its chain) inside a sub-assembly another slide moves (the
+    gantry's): moved by both, its own slide's and the sub-assembly's."""
+    kind = type("Gantry", (Gantry,), {"three": three})
+    chain = _turns(kind())
+    assert not chain.passed and "axis.chain and gantry.post touch or overlap" in chain.message, chain.message
+    tower = _turns(type("Gantry", (kind,), {"tower": True})())
+    assert not tower.passed and "axis.carriage and gantry.post touch or overlap" in tower.message, tower.message
+    assert _turns(kind(post_x=280 * mm)).passed

@@ -874,12 +874,14 @@ def _listed(names) -> str:
 def _moves_at(slides, positions) -> dict:
     """Each moving unit's motion with the slides at `positions` (mm), by id: the sum of the slides that move it (A1:
     of those in one frame; slides of two sub-assemblies, whose axes differ, composed); a drag chain's loop half its
-    slide's (R1)."""
+    slide's (R1). A slide that moves a sub-assembly moves each of its units (`_leaves`, as `_relative` reads it), so
+    a unit with a slide of its own inside it (an axis' carriage on a gantry) is moved by both (R1 Task 10: the kernel
+    gives a unit's own motion precedence over its sub-assembly's, so a sub-assembly's alone dropped the gantry's)."""
     from aicad.checks import Composed, sum_shifts
 
     out = {}
     for s, p in zip(slides, positions):
-        for m in s.moving:
+        for m in _leaves(s.moving):
             out.setdefault(id(m), (m, []))[1].append(s.shift(p))
         for c in s.chains:
             out.setdefault(id(c), (c, []))[1].append(s.half(p))

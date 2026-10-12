@@ -1,0 +1,107 @@
+"""examples/router (R1 spec §5): one ball-screw Stage class placed three times, Z nested in X, built once for every
+check of this file (a cold build is about a minute). It builds clean and passes each kind of check: the three axes'
+sweep with the cutter allowed into the spoilboard, the working area, the drives at their stated cut and supply with
+Z held by its counterbalance, every bought part's screws, the feet."""
+import shutil
+from pathlib import Path
+
+import pytest
+
+from aicad import build_file
+
+ROUTER = Path(__file__).parent.parent / "examples" / "router"
+IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
+STAGES = ("router.y", "router.x", "router.x.z")
+
+
+@pytest.fixture(scope="module")
+def router(tmp_path_factory):
+    root = Path(shutil.copytree(ROUTER, tmp_path_factory.mktemp("r") / "router", ignore=IGNORE))
+    return build_file("parts/router.py", root=root)
+
+
+def _checks(result, start):
+    return [c for c in result.checks if c.name.startswith(start)]
+
+
+def _input(check, name):
+    [i] = [i for i in check.inputs if i.name == name]
+    return i
+
+
+def test_it_builds_clean(router):
+    assert router.ok and not [d for d in router.diagnostics if d.level in ("error", "warning")], \
+        [d.message for d in router.diagnostics if d.level != "info"]
+    assert all(c.passed and c.warns is None for c in router.checks), \
+        [c.message for c in router.checks if not c.passed or c.warns]
+
+
+def test_its_axes_are_one_class_placed_three_times(router):
+    root = router.built.part
+    stage = next(c for c in type(root.y).__mro__ if c.__name__ == "Stage")  # the project's own class
+    assert all(isinstance(a, stage) for a in (root.y, root.x, root.x.z))
+    assert len({type(a) for a in (root.y, root.x, root.x.z)}) == 3
+    assert root.x.ports["ztravel"].kind == root.x.ports["travel"].kind == root.y.ports["travel"].kind == "motion"
+
+
+def test_three_axes_sweep_with_the_cutter_allowed_into_the_spoilboard(router):
+    [c] = [c for c in router.checks if c.path == "router" and c.name.startswith("turns(")]
+    assert c.name == "turns(x.plate, y.plate, x.z.plate)", c.name
+    assert "over x.plate, y.plate and x.z.plate: each pair along each of its slides in turn" in c.message, c.message
+    assert "x.z.cutter may enter y.spoil up to 2mm (allow=)" in c.message, c.message
+    # the cutter 1mm into the board at Z's low end: the reading is its margin to the 2mm allowed (the kernel moves the
+    # board 2mm away along the tip), here 1mm too
+    assert "closest router.y.spoil and router.x.z.cutter, 1mm at" in c.message, c.message
+    assert {c.path for c in _checks(router, "turns(plate)")} == set(STAGES)  # each axis alone, in its own frame
+
+
+def test_the_tip_covers_the_working_area(router):
+    [c] = _checks(router, "covers")
+    assert "x.z.cutter.tip reaches all of" in c.message and "(300mm x 300mm)" in c.message, c.message
+    assert "to spare 0mm on -x, 0mm on +x, 0mm on -y, 0mm on +y" in c.message, c.message  # the travel is the area
+
+
+def test_each_axis_is_driven_at_its_stated_cut_and_z_is_held(router):
+    drives = _checks(router, "drives(")
+    assert len(drives) == 12 and {c.path for c in drives} == set(STAGES)  # three axes, four results each
+    for c in drives:
+        if c.name == "drives(motor)":  # the torque: the stated cut, all of it along the slide, at 48V
+            assert "and 30N of external force along it" in c.message, c.message
+            assert _input(c, "force").value.value == pytest.approx(30)
+            assert _input(c, "supply").value == pytest.approx(48)
+    [hold] = [c for c in drives if c.path == "router.x.z" and c.name.endswith(": holding")]
+    assert hold.warns is None and hold.message.startswith(
+        "held when unpowered: the counterbalance's 35N is within the guides' 2.4N friction of plate's 34.9N weight"), \
+        hold.message
+    for c in drives:
+        if c.name.endswith(": thrust"):  # a stalled 1.2N·m motor stays under the BK10's 3.1kN and the coupler's 2N·m
+            assert "pushes 1.72kN into" in c.message and "BK10 rated 3.1kN axial" in c.message, c.message
+
+
+def test_the_y_rapid_passes_at_48v(router):
+    [y] = [c for c in _checks(router, "drives(motor)") if c.path == "router.y" and c.name == "drives(motor)"]
+    assert y.message.startswith("155mN·m needed (x2) at 1500rpm, 169mN·m available: x1.1"), y.message
+    assert "at 45V (for a 48V supply)" in y.message, y.message
+
+
+def test_every_bought_parts_screws_fit_and_are_reached(router):
+    fits, reaches = _checks(router, "screw_fits"), _checks(router, "reach")
+    assert (len(fits), len(reaches)) == (49, 40), (len(fits), len(reaches))
+    for stage in STAGES:  # the rails, the nut, the BK10, the BF10, the motor and the coupler's clamp screws
+        names = {c.name.split(" at ")[0] for c in reaches if c.path == stage}
+        assert {"reach(rails[0].holes)", "reach(rails[1].holes)", "reach(nut.holes)", "reach(bk.holes)",
+                "reach(bf.holes)", "reach(motor.screw_holes)", "reach(coupler.set_a, coupler.set_b)"} <= names, names
+        assert len([c for c in fits if c.path == stage]) >= 12
+    assert "reach(board.mounting_holes)" in {c.name for c in reaches if c.path == "router"}
+
+
+def test_the_motor_plates_follow_the_nema_23_card(router):
+    card = [c for c in router.checks if c.name.startswith("nema_motor NEMA 23")]
+    assert len(card) == 6 and {c.path.rsplit(".", 1)[0] for c in card} == set(STAGES), [c.path for c in card]
+
+
+def test_the_feet_carry_the_machine(router):
+    [c] = _checks(router, "feet_ok")
+    assert c.passed and c.warns is None, c.message
+    assert c.message.startswith("48.2kg on 5 feet") and "within NEWPORT_M_SA2_FT_70's 8kg to 12kg per foot" in \
+        c.message, c.message

@@ -380,3 +380,67 @@ def test_a_drives_label_is_its_name_and_its_rule():
     d = mech.drives(a.motor, a.slide(), via=mech.BallScrewPair(a.screw, a.nut), accel=1000 * mm / s ** 2,
                     speed=100 * mm / s, supply=48, name="y")
     assert [x.label for x in d.expanded()] == ["y", "y: speed", "y: thrust", "y: holding"]
+
+
+# --- batch 4 (T8 follow-up, A1): a screw pair's supports, coupler and screw are named parts, resolved through exports
+
+
+class Exported(Axis):
+    """The axis exporting its motor, its slide and the pair's parts but those `hidden`; `renamed` exports the BK10
+    under another name."""
+
+    hidden = ()
+    renamed = False
+
+    def build(self):
+        super().build()
+        for name in ("motor", "screw", "nut", "bk", "bf", "coupler"):
+            if name not in self.hidden:
+                self.port("fixed_end" if name == "bk" and self.renamed else name, getattr(self, name))
+        self.port("travel", self.slide())
+
+    def checks(self):
+        return ()
+
+
+def _machine(hidden=(), renamed=False, inline=False) -> dict:
+    class Machine(Assembly):
+        def build(self):
+            self.axis = type("Y", (Exported,), {"hidden": hidden, "renamed": renamed})()
+
+        def checks(self):
+            a = self.axis
+            bk = EndSupport("BK10") if inline else a.fixed_end if renamed else a.bk
+            pair = mech.BallScrewPair(a.screw, a.nut, supports=(bk, a.bf), coupler=a.coupler)
+            yield mech.drives(a.motor, a.travel, via=pair, accel=1000 * mm / s ** 2, speed=100 * mm / s, supply=48)
+
+    return _results(Machine())
+
+
+@pytest.mark.parametrize("hidden, port", [(("bk",), 'add self.port("bk", self.bk) in Exported.build()'),
+                                          (("coupler",), 'add self.port("coupler", self.coupler) in Exported.build()'),
+                                          (("screw",), 'add self.port("screw", self.screw) in Exported.build()')])
+def test_a_screw_pairs_unexported_part_is_refused_naming_its_export(hidden, port):
+    got = _machine(hidden)
+    assert len(got) == 4
+    for c in got.values():
+        assert c.status == "fail" and c.code == "encapsulation", (c.name, c.code, c.message)
+        assert port in c.message and "(aicad help addressing)" in c.message, c.message
+
+
+def test_a_screw_pairs_exported_parts_measure_as_the_axis_does(flat):
+    got = _machine()
+    assert [c.status for c in got.values()] == ["pass"] * 4, [c.message for c in got.values()]
+    assert got["drives(axis.motor)"].measured.value == pytest.approx(flat["drives(motor)"].measured.value)
+    assert "300mm from machine.axis.bk to the farthest nut position" in got["drives(axis.motor): thrust"].message
+    renamed = _machine(renamed=True)  # the BK10 exported as fixed_end: the pair takes the port for its part
+    assert [c.status for c in renamed.values()] == ["pass"] * 4, [c.message for c in renamed.values()]
+
+
+def test_a_support_in_no_tree_is_refused_not_a_kernel_failure():
+    """An EndSupport made in checks() is in no assembly: refused naming what a check names, never 'the kernel failed
+    to measure'."""
+    got = _machine(inline=True)
+    for c in got.values():
+        assert c.status == "fail" and c.code == "encapsulation", (c.name, c.code, c.message)
+        assert "is not a part of machine: a check names its own children" in c.message, c.message

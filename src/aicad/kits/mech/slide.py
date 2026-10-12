@@ -13,7 +13,7 @@ turns; a right-hand screw turned counterclockwise about +z draws its nut toward 
 import math
 
 from aicad.checks import Moved, Shift, short_name
-from aicad.core.part import Part, PartPattern
+from aicad.core.part import Part, PartPattern, export_target
 from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.spec import GearError
@@ -144,7 +144,8 @@ def _ends(supports, coupler, source) -> tuple:
     from aicad.parts.motors import Coupler
     from aicad.parts.rotary import PillowBlock
 
-    items = tuple(supports) if isinstance(supports, (list, tuple)) else (supports,)
+    items = tuple(export_target(p) for p in (supports if isinstance(supports, (list, tuple)) else (supports,)))
+    coupler = export_target(coupler)  # A1: an export stands for its part (batch 4: each a part drives names)
     for part in items:
         if not isinstance(part, (EndSupport, PillowBlock)):
             raise GearError(f"a screw pair's supports are its end supports, EndSupport(\"BK10\") and "
@@ -182,6 +183,7 @@ class LeadScrewPair:
 
         source = caller_source()
         self.supports, self.coupler = _ends(supports, coupler, source)
+        screw, nut = export_target(screw), export_target(nut)  # A1: through exports, as a check's parts are
         spec = screw.spec if isinstance(screw, Part) and isinstance(getattr(screw, "spec", None), LeadScrewSpec) \
             else screw
         if not isinstance(spec, LeadScrewSpec):
@@ -210,6 +212,12 @@ class LeadScrewPair:
         """The screw's part, when one was given (R1: what `drives` reads its length, mass and place from)."""
         return getattr(self, "_screw_part", None)
 
+    @property
+    def parts(self) -> tuple:
+        """The parts it names (batch 4: `drives` resolves each as a check's named part, A1): its screw's part, its
+        supports and its coupler, those given."""
+        return tuple(p for p in (self.screw_part, *self.supports, self.coupler) if p is not None)
+
     def travel(self, angle) -> Quantity:
         """How far the nut moves (along the screw's +z) as the screw turns `angle`."""
         a = require(angle, "angle", "LeadScrewPair.travel angle", caller_source()).value
@@ -231,6 +239,7 @@ class BallScrewPair(LeadScrewPair):
 
         source = caller_source()
         self.supports, self.coupler = _ends(supports, coupler, source)
+        screw, nut = export_target(screw), export_target(nut)  # A1: through exports, as a check's parts are
         spec = screw.spec if isinstance(screw, Part) and isinstance(getattr(screw, "spec", None), BallScrewSpec) \
             else screw
         if not isinstance(spec, BallScrewSpec):

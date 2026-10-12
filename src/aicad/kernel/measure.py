@@ -310,7 +310,7 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             from aicad.kernel.sizing import measure_drives, measure_lifts, measure_sag
 
             from aicad.kits.mech.belt import Belt
-            from aicad.kits.mech.slide import Exported, Slide
+            from aicad.kits.mech.slide import Exported, LeadScrewPair, Slide
 
             kind = type(decl).__name__
             named = getattr(decl, {"Drives": "motor", "Sag": "rod", "Lifts": "servo"}[kind])
@@ -319,10 +319,14 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             _exported(node, decl.load, decl)  # A1: as given (a drives' Train), exported like a part
             if kind == "Drives" and isinstance(decl.load, Slide) and isinstance(decl.link, Belt):
                 _child(node, decl.link, decl)  # A1 final fixes: the via= belt is named (a Train's comes with it)
+            named_parts = decl.link.parts if kind == "Drives" and isinstance(decl.link, LeadScrewPair) else ()
+            for p in named_parts:  # batch 4: a screw pair's screw, supports and coupler, each named, exported (A1)
+                _child(node, p, decl)
             if kind != "Drives" and isinstance(decl.load, tuple):
                 for p in decl.load:  # A1 final fixes: a load of parts is named, each exported
                     _child(node, p, decl)
-            links = () if kind != "Drives" else (decl.link, decl.pulley)  # a train's belt and pulley: read there too
+            # a train's belt and pulley, a screw pair's parts: read there too
+            links = () if kind != "Drives" else (decl.link, decl.pulley, *named_parts)
             home = _home(node, named, decl, motion, links)
             reader = _MASS.get() or MassReader(node, profile)
             fn = {"Drives": measure_drives, "Sag": measure_sag, "Lifts": measure_lifts}[kind]

@@ -473,6 +473,16 @@ def _kind(node: object) -> str:
     return "features" if isinstance(node, Feature) else "parts"
 
 
+def _plain_attribute(cls: type, name: str) -> bool:
+    """Whether `name` is a plain data attribute of `cls` (its own or inherited), as `mount_xs = (...)`: not a
+    method, property or nested class."""
+    for klass in cls.__mro__:
+        if name in vars(klass):
+            value = vars(klass)[name]
+            return not (callable(value) or isinstance(value, (property, classmethod, staticmethod)))
+    return False
+
+
 class Part(Node):
     # How the part is made and what of (`aicad.process`, spec §3.1): plain
     # class attributes, not params. None defers to the nearest ancestor that
@@ -522,10 +532,17 @@ class Part(Node):
             valid = ", ".join(sorted(self._param_specs)) or "none"
             annotations = _annotations(type(self))
             plain = sorted(name for name in unknown if name in annotations)
+            # R1 batch 9 (probe a: `mount_xs = (...)`): an unannotated class attribute names itself and its type
+            attrs = sorted(name for name in unknown if name not in annotations and _plain_attribute(type(self), name))
             # M2d Task 8 (friction 55): say which types a parameter takes, and why a declared one is not
             if plain:
                 kind = getattr(annotations[plain[0]], "__name__", str(annotations[plain[0]]))
                 what = f"{plain[0]}: {kind} is a plain class attribute, not a parameter"
+            elif attrs:
+                plain = attrs
+                value = getattr(type(self), attrs[0])
+                kind = f": {type(value).__name__}" if value is not None else ""
+                what = f"{attrs[0]}{kind} is a plain class attribute of {type(self).__name__}, not a parameter"
             else:
                 what = "a bool, int, str or tuple option is a plain class attribute, not a parameter"
             hint = (f"; {what}: a parameter is annotated Length, Angle or a catalog type (Bolt, Insert, Bearing, "

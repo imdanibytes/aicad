@@ -1,6 +1,8 @@
 """The FDM kit (E1 spec §5): `fdm.split`, a printed part too large for the bed cut into pieces, each its own printed
 part, joined by seams the frame model checks (`holds`). Assign it in an Assembly's `build()`:
 
+    from aicad.kits import fdm
+
     self.base = fdm.split(BasePlate(), at=[xyz(x=0 * mm)], seam="lap", screws=M3_FLAT, pitch=30 * mm)
 
 registers `self.base_0`, `self.base_1`, ... (`self.base[i]`, `self.base.pieces`; cut on both axes in one call,
@@ -748,6 +750,7 @@ def fdm_text() -> str:
         "  holds() checks each member and tab along or across its part's print direction (aicad help structure).",
         "",
         "Splitting a part larger than the bed: fdm.split",
+        "  from aicad.kits import fdm  (a kit: not in from aicad import ...)",
         "  self.base = fdm.split(BasePlate(), at=[xyz(x=0*mm)], seam=\"lap\", screws=M3_FLAT, pitch=30*mm)",
         "  cuts a flat printed part (exceeds-build-volume names it) along planes square to x or y into pieces",
         "  self.base_0, self.base_1, ... (self.base[i], .pieces, .seams), each its own printed part, placed where the",

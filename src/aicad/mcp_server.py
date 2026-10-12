@@ -49,7 +49,8 @@ timeout or cancellation: those come back with their diagnostic code
 (`kernel-crash`, `kernel-timeout`, `worker-exit`, `cancelled`) and never
 raise out of the server.
 
-The server owns one `WorkerClient`; the builds run in its worker process,
+The server owns one `WorkerClient` (its limit the CLI's default,
+`aicad.supervise.DEFAULT_TIMEOUT`); the builds run in its worker process,
 so this process never imports OCP or the kernel (the meta-test checks).
 Requests are served one at a time. A cancelled MCP request calls
 `WorkerClient.cancel()`, which kills the worker under it; the next request
@@ -122,6 +123,7 @@ from aicad.diagnostics import ERROR, Diagnostic
 from aicad.guides import GuideError, UnknownGuideError, guide_text, index_text
 from aicad.skills import SkillError, UnknownSkillError, example_text, resource_text, skill_text
 from aicad.skills import index_text as skills_index_text
+from aicad.supervise import DEFAULT_TIMEOUT
 from aicad.prompts import design_prompt, review_structure_prompt
 from aicad.hole import holes_text
 from aicad.kits.mech import belts_text, gears_text
@@ -274,7 +276,7 @@ class AicadTools:
     one, started on the first call)."""
 
     def __init__(self, client: WorkerClient | None = None):
-        self.client = client if client is not None else WorkerClient()
+        self.client = client if client is not None else WorkerClient(timeout=DEFAULT_TIMEOUT)  # as the CLI's
         self._serial = threading.Lock()  # one worker call at a time
         self._state = threading.Lock()  # guards `_current`
         self._current: _Request | None = None

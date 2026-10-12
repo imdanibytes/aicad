@@ -537,3 +537,77 @@ def test_a_swapped_ball_screw_link_is_named():
     with pytest.raises(GearError) as exc:
         mech.Train([(mech.BallScrewPair(a.screw, a.nut), a.nut, a.screw)])
     assert "a ball screw pair's screw is a and its nut b: the screw first" in exc.value.message, exc.value.message
+
+
+# --- batch 6 (B5-I2): with no guide friction, or less than the weight's third figure, no counterbalance is named:
+# the band is a point (or finer than any the message can name), so counter= at the printed weight never held it --------
+
+
+class Bare(Axis):
+    """The slide carrying the nut alone: no bearing among its parts (a printed bushing's μ, 0 on a vertical slide)."""
+
+    friction = None
+
+    def slide(self):
+        return mech.Slide(self.table, along="+x", range=(-100 * mm, 100 * mm), at=0 * mm, carried=[self.nut],
+                          rides=[self.rails, self.screw])
+
+    def checks(self):
+        pair = mech.BallScrewPair(self.screw, self.nut, supports=(self.bk, self.bf), coupler=self.coupler)
+        yield mech.drives(self.motor, self.slide(), via=pair, accel=1000 * mm / s ** 2, speed=self.speed,
+                          supply=self.supply, counter=self.counter, friction=self.friction)
+
+
+class Guided(Bare):
+    """Bare's slide with its carriages again (2.4N of seal drag on the vertical table), `friction=` given."""
+
+    def slide(self):
+        return Axis.slide(self)
+
+
+class UpBare(Up):
+    axis_kind = Bare
+    friction = None
+
+    def build(self):
+        self.axis = type("A", (self.axis_kind,), {"counter": self.counter, "friction": self.friction})().at(
+            0 * mm, 0 * mm, 0 * mm, axis="+y", turn=90 * deg)
+
+
+def _holding(**attrs):
+    return _results(type("U", (UpBare,), attrs)())["drives(motor): holding"]
+
+
+@pytest.mark.parametrize("counter", [None, 7.17 * N])
+def test_no_guide_friction_names_a_brake_not_a_counterbalance(counter):
+    """The table and nut alone, 7.17N on a vertical slide with no bearing: counter=7.17*N was named, and given, it
+    named itself again ("leaves 9.5e-05N ... counter=7.17*N")."""
+    c = _holding(counter=counter)
+    assert c.status == "pass" and c.warns == "backdrives", c.message
+    assert "counter=" not in c.message and "add a brake (Nema(..., brake=), or a braked model)" in c.message, c.message
+    assert "its guides give no friction along it (a printed bushing's μ·m·g·cosθ on a vertical slide), so no " \
+           "counterbalance holds it short of its exact weight: give friction= the guides' drag, if they have some" \
+           in c.message, c.message
+
+
+def test_friction_given_as_none_says_so():
+    c = _holding(axis_kind=Guided, friction=0 * N)
+    assert c.warns == "backdrives" and "counter=" not in c.message, c.message
+    assert "its guides give no friction along it (friction=0N, as given), so no counterbalance" in c.message, \
+        c.message
+    assert "printed bushing" not in c.message, c.message
+
+
+def test_friction_under_the_weights_third_figure_names_no_counterbalance():
+    """10.1N of weight, 0.01N of friction: the band (10.07N to 10.09N, say) is finer than a counterbalance named to
+    three figures; 0.06N is not, and the counterbalance named holds it."""
+    fine = _holding(axis_kind=Guided, friction=0.01 * N)
+    assert fine.warns == "backdrives" and "counter=" not in fine.message, fine.message
+    assert "the guides' 0.01N friction holds it only with a counterbalance within 0.01N of its weight, finer than " \
+           "its 10.1N weight's three figures: give friction= the guides' drag, if they have more" in fine.message, \
+        fine.message
+    wide = _holding(axis_kind=Guided, friction=0.06 * N)
+    assert wide.warns == "backdrives" and "(drives(..., counter=10.1*N))" in wide.message, wide.message
+    held = _holding(axis_kind=Guided, friction=0.06 * N, counter=10.1 * N)
+    assert held.warns is None and "held when unpowered: the counterbalance's 10.1N is within" in held.message, \
+        held.message

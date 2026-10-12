@@ -5,7 +5,7 @@ import math
 from dataclasses import dataclass
 
 from aicad.checks import FAIL, PASS, Input
-from aicad.core.units import Quantity, force_text, g, mm, record_text, rpm
+from aicad.core.units import Quantity, force_text, g, mm, number_text, record_text, rpm
 from aicad.kernel.evaluate import Built, placed_direction, port_frame
 from aicad.kernel.faces import extent_along
 from aicad.kernel.mass import mass_and_centre, nodes
@@ -758,24 +758,41 @@ def _holding_rule(node: Built, decl, axis: _Axis):
                            f"{torque_text(brake)} against twice the {torque_text(Quantity(t_bd, 'torque'))} that "
                            f"back-drives the screw ({along}, {how})", Quantity(t_bd, "torque"), inputs=inputs)
     short = (f"; its brake's {torque_text(brake)} is under twice that" if brake is not None else "")
-    balance = f"a counterbalance of its {_n(weight)} weight along the slide (drives(..., counter={weight:.3g}*N))"
-    band = (f"; the guides' {_n(fric)} friction holds it with a counterbalance from {_n(lo)} to {_n(hi)}{axis.caveat}"
-            if fric > 0 else "; its guides give no friction along it to hold any imbalance (a printed bushing's μ·m·"
-            "g·cosθ on a vertical slide): a brake, or friction= the guides' drag if they have some")
+    # batch 6 (B5-I2): a counterbalance is named only when the band is no finer than the weight's third figure, as
+    # the message prints it (half a unit in it), and then to figures that land in the band; else none can be set to
+    # hold it (with no friction, the band is the weight alone), and the fix is a brake or the guides' real drag
+    named = fric >= 5 * 10 ** (math.floor(math.log10(weight)) - 3)
+    counter_at = next((t for t in (number_text(float(f"{weight:.{d}g}")) for d in range(3, 16))
+                       if abs(float(t) - weight) <= fric), None) if named else None
+    balance = (f"a counterbalance of its {_n(weight)} weight along the slide (drives(..., counter={counter_at}*N))"
+               if counter_at is not None else "")
+    if balance:
+        band = (f"; the guides' {_n(fric)} friction holds it with a counterbalance from {_n(lo)} to {_n(hi)}"
+                f"{axis.caveat}")
+    elif fric > 0:
+        band = (f"; the guides' {_n(fric)} friction holds it only with a counterbalance within {_n(fric)} of its "
+                f"weight, finer than its {_n(weight)} weight's three figures: give friction= the guides' drag, if they "
+                f"have more{axis.caveat}")
+    else:
+        why = "a printed bushing's μ·m·g·cosθ on a vertical slide" if decl.friction is None else \
+            f"friction={_n(fric)}, as given"
+        band = (f"; its guides give no friction along it ({why}), so no counterbalance holds it short of its exact "
+                f"weight: give friction= the guides' drag, if they have some")
     if rises:
+        fix = "a brake of at least twice that (Nema(..., brake=), or a braked model)"
         return _result(node, decl, PASS, f"{name} rises when unpowered: the counterbalance's {_n(counter)} is "
                        f"{_n(net)} over its {_n(weight)} weight along the slide, more than the guides' {_n(fric)} "
                        f"friction holds, and {torque_text(Quantity(t_bd, 'torque'))} back-drives the screw upward "
-                       f"({how}; no credit for the nut's drag or the motor's detent){short}; {balance}, or a brake of "
-                       f"at least twice that (Nema(..., brake=), or a braked model){band}", Quantity(t_bd, "torque"),
+                       f"({how}; no credit for the nut's drag or the motor's detent){short}; "
+                       f"{f'{balance}, or {fix}' if balance else fix}{band}", Quantity(t_bd, "torque"),
                        warns="backdrives", inputs=inputs)
     under = (f"the counterbalance's {_n(counter)} leaves {_n(net)} of its {_n(weight)} weight along the slide"
              if counter else f"its {_n(weight)} weight along the slide")
     return _result(node, decl, PASS, f"{name} falls when unpowered: {torque_text(Quantity(t_bd, 'torque'))} "
                    f"back-drives the screw ({along}, {how}; no credit for the nut's drag or the motor's detent): "
                    f"{under}, more than the guides' {_n(fric)} friction holds{short}; add a brake (Nema(..., brake=), "
-                   f"or a braked model) or {balance}{band}", Quantity(t_bd, "torque"), warns="backdrives",
-                   inputs=inputs)
+                   f"or a braked model){f' or {balance}' if balance else ''}{band}", Quantity(t_bd, "torque"),
+                   warns="backdrives", inputs=inputs)
 
 
 def _supports(node: Built, rod) -> tuple[float, int] | None:

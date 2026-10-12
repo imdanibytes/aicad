@@ -13,7 +13,7 @@ from aicad.hole import HoleError
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import volume_props
 from aicad.parts import (BallNut, BearingBlock, Board, Bracket, EndSupport, FlangeNut, Foot, Nema, PillowBlock, Rail,
-                         ShaftSupport, data, drive_data, screw_data)
+                         ShaftSupport, data, drive_data, frame_data, screw_data)
 from aicad.parts.data import _maker_holes, _plain, _screw_hardware
 
 
@@ -406,3 +406,85 @@ def test_a_housed_bearing_and_a_shaft_support_screw_down_onto_a_tapped_plate(mak
     result = build(Mounted())
     assert result.ok and len(result.checks) == 2 and all(c.passed for c in result.checks), \
         [(c.passed, c.message) for c in result.checks] + [d.message for d in result.diagnostics]
+
+
+# --- batch 8 (carry-over 21): every new bought part's holes, screwed down and reached ---------------------------------
+
+
+PLATE_T = 25  # mm: deep enough for an M6's 3·d of thread
+
+
+def _plate_for(points, axis: str, screw):
+    """A steel plate tapped for `screw` under each hole `point` (the hole's mouth, the part's own axes), its face on
+    the part's mounting plane (z = 0, or x = 0 for a bracket's leg b), drilled along `axis` as the part's holes are."""
+    t, d = PLATE_T * mm, 3 * screw.d.value * mm
+    us = [p[1 if axis == "-x" else 0] for p in points]
+    vs = [p[2 if axis == "-x" else 1] for p in points]
+    cu, cv = (min(us) + max(us)) / 2 * mm, (min(vs) + max(vs)) / 2 * mm
+    span = (max(max(us) - min(us), max(vs) - min(vs)) + 60) * mm
+
+    class TappedPlate(Part):
+        process = "cnc"
+        material = "steel"
+
+        def build(self):
+            if axis == "-z":
+                self.slab = Box(span, span, t).at(cu, cv, -t)
+                at = [xyz(x=p[0] * mm, y=p[1] * mm) for p in points]
+                self.face = Datum.frame(normal="+z")
+            elif axis == "+z":
+                self.slab = Box(span, span, t).at(cu, cv, 0 * mm)
+                at = [xyz(x=p[0] * mm, y=p[1] * mm) for p in points]
+                self.face = Datum.frame(normal="-z")
+            else:
+                self.slab = Box(t, span, span).at(-t / 2, cu, cv - span / 2)
+                at = [xyz(y=p[1] * mm, z=p[2] * mm) for p in points]
+                self.face = Datum.frame(normal="+x")
+            self.taps = Holes(hole.tapped(screw), d, at=at).through(self.face)
+
+    return TappedPlate()
+
+
+def _mounted(make, holes_name: str, axis: str):
+    """`make()`'s `holes_name` screwed into a tapped plate on its mounting plane with the shortest stock screw that
+    engages 1·d to 3·d (`fitting_length`, its grip from the hole's mouth less its counterbore to the plane), and
+    reached."""
+    from aicad.hole.checks import bearing_depth, fitting_length
+    from aicad.kernel.hole_checks import hole_axes
+
+    built = evaluate(make())
+    holes = getattr(built.part, holes_name)
+    screw, points = holes.spec.item, [a.point for a in hole_axes(built, holes)]
+    k = {"-z": 2, "+z": 2, "-x": 0}[axis]
+    grip = max(abs(p[k]) for p in points) - bearing_depth(holes.spec)
+    length = fitting_length(screw, grip, screw.d.value, 3 * screw.d.value)
+    assert length is not None, (holes.path, grip)
+
+    class Mount(Assembly):
+        def build(self):
+            self.plate = _plate_for(points, axis, screw)
+            self.part = make()
+
+        def checks(self):
+            yield screw_fits(screw, length * mm, through=getattr(self.part, holes_name), into=self.plate.taps)
+            yield reach(getattr(self.part, holes_name))
+
+    return Mount()
+
+
+NEW_HOLES = ([(f"EndSupport {n}", (lambda n=n: EndSupport(n)), "holes", "-z") for n in screw_data.END_SUPPORTS]
+             + [(f"BallNut {n}", (lambda n=n: BallNut(n)), "holes", "+z") for n in screw_data.BALL_NUTS]
+             + [(f"Rail {n}", (lambda n=n: Rail(n, 200 * mm)), "holes", "-z") for n in data.RAILS]
+             + [(f"Bracket {n} {h}", (lambda n=n: Bracket(n)), h, axis) for n in frame_data.BRACKETS
+                for h, axis in (("holes_a", "-z"), ("holes_b", "-x"))])
+
+
+@pytest.mark.parametrize("what, make, holes_name, axis", NEW_HOLES, ids=[w for w, *_ in NEW_HOLES])
+def test_every_new_bought_parts_holes_screw_down_and_are_reached(what, make, holes_name, axis):
+    """Carry-over 21 (spec §7.1): every END_SUPPORTS, BALL_NUTS, RAILS and BRACKETS entry's holes pass screw_fits with
+    their named screw into a plate tapped under them, and reach reads them (the R1 test only built the check objects
+    of the older parts)."""
+    result = build(_mounted(make, holes_name, axis))
+    ours = [c for c in result.checks if c.name.startswith(("screw_fits", "reach"))]
+    assert result.ok and len(ours) == 2 and all(c.passed for c in result.checks), \
+        [(c.name, c.passed, c.message) for c in result.checks] + [d.message for d in result.diagnostics]

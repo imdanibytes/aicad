@@ -1025,3 +1025,72 @@ def test_covers_refuses_a_slide_across_the_area_off_its_axes():
     assert not c.passed and c.code == "bad-check-args", (c.code, c.message)
     assert "covers by: head moves the tip across the area 45deg off x" in c.message, c.message
     assert "give by= slides along x and y (Slide along=)" in c.message, c.message
+
+
+# --- R1 final review (batch 8) carry-over 9: stacked slides along one line, a pair riding on one of them ------------
+
+
+class StopRail(Part):
+    """A rail along x (z 0 to 8), its end stop at `stop_x` (10mm along x, 40mm across, 20mm tall)."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+    stop_x: Length = 195 * mm
+
+    def build(self):
+        self.body = Box(700 * mm, 12 * mm, 8 * mm)
+        self.stop = Box(10 * mm, 40 * mm, 20 * mm).at(self.stop_x, 0 * mm, 0 * mm)
+
+
+class FineRail(Part):
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(60 * mm, 12 * mm, 4 * mm)
+
+
+class Hook(Part):
+    """A fine carriage on the fine rail (z 32 to 42, out to y 16), a finger hanging beside the coarse carriage and the
+    rail to z 5 (x -2 to 2, y 12 to 16): the rail's end stop is in its way."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(10 * mm, 22 * mm, 10 * mm).at(0 * mm, 5 * mm, 32 * mm)
+        self.finger = Box(4 * mm, 4 * mm, 37 * mm).at(0 * mm, 14 * mm, 5 * mm)
+
+
+class Stacked(Assembly):
+    """A coarse carriage on the rail (a: up to 150mm, riding on it) carrying a fine rail and the hook, which a fine
+    slide moves along it (b: up to 100mm, riding on the fine rail), both along x: the hook's finger (x -52 to -48)
+    meets the end stop (its -x face at 190mm) when a and b together move it 238mm, which neither does alone."""
+
+    stop_x = 195 * mm
+
+    def build(self):
+        self.rail = StopRail(stop_x=self.stop_x)
+        self.coarse = Block(size=20 * mm).at(-50 * mm, 0 * mm, 8 * mm)
+        self.fine_rail = FineRail().at(-50 * mm, 0 * mm, 28 * mm)
+        self.hook = Hook().at(-50 * mm, 0 * mm, 0 * mm)
+
+    def checks(self):
+        a = mech.Slide(self.coarse, along="+x", range=(-10 * mm, 150 * mm), at=0 * mm,
+                       carried=[self.fine_rail, self.hook], rides=[self.rail])
+        b = mech.Slide(self.hook, along="+x", range=(-10 * mm, 100 * mm), at=0 * mm, rides=[self.fine_rail])
+        yield mech.turns(self, [a, b], name="both")
+
+
+def test_stacked_slides_along_one_line_with_a_ride_are_swept_together():
+    """Carry-over 9: a box refused two slides along one line when a pair rode on one of them, naming "sweep each of
+    those slides on its own", which misses the two moving together. The ridden slide is held on lines of its travel
+    and the other swept along each: the hook meets the stop with a and b at 238mm together; 300mm off, it passes."""
+    both = {c.name: c for c in build(Stacked()).checks}["both"]
+    assert not both.passed and both.code is None and "stacked.hook and stacked.rail touch or overlap" in both.message, \
+        both.message
+    pa = float(both.message.split("coarse at ", 1)[1].split("mm", 1)[0])
+    pb = float(both.message.split("hook at ", 1)[1].split("mm", 1)[0])
+    assert pa + pb == pytest.approx(238, abs=0.15), both.message
+    far = {c.name: c for c in build(type("S", (Stacked,), {"stop_x": 300 * mm})()).checks}["both"]
+    assert far.passed, far.message

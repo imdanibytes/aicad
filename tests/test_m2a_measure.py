@@ -268,6 +268,19 @@ def test_a_whole_part_pattern_in_measure_and_query(bookshelf):
     assert len(faces) == 4 * 6 and {f["part"] for f in faces} == {f"bookshelf.posts[{i}]" for i in range(4)}
 
 
+def test_a_relative_path_out_of_range_keeps_the_reason_it_failed(bookshelf):
+    """`posts[4]` is tried as written, then under the root: the error says why the second try failed."""
+    reason = "bookshelf.posts has 4 instances (0-3)"
+    err = error(bookshelf, "bbox(posts[4])")
+    assert err["code"] == "unknown-path" and reason in err["message"], err
+    assert err["message"].startswith("posts[4]: ")  # the path as written
+    assert reason in error(bookshelf, "posts[4].stock.face(+x).area")["message"]
+    out = query(bookshelf, "posts[4]")
+    assert out["error"]["code"] == "unknown-path" and reason in out["error"]["message"], out
+    # a relative path that names nothing has no reason beyond that
+    assert "instances" not in error(bookshelf, "bbox(nope)")["message"]
+
+
 # --- faces() of a whole part pattern, and plain words for what a path is (Task 12, Task 11 carry-over) -------
 
 

@@ -241,6 +241,7 @@ def test_render_highlights_the_matches(result):
     ("faces(rig.plate.base)", "bad-query", "a part"),
     ("faces(rig.nope)", "unknown-path", "rig"),
     ("rig.plate.bse.top", "unknown-path", "rig.plate.base.top"),
+    ("plate.holes[2]", "unknown-path", "rig.plate.holes has 2 holes (0-1)"),  # relative: the second try's reason
     ("", "bad-query", "empty"),
 ])
 def test_mistakes_are_replies(result, selector, code, fragment):

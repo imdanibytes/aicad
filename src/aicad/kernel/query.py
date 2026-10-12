@@ -61,7 +61,7 @@ from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built
 from aicad.kernel.faces import FaceKey, area, faces_of, is_planar, plane_normal, surface_props
 from aicad.kernel.frames import face_frame
-from aicad.paths import UnknownPathError, _derived_roles, resolve
+from aicad.paths import _derived_roles, resolve_from_root
 from aicad.refs.faceset import FaceSet, SelectorError, UnknownReferenceError
 from aicad.refs.tags import Tag, most_specific
 
@@ -96,17 +96,7 @@ class BadQuery(AicadError):
 def resolve_path(built: Built, text: str) -> tuple[str, object]:
     """`(full path, the part, feature, ref or port)` of `text`: a full path
     under the build's root, else one relative to the root."""
-    root = built.part
-    try:
-        return text, resolve(root, text)
-    except UnknownPathError:
-        if isinstance(text, str) and text != root.path and not text.startswith(root.path + "."):
-            try:
-                full = f"{root.path}.{text}"
-                return full, resolve(root, full)
-            except UnknownPathError:
-                pass
-        raise
+    return resolve_from_root(built.part, text)
 
 
 def find_node(built: Built, part: Part) -> Built | None:

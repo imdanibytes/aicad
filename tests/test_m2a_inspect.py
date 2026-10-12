@@ -105,6 +105,13 @@ def test_a_selector_shows_the_role_it_resolves_to(scene, capsys):
                            "was merged into bracket.base when the feature was placed; did you mean bracket.cap.top?")
 
 
+def test_a_relative_path_out_of_range_keeps_the_reason_it_failed(scene, capsys):
+    assert main(["inspect", "parts/scene.py:Bookshelf", "posts[4]"]) == 1
+    shown = capsys.readouterr()
+    assert "unknown-path" in shown.err + shown.out
+    assert "bookshelf.posts has 4 instances (0-3)" in shown.err + shown.out
+
+
 def test_each_part_shows_its_kind_and_placement(scene, capsys):
     lines = inspect(capsys, "Bookshelf")
     assert lines[1] == "  kind assembly"

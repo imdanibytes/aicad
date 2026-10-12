@@ -140,7 +140,7 @@ from aicad.kernel.mass import mass_and_centre, nodes
 from aicad.kernel.measure import FramesMeet, _KernelFailure, _solutions, face_at, frame_separation, plane_distance
 from aicad.measure_parse import (BARE_PART_PROPERTIES, BARE_REF_PROPERTIES, PART_PROPERTIES, PROPERTIES,
                                  REF_PROPERTIES, SOFT_PROPERTIES, Call, ParseError, PathExpr, Prop, parse)
-from aicad.paths import UnknownPathError, resolve
+from aicad.paths import UnknownPathError, resolve, resolve_from_root
 from aicad.process import material_of, process_of
 from aicad.profile import Profile
 from aicad.refs.faceset import SelectorError
@@ -290,16 +290,9 @@ class _Evaluator:
     def resolve(self, path: PathExpr) -> tuple[str, object]:
         """`(full path, the part, feature, ref or port)` of `path`: a full
         path, else one relative to the root."""
-        root = self.built.part
         try:
-            return path.text, resolve(root, path.text)
+            return resolve_from_root(self.built.part, path.text)
         except UnknownPathError as err:
-            if not path.text.startswith(root.path + ".") and path.text != root.path:
-                try:
-                    full = f"{root.path}.{path.text}"
-                    return full, resolve(root, full)
-                except UnknownPathError:
-                    pass
             raise _at(_with_bracket_hint(self._with_property_hint(err, path.text), path.text), path.column) from None
 
     def _with_property_hint(self, err: UnknownPathError, text: str) -> UnknownPathError:

@@ -140,6 +140,15 @@ def _plain(q: Quantity) -> Quantity:
     return Quantity(q.value, q.dim)
 
 
+# batch 8 (carry-over 1): how much wider than a maker's stated hole a screw's head must be to bear on it
+HEAD_BEARS = Source("a screw head's bearing on a maker's stated hole", "the head at least 1mm wider than the hole "
+                    "(0.5mm a side)", "typical",
+                    note="assumed: no maker states one; it covers ISO 4762's least head diameter (0.22mm under the "
+                         "nominal on an M4) and the hole's edge chamfer. An M4's 7mm head on a BK10's 6.6mm hole "
+                         "bears 0.2mm a side and pulls through")
+HEAD_MARGIN = sourced(1.0 * mm, HEAD_BEARS)
+
+
 def _maker_holes(screw, d: Quantity, cbore: tuple | None = None):
     """What `Holes(...)` takes for a bought part's mounting holes (R1): the maker's hole of diameter `d` (and, with
     `cbore=(diameter, depth)`, its counterbore) for the spec's `screw`, as `hole.clearance(screw, d=, cbore=)`, so

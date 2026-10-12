@@ -600,7 +600,7 @@ def screw_fits(screw, length: Quantity, *, through, into, load=None, shear=None,
     less 1mm, a pilot's 2·d, a tapped hole's 1·d) past the grip, read from the build; and it does not bottom out in a
     blind hole. A failure names the stock length that fits every pair. Both holes are for the screw's diameter (a
     maker's stated hole, `hole.clearance(M6, d=6.6*mm)` on a bought part, any screw thinner than it whose head is
-    wider than it, R1), a tapped
+    at least 1mm wider than it (assumed, `aicad.parts.data.HEAD_MARGIN`), R1), a tapped
     `into` hole for its thread (one made from a `ThreadSpec` of another pitch, a left hand or a trapezoidal thread is
     refused, G2a), and a seated `through` hole for its head (a socket head stands proud of a countersink): else
     `bad-check-args`. The holes may be a part pattern instance's (`self.lids[0].screws`). Into a `hole.nut_trap` (D1):
@@ -635,7 +635,7 @@ def screw_fits(screw, length: Quantity, *, through, into, load=None, shear=None,
                                  f"{holes.path}, the maker's {value_text(holes.spec.bore_d)} hole for {bolt.name}: "
                                  f"use {bolt.name}, or another screw thinner than {value_text(holes.spec.bore_d)}",
                                  code="bad-check-args", source=source)
-            if not screw.head_d.value > holes.spec.bore_d.value:  # audit I12: its head bears, or pulls through
+            if not screw.head_d.value >= holes.spec.bore_d.value + _head_margin() - 1e-9:  # audit I12, batch 8
                 raise ModelError(_head_passes(screw, bolt, holes), code="bad-check-args", source=source)
         elif bolt.d != screw.d:
             raise ModelError(f"screw_fits: the {what} hole is for {bolt.name}, not {screw.name}",
@@ -683,21 +683,38 @@ def _holes_text(value) -> str:
     return value_text(value)
 
 
+def _head_margin() -> float:
+    """How much wider than a maker's stated hole a screw's head must be to bear on it (mm; batch 8, carry-over 1:
+    `aicad.parts.data.HEAD_MARGIN`, assumed)."""
+    from aicad.parts.data import HEAD_MARGIN  # the parts import this module
+
+    return HEAD_MARGIN.value
+
+
 def _head_passes(screw, bolt, holes) -> str:
     """Why `screw`, thinner than a maker's stated hole, cannot clamp through it (audit I12): its head is no wider
-    than the hole and pulls through. The fix: the hole's own screw, or the catalog's screws of its head that pass
-    the hole and whose heads are wider than it."""
+    than the hole and pulls through, or (batch 8, carry-over 1) less than `HEAD_MARGIN` wider, bearing on a sliver.
+    The fix: the hole's own screw, or the catalog's screws of its head that pass the hole and whose heads are at
+    least that much wider than it."""
     from aicad.catalog import ITEMS, Bolt
+    from aicad.parts.data import HEAD_MARGIN
 
-    bore = holes.spec.bore_d
+    bore, margin = holes.spec.bore_d, HEAD_MARGIN.value
+    least = Quantity(bore.value + margin, "length")
     fits = sorted((b for b in ITEMS if isinstance(b, Bolt) and b.head == screw.head and b.name.startswith("M")
-                   and b.d.value < bore.value < b.head_d.value), key=lambda b: b.d.value)
+                   and b.d.value < bore.value and b.head_d.value >= least.value - 1e-9), key=lambda b: b.d.value)
     names = [b.name for b in fits]
     which = (f" ({names[0]})" if len(names) == 1 else f" ({names[0]} or {names[1]})" if len(names) == 2 else
              f" ({names[0]} to {names[-1]})" if names else "")
-    return (f"screw_fits: {screw.name}'s head ({value_text(screw.head_d)}) passes through {holes.path}, the maker's "
-            f"{value_text(bore)} hole for {bolt.name}: use {bolt.name}, or a screw whose head is wider than "
-            f"{value_text(bore)}{which}")
+    over = screw.head_d.value - bore.value
+    how = (f"passes through {holes.path}" if over <= 1e-9 else
+           f"is only {value_text(Quantity(over, 'length'))} wider than {holes.path}")
+    why = "" if over <= 1e-9 else (f": it bears on {value_text(Quantity(over / 2, 'length'))} a side and pulls "
+                                   f"through (a head at least {value_text(HEAD_MARGIN)} wider, "
+                                   f"{HEAD_MARGIN.source.note.split(';')[0]})")
+    return (f"screw_fits: {screw.name}'s head ({value_text(screw.head_d)}) {how}, the maker's {value_text(bore)} hole "
+            f"for {bolt.name}{why}: use {bolt.name}, or a screw whose head is at least {value_text(least)} across"
+            f"{which}")
 
 
 def screw_field_hint(holes) -> str:

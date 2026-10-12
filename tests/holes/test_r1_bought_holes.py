@@ -12,7 +12,7 @@ from aicad.core.graph import ModelError
 from aicad.hole import HoleError
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import volume_props
-from aicad.parts import (BallNut, BearingBlock, Board, EndSupport, FlangeNut, Foot, Nema, PillowBlock, Rail,
+from aicad.parts import (BallNut, BearingBlock, Board, Bracket, EndSupport, FlangeNut, Foot, Nema, PillowBlock, Rail,
                          ShaftSupport, data, drive_data, screw_data)
 from aicad.parts.data import _maker_holes, _plain, _screw_hardware
 
@@ -231,16 +231,17 @@ def test_a_recess_with_only_a_diameter_does_not_mention_a_counterbore():
 
 
 @pytest.mark.parametrize("part, holes, screw, words", [
+    # batch 8 (carry-over 1): the fix names screws whose heads are at least 1mm wider than the hole (was "wider than")
     (lambda: EndSupport("BK10"), "holes", M3, "M3's head (5.5mm) passes through end_support.holes, the maker's 6.6mm "
-                                              "hole for M6: use M6, or a screw whose head is wider than 6.6mm (M4 to "
-                                              "M6)"),
+                                              "hole for M6: use M6, or a screw whose head is at least 7.6mm across "
+                                              "(M5 or M6)"),
     (lambda: Nema(23), "screw_holes", M2, "M2's head (3.8mm) passes through nema.screw_holes, the maker's 5mm hole for "
-                                          "M4: use M4, or a screw whose head is wider than 5mm (M3 or M4)"),
-    (lambda: BallNut("SFU2005"), "holes", M3, "the maker's 6.6mm hole for M6: use M6, or a screw whose head is wider "
-                                              "than 6.6mm (M4 to M6)"),
+                                          "M4: use M4, or a screw whose head is at least 6mm across (M4)"),
+    (lambda: BallNut("SFU2005"), "holes", M3, "the maker's 6.6mm hole for M6: use M6, or a screw whose head is at "
+                                              "least 7.6mm across (M5 or M6)"),
     (lambda: Rail("HGR20", 200 * mm), "holes", M3, "M3's head (5.5mm) passes through rail.holes, the maker's 6mm hole "
-                                                   "for M5: use M5, or a screw whose head is wider than 6mm (M4 or "
-                                                   "M5)"),
+                                                   "for M5: use M5, or a screw whose head is at least 7mm across (M4 "
+                                                   "or M5)"),
 ])
 def test_a_screw_whose_head_passes_through_a_stated_hole_is_refused(part, holes, screw, words):
     """Audit I12: a screw thinner than the maker's hole passed whatever its head: an M3 (head 5.5) in a BK10's 6.6 hole
@@ -249,7 +250,23 @@ def test_a_screw_whose_head_passes_through_a_stated_hole_is_refused(part, holes,
     with pytest.raises(ModelError) as exc:
         screw_fits(screw, 30 * mm, through=getattr(part().record(), holes), into=_tapped(screw))
     assert exc.value.code == "bad-check-args" and words in exc.value.message, exc.value.message
-    assert screw_fits(M4, 30 * mm, through=getattr(part().record(), holes), into=_tapped(M4)) is not None
+    made = getattr(part().record(), holes)  # batch 8: the hole's own screw passes (an M4's head no longer bears on 6.6)
+    assert screw_fits(made.spec.item, 30 * mm, through=made, into=_tapped(made.spec.item)) is not None
+
+
+@pytest.mark.parametrize("part, holes, screw, words", [
+    (lambda: EndSupport("BK10"), "holes", M4, "M4's head (7mm) is only 0.4mm wider than end_support.holes, the "
+                                              "maker's 6.6mm hole for M6"),
+    (lambda: Bracket("HBLFSN5"), "holes_a", M3, "M3's head (5.5mm) is only 0.2mm wider than bracket.holes_a"),
+])
+def test_a_head_that_barely_overlaps_the_hole_is_refused(part, holes, screw, words):
+    """Carry-over 1: M4 through a BK10's 6.6 bore bore on 0.2mm a side, M3 through an HBLFSN5's 5.3 on 0.1mm: a head
+    at least 1mm wider than the hole (assumed), else refused naming the screws whose heads are."""
+    with pytest.raises(ModelError) as exc:
+        screw_fits(screw, 30 * mm, through=getattr(part().record(), holes), into=_tapped(screw))
+    message = exc.value.message
+    assert exc.value.code == "bad-check-args" and words in message and "1mm" in message, message
+    assert "M5" in message.split(": use ")[1], message
 
 
 def test_a_bf_units_holes_say_their_place_along_it_is_assumed():

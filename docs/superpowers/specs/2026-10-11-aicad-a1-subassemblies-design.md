@@ -174,7 +174,12 @@ A1 was built in 11 planned tasks from master `5dd6fb7f`, each reviewed, with rev
   - Nested motion: a Slide carried by a Slide (a moving gantry; the CNC router's stacked axes).
   - Linear rails with sag, stiffness and racking checks.
   - A pen tip port and pen force.
-- **Small items** (task chips): `aicad.parts.Board` holes drilled from the top; `aicad help` with no topic, `help project` and `any_of`'s signature; `--no-checks` on `measure` and `render`.
+- **The after-probe's small items were done before merge**, in task sessions the user ran and merged into `a1`:
+  - `aicad.parts.Board` holes are drilled from the top (stuck point 6).
+  - `aicad help` with no topic lists the topics; `aicad help project` lists the project.toml keys; `help api` gives `any_of`'s signature (stuck points 8 and 11).
+  - `measure`, `render`, `inspect` and `query` skip the checks by default, and a part has `.bbox_center` (stuck point 10).
+  - `fdm.split` refuses an `extent=` its seams' screws don't stand in, naming it (stuck point 9).
+  - `examples/plotter`'s unused allows are gone.
 - **Final-review minors not fixed:**
   - `frame_of`'s refusal names no fix.
   - `Shift.frame` is `compare=False`.

@@ -4,8 +4,9 @@ for M6 under its own counterbore, a screw assembled into a BK10 and a BF10 with 
 class and rating."""
 import pytest
 
-from aicad import M4, M6, Assembly, Box, Holes, Part, build, deg, hole, joint, mm, no_interference, reach
+from aicad import M2_5, M3, M4, M6, Assembly, Box, Holes, Part, build, deg, hole, joint, mm, no_interference, reach
 from aicad import screw_fits, xyz
+from aicad.errors import AicadError
 from aicad.parts import BallNut, BallScrew, Coupler, EndSupport, PartError, data, screw_data as sd
 
 
@@ -154,8 +155,84 @@ def test_couplers_by_kind_and_class(kind, od, spider, name, torque):
 
 
 def test_a_slit_couplers_clamp_screws_are_cap_screws():
+    """The catalog's own cap screws (M3 on the 25mm class, M2.5 on the 20mm), never a SetScrew of the same name."""
     c = Coupler(6.35 * mm, 8 * mm, kind="slit").record()
-    assert c.set_a.hardware.name == "M3" and c.spec.stiffness.value == pytest.approx(380)
+    assert c.set_a.hardware is M3 and c.set_b.hardware is M3 and c.spec.stiffness.value == pytest.approx(380)
+    small = Coupler(6.35 * mm, 8 * mm, kind="slit", od=20 * mm).record()
+    assert small.set_a.hardware is M2_5
+    helical = Coupler(5 * mm, 8 * mm).record()
+    assert helical.set_a.hardware is not M3 and helical.set_a.hardware.name == "M3"  # the grub screw is another object
+
+
+@pytest.mark.parametrize("call, words", [
+    (lambda: Coupler(6.35 * mm, 8 * mm, kind="slit", spider="red"),
+     ["spider 'red'", "a slit coupler has no spider", "drop spider=", 'kind="jaw"']),
+    (lambda: Coupler(6.35 * mm, 8 * mm, kind="jaw", spider="green"),
+     ["spider 'green'", "blue, red", 'spider="blue"']),
+])
+def test_a_spider_the_coupler_does_not_have_is_named(call, words):
+    """The bores exist; it is the spider that does not: say so, not that 6.35x8mm is not among the sizes."""
+    with pytest.raises(PartError) as exc:
+        call()
+    for word in words:
+        assert word in exc.value.message, exc.value.message
+    assert "has slit: " not in exc.value.message and "6.35x8mm, " not in exc.value.message, exc.value.message
+
+
+@pytest.mark.parametrize("call, words", [
+    (lambda: BallScrew("SFU1204", floating="BF15"),
+     ["BallScrew SFU1204 floating end 'BF15'", "journal under the 12mm thread", "BF10, BF12, FF10, FF12"]),
+    (lambda: BallScrew("SFU1204", journal=5 * mm), ["BallScrew journal 5mm", "16mm", "lock nut", "journal=36*mm"]),
+    (lambda: BallScrew("SFU1204", journal=-5 * mm), ["BallScrew journal -5mm", "16mm"]),
+])
+def test_a_screws_ends_that_cannot_be_machined_are_refused(call, words):
+    """The floating end's journal must be thinner than the thread; the fixed end's bearing journal must be long
+    enough to carry its lock-nut thread. Both are PartErrors naming the fix, not a nonsense model."""
+    with pytest.raises(PartError) as exc:
+        call()
+    for word in words:
+        assert word in exc.value.message, exc.value.message
+
+
+def test_a_floating_end_under_the_thread_and_a_journal_at_the_lock_nut_are_accepted():
+    assert _thread(floating="FF12") == (11.0, 396.0)
+    assert BallScrew("SFU1605", 450 * mm, floating="BF15").record().thread_start == pytest.approx(13.0)
+    assert BallScrew("SFU1204", 450 * mm, journal=16 * mm).record().thread_end == pytest.approx(419.0)
+
+
+def test_an_end_fixity_with_no_factor_is_refused_naming_the_supports():
+    """`fixity()` returns "free" for a screw with no fixed end; critical_speed and buckling refuse it as an AicadError
+    (not a KeyError) naming the supports to give."""
+    assert sd.fixity(()) == "free" and sd.fixity(("supported",)) == "free" and sd.fixity(("fixed",) * 3) == "free"
+    for call in (lambda: sd.critical_speed(9.792, 400, "free"), lambda: sd.buckling(9.792, 400, "free")):
+        with pytest.raises(AicadError) as exc:
+            call()
+        assert exc.value.code == "bad-check-args" and "'free'" in exc.value.message, exc.value.message
+        assert "a fixed end" in exc.value.message and "fixed-supported" in exc.value.message, exc.value.message
+
+
+def test_the_end_factors_are_sourced():
+    """Every THK factor is a Factor on its source (the module's own rule); the supported-supported buckling factor is
+    TBI's, THK's table having none."""
+    assert sd.SPEED_FACTOR["fixed-supported"].value == pytest.approx(15.1)
+    assert all(f.source is sd.THK_SPEED for f in sd.SPEED_FACTOR.values())
+    assert sd.BUCKLING_FACTOR["fixed-supported"].source is sd.THK_BUCKLING
+    assert sd.BUCKLING_FACTOR["supported-supported"].value == pytest.approx(5.0)
+    assert sd.BUCKLING_FACTOR["supported-supported"].source is sd.TBI_BUCKLING
+    assert sd.TBI_BUCKLING.kind == "maker" and "5.1" in sd.TBI_BUCKLING.where
+    assert sd.SLENDER.source.kind == "maker" and sd.YIELD_FACTOR.source is sd.THK_BUCKLING
+
+
+@pytest.mark.parametrize("query, kind, part", [
+    ("sfu1204", "ball_screw", "BallScrew"), ("sfu1204", "ball_nut", "BallNut"), ("bk10", "end_support", "EndSupport"),
+])
+def test_every_ball_screw_kind_has_a_your_own_line(capsys, query, kind, part):
+    """`aicad catalog` says how to declare a ball screw, a nut or a support unit the tables lack."""
+    from aicad.cli import main
+
+    assert main(["catalog", query]) == 0
+    out = capsys.readouterr().out
+    assert any(line.startswith("your own: ") and f"{part}(spec=" in line for line in out.splitlines()), (kind, out)
 
 
 def _thread(**ends) -> tuple:

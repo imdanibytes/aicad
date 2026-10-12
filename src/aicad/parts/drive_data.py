@@ -672,7 +672,8 @@ def foot(name: str = "SJ5003") -> FootSpec:
 @dataclass(frozen=True, repr=False)
 class BoardSpec(_BoughtIn):
     """A controller board: `length` (x) x `width` (y) x `thickness`, `holes` (x, y) from its lower-left corner, each
-    `hole_d`, and a components envelope `parts_h` above it."""
+    `hole_d` for its `screw` (R1; None on a board of your own that names none), and a components envelope `parts_h`
+    above it."""
 
     kind: ClassVar[str] = "board"
     aliases: ClassVar[tuple[str, ...]] = ("board", "pcb", "controller", "controller board", "circuit board")
@@ -685,7 +686,7 @@ class BoardSpec(_BoughtIn):
     parts_h: Quantity
     holes: tuple = field(default=(), compare=False)
     own_words: tuple = field(default=(), compare=False)
-    screw: Bolt | None = M3  # R1: the screw its holes take (None: a spec of your own that names none)
+    screw: Bolt | None = None  # R1: the screw its holes take (None: a spec of your own that names none)
     source: str = field(default="", compare=False)
 
     @property
@@ -713,19 +714,19 @@ _EBB_IN = 4.318  # the EBB's holes from each edge: (3.81 + 0.508)
 ARDUINO_UNO = BoardSpec("arduino_uno", *_s((68.58, 53.34), ARDUINO), sourced(1.6 * mm, PCB),
                         sourced(3.2 * mm, ARDUINO), sourced(18 * mm, SHIELD),
                         holes=_holes(((13.97, 2.54), (15.24, 50.8), (66.04, 35.56), (66.04, 7.62)), ARDUINO),
-                        own_words=("arduino", "uno", "cnc", "shield"))
+                        own_words=("arduino", "uno", "cnc", "shield"), screw=M3)
 EIBOTBOARD = BoardSpec("eibotboard", *_s((56.896, 56.896), EBB), sourced(1.6 * mm, PCB), sourced(3.302 * mm, EBB),
                        sourced(10 * mm, BOARD_PARTS),
                        holes=_holes(((_EBB_IN, _EBB_IN), (56.896 - _EBB_IN, _EBB_IN), (_EBB_IN, 56.896 - _EBB_IN),
                                      (56.896 - _EBB_IN, 56.896 - _EBB_IN)), EBB),
-                       own_words=("ebb", "eibotboard", "axidraw"))
+                       own_words=("ebb", "eibotboard", "axidraw"), screw=M3)
 SKR_MINI_E3_V3 = BoardSpec("skr_mini_e3_v3", *_s((103.75, 70.25), BTT), sourced(1.6 * mm, PCB),
                            sourced(3.2 * mm, BOARD_HOLE), sourced(15 * mm, BOARD_PARTS),
                            holes=_holes(((23.39, 67.03), (85.55, 67.23), (5.53, 32.05), (37.34, 29.41),
-                                         (101.22, 2.56)), BTT), own_words=("skr", "btt", "bigtreetech"))
+                                         (101.22, 2.56)), BTT), own_words=("skr", "btt", "bigtreetech"), screw=M3)
 MKS_DLC32 = BoardSpec("mks_dlc32", *_s((90, 70), MKS), sourced(1.6 * mm, PCB), sourced(3.2 * mm, BOARD_HOLE),
                       sourced(20 * mm, MKS_HEIGHT), holes=_holes(((4, 4), (86, 4), (4, 66), (86, 66)), MKS_HOLES),
-                      own_words=("mks", "dlc32", "grbl"))
+                      own_words=("mks", "dlc32", "grbl"), screw=M3)
 BOARDS = {b.name: b for b in (ARDUINO_UNO, EIBOTBOARD, SKR_MINI_E3_V3, MKS_DLC32)}
 
 

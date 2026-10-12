@@ -5,8 +5,8 @@ from aicad.core.features import Box, Cylinder, Holes
 from aicad.core.part import Part
 from aicad.core.units import mm
 from aicad.core.xyz import xyz
-from aicad.hole import clearance
-from aicad.parts.data import BallBearingSpec, PillowBlockSpec, _plain, ball_bearing, pillow_block
+from aicad.parts.data import (BallBearingSpec, PillowBlockSpec, _maker_holes, _plain, _screw_hardware, ball_bearing,
+                              pillow_block)
 
 
 class BallBearing(Part):
@@ -60,8 +60,8 @@ class PillowBlock(Part):
         W = _plain(s.width)
         self.body = Box(_plain(s.length), W, _plain(s.height))
         half = _plain(s.hole_pitch) / 2
-        made = clearance(s.screw, d=_plain(s.hole_d)) if s.screw is not None else _plain(s.hole_d)
-        self.holes = Holes(made, at=[xyz(x=-half, y=0 * mm), xyz(x=half, y=0 * mm)]).through(self.body.bottom)
+        self.holes = Holes(_maker_holes(s.screw, s.hole_d), at=[xyz(x=-half, y=0 * mm), xyz(x=half, y=0 * mm)]
+                           ).through(self.body.bottom)
         if s.style == "pillow":
             h = _plain(s.axis_h)
             self.bore = Holes(_plain(s.bore), at=[xyz(x=0 * mm, z=h)]).through(self.body.front)
@@ -71,4 +71,4 @@ class PillowBlock(Part):
             self.axis_frame = Datum.frame(normal="+z")
         self.port("base", self.body.bottom, hardware=s)
         self.port("axis", self.axis_frame)
-        self.port("screws", self.holes, **({"hardware": s.screw} if s.screw is not None else {}))
+        self.port("screws", self.holes, **_screw_hardware(s.screw))

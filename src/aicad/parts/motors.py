@@ -7,8 +7,8 @@ from aicad.core.features import Box, Cylinder, Extrude, Holes
 from aicad.core.part import Part
 from aicad.core.sketch import Sketch
 from aicad.core.units import mm
-from aicad.hole import clearance, tapped
-from aicad.parts.data import CouplerSpec, NemaSpec, _plain, coupler, nema, set_screw
+from aicad.hole import tapped
+from aicad.parts.data import CouplerSpec, NemaSpec, _maker_holes, _plain, _screw_hardware, coupler, nema, set_screw
 
 # How far a NEMA 23's body stands back from each flange hole's axis behind the flange: an M5 washer's Ø10 (typical,
 # so a nut and washer fit behind; the drawings read give the flange, not the body's corners)
@@ -62,19 +62,16 @@ class Nema(Part):
         self.connector = Box(w, proud, h).at(0 * mm, -(f / 2 + proud / 2), -L)
         if s.tapped is not None:
             self.screw_holes = Holes(tapped(s.screw), _plain(s.tapped), at=s.pattern()).through(self.body.top)
-        elif s.screw is not None:  # NEMA 23 (R1): the drawing's Ø5.0 for its screw (M4), from the flange's back:
-            # the bolt's head behind the flange, in the relieved corner, its shank through into the plate
-            self.screw_holes = Holes(clearance(s.screw, d=_plain(s.flange_hole)), at=s.pattern()).through(
-                self.back_frame)
-        else:  # a spec of your own naming no screw: a bare hole (screw_fits names the field to add)
-            self.screw_holes = Holes(_plain(s.flange_hole), at=s.pattern()).through(self.body.top)
+        else:  # NEMA 23 (R1): the drawing's Ø5.0 for its screw (M4), from the flange's back: the bolt's head behind
+            # the flange, in the relieved corner, its shank through into the plate (a spec naming no screw: bare)
+            self.screw_holes = Holes(_maker_holes(s.screw, s.flange_hole), at=s.pattern()).through(self.back_frame)
         self.face_frame = Datum.frame(normal="+z")
         self.shaft_frame = Datum.frame(at=(0 * mm, 0 * mm, _plain(s.pilot_h)), normal="+z")
         self.tip_frame = Datum.frame(at=(0 * mm, 0 * mm, _plain(s.pilot_h) + _plain(s.shaft_length)), normal="+z")
         self.port("face", self.face_frame, hardware=s)
         self.port("shaft", self.shaft_frame)
         self.port("shaft_tip", self.tip_frame)
-        self.port("screws", self.screw_holes, hardware=s.screw)
+        self.port("screws", self.screw_holes, **_screw_hardware(s.screw))
 
 
 class Coupler(Part):

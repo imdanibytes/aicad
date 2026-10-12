@@ -1,5 +1,7 @@
 """Rails and their blocks with HIWIN's ratings (R1 spec §2): MGN9 and MGN12 gain C, C0, the static moments, the
 radial rigidity by preload class and the mass; MGN15 and HGR15/20 are new, each with its screw and its holes."""
+import dataclasses
+
 import pytest
 
 from aicad import M3, M4, M5, M6, N, g, m, mm
@@ -24,8 +26,40 @@ def test_the_blocks_carry_hiwins_ratings(name, c, c0, mx, my, z0, mass):
 def test_a_preload_class_it_is_not_sold_in_is_refused():
     with pytest.raises(PartError) as exc:
         data.MGN12H.stiffness("ZA")
-    assert "classes Z0, Z1" in exc.value.message, exc.value.message
+    message = exc.value.message
+    assert "classes Z0, Z1" in message, message
+    # the refusal names the call to make, not a garbled "part of your own"
+    assert "stiffness('Z0') or stiffness('Z1')" in message and "a part of your own" not in message, message
     assert data.HGH15CA.stiffness("ZB").value == pytest.approx(483 * 1000)
+
+
+def test_a_block_with_no_rigidity_says_to_give_it():
+    """R2's path: a CarriageSpec of your own with no `rigidity` (the default) is told what to give, not "classes ;"."""
+    mine = dataclasses.replace(data.MGN12H, name="MY_BLOCK", rigidity=())
+    with pytest.raises(PartError) as exc:
+        mine.stiffness("Z0")
+    message = exc.value.message
+    assert "Carriage(MY_BLOCK) has no rigidity" in message and "CarriageSpec(..., rigidity=" in message, message
+    assert "classes" not in message, message
+    with pytest.raises(PartError):  # a preload that is no string is refused, not a TypeError
+        data.MGN12H.stiffness(["Z0"])
+
+
+def test_a_rails_mass_cites_the_catalog_it_came_from():
+    """The MGN rails' kg/m are the MGN catalog's table 3.81, the HGR rails' the HG catalog's table 3.9: each URL
+    leads to its own number."""
+    assert data.MGN12.mass_per_m.source.url == data.HIWIN.url and "3.81" in data.MGN12.mass_per_m.source.where
+    for rail in (data.HGR15, data.HGR20):
+        assert rail.mass_per_m.source.url == data.HIWIN_HG.url and "3.9" in rail.mass_per_m.source.where
+
+
+def test_the_hgw_taps_depth_is_labelled_t2():
+    """HIWIN's drawing prints T1 and T2 for an HGW block's threads; the model keeps the smaller (T2), and says so."""
+    for block in (data.HGW15CC, data.HGW20CC):
+        note = block.tap_depth.source.note
+        assert note.startswith("T2, the through-hole thread depth") and "T1 8.9/10.0 per drawing" in note, note
+    assert data.HGW15CC.tap_depth.value == pytest.approx(7.0) and data.HGW20CC.tap_depth.value == pytest.approx(9.5)
+    assert data.HGH15CA.tap_depth.source is data.HIWIN_HG and data.MGN12C.tap_depth.source is data.HIWIN
 
 
 @pytest.mark.parametrize("name, screw, kg_m", [("MGN9", M3, 0.38), ("MGN12", M3, 0.65), ("MGN15", M3, 1.06),

@@ -5,12 +5,14 @@ import dataclasses
 
 import pytest
 
-from aicad import M2_5, M3, M4, M5, M6, Assembly, Box, Datum, Holes, Part, build, hole, joint, mm, reach, screw_fits, xyz
+from aicad import M2_5, M3, M4, M5, M6, Assembly, Box, Datum, Holes, Part, build, hole, mm, reach, screw_fits, xyz
 from aicad.catalog import UNC6_32
+from aicad.checks import screw_field_hint
 from aicad.core.graph import ModelError
 from aicad.hole import HoleError
-from aicad.parts import (Board, BearingBlock, FlangeNut, Foot, Nema, PillowBlock, Rail, ShaftSupport, data,
-                         drive_data)
+from aicad.parts import (BallNut, BearingBlock, Board, EndSupport, FlangeNut, Foot, Nema, PillowBlock, Rail,
+                         ShaftSupport, data, drive_data, screw_data)
+from aicad.parts.data import _maker_holes, _plain, _screw_hardware
 
 
 def test_a_stated_hole_keeps_its_screw_and_says_it_is_the_makers():
@@ -149,3 +151,117 @@ def test_any_screw_thinner_than_a_stated_hole_passes_and_a_thicker_one_is_named(
     with pytest.raises(ModelError) as exc:
         screw_fits(UNC6_32, 10 * mm, through=rail, into=_tapped(UNC6_32))
     assert "6-32 (3.5052mm) does not pass through rail.holes, the maker's 3.5mm hole for M3" in exc.value.message
+
+
+# --- the helpers every bought part draws its holes through (R1 batch) -----------------------------------------------
+
+
+def test_the_maker_hole_helper_states_the_hole_for_the_specs_screw_or_stays_bare():
+    """`_maker_holes(screw, d, cbore)`: the stated hole for a spec's screw (its Sourced numbers read plain), a bare
+    diameter when the spec names no screw."""
+    s = drive_data.KEYSTONE_FEET["720"]
+    stated = _maker_holes(s.screw, s.hole_d, (s.cb_d, s.cb_depth))
+    assert stated.fit == "stated" and stated.item is M3 and stated.bore_d == _plain(s.hole_d)
+    assert stated.seat == "counterbore" and stated.seat_length == _plain(s.cb_depth)
+    assert str(_maker_holes(M4, 5 * mm)) == "hole.clearance(M4, d=5*mm)"
+    bare = _maker_holes(None, s.hole_d, (s.cb_d, s.cb_depth))
+    assert not hasattr(bare, "fit") and bare.value == pytest.approx(s.hole_d.value)
+
+
+def test_the_hardware_helper_is_the_port_kwargs_for_a_screw():
+    assert _screw_hardware(M4) == {"hardware": M4} and _screw_hardware(None) == {}
+
+
+def _no_screw_foot():
+    return Foot(spec=dataclasses.replace(drive_data.KEYSTONE_FEET["720"], name="MY_FOOT", screw=None))
+
+
+def test_a_foot_naming_no_screw_builds_bare_and_the_refusals_name_the_field():
+    """R1 review T1-I1: a Foot of your own with no screw (a custom `FootSpec`) builds as it did before R1, its hole and
+    counterbore removing what the Keystone's do, and screw_fits / reach name the field to add."""
+    from aicad import evaluate
+    from aicad.kernel.faces import volume
+
+    mine, stated = _no_screw_foot(), Foot("720")
+    assert volume(evaluate(mine).shape) == pytest.approx(volume(evaluate(stated).shape), rel=1e-6)
+    record = mine.record()
+    holes = record.hole
+    assert holes.spec is None and record.screw.hardware is None
+    with pytest.raises(ModelError) as exc:
+        screw_fits(M3, 8 * mm, through=holes, into=_tapped(M3))
+    assert "its spec names no screw: give it one, FootSpec(..., screw=M3)" in exc.value.message, exc.value.message
+    with pytest.raises(ModelError) as exc:
+        reach(holes)
+    assert "FootSpec(..., screw=M3)" in exc.value.message, exc.value.message
+
+
+@pytest.mark.parametrize("d, screw", [(2.4, "M2"), (3.2, "M3"), (3.5, "M3"), (4.8, "M4"), (5.0, "M4"), (5.5, "M5"),
+                                      (6.6, "M6")])
+def test_the_field_hint_suggests_the_screw_the_hole_takes(d, screw):
+    """R1 review T1: the hint's example screw comes from the hole's own diameter (ISO 273's close to loose holes
+    bracket it, else the largest thinner screw), not always M4."""
+    mine = dataclasses.replace(data.KP08, name="MY_BK", hole_d=d * mm, screw=None)
+    holes = PillowBlock(spec=mine).record().holes
+    with pytest.raises(ModelError) as exc:
+        reach(holes)
+    assert f"PillowBlockSpec(..., screw={screw})" in exc.value.message, exc.value.message
+
+
+def test_a_board_of_your_own_with_a_small_hole_builds_bare_and_names_the_field():
+    """R1 review T1: BoardSpec(screw=) defaults to None like the other specs, so a 2.5mm-holed board builds (it did
+    before R1) and screw_fits says which field to give."""
+    mine = dataclasses.replace(drive_data.ARDUINO_UNO, name="my_board", hole_d=2.5 * mm, screw=None)
+    holes = Board(spec=mine).record().mounting_holes
+    assert holes.spec is None and holes.r == pytest.approx(1.25)
+    with pytest.raises(ModelError) as exc:
+        screw_fits(M2_5, 8 * mm, through=holes, into=_tapped(M2_5))
+    assert "BoardSpec(..., screw=M2)" in exc.value.message, exc.value.message
+    assert all(b.screw is M3 for b in drive_data.BOARDS.values())  # the four in the tables keep theirs
+
+
+def test_a_recess_with_only_a_diameter_does_not_mention_a_counterbore():
+    with pytest.raises(HoleError) as exc:
+        hole.clearance(M4, d=5 * mm, recess=0.2 * mm)
+    assert "cbore" not in exc.value.message and "takes no recess=" in exc.value.message, exc.value.message
+    with pytest.raises(HoleError) as exc:
+        hole.clearance(M6, d=6.6 * mm, cbore=(10.8 * mm, 5 * mm), recess=1 * mm)
+    assert "cbore= states the counterbore's own depth" in exc.value.message, exc.value.message
+
+
+def test_the_stated_refusal_in_screw_fits_names_what_to_do():
+    with pytest.raises(ModelError) as exc:
+        screw_fits(M5, 12 * mm, through=Nema(23).record().screw_holes, into=Plate().record().taps)
+    assert "use M4, or another screw thinner than 5mm" in exc.value.message, exc.value.message
+
+
+def test_the_nema_23s_assumed_screw_says_so():
+    """R1 review T1: the M4 is assumed (no drawing names it): its sources' notes begin "assumed:" and the catalog line
+    says so; NEMA 17's tapped M3 is the drawing's own and carries no label."""
+    from aicad.cards import nema_motor
+
+    assert nema_motor.M4_TYPICAL.note.startswith("assumed:") and data.NEMA23_SCREW.note.startswith("assumed:")
+    assert data.NEMA23.extra()["screw"].startswith("M4 (assumed:") and data.NEMA17.extra()["screw"] == "M3"
+
+
+@pytest.mark.parametrize("part, spec, holes, port", [
+    (FlangeNut, data.T8, "holes", "screws"),
+    (ShaftSupport, data.SK8, "holes", "screws"),
+    (BearingBlock, data.SC8UU, "through_holes", "through"),
+    (PillowBlock, data.KFL08, "holes", "screws"),
+    (Board, drive_data.ARDUINO_UNO, "mounting_holes", "mounting"),
+    (Nema, data.NEMA23, "screw_holes", "screws"),
+    (Rail, data.MGN12, "holes", "screws"),
+    (Foot, drive_data.KEYSTONE_FEET["720"], "hole", "screw"),
+    (BallNut, screw_data.NUT_1204, "holes", "screws"),
+    (EndSupport, screw_data.BK10, "holes", "screws"),
+    (EndSupport, screw_data.FK10, "holes", "screws"),
+])
+def test_a_spec_naming_no_screw_draws_bare_holes_at_every_site(part, spec, holes, port):
+    """R1 review T1-I2: every bought part draws its holes through `_maker_holes` and its port through
+    `_screw_hardware`: a spec of your own with no `screw` gets a bare hole and a port with no hardware, whichever
+    part it is; screw_fits and reach then name the spec's field (the one test of the helpers' use at each site)."""
+    built = part(spec=dataclasses.replace(spec, screw=None)).record()
+    made = getattr(built, holes)
+    assert made.spec is None and made.r > 0, (part, made.spec)
+    assert getattr(built, port).hardware is None
+    assert "its spec names no screw: give it one" in screw_field_hint(made), (part, screw_field_hint(made))

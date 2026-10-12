@@ -11,14 +11,15 @@ the report's defaults table (retrieved 2026-10-12).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import ClassVar
 
 from aicad.cards._core import Source, sourced
 from aicad.catalog import M3, M4, M5, M6, Bolt
-from aicad.core.units import N, Quantity, g, m, mm, require
+from aicad.core.graph import ModelError
+from aicad.core.units import N, Quantity, g, m, mm, require, value_text
 from aicad.errors import caller_source
-from aicad.parts.data import _BoughtIn, _refuse
+from aicad.parts.data import PartError, _BoughtIn, _refuse
 from aicad.parts.drive_data import Factor
 
 # --- sources --------------------------------------------------------------------------------------------------------
@@ -52,17 +53,21 @@ TBI_DN = Source("TBI Motion ball screw catalogue", "C16: 'For general industry (
                 "maker", url=_TBI, note="THK and Hiwin allow 70,000 (THK A15-33, Hiwin M33): R1's default is TBI's")
 TBI_MU = Source("TBI Motion ball screw catalogue", "C02: friction coefficient 0.01 rolled, 0.005 ground", "maker",
                 url=_TBI, note="Hiwin: 0.003 to 0.01")
+# HIWIN_EFF: the drive check's record (Task 8) cites it for `efficiencies`, whose formulas it states
 HIWIN_EFF = Source("Hiwin Ballscrews Technical Information", "M3-M6: forward η1 = tanθ/tan(θ+β), reverse "
                    "η2 = tan(θ-β)/tanθ, θ = atan(l/πDm), β = atan μ; M19: T = F·l/(2π·η1); M20: back-driving "
                    "T = F·l·η2/(2π)", "maker", url=_HIWIN)
 THK_SPEED = Source("THK General Catalog A15-32, eq. 7", "critical speed N = λ2·dr/L²·10⁷ rpm, x0.8 included: λ2 3.4 "
                    "fixed-free, 9.7 supported-supported, 15.1 fixed-supported, 21.9 fixed-fixed; L the span between "
                    "the bearings", "maker", url="https://tech.thk.com/en/products/pdfs/en_a15_032.pdf")
+TBI_BUCKLING = Source("TBI Motion ball screw catalogue", "the buckling factor η2 for both ends supported: 5.1 (in "
+                      "kgf), taken as 5.0 in N", "maker", url=_TBI,
+                      note="THK's table has no factor for this case (1.3, 10 and 20 only)")
 THK_BUCKLING = Source("THK General Catalog A15-30, eq. 5 and 6", "buckling P = η2·dr⁴/L²·10⁴ N, x0.5 included: η2 "
                       "1.3 fixed-free, 10 fixed-supported, 20 fixed-fixed; L the fixed bearing to the farthest nut "
                       "position; yield P2 = 116·dr²", "maker",
                       url="https://tech.thk.com/en/products/pdfs/en_a15_030.pdf",
-                      note="TBI gives 5.1 (in kgf) for supported-supported, about 5 in N")
+                      note="supported-supported is TBI's (TBI_BUCKLING): THK gives no factor for it")
 TBI_SLENDER = Source("TBI Motion ball screw catalogue", "C16: 'When ε, the ratio of screw length and shaft diameter "
                      "has exceeded 70, please contact' TBI", "maker", url=_TBI)
 THK_UNITS = Source("THK General Catalog, support units BK, BF, FK, FF", "A15-332/333 (BK), 340/341 (BF), 336/337 "
@@ -189,11 +194,20 @@ def ball_screw(name: str = "SFU1204", *, fixed: str | None = None, floating: str
                 f"{FIXED_ENDS[spec.fixed].bearing.value:g}mm journal: "
                 f"{', '.join(k for k, v in FIXED_ENDS.items() if v.bearing == FIXED_ENDS[spec.fixed].bearing)}",
                 "BallScrew(spec=BallScrewSpec(...)) from your screw's drawing")
+    if floating is not None and FLOATING_ENDS[floating].d.value >= spec.d.value:
+        _refuse(f"BallScrew {spec.name} floating end", floating, f"{spec.name}'s floating ends with a journal under "
+                f"the {spec.d.value:g}mm thread: "
+                f"{', '.join(k for k, v in FLOATING_ENDS.items() if v.d.value < spec.d.value)}",
+                "BallScrew(spec=BallScrewSpec(...)) from your screw's drawing")
     if journal is not None:
         journal = require(journal, "length", "BallScrew journal", source)
-    import dataclasses
-
-    return dataclasses.replace(spec, fixed=fixed, floating=floating, journal=journal)
+        end = FIXED_ENDS[fixed]
+        if not journal.value >= end.thread_l.value:
+            raise PartError(f"BallScrew journal {value_text(journal)}: {fixed}'s bearing journal carries its "
+                            f"{end.thread} lock nut thread over its last {end.thread_l.value:g}mm, so it is at least "
+                            f"that long: give journal={end.thread_l.value:g}*mm or more (36*mm on a TBI or Hiwin "
+                            f"clone: journal=36*mm), or leave it off", source=source)
+    return replace(spec, fixed=fixed, floating=floating, journal=journal)
 
 
 # --- the nuts -------------------------------------------------------------------------------------------------------
@@ -434,8 +448,11 @@ def end_support(name: str = "BK10") -> EndSupportSpec:
 MU_ROLLED = Factor(0.01, TBI_MU)
 DN_ROLLED = Factor(50_000.0, TBI_DN)  # Dm (mm) x n (rpm)
 SLENDER = Factor(70.0, TBI_SLENDER)
-SPEED_FACTOR = {"fixed-free": 3.4, "supported-supported": 9.7, "fixed-supported": 15.1, "fixed-fixed": 21.9}
-BUCKLING_FACTOR = {"fixed-free": 1.3, "supported-supported": 5.0, "fixed-supported": 10.0, "fixed-fixed": 20.0}
+SPEED_FACTOR = {k: Factor(v, THK_SPEED) for k, v in
+                {"fixed-free": 3.4, "supported-supported": 9.7, "fixed-supported": 15.1, "fixed-fixed": 21.9}.items()}
+BUCKLING_FACTOR = {**{k: Factor(v, THK_BUCKLING) for k, v in
+                      {"fixed-free": 1.3, "fixed-supported": 10.0, "fixed-fixed": 20.0}.items()},
+                   "supported-supported": Factor(5.0, TBI_BUCKLING)}
 YIELD_FACTOR = Factor(116.0, THK_BUCKLING)  # N per mm² of root area: 116·dr² (147MPa)
 
 
@@ -449,10 +466,20 @@ def efficiencies(lead: float, pitch_d: float, mu: float = MU_ROLLED.value) -> tu
     return eta1, eta2, math.degrees(theta)
 
 
+def _end_factor(table: dict, ends: str, who: str) -> Factor:
+    """`table`'s factor for the end fixity `ends`; a fixity with none (`fixity()`'s "free") is refused."""
+    if not isinstance(ends, str) or ends not in table:
+        raise ModelError(f"{who}: a screw whose ends are {value_text(ends)} has no THK factor (they publish "
+                         f"{', '.join(table)}): give it a fixed end held by a BK or FK unit, and a floating one (BF, "
+                         f"FF) or none; fixity(('fixed', 'supported')) reads 'fixed-supported'",
+                         code="bad-check-args", source=caller_source())
+    return table[ends]
+
+
 def critical_speed(root: float, span: float, fixity: str) -> float:
     """THK eq. 7 (x0.8 included): the critical speed (rpm) of a screw of root `root` over `span` (mm) between its
-    bearings, its ends `fixity` ("fixed-supported", ...)."""
-    return SPEED_FACTOR[fixity] * root / span ** 2 * 1e7
+    bearings, its ends `fixity` ("fixed-supported", ...; "free" is refused)."""
+    return _end_factor(SPEED_FACTOR, fixity, "critical_speed").value * root / span ** 2 * 1e7
 
 
 def dn_speed(pitch_d: float, limit: float = DN_ROLLED.value) -> float:
@@ -462,8 +489,8 @@ def dn_speed(pitch_d: float, limit: float = DN_ROLLED.value) -> float:
 
 def buckling(root: float, length: float, fixity: str) -> float:
     """THK eq. 5 (x0.5 included): the permissible compressive load (N) on a screw of root `root` over `length`
-    (mm, the fixed bearing to the farthest nut position)."""
-    return BUCKLING_FACTOR[fixity] * root ** 4 / length ** 2 * 1e4
+    (mm, the fixed bearing to the farthest nut position), its ends `fixity` ("free" is refused)."""
+    return _end_factor(BUCKLING_FACTOR, fixity, "buckling").value * root ** 4 / length ** 2 * 1e4
 
 
 def screw_yield(root: float) -> float:

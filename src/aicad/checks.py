@@ -28,7 +28,7 @@ the build adds as a warning) and an engineering check carries its record (`Check
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields, is_dataclass
 
 from aicad.core.graph import ModelError, Ref
 from aicad.core.part import Part, PartPattern, Port
@@ -600,7 +600,7 @@ def screw_fits(screw, length: Quantity, *, through, into, load=None, shear=None,
             if not screw.d.value < holes.spec.bore_d.value:
                 raise ModelError(f"screw_fits: {screw.name} ({value_text(screw.d)}) does not pass through "
                                  f"{holes.path}, the maker's {value_text(holes.spec.bore_d)} hole for {bolt.name}: "
-                                 f"{bolt.name}, or another screw thinner than {value_text(holes.spec.bore_d)}",
+                                 f"use {bolt.name}, or another screw thinner than {value_text(holes.spec.bore_d)}",
                                  code="bad-check-args", source=source)
         elif bolt.d != screw.d:
             raise ModelError(f"screw_fits: the {what} hole is for {bolt.name}, not {screw.name}",
@@ -650,17 +650,21 @@ def _holes_text(value) -> str:
 
 def screw_field_hint(holes) -> str:
     """R1: a bare `Holes` of a bought part whose spec has a `screw` field left None (a spec of your own): the field
-    to add, `"; its spec names no screw: give it one, PillowBlockSpec(..., screw=M4)"`; else ""."""
-    import dataclasses
-
+    to add, `"; its spec names no screw: give it one, PillowBlockSpec(..., screw=M4)"`, the example screw the hole's
+    own diameter takes (ISO 273's clearances bracket it, else the largest thinner); else ""."""
     if holes.spec is not None:
         return ""
     spec = getattr(holes.owner, "spec", None)
-    if not dataclasses.is_dataclass(spec) or "screw" not in {f.name for f in dataclasses.fields(spec)}:
+    if not is_dataclass(spec) or "screw" not in {f.name for f in fields(spec)}:
         return ""
     if spec.screw is not None:
         return ""
-    return f"; its spec names no screw: give it one, {type(spec).__name__}(..., screw=M4)"
+    from aicad.catalog import import_name
+    from aicad.hole.make import screw_for_hole
+
+    found = screw_for_hole(2 * holes.r * mm)
+    example = import_name(found) or found.name if found is not None else "<the screw it takes>"
+    return f"; its spec names no screw: give it one, {type(spec).__name__}(..., screw={example})"
 
 
 def _other_thread(item, screw) -> bool:

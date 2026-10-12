@@ -15,7 +15,7 @@ places.
 | `TRINAMIC` | Trinamic (now ADI), *QSH4218 Manual* (V1.03, 13 Nov 2007) | §3.2, figure 3.2 "Dimensions (all values in mm)"; §2 "flange max. 42.3mm" | maker | https://cdn-reichelt.de/documents/datenblatt/C300/QSH4218_manual.pdf (ADI's own copy, analog.com, did not download) | 2026-10-06 |
 | `SQUARE_TOL` | the makers' tolerance on the screws' square | Trinamic 31 ± 0.2; Omega OMHT23-593 47.14 ± 0.20 | typical | — | 2026-10-06 |
 | `PILOT_PLAY`, `CENTRE_PLAY` | aicad, from ISO 273's fine clearance for M3 (aicad's catalog `CLEARANCE["M3"]["close"]`, 3.2mm) | the play a close clearance hole leaves an M3 screw | typical | — | (catalog) |
-| `M5_TYPICAL` | the bolt a NEMA 23 flange's through holes take | M5 (5mm) or #10 (4.83mm) in 5.0 to 5.2mm holes; no maker drawing read names the bolt (fix round 1) | typical | — | 2026-10-06 |
+| `M4_TYPICAL` | the bolt a NEMA 23 flange's Ø5.0 ± 0.25mm through holes take | M4 (4mm) at any tolerance; #10 (4.83mm) near nominal; not M5 (5mm), which the hole only equals; no maker drawing read names the bolt (R1 fix of the earlier M5) | typical | https://novanta.com/robotics-automation/wp-content/uploads/sites/3/2026/01/Nema23_motors_2022.pdf | 2026-10-06 |
 | `E_PLATE` | aicad's own `working-to-a-standard` example (the motor plate) | the plate thicker than the boss is tall; nothing proud under the flange | typical | — | (repo) |
 | (public, corroboration only) | RepRap wiki, *NEMA Motor* | NEMA 17: 31.0mm (1.220in) square, M3 × 0.5 tapped 4.5mm deep; NEMA 23: 47.1mm (1.856in) square, smooth 5mm through holes; cites NEMA ICS 16-2001 | public | https://reprap.org/wiki/NEMA_Motor | 2026-10-06 |
 | (not read) | NEMA ICS 16 (Motion/Position Control Motors, Controls and Feedback Devices) | the flange table (AJ, AK, BB, BF, U) | standard | sold by NEMA and resellers; not bought, no third-party copy read | — |
@@ -50,7 +50,7 @@ datasheet (only on third-party datasheet mirrors, not used), JLCMC's and Aspina'
 | pilot's height | `pilot_h` | 1.6mm | `OMEGA` (1.6 ± 0.2, 0.063in); Novanta 0.063in (1.60) | new |
 | shaft | `shaft` | 6.35mm (1/4in) | `OMEGA`, Novanta | new |
 | flange holes | `flange_hole` | 5.0mm through | `NOVANTA_23` (0.197in ± 0.010, 5.0 ± 0.25); Omega 5.2 ± 0.25 and 5.1 ± 0.2 | new |
-| screws | `screw` | M5 (catalog `M5`); #10 on an inch build | `M5_TYPICAL` (typical): no maker drawing names the bolt; a 5.0 to 5.2mm through hole takes M5 or #10 (4.83mm). The `flange-bolts` convention cites it and says "typically" | new |
+| screws | `screw` | M4 (catalog `M4`); #10 on an inch build | `M4_TYPICAL` (typical, assumed): no maker drawing names the bolt; a Ø5.0 ± 0.25mm through hole takes M4 at any tolerance (M5 only equals it). The `flange-bolts` convention cites it | new |
 
 ### Both sizes: the rules' bands
 

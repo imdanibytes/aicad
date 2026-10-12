@@ -4,8 +4,8 @@ from aicad.core.datums import Datum
 from aicad.core.features import Cylinder, Holes
 from aicad.core.part import Part
 from aicad.core.units import Length, Quantity, mm
-from aicad.hole import clearance
-from aicad.parts.data import FlangeNutSpec, LeadScrewSpec, _plain, flange_nut, lead_screw
+from aicad.parts.data import (FlangeNutSpec, LeadScrewSpec, _maker_holes, _plain, _screw_hardware, flange_nut,
+                              lead_screw)
 
 
 class LeadScrew(Part):
@@ -64,8 +64,7 @@ class FlangeNut(Part):
         self.body = Cylinder(_plain(s.body_d) / 2, _plain(s.length) - t).on(self.flange_disc.top)
         self.bore = Holes(_plain(s.thread_d)).through(self.body.top)
         # R1: the spec's own holes for its own screw (the T8's Ø3.5 for M3), never a fixed M3
-        made = clearance(s.screw, d=_plain(s.hole_d)) if s.screw is not None else _plain(s.hole_d)
-        self.holes = Holes(made, at=s.pattern()).through(self.flange_disc.bottom)
+        self.holes = Holes(_maker_holes(s.screw, s.hole_d), at=s.pattern()).through(self.flange_disc.bottom)
         self.flange_frame = Datum.frame(normal="+z")
         self.port("flange", self.flange_frame, hardware=s)
-        self.port("screws", self.holes, **({"hardware": s.screw} if s.screw is not None else {}))
+        self.port("screws", self.holes, **_screw_hardware(s.screw))

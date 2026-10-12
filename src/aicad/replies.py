@@ -483,6 +483,13 @@ CUSTOM_BY_KIND = {
     "bearing_block": ['your own: BearingBlock(spec=BearingBlockSpec(name=..., shaft=..., axis_h=..., ...))'],
     "rail": ['your own: Rail(spec=RailSpec(name=..., width=..., height=..., ...), length=...)'],
     "carriage": ['your own: Carriage(spec=CarriageSpec(name=..., rail=..., height=..., ...))'],
+    "ball_screw": ['your own: BallScrew(spec=BallScrewSpec(name=..., d=..., lead=..., ball=..., ...), length=...)  '
+                   '(a catalog size with other ends: BallScrew("SFU1204", length=400*mm, fixed="FK10", '
+                   'floating="FF10"))'],
+    "ball_nut": ['your own: BallNut(spec=BallNutSpec(name=..., screw_d=..., body_d=..., flange_d=..., hole_d=..., '
+                 'screw=M4, ...))'],
+    "end_support": ['your own: EndSupport(spec=EndSupportSpec(name=..., style="fixed", shape="block", bore=..., '
+                    'hole_d=..., screw=M6, ...))'],
     "pillow_block": ['your own: PillowBlock(spec=PillowBlockSpec(name=..., bore=..., length=..., ...))'],
     "hex_key": ["your own: reach(..., room=<the key's arm>)"],
     "screwdriver": ["your own: reach(..., room=<the blade's length>)"],

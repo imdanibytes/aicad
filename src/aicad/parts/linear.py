@@ -1,13 +1,15 @@
-"""Rods, linear bearings, their supports and housings, miniature rails and their carriages (D1 spec §1). Pure."""
+"""Rods, linear bearings, their supports and housings, profile rails (HIWIN MGN, HG) and their carriages (D1 spec
+§1). Pure."""
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder, Extrude, Holes
 from aicad.core.part import Part
 from aicad.core.sketch import Sketch
 from aicad.core.units import Length, mm
 from aicad.core.xyz import xyz
-from aicad.hole import clearance, tapped
+from aicad.hole import tapped
 from aicad.parts.data import (BearingBlockSpec, CarriageSpec, LinearBearingSpec, RailSpec, RodSpec, ShaftSupportSpec,
-                              _plain, bearing_block, carriage, linear_bearing, rail, rod, shaft_support)
+                              _maker_holes, _plain, _screw_hardware, bearing_block, carriage, linear_bearing, rail, rod,
+                              shaft_support)
 
 
 class Rod(Part):
@@ -83,12 +85,11 @@ class ShaftSupport(Part):
         self.axis_frame = Datum.frame(at=(0 * mm, -_plain(s.thickness) / 2, _plain(s.axis_h)), normal="+y")
         self.rod_bore = Holes(_plain(s.shaft), at=[xyz(x=0 * mm, z=_plain(s.axis_h))]).through(self.block.front)
         half = _plain(s.hole_pitch) / 2
-        made = clearance(s.screw, d=_plain(s.hole_d)) if s.screw is not None else _plain(s.hole_d)
-        self.holes = Holes(made, at=[xyz(x=-half, y=0 * mm), xyz(x=half, y=0 * mm)]).through(
-            self.base_plate.bottom)
+        self.holes = Holes(_maker_holes(s.screw, s.hole_d), at=[xyz(x=-half, y=0 * mm), xyz(x=half, y=0 * mm)]
+                           ).through(self.base_plate.bottom)
         self.port("base", self.base_plate.bottom, hardware=s)
         self.port("axis", self.axis_frame)
-        self.port("screws", self.holes, **({"hardware": s.screw} if s.screw is not None else {}))
+        self.port("screws", self.holes, **_screw_hardware(s.screw))
 
 
 class BearingBlock(Part):
@@ -115,9 +116,8 @@ class BearingBlock(Part):
         self.taps = Holes(tapped(s.tap), _plain(s.tap_depth),
                           at=[xyz(x=x, y=y) for x, y in ((-u, -v), (u, -v), (u, v), (-u, v))]).through(self.body.top)
         # the taps' drill goes on through the block (MYT's through holes), so an M3 bolts it down from below
-        made = clearance(s.screw, d=_plain(s.hole_d)) if s.screw is not None else _plain(s.hole_d)
         # the whole block's height: a spec hole would stop where it first comes out (into a tap's drill)
-        self.through_holes = Holes(made, _plain(s.height),
+        self.through_holes = Holes(_maker_holes(s.screw, s.hole_d), _plain(s.height),
                                    at=[xyz(x=x, y=y) for x, y in ((-u, -v), (u, -v), (u, v), (-u, v))]
                                    ).through(self.body.bottom)
         self.axis_frame = Datum.frame(at=(0 * mm, -_plain(s.length) / 2, _plain(s.axis_h)), normal="+y")
@@ -125,14 +125,15 @@ class BearingBlock(Part):
         self.port("top", self.body.top)
         self.port("axis", self.axis_frame)
         self.port("screws", self.taps, hardware=s.tap)
-        self.port("through", self.through_holes, **({"hardware": s.screw} if s.screw is not None else {}))
+        self.port("through", self.through_holes, **_screw_hardware(s.screw))
 
 
 class Rail(Part):
-    """A miniature linear rail (`Rail("MGN12", length=200*mm)`): along +x from x = 0 to `length`, centred on y = 0,
-    its base on z = 0. Ports `base` (n −z), `top` (n +z: a carriage's seat), `screws` (its counterbored holes, at
-    `pitch` and centred: `spec.holes(length)`; HIWIN's own Ø3.5 under its Ø6.0 x 4.5 counterbore for the rail table's
-    M3, `hole.clearance(M3, d=3.5*mm, cbore=(6*mm, 4.5*mm))` (R1), so `screw_fits(through=rail.holes)` reads them)."""
+    """A profile rail (`Rail("MGN12", length=200*mm)`; HIWIN MGN, and R1's HGR15 and HGR20): along +x from x = 0 to
+    `length`, centred on y = 0, its base on z = 0. Ports `base` (n −z), `top` (n +z: a carriage's seat), `screws`
+    (its counterbored holes, at `pitch` and centred: `spec.holes(length)`; HIWIN's own Ø3.5 under its Ø6.0 x 4.5
+    counterbore for the rail table's M3, `hole.clearance(M3, d=3.5*mm, cbore=(6*mm, 4.5*mm))` (R1), so
+    `screw_fits(through=rail.holes)` reads them)."""
 
     process = "none"
     material = "steel"
@@ -151,19 +152,19 @@ class Rail(Part):
         L = self.length
         self.body = Box(L, _plain(s.width), _plain(s.height)).at(L / 2, 0 * mm, 0 * mm)
         # R1: HIWIN's own hole and counterbore (MGN12: Ø3.5 under Ø6.0 x 4.5) for the rail table's screw
-        made = clearance(s.screw, d=_plain(s.hole_d), cbore=(_plain(s.cbore_d), _plain(s.cbore_h)))
+        made = _maker_holes(s.screw, s.hole_d, (s.cbore_d, s.cbore_h))
         self.holes = Holes(made, at=[xyz(x=x, y=0 * mm) for x in s.holes(L)]).through(self.body.top)
         self.port("base", self.body.bottom, hardware=s)
         self.port("top", self.body.top)
-        self.port("screws", self.holes, hardware=s.screw)
+        self.port("screws", self.holes, **_screw_hardware(s.screw))
 
 
 class Carriage(Part):
-    """A miniature rail's block (`Carriage("MGN12C")`), in its rail's frame: z = 0 the rail's base, the block centred
-    on x = 0, y = 0, its underside `clearance` over the base, a channel the rail's width and height cut from it (the
-    rail touches it), its top at `height`. Ports `rail` (a frame on the channel's ceiling, where the rail's top meets
-    it, n −z: `joint(self.rail.top, self.block.rail)` seats it on the rail's middle, along it), `top` (n +z),
-    `screws` (the four taps in its top)."""
+    """A profile rail's block (`Carriage("MGN12C")`; R1: and the HG blocks), in its rail's frame: z = 0 the rail's base,
+    the block centred on x = 0, y = 0, its underside `clearance` over the base, a channel the rail's width and height
+    cut from it (the rail touches it), its top at `height`. Ports `rail` (a frame on the channel's ceiling, where the
+    rail's top meets it, n −z: `joint(self.rail.top, self.block.rail)` seats it on the rail's middle, along it), `top`
+    (n +z), `screws` (the four taps in its top)."""
 
     process = "none"
     material = "steel"

@@ -7,8 +7,7 @@ from aicad.core.part import Part
 from aicad.core.sketch import Sketch
 from aicad.core.units import Length, Quantity, mm
 from aicad.core.xyz import xyz
-from aicad.hole import clearance
-from aicad.parts.data import PartError, _plain
+from aicad.parts.data import PartError, _maker_holes, _plain, _screw_hardware
 from aicad.parts.screw_data import (NUT_1204, SFU1204, BK10, BallNutSpec, BallScrewSpec, EndSupportSpec, ball_nut,
                                     ball_screw, end_support)
 from aicad.errors import caller_source
@@ -100,12 +99,11 @@ class BallNut(Part):
         self.flat_b = Extrude(Sketch.rect(2 * r, r).on(self.flat_b_frame), t, cut=True)
         self.body = Cylinder(_plain(s.body_d) / 2, _plain(s.length) - t)
         self.bore = Holes(_plain(s.screw_d)).through(self.body.top)
-        made = clearance(s.screw, d=_plain(s.hole_d)) if s.screw is not None else _plain(s.hole_d)
         self.under = Datum.frame(at=(0 * mm, 0 * mm, -t), normal="-z")
-        self.holes = Holes(made, at=s.pattern()).through(self.under)
+        self.holes = Holes(_maker_holes(s.screw, s.hole_d), at=s.pattern()).through(self.under)
         self.flange_frame = Datum.frame(normal="+z")
         self.port("flange", self.flange_frame, hardware=s)
-        self.port("screws", self.holes, **({"hardware": s.screw} if s.screw is not None else {}))
+        self.port("screws", self.holes, **_screw_hardware(s.screw))
 
 
 class EndSupport(Part):
@@ -129,8 +127,7 @@ class EndSupport(Part):
 
     def build(self):
         s = self.spec
-        made = (clearance(s.screw, d=_plain(s.hole_d), cbore=(_plain(s.cbore_d), _plain(s.cbore_h)))
-                if s.screw is not None else _plain(s.hole_d))
+        made = _maker_holes(s.screw, s.hole_d, (s.cbore_d, s.cbore_h))
         if s.shape == "block":
             self._block(s, made)
         else:
@@ -155,7 +152,7 @@ class EndSupport(Part):
         self.port("base", self.ears.bottom, hardware=s)
         self.port("axis", self.axis_frame)
         self.port("shoulder", self.shoulder_frame)
-        self.port("screws", self.holes, **({"hardware": s.screw} if s.screw is not None else {}))
+        self.port("screws", self.holes, **_screw_hardware(s.screw))
 
     def _flange(self, s, made):
         t, A, B = _plain(s.flange_t), _plain(s.flange_d), _plain(s.width)
@@ -173,4 +170,4 @@ class EndSupport(Part):
         self.port("base", self.flange.bottom, hardware=s)
         self.port("axis", self.axis_frame)
         self.port("shoulder", self.shoulder_frame)
-        self.port("screws", self.holes, **({"hardware": s.screw} if s.screw is not None else {}))
+        self.port("screws", self.holes, **_screw_hardware(s.screw))

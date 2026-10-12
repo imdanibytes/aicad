@@ -89,6 +89,19 @@ def _py(q: Quantity) -> str:
     return f"{q.value:g}*mm"
 
 
+def screw_for_hole(d: Quantity) -> Bolt | None:
+    """The metric screw a hole of diameter `d` is for (R1): the one whose ISO 273 clearances (close to loose) bracket
+    it, else the largest thinner than it; None when `d` is under the smallest."""
+    metric = [b for b in ITEMS if isinstance(b, Bolt) and b.head == "socket" and b.name in CLEARANCE
+              and b.name.startswith("M")]
+    for bolt in sorted(metric, key=lambda b: b.d.value):
+        table = CLEARANCE[bolt.name]
+        if table["close"].value - 1e-9 <= d.value <= table["loose"].value + 1e-9:
+            return bolt
+    thinner = [b for b in metric if b.d.value < d.value]
+    return max(thinner, key=lambda b: b.d.value) if thinner else None
+
+
 MAKER_HOLE = ("the maker's own hole: its drawing's diameter (and counterbore), not an ISO 273 fit; "
               "screw_fits passes any screw thinner than it")
 
@@ -102,8 +115,8 @@ def _stated(bolt: Bolt, fit, seat, recess, d, cbore, source) -> HoleSpec:
         raise HoleError(f"hole.clearance d= is the maker's own diameter, so it takes no fit: drop fit= "
                         f"(hole.clearance({who}, d=...))", source=source)
     if recess is not None:
-        raise HoleError("hole.clearance cbore= states the counterbore's own depth, so it takes no recess=: drop "
-                        "recess", source=source)
+        why = "cbore= states the counterbore's own depth" if cbore is not None else "d= is the maker's own hole"
+        raise HoleError(f"hole.clearance {why}, so it takes no recess=: drop recess=", source=source)
     if d is None:
         table = clearance_table(bolt)
         if table is None or "normal" not in table:

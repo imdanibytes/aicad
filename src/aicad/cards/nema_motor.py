@@ -85,8 +85,8 @@ M4_TYPICAL = Source("the bolt a NEMA 23 flange's Ø5.0 +/-0.25mm through holes t
                     "#10 (4.83mm) near nominal; not M5 (5mm)", "typical",
                     url="https://novanta.com/robotics-automation/wp-content/uploads/sites/3/2026/01/"
                         "Nema23_motors_2022.pdf",
-                    note="no maker drawing read names the bolt; R1's research: the hole equals M5's nominal diameter "
-                         "rather than clearing it (Omega's 5.1 or 5.2 is the looser maker)")
+                    note="assumed: no maker drawing read names the bolt; R1's research: the hole equals M5's nominal "
+                         "diameter rather than clearing it (Omega's 5.1 or 5.2 is the looser maker)")
 E_PLATE = Source("aicad working-to-a-standard, the motor plate example", "the plate thicker than the boss is tall",
                  "typical", note="a printed plate's pilot as a recess or through hole; nothing proud under the flange")
 _MOONS_URL = "https://shop.mev-elektronik.com/wp-content/uploads/MOONS_Hybrid_Stepper_Motors.pdf"

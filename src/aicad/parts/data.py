@@ -1,5 +1,5 @@
 """Bought-in parts' data (D1 spec §1): motors, couplers, lead screws and their nuts, rods, linear bearings and their
-housings, miniature rails, ball bearings, pillow blocks, and the tools that reach their screws (DIN 911 hex keys,
+housings, profile rails, ball bearings, pillow blocks, and the tools that reach their screws (DIN 911 hex keys,
 screwdrivers). Every dimension is a `Sourced` value (the cards' type: a `Quantity` with its `Source`), so each cites
 its drawing or standard; a value from a vendor listing or a search summary sits on a `typical` source and says
 "typical, check your part". The NEMA 17 and 23 faces are the `nema_motor` card's own constants, so the card and
@@ -19,6 +19,7 @@ from aicad.cards._core import Source, Sourced, sourced
 from aicad.catalog import M2_5, M3, M4, M5, M6, Bearing, Bolt
 from aicad.core.units import N, Quantity, deg, g, m, mm, require, value_text
 from aicad.errors import AicadError, caller_source
+from aicad.hole import clearance
 
 
 class PartError(AicadError):
@@ -79,7 +80,11 @@ HIWIN_RATINGS = Source("HIWIN MGN/MGW catalog (GW-11-5-EN-2207-K)", "table 3.76 
 HIWIN_HG = Source("HIWIN HG/QH catalog (GW-11-6-EN-2302-K)", "tables 3.4 (ratings), 3.5 (rigidity Z0, ZA, ZB), 3.6 "
                   "and 3.8 (HGH, HGW blocks), 3.9 (HGR rails)", "maker",
                   url="https://almotion.nl/wp-content/uploads/2020/01/HG_QH_serie.pdf")
-HIWIN_RAIL_MASS = Source("HIWIN MGN/MGW and HG catalogs", "rail mass per metre (tables 3.81, 3.9)", "maker",
+HIWIN_HG_T2 = Source("HIWIN HG/QH catalog (GW-11-6-EN-2302-K)", "table 3.8: an HGW block's thread depth T2 (HGW15CC "
+                     "7.0, HGW20CC 9.5)", "maker", url=HIWIN_HG.url,
+                     note="T2, the through-hole thread depth; T1 8.9/10.0 per drawing (HGW15CC/HGW20CC): the smaller "
+                          "is kept, the conservative depth for a screw's engagement")
+HIWIN_RAIL_MASS = Source("HIWIN MGN/MGW catalog (GW-11-5-EN-2207-K)", "table 3.81: rail mass per metre", "maker",
                          url="https://damencnc.com/userdata/file/3455-3_HIWIN_MGN_and_MGW_Product_Catalog_2023.pdf")
 NSK = Source("NSK miniature ball bearings (E126h)", "the abutment and fillet dimensions", "maker",
              url="https://www.nsk.com/content/dam/nsk/common/catalogs/ctrgPdf/bearings/e126h.pdf")
@@ -109,7 +114,8 @@ NEMA23_SCREW = Source("the screw a NEMA 23's flange holes take", "M4: the Ø5.0 
                       "tolerance; #10 (4.83mm) only near nominal; M5 (5.0mm) not", "typical",
                       url="https://novanta.com/robotics-automation/wp-content/uploads/sites/3/2026/01/"
                           "Nema23_motors_2022.pdf",
-                      note="R1 research: the hole equals M5's nominal diameter rather than clearing it")
+                      note="assumed: no maker drawing names the bolt; the hole equals M5's nominal diameter rather "
+                           "than clearing it (R1 research)")
 HELICAL_RATED = Source("a hobby D20L25 helical coupler's rating", "taken as Misumi's CPLCN20 slit coupling: 1N·m, "
                        "170N·m/rad", "typical", url="https://mx.misumi-ec.com/en/pdf/fa/2019/2019_US_1124.pdf",
                        note="assumed (R1 research): the hobby coupler has no published rating; a NEMA 23's holding "
@@ -132,6 +138,24 @@ HAND_TYPICAL = Source("the hand turning a key or a driver", "a Ø20 x 20mm zone 
 def _plain(q: Quantity) -> Quantity:
     """`q` as a plain `Quantity` (a `Sourced` value's number and dimension): what a part's geometry takes."""
     return Quantity(q.value, q.dim)
+
+
+def _maker_holes(screw, d: Quantity, cbore: tuple | None = None):
+    """What `Holes(...)` takes for a bought part's mounting holes (R1): the maker's hole of diameter `d` (and, with
+    `cbore=(diameter, depth)`, its counterbore) for the spec's `screw`, as `hole.clearance(screw, d=, cbore=)`, so
+    `screw_fits` (any screw thinner than `d`) and `reach` read it; a bare diameter `d` when the spec names no `screw`
+    (a spec of your own: `screw_fits` and `reach` then say which spec field to give, and a counterbore is not cut:
+    a part draws it itself). `d` and `cbore` may be `Sourced` values: they are read plain."""
+    d = _plain(d)
+    if screw is None:
+        return d
+    return clearance(screw, d=d, cbore=None if cbore is None else tuple(_plain(c) for c in cbore))
+
+
+def _screw_hardware(screw) -> dict:
+    """The `hardware=` keyword of a port on a part's mounting holes: `**_screw_hardware(s.screw)`, nothing when the
+    spec names no screw."""
+    return {} if screw is None else {"hardware": screw}
 
 
 def _s(values, source: Source) -> tuple:
@@ -266,6 +290,8 @@ class NemaSpec(_BoughtIn):
 
     def extra(self) -> dict:
         out = {"lengths": "/".join(f"{x.value:g}" for x in self.lengths) + "mm", "screw": self.screw.name}
+        if self.tapped is None:  # through-bolted (NEMA 23): its drawing gives the hole, not the bolt
+            out["screw"] = f"{self.screw.name} ({NEMA23_SCREW.note})"
         if self.torque is not None:
             out["holding"] = f"{self.torque.holding}"
         return out
@@ -436,9 +462,17 @@ def coupler(d1: Quantity = 5 * mm, d2: Quantity = 8 * mm, kind: str = "helical",
     a = require(d1, "length", "Coupler d1", source).value
     b = require(d2, "length", "Coupler d2", source).value
     size = None if od is None else require(od, "length", "Coupler od", source).value
-    found = [c for c in COUPLERS if c.style == kind and {round(c.d1.value, 6), round(c.d2.value, 6)} ==
-             {round(a, 6), round(b, 6)} and (size is None or abs(c.od.value - size) < 1e-6)
-             and (spider is None or c.spider == spider)]
+    bored = [c for c in COUPLERS if c.style == kind and {round(c.d1.value, 6), round(c.d2.value, 6)} ==
+             {round(a, 6), round(b, 6)} and (size is None or abs(c.od.value - size) < 1e-6)]
+    found = [c for c in bored if spider is None or c.spider == spider]
+    if not found and bored:  # the bores exist: it is the spider that does not
+        spiders = sorted({c.spider for c in bored if c.spider})
+        if spiders:
+            fix = " or ".join(f'spider="{x}"' for x in spiders)
+            raise PartError(f"Coupler jaw spider {value_text(spider)}: the {a:g}x{b:g}mm jaw coupler has the spiders "
+                            f"{', '.join(spiders)}: {fix}", source=source)
+        raise PartError(f"Coupler {kind} spider {value_text(spider)}: a {kind} coupler has no spider, only "
+                        f"kind=\"jaw\" does (blue or red): drop spider=, or give kind=\"jaw\"", source=source)
     if not found:
         have = sorted({f"{c.d1.value:g}x{c.d2.value:g}mm" + ("" if c.style == "helical" else f" (od {c.od.value:g})")
                        for c in COUPLERS if c.style == kind})
@@ -754,15 +788,15 @@ class RailSpec(_BoughtIn):
         return [Quantity(round(first + k * p, 9), "length") for k in range(n)]
 
 
-def _rail(name, values, source, screw, kg_m) -> RailSpec:
-    return RailSpec(name, *_s(values, source), screw=screw, mass_per_m=sourced(kg_m * 1000 * g / m, HIWIN_RAIL_MASS))
+def _rail(name, values, source, screw, kg_m, mass_source=HIWIN_RAIL_MASS) -> RailSpec:
+    return RailSpec(name, *_s(values, source), screw=screw, mass_per_m=sourced(kg_m * 1000 * g / m, mass_source))
 
 
 RAILS = {"MGN9": _rail("MGN9", (9, 6.5, 6.0, 3.5, 3.5, 20, 5, 15), HIWIN, M3, 0.38),
          "MGN12": _rail("MGN12", (12, 8, 6.0, 4.5, 3.5, 25, 5, 20), HIWIN, M3, 0.65),
          "MGN15": _rail("MGN15", (15, 10, 6.0, 4.5, 3.5, 40, 6, 34), HIWIN, M3, 1.06),
-         "HGR15": _rail("HGR15", (15, 15, 7.5, 5.3, 4.5, 60, 6, 54), HIWIN_HG, M4, 1.45),
-         "HGR20": _rail("HGR20", (20, 17.5, 9.5, 8.5, 6.0, 60, 7, 53), HIWIN_HG, M5, 2.21)}
+         "HGR15": _rail("HGR15", (15, 15, 7.5, 5.3, 4.5, 60, 6, 54), HIWIN_HG, M4, 1.45, HIWIN_HG),  # table 3.9
+         "HGR20": _rail("HGR20", (20, 17.5, 9.5, 8.5, 6.0, 60, 7, 53), HIWIN_HG, M5, 2.21, HIWIN_HG)}
 MGN9, MGN12, MGN15, HGR15, HGR20 = RAILS.values()
 
 
@@ -774,9 +808,11 @@ def rail(name: str = "MGN12") -> RailSpec:
 
 @dataclass(frozen=True, repr=False)
 class CarriageSpec(_BoughtIn):
-    """A miniature rail's block: `height` from the rail's base to its top, its underside `clearance` over the rail's
-    base, `edge` from the rail's edge to its own, `width`; four `tap` holes `tap_depth` deep at `pitch_across` x
-    `pitch_along`; `body` long, `length` with its end caps."""
+    """A profile rail's block (HIWIN MGN, or R1's HG): `height` from the rail's base to its top, its underside
+    `clearance` over the rail's base, `edge` from the rail's edge to its own, `width`; four `tap` holes `tap_depth`
+    deep at `pitch_across` x `pitch_along`; `body` long, `length` with its end caps. R1: its ratings `c` (dynamic,
+    over 50km), `c0` (static) and the static moments `m0x` (roll), `m0y` (pitch), `m0z` (yaw: taken equal to
+    `m0y`); `rigidity`, the radial stiffness by preload class (`stiffness("Z0")`); its `mass`."""
 
     kind: ClassVar[str] = "carriage"
     aliases: ClassVar[tuple[str, ...]] = ("carriage", "rail block", "linear block", "mgn block")
@@ -817,10 +853,17 @@ class CarriageSpec(_BoughtIn):
     def stiffness(self, preload: str = "Z0") -> Quantity:
         """Its radial rigidity at preload class `preload` (HIWIN publishes radial only: lateral and reverse-radial
         taken equal, unverified)."""
-        found = dict(self.rigidity).get(preload)
+        found = dict(self.rigidity).get(preload) if isinstance(preload, str) else None
+        if found is None and not self.rigidity:
+            raise PartError(f"Carriage({self.name}) has no rigidity: give its radial rigidity by preload class from "
+                            f"your block's catalog, CarriageSpec(..., rigidity=((\"Z0\", 63000*N/mm), ...))",
+                            source=caller_source())
         if found is None:
-            _refuse(f"Carriage({self.name}) preload", preload, "classes " + ", ".join(c for c, _ in self.rigidity),
-                    "a class it is sold in (Z0 on an unmachined face: its allowances are the loosest)")
+            classes = [c for c, _ in self.rigidity]
+            calls = " or ".join(f"stiffness('{c}')" for c in classes)
+            raise PartError(f"Carriage({self.name}) has no preload class {value_text(preload)}: it is sold in "
+                            f"classes {', '.join(classes)}: call {calls} (Z0 on an unmachined face: its allowances "
+                            f"are the loosest)", source=caller_source())
         return found
 
 
@@ -851,7 +894,10 @@ def _block(name, rail_name, values, tap) -> CarriageSpec:
     hg = rail_name.startswith("HG")
     dims, ratings = (HIWIN_HG, HIWIN_HG) if hg else (HIWIN, HIWIN_RATINGS)
     c, c0, mx, my, k, kg = _RATINGS[name]
-    return CarriageSpec(name, rail_name, *_s(values, dims), tap, sourced(c * 1000 * N, ratings),
+    sized = list(_s(values, dims))
+    if name in ("HGW15CC", "HGW20CC"):  # the drawing prints T1 and T2 for their threads: T2 is kept, and labelled
+        sized[-1] = sourced(values[-1] * mm, HIWIN_HG_T2)
+    return CarriageSpec(name, rail_name, *sized, tap, sourced(c * 1000 * N, ratings),
                         sourced(c0 * 1000 * N, ratings), sourced(mx * N * m, ratings), sourced(my * N * m, ratings),
                         sourced(my * N * m, ratings),
                         tuple((cls, sourced(Quantity(v * 1000, "stiffness"), ratings)) for cls, v in k),

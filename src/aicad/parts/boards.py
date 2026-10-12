@@ -6,8 +6,7 @@ from aicad.core.features import Box, Cylinder, Holes
 from aicad.core.part import Part
 from aicad.core.units import mm
 from aicad.core.xyz import xyz
-from aicad.hole import clearance
-from aicad.parts.data import _plain
+from aicad.parts.data import _maker_holes, _plain, _screw_hardware
 from aicad.parts.drive_data import ARDUINO_UNO, BoardSpec, FootSpec, board, foot
 
 WELL = 8 * mm  # the clear well round each board hole in the components envelope (assumed: an M3 head and its key)
@@ -40,10 +39,11 @@ class Foot(Part):
         self.base_frame = Datum.frame(normal="+z")
         self.port("base", self.base_frame, hardware=s)
         if s.family == "screw":  # R1: its hole for its screw, the head in its counterbore from below
-            self.hole = Holes(clearance(s.screw, d=_plain(s.hole_d), cbore=(_plain(s.cb_d), _plain(s.cb_depth)))
-                              ).through(self.body.bottom)
+            self.hole = Holes(_maker_holes(s.screw, s.hole_d, (s.cb_d, s.cb_depth))).through(self.body.bottom)
+            if s.screw is None:  # a foot of your own naming no screw: a bare hole, and the counterbore its own cut
+                self.counterbore = Holes(_plain(s.cb_d), _plain(s.cb_depth)).through(self.body.bottom)
             self.screw_frame = Datum.frame(at=(0 * mm, 0 * mm, -h + _plain(s.cb_depth)), normal="-z")
-            self.port("screw", self.screw_frame, hardware=s.screw)
+            self.port("screw", self.screw_frame, **_screw_hardware(s.screw))
 
 
 class Board(Part):
@@ -74,12 +74,10 @@ class Board(Part):
         self.slab = Box(_plain(s.length), _plain(s.width), t)
         # from the top, before the components envelope covers it: the screws go down into standoffs
         # R1: the board's own drawn hole (the Uno's Ø3.2, the EBB's Ø3.302) for its spec's screw
-        made = clearance(s.screw, d=_plain(s.hole_d)) if s.screw is not None else _plain(s.hole_d)
-        self.mounting_holes = Holes(made, at=points).through(self.slab.top)
+        self.mounting_holes = Holes(_maker_holes(s.screw, s.hole_d), at=points).through(self.slab.top)
         self.parts = Box(_plain(s.length), _plain(s.width), _plain(s.parts_h)).at(0 * mm, 0 * mm, t)
         self.top_frame = Datum.frame(at=(0 * mm, 0 * mm, t), normal="+z")
         self.wells = Holes(WELL, _plain(s.parts_h), at=points).through(self.parts.top)
-        self.port("mounting", self.mounting_holes, face=self.slab.bottom,
-                  **({"hardware": s.screw} if s.screw is not None else {}))
+        self.port("mounting", self.mounting_holes, face=self.slab.bottom, **_screw_hardware(s.screw))
         self.port("top", self.top_frame)
         self.port("bottom", self.slab.bottom, load="up")

@@ -40,7 +40,9 @@ class Nema(Part):
 
     def __init__(self, size=None, length=None, torque=None, inertia=None, *, model=None, brake=None, **params):
         if any(v is not None for v in (size, length, torque, inertia, model, brake)):
-            params["spec"] = nema(17 if size is None else size, length, torque, inertia, model=model, brake=brake)
+            # a model with no size is refused naming Nema(23, model=...): the models are NEMA 23s
+            params["spec"] = nema(17 if size is None and model is None else size, length, torque, inertia,
+                                  model=model, brake=brake)
         super().__init__(**params)
 
     def build(self):

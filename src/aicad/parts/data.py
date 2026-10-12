@@ -331,9 +331,16 @@ class NemaSpec(_BoughtIn):
 
     @property
     def part(self) -> str:
+        """The call that makes this spec: a model's, or the size and length; a brake that is not the model's own
+        said (`brake=1.5*N*m`)."""
+        from aicad.parts.drive_data import NEMA23_MODELS
+
+        own = NEMA23_MODELS[self.model].brake if self.model in NEMA23_MODELS else None
+        brake = (f", brake={self.brake.value:g}*N*m" if self.brake is not None and (
+            own is None or abs(self.brake.value - own.value) > 1e-9) else "")
         if self.model:
-            return f'Nema({self.size}, model="{self.model}")'
-        return f"Nema({self.size}, length={self.length.value:g}*mm)"
+            return f'Nema({self.size}, model="{self.model}"{brake})'
+        return f"Nema({self.size}, length={self.length.value:g}*mm{brake})"
 
     def pattern(self) -> list[tuple[Quantity, Quantity]]:
         """The four screws' centres about the shaft's axis, counter-clockwise from (-u, -v), for `Holes(at=)`."""
@@ -392,10 +399,16 @@ def nema(size: int = 17, length: Quantity | None = None, torque: Quantity | None
 
 def _model23(size, model, length=None) -> NemaSpec:
     """A NEMA 23 catalogue model's spec (R1): NEMA 23's face, the model's length, shaft, torque and brake."""
-    from aicad.parts.drive_data import nema23_model
+    from aicad.parts.drive_data import NEMA23_MODELS, nema23_model
 
-    if size != 23:
-        _refuse("Nema model", model, "models for NEMA 23 only", f"Nema({size}, length=...)")
+    if size != 23 or isinstance(size, bool):
+        known = isinstance(model, str) and model.strip().upper() in NEMA23_MODELS
+        fix = (f'Nema(23, model="{model.strip().upper()}")' if known else
+               f"Nema(23, model=...) with one of them" + (f", or a NEMA {size} by length, Nema({size}, length=40*mm)"
+                                                         if size in _LENGTHS and size != 23 else ""))
+        given = "Nema(model=...) with no size" if size is None else f"Nema({value_text(size)}, model=...)"
+        raise PartError(f"{given}: aicad.parts has models for NEMA 23 only ({', '.join(NEMA23_MODELS)}): {fix}",
+                        source=caller_source())
     found = nema23_model(model)
     if length is not None and abs(require(length, "length", "Nema length", caller_source()).value
                                   - found.length.value) > 1e-6:
@@ -419,8 +432,10 @@ def _torque(spec, torque, inertia):
     rotor = require(inertia, "inertia", "Nema inertia", source) if inertia is not None else (
         table.rotor if table is not None else None)
     if holding is None or rotor is None:
-        _refuse(f"Nema({spec.size}) torque data", f"{spec.length}", "torque data for NEMA 17 at 34, 40 and 48mm",
-                "give both: Nema(23, torque=1.26*N*m, inertia=300*g*cm**2) from your motor's datasheet")
+        raise PartError(f"Nema({spec.size}) of {spec.length} has no torque data in aicad.parts (it has NEMA 17 at 34, "
+                        f"40 and 48mm, and NEMA 23 by model: Nema(23, model=\"23HS22-2804S\"), aicad catalog nema23): "
+                        f"give both, Nema({spec.size}, torque=1.26*N*m, inertia=300*g*cm**2) from your motor's "
+                        f"datasheet", source=source)
     if table is None and spec.size == 23:  # R1: no curve of its own: Novanta's lower, by supply
         return MotorTorque(holding, rotor, None, None, None, None, NEMA23_SHAPE_SOURCE, curves=NEMA23_SHAPE)
     return MotorTorque(holding, rotor, *((table.current, table.resistance, table.inductance, table.pullout,

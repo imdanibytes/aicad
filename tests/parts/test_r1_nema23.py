@@ -57,6 +57,7 @@ def test_a_motor_by_model_and_its_brake():
     with pytest.raises(PartError) as exc:
         Nema(17, model="23HS22-2804S")
     assert "models for NEMA 23 only" in exc.value.message
+    assert 'Nema(23, model="23HS22-2804S")' in exc.value.message, exc.value.message  # T6-I2: the fix that works
     assert Nema(23, 56 * mm, model="23HS22-2804S").spec.length.value == 56  # its own length, restated
     with pytest.raises(PartError) as exc:
         Nema(23, 77 * mm, model="23HS22-2804S")
@@ -68,3 +69,67 @@ def test_a_declared_nema_23_takes_the_lower_of_novantas_curves():
     assert t.source is dd.NEMA23_SHAPE_SOURCE and t.supplies() == (24.0, 45.0, 75.0)
     fraction, volts, _ = t.at_supply(600, 48)
     assert volts == 45 and fraction == pytest.approx(min(57 / 102, 53 / 169))
+
+
+# --- the batch-3 review (T6-I2, the T6 minors) --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("call", [
+    lambda: Nema(model="23HS22-2804S"),  # no size: the natural call
+    lambda: Nema(17, model="23HS22-2804S"),
+    lambda: data.nema(model="23HS22-2804S"),
+])
+def test_a_model_without_size_23_names_nema_23_with_that_model(call):
+    """T6-I2: the refusal points at the model asked for, Nema(23, model=...), not at a NEMA 17 by length."""
+    with pytest.raises(PartError) as exc:
+        call()
+    assert 'Nema(23, model="23HS22-2804S")' in exc.value.message, exc.value.message
+    assert "Nema(17, length=" not in exc.value.message, exc.value.message
+
+
+def test_an_unknown_model_on_another_size_lists_the_models_and_the_size_by_length():
+    with pytest.raises(PartError) as exc:
+        Nema(17, model="17HS4401")
+    message = exc.value.message
+    assert "23HS22-2804S" in message and "Nema(17, length=" in message and 'Nema(23, model="17HS4401")' not in message
+
+
+def test_a_declared_nema_23_with_torque_only_names_the_models():
+    """The torque-data refusal names the NEMA 23 models beside NEMA 17's table."""
+    with pytest.raises(PartError) as exc:
+        Nema(23, torque=1.26 * N * m)
+    message = exc.value.message
+    assert 'Nema(23, model="23HS22-2804S")' in message and "NEMA 17 at 34, 40 and 48mm" in message, message
+
+
+def test_the_part_line_reproduces_a_brake_of_your_own():
+    """NemaSpec.part is the call that makes this spec: a model's own brake is the model's, one you give is said."""
+    assert data.nema(23, model="PKP268D28M-L").part == 'Nema(23, model="PKP268D28M-L")'
+    own = data.nema(23, model="23HS22-2804S", brake=1.5 * N * m)
+    assert own.part == 'Nema(23, model="23HS22-2804S", brake=1.5*N*m)', own.part
+    assert eval(own.part, {"Nema": Nema, "N": N, "m": m}).spec == own
+    plain = data.nema(23, brake=2 * N * m)
+    assert plain.part == "Nema(23, length=55*mm, brake=2*N*m)", plain.part
+
+
+def test_the_catalog_line_gives_the_supplies_and_the_brake():
+    extra = data.NEMA23_PKP268_BRAKE.extra()
+    assert extra["supplies"] == "24/45/75V (M-2231-3.0's curves)" and extra["brake"] == "2.26N·m", extra
+    assert data.NEMA23_M_2222.extra()["supplies"] == "24/45/75V", data.NEMA23_M_2222.extra()
+
+
+def test_the_star_import_has_the_nema_23_models():
+    """T6 concern: `from aicad.parts import *` gives the six NEMA23_* model constants."""
+    import aicad.parts as parts
+
+    names = {"NEMA23_23HS22", "NEMA23_23HS30", "NEMA23_PKP268", "NEMA23_PKP268_BRAKE", "NEMA23_M_2222",
+             "NEMA23_M_2231"}
+    assert names <= set(parts.__all__), names - set(parts.__all__)
+
+
+def test_the_roll_off_is_labelled_assumed_and_the_twin_note_says_it_is_scaled_by_holding():
+    """ROLL_OFF's 2x is a judgement, not Gecko's: its source says so; the twin's curve is scaled by holding torque
+    (the optimistic end), and its note says so."""
+    assert dd.ROLL_OFF.value == 2.0 and dd.ROLL_OFF.source.note.startswith("assumed:")
+    assert dd.ROLL_OFF.source.kind == "typical" and dd.ROLL_OFF.source.url == dd.GECKO.url
+    assert "holding torque" in dd.TWIN.note and "optimistic" in dd.TWIN.note, dd.TWIN.note

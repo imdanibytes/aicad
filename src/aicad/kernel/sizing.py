@@ -131,10 +131,11 @@ def _pullout(torque, speed_rpm: float, supply: float | None = None) -> tuple[flo
             return None, None, ""
         whose = (f"{torque.twin}'s curve, its closest twin" if torque.twin else
                  "the lower of Novanta's two curves" if torque.source is dd.NEMA23_SHAPE_SOURCE else "Novanta's curve")
-        words = (f"{whose} at {volts:g}V (for a {supply:g}V supply)" + (", past 1200rpm as 1/speed (Gecko)" if past
-                                                                        else ""))
-        return fraction, Input("pull-out", fraction, "datasheet" if not torque.twin else "typical",
-                               str(torque.source)), words
+        words = (f"{whose} at {volts:g}V (for a {supply:g}V supply)" +
+                 (f", past {_last_speed(torque, volts):g}rpm as 1/speed (Gecko)" if past else ""))
+        # a twin's curve, or a declared motor's assumed shape, is typical; a model's own curve the datasheet's
+        typical = torque.twin or getattr(torque.source, "kind", "typical") == "typical"
+        return fraction, Input("pull-out", fraction, "typical" if typical else "datasheet", str(torque.source)), words
     if supply is not None and supply < 24.0 - 1e-9:  # R1: MOONS' curves are 24V
         return None, None, ""
     if torque.pullout is not None and isinstance(getattr(torque.holding, "source", None), Source):
@@ -214,6 +215,12 @@ def _racking(node: Built, decl, reader, parts, centre, pull: float) -> str:
             f"rule, PBC, μ {dd.MU_PRINTED.value:g}: a placeholder){tail}")
 
 
+def _last_speed(torque, volts: float | None = None) -> float:
+    """The last speed (rpm) a motor's curve at `volts` is read to (its lowest supply's when None)."""
+    points = next((pts for v, pts in torque.curves if volts is None or abs(v - volts) < 1e-9), torque.curves[0][1])
+    return points[-1][0]
+
+
 def _no_curve(torque, speed_rpm: float, decl, drive) -> str:
     """Why no pull-out torque is read (R1): no supply given to a motor with curves by supply, a supply under its
     lowest curve, or a speed past its curve."""
@@ -227,14 +234,24 @@ def _no_curve(torque, speed_rpm: float, decl, drive) -> str:
     if not torque.curves:
         return (f"{speed_rpm:.0f}rpm ({decl.speed} on the {drive.what}) is past MOONS' pull-out curve (1800rpm, 24V): "
                 f"slow it, or {drive.slower}")
+    volts = torque.at_supply(speed_rpm, decl.supply)[1]
+    last = _last_speed(torque, volts)
     return (f"{speed_rpm:.0f}rpm ({decl.speed} on the {drive.what}) is past {decl.motor.path}'s pull-out curve "
-            f"(read to 1200rpm, carried as 1/speed to 2400rpm): slow it, or {drive.slower}")
+            f"(read to {last:g}rpm, carried as 1/speed to {dd.ROLL_OFF.value * last:g}rpm): slow it, or "
+            f"{drive.slower}")
 
 
 def _supply_fix(torque, decl) -> str:
-    """A NEMA 23's short torque at speed: a higher supply, when it has a higher curve (R1)."""
+    """A NEMA 23's short torque at speed: a higher supply, when it has a higher curve (R1), within what its winding
+    takes (Gecko's 32·√L, `drive_data.GECKO_SUPPLY`, when its inductance is known)."""
     higher = [v for v in torque.supplies() if decl.supply is not None and v > decl.supply + 1e-9]
-    return f", or a higher supply ({higher[0]:g}V: its pull-out holds to higher speeds)" if higher else ""
+    if not higher:
+        return ""
+    useful = dd.useful_supply(torque.inductance)
+    if useful is not None and higher[0] > useful + 1e-9:
+        return (f", or a higher supply up to about {useful:.0f}V (Gecko's 32·√L for its {torque.inductance:g}mH "
+                f"winding; its {higher[0]:g}V curve is past that)") if decl.supply < useful - 1e-9 else ""
+    return f", or a higher supply ({higher[0]:g}V: its pull-out holds to higher speeds)"
 
 
 def measure_drives(node: Built, decl, reader):

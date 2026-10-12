@@ -843,9 +843,9 @@ GECKO = Source("Geckodrive, step motor basics", "above the corner speed, torque 
                "the supply doubles the corner speed", "maker",
                url="https://www.forum.linuxcnc.org/media/kunena/attachments/28339/Step_motor_basics.pdf",
                note="R1: a curve read to 1200rpm is carried as 1/speed to twice that, then refused")
-STEPPERONLINE = Source("StepperOnline 23HS22-2804S and 23HS30-2804S (resellers' and the maker's titles)", "56mm, "
-                       "1.2 or 1.26N·m, 2.8A, 2.5mH; 76.5mm, 1.9 or 2.0N·m, 2.8A, 4.36mH, 500g·cm² (a search summary "
-                       "of its datasheet)", "typical",
+STEPPERONLINE = Source("StepperOnline 23HS22-2804S and 23HS30-2804S (resellers' and the maker's titles)",
+                       "56mm, 1.2 or 1.26N·m, 2.8A, 2.5mH; 76.5mm, 1.9 or 2.0N·m, 2.8A, 4.36mH, 500g·cm² (a search "
+                       "summary of its datasheet)", "typical",
                        url="https://ozrobotics.com/shop/nema-23-bipolar-1-8deg-1-26nm-and-2-8a-with-4-wires/",
                        note="the lower holding torque of the two listings is the value; omc-stepperonline.com was "
                             "blocked")
@@ -858,14 +858,30 @@ ROTOR_23_TYPICAL = Source("a 54 to 56mm NEMA 23's rotor inertia", "260g·cm² (N
 TWIN = Source("a NEMA 23 with no curve of its own", "its closest electrical twin's Novanta curve, as a fraction of "
               "its holding torque", "typical", url=_NOVANTA,
               note="assumed: the 23HS22 (2.5mH) takes the M-2222-3.0's (2.6mH), the 76mm motors the M-2231-3.0's "
-                   "(R1 research)")
+                   "(R1 research); scaled by holding torque, so the 23HS22 is credited 1.18x the M-2222's torque at "
+                   "speed and the PKP268 1.34x the M-2231's: the optimistic end, as pull-out at speed follows the "
+                   "winding and the supply more than the holding torque")
 BRAKE_TYPICAL = Source("a stepper's power-off brake", "its static torque taken as the motor's holding torque",
                        "typical", note="assumed: the research read the PKP268D28M-L's length and inertia, not its "
                                        "brake's torque; give Nema(..., brake=) from your datasheet")
 NEMA23_SHAPE_SOURCE = Source("a NEMA 23 with no model", "the lower of Novanta's two curves at each speed and supply, "
                              "as a fraction of holding", "typical", url=_NOVANTA,
                              note="assumed: a declared holding torque with no curve of its own")
-ROLL_OFF = Factor(2.0, GECKO)  # a curve is carried past its last speed (1/speed) to this times it
+ROLL_OFF_ASSUMED = Source("how far a pull-out curve is carried past its last reading", "as 1/speed (Gecko) to "
+                          "twice its last speed, then refused", "typical", url=GECKO.url,
+                          note="assumed: Gecko gives the 1/speed shape above the corner speed, not where it ends; "
+                               "twice the last reading is a judgement")
+ROLL_OFF = Factor(2.0, ROLL_OFF_ASSUMED)  # a curve is carried past its last speed (1/speed) to this times it
+GECKO_SUPPLY = Source("Geckodrive G203V manual", "'32 * (√mH inductance) = Power Supply Voltage'", "maker",
+                      url="https://logosfoundation.org/instrum_gwr/bug/datasheets/G203V_Motor_Drive.pdf",
+                      note="a rule of thumb: the supply past which a winding gains little (R1 research: 23HS22 about "
+                           "51V, 23HS30 and PKP268 about 67V)")
+SUPPLY_PER_ROOT_MH = Factor(32.0, GECKO_SUPPLY)
+
+
+def useful_supply(inductance: float | None) -> float | None:
+    """The highest supply (V) a winding of `inductance` (mH) makes use of, Gecko's 32·√L; None when unknown."""
+    return None if inductance is None or not inductance > 0 else SUPPLY_PER_ROOT_MH.value * math.sqrt(inductance)
 
 
 def _curve(f300, f600, f1200) -> tuple:
@@ -964,6 +980,7 @@ __all__ = [
     "INERTIA_CLOSED", "INERTIA_OPEN", "INSTALL_SLACK", "IdlerSpec", "KEYSTONE_FEET", "LM8UU_DYNAMIC", "LONG_SPAN",
     "MESH_TEETH", "MG90S", "MIN_GROOVES", "MIN_GROOVES_PREFERRED", "MIN_WRAP", "MISALIGN", "MKS_DLC32",
     "NEMA23_MODELS", "NEMA23_SHAPE", "Nema23Model", "nema23_model", "M2222_CURVES", "M2231_CURVES", "ROLL_OFF",
+    "SUPPLY_PER_ROOT_MH", "useful_supply",
     "MOTOR_TORQUE", "MU_BALL_BUSHING", "MU_NUT", "MU_PRINTED", "MU_RAIL", "MotorTorque", "PEN_MAX", "PULLEY_16T",
     "PULLEY_16T_9", "PULLEY_20T", "PULLEY_20T_9", "PULLEYS",
     "PULLOUT_SHAPE", "PulleySpec", "RACK_SPAN", "SAFETY", "SAG_LIMIT",

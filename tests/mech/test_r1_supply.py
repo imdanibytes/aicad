@@ -82,3 +82,48 @@ def test_a_declared_nema_17_without_a_table_has_moons_shape_at_24v_and_over_only
     assert _drives(motor_part=own, supply=48).status == "pass"
     c = _drives(motor_part=own, supply=12)
     assert c.status == "fail" and "no pull-out curve at 12V or under" in c.message and "24V or more" in c.message
+
+
+# --- the batch-3 review (T6-I1, the T6 minors) --------------------------------------------------------------------
+
+
+def test_a_declared_nema_23s_pull_out_is_typical_not_datasheet():
+    """T6-I1: a Nema(23, torque=, inertia=) has no curve of its own: the lower of Novanta's, assumed, so `typical`."""
+    own = lambda self: Nema(23, torque=1.26 * N * m, inertia=300 * g * CM2)  # noqa: E731
+    c = _drives(motor_part=own, supply=48)
+    assert _input(c, "pull-out").provenance == "typical", _input(c, "pull-out")
+    assert "the lower of Novanta's two curves" in _input(c, "pull-out").source
+
+
+def test_a_model_with_its_own_curve_reads_it_as_the_datasheets():
+    """An own-curve model (Novanta's M-2222-3.0) through drives: its curve, holding and rotor are the maker's."""
+    c = _drives(model="M-2222-3.0", supply=48)
+    assert c.status == "pass" and "Novanta's curve at 45V (for a 48V supply)" in c.message, c.message
+    assert [_input(c, n).provenance for n in ("pull-out", "holding", "rotor")] == ["datasheet"] * 3
+    assert _input(c, "pull-out").value == pytest.approx(76 / 102)
+
+
+def test_a_reseller_models_holding_and_assumed_rotor_are_typical():
+    """The 23HS22's holding torque is a reseller's (StepperOnline, typical), its rotor assumed (the M-2222's:
+    typical)."""
+    c = _drives(supply=48)
+    assert [_input(c, n).provenance for n in ("holding", "rotor")] == ["typical", "typical"]
+    assert "StepperOnline" in _input(c, "holding").source and "M-2222-3.0" in _input(c, "rotor").source
+
+
+def test_the_roll_off_speeds_in_the_messages_come_from_the_curve():
+    """Past the curve's last reading (1200rpm) as 1/speed to ROLL_OFF times it (2400rpm): the words are derived."""
+    from aicad.parts import drive_data as dd
+
+    c = _drives(supply=24, speed=1700 * mm / s, accel=200 * mm / s ** 2)  # 2550rpm
+    last = dd.M2222_CURVES[0][1][-1][0]
+    assert f"read to {last:g}rpm, carried as 1/speed to {dd.ROLL_OFF.value * last:g}rpm" in c.message, c.message
+
+
+def test_a_higher_supply_past_the_motors_useful_voltage_says_so():
+    """Gecko's 32·√L: the 23HS22's 2.5mH winding gains little past about 51V, so at 48V its 75V curve is not offered
+    as the fix without saying so."""
+    c = _drives(supply=48, speed=1300 * mm / s, accel=6000 * mm / s ** 2)
+    assert c.status == "fail", c.message
+    assert "up to about 51V (Gecko's 32·√L for its 2.5mH winding; its 75V curve is past that)" in c.message, \
+        c.message

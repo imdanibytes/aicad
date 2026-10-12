@@ -50,9 +50,10 @@ cache, `<root>/.aicad/cache`, as the worker does.
 
 Output: the text form is concise and deterministic, with sources relative
 to the project root. A build's text form leads with its counts line (`ok —
-18 checks passed, 1 warning` or `FAILED — 1 error, 0 checks passed, 1
-failed`), then a row per error, failed check (with what it measured and
-needs), warning and info; passing checks are only counted unless `aicad
+18 checks passed, 1 warning` or `FAILED — 1 error (bad-override), 0 checks
+passed, 1 failed`: the first error's code is on the line, and with several
+`3 errors (bad-override, +2)`), then a row per error, failed check (with what
+it measured and needs), warning and info; passing checks are only counted unless `aicad
 build --checks` or `aicad test --checks` lists them too (L1). `--json`
 prints the action's structured reply on one line: `BuildResult.to_dict()`
 for `build`, the action's output (`"schema": 1`) for the others, with each

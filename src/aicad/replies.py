@@ -712,7 +712,7 @@ def build_summary(result: dict) -> dict:
 
 
 def build_status(build_text: str) -> str:
-    """`build FAILED — 1 error, 0 checks passed`: the status line (the first
+    """`build FAILED — 1 error (bad-override), 0 checks passed`: the status line (the first
     line) of a build's text form, labelled."""
     lines = build_text.splitlines()
     return f"build {lines[0]}" if lines else "build FAILED"

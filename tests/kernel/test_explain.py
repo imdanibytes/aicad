@@ -320,7 +320,7 @@ def test_the_text_form_shows_the_detail_indented_under_the_row_only_in_debug():
     assert len(plain.splitlines()) == 2  # the summary and the row
 
     lines = format_result(build(ThinPlateFillet(), debug=True)).splitlines()
-    assert lines[0] == "FAILED — 1 error, 0 checks passed"
+    assert lines[0] == "FAILED — 1 error (feature-failed), 0 checks passed"
     assert "feature-failed" in lines[1]
     assert lines[2].startswith("    OCCT: BRepFilletAPI_MakeFillet: IsDone()=False")
     assert lines[3].startswith("    Traceback")

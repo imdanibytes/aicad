@@ -145,7 +145,7 @@ def test_modelling_error_becomes_one_error_diagnostic():
     assert d.code == "feature-failed"
     assert d.path == "bad_fillet.round"
     assert d.source == f"{HERE}:{line_of('marker: bad-fillet')}"
-    assert format_result(result).splitlines()[0] == "FAILED — 1 error, 0 checks passed"
+    assert format_result(result).splitlines()[0] == "FAILED — 1 error (feature-failed), 0 checks passed"
 
 
 def test_error_in_record_becomes_a_diagnostic_with_its_source():
@@ -635,7 +635,7 @@ def fixture_result() -> BuildResult:
 
 def test_text_form_exact_layout():
     assert format_result(fixture_result()) == "\n".join([
-        "FAILED — 1 error, 1 check passed, 1 failed, 1 warning, 1 info",
+        "FAILED — 1 error (feature-failed), 1 check passed, 1 failed, 1 warning, 1 info",
         "parts/bracket.py:14   bracket.upright  error    feature-failed      fillet r=3mm failed",
         "parts/shelf.py:9      shelf            FAIL     screw reach         measured 3.1mm, expected >= 4mm",
         "parts/box.py:3        box              warning  thin-wall           wall is 0.5mm thick"
@@ -652,7 +652,32 @@ def test_text_form_summary_pluralises():
                      Diagnostic("warning", "thin-wall", "a", "t"), Diagnostic("warning", "thin-wall", "b", "u")],
         checks=[CheckResult("c1", "a", "fail", "m"), CheckResult("c2", "a", "fail", "n")],
     )
-    assert format_result(result).splitlines()[0] == "FAILED — 2 errors, 0 checks passed, 2 failed, 2 warnings"
+    assert format_result(result).splitlines()[0] == "FAILED — 2 errors (no-effect, +1), 0 checks passed, 2 failed, 2 warnings"
+
+
+def test_the_counts_line_names_the_first_errors_code():
+    # a reader of the counts line alone (a grep for it) learns why the build failed: the first error's code
+    one = BuildResult(built=None, diagnostics=[Diagnostic("error", "bad-override", "a", "x")], checks=[])
+    assert format_result(one).splitlines()[0] == "FAILED — 1 error (bad-override), 0 checks passed"
+
+    # several: the first (tree order) code, then how many more errors follow, whatever their codes
+    three = BuildResult(
+        built=None,
+        diagnostics=[Diagnostic("warning", "thin-wall", "a", "w"),
+                     Diagnostic("error", "bad-override", "a", "x"), Diagnostic("error", "unknown-param", "b", "y"),
+                     Diagnostic("error", "bad-override", "c", "z")],
+        checks=[],
+    )
+    assert format_result(three).splitlines()[0] == "FAILED — 3 errors (bad-override, +2), 0 checks passed, 1 warning"
+
+    # an allowed error is not counted, so it is neither the named one nor in the +N
+    allowed = BuildResult(
+        built=None,
+        diagnostics=[Diagnostic("error", "feature-failed", "a", "x", suppressed_reason="known"),
+                     Diagnostic("error", "unit-mismatch", "b", "y")],
+        checks=[],
+    )
+    assert format_result(allowed).splitlines()[0] == "FAILED — 1 error (unit-mismatch), 0 checks passed"
 
 
 def test_ok_summary_counts_passed_checks_warnings_and_info_but_not_allowed():

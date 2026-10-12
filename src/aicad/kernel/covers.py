@@ -102,6 +102,7 @@ def measure_covers(node: Built, decl):
         if all(abs(c) < 1e-9 for c in cs):  # it moves neither, or only across the area's plane (a Z over a table)
             unused.append(slide)
             continue
+        _square(node, decl, slide, plane, cs)
         for k, c in enumerate(cs):
             lo, hi = (slide.lo - slide.at) * c, (slide.hi - slide.at) * c
             reach[k][0] += min(lo, hi)
@@ -171,6 +172,27 @@ def _off_plane(side: str, stays: str, gap: float, normal) -> str:
 
 
 PARALLEL = 1e-9  # 1 - |cos| under this: two slides along one line
+SQUARE = 1e-6  # a slide's in-plane travel off an axis by under this fraction: along it (turns' SQUARE_EPS)
+
+
+def _square(node: Built, decl, slide, plane, cs) -> None:
+    """Refuse a slide that moves the tip across the area off the plane's two axes (final review carry-over 7): the
+    reach is read as a rectangle along them, each slide's range added along each axis it moves, so one diagonal slide
+    read as the square its line spans; slides along them are square to each other, as turns' box takes them."""
+    from aicad.checks import short_name
+    from aicad.core.graph import ModelError
+
+    big = max(range(len(cs)), key=lambda k: abs(cs[k]))
+    small = min(abs(c) for c in cs)
+    if small <= SQUARE * abs(cs[big]):
+        return
+    off = math.degrees(math.atan2(small, abs(cs[big])))
+    names = " and ".join(name for name, _ in plane)
+    raise ModelError(f"covers by: {short_name(slide.part)} moves the tip across the area {off:.3g}deg off "
+                     f"{plane[big][0]}: covers reads the reach as a rectangle along {names}, which square slides "
+                     f"along them make, not a slanted line: give by= slides along {names} (Slide along=), or check it "
+                     f"from the assembly whose axes they run along", path=node.part.path, code="bad-check-args",
+                     source=decl.source)
 
 
 def _once(node: Built, decl, tip_part, owner) -> None:

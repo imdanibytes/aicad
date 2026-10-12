@@ -1007,3 +1007,21 @@ def test_combine_moves_a_nested_unit_by_its_deepest_moved_sub_assembly_in_any_or
     one, two = (_at(_step_moves(node, Decl, combine(list(order)).moves), "h.arm.slider", (40.0, 0.0, 0.0))
                 for order in ((turn, lift), (lift, turn)))
     assert one == two and one[1] != 0.0 and abs(one[0]) < 1e-6, (one, two)  # turned off +x, then lifted
+
+
+def test_covers_refuses_a_slide_across_the_area_off_its_axes():
+    """Final review carry-over 7: covers read the reach as a rectangle along the checking assembly's axes, so one
+    diagonal slide "reached all of" 80 x 80 (its line read as the square it spans). A slide moving the tip across
+    the area off those axes is refused, as turns refuses a box not square, naming how far off and the fix."""
+    class Diagonal(Mill):
+        def checks(self):
+            x, y, z = self.slides()
+            diag = mech.Slide(self.head, along=(1.0, 1.0, 0.0), range=(-60 * mm, 60 * mm), at=0 * mm,
+                              carried=[self.pin])
+            area = (xyz(x=-40 * mm, y=-40 * mm, z=12 * mm), xyz(x=40 * mm, y=40 * mm, z=12 * mm))
+            yield mech.covers(self.pin.tip, area, by=[diag, z], name="covers")
+
+    c = _check("covers", base=Diagonal)
+    assert not c.passed and c.code == "bad-check-args", (c.code, c.message)
+    assert "covers by: head moves the tip across the area 45deg off x" in c.message, c.message
+    assert "give by= slides along x and y (Slide along=)" in c.message, c.message

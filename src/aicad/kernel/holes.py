@@ -418,17 +418,34 @@ def _through_length(target: TaggedShape, f: Frame, centre: Vec, segments, everyt
         note = (THROUGH_CODE, f"{feature.spec}: aicad could not measure the material it starts in, so it goes "
                               f"through everything on its axis, as Holes(diameter) does; give depth= to stop it")
     if seat and thick <= seat + 1e-9:
+        seam = _seam_plate(feature)
         if feature.spec.purpose == "nut_trap":  # D1: its pocket (and any inset) where a seat would be
             raise HoleError(
                 f"the body is {thick:g}mm thick at this hole but {feature.spec}'s pocket reaches {seat:g}mm deep: "
-                f"thicken the body to more than {seat:g}mm, use a smaller screw, or a shallower inset=",
+                + (seam or f"thicken the body to more than {seat:g}mm, use a smaller screw, or a shallower inset="),
                 path=feature.path, source=feature._source)
         raise HoleError(
             f"the body is {thick:g}mm thick at this hole but {feature.spec}'s seat is {seat:g}mm deep: "
-            f"thicken the body to more than {seat:g}mm, use a smaller screw, or a shallower seat "
-            f"(a counterbore)",
+            + (seam or f"thicken the body to more than {seat:g}mm, use a smaller screw, or a shallower seat "
+                       f"(a counterbore)"),
             path=feature.path, source=feature._source)
     return length, note
+
+
+def _seam_plate(feature) -> str | None:
+    """For a seam hole of an fdm.split piece (`seam_screws_<k>`, `seam_nuts_<k>`), the plate its seam was sized for and
+    the fix, in place of thickening the body: the seam's plies and screws come from the split's extent (the A1
+    after-probe 3's stuck point 9); None for any other hole."""
+    piece = getattr(type(feature.owner), "fdm_split", None)
+    kind, _, k = feature.path.rpartition(".")[2].rpartition("_")
+    if piece is None or kind not in ("seam_screws", "seam_nuts") or not k.isdigit():
+        return None
+    seam = next((s for s in piece[1] if s.index == int(k)), None)
+    if seam is None:
+        return None
+    return (f"fdm.split sized seam {seam.index} for a plate {seam.z1 - seam.z0:g}mm thick (z {seam.z0:g} to "
+            f"{seam.z1:g}mm, its extent), and the plate is thinner here: give fdm.split the plate's own "
+            f"extent=((x0, y0, z0), (x1, y1, z1)) in the part's axes, or a plate that thick")
 
 
 def _fitted(segments: list[ResolvedSegment], length: float, feature) -> list[ResolvedSegment]:

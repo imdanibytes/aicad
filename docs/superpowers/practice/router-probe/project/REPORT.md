@@ -109,3 +109,21 @@ One file per made piece, `print/<part>.step` (machining file, the cnc parts) and
 Bought-in parts (rails, carriages, screws, nuts, supports, motors, couplers, spindle, tool, board, feet, chain) are skipped by the exporter: they are in `router.step` only.
 
 Rebuild: `cd /Users/danibytes/workspace/aicad && uv run aicad build parts/router.py --root docs/superpowers/practice/router-probe/project --no-skills --checks`; variants `-o z_pos=-40mm` and `-o work_h=50mm -o z_pos=40mm`; corners `aicad measure ... -o x_pos=150mm -o y_pos=-150mm -o z_pos=-40mm "bbox(x.z.tool.shank)" "bbox(y.spoil.board)"`.
+
+---
+
+## Controller's notes
+
+The agent's write of this file was refused, so the controller saved its report text above verbatim.
+
+**Stuck point 10's unexplained `FAILED — 1 error`** was not a cache race. The probe's zsh loop passed `"-o work_h=50mm -o z_pos=40mm"` as one word: zsh does not split an unquoted `$var`. argparse then read `work_h` as `"50mm -o z_pos=40mm"`, a `bad-override`. Two fixes on master:
+- f1e9e9db refuses several overrides in one argument, naming the fix;
+- d89e677a puts the first error's code on the counts line (`FAILED — 1 error (bad-override), ...`), so a grep of that line still says why.
+
+**Small items fixed on master after this probe** (75f603e0):
+- `bbox(x.tool)` and every part measure work on an exported part;
+- `mdf`, `hdf` and `hardboard` are built-in materials;
+- `drives` names the weight it adds on a vertical slide;
+- `export --each` writes a machined (`cnc`) part as STEP under `out/machine/`.
+
+**Research for the router's next milestone:** `docs/superpowers/research/reports/Router drive parts and tool tip.md`.

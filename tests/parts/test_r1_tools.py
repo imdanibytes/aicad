@@ -322,3 +322,12 @@ def test_a_cutter_on_a_holds_path_has_carbides_stiffness_and_strength():
     assert carbide.e.value == pytest.approx(600000) and carbide.yield_.value == pytest.approx(1440)
     assert carbide.e.source.kind == "typical" and carbide.e.source.note.startswith("assumed:")
     assert "azom.com" in carbide.e.source.url
+
+
+def test_a_collet_for_another_nut_names_each_head_that_takes_one():
+    """Batch 4 (B3 minor): heads were matched by their collet's name, so the C3D_ER11_8 (the ER11 nut's) named no
+    head; each head is named by its nut, with the collet it takes."""
+    with pytest.raises(PartError) as exc:
+        EndMill("C3D_211", collet="ERM11").record()
+    message = exc.value.message
+    assert "the VFD65_1500W takes C3D_ER11_8" in message and "the VFD80_2200W takes ER20" in message, message

@@ -82,8 +82,9 @@ CUT_MATERIALS = {
 @dataclass(frozen=True)
 class Cut:
     """A cut's mean forces (R1): `ft` the mean tangential force, `feed`, `across` and `axial` its slot averages (by
-    the slot's ratios when ae < D: then their split is not exact, `ft` is); `kc` the coefficient used (N/mm²), `hm` the mean chip thickness (mm, Kienzle's) or None; `cap` the spindle's
-    power at the cutter over the cutting speed (F̄t at most that), or None; `text` the working, sources and spread."""
+    the slot's ratios when ae < D: then their split is not exact, `ft` is); `kc` the coefficient used (N/mm²), `hm`
+    the mean chip thickness (mm, Kienzle's) or None; `cap` the spindle's power at the cutter over the cutting speed
+    (F̄t at most that), or None; `text` the working, sources and spread."""
 
     ft: Quantity
     feed: Quantity
@@ -148,6 +149,10 @@ def cutting_force(material, cutter, *, fz, ap, ae, spindle=None, rpm=None, kc=No
                          f"another give its coefficient, kc=300*N/mm**2 (unit power: 2730/K, K its in³/min per hp)",
                          code="bad-check-args", source=source)
     phi = math.acos(max(-1.0, 1 - 2 * ae_ / D))
+    if not phi > 0:  # batch 4: a width under about 1e-16 x D reads no engagement at all
+        raise ModelError(f"cutting_force ae {ae}: too narrow for the {spec.d} cutter to engage (its engagement angle "
+                         f"reads 0): give the width the cutter takes, a slot ae={D:g}*mm or a part of it",
+                         code="bad-check-args", source=source)
     hm = 2 * fz_ * ae_ / (D * phi)
     if kc is not None:
         k, how, band = require(kc, "stress", "cutting_force kc", source).value, "your kc", None
@@ -164,8 +169,8 @@ def cutting_force(material, cutter, *, fz, ap, ae, spindle=None, rpm=None, kc=No
     feed, across, axial = math.pi / 4 * RADIAL.value * ft, math.pi / 4 * ft, AXIAL.value * ft
     f = lambda x: force_text(Quantity(x, "force"))  # noqa: E731
     slot = ae_ >= D - 1e-9
-    split = ("slot means" if slot else f"by the slot's ratios (the research gives a slot's: at ae {ae_:g}mm, under "
-                                       f"D {D:g}mm, the split is not exact; F̄t is)")
+    split = ("slot means" if slot else f"by the slot's ratios (published for a slot: at ae {ae_:g}mm, under D "
+                                       f"{D:g}mm, the split is not exact; F̄t is)")
     text = (f"F̄t {f(ft)} (kc·ap·ae·fz·z/(π·D), {SANDVIK.title}): kc {k:.0f}N/mm², {how}; ap {ap_:g} x ae {ae_:g}mm, "
             f"fz {fz_:g}mm, {z} flutes on Ø{D:g}; {split}: along the feed {f(feed)}, across {f(across)}, "
             f"axial {f(axial)} ({SLOT_AVERAGE.title})")

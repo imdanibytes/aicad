@@ -406,7 +406,8 @@ def _model23(size, model, length=None) -> NemaSpec:
         known = isinstance(model, str) and model.strip().upper() in NEMA23_MODELS
         fix = (f'Nema(23, model="{model.strip().upper()}")' if known else
                "Nema(23, model=...) with one of them" + (f", or a NEMA {size} by length, Nema({size}, length=40*mm)"
-                                                         if size in _LENGTHS and size != 23 else ""))
+                                                         if isinstance(size, int) and size in _LENGTHS and size != 23
+                                                         else ""))
         given = "Nema(model=...) with no size" if size is None else f"Nema({value_text(size)}, model=...)"
         raise PartError(f"{given}: aicad.parts has models for NEMA 23 only ({', '.join(NEMA23_MODELS)}): {fix}",
                         source=caller_source())

@@ -155,3 +155,21 @@ def test_a_profile_of_your_own_weighs_its_own_mass_and_leaves_the_registry_alone
     assert grams == pytest.approx(1000, rel=0.005) and MATERIALS == before
     for spec in fd.EXTRUSIONS.values():
         assert MATERIALS[spec.material] == pytest.approx(spec.effective_density(), rel=0.002), spec.name
+
+
+@pytest.mark.parametrize("field, words", [("mass", "give mass_per_m= above zero"), ("slots", "an outline (w=, h=)")])
+def test_a_profile_of_your_own_with_no_mass_or_no_section_is_refused(field, words):
+    """Batch 4 (B3 minor): ExtrusionSpec.effective_density refuses a spec it cannot weigh, naming the fields."""
+    import dataclasses
+
+    from aicad.core.units import Quantity
+
+    change = ({"mass_per_m": Quantity(0, "linear density")} if field == "mass" else
+              {"slot_depth": Quantity(500, "length")})  # its slots' channels wider than its outline
+    mine = dataclasses.replace(fd.HFS5_2040, name="MY-2040", **change)
+    with pytest.raises(PartError) as exc:
+        mine.effective_density()
+    assert exc.value.code == "bad-part" and "ExtrusionSpec MY-2040 has no mass or no section" in exc.value.message
+    assert words in exc.value.message, exc.value.message
+    result = build(Extrusion(spec=mine, length=100 * mm))
+    assert not result.ok and words in result.diagnostics[0].message, result.diagnostics[0].message

@@ -232,8 +232,8 @@ def holder_fix(cutter: EndMillSpec, holder: ColletSpec) -> str:
     fits = [] if holder.system == "router" else [
         c for c in COLLETS.values() if c.system == holder.system and c is not holder and c.holds(cutter.shank)]
 
-    def same_nut(c):
-        return abs(c.nut_d.value - holder.nut_d.value) < 1e-6 and abs(c.nut_l.value - holder.nut_l.value) < 1e-6
+    def same_nut(c, other=holder):
+        return abs(c.nut_d.value - other.nut_d.value) < 1e-6 and abs(c.nut_l.value - other.nut_l.value) < 1e-6
 
     here = [c.name for c in fits if same_nut(c)]
     there = [c.name for c in fits if not same_nut(c)]
@@ -242,10 +242,12 @@ def holder_fix(cutter: EndMillSpec, holder: ColletSpec) -> str:
     if here:
         fixes.append(f"a collet that holds it in this nut ({_names(here)})")
     if there:
-        heads = [h.name for h in SPINDLES.values() if h.collet in there]
-        said = " and ".join(heads) + (" takes one" if len(heads) == 1 else " take one each")
+        # batch 4: a head by its own collet's nut, so the C3D_ER11_8 names the ER11 heads (not by its collet's name)
+        heads = [(h.name, [c.name for c in fits if c.name in there and same_nut(c, COLLETS[h.collet])])
+                 for h in SPINDLES.values() if h.collet in COLLETS]
+        said = ", ".join(f"the {head} takes {' or '.join(names)}" for head, names in heads if names)
         fixes.append(f"{'one' if here else 'a collet that holds it'} in a head with another nut ({_names(there)}"
-                     + (f": the {said})" if heads else ")"))
+                     + (f": {said})" if said else ")"))
     if cutters:
         fixes.append(f"a cutter the {holder.name} holds ({', '.join(cutters)})")
     fixes.append('a ColletSpec(..., system="router") of your own for this shank, from your router\'s maker'
@@ -376,8 +378,9 @@ def _head(name, family, clamp, body, nose_d, kg, p_in, p_out, lo, hi, collet_nam
     w, h = (None, None) if section is None else (s(section[0] * mm), s(section[1] * mm))
     return ToolSpec(name, family, s(clamp * mm, clamp_src), s(body * mm, body_src), s(nose_d * mm, nose_d_src),
                     s(kg * 1000 * g, mass_src), s(p_in * W, in_src), s(p_out * W, out_src), s(lo * rpm, lo_src),
-                    s(hi * rpm), collet_name, None if nose is None else s(nose * mm), None if band is None else s(band * mm),
-                    None if runout is None else s(runout * mm), section_w=w, section_h=h)
+                    s(hi * rpm), collet_name, None if nose is None else s(nose * mm),
+                    None if band is None else s(band * mm), None if runout is None else s(runout * mm), section_w=w,
+                    section_h=h)
 
 
 DC52_500W = _head("DC52_500W", "spindle", 52, 155, 16, 1.4, 500, 190, 3000, 12000, "ERM11", DC52, runout=0.05,

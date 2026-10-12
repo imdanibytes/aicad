@@ -4,9 +4,8 @@ cap; no default force. The research's table, row by row."""
 import pytest
 
 from aicad import N, mm, rpm
-from aicad.core.units import force_text
 from aicad.core.graph import ModelError
-from aicad.core.units import Quantity
+from aicad.core.units import Quantity, force_text
 from aicad.parts import EndMill, cutting, cutting_force, tool_data as td
 
 C6_2 = td.EndMillSpec("MY_6MM_2F", 6 * mm, 6 * mm, 20 * mm, 50 * mm, 2)  # the research's 6mm two-flute
@@ -146,6 +145,7 @@ def test_a_partial_width_cut_says_its_components_are_the_slots_ratios():
     """The components are the slot's means (π/4 splits): exact for ae = D only; F̄t holds at any width."""
     adaptive = str(cutting_force("aluminium_6061", C6_2, fz=0.03 * mm, ap=6 * mm, ae=0.6 * mm))
     assert "slot means" not in adaptive and "the slot's ratios" in adaptive, adaptive
+    assert "the research" not in adaptive and "published for a slot" in adaptive, adaptive  # batch 4: the agent's words
     assert "slot means" in str(cutting_force("aluminium_6061", C6_2, fz=0.03 * mm, ap=0.5 * mm, ae=6 * mm))
 
 
@@ -156,3 +156,11 @@ def test_kienzles_band_is_said_to_widen_outside_the_measured_chip_thickness():
     assert thin.hm < 0.016 and "outside the measured hm 0.016 to 0.078mm" in str(thin), str(thin)
     inside = cutting_force("aluminium_6061", C6_2, fz=0.05 * mm, ap=1 * mm, ae=6 * mm)
     assert 0.016 <= inside.hm <= 0.078 and "outside the measured" not in str(inside), str(inside)
+
+
+def test_a_width_too_thin_to_engage_the_cutter_is_refused():
+    """Batch 4 (B3 minor): ae under about 1e-16 x D read an engagement angle of 0 and divided by it."""
+    with pytest.raises(ModelError) as exc:
+        cutting_force("aluminium_6061", C6_2, fz=0.03 * mm, ap=1 * mm, ae=1e-17 * mm)
+    assert exc.value.code == "bad-check-args" and "too narrow" in exc.value.message, exc.value.message
+    assert "ae=6*mm" in exc.value.message

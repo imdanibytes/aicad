@@ -145,3 +145,10 @@ def test_a_nema_23_of_your_own_screw_drops_the_catalogs_assumed_label():
     assert data.NEMA23.extra()["screw"].startswith("M4 (assumed:")
     assert dataclasses.replace(data.NEMA23, screw=M5).extra()["screw"] == "M5"
     assert dataclasses.replace(data.NEMA23, screw=M4).extra()["screw"].startswith("M4 (assumed:")
+
+
+def test_a_model_on_a_size_that_is_no_number_is_refused_cleanly():
+    """Batch 4 (B3 minor): an unhashable size raised a stray TypeError on the way to the refusal."""
+    with pytest.raises(PartError) as exc:
+        Nema([17], model="zzz")
+    assert "aicad.parts has models for NEMA 23 only" in exc.value.message, exc.value.message

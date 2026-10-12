@@ -41,21 +41,26 @@ def _moving_mass(reader, parts) -> tuple[float, tuple | None]:
     return mass_and_centre(nodes, reader.profile)
 
 
-def _bearings(moving):
+def _bearings(moving, reader=None):
+    """The linear bearings and rail carriages among `moving`; with `reader`, also any inside a moved sub-assembly
+    (R1 batch 9, probe c: a Slide of a gantry holding its own carriages found none, and charged a printed bushing's
+    μ 0.25: 90.6N of friction against 5.8N)."""
     from aicad.parts.linear import Carriage, LinearBearing
 
+    if reader is not None:
+        moving = list(dict.fromkeys(n.part for p in moving for top in reader.nodes(p) for n in nodes(top, tools=False)))
     balls = [p for p in moving if isinstance(p, LinearBearing)]
     rails = [p for p in moving if isinstance(p, Carriage)]
     return balls, rails
 
 
-def _friction(decl, m_kg: float, moving, normal: float) -> tuple[float, list, str]:
+def _friction(decl, m_kg: float, moving, normal: float, reader=None) -> tuple[float, list, str]:
     """The friction force (N) of the slide's bearings and its inputs: ball bushings THK's μ and 0.3N of seal drag
     each; rail carriages THK's μ; none: a printed bushing's 0.25 (a placeholder). `normal`: the share of the weight
     square to the slide (Oriental's μ·m·g·cosθ)."""
     if decl.friction is not None:
         return decl.friction.value, [Input("friction", decl.friction, "declared")], ""
-    balls, rails = _bearings(moving)
+    balls, rails = _bearings(moving, reader)
     weight = m_kg * G_MM / 1000 * normal
     if balls or rails:
         mu = dd.MU_BALL_BUSHING if balls else dd.MU_RAIL
@@ -213,7 +218,7 @@ def _racking(node: Built, decl, reader, parts, centre, pull: float) -> str:
     gap = tuple(y - x for x, y in zip(a, b))
     along = sum(c * d for c, d in zip(gap, v))
     w = tuple((c - along * d) / span for c, d in zip(gap, v))  # across the rods, in their plane
-    balls, _ = _bearings(parts)
+    balls, _ = _bearings(parts, reader)
     tail = (f", the rods {_mm(span)} apart, {'under' if span < dd.RACK_SPAN.value else 'over'} the 1m a "
             f"driven-follower gantry takes (Linear Motion Tips)")
     if balls:
@@ -356,7 +361,7 @@ def _axis(node: Built, decl, reader, axes: Built | None = None) -> _Axis:
     v = placed_direction(frame_of(node, slide), slide.vector)
     up = v[2]
     up = 0.0 if abs(up) < 1e-9 else up  # level within rounding: no weight along it
-    fric, f_inputs, caveat = _friction(decl, bare / 1000, carried, math.sqrt(max(1 - up * up, 0.0)))
+    fric, f_inputs, caveat = _friction(decl, bare / 1000, carried, math.sqrt(max(1 - up * up, 0.0)), reader)
     rise = abs(up) * grams / 1000 * G_MM / 1000  # N: a slide that lifts carries its weight, its chains' at most
     rise_lo = abs(up) * bare / 1000 * G_MM / 1000  # and at least its own (a chain's share then ~0)
     tilt = math.degrees(math.asin(min(abs(up), 1.0)))

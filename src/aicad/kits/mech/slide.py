@@ -98,7 +98,10 @@ class Slide(Exported):
         position = lo if at is None else require(at, "length", "Slide at", source).value
         self.check(position, "Slide at", source)
         self.part, self.vector, self.at = part, vector, position
-        self.carried = expand(carried, "Slide carried", source)
+        # R1 batch 9 (probe c): a part of a sub-assembly the slide already moves (its part, or one carried) moves with
+        # it as a unit: taken, once (it was refused "inside gantry, which does not export this motion")
+        listed = expand(carried, "Slide carried", source)
+        self.carried = tuple(c for c in listed if not _within(c, (part, *listed)))
         self.rides = expand(rides, "Slide rides", source)
         self.chains = _chains(chains, source)
         both = next((c for c in self.chains if any(c is m for m in self.moving)), None)
@@ -151,6 +154,20 @@ class Slide(Exported):
         move, half = self.shift(p), self.half(p)
         return Moved(self.label(p), (*((m, move) for m in self.moving), *((c, half) for c in self.chains)),
                      (self,))  # A1: held to its export
+
+
+def _within(p, moving) -> bool:
+    """Whether part `p` lies inside one of `moving` (an assembly among them holds it, at any depth). Read through
+    `_owner`, as `short_name` does: the assembly declaring the slide may be recording, and `.owner` refuses that."""
+    def up(x):
+        return x.owner if isinstance(x, PartPattern) else x.__dict__.get("_owner")
+
+    owner = up(p)
+    while owner is not None:
+        if any(owner is m for m in moving):
+            return True
+        owner = up(owner)
+    return False
 
 
 def _chains(chains, source) -> tuple:

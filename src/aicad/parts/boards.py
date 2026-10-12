@@ -4,12 +4,36 @@ DLC32), each with its sourced outline and holes. Pure Python."""
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder, Holes
 from aicad.core.part import Part
-from aicad.core.units import mm
+from aicad.core.units import Quantity, mm, value_text
 from aicad.core.xyz import xyz
-from aicad.parts.data import _bare_cbore, _maker_holes, _plain, _screw_hardware
+from aicad.errors import caller_source
+from aicad.parts.data import PartError, _bare_cbore, _maker_holes, _plain, _screw_hardware
 from aicad.parts.drive_data import ARDUINO_UNO, BoardSpec, FootSpec, board, foot
 
 WELL = 8 * mm  # the clear well round each board hole in the components envelope (assumed: an M3 head and its key)
+
+
+def _window(s) -> None:
+    """Batch 8 (carry-over 10): a foot's load window is two masses, each above zero, the least first; else refused,
+    naming the field (a plain number crashed feet_ok, a force was read as grams)."""
+    def kg(q) -> str:
+        return f"{q.value / 1000:.3g}kg"
+
+    for name in ("load_min", "load_max"):
+        q = getattr(s, name)
+        if q is None:
+            continue
+        if not isinstance(q, Quantity) or q.dim != "mass":
+            raise PartError(f"FootSpec {s.name}: {name}= {value_text(q)} is not a mass: its maker's load per foot as "
+                            f"a mass, FootSpec(..., {name}={2 if name == 'load_min' else 6}*kg)",
+                            source=caller_source())
+        if not q.value > 0:
+            raise PartError(f"FootSpec {s.name}: {name}= {kg(q)}: a foot's load window is above zero, FootSpec(..., "
+                            f"{name}={2 if name == 'load_min' else 6}*kg)", source=caller_source())
+    if s.load_min is not None and s.load_max is not None and s.load_min.value > s.load_max.value:
+        raise PartError(f"FootSpec {s.name}: load_min= {kg(s.load_min)} is over load_max= {kg(s.load_max)}: the least "
+                        f"load per foot first, FootSpec(..., load_min={kg(s.load_max)[:-2]}*kg, "
+                        f"load_max={kg(s.load_min)[:-2]}*kg)", source=caller_source())
 
 
 class Foot(Part):
@@ -34,6 +58,7 @@ class Foot(Part):
 
     def build(self):
         s = self.spec
+        _window(s)
         d, h = _plain(s.d), _plain(s.h)
         if s.family == "square":
             self.body = Box(d, d, h).at(0 * mm, 0 * mm, -h)

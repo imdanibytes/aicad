@@ -142,9 +142,10 @@ def weight_forces(node: Built, reader, names, case: str = "weight") -> list[Forc
 def drive_forces(node: Built, decl, reader, case: str) -> list[Force]:
     """A `drives` check's peak force, m·a plus its slide's friction (the check's own figures: m its moved mass and,
     driven by its belt, the band's, all of which moves at its speed), at the moved parts' centre along the slide:
-    short."""
+    short. R1 batch 4: the thrust rule's peak, so also the weight along a slide off level (less its counterbalance,
+    either way) and its `force=` along the slide: what the drive pushes through its screw or belt into the frame."""
     from aicad.kernel.mass import mass_and_centre
-    from aicad.kernel.sizing import _friction
+    from aicad.kernel.sizing import G_MM, _external, _friction
     from aicad.kits.mech.belt import Belt
 
     slide = decl.slide
@@ -157,9 +158,17 @@ def drive_forces(node: Built, decl, reader, case: str) -> list[Force]:
     v = np.asarray(placed_direction(frame_of(node, slide), slide.vector), float)
     up = float(v[2])
     fric = _friction(decl, m_kg, parts, max(0.0, 1 - up * up) ** 0.5)[0]
-    peak = m_kg * decl.accel.value / 1000 + fric
+    rise = (0.0 if abs(up) < 1e-9 else abs(up)) * m_kg * G_MM / 1000  # as drives reads it (`kernel.sizing._axis`)
+    counter = decl.counter.value if decl.counter is not None else 0.0
+    external = _external(node, decl, tuple(v))[0]
+    peak = m_kg * decl.accel.value / 1000 + fric + abs(rise - counter) + external
+    words = "m·a + friction"
+    if rise or counter:
+        words += " + the weight along it" + (" less its counterbalance, either way" if counter else "")
+    if external:
+        words += " + its force= along the slide"
     return [Force(child_of(node, slide.part), np.asarray(centre, float), peak * v, np.zeros(3), "short", case,
-                  f"{decl.label}'s peak {_n(peak)} (m·a + friction)")]
+                  f"{decl.label}'s peak {_n(peak)} ({words})")]
 
 
 def user_force(node: Built, load, case: str) -> Force:

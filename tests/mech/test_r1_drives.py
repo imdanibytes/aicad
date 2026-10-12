@@ -444,3 +444,35 @@ def test_a_support_in_no_tree_is_refused_not_a_kernel_failure():
     for c in got.values():
         assert c.status == "fail" and c.code == "encapsulation", (c.name, c.code, c.message)
         assert "is not a part of machine: a check names its own children" in c.message, c.message
+
+
+# --- batch 4 (T8 follow-up): holds' drive peak is the thrust rule's: its force= and the weight along the slide ------
+
+
+def _peak_force(part, name: str) -> tuple[float, str, float]:
+    """`(|the drive's force in holds|, its words, the thrust rule's peak)` of the axis named `name` (`""`: the root)."""
+    import numpy as np
+
+    from aicad.kernel.loads import drive_forces
+    from aicad.kernel.mass import MassReader
+    from aicad.profile import Profile
+
+    result = build(part)
+    node = result.built.children[name] if name else result.built
+    decl = next(x for x in node.part.checks() if type(x).__name__ == "Drives")
+    [f] = drive_forces(node, decl, MassReader(node, Profile()), "drive")
+    thrust = next(c for c in result.checks if c.name.endswith(": thrust"))
+    return float(np.linalg.norm(f.force)), f.what, next(i for i in thrust.inputs if i.name == "peak").value.value
+
+
+@pytest.mark.parametrize("make, name, words", [
+    (lambda: type("A", (Axis,), {"force": 50 * N})(), "", "(m·a + friction + its force= along the slide)"),
+    (lambda: Up(), "axis", "(m·a + friction + the weight along it)"),
+    (lambda: type("U", (Up,), {"counter": 50 * N})(), "axis",
+     "(m·a + friction + the weight along it less its counterbalance, either way)"),
+])
+def test_holds_drive_peak_is_the_thrust_rules(make, name, words):
+    """holds' drive case (kernel.loads.drive_forces) counted m·a and friction alone: a cutting force given to drives
+    and the weight along a vertical slide (the screw lifts it) were not in the frame's short case."""
+    force, what, peak = _peak_force(make(), name)
+    assert force == pytest.approx(peak, rel=1e-9) and words in what, (force, peak, what)

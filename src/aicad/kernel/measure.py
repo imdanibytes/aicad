@@ -2323,9 +2323,11 @@ def _leaf_keys(node: Built, part, decl: Declaration) -> list[str]:
 def _step_moves(node: Built, decl: RigidSweep, motions) -> dict:
     """One step's motions as world transforms, by path below `node` (A1) (`_motion_trsf`; a carried part's in its
     carrier's frame). A sub-assembly's move is its units' too (`_leaf_keys`), but for a unit with a motion of its
-    own. Every unit moved is resolved below `node`, a carried one as well as its carrier (A1 final fixes): one that
-    is not is refused, never keyed by its full path and left where it is built."""
-    moves, inherited, rolls = {}, {}, {}
+    own, the deepest moved sub-assembly's above it (final review M8: `combine` folds each ancestor's motion into a
+    sub-assembly's own, so the deepest is complete; the first listed dropped a nested head's shift in one list order).
+    Every unit moved is resolved below `node`, a carried one as well as its carrier (A1 final fixes): one that is not
+    is refused, never keyed by its full path and left where it is built."""
+    moves, inherited, rolls, depth = {}, {}, {}, {}
     for unit, motion in motions:
         if not isinstance(unit, Part):
             raise EncapsulationError(f"{decl.label} moves {getattr(unit, 'path', unit)}, which is not a part below "
@@ -2343,8 +2345,10 @@ def _step_moves(node: Built, decl: RigidSweep, motions) -> dict:
         rolled = _rolled(node, motion, frame)
         if rolled is not None:
             rolls[key] = rolled
+        level = key.count(".")
         for k in below:
-            inherited.setdefault(k, trsf)
+            if level >= depth.get(k, -1):
+                inherited[k], depth[k] = trsf, level
     out = _Moves({**inherited, **moves})
     out.rolls = rolls
     return out

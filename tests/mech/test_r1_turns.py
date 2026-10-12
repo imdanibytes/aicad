@@ -919,3 +919,61 @@ def test_a_stacked_fine_stage_still_adds_its_reach():
     got = {c.name: c for c in build(Fine()).checks}
     assert got["coarse"].passed, got["coarse"].message
     assert not got["stacked"].passed and "pin and" in got["stacked"].message, got["stacked"].message
+
+
+# --- R1 final review (batch 8) M8: combine's nested motion is the deepest moved sub-assembly's, in any list order ---
+
+
+class Carriage(Assembly):
+    def build(self):
+        self.slider = Block()
+
+
+class Bridge(Assembly):
+    def build(self):
+        self.head = Carriage()
+
+
+class Holder(Assembly):
+    def build(self):
+        self.arm = Arm()
+
+
+class Nested(Assembly):
+    """Nested sub-assemblies whose own motions combine: g > head > slider (no motion of its own), and h > arm >
+    slider, the arm swinging inside h."""
+
+    def build(self):
+        self.g = Bridge()
+        self.h = Holder()
+
+
+def _at(moves, key, point=(0.0, 0.0, 0.0)) -> tuple:
+    from OCP.gp import gp_Pnt
+
+    p = gp_Pnt(*point).Transformed(moves[key])
+    return round(p.X(), 6) + 0.0, round(p.Y(), 6) + 0.0, round(p.Z(), 6) + 0.0
+
+
+def test_combine_moves_a_nested_unit_by_its_deepest_moved_sub_assembly_in_any_order():
+    """M8: a unit with no motion of its own inherited the first moved sub-assembly listed above it, not the deepest
+    (which `combine` already folds its ancestors into): combine([x, y]) moved the slider (50, 100, 0), combine([y, x])
+    (0, 100, 0); with an arm swinging inside h, [turn, lift] and [lift, turn] put it in two places."""
+    from aicad.checks import Moved, Rotate, Shift, combine
+    from aicad.kernel.evaluate import evaluate
+    from aicad.kernel.measure import _step_moves
+
+    class Decl:
+        label, source = "test", None
+
+    s = Nested().record()
+    node = evaluate(s)
+    x = Moved("head at 50mm", ((s.g.head, Shift((50.0, 0.0, 0.0))),))
+    y = Moved("g at 100mm", ((s.g, Shift((0.0, 100.0, 0.0))),))
+    got = {order: _at(_step_moves(node, Decl, combine(list(order)).moves), "g.head.slider") for order in ((x, y), (y, x))}
+    assert got[(x, y)] == got[(y, x)] == (50.0, 100.0, 0.0), got
+    turn = Moved("arm at 90deg", ((s.h.arm, Rotate(s.h.arm.pivot.tip, 90.0)),))
+    lift = Moved("h at 60mm", ((s.h, Shift((0.0, 60.0, 0.0))),))
+    one, two = (_at(_step_moves(node, Decl, combine(list(order)).moves), "h.arm.slider", (40.0, 0.0, 0.0))
+                for order in ((turn, lift), (lift, turn)))
+    assert one == two and one[1] != 0.0 and abs(one[0]) < 1e-6, (one, two)  # turned off +x, then lifted

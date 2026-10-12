@@ -363,8 +363,9 @@ def _render(result, params) -> dict:
     if part is not None and result.built is not None:  # full, or relative to the root (as `export` takes it)
         try:  # A1: a part port renders as the part it exports; a datum or a whole pattern is named for what it is
             part = part_node(result.built, part, code="bad-target").part.path
-        except UnknownPathError as err:  # why, and the close matches
-            raise AicadError(f"{part}: no such part in this build{err.hint}", code="bad-target") from None
+        except UnknownPathError as err:  # why, and the close matches among the paths --part takes
+            raise AicadError(f"{part}: no such part in this build{_part_hint(result.built.part, part, err.why)}",
+                             code="bad-target") from None
     highlight = params["highlight"]
     if isinstance(highlight, list) and "diagnostics" in highlight:
         # the CLI (`--highlight`, repeatable) and MCP (`highlight: list[str]`) can only ever send a list, so a
@@ -386,8 +387,59 @@ def _render(result, params) -> dict:
 
 def _export(result, params) -> dict:
     from aicad.kernel.export import export
+    from aicad.kernel.query import part_node
+    from aicad.paths import UnknownPathError
 
-    return export(result, params["format"], part=params["part"], out_dir=params["out_dir"], each=params["each"])
+    out = export(result, params["format"], part=params["part"], out_dir=params["out_dir"], each=params["each"])
+    error = out.get("error") if isinstance(out, dict) else None
+    if error and error.get("code") == "unknown-path" and params["part"] is not None and result.built is not None:
+        try:  # audit m18: the close matches among the paths --part takes, not every feature and face
+            part_node(result.built, params["part"])
+        except UnknownPathError as err:
+            if err.hint and err.message.endswith(err.hint):
+                hint = _part_hint(result.built.part, params["part"], err.why)
+                error["message"] = f"{params['part']}: {err.message[:-len(err.hint)]}{hint}"
+    return out
+
+
+def _part_paths(root) -> list[str]:
+    """The paths `render --part` and `export --part` take under `root`: each part (a pattern's instances
+    included), and each part port's (an export of a part, or of a pattern's instances, A1)."""
+    from aicad.core.part import Part, PartPattern, export_target
+    from aicad.tree import part_state
+
+    out = [root.path]
+
+    def walk(part) -> None:
+        _, children, ports, _ = part_state(part)
+        for port in ports.values():
+            target = export_target(port) if port.kind == "part" else None
+            if isinstance(target, Part):
+                out.append(str(port))
+            elif isinstance(target, PartPattern):
+                out.extend(f"{port}[{i}]" for i in range(len(target.instances)))
+        for child in children.values():
+            out.append(child.path)
+            walk(child)
+
+    walk(root)
+    return list(dict.fromkeys(out))
+
+
+def _part_hint(root, text, why: str | None) -> str:
+    """What follows `--part`'s refusal of an unknown `text` (audit m18): why (when known), then the close matches
+    among `_part_paths` (as `paths` matches a path relative to the root: with the root's name left out), else where
+    paths start. A feature or a face is never suggested: `--part` refuses it."""
+    import difflib
+
+    paths, prefix, close = _part_paths(root), f"{root.path}.", []
+    if isinstance(text, str):
+        if not (text == root.path or text.startswith(prefix)):
+            under = {p[len(prefix):]: p for p in paths if p.startswith(prefix)}
+            close = [under[p] for p in difflib.get_close_matches(text, list(under), n=3, cutoff=0.6)]
+        close = close or difflib.get_close_matches(text, paths, n=3, cutoff=0.6)
+    hint = f" ({why})" if why else ""
+    return hint + (f"; did you mean {', '.join(close)}?" if close else f"; paths start with '{root.path}'")
 
 
 def catalog_item(item, profile) -> dict:

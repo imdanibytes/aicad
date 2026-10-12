@@ -81,8 +81,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 from aicad.core.datums import Datum, DatumRef
 from aicad.core.graph import Feature, FeatureInstance, Ref
-from aicad.core.part import Part, PartPattern, Port
-from aicad.core.units import Quantity
+from aicad.core.part import Part, PartPattern, Port, export_target
+from aicad.core.units import Quantity, value_text
 from aicad.diagnostics import ERROR, WARNING
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built, port_frame
@@ -491,8 +491,17 @@ def _highlight(root: Built, bodies, maps, items, frames: list | None = None) -> 
                 out.add((node_index, j - 1))
 
     for item in items:
+        shown = item if isinstance(item, str) else str(item)
         if isinstance(item, str):
             item = _resolve_path(root, item)
+        if isinstance(item, Port) and item.kind == "motion":  # audit m17: no geometry; name the part it moves
+            moved = getattr(export_target(item), "part", None)
+            fix = (f"highlight the part it moves, --highlight {moved.path}" if isinstance(moved, Part) else
+                   "highlight the parts it moves")
+            raise AicadError(f"highlight {shown!r}: {item} is a motion (a slide or a swing), not geometry: {fix}",
+                             code=BAD_ARGS_CODE)
+        if isinstance(item, Port) and item.kind == "part":  # audit m17: an export stands for the part it exports
+            item = export_target(item)
         if isinstance(item, PartPattern):  # every instance
             out |= _highlight(root, bodies, maps, list(item.instances), frames)
             continue
@@ -531,7 +540,7 @@ def _highlight(root: Built, bodies, maps, items, frames: list | None = None) -> 
         else:
             raise AicadError(
                 f"highlight: expected refs, ports, features, parts, face sets, dotted paths or \"diagnostics\", "
-                f"got {item!r}",
+                f"got {value_text(item)}",
                 code=BAD_ARGS_CODE,
             )
     return out

@@ -68,7 +68,7 @@ class Drives(Declaration):
 
     @property
     def label(self) -> str:
-        base = self.name if self.name is not None else self.default_name()
+        base = super().label
         return f"{base}: {self.rule}" if self.rule else base
 
     def expanded(self) -> tuple:

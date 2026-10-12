@@ -339,11 +339,8 @@ def measure_drives(node: Built, decl, reader):
     from aicad.kernel.measure import _result
 
     torque = decl.motor.spec.torque
-    if torque is None and decl.rule in ("", "thrust"):  # the speed and holding rules read no torque
-        return _result(node, decl, FAIL, f"{decl.motor.path} ({decl.motor.spec.name} {decl.motor.spec.length}) has no "
-                       f"torque data in aicad.parts (NEMA 17 at 34, 40 and 48mm; NEMA 23 by model, "
-                       f"Nema(23, model=\"23HS22-2804S\")): give its datasheet's, Nema(..., torque=0.45*N*m, "
-                       f"inertia=57*g*cm**2)")
+    if torque is None and not decl.rule:  # the speed and holding rules read no torque; the thrust names its own
+        return _result(node, decl, FAIL, _no_torque(decl))
     axis = _axis(node, decl, reader)
     if decl.rule == "speed":
         return _speed_rule(node, decl, axis)
@@ -352,6 +349,13 @@ def measure_drives(node: Built, decl, reader):
     if decl.rule == "holding":
         return _holding_rule(node, decl, axis)
     return _torque_rule(node, decl, axis, torque, reader)
+
+
+def _no_torque(decl) -> str:
+    """A motor with no torque data in aicad.parts, and how to give it."""
+    return (f"{decl.motor.path} ({decl.motor.spec.name} {decl.motor.spec.length}) has no torque data in aicad.parts "
+            f"(NEMA 17 at 34, 40 and 48mm; NEMA 23 by model, Nema(23, model=\"23HS22-2804S\")): give its datasheet's, "
+            f"Nema(..., torque=0.45*N*m, inertia=57*g*cm**2)")
 
 
 def _torque_rule(node: Built, decl, axis: _Axis, torque, reader):
@@ -509,6 +513,7 @@ def _tip_port(part) -> str:
 def _speed_rule(node: Built, decl, axis: _Axis):
     """R1: the screw's speed against its critical speed (THK eq. 7 with the supports' end fixity, over the span
     between them) and, rolled ball screws, the DN limit (TBI C16); each fails, naming it."""
+    from aicad.checks import short_name
     from aicad.kernel.measure import _result
     from aicad.kits.mech.slide import BallScrewPair
     from aicad.parts import screw_data as sd
@@ -528,10 +533,18 @@ def _speed_rule(node: Built, decl, axis: _Axis):
                        f"(mech.LeadScrewPair(..., supports=(...)) reads it)", inputs=inputs)
     fixity, span, _, root = read
     if fixity == "free":
-        return _result(node, decl, FAIL, f"{pair.screw.name} has no fixed end: "
-                       f"{', '.join(f'{p.path} {_kind(p)}' for p in pair.supports)}, so nothing holds it along its "
-                       f"axis and THK gives no critical speed or buckling for it: hold one end in a fixed unit, "
-                       f"supports=(EndSupport(\"BK10\"), EndSupport(\"BF10\"))", inputs=inputs)
+        held = ", ".join(f"{p.path} {_kind(p)}" for p in pair.supports)
+        if not ball:  # T8 M2: a lead screw's motor bearings usually hold it, as with no supports given
+            return _result(node, decl, PASS, f"{n:.0f}rpm; its critical speed unchecked: {held} alone, no fixed end "
+                           f"(a lead screw's motor bearings usually hold its other end: aicad does not read them); a "
+                           f"fixed unit with it reads it (a BK or FK EndSupport, a child part self.bk): "
+                           f"supports=(self.bk, self.{short_name(pair.supports[-1])})",
+                           inputs=inputs)
+        fixed = pair.screw.fixed or "BK10"
+        return _result(node, decl, FAIL, f"{pair.screw.name} has no fixed end: {held}, so nothing holds it along its "
+                       f"axis and THK gives no critical speed or buckling for it: hold one end in a fixed unit, a "
+                       f"child part (self.bk = EndSupport(\"{fixed}\"), the {pair.screw.name}'s fixed end), and give "
+                       f"both: supports=(self.bk, self.{short_name(pair.supports[-1])})", inputs=inputs)
     if span is None:
         return _result(node, decl, FAIL, f"{pair.screw.name} on one support: give the screw's part, "
                        f"mech.{type(pair).__name__}(self.screw, ...), so its free end is read", inputs=inputs)
@@ -582,12 +595,13 @@ def _nut_reach(node: Built, decl, axis: _Axis, from_at: float) -> float:
 
 
 def _stronger_coupler(spec, held: float) -> str:
-    """A catalogue coupler for the same two shafts rated over `held` (N·m), its call; else a current limit alone."""
+    """A catalogue coupler for the same two shafts rated over `held` (N·m), its call (one of its own kind first, the
+    lowest rated); else a current limit alone."""
     from aicad.parts.data import COUPLERS
 
     found = sorted((c for c in COUPLERS if c.torque is not None and c.torque.value > held and
                     abs(c.d1.value - spec.d1.value) < 1e-9 and abs(c.d2.value - spec.d2.value) < 1e-9),
-                   key=lambda c: c.torque.value)
+                   key=lambda c: (c.style != spec.style, c.torque.value))  # T8 M5: its own kind first
     return (f"a coupler rated over it ({found[0].part}: {torque_text(found[0].torque)}) or a driver current limit"
             if found else "a driver current limit under the coupler's rating, or a coupler of your own rated over it")
 
@@ -632,9 +646,9 @@ def _thrust_rule(node: Built, decl, axis: _Axis, torque):
             return _result(node, decl, FAIL, f"{buckle_text}: the screw buckles: a fixed-fixed mounting, a shorter "
                            f"stroke or a larger screw", Quantity(peak, "force"), Quantity(cap, "force"),
                            inputs=inputs)
-    if torque is None:  # no torque data (the torque result names it): no stall thrust to read
-        return _result(node, decl, PASS, f"{buckle_text}; the stall thrust unchecked: {decl.motor.path} has no torque "
-                       f"data (its torque result names the fix)", Quantity(peak, "force"), inputs=inputs)
+    if torque is None:  # T8 M1: buckling read, then the crash case cannot be: it fails, as the torque does
+        return _result(node, decl, FAIL, f"{buckle_text}; the stall thrust (2π·T·η1/l) cannot be read without a "
+                       f"holding torque: {_no_torque(decl)}", Quantity(peak, "force"), inputs=inputs)
     eta1 = sd.efficiencies(lead, pair.screw.pitch_d.value)[0] if isinstance(pair, BallScrewPair) else axis.drive.eta
     held = torque.holding.value
     stall = sd.stall_thrust(held, lead, eta1)

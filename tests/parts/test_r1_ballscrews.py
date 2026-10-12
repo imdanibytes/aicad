@@ -350,3 +350,22 @@ def test_a_support_unit_missing_a_field_its_shape_draws_is_refused_naming_it(spe
         EndSupport(spec=spec).record()
     for word in words:
         assert word in exc.value.message, exc.value.message
+
+
+@pytest.mark.parametrize("kind", ["slit", "jaw", "helical"])
+def test_a_12mm_bore_says_no_catalogue_coupler_has_one_and_how_to_write_yours(kind):
+    """Carry-over 4: an SFU2005's motor journal on a BK15 is 12mm, and no catalogue coupler has a 12mm bore (Misumi's
+    30mm jaw class takes 7 to 12mm, untabulated): the refusal says so, and its CouplerSpec builds."""
+    with pytest.raises(PartError) as exc:
+        data.coupler(8 * mm, 12 * mm, kind)
+    message = exc.value.message
+    assert "no catalogue coupler has a 12mm bore" in message and "SFU2005" in message and "BK15" in message, message
+    start = message.index("Coupler(spec=")
+    call, depth = None, 0
+    for i in range(start, len(message)):
+        depth += 1 if message[i] == "(" else -1 if message[i] == ")" else 0
+        if depth == 0 and message[i] == ")":
+            call = message[start:i + 1]
+            break
+    part = eval(call, _names())  # noqa: S307 (the refusal's own call)
+    assert build(part).ok and part.spec.d2.value == pytest.approx(12), call

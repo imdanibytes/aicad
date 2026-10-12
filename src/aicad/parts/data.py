@@ -597,6 +597,19 @@ def coupler(d1: Quantity = 5 * mm, d2: Quantity = 8 * mm, kind: str = "helical",
     if not found:
         have = sorted({f"{c.d1.value:g}x{c.d2.value:g}mm" + ("" if c.style == "helical" else f" (od {c.od.value:g})")
                        for c in COUPLERS if c.style == kind})
+        bores = {round(v.value, 6) for c in COUPLERS for v in (c.d1, c.d2)}
+        if round(max(a, b), 6) not in bores:  # batch 8 (carry-over 4): an SFU2005's 12mm journal, say
+            big, mine = max(a, b), f"MY_JAW_{a:g}X{b:g}".replace(".", "_")
+            small = ("; its bores start at 7mm: a motor with an 8mm shaft, or another maker's coupler"
+                     if min(a, b) < 7 else "")
+            raise PartError(
+                f"Coupler {kind} bores {a:g}x{b:g}mm: no catalogue coupler has a {big:g}mm bore (an SFU2005's motor "
+                f"journal on a BK15 or FK15 is 12mm; aicad.parts has {kind}: {', '.join(have)}). Misumi's 30mm jaw "
+                f"class (CPJC D30: 35mm long, bores 7 to 12mm, 4 to 12.5N·m by spider, {MISUMI_JAW.where.split(':')[0]}"
+                f"{small}) is not tabulated here: a coupler of your own from its drawing, Coupler(spec=CouplerSpec("
+                f"name=\"{mine}\", d1={a:g}*mm, d2={b:g}*mm, od=30*mm, length=35*mm, "
+                f"set_from_end=8*mm, style=\"jaw\", set_screw=M4, torque=12.5*N*m, clamped=True, source=\"your "
+                f"coupler's drawing\"))", source=source)
         _refuse(f"Coupler {kind} bores", f"{a:g}x{b:g}mm" + ("" if size is None else f", od {size:g}mm"),
                 f"{kind}: {', '.join(have)}", "a CouplerSpec(...) of your own")
     if kind == "jaw" and spider is None:

@@ -2,14 +2,13 @@
 closed cell and its torsion stiffness orders of magnitude high), with EN AW-6063's E, G and yield (Hydro)."""
 import pytest
 
-import dataclasses
 import subprocess
 import sys
 from unittest import mock
 
 from aicad import Assembly, Load, N, Support, build, deg, holds, mm
 from aicad.cards._core import Source, sourced
-from aicad.core.units import Quantity, g, m
+from aicad.core.units import Quantity
 from aicad.parts import Extrusion, frame_data as fd
 from aicad.structure import data as sdata
 

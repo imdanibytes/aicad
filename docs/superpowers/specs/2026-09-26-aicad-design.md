@@ -680,7 +680,7 @@ density = "1.24g/cm3"
 
 `unused-port` and the other lints that are not about a process run on every part.
 
-**Built-in materials** (`aicad.process.MATERIALS`, density in g/cm³): `pla` 1.24, `petg` 1.27, `abs` 1.04, `nylon` 1.01 (SLS/MJF PA12; `pa12` is the same entry; FDM PA6 is about 1.14, so define your own), `aluminium_6061` 2.70, `steel` 7.85, `stainless_316` 8.00, `brass` 8.50 and `fr4` 1.85 (both typical, D1), `pine` 0.55, `oak` 0.75, `plywood` 0.60. `mass()` of an assembly sums each part body's volume times its own effective material's density.
+**Built-in materials** (`aicad.process.MATERIALS`, density in g/cm³): `pla` 1.24, `petg` 1.27, `abs` 1.04, `nylon` 1.01 (SLS/MJF PA12; `pa12` is the same entry; FDM PA6 is about 1.14, so define your own), `aluminium_6061` 2.70, `steel` 7.85, `stainless_316` 8.00, `brass` 8.50 and `fr4` 1.85 (both typical, D1), `pine` 0.55, `oak` 0.75, `plywood` 0.60, and the fibreboards `mdf` 0.75, `hdf` 0.86 and `hardboard` 0.95 (typical, from makers' datasheets: Roseburg MDF, Kronospan-MOFA thin HDF, EN 622-2 hardboard at 0.90 or more; router probe). The woods and boards have no strength data: `holds` fails a path part of them, naming it. `mass()` of an assembly sums each part body's volume times its own effective material's density.
 
 The process and material affect only the lints, which are never cached, and `mass()`, computed when measured, so they are not in any part's cache key (§5.3): changing `[project] process` or `material` re-runs the lints and changes the mass with every body still a cache hit. A part's own `process = ...` is in its key anyway, through the class source.
 

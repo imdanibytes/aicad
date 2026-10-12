@@ -106,6 +106,14 @@ MATERIALS = {
     "pine": 0.55,
     "oak": 0.75,
     "plywood": 0.60,
+    # typical: fibreboards, each from a maker's datasheet. MDF: Roseburg Arreis, 753 and 726 kg/m³ (its two mills'
+    # averages for 3/4in panels, ANSI A208.2 Grade 130). HDF (thin, dry-process): Kronospan-MOFA Thin HDF v5.5
+    # (2020), 820 to 870 kg/m³ by grade, 855 its standard PLUS (EN 323). Hardboard (wet-process, Masonite; EN 622-2
+    # HB): at least 900 kg/m³ (EN 316's hardboard; Finnish Fibreboard LION Oil Tempered, ≥ 900), up to about 1040
+    # tempered (Wikipedia, Hardboard)
+    "mdf": 0.75,
+    "hdf": 0.86,
+    "hardboard": 0.95,
 }
 
 

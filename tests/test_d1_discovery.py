@@ -49,6 +49,14 @@ def test_help_materials_lists_densities():
     assert "  brass  8.5g/cm³" in lines and "  fr4  1.85g/cm³" in lines and "  petg  1.27g/cm³" in lines
 
 
+def test_help_materials_lists_the_fibreboards_and_says_the_woods_have_no_strength_data():
+    """Router probe: `mdf` was not a material. The woods and boards are rated by nothing in holds: the page says so."""
+    lines = materials_text().splitlines()
+    assert "  mdf  0.75g/cm³" in lines and "  hdf  0.86g/cm³" in lines and "  hardboard  0.95g/cm³" in lines
+    [line] = [x for x in lines if "no strength data" in x]
+    assert "plywood, mdf" in line and "Support" in line
+
+
 PLATE = '''"""A plate for a NEMA 17 stepper (the card's face)."""
 from aicad import M3, Box, Holes, Part, clearance, mm
 from aicad.cards import nema_motor

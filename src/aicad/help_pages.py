@@ -181,8 +181,12 @@ def materials_text() -> str:
 
     lines = ["aicad materials: a part's material = \"<name>\" (or [project] material); mass = volume x density", ""]
     lines += [f"  {name}  {density:g}g/cm³{_EFFECTIVE.get(name, '')}" for name, density in MATERIALS.items()]
-    lines += ["", "  your own, in project.toml: [materials.<name>] density = \"1.2g/cm3\" (it overrides a built-in of "
-              "that name); [material] density = ... for parts that name none"]
+    lines += ["", "  mdf, hdf and hardboard are typical, from makers' datasheets (Roseburg MDF, Kronospan thin HDF, "
+              "EN 622-2 hardboard at 0.9 or more)",
+              "  your own, in project.toml: [materials.<name>] density = \"1.2g/cm3\" (it overrides a built-in of "
+              "that name); [material] density = ... for parts that name none",
+              "  the woods and boards (pine, oak, plywood, mdf, hdf, hardboard) have no strength data: holds fails a "
+              "path part of them, naming it; make it a Support instead (aicad help structure)"]
     lines += ["", *strength_lines()]
     return "\n".join(lines)
 

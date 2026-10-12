@@ -12,8 +12,9 @@ from aicad.core.xyz import xyz
 from aicad.errors import caller_source
 from aicad.hole import tapped
 from aicad.parts.data import PartError, _maker_holes, _plain, _screw_hardware
-from aicad.parts.frame_data import (HBLFSN5, HFS5_2020, HNTT5_5, IGUS_08_CHAINS, NUT_FREE, TAP_DEPTH, BracketSpec,
-                                    ChainSpec, ExtrusionSpec, TNutSpec, bracket, drag_chain, extrusion, t_nut)
+from aicad.parts.frame_data import (HBLFSN5, HFS5_2020, HNTT5_5, IGUS_08_CHAINS, NUT_FREE, TAP_DEPTH, TNUTS,
+                                    BracketSpec, ChainSpec, ExtrusionSpec, TNutSpec, bracket, drag_chain, extrusion,
+                                    t_nut)
 
 
 class Extrusion(Part):
@@ -23,8 +24,9 @@ class Extrusion(Part):
     deep (Holes `end_a` at z = 0, `end_b` at `length`, one tap per module: a 2040's two, a 4040's four;
     `screw_fits(M5, 20*mm, through=self.plate.holes, into=self.beam.end_a)`, the plate's holes at the same centres).
     Ports `bottom` (z = 0, n −z), `top` (z = length, n +z), and a frame on each slot's
-    mouth at the middle of its length, n out of it: `slot_x0` (+x side), `slot_y0` (+y side), `slot_-x0`, `slot_-y0`,
-    numbered along the side (a T-nut's place: `joint(self.beam.slot_y0, self.nut.slot)`). In `holds` it is its
+    mouth at the middle of its length, n out of it: `slot_x0` (+x side), `slot_y0` (+y side), `slot_nx0` (−x side),
+    `slot_ny0` (−y side), numbered along the side (a T-nut's place: `joint(self.beam.slot_y0, self.nut.slot)`; a
+    T-nut for another slot, an HNTT5 in an HFS6's 8mm slot, is refused at the joint). In `holds` it is its
     catalog section (A, Ix, Iy and J, each named by its source: Misumi's J a labelled typical), never a slice of this
     body. Its material is an effective density (a spec of your own carries its own), so it weighs Misumi's kg/m."""
 
@@ -60,6 +62,22 @@ class Extrusion(Part):
         return {"area": s.area.value, "ix": s.ix.value, "iy": s.iy.value, "j": s.j.value, "w": s.w.value,
                 "h": s.h.value, "source": getattr(s.area, "source", own), "j_source": getattr(s.j, "source", own)}
 
+    def _joint_rule(self, name: str, other, source) -> None:
+        """Batch 8 (carry-over 12): a T-nut jointed into one of its slots is one for its slot's width (an HNTT5 is
+        for a 6mm slot, an HNTT6 for an 8mm one), or the joint is refused, naming the T-nuts that fit."""
+        nut = other.owner
+        if not (name.startswith("slot_") and isinstance(nut, TNut)):
+            return
+        slot, want = nut.spec.slot.value, self.spec.slot.value
+        if abs(slot - want) < 1e-6:
+            return
+        fits = sorted((t for t in TNUTS.values() if abs(t.slot.value - want) < 1e-6),
+                      key=lambda t: t.screw.d != nut.spec.screw.d)  # its own screw's first
+        use = (" or ".join(f'TNut("{t.name}") (an {t.screw.name})' for t in fits) if fits else
+               f"a TNut(spec=TNutSpec(...)) of your own for a {self.spec.slot} slot")
+        raise PartError(f"the {nut.spec.name} T-nut is for a {nut.spec.slot} slot, and the {self.spec.name}'s slots "
+                        f"are {self.spec.slot}: use {use}", source=source)
+
     def build(self):
         s = self.spec
         if not self.length.value > 0:  # audit m10: else the kernel's "Box dz" refuses it
@@ -69,7 +87,7 @@ class Extrusion(Part):
         w, h, L = _plain(s.w), _plain(s.h), self.length
         self.body = Box(w, h, L)
         slot, depth = _plain(s.slot), _plain(s.slot_depth)
-        names = {"+x": "x", "-x": "-x", "+y": "y", "-y": "-y"}
+        names = {"+x": "x", "-x": "nx", "+y": "y", "-y": "ny"}  # batch 8 (M4): attribute names, no "-"
         counts: dict = {}
         for side, offset in s.slots():
             k = counts.get(side, 0)

@@ -39,7 +39,7 @@ def test_each_profile_weighs_misumis_mass_per_metre(name):
 def test_a_2040_has_six_slots_and_tapped_ends():
     beam = Extrusion("HFS5-2040", length=200 * mm).record()
     slots = sorted(n for n in beam.ports if n.startswith("slot_"))
-    assert slots == ["slot_-x0", "slot_-x1", "slot_-y0", "slot_x0", "slot_x1", "slot_y0"]
+    assert slots == ["slot_nx0", "slot_nx1", "slot_ny0", "slot_x0", "slot_x1", "slot_y0"]  # batch 8 (M4): was slot_-x0
     assert str(beam.end_a.spec) == "hole.tapped(M5)" and beam.ports["bottom"].hardware is fd.HFS5_2040
 
 
@@ -242,3 +242,41 @@ def test_an_extrusion_with_no_length_is_refused_naming_the_field(length):
     [message] = [d.message for d in result.diagnostics if d.level == "error"]
     assert "Extrusion(\"HFS5-2040\", length=" in message and "length= is its cut length" in message \
         and "Extrusion(\"HFS5-2040\", length=400*mm)" in message and "Box" not in message, message
+
+
+# --- batch 8 (M4, carry-over 12): the slots' names, a T-nut of the slot's series --------------------------------------
+
+
+class InnerNut(Assembly):
+    """A T-nut in a 2040's -x slot, by its attribute name."""
+
+    def build(self):
+        self.beam = Extrusion("HFS5-2040", length=200 * mm)
+        self.nut = TNut("HNTT5-5")
+        joint(self.beam.slot_nx0, self.nut.slot)
+
+    def checks(self):
+        yield no_interference(self.beam, self.nut)
+
+
+def test_a_negative_side_slot_is_written_as_an_attribute():
+    """M4: `self.beam.slot_-x0` parsed as `slot_ - x0`: the -x and -y slots are slot_nx0, slot_ny0."""
+    result = build(InnerNut())
+    assert result.ok and all(c.passed for c in result.checks), [c.message for c in result.checks]
+    assert "slot_nx0" in Extrusion.__doc__ and "slot_-x0" not in Extrusion.__doc__
+
+
+class WrongSeries(Assembly):
+    def build(self):
+        self.beam = Extrusion("HFS6-3030", length=200 * mm)
+        self.nut = TNut("HNTT5-5")
+        joint(self.beam.slot_y0, self.nut.slot)
+
+
+def test_a_t_nut_for_another_slot_is_refused_naming_the_ones_that_fit():
+    """Carry-over 12: an HNTT5 (6mm slot) built clean in an HFS6's 8mm slot."""
+    result = build(WrongSeries())
+    assert not result.ok
+    message = result.diagnostics[0].message
+    assert "HNTT5-5" in message and "HFS6-3030" in message and "8mm" in message and "HNTT6-6" in message, message
+    assert 'TNut("HNTT6-5")' in message, message

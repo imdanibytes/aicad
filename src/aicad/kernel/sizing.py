@@ -749,24 +749,26 @@ def _speed_rule(node: Built, decl, axis: _Axis):
                      len(pair.supports) == 2 else "from its support to its far end"),
                Input("fixity", fixity, "measured", ", ".join(f"{p.path} {_kind(p)}" for p in pair.supports)),
                Input("critical", crit * rpm, "derived", str(sd.THK_SPEED))]
-    larger = _others(node, decl, axis, coarser=False, read=read) if ball else ""
+    larger = _others(node, decl, axis, coarser=False, read=read) if ball and n > crit else ""
+    # batch 7 review: each limit's fix is worked out only for the limit exceeded (n > 0 there: a standing speed passes)
     limits = [(crit, f"its critical speed {crit:.0f}rpm (THK eq. 7, x0.8 included, {fixity} over {_mm(span)})",
-               _critical_fixes(pair, fixity, root, span, n) +
+               lambda: _critical_fixes(pair, fixity, root, span, n) +
                (f", or a larger screw: {larger}" if larger else "" if ball else ", or a larger screw"))]
     if ball:
         dn = sd.dn_speed(pair.screw.pitch_d.value)
         inputs.append(Input("DN", dn * rpm, "derived", f"{sd.DN_ROLLED.value:g} / Dm {pair.screw.pitch_d} "
                                                       f"({sd.DN_ROLLED.source})"))
-        coarser = _others(node, decl, axis, coarser=True, read=read)
+        coarser = _others(node, decl, axis, coarser=True, read=read) if n > dn else ""
         limits.append((dn, f"the DN limit {dn:.0f}rpm (TBI C16, rolled: Dm·n ≤ {sd.DN_ROLLED.value:,.0f})",
-                       f"a coarser lead: {coarser}" if coarser else ""))
+                       lambda: f"a coarser lead: {coarser}" if coarser else ""))
     slender = span / pair.screw.d.value
     note = (f"; L/d {slender:.0f}, over TBI's {sd.SLENDER.value:g}: consult the maker" if slender > sd.SLENDER.value
             else "")
     over = [(lim, words, fix) for lim, words, fix in limits if n > lim]
     lowest = min(lim for lim, _, _ in limits)
     if over:
-        lim, words, fix = min(over)
+        lim, words, fix = min(over, key=lambda o: o[0])
+        fix = fix()
         slow = f"slow it to {_speed_text(lowest * lead / 60)}"
         return _result(node, decl, FAIL, f"{n:.0f}rpm ({decl.speed} on a {lead:g}mm lead) is past {words}: {slow}"
                        f"{', or ' + fix if fix else ''}{note}", n * rpm, lim * rpm, inputs=inputs)
@@ -867,10 +869,11 @@ def _thrust_rule(node: Built, decl, axis: _Axis, torque):
         buckle_text = (f"peak thrust {_n(peak)} against buckling {_n(p_buckle)} ({fixity}, {_mm(length)} from "
                        f"{anchor.path} to the farthest nut position: THK eq. 5, x0.5 included) and the root's "
                        f"yield {_n(p_yield)}: {_times(cap, peak, 0)}")
-        if peak > cap:
-            return _result(node, decl, FAIL, f"{buckle_text}: the screw buckles: "
-                           f"{_buckling_fixes(pair, fixity, root, peak, anchor.path)}", Quantity(peak, "force"),
-                           Quantity(cap, "force"), inputs=inputs)
+        if peak > cap:  # batch 7 review: past the root's yield no stroke helps (eq. 6 has no length)
+            what = ("the root yields (THK eq. 6: no stroke holds it)" if peak > p_yield else "the screw buckles")
+            return _result(node, decl, FAIL, f"{buckle_text}: {what}: "
+                           f"{_buckling_fixes(pair, fixity, root, peak, anchor.path, length)}",
+                           Quantity(peak, "force"), Quantity(cap, "force"), inputs=inputs)
     if torque is None:  # T8 M1: buckling read, then the crash case cannot be: it fails, as the torque does
         return _result(node, decl, FAIL, f"{buckle_text}; the stall thrust (2π·T·η1/l) cannot be read without a "
                        f"holding torque: {_no_torque(decl)}", Quantity(peak, "force"), inputs=inputs)
@@ -911,18 +914,35 @@ def _thrust_rule(node: Built, decl, axis: _Axis, torque):
     return _result(node, decl, PASS, f"{buckle_text}; {crash}; {c_text}", Quantity(peak, "force"), inputs=inputs)
 
 
-def _buckling_fixes(pair, fixity: str, root: float, peak: float, anchor: str) -> str:
+def _buckling_fixes(pair, fixity: str, root: float, peak: float, anchor: str, length: float) -> str:
     """Batch 7 (audit I5): what keeps a screw from buckling under `peak` (N): the nut's reach from `anchor` (the
     support buckling is read from) that does (THK eq. 5 solved for L), a fixed unit at each end for a lead screw not
-    already so (a ball screw has one fixed end: its journals), a larger screw."""
+    already so (a ball screw has one fixed end: its journals), a larger screw (a ball screw: the first catalogue one
+    whose yield and buckling over this `length` clear it). Batch 7 review: past the root's yield (eq. 6) a shorter
+    stroke or another fixity holds nothing: a larger screw alone."""
     from aicad.kits.mech.slide import BallScrewPair
     from aicad.parts import screw_data as sd
 
+    ball = isinstance(pair, BallScrewPair)
+    larger = "a larger screw"
+    if ball:
+        for spec in sd.BALL_SCREWS.values():
+            dr = spec.root.value
+            yields, buckles = sd.screw_yield(dr), sd.buckling(dr, length, fixity)
+            if dr > root + 1e-9 and min(yields, buckles) >= peak:
+                larger += (f": {_an(spec.name)} (yield {_n(yields)}, buckling {_n(buckles)} over {_mm(length)}; its "
+                           f"units {_an(spec.fixed)} and {_an(spec.floating)})")
+                break
+        else:
+            larger = ("a screw larger than the catalogue's (BallScrew(spec=BallScrewSpec(...)) with its maker's "
+                      "root), or a lower peak (drives(..., accel=) or force=)")
+    if peak > sd.screw_yield(root):
+        return larger
     longest = math.floor(math.sqrt(sd.BUCKLING_FACTOR[fixity].value * root ** 4 * 1e4 / peak))
     fixes = [f"a shorter stroke (the nut within {longest}mm of {anchor})"]
-    if not isinstance(pair, BallScrewPair) and fixity != "fixed-fixed":
+    if not ball and fixity != "fixed-fixed":
         fixes.append("a fixed unit at each end (fixed-fixed)")
-    fixes.append("a larger screw")
+    fixes.append(larger)
     return ", ".join(fixes[:-1]) + f" or {fixes[-1]}"
 
 

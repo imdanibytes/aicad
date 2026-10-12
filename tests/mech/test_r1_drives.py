@@ -133,6 +133,37 @@ def test_the_speed_rule(flat):
     assert "ground screw" not in fast.message and "SFU1605" not in fast.message
 
 
+def test_a_standing_speed_is_measured_not_crashed():
+    """Batch 7 review: the speed rule built its fixes for every result, dividing by the screw's rpm: speed=0 failed
+    with "the kernel failed to measure this check (division by zero)", where it passed before."""
+    c = _results(type("A", (Axis,), {"speed": 0 * mm / s})())["drives(motor): speed"]
+    assert c.status == "pass" and c.message.startswith("0rpm: its critical speed"), c.message
+    assert "failed to measure" not in c.message, c.message
+
+
+def test_a_buckling_fail_names_a_reach_under_the_axis_and_a_larger_screw():
+    """Batch 7 review: the buckling fail's fixes, untested: 10kN over buckling's 9.84kN and under the root's 10.9kN
+    yield, the nut's reach that holds it (THK eq. 5 solved for L, under the axis' 300mm) and the catalogue screw."""
+    import re
+
+    c = _results(type("A", (Axis,), {"force": 10000 * N})())["drives(motor): thrust"]
+    assert c.status == "fail" and "the screw buckles: a shorter stroke (the nut within 297mm of a.bk)" in c.message, \
+        c.message
+    reach = int(re.search(r"the nut within (\d+)mm of", c.message).group(1))
+    assert reach < 300 and sd.buckling(sd.SFU1204.root.value, reach, "fixed-supported") >= 10000
+    assert "or a larger screw: an SFU1605 (yield 20.6kN, buckling 35kN over 300mm; its units a BK12 and a BF12)" in \
+        c.message, c.message
+
+
+def test_a_root_yield_fail_names_a_larger_screw_alone():
+    """Batch 7 review: past the root's yield (12kN over 116·dr² 10.9kN) a shorter stroke does not help: the reach
+    buckling alone gave (271mm) still yields, a fix that changes nothing."""
+    c = _results(type("A", (Axis,), {"force": 12000 * N})())["drives(motor): thrust"]
+    assert c.status == "fail" and "shorter stroke" not in c.message, c.message
+    assert "the root yields (THK eq. 6: no stroke holds it): a larger screw: an SFU1605 (yield 20.6kN, buckling 35kN " \
+           "over 300mm; its units a BK12 and a BF12)" in c.message, c.message
+
+
 def test_a_ball_screw_with_no_supports_names_them():
     c = _results(type("A", (Axis,), {"supports": False})())["drives(motor): speed"]
     assert c.status == "fail" and "supports=(self.bk, self.bf), coupler=self.coupler" in c.message, c.message
@@ -968,3 +999,56 @@ def test_a_vertical_slides_chain_share_changes_over_the_stroke():
     named = float(re.search(r"counter=([\d.]+)\*N", c.message).group(1))
     held = _results(type("U", (UpChained,), {"counter": named * N})())["drives(motor): holding"]
     assert held.warns is None and held.message.startswith("held when unpowered"), held.message
+
+
+class Ends(Assembly):
+    """The fixed unit alone, in its own sub-assembly, exported (and its shoulder) for the stage to join and vouch."""
+
+    def build(self):
+        self.bk = EndSupport("BK10").at(200 * mm, 0 * mm, 0 * mm, turn=-90 * deg)
+        self.port("bk", self.bk)
+        self.port("shoulder", self.bk.shoulder)
+
+
+class EndsStage(Assembly):
+    """The test axis with its BK10 in a child `Ends`, exporting its drive as a Train and its motor."""
+
+    def build(self):
+        self.base = Plate()
+        self.ends = Ends()
+        self.screw = BallScrew("SFU1204", 450 * mm)
+        joint(self.ends.shoulder, self.screw.shoulder)
+        self.bf = EndSupport("BF10")
+        joint(self.screw.float_shoulder, self.bf.shoulder)
+        self.nut = BallNut("SFU1204").at(0 * mm, 0 * mm, 22 * mm, axis="+x")
+        self.table = Table().at(0 * mm, 0 * mm, 45 * mm)
+        self.rails = Rail("MGN12", 450 * mm).at_each([Pose(-225 * mm, y, 0 * mm) for y in (-50 * mm, 50 * mm)])
+        self.carriages = Carriage("MGN12H").at_each([Pose(x, y, 0 * mm) for x in (-40 * mm, 40 * mm)
+                                                     for y in (-50 * mm, 50 * mm)])
+        self.motor = Nema(23, model="23HS22-2804S").at(260 * mm, 0 * mm, 22 * mm, axis="-x")
+        self.coupler = Coupler(6.35 * mm, 8 * mm, kind="slit")
+        joint(self.screw.motor_tip, self.coupler.seat_b)
+        slide = mech.Slide(self.table, along="+x", range=(-100 * mm, 100 * mm), at=0 * mm,
+                           carried=[self.nut, self.carriages], rides=[self.rails, self.screw])
+        pair = mech.BallScrewPair(self.screw, self.nut, supports=(self.ends.bk, self.bf), coupler=self.coupler)
+        self.drive = mech.Train([(pair, self.screw, slide)])
+        self.port("drive", self.drive)
+        self.port("motor", self.motor)
+
+
+def test_a_train_whose_unit_sits_in_an_exported_child_is_exported(flat):
+    """Batch 7 review: the I11 fix put the pair's parts in the export gate's list, so a Train whose BK10 sits in an
+    exported child was refused at export ("which moves machine.axis.ends.bk") and the whole build with it."""
+    class Machine(Assembly):
+        def build(self):
+            self.axis = EndsStage()
+
+        def checks(self):
+            yield mech.drives(self.axis.motor, self.axis.drive, accel=1000 * mm / s ** 2, speed=100 * mm / s,
+                              supply=48)
+
+    result = build(Machine())
+    assert result.ok, [(d.code, d.message) for d in result.diagnostics]
+    got = {c.name: c for c in result.checks if c.name.startswith("drives")}
+    assert [c.status for c in got.values()] == ["pass"] * 4, [c.message for c in got.values()]
+    assert got["drives(axis.motor)"].measured.value == pytest.approx(flat["drives(motor)"].measured.value)

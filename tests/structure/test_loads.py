@@ -317,3 +317,29 @@ def test_a_counterbalance_leaves_the_frames_drive_peak_whole():
         peak, what = _up_peak(counter)
         assert peak == pytest.approx(plain) and peak == pytest.approx(13.5, abs=0.05), (peak, plain)
         assert "its counter= relieves the screw, not the frame" in what, what
+
+
+class Sideways(Stack):
+    """The plate on its feet, its top pushed along the assembly's +x and down, and turned about its y, as (x, y, z)."""
+
+    def checks(self):
+        yield holds(self.plate, loads=[Load(self.plate.top, (20 * N, 0 * N, -5 * N),
+                                            moment=(0 * N * mm, 1000 * N * mm, 0 * N * mm), kind="short")])
+
+
+class TurnedSideways(Assembly):
+    def build(self):
+        self.side = Sideways().at(0 * mm, 0 * mm, 0 * mm, 90 * deg)
+
+
+def test_a_holds_load_as_x_y_z_is_in_its_declaring_assemblys_axes():
+    """Batch 7 (audit I2, the review): holds' own (x, y, z) Load and moment are in the axes of the assembly declaring
+    it, placed with it: turned 90° about z, the same check reads the same (they were read in the world's: 0mm)."""
+    def read(part):
+        [c] = [c for c in build(part, PETG).checks if c.name.startswith("holds")]
+        return c
+
+    flat, turned = read(Sideways()), read(TurnedSideways())
+    assert flat.status == turned.status == "pass", (flat.message, turned.message)
+    assert flat.measured.value > 0.01 and turned.measured.value == pytest.approx(flat.measured.value, rel=1e-6)
+    assert flat.message == turned.message, (flat.message, turned.message)

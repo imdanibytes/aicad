@@ -3067,13 +3067,17 @@ def rides_hint(still: Built, movers, label: str) -> str:
 
 
 def _still_and_mover(node: Built, decl: RigidSweep, bad):
-    """`(still, mover)` of a stroke's failing pair when one moves in the stroke and the other does not, else None."""
+    """`(still, mover)` of a stroke's failing pair when one moves in the stroke and the other does not, else None. A
+    belt or cable the stroke re-solves (`decl.belts`) is no still part (W1 fix batch 6: "cable does not move ...; if it
+    rides on carriage, list it in carried=", of a cable the carriage drags)."""
     if decl.between is None:
         return None
     moving = {rel(node, unit) for _, motions in decl.steps for unit, _ in motions}
     units = {b.part.path: b for b in _walk(node)}
     a, b = units.get(bad.a), units.get(bad.b)
     if a is None or b is None or (rel(node, a.part) in moving) == (rel(node, b.part) in moving):
+        return None
+    if any(u.part is p for u in (a, b) for p in decl.belts):
         return None
     return (b, a) if rel(node, a.part) in moving else (a, b)
 

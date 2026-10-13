@@ -148,6 +148,8 @@ def test_a_stops_part_running_through_another_span_of_the_cable_fails_turns(rig)
     hit = "rig.carriage" if rig is Rig else "jointed_rig.skirt"
     assert "cable" in turns.message and hit in turns.message and "touch or overlap" in turns.message, turns.message
     assert "route its span 1 (base.c to base.t)" in turns.message, turns.message  # the base span, not the junction's
+    # the cable is re-solved at every step: no passenger left out of carried= (the rides hint is a still part's)
+    assert "does not move" not in turns.message, turns.message
     assert checks["cables_ok(cable): seated"].passed, checks["cables_ok(cable): seated"].message
 
 

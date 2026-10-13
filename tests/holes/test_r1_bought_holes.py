@@ -269,6 +269,21 @@ def test_a_head_that_barely_overlaps_the_hole_is_refused(part, holes, screw, wor
     assert "M5" in message.split(": use ")[1], message
 
 
+def test_a_head_wider_than_a_stated_counterbore_is_refused_naming_the_screws_that_seat():
+    """Batch 10 (fuzz B5): a 6-32's 7.09mm head does not enter a Keystone 728 foot's 6.7mm counterbore; it passed and
+    was read as engaging 7.3mm from the counterbore's floor (its head rests on the face: 0.9mm). Refused, naming the
+    foot's own screw and the screws whose heads seat."""
+    foot = Foot("728").record()
+    with pytest.raises(ModelError) as exc:
+        screw_fits(UNC6_32, 12 * mm, through=foot.hole, into=_tapped(UNC6_32))
+    message = exc.value.message
+    assert exc.value.code == "bad-check-args", message
+    assert ("6-32's head (7.0866mm) does not enter foot.hole's 6.7mm counterbore (the maker's, for M3): it would rest "
+            "on the face, not the counterbore's floor: use M3, or a screw whose head is narrower than 6.7mm") in message
+    assert "(M3)" in message, message
+    assert screw_fits(M3, 12 * mm, through=foot.hole, into=_tapped(M3)) is not None  # its own screw still seats
+
+
 def test_a_bf_units_holes_say_their_place_along_it_is_assumed():
     """Audit m8: THK does not dimension a BF's two holes along its length; they are centred, and say so."""
     for name in ("BF10", "BF12", "BF15"):

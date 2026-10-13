@@ -304,3 +304,44 @@ def test_a_belt_whose_idler_a_swing_moves_is_re_solved():
 
     [turns] = build(Swung()).checks
     assert turns.passed and "re-solved at every step" in turns.message, turns.message
+
+
+class Down(Part):
+    """A port leaving -z, its block behind it."""
+
+    process = "none"
+    material = "aluminium_6061"
+    n, behind = "-z", (0, 0, 8)
+
+    def build(self):
+        self.body = Box(10 * mm, 10 * mm, 10 * mm).at(*(v * mm for v in self.behind))
+        self.end_frame = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal=self.n)
+        self.port("end", self.end_frame)
+
+
+class Along(Down):
+    n, behind = "+y", (0, -8, 0)
+
+
+class Cramped(Assembly):
+    """A head 90mm from the cable's fixed end: over half of its ±60mm box the span can't turn (drawn as its chord),
+    a jump of its shape across the box that no motion bound crosses; a 4mm post far from it."""
+
+    def build(self):
+        self.frame = Down()
+        self.gantry = Cube(size=10 * mm).at(900 * mm, 900 * mm, 900 * mm)
+        self.head = Along().at(24 * mm, 31 * mm, 83 * mm)
+        self.post = Cube(size=4 * mm).at(35.15 * mm, 160 * mm, 63.88 * mm)
+        self.y = mech.Slide(self.gantry, along="+y", range=(-60 * mm, 60 * mm), at=0 * mm, carried=[self.head])
+        self.x = mech.Slide(self.head, along="+x", range=(-60 * mm, 60 * mm), at=0 * mm)
+        self.cable = Cable("CF130UL_4G05", ends=(self.frame.end, self.head.end))
+
+    def checks(self):
+        yield mech.turns(self, [self.x, self.y])
+
+
+def test_a_box_across_a_jump_of_the_cables_shape_is_proved_where_it_is_far():
+    """A cell the jump crosses is proved by the boxes' distances of the shapes read at its lattice, each pose near one
+    of them on its side (a first cut, cutting every such cell down to its floor, read 696 poses in 52s here)."""
+    [turns] = build(Cramped()).checks
+    assert turns.passed and "proved apart over the whole box" in turns.message, turns.message

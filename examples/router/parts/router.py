@@ -6,7 +6,7 @@ Misumi 25mm slit couplers, NEMA 23 motors (StepperOnline 23HS22-2804S) on 48V dr
 its ERM11 collet and a Carbide 3D #201 (1/4in, three flutes), an MDF spoilboard, an igus series 08 drag chain on X,
 five Newport rated feet.
 
-    aicad build parts/router.py                     about 65s cold, a second cached (aicad build lib/stage.py: one axis)
+    aicad build parts/router.py                     about 45s cold, a second cached (aicad build lib/stage.py: one axis)
     aicad build parts/router.py -o x_pos=150mm -o y_pos=-150mm -o z_pos=-40mm      the axes moved (±150, ±150, ±40)
 
 Intake. Given (R1 spec §5, after the router probe): 300 x 300 x 80mm of travel, a moving table, 6061 plates, MGN12H,

@@ -215,6 +215,9 @@ def test_the_gate_passes_a_port_forwarded_level_by_level_and_a_childs_own_export
      "and run a chain cable (CF10_4X05C) from there through the chain: two Cables"),
     (lambda s: Cable("NOPE", ends=(s.a.lead, s.b.lead)), "Cable 'NOPE': aicad.parts has CF9_3X014"),
     (lambda s: Cable("CF9_4X05", ends=(s.a.lead, s.b.lead), slack=1.5), "slack is the share added to the free spans"),
+    # W1 fix batch 4 (final review m11): an infinite current printed "infA" in the current line
+    (lambda s: Cable("CF9_4X05", ends=(s.a.lead, s.b.lead), current=float("inf")),
+     "current is the amps through it, a finite number (current=2.8), got inf"),
 ])
 def test_the_declarations_refusals(make, words):
     class Bench(Assembly):

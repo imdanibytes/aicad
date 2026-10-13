@@ -183,9 +183,9 @@ class Cable(Part):
             if not (math.isfinite(length.value) and length.value > 0):
                 raise CableError(f"length is the length it is cut to, over 0mm, got {length}", source=source)
         if current is not None and (not isinstance(current, (int, float)) or isinstance(current, bool)
-                                    or not current >= 0):
-            raise CableError(f"current is the amps through it, a number (current=2.8), got {value_text(current)}",
-                             source=source)
+                                    or not current >= 0 or not math.isfinite(current)):  # fix batch 4 (m11): inf
+            raise CableError(f"current is the amps through it, a finite number (current=2.8), got "
+                             f"{value_text(current)}", source=source)
         for name, value in (("_spec", spec), ("_ends", ends), ("_via", tuple(made)), ("_slack", float(slack)),
                             ("_loop", loop), ("_length", length), ("_current", current), ("_cable_source", source)):
             object.__setattr__(self, name, value)

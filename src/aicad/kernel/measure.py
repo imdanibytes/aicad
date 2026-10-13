@@ -2390,9 +2390,10 @@ def _chain_bound(node: Built, decl: RigidSweep, bands: "_Bands", x: Built, y: Bu
     clear of them. None for any other pair."""
     from aicad.kernel.chains import runs_along
 
+    follows = {rel(node, p) for f in decl.followers for p in f.moving}  # moved past `_step_moves`: not read here
     for chain, other in ((x, y), (y, x)):
         kc, ko = rel(node, chain.part), rel(node, other.part)
-        if kc not in bands.chains or kc in bands.belts or ko in bands:
+        if kc not in bands.chains or kc in bands.belts or ko in bands or ko in follows or kc in follows:
             continue
         run, at = runs_along(bands.chains[kc]), chain.part.position.value
         unit = _unit(units, other)

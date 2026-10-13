@@ -144,3 +144,25 @@ def test_a_joint_read_as_a_contact_says_so():
     assert c.code == "structure-unsolved", c.message
     assert "Fix: the joint() between bar and beam is read as their contact (its faces touch)" in c.message
     assert "or a joint()" not in c.message
+
+
+def test_a_square_stubs_l_over_d_does_not_depend_on_its_pose():
+    """B9 (the fuzz profile's): a 60mm HFS6-3030 pushed 1N along its axis carries no moment, so L/d takes its depth
+    for any bending, its diagonal (L/d 1.4: needs-fea), whether built flat or turned 0.75° in a parent; its
+    principal axes are any, and read along them it warned in one pose only."""
+    class Post(Assembly):
+        def build(self):
+            self.beam = Extrusion("HFS6-3030", length=60 * mm).at(0 * mm, 0 * mm, 0 * mm, axis="+x")
+
+        def checks(self):
+            yield holds(self.beam, loads=Load(self.beam.top, (1 * N, 0 * N, 0 * N), kind="short"),
+                        supports=Support(self.beam.bottom, "fixed"))
+
+    class Room(Assembly):
+        def build(self):
+            self.post = Post().at(0 * mm, 0 * mm, 0 * mm, 0.75 * deg, axis="+x")
+
+    [flat] = build(Post()).checks
+    [turned] = build(Room()).checks
+    assert flat.warns == turned.warns == "needs-fea", (flat.message, turned.message)
+    assert "L/d 1.4, under 2" in flat.message, flat.message

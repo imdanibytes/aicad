@@ -221,6 +221,16 @@ class Section:
         its width along e1 or e2: a square's principal axes are any (fuzz B7: turned 45deg it read t x√2)."""
         return least_width(self.edge) if len(self.edge) >= 3 else min(self.extent(self.e1), self.extent(self.e2))
 
+    @functools.cached_property
+    def deepest(self) -> float:
+        """Its depth for a bending not known (L/d's d): its larger extent along its principal axes; for a section
+        whose two are equal (a square: its principal axes any), its largest width any way, its outline's diagonal
+        (fuzz B9: read along world-set axes, a 60mm 3030's L/d came and went with its pose)."""
+        if self.i1 - self.i2 > 1e-6 * max(self.i1, 1e-300) or len(self.edge) < 2:
+            return self.depth
+        pts = np.asarray(hull(self.edge), float)
+        return float(np.linalg.norm(pts[:, None, :] - pts[None, :, :], axis=2).max())
+
     @property
     def depth(self) -> float:
         """Its largest extent across (the Saint-Venant zone's length, the L/d test's d when bending is unknown)."""

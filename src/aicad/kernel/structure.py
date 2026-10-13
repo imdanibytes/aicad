@@ -270,9 +270,9 @@ def _stress(sec, axes, forces, kt: float = 1.0) -> tuple[float, float, float]:
     tau = 1.5 * math.hypot(Vy, Vz) / sec.area_eff + abs(T) * thin / sec.j
     grad = M1 * f / sec.i1_eff - M2 * e1 / sec.i2_eff
     # the depth along the bending gradient where it bends; where its moment is rounding next to what else it carries
-    # (a station at a moment's zero, or none), its larger extent: a noise gradient's direction set L/d (fuzz B9)
+    # (a station at a moment's zero, or none), its depth for any bending: a noise gradient's direction set L/d (B9)
     bends = float(np.linalg.norm(moment)) > NOISE * (abs(T) + (abs(N) + math.hypot(Vy, Vz)) * sec.depth)
-    depth = sec.extent(grad / np.linalg.norm(grad)) if bends and np.linalg.norm(grad) > 1e-12 else sec.depth
+    depth = sec.extent(grad / np.linalg.norm(grad)) if bends and np.linalg.norm(grad) > 1e-12 else sec.deepest
     return math.sqrt(best * best + 3 * tau * tau), depth, took
 
 

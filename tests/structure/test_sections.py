@@ -123,3 +123,17 @@ def test_a_squares_thinnest_width_is_its_side_whatever_its_axes(turn):
     sec = make(400.0, (0, 0, 0), (0, 0, 1), _rect_S(20, 20), "solid", 1.0, 400.0, _rect_S(20, 20), corners, 0)
     assert sec.thinnest == pytest.approx(20.0)
     assert least_width([(0, 0), (30, 0), (30, 8), (0, 8), (15, 4)]) == pytest.approx(8.0)  # a 30 x 8 rectangle
+
+
+@pytest.mark.parametrize("turn", [0, 30, 45])
+def test_a_squares_depth_for_any_bending_is_its_diagonal_whatever_its_axes(turn):
+    """Fuzz B9: L/d's depth where the bending is not known is the larger extent along the principal axes; a square's
+    are any, so its largest width any way (its diagonal), not its width along world-set axes (a 60mm 3030 pushed
+    along its axis warned needs-fea in one pose and not in another)."""
+    c, s_ = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+    corners = [(x * c - y * s_, x * s_ + y * c, 0.0) for x, y in ((-15, -15), (15, -15), (15, 15), (-15, 15))]
+    sec = make(900.0, (0, 0, 0), (0, 0, 1), _rect_S(30, 30), "solid", 1.0, 900.0, _rect_S(30, 30), corners, 0)
+    assert sec.deepest == pytest.approx(30 * math.sqrt(2))
+    oblong = make(600.0, (0, 0, 0), (0, 0, 1), _rect_S(20, 30), "solid", 1.0, 600.0, _rect_S(20, 30),
+                  [(-10, -15, 0), (10, -15, 0), (10, 15, 0), (-10, 15, 0)], 0)
+    assert oblong.deepest == pytest.approx(30.0)

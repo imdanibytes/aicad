@@ -94,6 +94,9 @@ class Call:
 Expr = PathExpr | Prop | Call
 
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+# R1 batch 9: outside brackets a name may hold a "-" between its characters (a port of your own, port("mount-a", ...),
+# which port() takes; signs only come inside brackets, so nothing else there reads it)
+_DASHED = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*")
 _NUMBER = re.compile(r"(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
 _PUNCT = ".,()[]"
 _SIGNS = "+-"
@@ -118,7 +121,7 @@ def _tokens(text: str) -> list[_Token]:
         if c.isspace():
             i += 1
             continue
-        match = _NAME.match(text, i)
+        match = (_DASHED if not depth else _NAME).match(text, i)
         number = _NUMBER.match(text, i) if depth and c != "." else None
         if match is not None:
             out.append(_Token("name", match.group(), i + 1))

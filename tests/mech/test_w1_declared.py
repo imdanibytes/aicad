@@ -1,7 +1,9 @@
-"""A cable and a terminal of your own through `cables_ok` (W1 spec §1, Decision 38): their plain values are labelled
-given, so every rule reads them, and each line passes or fails on its numbers, never "the kernel failed to measure".
-The rig is `test_w1_cable_rules`'s (a 23HS22's stock lead to a junction on the carriage, a chain cable through an
-IGUS_08_30_R48 to a ferrule on the base, a side cable the slide moves apart), one part of it swapped for your own."""
+"""What a cable is declared with (W1 spec §1, §3, Decision 38), from the review's findings. A cable and a terminal of
+your own through `cables_ok`: their plain values are labelled given, so every rule reads them, and each line passes
+or fails on its numbers, never "the kernel failed to measure". The rig is `test_w1_cable_rules`'s (a 23HS22's stock
+lead to a junction on the carriage, a chain cable through an IGUS_08_30_R48 to a ferrule on the base, a side cable
+the slide moves apart), one part of it swapped for your own. And what `Cable(...)` refuses in aicad's words: a stock
+lead of your own through a chain, a chain's own bracket port as an end or a clip."""
 import pytest
 
 from aicad import Assembly, build, mm
@@ -101,3 +103,41 @@ def test_a_terminal_of_your_own_with_no_rating_is_not_checked():
     rules = _rules(carriage_kind=type("Carriage", (Carriage,), {"junction": plug}))
     _clean(rules)
     assert "MY_END: no rating published, not checked" in rules["z:current"].message, rules["z:current"].message
+
+
+class Stage(Assembly):
+    """A chain on a stage that exports its moving bracket's port (as X exports its chain)."""
+
+    def build(self):
+        self.chain = DragChain("IGUS_08_20_R38", stroke=300 * mm)
+        self.port("chain_moving", self.chain.moving)
+        self.port("chain", self.chain)
+
+
+@pytest.mark.parametrize("use, words", [
+    ("end", "a cable's end 0 chain.moving is chain's moving bracket: a cable rides a chain with via=[chain]"),
+    ("end 1", "a cable's end 1 chain.fixed is chain's fixed bracket: a cable rides a chain with via=[chain]"),
+    ("clip", "a cable's clip chain.fixed is chain's fixed bracket: a cable rides a chain with via=[chain]"),
+    ("forwarded", "a cable's end 0 stage.chain_moving is stage.chain's moving bracket: a cable rides a chain with "
+                  "via=[stage.chain]"),
+])
+def test_a_chains_own_bracket_port_is_no_end_or_clip(use, words):
+    """Task 1 review: a bracket port as an end or a clip was moved by the chain's Roll, half the travel (75mm off at
+    150mm), its span read at the wrong k and cut ~300mm wrong. Refused at the Cable's line, naming via= and a port
+    beside the bracket; a port forwarded from the bracket is the bracket's."""
+    class Bench(Assembly):
+        def build(self):
+            self.a = Block()
+            self.b = Block().at(200 * mm, 0 * mm, 0 * mm)
+            self.chain = DragChain("IGUS_08_20_R38", stroke=300 * mm).at(0 * mm, 200 * mm, 0 * mm)
+            self.stage = Stage().at(0 * mm, -300 * mm, 0 * mm)
+            ends, via = {"end": ((self.chain.moving, self.b.lead), ()),
+                         "end 1": ((self.a.lead, self.chain.fixed), ()),
+                         "clip": ((self.a.lead, self.b.lead), (self.chain.fixed,)),
+                         "forwarded": ((self.stage.chain_moving, self.b.lead), ())}[use]
+            self.cable = Cable("CF9_4X05", ends=ends, via=via)
+
+    [error] = [d for d in build(Bench()).diagnostics if d.level == "error"]
+    assert error.code == "bad-cable" and words in error.message, error.message
+    assert "end it (or clip it) at a port on the part beside the bracket (a junction on the carriage by the moving " \
+        "bracket, a terminal on the frame by the fixed one)" in error.message, error.message

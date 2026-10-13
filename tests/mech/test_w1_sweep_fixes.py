@@ -207,6 +207,35 @@ def test_a_part_over_the_chain_clear_of_its_envelope_passes():
     assert turns.passed and overlap.passed, (turns.message, overlap.message)
 
 
+class Axis(Assembly):
+    """A sub-assembly holding a chain (the sweeps re-review's `sub_chain.py`)."""
+
+    def build(self):
+        self.base = Tray()
+        self.chain = DragChain("IGUS_08_20_R38", stroke=300 * mm, tray=self.base).at(0 * mm, 0 * mm, 20 * mm)
+        self.carriage = Plate().at(0 * mm, 0 * mm, 200 * mm)
+        self.port("chain", self.chain)
+
+
+class Held(Assembly):
+    dip: Length = 3 * mm
+
+    def build(self):
+        self.axis = Axis()
+        self.bar = Bar().at(60 * mm, 0 * mm, CHAIN_TOP * mm - self.dip)
+
+    def checks(self):
+        yield no_interference(self.axis, self.bar)
+
+
+@pytest.mark.parametrize("dip, met", [(3, True), (-1, False)])
+def test_a_sub_assembly_holding_a_chain_is_measured_with_its_envelope(dip, met):
+    """Fix batch 2 (sweeps re-review minor 6): an assembly measured whole read its chain's open channel, so a bar 3mm
+    into the chain's top passed `no_interference(self.axis, self.bar)` where `no_interference(chain, bar)` failed."""
+    [check] = build(Held(dip=dip * mm)).checks
+    assert check.passed is not met, check.message
+
+
 def test_a_part_dipping_onto_a_chains_cable_is_met():
     """r3b: a cable rides the chain (its in-chain section is not swept), a bar dipping 8mm onto it over the upper
     run's travel: the chain's envelope, which holds its cables, meets it."""

@@ -490,16 +490,21 @@ def _units(built: Built) -> list[Built]:
 def _measured(unit: Built) -> Built:
     """`unit` as a check measures it (W1 review fix, soundness 3): a `DragChain` its closed envelope where it is built
     (`kernel.chains.envelope_of`: R1's solid, which its crossbars and cables fill; it is drawn as its open channel),
-    made once for the placed unit and kept on it (one object, so a sweep's pairs keyed by it stay one); any other
-    unit itself."""
+    an assembly holding one (at any depth) with each such chain so (fix batch 2: measured whole, it read the open
+    channel), made once for the placed unit and kept on it (one object, so a sweep's pairs keyed by it stay one); any
+    other unit itself."""
     from aicad.kernel.chains import envelope_of, is_chain
 
-    if not is_chain(unit.part):
-        return unit
     found = unit.__dict__.get("_measured_envelope")
-    if found is None:
+    if found is not None:
+        return found
+    if is_chain(unit.part):
         found = envelope_of(unit, {})
-        unit.__dict__["_measured_envelope"] = found
+    else:
+        children = {k: c if c.part.kind == "tool" else _measured(c) for k, c in unit.children.items()}
+        same = all(children[k] is c for k, c in unit.children.items())
+        found = unit if same else dataclasses.replace(unit, children=children)
+    unit.__dict__["_measured_envelope"] = found  # itself too: a tree is walked once
     return found
 
 

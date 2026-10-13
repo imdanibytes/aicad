@@ -18,7 +18,7 @@ from aicad.kernel.cables import cable_plan, solve_cable
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.units import rel
 from aicad.parts import cable_rules as cr
-from aicad.parts.cable_data import KABELSCHLEPP_10D
+from aicad.parts.cable_data import KABELSCHLEPP_10D, TERMINALS
 from aicad.parts.cable_checks import chain_cables
 from aicad.parts.cable_path import AICAD_SAMPLING, FINE, STEP, SWING_BOUND, Motion, Way, _place, room, sample
 
@@ -1156,6 +1156,10 @@ def _length(node, decl, f: Facts):
                 for i, (_, _, _, _, term) in enumerate(t["ends"])),
               *(Input(f"terminal {'ab'[i]} count", 0 if term is None else spec.cores if term.per_core else 1,
                       "datasheet", "" if term is None else "one on each conductor" if term.per_core else "one per end")
+                for i, (_, _, _, _, term) in enumerate(t["ends"])),
+              *(Input(f"terminal {'ab'[i]} pins", "" if term is None or term.pins is None else term.pins,
+                      "datasheet" if TERMINALS.get(getattr(term, "name", None)) is term else "declared",
+                      "" if term is None or term.pins is None else "its pins (Terminal pins=)")
                 for i, (_, _, _, _, term) in enumerate(t["ends"])),
               *(Input(f"port {'ab'[i]}", f"{port.owner.path}.{port.name}", "declared", "")
                 for i, port in enumerate(cable.ends)),

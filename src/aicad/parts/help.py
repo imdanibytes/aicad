@@ -333,6 +333,12 @@ _CABLES = (
     "<root>.harness.yml (a WireViz harness; aicad runs wireviz on it when it is on PATH: pipx install wireviz). It",
     "reads cables_ok's records, so a failing cables_ok writes nothing (export-blocked). --no-checks skips the checks",
     "for stl, 3mf and step (a large model's checks are most of its build).",
+    *_wrapped(
+        "A harness connector has its terminal's pins where the terminal gives them (HARWIN_254: 4), else one per "
+        "core used, said in its notes: JST_XH and the like come in many sizes, so give a 3-pin one as "
+        "hardware=replace(JST_XH, pins=3) (from dataclasses import replace). A cable lands the cores both its ends "
+        "take, pin i to wire i: a 4-core cable on a 3-pin housing has its 4th core cut back, said on the cable.",
+        indent=""),
     "",
     "A worked axis (aicad builds it in its tests):",
     *("  " + line if line else "" for line in CABLE_EXAMPLE.splitlines()),

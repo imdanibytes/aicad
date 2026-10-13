@@ -1,0 +1,236 @@
+"""cables_ok's per-cable rules past the turn (W1 spec §6, §7): reaches, strain, length, slack, current, resistance and
+life. A rig: a NEMA 23 (23HS22, 2.8A, 0.9Ω) on a carriage over a 300mm stroke, its stock 300mm lead to a junction
+on the carriage (a JST_XH), a CF10_4X05C from there through an IGUS_08_30_R48 to a ferrule on the base, and a
+CF9_4X05 straight from the carriage's side to the base: a span the slide moves apart."""
+import math
+
+import pytest
+
+from aicad import Assembly, Box, Datum, Length, Part, build, mm
+from aicad.kits import mech
+from aicad.parts import FERRULE_05, JST_PH, JST_XH, Cable, DragChain, Nema, cables_ok, frame_data as fd
+
+SPEC = fd.drag_chain("IGUS_08_30_R48")
+H = 2 * SPEC.r.value + SPEC.outer_h.value / 2  # the moving bracket's height over the fixed one's base: 105.65mm
+LEAD_AT = (0.0, -35.2, -50.5)  # a 23HS22's lead port in its own frame (W1 Task 2: the connector keep-out's face)
+
+
+class Base(Part):
+    process = "none"
+    material = "aluminium_6061"
+    t_x = -150.0  # the ferrule's terminal, 150mm behind the fixed bracket
+    clamp_x = -40.0  # an external clamp's port, 40mm outside the fixed bracket
+
+    def build(self):
+        self.body = Box(700 * mm, 300 * mm, 20 * mm).at(0 * mm, 0 * mm, -20 * mm)
+        self.t_frame = Datum.frame(at=(self.t_x * mm, 0 * mm, 30 * mm), normal="+x")
+        self.port("t", self.t_frame, hardware=FERRULE_05)
+        self.clamp_frame = Datum.frame(at=(self.clamp_x * mm, 0 * mm, SPEC.outer_h / 2), normal="-x")
+        self.port("clamp", self.clamp_frame)
+        self.k_frame = Datum.frame(at=(50 * mm, 140 * mm, 30 * mm), normal="+z")
+        self.port("k", self.k_frame)
+
+
+class Carriage(Part):
+    process = "none"
+    material = "aluminium_6061"
+    junction = JST_XH
+
+    def build(self):
+        self.body = Box(120 * mm, 80 * mm, 10 * mm).at(0 * mm, 0 * mm, 200 * mm)
+        self.j_frame = Datum.frame(at=(-150 * mm, 0 * mm, 160 * mm), normal="+x")  # in line with the moving bracket
+        self.port("j", self.j_frame, hardware=self.junction)
+        self.k_frame = Datum.frame(at=(0 * mm, 100 * mm, 160 * mm), normal="+y")
+        self.port("k", self.k_frame)
+
+
+class Rig(Assembly):
+    """`motor_y` how far to the side of the junction the motor's lead leaves; `clamps` the chain's (each "bracket",
+    None or "clamp": the base's port); `z_length`, `side_length` lengths the cables are already cut to."""
+
+    pos: Length = 0 * mm
+    motor_y = 100.0
+    clamps = ("bracket", "bracket")
+    z_length = None
+    side_length = None
+    base_kind = Base
+    carriage_kind = Carriage
+
+    def build(self):
+        self.base = self.base_kind()
+        clamps = tuple(self.base.clamp if c == "clamp" else c for c in self.clamps)
+        self.chain = DragChain(spec=SPEC, stroke=300 * mm, position=self.pos, separator=1.5 * mm, tray=self.base,
+                               clamps=clamps)
+        self.carriage = self.carriage_kind().at(self.pos, 0 * mm, (H - 160) * mm)
+        # the lead leaves 100mm behind the junction and motor_y to its side, at its height, heading away (-y)
+        x, y, z = (-250.0 - LEAD_AT[0], self.motor_y - LEAD_AT[1], H - LEAD_AT[2])
+        self.motor = Nema(23, model="23HS22-2804S").at(self.pos + x * mm, y * mm, z * mm)
+        self.slide = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=self.pos,
+                                chains=[self.chain], carried=[self.motor])
+        self.lead = Cable("LEAD_23HS22", ends=(self.motor.lead, self.carriage.j))
+        self.z = Cable("CF10_4X05C", ends=(self.carriage.j, self.base.t), via=[self.chain],
+                       length=None if self.z_length is None else self.z_length * mm)
+        self.side = Cable("CF9_4X05", ends=(self.carriage.k, self.base.k),
+                          length=None if self.side_length is None else self.side_length * mm)
+
+    def checks(self):
+        yield from cables_ok(self, by=[self.slide])
+
+
+def _rules(**attrs) -> dict:
+    result = build(type("Rig", (Rig,), attrs)())
+    assert not [d for d in result.diagnostics if d.level == "error"], [d.message for d in result.diagnostics]
+    return {c.name.removeprefix("cables_ok(").replace("): ", ":"): c for c in result.checks}
+
+
+@pytest.fixture(scope="module")
+def rules():
+    return _rules()
+
+
+def _inputs(check) -> dict:
+    return {i.name: i.value for i in check.inputs}
+
+
+def _lead_need(motor_y: float) -> float:
+    """The lead's path, out along -y and into the junction along +x 100mm on: two arcs at 10·4mm turning 90deg in
+    all and the tangent between their centres (LSL), and the JST_XH's 10mm (its exit takes none)."""
+    return 40 * math.pi / 2 + math.hypot(100 - 40, motor_y - 40) + 10
+
+
+def test_a_stock_lead_reaches_its_junction_with_a_coil_to_stow(rules):
+    """Spec §6: the lead's path and its terminal, of the 23HS22's 300mm (no tolerance published)."""
+    reaches = rules["lead:reaches"]
+    need = _lead_need(100)  # 20π + 60√2 + 10 = 157.7mm
+    assert reaches.passed and f"lead reaches as built (no listed motion moves its ends apart): {need:.1f}mm " \
+        f"needed of LEAD_23HS22's 300mm (no tolerance published: none taken off" in reaches.message, reaches.message
+    assert f"{300 - need:.1f}mm over: a coil to stow" in reaches.message
+
+
+def test_a_stock_lead_too_short_names_the_shortfall_and_the_fix():
+    reaches = _rules(motor_y=300.0)["lead:reaches"]
+    need = _lead_need(300)  # 20π + 266.8 + 10 = 339.7mm
+    assert not reaches.passed and "lead is too short as built" in reaches.message and \
+        f"{need:.1f}mm needed" in reaches.message and \
+        "a junction nearer motor and an extension Cable from it" in reaches.message, reaches.message
+
+
+def test_a_stock_lead_is_not_cut(rules):
+    """A stock lead comes in its length: its length line gives the run, not a cut (the reaches line compares)."""
+    length = rules["lead:length"]
+    assert length.message.startswith("lead: not cut (a stock lead of 300mm: the reaches line compares): its run "
+                                     "157.7mm: free 147.7mm (one length: no listed motion moves its ends apart) + "
+                                     "motor's exit 0 (its lead starts there) + JST_XH 10"), length.message
+    assert _inputs(length)["given"].value == 300
+
+
+def test_a_cable_given_a_length_must_reach_with_it():
+    reaches = _rules(z_length=300.0)["z:reaches"]
+    assert not reaches.passed and "its length= 300mm" in reaches.message, reaches.message
+    assert _rules(z_length=2000.0)["z:reaches"].passed
+
+
+def test_a_cable_too_short_at_one_pose_fails_at_that_pose():
+    """Spec §10: the side cable's span is longest at a stroke's end: 250mm reaches as built, not at -o pos=-150mm."""
+    reaches = _rules(side_length=250.0)["side:reaches"]
+    assert not reaches.passed and "side is too short at -o pos=-150mm: 258.8mm needed" in reaches.message, \
+        reaches.message
+
+
+def test_a_chain_cable_with_no_fixed_length_is_cut_to_it(rules):
+    assert "cut to length (its length line): no fixed length to reach" in rules["z:reaches"].message
+
+
+def test_the_cut_length_is_its_terms_rounded_up(rules):
+    """Spec §7: L_cut = ceil10(free·1.05 + chain + clamps + ends + loop), each term in the record; the chain section
+    is DragChain.length in whole links; the marks are along the cut cable from end a."""
+    length = rules["z:length"]
+    got = _inputs(length)
+    free, chain, cut = got["free"].value, got["chain"].value, got["cut"].value
+    exact = free * 1.05 + chain + 10 + 11
+    assert cut == 10 * math.ceil(exact / 10 - 1e-9) and cut - exact < 10 and got["band"].value == 51
+    assert f"z: cut {cut:g}mm +51/−0 (A-620): free {free:.1f}mm (one length: no listed motion moves its ends " \
+        f"apart; ×1.05, typical) + chain {chain:g}mm (" in length.message, length.message
+    assert "links; ±13mm off its neutral line) + JST_XH 10 (typical) + FERRULE_05 11 (sourced)" in length.message
+    assert got["marks"] == f"chain.moving {10 + 150 * 1.05:g}mm; chain.fixed {10 + 150 * 1.05 + chain:g}mm"
+    assert got["terminal a"] == "JST_XH" and got["terminal b"] == "FERRULE_05" and got["g_per_m"] == 68
+    assert got["weight"].value == pytest.approx(68 * cut / 1000)
+
+
+def test_a_span_across_the_slide_is_sampled_with_its_worst_and_shortest_poses(rules):
+    """Spec §4, §7: the side cable's span changes with the slide: its worst at a stroke end (the base's port is 50mm
+    along +x), named as -o pos=..., its 0.5mm bound included; the slack line names the excess at the shortest."""
+    length, slack = rules["side:length"], rules["side:slack"]
+    got = _inputs(length)
+    assert got["worst"] == "-o pos=-150mm" and got["shortest"].startswith("-o pos=") and got["bound"].value == 0.5
+    assert "at -o pos=-150mm (sampled at 1mm, its 0.5mm bound included; ×1.05, typical)" in length.message
+    assert slack.passed and "its span 0 (carriage.k to base.k): " in slack.message and "at its shortest (-o pos=" in \
+        slack.message and "a loop or a clip takes it up (drawn taut)" in slack.message, slack.message
+    assert "no free span changes length" in rules["z:slack"].message
+
+
+def test_the_motors_current_reaches_the_chain_cable_through_the_junction(rules):
+    """Decision 20: the 23HS22's 2.8A on the lead and, through the junction, on the chain cable."""
+    current = rules["z:current"]
+    assert current.passed and current.warns is None and "2.8A (motor's winding): JST_XH rated 3A" in \
+        current.message and "FERRULE_05: no rating published, not checked" in current.message, current.message
+    assert "2.8A (motor's winding)" in rules["lead:current"].message
+
+
+def test_a_terminal_under_its_current_warns():
+    """Spec §6: "2.8A on JST_PH, rated 2A (JST)", naming one rated for it."""
+    xh_less = type("Carriage", (Carriage,), {"junction": JST_PH})
+    current = _rules(carriage_kind=xh_less)["z:current"]
+    assert current.warns == "cable-current" and "on JST_PH, rated 2A (JST" in current.message and \
+        "JST_XH (3A), or allow('cable-current', reason=...)" in current.message, current.message
+
+
+def test_resistance_is_a_share_of_the_winding(rules):
+    """Spec §6: IEC 60228's 39.0Ω/km at 0.5mm², out and back over the cut, against the 23HS22's 0.9Ω."""
+    cut = _inputs(rules["z:length"])["cut"].value
+    ohm = 2 * cut / 1e6 * 39.0
+    resistance = rules["z:resistance"]
+    assert f"{ohm:.3g}Ω out and back over {cut:g}mm of 0.5mm²" in resistance.message and \
+        f"{100 * ohm / 0.9:.0f}% of motor's 0.9Ω winding" in resistance.message, resistance.message
+    assert "core section is unpublished: not checked" in rules["lead:resistance"].message
+
+
+def test_life_at_the_k_used(rules):
+    """igus: 5 million double strokes at 5·d; the chain bends CF10_4X05C at 48/7 = 6.86·d."""
+    assert "CF10_4X05C bends at 6.86·d in chain (R48): 5 million double strokes guaranteed" in rules["z:life"].message
+    assert "CF9_4X05 bends at 5·d on its span 0" in rules["side:life"].message
+    assert "flexes nowhere" in rules["lead:life"].message
+
+
+def test_both_brackets_clamp_by_default(rules):
+    strain = rules["z:strain"]
+    assert strain.passed and strain.warns is None and "chain.fixed at its bracket's own clamp; chain.moving at its " \
+        "bracket's own clamp" in strain.message, strain.message
+    assert "rides no chain" in rules["side:strain"].message
+
+
+def test_an_external_clamp_is_a_stop_and_a_term():
+    """Decision 24: the clamp port is passed just outside its bracket; its span is the cut's bracket-to-clamp term
+    (no slack), within 30·d; the marks put the fixed end's at the clamp."""
+    rules = _rules(clamps=("clamp", "bracket"))
+    strain, got = rules["z:strain"], _inputs(rules["z:length"])
+    assert strain.passed and "chain.fixed at base.clamp, 40mm from the bracket (within 30·d, 210mm)" in \
+        strain.message, strain.message
+    assert got["clamps"].value == pytest.approx(40) and "+ clamps 40mm (bracket to clamp)" in rules["z:length"].message
+    assert got["marks"].endswith(f"base.clamp {10 + 150 * 1.05 + got['chain'].value + 40:g}mm"), got["marks"]
+
+
+def test_a_clamp_at_31d_warns():
+    """Spec §10: an external clamp at 31·d (217mm for 7mm) warns."""
+    far = type("Base", (Base,), {"clamp_x": -217.0, "t_x": -400.0})
+    strain = _rules(clamps=("clamp", "bracket"), base_kind=far)["z:strain"]
+    assert strain.warns == "cable-clamp" and "chain.fixed's clamp base.clamp is 217mm from the bracket, over 30·d " \
+        "(210mm" in strain.message, strain.message
+
+
+def test_removed_clamps():
+    """igus: 'at least the moving end': its clamp removed fails; the fixed end's warns."""
+    moving = _rules(clamps=("bracket", None))["z:strain"]
+    assert not moving.passed and "chain's moving end has no strain relief" in moving.message, moving.message
+    fixed = _rules(clamps=(None, "bracket"))["z:strain"]
+    assert fixed.warns == "cable-clamp" and "chain's fixed end has no strain relief" in fixed.message

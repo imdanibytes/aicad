@@ -163,9 +163,18 @@ class Cable(Part):
         return tuple(v for v in self._via if isinstance(v, DragChain))
 
     @property
+    def clamps(self) -> tuple:
+        """`((chain, end, port), ...)`: its chains' external clamps (`DragChain(clamps=)`'s frame ports), each passed as
+        a clip just outside its bracket (Decision 24); a bracket's own clamp is no stop."""
+        return tuple((c, end, p) for c in self.chains for end, p in zip(("fixed", "moving"), c.clamps)
+                     if isinstance(p, Port))
+
+    @property
     def stops(self) -> tuple:
-        """Its end and clip ports, in order along it (no chain)."""
-        return (self._ends[0], *(v for v in self._via if isinstance(v, Port)), self._ends[1])
+        """Its end, clip and external clamp ports (no chain): ends[0], the clips in order, the clamps, ends[1] (`route`
+        orders the clamps along it)."""
+        return (self._ends[0], *(v for v in self._via if isinstance(v, Port)), *(p for _, _, p in self.clamps),
+                self._ends[1])
 
     @property
     def holders(self) -> tuple:
@@ -279,9 +288,27 @@ def _turns(a, b, radius: float) -> float:
     return math.inf if found is None else found.turns[0] + found.turns[1]
 
 
+def route(cable, enter: dict) -> tuple:
+    """`cable.via` with its chains' external clamps in place (Decision 24): a chain's clamp at the bracket it enters by
+    just before it, the one at the bracket it leaves by just after (`enter`: id(chain) -> "fixed" or "moving").
+    `((item, chain), ...)`: `chain` the clamp's chain, None for a clip or a chain."""
+    out = []
+    for item in cable.via:
+        if isinstance(item, Port):
+            out.append((item, None))
+            continue
+        fixed, moving = item.clamps
+        first, last = (fixed, moving) if enter[id(item)] == "fixed" else (moving, fixed)
+        out += [(first, item)] if isinstance(first, Port) else []
+        out.append((item, None))
+        out += [(last, item)] if isinstance(last, Port) else []
+    return tuple(out)
+
+
 def plan_of(cable, ways: dict, brackets: dict, slots: dict | None = None) -> Plan:
-    """`cable`'s plan from its stops' frames as built (`ways`: id(port) -> Way, its origin and n) and its chains'
-    brackets (`brackets`: id(chain) -> (the fixed bracket's Way, the moving one's), each its n)."""
+    """`cable`'s plan from its stops' frames as built (`ways`: id(port) -> Way, its origin and n; a clamp's offset to
+    the cable's slot) and its chains' brackets (`brackets`: id(chain) -> (the fixed bracket's Way, the moving one's),
+    each its n). A chain's external clamp is a clip in `signs` (`route`'s order)."""
     from aicad.parts.cable_path import Way
 
     top, spec = cable.owner, cable.spec
@@ -295,8 +322,8 @@ def plan_of(cable, ways: dict, brackets: dict, slots: dict | None = None) -> Pla
         prev = (moving if enter[id(item)] == "fixed" else fixed).point
     # the waypoints in order: (kind, the Way the cable passes it along, the ids of the motions that move it)
     seq = [("end", ways[id(cable.ends[0])], motions_of(port_origin(cable.ends[0]).owner, top)[0])]
-    for item in cable.via:
-        if isinstance(item, Port):
+    for item, _ in route(cable, enter):
+        if isinstance(item, Port):  # a clip, or a chain's external clamp
             seq.append(("clip", ways[id(item)], motions_of(port_origin(item).owner, top)[0]))
             continue
         fixed, moving = brackets[id(item)]

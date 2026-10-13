@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.part import port_origin
+from aicad.core.units import Quantity
 from aicad.kernel.cables import cable_plan, solve_cable
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.units import rel
@@ -241,7 +242,358 @@ def _rated(node, decl, f: Facts):
                   f"allow('cable-unrated', reason=...)"), "cable-unrated", ()
 
 
-CABLE_RULES = {"bend": _bend, "turn": _turn, "rated": _rated}
+# --- the ends: terminals, allowances, currents ------------------------------------------------------------------------
+
+def end_terms(cable) -> list:
+    """Each end's `(name, allowance mm, provenance, source, terminal or None)` (W1 spec §1, Decision 17): a part's
+    own exit 0 (its lead starts there), a `Terminal`'s allowance, any other end (no terminal, a panel `Connector`)
+    10mm typical."""
+    from aicad.parts.cable_data import PLAIN_END, Terminal
+    from aicad.parts.cables import is_exit
+
+    out = []
+    for port in cable.ends:
+        hw = port.hardware
+        if is_exit(port):
+            out.append((f"{port_origin(port).owner.name}'s exit", 0.0, "measured", "its lead starts there", None))
+        elif isinstance(hw, Terminal):
+            out.append((hw.name, hw.allowance.value, "typical" if hw.allowance.typical else "datasheet",
+                        hw.allowance.source.title, hw))
+        else:
+            what = f"{hw.name} (a panel connector)" if getattr(hw, "name", None) else "a plain end"
+            out.append((what, PLAIN_END.value, "typical", PLAIN_END.source.title, None))
+    return out
+
+
+def _joined(cable) -> tuple:
+    """`cable` and every cable in the model joined to it through junctions (ports two cables end at), in turn."""
+    from aicad.parts.cables import _same, model_cables
+
+    others = model_cables(cable)
+    group, todo = {id(cable): cable}, [cable]
+    while todo:
+        c = todo.pop()
+        for other in others:
+            if id(other) not in group and any(_same(p, q) for p in c.ends for q in other.ends):
+                group[id(other)] = other
+                todo.append(other)
+    return tuple(group.values())
+
+
+def _motors(cable) -> list:
+    """The steppers at an end of `cable` or of a cable joined to it, once each, with their torque data."""
+    from aicad.parts.motors import Nema
+
+    found = {}
+    for c in _joined(cable):
+        for p in c.ends:
+            part = port_origin(p).owner
+            if isinstance(part, Nema) and part.spec.torque is not None:
+                found[id(part)] = part
+    return list(found.values())
+
+
+def cable_current(node: Built, cable) -> tuple:
+    """`(amps, where from)` (Decision 20): the largest of the `current=` of `cable` and of each cable joined to it,
+    and the winding current of a motor at an end of any of them, named below `node`; `(None, "")` when none is
+    known."""
+    best = (None, "")
+    for c in _joined(cable):
+        if c.current is not None and (best[0] is None or c.current > best[0]):
+            best = (c.current, f"{rel(node, c)}'s current=")
+    for motor in _motors(cable):
+        amps = motor.spec.torque.current
+        if amps is not None and (best[0] is None or amps > best[0]):
+            best = (amps, f"{rel(node, motor)}'s winding")
+    return best
+
+
+# --- what the cut length is made of -----------------------------------------------------------------------------------
+
+def _worst(free, s) -> float:
+    """A free span's worst length: its sample's (the bound in), else its one length."""
+    return free.length if s is None or math.isnan(s.worst) else s.worst
+
+
+def clamp_spans(cable, f: Facts) -> dict:
+    """`{span index: the clamp port}`: the spans from a chain's bracket to its external clamp (Decision 24: the cut
+    list's bracket-to-clamp term, no slack)."""
+    out = {}
+    for free in f.solved.free:
+        stops = {free.stop_a[0]: free.stop_a[1], free.stop_b[0]: free.stop_b[1]}
+        for chain, end, port in cable.clamps:
+            if stops.get(end) is chain and stops.get("port") is port:
+                out[free.index] = port
+    return out
+
+
+def length_terms(cable, f: Facts) -> dict:
+    """The cut length's terms (W1 spec §7): `free` (the free spans at their worst, the bound in, less the clamps'),
+    `slack`, `chain` (its sections), `clamps` (bracket to clamp), `ends` (`end_terms`), `loop`, `exact`, `cut` (up to
+    10mm) and `band` (A-620's plus)."""
+    clamped = clamp_spans(cable, f)
+    clamps = sum(_worst(fr, s) for fr, s in zip(f.solved.free, f.sampled) if fr.index in clamped)
+    ends = end_terms(cable)
+    cut, exact = cr.cut(f.free - clamps, cable.slack, f.solved.chain_length, clamps, sum(e[1] for e in ends),
+                        cable.loop.value)
+    return {"free": f.free - clamps, "slack": cable.slack, "chain": f.solved.chain_length, "clamps": clamps,
+            "ends": ends, "loop": cable.loop.value, "exact": exact, "cut": cut, "band": cr.band(cut)}
+
+
+def extreme_pose(decl, f: Facts, shortest: bool = False) -> str | None:
+    """The pose at which the cable's most changing span is longest (or shortest), as `-o` overrides (`pose_text`);
+    None when no listed motion moves a span's ends apart."""
+    moving = [s for s in f.sampled if s is not None and s.motions and not math.isnan(s.worst)]
+    if not moving:
+        return None
+    s = max(moving, key=lambda s: s.worst - s.bound - s.shortest)
+    return pose_text(decl.motions, s.motions, s.shortest_at if shortest else s.worst_at)
+
+
+def clamp_marks(node: Built, cable, f: Facts, terms: dict) -> list:
+    """Each strain relief's distance from end a along the cut cable (Decision 25): `[(where, mm), ...]`, the free
+    spans at their worst with slack (a bracket-to-clamp span without), each chain section its length; a bracket's own
+    clamp at the bracket, an external one at its port, none where a clamp is removed. A service loop is at end b."""
+    clamped = clamp_spans(cable, f)
+    worst = {fr.index: _worst(fr, s) for fr, s in zip(f.solved.free, f.sampled)}
+    out, run = [], terms["ends"][0][1]
+    for part in f.solved.parts:
+        if hasattr(part, "span"):  # a free span
+            if part.index in clamped:
+                first = part.stop_a[0] == "port"  # the clamp before its bracket
+                where = part.a if first else part.b
+                out += [(where, run)] if first else []
+                run += worst[part.index]
+                out += [] if first else [(where, run)]
+            else:
+                run += worst[part.index] * (1 + cable.slack)
+            continue
+        relief = dict(zip(("fixed", "moving"), part.chain.clamps))
+        leave = "moving" if part.enter == "fixed" else "fixed"
+        for end, at in ((part.enter, run), (leave, run + part.length)):
+            if relief[end] == "bracket":
+                out.append((f"{rel(node, part.chain)}.{end}", at))
+        run += part.length
+    return out
+
+
+def _have(cable) -> tuple:
+    """`(mm, words)`: the length a stock lead or a cable given `length=` has to reach with, its tolerance off."""
+    spec = cable.spec
+    if cable.length is not None:
+        return cable.length.value, f"its length= {_mm(cable.length.value)}"
+    if spec.tolerance is None:
+        return spec.stock.value, (f"{spec.name}'s {_mm(spec.stock.value)} (no tolerance published: none taken off; "
+                                  f"{spec.stock.source.title})")
+    return spec.stock.value - spec.tolerance.value, (f"{spec.name}'s {_mm(spec.stock.value)} less its "
+                                                     f"{_mm(spec.tolerance.value)} tolerance "
+                                                     f"({spec.stock.source.title})")
+
+
+# --- the per-cable rules, continued (Task 6) --------------------------------------------------------------------------
+
+def _reaches(node, decl, f: Facts):
+    from aicad.parts.cables import is_exit
+
+    cable, spec = decl.cable, decl.cable.spec
+    if cable.length is None and spec.stock is None:
+        exits = [port_origin(p).owner for p in cable.ends if is_exit(p)]
+        lead = getattr(exits[0].spec, "lead", "") if exits else ""
+        if lead:
+            return PASS, (f"{rel(node, cable)} starts at {rel(node, exits[0])}'s exit, where its {lead} leaves: as if "
+                          f"the lead were cut off; to keep it, end the lead at a junction (Cable(\"{lead}\", "
+                          f"ends=(motor.lead, junction))) and run this cable from there"), None, ()
+        return PASS, f"{rel(node, cable)} is cut to length (its length line): no fixed length to reach", None, ()
+    ends = end_terms(cable)
+    need = f.free + f.solved.chain_length + sum(e[1] for e in ends)
+    have, words = _have(cable)
+    pose = extreme_pose(decl, f)
+    where = f"at {pose}" if pose else "as built (no listed motion moves its ends apart)"
+    if need > have + 1e-9:
+        near = next((port_origin(p).owner for p in cable.ends if is_exit(p)), port_origin(cable.ends[0]).owner)
+        return FAIL, (f"{rel(node, cable)} is too short {where}: {_mm(need)} needed (its path at its worst, the "
+                      f"sampling bound in, and its ends' {_mm(sum(e[1] for e in ends))}), {words}: a junction nearer "
+                      f"{rel(node, near)} and an extension Cable from it"), None, ()
+    return PASS, (f"{rel(node, cable)} reaches {where}: {_mm(need)} needed of {words}; {_mm(have - need)} over: a coil "
+                  f"to stow"), None, ()
+
+
+def _strain(node, decl, f: Facts):
+    cable, d = decl.cable, decl.cable.spec.od.value
+    if not cable.chains:
+        return PASS, "rides no chain: no strain relief to check", None, ()
+    clamped = {id(port): i for i, port in clamp_spans(cable, f).items()}
+    worst = {fr.index: _worst(fr, s) for fr, s in zip(f.solved.free, f.sampled)}
+    lines, warn = [], None
+    for chain in cable.chains:
+        name = rel(node, chain)
+        for end, clamp in zip(("fixed", "moving"), chain.clamps):
+            if clamp is None and end == "moving":
+                return FAIL, (f"{name}'s moving end has no strain relief (clamps=(..., None)): igus fixes a cable at "
+                              f"least at the moving end ({cr.IGUS_STRAIN.title}, {cr.IGUS_STRAIN.where.split(':')[0]}):"
+                              f" keep its bracket's clamp (the default) or give an external clamp's port"), None, ()
+            if clamp is None:
+                warn = warn or (f"{name}'s fixed end has no strain relief (clamps=(None, ...)): igus and Kabelschlepp "
+                                f"clamp both ends ({cr.IGUS_STRAIN.title}): keep its bracket's clamp, or "
+                                f"allow('cable-clamp', reason=...)")
+                continue
+            if clamp == "bracket":
+                lines.append(f"{name}.{end} at its bracket's own clamp")
+                continue
+            run = worst[clamped[id(clamp)]]
+            limit = cr.CLAMP_MAX.value * d
+            if run > limit + 1e-9:
+                warn = warn or (f"{name}.{end}'s clamp {rel(node, clamp.owner)}.{clamp.name} is {_mm(run)} from the "
+                                f"bracket, over 30·d ({_mm(limit)}, {cr.IGUS_STRAIN.title}): move it nearer, or "
+                                f"allow('cable-clamp', reason=...)")
+                continue
+            lines.append(f"{name}.{end} at {rel(node, clamp.owner)}.{clamp.name}, {_mm(run)} from the bracket "
+                         f"(within 30·d, {_mm(limit)})")
+    if warn:
+        return PASS, warn, "cable-clamp", ()
+    return PASS, "clamped " + "; ".join(lines) + f" ({cr.IGUS_STRAIN.title})", None, ()
+
+
+def _end_words(name: str, allowance: float, provenance: str) -> str:
+    said = {"datasheet": "sourced", "typical": "typical"}.get(provenance, "its lead starts there")
+    return f"{name} {allowance:g} ({said})"
+
+
+def _length(node, decl, f: Facts):
+    cable, spec = decl.cable, decl.cable.spec
+    t = length_terms(cable, f)
+    worst, shortest = extreme_pose(decl, f), extreme_pose(decl, f, shortest=True)
+    slack = "typical" if cable.slack == cr.SLACK.value else "given"
+    given = cable.length if cable.length is not None else spec.stock  # a length it comes in: never cut
+    times = "" if given is not None else f"; ×{1 + cable.slack:g}, {slack}"
+    how = (f"at {worst} (sampled at 1mm, its {_mm(f.bound)} bound included{times})" if worst
+           else f"(one length: no listed motion moves its ends apart{times})")
+    bands = [(s.chain, cr.in_chain_band(s.chain.spec.inner_h.value, spec.od.value)) for s in f.solved.sections]
+    chains = "".join(f" + chain {_mm(s.length)} ({s.chain.links} links; ±{band:.0f}mm off its neutral line)"
+                     for s, (_, band) in zip(f.solved.sections, bands))
+    clamps = f" + clamps {_mm(t['clamps'])} (bracket to clamp)" if t["clamps"] else ""
+    ends = "".join(f" + {_end_words(n, a, p)}" for n, a, p, _, _ in t["ends"])
+    loop = f" + loop {_mm(t['loop'])} (given)" if t["loop"] else ""
+    if given is None:
+        head = f"cut {t['cut']:g}mm +{t['band']:g}/−0 (A-620)"
+    else:  # its run as reaches reads it: the path at its worst and its ends, no slack
+        what = "its length=" if cable.length is not None else "a stock lead of"
+        run = f.free + t["chain"] + sum(e[1] for e in t["ends"])
+        head = f"not cut ({what} {_mm(given.value)}: the reaches line compares): its run {_mm(run)}"
+    message = f"{rel(node, cable)}: {head}: free {_mm(t['free'])} {how}{chains}{clamps}{ends}{loop}"
+    grams = None if spec.g_per_m is None else spec.g_per_m.value * t["cut"] / 1000
+    inputs = [Input("cable", cable.path, "declared", cable.source or ""),
+              Input("spec", spec.name, "datasheet" if spec.flex_rated else "typical", spec.source),
+              Input("cores", spec.cores, "datasheet", spec.source),
+              Input("mm2", "" if spec.mm2 is None else spec.mm2.value, "datasheet", spec.source),
+              Input("od", Quantity(spec.od.value, "length"), "typical" if getattr(spec.od, "typical", False)
+                    else "datasheet", spec.od.source.title),
+              Input("free", Quantity(t["free"], "length"), "derived", "the free spans at their worst, the bound in"),
+              Input("worst", worst or "", "derived", "the longest pose sampled"),
+              Input("shortest", shortest or "", "derived", "the shortest pose sampled"),
+              Input("bound", Quantity(f.bound, "length"), "derived", "half a sampling step per motion"),
+              Input("slack", t["slack"], "typical" if slack == "typical" else "declared", cr.SLACK_TYPICAL.title),
+              Input("chain", Quantity(t["chain"], "length"), "derived",
+                    ", ".join(f"{s.chain.path}: {s.chain.links} links" for s in f.solved.sections)),
+              Input("in_chain_band", ", ".join(f"±{band:.1f}mm" for _, band in bands), "derived",
+                    "π·(hi − d)/2: not added (the installer sets it at the clamp marks)"),
+              Input("clamps", Quantity(t["clamps"], "length"), "measured", "bracket to clamp"),
+              *(Input(f"end {'ab'[i]}", Quantity(a, "length"), p, f"{n}: {src}")
+                for i, (n, a, p, src, _) in enumerate(t["ends"])),
+              *(Input(f"terminal {'ab'[i]}", "" if term is None else term.name, "declared", "")
+                for i, (_, _, _, _, term) in enumerate(t["ends"])),
+              *(Input(f"port {'ab'[i]}", f"{port.owner.path}.{port.name}", "declared", "")
+                for i, port in enumerate(cable.ends)),
+              Input("shielded", spec.shielded, "datasheet", spec.source),
+              Input("colors", " ".join(spec.colors), "datasheet", spec.source),
+              Input("pins", " ".join(spec.pins), "datasheet", spec.source),
+              Input("loop", Quantity(t["loop"], "length"), "declared", ""),
+              Input("cut", Quantity(t["cut"], "length"), "derived", "rounded up to 10mm"),
+              Input("given", "" if given is None else Quantity(given.value, "length"),
+                    "declared" if cable.length is not None else "datasheet",
+                    "" if given is None or cable.length is not None else given.source.title),
+              Input("band", Quantity(t["band"], "length"), "datasheet", cr.A620.title),
+              Input("marks", "; ".join(f"{w} {_mm(at)}" for w, at in clamp_marks(node, cable, f, t)), "derived",
+                    "each strain relief's distance from end a"),
+              Input("g_per_m", "" if spec.g_per_m is None else spec.g_per_m.value, "datasheet", spec.source),
+              Input("weight", "" if grams is None else Quantity(grams, "mass"), "derived", "the cut times its g/m")]
+    return PASS, message, None, tuple(inputs)
+
+
+def _slack(node, decl, f: Facts):
+    cable = decl.cable
+    lines = []
+    for free, s in zip(f.solved.free, f.sampled):
+        if s is None or not s.motions or math.isnan(s.worst):
+            continue
+        excess = s.worst - s.bound - s.shortest
+        lines.append(f"{_span_text(free)}: {_mm(excess)} at its shortest "
+                     f"({pose_text(decl.motions, s.motions, s.shortest_at)})")
+    if not lines:
+        return PASS, "no free span changes length with the listed motions", None, ()
+    return PASS, "; ".join(lines) + ": a loop or a clip takes it up (drawn taut)", None, ()
+
+
+def _current(node, decl, f: Facts):
+    from aicad.parts.cable_data import TERMINALS
+
+    cable = decl.cable
+    amps, origin = cable_current(node, cable)
+    if amps is None:
+        return PASS, ("no current known (no motor at its ends or through a junction): not checked; give "
+                      "Cable(..., current=)"), None, ()
+    lines = []
+    for name, _, _, _, term in end_terms(cable):
+        if term is None:
+            lines.append(f"{name}: no terminal, not checked")
+        elif term.rating is None:
+            lines.append(f"{term.name}: no rating published, not checked")
+        elif amps > term.rating + 1e-9:
+            fits = sorted((t for t in TERMINALS.values() if t.rating is not None and t.rating >= amps - 1e-9
+                           and (t.pins is None or t.pins >= cable.spec.cores)), key=lambda t: t.rating)
+            use = f"{fits[0].name} ({fits[0].rating:g}A)" if fits else "a terminal rated for it"
+            return PASS, (f"{amps:g}A ({origin}) on {term.name}, rated {term.rating:g}A ({term.rating_source.title}): "
+                          f"{use}, or allow('cable-current', reason=...)"), "cable-current", ()
+        else:
+            lines.append(f"{term.name} rated {term.rating:g}A ({term.rating_source.title})")
+    return PASS, f"{amps:g}A ({origin}): " + "; ".join(lines), None, ()
+
+
+def _resistance(node, decl, f: Facts):
+    cable, spec = decl.cable, decl.cable.spec
+    if spec.mm2 is None:
+        return PASS, f"{spec.name}'s core section is unpublished: not checked", None, ()
+    cut = length_terms(cable, f)["cut"]
+    ohm = cr.loop_resistance(spec.mm2.value, cut)
+    if ohm is None:
+        return PASS, (f"{spec.mm2.value:g}mm²: aicad has IEC 60228's class 5 values for 0.5, 0.75 and 1.5mm² only: "
+                      f"not checked"), None, ()
+    motors = [m for m in _motors(cable) if m.spec.torque.resistance]
+    share = "" if not motors else (f", {100 * ohm / motors[0].spec.torque.resistance:.0f}% of "
+                                   f"{rel(node, motors[0])}'s {motors[0].spec.torque.resistance:g}Ω winding")
+    return PASS, (f"{ohm:.3g}Ω out and back over {cut:g}mm of {spec.mm2.value:g}mm² ({cr.IEC_60228.title}, "
+                  f"unchecked){share}"), None, ()
+
+
+def _life(node, decl, f: Facts):
+    cable, spec = decl.cable, decl.cable.spec
+    if not cable.chains and not any(fr.moving for fr in f.solved.free):
+        return PASS, "flexes nowhere (no chain, no span across motions): no life to state", None, ()
+    if not spec.flex_rated or not spec.life:
+        return PASS, f"{spec.name}: no guaranteed life (not chain-rated, or none published)", None, ()
+    ks = [(c.spec.r.value / spec.od.value, f"in {rel(node, c)} (R{c.spec.r.value:g})") for c in cable.chains]
+    ks += [(fr.radius / spec.od.value, f"on {_span_text(fr)}") for fr in f.solved.free if fr.moving]
+    k, where = min(ks)
+    n = cr.life(spec.life, k)
+    if n is None:
+        return PASS, f"{spec.name} bends at {k:.3g}·d {where}, under its rated {spec.k_moving.value:g}·d: no life " \
+                     f"given", None, ()
+    return PASS, (f"{spec.name} bends at {k:.3g}·d {where}: {n / 1e6:g} million double strokes guaranteed "
+                  f"({spec.life_source.title})"), None, ()
+
+
+CABLE_RULES = {"bend": _bend, "turn": _turn, "rated": _rated, "reaches": _reaches, "strain": _strain,
+               "length": _length, "slack": _slack, "current": _current, "resistance": _resistance, "life": _life}
 
 
 def measure_cable_rule(node: Built, decl):

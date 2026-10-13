@@ -22,7 +22,7 @@ from aicad.kernel.faces import FaceKey, faces_of, volume
 from aicad.kernel.tagged import TaggedShape
 from aicad.kernel.units import _below, rel
 from aicad.parts.cable_path import PIECE_TOL, Line, Way, chain_line, moved_piece, moved_span, reversed_piece
-from aicad.parts.cables import CableError, plan_of
+from aicad.parts.cables import CableError, plan_of, route
 from aicad.refs.tags import Tag, TagTable
 
 # one run's cable plans: (id(node), id(cable)) -> Plan (`kernel.measure.run_checks` sets it: every sweep's bands
@@ -73,6 +73,20 @@ def chain_at(node: Built, chain, moves=None, decl=None) -> tuple:
         return chain.position.value, None if moves is None else moves.get(key), built
     rigid, travel = rolled
     return chain.position.value + travel_of(built, travel, decl), rigid, built
+
+
+def clamp_way(node: Built, chain, port, slot: float, moves=None, decl=None) -> Way:
+    """A chain's external clamp as the cable passes it (Decision 24): the clamp port's frame (`stop_way`), its origin
+    offset `slot` across the chain's width (the cable's place in the layout, as it leaves the bracket)."""
+    way = stop_way(node, port, moves)
+    _, rigid, built = chain_at(node, chain, moves, decl)
+    across = gp_Dir(0, 1, 0)
+    if built.placement is not None:
+        across = across.Transformed(built.placement)
+    if rigid is not None:
+        across = across.Transformed(rigid)
+    point = tuple(p + slot * c for p, c in zip(way.point, (across.X(), across.Y(), across.Z())))
+    return Way(point, way.direction)
 
 
 @dataclass(frozen=True)
@@ -178,13 +192,15 @@ def cable_plan(node: Built, cable):
     store = _PLANS.get()
     if store is not None and (id(node), id(cable)) in store:
         return store[(id(node), id(cable))]
-    ways = {id(p): stop_way(node, p) for p in cable.stops}
     brackets, slots = {}, {}
     for c in cable.chains:
         fixed, moving = port_frame(node, c.fixed), port_frame(node, c.moving)
         brackets[id(c)] = (Way(tuple(fixed.origin), tuple(fixed.n)), Way(tuple(moving.origin), tuple(moving.n)))
         lay = chain_layout(c)
         slots[id(c)] = lay.offsets[lay.names.index(cable.path)]
+    ways = {id(p): stop_way(node, p) for p in cable.stops}
+    for c, _, p in cable.clamps:
+        ways[id(p)] = clamp_way(node, c, p, slots[id(c)])
     plan = plan_of(cable, ways, brackets, slots)
     if store is not None:
         store[(id(node), id(cable))] = plan
@@ -200,9 +216,10 @@ def solve_cable(node: Built, cable, moves=None, plan=None, decl=None) -> Solved:
     a, b = cable.ends
     stops.append((label(node, a), stop_way(node, a, moves), ("port", a)))
     k = 0
-    for item in cable.via:
-        if isinstance(item, Port):
-            w = stop_way(node, item, moves)
+    for item, chain in route(cable, plan.enter):
+        if isinstance(item, Port):  # a clip, or a chain's external clamp
+            w = stop_way(node, item, moves) if chain is None else clamp_way(node, chain, item, plan.slot[id(chain)],
+                                                                             moves, decl)
             stops.append((label(node, item), Way(w.point, tuple(plan.signs[k] * c for c in w.direction)),
                           ("port", item)))
             k += 1
@@ -288,8 +305,9 @@ def cable_built(cable, shape, tags: dict, key=None) -> Built:
 
 def gate(built: Built, cable) -> None:
     """Refuse a waypoint reached through a child that does not export it (W1 spec §3, A1's refusal in its own words):
-    each end's and clip's part (`port.owner`, so a frame port forwarded level by level passes, as A1's ports do) and
-    each chain must be the cable's assembly's own child, or exported up to one. `bad-cable`, at the cable's line."""
+    each end's, clip's and external clamp's part (`port.owner`, so a frame port forwarded level by level passes, as
+    A1's ports do) and each chain must be the cable's assembly's own child, or exported up to one. `bad-cable`, at the
+    cable's line."""
     from aicad.core.part import export_gap, export_hint
 
     for target in (*(p.owner for p in cable.stops), *cable.chains):

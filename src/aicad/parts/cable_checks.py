@@ -12,7 +12,7 @@ from aicad.core.part import Assembly, port_origin
 from aicad.core.units import value_text
 from aicad.errors import caller_source
 
-RULES = ("bend", "turn", "rated")
+RULES = ("bend", "turn", "rated", "reaches", "strain", "length", "slack", "current", "resistance", "life")
 CHAIN_RULES = ("slot", "width", "stack", "fill", "narrow", "mass")
 
 

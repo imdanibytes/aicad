@@ -546,6 +546,12 @@ CUSTOM_BY_KIND = {
                    'half the travel; tray= the part its lower run rests on)'],
     "board": ['your own: Board(spec=BoardSpec(name="my_board", length=60*mm, width=55*mm, thickness=1.6*mm, '
               'hole_d=3.2*mm, screw=M3, parts_h=14*mm, holes=((3.5*mm, 3.5*mm), ...), source="your board\'s drawing"))'],
+    # W1: a cable and a terminal of your own
+    "cable": ['your own: CableSpec(name="MY_CABLE", od=6*mm, cores=4, k_moving=7.5, k_fixed=4, mm2=0.5*mm2, '
+              'source="its datasheet"), then Cable(spec, ends=(a, b))  (flex_rated=False with no k for a cable with '
+              'no datasheet: 10 x d, aicad\'s choice, and cables_ok warns it is unrated)'],
+    "terminal": ['your own: Terminal(name="MY_PLUG", allowance=12*mm, rating=4.0, pins=4, source="its datasheet")  '
+                 '(a port\'s hardware=: its allowance is the cable length it takes, rating amps per contact)'],
 }
 
 

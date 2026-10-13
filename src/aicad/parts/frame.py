@@ -203,6 +203,19 @@ END_GAP = 0.01 * mm  # a chain's ends stop this short of its ports: a bracket th
 MIN_PITCH = 1 * mm  # batch 10 (fuzz B17): aicad's bound on a generic chain's link, not a maker's number
 
 
+def _clamps(name: str, clamps, source) -> tuple:
+    """`DragChain(clamps=(fixed, moving))` (W1): each "bracket", None or a frame port, else `bad-part`."""
+    from aicad.core.part import Port
+
+    ok = isinstance(clamps, (tuple, list)) and len(clamps) == 2 and all(
+        c == "bracket" or c is None or (isinstance(c, Port) and c.kind == "frame") for c in clamps)
+    if not ok:
+        raise PartError(f"DragChain(\"{name}\") clamps is (fixed, moving), each end's strain relief: \"bracket\" (the "
+                        f"bracket's own clamp, the default), None (none) or a frame port of an external clamp, got "
+                        f"{value_text(clamps)}", source=source)
+    return tuple(clamps)
+
+
 class DragChain(Part):
     """A cable drag chain, whole (`DragChain("IGUS_08_20_R38", stroke=300*mm, position=0*mm, tray=self.beam)`, R1
     batch 7): its lower run from its fixed end along +x, resting on z = 0 (its tray), its bend, a half ring of its
@@ -216,7 +229,9 @@ class DragChain(Part):
     child part: the beam or the trough under it) is what the lower run rests on: their contact is not a collision
     (swept with the chain lifted 0.01mm off it); every other contact is. Its ends stop 0.01mm short of its ports, so a
     bracket on a port does not touch it. Ports `fixed` (the fixed end, at its section's middle, n -x) and `moving`
-    (the moving end's, as built, n -x). An envelope: solid PA, about 0.61kg/m on an 08.20, near igus' 0.21 to
+    (the moving end's, as built, n -x): a riser or a bracket joints to them, and a `Cable` rides the chain from one to
+    the other (W1). `separator=` a separator's thickness (0: its spec's, None for series 08), `clamps=(fixed,
+    moving)` each end's strain relief (W1: "bracket" by default, None, or an external clamp's frame port). An envelope: solid PA, about 0.61kg/m on an 08.20, near igus' 0.21 to
     0.37kg/m plus its 0.3kg/m cable fill."""
 
     process = "none"
@@ -225,8 +240,9 @@ class DragChain(Part):
     stroke: Length = 300 * mm
     pitch: Length = 0 * mm  # 0: the spec's
     position: Length = 0 * mm  # the moving end as built, from mid-stroke (the fixed end's x)
+    separator: Length = 0 * mm  # W1: a separator's thickness; 0: the spec's (series 08's is unpublished)
 
-    def __init__(self, name=None, *, tray=None, **params):
+    def __init__(self, name=None, *, tray=None, clamps=("bracket", "bracket"), **params):
         source = caller_source()
         if name is not None:
             params["spec"] = drag_chain(name)
@@ -235,7 +251,8 @@ class DragChain(Part):
             raise PartError(f"DragChain(\"{self.spec.name}\") tray is the part its lower run rests on, a child part "
                             f"like tray=self.beam, got {value_text(tray)}", source=source)
         object.__setattr__(self, "_tray", tray)
-        for what in ("stroke", "pitch", "position"):  # batch 10 (fuzz B17, B18, B21): finite, and a sane size
+        object.__setattr__(self, "_clamps", _clamps(self.spec.name, clamps, source))
+        for what in ("stroke", "pitch", "position", "separator"):  # batch 10 (fuzz B17, B18, B21): a sane size
             check_size(getattr(self, what), f"DragChain(\"{self.spec.name}\") {what}", source)
         if not self.stroke.value > 0:  # batch 7 (m10)
             raise PartError(f"DragChain(\"{self.spec.name}\") stroke is its moving end's travel, a length over 0: "
@@ -269,6 +286,19 @@ class DragChain(Part):
     def tray(self):
         """The part its lower run rests on (`tray=`), or None."""
         return self._tray
+
+    @property
+    def clamps(self) -> tuple:
+        """`(fixed, moving)` (W1): each end's strain relief, "bracket" (the bracket's integrated clamp: igus' chainflex
+        practice, the default), None (removed) or a frame port (an external clamp the cables pass just outside the
+        bracket)."""
+        return self._clamps
+
+    def separator_t(self) -> Quantity | None:
+        """A separator's thickness (W1): `separator=`, else its spec's, else None (unpublished)."""
+        if self.separator.value > 0:
+            return self.separator
+        return self.spec.separator
 
     def _within(self, p: float, what: str, source) -> None:
         """Refuse a moving end's place outside ±stroke/2 from mid-stroke (batch 7, m15): igus' length covers that."""

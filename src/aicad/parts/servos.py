@@ -54,9 +54,13 @@ class Servo(Part):
         self.tab_holes = Holes(clearance(drawn, "close"), at=[xyz(x=xc - half, y=0 * mm), xyz(x=xc + half, y=0 * mm)]
                                ).through(self.tab_plane)
         self.shaft_frame = Datum.frame(at=(0 * mm, 0 * mm, _plain(s.shaft_h)), normal="+z")
+        # W1: where its lead leaves, the case's far end from the shaft, 4mm over its base, n out (typical: no drawing
+        # places it)
+        self.lead_frame = Datum.frame(at=(L - end, 0 * mm, 4 * mm), normal="+x")
         self.port("tabs", self.tab_holes, hardware=M2)
         self.port("shaft", self.shaft_frame, hardware=s)
         self.port("base", self.body.bottom)
+        self.port("lead", self.lead_frame)
 
 
 class ServoHorn(Part):

@@ -1,0 +1,148 @@
+"""Cables and terminals in the catalogue (W1 spec §1, §2): each cable row the research's (od, g/m, k, the radius it
+needs), each terminal's allowance and rating with its source, the stock leads, a cable or terminal of your own; the
+`lead` ports where a bought part's cable leaves; a chain's separator and clamps; a Plug refuses a Terminal."""
+import re
+
+import pytest
+
+from aicad import Assembly, Datum, Part, build, evaluate, mm
+from aicad.catalog import lookup
+from aicad.core.graph import ModelError
+from aicad.parts import (CABLES, TERMINALS, CableSpec, DragChain, Nema, PartError, Servo, Spindle, Terminal, cable,
+                         cable_data as cd, frame_data as fd, terminal)
+
+RESEARCH = [  # the spec's table (the research's): od mm, g/m, k moving, the chain radius it needs
+    ("CF9_3X014", 4.0, 15, 5, 20), ("CF9_INI_4X034", 5.0, 31, 5, 25), ("CF9_4X05", 5.5, 36, 5, 27.5),
+    ("CF10_4X025C", 6.5, 52, 5, 32.5), ("CF10_4X05C", 7.0, 68, 5, 35), ("CF130UL_4G05", 6.5, 60, 7.5, 48.75),
+    ("CF5_4G075", 7.0, 68, 6.8, 47.6), ("CF10_4G15C", 9.0, 144, 5, 45),
+    ("LAPP_SERVO_FD796CP_4G15", 9.1, None, 7.5, 68.25), ("LAPP_UNITRONIC_FDCP_2X2X025", 6.6, None, 7.5, 49.5)]
+
+
+@pytest.mark.parametrize("name, od, gm, k, need", RESEARCH)
+def test_the_rows_are_the_researchs(name, od, gm, k, need):
+    c = cable(name)
+    assert c.od.value == od and c.k_moving.value == k and c.radius(True) == pytest.approx(need) and c.flex_rated
+    assert (c.g_per_m is None) == (gm is None) and (gm is None or c.g_per_m.value == gm)
+    assert c.k_fixed.value == (4.0 if name.startswith("LAPP") else 5.0)  # igus' conservative 5·d, LAPP's 4·d
+    assert c.od.source.kind in ("maker", "public") and not c.typical
+
+
+def test_cf130ul_keeps_the_2012_values_and_says_why():
+    c = cable("CF130UL_4G05")
+    assert (c.od.value, c.g_per_m.value) == (6.5, 60) and "6.0mm and 48g/m were not verified" in c.od.source.note
+
+
+def test_the_stock_leads():
+    a, b = cable("LEAD_17HS19"), cable("LEAD_23HS22")
+    assert (a.stock.value, a.tolerance.value, b.stock.value, b.tolerance) == (1000, 15, 300, None)
+    assert a.pins == ("A+", "A-", "B+", "B-") and a.colors == ("BK", "GN", "RD", "BU")
+    assert not a.flex_rated and a.typical and a.od.source is cd.LEAD_OD and a.mm2 is None
+    assert a.radius(True) == a.radius(False) == 40.0 and a.k_moving.source is cd.KABELSCHLEPP_10D
+
+
+def test_a_chain_takes_cables_up_to_its_radius_over_k():
+    """Spec §10: d_max = R/k at 5·d: 3.6, 5.0, 5.6, 7.6 and 9.6mm at R18, R25, R28, R38 and R48."""
+    radii = sorted({c.r.value for c in fd.CHAINS.values()})
+    assert radii == [18, 25, 28, 38, 48]
+    assert [r / 5 for r in radii] == pytest.approx([3.6, 5.0, 5.6, 7.6, 9.6])
+    fits = [n for n, c in CABLES.items() if c.flex_rated and c.radius(True) <= 18]
+    assert fits == []  # the generic R18 carries no catalogued chain cable
+
+
+def test_a_cable_of_your_own():
+    plain = CableSpec("MY_LEAD", od=6 * mm, cores=4, flex_rated=False)
+    assert plain.radius(True) == 60 and plain.k_moving.source is cd.KABELSCHLEPP_10D
+    mine = CableSpec("MINE", od=6 * mm, cores=4, k_moving=7.5, k_fixed=4, source="its datasheet")
+    assert mine.radius(False) == 24 and mine.k_moving.source.title == "its datasheet"
+    with pytest.raises(PartError, match=r"give k_moving= from its datasheet .* or flex_rated=False"):
+        CableSpec("BAD", od=6 * mm, cores=4)
+    with pytest.raises(PartError, match="od is its outer diameter, a length over 0"):
+        CableSpec("BAD", od=0 * mm, cores=4, k_moving=5, k_fixed=5)
+
+
+@pytest.mark.parametrize("name, allowance, rating, by", [
+    ("JST_XH", 10, 3.0, "Digi-Key"), ("JST_PH", 10, 2.0, "JST ePH"), ("MICROFIT_3", 10, 5.0, "RS"),
+    ("HARWIN_254", 10, None, None), ("GX16", 10, 5.0, "GX16"), ("FERRULE_05", 11, None, None),
+    ("FERRULE_15", 15, None, None)])
+def test_the_terminals(name, allowance, rating, by):
+    t = terminal(name)
+    assert t.allowance.value == allowance and t.rating == rating
+    assert by is None or t.rating_source.title.startswith(by)
+    assert t.allowance.typical == (name not in ("FERRULE_05", "FERRULE_15"))  # a crimp housing's 10mm is typical
+    assert TERMINALS["GX16"].rating_source.kind == "typical" and "4 to 7A" in TERMINALS["GX16"].rating_source.note
+
+
+def test_the_catalog_finds_them():
+    names = lambda query: {getattr(i, "name", None) for i in lookup(query)}  # noqa: E731
+    assert {"CF10_4X05C", "LEAD_17HS19"} <= names("cable") and "CF9_3X014" in names("chainflex")
+    assert {"JST_XH", "FERRULE_05"} <= names("terminal") and "FERRULE_15" in names("ferrule")
+    assert {"USB_C", "JST_XH", "GX16"} <= names("connector")  # both kinds
+    assert "CF10_4X05C" in names("cf10")
+
+
+def test_a_cables_catalog_line():
+    from aicad.actions import catalog_item
+    from aicad.profile import Profile
+
+    out = catalog_item(cable("CF10_4G15C"), Profile())
+    assert out["kind"] == "cable" and out["part"].startswith('Cable("CF10_4G15C", ends=')
+    assert out["k_moving"] == "5 x d (igus chainflex catalogue 2012-06 (mirror))" and out["needs"] == "R45 in a chain"
+    assert out["values"] == "datasheet" and out["import"] == "CF10_4G15C"
+    lead = catalog_item(cable("LEAD_23HS22"), Profile())
+    assert lead["values"] == "typical" and lead["section"] == "unpublished" and lead["weight"] == "unpublished: no mass"
+
+
+def test_your_own_lines_make_one():
+    from aicad.core.units import mm2
+    from aicad.replies import CUSTOM_BY_KIND
+
+    for kind, call in (("cable", "CableSpec"), ("terminal", "Terminal")):
+        line = CUSTOM_BY_KIND[kind][0]
+        start, depth = line.index(call + "("), 0
+        for i in range(start, len(line)):
+            depth += 1 if line[i] == "(" else -1 if line[i] == ")" else 0
+            if depth == 0 and line[i] == ")":
+                made = eval(line[start:i + 1], {"CableSpec": CableSpec, "Terminal": Terminal, "mm": mm, "mm2": mm2})
+                break
+        assert made.name.startswith("MY_"), line
+
+
+def test_a_plug_cuts_a_connector_not_a_terminal():
+    """Spec §1: Plug(connector=JST_XH) is refused, naming the difference."""
+    from aicad.core.part import ParamError
+    from aicad.kits.electronics import Plug
+
+    with pytest.raises(ParamError) as err:
+        Plug(connector=cd.JST_XH)
+    assert "JST_XH is a Terminal (a cable's end: a crimp housing or a ferrule, no envelope): a Plug cuts a " \
+           "Connector's envelope, like USB_C" in err.value.message, err.value.message
+
+
+def test_a_nemas_cable_leaves_its_connector():
+    """Spec §2: the lead port on the connector keep-out's face (rear, -y), n out of the motor."""
+    motor = Nema(17, 40 * mm)
+    frame = evaluate(motor).frame_of(motor.ports["lead"].ref)
+    assert tuple(frame.origin) == pytest.approx((0, -(42.3 / 2 + 7), -40 + 11 / 2)) and \
+        tuple(frame.n) == pytest.approx((0, -1, 0))
+    assert Nema(23, model="23HS22-2804S").spec.lead == "LEAD_23HS22" and Nema(17, 40 * mm).spec.lead == ""
+    assert Nema(17, 40 * mm, lead="LEAD_17HS19").spec.lead == "LEAD_17HS19"
+    with pytest.raises(PartError, match=r"Nema lead 'CF9_4X05'.*stock leads LEAD_17HS19, LEAD_23HS22"):
+        Nema(17, 40 * mm, lead="CF9_4X05")
+
+
+def test_a_spindles_and_a_servos_cable_leave_them():
+    spindle = Spindle("DC52_500W", nose=45 * mm)
+    top = evaluate(spindle).frame_of(spindle.ports["lead"].ref)
+    assert tuple(top.n) == pytest.approx((0, 0, 1)) and top.origin[2] == pytest.approx(spindle.spec.body_l.value)
+    servo = Servo("SG90")
+    side = evaluate(servo).frame_of(servo.ports["lead"].ref)
+    assert tuple(side.n) == pytest.approx((1, 0, 0))
+
+
+def test_a_chain_names_its_separator_and_its_clamps():
+    assert fd.IGUS_08_CHAINS["IGUS_08_20_R38"].separator is None and fd.CHAIN_10X15.separator is None
+    chain = DragChain("IGUS_08_20_R38", stroke=300 * mm, separator=1.5 * mm)
+    assert chain.separator_t().value == 1.5 and DragChain("IGUS_08_20_R38").separator_t() is None
+    assert chain.clamps == ("bracket", "bracket")
+    with pytest.raises(PartError, match=r"clamps is \(fixed, moving\), each end's strain relief"):
+        DragChain("IGUS_08_20_R38", clamps=("bracket",))

@@ -1,5 +1,6 @@
-"""Cables (W1 spec §1): chain-rated cables (igus chainflex CF9, CF10, CF130.UL, CF5; LAPP's FD range) and the
-stepper motors' stock leads, each value with its source. A `CableSpec` of your own takes your cable's datasheet; a cable with none is
+"""Cables and what they end in (W1 spec §1): chain-rated cables (igus chainflex CF9, CF10, CF130.UL, CF5; LAPP's FD
+range), the stepper motors' stock leads, and the terminals at a cable's ends (crimp housings, a circular plug,
+ferrules), each value with its source. A `CableSpec` of your own takes your cable's datasheet; a cable with none is
 `CableSpec(..., flex_rated=False)` at 10·d (aicad's choice: Kabelschlepp's figure for standard continuous-flex cable).
 
 The numbers come from docs/superpowers/research/reports/Cable runs through drag chains.md and its notes
@@ -61,6 +62,25 @@ OZ_LEAD = Source("Oz Robotics, NEMA 23 23HS22-2804S (a reseller copy of StepperO
 LEAD_OD = Source("a stepper motor's stock lead's outside", "4mm: four UL1007 cores side by side", "typical",
                  note="assumed: no maker publishes a stock lead's bundle; it draws the lead and sets its 10 x d turn, "
                       "nothing else")
+DIGIKEY_XH = Source("Digi-Key, JST XH series", "2.5mm pitch, 3A AC/DC, 250V, 22 to 30 AWG", "public",
+                    url="https://www.digikey.ch/en/product-highlight/j/jst/xh-series-connectors")
+JST_PH_SOURCE = Source("JST ePH datasheet", "2.0mm pitch, 2A (AWG 24), 100V", "maker",
+                       url="https://www.jst.co.uk/downloads/series/ePH-H_(19-04-02).pdf",
+                       note="as summarised in the research's search, not opened")
+RS_MICROFIT = Source("RS, Molex Micro-Fit 3.0 headers (1671680)", "3.0mm pitch, up to 5A, 250V", "public",
+                     url="https://uk.rs-online.com/web/p/pcb-headers/1671680?gb=s",
+                     note="the 43031 crimp terminal is rated 8.5A (RS 6701863): the lower, the housing's, is taken")
+GX16_TYPICAL = Source("GX16 aviation connectors (sellers' listings)", "4-pin 5A/125V; GX16-2 7A; some 4A", "typical",
+                      url="https://www.olimex.com/Products/Components/Connectors/CONNECTOR-GX16-4/",
+                      note="no maker standard: sellers give 4 to 7A; 5A taken")
+PHOENIX_AI = Source("Phoenix Contact AI insulated ferrules (1200104 and the 1.5mm² size)", "0.5mm²: 11mm strip; "
+                    "1.5mm²: 15mm strip", "maker", url="https://www.phoenixcontact.com/us/products/1200104/pdf")
+STRIP_TYPICAL = Source("a crimp housing's cable allowance", "10mm per end (SolidWorks' 'Additional Internal Wire' in "
+                       "Solid Solutions' worked example)", "typical",
+                       url="https://www.solidsolutions.co.uk/how-to-calculate-wire-lengths-in-solidworks-electrical-"
+                           "routing/",
+                       note="no maker publishes a crimp housing's strip length (JST, Molex, Dupont): the research's "
+                            "default")
 
 
 @dataclass(frozen=True, repr=False)
@@ -145,6 +165,39 @@ class CableSpec(_BoughtIn):
         return out
 
 
+@dataclass(frozen=True, repr=False)
+class Terminal(_BoughtIn):
+    """What a cable ends in (W1): a crimp housing, a circular plug, a ferrule. `allowance` the cable length it takes
+    (strip and embedded, a `Sourced` length), `rating` amps per contact (a plain number, None: unpublished) and
+    `rating_source` its `Source`, `pins` (None: any count). A port names it as its hardware (`hardware=JST_XH`)."""
+
+    kind: ClassVar[str] = "terminal"
+    aliases: ClassVar[tuple[str, ...]] = ("terminal", "crimp", "housing", "ferrule", "connector")
+
+    name: str
+    allowance: Quantity
+    rating: float | None = None
+    rating_source: Source | None = None
+    pins: int | None = None
+    what: str = ""
+    source: str = field(default="", compare=False)
+
+    @property
+    def part(self) -> str:
+        return f'self.port("end", Datum.frame(...), hardware={self.name})'
+
+    def extra(self) -> dict:
+        out = {"what": self.what} if self.what else {}
+        if self.rating is None:
+            out["rating"] = "unpublished: not checked"
+        else:
+            out["rating"] = f"{self.rating:g}A per contact ({self.rating_source.title}"
+            out["rating"] += ", typical)" if self.rating_source.kind == "typical" else ")"
+        if self.pins is not None:
+            out["pins"] = self.pins
+        return out
+
+
 def _cable(name, od, cores, mm2_, g_m, k, src, *, od_src=None, k_src=None, k_fixed=None, fixed_src=IGUS_FIXED,
            flex=True, shielded=False, life=(), life_src=None, stock=None, tolerance=None, stock_src=None, colors=(),
            pins=()) -> CableSpec:
@@ -180,6 +233,23 @@ CABLES = {c.name: c for c in (
 )}
 
 
+def _terminal(name, allowance, src, rating=None, rating_src=None, pins=None, what="") -> Terminal:
+    return Terminal(name, sourced(allowance * mm, src), rating, rating_src, pins, what)
+
+
+TERMINALS = {t.name: t for t in (
+    _terminal("JST_XH", 10, STRIP_TYPICAL, 3.0, DIGIKEY_XH, what="a 2.5mm crimp housing (boards' motor sockets)"),
+    _terminal("JST_PH", 10, STRIP_TYPICAL, 2.0, JST_PH_SOURCE, what="a 2.0mm crimp housing"),
+    _terminal("MICROFIT_3", 10, STRIP_TYPICAL, 5.0, RS_MICROFIT, what="a Molex Micro-Fit 3.0 crimp housing"),
+    _terminal("HARWIN_254", 10, STRIP_TYPICAL, pins=4,
+              what="the 17HS19's lead's 2.54mm 4-pin housing (StepperOnline drawing); no rating published"),
+    _terminal("GX16", 10, STRIP_TYPICAL, 5.0, GX16_TYPICAL, what="a GX16 aviation plug"),
+    _terminal("FERRULE_05", 11, PHOENIX_AI, what="a Phoenix AI ferrule for 0.5mm², into a screw terminal"),
+    _terminal("FERRULE_15", 15, PHOENIX_AI, what="a Phoenix AI ferrule for 1.5mm², into a screw terminal"),
+)}
+PLAIN_END = sourced(10 * mm, STRIP_TYPICAL)  # a port with no terminal, or a panel Connector (USB_C): its allowance
+
+
 def cable(name: str = "CF10_4X05C") -> CableSpec:
     key = name.strip().upper() if isinstance(name, str) else None
     if key not in CABLES:
@@ -189,5 +259,16 @@ def cable(name: str = "CF10_4X05C") -> CableSpec:
     return CABLES[key]
 
 
+def terminal(name: str = "JST_XH") -> Terminal:
+    key = name.strip().upper() if isinstance(name, str) else None
+    if key not in TERMINALS:
+        _refuse("Terminal", name, ", ".join(TERMINALS) + " (aicad catalog terminal)",
+                'Terminal("MY_PLUG", allowance=12*mm, rating=4.0, rating_source=Source(...), pins=4)')
+    return TERMINALS[key]
+
+
+ITEMS = [*CABLES.values(), *TERMINALS.values()]
 globals().update(CABLES)
-__all__ = ["CABLES", "CableSpec", "cable", *CABLES]
+globals().update(TERMINALS)
+__all__ = ["CABLES", "CableSpec", "ITEMS", "PLAIN_END", "TERMINALS", "Terminal", "cable", "terminal", *CABLES,
+           *TERMINALS]

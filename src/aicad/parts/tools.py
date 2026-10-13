@@ -85,9 +85,11 @@ class Spindle(Part):
         self.clamp_frame = Datum.frame(normal="+z")
         self.nut_frame = Datum.frame(at=(0 * mm, 0 * mm, -nose), normal="-z")
         self.top_frame = Datum.frame(at=(0 * mm, 0 * mm, _plain(s.body_l)), normal="+z")
+        self.lead_frame = Datum.frame(at=(0 * mm, 0 * mm, _plain(s.body_l)), normal="+z")  # W1 (typical)
         self.port("clamp", self.clamp_frame, hardware=s)
         self.port("nut", self.nut_frame)
         self.port("top", self.top_frame)
+        self.port("lead", self.lead_frame)
 
 
 class EndMill(Part):

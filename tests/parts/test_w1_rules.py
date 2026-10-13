@@ -88,6 +88,19 @@ def test_the_cut_rounds_up_to_a_sourced_step():
     assert (cr.round_up(1098.5), cr.round_up(1100.0), cr.round_up(1100.01)) == (1100, 1100, 1110)
 
 
+def test_aicads_own_numbers_are_labelled_assumed():
+    """W1 fix batch 4 (final review m2): the sampler's 1mm step, its swing bound and its refinement's floor change
+    every cut (half a step per motion is added), so each is a Factor on aicad's own Source, noted "assumed:" as the
+    seat, contact and separator floor are, each note beginning so."""
+    from aicad.parts import cable_path
+
+    for factor, value in ((cable_path.STEP, 1.0), (cable_path.SWING_BOUND, 0.5), (cable_path.FINE, 0.01)):
+        assert factor.value == value and factor.source is cable_path.AICAD_SAMPLING
+    for source in (cable_path.AICAD_SAMPLING, cr.AICAD_SEAT, cr.AICAD_CONTACT, cr.AICAD_SEPARATOR):
+        assert source.kind == "typical" and source.title.startswith("aicad's own") and \
+            source.note.startswith("assumed:"), source
+
+
 def test_the_researchs_gantry_chain_needs_an_08_40_at_r48():
     """Spec §10: its 32mm of slots and three separators overflow an 08_20 and an 08_30; its spindle cable (9mm at 5·d)
     needs R45, so R48."""

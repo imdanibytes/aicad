@@ -55,13 +55,13 @@ AICAD_SEPARATOR = Source("aicad's own floor", "a separator of unpublished thickn
                               "thickness")
 AICAD_SEAT = Source("aicad's own seat", "a clip's port is the cable's centre, so on its face it is d/2 off it: a port "
                     "up to 1mm further is taken as on the face, one further off floats", "typical",
-                    note="assumed (W1 fix batch 3): a cable tie draws its cable onto the face, and a modelled port "
-                         "rounds; no maker publishes a figure. 1mm still fails the two slips seen (a port on the face, "
-                         "d/2 short; one d off it, d/2 over), each 2mm or more on every catalogue cable")
+                    note="assumed: a cable tie draws its cable onto the face, and a modelled port rounds; no maker "
+                         "publishes a figure. 1mm still fails the two slips seen (a port on the face, d/2 short; one d "
+                         "off it, d/2 over), each 2mm or more on every catalogue cable (W1 fix batch 3)")
 AICAD_CONTACT = Source("aicad's own contact", "a cable lying on a part, or touching it, reaches no more than 0.01mm "
                        "into it: deeper, it passes through", "typical",
-                       note="assumed (W1 fix batch 3): a modelling tolerance, as a chain's tray lift and its mount's "
-                            "end gap (0.01mm); a cable on a face is exactly d/2 off it")
+                       note="assumed: a modelling tolerance, as a chain's tray lift and its mount's end gap (0.01mm); "
+                            "a cable on a face is exactly d/2 off it (W1 fix batch 3)")
 CHAIN_FILL_TYPICAL = Source("igus series 08", "the clearance over the bend H + 15 counts a 0.3kg/m fill; the chain "
                             "itself 0.21 to 0.37kg/m over its widths", "maker",
                             url="https://static.chipdip.ru/lib/417/DOC038417326.pdf",

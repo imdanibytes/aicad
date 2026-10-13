@@ -19,7 +19,7 @@ from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.units import rel
 from aicad.parts import cable_rules as cr
 from aicad.parts.cable_checks import chain_cables
-from aicad.parts.cable_path import Motion, Way, _place, room, sample
+from aicad.parts.cable_path import AICAD_SAMPLING, FINE, STEP, SWING_BOUND, Motion, Way, _place, room, sample
 
 # one run's solved and sampled cables: (id(node), id(cable), the motions' ids) -> Facts (`run_checks` sets it)
 _FACTS: ContextVar[dict | None] = ContextVar("aicad_cable_facts", default=None)
@@ -1059,7 +1059,10 @@ def _length(node, decl, f: Facts):
               Input("free", Quantity(t["free"], "length"), "derived", "the free spans at their worst, the bound in"),
               Input("worst", worst or "", "derived", "the longest pose sampled"),
               Input("shortest", shortest or "", "derived", "the shortest pose sampled"),
-              Input("bound", Quantity(f.bound, "length"), "derived", "half a sampling step per motion"),
+              Input("bound", Quantity(f.bound, "length"), "derived",
+                    f"half a sampling step per motion ({AICAD_SAMPLING.title}: {STEP.value:g}mm along a slide, "
+                    f"{SWING_BOUND.value:g}mm a swing's step; refined to {FINE.value:g}mm where a span's word may "
+                    f"change)"),
               Input("slack", "" if given is not None else t["slack"], "typical" if slack == "typical" else "declared",
                     cr.SLACK_TYPICAL.title if slack == "typical" else "Cable(..., slack=)"),
               Input("chain", Quantity(t["chain"], "length"), "derived",

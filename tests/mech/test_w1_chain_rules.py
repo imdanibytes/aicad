@@ -372,7 +372,10 @@ def test_a_motion_listed_twice_is_one_axis():
 
     result = build(Twice())
     length = next(c for c in result.checks if c.name == "cables_ok(cside): length")
-    assert {i.name: i.value for i in length.inputs}["bound"].value == pytest.approx(0.5)
+    bound = {i.name: i for i in length.inputs}["bound"]
+    assert bound.value.value == pytest.approx(0.5)
+    # W1 fix batch 4 (final review m2): the record names the bound's source, aicad's own sampling
+    assert "aicad's own sampling" in bound.source, bound.source
 
 
 class Collar(Part):

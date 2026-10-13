@@ -170,6 +170,16 @@ def test_a_compartment_over_60_percent_warns():
     fill = rules["chain:fill"]
     assert fill.warns == "chain-fill" and "a compartment is 64% full, over 60%" in fill.message, fill.message
     assert rules["chain:narrow"].warns == "chain-narrow"  # 10 < 2·10 and R48 > 3·14
+    # W1 fix batch 4 (final review m10): each names the catalogue chain that passes, which does
+    import re
+
+    for rule in ("fill", "narrow"):
+        line = rules[f"chain:{rule}"].message
+        named = re.search(r"a wider chain \((IGUS_\w+)\), or allow\('chain-" + rule, line)
+        assert named, line
+        again, _ = _rules(chain_name=named[1], cables=("CF10_4G15C",))
+        assert again[f"chain:{rule}"].passed and again[f"chain:{rule}"].warns is None, again[f"chain:{rule}"].message
+        assert again["c0:bend"].passed and again["chain:width"].passed, named[1]
 
 
 class Back(Carriage):

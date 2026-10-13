@@ -178,19 +178,53 @@ def _holds(spec, items, separator: float | None) -> bool:
     return slots + lay.count * t <= bi + 1e-9
 
 
-def _passing_chain(chain, need_r: float | None = None) -> str:
+def _passing_chain(chain, need_r: float | None = None, also=None) -> str:
     """The smallest catalogue chain (by R, then inner width) that bends at `need_r` or more (default: the larger of
     `chain`'s R and its stiffest cable's k_moving·d) and holds its cables (`_holds`, a separator `chain`'s given
-    thickness) (Decision 22: bend, slot, width and stack name it the same way)."""
+    thickness) (Decision 22: bend, slot, width and stack name it the same way); `also(spec, items, separator)` a rule
+    it must pass too (fill's, narrow's: fix batch 4)."""
     from aicad.parts.frame_data import CHAINS
 
     items = _items(chain)
     stiff = max((c.spec.radius(True) for c in chain_cables(chain)), default=0.0)
     r = max(chain.spec.r.value, stiff) if need_r is None else need_r
     given = chain.separator.value if chain.separator.value > 0 else None
-    found = sorted((c for c in CHAINS.values() if c.r.value >= r - 1e-9 and _holds(c, items, given)),
-                   key=lambda c: (c.r.value, c.inner_w.value))
+    found = sorted((c for c in CHAINS.values() if c.r.value >= r - 1e-9 and _holds(c, items, given)
+                    and (also is None or also(c, items, given))), key=lambda c: (c.r.value, c.inner_w.value))
     return found[0].name if found else NO_CHAIN
+
+
+def _compartments(spec, items, separator: float | None) -> list | None:
+    """Each compartment's fill of chain `spec` with `items` laid in it (`cable_rules.layout`): split at the
+    separators, each with its share of the spare width (a separator `separator` thick, else its spec's, else
+    unknown: none counted); None when the slots and known separators overflow its width."""
+    lay = cr.layout(items, spec.inner_w.value, spec.inner_h.value)
+    known = separator if separator is not None else None if spec.separator is None else spec.separator.value
+    walls = lay.count * (0.0 if known is None else known)
+    bi, hi = spec.inner_w.value, spec.inner_h.value
+    if sum(lay.slots) + walls > bi + 1e-9 or not lay.ods:
+        return None
+    spare = max(bi - sum(lay.slots) - walls, 0.0) / len(lay.ods)
+    out, start = [], 0
+    for i in range(len(lay.ods)):
+        if i == len(lay.ods) - 1 or lay.separators[i]:
+            group = lay.ods[start:i + 1]
+            width = sum(lay.slots[start:i + 1]) + spare * len(group)
+            out.append(sum(math.pi * d * d / 4 for d in group) / (width * hi))
+            start = i + 1
+    return out
+
+
+def _fills(spec, items, separator) -> bool:
+    """Whether every compartment of `spec` with `items` is at most `cable_rules.FILL_MAX` full."""
+    found = _compartments(spec, items, separator)
+    return found is not None and max(found) <= cr.FILL_MAX.value + 1e-9
+
+
+def _steady(spec, items, separator) -> bool:
+    """Whether `spec` is not narrow and tall (Kabelschlepp: Bi < 2·hi with R over 3x the link's height)."""
+    return not (spec.inner_w.value < cr.NARROW.value * spec.inner_h.value
+                and spec.r.value > cr.NARROW_R.value * spec.outer_h.value)
 
 
 NO_CHAIN = "none in the catalogue: a chain of your own (DragChain(spec=ChainSpec(...)))"  # `_passing_chain`'s miss
@@ -1302,24 +1336,17 @@ def measure_chain_rule(node: Built, decl):
                   Input("fill", f"{100 * cr.fill(lay.ods, bi, hi):.0f}%", "derived", cr.KABEL_FILL.title))
     elif decl.rule == "fill":
         share = cr.fill(lay.ods, bi, hi)
-        compartments, start = [], 0
         sep = chain.separator_t()
-        walls = lay.count * (0.0 if sep is None else sep.value)  # the known separators' thickness
-        spare = max(bi - slots - walls, 0.0) / max(len(lay.ods), 1)
-        for i in range(len(lay.ods)):
-            if i == len(lay.ods) - 1 or lay.separators[i]:
-                group = lay.ods[start:i + 1]
-                width = sum(lay.slots[start:i + 1]) + spare * len(group)
-                compartments.append(sum(math.pi * d * d / 4 for d in group) / (width * hi))
-                start = i + 1
+        compartments = _compartments(s, _items(chain), None if sep is None else sep.value)
         status = PASS
         message = f"{100 * share:.0f}% of {name}'s {bi:g} x {hi:g}mm section"
-        if slots + walls > bi + 1e-9:  # no compartment to read: the width line fails
+        if compartments is None:  # no compartment to read: the width line fails
             message += f"; its slots overflow its {_mm(bi)} width (the width line): no compartment read"
         elif max(compartments) > cr.FILL_MAX.value + 1e-9:
             warns = "chain-fill"
             message += (f"; a compartment is {100 * max(compartments):.0f}% full, over {100 * cr.FILL_MAX.value:.0f}% "
-                        f"({cr.KABEL_FILL.title}): a wider chain, or allow('chain-fill', reason=...)")
+                        f"({cr.KABEL_FILL.title}): a wider chain ({_passing_chain(chain, also=_fills)}), or "
+                        f"allow('chain-fill', reason=...)")
         else:
             message += f"; each compartment under 60% ({cr.KABEL_FILL.title})"
     elif decl.rule == "narrow":
@@ -1328,8 +1355,8 @@ def measure_chain_rule(node: Built, decl):
             message = f"{_mm(bi)} wide, under 2·hi ({_mm(2 * hi)}): Kabelschlepp says it 'may become unstable'"
             if s.r.value > cr.NARROW_R.value * s.outer_h.value:
                 warns = "chain-narrow"
-                message += (f", and its R{s.r.value:g} is over 3x its link's {_mm(s.outer_h.value)}: a wider chain, or "
-                            f"allow('chain-narrow', reason=...)")
+                message += (f", and its R{s.r.value:g} is over 3x its link's {_mm(s.outer_h.value)}: a wider chain "
+                            f"({_passing_chain(chain, also=_steady)}), or allow('chain-narrow', reason=...)")
             else:
                 message += f" (its R{s.r.value:g} under 3x its link's height: info)"
         else:

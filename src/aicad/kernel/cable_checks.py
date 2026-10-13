@@ -189,13 +189,7 @@ def _names(chain) -> dict:
 
 
 def _layout_text(chain, lay) -> str:
-    names = _names(chain)
-    out = []
-    for i, path in enumerate(lay.names):
-        out.append(names.get(path, path))
-        if i < len(lay.separators) and lay.separators[i]:
-            out.append("sep")
-    return "| " + " | ".join(out) + " |"
+    return lay.text(_names(chain))
 
 
 # --- the per-cable rules ----------------------------------------------------------------------------------------------
@@ -524,8 +518,7 @@ def _reaches(node, decl, f: Facts):
     where = f"at {pose}" if pose else "as built (no listed motion moves its ends apart)"
     if need > have + 1e-9:
         if cable.length is not None:  # a length you chose: the one to give
-            fix = (f"give length= at least {cr.ROUND * math.ceil(need / cr.ROUND - 1e-9):g}mm, or leave length= out "
-                   f"to cut it to its length line")
+            fix = f"give length= at least {cr.round_up(need):g}mm, or leave length= out to cut it to its length line"
         else:
             near = next((port_origin(p).owner for p in cable.ends if is_exit(p)), port_origin(cable.ends[0]).owner)
             fix = f"a junction nearer {rel(node, near)} and an extension Cable from it"

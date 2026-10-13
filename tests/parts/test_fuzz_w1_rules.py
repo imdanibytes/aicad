@@ -24,7 +24,7 @@ lengths = st.floats(0, 3000)
 def test_the_cut_is_rounded_up_and_monotonic(free, slack, chain, clamps, ends, loops, grow, more):
     terms = {"free": free, "slack": slack, "chain": chain, "clamps": clamps, "ends": ends, "loops": loops}
     cut, exact = cr.cut(**terms)
-    assert cut % cr.ROUND == 0 and exact - 1e-6 <= cut < exact + cr.ROUND
+    assert cut % cr.ROUND.value == 0 and exact - 1e-6 <= cut < exact + cr.ROUND.value
     assert exact == pytest.approx(free * (1 + slack) + chain + clamps + ends + loops)
     terms[grow] += more / 100 if grow == "slack" else more
     longer, _ = cr.cut(**terms)

@@ -78,3 +78,21 @@ def test_life_by_bend_factor():
     steps = ((6.8, 5_000_000), (7.8, 7_500_000), (8.8, 10_000_000))  # CF5's
     assert (cr.life(steps, 6.0), cr.life(steps, 6.8), cr.life(steps, 8.0), cr.life(steps, 9.6)) == \
         (None, 5_000_000, 7_500_000, 10_000_000)
+    assert cr.life(steps[::-1], 9.6) == 10_000_000  # W1 fixes (task 5 minor): the highest step, in any order
+
+
+def test_the_cut_rounds_up_to_a_sourced_step():
+    """W1 fixes (task 5 minor): the 10mm step is a Factor on its source (Inventor's 'Adjusted Length Round Up', the
+    research's ceil₁₀), labelled assumed, not a bare number."""
+    assert cr.ROUND.value == 10 and cr.ROUND.source.kind == "typical" and cr.ROUND.source.note.startswith("assumed:")
+    assert (cr.round_up(1098.5), cr.round_up(1100.0), cr.round_up(1100.01)) == (1100, 1100, 1110)
+
+
+def test_the_researchs_gantry_chain_needs_an_08_40_at_r48():
+    """Spec §10: its 32mm of slots and three separators overflow an 08_20 and an 08_30; its spindle cable (9mm at 5·d)
+    needs R45, so R48."""
+    from aicad.parts.cable_data import cable
+
+    lay = cr.layout([("a", 7.0, 68, 1), ("b", 7.0, 68, 2), ("ini", 5.0, 31, 3), ("sp", 9.0, 144, 4)], 40, 15)
+    assert sum(lay.slots) > 30 and lay.count == 3 and sum(lay.slots) < 40
+    assert cable("CF10_4G15C").radius(True) == pytest.approx(45)

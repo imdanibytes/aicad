@@ -43,6 +43,11 @@ IEC_60228 = Source("IEC 60228 class 5 (flexible) copper, maximum at 20 °C (myca
                    "0.5mm² 39.0, 0.75mm² 26.0, 1.5mm² 13.3 ohm/km", "standard",
                    url="https://mycableengineering.com/knowledge-base/iec-60228-dc-resistance",
                    note="unchecked: not in the research's fact-check round")
+INVENTOR_ROUND = Source("Autodesk Inventor Help, Cable & Harness settings", "'Adjusted Length Round Up' sets the "
+                        "rounding increment a harness's lengths are rounded up to", "typical",
+                        url="https://help.autodesk.com/cloudhelp/2025/ENU/Inventor-Help/files/"
+                            "GUID-EA41610E-ACFF-4F8B-9A05-339CA9CAEB1A.htm",
+                        note="assumed: the increment is a setting; 10mm is the research's ceil₁₀ (W1 spec §7)")
 CHAIN_FILL_TYPICAL = Source("igus series 08", "the clearance over the bend H + 15 counts a 0.3kg/m fill; the chain "
                             "itself 0.21 to 0.37kg/m over its widths", "maker",
                             url="https://static.chipdip.ru/lib/417/DOC038417326.pdf",
@@ -57,7 +62,7 @@ NARROW = Factor(2.0, KABEL_FILL)  # Bi < 2·hi
 NARROW_R = Factor(3.0, KABEL_FILL)  # ... and R over 3x the link's height
 CLAMP_MAX = Factor(30.0, IGUS_STRAIN)  # an external clamp within 30·d of the bend
 SLACK = Factor(0.05, SLACK_TYPICAL)
-ROUND = 10.0  # mm: the cut rounds up to this (harness tools: Inventor's 'Adjusted Length Round Up')
+ROUND = Factor(10.0, INVENTOR_ROUND)  # mm: the cut rounds up to this, never down (A-620 is plus-only)
 RESISTANCE = {0.5: 39.0, 0.75: 26.0, 1.5: 13.3}  # ohm/km by mm², IEC_60228
 FILL_TYPICAL = Factor(0.3, CHAIN_FILL_TYPICAL)  # kg/m: the fill R1's chain envelope counts
 
@@ -84,11 +89,12 @@ class Layout:
     def count(self) -> int:
         return sum(self.separators)
 
-    def text(self) -> str:
-        """`| CF10_4G15C | sep | CF10_4X05C |`."""
+    def text(self, names: dict | None = None) -> str:
+        """`| CF10_4G15C | sep | CF10_4X05C |`: each cable by its name, or by `names[name]` where given (a path's
+        spec name)."""
         out = []
         for i, name in enumerate(self.names):
-            out.append(name)
+            out.append((names or {}).get(name, name))
             if i < len(self.separators) and self.separators[i]:
                 out.append("sep")
         return "| " + " | ".join(out) + " |"
@@ -139,7 +145,12 @@ def cut(free: float, slack: float, chain: float, clamps: float, ends: float, loo
     """`(L_cut, L)`: L = free·(1 + slack) + chain + clamps + ends + loops (the harness tools' formula, slack on free
     spans only), L_cut it rounded up to `ROUND` (A-620 is plus-only: never down)."""
     exact = free * (1 + slack) + chain + clamps + ends + loops
-    return ROUND * math.ceil(exact / ROUND - 1e-9), exact
+    return round_up(exact), exact
+
+
+def round_up(length: float) -> float:
+    """`length` (mm) rounded up to `ROUND`, never down."""
+    return ROUND.value * math.ceil(length / ROUND.value - 1e-9)
 
 
 def loop_resistance(mm2: float, length_mm: float) -> float | None:
@@ -154,7 +165,7 @@ def in_chain_band(inner_h: float, d: float) -> float:
 
 
 def life(steps, k: float) -> int | None:
-    """The guaranteed double strokes at bend factor `k` from a cable's `life` ((k, strokes), ...): the highest step at
-    or under k; None below the first (or none given)."""
-    found = [n for f, n in steps if f <= k + 1e-9]
-    return found[-1] if found else None
+    """The guaranteed double strokes at bend factor `k` from a cable's `life` ((k, strokes), ...): the step with the
+    highest factor at or under k, in whatever order they are given; None below the lowest (or none given)."""
+    found = [(f, n) for f, n in steps if f <= k + 1e-9]
+    return max(found)[1] if found else None

@@ -208,6 +208,15 @@ def export_name(holder: "Part", target: object) -> str:
     return name if name is not None and _free(holder, name, target) else own
 
 
+def _fresh(level: "Part", below: str, target: object) -> str:
+    """The name `level` forwards its child's export `below` (`inner.travel`) under: the export's own name while
+    `level` has nothing else by it (`_free`), else the child's name before it (`inner_travel`), numbered if that is
+    taken too (batch 10, fuzz B13: the advice named a port the level already had, another motion)."""
+    child, name = below.split(".")[0].split("[")[0], below.split(".")[-1]
+    candidates = [name, f"{child}_{name}"] + [f"{child}_{name}{n}" for n in range(2, 100)]
+    return next((c for c in candidates if _free(level, c, target)), candidates[-1])
+
+
 def _export_steps(top: "Part", target: object) -> list | None:
     """The levels from the part holding `target` up to `top`'s direct child (A1 spec §2): `[(level, the name it
     exports target under, the port() call it lacks or None, whole), ...]`, `whole` when that name is a pattern's
@@ -223,7 +232,7 @@ def _export_steps(top: "Part", target: object) -> list | None:
     for k, level in enumerate(chain):  # from the holder up to top's direct child, each forwarding its child's export
         port = _exporting(level, target)
         if port is None:
-            name = export_name(level, target) if k == 0 else below.split(".")[-1]
+            name = export_name(level, target) if k == 0 else _fresh(level, below, target)
             whole = instance
             steps.append((level, name, f'self.port("{name}", self.{below})', whole))
         else:

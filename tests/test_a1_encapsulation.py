@@ -309,3 +309,45 @@ def test_a_parents_swing_about_an_unexported_parts_port_is_refused():
     for check in (turns, reached):
         _refused(_swing(HingeBox, check), 'add self.port("hinge", self.hinge)', "HingeBox")
         _passes(_swing(HingeOut, check))
+
+
+def test_a_forwarded_exports_advice_names_a_port_free_at_its_level():
+    """Batch 10 (fuzz B13): the advice forwarded a hidden slide a level up as `travel`, which the wrapper already
+    exported (its stroke): followed, it was duplicate-name, and `name it self.x.travel` was the other slide. The
+    wrapper's free name is `inner_travel`; following the advice passes."""
+    class Pad(Part):
+        def build(self):
+            self.body = Box(10 * mm, 10 * mm, 4 * mm)
+
+    def rig(exported: bool):
+        class Axis(Assembly):
+            def build(self):
+                self.rail = Pad()
+                self.car = Pad().at(0 * mm, 0 * mm, 10 * mm)
+                self.slide = mech.Slide(self.car, along="+x", range=(0 * mm, 20 * mm))
+                self.hidden = mech.Slide(self.rail, along="+z", range=(0 * mm, 2 * mm))
+                self.port("stroke", self.slide)
+                if exported:
+                    self.port("travel", self.hidden)
+
+        class Wrap(Assembly):
+            def build(self):
+                self.inner = Axis()
+                self.port("travel", self.inner.stroke)
+                if exported:
+                    self.port("inner_travel", self.inner.travel)
+
+        class Rig(Assembly):
+            def build(self):
+                self.x = Wrap()
+
+            def checks(self):
+                yield mech.turns(self, self.x.inner_travel if exported else self.x.inner.hidden, name="t")
+
+        return Rig()
+
+    c = _check(rig(False), "t")
+    _refused(c, 'self.port("travel", self.hidden)', "Axis")
+    _refused(c, 'self.port("inner_travel", self.inner.travel)', "Wrap")
+    assert "name it self.x.inner_travel" in c.message, c.message
+    _passes(_check(rig(True), "t"))

@@ -351,3 +351,11 @@ def test_no_checks_says_none_ran(project, monkeypatch, capsys):
     monkeypatch.chdir(project)
     assert main(["export", "parts/rig.py:Rig", "--format", "stl", "--no-checks"]) == 0
     assert "checks not run (--no-checks): no check failed because none ran" in capsys.readouterr().out
+
+
+def test_a_lead_with_a_published_tolerance_reaches_with_it_off(written):
+    """Task 6 minor 4: the 17HS19's lead is 1000 ± 15mm: it reaches with 985mm."""
+    result, _, _ = written
+    [reaches] = [c for c in result.checks if c.name == "cables_ok(lead): reaches"]
+    assert reaches.passed and "of LEAD_17HS19's 1000mm less its 15mm tolerance (StepperOnline" in reaches.message, \
+        reaches.message

@@ -379,6 +379,32 @@ def test_a_follower_is_refused_in_one_way(listed):
         "on) or on a still part" in message, message
 
 
+class ArmLift(PenLift):
+    """The collar swung on the servo's shaft itself (no Follower): a span a Swing moves."""
+
+    listed = ("swing",)
+
+    def build(self):
+        from aicad import deg
+        from aicad.parts import Servo
+
+        self.servo = Servo("SG90").at(0 * mm, 0 * mm, 0 * mm, axis="+x")
+        self.collar = Collar()
+        self.post = Post()
+        self.swing = mech.Swing(self.collar, about=self.servo.shaft, range=(0 * deg, 30 * deg), rides=[self.servo])
+        self.c = Cable("CF9_4X05", ends=(self.collar.j, self.post.t))
+
+
+def test_a_span_a_swing_moves_is_sampled_in_degrees():
+    """Spec §4 (task 5 test gap, task 6 minor 1): a Swing in by= is sampled at the step that keeps its bound (Decision
+    5), and the length line says that step in degrees, not "1mm"."""
+    result = build(ArmLift())
+    rules = {c.name.removeprefix("cables_ok(").replace("): ", ":"): c for c in result.checks}
+    assert rules["c:turn"].passed and "R27.5 (k_moving: its ends move apart)" in rules["c:turn"].message
+    length = rules["c:length"]
+    assert length.passed and "deg, its " in length.message and "sampled at 1mm" not in length.message, length.message
+
+
 @pytest.mark.parametrize("keep", [False, True])
 def test_a_trains_carriage_is_sampled_through_its_slide(monkeypatch, keep):
     """W1 fixes (task 5 review 4): R1's TrainAxis keeps its drive as a Train and makes its slide in a method, so a

@@ -63,7 +63,7 @@ def own_axes(axis, turn: float) -> np.ndarray:
 
 def slot_ports(spec) -> dict:
     """Each slot port's name -> its mouth's offset (x, y) in the section and its outward normal (own axes)."""
-    names = {"+x": "x", "-x": "-x", "+y": "y", "-y": "-y"}
+    names = {"+x": "x", "-x": "nx", "+y": "y", "-y": "ny"}
     w, h = spec.w.value, spec.h.value
     out, counts = {}, {}
     for side, o in spec.slots():
@@ -664,7 +664,7 @@ def test_a_fold_does_not_depend_on_the_frames_turn():
                    "parent turned 1° about x")
 def test_the_worst_stress_does_not_depend_on_the_frames_pose():
     spec = fd.EXTRUSIONS["HFS5-2040"]
-    Inner = type(beam_assembly(spec, 477, "+x", 1.0, "slot_-x0", (0, 1, 0), [("bottom", "fixed"), ("top", "fixed")]))
+    Inner = type(beam_assembly(spec, 477, "+x", 1.0, "slot_nx0", (0, 1, 0), [("bottom", "fixed"), ("top", "fixed")]))
 
     class Outer(Assembly):
         def build(self):
@@ -706,7 +706,7 @@ def test_a_short_cantilever_reads_its_foots_stress():
                    "in a parent turned to +x; with stress read, the depth of whichever station ties for the peak")
 def test_a_short_beams_l_over_d_does_not_depend_on_its_pose():
     spec = fd.EXTRUSIONS["HFS5-2080"]
-    Inner = type(beam_assembly(spec, 66, "+x", -154.0, "slot_-x0", (713, 0, -2073),
+    Inner = type(beam_assembly(spec, 66, "+x", -154.0, "slot_nx0", (713, 0, -2073),
                                [("bottom", "fixed"), ("top", "fixed")]))
 
     class Outer(Assembly):

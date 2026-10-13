@@ -32,10 +32,72 @@ def _frame_port(port, what: str, source) -> Port:
     if isinstance(port, Port) and port.kind in FRAME_KINDS:
         _no_bracket(port, what, source)
         return port
-    got = f"{port} (a {port.kind} port)" if isinstance(port, Port) else value_text(port)
     raise CableError(f"a cable's {what} is a frame port, with the direction the cable runs there: a Datum.point has "
                      f"none, a Datum.frame does (self.port(\"clip\", Datum.frame(at=..., normal=\"+x\")), n the way "
-                     f"the cable runs); got {got}", source=source)
+                     f"the cable runs); got {_got(port)}", source=source)
+
+
+def _below_root(path: str) -> str:
+    """A part's path as the user's assembly reads it (`bench.b` -> `b`)."""
+    return path.split(".", 1)[-1]
+
+
+def _got(value) -> str:
+    """What was given where a frame port was wanted, in words that name the fix (W1 fix batch 4, final review m6:
+    `value_text` fell back to Python's repr, `<...Block object at 0x...>`): a port of another kind, a part (one of its
+    frame ports named), a face, a parameter read where a port of the same name was meant (the after-probe's stuck
+    point 4: the parameter shadows the port), else the value."""
+    from aicad.core.graph import Ref
+    from aicad.core.part import PartPattern
+
+    if isinstance(value, Port):
+        return f"{value} (a {value.kind} port)"
+    if isinstance(value, (Part, PartPattern)):
+        name = _below_root(value.path)
+        try:
+            frames = [n for n, p in value.ports.items() if p.kind in FRAME_KINDS] if isinstance(value, Part) else []
+        except AicadError:  # its own build fails: its error is its own line's
+            frames = []
+        ports = (f"give one of its frame ports ({', '.join(f'{name}.{n}' for n in frames)})" if frames else
+                 "give a frame port on it (it has none: self.port(\"lead\", Datum.frame(...)) in its build())")
+        return f"{name}, a part, not a port: {ports}"
+    if isinstance(value, Ref):
+        owner = getattr(value.node, "_owner", None)
+        where = f"{_below_root(owner.path)}." if owner is not None else ""
+        return (f"{where}{getattr(value.node, '_name', '?')}.{value.role}, a face, not a port: give a Datum.frame port "
+                f"on that part")
+    shadow = _shadowing(value)
+    if shadow is not None:
+        name, param = shadow
+        return (f"{value_text(value)}, {name}'s parameter {param}, not its port {param}: a parameter named like a port "
+                f"shadows it ({name}.{param} reads the parameter): rename the parameter")
+    return value_text(value)
+
+
+def _shadowing(value) -> tuple | None:
+    """`(part, parameter)` when `value` is a parameter of the assembly whose build() is declaring the cable, or of
+    one of its children: read where a port of the same name was meant (`switch.lead`, `lead` a Length), since a
+    parameter shadows a port named like it; None otherwise. The assembly is the innermost `self` of a part's build()
+    outside aicad on the stack."""
+    import sys
+
+    from aicad.errors import _PACKAGE
+
+    frame = sys._getframe(1)
+    while frame is not None:
+        holder = frame.f_locals.get("self")
+        if isinstance(holder, Part) and not frame.f_code.co_filename.startswith(_PACKAGE):
+            break
+        frame = frame.f_back
+    else:
+        return None
+    for part in (*holder.__dict__.get("_children", {}).values(), holder):
+        if not isinstance(part, Part):
+            continue
+        for name in part._param_specs:
+            if part.__dict__.get(name) is value:
+                return ("self" if part is holder else _below_root(part.path)), name
+    return None
 
 
 def _no_bracket(port: Port, what: str, source) -> None:
@@ -97,14 +159,14 @@ class Cable(Part):
             if isinstance(target, DragChain):
                 if id(target) in seen:
                     raise CableError(f"{item} is in via twice: a cable rides a chain once, from one bracket to the "
-                                     f"other", source=source)
+                                     f"other: list it once in via=", source=source)
                 seen.add(id(target))
                 made.append(target)
             elif isinstance(item, Port):
                 made.append(_frame_port(item, "clip", source))
             else:
                 raise CableError(f"via lists the clips (frame ports) and drag chains (DragChain) the cable passes, in "
-                                 f"order from ends[0]; got {value_text(item)}", source=source)
+                                 f"order from ends[0]; got {_got(item)}", source=source)
         if spec.stock is not None and not spec.flex_rated and seen:  # fix batch 4 (m3): a rated one rides
             raise CableError(f"{spec.name} is not chain-rated ({spec.stock.source.title}: a plain lead): end it at a "
                              f"port on the carriage before the chain's moving bracket (a terminal, hardware=JST_XH), "

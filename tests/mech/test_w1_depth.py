@@ -196,7 +196,19 @@ def test_the_gate_passes_a_port_forwarded_level_by_level_and_a_childs_own_export
     (lambda s: Cable("CF9_4X05", ends=(s.a.lead, s.a.body.top)), "a cable's end 1 is a frame port"),
     (lambda s: Cable("CF9_4X05", ends=(s.a.lead, s.b.lead), via=[s.a]), "via lists the clips (frame ports) and drag "
                                                                          "chains"),
-    (lambda s: Cable("CF9_4X05", ends=(s.a.lead, s.b.lead), via=[s.chain, s.chain]), "is in via twice"),
+    (lambda s: Cable("CF9_4X05", ends=(s.a.lead, s.b.lead), via=[s.chain, s.chain]),
+     "is in via twice: a cable rides a chain once, from one bracket to the other: list it once in via="),
+    # W1 fix batch 4 (final review m6): a part, a face, given for a port, named as such, not as Python's repr
+    (lambda s: Cable("CF9_4X05", ends=(s.a.lead, s.b)), "got b, a part, not a port: give one of its frame ports "
+                                                        "(b.lead)"),
+    (lambda s: Cable("CF9_4X05", ends=(s.a.lead, s.a.body.top)), "got a.body.top, a face, not a port: give a "
+                                                                 "Datum.frame port on that part"),
+    (lambda s: Cable("CF9_4X05", ends=(s.a.lead, s.b.lead), via=[s.b]), "got b, a part, not a port: give one of its "
+                                                                        "frame ports (b.lead)"),
+    # the after-probe's stuck point 4: a parameter named like the port it shadows
+    (lambda s: Cable("CF9_4X05", ends=(s.a.lead, s.sw.lead)),
+     "got 1mm, sw's parameter lead, not its port lead: a parameter named like a port shadows it (sw.lead reads the "
+     "parameter): rename the parameter"),
     (lambda s: Cable("LEAD_23HS22", ends=(s.a.lead, s.b.lead), via=[s.chain]),
      "LEAD_23HS22 is not chain-rated (Oz Robotics, NEMA 23 23HS22-2804S (a reseller copy of StepperOnline's specs): a "
      "plain lead): end it at a port on the carriage before the chain's moving bracket (a terminal, hardware=JST_XH), "
@@ -209,12 +221,43 @@ def test_the_declarations_refusals(make, words):
         def build(self):
             self.a = Block()
             self.b = Block().at(200 * mm, 0 * mm, 0 * mm)
+            self.sw = Switch().at(0 * mm, 100 * mm, 0 * mm)
             self.chain = DragChain("IGUS_08_20_R38", stroke=300 * mm).at(0 * mm, 200 * mm, 0 * mm)
             self.cable = make(self)
 
     result = build(Bench())
     [error] = [d for d in result.diagnostics if d.level == "error"]
     assert error.code == "bad-cable" and words in error.message, error.message
+    assert " object at 0x" not in error.message and "Ref(" not in error.message, error.message
+
+
+class Switch(Block):
+    """A block with a parameter `lead`, which shadows its port `lead` (the after-probe's limit switch)."""
+
+    lead: Length = 1 * mm
+
+
+class Enclosing(Assembly):
+    """A cable declared in `inner` whose end is a port of `a`, the root's own part: outside the assembly that
+    declares it (the final review's m6: it passed the gate and failed as "not part of enclosing.inner")."""
+
+    def build(self):
+        self.a = Block().at(0 * mm, 100 * mm, 0 * mm)
+        a = self.a
+
+        class Inner(Assembly):
+            def build(self):
+                self.x = Block()
+                self.cable = Cable("CF9_4X05", ends=(self.x.lead, a.lead))
+
+        self.inner = Inner()
+
+
+def test_a_waypoint_outside_the_cables_assembly_is_refused_naming_the_fix():
+    [error] = [d for d in build(Enclosing()).diagnostics if d.level == "error"]
+    assert error.code == "bad-cable" and "enclosing.a is not below enclosing.inner, the assembly that declares " \
+        "cable: declare the Cable in Enclosing.build(), an assembly every end, clip and chain of it is below" in \
+        error.message, error.message
 
 
 def test_a_junction_joins_one_cables_end_to_anothers_start():

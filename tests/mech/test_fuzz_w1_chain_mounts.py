@@ -5,23 +5,28 @@ is only as good as the boxes, so:
 - at any place of its moving end in a range, the chain's closed envelope (`ChainEnvelope`, as it is measured), moved
   into its bracket's frame, lies inside the boxes for that range (each igus series 08 chain, any stroke, either end);
 - a riser of any size jointed to the moving bracket and standing beyond its port passes without a single reading
-  between the steps; one that reaches under the run fails, named as the chain's mount.
+  between the steps; one that reaches under the run fails, named as the chain's mount;
+- W1 fix batch 7 (the fix 5-6 re-review's I1): a band the sweep re-solves (a cable, or a belt's), anywhere by either
+  bracket, touching its box as built or not, is never left out of the steps: no mount, and even taken for one, never
+  moved as its bracket (a still one: the fixed bracket, or the moving one where the sweep does not roll the chain).
 """
 import pytest
-from hypothesis import given
+from hypothesis import example, given
 from hypothesis import strategies as st
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
 from OCP.gp import gp_Pnt, gp_Trsf, gp_Vec
 from OCP.TopLoc import TopLoc_Location
 
-from aicad import mm
+from aicad import Assembly, Box, Length, Part, mm
 from aicad.kernel.chains import bracket_boxes
 from aicad.kernel.evaluate import _own_body
 from aicad.kernel.faces import volume
+from aicad.kits import mech
+from aicad.parts import BallBearing, Cable, DragChain, Pulley
 from aicad.parts.frame import ChainEnvelope
 from aicad.parts.frame_data import IGUS_08_CHAINS
-from tests.mech.test_w1_chain_mounts import Bench, _turns
+from tests.mech.test_w1_chain_mounts import LIFT, Beam, Bench, LegCarriage, TermPost, _turns, left_out
 
 
 @st.composite
@@ -82,3 +87,68 @@ def test_a_riser_under_its_run_is_swept_and_named(ahead, drop):
 def _bench(**sizes):
     """The bench with its riser `sizes` (mm: back, drop, rise)."""
     return type("Bench", (Bench,), {"riser_args": {k: v * mm for k, v in sizes.items()}})
+
+
+class Hub(Part):
+    """A block over a belt's pulley: the carriage that carries it."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, 10 * mm)
+
+
+class Near(Assembly):
+    """The bench's chain and tray, and a band by one of its brackets (`end`): a CF9_4X05 from a still post's terminal
+    (`TermPost`, moved by `place`, mm) to a junction on the carriage, or a closed belt round a still stack of two 625
+    bearings (its axis at `place`'s x and y, its plane at its z) and a pulley the carriage carries 80mm behind and 50mm
+    to the -y side. By the moving bracket (76mm up) all of it stands 76mm higher, and the slide does not roll the
+    chain: a sweep that leaves both brackets where they are built."""
+
+    band = "cable"
+    end = "fixed"
+    place: tuple = (0.0, 0.0, 0.0)
+
+    def build(self):
+        up = 0.0 if self.end == "fixed" else 76.0
+        dx, dy, dz = self.place
+        self.beam = Beam()
+        self.chain = DragChain("IGUS_08_20_R38", stroke=300 * mm, tray=self.beam).at(0 * mm, 0 * mm, LIFT)
+        carried = []
+        if self.band == "cable":
+            self.post = TermPost(x=dx * mm).at(0 * mm, dy * mm, (up + dz) * mm)
+            self.carriage = LegCarriage().at(0 * mm, 0 * mm, up * mm)
+            self.cable = Cable("CF9_4X05", ends=(self.post.t, self.carriage.j))
+        else:
+            z = up + dz
+            self.stack = BallBearing("625").at_each([(dx * mm, dy * mm, (z - 5) * mm), (dx * mm, dy * mm, z * mm)])
+            self.pulley = Pulley(20).at(-80 * mm, -50 * mm, (z - 10) * mm)
+            self.carriage = Hub().at(-80 * mm, -50 * mm, (z + 20) * mm)
+            self.belt = mech.Belt([(self.stack, "ccw"), (self.pulley, "ccw")], closed=True)
+            carried = [self.pulley]
+        self.slide = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=0 * mm, carried=carried,
+                                chains=[self.chain] if self.end == "fixed" else [])
+
+
+@st.composite
+def bands_near(draw):
+    """A band's kind, the bracket it stands by and its place there (mm): a cable's post from 2.5mm behind the
+    bracket's port to 0.5mm short of it (the review's rig: 1.5mm), or a belt's stack with its band's outside from
+    1.5mm behind the port to 0.5mm past it; either from 6mm to the -y side to 2mm to the +y (a cable leaving its
+    terminal 25mm to the +y side: 19 to 27mm), and up to 5mm up or down."""
+    kind, end = draw(st.sampled_from(["cable", "belt"])), draw(st.sampled_from(["fixed", "moving"]))
+    reach = 9.38  # mm: a closed belt's outside off a 625 stack's axis
+    x = draw(st.floats(-2.5, -0.5)) if kind == "cable" else draw(st.floats(-1.5, 0.5)) - reach
+    return kind, end, (x, draw(st.floats(-6, 2)), draw(st.floats(-5, 5)))
+
+
+@given(bands_near())
+@example(("cable", "fixed", (-1.5, 0.0, 0.0)))  # the review's rig (`Tethered`)
+@example(("belt", "moving", (-10.3, 0.0, 0.0)))
+def test_a_band_near_a_bracket_is_never_left_out_of_the_steps(drawn):
+    kind, end, place = drawn
+    rig = type("Near", (Near,), {"band": kind, "end": end, "place": place})()
+    touched, resolved, as_is, forced = left_out(rig, kind)
+    assert resolved, "the sweep re-solves the band: its holder on the carriage moves"
+    assert as_is == [] and forced == [], (touched, as_is, forced)

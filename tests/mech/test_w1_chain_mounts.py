@@ -5,13 +5,15 @@ chain's tray: a riser 0.01mm from the chain's end (its ports' gap) cost the swee
 (the router's Decision 30: 223s cold). W1 fix batch 5 (cable-probe b: a riser placed by .at() under the moving
 bracket cost 10,305 chain rebuilds): a part touching a bracket's box as built (`kernel.chains.bracket_box`) and moving
 with it is a mount too. A part near the chain but not at a bracket, a mount that reaches under its run, or one another
-motion moves, is swept step by step as before."""
+motion moves, is swept step by step as before. W1 fix batch 7 (the fix 5-6 re-review's I1): a cable or belt is never
+a mount, though it touch a bracket's box: the sweep re-solves it, so it has no rigid move to share with its bracket,
+and it is swept."""
 import pytest
 
 from aicad import Assembly, Box, Datum, Length, Part, build, joint, mm
 from aicad.kernel import measure
 from aicad.kits import mech
-from aicad.parts import DragChain
+from aicad.parts import FERRULE_05, JST_XH, BallBearing, Cable, DragChain, Pulley
 
 LIFT = -9.65 * mm  # the chain's lower run's pitch line on z = 0 (as test_r1_chains places it)
 
@@ -251,3 +253,149 @@ def test_a_mount_the_slide_does_not_carry_is_swept():
     c, _ = _turns(_bench(how="still"))
     assert not c.passed and "bench.chain and bench.riser touch or overlap" in c.message, c.message
     assert "riser is chain's mount" in c.message, c.message
+
+
+class TermPost(Part):
+    """A still block holding a cable's terminal `t` (n -y) 1.5mm behind the chain's fixed end (x 0), 25mm to its +y
+    side, the cable leaving along -y across behind the chain."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+    x: Length = -1.5 * mm
+
+    def build(self):
+        self.body = Box(10 * mm, 10 * mm, 10 * mm).at(self.x, 32.75 * mm, -5 * mm)
+        self.t_frame = Datum.frame(at=(self.x, 25 * mm, 0 * mm), normal="-y")
+        self.port("t", self.t_frame, hardware=FERRULE_05)
+
+
+class LegCarriage(Part):
+    """A plate up at z 200 with a leg down at x -80, y -70, its junction `j` (n +y) at the leg's foot."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.slab = Box(200 * mm, 160 * mm, 10 * mm).at(-40 * mm, -20 * mm, 200 * mm)
+        self.leg = Box(10 * mm, 10 * mm, 200 * mm).at(-80 * mm, -70 * mm, 5 * mm)
+        self.j_frame = Datum.frame(at=(-80 * mm, -62.25 * mm, 10 * mm), normal="+y")
+        self.port("j", self.j_frame, hardware=JST_XH)
+
+
+class Tethered(Assembly):
+    """W1 fix batch 7 (the fix 5-6 re-review's I1): the bench's chain and tray, and a CF9_4X05 that does not ride the
+    chain, from a still post's terminal 1.5mm behind the chain's fixed end, across behind it, to a junction on the
+    carriage the chain's slide moves over +-150mm. As built its span curves away to -x: it touches the fixed bracket's
+    box (within `MOUNT_TOUCH`), 1mm clear of the chain's whole sweep from that bracket; past about +65mm it curves
+    the other way, into the chain's lower run (943mm3 at +150mm)."""
+
+    post_x: Length = -1.5 * mm
+
+    def build(self):
+        self.beam = Beam()
+        self.chain = DragChain("IGUS_08_20_R38", stroke=300 * mm, tray=self.beam).at(0 * mm, 0 * mm, LIFT)
+        self.post = TermPost(x=self.post_x)
+        self.carriage = LegCarriage().at(0 * mm, 0 * mm, 0 * mm)
+        self.slide = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=0 * mm,
+                                chains=[self.chain])
+        self.cable = Cable("CF9_4X05", ends=(self.post.t, self.carriage.j))
+
+    def checks(self):
+        yield mech.turns(self, self.slide)
+
+
+def test_a_cable_touching_a_bracket_is_no_mount_and_is_swept():
+    """W1 fix batch 7 (I1): fix batch 5's mount by contact took the cable, which touches the fixed bracket's box as
+    built, for the chain's mount, and read its motion (none: the sweep re-solves it, so it has no transform) as the
+    still bracket's, so it proved it once as built and never swept it: turns passed while it ran 943mm3 into the
+    chain. A cable or belt is never a mount: it is swept, and fails where it first meets the chain."""
+    from aicad.kernel.measure import _mount_end
+
+    c, result = _turns(Tethered)
+    chain, cable = result.built.children["chain"], result.built.children["cable"]
+    assert _mount_end(chain, cable) is None
+    assert not c.passed, c.message
+    assert "cable holds" not in c.message, c.message
+    assert c.message.startswith("at carriage at 65.8"), c.message
+    assert "tethered.cable and tethered.chain touch or overlap" in c.message, c.message
+    assert "span 0 (post.t to carriage.j)" in c.message, c.message
+
+
+
+class Looped(Assembly):
+    """The fix 5-6 re-review's I1 for a belt: the bench's chain and tray, and a closed belt round a still stack of two
+    625 bearings (a smooth idler, no flange beyond the band) and a pulley the carriage carries, 80mm behind the
+    chain's fixed end and 60mm to its -y side, in the plane z 1. As built the band's wrap on the stack reaches to 0.9mm
+    short of the fixed end, inside the fixed bracket's box, its spans away to -x; past about +76mm its span from the
+    stack to the pulley crosses the chain's lower run."""
+
+    stack_x: Length = -10.3 * mm
+
+    def build(self):
+        self.beam = Beam()
+        self.chain = DragChain("IGUS_08_20_R38", stroke=300 * mm, tray=self.beam).at(0 * mm, 0 * mm, LIFT)
+        self.stack = BallBearing("625").at_each([(self.stack_x, 0 * mm, -4 * mm), (self.stack_x, 0 * mm, 1 * mm)])
+        self.pulley = Pulley(20).at(-80 * mm, -60 * mm, -9 * mm)
+        self.carriage = Plate().at(0 * mm, 0 * mm, 200 * mm)
+        self.belt = mech.Belt([(self.stack, "ccw"), (self.pulley, "ccw")], closed=True)
+        self.slide = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=0 * mm,
+                                carried=[self.pulley], chains=[self.chain])
+
+    def checks(self):
+        yield mech.turns(self, self.slide)
+
+
+def test_a_belt_touching_a_bracket_is_no_mount_and_is_swept():
+    """The same for a belt's band, which the sweep re-solves as the carriage moves the pulley: no mount, swept, and
+    failing where its span first crosses the chain."""
+    from aicad.kernel.measure import _mount_end, _touched_end
+
+    c, result = _turns(Looped)
+    chain, belt = result.built.children["chain"], result.built.children["belt"]
+    assert _touched_end(chain, belt) == "fixed" and _mount_end(chain, belt) is None
+    assert not c.passed, c.message
+    assert "belt holds" not in c.message, c.message
+    assert c.message.startswith("at carriage at 76.2"), c.message
+    assert "looped.belt and looped.chain touch or overlap" in c.message, c.message
+
+
+def left_out(rig, band: str) -> tuple:
+    """What the sweep of `rig.slide` makes of the band `band` (a child's name) by the chain: the bracket whose box it
+    touches as built (`_touched_end`), whether the sweep re-solves it, and what it would leave out of its steps for
+    the pair (either order: `_rests`' and `_mounted`'s proofs once, `_chain_bound`'s between the steps), first as the
+    rules stand, then with the band taken for that bracket's mount (`_mount_end`, as fix batch 5's rule took it)."""
+    from aicad.kernel import measure
+    from aicad.kernel.evaluate import evaluate
+    from aicad.kernel.measure import rel
+
+    node = evaluate(rig)
+    decl = mech.turns(rig, rig.slide)
+    steps = [(label, measure._step_moves(node, decl, motions)) for label, motions in decl.steps]
+    chain, unit = node.children["chain"], node.children[band]
+    touched = measure._touched_end(chain, unit)
+
+    def found():
+        bands = measure._Bands(node, decl)
+        out = [f(node, decl, bands, x, y, steps, {}) for f in (measure._rests, measure._mounted)
+               for x, y in ((chain, unit), (unit, chain))]
+        out += [measure._chain_bound(node, decl, bands, x, y, {}) for x, y in ((chain, unit), (unit, chain))]
+        return [f for f in out if f is not None]
+
+    resolved, as_is = rel(node, unit.part) in measure._Bands(node, decl).belts, found()
+    real = measure._mount_end
+    measure._mount_end = lambda c, p: (touched or "fixed", "touching") if p is unit else real(c, p)
+    try:
+        forced = found()
+    finally:
+        measure._mount_end = real
+    return touched, resolved, as_is, forced
+
+
+@pytest.mark.parametrize("kind, band", [(Tethered, "cable"), (Looped, "belt")])
+def test_a_band_never_moves_as_a_still_bracket(kind, band):
+    """The second guard: a band the sweep re-solves has no transform in a step's moves (its None there says it is
+    re-solved, not that it stays where it is built), so even taken for the fixed bracket's mount it never moves as
+    that still bracket does (`_same_rigid`): nothing leaves it out of the steps."""
+    touched, resolved, as_is, forced = left_out(kind(), band)
+    assert touched == "fixed" and resolved, (touched, resolved)
+    assert as_is == [] and forced == [], (as_is, forced)

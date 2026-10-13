@@ -246,7 +246,7 @@ def _cut(tool, box, body):
     moved is cut as built, the piece moved back by the inverse of its move: both boxes and the boolean in the body's
     own place, so its faces keep their names (review Critical 1: a box where it went against the piece moved back
     missed a part moved into the way)."""
-    unit, shape, ubox, trsf = body
+    _, shape, ubox, trsf = body
     moved = tool if trsf is None else tool.Moved(TopLoc_Location(trsf.Inverted()))
     if (box if trsf is None else _box(moved)).IsOut(ubox):
         return None

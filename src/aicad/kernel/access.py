@@ -25,7 +25,7 @@ from aicad.help_pages import ADDRESSING
 from aicad.kernel.evaluate import port_frame
 from aicad.kernel.faces import extent_along, volume_props
 from aicad.kernel.hole_checks import _holder, _world, hole_axes
-from aicad.kernel.measure import _bounding, _faces_text, _local_text, _result, _step_moves, rides_hint
+from aicad.kernel.measure import _bounding, _faces_text, _local_text, _measured, _result, _step_moves, rides_hint
 from aicad.kernel.sizing import child_depth
 from aicad.kernel.units import rel, resolve, units as _units_of
 from aicad.access import BALL_TILT, TILT_STEPS, KeyTool, Piece, _key, envelope, head_top, screw_of, tool_for, tool_text
@@ -165,7 +165,7 @@ def _seat(node, owner, screw, mouth, out, moves, without=frozenset()) -> tuple[f
         box.Enlarge(radii[-1] + 1e-3)
         return not box.IsOut(line)
 
-    others = [u for k, u in _units_of(node).items()
+    others = [_measured(u) for k, u in _units_of(node).items()
               if u is not owner and u.part.kind != "tool" and k not in without and u.solids() and near(k, u)]
     rays: dict = {}
     ref = (1.0, 0.0, 0.0) if abs(out[0]) < 0.9 else (0.0, 1.0, 0.0)
@@ -389,7 +389,7 @@ def _bodies(node, moves, bands=None, without=frozenset()) -> list:
             fresh, t = bands.placed(key, moves, ("step", 0))
             out.append((fresh.built, fresh.shape, _box(fresh.shape), t))
             continue
-        t = moves.get(key)
+        t, unit = moves.get(key), _measured(unit)  # W1 fix: a drag chain its closed envelope, as a sweep reads it
         out.append((unit, unit.shape, _box(unit.shape), t))
     return out
 

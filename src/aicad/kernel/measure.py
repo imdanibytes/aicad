@@ -481,8 +481,25 @@ def _unit_of(node: Built, part, decl: Declaration) -> Built:
 
 def _units(built: Built) -> list[Built]:
     """What a check measures one by one: a pattern group's instances, else
-    `built` itself (a part or an assembly, with all its bodies)."""
-    return list(built.children.values()) if isinstance(built.part, PartPattern) else [built]
+    `built` itself (a part or an assembly, with all its bodies); a drag chain
+    its closed envelope (`_measured`)."""
+    return [_measured(u) for u in (built.children.values() if isinstance(built.part, PartPattern) else [built])]
+
+
+def _measured(unit: Built) -> Built:
+    """`unit` as a check measures it (W1 review fix, soundness 3): a `DragChain` its closed envelope where it is built
+    (`kernel.chains.envelope_of`: R1's solid, which its crossbars and cables fill; it is drawn as its open channel),
+    made once a run; any other unit itself."""
+    from aicad.kernel.chains import envelope_of, is_chain
+
+    if not is_chain(unit.part):
+        return unit
+    shared = _UNITS.get()
+    store = shared if shared is not None else {}
+    key = ("envelope", id(unit))
+    if key not in store:
+        store[key] = (unit, envelope_of(unit, {}))
+    return store[key][1]
 
 
 def _result(node: Built, decl: Declaration, status: str, message: str, measured=None, expected=None, *,

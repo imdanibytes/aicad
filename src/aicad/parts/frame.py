@@ -4,7 +4,7 @@ T-nut's core sits in, its tapped ends; in `holds` its catalog section, never a s
 import math
 
 from aicad.core.datums import Datum
-from aicad.core.features import Box, Extrude, Holes, Revolve
+from aicad.core.features import Box, Cylinder, Extrude, Holes, Revolve
 from aicad.core.part import Part, PartPattern
 from aicad.core.sketch import Sketch
 from aicad.core.units import Length, Quantity, deg, mm, require, value_text
@@ -12,6 +12,7 @@ from aicad.core.xyz import xyz
 from aicad.errors import caller_source
 from aicad.hole import tapped
 from aicad.parts.data import PartError, _maker_holes, _plain, _screw_hardware, check_size
+from aicad.process import MATERIALS
 from aicad.parts.frame_data import (HBLFSN5, HFS5_2020, HNTT5_5, IGUS_08_CHAINS, NUT_FREE, TAP_DEPTH, TNUTS,
                                     BracketSpec, ChainSpec, ExtrusionSpec, TNutSpec, bracket, drag_chain, extrusion,
                                     t_nut)
@@ -216,7 +217,7 @@ def _clamps(name: str, clamps, source) -> tuple:
     return tuple(clamps)
 
 
-PA_DENSITY = 1.12  # g/cm³: igus' PA, R1's envelope (`aicad.process.MATERIALS["pa"]`)
+PA_DENSITY = MATERIALS["pa"]  # g/cm³: igus' PA, R1's envelope
 
 
 class DragChain(Part):
@@ -233,12 +234,13 @@ class DragChain(Part):
     (swept with the chain lifted 0.01mm off it); every other contact is. Its ends stop 0.01mm short of its ports, so a
     bracket on a port does not touch it. W1: drawn as an open channel, its side plates and its web on the bend's
     inside, open along its outside (its lower run's underside on its tray, the ring's outside, its upper run's top),
-    so the cables in it show; it weighs what R1's solid envelope did. Ports `fixed` (the fixed end, at its section's
-    middle, n -x) and `moving`
-    (the moving end's, as built, n -x): a riser or a bracket joints to them, and a `Cable` rides the chain from one to
-    the other (W1). `separator=` a separator's thickness (0: its spec's, None for series 08), `clamps=(fixed,
-    moving)` each end's strain relief (W1: "bracket" by default, None, or an external clamp's frame port). An envelope: solid PA, about 0.61kg/m on an 08.20, near igus' 0.21 to
-    0.37kg/m plus its 0.3kg/m cable fill."""
+    so the cables in it show; it weighs what R1's solid envelope did, about 0.61kg/m on an 08.20 (near igus' 0.21 to
+    0.37kg/m plus its 0.3kg/m cable fill). It is measured and swept as that envelope, closed (`ChainEnvelope`: a
+    real chain's crossbars close its open side, and its cables fill it). Ports `fixed` (the fixed end, at its
+    section's middle, n -x) and `moving` (the moving end's, as built, n -x): a riser or a bracket joints to them, and
+    a `Cable` rides the chain from one to the other (W1). `separator=` a separator's thickness (0: its spec's, None
+    for series 08), `clamps=(fixed, moving)` each end's strain relief (W1: "bracket" by default, None, or an external
+    clamp's frame port)."""
 
     process = "none"
     spec: ChainSpec = IGUS_08_CHAINS["IGUS_08_20_R38"]
@@ -374,12 +376,27 @@ class DragChain(Part):
         return b, Quantity(b.value - p, "length")
 
     def build(self):
+        self._chain_body(closed=False)
+
+    def _chain_body(self, closed: bool) -> None:
+        """Its features: the open channel it is drawn as, or (`closed`, `ChainEnvelope`) R1's solid envelope it is
+        measured and swept as; its ports either way."""
         s = self.spec
         r, h, w = _plain(s.r), _plain(s.outer_h), _plain(s.outer_w)
-        side, web, inner = self._walls()
         q, gap = self.position, END_GAP
         b = self.bend(q)  # each run over END_GAP long: `_runs_fit`, at its stroke's ends, where they are shortest
         mid = h / 2 + r  # the bend's centre over the tray
+        if closed:  # R1: its runs outer_w x outer_h boxes, its bend a half ring of that section, whole
+            self.ring = Cylinder(r + h / 2, w).at(b, -w / 2, mid, axis="+y")
+            self.ring_frame = Datum.frame(at=(b, w / 2, mid), normal="+y")
+            self.inner = Holes(2 * r - h).through(self.ring_frame)
+            self.half_frame = Datum.frame(at=(b - (r + h), 0 * mm, 2 * r + 3 * h / 2), normal="+z")
+            self.half = Extrude(Sketch.rect(2 * (r + h), 2 * w).on(self.half_frame), 2 * r + 2 * h, cut=True)
+            self.lower = Box(b - gap, w, h).at((b + gap) / 2, 0 * mm, 0 * mm)
+            self.upper = Box(b - q - gap, w, h).at((b + q + gap) / 2, 0 * mm, 2 * r)
+            self._bracket_ports(r, h, q)
+            return
+        side, web, inner = self._walls()
         # W1: an open channel, its two side plates and its web on the bend's inside; open along its outside (the lower
         # run's underside on its tray, the ring's outside, the upper run's top), so the cables in it show. Three
         # features (a sweep rebuilds it at every step): the lower run's U section extruded, turned half round the
@@ -400,7 +417,20 @@ class DragChain(Part):
         self.ring = Revolve(section(0 * mm, True).on(self.ring_frame), 180 * deg, axis="u", offset=mid)
         self.upper_frame = Datum.frame(at=(q + gap, 0 * mm, 0 * mm), normal="+x")
         self.upper = Extrude(section(2 * r, False).on(self.upper_frame), b - q - gap)
+        self._bracket_ports(r, h, q)
+
+    def _bracket_ports(self, r: float, h: float, q) -> None:
         self.fixed_frame = Datum.frame(at=(0 * mm, 0 * mm, h / 2), normal="-x")
         self.moving_frame = Datum.frame(at=(q, 0 * mm, 2 * r + h / 2), normal="-x")
-        self.port("fixed", self.fixed_frame, hardware=s)
+        self.port("fixed", self.fixed_frame, hardware=self.spec)
         self.port("moving", self.moving_frame)
+
+
+class ChainEnvelope(DragChain):
+    """A drag chain's closed envelope (W1 review fix, soundness 3), R1's solid: its runs `outer_w` x `outer_h` boxes,
+    its bend a half ring of that section. aicad measures and sweeps a `DragChain` as this against every other part
+    (`kernel.chains.chain_at`, `envelope_of`): a series-08 chain's crossbars close the side its open channel leaves
+    open, and its cables fill it. The chain is drawn, and weighs, as its open channel. Never a model's part."""
+
+    def build(self):
+        self._chain_body(closed=True)

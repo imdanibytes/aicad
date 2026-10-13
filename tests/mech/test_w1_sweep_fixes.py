@@ -3,15 +3,17 @@
 - A swing's bisection bound is the farthest a point moves: a re-solved cable's turned arc reaches its swung end's
   distance from the axis plus 2R, past the swing's parts (soundness 2, Task 3 I1).
 - The bound does not hold across a span's change of shape (Task 3 I1's second half): such an interval is bisected.
+- A drag chain is drawn as its open channel but measured and swept as R1's closed envelope (soundness 3): a part
+  dipping into its open side, or onto the cables riding it, is met as R1 met it.
 """
 from types import SimpleNamespace
 
 import pytest
 
-from aicad import Assembly, Box, Datum, Length, Part, build, deg, mm
+from aicad import Assembly, Box, Datum, Length, Part, build, deg, mm, no_interference
 from aicad.kernel.measure import Sample, _jumped, _refine
 from aicad.kits import mech
-from aicad.parts import Cable
+from aicad.parts import Cable, DragChain
 
 
 class Block(Part):
@@ -112,3 +114,78 @@ def test_a_cable_jumps_where_a_span_breaks_or_its_length_outruns_the_bound():
     assert not _jumped([(False, 200.0)], [(False, 205.0)], 10.0)
     assert _jumped([(False, 200.0)], [(True, 150.0)], 100.0)  # it can't turn at one of them: drawn as its chord
     assert _jumped([(False, 200.0)], [(False, 230.0)], 10.0)  # the shortest word changed
+
+
+CHAIN_TOP = 20.0 + 2 * 38.0 + 19.3  # an IGUS_08_20_R38 on a 20mm tray: its upper run's top, 115.3
+
+
+class Tray(Part):
+    process = "none"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(700 * mm, 200 * mm, 20 * mm)
+
+
+class Plate(Part):
+    process = "none"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(120 * mm, 80 * mm, 10 * mm)
+
+
+class Bar(Part):
+    process = "none"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(20 * mm, 10 * mm, 20 * mm)  # 10mm across the chain's 20mm inside
+
+
+class Dipped(Assembly):
+    """Soundness review 3 (r3a): a bar dipping `dip` into the open top of a chain's upper run, between its side
+    plates, at x = `bar_x`; R1's envelope met it over the stroke."""
+
+    dip: Length = 3 * mm
+    bar_x: Length = 60 * mm
+
+    def build(self):
+        self.base = Tray()
+        self.chain = DragChain("IGUS_08_20_R38", stroke=300 * mm, tray=self.base).at(0 * mm, 0 * mm, 20 * mm)
+        self.carriage = Plate().at(0 * mm, 0 * mm, 200 * mm)
+        self.bar = Bar().at(self.bar_x, 0 * mm, CHAIN_TOP * mm - self.dip)
+        self.slide = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=0 * mm,
+                                chains=[self.chain])
+
+    def checks(self):
+        yield mech.turns(self, self.slide)
+        yield no_interference(self.chain, self.bar)
+
+
+def test_a_part_dipping_into_a_chains_open_side_is_met_as_r1_met_it():
+    turns, overlap = build(Dipped()).checks
+    assert not turns.passed and "chain and dipped.bar touch or overlap" in turns.message, turns.message
+    assert float(turns.message.split("carriage at ", 1)[1].split("mm", 1)[0]) == pytest.approx(-133.887, abs=0.01)
+    assert not overlap.passed and "overlap by" in overlap.message, overlap.message  # as built, where the run is
+
+
+def test_a_part_over_the_chain_clear_of_its_envelope_passes():
+    turns, overlap = build(Dipped(dip=-1 * mm)).checks
+    assert turns.passed and overlap.passed, (turns.message, overlap.message)
+
+
+def test_a_part_dipping_onto_a_chains_cable_is_met():
+    """r3b: a cable rides the chain (its in-chain section is not swept), a bar dipping 8mm onto it over the upper
+    run's travel: the chain's envelope, which holds its cables, meets it."""
+    from tests.mech.test_w1_cable_turns import Bench
+
+    class Loaded(Bench):
+        def build(self):
+            super().build()
+            self.slide = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 100 * mm), at=0 * mm,
+                                    chains=[self.chain])
+            self.bar = Bar().at(120 * mm, 0 * mm, (CHAIN_TOP - 8) * mm)
+
+    [turns] = build(Loaded()).checks
+    assert not turns.passed and "loaded.chain and loaded.bar touch or overlap" in turns.message, turns.message

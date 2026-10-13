@@ -1,7 +1,8 @@
 """Fuzzing a cable and a terminal of your own (W1 spec §1, Decision 38; pure Python): whatever values a `CableSpec` or
 a `Terminal` is given, it is either refused with a `PartError` naming the field at your line, or every value it holds
 names its source (your own labelled given, its source your text) and its catalogue line (and a cable's bend radius)
-read without an error; a terminal's allowance is never under 0 (never short).
+read without an error; a terminal's allowance is never under 0 (never short). A drag chain of your own is refused,
+or its inside is inside its outside: walls over 0, a finite density over 0.
 """
 import math
 
@@ -90,3 +91,26 @@ def test_a_terminal_of_your_own_is_refused_or_says_where_every_value_is_from(arg
     assert term.pins is None or (isinstance(term.pins, int) and term.pins > 0)
     out = catalog_item(term, Profile())
     assert out["name"] == term.name and "rating" in out
+
+
+sizes = st.one_of(st.floats(-5, 60), st.sampled_from([0.0, 15.0, 19.3, 20.0, 28.2, math.nan, math.inf]))
+
+
+@given(sizes, sizes, sizes, sizes, st.one_of(st.none(), st.floats(-2, 3)))
+def test_a_chain_of_your_own_is_refused_or_has_walls(inner_h, inner_w, outer_h, outer_w, separator):
+    """A `ChainSpec` of your own in a `DragChain`: refused with a `PartError` (never a ZeroDivisionError, never a
+    negative density or a clockwise section later), or its walls are over 0 and its density finite and over 0."""
+    from aicad import mm
+    from aicad.parts import DragChain, frame_data as fd
+
+    spec = fd.ChainSpec("MINE", inner_h * mm, inner_w * mm, outer_h * mm, outer_w * mm, 38 * mm, 95 * mm, 110 * mm,
+                        pitch=20 * mm, separator=None if separator is None else separator * mm)
+    try:
+        chain = DragChain(spec=spec, stroke=300 * mm)
+    except PartError as e:
+        assert e.message.startswith('DragChain("MINE")') and e.source is not None, e.message
+        return
+    assert 0 < inner_h < outer_h and 0 < inner_w < outer_w and (separator is None or separator >= 0)
+    assert all(w.value > 0 for w in chain._walls())
+    density = chain.own_density(chain.material).value
+    assert math.isfinite(density) and density > 0

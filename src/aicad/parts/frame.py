@@ -206,14 +206,37 @@ MIN_PITCH = 1 * mm  # batch 10 (fuzz B17): aicad's bound on a generic chain's li
 def _clamps(name: str, clamps, source) -> tuple:
     """`DragChain(clamps=(fixed, moving))` (W1): each "bracket", None or a frame port, else `bad-part`."""
     from aicad.core.part import Port
+    from aicad.parts.cables import FRAME_KINDS
 
     ok = isinstance(clamps, (tuple, list)) and len(clamps) == 2 and all(
-        c == "bracket" or c is None or (isinstance(c, Port) and c.kind == "frame") for c in clamps)
+        (isinstance(c, str) and c == "bracket") or c is None or (isinstance(c, Port) and c.kind in FRAME_KINDS)
+        for c in clamps)
     if not ok:
         raise PartError(f"DragChain(\"{name}\") clamps is (fixed, moving), each end's strain relief: \"bracket\" (the "
                         f"bracket's own clamp, the default), None (none) or a frame port of an external clamp, got "
                         f"{value_text(clamps)}", source=source)
     return tuple(clamps)
+
+
+def _section_fits(spec: ChainSpec, source) -> None:
+    """Refuse a chain spec whose inside is not inside its outside (W1 review): the open channel's side plates are
+    (outer − inner width)/2 thick and its web (outer − inner height)/2, and they drive its body and its density; and a
+    separator under 0. `bad-part` at the DragChain's line, naming the field and igus' sizes."""
+    igus = "igus 08.20: inner 15 x 20mm, outer 19.3 x 28.2mm"
+    for inner, outer, what, wall in (("inner_h", "outer_h", "height", "web"), ("inner_w", "outer_w", "width",
+                                                                              "side plates")):
+        i, o = getattr(spec, inner), getattr(spec, outer)
+        ok = all(isinstance(q, Quantity) and q.dim == "length" and math.isfinite(q.value) for q in (i, o))
+        if not (ok and 0 < i.value < o.value):
+            raise PartError(f"DragChain(\"{spec.name}\"): its ChainSpec {spec.name}'s {inner} {value_text(i)} is its "
+                            f"inside {what}, over 0 and under {outer} {value_text(o)} (its {wall} (outer − inner)/2 "
+                            f"thick; {igus})", source=source)
+    t = spec.separator
+    if t is not None and not (isinstance(t, Quantity) and t.dim == "length" and math.isfinite(t.value)
+                              and t.value >= 0):
+        raise PartError(f"DragChain(\"{spec.name}\"): its ChainSpec {spec.name}'s separator is a separator's "
+                        f"thickness, 0mm or more (None: unpublished; separator=1.5*mm), got {value_text(t)}",
+                        source=source)
 
 
 PA_DENSITY = 1.12  # g/cm³: igus' PA, R1's envelope (`aicad.process.MATERIALS["pa"]`)
@@ -259,6 +282,10 @@ class DragChain(Part):
         object.__setattr__(self, "_clamps", _clamps(self.spec.name, clamps, source))
         for what in ("stroke", "pitch", "position", "separator"):  # batch 10 (fuzz B17, B18, B21): a sane size
             check_size(getattr(self, what), f"DragChain(\"{self.spec.name}\") {what}", source)
+        if self.separator.value < 0:  # W1 review: a negative one read as unpublished
+            raise PartError(f"DragChain(\"{self.spec.name}\") separator is a separator's thickness, 0mm or more (0: its "
+                            f"spec's; separator=1.5*mm), got {self.separator}", source=source)
+        _section_fits(self.spec, source)
         if not self.stroke.value > 0:  # batch 7 (m10)
             raise PartError(f"DragChain(\"{self.spec.name}\") stroke is its moving end's travel, a length over 0: "
                             f"stroke=300*mm, got {self.stroke}", source=source)

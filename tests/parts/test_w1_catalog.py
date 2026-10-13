@@ -307,3 +307,60 @@ def test_a_chain_names_its_separator_and_its_clamps():
     assert chain.clamps == ("bracket", "bracket")
     with pytest.raises(PartError, match=r"clamps is \(fixed, moving\), each end's strain relief"):
         DragChain("IGUS_08_20_R38", clamps=("bracket",))
+
+
+def test_a_chains_clamps_take_none_or_a_frame_port():
+    """Each end's clamp: "bracket", None or an external clamp's frame port; a face port, or a value that isn't one of
+    them (an array once raised a bare ValueError), is refused."""
+    import numpy as np
+
+    from aicad import Box, Datum, Part, evaluate
+
+    class Post(Part):
+        process = "none"
+        material = "aluminium_6061"
+
+        def build(self):
+            self.body = Box(10 * mm, 10 * mm, 10 * mm)
+            self.clamp_frame = Datum.frame(at=(0 * mm, 0 * mm, 5 * mm), normal="-x")
+            self.port("clamp", self.clamp_frame)
+            self.port("face", self.body.top)
+
+    post = Post()
+    evaluate(post)
+    assert DragChain("IGUS_08_20_R38", clamps=(None, post.clamp)).clamps == (None, post.clamp)
+    for bad in ((post.face, None), (np.array([1, 2]), None), ("clamp", "bracket")):
+        with pytest.raises(PartError, match=r"clamps is \(fixed, moving\), each end's strain relief"):
+            DragChain("IGUS_08_20_R38", clamps=bad)
+
+
+def test_a_negative_separator_is_refused():
+    """Task 2 review: separator=-1.5*mm read as unpublished; a thickness is 0 or more, as pitch's own check says."""
+    with pytest.raises(PartError, match=r"separator is a separator's thickness, 0mm or more \(0: its spec's; "
+                                        r"separator=1.5\*mm\), got -1.5mm"):
+        DragChain("IGUS_08_20_R38", separator=-1.5 * mm)
+    own = fd.ChainSpec("MINE", *(v * mm for v in (15, 20, 19.3, 28.2, 38, 95, 110)), pitch=20 * mm,
+                       separator=-1 * mm)
+    with pytest.raises(PartError, match=r"its ChainSpec MINE's separator is a separator's thickness, 0mm or more "
+                                        r"\(None: unpublished; separator=1.5\*mm\), got -1mm"):
+        DragChain(spec=own, stroke=300 * mm)
+
+
+@pytest.mark.parametrize("inner_h, inner_w, words", [
+    (19.3, 28.2, "its ChainSpec MINE's inner_h 19.3mm is its inside height, over 0 and under outer_h 19.3mm"),
+    (25, 40, "its ChainSpec MINE's inner_h 25mm is its inside height, over 0 and under outer_h 19.3mm"),
+    (15, 28.2, "its ChainSpec MINE's inner_w 28.2mm is its inside width, over 0 and under outer_w 28.2mm"),
+    (0, 20, "its ChainSpec MINE's inner_h 0mm is its inside height, over 0 and under outer_h 19.3mm"),
+    (15, float("nan"), "its ChainSpec MINE's inner_w nanmm is its inside width, over 0 and under outer_w 28.2mm"),
+])
+def test_a_chain_of_your_own_is_wider_and_taller_outside(inner_h, inner_w, words):
+    """Task 4 review: the open channel's walls are (outer − inner)/2; inner == outer crashed build() with a bare
+    ZeroDivisionError, inner over outer gave a negative density and a clockwise sketch. Refused at the DragChain line,
+    naming the field and igus' sizes."""
+    spec = fd.ChainSpec("MINE", inner_h * mm, inner_w * mm, 19.3 * mm, 28.2 * mm, 38 * mm, 95 * mm, 110 * mm,
+                        pitch=20 * mm)
+    with pytest.raises(PartError) as err:
+        DragChain(spec=spec, stroke=300 * mm)
+    assert words in err.value.message and "(outer − inner)/2 thick; igus 08.20: inner 15 x 20mm, outer 19.3 x " \
+        "28.2mm)" in err.value.message, err.value.message
+    assert err.value.source is not None and err.value.source.startswith(__file__)

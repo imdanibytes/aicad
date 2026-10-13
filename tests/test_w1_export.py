@@ -39,27 +39,75 @@ class Carriage(Part):
         self.port("j", self.j_frame, hardware=JST_XH)
 
 
+class SideBase(Base):
+    def build(self):
+        super().build()
+        self.k_frame = Datum.frame(at=(50 * mm, 140 * mm, 30 * mm), normal="+z")
+        self.port("k", self.k_frame)
+
+
+class SideCarriage(Carriage):
+    def build(self):
+        super().build()
+        self.k_frame = Datum.frame(at=(0 * mm, 100 * mm, 160 * mm), normal="+y")
+        self.port("k", self.k_frame)
+
+
 class Unchecked(Assembly):
     pos: Length = 0 * mm
     chain_name = "IGUS_08_30_R48"
+    z_length = None  # a length z is already cut to
+    clamps = ("bracket", "bracket")
+    base_kind, carriage_kind = Base, Carriage
 
     def build(self):
         spec = fd.drag_chain(self.chain_name)
         h = 2 * spec.r.value + spec.outer_h.value / 2
-        self.base = Base()
-        self.chain = DragChain(spec=spec, stroke=300 * mm, position=self.pos, separator=1.5 * mm, tray=self.base)
-        self.carriage = Carriage().at(self.pos, 0 * mm, (h - 160) * mm)
+        self.base = self.base_kind()
+        self.chain = DragChain(spec=spec, stroke=300 * mm, position=self.pos, separator=1.5 * mm, tray=self.base,
+                               clamps=self.clamps)
+        self.carriage = self.carriage_kind().at(self.pos, 0 * mm, (h - 160) * mm)
         self.motor = Nema(17, lead="LEAD_17HS19").at(self.pos + (-250 - LEAD[0]) * mm, (100 - LEAD[1]) * mm,
                                                      (h - LEAD[2]) * mm)
         self.slide = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=self.pos,
                                 chains=[self.chain], carried=[self.motor])
         self.lead = Cable("LEAD_17HS19", ends=(self.motor.lead, self.carriage.j))
-        self.z = Cable("CF10_4X05C", ends=(self.carriage.j, self.base.t), via=[self.chain])
+        self.z = Cable("CF10_4X05C", ends=(self.carriage.j, self.base.t), via=[self.chain],
+                       length=None if self.z_length is None else self.z_length * mm)
+        self.port("travel", self.slide)
 
 
 class Rig(Unchecked):
     def checks(self):
         yield from cables_ok(self, by=[self.slide])
+
+
+class Given(Rig):
+    z_length = 2000.0
+
+
+class Unclamped(Rig):
+    clamps = (None, "bracket")  # warns cable-clamp: the header names the line
+
+
+class Sided(Rig):
+    """A third cable straight across the slide: its span changes with it, so its row has poses and a bound."""
+
+    base_kind, carriage_kind = SideBase, SideCarriage
+
+    def build(self):
+        super().build()
+        self.side = Cable("CF9_4X05", ends=(self.carriage.k, self.base.k))
+
+
+class Outer(Assembly):
+    """The rig as a sub-assembly checking its own cables, and a root checking them again: written once."""
+
+    def build(self):
+        self.rig = Rig()
+
+    def checks(self):
+        yield from cables_ok(self, by=[self.rig.travel])
 
 
 class NoBy(Unchecked):
@@ -137,7 +185,8 @@ def test_the_to_buy_and_chains_blocks(written):
     records = _records(result)
     buy = text.split("# to buy\n")[1].split("\n\n")[0].splitlines()
     assert buy[0] == "item\tquantity\tunit"
-    assert f"CF10_4X05C\t{round(records['rig.z']['cut'].value / 1000, 2):g}\tm" in buy
+    z = records["rig.z"]  # W1 fixes (task 7 minor 3): its cut and its A-620 band, which a cut may come out long by
+    assert f"CF10_4X05C\t{round((z['cut'].value + z['band'].value) / 1000, 2):g}\tm" in buy
     assert "JST_XH\t2\tterminals" in buy and "FERRULE_05\t4\tferrules" in buy  # W1 fixes: one on each of 4 cores
     assert not any(b.startswith("LEAD_17HS19") for b in buy)
     assert "# not bought by the metre: rig.lead (LEAD_17HS19, 1000mm stock lead)" in text
@@ -196,6 +245,80 @@ def test_a_cables_ok_refused_at_its_call_blocks_the_export(project, tmp_path):
     assert not (tmp_path / "cables").exists()
 
 
+def test_a_wireviz_that_cannot_run_leaves_the_files_written(project, tmp_path, monkeypatch):
+    """W1 fixes (task 7 minor 5): a wireviz that times out was export-failed though both files were written; it is
+    reported as not run, as a failing wireviz is."""
+    import subprocess
+
+    from aicad.kernel import cable_export
+
+    def hang(*args, **kwargs):
+        raise subprocess.TimeoutExpired(args[0], 120)
+
+    monkeypatch.setattr(cable_export.shutil, "which", lambda name: "/usr/local/bin/wireviz")
+    monkeypatch.setattr(cable_export.subprocess, "run", hang)
+    out = export(build_file("parts/rig.py:Rig", root=project), "cables", out_dir=tmp_path)
+    assert "error" not in out and len(out["files"]) == 2 and out["wireviz"]["ran"] is False, out
+    assert "wireviz could not run on" in out["wireviz"]["message"] and "TimeoutExpired" in out["wireviz"]["message"]
+
+
+def test_part_and_each_are_refused(project):
+    """Decision 37: --format cables writes the whole model's cables."""
+    result = build_file("parts/rig.py:Rig", root=project)
+    for kwargs in ({"part": "carriage"}, {"each": True}):
+        out = export(result, "cables", **kwargs)
+        assert out["error"]["code"] == "bad-export-args" and "drop --part and --each" in out["error"]["message"]
+
+
+def test_an_unchecked_build_is_refused_whatever_its_format_spelling(project):
+    """W1 fixes (task 7 minor 4): the refusal was the action's alone and case-sensitive ("CABLES" got through to the
+    misleading "checks none"); export_cables refuses a build that skipped its checks itself."""
+    out = export(build_file("parts/rig.py:Rig", root=project, checks=False), "CABLES")
+    assert out["error"]["code"] == "bad-export-args" and "drop --no-checks" in out["error"]["message"], out
+
+
+def test_a_cable_given_its_length_is_not_cut_and_not_bought(project, tmp_path):
+    """Decision 32 and W1 fixes (task 7 minor 7): a length= cable's row says given, its band blank, its weight its
+    2000mm; it is not bought by the metre; WireViz gets its 2m."""
+    out = export(build_file("parts/rig.py:Given", root=project), "cables", out_dir=tmp_path)
+    assert "error" not in out, out
+    text = (tmp_path / "cables" / "given.cuts.tsv").read_text()
+    head = text.splitlines()[2].split("\t")
+    z = dict(zip(head, next(r for r in text.splitlines() if r.startswith("given.z\t")).split("\t")))
+    assert z["cut mm"] == "2000 (given: not cut)" and z["band mm"] == "" and z["slack"] == "" and \
+        z["weight g"] == "136"
+    assert "given.z (CF10_4X05C, 2000mm given length=)" in text and "\nCF10_4X05C\t" not in text
+    assert json.loads((tmp_path / "cables" / "given.harness.yml").read_text())["cables"]["given.z"]["length"] == 2.0
+
+
+def test_a_sampled_row_has_its_poses_and_bound(project, tmp_path):
+    """Spec §7 (task 7 minor 7): a span the slide changes is worst at a stroke's end, named as an override, with its
+    0.5mm bound and its shortest pose."""
+    out = export(build_file("parts/rig.py:Sided", root=project), "cables", out_dir=tmp_path)
+    assert "error" not in out, out
+    lines = (tmp_path / "cables" / "sided.cuts.tsv").read_text().splitlines()
+    side = dict(zip(lines[2].split("\t"), next(r for r in lines if r.startswith("sided.side\t")).split("\t")))
+    assert side["worst pose"] == "-o pos=-150mm" and side["bound mm"] == "0.5" and \
+        side["shortest pose"].startswith("-o pos=")
+
+
+def test_the_header_names_each_warnings_line(project, tmp_path):
+    """W1 fixes (task 7 minor 1): "cable-clamp at unclamped" named only the checking assembly; it names the line."""
+    out = export(build_file("parts/rig.py:Unclamped", root=project), "cables", out_dir=tmp_path)
+    assert "error" not in out, out
+    header = (tmp_path / "cables" / "unclamped.cuts.tsv").read_text().splitlines()[1]
+    assert header == "# warnings: cable-clamp at unclamped: cables_ok(z): strain", header
+
+
+def test_a_cable_two_cables_ok_check_is_written_once(project, tmp_path):
+    """Spec §7 (task 7 minor 7): the rig's own cables_ok and the root's both record its cables: a row each."""
+    out = export(build_file("parts/rig.py:Outer", root=project), "cables", out_dir=tmp_path)
+    assert "error" not in out, out
+    rows = [r.split("\t")[0] for r in (tmp_path / "cables" / "outer.cuts.tsv").read_text().split("\n\n")[0]
+            .splitlines()[3:]]
+    assert rows == ["outer.rig.lead", "outer.rig.z"]
+
+
 def test_a_failing_cables_ok_writes_nothing(project, tmp_path):
     out = export(build_file("parts/rig.py:Tight", root=project), "cables", out_dir=tmp_path)
     assert out["error"]["code"] == "export-blocked" and "cables_ok fails, so no cut list" in out["error"]["message"]
@@ -220,3 +343,11 @@ def test_no_checks_skips_them_for_a_geometry_format(project, monkeypatch, capsys
     assert reply["build"]["checked"] is False and reply["files"][0]["path"].endswith("rig.step")
     assert main(["export", "parts/rig.py:Rig", "--format", "step", "--json"]) == 0
     assert "checked" not in json.loads(capsys.readouterr().out)["build"]  # said only when they did not run
+
+
+def test_no_checks_says_none_ran(project, monkeypatch, capsys):
+    """W1 fixes (task 7 minor 6): with --no-checks an empty failed_checks read as "none failed"; the reply says none
+    ran."""
+    monkeypatch.chdir(project)
+    assert main(["export", "parts/rig.py:Rig", "--format", "stl", "--no-checks"]) == 0
+    assert "checks not run (--no-checks): no check failed because none ran" in capsys.readouterr().out

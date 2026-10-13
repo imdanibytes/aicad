@@ -392,10 +392,10 @@ def _export(result, params) -> dict:
     from aicad.kernel.query import part_node
     from aicad.paths import UnknownPathError
 
-    if params["format"] == "cables" and params.get("checks") is False:  # W1: the cut list is cables_ok's records
-        return {"format": "cables", "error": {"code": "bad-export-args", "message": (
-            "--format cables reads cables_ok's records (each cable's worst pose and cut length), so it runs the "
-            "checks: drop --no-checks")}}
+    if str(params["format"]).lower() == "cables" and params.get("checks") is False:  # W1: before an unchecked build
+        from aicad.kernel.cable_export import NO_CHECKS  # (export_cables refuses an unchecked result in the same words)
+
+        return {"format": "cables", "error": {"code": "bad-export-args", "message": NO_CHECKS}}
     out = export(result, params["format"], part=params["part"], out_dir=params["out_dir"], each=params["each"])
     error = out.get("error") if isinstance(out, dict) else None
     if error and error.get("code") == "unknown-path" and params["part"] is not None and result.built is not None:

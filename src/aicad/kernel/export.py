@@ -197,6 +197,8 @@ def _tail(result, out: dict) -> dict:
         n = len(failed)
         out["note"] = (f"exported with {n} failed check{'s' if n != 1 else ''} ({', '.join(failed)}): "
                        "failed checks do not block export")
+    elif getattr(result, "checked", True) is False:  # W1: --no-checks: none failed because none ran
+        out["note"] = "checks not run (--no-checks): no check failed because none ran"
     return out
 
 

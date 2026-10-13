@@ -103,8 +103,9 @@ def sits_on(port, top, motions=None) -> tuple:
     (`jointed`: a board on its tray) that the same motions move (declared in `top` or below it: `motions`, a part's
     motion ids, `parts.cables.motions_of`'s by default). One rule for `cables_ok`'s seated and clear and for `turns`
     (W1 fix batch 5, cable-probe b: a terminal on its board's edge passed seated and clear, which read the board as
-    its part, while turns, which left out the tray only, swept the cable into the board): turns leaves these out of a
-    cable's sweep, and clear reads each span against its stops' ones, less its first and last d/2 there."""
+    its part, while turns, which left out the tray only, swept the cable into the board): turns leaves these out of the
+    sweep of each span the stop ends (fix batch 6: `seated_by_every_span`, `kernel.measure._Bands.cleared`), and clear
+    reads each span against its stops' ones, less its first and last d/2 there."""
     from aicad.parts.cables import motions_of
 
     if motions is None:
@@ -114,6 +115,42 @@ def sits_on(port, top, motions=None) -> tuple:
     own = port_origin(port).owner
     moved = motions(own)
     return (own, *(p for p in jointed(own) if motions(p) == moved))
+
+
+def span_stops(cable, enter) -> tuple:
+    """Each free span's two stops along `cable`, in order, as `kernel.cables` lays its spans out (ends[0], `route`'s
+    clips, clamps and chains, each chain entered by its bracket in `enter`, ends[1]): a port, or None at a chain's
+    mouth."""
+    from aicad.core.part import Port
+    from aicad.parts.cables import route
+
+    seq = [cable.ends[0], *(item for item, _ in route(cable, enter)), cable.ends[1]]
+    return tuple(tuple(s if isinstance(s, Port) else None for s in pair) for pair in zip(seq, seq[1:]))
+
+
+def seated_by_every_span(cable, top) -> tuple:
+    """The parts that each free span of `cable` has a stop on (`sits_on`), whichever bracket each of its chains is
+    entered by (`span_stops`): `turns` leaves these out of the cable's whole sweep (W1 fix batch 6). Any other part a
+    stop sits on is swept against the spans `cables_ok`'s clear doesn't read it against: those none of whose own two
+    stops sits on it, and whose ends move apart from it (`kernel.measure._Bands.cleared`). Fix batch 5's concern 1:
+    leaving every stop's parts out of the whole cable, a carriage holding the cable's junction ran its skirt through
+    the same cable's span along the base, and neither check read it."""
+    import itertools
+
+    seats: dict = {}
+
+    def on(port) -> dict:
+        if id(port) not in seats:
+            seats[id(port)] = {id(p): p for p in sits_on(port, top)}
+        return seats[id(port)]
+
+    found = None
+    chains = cable.chains
+    for sides in itertools.product(("fixed", "moving"), repeat=len(chains)):
+        for stops in span_stops(cable, {id(c): side for c, side in zip(chains, sides)}):
+            here = {k: p for s in stops if s is not None for k, p in on(s).items()}
+            found = here if found is None else {k: p for k, p in found.items() if k in here}
+    return tuple((found or {}).values())
 
 
 def _assemblies(top) -> list:

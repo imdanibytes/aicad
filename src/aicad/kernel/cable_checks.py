@@ -418,8 +418,9 @@ def _stop_motions(node: Built, stop) -> frozenset:
 
 def seats(node: Built, port) -> list:
     """`[(part, its placed node), ...]`: what a stop `port` may sit on (seated), those with a body: the parts it sits
-    on (`parts.cable_checks.sits_on`, the rule turns leaves them out by too: its own part and the parts jointed to it
-    that the same motions move, a board on its tray; Decision 18 puts a board's terminals on its tray's ports)."""
+    on (`parts.cable_checks.sits_on`, the rule turns leaves them out of the stop's own spans by too, W1 fix batch 6:
+    its own part and the parts jointed to it that the same motions move, a board on its tray; Decision 18 puts a
+    board's terminals on its tray's ports)."""
     from aicad.kernel.units import _below
     from aicad.parts.cable_checks import sits_on
 
@@ -705,8 +706,9 @@ def _piece_box(piece, rho: float) -> tuple:
 
 
 def _flexing(node, decl, f: Facts, fr, s, sat, units) -> tuple:
-    """A span whose ends move apart (W1 fix batch 4, final review I1: `turns` leaves a cable's stops' parts out, so
-    such a span was read against them as built only) against the parts its stops sit on, at its sampled poses
+    """A span whose ends move apart (W1 fix batch 4, final review I1: `turns` leaves a span's own stops' parts out of
+    its sweep, so such a span was read against them as built only) against the parts its stops sit on, at its sampled
+    poses
     (`_clear_grid`), each such part where its stop's motions put it, the span less its first and last d/2 where a
     stop sits on that part: `(met, poses, whole)`, met `(unit, at, pose, transform, span)` at the first that reaches
     more than `CONTACT` into one (None: none), the poses read and whether they are its whole grid."""
@@ -756,8 +758,9 @@ def _flexing(node, decl, f: Facts, fr, s, sat, units) -> tuple:
 
 def _clear(node, decl, f: Facts):
     """Each free span as built against every part that never moves apart from it (the same motions move both: a
-    still span and the frame) and the parts its stops sit on (`seats`; `turns` leaves those out), its chains and
-    every cable left out: no deeper into one than `cable_rules.CONTACT`. A stop's own contact is its own: the span is
+    still span and the frame) and the parts its own stops sit on (`seats`; `turns` leaves those out of this span's
+    sweep, and sweeps it against another stop's part that moves apart from it: W1 fix batch 6), its chains and every
+    cable left out: no deeper into one than `cable_rules.CONTACT`. A stop's own contact is its own: the span is
     read less its first and last d/2 where a stop sits on that part. Pruned by the pieces' boxes (`_box_gap`), then
     measured piece by piece (`_Pieces`) at the radius less CONTACT, so a cable lying on a face (exactly d/2 off it)
     is clear of it. A span whose ends move apart is read against its stops' parts at its sampled poses too
@@ -826,7 +829,7 @@ def _clear(node, decl, f: Facts):
         if stops and pose is not None:  # a span whose ends move apart, at a sampled pose
             whose = (f", the part {' and '.join(stops)} {'sit' if len(stops) > 1 else 'sits'} on, away from "
                      f"{'those stops' if len(stops) > 1 else 'that stop'}, at {pose} (its ends move apart, so it is "
-                     f"read against its stops' parts at each sampled pose: turns leaves them out)")
+                     f"read against its stops' parts at each sampled pose: turns leaves them out of its sweep)")
             from aicad.kits.mech.swing import Swing
 
             kinds = " or ".join(sorted({"Swing" if isinstance(decl.motions[k], Swing) else "Slide"  # fix batch 5
@@ -835,8 +838,8 @@ def _clear(node, decl, f: Facts):
                    f"away from that part, or keep the motion off that side ({kinds} range=)")
         elif stops:
             whose = (f", the part {' and '.join(stops)} {'sit' if len(stops) > 1 else 'sits'} on, away from "
-                     f"{'those stops' if len(stops) > 1 else 'that stop'} (turns leaves a cable's own stops' parts "
-                     f"out)")
+                     f"{'those stops' if len(stops) > 1 else 'that stop'} (turns leaves a span's own stops' parts "
+                     f"out of its sweep)")
             fix = (f"add a clip (a port in via=) to route round it, or, where it lies along that face, put the stop's "
                    f"port d/2 ({_mm(r)}) off it")
         else:

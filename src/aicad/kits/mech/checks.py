@@ -322,15 +322,18 @@ def _held_by(part) -> tuple:
 
 
 def _sits_on(part, top) -> tuple:
-    """What a belt or a cable is never swept against: a belt's wraps and its clamps' parts; a cable's (W1) the parts
-    its ends and clips sit on (`parts.cable_checks.sits_on`, cables_ok's seated rule: each one's own part and the
-    parts jointed to it that the same motions move, declared in `top` or below; W1 fix batch 5, cable-probe b: the
-    board under a tray's terminal, which clear reads) and its chains (their fit is cables_ok's slot and width), parts
-    only."""
+    """What a belt or a cable is never swept against: a belt's wraps and its clamps' parts; a cable's (W1) its chains
+    (their fit is cables_ok's slot and width) and the parts every free span of it has a stop on
+    (`parts.cable_checks.seated_by_every_span`: a stop sits on its own part and the parts jointed to it that the same
+    motions move, declared in `top` or below; W1 fix batch 5, cable-probe b: the board under a tray's terminal), parts
+    only. A part only some spans' stops sit on is swept against the others: the kernel leaves out of the cable's pair
+    with it only the spans cables_ok's clear reads it against, the ones a stop of which sits on it or whose ends never
+    move apart from it (`kernel.measure._Bands.cleared`; W1 fix batch 6: a carriage holding the junction ran its
+    skirt through the same cable's span along the base, which neither check read)."""
     if _is_cable(part):
-        from aicad.parts.cable_checks import sits_on
+        from aicad.parts.cable_checks import seated_by_every_span
 
-        found = {id(p): p for s in part.stops for p in sits_on(s, top)}
+        found = {id(p): p for p in seated_by_every_span(part, top)}
         found.update((id(c), c) for c in part.chains)
         return tuple(p for p in found.values() if getattr(p, "kind", None) != "assembly")
     return (*part.wrap_parts, *_clamp_parts(part))
@@ -345,8 +348,9 @@ def _moving_belts(assembly, moving) -> tuple:
 
 def _belt_pairs(assembly, belts, rides) -> tuple:
     """Each re-solved belt against every unit but itself, its wraps, its clamps' owners, the rides and `Tool`s (G2b
-    Decision 17); two re-solved belts once. A cable (W1) against none of what it sits on, nor any other cable
-    (cables lie together by design)."""
+    Decision 17); two re-solved belts once. A cable (W1) against none of its chains nor what every span of it sits on
+    (`_sits_on`: the kernel leaves out of each span what its own stops sit on), nor any other cable (cables lie
+    together by design)."""
     out = []
     units = _units(assembly)
     for i, belt in enumerate(belts):

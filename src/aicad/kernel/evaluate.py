@@ -1632,11 +1632,13 @@ def _pattern_face(owner: Built, port: Port, holes: Holes, centres: list, n, bad)
     return Frame(centre, frame.u, frame.v, frame.n)
 
 
-def _any_turn(built: "Built", part: Part, j: Joint, names: tuple) -> str:
+def _any_turn(built: "Built", part: Part, j: Joint, names: tuple, anchor: "PortFrame",
+              moving: "PortFrame") -> str:
     """The `ambiguous-joint` of two single holes, naming the fix (R1 batch 9, router after-probe b: "join at any turn;
     say which" named none): `turn=`; a T-nut jointed to a clearance hole lands on the screw's head side, so it also
-    names `flip=True` and the offset that sets its top on the far face (the anchor part's thickness at the hole, as
-    modelled), at the turn that lays it along its slot."""
+    names `flip=True` and the offset that sets its top on the far face (the thickness at the hole of the part that
+    holds the holes, as modelled, through any sub-assembly that exports them), at the turn that lays its length along
+    the slot (`_nut_turn`)."""
     from aicad.parts.frame import TNut
 
     flip = ", flip=True" if j.flip else ""
@@ -1646,15 +1648,81 @@ def _any_turn(built: "Built", part: Part, j: Joint, names: tuple) -> str:
     if (not isinstance(j.moving.owner, TNut) or child is None or not isinstance(holes, Holes)
             or holes.spec is None or holes.spec.purpose != "clearance"):
         return text
-    from aicad.kernel.hole_checks import through_depth_of
+    from aicad.kernel.hole_checks import hole_axes, through_depth_of
 
-    t = through_depth_of(built.children[child.name], holes, active_profile())
+    try:
+        # review of batch 9 F1: the Built that holds the holes (a sub-assembly's bracket), not the child that moves
+        owner = built.children[child.name].owner_of(holes.wall)
+        t = through_depth_of(owner, holes, active_profile())
+        axis = hole_axes(owner, holes)[0] if t is not None else None
+    except AicadError:
+        return text
     if t is None:
         return text
     t = round(t, 3) + 0.0
+    nut = built.children[moved_child(part, j.moving).name]
+    far = tuple(p + (t + 1.0) * d for p, d in zip(axis.point, axis.direction))  # 1mm into the nut, past the face
+    turn, why = _nut_turn(built, part, owner, nut, owner.to_world(far), anchor.frame, moving.frame)
     return (f"{text}; a T-nut under a clearance hole sits past its far face: joint(self.{names[0]}, self.{names[1]}, "
-            f"offset=(0*mm, 0*mm, -{t:g}*mm), turn=0*deg, flip=True) sets its top there ({t:g}mm: {child.path} at "
-            f"the hole, as modelled), at the turn that lays its length along its slot, 0deg or 90deg")
+            f"offset=(0*mm, 0*mm, -{t:g}*mm), turn={turn}*deg, flip=True) sets its top there ({t:g}mm: "
+            f"{owner.part.path} at the hole, as modelled), {why}")
+
+
+def _nut_turn(built: "Built", part: Part, owner: "Built", nut: "Built", point, anchor: Frame,
+              moving: Frame) -> tuple[int, str]:
+    """`(turn, why)`: the turn (0 or 90deg) of a T-nut's hole-to-hole joint that lays its length (its y) along the
+    slot (review of batch 9 F1: 0deg alone put it across the slot of a bracket turned 90deg). The slot's direction is
+    the axis of the extrusion `point` (just past the hole's far face, in `built`'s frame) is in, among the parts
+    already where they go; else, a guess, a `Bracket`'s width (where a bracket jointed face to slot at turn=0 has
+    the slot); else 0deg, said to be one."""
+    from OCP.gp import gp_Vec
+
+    from aicad.parts.frame import Bracket, Extrusion
+
+    def along(node: "Built", v) -> tuple:
+        w = gp_Vec(*v) if node.placement is None else gp_Vec(*v).Transformed(node.placement)
+        return w.X(), w.Y(), w.Z()
+
+    def nodes(node: "Built"):
+        yield node
+        for c in node.children.values():
+            yield from nodes(c)
+
+    # a child a later step still places is not where it goes yet (the nut itself among them)
+    placed = [what if kind == "place" else moved_child(part, what.moving)
+              for kind, what in _placement_order(part) if kind in ("place", "joint")]
+    later = {c.name for c in placed if c is not None} - set(built.placed_by)
+    profile = None
+    for name, c in built.children.items():
+        if name in later:
+            continue
+        for node in nodes(c):
+            if isinstance(node.part, Extrusion):
+                x, y, z = node.to_local(point)
+                s = node.part.spec
+                if abs(x) <= s.w.value / 2 and abs(y) <= s.h.value / 2 and 0 <= z <= node.part.length.value:
+                    profile = node
+                    break
+        if profile is not None:
+            break
+    if profile is not None:
+        slot = along(profile, (0, 0, 1))
+    elif isinstance(owner.part, Bracket):
+        slot = along(owner, (0, 1, 0))
+    else:
+        return 0, ("at the turn that lays its length along the slot (a guess: no profile is under the hole; if "
+                   "no_interference finds the nut in the profile, turn=90*deg)")
+    nut_y = along(nut, (0, 1, 0))
+
+    def fit(turn: int) -> float:
+        w = gp_Vec(*nut_y).Transformed(joint_transform(anchor, moving, (0.0, 0.0, 0.0), float(turn), True))
+        return abs(_dot((w.X(), w.Y(), w.Z()), slot))
+
+    turn = max((0, 90), key=fit)
+    if profile is not None:
+        return turn, f"its length along {profile.part.path}'s slot"
+    return turn, (f"its length along {owner.part.path}'s width (a guess: no profile is under the hole; if "
+                  f"no_interference finds the nut in the profile, turn={90 - turn}*deg)")
 
 
 def _pattern_turn(part: Part, j: Joint, anchor: PortFrame, moving: PortFrame,
@@ -1672,7 +1740,7 @@ def _pattern_turn(part: Part, j: Joint, anchor: PortFrame, moving: PortFrame,
     where = {"path": part.path, "source": j._source}
     if any_turn(a, m):
         if not given:
-            text = (_any_turn(built, part, j, names) if built is not None else
+            text = (_any_turn(built, part, j, names, anchor, moving) if built is not None else
                     f"{names[0]} and {names[1]} join at any turn; say which with turn=")
             raise ModelError(text, code="ambiguous-joint", **where)
         return j.turn

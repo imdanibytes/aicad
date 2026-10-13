@@ -463,7 +463,133 @@ def test_a_t_nut_jointed_hole_to_hole_names_the_joint_that_sets_it_in_its_slot()
     assert d.code == "ambiguous-joint", d.message
     fix = "joint(self.bracket.screws_a, self.nut.screws, offset=(0*mm, 0*mm, -4*mm), turn=0*deg, flip=True)"
     assert fix in d.message and "(4mm: hole_nut.bracket at the hole, as modelled)" in d.message, d.message
-    assert "say which with turn=" in d.message and "lays its length along its slot" in d.message, d.message
+    # review of batch 9 F1: the turn is read from the profile under the hole (was "lays its length along its slot,
+    # 0deg or 90deg")
+    assert "say which with turn=" in d.message and "its length along hole_nut.beam's slot" in d.message, d.message
     offset, turn = re.search(r"offset=\(0\*mm, 0\*mm, (-?[\d.]+)\*mm\), turn=(\d+)\*deg, flip=True", d.message).groups()
     fixed = build(_hole_nut(offset=(0 * mm, 0 * mm, float(offset) * mm), turn=float(turn) * deg, flip=True))
     assert fixed.ok and all(c.passed for c in fixed.checks), [c.message for c in fixed.checks]
+
+
+# --- review of batch 9 F1: the T-nut's joint read through a sub-assembly's export, and its turn -----------------------
+
+
+def _fix_of(message: str):
+    """The offset and turn the ambiguous-joint names for a T-nut, as given."""
+    import re
+
+    found = re.search(r"offset=\(0\*mm, 0\*mm, (-?[\d.]+)\*mm\), turn=(\d+)\*deg, flip=True\)", message)
+    assert found, message
+    return (0 * mm, 0 * mm, float(found.group(1)) * mm), float(found.group(2)) * deg
+
+
+def _sub_nut(**kw):
+    class Sub(Assembly):
+        """A 2040 with an HBLFSN5 on its slot, exporting the bracket's leg a holes."""
+
+        def build(self):
+            self.rail = Extrusion("HFS5-2040", length=200 * mm)
+            self.br = Bracket("HBLFSN5")
+            joint(self.rail.slot_y0, self.br.face_a)
+            self.port("holes", self.br.screws_a)
+
+    class Outer(Assembly):
+        """A T-nut jointed hole to hole to the sub-assembly's exported bracket holes."""
+
+        def build(self):
+            self.sub = Sub()
+            self.n = TNut("HNTT5-5")
+            joint(self.sub.holes, self.n.screws, **kw)
+
+        def checks(self):
+            yield no_interference(self.sub, self.n)
+
+    return Outer()
+
+
+def test_a_t_nut_jointed_to_a_sub_assemblys_exported_holes_names_its_joint():
+    """Review of batch 9 F1: the depth was read on the sub-assembly, not the bracket inside it that holds the holes:
+    `not-measurable: outer.sub.br.holes_a was not drilled in outer.sub's build`, naming no fix (was ambiguous-joint)."""
+    result = build(_sub_nut())
+    [d] = [d for d in result.diagnostics if d.level == "error"]
+    assert d.code == "ambiguous-joint", d.message
+    assert "joint(self.sub.holes, self.n.screws, offset=(0*mm, 0*mm, -4*mm), turn=0*deg, flip=True)" in d.message
+    assert "(4mm: outer.sub.br at the hole, as modelled)" in d.message, d.message
+    offset, turn = _fix_of(d.message)
+    fixed = build(_sub_nut(offset=offset, turn=turn, flip=True))
+    assert fixed.ok and all(c.passed for c in fixed.checks), [c.message for c in fixed.checks]
+
+
+def _turned_nut(bracket_turn, rail_after=False, **kw):
+    class TurnedNut(Assembly):
+        """A 4040 rail, an HBLFSN5's face b on its slot_x0 at `bracket_turn`, a T-nut jointed to leg b's hole (review
+        of batch 9 F1: at bracket turn 90deg, the named turn=0*deg put the nut across the slot, 129.92mm³ in the
+        rail)."""
+
+        def build(self):
+            self.rail = Extrusion("HFS5-4040", length=200 * mm)
+            self.br = Bracket("HBLFSN5")
+            joint(self.rail.slot_x0, self.br.face_b, turn=bracket_turn * deg)
+            self.n = TNut("HNTT5-5")
+            joint(self.br.screws_b, self.n.screws, **kw)
+
+        def checks(self):
+            yield no_interference(self.rail, self.n)
+            yield no_interference(self.br, self.n)
+            yield screw_fits(M5, 10 * mm, through=self.br.holes_b, into=self.n.thread)
+
+    return TurnedNut()
+
+
+@pytest.mark.parametrize("bracket_turn, turn", [(0, 0), (90, 90)])
+def test_the_t_nuts_joint_lays_it_along_the_profiles_slot(bracket_turn, turn):
+    """The turn the message names lays the nut's length along the slot of the profile under the hole, read from
+    that profile's axis; that joint, as given, builds the nut clear of the rail."""
+    result = build(_turned_nut(bracket_turn))
+    [d] = [d for d in result.diagnostics if d.level == "error"]
+    assert d.code == "ambiguous-joint", d.message
+    offset, named = _fix_of(d.message)
+    assert named.value == turn and "its length along turned_nut.rail's slot" in d.message, d.message
+    fixed = build(_turned_nut(bracket_turn, offset=offset, turn=named, flip=True))
+    assert fixed.ok and all(c.passed for c in fixed.checks), [c.message for c in fixed.checks]
+
+
+def test_with_no_profile_under_the_hole_the_turn_is_a_labelled_guess_along_the_brackets_width():
+    """No profile under the hole: the nut's length goes along the bracket's width (where a bracket jointed face to
+    slot puts the slot), said to be a guess, with the other turn to try."""
+
+    class Loose(Assembly):
+        def build(self):
+            self.br = Bracket("HBLFSN5").at(0 * mm, 0 * mm, 0 * mm, turn=90 * deg)
+            self.n = TNut("HNTT5-5")
+            joint(self.br.screws_a, self.n.screws)
+
+    d = build(Loose()).diagnostics[0]
+    assert d.code == "ambiguous-joint", d.message
+    _, turn = _fix_of(d.message)
+    assert turn.value == 0, d.message
+    assert ("its length along loose.br's width (a guess: no profile is under the hole; if no_interference finds the "
+            "nut in the profile, turn=90*deg)") in d.message, d.message
+
+
+def test_a_t_nut_under_a_plates_hole_with_no_profile_says_which_turn_to_try():
+    """Neither a profile under the hole nor a bracket to guess from: 0deg, said to be a guess, and the other turn."""
+    from aicad import Box, Holes, Part, hole
+
+    class Plate(Part):
+        def build(self):
+            self.body = Box(40 * mm, 40 * mm, 6 * mm)
+            self.hole = Holes(hole.clearance(M5)).through(self.body.top)
+            self.port("screw", self.hole)
+
+    class OnPlate(Assembly):
+        def build(self):
+            self.plate = Plate()
+            self.n = TNut("HNTT5-5")
+            joint(self.plate.screw, self.n.screws)
+
+    d = build(OnPlate()).diagnostics[0]
+    assert d.code == "ambiguous-joint", d.message
+    assert ("offset=(0*mm, 0*mm, -6*mm), turn=0*deg, flip=True) sets its top there (6mm: on_plate.plate at the hole, "
+            "as modelled), at the turn that lays its length along the slot (a guess: no profile is under the hole; if "
+            "no_interference finds the nut in the profile, turn=90*deg)") in d.message, d.message

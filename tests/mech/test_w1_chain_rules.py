@@ -44,9 +44,10 @@ class Rig(Assembly):
     pos: Length = 0 * mm
     side = None  # a cable straight from the carriage to the base's side: a span across the slide
     carriage_kind = Carriage
+    base_kind = Base
 
     def build(self):
-        self.base = Base()
+        self.base = self.base_kind()
         spec = self.chain_name if isinstance(self.chain_name, fd.ChainSpec) else fd.drag_chain(self.chain_name)
         h = spec.outer_h.value
         self.chain = DragChain(spec=spec, stroke=300 * mm, position=self.pos, separator=self.separator,
@@ -119,11 +120,29 @@ def test_a_slot_over_the_inner_height_and_a_second_row_fail():
     rules, _ = _rules(cables=(big,))
     assert not rules["chain:slot"].passed and "BIG's slot is 15.9mm" in rules["chain:slot"].message
     many, _ = _rules(chain_name="IGUS_08_30_R48", cables=("CF10_4G15C",) * 3)
-    assert many["chain:stack"].passed  # 30mm of slots in 30
+    assert many["chain:stack"].passed  # 30mm of slots in 30: one row (no width for its separators: width fails)
     rules, _ = _rules(chain_name="IGUS_08_20_R48", cables=("CF10_4G15C",) * 3)
     stack = rules["chain:stack"]
     assert not stack.passed and "need a second row (30mm of slots in 20mm)" in stack.message and \
-        "a wider chain (IGUS_08_30_R48)" in stack.message, stack.message
+        "a wider chain (IGUS_08_40_R48)" in stack.message, stack.message  # W1 fixes: an 08_30 has no separator room
+
+
+def test_a_layout_with_no_width_left_for_its_separators_fails():
+    """W1 fixes (task 5 review 2): three 9mm cables need two separators; their 30mm of slots fill an 08_30's 30mm, so
+    no separator fits, whatever its unpublished thickness: width fails (it passed "for a separator up to 0mm"), and
+    the chain it names leaves width for them."""
+    rules, _ = _rules(chain_name="IGUS_08_30_R48", cables=("CF10_4G15C",) * 3)
+    width = rules["chain:width"]
+    assert not width.passed and "30mm of slots and 2 separators in 30mm: no width left for a separator" in \
+        width.message and "a wider chain (IGUS_08_40_R48)" in width.message, width.message
+
+
+def test_the_chain_a_fix_names_bends_for_its_stiffest_cable():
+    """W1 fixes (task 5 review 3, Decision 22): with an 08_20_R28 too narrow and too tight for three CF10_4X05C (R35
+    each), bend, width and stack all name IGUS_08_30_R38 (width and stack named IGUS_08_30_R28, which fails bend)."""
+    rules, _ = _rules(chain_name="IGUS_08_20_R28", cables=("CF10_4X05C",) * 3)
+    for rule in ("c0:bend", "chain:width", "chain:stack"):
+        assert not rules[rule].passed and "IGUS_08_30_R38" in rules[rule].message, (rule, rules[rule].message)
 
 
 def test_a_compartment_over_60_percent_warns():
@@ -163,6 +182,52 @@ def test_a_span_that_cant_turn_is_named_with_the_room_it_needs():
         "move carriage.u" in turn.message, turn.message
 
 
+class Side(Base):
+    """The base with a port `s` 50mm behind mid-stroke, 10mm across, at the junctions' height, facing +y: a cable from
+    j0 turns there as built (102mm apart), and can't once the carriage is past 19mm (the verifier's probe)."""
+
+    def build(self):
+        super().build()
+        self.s_frame = Datum.frame(at=(-50 * mm, -10 * mm, 105.65 * mm), normal="+y")
+        self.port("s", self.s_frame)
+
+
+class Sided(Rig):
+    cables = ()
+    base_kind = Side
+
+    def build(self):
+        super().build()
+        self.cside = Cable("CF9_4X05", ends=(self.carriage.j0, self.base.s))
+
+
+@pytest.fixture(scope="module")
+def sided():
+    result = build(Sided())
+    return {c.name.removeprefix("cables_ok(").replace("): ", ":"): c for c in result.checks}
+
+
+def test_a_span_that_cant_turn_at_a_sampled_pose_names_the_room_there(sided):
+    """W1 fixes (task 5 review 1): the span turns as built, so the room is read at its broken poses, not as built
+    ("102mm between them, ... needs 102mm: move 0mm" was the as-built gap): past some pose no distance along the line
+    gives a span at R27.5, so the fix is to turn the port."""
+    turn = sided["cside:turn"]
+    assert not turn.passed and "its span 0 (carriage.j0 to base.s) can't turn at R27.5 (k_moving" in turn.message and \
+        "at -o pos=" in turn.message and "no distance along that line gives one: turn carriage.j0's port (its n) " \
+        "toward base.s" in turn.message, turn.message
+    assert "102mm between them" not in turn.message
+
+
+def test_a_span_with_no_length_at_a_sampled_pose_has_no_cut(sided):
+    """W1 fixes (soundness 4): the worst over the poses that solve is not the span's worst: no cut, no record."""
+    length = sided["cside:length"]
+    assert not length.passed and "cside: no length where its span 0 (carriage.j0 to base.s) can't turn at R27.5 at " \
+        "-o pos=" in length.message and "the turn line's fix first" in length.message, length.message
+    assert not length.inputs
+    assert "cut to length" in sided["cside:reaches"].message  # no fixed length to reach: the length line fails
+    assert "its span 0 (carriage.j0 to base.s): not measured (it can't turn at -o pos=" in sided["cside:slack"].message
+
+
 def test_a_span_across_the_slide_turns_at_k_moving_and_is_sampled():
     """Spec §4: a span whose ends the slide moves apart takes k_moving (5·d for CF9) and is checked at every pose."""
     rules, _ = _rules(cables=(), side="CF9_4X05")
@@ -180,6 +245,31 @@ def test_an_unrated_cable_in_a_chain_warns_naming_a_rated_one():
     assert not rules["c0:bend"].passed  # its 10·d is 50: R48 too tight
 
 
+def test_the_rated_cable_named_matches_its_section_and_shield():
+    """W1 fixes (task 5 minor): an unrated shielded 4 x 1.5mm² spindle cable was pointed at CF9_INI_4X034 (0.34mm²,
+    unshielded); the row named carries its current and its shield: CF10_4G15C."""
+    from aicad.core.units import mm2
+
+    plain = CableSpec("PLAIN_SPINDLE", od=8 * mm, cores=4, mm2=1.5 * mm2, shielded=True, flex_rated=False)
+    rated = _rules(cables=(plain,))[0]["c0:rated"]
+    assert rated.warns == "cable-unrated" and "CF10_4G15C, or allow('cable-unrated'" in rated.message, rated.message
+
+
+def test_the_chain_lines_say_what_they_can_and_cannot_read():
+    """W1 fixes (task 5 minors): fill reads no compartment when the slots overflow the width (it gave 64% of a 20mm
+    chain and every compartment under 60%); mass counts nothing twice when no cable weighs anything; the stack
+    record's unpublished separator is refused, not typical, and a given one declared."""
+    rules, _ = _rules(chain_name="IGUS_08_20_R48", cables=("CF10_4G15C",) * 3)
+    assert "its slots overflow its 20mm width (the width line): no compartment read" in rules["chain:fill"].message
+    assert rules["chain:fill"].warns is None
+    lapp, _ = _rules(chain_name="IGUS_08_30_R48", cables=("LAPP_SERVO_FD796CP_4G15",))
+    assert "none weighs anything in mass(), so nothing is counted twice" in lapp["chain:mass"].message
+    assert "mass() counts them twice" in _rules()[0]["chain:mass"].message
+    for params, kind in (({}, "refused"), ({"separator": 1.5 * mm}, "declared")):
+        stack = _rules(params=params)[0]["chain:stack"]
+        assert {i.name: i.provenance for i in stack.inputs}["separator"] == kind
+
+
 def test_a_motion_left_out_of_by_is_refused():
     class Bare(Rig):
         def checks(self):
@@ -188,6 +278,168 @@ def test_a_motion_left_out_of_by_is_refused():
     result = build(Bare())
     [check] = [c for c in result.checks if c.name.startswith("cables_ok")]
     assert not check.passed and "c0's j0 moves with carriage's motion, which by= does not list" in check.message
+
+
+def _refused(assembly) -> str:
+    result = build(assembly)
+    [check] = [c for c in result.checks if c.name.startswith("cables_ok")]
+    assert not check.passed and check.name == "cables_ok", check
+    return check.message
+
+
+class Unkept(Rig):
+    """The slide made again in checks(), as examples/plotter_axis makes its own: build() keeps none, so the side
+    cable's span would be laid at k_fixed."""
+
+    cables = ()
+    side = "CF9_4X05"
+
+    def build(self):
+        super().build()
+        del self.slide
+
+    def checks(self):
+        yield from cables_ok(self, by=[mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=self.pos,
+                                                  chains=[self.chain])])
+
+
+def test_a_motion_no_build_keeps_is_refused():
+    """W1 fixes (soundness 5, Decision 6): a by= motion that moves a waypoint but that build() does not keep."""
+    message = _refused(Unkept())
+    assert "cables_ok by= lists Slide(carriage, -150 to 150mm), which no build() keeps (made in checks() or by a " \
+        "method): it moves cside's j0" in message and "make it in build() (self.slide = mech.Slide(...)" in message, \
+        message
+
+
+def test_a_motion_listed_twice_is_one_axis():
+    """W1 fixes (task 5 minor): by= is read once per motion; twice it was two axes, a 301 x 301 grid and a 1mm bound."""
+    class Twice(Rig):
+        cables = ()
+        side = "CF9_4X05"
+
+        def checks(self):
+            yield from cables_ok(self, by=[self.slide, self.slide])
+
+    result = build(Twice())
+    length = next(c for c in result.checks if c.name == "cables_ok(cside): length")
+    assert {i.name: i.value for i in length.inputs}["bound"].value == pytest.approx(0.5)
+
+
+class Collar(Part):
+    process = "none"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.block = Box(5 * mm, 4 * mm, 4 * mm).at(33.5 * mm, 10 * mm, 3 * mm)
+        self.j_frame = Datum.frame(at=(33.5 * mm, 12 * mm, 3 * mm), normal="+y")
+        self.port("j", self.j_frame)
+
+
+class Post(Part):
+    process = "none"
+    material = "aluminium_6061"
+    at_y = 200.0
+    at_z = 3.0
+
+    def build(self):
+        self.block = Box(5 * mm, 5 * mm, 5 * mm).at(33.5 * mm, self.at_y * mm, self.at_z * mm)
+        self.t_frame = Datum.frame(at=(33.5 * mm, (self.at_y - 2.5) * mm, self.at_z * mm), normal="-y")
+        self.port("t", self.t_frame)
+
+
+class PenLift(Assembly):
+    """A servo's horn lifting a collar (a Follower), a cable from the collar to a post: the plotter's pen lift."""
+
+    listed = ("swing",)
+
+    def build(self):
+        from aicad import deg
+        from aicad.parts import Servo, ServoHorn
+
+        self.servo = Servo("SG90").at(0 * mm, 0 * mm, 0 * mm, axis="+x")
+        self.horn = ServoHorn("SG90", "single").at(30.3 * mm, 0 * mm, 0 * mm, axis="+x")
+        self.collar = Collar()
+        self.post = Post()
+        self.swing = mech.Swing(self.horn, about=self.servo.shaft, range=(0 * deg, 30 * deg), rides=[self.servo])
+        self.follow = mech.Follower(self.collar, along="+z", rides_on=self.swing)
+        self.c = Cable("CF9_4X05", ends=(self.collar.j, self.post.t))
+
+    def checks(self):
+        yield from cables_ok(self, by=[getattr(self, n) for n in self.listed])
+
+
+@pytest.mark.parametrize("listed", [(), ("swing",), ("swing", "follow")])
+def test_a_follower_is_refused_in_one_way(listed):
+    """W1 fixes (task 5 review 4): a cable to a part a Follower lifts was refused with by=[swing] for leaving the
+    Follower out, and with it listed for listing it, each sending the agent to the other; now every by= gets the
+    same fix: end the cable on a part a Slide or a Swing moves."""
+    message = _refused(type("PenLift", (PenLift,), {"listed": listed})())
+    assert "a Follower (Follower(collar on horn)), which cables_ok can't sample (it samples a mech.Slide's travel " \
+        "and a mech.Swing's turn): end the cable on a part a Slide or a Swing moves (horn, which the Follower rides " \
+        "on) or on a still part" in message, message
+
+
+class ArmLift(PenLift):
+    """The collar swung on the servo's shaft itself (no Follower): a span a Swing moves."""
+
+    listed = ("swing",)
+
+    def build(self):
+        from aicad import deg
+        from aicad.parts import Servo
+
+        self.servo = Servo("SG90").at(0 * mm, 0 * mm, 0 * mm, axis="+x")
+        self.collar = Collar()
+        self.post = Post()
+        self.swing = mech.Swing(self.collar, about=self.servo.shaft, range=(0 * deg, 30 * deg), rides=[self.servo])
+        self.c = Cable("CF9_4X05", ends=(self.collar.j, self.post.t))
+
+
+def test_a_span_a_swing_moves_is_sampled_in_degrees():
+    """Spec §4 (task 5 test gap, task 6 minor 1): a Swing in by= is sampled at the step that keeps its bound (Decision
+    5), and the length line says that step in degrees, not "1mm"."""
+    result = build(ArmLift())
+    rules = {c.name.removeprefix("cables_ok(").replace("): ", ":"): c for c in result.checks}
+    assert rules["c:turn"].passed and "R27.5 (k_moving: its ends move apart)" in rules["c:turn"].message
+    length = rules["c:length"]
+    assert length.passed and "deg, its " in length.message and "sampled at 1mm" not in length.message, length.message
+
+
+@pytest.mark.parametrize("keep", [False, True])
+def test_a_trains_carriage_is_sampled_through_its_slide(monkeypatch, keep):
+    """W1 fixes (task 5 review 4): R1's TrainAxis keeps its drive as a Train and makes its slide in a method, so a
+    cable to its table was refused whatever by= said; the one refusal names the slide to keep, and kept, it covers
+    the Train's member (the table) and passes."""
+    import tests.mech.test_r1_drives as rd
+
+    class JTable(rd.Table):
+        def build(self):
+            super().build()
+            self.j_frame = Datum.frame(at=(0 * mm, 60 * mm, 6 * mm), normal="+y")
+            self.port("j", self.j_frame)
+
+    monkeypatch.setattr(rd, "Table", JTable)
+
+    class Wired(rd.TrainAxis):
+        def build(self):
+            super().build()
+            self.post = type("TablePost", (Post,), {"at_y": 200.0, "at_z": 51.0})()
+            self.c = Cable("CF9_4X05", ends=(self.table.j, self.post.t))
+            if keep:
+                self.travel = self.slide()
+
+        def checks(self):
+            yield from cables_ok(self, by=[self.travel] if keep else [])
+
+    if not keep:
+        message = _refused(Wired())
+        assert "c's j moves with table's motion, a Train (" in message and "keep the mech.Slide that carries table " \
+            "in build() (self.travel = mech.Slide(...)) and list it in by=" in message, message
+        return
+    result = build(Wired())
+    rules = [c for c in result.checks if c.name.startswith("cables_ok")]
+    assert len(rules) == 10 and rules[1].name == "cables_ok(c): turn" and rules[1].passed, rules[1].message
+    assert "R27.5 (k_moving: its ends move apart)" in rules[1].message
 
 
 def test_a_pose_is_named_as_its_override():
@@ -199,3 +451,37 @@ def test_a_pose_is_named_as_its_override():
     assert override_of(rig.slide) == "pos"
     loose = mech.Slide(rig.carriage, along="+x", range=(-150 * mm, 150 * mm), at=0 * mm)
     assert override_of(loose) is None
+
+
+SHARED = 0 * mm  # one object, two parameters' default
+
+
+class Inner(Assembly):
+    pos: Length = 0 * mm
+
+    def build(self):
+        self.carriage = Carriage()
+        self.slide = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=self.pos)
+
+
+def test_a_pose_below_the_root_is_named_by_its_path_and_never_guessed():
+    """Decision 21 below the root (`-o outer.inner.pos=`), and W1 fixes (task 5 minor): two parameters holding one
+    shared object can't say which the slide reads; it named the last, now none (the slide's label is used)."""
+    from aicad.parts.cable_checks import override_of
+
+    class Outer(Assembly):
+        def build(self):
+            self.inner = Inner(pos=12 * mm)
+
+    class Two(Assembly):
+        a: Length = SHARED
+        b: Length = SHARED
+
+        def build(self):
+            self.inner = Inner(pos=self.a)
+
+    outer, two = Outer(), Two()
+    outer.record()
+    two.record()
+    assert override_of(outer.inner.slide) == "outer.inner.pos"
+    assert override_of(two.inner.slide) is None

@@ -55,6 +55,7 @@ class Rig(Assembly):
     lead_spec = "LEAD_23HS22"
     z_spec = "CF10_4X05C"
     z_length = None
+    z_current = None
     side_length = None
     base_kind = Base
     carriage_kind = Carriage
@@ -72,7 +73,7 @@ class Rig(Assembly):
                                 chains=[self.chain], carried=[self.motor])
         self.lead = Cable(self.lead_spec, ends=(self.motor.lead, self.carriage.j))
         self.z = Cable(self.z_spec, ends=(self.carriage.j, self.base.t), via=[self.chain],
-                       length=None if self.z_length is None else self.z_length * mm)
+                       length=None if self.z_length is None else self.z_length * mm, current=self.z_current)
         self.side = Cable("CF9_4X05", ends=(self.carriage.k, self.base.k),
                           length=None if self.side_length is None else self.side_length * mm)
 
@@ -118,6 +119,32 @@ def test_a_stock_lead_too_short_names_the_shortfall_and_the_fix():
         "a junction nearer motor and an extension Cable from it" in reaches.message, reaches.message
 
 
+class TurnAllowed(Rig):
+    """The lead leaves 10mm to the junction's side: no span turns at its 10·d (R40) as built; cable-turn allowed."""
+
+    motor_y = 10.0
+
+    def build(self):
+        super().build()
+        self.allow("cable-turn", reason="a test: the lead bends tighter than aicad's 10·d")
+
+
+def test_a_span_that_cant_turn_counts_no_chord():
+    """W1 fixes (soundness 4): a stock lead's span that can't turn at 10·d is only a warning (allowed here), but it has
+    no length there: reaches and length fail, naming the span and pointing at the turn line, and never count its
+    100.5mm chord (the lead needs more than the chord at any radius); no cut, no record for the cut list."""
+    result = build(TurnAllowed())
+    rules = {c.name.removeprefix("cables_ok(").replace("): ", ":"): c for c in result.checks}
+    turn = rules["lead:turn"]
+    assert turn.passed and turn.warns == "cable-turn" and "as built: 100.5mm between them" in turn.message
+    span = "its span 0 (motor.lead to carriage.j) can't turn at R40 as built"
+    for rule in ("reaches", "length"):
+        line = rules[f"lead:{rule}"]
+        assert not line.passed and span in line.message and "aicad never counts its chord" in line.message and \
+            "the turn line's fix first" in line.message, line.message
+    assert not rules["lead:length"].inputs and "110.5mm" not in rules["lead:reaches"].message
+
+
 def test_a_stock_lead_is_not_cut(rules):
     """A stock lead comes in its length: its length line gives the run, not a cut (the reaches line compares)."""
     length = rules["lead:length"]
@@ -125,6 +152,17 @@ def test_a_stock_lead_is_not_cut(rules):
                                      "157.7mm: free 147.7mm (one length: no listed motion moves its ends apart) + "
                                      "motor's exit 0 (its lead starts there) + JST_XH 10"), length.message
     assert _inputs(length)["given"].value == 300
+
+
+def test_the_length_record_names_each_values_source(rules):
+    """W1 fixes (task 6 minor 3): a catalogue row's values are its maker's (LEAD_23HS22, sourced, read "typical" for
+    not being flex-rated; CF10_4X05C's section and weight named no source); the slack names its own."""
+    lead = {i.name: i for i in rules["lead:length"].inputs}
+    z = {i.name: i for i in rules["z:length"].inputs}
+    assert lead["spec"].provenance == "datasheet" and "Oz Robotics" in lead["spec"].source
+    assert lead["od"].provenance == "typical" and lead["given"].provenance == "datasheet"
+    assert z["mm2"].source.startswith("igus") and z["g_per_m"].source.startswith("igus")
+    assert z["slack"].source.startswith("Solid Edge") and z["cut"].source.startswith("rounded up to 10mm (Autodesk")
 
 
 def test_a_cable_given_a_length_must_reach_with_it():
@@ -186,6 +224,34 @@ def test_a_terminal_under_its_current_warns():
     current = _rules(carriage_kind=xh_less)["z:current"]
     assert current.warns == "cable-current" and "on JST_PH, rated 2A (JST" in current.message and \
         "JST_XH (3A), or allow('cable-current', reason=...)" in current.message, current.message
+
+
+def test_a_cables_current_is_its_own_when_given():
+    """W1 fixes (task 6 review Important 1, Decision 20): "its current=, else the largest winding": a driver set to
+    1.5A passes JST_PH's 2A on z; the lead, given none, still carries the motor's 2.8A through the junction."""
+    xh_less = type("Carriage", (Carriage,), {"junction": JST_PH})
+    rules = _rules(carriage_kind=xh_less, z_current=1.5)
+    current = rules["z:current"]
+    assert current.passed and current.warns is None and "1.5A (z's current=): JST_PH rated 2A" in current.message, \
+        current.message
+    assert rules["lead:current"].warns == "cable-current" and "2.8A (motor's winding)" in rules["lead:current"].message
+
+
+def test_a_cable_given_its_length_is_weighed_and_measured_at_it():
+    """W1 fixes (task 6 review Important 2, Decision 32): a cable given length= comes in that length: its weight and
+    resistance are its 2000mm (68g/m: 136g; 0.156Ω), not a cut it never has, and its marks carry no slack."""
+    rules = _rules(z_length=2000.0)
+    got = _inputs(rules["z:length"])
+    assert got["weight"].value == pytest.approx(136) and got["slack"] == ""
+    assert "0.156Ω out and back over 2000mm of 0.5mm²" in rules["z:resistance"].message, rules["z:resistance"].message
+    assert got["marks"] == f"chain.moving 160mm; chain.fixed {160 + got['chain'].value:g}mm"
+
+
+def test_a_cable_given_too_short_a_length_names_the_length_to_give():
+    """W1 fixes (task 6 minor 2): the fix for a length= cable is the length to give, its loop counted."""
+    reaches = _rules(z_length=600.0)["z:reaches"]  # 682.4mm needed
+    assert not reaches.passed and "give length= at least 690mm, or leave length= out to cut it to its length line" \
+        in reaches.message, reaches.message
 
 
 def test_resistance_is_a_share_of_the_winding(rules):

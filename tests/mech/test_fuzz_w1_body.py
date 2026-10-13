@@ -13,19 +13,13 @@ from hypothesis import assume, given
 from hypothesis import strategies as st
 
 from aicad.kernel.cables import DRAW_TOL, VOLUME_TOL, Free, Solved, cable_shape
-from aicad.kernel.faces import faces_of, volume
+from aicad.kernel.faces import FaceKey, faces_of, volume
 from aicad.parts.cable_data import CABLES
 from aicad.parts.cable_path import Line, Way, span
+from tests.parts.test_fuzz_w1_path import directions  # one strategy, shared (W1 fixes, task 8 minor 9)
 
 coords = st.floats(-200, 200, allow_nan=False)
 points = st.tuples(coords, coords, coords)
-
-
-@st.composite
-def directions(draw):
-    """A unit vector, uniform on the sphere (shrinking to +x)."""
-    z, t = draw(st.floats(-1, 1)), draw(st.floats(0, 2 * math.pi))
-    return (math.sqrt(1 - z * z) * math.cos(t), math.sqrt(1 - z * z) * math.sin(t), z)
 
 
 def _cable(name: str):
@@ -45,6 +39,9 @@ def _check(solved):
     assert volume(shape) == pytest.approx(math.pi * r * r * total, rel=VOLUME_TOL)
     assert set(tags.values()) <= {f"span{f.index}" for f in solved.free}
     assert len(tags) == len(faces_of(shape))
+    drawn = [tag for tag, piece in solved.pieces() if piece.length >= DRAW_TOL]  # the pipes cable_shape draws
+    for tag, pipe in zip(drawn, pipes, strict=True):  # each pipe's faces tagged by its own span (task 8 minor 8)
+        assert all(tags[FaceKey(f)] == tag for f in faces_of(pipe))
 
 
 @given(st.lists(st.tuples(points, directions()), min_size=2, max_size=4), st.floats(15, 60),

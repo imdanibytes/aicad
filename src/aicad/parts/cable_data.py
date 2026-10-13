@@ -241,7 +241,8 @@ class CableSpec(_BoughtIn):
 class Terminal(_BoughtIn):
     """What a cable ends in (W1): a crimp housing, a circular plug, a ferrule. `allowance` the cable length it takes
     (strip and embedded, a `Sourced` length, 0mm or more), `rating` amps per contact (a plain number, None:
-    unpublished) and `rating_source` its `Source`, `pins` (None: any count), `source` your own's text. Your own's plain
+    unpublished) and `rating_source` its `Source`, `pins` (None: any count), `per_core` (True: one goes on each
+    conductor, as a ferrule does; False: one per cable end, as a housing), `source` your own's text. Your own's plain
     allowance is labelled given (a typical Source titled with `source=`), as a `CableSpec`'s values are, and its
     rating's source is that one unless you give `rating_source`. A port names it as its hardware
     (`hardware=JST_XH`)."""
@@ -254,6 +255,7 @@ class Terminal(_BoughtIn):
     rating: float | None = None
     rating_source: Source | None = None
     pins: int | None = None
+    per_core: bool = False  # W1 fixes: a ferrule's count is the cores', a housing's one per end
     what: str = ""
     source: str = field(default="", compare=False)
 
@@ -307,6 +309,8 @@ class Terminal(_BoughtIn):
             out["rating"] += ", typical)" if self.rating_source.kind == "typical" else ")"
         if self.pins is not None:
             out["pins"] = self.pins
+        if self.per_core:
+            out["per"] = "one on each conductor"
         return out
 
 
@@ -345,8 +349,8 @@ CABLES = {c.name: c for c in (
 )}
 
 
-def _terminal(name, allowance, src, rating=None, rating_src=None, pins=None, what="") -> Terminal:
-    return Terminal(name, sourced(allowance * mm, src), rating, rating_src, pins, what)
+def _terminal(name, allowance, src, rating=None, rating_src=None, pins=None, what="", per_core=False) -> Terminal:
+    return Terminal(name, sourced(allowance * mm, src), rating, rating_src, pins, per_core=per_core, what=what)
 
 
 TERMINALS = {t.name: t for t in (
@@ -356,8 +360,10 @@ TERMINALS = {t.name: t for t in (
     _terminal("HARWIN_254", 10, STRIP_TYPICAL, pins=4,
               what="the 17HS19's lead's 2.54mm 4-pin housing (StepperOnline drawing); no rating published"),
     _terminal("GX16", 10, STRIP_TYPICAL, 5.0, GX16_TYPICAL, what="a GX16 aviation plug"),
-    _terminal("FERRULE_05", 11, PHOENIX_AI, what="a Phoenix AI ferrule for 0.5mm², into a screw terminal"),
-    _terminal("FERRULE_15", 15, PHOENIX_AI, what="a Phoenix AI ferrule for 1.5mm², into a screw terminal"),
+    _terminal("FERRULE_05", 11, PHOENIX_AI, what="a Phoenix AI ferrule for 0.5mm², into a screw terminal",
+              per_core=True),
+    _terminal("FERRULE_15", 15, PHOENIX_AI, what="a Phoenix AI ferrule for 1.5mm², into a screw terminal",
+              per_core=True),
 )}
 PLAIN_END = sourced(10 * mm, PLAIN_TYPICAL)  # a port with no terminal, or a panel Connector (USB_C): its allowance
 

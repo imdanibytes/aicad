@@ -26,7 +26,7 @@ flat)`:
 | `measure` | `expr` (a string, or a list of them: M2d Task 8), `checks?` | `aicad.kernel.measure_expr.measure`: `{"expr", "value", "location"?}`; for a list, `{"results": [...]}` |
 | `query` | `selector`, `render?`, `view?`, `size?`, `checks?` | `aicad.kernel.query.query`, `png` base64 |
 | `render` | `part?` (full, or relative to the root), `views?`, `size?`, `highlight?` (paths, full or relative to the root), `labels?`, `section?`, `checks?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}` |
-| `export` | `format`, `part?`, `out_dir?` | `aicad.kernel.export.export`: `{"format", "files", ...}` |
+| `export` | `format` (`stl`, `3mf`, `step`, or W1's `cables`), `part?`, `out_dir?`, `each?`, `checks?` (W1: false skips them for a geometry format) | `aicad.kernel.export.export`: `{"format", "files", ...}` |
 | `catalog` | `query`, `root?` | `{"query", "items": [...], "fits", "cards": [{"name", "title"}]}` |
 | `card` | `name?` | `{"cards": [{"name", "title", "keywords", "summary"}]}` (and `"broken": [{"name", "error"}]` when a card module does not import), or `{"card": ...}` (`aicad.cards.card_data`) |
 | `test` | `dir`, `debug?`, `determinism?`, `checks?` (L1) | `run_tests()` |
@@ -38,8 +38,10 @@ model's checks unless `checks` is true (`runs_checks`): they read the tree
 and the geometry, the checks are `build`'s verdict and most of a cold
 build, and a pose given by override fails checks by design. `render` with
 `highlight=["diagnostics"]` runs them, since it marks the failed checks,
-unless `checks` is false. `export` always runs them: it reports the failed
-checks of what it writes.
+unless `checks` is false. `export` runs them unless `checks` is false (W1:
+a STEP of the router waited six minutes on them): it reports the failed
+checks of what it writes; `format="cables"` reads `cables_ok`'s records, so
+it refuses `checks=false`.
 
 `run_tests(dir)` is the directory runner behind `aicad test`: it builds the
 main part of every `parts/*.py` under `dir` (the project root), skips
@@ -144,9 +146,9 @@ def runs_checks(name: str, params: dict) -> bool:
     """Whether the build behind action `name` runs the model's checks: every
     action's does but those in `READS`, which do when `checks` is true, and
     `render`'s with `highlight=["diagnostics"]` (it marks the failed checks)
-    unless `checks` is false."""
+    unless `checks` is false; `export`'s unless `checks` is false (W1)."""
     if name not in READS:
-        return True
+        return name != "export" or params.get("checks") is not False
     if params.get("checks") is not None:
         return params["checks"]
     return name == "render" and params.get("highlight") == ["diagnostics"]
@@ -390,6 +392,10 @@ def _export(result, params) -> dict:
     from aicad.kernel.query import part_node
     from aicad.paths import UnknownPathError
 
+    if params["format"] == "cables" and params.get("checks") is False:  # W1: the cut list is cables_ok's records
+        return {"format": "cables", "error": {"code": "bad-export-args", "message": (
+            "--format cables reads cables_ok's records (each cable's worst pose and cut length), so it runs the "
+            "checks: drop --no-checks")}}
     out = export(result, params["format"], part=params["part"], out_dir=params["out_dir"], each=params["each"])
     error = out.get("error") if isinstance(out, dict) else None
     if error and error.get("code") == "unknown-path" and params["part"] is not None and result.built is not None:
@@ -793,7 +799,7 @@ ACTIONS: dict[str, Action] = {
     }, needs_build=True),
     "export": Action(_export, {
         **BUILD_PARAMS, "format": REQUIRED_STRING, "part": STRING_OR_NULL, "out_dir": STRING_OR_NULL,
-        "each": BOOL,
+        "each": BOOL, "checks": CHECKS,
     }, needs_build=True),
     "catalog": Action(_catalog, {"query": REQUIRED_STRING, "root": STRING_OR_NULL}, needs_build=False),
     "card": Action(_card, {"name": STRING_OR_NULL}, needs_build=False),

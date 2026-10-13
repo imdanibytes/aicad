@@ -86,7 +86,7 @@ from aicad.kernel.query import part_node
 from aicad.profile import Profile, find_root
 from aicad.timing import timed
 
-FORMATS = ("stl", "3mf", "step")
+FORMATS = ("stl", "3mf", "step")  # the geometry formats; W1's "cables" is `kernel.cable_export`'s
 BAD_ARGS_CODE = "bad-export-args"
 ANGULAR_DEFLECTION = 0.2  # rad
 STEP_TIME_STAMP = "2000-01-01T00:00:00"  # fixed, so the file is byte-reproducible
@@ -140,6 +140,10 @@ def export(result, fmt: str, *, part=None, out_dir=None, profile: Profile | None
     With `each` (M6a), one file per part with a body, in its print pose.
     Never raises for a user mistake."""
     try:
+        if isinstance(fmt, str) and fmt.lower() == "cables":  # W1: the cut list and harness, from cables_ok's records
+            from aicad.kernel.cable_export import export_cables
+
+            return export_cables(result, part=part, out_dir=out_dir, each=each)
         out = (_export_each if each else _export)(result, fmt, part, out_dir, profile)
     except AicadError as err:
         if err.code in INTERNAL:  # an aicad bug, not the user's mistake
@@ -156,21 +160,32 @@ def _prepared(result, fmt, part, out_dir, profile):
     share: an unknown format, a build with errors or no geometry, a Tool."""
     name = fmt.lower() if isinstance(fmt, str) else fmt
     if name not in FORMATS:
-        raise AicadError(f"unknown export format {fmt!r}; use one of {', '.join(FORMATS)}", code=BAD_ARGS_CODE)
-    errors = [d for d in result.diagnostics if d.level == ERROR and d.suppressed_reason is None]
-    if errors:
-        raise ExportBlocked(errors)
-    if result.built is None:
-        raise AicadError("nothing to export: the build made no geometry", code="needs-body")
+        raise AicadError(f"unknown export format {fmt!r}; use one of {', '.join(FORMATS)}, or cables",
+                         code=BAD_ARGS_CODE)
+    blocked(result)
     node = result.built if part is None else part_node(result.built, part)
     if node.part.kind == "tool":
         raise AicadError(f"{node.part.path}: nothing to export: it is a Tool, which only cuts and carries no "
                          "material; export the part it cuts", code="needs-body")
     profile = profile or getattr(result, "profile", None) or Profile()
+    return name, node, profile, out_root(result, out_dir)
+
+
+def out_root(result, out_dir) -> Path:
+    """Where an export writes: `out_dir`, else `out/` under the project root (W1: `--format cables` shares it)."""
     if out_dir is None:
         root = Path(result.root) if getattr(result, "root", None) is not None else find_root(Path.cwd())
         out_dir = root / "out"
-    return name, node, profile, Path(out_dir).resolve()
+    return Path(out_dir).resolve()
+
+
+def blocked(result) -> None:
+    """Refuse a build with unsuppressed errors (`export-blocked`) or no geometry (`needs-body`): every format's."""
+    errors = [d for d in result.diagnostics if d.level == ERROR and d.suppressed_reason is None]
+    if errors:
+        raise ExportBlocked(errors)
+    if result.built is None:
+        raise AicadError("nothing to export: the build made no geometry", code="needs-body")
 
 
 def _tail(result, out: dict) -> dict:

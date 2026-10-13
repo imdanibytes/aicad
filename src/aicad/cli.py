@@ -10,7 +10,7 @@
                                               the matching faces
     aicad render  TARGET [--views iso,top] [--checks]
                                               PNGs written to <root>/out/
-    aicad export  TARGET --format stl|3mf|step
+    aicad export  TARGET --format stl|3mf|step|cables [--no-checks]
     aicad compare FILE [FILE ...] [--option "NAME FILE [-o K=V ...]"]
                                               two or more options side by side: one sheet of
                                               renders, numbers, checks, lints and differences
@@ -76,8 +76,10 @@ which buried the one line asked for (plotter after-probe 3, stuck point
 follow the output, as before; `--no-checks` is the default spelled out;
 `render --highlight diagnostics` runs them, since it marks the failed
 checks. Without them the JSON's `build` block says `"checked": false` and
-a failed build's counts line `checks not run`. `build`, `test`,
-`export` and `compare` always run them.
+a failed build's counts line `checks not run`. `build`, `test` and
+`compare` always run them; `export` does unless `--no-checks` (W1: a
+geometry format's file does not need them), and `--format cables` (the cut
+list and harness, read from `cables_ok`'s records) refuses `--no-checks`.
 
 `aicad build`'s text ends, after the rows, with the skills block
 (`replies.skills_lines`): `skills: <name>, ... (aicad skill NAME,
@@ -414,7 +416,7 @@ def cmd_render(args) -> int:
 
 def cmd_export(args) -> int:
     built = _build(args, "export", format=args.format, part=args.part,
-                   out_dir=str(Path(args.out).resolve()) if args.out else None, each=args.each)
+                   out_dir=str(Path(args.out).resolve()) if args.out else None, each=args.each, checks=args.checks)
     if isinstance(built, int):
         return built
     result, out, root, _ = built
@@ -687,8 +689,14 @@ def parser() -> argparse.ArgumentParser:
                      "print_direction up, on z = 0), as <part>-print-<view>.png; a machined (cnc) part has none")
     cmd.add_argument("--checks", action=argparse.BooleanOptionalAction, help=CHECKS_HELP)
 
-    cmd = add("export", cmd_export, "write STL, 3MF or STEP to <root>/out", [builds, limit, writes])
-    cmd.add_argument("--format", required=True, choices=("stl", "3mf", "step"))
+    cmd = add("export", cmd_export, "write STL, 3MF or STEP to <root>/out, or the cables' cut list and harness",
+              [builds, limit, writes])
+    cmd.add_argument("--format", required=True, choices=("stl", "3mf", "step", "cables"),
+                     help="cables (W1): <out>/cables/<root>.cuts.tsv and <root>.harness.yml (WireViz), from "
+                     "cables_ok's records; wireviz runs on the harness when it is on PATH")
+    cmd.add_argument("--checks", action=argparse.BooleanOptionalAction,
+                     help="run the model's checks (the default): --no-checks skips them for stl, 3mf or step (a "
+                     "large model's checks are most of its build); --format cables refuses it")
     cmd.add_argument("--part", help="export this part's subtree only: its path, full or relative to the root part")
     cmd.add_argument("--each", action="store_true", help="one file per part with a body, each in its print pose "
                      "(print_direction up, its lowest point on z = 0, centred), under <out>/print/; a machined part "

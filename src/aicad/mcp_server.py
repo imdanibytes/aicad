@@ -620,8 +620,9 @@ class AicadTools:
 
         return await self._building("render", file, root, params, text, images=images, out_arg=out)
 
-    async def export(self, file: File, format: Annotated[Literal["stl", "3mf", "step"], Field(
-            description="the file format")],
+    async def export(self, file: File, format: Annotated[Literal["stl", "3mf", "step", "cables"], Field(
+            description="the file format; cables (W1): the cut list and WireViz harness, under <out>/cables/, from "
+                        "cables_ok's records")],
                      part: Part = None, out: Out = None, overrides: Overrides = None, root: Root = None,
                      debug: Debug = False,
                      each: Annotated[bool, Field(description="one file per part with a body, each in its print "
@@ -629,10 +630,14 @@ class AicadTools:
                                                              "(process cnc) its STEP as modelled, under "
                                                              "<root>/out/machine/, whatever the format; alike "
                                                              "pattern instances are one file; bought-in parts "
-                                                             "(process none) beside made ones skipped")] = False
+                                                             "(process none) beside made ones skipped")] = False,
+                     checks: Annotated[bool | None, Field(
+                         description="false skips the model's checks for stl, 3mf or step (a large model's checks "
+                                     "are most of its build); cables refuses it (it reads cables_ok's records)")] = None
                      ) -> CallToolResult:
-        """Write the part as STL, 3MF or STEP to <root>/out/ (or `out`). Refused (`export-blocked`) while the
-        build has errors. `each`: per-piece print files, and a machined part's STEP.
+        """Write the part as STL, 3MF or STEP to <root>/out/ (or `out`), or (`cables`, W1) its cables' cut list
+        and WireViz harness under <root>/out/cables/. Refused (`export-blocked`) while the build has errors, and for
+        `cables` while a `cables_ok` line fails. `each`: per-piece print files, and a machined part's STEP.
 
         Returns `wrote /abs/out/enclosure.stl  27484 bytes`, then triangles, warnings and failed checks; with
         `each`, a line per file naming its part, count and triangles. Structured: `{"format", "files": [{"path"
@@ -641,7 +646,8 @@ class AicadTools:
         a bought-in part (process none) beside parts that are made is not written."""
         project = project_root(root, file)
         out_dir = str(self._out_dir(out, root, project)) if out else None
-        params = self._params(file, overrides, root, debug, format=format, part=part, out_dir=out_dir, each=each)
+        params = self._params(file, overrides, root, debug, format=format, part=part, out_dir=out_dir, each=each,
+                              checks=checks)
         return await self._building("export", file, root, params, lambda output, _: export_text(output),
                                     out_arg=out)
 

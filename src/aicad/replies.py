@@ -700,6 +700,8 @@ def export_text(out: dict) -> list[str]:
         notes.append(out["note"])
     if notes:
         lines.append(", ".join(notes))
+    if out.get("wireviz"):  # W1: --format cables, whether wireviz drew the harness
+        lines.append(out["wireviz"]["message"])
     return lines
 
 

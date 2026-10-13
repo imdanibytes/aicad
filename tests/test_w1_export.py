@@ -1,0 +1,206 @@
+"""`aicad export --format cables` (W1 spec §7) and `export --no-checks` (Decision 28): the cut list and the WireViz
+harness read from `cables_ok`'s records, the refusals, and the CLI and MCP surface. A project: a NEMA 17 on a
+carriage, its stock lead (LEAD_17HS19: 1000mm, its colours and pins sourced) to a junction, a CF10_4X05C from there
+through an IGUS_08_30_R48 to a ferrule on the base."""
+import json
+import shutil
+
+import pytest
+
+from aicad.cli import main
+from aicad.kernel.cable_export import yaml_text
+from aicad.kernel.export import export
+from aicad.project import build_file
+
+RIG = '''from aicad import Assembly, Box, Datum, Length, Part, mm
+from aicad.kits import mech
+from aicad.parts import FERRULE_05, JST_XH, Cable, DragChain, Nema, cables_ok, frame_data as fd
+
+LEAD = Nema(17, lead="LEAD_17HS19").record().lead_frame.at  # the lead port in the motor's own frame
+
+
+class Base(Part):
+    process = "none"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(700 * mm, 300 * mm, 20 * mm).at(0 * mm, 0 * mm, -20 * mm)
+        self.t_frame = Datum.frame(at=(-150 * mm, 0 * mm, 30 * mm), normal="+x")
+        self.port("t", self.t_frame, hardware=FERRULE_05)
+
+
+class Carriage(Part):
+    process = "none"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(120 * mm, 80 * mm, 10 * mm).at(0 * mm, 0 * mm, 200 * mm)
+        self.j_frame = Datum.frame(at=(-150 * mm, 0 * mm, 160 * mm), normal="+x")
+        self.port("j", self.j_frame, hardware=JST_XH)
+
+
+class Unchecked(Assembly):
+    pos: Length = 0 * mm
+    chain_name = "IGUS_08_30_R48"
+
+    def build(self):
+        spec = fd.drag_chain(self.chain_name)
+        h = 2 * spec.r.value + spec.outer_h.value / 2
+        self.base = Base()
+        self.chain = DragChain(spec=spec, stroke=300 * mm, position=self.pos, separator=1.5 * mm, tray=self.base)
+        self.carriage = Carriage().at(self.pos, 0 * mm, (h - 160) * mm)
+        self.motor = Nema(17, lead="LEAD_17HS19").at(self.pos + (-250 - LEAD[0]) * mm, (100 - LEAD[1]) * mm,
+                                                     (h - LEAD[2]) * mm)
+        self.slide = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=self.pos,
+                                chains=[self.chain], carried=[self.motor])
+        self.lead = Cable("LEAD_17HS19", ends=(self.motor.lead, self.carriage.j))
+        self.z = Cable("CF10_4X05C", ends=(self.carriage.j, self.base.t), via=[self.chain])
+
+
+class Rig(Unchecked):
+    def checks(self):
+        yield from cables_ok(self, by=[self.slide])
+
+
+class Tight(Rig):
+    chain_name = "IGUS_08_10_R25"  # CF10_4X05C needs R35: bend fails
+
+
+class Bare(Part):
+    def build(self):
+        self.body = Box(10 * mm, 10 * mm, 10 * mm)
+'''
+# WireViz 0.4.1's syntax.md (2024-07-13): the keys aicad writes, each documented there
+WIREVIZ_KEYS = {"top": {"metadata", "connectors", "cables", "connections"},
+                "metadata": {"title", "notes"},
+                "connector": {"type", "pincount", "pinlabels"},
+                "cable": {"wirecount", "gauge", "length", "shield", "type", "colors"}}
+
+
+@pytest.fixture(scope="module")
+def project(tmp_path_factory):
+    root = tmp_path_factory.mktemp("w1_export")
+    (root / "project.toml").write_text("")
+    (root / "parts").mkdir()
+    (root / "parts" / "rig.py").write_text(RIG)
+    return root
+
+
+@pytest.fixture(scope="module")
+def written(project):
+    result = build_file("parts/rig.py:Rig", root=project)
+    out = export(result, "cables")
+    assert "error" not in out, out
+    return result, out, project / "out" / "cables"
+
+
+def _records(result) -> dict:
+    return {i["value"]: {j.name: j.value for j in c.inputs} for c in result.checks
+            for i in [x.to_dict() for x in c.inputs if x.name == "cable"] if any(x.name == "cut" for x in c.inputs)}
+
+
+def test_it_writes_the_cut_list_and_the_harness(written):
+    result, out, folder = written
+    assert [f["path"] for f in out["files"]] == [str(folder / "rig.cuts.tsv"), str(folder / "rig.harness.yml")]
+    assert out["format"] == "cables" and out["failed_checks"] == [] and "wireviz" in out
+
+
+def test_a_row_per_cable_with_its_terms(written):
+    """Spec §7: each term with its provenance, L_cut and its band, the poses, the marks, g/m and weight."""
+    result, _, folder = written
+    lines = (folder / "rig.cuts.tsv").read_text().splitlines()
+    assert lines[0].startswith("# rig: cut list (aicad W1)") and lines[1] == "# warnings: none"
+    head = lines[2].split("\t")
+    rows = {r.split("\t")[0]: dict(zip(head, r.split("\t"))) for r in lines[3:5]}
+    records = _records(result)
+    assert rows["rig.z"]["cut mm"] == f"{records['rig.z']['cut'].value:g}"  # each by its full path, as export's
+    z = rows["rig.z"]
+    assert (z["spec"], z["cores"], z["mm2"], z["od mm"]) == ("CF10_4X05C", "4", "0.5", "7")
+    assert z["end a"] == "JST_XH" and z["end a mm"] == "10 (typical)" and z["end b mm"] == "11 (sourced)"
+    assert z["slack"] == "0.05 (typical)" and z["band mm"] == "51" and z["g/m"] == "68"
+    assert z["clamp marks from end a"].startswith("chain.moving 167.5mm; chain.fixed ")
+    lead = rows["rig.lead"]  # the 17HS19's own 1000mm lead: not cut
+    assert lead["end a mm"] == "0 (measured)" and lead["chain mm"] == "0" and lead["worst pose"] == "as built"
+    assert lead["cut mm"] == "1000 (stock: not cut)" and lead["band mm"] == ""
+
+
+def test_the_to_buy_and_chains_blocks(written):
+    result, _, folder = written
+    text = (folder / "rig.cuts.tsv").read_text()
+    records = _records(result)
+    buy = text.split("# to buy\n")[1].split("\n\n")[0].splitlines()
+    assert buy[0] == "item\tquantity\tunit"
+    assert f"CF10_4X05C\t{round(records['rig.z']['cut'].value / 1000, 2):g}\tm" in buy
+    assert "JST_XH\t2\tterminals" in buy and "FERRULE_05\t1\tferrules" in buy
+    assert not any(b.startswith("LEAD_17HS19") for b in buy)
+    assert "# not bought by the metre: rig.lead (LEAD_17HS19, 1000mm stock lead)" in text
+    chains = text.split("# chains\n")[1].splitlines()
+    assert chains[1] == "rig.chain\tIGUS_08_30_R48\t| CF10_4X05C |\tCF10_4X05C 8mm\t1.5mm\t9%"
+
+
+def test_the_harness_is_wirevizs_keys_straight_through(written):
+    """Spec §7: a connector per end port (the junction one, with two cables), a cable per Cable, pin i to wire i;
+    the 17HS19's lead with its sourced colours and pin labels; only keys WireViz 0.4.1 documents."""
+    result, _, folder = written
+    harness = json.loads((folder / "rig.harness.yml").read_text())
+    assert set(harness) == WIREVIZ_KEYS["top"] and set(harness["metadata"]) <= WIREVIZ_KEYS["metadata"]
+    assert set(harness["connectors"]) == {"rig.motor.lead", "rig.carriage.j", "rig.base.t"}
+    assert all(set(c) <= WIREVIZ_KEYS["connector"] for c in harness["connectors"].values())
+    assert all(set(c) <= WIREVIZ_KEYS["cable"] for c in harness["cables"].values())
+    assert harness["connectors"]["rig.carriage.j"] == {"pincount": 4, "type": "JST_XH", "pinlabels": ["A+", "A-", "B+", "B-"]}
+    lead, z = harness["cables"]["rig.lead"], harness["cables"]["rig.z"]
+    assert lead["colors"] == ["BK", "GN", "RD", "BU"] and "gauge" not in lead and lead["length"] == 1.0
+    assert z == {"wirecount": 4, "length": _records(result)["rig.z"]["cut"].value / 1000, "type": "CF10_4X05C",
+                 "shield": True, "gauge": "0.5 mm2"}
+    assert harness["connections"][1] == [{"rig.carriage.j": [1, 2, 3, 4]}, {"rig.z": [1, 2, 3, 4]},
+                                         {"rig.base.t": [1, 2, 3, 4]}]
+    assert '"connections": [\n    [\n      {\n        "rig.motor.lead": [1, 2, 3, 4]' in \
+        (folder / "rig.harness.yml").read_text()  # a list of numbers on one line
+
+
+@pytest.mark.skipif(shutil.which("wireviz") is None, reason="wireviz is not on PATH (pipx install wireviz)")
+def test_wireviz_draws_it(written):
+    _, out, folder = written
+    assert out["wireviz"]["ran"], out["wireviz"]["message"]
+    assert (folder / "rig.harness.svg").is_file() and (folder / "rig.harness.bom.tsv").is_file()
+
+
+def test_yaml_text_is_json():
+    value = {"a": [1, 2], "b": [[{"c": [3]}]], "d": {}}
+    assert json.loads(yaml_text(value)) == value
+
+
+@pytest.mark.parametrize("target, words", [
+    ("Bare", "no Cable to cut: bare declares none"),
+    ("Unchecked", "unchecked declares 2 Cables and checks none: add yield from cables_ok(self, by=[...]) (the "
+                  "motions that move them) in Unchecked.checks()"),
+])
+def test_refusals(project, target, words):
+    out = export(build_file(f"parts/rig.py:{target}", root=project), "cables")
+    assert out["error"]["code"] == "bad-export-args" and words in out["error"]["message"], out
+
+
+def test_a_failing_cables_ok_writes_nothing(project, tmp_path):
+    out = export(build_file("parts/rig.py:Tight", root=project), "cables", out_dir=tmp_path)
+    assert out["error"]["code"] == "export-blocked" and "cables_ok fails, so no cut list" in out["error"]["message"]
+    assert "tight.cables_ok(z): bend" in out["error"]["message"] and not (tmp_path / "cables").exists()
+
+
+def test_the_cli(project, monkeypatch, capsys):
+    monkeypatch.chdir(project)
+    assert main(["export", "parts/rig.py:Rig", "--format", "cables"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].startswith(f"wrote {project / 'out' / 'cables' / 'rig.cuts.tsv'}  ")
+    assert lines[-1].startswith("wireviz ")
+    assert main(["export", "parts/rig.py:Rig", "--format", "cables", "--no-checks"]) == 1
+    assert "error: bad-export-args: --format cables reads cables_ok's records" in capsys.readouterr().out
+
+
+def test_no_checks_skips_them_for_a_geometry_format(project, monkeypatch, capsys):
+    """Decision 28: the baseline probe's STEP waited six minutes on the router's checks."""
+    monkeypatch.chdir(project)
+    assert main(["export", "parts/rig.py:Rig", "--format", "step", "--no-checks", "--json"]) == 0
+    reply = json.loads(capsys.readouterr().out)
+    assert reply["build"]["checked"] is False and reply["files"][0]["path"].endswith("rig.step")
+    assert main(["export", "parts/rig.py:Rig", "--format", "step", "--json"]) == 0
+    assert "checked" not in json.loads(capsys.readouterr().out)["build"]  # said only when they did not run

@@ -242,6 +242,24 @@ def test_a_plug_cuts_a_connector_not_a_terminal():
         Plug(connector=cd.JST_XH)
     assert "JST_XH is a Terminal (a cable's end: a crimp housing or a ferrule, no envelope): a Plug cuts a " \
            "Connector's envelope, like USB_C" in err.value.message, err.value.message
+    with pytest.raises(ParamError) as err:
+        Plug(connector=Terminal("MY_PLUG", allowance=12 * mm))
+    assert "MY_PLUG is a Terminal (a cable's end" in err.value.message, err.value.message
+
+
+@pytest.mark.parametrize("given", ["USB_C", cd.CF9_4X05, 5])
+def test_a_plug_given_anything_else_keeps_its_old_refusal(given):
+    """The Terminal wording is the spec's for a Terminal only: a string, a bolt or a cable is refused as before W1."""
+    from aicad.catalog import M3
+    from aicad.core.part import ParamError
+    from aicad.kits.electronics import Plug
+
+    for value in (given, M3):
+        with pytest.raises(ParamError) as err:
+            Plug(connector=value)
+        assert err.value.message.startswith("Plug.connector: expected a Connector like USB_C, got "), \
+            err.value.message
+        assert "a cable's end" not in err.value.message and err.value.code == "unknown-param"
 
 
 def test_a_nemas_cable_leaves_its_connector():
@@ -254,6 +272,23 @@ def test_a_nemas_cable_leaves_its_connector():
     assert Nema(17, 40 * mm, lead="LEAD_17HS19").spec.lead == "LEAD_17HS19"
     with pytest.raises(PartError, match=r"Nema lead 'CF9_4X05'.*stock leads LEAD_17HS19, LEAD_23HS22"):
         Nema(17, 40 * mm, lead="CF9_4X05")
+
+
+def test_a_nemas_lead_of_your_own_is_a_cable_from_its_lead_port():
+    """Task 2 review: the refusal named a registration that doesn't exist. It names the route that works: no lead=,
+    and your lead a Cable from the motor's lead port with its CableSpec (stock=), which the rules read as given. The
+    catalogue's own lead passed as itself is taken by its name."""
+    assert Nema(17, 40 * mm, lead=cd.LEAD_17HS19).spec.lead == "LEAD_17HS19"
+    mine = CableSpec("MY_LEAD", od=4 * mm, cores=4, flex_rated=False, stock=500 * mm, source="its drawing")
+    for given in ("MY_LEAD", mine):
+        with pytest.raises(PartError) as err:
+            Nema(17, 40 * mm, lead=given)
+        message = err.value.message
+        assert "registered" not in message and "stock leads LEAD_17HS19, LEAD_23HS22" in message, message
+        assert "a lead of your own is no lead= here and Cable(CableSpec(" in message and \
+            "ends=(motor.lead, junction))" in message, message
+        shown = _made(message[message.index("Cable(CableSpec(") + len("Cable("):], "CableSpec")
+        assert shown.stock.value == 500 and not shown.flex_rated and shown.stock.source.title == "its drawing"
 
 
 def test_a_spindles_and_a_servos_cable_leave_them():

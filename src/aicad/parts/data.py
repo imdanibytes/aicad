@@ -437,14 +437,20 @@ def nema(size: int = 17, length: Quantity | None = None, torque: Quantity | None
 
 
 def _lead(name) -> str:
-    """A stock lead's catalogue name (W1: a `CableSpec` with a `stock` length), else `bad-part` naming them."""
+    """A stock lead's catalogue name (W1: a `CableSpec` with a `stock` length; the catalogue's own spec passed as
+    itself is taken by its name), else `bad-part` naming them and the route for a lead of your own: no `lead=`, and a
+    `Cable` of its `CableSpec` from the motor's `lead` port (the name only words one `reaches` line)."""
     from aicad.parts.cable_data import CABLES
 
+    if isinstance(getattr(name, "name", None), str) and CABLES.get(name.name.upper()) is name:
+        name = name.name
     key = name.strip().upper() if isinstance(name, str) else None
     if key not in CABLES or CABLES[key].stock is None:
         leads = ", ".join(k for k, c in CABLES.items() if c.stock is not None)
-        _refuse("Nema lead", name, f"stock leads {leads}", 'CableSpec(name="MY_LEAD", od=4*mm, cores=4, flex_rated=False, '
-                'stock=500*mm, source="its drawing") registered as your own, or no lead=')
+        raise PartError(f"Nema lead {value_text(name)}: aicad.parts has stock leads {leads}; a lead of your own is no "
+                        f"lead= here and Cable(CableSpec(name=\"MY_LEAD\", od=4*mm, cores=4, flex_rated=False, "
+                        f"stock=500*mm, source=\"its drawing\"), ends=(motor.lead, junction)) (its length line and "
+                        f"reaches read its stock)", source=caller_source())
     return key
 
 

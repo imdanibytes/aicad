@@ -2162,6 +2162,38 @@ def _probe(node: Built, decl: RigidSweep, ux: _Unit | None, uy: _Unit | None, x:
     return at
 
 
+def _cable_shapes(bands: "_Bands", names: list, moves: dict, key) -> list:
+    """Each free span of the re-solved cables `names` at `moves` (`key` names the step or probe): whether it can't
+    turn, and its length."""
+    return [(f.span is None, f.length) for name in names for f in bands.solved(name, moves, key).free]
+
+
+def _jumped(a: list, b: list, limit: float) -> bool:
+    """Whether a cable's spans changed shape between two poses (`_cable_shapes`): one can turn at one and not the
+    other, or its length changed by more than `limit`, the most its ends' motion moves it (Decision 33's jump: the
+    shortest word changing)."""
+    return any(p[0] != q[0] or abs(p[1] - q[1]) > limit + 1e-9 for p, q in zip(a, b))
+
+
+def _cable_jump(node: Built, decl: RigidSweep, bands: "_Bands", x: Built, y: Built, units: dict, scale: float):
+    """`jump(t0, t1)` for `_refine` when `x` or `y` is a re-solved cable (W1 fix, Task 3 review I1): whether its spans
+    change shape between t0 and t1 (`_jumped`, `scale` the stroke's bound per unit of t), solved as the probe solves
+    them; None for a pair with no cable."""
+    names = [k for k in (rel(node, x.part), rel(node, y.part)) if k in bands.belts and _is_cable(bands.belts[k])]
+    if not names:
+        return None
+    follows = {rel(node, p) for f in decl.followers for p in f.moving}
+    lifted = rel(node, x.part) in follows or rel(node, y.part) in follows
+
+    def shape(t: float) -> list:
+        moves = _step_moves(node, decl, decl.between(t)[1])
+        if lifted:
+            moves = _followed(node, decl, moves, units, None, 0)
+        return _cable_shapes(bands, names, moves, ("t", t))
+
+    return lambda t0, t1: _jumped(shape(t0), shape(t1), (t1 - t0) * scale)
+
+
 def _first_touch(decl: RigidSweep, probe, t0: float, t1: float, sample: Sample | None) -> Sample | None:
     """Bisect from `t0` (apart) to `t1` (touching, `sample` or None for a step's own) down to `REFINE` of stroke:
     the touch nearest `t0`, so a failure names where the parts first meet (D1 fix round 1), else `sample`."""
@@ -2176,18 +2208,22 @@ def _first_touch(decl: RigidSweep, probe, t0: float, t1: float, sample: Sample |
 
 
 def _refine(decl: RigidSweep, probe, values: list, touching: list, translates: bool,
-            both: bool = False) -> tuple[int, Sample] | None:
+            both: bool = False, jump=None) -> tuple[int, Sample] | None:
     """A continuous sweep's pair between its steps (D1): its first touch along the stroke, found after step k,
     as `(k, sample)`, else None. Between two steps it is apart at, where their distances (or their boxes' gaps,
     lower bounds) sum to no more than the stroke moved between them, it may meet there: bisect (`translates`
     only: the 1-Lipschitz bound of a translation; `both`, each unit moving, doubles it) until proved apart or
     touching, down to `REFINE` of stroke. Before a step it touches at, bisect from the step before
-    (`_first_touch`). A touch found is moved back to where the parts first meet."""
+    (`_first_touch`). A touch found is moved back to where the parts first meet. `jump(t0, t1)` (W1 fix: a
+    re-solved cable, `_cable_jump`): the bound does not hold across an interval where a span changes shape, so
+    such an interval is bisected however far apart its ends read."""
     clear = decl.clear.value
     scale = decl.stroke * (2.0 if both else 1.0)
 
     def walk(t0: float, d0: float, t1: float, d1: float):
-        if d0 + d1 > (t1 - t0) * scale + 2 * clear or (t1 - t0) * decl.stroke <= REFINE:
+        if (t1 - t0) * decl.stroke <= REFINE:
+            return None
+        if d0 + d1 > (t1 - t0) * scale + 2 * clear and (jump is None or not jump(t0, t1)):
             return None
         tm = (t0 + t1) / 2
         dm, hit = probe(tm)
@@ -2214,20 +2250,45 @@ def _refine(decl: RigidSweep, probe, values: list, touching: list, translates: b
 
 def _swing_stroke(node: Built, decl: RigidSweep, units: dict) -> float:
     """A swing's bisection bound (G2b): the farthest corner of its moving parts' boxes from its axis, times its turn
-    in radians."""
+    in radians. A cable re-solved at its steps (W1 fix, soundness review 2): the arc at an end the swing moves turns
+    with it, its centre at most R further out and its points 2R (its spans' largest radius), so each such end's
+    distance from the axis plus 2R reaches too (`_cable_reach`); its line lies between its arcs."""
     about, span, moving = decl.swing
     frame = port_frame(node, about)
     o, n = frame.origin, frame.n
+
+    def out(c) -> float:
+        rel = tuple(a - b for a, b in zip(c, o))
+        along = sum(a * b for a, b in zip(rel, n))
+        return math.sqrt(max(sum(a * a for a in rel) - along * along, 0.0))
+
     reach = 0.0
     for part in moving:
         box = _unit(units, _unit_of(node, part, decl)).box_at(None)
         lo, hi = box.CornerMin(), box.CornerMax()
         x0, y0, z0, x1, y1, z1 = lo.X(), lo.Y(), lo.Z(), hi.X(), hi.Y(), hi.Z()
         for c in ((x, y, z) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)):
-            rel = tuple(a - b for a, b in zip(c, o))
-            along = sum(a * b for a, b in zip(rel, n))
-            reach = max(reach, math.sqrt(max(sum(a * a for a in rel) - along * along, 0.0)))
+            reach = max(reach, out(c))
+    for cable in (b for b in decl.belts if _is_cable(b)):
+        reach = max(reach, _cable_reach(node, decl, cable, out))
     return reach * math.radians(span)
+
+
+def _cable_reach(node: Built, decl: RigidSweep, cable, out) -> float:
+    """How far from a swing's axis a cable's points reach (`out`: a point's distance from it): each stop the swing
+    moves (its way at a step differs from its way at the first), its distance plus twice the cable's largest span
+    radius; 0 when the swing moves none."""
+    from aicad.kernel.cables import cable_plan, stop_way
+
+    poses = [_step_moves(node, decl, motions) for _, motions in decl.steps]
+    radius = max((r for r, _ in cable_plan(node, cable).radii), default=0.0)
+    reach = 0.0
+    for port in cable.stops:
+        first, *rest = (stop_way(node, port, moves) for moves in poses)
+        if any(math.dist(first.point, w.point) > 1e-9 or math.dist(first.direction, w.direction) > 1e-12
+               for w in rest):
+            reach = max(reach, out(first.point) + 2 * radius)
+    return reach
 
 
 FOLLOW_TOL = 0.01  # mm: a follower's position is bisected to this
@@ -2363,7 +2424,11 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
                 continue
             if continuous and _refines(node, x, y, turning):
                 scale = decl.stroke * (2.0 if _both_move(node, x, y, moving, bands) else 1.0)
-                if any(gap[k] + gap[k + 1] <= (decl.ts[k + 1] - decl.ts[k]) * scale + 2 * SWEEP_MARGIN
+                names = [n for n in (rel(node, x.part), rel(node, y.part))
+                         if n in bands.belts and _is_cable(bands.belts[n])]
+                shapes = [_cable_shapes(bands, names, moves, ("step", k)) for k, (_, moves) in enumerate(steps)]
+                if any(gap[k] + gap[k + 1] <= (decl.ts[k + 1] - decl.ts[k]) * scale + 2 * SWEEP_MARGIN or
+                       _jumped(shapes[k], shapes[k + 1], (decl.ts[k + 1] - decl.ts[k]) * scale)
                        for k in range(len(gap) - 1)):
                     if between is not None:  # never measured at a step: it may meet between two, refined below
                         between.append((x.part.path, y.part.path))
@@ -2410,8 +2475,9 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
                 probe = _probe(node, decl, None if rel(node, x.part) in bands else _unit(units, x),
                                None if rel(node, y.part) in bands else _unit(units, y), x, y, axis, bands, units)
                 both = _both_move(node, x, y, moving, bands)
+                jump = _cable_jump(node, decl, bands, x, y, units, decl.stroke * (2.0 if both else 1.0))
                 found = _refine(decl, probe, values[key], touching.get(key, [False] * len(steps)),
-                                _refines(node, x, y, turning), both)
+                                _refines(node, x, y, turning), both, jump)
                 if found is not None:
                     later.setdefault(found[0], []).append(found[1])
     return [s for k in range(len(steps)) for s in (*per_step[k], *later.get(k, ()))]

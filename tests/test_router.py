@@ -33,10 +33,11 @@ def _input(check, name):
 
 
 def test_it_builds_clean(router):
-    """W1 Task 9: its one warning, chain-separator, is allowed (series 08's separators are unpublished)."""
+    """W1 Task 9: its one warning, chain-separator, is allowed (series 08's separators are unpublished). W1 Task 9b
+    (its review's minor 6): that one, no other suppressed warning."""
     assert router.ok and not [d for d in router.diagnostics if d.level in ("error", "warning")
-                              and d.suppressed_reason is None], [d.message for d in router.diagnostics
-                                                                 if d.level != "info"]
+                              and not (d.code == "chain-separator" and d.suppressed_reason)], \
+        [d.message for d in router.diagnostics if d.level != "info"]
     assert all(c.passed and c.warns in (None, "chain-separator") for c in router.checks), \
         [c.message for c in router.checks if not c.passed or c.warns]
 
@@ -92,7 +93,9 @@ def test_the_y_rapid_passes_at_48v(router):
 
 def test_every_bought_parts_screws_fit_and_are_reached(router):
     fits, reaches = _checks(router, "screw_fits"), _checks(router, "reach")
-    assert (len(fits), len(reaches)) == (49, 40), (len(fits), len(reaches))
+    # W1 Task 9b: 51 and 42, the chain's riser's two M4 and the cable mast's two into X's plate (49 and 40 before)
+    assert (len(fits), len(reaches)) == (51, 42), (len(fits), len(reaches))
+    assert {"reach(riser.screws)", "reach(mast.screws)"} <= {c.name for c in reaches if c.path == "router.x"}
     for stage in STAGES:  # the rails, the nut, the BK10, the BF10, the motor and the coupler's clamp screws
         names = {c.name.split(" at ")[0] for c in reaches if c.path == stage}
         assert {"reach(rails[0].holes)", "reach(rails[1].holes)", "reach(nut.holes)", "reach(bk.holes)",
@@ -130,8 +133,9 @@ def test_xs_drag_chain_lies_on_the_beam_whole(router):
 def test_the_feet_carry_the_machine(router):
     [c] = _checks(router, "feet_ok")
     assert c.passed and c.warns is None, c.message
-    # W1 Task 9: 49kg with its cables, the wider chain, the mast and the post (48.3 before)
-    assert c.message.startswith("49kg on 5 feet") and "within NEWPORT_M_SA2_FT_70's 8kg to 12kg per foot" in \
+    # W1 Task 9: 49kg with its cables, the wider chain, the mast and the post (48.3 before). W1 Task 9b: 49.1kg with
+    # X's and Y's cables, the riser for the post and the mast down the plate's back face
+    assert c.message.startswith("49.1kg on 5 feet") and "within NEWPORT_M_SA2_FT_70's 8kg to 12kg per foot" in \
         c.message, c.message
 
 
@@ -185,9 +189,10 @@ def test_the_documented_moved_pose_builds_and_covers_its_area(moved):
         [c.message for c in others]
     # R1 batch 9: was 7.83kg; the beds' floor counterbores are deeper (7.5mm, so a stock M5x12 takes a T-nut). W1
     # Task 4: 7.83kg again: the open-channel chain weighs what the envelope did, its web on the bend's inside. W1
-    # Task 9: 7.95kg with the cables, the wider chain, the mast and the post
-    assert "feet[2] 7.95kg under NEWPORT_M_SA2_FT_70's 8kg to 12kg per foot" in others[0].message, others[0].message
-    assert "feet[2] carries 7.95kg" in _flat(DOC)
+    # Task 9: 7.95kg with the cables, the wider chain, the mast and the post. W1 Task 9b: 7.97kg with X's and Y's
+    # cables, the riser and the mast down the plate's back face
+    assert "feet[2] 7.97kg under NEWPORT_M_SA2_FT_70's 8kg to 12kg per foot" in others[0].message, others[0].message
+    assert "feet[2] carries 7.97kg" in _flat(DOC)
 
 
 # --- W1 Task 9: the cables ---------------------------------------------------------------------------------------
@@ -202,7 +207,8 @@ def test_its_cables_pass_cables_ok(router):
     """W1 spec §8: Z's stock lead to a junction behind X's chain, Z's chain cable and the spindle's through it, every
     rule passing; the chain's separator allowed, its bound 12mm."""
     rules = [c for c in router.checks if c.name.startswith("cables_ok(")]
-    assert len(rules) == 3 * 10 + 6 and all(c.passed for c in rules), [c.message for c in rules if not c.passed]
+    # W1 Task 9b (Step 7): X's and Y's motors' leads and extensions, 7 cables
+    assert len(rules) == 7 * 10 + 6 and all(c.passed for c in rules), [c.message for c in rules if not c.passed]
     width = _cable(router, "x.chain", "width")
     assert width.warns == "chain-separator" and "passes for a separator up to 12mm" in width.message, width.message
     assert "| CF10_4G15C | sep | CF10_4X05C |" in _cable(router, "x.chain", "stack").message
@@ -219,7 +225,8 @@ def test_the_spindle_span_rises_and_falls_with_z(router):
 
 
 def test_zs_lead_reaches_its_junction(router):
-    """Decision 34: Z's motor turned half round on its shaft, its lead leaves toward the post; 300mm reaches."""
+    """Decision 34: Z's motor turned half round on its shaft, its lead leaves toward the junction (W1 Task 9b: on the
+    chain's riser, 60mm behind its moving bracket); 300mm reaches."""
     reaches = _cable(router, "z_lead", "reaches")
     assert reaches.passed and "of LEAD_23HS22's 300mm" in reaches.message and "a coil to stow" in reaches.message, \
         reaches.message
@@ -227,10 +234,14 @@ def test_zs_lead_reaches_its_junction(router):
 
 
 def test_the_sweep_re_solves_its_cables(router):
-    """Along X alone the cables X bends (Z's lead and chain cable) are re-solved; the spindle's, which Z bends too, is
-    swept over X and Z together (the grid's lines), re-solved at every point of them."""
+    """The line along each slide names every cable in a pair of its class as re-solved, whether that slide bends it
+    or not (W1 Task 9 review, minor 5: X carries both of z_lead's ends; the still X and Y cables are in pairs with the
+    parts X moves); the spindle's, which X and Z both move, is proved over their whole box, re-solved at each pose."""
     [c] = _checks(router, "turns(x.plate, y.plate, x.z.plate)")
-    assert "(z_lead, z_cable, x.chain re-solved at every step)" in c.message, c.message
+    assert "(z_lead, z_cable, x_lead, x_cable, y_lead, y_cable, x.chain re-solved at every step)" in c.message, \
+        c.message
+    assert "with a cable these slides bend proved apart over the whole box" in c.message, c.message
+    assert "closest router.x.riser and router.sp_cable" in c.message, c.message
 
 
 def test_its_cut_list_exports(router, tmp_path):
@@ -239,5 +250,103 @@ def test_its_cut_list_exports(router, tmp_path):
     out = export(router, "cables", out_dir=tmp_path)
     assert "error" not in out, out
     rows = (tmp_path / "cables" / "router.cuts.tsv").read_text().splitlines()
-    assert {r.split("\t")[0] for r in rows[3:6]} == {"router.z_lead", "router.z_cable", "router.sp_cable"}
+    assert {r.split("\t")[0] for r in rows[3:10]} == {"router.z_lead", "router.z_cable", "router.sp_cable",
+                                                      "router.x_lead", "router.x_cable", "router.y_lead",
+                                                      "router.y_cable"}
     assert "chain-separator at router (allowed:" in rows[1]
+
+
+# --- W1 Task 9b: nothing floating --------------------------------------------------------------------------------
+
+
+def _leaves(built):
+    out = [built] if built.body is not None else []
+    for child in built.children.values():
+        out += _leaves(child)
+    return out
+
+
+def test_the_chains_moving_end_stands_on_its_riser(router):
+    """W1 Task 9b (Decision 30 overridden): X's chain's moving bracket on a riser screwed to X's plate's back face,
+    jointed to the bracket: the chain's mount, proved clear of its whole sweep once in each turns that sweeps them,
+    never read between the steps (the riser 0.01mm from the chain's end made the sweep rebuild the chain at every
+    bisection: 223s cold). Its two M4 fit and are reached, as the mast's are."""
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+
+    x = router.built.children["x"]
+    chain, riser, plate = (x.children[n] for n in ("chain", "riser", "plate"))
+    assert [(end, part.path) for end, part in chain.part.mounts] == [("moving", "router.x.riser")]
+    assert BRepExtrema_DistShapeShape(riser.shape, chain.shape).Value() == pytest.approx(0.01, abs=1e-6)  # END_GAP
+    assert BRepExtrema_DistShapeShape(riser.shape, plate.shape).Value() < 1e-6
+    [box] = _checks(router, "turns(x.plate, y.plate, x.z.plate)")
+    [own] = [c for c in router.checks if c.path == "router.x" and c.name.startswith("turns")]
+    assert "x.riser holds x.chain's moving bracket, clear of the chain's whole sweep past it (measured once)" in \
+        box.message, box.message
+    assert "riser holds chain's moving bracket" in own.message, own.message
+    fits = [c.message for c in _checks(router, "screw_fits") if c.path == "router.x"]
+    assert "M4x12 engages 6.0mm in the 8mm tapped hole (needs 4mm), coaxial within 0.00mm" in fits, fits  # the riser
+    assert "M4x20 engages 8.0mm in the 10mm tapped hole (needs 4mm), coaxial within 0.00mm" in fits, fits  # the mast
+
+
+def test_every_cable_starts_and_ends_on_material(router):
+    """W1 Task 9b (the user's "wires starting from nothing"): every end, clip and junction of every cable is on a
+    part: within the cable's radius, or a junction's housing (5.15mm), of its own part's body; the board's terminals,
+    ports of its tray (Decision 18), 2mm off the board's edge."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+    from OCP.gp import gp_Pnt
+
+    from aicad.core.part import port_origin
+    from aicad.kernel.cables import stop_way
+
+    top = router.built
+    bodies = {b.part.path: b for b in _leaves(top)}
+    cables = [v for v in vars(top.part).values() if type(v).__name__ == "Cable"]
+    assert len(cables) == 7, cables
+    for cable in cables:
+        for stop in cable.stops:
+            point = BRepBuilderAPI_MakeVertex(gp_Pnt(*stop_way(top, stop).point)).Vertex()
+            owner = port_origin(stop).owner.path
+            on = "router.board" if owner == "router.tray" else owner
+            gap = BRepExtrema_DistShapeShape(bodies[on].shape, point).Value()
+            assert gap <= 5.15 + 1e-6, (cable.path, str(stop), on, gap)
+
+
+def test_the_still_cables_pass_through_nothing(router):
+    """W1 Task 9b: turns sweeps each cable against the parts that move past it; a cable against a still part (the
+    extensions along the base past the beds, the leads past the motor plates) is read here, as built: every cable's
+    body clear of every part it does not sit on, and into none it does (its chain's fit is cables_ok's slot)."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+
+    from aicad.kernel.faces import volume
+
+    top = router.built
+    parts = [b for b in _leaves(top) if type(b.part).__name__ not in ("Cable", "DragChain")]
+    cables = [b for b in _leaves(top) if type(b.part).__name__ == "Cable"]
+    assert len(cables) == 7
+    for cable in cables:
+        holders = {id(h) for h in cable.part.holders}
+        for part in parts:
+            gap = BRepExtrema_DistShapeShape(cable.shape, part.shape).Value()
+            if id(part.part) in holders:
+                if gap < 1e-6:
+                    common = volume(BRepAlgoAPI_Common(cable.shape, part.shape).Shape())
+                    assert common < 1e-3, (cable.part.path, part.part.path, common)
+            else:
+                assert gap > 0.5, (cable.part.path, part.part.path, gap)
+
+
+def test_x_and_y_motors_leads_reach_their_junctions(router):
+    """W1 Step 7: X's motor turned a quarter round on its shaft (its lead toward the front, to a junction on the right
+    upright's front face), Y's half round (toward -x, to one on the base behind its motor plate): each stock lead
+    reaches, a CF9_4X05 extension on to the board; the motor's 2.8A through each junction's JST_XH. The spindle's
+    cable carries its stated 10.4A (500W in at 48V), its ferrules unrated (the W1 Task 9 review's minor 4)."""
+    for lead, cable in (("x_lead", "x_cable"), ("y_lead", "y_cable")):
+        reaches = _cable(router, lead, "reaches")
+        assert reaches.passed and "of LEAD_23HS22's 300mm" in reaches.message and "a coil to stow" in \
+            reaches.message, reaches.message
+        current = _cable(router, cable, "current").message
+        assert "2.8A" in current and "JST_XH rated 3A" in current, current
+        assert "R27.5 (k_fixed)" in _cable(router, cable, "turn").message
+    assert _cable(router, "sp_cable", "current").message.startswith("10.4A (sp_cable's current=)")

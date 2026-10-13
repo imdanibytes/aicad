@@ -105,5 +105,6 @@ def test_its_cut_list_exports(result, tmp_path):
     out = export(result, "cables", out_dir=tmp_path)
     assert "error" not in out, out
     text = (tmp_path / "cables" / "plotter.cuts.tsv").read_text()
-    assert "\nplotter.servo_cable\tCF9_3X014\t3\t0.14\t4\t" in text, text[:600]
+    # od with its provenance (the W1 fixes' export)
+    assert "\nplotter.servo_cable\tCF9_3X014\t3\t0.14\t4 (sourced)\t" in text, text[:600]
     assert "# not bought by the metre: plotter.servo_lead" in text

@@ -1,0 +1,3008 @@
+{
+ "Base__0": {
+  "pockets": [],
+  "body": {
+   "times": {
+    "wall_i": 0.15789387503173202,
+    "wall_b": 0.09008429199457169,
+    "wall_c": 46.539495790959336,
+    "wall_r": 0.044782625045627356,
+    "undercut_r": 0.03186074993573129,
+    "undercut_p": 0.05124395794700831
+   },
+   "wall_i": 2.0,
+   "wall_b": 0.9758407437801949,
+   "wall_b_info": {
+    "pairs": 65,
+    "of": 1540,
+    "refused": 0
+   },
+   "wall_c": 0.9763748899956818,
+   "wall_c_info": {
+    "slices": 63
+   },
+   "wall_r": 2.0,
+   "undercut_r": [],
+   "undercut_p": [],
+   "undercut_p_info": {
+    "booleans": 31,
+    "refused": 0,
+    "curved_wall_fallbacks": 30
+   },
+   "faces": 56,
+   "hole_faces": 50
+  },
+  "t_pockets": 0.903835584060289,
+  "t_total": 47.81945091707166,
+  "truth": null
+ },
+ "Bed__0": {
+  "pockets": [
+   {
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "floor": -39.0,
+    "read": -23.5,
+    "open": true,
+    "through": false,
+    "area": 103620.4,
+    "times": {
+     "c2": 1.3033394999802113,
+     "b": 0.17940666596405208,
+     "d": 0.004514916916377842,
+     "a1_arc": 0.049010541988536716,
+     "a1u_arc": 0.049937166972085834,
+     "a2_arc": 0.0019481669878587127,
+     "a3_build": 0.0005311249988153577,
+     "a1_int": 0.003880416974425316,
+     "a1u_int": 0.004396375035867095,
+     "a2_int": 0.0018788330489769578,
+     "d1": 0.033213957911357284,
+     "d2": 0.0011087920283898711,
+     "c": 0.0010493750451132655,
+     "slice": 0.4466537080006674
+    },
+    "status": {
+     "b": {
+      "pairs": 15,
+      "refused": 0
+     },
+     "a1_arc": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       192.0
+      ]
+     },
+     "a1u_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_arc": "open",
+     "a1_int": {
+      "pieces": 1,
+      "statuses": [
+       "refused"
+      ],
+      "refusals": 2,
+      "piece_values": []
+     },
+     "a1u_int": {
+      "status": "refused",
+      "refusals": 2
+     },
+     "a2_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_int": "open"
+    },
+    "depth": 39.0,
+    "walls": 6,
+    "hole_walls": 0,
+    "w_c2": 191.99999989999998,
+    "w_b": 192.0,
+    "w_d": 192.0,
+    "w_ins_c1": null,
+    "w_ins_a1_arc": 191.99996800780298,
+    "w_ins_a1u_arc": 191.99996800780298,
+    "w_ins_a2_arc": 191.99996800780298,
+    "w_ins_a3_arc": null,
+    "w_ins_a3l_arc": null,
+    "w_ins_a1_int": null,
+    "w_ins_a1u_int": null,
+    "w_ins_a2_int": 191.99996800780298,
+    "w_ins_a3_int": null,
+    "w_ins_a3l_int": null,
+    "r_d1": null,
+    "r_d1_all": [],
+    "r_d2": 0.0,
+    "r_d2_all": [
+     0.0
+    ],
+    "r_c": 244.52565456638803,
+    "r_c_all": [
+     244.526
+    ]
+   }
+  ],
+  "body": {
+   "times": {
+    "wall_i": 0.0076123750768601894,
+    "wall_b": 0.06126333400607109,
+    "wall_c": 79.7882576660486,
+    "wall_r": 0.15617487498093396,
+    "undercut_r": 0.11169037502259016,
+    "undercut_p": 0.28137899993453175
+   },
+   "wall_i": 2.000000000000007,
+   "wall_b": 2.0,
+   "wall_b_info": {
+    "pairs": 171,
+    "of": 8911,
+    "refused": 0
+   },
+   "wall_c": 1.9999998999999988,
+   "wall_c_info": {
+    "slices": 139
+   },
+   "wall_r": 1.9999999999999967,
+   "undercut_r": [],
+   "undercut_p": [],
+   "undercut_p_info": {
+    "booleans": 68,
+    "refused": 0,
+    "curved_wall_fallbacks": 66
+   },
+   "faces": 134,
+   "hole_faces": 124
+  },
+  "t_pockets": 3.74380391696468,
+  "t_total": 84.1507207499817,
+  "truth": null
+ },
+ "MotorPlate__0": {
+  "pockets": [],
+  "body": {
+   "times": {
+    "wall_i": 0.0013311250368133187,
+    "wall_b": 0.06363462505396456,
+    "wall_c": 7.019803624949418,
+    "wall_r": 0.017522540991194546,
+    "undercut_r": 0.012171915965154767,
+    "undercut_p": 0.2459408340509981
+   },
+   "wall_i": null,
+   "wall_b": 1.7800000000000011,
+   "wall_b_info": {
+    "pairs": 46,
+    "of": 276,
+    "refused": 0
+   },
+   "wall_c": 1.7799999000000017,
+   "wall_c_info": {
+    "slices": 82
+   },
+   "wall_r": 6.800000000000008,
+   "undercut_r": [],
+   "undercut_p": [],
+   "undercut_p_info": {
+    "booleans": 10,
+    "refused": 0,
+    "curved_wall_fallbacks": 14
+   },
+   "faces": 24,
+   "hole_faces": 18
+  },
+  "t_pockets": 0.30071283294819295,
+  "t_total": 7.661304332897998,
+  "truth": null
+ },
+ "Table__0": {
+  "pockets": [
+   {
+    "d": [
+     0.0,
+     0.0,
+     -1.0
+    ],
+    "floor": -13.0,
+    "read": 12.0,
+    "open": true,
+    "through": false,
+    "area": 121834.523,
+    "times": {
+     "c2": 0.01732333400286734,
+     "b": 0.12064266705419868,
+     "d": 0.0023132500937208533,
+     "a1_arc": 0.0020795000018551946,
+     "a1u_arc": 0.005080334027297795,
+     "a2_arc": 0.0013915409799665213,
+     "a3_build": 0.00039900001138448715,
+     "a1_int": 0.0017807920230552554,
+     "a1u_int": 0.002193208085373044,
+     "a2_int": 0.0015397920506075025,
+     "d1": 0.013260749983601272,
+     "d2": 0.0006867919582873583,
+     "c": 0.0001827920787036419,
+     "slice": 0.49231004097964615
+    },
+    "status": {
+     "b": {
+      "pairs": 10,
+      "refused": 0
+     },
+     "a1_arc": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       171.0
+      ]
+     },
+     "a1u_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_arc": "open",
+     "a1_int": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       171.0
+      ]
+     },
+     "a1u_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_int": "open"
+    },
+    "depth": 50.0,
+    "walls": 5,
+    "hole_walls": 1,
+    "w_c2": 21.817424129271426,
+    "w_b": null,
+    "w_d": null,
+    "w_ins_c1": null,
+    "w_ins_a1_arc": 171.0,
+    "w_ins_a1u_arc": 171.0,
+    "w_ins_a2_arc": 339.99993778657904,
+    "w_ins_a3_arc": null,
+    "w_ins_a3l_arc": null,
+    "w_ins_a1_int": 171.0,
+    "w_ins_a1u_int": 171.0,
+    "w_ins_a2_int": 339.99993778657904,
+    "w_ins_a3_int": null,
+    "w_ins_a3l_int": null,
+    "r_d1": null,
+    "r_d1_all": [],
+    "r_d2": 0.0,
+    "r_d2_all": [
+     0.0
+    ],
+    "r_c": 222.81692032865348,
+    "r_c_all": [
+     222.817
+    ]
+   },
+   {
+    "d": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "floor": 15.0,
+    "read": 92.5,
+    "open": true,
+    "through": false,
+    "area": 21120.0,
+    "times": {
+     "c2": 0.1649645419092849,
+     "b": 0.16176283301319927,
+     "d": 0.006269959034398198,
+     "a1_arc": 0.00414554204326123,
+     "a1u_arc": 0.005657250061631203,
+     "a2_arc": 0.001181375002488494,
+     "a3_build": 0.00027904100716114044,
+     "a1_int": 0.003482708940282464,
+     "a1u_int": 0.0037420419976115227,
+     "a2_int": 0.0011163749732077122,
+     "d1": 0.019733124994672835,
+     "d2": 0.0005883750272914767,
+     "c": 0.0003339999821037054,
+     "slice": 0.49802020797505975
+    },
+    "status": {
+     "b": {
+      "pairs": 6,
+      "refused": 0
+     },
+     "a1_arc": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       21.117
+      ]
+     },
+     "a1u_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_arc": "open",
+     "a1_int": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       14.7247
+      ]
+     },
+     "a1u_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_int": "open"
+    },
+    "depth": 155.0,
+    "walls": 4,
+    "hole_walls": 0,
+    "w_c2": null,
+    "w_b": null,
+    "w_d": null,
+    "w_ins_c1": null,
+    "w_ins_a1_arc": 21.116963916778566,
+    "w_ins_a1u_arc": 21.116963916778566,
+    "w_ins_a2_arc": 43.999979640960696,
+    "w_ins_a3_arc": null,
+    "w_ins_a3l_arc": null,
+    "w_ins_a1_int": 14.724723209381104,
+    "w_ins_a1u_int": 14.724723209381104,
+    "w_ins_a2_int": 43.999979640960696,
+    "w_ins_a3_int": null,
+    "w_ins_a3l_int": null,
+    "r_d1": null,
+    "r_d1_all": [],
+    "r_d2": 0.0,
+    "r_d2_all": [
+     0.0
+    ],
+    "r_c": 134.32677196955967,
+    "r_c_all": [
+     134.327
+    ]
+   },
+   {
+    "d": [
+     -1.0,
+     0.0,
+     0.0
+    ],
+    "floor": 15.0,
+    "read": 92.5,
+    "open": true,
+    "through": false,
+    "area": 21120.0,
+    "times": {
+     "c2": 0.16004391701426357,
+     "b": 0.1639347500167787,
+     "d": 0.006367000052705407,
+     "a1_arc": 0.0072012500604614615,
+     "a1u_arc": 0.009030917077325284,
+     "a2_arc": 0.001238666009157896,
+     "a3_build": 0.00033175002317875624,
+     "a1_int": 0.007041250006295741,
+     "a1u_int": 0.007371040992438793,
+     "a2_int": 0.0011524580186232924,
+     "d1": 0.02035604091361165,
+     "d2": 0.000513250008225441,
+     "c": 0.0003232089802622795,
+     "slice": 0.48881337500642985
+    },
+    "status": {
+     "b": {
+      "pairs": 6,
+      "refused": 0
+     },
+     "a1_arc": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       46.6742
+      ]
+     },
+     "a1u_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_arc": "open",
+     "a1_int": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       46.6742
+      ]
+     },
+     "a1u_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_int": "open"
+    },
+    "depth": 155.0,
+    "walls": 4,
+    "hole_walls": 0,
+    "w_c2": null,
+    "w_b": null,
+    "w_d": null,
+    "w_ins_c1": null,
+    "w_ins_a1_arc": 46.674223705291745,
+    "w_ins_a1u_arc": 46.674223705291745,
+    "w_ins_a2_arc": 43.999979640960696,
+    "w_ins_a3_arc": null,
+    "w_ins_a3l_arc": null,
+    "w_ins_a1_int": 46.674223705291745,
+    "w_ins_a1u_int": 46.674223705291745,
+    "w_ins_a2_int": 43.999979640960696,
+    "w_ins_a3_int": null,
+    "w_ins_a3l_int": null,
+    "r_d1": null,
+    "r_d1_all": [],
+    "r_d2": 0.0,
+    "r_d2_all": [
+     0.0
+    ],
+    "r_c": 134.32677196955967,
+    "r_c_all": [
+     134.327
+    ]
+   },
+   {
+    "d": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "floor": 22.0,
+    "read": 96.0,
+    "open": true,
+    "through": false,
+    "area": 21120.0,
+    "times": {
+     "c2": 0.15936358307953924,
+     "b": 0.1648493749089539,
+     "d": 0.006536250002682209,
+     "a1_arc": 0.0013069170527160168,
+     "a1u_arc": 0.003003083053044975,
+     "a2_arc": 0.0011385000543668866,
+     "a3_build": 0.00024266703985631466,
+     "a1_int": 0.0011365000391378999,
+     "a1u_int": 0.0014713749988004565,
+     "a2_int": 0.001049000071361661,
+     "d1": 0.019732083077542484,
+     "d2": 0.0005556249525398016,
+     "c": 0.0003446659538894892,
+     "slice": 0.4951817080145702
+    },
+    "status": {
+     "b": {
+      "pairs": 6,
+      "refused": 0
+     },
+     "a1_arc": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       30.0
+      ]
+     },
+     "a1u_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_arc": "open",
+     "a1_int": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       30.0
+      ]
+     },
+     "a1u_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_int": "open"
+    },
+    "depth": 148.0,
+    "walls": 4,
+    "hole_walls": 0,
+    "w_c2": null,
+    "w_b": null,
+    "w_d": null,
+    "w_ins_c1": null,
+    "w_ins_a1_arc": 29.999968807220462,
+    "w_ins_a1u_arc": 29.999968807220462,
+    "w_ins_a2_arc": 29.999968807220462,
+    "w_ins_a3_arc": null,
+    "w_ins_a3l_arc": null,
+    "w_ins_a1_int": 29.999968807220462,
+    "w_ins_a1u_int": 29.999968807220462,
+    "w_ins_a2_int": 29.999968807220462,
+    "w_ins_a3_int": null,
+    "w_ins_a3l_int": null,
+    "r_d1": null,
+    "r_d1_all": [],
+    "r_d2": 0.0,
+    "r_d2_all": [
+     0.0
+    ],
+    "r_c": 134.32677196955967,
+    "r_c_all": [
+     134.327
+    ]
+   },
+   {
+    "d": [
+     0.0,
+     -1.0,
+     0.0
+    ],
+    "floor": 22.0,
+    "read": 96.0,
+    "open": true,
+    "through": false,
+    "area": 21120.0,
+    "times": {
+     "c2": 0.16031737509183586,
+     "b": 0.16672841599211097,
+     "d": 0.00635583302937448,
+     "a1_arc": 0.0012888340279459953,
+     "a1u_arc": 0.002991708926856518,
+     "a2_arc": 0.0012195000890642405,
+     "a3_build": 0.0002447080332785845,
+     "a1_int": 0.0010771660599857569,
+     "a1u_int": 0.0014612500090152025,
+     "a2_int": 0.0010527910199016333,
+     "d1": 0.020181165891699493,
+     "d2": 0.0006358750397339463,
+     "c": 0.0003289589658379555,
+     "slice": 0.49549683299846947
+    },
+    "status": {
+     "b": {
+      "pairs": 6,
+      "refused": 0
+     },
+     "a1_arc": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       30.0
+      ]
+     },
+     "a1u_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_arc": "open",
+     "a1_int": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       30.0
+      ]
+     },
+     "a1u_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_int": "open"
+    },
+    "depth": 148.0,
+    "walls": 4,
+    "hole_walls": 0,
+    "w_c2": null,
+    "w_b": null,
+    "w_d": null,
+    "w_ins_c1": null,
+    "w_ins_a1_arc": 29.999968807220462,
+    "w_ins_a1u_arc": 29.999968807220462,
+    "w_ins_a2_arc": 29.999968807220462,
+    "w_ins_a3_arc": null,
+    "w_ins_a3l_arc": null,
+    "w_ins_a1_int": 29.999968807220462,
+    "w_ins_a1u_int": 29.999968807220462,
+    "w_ins_a2_int": 29.999968807220462,
+    "w_ins_a3_int": null,
+    "w_ins_a3l_int": null,
+    "r_d1": null,
+    "r_d1_all": [],
+    "r_d2": 0.0,
+    "r_d2_all": [
+     0.0
+    ],
+    "r_c": 134.32677196955967,
+    "r_c_all": [
+     134.327
+    ]
+   }
+  ],
+  "body": {
+   "times": {
+    "wall_i": 0.008616707986220717,
+    "wall_b": 0.1269602500833571,
+    "wall_c": 87.28514158306643,
+    "wall_r": 0.19549304200336337,
+    "undercut_r": 0.19583225005771965,
+    "undercut_p": 1.1979665419785306
+   },
+   "wall_i": 1.9999999999999982,
+   "wall_b": 2.0,
+   "wall_b_info": {
+    "pairs": 219,
+    "of": 12090,
+    "refused": 0
+   },
+   "wall_c": 1.9999999000000006,
+   "wall_c_info": {
+    "slices": 195
+   },
+   "wall_r": 2.0000000000000004,
+   "undercut_r": [],
+   "undercut_p": [],
+   "undercut_p_info": {
+    "booleans": 89,
+    "refused": 0,
+    "curved_wall_fallbacks": 89
+   },
+   "faces": 156,
+   "hole_faces": 145
+  },
+  "t_pockets": 5.835569875082001,
+  "t_total": 94.84623345907312,
+  "truth": null
+ },
+ "Spoilboard__0": {
+  "pockets": [],
+  "body": {
+   "times": {
+    "wall_i": 0.0013783338945358992,
+    "wall_b": 0.09039754199329764,
+    "wall_c": 30.015954709029756,
+    "wall_r": 0.04953654098790139,
+    "undercut_r": 0.09648608404677361,
+    "undercut_p": 0.11659225006587803
+   },
+   "wall_i": 12.0,
+   "wall_b": 7.25,
+   "wall_b_info": {
+    "pairs": 117,
+    "of": 1431,
+    "refused": 0
+   },
+   "wall_c": 4.964245406492833,
+   "wall_c_info": {
+    "slices": 197
+   },
+   "wall_r": 7.2499999999999964,
+   "undercut_r": [],
+   "undercut_p": [],
+   "undercut_p_info": {
+    "booleans": 10,
+    "refused": 0,
+    "curved_wall_fallbacks": 44
+   },
+   "faces": 54,
+   "hole_faces": 48
+  },
+  "t_pockets": 1.0552354160463437,
+  "t_total": 31.425926208030432,
+  "truth": null
+ },
+ "Bed__1": {
+  "pockets": [
+   {
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "floor": -39.0,
+    "read": -23.5,
+    "open": true,
+    "through": false,
+    "area": 35687.8,
+    "times": {
+     "c2": 1.071420875028707,
+     "b": 0.33542308304458857,
+     "d": 0.004004333051852882,
+     "a1_arc": 0.012824665987864137,
+     "a1u_arc": 0.014819125062786043,
+     "a2_arc": 0.0014089579926803708,
+     "a3_build": 0.0005333330482244492,
+     "a1_int": 0.012638332904316485,
+     "a1u_int": 0.012753750081174076,
+     "a2_int": 0.0014818329364061356,
+     "d1": 0.02599229197949171,
+     "d2": 0.0008108749752864242,
+     "c": 0.0007651669438928366,
+     "slice": 0.3576139580691233
+    },
+    "status": {
+     "b": {
+      "pairs": 15,
+      "refused": 0
+     },
+     "a1_arc": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       64.0
+      ]
+     },
+     "a1u_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_arc": "open",
+     "a1_int": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       64.0
+      ]
+     },
+     "a1u_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_int": "open"
+    },
+    "depth": 39.0,
+    "walls": 6,
+    "hole_walls": 0,
+    "w_c2": 63.9999999,
+    "w_b": 64.0,
+    "w_d": 64.0,
+    "w_ins_c1": null,
+    "w_ins_a1_arc": 64.0000288565159,
+    "w_ins_a1u_arc": 64.0000288565159,
+    "w_ins_a2_arc": 64.0000288565159,
+    "w_ins_a3_arc": null,
+    "w_ins_a3l_arc": null,
+    "w_ins_a1_int": 64.0000288565159,
+    "w_ins_a1u_int": 64.0000288565159,
+    "w_ins_a2_int": 64.0000288565159,
+    "w_ins_a3_int": null,
+    "w_ins_a3l_int": null,
+    "r_d1": null,
+    "r_d1_all": [],
+    "r_d2": 0.0,
+    "r_d2_all": [
+     0.0
+    ],
+    "r_c": 192.48198817533824,
+    "r_c_all": [
+     192.482
+    ]
+   }
+  ],
+  "body": {
+   "times": {
+    "wall_i": 0.005579542019404471,
+    "wall_b": 0.05586970807053149,
+    "wall_c": 46.13735408289358,
+    "wall_r": 0.1172225420596078,
+    "undercut_r": 0.07917870802339166,
+    "undercut_p": 0.59670904208906
+   },
+   "wall_i": 2.0,
+   "wall_b": 2.0,
+   "wall_b_info": {
+    "pairs": 131,
+    "of": 5995,
+    "refused": 0
+   },
+   "wall_c": 1.9999998999999988,
+   "wall_c_info": {
+    "slices": 85
+   },
+   "wall_r": 1.9999999999999967,
+   "undercut_r": [],
+   "undercut_p": [],
+   "undercut_p_info": {
+    "booleans": 64,
+    "refused": 0,
+    "curved_wall_fallbacks": 54
+   },
+   "faces": 110,
+   "hole_faces": 100
+  },
+  "t_pockets": 3.036386333988048,
+  "t_total": 50.02875020890497,
+  "truth": null
+ },
+ "MotorPlate__1": {
+  "pockets": [],
+  "body": {
+   "times": {
+    "wall_i": 0.001591542037203908,
+    "wall_b": 0.09844612493179739,
+    "wall_c": 16.6604766669916,
+    "wall_r": 0.025116833043284714,
+    "undercut_r": 0.01840295793954283,
+    "undercut_p": 1.1305813749786466
+   },
+   "wall_i": 3.0,
+   "wall_b": 3.0,
+   "wall_b_info": {
+    "pairs": 58,
+    "of": 496,
+    "refused": 0
+   },
+   "wall_c": 0.8179378020096806,
+   "wall_c_info": {
+    "slices": 112
+   },
+   "wall_r": 2.999999999999997,
+   "undercut_r": [],
+   "undercut_p": [],
+   "undercut_p_info": {
+    "booleans": 21,
+    "refused": 0,
+    "curved_wall_fallbacks": 18
+   },
+   "faces": 32,
+   "hole_faces": 26
+  },
+  "t_pockets": 0.4349187919870019,
+  "t_total": 18.369769375072792,
+  "truth": null
+ },
+ "XPlate__0": {
+  "pockets": [
+   {
+    "d": [
+     0.0,
+     0.0,
+     -1.0
+    ],
+    "floor": -13.0,
+    "read": 12.0,
+    "open": true,
+    "through": false,
+    "area": 40134.523,
+    "times": {
+     "c2": 0.01714870799332857,
+     "b": 0.1169847920536995,
+     "d": 0.002346999943256378,
+     "a1_arc": 0.0019083329243585467,
+     "a1u_arc": 0.002789583057165146,
+     "a2_arc": 0.0015010840725153685,
+     "a3_build": 0.0003570419503375888,
+     "a1_int": 0.0013710000785067677,
+     "a1u_int": 0.0016882920172065496,
+     "a2_int": 0.0014466670108959079,
+     "d1": 0.01387499994598329,
+     "d2": 0.0007598339579999447,
+     "c": 0.00017508305609226227,
+     "slice": 0.25759475002996624
+    },
+    "status": {
+     "b": {
+      "pairs": 10,
+      "refused": 0
+     },
+     "a1_arc": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       123.5
+      ]
+     },
+     "a1u_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_arc": "open",
+     "a1_int": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       123.5
+      ]
+     },
+     "a1u_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_int": "open"
+    },
+    "depth": 50.0,
+    "walls": 5,
+    "hole_walls": 1,
+    "w_c2": 21.817424129271426,
+    "w_b": null,
+    "w_d": null,
+    "w_ins_c1": null,
+    "w_ins_a1_arc": 123.5,
+    "w_ins_a1u_arc": 123.5,
+    "w_ins_a2_arc": 150.00000937891005,
+    "w_ins_a3_arc": null,
+    "w_ins_a3l_arc": null,
+    "w_ins_a1_int": 123.5,
+    "w_ins_a1u_int": 123.5,
+    "w_ins_a2_int": 150.00000937891005,
+    "w_ins_a3_int": null,
+    "w_ins_a3l_int": null,
+    "r_d1": null,
+    "r_d1_all": [],
+    "r_d2": 0.0,
+    "r_d2_all": [
+     0.0
+    ],
+    "r_c": 132.09860276627313,
+    "r_c_all": [
+     132.099
+    ]
+   },
+   {
+    "d": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "floor": 15.0,
+    "read": 45.0,
+    "open": true,
+    "through": false,
+    "area": 15420.0,
+    "times": {
+     "c2": 0.097762499935925,
+     "b": 0.12395620800089091,
+     "d": 0.004011332988739014,
+     "a1_arc": 0.004287292016670108,
+     "a1u_arc": 0.00504437496419996,
+     "a2_arc": 0.0012960409512743354,
+     "a3_build": 0.0003552919952198863,
+     "a1_int": 0.0034715000074356794,
+     "a1u_int": 0.003935832995921373,
+     "a2_int": 0.0012659579515457153,
+     "d1": 0.01996191602665931,
+     "d2": 0.0005908330203965306,
+     "c": 0.0002703750506043434,
+     "slice": 0.2574219580274075
+    },
+    "status": {
+     "b": {
+      "pairs": 6,
+      "refused": 0
+     },
+     "a1_arc": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       21.117
+      ]
+     },
+     "a1u_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_arc": "open",
+     "a1_int": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       14.7247
+      ]
+     },
+     "a1u_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_int": "open"
+    },
+    "depth": 60.0,
+    "walls": 4,
+    "hole_walls": 0,
+    "w_c2": null,
+    "w_b": null,
+    "w_d": null,
+    "w_ins_c1": null,
+    "w_ins_a1_arc": 21.116963916778566,
+    "w_ins_a1u_arc": 21.116963916778566,
+    "w_ins_a2_arc": 43.999979640960696,
+    "w_ins_a3_arc": null,
+    "w_ins_a3l_arc": null,
+    "w_ins_a1_int": 14.724723209381104,
+    "w_ins_a1u_int": 14.724723209381104,
+    "w_ins_a2_int": 43.999979640960696,
+    "w_ins_a3_int": null,
+    "w_ins_a3l_int": null,
+    "r_d1": null,
+    "r_d1_all": [],
+    "r_d2": 0.0,
+    "r_d2_all": [
+     0.0
+    ],
+    "r_c": 104.08733278209955,
+    "r_c_all": [
+     104.087
+    ]
+   },
+   {
+    "d": [
+     -1.0,
+     0.0,
+     0.0
+    ],
+    "floor": 15.0,
+    "read": 45.0,
+    "open": true,
+    "through": false,
+    "area": 15420.0,
+    "times": {
+     "c2": 0.09469470893964171,
+     "b": 0.12390733405482024,
+     "d": 0.00406395795289427,
+     "a1_arc": 0.007302584010176361,
+     "a1u_arc": 0.008132582996040583,
+     "a2_arc": 0.0012275839690119028,
+     "a3_build": 0.00034816598054021597,
+     "a1_int": 0.007166916038841009,
+     "a1u_int": 0.007603375008329749,
+     "a2_int": 0.0012364580761641264,
+     "d1": 0.019928083987906575,
+     "d2": 0.0005441250978037715,
+     "c": 0.00026891694869846106,
+     "slice": 0.2580742919817567
+    },
+    "status": {
+     "b": {
+      "pairs": 6,
+      "refused": 0
+     },
+     "a1_arc": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       46.6742
+      ]
+     },
+     "a1u_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_arc": "open",
+     "a1_int": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       46.6742
+      ]
+     },
+     "a1u_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_int": "open"
+    },
+    "depth": 60.0,
+    "walls": 4,
+    "hole_walls": 0,
+    "w_c2": null,
+    "w_b": null,
+    "w_d": null,
+    "w_ins_c1": null,
+    "w_ins_a1_arc": 46.674223705291745,
+    "w_ins_a1u_arc": 46.674223705291745,
+    "w_ins_a2_arc": 43.999979640960696,
+    "w_ins_a3_arc": null,
+    "w_ins_a3l_arc": null,
+    "w_ins_a1_int": 46.674223705291745,
+    "w_ins_a1u_int": 46.674223705291745,
+    "w_ins_a2_int": 43.999979640960696,
+    "w_ins_a3_int": null,
+    "w_ins_a3l_int": null,
+    "r_d1": null,
+    "r_d1_all": [],
+    "r_d2": 0.0,
+    "r_d2_all": [
+     0.0
+    ],
+    "r_c": 104.08733278209955,
+    "r_c_all": [
+     104.087
+    ]
+   },
+   {
+    "d": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "floor": 22.0,
+    "read": 72.25,
+    "open": true,
+    "through": false,
+    "area": 9720.0,
+    "times": {
+     "c2": 0.04299533402081579,
+     "b": 0.12368712504394352,
+     "d": 0.004220458096824586,
+     "a1_arc": 0.0013198750093579292,
+     "a1u_arc": 0.002279000007547438,
+     "a2_arc": 0.001124042086303234,
+     "a3_build": 0.00030833296477794647,
+     "a1_int": 0.0012754169292747974,
+     "a1u_int": 0.0013758329441770911,
+     "a2_int": 0.0010734579991549253,
+     "d1": 0.019880917039699852,
+     "d2": 0.000536374980583787,
+     "c": 0.000206290977075696,
+     "slice": 0.25778191594872624
+    },
+    "status": {
+     "b": {
+      "pairs": 6,
+      "refused": 0
+     },
+     "a1_arc": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       30.0
+      ]
+     },
+     "a1u_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_arc": "open",
+     "a1_int": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       30.0
+      ]
+     },
+     "a1u_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_int": "open"
+    },
+    "depth": 100.5,
+    "walls": 4,
+    "hole_walls": 0,
+    "w_c2": null,
+    "w_b": null,
+    "w_d": null,
+    "w_ins_c1": null,
+    "w_ins_a1_arc": 29.999968807220462,
+    "w_ins_a1u_arc": 29.999968807220462,
+    "w_ins_a2_arc": 29.999968807220462,
+    "w_ins_a3_arc": null,
+    "w_ins_a3l_arc": null,
+    "w_ins_a1_int": 29.999968807220462,
+    "w_ins_a1u_int": 29.999968807220462,
+    "w_ins_a2_int": 29.999968807220462,
+    "w_ins_a3_int": null,
+    "w_ins_a3l_int": null,
+    "r_d1": null,
+    "r_d1_all": [],
+    "r_d2": 0.0,
+    "r_d2_all": [
+     0.0
+    ],
+    "r_c": 73.84789359463944,
+    "r_c_all": [
+     73.848
+    ]
+   },
+   {
+    "d": [
+     0.0,
+     -1.0,
+     0.0
+    ],
+    "floor": 22.0,
+    "read": 72.25,
+    "open": true,
+    "through": false,
+    "area": 9720.0,
+    "times": {
+     "c2": 0.04284595907665789,
+     "b": 0.12531662499532104,
+     "d": 0.004313957993872464,
+     "a1_arc": 0.00140316691249609,
+     "a1u_arc": 0.0024186669616028666,
+     "a2_arc": 0.001340624992735684,
+     "a3_build": 0.00037241599056869745,
+     "a1_int": 0.00112091691698879,
+     "a1u_int": 0.0014776659663766623,
+     "a2_int": 0.0010638749226927757,
+     "d1": 0.020557750016450882,
+     "d2": 0.0006852089427411556,
+     "c": 0.0002123329322785139,
+     "slice": 0.2542517080437392
+    },
+    "status": {
+     "b": {
+      "pairs": 6,
+      "refused": 0
+     },
+     "a1_arc": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       30.0
+      ]
+     },
+     "a1u_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_arc": "open",
+     "a1_int": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       30.0
+      ]
+     },
+     "a1u_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_int": "open"
+    },
+    "depth": 100.5,
+    "walls": 4,
+    "hole_walls": 0,
+    "w_c2": null,
+    "w_b": null,
+    "w_d": null,
+    "w_ins_c1": null,
+    "w_ins_a1_arc": 29.999968807220462,
+    "w_ins_a1u_arc": 29.999968807220462,
+    "w_ins_a2_arc": 29.999968807220462,
+    "w_ins_a3_arc": null,
+    "w_ins_a3l_arc": null,
+    "w_ins_a1_int": 29.999968807220462,
+    "w_ins_a1u_int": 29.999968807220462,
+    "w_ins_a2_int": 29.999968807220462,
+    "w_ins_a3_int": null,
+    "w_ins_a3l_int": null,
+    "r_d1": null,
+    "r_d1_all": [],
+    "r_d2": 0.0,
+    "r_d2_all": [
+     0.0
+    ],
+    "r_c": 73.84789359463944,
+    "r_c_all": [
+     73.848
+    ]
+   }
+  ],
+  "body": {
+   "times": {
+    "wall_i": 0.0035798329627141356,
+    "wall_b": 0.06323104200419039,
+    "wall_c": 26.74687554105185,
+    "wall_r": 0.07017791701946408,
+    "undercut_r": 0.0589785419870168,
+    "undercut_p": 0.9363388750934973
+   },
+   "wall_i": 3.0,
+   "wall_b": 2.3499999999999996,
+   "wall_b_info": {
+    "pairs": 135,
+    "of": 3160,
+    "refused": 0
+   },
+   "wall_c": 2.3504165446237497,
+   "wall_c_info": {
+    "slices": 138
+   },
+   "wall_r": 2.3499999999999996,
+   "undercut_r": [],
+   "undercut_p": [],
+   "undercut_p_info": {
+    "booleans": 53,
+    "refused": 0,
+    "curved_wall_fallbacks": 49
+   },
+   "faces": 80,
+   "hole_faces": 69
+  },
+  "t_pockets": 3.292974082985893,
+  "t_total": 31.17254729103297,
+  "truth": null
+ },
+ "Bed__2": {
+  "pockets": [
+   {
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "floor": -39.0,
+    "read": -23.5,
+    "open": true,
+    "through": false,
+    "area": 25065.8,
+    "times": {
+     "c2": 0.36793908290565014,
+     "b": 0.14156512508634478,
+     "d": 0.003448750008828938,
+     "a1_arc": 0.02435287495609373,
+     "a1u_arc": 0.02473745890893042,
+     "a2_arc": 0.0013804160989820957,
+     "a3_build": 0.0003625000827014446,
+     "a1_int": 0.0029421249637380242,
+     "a1u_int": 0.003116625011898577,
+     "a2_int": 0.0013018749887123704,
+     "d1": 0.025874624960124493,
+     "d2": 0.0007512499578297138,
+     "c": 0.0004867499228566885,
+     "slice": 0.2669226659927517
+    },
+    "status": {
+     "b": {
+      "pairs": 15,
+      "refused": 0
+     },
+     "a1_arc": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       84.0
+      ]
+     },
+     "a1u_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_arc": "open",
+     "a1_int": {
+      "pieces": 1,
+      "statuses": [
+       "refused"
+      ],
+      "refusals": 2,
+      "piece_values": []
+     },
+     "a1u_int": {
+      "status": "refused",
+      "refusals": 2
+     },
+     "a2_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_int": "open"
+    },
+    "depth": 39.0,
+    "walls": 6,
+    "hole_walls": 0,
+    "w_c2": 83.99999989999999,
+    "w_b": 84.0,
+    "w_d": 84.0,
+    "w_ins_c1": null,
+    "w_ins_a1_arc": 84.00004126882554,
+    "w_ins_a1u_arc": 84.00004126882554,
+    "w_ins_a2_arc": 84.00004126882554,
+    "w_ins_a3_arc": null,
+    "w_ins_a3l_arc": null,
+    "w_ins_a1_int": null,
+    "w_ins_a1u_int": null,
+    "w_ins_a2_int": 84.00004126882554,
+    "w_ins_a3_int": null,
+    "w_ins_a3l_int": null,
+    "r_d1": null,
+    "r_d1_all": [],
+    "r_d2": 0.0,
+    "r_d2_all": [
+     0.0
+    ],
+    "r_c": 130.72987025568284,
+    "r_c_all": [
+     130.73
+    ]
+   }
+  ],
+  "body": {
+   "times": {
+    "wall_i": 0.0036243749782443047,
+    "wall_b": 0.0323911668965593,
+    "wall_c": 30.739073832985014,
+    "wall_r": 0.07267695805057883,
+    "undercut_r": 0.05349083396140486,
+    "undercut_p": 0.2910240839701146
+   },
+   "wall_i": 2.0,
+   "wall_b": 1.8999999999999986,
+   "wall_b_info": {
+    "pairs": 105,
+    "of": 3321,
+    "refused": 0
+   },
+   "wall_c": 1.9009290523472038,
+   "wall_c_info": {
+    "slices": 115
+   },
+   "wall_r": 1.8999999999999952,
+   "undercut_r": [],
+   "undercut_p": [],
+   "undercut_p_info": {
+    "booleans": 46,
+    "refused": 0,
+    "curved_wall_fallbacks": 38
+   },
+   "faces": 82,
+   "hole_faces": 72
+  },
+  "t_pockets": 1.7302112919278443,
+  "t_total": 32.92284995899536,
+  "truth": null
+ },
+ "MotorPlate__2": {
+  "pockets": [],
+  "body": {
+   "times": {
+    "wall_i": 0.001257083029486239,
+    "wall_b": 0.1486711660400033,
+    "wall_c": 5.012670415919274,
+    "wall_r": 0.016896374989300966,
+    "undercut_r": 0.012325249961577356,
+    "undercut_p": 0.5355965829221532
+   },
+   "wall_i": null,
+   "wall_b": 6.800000000000011,
+   "wall_b_info": {
+    "pairs": 58,
+    "of": 276,
+    "refused": 0
+   },
+   "wall_c": 6.799999900000016,
+   "wall_c_info": {
+    "slices": 83
+   },
+   "wall_r": 6.800000000000008,
+   "undercut_r": [],
+   "undercut_p": [],
+   "undercut_p_info": {
+    "booleans": 12,
+    "refused": 0,
+    "curved_wall_fallbacks": 14
+   },
+   "faces": 24,
+   "hole_faces": 18
+  },
+  "t_pockets": 0.28873962501529604,
+  "t_total": 6.016349417041056,
+  "truth": null
+ },
+ "ZPlate__0": {
+  "pockets": [
+   {
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "floor": 25.0,
+    "read": 30.5,
+    "open": true,
+    "through": false,
+    "area": 20171.783,
+    "times": {
+     "c2": 0.11841083399485797,
+     "b": 0.07965958397835493,
+     "d": 0.0020984580041840672,
+     "a1_arc": 0.011309124995023012,
+     "a1u_arc": 0.012804458034224808,
+     "a2_arc": 0.0016249590553343296,
+     "a3_build": 0.0004810420796275139,
+     "a1_int": 0.010326957912184298,
+     "a1u_int": 0.010665499954484403,
+     "a2_int": 0.0013647499727085233,
+     "d1": 0.013551249983720481,
+     "d2": 0.0007162080146372318,
+     "c": 0.0003113750135526061,
+     "slice": 0.32210125005804
+    },
+    "status": {
+     "b": {
+      "pairs": 10,
+      "refused": 0
+     },
+     "a1_arc": {
+      "pieces": 1,
+      "statuses": [
+       "refused"
+      ],
+      "refusals": 2,
+      "piece_values": []
+     },
+     "a1u_arc": {
+      "status": "refused",
+      "refusals": 2
+     },
+     "a2_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_arc": "open",
+     "a1_int": {
+      "pieces": 1,
+      "statuses": [
+       "refused"
+      ],
+      "refusals": 2,
+      "piece_values": []
+     },
+     "a1u_int": {
+      "status": "refused",
+      "refusals": 2
+     },
+     "a2_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_int": "open"
+    },
+    "depth": 31.0,
+    "walls": 5,
+    "hole_walls": 1,
+    "w_c2": 10.14889146509222,
+    "w_b": null,
+    "w_d": null,
+    "w_ins_c1": null,
+    "w_ins_a1_arc": null,
+    "w_ins_a1u_arc": null,
+    "w_ins_a2_arc": 150.00000761508937,
+    "w_ins_a3_arc": null,
+    "w_ins_a3l_arc": null,
+    "w_ins_a1_int": null,
+    "w_ins_a1u_int": null,
+    "w_ins_a2_int": 150.00000761508937,
+    "w_ins_a3_int": null,
+    "w_ins_a3l_int": null,
+    "r_d1": null,
+    "r_d1_all": [],
+    "r_d2": 0.0,
+    "r_d2_all": [
+     0.0
+    ],
+    "r_c": 106.63381187156988,
+    "r_c_all": [
+     106.634
+    ]
+   },
+   {
+    "d": [
+     0.0,
+     0.0,
+     -1.0
+    ],
+    "floor": -13.0,
+    "read": 12.0,
+    "open": true,
+    "through": false,
+    "area": 27334.523,
+    "times": {
+     "c2": 0.01729595905635506,
+     "b": 0.1178705410566181,
+     "d": 0.002296583028510213,
+     "a1_arc": 0.002901833038777113,
+     "a1u_arc": 0.004476625006645918,
+     "a2_arc": 0.0013674170477315784,
+     "a3_build": 0.00039499998092651367,
+     "a1_int": 0.0025559159694239497,
+     "a1u_int": 0.0032352079870179296,
+     "a2_int": 0.0013180419337004423,
+     "d1": 0.013199541950598359,
+     "d2": 0.0006638329941779375,
+     "c": 0.00017799995839595795,
+     "slice": 0.3142654999392107
+    },
+    "status": {
+     "b": {
+      "pairs": 10,
+      "refused": 0
+     },
+     "a1_arc": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       83.5
+      ]
+     },
+     "a1u_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_arc": "open",
+     "a1_int": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       83.5
+      ]
+     },
+     "a1u_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_int": "open"
+    },
+    "depth": 50.0,
+    "walls": 5,
+    "hole_walls": 1,
+    "w_c2": 21.817424129271426,
+    "w_b": null,
+    "w_d": null,
+    "w_ins_c1": null,
+    "w_ins_a1_arc": 83.5,
+    "w_ins_a1u_arc": 83.5,
+    "w_ins_a2_arc": 150.00000761508937,
+    "w_ins_a3_arc": null,
+    "w_ins_a3l_arc": null,
+    "w_ins_a1_int": 83.5,
+    "w_ins_a1u_int": 83.5,
+    "w_ins_a2_int": 150.00000761508937,
+    "w_ins_a3_int": null,
+    "w_ins_a3l_int": null,
+    "r_d1": null,
+    "r_d1_all": [],
+    "r_d2": 0.0,
+    "r_d2_all": [
+     0.0
+    ],
+    "r_c": 106.63381187156988,
+    "r_c_all": [
+     106.634
+    ]
+   },
+   {
+    "d": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "floor": 53.0,
+    "read": 64.0,
+    "open": true,
+    "through": false,
+    "area": 16222.989,
+    "times": {
+     "c2": 0.06238370796199888,
+     "b": 0.2757764169946313,
+     "d": 0.005189499934203923,
+     "a1_arc": 0.004015583079308271,
+     "a1u_arc": 0.005214249948039651,
+     "a2_arc": 0.0037171660223975778,
+     "a3_build": 0.0004498750204220414,
+     "a1_int": 0.004029916948638856,
+     "a1u_int": 0.004249042016454041,
+     "a2_int": 0.003997708088718355,
+     "d1": 0.02648574998602271,
+     "d2": 0.0009108749218285084,
+     "c": 0.00027679104823619127,
+     "slice": 0.314610332949087
+    },
+    "status": {
+     "b": {
+      "pairs": 15,
+      "refused": 0
+     },
+     "a1_arc": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       21.909
+      ]
+     },
+     "a1u_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_arc": "open",
+     "a1_int": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       21.929
+      ]
+     },
+     "a1u_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_int": "open"
+    },
+    "depth": 22.0,
+    "walls": 6,
+    "hole_walls": 2,
+    "w_c2": 7.416198387095669,
+    "w_b": null,
+    "w_d": null,
+    "w_ins_c1": null,
+    "w_ins_a1_arc": 21.90902798271179,
+    "w_ins_a1u_arc": 21.90902798271179,
+    "w_ins_a2_arc": 21.90902798271179,
+    "w_ins_a3_arc": null,
+    "w_ins_a3l_arc": null,
+    "w_ins_a1_int": 21.92903941917419,
+    "w_ins_a1u_int": 21.92903941917419,
+    "w_ins_a2_int": 21.92903941917419,
+    "w_ins_a3_int": null,
+    "w_ins_a3l_int": null,
+    "r_d1": null,
+    "r_d1_all": [],
+    "r_d2": 0.0,
+    "r_d2_all": [
+     0.0
+    ],
+    "r_c": 88.49014835909381,
+    "r_c_all": [
+     88.49
+    ]
+   },
+   {
+    "d": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "floor": 15.0,
+    "read": 34.0,
+    "open": true,
+    "through": false,
+    "area": 14866.36,
+    "times": {
+     "c2": 0.20572229207027704,
+     "b": 3.4794627919327468,
+     "d": 0.01002583303488791,
+     "a1_arc": 0.004222500021569431,
+     "a1u_arc": 0.00527616695035249,
+     "a2_arc": 0.00123291602358222,
+     "a3_build": 0.0013831249671056867,
+     "a1_int": 0.003478833008557558,
+     "a1u_int": 0.003760416992008686,
+     "a2_int": 0.0011363750090822577,
+     "d1": 0.0415167500032112,
+     "d2": 0.0025776670081540942,
+     "c": 0.0004587919684126973,
+     "slice": 0.33496270899195224
+    },
+    "status": {
+     "b": {
+      "pairs": 351,
+      "refused": 0
+     },
+     "a1_arc": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       21.117
+      ]
+     },
+     "a1u_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_arc": "open",
+     "a1_int": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       14.7247
+      ]
+     },
+     "a1u_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_int": "open"
+    },
+    "depth": 60.0,
+    "walls": 27,
+    "hole_walls": 19,
+    "w_c2": 1.5999999000000074,
+    "w_b": 52.0,
+    "w_d": 52.0,
+    "w_ins_c1": null,
+    "w_ins_a1_arc": 21.116963916778566,
+    "w_ins_a1u_arc": 21.116963916778566,
+    "w_ins_a2_arc": 43.999979640960696,
+    "w_ins_a3_arc": null,
+    "w_ins_a3l_arc": null,
+    "w_ins_a1_int": 14.724723209381104,
+    "w_ins_a1u_int": 14.724723209381104,
+    "w_ins_a2_int": 43.999979640960696,
+    "w_ins_a3_int": null,
+    "w_ins_a3l_int": null,
+    "r_d1": 0.0,
+    "r_d1_all": [
+     0.0,
+     26.0
+    ],
+    "r_d2": 0.0,
+    "r_d2_all": [
+     0.0,
+     26.0
+    ],
+    "r_c": 0.0,
+    "r_c_all": [
+     0.0,
+     88.49
+    ]
+   },
+   {
+    "d": [
+     -1.0,
+     0.0,
+     0.0
+    ],
+    "floor": 53.0,
+    "read": 64.0,
+    "open": true,
+    "through": false,
+    "area": 16222.989,
+    "times": {
+     "c2": 0.061912541976198554,
+     "b": 0.2696636659093201,
+     "d": 0.0050666669849306345,
+     "a1_arc": 0.003937207977287471,
+     "a1u_arc": 0.0053608749294653535,
+     "a2_arc": 0.0037055410211905837,
+     "a3_build": 0.00046316697262227535,
+     "a1_int": 0.004031917080283165,
+     "a1u_int": 0.00447525002527982,
+     "a2_int": 0.0040087910601869226,
+     "d1": 0.026259999955073,
+     "d2": 0.0008134579984471202,
+     "c": 0.00026174995582550764,
+     "slice": 0.3124493749346584
+    },
+    "status": {
+     "b": {
+      "pairs": 15,
+      "refused": 0
+     },
+     "a1_arc": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       21.909
+      ]
+     },
+     "a1u_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_arc": "open",
+     "a1_int": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       21.929
+      ]
+     },
+     "a1u_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_int": "open"
+    },
+    "depth": 22.0,
+    "walls": 6,
+    "hole_walls": 2,
+    "w_c2": 7.416198387095669,
+    "w_b": null,
+    "w_d": null,
+    "w_ins_c1": null,
+    "w_ins_a1_arc": 21.90902798271179,
+    "w_ins_a1u_arc": 21.90902798271179,
+    "w_ins_a2_arc": 21.90902798271179,
+    "w_ins_a3_arc": null,
+    "w_ins_a3l_arc": null,
+    "w_ins_a1_int": 21.92903941917419,
+    "w_ins_a1u_int": 21.92903941917419,
+    "w_ins_a2_int": 21.92903941917419,
+    "w_ins_a3_int": null,
+    "w_ins_a3l_int": null,
+    "r_d1": null,
+    "r_d1_all": [],
+    "r_d2": 0.0,
+    "r_d2_all": [
+     0.0
+    ],
+    "r_c": 88.49014835909381,
+    "r_c_all": [
+     88.49
+    ]
+   },
+   {
+    "d": [
+     -1.0,
+     0.0,
+     0.0
+    ],
+    "floor": 15.0,
+    "read": 34.0,
+    "open": true,
+    "through": false,
+    "area": 14866.36,
+    "times": {
+     "c2": 0.2051922499667853,
+     "b": 3.332878459012136,
+     "d": 0.010551125044003129,
+     "a1_arc": 0.007493125041946769,
+     "a1u_arc": 0.008623500005342066,
+     "a2_arc": 0.0011918339878320694,
+     "a3_build": 0.001387416967190802,
+     "a1_int": 0.006918375031091273,
+     "a1u_int": 0.007517916965298355,
+     "a2_int": 0.0011417499044910073,
+     "d1": 0.04130387492477894,
+     "d2": 0.0025584580143913627,
+     "c": 0.00045487505849450827,
+     "slice": 0.3274934580549598
+    },
+    "status": {
+     "b": {
+      "pairs": 351,
+      "refused": 0
+     },
+     "a1_arc": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       46.6742
+      ]
+     },
+     "a1u_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_arc": "open",
+     "a1_int": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       46.6742
+      ]
+     },
+     "a1u_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_int": "open"
+    },
+    "depth": 60.0,
+    "walls": 27,
+    "hole_walls": 19,
+    "w_c2": 1.5999998999999931,
+    "w_b": 52.0,
+    "w_d": 52.0,
+    "w_ins_c1": null,
+    "w_ins_a1_arc": 46.674223705291745,
+    "w_ins_a1u_arc": 46.674223705291745,
+    "w_ins_a2_arc": 43.999979640960696,
+    "w_ins_a3_arc": null,
+    "w_ins_a3l_arc": null,
+    "w_ins_a1_int": 46.674223705291745,
+    "w_ins_a1u_int": 46.674223705291745,
+    "w_ins_a2_int": 43.999979640960696,
+    "w_ins_a3_int": null,
+    "w_ins_a3l_int": null,
+    "r_d1": 0.0,
+    "r_d1_all": [
+     0.0,
+     26.0
+    ],
+    "r_d2": 0.0,
+    "r_d2_all": [
+     0.0,
+     26.0
+    ],
+    "r_c": 0.0,
+    "r_c_all": [
+     0.0,
+     88.49
+    ]
+   },
+   {
+    "d": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "floor": 42.0,
+    "read": 62.25,
+    "open": true,
+    "through": false,
+    "area": 14680.0,
+    "times": {
+     "c2": 0.04313008300960064,
+     "b": 0.18915350001771003,
+     "d": 0.004889542004093528,
+     "a1_arc": 0.0015454160748049617,
+     "a1u_arc": 0.0027641659835353494,
+     "a2_arc": 0.0012708340073004365,
+     "a3_build": 0.00025704200379550457,
+     "a1_int": 0.0012750420719385147,
+     "a1u_int": 0.001635416061617434,
+     "a2_int": 0.001238957978785038,
+     "d1": 0.025622499990276992,
+     "d2": 0.00044012500438839197,
+     "c": 0.00019925006199628115,
+     "slice": 0.3075761250220239
+    },
+    "status": {
+     "b": {
+      "pairs": 6,
+      "refused": 0
+     },
+     "a1_arc": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       31.0
+      ]
+     },
+     "a1u_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_arc": "open",
+     "a1_int": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       31.0
+      ]
+     },
+     "a1u_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_int": "open"
+    },
+    "depth": 40.5,
+    "walls": 4,
+    "hole_walls": 0,
+    "w_c2": null,
+    "w_b": null,
+    "w_d": null,
+    "w_ins_c1": null,
+    "w_ins_a1_arc": 31.000020236015317,
+    "w_ins_a1u_arc": 31.000020236015317,
+    "w_ins_a2_arc": 31.000020236015317,
+    "w_ins_a3_arc": null,
+    "w_ins_a3l_arc": null,
+    "w_ins_a1_int": 31.000020236015317,
+    "w_ins_a1u_int": 31.000020236015317,
+    "w_ins_a2_int": 31.000020236015317,
+    "w_ins_a3_int": null,
+    "w_ins_a3l_int": null,
+    "r_d1": null,
+    "r_d1_all": [],
+    "r_d2": 0.0,
+    "r_d2_all": [
+     0.0
+    ],
+    "r_c": 83.71550006633694,
+    "r_c_all": [
+     83.716
+    ]
+   },
+   {
+    "d": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "floor": 22.0,
+    "read": 32.0,
+    "open": true,
+    "through": false,
+    "area": 11445.225,
+    "times": {
+     "c2": 0.09016091690864414,
+     "b": 0.44345833302941173,
+     "d": 0.007353833061642945,
+     "a1_arc": 0.0012138329911977053,
+     "a1u_arc": 0.002513375016860664,
+     "a2_arc": 0.0010917920153588057,
+     "a3_build": 0.0004905409878119826,
+     "a1_int": 0.0010425420477986336,
+     "a1u_int": 0.001461292034946382,
+     "a2_int": 0.001179792103357613,
+     "d1": 0.039188083028420806,
+     "d2": 0.0010696660028770566,
+     "c": 0.00027183396741747856,
+     "slice": 0.316588917048648
+    },
+    "status": {
+     "b": {
+      "pairs": 55,
+      "refused": 0
+     },
+     "a1_arc": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       30.0
+      ]
+     },
+     "a1u_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_arc": "open",
+     "a1_int": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       30.0
+      ]
+     },
+     "a1u_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_int": "open"
+    },
+    "depth": 60.5,
+    "walls": 11,
+    "hole_walls": 4,
+    "w_c2": 1.280624747486577,
+    "w_b": null,
+    "w_d": null,
+    "w_ins_c1": null,
+    "w_ins_a1_arc": 29.999968807220462,
+    "w_ins_a1u_arc": 29.999968807220462,
+    "w_ins_a2_arc": 29.999968807220462,
+    "w_ins_a3_arc": null,
+    "w_ins_a3l_arc": null,
+    "w_ins_a1_int": 29.999968807220462,
+    "w_ins_a1u_int": 29.999968807220462,
+    "w_ins_a2_int": 29.999968807220462,
+    "w_ins_a3_int": null,
+    "w_ins_a3l_int": null,
+    "r_d1": 0.0,
+    "r_d1_all": [
+     0.0
+    ],
+    "r_d2": 0.0,
+    "r_d2_all": [
+     0.0
+    ],
+    "r_c": 0.0,
+    "r_c_all": [
+     0.0,
+     83.716
+    ]
+   },
+   {
+    "d": [
+     0.0,
+     -1.0,
+     0.0
+    ],
+    "floor": 42.0,
+    "read": 62.25,
+    "open": true,
+    "through": false,
+    "area": 14680.0,
+    "times": {
+     "c2": 0.042165708960965276,
+     "b": 0.19293712498620152,
+     "d": 0.004846916999667883,
+     "a1_arc": 0.0015474159736186266,
+     "a1u_arc": 0.002651458024047315,
+     "a2_arc": 0.001267499988898635,
+     "a3_build": 0.00026504206471145153,
+     "a1_int": 0.0012340419925749302,
+     "a1u_int": 0.0015544580528512597,
+     "a2_int": 0.0012561250478029251,
+     "d1": 0.025809834012761712,
+     "d2": 0.0005336250178515911,
+     "c": 0.00020029093138873577,
+     "slice": 0.3110686249565333
+    },
+    "status": {
+     "b": {
+      "pairs": 6,
+      "refused": 0
+     },
+     "a1_arc": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       31.0
+      ]
+     },
+     "a1u_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_arc": "open",
+     "a1_int": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       31.0
+      ]
+     },
+     "a1u_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_int": "open"
+    },
+    "depth": 40.5,
+    "walls": 4,
+    "hole_walls": 0,
+    "w_c2": null,
+    "w_b": null,
+    "w_d": null,
+    "w_ins_c1": null,
+    "w_ins_a1_arc": 31.000020236015317,
+    "w_ins_a1u_arc": 31.000020236015317,
+    "w_ins_a2_arc": 31.000020236015317,
+    "w_ins_a3_arc": null,
+    "w_ins_a3l_arc": null,
+    "w_ins_a1_int": 31.000020236015317,
+    "w_ins_a1u_int": 31.000020236015317,
+    "w_ins_a2_int": 31.000020236015317,
+    "w_ins_a3_int": null,
+    "w_ins_a3l_int": null,
+    "r_d1": null,
+    "r_d1_all": [],
+    "r_d2": 0.0,
+    "r_d2_all": [
+     0.0
+    ],
+    "r_c": 83.71550006633694,
+    "r_c_all": [
+     83.716
+    ]
+   },
+   {
+    "d": [
+     0.0,
+     -1.0,
+     0.0
+    ],
+    "floor": 22.0,
+    "read": 32.0,
+    "open": true,
+    "through": false,
+    "area": 11445.225,
+    "times": {
+     "c2": 0.0862947499845177,
+     "b": 0.4352124170400202,
+     "d": 0.007174208993092179,
+     "a1_arc": 0.0012739170342683792,
+     "a1u_arc": 0.002758291084319353,
+     "a2_arc": 0.0010837499285116792,
+     "a3_build": 0.0004313749959692359,
+     "a1_int": 0.0010524169774726033,
+     "a1u_int": 0.0014018749352544546,
+     "a2_int": 0.0010432499693706632,
+     "d1": 0.03924974997062236,
+     "d2": 0.000869042007252574,
+     "c": 0.0002692079870030284,
+     "slice": 0.31703625002410263
+    },
+    "status": {
+     "b": {
+      "pairs": 55,
+      "refused": 0
+     },
+     "a1_arc": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       30.0
+      ]
+     },
+     "a1u_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_arc": "open",
+     "a1_int": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       30.0
+      ]
+     },
+     "a1u_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_int": "open"
+    },
+    "depth": 60.5,
+    "walls": 11,
+    "hole_walls": 4,
+    "w_c2": 1.280624747486577,
+    "w_b": null,
+    "w_d": null,
+    "w_ins_c1": null,
+    "w_ins_a1_arc": 29.999968807220462,
+    "w_ins_a1u_arc": 29.999968807220462,
+    "w_ins_a2_arc": 29.999968807220462,
+    "w_ins_a3_arc": null,
+    "w_ins_a3l_arc": null,
+    "w_ins_a1_int": 29.999968807220462,
+    "w_ins_a1u_int": 29.999968807220462,
+    "w_ins_a2_int": 29.999968807220462,
+    "w_ins_a3_int": null,
+    "w_ins_a3l_int": null,
+    "r_d1": 0.0,
+    "r_d1_all": [
+     0.0
+    ],
+    "r_d2": 0.0,
+    "r_d2_all": [
+     0.0
+    ],
+    "r_c": 0.0,
+    "r_c_all": [
+     0.0,
+     83.716
+    ]
+   }
+  ],
+  "body": {
+   "times": {
+    "wall_i": 0.004845791961997747,
+    "wall_b": 0.10819875006563962,
+    "wall_c": 39.91668262495659,
+    "wall_r": 0.09607179090380669,
+    "undercut_r": 0.09865916694980115,
+    "undercut_p": 1.2902811670210212
+   },
+   "wall_i": 12.000000000000002,
+   "wall_b": 2.3499999999999996,
+   "wall_b_info": {
+    "pairs": 189,
+    "of": 4851,
+    "refused": 0
+   },
+   "wall_c": 2.3504165446237497,
+   "wall_c_info": {
+    "slices": 241
+   },
+   "wall_r": 2.3499999999999996,
+   "undercut_r": [],
+   "undercut_p": [],
+   "undercut_p_info": {
+    "booleans": 60,
+    "refused": 0,
+    "curved_wall_fallbacks": 61
+   },
+   "faces": 99,
+   "hole_faces": 82
+  },
+  "t_pockets": 14.72509370802436,
+  "t_total": 56.24033491604496,
+  "truth": null
+ },
+ "ClampCap__0": {
+  "pockets": [],
+  "body": {
+   "times": {
+    "wall_i": 0.0006147919921204448,
+    "wall_b": 0.004340042010881007,
+    "wall_c": 1.841942208004184,
+    "wall_r": 0.008182750083506107,
+    "undercut_r": 0.004805334028787911,
+    "undercut_p": 0.0312771670287475
+   },
+   "wall_i": null,
+   "wall_b": 3.0,
+   "wall_b_info": {
+    "pairs": 29,
+    "of": 91,
+    "refused": 0
+   },
+   "wall_c": 2.999999899999999,
+   "wall_c_info": {
+    "slices": 39
+   },
+   "wall_r": 2.9999999999999862,
+   "undercut_r": [],
+   "undercut_p": [],
+   "undercut_p_info": {
+    "booleans": 10,
+    "refused": 0,
+    "curved_wall_fallbacks": 4
+   },
+   "faces": 14,
+   "hole_faces": 7
+  },
+  "t_pockets": 0.15598683303687721,
+  "t_total": 2.047257583006285,
+  "truth": null
+ },
+ "Upright__0": {
+  "pockets": [],
+  "body": {
+   "times": {
+    "wall_i": 0.0013427078956738114,
+    "wall_b": 0.019289624993689358,
+    "wall_c": 9.331839957972988,
+    "wall_r": 0.016991374897770584,
+    "undercut_r": 0.01304312504362315,
+    "undercut_p": 0.6878287500003353
+   },
+   "wall_i": 3.0,
+   "wall_b": 3.0,
+   "wall_b_info": {
+    "pairs": 45,
+    "of": 325,
+    "refused": 0
+   },
+   "wall_c": 2.999999900000006,
+   "wall_c_info": {
+    "slices": 51
+   },
+   "wall_r": 2.999999999999997,
+   "undercut_r": [],
+   "undercut_p": [],
+   "undercut_p_info": {
+    "booleans": 16,
+    "refused": 0,
+    "curved_wall_fallbacks": 20
+   },
+   "faces": 26,
+   "hole_faces": 20
+  },
+  "t_pockets": 0.3142606670735404,
+  "t_total": 10.384742374997586,
+  "truth": null
+ },
+ "FootBracket__0": {
+  "pockets": [
+   {
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "floor": 8.0,
+    "read": 26.5,
+    "open": true,
+    "through": false,
+    "area": 2702.898,
+    "times": {
+     "c2": 0.016463625011965632,
+     "b": 0.20773300004657358,
+     "d": 0.002943166997283697,
+     "a1_arc": 0.005201208987273276,
+     "a1u_arc": 0.005330874933861196,
+     "a2_arc": 0.0014206659980118275,
+     "a3_build": 0.000590291921980679,
+     "a1_int": 0.0033106249757111073,
+     "a1u_int": 0.003493540920317173,
+     "a2_int": 0.0011502079432830215,
+     "d1": 0.01957483298610896,
+     "d2": 0.0010512080043554306,
+     "c": 0.00020524999126791954,
+     "slice": 0.06755525001790375
+    },
+    "status": {
+     "b": {
+      "pairs": 45,
+      "refused": 0
+     },
+     "a1_arc": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       19.2609
+      ]
+     },
+     "a1u_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_arc": "open",
+     "a1_int": {
+      "pieces": 1,
+      "statuses": [
+       "refused"
+      ],
+      "refusals": 1,
+      "piece_values": []
+     },
+     "a1u_int": {
+      "status": "refused",
+      "refusals": 1
+     },
+     "a2_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_int": "open"
+    },
+    "depth": 37.0,
+    "walls": 10,
+    "hole_walls": 6,
+    "w_c2": 2.291287747477922,
+    "w_b": null,
+    "w_d": null,
+    "w_ins_c1": null,
+    "w_ins_a1_arc": 19.26094094467163,
+    "w_ins_a1u_arc": 19.26094094467163,
+    "w_ins_a2_arc": 31.999998691558837,
+    "w_ins_a3_arc": null,
+    "w_ins_a3l_arc": null,
+    "w_ins_a1_int": null,
+    "w_ins_a1u_int": null,
+    "w_ins_a2_int": 31.999998691558837,
+    "w_ins_a3_int": null,
+    "w_ins_a3l_int": null,
+    "r_d1": null,
+    "r_d1_all": [],
+    "r_d2": 0.0,
+    "r_d2_all": [
+     0.0
+    ],
+    "r_c": 0.0,
+    "r_c_all": [
+     0.0,
+     35.014
+    ]
+   },
+   {
+    "d": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "floor": 8.0,
+    "read": 24.0,
+    "open": true,
+    "through": false,
+    "area": 3016.457,
+    "times": {
+     "c2": 0.016346625052392483,
+     "b": 0.3167491250205785,
+     "d": 0.0030406670412048697,
+     "a1_arc": 0.00530612503644079,
+     "a1u_arc": 0.0057026660069823265,
+     "a2_arc": 0.001218915916979313,
+     "a3_build": 0.0007177079096436501,
+     "a1_int": 0.0010063329245895147,
+     "a1u_int": 0.001111541991122067,
+     "a2_int": 0.0011710419785231352,
+     "d1": 0.019427541992627084,
+     "d2": 0.0011521249543875456,
+     "c": 0.0002027079463005066,
+     "slice": 0.06765858305152506
+    },
+    "status": {
+     "b": {
+      "pairs": 45,
+      "refused": 0
+     },
+     "a1_arc": {
+      "pieces": 1,
+      "statuses": [
+       "ok"
+      ],
+      "refusals": 0,
+      "piece_values": [
+       21.5385
+      ]
+     },
+     "a1u_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a2_arc": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_arc": "open",
+     "a1_int": {
+      "pieces": 1,
+      "statuses": [
+       "refused"
+      ],
+      "refusals": 1,
+      "piece_values": []
+     },
+     "a1u_int": {
+      "status": "refused",
+      "refusals": 1
+     },
+     "a2_int": {
+      "status": "ok",
+      "refusals": 0
+     },
+     "a3_int": "open"
+    },
+    "depth": 32.0,
+    "walls": 10,
+    "hole_walls": 6,
+    "w_c2": 3.7749171176353773,
+    "w_b": null,
+    "w_d": null,
+    "w_ins_c1": null,
+    "w_ins_a1_arc": 21.53847175216675,
+    "w_ins_a1u_arc": 21.53847175216675,
+    "w_ins_a2_arc": 36.99997422409057,
+    "w_ins_a3_arc": null,
+    "w_ins_a3l_arc": null,
+    "w_ins_a1_int": null,
+    "w_ins_a1u_int": null,
+    "w_ins_a2_int": 36.99997422409057,
+    "w_ins_a3_int": null,
+    "w_ins_a3l_int": null,
+    "r_d1": null,
+    "r_d1_all": [],
+    "r_d2": 0.0,
+    "r_d2_all": [
+     0.0
+    ],
+    "r_c": 0.0,
+    "r_c_all": [
+     0.0,
+     36.606
+    ]
+   }
+  ],
+  "body": {
+   "times": {
+    "wall_i": 0.0008427499560639262,
+    "wall_b": 0.011617708951234818,
+    "wall_c": 2.316215083003044,
+    "wall_r": 0.01175970898475498,
+    "undercut_r": 0.007797749945893884,
+    "undercut_p": 0.12195445806719363
+   },
+   "wall_i": 8.0,
+   "wall_b": 2.8,
+   "wall_b_info": {
+    "pairs": 39,
+    "of": 190,
+    "refused": 0
+   },
+   "wall_c": 2.7999998999999995,
+   "wall_c_info": {
+    "slices": 43
+   },
+   "wall_r": 2.8,
+   "undercut_r": [],
+   "undercut_p": [],
+   "undercut_p_info": {
+    "booleans": 12,
+    "refused": 0,
+    "curved_wall_fallbacks": 8
+   },
+   "faces": 20,
+   "hole_faces": 12
+  },
+  "t_pockets": 0.9962446249555796,
+  "t_total": 3.4665628749644384,
+  "truth": null
+ }
+}

@@ -1,0 +1,17 @@
+Base__0: 0 edges under 45deg
+Bed__0: 0 edges under 45deg
+MotorPlate__0: 0 edges under 45deg
+Table__0: 0 edges under 45deg
+Spoilboard__0: 0 edges under 45deg
+Bed__1: 0 edges under 45deg
+MotorPlate__1: 2 edges under 45deg
+   27.4deg at [229.7   -1.84  28.69] faces [('Box',), ('Holes',)]
+   27.4deg at [229.7    1.84  28.69] faces [('Box',), ('Holes',)]
+XPlate__0: 0 edges under 45deg
+Bed__2: 0 edges under 45deg
+MotorPlate__2: 0 edges under 45deg
+ZPlate__0: 0 edges under 45deg
+ClampCap__0: 0 edges under 45deg
+Upright__0: 0 edges under 45deg
+FootBracket__0: 0 edges under 45deg
+uv run --with shapely python "$P/feather_edges.py" router  6.49s user 0.10s system 99% cpu 6.608 total

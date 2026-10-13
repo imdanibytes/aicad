@@ -1,0 +1,6 @@
+beam.slot_x0.center = (-2.5mm, 20mm, -10mm)  at (-2.5, 20, -10)
+beam.slot_x0.normal = (0, 1, 0)  at (-2.5, 20, -10)
+beam.slot_y0.center = (-2.5mm, -10mm, 20mm)  at (-2.5, -10, 20)
+beam.slot_y0.normal = (0, 0, 1)  at (-2.5, -10, 20)
+beam.slot_nx1.center = (-2.5mm, -20mm, 10mm)  at (-2.5, -20, 10)
+beam.slot_ny0.center = (-2.5mm, -10mm, -20mm)  at (-2.5, -10, -20)

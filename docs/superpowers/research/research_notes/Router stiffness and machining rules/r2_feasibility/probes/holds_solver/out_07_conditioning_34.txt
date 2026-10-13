@@ -1,0 +1,15 @@
+model: 49 nodes (294 dofs), 40 beams, 4 springs, reduced 246 dofs; the stiffest member diagonal 2.31e+10 (N/mm or N·mm/rad)
+
+(3) the penalty regime E1 rejected, for contrast: springs this many times the stiffest member diagonal
+all springs 1e+02 x 2.3e+10                                λmin/λmax 5.7e-11 cond 1.8e+10 flagged 0 | x    78.184µm err 1e-07 res 3e-07 clap +1e-07 springs 0% | y   162.385µm err 2e-07 res 8e-07 clap +4e-07 springs 0% | z    11.773µm err 3e-07 res 2e-07 clap +5e-07 springs 0%
+all springs 1e+04 x 2.3e+10                                λmin/λmax 5.6e-13 cond 1.8e+12 flagged 2 | x UNSOLVED (solve_s: 'a mechanism') | y UNSOLVED (solve_s: 'a mechanism') | z UNSOLVED (solve_s: 'a mechanism')
+all springs 1e+06 x 2.3e+10                                λmin/λmax 5.6e-15 cond 1.8e+14 flagged 8 | x UNSOLVED (solve_s: 'a mechanism') | y UNSOLVED (solve_s: 'a mechanism') | z UNSOLVED (solve_s: 'a mechanism')
+all springs 1e+08 x 2.3e+10                                λmin/λmax 5.0e-17 cond 2.0e+16 flagged 13 | x    36.886µm err 5e-01 res 2e-01 clap +4e+00 springs 0% | y UNSOLVED (solve_s: 'a mechanism') | z UNSOLVED (solve_s: 'a mechanism')
+
+(4) a spring soft enough to be nearly a mechanism: kr of the brackets and both carriages' rotations
+kt=ks 1e4, kr 1e+02 N·mm/rad                               λmin/λmax 4.8e-11 cond 2.1e+10 flagged 0 | x 24483216.312µm err 2e-06 res 1e-05 clap -2e-06 springs 100% | y 32715319.320µm err 1e-06 res 1e-06 clap -1e-06 springs 100% | z 3060015.665µm err 1e-06 res 5e-07 clap -1e-06 springs 100%
+kt=ks 1e4, kr 1e+00 N·mm/rad                               λmin/λmax 4.8e-13 cond 2.1e+12 flagged 2 | x UNSOLVED (solve_s: 'a mechanism') | y UNSOLVED (solve_s: 'a mechanism') | z UNSOLVED (solve_s: 'a mechanism')
+kt=ks 1e4, kr 1e-02 N·mm/rad                               λmin/λmax 4.8e-15 cond 2.1e+14 flagged 5 | x UNSOLVED (solve_s: 'a mechanism') | y UNSOLVED (solve_s: 'a mechanism') | z UNSOLVED (solve_s: 'a mechanism')
+kt=ks 1e4, kr 1e-04 N·mm/rad                               λmin/λmax 2.9e-17 cond 3.4e+16 flagged 7 | x UNSOLVED (solve_s: 'a mechanism') | y UNSOLVED (solve_s: 'a mechanism') | z UNSOLVED (solve_s: 'a mechanism')
+kt=ks 1e4, kr 1e-06 N·mm/rad                               λmin/λmax -1.1e-16 cond -8.9e+15 flagged 7 | x UNSOLVED (solve_s: 'a mechanism') | y UNSOLVED (solve_s: 'a mechanism') | z UNSOLVED (solve_s: 'a mechanism')
+VECLIB_MAXIMUM_THREADS=1 uv run python -u "$P/07_conditioning.py" 34  75.94s user 0.23s system 99% cpu 1:16.42 total

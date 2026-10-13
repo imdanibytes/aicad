@@ -1,0 +1,38 @@
+off_slot_built  tip_h=150mm  0 ports
+  off_slot_built.beam  spec=HFS5-4040 length=465mm  10 ports
+  off_slot_built.up_l  x_in=-235mm  1 port
+  off_slot_built.up_r  x_in=230mm  1 port
+  off_slot_built.rail  spec=MGN12 length=450mm  3 ports
+  off_slot_built.rail_nuts[0]  spec=HNTT5-3  2 ports
+  off_slot_built.rail_nuts[1]  spec=HNTT5-3  2 ports
+  off_slot_built.rail_nuts[2]  spec=HNTT5-3  2 ports
+  off_slot_built.rail_nuts[3]  spec=HNTT5-3  2 ports
+  off_slot_built.rail_nuts[4]  spec=HNTT5-3  2 ports
+  off_slot_built.rail_nuts[5]  spec=HNTT5-3  2 ports
+  off_slot_built.rail_nuts[6]  spec=HNTT5-3  2 ports
+  off_slot_built.rail_nuts[7]  spec=HNTT5-3  2 ports
+  off_slot_built.rail_nuts[8]  spec=HNTT5-3  2 ports
+  off_slot_built.rail_nuts[9]  spec=HNTT5-3  2 ports
+  off_slot_built.rail_nuts[10]  spec=HNTT5-3  2 ports
+  off_slot_built.rail_nuts[11]  spec=HNTT5-3  2 ports
+  off_slot_built.rail_nuts[12]  spec=HNTT5-3  2 ports
+  off_slot_built.rail_nuts[13]  spec=HNTT5-3  2 ports
+  off_slot_built.rail_nuts[14]  spec=HNTT5-3  2 ports
+  off_slot_built.rail_nuts[15]  spec=HNTT5-3  2 ports
+  off_slot_built.rail_nuts[16]  spec=HNTT5-3  2 ports
+  off_slot_built.rail_nuts[17]  spec=HNTT5-3  2 ports
+  off_slot_built.br_l  spec=HBLFSN5  4 ports
+  off_slot_built.br_r  spec=HBLFSN5  4 ports
+  off_slot_built.nut_l  spec=HNTT5-5  2 ports
+  off_slot_built.nut_r  spec=HNTT5-5  2 ports
+  off_slot_built.br_x  spec=HBLFSN5  4 ports
+  off_slot_built.nut_x  spec=HNTT5-5  2 ports
+ok — 5 checks passed, 2 info
+parts/gantry_offslot.py:18  off_slot_built            pass  screw_fits(M5x10)             M5x10 engages 5.8mm of its 5.8mm thread, its tip 0.2mm past it in the 6mm tapped hole (needs 5mm; its tip at the hole's floor, no room past it), coaxial within 0.00mm
+parts/gantry_offslot.py:19  off_slot_built            pass  reach(br_x.holes_a)           1 screw reachable: a 4mm hex key (DIN 911), 70mm into the socket, a hand beyond, clear of every part
+parts/gantry_offslot.py:20  off_slot_built            pass  no_interference(beam, nut_x)  off_slot_built.beam and off_slot_built.nut_x do not overlap
+parts/gantry_offslot.py:21  off_slot_built            pass  no_interference(beam, br_x)   off_slot_built.beam and off_slot_built.br_x do not overlap
+parts/gantry.py:52          off_slot_built.rail       pass  holes: under seat             under seat 3.5mm ≥ 0.8mm (the profile's [fdm] min_wall, which a none part is held to too) (in off_slot_built.rail.holes hole 0 at xyz(x=12.5mm, y=0mm))
+parts/gantry.py:37          off_slot_built.up_l.foot  info  unused-port                   port 'foot' is not used by any joint
+parts/gantry.py:37          off_slot_built.up_r.foot  info  unused-port                   port 'foot' is not used by any joint
+$A build parts/gantry_offslot.py --checks --no-skills  1.12s user 0.08s system 99% cpu 1.213 total

@@ -1,0 +1,45 @@
+build 5.0s
+setup 1.0s
+model 9.2s
+frame: 1122 nodes (6732 dofs), 560 beams, 763 ties (513 arms, 166 one-way); 33 members, 33 joints, 185 bonds, 5 supports, 11 spares
+  x.z.plate            slices  50 beams  28 nodes  29
+  x.z.cap_a            slices  12 beams  20 nodes  23
+  x.z.cap_b            slices  12 beams  20 nodes  23
+  x.z.carriages[0]     slices  11 beams  17 nodes  20
+  x.z.carriages[1]     slices  11 beams  17 nodes  20
+  x.z.carriages[2]     slices  11 beams  17 nodes  20
+  x.z.carriages[3]     slices  11 beams  17 nodes  20
+  x.z.rails[0]         slices  41 beams  22 nodes  23
+  x.z.rails[1]         slices  41 beams  22 nodes  23
+  x.z.bed              slices  36 beams  25 nodes  26
+  x.z.nut              slices  11 beams  12 nodes  13
+  x.z.screw            slices  13 beams  14 nodes  15
+  x.z.bk               slices  16 beams  11 nodes  12
+  x.z.bf               slices  13 beams  11 nodes  12
+  x.plate              slices  25 beams  18 nodes  19
+  x.carriages[0]       slices  11 beams  17 nodes  20
+  x.carriages[1]       slices  11 beams  17 nodes  20
+  x.carriages[2]       slices  11 beams  17 nodes  20
+  x.carriages[3]       slices  11 beams  17 nodes  20
+  x.rails[0]           slices  73 beams  22 nodes  23
+  x.rails[1]           slices  73 beams  22 nodes  23
+  x.bed                slices  45 beams  31 nodes  32
+  x.nut                slices  11 beams  12 nodes  13
+  x.screw              slices  14 beams  15 nodes  16
+  x.bk                 slices  16 beams  11 nodes  12
+  x.bf                 slices  13 beams  11 nodes  12
+  x.mplate             slices  27 beams  15 nodes  16
+  left                 slices  21 beams  15 nodes  16
+  brackets_l[0]        slices  14 beams  11 nodes  12
+  brackets_l[1]        slices  14 beams  11 nodes  12
+  brackets_r[0]        slices  14 beams  11 nodes  12
+  brackets_r[1]        slices  14 beams  11 nodes  12
+  base                 slices  25 beams  23 nodes  24
+assemble K (6732²): 0.03s
+null space: Cb (3449, 6732), SVD full_matrices -> Z0 (6732, 3311): 8.05s
+one-way rows (166) on Z0: Z (6732, 3221): 0.53s
+Kr = ZᵀKZ (3221, 3221): 1.61s
+eigh (3221, 3221): 1.94s; free motions (w < 1e-12 top): 70; λmin/λmax of the live ones 3.8e-11
+cholesky (3221, 3221): not positive definite (a free motion) after 0.07s
+source solve, no spares: Unsolved after 11.9s: the free part x.rails[1]: x.rails[1] is free to turn about y (a line through (193mm, 131mm, 226mm)): nothing on the path holds it that way
+R2_CACHE=$SP/r2cache VECLIB_MAXIMUM_THREADS=4 uv run python -u  loop x rigid  56.73s user 1.35s system 140% cpu 41.270 total

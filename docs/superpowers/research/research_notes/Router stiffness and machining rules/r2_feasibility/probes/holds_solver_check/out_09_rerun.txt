@@ -1,0 +1,10 @@
+frame 1114 nodes, reduced 3203 dofs, 10 springs; Z and ZᵀKZ 8.0s
+arms condensed: 518 slave nodes, P (6684, 3576); the other rows (453, 3576); condense 0.07s, SVD 0.44s (against (6684, 3203) by the full SVD), ZᵀKZ 0.90s; reduced 3203 dofs
+   cholesky of the reduced members-only matrix: not positive definite (0.03s: the drives' free motions)
+reference (springs 1e3 N/µm, roll 1e9 N·mm/rad): 2 free motions; live λmin/λmax 1.5e-11
+the loads' share on the reference's free motions (‖QᵀFr‖/‖Fr‖): [1.29466041e-08 5.38418455e-09 2.49373158e-08]
+springs nominal 63 N/µm: source's cut flags 2 free motions (λmin/λmax of the whole 1.5e-302); on the complement λmin/λmax 1.4e-11, cholesky 0.05s; residual [7.5e-06 1.3e-06 6.0e-06]; F·u/|F|² [1.0979 0.1247 0.7463] µm/N
+springs 0.1 N/µm (the band's soft end): source's cut flags 4 free motions (λmin/λmax of the whole 1.5e-302); on the complement λmin/λmax 2.0e-13, cholesky 0.05s; residual [6.0e-04 7.6e-06 5.3e-04]; F·u/|F|² [67.9698  0.9377 71.714 ] µm/N
+springs 0.01 N/µm: source's cut flags 7 free motions (λmin/λmax of the whole 1.5e-302); on the complement λmin/λmax 2.0e-14, cholesky 0.05s; residual [4.4e-03 4.8e-05 4.7e-03]; F·u/|F|² [670.0689   1.7039 710.3385] µm/N
+springs 1000 N/µm: source's cut flags 2 free motions (λmin/λmax of the whole 1.5e-302); on the complement λmin/λmax 1.6e-11, cholesky 0.05s; residual [6.0e-06 1.3e-06 5.5e-06]; F·u/|F|² [0.9869 0.1121 0.5848] µm/N
+R2_CACHE=$SP/r2cache VECLIB_MAXIMUM_THREADS=4 uv run python -u   46.63s user 0.79s system 134% cpu 35.129 total

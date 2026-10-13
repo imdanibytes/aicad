@@ -1,0 +1,32 @@
+#201, REGO-FIX's least (2/3 x 18 = 12 in)    L 51.50mm  30N: uniform  69.6-118.8um, stepped  30.6- 33.1um  15N: uniform  34.8- 59.4um, stepped  15.3- 16.5um  k uniform 0.25-0.43 N/um
+#201, full collet (18 in): examples/router   L 45.50mm  30N: uniform  48.0- 81.9um, stepped  21.8- 24.2um  15N: uniform  24.0- 41.0um, stepped  10.9- 12.1um  k uniform 0.37-0.62 N/um
+#201, 33 in (needs ~15mm of shaft bore)      L 30.50mm  30N: uniform  14.5- 24.7um, stepped   8.0- 10.5um  15N: uniform   7.2- 12.3um, stepped   4.0-  5.2um  k uniform 1.22-2.07 N/um
+#201, flutes at the nut (44.45 in: aicad max) L 19.05mm  30N: uniform   3.5-  6.0um, stepped   3.5-  6.0um  15N: uniform   1.8-  3.0um, stepped   1.8-  3.0um  k uniform 4.99-8.51 N/um
+Onsrud 63-620, full collet (18 in)           L 32.80mm  30N: uniform  18.0- 30.7um, stepped   7.6-  7.9um  15N: uniform   9.0- 15.3um, stepped   3.8-  4.0um  k uniform 0.98-1.67 N/um
+Onsrud 63-620, 2/3 (12 in)                   L 38.80mm  30N: uniform  29.8- 50.8um, stepped  12.5- 12.8um  15N: uniform  14.9- 25.4um, stepped   6.2-  6.4um  k uniform 0.59-1.01 N/um
+Kyocera SGS 31713 (2FL, 1/2in LOC, 2in OAL), 18 in L 32.80mm  30N: uniform  18.0- 30.7um, stepped   8.0-  8.7um  15N: uniform   9.0- 15.3um, stepped   4.0-  4.4um  k uniform 0.98-1.67 N/um
+#201, REGO-FIX's least (2/3 x 18 = 12 in)    cutter term x1.450 of the 45.5mm one (L^3 ratio)
+#201, full collet (18 in): examples/router   cutter term x1.000 of the 45.5mm one (L^3 ratio)
+#201, 33 in (needs ~15mm of shaft bore)      cutter term x0.301 of the 45.5mm one (L^3 ratio)
+#201, flutes at the nut (44.45 in: aicad max) cutter term x0.073 of the 45.5mm one (L^3 ratio)
+Onsrud 63-620, full collet (18 in)           cutter term x0.375 of the 45.5mm one (L^3 ratio)
+Onsrud 63-620, 2/3 (12 in)                   cutter term x0.620 of the 45.5mm one (L^3 ratio)
+Kyocera SGS 31713 (2FL, 1/2in LOC, 2in OAL), 18 in cutter term x0.375 of the 45.5mm one (L^3 ratio)
+
+hand budget at 30N against 0.1mm (um, stiff-soft): cutter uniform / stepped, without and with the base
+  #201, full collet (18 in): example x uniform:  61.5-120.4 straddles + base  61.9-124.2 straddles
+  #201, full collet (18 in): example x stepped:  35.3- 62.7 passes    + base  35.6- 66.5 passes
+  #201, full collet (18 in): example y uniform:  58.0- 98.9 passes    + base  59.9-110.1 straddles
+  #201, full collet (18 in): example y stepped:  31.8- 41.2 passes    + base  33.6- 52.4 passes
+  #201, 33 in (needs ~15mm of shaft  x uniform:  28.0- 63.2 passes    + base  28.3- 67.0 passes
+  #201, 33 in (needs ~15mm of shaft  x stepped:  21.5- 49.0 passes    + base  21.8- 52.8 passes
+  #201, 33 in (needs ~15mm of shaft  y uniform:  24.5- 41.7 passes    + base  26.4- 52.9 passes
+  #201, 33 in (needs ~15mm of shaft  y stepped:  18.0- 27.5 passes    + base  19.9- 38.7 passes
+  Onsrud 63-620, full collet (18 in) x uniform:  31.5- 69.2 passes    + base  31.8- 73.0 passes
+  Onsrud 63-620, full collet (18 in) x stepped:  21.1- 46.4 passes    + base  21.5- 50.3 passes
+  Onsrud 63-620, full collet (18 in) y uniform:  28.0- 47.7 passes    + base  29.9- 58.9 passes
+  Onsrud 63-620, full collet (18 in) y stepped:  17.6- 24.9 passes    + base  19.5- 36.2 passes
+  Kyocera SGS 31713 (2FL, 1/2in LOC, x uniform:  31.5- 69.2 passes    + base  31.8- 73.0 passes
+  Kyocera SGS 31713 (2FL, 1/2in LOC, x stepped:  21.5- 47.2 passes    + base  21.8- 51.0 passes
+  Kyocera SGS 31713 (2FL, 1/2in LOC, y uniform:  28.0- 47.7 passes    + base  29.9- 58.9 passes
+  Kyocera SGS 31713 (2FL, 1/2in LOC, y stepped:  18.0- 25.7 passes    + base  19.9- 36.9 passes

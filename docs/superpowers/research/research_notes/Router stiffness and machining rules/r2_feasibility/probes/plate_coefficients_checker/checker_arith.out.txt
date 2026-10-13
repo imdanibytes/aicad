@@ -1,0 +1,23 @@
+== band ratios (coefficients from superposition_plate.out.txt and the investigator's FE)
+  corners uniform      /D-strip 1.959   /E*I beam 1.783
+  corners point        /D-strip 1.879   /E*I beam 1.710
+  inset 0.8a uniform   /D-strip 0.660   /E*I beam 0.601
+  SSFF uniform         /D-strip 1.006   /E*I beam 0.915
+  SSSS point           /D-strip 0.557   /E*I beam 0.507
+  SSSS uniform         /D-strip 0.312   /E*I beam 0.284
+== Rosjordet & Hovland Eqs. 4-6 (MIC 40(1) 2019 p. 18 text, p. 19 Fig. 14: Ly 267.8, Lz 241.8 mm)
+  Kx 2.907  Ky 5.391  Kz 4.318 N/um
+== MGN12H (Hiwin MG 2023: Table 3.76 C0 5880 N, M0X 38.2 N.m; Table 3.77 Z0 63, Z1 81 N/um; L 45.4, L1 32.4 mm)
+  k 63: k_roll 2659 N.m/rad, 50 N at 100 mm: 188.0 um
+  k 81: k_roll 3419 N.m/rad, 50 N at 100 mm: 146.3 um
+  2x2 pitch, point springs: 157500 N.m/rad -> 6.67 um
+  ... rear pair at 0.7k (spec §1 lateral/reverse), heave free: 129706 -> 8.10 um; about the midpoint (k-bar 0.85k): 7.85 um
+  ... plus each block's own k_pitch (L_b 32.4 mm, 5511 N.m/rad each): 179545 -> 5.86 um
+  ... plus each block's own k_pitch (L_b 45.4 mm, 10821 N.m/rad each): 200784 -> 5.24 um
+== item 40x40 (item24 0.0.026.03: It 1.88 cm4; item tech data 02/2026: Load 2 theta = Mt l/(4 G It))
+  G 26000: 230.2 um
+  G 25000: 239.4 um
+  G 26538: 225.5 um
+== spec §9 weak router: HFS5-4040 (frame_data.py:154, I 8.89 cm4), J 0.10-0.15 I, 465 mm span, 30 N, G 26 GPa
+  tip 143.5 mm below: 207-311 um
+  tip 183.0 mm below: 337-505 um

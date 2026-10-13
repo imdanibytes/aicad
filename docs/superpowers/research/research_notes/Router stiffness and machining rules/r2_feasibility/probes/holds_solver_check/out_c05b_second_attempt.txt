@@ -1,0 +1,54 @@
+beam lengths (mm) per member: count, min, median, max
+  x.z.plate          L  165.0 chains  1 beams  28   0.50   8.01  20.38
+  x.z.cap_a          L   31.0 chains  3 beams  20   2.50   3.01   4.86
+  x.z.cap_b          L   31.0 chains  3 beams  20   2.50   3.01   4.86
+  x.z.carriages[0]   L   10.0 chains  3 beams  17   0.83   0.83   1.00
+  x.z.carriages[1]   L   10.0 chains  3 beams  17   0.83   0.83   1.00
+  x.z.carriages[2]   L   10.0 chains  3 beams  17   0.83   0.83   1.00
+  x.z.carriages[3]   L   10.0 chains  3 beams  17   0.83   0.83   1.00
+  x.z.rails[0]       L  240.0 chains  1 beams  22   0.84  12.50  20.00
+  x.z.rails[1]       L  240.0 chains  1 beams  22   0.84  12.50  20.00
+  x.z.bed            L  250.7 chains  1 beams  25   0.50   7.52  25.00
+  x.z.nut            L   40.0 chains  1 beams  12   2.50   3.33   3.75
+  x.z.screw          L  198.0 chains  1 beams  14   3.95  15.88  17.62
+  x.z.bk             L   39.0 chains  1 beams  11   3.40   3.67   3.68
+  x.z.bf             L   39.0 chains  1 beams  11   3.40   3.67   3.67
+  x.plate            L  150.0 chains  1 beams  18   2.30  10.00  18.65
+  x.carriages[0]     L   10.0 chains  3 beams  17   0.83   0.83   1.00
+  x.carriages[1]     L   10.0 chains  3 beams  17   0.83   0.83   1.00
+  x.carriages[2]     L   10.0 chains  3 beams  17   0.83   0.83   1.00
+  x.carriages[3]     L   10.0 chains  3 beams  17   0.83   0.83   1.00
+  x.rails[0]         L  450.0 chains  1 beams  22  12.50  25.00  25.00
+  x.rails[1]         L  450.0 chains  1 beams  22  12.50  25.00  25.00
+  x.bed              L  464.7 chains  1 beams  31   1.00  12.50  25.00
+  x.nut              L   40.0 chains  1 beams  12   2.50   3.33   3.75
+  x.screw            L  410.0 chains  1 beams  15   3.95  34.50  34.70
+  x.bk               L   39.0 chains  1 beams  11   3.40   3.67   3.68
+  x.bf               L   39.0 chains  1 beams  11   3.40   3.67   3.67
+  x.mplate           L  342.5 chains  1 beams  15   1.53  23.04  33.50
+  left               L  342.5 chains  1 beams  15   1.53  23.00  33.50
+  brackets_l[0]      L   40.0 chains  1 beams  11   3.07   3.51  18.81
+  brackets_l[1]      L   40.0 chains  1 beams  11   3.07   3.51  18.81
+  brackets_r[0]      L   40.0 chains  1 beams  11   3.07   3.51  18.81
+  brackets_r[1]      L   40.0 chains  1 beams  11   3.07   3.51  18.81
+  base               L  585.0 chains  1 beams  23   0.15  19.85  47.48
+load node 1089 on x.z.plate at [  0.    0.  272.5]
+load node 1090 on x.z.cap_a at [ -0.    0.  237.5]
+load node 1091 on x.z.cap_b at [  0.    0.  307.5]
+spare x.z.spindle (off the path) on x.z.plate at [  0.    0.  272.5]: path node 1102, ground 1103; dofs rigid (0, 1, 2, 3, 4, 5)
+spare x.z.spindle (off the path) on x.z.cap_a at [ -0.    0.  237.5]: path node 1104, ground 1105; dofs rigid (0, 1, 2, 3, 4, 5)
+spare x.z.spindle (off the path) on x.z.cap_b at [  0.    0.  307.5]: path node 1106, ground 1107; dofs rigid (0, 1, 2, 3, 4, 5)
+
+attempt 2 frame (x.z.cap_b grounded at its spindle spare): Z (6732, 3149), 10.1s
+  free (w <= 1e-12 top): 2; lowest live λ/λmax 1.75e-11; next ones [1.7520e-11 6.1690e-11 1.1872e-10 1.9779e-10]
+  |g| max 3.17e-17; the 1e-6 test needs |g[free]| <= 3.17e-23
+  free mode 0: w/top -3.77e-18; |g|/|g|max 1.13e-05; largest member-node translation 1.88e-09; largest rotations at member nodes [('x.screw', 0.1667), ('x.z.screw', 0.004), ('x.z.rails[0]', 0.0)]
+  free mode 1: w/top -7.41e-19; |g|/|g|max 4.78e-07; largest member-node translation 5.78e-09; largest rotations at member nodes [('x.z.screw', 0.1667), ('x.screw', 0.042), ('x.rails[0]', 0.0)]
+  Unsolved.mode before scaling: max |entry| 8.63e-19 (Fr's size 3.24e-13)
+  with the free modes left out (every contact engaged, no active set): load nodes' |u| (mm) 1089: 1.12e-21, 1090: 1.6e-31, 1091: 1.15e-32
+  relative residual of that solve 4.24e-05
+  members whose every node is locked (no allowed motion, |Z rows| < 1e-9): []
+  load node 1089: allowed-motion size per dof [0.         0.         0.33333333 0.         0.         0.00592755]
+  load node 1090: allowed-motion size per dof [0. 0. 0. 0. 0. 0.]
+  load node 1091: allowed-motion size per dof [0. 0. 0. 0. 0. 0.]
+R2_CACHE=$SP/r2cache VECLIB_MAXIMUM_THREADS=4 uv run python -u   31.16s user 0.65s system 132% cpu 24.014 total

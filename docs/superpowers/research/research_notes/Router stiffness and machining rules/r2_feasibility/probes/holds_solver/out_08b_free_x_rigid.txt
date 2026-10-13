@@ -1,0 +1,18 @@
+[rigid, every one-way tie engaged] 4 free motions of 3131; top 66.8
+  free motion 0: w -1.4e-15; moving: x.screw 1.00 (u [-0.  1. -0.], θ [-0.1667 -0.     -0.    ]); x.z.cap_b 0.79 (u [ 0.01  0.   -1.  ], θ [ 0.  0. -0.]); x.z.cap_a 0.79 (u [ 0.01  0.   -1.  ], θ [ 0.  0. -0.]); x.z.plate 0.79 (u [ 0.01  0.   -1.  ], θ [ 0.  0. -0.]); x.z.carriages[1] 0.79 (u [ 0.01 -0.   -1.  ], θ [ 0.  0. -0.]); x.z.carriages[0] 0.79 (u [ 0.01  0.   -1.  ], θ [ 0.  0. -0.]); x.z.carriages[3] 0.79 (u [ 0.01  0.   -1.  ], θ [ 0.  0. -0.]); x.z.carriages[2] 0.79 (u [ 0.01  0.   -1.  ], θ [ 0.  0. -0.])
+      the x load's work on it (Fᵀmode, N·unit): 0.22
+      the y load's work on it (Fᵀmode, N·unit): 4.32e-06
+      the z load's work on it (Fᵀmode, N·unit): -23.6
+  free motion 1: w -8.4e-16; moving: x.z.screw 1.00 (u [-1.  0. -0.], θ [0.     0.     0.0046]); x.z.cap_a 0.98 (u [-1.    0.   -0.09], θ [ 0.  0. -0.]); x.z.plate 0.98 (u [-1.    0.   -0.09], θ [ 0.  0. -0.]); x.z.carriages[0] 0.98 (u [-1.    0.   -0.09], θ [ 0.  0. -0.]); x.z.carriages[2] 0.98 (u [-1.    0.   -0.09], θ [ 0.  0. -0.]); x.z.cap_b 0.98 (u [-1.    0.   -0.09], θ [ 0.  0. -0.]); x.z.nut 0.98 (u [-1.    0.   -0.09], θ [ 0.  0. -0.]); x.z.carriages[1] 0.98 (u [-1.    0.   -0.09], θ [ 0.  0. -0.])
+      the x load's work on it (Fᵀmode, N·unit): -29.2
+      the y load's work on it (Fᵀmode, N·unit): 8.65e-07
+      the z load's work on it (Fᵀmode, N·unit): -2.72
+  free motion 2: w -4.5e-16; moving: x.z.screw 1.00 (u [-1. -0.  0.], θ [-0.     -0.     -0.1666])
+      the x load's work on it (Fᵀmode, N·unit): -0.00403
+      the y load's work on it (Fᵀmode, N·unit): -4.67e-07
+      the z load's work on it (Fᵀmode, N·unit): 0.15
+  free motion 3: w 4.2e-16; moving: x.screw 1.00 (u [ 0. -1.  0.], θ [0.1667 0.     0.    ])
+      the x load's work on it (Fᵀmode, N·unit): 0.0124
+      the y load's work on it (Fᵀmode, N·unit): -1.37e-07
+      the z load's work on it (Fᵀmode, N·unit): -0.234
+R2_CACHE=$SP/r2cache VECLIB_MAXIMUM_THREADS=4 uv run python -u  x rigid   33.33s user 0.74s system 127% cpu 26.720 total

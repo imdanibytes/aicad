@@ -1,0 +1,6 @@
+mesh 59x54 stiff: foot tilt about y 27.7, about x 107.1 kN·m/rad; Z term at x -150: w0 only 4.44 µm, with Mx 7.20 µm; Y term 1.55 µm (0s)
+mesh 59x54 soft: foot tilt about y 17.6, about x 46.5 kN·m/rad; Z term at x -150: w0 only 19.85 µm, with Mx 23.43 µm; Y term 3.61 µm (0s)
+mesh 117x107 stiff: foot tilt about y 29.3, about x 121.5 kN·m/rad; Z term at x -150: w0 only 3.97 µm, with Mx 6.44 µm; Y term 1.37 µm (2s)
+mesh 117x107 soft: foot tilt about y 18.1, about x 49.3 kN·m/rad; Z term at x -150: w0 only 19.16 µm, with Mx 22.39 µm; Y term 3.42 µm (3s)
+mesh 176x161 stiff: foot tilt about y 29.8, about x 127.0 kN·m/rad; Z term at x -150: w0 only 3.73 µm, with Mx 6.16 µm; Y term 1.31 µm (5s)
+mesh 176x161 soft: foot tilt about y 18.0, about x 49.0 kN·m/rad; Z term at x -150: w0 only 19.35 µm, with Mx 22.54 µm; Y term 3.44 µm (7s)

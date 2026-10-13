@@ -1,0 +1,40 @@
+A/C. cantilever on a rotational spring: w = PL³/3EI (+ PL/κGA) + PL²/kθ
+kθ 1.0e+05 N·mm/rad, Euler-Bernoulli                               got 12.0108696 want 12.0108696 rel.err 3.86e-13
+      shares: beam 0.000905 spring 0.999095 (closed form spring 0.999095); Σ/½F·u - 1 = -6.6e-13; spring moment 6000 N·mm (want ±PL = 6000)
+kθ 1.0e+05 N·mm/rad, Timoshenko                                    got 12.0112157 want 12.0112157 rel.err 4.82e-13
+      shares: beam 0.000934 spring 0.999066 (closed form spring 0.999066); Σ/½F·u - 1 = 3.0e-13; spring moment 6000 N·mm (want ±PL = 6000)
+kθ 1.0e+06 N·mm/rad, Euler-Bernoulli                               got 1.21086957 want 1.21086957 rel.err 1.52e-14
+      shares: beam 0.008977 spring 0.991023 (closed form spring 0.991023); Σ/½F·u - 1 = 3.1e-15; spring moment 6000 N·mm (want ±PL = 6000)
+kθ 1.0e+06 N·mm/rad, Timoshenko                                    got 1.21121572 want 1.21121572 rel.err 2.76e-13
+      shares: beam 0.009260 spring 0.990740 (closed form spring 0.990740); Σ/½F·u - 1 = -2.7e-13; spring moment 6000 N·mm (want ±PL = 6000)
+kθ 7.0e+05 N·mm/rad, Euler-Bernoulli                               got 1.72515528 want 1.72515528 rel.err 4.63e-14
+      shares: beam 0.006301 spring 0.993699 (closed form spring 0.993699); Σ/½F·u - 1 = -6.6e-14; spring moment 6000 N·mm (want ±PL = 6000)
+kθ 7.0e+05 N·mm/rad, Timoshenko                                    got 1.72550143 want 1.72550143 rel.err 6.05e-14
+      shares: beam 0.006500 spring 0.993500 (closed form spring 0.993500); Σ/½F·u - 1 = 9.2e-14; spring moment 6000 N·mm (want ±PL = 6000)
+kθ 2.7e+06 N·mm/rad, Euler-Bernoulli                               got 0.45531401 want 0.45531401 rel.err 6.10e-16
+      shares: beam 0.023873 spring 0.976127 (closed form spring 0.976127); Σ/½F·u - 1 = 6.7e-15; spring moment 6000 N·mm (want ±PL = 6000)
+kθ 2.7e+06 N·mm/rad, Timoshenko                                    got 0.455660164 want 0.455660164 rel.err 5.35e-14
+      shares: beam 0.024614 spring 0.975386 (closed form spring 0.975386); Σ/½F·u - 1 = -6.2e-14; spring moment 6000 N·mm (want ±PL = 6000)
+kθ 1.0e+08 N·mm/rad, Euler-Bernoulli                               got 0.0228695652 want 0.0228695652 rel.err 4.55e-16
+      shares: beam 0.475285 spring 0.524715 (closed form spring 0.524715); Σ/½F·u - 1 = -4.4e-16; spring moment 6000 N·mm (want ±PL = 6000)
+kθ 1.0e+08 N·mm/rad, Timoshenko                                    got 0.0232157191 want 0.0232157191 rel.err 2.69e-15
+      shares: beam 0.483109 spring 0.516891 (closed form spring 0.516891); Σ/½F·u - 1 = -2.4e-15; spring moment 6000 N·mm (want ±PL = 6000)
+kθ 1.0e+10 N·mm/rad, Euler-Bernoulli                               got 0.0109895652 want 0.0109895652 rel.err 3.16e-16
+      shares: beam 0.989081 spring 0.010919 (closed form spring 0.010919); Σ/½F·u - 1 = -5.6e-16; spring moment 6000 N·mm (want ±PL = 6000)
+kθ 1.0e+10 N·mm/rad, Timoshenko                                    got 0.0113357191 want 0.0113357191 rel.err 3.06e-16
+      shares: beam 0.989414 spring 0.010586 (closed form spring 0.010586); Σ/½F·u - 1 = -4.4e-16; spring moment 6000 N·mm (want ±PL = 6000)
+
+B. the spring's rows turned (rows = Rx(90deg)·Ry(30deg): row 2 is +y, rows 0 and 1 turned in x-z)
+rows turned, diagonal                                              got 1.21086957 want 1.21086957 rel.err 4.84e-14
+rows turned, full 6x6                                              got 1.21086957 want 1.21086957 rel.err 4.84e-14
+the same spring as a full 6x6 in world rows                        got 1.21086957 want 1.21086957 rel.err 4.84e-14
+
+D. two translational springs in series to ground (no beam): δ = P(1/k1 + 1/k2)
+k1 6e+04 k2 2e+04 N/mm                                             got 0.00247619048 want 0.00247619048 rel.err 1.75e-16
+k1 1e+02 k2 1e+06 N/mm                                             got 0.30003 want 0.30003 rel.err 1.54e-12
+k1 1e+06 k2 1e+02 N/mm                                             got 0.30003 want 0.30003 rel.err 1.85e-15
+
+F. springs=() against aicad.structure.frame.solve (the copy is faithful)
+   max |u_src - u_sketch| = 0.000e+00 mm; tip w 0.0108695652 vs PL³/3EI 0.0108695652
+
+worst relative error over A-F: 1.54e-12

@@ -1,0 +1,15 @@
+Base__0 b: 0.9758 at [268.519 248.392 -10.   ] between GeomAbs_SurfaceType.GeomAbs_Cylinder ('Holes',) and GeomAbs_SurfaceType.GeomAbs_Cylinder ('Holes',)
+Base__0 c: 0.9764 in the slice (0, 0, 1.0) at -9.000, from [268.939 248.144  -9.   ] to [268.12  248.675  -9.   ]
+MotorPlate__0 b: 1.7800 at [250.2   23.57   9.11] between GeomAbs_SurfaceType.GeomAbs_Plane ('Box',) and GeomAbs_SurfaceType.GeomAbs_Cylinder ('Holes',)
+MotorPlate__0 c: 1.7800 in the slice (0, 1.0, 0) at -23.570, from [262.1  -23.57   8.22] to [262.1  -23.57  10.  ]
+Spoilboard__0 c: 4.9642 in the slice (0, 0, 1.0) at 11.237, from [160.1   170.     11.237] to [160.1   165.036  11.237]
+MotorPlate__1 b: 3.0000 at [ 231.2 -246.4 -113. ] between GeomAbs_SurfaceType.GeomAbs_Plane ('Box',) and GeomAbs_SurfaceType.GeomAbs_Plane ('Holes',)
+MotorPlate__1 c: 0.8179 in the slice (0, 1.0, 0) at 2.922, from [229.7     2.922   2.076] to [230.518   2.922   2.076]
+XPlate__0 b: 2.3500 at [-15.     13.175 -17.   ] between GeomAbs_SurfaceType.GeomAbs_Cylinder ('Holes',) and GeomAbs_SurfaceType.GeomAbs_Cylinder ('Holes',)
+XPlate__0 c: 2.3504 in the slice (1.0, 0, 0) at -9.000, from [ -9.  12. -17.] to [ -9.    14.35 -17.  ]
+Bed__2 b: 1.9000 at [130.7   42.95 -30.  ] between GeomAbs_SurfaceType.GeomAbs_Plane ('Box',) and GeomAbs_SurfaceType.GeomAbs_Cylinder ('Holes',)
+Bed__2 c: 1.9009 in the slice (1.0, 0, 0) at 124.700, from [124.7    43.901 -10.037] to [124.7   42.   -10.07]
+ClampCap__0 b: 3.0000 at [-0.  40.5 31. ] between GeomAbs_SurfaceType.GeomAbs_Plane ('Box',) and GeomAbs_SurfaceType.GeomAbs_Cylinder ('Holes',)
+ClampCap__0 c: 3.0000 in the slice (1.0, 0, 0) at 0.000, from [ 0.  42.  30.9] to [ 0.  39.  30.9]
+FootBracket__0 b: 2.8000 at [ 1.4  14.75 24.  ] between GeomAbs_SurfaceType.GeomAbs_Plane ('Box',) and GeomAbs_SurfaceType.GeomAbs_Plane ('Holes',)
+FootBracket__0 c: 2.8000 in the slice (1.0, 0, 0) at 22.125, from [22.125 -8.939  2.8  ] to [22.125 -8.939  0.   ]

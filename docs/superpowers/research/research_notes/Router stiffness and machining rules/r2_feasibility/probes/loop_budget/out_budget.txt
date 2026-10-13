@@ -1,0 +1,309 @@
+inputs (read from aicad.parts at run time):
+  MGN12H radial Z0 63 N/µm (Z1 81), C0 5880N, M0X 38.2N·m, body 32.4 / block 45.4mm -> k_roll 2.66 kN·m/rad, k_pitch 5.5–10.8 kN·m/rad
+  SFU1204 nut_k 255 N/µm (TBI K), Ca 5800 / 8850N, root 9.7mm, lead 4mm, play 50µm; BK10 65 N/µm; COUPLER_SLIT_25_6_35X8 380 N·m/rad -> 938 N/µm along the screw
+  #201 Ø6.35mm, 45.5mm out of the ERM11 (its shank 44.45mm: at most 19.05mm out with insert= the whole shank)
+  nut (Hiwin M39) at Fa 15N: 42.8 (Ca 5.8kN) – 37.2 (Ca 8.85kN) N/µm; TBI's K x0.8 (THK's bracket derating) 204
+  nut (Hiwin M39) at Fa 30N: 53.9 (Ca 5.8kN) – 46.8 (Ca 8.85kN) N/µm; TBI's K x0.8 (THK's bracket derating) 204
+  nut (Hiwin M39) at Fa 50N: 63.9 (Ca 5.8kN) – 55.5 (Ca 8.85kN) N/µm; TBI's K x0.8 (THK's bracket derating) 204
+  nut (Hiwin M39) at Fa 500N: 137.7 (Ca 5.8kN) – 119.7 (Ca 8.85kN) N/µm; TBI's K x0.8 (THK's bracket derating) 204
+  drive at a 40mm, 30N: 26.3–24.5 N/µm (soft end: screw 381, nut 47, bk10 65, coupler 938, torsion 2243)
+  drive at a 128mm, 30N: 22.6–21.2 N/µm (soft end: screw 119, nut 47, bk10 65, coupler 938, torsion 1043)
+  drive at a 190mm, 30N: 20.6–19.4 N/µm (soft end: screw 80, nut 47, bk10 65, coupler 938, torsion 757)
+  drive at a 340mm, 30N: 16.9–16.0 N/µm (soft end: screw 45, nut 47, bk10 65, coupler 938, torsion 456)
+  drive at a 357.5mm, 30N: 16.6–15.7 N/µm (soft end: screw 43, nut 47, bk10 65, coupler 938, torsion 435)
+  feet: an angle's leg 41 N/µm, with its 2 M5 13.5 N/µm; a foot's rocking 246 kN·m/rad (derived, unverified)
+  base (FE): a foot's tilt about y 29 (bonded) – 18 (8 M5) kN·m/rad, about x 122 – 49; an upright's EI/h (weak axis) 11.4 kN·m/rad
+  check: 2 x 2 MGN12H Z0 50mm apart, the tip 145mm out, 50N: 7.1µm (research: pitch 6.7µm, plus 50/(4·53.6) = 0.2 in translation)
+  check: SFU1204 400mm from its BK10 at 50N: 15.8 N/µm (research: about 17 with the nut at 70, 15 with the motor)
+  check: the lever (Røsjordet & Hovland), 70 N/µm and 3.3e+05 N·m/rad 240mm from the tip: 5.3 N/µm (research 2.9–5.4 over its two arms)
+  check: the lever (Røsjordet & Hovland), 120 N/µm and 3.3e+05 N·m/rad 240mm from the tip: 5.5 N/µm (research 2.9–5.4 over its two arms)
+  check: item 40x40 (It 1.88cm⁴) 400mm, tool 150mm below, 50N: 230µm (research 230)
+  feet, derived (unverified): two angles 7.0 kN·m/rad, with the base's tilt (bonded) 5.7 kN·m/rad: S·L/EI 0.50 (EC3: pinned under 0.5); X's sway at x 0 24.8µm at 30N (rigid feet 8.4, pinned 33.0)
+  feet, derived (unverified): two angles 7.0 kN·m/rad, with the base's tilt (its 8 M5) 5.1 kN·m/rad: S·L/EI 0.44 (EC3: pinned under 0.5); X's sway at x 0 25.4µm at 30N (rigid feet 8.4, pinned 33.0)
+
+================ wood: 30N, 100µm (0.30 N/µm) ================
+
+  along x, the 9 poses (Z low): x-150 y-150 59–163; x-150 y+0 58–162; x-150 y+150 59–163; x+0 y-150 59–162; x+0 y+0 58–161; x+0 y+150 59–162; x+150 y-150 58–162; x+150 y+0 58–161; x+150 y+150 58–162
+    verdicts: straddles; spindle break-even over the poses: 0.71–0.73 N/µm
+
+  budget along x at its worst pose x -150, y -150, z -40 (wood, 30N)
+  term                              stiff µm   soft µm  share  kind: model
+  cutter                               48.02     81.93  58.6%  derived (MMC rule): carbide rod 45.5mm out of the ERM11 nut, Ø0.8–0.7·D, E 600GPa
+  feet (foot angles)                    0.00     24.57  11.1%  bounded: machined 40 x 45 x 8 angles, 2 M5 a leg: rigid to pinned (X); rocking and uplift on the angle's leg (Y, Z: derived, unverified)
+  Z bed–X plate joint                   0.00     15.47   7.0%  unverified (spec §2 soft end): 4 M5 (±24, ±112): rigid below decompression; zero preload Σk_s·z², k_s 10kN/mm
+  beam–upright joints                   0.00     13.34   6.0%  unverified (spec §2 soft end): 4 M5 each end (y ±10, z ±46): rigid / zero preload Σk_s·z² and the tension side's 4k_s
+  uprights                              3.98      8.38   5.6%  derived: 15 x 160 plates: X's sway about their weak axis (base to the beam's bottom 212.5 / its axis 272.5); in their plane for Y
+  X carriages                           2.52      4.50   3.2%  sourced + derived: 4 MGN12H Z0 on 2 rails, a rigid plate (63N/µm radial; lateral, reverse 1.0–0.5x; own moments k·L²/12, k·r²)
+  Z carriages                           1.46      2.96   2.0%  sourced + derived: 4 MGN12H Z0 on 2 rails, a rigid plate (63N/µm radial; lateral, reverse 1.0–0.5x; own moments k·L²/12, k·r²)
+  X drive                               1.77      1.87   1.6%  sourced + derived: SFU1204 nut 340mm from its BK10, BK10, slit coupler (THK/Hiwin series; motor omitted)
+  X plate                               0.00      3.37   1.5%  derived (FE): 150 x 245 x 12 on its 4 blocks, Z's bed on it: plate FE (bonded floor and pads / its 4 M5 and the blocks' M3)
+  gantry yaw (uprights in plane)        0.14      2.28   1.1%  derived: the cut's couple about z (F x 165) as a y couple on the uprights, the feet rigid / rocking on their angles
+  Y carriages                           0.59      1.19   0.8%  sourced + derived: 4 MGN12H Z0 on 2 rails, a rigid plate (63N/µm radial; lateral, reverse 1.0–0.5x; own moments k·L²/12, k·r²)
+  X beam bending                        0.47      1.04   0.7%  derived: U 120 x 53 between the uprights, ends fixed to pinned (the beam-end joints)
+  Y bed–base joint                      0.00      0.84   0.4%  unverified (spec §2 soft end): 8 M5 (±60, ±120/±215): rigid / zero preload Σk_s·z²
+  X nut flange                          0.00      0.50   0.2%  unverified: 6 M4 nut to boss: rigid / zero preload 6 x k_s
+  Z bed                                 0.00      0.39   0.2%  derived: U 140 x 53 between its M5 (z ±112): Y, the pulled block's row a SS beam; X, its twist (J 62.4cm⁴); its floor bearing on X's plate: rigid (stiff end)
+  X carriage joints                     0.00      0.24   0.1%  unverified (spec §2 soft end): 16 M3 plate to blocks: rigid below decompression; zero preload: 4 x k_s 10kN/mm a block in tension
+  Z carriage joints                     0.00      0.02   0.0%  unverified (spec §2 soft end): 16 M3 plate to blocks: rigid below decompression; zero preload: 4 x k_s 10kN/mm a block in tension
+  (nothing along this cut)         Y carriage joints, Z drive, Z nut flange, Y drive, Y nut flange, Z plate and cradle, clamp (cradle, caps), X beam torsion, base, Y bed, Y table, spoilboard (MDF)
+  total                                 58.9     162.9         0.184–0.509 N/µm; against 100µm at 30N (0.30 N/µm): straddles
+  spindle nose break-even: 0.73 N/µm (keeps the stiff end's pass)
+  deciding (each alone across its band, the rest at their middles): cutter 48.0–81.9µm moves the total 94.0–127.9; feet (foot angles) 0.0–24.6µm moves the total 98.6–123.2
+  play, apart: X nut 50.0, Z blocks (yaw) 8.1, X blocks (yaw) 8.5, Y blocks (across) 3.0 µm (sum 70)
+    variant, joints closed (a torque stated: rigid below decompression): 58.9–132.5µm, straddles
+    variant, joints' soft end about the contact's far edge, not the centroid: 58.9–138.9µm, straddles
+    variant, Z mid (z 0, the tip at 129): 58.3–161.7µm, straddles; spindle break-even 0.72 (keeps the stiff end's pass)
+    variant, the #201 30mm out: 24.7–104.5µm, straddles; with the joints closed 24.7–74.0µm, passes even at the soft end; deciding: 
+    variant, the #201 19.05mm out: 14.4–87.0µm, passes even at the soft end; with the joints closed 14.4–56.6µm, passes even at the soft end; deciding: 
+    x at x -150 y -150:   58.9– 162.9µm (straddles)
+    x at x -150 y +0:   58.5– 162.0µm (straddles)
+    x at x -150 y +150:   58.9– 162.9µm (straddles)
+    x at x +0 y -150:   58.5– 162.1µm (straddles)
+    x at x +0 y +0:   58.1– 161.1µm (straddles)
+    x at x +0 y +150:   58.5– 162.1µm (straddles)
+    x at x +150 y -150:   58.3– 162.3µm (straddles)
+    x at x +150 y +0:   57.9– 161.4µm (straddles)
+    x at x +150 y +150:   58.3– 162.3µm (straddles)
+
+  along y, the 9 poses (Z low): x-150 y-150 60–107; x-150 y+0 59–106; x-150 y+150 59–106; x+0 y-150 62–108; x+0 y+0 62–108; x+0 y+150 61–107; x+150 y-150 59–106; x+150 y+0 59–106; x+150 y+150 59–106
+    verdicts: straddles; spindle break-even over the poses: 0.73–0.79 N/µm
+
+  budget along y at its worst pose x +0, y -150, z -40 (wood, 30N)
+  term                              stiff µm   soft µm  share  kind: model
+  cutter                               48.02     81.93  76.4%  derived (MMC rule): carbide rod 45.5mm out of the ERM11 nut, Ø0.8–0.7·D, E 600GPa
+  X beam torsion                        7.45      7.45   8.8%  derived: U 120 x 53, J 60.5cm⁴ (Prandtl FD), ends held against twist, no warping credit
+  X carriages                           1.98      2.62   2.7%  sourced + derived: 4 MGN12H Z0 on 2 rails, a rigid plate (63N/µm radial; lateral, reverse 1.0–0.5x; own moments k·L²/12, k·r²)
+  Y drive                               1.81      1.91   2.2%  sourced + derived: SFU1204 nut 358mm from its BK10, BK10, slit coupler (THK/Hiwin series; motor omitted)
+  base                                  0.94      2.44   2.0%  derived (FE): 585 x 534 x 12, free: plate FE, Y's bed holding it (bonded footprint / its 8 M5), each upright's foot rigid
+  Z carriages                           1.36      1.88   1.9%  sourced + derived: 4 MGN12H Z0 on 2 rails, a rigid plate (63N/µm radial; lateral, reverse 1.0–0.5x; own moments k·L²/12, k·r²)
+  X plate                               0.00      3.21   1.9%  derived (FE): 150 x 245 x 12 on its 4 blocks, Z's bed on it: plate FE (bonded floor and pads / its 4 M5 and the blocks' M3)
+  Z bed–X plate joint                   0.00      2.76   1.6%  unverified (spec §2 soft end): 4 M5 (±24, ±112): rigid below decompression; zero preload Σk_s·z², k_s 10kN/mm
+  X beam bending                        0.23      0.94   0.7%  derived: U 120 x 53 between the uprights, ends fixed to pinned (the beam-end joints)
+  Z plate and cradle                    0.08      0.51   0.3%  derived (plate band): slab between the caps (±35) and the block rows (±42.5), beam x0.3–x2 (spec §3 band)
+  Y nut flange                          0.00      0.50   0.3%  unverified: 6 M4 nut to boss: rigid / zero preload 6 x k_s
+  feet (foot angles)                    0.00      0.48   0.3%  bounded: machined 40 x 45 x 8 angles, 2 M5 a leg: rigid to pinned (X); rocking and uplift on the angle's leg (Y, Z: derived, unverified)
+  X carriage joints                     0.00      0.44   0.3%  unverified (spec §2 soft end): 16 M3 plate to blocks: rigid below decompression; zero preload: 4 x k_s 10kN/mm a block in tension
+  Z bed                                 0.00      0.36   0.2%  derived: U 140 x 53 between its M5 (z ±112): Y, the pulled block's row a SS beam; X, its twist (J 62.4cm⁴); its floor bearing on X's plate: rigid (stiff end)
+  Z carriage joints                     0.00      0.32   0.2%  unverified (spec §2 soft end): 16 M3 plate to blocks: rigid below decompression; zero preload: 4 x k_s 10kN/mm a block in tension
+  uprights                              0.10      0.10   0.1%  derived: 15 x 160 plates: X's sway about their weak axis (base to the beam's bottom 212.5 / its axis 272.5); in their plane for Y
+  Y carriages                           0.06      0.08   0.1%  sourced + derived: 4 MGN12H Z0 on 2 rails, a rigid plate (63N/µm radial; lateral, reverse 1.0–0.5x; own moments k·L²/12, k·r²)
+  Y bed–base joint                      0.00      0.10   0.1%  unverified (spec §2 soft end): 8 M5 (±60, ±120/±215): rigid / zero preload Σk_s·z²
+  Y carriage joints                     0.00      0.01   0.0%  unverified (spec §2 soft end): 16 M3 plate to blocks: rigid below decompression; zero preload: 4 x k_s 10kN/mm a block in tension
+  (nothing along this cut)         X drive, X nut flange, clamp (cradle, caps), beam–upright joints, Y bed, Y table, spoilboard (MDF), Z nut flange, Z drive
+  total                                 62.0     108.0         0.278–0.484 N/µm; against 100µm at 30N (0.30 N/µm): straddles
+  spindle nose break-even: 0.79 N/µm (keeps the stiff end's pass)
+  deciding (each alone across its band, the rest at their middles): cutter 48.0–81.9µm moves the total 68.1–102.0
+  play, apart: Y nut 50.0, Z blocks (pitch) 8.1, X blocks (roll) 9.0 µm (sum 67)
+    variant, joints closed (a torque stated: rigid below decompression): 62.0–103.9µm, straddles
+    variant, joints' soft end about the contact's far edge, not the centroid: 62.0–107.4µm, straddles
+    variant, Z mid (z 0, the tip at 129): 59.4–105.4µm, straddles; spindle break-even 0.74 (keeps the stiff end's pass)
+    variant, the #201 30mm out: 27.8–49.6µm, passes even at the soft end; with the joints closed 27.8–45.5µm, passes even at the soft end; deciding: 
+    variant, the #201 19.05mm out: 17.5–32.1µm, passes even at the soft end; with the joints closed 17.5–28.0µm, passes even at the soft end; deciding: 
+    y at x -150 y -150:   59.8– 106.6µm (straddles)
+    y at x -150 y +0:   59.5– 106.3µm (straddles)
+    y at x -150 y +150:   59.1– 106.0µm (straddles)
+    y at x +0 y -150:   62.0– 108.0µm (straddles)
+    y at x +0 y +0:   61.7– 107.7µm (straddles)
+    y at x +0 y +150:   61.4– 107.4µm (straddles)
+    y at x +150 y -150:   59.5– 106.3µm (straddles)
+    y at x +150 y +0:   59.2– 106.0µm (straddles)
+    y at x +150 y +150:   58.9– 105.7µm (straddles)
+
+  along z, the 9 poses (Z low): x-150 y-150 15–39; x-150 y+0 12–35; x-150 y+150 15–39; x+0 y-150 17–35; x+0 y+0 14–31; x+0 y+150 17–35; x+150 y-150 15–38; x+150 y+0 12–34; x+150 y+150 15–38
+    verdicts: passes even at the soft end; spindle break-even over the poses: 0.44–0.49 N/µm
+
+  budget along z at its worst pose x -150, y -150, z -40 (wood, 30N)
+  term                              stiff µm   soft µm  share  kind: model
+  base                                  3.97     19.16  42.4%  derived (FE): 585 x 534 x 12, free: plate FE, Y's bed holding it (bonded footprint / its 8 M5), each upright's foot rigid
+  X beam torsion                        4.29      5.21  17.4%  derived: U 120 x 53, J 60.5cm⁴ (Prandtl FD), ends held against twist, no warping credit, shear centre y 180–198.5
+  Y table                               3.56      4.42  14.6%  derived (FE): 340 x 340 x 12 on its 4 blocks, the work's load at the tip: plate FE (pads / their M3)
+  Z drive                               1.33      1.41   5.0%  sourced + derived: SFU1204 nut 128mm from its BK10, BK10, slit coupler (THK/Hiwin series; motor omitted)
+  Y bed–base joint                      0.00      2.72   5.0%  unverified (spec §2 soft end): 8 M5 (±60, ±120/±215): rigid / zero preload Σk_s·z²
+  X carriages                           1.05      1.47   4.6%  sourced + derived: 4 MGN12H Z0 on 2 rails, a rigid plate (63N/µm radial; lateral, reverse 1.0–0.5x; own moments k·L²/12, k·r²)
+  Y carriages                           0.80      1.08   3.4%  sourced + derived: 4 MGN12H Z0 on 2 rails, a rigid plate (63N/µm radial; lateral, reverse 1.0–0.5x; own moments k·L²/12, k·r²)
+  X plate                               0.00      0.82   1.5%  derived (FE): 150 x 245 x 12 on its 4 blocks, Z's bed on it: plate FE (bonded floor and pads / its 4 M5 and the blocks' M3)
+  Z carriages                           0.32      0.45   1.4%  sourced + derived: 4 MGN12H Z0 on 2 rails, a rigid plate (63N/µm radial; lateral, reverse 1.0–0.5x; own moments k·L²/12, k·r²)
+  Z bed–X plate joint                   0.00      0.71   1.3%  unverified (spec §2 soft end): 4 M5 (±24, ±112): rigid below decompression; zero preload Σk_s·z², k_s 10kN/mm
+  feet (foot angles)                    0.00      0.56   1.0%  bounded: machined 40 x 45 x 8 angles, 2 M5 a leg: rigid to pinned (X); rocking and uplift on the angle's leg (Y, Z: derived, unverified)
+  Z nut flange                          0.00      0.50   0.9%  unverified: 6 M4 nut to boss: rigid / zero preload 6 x k_s
+  cutter                                0.11      0.15   0.5%  derived (MMC rule): carbide rod 45.5mm out of the ERM11 nut, Ø0.8–0.7·D, E 600GPa
+  X carriage joints                     0.00      0.21   0.4%  unverified (spec §2 soft end): 16 M3 plate to blocks: rigid below decompression; zero preload: 4 x k_s 10kN/mm a block in tension
+  Y carriage joints                     0.00      0.19   0.3%  unverified (spec §2 soft end): 16 M3 plate to blocks: rigid below decompression; zero preload: 4 x k_s 10kN/mm a block in tension
+  Z carriage joints                     0.00      0.08   0.1%  unverified (spec §2 soft end): 16 M3 plate to blocks: rigid below decompression; zero preload: 4 x k_s 10kN/mm a block in tension
+  X beam bending                        0.01      0.05   0.1%  derived: U 120 x 53 between the uprights, ends fixed to pinned (the beam-end joints)
+  (nothing along this cut)         Y drive, Y nut flange, X drive, X nut flange, Z plate and cradle, clamp (cradle, caps), Z bed, uprights, beam–upright joints, Y bed, spoilboard (MDF)
+  total                                 15.4      39.2         0.766–1.943 N/µm; against 100µm at 30N (0.30 N/µm): passes even at the soft end
+  spindle nose break-even: 0.49 N/µm (keeps the soft end's pass)
+  play, apart: Z nut 50.0, X blocks (roll) 7.2, Y blocks 3.0 µm (sum 60)
+    variant, joints closed (a torque stated: rigid below decompression): 15.4–34.8µm, passes even at the soft end
+    variant, joints' soft end about the contact's far edge, not the centroid: 15.4–36.8µm, passes even at the soft end
+    variant, Z mid (z 0, the tip at 129): 15.4–39.1µm, passes even at the soft end; spindle break-even 0.49 (keeps the soft end's pass)
+    z at x -150 y -150:   15.4–  39.2µm (passes even at the soft end)
+    z at x -150 y +0:   12.3–  35.1µm (passes even at the soft end)
+    z at x -150 y +150:   15.4–  39.2µm (passes even at the soft end)
+    z at x +0 y -150:   16.7–  34.7µm (passes even at the soft end)
+    z at x +0 y +0:   13.8–  31.2µm (passes even at the soft end)
+    z at x +0 y +150:   16.7–  34.7µm (passes even at the soft end)
+    z at x +150 y -150:   14.9–  38.1µm (passes even at the soft end)
+    z at x +150 y +0:   11.8–  34.1µm (passes even at the soft end)
+    z at x +150 y +150:   14.9–  38.1µm (passes even at the soft end)
+
+================ aluminium: 15N, 25µm (0.60 N/µm) ================
+
+  along x, the 9 poses (Z low): x-150 y-150 30–82; x-150 y+0 29–81; x-150 y+150 30–82; x+0 y-150 29–81; x+0 y+0 29–81; x+0 y+150 29–81; x+150 y-150 29–81; x+150 y+0 29–81; x+150 y+150 29–81
+    verdicts: fails even at the stiff end; spindle break-even over the poses: —
+
+  budget along x at its worst pose x -150, y -150, z -40 (aluminium, 15N)
+  term                              stiff µm   soft µm  share  kind: model
+  cutter                               24.01     40.96  58.5%  derived (MMC rule): carbide rod 45.5mm out of the ERM11 nut, Ø0.8–0.7·D, E 600GPa
+  feet (foot angles)                    0.00     12.29  11.1%  bounded: machined 40 x 45 x 8 angles, 2 M5 a leg: rigid to pinned (X); rocking and uplift on the angle's leg (Y, Z: derived, unverified)
+  Z bed–X plate joint                   0.00      7.74   7.0%  unverified (spec §2 soft end): 4 M5 (±24, ±112): rigid below decompression; zero preload Σk_s·z², k_s 10kN/mm
+  beam–upright joints                   0.00      6.67   6.0%  unverified (spec §2 soft end): 4 M5 each end (y ±10, z ±46): rigid / zero preload Σk_s·z² and the tension side's 4k_s
+  uprights                              1.99      4.19   5.6%  derived: 15 x 160 plates: X's sway about their weak axis (base to the beam's bottom 212.5 / its axis 272.5); in their plane for Y
+  X carriages                           1.26      2.25   3.2%  sourced + derived: 4 MGN12H Z0 on 2 rails, a rigid plate (63N/µm radial; lateral, reverse 1.0–0.5x; own moments k·L²/12, k·r²)
+  Z carriages                           0.73      1.48   2.0%  sourced + derived: 4 MGN12H Z0 on 2 rails, a rigid plate (63N/µm radial; lateral, reverse 1.0–0.5x; own moments k·L²/12, k·r²)
+  X drive                               0.96      1.02   1.8%  sourced + derived: SFU1204 nut 340mm from its BK10, BK10, slit coupler (THK/Hiwin series; motor omitted)
+  X plate                               0.00      1.68   1.5%  derived (FE): 150 x 245 x 12 on its 4 blocks, Z's bed on it: plate FE (bonded floor and pads / its 4 M5 and the blocks' M3)
+  gantry yaw (uprights in plane)        0.07      1.14   1.1%  derived: the cut's couple about z (F x 165) as a y couple on the uprights, the feet rigid / rocking on their angles
+  Y carriages                           0.30      0.60   0.8%  sourced + derived: 4 MGN12H Z0 on 2 rails, a rigid plate (63N/µm radial; lateral, reverse 1.0–0.5x; own moments k·L²/12, k·r²)
+  X beam bending                        0.23      0.52   0.7%  derived: U 120 x 53 between the uprights, ends fixed to pinned (the beam-end joints)
+  Y bed–base joint                      0.00      0.42   0.4%  unverified (spec §2 soft end): 8 M5 (±60, ±120/±215): rigid / zero preload Σk_s·z²
+  X nut flange                          0.00      0.25   0.2%  unverified: 6 M4 nut to boss: rigid / zero preload 6 x k_s
+  Z bed                                 0.00      0.19   0.2%  derived: U 140 x 53 between its M5 (z ±112): Y, the pulled block's row a SS beam; X, its twist (J 62.4cm⁴); its floor bearing on X's plate: rigid (stiff end)
+  X carriage joints                     0.00      0.12   0.1%  unverified (spec §2 soft end): 16 M3 plate to blocks: rigid below decompression; zero preload: 4 x k_s 10kN/mm a block in tension
+  Z carriage joints                     0.00      0.01   0.0%  unverified (spec §2 soft end): 16 M3 plate to blocks: rigid below decompression; zero preload: 4 x k_s 10kN/mm a block in tension
+  (nothing along this cut)         Y carriage joints, Z drive, Z nut flange, Y drive, Y nut flange, Z plate and cradle, clamp (cradle, caps), X beam torsion, base, Y bed, Y table, spoilboard (MDF)
+  total                                 29.5      81.5         0.184–0.508 N/µm; against 25µm at 15N (0.60 N/µm): fails even at the stiff end
+  spindle nose break-even: — (none: fails without it)
+  play, apart: X nut 50.0, Z blocks (yaw) 8.1, X blocks (yaw) 8.5, Y blocks (across) 3.0 µm (sum 70)
+    variant, joints closed (a torque stated: rigid below decompression): 29.5–66.3µm, fails even at the stiff end
+    variant, joints' soft end about the contact's far edge, not the centroid: 29.5–69.5µm, fails even at the stiff end
+    variant, Z mid (z 0, the tip at 129): 29.2–80.9µm, fails even at the stiff end; spindle break-even — (none: fails without it)
+    variant, the #201 30mm out: 12.4–52.3µm, straddles; with the joints closed 12.4–37.1µm, straddles; deciding: feet (foot angles), cutter, uprights, X plate, gantry yaw (uprights in plane), X carriages, Z carriages
+    variant, the #201 19.05mm out: 7.3–43.6µm, straddles; with the joints closed 7.3–28.4µm, straddles; deciding: 
+    x at x -150 y -150:   29.5–  81.5µm (fails even at the stiff end)
+    x at x -150 y +0:   29.3–  81.1µm (fails even at the stiff end)
+    x at x -150 y +150:   29.5–  81.5µm (fails even at the stiff end)
+    x at x +0 y -150:   29.3–  81.1µm (fails even at the stiff end)
+    x at x +0 y +0:   29.1–  80.6µm (fails even at the stiff end)
+    x at x +0 y +150:   29.3–  81.1µm (fails even at the stiff end)
+    x at x +150 y -150:   29.2–  81.2µm (fails even at the stiff end)
+    x at x +150 y +0:   29.0–  80.8µm (fails even at the stiff end)
+    x at x +150 y +150:   29.2–  81.2µm (fails even at the stiff end)
+
+  along y, the 9 poses (Z low): x-150 y-150 30–53; x-150 y+0 30–53; x-150 y+150 30–53; x+0 y-150 31–54; x+0 y+0 31–54; x+0 y+150 31–54; x+150 y-150 30–53; x+150 y+0 30–53; x+150 y+150 29–53
+    verdicts: fails even at the stiff end; spindle break-even over the poses: —
+
+  budget along y at its worst pose x +0, y -150, z -40 (aluminium, 15N)
+  term                              stiff µm   soft µm  share  kind: model
+  cutter                               24.01     40.96  76.3%  derived (MMC rule): carbide rod 45.5mm out of the ERM11 nut, Ø0.8–0.7·D, E 600GPa
+  X beam torsion                        3.73      3.73   8.7%  derived: U 120 x 53, J 60.5cm⁴ (Prandtl FD), ends held against twist, no warping credit
+  X carriages                           0.99      1.31   2.7%  sourced + derived: 4 MGN12H Z0 on 2 rails, a rigid plate (63N/µm radial; lateral, reverse 1.0–0.5x; own moments k·L²/12, k·r²)
+  Y drive                               0.98      1.04   2.4%  sourced + derived: SFU1204 nut 358mm from its BK10, BK10, slit coupler (THK/Hiwin series; motor omitted)
+  base                                  0.47      1.22   2.0%  derived (FE): 585 x 534 x 12, free: plate FE, Y's bed holding it (bonded footprint / its 8 M5), each upright's foot rigid
+  Z carriages                           0.68      0.94   1.9%  sourced + derived: 4 MGN12H Z0 on 2 rails, a rigid plate (63N/µm radial; lateral, reverse 1.0–0.5x; own moments k·L²/12, k·r²)
+  X plate                               0.00      1.60   1.9%  derived (FE): 150 x 245 x 12 on its 4 blocks, Z's bed on it: plate FE (bonded floor and pads / its 4 M5 and the blocks' M3)
+  Z bed–X plate joint                   0.00      1.38   1.6%  unverified (spec §2 soft end): 4 M5 (±24, ±112): rigid below decompression; zero preload Σk_s·z², k_s 10kN/mm
+  X beam bending                        0.12      0.47   0.7%  derived: U 120 x 53 between the uprights, ends fixed to pinned (the beam-end joints)
+  Z plate and cradle                    0.04      0.25   0.3%  derived (plate band): slab between the caps (±35) and the block rows (±42.5), beam x0.3–x2 (spec §3 band)
+  Y nut flange                          0.00      0.25   0.3%  unverified: 6 M4 nut to boss: rigid / zero preload 6 x k_s
+  feet (foot angles)                    0.00      0.24   0.3%  bounded: machined 40 x 45 x 8 angles, 2 M5 a leg: rigid to pinned (X); rocking and uplift on the angle's leg (Y, Z: derived, unverified)
+  X carriage joints                     0.00      0.22   0.3%  unverified (spec §2 soft end): 16 M3 plate to blocks: rigid below decompression; zero preload: 4 x k_s 10kN/mm a block in tension
+  Z bed                                 0.00      0.18   0.2%  derived: U 140 x 53 between its M5 (z ±112): Y, the pulled block's row a SS beam; X, its twist (J 62.4cm⁴); its floor bearing on X's plate: rigid (stiff end)
+  Z carriage joints                     0.00      0.16   0.2%  unverified (spec §2 soft end): 16 M3 plate to blocks: rigid below decompression; zero preload: 4 x k_s 10kN/mm a block in tension
+  uprights                              0.05      0.05   0.1%  derived: 15 x 160 plates: X's sway about their weak axis (base to the beam's bottom 212.5 / its axis 272.5); in their plane for Y
+  Y carriages                           0.03      0.04   0.1%  sourced + derived: 4 MGN12H Z0 on 2 rails, a rigid plate (63N/µm radial; lateral, reverse 1.0–0.5x; own moments k·L²/12, k·r²)
+  Y bed–base joint                      0.00      0.05   0.1%  unverified (spec §2 soft end): 8 M5 (±60, ±120/±215): rigid / zero preload Σk_s·z²
+  Y carriage joints                     0.00      0.01   0.0%  unverified (spec §2 soft end): 16 M3 plate to blocks: rigid below decompression; zero preload: 4 x k_s 10kN/mm a block in tension
+  (nothing along this cut)         X drive, X nut flange, clamp (cradle, caps), beam–upright joints, Y bed, Y table, spoilboard (MDF), Z nut flange, Z drive
+  total                                 31.1      54.1         0.277–0.483 N/µm; against 25µm at 15N (0.60 N/µm): fails even at the stiff end
+  spindle nose break-even: — (none: fails without it)
+  play, apart: Y nut 50.0, Z blocks (pitch) 8.1, X blocks (roll) 9.0 µm (sum 67)
+    variant, joints closed (a torque stated: rigid below decompression): 31.1–52.0µm, fails even at the stiff end
+    variant, joints' soft end about the contact's far edge, not the centroid: 31.1–53.8µm, fails even at the stiff end
+    variant, Z mid (z 0, the tip at 129): 29.8–52.8µm, fails even at the stiff end; spindle break-even — (none: fails without it)
+    variant, the #201 30mm out: 14.0–24.9µm, passes even at the soft end; with the joints closed 14.0–22.8µm, passes even at the soft end; deciding: 
+    variant, the #201 19.05mm out: 8.8–16.1µm, passes even at the soft end; with the joints closed 8.8–14.1µm, passes even at the soft end; deciding: 
+    y at x -150 y -150:   30.0–  53.4µm (fails even at the stiff end)
+    y at x -150 y +0:   29.8–  53.2µm (fails even at the stiff end)
+    y at x -150 y +150:   29.6–  53.1µm (fails even at the stiff end)
+    y at x +0 y -150:   31.1–  54.1µm (fails even at the stiff end)
+    y at x +0 y +0:   30.9–  53.9µm (fails even at the stiff end)
+    y at x +0 y +150:   30.8–  53.8µm (fails even at the stiff end)
+    y at x +150 y -150:   29.8–  53.2µm (fails even at the stiff end)
+    y at x +150 y +0:   29.7–  53.1µm (fails even at the stiff end)
+    y at x +150 y +150:   29.5–  52.9µm (fails even at the stiff end)
+
+  along z, the 9 poses (Z low): x-150 y-150 8–20; x-150 y+0 6–18; x-150 y+150 8–20; x+0 y-150 8–17; x+0 y+0 7–16; x+0 y+150 8–17; x+150 y-150 8–19; x+150 y+0 6–17; x+150 y+150 8–19
+    verdicts: passes even at the soft end; spindle break-even over the poses: 1.61–2.81 N/µm
+
+  budget along z at its worst pose x -150, y -150, z -40 (aluminium, 15N)
+  term                              stiff µm   soft µm  share  kind: model
+  base                                  1.99      9.58  42.1%  derived (FE): 585 x 534 x 12, free: plate FE, Y's bed holding it (bonded footprint / its 8 M5), each upright's foot rigid
+  X beam torsion                        2.14      2.61  17.3%  derived: U 120 x 53, J 60.5cm⁴ (Prandtl FD), ends held against twist, no warping credit, shear centre y 180–198.5
+  Y table                               1.78      2.21  14.5%  derived (FE): 340 x 340 x 12 on its 4 blocks, the work's load at the tip: plate FE (pads / their M3)
+  Z drive                               0.73      0.79   5.6%  sourced + derived: SFU1204 nut 128mm from its BK10, BK10, slit coupler (THK/Hiwin series; motor omitted)
+  Y bed–base joint                      0.00      1.36   5.0%  unverified (spec §2 soft end): 8 M5 (±60, ±120/±215): rigid / zero preload Σk_s·z²
+  X carriages                           0.53      0.74   4.6%  sourced + derived: 4 MGN12H Z0 on 2 rails, a rigid plate (63N/µm radial; lateral, reverse 1.0–0.5x; own moments k·L²/12, k·r²)
+  Y carriages                           0.40      0.54   3.4%  sourced + derived: 4 MGN12H Z0 on 2 rails, a rigid plate (63N/µm radial; lateral, reverse 1.0–0.5x; own moments k·L²/12, k·r²)
+  X plate                               0.00      0.41   1.5%  derived (FE): 150 x 245 x 12 on its 4 blocks, Z's bed on it: plate FE (bonded floor and pads / its 4 M5 and the blocks' M3)
+  Z carriages                           0.16      0.22   1.4%  sourced + derived: 4 MGN12H Z0 on 2 rails, a rigid plate (63N/µm radial; lateral, reverse 1.0–0.5x; own moments k·L²/12, k·r²)
+  Z bed–X plate joint                   0.00      0.36   1.3%  unverified (spec §2 soft end): 4 M5 (±24, ±112): rigid below decompression; zero preload Σk_s·z², k_s 10kN/mm
+  feet (foot angles)                    0.00      0.28   1.0%  bounded: machined 40 x 45 x 8 angles, 2 M5 a leg: rigid to pinned (X); rocking and uplift on the angle's leg (Y, Z: derived, unverified)
+  Z nut flange                          0.00      0.25   0.9%  unverified: 6 M4 nut to boss: rigid / zero preload 6 x k_s
+  cutter                                0.06      0.07   0.5%  derived (MMC rule): carbide rod 45.5mm out of the ERM11 nut, Ø0.8–0.7·D, E 600GPa
+  X carriage joints                     0.00      0.10   0.4%  unverified (spec §2 soft end): 16 M3 plate to blocks: rigid below decompression; zero preload: 4 x k_s 10kN/mm a block in tension
+  Y carriage joints                     0.00      0.09   0.3%  unverified (spec §2 soft end): 16 M3 plate to blocks: rigid below decompression; zero preload: 4 x k_s 10kN/mm a block in tension
+  Z carriage joints                     0.00      0.04   0.1%  unverified (spec §2 soft end): 16 M3 plate to blocks: rigid below decompression; zero preload: 4 x k_s 10kN/mm a block in tension
+  X beam bending                        0.00      0.02   0.1%  derived: U 120 x 53 between the uprights, ends fixed to pinned (the beam-end joints)
+  (nothing along this cut)         X drive, X nut flange, Z plate and cradle, clamp (cradle, caps), Z bed, uprights, beam–upright joints, Y bed, spoilboard (MDF), Y nut flange, Y drive
+  total                                  7.8      19.7         0.763–1.925 N/µm; against 25µm at 15N (0.60 N/µm): passes even at the soft end
+  spindle nose break-even: 2.81 N/µm (keeps the soft end's pass)
+  play, apart: Z nut 50.0, X blocks (roll) 7.2, Y blocks 3.0 µm (sum 60)
+    variant, joints closed (a torque stated: rigid below decompression): 7.8–17.5µm, passes even at the soft end
+    variant, joints' soft end about the contact's far edge, not the centroid: 7.8–18.5µm, passes even at the soft end
+    variant, Z mid (z 0, the tip at 129): 7.7–19.6µm, passes even at the soft end; spindle break-even 2.79 (keeps the soft end's pass)
+    z at x -150 y -150:    7.8–  19.7µm (passes even at the soft end)
+    z at x -150 y +0:    6.2–  17.6µm (passes even at the soft end)
+    z at x -150 y +150:    7.8–  19.7µm (passes even at the soft end)
+    z at x +0 y -150:    8.4–  17.4µm (passes even at the soft end)
+    z at x +0 y +0:    7.0–  15.7µm (passes even at the soft end)
+    z at x +0 y +150:    8.4–  17.4µm (passes even at the soft end)
+    z at x +150 y -150:    7.5–  19.1µm (passes even at the soft end)
+    z at x +150 y +0:    6.0–  17.1µm (passes even at the soft end)
+    z at x +150 y +150:    7.5–  19.1µm (passes even at the soft end)
+
+================ face-to-face joints: the preload that keeps each closed (wood, 30N) ================
+  Z bed–X plate (4 M5)           about x: 5.50 N·m (cut along y) over b 245mm: closed with F_p ≥ 34N a screw (M_dec ≈ ΣF_p·b/6)
+  Z bed–X plate (4 M5)           about z: 3.27 N·m (cut along x) over b 140mm: closed with F_p ≥ 35N a screw (M_dec ≈ ΣF_p·b/6)
+  Y bed–base (8 M5)              about x: 2.70 N·m (cut along y) over b 500mm: closed with F_p ≥ 4N a screw (M_dec ≈ ΣF_p·b/6)
+  Y bed–base (8 M5)              about y: 4.50 N·m (cut along z) over b 248mm: closed with F_p ≥ 14N a screw (M_dec ≈ ΣF_p·b/6)
+  beam–upright (4 M5 an end)     about y: 2.04 N·m (cut along x) over b 120mm: closed with F_p ≥ 26N a screw (M_dec ≈ ΣF_p·b/6)
+  beam–upright, feet pinned      about y: 4.09 N·m (cut along x) over b 120mm: closed with F_p ≥ 51N a screw (M_dec ≈ ΣF_p·b/6)
+
+================ joints' soft ends, two readings of z in Σk·z² (X, worst pose, wood) ================
+  about the group centroid: Z bed–X plate joint 15.47, beam–upright joints 13.34, Y bed–base joint 0.84; the three 29.66µm
+  about the contact far edge: Z bed–X plate joint 0.55, beam–upright joints 5.06, Y bed–base joint 0.05; the three 5.66µm
+  X beam torsion along y at Z low: x -150 4.46µm, x +0 7.45µm, x +150 4.24µm
+
+================ plates: FE against spec §3's band (x0.3–x2 a beam) ================
+  X's plate (Y cut, x 0): beam (66mm overhangs, 150 wide) 4.17µm -> band 1.25–8.34; FE 0.00 (floor bonded) – 3.21 (its 4 M5 only)
+  the base: no beam reading (today's slicer: 'not a beam (L/d 1.1, under 2)': holds_solver's spec run); FE above
+
+================ the spec's hand table, re-priced (wood, 30N, Z low, worst poses) ================
+  x: the spec's rows (cutter, uprights, feet (foot angles), X carriages, Z carriages, X drive) 57.8–124.2µm, straddles; spindle break-even 0.7 N/µm (keeps the stiff end's pass); the rows it left out add up to 38.7µm at the soft end: Z bed–X plate joint 15.47, beam–upright joints 13.34, X plate 3.37, gantry yaw (uprights in plane) 2.28, Y carriages 1.19, X beam bending 1.04, Y bed–base joint 0.84, X nut flange 0.50, Z bed 0.39, X carriage joints 0.24
+  y: the spec's rows (cutter, uprights, X beam torsion, X carriages, Z carriages, Y drive) 60.7–95.9µm, passes even at the soft end; spindle break-even 7.3 N/µm (keeps the soft end's pass); the rows it left out add up to 12.1µm at the soft end: X plate 3.21, Z bed–X plate joint 2.76, base 2.44, X beam bending 0.94, Z plate and cradle 0.51, Y nut flange 0.50, feet (foot angles) 0.48, X carriage joints 0.44, Z bed 0.36, Z carriage joints 0.32, Y bed–base joint 0.10, Y carriages 0.08
+
+================ carriage blocks' loads (wood, 30N, Z low, stiff end), against THK's 2.8·P0 ================
+  Z's blocks: at most 31N on one block (cut along x, x -150, y -150); Z1's P0 0.02·C = 74N, 2.8·P0 = 208N (THK); Z0 is 'reduced play to very light preload' (HIWIN)
+  X's blocks: at most 37N on one block (cut along y, x -150, y -150); Z1's P0 0.02·C = 74N, 2.8·P0 = 208N (THK); Z0 is 'reduced play to very light preload' (HIWIN)
+  Y's blocks: at most 32N on one block (cut along z, x -150, y +150); Z1's P0 0.02·C = 74N, 2.8·P0 = 208N (THK); Z0 is 'reduced play to very light preload' (HIWIN)
+
+================ after the stickout fix: the #201 30mm out, joints closed (wood, 30N) ================
+  along x: worst 24.7–74.0µm over the 9 poses, passes even at the soft end; spindle break-even up to 1.16 N/µm
+  along y: worst 27.8–45.5µm over the 9 poses, passes even at the soft end; spindle break-even up to 0.55 N/µm
+  along z: worst 16.6–34.7µm over the 9 poses, passes even at the soft end; spindle break-even up to 0.46 N/µm
+
+================ spec §9's expectations (wood, 30N, 0.1mm, 9 poses, Z low) ================
+  x: spec expects 'straddles on the cutter and the feet'; measured: straddles at its worst pose (x -150, y -150: 58.9–162.9µm); deciding: cutter, feet (foot angles)
+  y: spec expects 'passes conditionally on the spindle's break-even'; measured: straddles at its worst pose (x +0, y -150: 62.0–108.0µm); deciding: cutter

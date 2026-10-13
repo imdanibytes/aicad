@@ -1,0 +1,3 @@
+self-check: square on corners, centre point load: beta 0.03914 (want 0.03914; mesh 40)
+self-check: 1000 x 600 on corners, centre point: w*D/Pa^2 = 0.03905 (mesh 40x24)
+self-check: 1000 x 600 on corners, centre point: w*D/Pa^2 = 0.03905 (mesh 80x48)

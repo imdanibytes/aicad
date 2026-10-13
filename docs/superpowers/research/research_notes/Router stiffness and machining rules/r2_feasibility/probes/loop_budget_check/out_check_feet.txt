@@ -1,0 +1,9 @@
+base bonded  EI/L legs (budget.py)  screws out: two angles   7.0, foot   5.7 kN·m/rad, S·L/EI 0.50, sway 24.8 µm
+base bonded  EI/L legs (budget.py)  screws in: two angles   4.5, foot   3.9 kN·m/rad, S·L/EI 0.34, sway 26.7 µm
+base bonded  3EI/L legs             screws out: two angles  21.0, foot  12.2 kN·m/rad, S·L/EI 1.07, sway 20.2 µm
+base bonded  3EI/L legs             screws in: two angles   7.8, foot   6.2 kN·m/rad, S·L/EI 0.54, sway 24.3 µm
+base 8 M5    EI/L legs (budget.py)  screws out: two angles   7.0, foot   5.1 kN·m/rad, S·L/EI 0.44, sway 25.4 µm
+base 8 M5    EI/L legs (budget.py)  screws in: two angles   4.5, foot   3.6 kN·m/rad, S·L/EI 0.32, sway 27.1 µm
+base 8 M5    3EI/L legs             screws out: two angles  21.0, foot   9.7 kN·m/rad, S·L/EI 0.85, sway 21.6 µm
+base 8 M5    3EI/L legs             screws in: two angles   7.8, foot   5.5 kN·m/rad, S·L/EI 0.48, sway 25.0 µm
+rigid 8.4, pinned 33.0 µm

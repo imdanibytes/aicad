@@ -1,0 +1,131 @@
+[build checks=False] 3.8s  (load 0.2s)
+
+=== holds specb x ===
+path (8): x.bed, left, x.mplate, base, brackets_l[0], brackets_l[1], brackets_r[0], brackets_r[1]
+frame: 244 nodes (1464 dofs), 110 beams, 112 base ties (arms/meets), 10 joints, 22 bonds
+  member x.bed              along [-1. -0. -0.] L   464.7mm E   69000 slices  45 chains  1 beams  13 nodes  14
+  member left               along [-0. -0. -1.] L   342.5mm E   69000 slices  21 chains  1 beams  15 nodes  16
+  member x.mplate           along [-0. -0. -1.] L   342.5mm E   69000 slices  27 chains  1 beams  15 nodes  16
+  member base               along [1. 0. 0.] L   585.0mm E   69000 slices  25 chains  1 beams  23 nodes  24
+  member brackets_l[0]      along [-1.  0.  0.] L    40.0mm E   69000 slices  14 chains  1 beams  11 nodes  12
+  member brackets_l[1]      along [-1.  0.  0.] L    40.0mm E   69000 slices  14 chains  1 beams  11 nodes  12
+  member brackets_r[0]      along [1. 0. 0.] L    40.0mm E   69000 slices  14 chains  1 beams  11 nodes  12
+  member brackets_r[1]      along [1. 0. 0.] L    40.0mm E   69000 slices  14 chains  1 beams  11 nodes  12
+  joint left–x.bed (4 M5)                                spread lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 4, 5)
+  joint x.mplate–x.bed (4 M5)                            spread lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 4, 5)
+  joint brackets_l[0]–left (2 M5)                        line   lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  joint brackets_l[1]–left (2 M5)                        line   lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  joint brackets_r[0]–x.mplate (2 M5)                    line   lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  joint brackets_r[1]–x.mplate (2 M5)                    line   lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  joint brackets_l[0]–base (2 M5)                        line   lap=True rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  joint brackets_l[1]–base (2 M5)                        line   lap=True rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  joint brackets_r[0]–base (2 M5)                        line   lap=True rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  joint brackets_r[1]–base (2 M5)                        line   lap=True rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  bonds contact: 22: left–x.bed, x.bed–x.mplate, base–left, brackets_l[0]–left, brackets_l[1]–left, base–x.mplate, brackets_r[0]–x.mplate, brackets_r[1]–x.mplate, base–brackets_l[0](pinned), base–brackets_l[1](pinned), base–brackets_r[0](pinned), base–brackets_r[1](pinned)
+  support the foot feet[0] on base at [-270. -240.  -12.] dofs (0, 1, 2) pinned (0, 1, 2)
+  support the foot feet[1] on base at [ 266. -240.  -12.] dofs (0, 1, 2) pinned (0, 1, 2)
+  support the foot feet[2] on base at [-270.  250.  -12.] dofs (0, 1, 2) pinned (0, 1, 2)
+  support the foot feet[3] on base at [ -0. 250. -12.] dofs (0, 1, 2) pinned (0, 1, 2)
+  support the foot feet[4] on base at [266. 250. -12.] dofs (0, 1, 2) pinned (0, 1, 2)
+  spares: 9: x.rails[0] (off the path) on x.bed, x.rails[1] (off the path) on x.bed, x.bk (off the path) on x.bed, x.bf (off the path) on x.bed, x.chain (off the path) on x.bed, x.motor (off the path) on x.mplate, y.bed (off the path) on base, y.mplate (off the path) on base, tray (off the path) on base
+  case 'the sustained loads' balance=False left=[]
+    carried to x.bed at [  0.  134.  226.5] F [15.  0.  0.] M [0. 0. 0.] via x.z.cutter > x.z.spindle > x.z.plate > x.z.carriages[0] > x.z.rails[1] > x.z.bed > x.plate > x.carriages[0] > x.rails[1]  (from the Load on router.x.z.cutter.tip at [ -0.   0. 129.])
+    carried to x.bed at [  0.  134.  318.5] F [15.  0.  0.] M [0. 0. 0.] via x.z.cutter > x.z.spindle > x.z.plate > x.z.carriages[0] > x.z.rails[1] > x.z.bed > x.plate > x.carriages[2] > x.rails[0]  (from the Load on router.x.z.cutter.tip at [ -0.   0. 129.])
+  [the sustained loads / rigid] deflection 0.0135844mm rotation 6.58e-05 held_by=[] converged=True released=11
+      load node 214 at [  0.  134.  226.5]: u [ 1.3584e-02 -8.6805e-05  1.2016e-05] theta [ 2.348e-07 -2.877e-06  3.390e-07]
+      load node 215 at [  0.  134.  318.5]: u [ 1.3319e-02 -1.0841e-04  1.2016e-05] theta [ 2.348e-07 -2.877e-06  3.390e-07]
+      max |u| over frame 0.01358mm
+  [the sustained loads / pinned] deflection 0.0250304mm rotation 0.000158 held_by=[] converged=True released=11
+      load node 214 at [  0.  134.  226.5]: u [ 0.0249 -0.0008  0.0012] theta [3.503e-06 1.176e-06 5.644e-06]
+      load node 215 at [  0.  134.  318.5]: u [ 0.025  -0.0011  0.0012] theta [3.503e-06 1.176e-06 5.644e-06]
+      max |u| over frame 0.02498mm
+RESULT pass: the joint left–x.bed (4 M5): metal on metal: capacity unknown (the screw's own strength, its thread's and the parts' are not rated until R2's joint_ok): check the screw's proof load and its thread's strip-out against this load from their makers' data; the joint x.mplate–x.bed (4 M5): metal on metal: capacity unknown (the screw's own strength, its thread's and the parts' are not rated until R2's joint_ok): check the screw's proof load and its thread's strip-out against this load from their makers' data; the joint brackets_l[0]–left (2 M5): metal on metal: capacity unknown (the screw's own strength, its thread's and the parts' are not rated until R2's joint_ok): check the screw's proof load and its thread's strip-out against this load from their makers' data; the joint brackets_l[1]–left (2 M5): metal on metal: capacity unknown (the screw's own strength, its thread's and the parts' are not rated until R2's joint_ok): check the screw's proof load and its thread's strip-out against this load from their makers' data; the joint brackets_r[0]–x.mplate (2 M5): metal on metal: capacity unknown (the screw's own strength, its thread's and the parts' are not rated until R2's joint_ok): check the screw's proof load and its thread's strip-out against this load from their makers' data; the joint brackets_r[1]–x.mplate (2 M5): metal on metal: capacity unknown (the screw's own strength, its thread's and the parts' are not rated until R2's joint_ok): check the screw's proof load and its thread
+phases (s): graph 0.00, links 0.31, cases 0.27, supports 0.23, model 1.64, reading rigid 0.99, reading pinned 0.97, verdict 0.15
+inner (s): model.build_member 1.62 x8, model.slice_regions 1.36 x174, solve 0.82 x2, solve._equilibrium 0.49 x24, solve._null 0.18 x26, verdict 0.15 x1, model._ply 0.01 x20, solve._condense 0.00 x2, model._edge 0.00 x10
+
+=== holds specb y ===
+path (8): x.bed, left, x.mplate, base, brackets_l[0], brackets_l[1], brackets_r[0], brackets_r[1]
+frame: 244 nodes (1464 dofs), 110 beams, 112 base ties (arms/meets), 10 joints, 22 bonds
+  member x.bed              along [-1. -0. -0.] L   464.7mm E   69000 slices  45 chains  1 beams  13 nodes  14
+  member left               along [-0. -0. -1.] L   342.5mm E   69000 slices  21 chains  1 beams  15 nodes  16
+  member x.mplate           along [-0. -0. -1.] L   342.5mm E   69000 slices  27 chains  1 beams  15 nodes  16
+  member base               along [1. 0. 0.] L   585.0mm E   69000 slices  25 chains  1 beams  23 nodes  24
+  member brackets_l[0]      along [-1.  0.  0.] L    40.0mm E   69000 slices  14 chains  1 beams  11 nodes  12
+  member brackets_l[1]      along [-1.  0.  0.] L    40.0mm E   69000 slices  14 chains  1 beams  11 nodes  12
+  member brackets_r[0]      along [1. 0. 0.] L    40.0mm E   69000 slices  14 chains  1 beams  11 nodes  12
+  member brackets_r[1]      along [1. 0. 0.] L    40.0mm E   69000 slices  14 chains  1 beams  11 nodes  12
+  joint left–x.bed (4 M5)                                spread lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 4, 5)
+  joint x.mplate–x.bed (4 M5)                            spread lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 4, 5)
+  joint brackets_l[0]–left (2 M5)                        line   lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  joint brackets_l[1]–left (2 M5)                        line   lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  joint brackets_r[0]–x.mplate (2 M5)                    line   lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  joint brackets_r[1]–x.mplate (2 M5)                    line   lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  joint brackets_l[0]–base (2 M5)                        line   lap=True rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  joint brackets_l[1]–base (2 M5)                        line   lap=True rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  joint brackets_r[0]–base (2 M5)                        line   lap=True rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  joint brackets_r[1]–base (2 M5)                        line   lap=True rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  bonds contact: 22: left–x.bed, x.bed–x.mplate, base–left, brackets_l[0]–left, brackets_l[1]–left, base–x.mplate, brackets_r[0]–x.mplate, brackets_r[1]–x.mplate, base–brackets_l[0](pinned), base–brackets_l[1](pinned), base–brackets_r[0](pinned), base–brackets_r[1](pinned)
+  support the foot feet[0] on base at [-270. -240.  -12.] dofs (0, 1, 2) pinned (0, 1, 2)
+  support the foot feet[1] on base at [ 266. -240.  -12.] dofs (0, 1, 2) pinned (0, 1, 2)
+  support the foot feet[2] on base at [-270.  250.  -12.] dofs (0, 1, 2) pinned (0, 1, 2)
+  support the foot feet[3] on base at [ -0. 250. -12.] dofs (0, 1, 2) pinned (0, 1, 2)
+  support the foot feet[4] on base at [266. 250. -12.] dofs (0, 1, 2) pinned (0, 1, 2)
+  spares: 9: x.rails[0] (off the path) on x.bed, x.rails[1] (off the path) on x.bed, x.bk (off the path) on x.bed, x.bf (off the path) on x.bed, x.chain (off the path) on x.bed, x.motor (off the path) on x.mplate, y.bed (off the path) on base, y.mplate (off the path) on base, tray (off the path) on base
+  case 'the sustained loads' balance=False left=[]
+    carried to x.bed at [  0.  134.  226.5] F [ 0. 15.  0.] M [0. 0. 0.] via x.z.cutter > x.z.spindle > x.z.plate > x.z.carriages[0] > x.z.rails[1] > x.z.bed > x.plate > x.carriages[0] > x.rails[1]  (from the Load on router.x.z.cutter.tip at [ -0.   0. 129.])
+    carried to x.bed at [  0.  134.  318.5] F [ 0. 15.  0.] M [0. 0. 0.] via x.z.cutter > x.z.spindle > x.z.plate > x.z.carriages[0] > x.z.rails[1] > x.z.bed > x.plate > x.carriages[2] > x.rails[0]  (from the Load on router.x.z.cutter.tip at [ -0.   0. 129.])
+  [the sustained loads / rigid] deflection 0.00252997mm rotation 7.75e-06 held_by=[] converged=True released=11
+      load node 214 at [  0.  134.  226.5]: u [ 1.0563e-05  2.0636e-03 -3.5099e-04] theta [-4.803e-06  7.968e-08  6.537e-08]
+      load node 215 at [  0.  134.  318.5]: u [ 1.7894e-05  2.5054e-03 -3.5099e-04] theta [-4.803e-06  7.968e-08  6.537e-08]
+      max |u| over frame 0.002508mm
+  [the sustained loads / pinned] deflection 0.0269053mm rotation 0.000439 held_by=[] converged=True released=12
+      load node 214 at [  0.  134.  226.5]: u [-0.0005  0.0175  0.0099] theta [-8.202e-05  2.900e-08  2.961e-07]
+      load node 215 at [  0.  134.  318.5]: u [-0.0005  0.025   0.0099] theta [-8.202e-05  2.900e-08  2.961e-07]
+      max |u| over frame 0.02649mm
+RESULT pass: the joint left–x.bed (4 M5): metal on metal: capacity unknown (the screw's own strength, its thread's and the parts' are not rated until R2's joint_ok): check the screw's proof load and its thread's strip-out against this load from their makers' data; the joint x.mplate–x.bed (4 M5): metal on metal: capacity unknown (the screw's own strength, its thread's and the parts' are not rated until R2's joint_ok): check the screw's proof load and its thread's strip-out against this load from their makers' data; the joint brackets_l[0]–left (2 M5): metal on metal: capacity unknown (the screw's own strength, its thread's and the parts' are not rated until R2's joint_ok): check the screw's proof load and its thread's strip-out against this load from their makers' data; the joint brackets_l[1]–left (2 M5): metal on metal: capacity unknown (the screw's own strength, its thread's and the parts' are not rated until R2's joint_ok): check the screw's proof load and its thread's strip-out against this load from their makers' data; the joint brackets_r[0]–x.mplate (2 M5): metal on metal: capacity unknown (the screw's own strength, its thread's and the parts' are not rated until R2's joint_ok): check the screw's proof load and its thread's strip-out against this load from their makers' data; the joint brackets_r[1]–x.mplate (2 M5): metal on metal: capacity unknown (the screw's own strength, its thread's and the parts' are not rated until R2's joint_ok): check the screw's proof load and its thread
+phases (s): graph 0.00, links 0.00, cases 0.00, supports 0.00, model 1.65, reading rigid 0.98, reading pinned 0.99, verdict 0.15
+inner (s): model.build_member 1.63 x8, model.slice_regions 1.37 x174, solve 0.84 x2, solve._equilibrium 0.51 x25, solve._null 0.18 x27, verdict 0.15 x1, model._ply 0.01 x20, solve._condense 0.00 x2, model._edge 0.00 x10
+
+=== holds specb z ===
+path (8): x.bed, left, x.mplate, base, brackets_l[0], brackets_l[1], brackets_r[0], brackets_r[1]
+frame: 244 nodes (1464 dofs), 110 beams, 112 base ties (arms/meets), 10 joints, 22 bonds
+  member x.bed              along [-1. -0. -0.] L   464.7mm E   69000 slices  45 chains  1 beams  13 nodes  14
+  member left               along [-0. -0. -1.] L   342.5mm E   69000 slices  21 chains  1 beams  15 nodes  16
+  member x.mplate           along [-0. -0. -1.] L   342.5mm E   69000 slices  27 chains  1 beams  15 nodes  16
+  member base               along [1. 0. 0.] L   585.0mm E   69000 slices  25 chains  1 beams  23 nodes  24
+  member brackets_l[0]      along [-1.  0.  0.] L    40.0mm E   69000 slices  14 chains  1 beams  11 nodes  12
+  member brackets_l[1]      along [-1.  0.  0.] L    40.0mm E   69000 slices  14 chains  1 beams  11 nodes  12
+  member brackets_r[0]      along [1. 0. 0.] L    40.0mm E   69000 slices  14 chains  1 beams  11 nodes  12
+  member brackets_r[1]      along [1. 0. 0.] L    40.0mm E   69000 slices  14 chains  1 beams  11 nodes  12
+  joint left–x.bed (4 M5)                                spread lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 4, 5)
+  joint x.mplate–x.bed (4 M5)                            spread lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 4, 5)
+  joint brackets_l[0]–left (2 M5)                        line   lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  joint brackets_l[1]–left (2 M5)                        line   lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  joint brackets_r[0]–x.mplate (2 M5)                    line   lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  joint brackets_r[1]–x.mplate (2 M5)                    line   lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  joint brackets_l[0]–base (2 M5)                        line   lap=True rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  joint brackets_l[1]–base (2 M5)                        line   lap=True rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  joint brackets_r[0]–base (2 M5)                        line   lap=True rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  joint brackets_r[1]–base (2 M5)                        line   lap=True rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  bonds contact: 22: left–x.bed, x.bed–x.mplate, base–left, brackets_l[0]–left, brackets_l[1]–left, base–x.mplate, brackets_r[0]–x.mplate, brackets_r[1]–x.mplate, base–brackets_l[0](pinned), base–brackets_l[1](pinned), base–brackets_r[0](pinned), base–brackets_r[1](pinned)
+  support the foot feet[0] on base at [-270. -240.  -12.] dofs (0, 1, 2) pinned (0, 1, 2)
+  support the foot feet[1] on base at [ 266. -240.  -12.] dofs (0, 1, 2) pinned (0, 1, 2)
+  support the foot feet[2] on base at [-270.  250.  -12.] dofs (0, 1, 2) pinned (0, 1, 2)
+  support the foot feet[3] on base at [ -0. 250. -12.] dofs (0, 1, 2) pinned (0, 1, 2)
+  support the foot feet[4] on base at [266. 250. -12.] dofs (0, 1, 2) pinned (0, 1, 2)
+  spares: 9: x.rails[0] (off the path) on x.bed, x.rails[1] (off the path) on x.bed, x.bk (off the path) on x.bed, x.bf (off the path) on x.bed, x.chain (off the path) on x.bed, x.motor (off the path) on x.mplate, y.bed (off the path) on base, y.mplate (off the path) on base, tray (off the path) on base
+  case 'the sustained loads' balance=False left=[]
+    carried to x.bed at [  0.  134.  226.5] F [ 0.  0. 15.] M [0. 0. 0.] via x.z.cutter > x.z.spindle > x.z.plate > x.z.carriages[0] > x.z.rails[1] > x.z.bed > x.plate > x.carriages[0] > x.rails[1]  (from the Load on router.x.z.cutter.tip at [ -0.   0. 129.])
+    carried to x.bed at [  0.  134.  318.5] F [ 0.  0. 15.] M [0. 0. 0.] via x.z.cutter > x.z.spindle > x.z.plate > x.z.carriages[0] > x.z.rails[1] > x.z.bed > x.plate > x.carriages[2] > x.rails[0]  (from the Load on router.x.z.cutter.tip at [ -0.   0. 129.])
+  [the sustained loads / rigid] deflection 0.000934299mm rotation 5.68e-06 held_by=[] converged=True released=14
+      load node 214 at [  0.  134.  226.5]: u [-2.3223e-05 -6.2085e-04  6.9780e-04] theta [-5.677e-06 -4.906e-08 -6.770e-08]
+      load node 215 at [  0.  134.  318.5]: u [-2.7736e-05 -9.8565e-05  6.9780e-04] theta [-5.677e-06 -4.906e-08 -6.770e-08]
+      max |u| over frame 0.0006978mm
+  [the sustained loads / pinned] deflection 0.0326272mm rotation 0.00234 held_by=[] converged=True released=17
+      load node 214 at [  0.  134.  226.5]: u [0.0014 0.0026 0.0309] theta [-2.125e-05 -1.187e-04  1.771e-07]
+      load node 215 at [  0.  134.  318.5]: u [-0.0095  0.0046  0.0309] theta [-2.125e-05 -1.187e-04  1.771e-07]
+      max |u| over frame 0.06332mm
+RESULT pass: the joint left–x.bed (4 M5): metal on metal: capacity unknown (the screw's own strength, its thread's and the parts' are not rated until R2's joint_ok): check the screw's proof load and its thread's strip-out against this load from their makers' data; the joint x.mplate–x.bed (4 M5): metal on metal: capacity unknown (the screw's own strength, its thread's and the parts' are not rated until R2's joint_ok): check the screw's proof load and its thread's strip-out against this load from their makers' data; the joint brackets_l[0]–left (2 M5): metal on metal: capacity unknown (the screw's own strength, its thread's and the parts' are not rated until R2's joint_ok): check the screw's proof load and its thread's strip-out against this load from their makers' data; the joint brackets_l[1]–left (2 M5): metal on metal: capacity unknown (the screw's own strength, its thread's and the parts' are not rated until R2's joint_ok): check the screw's proof load and its thread's strip-out against this load from their makers' data; the joint brackets_r[0]–x.mplate (2 M5): metal on metal: capacity unknown (the screw's own strength, its thread's and the parts' are not rated until R2's joint_ok): check the screw's proof load and its thread's strip-out against this load from their makers' data; the joint brackets_r[1]–x.mplate (2 M5): metal on metal: capacity unknown (the screw's own strength, its thread's and the parts' are not rated until R2's joint_ok): check the screw's proof load and its thread
+phases (s): graph 0.00, links 0.00, cases 0.00, supports 0.00, model 1.66, reading rigid 1.05, reading pinned 1.13, verdict 0.15
+inner (s): model.build_member 1.64 x8, model.slice_regions 1.38 x174, solve 1.05 x2, solve._equilibrium 0.68 x33, solve._null 0.18 x35, verdict 0.15 x1, model._ply 0.01 x20, solve._condense 0.00 x2, model._edge 0.00 x10
+R2_CACHE=$SP/r2cache VECLIB_MAXIMUM_THREADS=4 uv run python -u  specb xyz  17.91s user 0.30s system 105% cpu 17.215 total

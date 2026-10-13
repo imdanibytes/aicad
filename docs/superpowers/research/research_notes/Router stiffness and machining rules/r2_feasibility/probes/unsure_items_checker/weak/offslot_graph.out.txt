@@ -1,0 +1,11 @@
+children: beam, br_l, br_r, br_x, nut_l, nut_r, nut_x, rail, rail_nuts[0], rail_nuts[10], rail_nuts[11], rail_nuts[12], rail_nuts[13], rail_nuts[14], rail_nuts[15], rail_nuts[16], rail_nuts[17], rail_nuts[1], rail_nuts[2], rail_nuts[3], rail_nuts[4], rail_nuts[5], rail_nuts[6], rail_nuts[7], rail_nuts[8], rail_nuts[9], up_l, up_r
+ beam - br_x  : jointed (a joint() alone; at (-2.5, -10.0, -20.0))
+ beam - nut_x : nothing
+ br_x - nut_x : 1 screw(s); 1 contact(s)
+ beam - br_l  : 2 contact(s)
+ beam - nut_l : jointed (a T-nut in its slot; at (-225.0, -10.0, -17.1))
+ br_l - nut_l : 1 screw(s); 1 contact(s)
+ br_l - up_l  : 1 screw(s); 1 contact(s)
+ br_x - up_l  : nothing
+neighbours of br_x: ['beam', 'nut_x']
+neighbours of nut_x: ['br_x']

@@ -1,0 +1,103 @@
+weak_router  z_pos=0mm x_pos=0mm y_pos=0mm end_mill=C3D_201  0 ports
+  weak_router.base  0 ports
+  weak_router.feet[0]  spec=NEWPORT_M_SA2_FT_70  1 port
+  weak_router.feet[1]  spec=NEWPORT_M_SA2_FT_70  1 port
+  weak_router.feet[2]  spec=NEWPORT_M_SA2_FT_70  1 port
+  weak_router.feet[3]  spec=NEWPORT_M_SA2_FT_70  1 port
+  weak_router.feet[4]  spec=NEWPORT_M_SA2_FT_70  1 port
+  weak_router.y  stroke=300mm pos=0mm cs=150mm rail_len=500mm rail_y=110mm screw_len=428mm plate_len=340mm plate_width=340mm  13 ports
+    weak_router.y.bed  x0=-250mm x1=250.2mm rail_len=500mm rail_y=110mm bk_x=202.5mm bf_x=-189mm bolt_ya=40mm bolt_yb=100mm bolt_za=-46mm bolt_zb=-46mm with_left=0mm mount_x=120mm mount_x2=215mm mount_y=60mm  0 ports
+    weak_router.y.mplate  x1=250.2mm t=12mm y_lo=-130mm y_hi=130mm z_lo=-53mm z_hi=10mm bolt_ya=40mm bolt_yb=100mm bolt_za=-46mm bolt_zb=-46mm tap_y=0mm tap_za=0mm tap_zb=0mm slot_x=250.75mm  0 ports
+    weak_router.y.rails[0]  spec=MGN12 length=500mm  3 ports
+    weak_router.y.rails[1]  spec=MGN12 length=500mm  3 ports
+    weak_router.y.carriages[0]  spec=MGN12H  3 ports
+    weak_router.y.carriages[1]  spec=MGN12H  3 ports
+    weak_router.y.carriages[2]  spec=MGN12H  3 ports
+    weak_router.y.carriages[3]  spec=MGN12H  3 ports
+    weak_router.y.plate  length=340mm width=340mm cs=150mm rail_y=110mm access=8mm  1 port
+    weak_router.y.bk  spec=BK10  4 ports
+    weak_router.y.screw  spec=SFU1204 length=428mm  5 ports
+    weak_router.y.bf  spec=BF10  4 ports
+    weak_router.y.nut  spec=SFU1204  2 ports
+    weak_router.y.coupler  spec=COUPLER_SLIT_25_6_35X8  6 ports
+    weak_router.y.motor  spec=NEMA23 23HS22-2804S  4 ports
+    weak_router.y.spoil  0 ports
+  weak_router.x  stroke=300mm pos=0mm cs=100mm rail_len=450mm rail_y=46mm screw_len=410mm plate_len=150mm plate_width=245mm z_pos=0mm end_mill=C3D_201  18 ports
+    weak_router.x.bed  spec=HFS5-4040 length=464.7mm  10 ports
+    weak_router.x.mplate  x1=229.7mm t=15mm y_lo=-272.5mm y_hi=76mm z_lo=-126mm z_hi=34mm bolt_ya=46mm bolt_yb=46mm bolt_za=-10mm bolt_zb=-30mm tap_y=-248.5mm tap_za=9mm tap_zb=-101mm slot_x=233.25mm  0 ports
+    weak_router.x.rails[0]  spec=MGN12 length=450mm  3 ports
+    weak_router.x.rails[1]  spec=MGN12 length=450mm  3 ports
+    weak_router.x.carriages[0]  spec=MGN12H  3 ports
+    weak_router.x.carriages[1]  spec=MGN12H  3 ports
+    weak_router.x.carriages[2]  spec=MGN12H  3 ports
+    weak_router.x.carriages[3]  spec=MGN12H  3 ports
+    weak_router.x.plate  length=150mm width=245mm cs=100mm rail_y=46mm access=0mm  1 port
+    weak_router.x.bk  spec=BK10  4 ports
+    weak_router.x.screw  spec=SFU1204 length=410mm  5 ports
+    weak_router.x.bf  spec=BF10  4 ports
+    weak_router.x.nut  spec=SFU1204  2 ports
+    weak_router.x.coupler  spec=COUPLER_SLIT_25_6_35X8  6 ports
+    weak_router.x.motor  spec=NEMA23 23HS22-2804S  4 ports
+    weak_router.x.rail_nuts[0]  spec=HNTT5-3  2 ports
+    weak_router.x.rail_nuts[1]  spec=HNTT5-3  2 ports
+    weak_router.x.rail_nuts[2]  spec=HNTT5-3  2 ports
+    weak_router.x.rail_nuts[3]  spec=HNTT5-3  2 ports
+    weak_router.x.rail_nuts[4]  spec=HNTT5-3  2 ports
+    weak_router.x.rail_nuts[5]  spec=HNTT5-3  2 ports
+    weak_router.x.rail_nuts[6]  spec=HNTT5-3  2 ports
+    weak_router.x.rail_nuts[7]  spec=HNTT5-3  2 ports
+    weak_router.x.rail_nuts[8]  spec=HNTT5-3  2 ports
+    weak_router.x.rail_nuts[9]  spec=HNTT5-3  2 ports
+    weak_router.x.rail_nuts[10]  spec=HNTT5-3  2 ports
+    weak_router.x.rail_nuts[11]  spec=HNTT5-3  2 ports
+    weak_router.x.rail_nuts[12]  spec=HNTT5-3  2 ports
+    weak_router.x.rail_nuts[13]  spec=HNTT5-3  2 ports
+    weak_router.x.rail_nuts[14]  spec=HNTT5-3  2 ports
+    weak_router.x.rail_nuts[15]  spec=HNTT5-3  2 ports
+    weak_router.x.rail_nuts[16]  spec=HNTT5-3  2 ports
+    weak_router.x.rail_nuts[17]  spec=HNTT5-3  2 ports
+    weak_router.x.bk_block  at_x=185mm four=1mm  0 ports
+    weak_router.x.bf_block  at_x=-188.5mm four=0mm  0 ports
+    weak_router.x.block_nuts[0]  spec=HNTT5-5  2 ports
+    weak_router.x.block_nuts[1]  spec=HNTT5-5  2 ports
+    weak_router.x.block_nuts[2]  spec=HNTT5-5  2 ports
+    weak_router.x.block_nuts[3]  spec=HNTT5-5  2 ports
+    weak_router.x.block_nuts_b[0]  spec=HNTT5-5  2 ports
+    weak_router.x.block_nuts_b[1]  spec=HNTT5-5  2 ports
+    weak_router.x.block_nuts_b[2]  spec=HNTT5-5  2 ports
+    weak_router.x.block_nuts_b[3]  spec=HNTT5-5  2 ports
+    weak_router.x.br_l  spec=HBLFSN5  4 ports
+    weak_router.x.br_r  spec=HBLFSN5  4 ports
+    weak_router.x.br_nut_l  spec=HNTT5-5  2 ports
+    weak_router.x.br_nut_r  spec=HNTT5-5  2 ports
+    weak_router.x.z  stroke=80mm pos=0mm cs=85mm rail_len=240mm rail_y=56mm screw_len=198mm plate_len=150mm plate_width=165mm end_mill=C3D_201  16 ports
+      weak_router.x.z.bed  x0=-120mm x1=130.7mm rail_len=240mm rail_y=56mm bk_x=83mm bf_x=-78.5mm bolt_ya=46mm bolt_yb=46mm bolt_za=-10mm bolt_zb=-30mm with_left=0mm mount_x=112mm mount_x2=0mm mount_y=24mm  0 ports
+      weak_router.x.z.mplate  x1=130.7mm t=12mm y_lo=-60mm y_hi=60mm z_lo=-53mm z_hi=16mm bolt_ya=46mm bolt_yb=46mm bolt_za=-10mm bolt_zb=-30mm tap_y=0mm tap_za=0mm tap_zb=0mm slot_x=131.25mm  0 ports
+      weak_router.x.z.rails[0]  spec=MGN12 length=240mm  3 ports
+      weak_router.x.z.carriages[0]  spec=MGN12H  3 ports
+      weak_router.x.z.carriages[1]  spec=MGN12H  3 ports
+      weak_router.x.z.plate  length=150mm width=165mm cs=85mm rail_y=56mm access=8mm cradle_x=0mm  2 ports
+      weak_router.x.z.bk  spec=BK10  4 ports
+      weak_router.x.z.screw  spec=SFU1204 length=198mm  5 ports
+      weak_router.x.z.bf  spec=BF10  4 ports
+      weak_router.x.z.nut  spec=SFU1204  2 ports
+      weak_router.x.z.coupler  spec=COUPLER_SLIT_25_6_35X8  6 ports
+      weak_router.x.z.motor  spec=NEMA23 23HS22-2804S  4 ports
+      weak_router.x.z.spindle  spec=DC52_500W nose=45mm nose_d=0mm  3 ports
+      weak_router.x.z.cutter  spec=C3D_201 collet=ERM11 insert=0mm  3 ports
+      weak_router.x.z.cap_a  0 ports
+      weak_router.x.z.cap_b  0 ports
+    weak_router.x.chain  spec=IGUS_08_20_R38 stroke=300mm pitch=0mm position=0mm  2 ports
+  weak_router.left  x=-250mm height=348.5mm  0 ports
+  weak_router.brackets_l[0]  0 ports
+  weak_router.brackets_l[1]  0 ports
+  weak_router.brackets_r[0]  0 ports
+  weak_router.brackets_r[1]  0 ports
+  weak_router.tray  1 port
+  weak_router.board  spec=CTRL_100x75  3 ports
+FAILED — 130 checks passed, 2 failed, 1 warning
+parts/weak_router.py:241  weak_router      FAIL     reach(x.br_l.holes_b)  weak_router.x.br_l.holes_b's M5 is blocked by x.bf: a 4mm hex key (DIN 911), 70mm into the socket, a hand beyond; the key (5.53mm across, 0 to 70mm out from the head) overlaps x.bf by 308.969mm³ at (-188.5, 144.16, 298.76)mm, bounded by weak_router.x.bf.middle.front (+1), weak_router.x.bf.middle.back (+1), weak_router.x.bf.holes.wall, weak_router.x.bf.holes.seat; fix: a ball-end key tilted 25deg toward -y clears it (tool=ball_key()); or an access hole ≥ Ø6mm through x.bf along the screw's axis
+    required 0mm³
+lib/stage.py:279          weak_router.x    FAIL     checks                 weak_router.x.bed has no feature, part, or port 'taps_a' (features: body, slot_y0_cut_frame, slot_y0_cut, slot_y0_frame, slot_y1_cut_frame, slot_y1_cut, slot_y1_frame, slot_ny0_cut_frame, slot_ny0_cut, slot_ny0_frame, slot_ny1_cut_frame, slot_ny1_cut, slot_ny1_frame, slot_x0_cut_frame, slot_x0_cut, slot_x0_frame, slot_x1_cut_frame, slot_x1_cut, slot_x1_frame, slot_nx0_cut_frame, slot_nx0_cut, slot_nx0_frame, slot_nx1_cut_frame, slot_nx1_cut, slot_nx1_frame, end_a, end_b; parts: none; ports: slot_y0, slot_y1, slot_ny0, slot_ny1, slot_x0, slot_x1, slot_nx0, slot_nx1, bottom, top)
+parts/weak_router.py:75   weak_router.x.z  warning  backdrives             drives(motor): holding: plate rises when unpowered: the counterbalance's 35N is 1.59N over its 33.4N weight along the slide, more than the guides' 1.2N friction holds, and 0.913mN·m back-drives the screw upward (η2 0.90 (Hiwin M5, θ 5.93deg, μ 0.01); no credit for the nut's drag or the motor's detent); a counterbalance of its 33.4N weight along the slide (drives(..., counter=33.4*N)), or a brake of at least twice that (Nema(..., brake=), or a braked model); the guides' 1.2N friction holds it with a counterbalance from 32.3N to 34.6N; the blocks' seal drag typical (a generic miniature guide's)
+/Users/danibytes/workspace/aicad/.claude/worktrees/r2-feas/.venv/bin/aicad     76.86s user 4.78s system 99% cpu 1:21.82 total

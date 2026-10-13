@@ -1,0 +1,88 @@
+A disc r10                           Arc          t=0.001   done, 1 wires, loop areas [314.096]
+A disc r10                           Arc          t=1       done, 1 wires, loop areas [254.469]
+A disc r10                           Arc          t=5       done, 1 wires, loop areas [78.54]
+A disc r10                           Arc          t=9.9     done, 1 wires, loop areas [0.031]
+A disc r10                           Arc          t=9.999   done, 1 wires, loop areas [0.0]
+A disc r10                           Arc          t=10.001  NOT DONE
+A disc r10                           Arc          t=10.5    NOT DONE
+A disc r10                           Arc          t=12      NOT DONE
+A disc r10                           Intersection t=0.001   done, 1 wires, loop areas [314.096]
+A disc r10                           Intersection t=1       done, 1 wires, loop areas [254.469]
+A disc r10                           Intersection t=5       done, 1 wires, loop areas [78.54]
+A disc r10                           Intersection t=9.9     done, 1 wires, loop areas [0.031]
+A disc r10                           Intersection t=9.999   done, 1 wires, loop areas [0.0]
+A disc r10                           Intersection t=10.001  NOT DONE
+A disc r10                           Intersection t=10.5    NOT DONE
+A disc r10                           Intersection t=12      NOT DONE
+B rect 40x30, r5 hole at (8,3)       Arc          t=0.001   done, 2 wires, loop areas [1199.86, 78.571]
+B rect 40x30, r5 hole at (8,3)       Arc          t=0.5     done, 2 wires, loop areas [1131.0, 95.033]
+B rect 40x30, r5 hole at (8,3)       Arc          t=1       done, 2 wires, loop areas [1064.0, 113.097]
+B rect 40x30, r5 hole at (8,3)       Arc          t=2       done, 2 wires, loop areas [936.0, 153.938]
+B rect 40x30, r5 hole at (8,3)       Arc          t=5       done, 1 wires, loop areas [307.575]
+B rect 40x30, r5 hole at (8,3)       Intersection t=0.001   done, 2 wires, loop areas [1199.86, 78.571]
+B rect 40x30, r5 hole at (8,3)       Intersection t=0.5     done, 2 wires, loop areas [1131.0, 95.033]
+B rect 40x30, r5 hole at (8,3)       Intersection t=1       done, 2 wires, loop areas [1064.0, 113.097]
+B rect 40x30, r5 hole at (8,3)       Intersection t=2       done, 2 wires, loop areas [936.0, 153.938]
+B rect 40x30, r5 hole at (8,3)       Intersection t=5       NOT DONE
+C rect 40x30, r5 hole at (0,0)       Arc          t=0.001   done, 2 wires, loop areas [1199.86, 78.571]
+C rect 40x30, r5 hole at (0,0)       Arc          t=0.5     done, 2 wires, loop areas [1131.0, 95.033]
+C rect 40x30, r5 hole at (0,0)       Arc          t=1       done, 2 wires, loop areas [1064.0, 113.097]
+C rect 40x30, r5 hole at (0,0)       Arc          t=2       done, 2 wires, loop areas [936.0, 153.938]
+C rect 40x30, r5 hole at (0,0)       Arc          t=5       done, 1 wires, loop areas [600.0]
+C rect 40x30, r5 hole at (0,0)       Intersection t=0.001   done, 2 wires, loop areas [1199.86, 78.571]
+C rect 40x30, r5 hole at (0,0)       Intersection t=0.5     done, 2 wires, loop areas [1131.0, 95.033]
+C rect 40x30, r5 hole at (0,0)       Intersection t=1       done, 2 wires, loop areas [1064.0, 113.097]
+C rect 40x30, r5 hole at (0,0)       Intersection t=2       done, 2 wires, loop areas [936.0, 153.938]
+C rect 40x30, r5 hole at (0,0)       Intersection t=5       NOT DONE
+D rect 40x30, 16x10 hole at (8,3)    Arc          t=0.001   done, 2 wires, loop areas [1199.86, 160.052]
+D rect 40x30, 16x10 hole at (8,3)    Arc          t=0.5     done, 2 wires, loop areas [1131.0, 186.785]
+D rect 40x30, 16x10 hole at (8,3)    Arc          t=1       done, 2 wires, loop areas [1064.0, 215.142]
+D rect 40x30, 16x10 hole at (8,3)    Arc          t=2       done, 2 wires, loop areas [936.0, 276.566]
+D rect 40x30, 16x10 hole at (8,3)    Intersection t=0.001   NOT DONE
+D rect 40x30, 16x10 hole at (8,3)    Intersection t=0.5     NOT DONE
+D rect 40x30, 16x10 hole at (8,3)    Intersection t=1       NOT DONE
+D rect 40x30, 16x10 hole at (8,3)    Intersection t=2       NOT DONE
+E rect 30x16                         Arc          t=0.001   done, 1 wires, loop areas [479.908]
+E rect 30x16                         Arc          t=7.999   done, 1 wires, loop areas [0.028]
+E rect 30x16                         Arc          t=8.001   done, 0 wires, loop areas []
+E rect 30x16                         Arc          t=12      done, 0 wires, loop areas []
+E rect 30x16                         Intersection t=0.001   done, 1 wires, loop areas [479.908]
+E rect 30x16                         Intersection t=7.999   done, 1 wires, loop areas [0.028]
+E rect 30x16                         Intersection t=8.001   done, 0 wires, loop areas []
+E rect 30x16                         Intersection t=12      done, 0 wires, loop areas []
+F disc r20, 4x4 hole at (3,2)        Arc          t=0.1     done, 2 wires, loop areas [1244.102, 17.631]
+F disc r20, 4x4 hole at (3,2)        Arc          t=0.5     done, 2 wires, loop areas [1194.591, 24.785]
+F disc r20, 4x4 hole at (3,2)        Arc          t=1.0     done, 2 wires, loop areas [1134.115, 35.142]
+F disc r20, 4x4 hole at (3,2)        Intersection t=0.1     done, 1 wires, loop areas [465.499]
+F disc r20, 4x4 hole at (3,2)        Intersection t=0.5     done, 1 wires, loop areas [391.793]
+F disc r20, 4x4 hole at (3,2)        Intersection t=1.0     done, 1 wires, loop areas [303.057]
+G1 rect 40x30, 4x4 hole at (12,8)    Arc          t=0.5     done, 2 wires, loop areas [1131.0, 24.785]
+G1 rect 40x30, 4x4 hole at (12,8)    Intersection t=0.5     NOT DONE
+G2 rect 40x30, triangle hole         Arc          t=0.5     done, 2 wires, loop areas [1131.0, 25.191]
+G2 rect 40x30, triangle hole         Intersection t=0.5     NOT DONE
+G3 triangle outline, 2x2 hole        Arc          t=0.5     done, 2 wires, loop areas [545.254, 8.785]
+G3 triangle outline, 2x2 hole        Intersection t=0.5     NOT DONE
+H disc r20, r10 hole at (5,0)        Arc          t=1.0     done, 2 wires, loop areas [1134.115, 380.133]
+H disc r20, r10 hole at (5,0)        Arc          t=2.4     done, 2 wires, loop areas [973.14, 483.051]
+H disc r20, r10 hole at (5,0)        Arc          t=2.6     done, 0 wires, loop areas []
+H disc r20, r10 hole at (5,0)        Arc          t=4.0     done, 0 wires, loop areas []
+H disc r20, r10 hole at (5,0)        Arc          t=7.0     done, 0 wires, loop areas []
+H disc r20, r10 hole at (5,0)        Arc          t=7.6     done, 0 wires, loop areas []
+H disc r20, r10 hole at (5,0)        Intersection t=1.0     done, 2 wires, loop areas [1134.115, 380.133]
+H disc r20, r10 hole at (5,0)        Intersection t=2.4     done, 2 wires, loop areas [973.14, 483.051]
+H disc r20, r10 hole at (5,0)        Intersection t=2.6     done, 1 wires, loop areas [376.312]
+H disc r20, r10 hole at (5,0)        Intersection t=4.0     done, 1 wires, loop areas [878.616]
+H disc r20, r10 hole at (5,0)        Intersection t=7.0     done, 1 wires, loop areas [959.44]
+H disc r20, r10 hole at (5,0)        Intersection t=7.6     done, 0 wires, loop areas []
+R1 OCCT-048 annulus r10/r8               Arc          t=0.5   as built: NOT DONE                                      reversed: done, 2 wires, loop areas [283.529, 176.715]
+R1 OCCT-048 annulus r10/r8               Intersection t=0.5   as built: NOT DONE                                      reversed: done, 2 wires, loop areas [283.529, 176.715]
+R2 OCCT-048 square ring 20/18            Arc          t=0.5   as built: done, 2 wires, loop areas [361.0, 360.785]    reversed: done, 2 wires, loop areas [361.0, 360.785]
+R2 OCCT-048 square ring 20/18            Intersection t=0.5   as built: NOT DONE                                      reversed: done, 2 wires, loop areas [361.0, 361.0]
+R3 = D rect 40x30, 16x10 hole at (8,3)   Arc          t=0.5   as built: done, 2 wires, loop areas [1131.0, 186.785]   reversed: done, 2 wires, loop areas [1131.0, 186.785]
+R3 = D rect 40x30, 16x10 hole at (8,3)   Intersection t=0.5   as built: NOT DONE                                      reversed: done, 2 wires, loop areas [1131.0, 187.0]
+R4 = G2 rect 40x30, triangle hole        Arc          t=0.5   as built: done, 2 wires, loop areas [1131.0, 25.191]    reversed: done, 2 wires, loop areas [1131.0, 25.191]
+R4 = G2 rect 40x30, triangle hole        Intersection t=0.5   as built: NOT DONE                                      reversed: done, 2 wires, loop areas [1131.0, 25.879]
+R5 = F disc r20, 4x4 hole at (3,2)       Arc          t=0.5   as built: done, 2 wires, loop areas [1194.591, 24.785]  reversed: done, 2 wires, loop areas [1194.591, 24.785]
+R5 = F disc r20, 4x4 hole at (3,2)       Intersection t=0.5   as built: done, 1 wires, loop areas [391.793]           reversed: done, 2 wires, loop areas [1194.591, 25.0]
+R6 = A disc r10 past its radius          Arc          t=10.5  as built: NOT DONE                                      reversed: NOT DONE
+R6 = A disc r10 past its radius          Intersection t=10.5  as built: NOT DONE                                      reversed: NOT DONE

@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeWire
 from OCP.gp import gp_Pln
 
-from aicad.help_pages import ADDRESSING
+from aicad.errors import ADDRESSING
 from aicad.hole.spec import TEARDROP_CLIP, TEARDROP_WITHIN, HoleError, ResolvedSegment
 from aicad.kernel.faces import bounds
 from aicad.kernel.frames import Frame

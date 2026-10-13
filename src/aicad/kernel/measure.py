@@ -395,7 +395,7 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
 def _exported(node: Built, motion, decl: Declaration) -> None:
     """Refuse a `mech` motion a check names (a slide, a follower, a drives' train) that a sub-assembly below `node`
     holds but does not export (A1 spec §2), naming the export to add (`mech.checks.unexported`)."""
-    from aicad.help_pages import ADDRESSING
+    from aicad.errors import ADDRESSING
     from aicad.kits.mech.checks import unexported
     from aicad.kits.mech.slide import Exported
 

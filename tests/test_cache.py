@@ -4,6 +4,7 @@ part's local body cached as JSON plus BRep, in memory and on disk; and
 `build()` recording into a fresh copy of the tree when the profile changes."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import textwrap
@@ -602,12 +603,88 @@ def test_the_package_digest_skips_caches_and_dotfiles_inside_it(tmp_path):
     (tmp_path / "skills" / "x" / "example" / ".aicad" / "cache").mkdir(parents=True)
     (tmp_path / "__pycache__").mkdir()
     (tmp_path / "part.py").write_text("x = 1\n")
-    (tmp_path / "skills" / "x" / "SKILL.md").write_text("# x\n")
+    (tmp_path / "skills" / "x" / "example" / "part.py").write_text("y = 2\n")
     before = _package_sources(tmp_path)
     (tmp_path / "skills" / "x" / "example" / ".aicad" / "cache" / "k.aicb").write_bytes(b"entry")
     (tmp_path / ".DS_Store").write_bytes(b"finder")
     (tmp_path / "__pycache__" / "part.cpython-314.pyc").write_bytes(b"pyc")
-    assert _package_sources(tmp_path) == before == [("part.py", b"x = 1\n"), ("skills/x/SKILL.md", b"# x\n")]
+    assert _package_sources(tmp_path) == before == [("part.py", b"x = 1\n"), ("skills/x/example/part.py", b"y = 2\n")]
+
+
+def test_the_package_digest_leaves_out_skills_guides_help_text_and_front_ends(tmp_path):
+    """`UNKEYED` is left out, except a skill's example (a project a build
+    runs); every other file is keyed, a new module included."""
+    from aicad.cache import UNKEYED, _package_sources
+
+    left_out = ["skills/__init__.py", "skills/x/SKILL.md", "skills/x/aicad.toml", "skills/x/resources/numbers.md",
+                "guides/__init__.py", "guides/g.md", "_dirs.py", "help_pages.py", "layout_help.py", "reference.py",
+                "prompts.py", "hole/help.py", "thread/help.py", "kits/mech/help.py", "parts/help.py",
+                "structure/help.py", "cli.py", "mcp_server.py", "replies.py", "compare.py", "trace.py"]
+    kept = ["skills/x/example/parts/p.py", "skills/x/example/project.toml", "kernel/ops.py", "checks.py", "lints.py",
+            "catalog/data.py", "errors.py", "hole/checks.py", "kits/mech/checks.py", "parts/screw_data.py",
+            "worker.py", "supervise.py", "actions.py", "timing.py", "new_module.py", "docs.md", "kernel/help.py"]
+    for name in UNKEYED:  # a case for each
+        assert any(rel.startswith(name) if name.endswith("/") else rel == name for rel in left_out), name
+    for rel in left_out + kept:
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(rel)
+    assert [rel for rel, _ in _package_sources(tmp_path)] == sorted(kept)
+
+
+@pytest.fixture
+def package(tmp_path, monkeypatch):
+    """A copy of the aicad package's files, which the source digest
+    (`_versions()`) reads instead of the package's own: a test edits it."""
+    import aicad.cache as cache_module
+
+    copy = Path(shutil.copytree(Path(cache_module._PACKAGE), tmp_path / "aicad",
+                                ignore=shutil.ignore_patterns("__pycache__", ".*")))
+    real = cache_module._package_sources
+    monkeypatch.setattr(cache_module, "_package_sources", lambda: real(copy))
+    cache_module._versions.cache_clear()
+    yield copy
+    monkeypatch.undo()
+    cache_module._versions.cache_clear()
+
+
+def _rebuilt_after_editing(package: Path, files: list[str]):
+    """`(the second build's (hits, misses), the cache entries it added)`:
+    `Base` built, `files` of the package copy edited, `Base` built again."""
+    import aicad.cache as cache_module
+
+    cache = BuildCache(None)
+    first = build(Base(), cache=cache)
+    assert first.ok and paths(first)[0] == [], str(first)
+    entries = cache.memory_entries
+    for rel in files:
+        with open(package / rel, "a") as f:
+            f.write("\n# edited\n")
+    cache_module._versions.cache_clear()
+    second = build(Base(), cache=cache)
+    assert second.ok, str(second)
+    return paths(second), cache.memory_entries - entries
+
+
+BASE_PARTS = ["base", "base.board", "base.cap"]
+
+
+def test_editing_a_skill_a_guide_or_a_help_page_keeps_the_cache_warm(package):
+    """No key changes: every part hits and the verdicts do too (no entry is
+    added)."""
+    edited = ["skills/designing-an-object/SKILL.md", "skills/fitting-parts/resources/numbers.md",
+              "skills/fitting-parts/aicad.toml", "skills/__init__.py", "guides/fdm-enclosures.md", "help_pages.py",
+              "hole/help.py", "layout_help.py", "reference.py", "cli.py", "replies.py", "mcp_server.py"]
+    assert _rebuilt_after_editing(package, edited) == ((BASE_PARTS, []), 0)
+
+
+@pytest.mark.parametrize("module", ["kernel/evaluate.py", "kernel/ops.py", "kernel/lint.py", "checks.py",
+                                    "kits/mech/checks.py", "catalog/data.py", "errors.py",
+                                    "skills/designing-an-object/example/parts/hook.py"])
+def test_editing_a_module_that_can_change_a_result_misses_every_part(package, module):
+    """Every part misses, and its verdicts are stored again under a new key."""
+    (hits, misses), added = _rebuilt_after_editing(package, [module])
+    assert (hits, misses) == ([], BASE_PARTS)
+    assert added == len(BASE_PARTS) + 1
 
 
 A5 = """

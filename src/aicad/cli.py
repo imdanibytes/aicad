@@ -85,8 +85,8 @@ names start with one of `--only`'s prefixes and none of `--skip`'s
 (`aicad.checks.CheckFilter`): on the router `--skip reach` leaves out 40
 of its 156 checks and about 57s of a 94s cold build (about 31s), and
 `--only cables_ok` runs the cable rules alone. The geometry and the lints
-still build whole. Such
-a build is partial and never reads as a pass: its counts line says so
+still build whole. Such a build is partial and never reads as a pass: its
+counts line says so
 (`partial — 4 of 156 checks run (--only cables_ok), 4 checks passed`, or
 `FAILED — ...` when anything failed), its JSON's `ok` is false with
 `"partial": {"only", "skip", "run", "of", "passed"}`, and it exits 3 when
@@ -136,7 +136,8 @@ can spin in native code where Ctrl-C cannot reach it; Ctrl-C kills such a child 
 unchanged (`aicad.supervise`). `main(argv)` with arguments runs in-process, unlimited.
 
 Exit codes: 0 ok; 3 for a partial `build` or `test` (`--only`, `--skip`)
-whose checks that ran passed: not a pass of the design; 1 when the build has errors or failed checks, or the
+whose checks that ran passed: not a pass of the design; 1 when the build
+has errors or failed checks, or the
 action reports an error (`action.error`: printed as `error: <code>:
 <message>`), or the build hit its time limit, or `aicad guide` or `aicad
 skill` meets a guide or skill that does not load, or `aicad card NAME` a

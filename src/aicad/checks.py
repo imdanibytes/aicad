@@ -166,8 +166,9 @@ class CheckFilter:
             items = ([] if not given else given.split(",") if isinstance(given, str) else
                      list(given) if isinstance(given, (list, tuple)) else [given])
             if not all(isinstance(p, str) and p.strip() for p in items):
-                raise AicadError(f"--{flag} takes check-name prefixes, e.g. --{flag} cables_ok,turns; got "
-                                 f"{value_text(given)}", code="bad-check-args")
+                raise AicadError(f"{flag}= takes check-name prefixes, a comma-separated string or a list of "
+                                 f"non-empty strings, e.g. {flag}=\"cables_ok,turns\"; got {value_text(given)}",
+                                 code="bad-check-args")
             chosen[flag] = tuple(dict.fromkeys(p.strip() for p in items))
         if not chosen["only"] and not chosen["skip"]:
             return None

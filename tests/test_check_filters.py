@@ -125,7 +125,8 @@ def test_an_empty_prefix_or_one_that_is_not_text_is_bad_check_args(only):
     with pytest.raises(AicadError) as info:
         CheckFilter.of(only)
     assert info.value.code == "bad-check-args"
-    assert info.value.message.startswith("--only takes check-name prefixes, e.g. --only cables_ok,turns; got ")
+    assert info.value.message.startswith('only= takes check-name prefixes, a comma-separated string or a list of '
+                                         'non-empty strings, e.g. only="cables_ok,turns"; got ')
     assert "!r" not in info.value.message
 
 

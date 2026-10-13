@@ -1252,8 +1252,9 @@ def measure_chain_rule(node: Built, decl):
             status = FAIL
             message = (f"{text}: {_mm(slots)} of slots and {lay.count} separator{'s' if lay.count != 1 else ''} in "
                        f"{_mm(bi)}: {_mm((bi - slots) / lay.count)} for each separator, under "
-                       f"{_mm(cr.SEPARATOR_FLOOR.value)}, the thinnest aicad takes one to be (aicad's own floor: no "
-                       f"maker publishes a separator's thickness), so the slots overflow: a wider chain "
+                       f"{_mm(cr.SEPARATOR_FLOOR.value)}, the thinnest aicad takes one to be (aicad's own floor: igus "
+                       f"publishes no separator thickness for series 08), so the slots overflow (the floor is an "
+                       f"assumption that cuts one way: it can only fail a layout, never pass one): a wider chain "
                        f"({_passing_chain(chain)}), or DragChain(..., separator=) if yours is thinner")
         else:
             bound = (bi - slots) / lay.count
@@ -1277,7 +1278,7 @@ def measure_chain_rule(node: Built, decl):
                         "derived", cr.IGUS_FILL.title),
                   Input("separator", "unpublished" if sep is None else _mm(sep.value),
                         "refused" if sep is None else "declared" if chain.separator.value > 0 else _kind(sep),
-                        "no maker publishes it: width gives its bound" if sep is None
+                        "igus publishes no separator thickness for series 08: width gives its bound" if sep is None
                         else "DragChain(..., separator=)" if chain.separator.value > 0 else _source(sep)),
                   Input("fill", f"{100 * cr.fill(lay.ods, bi, hi):.0f}%", "derived", cr.KABEL_FILL.title))
     elif decl.rule == "fill":

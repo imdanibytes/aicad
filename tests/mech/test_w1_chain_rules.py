@@ -139,14 +139,20 @@ def test_a_layout_with_no_width_left_for_its_separators_fails():
 
 def test_a_separator_under_aicads_floor_is_a_slot_overflow():
     """Fix batch 2 (rules re-review M2): three 8.8mm cables in an 08_30 leave 0.6mm for two separators; width passed
-    "for a separator up to 0.3mm" and an allow made it pass. No maker publishes a separator's thickness, so the floor
-    is aicad's own, 1mm, said so; the chain a fix names leaves 1mm for each."""
+    "for a separator up to 0.3mm" and an allow made it pass. igus publishes no separator thickness for series 08, so
+    the floor is aicad's own, 1mm, said so; the chain a fix names leaves 1mm for each. W1 fix batch 4 (final review
+    m1): the message no longer says no maker publishes one (Kabelschlepp's dividers are 0.30in, chain_fill_rules.md),
+    and the stack record's separator input says whose is unpublished."""
     thin = CableSpec("THIN", od=8.8 * mm, cores=4, k_moving=5, k_fixed=5, source="a test")
     rules, _ = _rules(chain_name="IGUS_08_30_R48", cables=(thin,) * 3)
     width = rules["chain:width"]
     assert not width.passed and "29.4mm of slots and 2 separators in 30mm: 0.3mm for each separator, under 1mm, " \
-        "the thinnest aicad takes one to be (aicad's own floor: no maker publishes a separator's thickness)" in \
-        width.message and "a wider chain (IGUS_08_40_R48)" in width.message, width.message
+        "the thinnest aicad takes one to be (aicad's own floor: igus publishes no separator thickness for series 08)" \
+        in width.message and "a wider chain (IGUS_08_40_R48)" in width.message, width.message
+    assert "it can only fail a layout, never pass one" in width.message, width.message
+    [separator] = [i for i in rules["chain:stack"].inputs if i.name == "separator"]
+    assert separator.source == "igus publishes no separator thickness for series 08: width gives its bound", \
+        separator.source
 
 
 def test_the_chain_a_fix_names_bends_for_its_stiffest_cable():

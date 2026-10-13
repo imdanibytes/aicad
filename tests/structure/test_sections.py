@@ -5,7 +5,7 @@ import math
 import numpy as np
 import pytest
 
-from aicad.structure.sections import (bredt, composite, effective, make, open_thin, open_wall,
+from aicad.structure.sections import (bredt, composite, effective, least_width, make, open_thin, open_wall,
                                       principal, roark_rectangle, round_j, walls, wall_circuit)
 
 
@@ -112,3 +112,14 @@ def test_a_composite_of_one_section_is_that_section():
     a = make(100, (-10, 0, 0), (0, 0, 1), _rect_S(10, 10), "solid", 1406.0, 100, _rect_S(10, 10),
              [(-15, -5, 0), (-5, 5, 0)], 0)
     assert composite([a], (0, 0, 1)) is a
+
+
+@pytest.mark.parametrize("turn", [0, 17, 30, 45])
+def test_a_squares_thinnest_width_is_its_side_whatever_its_axes(turn):
+    """Fuzz B7 (SQUARE-T): the torsion stress's t is the outline's least width over every direction; a square's
+    principal axes are any (Ix = Iy), so read along them its t rose to 20√2 turned 45°."""
+    c, s_ = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+    corners = [(x * c - y * s_, x * s_ + y * c, 0.0) for x, y in ((-10, -10), (10, -10), (10, 10), (-10, 10))]
+    sec = make(400.0, (0, 0, 0), (0, 0, 1), _rect_S(20, 20), "solid", 1.0, 400.0, _rect_S(20, 20), corners, 0)
+    assert sec.thinnest == pytest.approx(20.0)
+    assert least_width([(0, 0), (30, 0), (30, 8), (0, 8), (15, 4)]) == pytest.approx(8.0)  # a 30 x 8 rectangle

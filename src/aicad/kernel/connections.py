@@ -606,6 +606,11 @@ class Graph:
             self._links[key] = found
         return self._links[key]
 
+    def joined(self, a: str, b: str) -> bool:
+        """Whether a `joint()` joins children `a` and `b`, whatever their link reads it as (faces that touch: a
+        contact)."""
+        return tuple(sorted((a, b))) in self._joints
+
     def neighbours(self, a: str) -> list[str]:
         return [b for b in self.kids if b != a and self.link(a, b)]
 

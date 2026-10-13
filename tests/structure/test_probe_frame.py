@@ -54,7 +54,9 @@ def test_the_probes_figures_are_the_research_hand_table(as_built):
         assert _figure(c, f"{seam} seam couple (xbelt's tension, pinned)") == pytest.approx(2400, rel=0.15)
         assert _figure(c, f"{seam} seam screw (xbelt's tension, pinned)") == pytest.approx(807, rel=0.15)
     assert 54 < c.measured.value < 2.5 * 54
-    assert "x1.03" in c.message  # arm_r's 12.1MPa over 11.8MPa reads over 1, not "x1"
+    # arm_r's 12.4MPa over 11.8MPa reads over 1, not "x1" (fuzz B2: 12.1MPa at 116mm, x1.03, before its belt wrap's
+    # load node at 66mm was read; it was skipped as the load's Saint-Venant zone)
+    assert "arm_r at 66mm along it: 12.4MPa" in c.message and "x1.06" in c.message
     assert "xbridge–arm_l (2 M3 at x -247mm)" in c.message and "xbridge–arm_l (2 M3 at x -189mm)" in c.message
 
 

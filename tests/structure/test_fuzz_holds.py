@@ -296,20 +296,16 @@ def test_a_principal_load_deflects_f_l3_over_k_e_i_with_the_i_across_it(name, L,
         along_u = float(u @ R[along]) * sign
         assert bending * (1 - 1e-6) <= along_u <= (bending + shear) * (1 + 1e-6), (along_u, bending, shear)
         assert along_u == pytest.approx(bending + shear, rel=1e-5)
-        if held != "pinned":  # FREE-TWIST (see test_free_twist_is_left_where_it_is): pinned at both ends the beam
-            # is free to twist about its axis, and the solve leaves an arbitrary share of that twist in its answer
-            assert np.linalg.norm(u - float(u @ R[along]) * R[along]) <= 1e-6 * (bending + shear)
-    if held != "pinned":  # FREE-TWIST: the measured deflection reads that twist too (up to about 1% over)
-        assert c.measured.value == pytest.approx(bending + shear, rel=1e-5)
+        # pinned at both ends the beam is free to twist about its axis, which the loads do no work on: none of it is
+        # in the answer (B8, see test_free_twist_is_left_where_it_is)
+        assert np.linalg.norm(u - float(u @ R[along]) * R[along]) <= 1e-6 * (bending + shear)
+    assert c.measured.value == pytest.approx(bending + shear, rel=1e-5)
 
 
-@pytest.mark.xfail(strict=True, reason="FREE-TWIST: a free motion the loads do no work on (a beam pinned at both "
-                   "ends twisting about its axis) is not left where it is: frame._equilibrium's answer is orthogonal "
-                   "to it in its diagonally scaled reduced space, not zero along it, so the load point moves across "
-                   "the load and holds' deflection reads 0.37% over F·L³/(48EI) + F·L/(4κGA)")
 def test_free_twist_is_left_where_it_is():
     """The minimal repro: a 60mm HFS5-2020 pinned at both ends, 1N at its slot_x0 mouth along its normal (through
-    its axis: no torque). The load point moves 1.2573e-5mm along the load (exact) and 1.08e-6mm across it."""
+    its axis: no torque). The load point moves 1.2573e-5mm along the load (exact) and none across it (B8: 1.08e-6mm,
+    the free twist's share the scaled solve left in, and the deflection 0.37% over)."""
     spec = fd.EXTRUSIONS["HFS5-2020"]
     _, c, seen = _build(beam_assembly(spec, 60, "+z", 0, "slot_x0", (-1, 0, 0), [("bottom", "pinned"),
                                                                                  ("top", "pinned")]))
@@ -382,29 +378,11 @@ def test_an_extrusions_member_is_its_catalog_section_of_your_own_too(name, kj, k
 
 _NUMBER = re.compile(r"-?\d+(?:\.\d+)?(?:e[+-]?\d+)?")
 _ALONG = re.compile(r"at -?\d+(?:\.\d+)?(?:e[+-]?\d+)?mm along it")
-
-
-_LD_NOTE = re.compile(r"; \S+ L/d \S+: approximate \(Timoshenko\)")
-_LD_WARN = re.compile(r"(; also )?\S+ is not a beam \(L/d \S+, under 2\): outside the beam model, needs FEA(; )?")
-_FOLD = re.compile(r"turns it \S+ rad")
 _WORST = re.compile(r"the worst member at x(\S+) of its allowable")
 
 
-def _unit(message: str) -> float:
-    """The last printed digit's unit of a message's worst use (x0.00789: 1e-5)."""
-    text = _WORST.search(message).group(1)
-    mantissa, _, exp = text.partition("e")
-    places = len(mantissa.split(".")[1]) if "." in mantissa else 0
-    return 10.0 ** (-places + (int(exp) if exp else 0))
-
-
-def _component_rotation(seen) -> float:
-    """holds' "folds" figure: the largest rotation component (world axes) over every solve."""
-    return max((float(np.abs(sol.u[:, 3:]).max()) for *_, sol in seen), default=0.0)
-
-
 def _rotation(seen) -> float:
-    """The largest rotation's size over every solve (any axes)."""
+    """The largest rotation's size over every solve (any axes): holds' "folds" figure."""
     return max((float(np.linalg.norm(sol.u[:, 3:], axis=1).max()) for *_, sol in seen), default=0.0)
 
 
@@ -414,38 +392,12 @@ def _same_verdict(a, b, seen_a=(), seen_b=()):
     else:
         assert a.measured.value == pytest.approx(b.measured.value, rel=1e-6, abs=1e-12)
     assert _rotation(seen_a) == pytest.approx(_rotation(seen_b), rel=1e-6, abs=1e-15)
-    if (_component_rotation(seen_a) > 0.1) != (_component_rotation(seen_b) > 0.1):
-        # FOLD (see test_a_fold_does_not_depend_on_the_frames_turn): "folds" reads the largest rotation component
-        # in world axes, so the pose decides it; the rest of the verdict then differs with it
-        return
-    ua, ub = (float(_WORST.search(m).group(1)) if _WORST.search(m) else None for m in (a.message, b.message))
-    if ua is not None and ub is not None and max(ua, ub) <= 1e-9:
-        # ZONE-BLIND: no station read a stress (every one in a zone); LD-NOISE (see
-        # test_a_short_beams_l_over_d_does_not_depend_on_its_pose): its L/d then takes its depth from a rounding-noise
-        # moment's direction, so needs-fea comes and goes with the pose
-        assert (a.passed, a.code) == (b.passed, b.code), (a.message, b.message)
-        return
-    if ua is not None and ub is not None and max(ua, ub) > 1e-9 and abs(ua - ub) > 1.01 * _unit(a.message):
-        # (under 1e-9: rounding, ZONE-BLIND's member whose every station is in a zone)
-        # STATION-TIE (see test_the_peak_under_a_point_load_is_read): a station touching a beam's end is read on
-        # that beam (its end's forces, the peak under a load) or not as the float overlap rounds, which the pose
-        # sets; the worst use moves by up to the peak's share, and the pass/fail with it only where it crosses 1
-        assert ua == pytest.approx(ub, rel=0.35), (a.message, b.message)
-        if (ua > 1) == (ub > 1):
-            assert (a.passed, a.code) == (b.passed, b.code), (a.message, b.message)
-        return
-    # LD-NOISE: L/d's depth is read at whichever station ties for the peak (or along a noise gradient), so its
-    # figure, its "approximate" note and needs-fea come and go with the pose
-    no_ld = lambda w: None if w == "needs-fea" else w  # noqa: E731
-    assert (a.passed, a.code, no_ld(a.warns)) == (b.passed, b.code, no_ld(b.warns)), (a.message, b.message)
+    assert (a.passed, a.code, a.warns) == (b.passed, b.code, b.warns), (a.message, b.message)
     # where along it the worst station is: a tie between two stations of equal stress (a beam fixed at both ends,
     # loaded at mid-span) is broken by the stations' order, which the member's axis sign (the world's) sets
     a_msg, b_msg = (_ALONG.sub("at # along it", m) for m in (a.message, b.message))
-    # FOLD: the figure "folds" prints is the largest rotation component, which the pose sets
-    a_msg, b_msg = (_FOLD.sub("turns it # rad", m) for m in (a_msg, b_msg))
-    a_msg, b_msg = (_LD_NOTE.sub("", _LD_WARN.sub("", m)) for m in (a_msg, b_msg))
 
-    def skeleton(m):  # numbers out, paths flat, and the brackets LD-NOISE's removed warning leaves
+    def skeleton(m):  # numbers out, paths flat
         m = _NUMBER.sub("#", m.replace(".inner.", ".").replace("inner.", ""))
         return " ".join(m.replace("(", " ").replace(")", " ").split())
 
@@ -455,14 +407,8 @@ def _same_verdict(a, b, seen_a=(), seen_b=()):
         assert float(x) == pytest.approx(float(y), rel=0.01, abs=1.5 * last), (a.message, b.message)
 
 
-# SQUARE-T (see test_a_square_sections_torsion_stress_does_not_depend_on_its_turn): a section whose two second
-# moments are equal (2020, 4040, 3030) reads its torsion stress's wall t along arbitrary principal axes, so turning it
-# changes its stress; the twins below take the profiles with two different I's
-OBLONG = [p for p in PROFILES if fd.EXTRUSIONS[p].ix.value != fd.EXTRUSIONS[p].iy.value]
-
-
 @settings(max_examples=examples(15))
-@given(st.sampled_from(OBLONG), lengths, axes, turns, st.data(),
+@given(st.sampled_from(PROFILES), lengths, axes, turns, st.data(),
        st.tuples(*[st.floats(-3000, 3000, **finite)] * 3).filter(lambda f: max(abs(c) for c in f) > 0.5),
        st.sampled_from(["cantilever", "fixed"]), st.booleans(),
        st.tuples(*[st.floats(-500, 500, **finite)] * 3), turns, axes)
@@ -503,13 +449,9 @@ def _torqued_post(turn, name="HFS5-2020"):
     return Post()
 
 
-@pytest.mark.xfail(strict=True, reason="SQUARE-T: kernel.structure._stress takes the torsion stress's wall t as "
-                   "min(extent along e1, extent along e2), the section's principal axes; a square section's (Ix = Iy: "
-                   "HFS5-2020, -4040, HFS6-3030, a printed square bar) are arbitrary (the world's, not its outline's), "
-                   "so turned 30° its t reads 27.3mm, not 20mm, and its stress rises up to √2 at 45°")
 def test_a_square_sections_torsion_stress_does_not_depend_on_its_turn():
     """The minimal repro: a 100mm HFS5-2020 post, fixed at its foot, 1N·m about its axis at its top: x0.898 of its
-    allowable upright, x1.23 turned 30° (fails), x1.27 turned 45°."""
+    allowable at any turn (B7: x1.23 turned 30°, a fail, and x1.27 at 45°, its t read along world-set axes)."""
     def use(turn):
         [c] = build(_torqued_post(turn)).checks
         return c.passed, float(c.message.split("the worst member at x")[1].split(" ")[0])
@@ -631,12 +573,9 @@ def test_any_supports_and_loads_never_raise_and_always_balance(name, L, axis, tu
 # --- the bugs the twins found, pinned --------------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="FOLD: kernel.structure._readings takes a reading's rotation as "
-                   "np.abs(sol.u[:, 3:]).max(), the largest component in world axes, not the largest rotation's size: "
-                   "a 0.12 rad fold turned 45° about z reads 0.085 rad and passes")
 def test_a_fold_does_not_depend_on_the_frames_turn():
     """The minimal repro: a 150 x 10 x 6 solid PETG arm, fixed at its root, 2.9N down at its tip, in a room turned
-    `spin` about z: it folds (0.12 rad) at 0° and 20°, and passes (x0.366) at 45°."""
+    `spin` about z: it folds (0.12 rad) at any spin (B6: at 45° each world component read 0.085 and it passed)."""
     class Arm(Assembly):
         def build(self):
             self.bar = _bar(150, 10, 6)
@@ -657,11 +596,6 @@ def test_a_fold_does_not_depend_on_the_frames_turn():
     assert verdict(45) == verdict(0)
 
 
-@pytest.mark.xfail(strict=True, reason="STATION-TIE: a member's stress is read at its slice stations only (never at "
-                   "a beam's end, where a point load's moment peaks), and a station touching a beam's end is read on "
-                   "it (with that end's forces) only when kernel.members._beam's float overlap rounds above 0, so the "
-                   "pose decides it: a 477mm HFS5-2040 fixed at both ends reads x0.00266 flat and x0.00271 nested in a "
-                   "parent turned 1° about x")
 def test_the_worst_stress_does_not_depend_on_the_frames_pose():
     spec = fd.EXTRUSIONS["HFS5-2040"]
     Inner = type(beam_assembly(spec, 477, "+x", 1.0, "slot_nx0", (0, 1, 0), [("bottom", "fixed"), ("top", "fixed")]))
@@ -676,11 +610,6 @@ def test_the_worst_stress_does_not_depend_on_the_frames_pose():
                                                                                             nested.message)
 
 
-@pytest.mark.xfail(strict=True, reason="STATION-TIE: the peak bending stress under a point load (P·L/4·c/I at "
-                   "mid-span) is never read: the stations within a section depth of the load are skipped as its "
-                   "Saint-Venant zone ('the joint check covers it', but no check covers a Load's or a Support's) and "
-                   "the next is a station's width further, so a 400mm HFS5-2020 pinned at both ends, 100N at mid-span, "
-                   "reads 10.8MPa against 13.5MPa (x0.80; fixed at both ends x0.67)")
 @pytest.mark.parametrize("held, k", [("pinned", 4), ("fixed", 8)])
 def test_the_peak_under_a_point_load_is_read(held, k):
     spec = fd.EXTRUSIONS["HFS5-2020"]
@@ -689,21 +618,12 @@ def test_the_peak_under_a_point_load_is_read(held, k):
     assert read >= 0.95 * 100 * 400 / k * 10 / spec.iy.value, read
 
 
-@pytest.mark.xfail(strict=True, reason="ZONE-BLIND: every station within a section depth of a support or a load is "
-                   "skipped as a Saint-Venant zone (kernel.structure._readings' `zone`), and nothing rates the member "
-                   "there; a short beam whose stations all lie in zones reads no stress at all: a 94mm HFS5-2040 "
-                   "cantilever with 50kN at its mid slot passes at x5e-13 of its allowable (M·c/I at its foot 916MPa)")
 def test_a_short_cantilever_reads_its_foots_stress():
     spec = fd.EXTRUSIONS["HFS5-2040"]
     _, c, _ = _build(beam_assembly(spec, 94, "+z", 0, "slot_y0", (0, 50000, 0), [("bottom", "fixed")]))
     assert not c.passed, c.message
 
 
-@pytest.mark.xfail(strict=True, reason="LD-NOISE: kernel.structure._stress takes a station's depth (L/d's d) along its "
-                   "bending gradient, and the member's governing depth from its most stressed station, zones too; "
-                   "where no station carries a moment (ZONE-BLIND) that gradient is rounding noise, so a 66mm "
-                   "HFS5-2080 fixed at both ends reads L/d under 2 (needs-fea) flat and L/d 2 (approximate) nested "
-                   "in a parent turned to +x; with stress read, the depth of whichever station ties for the peak")
 def test_a_short_beams_l_over_d_does_not_depend_on_its_pose():
     spec = fd.EXTRUSIONS["HFS5-2080"]
     Inner = type(beam_assembly(spec, 66, "+x", -154.0, "slot_nx0", (713, 0, -2073),

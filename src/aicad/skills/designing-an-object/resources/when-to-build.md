@@ -1,0 +1,117 @@
+# When to build
+
+`aicad build` answers one question: does the design pass? It runs every
+check, and on a machine the checks take most of its time. A question about
+shape or placement has a faster answer. Build at checkpoints, not after
+every edit.
+
+## What each command costs
+
+Wall time of `uv run aicad ...` in `examples/plotter` (56 parts, 145
+checks) and `examples/router` (68 parts, 156 checks), on an Apple M4 Max
+shared with other agents' builds (aicad at 4e9a5047, 2026-10-13). Cold:
+an empty `.aicad/cache`. Cached: the same command again, nothing changed.
+
+| command | plotter: cold, cached | router: cold, cached |
+|---|---|---|
+| `inspect parts/X.py` | about 4s, 1s | about 6s, 1s |
+| `measure parts/X.py "..."` | about 4s, 1s | about 6s, 1s |
+| `render parts/X.py --no-checks` | about 5s, 2s | about 7s, 2s |
+| `build` of one axis alone | about 2s, 1s | about 12s, 1s |
+| `build parts/X.py`, the whole machine | about 47s, 1s | about 85s, 1s |
+| `build` of the machine after a one-line edit | about 48 to 50s | about 84 to 88s |
+| `build` of the axis alone after a one-line edit | about 3s | about 13s |
+
+Where the time goes: the plotter's cold build spends about 45s of its 49s
+in the checks (the strokes' sweeps, `holds`, `belt_ok`) and about 2s
+making the geometry; the router's spends about 83s of its 88s in the
+checks (`reach` alone about 57s) and about 4s on the geometry. The cache
+keeps each part's geometry, but it keeps the checks' results only for the
+build as a whole, so a one-line edit runs every check again:
+
+- moving one belt clip 1mm in the plotter's `lib/axis.py` remade 24 of
+  its 56 parts (every part made in that file, and the plotter and its base,
+  which import it) and ran all 145 checks: about 50s, as long as cold;
+- changing one number in the plotter's own `checks()` remade 5 parts and
+  still ran all 145 checks: about 48s;
+- widening the router's controller tray's standoffs remade 13 of its 68
+  parts and ran all 156 checks: about 88s.
+
+Bigger machines take minutes a build. Two rebuilds are free: one with
+nothing changed (about 1s: the results are replayed, failures too), and
+one after undoing an edit (about 1s: the old results are still cached).
+
+## Which command answers which question
+
+| question | command |
+|---|---|
+| what parts, ports, loads and params it has | `aicad inspect FILE`, or `aicad inspect FILE PATH` for one part |
+| how big, how far apart, where a face or hole is | `aicad measure FILE "distance(a, b)" "bbox(x.carriage)"` |
+| which way up, how it looks, what is in the way | `aicad render FILE --no-checks` (`--views`, `--section xz:0`) |
+| where it is at a pose (the carriage at the end of its travel) | `measure` or `render` with `-o x_travel=60mm` |
+| does it pass: checks, lints, strokes, holds, reach | `aicad build FILE` |
+
+`inspect`, `measure` and `render` make the geometry and run the lints, but
+not the checks: they answer in seconds, cold, cached or just after an
+edit (a `measure` of the plotter took about 4s after moving the clip).
+One `measure` takes several expressions from one build. A pose given by
+`-o` fails the checks by design, so ask about it with `measure` or
+`render`.
+
+## Build a sub-assembly in its own file
+
+Anything the machine places as one `Assembly` (an axis, a carriage and its
+drive, a gearbox) goes in its own module, with its own checks (its drive,
+its screws, its fits), and builds alone while you design it: `aicad build
+lib/stage.py` (a module ending `__main_part__ = Stage`) or `aicad build
+lib/axis.py:PenAxis` (one class of a module). The plotter's pen axis
+builds in about 2s against about 47s for the plotter; the router's stage
+in about 12s against about 85s. Keep it in `lib/`, as the examples do:
+`aicad test` builds every file in `parts/`.
+
+A sub-assembly alone checks only itself: the machine's checks (the strokes
+of several axes, `holds` through the base, `reach` past the other axes)
+run only in the machine's build. An edit to a class two sub-assemblies
+share changes both: moving that belt clip in the `Carriage` class still
+passed the pen axis alone, then failed an insert's wall in the bed axis'
+carriage in the plotter's build. After such an edit, build each
+sub-assembly that uses the class, or the machine.
+
+## Full builds at checkpoints
+
+Build the whole machine:
+
+- when a sub-assembly is finished, passes alone, and is placed;
+- when a batch of related edits is done (the clips, a joint's screws, a
+  part's holes), not after each one;
+- before `aicad export` or `aicad compare` (both build and check anyway);
+- at the end, for the Check's `checks-pass`.
+
+Between checkpoints, settle each edit with `measure` or `render`: whether
+a moved clip clears its neighbour is a `measure` (about 4s), not a build
+(about 50s).
+
+## Read every failure, then fix them as a batch
+
+One build reports every failure: each error, each failed check (what it
+measured, what it needs), each warning. Read the whole reply before you
+edit. Fix every failure you can, confirm each fix that is a size or a
+position with `measure` or `render`, then build once. Fixing one failure
+per build costs a full build each.
+
+## Run a long build in the background
+
+A machine's build takes a minute or more and prints nothing until it
+ends (the plotter's output was still empty 12s in). Start it in the
+background (your shell tool's background mode, or the shell's `&` with its
+output sent to a file) and read its output once, when it has ended:
+checking on it every few seconds costs a call each time and shows nothing
+new. Meanwhile do the work that does not need its answer: the docstring,
+the next sub-assembly's shape, a `measure` or a `render`.
+
+Its answer is for the files as they were when it started. A clip moved
+12s into a plotter build was not in its answer (it passed); the next
+build failed on it. Build again after any edit made while one ran.
+
+A build stops after 600s with `kernel-timeout`; `--timeout 0` lifts the
+limit.

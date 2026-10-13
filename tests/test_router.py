@@ -33,9 +33,11 @@ def _input(check, name):
 
 
 def test_it_builds_clean(router):
-    assert router.ok and not [d for d in router.diagnostics if d.level in ("error", "warning")], \
-        [d.message for d in router.diagnostics if d.level != "info"]
-    assert all(c.passed and c.warns is None for c in router.checks), \
+    """W1 Task 9: its one warning, chain-separator, is allowed (series 08's separators are unpublished)."""
+    assert router.ok and not [d for d in router.diagnostics if d.level in ("error", "warning")
+                              and d.suppressed_reason is None], [d.message for d in router.diagnostics
+                                                                 if d.level != "info"]
+    assert all(c.passed and c.warns in (None, "chain-separator") for c in router.checks), \
         [c.message for c in router.checks if not c.passed or c.warns]
 
 
@@ -114,7 +116,8 @@ def test_xs_drag_chain_lies_on_the_beam_whole(router):
     x = router.built.children["x"]
     chain, bed = x.children["chain"], x.children["bed"]
     box = bounds(chain.shape)
-    assert any(box[i + 3] - box[i] == pytest.approx(95.3, abs=1e-6) for i in range(3)), box  # 2·R + its section
+    # W1 Task 9: IGUS_08_30_R48 (the spindle cable's 5 x 9mm), not R38: 2·R + its section 115.3mm
+    assert any(box[i + 3] - box[i] == pytest.approx(115.3, abs=1e-6) for i in range(3)), box
     assert chain.part.tray is bed.part and BRepExtrema_DistShapeShape(chain.shape, bed.shape).Value() < 1e-6
     [box] = _checks(router, "turns(x.plate, y.plate, x.z.plate)")
     [own] = [c for c in router.checks if c.path == "router.x" and c.name.startswith("turns")]
@@ -127,7 +130,8 @@ def test_xs_drag_chain_lies_on_the_beam_whole(router):
 def test_the_feet_carry_the_machine(router):
     [c] = _checks(router, "feet_ok")
     assert c.passed and c.warns is None, c.message
-    assert c.message.startswith("48.3kg on 5 feet") and "within NEWPORT_M_SA2_FT_70's 8kg to 12kg per foot" in \
+    # W1 Task 9: 49kg with its cables, the wider chain, the mast and the post (48.3 before)
+    assert c.message.startswith("49kg on 5 feet") and "within NEWPORT_M_SA2_FT_70's 8kg to 12kg per foot" in \
         c.message, c.message
 
 
@@ -176,10 +180,64 @@ def test_the_documented_moved_pose_builds_and_covers_its_area(moved):
     [c] = _checks(moved, "covers")
     assert c.passed and "x.z.cutter.tip reaches all of" in c.message and "(300mm x 300mm)" in c.message, c.message
     assert "to spare 0mm on -x, 0mm on +x, 0mm on -y, 0mm on +y" in c.message, c.message
-    others = [c for c in moved.checks if not c.passed or c.warns]
+    others = [c for c in moved.checks if (not c.passed or c.warns) and c.warns != "chain-separator"]  # W1: allowed
     assert [(c.name, c.passed, c.warns) for c in others] == [("feet_ok", True, "foot-load")], \
         [c.message for c in others]
     # R1 batch 9: was 7.83kg; the beds' floor counterbores are deeper (7.5mm, so a stock M5x12 takes a T-nut). W1
-    # Task 4: 7.83kg again: the open-channel chain weighs what the envelope did, its web on the bend's inside
-    assert "feet[2] 7.83kg under NEWPORT_M_SA2_FT_70's 8kg to 12kg per foot" in others[0].message, others[0].message
-    assert "feet[2] carries 7.83kg" in _flat(DOC)
+    # Task 4: 7.83kg again: the open-channel chain weighs what the envelope did, its web on the bend's inside. W1
+    # Task 9: 7.95kg with the cables, the wider chain, the mast and the post
+    assert "feet[2] 7.95kg under NEWPORT_M_SA2_FT_70's 8kg to 12kg per foot" in others[0].message, others[0].message
+    assert "feet[2] carries 7.95kg" in _flat(DOC)
+
+
+# --- W1 Task 9: the cables ---------------------------------------------------------------------------------------
+
+
+def _cable(result, name, rule):
+    [c] = [c for c in result.checks if c.name == f"cables_ok({name}): {rule}"]
+    return c
+
+
+def test_its_cables_pass_cables_ok(router):
+    """W1 spec §8: Z's stock lead to a junction behind X's chain, Z's chain cable and the spindle's through it, every
+    rule passing; the chain's separator allowed, its bound 12mm."""
+    rules = [c for c in router.checks if c.name.startswith("cables_ok(")]
+    assert len(rules) == 3 * 10 + 6 and all(c.passed for c in rules), [c.message for c in rules if not c.passed]
+    width = _cable(router, "x.chain", "width")
+    assert width.warns == "chain-separator" and "passes for a separator up to 12mm" in width.message, width.message
+    assert "| CF10_4G15C | sep | CF10_4X05C |" in _cable(router, "x.chain", "stack").message
+
+
+def test_the_spindle_span_rises_and_falls_with_z(router):
+    """Decision 29: straight up from the spindle's top to the mast's clip over it, at k_moving (5 x 9mm), its 80mm of
+    Z's travel the slack line's."""
+    turn = _cable(router, "sp_cable", "turn")
+    assert "R45 (k_moving: its ends move apart)" in turn.message, turn.message
+    slack = _cable(router, "sp_cable", "slack")
+    assert "its span 0 (x.z.spindle.lead to x.mast.clip): 80mm at its shortest (-o z_pos=40mm)" in slack.message, \
+        slack.message
+
+
+def test_zs_lead_reaches_its_junction(router):
+    """Decision 34: Z's motor turned half round on its shaft, its lead leaves toward the post; 300mm reaches."""
+    reaches = _cable(router, "z_lead", "reaches")
+    assert reaches.passed and "of LEAD_23HS22's 300mm" in reaches.message and "a coil to stow" in reaches.message, \
+        reaches.message
+    assert "2.8A (x.z.motor's winding): JST_XH rated 3A" in _cable(router, "z_cable", "current").message
+
+
+def test_the_sweep_re_solves_its_cables(router):
+    """Along X alone the cables X bends (Z's lead and chain cable) are re-solved; the spindle's, which Z bends too, is
+    swept over X and Z together (the grid's lines), re-solved at every point of them."""
+    [c] = _checks(router, "turns(x.plate, y.plate, x.z.plate)")
+    assert "(z_lead, z_cable, x.chain re-solved at every step)" in c.message, c.message
+
+
+def test_its_cut_list_exports(router, tmp_path):
+    from aicad.kernel.export import export
+
+    out = export(router, "cables", out_dir=tmp_path)
+    assert "error" not in out, out
+    rows = (tmp_path / "cables" / "router.cuts.tsv").read_text().splitlines()
+    assert {r.split("\t")[0] for r in rows[3:6]} == {"router.z_lead", "router.z_cable", "router.sp_cable"}
+    assert "chain-separator at router (allowed:" in rows[1]

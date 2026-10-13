@@ -4,7 +4,7 @@ from dataclasses import replace
 
 from aicad import *
 from aicad import hole
-from aicad.parts import C3D_201, MKS_DLC32, collet, stickout
+from aicad.parts import C3D_201, FERRULE_05, FERRULE_15, JST_XH, MKS_DLC32, collet, stickout
 
 from lib.stage import TOP, Plate
 
@@ -109,6 +109,40 @@ class XPlate(Plate):
                             ).through(self.plane)
 
 
+CHAIN_SPEC = "IGUS_08_30_R48"  # X's chain: R48 for the spindle cable's 5 x 9mm, 30mm wide for both cables
+RUN_Y = 165.65 * mm         # the chain's upper run's neutral line over X's rails' centre (X's frame): 60 + 2·48 + 9.65
+SLOT_SP, SLOT_Z = -16.5 * mm, -37.5 * mm  # each cable's slot across the chain, in X's frame (its layout's offsets)
+
+
+class JunctionPost(Part):
+    """W1: a 6061 post on X's plate's top edge 60mm behind the chain's moving end, the junction for Z's motor cable
+    (a JST_XH pair) over it on the CF10_4X05C's slot, so the cable runs straight into the moving bracket. Clear of
+    the chain: a part within a millimetre of a chain re-solved at every step costs the sweep a chain rebuild at
+    every bisection. In X's frame, placed at the plate's place."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.block = Box(12 * mm, 38 * mm, 12 * mm).at(-60 * mm, 141.5 * mm, -43.5 * mm)  # 122.5 to 160.5 up X's y
+        self.z_join_frame = Datum.frame(at=(-60 * mm, RUN_Y, SLOT_Z), normal="+x")
+        self.port("z_join", self.z_join_frame, hardware=JST_XH)
+
+
+class CableMast(Part):
+    """W1: a 6061 post on X's plate's top beside Z's motor and a shelf over it, the spindle cable's clip under the
+    shelf straight over the spindle (its span rises and falls with Z, a straight line: 80mm of slack). In X's frame."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.post = Box(15 * mm, 135 * mm, 12 * mm).at(52.5 * mm, 190 * mm, 13 * mm)
+        self.shelf = Box(75 * mm, 8 * mm, 86 * mm).at(22.5 * mm, 256.5 * mm, 13 * mm)
+        self.clip_frame = Datum.frame(at=(0 * mm, 247.5 * mm, 89 * mm), normal="-z")
+        self.port("clip", self.clip_frame)
+
+
 class Upright(Part):
     """The left gantry upright, a 15 x 160 plate as tall as the beam's top (stock 15mm plate, one setup and a flip):
     four M5 counterbored from its outside into the beam's end, four M5 taps on its outside for the two foot brackets.
@@ -130,6 +164,11 @@ class Upright(Part):
             setattr(self, f"bracket_taps_{tag}", Holes(hole.tapped(M5), 12 * mm,
                                                       at=[xyz(y=y + 12 * mm, z=24 * mm), xyz(y=y - 12 * mm, z=24 * mm)]
                                                       ).through(self.face))
+        # W1: the chain cables' clips, off the beam's top to behind it, then down to the base (world axes)
+        for name, at, n in (("z_top", (-195, 215, 342.15), "+y"), ("z_low", (-195, 250, 90), "-z"),
+                            ("sp_top", (-215, 215, 342.15), "+y"), ("sp_low", (-215, 260, 90), "-z")):
+            setattr(self, f"{name}_frame", Datum.frame(at=tuple(v * mm for v in at), normal=n))
+            self.port(name, getattr(self, f"{name}_frame"))
 
 
 class FootBracket(Part):
@@ -169,3 +208,9 @@ class ControllerTray(Part):
                             at=[xyz(x=sx * 55 * mm, y=sy * 42 * mm) for sx in (-1, 1) for sy in (-1, 1)]
                             ).through(self.plate.top)
         self.port("standoffs", self.inserts)
+        # W1: the board's terminals for the chain cables, over its back edge (the tray's +x), each cable arriving
+        # along -x of the tray (the world's -y)
+        self.z_motor_frame = Datum.frame(at=(55 * mm, -30 * mm, 40 * mm), normal="+x")
+        self.port("z_motor", self.z_motor_frame, hardware=FERRULE_05)
+        self.spindle_frame = Datum.frame(at=(55 * mm, -10 * mm, 40 * mm), normal="+x")
+        self.port("spindle", self.spindle_frame, hardware=FERRULE_15)

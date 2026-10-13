@@ -36,14 +36,14 @@ gantry's beam and its motor plate the right upright; Z's plate carries the spind
 own: the base (585 x 534 x 12), the left upright, four foot brackets, the controller's printed tray and its board.
 Bought: 3 SFU1204 (cut 428, 410 and 198mm) and their nuts, 3 BK10 and 3 BF10, 3 slit couplers 6.35 to 8mm, 3
 23HS22-2804S, 6 MGN12 rails (2 x 500, 2 x 450, 2 x 240) and 12 MGN12H, the DC52 spindle and a #201, an igus
-08.20.038 chain, 5 Newport M-SA2-FT-70, a 35N gas strut, M3 to M6 screws, M3 heat-set inserts.
+08.30.048 chain, 5 Newport M-SA2-FT-70, a 35N gas strut, M3 to M6 screws, M3 heat-set inserts.
 
 Layout (mm; the base's top at z 0, the axes built mid-travel, the spindle's axis on x 0, y 0). The Y bed's floor on
 the base, its travel along +y; the table's top at z 78, the spoilboard's at 90. The gantry's beam (X's bed) along x
 between the left upright (x -250 to -235) and the right (X's motor plate, 229.7 to 244.7), its rails' plane at y 134
 facing -y, their centre at z 272.5; Z's bed on X's plate, its travel along +z. The cutter's tip is at z 129, from 89
 (1mm into the spoilboard) to 169 over Z's travel; Z's bed ends at z 152.5, so work up to about 60mm thick passes
-under it. The machine is 596 x 580 x 509mm on its feet (Y's motor stands 46mm past the base at the back) and 48.3kg.
+under it. The machine is 596 x 580 x 509mm on its feet (Y's motor stands 46mm past the base at the back) and 49kg.
 X's drag chain lies on the beam's top, its fixed end at mid-stroke, drawn whole (its lower run on the beam, its bend,
 its upper run back to the plate).
 
@@ -54,7 +54,7 @@ spoilboard at Z's low end as the #201 does. Y's and Z's beds bolt down with M5x1
 into the base's taps or X's plate's, and the same screw takes a 6mm T-nut in a 20-series slot (5.8mm of thread) if a
 copy stands its beds on extrusions.
 
-What it passes (156 checks, no warnings). turns over the three axes, each pair along each slide in turn, the cutter
+What it passes (192 checks; one warning, chain-separator, allowed). turns over the three axes, each pair along each slide in turn, the cutter
 allowed 2mm into the spoilboard (closest: X's plate to its bed 2mm, Y's table over its motor 1.8mm; the cutter goes
 1mm into the board), X's drag chain re-solved at every step, its lower run resting on the beam (its tray). covers on
 the 300 x 300 working area (0mm to spare: the travel is the area). drives on each axis, four results each: the
@@ -63,13 +63,13 @@ Z; Z 93.1 against 894 at 300rpm), the speed (critical speeds 9,556 to 56,157rpm 
 the thrust (a stalled 1.2N·m motor pushes 1.72kN into a BK10 rated 3.1kN, x1.8; under the coupler's 2N·m, x1.7) and
 the holding (Z's 34.9N weight, the strut's 35N within the guides' 2.4N friction of it: 32.5 to 37.2N holds it).
 screw_fits and reach on every bought part's screws (rails, carriages, nuts, BK10s, BF10s, motors, the couplers'
-clamp screws, the board) and the router's own. The NEMA 23 card on each motor plate. feet_ok: 9.06 to 10.1kg on each
-of five feet, within their 8 to 12kg, three under the gantry at the back where the centre of mass is (63.1mm behind
+clamp screws, the board) and the router's own. The NEMA 23 card on each motor plate. feet_ok: 9.14 to 10.3kg on each
+of five feet, within their 8 to 12kg, three under the gantry at the back where the centre of mass is (64mm behind
 the middle): six would carry 6 to 10kg each, under the window.
 
 The axes moved (the second command: X and Y at a corner of their travel, Z 40mm down). The working area goes with the
 table (its corners are read where the parts are built: y offset by y_pos), and every check passes as above but one:
-feet_ok reads the built pose, and there feet[2] carries 7.83kg (the back left), under its 8kg: a foot-load
+feet_ok reads the built pose, and there feet[2] carries 7.95kg (the back left), under its 8kg: a foot-load
 warning. The table's 5.3kg and X's 10.3kg move the centre of mass 63 x 33mm over the travel, more than five of these
 feet under this base can keep within 8 to 12kg at every corner (estimated, placing them for it): the feet are placed
 for the machine built mid-travel, the first command, where each is within its window.
@@ -81,10 +81,11 @@ has no hole for screw_fits).
 from aicad import *
 from aicad import hole
 from aicad.kits import mech
-from aicad.parts import C3D_201, Board, DragChain, EndMill, EndMillSpec, Foot, Spindle
+from aicad.parts import C3D_201, Board, Cable, DragChain, EndMill, EndMillSpec, Foot, Spindle, cables_ok
 
-from lib.router_parts import (BORE_Z, BRACKET_Y, CAP_X, COLLET, CONTROLLER, SPOIL_T, ClampCap, ControllerTray,
-                              FootBracket, Spoilboard, Table, Upright, XPlate, ZPlate, cradle_x)
+from lib.router_parts import (BORE_Z, BRACKET_Y, CAP_X, CHAIN_SPEC, COLLET, CONTROLLER, SPOIL_T, CableMast,
+                              ClampCap, ControllerTray, FootBracket, JunctionPost, Spoilboard, Table, Upright, XPlate,
+                              ZPlate, cradle_x)
 from lib.stage import BK_SETBACK, DEPTH, MOTOR_FACE, TOP, Bed, MotorPlate, Stage
 
 CUT = 30 * N                       # the cut each axis is driven against (stated: see the docstring)
@@ -163,6 +164,7 @@ class ZStage(Stage):
     speed = 20 * mm / s
     cut = CUT
     counter = 35 * N
+    motor_turn = 180 * deg  # W1: its lead leaves toward -x, over X's plate to the junction behind the chain
 
     def make_bed(self, lay):
         return Bed(x0=-self.rail_len / 2, x1=lay["x1"], rail_len=self.rail_len, rail_y=self.rail_y,
@@ -233,11 +235,13 @@ class XStage(Stage):
 
     def extras(self, lay):
         self.z = ZStage(pos=self.z_pos, end_mill=self.end_mill).at(self.pos, 0 * mm, TOP + DEPTH, turn=90 * deg)
-        self.chain = DragChain("IGUS_08_20_R38", stroke=self.stroke, position=self.pos, tray=self.bed).at(
+        self.chain = DragChain(CHAIN_SPEC, stroke=self.stroke, position=self.pos, tray=self.bed).at(
             0 * mm, CHAIN_Y, CHAIN_Z, axis="+y")
+        self.post = JunctionPost().at(self.pos, 0 * mm, 0 * mm)
+        self.mast = CableMast().at(self.pos, 0 * mm, 0 * mm)
 
     def extra_carried(self):
-        return [self.z]
+        return [self.z, self.post, self.mast]
 
     def chains(self):
         return [self.chain]
@@ -248,6 +252,9 @@ class XStage(Stage):
         self.port("cutter", self.z.cutter)
         self.port("spindle", self.z.spindle)
         self.port("chain", self.chain)
+        self.port("post", self.post)
+        self.port("mast", self.mast)
+        self.port("z_motor", self.z.motor)  # W1: its lead is a cable's end at the root (A1: exported level by level)
 
     def extra_checks(self):
         yield screw_fits(M5, 12 * mm, through=self.z.bed.mount_taps, into=self.plate.z_taps)
@@ -300,6 +307,15 @@ class Router(Assembly):
         self.tray = ControllerTray().at(*TRAY_AT, 0 * mm, turn=90 * deg)
         self.board = Board(spec=CONTROLLER)
         joint(self.tray.standoffs, self.board.mounting, turn=0 * deg)
+        # W1: Z's motor's stock lead to a junction behind X's chain, a chain cable from there; the spindle's cable
+        # up to the mast's clip, through the chain; both clipped down the left upright to the controller's tray
+        self.z_lead = Cable("LEAD_23HS22", ends=(self.x.z_motor.lead, self.x.post.z_join))
+        self.z_cable = Cable("CF10_4X05C", ends=(self.x.post.z_join, self.tray.z_motor),
+                             via=[self.x.chain, self.left.z_top, self.left.z_low])
+        self.sp_cable = Cable("CF10_4G15C", ends=(self.x.spindle.lead, self.tray.spindle),
+                              via=[self.x.mast.clip, self.x.chain, self.left.sp_top, self.left.sp_low])
+        self.allow("chain-separator", reason="igus series 08's separators are unpublished; this chain's 12mm bound "
+                   "holds any of them")
 
     def checks(self):
         x, y, z = self.x.travel, self.y.travel, self.x.ztravel
@@ -310,6 +326,7 @@ class Router(Assembly):
                 xyz(x=150 * mm, y=self.y_pos + 150 * mm, z=SPOIL_TOP))
         yield mech.covers(self.x.cutter.tip, area, by=[x, y, z], on=self.y.spoil)
         yield feet_ok(self)
+        yield from cables_ok(self, by=[x, y, z])
         yield screw_fits(M5, 20 * mm, through=self.left.bed_screws, into=self.x.bed.left_taps)
         yield reach(self.left.bed_screws)
         for i, tag in enumerate("ab"):  # each foot bracket: two M5 across into its upright, two down into the base

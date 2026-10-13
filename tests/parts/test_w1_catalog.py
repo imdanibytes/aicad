@@ -54,10 +54,71 @@ def test_a_cable_of_your_own():
     assert plain.radius(True) == 60 and plain.k_moving.source is cd.KABELSCHLEPP_10D
     mine = CableSpec("MINE", od=6 * mm, cores=4, k_moving=7.5, k_fixed=4, source="its datasheet")
     assert mine.radius(False) == 24 and mine.k_moving.source.title == "its datasheet"
+    assert mine.od.source.title == "its datasheet" and mine.od.typical  # every value of your own says where from
+    lead = CableSpec("SG90_LEAD", od=3 * mm, cores=3, flex_rated=False, stock=250 * mm, source="stated: the servo's")
+    assert lead.stock.value == 250 and lead.stock.source.title == "stated: the servo's" and lead.radius(False) == 30
     with pytest.raises(PartError, match=r"give k_moving= from its datasheet .* or flex_rated=False"):
         CableSpec("BAD", od=6 * mm, cores=4)
     with pytest.raises(PartError, match="od is its outer diameter, a length over 0"):
         CableSpec("BAD", od=0 * mm, cores=4, k_moving=5, k_fixed=5)
+
+
+def test_every_value_of_your_own_is_labelled_given():
+    """Decision 38: a plain od, section, weight, stock, tolerance and life of your own are labelled given (a typical
+    source titled with your source= text, or "your own cable (no source given)"), as its plain bend factors are; the
+    catalogue's own values keep theirs. Every rule reads a value's source."""
+    from aicad.core.units import g, m, mm2
+
+    own = CableSpec("MY_CABLE", od=6 * mm, cores=4, k_moving=7.5, k_fixed=4, mm2=0.5 * mm2, g_per_m=40 * g / m,
+                    stock=500 * mm, tolerance=10 * mm,
+                    life=((7.5, 5_000_000),), source="its datasheet")
+    for what in ("od", "mm2", "g_per_m", "stock", "tolerance"):
+        value = getattr(own, what)
+        assert value.source.title == "its datasheet" and value.typical and value.source.note == \
+            "given with CableSpec(...)", what
+    assert (own.od.value, own.mm2.value, own.g_per_m.value, own.stock.value, own.tolerance.value) == (6, 0.5, 40,
+                                                                                                         500, 10)
+    assert own.life_source.title == "its datasheet" and own.life == ((7.5, 5_000_000),)
+    anon = CableSpec("MY_LEAD", od=4 * mm, cores=4, flex_rated=False, stock=300 * mm)
+    assert anon.od.source.title == anon.stock.source.title == "your own cable (no source given)"
+    assert cable("LEAD_17HS19").stock.source is cd.STEPPERONLINE_LEAD  # the catalogue's keep their own
+    assert own.extra()["k_moving"] == "7.5 x d (its datasheet)"
+
+
+@pytest.mark.parametrize("given, words", [
+    ({"od": 6}, "od is its outer diameter, a length over 0 (od=6*mm), got 6"),
+    ({"od": float("nan") * mm}, "od is its outer diameter, a length over 0 (od=6*mm), got nanmm"),
+    ({"mm2": 0.5}, "mm2 is each core's section, an area over 0 (mm2=0.5*mm2), got 0.5"),
+    ({"mm2": -0.5 * mm * mm}, "mm2 is each core's section, an area over 0 (mm2=0.5*mm2), got -0.5mm²"),
+    ({"g_per_m": 40}, "g_per_m is its weight per metre, over 0 (g_per_m=40*g/m), got 40"),
+    ({"stock": 250}, "stock is the length it comes in, a length over 0 (stock=500*mm), got 250"),
+    ({"stock": -5 * mm}, "stock is the length it comes in, a length over 0 (stock=500*mm), got -5mm"),
+    ({"stock": float("inf") * mm}, "stock is the length it comes in, a length over 0 (stock=500*mm), got infmm"),
+    ({"stock": 500 * mm, "tolerance": -1 * mm}, "tolerance is its stock length's ± tolerance, 0mm or more and under "
+                                                 "its stock (tolerance=15*mm), got -1mm"),
+    ({"stock": 500 * mm, "tolerance": 500 * mm}, "tolerance is its stock length's ± tolerance, 0mm or more and under "
+                                                  "its stock (tolerance=15*mm), got 500mm"),
+    ({"tolerance": 15 * mm}, "tolerance is its stock length's ± tolerance: give stock= with it (stock=500*mm, "
+                             "tolerance=15*mm)"),
+    ({"life": ((7.5,),)}, "life is ((k, double strokes), ...), the maker's guaranteed life at each bend factor "
+                          "(life=((7.5, 5_000_000),)), got ((7.5,),)"),
+    ({"life": ((0, 5_000_000),)}, "life is ((k, double strokes), ...)"),
+    ({"life_source": "igus"}, "life_source is its life's Source (aicad.cards.Source), or None: your source= text"),
+    ({"colors": "BK GN"}, "colors is each core's colour, a tuple of text (colors=(\"BK\", \"GN\", \"RD\", \"BU\")), "
+                          "got 'BK GN'"),
+    ({"pins": (1, 2)}, "pins is each core's pin name, a tuple of text (pins=(\"A+\", \"A-\", \"B+\", \"B-\")), got "
+                       "(1, 2)"),
+    ({"name": ""}, "a CableSpec's name is its catalogue name, text (name=\"MY_CABLE\"), got ''"),
+    ({"source": 5}, "source is your text naming where its values come from (source=\"its datasheet\"), got 5"),
+])
+def test_a_cable_of_your_own_is_refused_naming_the_field(given, words):
+    """Each refusal a PartError at your line naming the field and a value that passes: never an AttributeError or a
+    TypeError later, in a rule."""
+    args = {"name": "MY_CABLE", "od": 6 * mm, "cores": 4, "k_moving": 7.5, "k_fixed": 4, **given}
+    with pytest.raises(PartError) as err:
+        CableSpec(**args)
+    assert words in err.value.message, err.value.message
+    assert err.value.source is not None and err.value.source.startswith(__file__), err.value.source
 
 
 @pytest.mark.parametrize("name, allowance, rating, by", [

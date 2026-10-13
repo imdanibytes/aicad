@@ -45,12 +45,15 @@ class Carriage(Part):
 
 
 class Rig(Assembly):
-    """`motor_y` how far to the side of the junction the motor's lead leaves; `clamps` the chain's (each "bracket",
-    None or "clamp": the base's port); `z_length`, `side_length` lengths the cables are already cut to."""
+    """`motor_y` how far to the side of the junction the motor's lead leaves; `lead_spec` its lead, `z_spec` the chain
+    cable's; `clamps` the chain's (each "bracket", None or "clamp": the base's port); `z_length`, `side_length`
+    lengths the cables are already cut to."""
 
     pos: Length = 0 * mm
     motor_y = 100.0
     clamps = ("bracket", "bracket")
+    lead_spec = "LEAD_23HS22"
+    z_spec = "CF10_4X05C"
     z_length = None
     side_length = None
     base_kind = Base
@@ -67,8 +70,8 @@ class Rig(Assembly):
         self.motor = Nema(23, model="23HS22-2804S").at(self.pos + x * mm, y * mm, z * mm)
         self.slide = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=self.pos,
                                 chains=[self.chain], carried=[self.motor])
-        self.lead = Cable("LEAD_23HS22", ends=(self.motor.lead, self.carriage.j))
-        self.z = Cable("CF10_4X05C", ends=(self.carriage.j, self.base.t), via=[self.chain],
+        self.lead = Cable(self.lead_spec, ends=(self.motor.lead, self.carriage.j))
+        self.z = Cable(self.z_spec, ends=(self.carriage.j, self.base.t), via=[self.chain],
                        length=None if self.z_length is None else self.z_length * mm)
         self.side = Cable("CF9_4X05", ends=(self.carriage.k, self.base.k),
                           length=None if self.side_length is None else self.side_length * mm)

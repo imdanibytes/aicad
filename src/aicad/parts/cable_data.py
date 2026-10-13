@@ -11,8 +11,8 @@ import math
 from dataclasses import dataclass, field
 from typing import ClassVar
 
-from aicad.cards._core import Source, sourced
-from aicad.core.units import Quantity, mm, mm2, require, value_text
+from aicad.cards._core import Source, Sourced, sourced
+from aicad.core.units import Quantity, mm, mm2, value_text
 from aicad.errors import caller_source
 from aicad.parts.data import PartError, _BoughtIn, _refuse
 from aicad.parts.drive_data import Factor
@@ -83,6 +83,16 @@ STRIP_TYPICAL = Source("a crimp housing's cable allowance", "10mm per end (Solid
                             "default")
 
 
+_OWN_VALUES = (  # a CableSpec's measured fields: (field, its dimension, its bound, a refusal's words naming a fix)
+    ("od", "length", lambda v: 0 < v < 1000, "its outer diameter, a length over 0 (od=6*mm)"),
+    ("mm2", "area", lambda v: v > 0, "each core's section, an area over 0 (mm2=0.5*mm2)"),
+    ("g_per_m", "linear density", lambda v: v > 0, "its weight per metre, over 0 (g_per_m=40*g/m)"),
+    ("stock", "length", lambda v: v > 0, "the length it comes in, a length over 0 (stock=500*mm)"),
+    ("tolerance", "length", lambda v: v >= 0,
+     "its stock length's ± tolerance, 0mm or more and under its stock (tolerance=15*mm)"),
+)
+
+
 @dataclass(frozen=True, repr=False)
 class CableSpec(_BoughtIn):
     """A cable: `od` its outer diameter (the maker's maximum), `cores`, `k_moving` and `k_fixed` its least bend
@@ -115,10 +125,40 @@ class CableSpec(_BoughtIn):
 
     def __post_init__(self):
         source = caller_source()
-        od = require(self.od, "length", f"CableSpec {self.name} od", source)
-        if not (math.isfinite(od.value) and 0 < od.value < 1000):
-            raise PartError(f"CableSpec {self.name}: od is its outer diameter, a length over 0 (od=6*mm), got {od}",
-                            source=source)
+        if not isinstance(self.name, str) or not self.name.strip():
+            raise PartError(f"a CableSpec's name is its catalogue name, text (name=\"MY_CABLE\"), got "
+                            f"{value_text(self.name)}", source=source)
+        if not isinstance(self.source, str):
+            raise PartError(f"CableSpec {self.name}: source is your text naming where its values come from "
+                            f"(source=\"its datasheet\"), got {value_text(self.source)}", source=source)
+        # Decision 38: your own plain values are labelled given (a typical source titled with your text), as the bend
+        # factors below are: every rule reads a value's source. Each is checked first, at your line.
+        given = Source(self.source or "your own cable (no source given)", "given with CableSpec(...)", "typical",
+                       note="given with CableSpec(...)")
+        for what, dim, ok, words in _OWN_VALUES:
+            value = getattr(self, what)
+            if value is None and what != "od":
+                continue
+            if not (isinstance(value, Quantity) and value.dim == dim and math.isfinite(value.value)
+                    and ok(value.value)):
+                raise PartError(f"CableSpec {self.name}: {what} is {words}, got {value_text(value)}", source=source)
+            if not isinstance(value, Sourced):
+                object.__setattr__(self, what, sourced(value, given))
+        if self.tolerance is not None:
+            if self.stock is None:
+                raise PartError(f"CableSpec {self.name}: tolerance is its stock length's ± tolerance: give stock= "
+                                f"with it (stock=500*mm, tolerance=15*mm)", source=source)
+            if not self.tolerance.value < self.stock.value:
+                raise PartError(f"CableSpec {self.name}: tolerance is its stock length's ± tolerance, 0mm or more and "
+                                f"under its stock (tolerance=15*mm), got {value_text(self.tolerance)}", source=source)
+        for what, example in (("colors", '("BK", "GN", "RD", "BU")'), ("pins", '("A+", "A-", "B+", "B-")')):
+            value = getattr(self, what)
+            if not (isinstance(value, (tuple, list)) and all(isinstance(v, str) for v in value)):
+                words = "each core's colour" if what == "colors" else "each core's pin name"
+                raise PartError(f"CableSpec {self.name}: {what} is {words}, a tuple of text ({what}={example}), got "
+                                f"{value_text(value)}", source=source)
+            object.__setattr__(self, what, tuple(value))
+        self._life(given, source)
         if isinstance(self.cores, bool) or not isinstance(self.cores, int) or self.cores < 1:
             raise PartError(f"CableSpec {self.name}: cores is how many conductors it has, a whole number (cores=4), "
                             f"got {value_text(self.cores)}", source=source)
@@ -139,6 +179,24 @@ class CableSpec(_BoughtIn):
                 object.__setattr__(self, what, Factor(float(value), Source(
                     self.source or "your own cable (no source given)", f"{what} {value:g} x d", "typical",
                     note="given with CableSpec(...)")))
+
+    def _life(self, given: Source, source) -> None:
+        """`life` checked ((k over 0, double strokes over 0), ...), ordered lowest k first; its `life_source` your
+        source= text's when you give a life with none."""
+        steps = self.life
+        ok = isinstance(steps, (tuple, list)) and all(
+            isinstance(s, (tuple, list)) and len(s) == 2 and all(
+                isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v > 0 for v in s)
+            for s in steps)
+        if not ok:
+            raise PartError(f"CableSpec {self.name}: life is ((k, double strokes), ...), the maker's guaranteed life at "
+                            f"each bend factor (life=((7.5, 5_000_000),)), got {value_text(steps)}", source=source)
+        object.__setattr__(self, "life", tuple(sorted((float(k), n) for k, n in steps)))
+        if self.life_source is not None and not isinstance(self.life_source, Source):
+            raise PartError(f"CableSpec {self.name}: life_source is its life's Source (aicad.cards.Source), or None: "
+                            f"your source= text, got {value_text(self.life_source)}", source=source)
+        if self.life and self.life_source is None:
+            object.__setattr__(self, "life_source", given)
 
     @property
     def part(self) -> str:

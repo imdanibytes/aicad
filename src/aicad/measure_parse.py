@@ -94,8 +94,9 @@ class Call:
 Expr = PathExpr | Prop | Call
 
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-# R1 batch 9: outside brackets a name may hold a "-" between its characters (a port of your own, port("mount-a", ...),
-# which port() takes; signs only come inside brackets, so nothing else there reads it)
+# R1 batch 9: a name may hold a "-" between its characters (a port of your own, port("mount-a", ...), which port()
+# takes) at the top level and directly inside a function's parentheses (distance(a.mount-a, b.top)); inside an index's
+# "[...]" or a selector's "(...)", where a sign comes (side[-u], face(-z)), a name is plain
 _DASHED = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*")
 _NUMBER = re.compile(r"(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
 _PUNCT = ".,()[]"
@@ -114,14 +115,16 @@ class _Token:
 def _tokens(text: str) -> list[_Token]:
     """The tokens of `text`. Numbers and signs only come inside brackets or
     parentheses (an index, a key, a selector's direction); elsewhere they
-    are unexpected characters."""
+    are unexpected characters. A name is `_DASHED` where no bracket is open or the innermost is a function call's
+    "(" (`FUNCTIONS`), else `_NAME`."""
     out, i, depth = [], 0, 0
+    opened: list[bool] = []  # each open bracket, innermost last: True for a function call's "("
     while i < len(text):
         c = text[i]
         if c.isspace():
             i += 1
             continue
-        match = (_DASHED if not depth else _NAME).match(text, i)
+        match = (_DASHED if not opened or opened[-1] else _NAME).match(text, i)
         number = _NUMBER.match(text, i) if depth and c != "." else None
         if match is not None:
             out.append(_Token("name", match.group(), i + 1))
@@ -131,12 +134,22 @@ def _tokens(text: str) -> list[_Token]:
             i = number.end()
         elif c in _PUNCT or (depth and c in _SIGNS):
             depth += 1 if c in "([" else -1 if c in ")]" else 0
+            if c in "([":
+                opened.append(c == "(" and _calls(out))
+            elif c in ")]" and opened:
+                opened.pop()
             out.append(_Token(c, c, i + 1))
             i += 1
         else:
             raise ParseError(f"unexpected character {c!r} at column {i + 1}", i + 1)
     out.append(_Token("end", "", len(text) + 1))
     return out
+
+
+def _calls(out: list[_Token]) -> bool:
+    """The tokens so far end in a function's name (`FUNCTIONS`), not a path's last name (`a.bbox(`)."""
+    return (bool(out) and out[-1].kind == "name" and out[-1].text in FUNCTIONS
+            and (len(out) < 2 or out[-2].kind != "."))
 
 
 def _shown(token: _Token) -> str:

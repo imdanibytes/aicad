@@ -532,6 +532,43 @@ def test_a_trains_carriage_is_sampled_through_its_slide(monkeypatch, keep):
     assert "R27.5 (k_moving: its ends move apart)" in rules[1].message
 
 
+class NestedStage(Assembly):
+    """A cable declared in a sub-assembly: its collar on the stage's own exported travel, its post still; `whole`
+    another cable whose ends are both still in the stage."""
+
+    def build(self):
+        self.collar = Collar()
+        self.post = Post()
+        self.lug = type("Lug", (Collar,), {})()  # the collar's twin, still
+        self.post3 = type("Post3", (Post,), {"at_y": 300.0, "at_z": 60.0})()
+        self.c = Cable("CF9_4X05", ends=(self.collar.j, self.post.t))
+        self.whole = Cable("CF9_4X05", ends=(self.lug.j, self.post3.t))
+        self.travel = mech.Slide(self.collar, along="+x", range=(-20 * mm, 20 * mm), at=0 * mm)
+        self.port("travel", self.travel)
+
+    def checks(self):
+        yield from cables_ok(self, by=[self.travel])
+
+
+class NestedGantry(Assembly):
+    def build(self):
+        self.stage = NestedStage()
+        self.y = mech.Slide(self.stage, along="+y", range=(-50 * mm, 50 * mm), at=0 * mm)
+
+
+def test_a_nested_cables_spans_read_the_motions_below_its_owner():
+    """Fix batch 2 (task-1 minor 3, the owner gap): `motions_of` stops at the cable's owner. The stage's own travel
+    moves the collar from the post (k_moving, sampled); the gantry's slide, declared above, moves the stage whole, so
+    every waypoint with it: no span's ends apart (k_fixed, one length), and the stage's cables_ok, which can't name
+    it, is not asked to list it."""
+    result = build(NestedGantry())
+    assert not [d for d in result.diagnostics if d.level == "error"], [d.message for d in result.diagnostics]
+    rules = {c.name: c for c in result.checks}
+    assert "(k_moving: its ends move apart)" in rules["cables_ok(c): turn"].message
+    assert "(k_fixed)" in rules["cables_ok(whole): turn"].message
+    assert "one length: no listed motion moves its ends apart" in rules["cables_ok(whole): length"].message
+
+
 def test_a_pose_is_named_as_its_override():
     """Decision 21: `-o pos=...` (the root's own parameter), a slide given a plain number has none."""
     from aicad.parts.cable_checks import override_of

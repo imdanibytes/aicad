@@ -1,0 +1,12 @@
+REGO-FIX ER System catalogue COL1125 01/2015, fetched 2026-10-13 from the live link
+https://www.productivity.com/wp-content/uploads/2020/04/Rego-Fix-_ER_System-3-25-20-Interactive.pdf (4.9MB, 120 PDF pages)
+text by pdftotext -layout; catalogue page 3 (PDF page 7), 'Assembling Instructions', lines 278-282:
+  Insert tool to the full length of the collet for best
+  results if possible. However, never insert the tool
+  less than 2 /3 of the collet bore length. Improper tool
+  insertion can permanently deform the collet and will
+  result in poor runout.
+nut rows (name, part no., D, L, thread, ...):
+         Hi-Q®/ER 11   3411.00000    19   11.3   M14 x 0.75   4.9 – 6.6       1       7112.11010
+ Hi-Q®/ERM 11 3511.00000               16       12.0      M13 x 0.75      5.7 – 7.5     0.9     1       7113.11000
+ER 11 MS      3211.50000    16   11.5   M13 x 0.75   4.6 – 6.8     0.4   7114.11000

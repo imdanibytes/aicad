@@ -1,0 +1,94 @@
+[build checks=False] 4.8s  (load 0.3s)
+
+=== holds loop x ===
+path (33): x.z.plate, x.z.cap_a, x.z.cap_b, x.z.carriages[0], x.z.carriages[1], x.z.carriages[2], x.z.carriages[3], x.z.rails[0], x.z.rails[1], x.z.bed, x.z.nut, x.z.screw, x.z.bk, x.z.bf, x.plate, x.carriages[0], x.carriages[1], x.carriages[2], x.carriages[3], x.rails[0], x.rails[1], x.bed, x.nut, x.screw, x.bk, x.bf, x.mplate, left, brackets_l[0], brackets_l[1], brackets_r[0], brackets_r[1], base
+frame: 1122 nodes (6732 dofs), 560 beams, 513 base ties (arms/meets), 33 joints, 185 bonds
+  member x.z.plate          along [ 1. -0. -0.] L   165.0mm E   69000 slices  50 chains  1 beams  28 nodes  29
+  member x.z.cap_a          along [ 0. -1.  0.] L    31.0mm E   69000 slices  12 chains  3 beams  20 nodes  23
+  member x.z.cap_b          along [ 0. -1.  0.] L    31.0mm E   69000 slices  12 chains  3 beams  20 nodes  23
+  member x.z.carriages[0]   along [-0.  1. -0.] L    10.0mm E  200000 slices  11 chains  3 beams  17 nodes  20
+  member x.z.carriages[1]   along [-0.  1. -0.] L    10.0mm E  200000 slices  11 chains  3 beams  17 nodes  20
+  member x.z.carriages[2]   along [-0.  1. -0.] L    10.0mm E  200000 slices  11 chains  3 beams  17 nodes  20
+  member x.z.carriages[3]   along [-0.  1. -0.] L    10.0mm E  200000 slices  11 chains  3 beams  17 nodes  20
+  member x.z.rails[0]       along [0. 0. 1.] L   240.0mm E  200000 slices  41 chains  1 beams  22 nodes  23
+  member x.z.rails[1]       along [0. 0. 1.] L   240.0mm E  200000 slices  41 chains  1 beams  22 nodes  23
+  member x.z.bed            along [-0. -0. -1.] L   250.7mm E   69000 slices  36 chains  1 beams  25 nodes  26
+  member x.z.nut            along [0. 0. 1.] L    40.0mm E  200000 slices  11 chains  1 beams  12 nodes  13
+  member x.z.screw          along [-0. -0. -1.] L   198.0mm E  200000 slices  13 chains  1 beams  14 nodes  15
+  member x.z.bk             along [ 0. -1.  0.] L    39.0mm E  200000 slices  16 chains  1 beams  11 nodes  12
+  member x.z.bf             along [ 0. -1.  0.] L    39.0mm E  200000 slices  13 chains  1 beams  11 nodes  12
+  member x.plate            along [1. 0. 0.] L   150.0mm E   69000 slices  25 chains  1 beams  18 nodes  19
+  member x.carriages[0]     along [-0.  1. -0.] L    10.0mm E  200000 slices  11 chains  3 beams  17 nodes  20
+  member x.carriages[1]     along [-0.  1. -0.] L    10.0mm E  200000 slices  11 chains  3 beams  17 nodes  20
+  member x.carriages[2]     along [-0.  1. -0.] L    10.0mm E  200000 slices  11 chains  3 beams  17 nodes  20
+  member x.carriages[3]     along [-0.  1. -0.] L    10.0mm E  200000 slices  11 chains  3 beams  17 nodes  20
+  member x.rails[0]         along [1. 0. 0.] L   450.0mm E  200000 slices  73 chains  1 beams  22 nodes  23
+  member x.rails[1]         along [1. 0. 0.] L   450.0mm E  200000 slices  73 chains  1 beams  22 nodes  23
+  member x.bed              along [-1. -0. -0.] L   464.7mm E   69000 slices  45 chains  1 beams  31 nodes  32
+  member x.nut              along [1. 0. 0.] L    40.0mm E  200000 slices  11 chains  1 beams  12 nodes  13
+  member x.screw            along [-1. -0. -0.] L   410.0mm E  200000 slices  14 chains  1 beams  15 nodes  16
+  member x.bk               along [ 0. -1.  0.] L    39.0mm E  200000 slices  16 chains  1 beams  11 nodes  12
+  member x.bf               along [ 0. -1.  0.] L    39.0mm E  200000 slices  13 chains  1 beams  11 nodes  12
+  member x.mplate           along [-0. -0. -1.] L   342.5mm E   69000 slices  27 chains  1 beams  15 nodes  16
+  member left               along [-0. -0. -1.] L   342.5mm E   69000 slices  21 chains  1 beams  15 nodes  16
+  member brackets_l[0]      along [-1.  0.  0.] L    40.0mm E   69000 slices  14 chains  1 beams  11 nodes  12
+  member brackets_l[1]      along [-1.  0.  0.] L    40.0mm E   69000 slices  14 chains  1 beams  11 nodes  12
+  member brackets_r[0]      along [1. 0. 0.] L    40.0mm E   69000 slices  14 chains  1 beams  11 nodes  12
+  member brackets_r[1]      along [1. 0. 0.] L    40.0mm E   69000 slices  14 chains  1 beams  11 nodes  12
+  member base               along [1. 0. 0.] L   585.0mm E   69000 slices  25 chains  1 beams  23 nodes  24
+  joint x.z.cap_a–x.z.plate (1 M5 at x 34mm)             single lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2)
+  joint x.z.cap_a–x.z.plate (1 M5 at x -34mm)            single lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2)
+  joint x.z.cap_b–x.z.plate (1 M5 at x 34mm)             single lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2)
+  joint x.z.cap_b–x.z.plate (1 M5 at x -34mm)            single lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2)
+  joint x.z.plate–x.z.carriages[0] (4 M3)                spread lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 4, 5)
+  joint x.z.plate–x.z.carriages[1] (4 M3)                spread lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 4, 5)
+  joint x.z.plate–x.z.carriages[2] (4 M3)                spread lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 4, 5)
+  joint x.z.plate–x.z.carriages[3] (4 M3)                spread lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 4, 5)
+  joint x.z.nut–x.z.plate (6 M4)                         spread lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 4, 5)
+  joint x.z.rails[0]–x.z.bed (10 M3)                     line   lap=True rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  joint x.z.rails[1]–x.z.bed (10 M3)                     line   lap=True rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  joint x.z.bk–x.z.bed (4 M6)                            spread lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 4, 5)
+  joint x.z.bf–x.z.bed (2 M6)                            line   lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  joint x.z.bed–x.plate (4 M5)                           spread lap=True rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 4, 5)
+  joint x.plate–x.carriages[0] (4 M3)                    spread lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 4, 5)
+  joint x.plate–x.carriages[1] (4 M3)                    spread lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 4, 5)
+  joint x.plate–x.carriages[2] (4 M3)                    spread lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 4, 5)
+  joint x.plate–x.carriages[3] (4 M3)                    spread lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 4, 5)
+  joint x.nut–x.plate (6 M4)                             spread lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 4, 5)
+  joint x.rails[0]–x.bed (18 M3)                         line   lap=True rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  joint x.rails[1]–x.bed (18 M3)                         line   lap=True rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  joint x.bk–x.bed (4 M6)                                spread lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 4, 5)
+  joint x.bf–x.bed (2 M6)                                line   lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  joint x.mplate–x.bed (4 M5)                            spread lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 4, 5)
+  joint left–x.bed (4 M5)                                spread lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 4, 5)
+  joint brackets_r[0]–x.mplate (2 M5)                    line   lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  joint brackets_r[1]–x.mplate (2 M5)                    line   lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  joint brackets_l[0]–left (2 M5)                        line   lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  joint brackets_l[1]–left (2 M5)                        line   lap=False rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  joint brackets_l[0]–base (2 M5)                        line   lap=True rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  joint brackets_l[1]–base (2 M5)                        line   lap=True rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  joint brackets_r[0]–base (2 M5)                        line   lap=True rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  joint brackets_r[1]–base (2 M5)                        line   lap=True rigid (0, 1, 2, 3, 4, 5) pinned (0, 1, 2, 3, 5)
+  bonds contact: 175: x.z.cap_a–x.z.plate, x.z.cap_b–x.z.plate, x.z.carriages[0]–x.z.plate, x.z.carriages[1]–x.z.plate, x.z.carriages[2]–x.z.plate, x.z.carriages[3]–x.z.plate, x.z.nut–x.z.plate, x.z.carriages[0]–x.z.rails[1], x.z.carriages[1]–x.z.rails[1], x.z.carriages[2]–x.z.rails[0], x.z.carriages[3]–x.z.rails[0], x.z.bed–x.z.rails[0](pinned), x.z.bed–x.z.rails[1](pinned), x.z.bed–x.z.bk, x.z.bed–x.z.bf, x.plate–x.z.bed(pinned), x.z.bk–x.z.screw, x.z.bf–x.z.screw, x.carriages[0]–x.plate, x.carriages[1]–x.plate, x.carriages[2]–x.plate, x.carriages[3]–x.plate, x.nut–x.plate, x.carriages[0]–x.rails[1], x.carriages[1]–x.rails[1], x.carriages[2]–x.rails[0], x.carriages[3]–x.rails[0], x.bed–x.rails[0](pinned), x.bed–x.rails[1](pinned), x.bed–x.bk, x.bed–x.bf, x.bed–x.mplate, left–x.bed, x.bk–x.screw, x.bf–x.screw, brackets_r[0]–x.mplate, brackets_r[1]–x.mplate, base–x.mplate, brackets_l[0]–left, brackets_l[1]–left, base–left, base–brackets_l[0](pinned), base–brackets_l[1](pinned), base–brackets_r[0](pinned), base–brackets_r[1](pinned)
+  bonds touch: 10: x.z.cap_a–x.z.plate, x.z.cap_b–x.z.plate, x.z.nut–x.z.plate, x.z.nut–x.z.screw, x.z.bk–x.z.screw, x.z.bf–x.z.screw, x.nut–x.plate, x.nut–x.screw, x.bk–x.screw, x.bf–x.screw
+  support the foot feet[0] on base at [-270. -240.  -12.] dofs (0, 1, 2) pinned (0, 1, 2)
+  support the foot feet[1] on base at [ 266. -240.  -12.] dofs (0, 1, 2) pinned (0, 1, 2)
+  support the foot feet[2] on base at [-270.  250.  -12.] dofs (0, 1, 2) pinned (0, 1, 2)
+  support the foot feet[3] on base at [ -0. 250. -12.] dofs (0, 1, 2) pinned (0, 1, 2)
+  support the foot feet[4] on base at [266. 250. -12.] dofs (0, 1, 2) pinned (0, 1, 2)
+  spares: 11: x.z.spindle (off the path) on x.z.plate, x.z.spindle (off the path) on x.z.cap_a, x.z.spindle (off the path) on x.z.cap_b, x.z.mplate (off the path) on x.z.bed, x.z.coupler (off the path) on x.z.screw, x.chain (off the path) on x.bed, x.coupler (off the path) on x.screw, x.motor (off the path) on x.mplate, y.bed (off the path) on base, y.mplate (off the path) on base, tray (off the path) on base
+  case 'the sustained loads' balance=False left=[]
+    carried to x.z.plate at [  0.    0.  272.5] F [10.  0.  0.] M [0. 0. 0.] via x.z.cutter > x.z.spindle  (from the Load on router.x.z.cutter.tip at [ -0.   0. 129.])
+    carried to x.z.cap_a at [ -0.    0.  237.5] F [10.  0.  0.] M [0. 0. 0.] via x.z.cutter > x.z.spindle  (from the Load on router.x.z.cutter.tip at [ -0.   0. 129.])
+    carried to x.z.cap_b at [  0.    0.  307.5] F [10.  0.  0.] M [0. 0. 0.] via x.z.cutter > x.z.spindle  (from the Load on router.x.z.cutter.tip at [ -0.   0. 129.])
+  [the sustained loads / rigid] FREE: x.rails[0] is free to turn about z (a line through (-537mm, 76mm, 542mm)): nothing on the path holds it that way
+      found: the path's members: x.z.plate (along x), x.z.cap_a (along y), x.z.cap_b (along y), x.z.carriages[0] (along y), x.z.carriages[1] (along y), x.z.carriages[2] (along y), x.z.carriages[3] (along y), x.z.rails[0] (along z), x.z.rails[1] (along z), x.z.bed (along z), x.z.nut (along z), x.z.screw (along z), x.z.bk (along y), x.z.bf (along y), x.plate (along x), x.carriages[0] (along y), x.carriages[1] (along y), x.carriages[2] (along y), x.carriages[3] (along y), x.rails[0] (along x), x.rails[1] (along x), x.bed (along x), x.nut (along x), x.screw (along x), x.bk (along y), x.bf (along y), x.mplate (
+  [the sustained loads / pinned] deflection 0.00381761mm rotation 0.000359 held_by=['x.z.spindle (off the path)'] converged=True released=105
+      load node 1089 at [  0.    0.  272.5]: u [ 1.9082e-03  4.7645e-05 -3.1996e-06] theta [-1.361e-06  5.452e-05 -3.529e-06]
+      load node 1090 at [ -0.    0.  237.5]: u [ 4.6636e-18 -9.9631e-19  1.1849e-17] theta [-1.056e-09  5.447e-05 -3.493e-06]
+      load node 1091 at [  0.    0.  307.5]: u [ 3.8164e-03  9.5290e-05 -3.7576e-11] theta [-1.070e-09  5.447e-05 -3.564e-06]
+      max |u| over frame 0.01278mm
+RESULT fail: under the sustained loads the frame is a mechanism, not a structure: x.rails[0] is free to turn about z (a line through (-537mm, 76mm, 542mm)): nothing on the path holds it that way; join it more stiffly, or hold it (supports=). It found the path's members: x.z.plate (along x), x.z.cap_a (along y), x.z.cap_b (along y), x.z.carriages[0] (along y), x.z.carriages[1] (along y), x.z.carriages[2] (along y), x.z.carriages[3] (along y), x.z.rails[0] (along z), x.z.rails[1] (along z), x.z.bed (along z), x.z.nut (along z), x.z.screw (along z), x.z.bk (along y), x.z.bf (along y), x.plate (along x), x.carriages[0] (along y), x.carriages[1] (along y), x.carriages[2] (along y), x.carriages[3] (along y), x.rails[0] (along x), x.rails[1] (along x), x.bed (along x), x.nut (along x), x.screw (along x), x.bk (along y), x.bf (along y), x.mplate (along z), left (along z), brackets_l[0] (along x), brackets_l[1] (along x), brackets_r[0] (along x), brackets_r[1] (along x), base (along x); joints: x.z.cap_a–x.z.plate (1 M5 at x 34mm), x.z.cap_a–x.z.plate (1 M5 at x -34mm), x.z.cap_b–x.z.plate (1 M5 at x 34mm), x.z.cap_b–x.z.plate (1 M5 at x -34mm), x.z.plate–x.z.carriages[0] (4 M3), x.z.plate–x.z.carriages[1] (4 M3), x.z.plate–x.z.carriages[2] (4 M3), x.z.plate–x.z.carriages[3] (4 M3), x.z.nut–x.z.plate (6 M4), x.z.rails[0]–x.z.bed (10 M3), x.z.rails[1]–x.z.bed (10 M3), x.z.bk–x.z.bed (4 M6), x.z.bf–x.z.bed (2 M6), x.z.bed–x.plate (4 M5), x.plate–x.carriages[0] (4 M3), x.plate–x.carriages[1] (4 M3), 
+phases (s): graph 0.00, links 0.68, cases 0.00, supports 0.32, model 9.10, reading rigid 19.84, reading pinned 370.98, verdict 0.00
+inner (s): solve 388.72 x4, solve._equilibrium 309.29 x127, solve._null 44.50 x131, model.build_member 9.01 x33, model.slice_regions 7.55 x732, solve._condense 0.05 x4, model._ply 0.04 x66, model._edge 0.00 x33, verdict 0.00 x1
+R2_CACHE=$SP/r2cache VECLIB_MAXIMUM_THREADS=4 uv run python -u  loop x  711.40s user 11.04s system 177% cpu 6:47.08 total

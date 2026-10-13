@@ -1,0 +1,15 @@
+Base__0: 0 pockets, pockets 0.88s, total 0.88s
+Bed__0: 1 pockets, pockets 3.31s, total 3.31s
+MotorPlate__0: 0 pockets, pockets 0.29s, total 0.29s
+Table__0: 5 pockets, pockets 5.69s, total 5.69s
+Spoilboard__0: 0 pockets, pockets 1.04s, total 1.04s
+Bed__1: 1 pockets, pockets 2.97s, total 2.97s
+MotorPlate__1: 0 pockets, pockets 0.41s, total 0.41s
+XPlate__0: 5 pockets, pockets 3.17s, total 3.17s
+Bed__2: 1 pockets, pockets 1.73s, total 1.73s
+MotorPlate__2: 0 pockets, pockets 0.29s, total 0.29s
+ZPlate__0: 10 pockets, pockets 8.14s, total 8.14s
+ClampCap__0: 0 pockets, pockets 0.15s, total 0.15s
+Upright__0: 0 pockets, pockets 0.30s, total 0.30s
+FootBracket__0: 2 pockets, pockets 0.58s, total 0.58s
+uv run --with shapely python "$P/run_pw.py" router-pockets  29.27s user 0.33s system 99% cpu 29.631 total

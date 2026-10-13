@@ -1,0 +1,37 @@
+threads: OMP_NUM_THREADS=4
+
+[x] the sustained loads / rigid: 132 nodes (792 dofs), 58 beams, 70 ties (48 arms, 10 one-way), 477 constraint rows; free=''
+   source solve 0.04s: _null (SVD) 0.02s x2, svd 0.02s x2, _equilibrium (eigh) 0.01s x1, eigh 0.00s x1, lstsq (forces) 0.00s x1
+   released one-way ties: 0; converged True
+   factor once: assemble 0.00s, null space (SVD) 0.02s, reduce 0.00s, cholesky 0.00s, back-substitute 0.00s; 4 load vectors back-substituted together; rel. diff to source u 1.8e+00
+   a further 3-direction solve on the same factor: 0.2ms
+
+[x] the sustained loads / pinned: 132 nodes (792 dofs), 58 beams, 70 ties (48 arms, 10 one-way), 471 constraint rows; free=''
+   source solve 0.04s: _null (SVD) 0.02s x2, svd 0.02s x2, _equilibrium (eigh) 0.01s x1, eigh 0.00s x1, lstsq (forces) 0.00s x1
+   released one-way ties: 0; converged True
+   factor once: assemble 0.00s, null space (SVD) 0.02s, reduce 0.00s, cholesky 0.00s, back-substitute 0.00s; 4 load vectors back-substituted together; rel. diff to source u 4.4e-01
+   a further 3-direction solve on the same factor: 0.2ms
+
+[y] the sustained loads / rigid: 132 nodes (792 dofs), 58 beams, 70 ties (48 arms, 10 one-way), 477 constraint rows; free=''
+   source solve 0.04s: _null (SVD) 0.02s x2, svd 0.02s x2, _equilibrium (eigh) 0.01s x1, eigh 0.00s x1, lstsq (forces) 0.00s x1
+   released one-way ties: 0; converged True
+   factor once: assemble 0.00s, null space (SVD) 0.02s, reduce 0.00s, cholesky 0.00s, back-substitute 0.00s; 4 load vectors back-substituted together; rel. diff to source u 5.0e-08
+   a further 3-direction solve on the same factor: 0.2ms
+
+[y] the sustained loads / pinned: 132 nodes (792 dofs), 58 beams, 70 ties (48 arms, 10 one-way), 473 constraint rows; free=''
+   source solve 0.04s: _null (SVD) 0.02s x2, svd 0.02s x2, _equilibrium (eigh) 0.01s x1, eigh 0.00s x1, lstsq (forces) 0.00s x1
+   released one-way ties: 0; converged True
+   factor once: assemble 0.00s, null space (SVD) 0.02s, reduce 0.00s, cholesky 0.00s, back-substitute 0.00s; 4 load vectors back-substituted together; rel. diff to source u 6.0e-08
+   a further 3-direction solve on the same factor: 0.2ms
+
+[z] the sustained loads / rigid: 132 nodes (792 dofs), 58 beams, 70 ties (48 arms, 10 one-way), 477 constraint rows; free=''
+   source solve 0.10s: _equilibrium (eigh) 0.04s x7, eigh 0.03s x7, _null (SVD) 0.02s x8, svd 0.02s x8, lstsq (forces) 0.02s x7
+   released one-way ties: 6; converged True
+   factor once: assemble 0.00s, null space (SVD) 0.02s, reduce 0.00s, cholesky 0.00s, back-substitute 0.00s; 4 load vectors back-substituted together; rel. diff to source u 1.3e-07
+   a further 3-direction solve on the same factor: 0.2ms
+
+[z] the sustained loads / pinned: 132 nodes (792 dofs), 58 beams, 70 ties (48 arms, 10 one-way), 473 constraint rows; free=''
+   source solve 0.10s: _equilibrium (eigh) 0.04s x7, eigh 0.03s x7, _null (SVD) 0.02s x8, svd 0.02s x8, lstsq (forces) 0.02s x7
+   released one-way ties: 6; converged True
+   factor once: assemble 0.00s, null space (SVD) 0.02s, reduce 0.00s, cholesky 0.00s, back-substitute 0.00s; 4 load vectors back-substituted together; rel. diff to source u 1.7e-07
+   a further 3-direction solve on the same factor: 0.2ms

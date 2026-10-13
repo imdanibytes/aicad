@@ -1,0 +1,4867 @@
+[
+ {
+  "name": "F01_rect_sharp",
+  "faces": [
+   {
+    "centroid": [
+     -30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     15.0
+    ],
+    "area": 1920.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     0.0
+    ],
+    "area": 2400.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -8.0,
+     12.0
+    ],
+    "area": 180.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     15.0,
+     0.0,
+     12.0
+    ],
+    "area": 96.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     8.0,
+     12.0
+    ],
+    "area": 180.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -15.0,
+     -0.0,
+     12.0
+    ],
+    "area": 96.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     0.0,
+     9.0
+    ],
+    "area": 480.0,
+    "features": [
+     "Extrude"
+    ]
+   }
+  ],
+  "bounds": [
+   -30.0,
+   -20.0,
+   0.0,
+   30.0,
+   20.0,
+   15.0
+  ]
+ },
+ {
+  "name": "F02_rect_fillet4",
+  "faces": [
+   {
+    "centroid": [
+     -30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     0.0,
+     15.0
+    ],
+    "area": 1933.7345,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     0.0
+    ],
+    "area": 2400.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -8.0,
+     12.0
+    ],
+    "area": 132.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     13.5465,
+     -6.5465,
+     12.0
+    ],
+    "area": 37.6991,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     15.0,
+     0.0,
+     12.0
+    ],
+    "area": 48.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     13.5465,
+     6.5465,
+     12.0
+    ],
+    "area": 37.6991,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     8.0,
+     12.0
+    ],
+    "area": 132.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -13.5465,
+     6.5465,
+     12.0
+    ],
+    "area": 37.6991,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -15.0,
+     -0.0,
+     12.0
+    ],
+    "area": 48.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -13.5465,
+     -6.5465,
+     12.0
+    ],
+    "area": 37.6991,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     9.0
+    ],
+    "area": 466.2655,
+    "features": [
+     "Extrude"
+    ]
+   }
+  ],
+  "bounds": [
+   -30.0,
+   -20.0,
+   0.0,
+   30.0,
+   20.0,
+   15.0
+  ]
+ },
+ {
+  "name": "F03_rect_fillet1_deep",
+  "faces": [
+   {
+    "centroid": [
+     -30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     15.0
+    ],
+    "area": 1920.8584,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     0.0
+    ],
+    "area": 2400.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -8.0,
+     10.0
+    ],
+    "area": 280.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     14.6366,
+     -7.6366,
+     10.0
+    ],
+    "area": 15.708,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     15.0,
+     0.0,
+     10.0
+    ],
+    "area": 140.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     14.6366,
+     7.6366,
+     10.0
+    ],
+    "area": 15.708,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     8.0,
+     10.0
+    ],
+    "area": 280.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -14.6366,
+     7.6366,
+     10.0
+    ],
+    "area": 15.708,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -15.0,
+     -0.0,
+     10.0
+    ],
+    "area": 140.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -14.6366,
+     -7.6366,
+     10.0
+    ],
+    "area": 15.708,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     0.0,
+     5.0
+    ],
+    "area": 479.1416,
+    "features": [
+     "Extrude"
+    ]
+   }
+  ],
+  "bounds": [
+   -30.0,
+   -20.0,
+   0.0,
+   30.0,
+   20.0,
+   15.0
+  ]
+ },
+ {
+  "name": "F04_slot",
+  "faces": [
+   {
+    "centroid": [
+     -30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     15.0
+    ],
+    "area": 2173.7345,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     0.0
+    ],
+    "area": 2400.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -4.0,
+     12.5
+    ],
+    "area": 110.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     13.5465,
+     0.0,
+     12.5
+    ],
+    "area": 62.8319,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     4.0,
+     12.5
+    ],
+    "area": 110.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -13.5465,
+     -0.0,
+     12.5
+    ],
+    "area": 62.8319,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     0.0,
+     10.0
+    ],
+    "area": 226.2655,
+    "features": [
+     "Extrude"
+    ]
+   }
+  ],
+  "bounds": [
+   -30.0,
+   -20.0,
+   0.0,
+   30.0,
+   20.0,
+   15.0
+  ]
+ },
+ {
+  "name": "F05_open_slot",
+  "faces": [
+   {
+    "centroid": [
+     -30.0,
+     -0.0,
+     7.1429
+    ],
+    "area": 560.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -12.0,
+     15.0
+    ],
+    "area": 960.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -4.0,
+     12.5
+    ],
+    "area": 300.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     0.0,
+     10.0
+    ],
+    "area": 480.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     4.0,
+     12.5
+    ],
+    "area": 300.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     12.0,
+     15.0
+    ],
+    "area": 960.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     0.0
+    ],
+    "area": 2400.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     30.0,
+     -0.0,
+     7.1429
+    ],
+    "area": 560.0,
+    "features": [
+     "Box"
+    ]
+   }
+  ],
+  "bounds": [
+   -30.0,
+   -20.0,
+   0.0,
+   30.0,
+   20.0,
+   15.0
+  ]
+ },
+ {
+  "name": "F06_stepped",
+  "faces": [
+   {
+    "centroid": [
+     -30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     15.0
+    ],
+    "area": 1447.7257,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     0.0
+    ],
+    "area": 2400.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -12.0,
+     13.5
+    ],
+    "area": 102.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     18.9099,
+     -10.9099,
+     13.5
+    ],
+    "area": 14.1372,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     20.0,
+     -0.0,
+     13.5
+    ],
+    "area": 54.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     18.9099,
+     10.9099,
+     13.5
+    ],
+    "area": 14.1372,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     12.0,
+     13.5
+    ],
+    "area": 102.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -18.9099,
+     10.9099,
+     13.5
+    ],
+    "area": 14.1372,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -20.0,
+     0.0,
+     13.5
+    ],
+    "area": 54.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -18.9099,
+     -10.9099,
+     13.5
+    ],
+    "area": 14.1372,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -0.0,
+     12.0
+    ],
+    "area": 755.708,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -5.0,
+     9.5
+    ],
+    "area": 80.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     9.2732,
+     -4.2732,
+     9.5
+    ],
+    "area": 15.708,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     10.0,
+     0.0,
+     9.5
+    ],
+    "area": 30.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     9.2732,
+     4.2732,
+     9.5
+    ],
+    "area": 15.708,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     5.0,
+     9.5
+    ],
+    "area": 80.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -9.2732,
+     4.2732,
+     9.5
+    ],
+    "area": 15.708,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -10.0,
+     -0.0,
+     9.5
+    ],
+    "area": 30.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -9.2732,
+     -4.2732,
+     9.5
+    ],
+    "area": 15.708,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     0.0,
+     7.0
+    ],
+    "area": 196.5664,
+    "features": [
+     "Extrude"
+    ]
+   }
+  ],
+  "bounds": [
+   -30.0,
+   -20.0,
+   0.0,
+   30.0,
+   20.0,
+   15.0
+  ]
+ },
+ {
+  "name": "F07_island_rect",
+  "faces": [
+   {
+    "centroid": [
+     -30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     15.0
+    ],
+    "area": 1200.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     0.0
+    ],
+    "area": 2400.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -15.0,
+     12.0
+    ],
+    "area": 240.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     20.0,
+     -0.0,
+     12.0
+    ],
+    "area": 180.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     15.0,
+     12.0
+    ],
+    "area": 240.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -20.0,
+     0.0,
+     12.0
+    ],
+    "area": 180.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -0.0,
+     9.0
+    ],
+    "area": 1040.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -8.0,
+     0.0,
+     12.0
+    ],
+    "area": 60.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -5.0,
+     12.0
+    ],
+    "area": 96.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     8.0,
+     0.0,
+     12.0
+    ],
+    "area": 60.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     5.0,
+     12.0
+    ],
+    "area": 96.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -0.0,
+     15.0
+    ],
+    "area": 160.0,
+    "features": [
+     "Box"
+    ]
+   }
+  ],
+  "bounds": [
+   -30.0,
+   -20.0,
+   0.0,
+   30.0,
+   20.0,
+   15.0
+  ]
+ },
+ {
+  "name": "F08_annulus",
+  "faces": [
+   {
+    "centroid": [
+     -30.0,
+     0.0,
+     7.5
+    ],
+    "area": 750.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -25.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     0.0,
+     15.0
+    ],
+    "area": 1743.3629,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     25.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     0.0
+    ],
+    "area": 3000.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     30.0,
+     0.0,
+     7.5
+    ],
+    "area": 750.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -0.0,
+     12.0
+    ],
+    "area": 753.9822,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     0.0,
+     9.0
+    ],
+    "area": 942.4778,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -0.0,
+     12.0
+    ],
+    "area": 376.9911,
+    "features": [
+     "Cylinder"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     0.0,
+     15.0
+    ],
+    "area": 314.1593,
+    "features": [
+     "Cylinder"
+    ]
+   }
+  ],
+  "bounds": [
+   -30.0,
+   -25.0,
+   0.0,
+   30.0,
+   25.0,
+   15.0
+  ]
+ },
+ {
+  "name": "F09_island_offcentre",
+  "faces": [
+   {
+    "centroid": [
+     -30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     15.0
+    ],
+    "area": 1200.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     0.0
+    ],
+    "area": 2400.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -15.0,
+     12.0
+    ],
+    "area": 240.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     20.0,
+     -0.0,
+     12.0
+    ],
+    "area": 180.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     15.0,
+     12.0
+    ],
+    "area": 240.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -20.0,
+     0.0,
+     12.0
+    ],
+    "area": 180.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -0.5603,
+     -0.2101,
+     9.0
+    ],
+    "area": 1121.4602,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     8.0,
+     3.0,
+     12.0
+    ],
+    "area": 188.4956,
+    "features": [
+     "Cylinder"
+    ]
+   },
+   {
+    "centroid": [
+     8.0,
+     3.0,
+     15.0
+    ],
+    "area": 78.5398,
+    "features": [
+     "Cylinder"
+    ]
+   }
+  ],
+  "bounds": [
+   -30.0,
+   -20.0,
+   0.0,
+   30.0,
+   20.0,
+   15.0
+  ]
+ },
+ {
+  "name": "F10_L_union",
+  "faces": [
+   {
+    "centroid": [
+     -30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     0.7273,
+     15.0
+    ],
+    "area": 1760.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     0.0
+    ],
+    "area": 2400.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -15.0,
+     -12.0,
+     12.5
+    ],
+    "area": 100.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -12.0,
+     12.5
+    ],
+    "area": 50.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     10.0,
+     -12.0,
+     12.5
+    ],
+    "area": 50.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     15.0,
+     0.0,
+     12.5
+    ],
+    "area": 120.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     5.0,
+     12.0,
+     12.5
+    ],
+    "area": 100.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -5.0,
+     4.0,
+     12.5
+    ],
+    "area": 80.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -15.0,
+     -4.0,
+     12.5
+    ],
+    "area": 100.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -25.0,
+     -8.0,
+     12.5
+    ],
+    "area": 40.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -15.0,
+     -8.0,
+     10.0
+    ],
+    "area": 160.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -8.0,
+     10.0
+    ],
+    "area": 80.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     6.0,
+     1.6,
+     10.0
+    ],
+    "area": 400.0,
+    "features": [
+     "Extrude"
+    ]
+   }
+  ],
+  "bounds": [
+   -30.0,
+   -20.0,
+   0.0,
+   30.0,
+   20.0,
+   15.0
+  ]
+ },
+ {
+  "name": "F11_cross",
+  "faces": [
+   {
+    "centroid": [
+     -30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     15.0
+    ],
+    "area": 1952.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     0.0
+    ],
+    "area": 2400.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -11.0,
+     -4.0,
+     12.5
+    ],
+    "area": 70.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -4.0,
+     -9.0,
+     12.5
+    ],
+    "area": 50.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -14.0,
+     12.5
+    ],
+    "area": 40.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     4.0,
+     -9.0,
+     12.5
+    ],
+    "area": 50.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     11.0,
+     -4.0,
+     12.5
+    ],
+    "area": 70.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     18.0,
+     0.0,
+     12.5
+    ],
+    "area": 40.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     11.0,
+     4.0,
+     12.5
+    ],
+    "area": 70.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     4.0,
+     9.0,
+     12.5
+    ],
+    "area": 50.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     14.0,
+     12.5
+    ],
+    "area": 40.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -4.0,
+     9.0,
+     12.5
+    ],
+    "area": 50.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -11.0,
+     4.0,
+     12.5
+    ],
+    "area": 70.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -18.0,
+     -0.0,
+     12.5
+    ],
+    "area": 40.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -11.0,
+     0.0,
+     10.0
+    ],
+    "area": 112.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -9.0,
+     10.0
+    ],
+    "area": 80.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     11.0,
+     0.0,
+     10.0
+    ],
+    "area": 112.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     9.0,
+     10.0
+    ],
+    "area": 80.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -0.0,
+     10.0
+    ],
+    "area": 64.0,
+    "features": [
+     "Extrude"
+    ]
+   }
+  ],
+  "bounds": [
+   -30.0,
+   -20.0,
+   0.0,
+   30.0,
+   20.0,
+   15.0
+  ]
+ },
+ {
+  "name": "F12_misaligned",
+  "faces": [
+   {
+    "centroid": [
+     -30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.1818,
+     15.0
+    ],
+    "area": 1760.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     0.0
+    ],
+    "area": 2400.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -10.0,
+     -8.0,
+     12.5
+    ],
+    "area": 100.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -7.5,
+     12.5
+    ],
+    "area": 5.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     10.0,
+     -7.0,
+     12.5
+    ],
+    "area": 100.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     20.0,
+     1.0,
+     12.5
+    ],
+    "area": 80.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     10.0,
+     9.0,
+     12.5
+    ],
+    "area": 100.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     8.5,
+     12.5
+    ],
+    "area": 5.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -10.0,
+     8.0,
+     12.5
+    ],
+    "area": 100.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -20.0,
+     -0.0,
+     12.5
+    ],
+    "area": 80.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -10.0,
+     0.0,
+     10.0
+    ],
+    "area": 320.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     10.0,
+     1.0,
+     10.0
+    ],
+    "area": 320.0,
+    "features": [
+     "Extrude"
+    ]
+   }
+  ],
+  "bounds": [
+   -30.0,
+   -20.0,
+   0.0,
+   30.0,
+   20.0,
+   15.0
+  ]
+ },
+ {
+  "name": "F13_window",
+  "faces": [
+   {
+    "centroid": [
+     -30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     15.0
+    ],
+    "area": 1927.7257,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     0.0
+    ],
+    "area": 1927.7257,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -8.0,
+     7.5
+    ],
+    "area": 360.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     13.9099,
+     -6.9099,
+     7.5
+    ],
+    "area": 70.6858,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     15.0,
+     -0.0,
+     7.5
+    ],
+    "area": 150.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     13.9099,
+     6.9099,
+     7.5
+    ],
+    "area": 70.6858,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     8.0,
+     7.5
+    ],
+    "area": 360.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -13.9099,
+     6.9099,
+     7.5
+    ],
+    "area": 70.6858,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -15.0,
+     0.0,
+     7.5
+    ],
+    "area": 150.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -13.9099,
+     -6.9099,
+     7.5
+    ],
+    "area": 70.6858,
+    "features": [
+     "Extrude"
+    ]
+   }
+  ],
+  "bounds": [
+   -30.0,
+   -20.0,
+   0.0,
+   30.0,
+   20.0,
+   15.0
+  ]
+ },
+ {
+  "name": "F14_thin_between",
+  "faces": [
+   {
+    "centroid": [
+     -30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     15.0
+    ],
+    "area": 1600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     0.0
+    ],
+    "area": 2400.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -10.3,
+     -10.0,
+     11.0
+    ],
+    "area": 160.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -20.3,
+     0.0,
+     11.0
+    ],
+    "area": 160.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -0.3,
+     -0.0,
+     11.0
+    ],
+    "area": 160.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -10.3,
+     10.0,
+     11.0
+    ],
+    "area": 160.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     10.3,
+     -10.0,
+     11.0
+    ],
+    "area": 160.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     20.3,
+     -0.0,
+     11.0
+    ],
+    "area": 160.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     10.3,
+     10.0,
+     11.0
+    ],
+    "area": 160.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     0.3,
+     0.0,
+     11.0
+    ],
+    "area": 160.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -10.3,
+     0.0,
+     7.0
+    ],
+    "area": 400.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     10.3,
+     0.0,
+     7.0
+    ],
+    "area": 400.0,
+    "features": [
+     "Extrude"
+    ]
+   }
+  ],
+  "bounds": [
+   -30.0,
+   -20.0,
+   0.0,
+   30.0,
+   20.0,
+   15.0
+  ]
+ },
+ {
+  "name": "F15_thin_outside",
+  "faces": [
+   {
+    "centroid": [
+     -30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -3.86,
+     -0.0,
+     15.0
+    ],
+    "area": 2000.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     0.0
+    ],
+    "area": 2400.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     19.3,
+     -10.0,
+     11.0
+    ],
+    "area": 160.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     29.3,
+     -0.0,
+     11.0
+    ],
+    "area": 160.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     19.3,
+     10.0,
+     11.0
+    ],
+    "area": 160.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     9.3,
+     0.0,
+     11.0
+    ],
+    "area": 160.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     19.3,
+     0.0,
+     7.0
+    ],
+    "area": 400.0,
+    "features": [
+     "Extrude"
+    ]
+   }
+  ],
+  "bounds": [
+   -30.0,
+   -20.0,
+   0.0,
+   30.0,
+   20.0,
+   15.0
+  ]
+ },
+ {
+  "name": "F16_thin_floor",
+  "faces": [
+   {
+    "centroid": [
+     -30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     15.0
+    ],
+    "area": 1920.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     0.0
+    ],
+    "area": 2400.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -8.0,
+     7.75
+    ],
+    "area": 435.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     15.0,
+     0.0,
+     7.75
+    ],
+    "area": 232.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     8.0,
+     7.75
+    ],
+    "area": 435.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -15.0,
+     -0.0,
+     7.75
+    ],
+    "area": 232.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     0.0,
+     0.5
+    ],
+    "area": 480.0,
+    "features": [
+     "Extrude"
+    ]
+   }
+  ],
+  "bounds": [
+   -30.0,
+   -20.0,
+   0.0,
+   30.0,
+   20.0,
+   15.0
+  ]
+ },
+ {
+  "name": "F17_curved_thin",
+  "faces": [
+   {
+    "centroid": [
+     0.0,
+     -0.0,
+     5.0
+    ],
+    "area": 1005.3096,
+    "features": [
+     "Cylinder"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     0.0,
+     10.0
+    ],
+    "area": 78.4142,
+    "features": [
+     "Cylinder"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "area": 804.2477,
+    "features": [
+     "Cylinder"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     0.0,
+     7.0
+    ],
+    "area": 573.0265,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     0.0,
+     4.0
+    ],
+    "area": 725.8336,
+    "features": [
+     "Extrude"
+    ]
+   }
+  ],
+  "bounds": [
+   -16.0,
+   -16.0,
+   0.0,
+   16.0,
+   16.0,
+   10.0
+  ]
+ },
+ {
+  "name": "F18_tslot_blind",
+  "faces": [
+   {
+    "centroid": [
+     -30.0,
+     -0.0,
+     10.0
+    ],
+    "area": 800.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -20.0,
+     10.0
+    ],
+    "area": 1200.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     20.0
+    ],
+    "area": 2160.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     20.0,
+     10.0
+    ],
+    "area": 1200.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     0.0
+    ],
+    "area": 2400.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     30.0,
+     -0.0,
+     10.0
+    ],
+    "area": 800.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -3.0,
+     17.5
+    ],
+    "area": 200.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     20.0,
+     0.0,
+     17.5
+    ],
+    "area": 30.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     3.0,
+     17.5
+    ],
+    "area": 200.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -20.0,
+     -0.0,
+     17.5
+    ],
+    "area": 30.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -5.0,
+     15.0
+    ],
+    "area": 160.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     20.0,
+     0.0,
+     12.0
+    ],
+    "area": 84.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     5.0,
+     15.0
+    ],
+    "area": 160.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -20.0,
+     -0.0,
+     12.0
+    ],
+    "area": 84.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -7.0,
+     12.0
+    ],
+    "area": 240.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     7.0,
+     12.0
+    ],
+    "area": 240.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     0.0,
+     9.0
+    ],
+    "area": 560.0,
+    "features": [
+     "Extrude"
+    ]
+   }
+  ],
+  "bounds": [
+   -30.0,
+   -20.0,
+   0.0,
+   30.0,
+   20.0,
+   20.0
+  ]
+ },
+ {
+  "name": "F19_tslot_through",
+  "faces": [
+   {
+    "centroid": [
+     -30.0,
+     0.0,
+     9.4271
+    ],
+    "area": 686.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -11.5,
+     20.0
+    ],
+    "area": 1020.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -3.0,
+     17.5
+    ],
+    "area": 300.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -5.0,
+     15.0
+    ],
+    "area": 240.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -7.0,
+     12.0
+    ],
+    "area": 360.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     0.0,
+     9.0
+    ],
+    "area": 840.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     7.0,
+     12.0
+    ],
+    "area": 360.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     5.0,
+     15.0
+    ],
+    "area": 240.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     3.0,
+     17.5
+    ],
+    "area": 300.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     11.5,
+     20.0
+    ],
+    "area": 1020.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     20.0,
+     10.0
+    ],
+    "area": 1200.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     0.0
+    ],
+    "area": 2400.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -20.0,
+     10.0
+    ],
+    "area": 1200.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     30.0,
+     0.0,
+     9.4271
+    ],
+    "area": 686.0,
+    "features": [
+     "Box"
+    ]
+   }
+  ],
+  "bounds": [
+   -30.0,
+   -20.0,
+   0.0,
+   30.0,
+   20.0,
+   20.0
+  ]
+ },
+ {
+  "name": "F20_dovetail",
+  "faces": [
+   {
+    "centroid": [
+     -30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     15.0
+    ],
+    "area": 2200.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     0.0
+    ],
+    "area": 2400.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -5.5378,
+     11.9498
+    ],
+    "area": 128.2969,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     10.5459,
+     0.0,
+     11.9043
+    ],
+    "area": 67.3713,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     5.5378,
+     11.9498
+    ],
+    "area": 128.2969,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -10.5459,
+     -0.0,
+     11.9043
+    ],
+    "area": 67.3713,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     0.0,
+     9.0
+    ],
+    "area": 267.9548,
+    "features": [
+     "Extrude"
+    ]
+   }
+  ],
+  "bounds": [
+   -30.0,
+   -20.0,
+   0.0,
+   30.0,
+   20.0,
+   15.0
+  ]
+ },
+ {
+  "name": "F21_counterbore",
+  "faces": [
+   {
+    "centroid": [
+     -30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     15.0
+    ],
+    "area": 2321.4602,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     0.0
+    ],
+    "area": 2376.2417,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     0.0,
+     12.4
+    ],
+    "area": 163.3628,
+    "features": [
+     "Holes"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     0.0,
+     4.9
+    ],
+    "area": 169.3318,
+    "features": [
+     "Holes"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -0.0,
+     9.8
+    ],
+    "area": 54.7815,
+    "features": [
+     "Holes"
+    ]
+   }
+  ],
+  "bounds": [
+   -30.0,
+   -20.0,
+   0.0,
+   30.0,
+   20.0,
+   15.0
+  ]
+ },
+ {
+  "name": "F22_side_pocket",
+  "faces": [
+   {
+    "centroid": [
+     -30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     15.0
+    ],
+    "area": 2400.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     0.0
+    ],
+    "area": 2400.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 472.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     27.5,
+     0.0,
+     3.5
+    ],
+    "area": 80.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     27.5,
+     8.0,
+     7.5
+    ],
+    "area": 40.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     27.5,
+     -0.0,
+     11.5
+    ],
+    "area": 80.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     27.5,
+     -8.0,
+     7.5
+    ],
+    "area": 40.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     25.0,
+     0.0,
+     7.5
+    ],
+    "area": 128.0,
+    "features": [
+     "Extrude"
+    ]
+   }
+  ],
+  "bounds": [
+   -30.0,
+   -20.0,
+   0.0,
+   30.0,
+   20.0,
+   15.0
+  ]
+ },
+ {
+  "name": "F23_floor_fillet",
+  "faces": [
+   {
+    "centroid": [
+     -0.0,
+     -8.0,
+     13.0
+    ],
+    "area": 120.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -15.0,
+     -0.0,
+     13.0
+    ],
+    "area": 64.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -7.2998,
+     9.7511
+    ],
+    "area": 89.6814,
+    "features": [
+     "Fillet"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     15.0
+    ],
+    "area": 1920.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     15.0,
+     0.0,
+     13.0
+    ],
+    "area": 64.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     8.0,
+     13.0
+    ],
+    "area": 120.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -14.3253,
+     0.0,
+     9.7746
+    ],
+    "area": 45.6991,
+    "features": [
+     "Fillet"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     0.0,
+     9.0
+    ],
+    "area": 312.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     14.3253,
+     -0.0,
+     9.7746
+    ],
+    "area": 45.6991,
+    "features": [
+     "Fillet"
+    ]
+   },
+   {
+    "centroid": [
+     -30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     7.2998,
+     9.7511
+    ],
+    "area": 89.6814,
+    "features": [
+     "Fillet"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     0.0
+    ],
+    "area": 2400.0,
+    "features": [
+     "Box"
+    ]
+   }
+  ],
+  "bounds": [
+   -30.0,
+   -20.0,
+   0.0,
+   30.0,
+   20.0,
+   15.0
+  ]
+ },
+ {
+  "name": "F24_dogbone",
+  "faces": [
+   {
+    "centroid": [
+     -30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     0.0,
+     15.0
+    ],
+    "area": 1897.7544,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     0.0
+    ],
+    "area": 2400.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -8.0,
+     12.0
+    ],
+    "area": 129.1021,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     13.7992,
+     -8.1015,
+     12.0
+    ],
+    "area": 42.8309,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     15.6122,
+     -4.7803,
+     12.0
+    ],
+    "area": 14.5566,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     15.0,
+     -0.0,
+     12.0
+    ],
+    "area": 45.1021,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     15.6122,
+     4.7803,
+     12.0
+    ],
+    "area": 14.5566,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     13.7992,
+     8.1015,
+     12.0
+    ],
+    "area": 42.8309,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     8.0,
+     12.0
+    ],
+    "area": 129.1021,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -14.2591,
+     7.2591,
+     12.0
+    ],
+    "area": 57.3875,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -15.0,
+     0.0,
+     12.0
+    ],
+    "area": 45.1021,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -14.2591,
+     -7.2591,
+     12.0
+    ],
+    "area": 57.3875,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     9.0
+    ],
+    "area": 389.1482,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     14.152,
+     -7.152,
+     9.0
+    ],
+    "area": 5.5614,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     14.152,
+     7.152,
+     9.0
+    ],
+    "area": 5.5614,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -14.152,
+     7.152,
+     9.0
+    ],
+    "area": 5.5614,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -14.152,
+     -7.152,
+     9.0
+    ],
+    "area": 5.5614,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -12.6291,
+     5.6291,
+     9.0
+    ],
+    "area": 22.7129,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     12.6291,
+     5.6291,
+     9.0
+    ],
+    "area": 22.7129,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     12.6291,
+     -5.6291,
+     9.0
+    ],
+    "area": 22.7129,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -12.6291,
+     -5.6291,
+     9.0
+    ],
+    "area": 22.7129,
+    "features": [
+     "Extrude"
+    ]
+   }
+  ],
+  "bounds": [
+   -30.0,
+   -20.0,
+   0.0,
+   30.0,
+   20.0,
+   15.0
+  ]
+ },
+ {
+  "name": "F25_mixed_corners",
+  "faces": [
+   {
+    "centroid": [
+     -30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0251,
+     0.0126,
+     15.0
+    ],
+    "area": 1930.3009,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     0.0
+    ],
+    "area": 2400.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -2.0,
+     -8.0,
+     12.0
+    ],
+    "area": 156.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     13.5465,
+     -6.5465,
+     12.0
+    ],
+    "area": 37.6991,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     15.0,
+     0.0,
+     12.0
+    ],
+    "area": 48.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     13.5465,
+     6.5465,
+     12.0
+    ],
+    "area": 37.6991,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     8.0,
+     12.0
+    ],
+    "area": 132.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -13.5465,
+     6.5465,
+     12.0
+    ],
+    "area": 37.6991,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -15.0,
+     -2.0,
+     12.0
+    ],
+    "area": 72.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -0.1031,
+     -0.052,
+     9.0
+    ],
+    "area": 469.6991,
+    "features": [
+     "Extrude"
+    ]
+   }
+  ],
+  "bounds": [
+   -30.0,
+   -20.0,
+   0.0,
+   30.0,
+   20.0,
+   15.0
+  ]
+ },
+ {
+  "name": "F26_narrow_deep",
+  "faces": [
+   {
+    "centroid": [
+     -30.0,
+     0.0,
+     12.5
+    ],
+    "area": 1000.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -20.0,
+     12.5
+    ],
+    "area": 1500.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     25.0
+    ],
+    "area": 2280.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     20.0,
+     12.5
+    ],
+    "area": 1500.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     0.0
+    ],
+    "area": 2400.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     30.0,
+     0.0,
+     12.5
+    ],
+    "area": 1000.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -2.0,
+     15.0
+    ],
+    "area": 600.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     15.0,
+     0.0,
+     15.0
+    ],
+    "area": 80.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     2.0,
+     15.0
+    ],
+    "area": 600.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -15.0,
+     -0.0,
+     15.0
+    ],
+    "area": 80.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     0.0,
+     5.0
+    ],
+    "area": 120.0,
+    "features": [
+     "Extrude"
+    ]
+   }
+  ],
+  "bounds": [
+   -30.0,
+   -20.0,
+   0.0,
+   30.0,
+   20.0,
+   25.0
+  ]
+ },
+ {
+  "name": "F27_round",
+  "faces": [
+   {
+    "centroid": [
+     -30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     0.0,
+     15.0
+    ],
+    "area": 2085.8407,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     0.0
+    ],
+    "area": 2400.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -0.0,
+     11.0
+    ],
+    "area": 502.6548,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     0.0,
+     7.0
+    ],
+    "area": 314.1593,
+    "features": [
+     "Extrude"
+    ]
+   }
+  ],
+  "bounds": [
+   -30.0,
+   -20.0,
+   0.0,
+   30.0,
+   20.0,
+   15.0
+  ]
+ },
+ {
+  "name": "F28_island_rounded",
+  "faces": [
+   {
+    "centroid": [
+     -30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     0.0,
+     15.0
+    ],
+    "area": 1221.4602,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     0.0
+    ],
+    "area": 2400.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -15.0,
+     12.0
+    ],
+    "area": 180.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     18.1831,
+     -13.1831,
+     12.0
+    ],
+    "area": 47.1239,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     20.0,
+     -0.0,
+     12.0
+    ],
+    "area": 120.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     18.1831,
+     13.1831,
+     12.0
+    ],
+    "area": 47.1239,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     15.0,
+     12.0
+    ],
+    "area": 180.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -18.1831,
+     13.1831,
+     12.0
+    ],
+    "area": 47.1239,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -20.0,
+     0.0,
+     12.0
+    ],
+    "area": 120.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -18.1831,
+     -13.1831,
+     12.0
+    ],
+    "area": 47.1239,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     0.0,
+     9.0
+    ],
+    "area": 1021.9734,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -5.0,
+     12.0
+    ],
+    "area": 72.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     7.2732,
+     -4.2732,
+     12.0
+    ],
+    "area": 18.8496,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     8.0,
+     0.0,
+     12.0
+    ],
+    "area": 36.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     7.2732,
+     4.2732,
+     12.0
+    ],
+    "area": 18.8496,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     5.0,
+     12.0
+    ],
+    "area": 72.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -7.2732,
+     4.2732,
+     12.0
+    ],
+    "area": 18.8496,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -8.0,
+     -0.0,
+     12.0
+    ],
+    "area": 36.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -7.2732,
+     -4.2732,
+     12.0
+    ],
+    "area": 18.8496,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -0.0,
+     15.0
+    ],
+    "area": 156.5664,
+    "features": [
+     "Extrude"
+    ]
+   }
+  ],
+  "bounds": [
+   -30.0,
+   -20.0,
+   0.0,
+   30.0,
+   20.0,
+   15.0
+  ]
+ },
+ {
+  "name": "F29_bottom_pocket",
+  "faces": [
+   {
+    "centroid": [
+     -30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     15.0
+    ],
+    "area": 2400.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     20.0,
+     7.5
+    ],
+    "area": 900.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     -0.0,
+     0.0
+    ],
+    "area": 2200.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     30.0,
+     -0.0,
+     7.5
+    ],
+    "area": 600.0,
+    "features": [
+     "Box"
+    ]
+   },
+   {
+    "centroid": [
+     10.0,
+     0.0,
+     2.0
+    ],
+    "area": 40.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -0.0,
+     5.0,
+     2.0
+    ],
+    "area": 80.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     -10.0,
+     -0.0,
+     2.0
+    ],
+    "area": 40.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     -5.0,
+     2.0
+    ],
+    "area": 80.0,
+    "features": [
+     "Extrude"
+    ]
+   },
+   {
+    "centroid": [
+     0.0,
+     0.0,
+     4.0
+    ],
+    "area": 200.0,
+    "features": [
+     "Extrude"
+    ]
+   }
+  ],
+  "bounds": [
+   -30.0,
+   -20.0,
+   0.0,
+   30.0,
+   20.0,
+   15.0
+  ]
+ }
+]

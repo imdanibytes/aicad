@@ -1,0 +1,52 @@
+== 1. joints about the contact's far edge, half-widths in the right order ==
+  x at x -150 y -150, centroid                    : Z bed–X plate  15.47, Y bed–base  0.84, beam–upright 13.34; the three  29.66 µm
+  x at x -150 y -150, edge as budget.py passes it : Z bed–X plate   0.55, Y bed–base  0.05, beam–upright  5.06; the three   5.66 µm
+  x at x -150 y -150, edge, corrected             : Z bed–X plate   1.63, Y bed–base  0.16, beam–upright  5.06; the three   6.85 µm
+    edge-variant total: budget.py 58.9–138.9; corrected 58.9–140.1 µm
+  y at x +0 y -150, centroid                    : Z bed–X plate   2.76, Y bed–base  0.10, beam–upright  0.00; the three   2.86 µm
+  y at x +0 y -150, edge as budget.py passes it : Z bed–X plate   2.20, Y bed–base  0.07, beam–upright  0.00; the three   2.26 µm
+  y at x +0 y -150, edge, corrected             : Z bed–X plate   1.67, Y bed–base  0.03, beam–upright  0.00; the three   1.70 µm
+    edge-variant total: budget.py 62.0–107.4; corrected 62.0–106.9 µm
+  z at x -150 y -150, centroid                    : Z bed–X plate   0.71, Y bed–base  2.72, beam–upright  0.00; the three   3.43 µm
+  z at x -150 y -150, edge as budget.py passes it : Z bed–X plate   0.51, Y bed–base  0.50, beam–upright  0.00; the three   1.01 µm
+  z at x -150 y -150, edge, corrected             : Z bed–X plate   0.32, Y bed–base  0.82, beam–upright  0.00; the three   1.14 µm
+    edge-variant total: budget.py 15.4–36.8; corrected 15.4–36.9 µm
+
+== 2. the Z cut's base: the feet's Mx (the tip 180mm in front of the feet) ==
+  wood: worst pose x -150 y -150: budget.py 15.4–39.2 µm; base Mx adds 2.47–3.23, feet rocking 0–2.77, uprights in plane 0.53 -> 18.4–45.7 µm against 100: passes even at the soft end; nose break-even 0.55 N/µm
+  aluminium: worst pose x -150 y -150: budget.py 7.8–19.7 µm; base Mx adds 1.24–1.61, feet rocking 0–1.39, uprights in plane 0.26 -> 9.3–22.9 µm against 25: passes even at the soft end; nose break-even 7.25 N/µm
+  check: base soft, x -150: foot tilt about x 49 kN·m/rad (left); w0-only 19.16 µm
+  check: base soft, x +0: foot tilt about x 49 kN·m/rad (left); w0-only 14.32 µm
+
+== 3. closed forms ==
+  cutter Ø5.080: 30N·45.5³/(3·600000·I) = 48.02 µm
+  cutter Ø4.445: 30N·45.5³/(3·600000·I) = 81.93 µm
+  torsion, Y cut, x 0, J Prandtl 60.55: 30·183.5²·a·b/(G·J·L) = 7.45 µm
+  torsion, Y cut, x 0, J slicer 61.3: 30·183.5²·a·b/(G·J·L) = 7.36 µm
+  torsion, Y cut, x 0, J Roark 57.0: 30·183.5²·a·b/(G·J·L) = 7.92 µm
+  portal, rigid beam, feet fixed: (F/2)h³/(12EI) = 8.15 µm; pinned: (F/2)h³/(3EI) = 32.58 µm; h 212.5 fixed 3.86 µm
+  nut M39, K TBI 255, Fa 15N: 37.2–42.8 N/µm (Ca 8.85 / 5.8kN)
+  nut M39, K TBI 255, Fa 30N: 46.8–53.9 N/µm (Ca 8.85 / 5.8kN)
+  nut M39, K TBI 255, Fa 50N: 55.5–63.9 N/µm (Ca 8.85 / 5.8kN)
+  nut M39, K TBI 255, Fa 500N: 119.7–137.7 N/µm (Ca 8.85 / 5.8kN)
+  nut M39, K Hiwin 12-4B1 182, Fa 15N: 26.5–30.5 N/µm (Ca 8.85 / 5.8kN)
+  nut M39, K Hiwin 12-4B1 182, Fa 30N: 33.4–38.5 N/µm (Ca 8.85 / 5.8kN)
+  nut M39, K Hiwin 12-4B1 182, Fa 50N: 39.6–45.6 N/µm (Ca 8.85 / 5.8kN)
+  nut M39, K Hiwin 12-4B1 182, Fa 500N: 85.4–98.3 N/µm (Ca 8.85 / 5.8kN)
+  the research's Kn 99.8 at 500N with K 182 implies C = 5545N; at 50N that gives 46.3 N/µm
+  drive at a 357.5, 30N, soft end with Hiwin's K: 13.9 N/µm -> 2.16 µm (budget.py 15.7 N/µm, 1.91 µm)
+
+== 4. J by a vertex-centred FD (second order) ==
+  40x40 square: 359,147, 359,694 -> Richardson (2nd order) 359,877; Roark 359,936
+  X's U 120 x 53: 60.33, 60.50, 60.55 cm⁴ -> Richardson 60.55, 60.56 cm⁴ (investigator's cell-centred extrapolation 60.55)
+
+== 5. plate FE at twice the mesh ==
+  X plate, soft end, Y cut x 0, mesh 30x49: 3.21 µm
+  X plate, soft end, Y cut x 0, mesh 60x98: 3.57 µm
+  table, soft end, work at (-150, 150), mesh 68x68: 4.42 µm
+  table, soft end, work at (-150, 150), mesh 136x136: 4.42 µm
+
+== 6. closure preloads not listed (M_dec ≈ ΣF_p·b/6, F_p ≥ 6M/(n·b)) ==
+  beam end, Y cut at x 0: fixed-end moment about z 1.72 N·m over the 53mm face: F_p ≥ 49N a screw
+  beam end, X cut's couple F·165 at mid-span: end moment M0/4 1.24 N·m over 53mm: F_p ≥ 35N a screw
+  an M5 at 0.5 N·m, K 0.2–0.3: 333–500N

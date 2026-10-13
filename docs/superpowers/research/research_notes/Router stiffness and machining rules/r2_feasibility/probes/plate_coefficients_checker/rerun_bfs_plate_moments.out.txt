@@ -1,0 +1,18 @@
+corner-supported square, uniform q: w/(q a^4/D), M/(q a^2) at centre (Mx=My) and Mx at mid-edge
+  nu=0.25 n= 16: w_c=0.025669  M_centre=0.11120  M_edge=0.15242  (My at free edge +2.6e-04)
+  nu=0.25 n= 32: w_c=0.025669  M_centre=0.11086  M_edge=0.15213  (My at free edge +6.3e-05)
+  nu=0.25 n= 64: w_c=0.025669  M_centre=0.11077  M_edge=0.15206  (My at free edge +1.5e-05)
+  nu=0.25 n=128: w_c=0.025669  M_centre=0.11075  M_edge=0.15206  (My at free edge +5.8e-06)
+  nu=0.3 n= 16: w_c=0.025506  M_centre=0.11221  M_edge=0.15085  (My at free edge +3.1e-04)
+  nu=0.3 n= 32: w_c=0.025506  M_centre=0.11184  M_edge=0.15054  (My at free edge +7.5e-05)
+  nu=0.3 n= 64: w_c=0.025507  M_centre=0.11174  M_edge=0.15046  (My at free edge +1.8e-05)
+  nu=0.3 n=128: w_c=0.025507  M_centre=0.11172  M_edge=0.15045  (My at free edge +5.0e-06)
+corner-supported square, centre point P: M_y/P at mid-edge (Li et al. 2015 Table 1: 0.20299 at (0.5a,0))
+  nu=0.3 n= 32: w_c=0.039140  M_edge=0.20317
+  nu=0.3 n= 64: w_c=0.039141  M_edge=0.20304
+  nu=0.3 n=128: w_c=0.039142  M_edge=0.20301
+square on four points inset to a 0.8a square (0.1a from each edge), uniform q, nu=0.3
+  n= 20: w_centre=0.008595  w_corner=-0.003828  w_edge_mid=0.004123
+  n= 40: w_centre=0.008596  w_corner=-0.003827  w_edge_mid=0.004124
+  n= 80: w_centre=0.008596  w_corner=-0.003826  w_edge_mid=0.004124
+  n=160: w_centre=0.008596  w_corner=-0.003826  w_edge_mid=0.004124

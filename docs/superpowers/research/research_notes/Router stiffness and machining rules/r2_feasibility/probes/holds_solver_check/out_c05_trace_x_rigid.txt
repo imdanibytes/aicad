@@ -1,0 +1,32 @@
+model 7.8s: 1122 nodes, 11 spares
+case balance False; fixed = supports + spares' grounds: 16 nodes (5 supports, 11 spares)
+attempt 1: Unsolved after 7.1s; _free_part x.z.cap_b; message: x.z.cap_b is free to move along x: nothing on the path holds it that way
+    x.z.cap_b          max|u| 1 mean u [ 1. -0. -0.] mean θ [-0.  0.  0.]
+    x.z.cap_a          max|u| 1 mean u [ 1. -0. -0.] mean θ [-0.  0.  0.]
+    x.z.rails[0]       max|u| 1 mean u [ 1. -0.  0.] mean θ [-0.  0.  0.]
+    x.z.rails[1]       max|u| 1 mean u [ 1. -0.  0.] mean θ [-0.  0.  0.]
+    x.z.plate          max|u| 1 mean u [ 1. -0. -0.] mean θ [-0.  0.  0.]
+    x.z.carriages[1]   max|u| 1 mean u [ 1.  0. -0.] mean θ [-0.  0.  0.]
+    members with max|u| > 0.9: 20; spread of max|u| 1.62e-08..1; largest rotation component 4.47e-08, translation 1
+  spares on x.z.cap_b: ['x.z.spindle (off the path) on x.z.cap_b']
+attempt 2: Unsolved after 7.0s; _free_part x.rails[0]; message: x.rails[0] is free to turn about z (a line through (-537mm, 76mm, 542mm)): nothing on the path holds it that way
+    x.rails[0]         max|u| 9.78e-10 mean u [-0.  0. -0.] mean θ [0. 0. 0.]
+    x.z.screw          max|u| 8.5e-10 mean u [-0.  0. -0.] mean θ [ 0.      -0.       0.06529]
+    x.rails[1]         max|u| 7.8e-10 mean u [-0.  0. -0.] mean θ [0. 0. 0.]
+    x.screw            max|u| 6.79e-10 mean u [-0.  0. -0.] mean θ [-0.16667  0.       0.     ]
+    x.mplate           max|u| 5.16e-10 mean u [-0.  0. -0.] mean θ [-0. -0.  0.]
+    x.carriages[0]     max|u| 4.47e-10 mean u [-0.  0. -0.] mean θ [0. 0. 0.]
+    members with max|u| > 0.9: 0; spread of max|u| 1.06e-11..9.78e-10; largest rotation component 0.167, translation 1
+  spares on x.rails[0]: []
+  -> holds reports this message (no spare to add)
+repeat 1 of attempt 1 (6.9s): _free_part x.z.cap_b; message: x.z.cap_b is free to move along x: nothing on the path holds it that way
+repeat 2 of attempt 1 (7.0s): _free_part x.z.cap_b; message: x.z.cap_b is free to move along x: nothing on the path holds it that way
+spares' grounds unheld (6.8s): _free_part x.rails[1]; message: x.rails[1] is free to turn about y (a line through (193mm, 131mm, 226mm)): nothing on the path holds it that way
+    x.rails[1]         max|u| 0.498 mean u [-0.008  0.006  0.026] mean θ [-0.00033  0.01642 -0.00112]
+    x.z.plate          max|u| 0.474 mean u [-0.006 -0.021 -0.001] mean θ [ 0.00197 -0.00074  0.0086 ]
+    x.z.cap_a          max|u| 0.472 mean u [-0.009  0.032 -0.003] mean θ [-0.00158 -0.00123 -0.00233]
+    x.z.carriages[0]   max|u| 0.462 mean u [ 0.004  0.02  -0.   ] mean θ [-0.0001   0.00012 -0.00174]
+    brackets_r[0]      max|u| 0.311 mean u [-0.016  0.007  0.004] mean θ [ 0.00125 -0.00102  0.00849]
+    x.plate            max|u| 0.306 mean u [0.    0.008 0.012] mean θ [-0.00351  0.0529   0.00046]
+    members with max|u| > 0.9: 0; spread of max|u| 0.0283..0.498; largest rotation component 1, translation 0.497
+R2_CACHE=$SP/r2cache VECLIB_MAXIMUM_THREADS=4 uv run python -u  x rigid  2  80.99s user 1.59s system 170% cpu 48.304 total

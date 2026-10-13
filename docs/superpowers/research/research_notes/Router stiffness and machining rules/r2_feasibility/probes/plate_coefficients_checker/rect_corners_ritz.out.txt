@@ -1,0 +1,10 @@
+a x 1.5a, N=18: 0.07982 q a^4/D
+a x 1.5a, N=22: 0.07982 q a^4/D
+a x 1.5a, N=26: 0.07982 q a^4/D
+a x 1.5a, N=30: 0.07982 q a^4/D
+   / D-strip over the long side 1.211 (E*I 1.102); over the short side 6.1 (E*I 5.6)
+a x 2.0a, N=18: 0.23116 q a^4/D
+a x 2.0a, N=22: 0.23116 q a^4/D
+a x 2.0a, N=26: 0.23116 q a^4/D
+a x 2.0a, N=30: 0.23116 q a^4/D
+   / D-strip over the long side 1.110 (E*I 1.010); over the short side 17.8 (E*I 16.2)

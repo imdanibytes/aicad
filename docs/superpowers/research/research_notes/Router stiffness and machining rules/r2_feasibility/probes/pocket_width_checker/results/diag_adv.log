@@ -1,0 +1,18 @@
+X02 c2 with head-on tol 3deg, step 0.2: w = 10.0017, chord [[15.0, -8.1], [4.998, -8.1]]
+X02 c2 with head-on tol 5deg, step 0.2: w = 6.0064, chord [[-0.087, -3.002], [-0.192, 3.004]]
+X02 c2 with head-on tol 3deg, step 0.05: w = 6.0038, chord [[-0.029, -3.001], [-0.134, 3.002]]
+X02 c2 with head-on tol 1deg, step 0.02: w = 30.0000, chord [[15.0, -24.789], [-15.0, -24.789]]
+X01_rotated_near_edge: +y faces 1
+  wall face n=[0.0, -1.0, -0.0]: 4 solutions [(40.0, 'IsVertex', 'IsVertex', [30.0, -20.0, 0.0]), (40.0, 'IsVertex', 'IsVertex', [-30.0, -20.0, 0.0]), (40.0, 'IsVertex', 'IsVertex', [30.0, -20.0, 15.0]), (40.0, 'IsVertex', 'IsVertex', [-30.0, -20.0, 15.0])]; chord_pair kept [40.0, 40.0, 40.0, 40.0]
+  wall face n=[-0.5, 0.866, -0.0]: 2 solutions [(10.9922, 'IsOnEdge', 'IsVertex', [15.99, 9.008, 15.0]), (10.9922, 'IsInFace', 'IsVertex', [15.99, 9.008, 9.0])]; chord_pair kept []
+  wall face n=[-0.866, -0.5, 0.0]: 2 solutions [(0.5998, 'IsOnEdge', 'IsVertex', [9.99, 19.4, 15.0]), (0.5998, 'IsInFace', 'IsVertex', [9.99, 19.4, 9.0])]; chord_pair kept []
+  wall face n=[0.5, -0.866, -0.0]: 2 solutions [(0.5998, 'IsOnEdge', 'IsVertex', [9.99, 19.4, 15.0]), (0.5998, 'IsInFace', 'IsVertex', [9.99, 19.4, 9.0])]; chord_pair kept []
+  wall face n=[0.866, 0.5, -0.0]: 2 solutions [(15.5998, 'IsOnEdge', 'IsVertex', [-15.99, 4.4, 15.0]), (15.5998, 'IsInFace', 'IsVertex', [-15.99, 4.4, 9.0])]; chord_pair kept []
+X05_hexagon: +y faces 1
+  wall face n=[0.0, -1.0, -0.0]: 4 solutions [(40.0, 'IsVertex', 'IsVertex', [30.0, -20.0, 0.0]), (40.0, 'IsVertex', 'IsVertex', [-30.0, -20.0, 0.0]), (40.0, 'IsVertex', 'IsVertex', [30.0, -20.0, 15.0]), (40.0, 'IsVertex', 'IsVertex', [-30.0, -20.0, 15.0])]; chord_pair kept [40.0, 40.0, 40.0, 40.0]
+  wall face n=[-1.0, -0.0, -0.0]: 2 solutions [(14.2265, 'IsOnEdge', 'IsVertex', [10.0, 5.774, 15.0]), (14.2265, 'IsInFace', 'IsVertex', [10.0, 5.774, 9.0])]; chord_pair kept []
+  wall face n=[-0.5, -0.866, 0.0]: 2 solutions [(8.453, 'IsOnEdge', 'IsVertex', [0.0, 11.547, 15.0]), (8.453, 'IsInFace', 'IsVertex', [0.0, 11.547, 9.0])]; chord_pair kept []
+  wall face n=[0.5, -0.866, -0.0]: 2 solutions [(8.453, 'IsOnEdge', 'IsVertex', [0.0, 11.547, 15.0]), (8.453, 'IsInFace', 'IsVertex', [0.0, 11.547, 9.0])]; chord_pair kept []
+  wall face n=[1.0, -0.0, -0.0]: 2 solutions [(14.2265, 'IsOnEdge', 'IsVertex', [-10.0, 5.774, 15.0]), (14.2265, 'IsInFace', 'IsVertex', [-10.0, 5.774, 9.0])]; chord_pair kept []
+  wall face n=[0.5, 0.866, -0.0]: 2 solutions [(25.7735, 'IsOnEdge', 'IsVertex', [-10.0, -5.774, 15.0]), (25.7735, 'IsInFace', 'IsVertex', [-10.0, -5.774, 9.0])]; chord_pair kept []
+  wall face n=[-0.5, 0.866, -0.0]: 2 solutions [(25.7735, 'IsOnEdge', 'IsVertex', [10.0, -5.774, 15.0]), (25.7735, 'IsInFace', 'IsVertex', [10.0, -5.774, 9.0])]; chord_pair kept []

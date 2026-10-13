@@ -1,0 +1,215 @@
+[build, no checks] 3.8s
+
+=== holds gantry x ===
+  path: x.bed, left, x.mplate, brackets_l[0], brackets_l[1], brackets_r[0], brackets_r[1], base  (4.8s)
+  reading the sustained loads / rigid: deflection 0.0136mm, rotation 6.58e-05, free 
+  reading the sustained loads / pinned: deflection 0.025mm, rotation 0.000158, free 
+  frame: 244 nodes, 110 beams, 10 joints, 22 bonds
+  member x.bed: along [-1.0, -0.0, -0.0], L 464.7mm, governing depth 131.1mm, L/d 3.55; 45 slices, 1 chains, 13 beams
+      sections 'closed' x2: A 3809–3809 mm², I1 6.66e+06–6.66e+06, I2 9.59e+05–9.59e+05, J 1e+06–1e+06 mm⁴
+      sections 'open' x55: A 3714–3864 mm², I1 6.64e+06–6.78e+06, I2 9.19e+05–9.71e+05, J 4.66e+05–6.13e+05 mm⁴
+  member left: along [-0.0, -0.0, -1.0], L 342.5mm, governing depth 15.2mm, L/d 22.53; 21 slices, 1 chains, 15 beams
+      sections 'solid' x25: A 2334–2400 mm², I1 5.07e+06–5.12e+06, I2 4.32e+04–4.5e+04, J 1.62e+05–1.69e+05 mm⁴
+      sections 'composite' x4: A 2207–2207 mm², I1 4.96e+06–4.96e+06, I2 4.1e+04–4.1e+04, J 1.34e+05–1.34e+05 mm⁴
+      sections 'open' x3: A 2225–2225 mm², I1 4.57e+06–4.57e+06, I2 4.25e+04–4.25e+04, J 1.22e+05–1.22e+05 mm⁴
+  member x.mplate: along [-0.0, -0.0, -1.0], L 342.5mm, governing depth 18.0mm, L/d 19.03; 27 slices, 1 chains, 15 beams
+      sections 'solid' x23: A 2334–2400 mm², I1 5.07e+06–5.12e+06, I2 4.32e+04–4.5e+04, J 1.62e+05–1.69e+05 mm⁴
+      sections 'composite' x14: A 1588–2301 mm², I1 2.94e+06–4.98e+06, I2 2.73e+04–4.31e+04, J 9.43e+04–1.41e+05 mm⁴
+      sections 'open' x3: A 2198–2198 mm², I1 4.48e+06–4.48e+06, I2 4.21e+04–4.21e+04, J 1.19e+05–1.19e+05 mm⁴
+  member brackets_l[0]: along [-1.0, 0.0, 0.0], L 40.0mm, governing depth 9.1mm, L/d 4.41; 14 slices, 1 chains, 11 beams
+      sections 'closed' x5: A 2093–2202 mm², I1 4.45e+05–4.62e+05, I2 3.78e+05–3.79e+05, J 6.28e+05–6.98e+05 mm⁴
+      sections 'solid' x12: A 400–400 mm², I1 8.33e+04–8.33e+04, I2 2.13e+03–2.13e+03, J 7.67e+03–7.67e+03 mm⁴
+      sections 'open' x4: A 334–334 mm², I1 7.37e+04–7.37e+04, I2 1.83e+03–1.83e+03, J 4.37e+03–4.37e+03 mm⁴
+      sections 'composite' x2: A 273–273 mm², I1 6.43e+04–6.43e+04, I2 1.5e+03–1.5e+03, J 3.35e+03–3.35e+03 mm⁴
+  member brackets_l[1]: along [-1.0, 0.0, 0.0], L 40.0mm, governing depth 8.8mm, L/d 4.56; 14 slices, 1 chains, 11 beams
+      sections 'closed' x5: A 2093–2202 mm², I1 4.45e+05–4.62e+05, I2 3.78e+05–3.79e+05, J 6.28e+05–6.98e+05 mm⁴
+      sections 'solid' x12: A 400–400 mm², I1 8.33e+04–8.33e+04, I2 2.13e+03–2.13e+03, J 7.67e+03–7.67e+03 mm⁴
+      sections 'open' x4: A 334–334 mm², I1 7.37e+04–7.37e+04, I2 1.83e+03–1.83e+03, J 4.37e+03–4.37e+03 mm⁴
+      sections 'composite' x2: A 273–273 mm², I1 6.43e+04–6.43e+04, I2 1.5e+03–1.5e+03, J 3.35e+03–3.35e+03 mm⁴
+  member brackets_r[0]: along [1.0, 0.0, 0.0], L 40.0mm, governing depth 8.9mm, L/d 4.51; 14 slices, 1 chains, 11 beams
+      sections 'closed' x5: A 2093–2202 mm², I1 4.45e+05–4.62e+05, I2 3.78e+05–3.79e+05, J 6.28e+05–6.98e+05 mm⁴
+      sections 'solid' x12: A 400–400 mm², I1 8.33e+04–8.33e+04, I2 2.13e+03–2.13e+03, J 7.67e+03–7.67e+03 mm⁴
+      sections 'open' x4: A 334–334 mm², I1 7.37e+04–7.37e+04, I2 1.83e+03–1.83e+03, J 4.37e+03–4.37e+03 mm⁴
+      sections 'composite' x2: A 273–273 mm², I1 6.43e+04–6.43e+04, I2 1.5e+03–1.5e+03, J 3.35e+03–3.35e+03 mm⁴
+  member brackets_r[1]: along [1.0, 0.0, 0.0], L 40.0mm, governing depth 8.5mm, L/d 4.69; 14 slices, 1 chains, 11 beams
+      sections 'closed' x5: A 2093–2202 mm², I1 4.45e+05–4.62e+05, I2 3.78e+05–3.79e+05, J 6.28e+05–6.98e+05 mm⁴
+      sections 'solid' x12: A 400–400 mm², I1 8.33e+04–8.33e+04, I2 2.13e+03–2.13e+03, J 7.67e+03–7.67e+03 mm⁴
+      sections 'open' x4: A 334–334 mm², I1 7.37e+04–7.37e+04, I2 1.83e+03–1.83e+03, J 4.37e+03–4.37e+03 mm⁴
+      sections 'composite' x2: A 273–273 mm², I1 6.43e+04–6.43e+04, I2 1.5e+03–1.5e+03, J 3.35e+03–3.35e+03 mm⁴
+  member base: along [1.0, 0.0, 0.0], L 585.0mm, governing depth 15.2mm, L/d 38.56; 25 slices, 1 chains, 23 beams
+      sections 'solid' x47: A 6198–6408 mm², I1 1.46e+08–1.52e+08, I2 7.49e+04–7.69e+04, J 2.95e+05–3.03e+05 mm⁴
+  joint left–x.bed (4 M5): pattern spread, lap False; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2, 3, 4, 5)
+  joint x.mplate–x.bed (4 M5): pattern spread, lap False; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2, 3, 4, 5)
+  joint brackets_l[0]–left (2 M5): pattern line, lap False; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2, 3, 5)
+  joint brackets_l[1]–left (2 M5): pattern line, lap False; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2, 3, 5)
+  joint brackets_r[0]–x.mplate (2 M5): pattern line, lap False; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2, 3, 5)
+  joint brackets_r[1]–x.mplate (2 M5): pattern line, lap False; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2, 3, 5)
+  joint brackets_l[0]–base (2 M5): pattern line, lap True; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2, 3, 5)
+  joint brackets_l[1]–base (2 M5): pattern line, lap True; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2, 3, 5)
+  joint brackets_r[0]–base (2 M5): pattern line, lap True; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2, 3, 5)
+  joint brackets_r[1]–base (2 M5): pattern line, lap True; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2, 3, 5)
+  bonds contact: base–brackets_l[0] (pinned), base–brackets_l[1] (pinned), base–brackets_r[0] (pinned), base–brackets_r[1] (pinned), base–left, base–x.mplate, brackets_l[0]–left, brackets_l[1]–left, brackets_r[0]–x.mplate, brackets_r[1]–x.mplate, left–x.bed, x.bed–x.mplate
+  RESULT (37 clauses; the validity ones): (8 parts, 10 joints, 1 cases, both bounds | the sustained loads moves its loads 0.0136mm to 0.025mm)
+
+=== holds gantry y ===
+  path: x.bed, left, x.mplate, brackets_l[0], brackets_l[1], brackets_r[0], brackets_r[1], base  (4.0s)
+  reading the sustained loads / rigid: deflection 0.00253mm, rotation 7.75e-06, free 
+  reading the sustained loads / pinned: deflection 0.0269mm, rotation 0.000439, free 
+  frame: 244 nodes, 110 beams, 10 joints, 22 bonds
+  member x.bed: along [-1.0, -0.0, -0.0], L 464.7mm, governing depth 66.1mm, L/d 7.03; 45 slices, 1 chains, 13 beams
+      sections 'closed' x2: A 3809–3809 mm², I1 6.66e+06–6.66e+06, I2 9.59e+05–9.59e+05, J 1e+06–1e+06 mm⁴
+      sections 'open' x55: A 3714–3864 mm², I1 6.64e+06–6.78e+06, I2 9.19e+05–9.71e+05, J 4.66e+05–6.13e+05 mm⁴
+  member left: along [-0.0, -0.0, -1.0], L 342.5mm, governing depth 72.7mm, L/d 4.71; 21 slices, 1 chains, 15 beams
+      sections 'solid' x25: A 2334–2400 mm², I1 5.07e+06–5.12e+06, I2 4.32e+04–4.5e+04, J 1.62e+05–1.69e+05 mm⁴
+      sections 'composite' x4: A 2207–2207 mm², I1 4.96e+06–4.96e+06, I2 4.1e+04–4.1e+04, J 1.34e+05–1.34e+05 mm⁴
+      sections 'open' x3: A 2225–2225 mm², I1 4.57e+06–4.57e+06, I2 4.25e+04–4.25e+04, J 1.22e+05–1.22e+05 mm⁴
+  member x.mplate: along [-0.0, -0.0, -1.0], L 342.5mm, governing depth 72.8mm, L/d 4.71; 27 slices, 1 chains, 15 beams
+      sections 'solid' x23: A 2334–2400 mm², I1 5.07e+06–5.12e+06, I2 4.32e+04–4.5e+04, J 1.62e+05–1.69e+05 mm⁴
+      sections 'composite' x14: A 1588–2301 mm², I1 2.94e+06–4.98e+06, I2 2.73e+04–4.31e+04, J 9.43e+04–1.41e+05 mm⁴
+      sections 'open' x3: A 2198–2198 mm², I1 4.48e+06–4.48e+06, I2 4.21e+04–4.21e+04, J 1.19e+05–1.19e+05 mm⁴
+  member brackets_l[0]: along [-1.0, 0.0, 0.0], L 40.0mm, governing depth 13.8mm, L/d 2.91; 14 slices, 1 chains, 11 beams
+      sections 'closed' x5: A 2093–2202 mm², I1 4.45e+05–4.62e+05, I2 3.78e+05–3.79e+05, J 6.28e+05–6.98e+05 mm⁴
+      sections 'solid' x12: A 400–400 mm², I1 8.33e+04–8.33e+04, I2 2.13e+03–2.13e+03, J 7.67e+03–7.67e+03 mm⁴
+      sections 'open' x4: A 334–334 mm², I1 7.37e+04–7.37e+04, I2 1.83e+03–1.83e+03, J 4.37e+03–4.37e+03 mm⁴
+      sections 'composite' x2: A 273–273 mm², I1 6.43e+04–6.43e+04, I2 1.5e+03–1.5e+03, J 3.35e+03–3.35e+03 mm⁴
+  member brackets_l[1]: along [-1.0, 0.0, 0.0], L 40.0mm, governing depth 14.6mm, L/d 2.74; 14 slices, 1 chains, 11 beams
+      sections 'closed' x5: A 2093–2202 mm², I1 4.45e+05–4.62e+05, I2 3.78e+05–3.79e+05, J 6.28e+05–6.98e+05 mm⁴
+      sections 'solid' x12: A 400–400 mm², I1 8.33e+04–8.33e+04, I2 2.13e+03–2.13e+03, J 7.67e+03–7.67e+03 mm⁴
+      sections 'open' x4: A 334–334 mm², I1 7.37e+04–7.37e+04, I2 1.83e+03–1.83e+03, J 4.37e+03–4.37e+03 mm⁴
+      sections 'composite' x2: A 273–273 mm², I1 6.43e+04–6.43e+04, I2 1.5e+03–1.5e+03, J 3.35e+03–3.35e+03 mm⁴
+  member brackets_r[0]: along [1.0, 0.0, 0.0], L 40.0mm, governing depth 14.1mm, L/d 2.84; 14 slices, 1 chains, 11 beams
+      sections 'closed' x5: A 2093–2202 mm², I1 4.45e+05–4.62e+05, I2 3.78e+05–3.79e+05, J 6.28e+05–6.98e+05 mm⁴
+      sections 'solid' x12: A 400–400 mm², I1 8.33e+04–8.33e+04, I2 2.13e+03–2.13e+03, J 7.67e+03–7.67e+03 mm⁴
+      sections 'open' x4: A 334–334 mm², I1 7.37e+04–7.37e+04, I2 1.83e+03–1.83e+03, J 4.37e+03–4.37e+03 mm⁴
+      sections 'composite' x2: A 273–273 mm², I1 6.43e+04–6.43e+04, I2 1.5e+03–1.5e+03, J 3.35e+03–3.35e+03 mm⁴
+  member brackets_r[1]: along [1.0, 0.0, 0.0], L 40.0mm, governing depth 15.0mm, L/d 2.66; 14 slices, 1 chains, 11 beams
+      sections 'closed' x5: A 2093–2202 mm², I1 4.45e+05–4.62e+05, I2 3.78e+05–3.79e+05, J 6.28e+05–6.98e+05 mm⁴
+      sections 'solid' x12: A 400–400 mm², I1 8.33e+04–8.33e+04, I2 2.13e+03–2.13e+03, J 7.67e+03–7.67e+03 mm⁴
+      sections 'open' x4: A 334–334 mm², I1 7.37e+04–7.37e+04, I2 1.83e+03–1.83e+03, J 4.37e+03–4.37e+03 mm⁴
+      sections 'composite' x2: A 273–273 mm², I1 6.43e+04–6.43e+04, I2 1.5e+03–1.5e+03, J 3.35e+03–3.35e+03 mm⁴
+  member base: along [1.0, 0.0, 0.0], L 585.0mm, governing depth 12.1mm, L/d 48.37; 25 slices, 1 chains, 23 beams
+      sections 'solid' x47: A 6198–6408 mm², I1 1.46e+08–1.52e+08, I2 7.49e+04–7.69e+04, J 2.95e+05–3.03e+05 mm⁴
+  joint left–x.bed (4 M5): pattern spread, lap False; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2, 3, 4, 5)
+  joint x.mplate–x.bed (4 M5): pattern spread, lap False; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2, 3, 4, 5)
+  joint brackets_l[0]–left (2 M5): pattern line, lap False; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2, 3, 5)
+  joint brackets_l[1]–left (2 M5): pattern line, lap False; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2, 3, 5)
+  joint brackets_r[0]–x.mplate (2 M5): pattern line, lap False; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2, 3, 5)
+  joint brackets_r[1]–x.mplate (2 M5): pattern line, lap False; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2, 3, 5)
+  joint brackets_l[0]–base (2 M5): pattern line, lap True; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2, 3, 5)
+  joint brackets_l[1]–base (2 M5): pattern line, lap True; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2, 3, 5)
+  joint brackets_r[0]–base (2 M5): pattern line, lap True; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2, 3, 5)
+  joint brackets_r[1]–base (2 M5): pattern line, lap True; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2, 3, 5)
+  bonds contact: base–brackets_l[0] (pinned), base–brackets_l[1] (pinned), base–brackets_r[0] (pinned), base–brackets_r[1] (pinned), base–left, base–x.mplate, brackets_l[0]–left, brackets_l[1]–left, brackets_r[0]–x.mplate, brackets_r[1]–x.mplate, left–x.bed, x.bed–x.mplate
+  RESULT (37 clauses; the validity ones): (8 parts, 10 joints, 1 cases, both bounds | the sustained loads moves its loads 0.00253mm to 0.0269mm)
+
+=== holds zside x ===
+  path: x.z.plate, x.z.cap_a, x.z.cap_b, x.z.carriages[0], x.z.carriages[1], x.z.carriages[2], x.z.carriages[3], x.z.rails[0], x.z.rails[1], x.z.bed, x.plate  (11.6s)
+  reading the sustained loads / rigid: deflection 0.0212mm, rotation 0.000275, free 
+  reading the sustained loads / pinned: deflection 0mm, rotation 0, free it turns about the joint x.z.cap_b–x.z.plate (1 M5 at x 34mm)'s screw
+  frame: 414 nodes, 200 beams, 11 joints, 61 bonds
+  member x.z.plate: along [1.0, -0.0, -0.0], L 165.0mm, governing depth 12.0mm, L/d 13.75; 50 slices, 1 chains, 20 beams
+      sections 'solid' x27: A 1752–5086 mm², I1 3.28e+06–6.45e+06, I2 2.06e+04–8.22e+05, J 7.83e+04–2.5e+06 mm⁴
+      sections 'composite' x22: A 1301–3695 mm², I1 2.46e+06–4.19e+06, I2 1.56e+04–1.17e+06, J 3.38e+04–3.37e+05 mm⁴
+      sections 'open' x18: A 4026–4941 mm², I1 4.3e+06–6.27e+06, I2 3.74e+05–1.91e+06, J 4.08e+05–1.24e+06 mm⁴
+  member x.z.cap_a: along [0.0, -1.0, 0.0], L 31.0mm, governing depth 16.0mm, L/d 1.93; 12 slices, 3 chains, 20 beams
+      sections 'closed' x38: A 554–2867 mm², I1 6.23e+04–1.6e+06, I2 1.23e+04–3.26e+05, J 3.56e+04–6.38e+05 mm⁴
+  member x.z.cap_b: along [0.0, -1.0, 0.0], L 31.0mm, governing depth 16.0mm, L/d 1.93; 12 slices, 3 chains, 20 beams
+      sections 'closed' x38: A 554–2867 mm², I1 6.23e+04–1.6e+06, I2 1.23e+04–3.26e+05, J 3.56e+04–6.38e+05 mm⁴
+  member x.z.carriages[0]: along [-0.0, 1.0, -0.0], L 10.0mm, governing depth 7.5mm, L/d 1.33; 11 slices, 3 chains, 17 beams
+      sections 'closed' x7: A 1206–1206 mm², I1 2.09e+05–2.09e+05, I2 7.25e+04–7.25e+04, J 9.11e+04–9.11e+04 mm⁴
+      sections 'solid' x23: A 340–1226 mm², I1 5.85e+04–2.11e+05, I2 1.6e+03–7.45e+04, J 5.72e+03–1.87e+05 mm⁴
+  member x.z.carriages[1]: along [-0.0, 1.0, -0.0], L 10.0mm, governing depth 7.5mm, L/d 1.33; 11 slices, 3 chains, 17 beams
+      sections 'closed' x7: A 1206–1206 mm², I1 2.09e+05–2.09e+05, I2 7.25e+04–7.25e+04, J 9.11e+04–9.11e+04 mm⁴
+      sections 'solid' x23: A 340–1226 mm², I1 5.85e+04–2.11e+05, I2 1.6e+03–7.45e+04, J 5.72e+03–1.87e+05 mm⁴
+  member x.z.carriages[2]: along [-0.0, 1.0, -0.0], L 10.0mm, governing depth 7.5mm, L/d 1.33; 11 slices, 3 chains, 17 beams
+      sections 'closed' x7: A 1206–1206 mm², I1 2.09e+05–2.09e+05, I2 7.25e+04–7.25e+04, J 9.11e+04–9.11e+04 mm⁴
+      sections 'solid' x23: A 340–1226 mm², I1 5.85e+04–2.11e+05, I2 1.6e+03–7.45e+04, J 5.72e+03–1.87e+05 mm⁴
+  member x.z.carriages[3]: along [-0.0, 1.0, -0.0], L 10.0mm, governing depth 7.5mm, L/d 1.33; 11 slices, 3 chains, 17 beams
+      sections 'closed' x7: A 1206–1206 mm², I1 2.09e+05–2.09e+05, I2 7.25e+04–7.25e+04, J 9.11e+04–9.11e+04 mm⁴
+      sections 'solid' x23: A 340–1226 mm², I1 5.85e+04–2.11e+05, I2 1.6e+03–7.45e+04, J 5.72e+03–1.87e+05 mm⁴
+  member x.z.rails[0]: along [0.0, 0.0, 1.0], L 240.0mm, governing depth 12.0mm, L/d 20.00; 41 slices, 1 chains, 22 beams
+      sections 'solid' x22: A 96–96 mm², I1 1.15e+03–1.15e+03, I2 512–512, J 1.2e+03–1.2e+03 mm⁴
+      sections 'open' x20: A 80–80 mm², I1 1.13e+03–1.13e+03, I2 423–423, J 324–324 mm⁴
+      sections 'composite' x20: A 57–57 mm², I1 1.06e+03–1.06e+03, I2 302–302, J 181–181 mm⁴
+  member x.z.rails[1]: along [0.0, 0.0, 1.0], L 240.0mm, governing depth 12.0mm, L/d 20.00; 41 slices, 1 chains, 22 beams
+      sections 'solid' x22: A 96–96 mm², I1 1.15e+03–1.15e+03, I2 512–512, J 1.2e+03–1.2e+03 mm⁴
+      sections 'open' x20: A 80–80 mm², I1 1.13e+03–1.13e+03, I2 423–423, J 324–324 mm⁴
+      sections 'composite' x20: A 57–57 mm², I1 1.06e+03–1.06e+03, I2 302–302, J 181–181 mm⁴
+  member x.z.bed: along [1.0, -0.0, -0.0], L 140.0mm, governing depth 14.1mm, L/d 9.95; 31 slices, 1 chains, 14 beams
+      sections 'solid' x32: A 3415–13287 mm², I1 1.72e+07–6.96e+07, I2 5.59e+04–3.11e+06, J 2.15e+05–1.08e+07 mm⁴
+      sections 'composite' x10: A 3114–3329 mm², I1 1.45e+07–1.61e+07, I2 5.15e+04–5.44e+04, J 1.63e+05–1.98e+05 mm⁴
+      sections 'open' x2: A 3298–3298 mm², I1 1.63e+07–1.63e+07, I2 5.42e+04–5.42e+04, J 1.73e+05–1.73e+05 mm⁴
+  member x.plate: along [-0.0, -0.0, -1.0], L 245.0mm, governing depth 107.9mm, L/d 2.27; 43 slices, 1 chains, 14 beams
+      sections 'solid' x33: A 1735–1800 mm², I1 3.25e+06–3.38e+06, I2 2.06e+04–2.16e+04, J 7.83e+04–8.2e+04 mm⁴
+      sections 'composite' x13: A 1623–2914 mm², I1 2.91e+06–3.46e+06, I2 1.92e+04–8.98e+05, J 5.65e+04–1.96e+05 mm⁴
+      sections 'open' x8: A 3244–3300 mm², I1 3.48e+06–3.49e+06, I2 1.09e+06–1.12e+06, J 2.36e+05–4.8e+05 mm⁴
+  joint x.z.cap_a–x.z.plate (1 M5 at x 34mm): pattern single, lap False; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2)
+  joint x.z.cap_a–x.z.plate (1 M5 at x -34mm): pattern single, lap False; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2)
+  joint x.z.cap_b–x.z.plate (1 M5 at x 34mm): pattern single, lap False; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2)
+  joint x.z.cap_b–x.z.plate (1 M5 at x -34mm): pattern single, lap False; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2)
+  joint x.z.plate–x.z.carriages[0] (4 M3): pattern spread, lap False; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2, 3, 4, 5)
+  joint x.z.plate–x.z.carriages[1] (4 M3): pattern spread, lap False; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2, 3, 4, 5)
+  joint x.z.plate–x.z.carriages[2] (4 M3): pattern spread, lap False; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2, 3, 4, 5)
+  joint x.z.plate–x.z.carriages[3] (4 M3): pattern spread, lap False; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2, 3, 4, 5)
+  joint x.z.rails[0]–x.z.bed (10 M3): pattern line, lap True; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2, 3, 5)
+  joint x.z.rails[1]–x.z.bed (10 M3): pattern line, lap True; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2, 3, 5)
+  joint x.z.bed–x.plate (4 M5): pattern spread, lap True; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2, 3, 4, 5)
+  bonds contact: x.plate–x.z.bed (pinned), x.z.bed–x.z.rails[0] (pinned), x.z.bed–x.z.rails[1] (pinned), x.z.cap_a–x.z.plate, x.z.cap_b–x.z.plate, x.z.carriages[0]–x.z.plate, x.z.carriages[0]–x.z.rails[1], x.z.carriages[1]–x.z.plate, x.z.carriages[1]–x.z.rails[1], x.z.carriages[2]–x.z.plate, x.z.carriages[2]–x.z.rails[0], x.z.carriages[3]–x.z.plate, x.z.carriages[3]–x.z.rails[0]
+  bonds touch: x.z.cap_a–x.z.plate, x.z.cap_b–x.z.plate
+  RESULT (59 clauses; the validity ones): with its joints pinned the frame folds under the sustained loads: it turns about the joint x.z.cap_b–x.z.plate | their fixity decides it | x.z.cap_a is not a beam | (L/d 1.9, under 2): outside the beam model, needs FEA | x.z.cap_b is not a beam | (L/d 1.9, under 2): outside the beam model, needs FEA | x.z.carriages[0] is not a beam | (L/d 1.3, under 2): outside the beam model, needs FEA | x.z.carriages[1] is not a beam | (L/d 1.3, under 2): outside the beam model, needs FEA | x.z.carriages[2] is not a beam | (L/d 1.3, under 2): outside the beam model, needs FEA | x.z.carriages[3] is not a beam | (L/d 1.3, under 2): outside the beam model, needs FEA | (11 parts, 11 joints, 1 cases, both bounds
+
+=== holds zside y ===
+  path: x.z.plate, x.z.cap_a, x.z.cap_b, x.z.carriages[0], x.z.carriages[1], x.z.carriages[2], x.z.carriages[3], x.z.rails[0], x.z.rails[1], x.z.bed, x.plate  (9.4s)
+  reading the sustained loads / rigid: deflection 0.000676mm, rotation 1.67e-05, free 
+  reading the sustained loads / pinned: deflection 0.000823mm, rotation 2e-05, free 
+  frame: 414 nodes, 200 beams, 11 joints, 61 bonds
+  member x.z.plate: along [1.0, -0.0, -0.0], L 165.0mm, governing depth 12.0mm, L/d 13.74; 50 slices, 1 chains, 20 beams
+      sections 'solid' x27: A 1752–5086 mm², I1 3.28e+06–6.45e+06, I2 2.06e+04–8.22e+05, J 7.83e+04–2.5e+06 mm⁴
+      sections 'composite' x22: A 1301–3695 mm², I1 2.46e+06–4.19e+06, I2 1.56e+04–1.17e+06, J 3.38e+04–3.37e+05 mm⁴
+      sections 'open' x18: A 4026–4941 mm², I1 4.3e+06–6.27e+06, I2 3.74e+05–1.91e+06, J 4.08e+05–1.24e+06 mm⁴
+  member x.z.cap_a: along [0.0, -1.0, 0.0], L 31.0mm, governing depth 16.0mm, L/d 1.93; 12 slices, 3 chains, 20 beams
+      sections 'closed' x38: A 554–2867 mm², I1 6.23e+04–1.6e+06, I2 1.23e+04–3.26e+05, J 3.56e+04–6.38e+05 mm⁴
+  member x.z.cap_b: along [0.0, -1.0, 0.0], L 31.0mm, governing depth 16.0mm, L/d 1.93; 12 slices, 3 chains, 20 beams
+      sections 'closed' x38: A 554–2867 mm², I1 6.23e+04–1.6e+06, I2 1.23e+04–3.26e+05, J 3.56e+04–6.38e+05 mm⁴
+  member x.z.carriages[0]: along [-0.0, 1.0, -0.0], L 10.0mm, governing depth 46.9mm, L/d 0.21; 11 slices, 3 chains, 17 beams
+      sections 'closed' x7: A 1206–1206 mm², I1 2.09e+05–2.09e+05, I2 7.25e+04–7.25e+04, J 9.11e+04–9.11e+04 mm⁴
+      sections 'solid' x23: A 340–1226 mm², I1 5.85e+04–2.11e+05, I2 1.6e+03–7.45e+04, J 5.72e+03–1.87e+05 mm⁴
+  member x.z.carriages[1]: along [-0.0, 1.0, -0.0], L 10.0mm, governing depth 46.9mm, L/d 0.21; 11 slices, 3 chains, 17 beams
+      sections 'closed' x7: A 1206–1206 mm², I1 2.09e+05–2.09e+05, I2 7.25e+04–7.25e+04, J 9.11e+04–9.11e+04 mm⁴
+      sections 'solid' x23: A 340–1226 mm², I1 5.85e+04–2.11e+05, I2 1.6e+03–7.45e+04, J 5.72e+03–1.87e+05 mm⁴
+  member x.z.carriages[2]: along [-0.0, 1.0, -0.0], L 10.0mm, governing depth 48.2mm, L/d 0.21; 11 slices, 3 chains, 17 beams
+      sections 'closed' x7: A 1206–1206 mm², I1 2.09e+05–2.09e+05, I2 7.25e+04–7.25e+04, J 9.11e+04–9.11e+04 mm⁴
+      sections 'solid' x23: A 340–1226 mm², I1 5.85e+04–2.11e+05, I2 1.6e+03–7.45e+04, J 5.72e+03–1.87e+05 mm⁴
+  member x.z.carriages[3]: along [-0.0, 1.0, -0.0], L 10.0mm, governing depth 48.2mm, L/d 0.21; 11 slices, 3 chains, 17 beams
+      sections 'closed' x7: A 1206–1206 mm², I1 2.09e+05–2.09e+05, I2 7.25e+04–7.25e+04, J 9.11e+04–9.11e+04 mm⁴
+      sections 'solid' x23: A 340–1226 mm², I1 5.85e+04–2.11e+05, I2 1.6e+03–7.45e+04, J 5.72e+03–1.87e+05 mm⁴
+  member x.z.rails[0]: along [0.0, 0.0, 1.0], L 240.0mm, governing depth 8.8mm, L/d 27.25; 41 slices, 1 chains, 22 beams
+      sections 'solid' x22: A 96–96 mm², I1 1.15e+03–1.15e+03, I2 512–512, J 1.2e+03–1.2e+03 mm⁴
+      sections 'open' x20: A 80–80 mm², I1 1.13e+03–1.13e+03, I2 423–423, J 324–324 mm⁴
+      sections 'composite' x20: A 57–57 mm², I1 1.06e+03–1.06e+03, I2 302–302, J 181–181 mm⁴
+  member x.z.rails[1]: along [0.0, 0.0, 1.0], L 240.0mm, governing depth 8.8mm, L/d 27.25; 41 slices, 1 chains, 22 beams
+      sections 'solid' x22: A 96–96 mm², I1 1.15e+03–1.15e+03, I2 512–512, J 1.2e+03–1.2e+03 mm⁴
+      sections 'open' x20: A 80–80 mm², I1 1.13e+03–1.13e+03, I2 423–423, J 324–324 mm⁴
+      sections 'composite' x20: A 57–57 mm², I1 1.06e+03–1.06e+03, I2 302–302, J 181–181 mm⁴
+  member x.z.bed: along [1.0, -0.0, -0.0], L 140.0mm, governing depth 14.2mm, L/d 9.84; 31 slices, 1 chains, 14 beams
+      sections 'solid' x32: A 3415–13287 mm², I1 1.72e+07–6.96e+07, I2 5.59e+04–3.11e+06, J 2.15e+05–1.08e+07 mm⁴
+      sections 'composite' x10: A 3114–3329 mm², I1 1.45e+07–1.61e+07, I2 5.15e+04–5.44e+04, J 1.63e+05–1.98e+05 mm⁴
+      sections 'open' x2: A 3298–3298 mm², I1 1.63e+07–1.63e+07, I2 5.42e+04–5.42e+04, J 1.73e+05–1.73e+05 mm⁴
+  member x.plate: along [-0.0, -0.0, -1.0], L 245.0mm, governing depth 12.4mm, L/d 19.71; 43 slices, 1 chains, 14 beams
+      sections 'solid' x33: A 1735–1800 mm², I1 3.25e+06–3.38e+06, I2 2.06e+04–2.16e+04, J 7.83e+04–8.2e+04 mm⁴
+      sections 'composite' x13: A 1623–2914 mm², I1 2.91e+06–3.46e+06, I2 1.92e+04–8.98e+05, J 5.65e+04–1.96e+05 mm⁴
+      sections 'open' x8: A 3244–3300 mm², I1 3.48e+06–3.49e+06, I2 1.09e+06–1.12e+06, J 2.36e+05–4.8e+05 mm⁴
+  joint x.z.cap_a–x.z.plate (1 M5 at x 34mm): pattern single, lap False; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2)
+  joint x.z.cap_a–x.z.plate (1 M5 at x -34mm): pattern single, lap False; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2)
+  joint x.z.cap_b–x.z.plate (1 M5 at x 34mm): pattern single, lap False; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2)
+  joint x.z.cap_b–x.z.plate (1 M5 at x -34mm): pattern single, lap False; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2)
+  joint x.z.plate–x.z.carriages[0] (4 M3): pattern spread, lap False; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2, 3, 4, 5)
+  joint x.z.plate–x.z.carriages[1] (4 M3): pattern spread, lap False; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2, 3, 4, 5)
+  joint x.z.plate–x.z.carriages[2] (4 M3): pattern spread, lap False; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2, 3, 4, 5)
+  joint x.z.plate–x.z.carriages[3] (4 M3): pattern spread, lap False; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2, 3, 4, 5)
+  joint x.z.rails[0]–x.z.bed (10 M3): pattern line, lap True; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2, 3, 5)
+  joint x.z.rails[1]–x.z.bed (10 M3): pattern line, lap True; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2, 3, 5)
+  joint x.z.bed–x.plate (4 M5): pattern spread, lap True; rigid holds (0, 1, 2, 3, 4, 5), pinned holds (0, 1, 2, 3, 4, 5)
+  bonds contact: x.plate–x.z.bed (pinned), x.z.bed–x.z.rails[0] (pinned), x.z.bed–x.z.rails[1] (pinned), x.z.cap_a–x.z.plate, x.z.cap_b–x.z.plate, x.z.carriages[0]–x.z.plate, x.z.carriages[0]–x.z.rails[1], x.z.carriages[1]–x.z.plate, x.z.carriages[1]–x.z.rails[1], x.z.carriages[2]–x.z.plate, x.z.carriages[2]–x.z.rails[0], x.z.carriages[3]–x.z.plate, x.z.carriages[3]–x.z.rails[0]
+  bonds touch: x.z.cap_a–x.z.plate, x.z.cap_b–x.z.plate
+  RESULT (57 clauses; the validity ones): x.z.cap_a is not a beam | (L/d 1.9, under 2): outside the beam model, needs FEA | x.z.cap_b is not a beam | (L/d 1.9, under 2): outside the beam model, needs FEA | x.z.carriages[0] is not a beam | (L/d 0.21, under 2): outside the beam model, needs FEA | x.z.carriages[1] is not a beam | (L/d 0.21, under 2): outside the beam model, needs FEA | x.z.carriages[2] is not a beam | (L/d 0.21, under 2): outside the beam model, needs FEA | x.z.carriages[3] is not a beam | (L/d 0.21, under 2): outside the beam model, needs FEA | (11 parts, 11 joints, 1 cases, both bounds | the sustained loads moves its loads 0.000676mm to 0.000823mm)

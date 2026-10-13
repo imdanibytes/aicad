@@ -1,0 +1,30 @@
+model: 49 nodes (294 dofs), 40 beams, 4 springs, reduced 246 dofs; the stiffest member diagonal 2.31e+10 (N/mm or N·mm/rad)
+
+(1) every spring scaled together (kt = ks, kr = 1e2·kt·mm²... as given)
+kt=ks 1e+02 N/mm (0.1 N/µm), kr 1e+04 N·mm/rad             λmin/λmax 4.7e-09 cond 2.1e+08 flagged 0 | x 245532.809µm err 2e-08 res 2e-07 clap +2e-08 springs 100% | y 328042.834µm err 2e-09 res 1e-08 clap -3e-09 springs 100% | z 31340.408µm err 3e-09 res 7e-09 clap -4e-09 springs 100%
+kt=ks 1e+03 N/mm (1 N/µm), kr 1e+05 N·mm/rad               λmin/λmax 4.7e-08 cond 2.1e+07 flagged 0 | x 24644.272µm err 3e-11 res 1e-08 clap +2e-10 springs 100% | y 32950.433µm err 2e-11 res 2e-09 clap -3e-11 springs 100% | z  3144.694µm err 5e-11 res 6e-10 clap +4e-11 springs 100%
+kt=ks 1e+04 N/mm (10 N/µm), kr 1e+06 N·mm/rad              λmin/λmax 4.6e-07 cond 2.2e+06 flagged 0 | x  2553.768µm err 1e-10 res 2e-09 clap +1e-10 springs 96% | y  3441.193µm err 2e-10 res 2e-10 clap -2e-10 springs 95% | z   325.121µm err 2e-10 res 7e-11 clap -2e-10 springs 96%
+kt=ks 1e+05 N/mm (100 N/µm), kr 1e+07 N·mm/rad             λmin/λmax 2.0e-06 cond 5.1e+05 flagged 0 | x   335.926µm err 8e-12 res 8e-11 clap -6e-12 springs 75% | y   490.267µm err 9e-12 res 2e-11 clap +9e-12 springs 67% | z    43.153µm err 9e-12 res 6e-12 clap +8e-12 springs 73%
+kt=ks 1e+06 N/mm (1000 N/µm), kr 1e+08 N·mm/rad            λmin/λmax 4.4e-06 cond 2.3e+05 flagged 0 | x   105.092µm err 2e-12 res 2e-11 clap +1e-12 springs 25% | y   195.172µm err 7e-13 res 4e-12 clap -7e-13 springs 17% | z    14.924µm err 1e-12 res 1e-12 clap -1e-12 springs 21%
+kt=ks 1e+06 N/mm (1000 N/µm), kr 1e+09 N·mm/rad            λmin/λmax 5.8e-06 cond 1.7e+05 flagged 0 | x    80.953µm err 7e-13 res 9e-12 clap -1e-12 springs 3% | y   165.728µm err 3e-12 res 4e-12 clap +3e-12 springs 2% | z    12.154µm err 2e-12 res 8e-13 clap +2e-12 springs 3%
+
+(2) mixed: the widest span inside one matrix
+X kt 1e6, ks 1e2; Z the same                               λmin/λmax 8.1e-07 cond 1.2e+06 flagged 0 | x   380.923µm err 1e-10 res 2e-10 clap -1e-10 springs 79% | y   165.728µm err 2e-12 res 5e-12 clap -2e-12 springs 2% | z   312.124µm err 6e-12 res 7e-12 clap +6e-12 springs 96%
+X kt 1e2, ks 1e6, kr 1e4                                   λmin/λmax 4.7e-09 cond 2.1e+08 flagged 0 | x 245232.840µm err 3e-08 res 2e-07 clap +3e-08 springs 100% | y 328042.837µm err 6e-09 res 2e-08 clap +5e-09 springs 100% | z 31040.438µm err 6e-09 res 7e-09 clap +5e-09 springs 100%
+X stiff (1e6, 1e6, 1e9), Z soft (1e2, 1e2, 1e4)            λmin/λmax 1.2e-07 cond 8.7e+06 flagged 0 | x 38571.291µm err 5e-10 res 3e-09 clap +5e-10 springs 100% | y 33984.673µm err 4e-10 res 2e-10 clap +4e-10 springs 100% | z  5112.076µm err 4e-10 res 8e-11 clap +4e-10 springs 100%
+X soft (1e2, 1e2, 1e4), Z stiff (1e6, 1e6, 1e9)            λmin/λmax 4.7e-09 cond 2.1e+08 flagged 0 | x 207042.466µm err 1e-09 res 2e-07 clap +2e-09 springs 100% | y 294223.892µm err 7e-09 res 2e-08 clap +7e-09 springs 100% | z 26240.486µm err 6e-09 res 5e-09 clap +7e-09 springs 100%
+router nominal: kt 6.3e4, ks 1.5e4, kr 2.7e6 (MGN12H, 1204, roll) λmin/λmax 1.1e-06 cond 9.0e+05 flagged 0 | x  1006.142µm err 9e-12 res 8e-10 clap +1e-11 springs 91% | y  1375.218µm err 5e-11 res 6e-11 clap +5e-11 springs 88% | z   127.846µm err 5e-11 res 2e-11 clap +5e-11 springs 91%
+
+(3) the penalty regime E1 rejected, for contrast: springs this many times the stiffest member diagonal
+all springs 1e+02 x 2.3e+10                                λmin/λmax 5.7e-11 cond 1.8e+10 flagged 0 | x    78.184µm err 1e-07 res 3e-07 clap +1e-07 springs 0% | y   162.385µm err 2e-07 res 8e-07 clap +4e-07 springs 0% | z    11.773µm err 3e-07 res 2e-07 clap +5e-07 springs 0%
+all springs 1e+04 x 2.3e+10                                λmin/λmax 5.6e-13 cond 1.8e+12 flagged 2 | x UNSOLVED (solve_s: 'a mechanism') | y UNSOLVED (solve_s: 'a mechanism') | z UNSOLVED (solve_s: 'a mechanism')
+all springs 1e+06 x 2.3e+10                                λmin/λmax 5.6e-15 cond 1.8e+14 flagged 8 | x UNSOLVED (solve_s: 'a mechanism') | y UNSOLVED (solve_s: 'a mechanism') | z UNSOLVED (solve_s: 'a mechanism')
+all springs 1e+08 x 2.3e+10                                λmin/λmax 5.0e-17 cond 2.0e+16 flagged 13 | x    36.886µm err 5e-01 res 2e-01 clap +4e+00 springs 0% | y UNSOLVED (solve_s: 'a mechanism') | z UNSOLVED (solve_s: 'a mechanism')
+
+(4) a spring soft enough to be nearly a mechanism: kr of the brackets and both carriages' rotations
+kt=ks 1e4, kr 1e+02 N·mm/rad                               λmin/λmax 4.8e-11 cond 2.1e+10 flagged 0 | x 24483216.312µm err 2e-06 res 1e-05 clap -2e-06 springs 100% | y 32715319.320µm err 1e-06 res 1e-06 clap -1e-06 springs 100% | z 3060015.665µm err 1e-06 res 5e-07 clap -1e-06 springs 100%
+kt=ks 1e4, kr 1e+00 N·mm/rad                               λmin/λmax 4.8e-13 cond 2.1e+12 flagged 2 | x UNSOLVED (solve_s: 'a mechanism') | y UNSOLVED (solve_s: 'a mechanism') | z UNSOLVED (solve_s: 'a mechanism')
+kt=ks 1e4, kr 1e-02 N·mm/rad                               λmin/λmax 4.8e-15 cond 2.1e+14 flagged 5 | x UNSOLVED (solve_s: 'a mechanism') | y UNSOLVED (solve_s: 'a mechanism') | z UNSOLVED (solve_s: 'a mechanism')
+kt=ks 1e4, kr 1e-04 N·mm/rad                               λmin/λmax 2.9e-17 cond 3.4e+16 flagged 7 | x UNSOLVED (solve_s: 'a mechanism') | y UNSOLVED (solve_s: 'a mechanism') | z UNSOLVED (solve_s: 'a mechanism')
+kt=ks 1e4, kr 1e-06 N·mm/rad                               λmin/λmax -1.1e-16 cond -8.9e+15 flagged 7 | x UNSOLVED (solve_s: 'a mechanism') | y UNSOLVED (solve_s: 'a mechanism') | z UNSOLVED (solve_s: 'a mechanism')
+VECLIB_MAXIMUM_THREADS=1 uv run python -u "$P/07_conditioning.py" 1234  352.89s user 1.23s system 99% cpu 5:54.76 total

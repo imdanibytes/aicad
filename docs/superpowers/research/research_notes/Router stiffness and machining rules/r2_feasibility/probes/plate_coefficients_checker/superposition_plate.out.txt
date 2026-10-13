@@ -1,0 +1,32 @@
+0. sympy check of the hand-derived edge M_x, V_x (worst relative error): 3.4e-14
+1. SSSS square (Levy y-modes, 20000 terms)
+   uniform centre  0.00406235   (Batista 0.00406235; Timoshenko Table 8 0.00406)
+   point   centre  0.01160084   (Timoshenko Table 23 0.01160)
+2. SSFF, nu = 0.3 (classical Levy, 2000 terms): b/a, centre, free-edge midpoint   [Timoshenko Table 47]
+   b/a=  0.01: centre 0.01430828  free-edge mid 0.01430879   table (narrow-beam limit (5/384)/(1-nu^2) = 0.014309)
+   b/a=   0.5: centre 0.01371311  free-edge mid 0.01464462   table (0.01377, 0.01443)
+   b/a=   1.0: centre 0.01309368  free-edge mid 0.01501126   table (0.01309, 0.01509)
+   b/a=   2.0: centre 0.01288730  free-edge mid 0.01520217   table (0.01289, 0.01521)
+   b/a= 100.0: centre 0.01302083  free-edge mid 0.01521916   table (0.01302, 0.01522)
+3. corner-supported square by superposition, convergence in N (relative residual of the solve)
+   uniform nu=0.3 N=  5: centre 0.0255063  edge-mid 0.0177480  (resid 3e-16)
+   uniform nu=0.3 N= 10: centre 0.0255065  edge-mid 0.0177473  (resid 6e-16)
+   uniform nu=0.3 N= 20: centre 0.0255065  edge-mid 0.0177474  (resid 7e-16)
+   uniform nu=0.3 N= 40: centre 0.0255065  edge-mid 0.0177474  (resid 2e-15)
+   uniform nu=0.3 N= 80: centre 0.0255065  edge-mid 0.0177474  (resid 3e-15)
+   uniform nu=0.3 N=160: centre 0.0255065  edge-mid 0.0177474  (resid 7e-15)
+   point   nu=0.3 N=  5: centre 0.0391417  edge-mid 0.0229136  (resid 8e-16)
+   point   nu=0.3 N= 10: centre 0.0391419  edge-mid 0.0229130  (resid 7e-16)
+   point   nu=0.3 N= 20: centre 0.0391419  edge-mid 0.0229130  (resid 5e-16)
+   point   nu=0.3 N= 40: centre 0.0391419  edge-mid 0.0229131  (resid 2e-15)
+   point   nu=0.3 N= 80: centre 0.0391419  edge-mid 0.0229131  (resid 3e-15)
+   point   nu=0.3 N=160: centre 0.0391419  edge-mid 0.0229131  (resid 6e-15)
+   nu sweep, uniform, N = 160 (Timoshenko Table 48 nu = 0.25: 0.0257; its nu = 0.3 text: 0.0249)
+   nu=0.000: centre 0.0282045  edge-mid 0.0174281
+   nu=0.100: centre 0.0268442  edge-mid 0.0171799
+   nu=0.200: centre 0.0259487  edge-mid 0.0172728
+   nu=0.250: centre 0.0256695  edge-mid 0.0174577
+   nu=0.300: centre 0.0255065  edge-mid 0.0177474
+   nu=0.333: centre 0.0254664  edge-mid 0.0180058
+   nu=0.400: centre 0.0255683  edge-mid 0.0187067
+   minimum over nu in [0.25, 0.4]: 0.025465 at nu = 0.340

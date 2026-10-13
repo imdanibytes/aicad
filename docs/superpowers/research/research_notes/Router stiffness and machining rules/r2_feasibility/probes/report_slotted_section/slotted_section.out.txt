@@ -1,0 +1,7 @@
+drawn 40x40: mouth 8.0, lip 4.5, head 14.0 x 7.0, bore Ø8.0
+  bore=True   region(): kind closed  area   1013.7 mm²  J      76080 mm⁴  (7.61 cm⁴; x4.0 item's 1.88)
+  bore=False  region(): kind open    area   1064.0 mm²  J      32710 mm⁴  (3.27 cm⁴; x1.7 item's 1.88)
+  Prandtl FD, bore filled, h 0.5: J      34376 mm⁴  (area 1064.0)
+  Prandtl FD, bore filled, h 0.25: J      32010 mm⁴  (area 1064.0)
+  Prandtl FD, bore filled, h 0.125: J      30850 mm⁴  (area 1064.0)
+  Richardson (first order):      29690 mm⁴ = upper bound on the bored section's J

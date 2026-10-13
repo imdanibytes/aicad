@@ -1,0 +1,82 @@
+[rigid, every one-way tie engaged] 4 free motions of 3131; top 66.8
+  free motion 0: w -1.4e-15; moving: x.screw 1.00 (u [-0.  1. -0.], θ [-0.1667 -0.     -0.    ]); x.z.cap_b 0.79 (u [ 0.01  0.   -1.  ], θ [ 0.  0. -0.]); x.z.cap_a 0.79 (u [ 0.01  0.   -1.  ], θ [ 0.  0. -0.]); x.z.plate 0.79 (u [ 0.01  0.   -1.  ], θ [ 0.  0. -0.]); x.z.carriages[1] 0.79 (u [ 0.01 -0.   -1.  ], θ [ 0.  0. -0.]); x.z.carriages[0] 0.79 (u [ 0.01  0.   -1.  ], θ [ 0.  0. -0.]); x.z.carriages[3] 0.79 (u [ 0.01  0.   -1.  ], θ [ 0.  0. -0.]); x.z.carriages[2] 0.79 (u [ 0.01  0.   -1.  ], θ [ 0.  0. -0.])
+      the x load's work on it (Fᵀmode, N·unit): 0.22
+      the y load's work on it (Fᵀmode, N·unit): 4.32e-06
+      the z load's work on it (Fᵀmode, N·unit): -23.6
+  free motion 1: w -8.4e-16; moving: x.z.screw 1.00 (u [-1.  0. -0.], θ [0.     0.     0.0046]); x.z.cap_a 0.98 (u [-1.    0.   -0.09], θ [ 0.  0. -0.]); x.z.plate 0.98 (u [-1.    0.   -0.09], θ [ 0.  0. -0.]); x.z.carriages[0] 0.98 (u [-1.    0.   -0.09], θ [ 0.  0. -0.]); x.z.carriages[2] 0.98 (u [-1.    0.   -0.09], θ [ 0.  0. -0.]); x.z.cap_b 0.98 (u [-1.    0.   -0.09], θ [ 0.  0. -0.]); x.z.nut 0.98 (u [-1.    0.   -0.09], θ [ 0.  0. -0.]); x.z.carriages[1] 0.98 (u [-1.    0.   -0.09], θ [ 0.  0. -0.])
+      the x load's work on it (Fᵀmode, N·unit): -29.2
+      the y load's work on it (Fᵀmode, N·unit): 8.65e-07
+      the z load's work on it (Fᵀmode, N·unit): -2.72
+  free motion 2: w -4.5e-16; moving: x.z.screw 1.00 (u [-1. -0.  0.], θ [-0.     -0.     -0.1666])
+      the x load's work on it (Fᵀmode, N·unit): -0.00403
+      the y load's work on it (Fᵀmode, N·unit): -4.67e-07
+      the z load's work on it (Fᵀmode, N·unit): 0.15
+  free motion 3: w 4.2e-16; moving: x.screw 1.00 (u [ 0. -1.  0.], θ [0.1667 0.     0.    ])
+      the x load's work on it (Fᵀmode, N·unit): 0.0124
+      the y load's work on it (Fᵀmode, N·unit): -1.37e-07
+      the z load's work on it (Fᵀmode, N·unit): -0.234
+    _equilibrium #1: Z (6588, 3131), 2.95s (at 11s)
+    _equilibrium #2: Z (6588, 3131), 3.07s (at 15s)
+    _equilibrium #3: Z (6588, 3132), 3.28s (at 19s)
+    _equilibrium #4: Z (6588, 3132), 3.10s (at 22s)
+    _equilibrium #5: Z (6588, 3133), 2.90s (at 26s)
+    _equilibrium #6: Z (6588, 3133), 2.75s (at 29s)
+    _equilibrium #7: Z (6588, 3133), 2.87s (at 32s)
+    _equilibrium #8: Z (6588, 3133), 2.82s (at 36s)
+    _equilibrium #9: Z (6588, 3133), 2.84s (at 39s)
+    _equilibrium #10: Z (6588, 3133), 2.91s (at 43s)
+    _equilibrium #11: Z (6588, 3134), 2.81s (at 46s)
+    _equilibrium #12: Z (6588, 3135), 2.77s (at 49s)
+    _equilibrium #13: Z (6588, 3136), 3.06s (at 53s)
+    _equilibrium #14: Z (6588, 3137), 2.75s (at 56s)
+    _equilibrium #15: Z (6588, 3137), 2.88s (at 60s)
+    _equilibrium #16: Z (6588, 3137), 2.79s (at 63s)
+    _equilibrium #17: Z (6588, 3137), 2.97s (at 67s)
+    _equilibrium #18: Z (6588, 3137), 2.97s (at 70s)
+    _equilibrium #19: Z (6588, 3137), 2.82s (at 73s)
+    _equilibrium #20: Z (6588, 3137), 2.86s (at 77s)
+    _equilibrium #21: Z (6588, 3138), 2.99s (at 80s)
+    _equilibrium #22: Z (6588, 3139), 2.79s (at 84s)
+    _equilibrium #23: Z (6588, 3139), 2.79s (at 87s)
+    _equilibrium #24: Z (6588, 3139), 2.98s (at 90s)
+    _equilibrium #25: Z (6588, 3139), 2.57s (at 93s)
+    _equilibrium #26: Z (6588, 3139), 2.68s (at 97s)
+    _equilibrium #27: Z (6588, 3139), 2.71s (at 100s)
+    _equilibrium #28: Z (6588, 3139), 2.72s (at 103s)
+    _equilibrium #29: Z (6588, 3139), 3.01s (at 107s)
+    _equilibrium #30: Z (6588, 3139), 3.08s (at 110s)
+    _equilibrium #31: Z (6588, 3139), 2.85s (at 114s)
+    _equilibrium #32: Z (6588, 3139), 2.87s (at 117s)
+    _equilibrium #33: Z (6588, 3140), 2.60s (at 121s)
+    _equilibrium #34: Z (6588, 3140), 2.72s (at 124s)
+    _equilibrium #35: Z (6588, 3140), 2.44s (at 127s)
+    _equilibrium #36: Z (6588, 3140), 2.75s (at 130s)
+    _equilibrium #37: Z (6588, 3140), 2.94s (at 134s)
+    _equilibrium #38: Z (6588, 3140), 2.81s (at 137s)
+    _equilibrium #39: Z (6588, 3141), 2.77s (at 141s)
+    _equilibrium #40: Z (6588, 3142), 2.70s (at 144s)
+    _equilibrium #41: Z (6588, 3142), 2.69s (at 148s)
+    _equilibrium #42: Z (6588, 3143), 2.52s (at 151s)
+    _equilibrium #43: Z (6588, 3144), 2.60s (at 154s)
+    _equilibrium #44: Z (6588, 3144), 2.77s (at 157s)
+    _equilibrium #45: Z (6588, 3145), 2.90s (at 161s)
+    _equilibrium #46: Z (6588, 3146), 3.28s (at 165s)
+    _equilibrium #47: Z (6588, 3146), 3.12s (at 168s)
+    _equilibrium #48: Z (6588, 3147), 3.06s (at 172s)
+    _equilibrium #49: Z (6588, 3148), 2.99s (at 176s)
+    _equilibrium #50: Z (6588, 3148), 3.00s (at 179s)
+    _equilibrium #51: Z (6588, 3149), 3.13s (at 183s)
+    _equilibrium #52: Z (6588, 3150), 2.08s (at 186s)
+    _equilibrium #53: Z (6588, 3151), 1.97s (at 188s)
+    _equilibrium #54: Z (6588, 3151), 2.07s (at 190s)
+    _equilibrium #55: Z (6588, 3152), 2.23s (at 193s)
+    _equilibrium #56: Z (6588, 3152), 2.29s (at 196s)
+    _equilibrium #57: Z (6588, 3153), 2.17s (at 198s)
+    _equilibrium #58: Z (6588, 3153), 2.27s (at 201s)
+    _equilibrium #59: Z (6588, 3154), 2.25s (at 204s)
+    _equilibrium #60: Z (6588, 3154), 2.31s (at 206s)
+    _equilibrium #61: Z (6588, 3155), 2.84s (at 210s)
+    _equilibrium #62: Z (6588, 3155), 3.15s (at 213s)
+    _equilibrium #63: Z (6588, 3155), 3.42s (at 217s)
+reading y/rigid: 220.0s; 63 _equilibrium calls; free ''; held_by []; deflection 0.003585; converged True released 62
+R2_CACHE=$SP/r2cache VECLIB_MAXIMUM_THREADS=4 uv run python -u  y rigid  402.60s user 6.29s system 164% cpu 4:08.39 total

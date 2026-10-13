@@ -1,0 +1,19 @@
+== 1. Rosjordet & Hovland, MIC 40(1) 2019, Eqs. 4-6 (sensor stiffness carried to the tool centre point)
+  Fig. 14 arms: Kx = 2.907  Ky = 5.391  Kz = 4.318 N/um   (paper: 2.9, 5.4, 4.3)
+  arms back-solved from 5.4 and 4.3 N/um: Lz = 241.6 mm, Ly = 268.4 mm (Fig. 14: 241.8, 267.8)
+  one arm 0.24 m, Ks = 70 N/um, Ktheta = 3.3e5: 5.30 N/um
+  one arm 0.24 m, Ks = 120 N/um, Ktheta = 3.3e5: 5.47 N/um
+  translational-to-tip ratios: 24.1 (x), 22.3 (y), 16.2 (z)
+== 2. One MGN12H's roll (geometric estimate) and the tool 100 mm off a single rail's axis
+  Z0: r = M0X/C0 = 6.50 mm, k_roll = k r^2 = 2659 N.m/rad, tip F h^2/k_roll = 188.0 um at 50 N (+ radial F/k = 0.79 um)
+  Z1: r = M0X/C0 = 6.50 mm, k_roll = k r^2 = 3419 N.m/rad, tip F h^2/k_roll = 146.3 um at 50 N (+ radial F/k = 0.62 um)
+  with the rounded 2.7e3 N.m/rad: 185.2 um
+  2x2 Z0 blocks 50 mm apart: K_pitch = 157500 N.m/rad, tip at 145 mm: 6.67 um at 50 N
+== 3. item Profile 8 40x40 (0.0.026.03) torsion, 400 mm, tool 150 mm below the shear centre, 50 N
+  G = 26000 (research's G (6063)): both ends held, load at mid-span: 230 um (k_tip 0.217 N/um); cantilever 400 mm: 921 um
+  G = 25000 (item's G): both ends held, load at mid-span: 239 um (k_tip 0.209 N/um); cantilever 400 mm: 957 um
+  carriage 100 mm from one end (G 26 GPa): 173 um
+  carriage 50 mm from one end (G 26 GPa): 101 um
+== 4. Twin item 40x40s 100 mm apart coupled at mid-span by a rigid carriage plate (spec §3, '8-31 um')
+  simply supported: bending couple only  31.1 um;  with the beams' own torsion in parallel  24.5 um
+  fixed-fixed     : bending couple only   7.8 um;  with the beams' own torsion in parallel   7.3 um

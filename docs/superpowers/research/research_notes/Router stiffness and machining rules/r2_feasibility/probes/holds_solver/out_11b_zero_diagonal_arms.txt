@@ -1,0 +1,6 @@
+50 30 0 rod u_x 1..1, rod other 2.12e-10, loose 0.00e+00
+50 30 11 rod u_x 1..1, rod other 8.44e-10, loose 0.00e+00
+200 150 0 rod u_x 1..1, rod other 8.26e-08, loose 0.00e+00
+200 150 11 rod u_x 1..1, rod other 5.02e-09, loose 0.00e+00
+400 300 0 rod u_x 1..1, rod other 1.65e-07, loose 0.00e+00
+400 300 11 rod u_x 1..1, rod other 5.65e-07, loose 0.00e+00

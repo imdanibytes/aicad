@@ -205,8 +205,8 @@ def test_a_sibling_imported_by_its_bare_name_suggests_its_project_path(tmp_path)
 def test_the_sibling_import_is_documented_where_projects_are():
     from aicad.help_pages import api_text
 
-    readme = (Path(__file__).parents[1] / "README.md").read_text()
-    assert "from parts.pcb import Pcb" in api_text() and "from parts.pcb import Pcb" in readme
+    guide = (Path(__file__).parents[1] / "docs" / "guide" / "projects.md").read_text()  # the README's "A project"
+    assert "from parts.pcb import Pcb" in api_text() and "from parts.pcb import Pcb" in guide
 
 
 # --- reload --------------------------------------------------------------------------------------

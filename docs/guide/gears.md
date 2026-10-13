@@ -1,0 +1,155 @@
+# Gears
+
+The gear kit: a planetary gearbox from `mech.Planetary.options`, helical gears, worms, racks and trains, proved to mesh and turn; the full reference is `uv run aicad help gears`. [Back to the README](../../README.md#documentation)
+
+An agent never draws a tooth by hand. It starts at the top, `mech.Planetary.options(ratio=, planets=, fits_in=)` (`from aicad.kits import mech`), which picks tooth counts that mesh, fit and assemble, ranked and explained. The kit returns the gears' specs and their poses for any turn of the carrier (`crank`); the agent designs the carrier, the hubs and the bores itself, as ordinary parts. `mech.SpurGear` and `mech.RingGear` are ready-made gears, and `mech.gear_sketch` and `mech.ring_sketch` the outlines for a gear of your own. This is [examples/gearbox/](../../examples/gearbox/):
+
+```toml project.toml
+[project]
+process = "fdm"
+material = "petg"
+```
+
+```python
+"""A planetary gearbox printed in PETG: the sun turns on a 5mm D-shaft, the ring is held, and the carrier turns
+4.4 times slower. mech.Planetary.options picks the tooth counts (aicad help gears), and every gear sits at its pose
+for the crank, so `aicad build parts/gearbox.py -o crank=3deg` turns the whole train.
+
+Intake (all assumed: this is an example): about 4.5:1 from a 5mm D-shaft, inside 60mm across, light hand-turned
+loads (no strength rating: torque is not modelled), PETG on a 0.4mm nozzle.
+Options: Planetary.options ranks sun 15, planets 18, ring 51 (4.4:1) first; 14/16/46 (4.29:1) and 14/19/52 (4.71:1)
+are further from 4.5. Module 1mm is the floor (designing-for-fdm): a 1.25mm set needs a rim over 60mm.
+The standard: involute spur gears, 20deg pressure angle, module 1mm, KHK's dimensions, the ring's addendum cut to
+0.91 against internal interference; every size comes from GB, none by hand. The D-shaft (bought in, modelled so the
+sun's bore is checked against it): 5mm, 4.5mm across its flat (typical; check the motor's drawing).
+Printing: each gear flat on its face (its axis along Z, the teeth along the layers); the carrier's plate on the bed,
+its pins up. No bed chamfer on the gears: at module 1mm a 0.4mm chamfer would take most of a tooth's top land (0.48mm
+at the smallest) at the first layer; tune the first layer, or raise [fits] gear_backlash if the bottom layer binds.
+building-mechanisms: bought-in (the 5mm D-shaft, modelled here: aicad.parts has no D-shaft; its flat typical);
+stroke (mech.turns over the carrier's turn, every gear at its pose); n/a: guide-rods, bearing-retention,
+lead-screw, motor-mount, reach, nut-traps and load-path (no rods, linear bearings, lead screw, motor plate, screws,
+nuts or hung load here)."""
+from aicad import Angle, Assembly, Extrude, Part, Sketch, deg, fit, mm, no_interference
+from aicad.kits import mech
+
+GB = mech.Planetary.options(ratio=4.5, planets=3, fits_in=60 * mm)[0]  # sun 15, planets 18, ring 51, module 1mm
+WIDTH = 6 * mm
+PIN = 3 * mm
+SHAFT_D, SHAFT_FLAT = 5 * mm, 4.5 * mm  # the D-shaft's diameter and the size across its flat
+
+
+class Carrier(Part):
+    """A plate under the gears, a pin up through each planet, and a hole for the sun's shaft."""
+
+    def build(self):
+        self.plate = Extrude(Sketch.circle(GB.centre_distance + 5 * mm), 3 * mm)
+        self.shaft_hole = Extrude(Sketch.circle(4 * mm).on(self.plate.end), cut=True)
+        pins = [(p.u, p.v) for p in GB.planet_poses(0 * deg)]
+        self.pins = Extrude(Sketch.circle(PIN / 2).on(self.plate.end).at_each(pins), WIDTH + 0.5 * mm)
+
+
+class Shaft(Part):
+    """The 5mm D-shaft, bought in: not printed, modelled for the checks."""
+
+    process = "none"
+
+    def build(self):
+        self.rod = Extrude(Sketch.d_shape(SHAFT_D, SHAFT_FLAT), 15 * mm)
+
+
+class Gearbox(Assembly):
+    crank: Angle = 0 * deg  # the carrier's turn: every pose follows it
+
+    def build(self):
+        bore_d = fit(SHAFT_D, "clearance")
+        bore = Sketch.d_shape(bore_d, SHAFT_FLAT + (bore_d - SHAFT_D))  # across the flat grows by the clearance too
+        self.sun = mech.SpurGear(GB.sun, WIDTH, bore=bore).at(GB.sun_pose(self.crank))
+        self.planets = mech.SpurGear(GB.planet, WIDTH, bore=fit(PIN, "clearance")).at_each(GB.planet_poses(self.crank))
+        self.ring = mech.RingGear(GB.ring, WIDTH, GB.rim_d).at(GB.ring_pose())
+        self.carrier = Carrier().at(GB.carrier_pose(self.crank, n=-3.5 * mm))
+        self.shaft = Shaft().at(GB.sun_pose(self.crank, n=-10 * mm))  # turned with the sun, its flat on the bore's
+
+    def checks(self):
+        yield from GB.checks()
+        yield mech.meshes(self.sun, self.planets, GB.sun_planet)
+        yield mech.meshes(self.planets, self.ring, GB.planet_ring)
+        yield mech.turns(self, GB, sun=self.sun, planets=self.planets, ring=self.ring)
+        yield no_interference(self.carrier, self.planets)
+        yield no_interference(self.sun, self.shaft)
+        yield no_interference(self.carrier, self.shaft)
+
+
+__main_part__ = Gearbox
+```
+
+Three checks prove it works. `GB.checks()` is analytic and takes milliseconds: undercut, top land, contact ratio and the planetary conditions. `mech.meshes` measures each meshing pair's gap against the mesh's flank gap (`gear-mesh-gap`: a gear misplaced or misphased). `mech.turns` moves the built gears rigidly through one mesh period and fails where two touch (`gear-interference`, naming the crank and the pair). Backlash is one project setting, `[fits] gear_backlash` (0.1mm per gear by default, each tooth's thinning); raise it if printed gears bind. `aicad help gears` has the rest. [iso](../images/g1/gearbox-iso.png), [top](../images/g1/gearbox-top.png)
+
+Helical gears, worms, racks and trains (G2a) follow the same layers. `mech.GearSpec(20, 1.5*mm, helix_angle=20*deg, hand="right")` is a helical gear: `module` is the normal module, a pair has opposite hands (`mech.Mesh` refuses one hand, naming the fix), and `mech.SpurGear` twists its teeth along a true helix (`Extrude(..., twist=)`; with `herringbone=True`, one Extrude whose two halves twist opposite ways). `mech.WormPair(module=, starts=, wheel_teeth=, worm_d=)` is a worm drive: the worm's axial module, its ratio, lead angle, centre distance and a `self_locking` band that is never a guarantee; `mech.Worm` is a ZI worm swept along a true helix, `mech.WormWheel` a plain helical wheel (point contact). `mech.Mesh(PINION, mech.RackSpec.of(PINION))` is a rack pair (`travel_per_turn` is π·m·z) and `mech.Rack` the rack, running its length along +x from its origin, in `segments=` when it is longer than the bed. A `mech.Train` chains pairs through shared shafts: one input turn places every member (`train.poses(train.input_at(member, position))`), and parts fixed to a member move with it (`carried=`: a carriage jointed to the rack's `back` port).
+
+A slide is proved in two checks, each sweeping from where the members are built, every solid moved rigidly: `mech.turns(self, train)` turns it one period finely (the teeth mesh, at any position), and `mech.turns(self, train, over=train.input_for(self.rack, 80*mm), steps=16, also=[...])` runs the whole stroke coarsely from its start, sampling both ends, so a rack too short fails `gear-mesh-gap` where the pinion runs off it, and a carried carriage that hits the rail fails `gear-interference` (an `also=` pair with neither part moving is refused, naming `carried=`):
+
+```python
+"""A worm drive, a rack and the carriage on it: a 30:1 worm turns a wheel, a pinion on the wheel's shaft drives the
+rack, built at the start of its 80mm stroke."""
+from aicad import Assembly, Datum, Extrude, Length, Part, Sketch, deg, joint, mm
+from aicad.kits import mech
+
+DRIVE = mech.WormPair(module=1.5*mm, starts=1, wheel_teeth=30, worm_d=14*mm)  # 30:1, centre distance 29.5mm
+PINION = mech.GearSpec(24, 1.5*mm)
+RACK = mech.Mesh(PINION, mech.RackSpec.of(PINION))  # 113mm of rack per pinion turn
+
+
+class Carriage(Part):
+    """A block on the rack's back: 60mm along it, 12mm deep, its mount on its +y face."""
+
+    def build(self):
+        self.body = Extrude(Sketch.rect(60*mm, 12*mm).at(30*mm, -6*mm), 8*mm)
+        self.top = Datum.frame(normal="+y")
+        self.port("mount", self.top)
+
+
+class Rail(Part):
+    """A fixed guide beside the carriage's path."""
+
+    def build(self):
+        self.body = Extrude(Sketch.rect(200*mm, 12*mm), 8*mm)
+
+
+class Drive(Assembly):
+    x: Length = -100*mm  # the rack's origin at the stroke's start: the pinion 100mm along the 120mm rack
+
+    def build(self):
+        self.worm_axis = DRIVE.worm_frame()
+        self.worm = mech.Worm(DRIVE, 30*mm)
+        self.wheel = mech.WormWheel(DRIVE, 8*mm)
+        self.pinion = mech.SpurGear(PINION, 8*mm)
+        self.rack = mech.Rack(PINION, 120*mm, 10*mm)
+        self.carriage = Carriage()
+        joint(self.rack.back, self.carriage.mount, offset=(30*mm, 0*mm, 0*mm))
+        train = self.train()
+        poses = train.poses(train.input_at(self.rack, self.x))
+        self.worm.on(self.worm_axis, turn=poses[self.worm].turn)
+        self.wheel.at(poses[self.wheel])
+        self.pinion.at(poses[self.pinion])
+        self.rack.at(poses[self.rack])
+        self.rail = Rail().at(0*mm, -32.5*mm, 15*mm)  # beside the carriage (z 6 to 14mm), 1mm clear of it
+        self.allow("potential-overhang", on=self.worm, reason="the worm prints on its end: its flanks overhang")
+
+    def train(self):
+        return mech.Train([(DRIVE, self.worm, self.wheel), (RACK, self.pinion, self.rack, -90*deg)],
+                          same_shaft=[(self.wheel, self.pinion, 6*mm)], carried=[(self.carriage, self.rack)])
+
+    def checks(self):
+        train = self.train()
+        yield from DRIVE.checks()
+        yield mech.meshes(self.worm, self.wheel, DRIVE)
+        yield mech.meshes(self.pinion, self.rack, RACK)
+        yield mech.turns(self, train)
+        yield mech.turns(self, train, over=train.input_for(self.rack, 80*mm), steps=16,
+                         also=[(self.carriage, self.rail)], name="stroke")
+
+
+__main_part__ = Drive
+```
+
+[examples/slide/](../../examples/slide/) is this drive with D-bores, its carriage locked by an M10 thumb screw in a tapped hole, and its stroke from -40 to 40mm of `travel` proved; `aicad build parts/slide.py -o travel=20mm` moves every member.

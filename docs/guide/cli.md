@@ -1,0 +1,29 @@
+# The CLI
+
+Every `aicad` command, the options the building ones share, and the spec cards; each help topic is `uv run aicad help <topic>`. [Back to the README](../../README.md#documentation)
+
+```sh
+uv run aicad build   parts/enclosure.py                 # part tree, diagnostics, checks, skills
+uv run aicad inspect parts/enclosure.py enclosure.lid   # params, ports, features with source lines
+uv run aicad measure parts/enclosure.py "distance(enclosure.pcb.board.bottom, enclosure.case.standoffs[0].top)"
+uv run aicad query   parts/enclosure.py "faces(enclosure.lid, normal=-z)" --render
+uv run aicad render  parts/enclosure.py --views iso,top --section xz:0 --labels
+uv run aicad export  parts/enclosure.py --format stl --part lid      # refused while errors remain
+uv run aicad compare parts/enclosure.py --option "thick parts/enclosure.py -o enclosure.wall=3mm"
+                                                        # options side by side: renders, numbers, differences
+uv run aicad catalog nut                                # hardware dimensions and hole sizes
+uv run aicad card                                       # the spec cards (VESA, NEMA, ...); aicad card NAME shows one
+uv run aicad test    examples/enclosure                 # every parts/*.py; exits 1 on any failure
+uv run aicad help                                       # the help topics, a line each
+uv run aicad help    features                           # every feature and sketch: roles, aliases, frames
+uv run aicad help    frames                             # how u, v and n are chosen
+uv run aicad help    layout                             # Stack, xyz, what measures take, print direction
+uv run aicad help    gears                              # the gear kit: spur, helical, worm, rack, trains
+uv run aicad help    threads                            # modelled threads: thread.metric, Thread, threads_mate
+uv run aicad help    project                            # every project.toml key: its default, what reads it
+uv run aicad skill   designing-an-object                # a skill
+```
+
+The commands that build also take `-o KEY=VALUE` (a what-if override such as `-o enclosure.wall=3mm`, with no file edits; a length takes `mm`, `cm` or `in` as in `-o slat_t=1.5in`, an angle `deg`), `--root DIR`, `--debug`, `--timeout SECONDS` and `--json`. A build the kernel has not finished in 600s (`--timeout`, or `AICAD_TIMEOUT`; 0 for no limit; the MCP server builds under the same 600s) is stopped with a `kernel-timeout` error naming a longer `--timeout` to rerun with, so an OpenCascade hang never spins on. Images and exports go to `<root>/out/`, or to `--out DIR`. `inspect`, `measure`, `query` and `render` do not run the model's checks (the geometry and the lints still build): they answer about the tree and the geometry, a cold build of a large model is mostly checks, and the verdict is `build`'s. `--checks` runs them and prints the failures after the output (MCP `checks=true`); `render --highlight diagnostics` runs them to mark the failed ones. Their JSON's `build` block then says `"checked": false`.
+
+A part made to a standard starts from its spec card when aicad has one. `aicad card` lists the cards with their keywords (`aicad catalog QUERY` names them too), and `aicad card NAME` shows one: each spec's helpers (the methods that make its holes and outlines, with their signatures), its values with their sources, the roles a part binds, the rules the build checks and the conventions to answer (`--json` for the data). Follow a spec in `build()`, `self.follows(spec, pad=self.web.front, holes=self.vesa_holes)`, and every build checks its rules (a failed rule is a failed check) and ends, after the skills, with a `cards:` block listing its conventions as Check items. A part file that names a card's standard in its docstring or comments without following it gets the info `card-available`, naming the card and the `follows()` line to add.

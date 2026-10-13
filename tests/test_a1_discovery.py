@@ -106,6 +106,13 @@ def test_the_skill_says_to_export_an_axis_motion():
 
 
 def test_the_readme_shows_a_sub_assembly():
-    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    """The README's guides (docs/guide/, linked from the README) show it: the assemblies guide the sub-assembly and
+    examples/plotter, the bought-parts guide a screw driven at the bench, the frame-strength guide a sliding joint."""
+    guide = ROOT / "docs" / "guide"
+    text = (guide / "assemblies.md").read_text(encoding="utf-8")
     assert "**Sub-assemblies.**" in text and 'self.port("travel", self.slide)' in text
-    assert "[examples/plotter/](examples/plotter/)" in text and "desk=False" in text and "sliding joint" in text
+    assert "[examples/plotter/](../../examples/plotter/)" in text
+    assert "desk=False" in (guide / "bought-parts.md").read_text(encoding="utf-8")
+    assert "sliding joint" in (guide / "frame-strength.md").read_text(encoding="utf-8")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "](docs/guide/assemblies.md)" in readme and "](examples/plotter/)" in readme

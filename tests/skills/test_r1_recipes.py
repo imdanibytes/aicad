@@ -39,7 +39,7 @@ def test_each_code_line_is_a_recipe_line():
 
 def test_the_motor_is_jointed_to_the_coupler():
     """R1 final review, carry-over 16: the recipe placed the motor with .at(), 0.3mm off the coupler's seat; it is
-    jointed to it, as the README's axis is."""
+    jointed to it, as the router guide's (docs/guide/router.md) axis is."""
     import math
 
     from aicad.kernel.evaluate import evaluate, port_frame

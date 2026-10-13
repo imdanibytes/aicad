@@ -254,7 +254,7 @@ Both tests read only the runs their record names, so a later run of any arm, a s
 
 ## The trace
 
-For developers and the eval harness only. Users and agents designing parts never need it: it is not in the user `README.md` or in any skill.
+For developers and the eval harness only. Users and agents designing parts never need it: it is not in the user `README.md`, its guides (`docs/guide/`) or any skill.
 
 Set `AICAD_TRACE=<path>` in the environment of an `aicad` command or an `aicad mcp serve` process, and each traced call appends one line of JSON to that file as it completes. The file is created if it does not exist and is never truncated: it is append-only JSON Lines. Unset or empty, nothing is read, computed or written, and no output, exit code or reply changes.
 

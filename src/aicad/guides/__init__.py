@@ -46,7 +46,7 @@ and a duplicate included, is a `GuideError`. The tests of the shipped guides
 use it; no reply does.
 
 - `code_blocks(markdown)`, `project_blocks(markdown)`: the fenced blocks of
-  a guide or the README, which the tests build.
+  a guide, the README or docs/guide/, which the tests build.
 
 Pure Python: never imports OCP or `aicad.kernel` (the meta-test checks)."""
 import importlib.metadata  # noqa: F401  (the tests patch `aicad.guides.importlib`)

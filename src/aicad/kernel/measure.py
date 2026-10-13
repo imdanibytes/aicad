@@ -2493,7 +2493,7 @@ def _chain_bound(node: Built, decl: RigidSweep, bands: "_Bands", x: Built, y: Bu
                 shift = gp_Trsf()
                 shift.SetTranslation(gp_Vec(*((q - at) * c for c in run)))
                 moving = shift if rigid is None else rigid.Multiplied(shift)
-                mine = moves.get(ko)
+                mine = _rigid_of(bands, moves, ko)
                 found = {end for end, want in (("fixed", rigid), ("moving", moving)) if _same_rigid(want, mine)}
                 ends = found if ends is None else ends & found
                 qs.append(q)
@@ -2772,7 +2772,7 @@ def _rests(node: Built, decl: RigidSweep, bands: _Bands, x: Built, y: Built, ste
                 q, rigid = bands.chain_place(kc, moves, ("step", k))
             except _BandBroken:
                 return None  # past its stroke at a step: the sweep fails there, after the steps before it
-            if not _same_rigid(rigid, moves.get(kt)):
+            if not _same_rigid(rigid, _rigid_of(bands, moves, kt)):
                 return None  # another motion moves one of them apart from the other: swept step by step
             qs.append(q)
         envelope = bands.tray_envelope(kc, min(qs), max(qs))
@@ -2826,11 +2826,17 @@ def _touched_end(chain: Built, part: Built) -> str | None:
 def _mount_end(chain: Built, part: Built) -> tuple[str, str] | None:
     """`(end, how)` when `part` is a mount of the drag chain `chain` (placed units): jointed to its `end` bracket's
     port (`DragChain.mounts`, how "jointed"), else touching that bracket's box as built (`_touched_end`, how
-    "touching"); None for any other pair. Either is proved once from its bracket only while it moves with it at
-    every step (`_mounted`): a mount the bracket does not carry is swept as any part."""
+    "touching"); None for any other pair, and for a cable or belt, which bends and is no mount (W1 fix batch 7, the
+    fix 5-6 re-review's I1: a cable touching the fixed bracket's box was proved once as built and never swept, so
+    turns passed it 943mm3 into the chain; nothing sits on one either, `parts.cable_checks.jointed`). Either is
+    proved once from its bracket only while it moves with it at every step (`_mounted`): a mount the bracket does not
+    carry is swept as any part, and so is every cable and belt."""
     from aicad.kernel.chains import is_chain
+    from aicad.kits.mech.belt import Belt
 
     if not is_chain(chain.part) or part.part.kind == "assembly" or is_chain(part.part):
+        return None
+    if isinstance(part.part, Belt) or _is_cable(part.part):
         return None
     end = _mount_of(chain.part, part.part)
     if end is not None:
@@ -2882,7 +2888,7 @@ def _mounted(node: Built, decl: RigidSweep, bands: _Bands, x: Built, y: Built, s
                 shift = gp_Trsf()
                 shift.SetTranslation(gp_Vec(*((q - at) * c for c in run)))
                 want = shift if rigid is None else rigid.Multiplied(shift)
-            if not _same_rigid(want, moves.get(km)):
+            if not _same_rigid(want, _rigid_of(bands, moves, km)):
                 return None  # the mount is not moved as its bracket: swept step by step
             qs.append(q)
         envelope = bands.bracket_envelope(kc, min(qs), max(qs), end)
@@ -2919,10 +2925,24 @@ def _rest_words(node: Built, chain: str, other: str) -> str:
            f"measured once)"
 
 
-def _same_rigid(a: gp_Trsf | None, b: gp_Trsf | None) -> bool:
+_RESOLVED = object()  # `_rigid_of`: a band the sweep re-solves, which moves rigidly with nothing
+
+
+def _rigid_of(bands: _Bands, moves: dict, key: str):
+    """The rigid transform a step's `moves` give the unit at `key` (None: where it is built), for `_same_rigid`; but
+    `_RESOLVED` for a band the sweep re-solves (a cable or belt in `bands.belts`), whose None in `moves` says it has
+    no transform, not that it stays where it is built (W1 fix batch 7, the fix 5-6 re-review's I1: a cable touching a
+    still bracket's box was read as moving with it, proved once as built and never swept)."""
+    return _RESOLVED if key in bands.belts else moves.get(key)
+
+
+def _same_rigid(a, b) -> bool:
     """Whether two rigid transforms (None: as built) move alike, within 1e-9 (review of R1 batch 7: a chain and its
     tray carried by one slide, or held where built by a box's other slide's identity `Shift(0)`, keep their distance,
-    so the chain's sweep measured against its tray as built holds)."""
+    so the chain's sweep measured against its tray as built holds). A re-solved band (`_rigid_of`'s `_RESOLVED`)
+    moves alike with nothing, a still bracket included."""
+    if a is _RESOLVED or b is _RESOLVED:
+        return False
     a, b = a or gp_Trsf(), b or gp_Trsf()
     return all(abs(a.Value(i, j) - b.Value(i, j)) <= 1e-9 for i in (1, 2, 3) for j in (1, 2, 3, 4))
 

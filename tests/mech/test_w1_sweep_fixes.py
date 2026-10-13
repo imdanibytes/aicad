@@ -290,6 +290,96 @@ def test_a_cable_two_slides_bend_clear_of_a_post_passes():
     assert turns.passed and "proved apart over the whole box" in turns.message, turns.message
 
 
+class Bracket(Part):
+    process = "none"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(10 * mm, 30 * mm, 30 * mm)
+
+
+class OnTheHead(Assembly):
+    """Fix batch 2 (the sweeps re-review's new defect 1): r1's plotter with a bracket on the head beside the cable's
+    exit, its near face `gap` from the cable where it leaves the head's port, carried by every slide that carries the
+    head (X and Y; `lift`: a Z stage on the head too, 0 to 80mm). It moves with the cable's moving end, so the cable
+    barely moves past it: proved by the cable's motion relative to it, not by both motions summed."""
+
+    gap: Length = 1.5 * mm
+    lift = False
+    at = (0.0, 0.0, 0.0)  # mm: where the bracket sits off its place beside the exit, as built
+
+    def build(self):
+        r = 3.25  # CF130UL_4G05's radius
+        self.frame = FrameEnd()
+        self.gantry = Cube(size=10 * mm).at(400 * mm, 400 * mm, 400 * mm)
+        self.head = Head().at(*(c * mm for c in C0))
+        face = C0[0] - r - self.gap.value
+        self.bracket = Bracket().at((face - 5 + self.at[0]) * mm, (C0[1] + self.at[1]) * mm,
+                                    (C0[2] + 15.5 + self.at[2]) * mm)
+        if self.lift:
+            self.zc = Cube(size=10 * mm).at(-400 * mm, 400 * mm, 400 * mm)
+            self.y = mech.Slide(self.gantry, along="+y", range=(-75 * mm, 75 * mm), at=0 * mm,
+                                carried=[self.zc, self.head, self.bracket])
+            self.x = mech.Slide(self.zc, along="+x", range=(-75 * mm, 75 * mm), at=0 * mm,
+                                carried=[self.head, self.bracket])
+            self.z = mech.Slide(self.head, along="+z", range=(0 * mm, 80 * mm), at=0 * mm, carried=[self.bracket])
+        else:
+            self.y = mech.Slide(self.gantry, along="+y", range=(-75 * mm, 75 * mm), at=0 * mm,
+                                carried=[self.head, self.bracket])
+            self.x = mech.Slide(self.head, along="+x", range=(-75 * mm, 75 * mm), at=0 * mm, carried=[self.bracket])
+        self.cable = Cable("CF130UL_4G05", ends=(self.frame.out, self.head.end))
+
+    def checks(self):
+        yield mech.turns(self, [self.x, self.y, self.z] if self.lift else [self.x, self.y])
+
+
+def _cells(message: str) -> int:
+    return int(message.split("over the whole box in ", 1)[1].split(" cell", 1)[0])
+
+
+# on the cable's centre line at x = y = 37.5mm, 35% and 65% of its length from the frame, less the head's shift there:
+# a 1mm cube carried with the head meets the cable at 35 and 207 poses of a 2.5mm grid of the box, none on a line
+CARRIED = {35: (-103.364, -95.953, -38.946), 65: (-143.595, -161.073, -82.334)}
+
+
+class CarriedPost(Plotter):
+    """The soundness-1 rig with its post carried by both slides, as the head is, at `where` as built (fix batch 2:
+    the cable's motion past it, the relative bound, still meets it inside the box)."""
+
+    where = CARRIED[35]
+
+    def build(self):
+        self.frame = FrameEnd()
+        self.gantry = Cube(size=10 * mm).at(400 * mm, 400 * mm, 400 * mm)
+        self.head = Head().at(*(c * mm for c in C0))
+        self.post = Cube(size=1 * mm).at(self.where[0] * mm, self.where[1] * mm, (self.where[2] - 0.5) * mm)
+        self.cable = Cable("CF130UL_4G05", ends=(self.frame.out, self.head.end))
+        self.y = mech.Slide(self.gantry, along="+y", range=(-75 * mm, 75 * mm), at=0 * mm,
+                            carried=[self.head, self.post])
+        self.x = mech.Slide(self.head, along="+x", range=(-75 * mm, 75 * mm), at=0 * mm, carried=[self.post])
+
+
+@pytest.mark.parametrize("along", sorted(CARRIED))
+def test_a_part_the_head_carries_into_the_cable_inside_the_box_is_met(along):
+    """35% pins the relative bound: with the cable's motion past the post taken at a fifth of what it reads, the
+    box passed."""
+    [turns] = build(type("CarriedPost", (CarriedPost,), {"where": CARRIED[along]})()).checks
+    assert not turns.passed and "carried_post.post and carried_post.cable touch or overlap" in turns.message, \
+        turns.message
+    x, y = (float(turns.message.split(f"{w} at ", 1)[1].split("mm", 1)[0]) for w in ("head", "gantry"))
+    assert 0 < x < 75 and 0 < y < 75, turns.message  # inside the box, off its lines
+
+
+@pytest.mark.parametrize("lift", [False, True])
+def test_a_part_on_the_head_beside_the_cables_exit_is_proved_apart(lift):
+    """The re-review's probes (`neighbour.py`, `neighbour3.py`): 1.78mm apart at the nearest of a 5mm pose grid,
+    with X and Y; the old bound (the cable's whole motion plus the bracket's) failed both on the budget after 84s
+    and 141s. Proved here in a few hundred cells."""
+    [turns] = build(type("Lifted", (OnTheHead,), {"lift": True})() if lift else OnTheHead()).checks
+    assert turns.passed and "proved apart over the whole box" in turns.message, turns.message
+    assert _cells(turns.message) < 2000, turns.message
+
+
 def test_a_belt_whose_idler_a_swing_moves_is_re_solved():
     """Soundness review minor 8 / Task 3 review minor 7: since W1 a swing re-solves a belt it moves a wrap or a clamp
     of (a swing-arm tensioner), as a stroke does; before, it swept the band as built and read its idler touching it."""

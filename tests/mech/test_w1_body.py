@@ -67,6 +67,26 @@ def test_a_span_that_cant_turn_is_drawn_whole_along_its_chord():
     assert volume(body) == pytest.approx(math.pi * 2.75 ** 2 * 40, rel=0.01)
 
 
+def test_the_guard_sweeps_occt_049s_own_kinked_path_whole():
+    """W1 fix batch 4 (the final review's I3 (b): the test above sweeps one straight chord, which one pipe along the
+    whole path sweeps whole too): OCCT-049's own trigger, two 100mm lines meeting at 90deg at r 3.5, through
+    `cable_shape`: two pipes, one per piece, and the volume of both (πr²·200 within 1%), where one pipe along the
+    joined path stops at the kink, half of it."""
+    from types import SimpleNamespace
+
+    from aicad.kernel.cables import Free, Solved, cable_shape
+    from aicad.parts.cable_path import Line, Way
+
+    spine = ((0.0, 0.0, 0.0), (100.0, 0.0, 0.0), (100.0, 100.0, 0.0))
+    pieces = tuple(Line(a, b) for a, b in zip(spine, spine[1:]))
+    cable = SimpleNamespace(spec=SimpleNamespace(od=7 * mm), path="spine", source=None)
+    free = Free(0, "a", "b", ("port", None), ("port", None), Way(spine[0], (1.0, 0.0, 0.0)),
+                Way(spine[-1], (0.0, 1.0, 0.0)), 35.0, False, None, pieces)
+    shape, _, pipes = cable_shape(Solved(cable, (free,)))
+    assert len(pipes) == 2
+    assert volume(shape) == pytest.approx(math.pi * 3.5 ** 2 * 200, rel=0.01)
+
+
 def test_a_short_sweep_is_refused_naming_the_cable(monkeypatch):
     """The guard's check: a piece's pipe more than 1% short of πr²·its length is `bad-cable` (never a silent stub)."""
     from aicad.kernel import cables

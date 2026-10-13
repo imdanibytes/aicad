@@ -340,6 +340,14 @@ def test_a_swing_is_never_short_of_a_fine_sweep(moved, still, radius, origin, ax
 def test_the_in_chain_section_is_the_chains_length_at_any_place(name, stroke, where, slot):
     chain = DragChain(name, stroke=stroke * mm, position=where * stroke * mm)
     s = chain.spec
+    # W1 fix batch 4 (the final review's I3 (c): the drawn line summed to the length it was drawn from, an identity):
+    # the length is the research's link arithmetic, S/2 + K in whole links (K igus' published loop, else Kabelschlepp's
+    # LB = π·R + 2t for a plastic carrier), and long enough for both runs at both ends of the stroke (S/2 + π·R)
+    pitch, length = s.pitch.value, chain.length.value
+    k = s.k.value if s.k is not None else math.pi * s.r.value + 2 * pitch
+    assert length / pitch == pytest.approx(round(length / pitch), abs=1e-9)
+    assert stroke / 2 + k - 1e-9 <= length < stroke / 2 + k + pitch
+    assert length >= stroke / 2 + math.pi * s.r.value - 1e-9
     pieces = chain_line(chain.length.value, s.r.value, s.outer_h.value, where * stroke, slot)
     assert sum(p.length for p in pieces) == pytest.approx(chain.length.value, abs=1e-6)
     assert pieces[0].start == pytest.approx((0, slot, s.outer_h.value / 2))

@@ -100,11 +100,26 @@ def test_the_motors_stock_leads_reach_the_board(result):
 
 
 def test_its_cut_list_exports(result, tmp_path):
+    import json
+
     from aicad.kernel.export import export
 
     out = export(result, "cables", out_dir=tmp_path)
     assert "error" not in out, out
-    text = (tmp_path / "cables" / "plotter.cuts.tsv").read_text()
+    folder = tmp_path / "cables"
+    # W1 fix batch 4 (the final review's I3 (d)): the harness beside the cut list, each cable its cut in metres
+    assert {Path(f["path"]).name for f in out["files"]} == {"plotter.cuts.tsv", "plotter.harness.yml"}
+    rows = (folder / "plotter.cuts.tsv").read_text().split("\n\n")[0].splitlines()
+    head = rows[2].split("\t")
+    cuts = {r.split("\t")[0]: float(r.split("\t")[head.index("cut mm")].split()[0]) for r in rows[3:]}
+    harness = json.loads((folder / "plotter.harness.yml").read_text())  # YAML 1.2 written as JSON (Decision 27)
+    assert set(cuts) == set(harness["cables"]) == {"plotter.x_lead", "plotter.y_lead", "plotter.servo_lead",
+                                                   "plotter.servo_cable"}
+    for path, cable in harness["cables"].items():
+        assert cable["length"] == pytest.approx(cuts[path] / 1000), path
+    for a, wire, b in harness["connections"]:
+        assert set(a) <= set(harness["connectors"]) and set(b) <= set(harness["connectors"])
+    text = (folder / "plotter.cuts.tsv").read_text()
     # od with its provenance (the W1 fixes' export)
     assert "\nplotter.servo_cable\tCF9_3X014\t3\t0.14\t4 (sourced)\t" in text, text[:600]
     assert "# not bought by the metre: plotter.servo_lead" in text

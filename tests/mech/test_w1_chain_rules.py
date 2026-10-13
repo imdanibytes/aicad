@@ -379,6 +379,63 @@ def test_a_follower_is_refused_in_one_way(listed):
         "on) or on a still part" in message, message
 
 
+class CarriedLift(PenLift):
+    """The rules re-review's N1 (`p_follower_carried.py`): the collar carried by a kept Slide and lifted by a
+    Follower riding on a Swing, a cable from the collar to a post."""
+
+    listed = ("slide", "swing")
+
+    def build(self):
+        from aicad import deg
+        from aicad.parts import Servo, ServoHorn
+
+        self.servo = Servo("SG90").at(0 * mm, 0 * mm, 0 * mm, axis="+x")
+        self.horn = ServoHorn("SG90", "single").at(30.3 * mm, 0 * mm, 0 * mm, axis="+x")
+        self.collar = Collar()
+        self.post = Post()
+        self.slide = mech.Slide(self.servo, along="+x", range=(-20 * mm, 20 * mm), at=0 * mm,
+                                carried=[self.horn, self.collar])
+        self.swing = mech.Swing(self.horn, about=self.servo.shaft, range=(0 * deg, 30 * deg), rides=[self.servo])
+        self.follow = mech.Follower(self.collar, along="+z", rides_on=self.swing)
+        self.c = Cable("CF9_4X05", ends=(self.collar.j, self.post.t))
+
+
+@pytest.mark.parametrize("listed", [("slide", "swing"), ("slide",)])
+def test_a_follower_lifting_a_part_a_kept_slide_carries_is_refused(listed):
+    """Fix batch 2 (rules re-review N1): a Slide that carries the collar covered the Follower that lifts it, so its
+    lift was never sampled and all ten lines passed; a Train's slid member is the only one a Slide covers."""
+    message = _refused(type("CarriedLift", (CarriedLift,), {"listed": listed})())
+    assert "c's j moves with collar's motion, a Follower (Follower(collar on horn)), which cables_ok can't sample" \
+        in message, message
+
+
+class StillPosts(PenLift):
+    """The rules re-review's M1 (`p_follower_listed.py`): a Follower in by= that moves no cable's end or clip."""
+
+    listed = ("swing", "follow")
+
+    def build(self):
+        from aicad import deg
+        from aicad.parts import Servo, ServoHorn
+
+        self.servo = Servo("SG90").at(0 * mm, 0 * mm, 0 * mm, axis="+x")
+        self.horn = ServoHorn("SG90", "single").at(30.3 * mm, 0 * mm, 0 * mm, axis="+x")
+        self.collar = Collar()
+        self.post = Post()
+        self.post2 = type("Post2", (Post,), {"at_y": 120.0, "at_z": 40.0})()
+        self.swing = mech.Swing(self.horn, about=self.servo.shaft, range=(0 * deg, 30 * deg), rides=[self.servo])
+        self.follow = mech.Follower(self.collar, along="+z", rides_on=self.swing)
+        self.c = Cable("CF9_4X05", ends=(self.post2.t, self.post.t))
+
+
+def test_a_follower_in_by_that_moves_no_cable_is_told_to_leave_it_out():
+    """Fix batch 2 (rules re-review M1): it was told to end the cable on a part a Slide or a Swing moves, which it
+    already does; the fix that works is to leave the Follower out of by=."""
+    message = _refused(StillPosts())
+    assert "by= lists a Follower (Follower(collar on horn)), which moves no cable's end, clip or chain here: " \
+        "leave it out of by=" in message, message
+
+
 class ArmLift(PenLift):
     """The collar swung on the servo's shaft itself (no Follower): a span a Swing moves."""
 

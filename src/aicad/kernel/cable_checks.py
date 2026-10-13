@@ -6,7 +6,9 @@ the fix.
 All lengths mm."""
 import math
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+
+import numpy as np
 
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.part import port_origin
@@ -15,10 +17,11 @@ from aicad.kernel.cables import cable_plan, solve_cable
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.units import rel
 from aicad.parts import cable_rules as cr
-from aicad.parts.cable_path import Motion, room, sample
+from aicad.parts.cable_path import Motion, Way, _place, room, sample, solve
 
 # one run's solved and sampled cables: (id(node), id(cable), the motions' ids) -> Facts (`run_checks` sets it)
 _FACTS: ContextVar[dict | None] = ContextVar("aicad_cable_facts", default=None)
+ROOM_POSES = 32  # a span broken over many sampled poses: the room it needs is read at this many of them, spread
 
 
 def _mm(x: float) -> str:
@@ -28,13 +31,22 @@ def _mm(x: float) -> str:
 @dataclass
 class Facts:
     """A cable as `cables_ok` reads it: `solved` at the built pose; each free span's `sampled` (None: no listed
-    motion moves its ends apart: one length); `free` its worst free length (each span's worst, its bound in);
-    `bound` the bounds summed."""
+    motion moves its ends apart: one length) and `moves` (its ends' `stop_moves`); `free` its worst free length
+    (each span's worst, its bound in), nan when a span has no length at some pose (`unsolved`: it can't turn there,
+    and a chord is never counted for it); `bound` the bounds summed; `rooms` each broken span's room, read once."""
 
     solved: object
     sampled: list
     free: float
     bound: float
+    moves: list = field(default_factory=list)
+    rooms: dict = field(default_factory=dict)
+
+    @property
+    def unsolved(self) -> list:
+        """`[(free span, its sample or None), ...]`: the spans with no length as built or at a sampled pose."""
+        return [(fr, s) for fr, s in zip(self.solved.free, self.sampled)
+                if fr.span is None or (s is not None and s.broken is not None)]
 
 
 def _moved_by(motion, part) -> bool:
@@ -85,18 +97,19 @@ def facts(node: Built, cable, motions) -> Facts:
         return store[key]
     solved = solve_cable(node, cable, None, cable_plan(node, cable))
     ranges = [Motion(m.lo, m.hi, m.at, turn=isinstance(m, Swing)) for m in motions]
-    sampled, free, bound = [], 0.0, 0.0
+    sampled, free, bound, moves = [], 0.0, 0.0, []
     for f in solved.free:
         moves_a, moves_b = stop_moves(node, f.stop_a, motions), stop_moves(node, f.stop_b, motions)
+        moves.append((moves_a, moves_b))
         if moves_a == moves_b:  # moved together, or not at all: one length
             sampled.append(None)
-            free += f.length
+            free += f.length if f.span is not None else math.nan  # a span that can't turn has none: never its chord
             continue
         s = sample(f.way_a, f.way_b, f.radius, moves_a, moves_b, ranges)
         sampled.append(s)
-        free += s.worst if not math.isnan(s.worst) else f.length
+        free += s.worst if f.span is not None and s.broken is None else math.nan
         bound += s.bound
-    out = Facts(solved, sampled, free, bound)
+    out = Facts(solved, sampled, free, bound, moves)
     if store is not None:
         store[key] = out
     return out
@@ -194,32 +207,90 @@ def _bend(node, decl, f: Facts):
 
 def _movable(free):
     """The end of a span to move (Decision 10): a clip, a junction or a plain port, never a chain's bracket or a
-    part's own cable exit; `(label, other's label)`."""
+    part's own cable exit; `(label, other's label)`, or None when neither end may move (a part's exit straight into a
+    bracket, or bracket to bracket)."""
     from aicad.parts.cables import is_exit
 
-    a_ok = free.stop_a[0] == "port" and not is_exit(free.stop_a[1])
-    return (free.a, free.b) if a_ok else (free.b, free.a)
+    def ok(stop):
+        return stop[0] == "port" and not is_exit(stop[1])
+
+    if ok(free.stop_a):
+        return free.a, free.b
+    return (free.b, free.a) if ok(free.stop_b) else None
+
+
+def _broken(node, decl, f: Facts, free, s) -> tuple:
+    """`(where, have, need)` for a span with no length (Facts.unsolved): as built, or else the sampled pose at which
+    it needs the most room, `have` its ends' distance there and `need` the room `cable_path.room` gives (None: no
+    distance along that line gives a span: a port must turn; reported at the first such pose). Read at up to
+    `ROOM_POSES` of its broken poses, spread over them, and kept on `f`."""
+    if free.index in f.rooms:
+        return f.rooms[free.index]
+    if free.span is None or s is None or not s.motions:
+        out = ("as built", math.dist(free.way_a.point, free.way_b.point), room(free.way_a, free.way_b, free.radius))
+        f.rooms[free.index] = out
+        return out
+    motions = decl.motions
+    moves_a, moves_b = f.moves[free.index]
+    axes = []  # the sampler's grid again: each motion's range at its spacing (`cable_path.sample`)
+    for k, h in zip(s.motions, s.steps):
+        m = motions[k]
+        axes.append(np.linspace(m.lo, m.hi, max(2, round((m.hi - m.lo) / h) + 1) if h > 0 else 2))
+    grid = np.stack(np.meshgrid(*axes, indexing="ij"), axis=-1).reshape(-1, len(axes))
+    ats = [motions[k].at for k in s.motions]
+    pa, da = _place(free.way_a, moves_a, s.motions, ats, grid)
+    pb, db = _place(free.way_b, moves_b, s.motions, ats, grid)
+    lengths, _ = solve(pa, da, pb, db, free.radius)
+    bad = np.nonzero(np.isnan(lengths))[0]
+    if not len(bad):  # the grid again solves everywhere: the sampler's first broken pose
+        bad = np.array([int(np.argmin(np.abs(grid - np.asarray(s.broken)).sum(axis=-1)))])
+    if len(bad) > ROOM_POSES:
+        bad = bad[np.unique(np.linspace(0, len(bad) - 1, ROOM_POSES).round().astype(int))]
+    best = None
+    for i in bad:
+        a, b = Way(tuple(pa[i]), tuple(da[i])), Way(tuple(pb[i]), tuple(db[i]))
+        have, need = math.dist(a.point, b.point), room(a, b, free.radius)
+        if need is None:
+            best = (i, have, None)
+            break
+        if best is None or need - have > best[2] - best[1]:
+            best = (i, have, need)
+    i, have, need = best
+    out = (f"at {pose_text(motions, s.motions, tuple(float(x) for x in grid[i]))}", have, need)
+    f.rooms[free.index] = out
+    return out
+
+
+def _no_length(node, decl, f: Facts) -> str | None:
+    """The spans that have no length, each with its pose (the turn line's), or None: a span that can't turn counts
+    no chord (W1 spec §7: "never a chord")."""
+    spans = [f"{_span_text(free)} can't turn at R{free.radius:g} {_broken(node, decl, f, free, s)[0]}"
+             for free, s in f.unsolved]
+    return "; ".join(spans) if spans else None
 
 
 def _turn(node, decl, f: Facts):
     cable, spec = decl.cable, decl.cable.spec
-    for free, s in zip(f.solved.free, f.sampled):
-        at_pose = None if s is None else s.broken
-        if free.span is None or at_pose is not None:
-            k = spec.k_moving if free.moving else spec.k_fixed
-            where = "as built" if free.span is None else f"at {pose_text(decl.motions, s.motions, at_pose)}"
-            need = room(free.way_a, free.way_b, free.radius)
-            have = math.dist(free.way_a.point, free.way_b.point)
-            move, other = _movable(free)
-            fix = (f"a turn this sharp needs {_mm(need)}: move {move} {_mm(need - have)} further from {other}, or turn "
-                   f"its port toward it" if need is not None else
+    for free, s in f.unsolved:
+        k = spec.k_moving if free.moving else spec.k_fixed
+        where, have, need = _broken(node, decl, f, free, s)
+        ends = _movable(free)
+        if ends is None:  # a part's exit straight into a chain's bracket, or bracket to bracket: nothing to move
+            fix = ("neither end is one to move (a part's own exit, a chain's bracket): add a clip between them (a port "
+                   "in via=), or turn the part")
+        else:
+            move, other = ends
+            fix = (f"a turn this sharp needs {_mm(need)}: move {move} {_mm(need - have)} further from {other}, or "
+                   f"turn its port toward it" if need is not None else
                    f"no distance along that line gives one: turn {move}'s port (its n) toward {other}")
-            message = (f"{_span_text(free)} can't turn at R{free.radius:g} "
-                       f"({'k_moving' if free.moving else 'k_fixed'} {k.value:g}·{spec.od.value:g}mm, "
-                       f"{k.source.title}) {where}: {_mm(have)} between them, {fix}")
-            if spec.stock is not None:  # a stock lead's 10·d is aicad's choice: a warning
-                return PASS, message + ", or allow('cable-turn', reason=...)", "cable-turn", ()
-            return FAIL, message, None, ()
+        message = (f"{_span_text(free)} can't turn at R{free.radius:g} "
+                   f"({'k_moving' if free.moving else 'k_fixed'} {k.value:g}·{spec.od.value:g}mm, "
+                   f"{k.source.title}) {where}: {_mm(have)} between them, {fix}")
+        if spec.stock is not None:  # a stock lead's 10·d is aicad's choice: a warning; its length and reach fail
+            return PASS, (message + " (its 10·d is aicad's choice, so this is a warning, cable-turn; but a span "
+                          "that can't turn has no length, so its reaches and length lines fail until it turns)"), \
+                "cable-turn", ()
+        return FAIL, message, None, ()
     radii = sorted({(fr.radius, fr.moving) for fr in f.solved.free})
     words = ", ".join(f"R{r:g} ({'k_moving: its ends move apart' if m else 'k_fixed'})" for r, m in radii)
     return PASS, f"every free span turns at its radius as built and at every sampled pose: {words}", None, ()
@@ -404,6 +475,11 @@ def _reaches(node, decl, f: Facts):
                           f"the lead were cut off; to keep it, end the lead at a junction (Cable(\"{lead}\", "
                           f"ends=(motor.lead, junction))) and run this cable from there"), None, ()
         return PASS, f"{rel(node, cable)} is cut to length (its length line): no fixed length to reach", None, ()
+    unsolved = _no_length(node, decl, f)
+    if unsolved:  # never a chord: no need to compare
+        return FAIL, (f"{rel(node, cable)} has no path to measure where {unsolved}: a span that can't turn has no "
+                      f"length (aicad never counts its chord), so its reach is not checked: the turn line's fix "
+                      f"first"), None, ()
     ends = end_terms(cable)
     need = f.free + f.solved.chain_length + sum(e[1] for e in ends)
     have, words = _have(cable)
@@ -424,6 +500,7 @@ def _strain(node, decl, f: Facts):
         return PASS, "rides no chain: no strain relief to check", None, ()
     clamped = {id(port): i for i, port in clamp_spans(cable, f).items()}
     worst = {fr.index: _worst(fr, s) for fr, s in zip(f.solved.free, f.sampled)}
+    broken = {fr.index for fr, _ in f.unsolved}
     lines, warn = [], None
     for chain in cable.chains:
         name = rel(node, chain)
@@ -440,6 +517,10 @@ def _strain(node, decl, f: Facts):
             if clamp == "bracket":
                 lines.append(f"{name}.{end} at its bracket's own clamp")
                 continue
+            if clamped[id(clamp)] in broken:  # never a chord
+                return FAIL, (f"{name}.{end}'s clamp {rel(node, clamp.owner)}.{clamp.name}: its span from the bracket "
+                              f"can't turn ({_no_length(node, decl, f)}), so its distance is not measured: the turn "
+                              f"line's fix first"), None, ()
             run = worst[clamped[id(clamp)]]
             limit = cr.CLAMP_MAX.value * d
             if run > limit + 1e-9:
@@ -461,6 +542,10 @@ def _end_words(name: str, allowance: float, provenance: str) -> str:
 
 def _length(node, decl, f: Facts):
     cable, spec = decl.cable, decl.cable.spec
+    unsolved = _no_length(node, decl, f)
+    if unsolved:  # no record: the cut list is never written from a chord
+        return FAIL, (f"{rel(node, cable)}: no length where {unsolved}: a span that can't turn has no length (aicad "
+                      f"never counts its chord), so no cut: the turn line's fix first"), None, ()
     t = length_terms(cable, f)
     worst, shortest = extreme_pose(decl, f), extreme_pose(decl, f, shortest=True)
     slack = "typical" if cable.slack == cr.SLACK.value else "given"
@@ -521,17 +606,22 @@ def _length(node, decl, f: Facts):
 
 
 def _slack(node, decl, f: Facts):
-    cable = decl.cable
-    lines = []
+    lines, unmeasured = [], []
+    broken = {fr.index for fr, _ in f.unsolved}
     for free, s in zip(f.solved.free, f.sampled):
+        if free.index in broken:  # never a chord
+            unmeasured.append(f"{_span_text(free)}: not measured (it can't turn "
+                              f"{_broken(node, decl, f, free, s)[0]}: the turn line)")
+            continue
         if s is None or not s.motions or math.isnan(s.worst):
             continue
         excess = s.worst - s.bound - s.shortest
         lines.append(f"{_span_text(free)}: {_mm(excess)} at its shortest "
                      f"({pose_text(decl.motions, s.motions, s.shortest_at)})")
-    if not lines:
+    taken = "; ".join(lines) + ": a loop or a clip takes it up (drawn taut)" if lines else ""
+    if not lines and not unmeasured:
         return PASS, "no free span changes length with the listed motions", None, ()
-    return PASS, "; ".join(lines) + ": a loop or a clip takes it up (drawn taut)", None, ()
+    return PASS, "; ".join(x for x in (taken, *unmeasured) if x), None, ()
 
 
 def _current(node, decl, f: Facts):
@@ -563,6 +653,8 @@ def _resistance(node, decl, f: Facts):
     cable, spec = decl.cable, decl.cable.spec
     if spec.mm2 is None:
         return PASS, f"{spec.name}'s core section is unpublished: not checked", None, ()
+    if f.unsolved:  # never a chord
+        return PASS, (f"not checked: no length where {_no_length(node, decl, f)} (the turn line's fix first)"), None, ()
     cut = length_terms(cable, f)["cut"]
     ohm = cr.loop_resistance(spec.mm2.value, cut)
     if ohm is None:

@@ -44,9 +44,10 @@ class Rig(Assembly):
     pos: Length = 0 * mm
     side = None  # a cable straight from the carriage to the base's side: a span across the slide
     carriage_kind = Carriage
+    base_kind = Base
 
     def build(self):
-        self.base = Base()
+        self.base = self.base_kind()
         spec = self.chain_name if isinstance(self.chain_name, fd.ChainSpec) else fd.drag_chain(self.chain_name)
         h = spec.outer_h.value
         self.chain = DragChain(spec=spec, stroke=300 * mm, position=self.pos, separator=self.separator,
@@ -161,6 +162,52 @@ def test_a_span_that_cant_turn_is_named_with_the_room_it_needs():
     assert not turn.passed and "its span 0 (carriage.u to chain.moving) can't turn at R45 (k_fixed 5·9mm" in \
         turn.message and "as built" in turn.message and "a turn this sharp needs" in turn.message and \
         "move carriage.u" in turn.message, turn.message
+
+
+class Side(Base):
+    """The base with a port `s` 50mm behind mid-stroke, 10mm across, at the junctions' height, facing +y: a cable from
+    j0 turns there as built (102mm apart), and can't once the carriage is past 19mm (the verifier's probe)."""
+
+    def build(self):
+        super().build()
+        self.s_frame = Datum.frame(at=(-50 * mm, -10 * mm, 105.65 * mm), normal="+y")
+        self.port("s", self.s_frame)
+
+
+class Sided(Rig):
+    cables = ()
+    base_kind = Side
+
+    def build(self):
+        super().build()
+        self.cside = Cable("CF9_4X05", ends=(self.carriage.j0, self.base.s))
+
+
+@pytest.fixture(scope="module")
+def sided():
+    result = build(Sided())
+    return {c.name.removeprefix("cables_ok(").replace("): ", ":"): c for c in result.checks}
+
+
+def test_a_span_that_cant_turn_at_a_sampled_pose_names_the_room_there(sided):
+    """W1 fixes (task 5 review 1): the span turns as built, so the room is read at its broken poses, not as built
+    ("102mm between them, ... needs 102mm: move 0mm" was the as-built gap): past some pose no distance along the line
+    gives a span at R27.5, so the fix is to turn the port."""
+    turn = sided["cside:turn"]
+    assert not turn.passed and "its span 0 (carriage.j0 to base.s) can't turn at R27.5 (k_moving" in turn.message and \
+        "at -o pos=" in turn.message and "no distance along that line gives one: turn carriage.j0's port (its n) " \
+        "toward base.s" in turn.message, turn.message
+    assert "102mm between them" not in turn.message
+
+
+def test_a_span_with_no_length_at_a_sampled_pose_has_no_cut(sided):
+    """W1 fixes (soundness 4): the worst over the poses that solve is not the span's worst: no cut, no record."""
+    length = sided["cside:length"]
+    assert not length.passed and "cside: no length where its span 0 (carriage.j0 to base.s) can't turn at R27.5 at " \
+        "-o pos=" in length.message and "the turn line's fix first" in length.message, length.message
+    assert not length.inputs
+    assert "cut to length" in sided["cside:reaches"].message  # no fixed length to reach: the length line fails
+    assert "its span 0 (carriage.j0 to base.s): not measured (it can't turn at -o pos=" in sided["cside:slack"].message
 
 
 def test_a_span_across_the_slide_turns_at_k_moving_and_is_sampled():

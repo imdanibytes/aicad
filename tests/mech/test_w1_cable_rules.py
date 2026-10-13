@@ -115,6 +115,32 @@ def test_a_stock_lead_too_short_names_the_shortfall_and_the_fix():
         "a junction nearer motor and an extension Cable from it" in reaches.message, reaches.message
 
 
+class TurnAllowed(Rig):
+    """The lead leaves 10mm to the junction's side: no span turns at its 10·d (R40) as built; cable-turn allowed."""
+
+    motor_y = 10.0
+
+    def build(self):
+        super().build()
+        self.allow("cable-turn", reason="a test: the lead bends tighter than aicad's 10·d")
+
+
+def test_a_span_that_cant_turn_counts_no_chord():
+    """W1 fixes (soundness 4): a stock lead's span that can't turn at 10·d is only a warning (allowed here), but it has
+    no length there: reaches and length fail, naming the span and pointing at the turn line, and never count its
+    100.5mm chord (the lead needs more than the chord at any radius); no cut, no record for the cut list."""
+    result = build(TurnAllowed())
+    rules = {c.name.removeprefix("cables_ok(").replace("): ", ":"): c for c in result.checks}
+    turn = rules["lead:turn"]
+    assert turn.passed and turn.warns == "cable-turn" and "as built: 100.5mm between them" in turn.message
+    span = "its span 0 (motor.lead to carriage.j) can't turn at R40 as built"
+    for rule in ("reaches", "length"):
+        line = rules[f"lead:{rule}"]
+        assert not line.passed and span in line.message and "aicad never counts its chord" in line.message and \
+            "the turn line's fix first" in line.message, line.message
+    assert not rules["lead:length"].inputs and "110.5mm" not in rules["lead:reaches"].message
+
+
 def test_a_stock_lead_is_not_cut(rules):
     """A stock lead comes in its length: its length line gives the run, not a cut (the reaches line compares)."""
     length = rules["lead:length"]

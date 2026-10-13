@@ -58,12 +58,14 @@ class Group:
 @dataclass
 class MemberBeam:
     """A beam of a member: the frame's `beam`, the station `groups` it spans (in order), from height `h0` to `h1`
-    along the member's axis."""
+    along the member's axis; `ends`, the groups whose stations hold each end (two where an end lies on the boundary
+    between them, whatever the overlap's rounding): a beam's moment peaks at its ends, where they are read."""
 
     beam: Beam
     groups: list
     h0: float = 0.0
     h1: float = 0.0
+    ends: tuple = ((), ())
 
 
 @dataclass
@@ -305,7 +307,11 @@ def _beam(frame: Frame, m: Member, groups: list, h0: float, h1: float, n0: int, 
     A, I1, I2, J = L / flex
     beam = Beam(n0, n1, m.e, m.g, A, I1, I2, J, KAPPA.value * A, KAPPA.value * A, tuple(y), tag=(m.name, h0, h1))
     frame.beams.append(beam)
-    m.beams.append(MemberBeam(beam, [g for _, g in spanned], h0, h1))
+
+    def holding(h):  # within 1µm of a station's interval (tolerance): an end on a boundary is both stations'
+        return tuple(g for g in groups if g.s - g.w / 2 - 1e-3 <= h <= g.s + g.w / 2 + 1e-3)
+
+    m.beams.append(MemberBeam(beam, [g for _, g in spanned], h0, h1, (holding(h0), holding(h1))))
 
 
 def member_modulus(data, part, profile, axis, built: Built) -> float:

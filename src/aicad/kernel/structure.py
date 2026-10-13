@@ -242,6 +242,9 @@ def _forces_at(fe: np.ndarray, t: float) -> tuple:
     return (-fe[0], -fe[1], -fe[2], -fe[3], -fe[4] * (1 - t) + fe[10] * t, -fe[5] * (1 - t) + fe[11] * t)
 
 
+NOISE = 1e-9  # a moment under this share of a station's other actions (N·mm) is a solve's rounding (tolerance)
+
+
 def _stress(sec, axes, forces, kt: float = 1.0) -> tuple[float, float, float]:
     """`(σ_eq, gradient depth, the Kt it took)`: the largest von Mises stress over the section's boundary (normal from
     N and the two moments on the effective section, `kt` times it on a hole's edge; shear 1.5V/A + T·t/J), and the
@@ -263,10 +266,13 @@ def _stress(sec, axes, forces, kt: float = 1.0) -> tuple[float, float, float]:
     at_hole = kt * max((sigma(p, q) for p, q in sec.hole_edge), default=0.0)
     took = kt if at_hole > best else 1.0
     best = max(best, at_hole)
-    thin = min(sec.extent(e1), sec.extent(e2))
+    thin = sec.thinnest  # the outline's least width, any way (fuzz B7: not along the principal axes, a square's any)
     tau = 1.5 * math.hypot(Vy, Vz) / sec.area_eff + abs(T) * thin / sec.j
     grad = M1 * f / sec.i1_eff - M2 * e1 / sec.i2_eff
-    depth = sec.extent(grad / np.linalg.norm(grad)) if np.linalg.norm(grad) > 1e-12 else thin
+    # the depth along the bending gradient where it bends; where its moment is rounding next to what else it carries
+    # (a station at a moment's zero, or none), its depth for any bending: a noise gradient's direction set L/d (B9)
+    bends = float(np.linalg.norm(moment)) > NOISE * (abs(T) + (abs(N) + math.hypot(Vy, Vz)) * sec.depth)
+    depth = sec.extent(grad / np.linalg.norm(grad)) if bends and np.linalg.norm(grad) > 1e-12 else sec.deepest
     return math.sqrt(best * best + 3 * tau * tau), depth, took
 
 
@@ -318,7 +324,9 @@ def _readings(model, case: Case, bound: str, path: Path, profile, decl) -> Readi
             frame = model.tied(bound, extra=tuple(extra))
     r.held_by = [sp[0].what for sp in extra]
     r.sol = sol
-    r.rotation = float(np.abs(sol.u[:, 3:]).max())
+    # the largest rotation's size, not its largest world component: a frame turned 45deg read a fold 1/sqrt2 small
+    # (fuzz B6)
+    r.rotation = float(np.linalg.norm(sol.u[:, 3:], axis=1).max())
     r.deflection = max((float(np.linalg.norm(sol.u[k][:3])) for k in loads), default=0.0)
     if case.belt is not None:
         r.slack = sum(float(c.force @ sol.u[k][:3]) for k, cs in model.load_nodes.items() for c in cs
@@ -341,16 +349,23 @@ def _readings(model, case: Case, bound: str, path: Path, profile, decl) -> Readi
             fe = sol.beam_ends[index[id(mb.beam)]]
             axes = _axes(frame.nodes[mb.beam.i], frame.nodes[mb.beam.j], mb.beam.y)[1]
             s0, s1 = mb.h0, mb.h1
-            for g in mb.groups:
-                t = min(1.0, max(0.0, (g.s - s0) / (s1 - s0)))
+            # its stations, then its ends (fuzz B2: a point load's moment peaks at a beam's end, a support's face or
+            # a load's node, which a station touches or not as the overlap rounds), each on the section there
+            reads = [(g.s, min(1.0, max(0.0, (g.s - s0) / (s1 - s0))), g, True) for g in mb.groups]
+            reads += [(h, t, g, False) for h, t, at in ((s0, 0.0, mb.ends[0]), (s1, 1.0, mb.ends[1])) for g in at]
+            for at, t, g, own in reads:
                 forces = _forces_at(fe, t)
                 sigma, depth, kt = _stress(g.section, axes, forces, d.KT_HOLE.value)
-                squeezed[g.s] = (g.w, max(squeezed.get(g.s, (0.0, 0.0))[1], -forces[0]))
-                zone = next((why for h, why in zones if abs(h - g.s) < max(depth, 1e-6)), "")
-                st = Station(name, g.s, sigma, allow, sigma / allow.value.value, forces, kt, zone, depth, g.section)
-                if not zone and (worst is None or st.use > worst.use):
+                if own:
+                    squeezed[g.s] = (g.w, max(squeezed.get(g.s, (0.0, 0.0))[1], -forces[0]))
+                # a joint's or a contact's Saint-Venant zone is the joint check's; a load's or a support's is read,
+                # M·c/I on the gross section at its node or face (fuzz B2: skipped, nothing rated a cantilever's root
+                # or a short stub)
+                zone = next((why for h, why in zones if why not in READ and abs(h - at) < max(depth, 1e-6)), "")
+                st = Station(name, at, sigma, allow, sigma / allow.value.value, forces, kt, zone, depth, g.section)
+                if not zone and (worst is None or _more(st.use, worst.use)):
                     worst = st
-                if peak is None or st.use > peak.use:
+                if peak is None or _more(st.use, peak.use):
                     peak = st
         if squeezed:  # a strut is compressed along its length: a ply's local compression in a lap is not one
             total = sum(w for w, _ in squeezed.values())
@@ -658,6 +673,7 @@ def _found(model, bound: str, held, part: str, mode=None) -> str:
         supports = ", ".join(dict.fromkeys(named)) or "none"
     near = model.near.get(part, [])
     on = [nb for nb in near if nb in model.members and nb != part]
+    on.sort(key=lambda nb: frozenset((part, nb)) not in model.read_jointed)  # its joint() read as a contact first
     off = [nb for nb in near if nb not in model.members]
     rides = _riding(model, bound, part, mode)
     if rides:  # A1: free along its sliding joints, the axis' own motion (the Task 8 review's minor 2: not a screw)
@@ -665,6 +681,10 @@ def _found(model, bound: str, held, part: str, mode=None) -> str:
         fix = (f"{part} slides along {axis} on its sliding joints ({', '.join(slid)}): that is its axis' motion, "
                f"which its drive holds, not the frame: size a push along it with mech.drives and load {part} across "
                f"its rods here, or hold it where its drive does (supports=[Support(<a port of {part}>)])")
+    elif on and frozenset((part, on[0])) in model.read_jointed:
+        fix = (f"the joint() between {part} and {on[0]} is read as their contact (its faces touch), which only bears: "
+               f"screw {part} to {on[0]} (holes that line up: screw_fits(..., load=) rates them), or hold it: "
+               f"supports=[Support(<a port of {part}>)]")
     elif on:
         fix = (f"screw {part} to {on[0]} (holes that line up: screw_fits(..., load=) rates them), or a joint(), "
                f"or hold it: supports=[Support(<a port of {part}>)]")
@@ -805,6 +825,9 @@ def _placed(b, v) -> np.ndarray:
 
     out = np.asarray(placed_direction(b, v), float)
     return out / np.linalg.norm(out)
+
+
+READ = ("a load", "a support")  # the zones whose stresses holds reads (fuzz B2); a joint's or a contact's it skips
 
 
 def _zones(model, name: str, m) -> list:

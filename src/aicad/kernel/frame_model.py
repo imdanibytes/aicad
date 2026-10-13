@@ -72,6 +72,9 @@ class Model:
     base_ties: int = 0
     held_joints: dict = field(default_factory=dict)  # id(Held) -> the Joint of its screw group, rated from its reaction
     near: dict = field(default_factory=dict)  # a path part -> the children it joins (belts left out): a mechanism's fix
+    # pairs whose joint() is read as what else joins them (faces that touch: a contact), not as a rigid bare joint():
+    # a mechanism's fix says so (fuzz B10: it offered "or a joint()", which was there)
+    read_jointed: set = field(default_factory=set)
 
     def tied(self, bound: str, supports: bool = True, extra: tuple = ()) -> Frame:
         """The frame with its joints, bonds and (when `supports`) supports and the `extra` spares tied for `bound` (a
@@ -319,6 +322,8 @@ def build_model(node, graph, path: list, profile, links: dict, carried: list, he
             for bound, dofs in (("rigid", (1, 2, 4, 5)), ("pinned", (1, 2))):
                 model.bonds.append(("slide", t.a, t.b, Tie(i, k, _frame_of(t.axis), dofs, tag=("slide", t)), t,
                                     bound))
+        if link.jointed is None and graph.joined(a, b):
+            model.read_jointed.add(frozenset((a, b)))
         if link.jointed is not None and not (link.screws or link.contacts or link.touch or link.slides):
             jd = link.jointed
             i, k = members[jd.a].attach(frame, jd.point), members[jd.b].attach(frame, jd.point)

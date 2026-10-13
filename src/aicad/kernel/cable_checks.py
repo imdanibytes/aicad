@@ -561,13 +561,120 @@ def _obstacles(node: Built) -> list:
     return store["obstacles"]
 
 
+CLEAR_POSES = 1000  # a span whose ends move apart: at most this many of its sampled poses read against its stops'
+# parts (spread evenly over its grid, each motion's ends kept, its worst and shortest poses too)
+
+
+def _clear_grid(decl, s) -> tuple:
+    """`(poses, whole)`: the poses `s` (a `Sampled`) was sampled at, (N, len(s.motions)), at most `CLEAR_POSES` of its
+    grid spread evenly (each motion's ends kept), and its worst and shortest; `whole` whether that is its whole
+    grid."""
+    axes = []
+    for k, h in zip(s.motions, s.steps):
+        m = decl.motions[k]
+        axes.append([m.lo, m.hi, int(round((m.hi - m.lo) / h)) + 1 if h > 0 else 1])
+    whole = math.prod(n for _, _, n in axes) <= CLEAR_POSES
+    while math.prod(n for _, _, n in axes) > CLEAR_POSES:  # the longest axis thinned first
+        widest = max(axes, key=lambda a: a[2])
+        widest[2] = max(2, widest[2] // 2 + 1)
+    grid = np.stack(np.meshgrid(*(np.linspace(lo, hi, n) for lo, hi, n in axes), indexing="ij"), axis=-1)
+    grid = grid.reshape(-1, len(axes))
+    extra = [p for p in dict.fromkeys(q for q in (s.worst_at, s.shortest_at) if q)  # a refined pose is off the grid
+             if not np.any(np.all(np.abs(grid - np.asarray(p)) <= 1e-9, axis=1))]
+    return np.concatenate([grid, np.asarray(extra, dtype=float).reshape(-1, len(axes))]), whole
+
+
+def _moved_trsf(moves: dict, keys, ats, pose):
+    """The transform `moves` (`stop_moves`' dict) gives at `pose` (a position per motion of `keys`, built at `ats`):
+    its turns first, then its shifts, as `cable_path._place` moves a waypoint; None when nothing moves."""
+    from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
+
+    turn, shift, moved = gp_Trsf(), np.zeros(3), False
+    for j, k in enumerate(keys):
+        move = moves.get(k)
+        if move is not None and move[0] == "turn" and pose[j] != ats[j]:
+            t = gp_Trsf()
+            t.SetRotation(gp_Ax1(gp_Pnt(*move[1]), gp_Dir(*move[2])), math.radians(pose[j] - ats[j]))
+            turn, moved = t.Multiplied(turn), True
+    for j, k in enumerate(keys):
+        move = moves.get(k)
+        if move is not None and move[0] == "shift" and pose[j] != ats[j]:
+            shift, moved = shift + (pose[j] - ats[j]) * np.asarray(move[1], dtype=float), True
+    if not moved:
+        return None
+    out = gp_Trsf()
+    out.SetTranslation(gp_Vec(*shift))
+    return out.Multiplied(turn)
+
+
+def _piece_box(piece, rho: float) -> tuple:
+    """`(lo, hi)`: a box holding `piece`'s pipe at radius `rho`: its start, middle and end, an arc's sag between them
+    (R(1 − cos(θ/4))) and `rho` around."""
+    pts = np.asarray([piece.start, getattr(piece, "mid", piece.start), piece.end], dtype=float)
+    sag = piece.radius * (1 - math.cos(piece.angle / 4)) if hasattr(piece, "angle") else 0.0
+    return pts.min(axis=0) - rho - sag, pts.max(axis=0) + rho + sag
+
+
+def _flexing(node, decl, f: Facts, fr, s, sat, units) -> tuple:
+    """A span whose ends move apart (W1 fix batch 4, final review I1: `turns` leaves a cable's stops' parts out, so
+    such a span was read against them as built only) against the parts its stops sit on, at its sampled poses
+    (`_clear_grid`), each such part where its stop's motions put it, the span less its first and last d/2 where a
+    stop sits on that part: `(met, poses, whole)`, met `(unit, at, pose, transform, span)` at the first that reaches
+    more than `CONTACT` into one (None: none), the poses read and whether they are its whole grid."""
+    from aicad.kernel.measure import _EPS, _box_gap, _unit
+    from aicad.parts.cable_path import spans
+
+    cable = decl.cable
+    r = cable.spec.od.value / 2
+    moves = f.moves[fr.index]
+    seated = [(u, [id(u.part) in x for x in sat]) for u, _ in _obstacles(node) if any(id(u.part) in x for x in sat)]
+    if not seated:
+        return None, 0, True
+    grid, whole = _clear_grid(decl, s)
+    ats = [decl.motions[k].at for k in s.motions]
+    pa, da = _place(fr.way_a, moves[0], s.motions, ats, grid)
+    pb, db = _place(fr.way_b, moves[1], s.motions, ats, grid)
+    solved = spans([(Way(tuple(pa[i]), tuple(da[i])), Way(tuple(pb[i]), tuple(db[i])), fr.radius)
+                    for i in range(len(grid))])
+    rho = r - cr.CONTACT.value
+    for i, found in enumerate(solved):
+        if found is None:  # can't turn here: the turn line's (the sampler read it)
+            continue
+        made = {}
+        for u, at in seated:
+            trsf = _moved_trsf(moves[0] if at[0] else moves[1], s.motions, ats, grid[i])
+            other = _unit(units, u)
+            box = other.box_at(trsf)
+            if box.IsVoid():
+                continue
+            corner_lo, corner_hi = box.CornerMin(), box.CornerMax()
+            lo_b, hi_b = (corner_lo.X(), corner_lo.Y(), corner_lo.Z()), (corner_hi.X(), corner_hi.Y(), corner_hi.Z())
+            key = tuple(at)
+            if key not in made:
+                made[key] = _trimmed(found.pieces, r if at[0] else 0.0, r if at[1] else 0.0)
+            near = [p for p in made[key] if all(a <= hb and b >= la for a, b, la, hb in
+                                                zip(*_piece_box(p, rho), lo_b, hi_b))]
+            if not near:  # every piece's box clear of the part's
+                continue
+            pieces = _pipes(cable, near, rho)
+            if pieces is None or _box_gap(pieces, other, None, trsf) > 0:
+                continue
+            value, _ = pieces.distance(other, None, trsf)
+            if value <= _EPS:
+                return (u, at, tuple(float(x) for x in grid[i]), trsf, found), len(grid), whole
+    return None, len(grid), whole
+
+
 def _clear(node, decl, f: Facts):
     """Each free span as built against every part that never moves apart from it (the same motions move both: a
     still span and the frame) and the parts its stops sit on (`seats`; `turns` leaves those out), its chains and
     every cable left out: no deeper into one than `cable_rules.CONTACT`. A stop's own contact is its own: the span is
     read less its first and last d/2 where a stop sits on that part. Pruned by the pieces' boxes (`_box_gap`), then
     measured piece by piece (`_Pieces`) at the radius less CONTACT, so a cable lying on a face (exactly d/2 off it)
-    is clear of it."""
+    is clear of it. A span whose ends move apart is read against its stops' parts at its sampled poses too
+    (`_flexing`, W1 fix batch 4)."""
+    from OCP.TopLoc import TopLoc_Location
+
     from aicad.kernel.cables import label
     from aicad.kernel.measure import _EPS, _box_gap, _common, _unit, _volume
 
@@ -576,7 +683,7 @@ def _clear(node, decl, f: Facts):
     units: dict = {}
     obstacles = _obstacles(node)
     own_chains = {id(c) for c in cable.chains}
-    skipped, met, pairs = [], None, 0
+    skipped, met, pairs, flexed = [], None, 0, []
     for fr in f.solved.free:
         if fr.span is None:  # drawn as its chord: the turn line's
             skipped.append(fr.index)
@@ -607,18 +714,33 @@ def _clear(node, decl, f: Facts):
             value, _ = pieces.distance(other)
             if value > _EPS:
                 continue
-            met = (fr, u, at)
+            met = (fr, u, at, None, None, fr.pieces)
             break
         if met is not None:
             break
+        s = f.sampled[fr.index]
+        if rigid is None and s is not None and s.motions and s.broken is None:
+            found, poses, whole = _flexing(node, decl, f, fr, s, sat, units)
+            flexed.append((fr.index, poses, whole))
+            if found is not None:
+                u, at, pose, trsf, solved = found
+                met = (fr, u, at, pose_text(decl.motions, s.motions, pose), trsf, solved.pieces)
+                break
     if met is not None:
-        fr, u, at = met
-        full = _pipes(cable, _trimmed(fr.pieces, r if at[0] else 0.0, r if at[1] else 0.0), r)
-        volume, centre = _common(full.shape, u.shape) if full is not None else (0.0, None)
+        fr, u, at, pose, trsf, drawn = met
+        full = _pipes(cable, _trimmed(drawn, r if at[0] else 0.0, r if at[1] else 0.0), r)
+        part = u.shape if trsf is None else u.shape.Moved(TopLoc_Location(trsf))
+        volume, centre = _common(full.shape, part) if full is not None else (0.0, None)
         into = f"{_volume(volume)} into it" if volume > _EPS else f"more than {cr.CONTACT.value:g}mm into it"
         stops = [label(node, s[1]) for s, a in zip((fr.stop_a, fr.stop_b), at) if a]
         name = rel(node, u.part)
-        if stops:
+        if stops and pose is not None:  # a span whose ends move apart, at a sampled pose
+            whose = (f", the part {' and '.join(stops)} {'sit' if len(stops) > 1 else 'sits'} on, away from "
+                     f"{'those stops' if len(stops) > 1 else 'that stop'}, at {pose} (its ends move apart, so it is "
+                     f"read against its stops' parts at each sampled pose: turns leaves them out)")
+            fix = (f"add a clip (a port in via=) to route round it, turn the port of {' and '.join(stops)} (its n) "
+                   f"away from that part, or keep the motion off that side (Slide range=)")
+        elif stops:
             whose = (f", the part {' and '.join(stops)} {'sit' if len(stops) > 1 else 'sits'} on, away from "
                      f"{'those stops' if len(stops) > 1 else 'that stop'} (turns leaves a cable's own stops' parts "
                      f"out)")
@@ -631,11 +753,14 @@ def _clear(node, decl, f: Facts):
                       f"cable lying on a part may reach ({cr.AICAD_CONTACT.title}): {fix}"), None, (), centre
     not_read = (f"; span{'s' if len(skipped) > 1 else ''} {', '.join(map(str, skipped))} can't turn (the turn line): "
                 f"not read" if skipped else "")
+    flexing = "".join(f"; span {i}, whose ends move apart, also against its stops' parts at {n} sampled poses"
+                      f"{'' if whole else f' (its grid thinned to about {CLEAR_POSES:,})'}" for i, n, whole in flexed
+                      if n)
     return PASS, (f"each free span is clear, as built, of the parts that never move apart from it, and of the parts "
                   f"its stops sit on away from those stops: none reaches more than {cr.CONTACT.value:g}mm into one "
                   f"({cr.AICAD_CONTACT.title}: lying on a face is no more; {pairs} pair{'' if pairs == 1 else 's'} "
-                  f"near enough to measure, the rest apart by their boxes){not_read}; turns sweeps the parts that "
-                  f"move apart from it"), None, ()
+                  f"near enough to measure, the rest apart by their boxes){flexing}{not_read}; turns sweeps the parts "
+                  f"that move apart from it"), None, ()
 
 
 # --- the ends: terminals, allowances, currents ------------------------------------------------------------------------

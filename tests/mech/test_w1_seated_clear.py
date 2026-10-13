@@ -297,3 +297,72 @@ def test_the_line_along_a_slide_names_only_the_cables_it_bends():
     [turns] = build(TwoSlides()).checks
     assert turns.passed and "(bent re-solved at every step)" in turns.message, turns.message
     assert "lying" not in turns.message, turns.message
+
+
+# --- a span whose ends move apart, against the parts its own stops sit on (W1 fix batch 4, final review I1) ------
+
+
+class Wall(Part):
+    """20 x 260 x 100, placed at x -10..10, y -200..60: a terminal `a` and a clip on its +x face, each d/2 (3.5mm on a
+    CF10_4X05C) off it, n +y."""
+
+    process = "none"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(20 * mm, 260 * mm, 100 * mm)
+        self.a_frame = Datum.frame(at=(13.5 * mm, -80 * mm, 50 * mm), normal="+y")
+        self.port("a", self.a_frame)
+        self.clip_frame = Datum.frame(at=(13.5 * mm, 70 * mm, 50 * mm), normal="+y")
+        self.port("clip", self.clip_frame)
+
+
+class Sled(Part):
+    process = "none"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(40 * mm, 20 * mm, 20 * mm)
+        self.end_frame = Datum.frame(at=(0 * mm, -10 * mm, 10 * mm), normal="-y")
+        self.port("end", self.end_frame)
+
+
+class WallBench(Assembly):
+    """The final review's I1 model: the cable leaves its clip along the wall's face toward a sled X moves; past the
+    wall's far side (x under 0) its first arc off the clip turns back into the wall."""
+
+    pos: Length = 0 * mm
+    lo = -150
+
+    def build(self):
+        self.wall = Wall().at(0 * mm, -70 * mm, 0 * mm)
+        self.sled = Sled().at(13.5 * mm + self.pos, 210 * mm, 40 * mm)
+        self.slide = mech.Slide(self.sled, along="+x", range=(self.lo * mm, 150 * mm), at=self.pos)
+        self.cable = Cable("CF10_4X05C", ends=(self.wall.a, self.sled.end), via=[self.wall.clip])
+
+    def checks(self):
+        yield mech.turns(self, self.slide)
+        yield from cables_ok(self, by=[self.slide])
+
+
+def _clear_of(model):
+    return next(c for c in build(model).checks if c.name == "cables_ok(cable): clear")
+
+
+def test_a_span_whose_ends_move_apart_is_read_against_its_clips_part_at_every_sampled_pose():
+    """Final review I1: as built (x 0) the span runs straight along the wall's face, and turns leaves the clip's part
+    out, so every check passed while at x -150 to -50 the cable ran 1,255 to 1,677mm³ into the wall. clear reads the
+    span against its stops' parts at each pose it is sampled at, trimmed d/2 at the stop on that part."""
+    clear = _clear_of(WallBench())
+    assert not clear.passed, clear.message
+    assert "its span 1 (wall.clip to sled.end) passes into wall, the part wall.clip sits on, away from that stop" in \
+        clear.message, clear.message
+    assert "at -o pos=" in clear.message and "mm³ into it" in clear.message, clear.message
+    assert clear.location is not None
+
+
+def test_the_same_span_kept_off_the_wall_passes_clear_read_at_its_poses():
+    """The control: the sled kept on the wall's near side (x 0 to 150), the span never turns into the wall."""
+    clear = _clear_of(type("Near", (WallBench,), {"lo": 0})())
+    assert clear.passed, clear.message
+    assert "151 sampled poses" in clear.message, clear.message

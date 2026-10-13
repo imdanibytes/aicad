@@ -120,11 +120,29 @@ def test_a_slot_over_the_inner_height_and_a_second_row_fail():
     rules, _ = _rules(cables=(big,))
     assert not rules["chain:slot"].passed and "BIG's slot is 15.9mm" in rules["chain:slot"].message
     many, _ = _rules(chain_name="IGUS_08_30_R48", cables=("CF10_4G15C",) * 3)
-    assert many["chain:stack"].passed  # 30mm of slots in 30
+    assert many["chain:stack"].passed  # 30mm of slots in 30: one row (no width for its separators: width fails)
     rules, _ = _rules(chain_name="IGUS_08_20_R48", cables=("CF10_4G15C",) * 3)
     stack = rules["chain:stack"]
     assert not stack.passed and "need a second row (30mm of slots in 20mm)" in stack.message and \
-        "a wider chain (IGUS_08_30_R48)" in stack.message, stack.message
+        "a wider chain (IGUS_08_40_R48)" in stack.message, stack.message  # W1 fixes: an 08_30 has no separator room
+
+
+def test_a_layout_with_no_width_left_for_its_separators_fails():
+    """W1 fixes (task 5 review 2): three 9mm cables need two separators; their 30mm of slots fill an 08_30's 30mm, so
+    no separator fits, whatever its unpublished thickness: width fails (it passed "for a separator up to 0mm"), and
+    the chain it names leaves width for them."""
+    rules, _ = _rules(chain_name="IGUS_08_30_R48", cables=("CF10_4G15C",) * 3)
+    width = rules["chain:width"]
+    assert not width.passed and "30mm of slots and 2 separators in 30mm: no width left for a separator" in \
+        width.message and "a wider chain (IGUS_08_40_R48)" in width.message, width.message
+
+
+def test_the_chain_a_fix_names_bends_for_its_stiffest_cable():
+    """W1 fixes (task 5 review 3, Decision 22): with an 08_20_R28 too narrow and too tight for three CF10_4X05C (R35
+    each), bend, width and stack all name IGUS_08_30_R38 (width and stack named IGUS_08_30_R28, which fails bend)."""
+    rules, _ = _rules(chain_name="IGUS_08_20_R28", cables=("CF10_4X05C",) * 3)
+    for rule in ("c0:bend", "chain:width", "chain:stack"):
+        assert not rules[rule].passed and "IGUS_08_30_R38" in rules[rule].message, (rule, rules[rule].message)
 
 
 def test_a_compartment_over_60_percent_warns():

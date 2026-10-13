@@ -142,19 +142,44 @@ def chain_cables(chain) -> tuple:
 def chain_layout(chain) -> "cr.Layout":
     """`chain`'s cables laid across its width (`cable_rules.layout`), each named by its path."""
     s = chain.spec
-    items = [(c.path, c.spec.od.value, None if c.spec.g_per_m is None else c.spec.g_per_m.value, c.path)
-             for c in chain_cables(chain)]
     sep = chain.separator_t()
-    return cr.layout(items, s.inner_w.value, s.inner_h.value, None if sep is None else sep.value)
+    return cr.layout(_items(chain), s.inner_w.value, s.inner_h.value, None if sep is None else sep.value)
 
 
-def _passing_chain(need_r: float, need_w: float, need_h: float) -> str:
-    """The smallest catalogue chain (by R, then inner width) whose R, inner width and height hold `need_*`
-    (Decision 22)."""
+def _items(chain) -> list:
+    """`chain`'s cables as `cable_rules.layout` takes them, each named by its path."""
+    return [(c.path, c.spec.od.value, None if c.spec.g_per_m is None else c.spec.g_per_m.value, c.path)
+            for c in chain_cables(chain)]
+
+
+def _holds(spec, items, separator: float | None) -> bool:
+    """Whether chain `spec` holds `items` in one row (`cable_rules.layout` in it): every slot within its inner height,
+    the slots and separators within its inner width (`separator` thick, else its spec's; one of unknown thickness
+    needs some width beyond the slots)."""
+    lay = cr.layout(items, spec.inner_w.value, spec.inner_h.value)
+    slots, bi = sum(lay.slots), spec.inner_w.value
+    if not lay.slots:
+        return True
+    if max(lay.slots) > spec.inner_h.value + 1e-9 or slots > bi + 1e-9:
+        return False
+    t = separator if separator is not None else (None if spec.separator is None else spec.separator.value)
+    if t is None:
+        return not lay.count or slots < bi - 1e-9
+    return slots + lay.count * t <= bi + 1e-9
+
+
+def _passing_chain(chain, need_r: float | None = None) -> str:
+    """The smallest catalogue chain (by R, then inner width) that bends at `need_r` or more (default: the larger of
+    `chain`'s R and its stiffest cable's k_moving·d) and holds its cables (`_holds`, a separator `chain`'s given
+    thickness) (Decision 22: bend, slot, width and stack name it the same way)."""
     from aicad.parts.frame_data import CHAINS
 
-    found = sorted((c for c in CHAINS.values() if c.r.value >= need_r - 1e-9 and c.inner_w.value >= need_w - 1e-9
-                    and c.inner_h.value >= need_h - 1e-9), key=lambda c: (c.r.value, c.inner_w.value))
+    items = _items(chain)
+    stiff = max((c.spec.radius(True) for c in chain_cables(chain)), default=0.0)
+    r = max(chain.spec.r.value, stiff) if need_r is None else need_r
+    given = chain.separator.value if chain.separator.value > 0 else None
+    found = sorted((c for c in CHAINS.values() if c.r.value >= r - 1e-9 and _holds(c, items, given)),
+                   key=lambda c: (c.r.value, c.inner_w.value))
     return found[0].name if found else "none in the catalogue: a chain of your own (DragChain(spec=ChainSpec(...)))"
 
 
@@ -195,9 +220,10 @@ def _bend(node, decl, f: Facts):
             stiff = max(chain_cables(chain), key=lambda c: c.spec.radius(True))
             lay = chain_layout(chain)
             failed.append(f"{line}: too tight ({cr.IGUS_RADIUS.title}): "
-                          f"{_passing_chain(stiff.spec.radius(True), sum(lay.slots), max(lay.slots))}, the smallest "
+                          f"{_passing_chain(chain, stiff.spec.radius(True))}, the smallest "
                           f"catalogue chain that bends at R{stiff.spec.radius(True):g} or more (its stiffest cable, "
-                          f"{stiff.spec.name}) and holds its cables' {_mm(sum(lay.slots))} of slots")
+                          f"{stiff.spec.name}) and holds its cables' {_mm(sum(lay.slots))} of slots"
+                          + (" and their separators" if lay.count else ""))
         else:
             lines.append(line)
     if failed:
@@ -716,7 +742,7 @@ def measure_chain_rule(node: Built, decl):
             n, sl = over[0]
             status = FAIL
             message = (f"{n}'s slot is {_mm(sl)} (d + max(0.1·d, 1mm), {cr.IGUS_FILL.title}), over {name}'s {_mm(hi)} "
-                       f"inner height: a taller chain ({_passing_chain(s.r.value, bi, sl)})")
+                       f"inner height: a taller chain ({_passing_chain(chain)})")
         else:
             status = PASS
             message = (f"each slot fits the {_mm(hi)} inner height: " + ", ".join(
@@ -725,18 +751,21 @@ def measure_chain_rule(node: Built, decl):
         sep = chain.separator_t()
         if slots > bi + 1e-9:
             status = FAIL
-            message = (f"{text}: {_mm(slots)} of slots in {_mm(bi)}: a wider chain "
-                       f"({_passing_chain(s.r.value, slots, max(lay.slots))})")
+            message = f"{text}: {_mm(slots)} of slots in {_mm(bi)}: a wider chain ({_passing_chain(chain)})"
         elif sep is not None and slots + lay.count * sep.value > bi + 1e-9:
-            used = slots + lay.count * sep.value
             status = FAIL
-            wider = _passing_chain(s.r.value, used, max(lay.slots))
+            wider = _passing_chain(chain)
             message = (f"{text}: {_mm(slots)} of slots and {lay.count} separator{'s' if lay.count != 1 else ''} of "
                        f"{_mm(sep.value)} in {_mm(bi)}: a wider chain ({wider})")
         elif sep is not None or not lay.count:
             status = PASS
             message = (f"{text}: {_mm(lay.used)} of {_mm(bi)}" + ("" if lay.count else ", no separator needed")
                        + f" ({cr.KABEL_FILL.title})")
+        elif bi - slots <= 1e-9:  # no width left: no separator fits, whatever its thickness
+            status = FAIL
+            message = (f"{text}: {_mm(slots)} of slots and {lay.count} separator{'s' if lay.count != 1 else ''} in "
+                       f"{_mm(bi)}: no width left for a separator (its thickness is unpublished, and any is over the "
+                       f"0mm left): a wider chain ({_passing_chain(chain)})")
         else:
             bound = (bi - slots) / lay.count
             status, warns = PASS, "chain-separator"
@@ -748,7 +777,7 @@ def measure_chain_rule(node: Built, decl):
             status = FAIL
             message = (f"{name}'s cables need a second row ({_mm(slots)} of slots in {_mm(bi)}): stacked cables need "
                        f"a shelf above 0.5 m/s and 10,000 strokes a year ({cr.IGUS_SHELF.title}), and aicad lays none: "
-                       f"a wider chain ({_passing_chain(s.r.value, slots, max(lay.slots))})")
+                       f"a wider chain ({_passing_chain(chain)})")
         else:
             status = PASS
             message = f"one row, the heaviest at the walls: {text} ({cr.IGUS_SEPARATE.title})"

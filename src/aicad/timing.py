@@ -6,8 +6,10 @@ name the calls, the total, the self time (the total less the spans opened
 inside it) and the longest call, sorted by self time. `AICAD_TIMING=1`
 prints it to stderr; any other value is a path the table is appended to as
 one JSON line (`{"pid", "argv", "spans": {name: {"calls", "total_s",
-"self_s", "max_s"}}}`), which is how a CLI build's worker subprocess, whose
-stderr the CLI keeps, is read.
+"self_s", "max_s"}}}`), which is how the MCP server's build worker, whose
+stderr the server keeps, is read. `aicad build` builds in a forked child
+(`aicad.supervise`) that ends with `os._exit`, which runs no atexit hook:
+the child calls `report()` itself, so either form gets the build's table.
 
 Without it a span is one flag test and a shared no-op context: nothing is
 timed, kept or written, and no output changes. `enable()` turns it on in
@@ -98,7 +100,10 @@ def table(spans: dict[str, dict] | None = None) -> str:
     return "\n".join(lines)
 
 
-def _report() -> None:
+def report() -> None:
+    """Write the table as `AICAD_TIMING` says, now, and forget its rows, so a
+    later call (the exit hook's) writes only what was timed since. Never
+    raises. A process that ends with `os._exit` calls it first."""
     target = os.environ.get(ENV)
     if not _on or not _totals or not target:
         return
@@ -110,6 +115,7 @@ def _report() -> None:
                 f.write(json.dumps({"pid": os.getpid(), "argv": sys.argv, "spans": snapshot()}) + "\n")
     except Exception:  # builtin-ok: timing is never an error of the command
         pass
+    _totals.clear()  # not `_stack`: a span still open pops its frame when it ends
 
 
-atexit.register(_report)
+atexit.register(report)

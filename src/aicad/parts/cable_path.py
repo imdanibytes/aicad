@@ -27,8 +27,8 @@ TURN_TOL = 1e-9   # rad: a planar word's turn this close to 180deg (or to 0) is 
 SOLVE_TOL = 1e-9  # mm (per mm of span): the span's closing error that counts as solved
 COPLANAR = 1e-9   # |v·n| under this, n the normal of the plane of u and b − a: the span is planar, solved exactly
 NEWTON_STEPS = 40
-FAN = 16  # Decision 1's fallback: a span no seed closes is sought again from this many fixed directions (`_fan`)
-FAN_STEPS = 40  # the fallback's damped Newton steps
+FAN = 12  # Decision 1's fallback: a span no seed closes is sought again from this many fixed directions (`_fan`)
+FAN_STEPS = 30  # the fallback's damped Newton steps
 FAN_BATCH = 2048  # spans the fallback solves at once (FAN rows each)
 PIECE_TOL = 1e-6  # mm: a piece shorter than this is left out of the path
 STRAIGHT_TOL = 1e-7  # rad: an arc turning less than this is no turn (acos noise on a straight span; OCCT-055)
@@ -283,10 +283,14 @@ def _solve(P, U, Q, V, R):
             d3 = d2s[k][idx][..., :1] * u_ + d2s[k][idx][..., 1:] * e2[idx]
             seeds.append(np.where(np.isnan(d3), _unit(w_), d3))
         sub_l, sub_d = np.full(len(idx), np.nan), np.full((len(idx), 3), np.nan)
-        for seed in seeds:
-            d, ok = _newton(w_, u_, v_, R_, seed)
-            _, s, t1, t2 = _residual(w_, u_, v_, R_, d)
-            length = R_ * (t1 + t2) + s
+        k = len(idx)  # the five seeds solved at once (a fifth of the calls: a span that can't turn runs every step)
+        many = [np.concatenate([x] * len(seeds)) for x in (w_, u_, v_, R_)]
+        d_all, ok_all = _newton(*many, np.concatenate(seeds))
+        _, s_all, t1_all, t2_all = _residual(*many, d_all)
+        for j in range(len(seeds)):  # in the seeds' order, as one by one: the first of equal lengths kept
+            rows = slice(j * k, (j + 1) * k)
+            d, ok = d_all[rows], ok_all[rows]
+            length = R_ * (t1_all[rows] + t2_all[rows]) + s_all[rows]
             better = ok & ~(length >= sub_l - 1e-9)
             sub_l = np.where(better, length, sub_l)
             sub_d = np.where(better[..., None], d, sub_d)

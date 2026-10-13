@@ -645,18 +645,20 @@ CLEAR_POSES = 1000  # a span whose ends move apart: at most this many of its sam
 
 def _clear_grid(decl, s) -> tuple:
     """`(poses, whole)`: the poses `s` (a `Sampled`) was sampled at, (N, len(s.motions)), at most `CLEAR_POSES` of its
-    grid spread evenly (each motion's ends kept), and its worst and shortest; `whole` whether that is its whole
-    grid."""
+    grid spread evenly (each motion's ends kept; past its corners alone, ten motions or more, that many of its corners
+    spread evenly), and its worst and shortest; `whole` whether that is its whole grid."""
     axes = []
     for k, h in zip(s.motions, s.steps):
         m = decl.motions[k]
         axes.append([m.lo, m.hi, int(round((m.hi - m.lo) / h)) + 1 if h > 0 else 1])
     whole = math.prod(n for _, _, n in axes) <= CLEAR_POSES
-    while math.prod(n for _, _, n in axes) > CLEAR_POSES:  # the longest axis thinned first
+    while math.prod(n for _, _, n in axes) > CLEAR_POSES and any(n > 2 for _, _, n in axes):  # the longest first
         widest = max(axes, key=lambda a: a[2])
         widest[2] = max(2, widest[2] // 2 + 1)
     grid = np.stack(np.meshgrid(*(np.linspace(lo, hi, n) for lo, hi, n in axes), indexing="ij"), axis=-1)
     grid = grid.reshape(-1, len(axes))
+    if len(grid) > CLEAR_POSES:  # fix batch 5 (re-review minor 2): ten motions or more have over 1,000 corners alone
+        grid = grid[np.unique(np.linspace(0, len(grid) - 1, CLEAR_POSES).round().astype(int))]
     extra = [p for p in dict.fromkeys(q for q in (s.worst_at, s.shortest_at) if q)  # a refined pose is off the grid
              if not np.any(np.all(np.abs(grid - np.asarray(p)) <= 1e-9, axis=1))]
     return np.concatenate([grid, np.asarray(extra, dtype=float).reshape(-1, len(axes))]), whole

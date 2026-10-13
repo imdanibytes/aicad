@@ -419,6 +419,35 @@ def test_the_same_span_kept_off_the_wall_passes_clear_read_at_its_poses():
     assert "151 sampled poses" in clear.message, clear.message
 
 
+@pytest.mark.parametrize("count", [9, 10, 12])
+def test_the_clear_grid_of_many_motions_is_thinned_to_its_corners_and_ends(count):
+    """W1 fix batch 5 (the fix-batch-4 re-review's minor 2): `_clear_grid` thinned each axis down to 2 points while
+    the grid held over 1,000 poses, so ten motions moving a span's ends apart (2^10 = 1,024 corners) never returned.
+    Past its corners it takes 1,000 of them spread evenly, each motion's two ends among them (and the worst and the
+    shortest pose)."""
+    import threading
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from aicad.kernel import cable_checks
+    from aicad.parts.cable_path import Motion
+
+    decl = SimpleNamespace(motions=[Motion(-10.0, 10.0, 0.0)] * count)
+    s = SimpleNamespace(motions=tuple(range(count)), steps=(1.0,) * count, worst_at=(10.0,) * count,
+                        shortest_at=(0.5,) * count)
+    out = []
+    worker = threading.Thread(target=lambda: out.append(cable_checks._clear_grid(decl, s)), daemon=True)
+    worker.start()
+    worker.join(30)
+    assert out, f"_clear_grid did not return for {count} motions"
+    grid, whole = out[0]
+    assert not whole and len(grid) <= cable_checks.CLEAR_POSES + 2, len(grid)
+    for j in range(count):  # each motion's two ends are read
+        assert {-10.0, 10.0} <= set(np.round(grid[:, j], 9)), j
+    assert any(np.allclose(p, 0.5) for p in grid)  # the shortest pose, off the grid
+
+
 # --- a terminal on its board's edge: one rule for the parts a stop sits on (W1 fix batch 5, cable-probe b) --------
 
 

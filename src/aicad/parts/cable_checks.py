@@ -130,6 +130,19 @@ def _moves(motion, cable):
     return None
 
 
+def _slid(motion, part) -> bool:
+    """Whether `motion` is a `Train` that moves `part` as one of its slid links' members (`Train.slide`), or as a
+    part one of them carries: its motion is that link's Slide's travel, so the Slide sampled samples it. A Follower
+    is never: it lifts its part along its own line, on top of whatever carries it, and that lift is never sampled
+    (fix batch 2, rules re-review N1: a kept Slide carrying the lifted part let it through)."""
+    from aicad.kits.mech.train import Train
+
+    if not isinstance(motion, Train):
+        return False
+    member = dict(motion.carried).get(part, part)
+    return motion.slide(member) is not None
+
+
 def _unsampled(lead: str, motion, part=None) -> str:
     """The one refusal for a motion cables_ok can't sample (a `Follower`, a `Train`): `lead` says where it was met."""
     from aicad.kits.mech.swing import Follower
@@ -173,8 +186,9 @@ def cables_ok(machine, *, by=()) -> tuple:
     sub-assemblies' cables) and each of `CHAIN_RULES` for every chain one rides (W1 spec §6), the poses over `by`:
     the motions (`mech.Slide`s and `mech.Swing`s, or a sub-assembly's exported travel) that move the cables' ends,
     clips and chains, every one of them listed, each kept by a build() (Decision 6: the spans are laid from those).
-    A tuple of declarations; refused at the call for a motion left out, one no build() keeps, and a waypoint only a
-    `Follower` or a `Train` moves (neither can be sampled; a Train's member a kept Slide carries is that Slide's)."""
+    A tuple of declarations; refused at the call for a motion left out, one no build() keeps, and a waypoint a
+    `Follower` or a `Train` moves (neither can be sampled; a Train's slid member a kept Slide moves is that Slide's),
+    a Follower or a Train listed in by= (one that moves no waypoint: told to leave it out)."""
     from aicad.kits.mech.checks import motion_of, unexported
     from aicad.kits.mech.slide import Exported, Slide
     from aicad.kits.mech.swing import Swing
@@ -185,8 +199,13 @@ def cables_ok(machine, *, by=()) -> tuple:
                          f"checks(), got {value_text(machine)}", code="bad-check-args", source=source)
     motions = tuple(motion_of(m, "cables_ok by", source) for m in (by if isinstance(by, (list, tuple)) else [by]))
     motions = tuple({id(m): m for m in motions}.values())  # once each: a slide listed twice is one axis, not two
+    cables = cables_below(machine)
     for m in motions:
         if isinstance(m, Exported) and hasattr(m, "moving") and not isinstance(m, (Slide, Swing)):
+            if not any(_moves(m, c) is not None for c in cables):  # fix batch 2 (rules re-review M1)
+                raise ModelError(f"cables_ok: by= lists a {type(m).__name__} ({value_text(m)}), which moves no "
+                                 f"cable's end, clip or chain here: leave it out of by= (it lists the motions that "
+                                 f"move them)", code="bad-check-args", source=source)
             raise ModelError(_unsampled("by= lists", m), code="bad-check-args", source=source)
         if not isinstance(m, (Slide, Swing)):
             raise ModelError(f"cables_ok by= lists the motions that move the cables' ends (mech.Slide, mech.Swing, or "
@@ -196,7 +215,6 @@ def cables_ok(machine, *, by=()) -> tuple:
         if fix is not None:
             raise ModelError(f"cables_ok by: {short_name(m.part)}'s motion is inside a sub-assembly that does not "
                              f"export it: {fix}", code="encapsulation", source=source)
-    cables = cables_below(machine)
     if not cables:
         raise ModelError(f"cables_ok: {machine.path} has no Cable below it: declare one in build(), "
                          f"Cable(\"CF10_4X05C\", ends=(a, b), via=[...])", code="bad-check-args", source=source)
@@ -218,8 +236,8 @@ def cables_ok(machine, *, by=()) -> tuple:
         for what, m, part in found:
             name = getattr(what, "name", what)
             if not isinstance(m, (Slide, Swing)):
-                if any(w is what and p is part for w, p in sampled):
-                    continue  # a Slide or a Swing moves that very part: it is sampled (a Train's carriage)
+                if _slid(m, part) and any(w is what and p is part for w, p in sampled):
+                    continue  # a Train's slid member a Slide also moves: that Slide's travel is the Train's motion
                 raise ModelError(_unsampled(f"{short_name(cable)}'s {name} moves with {short_name(part)}'s motion,",
                                             m, part), code="bad-check-args", source=source)
             if id(m) not in listed:

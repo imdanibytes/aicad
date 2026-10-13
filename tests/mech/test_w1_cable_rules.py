@@ -145,6 +145,30 @@ def test_a_span_that_cant_turn_counts_no_chord():
     assert not rules["lead:length"].inputs and "110.5mm" not in rules["lead:reaches"].message
 
 
+def test_a_lead_that_cant_turn_reads_its_resistance_over_the_length_it_comes_in():
+    """Fix batch 2 (rules re-review M3): a stock lead's (or a length= cable's) resistance doesn't depend on its path;
+    it said "not checked: no length where ..." before reading the length it comes in."""
+    from aicad.core.units import mm2
+    from aicad.parts import CableSpec
+
+    mine = CableSpec("MY_LEAD", od=4 * mm, cores=4, mm2=0.5 * mm2, stock=300 * mm, flex_rated=False, source="a test")
+    result = build(type("TurnAllowed", (TurnAllowed,), {"lead_spec": mine})())
+    rules = {c.name.removeprefix("cables_ok(").replace("): ", ":"): c for c in result.checks}
+    assert not rules["lead:length"].passed  # its span can't turn: no cut
+    line = rules["lead:resistance"]
+    assert line.passed and "Ω out and back over 300mm of 0.5mm²" in line.message, line.message
+
+
+def test_a_cut_cable_from_a_motors_exit_says_its_lead_is_taken_as_cut_off():
+    """The rules re-review's untested branch: a cable cut to length that starts at a motor's exit, where the motor's
+    own lead leaves, reaches as if the lead were cut off, and says how to keep it."""
+    rules = _rules(lead_spec="CF9_4X05")
+    line = rules["lead:reaches"]
+    assert line.passed and "lead starts at motor's exit, where its LEAD_23HS22 leaves: as if the lead were cut off; " \
+        "to keep it, end the lead at a junction (Cable(\"LEAD_23HS22\", ends=(motor.lead, junction)))" in \
+        line.message, line.message
+
+
 def test_a_stock_lead_is_not_cut(rules):
     """A stock lead comes in its length: its length line gives the run, not a cut (the reaches line compares)."""
     length = rules["lead:length"]

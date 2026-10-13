@@ -268,7 +268,15 @@ def declared_motions(assembly) -> tuple:
 def motions_of(part, top) -> tuple[frozenset, frozenset]:
     """`(moving, rolling)`: the ids of the motions declared in `top` or below it on `part`'s line that move `part`
     (or a sub-assembly holding it), and, for a `DragChain`, those that roll it (its slide's `chains`: they move its
-    moving bracket, not its fixed one)."""
+    moving bracket, not its fixed one).
+
+    It stops at `top`, the cable's owner (task-1 minor 3, decided in fix batch 2), and a nested cable's k is still
+    read right: a motion of a part inside a sub-assembly (or a roll of its chain) is that sub-assembly's to declare
+    and export (`turns` and `cables_ok` refuse one made above it: "the Slide is made inside root.s, not one it
+    exports"), so one declared above the cable's owner moves the owner, or an ancestor, whole: every waypoint of the
+    cable together (a cable reaches only ports below its owner), its spans' ends never apart, and k_fixed and one
+    length stay right. Walking past `top` would change no span's k, and `waypoint_motions`, its twin, would ask a
+    nested cables_ok to list motions it can't name."""
     line = [part]
     while line[-1] is not top and line[-1].owner is not None:
         line.append(line[-1].owner)

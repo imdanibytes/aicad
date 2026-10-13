@@ -243,6 +243,10 @@ def test_a_terminal_of_your_own():
                                               "your source= text, got 'JST'"),
     ({"pins": 0}, "pins is how many contacts it takes, a whole number over 0 (pins=4), or None: any count; got 0"),
     ({"pins": 4.0}, "pins is how many contacts it takes, a whole number over 0 (pins=4)"),
+    # fix batch 2 (data re-review): per_core, a ferrule's count by the cores, was read as any truthy value
+    ({"per_core": "yes"}, "per_core is True for a terminal that goes on each core (a ferrule), False for one per end "
+                          "(a housing); got 'yes'"),
+    ({"per_core": 1}, "per_core is True for a terminal that goes on each core (a ferrule), False for one per end"),
     ({"name": None}, "a Terminal's name is its catalogue name, text (name=\"MY_PLUG\"), got None"),
     ({"what": 5}, "what is a few words on what it is, text (what=\"a 4-pin crimp housing\"), got 5"),
     ({"source": 5}, "source is your text naming where its values come from (source=\"its datasheet\"), got 5"),
@@ -387,6 +391,6 @@ def test_a_chain_of_your_own_is_wider_and_taller_outside(inner_h, inner_w, words
                         pitch=20 * mm)
     with pytest.raises(PartError) as err:
         DragChain(spec=spec, stroke=300 * mm)
-    assert words in err.value.message and "(outer − inner)/2 thick; igus 08.20: inner 15 x 20mm, outer 19.3 x " \
-        "28.2mm)" in err.value.message, err.value.message
+    assert words in err.value.message and "(outer − inner)/2 thick; a catalogue chain that builds: IGUS_08_20_R38, " \
+        "inner 15 x 20mm, outer 19.3 x 28.2mm)" in err.value.message, err.value.message  # fix batch 2: by name
     assert err.value.source is not None and err.value.source.startswith(__file__)

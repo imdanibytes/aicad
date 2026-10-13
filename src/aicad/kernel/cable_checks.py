@@ -19,7 +19,7 @@ from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.units import rel
 from aicad.parts import cable_rules as cr
 from aicad.parts.cable_checks import chain_cables
-from aicad.parts.cable_path import Motion, Way, _place, room, sample, solve
+from aicad.parts.cable_path import Motion, Way, _place, room, sample
 
 # one run's solved and sampled cables: (id(node), id(cable), the motions' ids) -> Facts (`run_checks` sets it)
 _FACTS: ContextVar[dict | None] = ContextVar("aicad_cable_facts", default=None)
@@ -165,16 +165,15 @@ def _items(chain) -> list:
 def _holds(spec, items, separator: float | None) -> bool:
     """Whether chain `spec` holds `items` in one row (`cable_rules.layout` in it): every slot within its inner height,
     the slots and separators within its inner width (`separator` thick, else its spec's; one of unknown thickness
-    needs some width beyond the slots)."""
+    `cable_rules.SEPARATOR_FLOOR`, aicad's own: fix batch 2, any width over the slots held one)."""
     lay = cr.layout(items, spec.inner_w.value, spec.inner_h.value)
     slots, bi = sum(lay.slots), spec.inner_w.value
     if not lay.slots:
         return True
     if max(lay.slots) > spec.inner_h.value + 1e-9 or slots > bi + 1e-9:
         return False
-    t = separator if separator is not None else (None if spec.separator is None else spec.separator.value)
-    if t is None:
-        return not lay.count or slots < bi - 1e-9
+    t = separator if separator is not None else (cr.SEPARATOR_FLOOR.value if spec.separator is None
+                                                 else spec.separator.value)
     return slots + lay.count * t <= bi + 1e-9
 
 
@@ -253,7 +252,8 @@ def _broken(node, decl, f: Facts, free, s) -> tuple:
     """`(where, have, need)` for a span with no length (Facts.unsolved): as built, or else the sampled pose at which
     it needs the most room, `have` its ends' distance there and `need` the room `cable_path.room` gives (None: no
     distance along that line gives a span: a port must turn; reported at the first such pose). Read at up to
-    `ROOM_POSES` of its broken poses, spread over them, and kept on `f`."""
+    `ROOM_POSES` of its broken poses (the sampler's, `Sampled.broken_at`: fix batch 2, the grid was solved again),
+    spread over them, and kept on `f`."""
     if free.index in f.rooms:
         return f.rooms[free.index]
     if free.span is None or s is None or not s.motions:
@@ -262,22 +262,14 @@ def _broken(node, decl, f: Facts, free, s) -> tuple:
         return out
     motions = decl.motions
     moves_a, moves_b = f.moves[free.index]
-    axes = []  # the sampler's grid again: each motion's range at its spacing (`cable_path.sample`)
-    for k, h in zip(s.motions, s.steps):
-        m = motions[k]
-        axes.append(np.linspace(m.lo, m.hi, max(2, round((m.hi - m.lo) / h) + 1) if h > 0 else 2))
-    grid = np.stack(np.meshgrid(*axes, indexing="ij"), axis=-1).reshape(-1, len(axes))
+    grid = np.asarray(s.broken_at, dtype=float)
+    if len(grid) > ROOM_POSES:
+        grid = grid[np.unique(np.linspace(0, len(grid) - 1, ROOM_POSES).round().astype(int))]
     ats = [motions[k].at for k in s.motions]
     pa, da = _place(free.way_a, moves_a, s.motions, ats, grid)
     pb, db = _place(free.way_b, moves_b, s.motions, ats, grid)
-    lengths, _ = solve(pa, da, pb, db, free.radius)
-    bad = np.nonzero(np.isnan(lengths))[0]
-    if not len(bad):  # the grid again solves everywhere: the sampler's first broken pose
-        bad = np.array([int(np.argmin(np.abs(grid - np.asarray(s.broken)).sum(axis=-1)))])
-    if len(bad) > ROOM_POSES:
-        bad = bad[np.unique(np.linspace(0, len(bad) - 1, ROOM_POSES).round().astype(int))]
     best = None
-    for i in bad:
+    for i in range(len(grid)):
         a, b = Way(tuple(pa[i]), tuple(da[i])), Way(tuple(pb[i]), tuple(db[i]))
         have, need = math.dist(a.point, b.point), room(a, b, free.radius)
         if need is None:
@@ -741,9 +733,9 @@ def _resistance(node, decl, f: Facts):
     cable, spec = decl.cable, decl.cable.spec
     if spec.mm2 is None:
         return PASS, f"{spec.name}'s core section is unpublished: not checked", None, ()
-    if f.unsolved:  # never a chord
+    given = given_length(cable)  # the length it comes in: its resistance doesn't depend on its path (fix batch 2)
+    if given is None and f.unsolved:  # never a chord
         return PASS, (f"not checked: no length where {_no_length(node, decl, f)} (the turn line's fix first)"), None, ()
-    given = given_length(cable)
     cut = length_terms(cable, f)["cut"] if given is None else given.value  # its cut, or the length it comes in
     ohm = cr.loop_resistance(spec.mm2.value, cut)
     if ohm is None:
@@ -829,6 +821,13 @@ def measure_chain_rule(node: Built, decl):
             message = (f"{text}: {_mm(slots)} of slots and {lay.count} separator{'s' if lay.count != 1 else ''} in "
                        f"{_mm(bi)}: no width left for a separator (its thickness is unpublished, and any is over the "
                        f"0mm left): a wider chain ({_passing_chain(chain)})")
+        elif (bi - slots) / lay.count < cr.SEPARATOR_FLOOR.value - 1e-9:  # fix batch 2 (rules re-review M2)
+            status = FAIL
+            message = (f"{text}: {_mm(slots)} of slots and {lay.count} separator{'s' if lay.count != 1 else ''} in "
+                       f"{_mm(bi)}: {_mm((bi - slots) / lay.count)} for each separator, under "
+                       f"{_mm(cr.SEPARATOR_FLOOR.value)}, the thinnest aicad takes one to be (aicad's own floor: no "
+                       f"maker publishes a separator's thickness), so the slots overflow: a wider chain "
+                       f"({_passing_chain(chain)}), or DragChain(..., separator=) if yours is thinner")
         else:
             bound = (bi - slots) / lay.count
             status, warns = PASS, "chain-separator"

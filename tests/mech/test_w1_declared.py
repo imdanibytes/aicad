@@ -120,6 +120,9 @@ class Stage(Assembly):
     ("clip", "a cable's clip chain.fixed is chain's fixed bracket: a cable rides a chain with via=[chain]"),
     ("forwarded", "a cable's end 0 stage.chain_moving is stage.chain's moving bracket: a cable rides a chain with "
                   "via=[stage.chain]"),
+    # fix batch 2: Task 1 review I2's own case (the sweeps re-review's f3_variants.py (b)), both ends the brackets
+    # of the chain it rides: turns read "span 0 (chain.moving to chain.moving)" before
+    ("both", "a cable's end 0 chain.moving is chain's moving bracket: a cable rides a chain with via=[chain]"),
 ])
 def test_a_chains_own_bracket_port_is_no_end_or_clip(use, words):
     """Task 1 review: a bracket port as an end or a clip was moved by the chain's Roll, half the travel (75mm off at
@@ -134,7 +137,8 @@ def test_a_chains_own_bracket_port_is_no_end_or_clip(use, words):
             ends, via = {"end": ((self.chain.moving, self.b.lead), ()),
                          "end 1": ((self.a.lead, self.chain.fixed), ()),
                          "clip": ((self.a.lead, self.b.lead), (self.chain.fixed,)),
-                         "forwarded": ((self.stage.chain_moving, self.b.lead), ())}[use]
+                         "forwarded": ((self.stage.chain_moving, self.b.lead), ()),
+                         "both": ((self.chain.moving, self.chain.fixed), (self.chain,))}[use]
             self.cable = Cable("CF9_4X05", ends=ends, via=via)
 
     [error] = [d for d in build(Bench()).diagnostics if d.level == "error"]

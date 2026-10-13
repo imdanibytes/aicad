@@ -19,7 +19,7 @@ position, so half a step per motion, added, makes the sampled worst never short 
 All lengths mm, angles radians (a swing's positions degrees)."""
 import math
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -492,7 +492,8 @@ class Sampled:
     """A free span sampled over the motions that move its ends apart (`motions`, their indices): `worst` its longest
     sampled length plus `bound`, at `worst_at` (a position per motion, in `motions`' order), `shortest` its shortest
     at `shortest_at`, `poses` how many were solved, `steps` each motion's step, `broken` the first pose at which it
-    can't turn at its radius (None: none)."""
+    can't turn at its radius (None: none), `broken_at` every such pose (an array, (k, m): a position per motion), for
+    the room a turn needs to be read there without solving the grid again (fix batch 2)."""
 
     motions: tuple
     worst: float
@@ -503,6 +504,7 @@ class Sampled:
     poses: int
     steps: tuple
     broken: tuple | None
+    broken_at: object = field(default=None, compare=False, repr=False)
 
 
 def _rotate(points, dirs, origin, axis, degrees):
@@ -554,7 +556,8 @@ def sample(a: Way, b: Way, radius: float, moves_a: dict, moves_b: dict, motions:
     if not keys:
         found = span(a, b, radius)
         length = math.nan if found is None else found.length
-        return Sampled((), length, (), length, (), 0.0, 1, (), None if found is not None else ())
+        return Sampled((), length, (), length, (), 0.0, 1, (), None if found is not None else (),
+                       None if found is not None else np.zeros((1, 0)))
     counts, steps, rates = [], [], []
     for k in keys:
         m = motions[k]
@@ -594,8 +597,9 @@ def sample(a: Way, b: Way, radius: float, moves_a: dict, moves_b: dict, motions:
         lengths[i:i + CHUNK], _ = solve(pa, da, pb, db, radius)
     bad = np.nonzero(np.isnan(lengths))[0]
     broken = None if not len(bad) else _floats(grid[bad[0]])
+    at = grid[bad] if len(bad) else None
     if len(bad) == len(lengths):
-        return Sampled(keys, math.nan, (), math.nan, (), bound, len(lengths), tuple(spacing), broken)
+        return Sampled(keys, math.nan, (), math.nan, (), bound, len(lengths), tuple(spacing), broken, at)
     hi, lo = int(np.nanargmax(lengths)), int(np.nanargmin(lengths))
     return Sampled(keys, float(lengths[hi]) + bound, _floats(grid[hi]), float(lengths[lo]), _floats(grid[lo]), bound,
-                   len(lengths), tuple(spacing), broken)
+                   len(lengths), tuple(spacing), broken, at)

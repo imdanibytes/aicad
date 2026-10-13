@@ -295,6 +295,10 @@ class Terminal(_BoughtIn):
         if p is not None and (isinstance(p, bool) or not isinstance(p, int) or p < 1):
             raise PartError(f"Terminal {self.name}: pins is how many contacts it takes, a whole number over 0 "
                             f"(pins=4), or None: any count; got {value_text(p)}", source=source)
+        if not isinstance(self.per_core, bool):  # fix batch 2: any truthy value counted a ferrule per core
+            raise PartError(f"Terminal {self.name}: per_core is True for a terminal that goes on each core (a "
+                            f"ferrule), False for one per end (a housing); got {value_text(self.per_core)}",
+                            source=source)
 
     @property
     def part(self) -> str:

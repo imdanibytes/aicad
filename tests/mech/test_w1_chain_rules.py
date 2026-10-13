@@ -237,6 +237,142 @@ def test_a_motion_left_out_of_by_is_refused():
     assert not check.passed and "c0's j0 moves with carriage's motion, which by= does not list" in check.message
 
 
+def _refused(assembly) -> str:
+    result = build(assembly)
+    [check] = [c for c in result.checks if c.name.startswith("cables_ok")]
+    assert not check.passed and check.name == "cables_ok", check
+    return check.message
+
+
+class Unkept(Rig):
+    """The slide made again in checks(), as examples/plotter_axis makes its own: build() keeps none, so the side
+    cable's span would be laid at k_fixed."""
+
+    cables = ()
+    side = "CF9_4X05"
+
+    def build(self):
+        super().build()
+        del self.slide
+
+    def checks(self):
+        yield from cables_ok(self, by=[mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=self.pos,
+                                                  chains=[self.chain])])
+
+
+def test_a_motion_no_build_keeps_is_refused():
+    """W1 fixes (soundness 5, Decision 6): a by= motion that moves a waypoint but that build() does not keep."""
+    message = _refused(Unkept())
+    assert "cables_ok by= lists Slide(carriage, -150 to 150mm), which no build() keeps (made in checks() or by a " \
+        "method): it moves cside's j0" in message and "make it in build() (self.slide = mech.Slide(...)" in message, \
+        message
+
+
+def test_a_motion_listed_twice_is_one_axis():
+    """W1 fixes (task 5 minor): by= is read once per motion; twice it was two axes, a 301 x 301 grid and a 1mm bound."""
+    class Twice(Rig):
+        cables = ()
+        side = "CF9_4X05"
+
+        def checks(self):
+            yield from cables_ok(self, by=[self.slide, self.slide])
+
+    result = build(Twice())
+    length = next(c for c in result.checks if c.name == "cables_ok(cside): length")
+    assert {i.name: i.value for i in length.inputs}["bound"].value == pytest.approx(0.5)
+
+
+class Collar(Part):
+    process = "none"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.block = Box(5 * mm, 4 * mm, 4 * mm).at(33.5 * mm, 10 * mm, 3 * mm)
+        self.j_frame = Datum.frame(at=(33.5 * mm, 12 * mm, 3 * mm), normal="+y")
+        self.port("j", self.j_frame)
+
+
+class Post(Part):
+    process = "none"
+    material = "aluminium_6061"
+    at_y = 200.0
+    at_z = 3.0
+
+    def build(self):
+        self.block = Box(5 * mm, 5 * mm, 5 * mm).at(33.5 * mm, self.at_y * mm, self.at_z * mm)
+        self.t_frame = Datum.frame(at=(33.5 * mm, (self.at_y - 2.5) * mm, self.at_z * mm), normal="-y")
+        self.port("t", self.t_frame)
+
+
+class PenLift(Assembly):
+    """A servo's horn lifting a collar (a Follower), a cable from the collar to a post: the plotter's pen lift."""
+
+    listed = ("swing",)
+
+    def build(self):
+        from aicad import deg
+        from aicad.parts import Servo, ServoHorn
+
+        self.servo = Servo("SG90").at(0 * mm, 0 * mm, 0 * mm, axis="+x")
+        self.horn = ServoHorn("SG90", "single").at(30.3 * mm, 0 * mm, 0 * mm, axis="+x")
+        self.collar = Collar()
+        self.post = Post()
+        self.swing = mech.Swing(self.horn, about=self.servo.shaft, range=(0 * deg, 30 * deg), rides=[self.servo])
+        self.follow = mech.Follower(self.collar, along="+z", rides_on=self.swing)
+        self.c = Cable("CF9_4X05", ends=(self.collar.j, self.post.t))
+
+    def checks(self):
+        yield from cables_ok(self, by=[getattr(self, n) for n in self.listed])
+
+
+@pytest.mark.parametrize("listed", [(), ("swing",), ("swing", "follow")])
+def test_a_follower_is_refused_in_one_way(listed):
+    """W1 fixes (task 5 review 4): a cable to a part a Follower lifts was refused with by=[swing] for leaving the
+    Follower out, and with it listed for listing it, each sending the agent to the other; now every by= gets the
+    same fix: end the cable on a part a Slide or a Swing moves."""
+    message = _refused(type("PenLift", (PenLift,), {"listed": listed})())
+    assert "a Follower (Follower(collar on horn)), which cables_ok can't sample (it samples a mech.Slide's travel " \
+        "and a mech.Swing's turn): end the cable on a part a Slide or a Swing moves (horn, which the Follower rides " \
+        "on) or on a still part" in message, message
+
+
+@pytest.mark.parametrize("keep", [False, True])
+def test_a_trains_carriage_is_sampled_through_its_slide(monkeypatch, keep):
+    """W1 fixes (task 5 review 4): R1's TrainAxis keeps its drive as a Train and makes its slide in a method, so a
+    cable to its table was refused whatever by= said; the one refusal names the slide to keep, and kept, it covers
+    the Train's member (the table) and passes."""
+    import tests.mech.test_r1_drives as rd
+
+    class JTable(rd.Table):
+        def build(self):
+            super().build()
+            self.j_frame = Datum.frame(at=(0 * mm, 60 * mm, 6 * mm), normal="+y")
+            self.port("j", self.j_frame)
+
+    monkeypatch.setattr(rd, "Table", JTable)
+
+    class Wired(rd.TrainAxis):
+        def build(self):
+            super().build()
+            self.post = type("TablePost", (Post,), {"at_y": 200.0, "at_z": 51.0})()
+            self.c = Cable("CF9_4X05", ends=(self.table.j, self.post.t))
+            if keep:
+                self.travel = self.slide()
+
+        def checks(self):
+            yield from cables_ok(self, by=[self.travel] if keep else [])
+
+    if not keep:
+        message = _refused(Wired())
+        assert "c's j moves with table's motion, a Train (" in message and "keep the mech.Slide that carries table " \
+            "in build() (self.travel = mech.Slide(...)) and list it in by=" in message, message
+        return
+    result = build(Wired())
+    rules = [c for c in result.checks if c.name.startswith("cables_ok")]
+    assert len(rules) == 10 and rules[1].name == "cables_ok(c): turn" and rules[1].passed, rules[1].message
+    assert "R27.5 (k_moving: its ends move apart)" in rules[1].message
+
+
 def test_a_pose_is_named_as_its_override():
     """Decision 21: `-o pos=...` (the root's own parameter), a slide given a plain number has none."""
     from aicad.parts.cable_checks import override_of

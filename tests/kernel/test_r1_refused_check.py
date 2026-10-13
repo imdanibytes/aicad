@@ -17,7 +17,7 @@ class Lap(Assembly):
 
     def checks(self):
         yield no_interference(self.a, self.b, name="before")
-        yield screw_fits(M3, 10 * mm, through=self.b.clear, into=[self.a.ins])  # a list: refused at its line
+        yield screw_fits(M3, 10 * mm, through=self.b.clear, into=self.b.clear)  # a clearance hole: refused at its line
         yield holds(self.a, self.b, loads=5, name="bad holds")  # refused too, a different check
         yield mech.turns(self, 5)  # and a kit's
         yield no_interference(self.a, self.b, name="after")
@@ -43,7 +43,7 @@ def test_a_refused_check_fails_alone_and_the_rest_run(results):
 def test_outside_checks_a_refusal_still_raises_at_its_line():
     lap = Lap()
     with pytest.raises(AicadError):
-        screw_fits(M3, 10 * mm, through=lap.b.clear, into=[lap.a.ins])
+        screw_fits(M3, 10 * mm, through=lap.b.clear, into=lap.b.clear)
     with pytest.raises(AicadError):
         holds(lap.a, loads=Load(lap.a.tip, 1 * N), supports=5)
 

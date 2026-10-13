@@ -240,7 +240,8 @@ class DragChain(Part):
     section's middle, n -x) and `moving` (the moving end's, as built, n -x): a riser or a bracket joints to them, and
     a `Cable` rides the chain from one to the other (W1). `separator=` a separator's thickness (0: its spec's, None
     for series 08), `clamps=(fixed, moving)` each end's strain relief (W1: "bracket" by default, None, or an external
-    clamp's frame port)."""
+    clamp's frame port). Its material is its own (`chain_<name>`, `own_density`): no structure data, so `holds` and
+    `belt_ok`'s frame read no stiffness through it (a chain is no member)."""
 
     process = "none"
     spec: ChainSpec = IGUS_08_CHAINS["IGUS_08_20_R38"]
@@ -269,7 +270,21 @@ class DragChain(Part):
             raise PartError(f"DragChain(\"{self.spec.name}\") pitch is a link's length, {MIN_PITCH} or more (0: the "
                             f"spec's; igus' are 10 to 80mm), got {self.pitch}", source=source)
         self._within(self.position.value, "position", source)
+        self._walls_fit(source)
         self._runs_fit(source)
+
+    def _walls_fit(self, source) -> None:
+        """Refuse a ChainSpec whose inside is not under its outside across and up (W1 Task 4 review I2: the open channel
+        is built from both, so inner = outer read a ZeroDivisionError in `own_density` and inner > outer an inside-out
+        section; R1's envelope read the outside alone)."""
+        s = self.spec
+        for what, inner, outer in (("width", s.inner_w, s.outer_w), ("height", s.inner_h, s.outer_h)):
+            if not 0 < inner.value < outer.value:
+                axis = what[0]
+                raise PartError(f"DragChain(\"{s.name}\"): its ChainSpec's inner_{axis} is its inside {what}, over 0 "
+                                f"and under its outer_{axis} {_plain(outer)} (the side plates are (outer_w - inner_w)/2 "
+                                f"thick, the web (outer_h - inner_h)/2), got {_plain(inner)}: igus' IGUS_08_20_R38 is "
+                                f"20 x 15mm inside, 28.2 x 19.3mm outside", source=source)
 
     def _runs_fit(self, source) -> None:
         """Refuse a length that leaves a run `END_GAP` or under at a stroke's end, its shortest (review of batch 7: a

@@ -5,6 +5,8 @@
   review I1): the path is straight, and a piece under `DRAW_TOL` is left out of the body; the guard stays.
 - A cable whose free spans are all under the drawing floor (its ends at its chain's mouths) crashed `turns` with a
   raw `min()` error (Task 1 review I3): it has nothing to meet.
+- A drag chain of your own whose inside is not under its outside is refused (Task 4 review I2): its open channel
+  is built from both.
 """
 import math
 
@@ -15,6 +17,8 @@ from aicad.kernel.faces import volume
 from aicad.kits import mech
 from aicad.parts import DragChain
 from aicad.parts.cable_data import CABLES, CableSpec
+from aicad.parts.data import PartError
+from aicad.parts.frame_data import ChainSpec
 from aicad.parts.cables import Cable
 
 U = (0.6639146003258036, 0.7470264646718456, 0.03418866119215739)
@@ -109,3 +113,25 @@ class Mouths(Assembly):
 def test_a_cable_with_no_free_piece_sweeps_clear():
     [c] = [c for c in build(Mouths()).checks if c.name.startswith("turns")]
     assert c.passed and "failed to measure" not in c.message, c.message
+
+
+@pytest.mark.parametrize("inner_h, inner_w, outer_h, outer_w, axis", [
+    (19.3, 28.2, 19.3, 28.2, "w"),  # inner == outer: own_density's ZeroDivisionError
+    (19.3, 28.2, 15, 20, "w"),  # inner > outer: an inside-out section
+    (19.3, 20, 19.3, 28.2, "h"),  # inner_h == outer_h: no web
+    (15, 28.2, 19.3, 28.2, "w"),  # inner_w == outer_w: no side plates
+    (0, 20, 19.3, 28.2, "h"),
+])
+def test_a_chain_of_your_own_with_no_walls_is_refused(inner_h, inner_w, outer_h, outer_w, axis):
+    """Task 4 review I2: the open channel is built from the inside and outside sizes; nothing checked them."""
+    spec = ChainSpec("MINE", inner_h * mm, inner_w * mm, outer_h * mm, outer_w * mm, 38 * mm, 95 * mm, 110 * mm,
+                     20 * mm, 160 * mm)
+    with pytest.raises(PartError) as err:
+        DragChain(spec=spec, stroke=300 * mm)
+    assert err.value.code == "bad-part" and f"its ChainSpec's inner_{axis} is its inside" in err.value.message
+    assert "IGUS_08_20_R38 is 20 x 15mm inside, 28.2 x 19.3mm outside" in err.value.message
+
+
+def test_a_chain_of_your_own_with_walls_builds():
+    spec = ChainSpec("MINE", 15 * mm, 20 * mm, 19.3 * mm, 28.2 * mm, 38 * mm, 95 * mm, 110 * mm, 20 * mm, 160 * mm)
+    assert build(DragChain(spec=spec, stroke=300 * mm)).ok

@@ -531,8 +531,12 @@ def sample(a: Way, b: Way, radius: float, moves_a: dict, moves_b: dict, motions:
         counts.append(max(1, math.ceil((m.hi - m.lo) / step - 1e-9)) + 1)
         steps.append(step)
         rates.append(rate)
-    while math.prod(counts) > MAX_POSES:
-        counts = [max(2, math.ceil(c / 2)) for c in counts]
+    if math.prod(counts) > MAX_POSES:  # every motion's step widened by one factor (soundness review minor 7: halving
+        f = (MAX_POSES / math.prod(counts)) ** (1 / len(counts))  # all at once ended 8x under the cap, its bound 3x)
+        counts = [max(2, math.floor((c - 1) * f) + 1) for c in counts]
+        while math.prod(counts) > MAX_POSES:  # a count held at 2 can leave the product over: the largest gives
+            k = max(range(len(counts)), key=lambda j: counts[j])
+            counts[k] -= 1
     spacing = [(motions[k].hi - motions[k].lo) / (n - 1) for k, n in zip(keys, counts)]
     bound = sum(h / 2 * rate for h, rate in zip(spacing, rates))
     axes = [np.linspace(motions[k].lo, motions[k].hi, n) for k, n in zip(keys, counts)]

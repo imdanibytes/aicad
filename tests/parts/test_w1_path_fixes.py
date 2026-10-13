@@ -58,3 +58,12 @@ def test_a_turn_under_the_tolerance_is_straight_and_keeps_the_length():
     s = span(Way((0, 0, 0), (1, 0, 0)), Way((200, 1e-5, 0), (1, 0, 0)), 27.5)
     assert [type(p) for p in s.pieces] == [Line] and max(s.turns) < getattr(cable_path, "STRAIGHT_TOL", 1e-7)
     assert s.length == pytest.approx(200, abs=1e-9) and s.pieces[0].end == pytest.approx((200, 1e-5, 0), abs=1e-9)
+
+
+def test_a_capped_grid_widens_every_step_by_one_factor():
+    """Soundness review minor 7: spec §4's three slides (301 x 301 x 81 poses, 7.3 million) halved every count at
+    once to 15,884 poses (8.1mm steps, a 12.1mm bound); one factor for all keeps it under `MAX_POSES` at about 4.3mm."""
+    e = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)]
+    s = sample(Way((0, 0, 0), (1, 0, 0)), Way((400, 0, 50), (1, 0, 0)), 35.0, {}, {k: ("shift", e[k]) for k in range(3)},
+               [Motion(-150, 150, 0), Motion(-150, 150, 0), Motion(0, 80, 0)])
+    assert 90_000 <= s.poses <= cable_path.MAX_POSES and max(s.steps) < 4.5 and s.bound < 6.5

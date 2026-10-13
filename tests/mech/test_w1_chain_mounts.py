@@ -359,30 +359,36 @@ def test_a_belt_touching_a_bracket_is_no_mount_and_is_swept():
     assert "looped.belt and looped.chain touch or overlap" in c.message, c.message
 
 
-def left_out(rig, band: str, end: str | None = None) -> tuple[bool, list]:
-    """Whether the sweep of `rig.slide` re-solves the band `band` (a child's name), and what it would leave out of its
-    steps for the band's pair with the chain (either order): `_rests`' and `_mounted`'s proofs once, `_chain_bound`'s
-    between the steps. `end` ("fixed" or "moving") first takes the band for that bracket's mount (`_mount_end`),
-    whatever it is, as fix batch 5's rule did for one touching its box."""
+def left_out(rig, band: str) -> tuple:
+    """What the sweep of `rig.slide` makes of the band `band` (a child's name) by the chain: the bracket whose box it
+    touches as built (`_touched_end`), whether the sweep re-solves it, and what it would leave out of its steps for
+    the pair (either order: `_rests`' and `_mounted`'s proofs once, `_chain_bound`'s between the steps), first as the
+    rules stand, then with the band taken for that bracket's mount (`_mount_end`, as fix batch 5's rule took it)."""
     from aicad.kernel import measure
     from aicad.kernel.evaluate import evaluate
     from aicad.kernel.measure import rel
 
     node = evaluate(rig)
     decl = mech.turns(rig, rig.slide)
-    bands = measure._Bands(node, decl)
     steps = [(label, measure._step_moves(node, decl, motions)) for label, motions in decl.steps]
     chain, unit = node.children["chain"], node.children[band]
+    touched = measure._touched_end(chain, unit)
+
+    def found():
+        bands = measure._Bands(node, decl)
+        out = [f(node, decl, bands, x, y, steps, {}) for f in (measure._rests, measure._mounted)
+               for x, y in ((chain, unit), (unit, chain))]
+        out += [measure._chain_bound(node, decl, bands, x, y, {}) for x, y in ((chain, unit), (unit, chain))]
+        return [f for f in out if f is not None]
+
+    resolved, as_is = rel(node, unit.part) in measure._Bands(node, decl).belts, found()
     real = measure._mount_end
-    if end is not None:
-        measure._mount_end = lambda c, p: (end, "touching") if p is unit else real(c, p)
+    measure._mount_end = lambda c, p: (touched or "fixed", "touching") if p is unit else real(c, p)
     try:
-        found = [f(node, decl, bands, x, y, steps, {}) for f in (measure._rests, measure._mounted)
-                 for x, y in ((chain, unit), (unit, chain))]
-        found += [measure._chain_bound(node, decl, bands, x, y, {}) for x, y in ((chain, unit), (unit, chain))]
+        forced = found()
     finally:
         measure._mount_end = real
-    return rel(node, unit.part) in bands.belts, [f for f in found if f is not None]
+    return touched, resolved, as_is, forced
 
 
 @pytest.mark.parametrize("kind, band", [(Tethered, "cable"), (Looped, "belt")])
@@ -390,5 +396,6 @@ def test_a_band_never_moves_as_a_still_bracket(kind, band):
     """The second guard: a band the sweep re-solves has no transform in a step's moves (its None there says it is
     re-solved, not that it stays where it is built), so even taken for the fixed bracket's mount it never moves as
     that still bracket does (`_same_rigid`): nothing leaves it out of the steps."""
-    resolved, found = left_out(kind(), band, end="fixed")
-    assert resolved and found == [], found
+    touched, resolved, as_is, forced = left_out(kind(), band)
+    assert touched == "fixed" and resolved, (touched, resolved)
+    assert as_is == [] and forced == [], (as_is, forced)

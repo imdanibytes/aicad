@@ -302,24 +302,51 @@ def _still(assembly, moving, rides) -> tuple:
     return tuple(c for c in _units(assembly) if id(c) not in skip)
 
 
-def _moving_belts(assembly, moving) -> tuple:
-    """The belts among `assembly`'s units a stroke moves (G2b): one of whose wraps or clamps' owners moves; each is
-    re-solved at every step (its band deforms)."""
+def _is_cable(part) -> bool:
+    from aicad.parts.cables import Cable
+
+    return isinstance(part, Cable)
+
+
+def _deformable(part) -> bool:
+    """A belt or a cable (W1): a unit the kernel re-solves at every step its holders move apart."""
     from aicad.kits.mech.belt import Belt
 
+    return isinstance(part, Belt) or _is_cable(part)
+
+
+def _held_by(part) -> tuple:
+    """What moves a belt (its wraps' parts and what holds its clamps) or a cable (W1: what holds its ends and clips,
+    and its chains)."""
+    return part.holders if _is_cable(part) else (*part.wrap_parts, *part.clamp_owners)
+
+
+def _sits_on(part) -> tuple:
+    """What a belt or a cable is never swept against: a belt's wraps and its clamps' parts; a cable's (W1) the parts
+    its ends and clips sit on and its chains (their fit is cables_ok's slot and width), parts only."""
+    if _is_cable(part):
+        return tuple(p for p in part.holders if getattr(p, "kind", None) != "assembly")
+    return (*part.wrap_parts, *_clamp_parts(part))
+
+
+def _moving_belts(assembly, moving) -> tuple:
+    """The belts and cables among `assembly`'s units a stroke moves (G2b; W1): one of whose holders moves (a wrap,
+    what holds a clamp, an end or a clip, a chain); each is re-solved at every step (its body deforms)."""
     ids = {id(p) for p in (*_leaves(moving), *_assemblies(moving))}  # R1 batch 9: a clamp an assembly holds
-    return tuple(c for c in _units(assembly) if isinstance(c, Belt)
-                 and any(id(p) in ids for p in (*c.wrap_parts, *c.clamp_owners)))
+    return tuple(c for c in _units(assembly) if _deformable(c) and any(id(p) in ids for p in _held_by(c)))
 
 
 def _belt_pairs(assembly, belts, rides) -> tuple:
     """Each re-solved belt against every unit but itself, its wraps, its clamps' owners, the rides and `Tool`s (G2b
-    Decision 17); two re-solved belts once."""
+    Decision 17); two re-solved belts once. A cable (W1) against none of what it sits on, nor any other cable
+    (cables lie together by design)."""
     out = []
     units = _units(assembly)
     for i, belt in enumerate(belts):
-        skip = {id(p) for p in (belt, *belt.wrap_parts, *_clamp_parts(belt), *_leaves(rides))}
+        skip = {id(p) for p in (belt, *_sits_on(belt), *_leaves(rides))}
         skip |= {id(b) for b in belts[:i]}
+        if _is_cable(belt):
+            skip |= {id(c) for c in units if _is_cable(c)}
         out += [(belt, c) for c in units if id(c) not in skip]
     return tuple(out)
 
@@ -773,6 +800,36 @@ def _relative(a, b, slides, deform) -> frozenset:
     return (moved(a) ^ moved(b)) | bent(a) | bent(b) | halves
 
 
+def _cable_deform(cable, slides) -> tuple:
+    """`(rigid, bend)` of a cable (W1) over `slides`: the slides that move all its waypoints (its ends' and clips'
+    parts; a chain's fixed bracket with the chain, its moving one with the chain or the chain's own slide), and those
+    that move some but not all."""
+    from aicad.core.part import port_origin
+
+    def moved(k, s):
+        leaves = {id(p) for p in (*_leaves(s.moving), *_assemblies(s.moving))}
+        out = []
+        for p in cable.stops:
+            holder = port_origin(p).owner
+            out.append(id(holder) in leaves or any(id(a) in leaves for a in _owners(holder)))
+        for c in cable.chains:
+            rigid = id(c) in leaves or any(id(a) in leaves for a in _owners(c))
+            out += [rigid, rigid or any(c is x for x in s.chains)]
+        return out
+
+    rigid = frozenset(k for k, s in enumerate(slides) if all(moved(k, s)))
+    bend = frozenset(k for k, s in enumerate(slides) if any(moved(k, s))) - rigid
+    return rigid, bend
+
+
+def _owners(part) -> list:
+    out, p = [], part.owner
+    while p is not None:
+        out.append(p)
+        p = p.owner
+    return out
+
+
 class _Grid:
     """Several slides' box (G2b Task 9 fix round 1, overriding Decision 31's lines at a fixed spacing; R1: N slides;
     batch 5, overriding Decision 29; batch 6: two slides too): `slides` the slides that move a class of pairs apart,
@@ -902,8 +959,6 @@ def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
     rides on and swept along the others. `also` pairs join the class of their own relative motion, swept along every
     slide that moves them apart, a ride's too (batch 6, B5-I1: they asked for it). `allow` (R1): (cutter, part,
     depth) pairs whose cutter may enter the part up to `depth`."""
-    from aicad.kits.mech.belt import Belt
-
     for s in slides:
         _children(assembly, (*s.moving, *s.chains), "slide", source, motion=s)
     label = name if name is not None else f"turns({', '.join(short_name(s.part) for s in slides)})"
@@ -916,9 +971,12 @@ def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
     ridden = [s.ride_pairs() if isinstance(s, _Together) else
               {(id(m), id(r)) for m in _leaves(s.moving) for r in _leaves(s.rides)} for s in slides]
     units = _units(assembly)
-    belts = [c for c in units if isinstance(c, Belt)]
+    belts = [c for c in units if _deformable(c)]
     deform = {}
     for belt in belts:
+        if _is_cable(belt):  # W1: a chain's moving bracket goes with its slide, its fixed one with the chain
+            deform[belt] = _cable_deform(belt, slides)
+            continue
         own = (*belt.wrap_parts, *_leaves(belt.clamp_owners))  # R1 batch 9: the parts holding its clamps
         rigid = frozenset(k for k, s in enumerate(slides) if all(p in _leaves(s.moving) for p in own))
         bend = frozenset(k for k, s in enumerate(slides) if any(p in _leaves(s.moving) for p in own)) - rigid
@@ -930,7 +988,7 @@ def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
     classes: dict = {}
     for i, a in enumerate(children):
         for b in children[i + 1:]:
-            if any(isinstance(x, Belt) and y in (*x.wrap_parts, *_clamp_parts(x)) for x, y in ((a, b), (b, a))):
+            if any(_deformable(x) and (y in _sits_on(x) or (_is_cable(x) and _is_cable(y))) for x, y in ((a, b), (b, a))):
                 continue
             if frozenset((id(a), id(b))) in asked:  # also=: its own class, below, along every slide that moves it
                 continue

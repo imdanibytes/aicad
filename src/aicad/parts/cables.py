@@ -1,0 +1,311 @@
+"""Cables (W1 spec §3): `Cable(spec, ends=(a, b), via=[...])`, declared as a belt is, never drawn: the kernel solves its
+path at every pose once its assembly has placed its other children (`aicad.kernel.cables`) and builds its body, a
+circle of its od swept along the path. Pure Python.
+
+    self.z_cable = Cable("CF10_4X05C", ends=(self.x.plate.z_join, self.tray.z_motor),
+                         via=[self.x.chain, self.left.clip_a])
+
+`ends` are two frame ports: the cable leaves each along its n (a junction, a port one cable ends at and another
+starts at, joins the two: the run goes on through it along its n). `via` lists, in order from `ends[0]`, the clips it
+is tied to (frame ports, n the way it runs through them: it passes along n or −n, whichever turns less as built) and
+the drag chains it rides (`aicad.parts.DragChain`: entered by the bracket nearer the stop before it)."""
+import math
+from dataclasses import dataclass
+
+from aicad.core.part import Part, Port, export_target, port_origin
+from aicad.core.units import Quantity, mm, require, value_text
+from aicad.errors import AicadError, caller_source
+
+FRAME_KINDS = ("frame",)
+
+
+class CableError(AicadError):
+    """A cable that cannot be declared or solved (W1 spec §3): an end or a clip that is not a frame port, a via that
+    is neither a port nor a drag chain, a waypoint behind an unexported child, a stock lead through a chain, a
+    junction two cables both start or both end at; at the cable's line, naming the fix."""
+
+    code = "bad-cable"
+
+
+def _frame_port(port, what: str, source) -> Port:
+    if isinstance(port, Port) and port.kind in FRAME_KINDS:
+        return port
+    got = f"{port} (a {port.kind} port)" if isinstance(port, Port) else value_text(port)
+    raise CableError(f"a cable's {what} is a frame port, with the direction the cable runs there: a Datum.point has "
+                     f"none, a Datum.frame does (self.port(\"clip\", Datum.frame(at=..., normal=\"+x\")), n the way "
+                     f"the cable runs); got {got}", source=source)
+
+
+def _spec(spec, source):
+    from aicad.parts.cable_data import CABLES, CableSpec
+
+    if isinstance(spec, CableSpec):
+        return spec
+    key = spec.strip().upper() if isinstance(spec, str) else None
+    if key not in CABLES:
+        raise CableError(f"Cable {value_text(spec)}: aicad.parts has {', '.join(CABLES)} (aicad catalog cable); a cable "
+                         f"of your own is CableSpec(name=..., od=6*mm, cores=4, k_moving=7.5, k_fixed=4, "
+                         f"source=\"its datasheet\"), or flex_rated=False at 10 x d for one with none", source=source)
+    return CABLES[key]
+
+
+class Cable(Part):
+    """`Cable(spec, *, ends, via=(), slack=0.05, loop=0*mm, length=None, current=None)` (W1 spec §3): a cable
+    `spec` (a catalogue name, `aicad catalog cable`, or a `CableSpec`) from `ends[0]` to `ends[1]` (frame ports: it
+    leaves each along its n; a port's `hardware=` is the terminal there) through `via` in order (frame ports it is
+    clipped to, n the way it runs; `DragChain`s it rides). `slack` the share added to its free spans (Solid Edge's
+    5%), `loop` a service loop's length, `length` a length it is already cut to (a stock lead's is its spec's),
+    `current` the amps through it where no motor at its ends gives them. A child part (`process = "none"`); its body
+    is the kernel's, at every pose. Errors are `bad-cable`, at this line."""
+
+    process = "none"
+    solved_by_owner = True  # the kernel builds its body after its assembly's placements (`kernel.cables.cable_step`)
+
+    def __init__(self, spec, *, ends, via=(), slack=0.05, loop=0 * mm, length=None, current=None):
+        from aicad.parts.frame import DragChain
+
+        source = caller_source()
+        super().__init__()
+        spec = _spec(spec, source)
+        if not isinstance(ends, (list, tuple)) or len(ends) != 2:
+            raise CableError(f"ends is (a, b): the two frame ports the cable runs between, got {value_text(ends)}",
+                             source=source)
+        ends = tuple(_frame_port(p, f"end {i}", source) for i, p in enumerate(ends))
+        made, seen = [], set()
+        for item in (via if isinstance(via, (list, tuple)) else (via,)):
+            target = export_target(item)
+            if isinstance(target, DragChain):
+                if id(target) in seen:
+                    raise CableError(f"{item} is in via twice: a cable rides a chain once, from one bracket to the "
+                                     f"other", source=source)
+                seen.add(id(target))
+                made.append(target)
+            elif isinstance(item, Port):
+                made.append(_frame_port(item, "clip", source))
+            else:
+                raise CableError(f"via lists the clips (frame ports) and drag chains (DragChain) the cable passes, in "
+                                 f"order from ends[0]; got {value_text(item)}", source=source)
+        if spec.stock is not None and seen:
+            raise CableError(f"{spec.name} is not chain-rated ({spec.stock.source.title}: a plain lead): end it at a "
+                             f"port on the carriage before the chain's moving bracket (a terminal, hardware=JST_XH), "
+                             f"and run a chain cable (CF10_4X05C) from there through the chain: two Cables",
+                             source=source)
+        if not isinstance(slack, (int, float)) or isinstance(slack, bool) or not 0 <= slack < 1:
+            raise CableError(f"slack is the share added to the free spans, 0 to under 1 (0.05: 5%), got "
+                             f"{value_text(slack)}", source=source)
+        loop = require(loop, "length", "Cable loop", source)
+        if not (math.isfinite(loop.value) and loop.value >= 0):
+            raise CableError(f"loop is a service loop's length, 0mm or more, got {loop}", source=source)
+        if length is not None:
+            length = require(length, "length", "Cable length", source)
+            if not (math.isfinite(length.value) and length.value > 0):
+                raise CableError(f"length is the length it is cut to, over 0mm, got {length}", source=source)
+        if current is not None and (not isinstance(current, (int, float)) or isinstance(current, bool)
+                                    or not current >= 0):
+            raise CableError(f"current is the amps through it, a number (current=2.8), got {value_text(current)}",
+                             source=source)
+        for name, value in (("_spec", spec), ("_ends", ends), ("_via", tuple(made)), ("_slack", float(slack)),
+                            ("_loop", loop), ("_length", length), ("_current", current), ("_cable_source", source)):
+            object.__setattr__(self, name, value)
+
+    def build(self):
+        """Nothing: the body is built by the kernel, after the assembly's placements."""
+
+    @property
+    def spec(self):
+        return self._spec
+
+    @property
+    def ends(self) -> tuple:
+        return self._ends
+
+    @property
+    def via(self) -> tuple:
+        return self._via
+
+    @property
+    def slack(self) -> float:
+        return self._slack
+
+    @property
+    def loop(self) -> Quantity:
+        return self._loop
+
+    @property
+    def length(self) -> Quantity | None:
+        return self._length
+
+    @property
+    def current(self) -> float | None:
+        return self._current
+
+    @property
+    def source(self) -> str | None:
+        return self._cable_source
+
+    @property
+    def chains(self) -> tuple:
+        from aicad.parts.frame import DragChain
+
+        return tuple(v for v in self._via if isinstance(v, DragChain))
+
+    @property
+    def stops(self) -> tuple:
+        """Its end and clip ports, in order along it (no chain)."""
+        return (self._ends[0], *(v for v in self._via if isinstance(v, Port)), self._ends[1])
+
+    @property
+    def holders(self) -> tuple:
+        """What moves it: the parts its ends and clips sit on (a forwarded port followed down, `port_origin`) and its
+        chains, once each."""
+        return tuple({id(p): p for p in (*(port_origin(s).owner for s in self.stops), *self.chains)}.values())
+
+
+def model_cables(part) -> tuple:
+    """Every `Cable` in the model `part` belongs to, from its root down, in tree order."""
+    root = part
+    while root.owner is not None:
+        root = root.owner
+    out = []
+
+    def walk(p):
+        for child in p.children.values():
+            if isinstance(child, Cable):
+                out.append(child)
+            elif child.kind == "assembly":
+                walk(child)
+
+    walk(root)
+    return tuple(out)
+
+
+def _same(p, q) -> bool:
+    return port_origin(p) is port_origin(q)
+
+
+def end_sense(cable) -> int:
+    """How the cable arrives at its `ends[1]`: −1, along −n (it leaves that port along n, as at any end), or +1 at a
+    junction where another cable starts (its `ends[0]`): the run goes on through it along n. `bad-cable` for a port
+    two cables both start or both end at."""
+    others = [c for c in model_cables(cable) if c is not cable]
+    for i, port in enumerate(cable.ends):
+        for other in others:
+            if _same(port, other.ends[i]):
+                both = "start" if i == 0 else "end"
+                raise CableError(f"{port} joins {cable.path} and {other.path}, which both {both} there: a junction "
+                                 f"joins the end of one (its ends[1]) to the start of the other (its ends[0]), its n "
+                                 f"the way the run goes on through it", source=cable.source)
+    return 1 if any(_same(cable.ends[1], other.ends[0]) for other in others) else -1
+
+
+# --- what moves a waypoint -----------------------------------------------------------------------------------------
+
+def declared_motions(assembly) -> tuple:
+    """The `mech` motions with parts to move (`Slide`, `Swing`, `Follower`) that `assembly`'s build() keeps: in its
+    attributes (and lists of them) and its motion ports, once each."""
+    from aicad.kits.mech.slide import Exported
+
+    found = []
+    for value in vars(assembly).values():
+        found += [m for m in (value if isinstance(value, (list, tuple)) else (value,)) if isinstance(m, Exported)]
+    found += [export_target(p) for p in assembly.ports.values() if getattr(p, "kind", None) == "motion"]
+    return tuple({id(m): m for m in found if hasattr(m, "moving")}.values())
+
+
+def motions_of(part, top) -> tuple[frozenset, frozenset]:
+    """`(moving, rolling)`: the ids of the motions declared in `top` or below it on `part`'s line that move `part`
+    (or a sub-assembly holding it), and, for a `DragChain`, those that roll it (its slide's `chains`: they move its
+    moving bracket, not its fixed one)."""
+    line = [part]
+    while line[-1] is not top and line[-1].owner is not None:
+        line.append(line[-1].owner)
+    moving, rolling = set(), set()
+    for k, holder in enumerate(line[1:], start=1):
+        below = line[:k]
+        for m in declared_motions(holder):
+            if any(any(x is y for y in m.moving) for x in below):
+                moving.add(id(m))
+            if any(part is c for c in getattr(m, "chains", ())):
+                rolling.add(id(m))
+    return frozenset(moving), frozenset(rolling)
+
+
+# --- the plan: what a solve reads once, as built --------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Plan:
+    """What a cable's solve reads once, as built (W1 spec §3, §4): `signs` (+1 or −1 per clip: the sense it passes it,
+    whichever turns less), `enter` (per chain id: "fixed" or "moving", the bracket nearer the stop before it), `slot`
+    (per chain id: its slot's offset across the chain's width, mm), `radii` ((mm, moving) per free span: k_moving·d
+    where its ends are moved by different motions, else k_fixed·d), `motions` (per free span, its two ends' motion
+    ids), `arrive` (`end_sense`)."""
+
+    signs: tuple
+    enter: dict
+    slot: dict
+    radii: tuple
+    motions: tuple
+    arrive: int = -1
+
+
+def _turns(a, b, radius: float) -> float:
+    from aicad.parts.cable_path import span
+
+    found = span(a, b, radius)
+    return math.inf if found is None else found.turns[0] + found.turns[1]
+
+
+def plan_of(cable, ways: dict, brackets: dict, slots: dict | None = None) -> Plan:
+    """`cable`'s plan from its stops' frames as built (`ways`: id(port) -> Way, its origin and n) and its chains'
+    brackets (`brackets`: id(chain) -> (the fixed bracket's Way, the moving one's), each its n)."""
+    from aicad.parts.cable_path import Way
+
+    top, spec = cable.owner, cable.spec
+    enter, prev = {}, ways[id(cable.ends[0])].point
+    for item in cable.via:
+        if isinstance(item, Port):
+            prev = ways[id(item)].point
+            continue
+        fixed, moving = brackets[id(item)]
+        enter[id(item)] = "fixed" if math.dist(prev, fixed.point) <= math.dist(prev, moving.point) else "moving"
+        prev = (moving if enter[id(item)] == "fixed" else fixed).point
+    # the waypoints in order: (kind, the Way the cable passes it along, the ids of the motions that move it)
+    seq = [("end", ways[id(cable.ends[0])], motions_of(port_origin(cable.ends[0]).owner, top)[0])]
+    for item in cable.via:
+        if isinstance(item, Port):
+            seq.append(("clip", ways[id(item)], motions_of(port_origin(item).owner, top)[0]))
+            continue
+        fixed, moving = brackets[id(item)]
+        rigid, rolled = motions_of(item, top)
+        if enter[id(item)] == "fixed":
+            seq += [("in", Way(fixed.point, tuple(-c for c in fixed.direction)), rigid), ("out", moving, rigid | rolled)]
+        else:
+            seq += [("in", Way(moving.point, tuple(-c for c in moving.direction)), rigid | rolled), ("out", fixed, rigid)]
+    arrive = end_sense(cable)
+    last = ways[id(cable.ends[1])]
+    seq.append(("end", Way(last.point, tuple(arrive * c for c in last.direction)),
+                motions_of(port_origin(cable.ends[1]).owner, top)[0]))
+    span_of, radii, motions = {}, [], []
+    for i in range(len(seq) - 1):
+        if seq[i][0] == "in" and seq[i + 1][0] == "out":
+            continue  # inside the chain
+        span_of[i] = len(radii)
+        moved = seq[i][2] != seq[i + 1][2]
+        radii.append((spec.radius(moved), moved))
+        motions.append((seq[i][2], seq[i + 1][2]))
+    signs = []
+    for i, (kind, way, _) in enumerate(seq):
+        if kind != "clip":
+            continue
+        before, after = seq[i - 1][1], seq[i + 1][1]
+        if seq[i - 1][0] == "clip":  # the clip before it, as it is passed
+            before = Way(before.point, tuple(signs[-1] * c for c in before.direction))
+        r_in, r_out = radii[span_of[i - 1]][0], radii[span_of[i]][0]
+
+        def turned(sign):
+            here = Way(way.point, tuple(sign * c for c in way.direction))
+            return _turns(before, here, r_in) + _turns(here, after, r_out)
+
+        signs.append(min((1, -1), key=turned))
+    return Plan(tuple(signs), enter, dict(slots or {id(c): 0.0 for c in cable.chains}), tuple(radii), tuple(motions),
+                arrive)

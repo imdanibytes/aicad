@@ -1,0 +1,193 @@
+"""Cables (W1 spec §1): chain-rated cables (igus chainflex CF9, CF10, CF130.UL, CF5; LAPP's FD range) and the
+stepper motors' stock leads, each value with its source. A `CableSpec` of your own takes your cable's datasheet; a cable with none is
+`CableSpec(..., flex_rated=False)` at 10·d (aicad's choice: Kabelschlepp's figure for standard continuous-flex cable).
+
+The numbers come from docs/superpowers/research/reports/Cable runs through drag chains.md and its notes
+(cable_data.md, chain_fill_rules.md, harness_length_methods.md), retrieved 2026-10-13.
+
+Pure Python: never imports OCP or `aicad.kernel`."""
+import math
+from dataclasses import dataclass, field
+from typing import ClassVar
+
+from aicad.cards._core import Source, sourced
+from aicad.core.units import Quantity, mm, mm2, require, value_text
+from aicad.errors import caller_source
+from aicad.parts.data import PartError, _BoughtIn, _refuse
+from aicad.parts.drive_data import Factor
+
+# --- sources --------------------------------------------------------------------------------------------------------
+
+_IGUS_2012 = "https://static.chipdip.ru/lib/505/DOC027505847.pdf"
+IGUS_2012 = Source("igus chainflex catalogue 2012-06 (mirror)", "CF9 and CF10 delivery programmes: maximum outer "
+                   "diameter, weight; e-chain bend radius 5 x d", "maker", url=_IGUS_2012,
+                   note="igus calls its diameters maxima (not its weights); values drift up to 0.5mm between "
+                        "editions: the larger is kept")
+IGUS_FIXED = Source("igus chainflex catalogue 2012-06 (mirror)", "fixed-installation bend radius: CF9, CF10 3 x d; "
+                    "CF5 4 x d; CF130.UL 5 x d", "maker", url=_IGUS_2012,
+                    note="W1 takes 5 x d, the conservative end of igus' 3 to 5 x d, for every igus row")
+IGUS_CF130 = Source("igus CF130.UL datasheet (2014, mirror) and catalogue 2012", "4G0,5: 6.5mm, 60g/m (2012); e-chain "
+                    "7.5 x d at 5 million double strokes (+15/+60 °C, travel under 10m)", "maker",
+                    url="https://static.chipdip.ru/lib/158/DOC011158721.pdf",
+                    note="the 2014 datasheet's 6.0mm and 48g/m were not verified: the 2012 values, the larger, are kept")
+IGUS_CF5 = Source("igus CF5 datasheet (2015, mirror)", "4G0,75: 7.0mm, 68g/m; e-chain 6.8 x d at 5 million double "
+                  "strokes, 7.8 x d at 7.5 million, 8.8 x d at 10 million (+15/+60 °C, travel under 10m)", "maker",
+                  url="https://static.chipdip.ru/lib/237/DOC028237898.pdf")
+IGUS_LIFE = Source("igus chainflex guarantee", "36 months or 10 million double strokes, whichever comes first; the "
+                   "base factor 5 million double strokes at room temperature under 10m of travel", "maker",
+                   url="https://www.igus.co.uk/info/chainflex-guarantee")
+LAPP_FD796 = Source("LAPP e-shop, ÖLFLEX SERVO FD 796 CP 4G1.5 (0027950)", "9.1mm; continuous flexing 7.5 x d, fixed "
+                    "4 x d; up to 10 million bending cycles", "maker",
+                    url="https://e.lapp.com/apac/p/servo-and-motor-cables/oelflex-servo-fd-796-cp-4g1-5-0027950",
+                    note="unchecked: not in the research's fact-check round; no weight published")
+LAPP_UNITRONIC = Source("stex24, LAPP UNITRONIC FD CP (TP) plus A 2x2x0.25 (0034806)", "6.6mm; flexing 7.5 x d, fixed "
+                        "4 x d; up to 5 million cycles", "public",
+                        url="https://stex24.com/11139508-lapp-unitronic-fd-cptpplus-a-2x2x0.25-mmqm-awg24-ad-6.6-mm-"
+                            "105633",
+                        note="unchecked: a reseller's page, not in the fact-check round; no weight published")
+KABELSCHLEPP_10D = Source("Tsubaki Kabelschlepp technical handbook", "p. 2.08: standard continuous-flex cable, 10 x d "
+                          "where the maker gives none", "typical",
+                          url="https://tsubaki.ca/wp-content/uploads/technical-handbook-and-design-guide-tsubaki-"
+                              "canada.pdf",
+                          note="aicad's choice for a cable with no datasheet (Kabelschlepp gives no figure for "
+                               "non-flex cable and says to avoid it)")
+STEPPERONLINE_LEAD = Source("StepperOnline 17HS19-2004S1 drawing (A0842 rev 0, 2025, via Maritex)", "lead 1000 ± "
+                            "15mm, a Harwin 2.54mm 4-pin housing; pins 1 A+ black, 2 A- green, 3 B+ red, 4 B- blue",
+                            "maker", url="https://static.maritex.eu/file/display/5sXxpHH1SP-JwnhJEZ0lhfX-xdYKZRi3/"
+                                         "17HS19-2004S1_Full_Datasheet.pdf")
+OZ_LEAD = Source("Oz Robotics, NEMA 23 23HS22-2804S (a reseller copy of StepperOnline's specs)", "lead wire length "
+                 "300mm", "public", url="https://ozrobotics.com/shop/nema-23-bipolar-1-8deg-1-26nm-and-2-8a-with-4-wires/",
+                 note="its tolerance is unpublished: none is taken off it")
+LEAD_OD = Source("a stepper motor's stock lead's outside", "4mm: four UL1007 cores side by side", "typical",
+                 note="assumed: no maker publishes a stock lead's bundle; it draws the lead and sets its 10 x d turn, "
+                      "nothing else")
+
+
+@dataclass(frozen=True, repr=False)
+class CableSpec(_BoughtIn):
+    """A cable: `od` its outer diameter (the maker's maximum), `cores`, `k_moving` and `k_fixed` its least bend
+    radius in a moving chain and laid still, as multiples of `od` (`Factor`s; a plain number of your own's is
+    labelled given), `mm2` each core's section (None: unpublished), `g_per_m` its weight (None: unpublished, no mass),
+    `flex_rated` (rated for a moving chain), `shielded`; a stock lead's `stock` length and `tolerance` (None:
+    unpublished), its `colors` and `pins` where sourced; `life` ((k, double strokes), ...) the maker's guaranteed life
+    at each bend factor, lowest first, and its `life_source`; `source` your own's text. A cable with no datasheet is `flex_rated=False`
+    with no k: 10·d both (Kabelschlepp's standard continuous-flex figure, aicad's choice)."""
+
+    kind: ClassVar[str] = "cable"
+    aliases: ClassVar[tuple[str, ...]] = ("cable", "wire", "lead", "chainflex")
+
+    name: str
+    od: Quantity
+    cores: int
+    k_moving: Factor | float | None = None
+    k_fixed: Factor | float | None = None
+    mm2: Quantity | None = None
+    g_per_m: Quantity | None = None
+    flex_rated: bool = True
+    shielded: bool = False
+    stock: Quantity | None = None
+    tolerance: Quantity | None = None
+    colors: tuple = ()
+    pins: tuple = ()
+    life: tuple = ()
+    life_source: Source | None = None
+    source: str = field(default="", compare=False)
+
+    def __post_init__(self):
+        source = caller_source()
+        od = require(self.od, "length", f"CableSpec {self.name} od", source)
+        if not (math.isfinite(od.value) and 0 < od.value < 1000):
+            raise PartError(f"CableSpec {self.name}: od is its outer diameter, a length over 0 (od=6*mm), got {od}",
+                            source=source)
+        if isinstance(self.cores, bool) or not isinstance(self.cores, int) or self.cores < 1:
+            raise PartError(f"CableSpec {self.name}: cores is how many conductors it has, a whole number (cores=4), "
+                            f"got {value_text(self.cores)}", source=source)
+        for what in ("k_moving", "k_fixed"):
+            k = getattr(self, what)
+            if k is None and not self.flex_rated:
+                object.__setattr__(self, what, Factor(10.0, KABELSCHLEPP_10D))
+                continue
+            if k is None:
+                raise PartError(f"CableSpec {self.name}: give {what}= from its datasheet (its least bend radius as a "
+                                f"multiple of its od: CF9 5, LAPP FD 7.5), or flex_rated=False for a cable with none "
+                                f"(10 x d, aicad's choice)", source=source)
+            value = k.value if isinstance(k, Factor) else k
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not (math.isfinite(value) and value > 0):
+                raise PartError(f"CableSpec {self.name}: {what} is a multiple of its od, a number over 0 ({what}=7.5), "
+                                f"got {value_text(value)}", source=source)
+            if not isinstance(k, Factor):  # your own: labelled given, its source your text
+                object.__setattr__(self, what, Factor(float(value), Source(
+                    self.source or "your own cable (no source given)", f"{what} {value:g} x d", "typical",
+                    note="given with CableSpec(...)")))
+
+    @property
+    def part(self) -> str:
+        return f'Cable("{self.name}", ends=(..., ...), via=[...])'
+
+    def radius(self, moving: bool) -> float:
+        """Its least bend radius (mm): k_moving·od on a span that flexes (in a chain, across motions), else
+        k_fixed·od."""
+        return (self.k_moving if moving else self.k_fixed).value * self.od.value
+
+    def extra(self) -> dict:
+        out = {"cores": self.cores, "k_moving": f"{self.k_moving.value:g} x d ({self.k_moving.source.title})",
+               "k_fixed": f"{self.k_fixed.value:g} x d ({self.k_fixed.source.title})",
+               "needs": f"R{self.radius(True):g} in a chain", "flex_rated": self.flex_rated,
+               "shielded": self.shielded}
+        if self.g_per_m is None:
+            out["weight"] = "unpublished: no mass"
+        if self.mm2 is None:
+            out["section"] = "unpublished"
+        if self.colors:
+            out["colors"] = ", ".join(self.colors)
+        if self.pins:
+            out["pins"] = ", ".join(self.pins)
+        return out
+
+
+def _cable(name, od, cores, mm2_, g_m, k, src, *, od_src=None, k_src=None, k_fixed=None, fixed_src=IGUS_FIXED,
+           flex=True, shielded=False, life=(), life_src=None, stock=None, tolerance=None, stock_src=None, colors=(),
+           pins=()) -> CableSpec:
+    return CableSpec(name, sourced(od * mm, od_src or src), cores, Factor(k, k_src or src),
+                     Factor(5.0 if k_fixed is None else k_fixed, fixed_src),
+                     None if mm2_ is None else sourced(mm2_ * mm2, src),
+                     None if g_m is None else sourced(Quantity(g_m, "linear density"), src), flex, shielded,
+                     None if stock is None else sourced(stock * mm, stock_src),
+                     None if tolerance is None else sourced(tolerance * mm, stock_src), colors, pins, life, life_src)
+
+
+_BASE = ((5.0, 5_000_000),)  # igus' base factor: 5 million double strokes at 5·d (IGUS_LIFE)
+CABLES = {c.name: c for c in (
+    _cable("CF9_3X014", 4.0, 3, 0.14, 15, 5.0, IGUS_2012, life=_BASE, life_src=IGUS_LIFE),
+    _cable("CF9_INI_4X034", 5.0, 4, 0.34, 31, 5.0, IGUS_2012, life=_BASE, life_src=IGUS_LIFE),
+    _cable("CF9_4X05", 5.5, 4, 0.5, 36, 5.0, IGUS_2012, life=_BASE, life_src=IGUS_LIFE),
+    _cable("CF10_4X025C", 6.5, 4, 0.25, 52, 5.0, IGUS_2012, shielded=True, life=_BASE, life_src=IGUS_LIFE),
+    _cable("CF10_4X05C", 7.0, 4, 0.5, 68, 5.0, IGUS_2012, shielded=True, life=_BASE, life_src=IGUS_LIFE),
+    _cable("CF130UL_4G05", 6.5, 4, 0.5, 60, 7.5, IGUS_CF130,
+           life=((7.5, 5_000_000), (8.5, 7_500_000), (9.5, 10_000_000)), life_src=IGUS_CF130),
+    _cable("CF5_4G075", 7.0, 4, 0.75, 68, 6.8, IGUS_CF5,
+           life=((6.8, 5_000_000), (7.8, 7_500_000), (8.8, 10_000_000)), life_src=IGUS_CF5),
+    _cable("CF10_4G15C", 9.0, 4, 1.5, 144, 5.0, IGUS_2012, shielded=True, life=_BASE, life_src=IGUS_LIFE),
+    _cable("LAPP_SERVO_FD796CP_4G15", 9.1, 4, 1.5, None, 7.5, LAPP_FD796, k_fixed=4.0, fixed_src=LAPP_FD796,
+           shielded=True, life=((7.5, 10_000_000),), life_src=LAPP_FD796),
+    _cable("LAPP_UNITRONIC_FDCP_2X2X025", 6.6, 4, 0.25, None, 7.5, LAPP_UNITRONIC, k_fixed=4.0,
+           fixed_src=LAPP_UNITRONIC, shielded=True, life=((7.5, 5_000_000),), life_src=LAPP_UNITRONIC),
+    _cable("LEAD_17HS19", 4.0, 4, None, None, 10.0, STEPPERONLINE_LEAD, od_src=LEAD_OD, k_src=KABELSCHLEPP_10D,
+           k_fixed=10.0, fixed_src=KABELSCHLEPP_10D, flex=False, stock=1000, tolerance=15,
+           stock_src=STEPPERONLINE_LEAD, colors=("BK", "GN", "RD", "BU"), pins=("A+", "A-", "B+", "B-")),
+    _cable("LEAD_23HS22", 4.0, 4, None, None, 10.0, OZ_LEAD, od_src=LEAD_OD, k_src=KABELSCHLEPP_10D, k_fixed=10.0,
+           fixed_src=KABELSCHLEPP_10D, flex=False, stock=300, stock_src=OZ_LEAD),
+)}
+
+
+def cable(name: str = "CF10_4X05C") -> CableSpec:
+    key = name.strip().upper() if isinstance(name, str) else None
+    if key not in CABLES:
+        _refuse("Cable", name, ", ".join(CABLES) + " (aicad catalog cable)",
+                'CableSpec(name="MY_CABLE", od=6*mm, cores=4, k_moving=7.5, k_fixed=4, source="its datasheet") '
+                "(flex_rated=False at 10 x d for a cable with no datasheet)")
+    return CABLES[key]
+
+
+globals().update(CABLES)
+__all__ = ["CABLES", "CableSpec", "cable", *CABLES]

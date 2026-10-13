@@ -10,6 +10,8 @@ from aicad.parts import tool_data  # R1: spindles, collets and cutters
 from aicad.parts.tool_data import *  # noqa: F403
 from aicad.parts import frame_data  # R1: extrusions, T-nuts, brackets
 from aicad.parts.frame_data import *  # noqa: F403
+from aicad.parts import cable_data  # W1: cables (and Task 2: terminals)
+from aicad.parts.cable_data import *  # noqa: F403
 from aicad.parts.data import (ITEMS, PartError, ball_bearing, bearing_block, carriage, coupler, flange_nut, hex_key,
                               key_for, lead_screw, linear_bearing, nema, pillow_block, rail, rod, screwdriver,
                               shaft_support)
@@ -24,11 +26,13 @@ from aicad.parts.screws import FlangeNut, LeadScrew
 from aicad.parts.servos import Servo, ServoHorn
 from aicad.parts.tools import EndMill, Spindle
 from aicad.parts.cutting import cutting_force
+from aicad.parts.cables import Cable, CableError
 
 __all__ = [
     "BallNut", "BallScrew", "EndSupport", "screw_data", *screw_data.__all__,
     "EndMill", "Spindle", "cutting_force", "tool_data", *tool_data.__all__,
     "Bracket", "DragChain", "Extrusion", "TNut", "frame_data", *frame_data.__all__,
+    "Cable", "CableError", "cable_data", *cable_data.__all__,
     "COUPLER_SLIT_20_6_35X8", "COUPLER_SLIT_25_6_35X8", "COUPLER_SLIT_25_6_35X10", "COUPLER_SLIT_25_8X10",
     "COUPLER_OLDHAM_20_6_35X8", "COUPLER_OLDHAM_25_6_35X10", "COUPLER_JAW_20B_6_35X8", "COUPLER_JAW_20R_6_35X8",
     "BallBearing", "BearingBlock", "Board", "Carriage", "Coupler", "FlangeNut", "Foot", "Idler", "LeadScrew",

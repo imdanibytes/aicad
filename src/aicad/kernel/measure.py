@@ -123,11 +123,13 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
 
     from aicad.kernel.connections import _GRAPHS  # E1: one connection graph per assembly per run
     from aicad.kernel.units import _VIEWS  # A1: one flat view per checking node per run
+    from aicad.kernel.cables import _PLANS  # W1: each cable's plan read once per run
 
     results: list[CheckResult] = []
     token = _UNITS.set({})
     graphs_token = _GRAPHS.set({})
     views_token = _VIEWS.set({})
+    plans_token = _PLANS.set({})
     mass_token = _MASS.set(MassReader(built, profile))  # G2b: mass() and part.mass inside checks()
     try:
         for node in _walk(built):
@@ -138,6 +140,7 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
         _MASS.reset(mass_token)
         _GRAPHS.reset(graphs_token)
         _VIEWS.reset(views_token)
+        _PLANS.reset(plans_token)
     return results
 
 
@@ -1357,6 +1360,9 @@ class _Unit:
         its section, halfway up the shared heights) lies inside the other. A
         reading set to 0 so (by the classifier, not the faces' distance) puts
         True in `held` when given: OCCT-045's path, which a sweep confirms."""
+        if isinstance(other, _Pieces):  # W1: a cable's pieces, measured one by one
+            value, pairs = other.distance(self, theirs, mine, axis, held)
+            return value, [(q, p) for p, q in pairs]
         found = None if axis is None else self._across(other, mine, theirs, axis)
         if found is None:
             fx, points_x, _ = self.at(mine)
@@ -1384,6 +1390,81 @@ class _Unit:
     def origin_at(self, trsf: gp_Trsf | None) -> gp_Pnt:
         """The unit's origin (its part's frame's), moved by `trsf`."""
         return self.origin if trsf is None else self.origin.Transformed(trsf)
+
+
+class _Pieces(_Unit):
+    """A cable's free spans at a step (W1): one `_Unit` per piece of its path (an arc's or a line's pipe), so a pair
+    is measured against the pieces near it, nearest box first, and a piece whose box lies farther than the best
+    distance found is never measured (a long cable's box holds half the machine). Exact: a box's distance is a lower
+    bound on its piece's. A piece measured before against the same unit, both where they were or both shifted alike,
+    is not measured again (`keys`: each piece's geometry; the memo is the other unit's): a cable is re-solved at every
+    step, and most of its spans (the ones on the frame, the ones on one carriage) are where they were."""
+
+    def __init__(self, built: Built, pieces: list, keys: list):
+        self.built, self.shape = built, _outward(_shape(built))
+        self.parts = [_Unit(p, divide=False) for p in pieces]
+        self.keys = keys  # per piece, its points (start, end, an arc's middle) and the pipe's radius, as solved
+        self.faces = [fb for u in self.parts for fb in u.faces]
+        self.solids = [s for u in self.parts for s in u.solids]
+        self.points = [p for u in self.parts for p in u.points]
+        self.origin = gp_Pnt(*built.to_world((0.0, 0.0, 0.0)))
+        self._classifiers = None
+        self._prisms: dict = {}
+        self._box = None
+
+    def prism(self, axis):
+        return None
+
+    def distance(self, other, mine=None, theirs=None, axis=None, held=None):
+        around = other.box_at(theirs)
+        a, b = _shift(mine), _shift(theirs)
+        memo = None if a is None or b is None else other.__dict__.setdefault("_piece_memo", {})
+        best = None
+        for gap, i, u in sorted(((u.box_at(mine).Distance(around), i, u) for i, u in enumerate(self.parts)),
+                                key=lambda g: g[:2]):
+            if best is not None and gap > best[0]:
+                break
+            key = None if memo is None else (self.keys[i][-1], tuple(
+                tuple(round(c + a[k] - b[k], 6) + 0.0 for k, c in enumerate(p)) for p in self.keys[i][:-1]))
+            hit = None if key is None else memo.get(key)
+            if hit is not None:  # where it was against the other, up to a common shift: the same reading, shifted
+                value, pairs, was_held = hit
+                found = (value, [(tuple(c + d for c, d in zip(p, b)), tuple(c + d for c, d in zip(q, b)))
+                                 for p, q in pairs])
+                if was_held and held is not None:
+                    held.append(True)
+            else:
+                mark = [] if held is not None else None
+                found = u.distance(other, mine, theirs, None, mark)
+                if held is not None and mark:
+                    held.append(True)
+                if key is not None:
+                    memo[key] = (found[0], [(tuple(c - d for c, d in zip(p, b)), tuple(c - d for c, d in zip(q, b)))
+                                            for p, q in found[1]], bool(mark))
+            if best is None or found[0] < best[0]:
+                best = found
+        return best
+
+
+def _shift(trsf) -> tuple | None:
+    """`trsf`'s translation when it is one (None: as placed, no shift), else None (it turns: no memo)."""
+    if trsf is None:
+        return (0.0, 0.0, 0.0)
+    for i in (1, 2, 3):
+        for j in (1, 2, 3):
+            if abs(trsf.Value(i, j) - (1.0 if i == j else 0.0)) > 1e-12:
+                return None
+    return (trsf.Value(1, 4), trsf.Value(2, 4), trsf.Value(3, 4))
+
+
+def _box_gap(ux: _Unit, uy: _Unit, tx, ty) -> float:
+    """The distance between two units' moved boxes, a lower bound on theirs; a cable's (W1, `_Pieces`) its nearest
+    piece's box's."""
+    for a, b, ta, tb in ((ux, uy, tx, ty), (uy, ux, ty, tx)):
+        if isinstance(a, _Pieces):
+            around = b.box_at(tb)
+            return min(u.box_at(ta).Distance(around) for u in a.parts)
+    return ux.box_at(tx).Distance(uy.box_at(ty))
 
 
 def _outward(shape):
@@ -1634,6 +1715,12 @@ def _turns(motion) -> bool:
     return abs(motion[0]) > 1e-12
 
 
+def _is_cable(part) -> bool:
+    from aicad.kernel.cables import is_cable
+
+    return is_cable(part)
+
+
 class _BandBroken(Exception):
     """A re-solved belt that cannot be where a step puts its clamps and wraps (G2b Task 6 fix round 1 I2), or a drag
     chain whose moving end a step takes past its stroke (R1 batch 7): the stroke fails at `label` with `message`
@@ -1680,6 +1767,7 @@ class _Bands:
         self._chain_units = store.setdefault("chain_units", {})  # (path, place) -> its _Unit
         self._memo: dict = {}
         self._solved: dict = {}
+        self._plans: dict = {}  # W1: each cable's plan, read once as built
         self.allowed: dict = {}  # R1 (`_allowed`): (id(x part), id(y part)) -> (side, shift) or None
         self.trayed: dict = {}  # R1 batch 7 (`_trayed`): the same, for a drag chain and its tray
         self._shapes = store.setdefault("shapes", {})  # (belt path, owners' moves less the first's) -> [its
@@ -1747,7 +1835,22 @@ class _Bands:
         return self.decl.steps[at][0] if kind == "step" else self.decl.between(at)[0]
 
     def solved(self, name: str, moves: dict, key):
-        """The belt `name` solved at `moves` (`key` names the step or probe), checked."""
+        """The belt `name` solved at `moves` (`key` names the step or probe), checked. A cable (W1) solved under its
+        plan, read once as built (`kernel.cables.cable_plan`): a span that can't turn is drawn as its chord, for
+        cables_ok's turn rule to name; a chain's moving end past its stroke is the chain's own failure."""
+        if (name, key) not in self._solved and _is_cable(self.belts[name]):
+            from aicad.kernel.cables import cable_plan, solve_cable
+
+            cable = self.belts[name]
+            if name not in self._plans:
+                self._plans[name] = cable_plan(self.node, cable)
+            sig = self._signature(cable, moves)
+            entry = None if sig is None else self._shapes.get((name, sig[0]))
+            solved = entry[1] if entry is not None else solve_cable(self.node, cable, moves, self._plans[name],
+                                                                     self.decl)
+            if sig is not None and entry is None:
+                self._shapes[(name, sig[0])] = [sig[1], solved, None]
+            self._solved[(name, key)] = solved
         if (name, key) not in self._solved:
             from aicad.kernel.belts import solve_belt
             from aicad.kits.mech.belt import BeltError
@@ -1856,17 +1959,25 @@ class _Bands:
 
     def _signature(self, belt, moves: dict) -> tuple | None:
         """`(each owner's translation less the first's, the first's)` for the belt's wraps and clamps' owners at
-        `moves`, rounded to 1e-9mm; None when one of them turns (only a translation moves a solve rigidly)."""
+        `moves`, rounded to 1e-9mm; None when one of them turns (only a translation moves a solve rigidly). A cable's
+        (W1): what holds its ends and clips, and each chain it rides, its moving bracket one more (the chain's own move
+        and its slide's travel, `moves.rolls`)."""
         found = []
-        for part in (*belt.wrap_parts, *belt.clamp_owners):  # R1 batch 9: what holds each clamp, as it moves
-            trsf = moves.get(rel(self.node, part))
+        holders = belt.holders if _is_cable(belt) else (*belt.wrap_parts, *belt.clamp_owners)
+        rolls = getattr(moves, "rolls", {})
+        for part in holders:  # R1 batch 9: what holds each clamp, as it moves
+            key = rel(self.node, part)
+            rolled = rolls.get(key)
+            trsf = rolled[0] if rolled is not None else moves.get(key)
             if trsf is None:
                 found.append((0.0, 0.0, 0.0))
-                continue
-            if any(abs(trsf.Value(i, j) - (1.0 if i == j else 0.0)) > 1e-12 for i in (1, 2, 3) for j in (1, 2, 3)):
+            elif any(abs(trsf.Value(i, j) - (1.0 if i == j else 0.0)) > 1e-12 for i in (1, 2, 3) for j in (1, 2, 3)):
                 return None
-            v = trsf.TranslationPart()
-            found.append((v.X(), v.Y(), v.Z()))
+            else:
+                v = trsf.TranslationPart()
+                found.append((v.X(), v.Y(), v.Z()))
+            if rolled is not None:  # W1: the chain's moving bracket goes with its slide's whole travel
+                found.append(tuple(a + b for a, b in zip(found[-1], rolled[1])))
         base = found[0]
         return tuple(round(c - b, 9) for t in found for c, b in zip(t, base)), base
 
@@ -1882,14 +1993,28 @@ class _Bands:
         if (name, key) not in self._memo:
             from aicad.kernel.belts import band_built, band_shape
 
+            def body(belt, solved) -> _Unit:
+                if _is_cable(belt):  # W1: its free spans, piece by piece; the in-chain section is never swept
+                    from aicad.kernel.cables import cable_built, cable_shape
+                    from aicad.kernel.tagged import TaggedShape, TagTable
+                    from aicad.parts.cable_path import PIECE_TOL
+
+                    shape, tags, pipes = cable_shape(solved, free_only=True)
+                    r = belt.spec.od.value / 2
+                    keys = [(p.start, p.end, *((p.mid,) if hasattr(p, "mid") else ()), r)
+                            for _, p in solved.pieces(free_only=True) if p.length >= PIECE_TOL]
+                    return _Pieces(cable_built(belt, shape, tags),
+                                   [Built(belt, TaggedShape(p, TagTable({}))) for p in pipes], keys)
+                return _Unit(band_built(belt, band_shape(solved)), divide=False)
+
             solved = self.solved(name, moves, key)
             sig = self._signature(self.belts[name], moves)
             entry = None if sig is None else self._shapes.get((name, sig[0]))
             if entry is None:
-                self._memo[(name, key)] = (_Unit(band_built(self.belts[name], band_shape(solved)), divide=False), None)
+                self._memo[(name, key)] = (body(self.belts[name], solved), None)
             else:
                 if entry[2] is None:
-                    entry[2] = _Unit(band_built(self.belts[name], band_shape(entry[1])), divide=False)
+                    entry[2] = body(self.belts[name], entry[1])
                 shift = tuple(a - b for a, b in zip(sig[1], entry[0]))
                 trsf = None
                 if any(abs(c) > 1e-12 for c in shift):
@@ -2215,7 +2340,7 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
             gap = []
             for k, (_, moves) in enumerate(steps):
                 ux, uy, tx, ty = _pair_units(units, bands, x, y, moves, ("step", k))
-                gap.append(ux.box_at(tx).Distance(uy.box_at(ty)))
+                gap.append(_box_gap(ux, uy, tx, ty))
             gaps[(id(x), id(y))] = gap
             if min(gap) <= SWEEP_MARGIN:
                 continue

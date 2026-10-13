@@ -1,0 +1,508 @@
+"""A cable's path (W1 spec §4): free spans between oriented points, each the shortest arc-line-arc at its radius,
+and the in-chain section on a drag chain's neutral line. Pure Python (numpy): the kernel reads the waypoints' frames
+and draws the pieces; everything here is arithmetic, so the worst pose is sampled without OpenCascade.
+
+A free span runs from `a` (a point and the direction the cable runs there) to `b`: an arc leaving along `a`'s
+direction, a straight tangent, an arc arriving along `b`'s. Each arc lies in the plane of its direction and the
+tangent and turns at most 180deg. Its length is R·θ₁ + s + R·θ₂, never less than the straight line between its ends.
+
+The tangent's direction d solves  b − a = R·tan(θ₁/2)·(u + d) + s·d + R·tan(θ₂/2)·(d + v)  (u, v the ends'
+directions, θ₁ = ∠(u, d), θ₂ = ∠(d, v), s ≥ 0). In a plane it is exact: the four words LSL, RSR, LSR, RSL. Off a
+plane, Newton's method on the sphere from the chord and from the four planar words of the problem laid into the plane
+of u and b − a; the shortest that converges. Where none exists the span can't turn at R (`room` says how far apart
+its ends must be).
+
+The worst pose is sampled (`sample`): every slide that moves a span's ends apart at 1mm steps, its stroke's ends
+included, a swing at the step that keeps the same bound; a span's length changes no faster than its ends' relative
+position, so half a step per motion, added, makes the sampled worst never short of the true one.
+
+All lengths mm, angles radians (a swing's positions degrees)."""
+import functools
+import math
+from dataclasses import dataclass
+
+import numpy as np
+
+TURN_TOL = 1e-9   # rad: a planar word's turn this close to 180deg (or to 0) is taken as it
+SOLVE_TOL = 1e-9  # mm (per mm of span): the span's closing error that counts as solved
+COPLANAR = 1e-9   # |v·n| under this, n the normal of the plane of u and b − a: the span is planar, solved exactly
+NEWTON_STEPS = 40
+PIECE_TOL = 1e-6  # mm: a piece shorter than this is left out of the path
+
+
+@dataclass(frozen=True)
+class Way:
+    """An oriented point: `point` (mm) and `direction` (a unit vector), the way the cable runs there."""
+
+    point: tuple
+    direction: tuple
+
+
+@dataclass(frozen=True)
+class Arc:
+    """A circular arc from `start` to `end` round `centre`, through `mid`, turning `angle` (rad) at `radius`; it
+    leaves `start` along `tangent` (a unit vector)."""
+
+    start: tuple
+    mid: tuple
+    end: tuple
+    centre: tuple
+    angle: float
+    radius: float
+    tangent: tuple
+
+    @property
+    def length(self) -> float:
+        return self.radius * self.angle
+
+    @property
+    def end_tangent(self) -> tuple:
+        """The direction it arrives at `end` along."""
+        side = np.subtract(self.centre, self.start) / self.radius
+        t = math.cos(self.angle) * np.asarray(self.tangent) + math.sin(self.angle) * side
+        return tuple(float(c) for c in t / np.linalg.norm(t))
+
+
+@dataclass(frozen=True)
+class Line:
+    """A straight piece from `start` to `end`."""
+
+    start: tuple
+    end: tuple
+
+    @property
+    def length(self) -> float:
+        return math.dist(self.start, self.end)
+
+    @property
+    def tangent(self) -> tuple:
+        d = np.subtract(self.end, self.start)
+        n = float(np.linalg.norm(d))
+        return tuple(float(c) for c in d / n) if n > 0 else (1.0, 0.0, 0.0)
+
+    @property
+    def end_tangent(self) -> tuple:
+        return self.tangent
+
+
+@dataclass(frozen=True)
+class Span:
+    """A free span solved: `a` and `b` its ends, `radius`, `turns` its two arcs' angles (rad), `straight` its
+    tangent's length and `direction` its unit direction, its `pieces` in order (an `Arc`, a `Line`, an `Arc`, each
+    left out when shorter than `PIECE_TOL`)."""
+
+    a: Way
+    b: Way
+    radius: float
+    turns: tuple
+    straight: float
+    direction: tuple
+    pieces: tuple
+
+    @property
+    def length(self) -> float:
+        return self.radius * (self.turns[0] + self.turns[1]) + self.straight
+
+
+def _unit(v):
+    n = np.linalg.norm(v, axis=-1, keepdims=True)
+    return v / np.where(n > 0, n, 1.0)
+
+
+def _left(u2):
+    return np.stack([-u2[..., 1], u2[..., 0]], axis=-1)
+
+
+def _rot(u2, a):
+    c, s = np.cos(a), np.sin(a)
+    return np.stack([c * u2[..., 0] - s * u2[..., 1], s * u2[..., 0] + c * u2[..., 1]], axis=-1)
+
+
+def _ccw(a2, b2):
+    """The angle turning left from direction a2 to b2, in [0, 2π)."""
+    t = np.mod(np.arctan2(b2[..., 1], b2[..., 0]) - np.arctan2(a2[..., 1], a2[..., 0]), 2 * math.pi)
+    return np.where(t > 2 * math.pi - TURN_TOL, 0.0, t)
+
+
+def _words(q2, u2, v2, R):
+    """The four planar words from (0, 0) along u2 to q2 along v2 at R (arrays of N): `(lengths, d2)`, (4, N) and
+    (4, N, 2), nan where a word has no span with both arcs turning at most 180deg."""
+    zero = np.zeros_like(q2)
+    out_l, out_d = [], []
+    for s1, s2 in ((1, 1), (-1, -1), (1, -1), (-1, 1)):  # L = +1 (turning left), R = -1
+        c1 = zero + s1 * R[..., None] * _left(u2)
+        c2 = q2 + s2 * R[..., None] * _left(v2)
+        D = c2 - c1
+        n = np.linalg.norm(D, axis=-1)
+        if s1 == s2:  # an outer tangent: parallel to the centres' line
+            ok = n > 1e-12
+            d, s = _unit(D), n
+        else:  # an inner tangent, crossing it
+            ok = n >= 2 * R - 1e-12
+            s = np.sqrt(np.maximum(n * n - 4 * R * R, 0.0))
+            d = _rot(_unit(D), s1 * np.arctan2(2 * R, s))
+        t1 = _ccw(u2, d) if s1 > 0 else _ccw(d, u2)
+        t2 = _ccw(d, v2) if s2 > 0 else _ccw(v2, d)
+        ok &= (t1 <= math.pi + TURN_TOL) & (t2 <= math.pi + TURN_TOL)
+        out_l.append(np.where(ok, R * (t1 + t2) + s, np.nan))
+        out_d.append(np.where(ok[..., None], d, np.nan))
+    return np.array(out_l), np.array(out_d)
+
+
+def _residual(w, u, v, R, d):
+    """`(r, s, t1, t2)`: what is left of w once the arcs toward and from d are taken (a solution's r lies along d),
+    s = r·d, and the arcs' angles."""
+    t1 = np.arccos(np.clip(np.sum(u * d, axis=-1), -1.0, 1.0))
+    t2 = np.arccos(np.clip(np.sum(d * v, axis=-1), -1.0, 1.0))
+    k1 = R * np.tan(np.minimum(t1, math.pi - 1e-6) / 2)
+    k2 = R * np.tan(np.minimum(t2, math.pi - 1e-6) / 2)
+    r = w - k1[..., None] * (u + d) - k2[..., None] * (d + v)
+    return r, np.sum(r * d, axis=-1), t1, t2
+
+
+def _basis(d):
+    """Two unit vectors square to d and to each other (arrays of N)."""
+    pick = np.where(np.abs(d[..., :1]) < 0.9, np.array([1.0, 0.0, 0.0]), np.array([0.0, 1.0, 0.0]))
+    e1 = _unit(np.cross(d, pick))
+    return e1, np.cross(d, e1)
+
+
+def _newton(w, u, v, R, d):
+    """Newton's method on the sphere for d from the seeds `d` (N, 3): `(d, ok)`, ok where the span closes within
+    `SOLVE_TOL` with s ≥ 0 and both arcs under 180deg. Its residual: the direction of what the arcs leave of w, less
+    d, in two coordinates square to d."""
+    h = 1e-7
+    zero = np.zeros(d.shape[0])
+
+    def gap(d0, e1, e2, a, b):
+        d1 = _unit(d0 + a[..., None] * e1 + b[..., None] * e2)
+        r, *_ = _residual(w, u, v, R, d1)
+        g = _unit(r) - d1
+        return np.stack([np.sum(g * e1, axis=-1), np.sum(g * e2, axis=-1)], axis=-1)
+
+    for _ in range(NEWTON_STEPS):
+        e1, e2 = _basis(d)
+        f = gap(d, e1, e2, zero, zero)
+        if np.all(np.abs(f) < 1e-13):
+            break
+        J = np.stack([(gap(d, e1, e2, zero + h, zero) - f) / h, (gap(d, e1, e2, zero, zero + h) - f) / h], axis=-1)
+        det = J[..., 0, 0] * J[..., 1, 1] - J[..., 0, 1] * J[..., 1, 0]
+        det = np.where(np.abs(det) > 1e-30, det, 1e-30)
+        x = -(J[..., 1, 1] * f[..., 0] - J[..., 0, 1] * f[..., 1]) / det
+        y = -(-J[..., 1, 0] * f[..., 0] + J[..., 0, 0] * f[..., 1]) / det
+        step = np.stack([x, y], axis=-1)
+        big = np.linalg.norm(step, axis=-1, keepdims=True)
+        step = np.where(big > 0.5, step * 0.5 / np.where(big > 0, big, 1.0), step)  # at most 0.5 rad a step
+        d = _unit(d + step[..., :1] * e1 + step[..., 1:] * e2)
+    r, s, t1, t2 = _residual(w, u, v, R, d)
+    closed = np.linalg.norm(r - s[..., None] * d, axis=-1) <= SOLVE_TOL * np.maximum(1.0, np.linalg.norm(w, axis=-1))
+    return d, closed & (s >= -SOLVE_TOL) & (t1 <= math.pi - 1e-6) & (t2 <= math.pi - 1e-6)
+
+
+WORDS = ((1, 1), (-1, -1), (1, -1), (-1, 1))  # each planar word's two turns: L = +1 (turning left), R = -1
+
+
+def solve(P, U, Q, V, R):
+    """The shortest arc-line-arc from (P, U) to (Q, V) at R for N spans at once (arrays (N, 3); R (N,) or a number):
+    `(length, d)`, length (N,) nan where none exists, d (N, 3) its tangent's direction."""
+    length, d, _, _ = _solve(P, U, Q, V, R)
+    return length, d
+
+
+def _solve(P, U, Q, V, R):
+    """`solve`'s work, and the side each arc turns toward: `(length, d, side1, side2)`, side1 the unit vector from P
+    to the first arc's centre (square to u), side2 from the line's end to the second's (square to d). A half turn's
+    side is the word's, since u and d alone can't say it (u + d = 0)."""
+    P, U, Q, V = (np.atleast_2d(np.asarray(x, dtype=float)) for x in (P, U, Q, V))
+    U, V = _unit(U), _unit(V)
+    R = np.broadcast_to(np.asarray(R, dtype=float), P.shape[:1]).copy()
+    w = Q - P
+    # the plane through P holding u and w (u and v when w lies along u; any plane holding u when v does too)
+    n = np.cross(U, w)
+    weak = np.linalg.norm(n, axis=-1) < 1e-9 * np.maximum(1.0, np.linalg.norm(w, axis=-1))
+    n = np.where(weak[..., None], np.cross(U, V), n)
+    weak = np.linalg.norm(n, axis=-1) < 1e-12
+    n = _unit(np.where(weak[..., None], _basis(U)[0], n))
+    e2 = np.cross(n, U)
+    q2 = np.stack([np.sum(w * U, axis=-1), np.sum(w * e2, axis=-1)], axis=-1)
+    v2 = _unit(np.stack([np.sum(V * U, axis=-1), np.sum(V * e2, axis=-1)], axis=-1))
+    u2 = np.broadcast_to(np.array([1.0, 0.0]), q2.shape)
+    lengths, d2s = _words(q2, u2, v2, R)
+    flat = np.abs(np.sum(V * n, axis=-1)) < COPLANAR
+    best_l, best_d = np.full(P.shape[0], np.nan), np.full(P.shape, np.nan)
+    best_s = np.zeros((P.shape[0], 2))
+    for k in range(4):  # in a plane the words are exact
+        d3 = d2s[k][..., :1] * U + d2s[k][..., 1:] * e2
+        better = flat & ~np.isnan(lengths[k]) & ~(lengths[k] >= best_l)
+        best_l = np.where(better, lengths[k], best_l)
+        best_d = np.where(better[..., None], d3, best_d)
+        best_s = np.where(better[..., None], np.array(WORDS[k], dtype=float), best_s)
+    idx = np.nonzero(~flat)[0]
+    if len(idx):
+        w_, u_, v_, R_ = w[idx], U[idx], V[idx], R[idx]
+        seeds = [_unit(w_)]
+        for k in range(4):
+            d3 = d2s[k][idx][..., :1] * u_ + d2s[k][idx][..., 1:] * e2[idx]
+            seeds.append(np.where(np.isnan(d3), _unit(w_), d3))
+        sub_l, sub_d = np.full(len(idx), np.nan), np.full((len(idx), 3), np.nan)
+        for seed in seeds:
+            d, ok = _newton(w_, u_, v_, R_, seed)
+            _, s, t1, t2 = _residual(w_, u_, v_, R_, d)
+            length = R_ * (t1 + t2) + s
+            better = ok & ~(length >= sub_l - 1e-9)
+            sub_l = np.where(better, length, sub_l)
+            sub_d = np.where(better[..., None], d, sub_d)
+        best_l[idx], best_d[idx] = sub_l, sub_d
+    # in a plane, each arc's centre is left of its tangent (n × t) for an L, right for an R; off it, toward d (from
+    # u) and toward v (from d), each arc under 180deg there; a turn of 0 takes any square side (it is no piece)
+    side1 = np.where(flat[..., None], best_s[..., :1] * np.cross(n, U), best_d - np.sum(best_d * U, axis=-1,
+                                                                                         keepdims=True) * U)
+    side2 = np.where(flat[..., None], best_s[..., 1:] * np.cross(n, best_d), V - np.sum(V * best_d, axis=-1,
+                                                                                         keepdims=True) * best_d)
+    side1 = np.where(np.linalg.norm(side1, axis=-1, keepdims=True) > 1e-12, side1, _basis(U)[0])
+    side2 = np.where(np.linalg.norm(side2, axis=-1, keepdims=True) > 1e-12, side2, _basis(U)[0])
+    return best_l, best_d, _unit(side1), _unit(side2)
+
+
+def _floats(v) -> tuple:
+    return tuple(float(c) for c in v)
+
+
+def _arc(start, tangent, side, angle, R) -> Arc:
+    """The arc leaving `start` along `tangent`, turning `angle` round the centre at R along `side` (a unit vector
+    square to `tangent`)."""
+    t, side = np.asarray(tangent, dtype=float), np.asarray(side, dtype=float)
+    centre = np.asarray(start, dtype=float) + R * side
+
+    def at(a):
+        return _floats(centre - R * math.cos(a) * side + R * math.sin(a) * t)
+
+    return Arc(_floats(start), at(angle / 2), at(angle), _floats(centre), angle, R, _floats(t))
+
+
+def span(a: Way, b: Way, radius: float) -> Span | None:
+    """The free span from `a` to `b` at `radius`, its pieces in order; None when none turns at it. Drawn forward from
+    `a`, each arc round its own centre (a half turn too), the line between."""
+    length, d, side1, side2 = _solve([a.point], [a.direction], [b.point], [b.direction], radius)
+    if np.isnan(length[0]):
+        return None
+    d = d[0]
+    u = np.asarray(a.direction, dtype=float) / np.linalg.norm(a.direction)
+    v = np.asarray(b.direction, dtype=float) / np.linalg.norm(b.direction)
+    t1 = math.acos(max(-1.0, min(1.0, float(np.dot(u, d)))))
+    t2 = math.acos(max(-1.0, min(1.0, float(np.dot(d, v)))))
+    s = max(float(length[0]) - radius * (t1 + t2), 0.0)
+    pieces, here = [], np.asarray(a.point, dtype=float)
+    if radius * t1 > PIECE_TOL:
+        pieces.append(_arc(here, u, side1[0], t1, radius))
+        here = np.asarray(pieces[-1].end)
+    there = here + s * d
+    if s > PIECE_TOL:
+        pieces.append(Line(_floats(here), _floats(there)))
+    if radius * t2 > PIECE_TOL:
+        pieces.append(_arc(there, d, side2[0], t2, radius))
+    return Span(a, b, radius, (t1, t2), s, _floats(d), tuple(pieces))
+
+
+@functools.lru_cache(maxsize=8192)
+def _span_from_origin(rel: tuple, u: tuple, v: tuple, radius: float) -> Span | None:
+    return span(Way((0.0, 0.0, 0.0), u), Way(rel, v), radius)
+
+
+def moved_span(a: Way, b: Way, radius: float) -> Span | None:
+    """`span(a, b, radius)`, solved once for `b`'s place relative to `a` and the two directions (rounded to 1e-9mm and
+    1e-12) and moved to `a`: a sweep re-solves a cable at every step, and a span whose two ends a step shifts alike
+    (both on one carriage, or both still) is then the same span shifted (Measured 11)."""
+    rel = tuple(round(q - p, 9) + 0.0 for p, q in zip(a.point, b.point))
+    found = _span_from_origin(rel, tuple(round(c, 12) + 0.0 for c in a.direction),
+                              tuple(round(c, 12) + 0.0 for c in b.direction), radius)
+    if found is None:
+        return None
+    shift = np.asarray(a.point, dtype=float)
+
+    def move(p):
+        return _floats(np.add(p, shift))
+
+    return Span(a, b, radius, found.turns, found.straight, found.direction,
+                tuple(moved_piece(p, move) for p in found.pieces))
+
+
+def room(a: Way, b: Way, radius: float, reach: float = 4.0) -> float | None:
+    """How far apart `a` and `b` must be, along the line from `a` to `b` with their directions kept, for a span at
+    `radius` (the least at which one exists, to 0.5mm); None when no distance up to |ab| + `reach`·radius gives one
+    (a port must turn instead)."""
+    P, Q = np.asarray(a.point, dtype=float), np.asarray(b.point, dtype=float)
+    gap = float(np.linalg.norm(Q - P))
+    bearing = (Q - P) / gap if gap > 0 else np.asarray(a.direction, dtype=float)
+    ds = np.arange(math.ceil(gap * 2) / 2, gap + reach * radius + 0.5, 0.5)
+    if not len(ds):
+        return None
+    n = len(ds)
+    lengths, _ = solve(np.broadcast_to(P, (n, 3)), np.broadcast_to(a.direction, (n, 3)), P + ds[:, None] * bearing,
+                       np.broadcast_to(b.direction, (n, 3)), radius)
+    ok = np.nonzero(~np.isnan(lengths))[0]
+    return None if not len(ok) else float(ds[ok[0]])
+
+
+# --- the chain section ------------------------------------------------------------------------------------------------
+
+def chain_line(length: float, r: float, h: float, q: float, y: float = 0.0) -> tuple:
+    """The in-chain section on a drag chain's neutral line, in the chain's own frame (`aicad.parts.DragChain`: its
+    fixed end at the origin, its runs along +x, its lower run on z = 0): from the fixed bracket (0, y, h/2) along the
+    lower run to the bend b = (L − π·r + q)/2, round the half ring of radius r, back along the upper run to the moving
+    bracket (q, y, 2r + h/2); `y` the cable's slot across the width. Its length is `length` at every q."""
+    b = (length - math.pi * r + q) / 2
+    low, top = h / 2, h / 2 + 2 * r
+    pieces = []
+    if b > PIECE_TOL:
+        pieces.append(Line((0.0, y, low), (b, y, low)))
+    pieces.append(Arc((b, y, low), (b + r, y, low + r), (b, y, top), (b, y, low + r), math.pi, r, (1.0, 0.0, 0.0)))
+    if b - q > PIECE_TOL:
+        pieces.append(Line((b, y, top), (q, y, top)))
+    return tuple(pieces)
+
+
+def reversed_piece(piece):
+    """`piece` run the other way."""
+    if isinstance(piece, Line):
+        return Line(piece.end, piece.start)
+    return Arc(piece.end, piece.mid, piece.start, piece.centre, piece.angle, piece.radius,
+               tuple(-c for c in piece.end_tangent))
+
+
+def moved_piece(piece, move):
+    """`piece` with its points mapped by `move` (a rigid motion, as a function of a point)."""
+    if isinstance(piece, Line):
+        return Line(move(piece.start), move(piece.end))
+    t = np.subtract(move(tuple(np.add(piece.start, piece.tangent))), move(piece.start))
+    return Arc(move(piece.start), move(piece.mid), move(piece.end), move(piece.centre), piece.angle, piece.radius,
+               _floats(t / np.linalg.norm(t)))
+
+
+# --- the worst pose, sampled with a bound -----------------------------------------------------------------------------
+
+STEP = 1.0  # mm: a slide's sampling step (fitted to its stroke, both ends sampled)
+SWING_BOUND = 0.5  # mm: a swing's step keeps its bound at this, as a slide's 1mm step does
+MAX_POSES = 100_000  # past this every motion's step widens together; the bound grows with it and is reported
+CHUNK = 20_000  # poses solved at once
+
+
+@dataclass(frozen=True)
+class Motion:
+    """A motion as the sampler reads it: `lo`, `hi`, `at` (its range and where it is built: mm along a slide, deg of
+    a swing), `turn` (a swing)."""
+
+    lo: float
+    hi: float
+    at: float
+    turn: bool = False
+
+
+@dataclass(frozen=True)
+class Sampled:
+    """A free span sampled over the motions that move its ends apart (`motions`, their indices): `worst` its longest
+    sampled length plus `bound`, at `worst_at` (a position per motion, in `motions`' order), `shortest` its shortest
+    at `shortest_at`, `poses` how many were solved, `steps` each motion's step, `broken` the first pose at which it
+    can't turn at its radius (None: none)."""
+
+    motions: tuple
+    worst: float
+    worst_at: tuple
+    shortest: float
+    shortest_at: tuple
+    bound: float
+    poses: int
+    steps: tuple
+    broken: tuple | None
+
+
+def _rotate(points, dirs, origin, axis, degrees):
+    """Points and directions (N, 3) turned about the line through `origin` along `axis` by `degrees` (N,)."""
+    k = np.asarray(axis, dtype=float)
+    k = k / np.linalg.norm(k)
+    t = np.radians(degrees)[:, None]
+    c, s = np.cos(t), np.sin(t)
+
+    def turn(v):
+        return v * c + np.cross(k, v) * s + k * (v @ k)[:, None] * (1 - c)
+
+    o = np.asarray(origin, dtype=float)
+    return turn(points - o) + o, turn(dirs)
+
+
+def _place(way: Way, moves: dict, keys, ats, grid):
+    """`way` at each pose of `grid` (N, m: a position per sampled motion, `keys` their indices, `ats` where each is
+    built): its turns first, then its shifts (as `aicad.checks.combine` moves a unit)."""
+    n = grid.shape[0]
+    p = np.broadcast_to(np.asarray(way.point, dtype=float), (n, 3)).copy()
+    d = np.broadcast_to(np.asarray(way.direction, dtype=float), (n, 3)).copy()
+    for j, k in enumerate(keys):
+        move = moves.get(k)
+        if move is not None and move[0] == "turn":
+            p, d = _rotate(p, d, move[1], move[2], grid[:, j] - ats[j])
+    for j, k in enumerate(keys):
+        move = moves.get(k)
+        if move is not None and move[0] == "shift":
+            p = p + np.outer(grid[:, j] - ats[j], np.asarray(move[1], dtype=float))
+    return p, d
+
+
+def _relative(moves_a: dict, moves_b: dict, k) -> float:
+    """How fast motion `k` (a slide) moves the two ends apart, mm per mm."""
+    va = np.asarray(moves_a[k][1] if k in moves_a else (0.0, 0.0, 0.0), dtype=float)
+    vb = np.asarray(moves_b[k][1] if k in moves_b else (0.0, 0.0, 0.0), dtype=float)
+    return float(np.linalg.norm(va - vb))
+
+
+def sample(a: Way, b: Way, radius: float, moves_a: dict, moves_b: dict, motions: list) -> Sampled:
+    """The free span from `a` to `b` at `radius` over every pose of the motions that move its ends apart. `moves_a`,
+    `moves_b`: motion index -> ("shift", world vector per mm) or ("turn", axis origin, axis direction), per degree;
+    `motions`: each index's `Motion`. A slide is sampled at `STEP` (its stroke's ends included), a swing at the step
+    that keeps its bound `SWING_BOUND`, (r + 2R)·Δφ/2, r its moved end's farthest from the axis. The bound is half a
+    step's change of the ends' relative position on each sampled motion, added: the true worst is never above
+    `worst`, and at most `bound` under it."""
+    keys = tuple(k for k in range(len(motions)) if moves_a.get(k) != moves_b.get(k))
+    if not keys:
+        found = span(a, b, radius)
+        length = math.nan if found is None else found.length
+        return Sampled((), length, (), length, (), 0.0, 1, (), None if found is not None else ())
+    counts, steps, rates = [], [], []
+    for k in keys:
+        m = motions[k]
+        if m.turn:
+            r = 0.0
+            for way, moves in ((a, moves_a), (b, moves_b)):
+                move = moves.get(k)
+                if move is not None and move[0] == "turn":
+                    o, ax = np.asarray(move[1], dtype=float), np.asarray(move[2], dtype=float)
+                    ax = ax / np.linalg.norm(ax)
+                    rel = np.asarray(way.point, dtype=float) - o
+                    r = max(r, float(np.linalg.norm(rel - (rel @ ax) * ax)))
+            rate = math.radians(1.0) * (r + 2 * radius)  # mm of length per degree, at most
+            step = 2 * SWING_BOUND / rate
+        else:
+            rate = _relative(moves_a, moves_b, k)
+            step = STEP / max(rate, 1e-12)
+        counts.append(max(1, math.ceil((m.hi - m.lo) / step - 1e-9)) + 1)
+        steps.append(step)
+        rates.append(rate)
+    while math.prod(counts) > MAX_POSES:
+        counts = [max(2, math.ceil(c / 2)) for c in counts]
+    spacing = [(motions[k].hi - motions[k].lo) / (n - 1) for k, n in zip(keys, counts)]
+    bound = sum(h / 2 * rate for h, rate in zip(spacing, rates))
+    axes = [np.linspace(motions[k].lo, motions[k].hi, n) for k, n in zip(keys, counts)]
+    grid = np.stack(np.meshgrid(*axes, indexing="ij"), axis=-1).reshape(-1, len(keys))
+    ats = [motions[k].at for k in keys]
+    lengths = np.empty(grid.shape[0])
+    for i in range(0, grid.shape[0], CHUNK):
+        g = grid[i:i + CHUNK]
+        pa, da = _place(a, moves_a, keys, ats, g)
+        pb, db = _place(b, moves_b, keys, ats, g)
+        lengths[i:i + CHUNK], _ = solve(pa, da, pb, db, radius)
+    bad = np.nonzero(np.isnan(lengths))[0]
+    broken = None if not len(bad) else _floats(grid[bad[0]])
+    if len(bad) == len(lengths):
+        return Sampled(keys, math.nan, (), math.nan, (), bound, len(lengths), tuple(spacing), broken)
+    hi, lo = int(np.nanargmax(lengths)), int(np.nanargmin(lengths))
+    return Sampled(keys, float(lengths[hi]) + bound, _floats(grid[hi]), float(lengths[lo]), _floats(grid[lo]), bound,
+                   len(lengths), tuple(spacing), broken)

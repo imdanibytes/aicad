@@ -123,6 +123,10 @@ STOPPING = frozenset({
     # a belt that cannot be solved (G2b, aicad.kits.mech.Belt): fewer than two wraps, crossing spans, a wrap or a clamp
     # off its plane, a toothed wrap on its back, ends that are not clamp frames, a closed loop with clamps
     "bad-belt",
+    # a cable that cannot be declared or solved (W1, aicad.parts.Cable): an end or a clip with no direction, a via that
+    # is neither a port nor a chain, a waypoint behind an unexported child, a stock lead through a chain, a junction
+    # two cables both start or both end at
+    "bad-cable",
     # E1 (aicad.structure): a load on no port, a support on nothing, a path that is not connected
     "bad-load",
     # E1: a holds frame that is a mechanism under its loads, its joints rigid (a singular frame)

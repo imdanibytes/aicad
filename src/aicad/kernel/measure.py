@@ -3055,7 +3055,9 @@ def _sweep_with_bands(node: Built, decl: RigidSweep, bands: _Bands) -> CheckResu
                        f"{said}",
                        bad.distance * mm, expected, code=decl.code or None, location=bad.location)
     span = f"{len(decl.steps)} steps, {decl.steps[0][0]} to {decl.steps[-1][0]}"
-    deformed = [*decl.belts, *_rolled_chains(decl)]  # G2b: the bands deformed with the stroke; R1: the chains
+    # G2b: the bands deformed with the stroke; R1: the chains; W1 fix batch 3: the cables a slide here bends
+    bent = getattr(decl, "bent", None)
+    deformed = [*(decl.belts if bent is None else bent), *_rolled_chains(decl)]
     if deformed:
         span += f" ({', '.join(short_name(b) for b in deformed)} re-solved at every step)"
     followed = {f.part.path: short_name(f.part) for f in decl.followers}

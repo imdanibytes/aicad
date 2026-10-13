@@ -1035,8 +1035,10 @@ def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
             continue
         k = next(iter(rel))
         at, ts, span = _line(slides[k], tuple(o for j, o in enumerate(slides) if j != k), n)
+        # W1 fix batch 3 (Task 9 review minor 5): the pass names as re-solved only the cables this slide bends
+        bent = tuple(b for b in belts_here if not _is_cable(b) or k in deform[b][1])
         sweeps.append(RigidSweep(steps=tuple(at(t) for t in ts), pairs=pairs, between=at, ts=ts, stroke=span,
-                                 fix=STROKE_FIX, source=source, belts=belts_here, name=name, allow=allow))
+                                 fix=STROKE_FIX, source=source, belts=belts_here, name=name, allow=allow, bent=bent))
         what.append(f"along {_slide_name(slides[k])}")
     if not sweeps:
         raise _bad("turns: nothing to sweep: no two children move apart with these slides", source)

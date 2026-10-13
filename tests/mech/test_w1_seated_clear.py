@@ -249,3 +249,51 @@ def test_a_lead_leaving_its_motors_face_is_seated_and_clear():
         rules["lead:seated"].message
     assert rules["lead:clear"].passed, rules["lead:clear"].message
 
+
+# --- turns names as re-solved only the cables its slide bends (Task 9 review, minor 5) -------------------------
+
+
+class Benched(Base):
+    """The base with a port `k` 50mm behind the carriage's place, d/2 over the base, n +x (the cable bent by X arrives
+    against it)."""
+
+    def build(self):
+        super().build()
+        self.k_frame = Datum.frame(at=(-100 * mm, 60 * mm, R * mm), normal="+x")
+        self.port("k", self.k_frame)
+
+
+class Carriage(Part):
+    """A block X moves, a port `k` under it, n -z (its cable leaves down)."""
+
+    process = "none"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, 10 * mm).at(0 * mm, 0 * mm, 0 * mm)
+        self.k_frame = Datum.frame(at=(0 * mm, 0 * mm, -2 * mm), normal="-z")
+        self.port("k", self.k_frame)
+
+
+class TwoSlides(Assembly):
+    """The still cable (`lying`) along the base, a cable X bends (`bent`) from a carriage to the base, and a table Y
+    moves, away from both: the still cable is in pairs with what X moves, but X bends only `bent`."""
+
+    def build(self):
+        self.base = Benched()
+        self.upright = Upright()
+        self.carriage = Carriage().at(-50 * mm, 60 * mm, 80 * mm)
+        self.table = Block(x=50 * mm).at(0 * mm, -70 * mm, 20 * mm)
+        self.x = mech.Slide(self.carriage, along="+x", range=(-10 * mm, 10 * mm), at=0 * mm)
+        self.y = mech.Slide(self.table, along="+y", range=(-20 * mm, 20 * mm), at=0 * mm)
+        self.lying = Cable("CF9_4X05", ends=(self.upright.j, self.base.t), via=[self.base.c])
+        self.bent = Cable("CF9_4X05", ends=(self.carriage.k, self.base.k))
+
+    def checks(self):
+        yield mech.turns(self, [self.x, self.y])
+
+
+def test_the_line_along_a_slide_names_only_the_cables_it_bends():
+    [turns] = build(TwoSlides()).checks
+    assert turns.passed and "(bent re-solved at every step)" in turns.message, turns.message
+    assert "lying" not in turns.message, turns.message

@@ -398,6 +398,9 @@ def test_a_part_the_head_carries_into_the_cable_inside_the_box_is_met(along):
     [turns] = build(type("CarriedPost", (CarriedPost,), {"where": CARRIED[along]})()).checks
     assert not turns.passed and "carried_post.post and carried_post.cable touch or overlap" in turns.message, \
         turns.message
+    # W1 fix batch 4 (the after-probe's smaller frictions): the box's failure names the cable's fix too
+    assert "; carried_post.cable is a cable: add a clip (a port in via=) to route its span 0 (frame.out to head.end) " \
+        "round carried_post.post" in turns.message, turns.message
     x, y = (float(turns.message.split(f"{w} at ", 1)[1].split("mm", 1)[0]) for w in ("head", "gantry"))
     assert 0 < x < 75 and 0 < y < 75, turns.message  # inside the box, off its lines
 

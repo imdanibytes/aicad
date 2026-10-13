@@ -472,6 +472,35 @@ def _reach(cable, port) -> tuple:
 SEAT_EPS = 1e-6  # mm: a stop's distance this far over its reach is within it (the measure's own noise)
 
 
+def contact_fix(name: str, solved, location, other: str) -> str:
+    """What to do with the cable `name` (solved at the failing pose: `solved`) where it meets `other` at `location`
+    (world): route its free span nearest the contact with a clip, or move the stop of that span nearest there that may
+    move (`_movable`'s: a clip, a junction or a plain port, never a bracket or a part's own exit). W1 fix batch 4 (the
+    after-probe's smaller frictions: turns and clear said where a cable touched, not what to do with it)."""
+    from aicad.kernel.measure import _span_points
+
+    spans = [fr for fr in solved.free if fr.pieces] if solved is not None else []
+    if location is None or not spans:
+        return f"{name} is a cable: add a clip (a port in via=) to route it round {other}"
+    here = np.asarray(location, dtype=float)
+    fr = min(spans, key=lambda s: float(np.min(np.linalg.norm(_span_points(s, 64) - here, axis=1))))
+    move = _nearest_stop(fr, location)
+    return (f"{name} is a cable: add a clip (a port in via=) to route {_span_text(fr)} round {other}"
+            + (f", or move {move}, the stop of it nearest where they meet" if move is not None else ""))
+
+
+def _nearest_stop(fr, location) -> str | None:
+    """The label of `fr`'s stop nearest `location` (world) that may move (a clip, a junction or a plain port, never a
+    chain's bracket or a part's own exit), or None."""
+    from aicad.parts.cables import is_exit
+
+    if location is None:
+        return None
+    stops = sorted(((math.dist(w.point, location), name, stop) for name, stop, w in
+                    ((fr.a, fr.stop_a, fr.way_a), (fr.b, fr.stop_b, fr.way_b))), key=lambda s: s[0])
+    return next((name for _, name, stop in stops if stop[0] == "port" and not is_exit(stop[1])), None)
+
+
 def _seated(node, decl, f: Facts):
     from aicad.kernel.cables import label
 
@@ -798,7 +827,9 @@ def _clear(node, decl, f: Facts):
                    f"port d/2 ({_mm(r)}) off it")
         else:
             whose = " (as built: they never move apart, so turns never sweeps them together)"
-            fix = "add a clip (a port in via=) to route round it"
+            move = _nearest_stop(fr, centre)  # fix batch 4 (the after-probe's smaller frictions)
+            fix = "add a clip (a port in via=) to route round it" + (
+                f", or move {move}, the stop of it nearest the overlap" if move is not None else "")
         return FAIL, (f"{_span_text(fr)} passes into {name}{whose}: {into}, deeper than the {cr.CONTACT.value:g}mm a "
                       f"cable lying on a part may reach ({cr.AICAD_CONTACT.title}): {fix}"), None, (), centre
     not_read = (f"; span{'s' if len(skipped) > 1 else ''} {', '.join(map(str, skipped))} can't turn (the turn line): "

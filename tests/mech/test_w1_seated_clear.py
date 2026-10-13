@@ -127,6 +127,22 @@ def test_a_still_cable_through_a_still_part_fails_clear():
     assert "mm³" in clear.message and clear.location is not None
 
 
+class NearTerminal(Rig):
+    """The still block 40mm from the terminal (x -110) on the run's way along the base."""
+
+    def build(self):
+        super().build()
+        self.obstacle = Block(x=-110 * mm)
+
+
+def test_clear_names_the_stop_nearest_the_overlap_to_move():
+    """W1 fix batch 4 (the after-probe's smaller frictions): the span to route with a clip, or the stop of it
+    nearest the overlap to move, base.t."""
+    clear = _rules(NearTerminal())["cable:clear"]
+    assert not clear.passed and "add a clip (a port in via=) to route round it, or move base.t, the stop of it " \
+        "nearest the overlap" in clear.message, clear.message
+
+
 def test_a_cable_passing_through_its_clips_part_away_from_the_clip_fails_clear():
     """The terminal under the base (10mm off its underside, in the ferrule's 11mm: seated): the run dives through
     the base it is clipped to."""

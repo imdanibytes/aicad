@@ -166,10 +166,11 @@ class Snag(Assembly):
 
     pos: Length = 100 * mm
     leg_z: Length = 12 * mm
+    leg_x = 0.0
 
     def build(self):
         self.floor = Floor()
-        self.table = Leg().at(0 * mm, self.pos, self.leg_z)
+        self.table = Leg().at(self.leg_x * mm, self.pos, self.leg_z)
         self.slide = mech.Slide(self.table, along="+y", range=(-150 * mm, 150 * mm), at=self.pos)
         self.cable = Cable("CF10_4X05C", ends=(self.floor.a, self.floor.b))
 
@@ -186,6 +187,16 @@ def test_a_moving_table_snags_a_still_cable_where_its_leg_crosses_it():
         snag.message, snag.message
     [over] = build(Snag(leg_z=17.5 * mm)).checks
     assert over.passed and "closest snag.table and snag.cable, 0.5mm" in over.message, over.message
+
+
+def test_a_cable_turns_runs_into_is_told_where_to_add_a_clip_or_which_to_move():
+    """W1 fix batch 4 (the after-probe's smaller frictions): a turns failure on a cable said where it touched and to
+    shorten the stroke or move the part, not what to do with the cable. It names the cable's span nearest the
+    contact, to route with a clip, and the stop of it nearest there to move (the leg near floor.b)."""
+    [snag] = build(type("Near", (Snag,), {"leg_x": 120.0})()).checks
+    assert not snag.passed and "; near.cable is a cable: add a clip (a port in via=) to route its span 0 (floor.a to " \
+        "floor.b) round near.table, or move floor.b, the stop of it nearest where they meet" in snag.message, \
+        snag.message
 
 
 def test_a_cable_on_one_carriage_is_solved_once_and_moved(monkeypatch):

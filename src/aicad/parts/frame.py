@@ -260,7 +260,10 @@ class DragChain(Part):
     so the cables in it show; it weighs what R1's solid envelope did, about 0.61kg/m on an 08.20 (near igus' 0.21 to
     0.37kg/m plus its 0.3kg/m cable fill). It is measured and swept as that envelope, closed (`ChainEnvelope`: a
     real chain's crossbars close its open side, and its cables fill it). Ports `fixed` (the fixed end, at its
-    section's middle, n -x) and `moving` (the moving end's, as built, n -x): a riser or a bracket joints to them, and
+    section's middle, n -x) and `moving` (the moving end's, as built, n -x): a riser or a bracket joints to them
+    (`joint(self.chain.moving, self.riser.seat)`, the riser carried with the carriage): the chain's mount (W1 Task
+    9b, `mounts`), standing beyond the port, which `turns` proves clear of the chain's whole sweep once and leaves
+    out of the steps, as it does the tray (a mount that reaches under or over the chain is swept as any part); and
     a `Cable` rides the chain from one to the other by `via=[chain]` (W1: a bracket's port is no cable's end or clip;
     it rolls with the chain). `separator=` a separator's thickness (0: its spec's, None for series 08),
     `clamps=(fixed, moving)` each end's strain relief (W1: "bracket" by default, None, or an external clamp's frame
@@ -350,6 +353,29 @@ class DragChain(Part):
     def tray(self):
         """The part its lower run rests on (`tray=`), or None."""
         return self._tray
+
+    @property
+    def mounts(self) -> tuple:
+        """`(end, part)` for each part jointed to one of its bracket ports, `end` "fixed" or "moving" (W1 Task 9b: a
+        riser under its moving bracket, a block under its fixed one), read from the joint graph of every assembly
+        above it, either side of the joint, a forwarded port followed to its own. `turns` proves a mount clear of
+        the chain's whole sweep once, from its bracket, and leaves it out of the steps, as it does its tray."""
+        from aicad.core.part import Port, port_origin
+
+        out = []
+        owner = self.owner
+        while owner is not None:
+            for j in owner.joints:
+                for mine, other in ((j.anchor, j.moving), (j.moving, j.anchor)):
+                    if not (isinstance(mine, Port) and isinstance(other, Port)):
+                        continue
+                    end = port_origin(mine)
+                    part = port_origin(other).owner
+                    if end.owner is self and end.name in ("fixed", "moving") and part.kind != "assembly" and \
+                            not any(e == end.name and p is part for e, p in out):
+                        out.append((end.name, part))
+            owner = owner.owner
+        return tuple(out)
 
     @property
     def clamps(self) -> tuple:

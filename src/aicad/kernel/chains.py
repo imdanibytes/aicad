@@ -98,6 +98,29 @@ def envelope_of(built: Built, store: dict) -> Built:
     return chain_at(built, built.part.position.value, store) if is_chain(built.part) else built
 
 
+def bracket_boxes(chain, q0: float, q1: float, end: str) -> list[tuple[tuple, tuple]]:
+    """W1 Task 9b: the boxes `(low corner, high corner)`, in the chain's own frame, that hold its closed envelope
+    (`chain_at`) at every place of its moving end from `q0` to `q1` (mm from mid-stroke, q0 <= q1), as its `end`
+    bracket ("fixed" or "moving") sees it: from the fixed bracket the chain stands where it is; from the moving one
+    each place is moved back by its moving end's travel from where it is built (`chain.position`). Each run is one
+    box over every place it reaches (exact: a run's places are intervals that overlap as it rolls), the bend one box
+    from its nearest place to its farthest place's outside, the chain's full height and width (its ring's hole
+    filled: conservative). Every box stops `END_GAP` short of the bracket's port, as the chain does."""
+    from aicad.parts.frame import END_GAP
+
+    s = chain.spec
+    r, h, w, gap = s.r.value, s.outer_h.value, s.outer_w.value, END_GAP.value
+    b0, b1 = (chain.bend(q * mm).value for q in (q0, q1))  # the bend from the fixed end, b0 <= b1
+    if end == "moving":
+        at = chain.position.value
+        d0, d1 = b0 - q0 + at, b1 - q1 + at  # the bend, each place moved back to the moving end's built one: d1 <= d0
+        runs, bend = [(at - q1 + gap, d0, 0.0), (at + gap, d0, 2 * r)], (d1, d0 + r + h / 2)
+    else:
+        runs, bend = [(gap, b1, 0.0), (q0 + gap, b1, 2 * r)], (b0, b1 + r + h / 2)
+    out = [((x0, -w / 2, z0), (x1, w / 2, z0 + h)) for x0, x1, z0 in runs if x1 > x0]
+    return out + [((bend[0], -w / 2, 0.0), (bend[1], w / 2, 2 * r + h))]
+
+
 def extent_along(built: Built, qs, v, store: dict) -> tuple[float, float]:
     """The chain's extent along the world direction `v` over its moving end's places `qs` (each end of a range:
     its ends and its bend move one way as the moving end does, so the two ends' boxes hold every place between)."""

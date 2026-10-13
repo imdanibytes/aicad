@@ -600,6 +600,40 @@ def test_a_nested_cables_spans_read_the_motions_below_its_owner():
     assert "one length: no listed motion moves its ends apart" in rules["cables_ok(whole): length"].message
 
 
+class Sled(Assembly):
+    """A cable declared here, its collar on a slide its parent declares (through an exported part port): the fix 2
+    re-review's owner_gap.py, its sub variant."""
+
+    def build(self):
+        self.collar = Collar()
+        self.post = Post()
+        self.c = Cable("CF9_4X05", ends=(self.collar.j, self.post.t))
+        self.port("collar", self.collar)
+
+    def checks(self):
+        yield from cables_ok(self)
+
+
+class SledRoot(Assembly):
+    def build(self):
+        self.s = Sled()
+        self.slide = mech.Slide(self.s.collar, along="+x", range=(-50 * mm, 50 * mm), at=0 * mm)
+
+
+def test_a_motion_declared_above_the_cables_assembly_moving_a_part_below_it_is_refused():
+    """W1 fix batch 4 (fix 2 re-review minor 2, the owner gap's residual): the sled's cables_ok passed with k_fixed and
+    one length while the root's slide, declared above the sled, moved the cable's end (its cut short by up to the
+    travel); a root check reading that slide refuses it, in turns' words. cables_ok refuses it too."""
+    result = build(SledRoot())
+    [error] = [d for d in result.diagnostics if d.level == "error"] or [None]
+    lines = [c for c in result.checks if c.name.startswith("cables_ok")]
+    assert error is None and len(lines) == 1 and not lines[0].passed, \
+        [c.message for c in result.checks if c.name.startswith("cables_ok")]
+    assert "c's j moves with collar's motion, declared above s in SledRoot.build(): it can't be sampled here " \
+        "(the motions a cable's spans are laid from are its assembly's): the Slide is made inside" in \
+        lines[0].message, lines[0].message
+
+
 def test_a_pose_is_named_as_its_override():
     """Decision 21: `-o pos=...` (the root's own parameter), a slide given a plain number has none."""
     from aicad.parts.cable_checks import override_of

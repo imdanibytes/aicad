@@ -454,3 +454,40 @@ def test_drives_of_a_train_whose_first_link_is_a_gear_stage_is_refused():
         mech.drives(s.motor, s.train(), accel=500 * mm / s_ ** 2, speed=10 * mm / s_)
     assert exc.value.code == "bad-check-args" and "first link" in exc.value.message, exc.value.message
     assert "via=" in exc.value.message, exc.value.message
+
+
+@pytest.mark.parametrize("over, words", [
+    ({"speed": -200 * mm / s_}, "drives speed is the slide's top speed, a finite size of 0 or more"),
+    ({"speed": math.nan * mm / s_}, "drives speed is"),
+    ({"accel": -2000 * mm / s_ ** 2}, "drives accel is the slide's peak acceleration, a finite size of 0 or more"),
+    ({"accel": -0.001 * mm / s_ ** 2}, "drives accel is"),
+    ({"accel": math.inf * mm / s_ ** 2}, "drives accel is"),
+    ({"friction": -5 * N}, "drives friction is the guides' drag, a finite force of 0N or more"),
+    ({"friction": math.nan * N}, "drives friction is"),
+    ({"force": math.nan * N}, "drives force is a finite force along the slide"),
+    ({"counter": math.inf * N}, "drives counter is"),
+])
+def test_drives_refuses_a_negative_or_non_finite_value(over, words):
+    """R1 batch 10 B3: speed=-200mm/s passed all four results where +200 fails the torque ('at -3000rpm'); a negative
+    accel or friction passed with 'nothing asked'; a NaN passed 'at nanrpm'. Each is refused at the line."""
+    from aicad.errors import AicadError
+
+    kw = {"accel": 2000 * mm / s_ ** 2, "speed": 200 * mm / s_, **over}
+    a = Axis().record()
+    with pytest.raises(AicadError) as exc:
+        mech.drives(a.motor, a.train(), **kw)
+    assert exc.value.code == "bad-check-args" and words in exc.value.message, exc.value.message
+    assert "*" in exc.value.message, exc.value.message  # names a value that works
+
+
+def test_the_pull_out_is_never_read_at_a_negative_or_nan_speed():
+    """R1 batch 10 B3: `_pullout_at` gave the 0rpm fraction for a negative rpm and the last for NaN."""
+    from aicad.parts.drive_data import MOTOR_TORQUE, pullout_shape_at
+
+    for bad in (-1.0, math.nan, math.inf):
+        with pytest.raises(ModelError) as exc:
+            pullout_shape_at(bad)
+        assert exc.value.code == "bad-check-args"
+        with pytest.raises(ModelError):
+            MOTOR_TORQUE[(17, 40)].at_supply(bad, 24.0)
+    assert pullout_shape_at(0.0) == pytest.approx(0.71)

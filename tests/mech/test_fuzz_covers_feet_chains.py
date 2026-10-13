@@ -490,9 +490,17 @@ def test_feet_ok_matches_the_shares_of_the_machines_own_mass(m):
         assert c.measured.value == pytest.approx(max(loads), rel=1e-6), c.message
 
 
+COORDS = r"at \((-?[0-9.e+]+), (-?[0-9.e+]+)\)mm"
+
+
 def _but_coordinates(message: str) -> str:
-    """The message with its centre-of-mass and feet-middle coordinates left out (see the pinned test below)."""
-    return re.sub(r"at \(-?[0-9.e+]+, -?[0-9.e+]+\)mm", "at (...)mm", message)
+    """The message with its centre-of-mass and feet-middle coordinates left out (compared by `_coordinates`)."""
+    return re.sub(COORDS, "at (...)mm", message)
+
+
+def _coordinates(message: str) -> list:
+    """The message's centre-of-mass and feet-middle coordinates, in the machine's own axes (B14, R1 batch 10)."""
+    return [float(v) for pair in re.findall(COORDS, message) for v in pair]
 
 
 @given(footed_machines(), st.randoms(use_true_random=False), st.integers(-900, 900), st.integers(-900, 900),
@@ -500,7 +508,8 @@ def _but_coordinates(message: str) -> str:
 @settings(max_examples=budget(1))
 def test_feet_ok_is_invariant_to_the_feet_order_and_to_placing_the_machine(m, rnd, x, y, z, turn):
     """The feet listed in another order: the same verdict and load. The machine placed anywhere inside a parent,
-    turned about the vertical: the same verdict, load and message (but for its coordinates: the pinned test below)."""
+    turned about the vertical: the same verdict, load and message, its coordinates in the machine's own axes (to
+    their printed 0.1mm)."""
     flat = _feet_ok(_machine(m)())
     order = list(range(len(m["feet"])))
     rnd.shuffle(order)
@@ -519,16 +528,17 @@ def test_feet_ok_is_invariant_to_the_feet_order_and_to_placing_the_machine(m, rn
     if flat.measured is not None:
         assert placed.measured.value == pytest.approx(flat.measured.value, rel=1e-6)
     assert _but_coordinates(placed.message) == _but_coordinates(flat.message)
+    assert _coordinates(placed.message) == pytest.approx(_coordinates(flat.message), abs=0.1 + 1e-9), \
+        (placed.message, flat.message)
 
 
 SQUARE = {"w": 300, "d": 300, "t": 10, "spec": "SORBOTHANE_150_50",
           "feet": [(-120, -120), (120, -120), (120, 120), (-120, 120)], "a": 100, "h": 154, "block": (60, 0)}
 
 
-@pytest.mark.xfail(strict=True, reason="feet_ok names the centre of mass (and the feet's middle) in world "
-                                       "coordinates, not the checking machine's own (L1): placed at (1000, 500) in a "
-                                       "parent, a machine whose centre is at (48.2, 0) reads (1048.2, 500.0)")
 def test_feet_ok_names_the_centre_of_mass_in_the_machines_own_axes():
+    """B14 (R1 batch 10): placed at (1000, 500) in a parent, a machine whose centre is at (48.2, 0) read (1048.2,
+    500.0), its world coordinates; it names it in its own axes (L1)."""
     machine = _machine(SQUARE)
 
     class Parent(Assembly):

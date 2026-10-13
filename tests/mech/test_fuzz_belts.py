@@ -435,10 +435,27 @@ def test_an_open_belt_keeps_its_length_as_its_carriage_runs_along_the_run(axis, 
     past = max(-a - lo, hi - (c - b))  # how far a clamp runs past its wrap's tangent point (<= 0: never)
     if past < 0:
         assert stroke.status == "pass" and "belt re-solved at every step" in stroke.message, stroke.message
-    elif past > 6:  # a clamp well past its tangent point: the belt cannot keep its length
+    else:  # a clamp onto or past its tangent point (B12, R1 batch 10: a millimetre or two past it passed)
         assert stroke.status == "fail" and "axis.belt" in stroke.message, stroke.message
-    # 0 <= past <= 6: a clamp on its tangent point fails, but one a millimetre or two past it passes when no step
-    # lands on the tangent point (BUG, pinned below: test_a_stroke_past_the_tangent_point_fails_as_one_onto_it)
+
+
+@pytest.mark.parametrize("axis_name", ["+z", "-z", "+x", "-x", "+y", "-y"])
+@pytest.mark.parametrize("turn", [0.0, 3.0])
+def test_an_open_belt_axis_turned_over_reads_as_flat(axis_name, turn):
+    """B1 (R1 batch 10): the flat-vs-placed twin. The senses are read in the declaring assembly's axes, so the axis
+    mounted upside down or on a -x/-y face gives the flat stroke's verdict and message (it failed on a 3.2mm length
+    change at lo -10, and 'pulley lies behind the clamp' at lo -19)."""
+    from aicad import Assembly, build, deg, mm
+
+    for lo in (-10, -19):
+        class Outer(Assembly):
+            def build(self):
+                self.axis = _axis(120, 20, 30, lo, 1).at(3 * mm, -4 * mm, 5 * mm, axis=axis_name, turn=turn * deg)
+
+        [flat] = [ch for ch in build(_axis(120, 20, 30, lo, 1)).checks if ch.name == "stroke"]
+        [placed] = [ch for ch in build(Outer()).checks if ch.name == "stroke"]
+        assert flat.status == "pass", flat.message
+        assert (placed.status, placed.code, placed.message) == (flat.status, flat.code, flat.message)
 
 
 def _stroke(lo: float):
@@ -448,13 +465,14 @@ def _stroke(lo: float):
     return stroke
 
 
-@pytest.mark.xfail(strict=True, reason="BUG: turns over an open belt's carriage fails a stroke that ends with a clamp "
-                   "exactly on its pulley's tangent point (the path solver refuses a clamp on the pitch circle as "
-                   "'too close') but passes a longer one taking it 1-2mm past, the belt bent ~17-35deg at the clamp's "
-                   "mouth, whenever no step lands on the tangent point: its length changes under the 0.162mm limit")
 def test_a_stroke_past_the_tangent_point_fails_as_one_onto_it():
+    """B12 (R1 batch 10): a stroke ending with a clamp exactly on its pulley's tangent point fails ('too close'), but
+    a longer one taking it 1-2mm past passed, the belt bent ~17-35deg at the clamp's mouth, its length changed under
+    the 0.162mm limit. A clamp past where its span met its wrap as built fails, naming how far."""
     onto = _stroke(-20)  # clamp_a (built at x 20) taken to x 0: the 20T pulley's tangent point
     assert onto.status == "fail" and "too close" in onto.message, onto.message
-    for lo in (-21, -22):  # the same stroke and more: clamp_a 1mm and 2mm past the tangent point
+    for lo in (-20.5, -21, -22):  # the same stroke and more: clamp_a 0.5 to 2mm past the tangent point
         longer = _stroke(lo)
         assert longer.status == "fail", (lo, longer.message)
+        assert f"carriage.clamp_a has run {-20 - lo:g}mm past the tangent point of its wrap" in longer.message, \
+            longer.message

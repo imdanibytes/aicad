@@ -115,7 +115,8 @@ def measure_feet(node: Built, decl, profile):
         x0, y0, _, x1, y1, _ = bounds(f.shape)
         names.append(rel(node, f.part))
         points.append(((x0 + x1) / 2, (y0 + y1) / 2))
-    where = f"its centre of mass at ({_c(centre[0])}, {_c(centre[1])})mm"
+    own = node.to_local(centre)  # R1 batch 10 B14: named in the machine's own axes (L1), not the world's
+    where = f"its centre of mass at ({_c(own[0])}, {_c(own[1])})mm"
     inputs = [Input("mass", Quantity(grams, "mass"), "measured", "its bodies' volumes times their densities"),
               Input("feet", str(len(feet)), "measured", ", ".join(names))]
     for s in specs.values():  # each foot's window, with its maker's page (one of your own: declared)
@@ -137,7 +138,7 @@ def measure_feet(node: Built, decl, profile):
                        f"(the machine tips): move the feet out round the centre of mass, or add one under it{left}",
                        inputs=inputs)
     if lifted:  # batch 7 (T10 review minor 1): inside the feet, it rocks on the others rather than tipping
-        mx, my = (sum(p[i] for p in points) / len(points) for i in (0, 1))
+        mx, my, _ = node.to_local(tuple(sum(p[i] for p in points) / len(points) for i in (0, 1)) + (z0,))
         return _result(node, decl, FAIL, f"{where} lies inside its feet, but far off their middle: shared as "
                        f"equal-stiffness feet under a rigid machine, {', '.join(lifted)} would have to pull (a share "
                        f"below zero), so it lifts off and the machine rocks on the others, which then carry more than "

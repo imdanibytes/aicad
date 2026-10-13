@@ -127,6 +127,26 @@ def test_a_share_below_zero_inside_the_feet_rocks_the_machine():
     assert not out.passed and "lies outside its feet" in out.message and "the machine tips" in out.message, out.message
 
 
+@pytest.mark.parametrize("base", [Machine, Corner])
+def test_a_placed_machine_names_its_centre_in_its_own_axes(base):
+    """R1 batch 10 B14: placed in a parent at (1000, 500) and turned, feet_ok named the centre of mass (and the
+    feet's middle) in world coordinates ((1000.0, 500.0)mm); it reads as the machine does flat."""
+    from aicad import deg
+
+    attrs = {"foot": "SORBOTHANE_200_70"} if base is Corner else {"off": 30 * mm}
+    params = {k: attrs.pop(k) for k in ("off",) if k in attrs}
+    inner = type("M", (base,), attrs)
+
+    class Parent(Assembly):
+        def build(self):
+            self.machine = inner(**params).at(1000 * mm, 500 * mm, 0 * mm, turn=90 * deg)
+
+    flat = _feet(base, **dict(attrs, **params))
+    placed = next(c for c in build(Parent()).checks if c.name == "feet_ok")
+    assert placed.message == flat.message, (placed.message, flat.message)
+    assert "1000" not in placed.message and "500.0" not in placed.message, placed.message
+
+
 def test_only_the_feet_it_stands_on_carry_it():
     """A Bumpon on the block's top (a lid's bumper) is no support: feet_ok refused the machine as unrated."""
     class Bumper(Machine):

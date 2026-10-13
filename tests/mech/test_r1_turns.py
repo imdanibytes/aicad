@@ -168,6 +168,9 @@ def test_covers_passes_with_the_spare_and_leaves_out_a_slide_along_the_normal():
 @pytest.mark.parametrize("area, words", [
     ("pin.tip", "covers area is a face port (self.spoilboard.top) or two corners"),
     ("box", "span a box, not a rectangle"),
+    (float("nan"), "covers: the corner xyz(x=nanmm, y=-30mm, z=0mm) is not a point: give each corner finite x, y "
+                   "and z"),  # R1 batch 10 B19: a NaN corner passed ("to spare nanmm")
+    (float("inf"), "covers: the corner xyz(x=infmm, y=-30mm, z=0mm) is not a point"),  # B19: failed uncoded
 ])
 def test_covers_refuses_what_is_not_an_area(area, words):
     class Bad(Mill):
@@ -176,11 +179,14 @@ def test_covers_refuses_what_is_not_an_area(area, words):
             if area == "box":
                 yield mech.covers(self.pin.tip, (xyz(x=-30 * mm, y=-30 * mm, z=0 * mm),
                                                  xyz(x=30 * mm, y=30 * mm, z=6 * mm)), by=[x, y])
+            elif isinstance(area, float):
+                yield mech.covers(self.pin.tip, (xyz(x=area * mm, y=-30 * mm, z=0 * mm),
+                                                 xyz(x=30 * mm, y=30 * mm, z=0 * mm)), by=[x, y])
             else:
                 yield mech.covers(self.pin.tip, self.pin.tip, by=[x, y])
 
     [c] = [c for c in build(Bad()).checks if not c.passed]
-    assert words in c.message, c.message
+    assert words in c.message and c.code == "bad-check-args", (c.code, c.message)
 
 
 @pytest.mark.parametrize("call, words", [

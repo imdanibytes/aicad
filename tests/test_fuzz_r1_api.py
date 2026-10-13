@@ -7,17 +7,13 @@ a worker process: a native OCCT crash is a finding, `tests/kernel/fuzz_isolation
 And what an accepted value does: drives' four results do not get easier when a speed, acceleration, friction or force
 changes sign, and no result passes on a NaN input; cutting_force returns a finite, positive force or refuses.
 
-Known bugs, pinned strict-xfail at the bottom and their domains skipped in the properties (the comments name them):
-- drives takes a negative `speed`, `accel` or `friction` (the torque passes at -200mm/s, "at -3000rpm", -2000mm/s²
-  or -400N, where the positive values fail it);
-- drives takes a NaN `speed`, `accel`, `friction` or `force`: all four results pass ("at nanrpm", "nanN·m needed
-  ... nothing asked");
+Known bugs, pinned strict-xfail at the bottom and their domains skipped in the properties (the comments name them;
+R1 batch 10 fixed drives' negative and NaN `speed`, `accel`, `friction` and `force` (B3) and covers' non-finite
+corner (B19), whose pins now pass):
 - cutting_force takes an infinite fz or kc and returns an infinite force;
 - DragChain(stroke=inf*mm) or (pitch=1e-308*mm) raises a bare OverflowError (ChainSpec.length), and one of a
   2e291mm stroke and a 1.7e15mm pitch records, then segfaults OCCT in sketch_face (no bound on its size); no R1
   part bounds its sizes: a BallScrew 3.6e81mm long records, then its evaluation spins in OCCT's fuse (past 120s);
-- covers takes a corner with a NaN x or y and passes ("(0mm x 0mm) ... to spare nanmm"), and an infinite one fails
-  as "the kernel failed to measure this check (cannot convert float infinity to integer)", a built-in error caught;
 - an Extrusion 15mm long or shorter records, then fails to evaluate ("extrusion.end_b: cut had no effect")."""
 import math
 import re
@@ -317,9 +313,8 @@ def test_a_ball_screw_pair_refuses_only_with_an_aicad_error(screw, nut, supports
 # Each a range across the torque's pass/fail boundary on the test Axis (200mm/s and 2000mm/s² fail it)
 DRIVE_VALUES = {"speed": ("speed", 50.0, 250.0), "accel": ("acceleration", 500.0, 6000.0),
                 "friction": ("force", 1.0, 400.0), "force": ("force", 5.0, 400.0)}
-# Known bugs (pinned below): a negative speed, acceleration or friction passes the torque the same value positive
-# fails; a NaN speed, acceleration, friction or force passes all four results
-KNOWN = {("speed", "negative"), ("accel", "negative"), ("friction", "negative"), *((w, "nan") for w in DRIVE_VALUES)}
+# Known bugs: none (R1 batch 10 B3 refuses a negative speed, acceleration or friction and a NaN; pinned below)
+KNOWN = set()
 
 
 def _results(**over) -> dict:
@@ -431,26 +426,18 @@ def _refused_or(check, **over) -> bool:
     return check(_results(**over))
 
 
-@pytest.mark.xfail(strict=True, reason="drives takes a negative speed: -200mm/s passes all four results ('at "
-                                       "-3000rpm'), where 200mm/s fails the torque")
 def test_a_negative_speed_is_refused_or_judged_as_its_size():
     assert _refused_or(lambda got: got == _results(speed=200 * mm / s), speed=-200 * mm / s)
 
 
-@pytest.mark.xfail(strict=True, reason="drives takes a negative acceleration: the torque at -2000mm/s² passes, "
-                                       "at 2000mm/s² fails (T_a = J·α taken with its sign)")
 def test_a_negative_accel_is_refused_or_judged_as_its_size():
     assert _refused_or(lambda got: got == _results(accel=2000 * mm / s ** 2), accel=-2000 * mm / s ** 2)
 
 
-@pytest.mark.xfail(strict=True, reason="drives takes a negative friction: the torque at -400N passes, at 400N fails")
 def test_a_negative_friction_is_refused_or_judged_as_its_size():
     assert _refused_or(lambda got: got == _results(friction=400 * N), friction=-400 * N)
 
 
-@pytest.mark.xfail(strict=True, reason="drives takes a NaN speed, acceleration, friction or force: all four "
-                                       "results pass ('at nanrpm, nanN·m available'; 'nanN·m needed ... nothing "
-                                       "asked'; 'peak thrust nanN')")
 @pytest.mark.parametrize("what", sorted(DRIVE_VALUES))
 def test_a_nan_is_refused_or_fails(what):
     assert _refused_or(lambda got: not all(v == "pass" for v in got.values()),
@@ -492,9 +479,6 @@ def test_a_drag_chain_of_an_infinite_stroke_is_refused(kw):
         pytest.fail(f"a built-in error: {err!r}")
 
 
-@pytest.mark.xfail(strict=True, reason="covers takes a NaN corner and passes it ('(0mm x 0mm) ... to spare nanmm'), "
-                                       "an infinite one fails as 'the kernel failed to measure this check (cannot "
-                                       "convert float infinity to integer)'")
 @pytest.mark.parametrize("bad", [NAN, INF])
 def test_a_non_finite_corner_is_refused_or_fails_with_a_code(bad):
     area = (xyz(x=bad * mm, y=-20 * mm, z=15 * mm), xyz(x=20 * mm, y=20 * mm, z=15 * mm))

@@ -1788,6 +1788,7 @@ class _Bands:
             self._built[name] = solve_belt(self.node, belt)
             self._range[name] = [open_length(self._built[name])] * 2
         built, now = self._built[name], open_length(solved)
+        self._held_ahead(belt, built, solved, key)
         seen = self._range[name]
         seen[0], seen[1] = min(seen[0], now), max(seen[1], now)
         was, spec = open_length(built), belt.spec
@@ -1804,6 +1805,25 @@ class _Bands:
                 f"clamp's span is not parallel to the stroke, or a clamp has passed its wrap's tangent point (a "
                 f"clamp's span here turns {round(turned, 2):g}deg from as built): put the clamp on the line of its pulley's "
                 f"tangent, parallel to the slide; or {STROKE_BELT_FIX}"))
+
+    def _held_ahead(self, belt, built, solved, key) -> None:
+        """Fail the stroke (`_BandBroken`) once a clamp has run past the point where its span met its wrap as built
+        (R1 batch 10 B12): the path solver refuses a clamp onto the tangent point ('too close'), but one a millimetre
+        or two past it solves, bent round the clamp's mouth, within the length limit, so a longer stroke passed
+        where a shorter one failed. The wraps do not move here, so the built tangent point stays where it was."""
+        for i, end in enumerate(solved.ends):
+            span = built.path.spans[0] if i == 0 else built.path.spans[-1]
+            meet = span.end if i == 0 else span.start  # where the built span met its wrap
+            ahead = (meet[0] - end.point[0]) * end.direction[0] + (meet[1] - end.point[1]) * end.direction[1]
+            if ahead < -1e-6 and span.length > 1e-6:
+                wrap = belt.wraps[0 if i == 0 else -1].spec.label
+                clamp = f"{end.port.owner.name}.{end.port.name}"
+                label = self._label(key)
+                raise _BandBroken(label, (
+                    f"at {label}, {belt.path}'s clamp {clamp} has run {round(-ahead, 3):g}mm past the tangent "
+                    f"point of its wrap, {wrap} (where its span met the wrap as built), so the belt bends round the "
+                    f"clamp's mouth: keep each clamp short of its wrap's tangent point over the stroke; "
+                    f"{STROKE_BELT_FIX}"))
 
     def _moved_wraps(self, belt, moves: dict) -> list[str]:
         """The paths (`rel`, A1) of `belt`'s wraps whose belt frame `moves` carries off its place (a turn about its
@@ -2981,6 +3001,50 @@ def _never_text(never: int, across: str, nearest) -> str:
            f"(their boxes{near})"
 
 
+def _line_layout(grid, groups) -> list:
+    """A box's axes (final review c9): each `(slides, whether the class rides along them, its line's other part)`,
+    slides along one line split into the ridden ones and the others."""
+    layout = []
+    for g in groups:
+        swept, held = tuple(i for i in g if i not in grid.skip), tuple(i for i in g if i in grid.skip)
+        if len(g) == 1 or not (swept and held):
+            layout.append((tuple(g), bool(held), ()))
+        else:
+            layout += [(swept, False, held), (held, True, swept)]
+    return layout
+
+
+def _line_refusal(node: Built, decl: RigidSweep, layout, a, b) -> None:
+    """Refuse the pair `a`, `b` when slides along one line move it as a belt they bend or a drag chain on one of them
+    (`_grouped_sweep` cannot sweep those)."""
+    grid = decl.grid
+    for idx, _, partner in layout:
+        if len(idx) == 1 and not partner:
+            continue
+        line_of = (*idx, *partner)
+        if any(any(x is a or x is b for x in grid.bent[i]) or
+               any(p is c for p in (a, b) for c in grid.slides[i].chains) for i in line_of):
+            names = _listed_names([short_name(grid.slides[i].part) for i in line_of])
+            raise ModelError(f"turns: {names} slide along one line, and {short_name(a)} or {short_name(b)} is a "
+                             f"belt or a drag chain one of them moves: sweep each of those slides on its own, "
+                             f"mech.turns(self, slide)", path=node.part.path, code="bad-check-args",
+                             source=decl.source)
+
+
+def _lined(node: Built, decl: Swept) -> None:
+    """Every box's one-line refusal (`_line_refusal`) before any sweep (R1 batch 10 B11): raised mid-sweep, it came
+    only when its class was swept before one that fails, so the slides' order chose a refusal or a collision."""
+    for sweep in decl.sweeps:
+        if sweep.grid is None:
+            continue
+        groups = _parallel(_grid_vectors(node, sweep.grid))
+        if all(len(g) == 1 for g in groups):
+            continue
+        layout = _line_layout(sweep.grid, groups)
+        for a, b in sweep.pairs:
+            _line_refusal(node, sweep, layout, a, b)
+
+
 def _grouped_sweep(node: Built, decl: RigidSweep, vs, groups) -> CheckResult:
     """`_grid_sweep` of a box with slides along one line (batch 7, B6 (a): two carriages on one rail; a box refused
     them, G2b's rectangle passed them unsoundly): a pair's distance changes with such slides only through its travel
@@ -2997,18 +3061,14 @@ def _grouped_sweep(node: Built, decl: RigidSweep, vs, groups) -> CheckResult:
     from aicad.kits.mech.checks import _grid_step
 
     grid = decl.grid
-    layout = []  # final review c9: each axis' slides, whether the class rides along them, its line's other part
-    for g in groups:
-        swept, held = tuple(i for i in g if i not in grid.skip), tuple(i for i in g if i in grid.skip)
-        if len(g) == 1 or not (swept and held):
-            layout.append((tuple(g), bool(held), ()))
-        else:
-            layout += [(swept, False, held), (held, True, swept)]
+    layout = _line_layout(grid, groups)
     units: dict = {}
     shared: dict = {}
     results, met, never, lines_total = [], 0, 0, 0
     nearest = None
     meeting = []
+    for a, b in decl.pairs:
+        _line_refusal(node, decl, layout, a, b)
     for a, b in decl.pairs:
         axes, gaps = [], []
         for idx, skip, partner in layout:
@@ -3019,13 +3079,6 @@ def _grouped_sweep(node: Built, decl: RigidSweep, vs, groups) -> CheckResult:
                                   _slide_lines(node, decl, grid, i, a, b, units, vs, shared, gaps), skip))
                 continue
             line_of = (*idx, *partner)
-            names = _listed_names([short_name(grid.slides[i].part) for i in line_of])
-            if any(any(x is a or x is b for x in grid.bent[i]) or
-                   any(p is c for p in (a, b) for c in grid.slides[i].chains) for i in line_of):
-                raise ModelError(f"turns: {names} slide along one line, and {short_name(a)} or {short_name(b)} is a "
-                                 f"belt or a drag chain one of them moves: sweep each of those slides on its own, "
-                                 f"mech.turns(self, slide)", path=node.part.path, code="bad-check-args",
-                                 source=decl.source)
             v = vs[line_of[0]]
 
             def travel(ks):
@@ -3148,6 +3201,7 @@ def _swept(node: Built, decl: Swept) -> CheckResult:
     slides not square to each other is refused first (`_square`)."""
     _square(node, decl)
     _once(node, decl)
+    _lined(node, decl)
     passes = []
     for sweep, words in zip(decl.sweeps, decl.what):
         if sweep.grid is not None and len(_parallel(_grid_vectors(node, sweep.grid))) < len(sweep.grid.slides):

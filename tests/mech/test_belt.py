@@ -311,3 +311,22 @@ def test_a_band_that_cannot_be_swept_names_a_fix():
     with pytest.raises(BeltError, match="move its wraps and clamps apart"):
         band_shape(Solved(SimpleNamespace(path="x.belt", source=None), plane, Path2((), (), True), (), (), 1, 1.38,
                           1.004, 6.0))
+
+
+@pytest.mark.parametrize("axis_name", ["+x", "-x", "+y", "-y", "-z"])
+@pytest.mark.parametrize("turn", [0.0, 3.0])
+def test_a_belt_placed_turned_over_solves_as_flat(axis, axis_name, turn):
+    """R1 batch 10 B1: the senses are read in the declaring assembly's axes, so the Axis placed with its plane's
+    normal along -z, -x or -y (upside down, on a -x face) solves its flat 610mm and 180deg wraps, at its own node and
+    from the outer one; it was a mirrored path (611.2mm, 185deg) and a crossed one at turn 3deg."""
+    class Outer(Assembly):
+        def build(self):
+            self.axis = Axis().at(5 * mm, -7 * mm, 11 * mm, axis=axis_name, turn=turn * deg)
+
+    outer = evaluate(Outer())
+    flat = solve_belt(axis, axis.part.belt)
+    for node in (outer, outer.children["axis"]):
+        solved = solve_belt(node, outer.part.axis.belt)
+        assert solved.length == pytest.approx(flat.length, abs=1e-6)
+        assert [solved.arc_deg(i) for i in (0, 1)] == pytest.approx([flat.arc_deg(i) for i in (0, 1)], abs=1e-6)
+        assert solved.tooth_side == flat.tooth_side

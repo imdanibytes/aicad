@@ -32,6 +32,7 @@ from dataclasses import dataclass
 import pytest
 from hypothesis import Phase, assume, event, given, note, settings
 from hypothesis import strategies as st
+from hypothesis.control import currently_in_test_context
 
 from aicad import Assembly, Box, Cylinder, Datum, Length, Part, build, deg, mm
 from aicad.kits import mech
@@ -427,7 +428,8 @@ def verdicts(assembly) -> dict:
         if c.name in out:
             continue
         out[c.name] = c.status if c.code is None else ("refused", c.code, c.message)
-        note(f"{c.name}: {c.status} {c.code} {c.message[:300]}")
+        if currently_in_test_context():  # a pinned example calls it outside Hypothesis too
+            note(f"{c.name}: {c.status} {c.code} {c.message[:300]}")
     return out
 
 
@@ -542,12 +544,9 @@ def test_a_failure_over_some_slides_is_a_failure_over_all_and_order_never_matter
     got = verdicts(flat(spec, lists))
     first = got["order0"]
     alike = {o: got[f"order{n}"] for n, o in enumerate(orders)}
-    # a refusal too: never of one order alone (but ORDER_BUG: carry-over 9's refusal of slides along one line with a
-    # ride is raised only when its class is swept before a failing one, so other orders fail instead)
-    assert all(_same(first, v) or _order_bug(first, v) for v in alike.values()), alike
-    if any(not _ok(v) for v in alike.values()) and any(_ok(v) for v in alike.values()):
-        event(f"{len(every)} slides: ORDER_BUG (refused in one order, a verdict in another)")
-        assume(False)
+    # a refusal too: never of one order alone (R1 batch 10 B11: every box's one-line refusal is raised before any
+    # sweep, `kernel.measure._lined`)
+    assert all(_same(first, v) for v in alike.values()), alike
     if not _ok(first):
         event(f"{len(every)} slides: {_label(first)}")
     assume(_ok(first))
@@ -558,19 +557,13 @@ def test_a_failure_over_some_slides_is_a_failure_over_all_and_order_never_matter
     assert whole == "fail" or not failed, f"{failed} fail, all {every} pass"
 
 
-def _order_bug(a, b) -> bool:
-    """ORDER_BUG (`test_the_one_line_refusal_never_depends_on_the_lists_order`): one order refused for slides along
-    one line with a ride, another a collision."""
-    return {_ok(a), _ok(b)} == {True, False} and "fail" in (a, b) and _refusal_known(b if _ok(a) else a)
-
-
-@pytest.mark.xfail(strict=True, reason="ORDER_BUG: _grouped_sweep's refusal of slides along one line with a ride "
-                                       "(kernel/measure.py:2949) is raised only when that class of pairs is swept "
-                                       "before one that fails, so [x, a, b] is refused and [a, x, b] fails")
 def test_the_one_line_refusal_never_depends_on_the_lists_order():
-    """Fuzz minimal repro: x (+x, riding on a rail) carries a and b, each on a +x slide of its own, all overlapping
-    as built: [x, a, b] is refused (bad-check-args: "carriage and a slide along one line, and a and rail ride on one
-    of them"), [a, x, b] fails ("g.carriage and g.a touch or overlap")."""
+    """Fuzz minimal repro (R1 batch 10 B11): x (+x, riding on a rail) carries a and b, each on a +x slide of its own,
+    all overlapping as built: [x, a, b] was refused (bad-check-args: "carriage and a slide along one line, and a and
+    rail ride on one of them"), [a, x, b] failed ("g.carriage and g.a touch or overlap"). Batch 8's carry-over 9
+    sweeps a ride along one line (both fail now); the refusal left (a belt or a drag chain on one-line slides) is
+    raised before any sweep (tests/mech/test_r1_chains.py, test_the_one_line_refusal_does_not_depend_on_the_lists_
+    order)."""
     box = Shape("box", (2, 2, 2), (0, 0, 0))
     spec = Spec((box, Shape("box", (2, 2, 2), (0, 0, -2)), box, box),
                 (Stage(-1, "+x", 0, 1, 0, 0, 1, (), True), Stage(0, "+x", 0, 1, 0, 2, None, (), False),

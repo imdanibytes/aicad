@@ -222,8 +222,8 @@ def _stood(inner, **placement):
 
 def belt_axis(t, depth, motor, cases):
     """The belt gantry stood at `t` degrees (its slide along (0, cos t, sin t)): its results by name. Its belt's
-    plane normal is +x, as the bare axis' is +z after the belt's sign rule (BUG_BELT_FLIP: placed the other way, its
-    senses flip and the belt solves crossed)."""
+    plane normal is +x (placed the other way it reads the same since R1 batch 10 B1:
+    test_belt_axis_turned_over_reads_as_flat_pinned)."""
     inner = type("B", (BeltCases,), {"cases": tuple(cases), "gantry_depth": depth * mm,
                                      "motor_part": lambda self: nema(motor)})
     return _results(_stood(inner, axis="+x", turn=t))
@@ -415,18 +415,10 @@ def test_belt_result_is_unchanged_by_turning_about_the_vertical_or_moving(turn, 
                 assert near(a.value, b.value, rel=1e-9), (a, b)
 
 
-BUG_BELT_FLIP = ("a belt's wrap senses are read against its plane normal turned so its largest world component is "
-                 "positive (kernel/belts.py _normal), not in the frame of the assembly that declared them: a belt axis "
-                 "placed with its plane normal flipped (axis=\"-x\" or \"-z\") solves a crossed path from the outer "
-                 "node (the clamps mirrored to the far run, span 0 drawn diagonally to the pulley's far side), "
-                 "accepted or refused 'span 0 and span 1 cross' by float noise (turn=3deg fails, 3.5deg passes)")
-
-
-@pytest.mark.xfail(strict=True, reason=BUG_BELT_FLIP)
 @pytest.mark.parametrize("turn", [3.0, 4.0, -2.0])
 def test_belt_axis_turned_over_reads_as_flat_pinned(turn):
-    """Minimal repro: tests/mech/test_sizing.py's Axis placed .at(0, 0, 0, axis="-x", turn=3*deg) fails drives with
-    bad-belt; the bare axis passes."""
+    """B1 (R1 batch 10): tests/mech/test_sizing.py's Axis placed .at(0, 0, 0, axis="-x", turn=3*deg) passes drives as
+    the bare axis does (its senses were read in world axes: the path solved crossed, bad-belt)."""
     inner = type("B", (BeltCases,), {"cases": ({"accel": 2000.0, "speed": 200.0, "friction": 1.2},)})
     c = _results(_stood(inner, axis="-x", turn=turn))["c0"]
     assert c.status == "pass" and c.code is None, c.message
@@ -648,6 +640,7 @@ NONSENSE = st.one_of(
     st.fixed_dictionaries({"accel": st.sampled_from([math.nan, -1.0, -2000.0, -math.inf, math.inf])}),
     st.fixed_dictionaries({"friction": st.sampled_from([math.nan, -1.0, -5.0, math.inf])}),
     st.fixed_dictionaries({"speed": st.sampled_from([math.nan, -200.0, -1.0, math.inf])}),
+    st.fixed_dictionaries({"force": st.sampled_from([math.nan, math.inf, -math.inf])}),
 )
 
 
@@ -677,25 +670,18 @@ def _sane(c, bad) -> bool:
     return True
 
 
-BUG_NAN_NEGATIVE = ("drives accepts NaN and negative accel=/friction= and a NaN or negative speed=: the torque passes "
-                    "with a NaN or negative need ('nothing asked'), speed=NaN is credited the curve's last fraction "
-                    "and speed=-200mm/s the pull-out at 0rpm (kits/mech/sizing.py drives: require() checks the "
-                    "dimension only)")
-
-
-@pytest.mark.xfail(strict=True, reason=BUG_NAN_NEGATIVE)
 @pytest.mark.parametrize("bad", [{"accel": math.nan}, {"accel": -2000.0}, {"accel": -math.inf}, {"friction": math.nan},
-                                 {"friction": -5.0}, {"speed": -200.0}, {"speed": math.nan}])
+                                 {"friction": -5.0}, {"speed": -200.0}, {"speed": math.nan}, {"force": math.nan}])
 def test_nonsense_never_passes_pinned(bad):
+    """B3 (R1 batch 10): each was a pass ('nothing asked', 'at nanrpm', 'at -3000rpm'); now refused at the line."""
     assert _sane(_nonsense_passes(bad), bad)
 
 
 @given(bad=NONSENSE)
 @examples(6, 50)
 def test_nonsense_is_refused_or_fails(bad):
-    """A NaN, negative or infinite accel=, friction= or speed= never gives a passing torque. The domain known to pass
-    nonsense (BUG_NAN_NEGATIVE, pinned above: every NaN and negative value) is skipped so the suite stays green."""
-    assume(all(v == math.inf for v in bad.values()))
+    """A NaN, negative or infinite accel=, friction=, speed= or force= never gives a passing torque (B3, R1 batch 10:
+    each is refused at the user's line)."""
     assert _sane(_nonsense_passes(bad), bad)
 
 

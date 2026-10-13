@@ -2,8 +2,9 @@
 `<out>/cables/`, read from `cables_ok`'s records: each cable's `length` line (`CheckResult.inputs`: every term with its
 provenance, the poses, the clamp marks) and each chain's `stack` line (its layout). It solves nothing again.
 
-- `<root>.cuts.tsv`: a row per cable (`COLUMNS`), then two blocks: to buy (metres per cable type, terminals per type,
-  ferrules per size; no reel rounding: no source gives reel steps) and the chains as laid out. Its header names the
+- `<root>.cuts.tsv`: a row per cable (`COLUMNS`), then two blocks: to buy (metres per cable type, terminals per type
+  (one per end), ferrules per size (one on each conductor: `Terminal.per_core`); no reel rounding: no source gives reel
+  steps) and the chains as laid out. Its header names the
   warnings the cables' checks raised.
 - `<root>.harness.yml`: a WireViz harness (its 0.4.1 `syntax.md`: `connectors`, `cables`, `connections`,
   `metadata`), written as indented JSON, which is YAML 1.2 (Decision 27). A connector per end port, named by its path
@@ -12,7 +13,8 @@ provenance, the poses, the clamp marks) and each chain's `stack` line (its layou
 
 Refused (`bad-export-args`): a model with no `Cable` ("no Cable to cut"), or a cable no `cables_ok` checks (the worst
 pose needs the motions `by=` names). A failing `cables_ok` line blocks it (`export-blocked`, the lines listed): a cut
-list from a failing check is a list of wrong lengths. A cable two `cables_ok` calls check is written once, from the
+list from a failing check is a list of wrong lengths. That is checked before the unchecked cables: a `cables_ok`
+refused at its call (a motion left out of `by=`) leaves no record, and its fix is its own line's. A cable two `cables_ok` calls check is written once, from the
 root-most."""
 import json
 import shutil
@@ -67,7 +69,9 @@ def _records(result) -> tuple[dict, list]:
 
 
 def _refusals(result, records: dict) -> None:
-    """Refuse a model with no Cable, a cable no `cables_ok` checks, and a failing `cables_ok` line."""
+    """Refuse a model with no Cable, a failing `cables_ok` line (first: a `cables_ok` refused at its call, or a rule
+    that fails with no record, leaves its cables unrecorded, and is to be fixed, not added again), and a cable no
+    `cables_ok` checks."""
     from aicad.parts.cables import model_cables
 
     root = result.built.part
@@ -75,6 +79,11 @@ def _refusals(result, records: dict) -> None:
     if not cables:
         raise AicadError(f"no Cable to cut: {root.path} declares none (Cable(\"CF10_4X05C\", ends=(a, b), via=[...]) "
                          f"in build())", code=BAD_ARGS_CODE)
+    failed = [f"{c.path}.{c.name}: {c.message}" for c in result.checks
+              if c.name.startswith("cables_ok") and not c.passed]
+    if failed:
+        raise CableExportBlocked(f"cables_ok fails, so no cut list (a cut list from a failing check is a list of "
+                                 f"wrong lengths): {'; '.join(failed)}")
     missing = [c.path for c in cables if c.path not in records]
     if len(missing) == len(cables):
         raise AicadError(f"{root.path} declares {len(cables)} Cable{'s' if len(cables) != 1 else ''} and checks none: "
@@ -84,11 +93,6 @@ def _refusals(result, records: dict) -> None:
         raise AicadError(f"no cables_ok checks {', '.join(missing)}: the worst pose needs the motions its by= names; "
                          f"call cables_ok(self, by=[...]) in the assembly that holds them, or one above it",
                          code=BAD_ARGS_CODE)
-    failed = [f"{c.path}.{c.name}: {c.message}" for c in result.checks
-              if c.name.startswith("cables_ok") and not c.passed]
-    if failed:
-        raise CableExportBlocked(f"cables_ok fails, so no cut list (a cut list from a failing check is a list of "
-                                 f"wrong lengths): {'; '.join(failed)}")
 
 
 def cut_list(root: str, records: dict, chains: list, warnings: list) -> str:
@@ -122,10 +126,10 @@ def cut_list(root: str, records: dict, chains: list, warnings: list) -> str:
                         f"{'stock lead' if got['given'].provenance == 'datasheet' else 'given length='})")
         else:
             metres[spec] = metres.get(spec, 0.0) + got["cut"].value.value / 1000
-        for end in ("terminal a", "terminal b"):
-            name = got[end].value
-            if name:
-                terms[name] = terms.get(name, 0) + 1
+        for end in "ab":
+            name, count = got[f"terminal {end}"].value, got.get(f"terminal {end} count")
+            if name:  # a ferrule on each conductor, a housing (or a plug) once per end
+                terms[name] = terms.get(name, 0) + (1 if count is None else int(count.value))
     lines += [f"{spec}\t{round(m, 2) + 0.0:g}\tm" for spec, m in sorted(metres.items())]
     lines += [f"{name}\t{n}\t{'ferrules' if name.startswith('FERRULE') else 'terminals'}"
               for name, n in sorted(terms.items())]

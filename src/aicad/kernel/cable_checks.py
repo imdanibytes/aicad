@@ -631,6 +631,9 @@ def _length(node, decl, f: Facts):
                 for i, (n, a, p, src, _) in enumerate(t["ends"])),
               *(Input(f"terminal {'ab'[i]}", "" if term is None else term.name, "declared", "")
                 for i, (_, _, _, _, term) in enumerate(t["ends"])),
+              *(Input(f"terminal {'ab'[i]} count", 0 if term is None else spec.cores if term.per_core else 1,
+                      "datasheet", "" if term is None else "one on each conductor" if term.per_core else "one per end")
+                for i, (_, _, _, _, term) in enumerate(t["ends"])),
               *(Input(f"port {'ab'[i]}", f"{port.owner.path}.{port.name}", "declared", "")
                 for i, port in enumerate(cable.ends)),
               Input("shielded", spec.shielded, "datasheet", spec.source),

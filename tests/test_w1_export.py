@@ -62,6 +62,11 @@ class Rig(Unchecked):
         yield from cables_ok(self, by=[self.slide])
 
 
+class NoBy(Unchecked):
+    def checks(self):
+        yield from cables_ok(self, by=[])  # refused at the call: the slide moves both cables' ends
+
+
 class Tight(Rig):
     chain_name = "IGUS_08_10_R25"  # CF10_4X05C needs R35: bend fails
 
@@ -131,7 +136,7 @@ def test_the_to_buy_and_chains_blocks(written):
     buy = text.split("# to buy\n")[1].split("\n\n")[0].splitlines()
     assert buy[0] == "item\tquantity\tunit"
     assert f"CF10_4X05C\t{round(records['rig.z']['cut'].value / 1000, 2):g}\tm" in buy
-    assert "JST_XH\t2\tterminals" in buy and "FERRULE_05\t1\tferrules" in buy
+    assert "JST_XH\t2\tterminals" in buy and "FERRULE_05\t4\tferrules" in buy  # W1 fixes: one on each of 4 cores
     assert not any(b.startswith("LEAD_17HS19") for b in buy)
     assert "# not bought by the metre: rig.lead (LEAD_17HS19, 1000mm stock lead)" in text
     chains = text.split("# chains\n")[1].splitlines()
@@ -178,6 +183,15 @@ def test_yaml_text_is_json():
 def test_refusals(project, target, words):
     out = export(build_file(f"parts/rig.py:{target}", root=project), "cables")
     assert out["error"]["code"] == "bad-export-args" and words in out["error"]["message"], out
+
+
+def test_a_cables_ok_refused_at_its_call_blocks_the_export(project, tmp_path):
+    """W1 fixes (task 7 review 1, Decision 37): a cables_ok refused at its call leaves no record; it was answered
+    "checks none: add yield from cables_ok(...)", a call already there; now it is export-blocked with its line."""
+    out = export(build_file("parts/rig.py:NoBy", root=project), "cables", out_dir=tmp_path)
+    assert out["error"]["code"] == "export-blocked" and "no_by.cables_ok: cables_ok: lead's lead moves with " \
+        "carriage's motion, which by= does not list" in out["error"]["message"], out
+    assert not (tmp_path / "cables").exists()
 
 
 def test_a_failing_cables_ok_writes_nothing(project, tmp_path):

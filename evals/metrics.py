@@ -72,7 +72,8 @@ def regressions(records: list[dict]) -> tuple[int, int]:
     hash, `ok`, the set of passing checks). A call on a target that has one, whose hash differs from that
     call's, is an edit observed on that target (so a `test .` after an edit to a part, and a new target seen first
     after it, each count on their own); it regressed when the target was ok and is not, or a check that passed
-    now fails. Calls with no hash, and commands that do not build, are skipped."""
+    now fails. A partial build or test (`--only`, `--skip`) counts as ok when what ran passed. Calls with no hash,
+    and commands that do not build, are skipped."""
     state: dict[str, tuple[str, bool, frozenset]] = {}
     edits = regressed = 0
     for record in records:
@@ -82,7 +83,8 @@ def regressions(records: list[dict]) -> tuple[int, int]:
         target = record.get("target")
         checks = record.get("checks") or {}
         passed, failed = frozenset(checks.get("passed", ())), frozenset(checks.get("failed", ()))
-        ok = bool(record.get("ok"))
+        # a partial build (--only, --skip) is never ok: one that passed what ran keeps the target as it was
+        ok = bool(record.get("ok")) or bool((record.get("partial") or {}).get("passed"))
         if target in state and state[target][0] != digest:
             edits += 1
             _, was_ok, passed_before = state[target]

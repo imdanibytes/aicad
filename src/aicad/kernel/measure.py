@@ -115,9 +115,16 @@ def aicad_errors_only(err: Exception) -> tuple[str, str | None, str | None] | No
     return (str(err), err.source, err.code) if isinstance(err, AicadError) else None
 
 
-def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_only) -> list[CheckResult]:
+def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_only,
+               select: Callable[[list[str]], Callable[[str], bool]] | None = None) -> list[CheckResult]:
     """Every part's `checks()`, parent before children, in tree order. The
-    checks of one run share their measured units (`_unit`)."""
+    checks of one run share their measured units (`_unit`).
+
+    `select` (a build's `--only`/`--skip`, `aicad._build._verdicts`): every
+    part's `checks()` declares first, then `select` is called once with the
+    names of all the declared checks, in order, and returns which names run;
+    the others are not measured. It may raise to refuse them all (none runs).
+    A failed `checks()` is reported whatever it keeps."""
     from aicad.checks import _MASS
     from aicad.kernel.mass import MassReader  # here: kernel.mass imports nothing of this module, but keeps it light
 
@@ -130,9 +137,16 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
     views_token = _VIEWS.set({})
     mass_token = _MASS.set(MassReader(built, profile))  # G2b: mass() and part.mass inside checks()
     try:
-        for node in _walk(built):
-            _stage("checks", node.part)
-            results += _run_part(node, profile, on_error)
+        if select is None:
+            for node in _walk(built):
+                _stage("checks", node.part)
+                results += _run_part(node, profile, on_error)
+        else:
+            declared = [(node, _declared(node, on_error)) for node in _walk(built)]
+            wants = select([d.label for _, (decls, _) in declared for d in decls])
+            for node, found in declared:
+                _stage("checks", node.part)
+                results += _run_part(node, profile, on_error, found, wants)
     finally:
         _UNITS.reset(token)
         _MASS.reset(mass_token)
@@ -154,17 +168,33 @@ def _handled(on_error: OnError, err: BaseException, check_path: str) -> tuple[st
     return message, source, code
 
 
-def _run_part(node: Built, profile: Profile, on_error: OnError) -> list[CheckResult]:
+def _run_part(node: Built, profile: Profile, on_error: OnError, found=None, wants=None) -> list[CheckResult]:
+    """`node`'s checks: those its `checks()` declares, or `found` (`_declared`'s, made earlier), each that `wants`
+    keeps (all without it); and its `checks()`' failure."""
     from aicad.checks import _CHECKING
 
     token = _CHECKING.set(node.part)  # A1: names below a direct child read as paths from here (`short_name`)
     try:
-        return _run_part_checks(node, profile, on_error)
+        declared, error = found if found is not None else _declare(node, on_error)
+        return _run_part_checks(node, profile, on_error, declared, error, wants)
     finally:
         _CHECKING.reset(token)
 
 
-def _run_part_checks(node: Built, profile: Profile, on_error: OnError) -> list[CheckResult]:
+def _declared(node: Built, on_error: OnError) -> tuple[list[Declaration], tuple | None]:
+    """`_declare` under `_CHECKING`, as the checks run."""
+    from aicad.checks import _CHECKING
+
+    token = _CHECKING.set(node.part)
+    try:
+        return _declare(node, on_error)
+    finally:
+        _CHECKING.reset(token)
+
+
+def _declare(node: Built, on_error: OnError) -> tuple[list[Declaration], tuple | None]:
+    """`(declared, error)`: every check `node`'s part declares (its `checks()`, expanded, and the checks its specs
+    and seams bring), and `(message, source, code)` when its `checks()` failed (what it declared before kept)."""
     part = node.part
     declared: list[Declaration] = []
     error: tuple[str, str | None, str | None] | None = None
@@ -196,9 +226,17 @@ def _run_part_checks(node: Built, profile: Profile, on_error: OnError) -> list[C
     from aicad.kits.fdm import seam_checks  # E1: an fdm.split's seams bring their screw_fits
 
     declared += seam_checks(part)
+    return declared, error
+
+
+def _run_part_checks(node: Built, profile: Profile, on_error: OnError, declared: list[Declaration],
+                     error: tuple | None, wants=None) -> list[CheckResult]:
+    part = node.part
     narrow = [d for d in declared if isinstance(d, MinWall) and d.on is not None]
     mates = {d: None for d in declared if isinstance(d, ThreadsMate)}  # each measured once, a failing pair's hint
-    results = [_run_declared(node, decl, profile, on_error, narrow, mates, declared) for decl in declared]
+    # what is not run is still declared: a min_wall's narrower ones, holds' joints and belt_ok's moves read them all
+    results = [_run_declared(node, decl, profile, on_error, narrow, mates, declared) for decl in declared
+               if wants is None or wants(decl.label)]
     if error is not None:
         message, source, code = error
         results.append(CheckResult("checks", part.path, FAIL, message, source=source or part._source, code=code))

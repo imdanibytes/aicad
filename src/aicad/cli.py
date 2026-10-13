@@ -1,7 +1,7 @@
 """The `aicad` command line (spec §6): a thin, in-process front end over
 `aicad.actions`, the same actions the build worker serves.
 
-    aicad build   TARGET [--checks] [--no-skills]
+    aicad build   TARGET [--checks] [--no-skills] [--only PREFIX,...] [--skip PREFIX,...]
                                               the build: a short part tree, then the text form
     aicad inspect TARGET [PATH] [--checks]    the part tree, or the node at PATH
     aicad measure TARGET EXPR [EXPR ...] [--checks]
@@ -17,7 +17,7 @@
     aicad catalog QUERY                       hardware dimensions and hole sizes (and the cards it names)
     aicad card    [NAME]                      the spec cards' index, or a card: its specs, their helpers,
                                               values with sources, roles, rules and conventions (M2e)
-    aicad test    [DIR] [--checks] [--no-skills]
+    aicad test    [DIR] [--checks] [--no-skills] [--only PREFIX,...] [--skip PREFIX,...]
                                               every parts/*.py main part, a line each
     aicad help    [TOPIC]                     the topics, a line each; or a topic's page (features, frames,
                                               lints, gears, belts, screws, cutting, holes, layout, threads,
@@ -79,6 +79,24 @@ checks. Without them the JSON's `build` block says `"checked": false` and
 a failed build's counts line `checks not run`. `build`, `test`,
 `export` and `compare` always run them.
 
+`--only PREFIX,...` and `--skip PREFIX,...` (on `build` and `test`;
+comma-separated or repeated) run only the checks and card rules whose
+names start with one of `--only`'s prefixes and none of `--skip`'s
+(`aicad.checks.CheckFilter`): on the router `--skip reach` leaves out 40
+of its 156 checks and most of its build time, and `--only cables_ok` runs
+the cable rules alone. The geometry and the lints still build whole. Such
+a build is partial and never reads as a pass: its counts line says so
+(`partial — 4 of 156 checks run (--only cables_ok), 4 checks passed`, or
+`FAILED — ...` when anything failed), its JSON's `ok` is false with
+`"partial": {"only", "skip", "run", "of", "passed"}`, and it exits 3 when
+what ran passed. `aicad test` with them builds each file so and is never
+ok (exit 3 when every file passed what ran; its last line says it is not
+a pass of the project). A prefix that starts no check's name is refused:
+`build` reports an `unknown-check` error listing the prefixes the model's
+check names start with, with counts, and runs no check; `test` refuses a
+prefix that starts none in any part file, once they are built. An empty
+prefix is a usage error.
+
 `aicad build`'s text ends, after the rows, with the skills block
 (`replies.skills_lines`): `skills: <name>, ... (aicad skill NAME,
 aicad://skills/NAME)`, then each matched skill's Check items under a line
@@ -116,7 +134,8 @@ exit 1, whose message names a longer --timeout to rerun with. OpenCascade
 can spin in native code where Ctrl-C cannot reach it; Ctrl-C kills such a child after 2s. Normal output and exit codes are
 unchanged (`aicad.supervise`). `main(argv)` with arguments runs in-process, unlimited.
 
-Exit codes: 0 ok; 1 when the build has errors or failed checks, or the
+Exit codes: 0 ok; 3 for a partial `build` or `test` (`--only`, `--skip`)
+whose checks that ran passed: not a pass of the design; 1 when the build has errors or failed checks, or the
 action reports an error (`action.error`: printed as `error: <code>:
 <message>`), or the build hit its time limit, or `aicad guide` or `aicad
 skill` meets a guide or skill that does not load, or `aicad card NAME` a
@@ -151,6 +170,7 @@ from aicad.replies import section_error
 from aicad.supervise import ENV as TIMEOUT_ENV
 from aicad.supervise import DEFAULT_TIMEOUT, TimeoutSettingError, parse_timeout, resolve_timeout, supervised
 
+PARTIAL_EXIT = 3  # a partial build (--only, --skip) whose checks that ran passed: not a pass of the design
 MCP_MISSING = "aicad mcp serve needs the mcp extra: uv add 'aicad[mcp]' (or pip install 'aicad[mcp]')"
 
 
@@ -177,6 +197,21 @@ def parse_override(text: str) -> tuple[str, str]:
            for word in value.split()[1:]):
         raise argparse.ArgumentTypeError(SEVERAL_OVERRIDES.format(text=text.strip()))
     return key, value
+
+
+def parse_prefixes(text: str) -> list[str]:
+    """`"cables_ok,turns"` -> `["cables_ok", "turns"]`: check-name prefixes
+    for `--only` and `--skip`; an empty one is refused."""
+    prefixes = [p.strip() for p in text.split(",")]
+    if not all(prefixes):
+        raise argparse.ArgumentTypeError(f"expected check-name prefixes separated by commas, e.g. cables_ok,turns; "
+                                         f"\"{text}\" has an empty one")
+    return prefixes
+
+
+def _prefixes(groups: list[list[str]]) -> list[str] | None:
+    """The prefixes of a repeated `--only` (or `--skip`), in order, or None."""
+    return [p for group in groups for p in group] or None
 
 
 def parse_size(text: str) -> list[int]:
@@ -244,7 +279,7 @@ def _build(args, name: str, **extra):
         print(f"aicad {name}: {err}", file=sys.stderr)
         return 2
     result = build_file(target, overrides=params["overrides"], root=root, cache=_cache(root), debug=args.debug,
-                        checks=runs_checks(name, params))
+                        checks=runs_checks(name, params), only=params.get("only"), skip=params.get("skip"))
     out = run(action, result, params)
     if getattr(args, "trace", None) is not None:  # `to_dict()` only when traced
         try:
@@ -317,6 +352,17 @@ def _out_dir(args, root: Path) -> Path:
 CHECKS_HELP = ("run the model's checks too, as build does, and print the failures after the output (by default "
                "they do not run: only the geometry and the lints, and a cold build is mostly checks)")
 
+ONLY_HELP = ("run only the checks (and card rules) whose names start with one of these prefixes, comma-separated "
+             "or repeated (--only cables_ok,turns); the build is partial: its counts line says N of M checks run, it "
+             "is never ok, and it exits 3 when what ran passed. A prefix that starts no check's name is refused "
+             "(unknown-check), listing the prefixes the names start with")
+TEST_ONLY_HELP = ("build each part file running only the checks (and card rules) whose names start with one of these "
+                  "prefixes, comma-separated or repeated (--only cables_ok,turns): each build is partial, and so is the "
+                  "test, never ok (exit 3 when what ran passed). A prefix that starts no check's name in any part file "
+                  "is refused (unknown-check), listing the prefixes the names start with")
+SKIP_HELP = ("do not run the checks (and card rules) whose names start with one of these prefixes, comma-separated or "
+             "repeated (--skip reach); partial, as --only, which it narrows when both are given")
+
 NO_SKILLS_HELP = ("leave the skills block (each skill's Check items) and the cards block out of the text; the JSON "
                   "keeps \"skills\" and \"cards\" (aicad test's text never has the blocks)")
 
@@ -324,7 +370,7 @@ NO_SKILLS_HELP = ("leave the skills block (each skill's Check items) and the car
 def cmd_build(args) -> int:
     from aicad.diagnostics import format_result
 
-    built = _build(args, "build", checks=args.checks)
+    built = _build(args, "build", checks=args.checks, only=_prefixes(args.only), skip=_prefixes(args.skip))
     if isinstance(built, int):
         return built
     result, _, root, _ = built
@@ -337,7 +383,7 @@ def cmd_build(args) -> int:
         if not args.no_skills:  # D1: the cards block goes with it
             _print(skills_lines(reply["skills"]))
             _print(cards_lines(reply["cards"]))
-    return 0 if result.ok else 1
+    return 0 if result.ok else PARTIAL_EXIT if result.partial is not None and result.passed else 1
 
 
 def cmd_inspect(args) -> int:
@@ -459,14 +505,15 @@ def cmd_test(args) -> int:
         print("aicad test: give the project as DIR or --root, not both", file=sys.stderr)
         return 2
     directory = test_dir(args.root if args.root is not None else args.dir)
-    params = {"dir": str(directory), "debug": args.debug, "determinism": args.determinism, "checks": args.checks}
+    params = {"dir": str(directory), "debug": args.debug, "determinism": args.determinism, "checks": args.checks,
+              "only": _prefixes(args.only), "skip": _prefixes(args.skip)}
     out = run(ACTIONS["test"], params, _cache(directory))
     _attach(args, out=out, root=directory)
     if args.json:
         _print_json(out)
     else:
         _print(error_text(out["error"]) if "error" in out else test_text(out, checks=args.checks))
-    return 0 if out.get("ok") else 1
+    return 0 if out.get("ok") else PARTIAL_EXIT if (out.get("partial") or {}).get("passed") else 1
 
 
 def _compare_option(text: str):
@@ -638,6 +685,8 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--checks", action="store_true", help="also list the passing checks (by default they are only "
                      "counted)")
     cmd.add_argument("--no-skills", action="store_true", help=NO_SKILLS_HELP)
+    cmd.add_argument("--only", action="append", default=[], type=parse_prefixes, metavar="PREFIX,...", help=ONLY_HELP)
+    cmd.add_argument("--skip", action="append", default=[], type=parse_prefixes, metavar="PREFIX,...", help=SKIP_HELP)
 
     cmd = add("inspect", cmd_inspect, "the part tree, or the part, feature, port or face at PATH", [builds, limit])
     cmd.add_argument("path", nargs="?", help="a dotted path, full or relative to the root part")
@@ -733,6 +782,9 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--checks", action="store_true", help="also list the passing checks (by default they are only "
                      "counted)")
     cmd.add_argument("--no-skills", action="store_true", help=NO_SKILLS_HELP)
+    cmd.add_argument("--only", action="append", default=[], type=parse_prefixes, metavar="PREFIX,...",
+                     help=TEST_ONLY_HELP)
+    cmd.add_argument("--skip", action="append", default=[], type=parse_prefixes, metavar="PREFIX,...", help=SKIP_HELP)
 
     cmd = add("help", cmd_help, "reference text: with no topic, the topics a line each; "
               + "; ".join(f"'{name}' {summary}" for name, _, summary in TOPICS), [])

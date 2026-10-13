@@ -208,7 +208,8 @@ class Worker:
             try:
                 result = aicad.project.build_file(target, overrides=params["overrides"] or None, root=root,
                                                   cache=self.cache, debug=params["debug"],
-                                                  checks=runs_checks(name, params))
+                                                  checks=runs_checks(name, params), only=params.get("only"),
+                                                  skip=params.get("skip"))
             except SystemExit as err:  # second guard: user code must never end the worker
                 result = _exit_result(err, target)
                 result.cache, result.root = {"hits": [], "misses": []}, root

@@ -21,7 +21,7 @@ flat)`:
 
 | action | params (beyond `target`, `overrides`, `root`, `debug` when it builds) | output |
 |---|---|---|
-| `build` | `checks?` (L1: the text lists the passing checks too) | none: the reply is the build |
+| `build` | `checks?` (L1: the text lists the passing checks too), `only?`, `skip?` (check-name prefixes: a partial build) | none: the reply is the build |
 | `inspect` | `path?`, `checks?` | `{"path", "kind": "part"/"feature"/"port"/"ref", "node"}` |
 | `measure` | `expr` (a string, or a list of them: M2d Task 8), `checks?` | `aicad.kernel.measure_expr.measure`: `{"expr", "value", "location"?}`; for a list, `{"results": [...]}` |
 | `query` | `selector`, `render?`, `view?`, `size?`, `checks?` | `aicad.kernel.query.query`, `png` base64 |
@@ -29,7 +29,7 @@ flat)`:
 | `export` | `format`, `part?`, `out_dir?` | `aicad.kernel.export.export`: `{"format", "files", ...}` |
 | `catalog` | `query`, `root?` | `{"query", "items": [...], "fits", "cards": [{"name", "title"}]}` |
 | `card` | `name?` | `{"cards": [{"name", "title", "keywords", "summary"}]}` (and `"broken": [{"name", "error"}]` when a card module does not import), or `{"card": ...}` (`aicad.cards.card_data`) |
-| `test` | `dir`, `debug?`, `determinism?`, `checks?` (L1) | `run_tests()` |
+| `test` | `dir`, `debug?`, `determinism?`, `checks?` (L1), `only?`, `skip?` | `run_tests()` |
 | `compare` | `options` (`[{"name"?, "file", "overrides"?}]`, two or more), `root?`, `out?`, `debug?` | `{"options": [row], "differences", "sheet", "png"}` (`_compare`) |
 | `ping` | | `{"pong", "pid"}`, flat in the reply |
 
@@ -102,6 +102,9 @@ REQUIRED_STRING = Param(_string, "string", required=True)
 STRING_OR_NULL = Param(_optional(_string), "must be a string or null")
 BOOL = Param(_bool, "must be true or false", default=False)
 CHECKS = Param(_optional(_bool), "must be true, false or null")  # null: the action's own default (`runs_checks`)
+# `--only`, `--skip`: check-name prefixes (`aicad.checks.CheckFilter`); null or [] for none
+PREFIXES = Param(_optional(lambda v: isinstance(v, list) and all(isinstance(p, str) and p.strip() for p in v)),
+                 "must be a list of check-name prefixes (non-empty strings) or null")
 
 BUILD_PARAMS = {
     "target": REQUIRED_STRING,
@@ -567,7 +570,7 @@ def _card(params, cache) -> dict:
 
 def _test(params, cache) -> dict:
     return run_tests(params["dir"], cache=cache, debug=params["debug"], determinism=params["determinism"],
-                     checks=params["checks"])
+                     checks=params["checks"], only=params["only"], skip=params["skip"])
 
 
 def use_cache_of(cache, root: Path) -> None:
@@ -722,7 +725,7 @@ on_test_file: ContextVar[Callable[[str], None] | None] = ContextVar("on_test_fil
 
 
 def run_tests(directory: str | os.PathLike, *, cache=None, debug: bool = False, determinism: bool = False,
-              checks: bool = False) -> dict:
+              checks: bool = False, only=None, skip=None) -> dict:
     """Build the main part of every `parts/*.py` under `directory` (the
     project root; `__init__.py` left out), in name order:
 
@@ -735,23 +738,37 @@ def run_tests(directory: str | os.PathLike, *, cache=None, debug: bool = False, 
     checked with `aicad.determinism.check_determinism` too and
     `determinism` lists what it found (a finding fails the part). With
     `checks`, each entry's `text` lists the passing checks too (L1).
-    A `directory` without a `parts/` directory is a `bad-target` error."""
+    A `directory` without a `parts/` directory is a `bad-target` error.
+
+    `only` and `skip` (`aicad test --only`, `--skip`) build each file
+    running only the checks they keep (`aicad.build`): each build is
+    partial, and so is the test, whose `ok` is then false and which adds
+    `"partial": {"only", "skip", "run", "of", "passed"}` (the files' counts
+    summed; `passed` whether every file passed what ran). A prefix that
+    starts no check's name in this file is kept; one that starts none in any
+    file is refused once every file is built (`unknown-check`, an error
+    listing the prefixes their names start with), unless a file failed
+    before its checks were named."""
+    from aicad.checks import CheckFilter
     from aicad.project import build_file
 
+    chosen = CheckFilter.of(only, skip)
     directory = Path(directory).resolve()
     parts_dir = directory / "parts"
     if not parts_dir.is_dir():
         raise AicadError(f"{directory}: no parts/ directory to test", code="bad-target")
-    entries, skipped = [], []
+    entries, skipped, partials = [], [], []
     for file in sorted(p for p in parts_dir.glob("*.py") if p.name != "__init__.py"):
         target = file.relative_to(directory).as_posix()
         hook = on_test_file.get()
         if hook is not None:
             hook(target)
-        result = build_file(target, root=directory, cache=cache, debug=debug)
+        result = build_file(target, root=directory, cache=cache, debug=debug, only=only, skip=skip,
+                            refuse_unknown=False)
         if [d.code for d in result.diagnostics] == ["no-part"]:
             skipped.append(target)
             continue
+        partials.append(result.partial)
         entry = {"target": target, "file": str(file), "ok": result.ok, "result": result.to_dict(),
                  "text": format_result(result, root=directory, passed=checks)}
         if determinism and result.built is not None:
@@ -761,7 +778,23 @@ def run_tests(directory: str | os.PathLike, *, cache=None, debug: bool = False, 
             entry["determinism"] = [d.to_dict() for d in found]
             entry["ok"] = entry["ok"] and not any(d.level == ERROR for d in found)
         entries.append(entry)
-    return {"root": str(directory), "ok": all(e["ok"] for e in entries), "parts": entries, "skipped": skipped}
+    out = {"root": str(directory), "ok": all(e["ok"] for e in entries), "parts": entries, "skipped": skipped}
+    if chosen is None:
+        return out
+    if partials and all(p is not None for p in partials):  # every file's checks named: a prefix none has is refused
+        refused = chosen.refusal([n for p in partials for n in p.names], "the part files in parts/")
+        if refused is not None:
+            raise AicadError(refused, code="unknown-check")
+    run = sum(p.run for p in partials if p is not None)
+    of = sum(p.of for p in partials if p is not None)
+    passed = all(_passed(e) for e in entries)
+    return {**out, "ok": False, "partial": {"only": list(chosen.only), "skip": list(chosen.skip), "run": run,
+                                             "of": of, "passed": passed}}
+
+
+def _passed(entry: dict) -> bool:
+    """Whether a test entry passed what ran: ok, or a partial build that passed with no determinism finding."""
+    return entry["ok"] or bool((entry["result"].get("partial") or {}).get("passed") and not entry.get("determinism"))
 
 
 # --- the table --------------------------------------------------------------------------------------
@@ -769,9 +802,9 @@ def run_tests(directory: str | os.PathLike, *, cache=None, debug: bool = False, 
 SIZE = Param(_size, "must be [width, height] in whole pixels", default=[800, 600])
 
 ACTIONS: dict[str, Action] = {
-    "build": Action(_build, {**BUILD_PARAMS, "checks": BOOL}, needs_build=True),
-    "test": Action(_test, {"dir": REQUIRED_STRING, "debug": BOOL, "determinism": BOOL, "checks": BOOL},
-                   needs_build=False),
+    "build": Action(_build, {**BUILD_PARAMS, "checks": BOOL, "only": PREFIXES, "skip": PREFIXES}, needs_build=True),
+    "test": Action(_test, {"dir": REQUIRED_STRING, "debug": BOOL, "determinism": BOOL, "checks": BOOL,
+                           "only": PREFIXES, "skip": PREFIXES}, needs_build=False),
     "inspect": Action(_inspect, {**BUILD_PARAMS, "path": STRING_OR_NULL, "checks": CHECKS}, needs_build=True),
     "measure": Action(_measure, {**BUILD_PARAMS, "expr": Param(
         lambda v: _string(v) or (isinstance(v, list) and bool(v) and all(isinstance(e, str) for e in v)),

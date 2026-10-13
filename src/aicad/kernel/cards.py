@@ -19,6 +19,7 @@ raised <type>: <text> (<rule source>)`. One raised in measuring (`aicad.kernel`,
 `run_checks` does."""
 import math
 import os
+from collections.abc import Callable
 from contextlib import contextmanager
 
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
@@ -722,9 +723,10 @@ def _in_plane_rectangle(faces: list, shape, n: tuple) -> tuple[tuple[float, floa
 # --- running the rules -------------------------------------------------------------------------------------------
 
 
-def run_follows(built: Built, profile: Profile, on_error: OnError = aicad_errors_only) -> list[CheckResult]:
+def run_follows(built: Built, profile: Profile, on_error: OnError = aicad_errors_only,
+                wants: Callable[[str], bool] | None = None) -> list[CheckResult]:
     """Every part's `follows()` records' rules, parent before children, in tree order, each record's rules in the
-    card's order."""
+    card's order; with `wants` (a build's `--only`/`--skip`), only the rules whose names (`rule_names`) it keeps."""
     results: list[CheckResult] = []
     for node in _walk(built):
         records = node.part.follows_records
@@ -733,18 +735,34 @@ def run_follows(built: Built, profile: Profile, on_error: OnError = aicad_errors
         for record in records:
             measure = KernelMeasure(built, profile, record)
             names = [r.name for r in record.spec.roles]
-            for rule in record.spec.rules:
-                unknown = [name for name in rule.needs if name not in names]
+            for rule, unknown in _applying(record):
+                if wants is not None and not wants(f"{record.spec}: {rule.text}"):
+                    continue
                 if unknown:  # the card's bug: a typo in `needs` must not skip the rule for ever
                     message = (f"{rule.text}: the rule needs role {unknown[0]!r}, which the spec does not have "
                                f"(roles: {', '.join(names)}) ({rule.source})")
                     results.append(CheckResult(f"{record.spec}: {rule.text}", node.part.path, FAIL, message,
                                                source=record.source, code="bad-card"))
                     continue
-                if any(name not in record.roles for name in rule.needs):
-                    continue  # an optional role left unbound: the rule does not apply
                 results.append(_run_rule(node.part.path, record, rule, measure, on_error))
     return results
+
+
+def rule_names(built: Built) -> list[str]:
+    """The names of the results `run_follows` gives (`"<spec>: <rule>"`), in its order, without measuring."""
+    return [f"{record.spec}: {rule.text}" for node in _walk(built) for record in node.part.follows_records
+            for rule, _ in _applying(record)]
+
+
+def _applying(record: Follows):
+    """`(rule, unknown)` for each rule of `record`'s spec that gives a result: `unknown` the roles it needs that the
+    spec does not have (a card's bug, a failed result), else empty and every role it needs bound (a rule needing an
+    optional role left unbound does not apply)."""
+    names = [r.name for r in record.spec.roles]
+    for rule in record.spec.rules:
+        unknown = [name for name in rule.needs if name not in names]
+        if unknown or all(name in record.roles for name in rule.needs):
+            yield rule, unknown
 
 
 def _from_the_kernel(err: Exception) -> bool:

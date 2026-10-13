@@ -132,10 +132,10 @@ def _unsampled(lead: str, motion, part=None) -> str:
                f"rides on) or on a still part, and list that motion")
     else:
         moved = short_name(part) if part is not None else "its moving member"
-        fix = (f"keep the mech.Slide that carries {moved} in build() (self.travel = mech.Slide(...)) and list it in by=: "
-               f"a Train's member is sampled through the Slide that carries it")
-    return (f"cables_ok: {lead} a {kind} ({value_text(motion)}), which cables_ok can't sample (it samples a mech.Slide's "
-            f"travel and a mech.Swing's turn): {fix}")
+        fix = (f"keep the mech.Slide that carries {moved} in build() (self.travel = mech.Slide(...)) and list it in "
+               f"by=: a Train's member is sampled through the Slide that carries it")
+    return (f"cables_ok: {lead} a {kind} ({value_text(motion)}), which cables_ok can't sample (it samples a "
+            f"mech.Slide's travel and a mech.Swing's turn): {fix}")
 
 
 def override_of(motion) -> str | None:
@@ -198,9 +198,9 @@ def cables_ok(machine, *, by=()) -> tuple:
         if id(m) not in kept and hit is not None:
             raise ModelError(f"cables_ok by= lists {value_text(m)}, which no build() keeps (made in checks() or by a "
                              f"method): it moves {short_name(hit[0])}'s {getattr(hit[1], 'name', hit[1])}, and a "
-                             f"cable's spans are laid from the "
-                             f"motions build() keeps (k_moving where they move a span's ends apart), so its spans would "
-                             f"be laid as if it moved nothing: make it in build() (self.slide = mech.Slide(...), "
+                             f"cable's spans are laid from the motions build() keeps (k_moving where they move a "
+                             f"span's ends apart), so its spans would be laid as if it moved nothing: make it in "
+                             f"build() (self.slide = mech.Slide(...), "
                              f"exported as self.port(\"travel\", self.slide) for a parent) and list that",
                              code="bad-check-args", source=source)
     listed = {id(m) for m in motions}

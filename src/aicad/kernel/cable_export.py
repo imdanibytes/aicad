@@ -14,8 +14,8 @@ provenance, the poses, the clamp marks) and each chain's `stack` line (its layou
 Refused (`bad-export-args`): a model with no `Cable` ("no Cable to cut"), or a cable no `cables_ok` checks (the worst
 pose needs the motions `by=` names). A failing `cables_ok` line blocks it (`export-blocked`, the lines listed): a cut
 list from a failing check is a list of wrong lengths. That is checked before the unchecked cables: a `cables_ok`
-refused at its call (a motion left out of `by=`) leaves no record, and its fix is its own line's. A cable two `cables_ok` calls check is written once, from the
-root-most."""
+refused at its call (a motion left out of `by=`) leaves no record, and its fix is its own line's. A cable two
+`cables_ok` calls check is written once, from the root-most."""
 import json
 import shutil
 import subprocess

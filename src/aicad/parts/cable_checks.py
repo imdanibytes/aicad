@@ -98,6 +98,24 @@ def jointed(part) -> tuple:
     return tuple(out.values())
 
 
+def sits_on(port, top, motions=None) -> tuple:
+    """The parts a stop `port` sits on: its own part (the part of the port it forwards) and the parts jointed to it
+    (`jointed`: a board on its tray) that the same motions move (declared in `top` or below it: `motions`, a part's
+    motion ids, `parts.cables.motions_of`'s by default). One rule for `cables_ok`'s seated and clear and for `turns`
+    (W1 fix batch 5, cable-probe b: a terminal on its board's edge passed seated and clear, which read the board as
+    its part, while turns, which left out the tray only, swept the cable into the board): turns leaves these out of a
+    cable's sweep, and clear reads each span against its stops' ones, less its first and last d/2 there."""
+    from aicad.parts.cables import motions_of
+
+    if motions is None:
+        def motions(p):
+            return motions_of(p, top)[0]
+
+    own = port_origin(port).owner
+    moved = motions(own)
+    return (own, *(p for p in jointed(own) if motions(p) == moved))
+
+
 def _assemblies(top) -> list:
     out = [top]
     for c in top.children.values():

@@ -248,7 +248,10 @@ _CABLES = (
         "Each stop sits on its part (the seated rule): a clip's port is the cable's centre, d/2 off the face the "
         f"cable is tied to (and up to {cr.SEAT_CLIP.value:g}mm more, aicad's own); a terminal's port is where the "
         "cable enters it, within its allowance of the part it sits on; a junction's likewise. A board's terminals "
-        "are ports of its tray: the board, jointed to the tray, counts as their part.", more="    "),
+        "are ports of its tray: the board, jointed to the tray, counts as their part. The parts a stop sits on (its "
+        "own and those jointed to it that the same motions move) are one rule for every check: turns never sweeps "
+        "the cable against them and clear reads it against them less d/2 at that stop, so a terminal on its "
+        "board's edge, its cable leaving along n, is clear in both.", more="    "),
     f"  slack={cr.SLACK.value:g} ({cr.SLACK_TYPICAL.title}'s {100 * cr.SLACK.value:g}%, on free spans only), "
     "loop= a service loop (none by",
     "    default: no standard gives one), length= a cable already cut, current= the amps where no motor at its ends,",

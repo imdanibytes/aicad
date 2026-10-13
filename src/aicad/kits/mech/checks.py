@@ -321,11 +321,18 @@ def _held_by(part) -> tuple:
     return part.holders if _is_cable(part) else (*part.wrap_parts, *part.clamp_owners)
 
 
-def _sits_on(part) -> tuple:
+def _sits_on(part, top) -> tuple:
     """What a belt or a cable is never swept against: a belt's wraps and its clamps' parts; a cable's (W1) the parts
-    its ends and clips sit on and its chains (their fit is cables_ok's slot and width), parts only."""
+    its ends and clips sit on (`parts.cable_checks.sits_on`, cables_ok's seated rule: each one's own part and the
+    parts jointed to it that the same motions move, declared in `top` or below; W1 fix batch 5, cable-probe b: the
+    board under a tray's terminal, which clear reads) and its chains (their fit is cables_ok's slot and width), parts
+    only."""
     if _is_cable(part):
-        return tuple(p for p in part.holders if getattr(p, "kind", None) != "assembly")
+        from aicad.parts.cable_checks import sits_on
+
+        found = {id(p): p for s in part.stops for p in sits_on(s, top)}
+        found.update((id(c), c) for c in part.chains)
+        return tuple(p for p in found.values() if getattr(p, "kind", None) != "assembly")
     return (*part.wrap_parts, *_clamp_parts(part))
 
 
@@ -343,7 +350,7 @@ def _belt_pairs(assembly, belts, rides) -> tuple:
     out = []
     units = _units(assembly)
     for i, belt in enumerate(belts):
-        skip = {id(p) for p in (belt, *_sits_on(belt), *_leaves(rides))}
+        skip = {id(p) for p in (belt, *_sits_on(belt, assembly), *_leaves(rides))}
         skip |= {id(b) for b in belts[:i]}
         if _is_cable(belt):
             skip |= {id(c) for c in units if _is_cable(c)}
@@ -990,10 +997,12 @@ def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
     extra = _also(also, assembly, source, set(moving))
     asked = {frozenset((id(a), id(b))) for a, b in extra}
     children = list(units)
+    sat = {id(x): {id(p) for p in _sits_on(x, assembly)} for x in children if _deformable(x)}
     classes: dict = {}
     for i, a in enumerate(children):
         for b in children[i + 1:]:
-            if any(_deformable(x) and (y in _sits_on(x) or (_is_cable(x) and _is_cable(y))) for x, y in ((a, b), (b, a))):
+            if any(_deformable(x) and (id(y) in sat[id(x)] or (_is_cable(x) and _is_cable(y)))
+                   for x, y in ((a, b), (b, a))):
                 continue
             if frozenset((id(a), id(b))) in asked:  # also=: its own class, below, along every slide that moves it
                 continue

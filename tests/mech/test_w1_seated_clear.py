@@ -417,3 +417,64 @@ def test_the_same_span_kept_off_the_wall_passes_clear_read_at_its_poses():
     clear = _clear_of(type("Near", (WallBench,), {"lo": 0})())
     assert clear.passed, clear.message
     assert "151 sampled poses" in clear.message, clear.message
+
+
+# --- a terminal on its board's edge: one rule for the parts a stop sits on (W1 fix batch 5, cable-probe b) --------
+
+
+class EdgeTray(Part):
+    """A 60 x 60 x 6 tray, a `seat` on its top for a 30 x 30 x 20 board; a ferrule's terminal `t` exactly on the
+    board's +x face (x 15), 10mm up it, n +x: the cable leaves the board's edge along n."""
+
+    process = "none"
+    material = "petg"
+
+    def build(self):
+        self.body = Box(60 * mm, 60 * mm, 6 * mm)
+        self.seat_frame = Datum.frame(at=(0 * mm, 0 * mm, 6 * mm), normal="+z")
+        self.port("seat", self.seat_frame)
+        self.t_frame = Datum.frame(at=(15 * mm, 0 * mm, 16 * mm), normal="+x")
+        self.port("t", self.t_frame, hardware=FERRULE_05)
+
+
+class Puck(Part):
+    """A 40 x 40 x 20 block X moves, a junction `end` on its -x face, n -x."""
+
+    process = "none"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(40 * mm, 40 * mm, 20 * mm)
+        self.end_frame = Datum.frame(at=(-20 * mm, 0 * mm, 10 * mm), normal="-x")
+        self.port("end", self.end_frame, hardware=JST_XH)
+
+
+class EdgeBench(Assembly):
+    """Cable-probe b's stuck point 4: a board on its tray (jointed), the tray's terminal on the board's edge, its
+    cable leaving along n to a puck X moves along the same line."""
+
+    def build(self):
+        self.tray = EdgeTray()
+        self.board = Riser()
+        joint(self.tray.seat, self.board.under)
+        self.puck = Puck().at(200 * mm, 0 * mm, 6 * mm)
+        self.slide = mech.Slide(self.puck, along="+x", range=(-50 * mm, 50 * mm), at=0 * mm)
+        self.cable = Cable("CF9_4X05", ends=(self.tray.t, self.puck.end))
+
+    def checks(self):
+        yield mech.turns(self, self.slide)
+        yield from cables_ok(self, by=[self.slide])
+
+
+def test_a_terminal_on_its_boards_edge_is_clear_in_turns_as_in_cables_ok():
+    """Cable-probe b, stuck point 4: a terminal port exactly on its board's edge passed cables_ok (seated: the board,
+    jointed to its tray, is the terminal's part; clear: read less its first d/2 there), but turns swept the cable
+    against the board and failed "cable and board touch or overlap". One rule for the parts a stop sits on
+    (`parts.cable_checks.sits_on`: its own part and those jointed to it that the same motions move): turns leaves
+    them all out, and clear reads the cable against them, so the board's edge is clear in both."""
+    checks = {c.name: c for c in build(EdgeBench()).checks}
+    turns = next(c for n, c in checks.items() if n.startswith("turns"))
+    assert checks["cables_ok(cable): seated"].passed and "tray.t 0mm off board, jointed to tray" in \
+        checks["cables_ok(cable): seated"].message, checks["cables_ok(cable): seated"].message
+    assert checks["cables_ok(cable): clear"].passed, checks["cables_ok(cable): clear"].message
+    assert turns.passed, turns.message

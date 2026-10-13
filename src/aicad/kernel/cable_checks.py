@@ -417,14 +417,13 @@ def _stop_motions(node: Built, stop) -> frozenset:
 
 
 def seats(node: Built, port) -> list:
-    """`[(part, its placed node), ...]`: what a stop `port` may sit on (seated): its own part (the part of the port it
-    forwards) and the parts jointed to that part that the same motions move (`parts.cable_checks.jointed`: a board on
-    its tray; Decision 18 puts a board's terminals on its tray's ports)."""
+    """`[(part, its placed node), ...]`: what a stop `port` may sit on (seated), those with a body: the parts it sits
+    on (`parts.cable_checks.sits_on`, the rule turns leaves them out by too: its own part and the parts jointed to it
+    that the same motions move, a board on its tray; Decision 18 puts a board's terminals on its tray's ports)."""
     from aicad.kernel.units import _below
-    from aicad.parts.cable_checks import jointed
+    from aicad.parts.cable_checks import sits_on
 
-    own = port_origin(port).owner
-    out = [own] + [p for p in jointed(own) if _motions(node, p) == _motions(node, own)]
+    out = sits_on(port, node.part, lambda p: _motions(node, p))
     return [(p, b) for p in out for b in (node if p is node.part else _below(node, p),) if b is not None and b.solids()]
 
 

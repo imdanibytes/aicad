@@ -1113,7 +1113,15 @@ def _length(node, decl, f: Facts):
     slack = "typical" if cable.slack == cr.SLACK.value else "given"
     given = given_length(cable)  # a length it comes in: never cut
     times = "" if given is not None else f"; ×{1 + cable.slack:g}, {slack}"
-    how = (f"at {worst} (sampled at {_steps_text(decl, f)}, its {_mm(f.bound)} bound included{times})" if worst
+    from aicad.parts import cable_path
+
+    fine = max((s.fine for s in f.sampled if s is not None), default=0.0)  # fix batch 5: the step reached
+    short = fine > FINE.value * (1 + 1e-9)
+    refined = (f"refined where a span's word may change down to {fine:.3g}mm only, short of {FINE.value:g}mm: its "
+               f"{cable_path.REFINE_MAX:,} refining solves ran out" if short else
+               f"refined to {FINE.value:g}mm where a span's word may change")
+    shy = f", refined only to {fine:.3g}mm where a span's word may change" if short else ""
+    how = (f"at {worst} (sampled at {_steps_text(decl, f)}, its {_mm(f.bound)} bound included{shy}{times})" if worst
            else f"(one length: no listed motion moves its ends apart{times})")
     bands = [(s.chain, cr.in_chain_band(s.chain.spec.inner_h.value, spec.od.value)) for s in f.solved.sections]
     chains = "".join(f" + chain {_mm(s.length)} ({s.chain.links} links; ±{band:.0f}mm off its neutral line)"
@@ -1141,8 +1149,7 @@ def _length(node, decl, f: Facts):
               Input("shortest", shortest or "", "derived", "the shortest pose sampled"),
               Input("bound", Quantity(f.bound, "length"), "derived",
                     f"half a sampling step per motion ({AICAD_SAMPLING.title}: {STEP.value:g}mm along a slide, "
-                    f"{SWING_BOUND.value:g}mm a swing's step; refined to {FINE.value:g}mm where a span's word may "
-                    f"change)"),
+                    f"{SWING_BOUND.value:g}mm a swing's step; {refined})"),
               Input("slack", "" if given is not None else t["slack"], "typical" if slack == "typical" else "declared",
                     cr.SLACK_TYPICAL.title if slack == "typical" else "Cable(..., slack=)"),
               Input("chain", Quantity(t["chain"], "length"), "derived",

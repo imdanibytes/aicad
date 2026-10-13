@@ -189,6 +189,23 @@ def test_the_length_record_names_each_values_source(rules):
     assert z["slack"].source.startswith("Solid Edge") and z["cut"].source.startswith("rounded up to 10mm (Autodesk")
 
 
+def test_the_length_record_gives_the_step_its_refinement_reached(monkeypatch):
+    """W1 fix batch 5 (the fix-batch-4 re-review's minor 1): the record said "refined to 0.01mm" even where the
+    refinement's budget stopped it short (a 600mm U-turn stops at 0.016mm). Every edge of the side span read as a
+    change of word, and the budget cut to 1,000 solves: it stops at 0.25mm, and the record and the line say so."""
+    import numpy as np
+
+    from aicad.parts import cable_path
+
+    monkeypatch.setattr(cable_path, "_differ", lambda r0, r1: np.ones(len(r0.t1), dtype=bool))
+    monkeypatch.setattr(cable_path, "REFINE_MAX", 1000)
+    length = _rules()["side:length"]
+    bound = {i.name: i for i in length.inputs}["bound"].source
+    assert "refined where a span's word may change down to 0.25mm only, short of 0.01mm: its 1,000 refining solves " \
+           "ran out" in bound, bound
+    assert "refined only to 0.25mm where a span's word may change" in length.message, length.message
+
+
 def test_a_cable_given_a_length_must_reach_with_it():
     reaches = _rules(z_length=300.0)["z:reaches"]
     assert not reaches.passed and "its length= 300mm" in reaches.message, reaches.message

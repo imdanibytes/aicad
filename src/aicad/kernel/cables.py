@@ -29,7 +29,7 @@ from aicad.refs.tags import Tag, TagTable
 # read a cable's plan once a run, as built; Measured 11)
 _PLANS: ContextVar[dict | None] = ContextVar("aicad_cable_plans", default=None)
 VOLUME_TOL = 0.01  # each piece's pipe within 1% of πr²·its length (OCCT-049: a pipe that stopped at a kink is short)
-# mm: a piece shorter than this is left out of the body, a gap nothing resolves (OCCT-055: MakePipe along a spine
+# mm: a piece shorter than this is left out of the body, a gap nothing resolves (OCCT-051: MakePipe along a spine
 # under about 3e-4mm returns an invalid solid, a third of πr²L under 1e-4mm, or throws); the path keeps its length
 DRAW_TOL = 1e-3
 
@@ -292,7 +292,7 @@ def _pipe(piece, r: float):
 
 
 def drawn(solved: Solved, free_only: bool = False) -> list:
-    """`(tag, piece)` for each piece `cable_shape` sweeps, in order: those at least `DRAW_TOL` long (OCCT-055)."""
+    """`(tag, piece)` for each piece `cable_shape` sweeps, in order: those at least `DRAW_TOL` long (OCCT-051)."""
     return [(tag, piece) for tag, piece in solved.pieces(free_only) if piece.length >= max(DRAW_TOL, PIECE_TOL)]
 
 
@@ -301,7 +301,7 @@ def cable_shape(solved: Solved, free_only: bool = False) -> tuple:
     one `MakePipe` per piece: OCCT-049, a pipe along a wire stops silently at a joint that is not tangent, and a
     span that can't turn is drawn as its chord), each piece's volume checked against πr²·its length; each face's tag
     (`span<i>`, `chain<j>`), and each piece's pipe (a sweep measures them one by one, `kernel.measure._Pieces`). A
-    piece under `DRAW_TOL` is left out (`drawn`: OCCT-055). `free_only`: its free spans alone (a sweep's: the in-chain
+    piece under `DRAW_TOL` is left out (`drawn`: OCCT-051). `free_only`: its free spans alone (a sweep's: the in-chain
     section is the chain's to sweep). `bad-cable`, naming the cable, when OpenCascade cannot sweep it or sweeps it
     short or long."""
     cable = solved.cable

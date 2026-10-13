@@ -40,7 +40,7 @@ def _check(solved):
     shape, tags, pipes = cable_shape(solved)
     r = solved.cable.spec.od.value / 2
     total = sum(p.length for f in solved.free for p in f.pieces)
-    # W1 fix (OCCT-055): a piece under the drawing floor is left out of the body
+    # W1 fix (OCCT-051): a piece under the drawing floor is left out of the body
     assert len(pipes) == sum(1 for f in solved.free for p in f.pieces if p.length >= DRAW_TOL)
     assert volume(shape) == pytest.approx(math.pi * r * r * total, rel=VOLUME_TOL)
     assert set(tags.values()) <= {f"span{f.index}" for f in solved.free}

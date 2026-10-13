@@ -1,7 +1,7 @@
 """W1 review fixes in the cable's body (W1 spec §5).
 
 - A straight cable whose span is not along an axis drew acos noise as two 1e-6mm arcs, whose pipes OpenCascade
-  swept invalid and a third short (OCCT-055), and the volume guard refused a valid model naming OCCT-049 (Task 4
+  swept invalid and a third short (OCCT-051), and the volume guard refused a valid model naming OCCT-049 (Task 4
   review I1): the path is straight, and a piece under `DRAW_TOL` is left out of the body; the guard stays.
 - A cable whose free spans are all under the drawing floor (its ends at its chain's mouths) crashed `turns` with a
   raw `min()` error (Task 1 review I3): it has nothing to meet.

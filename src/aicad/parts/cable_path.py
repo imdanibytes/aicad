@@ -31,7 +31,7 @@ FAN = 12  # Decision 1's fallback: a span no seed closes is sought again from th
 FAN_STEPS = 30  # the fallback's damped Newton steps
 FAN_BATCH = 2048  # spans the fallback solves at once (FAN rows each)
 PIECE_TOL = 1e-6  # mm: a piece shorter than this is left out of the path
-STRAIGHT_TOL = 1e-7  # rad: an arc turning less than this is no turn (acos noise on a straight span; OCCT-055)
+STRAIGHT_TOL = 1e-7  # rad: an arc turning less than this is no turn (acos noise on a straight span; OCCT-051)
 
 
 @dataclass(frozen=True)
@@ -352,7 +352,7 @@ def _assemble(a: Way, b: Way, radius: float, length, d, side1, side2) -> Span | 
     t1 = math.acos(max(-1.0, min(1.0, float(np.dot(u, d)))))
     t2 = math.acos(max(-1.0, min(1.0, float(np.dot(d, v)))))
     # a turn under STRAIGHT_TOL is none: on a straight span acos reads a direction 1ulp off as 1.5e-8rad, and the
-    # micro-arcs it drew (1e-6mm at R68) swept invalid, short pipes (OCCT-055); the line takes up their length
+    # micro-arcs it drew (1e-6mm at R68) swept invalid, short pipes (OCCT-051); the line takes up their length
     t1, t2 = (0.0 if t < STRAIGHT_TOL else t for t in (t1, t2))
     s = max(float(length) - radius * (t1 + t2), 0.0)
     pieces, here = [], np.asarray(a.point, dtype=float)

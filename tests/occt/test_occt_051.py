@@ -1,4 +1,4 @@
-"""OCCT-055: `BRepOffsetAPI_MakePipe` along a spine under about 3e-4mm returns an invalid solid, a third of the volume
+"""OCCT-051: `BRepOffsetAPI_MakePipe` along a spine under about 3e-4mm returns an invalid solid, a third of the volume
 under about 1e-4mm.
 
 What: a circle of radius 2.75 swept along one straight edge 1e-5mm long (and along an arc of 2.75e-5mm at R27.5), the
@@ -22,7 +22,7 @@ from OCP.GProp import GProp_GProps
 from OCP.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Pnt
 
 OCCT = getattr(OCP, "__version__", "unknown")
-FIXED = (f"OCCT-055 appears fixed in this OCCT version ({OCCT}): re-check the guard at "
+FIXED = (f"OCCT-051 appears fixed in this OCCT version ({OCCT}): re-check the guard at "
          "src/aicad/kernel/cables.py:drawn (DRAW_TOL) and the catalog entry")
 
 R = 2.75

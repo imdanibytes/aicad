@@ -218,6 +218,27 @@ def test_a_span_that_cant_turn_at_a_sampled_pose_names_the_room_there(sided):
     assert "102mm between them" not in turn.message
 
 
+def test_the_room_is_read_from_the_samplers_broken_poses_not_a_second_solve(monkeypatch):
+    """Fix batch 2 (sweeps re-review minor 5): the turn line read the room by solving the sampler's whole grid again
+    (on a three-slide grid that can't turn over most of it, 19s twice); it now reads the poses the sampler found
+    broken, and solves none."""
+    import aicad.kernel.cable_checks as kc
+
+    placed = []
+
+    def place(way, moves, keys, ats, grid):
+        placed.append(len(grid))
+        return _place(way, moves, keys, ats, grid)
+
+    from aicad.parts.cable_path import _place
+
+    monkeypatch.setattr(kc, "_place", place)
+    turn = {c.name: c for c in build(Sided()).checks}["cables_ok(cside): turn"]
+    assert not turn.passed and "no distance along that line gives one: turn carriage.j0's port (its n) toward " \
+        "base.s" in turn.message, turn.message
+    assert placed and max(placed) <= kc.ROOM_POSES, placed  # the grid has 301 poses
+
+
 def test_a_span_with_no_length_at_a_sampled_pose_has_no_cut(sided):
     """W1 fixes (soundness 4): the worst over the poses that solve is not the span's worst: no cut, no record."""
     length = sided["cside:length"]

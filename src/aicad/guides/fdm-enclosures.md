@@ -144,7 +144,7 @@ All typical, for a 0.4mm nozzle:
   rectangle is a `Sketch.path` with `.fillet(r)` at each corner and
   `close(fillet=r)` at the start. A stepped, tapered profile with rounded
   corners (a Gridfinity-style foot) is a ruled `Loft` of such sections on
-  `Datum.offsets` levels; the README's Modelling section builds one.
+  `Datum.offsets` levels; the aicad repository's docs/guide/modelling.md builds one.
 - **A port on a face that a cut reaches** is refused once the cut splits
   the face (`reference-cardinality`): put the port on a `Datum.offset` at
   that level instead (the lid's `seat` below).

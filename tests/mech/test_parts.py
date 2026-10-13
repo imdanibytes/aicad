@@ -1,4 +1,4 @@
-"""SpurGear and RingGear (G1 Task 7, spec §2.5), and the README's planetary
+"""SpurGear and RingGear (G1 Task 7, spec §2.5), and the gears guide's (docs/guide/gears.md) planetary
 example, which is examples/gearbox verbatim."""
 import re
 import shutil
@@ -52,8 +52,9 @@ def test_the_wrong_spec_or_bore_is_bad_gear_at_the_line():
 
 
 def test_the_readme_gears_block_is_the_example():
-    text = (REPO / "README.md").read_text(encoding="utf-8")
-    section = text[text.index("## Gears"):]
+    """The gears guide's (docs/guide/gears.md, the README's Gears section) first block is examples/gearbox."""
+    text = (REPO / "docs" / "guide" / "gears.md").read_text(encoding="utf-8")
+    section = text[text.index("# Gears"):]
     block = re.search(r"```python\n(.*?)```", section, re.DOTALL).group(1)
     assert block == (REPO / "examples" / "gearbox" / "parts" / "gearbox.py").read_text(encoding="utf-8")
 

@@ -1,5 +1,5 @@
 """R1's discovery (spec §5): `aicad help screws` and `aicad help cutting`, their numbers the code's; the catalog finds
-the new kinds by the words an agent uses; the skills and the README point to them and to examples/router."""
+the new kinds by the words an agent uses; the skills and the README's guides point to them and to examples/router."""
 import contextlib
 import io
 import re
@@ -16,6 +16,7 @@ from aicad.help_pages import TOPICS, api_text, topic_text
 from aicad.parts import cutting, cutting_force, drive_data as dd, screw_data as sd, tool_data as td
 
 README = Path(__file__).parent.parent / "README.md"
+GUIDE = Path(__file__).parent.parent / "docs" / "guide"  # the README's topics, a file each
 
 
 def _cli(*argv) -> str:
@@ -183,8 +184,10 @@ def test_the_skills_and_the_readme_point_to_them():
         assert word in mech, word
     assert "examples/router" in _cli("skill", "machining-parts")
     readme = README.read_text(encoding="utf-8")
-    assert "## Ball screws and a router" in readme and "](examples/router/)" in readme
-    assert "`aicad help screws` and `aicad help cutting`" in readme
+    assert "[Ball screws and a router](docs/guide/router.md)" in readme and "](examples/router/)" in readme
+    router = (GUIDE / "router.md").read_text(encoding="utf-8")
+    assert router.startswith("# Ball screws and a router\n") and "](../../examples/router/)" in router
+    assert "`aicad help screws` and `aicad help cutting`" in router
 
 
 # --- batch 8 (carry-overs 3, 20): the catalog's lines and words ---------------------------------------------------------
@@ -258,10 +261,12 @@ def test_covers_is_taught_with_z_in_by():
     tests Z; each teaches every slide that moves the tip, Z included."""
     import aicad.kits.mech
 
-    texts = {"skill": _cli("skill", "building-mechanisms"), "readme": README.read_text(encoding="utf-8"),
-             "kits.mech": aicad.kits.mech.__doc__}
+    texts = {"skill": _cli("skill", "building-mechanisms"), "router guide": (GUIDE / "router.md").read_text(
+        encoding="utf-8"), "kits.mech": aicad.kits.mech.__doc__}
     for where, text in texts.items():
         assert "by=[x, y, z]" in text and "by=[x, y])" not in text, where
+    for path in (README, *GUIDE.glob("*.md")):  # no other doc teaches the old form
+        assert "by=[x, y])" not in path.read_text(encoding="utf-8"), path
 
 
 def test_the_belts_pages_drives_paragraph_points_to_r1():
@@ -283,7 +288,7 @@ def test_help_cutting_says_the_areas_corners_are_read_where_the_parts_are_built(
 
 def test_the_readme_lists_every_mcp_resource():
     """R1 final review, carry-over 19: the README's MCP paragraph omitted aicad://reference/screws, /cutting and
-    others; it lists every resource and template the server registers (a template's {name} written <name>)."""
+    others; it (now in docs/guide/claude-code.md) lists every resource and template the server registers (a template's {name} written <name>)."""
     pytest.importorskip("mcp")
     import anyio
 
@@ -292,7 +297,7 @@ def test_the_readme_lists_every_mcp_resource():
     server = create_server()
     uris = {str(r.uri) for r in anyio.run(server.list_resources)}
     uris |= {t.uri_template.replace("{", "<").replace("}", ">") for t in anyio.run(server.list_resource_templates)}
-    [para] = [line for line in README.read_text(encoding="utf-8").splitlines()
+    [para] = [line for line in (GUIDE / "claude-code.md").read_text(encoding="utf-8").splitlines()
               if line.startswith("The server has one tool per CLI command")]
     listed = set(re.findall(r"`(aicad://[^`]*)`", para))
     assert not uris - listed and not listed - uris, (sorted(uris - listed), sorted(listed - uris))

@@ -146,8 +146,8 @@ screw, an insert or a bearing are `fitting-parts`.
   with `.fillet(r)` at each corner and `close(fillet=r)` at the start:
   `Sketch.path(start=(-x, -y)).line_to((x, -y)).fillet(r).line_to((x, y)).fillet(r).line_to((-x, y)).fillet(r).close(fillet=r)`.
 - A stepped, tapered profile with rounded corners (a Gridfinity-style foot)
-  is a ruled `Loft` of such sections on `Datum.offsets` levels; the README's
-  Modelling section builds one.
+  is a ruled `Loft` of such sections on `Datum.offsets` levels; the aicad
+  repository's docs/guide/modelling.md builds one.
 
 ## Snaps and flexing parts
 

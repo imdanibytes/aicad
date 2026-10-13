@@ -1,0 +1,34 @@
+# Ball screws and a router
+
+Ball-screw axes, spindles and cutters, the cut force, the working area and the feet of a CNC router; the full references are `uv run aicad help screws` and `uv run aicad help cutting`. [Back to the README](../../README.md#documentation)
+
+A router's axes are ball screws, rails and a spindle, all bought: `aicad catalog sfu1204`, `aicad catalog bk10`, `aicad catalog spindle`, `aicad catalog extrusion`, each value with its source, the conservative one where makers disagree, and a parameter where none publishes one (a spindle's nose, `Spindle("DC52_500W", nose=45*mm)`: measure yours). Every bought part's holes name their screw (a NEMA 23's Ø5.0 takes an M4, a BK10's Ø6.6 under its Ø10.8 counterbore an M6), so `screw_fits` and `reach` read them. `mech.BallScrewPair(screw, nut, supports=(bk, bf), coupler=)` drives a slide as a lead screw does, and `drives` on it gives four results: the torque at the driver's supply (`supply=48`: NEMA 23 pull-out curves at 24, 45 and 75V, Novanta's for its two models and a twin's, typical, for the others) with the cut you state (`force=`), the screw's critical speed and DN limit, its buckling and the thrust a stalled motor pushes into the BK10 (a warning, `stall-thrust`), and whether an axis off level falls when unpowered (a brake, `counter=` or the guides' friction hold it; else a `backdrives` warning names the fix). aicad estimates the cut, `cutting_force(material, cutter, fz=, ap=, ae=)`, and prints its coefficient's source and spread; you state the force you design to, there is no default. `mech.turns(self, [x, y, z], allow=[(cutter, spoilboard, 2*mm)])` sweeps the three axes with the cutter allowed into the spoilboard, `mech.covers(cutter.tip, area, by=[x, y, z])` checks the working area (every slide that moves the tip, Z included), a `DragChain` on a slide rolls at half its travel, and `feet_ok(self)` puts the machine's weight on rated feet. `aicad help screws` and `aicad help cutting` have the rules.
+
+```python fragment
+from aicad import Assembly, N, deg, joint, mm, s
+from aicad.kits import mech
+from aicad.parts import BallNut, BallScrew, Coupler, EndSupport, Nema
+
+
+class Axis(Assembly):
+    def build(self):
+        ...  # the bed, the rails (self.rails) and carriages, the table on them (6061 plates of your own)
+        self.bk = EndSupport("BK10").at(200*mm, 0*mm, 0*mm, turn=-90*deg)  # the fixed end, at the motor
+        self.screw = BallScrew("SFU1204", 450*mm)
+        joint(self.bk.shoulder, self.screw.shoulder)  # the screw on the BK10's axis, 22mm up
+        self.bf = EndSupport("BF10")
+        joint(self.screw.float_shoulder, self.bf.shoulder)
+        self.nut = BallNut("SFU1204").at(0*mm, 0*mm, 22*mm, axis="+x")  # on the screw, under the table
+        self.coupler = Coupler(6.35*mm, 8*mm, kind="slit")
+        joint(self.screw.motor_tip, self.coupler.seat_b)
+        self.motor = Nema(23, model="23HS22-2804S")
+        joint(self.coupler.seat_a, self.motor.shaft_tip)
+
+    def checks(self):
+        slide = mech.Slide(self.table, along="+x", range=(-100*mm, 100*mm), at=0*mm,
+                           carried=[self.nut, self.carriages], rides=[self.rails, self.screw])
+        pair = mech.BallScrewPair(self.screw, self.nut, supports=(self.bk, self.bf), coupler=self.coupler)
+        yield mech.drives(self.motor, slide, via=pair, accel=1000*mm/s**2, speed=100*mm/s, supply=48, force=30*N)
+```
+
+`building-mechanisms`' recipe "A router's ball-screw axis" builds this axis whole. [examples/router/](../../examples/router/) is a desktop router built from one such axis placed three times: 300 x 300 x 80mm of travel, 48.3kg on five rated feet, its 156 checks passing in about 65s cold.

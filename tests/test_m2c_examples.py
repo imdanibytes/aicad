@@ -1,7 +1,8 @@
-"""The examples and the README in M2 spellings (M2c Task 6): `examples/` holds
+"""The examples, the README and its topic guides (docs/guide/) in M2 spellings
+(M2c Task 6): `examples/` holds
 the wall bracket, the enclosure, the bookshelf, the revolved knob and (G1
 Task 7) the planetary gearbox, and
-none of them, nor any building block of the README or of a guide, reports a
+none of them, nor any building block of the README, of docs/guide/ or of a guide, reports a
 `deprecated` diagnostic (M2c success criterion 2). Every project is copied to
 `tmp_path` first, so no build cache lands in the repo. The 1d examples are
 frozen under `tests/fixtures/projects/examples_1d/` (`test_examples.py`)."""
@@ -27,6 +28,8 @@ from aicad.replies import skills_lines
 REPO = Path(__file__).parent.parent
 EXAMPLES = REPO / "examples"
 README = REPO / "README.md"
+GUIDE = REPO / "docs" / "guide"  # the README's topics, a file each
+DOCS = [README, *sorted(GUIDE.glob("*.md"))]
 QUIET = REPO / "tools" / "quiet.py"
 PROJECTS = ["enclosure", "bookshelf", "knob", "gearbox", "slide", "stage",  # D1 Task 9: the stage
             "plotter_axis",  # G2b Task 11: the plotter axis
@@ -69,6 +72,14 @@ def _clean(reply: dict, where: str) -> None:
 
 def _readme() -> str:
     return README.read_text(encoding="utf-8")
+
+
+def _guide(name: str) -> str:
+    return (GUIDE / name).read_text(encoding="utf-8")
+
+
+def _where(path: Path) -> str:
+    return str(path.relative_to(REPO))
 
 
 # --- what examples/ holds ---------------------------------------------------------------------------
@@ -132,23 +143,37 @@ def _build_blocks(markdown: str, where: str, tmp: Path) -> list[dict]:
     return replies
 
 
-def test_every_readme_block_builds_clean(tmp_path):
-    replies = _build_blocks(_readme(), "README.md", tmp_path)
-    assert len(replies) >= 3  # a part, an assembly, the kit
-    assert [r["tree"]["kind"] for r in replies].count("assembly") >= 2
+# the kinds of block a doc must hold: the README's part and assembly (the kit), and the guides' own
+KINDS = {"README.md": {"part", "assembly"}, "parts.md": {"part"}, "assemblies.md": {"assembly"},
+         "materials.md": {"assembly"}}
+
+
+@pytest.mark.parametrize("path", DOCS, ids=_where)
+def test_every_doc_block_builds_clean(tmp_path, path):
+    replies = _build_blocks(path.read_text(encoding="utf-8"), _where(path), tmp_path)
+    assert KINDS.get(path.name, set()) <= {r["tree"]["kind"] for r in replies}, path.name
+
+
+def test_the_readmes_examples_are_the_guides():
+    """The README's part and assembly are the parts and materials guides' own, block for block (with the
+    project.toml before each), so the guide that explains one shows it as the README does."""
+    for marker, guide in (("class Bracket(Part)", "parts.md"), ("class Kit(Assembly)", "materials.md")):
+        [shown] = [(b.code, p) for b, p in project_blocks(_readme()) if marker in b.code]
+        [explained] = [(b.code, p) for b, p in project_blocks(_guide(guide)) if marker in b.code]
+        assert shown == explained, guide
 
 
 def test_the_readme_foot_is_a_rounded_ruled_loft(tmp_path):
-    """The README's stepped foot: a keyed ruled loft of rounded `Sketch.path`
+    """The modelling guide's stepped foot: a keyed ruled loft of rounded `Sketch.path`
     sections, its bottom the area it states (a 35.6mm square, 0.8mm corners)."""
-    text = _readme()
+    text = _guide("modelling.md")
     [(block, project)] = [(b, p) for b, p in project_blocks(text) if "class Foot(Part)" in b.code]
     (tmp_path / "parts").mkdir()
     (tmp_path / "project.toml").write_text(project)
     (tmp_path / "parts" / "foot.py").write_text(block.code)
     result = build_file("parts/foot.py", root=tmp_path)
     assert result.ok, str(result)
-    _clean(result.to_dict(), "README foot")
+    _clean(result.to_dict(), "modelling guide foot")
     area = _value(result, "foot.foot.start")["value"]["area"]
     assert area["value"] == pytest.approx(35.6 ** 2 - (4 - math.pi) * 0.8 ** 2, abs=0.01)
     assert "1266.81mm²" in text
@@ -157,10 +182,11 @@ def test_the_readme_foot_is_a_rounded_ruled_loft(tmp_path):
     assert hi[0] - lo[0] == pytest.approx(41.5, abs=1e-6) and hi[2] == pytest.approx(6.75, abs=1e-6)
 
 
-def test_every_readme_fragment_compiles():
-    for block in code_blocks(_readme(), path="README.md"):
-        if block.lang == "python" and block.info == "fragment":
-            compile(block.code, f"README.md:{block.line}", "exec")
+def test_every_doc_fragment_compiles():
+    for path in DOCS:
+        for block in code_blocks(path.read_text(encoding="utf-8"), path=_where(path)):
+            if block.lang == "python" and block.info == "fragment":
+                compile(block.code, f"{_where(path)}:{block.line}", "exec")
 
 
 @pytest.mark.parametrize("name", ["fdm-enclosures", "woodwork-casework"])
@@ -374,25 +400,30 @@ def test_the_projects_docstrings_point_to_their_guides():
     assert "aicad help frames" in (EXAMPLES / "knob" / "parts" / "knob.py").read_text()
 
 
-# --- the README -------------------------------------------------------------------------------------------
+# --- the README and its guides ----------------------------------------------------------------------------
 
 
-def test_the_readme_speaks_m2():
-    text = _readme()
+def test_the_readme_and_its_guides_speak_m2():
+    texts = [path.read_text(encoding="utf-8") for path in DOCS]
+    text = "\n".join(texts)
     for needle in ("class Kit(Assembly)", "joint(", "gap(", "fit(", "Datum.axial", "aicad guide", "aicad help frames",
                    "aicad://guides", "aicad://guides/<name>", "aicad://reference/features",
                    "aicad://reference/frames", "review-structure", "aicad guide woodwork-casework"):
         assert needle in text, needle
     for banned in ("mate(", "mated", "class Kit(Part)"):  # whole words (G2a Task 10: threads_mate( is not mate()
-        assert re.search(r"(?<!\w)" + re.escape(banned), text) is None, banned
+        for path, one in zip(DOCS, texts):
+            assert re.search(r"(?<!\w)" + re.escape(banned), one) is None, (banned, path.name)
 
 
 def test_the_readme_lists_the_four_examples_and_their_renders():
-    text = _readme()
+    """The README's gallery links each example; the examples guide describes each with its M2c render (its links
+    relative to docs/guide/)."""
+    text, guide = _readme(), _guide("examples.md")
     for path in ("examples/wall_bracket.py", "examples/enclosure/", "examples/bookshelf/", "examples/knob/"):
         assert f"]({path})" in text, path
+        assert f"](../../{path})" in guide, path
     for image in ("wall-bracket-iso.png", "enclosure-iso.png", "bookshelf-iso.png", "knob-iso.png"):
-        assert f"](docs/images/m2c/{image})" in text, image
+        assert f"](../images/m2c/{image})" in guide, image
         assert (REPO / "docs" / "images" / "m2c" / image).is_file(), image
 
 
@@ -415,7 +446,7 @@ def _shown(text: str, marker: str) -> list[tuple[str, list[str]]]:
 
 
 def test_the_kit_output_is_what_the_cli_prints(tmp_path):
-    text = _readme()
+    text = _guide("materials.md")
     blocks = project_blocks(text)
     [(block, project)] = [(b, p) for b, p in blocks if "class Kit(Assembly)" in b.code]
     root = tmp_path / "kit"
@@ -430,8 +461,9 @@ def test_the_kit_output_is_what_the_cli_prints(tmp_path):
         assert out.splitlines() == lines, cmd
 
 
-def test_the_part_output_is_what_the_script_prints(tmp_path):
-    text = _readme()
+@pytest.mark.parametrize("path", [README, GUIDE / "parts.md"], ids=_where)
+def test_the_part_output_is_what_the_script_prints(tmp_path, path):
+    text = path.read_text(encoding="utf-8")
     [(block, project)] = [(b, p) for b, p in project_blocks(text) if "class Bracket(Part)" in b.code]
     assert project is None  # no project: the part says its own process
     (tmp_path / "bracket.py").write_text(block.code)

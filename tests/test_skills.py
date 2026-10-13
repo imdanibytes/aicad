@@ -197,12 +197,14 @@ def test_a_skill_read_by_name_is_pointed_to(name):
 
 
 def test_the_readmes_check_lines_quote_the_skills_as_they_are():
-    """Every `[ ] id: text` line the README shows under a `check NAME` line is
-    that skill's item word for word, or, ending `, ...`, a prefix of it: a
-    Check item's wording change must reach the README too."""
+    """Every `[ ] id: text` line the README or one of its guides (docs/guide/)
+    shows under a `check NAME` line is that skill's item word for word, or,
+    ending `, ...`, a prefix of it: a Check item's wording change must reach
+    them too."""
     found = skills.check_skills()
     skill, seen = None, 0
-    for line in (ROOT / "README.md").read_text().splitlines():
+    docs = [ROOT / "README.md", *sorted((ROOT / "docs" / "guide").glob("*.md"))]
+    for line in "\n".join(path.read_text() for path in docs).splitlines():
         head = re.match(r"check ([a-z0-9-]+) \(", line)
         if head:
             skill = head.group(1)

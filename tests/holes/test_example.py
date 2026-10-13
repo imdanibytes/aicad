@@ -55,10 +55,12 @@ def test_each_printed_piece_lies_on_its_bed_face(built, tmp_path):
         assert min(p[2] for p in stl_points(tmp_path / "print" / f"{name}.stl")) == pytest.approx(0, abs=1e-5)
 
 
-# --- every hole call the docs show builds (M6a Task 9): the README, the fdm-enclosures guide and the skills ------
+# --- every hole call the docs show builds (M6a Task 9): the README and its guides, the fdm-enclosures guide and the
+# skills ----------------------------------------------------------------------------------------------------------
 
 REPO = EXAMPLE.parents[1]
-DOCS = [REPO / "README.md", REPO / "src" / "aicad" / "guides" / "fdm-enclosures.md",
+DOCS = [REPO / "README.md", *sorted((REPO / "docs" / "guide").glob("*.md")),
+        REPO / "src" / "aicad" / "guides" / "fdm-enclosures.md",
         *sorted((REPO / "src" / "aicad" / "skills").rglob("*.md"))]
 PLACEHOLDERS = ("...", "=)", "=,", "self.", "screw", "shaft", "bearing", "depth")  # a signature or a call inside a part
 
@@ -133,7 +135,8 @@ def test_the_fitting_parts_skill_gives_a_printed_bearing_seat_one_rule():
     assert 'hole.bore(bearing, fit="press")' in seat and "allow=" in seat
     [row] = [line for line in skill.splitlines() if line.startswith("| a bearing's outer ring")]
     assert 'hole.bore(BEARING_608, fit="press")' in row
-    for path in (SKILL / "resources" / "decisions.md", SKILL / "resources" / "sounds-like.md", REPO / "README.md"):
+    for path in (SKILL / "resources" / "decisions.md", SKILL / "resources" / "sounds-like.md",
+                 REPO / "docs" / "guide" / "modelling.md"):  # the README's Modelling section, now its guide
         text = " ".join(path.read_text(encoding="utf-8").split())
         assert 'hole.bore(BEARING_608, fit="press")' in text or 'hole.bore(bearing, fit="press")' in text, path
     from aicad.hole import holes_text

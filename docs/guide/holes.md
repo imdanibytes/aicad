@@ -1,0 +1,40 @@
+# Holes
+
+The hole vocabulary (`hole.clearance`, `tapped`, `pilot`, `insert`, `bore`, `panel`), sized for the part's process; the full reference is `uv run aicad help holes`. [Back to the README](../../README.md#documentation)
+
+Name the screw, the insert, the shaft or the panel part and what the hole is for; aicad resolves every number for the part's process, and the hole checks itself (`aicad help holes`). `from aicad import hole`: `hole.clearance(screw, fit=, seat=)` (a counterbore for a socket head, a countersink at a flat head's own angle), `hole.tapped`, `hole.pilot(screw, kind=)`, `hole.insert`, `hole.bore(shaft, fit=)` and `hole.panel`. On FDM each printed hole gains `[fits] hole` (0.2mm; a bore its fit's own allowance instead, a pilot nothing), and a plain round hole whose axis lies across the print becomes a teardrop (a D, `hole.panel(PANEL_M8)` in an upright wall, turns its flat up the print and rises in the teardrop's sides to it: no `allow()`); a drilled or machined part gets the standard's nominal size. A spec hole with no depth goes through the material it starts in and stops where it first comes out: a panel hole in a box's front wall leaves the back wall whole (`Holes(3.4*mm)` still goes through every wall). To go through several walls (a fork, a clevis, a housing's two bearing walls), give `depth=` the full span or drill each wall's face; a hole that stops short of more material on its axis says so (info `hole-stops-at-wall`, with the span). `spec.explain()` prints each number's derivation and its sources.
+
+```toml project.toml
+[project]
+process = "fdm"
+material = "petg"
+
+[fdm]
+min_wall = "1.2mm"  # what under seat and the walls are held to
+
+[fits]
+hole = "0.2mm"  # the printed-hole allowance (the default)
+```
+
+```python
+"""A 3.2mm printed plate with two countersunk M3 screw holes and an M3 heat-set insert in a boss: every hole size
+comes from the screw, the insert and the part's process (FDM: 3.6mm bores, 7.32mm countersink mouths, a
+4.2 x 6.7mm insert hole), and each hole checks what is left round or under it."""
+from aicad import M3_FLAT, M3_HEATSET, Box, Cylinder, Holes, Part, hole, mm
+
+
+class Plate(Part):
+    process = "fdm"
+
+    def build(self):
+        self.body = Box(40 * mm, 20 * mm, 3.2 * mm)  # 1.34mm under each 1.86mm-deep seat: min_wall and more
+        self.screws = Holes(hole.clearance(M3_FLAT, seat="countersink"),
+                            at=[(-12 * mm, 0 * mm), (12 * mm, 0 * mm)]).through(self.body.bottom)
+        self.boss = Cylinder(4 * mm, 8 * mm).on(self.body.top)
+        self.insert_hole = Holes(hole.insert(M3_HEATSET)).through(self.boss.top)
+
+
+__main_part__ = Plate
+```
+
+`screw_fits(M3_FLAT, 8*mm, through=self.lid.screws, into=self.case.inserts)` checks a screw's length in an assembly, `no_interference(a, b, allow=8*mm3)` an intended overlap, and `aicad export FILE --format stl --each` writes each part in its print pose under `out/print/` (a bought-in part, `process = "none"`, beside parts that are made is skipped: `skipped: enclosure.pcb (process none: bought in)`). [examples/enclosure/](../../examples/enclosure/) checks its lid screws with `screw_fits` and writes its print files with `--each`.

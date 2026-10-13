@@ -143,4 +143,4 @@ def test_a_cable_on_one_carriage_is_solved_once_and_moved(monkeypatch):
                         real(node, cable, *a, **k))
     [check] = build(Riding()).checks
     assert check.passed, check.message
-    assert calls.count("hop") == 2, calls.count("hop")  # the build's, then one for every step of the stroke
+    assert calls.count("hop") == 2, calls.count("hop")  # the build's, then one for the whole stroke (moved after)

@@ -21,7 +21,7 @@ from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import FaceKey, faces_of, volume
 from aicad.kernel.tagged import TaggedShape
 from aicad.kernel.units import _below, rel
-from aicad.parts.cable_path import PIECE_TOL, Line, Way, chain_line, moved_piece, moved_span, reversed_piece
+from aicad.parts.cable_path import PIECE_TOL, Line, Way, chain_line, moved_piece, moved_spans, reversed_piece
 from aicad.parts.cables import CableError, plan_of, route
 from aicad.refs.tags import Tag, TagTable
 
@@ -29,6 +29,10 @@ from aicad.refs.tags import Tag, TagTable
 # read a cable's plan once a run, as built; Measured 11)
 _PLANS: ContextVar[dict | None] = ContextVar("aicad_cable_plans", default=None)
 VOLUME_TOL = 0.01  # each piece's pipe within 1% of πr²·its length (OCCT-049: a pipe that stopped at a kink is short)
+# mm: a piece shorter than this is left out of the body, a gap nothing resolves (OCCT-055: MakePipe along a spine
+# under about 3e-4mm returns an invalid solid, a third of πr²L under 1e-4mm, or throws); the path keeps its length
+DRAW_TOL = 1e-3
+
 
 def is_cable(part) -> bool:
     from aicad.parts.cables import Cable
@@ -211,8 +215,22 @@ def solve_cable(node: Built, cable, moves=None, plan=None, decl=None) -> Solved:
     """`cable` (below `node`'s part) solved at `moves` (a step's; None: as placed) under `plan` (`cable_plan`, read as
     built; computed when None): each free span between two stops at its radius, each chain section the chain's own
     length on its neutral line."""
+    return solve_cables(node, cable, [moves], plan, decl)[0]
+
+
+def solve_cables(node: Built, cable, poses, plan=None, decl=None) -> list:
+    """`solve_cable` at each moves of `poses`, every free span of them all solved at once (`moved_spans`: W1 review
+    fixes, a sweep's cell reads a cable at nine poses)."""
     plan = cable_plan(node, cable) if plan is None else plan
-    stops = []  # (label, Way, stop) for an end or a clip; a Section for a chain
+    stopped = [_stops(node, cable, moves, plan, decl) for moves in poses]
+    found = iter(moved_spans([problem for _, problems in stopped for problem in problems]))
+    return [Solved(cable, tuple(_parts(node, stops, plan, found))) for stops, _ in stopped]
+
+
+def _stops(node: Built, cable, moves, plan, decl) -> tuple:
+    """`(stops, problems)`: the cable's stops at `moves`, each `(label, Way, stop)` for an end or a clip, a `Section`
+    for a chain; and each free span's `(way a, way b, radius)` between them, in order."""
+    stops = []
     a, b = cable.ends
     stops.append((label(node, a), stop_way(node, a, moves), ("port", a)))
     k = 0
@@ -227,6 +245,16 @@ def solve_cable(node: Built, cable, moves=None, plan=None, decl=None) -> Solved:
             stops.append(section(node, item, plan.enter[id(item)], plan.slot[id(item)], moves, decl))
     w = stop_way(node, b, moves)
     stops.append((label(node, b), Way(w.point, tuple(plan.arrive * c for c in w.direction)), ("port", b)))
+    problems = []
+    for i, (here, there) in enumerate(zip(stops, stops[1:])):
+        wa = here.way_out if isinstance(here, Section) else here[1]
+        wb = there.way_in if isinstance(there, Section) else there[1]
+        problems.append((wa, wb, plan.radii[i][0]))
+    return stops, problems
+
+
+def _parts(node: Built, stops, plan, found) -> list:
+    """The cable's parts, each free span from `found` (an iterator of its spans, in order) and each chain section."""
     parts, i = [], 0
     for here, there in zip(stops, stops[1:]):
         if isinstance(here, Section):
@@ -240,13 +268,11 @@ def solve_cable(node: Built, cable, moves=None, plan=None, decl=None) -> Solved:
         else:
             lb, wb, sb = there
         radius, moving = plan.radii[i]
-        found = moved_span(wa, wb, radius)
-        pieces = found.pieces if found is not None else (Line(wa.point, wb.point),)
-        parts.append(Free(i, la, lb, sa, sb, wa, wb, radius, moving, found, pieces))
+        span_ = next(found)
+        pieces = span_.pieces if span_ is not None else (Line(wa.point, wb.point),)
+        parts.append(Free(i, la, lb, sa, sb, wa, wb, radius, moving, span_, pieces))
         i += 1
-    if isinstance(stops[-1], Section):
-        parts.append(stops[-1])
-    return Solved(cable, tuple(parts))
+    return parts  # its last stop is always ends[1], never a chain
 
 
 def _edge(piece):
@@ -265,27 +291,32 @@ def _pipe(piece, r: float):
     return maker.Shape()
 
 
+def drawn(solved: Solved, free_only: bool = False) -> list:
+    """`(tag, piece)` for each piece `cable_shape` sweeps, in order: those at least `DRAW_TOL` long (OCCT-055)."""
+    return [(tag, piece) for tag, piece in solved.pieces(free_only) if piece.length >= max(DRAW_TOL, PIECE_TOL)]
+
+
 def cable_shape(solved: Solved, free_only: bool = False) -> tuple:
     """`(shape, tags, pipes)`: a circle of the cable's od swept along each piece of its path on its own (a compound of
     one `MakePipe` per piece: OCCT-049, a pipe along a wire stops silently at a joint that is not tangent, and a
     span that can't turn is drawn as its chord), each piece's volume checked against πr²·its length; each face's tag
-    (`span<i>`, `chain<j>`), and each piece's pipe (a sweep measures them one by one, `kernel.measure._Pieces`).
-    `free_only`: its free spans alone (a sweep's: the in-chain section is the chain's to sweep). `bad-cable`, naming
-    the cable, when OpenCascade cannot sweep it or sweeps it short."""
+    (`span<i>`, `chain<j>`), and each piece's pipe (a sweep measures them one by one, `kernel.measure._Pieces`). A
+    piece under `DRAW_TOL` is left out (`drawn`: OCCT-055). `free_only`: its free spans alone (a sweep's: the in-chain
+    section is the chain's to sweep). `bad-cable`, naming the cable, when OpenCascade cannot sweep it or sweeps it
+    short or long."""
     cable = solved.cable
     r = cable.spec.od.value / 2
     builder, compound = BRep_Builder(), TopoDS_Compound()
     builder.MakeCompound(compound)
     tags, pipes = {}, []
     try:
-        for tag, piece in solved.pieces(free_only):
-            if piece.length < PIECE_TOL:
-                continue
+        for tag, piece in drawn(solved, free_only):
             pipe = _pipe(piece, r)
-            want = math.pi * r * r * piece.length
-            if abs(volume(pipe) - want) > VOLUME_TOL * want:
-                raise CableError(f"OpenCascade swept {cable.path}'s {tag} short ({volume(pipe) / want:.0%} of its "
-                                 f"volume, OCCT-049): report the layout (aicad build --debug)", source=cable.source)
+            want, got = math.pi * r * r * piece.length, volume(pipe)
+            if abs(got - want) > VOLUME_TOL * want:
+                raise CableError(f"OpenCascade swept {cable.path}'s {tag} {'short' if got < want else 'long'} "
+                                 f"({got / want:.0%} of its volume, OCCT-049): report the layout (aicad build "
+                                 f"--debug)", source=cable.source)
             builder.Add(compound, pipe)
             pipes.append(pipe)
             for f in faces_of(pipe):

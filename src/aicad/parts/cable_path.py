@@ -17,8 +17,8 @@ included, a swing at the step that keeps the same bound; a span's length changes
 position, so half a step per motion, added, makes the sampled worst never short of the true one.
 
 All lengths mm, angles radians (a swing's positions degrees)."""
-import functools
 import math
+from collections import OrderedDict
 from dataclasses import dataclass
 
 import numpy as np
@@ -27,7 +27,11 @@ TURN_TOL = 1e-9   # rad: a planar word's turn this close to 180deg (or to 0) is 
 SOLVE_TOL = 1e-9  # mm (per mm of span): the span's closing error that counts as solved
 COPLANAR = 1e-9   # |v·n| under this, n the normal of the plane of u and b − a: the span is planar, solved exactly
 NEWTON_STEPS = 40
+FAN = 12  # Decision 1's fallback: a span no seed closes is sought again from this many fixed directions (`_fan`)
+FAN_STEPS = 30  # the fallback's damped Newton steps
+FAN_BATCH = 2048  # spans the fallback solves at once (FAN rows each)
 PIECE_TOL = 1e-6  # mm: a piece shorter than this is left out of the path
+STRAIGHT_TOL = 1e-7  # rad: an arc turning less than this is no turn (acos noise on a straight span; OCCT-055)
 
 
 @dataclass(frozen=True)
@@ -167,12 +171,14 @@ def _basis(d):
     return e1, np.cross(d, e1)
 
 
-def _newton(w, u, v, R, d):
+def _newton(w, u, v, R, d, damped: bool = False):
     """Newton's method on the sphere for d from the seeds `d` (N, 3): `(d, ok)`, ok where the span closes within
     `SOLVE_TOL` with s ≥ 0 and both arcs under 180deg. Its residual: the direction of what the arcs leave of w, less
-    d, in two coordinates square to d."""
+    d, in two coordinates square to d. `damped` (the fallback fan's, `FAN`): `FAN_STEPS` steps of at most 0.25 rad,
+    each halved (up to 6 times) while it would leave a larger residual."""
     h = 1e-7
     zero = np.zeros(d.shape[0])
+    cap, steps = (0.25, FAN_STEPS) if damped else (0.5, NEWTON_STEPS)
 
     def gap(d0, e1, e2, a, b):
         d1 = _unit(d0 + a[..., None] * e1 + b[..., None] * e2)
@@ -180,7 +186,7 @@ def _newton(w, u, v, R, d):
         g = _unit(r) - d1
         return np.stack([np.sum(g * e1, axis=-1), np.sum(g * e2, axis=-1)], axis=-1)
 
-    for _ in range(NEWTON_STEPS):
+    for _ in range(steps):
         e1, e2 = _basis(d)
         f = gap(d, e1, e2, zero, zero)
         if np.all(np.abs(f) < 1e-13):
@@ -192,11 +198,43 @@ def _newton(w, u, v, R, d):
         y = -(-J[..., 1, 0] * f[..., 0] + J[..., 0, 0] * f[..., 1]) / det
         step = np.stack([x, y], axis=-1)
         big = np.linalg.norm(step, axis=-1, keepdims=True)
-        step = np.where(big > 0.5, step * 0.5 / np.where(big > 0, big, 1.0), step)  # at most 0.5 rad a step
+        step = np.where(big > cap, step * cap / np.where(big > 0, big, 1.0), step)  # at most `cap` rad a step
+        if damped:
+            now = np.linalg.norm(f, axis=-1)
+            for _ in range(6):
+                worse = np.linalg.norm(gap(d, e1, e2, step[..., 0], step[..., 1]), axis=-1) > now
+                if not worse.any():
+                    break
+                step = np.where(worse[..., None], step / 2, step)
         d = _unit(d + step[..., :1] * e1 + step[..., 1:] * e2)
     r, s, t1, t2 = _residual(w, u, v, R, d)
     closed = np.linalg.norm(r - s[..., None] * d, axis=-1) <= SOLVE_TOL * np.maximum(1.0, np.linalg.norm(w, axis=-1))
     return d, closed & (s >= -SOLVE_TOL) & (t1 <= math.pi - 1e-6) & (t2 <= math.pi - 1e-6)
+
+
+def _fan(m: int):
+    """`m` fixed directions spread evenly over the sphere (a Fibonacci lattice): (m, 3)."""
+    i = np.arange(m) + 0.5
+    phi, theta = np.arccos(1 - 2 * i / m), math.pi * (1 + 5 ** 0.5) * i
+    return np.stack([np.cos(theta) * np.sin(phi), np.sin(theta) * np.sin(phi), np.cos(phi)], axis=-1)
+
+
+_FAN_SEEDS = _fan(FAN)
+
+
+def _fanned(w, u, v, R):
+    """Decision 1's fallback for the off-plane spans no seed closed (n of them): damped Newton from each of the
+    `FAN` fixed directions, the shortest that closes: `(length, d)`, (n,) and (n, 3), nan where none closes. Still a
+    function of the span alone (no warm start), so the sampler's bound holds."""
+    n, m = len(w), FAN
+    rows = np.repeat(np.arange(n), m)
+    d, ok = _newton(w[rows], u[rows], v[rows], R[rows], np.tile(_FAN_SEEDS, (n, 1)), damped=True)
+    _, s, t1, t2 = _residual(w[rows], u[rows], v[rows], R[rows], d)
+    length = np.where(ok, R[rows] * (t1 + t2) + s, np.inf).reshape(n, m)
+    k = np.argmin(length, axis=1)
+    best = length[np.arange(n), k]
+    found = np.isfinite(best)
+    return np.where(found, best, np.nan), np.where(found[..., None], d.reshape(n, m, 3)[np.arange(n), k], np.nan)
 
 
 WORDS = ((1, 1), (-1, -1), (1, -1), (-1, 1))  # each planar word's two turns: L = +1 (turning left), R = -1
@@ -245,13 +283,21 @@ def _solve(P, U, Q, V, R):
             d3 = d2s[k][idx][..., :1] * u_ + d2s[k][idx][..., 1:] * e2[idx]
             seeds.append(np.where(np.isnan(d3), _unit(w_), d3))
         sub_l, sub_d = np.full(len(idx), np.nan), np.full((len(idx), 3), np.nan)
-        for seed in seeds:
-            d, ok = _newton(w_, u_, v_, R_, seed)
-            _, s, t1, t2 = _residual(w_, u_, v_, R_, d)
-            length = R_ * (t1 + t2) + s
+        k = len(idx)  # the five seeds solved at once (a fifth of the calls: a span that can't turn runs every step)
+        many = [np.concatenate([x] * len(seeds)) for x in (w_, u_, v_, R_)]
+        d_all, ok_all = _newton(*many, np.concatenate(seeds))
+        _, s_all, t1_all, t2_all = _residual(*many, d_all)
+        for j in range(len(seeds)):  # in the seeds' order, as one by one: the first of equal lengths kept
+            rows = slice(j * k, (j + 1) * k)
+            d, ok = d_all[rows], ok_all[rows]
+            length = R_ * (t1_all[rows] + t2_all[rows]) + s_all[rows]
             better = ok & ~(length >= sub_l - 1e-9)
             sub_l = np.where(better, length, sub_l)
             sub_d = np.where(better[..., None], d, sub_d)
+        lost = np.nonzero(np.isnan(sub_l))[0]
+        for i in range(0, len(lost), FAN_BATCH):  # no seed closed: the fixed fan, damped (W1 fix: the five seeds all
+            j = lost[i:i + FAN_BATCH]             # fell back to the chord where an end faces away, a false "no span")
+            sub_l[j], sub_d[j] = _fanned(w_[j], u_[j], v_[j], R_[j])
         best_l[idx], best_d[idx] = sub_l, sub_d
     # in a plane, each arc's centre is left of its tangent (n × t) for an L, right for an R; off it, toward d (from
     # u) and toward v (from d), each arc under 180deg there; a turn of 0 takes any square side (it is no piece)
@@ -283,39 +329,69 @@ def _arc(start, tangent, side, angle, R) -> Arc:
 def span(a: Way, b: Way, radius: float) -> Span | None:
     """The free span from `a` to `b` at `radius`, its pieces in order; None when none turns at it. Drawn forward from
     `a`, each arc round its own centre (a half turn too), the line between."""
-    length, d, side1, side2 = _solve([a.point], [a.direction], [b.point], [b.direction], radius)
-    if np.isnan(length[0]):
+    return spans([(a, b, radius)])[0]
+
+
+def spans(problems) -> list:
+    """`span` of each `(a, b, radius)` of `problems`, solved at once (W1 review fixes: a sweep's cell reads a cable at
+    nine poses; one solve of them all, not nine)."""
+    if not problems:
+        return []
+    length, d, side1, side2 = _solve([a.point for a, _, _ in problems], [a.direction for a, _, _ in problems],
+                                     [b.point for _, b, _ in problems], [b.direction for _, b, _ in problems],
+                                     [r for _, _, r in problems])
+    return [_assemble(a, b, r, length[i], d[i], side1[i], side2[i]) for i, (a, b, r) in enumerate(problems)]
+
+
+def _assemble(a: Way, b: Way, radius: float, length, d, side1, side2) -> Span | None:
+    """The span `_solve` found (`length`, its tangent's direction `d`, its arcs' sides), as pieces."""
+    if np.isnan(length):
         return None
-    d = d[0]
     u = np.asarray(a.direction, dtype=float) / np.linalg.norm(a.direction)
     v = np.asarray(b.direction, dtype=float) / np.linalg.norm(b.direction)
     t1 = math.acos(max(-1.0, min(1.0, float(np.dot(u, d)))))
     t2 = math.acos(max(-1.0, min(1.0, float(np.dot(d, v)))))
-    s = max(float(length[0]) - radius * (t1 + t2), 0.0)
+    # a turn under STRAIGHT_TOL is none: on a straight span acos reads a direction 1ulp off as 1.5e-8rad, and the
+    # micro-arcs it drew (1e-6mm at R68) swept invalid, short pipes (OCCT-055); the line takes up their length
+    t1, t2 = (0.0 if t < STRAIGHT_TOL else t for t in (t1, t2))
+    s = max(float(length) - radius * (t1 + t2), 0.0)
     pieces, here = [], np.asarray(a.point, dtype=float)
     if radius * t1 > PIECE_TOL:
-        pieces.append(_arc(here, u, side1[0], t1, radius))
+        pieces.append(_arc(here, u, side1, t1, radius))
         here = np.asarray(pieces[-1].end)
     there = here + s * d
     if s > PIECE_TOL:
         pieces.append(Line(_floats(here), _floats(there)))
     if radius * t2 > PIECE_TOL:
-        pieces.append(_arc(there, d, side2[0], t2, radius))
+        pieces.append(_arc(there, d, side2, t2, radius))
     return Span(a, b, radius, (t1, t2), s, _floats(d), tuple(pieces))
 
 
-@functools.lru_cache(maxsize=8192)
-def _span_from_origin(rel: tuple, u: tuple, v: tuple, radius: float) -> Span | None:
-    return span(Way((0.0, 0.0, 0.0), u), Way(rel, v), radius)
+_FROM_ORIGIN: OrderedDict = OrderedDict()  # `moved_span`'s solves by their rounded problem, the last 8192 used
 
 
-def moved_span(a: Way, b: Way, radius: float) -> Span | None:
-    """`span(a, b, radius)`, solved once for `b`'s place relative to `a` and the two directions (rounded to 1e-9mm and
-    1e-12) and moved to `a`: a sweep re-solves a cable at every step, and a span whose two ends a step shifts alike
-    (both on one carriage, or both still) is then the same span shifted (Measured 11)."""
-    rel = tuple(round(q - p, 9) + 0.0 for p, q in zip(a.point, b.point))
-    found = _span_from_origin(rel, tuple(round(c, 12) + 0.0 for c in a.direction),
-                              tuple(round(c, 12) + 0.0 for c in b.direction), radius)
+def _from_origin(keys: list) -> list:
+    """The span of each rounded problem (`_origin_problem`) from the origin, kept for reuse (`_FROM_ORIGIN`); those
+    not kept yet solved at once (`spans`)."""
+    missing = list(dict.fromkeys(k for k in keys if k not in _FROM_ORIGIN))
+    for k, found in zip(missing, spans([(Way((0.0, 0.0, 0.0), u), Way(rel, v), r) for rel, u, v, r in missing])):
+        _FROM_ORIGIN[k] = found
+    out = []
+    for k in keys:
+        _FROM_ORIGIN.move_to_end(k)
+        out.append(_FROM_ORIGIN[k])
+    while len(_FROM_ORIGIN) > 8192:
+        _FROM_ORIGIN.popitem(last=False)
+    return out
+
+
+def _origin_problem(a: Way, b: Way, radius: float) -> tuple:
+    """`moved_span`'s problem: `b`'s place relative to `a` and the two directions, rounded (1e-9mm, 1e-12)."""
+    return (tuple(round(q - p, 9) + 0.0 for p, q in zip(a.point, b.point)),
+            tuple(round(c, 12) + 0.0 for c in a.direction), tuple(round(c, 12) + 0.0 for c in b.direction), radius)
+
+
+def _moved_to(found: Span | None, a: Way, b: Way, radius: float) -> Span | None:
     if found is None:
         return None
     shift = np.asarray(a.point, dtype=float)
@@ -325,6 +401,19 @@ def moved_span(a: Way, b: Way, radius: float) -> Span | None:
 
     return Span(a, b, radius, found.turns, found.straight, found.direction,
                 tuple(moved_piece(p, move) for p in found.pieces))
+
+
+def moved_span(a: Way, b: Way, radius: float) -> Span | None:
+    """`span(a, b, radius)`, solved once for `b`'s place relative to `a` and the two directions (rounded to 1e-9mm and
+    1e-12) and moved to `a`: a sweep re-solves a cable at every step, and a span whose two ends a step shifts alike
+    (both on one carriage, or both still) is then the same span shifted (Measured 11)."""
+    return moved_spans([(a, b, radius)])[0]
+
+
+def moved_spans(problems) -> list:
+    """`moved_span` of each `(a, b, radius)` of `problems`, the same rounded problems solved at once (`spans`)."""
+    found = _from_origin([_origin_problem(a, b, r) for a, b, r in problems])
+    return [_moved_to(f, a, b, r) for f, (a, b, r) in zip(found, problems)]
 
 
 def room(a: Way, b: Way, radius: float, reach: float = 4.0) -> float | None:
@@ -486,8 +575,12 @@ def sample(a: Way, b: Way, radius: float, moves_a: dict, moves_b: dict, motions:
         counts.append(max(1, math.ceil((m.hi - m.lo) / step - 1e-9)) + 1)
         steps.append(step)
         rates.append(rate)
-    while math.prod(counts) > MAX_POSES:
-        counts = [max(2, math.ceil(c / 2)) for c in counts]
+    if math.prod(counts) > MAX_POSES:  # every motion's step widened by one factor (soundness review minor 7: halving
+        f = (MAX_POSES / math.prod(counts)) ** (1 / len(counts))  # all at once ended 8x under the cap, its bound 3x)
+        counts = [max(2, math.floor((c - 1) * f) + 1) for c in counts]
+        while math.prod(counts) > MAX_POSES:  # a count held at 2 can leave the product over: the largest gives
+            k = max(range(len(counts)), key=lambda j: counts[j])
+            counts[k] -= 1
     spacing = [(motions[k].hi - motions[k].lo) / (n - 1) for k, n in zip(keys, counts)]
     bound = sum(h / 2 * rate for h, rate in zip(spacing, rates))
     axes = [np.linspace(motions[k].lo, motions[k].hi, n) for k, n in zip(keys, counts)]

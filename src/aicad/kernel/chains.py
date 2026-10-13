@@ -75,19 +75,27 @@ def outside(chain, q: float) -> str | None:
 
 def chain_at(built: Built, q: float, store: dict) -> Built:
     """The chain of `built` (a `DragChain` unit as placed) built whole with its moving end at `q` (mm from
-    mid-stroke), placed where `built` is; its local body made once per place (`store`, a sweep's)."""
-    from aicad.parts.frame import DragChain
+    mid-stroke), placed where `built` is, as it is measured: its closed envelope (`parts.frame.ChainEnvelope`, R1's
+    solid; W1 review fix, soundness 3: the open channel it is drawn as let a part dip into it unmet); its local body
+    made once per place (`store`, a sweep's)."""
+    from aicad.parts.frame import ChainEnvelope
 
     chain = built.part
     half = chain.stroke.value / 2
     q = max(-half, min(half, q))  # a sweep's rounding at the stroke's end (`outside` refuses past it)
     key = (id(chain), round(q, 9))
     if key not in store:
-        part = DragChain(spec=chain.spec, stroke=chain.stroke, pitch=chain.pitch, position=q * mm)
+        part = ChainEnvelope(spec=chain.spec, stroke=chain.stroke, pitch=chain.pitch, position=q * mm)
         part.record()
         local = Built(chain, _own_body(part).body)
         store[key] = local if built.placement is None else local.moved(built.placement)
     return store[key]
+
+
+def envelope_of(built: Built, store: dict) -> Built:
+    """`built` as a check measures it: a `DragChain` unit its closed envelope where it is built (`chain_at` at its
+    `position`), any other unit itself."""
+    return chain_at(built, built.part.position.value, store) if is_chain(built.part) else built
 
 
 def extent_along(built: Built, qs, v, store: dict) -> tuple[float, float]:

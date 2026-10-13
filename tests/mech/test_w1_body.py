@@ -55,7 +55,8 @@ class Tight(Assembly):
 
 
 def test_a_span_that_cant_turn_is_drawn_whole_along_its_chord():
-    """OCCT-049's guard: the chord kinks at both ends, and each piece is swept on its own, so the body is whole."""
+    """OCCT-049's guard: a span that can't turn is drawn as its chord, each piece swept on its own, so the body is
+    whole (this cable is that one chord; a chord kinked between arcs is `test_fuzz_w1_body`'s kinked path)."""
     from aicad.kernel.cables import solve_cable
 
     part = Tight()

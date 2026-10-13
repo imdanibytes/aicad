@@ -288,6 +288,13 @@ def _assemblies(parts) -> tuple:
     return tuple(out)
 
 
+def _clamp_parts(belt) -> tuple:
+    """The parts a belt's clamps sit on, which its sweep leaves out: its ports' owners as given and what a forwarded
+    port follows down to (`clamp_owners`), parts only. A clamp on a frame port an assembly owns leaves out none of
+    that assembly's parts (R1 batch 9 review: skipping them all passed a wall the head carries across the run)."""
+    return tuple(p for p in (*belt.end_owners, *belt.clamp_owners) if getattr(p, "kind", None) != "assembly")
+
+
 def _still(assembly, moving, rides) -> tuple:
     """The units of `assembly` (`_units`) that do not move, are no `Tool` and are not ridden on (D1 Decision 26); a
     moving or ridden sub-assembly's parts with it (`_leaves`)."""
@@ -311,8 +318,8 @@ def _belt_pairs(assembly, belts, rides) -> tuple:
     out = []
     units = _units(assembly)
     for i, belt in enumerate(belts):
-        skip = {id(p) for p in (belt, *belt.wrap_parts, *belt.end_owners, *_leaves(belt.clamp_owners),
-                                *_leaves(rides))} | {id(b) for b in belts[:i]}
+        skip = {id(p) for p in (belt, *belt.wrap_parts, *_clamp_parts(belt), *_leaves(rides))}
+        skip |= {id(b) for b in belts[:i]}
         out += [(belt, c) for c in units if id(c) not in skip]
     return tuple(out)
 
@@ -923,8 +930,7 @@ def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
     classes: dict = {}
     for i, a in enumerate(children):
         for b in children[i + 1:]:
-            if any(isinstance(x, Belt) and y in (*x.wrap_parts, *x.end_owners, *_leaves(x.clamp_owners))
-                   for x, y in ((a, b), (b, a))):
+            if any(isinstance(x, Belt) and y in (*x.wrap_parts, *_clamp_parts(x)) for x, y in ((a, b), (b, a))):
                 continue
             if frozenset((id(a), id(b))) in asked:  # also=: its own class, below, along every slide that moves it
                 continue

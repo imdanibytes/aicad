@@ -93,3 +93,41 @@ def test_turns_re_solves_the_band_as_the_head_moves(head, grid):
                if c.name.startswith("turns")]
     assert check.status == "pass" and "belt re-solved at every step" in check.message, check.message
     assert "a.belt and a.stop" in check.message and "0.3mm" in check.message, check.message
+
+
+class Wall(Part):
+    """A wall across the belt's run (x=220), carried by the head: the band passes through it at every step."""
+
+    process = "fdm"
+
+    def build(self):
+        self.body = Box(4 * mm, 10 * mm, 10 * mm).at(220 * mm, R * mm, PLANE - 5 * mm)
+
+
+class WalledHead(FrameHead):
+    """FrameHead with a wall inside it, set across the belt's run (the clamps' owner is the head assembly)."""
+
+    def build(self):
+        super().build()
+        self.wall = Wall()
+
+
+class WalledAxis(Axis):
+    head = WalledHead
+
+    def checks(self):
+        slide = mech.Slide(self.carrier, along="+x", range=(0 * mm, 20 * mm), at=0 * mm)
+        if self.grid:
+            yield mech.turns(self, [slide, mech.Slide(self.lever, along="+y", range=(0 * mm, 20 * mm), at=0 * mm)])
+        else:
+            yield mech.turns(self, slide)
+
+
+@pytest.mark.parametrize("grid", [False, True], ids=["stroke", "grid"])
+def test_a_part_inside_the_assembly_holding_the_clamps_is_still_swept_against_the_belt(grid):
+    """R1 batch 9 review: an assembly-owned clamp skipped every part inside that assembly from the belt's sweep, so a
+    wall the head carries across the belt's run passed. Only a clamp's own part is left out (the base's reading)."""
+    [check] = [c for c in build(type("A", (WalledAxis,), {"grid": grid})()).checks if c.name.startswith("turns")]
+    assert check.status == "fail", check.message
+    assert any(f"{x} and {y} touch or overlap" in check.message
+               for x, y in (("a.carrier.wall", "a.belt"), ("a.belt", "a.carrier.wall"))), check.message

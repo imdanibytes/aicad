@@ -207,8 +207,9 @@ def test_its_cables_pass_cables_ok(router):
     """W1 spec §8: Z's stock lead to a junction behind X's chain, Z's chain cable and the spindle's through it, every
     rule passing; the chain's separator allowed, its bound 12mm."""
     rules = [c for c in router.checks if c.name.startswith("cables_ok(")]
-    # W1 Task 9b (Step 7): X's and Y's motors' leads and extensions, 7 cables
-    assert len(rules) == 7 * 10 + 6 and all(c.passed for c in rules), [c.message for c in rules if not c.passed]
+    # W1 Task 9b (Step 7): X's and Y's motors' leads and extensions, 7 cables; W1 fix batch 3: twelve rules a cable
+    # (seated and clear joined)
+    assert len(rules) == 7 * 12 + 6 and all(c.passed for c in rules), [c.message for c in rules if not c.passed]
     width = _cable(router, "x.chain", "width")
     assert width.warns == "chain-separator" and "passes for a separator up to 12mm" in width.message, width.message
     assert "| CF10_4G15C | sep | CF10_4X05C |" in _cable(router, "x.chain", "stack").message
@@ -234,12 +235,13 @@ def test_zs_lead_reaches_its_junction(router):
 
 
 def test_the_sweep_re_solves_its_cables(router):
-    """The line along each slide names every cable in a pair of its class as re-solved, whether that slide bends it
-    or not (W1 Task 9 review, minor 5: X carries both of z_lead's ends; the still X and Y cables are in pairs with the
-    parts X moves); the spindle's, which X and Z both move, is proved over their whole box, re-solved at each pose."""
+    """The line along each slide names as re-solved only the cables that slide bends (W1 fix batch 3, the Task 9
+    review's minor 5: it named every cable in a pair of its class, z_lead, which X carries whole, and the still X and
+    Y cables, in pairs with the parts X moves, among them); the spindle's, which X and Z both move, is proved over
+    their whole box, re-solved at each pose."""
     [c] = _checks(router, "turns(x.plate, y.plate, x.z.plate)")
-    assert "(z_lead, z_cable, x_lead, x_cable, y_lead, y_cable, x.chain re-solved at every step)" in c.message, \
-        c.message
+    assert "(z_cable, x.chain re-solved at every step)" in c.message, c.message
+    assert "x_lead" not in c.message and "y_cable" not in c.message, c.message
     assert "with a cable these slides bend proved apart over the whole box" in c.message, c.message
     assert "closest router.x.riser and router.sp_cable" in c.message, c.message
 

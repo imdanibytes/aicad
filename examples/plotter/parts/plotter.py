@@ -82,7 +82,7 @@ the carriage) rides the Y carriage's four LM8UU on the rods, sliding joints that
 through the end blocks to the tiles and their feet. holds passes on both belt loops and on the bed's weight: the
 gantry's worst member at x0.56 of its allowable, the bed axis' x0.11, the weight's x0.024. The machine weighs 5.03kg
 (4.96kg before W1: the tray 44g, the board 13g, the servo's cable 5g; a stock lead's weight is unpublished, so it has
-no mass); it passes 193 checks (145 before W1: cables_ok's 40, the tray's and the board's screws).
+no mass); it passes 201 checks (145 before W1: cables_ok's 48, the tray's and the board's screws).
 
 Skills. building-mechanisms: bought-in (aicad.parts throughout; the pen, the bed's board and the horn's sizes are
 assumed, labelled); guide-rods (each axis' left end block presses its front rod, the rest slide; each LM8UU in a

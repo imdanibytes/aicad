@@ -83,7 +83,7 @@ spoilboard at Z's low end as the #201 does. Y's and Z's beds bolt down with M5x1
 into the base's taps or X's plate's, and the same screw takes a 6mm T-nut in a 20-series slot (5.8mm of thread) if a
 copy stands its beds on extrusions.
 
-What it passes (236 checks; one warning, chain-separator, allowed). turns over the three axes, each pair along each
+What it passes (250 checks; one warning, chain-separator, allowed). turns over the three axes, each pair along each
 slide in turn, the cutter allowed 2mm into the spoilboard (closest: X's plate to its bed 2mm, Y's table over its
 motor 1.8mm; the cutter goes 1mm into the board), X's drag chain re-solved at every step, its lower run resting on the
 beam (its tray) and the riser holding its moving bracket (its mount: each proved clear of the chain's whole sweep
@@ -98,11 +98,13 @@ screw_fits and reach on every bought part's screws (rails, carriages, nuts, BK10
 clamp screws, the board) and the router's own (the riser's and the mast's M4 among them). The NEMA 23 card on each
 motor plate. feet_ok: 9.18 to 10.3kg on each of five feet, within their 8 to 12kg, three under the gantry at the back
 where the centre of mass is (64mm behind the middle): six would carry 6 to 10kg each, under the window. cables_ok over
-the three axes, ten rules on each of the seven cables and six on the chain: the spindle's span over Z at k_moving
-(R45), 80mm of slack at its shortest (-o z_pos=40mm), its longest at -o z_pos=-40mm; every other span at k_fixed
-(R27.5 to R40), nothing moving its ends apart; each lead reaches (169, 169 and 123mm of its 300mm); 2.8A through
-each junction's JST_XH (rated 3A), the spindle's 10.4A on unrated ferrules (not checked); the chain bends at R48 over
-the spindle cable's R45, | CF10_4G15C | sep | CF10_4X05C | across it, 23% full.
+the three axes, twelve rules on each of the seven cables and six on the chain: every stop on its part (each clip
+its cable's radius off its face, the mast's 0.5mm more; each junction 2.75 to 5.15mm off its face; each terminal
+2mm off the board, jointed to its tray) and every still span clear of the still frame; the spindle's span over Z
+at k_moving (R45), 80mm of slack at its shortest (-o z_pos=40mm), its longest at -o z_pos=-40mm; every other span
+at k_fixed (R27.5 to R40), nothing moving its ends apart; each lead reaches (169, 169 and 123mm of its 300mm); 2.8A
+through each junction's JST_XH (rated 3A), the spindle's 10.4A on unrated ferrules (not checked); the chain bends at
+R48 over the spindle cable's R45, | CF10_4G15C | sep | CF10_4X05C | across it, 23% full.
 
 The axes moved (the second command: X and Y at a corner of their travel, Z 40mm down). The working area goes with the
 table (its corners are read where the parts are built: y offset by y_pos), and every check passes as above but one:

@@ -170,17 +170,22 @@ class Solved:
 
 
 def cable_plan(node: Built, cable):
-    """`cable`'s plan (`aicad.parts.cables.plan_of`) from its stops' and its chains' brackets' frames as built, once
-    a run (`_PLANS`)."""
+    """`cable`'s plan (`aicad.parts.cables.plan_of`) from its stops' and its chains' brackets' frames as built, each
+    chain's slot the offset its layout gives the cable (`kernel.cable_checks.chain_layout`: every cable riding it);
+    once a run (`_PLANS`)."""
+    from aicad.kernel.cable_checks import chain_layout
+
     store = _PLANS.get()
     if store is not None and (id(node), id(cable)) in store:
         return store[(id(node), id(cable))]
     ways = {id(p): stop_way(node, p) for p in cable.stops}
-    brackets = {}
+    brackets, slots = {}, {}
     for c in cable.chains:
         fixed, moving = port_frame(node, c.fixed), port_frame(node, c.moving)
         brackets[id(c)] = (Way(tuple(fixed.origin), tuple(fixed.n)), Way(tuple(moving.origin), tuple(moving.n)))
-    plan = plan_of(cable, ways, brackets)
+        lay = chain_layout(c)
+        slots[id(c)] = lay.offsets[lay.names.index(cable.path)]
+    plan = plan_of(cable, ways, brackets, slots)
     if store is not None:
         store[(id(node), id(cable))] = plan
     return plan

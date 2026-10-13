@@ -211,6 +211,17 @@ def end_sense(cable) -> int:
     return 1 if any(_same(cable.ends[1], other.ends[0]) for other in others) else -1
 
 
+def is_exit(port) -> bool:
+    """Whether `port` is a part's own cable exit (the `lead` of a `Nema`, `Spindle` or `Servo`): the lead starts there,
+    so it takes no allowance, and a span that can't turn moves its other end (Decisions 10, 17)."""
+    from aicad.parts.motors import Nema
+    from aicad.parts.servos import Servo
+    from aicad.parts.tools import Spindle
+
+    origin = port_origin(port)
+    return origin.name == "lead" and isinstance(origin.owner, (Nema, Servo, Spindle))
+
+
 # --- what moves a waypoint -----------------------------------------------------------------------------------------
 
 def declared_motions(assembly) -> tuple:

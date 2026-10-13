@@ -124,12 +124,14 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
     from aicad.kernel.connections import _GRAPHS  # E1: one connection graph per assembly per run
     from aicad.kernel.units import _VIEWS  # A1: one flat view per checking node per run
     from aicad.kernel.cables import _PLANS  # W1: each cable's plan read once per run
+    from aicad.kernel.cable_checks import _FACTS  # W1: each cable solved and sampled once per run
 
     results: list[CheckResult] = []
     token = _UNITS.set({})
     graphs_token = _GRAPHS.set({})
     views_token = _VIEWS.set({})
     plans_token = _PLANS.set({})
+    facts_token = _FACTS.set({})
     mass_token = _MASS.set(MassReader(built, profile))  # G2b: mass() and part.mass inside checks()
     try:
         for node in _walk(built):
@@ -141,6 +143,7 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
         _GRAPHS.reset(graphs_token)
         _VIEWS.reset(views_token)
         _PLANS.reset(plans_token)
+        _FACTS.reset(facts_token)
     return results
 
 
@@ -372,6 +375,12 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             from aicad.kernel.feet import measure_feet
 
             return measure_feet(node, decl, profile)
+        from aicad.parts.cable_checks import CableRule, ChainRule
+
+        if isinstance(decl, (CableRule, ChainRule)):  # W1: cables_ok
+            from aicad.kernel.cable_checks import measure_cable_rule, measure_chain_rule
+
+            return (measure_cable_rule if isinstance(decl, CableRule) else measure_chain_rule)(node, decl)
         if isinstance(decl, BeltRule):  # G2b
             from aicad.checks import _MASS
             from aicad.kernel.belt_checks import measure_belt_rule

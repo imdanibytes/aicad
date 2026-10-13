@@ -1,0 +1,201 @@
+"""cables_ok's chain rules and its bend, turn and rated rules (W1 spec §6, §10): one call, a check per rule, each
+naming its source and the catalogue entry that passes. A rig: a carriage over a 300mm stroke with its chain on the
+base; each cable from a port on the carriage through the chain to a port on the base."""
+import pytest
+
+from aicad import Assembly, Box, Datum, Length, Part, build, mm
+from aicad.core.graph import ModelError
+from aicad.kits import mech
+from aicad.parts import Cable, CableSpec, DragChain, cables_ok, frame_data as fd
+
+
+class Base(Part):
+    process = "none"
+    material = "aluminium_6061"
+    count = 3
+
+    def build(self):
+        self.body = Box(700 * mm, 300 * mm, 20 * mm).at(0 * mm, 0 * mm, -20 * mm)
+        for i in range(self.count):  # terminals 150mm behind the fixed bracket, 30mm apart across
+            setattr(self, f"t{i}_frame", Datum.frame(at=(-150 * mm, (30 * i - 30) * mm, 30 * mm), normal="+x"))
+            self.port(f"t{i}", getattr(self, f"t{i}_frame"))
+        self.side_frame = Datum.frame(at=(0 * mm, 120 * mm, 30 * mm), normal="-y")
+        self.port("side", self.side_frame)
+
+
+class Carriage(Part):
+    process = "none"
+    material = "aluminium_6061"
+    count = 3
+
+    def build(self):
+        self.body = Box(120 * mm, 80 * mm, 10 * mm).at(0 * mm, 0 * mm, 200 * mm)
+        for i in range(self.count):  # junctions 150mm short of the moving bracket, the run going on along +x
+            setattr(self, f"j{i}_frame", Datum.frame(at=(-150 * mm, (30 * i - 30) * mm, 160 * mm), normal="+x"))
+            self.port(f"j{i}", getattr(self, f"j{i}_frame"))
+
+
+class Rig(Assembly):
+    """`chain` its chain's catalogue name (or a ChainSpec), `cables` the specs through it, `pos` the carriage's place."""
+
+    chain_name = "IGUS_08_30_R48"
+    cables = ("CF10_4G15C", "CF10_4X05C")
+    separator: Length = 0 * mm
+    pos: Length = 0 * mm
+    side = None  # a cable straight from the carriage to the base's side: a span across the slide
+    carriage_kind = Carriage
+
+    def build(self):
+        self.base = Base()
+        spec = self.chain_name if isinstance(self.chain_name, fd.ChainSpec) else fd.drag_chain(self.chain_name)
+        h = spec.outer_h.value
+        self.chain = DragChain(spec=spec, stroke=300 * mm, position=self.pos, separator=self.separator,
+                               pitch=0 * mm if spec.pitch is not None else 15 * mm, tray=self.base)
+        self.carriage = self.carriage_kind().at(self.pos, 0 * mm, 2 * spec.r + h / 2 * mm - 160 * mm)
+        self.slide = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=self.pos,
+                                chains=[self.chain])
+        for i, name in enumerate(self.cables):
+            setattr(self, f"c{i}", Cable(name, ends=(getattr(self.carriage, f"j{i}"), getattr(self.base, f"t{i}")),
+                                         via=[self.chain]))
+        if self.side is not None:
+            self.cside = Cable(self.side, ends=(self.carriage.j0, self.base.side))
+
+    def checks(self):
+        yield from cables_ok(self, by=[self.slide])
+
+
+def _rules(params=None, **attrs) -> dict:
+    """The rig with `attrs` its class attributes and `params` its parameters, built: its checks by rule."""
+    result = build(type("Rig", (Rig,), attrs)(**(params or {})))
+    assert not [d for d in result.diagnostics if d.level == "error"], [d.message for d in result.diagnostics]
+    return {c.name.removeprefix("cables_ok(").replace("): ", ":"): c for c in result.checks}, result
+
+
+def test_the_generic_chain_carries_no_catalogued_chain_cable():
+    """Spec §10: CHAIN_10X15_R18 fails bend with CF9_3X014, naming R20 and IGUS_08_10_R25 (the research's "the
+    plotter moves from R18 to R25")."""
+    rules, _ = _rules(chain_name="CHAIN_10X15_R18", cables=("CF9_3X014",))
+    bend = rules["c0:bend"]
+    assert not bend.passed and "chain bends at R18 (CHAIN_10X15_R18): CF9_3X014 needs R20 (5·4mm, igus" in \
+        bend.message and "IGUS_08_10_R25, the smallest catalogue chain that bends at R20" in bend.message, bend.message
+
+
+def test_the_generic_chain_with_two_6mm_cables():
+    """Spec §10: R18 under the 30 they need; 14mm of slots in its 15 and 6 + 6 ≤ 1.2·10: a separator up to 1mm."""
+    six = CableSpec("SIX", od=6 * mm, cores=4, k_moving=5, k_fixed=5, source="the research's example")
+    rules, result = _rules(chain_name="CHAIN_10X15_R18", cables=(six, six))
+    assert not rules["c0:bend"].passed and "SIX needs R30" in rules["c0:bend"].message
+    width = rules["chain:width"]
+    assert width.warns == "chain-separator" and "| SIX | sep | SIX |: 14mm of slots and 1 separator in 15mm: passes " \
+        "for a separator up to 1mm" in width.message, width.message
+    assert any(d.code == "chain-separator" and d.level == "warning" for d in result.diagnostics)
+
+
+def test_r38_carries_no_spindle_cable_and_names_r48():
+    """Spec §8: the router's old chain fails bend on the spindle cable (R45 needed), naming IGUS_08_20_R48."""
+    rules, _ = _rules(chain_name="IGUS_08_20_R38")
+    bend = rules["c0:bend"]
+    assert not bend.passed and "CF10_4G15C needs R45 (5·9mm" in bend.message and \
+        "IGUS_08_20_R48, the smallest catalogue chain that bends at R45 or more (its stiffest cable, CF10_4G15C) " \
+        "and holds its cables' 18mm of slots" in bend.message, bend.message
+    assert rules["c1:bend"].passed  # CF10_4X05C needs R35
+
+
+def test_an_08_30_r48_carries_both_with_its_separator_unknown_or_given():
+    rules, _ = _rules()
+    assert rules["c0:bend"].passed and "its inner wall at R45 (R − (hi − d)/2)" in rules["c0:bend"].message
+    assert rules["chain:width"].warns == "chain-separator" and "a separator up to 12mm" in rules["chain:width"].message
+    assert rules["chain:stack"].passed and "| CF10_4G15C | sep | CF10_4X05C |" in rules["chain:stack"].message
+    assert rules["chain:slot"].passed and "CF10_4G15C 10mm, CF10_4X05C 8mm" in rules["chain:slot"].message
+    assert "23% of chain's 30 x 15mm section" in rules["chain:fill"].message  # 102mm² of 450
+    assert "at least 2·hi" in rules["chain:narrow"].message
+    assert "its cables weigh 0.21kg/m against the 0.3kg/m fill" in rules["chain:mass"].message
+    given, _ = _rules(params={"separator": 1.5 * mm})
+    assert given["chain:width"].warns is None and "19.5mm of 30mm" in given["chain:width"].message
+
+
+def test_a_slot_over_the_inner_height_and_a_second_row_fail():
+    big = CableSpec("BIG", od=14.5 * mm, cores=4, k_moving=3, k_fixed=3, source="a test")
+    rules, _ = _rules(cables=(big,))
+    assert not rules["chain:slot"].passed and "BIG's slot is 15.9mm" in rules["chain:slot"].message
+    many, _ = _rules(chain_name="IGUS_08_30_R48", cables=("CF10_4G15C",) * 3)
+    assert many["chain:stack"].passed  # 30mm of slots in 30
+    rules, _ = _rules(chain_name="IGUS_08_20_R48", cables=("CF10_4G15C",) * 3)
+    stack = rules["chain:stack"]
+    assert not stack.passed and "need a second row (30mm of slots in 20mm)" in stack.message and \
+        "a wider chain (IGUS_08_30_R48)" in stack.message, stack.message
+
+
+def test_a_compartment_over_60_percent_warns():
+    """Kabelschlepp p.2.05: a 9mm cable alone in a chain of your own 10mm square inside: 64%."""
+    tight = fd.ChainSpec("MY_10X10", *(v * mm for v in (10, 10, 14, 16, 48, 110, 125)), pitch=20 * mm)
+    rules, _ = _rules(chain_name=tight, cables=("CF10_4G15C",))
+    fill = rules["chain:fill"]
+    assert fill.warns == "chain-fill" and "a compartment is 64% full, over 60%" in fill.message, fill.message
+    assert rules["chain:narrow"].warns == "chain-narrow"  # 10 < 2·10 and R48 > 3·14
+
+
+class Back(Carriage):
+    """The carriage with a port `u` 30mm short of the chain's moving bracket and 70mm over it, facing away from it:
+    the cable must turn back into the bracket."""
+
+    def build(self):
+        super().build()
+        self.u_frame = Datum.frame(at=(-30 * mm, 0 * mm, 230 * mm), normal="-x")
+        self.port("u", self.u_frame)
+
+
+class Turned(Rig):
+    cables = ()
+    carriage_kind = Back
+
+    def build(self):
+        super().build()
+        self.c0 = Cable("CF10_4G15C", ends=(self.carriage.u, self.base.t0), via=[self.chain])
+
+
+def test_a_span_that_cant_turn_is_named_with_the_room_it_needs():
+    """Spec §4: the span, the pose and the room it needs, naming the end to move (a junction, not the bracket)."""
+    result = build(Turned())
+    turn = next(c for c in result.checks if c.name.endswith("c0): turn"))
+    assert not turn.passed and "its span 0 (carriage.u to chain.moving) can't turn at R45 (k_fixed 5·9mm" in \
+        turn.message and "as built" in turn.message and "a turn this sharp needs" in turn.message and \
+        "move carriage.u" in turn.message, turn.message
+
+
+def test_a_span_across_the_slide_turns_at_k_moving_and_is_sampled():
+    """Spec §4: a span whose ends the slide moves apart takes k_moving (5·d for CF9) and is checked at every pose."""
+    rules, _ = _rules(cables=(), side="CF9_4X05")
+    turn = rules["cside:turn"]
+    assert turn.passed and "R27.5 (k_moving: its ends move apart)" in turn.message, turn.message
+    assert rules["cside:rated"].passed and "CF9_4X05 is rated for a moving chain" in rules["cside:rated"].message
+
+
+def test_an_unrated_cable_in_a_chain_warns_naming_a_rated_one():
+    plain = CableSpec("PLAIN4", od=5 * mm, cores=4, flex_rated=False)
+    rules, _ = _rules(cables=(plain,))
+    rated = rules["c0:rated"]
+    assert rated.warns == "cable-unrated" and "PLAIN4 is not rated for a moving chain or span" in rated.message and \
+        "CF9_INI_4X034" in rated.message, rated.message
+    assert not rules["c0:bend"].passed  # its 10·d is 50: R48 too tight
+
+
+def test_a_motion_left_out_of_by_is_refused():
+    class Bare(Rig):
+        def checks(self):
+            yield from cables_ok(self, by=[])
+
+    result = build(Bare())
+    [check] = [c for c in result.checks if c.name.startswith("cables_ok")]
+    assert not check.passed and "c0's j0 moves with carriage's motion, which by= does not list" in check.message
+
+
+def test_a_pose_is_named_as_its_override():
+    """Decision 21: `-o pos=...` (the root's own parameter), a slide given a plain number has none."""
+    from aicad.parts.cable_checks import override_of
+
+    rig = Rig()
+    rig.record()
+    assert override_of(rig.slide) == "pos"
+    loose = mech.Slide(rig.carriage, along="+x", range=(-150 * mm, 150 * mm), at=0 * mm)
+    assert override_of(loose) is None

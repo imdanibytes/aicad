@@ -55,7 +55,12 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              # coupler's rating
              "backdrives", "stall-thrust",
              # R1: a foot loaded under its window (it isolates poorly)
-             "foot-load")
+             "foot-load",
+             # W1: cables_ok's warnings: a stock lead that can't turn at its typical 10·d, a cable not rated for a
+             # moving chain, a clamp past 30·d or the fixed end's removed, a terminal over its rating, separators
+             # unpublished, a compartment over 60%, a narrow chain with a large radius
+             "cable-turn", "cable-unrated", "cable-clamp", "cable-current", "chain-separator", "chain-fill",
+             "chain-narrow")
 # The allowable codes whose diagnostics carry `flags` (what they flagged), so `allow(code, on=x)` can narrow
 # them to one feature, instance, face or port (M2d Task 3). The rest flag nothing narrower than their part
 # (`exceeds-build-volume` measures the whole body): `on=` is refused for them, and they are allowed whole.

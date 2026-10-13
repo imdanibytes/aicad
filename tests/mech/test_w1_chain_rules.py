@@ -245,6 +245,31 @@ def test_an_unrated_cable_in_a_chain_warns_naming_a_rated_one():
     assert not rules["c0:bend"].passed  # its 10·d is 50: R48 too tight
 
 
+def test_the_rated_cable_named_matches_its_section_and_shield():
+    """W1 fixes (task 5 minor): an unrated shielded 4 x 1.5mm² spindle cable was pointed at CF9_INI_4X034 (0.34mm²,
+    unshielded); the row named carries its current and its shield: CF10_4G15C."""
+    from aicad.core.units import mm2
+
+    plain = CableSpec("PLAIN_SPINDLE", od=8 * mm, cores=4, mm2=1.5 * mm2, shielded=True, flex_rated=False)
+    rated = _rules(cables=(plain,))[0]["c0:rated"]
+    assert rated.warns == "cable-unrated" and "CF10_4G15C, or allow('cable-unrated'" in rated.message, rated.message
+
+
+def test_the_chain_lines_say_what_they_can_and_cannot_read():
+    """W1 fixes (task 5 minors): fill reads no compartment when the slots overflow the width (it gave 64% of a 20mm
+    chain and every compartment under 60%); mass counts nothing twice when no cable weighs anything; the stack
+    record's unpublished separator is refused, not typical, and a given one declared."""
+    rules, _ = _rules(chain_name="IGUS_08_20_R48", cables=("CF10_4G15C",) * 3)
+    assert "its slots overflow its 20mm width (the width line): no compartment read" in rules["chain:fill"].message
+    assert rules["chain:fill"].warns is None
+    lapp, _ = _rules(chain_name="IGUS_08_30_R48", cables=("LAPP_SERVO_FD796CP_4G15",))
+    assert "none weighs anything in mass(), so nothing is counted twice" in lapp["chain:mass"].message
+    assert "mass() counts them twice" in _rules()[0]["chain:mass"].message
+    for params, kind in (({}, "refused"), ({"separator": 1.5 * mm}, "declared")):
+        stack = _rules(params=params)[0]["chain:stack"]
+        assert {i.name: i.provenance for i in stack.inputs}["separator"] == kind
+
+
 def test_a_motion_left_out_of_by_is_refused():
     class Bare(Rig):
         def checks(self):
@@ -400,3 +425,37 @@ def test_a_pose_is_named_as_its_override():
     assert override_of(rig.slide) == "pos"
     loose = mech.Slide(rig.carriage, along="+x", range=(-150 * mm, 150 * mm), at=0 * mm)
     assert override_of(loose) is None
+
+
+SHARED = 0 * mm  # one object, two parameters' default
+
+
+class Inner(Assembly):
+    pos: Length = 0 * mm
+
+    def build(self):
+        self.carriage = Carriage()
+        self.slide = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=self.pos)
+
+
+def test_a_pose_below_the_root_is_named_by_its_path_and_never_guessed():
+    """Decision 21 below the root (`-o outer.inner.pos=`), and W1 fixes (task 5 minor): two parameters holding one
+    shared object can't say which the slide reads; it named the last, now none (the slide's label is used)."""
+    from aicad.parts.cable_checks import override_of
+
+    class Outer(Assembly):
+        def build(self):
+            self.inner = Inner(pos=12 * mm)
+
+    class Two(Assembly):
+        a: Length = SHARED
+        b: Length = SHARED
+
+        def build(self):
+            self.inner = Inner(pos=self.a)
+
+    outer, two = Outer(), Two()
+    outer.record()
+    two.record()
+    assert override_of(outer.inner.slide) == "outer.inner.pos"
+    assert override_of(two.inner.slide) is None

@@ -37,7 +37,8 @@ COLUMNS = (("cable", "cable"), ("spec", "spec"), ("cores", "cores"), ("mm2", "mm
            ("g/m", "g_per_m"), ("weight g", "weight"))
 # how a record's provenance reads on the cut list
 SAID = {"datasheet": "sourced", "typical": "typical", "declared": "parameter", "measured": "measured",
-        "derived": "derived"}
+        "derived": "derived", "refused": "refused"}
+LABELLED = ("od", "end a", "end b", "slack", "loop")  # the terms shown with their provenance (spec §7)
 
 
 class CableExportBlocked(AicadError):
@@ -107,12 +108,13 @@ def cut_list(root: str, records: dict, chains: list, warnings: list) -> str:
         for _, name in COLUMNS:
             item = got.get(name)
             text = "" if item is None else _plain(item.value)
-            if name in ("end a", "end b", "slack") and item is not None and text:
-                text += f" ({SAID.get(item.provenance, item.provenance)})"
+            if name in LABELLED and item is not None and text and not (name == "loop" and not item.value.value):
+                exit_ = name.startswith("end") and item.provenance == "derived"  # a part's own exit: none taken
+                text += " (none: its lead starts there)" if exit_ else f" ({SAID.get(item.provenance, item.provenance)})"
             if name in ("worst", "shortest") and not text:
                 text = "as built"
             if name == "cut" and given != "":  # a stock lead, or a length= cable: it comes in its length
-                text = f"{_plain(given)} ({'stock' if got['given'].provenance == 'datasheet' else 'given'}: not cut)"
+                text = f"{_plain(given)} ({'given' if got['given'].provenance == 'declared' else 'stock'}: not cut)"
             if name == "band" and given != "":
                 text = ""
             cells.append(text.replace("\t", " "))
@@ -123,7 +125,7 @@ def cut_list(root: str, records: dict, chains: list, warnings: list) -> str:
         spec = got["spec"].value
         if got["given"].value != "":  # never bought by the metre: a motor's own lead, or a cable already cut
             kept.append(f"{path} ({spec}, {_plain(got['given'].value)}mm "
-                        f"{'stock lead' if got['given'].provenance == 'datasheet' else 'given length='})")
+                        f"{'given length=' if got['given'].provenance == 'declared' else 'stock lead'})")
         else:
             metres[spec] = metres.get(spec, 0.0) + got["cut"].value.value / 1000
         for end in "ab":

@@ -151,6 +151,17 @@ def test_a_stock_lead_is_not_cut(rules):
     assert _inputs(length)["given"].value == 300
 
 
+def test_the_length_record_names_each_values_source(rules):
+    """W1 fixes (task 6 minor 3): a catalogue row's values are its maker's (LEAD_23HS22, sourced, read "typical" for
+    not being flex-rated; CF10_4X05C's section and weight named no source); the slack names its own."""
+    lead = {i.name: i for i in rules["lead:length"].inputs}
+    z = {i.name: i for i in rules["z:length"].inputs}
+    assert lead["spec"].provenance == "datasheet" and "Oz Robotics" in lead["spec"].source
+    assert lead["od"].provenance == "typical" and lead["given"].provenance == "datasheet"
+    assert z["mm2"].source.startswith("igus") and z["g_per_m"].source.startswith("igus")
+    assert z["slack"].source.startswith("Solid Edge") and z["cut"].source.startswith("rounded up to 10mm (Autodesk")
+
+
 def test_a_cable_given_a_length_must_reach_with_it():
     reaches = _rules(z_length=300.0)["z:reaches"]
     assert not reaches.passed and "its length= 300mm" in reaches.message, reaches.message

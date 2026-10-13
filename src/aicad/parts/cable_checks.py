@@ -66,6 +66,14 @@ def chains_of(cables) -> tuple:
     return tuple({id(c): c for cable in cables for c in cable.chains}.values())
 
 
+def chain_cables(chain) -> tuple:
+    """Every cable in the model that rides `chain`, in tree order (Decision 19): a chain's rules read them all, and
+    its layout lays them all (`aicad.kernel.cable_checks.chain_layout`)."""
+    from aicad.parts.cables import model_cables
+
+    return tuple(c for c in model_cables(chain) if any(chain is x for x in c.chains))
+
+
 def _assemblies(top) -> list:
     out = [top]
     for c in top.children.values():
@@ -142,19 +150,20 @@ def override_of(motion) -> str | None:
     """The `-o` override that sets where `motion` is (W1 spec §5, Decision 21): the parameter, at its own assembly or
     the highest above it, holding the very value given as its `at=` (`Slide(..., at=self.pos)` in an assembly built
     `XStage(pos=self.x_pos)`): a root's bare (`x_pos`), another's by its path (`router.x.pos`); None when no parameter
-    holds it."""
+    holds it, or when two of that assembly's parameters hold the very same object (a shared default: which one the
+    slide reads can't be told, so the pose is named by its label)."""
     value = getattr(motion, "at_value", None)
     if value is None:
         return None
     found, holder = None, motion.part.owner
     while holder is not None:
-        for name in type(holder)._param_specs:
-            if vars(holder).get(name) is value:
-                found = (holder, name)
+        names = [name for name in type(holder)._param_specs if vars(holder).get(name) is value]
+        if names:
+            found = (holder, names)
         holder = holder.owner
-    if found is None:
+    if found is None or len(found[1]) > 1:
         return None
-    part, name = found
+    part, [name] = found
     return name if part.owner is None else f"{part.path}.{name}"
 
 
@@ -169,7 +178,6 @@ def cables_ok(machine, *, by=()) -> tuple:
     from aicad.kits.mech.checks import motion_of, unexported
     from aicad.kits.mech.slide import Exported, Slide
     from aicad.kits.mech.swing import Swing
-    from aicad.parts.cables import model_cables
 
     source = caller_source()
     if not isinstance(machine, Assembly):
@@ -222,7 +230,6 @@ def cables_ok(machine, *, by=()) -> tuple:
     out = [CableRule(machine, c, rule, motions, name=f"cables_ok({short_name(c)}): {rule}", source=source)
            for c in cables for rule in RULES]
     for chain in chains_of(cables):
-        riding = tuple(c for c in model_cables(chain) if any(chain is x for x in c.chains))
-        out += [ChainRule(machine, chain, riding, rule, name=f"cables_ok({short_name(chain)}): {rule}", source=source)
+        out += [ChainRule(machine, chain, chain_cables(chain), rule, name=f"cables_ok({short_name(chain)}): {rule}", source=source)
                 for rule in CHAIN_RULES]
     return tuple(out)

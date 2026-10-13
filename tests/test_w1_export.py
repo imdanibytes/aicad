@@ -120,12 +120,14 @@ def test_a_row_per_cable_with_its_terms(written):
     records = _records(result)
     assert rows["rig.z"]["cut mm"] == f"{records['rig.z']['cut'].value:g}"  # each by its full path, as export's
     z = rows["rig.z"]
-    assert (z["spec"], z["cores"], z["mm2"], z["od mm"]) == ("CF10_4X05C", "4", "0.5", "7")
+    assert (z["spec"], z["cores"], z["mm2"], z["od mm"]) == ("CF10_4X05C", "4", "0.5", "7 (sourced)")
     assert z["end a"] == "JST_XH" and z["end a mm"] == "10 (typical)" and z["end b mm"] == "11 (sourced)"
     assert z["slack"] == "0.05 (typical)" and z["band mm"] == "51" and z["g/m"] == "68"
     assert z["clamp marks from end a"].startswith("chain.moving 167.5mm; chain.fixed ")
     lead = rows["rig.lead"]  # the 17HS19's own 1000mm lead: not cut
-    assert lead["end a mm"] == "0 (measured)" and lead["chain mm"] == "0" and lead["worst pose"] == "as built"
+    assert lead["end a mm"] == "0 (none: its lead starts there)" and lead["chain mm"] == "0" and \
+        lead["worst pose"] == "as built"  # W1 fixes (task 7 minor 2): "measured" is no provenance the spec has
+    assert lead["od mm"] == "4 (typical)" and lead["slack"] == "" and lead["loop mm"] == "0"  # a lead's od: typical
     assert lead["cut mm"] == "1000 (stock: not cut)" and lead["band mm"] == ""
 
 

@@ -6,12 +6,13 @@
 - A drag chain is drawn as its open channel but measured and swept as R1's closed envelope (soundness 3): a part
   dipping into its open side, or onto the cables riding it, is met as R1 met it.
 """
+import math
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from aicad import Assembly, Box, Datum, Length, Part, build, deg, mm, no_interference
-from aicad.kernel.measure import Sample, _jumped, _refine
 from aicad.kits import mech
 from aicad.parts import Cable, DragChain
 
@@ -91,29 +92,47 @@ def test_a_swing_with_its_cable_clear_passes():
 
 def _jumping(touch=(0.6, 0.62), jump_at=0.61):
     """A fake pair for `_refine`: 60mm apart at both steps of a 100mm stroke but touching over `touch`, and a cable
-    whose span changes shape at `jump_at` (`_jumped`'s reading)."""
+    whose pieces change at `jump_at` (`_cable_moved` reads None there: its motion inf)."""
+    from aicad.kernel.measure import Sample
+
     decl = SimpleNamespace(clear=SimpleNamespace(value=1e-6), stroke=100.0, ts=(0.0, 1.0))
 
     def probe(t):
         inside = touch[0] < t < touch[1]
         return (0.0, Sample(f"t {t}", "a", "b", 0.0, (0, 0, 0))) if inside else (60.0, None)
 
-    return decl, probe, (lambda t0, t1: t0 < jump_at < t1)
+    return decl, probe, (lambda t0, t1: math.inf if t0 < jump_at < t1 else 0.0)
 
 
 def test_an_interval_where_a_cable_jumps_is_bisected():
     """Task 3 review I1's second half: the bound does not hold across a change of a span's shape (an arc-line-arc
     becoming its chord, Decision 33's jump), so two readings that sum past it prove nothing there."""
-    decl, probe, jump = _jumping()
+    from aicad.kernel.measure import _refine
+
+    decl, probe, motion = _jumping()
     assert _refine(decl, probe, [60.0, 60.0], [False, False], True, True) is None  # the bound alone: proved apart
-    k, sample = _refine(decl, probe, [60.0, 60.0], [False, False], True, True, jump)
+    k, sample = _refine(decl, probe, [60.0, 60.0], [False, False], True, True, motion)
     assert k == 0 and sample.label.startswith("t 0.60")
 
 
-def test_a_cable_jumps_where_a_span_breaks_or_its_length_outruns_the_bound():
-    assert not _jumped([(False, 200.0)], [(False, 205.0)], 10.0)
-    assert _jumped([(False, 200.0)], [(True, 150.0)], 100.0)  # it can't turn at one of them: drawn as its chord
-    assert _jumped([(False, 200.0)], [(False, 230.0)], 10.0)  # the shortest word changed
+def test_a_cable_moving_faster_than_its_share_widens_the_bound():
+    """A 3D span's near half turn swings its arc's plane faster than its ends move (a 178deg arc: 2.9 times a swing's
+    (r + 2R)·Δφ): the measured motion is the bound's when larger."""
+    from aicad.kernel.measure import _refine
+
+    decl, probe, _ = _jumping(touch=(0.3, 0.32), jump_at=2.0)
+    assert _refine(decl, probe, [60.0, 60.0], [False, False], True, True, lambda t0, t1: 0.0) is None
+    k, sample = _refine(decl, probe, [60.0, 60.0], [False, False], True, True, lambda t0, t1: 3000.0 * (t1 - t0))
+    assert k == 0 and sample.label.startswith("t 0.3")
+
+
+def test_a_cables_motion_is_its_points_and_nothing_across_a_change_of_pieces():
+    from aicad.kernel.measure import _cable_moved
+
+    one = (np.array([[0.0, 0, 0], [10.0, 0, 0]]),)
+    keys = (("span0", "Line"),)
+    assert [list(m) for m in _cable_moved((keys, (2,), one), (keys, (2,), (one[0] + [0, 3, 4],)))] == [[5.0, 5.0]]
+    assert _cable_moved((keys, (2,), one), ((("span0", "Arc"),), (2,), one)) is None  # a chord now: no bound
 
 
 CHAIN_TOP = 20.0 + 2 * 38.0 + 19.3  # an IGUS_08_20_R38 on a 20mm tray: its upper run's top, 115.3
@@ -189,3 +208,99 @@ def test_a_part_dipping_onto_a_chains_cable_is_met():
 
     [turns] = build(Loaded()).checks
     assert not turns.passed and "loaded.chain and loaded.bar touch or overlap" in turns.message, turns.message
+
+
+C0 = (-180.0, -220.0, -150.0)
+POST = (-139.016, -176.861, -125.458)  # on the cable's centre line at x = y = 37.5mm, 35mm from every line
+
+
+class FrameEnd(Part):
+    process = "none"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, 20 * mm).at(15 * mm, 0 * mm, 0 * mm)
+        self.out_frame = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="-x")
+        self.port("out", self.out_frame)
+
+
+class Head(Part):
+    process = "none"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, 10 * mm).at(0 * mm, 0 * mm, -10 * mm)
+        self.in_frame = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")  # the cable comes down into it
+        self.port("end", self.in_frame)
+
+
+class Cube(Part):
+    process = "none"
+    material = "aluminium_6061"
+    size: Length = 1 * mm
+
+    def build(self):
+        self.body = Box(self.size, self.size, self.size)
+
+
+class Plotter(Assembly):
+    """Soundness review 1 (r1): a cable from a fixed port to a head that X and Y both move (no chain), each ±75mm,
+    and a post the cable meets only at poses near x = y = 37.5mm, between every line of G2b's grid."""
+
+    size: Length = 1 * mm
+    lift: Length = 0 * mm  # the post raised off the cable's way
+
+    def build(self):
+        self.frame = FrameEnd()
+        self.gantry = Cube(size=10 * mm).at(400 * mm, 400 * mm, 400 * mm)
+        self.head = Head().at(*(c * mm for c in C0))
+        self.post = Cube(size=self.size).at(POST[0] * mm, POST[1] * mm, POST[2] * mm - self.size / 2 + self.lift)
+        self.y = mech.Slide(self.gantry, along="+y", range=(-75 * mm, 75 * mm), at=0 * mm, carried=[self.head])
+        self.x = mech.Slide(self.head, along="+x", range=(-75 * mm, 75 * mm), at=0 * mm)
+        self.cable = Cable("CF130UL_4G05", ends=(self.frame.out, self.head.end))
+
+    def checks(self):
+        yield mech.turns(self, [self.x, self.y])
+
+
+@pytest.mark.parametrize("size", [1, 20])
+def test_a_cable_two_slides_bend_is_swept_over_the_whole_box(size):
+    """The verifier's: a 1mm post (4 poses of a 2.5mm grid touch) and a 20mm block (192 of 3721), none on a line."""
+    [turns] = build(Plotter(size=size * mm)).checks
+    assert not turns.passed and "plotter.cable and plotter.post touch or overlap" in turns.message, turns.message
+    x, y = (float(turns.message.split(f"{w} at ", 1)[1].split("mm", 1)[0]) for w in ("head", "gantry"))
+    assert 0 < x < 75 and 0 < y < 75, turns.message  # inside the box, off its lines
+
+
+def test_a_cable_two_slides_bend_clear_of_a_post_passes():
+    [turns] = build(Plotter(lift=-40 * mm)).checks  # 13.5mm from the cable at its nearest (a 5mm pose grid)
+    assert turns.passed and "proved apart over the whole box" in turns.message, turns.message
+
+
+def test_a_belt_whose_idler_a_swing_moves_is_re_solved():
+    """Soundness review minor 8 / Task 3 review minor 7: since W1 a swing re-solves a belt it moves a wrap or a clamp
+    of (a swing-arm tensioner), as a stroke does; before, it swept the band as built and read its idler touching it."""
+    from tests.mech.test_belt_motion import Axis, FarPost
+
+    class Pivot(Part):
+        process = "none"
+        material = "aluminium_6061"
+
+        def build(self):
+            self.body = Box(6 * mm, 6 * mm, 4 * mm).at(300 * mm, 30 * mm, -10 * mm)
+            self.f = Datum.frame(at=(300 * mm, 30 * mm, -8 * mm), normal="+z")
+            self.port("axis", self.f)
+
+    class Swung(Axis):
+        post = FarPost
+
+        def build(self):
+            super().build()
+            self.pivot = Pivot()
+            self.arm = mech.Swing(self.idler, about=self.pivot.axis, range=(0 * deg, 3 * deg))
+
+        def checks(self):
+            yield mech.turns(self, self.arm)
+
+    [turns] = build(Swung()).checks
+    assert turns.passed and "re-solved at every step" in turns.message, turns.message

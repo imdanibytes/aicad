@@ -58,6 +58,7 @@ from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 
+import numpy as np
 from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
@@ -2016,6 +2017,14 @@ class _Bands:
         base = found[0]
         return tuple(round(c - b, 9) for t in found for c, b in zip(t, base)), base
 
+    def shift(self, name: str, moves: dict) -> tuple:
+        """How far `moves` puts the belt or cable `name` from the solve `solved` gives it there (W1 review fixes): one
+        solved before at the same moves up to a common translation is that solve, unmoved (`placed` moves its unit
+        by this); (0, 0, 0) for its own."""
+        sig = self._signature(self.belts[name], moves)
+        entry = None if sig is None else self._shapes.get((name, sig[0]))
+        return (0.0, 0.0, 0.0) if entry is None else tuple(a - b for a, b in zip(sig[1], entry[0]))
+
     def placed(self, name: str, moves: dict, key) -> tuple[_Unit, gp_Trsf | None]:
         """The belt `name`'s band at `moves` as `(unit, transform)`: a band solved before at the same moves up to a
         common translation is that unit, moved by it (None: not moved); else its own, in the world. A drag chain
@@ -2179,36 +2188,88 @@ def _probe(node: Built, decl: RigidSweep, ux: _Unit | None, uy: _Unit | None, x:
     return at
 
 
-def _cable_shapes(bands: "_Bands", names: list, moves: dict, key) -> list:
-    """Each free span of the re-solved cables `names` at `moves` (`key` names the step or probe): whether it can't
-    turn, and its length."""
-    return [(f.span is None, f.length) for name in names for f in bands.solved(name, moves, key).free]
+MOTION_SAFETY = 1.5  # a cable's measured motion (`_cable_moved`) is taken this many times over: its points between
+# the poses read, and inside a cell, may move a little past what the poses read show (W1 review fixes)
+POINT_SPACING = 2.0  # mm: a cable piece's centre line is read at points this far apart at most (`_piece_points`)
+ARC_POINTS = 17  # an arc's points read for its motion between two poses (`_cable_points(..., "ends")`)
 
 
-def _jumped(a: list, b: list, limit: float) -> bool:
-    """Whether a cable's spans changed shape between two poses (`_cable_shapes`): one can turn at one and not the
-    other, or its length changed by more than `limit`, the most its ends' motion moves it (Decision 33's jump: the
-    shortest word changing)."""
-    return any(p[0] != q[0] or abs(p[1] - q[1]) > limit + 1e-9 for p, q in zip(a, b))
+def _piece_points(piece, n: int):
+    """`n` points along a cable piece's centre line at even fractions of it, (n, 3)."""
+    from aicad.parts.cable_path import Line
+
+    f = np.linspace(0.0, 1.0, n)[:, None]
+    if isinstance(piece, Line):
+        return np.asarray(piece.start) + f * (np.asarray(piece.end) - np.asarray(piece.start))
+    centre, start, t = (np.asarray(v, dtype=float) for v in (piece.centre, piece.start, piece.tangent))
+    side = (centre - start) / piece.radius
+    a = f * piece.angle
+    return centre - piece.radius * np.cos(a) * side + piece.radius * np.sin(a) * t
 
 
-def _cable_jump(node: Built, decl: RigidSweep, bands: "_Bands", x: Built, y: Built, units: dict, scale: float):
-    """`jump(t0, t1)` for `_refine` when `x` or `y` is a re-solved cable (W1 fix, Task 3 review I1): whether its spans
-    change shape between t0 and t1 (`_jumped`, `scale` the stroke's bound per unit of t), solved as the probe solves
-    them; None for a pair with no cable."""
+def _cable_points(solved, counts=None, shift=(0.0, 0.0, 0.0)):
+    """`(keys, counts, points)` of a solved cable's drawn free pieces (`kernel.cables.drawn`, as its sweep unit holds
+    them): each piece's tag and kind, how many points it is read at (`counts`; None: at most `POINT_SPACING` apart;
+    "ends": a line at its ends, whose points' moves lie between theirs, an arc at `ARC_POINTS`, the same at any
+    pose), and those points, moved by `shift`."""
+    from aicad.kernel.cables import drawn
+    from aicad.parts.cable_path import Line
+
+    pieces = drawn(solved, free_only=True)
+    keys = tuple((tag, type(p).__name__) for tag, p in pieces)
+    if counts == "ends":
+        counts = tuple(2 if isinstance(p, Line) else ARC_POINTS for _, p in pieces)
+    elif counts is None:
+        counts = tuple(max(3, min(256, math.ceil(p.length / POINT_SPACING) + 1)) for _, p in pieces)
+    move = np.asarray(shift, dtype=float)
+    return keys, counts, [_piece_points(p, n) + move for (_, p), n in zip(pieces, counts)]
+
+
+def _placed_points(bands: "_Bands", name: str, moves: dict, key, counts=None):
+    """`_cable_points` of the cable `name` re-solved at `moves` (`key` names the pose), where they put it."""
+    return _cable_points(bands.solved(name, moves, key), counts, bands.shift(name, moves))
+
+
+def _cable_moved(a, b) -> list | None:
+    """Each point's displacement between two readings of one cable (`_cable_points`, read at the same counts), per
+    piece; None when its pieces differ (a span that can't turn at one pose and can at the other, drawn as its chord:
+    no bound holds across that)."""
+    if a[0] != b[0]:
+        return None
+    return [np.linalg.norm(q - p, axis=1) for p, q in zip(a[2], b[2])]
+
+
+def _cable_motion(node: Built, decl: RigidSweep, bands: "_Bands", x: Built, y: Built, units: dict):
+    """`motion(t0, t1)` for `_refine` when `x` or `y` is a re-solved cable (W1 review fixes: soundness 2, Task 3 review
+    I1): the farthest any point of its centre line moves between t0 and t1, solved as the probe solves it, times
+    `MOTION_SAFETY` (inf when its pieces change: `_cable_moved`); None for a pair with no cable. Measured, as a 3D
+    span's half turn swings its arc's plane faster than any bound by its ends (a 178deg arc read 2.9 times its swing's
+    (r + 2R)·Δφ)."""
     names = [k for k in (rel(node, x.part), rel(node, y.part)) if k in bands.belts and _is_cable(bands.belts[k])]
     if not names:
         return None
     follows = {rel(node, p) for f in decl.followers for p in f.moving}
     lifted = rel(node, x.part) in follows or rel(node, y.part) in follows
+    read: dict = {}
 
-    def shape(t: float) -> list:
-        moves = _step_moves(node, decl, decl.between(t)[1])
-        if lifted:
-            moves = _followed(node, decl, moves, units, None, 0)
-        return _cable_shapes(bands, names, moves, ("t", t))
+    def points(t: float) -> list:
+        if t not in read:
+            moves = _step_moves(node, decl, decl.between(t)[1])
+            if lifted:
+                moves = _followed(node, decl, moves, units, None, 0)
+            read[t] = [_placed_points(bands, n, moves, ("t", t), "ends") for n in names]
+        return read[t]
 
-    return lambda t0, t1: _jumped(shape(t0), shape(t1), (t1 - t0) * scale)
+    def motion(t0: float, t1: float) -> float:
+        most = 0.0
+        for a, b in zip(points(t0), points(t1)):
+            moved = _cable_moved(a, b)
+            if moved is None:
+                return math.inf
+            most = max([most, *(float(m.max()) for m in moved if len(m))])
+        return MOTION_SAFETY * most
+
+    return motion
 
 
 def _first_touch(decl: RigidSweep, probe, t0: float, t1: float, sample: Sample | None) -> Sample | None:
@@ -2225,22 +2286,25 @@ def _first_touch(decl: RigidSweep, probe, t0: float, t1: float, sample: Sample |
 
 
 def _refine(decl: RigidSweep, probe, values: list, touching: list, translates: bool,
-            both: bool = False, jump=None) -> tuple[int, Sample] | None:
+            both: bool = False, motion=None) -> tuple[int, Sample] | None:
     """A continuous sweep's pair between its steps (D1): its first touch along the stroke, found after step k,
     as `(k, sample)`, else None. Between two steps it is apart at, where their distances (or their boxes' gaps,
     lower bounds) sum to no more than the stroke moved between them, it may meet there: bisect (`translates`
     only: the 1-Lipschitz bound of a translation; `both`, each unit moving, doubles it) until proved apart or
     touching, down to `REFINE` of stroke. Before a step it touches at, bisect from the step before
-    (`_first_touch`). A touch found is moved back to where the parts first meet. `jump(t0, t1)` (W1 fix: a
-    re-solved cable, `_cable_jump`): the bound does not hold across an interval where a span changes shape, so
-    such an interval is bisected however far apart its ends read."""
+    (`_first_touch`). A touch found is moved back to where the parts first meet. `motion(t0, t1)` (W1 review
+    fixes: a re-solved cable, `_cable_motion`): how far its points move, measured, which the bound takes in place of
+    its share when larger (inf where a span changes shape: bisected however far apart its ends read)."""
     clear = decl.clear.value
     scale = decl.stroke * (2.0 if both else 1.0)
 
     def walk(t0: float, d0: float, t1: float, d1: float):
         if (t1 - t0) * decl.stroke <= REFINE:
             return None
-        if d0 + d1 > (t1 - t0) * scale + 2 * clear and (jump is None or not jump(t0, t1)):
+        bound = (t1 - t0) * scale
+        if motion is not None:
+            bound = max(bound, (t1 - t0) * decl.stroke + motion(t0, t1))
+        if d0 + d1 > bound + 2 * clear:
             return None
         tm = (t0 + t1) / 2
         dm, hit = probe(tm)
@@ -2443,10 +2507,18 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
                 scale = decl.stroke * (2.0 if _both_move(node, x, y, moving, bands) else 1.0)
                 names = [n for n in (rel(node, x.part), rel(node, y.part))
                          if n in bands.belts and _is_cable(bands.belts[n])]
-                shapes = [_cable_shapes(bands, names, moves, ("step", k)) for k, (_, moves) in enumerate(steps)]
-                if any(gap[k] + gap[k + 1] <= (decl.ts[k + 1] - decl.ts[k]) * scale + 2 * SWEEP_MARGIN or
-                       _jumped(shapes[k], shapes[k + 1], (decl.ts[k + 1] - decl.ts[k]) * scale)
-                       for k in range(len(gap) - 1)):
+                read = [[_placed_points(bands, n, moves, ("step", k), "ends") for n in names]
+                        for k, (_, moves) in enumerate(steps)]
+
+                def bound(k: int) -> float:  # W1 review fixes: a cable's measured motion, when it outruns its share
+                    dt = decl.ts[k + 1] - decl.ts[k]
+                    moved = [_cable_moved(a, b) for a, b in zip(read[k], read[k + 1])]
+                    if any(m is None for m in moved):
+                        return math.inf
+                    most = max((float(v.max()) for m in moved for v in m if len(v)), default=0.0)
+                    return max(dt * scale, dt * decl.stroke + MOTION_SAFETY * most)
+
+                if any(gap[k] + gap[k + 1] <= bound(k) + 2 * SWEEP_MARGIN for k in range(len(gap) - 1)):
                     if between is not None:  # never measured at a step: it may meet between two, refined below
                         between.append((x.part.path, y.part.path))
                     continue
@@ -2492,9 +2564,8 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
                 probe = _probe(node, decl, None if rel(node, x.part) in bands else _unit(units, x),
                                None if rel(node, y.part) in bands else _unit(units, y), x, y, axis, bands, units)
                 both = _both_move(node, x, y, moving, bands)
-                jump = _cable_jump(node, decl, bands, x, y, units, decl.stroke * (2.0 if both else 1.0))
                 found = _refine(decl, probe, values[key], touching.get(key, [False] * len(steps)),
-                                _refines(node, x, y, turning), both, jump)
+                                _refines(node, x, y, turning), both, _cable_motion(node, decl, bands, x, y, units))
                 if found is not None:
                     later.setdefault(found[0], []).append(found[1])
     return [s for k in range(len(steps)) for s in (*per_step[k], *later.get(k, ()))]
@@ -3117,6 +3188,193 @@ class _Axis:
         return out
 
 
+CELL_POSES = 20_000  # poses a cable's box (`_cable_box`) reads at most before it gives up, failing (never a pass)
+
+
+def _bent_cable(grid, a, b) -> bool:
+    """Whether `a` or `b` is a cable some slide of the box bends (W1 review fix, soundness 1): its shape at a pose
+    inside the box is not one of its shapes on the lines of the others' positions (G2b's argument, every point of a
+    belt's loop present at one end of the range or at neither, is a band's), so the pair is proved over the whole box
+    (`_cable_box`)."""
+    return any(_is_cable(p) and any(p is x for x in grid.bent[i]) for p in (a, b) for i in range(len(grid.slides)))
+
+
+def _speed(grid, part, i: int) -> float:
+    """How far `grid.slides[i]` moves any point of `part`, per mm of its travel, at most: a cable or a belt it bends 2
+    (its points no faster than its fastest holder, doubled as a re-solved band's bound is: G2b, `_both_move`), a part
+    it moves (a band it moves whole, a drag chain's loop: its moving end goes with the carriage) 1, else 0."""
+    if any(part is x for x in grid.bent[i]):
+        return 2.0
+    return 1.0 if grid.moves(part, i) else 0.0
+
+
+def _box_distances(points, box) -> "np.ndarray":
+    """Each point's distance to an axis-aligned box (`Bnd_Box`), 0 inside it."""
+    if box.IsVoid():
+        return np.full(len(points), math.inf)
+    lo, hi = box.CornerMin(), box.CornerMax()
+    low, high = np.array([lo.X(), lo.Y(), lo.Z()]), np.array([hi.X(), hi.Y(), hi.Z()])
+    return np.linalg.norm(np.maximum(np.maximum(low - points, points - high), 0.0), axis=1)
+
+
+def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
+    """A pair with a cable some slide of the box bends (`_bent_cable`), proved apart over the whole box of its slides
+    (W1 review fix, soundness 1: G2b's lines missed a post the cable meets on a 5mm patch between them). The box is
+    cut into cells, each read at its centre: the cable re-solved there (`_Bands`), and each point of its centre line
+    (`_cable_points`) taken as far from the other as its piece is (its centre line's distance less its radius, else
+    its box's gap) or as the point is from the other's box (a point between two read: the nearer, less half their
+    spacing), less how far it moves within the cell (the most it moves to the cell's corners and its edges' and
+    faces' middles, measured, `MOTION_SAFETY` times over) and the most the other moves (`_speed`). A cell whose
+    every point stays clear so is proved; else it is cut in three across the slide that moves the pair most, down
+    to `REFINE` (a continuous sweep's floor). A cell where the cable's pieces change (a span that can't turn at some
+    of its poses) proves nothing. `(failure, nearest, poses)`: the first touch found, a `CheckResult` (None: proved);
+    the nearest reading `(distance, label, where, a path, b path)`; how many poses were read. Past `CELL_POSES`, a
+    failure that names the nearest (never a pass)."""
+    import heapq
+
+    grid = decl.grid
+    m = len(grid.slides)
+    lo, hi = [s.lo for s in grid.slides], [s.hi for s in grid.slides]
+    cable, other = (a, b) if _is_cable(a) else (b, a)
+    speed = [_speed(grid, a, i) + _speed(grid, b, i) for i in range(m)]
+    others = [_speed(grid, other, i) for i in range(m)]
+    r = cable.spec.od.value / 2
+
+    def pose(p):
+        at, _, _ = grid.line(0, tuple(p[1:]))
+        return at((p[0] - lo[0]) / (hi[0] - lo[0]) if hi[0] > lo[0] else 0.0)
+
+    line = RigidSweep(steps=(), pairs=((a, b),), between=pose, belts=tuple(x for x in decl.belts if x is a or x is b),
+                      fix=decl.fix, source=decl.source, name=decl.name, allow=decl.allow)
+    store = {k: shared.setdefault(k, {}) for k in ("chain_shapes", "chain_units")}
+    if "chains" in shared:
+        store["chains"] = shared["chains"]
+    bands = _Bands(node, line, store)
+    name = rel(node, cable)
+    pairs = _pairs(_unit_of(node, a, decl), _unit_of(node, b, decl))
+    clear, axis = decl.clear.value, _node_axis(node)
+    solves: dict = {}  # pose -> (the cable solved there, its shift): light, its pieces alone
+    exact: dict = {}  # (pose, pair, piece) -> its distance
+    read: set = set()  # the poses whose distances were read
+    nearest, poses = None, 0
+
+    def forget() -> None:  # a pose's units are read once: keep a long proof's memory bounded
+        bands._memo.clear()
+        bands._solved.clear()
+        store.get("shapes", {}).clear()
+
+    def solved(p, counts=None):
+        if p not in solves:
+            moves = _step_moves(node, line, pose(p)[1])
+            solves[p] = (bands.solved(name, moves, ("p", p)), bands.shift(name, moves))
+            forget()
+        return _cable_points(solves[p][0], counts, solves[p][1])
+
+    def axis_gap(p, i: int, uo, to) -> float:
+        """A lower bound on piece `i`'s distance from the other at pose `p`: its centre line's (an edge, a hundred
+        times faster than its pipe's faces), less its radius; 0 when a point of it lies inside the other."""
+        from aicad.kernel.cables import _edge, drawn
+        from aicad.parts.cable_path import moved_piece
+
+        shift = np.asarray(solves[p][1], dtype=float)
+        piece = moved_piece(drawn(solves[p][0], free_only=True)[i][1], lambda q: tuple(np.add(q, shift)))
+        other = uo.shape if to is None else uo.shape.Moved(TopLoc_Location(to))
+        if uo.holds([gp_Pnt(*piece.start)], to):
+            return 0.0
+        found = BRepExtrema_DistShapeShape(_edge(piece), other)
+        return max(found.Value() - r, 0.0) if found.IsDone() else 0.0
+
+    def around(c, h):  # the cell's corners, its edges' and faces' middles: where its points move to, read
+        return [tuple(ci + si * w for ci, si, w in zip(c, signs, h))
+                for signs in itertools.product((-1, 0, 1), repeat=m) if any(signs)]
+
+    def check(c, h):
+        """`(proved, sample, margin)` of the cell at centre `c`, half-widths `h`: the sample when the pair touches at
+        `c`; margin the least clearance read at `c` (the order: the nearest cells first)."""
+        nonlocal nearest, poses
+        keys, counts, points = solved(c)
+        moved = [np.zeros(n) for n in counts]
+        for k in around(c, h):
+            step = _cable_moved((keys, counts, points), solved(k, counts))
+            if step is None:  # its pieces change in the cell: no bound across that (its centre still read)
+                moved = [np.full(n, math.inf) for n in counts]
+                break
+            moved = [np.maximum(x, y) for x, y in zip(moved, step)]
+        spare = sum(o * w for o, w in zip(others, h))
+        label, motions = pose(c)
+        moves = _step_moves(node, line, motions)
+        if c not in read:
+            read.add(c)
+            poses += 1
+        margin, proved = math.inf, True
+        for j, (x, y) in enumerate(pairs):
+            ux, uy, tx, ty = _pair_units(units, bands, x, y, moves, ("p", c))
+            uc, uo, tc, to = (ux, uy, tx, ty) if x.part is cable else (uy, ux, ty, tx)
+            box = uo.box_at(to)
+            for i, unit in enumerate(uc.parts):
+                pts, move = points[i], MOTION_SAFETY * moved[i]
+                move = np.maximum(move[:-1], move[1:])  # a point between two read moves as far as either at most
+                gaps = _box_distances(pts, box) - r
+                half = np.linalg.norm(np.diff(pts, axis=0), axis=1) / 2  # ... and within this of one of them
+                floor = unit.box_at(tc).Distance(box)
+                key = (c, j, i)
+                for d in (0.0, floor, None):
+                    if d is None:
+                        if key not in exact:
+                            exact[key] = (axis_gap(c, i, uo, to), None)
+                        if exact[key][0] <= clear and exact[key][1] is None:  # near: its pipe read, exactly
+                            held: list = []
+                            value, near = unit.distance(uo, tc, to, axis, held)
+                            value = 0.0 if value <= _EPS else value
+                            if value <= clear and held:  # OCCT-045's path: the whole solids read again
+                                second = _second_reading(unit, uo, tc, to, clear)
+                                value = second if second is not None and second > clear else value
+                            exact[key] = (value, _midpoint(near) if near else (0.0, 0.0, 0.0))
+                        d, where = exact[key]
+                        if nearest is None or d < nearest[0]:
+                            nearest = (d, label, where, x.part.path, y.part.path)
+                        if d <= clear:
+                            forget()
+                            return False, Sample(label, x.part.path, y.part.path, d, where), -math.inf
+                    apart = np.maximum(np.minimum(gaps[:-1], gaps[1:]) - half, d)  # per stretch between two read
+                    least = float(np.min(apart - move)) - spare
+                    if least > clear:
+                        break
+                margin = min(margin, float(np.min(apart)) - clear)  # the order: nearest at the centre first
+                proved = proved and least > clear
+        forget()
+        return proved, None, margin
+
+    def failed(sample):
+        return _result(node, decl, FAIL, f"at {sample.label}, {sample.a} and {sample.b} touch or overlap: "
+                       f"{decl.fix}", sample.distance * mm, f"> {decl.clear} at every pose of the box",
+                       code=decl.code or None, location=sample.location)
+
+    centre = tuple((x + y) / 2 for x, y in zip(lo, hi))
+    half = tuple((y - x) / 2 for x, y in zip(lo, hi))
+    heap = [(0.0, centre, half)]
+    while heap:
+        _, c, h = heapq.heappop(heap)
+        proved, hit, margin = check(c, h)
+        if hit is not None:
+            return failed(hit), nearest, poses
+        if proved or sum(v * w for v, w in zip(speed, h)) <= REFINE:
+            continue  # proved, or at the floor (a continuous sweep's): taken as apart, as its bisection takes it
+        if poses > CELL_POSES:
+            d0, label, _, pa, pb = nearest if nearest is not None else (math.inf, pose(c)[0], None, a.path, b.path)
+            return _result(node, decl, FAIL, f"{short_name(a)} and {short_name(b)} come within {d0 * mm} of each "
+                           f"other ({pa} and {pb} at {label}) over too much of the box of "
+                           f"{_listed_names([short_name(s.part) for s in grid.slides])} to prove them apart in "
+                           f"{CELL_POSES} poses: give the cable room from it (a clip, or the part moved), or sweep "
+                           f"fewer slides at once", None, f"> {decl.clear} at every pose of the box",
+                           code=decl.code or None), nearest, poses
+        i = max(range(m), key=lambda k: speed[k] * h[k])
+        h2 = tuple(w / 3 if k == i else w for k, w in enumerate(h))
+        for off in (-2 * h2[i], 0.0, 2 * h2[i]):
+            heapq.heappush(heap, (margin, tuple(x + off if k == i else x for k, x in enumerate(c)), h2))
+    return None, nearest, poses
+
+
 def _grid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
     """Several slides' box (G2b Task 9 fix round 1, `RigidSweep.grid`; R1: N slides; batch 5; batch 6: two slides
     too): each pair swept continuously along each slide of its class in turn (but those it rides along,
@@ -3140,8 +3398,11 @@ def _grid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
     nearest = None  # batch 7, B6 (b): (gap, a, b) of the never-meeting pair whose boxes come nearest
     swept = [[0, 0] for _ in grid.slides]  # lines and pairs along each slide
     last = len(grid.slides) - 1
-    meeting = []
+    meeting, bent = [], []
     for a, b in decl.pairs:
+        if _bent_cable(grid, a, b):  # W1 review fix (soundness 1): proved over the whole box, not on lines
+            bent.append((a, b))
+            continue
         # where it is built: its sweep alone, or with another's; R1 batch 7: a drag chain on its own slide re-solved
         gaps: list = []
         lines = [_slide_lines(node, decl, grid, i, a, b, units, vs, shared, gaps) for i in range(len(grid.slides))]
@@ -3165,6 +3426,9 @@ def _grid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
                 if not result.passed:
                     return result
                 results.append(result)
+    boxed = _cable_boxes(node, decl, bent, units, shared)
+    if isinstance(boxed, CheckResult):
+        return boxed
 
     def count(lines: int, pairs: int) -> str:
         return f"{lines} line{'' if lines == 1 else 's'} for {pairs} pair{'' if pairs == 1 else 's'}"
@@ -3184,13 +3448,37 @@ def _grid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
                    f"{count(lines_total, met)}{tail}")
     if any(x.chains for x in grid.slides):  # final review c8: what a drag chain's width is along its own slide
         message += "; a drag chain's width along its own slide its height (its bend's thickness, its least)"
-    message += _never_text(never, across, nearest)
+    message += _never_text(never, across, nearest) + boxed
     measured = [r for r in results if r.measured is not None]
     if measured:
         near = min(measured, key=lambda r: r.measured.value)
         message += f"; nearest line: {near.message}"
         return _result(node, decl, PASS, message, near.measured, near.expected, location=near.location)
     return _result(node, decl, PASS, message)
+
+
+def _cable_boxes(node: Built, decl: RigidSweep, bent: list, units: dict, shared: dict) -> "CheckResult | str":
+    """Each pair of `bent` (`_bent_cable`) proved over the whole box (`_cable_box`): the first failure, else what a
+    pass says of them ("" for none)."""
+    poses, nearest = 0, None
+    for a, b in bent:
+        try:
+            failure, near, read = _cable_box(node, decl, a, b, units, shared)
+        except _BandBroken as broke:  # a drag chain past its stroke at a pose of the box
+            return _broken(node, decl, broke, "")
+        if failure is not None:
+            return failure
+        poses += read
+        if near is not None and (nearest is None or near[0] < nearest[0]):
+            nearest = near
+    if not bent:
+        return ""
+    said = (f"; {len(bent)} pair{'' if len(bent) == 1 else 's'} with a cable these slides bend proved apart over the "
+            f"whole box at {poses} poses (cells read at their centres, the cable re-solved at each, each proved by "
+            f"its reading against the most the pair moves within it)")
+    if nearest is not None:
+        said += f", closest {nearest[3]} and {nearest[4]}, {nearest[0] * mm} at {nearest[1]}"
+    return said
 
 
 def _slide_lines(node: Built, decl: RigidSweep, grid, i: int, a, b, units: dict, vs, shared: dict,
@@ -3251,7 +3539,7 @@ def _line_refusal(node: Built, decl: RigidSweep, layout, a, b) -> None:
                any(p is c for p in (a, b) for c in grid.slides[i].chains) for i in line_of):
             names = _listed_names([short_name(grid.slides[i].part) for i in line_of])
             raise ModelError(f"turns: {names} slide along one line, and {short_name(a)} or {short_name(b)} is a "
-                             f"belt or a drag chain one of them moves: sweep each of those slides on its own, "
+                             f"belt, a cable or a drag chain one of them moves: sweep each of those slides on its own, "
                              f"mech.turns(self, slide)", path=node.part.path, code="bad-check-args",
                              source=decl.source)
 
@@ -3294,7 +3582,11 @@ def _grouped_sweep(node: Built, decl: RigidSweep, vs, groups) -> CheckResult:
     meeting = []
     for a, b in decl.pairs:
         _line_refusal(node, decl, layout, a, b)
+    bent = []
     for a, b in decl.pairs:
+        if _bent_cable(grid, a, b):  # W1 review fix (soundness 1): proved over the whole box, not on lines
+            bent.append((a, b))
+            continue
         axes, gaps = [], []
         for idx, skip, partner in layout:
             if len(idx) == 1 and not partner:
@@ -3357,6 +3649,9 @@ def _grouped_sweep(node: Built, decl: RigidSweep, vs, groups) -> CheckResult:
                 if not result.passed:
                     return result
                 results.append(result)
+    boxed = _cable_boxes(node, decl, bent, units, shared)
+    if isinstance(boxed, CheckResult):
+        return boxed
     lined = "; ".join(f"{_listed_names([short_name(grid.slides[i].part) for i in g])} slide along one line: swept "
                       f"along their relative travel" for g in groups if len(g) > 1)
     held = [_listed_names([short_name(grid.slides[i].part) for i in idx]) for idx, skip, partner in layout
@@ -3367,7 +3662,7 @@ def _grouped_sweep(node: Built, decl: RigidSweep, vs, groups) -> CheckResult:
     message = (f"each pair along each line of its motion in turn, the others on lines (where they are built, and "
                f"spaced under the pair's combined width across each over the band where their boxes meet): "
                f"{lines_total} line{'' if lines_total == 1 else 's'} for {met} pair{'' if met == 1 else 's'}; {lined}")
-    message += _never_text(never, _listed_names([short_name(x.part) for x in grid.slides]), nearest)
+    message += _never_text(never, _listed_names([short_name(x.part) for x in grid.slides]), nearest) + boxed
     measured = [r for r in results if r.measured is not None]
     if measured:
         near = min(measured, key=lambda r: r.measured.value)

@@ -182,3 +182,42 @@ def test_a_width_too_thin_to_engage_the_cutter_is_refused():
         cutting_force("aluminium_6061", C6_2, fz=0.03 * mm, ap=1 * mm, ae=1e-17 * mm)
     assert exc.value.code == "bad-check-args" and "too narrow" in exc.value.message, exc.value.message
     assert "ae=6*mm" in exc.value.message
+
+
+@pytest.mark.parametrize("kw, words", [
+    ({"fz": float("inf") * mm}, "fz and ap over 0 and finite"),
+    ({"kc": Quantity(float("inf"), "stress")}, "kc is a specific cutting force over 0 and finite (kc=300*N/mm**2)"),
+])
+def test_an_infinite_feed_or_coefficient_is_refused(kw, words):
+    """Batch 10 (fuzz B15): an infinite fz= or kc= passed `> 0` and returned F̄t infN."""
+    args = {"fz": 0.1 * mm, "ap": 2 * mm, "ae": 3 * mm, **kw}
+    with pytest.raises(ModelError) as exc:
+        cutting_force("hardwood", td.C3D_201, **args)
+    assert exc.value.code == "bad-check-args" and words in exc.value.message, exc.value.message
+
+
+@pytest.mark.parametrize("field, value, words", [
+    ("flutes", 0, "flutes= is a whole number of 1 or more (flutes=2), got 0"),
+    ("flutes", -2, "flutes= is a whole number of 1 or more (flutes=2), got -2"),
+    ("flutes", 2.5, "flutes= is a whole number of 1 or more (flutes=2), got 2.5"),
+    ("flutes", None, "flutes= is a whole number of 1 or more (flutes=2), got None"),
+    ("d", 6.0, "d= is a length over 0 from the maker's drawing (d=6*mm), got 6"),
+    ("flute_l", None, "flute_l= is a length over 0 from the maker's drawing (flute_l=6*mm), got None"),
+    ("d", -6 * mm, "d= is a length over 0 from the maker's drawing (d=6*mm), got -6mm"),
+])
+def test_a_cutter_of_your_own_with_a_bad_field_is_refused_naming_it(field, value, words):
+    """Batch 10 (fuzz B16): EndMillSpec checked nothing: flutes=0 cut 0N, -2 a negative force, 2.5 a fractional one;
+    a plain number or None crashed with a bare AttributeError or TypeError. cutting_force and EndMill refuse it,
+    naming the field."""
+    from dataclasses import replace
+
+    from aicad import build
+
+    spec = replace(C6_2, **{field: value})
+    with pytest.raises(ModelError) as exc:
+        cutting_force("hardwood", spec, fz=0.1 * mm, ap=2 * mm, ae=3 * mm)
+    assert exc.value.code == "bad-check-args" and words in exc.value.message, exc.value.message
+    assert "EndMillSpec MY_6MM_2F" in exc.value.message, exc.value.message
+    result = build(EndMill(spec=spec, collet=td.ER11))
+    assert not result.ok and words in result.diagnostics[0].message, result.diagnostics[0].message
+    assert C6_2.fault() is None and all(e.fault() is None for e in td.END_MILLS.values())

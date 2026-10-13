@@ -280,11 +280,40 @@ def _edges(
     raise AicadError(f"unknown sketch kind {kind!r}", code="feature-failed")
 
 
+def _numbers(value) -> list[float]:
+    """Every number in a sketch's `dims` value (a size, a point, a path segment's entries), nested."""
+    if isinstance(value, bool):
+        return []
+    if isinstance(value, (int, float)):
+        return [float(value)]
+    if isinstance(value, (list, tuple)):
+        return [x for item in value for x in _numbers(item)]
+    return []
+
+
+def _check_far(kind: str, dims: Mapping[str, object], frame: Frame, owner: str) -> None:
+    """OCCT-050's guard (batch 10, fuzz B21): refuse a sketch whose plane's origin or any size lies beyond
+    `SIZE_LIMIT` from the origin, or is not finite. `BRepBuilderAPI_MakeFace(plane, wire, True)` segfaults on a
+    35mm circle 1e200mm out (a DragChain of a 2e291mm stroke), and raises at 1e50mm: no part is that large."""
+    from aicad.parts.data import SIZE_LIMIT  # pure Python; imported here, as the kernel's other catalog reads are
+
+    numbers = list(frame.origin) + [x for v in dims.values() for x in _numbers(v)]
+    worst = max((abs(x) if math.isfinite(x) else math.inf for x in numbers), default=0.0)
+    if worst > SIZE_LIMIT.value:
+        where = "not finite" if math.isinf(worst) else f"{worst:.3g}mm from the origin"
+        raise AicadError(f"{owner}: its {kind} sketch is {where}: aicad builds within {SIZE_LIMIT} (a kilometre) of "
+                         f"the origin, and OpenCascade crashes on a face far past it (OCCT-050): give its parts their "
+                         f"real sizes and places", code="feature-failed")
+
+
 def sketch_face(kind: str, dims: Mapping[str, object], frame: Frame, owner: str = "sketch") -> SketchFace:
     """The face of a `kind` sketch (`rect`, `circle`, `slot`, `polygon`,
     `d_shape`, `path`; spec §3.4) with sizes `dims` in mm, in `frame`'s (u, v)
     plane, its normal along `frame.n`. `owner` (the sweeping feature's path)
-    names a segment the kernel cannot make (`plate.rail.side[crown]`)."""
+    names a segment the kernel cannot make (`plate.rail.side[crown]`). A sketch farther out than
+    `parts.data.SIZE_LIMIT` (a kilometre), or of a size not finite, is refused before OpenCascade sees it: a face
+    1e200mm out segfaults it (OCCT-050, batch 10)."""
+    _check_far(kind, dims, frame, owner)
     try:
         wire = BRepBuilderAPI_MakeWire()
         edges: dict[Key, TopoDS_Edge] = {}

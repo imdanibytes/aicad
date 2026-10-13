@@ -290,12 +290,9 @@ class Sheet(Part):
         self.port("face", self.body.top)
 
 
-@pytest.mark.xfail(strict=True, reason="a part exported under another name (self.port(\"plate\", self.sheet)) is a "
-                   "Port whose own dataclass fields (face, load, kind, name, ref, owner, via, hardware) shadow the "
-                   "part's ports of those names: self.bed.plate.face is None, so covers(..., self.bed.plate.face) is "
-                   "refused 'covers area is a face port ... got None' (core/part.py Port.__getattr__ is reached only "
-                   "for a missing attribute)")
 def test_a_part_exported_under_another_name_forwards_its_face_port():
+    """Batch 10 (B4, fixed): a part exported under another name was a Port whose own fields (face, load, ...)
+    shadowed the part's ports of those names: self.bed.plate.face was None."""
     class Bed(Assembly):
         def build(self):
             self.sheet = Sheet()
@@ -616,8 +613,8 @@ def test_the_bend_moves_at_half_the_travel_and_the_runs_sum_to_l_less_pi_r(spec,
                                                                                   abs=1e-9 * length)
 
 
-# a pitch under 1e-300mm is left out: the bug pinned by test_a_subnormal_pitch_or_an_infinite_stroke_is_refused
-pitches = st.one_of(st.just(0.0), st.floats(1e-6, 1e4), st.floats(-1e4, -1e-300))
+# batch 10 (B17, fixed): a subnormal pitch is refused (a link of 1mm or more), so it is drawn too
+pitches = st.one_of(st.just(0.0), st.floats(1e-320, 1e4), st.floats(-1e4, -1e-300))
 
 
 @given(chain_specs(), st.floats(-100, 2000), st.floats(-3, 3), pitches, st.floats(-3, 3))
@@ -641,19 +638,16 @@ def test_a_chain_refuses_with_a_part_error_never_a_built_in_exception(spec, stro
 # --- pinned: non-finite or underflowing inputs (minimal repros of what the fuzz above found) -----------------------
 
 
-@pytest.mark.xfail(strict=True, raises=OverflowError, reason="ChainSpec.length's math.ceil((S/2 + K)/pitch) "
-                   "overflows: DragChain(..., stroke=inf*mm) or pitch=1e-309*mm raises a bare OverflowError "
-                   "(frame_data.py:355), not a PartError")
 @pytest.mark.parametrize("params", [{"stroke": math.inf * mm}, {"stroke": 300 * mm, "pitch": 1e-309 * mm}],
                          ids=["stroke-inf", "pitch-subnormal"])
 def test_a_subnormal_pitch_or_an_infinite_stroke_is_refused(params):
+    """Batch 10 (B17, fixed): ChainSpec.length's math.ceil((S/2 + K)/pitch) overflowed to a bare OverflowError."""
     with pytest.raises(PartError):
         assert DragChain("IGUS_08_20_R38", **params).length.value > 0
 
 
-@pytest.mark.xfail(strict=True, reason="DragChain(position=nan*mm) is accepted (_within's abs(p) > half is False "
-                   "for nan): bend() and runs() read nan, and build fails on 'Box dx: must be > 0, got nanmm'")
 def test_a_nan_position_is_refused():
+    """Batch 10 (B18, fixed): DragChain(position=nan*mm) was accepted (abs(p) > half is False for nan)."""
     with pytest.raises(PartError):
         DragChain("IGUS_08_20_R38", stroke=300 * mm, position=math.nan * mm)
 

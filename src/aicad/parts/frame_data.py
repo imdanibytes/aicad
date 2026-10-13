@@ -370,11 +370,12 @@ class ChainSpec(_BoughtIn):
             raise PartError(f"ChainSpec {self.name}: its pitch is unpublished: give it, length(stroke, pitch=15*mm)",
                             source=source)
         p = require(given, "length", f"{self.name} length pitch", source).value
-        if not (s > 0 and p > 0):
-            raise PartError(f"ChainSpec {self.name}: its stroke and pitch are lengths over 0, got {stroke} and "
-                            f"{given}", source=source)
         k = self.k.value if self.k is not None else math.pi * self.r.value + 2 * p
-        return Quantity(math.ceil((s / 2 + k) / p - 1e-9) * p, "length")
+        links = (s / 2 + k) / p if s > 0 and p > 0 else math.nan
+        if not (math.isfinite(s) and math.isfinite(p) and math.isfinite(links)):  # batch 10 (fuzz B17): no overflow
+            raise PartError(f"ChainSpec {self.name}: its stroke and pitch are finite lengths over 0, its links a "
+                            f"finite count, got {stroke} and {given}", source=source)
+        return Quantity(math.ceil(links - 1e-9) * p, "length")
 
 
 def _igus(width, r, h, k) -> ChainSpec:

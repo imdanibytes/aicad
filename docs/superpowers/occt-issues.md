@@ -137,6 +137,19 @@ Spec sources: `docs/superpowers/specs/2026-09-26-aicad-design.md` (spec), cited 
 - **Upstream:** no repro; not reportable as is.
 - **Repro test:** none: no hanging input is recorded (see Trigger), so there is nothing to pin. OCCT-039 was a candidate and did not reproduce in raw OCP.
 
+### OCCT-050: `BRepBuilderAPI_MakeFace(plane, wire, True)` segfaults on a small circle far from the origin
+
+- **Operation / API:** `BRepBuilderAPI_MakeFace(gp_Pln, TopoDS_Wire, OnlyPlane=True)`, reached via `kernel.sketch.sketch_face` (every Extrude, Revolve and Loft section).
+- **Class:** native crash.
+- **Symptom:** the process dies with SIGSEGV inside the call (the C stack ends in `PerformApprox` in `libTKGeomBase`, projecting the wire's edge on the plane). Nearer in, the same call raises `Standard_Failure` ("NCollection_Array1::Resize"), which aicad catches as `feature-failed`.
+- **Trigger:** a 34.65mm circle in the XZ plane centred at x = 1e200 (segfault); at 1e50 it raises; at 1e30 the face is done. Found by the R1 API fuzz (`tests/test_fuzz_r1_api.py`, fuzz B21): `DragChain("IGUS_08_10_R25", stroke=2e291*mm, pitch=1.68e15*mm)` put its bend's ring 5e290mm out (`kernel/sketch.py` `sketch_face`, the `MakeFace` line). The same fuzz found `BallScrew("SFU1204", length=3.6e81*mm)` spinning in its fuse past 60s (an OCCT-006 hang, not isolated in raw OCP).
+- **Cause:** unknown; at that distance a 35mm circle is far below one ulp of its centre's coordinate (about 1e184 at 1e200), so the projection works on degenerate geometry and is not guarded.
+- **aicad's handling:** refused before OCCT sees it. `kernel/sketch.py` `_check_far` refuses a sketch whose plane origin or any size is past `parts.data.SIZE_LIMIT` (1e6mm, a kilometre, aicad's bound) or is not finite (`feature-failed`, naming the limit); the bought parts refuse their lengths past it at the user's line (`parts.data.check_size`: DragChain's stroke, pitch and position, BallScrew's length and journal, Extrusion's length, Spindle's nose, EndMill's insert; `PartError` `bad-part`). Batch 10.
+- **Status:** handled (avoided).
+- **Found:** R1 fuzz backfill (2026-10-13), triage candidate 22.
+- **Upstream:** candidate for upstream report (a one-edge wire is a minimal repro), though the input is absurd.
+- **Repro test:** `tests/occt/test_occt_050.py`: the circle at 1e200 dies with SIGSEGV in the call (subprocess); at 1e50 it raises `Standard_Failure`; at 1e30 the face is done. aicad's guards: `tests/kernel/test_far_sketch.py`.
+
 ---
 
 ## B. `BRepOffsetAPI_MakeThickSolid` (shell)
@@ -776,3 +789,4 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-046 | `UnifySameDomain` changes the union it merges in place (a D on a round end of its diameter) | wrong geometry (detected) | handled | `test_occt_046.py` |
 | OCCT-047 | `GC_MakeArcOfCircle` raises a bare `Standard_Failure` for an arc under `Precision::Confusion` (a belt's barely-touching wrap) | misleading error | handled | `test_occt_047.py` |
 | OCCT-048 | `BRepOffsetAPI_MakeOffset` is not done on a face whose hole is concentric with its outline (a round or square tube's slice) | wrong geometry (silent) | handled | `test_occt_048.py` |
+| OCCT-050 | `MakeFace(plane, wire, True)` segfaults on a small circle 1e200mm out (a DragChain of a 2e291mm stroke) | native crash | handled (avoided) | `test_occt_050.py` (aicad's guard: `tests/kernel/test_far_sketch.py`) |

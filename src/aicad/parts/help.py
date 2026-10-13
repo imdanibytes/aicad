@@ -256,8 +256,11 @@ _CABLES = (
         "cable enters it, within its allowance of the part it sits on; a junction's likewise. A board's terminals "
         "are ports of its tray: the board, jointed to the tray, counts as their part. The parts a stop sits on (its "
         "own and those jointed to it that the same motions move) are one rule for every check: turns never sweeps "
-        "the cable against them and clear reads it against them less d/2 at that stop, so a terminal on its "
-        "board's edge, its cable leaving along n, is clear in both.", more="    "),
+        "the stop's own spans against them and clear reads those spans against them less d/2 at that stop, so a "
+        "terminal on its board's edge, its cable leaving along n, is clear in both. The cable's other spans are "
+        "swept against them where they move apart (a carriage holding a junction that runs into the same cable's "
+        "span along the base fails turns), and read by clear as built where they never do (a span lying along "
+        "another clip's upright passes).", more="    "),
     f"  slack={cr.SLACK.value:g} ({cr.SLACK_TYPICAL.title}'s {100 * cr.SLACK.value:g}%, on free spans only), "
     "loop= a service loop (none by",
     "    default: no standard gives one), length= a cable already cut, current= its current in amps (10.4*A: aicad's",
@@ -315,7 +318,8 @@ _CABLES = (
         "of its sampled grid and its worst and shortest too (not between them; at most 1,000 spread over a larger "
         "grid): a cable lying on a face "
         "passes, one through the frame fails, naming the overlap: add a clip; the other parts that move apart from "
-        "it are turns'; a free span against its own chain is read by neither), rated (cable-unrated), reaches (a "
+        "it, another stop's part among them, are turns'; a free span against its own chain is read by neither), "
+        "rated (cable-unrated), reaches (a "
         "stock lead or length=: if short, a junction nearer the motor and an extension Cable, or for a length= "
         "cable the length= to give), strain (cable-clamp), length (the cut, below), slack, current (a terminal's "
         "rating: cable-current), resistance (IEC 60228's class 5, unchecked) and life (igus' guaranteed strokes at "

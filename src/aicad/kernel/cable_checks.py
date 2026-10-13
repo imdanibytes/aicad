@@ -433,12 +433,21 @@ def _gap(node: Built, b: Built, point) -> float:
     from OCP.BRepExtrema import BRepExtrema_DistShapeShape
     from OCP.gp import gp_Pnt
 
+    from OCP.BRepClass3d import BRepClass3d_SolidClassifier
+    from OCP.TopAbs import TopAbs_IN
+
+    from aicad.kernel.faces import solids_of
+
     cache = _store(node).setdefault("gaps", {})
     key = (id(b), tuple(round(c, 9) for c in point))
     if key not in cache:
         shape = cache.setdefault(("shape", id(b)), b.shape)
         found = BRepExtrema_DistShapeShape(shape, BRepBuilderAPI_MakeVertex(gp_Pnt(*point)).Vertex())
-        cache[key] = 0.0 if found.InnerSolution() else found.Value()
+        # W1 fix batch 5 (its fuzz run): a point inside a placed body read its distance to the nearest face, not 0
+        # (InnerSolution is never set for a compound of solids against a vertex)
+        inside = found.InnerSolution() or any(
+            BRepClass3d_SolidClassifier(solid, gp_Pnt(*point), 1e-7).State() == TopAbs_IN for solid in solids_of(shape))
+        cache[key] = 0.0 if inside else found.Value()
     return cache[key]
 
 

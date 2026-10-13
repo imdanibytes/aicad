@@ -620,7 +620,8 @@ def _clear(node, decl, f: Facts):
         name = rel(node, u.part)
         if stops:
             whose = (f", the part {' and '.join(stops)} {'sit' if len(stops) > 1 else 'sits'} on, away from "
-                     f"{'those stops' if len(stops) > 1 else 'that stop'} (turns leaves a cable's own stops' parts out)")
+                     f"{'those stops' if len(stops) > 1 else 'that stop'} (turns leaves a cable's own stops' parts "
+                     f"out)")
             fix = (f"add a clip (a port in via=) to route round it, or, where it lies along that face, put the stop's "
                    f"port d/2 ({_mm(r)}) off it")
         else:
@@ -630,11 +631,11 @@ def _clear(node, decl, f: Facts):
                       f"cable lying on a part may reach ({cr.AICAD_CONTACT.title}): {fix}"), None, (), centre
     not_read = (f"; span{'s' if len(skipped) > 1 else ''} {', '.join(map(str, skipped))} can't turn (the turn line): "
                 f"not read" if skipped else "")
-    return PASS, (f"each free span is clear, as built, of the parts that never move apart from it, and of the parts its "
-                  f"stops sit on away from those stops: none reaches more than {cr.CONTACT.value:g}mm into one "
+    return PASS, (f"each free span is clear, as built, of the parts that never move apart from it, and of the parts "
+                  f"its stops sit on away from those stops: none reaches more than {cr.CONTACT.value:g}mm into one "
                   f"({cr.AICAD_CONTACT.title}: lying on a face is no more; {pairs} pair{'' if pairs == 1 else 's'} "
-                  f"near enough to measure, the rest apart by their boxes){not_read}; turns sweeps the parts that move "
-                  f"apart from it"), None, ()
+                  f"near enough to measure, the rest apart by their boxes){not_read}; turns sweeps the parts that "
+                  f"move apart from it"), None, ()
 
 
 # --- the ends: terminals, allowances, currents ------------------------------------------------------------------------
@@ -1066,7 +1067,8 @@ def _life(node, decl, f: Facts):
 
 
 CABLE_RULES = {"bend": _bend, "turn": _turn, "seated": _seated, "clear": _clear, "rated": _rated, "reaches": _reaches,
-               "strain": _strain, "length": _length, "slack": _slack, "current": _current, "resistance": _resistance, "life": _life}
+               "strain": _strain, "length": _length, "slack": _slack, "current": _current, "resistance": _resistance,
+               "life": _life}
 
 
 def measure_cable_rule(node: Built, decl):

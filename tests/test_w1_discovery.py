@@ -109,7 +109,8 @@ def test_the_page_says_what_seated_and_clear_ask():
 
 
 def test_a_chains_bracket_as_an_end_is_refused_as_the_page_says():
-    """Decision 39: "Ride it with via=[chain], and end the cable beside the bracket (a junction on the carriage ...)"."""
+    """Decision 39: "Ride it with via=[chain], and end the cable beside the bracket (a junction on the carriage
+    ...)"."""
     message = _refusal(CHAIN_CABLE, 'Cable("CF10_4X05C", ends=(self.chain.moving, self.base.terminal), '
                                     'via=[self.chain])')
     text = _flat(cables_text())

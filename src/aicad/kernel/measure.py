@@ -115,9 +115,12 @@ def aicad_errors_only(err: Exception) -> tuple[str, str | None, str | None] | No
     return (str(err), err.source, err.code) if isinstance(err, AicadError) else None
 
 
-def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_only) -> list[CheckResult]:
+def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_only,
+               store=None) -> list[CheckResult]:
     """Every part's `checks()`, parent before children, in tree order. The
-    checks of one run share their measured units (`_unit`)."""
+    checks of one run share their measured units (`_unit`). With `store` (an
+    `aicad.check_cache.CheckStore`) a check whose key it holds is replayed,
+    and every other keyed one is stored as it is measured."""
     from aicad.checks import _MASS
     from aicad.kernel.mass import MassReader  # here: kernel.mass imports nothing of this module, but keeps it light
 
@@ -132,7 +135,7 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
     try:
         for node in _walk(built):
             _stage("checks", node.part)
-            results += _run_part(node, profile, on_error)
+            results += _run_part(node, profile, on_error, store)
     finally:
         _UNITS.reset(token)
         _MASS.reset(mass_token)
@@ -154,17 +157,17 @@ def _handled(on_error: OnError, err: BaseException, check_path: str) -> tuple[st
     return message, source, code
 
 
-def _run_part(node: Built, profile: Profile, on_error: OnError) -> list[CheckResult]:
+def _run_part(node: Built, profile: Profile, on_error: OnError, store=None) -> list[CheckResult]:
     from aicad.checks import _CHECKING
 
     token = _CHECKING.set(node.part)  # A1: names below a direct child read as paths from here (`short_name`)
     try:
-        return _run_part_checks(node, profile, on_error)
+        return _run_part_checks(node, profile, on_error, store)
     finally:
         _CHECKING.reset(token)
 
 
-def _run_part_checks(node: Built, profile: Profile, on_error: OnError) -> list[CheckResult]:
+def _run_part_checks(node: Built, profile: Profile, on_error: OnError, store=None) -> list[CheckResult]:
     part = node.part
     declared: list[Declaration] = []
     error: tuple[str, str | None, str | None] | None = None
@@ -198,11 +201,30 @@ def _run_part_checks(node: Built, profile: Profile, on_error: OnError) -> list[C
     declared += seam_checks(part)
     narrow = [d for d in declared if isinstance(d, MinWall) and d.on is not None]
     mates = {d: None for d in declared if isinstance(d, ThreadsMate)}  # each measured once, a failing pair's hint
-    results = [_run_declared(node, decl, profile, on_error, narrow, mates, declared) for decl in declared]
+    results = [_run_cached(node, decl, profile, on_error, narrow, mates, declared, store) for decl in declared]
     if error is not None:
         message, source, code = error
         results.append(CheckResult("checks", part.path, FAIL, message, source=source or part._source, code=code))
     return results
+
+
+def _run_cached(node: Built, decl: Declaration, profile: Profile, on_error: OnError, narrow: list,
+                mates: dict, declared: list, store) -> CheckResult:
+    """`decl`'s result: replayed from `store` (the check cache) when it holds its key, else measured
+    (`_run_declared`) and stored."""
+    if store is None:
+        return _run_declared(node, decl, profile, on_error, narrow, mates, declared)
+    from aicad.check_cache import label_of
+
+    label = label_of(node, decl)
+    with span("check.key"):
+        key = store.key(node, decl, declared)
+    if key is not None:
+        with span("check.replay"):
+            hit = store.load(key, label)
+        if hit is not None:
+            return hit
+    return store.measure(key, label, lambda: _run_declared(node, decl, profile, on_error, narrow, mates, declared))
 
 
 def _run_declared(node: Built, decl: Declaration, profile: Profile, on_error: OnError,

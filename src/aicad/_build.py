@@ -275,7 +275,7 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
         reads = []
         token = verdicts._reads.set(reads)
         try:
-            diagnostics, checks, linted = _verdicts(part, built, profile, debug, checking)
+            diagnostics, checks, linted = _verdicts(part, built, profile, debug, checking, cache, stats)
         finally:
             verdicts._reads.reset(token)
         _store_verdicts(cache, key, part, diagnostics, checks, linted, reads)
@@ -293,11 +293,14 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
 
 
 def _verdicts(part: Part, built: Built, profile: Profile, debug: bool,
-              checking: bool = True) -> tuple[list, list, bool]:
+              checking: bool = True, cache=None, stats: dict | None = None) -> tuple[list, list, bool]:
     """`(diagnostics, checks, linted)`: the lints, checks and card rules of
     `built` (the lints alone when not `checking`). Lints and checks fail
     separately: an error in one keeps the other. `linted` is False when the
-    lints raised."""
+    lints raised. With a `cache` that keys verdicts, each check whose own key
+    it holds is replayed (`aicad.check_cache`), and `stats["checks"]` lists
+    the replayed, measured and unkeyed checks (`{"hits", "misses",
+    "uncached"}`)."""
     diagnostics: list[Diagnostic] = []
     checks: list[CheckResult] = []
     linted = True
@@ -310,11 +313,14 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool,
         diagnostics.append(_diagnostic_or_raise(err, part, debug))
     if not checking:
         return diagnostics, checks, linted
+    store = _check_store(cache, profile)
     try:
         with span("build.checks"):
-            checks = run_checks(built, profile, on_error=_check_error)
+            checks = run_checks(built, profile, on_error=_check_error, store=store)
     except Exception as err:
         diagnostics.append(_diagnostic_or_raise(err, part, debug))
+    if store is not None and stats is not None:
+        stats["checks"] = {"hits": store.hits, "misses": store.misses, "uncached": store.uncached}
     try:  # the card rules (M2e): a fault here never loses the checks above
         with span("build.follows"):
             checks += run_follows(built, profile, on_error=_check_error)
@@ -322,6 +328,16 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool,
         diagnostics.append(_diagnostic_or_raise(err, part, debug))
     diagnostics += _check_warnings(checks)
     return diagnostics, checks, linted
+
+
+def _check_store(cache, profile: Profile):
+    """The check cache's store for one run (`aicad.check_cache.CheckStore`), for a cache that keys verdicts
+    (`BuildCache`); None for none."""
+    if getattr(cache, "verdict_key", None) is None:
+        return None
+    from aicad.check_cache import CheckStore
+
+    return CheckStore(cache, profile)
 
 
 def _check_warnings(checks: list[CheckResult]) -> list[Diagnostic]:

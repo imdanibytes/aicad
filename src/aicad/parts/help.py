@@ -47,6 +47,7 @@ _SCREWS = (
     "    brake=1.5*N*m) a brake from your datasheet.",
     "",
     "The drive",
+    "  from aicad.kits import mech  (a kit: not in from aicad import ...)",
     "  pair = mech.BallScrewPair(self.screw, self.nut, supports=(self.bk, self.bf), coupler=self.coupler)",
     "  yield mech.drives(self.motor, slide, via=pair, accel=1000*mm/s**2, speed=100*mm/s, supply=48, force=30*N)",
     "  It gives four results: drives(motor), drives(motor): speed, : thrust and : holding. The torque is the pull-out",

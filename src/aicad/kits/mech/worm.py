@@ -15,6 +15,7 @@ import math
 from dataclasses import dataclass
 from typing import ClassVar
 
+from aicad.checks import declares
 from aicad.core.datums import Datum
 from aicad.core.pattern import Pose
 from aicad.core.sketch import Sketch
@@ -370,6 +371,7 @@ class WormPair:
         return Datum.frame(at=(a * math.cos(theta) * mm, a * math.sin(theta) * mm, lift),
                            normal=(-math.sin(theta), math.cos(theta), 0.0))
 
+    @declares(many=True)  # batch 10: a refusal fails these checks only, as every check function's does
     def checks(self, name: str | None = None):
         """The wheel's own checks, then on FDM the module (at least 1mm) and the lead angle (a note under 3deg):
         passing checks with a warning note, as G1's. The pair's module check stands for the wheel's own (one
@@ -378,7 +380,7 @@ class WormPair:
         label = name or self.label
         wheel = self.wheel
         own = f"{wheel.label}: module at least 1mm"  # GearSpec.checks' name for it, replaced by the pair's below
-        yield from (c for c in wheel.checks() if c.label != own)
+        yield from (c for c in wheel.checks() if getattr(c, "label", None) != own)  # a Refused has none
         if active_profile().process != "fdm":
             return
         note = None

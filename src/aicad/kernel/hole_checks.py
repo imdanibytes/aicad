@@ -952,8 +952,13 @@ def _fitting(screw, size: str, shallowest: tuple, deepest: tuple, lo: float, hi:
     if long is not None:
         over = round(long - low - hi, 2) + 0.0
         hole_name = "the pilot" if kind == "pilot" else f"the {kind} hole"
-        said.append(f"{size}x{long:g} bottoms out {over:g}mm in {low_hole} — deepen {hole_name} {over:g}mm or "
-                    "raise the post")
+        if thread is not None:  # batch 10 (batch 9 leftover): a T-nut's hole runs to the slot's floor: no deeper
+            said.append(f"{size}x{long:g} bottoms out {over:g}mm in {low_hole}, whose hole goes no deeper (a "
+                        f"T-nut's ends at the slot's floor) — lift its head {over:g}mm or more (a washer or spacer "
+                        f"under it, or a thicker plate)")
+        else:
+            said.append(f"{size}x{long:g} bottoms out {over:g}mm in {low_hole} — deepen {hole_name} {over:g}mm or "
+                        "raise the post")
     else:
         said.append(f"the stock lengths stop at {size}x{STOCK_MM[-1]:g}: {fits}")
     return "; no stock length fits: " + "; ".join(said)

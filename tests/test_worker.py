@@ -168,7 +168,8 @@ def test_a_timeout_kills_the_worker_and_the_next_request_succeeds(worker_project
         assert d["source"] == f"{worker_project / 'parts' / 'sleepy.py'}:7"
         assert d["message"] == (
             "the build timed out after 2s while running build() of sleepy; the worker was stopped and restarted. "
-            "Look for a loop or a slow call there, or use a longer timeout."
+            "Look for a loop or a slow call there, or use a longer timeout: AICAD_TIMEOUT=600 in the MCP server's "
+            "environment, then restart it (seconds; 0 for no limit; the CLI takes --timeout 600)."
         )
         assert reply["text"].splitlines()[1].startswith("parts/sleepy.py:7  sleepy  error  kernel-timeout")
         client.timeout = 300
@@ -519,8 +520,28 @@ def test_a_timeout_while_evaluating_suggests_other_dimensions():
     d = _failure(progress=EVALUATING, target="parts/box.py", timeout=2)
     assert d.message == (
         "the build timed out after 2s while evaluating box.round; the worker was stopped and restarted. "
-        "Try different dimensions for this feature, or a longer timeout."
+        "Try different dimensions for this feature, or a longer timeout: AICAD_TIMEOUT=600 in the MCP server's "
+        "environment, then restart it (seconds; 0 for no limit; the CLI takes --timeout 600)."
     )
+    longer = _failure(progress=EVALUATING, target="parts/box.py", timeout=900)  # batch 10: twice a longer limit
+    assert "AICAD_TIMEOUT=1800 in the MCP server's environment" in longer.message, longer.message
+
+
+def test_the_mcp_servers_limit_is_aicad_timeout_else_the_clis_default(monkeypatch):
+    """Batch 10 (a batch 9 leftover): the MCP server's limit was fixed at the CLI's default; it reads AICAD_TIMEOUT as
+    the CLI does (0: no limit), and a value that is no number of seconds stops it at start, naming the variable."""
+    pytest.importorskip("mcp")
+    from aicad.mcp_server import serve_stdio, server_timeout
+    from aicad.supervise import DEFAULT_TIMEOUT, MAX_TIMEOUT
+
+    monkeypatch.delenv("AICAD_TIMEOUT", raising=False)
+    assert server_timeout() == DEFAULT_TIMEOUT
+    monkeypatch.setenv("AICAD_TIMEOUT", "1200")
+    assert server_timeout() == 1200
+    monkeypatch.setenv("AICAD_TIMEOUT", "0")
+    assert server_timeout() == MAX_TIMEOUT
+    monkeypatch.setenv("AICAD_TIMEOUT", "soon")
+    assert serve_stdio() == 2
 
 
 def test_worker_exit_is_stopping():

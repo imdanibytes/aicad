@@ -188,8 +188,10 @@ def declares(fn=None, *, many: bool = False):
     rather than the end of checks() (R1 batch 9, probe b: `screw_fits(into=[...])` stopped the 157 checks after it).
     Called anywhere else, it raises as before. `many`: it returns a tuple of declarations (`yield from` takes it), so a
     refusal is a tuple of one. A declared check returns, never yields: a generator's refusal would be raised inside the
-    caller's `yield from`, past this wrapper (review: `belt_ok`)."""
+    caller's `yield from`, past this wrapper (review: `belt_ok`); so a generator function declared `many` (a gear
+    spec's `.checks()`, batch 10) has its checks gathered into a tuple here, where its refusal is caught."""
     import functools
+    import inspect
 
     if fn is None:
         return lambda f: declares(f, many=many)
@@ -197,12 +199,13 @@ def declares(fn=None, *, many: bool = False):
     @functools.wraps(fn)
     def declare(*args, **kwargs):
         try:
-            return fn(*args, **kwargs)
+            made = fn(*args, **kwargs)
+            return tuple(made) if many and inspect.isgenerator(made) else made
         except AicadError as err:
             if _CHECKING.get() is None or not getattr(err, "code", None):
                 raise
             name = kwargs.get("name")
-            refused = Refused(error=err, what=fn.__name__, name=name if isinstance(name, str) else None,
+            refused = Refused(error=err, what=fn.__qualname__, name=name if isinstance(name, str) else None,
                               source=err.source)
             return (refused,) if many else refused
 

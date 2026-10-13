@@ -41,6 +41,13 @@ def test_help_screws_holds_the_codes_numbers():
         assert word in text, word
 
 
+def test_help_screws_shows_the_mech_import():
+    """Batch 10 (a batch 9 leftover): its snippet used mech. with no import (a kit is not in `from aicad import`)."""
+    lines = topic_text("screws").splitlines()
+    first = next(i for i, line in enumerate(lines) if "mech." in line)
+    assert any(line.strip().startswith("from aicad.kits import mech") for line in lines[:first]), lines[:first + 1]
+
+
 def test_help_cutting_holds_the_codes_numbers():
     text = " ".join(line.strip() for line in topic_text("cutting").splitlines())
     assert f"{td.stickout(td.C3D_201, td.ER11).value:g}mm for a #201 in an ER11" in text  # 45.5mm

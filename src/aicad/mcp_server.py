@@ -49,8 +49,10 @@ timeout or cancellation: those come back with their diagnostic code
 (`kernel-crash`, `kernel-timeout`, `worker-exit`, `cancelled`) and never
 raise out of the server.
 
-The server owns one `WorkerClient` (its limit the CLI's default,
-`aicad.supervise.DEFAULT_TIMEOUT`); the builds run in its worker process,
+The server owns one `WorkerClient` (its limit per request `AICAD_TIMEOUT`
+in the server's environment, else the CLI's default,
+`aicad.supervise.DEFAULT_TIMEOUT`, 600s; 0 for none: `server_timeout`;
+a timeout's message names the variable); the builds run in its worker process,
 so this process never imports OCP or the kernel (the meta-test checks).
 Requests are served one at a time. A cancelled MCP request calls
 `WorkerClient.cancel()`, which kills the worker under it; the next request
@@ -123,7 +125,7 @@ from aicad.diagnostics import ERROR, Diagnostic
 from aicad.guides import GuideError, UnknownGuideError, guide_text, index_text
 from aicad.skills import SkillError, UnknownSkillError, example_text, resource_text, skill_text
 from aicad.skills import index_text as skills_index_text
-from aicad.supervise import DEFAULT_TIMEOUT
+from aicad.supervise import MAX_TIMEOUT, TimeoutSettingError, resolve_timeout
 from aicad.prompts import design_prompt, review_structure_prompt
 from aicad.hole import holes_text
 from aicad.kits.mech import belts_text, gears_text
@@ -270,13 +272,22 @@ def _trace_root(action: str, params: dict, root: str | None, file: str | None):
     return project_root(root, file)
 
 
+def server_timeout() -> float:
+    """The server's limit per request, in seconds (batch 10, a batch 9 leftover): `AICAD_TIMEOUT` in its environment,
+    else the CLI's default (600s), as the CLI reads it (`aicad.supervise.resolve_timeout`); 0, or more than
+    `MAX_TIMEOUT`, is no limit (`MAX_TIMEOUT` itself, the worker's watchdog needing a number). A value that is no
+    number of seconds raises `TimeoutSettingError`."""
+    limit = resolve_timeout(None)
+    return MAX_TIMEOUT if limit is None else limit
+
+
 class AicadTools:
     """The MCP tools, as plain async methods (the tests call them without
     a transport). `client` is the `WorkerClient` they share (default: a new
     one, started on the first call)."""
 
     def __init__(self, client: WorkerClient | None = None):
-        self.client = client if client is not None else WorkerClient(timeout=DEFAULT_TIMEOUT)  # as the CLI's
+        self.client = client if client is not None else WorkerClient(timeout=server_timeout())  # as the CLI's
         self._serial = threading.Lock()  # one worker call at a time
         self._state = threading.Lock()  # guards `_current`
         self._current: _Request | None = None
@@ -978,7 +989,11 @@ def serve_stdio() -> int | None:
     """Serve MCP over stdin/stdout until the client closes it (the CLI's
     `aicad mcp serve --stdio`). Logs go to stderr."""
     logging.basicConfig(stream=sys.stderr, level=logging.WARNING, format="aicad mcp: %(message)s")
-    tools = AicadTools()
+    try:
+        tools = AicadTools()
+    except TimeoutSettingError as err:  # batch 10: a bad AICAD_TIMEOUT stops the server at start, naming it
+        print(f"aicad mcp serve: {err}", file=sys.stderr)
+        return 2
     try:
         create_server(tools).run("stdio")
     except KeyboardInterrupt:

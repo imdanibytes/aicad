@@ -88,3 +88,35 @@ def test_no_declared_check_is_a_generator():
     declared = list(declared.values())
     assert len(declared) >= 18, [f.__name__ for f in declared]
     assert not [f.__name__ for f in declared if inspect.isgeneratorfunction(f.__wrapped__)]
+
+
+def test_a_gear_specs_refusal_fails_its_checks_only_and_the_rest_run(monkeypatch):
+    """Batch 10 (a batch 9 leftover): a gear spec's `.checks()` (`yield from spec.checks()`) is declared too: its
+    refusal is that check's failure, named by the method, and the checks after it run."""
+    from aicad.kits.mech.spec import GearError, GearSpec
+
+    def refuse(self):
+        raise GearError("a refusal inside GearSpec.checks: the fix it names")
+
+    monkeypatch.setattr(GearSpec, "top_land", property(refuse))
+
+    class Gears(Assembly):
+        def build(self):
+            self.a = Under()
+
+        def checks(self):
+            yield from GearSpec(20, 1 * mm).checks()
+            yield no_interference(self.a, self.a, name="after")
+
+    results = build(Gears()).checks
+    names = [c.name for c in results]
+    assert names[:2] == ["GearSpec.checks", "after"], [(c.name, c.message) for c in results]
+    assert results[0].status == "fail" and results[0].code == "bad-gear", results[0]
+    assert "the fix it names" in results[0].message
+    for module in ("spec", "mesh", "rack", "worm", "planetary"):  # each gear spec's checks() is declared `many`
+        import importlib
+
+        mod = importlib.import_module(f"aicad.kits.mech.{module}")
+        made = [c for c in vars(mod).values() if isinstance(c, type) and c.__module__ == mod.__name__
+                and getattr(vars(c).get("checks"), "__declares__", False)]
+        assert made, module

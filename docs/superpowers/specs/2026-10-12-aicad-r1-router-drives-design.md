@@ -1,6 +1,6 @@
 # R1: Router drive parts and the tool tip
 
-**Status:** approved 2026-10-12. Claude chose this milestone under the user's standing instruction to own the product, after the user adopted the CNC router as the next north star ("yeah agree next north star is the cnc", 2026-10-12). It rests on:
+**Status:** done 2026-10-13 (see "Outcome" at the end). Approved 2026-10-12. Claude chose this milestone under the user's standing instruction to own the product, after the user adopted the CNC router as the next north star ("yeah agree next north star is the cnc", 2026-10-12). It rests on:
 - **The probe:** `docs/superpowers/practice/router-probe/project/REPORT.md`, the router's baseline. It used about 105 calls and passed 120 checks, but every drive part's size was "assumed" and it had 11 stuck points.
 - **The research:** `docs/superpowers/research/reports/Router drive parts and tool tip.md`, sourced data and formulas for every part below, with a defaults table for conflicts and gaps.
 - **The user's answer on the spindle** (2026-10-12): the spindle is a bought part that slots in, not a modelled drill. It carries a clamping band, a tool axis and a tip, and the cutting force acts at the tip.
@@ -187,3 +187,93 @@ Each part comes with sourced data and the research's defaults; each table below 
 - **Extrusions use catalog sections in `holds`.** Slicing the profile would read its centre bore as closed (Bredt), and the research shows torsion governs an extrusion gantry. A wrong J there is a false pass on the one thing that matters.
 - **No default cutting force.** The research's spread is large: wood coefficients miss by 40–100%. An estimator that prints its band, plus a force the agent states, is honest; a hidden default is not.
 - **Nose lengths are parameters.** No maker publishes where a trim router's or a hobby spindle's collet nut sits. A wrong default would move the tip, and with it every Z check.
+
+## Outcome
+
+R1 was built from master `f69e0d34`: 12 planned tasks (each reviewed) and 10 review-fix batches, 166 commits. Review findings were fixed in batches as the tasks landed (1-6). Then an exhaustive audit (31 agents; 1 critical, 13 important), a fact-check of the research against its sources (224 of 226 numbers confirmed), a final whole-branch review (18 agents; 13 important), three independent after-probes, and a fuzz backfill each fed a batch (7-10). The user ran one task session that merged into the branch (render and export `--part`/`--highlight` paths). The ledger is `.superpowers/sdd/progress.md`; the batches' lists and reviews are `.superpowers/sdd/r1-*`.
+
+**What shipped** (spec §1-5), with the changes made during review:
+- **Stated holes** (`hole.clearance(screw, d=, cbore=)`), and a `screw` field on every bought spec, so every bought part's mounting holes are checked by `screw_fits` and `reach`. Shared helpers draw them (`_maker_holes`, `_screw_hardware`). A head must be at least 1mm wider than a maker's hole and must bear on its counterbore. `screw_fits` screws into groups of holes and T-nuts, pairing by position.
+- **Router parts with sourced data:**
+  - SFU ball screws with THK's journal ends, DIN 69051 nuts, THK BK/BF/FK/FF units and Misumi couplers;
+  - HIWIN rails and blocks with ratings and rigidity by preload class (MGN15 and HGR15/20 new);
+  - spindles and trim routers as tools with a clamp, a nut and a tip, ER collets matched to the spindle's nut, and end mills that set the tip from their stickout;
+  - Misumi T-slot extrusions, read as their catalog section in `holds`, with T-nuts and brackets (holes on the slot centre);
+  - NEMA 23 by model, with pull-out curves by supply and a brake;
+  - drag chains, drawn whole (lower run on its tray, bend, upper run) and re-solved at every position;
+  - rated feet.
+- **`mech.BallScrewPair` and `drives` on a screw drive:**
+  - four results: torque, speed (critical speed, DN), thrust (buckling, stall thrust against the support and the coupler) and holding (`backdrives`);
+  - `supply=`, `force=` (a force or a Load), `counter=`.
+- **Holding:** a counterbalance holds within the guides' friction band of the weight. `counter=` is refused on a level slide, and with no guide friction the warning names a brake.
+- **`cutting_force`:** Kienzle for 6061, unit power for wood and plastics. It prints its coefficient's source and spread; no force is ever assumed.
+- **`turns` over N slides:**
+  - each slide that moves a pair is swept continuously in turn on the others' grid lines, built positions included. This overrides plan Decision 29's lattice, which missed collisions and depended on order. Two slides take the same scheme, which makes G2b's rectangle sound too.
+  - `allow=` lets a cutter into a sacrificial part, pattern or sub-assembly up to a depth.
+  - Two carriages on one rail are swept along their relative motion.
+- **`covers`:** a tip that never reaches the area's plane fails.
+- **`feet_ok`.**
+- **Help, skills and README:**
+  - `aicad help screws` and `aicad help cutting`;
+  - the building-mechanisms skill's router step and ball-screw recipe;
+  - `examples/router`: one ball-screw stage placed three times, building clean with 156 checks.
+
+**Older behaviour fixed on the way** (found by reviews, the audit or the fuzzers):
+- **Sweeps:**
+  - G2b's two-slide rectangle was order-dependent and could pass what one slide fails.
+  - A ride or `also=` pair could be skipped.
+  - A slide moving a sub-assembly didn't move each of its units.
+  - A belt keyed a forwarded port by the wrong part.
+  - A port owned by an assembly didn't move in sweeps.
+  - A belt mounted flipped solved a mirrored path.
+- **`holds` (E1):**
+  - It skipped stress at supports, load points and beam ends: a false pass. A 60mm 2020 with 1000N read x0.97, truly about x1.55.
+  - Fold detection depended on the frame's rotation.
+  - It passed vacuously when no load reached its path.
+- **`drives`:**
+  - It accepted negative or NaN speeds and forces.
+  - Friction fell back to a placeholder inside a moved sub-assembly.
+- **Other areas:**
+  - An exported part lost ports named like the Port's own fields.
+  - One refused check stopped every check after it.
+  - The default build timeout is now 600s.
+  - OCCT-045 turned out to be an aicad bug and is guarded.
+
+**Testing practice:**
+- **Fuzz tests are now committed for every area since the kernel** (G2b, E1, A1, R1). They are Hypothesis properties under the repo's `ci` and `fuzz` profiles: 242 tests, about 100s under `ci`.
+- **Every OpenCascade catalog entry has a standalone pure-OCP repro test in `tests/occt/`.** It asserts the current wrong behaviour, so it fails when OCCT fixes the bug. There are 46 tests; OCCT-006 has no recorded input, and OCCT-038/039 don't reproduce in raw OCP at 8.0.1.
+- **New entry:** OCCT-050, absurd sizes segfault the kernel.
+
+**§7 success criteria:**
+1. **Units:** met. The research's worked numbers are pinned:
+   - critical speed 7,233rpm on the 9.7mm clone root;
+   - DN limit 4,082rpm;
+   - buckling 4.37kN;
+   - back-drive torque 19.7mN·m;
+   - stall thrust 3.24kN against the BK10's 3.1kN;
+   - the six cutting forces and the Sienci slot;
+   - the Y rapid failing at 24V and passing at 48V.
+2. **Real models:** met. `examples/router` builds clean. Three slides match their subsets, `covers` names a shortfall, and an extrusion reads its catalog J.
+3. **Discovery:** met.
+4. **The after-probe:** partly met. `docs/superpowers/practice/router-probe-after/` holds three independent agents' reports and `COMPARISON.md`.
+   - All three took every drive part from the catalog, checked every bought screw, sized drives with a stated cutting force, held Z, and swept all three axes.
+   - They used 57, 68 and 62 calls, against about 105.
+   - They had 9 to 15 stuck points against 11. The gaps moved up a layer, to stiffness, T-slot frame joints, two-motor gantries and T-slot hardware.
+
+**Carry-overs:**
+- **Next milestones:**
+  - W1, cable runs (spec drafted: `docs/superpowers/specs/2026-10-13-aicad-w1-cable-runs-design.md`; research and feasibility done);
+  - R2, router stiffness (spec drafted: `docs/superpowers/specs/2026-10-13-aicad-r2-router-stiffness-design.md`). It covers the tip's deflection, T-slot joint stiffness, plates and joints, CNC lints, and `reach` with a part removed.
+- **A milestone candidate not yet scheduled:** two-motor gantry axes (racking, two screws in step). Both moving-gantry probes hit it.
+- **Smaller items:**
+  - the T-nut cavity and its slip load;
+  - `joint_ok` against a bracket's allowable;
+  - maker brake torques;
+  - `feet_ok` over the slides' ranges and under a cut;
+  - unbranded rails at HIWIN's ratings with no derating;
+  - twin NEMA 23 curves scaled by holding torque (optimistic, labelled);
+  - `covers` as a rectangle of square slides only;
+  - a work-clearance check;
+  - spindle clamp grip;
+  - the catalog's cutters (no metric end mills) and work-holding.
+- **Every review's remaining minors** are in `.superpowers/sdd/r1-minors.md` and the reviews' carry-over sections.

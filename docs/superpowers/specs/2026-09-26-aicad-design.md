@@ -1292,6 +1292,7 @@ Milestone 1 is built as five sub-milestones, each with its own plan. Each one pr
 | **G2b Belts and the plotter drive** | `docs/superpowers/specs/2026-10-10-aicad-g2b-belts-plotter-design.md`: physical units, `aicad.parts` drive parts, `mech.Belt` and `belt_ok`, `hole.belt_clamp`, `mass()` in checks, `drives`/`sag`/`lifts`, `mech.Swing` and `Follower`, two-axis `turns`, `.at(axis=)`, `aicad help belts` | an agent designs a printed pen plotter with no drive part from memory, its belts solved and checked, its motors sized, its travel proved. **Done** (2026-10-11; "Milestone G2b: done", below) |
 | **E1 Frame strength for printed machines** | `docs/superpowers/specs/2026-10-11-aicad-e1-frame-strength-design.md`: printed material allowables, generated loads and supports, a frame model with bounds and validity behind `holds()`, joint capacity in `screw_fits(load=)`, `belt_ok`'s frame rule, `fdm.split`, `reach(without=, any_of)`, `aicad help structure`/`fdm` | an agent checks a printed machine frame against its real loads and designs one that holds. **Done** (2026-10-11; "Milestone E1: done", below) |
 | **A1 Machines from sub-assemblies** | `docs/superpowers/specs/2026-10-11-aicad-a1-subassemblies-design.md`: part and motion ports (exports) re-exported a level at a time, every check reading a sub-assembly's parts and motions only through them; paths in the kernel; a sliding joint in `holds`; a desk in `reach`; `examples/plotter` | an agent builds a machine from sub-assemblies placed many times and checks across them with no hand-written world mapping. **Done** (2026-10-11; "Milestone A1: done", below) |
+| **R1 Router drive parts and the tool tip** | `docs/superpowers/specs/2026-10-12-aicad-r1-router-drives-design.md`: stated holes and the bought parts' screws; sourced router parts (ball screws, supports, couplers, rails, spindles and cutters, extrusions, NEMA 23 by supply, drag chains, rated feet); `BallScrewPair` and drives' four results; `cutting_force`; `turns` over N slides with `allow=`; `covers`; `feet_ok`; `examples/router` | an agent designs a desktop CNC router from catalog parts, sizes its drives against a stated cut and proves its travel. **Done** (2026-10-13; "Milestone R1: done", below) |
 
 **M2a success criteria:**
 - The enclosure builds as an `Assembly` with the board jointed by its hole pattern (§3.8): no centre post; `fits(pcb, inside=case, margin=2mm)` passes with all four standoff tops as supports; removing `turn=` gives `ambiguous-joint` listing `turn=0deg` and `turn=180deg`; changing the case's `hole_dx` alone gives `port-mismatch` naming both spacings.
@@ -1661,6 +1662,21 @@ A fresh agent given the plotter brief built its axes as one class placed twice a
 - nested motion (a Slide carried by a Slide);
 - linear rails' stiffness;
 - a pen tip port.
+
+**Milestone R1: done** (2026-10-13, branch `r1`; spec `docs/superpowers/specs/2026-10-12-aicad-r1-router-drives-design.md`, its "Outcome"). aicad now has a desktop CNC router's parts and the checks a router needs:
+- **Bought parts with sourced data and checkable holes:** ball screws with their journals, nuts and support units, couplers, rails with their ratings and rigidity, spindles and trim routers with a tool tip, collets and cutters, T-slot extrusions with T-nuts and brackets, NEMA 23 by model and supply, drag chains drawn whole, rated feet. Every mounting hole names its screw, so `screw_fits` and `reach` check it.
+- **Drives on a ball or lead screw** report torque, speed (critical speed, DN), thrust (buckling, stall) and holding (back-driving, with a counterbalance's friction band), at a stated supply and cutting force.
+- **The cut:** `cutting_force` estimates it from the material, the cutter and the cut, with its coefficient's source and spread; the agent states the force it designs to.
+- **Travel:** `turns` sweeps any number of slides, sound and order-independent, with a cutter allowed into a sacrificial part; `covers` checks the tip reaches the working area; `feet_ok` shares the weight over rated feet.
+- **Testing:** property-based fuzz tests now cover G2b to R1, and every OpenCascade catalog entry has a standalone repro test.
+
+Three fresh agents designed routers from catalog parts with a stated cut, in 57 to 68 calls against about 105 before R1 (`docs/superpowers/practice/router-probe-after/COMPARISON.md`).
+
+**Milestone R1 carry-overs:** see the spec's "Outcome". In short:
+- W1, cable runs (next);
+- R2, the tip's stiffness, joints and plates, CNC lints, and service reach;
+- two-motor gantry axes;
+- spindle clamp grip and work clearance.
 
 **Removed in M3** (the first milestone after 1e; §3.7): `mate()`; a `Part` with child parts becomes the error `part-has-children`; the design guides (`aicad guide`, `aicad://guides`, the `aicad.guides` entry-point group) *(M2d Task 4)*; the tree port key `face` and `"guides"` (with the next schema version).
 

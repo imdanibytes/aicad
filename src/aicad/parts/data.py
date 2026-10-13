@@ -148,6 +148,24 @@ HEAD_BEARS = Source("a screw head's bearing on a maker's stated hole", "the head
                          "bears 0.2mm a side and pulls through")
 HEAD_MARGIN = sourced(1.0 * mm, HEAD_BEARS)
 
+# batch 10 (fuzz B21): the largest size a part's length takes, aicad's bound (not a maker's number): far past it
+# OpenCascade loses its fixed tolerances and fails, hangs (a BallScrew 3.6e81mm long spun in its fuse) or crashes (a
+# face 1e200mm out segfaults: OCCT-050). The kernel refuses a sketch past it (`kernel.sketch.sketch_face`).
+SIZE_LIMIT = Quantity(1e6, "length")
+
+
+def check_size(value: Quantity, what: str, source) -> None:
+    """Refuse a part's length `value` that is not finite or is larger than `SIZE_LIMIT` (a kilometre), naming `what`
+    (`DragChain("IGUS_08_20_R38") stroke`) and the limit (batch 10, fuzz B17, B21). Its sign is the caller's to
+    check."""
+    v = value.value
+    if not math.isfinite(v):
+        raise PartError(f"{what} is {value}, not a size: give a finite length (up to {SIZE_LIMIT}, a kilometre)",
+                        source=source)
+    if abs(v) > SIZE_LIMIT.value:
+        raise PartError(f"{what} is {value}: aicad takes a part's sizes up to {SIZE_LIMIT} (a kilometre; far past it "
+                        f"OpenCascade fails or crashes, OCCT-050): give its real size", source=source)
+
 
 def _maker_holes(screw, d: Quantity, cbore: tuple | None = None):
     """What `Holes(...)` takes for a bought part's mounting holes (R1): the maker's hole of diameter `d` (and, with

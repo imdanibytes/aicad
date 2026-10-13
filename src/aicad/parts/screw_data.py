@@ -19,7 +19,7 @@ from aicad.catalog import M3, M4, M5, M6, Bolt
 from aicad.core.graph import ModelError
 from aicad.core.units import N, Quantity, g, m, mm, require, value_text
 from aicad.errors import caller_source
-from aicad.parts.data import PartError, _BoughtIn, _refuse
+from aicad.parts.data import PartError, _BoughtIn, _refuse, check_size
 from aicad.parts.drive_data import Factor
 
 # --- sources --------------------------------------------------------------------------------------------------------
@@ -249,6 +249,7 @@ def ball_screw(name: str = "SFU1204", *, fixed: str | None = None, floating: str
                 "BallScrew(spec=BallScrewSpec(...)) from your screw's drawing")
     if journal is not None:
         journal = require(journal, "length", "BallScrew journal", source)
+        check_size(journal, "BallScrew journal", source)  # batch 10 (fuzz B21)
         end = FIXED_ENDS[fixed]
         if not journal.value > end.thread_l.value:
             raise PartError(f"BallScrew journal {value_text(journal)}: {fixed}'s bearing journal carries its "

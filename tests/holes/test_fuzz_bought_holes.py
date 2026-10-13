@@ -5,19 +5,19 @@ your own), judged by oracles read from the spec data alone, never from the hole 
 - a stated hole is the spec's: its own screw, the spec's diameter and counterbore, drilled from the side the screw's
   head goes (the docstrings' mounting side) through the spec's thickness; screw_fits and reach take it;
 - `screw_fits` through it is refused (`bad-check-args`) iff the screw's major diameter does not pass the spec's hole,
-  or its head does not bear on it (is no wider), or its head is not the counterbore's own kind; into a bought tapped
-  hole iff the screw is not the tap's thread (another diameter or pitch); nothing else is ever raised;
+  or its head does not bear on it (is not at least `HEAD_MARGIN` wider: batch 8, carry-over 1), or its head is not
+  the counterbore's own kind or does not enter it (is no narrower: batch 10, B5); into a bought tapped hole iff the
+  screw is not the tap's thread (another diameter or pitch); nothing else is ever raised;
 - built on a plate (the screw's own tap below a stated hole, its own clearance hole above a tapped one) at a random
   gap, screw_fits passes iff the engagement past the grip (the spec's thickness and the gap, less the counterbore's
   depth for a socket head, plus a flat head's height on a plain hole: the documented convention) is at least 1·d and
   at most the tapped hole's depth, and reports that engagement; reach reads every stated hole (a verdict: passes, or
   names what blocks the key, never a refusal).
 
-Known bugs (pinned strict-xfail below, their domains skipped in the properties):
-- R1 final review M2: PillowBlock and ShaftSupport holes are drilled from the mounting face;
-- a screw whose head is wider than a stated counterbore (UNC6_32 in a Keystone 728's Ø6.7) is accepted and its grip
-  read from the counterbore's floor, which its head never reaches: the engagement is overstated by the counterbore's
-  depth."""
+Fixed bugs, kept as examples: R1 final review M2 (PillowBlock and ShaftSupport holes were drilled from the mounting
+face: batch 8 drills them from the top, where the heads go); batch 10, B5 (a screw whose head is wider than a stated
+counterbore, UNC6_32 in a Keystone 728's Ø6.7, was accepted and its grip read from the counterbore's floor, which its
+head never reaches: now refused)."""
 import math
 from dataclasses import dataclass
 from typing import Callable
@@ -34,6 +34,7 @@ from aicad.kernel.evaluate import evaluate
 from aicad.kernel.hole_checks import hole_axes
 from aicad.parts import (BallNut, BearingBlock, Board, Bracket, Carriage, EndSupport, Extrusion, FlangeNut, Foot, Nema,
                          PillowBlock, Rail, ShaftSupport, TNut, data, drive_data, frame_data, nema, screw_data)
+from aicad.parts.data import HEAD_MARGIN
 from aicad.parts.frame_data import NUT_FREE, TAP_DEPTH
 
 TOL = 1e-6  # the kernel's FIT_TOL: a fit at its limit to within float noise passes
@@ -55,7 +56,7 @@ def _v(q) -> float:
 class Stated:
     """A bought part's stated holes, as its spec data says they are: `bore` (mm), `cbore` (diameter, depth) or None,
     drilled along `axis` (0 x, 1 y, 2 z) in direction `sign` from the head's plane at `head`, through `length` of
-    material. `m2`: drilled from the mounting face (R1 final review M2)."""
+    material."""
 
     label: str
     make: Callable
@@ -67,7 +68,6 @@ class Stated:
     head: float
     sign: int
     length: float
-    m2: bool = False
     count: int | None = None  # how many holes the spec says
     radius: float | None = None  # each hole's distance from the part's axis (a PCD's half)
     grid: tuple | None = None  # the holes' in-plane places, as the spec dimensions them
@@ -143,14 +143,14 @@ def _stated() -> list[Stated]:
                           2, t, -1, t, count=s.holes))
         out.append(Stated(f"Bracket {s.name} b", lambda s=s: Bracket(spec=s), "holes_b", s.screw, _v(s.hole_d), None,
                           0, t, -1, t, count=s.holes))
-    for s in data.PILLOW_BLOCKS.values():  # M2: the heads go on top (the fix the review names), not under the base
+    for s in data.PILLOW_BLOCKS.values():  # M2 (batch 8): the heads go on top, not under the base
         h = _v(s.height)
         out.append(Stated(f"PillowBlock {s.name}", lambda s=s: PillowBlock(spec=s), "holes", s.screw, _v(s.hole_d),
-                          None, 2, h, -1, h, m2=True))
-    for s in data.SHAFT_SUPPORTS.values():  # M2: from the base plate's top
+                          None, 2, h, -1, h))
+    for s in data.SHAFT_SUPPORTS.values():  # M2 (batch 8): from the base plate's top
         t = _v(s.base_t)
         out.append(Stated(f"ShaftSupport {s.name}", lambda s=s: ShaftSupport(spec=s), "holes", s.screw,
-                          _v(s.hole_d), None, 2, t, -1, t, m2=True))
+                          _v(s.hole_d), None, 2, t, -1, t))
     return out
 
 
@@ -178,23 +178,22 @@ def _tapped() -> list[Tapped]:
 
 STATED = _stated()
 TAPPED = _tapped()
-SOUND = [s for s in STATED if not s.m2]
 
 
 # --- oracles, from the spec data -------------------------------------------------------------------------------------
 
 
 def passes_stated(screw: Bolt, s: Stated) -> bool:
-    """The declaration rule (R1 §1, audit I12): the screw's major diameter passes the spec's hole, its head is wider
-    than it (bears), and a counterbore's screw keeps its own head's kind."""
-    return (_v(screw.d) < s.bore and _v(screw.head_d) > s.bore
-            and (s.cbore is None or screw.head == s.screw.head))
+    """The declaration rule (R1 §1, audit I12): the screw's major diameter passes the spec's hole, its head is at least
+    `HEAD_MARGIN` wider than it (bears on more than a sliver: batch 8, carry-over 1), and a counterbore's screw keeps
+    its own head's kind and its head enters it (batch 10, B5)."""
+    return (_v(screw.d) < s.bore and _v(screw.head_d) >= s.bore + _v(HEAD_MARGIN) - 1e-9
+            and (s.cbore is None or screw.head == s.screw.head) and head_enters(screw, s))
 
 
 def head_enters(screw: Bolt, s: Stated) -> bool:
-    """Whether the head can sit on the counterbore's floor (no wider than the counterbore). False is the known bug's
-    domain: the kernel reads the grip from the floor anyway."""
-    return s.cbore is None or _v(screw.head_d) < s.cbore[0]
+    """Whether the head can sit on the counterbore's floor (is narrower than the counterbore)."""
+    return s.cbore is None or _v(screw.head_d) < s.cbore[0] - 1e-9
 
 
 def bearing(screw: Bolt, s: Stated) -> float:
@@ -318,9 +317,7 @@ def _dummy_clearance(screw):
 # --- every catalogue spec: its stated holes are its spec's ------------------------------------------------------------
 
 
-@pytest.mark.parametrize("s", [pytest.param(s, id=s.label, marks=pytest.mark.xfail(
-    strict=True, reason="R1 final review M2: drilled from the mounting face (the heads under it)")) if s.m2 else
-    pytest.param(s, id=s.label) for s in STATED])
+@pytest.mark.parametrize("s", [pytest.param(s, id=s.label) for s in STATED])
 def test_every_stated_hole_is_its_specs_drilled_from_the_heads_side(s):
     """The hole's spec is the maker's: its own screw, the spec's diameter and counterbore; each mouth on the head's
     plane, drilled into the material; screw_fits with its own screw and reach take it."""
@@ -399,8 +396,8 @@ def _engagement(draw, d: float, deepest: float) -> float:
 
 @st.composite
 def stated_stacks(draw):
-    s = draw(st.sampled_from(SOUND))
-    fits = [b for b in BOLTS if passes_stated(b, s) and head_enters(b, s)]  # head_enters: the known bug's domain
+    s = draw(st.sampled_from(STATED))
+    fits = [b for b in BOLTS if passes_stated(b, s)]
     screw = draw(st.sampled_from(fits))
     d = _v(screw.d)
     gap = draw(st.sampled_from([0.0, 0.5, 2.0, 4.5]))
@@ -485,16 +482,15 @@ def test_a_screw_into_a_bought_tapped_hole_engages_its_length_less_the_plate(sta
     assert _v(c.measured) == pytest.approx(e, abs=1e-4), (c.message, e)
 
 
-# --- the known bug, pinned ------------------------------------------------------------------------------------------
+# --- batch 10, B5 (fixed): a head wider than a stated counterbore ---------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="a screw whose head is wider than a stated counterbore (UNC6_32's 7.09mm in "
-                                       "the Keystone 728's 6.7mm) is accepted and its grip read from the "
-                                       "counterbore's floor: its engagement overstated by the counterbore's depth")
 def test_a_head_wider_than_the_counterbore_is_refused_or_rests_on_the_face():
+    """UNC6_32's 7.09mm head in the Keystone 728's 6.7mm counterbore rests on the foot's face (11.1 tall): 0.9mm
+    engaged, not 12 - 4.7 = 7.3. Refused at the user's line, naming the fix (batch 10)."""
     s = next(x for x in STATED if x.label == "Foot 728")
-    assert passes_stated(UNC6_32, s) and not head_enters(UNC6_32, s)
-    gap, depth, length = 0.0, 8.0, 12.0  # its head on the foot's face (11.1 tall): 0.9mm engaged, not 12 - 4.7 = 7.3
+    assert not passes_stated(UNC6_32, s) and not head_enters(UNC6_32, s)
+    gap, depth, length = 0.0, 8.0, 12.0
     try:
         screw_fits(UNC6_32, length * mm, through=getattr(s.make().record(), s.attr), into=_dummy_tapped(UNC6_32))
     except ModelError as err:  # refused at the user's line: one fix

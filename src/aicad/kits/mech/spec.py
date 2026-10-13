@@ -11,7 +11,7 @@ import math
 from dataclasses import dataclass
 from typing import ClassVar
 
-from aicad.checks import Check
+from aicad.checks import Check, declares
 from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import AicadError, caller_source
 from aicad.profile import active_profile, gear_backlash_for
@@ -468,6 +468,7 @@ class GearSpec:
 
     # --- checks -------------------------------------------------------------------------
 
+    @declares(many=True)  # batch 10: a refusal fails these checks only, as every check function's does
     def checks(self, name: str | None = None):
         """The spec's own checks, at the user's line (`yield from spec.checks()` in a part's `checks()`): no
         undercut; the top land (at least the nozzle on an FDM project, else more than 0mm); on FDM, the module

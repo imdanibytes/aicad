@@ -29,6 +29,7 @@ whatever the shift): the space at x = 0 round the pinion's tooth 0 when
 angle_a = at. Its motion is a travel, π·m_t·z per pinion turn."""
 import math
 
+from aicad.checks import declares
 from aicad.core.part import Part
 from aicad.core.pattern import Pose
 from aicad.core.units import Quantity, deg, mm, require, value_text
@@ -243,6 +244,7 @@ class Mesh:
 
     # --- checks -------------------------------------------------------------------------
 
+    @declares(many=True)  # batch 10: a refusal fails these checks only, as every check function's does
     def checks(self, name: str | None = None):
         """Both gears' own checks (`GearSpec.checks`), then the pair's (`pair_checks`), at the user's line:
         `yield from mesh.checks()` in a part's `checks()`."""

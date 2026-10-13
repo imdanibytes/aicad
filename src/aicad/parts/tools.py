@@ -8,7 +8,7 @@ from aicad.core.features import Box, Cylinder
 from aicad.core.part import Part
 from aicad.core.units import Length, Quantity, mm
 from aicad.errors import caller_source
-from aicad.parts.data import PartError, _plain
+from aicad.parts.data import PartError, _plain, check_size
 from aicad.parts.tool_data import (C3D_201, ER11, DC52_500W, EQUIVALENT_D, ColletSpec, EndMillSpec, ToolSpec,
                                    collet, end_mill, holder_fix, seat_refusal, spindle, stickout)
 
@@ -60,6 +60,8 @@ class Spindle(Part):
 
     def build(self):
         s = self.spec
+        for what in ("nose", "nose_d"):  # batch 10 (fuzz B21)
+            check_size(getattr(self, what), f"Spindle(\"{s.name}\") {what}", caller_source())
         if self.nose.value < 0:
             raise PartError(f"Spindle(\"{s.name}\", nose={self.nose}): nose= is negative: it is the distance from the "
                             f"clamp band's lower edge down to the collet nut's face; measure yours, "
@@ -130,6 +132,9 @@ class EndMill(Part):
 
     def build(self):
         s, c = self.spec, self.collet
+        if s.fault() is not None:  # batch 10 (fuzz B16): a spec of your own, checked before it is drawn
+            raise PartError(s.fault(), source=caller_source())
+        check_size(self.insert, f"EndMill(\"{s.name}\") insert", caller_source())  # batch 10 (fuzz B21)
         if not c.holds(s.shank):
             whose = getattr(getattr(c.range_max, "source", None), "title", None)  # a ColletSpec of your own: none
             raise PartError(f"EndMill(\"{s.name}\"): its {s.shank} shank is outside the {c.name}'s "

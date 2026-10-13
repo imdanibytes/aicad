@@ -188,8 +188,10 @@ def declares(fn=None, *, many: bool = False):
     rather than the end of checks() (R1 batch 9, probe b: `screw_fits(into=[...])` stopped the 157 checks after it).
     Called anywhere else, it raises as before. `many`: it returns a tuple of declarations (`yield from` takes it), so a
     refusal is a tuple of one. A declared check returns, never yields: a generator's refusal would be raised inside the
-    caller's `yield from`, past this wrapper (review: `belt_ok`)."""
+    caller's `yield from`, past this wrapper (review: `belt_ok`); so a generator function declared `many` (a gear
+    spec's `.checks()`, batch 10) has its checks gathered into a tuple here, where its refusal is caught."""
     import functools
+    import inspect
 
     if fn is None:
         return lambda f: declares(f, many=many)
@@ -197,12 +199,13 @@ def declares(fn=None, *, many: bool = False):
     @functools.wraps(fn)
     def declare(*args, **kwargs):
         try:
-            return fn(*args, **kwargs)
+            made = fn(*args, **kwargs)
+            return tuple(made) if many and inspect.isgenerator(made) else made
         except AicadError as err:
             if _CHECKING.get() is None or not getattr(err, "code", None):
                 raise
             name = kwargs.get("name")
-            refused = Refused(error=err, what=fn.__name__, name=name if isinstance(name, str) else None,
+            refused = Refused(error=err, what=fn.__qualname__, name=name if isinstance(name, str) else None,
                               source=err.source)
             return (refused,) if many else refused
 
@@ -644,8 +647,9 @@ def screw_fits(screw, length: Quantity, *, through, into, load=None, shear=None,
     maker's stated hole, `hole.clearance(M6, d=6.6*mm)` on a bought part, any screw thinner than it whose head is
     at least 1mm wider than it (assumed, `aicad.parts.data.HEAD_MARGIN`), R1), a tapped
     `into` hole for its thread (one made from a `ThreadSpec` of another pitch, a left hand or a trapezoidal thread is
-    refused, G2a), and a seated `through` hole for its head (a socket head stands proud of a countersink): else
-    `bad-check-args`. The holes may be a part pattern instance's (`self.lids[0].screws`). Into a `hole.nut_trap` (D1):
+    refused, G2a), and a seated `through` hole for its head (a socket head stands proud of a countersink; a head
+    no narrower than a counterbore rests on the face, batch 10): else `bad-check-args`. The holes may be a part
+    pattern instance's (`self.lids[0].screws`). Into a `hole.nut_trap` (D1):
     the screw must reach one pitch past the nut's far face and, into a blind trap, not past its bore's end; the trap may
     be drilled either way round (the nut is pulled toward the head). `load` (E1, spec §4) the pull along the screws and
     `shear` the force across them, each a force in total, shared evenly, `kind` "sustained" (the default) or "short"
@@ -689,6 +693,11 @@ def screw_fits(screw, length: Quantity, *, through, into, load=None, shear=None,
                              code="bad-check-args", source=source)
         if what == "through" and holes.spec.seat is not None and bolt.head != screw.head:
             raise ModelError(_head_mismatch(screw, bolt, holes), code="bad-check-args", source=source)
+        if what == "through" and holes.spec.seat == "counterbore":  # batch 10 (fuzz B5): the head must enter it
+            seat = next(s.d for s in holes.spec.segments if s.role == "seat")
+            if not screw.head_d.value < seat.value - 1e-9:
+                raise ModelError(_head_over_counterbore(screw, bolt, holes, seat), code="bad-check-args",
+                                 source=source)
         if what == "into" and holes.spec.purpose == "tapped" and _other_thread(item, screw):
             raise ModelError(_thread_mismatch(screw, item), code="bad-check-args", source=source)
     forces = []
@@ -823,6 +832,27 @@ def _head_passes(screw, bolt, holes) -> str:
     return (f"screw_fits: {screw.name}'s head ({value_text(screw.head_d)}) {how}, the maker's {value_text(bore)} hole "
             f"for {bolt.name}{why}: use {bolt.name}, or a screw whose head is at least {value_text(least)} across"
             f"{which}")
+
+
+def _head_over_counterbore(screw, bolt, holes, seat: Quantity) -> str:
+    """Why `screw` cannot seat in a counterbore no wider than its head (batch 10, fuzz B5: a 6-32's 7.09mm head in a
+    Keystone 728's 6.7mm counterbore rested on the face, and its grip was read from the floor it never reaches), and
+    the fix: the hole's own screw, or the catalog's screws of its head that pass the hole (bearing on a maker's
+    stated hole) and whose heads enter the counterbore."""
+    from aicad.catalog import ITEMS, Bolt
+
+    bore = holes.spec.bore_d
+    least = bore.value + _head_margin() if holes.spec.fit == "stated" else 0.0
+    fits = sorted((b for b in ITEMS if isinstance(b, Bolt) and b.head == screw.head and b.name.startswith("M")
+                   and b.d.value < bore.value and least - 1e-9 <= b.head_d.value < seat.value - 1e-9
+                   and (holes.spec.fit == "stated" or b.d == bolt.d)), key=lambda b: b.d.value)
+    names = [b.name for b in fits]
+    which = (f" ({names[0]})" if len(names) == 1 else f" ({names[0]} or {names[1]})" if len(names) == 2 else
+             f" ({names[0]} to {names[-1]})" if names else "")
+    maker = "the maker's, " if holes.spec.fit == "stated" else ""
+    return (f"screw_fits: {screw.name}'s head ({value_text(screw.head_d)}) does not enter {holes.path}'s "
+            f"{value_text(seat)} counterbore ({maker}for {bolt.name}): it would rest on the face, not the counterbore's "
+            f"floor: use {bolt.name}, or a screw whose head is narrower than {value_text(seat)}{which}")
 
 
 def screw_field_hint(holes) -> str:

@@ -450,13 +450,10 @@ def test_an_unexported_part_or_motion_named_through_the_nesting_is_refused(m, ki
     assert adds[0][:2] == (first, what), (kind, c.message)
     # each level forwards the export a level down by the name it is given there
     assert all(up[1] == f"inner.{down[0]}" for down, up in zip(adds, adds[1:])), (kind, c.message)
-    # a name the advice gives a level is free there, not already one of its exports. A motion's export keeps its
-    # name below all the way up, even through a level that already exports another motion as `travel` (BUG, pinned
-    # below: test_an_export_chain_avoids_a_name_taken_a_level_up), so a motion's chain is held to it only when no
-    # level above the holder exports a `travel` of its own
+    # a name the advice gives a level is free there, not already one of its exports (batch 10, B13: a motion's
+    # export kept its name below all the way up, even through a level already exporting another motion as `travel`)
     clash = [name for (name, _, _), names in zip(adds, taken) if name in names]
-    if what != "hidden" or not any(first in names for names in taken[1:]):
-        assert not clash, (kind, c.message)
+    assert not clash, (kind, c.message)
 
 
 _ADD = re.compile(r'self\.port\("([^"]+)", self\.([\w.]+)\) in (\w+)\.build\(\)')
@@ -486,10 +483,10 @@ class _Travel(Assembly):
         self.port("travel", self.inner.stroke)
 
 
-@pytest.mark.xfail(strict=True, reason="BUG: core/part.py _export_steps forwards a motion's export a level up under "
-                   "its name below (`travel`) without checking that name is free there: the advice names a port the "
-                   "wrapper already has (duplicate-name if followed), and 'name it self.x.travel' is the other motion")
 def test_an_export_chain_avoids_a_name_taken_a_level_up():
+    """Batch 10 (fuzz B13, fixed): _export_steps forwarded a motion's export a level up under its name below
+    (`travel`) without checking the name was free there: the advice named a port the wrapper already had
+    (duplicate-name if followed), and 'name it self.x.travel' was the other motion."""
     class Rig(Assembly):
         def build(self):
             self.x = _Travel()

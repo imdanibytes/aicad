@@ -280,6 +280,18 @@ def test_an_extrusion_with_no_length_is_refused_naming_the_field(length):
         and "Extrusion(\"HFS5-2040\", length=400*mm)" in message and "Box" not in message, message
 
 
+@pytest.mark.parametrize("length", [10 * mm, 15 * mm])
+def test_an_extrusion_no_longer_than_its_end_taps_is_refused_naming_them(length):
+    """Batch 10 (fuzz B20): 15mm or shorter recorded, then failed to build: "extrusion.end_b: cut had no effect" (its
+    first 15mm end tap ran through it). 15.001mm builds."""
+    result = build(Extrusion("HFS5-2020", length=length))
+    assert not result.ok
+    [message] = [d.message for d in result.diagnostics if d.level == "error"]
+    assert (f"Extrusion(\"HFS5-2020\", length={length}): a cut length over 15mm, its end taps' depth (each end is "
+            f"tapped 15mm deep)") in message and "no effect" not in message, message
+    assert build(Extrusion("HFS5-2020", length=15.001 * mm)).ok
+
+
 # --- batch 8 (M4, carry-over 12): the slots' names, a T-nut of the slot's series --------------------------------------
 
 

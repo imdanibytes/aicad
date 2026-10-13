@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import ClassVar
 
 from aicad.cards._core import Source, sourced
-from aicad.core.units import Quantity, W, g, inch, mm, require, rpm
+from aicad.core.units import Quantity, W, g, inch, mm, require, rpm, value_text
 from aicad.errors import caller_source
 from aicad.parts.data import PartError, _BoughtIn, _refuse
 from aicad.parts.drive_data import Factor
@@ -215,6 +215,20 @@ class EndMillSpec(_BoughtIn):
 
     def extra(self) -> dict:
         return {"flutes": self.flutes, "end": self.end}
+
+    def fault(self) -> str | None:
+        """What is wrong with a spec of your own, naming the field and its fix (batch 10, fuzz B16: flutes=0 cut 0N, a
+        plain 6 for d= crashed), or None: `shank`, `d`, `flute_l` and `oal` finite lengths over 0, `flutes` a whole
+        number of 1 or more."""
+        for name in ("shank", "d", "flute_l", "oal"):
+            v = getattr(self, name)
+            if not (isinstance(v, Quantity) and v.dim == "length" and math.isfinite(v.value) and v.value > 0):
+                return (f"EndMillSpec {self.name}: {name}= is a length over 0 from the maker's drawing "
+                        f"({name}=6*mm), got {value_text(v)}")
+        if isinstance(self.flutes, bool) or not isinstance(self.flutes, int) or self.flutes < 1:
+            return (f"EndMillSpec {self.name}: flutes= is a whole number of 1 or more (flutes=2), got "
+                    f"{value_text(self.flutes)}")
+        return None
 
 
 def _c3d(name, shank, d, flute, oal, flutes, end="flat") -> EndMillSpec:

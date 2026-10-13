@@ -7,14 +7,11 @@ a worker process: a native OCCT crash is a finding, `tests/kernel/fuzz_isolation
 And what an accepted value does: drives' four results do not get easier when a speed, acceleration, friction or force
 changes sign, and no result passes on a NaN input; cutting_force returns a finite, positive force or refuses.
 
-Known bugs, pinned strict-xfail at the bottom and their domains skipped in the properties (the comments name them;
-R1 batch 10 fixed drives' negative and NaN `speed`, `accel`, `friction` and `force` (B3) and covers' non-finite
-corner (B19), whose pins now pass):
-- cutting_force takes an infinite fz or kc and returns an infinite force;
-- DragChain(stroke=inf*mm) or (pitch=1e-308*mm) raises a bare OverflowError (ChainSpec.length), and one of a
-  2e291mm stroke and a 1.7e15mm pitch records, then segfaults OCCT in sketch_face (no bound on its size); no R1
-  part bounds its sizes: a BallScrew 3.6e81mm long records, then its evaluation spins in OCCT's fuse (past 120s);
-- an Extrusion 15mm long or shorter records, then fails to evaluate ("extrusion.end_b: cut had no effect")."""
+No known bugs are left pinned. Fixed in R1 batch 10, their pins kept as examples: drives took a negative or NaN
+`speed`, `accel`, `friction` or `force` (B3); covers took a non-finite corner (B19); cutting_force took an infinite fz
+or kc (B15); DragChain(stroke=inf*mm) or (pitch=1e-308*mm) raised a bare OverflowError (B17), and a 2e291mm stroke
+segfaulted OCCT (B21, OCCT-050: the parts bound their sizes at a kilometre, the kernel its sketches); an Extrusion
+15mm long or shorter failed to evaluate (B20)."""
 import math
 import re
 
@@ -198,25 +195,14 @@ def _evaluate(kind: str, kwargs: dict):
 def test_an_r1_part_refuses_only_with_an_aicad_error(kind, typed, data):
     """Constructed, recorded and (its arguments plain values or catalogue specs) evaluated in a worker: each step
     returns or refuses with an AicadError and a code. `typed`: every argument of its own type, the numbers wild
-    (NaN, infinite, negative, zero, huge). (Known bugs' domains left out: Extrusions 15mm or shorter, a DragChain's
-    huge stroke or pitch, and evaluating any size over a kilometre.)"""
+    (NaN, infinite, negative, zero, huge; batch 10: Extrusions 15mm or shorter, a DragChain's huge stroke or tiny
+    pitch and any size over a kilometre are refused, B17, B20, B21)."""
     cls, kwargs = (TYPED if typed else PARTS)[kind]
     kw = data.draw(kwargs, label="kwargs")
-    length = kw.get("length")
-    assume(not (kind == "Extrusion" and isinstance(length, Quantity) and 0 < length.value <= 15))  # known bug
-    if kind == "DragChain":  # known bug: no bound on its size: an infinite or 1e291mm stroke, or a 1e-308mm pitch,
-        #                      overflows (stroke / pitch links) or segfaults
-        assume(not any(isinstance(kw.get(k), Quantity) and abs(kw[k].value) > 1e6 for k in ("stroke", "pitch")))
-        assume(not (isinstance(kw.get("pitch"), Quantity) and 0 < kw["pitch"].value < 1e-6))
     part = robust(lambda: cls(**kw))
     if part is None or robust(part.record) is None:
         return
     if not all(isinstance(v, _PLAIN) or type(v).__module__.startswith("aicad.parts") for v in kw.values()):
-        return
-    # known bug (no part bounds its sizes): a finite absurd size makes OCCT spin (a BallScrew 3.6e81mm long: its fuse
-    # ran past the worker's 120s) or segfault (the DragChain pinned below); evaluated up to a kilometre
-    if any(isinstance(v, Quantity) and math.isfinite(v.value) and abs(v.value) > 1e6 for v in kw.values()):
-        event("not evaluated: an absurd size")
         return
     code = fuzz_isolation.run(_evaluate, kind, kw)
     event(f"evaluated: {code or 'built'}")
@@ -239,10 +225,8 @@ def _finite_force(cut) -> bool:
        st.one_of(st.none(), arg(of("angular speed", 5000, 30000))), st.one_of(st.none(), arg(of("stress", 1, 2000))))
 def test_cutting_force_refuses_only_with_an_aicad_error_and_else_gives_a_finite_force(
         material, cutter, fz, ap, ae, head, rpm, kc):
-    """Any arguments: a Cut with a finite, positive mean force, or an AicadError. (Infinite fz, ap or kc are the known
-    bug's domain: skipped here, pinned below.)"""
-    for v in (fz, kc):
-        assume(not (isinstance(v, Quantity) and math.isinf(v.value)))  # known bug: an infinite force returned
+    """Any arguments: a Cut with a finite, positive mean force, or an AicadError (infinite fz, ap or kc included:
+    batch 10, B15)."""
     cut = robust(lambda: cutting_force(material, cutter, fz=fz, ap=ap, ae=ae, spindle=head, rpm=rpm, kc=kc))
     if cut is not None:
         assert _finite_force(cut) and cut.ft.value > 0, cut.text
@@ -444,7 +428,6 @@ def test_a_nan_is_refused_or_fails(what):
                        **{what: Quantity(NAN, DRIVE_VALUES[what][0])})
 
 
-@pytest.mark.xfail(strict=True, reason="cutting_force takes an infinite fz or kc: F̄t infN")
 @pytest.mark.parametrize("over", [{"fz": INF * mm}, {"kc": Quantity(INF, "stress")}])
 def test_an_infinite_cut_is_refused(over):
     kw = {"fz": 0.05 * mm, "ap": 1 * mm, "ae": 6.35 * mm, **over}
@@ -452,10 +435,9 @@ def test_an_infinite_cut_is_refused(over):
     assert cut is None or _finite_force(cut), cut.text
 
 
-@pytest.mark.xfail(strict=True, reason="an Extrusion 15mm long or shorter (at most its end taps' depth) records, then "
-                                       "fails to evaluate: 'extrusion.end_b: cut had no effect' (kernel no-effect), "
-                                       "where a short length is refused at the user's line or builds")
 def test_a_short_extrusion_builds_or_is_refused_naming_its_length():
+    """Batch 10 (B20, fixed): an Extrusion 15mm long or shorter (at most its end taps' depth) recorded, then failed to
+    evaluate: 'extrusion.end_b: cut had no effect' (kernel no-effect)."""
     def made():
         part = Extrusion("HFS5-2020", length=15 * mm)
         part.record()
@@ -469,8 +451,6 @@ def test_a_short_extrusion_builds_or_is_refused_naming_its_length():
     evaluate(part)
 
 
-@pytest.mark.xfail(strict=True, reason="DragChain(stroke=inf*mm) or (pitch=1e-308*mm) raises a bare OverflowError "
-                                       "(ChainSpec.length: math.ceil of infinity)")
 @pytest.mark.parametrize("kw", [{"stroke": INF * mm}, {"pitch": 1e-308 * mm}], ids=["stroke", "pitch"])
 def test_a_drag_chain_of_an_infinite_stroke_is_refused(kw):
     try:
@@ -494,10 +474,9 @@ def test_a_non_finite_corner_is_refused_or_fails_with_a_code(bad):
     assert not c.passed and c.code is not None, (c.status, c.code, c.message)
 
 
-@pytest.mark.xfail(strict=True, raises=fuzz_isolation.NativeCrash,
-                   reason="a DragChain of a 2e291mm stroke and a 1.7e15mm pitch records, then segfaults OCCT in "
-                          "sketch_face (its half-ring cut's sketch at x 5e290mm): no bound on its size")
 def test_a_drag_chain_of_an_absurd_size_is_refused_not_a_native_crash():
+    """Batch 10 (B21, fixed; OCCT-050): a DragChain of a 2e291mm stroke and a 1.7e15mm pitch recorded, then
+    segfaulted OCCT in sketch_face (its ring's sketch at x 5e290mm)."""
     kw = {"name": "IGUS_08_10_R25", "position": 0 * mm, "pitch": 1681218273811815.0 * mm,
           "stroke": 2.0000000000000005e+291 * mm}
     if robust(lambda: DragChain(**kw).record()) is not None:

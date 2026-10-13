@@ -129,3 +129,33 @@ def test_a_list_that_is_no_holes_is_refused_without_a_raw_repr():
     assert c.code == "bad-check-args" and "object at 0x" not in c.message, c.message
     assert "into= takes a Holes made from hole.insert or hole.pilot or hole.tapped or hole.nut_trap, a list of them, " \
            "or a pattern of parts each with one, got wrong.other.screws (hole.clearance(M5))" in c.message, c.message
+
+
+def test_a_screw_too_long_for_a_t_nut_is_told_to_lift_its_head_not_deepen_the_hole():
+    """Batch 10 (a batch 9 leftover): with no stock length fitting, the hint said to deepen the tapped hole, which in
+    a T-nut runs to the slot's floor. An 8mm plate: M5x12 engages 4.0mm, M5x16 bottoms out 2mm."""
+
+    class Thick(Part):
+        process = "cnc"
+        material = "aluminium_6061"
+
+        def build(self):
+            self.slab = Box(60 * mm, 40 * mm, 8 * mm)
+            self.screws = Holes(hole.clearance(M5), at=[xyz(x=x * mm, y=y * mm) for x, y in HOLES]).through(
+                self.slab.top)
+
+    class Frame(Assembly):
+        def build(self):
+            self.beam = Extrusion("HFS5-4040", length=200 * mm).at(-100 * mm, 0 * mm, -20 * mm, axis="+x")
+            self.nuts = TNut("HNTT5-5").at_each([Pose(x * mm, y * mm, 0 * mm, 90 * deg) for x, y in HOLES])
+            self.plate = Thick()
+
+        def checks(self):
+            yield screw_fits(M5, 16 * mm, through=self.plate.screws, into=self.nuts)
+
+    c = only(Frame())
+    assert not c.passed, c.message
+    assert ("M5x16 bottoms out 2mm in frame.nuts[0].thread, whose hole goes no deeper (a T-nut's ends at the slot's "
+            "floor) — lift its head 2mm or more (a washer or spacer under it, or a thicker plate)") in c.message, \
+        c.message
+    assert "deepen" not in c.message, c.message

@@ -113,12 +113,15 @@ def cutting_force(material, cutter, *, fz, ap, ae, spindle=None, rpm=None, kc=No
     if not isinstance(spec, EndMillSpec):
         raise ModelError(f"cutting_force cutter is an EndMill (part or spec, parts.end_mill('C3D_201')), got "
                          f"{value_text(cutter)}", code="bad-check-args", source=source)
+    fault = spec.fault()  # batch 10 (fuzz B16): a spec of your own, checked before it is read
+    if fault is not None:
+        raise ModelError(f"cutting_force cutter: {fault}", code="bad-check-args", source=source)
     D, z = spec.d.value, spec.flutes
     fz_, ap_, ae_ = (require(v, "length", f"cutting_force {n}", source).value for v, n in ((fz, "fz"), (ap, "ap"),
                                                                                           (ae, "ae")))
-    if not (fz_ > 0 and ap_ > 0 and 0 < ae_ <= D + 1e-9):
-        raise ModelError(f"cutting_force: fz and ap over 0, ae over 0 and at most the cutter's {spec.d} (a slot: "
-                         f"ae={spec.d.value:g}*mm), got fz {fz}, ap {ap}, ae {ae}", code="bad-check-args",
+    if not (math.isfinite(fz_) and fz_ > 0 and ap_ > 0 and 0 < ae_ <= D + 1e-9):  # batch 10 (B15): fz finite
+        raise ModelError(f"cutting_force: fz and ap over 0 and finite, ae over 0 and at most the cutter's {spec.d} "
+                         f"(a slot: ae={spec.d.value:g}*mm), got fz {fz}, ap {ap}, ae {ae}", code="bad-check-args",
                          source=source)
     ae_ = min(ae_, D)  # a width a hair over D (float noise on a slot) is the slot: acos takes nothing past -1
     flute = spec.flute_l.value
@@ -156,9 +159,9 @@ def cutting_force(material, cutter, *, fz, ap, ae, spindle=None, rpm=None, kc=No
     hm = 2 * fz_ * ae_ / (D * phi)
     if kc is not None:
         k, how, band = require(kc, "stress", "cutting_force kc", source).value, "your kc", None
-        if not k > 0:
-            raise ModelError(f"cutting_force kc is a specific cutting force over 0 (kc=300*N/mm**2), got {kc}",
-                             code="bad-check-args", source=source)
+        if not (math.isfinite(k) and k > 0):  # batch 10 (fuzz B15): an infinite kc gave an infinite force
+            raise ModelError(f"cutting_force kc is a specific cutting force over 0 and finite (kc=300*N/mm**2), "
+                             f"got {kc}", code="bad-check-args", source=source)
     elif mat.kc11 is not None:
         k = mat.kc11 * hm ** -mat.mc
         how, band = (f"Kienzle kc1.1 {mat.kc11:g}N/mm² x hm^-{mat.mc:g} at hm {hm:.3g}mm ({mat.source.title})",

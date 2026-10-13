@@ -11,7 +11,7 @@ from aicad.core.units import Length, Quantity, mm, require, value_text
 from aicad.core.xyz import xyz
 from aicad.errors import caller_source
 from aicad.hole import tapped
-from aicad.parts.data import PartError, _maker_holes, _plain, _screw_hardware
+from aicad.parts.data import PartError, _maker_holes, _plain, _screw_hardware, check_size
 from aicad.parts.frame_data import (HBLFSN5, HFS5_2020, HNTT5_5, IGUS_08_CHAINS, NUT_FREE, TAP_DEPTH, TNUTS,
                                     BracketSpec, ChainSpec, ExtrusionSpec, TNutSpec, bracket, drag_chain, extrusion,
                                     t_nut)
@@ -83,6 +83,11 @@ class Extrusion(Part):
         if not self.length.value > 0:  # audit m10: else the kernel's "Box dz" refuses it
             raise PartError(f"Extrusion(\"{s.name}\", length={self.length}): length= is its cut length, above zero: "
                             f"Extrusion(\"{s.name}\", length=400*mm)", source=caller_source())
+        check_size(self.length, f"Extrusion(\"{s.name}\") length", caller_source())  # batch 10 (fuzz B21)
+        if not self.length.value > TAP_DEPTH.value:  # batch 10 (fuzz B20): its second end tap cut nothing
+            raise PartError(f"Extrusion(\"{s.name}\", length={self.length}): a cut length over {TAP_DEPTH}, its end "
+                            f"taps' depth (each end is tapped {TAP_DEPTH} deep): a longer piece, or for a spacer a "
+                            f"part of your own", source=caller_source())
         s.effective_density()  # a spec with no mass or no section is refused, naming the fields
         w, h, L = _plain(s.w), _plain(s.h), self.length
         self.body = Box(w, h, L)
@@ -195,6 +200,7 @@ class Bracket(Part):
 
 
 END_GAP = 0.01 * mm  # a chain's ends stop this short of its ports: a bracket there does not touch it
+MIN_PITCH = 1 * mm  # batch 10 (fuzz B17): aicad's bound on a generic chain's link, not a maker's number
 
 
 class DragChain(Part):
@@ -229,9 +235,15 @@ class DragChain(Part):
             raise PartError(f"DragChain(\"{self.spec.name}\") tray is the part its lower run rests on, a child part "
                             f"like tray=self.beam, got {value_text(tray)}", source=source)
         object.__setattr__(self, "_tray", tray)
+        for what in ("stroke", "pitch", "position"):  # batch 10 (fuzz B17, B18, B21): finite, and a sane size
+            check_size(getattr(self, what), f"DragChain(\"{self.spec.name}\") {what}", source)
         if not self.stroke.value > 0:  # batch 7 (m10)
             raise PartError(f"DragChain(\"{self.spec.name}\") stroke is its moving end's travel, a length over 0: "
                             f"stroke=300*mm, got {self.stroke}", source=source)
+        pitch = self.pitch.value
+        if pitch < 0 or 0 < pitch < MIN_PITCH.value:  # batch 10 (fuzz B17): 1e-308mm overflowed its link count
+            raise PartError(f"DragChain(\"{self.spec.name}\") pitch is a link's length, {MIN_PITCH} or more (0: the "
+                            f"spec's; igus' are 10 to 80mm), got {self.pitch}", source=source)
         self._within(self.position.value, "position", source)
         self._runs_fit(source)
 
@@ -261,7 +273,7 @@ class DragChain(Part):
     def _within(self, p: float, what: str, source) -> None:
         """Refuse a moving end's place outside ±stroke/2 from mid-stroke (batch 7, m15): igus' length covers that."""
         half = self.stroke.value / 2
-        if abs(p) > half + 1e-9:
+        if not abs(p) <= half + 1e-9:  # batch 10 (fuzz B18): a NaN place is outside too
             raise PartError(f"DragChain(\"{self.spec.name}\") {what} is its moving end's place from mid-stroke (its "
                             f"fixed end), within ±{Quantity(half, 'length')} for its stroke {self.stroke}, got "
                             f"{Quantity(p, 'length')}: a longer stroke=, or a place within it", source=source)

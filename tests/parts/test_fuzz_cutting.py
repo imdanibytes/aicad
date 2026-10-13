@@ -13,7 +13,7 @@ import math
 from dataclasses import replace
 
 import pytest
-from hypothesis import assume, given, note, settings
+from hypothesis import given, note, settings
 from hypothesis import strategies as st
 
 from aicad import N, mm, rpm
@@ -196,21 +196,20 @@ def _finite_positive(c) -> bool:
     return all(math.isfinite(q.to(N)) and q.to(N) > 0 for q in parts)
 
 
-INFINITE = "cutting_force accepts an infinite fz= or kc= (only `> 0` is checked): F̄t comes back inf N, not refused"
+INFINITE = ("batch 10 (B15, fixed): cutting_force accepted an infinite fz= or kc= (only `> 0` was checked): F̄t came "
+            "back inf N, not refused")
 
 
 @given(cut=cuts(), arg=st.sampled_from(["material", "cutter", "fz", "ap", "ae", "spindle", "rpm", "kc"]), junk=JUNK)
 @examples(150, 2000)
 def test_junk_arguments_raise_only_aicad_errors(cut, arg, junk):
-    """One argument replaced by anything: an AicadError or a cut; an accepted cut is a finite force over 0 (the
-    domain of INFINITE is skipped: test_infinite_inputs_pinned)."""
+    """One argument replaced by anything: an AicadError or a cut; an accepted cut is a finite force over 0 (INFINITE
+    included)."""
     material, spec, fz, ap, ae = cut
     kw = {"material": material, "cutter": spec, "fz": fz * mm, "ap": ap * mm, "ae": ae * mm}
     if arg == "rpm":
         kw["spindle"] = td.DC52_500W
     kw[arg] = junk
-    if arg in ("fz", "kc") and isinstance(junk, Quantity) and junk.value == math.inf:
-        assume(False)  # INFINITE
     material = kw.pop("material")
     cut_by = kw.pop("cutter")
     try:
@@ -220,7 +219,6 @@ def test_junk_arguments_raise_only_aicad_errors(cut, arg, junk):
     assert _finite_positive(c), str(c)
 
 
-@pytest.mark.xfail(strict=True, reason=INFINITE)
 @pytest.mark.parametrize("kw", [{"fz": math.inf * mm}, {"kc": Quantity(math.inf, "stress")}])
 def test_infinite_inputs_pinned(kw):
     args = {"fz": 0.1 * mm, "ap": 2 * mm, "ae": 3 * mm, **kw}
@@ -231,12 +229,12 @@ def test_infinite_inputs_pinned(kw):
     assert _finite_positive(c), str(c)
 
 
-OWN_SPEC = ("cutting_force takes an EndMillSpec of your own with flutes=0 or negative (EndMillSpec checks nothing): "
-            "F̄t comes back 0N or negative, its components with it; a non-integer flutes= (2.5) is used as is")
+OWN_SPEC = ("batch 10 (B16, fixed): cutting_force took an EndMillSpec of your own with flutes=0 or negative "
+            "(EndMillSpec checked nothing): F̄t came back 0N or negative, its components with it; a non-integer "
+            "flutes= (2.5) was used as is")
 
 
-@pytest.mark.xfail(strict=True, reason=OWN_SPEC)
-@pytest.mark.parametrize("flutes", [0, -2])
+@pytest.mark.parametrize("flutes", [0, -2, 2.5])
 def test_own_cutter_flutes_pinned(flutes):
     """The property it breaks: an accepted cut is a finite force over 0."""
     try:
@@ -246,12 +244,10 @@ def test_own_cutter_flutes_pinned(flutes):
     assert _finite_positive(c), str(c)
 
 
-OWN_FIELDS = ("an EndMillSpec of your own whose d=, flute_l= or flutes= is not a Quantity or a whole number (a plain "
-              "6, None, '2') crashes cutting_force with a bare AttributeError or TypeError (cutting.py:116, 124, "
-              "168): EndMillSpec checks nothing, as M3's BallScrewSpec and EndSupportSpec")
+OWN_FIELDS = ("batch 10 (B16, fixed): an EndMillSpec of your own whose d=, flute_l= or flutes= was not a Quantity or "
+              "a whole number (a plain 6, None, '2') crashed cutting_force with a bare AttributeError or TypeError")
 
 
-@pytest.mark.xfail(strict=True, reason=OWN_FIELDS)
 @pytest.mark.parametrize("field, value", [("d", 6.0), ("d", None), ("flute_l", None), ("flutes", None),
                                           ("flutes", "2")])
 def test_own_cutter_plain_fields_pinned(field, value):
@@ -264,12 +260,8 @@ def test_own_cutter_plain_fields_pinned(field, value):
 @given(field=st.sampled_from(["d", "flute_l", "flutes", "shank"]), junk=JUNK)
 @examples(80, 2000)
 def test_an_own_cutter_with_junk_fields_raises_only_aicad_errors(field, junk):
-    """Any value for one field of a cutter of your own: an AicadError or a finite force over 0. The values of
-    OWN_FIELDS and OWN_SPEC (pinned above) are skipped so the suite stays green."""
-    if field == "flutes":
-        assume(isinstance(junk, int) and not isinstance(junk, bool) and junk > 0)  # OWN_SPEC, OWN_FIELDS
-    elif field in ("d", "flute_l"):
-        assume(isinstance(junk, Quantity))  # OWN_FIELDS
+    """Any value for one field of a cutter of your own: an AicadError or a finite force over 0 (OWN_FIELDS and
+    OWN_SPEC included)."""
     spec = replace(cutter(6, 20, 2), **{field: junk})
     try:
         c = force("hardwood", spec, 0.1, 2, 3)

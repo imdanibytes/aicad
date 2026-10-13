@@ -520,3 +520,82 @@ def test_help_addressing_says_an_export_measures_as_its_part():
     text = " ".join(line.strip() for line in addressing_text().splitlines())
     assert "aicad measure, inspect, render --part and export --part read a part's export as the part" in text
     assert "bbox(x.tool)" in text and "A motion port has no body to measure" in text
+
+
+# --- batch 10 (fuzz B4): an export's own fields never shadow what its part names -------------------------------------
+
+SHADOWED = ("owner", "name", "ref", "via", "hardware", "face", "load", "own_load")  # a Port's fields ("kind" reserved)
+
+
+def _sheet(port_name):
+    class Sheet(Part):
+        def build(self):
+            self.body = Box(50 * mm, 50 * mm, 5 * mm).at(0 * mm, 0 * mm, -5 * mm)
+            self.port(port_name, self.body.top)
+
+    return Sheet
+
+
+def _sheet_bed(port_name):
+    class Bed(Assembly):
+        def build(self):
+            self.sheet = _sheet(port_name)()
+            self.port("plate", self.sheet)
+
+    return Bed
+
+
+@pytest.mark.parametrize("name", SHADOWED)
+def test_an_exported_parts_port_named_as_a_port_field_is_its_own(name):
+    """`self.bed.plate.face` is the sheet's port `face`, as `self.bed.sheet.face` is (it was the export's own field,
+    None); a name the part itself has (`owner`, `name`) reads as the part's, as it does on the part."""
+    bed = _sheet_bed(name)().record()
+    assert getattr(bed.plate, name) is getattr(bed.sheet, name)
+    if name not in ("owner", "name"):
+        assert getattr(bed.plate, name) is bed.sheet.ports[name]
+    assert bed.plate.kind == "part" and export_target(bed.plate) is bed.sheet  # aicad still reads it as the export
+
+
+def test_an_exported_nemas_face_is_its_face_port():
+    from aicad.parts import Nema
+
+    class Drive(Assembly):
+        def build(self):
+            self.motor = Nema(17)
+            self.port("motor_x", self.motor)
+
+    drive = Drive().record()
+    assert drive.motor_x.face is drive.motor.ports["face"] and drive.motor_x.face.hardware is not None
+
+
+def test_covers_reads_a_face_port_named_face_through_an_export():
+    """The covers twin: a face port `face` through the bed's export reads as the flat rig's."""
+    from aicad import Datum
+
+    class Tip(Part):
+        def build(self):
+            self.body = Box(2 * mm, 2 * mm, 5 * mm)
+            self.point = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="-z")
+            self.port("tip", self.point)
+
+    def rig(nested):
+        class Rig(Assembly):
+            def build(self):
+                if nested:
+                    self.bed = _sheet_bed("face")()
+                else:
+                    self.sheet = _sheet("face")()
+                self.tip = Tip()
+                self.x = mech.Slide(self.tip, along="+x", range=(-30 * mm, 30 * mm))
+                self.y = mech.Slide(self.tip, along="+y", range=(-30 * mm, 30 * mm))
+
+            def checks(self):
+                area = self.bed.plate.face if nested else self.sheet.face
+                yield mech.covers(self.tip.tip, area, by=[self.x, self.y])
+
+        return Rig()
+
+    flat, nested = ([c for c in build(rig(n)).checks if c.name.startswith("covers")] for n in (False, True))
+    assert len(flat) == 1 and len(nested) == 1, (flat, nested)
+    assert nested[0].status == flat[0].status and nested[0].measured == flat[0].measured
+    assert nested[0].message.replace("bed.sheet.face", "sheet.face") == flat[0].message

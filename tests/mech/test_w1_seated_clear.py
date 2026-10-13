@@ -1,0 +1,251 @@
+"""cables_ok's seated and clear rules (W1 fix batch 3): nothing else checks a cable that doesn't move against a part
+that doesn't move (`turns` pairs only parts that move apart), so a clip floating 40mm off its part, or a still cable
+through the frame, passed every check (Task 9b, concern 1).
+
+- seated: every end, clip and junction lies on its part (or a part jointed to it that moves with it: a board on its
+  tray): a clip's port, the cable's centre, within d/2 and aicad's 1mm of it; a terminal's within its allowance (the
+  cable runs that far on into it); a part's own exit on it.
+- clear: each free span, as built, reaches no more than 0.01mm into a part that never moves apart from it, nor into
+  the parts its stops sit on away from those stops (touching, lying on a face, passes).
+
+The rig: a CF9_4X05 (5.5mm, R27.5 still) from a junction 5mm off an upright's face down to a clip on a base plate
+and along the base to a ferrule's terminal; nothing moves."""
+import pytest
+
+from aicad import Assembly, Box, Datum, Length, Part, build, joint, mm
+from aicad.kits import mech
+from aicad.parts import FERRULE_05, JST_XH, Cable, Nema, cables_ok
+
+R = 2.75  # the CF9_4X05's radius
+
+
+class Base(Part):
+    """400 x 200 x 10, its top at z 0; a clip `c` at x 0 (`clip_z` its centre over the top, n -x) and a ferrule's
+    terminal `t` at x -150 (`t_z` over the top, n +x: the cable arrives against it)."""
+
+    process = "none"
+    material = "aluminium_6061"
+    clip_z = R
+    clip_y = 0.0
+    t_z = R
+
+    def build(self):
+        self.body = Box(400 * mm, 200 * mm, 10 * mm).at(0 * mm, 0 * mm, -10 * mm)
+        self.c_frame = Datum.frame(at=(0 * mm, self.clip_y * mm, self.clip_z * mm), normal="-x")
+        self.port("c", self.c_frame)
+        self.t_frame = Datum.frame(at=(-150 * mm, 0 * mm, self.t_z * mm), normal="+x")
+        self.port("t", self.t_frame, hardware=FERRULE_05)
+
+
+class Upright(Part):
+    """10 x 100 x 150 standing on the base at x 100 to 110; a junction `j` 5mm off its -x face, 100mm up, n -x."""
+
+    process = "none"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(10 * mm, 100 * mm, 150 * mm).at(105 * mm, 0 * mm, 0 * mm)
+        self.j_frame = Datum.frame(at=(95 * mm, 0 * mm, 100 * mm), normal="-x")
+        self.port("j", self.j_frame, hardware=JST_XH)
+
+
+class Block(Part):
+    """A 20 x 40 x 30 block standing on the base at `x` (on the cable's way along it at x -75)."""
+
+    process = "none"
+    material = "aluminium_6061"
+    x: Length = -75 * mm
+
+    def build(self):
+        self.body = Box(20 * mm, 40 * mm, 30 * mm).at(self.x, 0 * mm, 0 * mm)
+
+
+class Rig(Assembly):
+    base_kind = Base
+    block = False
+    moving_block = False
+
+    pos: Length = 0 * mm
+
+    def build(self):
+        self.base = self.base_kind()
+        self.upright = Upright()
+        if self.block or self.moving_block:
+            self.obstacle = Block()
+        if self.moving_block:  # it moves across the cable: a pair turns sweeps, not clear
+            self.slide = mech.Slide(self.obstacle, along="+y", range=(-60 * mm, 60 * mm), at=self.pos)
+        self.cable = Cable("CF9_4X05", ends=(self.upright.j, self.base.t), via=[self.base.c])
+
+    def checks(self):
+        yield from cables_ok(self, by=[])
+
+
+def _rules(rig) -> dict:
+    result = build(rig)
+    assert not [d for d in result.diagnostics if d.level == "error"], [d.message for d in result.diagnostics]
+    return {c.name.removeprefix("cables_ok(").replace("): ", ":"): c for c in result.checks}
+
+
+def _rig(**attrs):
+    base = type("Base", (Base,), {k: v for k, v in attrs.items() if k in ("clip_z", "clip_y", "t_z")})
+    return type("Rig", (Rig,), {"base_kind": base, **{k: v for k, v in attrs.items() if k in ("block",
+                                                                                                "moving_block")}})()
+
+
+@pytest.fixture(scope="module")
+def rules():
+    return _rules(_rig())
+
+
+def test_every_rule_passes_on_a_cable_laid_on_its_parts(rules):
+    """The clip on the base's face (its centre d/2 over it), the junction 5mm off the upright (in its JST_XH's 10mm),
+    the terminal d/2 over the base: seated; the run along the base lies on it: clear."""
+    assert all(c.passed and c.warns is None for c in rules.values()), \
+        {k: c.message for k, c in rules.items() if not c.passed or c.warns}
+    seated = rules["cable:seated"].message
+    assert "base.c 2.8mm off base: a clip, d/2 2.8mm and up to 1mm more (aicad's own seat)" in seated, seated
+    assert "upright.j 5mm off upright: within JST_XH's 10mm allowance" in seated, seated
+
+
+def test_a_clip_40mm_off_its_part_fails_seated_naming_the_gap_and_the_fix():
+    seated = _rules(_rig(clip_z=R + 40))["cable:seated"]
+    assert not seated.passed and "clip base.c is 42.8mm off base: put its port on the face the cable lies on " \
+        "(d/2 = 2.8mm off it, within 1mm more" in seated.message, seated.message
+
+
+def test_a_terminal_past_its_allowance_off_its_part_fails_seated():
+    """The FERRULE_05's 11mm (Phoenix's strip length): a port 30mm over the base is no terminal on it."""
+    seated = _rules(_rig(t_z=30.0))["cable:seated"]
+    assert not seated.passed and "end base.t (FERRULE_05) is 30mm off base" in seated.message and \
+        "within its 11mm allowance" in seated.message, seated.message
+
+
+def test_a_still_cable_through_a_still_part_fails_clear():
+    clear = _rules(_rig(block=True))["cable:clear"]
+    assert not clear.passed and "its span 1 (base.c to base.t) passes into obstacle" in clear.message and \
+        "add a clip (a port in via=) to route round it" in clear.message, clear.message
+    assert "mm³" in clear.message and clear.location is not None
+
+
+def test_a_cable_passing_through_its_clips_part_away_from_the_clip_fails_clear():
+    """The terminal under the base (10mm off its underside, in the ferrule's 11mm: seated): the run dives through
+    the base it is clipped to."""
+    rules = _rules(_rig(t_z=-20.0))
+    assert rules["cable:seated"].passed, rules["cable:seated"].message
+    clear = rules["cable:clear"]
+    assert not clear.passed and "its span 1 (base.c to base.t) passes into base, the part base.c and base.t sit on, " \
+        "away from those stops" in clear.message, clear.message
+
+
+def test_a_part_moving_across_a_still_cable_is_turns_not_clear():
+    """Moving pairs stay with turns: the block a slide moves sits on the cable as built, and clear leaves it out."""
+    clear = _rules(_rig(moving_block=True))["cable:clear"]
+    assert clear.passed, clear.message
+
+
+# --- a terminal on the board its tray carries: on a part jointed to its own ------------------------------------
+
+
+class Tray(Part):
+    """A 60 x 60 x 6 tray on the base at x -150, a `seat` on its top; a ferrule's terminal `t` 18mm over its top, 4mm
+    off the +x face of the 30 x 30 x 20 block a joint seats there (Decision 18: a board's terminals are its tray's
+    ports)."""
+
+    process = "none"
+    material = "petg"
+
+    def build(self):
+        self.body = Box(60 * mm, 60 * mm, 6 * mm)
+        self.seat_frame = Datum.frame(at=(0 * mm, 0 * mm, 6 * mm), normal="+z")
+        self.port("seat", self.seat_frame)
+        self.t_frame = Datum.frame(at=(19 * mm, 0 * mm, 24 * mm), normal="+x")
+        self.port("t", self.t_frame, hardware=FERRULE_05)
+
+
+class Riser(Part):
+    process = "none"
+    material = "petg"
+
+    def build(self):
+        self.body = Box(30 * mm, 30 * mm, 20 * mm)
+        self.under_frame = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="-z")
+        self.port("under", self.under_frame)
+
+
+class Boarded(Assembly):
+    jointed = True
+
+    def build(self):
+        self.base = Base()
+        self.upright = Upright()
+        self.tray = Tray().at(-150 * mm, 0 * mm, 0 * mm)
+        self.board = Riser()
+        if self.jointed:
+            joint(self.tray.seat, self.board.under)
+        else:
+            self.board.at(-150 * mm, 0 * mm, 6 * mm)
+        self.cable = Cable("CF9_4X05", ends=(self.upright.j, self.tray.t), via=[self.base.c])
+
+    def checks(self):
+        yield from cables_ok(self, by=[])
+
+
+def test_a_terminal_on_a_part_jointed_to_its_own_is_seated():
+    rules = _rules(Boarded())
+    seated = rules["cable:seated"]
+    assert seated.passed and "tray.t 4mm off board, jointed to tray: within FERRULE_05's 11mm allowance" in \
+        seated.message, seated.message
+    assert rules["cable:clear"].passed, rules["cable:clear"].message
+
+
+def test_the_same_part_placed_without_a_joint_is_not_its_seat():
+    seated = _rules(type("Placed", (Boarded,), {"jointed": False})())["cable:seated"]
+    assert not seated.passed and "end tray.t (FERRULE_05) is 18mm off tray" in seated.message, seated.message
+
+
+# --- a motor's own exit: on its part, the cable leaving its face -----------------------------------------------
+
+
+def _lead_at():
+    """A NEMA 17-40's lead port in its own frame (the connector keep-out's face, n -y)."""
+    from aicad.kernel.evaluate import port_frame
+
+    motor = Nema(17, 40 * mm, lead="LEAD_17HS19")
+    return tuple(port_frame(build(motor).built, motor.lead).origin)
+
+
+class Post(Part):
+    """A 20 x 20 post on the base with a terminal `j` 5mm off its +y face, at `z`, n +y (toward the lead, which
+    arrives against it)."""
+
+    process = "none"
+    material = "aluminium_6061"
+    z: Length = 20 * mm
+
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, 60 * mm).at(0 * mm, 0 * mm, 0 * mm)
+        self.j_frame = Datum.frame(at=(0 * mm, 15 * mm, self.z), normal="+y")
+        self.port("j", self.j_frame, hardware=JST_XH)
+
+
+class Motored(Assembly):
+    lead_at = (0.0, 0.0, 0.0)  # the motor's lead port in its own frame (`_lead_at`, read before the build)
+
+    def build(self):
+        x, y, z = self.lead_at
+        self.base = Base()
+        self.motor = Nema(17, 40 * mm, lead="LEAD_17HS19").at(0 * mm, (150 - y) * mm, 60 * mm)
+        self.post = Post(z=(60 + z) * mm).at(0 * mm, -20 * mm, 0 * mm)
+        self.lead = Cable("LEAD_17HS19", ends=(self.motor.lead, self.post.j))
+
+    def checks(self):
+        yield from cables_ok(self, by=[])
+
+
+def test_a_lead_leaving_its_motors_face_is_seated_and_clear():
+    """The exit lies on the motor (the lead's end face on the connector's): its contact is the stop's own."""
+    rules = _rules(type("Motored", (Motored,), {"lead_at": _lead_at()})())
+    assert rules["lead:seated"].passed and "motor.lead on motor (its own exit)" in rules["lead:seated"].message, \
+        rules["lead:seated"].message
+    assert rules["lead:clear"].passed, rules["lead:clear"].message
+

@@ -161,25 +161,30 @@ H = 2 * 38 + 19.3 / 2  # IGUS_08_20_R38's moving bracket over its tray: 2·R + i
 
 
 class Base(Part):
-    """The frame under the axis: the chain's tray; a ferrule into the controller, 150mm behind the chain."""
+    """The frame under the axis: the chain's tray; a ferrule into the controller's terminal block, 150mm behind the
+    chain, its port 5mm off the block (a terminal sits on its part: within its allowance, FERRULE_05's 11mm)."""
 
     process = "cnc"
     material = "aluminium_6061"
 
     def build(self):
         self.body = Box(700 * mm, 300 * mm, 20 * mm).at(0 * mm, 0 * mm, -20 * mm)
+        self.block = Box(10 * mm, 20 * mm, 40 * mm).at(-160 * mm, 0 * mm, 0 * mm)
         self.terminal_frame = Datum.frame(at=(-150 * mm, 0 * mm, 30 * mm), normal="+x")
         self.port("terminal", self.terminal_frame, hardware=FERRULE_05)
 
 
 class Carriage(Part):
-    """The moving plate; a junction (a JST XH pair) 150mm behind the chain's moving bracket, in line with it."""
+    """The moving plate; a junction (a JST XH pair) 150mm behind the chain's moving bracket, in line with it, on a
+    hanger down from an arm off the plate: 5mm off the hanger (within JST_XH's 10mm), beside the cables' run."""
 
     process = "cnc"
     material = "aluminium_6061"
 
     def build(self):
         self.body = Box(120 * mm, 80 * mm, 10 * mm).at(0 * mm, 0 * mm, 200 * mm)
+        self.arm = Box(100 * mm, 10 * mm, 10 * mm).at(-110 * mm, -10 * mm, 200 * mm)
+        self.hanger = Box(10 * mm, 10 * mm, 45 * mm).at(-150 * mm, -10 * mm, 155 * mm)
         self.join_frame = Datum.frame(at=(-150 * mm, 0 * mm, 160 * mm), normal="+x")
         self.port("join", self.join_frame, hardware=JST_XH)
 
@@ -191,7 +196,8 @@ class Axis(Assembly):
         self.base = Base()
         self.chain = DragChain("IGUS_08_20_R38", stroke=300 * mm, position=self.pos, tray=self.base)
         self.carriage = Carriage().at(self.pos, 0 * mm, (H - 160) * mm)
-        # the motor rides the carriage; its lead leaves (-y) 100mm behind the junction and 100mm to its side
+        # the motor rides the carriage; its lead leaves (-y) 100mm behind the junction and 100mm to its side (28.15
+        # and 34.5: the lead port's offset from the motor's origin: aicad inspect parts/axis.py motor.lead)
         self.motor = Nema(17, lead="LEAD_17HS19").at(self.pos - 250 * mm, 128.15 * mm, (H + 34.5) * mm)
         self.slide = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=self.pos,
                                 chains=[self.chain], carried=[self.motor])

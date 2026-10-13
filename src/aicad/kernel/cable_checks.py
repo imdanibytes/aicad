@@ -337,6 +337,300 @@ def _rated(node, decl, f: Facts):
                   f"allow('cable-unrated', reason=...)"), "cable-unrated", ()
 
 
+# --- seated and clear: the cable as built against what doesn't move (W1 fix batch 3) ---------------------------------
+
+def _store(node: Built) -> dict:
+    """This run's cache for `node`'s seated and clear readings (in `_FACTS` when a run set it, else fresh)."""
+    store = _FACTS.get()
+    if store is None:
+        return {}
+    return store.setdefault(("seat", id(node)), {})
+
+
+def _motions(node: Built, part) -> frozenset:
+    """The ids of the motions below `node` that move `part` (`parts.cables.motions_of`), cached per run."""
+    from aicad.parts.cables import motions_of
+
+    cache = _store(node).setdefault("motions", {})
+    if id(part) not in cache:
+        cache[id(part)] = motions_of(part, node.part)
+    return cache[id(part)][0]
+
+
+def _stop_motions(node: Built, stop) -> frozenset:
+    """The motions that move a free span's end `stop` (("port", port) or ("fixed" | "moving", chain)): a chain's moving
+    bracket goes with its slide's roll too."""
+    from aicad.parts.cables import motions_of
+
+    kind, what = stop
+    if kind == "port":
+        return _motions(node, port_origin(what).owner)
+    moving, rolling = motions_of(what, node.part)
+    return moving | rolling if kind == "moving" else moving
+
+
+def seats(node: Built, port) -> list:
+    """`[(part, its placed node), ...]`: what a stop `port` may sit on (seated): its own part (the part of the port it
+    forwards) and the parts jointed to that part that the same motions move (`parts.cable_checks.jointed`: a board on
+    its tray; Decision 18 puts a board's terminals on its tray's ports)."""
+    from aicad.kernel.units import _below
+    from aicad.parts.cable_checks import jointed
+
+    own = port_origin(port).owner
+    out = [own] + [p for p in jointed(own) if _motions(node, p) == _motions(node, own)]
+    return [(p, b) for p in out for b in (node if p is node.part else _below(node, p),) if b is not None and b.solids()]
+
+
+def _gap(node: Built, b: Built, point) -> float:
+    """The distance from `point` (world) to `b`'s placed bodies, 0 inside them, cached per run."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+    from OCP.gp import gp_Pnt
+
+    cache = _store(node).setdefault("gaps", {})
+    key = (id(b), tuple(round(c, 9) for c in point))
+    if key not in cache:
+        shape = cache.setdefault(("shape", id(b)), b.shape)
+        found = BRepExtrema_DistShapeShape(shape, BRepBuilderAPI_MakeVertex(gp_Pnt(*point)).Vertex())
+        cache[key] = 0.0 if found.InnerSolution() else found.Value()
+    return cache[key]
+
+
+def _stop_kind(cable, port) -> str:
+    """"clip" (a clip, or a chain's external clamp), "exit" (a part's own lead), "junction" (an end another cable
+    shares) or "end"."""
+    from aicad.parts.cables import _same, is_exit, model_cables
+
+    if not any(port is p for p in cable.ends):
+        return "clip"
+    if is_exit(port):
+        return "exit"
+    return "junction" if any(_same(port, q) for c in model_cables(cable) if c is not cable for q in c.ends) else "end"
+
+
+def _reach(cable, port) -> tuple:
+    """`(mm, words)`: how far off its part a stop's point may lie. A clip's is the cable's centre: d/2 on the face and
+    `cable_rules.SEAT_CLIP` (aicad's own) more. An end's is its allowance (`end_terms`: the cable runs that far on into
+    its terminal, which sits on the part, so its port lies at most that far off it), an exit's none."""
+    r = cable.spec.od.value / 2
+    if _stop_kind(cable, port) == "clip":
+        return r + cr.SEAT_CLIP.value, (f"a clip, d/2 {_mm(r)} and up to {cr.SEAT_CLIP.value:g}mm more "
+                                        f"({cr.AICAD_SEAT.title})")
+    name, allowance, _, source, term = end_terms(cable)[0 if port is cable.ends[0] else 1]
+    if allowance <= 0:
+        return 0.0, "its own exit"
+    return allowance, f"within {term.name if term is not None else name}'s {_mm(allowance)} allowance ({source})"
+
+
+SEAT_EPS = 1e-6  # mm: a stop's distance this far over its reach is within it (the measure's own noise)
+
+
+def _seated(node, decl, f: Facts):
+    from aicad.kernel.cables import label
+
+    cable = decl.cable
+    r = cable.spec.od.value / 2
+    points = {}
+    for fr in f.solved.free:  # each stop's point as the path passes it (an external clamp at the cable's slot)
+        for stop, way in ((fr.stop_a, fr.way_a), (fr.stop_b, fr.way_b)):
+            if stop[0] == "port":
+                points.setdefault(id(stop[1]), (stop[1], way.point))
+    lines, bad = [], []
+    for port in cable.stops:
+        port, point = points.get(id(port), (port, None))
+        if point is None:
+            continue
+        on = seats(node, port)
+        own = port_origin(port).owner
+        if not on:
+            bad.append(f"{label(node, port)}'s part {rel(node, own)} has no body to sit on: put the port on a part")
+            continue
+        found = sorted(((_gap(node, b, point), p) for p, b in on), key=lambda g: g[0])
+        gap, part = found[0]
+        reach, words = _reach(cable, port)
+        kind = _stop_kind(cable, port)
+        where = rel(node, part) + ("" if part is own else f", jointed to {rel(node, own)}")
+        if gap <= reach + SEAT_EPS:
+            lines.append(f"{label(node, port)} on {where} (its own exit)" if kind == "exit" else
+                         f"{label(node, port)} {_mm(gap)} off {where}: {words}")
+            continue
+        names = rel(node, own) + "".join(f" (and {rel(node, p)}, jointed to it, {_mm(g)})" for g, p in found
+                                         if p is not own)
+        own_gap = next(g for g, p in found if p is own)
+        if kind == "clip":
+            bad.append(f"clip {label(node, port)} is {_mm(own_gap)} off {names}: put its port on the face the cable "
+                       f"lies on (d/2 = {_mm(r)} off it, within {cr.SEAT_CLIP.value:g}mm more: aicad's own)")
+        elif kind == "exit":
+            bad.append(f"{label(node, port)} is {_mm(own_gap)} off {names}, its own exit: report the layout (aicad "
+                       f"build --debug)")
+        else:
+            name, _, _, source, term = end_terms(cable)[0 if port is cable.ends[0] else 1]
+            bad.append(f"{'junction' if kind == 'junction' else 'end'} {label(node, port)} "
+                       f"({term.name if term is not None else name}) is {_mm(own_gap)} off {names}: a terminal sits "
+                       f"on its part, its port where the cable enters it, so within its {_mm(reach)} allowance of it "
+                       f"({source}): put the port on the face the terminal sits on, or on a part jointed to it")
+    if bad:
+        return FAIL, "; ".join(bad), None, ()
+    return PASS, f"every stop sits on its part: {'; '.join(lines)}", None, ()
+
+
+def _trimmed(pieces, t0: float, t1: float) -> list:
+    """`pieces` (a span's, in order) less their first `t0` and last `t1` mm (a stop's own contact, `_clear`)."""
+    from aicad.parts.cable_path import Arc, Line
+
+    total = sum(p.length for p in pieces)
+    lo, hi = t0, total - t1
+    out, at = [], 0.0
+    for p in pieces:
+        a, b = max(lo - at, 0.0), min(hi - at, p.length)
+        at += p.length
+        if b - a <= 0:
+            continue
+        if isinstance(p, Line):
+            t = np.asarray(p.tangent)
+            out.append(Line(tuple(float(c) for c in np.asarray(p.start) + a * t),
+                            tuple(float(c) for c in np.asarray(p.start) + b * t)))
+            continue
+        side = (np.asarray(p.centre) - np.asarray(p.start)) / p.radius
+        t = np.asarray(p.tangent)
+
+        def at_angle(x):
+            return np.asarray(p.centre) - p.radius * math.cos(x) * side + p.radius * math.sin(x) * t
+
+        a0, a1 = a / p.radius, b / p.radius
+        tangent = math.sin(a0) * side + math.cos(a0) * t
+        out.append(Arc(*(tuple(float(c) for c in at_angle(x)) for x in (a0, (a0 + a1) / 2, a1)), p.centre, a1 - a0,
+                       p.radius, tuple(float(c) for c in tangent / np.linalg.norm(tangent))))
+    return out
+
+
+def _pipes(cable, pieces, r: float):
+    """A `kernel.measure._Pieces` of `pieces` swept at radius `r` (None when every piece is under the drawing floor)."""
+    from aicad.kernel.cables import DRAW_TOL, _pipe
+    from aicad.kernel.measure import _compound, _Pieces
+    from aicad.kernel.tagged import TaggedShape
+    from aicad.parts.cable_path import PIECE_TOL
+    from aicad.refs.tags import TagTable
+
+    kept = [p for p in pieces if p.length >= max(DRAW_TOL, PIECE_TOL)]
+    if not kept:
+        return None
+    pipes = [_pipe(p, r) for p in kept]
+    keys = [(p.start, p.end, *((p.mid,) if hasattr(p, "mid") else ()), r) for p in kept]
+    return _Pieces(Built(cable, TaggedShape(_compound(pipes), TagTable({}))),
+                   [Built(cable, TaggedShape(p, TagTable({}))) for p in pipes], keys)
+
+
+def _obstacles(node: Built) -> list:
+    """`[(unit, the ids of the motions that move it, or None: it bends), ...]`: every part below `node` a still
+    span may meet, as a check measures it (a pattern by its instances; a drag chain its closed envelope); no cable
+    and no `Tool`. A drag chain a slide rolls, and a belt whose holders move apart, bend: `turns` sweeps them."""
+    from aicad.kernel.measure import _units
+    from aicad.kernel.units import units
+    from aicad.kits.mech.belt import Belt
+    from aicad.parts.cables import Cable, motions_of
+    from aicad.parts.frame import DragChain
+
+    store = _store(node)
+    if "obstacles" not in store:
+        out = []
+        for b in units(node).values():
+            if isinstance(b.part, Cable) or b.part.kind == "tool":
+                continue
+            for u in _units(b):
+                part = u.part
+                if isinstance(part, DragChain):
+                    moving, rolling = motions_of(part, node.part)
+                    moved = None if rolling else moving
+                elif isinstance(part, Belt):
+                    held = {_motions(node, p) for p in (*part.wrap_parts, *part.clamp_owners)}
+                    moved = next(iter(held)) if len(held) == 1 else None
+                else:
+                    moved = _motions(node, part)
+                if u.solids():
+                    out.append((u, moved))
+        store["obstacles"] = out
+    return store["obstacles"]
+
+
+def _clear(node, decl, f: Facts):
+    """Each free span as built against every part that never moves apart from it (the same motions move both: a
+    still span and the frame) and the parts its stops sit on (`seats`; `turns` leaves those out), its chains and
+    every cable left out: no deeper into one than `cable_rules.CONTACT`. A stop's own contact is its own: the span is
+    read less its first and last d/2 where a stop sits on that part. Pruned by the pieces' boxes (`_box_gap`), then
+    measured piece by piece (`_Pieces`) at the radius less CONTACT, so a cable lying on a face (exactly d/2 off it)
+    is clear of it."""
+    from aicad.kernel.cables import label
+    from aicad.kernel.measure import _EPS, _box_gap, _common, _unit, _volume
+
+    cable = decl.cable
+    r = cable.spec.od.value / 2
+    units: dict = {}
+    obstacles = _obstacles(node)
+    own_chains = {id(c) for c in cable.chains}
+    skipped, met, touching, pairs = [], None, {}, 0
+    for fr in f.solved.free:
+        if fr.span is None:  # drawn as its chord: the turn line's
+            skipped.append(fr.index)
+            continue
+        ends = (fr.stop_a, fr.stop_b)
+        moved = [_stop_motions(node, s) for s in ends]
+        rigid = moved[0] if moved[0] == moved[1] else None
+        sat = [{id(p) for p, _ in seats(node, s[1])} if s[0] == "port" else set() for s in ends]
+        made = {}
+        for u, how in obstacles:
+            part = u.part
+            if id(part) in own_chains:
+                continue
+            at = [id(part) in s for s in sat]
+            if not any(at) and (rigid is None or how != rigid):
+                continue  # they move apart: turns sweeps them
+            key = tuple(at)
+            if key not in made:
+                made[key] = _pipes(cable, _trimmed(fr.pieces, r if at[0] else 0.0, r if at[1] else 0.0),
+                                   r - cr.CONTACT.value)
+            pieces = made[key]
+            if pieces is None:
+                continue
+            other = _unit(units, u)
+            if _box_gap(pieces, other, None, None) > 0:
+                continue
+            pairs += 1
+            value, _ = pieces.distance(other)
+            if value > _EPS:
+                if value <= 2 * cr.CONTACT.value:
+                    touching.setdefault(rel(node, part), None)
+                continue
+            met = (fr, u, at)
+            break
+        if met is not None:
+            break
+    if met is not None:
+        fr, u, at = met
+        full = _pipes(cable, _trimmed(fr.pieces, r if at[0] else 0.0, r if at[1] else 0.0), r)
+        volume, centre = _common(full.shape, u.shape) if full is not None else (0.0, None)
+        into = f"{_volume(volume)} into it" if volume > _EPS else f"more than {cr.CONTACT.value:g}mm into it"
+        stops = [label(node, s[1]) for s, a in zip((fr.stop_a, fr.stop_b), at) if a]
+        name = rel(node, u.part)
+        if stops:
+            whose = (f", the part {' and '.join(stops)} {'sit' if len(stops) > 1 else 'sits'} on, away from "
+                     f"{'those stops' if len(stops) > 1 else 'that stop'} (turns leaves a cable's own stops' parts out)")
+            fix = (f"add a clip (a port in via=) to route round it, or, where it lies along that face, put the stop's "
+                   f"port d/2 ({_mm(r)}) off it")
+        else:
+            whose = " (as built: they never move apart, so turns never sweeps them together)"
+            fix = "add a clip (a port in via=) to route round it"
+        return FAIL, (f"{_span_text(fr)} passes into {name}{whose}: {into}, deeper than the {cr.CONTACT.value:g}mm a "
+                      f"cable lying on a part may reach ({cr.AICAD_CONTACT.title}): {fix}"), None, (), centre
+    near = f"; it lies on {', '.join(touching)}" if touching else ""
+    not_read = (f"; span{'s' if len(skipped) > 1 else ''} {', '.join(map(str, skipped))} can't turn (the turn line): "
+                f"not read" if skipped else "")
+    return PASS, (f"each free span is clear, as built, of the parts that never move apart from it, and of the parts its "
+                  f"stops sit on away from those stops: none reached more than {cr.CONTACT.value:g}mm into one "
+                  f"({cr.AICAD_CONTACT.title}; {pairs} pair{'' if pairs == 1 else 's'} near enough to measure)"
+                  f"{near}{not_read}; turns sweeps the parts that move apart from it"), None, ()
+
+
 # --- the ends: terminals, allowances, currents ------------------------------------------------------------------------
 
 def end_terms(cable) -> list:
@@ -765,8 +1059,8 @@ def _life(node, decl, f: Facts):
                   f"({spec.life_source.title})"), None, ()
 
 
-CABLE_RULES = {"bend": _bend, "turn": _turn, "rated": _rated, "reaches": _reaches, "strain": _strain,
-               "length": _length, "slack": _slack, "current": _current, "resistance": _resistance, "life": _life}
+CABLE_RULES = {"bend": _bend, "turn": _turn, "seated": _seated, "clear": _clear, "rated": _rated, "reaches": _reaches,
+               "strain": _strain, "length": _length, "slack": _slack, "current": _current, "resistance": _resistance, "life": _life}
 
 
 def measure_cable_rule(node: Built, decl):
@@ -774,8 +1068,8 @@ def measure_cable_rule(node: Built, decl):
     from aicad.kernel.measure import _result
 
     f = facts(node, decl.cable, decl.motions)
-    status, message, warns, inputs = CABLE_RULES[decl.rule](node, decl, f)
-    return _result(node, decl, status, message, warns=warns, inputs=inputs)
+    status, message, warns, inputs, *where = CABLE_RULES[decl.rule](node, decl, f)
+    return _result(node, decl, status, message, warns=warns, inputs=inputs, location=where[0] if where else None)
 
 
 # --- the per-chain rules ----------------------------------------------------------------------------------------------

@@ -25,6 +25,8 @@ class Base(Part):
 
     def build(self):
         self.body = Box(700 * mm, 300 * mm, 20 * mm).at(0 * mm, 0 * mm, -20 * mm)
+        # W1 fix batch 3 (seated): the terminal's block, the port 5mm off its face (in the FERRULE_05's 11mm)
+        self.block = Box(10 * mm, 20 * mm, 40 * mm).at(-160 * mm, 0 * mm, 0 * mm)
         self.t_frame = Datum.frame(at=(-150 * mm, 0 * mm, 30 * mm), normal="+x")
         self.port("t", self.t_frame, hardware=FERRULE_05)
 
@@ -35,6 +37,10 @@ class Carriage(Part):
 
     def build(self):
         self.body = Box(120 * mm, 80 * mm, 10 * mm).at(0 * mm, 0 * mm, 200 * mm)
+        # W1 fix batch 3 (seated): an arm back from the plate and a hanger down beside the junction, 5mm off it (in
+        # the JST_XH's 10mm), clear of the cables through it along x
+        self.arm = Box(100 * mm, 10 * mm, 10 * mm).at(-110 * mm, -10 * mm, 200 * mm)
+        self.hanger = Box(10 * mm, 10 * mm, 45 * mm).at(-150 * mm, -10 * mm, 155 * mm)
         self.j_frame = Datum.frame(at=(-150 * mm, 0 * mm, 160 * mm), normal="+x")
         self.port("j", self.j_frame, hardware=JST_XH)
 
@@ -42,6 +48,7 @@ class Carriage(Part):
 class SideBase(Base):
     def build(self):
         super().build()
+        self.post = Box(20 * mm, 20 * mm, 25 * mm).at(50 * mm, 140 * mm, 0 * mm)  # W1 fix batch 3: 5mm under k
         self.k_frame = Datum.frame(at=(50 * mm, 140 * mm, 30 * mm), normal="+z")
         self.port("k", self.k_frame)
 
@@ -49,6 +56,9 @@ class SideBase(Base):
 class SideCarriage(Carriage):
     def build(self):
         super().build()
+        # W1 fix batch 3 (seated): an arm out from the plate and a drop behind k, 5mm off it
+        self.side_arm = Box(10 * mm, 55 * mm, 10 * mm).at(0 * mm, 67.5 * mm, 200 * mm)
+        self.drop = Box(10 * mm, 10 * mm, 45 * mm).at(0 * mm, 90 * mm, 155 * mm)
         self.k_frame = Datum.frame(at=(0 * mm, 100 * mm, 160 * mm), normal="+y")
         self.port("k", self.k_frame)
 

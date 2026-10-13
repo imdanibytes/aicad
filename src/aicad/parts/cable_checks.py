@@ -12,7 +12,8 @@ from aicad.core.part import Assembly, port_origin
 from aicad.core.units import value_text
 from aicad.errors import caller_source
 
-RULES = ("bend", "turn", "rated", "reaches", "strain", "length", "slack", "current", "resistance", "life")
+RULES = ("bend", "turn", "seated", "clear", "rated", "reaches", "strain", "length", "slack", "current", "resistance",
+         "life")
 CHAIN_RULES = ("slot", "width", "stack", "fill", "narrow", "mass")
 
 
@@ -72,6 +73,29 @@ def chain_cables(chain) -> tuple:
     from aicad.parts.cables import model_cables
 
     return tuple(c for c in model_cables(chain) if any(chain is x for x in c.chains))
+
+
+def jointed(part) -> tuple:
+    """The parts jointed to `part` (W1 fix batch 3: a stop is seated on its part or on one of these, a board on its
+    tray), either side of a joint in any assembly above it, a forwarded port followed to its own; no assembly, and no
+    drag chain, belt or cable (they bend: nothing sits on them)."""
+    from aicad.core.part import Port
+    from aicad.kits.mech.belt import Belt
+    from aicad.parts.cables import Cable
+    from aicad.parts.frame import DragChain
+
+    out = {}
+    owner = part.owner
+    while owner is not None:
+        for j in owner.joints:
+            for mine, other in ((j.anchor, j.moving), (j.moving, j.anchor)):
+                if not (isinstance(mine, Port) and isinstance(other, Port)) or port_origin(mine).owner is not part:
+                    continue
+                found = port_origin(other).owner
+                if found is not part and found.kind != "assembly" and not isinstance(found, (DragChain, Belt, Cable)):
+                    out[id(found)] = found
+        owner = owner.owner
+    return tuple(out.values())
 
 
 def _assemblies(top) -> list:

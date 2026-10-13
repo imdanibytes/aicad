@@ -762,3 +762,31 @@ def test_a_thin_part_by_a_chain_is_swept_on_few_lines():
 def test_a_thin_part_in_the_chains_way_is_still_found():
     c = _turns(ThinGrid(fin_z=60 * mm))
     assert not c.passed and "chain and" in c.message and "fin touch or overlap" in c.message, c.message
+
+
+class Shared(Assembly):
+    """A chain's carriage and a second carriage on one line (+x), and a head on z that plunges into a post: the
+    one-line box with the chain is refused, the head's own line fails."""
+
+    order = "zab"
+
+    def build(self):
+        self.chain = DragChain("IGUS_08_20_R38", stroke=300 * mm).at(0 * mm, 0 * mm, LIFT)
+        self.carriage = Plate().at(0 * mm, 0 * mm, 200 * mm)
+        self.other = Plate().at(0 * mm, 0 * mm, 120 * mm)
+        self.head = Plate().at(-300 * mm, 0 * mm, 300 * mm)
+        self.post = Post().at(-300 * mm, 0 * mm, 160 * mm)
+
+    def checks(self):
+        a = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=0 * mm, chains=[self.chain])
+        b = mech.Slide(self.other, along="+x", range=(-150 * mm, 150 * mm), at=0 * mm)
+        z = mech.Slide(self.head, along="+z", range=(-150 * mm, 0 * mm), at=0 * mm)
+        yield mech.turns(self, [{"a": a, "b": b, "z": z}[k] for k in self.order], name="box")
+
+
+@pytest.mark.parametrize("order", ["zab", "abz", "azb", "baz"])
+def test_the_one_line_refusal_does_not_depend_on_the_lists_order(order):
+    """R1 batch 10 B11: the refusal of slides along one line with a drag chain on one of them was raised mid-sweep,
+    so a list whose other class was swept first (z's head into the post) failed on that collision instead."""
+    [c] = [c for c in build(type("S", (Shared,), {"order": order})()).checks if c.name == "box"]
+    assert c.code == "bad-check-args" and "slide along one line" in c.message, c.message

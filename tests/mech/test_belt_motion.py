@@ -133,6 +133,15 @@ def test_a_clamp_run_into_its_pulley_fails_at_the_step(lo):
     assert "a.belt" in check.message and "shorten the stroke" in check.message, check.message
 
 
+@pytest.mark.parametrize("lo", [-136, -137])
+def test_a_clamp_a_millimetre_past_its_tangent_point_fails_too(lo):
+    """R1 batch 10 B12: 1-2mm past the tangent point (-135), with no step on it, the belt solved bent round the clamp's
+    mouth within the length limit and the stroke passed, where one ending on the tangent point failed."""
+    check = _stroke(lo=lo * mm, hi=0 * mm, post=FarPost)
+    assert check.status == "fail" and f"at carriage at {lo}mm" in check.message, check.message
+    assert f"carriage.clamp_a has run {-135 - lo}mm past the tangent point of its wrap" in check.message, check.message
+
+
 def test_the_band_meets_a_post_on_its_run():
     """The post lies between the clamps as built; the span from the motor to clamp_a reaches it 3mm on."""
     check = _stroke(post=Post, lo=0 * mm, hi=60 * mm)

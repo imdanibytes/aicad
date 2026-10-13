@@ -854,6 +854,7 @@ class MotorTorque:
         """`(fraction, the curve's volts, past its last speed)` at `rpm_value` on a `supply` (V): the curve of the
         highest supply at or under it (torque rises with voltage: the conservative one); None when the motor has no
         curve at or under it (or it needs a supply and none is given), or past twice the curve's last speed."""
+        _rpm_ok(rpm_value)
         if not self.curves:
             if self.pullout is None or (supply is not None and supply < 24.0 - 1e-9):
                 return None, None, False
@@ -877,8 +878,20 @@ class MotorTorque:
         return None if fraction is None else self.holding * fraction
 
 
+def _rpm_ok(rpm_value: float) -> None:
+    """Refuse a speed that is no motor speed (R1 batch 10 B3): a negative rpm read the 0rpm fraction, a NaN the last."""
+    if not (isinstance(rpm_value, (int, float)) and math.isfinite(rpm_value) and rpm_value >= 0):
+        from aicad.core.graph import ModelError
+
+        raise ModelError(f"a motor's pull-out is read at a finite speed of 0rpm or more, got {value_text(rpm_value)}rpm"
+                         f": give drives a speed of 0 or more (speed=200*mm/s)", code="bad-check-args",
+                         source=caller_source())
+
+
 def _pullout_at(points, rpm_value: float) -> float | None:
-    """The fraction at `rpm_value` on ((rpm, fraction), ...), linear between them; None past the last."""
+    """The fraction at `rpm_value` on ((rpm, fraction), ...), linear between them; None past the last. A negative
+    or non-finite `rpm_value` is refused (`bad-check-args`)."""
+    _rpm_ok(rpm_value)
     if rpm_value > points[-1][0] + 1e-9:
         return None
     for (r0, f0), (r1, f1) in zip(points, points[1:]):

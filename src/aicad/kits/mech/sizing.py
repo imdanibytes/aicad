@@ -10,6 +10,7 @@ to its limit, a rod's sag over its judged limit and a servo holding a preload ar
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import dataclasses
+import math
 from dataclasses import dataclass
 
 from aicad.checks import Declaration, check_part, short_name
@@ -202,11 +203,20 @@ def drives(motor, load, *, accel, speed, safety=None, via=None, closed_loop=Fals
         raise _bad(f"drives load is a mech.Train (a belt or lead-screw link driving a Slide) or a mech.Slide with "
                    f"via=, got {value_text(load)}", source)
     accel = require(accel, "acceleration", "drives accel", source)
+    if not (math.isfinite(accel.value) and accel.value >= 0):  # R1 batch 10 B3: a sign slip passed a failing axis
+        raise _bad(f"drives accel is the slide's peak acceleration, a finite size of 0 or more (accel=2000*mm/s**2), "
+                   f"got {accel}", source)
     speed = require(speed, "speed", "drives speed", source)
+    if not (math.isfinite(speed.value) and speed.value >= 0):
+        raise _bad(f"drives speed is the slide's top speed, a finite size of 0 or more (speed=200*mm/s), got {speed}",
+                   source)
     if safety is not None and (isinstance(safety, bool) or not isinstance(safety, (int, float)) or safety < 1):
         raise _bad(f"drives safety is a factor of 1 or more (Oriental: 1.5 to 2), got {value_text(safety)}", source)
     if friction is not None:
         friction = require(friction, "force", "drives friction", source)
+        if not (math.isfinite(friction.value) and friction.value >= 0):
+            raise _bad(f"drives friction is the guides' drag, a finite force of 0N or more (friction=5*N), got "
+                       f"{friction}", source)
     if supply is not None and (isinstance(supply, bool) or not isinstance(supply, (int, float)) or not supply > 0):
         raise _bad(f"drives supply is the driver's supply in volts, a plain number like 48 (supply=48), got "
                    f"{value_text(supply)}", source)
@@ -217,11 +227,13 @@ def drives(motor, load, *, accel, speed, safety=None, via=None, closed_loop=Fals
             raise _bad(f"drives force is an external force on the slide: a force (force=50*N, all of it along the "
                        f"slide) or a Load on a port (force=Load(self.table.top, (30*N, 0*N, 0*N)), its component "
                        f"along the slide), got {value_text(force)}", source)
+        if isinstance(force, Quantity) and not math.isfinite(force.value):
+            raise _bad(f"drives force is a finite force along the slide (force=50*N), got {force}", source)
     if counter is not None:
         counter = require(counter, "force", "drives counter", source)
-        if counter.value < 0:
-            raise _bad(f"drives counter is the counterbalance's lift along the slide, 0N or more, got {counter}",
-                       source)
+        if not (math.isfinite(counter.value) and counter.value >= 0):
+            raise _bad(f"drives counter is the counterbalance's lift along the slide, a finite force of 0N or more "
+                       f"(counter=10*N), got {counter}", source)
     return Drives(motor, slide, pair, pulley, accel, speed, None if safety is None else float(safety),
                   bool(closed_loop), friction, load, None if supply is None else float(supply), force, counter,
                   name=name, source=source)

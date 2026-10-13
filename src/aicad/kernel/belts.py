@@ -204,13 +204,30 @@ def end_exits(node: Built, port, moves: dict | None = None) -> list[tuple[tuple,
 NORMAL_TIE = 1e-6  # components of the axis within this of its largest count as tied: the lowest index decides
 
 
-def _normal(n) -> tuple:
-    """The plane's normal: the first wrap's axis, turned so its largest component is positive (a belt is seen from
-    +z, or +x or +y when it stands up). Components within `NORMAL_TIE` of the largest tie, and the first of them (x,
-    then y, then z) decides, so a plane at 45deg does not flip its normal, and every sense, on float noise."""
-    big = max(abs(c) for c in n)
-    k = next(i for i in range(3) if abs(n[i]) >= big - NORMAL_TIE)
-    return tuple(-c for c in n) if n[k] < 0 else tuple(n)
+def _normal(n, placement=None) -> tuple:
+    """The plane's normal: the first wrap's axis, turned so its largest component *in the belt's declaring assembly's
+    axes* is positive (a belt is seen from its assembly's +z, or +x or +y when it stands up), `placement` mapping
+    those axes to the frames' (None: the same). The senses were written in that assembly's axes, so the rule is read
+    there: an assembly placed upside down or on a -x face solves as it does flat (R1 batch 10, B1). Components within
+    `NORMAL_TIE` of the largest tie, and the first of them (x, then y, then z) decides, so a plane at 45deg does not
+    flip its normal, and every sense, on float noise."""
+    local = n
+    if placement is not None:
+        d = gp_Dir(*n).Transformed(placement.Inverted())
+        local = (d.X(), d.Y(), d.Z())
+    big = max(abs(c) for c in local)
+    k = next(i for i in range(3) if abs(local[i]) >= big - NORMAL_TIE)
+    return tuple(-c for c in n) if local[k] < 0 else tuple(n)
+
+
+def _declaring(node: Built, belt):
+    """The placement (local to the frames' axes) of the assembly that declared `belt`: `node`'s own, or the
+    sub-assembly's below it that holds the belt (a flat view's units, A1)."""
+    from aicad.kernel.units import _below
+
+    owner = getattr(belt, "owner", None)
+    held = node if owner is None or owner is node.part else (_below(node, owner) or node)
+    return held.placement
 
 
 def solve_belt(node: Built, belt, moves: dict | None = None) -> Solved:
@@ -222,7 +239,7 @@ def solve_belt(node: Built, belt, moves: dict | None = None) -> Solved:
     spec, src = belt.spec, belt.source
     frames = [wrap_frame(node, w, moves, src) for w in belt.wraps]
     origin0, axis0 = frames[0]
-    n = _normal(_unit(axis0))
+    n = _normal(_unit(axis0), _declaring(node, belt))
     plane_x = (1.0, 0.0, 0.0) if abs(n[0]) < 0.9 else (0.0, 1.0, 0.0)
     e1 = _unit(tuple(a - _dot(plane_x, n) * b for a, b in zip(plane_x, n)))
     plane = Plane(origin0, e1, _cross(n, e1), n)

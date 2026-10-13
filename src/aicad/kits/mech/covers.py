@@ -7,6 +7,7 @@ this check. Measured by `aicad.kernel.covers`.
                       by=[x, y], on=self.bed)
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+import math
 from dataclasses import dataclass
 
 from aicad.checks import Declaration, check_part, short_name
@@ -73,6 +74,10 @@ def covers(tip, area, *, by, on=None, name: str | None = None) -> Covers:
                    f"{value_text(area)}", source)
     else:
         area = tuple(area)
+        odd = next((p for p in area if not all(math.isfinite(c) for c in p.coords)), None)
+        if odd is not None:  # R1 batch 10 B19: a NaN corner passed, an infinite one failed uncoded in the kernel
+            raise _bad(f"covers: the corner {odd} is not a point: give each corner finite x, y and z "
+                       f"(xyz(x=150*mm, y=150*mm, z=0*mm))", source)
         same = sum(abs(p - q) < 1e-6 for p, q in zip(area[0].coords, area[1].coords))
         if same != 1:  # batch 5 (T9 minor): named here, at the user's line, and in the right words
             shape = {0: "span a box", 2: "span a line", 3: "are one point"}[same]

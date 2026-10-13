@@ -17,7 +17,7 @@ from contextvars import ContextVar
 
 from aicad.core.graph import EncapsulationError, ModelError
 from aicad.core.part import PartPattern, export_gap, export_hint
-from aicad.help_pages import ADDRESSING
+from aicad.errors import ADDRESSING
 from aicad.kernel.evaluate import Built
 
 

@@ -5,7 +5,7 @@ resolution is recorded under its feature in `resolved_points` while a part is ev
 from contextvars import ContextVar
 
 from aicad.core.xyz import PartPoint, PointError
-from aicad.help_pages import ADDRESSING
+from aicad.errors import ADDRESSING
 
 POINT_TOL = 0.01  # mm (L1 spec §3): a given point this far off the face's plane is still on it
 _ALONG = 1e-9  # a face's normal lies along an axis when its component is within this of ±1

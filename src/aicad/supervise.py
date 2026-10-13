@@ -57,6 +57,7 @@ import time
 import traceback
 from typing import Callable
 
+from aicad import timing
 from aicad.errors import AicadError
 
 ENV = "AICAD_TIMEOUT"
@@ -263,6 +264,7 @@ def _child(run: Callable[[], int], read_fd: int, fd: int, timeout: float, debug:
             code = 1
     finally:
         try:
+            timing.report()  # `os._exit` runs no atexit hook, `aicad.timing`'s included
             _flush()
             if interrupted:
                 signal.signal(signal.SIGINT, signal.SIG_DFL)

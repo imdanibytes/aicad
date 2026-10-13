@@ -270,10 +270,12 @@ _CABLES = (
         "no_interference, reach)."),
     *_wrapped(
         "Never short: a span's length moves no faster than its ends while it turns the same way, so every motion "
-        "sampled at 1mm with half a step added per motion is never under the true worst (where a span flips the way "
-        "it turns, its length jumps: a jump narrower than a step can be missed, as can a pose too tight to turn at; "
-        f"past {cable_path.MAX_POSES:,} poses every step widens together, and the length line gives the step and the "
-        "bound). Drawn taut: the slack line says how much a span gains at its shortest."),
+        "sampled at 1mm with half a step added per motion is never under the true worst. Where a span may flip the "
+        "way it turns between two samples (its length jumps there, or a pose is too tight to turn at), the step is "
+        f"refined down to {cable_path.FINE.value:g}mm (aicad's own sampling, as the 1mm is), so only a jump or a "
+        "tight pose narrower than that, or one inside a box of several motions' cell crossing none of its edges, can "
+        f"be missed; past {cable_path.MAX_POSES:,} poses every step widens together, and the length line gives the "
+        "step and the bound. Drawn taut: the slack line says how much a span gains at its shortest."),
     "",
     "Junctions: a stock lead is not chain-rated (a lead through a chain is bad-cable). End it at a port on the",
     "carriage before the chain, shared with the chain cable's start (its terminal a JST XH pair), and run the chain",

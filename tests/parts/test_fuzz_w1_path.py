@@ -4,8 +4,12 @@
   and arrives at its last along their directions; tangent and continuous at every joint; every arc at R (nowhere
   tighter than 1/R) and at most a half turn.
 - The bound's premise: moving one end by δ changes the span's length by at most |δ| while it keeps its word (the
-  same sides, from `_solve`); over a sweep, no step within a word changes it by more than the test's own rate (the
-  ends' relative speed |va − vb| for a slide, (r + 2R) per radian for a swing) times the step.
+  same sides, from `_solve`) along the whole move (W1 fix batch 4: read along it, not at its two ends only); over a
+  sweep, no step within a word changes it by more than the test's own rate (the ends' relative speed |va − vb| for a
+  slide, (r + 2R) per radian for a swing) times the step.
+- Close passes (W1 fix batch 4): a stroke whose ends pass close at mismatched angles, where the word changes between
+  samples, is refined there: its worst is never under a 0.004mm sweep's, and it never reports a length where that
+  sweep finds a window it can't turn wider than twice `FINE`.
 - The bound itself: `sample`'s bound is at least half its spacing times that rate, summed over its motions, the rate
   computed here and not read from `sample` (W1 fixes, task 8 review 1: within a word a slide's longest pose is at a
   stroke's end, always sampled, so a sweep alone can't see a bound too small).
@@ -13,8 +17,8 @@
   its bound, the shortest at most the sweep's minimum plus the bound; over a box of two or three slides, at least
   every random pose's length, and the worst less its bound is the length at its own pose, also with the grid
   widened past `MAX_POSES` (Decision 4). A swing the same, swept at a tenth of its step and turned here by
-  Rodrigues' formula, not `cable_path._rotate`. Where the word changes the length can jump (Decision 33): a jump up
-  narrower than a step can be missed, so a failure of "at least" there names that documented gap, not a new one.
+  Rodrigues' formula, not `cable_path._rotate`. Where the word changes the length can jump (Decision 33): the
+  sampler refines there down to `FINE` (W1 fix batch 4), so only a jump narrower than that is the documented gap.
 - The chain (`chain_line`): the in-chain section is `DragChain.length` long at any place of its moving end, for any
   catalogue chain and stroke, tangent throughout.
 """
@@ -23,7 +27,7 @@ from unittest import mock
 
 import numpy as np
 import pytest
-from hypothesis import assume, event, given
+from hypothesis import assume, event, example, given
 from hypothesis import strategies as st
 
 from aicad.core.units import mm
@@ -100,15 +104,27 @@ def _turns(P, U, Q, V, R):
     return lengths, s1, s2, t1, t2
 
 
+ALONG = 65  # points along a move at which `test_an_end_moved_by_delta...` checks the word holds
+
+
+# the fuzz profile's falsifying example (W1 fix batch 4): a = b, R 5, moved 1mm on along -y. Both ends of the move
+# read as the same S-word, but for 0 < t < 0.498 none exists (the lateral offset is too large for the distance), so
+# the length went 0 to 1.0000322, over |δ|: the word must hold along the whole move, not at its two ends only
+@example(Way((0.0, 0.0, 0.0), (-0.02488641083740215, -0.9996902853162234, 0.0)),
+         Way((0.0, 0.0, 0.0), (-0.02488641083740215, -0.9996902853162234, 0.0)), 5.0, (0.0, -1.0, 0.0))
 @given(ways(), ways(), radii, st.tuples(*[st.floats(-1, 1)] * 3))
 def test_an_end_moved_by_delta_changes_the_length_by_at_most_delta(a, b, radius, delta):
     """The bound's premise (Measured 3: |ΔL|/|ΔQ| at most 0.99994 over 19,297 random pairs), while the span keeps its
-    word: where the shortest word changes, the length jumps (Decision 33: an end 1mm behind the other, both along
-    +y, is a loop of 2πR + 1 where it was 0 long), and no step bounds that."""
-    moved = tuple(p + d for p, d in zip(b.point, delta))
-    lengths, s1, s2, t1, t2 = _turns([a.point] * 2, [a.direction] * 2, [b.point, moved], [b.direction] * 2, radius)
-    assume(not np.isnan(lengths).any() and _same_word(s1, s2, t1, t2)[0])
-    assert abs(lengths[1] - lengths[0]) <= math.hypot(*delta) + 1e-6
+    word along the whole move (Decision 33's premise, read at `ALONG` points: both ends in one word is not enough, as
+    the fuzz profile's example shows): where the shortest word changes, the length jumps (an end 1mm behind the
+    other, both along +y, is a loop of 2πR + 1 where it was 0 long), and no step bounds that."""
+    t = np.linspace(0.0, 1.0, ALONG)[:, None]
+    moved = np.asarray(b.point, dtype=float) + t * np.asarray(delta, dtype=float)
+    lengths, s1, s2, t1, t2 = _turns(np.tile(a.point, (ALONG, 1)), np.tile(a.direction, (ALONG, 1)), moved,
+                                     np.tile(b.direction, (ALONG, 1)), radius)
+    assume(not np.isnan(lengths).any() and _same_word(s1, s2, t1, t2).all())
+    assert abs(lengths[-1] - lengths[0]) <= math.hypot(*delta) + 1e-6
+    assert (np.abs(np.diff(lengths)) <= math.hypot(*delta) / (ALONG - 1) + 1e-6).all()
 
 
 def _placed(a, b, moves_a, moves_b, motions, poses) -> tuple:
@@ -173,7 +189,7 @@ def test_one_slide_is_never_short_of_a_fine_sweep(a, b, radius, moves):
     fine = np.linspace(m.lo, m.hi, max(2, math.ceil((m.hi - m.lo) / 0.1)) + 1)[:, None]
     lengths, s1, s2, t1, t2 = _turns(*_placed(a, b, moves_a, moves_b, motions, fine), radius)
     assume(not np.isnan(lengths).any())
-    assert s.worst >= lengths.max() - 1e-6  # never short (Decision 33: a jump up narrower than a step is its gap)
+    assert s.worst >= lengths.max() - 1e-6  # never short (Decision 33: refined to FINE where the word changes)
     h = fine[1, 0] - fine[0, 0]
     steps = np.abs(np.diff(lengths))
     assert (steps[_same_word(s1, s2, t1, t2)] <= rate * h + 1e-6).all()  # the premise, within a word
@@ -183,6 +199,71 @@ def test_one_slide_is_never_short_of_a_fine_sweep(a, b, radius, moves):
         return
     assert s.worst <= lengths.max() + finer + s.bound + 1e-6
     assert lengths.min() - finer - 1e-6 <= s.shortest <= lengths.min() + s.bound + 1e-6
+
+
+SWEEP = 0.004  # mm: the close-pass test's sweep, finer than the refinement's FINE
+
+
+def _widest_cant_turn(lengths, h) -> float:
+    """The widest run of poses where the span can't turn (nan) in a sweep at `h`, at least: (its points − 1)·h (-1:
+    none)."""
+    run = best = 0
+    for bad in np.isnan(lengths):
+        run = run + 1 if bad else 0
+        best = max(best, run)
+    return (best - 1) * h if best else -1.0
+
+
+@st.composite
+def close_passes(draw):
+    """A stroke whose ends pass close at mismatched angles (W1 fix batch 4): end a still at the origin, end b along
+    `e` (mostly near ±a's direction) within a few mm of it, its direction a's or a little off, or any; planar or not;
+    built at the stroke's middle, or exactly on end a."""
+    planar = draw(st.booleans())
+    u = draw(planar_directions() if planar else directions())
+    tilt = st.floats(-0.3, 0.3)
+
+    def near(base):
+        off = np.asarray([draw(tilt), draw(tilt), 0.0 if planar else draw(tilt)])
+        v = np.asarray(base, dtype=float) + off * draw(st.sampled_from([0.003, 0.1, 1]))
+        return tuple(float(c) for c in v / np.linalg.norm(v))
+
+    kind = draw(st.sampled_from(["same", "near", "any"]))
+    v = u if kind == "same" else near(u) if kind == "near" else draw(planar_directions() if planar else directions())
+    e = near(tuple(draw(st.sampled_from([1, -1])) * c for c in u)) if draw(st.booleans()) else \
+        draw(planar_directions() if planar else directions())
+    side = np.cross(e, (0.0, 0.0, 1.0) if planar else draw(directions()))
+    side = side / max(np.linalg.norm(side), 1e-12)
+    lo, width = -draw(st.floats(0, 4)), draw(st.floats(0.5, 8))
+    at = 0.0 if draw(st.booleans()) and lo + width >= 0 else lo + width / 2
+    b = tuple(float(c) for c in side * draw(st.sampled_from([0.0, 0.2, 2.0])) * draw(st.floats(0, 1))
+              + at * np.asarray(e))
+    return Way((0.0, 0.0, 0.0), u), Way(b, v), draw(st.floats(5, 30)), e, Motion(lo, lo + width, at)
+
+
+# the fuzz profile's falsifying example as a stroke: b starts on a and moves 1mm on, and for 0 < t < 0.498 it can't
+# turn; the 1mm grid read 0 and 1.00003 and reported a length
+@example((Way((0.0, 0.0, 0.0), (-0.02488641083740215, -0.9996902853162234, 0.0)),
+          Way((0.0, 0.0, 0.0), (-0.02488641083740215, -0.9996902853162234, 0.0)), 5.0, (0.0, -1.0, 0.0),
+          Motion(0.0, 1.0, 0.0)))
+@given(close_passes())
+def test_a_stroke_passing_close_is_never_short_of_a_fine_sweep(case):
+    """W1 fix batch 4 (Decision 33, plan carry-over 8): where the ends pass close at mismatched angles the span's word
+    changes between samples, and the length can jump or the span stop turning there. The sampler refines between
+    neighbouring samples that differ in word or sit near the end of one (`cable_path._refine`), down to `FINE`: its
+    worst (its bound in) is never under a sweep's at `SWEEP`, and where the sweep finds a window it can't turn wider
+    than twice `FINE`, it never reports a length."""
+    a, b, radius, e, motion = case
+    s = sample(a, b, radius, {}, {0: ("shift", e)}, [motion])
+    fine = np.linspace(motion.lo, motion.hi, max(2, math.ceil((motion.hi - motion.lo) / SWEEP)) + 1)[:, None]
+    lengths = _lengths(a, b, radius, {}, {0: ("shift", e)}, [motion], fine)
+    wide = _widest_cant_turn(lengths, fine[1, 0] - fine[0, 0])
+    if wide >= 2 * cable_path.FINE.value:
+        event("a window it can't turn")
+        assert s.broken is not None, (s.worst, wide)
+        return
+    assume(s.broken is None and not np.isnan(lengths).any())
+    assert s.worst >= lengths.max() - 1e-6
 
 
 def _box_never_short(a, b, radius, moves, seed, cap=None):

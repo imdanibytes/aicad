@@ -30,7 +30,8 @@ def test_every_allow_suppresses_something(result):
 
 
 @pytest.mark.parametrize("prefix",["turns(", "belt_ok(", "drives(", "sag(", "lifts(", "holds(", "reach(",
-                                    "screw_fits("])
+                                    "screw_fits(",
+                                    "cables_ok("])  # W1 Task 10
 def test_it_passes_each_kind_of_check(result, prefix):
     checks = [c for c in result.checks if c.name.startswith(prefix)]
     assert checks and all(c.status == "pass" for c in checks), [c.message for c in checks if c.status != "pass"]
@@ -70,3 +71,39 @@ def test_its_base_is_four_tiles_that_fit_the_bed(result):
     root = result.built.part
     assert len(root.base.pieces) == 4
     assert not [d for d in result.diagnostics if d.code == "exceeds-build-volume"]
+
+
+# --- W1 Task 10: the cables ---------------------------------------------------------------------------------------
+
+
+def _cable(result, name, rule):
+    [c] = [c for c in result.checks if c.name == f"cables_ok({name}): {rule}"]
+    return c
+
+
+def test_the_servo_cable_spans_x_at_k_moving(result):
+    """Decision 36: from the junction on the pen carriage to the left end block, a free span the stroke moves apart:
+    CF9_3X014 at k_moving (5 x 4mm), rated for it, its slack over the stroke named."""
+    turn = _cable(result, "servo_cable", "turn")
+    assert turn.passed and "R20 (k_moving: its ends move apart)" in turn.message, turn.message
+    assert "CF9_3X014 is rated for a moving chain" in _cable(result, "servo_cable", "rated").message
+    assert "at its shortest (-o x_travel=" in _cable(result, "servo_cable", "slack").message
+
+
+def test_the_motors_stock_leads_reach_the_board(result):
+    """LEAD_17HS19: 1000mm less its 15mm tolerance (StepperOnline's drawing), a coil to stow; the servo's own lead
+    stated, its reach checked to the junction."""
+    for name in ("x_lead", "y_lead"):
+        reaches = _cable(result, name, "reaches")
+        assert reaches.passed and "LEAD_17HS19's 1000mm less its 15mm tolerance" in reaches.message, reaches.message
+    assert _cable(result, "servo_lead", "reaches").passed
+
+
+def test_its_cut_list_exports(result, tmp_path):
+    from aicad.kernel.export import export
+
+    out = export(result, "cables", out_dir=tmp_path)
+    assert "error" not in out, out
+    text = (tmp_path / "cables" / "plotter.cuts.tsv").read_text()
+    assert "\nplotter.servo_cable\tCF9_3X014\t3\t0.14\t4\t" in text, text[:600]
+    assert "# not bought by the metre: plotter.servo_lead" in text

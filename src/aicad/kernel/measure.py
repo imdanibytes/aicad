@@ -1257,7 +1257,7 @@ class _Unit:
     many and local already; dividing them was most of a cold `turns`)."""
 
     def __init__(self, built: Built, divide: bool = True):
-        self.built, self.shape = built, _shape(built)
+        self.built, self.shape = built, _outward(_shape(built))
         self.faces = []
         for face in faces_of(_divided(self.shape) if divide else self.shape):
             box = Bnd_Box()
@@ -1280,11 +1280,18 @@ class _Unit:
             for solid in self.solids:
                 classifier = BRepClass3d_SolidClassifier()
                 classifier.Load(solid)
-                self._classifiers.append(classifier)
+                box = Bnd_Box()
+                BRepBndLib.Add_s(solid, box, False)
+                box.Enlarge(_EPS)
+                self._classifiers.append((classifier, box))
         back = None if trsf is None else trsf.Inverted()
         for p in points:
             q = p if back is None else p.Transformed(back)
-            for classifier in self._classifiers:
+            for classifier, box in self._classifiers:
+                # OCCT-045 (R1 batch 9): a point off the solid's box is outside it, asked or not. The classifier
+                # skips its own box test for a solid it loads as a hole in space, and calls every such point IN
+                if box.IsOut(q):
+                    continue
                 classifier.Perform(q, _EPS)
                 if classifier.State() == TopAbs_IN:
                     return True
@@ -1377,6 +1384,25 @@ class _Unit:
     def origin_at(self, trsf: gp_Trsf | None) -> gp_Pnt:
         """The unit's origin (its part's frame's), moved by `trsf`."""
         return self.origin if trsf is None else self.origin.Transformed(trsf)
+
+
+def _outward(shape):
+    """`shape` with each inside-out solid (a negative volume: its faces turned in) reversed to the solid it bounds
+    (OCCT-045, R1 batch 9): a classifier reads an inside-out solid as a hole in space, everything outside it IN, and
+    `BRepExtrema_DistShapeShape` reads 0 to anything outside it; a sweep read two solids 168mm apart as touching."""
+    solids = solids_of(shape)
+    flipped = []
+    for solid in solids:
+        props = GProp_GProps()
+        BRepGProp.VolumeProperties_s(solid, props)
+        flipped.append(props.Mass() < 0)
+    if not any(flipped):
+        return shape
+    builder, out = BRep_Builder(), TopoDS_Compound()
+    builder.MakeCompound(out)
+    for solid, inside_out in zip(solids, flipped):
+        builder.Add(out, solid.Reversed() if inside_out else solid)
+    return out
 
 
 _PIECES = 16  # `_divided`: the largest face is cut into about this many pieces

@@ -105,7 +105,7 @@ class Cable(Part):
             else:
                 raise CableError(f"via lists the clips (frame ports) and drag chains (DragChain) the cable passes, in "
                                  f"order from ends[0]; got {value_text(item)}", source=source)
-        if spec.stock is not None and seen:
+        if spec.stock is not None and not spec.flex_rated and seen:  # fix batch 4 (m3): a rated one rides
             raise CableError(f"{spec.name} is not chain-rated ({spec.stock.source.title}: a plain lead): end it at a "
                              f"port on the carriage before the chain's moving bracket (a terminal, hardware=JST_XH), "
                              f"and run a chain cable (CF10_4X05C) from there through the chain: two Cables",

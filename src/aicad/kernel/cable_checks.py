@@ -18,6 +18,7 @@ from aicad.kernel.cables import cable_plan, solve_cable
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.units import rel
 from aicad.parts import cable_rules as cr
+from aicad.parts.cable_data import KABELSCHLEPP_10D
 from aicad.parts.cable_checks import chain_cables
 from aicad.parts.cable_path import AICAD_SAMPLING, FINE, STEP, SWING_BOUND, Motion, Way, _place, room, sample
 
@@ -316,9 +317,10 @@ def _turn(node, decl, f: Facts):
         message = (f"{_span_text(free)} can't turn at R{free.radius:g} "
                    f"({'k_moving' if free.moving else 'k_fixed'} {k.value:g}·{spec.od.value:g}mm, "
                    f"{k.source.title}) {where}: {_mm(have)} between them, {fix}")
-        if spec.stock is not None:  # a stock lead's 10·d is aicad's choice: a warning; its length and reach fail
-            return PASS, (message + " (its 10·d is aicad's choice, so this is a warning, cable-turn; but a span "
-                          "that can't turn has no length, so its reaches and length lines fail until it turns)"), \
+        if spec.stock is not None and k.source is KABELSCHLEPP_10D:  # a stock lead's 10·d is aicad's choice: a
+            # warning; its length and reach fail (fix batch 4, m3: only where the k is aicad's, not your datasheet's)
+            return PASS, (message + f" (its {k.value:g}·d is aicad's choice, so this is a warning, cable-turn; but a "
+                          "span that can't turn has no length, so its reaches and length lines fail until it turns)"), \
                 "cable-turn", ()
         return FAIL, message, None, ()
     radii = sorted({(fr.radius, fr.moving) for fr in f.solved.free})
@@ -340,8 +342,11 @@ def _rated(node, decl, f: Facts):
                    and (c.shielded or not spec.shielded)
                    and (radius is None or c.radius(True) <= radius + 1e-9)), key=lambda c: c.od.value)
     use = fits[0].name if fits else "a chain-rated cable (none in the catalogue bends that tight: a larger chain)"
+    k = spec.k_moving  # fix batch 4 (m3): its own k where your datasheet gives one, 10·d (aicad's choice) where not
+    whose = ", aicad's choice" if k.source is KABELSCHLEPP_10D else ""
+    laid = f"{k.value:g}·d ({k.source.title}{whose})"
     return PASS, (f"{spec.name} is not rated for a moving chain or span (igus' failure modes: strands fatigue, cores "
-                  f"corkscrew, the jacket wears; Kabelschlepp p.2.08): laid at 10·d, its life refused: {use}, or "
+                  f"corkscrew, the jacket wears; Kabelschlepp p.2.08): laid at {laid}, its life refused: {use}, or "
                   f"allow('cable-unrated', reason=...)"), "cable-unrated", ()
 
 

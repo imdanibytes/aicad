@@ -749,7 +749,8 @@ def _swing_turns(assembly, swing, followers, steps, also, name, source) -> Rigid
     from its range's low end to its high, each follower solved at each sample (the kernel), against every still unit
     (`_units`) but the rides; a follower never against what it rides on. Continuous: the kernel bounds the bisection by
     the moving parts' farthest reach from the axis. W1: a cable (or a belt) the swing moves a holder of is re-solved
-    at every step, swept as at a stroke (`_belt_pairs`)."""
+    at every step, swept as at a stroke (`_belt_pairs`); a cable's bound its swung ends' reach plus 2R, or its
+    motion measured between two poses when larger (W1 review fixes: `kernel.measure._swing_stroke`, `_cable_motion`)."""
     moving = tuple(swing.moving)
     lifted = tuple(p for f in followers for p in f.moving)
     _children(assembly, moving, "swing", source, motion=swing)
@@ -960,7 +961,9 @@ def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
     order). A ride is its own slide's (as `turns(self, slide)` reads it): the pair is left out along the slides it
     rides on and swept along the others. `also` pairs join the class of their own relative motion, swept along every
     slide that moves them apart, a ride's too (batch 6, B5-I1: they asked for it). `allow` (R1): (cutter, part,
-    depth) pairs whose cutter may enter the part up to `depth`."""
+    depth) pairs whose cutter may enter the part up to `depth`. A pair with a cable some slide of its class bends
+    is proved over the class's whole box instead of on lines (W1 review fix: `kernel.measure._cable_box`): a cable
+    is no belt, and its shape between the lines is none of theirs."""
     for s in slides:
         _children(assembly, (*s.moving, *s.chains), "slide", source, motion=s)
     label = name if name is not None else f"turns({', '.join(short_name(s.part) for s in slides)})"

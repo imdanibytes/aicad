@@ -2329,7 +2329,7 @@ def _first_touch(decl: RigidSweep, probe, t0: float, t1: float, sample: Sample |
 
 
 def _refine(decl: RigidSweep, probe, values: list, touching: list, translates: bool,
-            both: bool = False, motion=None) -> tuple[int, Sample] | None:
+            both: bool = False, motion=None, apart=None) -> tuple[int, Sample] | None:
     """A continuous sweep's pair between its steps (D1): its first touch along the stroke, found after step k,
     as `(k, sample)`, else None. Between two steps it is apart at, where their distances (or their boxes' gaps,
     lower bounds) sum to no more than the stroke moved between them, it may meet there: bisect (`translates`
@@ -2338,7 +2338,8 @@ def _refine(decl: RigidSweep, probe, values: list, touching: list, translates: b
     (`_first_touch`). A touch found is moved back to where the parts first meet. `motion(t0, t1)` (W1 review
     fixes: a re-solved cable, `_cable_motion`): how far its points move, measured, which the bound takes in place of
     its share when larger (a span changing shape, an arc to its chord, reads as its points' jump: large, so bisected
-    while the pair is near)."""
+    while the pair is near). `apart(t0, t1)` (W1 fix batch 5, a drag chain's pair: `_chain_bound`): the least the
+    pair's distance can be over [t0, t1], or None: past `clear`, that interval is proved apart without bisecting it."""
     clear = decl.clear.value
     scale = decl.stroke * (2.0 if both else 1.0)
 
@@ -2350,6 +2351,10 @@ def _refine(decl: RigidSweep, probe, values: list, touching: list, translates: b
             bound = max(bound, (t1 - t0) * decl.stroke + motion(t0, t1))
         if d0 + d1 > bound + 2 * clear:
             return None
+        if apart is not None:
+            least = apart(t0, t1)
+            if least is not None and least > clear:
+                return None
         tm = (t0 + t1) / 2
         dm, hit = probe(tm)
         if hit is not None:
@@ -2370,6 +2375,51 @@ def _refine(decl: RigidSweep, probe, values: list, touching: list, translates: b
             found = walk(decl.ts[k], values[k], decl.ts[k + 1], values[k + 1])
             if found is not None:
                 return k, _first_touch(decl, probe, *found)
+    return None
+
+
+def _chain_bound(node: Built, decl: RigidSweep, bands: "_Bands", x: Built, y: Built, units: dict):
+    """W1 fix batch 5 (item 4: cable-probe b's root turns rebuilt X's chain 10,305 times): for a drag chain's pair
+    with a part that is no band, `apart(t0, t1)` for `_refine`: where the part moves with one of the chain's brackets
+    at both t0 and t1 (a fixed bracket's with the chain's rigid move, a moving one's with that and its slide's travel
+    along the runs, as `_mounted` reads a mount; its motion and the bracket's are both affine in t, so alike at the
+    two ends is alike between), its distance to the chain's whole sweep over that interval as the bracket sees it
+    (`_Bands.bracket_envelope`'s boxes, which hold the chain at every place: `kernel.chains.bracket_boxes`), a lower
+    bound on the pair's distance throughout; else None. A part held near the chain was bisected down to `REFINE`, and
+    each reading rebuilt the chain where its place put it; a bracket's boxes prove it apart at once wherever it rides
+    clear of them. None for any other pair."""
+    from aicad.kernel.chains import runs_along
+
+    for chain, other in ((x, y), (y, x)):
+        kc, ko = rel(node, chain.part), rel(node, other.part)
+        if kc not in bands.chains or kc in bands.belts or ko in bands:
+            continue
+        run, at = runs_along(bands.chains[kc]), chain.part.position.value
+        unit = _unit(units, other)
+
+        def apart(t0: float, t1: float, kc=kc, ko=ko, run=run, at=at, unit=unit):
+            ends, qs = None, []
+            for t in (t0, t1):
+                moves = _step_moves(node, decl, decl.between(t)[1])
+                try:
+                    q, rigid = bands.chain_place(kc, moves, ("t", t))
+                except _BandBroken:
+                    return None
+                shift = gp_Trsf()
+                shift.SetTranslation(gp_Vec(*((q - at) * c for c in run)))
+                moving = shift if rigid is None else rigid.Multiplied(shift)
+                mine = moves.get(ko)
+                found = {end for end, want in (("fixed", rigid), ("moving", moving)) if _same_rigid(want, mine)}
+                ends = found if ends is None else ends & found
+                qs.append(q)
+            least = None
+            for end in sorted(ends):
+                envelope = bands.bracket_envelope(kc, min(qs), max(qs), end)
+                value, _ = envelope.distance(unit, None, None, _node_axis(node))
+                least = value if least is None else max(least, value)
+            return least
+
+        return apart
     return None
 
 
@@ -2609,7 +2659,8 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
                                None if rel(node, y.part) in bands else _unit(units, y), x, y, axis, bands, units)
                 both = _both_move(node, x, y, moving, bands)
                 found = _refine(decl, probe, values[key], touching.get(key, [False] * len(steps)),
-                                _refines(node, x, y, turning), both, _cable_motion(node, decl, bands, x, y, units))
+                                _refines(node, x, y, turning), both, _cable_motion(node, decl, bands, x, y, units),
+                                _chain_bound(node, decl, bands, x, y, units))
                 if found is not None:
                     later.setdefault(found[0], []).append(found[1])
     return [s for k in range(len(steps)) for s in (*per_step[k], *later.get(k, ()))]

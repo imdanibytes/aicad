@@ -131,7 +131,7 @@ def test_a_chain_of_your_own_with_no_walls_is_refused(inner_h, inner_w, outer_h,
     # merged with the data fix's one check (`frame._section_fits`): height read first, its words
     assert err.value.code == "bad-part" and f"its ChainSpec MINE's inner_{axis} " in err.value.message
     assert "is its inside" in err.value.message
-    assert "igus 08.20: inner 15 x 20mm, outer 19.3 x 28.2mm" in err.value.message
+    assert "IGUS_08_20_R38, inner 15 x 20mm, outer 19.3 x 28.2mm" in err.value.message
 
 
 def test_a_chain_of_your_own_with_walls_builds():

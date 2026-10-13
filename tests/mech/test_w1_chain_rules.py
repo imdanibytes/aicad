@@ -499,6 +499,27 @@ def test_a_follower_in_by_that_moves_no_cable_is_told_to_leave_it_out():
         "leave it out of by=" in message, message
 
 
+class NoCable(StillPosts):
+    """StillPosts with no cable: by= still lists the Follower."""
+
+    def build(self):
+        from aicad import deg
+        from aicad.parts import Servo, ServoHorn
+
+        self.servo = Servo("SG90").at(0 * mm, 0 * mm, 0 * mm, axis="+x")
+        self.horn = ServoHorn("SG90", "single").at(30.3 * mm, 0 * mm, 0 * mm, axis="+x")
+        self.collar = Collar()
+        self.swing = mech.Swing(self.horn, about=self.servo.shaft, range=(0 * deg, 30 * deg), rides=[self.servo])
+        self.follow = mech.Follower(self.collar, along="+z", rides_on=self.swing)
+
+
+def test_a_model_with_no_cable_is_told_to_declare_one_before_anything_about_by():
+    """W1 fix batch 4 (fix 2 re-review minor 4): the Follower refusal ran first, so a model with no cable was told
+    to leave the Follower out of by=, then, once it had, that it has no cable."""
+    message = _refused(NoCable())
+    assert "has no Cable below it: declare one in build()" in message and "Follower" not in message, message
+
+
 class ArmLift(PenLift):
     """The collar swung on the servo's shaft itself (no Follower): a span a Swing moves."""
 

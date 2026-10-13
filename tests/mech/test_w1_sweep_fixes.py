@@ -410,6 +410,9 @@ def test_a_part_on_the_head_beside_the_cables_exit_is_proved_apart(lift):
     [turns] = build(type("Lifted", (OnTheHead,), {"lift": True})() if lift else OnTheHead()).checks
     assert turns.passed and "proved apart over the whole box" in turns.message, turns.message
     assert _cells(turns.message) < 2000, turns.message
+    # W1 fix batch 4 (fix 2 re-review minor 4): its counts say what they count
+    assert "cells (counted by centre: a middle third shares its parent's; " in turns.message and \
+        " solves, a pose dropped from the cache and asked again counted again:" in turns.message, turns.message
     assert "across a jump" not in turns.message  # every span turns over the box: no jump to blame (minor 3)
 
 

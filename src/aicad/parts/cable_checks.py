@@ -251,6 +251,9 @@ def cables_ok(machine, *, by=()) -> tuple:
     motions = tuple(motion_of(m, "cables_ok by", source) for m in (by if isinstance(by, (list, tuple)) else [by]))
     motions = tuple({id(m): m for m in motions}.values())  # once each: a slide listed twice is one axis, not two
     cables = cables_below(machine)
+    if not cables:  # fix batch 4 (fix 2 re-review minor 4): first, before anything by= lists
+        raise ModelError(f"cables_ok: {machine.path} has no Cable below it: declare one in build(), "
+                         f"Cable(\"CF10_4X05C\", ends=(a, b), via=[...])", code="bad-check-args", source=source)
     for m in motions:
         if isinstance(m, Exported) and hasattr(m, "moving") and not isinstance(m, (Slide, Swing)):
             if not any(_moves(m, c) is not None for c in cables):  # fix batch 2 (rules re-review M1)
@@ -266,9 +269,6 @@ def cables_ok(machine, *, by=()) -> tuple:
         if fix is not None:
             raise ModelError(f"cables_ok by: {short_name(m.part)}'s motion is inside a sub-assembly that does not "
                              f"export it: {fix}", code="encapsulation", source=source)
-    if not cables:
-        raise ModelError(f"cables_ok: {machine.path} has no Cable below it: declare one in build(), "
-                         f"Cable(\"CF10_4X05C\", ends=(a, b), via=[...])", code="bad-check-args", source=source)
     kept = _kept(machine)
     for m in motions:  # Decision 6: a cable's spans are laid from the motions build() keeps
         hit = next(((c, w) for c, w in ((c, _moves(m, c)) for c in cables) if w is not None), None)

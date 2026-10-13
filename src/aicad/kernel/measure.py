@@ -3687,9 +3687,10 @@ def _cable_boxes(node: Built, decl: RigidSweep, bent: list, units: dict, shared:
     if not bent:
         return ""
     said = (f"; {len(bent)} pair{'' if len(bent) == 1 else 's'} with a cable these slides bend proved apart over the "
-            f"whole box in {cells} cell{'' if cells == 1 else 's'} ({poses} poses solved: each cell read at its "
-            f"centre against the most the cable moves past the other within it, measured at its corners and its "
-            f"edges' and faces' middles)")
+            f"whole box in {cells} cell{'' if cells == 1 else 's'} (counted by centre: a middle third shares its "
+            f"parent's; {poses} solves, a pose dropped from the cache and asked again counted again: each cell read "
+            f"at its centre against the most the cable moves past the other within it, measured at its corners and "
+            f"its edges' and faces' middles)")
     if jumped:  # Decision 3's caveat, said where it applied
         said += (f", but for {jumped} cell{'' if jumped == 1 else 's'} across a jump of the cable's shape (a span that "
                  f"can't turn at some of their poses, drawn as its chord: cables_ok's turn names it) read every "

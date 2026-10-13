@@ -469,7 +469,18 @@ def _seated(node, decl, f: Facts):
             continue
         names = rel(node, own) + "".join(f" (and {rel(node, p)}, jointed to it, {_mm(g)})" for g, p in found
                                          if p is not own)
-        own_gap = next(g for g, p in found if p is own)
+        own_gap = next((g for g, p in found if p is own), None)
+        if own_gap is None:  # fix batch 4 (m4): its own part has no body (`seats` leaves it out), a jointed one does
+            if kind == "clip":
+                what, where = f"clip {label(node, port)}", f"on the face the cable lies on (d/2 = {_mm(r)} off it)"
+            else:
+                name, _, _, _, term = end_terms(cable)[0 if port is cable.ends[0] else 1]
+                what = (f"{'junction' if kind == 'junction' else 'end'} {label(node, port)} "
+                        f"({term.name if term is not None else name})")
+                where = f"within its {_mm(reach)} allowance of it"
+            bad.append(f"{what}'s part {rel(node, own)} has no body to sit on, and {rel(node, part)}, jointed to it, is "
+                       f"{_mm(gap)} off: put the port on a part with a body, {where}")
+            continue
         if kind == "clip":
             bad.append(f"clip {label(node, port)} is {_mm(own_gap)} off {names}: put its port on the face the cable "
                        f"lies on (d/2 = {_mm(r)} off it, within {cr.SEAT_CLIP.value:g}mm more: aicad's own)")

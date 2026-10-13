@@ -198,6 +198,41 @@ def test_a_terminal_on_a_part_jointed_to_its_own_is_seated():
     assert rules["cable:clear"].passed, rules["cable:clear"].message
 
 
+class Ghost(Part):
+    """No body: a port `under` jointed onto a tray's seat and a ferrule's terminal `t` 40mm over it."""
+
+    process = "none"
+    material = "petg"
+
+    def build(self):
+        self.under_frame = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="-z")
+        self.port("under", self.under_frame)
+        self.t_frame = Datum.frame(at=(0 * mm, 0 * mm, 40 * mm), normal="+x")
+        self.port("t", self.t_frame, hardware=FERRULE_05)
+
+
+class Haunted(Assembly):
+    def build(self):
+        self.base = Base()
+        self.upright = Upright()
+        self.tray = Tray().at(-150 * mm, 0 * mm, 0 * mm)
+        self.ghost = Ghost()
+        joint(self.tray.seat, self.ghost.under)
+        self.cable = Cable("CF9_4X05", ends=(self.upright.j, self.ghost.t), via=[self.base.c])
+
+    def checks(self):
+        yield from cables_ok(self, by=[])
+
+
+def test_a_stop_on_a_part_with_no_body_beyond_its_jointed_parts_reach_says_so():
+    """W1 fix batch 4 (final review m4): a terminal on a body-less part jointed to a tray, 40mm over the tray: seats
+    leaves the body-less part out, and the line raised a stray StopIteration ("the kernel failed to measure")."""
+    seated = _rules(Haunted())["cable:seated"]
+    assert not seated.passed and "end ghost.t (FERRULE_05)'s part ghost has no body to sit on, and tray, jointed to " \
+        "it, is 40mm off: put the port on a part with a body, within its 11mm allowance of it" in seated.message, \
+        seated.message
+
+
 def test_the_same_part_placed_without_a_joint_is_not_its_seat():
     seated = _rules(type("Placed", (Boarded,), {"jointed": False})())["cable:seated"]
     assert not seated.passed and "end tray.t (FERRULE_05) is 18mm off tray" in seated.message, seated.message

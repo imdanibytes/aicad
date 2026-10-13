@@ -92,7 +92,7 @@ def test_a_swing_with_its_cable_clear_passes():
 
 def _jumping(touch=(0.6, 0.62), jump_at=0.61):
     """A fake pair for `_refine`: 60mm apart at both steps of a 100mm stroke but touching over `touch`, and a cable
-    whose pieces change at `jump_at` (`_cable_moved` reads None there: its motion inf)."""
+    whose pieces change at `jump_at` (its motion read across it as large as can be: inf)."""
     from aicad.kernel.measure import Sample
 
     decl = SimpleNamespace(clear=SimpleNamespace(value=1e-6), stroke=100.0, ts=(0.0, 1.0))
@@ -126,13 +126,26 @@ def test_a_cable_moving_faster_than_its_share_widens_the_bound():
     assert k == 0 and sample.label.startswith("t 0.3")
 
 
-def test_a_cables_motion_is_its_points_and_nothing_across_a_change_of_pieces():
-    from aicad.kernel.measure import _cable_moved
+def test_a_cables_motion_is_its_points_matched_across_a_change_of_pieces():
+    """Each point's displacement. A cable's readings name its spans (their indices), the same at every pose: a span
+    that can't turn is its chord, its points matched by their fractions of it, so a change of its shape reads as its
+    points' jump, large and finite (fix batch 2: the "no bound" path it had was never reached). Two readings of
+    different spans are no cable's: refused."""
+    from aicad.kernel.measure import _cable_moved, _span_points
+    from aicad.parts.cable_path import Line, Way, span
 
     one = (np.array([[0.0, 0, 0], [10.0, 0, 0]]),)
-    keys = (("span0", "Line"),)
-    assert [list(m) for m in _cable_moved((keys, (2,), one), (keys, (2,), (one[0] + [0, 3, 4],)))] == [[5.0, 5.0]]
-    assert _cable_moved((keys, (2,), one), ((("span0", "Arc"),), (2,), one)) is None  # a chord now: no bound
+    assert [list(m) for m in _cable_moved(((0,), (2,), one), ((0,), (2,), (one[0] + [0, 3, 4],)))] == [[5.0, 5.0]]
+    a, b = Way((0.0, 0.0, 0.0), (1.0, 0.0, 0.0)), Way((100.0, 60.0, 0.0), (1.0, 0.0, 0.0))
+
+    def read(pieces):
+        return (0,), (33,), [_span_points(SimpleNamespace(pieces=pieces, way_a=a), 33)]
+
+    [jump] = _cable_moved(read(span(a, b, 30.0).pieces), read((Line(a.point, b.point),)))
+    assert jump[0] == pytest.approx(0, abs=1e-9) and jump[-1] == pytest.approx(0, abs=1e-9), jump  # its ends
+    assert 3 < jump.max() < 100, jump  # an S across 60mm and its chord
+    with pytest.raises(ValueError):
+        _cable_moved(((0,), (2,), one), ((1,), (2,), one))
 
 
 CHAIN_TOP = 20.0 + 2 * 38.0 + 19.3  # an IGUS_08_20_R38 on a 20mm tray: its upper run's top, 115.3

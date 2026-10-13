@@ -2249,11 +2249,12 @@ def _placed_points(bands: "_Bands", name: str, moves: dict, key, counts=None):
     return _cable_points(bands.solved(name, moves, key), counts, bands.shift(name, moves))
 
 
-def _cable_moved(a, b) -> list | None:
+def _cable_moved(a, b) -> list:
     """Each point's displacement between two readings of one cable (`_cable_points`, read at the same counts), per
-    span; None when they are not readings of the same spans."""
+    span. Its spans are the same at every pose (a span that can't turn is its chord, its points matched by their
+    fractions of it), so a change of a span's shape reads as its points' jump: large, never no bound (fix batch 2)."""
     if a[0] != b[0] or a[1] != b[1]:
-        return None
+        raise ValueError(f"two readings of a cable at different spans or counts: {a[:2]} and {b[:2]}")
     return [np.linalg.norm(q - p, axis=1) for p, q in zip(a[2], b[2])]
 
 
@@ -2262,7 +2263,8 @@ def _cable_motion(node: Built, decl: RigidSweep, bands: "_Bands", x: Built, y: B
     I1): the farthest any point of its centre line moves between t0 and t1 (`_cable_points`, "motion"), solved as the
     probe solves it, times `MOTION_SAFETY`; None for a pair with no cable. Measured, as a 3D span's half turn swings
     its arc's plane faster than any bound by its ends (a 178deg arc read 2.9 times its swing's (r + 2R)·Δφ), and a
-    span that can't turn at one of them jumps to its chord (no bound: the bisection goes on while it reads one)."""
+    span that can't turn at one of them jumps to its chord (its points' jump, read: large, so the bisection goes on
+    while the pair is near)."""
     names = [k for k in (rel(node, x.part), rel(node, y.part)) if k in bands.belts and _is_cable(bands.belts[k])]
     if not names:
         return None
@@ -2281,10 +2283,7 @@ def _cable_motion(node: Built, decl: RigidSweep, bands: "_Bands", x: Built, y: B
     def motion(t0: float, t1: float) -> float:
         most = 0.0
         for a, b in zip(points(t0), points(t1)):
-            moved = _cable_moved(a, b)
-            if moved is None:
-                return math.inf
-            most = max([most, *(float(m.max()) for m in moved if len(m))])
+            most = max([most, *(float(m.max()) for m in _cable_moved(a, b) if len(m))])
         return MOTION_SAFETY * most
 
     return motion
@@ -2312,7 +2311,8 @@ def _refine(decl: RigidSweep, probe, values: list, touching: list, translates: b
     touching, down to `REFINE` of stroke. Before a step it touches at, bisect from the step before
     (`_first_touch`). A touch found is moved back to where the parts first meet. `motion(t0, t1)` (W1 review
     fixes: a re-solved cable, `_cable_motion`): how far its points move, measured, which the bound takes in place of
-    its share when larger (inf where a span changes shape: bisected however far apart its ends read)."""
+    its share when larger (a span changing shape, an arc to its chord, reads as its points' jump: large, so bisected
+    while the pair is near)."""
     clear = decl.clear.value
     scale = decl.stroke * (2.0 if both else 1.0)
 
@@ -2531,8 +2531,6 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
                 def bound(k: int) -> float:  # W1 review fixes: a cable's measured motion, when it outruns its share
                     dt = decl.ts[k + 1] - decl.ts[k]
                     moved = [_cable_moved(a, b) for a, b in zip(read[k], read[k + 1])]
-                    if any(m is None for m in moved):
-                        return math.inf
                     most = max((float(v.max()) for m in moved for v in m if len(v)), default=0.0)
                     return max(dt * scale, dt * decl.stroke + MOTION_SAFETY * most)
 

@@ -142,9 +142,9 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
                 _stage("checks", node.part)
                 results += _run_part(node, profile, on_error)
         else:
-            declared = [(node, _declared(node, on_error)) for node in _walk(built)]
-            wants = select([d.label for _, (decls, _) in declared for d in decls])
-            for node, found in declared:
+            declared = [(node, *_declared(node, on_error)) for node in _walk(built)]
+            wants = select([label for _, _, labels in declared for label in labels])
+            for node, found, _ in declared:
                 _stage("checks", node.part)
                 results += _run_part(node, profile, on_error, found, wants)
     finally:
@@ -181,15 +181,17 @@ def _run_part(node: Built, profile: Profile, on_error: OnError, found=None, want
         _CHECKING.reset(token)
 
 
-def _declared(node: Built, on_error: OnError) -> tuple[list[Declaration], tuple | None]:
-    """`_declare` under `_CHECKING`, as the checks run, after the `checks` stage (a crash in `checks()` is worded
-    by it; `run_checks` reports the stage again as the kept checks are measured)."""
+def _declared(node: Built, on_error: OnError) -> tuple[tuple[list[Declaration], tuple | None], list[str]]:
+    """`(_declare's (declared, error), their labels)`, under `_CHECKING` as the checks run (A1: a label names a part
+    below a direct child by its path from here, `short_name`, as the result's row does), after the `checks` stage (a
+    crash in `checks()` is worded by it; `run_checks` reports the stage again as the kept checks are measured)."""
     from aicad.checks import _CHECKING
 
     _stage("checks", node.part)
     token = _CHECKING.set(node.part)
     try:
-        return _declare(node, on_error)
+        found = _declare(node, on_error)
+        return found, [d.label for d in found[0]]
     finally:
         _CHECKING.reset(token)
 

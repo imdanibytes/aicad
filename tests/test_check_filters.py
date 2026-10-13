@@ -89,6 +89,32 @@ class Pair(Assembly):
         yield check("reach nothing", True)
 
 
+class Slab(Part):
+    def build(self):
+        self.plate = Box(20 * mm, 20 * mm, 4 * mm)
+        self.port("top", self.plate.top)
+        self.port("bottom", self.plate.bottom)
+
+
+class Shelf(Assembly):
+    """Two slabs 6mm apart, both exported: a check of the assembly placing it names them through it."""
+
+    def build(self):
+        self.low = Slab()
+        self.high = Slab().at(0 * mm, 0 * mm, 10 * mm)
+        self.port("low", self.low)
+        self.port("high", self.high)
+
+
+class Outer(Assembly):
+    def build(self):
+        self.shelf = Shelf().at(0 * mm, 0 * mm, 30 * mm)
+
+    def checks(self):
+        yield gap(self.shelf.low.top, self.shelf.high.bottom, at_least=5 * mm, at_most=7 * mm)
+        yield check("reach nothing", True)
+
+
 @pytest.fixture
 def project(tmp_path, monkeypatch) -> Path:
     root = tmp_path / "proj"
@@ -224,6 +250,21 @@ def test_card_rules_are_kept_or_skipped_by_their_names_too():
     assert "whose check names start with: toycard (3);" in refused.diagnostics[-1].message
 
 
+def test_a_check_of_an_exported_part_is_chosen_by_the_name_its_row_shows():
+    """A1 names a part below a direct child by its path from the checking part (`short_name`): the filter reads
+    the names as the build's rows show them, so they are made where the checks run (review: they were made after,
+    `gap(low.top, high.bottom)`, and `only="gap(shelf"` was refused)."""
+    [shown] = [c.name for c in build(Outer()).checks if c.name.startswith("gap")]
+    assert shown == "gap(shelf.low.top, shelf.high.bottom)"
+    result = build(Outer(), only="gap(shelf")
+    assert _names(result) == [shown] and (result.partial.run, result.partial.of) == (1, 2)
+    assert shown in result.partial.names
+    skipped = build(Outer(), skip="gap(shelf.low")
+    assert _names(skipped) == ["reach nothing"] and (skipped.partial.run, skipped.partial.of) == (1, 2)
+    refused = build(Outer(), only="gap(low")
+    assert "whose check names start with: gap (1), reach (1);" in refused.diagnostics[-1].message
+
+
 def test_a_failed_checks_is_reported_whatever_the_filter_keeps():
     class Oops(Part):
         def build(self):
@@ -285,23 +326,28 @@ def test_a_partial_build_neither_replays_nor_stores_the_verdicts(project):
 # --- fuzz: what a filter runs ---------------------------------------------------------------------------------------
 
 PREFIXES = st.lists(st.sampled_from(["c", "cables_ok", "cables_ok s", "Cables", "min", "min_wall", "reach", "r",
-                                     "turns x", "t", "zz", "x"]), max_size=3)
+                                     "turns x", "t", "zz", "x", "gap", "gap(shelf", "gap(shelf.low", "gap(low"]),
+                    max_size=3)
+FULL = {}  # each model's full build's checks, built once
 
 
-@given(only=PREFIXES, skip=PREFIXES)
-def test_fuzz_a_filtered_build_runs_exactly_the_kept_checks_as_the_full_build_does(only, skip):
-    full = build(Kit()).checks
+@given(model=st.sampled_from([Kit, Outer]), only=PREFIXES, skip=PREFIXES)
+def test_fuzz_a_filtered_build_runs_exactly_the_kept_checks_as_the_full_build_does(model, only, skip):
+    """Of a part's own checks (Kit) and of an exported part's (Outer, A1 naming): the names the filter reads are the
+    names the full build's rows show."""
+    full = FULL.setdefault(model, build(model()).checks)
     chosen = CheckFilter.of(only, skip)
-    result = build(Kit(), only=only, skip=skip, refuse_unknown=False)
+    result = build(model(), only=only, skip=skip, refuse_unknown=False)
     if chosen is None:
         assert result.partial is None and result.checks == full
         return
     kept = [c for c in full if chosen.wants(c.name)]
     assert result.checks == kept
     assert (result.partial.run, result.partial.of) == (len(kept), len(full))
+    assert result.partial.names == tuple(c.name for c in full)
     assert not result.ok and not format_result(result).startswith("ok")  # never reads as a pass
-    strict = build(Kit(), only=only, skip=skip)
-    unknown = chosen.unknown(NAMES)
+    strict = build(model(), only=only, skip=skip)
+    unknown = chosen.unknown([c.name for c in full])
     assert (strict.checks == [] and not strict.checked) if unknown else strict.checks == kept
     assert any(d.code == "unknown-check" for d in strict.diagnostics) == bool(unknown)
 
@@ -414,15 +460,21 @@ def test_the_trace_reads_a_partial_build_as_the_cli_exits(project, tmp_path, mon
     assert trace.exit_code("test", None, {"ok": False, "partial": {"passed": True}}) == 3
 
 
-def test_a_partial_pass_is_no_regression():
+def test_a_partial_build_counts_only_what_it_ran_as_a_regression():
     from evals.metrics import regressions
 
-    def rec(digest, ok, partial=None):
+    def rec(digest, ok, partial=None, passed=(), failed=()):
         return {"command": "build", "target": "parts/kit.py", "source_hash": digest, "ok": ok, "partial": partial,
-                "checks": {"passed": [], "failed": []}}
+                "checks": {"passed": list(passed), "failed": list(failed)}}
 
     assert regressions([rec("a", True), rec("b", False, {"passed": True})]) == (0, 1)
     assert regressions([rec("a", True), rec("b", False, {"passed": False})]) == (1, 1)
+    # a partial pass never makes a failing target ok, so the next failure is no regression (review)
+    assert regressions([rec("a", False), rec("b", False, {"passed": True}), rec("c", False)]) == (0, 2)
+    # the checks it left out keep having passed (the target failing on another): one of them failing later regressed
+    assert regressions([rec("a", False, passed=["k: x", "k: y"], failed=["k: z"]),
+                        rec("b", False, {"passed": True}, passed=["k: x"]),
+                        rec("c", False, passed=["k: x"], failed=["k: y", "k: z"])]) == (1, 2)
 
 
 @pytest.fixture(scope="module")

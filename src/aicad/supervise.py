@@ -60,7 +60,8 @@ from typing import Callable
 from aicad.errors import AicadError
 
 ENV = "AICAD_TIMEOUT"
-DEFAULT_TIMEOUT = 120.0
+# R1 batch 9: a router-class machine builds in 75s quiet and up to 5 minutes on a shared machine (the after-probes)
+DEFAULT_TIMEOUT = 600.0
 MAX_TIMEOUT = 1e7  # seconds (about 116 days): a larger limit is no limit
 INTERRUPT_GRACE = 2.0
 KILL_WAIT = 10.0  # the longest a kill waits to reap the child, as `aicad.client.kill_tree`
@@ -583,10 +584,13 @@ def timeout_diagnostic(progress: dict | None, target: str, timeout: float, comma
     from aicad.diagnostics import ERROR, Diagnostic
 
     stage, activity = _activity(progress, target)
-    advice = ("Try different dimensions for this feature, or a longer timeout" if stage == "evaluate"
-              else "Look for a loop or a slow call there, or use a longer timeout")
+    # R1 batch 9: name a longer limit to rerun with (twice this one, at least the default)
+    longer = timeout_text(max(2 * timeout, DEFAULT_TIMEOUT))[:-1]
+    advice = ("Try different dimensions for this feature" if stage == "evaluate"
+              else "Look for a loop or a slow call there")
     message = (f"the kernel did not finish within {timeout_text(timeout)} while {activity}; aicad {command} was "
-               f"stopped. {advice} (--timeout SECONDS, or {ENV}; 0 for no limit).")
+               f"stopped. {advice}, or give it longer: rerun with --timeout {longer} (--timeout SECONDS, or {ENV}; "
+               f"0 for no limit).")
     source = progress.get("source") if progress else None
     return Diagnostic(ERROR, KERNEL_TIMEOUT, _where(progress, target), message, source=source)
 

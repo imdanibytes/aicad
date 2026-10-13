@@ -131,7 +131,7 @@ Spec sources: `docs/superpowers/specs/2026-09-26-aicad-design.md` (spec), cited 
 - **Symptom:** a build never returns; Ctrl-C cannot reach Python.
 - **Trigger:** none recorded as a minimal repro. The sources state the fact (`aicad/worker.py` module docstring and `_watchdog`, `aicad/client.py`, `aicad/supervise.py`, spec §5.6, §6 "Timeout", §10); no OCCT input that hangs is named in what was read.
 - **Cause:** unknown.
-- **aicad's handling:** a build worker with a timeout whose watchdog is `faulthandler.dump_traceback_later(limit, exit=True)`, a C thread that needs no GIL (`worker._watchdog`); the client kills the worker's process group and reports `kernel-timeout` after 120s by default; the CLI forks a supervisor with `--timeout` / `AICAD_TIMEOUT` (`aicad/supervise.py`); fuzz calls past `TIMEOUT` are `FuzzHang`, never a known crash (`fuzz_isolation.py`).
+- **aicad's handling:** a build worker with a timeout whose watchdog is `faulthandler.dump_traceback_later(limit, exit=True)`, a C thread that needs no GIL (`worker._watchdog`); the client kills the worker's process group and reports `kernel-timeout` after 120s by default (the MCP server and the CLI: 600s since R1 batch 9); the CLI forks a supervisor with `--timeout` / `AICAD_TIMEOUT` (`aicad/supervise.py`); fuzz calls past `TIMEOUT` are `FuzzHang`, never a known crash (`fuzz_isolation.py`).
 - **Status:** partially handled (detected and killed after the timeout, not avoided).
 - **Found:** M2b close (`b3dd6a0`), harden-m2 CLI timeout.
 - **Upstream:** no repro; not reportable as is.

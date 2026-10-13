@@ -88,11 +88,17 @@ def _split(target: str) -> tuple[str, str | None]:
 
 def _resolve(target: str, root: str | os.PathLike | None) -> tuple[str, str | None, Path, Path]:
     """`(file as given, class name, absolute file, root)`. A relative file is
-    relative to `root` when one is given, else to the working directory."""
+    relative to `root` when one is given, else to the working directory;
+    with a `root` holding no such file, a file relative to the working
+    directory that exists is taken (R1 batch 9: `aicad build
+    docs/p/parts/a.py --root docs/p`)."""
     file, name = _split(target)
     path = Path(file)
     if not path.is_absolute():
-        path = (Path(root) if root is not None else Path.cwd()) / path
+        if root is not None and not (Path(root) / path).is_file() and path.is_file():
+            path = Path.cwd() / path
+        else:
+            path = (Path(root) if root is not None else Path.cwd()) / path
     path = path.resolve()
     return file, name, path, (Path(root).resolve() if root is not None else find_root(path))
 

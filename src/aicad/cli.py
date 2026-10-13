@@ -45,8 +45,8 @@ For developers: `AICAD_TRACE=<path>` appends one JSON line per command; see `eva
 The commands that build take `--override k=v` (repeatable, each its own
 word: several in one, `"-o a=1mm -o b=2mm"` as zsh passes an unquoted
 `$var`, are a usage error naming the fix), `--root DIR`
-(the project root; a relative TARGET is then relative to it, else to the
-working directory), `--debug` (error rows carry the exception chain),
+(the project root; a relative TARGET is then relative to it, or, when it
+holds no such file, to the working directory), `--debug` (error rows carry the exception chain),
 `--timeout SECONDS` and `--json`. A project (a root holding `project.toml`) builds through its disk
 cache, `<root>/.aicad/cache`, as the worker does.
 
@@ -108,12 +108,12 @@ command exits 0 once the sheet is written, 2 for fewer than two options.
 
 Timeout: the `aicad` script runs a command that builds (and `test`) in a
 forked child and kills it when the kernel has not finished within
-`--timeout SECONDS` (else `$AICAD_TIMEOUT`, else 120s; 0, or more than
+`--timeout SECONDS` (else `$AICAD_TIMEOUT`, else 600s; 0, or more than
 1e7, for no limit; for `test`, per part file; for `compare`, per option's
 build and per option's render, one option that runs out of time ending
 the whole comparison with no sheet): a `kernel-timeout` error,
-exit 1. OpenCascade can spin in native code where Ctrl-C cannot reach
-it; Ctrl-C kills such a child after 2s. Normal output and exit codes are
+exit 1, whose message names a longer --timeout to rerun with. OpenCascade
+can spin in native code where Ctrl-C cannot reach it; Ctrl-C kills such a child after 2s. Normal output and exit codes are
 unchanged (`aicad.supervise`). `main(argv)` with arguments runs in-process, unlimited.
 
 Exit codes: 0 ok; 1 when the build has errors or failed checks, or the
@@ -612,8 +612,8 @@ def parser() -> argparse.ArgumentParser:
     output.add_argument("--json", action="store_true", help="print the structured reply (schema 1)")
 
     builds = argparse.ArgumentParser(add_help=False, parents=[output])
-    builds.add_argument("target", help="a part file, relative to --root or the working directory "
-                        "(parts/enclosure.py, or parts/enclosure.py:Lid)")
+    builds.add_argument("target", help="a part file, relative to --root (else, or when --root holds no such "
+                        "file, to the working directory): parts/enclosure.py, or parts/enclosure.py:Lid")
     builds.add_argument("-o", "--override", action="append", default=[], type=parse_override, metavar="KEY=VALUE",
                         help="override a parameter, e.g. wall=3mm or enclosure.lid.thickness=2mm (repeatable); "
                         "a length takes mm, cm or in (slat_t=1.5in), an angle deg (a bare number is refused)")
@@ -777,16 +777,29 @@ def _compare_override_hint(argv: list[str]) -> str | None:
     return None
 
 
+def _help_topic_hint(argv: list[str]) -> str | None:
+    """For `aicad help building-mechanisms` (R1 batch 9): a skill's name is not a help topic, which argparse alone
+    reports as a bare `invalid choice`. The usage error naming `aicad skill NAME`, or None."""
+    if len(argv) < 2 or argv[0] != "help" or argv[1].startswith("-") or argv[1] in {n for n, _, _ in TOPICS}:
+        return None
+    from aicad.skills import load_skills
+
+    if argv[1] not in load_skills():
+        return None
+    return f"aicad help: {argv[1]} is a skill, not a help topic: aicad skill {argv[1]}"
+
+
 def main(argv: list[str] | None = None, *, supervise: bool | None = None) -> int:
     """Run one command: its exit code (argparse exits 2 itself on bad usage).
 
     A command that builds runs under the time limit (`--timeout`, else
-    `AICAD_TIMEOUT`, else 120s; `aicad.supervise`) when `supervise` is
+    `AICAD_TIMEOUT`, else 600s; `aicad.supervise`) when `supervise` is
     true, which by default it is only for the `aicad` script itself
     (`argv` None): a caller passing `argv` (the tests) runs the command
     in-process, unforked and unlimited. A bad `AICAD_TIMEOUT` is a usage
     error (2) either way."""
-    hint = _compare_override_hint(sys.argv[1:] if argv is None else argv)
+    given = sys.argv[1:] if argv is None else argv
+    hint = _compare_override_hint(given) or _help_topic_hint(given)
     if hint:
         print(hint, file=sys.stderr)
         return 2

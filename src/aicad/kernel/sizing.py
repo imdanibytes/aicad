@@ -4,6 +4,9 @@ sourced one. Working units: N, mm, kg, s (torques in N·mm, printed in N·m)."""
 import math
 from dataclasses import dataclass
 
+from OCP.Bnd import Bnd_Box
+from OCP.BRepBndLib import BRepBndLib
+
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.units import Quantity, force_text, g, mm, number_text, record_text, rpm
 from aicad.kernel.evaluate import Built, placed_direction, port_frame
@@ -44,14 +47,48 @@ def _moving_mass(reader, parts) -> tuple[float, tuple | None]:
 def _bearings(moving, reader=None):
     """The linear bearings and rail carriages among `moving`; with `reader`, also any inside a moved sub-assembly
     (R1 batch 9, probe c: a Slide of a gantry holding its own carriages found none, and charged a printed bushing's
-    μ 0.25: 90.6N of friction against 5.8N)."""
-    from aicad.parts.linear import Carriage, LinearBearing
+    μ 0.25: 90.6N of friction against 5.8N). A bearing on a rod or rail that moves with it (`_rides_along`) is
+    another axis' carried along, not this slide's (R1 batch 9 review: an X axis' LM8UUs inside a Y gantry)."""
+    from aicad.parts.linear import Carriage, LinearBearing, Rail, Rod
 
     if reader is not None:
         moving = list(dict.fromkeys(n.part for p in moving for top in reader.nodes(p) for n in nodes(top, tools=False)))
+    guides = [p for p in moving if isinstance(p, (Rod, Rail))]
     balls = [p for p in moving if isinstance(p, LinearBearing)]
     rails = [p for p in moving if isinstance(p, Carriage)]
+    if reader is not None and guides:
+        balls = [p for p in balls if not _rides_along(reader, p, guides)]
+        rails = [p for p in rails if not _rides_along(reader, p, guides)]
     return balls, rails
+
+
+GUIDE_GRIP = 0.1  # mm: a bearing rides a rod or rail whose box its own box overlaps by more than this on every axis
+
+
+def _rides_along(reader, bearing, guides) -> bool:
+    """Whether `bearing` rides one of `guides` (moved with it): their placed boxes overlap by more than `GUIDE_GRIP`
+    on every axis, as a bushing round its rod and a block round its rail do; parts that only touch (a rail bolted on
+    a block's top) do not."""
+    def box(part):
+        b = Bnd_Box()
+        for top in reader.nodes(part):
+            for n in nodes(top, tools=False):
+                if n.body is not None:
+                    BRepBndLib.Add_s(n.body.shape, b)
+        if b.IsVoid():
+            return None
+        lo, hi = b.CornerMin(), b.CornerMax()
+        return (lo.X(), lo.Y(), lo.Z(), hi.X(), hi.Y(), hi.Z())
+
+    mine = box(bearing)
+    if mine is None:
+        return False
+    for g in guides:
+        other = box(g)
+        if other is not None and all(min(mine[k + 3], other[k + 3]) - max(mine[k], other[k]) > GUIDE_GRIP
+                                     for k in range(3)):
+            return True
+    return False
 
 
 def _friction(decl, m_kg: float, moving, normal: float, reader=None) -> tuple[float, list, str]:

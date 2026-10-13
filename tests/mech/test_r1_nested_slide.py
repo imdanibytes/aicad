@@ -7,7 +7,7 @@ import pytest
 
 from aicad import Assembly, Pose, build, deg, joint, mm, s
 from aicad.kits import mech
-from aicad.parts import BallNut, BallScrew, Carriage, Coupler, EndSupport, Nema, Rail
+from aicad.parts import BallNut, BallScrew, Carriage, Coupler, EndSupport, LinearBearing, Nema, Rail, Rod
 from tests.mech.test_r1_drives import Axis, Plate, Table
 
 
@@ -24,6 +24,7 @@ class Nested(Axis):
     """tests/mech/test_r1_drives' axis with its table and carriages in a Sled the slide moves."""
 
     listed = False
+    sled_kind = Sled
 
     def build(self):
         self.base = Plate()
@@ -33,7 +34,7 @@ class Nested(Axis):
         self.bf = EndSupport(self.units[1])
         joint(self.screw.float_shoulder, self.bf.shoulder)
         self.nut = BallNut(self.screw_name).at(0 * mm, 0 * mm, 22 * mm, axis="+x")
-        self.sled = Sled()
+        self.sled = self.sled_kind()
         self.rails = Rail("MGN12", 450 * mm).at_each([Pose(-225 * mm, y, 0 * mm) for y in (-50 * mm, 50 * mm)])
         self.motor = Nema(23, model=self.motor_model).at(260 * mm, 0 * mm, 22 * mm, axis="-x")
         self.coupler = Coupler(6.35 * mm, self.bore, kind="slit")
@@ -86,3 +87,35 @@ def test_carried_takes_a_part_the_slide_moves_with_its_sub_assembly_counted_once
     assert c.measured.value == pytest.approx(nested["drives(motor)"].measured.value, rel=1e-6), c.message
     turns = next(c for n, c in listed.items() if n.startswith("turns"))
     assert turns.status == nested[turns.name].status, (turns.message, nested[turns.name].message)
+
+
+class Gantry(Sled):
+    """The sled carrying a second axis of its own: two 8mm rods along +x on the table, an LM8UU on each (the inner
+    axis' ball bushings, which ride rods the outer slide moves too)."""
+
+    def build(self):
+        super().build()
+        self.x_rod_a = Rod(8 * mm, length=120 * mm).at(-60 * mm, -30 * mm, 70 * mm, axis="+x")
+        self.x_rod_b = Rod(8 * mm, length=120 * mm).at(-60 * mm, 30 * mm, 70 * mm, axis="+x")
+        self.x_bushing_a = LinearBearing("LM8UU").at(-12 * mm, -30 * mm, 70 * mm, axis="+x")
+        self.x_bushing_b = LinearBearing("LM8UU").at(-12 * mm, 30 * mm, 70 * mm, axis="+x")
+
+
+class Carrying(Nested):
+    sled_kind = Gantry
+
+
+@pytest.fixture(scope="module")
+def carrying():
+    return _checks(Carrying())
+
+
+def test_an_inner_axis_bearings_carried_along_are_not_the_outer_slides(carrying):
+    """R1 batch 9 review: a bearing inside the moved sub-assembly is the slide's own only where it rides a part the
+    slide does not move; the inner axis' LM8UUs on the inner rods (both moved) charged the outer MGN12 axis the ball
+    bushings' μ and 0.3N of seal drag each."""
+    c = carrying["drives(motor)"]
+    assert _mu(c) == 0.004, c.message  # HIWIN's μ for the MGN12 blocks, not the ball bushings'
+    assert "the blocks' seal drag typical" in c.message and "LMF13" not in c.message, c.message
+    seal = next(i for i in c.inputs if i.name == "seal drag").value
+    assert seal.startswith("4 blocks"), seal

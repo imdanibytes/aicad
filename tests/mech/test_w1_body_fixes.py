@@ -116,8 +116,8 @@ def test_a_cable_with_no_free_piece_sweeps_clear():
 
 
 @pytest.mark.parametrize("inner_h, inner_w, outer_h, outer_w, axis", [
-    (19.3, 28.2, 19.3, 28.2, "w"),  # inner == outer: own_density's ZeroDivisionError
-    (19.3, 28.2, 15, 20, "w"),  # inner > outer: an inside-out section
+    (19.3, 28.2, 19.3, 28.2, "h"),  # inner == outer: own_density's ZeroDivisionError
+    (19.3, 28.2, 15, 20, "h"),  # inner > outer: an inside-out section
     (19.3, 20, 19.3, 28.2, "h"),  # inner_h == outer_h: no web
     (15, 28.2, 19.3, 28.2, "w"),  # inner_w == outer_w: no side plates
     (0, 20, 19.3, 28.2, "h"),
@@ -128,8 +128,10 @@ def test_a_chain_of_your_own_with_no_walls_is_refused(inner_h, inner_w, outer_h,
                      20 * mm, 160 * mm)
     with pytest.raises(PartError) as err:
         DragChain(spec=spec, stroke=300 * mm)
-    assert err.value.code == "bad-part" and f"its ChainSpec's inner_{axis} is its inside" in err.value.message
-    assert "IGUS_08_20_R38 is 20 x 15mm inside, 28.2 x 19.3mm outside" in err.value.message
+    # merged with the data fix's one check (`frame._section_fits`): height read first, its words
+    assert err.value.code == "bad-part" and f"its ChainSpec MINE's inner_{axis} " in err.value.message
+    assert "is its inside" in err.value.message
+    assert "igus 08.20: inner 15 x 20mm, outer 19.3 x 28.2mm" in err.value.message
 
 
 def test_a_chain_of_your_own_with_walls_builds():

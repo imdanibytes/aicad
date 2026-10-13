@@ -103,7 +103,7 @@ def cut_list(root: str, records: dict, chains: list, warnings: list) -> str:
         for _, name in COLUMNS:
             item = got.get(name)
             text = "" if item is None else _plain(item.value)
-            if name in ("end a", "end b", "slack") and item is not None:
+            if name in ("end a", "end b", "slack") and item is not None and text:
                 text += f" ({SAID.get(item.provenance, item.provenance)})"
             if name in ("worst", "shortest") and not text:
                 text = "as built"

@@ -55,8 +55,8 @@ class Cable(Part):
     leaves each along its n; a port's `hardware=` is the terminal there) through `via` in order (frame ports it is
     clipped to, n the way it runs; `DragChain`s it rides). `slack` the share added to its free spans (Solid Edge's
     5%), `loop` a service loop's length, `length` a length it is already cut to (a stock lead's is its spec's),
-    `current` the amps through it where no motor at its ends gives them. A child part (`process = "none"`); its body
-    is the kernel's, at every pose. Errors are `bad-cable`, at this line."""
+    `current` the amps through it (else a motor's winding current at its ends, Decision 20). A child part
+    (`process = "none"`); its body is the kernel's, at every pose. Errors are `bad-cable`, at this line."""
 
     process = "none"
     solved_by_owner = True  # the kernel builds its body after its assembly's placements (`kernel.cables.cable_step`)

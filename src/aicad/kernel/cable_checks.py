@@ -391,9 +391,12 @@ def _motors(cable) -> list:
 
 
 def cable_current(node: Built, cable) -> tuple:
-    """`(amps, where from)` (Decision 20): the largest of the `current=` of `cable` and of each cable joined to it,
+    """`(amps, where from)` (Decision 20): `cable`'s own `current=` when given (a driver set below the winding's
+    current lowers it); else the largest of the `current=` of each cable joined to it (in series through a junction)
     and the winding current of a motor at an end of any of them, named below `node`; `(None, "")` when none is
     known."""
+    if cable.current is not None:
+        return cable.current, f"{rel(node, cable)}'s current="
     best = (None, "")
     for c in _joined(cable):
         if c.current is not None and (best[0] is None or c.current > best[0]):
@@ -447,10 +450,17 @@ def extreme_pose(decl, f: Facts, shortest: bool = False) -> str | None:
     return pose_text(decl.motions, s.motions, s.shortest_at if shortest else s.worst_at)
 
 
+def given_length(cable):
+    """The length `cable` comes in (Decision 32: its `length=`, else a stock lead's), or None (it is cut)."""
+    return cable.length if cable.length is not None else cable.spec.stock
+
+
 def clamp_marks(node: Built, cable, f: Facts, terms: dict) -> list:
     """Each strain relief's distance from end a along the cut cable (Decision 25): `[(where, mm), ...]`, the free
-    spans at their worst with slack (a bracket-to-clamp span without), each chain section its length; a bracket's own
-    clamp at the bracket, an external one at its port, none where a clamp is removed. A service loop is at end b."""
+    spans at their worst with slack (a bracket-to-clamp span without; none on a cable that comes in its length: its
+    excess is a coil to stow), each chain section its length; a bracket's own clamp at the bracket, an external one at
+    its port, none where a clamp is removed. A service loop is at end b."""
+    slack = 0.0 if given_length(cable) is not None else cable.slack
     clamped = clamp_spans(cable, f)
     worst = {fr.index: _worst(fr, s) for fr, s in zip(f.solved.free, f.sampled)}
     out, run = [], terms["ends"][0][1]
@@ -463,7 +473,7 @@ def clamp_marks(node: Built, cable, f: Facts, terms: dict) -> list:
                 run += worst[part.index]
                 out += [] if first else [(where, run)]
             else:
-                run += worst[part.index] * (1 + cable.slack)
+                run += worst[part.index] * (1 + slack)
             continue
         relief = dict(zip(("fixed", "moving"), part.chain.clamps))
         leave = "moving" if part.enter == "fixed" else "fixed"
@@ -507,15 +517,21 @@ def _reaches(node, decl, f: Facts):
                       f"length (aicad never counts its chord), so its reach is not checked: the turn line's fix "
                       f"first"), None, ()
     ends = end_terms(cable)
-    need = f.free + f.solved.chain_length + sum(e[1] for e in ends)
+    loop = cable.loop.value
+    need = f.free + f.solved.chain_length + sum(e[1] for e in ends) + loop
     have, words = _have(cable)
     pose = extreme_pose(decl, f)
     where = f"at {pose}" if pose else "as built (no listed motion moves its ends apart)"
     if need > have + 1e-9:
-        near = next((port_origin(p).owner for p in cable.ends if is_exit(p)), port_origin(cable.ends[0]).owner)
+        if cable.length is not None:  # a length you chose: the one to give
+            fix = (f"give length= at least {cr.ROUND * math.ceil(need / cr.ROUND - 1e-9):g}mm, or leave length= out "
+                   f"to cut it to its length line")
+        else:
+            near = next((port_origin(p).owner for p in cable.ends if is_exit(p)), port_origin(cable.ends[0]).owner)
+            fix = f"a junction nearer {rel(node, near)} and an extension Cable from it"
+        looped = f" and its {_mm(loop)} loop" if loop else ""
         return FAIL, (f"{rel(node, cable)} is too short {where}: {_mm(need)} needed (its path at its worst, the "
-                      f"sampling bound in, and its ends' {_mm(sum(e[1] for e in ends))}), {words}: a junction nearer "
-                      f"{rel(node, near)} and an extension Cable from it"), None, ()
+                      f"sampling bound in, its ends' {_mm(sum(e[1] for e in ends))}{looped}), {words}: {fix}"), None, ()
     return PASS, (f"{rel(node, cable)} reaches {where}: {_mm(need)} needed of {words}; {_mm(have - need)} over: a coil "
                   f"to stow"), None, ()
 
@@ -575,7 +591,7 @@ def _length(node, decl, f: Facts):
     t = length_terms(cable, f)
     worst, shortest = extreme_pose(decl, f), extreme_pose(decl, f, shortest=True)
     slack = "typical" if cable.slack == cr.SLACK.value else "given"
-    given = cable.length if cable.length is not None else spec.stock  # a length it comes in: never cut
+    given = given_length(cable)  # a length it comes in: never cut
     times = "" if given is not None else f"; ×{1 + cable.slack:g}, {slack}"
     how = (f"at {worst} (sampled at 1mm, its {_mm(f.bound)} bound included{times})" if worst
            else f"(one length: no listed motion moves its ends apart{times})")
@@ -587,12 +603,13 @@ def _length(node, decl, f: Facts):
     loop = f" + loop {_mm(t['loop'])} (given)" if t["loop"] else ""
     if given is None:
         head = f"cut {t['cut']:g}mm +{t['band']:g}/−0 (A-620)"
-    else:  # its run as reaches reads it: the path at its worst and its ends, no slack
+    else:  # its run as reaches reads it: the path at its worst, its ends and its loop, no slack
         what = "its length=" if cable.length is not None else "a stock lead of"
-        run = f.free + t["chain"] + sum(e[1] for e in t["ends"])
+        run = f.free + t["chain"] + sum(e[1] for e in t["ends"]) + t["loop"]
         head = f"not cut ({what} {_mm(given.value)}: the reaches line compares): its run {_mm(run)}"
     message = f"{rel(node, cable)}: {head}: free {_mm(t['free'])} {how}{chains}{clamps}{ends}{loop}"
-    grams = None if spec.g_per_m is None else spec.g_per_m.value * t["cut"] / 1000
+    has = t["cut"] if given is None else given.value  # what it weighs: its cut, or the length it comes in
+    grams = None if spec.g_per_m is None else spec.g_per_m.value * has / 1000
     inputs = [Input("cable", cable.path, "declared", cable.source or ""),
               Input("spec", spec.name, "datasheet" if spec.flex_rated else "typical", spec.source),
               Input("cores", spec.cores, "datasheet", spec.source),
@@ -603,7 +620,8 @@ def _length(node, decl, f: Facts):
               Input("worst", worst or "", "derived", "the longest pose sampled"),
               Input("shortest", shortest or "", "derived", "the shortest pose sampled"),
               Input("bound", Quantity(f.bound, "length"), "derived", "half a sampling step per motion"),
-              Input("slack", t["slack"], "typical" if slack == "typical" else "declared", cr.SLACK_TYPICAL.title),
+              Input("slack", "" if given is not None else t["slack"], "typical" if slack == "typical" else "declared",
+                    cr.SLACK_TYPICAL.title if slack == "typical" else "Cable(..., slack=)"),
               Input("chain", Quantity(t["chain"], "length"), "derived",
                     ", ".join(f"{s.chain.path}: {s.chain.links} links" for s in f.solved.sections)),
               Input("in_chain_band", ", ".join(f"±{band:.1f}mm" for _, band in bands), "derived",
@@ -627,7 +645,8 @@ def _length(node, decl, f: Facts):
               Input("marks", "; ".join(f"{w} {_mm(at)}" for w, at in clamp_marks(node, cable, f, t)), "derived",
                     "each strain relief's distance from end a"),
               Input("g_per_m", "" if spec.g_per_m is None else spec.g_per_m.value, "datasheet", spec.source),
-              Input("weight", "" if grams is None else Quantity(grams, "mass"), "derived", "the cut times its g/m")]
+              Input("weight", "" if grams is None else Quantity(grams, "mass"), "derived",
+                    "the cut times its g/m" if given is None else "its length times its g/m")]
     return PASS, message, None, tuple(inputs)
 
 
@@ -681,7 +700,8 @@ def _resistance(node, decl, f: Facts):
         return PASS, f"{spec.name}'s core section is unpublished: not checked", None, ()
     if f.unsolved:  # never a chord
         return PASS, (f"not checked: no length where {_no_length(node, decl, f)} (the turn line's fix first)"), None, ()
-    cut = length_terms(cable, f)["cut"]
+    given = given_length(cable)
+    cut = length_terms(cable, f)["cut"] if given is None else given.value  # its cut, or the length it comes in
     ohm = cr.loop_resistance(spec.mm2.value, cut)
     if ohm is None:
         return PASS, (f"{spec.mm2.value:g}mm²: aicad has IEC 60228's class 5 values for 0.5, 0.75 and 1.5mm² only: "

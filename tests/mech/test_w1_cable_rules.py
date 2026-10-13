@@ -52,6 +52,7 @@ class Rig(Assembly):
     motor_y = 100.0
     clamps = ("bracket", "bracket")
     z_length = None
+    z_current = None
     side_length = None
     base_kind = Base
     carriage_kind = Carriage
@@ -69,7 +70,7 @@ class Rig(Assembly):
                                 chains=[self.chain], carried=[self.motor])
         self.lead = Cable("LEAD_23HS22", ends=(self.motor.lead, self.carriage.j))
         self.z = Cable("CF10_4X05C", ends=(self.carriage.j, self.base.t), via=[self.chain],
-                       length=None if self.z_length is None else self.z_length * mm)
+                       length=None if self.z_length is None else self.z_length * mm, current=self.z_current)
         self.side = Cable("CF9_4X05", ends=(self.carriage.k, self.base.k),
                           length=None if self.side_length is None else self.side_length * mm)
 
@@ -209,6 +210,34 @@ def test_a_terminal_under_its_current_warns():
     current = _rules(carriage_kind=xh_less)["z:current"]
     assert current.warns == "cable-current" and "on JST_PH, rated 2A (JST" in current.message and \
         "JST_XH (3A), or allow('cable-current', reason=...)" in current.message, current.message
+
+
+def test_a_cables_current_is_its_own_when_given():
+    """W1 fixes (task 6 review Important 1, Decision 20): "its current=, else the largest winding": a driver set to
+    1.5A passes JST_PH's 2A on z; the lead, given none, still carries the motor's 2.8A through the junction."""
+    xh_less = type("Carriage", (Carriage,), {"junction": JST_PH})
+    rules = _rules(carriage_kind=xh_less, z_current=1.5)
+    current = rules["z:current"]
+    assert current.passed and current.warns is None and "1.5A (z's current=): JST_PH rated 2A" in current.message, \
+        current.message
+    assert rules["lead:current"].warns == "cable-current" and "2.8A (motor's winding)" in rules["lead:current"].message
+
+
+def test_a_cable_given_its_length_is_weighed_and_measured_at_it():
+    """W1 fixes (task 6 review Important 2, Decision 32): a cable given length= comes in that length: its weight and
+    resistance are its 2000mm (68g/m: 136g; 0.156Ω), not a cut it never has, and its marks carry no slack."""
+    rules = _rules(z_length=2000.0)
+    got = _inputs(rules["z:length"])
+    assert got["weight"].value == pytest.approx(136) and got["slack"] == ""
+    assert "0.156Ω out and back over 2000mm of 0.5mm²" in rules["z:resistance"].message, rules["z:resistance"].message
+    assert got["marks"] == f"chain.moving 160mm; chain.fixed {160 + got['chain'].value:g}mm"
+
+
+def test_a_cable_given_too_short_a_length_names_the_length_to_give():
+    """W1 fixes (task 6 minor 2): the fix for a length= cable is the length to give, its loop counted."""
+    reaches = _rules(z_length=600.0)["z:reaches"]  # 682.4mm needed
+    assert not reaches.passed and "give length= at least 690mm, or leave length= out to cut it to its length line" \
+        in reaches.message, reaches.message
 
 
 def test_resistance_is_a_share_of_the_winding(rules):

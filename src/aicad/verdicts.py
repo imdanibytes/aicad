@@ -25,6 +25,10 @@ as `read_project_file` would read it; any other is a miss. The paths are
 absolute, which is safe because each part key holds its load root: a
 project copied with its cache is keyed apart from the original.
 
+The check cache (`aicad.check_cache`) stores each check's result on its own
+in the same form (`dump_check`, `load_check`), with the project files that
+check read, for a build whose whole verdicts miss.
+
 Pure Python: never imports OCP or the kernel."""
 import hashlib
 import json

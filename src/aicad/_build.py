@@ -67,7 +67,9 @@ class BuildResult:
     failed check; warnings and info never fail a build. `cache` is
     `{"hits": [part paths], "misses": [part paths]}` for a build given a
     cache (empty lists when it failed before evaluating anything, e.g. a
-    loading error; a part whose own body failed is a miss), else None.
+    loading error; a part whose own body failed is a miss), else None; a
+    build that ran its checks one by one through the check cache adds
+    `"checks"` (`_verdicts`), which `to_dict()` leaves out.
     `root` is the project root (`build_file()` sets it): the text form shows
     sources relative to it, or to the working directory when it is None.
     `tree` is the recorded part tree (`aicad.tree.part_tree`), partial when
@@ -172,6 +174,9 @@ def build(
 
     `cache` is an `aicad.cache.BuildCache`: each part whose key hits takes
     its local body from it, and `BuildResult.cache` lists the hits and misses.
+    A build whose every part hits replays its whole verdicts; any other
+    replays each check whose own inputs are unchanged (`aicad.check_cache`)
+    and lists them in `BuildResult.cache["checks"]`.
 
     With `debug`, each error diagnostic made from an exception carries
     `detail`: its formatted exception chain (the raw kernel exception

@@ -22,7 +22,8 @@ of other checks).
   record (`_RELATION`, by value) and its subtree digest (`_Identities.subtree`): a Merkle digest over every node
   below `N`, each node's identity, its world placement (exact floats: a result's `location` and `marks` are world
   points, `holds`' weight and `reach`'s desk are along the world's z), how it placed its children
-  (`Built.placed_by`), its meetings, and each child's placement record and digest, by name;
+  (`Built.placed_by`), and each child's placement record and digest, by name (not its meetings, which no check
+  reads);
 - the declaration, by value (`_canon`), and the declarations of the same `checks()` it reads (`_siblings`): a
   narrowed `min_wall` the other narrowed ones, `no_interference` the `threads_mate`s (its phase hint), `holds` the
   `drives`, `belt_ok`'s frame rule the `holds` and the `drives`.
@@ -30,13 +31,22 @@ of other checks).
 **A node's identity** (`_Identities.node`) is what the part is, not the source it came from: its classes (aicad's
 by name; a user's by name with every attribute, data by value and a method by where its code is), its recorded
 state by value (`vars(part)`: params, external state, every feature with its arguments, its ports, joints,
-motions, specs, and the source lines that made them), the sha256 of its evaluated body as the build cache stores
-it (`Built.own_key`'s entry: body, datum frames, face roles, notes, tool boxes, drilled frames, resolved points)
-and of the cut its assembly applied to it (`Built.key`'s entry), and the values it inherits from an ancestor
-(`process`, `material` and its density, `print_direction`, `service_temp`). So an edit to one part class in a
-shared file re-runs only the checks over a part it changed: a part re-evaluated to the same bytes keeps its
-identity. Another part, feature or port a node names is named by its path from that node (`["up", k, path]`); a
-check is keyed only when nothing in `N`'s subtree names anything above `N` (`_Subtree.reach`).
+motions, specs, and the source lines that made them; not what places it in its owner, `_RELATION`, which its owner's
+digest holds, nor its origin datum, made on first use, `_LAZY`), the sha256 of its evaluated body as the build
+cache stores it (`Built.own_key`'s entry: body, datum frames, face roles, notes, tool boxes, drilled frames,
+resolved points) and of the cut its assembly applied to it (`Built.key`'s entry), and the values it inherits from
+an ancestor (`process`, `material` and its density, `print_direction`, `service_temp`). So an edit to one part
+class in a shared file re-runs only the checks over a part it changed (a part re-evaluated to the same bytes keeps
+its identity), and an edit inside a `checks()` re-runs only the checks it declares differently. Another part,
+feature or port a node names is named by its path from that node (`["up", k, path]`); a check is keyed only when
+nothing in `N`'s subtree names anything above `N` (`_Subtree.reach`: a drag chain naming its tray, a sibling, is
+keyed for its owner's checks, not its own).
+
+**Values** (`_canon`) are keyed by value and type, all the way down: a builtin subclass with its content (a
+dict's items, a str's value), an enum member with its value, an object by every attribute (a dataclass' fields
+compared or not, anything set after init, its slots; a `cached_property` left out, as derived), a shared object
+or a cycle by a back reference. An object whose class keeps state out of reach (an extension type: a shape, a
+deque) has no canonical form.
 
 **User code.** Data is keyed by value and code only by name, so no user code may run while a check measures: each
 check is measured under `sys.monitoring` (`_Watch`), and one during which any user code ran (a part's method a kit
@@ -480,13 +490,15 @@ class _Identities:
                 return relation
             children.append([name, relation[0], sub.digest])
             reach = max(reach, sub.reach - 1, relation[1] - 1)
+        # its meetings (`Built.meetings`: a shape and a placement each) are not keyed: no check reads them (the lints
+        # and `aicad measure` do; tests/test_check_cache.py holds the check modules to that), and what a meeting's
+        # rule cuts is in its parts' stored bodies
         ctx = _Context(built.part)
         try:
             placed_by = _canon(built.placed_by, ctx)
-            meetings = _canon(built.meetings, ctx) if built.meetings else None
         except (Unkeyable, RecursionError) as err:
-            return f"{built.part.path}'s placements or meetings: {err}"
-        digest = _digest(["subtree", identity, _placement(built.placement), placed_by, meetings, children])
+            return f"{built.part.path}'s placements: {err}"
+        digest = _digest(["subtree", identity, _placement(built.placement), placed_by, children])
         return _Subtree(digest, max(reach, ctx.reach, 0))
 
 
@@ -514,13 +526,16 @@ class _Watch:
                 for tool in (4, 3):  # by convention free: 0 debugger, 1 coverage, 2 profiler, 5 optimizer
                     if mon.get_tool(tool) is None:
                         try:
-                            mon.use_tool_id(tool, "aicad check cache")
+                            mon.use_tool_id(tool, _TOOL_NAME)
                         except ValueError:
                             continue
-                        mon.register_callback(tool, mon.events.PY_START, self._started)
-                        mon.register_callback(tool, mon.events.PY_RESUME, self._started)
                         self.tool = tool
                         break
+            if self.tool is not None:  # still ours (no other tool freed and took it), our callbacks in place
+                if mon.get_tool(self.tool) != _TOOL_NAME:
+                    return None
+                mon.register_callback(self.tool, mon.events.PY_START, self._started)
+                mon.register_callback(self.tool, mon.events.PY_RESUME, self._started)
         return self.tool
 
     def _started(self, code, offset):
@@ -537,23 +552,30 @@ class _Watch:
         if tool is None:
             return run(), False
         mon = self._monitoring
+        try:
+            with self._lock:
+                if self._open == 0:
+                    mon.set_events(tool, mon.events.PY_START | mon.events.PY_RESUME)
+                self._open += 1
+        except ValueError:  # another tool freed this id: nothing can be told
+            return run(), False
         ran = self._local.__dict__.setdefault("ran", [])
         ran.append(False)
-        with self._lock:
-            if self._open == 0:
-                mon.set_events(tool, mon.events.PY_START | mon.events.PY_RESUME)
-            self._open += 1
         try:
             result = run()
         finally:
+            dirty = ran.pop()
             with self._lock:
                 self._open -= 1
                 if self._open == 0:
-                    mon.set_events(tool, 0)
-            dirty = ran.pop()
+                    try:
+                        mon.set_events(tool, 0)
+                    except ValueError:  # freed meanwhile: its events are off already
+                        pass
         return result, not dirty
 
 
+_TOOL_NAME = "aicad check cache"
 _WATCH = _Watch()
 
 
@@ -588,7 +610,11 @@ def _belted(part) -> str | None:
 
 def label_of(node, decl: Declaration) -> str:
     """`"<checking part>: <check label>"`, as `CheckStore`'s lists name a check."""
-    return f"{node.part.path}: {getattr(decl, 'label', type(decl).__name__)}"
+    try:
+        label = decl.label
+    except Exception:  # builtin-ok: a name for the stats never breaks a build; the check reports its own fault
+        label = type(decl).__name__
+    return f"{node.part.path}: {label}"
 
 
 class CheckStore:
@@ -607,9 +633,16 @@ class CheckStore:
 
     def key(self, node, decl: Declaration, declared: list) -> str | None:
         """The key of `decl`'s result, declared in `node.part.checks()` beside `declared`; None (measured, not
-        stored) when it cannot be keyed."""
+        stored) when it cannot be keyed. Never raises: like the build cache, a fault of its own is a miss."""
         if isinstance(decl, (Check, Refused)):
             return None
+        try:
+            return self._key(node, decl, declared)
+        except Exception as err:  # builtin-ok: the check is measured, as without a cache
+            self.uncached.append((label_of(node, decl), f"its key failed: {type(err).__name__}: {err}"))
+            return None
+
+    def _key(self, node, decl: Declaration, declared: list) -> str | None:
         why = _belted(node.part)
         subtree = self.ids.subtree(node) if why is None else why
         if isinstance(subtree, str):

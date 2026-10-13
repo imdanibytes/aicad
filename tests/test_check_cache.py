@@ -6,6 +6,7 @@ of the parts in its tree, its arguments, the motions it sweeps, catalogue data, 
 re-runs the checks that read it and replays the rest; every replayed result equals the one a build without a cache
 measures. The property at the end makes random edits and holds every cached build to an uncached one."""
 import dataclasses
+import functools
 import json
 import tempfile
 import textwrap
@@ -315,6 +316,22 @@ def test_a_check_during_which_user_code_ran_is_never_stored(machine, monkeypatch
     assert "machine: gap(x.car.top, base.top)" not in replayed
 
 
+def _user_hook():
+    return 1
+
+
+def test_the_watch_tells_user_code_from_the_rest():
+    """This file is user code (a project file, not aicad's or a library's): a block that runs a function of it
+    is marked, one that runs only the standard library is not, and a marked block inside another (a build inside
+    a check) marks the outer one too."""
+    watch = check_cache._WATCH
+    assert watch.watch(functools.partial(json.dumps, [1])) == ("[1]", True)
+    assert watch.watch(_user_hook) == (1, False)
+    assert watch.watch(functools.partial(watch.watch, _user_hook)) == ((1, False), False)
+    assert watch.watch(functools.partial(watch.watch, functools.partial(json.dumps, [2]))) == (("[2]", True), True)
+    assert watch.watch(functools.partial(json.dumps, [3])) == ("[3]", True)  # the user code's events stay on
+
+
 def test_check_and_a_refusal_are_not_keyed():
     from aicad.checks import Check, Refused
 
@@ -348,6 +365,21 @@ def test_a_part_outside_the_tree_is_not_keyed(machine):
     decl = MinWall(on=result.built.part.base)  # the machine's base, named from inside x
     assert store.key(x, decl, [decl]) is None
     assert store.uncached == [("machine.x: min_wall on machine.base", "it names a part outside the checking part's tree")]
+
+
+def test_no_check_reads_an_assemblys_meetings():
+    """The subtree digest leaves `Built.meetings` out (a meeting's rule is the user's code, run while evaluating):
+    sound only while no check reads them. A check module that starts to must key them in `check_cache`."""
+    import aicad
+
+    src = Path(aicad.__file__).parent
+    readers = ("meetings", "meeting_result", "meeting_shape", "meeting_region", "meeting_records")
+    allowed = {"kernel/boolean.py", "kernel/evaluate.py", "kernel/lint.py", "kernel/measure_expr.py", "_build.py",
+               "tree.py", "replies.py", "check_cache.py", "core/boolean.py", "core/part.py", "core/graph.py"}
+    found = [f"{path.relative_to(src)}: {word}" for path in sorted(src.rglob("*.py"))
+             if path.relative_to(src).as_posix() not in allowed
+             for word in readers if f".{word}" in path.read_text() or f"{word}(" in path.read_text()]
+    assert found == []
 
 
 def test_a_shape_has_no_canonical_form():

@@ -47,6 +47,13 @@ under it. The machine is 596 x 580 x 509mm on its feet (Y's motor stands 46mm pa
 X's drag chain lies on the beam's top, its fixed end at mid-stroke, drawn whole (its lower run on the beam, its bend,
 its upper run back to the plate).
 
+The cutter and the floors. Z's cradle sits for the cutter chosen (`end_mill`, C3D_201 here): the cutter's stickout in
+the ERM11 less the #201's 45.5mm moves the cradle along Z's plate (lib/router_parts.py's `cradle_x`), so a #102
+(Router(end_mill=C3D_102): 20.1mm out, the cradle 25.4mm down the plate, 3.4mm past its end) ends 1mm into the
+spoilboard at Z's low end as the #201 does. Y's and Z's beds bolt down with M5x12 under a 7.5mm counterbore: 5.5mm
+into the base's taps or X's plate's, and the same screw takes a 6mm T-nut in a 20-series slot (5.8mm of thread) if a
+copy stands its beds on extrusions.
+
 What it passes (156 checks, no warnings). turns over the three axes, each pair along each slide in turn, the cutter
 allowed 2mm into the spoilboard (closest: X's plate to its bed 2mm, Y's table over its motor 1.8mm; the cutter goes
 1mm into the board), X's drag chain re-solved at every step, its lower run resting on the beam (its tray). covers on
@@ -62,7 +69,7 @@ the middle): six would carry 6 to 10kg each, under the window.
 
 The axes moved (the second command: X and Y at a corner of their travel, Z 40mm down). The working area goes with the
 table (its corners are read where the parts are built: y offset by y_pos), and every check passes as above but one:
-feet_ok reads the built pose, and there feet[2] carries 7.83kg (the back left), under its 8kg: a foot-load
+feet_ok reads the built pose, and there feet[2] carries 7.82kg (the back left), under its 8kg: a foot-load
 warning. The table's 5.3kg and X's 10.3kg move the centre of mass 63 x 33mm over the travel, more than five of these
 feet under this base can keep within 8 to 12kg at every corner (estimated, placing them for it): the feet are placed
 for the machine built mid-travel, the first command, where each is within its window.
@@ -74,10 +81,10 @@ has no hole for screw_fits).
 from aicad import *
 from aicad import hole
 from aicad.kits import mech
-from aicad.parts import Board, DragChain, EndMill, Foot, Spindle
+from aicad.parts import C3D_201, Board, DragChain, EndMill, EndMillSpec, Foot, Spindle
 
-from lib.router_parts import (BORE_Z, BRACKET_Y, CAP_X, CONTROLLER, SPOIL_T, ClampCap, ControllerTray, FootBracket,
-                              Spoilboard, Table, Upright, XPlate, ZPlate)
+from lib.router_parts import (BORE_Z, BRACKET_Y, CAP_X, COLLET, CONTROLLER, SPOIL_T, ClampCap, ControllerTray,
+                              FootBracket, Spoilboard, Table, Upright, XPlate, ZPlate, cradle_x)
 from lib.stage import BK_SETBACK, DEPTH, MOTOR_FACE, TOP, Bed, MotorPlate, Stage
 
 CUT = 30 * N                       # the cut each axis is driven against (stated: see the docstring)
@@ -151,6 +158,7 @@ class ZStage(Stage):
     plate_len: Length = 150 * mm
     plate_width: Length = 165 * mm
     bk_at = 43 * mm         # at Z's low end the BK10's screws clear the spindle's top with a plain key (by 4.5mm)
+    end_mill: EndMillSpec = C3D_201   # the cutter: the cradle follows its stickout (lib/router_parts.cradle_x)
     accel = 500 * mm / s ** 2
     speed = 20 * mm / s
     cut = CUT
@@ -161,7 +169,8 @@ class ZStage(Stage):
                    bk_x=lay["x_bk"], bf_x=lay["x_bf"], mount_x=112 * mm, mount_y=24 * mm)
 
     def make_plate(self):
-        return ZPlate(length=self.plate_len, width=self.plate_width, cs=self.cs, rail_y=self.rail_y, access=8 * mm)
+        return ZPlate(length=self.plate_len, width=self.plate_width, cs=self.cs, rail_y=self.rail_y, access=8 * mm,
+                      cradle_x=cradle_x(self.end_mill))
 
     def make_motor_plate(self, lay):
         return MotorPlate(x1=lay["x1"], t=self.mp_t, y_lo=-60 * mm, y_hi=60 * mm, z_lo=-DEPTH, z_hi=16 * mm,
@@ -170,10 +179,11 @@ class ZStage(Stage):
     def extras(self, lay):
         self.spindle = Spindle("DC52_500W", nose=NOSE)
         joint(self.plate.saddle, self.spindle.clamp)
-        self.cutter = EndMill("C3D_201", collet="ERM11")
+        self.cutter = EndMill(spec=self.end_mill, collet=COLLET)
         joint(self.spindle.nut, self.cutter.nut)
-        self.cap_a = ClampCap().at(self.pos - CAP_X, 0 * mm, BORE_Z)
-        self.cap_b = ClampCap().at(self.pos + CAP_X, 0 * mm, BORE_Z)
+        cx = self.pos + cradle_x(self.end_mill)
+        self.cap_a = ClampCap().at(cx - CAP_X, 0 * mm, BORE_Z)
+        self.cap_b = ClampCap().at(cx + CAP_X, 0 * mm, BORE_Z)
 
     def extra_carried(self):
         return [self.spindle, self.cutter, self.cap_a, self.cap_b]
@@ -204,6 +214,7 @@ class XStage(Stage):
     plate_len: Length = 150 * mm
     plate_width: Length = 245 * mm
     z_pos: Length = 0 * mm
+    end_mill: EndMillSpec = C3D_201
     mp_t = 15 * mm
     left_ext = 10 * mm
     cut = CUT
@@ -221,7 +232,7 @@ class XStage(Stage):
                           slot_x=lay["x_set"])
 
     def extras(self, lay):
-        self.z = ZStage(pos=self.z_pos).at(self.pos, 0 * mm, TOP + DEPTH, turn=90 * deg)
+        self.z = ZStage(pos=self.z_pos, end_mill=self.end_mill).at(self.pos, 0 * mm, TOP + DEPTH, turn=90 * deg)
         self.chain = DragChain("IGUS_08_20_R38", stroke=self.stroke, position=self.pos, tray=self.bed).at(
             0 * mm, CHAIN_Y, CHAIN_Z, axis="+y")
 
@@ -239,7 +250,7 @@ class XStage(Stage):
         self.port("chain", self.chain)
 
     def extra_checks(self):
-        yield screw_fits(M5, 16 * mm, through=self.z.bed.mount_taps, into=self.plate.z_taps)
+        yield screw_fits(M5, 12 * mm, through=self.z.bed.mount_taps, into=self.plate.z_taps)
         yield reach(self.z.bed.mount_taps, at=any_of([self.z.travel.to(-40 * mm), self.z.travel.to(40 * mm)]))
 
 
@@ -271,17 +282,18 @@ class Base(Part):
 
 
 class Router(Assembly):
-    """The machine; `z_pos`, `x_pos`, `y_pos` pose the axes."""
+    """The machine; `z_pos`, `x_pos`, `y_pos` pose the axes; `end_mill` is the cutter (Z's cradle follows it)."""
 
     z_pos: Length = 0 * mm
     x_pos: Length = 0 * mm
     y_pos: Length = 0 * mm
+    end_mill: EndMillSpec = C3D_201
 
     def build(self):
         self.base = Base()
         self.feet = Foot("NEWPORT_M_SA2_FT_70").at_each([Pose(x, y, -12 * mm) for x, y in FEET])
         self.y = YStage(pos=self.y_pos).at(0 * mm, 0 * mm, Y_Z, turn=90 * deg)
-        self.x = XStage(z_pos=self.z_pos, pos=self.x_pos).at(0 * mm, X_Y, X_Z, axis="-y")
+        self.x = XStage(z_pos=self.z_pos, pos=self.x_pos, end_mill=self.end_mill).at(0 * mm, X_Y, X_Z, axis="-y")
         self.left = Upright(x=UP_L, axis_z=X_Z, height=X_Z + 70 * mm)
         self.brackets_l = FootBracket().at_each([Pose(UP_L, y, 0 * mm, 180 * deg) for y in BRACKET_Y])
         self.brackets_r = FootBracket().at_each([Pose(UP_R, y, 0 * mm) for y in BRACKET_Y])
@@ -313,7 +325,7 @@ class Router(Assembly):
         yield reach(self.tray.screws, tool=ball_key())
         yield screw_fits(M3, 8 * mm, through=self.board.mounting_holes, into=self.tray.inserts)
         yield reach(self.board.mounting_holes)
-        yield screw_fits(M5, 16 * mm, through=self.y.bed.mount_taps, into=self.base.y_taps)
+        yield screw_fits(M5, 12 * mm, through=self.y.bed.mount_taps, into=self.base.y_taps)
         yield reach(self.y.bed.mount_taps, at=any_of([self.y.travel.to(-150 * mm), self.y.travel.to(150 * mm)]))
 
 

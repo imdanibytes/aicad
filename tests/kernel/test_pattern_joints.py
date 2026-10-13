@@ -255,7 +255,10 @@ class OnePost(Part):
 def test_a_single_hole_fits_at_any_turn():
     err = error(enclosure(turn=_UNSET, board=OneHole, case=OnePost))
     assert err.code == "ambiguous-joint"
-    assert err.message == "case.board and pcb.mount join at any turn; say which"
+    # R1 batch 9 (router after-probe b): was "... join at any turn; say which", naming no fix
+    assert err.message == ("case.board and pcb.mount join at any turn (one hole each: the part may spin about it); "
+                           "say which with turn=, as joint(self.case.board, self.pcb.mount, turn=0*deg)")
+    assert evaluate(enclosure(turn=0 * deg, board=OneHole, case=OnePost)).placement_of("pcb")["turn"]["value"] == 0
     built = evaluate(enclosure(turn=30 * deg, board=OneHole, case=OnePost))
     assert built.placement_of("pcb")["turn"] == {"value": 30.0, "unit": "deg"}
 

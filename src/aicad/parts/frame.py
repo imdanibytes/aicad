@@ -154,10 +154,12 @@ class TNut(Part):
 class Bracket(Part):
     """A corner bracket (`Bracket("HBLFSN5")`, Misumi's allowable load, a typical envelope): an L, leg `a` along +x on
     z = 0 (its underside on one profile), leg `b` up +z at x = 0 (its back on the other), `width` along y, each
-    `thickness` thick; each leg's holes for its `screw` drilled from inside the L, so the heads bear on it. Ports
-    `face_a` (leg a's underside, n −z), `face_b` (leg b's back, n −x), `screws_a`, `screws_b` (each leg's holes, its
-    hardware the screw); Holes `holes_a`, `holes_b` (`screw_fits(M5, 10*mm, through=self.bracket.holes_a,
-    into=self.nut_a.thread)`). Misumi rates it, every hole
+    `thickness` thick; each leg's holes for its `screw` drilled from inside the L, so the heads bear on it, each over
+    its profile's slot centre, `spec.hole_at` from the corner's outside face (10mm on the 5 series, 15 on the 6).
+    Ports `face_a` (leg a's underside, n −z), `face_b` (leg b's back, n −x), each at its leg's hole, so a face
+    jointed to a slot's port lines the hole up on the slot (`joint(self.beam.slot_y0, self.bracket.face_a)`),
+    `screws_a`, `screws_b` (each leg's holes, its hardware the screw); Holes `holes_a`, `holes_b`
+    (`screw_fits(M5, 10*mm, through=self.bracket.holes_a, into=self.nut_a.thread)`). Misumi rates it, every hole
     screwed, at `spec.allowable` (1176N for an HBLFSN5); no maker gives its stiffness: brace a corner that must not
     rack."""
 
@@ -175,7 +177,9 @@ class Bracket(Part):
         L, W, t = _plain(s.leg), _plain(s.width), _plain(s.thickness)
         self.leg_a = Box(L, W, t).at(L / 2, 0 * mm, 0 * mm)
         self.leg_b = Box(t, W, L).at(t / 2, 0 * mm, 0 * mm)
-        mid = (t + L) / 2
+        # batch 9: each hole over its profile's slot centre, half the series from the corner's outside face (the
+        # leg's middle, (t + L)/2, was 2mm off a 20-series slot)
+        mid = _plain(s.hole_at)
         across = [0 * mm] if s.holes == 1 else [-W / 4, W / 4]
         made = _maker_holes(s.screw, s.hole_d)
         self.inside_a = Datum.frame(at=(mid, 0 * mm, t), normal="+z")

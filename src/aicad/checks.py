@@ -635,7 +635,9 @@ def screw_fits(screw, length: Quantity, *, through, into, load=None, shear=None,
                name: str | None = None) -> ScrewFits:
     """A screw of `length` (a socket head's under its head, ISO 4762; a flat head's overall, ISO 10642) through
     `through`, a `hole.clearance` `Holes` of one direct child, into `into`, a `hole.insert`, `hole.pilot` or
-    `hole.tapped` `Holes` of another (M6a spec §4), or a `hole.nut_trap` (D1): each through hole is coaxial with its
+    `hole.tapped` `Holes` of another (M6a spec §4), or a `hole.nut_trap` (D1), or several parts' holes of one kind
+    (batch 9: a list of Holes, `into=[n.thread for n in self.nuts]`, or a part pattern, `into=self.nuts`, each part's
+    one such Holes; a hole-pattern port, a T-nut's `screws`, is its Holes): each through hole is coaxial with its
     nearest into hole within 0.2mm, in the assembly's pose; the screw engages at least the minimum (an insert's length
     less 1mm, a pilot's 2·d, a tapped hole's 1·d) past the grip, read from the build; and it does not bottom out in a
     blind hole. A failure names the stock length that fits every pair. Both holes are for the screw's diameter (a
@@ -661,12 +663,17 @@ def screw_fits(screw, length: Quantity, *, through, into, load=None, shear=None,
     length = require(length, "length", "screw_fits length", source)
     if not length.value > 0:
         raise ModelError(f"screw_fits length must be positive, got {length}", code="bad-check-args", source=source)
-    for what, holes, purposes in (("through", through, ("clearance",)),
-                                  ("into", into, ("insert", "pilot", "tapped", "nut_trap"))):
+    purposes_of = {"through": ("clearance",), "into": ("insert", "pilot", "tapped", "nut_trap")}
+    through = _port_holes(through)  # batch 9: a hole-pattern port (a bracket's screws_a) is its Holes
+    group = _into_group(into, purposes_of["into"], source)  # batch 9: several parts' holes, paired by position
+    into = group[0] if len(group) == 1 else group
+    for what, holes, purposes in (("through", through, purposes_of["through"]),
+                                  *(("into", h, purposes_of["into"]) for h in group)):
         if not isinstance(holes, Holes) or holes.spec is None or holes.spec.purpose not in purposes:
             raise ModelError(f"screw_fits {what}= takes a Holes made from "
-                             f"{' or '.join('hole.' + p for p in purposes)}, got {_holes_text(holes)}",
-                             code="bad-check-args", source=source)
+                             f"{' or '.join('hole.' + p for p in purposes)}"
+                             + (", a list of them, or a pattern of parts each with one" if what == "into" else "")
+                             + f", got {_holes_text(holes)}", code="bad-check-args", source=source)
         item = holes.spec.item
         bolt = item.bolt if holes.spec.purpose == "insert" else item
         if holes.spec.fit == "stated":  # R1: a maker's hole of a stated diameter passes any screw thinner than it
@@ -698,10 +705,71 @@ def screw_fits(screw, length: Quantity, *, through, into, load=None, shear=None,
         raise ModelError(f"screw_fits kind= is \"sustained\" (a belt's tension, a weight: creep and a safety factor "
                          f"of 4) or \"short\" (a push, a drive's peak: 2.5), got {value_text(kind)}",
                          code="bad-check-args", source=source)
+    if isinstance(into, tuple):
+        _one_kind(into, forces, source)
     if kind is not None and load is None and shear is None:
         raise ModelError(f"screw_fits kind={value_text(kind)} rates a load, and there is none: give load= or shear= with it "
                          f"(alone it checks the fit only)", code="bad-check-args", source=source)
     return ScrewFits(screw, length, through, into, *forces, kind or "sustained", name=name, source=source)
+
+
+def _port_holes(value):
+    """A hole-pattern port on its part's own Holes (a T-nut's `screws`, a bracket's `screws_a`) as those Holes (batch
+    9: the router after-probes passed the port and were refused); anything else as given (a port on Holes with no
+    hole spec keeps its refusal, naming the port)."""
+    from aicad.core.features import Holes
+
+    if (isinstance(value, Port) and isinstance(value.ref, Holes) and value.ref.owner is value.owner
+            and value.ref.spec is not None):
+        return value.ref
+    return value
+
+
+def _into_group(value, purposes: tuple, source) -> tuple:
+    """`screw_fits(into=)` as a tuple of Holes (batch 9, router after-probes a, b and c): one Holes; a hole-pattern
+    port (its Holes); a part pattern (each instance's one Holes a screw goes into: a TNut's `thread`); or a list or
+    tuple of these, flattened. The kernel pairs each through hole with its nearest into hole, whichever part holds
+    it. A part pattern whose parts have no such Holes, or several, is refused naming them."""
+    from aicad.core.features import Holes
+
+    if isinstance(value, (list, tuple)):
+        if not value:
+            raise ModelError("screw_fits into= is an empty list: give the holes the screws go into, as "
+                             "into=[n.thread for n in self.nuts]", code="bad-check-args", source=source)
+        return tuple(h for item in value for h in _into_group(item, purposes, source))
+    if isinstance(value, PartPattern):
+        parts = list(value)
+        made = [f for f in parts[0].features if isinstance(f, Holes) and f.spec is not None
+                and f.spec.purpose in purposes] if parts else []
+        if len(made) != 1:
+            what = (f"several Holes a screw goes into ({', '.join(f.name for f in made)})" if made else
+                    "no Holes made from " + " or ".join("hole." + p for p in purposes))
+            fix = (f"name one, into=[p.{made[0].name} for p in self.{value.name}]" if made else
+                   "give the holes the screws go into, a Holes or a list of them")
+            raise ModelError(f"screw_fits into={value.path}: its parts have {what}: {fix}", code="bad-check-args",
+                             source=source)
+        return tuple(getattr(p, made[0].name) for p in parts)
+    return (_port_holes(value),)
+
+
+def _one_kind(group: tuple, forces: list, source) -> None:
+    """A screw_fits group's into holes (batch 9) are of one kind, one hole spec and depth (one engagement and one
+    depth are read for every screw), and, rated under a load, of one material."""
+    first = group[0]
+
+    def said(h) -> str:
+        return f"{_holes_text(h)}, " + (f"{h.depth:g}mm deep" if h.depth is not None else "through")
+
+    for h in group[1:]:
+        if h.spec != first.spec or h.depth != first.depth:
+            raise ModelError(f"screw_fits into= takes holes of one kind, each screw read against the same hole: "
+                             f"{said(first)}, and {said(h)}: one screw_fits per kind of hole",
+                             code="bad-check-args", source=source)
+    materials = {str(getattr(h.owner, "material", "")) for h in group}
+    if any(f is not None for f in forces) and len(materials) > 1:
+        raise ModelError(f"screw_fits load= or shear= rates every screw against one material, and these into holes' "
+                         f"parts are of {', '.join(sorted(materials))}: one screw_fits per material",
+                         code="bad-check-args", source=source)
 
 
 def _holes_text(value) -> str:

@@ -4,7 +4,7 @@ from dataclasses import replace
 
 from aicad import *
 from aicad import hole
-from aicad.parts import MKS_DLC32
+from aicad.parts import C3D_201, MKS_DLC32, collet, stickout
 
 from lib.stage import TOP, Plate
 
@@ -15,7 +15,9 @@ SPOIL_T = 12 * mm
 CRADLE_H = 31 * mm          # the spindle's cradle on the Z plate: the bore's centre 31mm over the plate's top
 CRADLE_L = 106 * mm         # along the spindle
 BORE_Z = TOP + CRADLE_H     # 56mm: the spindle's axis over the Z rails' plane
-CAP_X = 35 * mm             # the two clamp caps, ± this along the spindle from the plate's centre
+CAP_X = 35 * mm             # the two clamp caps, ± this along the spindle from the cradle's centre
+COLLET = collet("ERM11")    # the DC52's collet
+DESIGN_STICKOUT = stickout(C3D_201, COLLET)   # 45.5mm: the #201 the layout's heights are set for (X_Z, the tip)
 CLAMP_Y = 34 * mm           # each cap's two M5, ± this across the spindle
 BRACKET_Y = (125 * mm, 235 * mm)   # the foot brackets along y, on each upright
 
@@ -49,25 +51,36 @@ class Spoilboard(Part):
                                          for sy in (-1, 1)]).through(self.board.top)
 
 
+def cradle_x(cutter) -> Length:
+    """Where the spindle's cradle sits along Z's plate (its centre, + up the plate) for `cutter` (an EndMillSpec) in
+    the ERM11: its stickout less the #201's, so the tip ends where the layout puts a #201's (1mm into the spoilboard
+    at Z's low end) whichever cutter is chosen. A #102 (20.1mm out) brings it 25.4mm down the plate (its lower end
+    3.4mm past the plate's), a C3D_211 (57mm) 11.5mm up. R1 batch 9: the three after-probes each moved it by hand."""
+    return stickout(cutter, COLLET) - DESIGN_STICKOUT
+
+
 class ZPlate(Plate):
     """The Z plate: the moving plate with a cradle for the spindle, one piece (stock 100mm: the nut's boss 50, the
     plate 12, the cradle 31). The cradle is a 106 x 84 x 31 block with a Ø52 groove (the spindle's clamp band) in its
-    top, along the travel; two caps clamp the spindle down with M5 into the cradle (taps at ±35 along the spindle,
-    ±34 across). Its `saddle` is the cradle's lower face on the groove's axis, n down the spindle: the spindle's clamp
-    band's lower edge sits there (`joint(self.plate.saddle, self.spindle.clamp)`)."""
+    top, along the travel, its centre `cradle_x` along the plate (`cradle_x(cutter)`: it follows the cutter's
+    stickout); two caps clamp the spindle down with M5 into the cradle (taps at ±35 along the spindle from the
+    cradle's centre, ±34 across). Its `saddle` is the cradle's lower face on the groove's axis, n down the spindle:
+    the spindle's clamp band's lower edge sits there (`joint(self.plate.saddle, self.spindle.clamp)`)."""
 
     ACCESS_XS = (12.5 * mm, 37.5 * mm, 62.5 * mm)
+    cradle_x: Length = 0 * mm
 
     def build(self):
         super().build()
-        self.cradle = Box(CRADLE_L, 84 * mm, CRADLE_H).at(0 * mm, 0 * mm, TOP)
-        self.saddle_frame = Datum.frame(at=(-CRADLE_L / 2, 0 * mm, BORE_Z), normal="-x")
+        cx = self.cradle_x
+        self.cradle = Box(CRADLE_L, 84 * mm, CRADLE_H).at(cx, 0 * mm, TOP)
+        self.saddle_frame = Datum.frame(at=(cx - CRADLE_L / 2, 0 * mm, BORE_Z), normal="-x")
         self.groove = Holes(hole.bore(52 * mm, fit="slide"), at=[xyz(y=0 * mm, z=BORE_Z)]).through(self.saddle_frame)
         self.cap_plane = Datum.frame(at=(0 * mm, 0 * mm, BORE_Z), normal="+z")
         for tag, sx in (("a", -1), ("b", 1)):
             setattr(self, f"cap_taps_{tag}", Holes(hole.tapped(M5), 20 * mm,
-                                                  at=[xyz(x=sx * CAP_X, y=-CLAMP_Y), xyz(x=sx * CAP_X, y=CLAMP_Y)]
-                                                  ).through(self.cap_plane))
+                                                  at=[xyz(x=cx + sx * CAP_X, y=-CLAMP_Y),
+                                                      xyz(x=cx + sx * CAP_X, y=CLAMP_Y)]).through(self.cap_plane))
         self.port("saddle", self.saddle_frame)
 
 

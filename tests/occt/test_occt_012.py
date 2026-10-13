@@ -14,8 +14,16 @@ removed, join, tolerance 1e-3:
 Expected: a result, or an error naming the cause (the face or edge).
 Actual: not done, `Error() == BRepOffset_UnknownError`.
 
+Each case runs in a fresh Python process: the thick solid's result depends
+on the process's memory state (OCCT-013), so after other OCCT work in the same
+process the thin-wall case can build. A fresh process gives the result above.
+
 Pure OCP, no aicad imports.
 """
+import json
+import subprocess
+import sys
+
 import OCP
 import pytest
 from OCP.BRepAdaptor import BRepAdaptor_Surface
@@ -74,16 +82,32 @@ def _thick(body, thickness):
     return op
 
 
-@pytest.mark.parametrize("radius, unify, thickness, builds_with", [
-    (3.0, False, 0.5, dict(unify=True)),  # the same opening and wall build once the split faces are merged
-    (1.0, True, 1.0, dict(thickness=0.5)),  # a thinner wall builds
-], ids=["split-fuse-faces", "post-as-thin-as-the-wall"])
-def test_occt_012_thick_solid_failure_says_unknown_error(radius, unify, thickness, builds_with):
-    nearby = dict(radius=radius, unify=unify, thickness=thickness) | builds_with
-    assert _thick(_body(nearby["radius"], nearby["unify"]), nearby["thickness"]).IsDone()
+CASES = {
+    "split-fuse-faces": (3.0, False, 0.5, dict(unify=True)),  # the same opening and wall build once the split faces are merged
+    "post-as-thin-as-the-wall": (1.0, True, 1.0, dict(thickness=0.5)),  # a thinner wall builds
+}
 
+
+def _run(case):
+    """The case in this process: (the nearby input builds, the case's IsDone, its Error name)."""
+    radius, unify, thickness, builds_with = CASES[case]
+    nearby = dict(radius=radius, unify=unify, thickness=thickness) | builds_with
+    near = _thick(_body(nearby["radius"], nearby["unify"]), nearby["thickness"]).IsDone()
     op = _thick(_body(radius, unify), thickness)
-    error = op.MakeOffset().Error()
-    assert not op.IsDone() and error == BRepOffset_Error.BRepOffset_UnknownError, (
+    return near, op.IsDone(), op.MakeOffset().Error().name
+
+
+@pytest.mark.parametrize("case", list(CASES))
+def test_occt_012_thick_solid_failure_says_unknown_error(case):
+    # a fresh process: OCCT-013 makes the result depend on what ran before in this one
+    out = subprocess.run([sys.executable, __file__, case], capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr
+    near, done, error = json.loads(out.stdout.strip().splitlines()[-1])
+    assert near, f"{case}: the nearby input no longer builds"
+    assert not done and error == BRepOffset_Error.BRepOffset_UnknownError.name, (
         f"OCCT-012 appears fixed in this OCCT version ({OCP.__version__}): the thick solid now gives "
-        f"IsDone()={op.IsDone()}, Error()={error}; re-check the guard at {GUARD} and the catalog entry")
+        f"IsDone()={done}, Error()={error}; re-check the guard at {GUARD} and the catalog entry")
+
+
+if __name__ == "__main__":
+    print(json.dumps(_run(sys.argv[1])))

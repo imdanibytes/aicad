@@ -11,9 +11,9 @@ building-mechanisms:
 - bought-in: the rods, the LM8UU, the Tr8x2 screw and the T8 nut are aicad.parts parts (Rod, LinearBearing,
   LeadScrew, FlangeNut), their sizes from aicad catalog; the T8 nut's are vendor-typical.
 - guide-rods: the left rod pressed into the base (fixed: hole.bore(8 * mm, fit="press")), the right one in slide
-  bores (floating: hole.bore(8 * mm, fit="slide")), the top's bores both sliding, so the pair never binds.
-- bearing-retention: each LM8UU pressed into its pocket from the top against a 4mm lip at the bottom
-  (hole.bore(LM8UU, fit="press", shoulder=True)); its under-seat check passes.
+  bores (floating: hole.bore(8 * mm, fit="slide")), the top's bores both sliding, so the pair never binds; each
+  LM8UU pressed into its pocket from the top against a 4mm lip at the bottom (hole.bore(LM8UU, fit="press",
+  shoulder=True)), its under-seat check passing.
 - lead-screw: the screw stands free of the base (its lower end 4mm above it) and runs up through the top's clearance
   hole to the motor's coupler above it (the motor and coupler left out): fixed at that end only.
 - motor-mount: not applicable: the motor is left out.
@@ -23,6 +23,7 @@ building-mechanisms:
   screws it drives in place).
 - nut-traps: not applicable: the nut's screws form their own thread in pilots.
 - load-path: the T8 nut's flange is under the carriage, its body up through it: the carriage bears on the flange.
+- cables: not applicable: the motor is left out.
 Printing: each plate and the carriage flat on the bed, their holes upright, so none needs a pointed top; the
 carriage's pockets open upward, their lips on the bed."""
 from aicad import (M3, Assembly, Box, Datum, Holes, Part, Pose, hole, joint, min_wall, mm, no_interference,

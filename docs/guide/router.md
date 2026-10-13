@@ -32,3 +32,5 @@ class Axis(Assembly):
 ```
 
 `building-mechanisms`' recipe "A router's ball-screw axis" builds this axis whole. [examples/router/](../../examples/router/) is a desktop router built from one such axis placed three times: 300 x 300 x 80mm of travel, 48.3kg on five rated feet, its 156 checks passing in about 65s cold.
+
+The machine's cables, from the Z motor and the spindle through X's drag chain to the controller, are in [Cable runs](cables.md).

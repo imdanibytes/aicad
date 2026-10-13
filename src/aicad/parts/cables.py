@@ -20,20 +20,40 @@ FRAME_KINDS = ("frame",)
 
 
 class CableError(AicadError):
-    """A cable that cannot be declared or solved (W1 spec §3): an end or a clip that is not a frame port, a via that
-    is neither a port nor a drag chain, a waypoint behind an unexported child, a stock lead through a chain, a
-    junction two cables both start or both end at; at the cable's line, naming the fix."""
+    """A cable that cannot be declared or solved (W1 spec §3): an end or a clip that is not a frame port, or is a
+    drag chain's own bracket port (it rides the chain by `via`), a via that is neither a port nor a drag chain, a
+    waypoint behind an unexported child, a stock lead through a chain, a junction two cables both start or both end
+    at; at the cable's line, naming the fix."""
 
     code = "bad-cable"
 
 
 def _frame_port(port, what: str, source) -> Port:
     if isinstance(port, Port) and port.kind in FRAME_KINDS:
+        _no_bracket(port, what, source)
         return port
     got = f"{port} (a {port.kind} port)" if isinstance(port, Port) else value_text(port)
     raise CableError(f"a cable's {what} is a frame port, with the direction the cable runs there: a Datum.point has "
                      f"none, a Datum.frame does (self.port(\"clip\", Datum.frame(at=..., normal=\"+x\")), n the way "
                      f"the cable runs); got {got}", source=source)
+
+
+def _no_bracket(port: Port, what: str, source) -> None:
+    """Refuse a drag chain's own bracket port (`chain.moving`, `chain.fixed`, or a port forwarded from one) as an end
+    or a clip (W1 review): nothing attaches a bracket to the carriage in the model, so its port is moved by the
+    chain's roll, half the travel (spec §3's 75mm); a cable rides the chain through `via` instead."""
+    from aicad.parts.frame import DragChain
+
+    origin = port_origin(port)
+    if not isinstance(origin.owner, DragChain):
+        return
+    below_root = lambda path: path.split(".", 1)[-1]  # noqa: E731 (the path the user's assembly reads it by)
+    chain = below_root(origin.owner.path)
+    raise CableError(f"a cable's {what} {below_root(str(port))} is {chain}'s {origin.name} bracket: a cable rides a "
+                     f"chain with via=[{chain}] (in order with its clips; it enters by the bracket nearer the stop "
+                     f"before it); end it (or clip it) at a port on the part beside the bracket (a junction on the "
+                     f"carriage by the moving bracket, a terminal on the frame by the fixed one): a bracket's own port "
+                     f"rolls with the chain, half the travel", source=source)
 
 
 def _spec(spec, source):

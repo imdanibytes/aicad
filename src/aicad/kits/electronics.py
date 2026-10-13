@@ -57,15 +57,15 @@ class Plug(Tool):
 
     def __init__(self, **params):
         given = params.get("connector")
-        if given is not None and not isinstance(given, Connector):  # W1: a Terminal has no envelope to cut
+        # W1: a Terminal has no envelope to cut (its kind read, so kits never imports aicad.parts); anything else not a
+        # Connector is refused by Tool's own check, as before W1
+        if getattr(given, "kind", None) == "terminal" and not isinstance(given, Connector):
             from aicad.core.part import ParamError
-            from aicad.core.units import value_text
             from aicad.errors import caller_source
 
-            what = f"{given.name} is a {type(given).__name__}" if hasattr(given, "name") else value_text(given)
-            raise ParamError(f"Plug connector: {what} (a cable's end: a crimp housing or a ferrule, no envelope): a "
-                             f"Plug cuts a Connector's envelope, like USB_C (aicad catalog connector lists both kinds)",
-                             source=caller_source())
+            raise ParamError(f"Plug connector: {given.name} is a Terminal (a cable's end: a crimp housing or a "
+                             f"ferrule, no envelope): a Plug cuts a Connector's envelope, like USB_C (aicad catalog "
+                             f"connector lists both kinds)", source=caller_source())
         super().__init__(**params)
 
     def build(self):

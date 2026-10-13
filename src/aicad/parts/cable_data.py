@@ -11,8 +11,8 @@ import math
 from dataclasses import dataclass, field
 from typing import ClassVar
 
-from aicad.cards._core import Source, sourced
-from aicad.core.units import Quantity, mm, mm2, require, value_text
+from aicad.cards._core import Source, Sourced, sourced
+from aicad.core.units import Quantity, mm, mm2, value_text
 from aicad.errors import caller_source
 from aicad.parts.data import PartError, _BoughtIn, _refuse
 from aicad.parts.drive_data import Factor
@@ -28,7 +28,8 @@ IGUS_FIXED = Source("igus chainflex catalogue 2012-06 (mirror)", "fixed-installa
                     "CF5 4 x d; CF130.UL 5 x d", "maker", url=_IGUS_2012,
                     note="W1 takes 5 x d, the conservative end of igus' 3 to 5 x d, for every igus row")
 IGUS_CF130 = Source("igus CF130.UL datasheet (2014, mirror) and catalogue 2012", "4G0,5: 6.5mm, 60g/m (2012); e-chain "
-                    "7.5 x d at 5 million double strokes (+15/+60 °C, travel under 10m)", "maker",
+                    "7.5 x d at 5 million double strokes, 8.5 x d at 7.5 million, 9.5 x d at 10 million (+15/+60 °C, "
+                    "travel under 10m)", "maker",
                     url="https://static.chipdip.ru/lib/158/DOC011158721.pdf",
                     note="the 2014 datasheet's 6.0mm and 48g/m were not verified: the 2012 values, the larger, are kept")
 IGUS_CF5 = Source("igus CF5 datasheet (2015, mirror)", "4G0,75: 7.0mm, 68g/m; e-chain 6.8 x d at 5 million double "
@@ -74,13 +75,32 @@ GX16_TYPICAL = Source("GX16 aviation connectors (sellers' listings)", "4-pin 5A/
                       url="https://www.olimex.com/Products/Components/Connectors/CONNECTOR-GX16-4/",
                       note="no maker standard: sellers give 4 to 7A; 5A taken")
 PHOENIX_AI = Source("Phoenix Contact AI insulated ferrules (1200104 and the 1.5mm² size)", "0.5mm²: 11mm strip; "
-                    "1.5mm²: 15mm strip", "maker", url="https://www.phoenixcontact.com/us/products/1200104/pdf")
+                    "1.5mm²: 15mm strip", "maker", url="https://www.phoenixcontact.com/us/products/1200104/pdf",
+                    note="as summarised in the research's search snippets (with an RS listing), not opened; 0.5mm²'s "
+                         "11mm is its maximum strip, the long side")
 STRIP_TYPICAL = Source("a crimp housing's cable allowance", "10mm per end (SolidWorks' 'Additional Internal Wire' in "
                        "Solid Solutions' worked example)", "typical",
                        url="https://www.solidsolutions.co.uk/how-to-calculate-wire-lengths-in-solidworks-electrical-"
                            "routing/",
                        note="no maker publishes a crimp housing's strip length (JST, Molex, Dupont): the research's "
                             "default")
+PLAIN_TYPICAL = Source("an end's cable allowance (no terminal, or a panel connector such as USB_C)", "10mm per end "
+                       "(SolidWorks' 'Additional Internal Wire' per connection point in Solid Solutions' worked "
+                       "example)", "typical",
+                       url="https://www.solidsolutions.co.uk/how-to-calculate-wire-lengths-in-solidworks-electrical-"
+                           "routing/",
+                       note="W1 spec §1: a port with no terminal, or a Connector, takes a crimp housing's 10mm and no "
+                            "rating; no maker publishes one")
+
+
+_OWN_VALUES = (  # a CableSpec's measured fields: (field, its dimension, its bound, a refusal's words naming a fix)
+    ("od", "length", lambda v: 0 < v < 1000, "its outer diameter, a length over 0 (od=6*mm)"),
+    ("mm2", "area", lambda v: v > 0, "each core's section, an area over 0 (mm2=0.5*mm2)"),
+    ("g_per_m", "linear density", lambda v: v > 0, "its weight per metre, over 0 (g_per_m=40*g/m)"),
+    ("stock", "length", lambda v: v > 0, "the length it comes in, a length over 0 (stock=500*mm)"),
+    ("tolerance", "length", lambda v: v >= 0,
+     "its stock length's ± tolerance, 0mm or more and under its stock (tolerance=15*mm)"),
+)
 
 
 @dataclass(frozen=True, repr=False)
@@ -90,8 +110,11 @@ class CableSpec(_BoughtIn):
     labelled given), `mm2` each core's section (None: unpublished), `g_per_m` its weight (None: unpublished, no mass),
     `flex_rated` (rated for a moving chain), `shielded`; a stock lead's `stock` length and `tolerance` (None:
     unpublished), its `colors` and `pins` where sourced; `life` ((k, double strokes), ...) the maker's guaranteed life
-    at each bend factor, lowest first, and its `life_source`; `source` your own's text. A cable with no datasheet is `flex_rated=False`
-    with no k: 10·d both (Kabelschlepp's standard continuous-flex figure, aicad's choice)."""
+    at each bend factor, lowest first, and its `life_source`; `source` your own's text. A cable with no datasheet is
+    `flex_rated=False` with no k: 10·d both (Kabelschlepp's standard continuous-flex figure, aicad's choice). Your
+    own's plain od, mm2, g_per_m, stock and tolerance are labelled given (Decision 38: a typical Source titled with
+    `source=`), as its plain k are, and a life given with no `life_source` takes that Source: every rule reads a
+    value's source. Each is checked at your line (`bad-part`, naming the field)."""
 
     kind: ClassVar[str] = "cable"
     aliases: ClassVar[tuple[str, ...]] = ("cable", "wire", "lead", "chainflex")
@@ -115,10 +138,40 @@ class CableSpec(_BoughtIn):
 
     def __post_init__(self):
         source = caller_source()
-        od = require(self.od, "length", f"CableSpec {self.name} od", source)
-        if not (math.isfinite(od.value) and 0 < od.value < 1000):
-            raise PartError(f"CableSpec {self.name}: od is its outer diameter, a length over 0 (od=6*mm), got {od}",
-                            source=source)
+        if not isinstance(self.name, str) or not self.name.strip():
+            raise PartError(f"a CableSpec's name is its catalogue name, text (name=\"MY_CABLE\"), got "
+                            f"{value_text(self.name)}", source=source)
+        if not isinstance(self.source, str):
+            raise PartError(f"CableSpec {self.name}: source is your text naming where its values come from "
+                            f"(source=\"its datasheet\"), got {value_text(self.source)}", source=source)
+        # Decision 38: your own plain values are labelled given (a typical source titled with your text), as the bend
+        # factors below are: every rule reads a value's source. Each is checked first, at your line.
+        given = Source(self.source or "your own cable (no source given)", "given with CableSpec(...)", "typical",
+                       note="given with CableSpec(...)")
+        for what, dim, ok, words in _OWN_VALUES:
+            value = getattr(self, what)
+            if value is None and what != "od":
+                continue
+            if not (isinstance(value, Quantity) and value.dim == dim and math.isfinite(value.value)
+                    and ok(value.value)):
+                raise PartError(f"CableSpec {self.name}: {what} is {words}, got {value_text(value)}", source=source)
+            if not isinstance(value, Sourced):
+                object.__setattr__(self, what, sourced(value, given))
+        if self.tolerance is not None:
+            if self.stock is None:
+                raise PartError(f"CableSpec {self.name}: tolerance is its stock length's ± tolerance: give stock= "
+                                f"with it (stock=500*mm, tolerance=15*mm)", source=source)
+            if not self.tolerance.value < self.stock.value:
+                raise PartError(f"CableSpec {self.name}: tolerance is its stock length's ± tolerance, 0mm or more and "
+                                f"under its stock (tolerance=15*mm), got {value_text(self.tolerance)}", source=source)
+        for what, example in (("colors", '("BK", "GN", "RD", "BU")'), ("pins", '("A+", "A-", "B+", "B-")')):
+            value = getattr(self, what)
+            if not (isinstance(value, (tuple, list)) and all(isinstance(v, str) for v in value)):
+                words = "each core's colour" if what == "colors" else "each core's pin name"
+                raise PartError(f"CableSpec {self.name}: {what} is {words}, a tuple of text ({what}={example}), got "
+                                f"{value_text(value)}", source=source)
+            object.__setattr__(self, what, tuple(value))
+        self._life(given, source)
         if isinstance(self.cores, bool) or not isinstance(self.cores, int) or self.cores < 1:
             raise PartError(f"CableSpec {self.name}: cores is how many conductors it has, a whole number (cores=4), "
                             f"got {value_text(self.cores)}", source=source)
@@ -139,6 +192,25 @@ class CableSpec(_BoughtIn):
                 object.__setattr__(self, what, Factor(float(value), Source(
                     self.source or "your own cable (no source given)", f"{what} {value:g} x d", "typical",
                     note="given with CableSpec(...)")))
+
+    def _life(self, given: Source, source) -> None:
+        """`life` checked ((k over 0, double strokes over 0), ...), ordered lowest k first; its `life_source` your
+        source= text's when you give a life with none."""
+        steps = self.life
+        ok = isinstance(steps, (tuple, list)) and all(
+            isinstance(s, (tuple, list)) and len(s) == 2 and all(
+                isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v > 0 for v in s)
+            for s in steps)
+        if not ok:
+            raise PartError(f"CableSpec {self.name}: life is ((k, double strokes), ...), the maker's guaranteed life "
+                            f"at each bend factor (life=((7.5, 5_000_000),)), got {value_text(steps)}",
+                            source=source)
+        object.__setattr__(self, "life", tuple(sorted((float(k), n) for k, n in steps)))
+        if self.life_source is not None and not isinstance(self.life_source, Source):
+            raise PartError(f"CableSpec {self.name}: life_source is its life's Source (aicad.cards.Source), or None: "
+                            f"your source= text, got {value_text(self.life_source)}", source=source)
+        if self.life and self.life_source is None:
+            object.__setattr__(self, "life_source", given)
 
     @property
     def part(self) -> str:
@@ -168,8 +240,11 @@ class CableSpec(_BoughtIn):
 @dataclass(frozen=True, repr=False)
 class Terminal(_BoughtIn):
     """What a cable ends in (W1): a crimp housing, a circular plug, a ferrule. `allowance` the cable length it takes
-    (strip and embedded, a `Sourced` length), `rating` amps per contact (a plain number, None: unpublished) and
-    `rating_source` its `Source`, `pins` (None: any count). A port names it as its hardware (`hardware=JST_XH`)."""
+    (strip and embedded, a `Sourced` length, 0mm or more), `rating` amps per contact (a plain number, None:
+    unpublished) and `rating_source` its `Source`, `pins` (None: any count), `source` your own's text. Your own's plain
+    allowance is labelled given (a typical Source titled with `source=`), as a `CableSpec`'s values are, and its
+    rating's source is that one unless you give `rating_source`. A port names it as its hardware
+    (`hardware=JST_XH`)."""
 
     kind: ClassVar[str] = "terminal"
     aliases: ClassVar[tuple[str, ...]] = ("terminal", "crimp", "housing", "ferrule", "connector")
@@ -181,6 +256,43 @@ class Terminal(_BoughtIn):
     pins: int | None = None
     what: str = ""
     source: str = field(default="", compare=False)
+
+    def __post_init__(self):
+        """Your own's values checked at your line, each refusal naming the field; a plain allowance labelled given (a
+        typical Source titled with your source= text), as a CableSpec's are, and a rating with no rating_source given
+        that Source (never short: an allowance is 0mm or more)."""
+        source = caller_source()
+        if not isinstance(self.name, str) or not self.name.strip():
+            raise PartError(f"a Terminal's name is its catalogue name, text (name=\"MY_PLUG\"), got "
+                            f"{value_text(self.name)}", source=source)
+        for what, example in (("source", "your text naming where its values come from (source=\"its datasheet\")"),
+                              ("what", "a few words on what it is, text (what=\"a 4-pin crimp housing\")")):
+            if not isinstance(getattr(self, what), str):
+                raise PartError(f"Terminal {self.name}: {what} is {example}, got {value_text(getattr(self, what))}",
+                                source=source)
+        given = Source(self.source or "your own terminal (no source given)", "given with Terminal(...)", "typical",
+                       note="given with Terminal(...)")
+        a = self.allowance
+        if not (isinstance(a, Quantity) and a.dim == "length" and math.isfinite(a.value) and a.value >= 0):
+            raise PartError(f"Terminal {self.name}: allowance is the cable length it takes (strip and embedded), a "
+                            f"length of 0mm or more (allowance=12*mm), got {value_text(a)}", source=source)
+        if not isinstance(a, Sourced):
+            object.__setattr__(self, "allowance", sourced(a, given))
+        r = self.rating
+        if r is not None:
+            if isinstance(r, bool) or not isinstance(r, (int, float)) or not (math.isfinite(r) and r > 0):
+                raise PartError(f"Terminal {self.name}: rating is amps per contact, a number over 0 (rating=4.0), or "
+                                f"None: unpublished, not checked; got {value_text(r)}", source=source)
+            object.__setattr__(self, "rating", float(r))
+        if self.rating_source is not None and not isinstance(self.rating_source, Source):
+            raise PartError(f"Terminal {self.name}: rating_source is its rating's Source (aicad.cards.Source), or "
+                            f"None: your source= text, got {value_text(self.rating_source)}", source=source)
+        if r is not None and self.rating_source is None:
+            object.__setattr__(self, "rating_source", given)
+        p = self.pins
+        if p is not None and (isinstance(p, bool) or not isinstance(p, int) or p < 1):
+            raise PartError(f"Terminal {self.name}: pins is how many contacts it takes, a whole number over 0 "
+                            f"(pins=4), or None: any count; got {value_text(p)}", source=source)
 
     @property
     def part(self) -> str:
@@ -247,7 +359,7 @@ TERMINALS = {t.name: t for t in (
     _terminal("FERRULE_05", 11, PHOENIX_AI, what="a Phoenix AI ferrule for 0.5mm², into a screw terminal"),
     _terminal("FERRULE_15", 15, PHOENIX_AI, what="a Phoenix AI ferrule for 1.5mm², into a screw terminal"),
 )}
-PLAIN_END = sourced(10 * mm, STRIP_TYPICAL)  # a port with no terminal, or a panel Connector (USB_C): its allowance
+PLAIN_END = sourced(10 * mm, PLAIN_TYPICAL)  # a port with no terminal, or a panel Connector (USB_C): its allowance
 
 
 def cable(name: str = "CF10_4X05C") -> CableSpec:
@@ -263,12 +375,12 @@ def terminal(name: str = "JST_XH") -> Terminal:
     key = name.strip().upper() if isinstance(name, str) else None
     if key not in TERMINALS:
         _refuse("Terminal", name, ", ".join(TERMINALS) + " (aicad catalog terminal)",
-                'Terminal("MY_PLUG", allowance=12*mm, rating=4.0, rating_source=Source(...), pins=4)')
+                'Terminal(name="MY_PLUG", allowance=12*mm, rating=4.0, pins=4, source="its datasheet") (allowance the '
+                'cable length it takes, rating amps per contact)')
     return TERMINALS[key]
 
 
-ITEMS = [*CABLES.values(), *TERMINALS.values()]
+ITEMS = [*CABLES.values(), *TERMINALS.values()]  # the catalog's (`all_items`); not exported: aicad.parts' is data's
 globals().update(CABLES)
 globals().update(TERMINALS)
-__all__ = ["CABLES", "CableSpec", "ITEMS", "PLAIN_END", "TERMINALS", "Terminal", "cable", "terminal", *CABLES,
-           *TERMINALS]
+__all__ = ["CABLES", "CableSpec", "PLAIN_END", "TERMINALS", "Terminal", "cable", "terminal", *CABLES, *TERMINALS]

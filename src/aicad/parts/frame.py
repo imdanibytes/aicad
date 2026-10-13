@@ -207,14 +207,37 @@ MIN_PITCH = 1 * mm  # batch 10 (fuzz B17): aicad's bound on a generic chain's li
 def _clamps(name: str, clamps, source) -> tuple:
     """`DragChain(clamps=(fixed, moving))` (W1): each "bracket", None or a frame port, else `bad-part`."""
     from aicad.core.part import Port
+    from aicad.parts.cables import FRAME_KINDS
 
     ok = isinstance(clamps, (tuple, list)) and len(clamps) == 2 and all(
-        c == "bracket" or c is None or (isinstance(c, Port) and c.kind == "frame") for c in clamps)
+        (isinstance(c, str) and c == "bracket") or c is None or (isinstance(c, Port) and c.kind in FRAME_KINDS)
+        for c in clamps)
     if not ok:
         raise PartError(f"DragChain(\"{name}\") clamps is (fixed, moving), each end's strain relief: \"bracket\" (the "
                         f"bracket's own clamp, the default), None (none) or a frame port of an external clamp, got "
                         f"{value_text(clamps)}", source=source)
     return tuple(clamps)
+
+
+def _section_fits(spec: ChainSpec, source) -> None:
+    """Refuse a chain spec whose inside is not inside its outside (W1 review): the open channel's side plates are
+    (outer − inner width)/2 thick and its web (outer − inner height)/2, and they drive its body and its density; and a
+    separator under 0. `bad-part` at the DragChain's line, naming the field and igus' sizes."""
+    igus = "igus 08.20: inner 15 x 20mm, outer 19.3 x 28.2mm"
+    for inner, outer, what, wall in (("inner_h", "outer_h", "height", "web"), ("inner_w", "outer_w", "width",
+                                                                              "side plates")):
+        i, o = getattr(spec, inner), getattr(spec, outer)
+        ok = all(isinstance(q, Quantity) and q.dim == "length" and math.isfinite(q.value) for q in (i, o))
+        if not (ok and 0 < i.value < o.value):
+            raise PartError(f"DragChain(\"{spec.name}\"): its ChainSpec {spec.name}'s {inner} {value_text(i)} is its "
+                            f"inside {what}, over 0 and under {outer} {value_text(o)} (its {wall} (outer − inner)/2 "
+                            f"thick; {igus})", source=source)
+    t = spec.separator
+    if t is not None and not (isinstance(t, Quantity) and t.dim == "length" and math.isfinite(t.value)
+                              and t.value >= 0):
+        raise PartError(f"DragChain(\"{spec.name}\"): its ChainSpec {spec.name}'s separator is a separator's "
+                        f"thickness, 0mm or more (None: unpublished; separator=1.5*mm), got {value_text(t)}",
+                        source=source)
 
 
 PA_DENSITY = MATERIALS["pa"]  # g/cm³: igus' PA, R1's envelope
@@ -238,10 +261,12 @@ class DragChain(Part):
     0.37kg/m plus its 0.3kg/m cable fill). It is measured and swept as that envelope, closed (`ChainEnvelope`: a
     real chain's crossbars close its open side, and its cables fill it). Ports `fixed` (the fixed end, at its
     section's middle, n -x) and `moving` (the moving end's, as built, n -x): a riser or a bracket joints to them, and
-    a `Cable` rides the chain from one to the other (W1). `separator=` a separator's thickness (0: its spec's, None
-    for series 08), `clamps=(fixed, moving)` each end's strain relief (W1: "bracket" by default, None, or an external
-    clamp's frame port). Its material is its own (`chain_<name>`, `own_density`): no structure data, so `holds` and
-    `belt_ok`'s frame read no stiffness through it (a chain is no member)."""
+    a `Cable` rides the chain from one to the other by `via=[chain]` (W1: a bracket's port is no cable's end or clip;
+    it rolls with the chain). `separator=` a separator's thickness (0: its spec's, None for series 08),
+    `clamps=(fixed, moving)` each end's strain relief (W1: "bracket" by default, None, or an external clamp's frame
+    port). A `ChainSpec` of your own is inside its outside: 0 < inner_h < outer_h and 0 < inner_w < outer_w (its
+    walls (outer − inner)/2). Its material is its own (`chain_<name>`, `own_density`): no structure data, so `holds`
+    and `belt_ok`'s frame read no stiffness through it (a chain is no member)."""
 
     process = "none"
     spec: ChainSpec = IGUS_08_CHAINS["IGUS_08_20_R38"]
@@ -262,6 +287,10 @@ class DragChain(Part):
         object.__setattr__(self, "_clamps", _clamps(self.spec.name, clamps, source))
         for what in ("stroke", "pitch", "position", "separator"):  # batch 10 (fuzz B17, B18, B21): a sane size
             check_size(getattr(self, what), f"DragChain(\"{self.spec.name}\") {what}", source)
+        if self.separator.value < 0:  # W1 review: a negative one read as unpublished
+            raise PartError(f"DragChain(\"{self.spec.name}\") separator is a separator's thickness, 0mm or more (0: "
+                            f"its spec's; separator=1.5*mm), got {self.separator}", source=source)
+        _section_fits(self.spec, source)
         if not self.stroke.value > 0:  # batch 7 (m10)
             raise PartError(f"DragChain(\"{self.spec.name}\") stroke is its moving end's travel, a length over 0: "
                             f"stroke=300*mm, got {self.stroke}", source=source)
@@ -270,21 +299,7 @@ class DragChain(Part):
             raise PartError(f"DragChain(\"{self.spec.name}\") pitch is a link's length, {MIN_PITCH} or more (0: the "
                             f"spec's; igus' are 10 to 80mm), got {self.pitch}", source=source)
         self._within(self.position.value, "position", source)
-        self._walls_fit(source)
         self._runs_fit(source)
-
-    def _walls_fit(self, source) -> None:
-        """Refuse a ChainSpec whose inside is not under its outside across and up (W1 Task 4 review I2: the open channel
-        is built from both, so inner = outer read a ZeroDivisionError in `own_density` and inner > outer an inside-out
-        section; R1's envelope read the outside alone)."""
-        s = self.spec
-        for what, inner, outer in (("width", s.inner_w, s.outer_w), ("height", s.inner_h, s.outer_h)):
-            if not 0 < inner.value < outer.value:
-                axis = what[0]
-                raise PartError(f"DragChain(\"{s.name}\"): its ChainSpec's inner_{axis} is its inside {what}, over 0 "
-                                f"and under its outer_{axis} {_plain(outer)} (the side plates are (outer_w - inner_w)/2 "
-                                f"thick, the web (outer_h - inner_h)/2), got {_plain(inner)}: igus' IGUS_08_20_R38 is "
-                                f"20 x 15mm inside, 28.2 x 19.3mm outside", source=source)
 
     def _runs_fit(self, source) -> None:
         """Refuse a length that leaves a run `END_GAP` or under at a stroke's end, its shortest (review of batch 7: a

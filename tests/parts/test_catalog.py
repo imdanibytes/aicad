@@ -1,10 +1,20 @@
 """The catalog finds the bought-in parts (D1 Task 1, spec §1, §9 criterion 3), says how to place each and where its
 numbers come from, and prints a "your own:" line for every kind."""
+import json
+from dataclasses import dataclass
+from typing import ClassVar
+from unittest import mock
+
 import pytest
 
+from aicad.actions import catalog_item
 from aicad.catalog import lookup
 from aicad.cli import main
+from aicad.core.units import Quantity
+from aicad.parts import PartError, tool_data
+from aicad.parts.data import _BoughtIn, check_reply_keys
 from aicad.process import MATERIALS
+from aicad.profile import Profile
 
 
 @pytest.mark.parametrize("query, name", [("lm8uu", "LM8UU"), ("LM8UU", "LM8UU"), ("t8", "T8"), ("tr8", "Tr8x2"),
@@ -75,3 +85,63 @@ def test_a_catalog_line_says_the_screws_it_takes_and_typical_once(capsys):
     assert main(["catalog", "coupler"]) == 0
     lines = {line.split()[1]: line for line in capsys.readouterr().out.splitlines() if line.startswith("coupler ")}
     assert "set_screw=M3" in lines["COUPLER_5X8"] and "set_screw=M4" in lines["COUPLER_6_35X8"]
+
+
+# --- the reply's own keys (R1 batch 2: Task 5 hit `ExtrusionSpec.module`) -------------------------------------------
+
+
+@pytest.mark.parametrize("field_name", ["module", "part", "values"])
+def test_a_spec_field_named_like_a_reply_key_is_refused_where_it_is_defined(field_name):
+    """The catalog reply keeps `module` (the import's module), `part` (how to place it) and `values` ("typical" or
+    "datasheet"): a spec field of that name overwrote them, so the line lost its "place it:" and its source. It is
+    refused when the class is defined, naming the field to rename."""
+    with pytest.raises(PartError) as exc:
+        type("BadSpec", (_BoughtIn,), {"__annotations__": {"name": str, field_name: Quantity},
+                                       "__module__": __name__, "kind": "bad"})
+    assert f"field `{field_name}`" in exc.value.message and "rename it" in exc.value.message, exc.value.message
+
+
+def test_a_spec_class_with_ordinary_fields_is_not_refused():
+    @dataclass(frozen=True, repr=False)
+    class GoodSpec(_BoughtIn):
+        kind: ClassVar[str] = "good"
+        name: str
+        grid: Quantity
+        source: str = ""
+
+    assert GoodSpec("G", Quantity(5, "length")).values() == {"grid": Quantity(5, "length")}
+
+
+def test_an_extra_named_like_a_reply_key_is_refused_in_the_reply():
+    """`extra()` is free text in the reply's own namespace: an extra named `part` would hide how to place the part."""
+    with mock.patch.object(type(tool_data.KRESS_800), "extra", lambda self: {"part": "x"}):
+        with pytest.raises(PartError) as exc:
+            catalog_item(tool_data.KRESS_800, Profile())
+    assert "extra `part`" in exc.value.message and "rename it" in exc.value.message, exc.value.message
+
+
+def test_a_dimension_named_like_a_non_bought_reply_key_prints_as_a_dimension(capsys):
+    """The carriage's `clearance` (its underside over the rail's base) is a dimension: the catalog line printed it as
+    "clearance value=3 unit=mm", read as the bolt hole clearances the non-bought items carry."""
+    assert main(["catalog", "mgn12c"]) == 0
+    line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("carriage MGN12C"))
+    assert "clearance=3mm" in line and "unit=mm" not in line, line
+    assert main(["catalog", "mgn12c", "--json"]) == 0
+    item = json.loads(capsys.readouterr().out)["items"][0]
+    assert item["clearance"] == {"value": 3.0, "unit": "mm"}  # the reply is as before
+    assert item["module"] == "aicad.parts"
+
+
+def test_a_dimension_named_like_a_reply_key_is_refused_in_the_reply():
+    """`check_reply_keys`' field branch: a dimension (a Quantity field) named `source` would overwrite the line's
+    source in the flat reply."""
+    @dataclass(frozen=True, repr=False)
+    class OddSpec(_BoughtIn):
+        kind: ClassVar[str] = "odd"
+        name: str
+        source: Quantity  # a dimension named like the reply's own `source`
+
+    with pytest.raises(PartError) as exc:
+        check_reply_keys(OddSpec("ODD", Quantity(3, "length")))
+    assert "OddSpec ODD has the field `source`" in exc.value.message and "rename it" in exc.value.message, \
+        exc.value.message

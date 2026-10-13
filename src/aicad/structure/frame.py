@@ -251,7 +251,12 @@ def _equilibrium(K, F, Z):
         Q, _ = np.linalg.qr(V[:, ~live] / d[:, None])  # the free motions, orthonormal in displacement (Z's columns are)
         motion = Z @ (Q @ (Q.T @ Fr))
         return None, motion / np.abs(motion).max()
-    return Z @ ((V[:, live] @ (g[live] / w[live])) / d), None
+    x = (V[:, live] @ (g[live] / w[live])) / d
+    if (~live).any():  # none of a free motion the loads do no work on (fuzz B8: a beam pinned at both ends kept an
+        # arbitrary share of its free twist, orthogonal to it only in the scaled space, and its load point moved across)
+        Q, _ = np.linalg.qr(V[:, ~live] / d[:, None])
+        x = x - Q @ (Q.T @ x)
+    return Z @ x, None
 
 
 def solve(frame: Frame, fixed: dict, loads: dict, *, passes: int | None = None) -> Solution:

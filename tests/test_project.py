@@ -326,6 +326,25 @@ def test_catalog_override():
     assert build_file("parts/enclosure.py", root=ENCLOSURE).built.part.bolt is M3
 
 
+def test_a_bought_parts_spec_overrides_by_its_name():
+    """Batch 10 (batch 9 leftover): `-o end_mill=C3D_102` failed: the override searched the catalog's own items only,
+    not the bought parts' specs."""
+    from aicad.parts import tool_data
+    from aicad.project import OverrideError, Overrides
+
+    class Stage(Part):
+        end_mill: tool_data.EndMillSpec = tool_data.C3D_201
+
+        def build(self):
+            self.body = Box(10 * mm, 10 * mm, 10 * mm)
+
+    assert Overrides({"end_mill": "C3D_102"}, "stage").construct(Stage).end_mill is tool_data.C3D_102
+    assert Overrides({"end_mill": " c3d_211 "}, "stage").construct(Stage).end_mill is tool_data.C3D_211
+    with pytest.raises(OverrideError) as exc:
+        Overrides({"end_mill": "C3D_999"}, "stage").construct(Stage)
+    assert "expected a EndMillSpec (C3D_102," in exc.value.message, exc.value.message
+
+
 def test_unknown_param_suggests_the_closest_path():
     result = build_file("parts/enclosure.py", root=ENCLOSURE, overrides={"enclosure.lid.thicknes": "3mm"})
     d = only(result, "unknown-param")
@@ -369,8 +388,8 @@ def test_bad_override_values():
     assert d.message == "expected a length like 1.2mm, got 'thick'"
     d = only(build_file("parts/enclosure.py", root=ENCLOSURE, overrides={"bolt": "M7"}), "bad-override")
     assert d.path == "bolt"
-    # L1 Task 9: the catalog gains M2 (spec §8), so the bolts it lists start with it
-    assert d.message == "expected a Bolt (M2, M2_5, M3, M4, M5, M6, 6-32, 1/4-20, 3/8-16, M3_FLAT, M4_FLAT, M5_FLAT, M6_FLAT), got 'M7'"
+    # L1 Task 9: the catalog gains M2 (spec §8), so the bolts it lists start with it; R1 Task 5: and M8
+    assert d.message == "expected a Bolt (M2, M2_5, M3, M4, M5, M6, M8, 6-32, 1/4-20, 3/8-16, M3_FLAT, M4_FLAT, M5_FLAT, M6_FLAT), got 'M7'"
 
 
 def test_build_file_reports_loading_errors_as_diagnostics():

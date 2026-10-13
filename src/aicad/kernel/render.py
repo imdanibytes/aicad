@@ -15,8 +15,9 @@ What a picture shows:
   meets the background, another body, or a big jump in depth.
 - A small X/Y/Z triad in the bottom-left corner and the view name top left.
 - `highlight`: faces drawn in red. Refs, ports, features, parts, `FaceSet`s,
-  dotted path strings (when `aicad.paths.resolve` is available; an unknown
-  one is `bad-render-args`), or `"diagnostics"`: every unsuppressed error
+  dotted path strings, full or relative to the root (when `aicad.paths` is
+  available; an unknown one is `bad-render-args`, with why and the close
+  matches), or `"diagnostics"`: every unsuppressed error
   or warning and every failed check with a `location` gets a red marker
   there, and the faces nearest that location are drawn red. A datum (each
   of a datum pattern's), an origin, and a datum, frame or hole-pattern
@@ -80,8 +81,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 from aicad.core.datums import Datum, DatumRef
 from aicad.core.graph import Feature, FeatureInstance, Ref
-from aicad.core.part import Part, PartPattern, Port
-from aicad.core.units import Quantity
+from aicad.core.part import Part, PartPattern, Port, export_target
+from aicad.core.units import Quantity, value_text
 from aicad.diagnostics import ERROR, WARNING
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built, port_frame
@@ -460,18 +461,19 @@ def _face_maps(bodies) -> list[ShapeMap]:
 
 
 def _resolve_path(root: Built, path: str):
-    """A dotted path (`bracket.base.top`) to what it names, through
-    `aicad.paths.resolve` when it is available."""
+    """A dotted path, full (`bracket.base.top`) or relative to the root
+    (`base.top`, as `--part` takes it), to what it names, through
+    `aicad.paths.resolve_from_root` when it is available."""
     try:
-        from aicad.paths import resolve
+        from aicad.paths import resolve_from_root
     except ImportError:
         raise AicadError(
             f"highlight {path!r}: dotted paths need aicad.paths; pass the ref itself (self.base.top)",
             code=BAD_ARGS_CODE,
         ) from None
-    try:
-        return resolve(root.part, path)
-    except AicadError as err:  # `unknown-path`: a bad argument of this call
+    try:  # what a path names is labelled by its own name (a triad's is its full path), not the text as typed
+        return resolve_from_root(root.part, path)[1]
+    except AicadError as err:  # `unknown-path` (why, and close matches from under the root): a bad argument
         raise AicadError(f"highlight {path!r}: {err.message}", code=BAD_ARGS_CODE) from None
 
 
@@ -489,8 +491,17 @@ def _highlight(root: Built, bodies, maps, items, frames: list | None = None) -> 
                 out.add((node_index, j - 1))
 
     for item in items:
+        shown = item if isinstance(item, str) else str(item)
         if isinstance(item, str):
             item = _resolve_path(root, item)
+        if isinstance(item, Port) and item.kind == "motion":  # audit m17: no geometry; name the part it moves
+            moved = getattr(export_target(item), "part", None)
+            fix = (f"highlight the part it moves, --highlight {moved.path}" if isinstance(moved, Part) else
+                   "highlight the parts it moves")
+            raise AicadError(f"highlight {shown!r}: {item} is a motion (a slide or a swing), not geometry: {fix}",
+                             code=BAD_ARGS_CODE)
+        if isinstance(item, Port) and item.kind == "part":  # audit m17: an export stands for the part it exports
+            item = export_target(item)
         if isinstance(item, PartPattern):  # every instance
             out |= _highlight(root, bodies, maps, list(item.instances), frames)
             continue
@@ -529,7 +540,7 @@ def _highlight(root: Built, bodies, maps, items, frames: list | None = None) -> 
         else:
             raise AicadError(
                 f"highlight: expected refs, ports, features, parts, face sets, dotted paths or \"diagnostics\", "
-                f"got {item!r}",
+                f"got {value_text(item)}",
                 code=BAD_ARGS_CODE,
             )
     return out

@@ -117,6 +117,8 @@ def part_node(built: Built, part, code: str = "bad-export-args") -> Built:
         name, found = part.path, part
     else:
         name, found = resolve_path(built, part)
+        if isinstance(found, Port) and found.kind == "motion":  # R1 carry-over 18: name the part, as --highlight
+            raise AicadError(f"{name}: is a motion (a slide or a swing), not a part: {_moved(found)}", code=code)
         found = export_target(found)  # A1: a part port stands for the part it exports
     node = find_node(built, found) if isinstance(found, Part) else None
     if node is None:
@@ -132,6 +134,13 @@ def part_nodes(built: Built, part, code: str = "bad-export-args") -> list[Built]
     if isinstance(found, PartPattern):
         return [part_node(built, instance, code) for instance in found.instances]
     return [part_node(built, part, code)]
+
+
+def _moved(port: Port) -> str:
+    """The fix for a motion port given where a part is wanted: the part its slide or swing moves, as
+    `render --highlight` names it."""
+    moved = getattr(export_target(port), "part", None)
+    return f"give the part it moves, {moved.path}" if isinstance(moved, Part) else "give a part it moves"
 
 
 def _what(found) -> str:

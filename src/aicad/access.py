@@ -25,6 +25,7 @@ from aicad.catalog import UNC6_32, Bolt, WoodScrew
 from aicad.core.graph import ModelError
 from aicad.core.units import Quantity, deg, require, value_text
 from aicad.errors import caller_source
+from aicad.checks import declares
 
 TILT_STEPS = 12  # azimuths a ball-end key's tilts are tried at (and the default tool's, to name one in a fix)
 PH1_UP_TO = 3.6  # mm: a Phillips screw up to this diameter (#6, M3.5) takes a PH1, a larger one a PH2 (typical)
@@ -238,6 +239,7 @@ def any_of(positions) -> AnyOf:
     return AnyOf(tuple(out))
 
 
+@declares
 def reach(holes, tool=None, room=None, *, at=None, without=None, desk=True, name: str | None = None):
     """Each screw of `holes` can be driven (D1 spec §3): `holes` a `hole.clearance` Holes of a direct child (each of
     its holes; a part pattern instance's too), a direct child's frame port whose `hardware` is a screw (a coupler's
@@ -277,12 +279,18 @@ def reach(holes, tool=None, room=None, *, at=None, without=None, desk=True, name
                     and screw_of(t.spec) is not None)
         ok_port = isinstance(t, Port) and t.kind in ("frame", "datum") and isinstance(t.hardware, (Bolt, WoodScrew))
         if not (ok_holes or ok_port):
-            held = (f": {t.path} ({t.spec if t.spec is not None else 'a bare diameter'}) holds no screw"
-                    if isinstance(t, Holes) else "")
+            from aicad.checks import screw_field_hint
+
+            if isinstance(t, Holes):  # audit m7: by its path and how it was made, never its repr
+                made = str(t.spec) if t.spec is not None else f"Holes({value_text(Quantity(2 * t.r, 'length'))}), " \
+                                                              f"no hole spec"
+                got = f"{t.path} ({made}), which holds no screw{screw_field_hint(t)}"
+            else:
+                got = value_text(t)
             raise _bad(f"reach takes a Holes a screw is driven through or into (hole.clearance, hole.pilot, "
                        f"hole.insert, hole.tapped, hole.nut_trap) of a direct child, a hole-pattern port of one (a "
                        f"servo's tabs), or a frame port whose hardware is a screw (a coupler's set_a, a pulley's "
-                       f"grub_a), got {value_text(t)}{held}", source)
+                       f"grub_a), got {got}", source)
     for t in targets:
         if isinstance(t, Holes) and t.spec.purpose == "nut_trap" and t.depth is not None:
             raise _bad(f"reach {t.path}: a blind nut trap's screw has no far end to be driven from: reach the "

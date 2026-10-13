@@ -314,9 +314,12 @@ class Elsewhere(Assembly):
         yield holds(self.bar, loads=Load(self.other.tip, (0 * N, 0 * N, -1 * N)), supports=Support(self.bar.root))
 
 
-def test_no_load_reaching_the_path_passes_with_nothing_to_hold():
+def test_no_load_reaching_the_path_fails_naming_why():
+    # R1 batch 9: it passed "nothing to hold"; the other bar is joined to nothing, so listing it is no fix
     c = _check(Elsewhere())
-    assert c.passed and "no load reaches the path" in c.message
+    assert not c.passed and c.code == "bad-load" and c.message.startswith("no load reaches the path"), c.message
+    assert "on other: off the path, joined to nothing on it" in c.message, c.message
+    assert "join other to a part on the path, or load a port of a part on it" in c.message, c.message
 
 
 class Sheet(Bar):

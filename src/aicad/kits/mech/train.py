@@ -93,10 +93,12 @@ def order_fault(pair, a, b) -> str | None:
                     f"({short_name(a) if isinstance(a, Part) else value_text(a)} is not)")
         return None
     if isinstance(pair, LeadScrewPair):
+        from aicad.parts.ballscrews import BallNut, BallScrew
         from aicad.parts.screws import FlangeNut, LeadScrew
 
-        if isinstance(a, FlangeNut) or isinstance(b, LeadScrew):
-            return "a lead screw pair's screw is a and its nut b: the screw first"
+        if isinstance(a, (FlangeNut, BallNut)) or isinstance(b, (LeadScrew, BallScrew)):
+            kind = "ball" if pair.kind == "ball" else "lead"
+            return f"a {kind} screw pair's screw is a and its nut b: the screw first"
         return None
     if not isinstance(pair, Mesh):
         return None
@@ -302,6 +304,18 @@ class Train(Exported):
     def part(self):
         """The input: its assembly's axes are the train's (`Exported.frame`)."""
         return self.input
+
+    def ported_parts(self) -> tuple:
+        """`Exported.ported_parts`, and the drag chains on the slides its links drive (R1 batch 6, as a Slide's own
+        export names them): a motion port's assembly holds them as its own children too."""
+        return tuple(dict.fromkeys((*super().ported_parts(), *(c for s in self._slides.values() for c in s.chains))))
+
+    def pair_parts(self) -> tuple:
+        """Each screw pair's own parts (its screw, nut, supports and coupler): an exported Train vouches for them in
+        its parent's drives, as for a belt link's band (R1 batch 7, audit I11). Not in `ported_parts`: a support may
+        sit in a child sub-assembly that exports it, and the Train is still this assembly's to export."""
+        pairs = (p for link in self.links if isinstance(link.pair, LeadScrewPair) for p in link.pair.parts)
+        return tuple(dict.fromkeys(pairs))
 
     def _reach(self, member, factor, source) -> None:
         old = self._factors.get(member)

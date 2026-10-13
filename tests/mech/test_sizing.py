@@ -232,7 +232,7 @@ def test_a_motor_with_its_curve_records_the_pull_out_it_used():
 
 @pytest.mark.parametrize("motor", [
     lambda: Nema(17, 40 * mm, torque=0.48 * N * 1000 * mm),  # a datasheet's torque: the table's curve is not its
-    lambda: Nema(23, torque=1.26 * N * 1000 * mm, inertia=300 * g * cm ** 2),  # no curve at all
+    # R1: a declared NEMA 23 takes the lower of Novanta's curves by supply (tests/parts/test_r1_nema23.py)
 ])
 def test_a_motor_with_no_curve_of_its_own_takes_moons_shape_not_a_flat_fraction(motor):
     """I1: at 1800rpm about 0.2 of holding (the lowest of MOONS' three curves, 0.18), never the flat 0.7; typical."""
@@ -255,7 +255,7 @@ def test_a_declared_motor_value_is_declared_and_the_tables_stays_datasheet(given
     assert _input(c, datasheet).provenance == "datasheet" and "MOONS" in _input(c, datasheet).source
 
 
-def _screw_drive(accel):
+def _screw_drive(accel, force=None):
     from tests.mech.test_lead_screw import Stand
 
     class Driven(Stand):
@@ -269,7 +269,7 @@ def _screw_drive(accel):
             lead = mech.LeadScrewPair(self.screw, self.nut)
             slide = mech.Slide(self.carriage, along="+z", range=(0 * mm, 60 * mm),
                                carried=[self.nut, self.bearings], rides=[self.rods])
-            yield mech.drives(self.motor, slide, via=lead, accel=self.motor_accel, speed=10 * mm / s)
+            yield mech.drives(self.motor, slide, via=lead, accel=self.motor_accel, speed=10 * mm / s, force=force)
 
     return next(c for c in build(Driven()).checks if c.name.startswith("drives"))
 
@@ -283,10 +283,14 @@ def test_a_lead_screw_drive_takes_the_screws_efficiency_and_names_the_screw_in_i
     assert eta.value == pytest.approx(math.tan(lam) / math.tan(lam + phi)) and 0.3 < eta.value < 0.4
     assert eta.provenance == "derived" and mu.value == pytest.approx(0.15) and mu.provenance == "typical"
     assert ok.status == "pass" and "Tr8x2 lead screw" in ok.message and "belt" not in ok.message, ok.message
+    # final review M6: at 20000mm/s² on a 2mm lead the rotor's J·α is most of the torque: a coarser lead cures it
     short = _screw_drive(20000 * mm / s ** 2)
-    assert short.status == "fail" and "a finer lead" in short.message and "a ball screw" in short.message, \
-        short.message
-    assert "pulley" not in short.message
+    assert short.status == "fail" and "a coarser lead (J·α is most of the torque" in short.message, short.message
+    assert "a finer lead" not in short.message and "pulley" not in short.message
+    pushed = _screw_drive(500 * mm / s ** 2, force=200 * N)  # F·l/(2πη) most of it: a finer lead, or a ball screw
+    assert pushed.status == "fail" and "a finer lead" in pushed.message and "a ball screw" in pushed.message, \
+        pushed.message
+    assert "pulley" not in pushed.message and "coarser" not in pushed.message
 
 
 def test_drives_of_a_slide_via_its_belt():
@@ -450,3 +454,40 @@ def test_drives_of_a_train_whose_first_link_is_a_gear_stage_is_refused():
         mech.drives(s.motor, s.train(), accel=500 * mm / s_ ** 2, speed=10 * mm / s_)
     assert exc.value.code == "bad-check-args" and "first link" in exc.value.message, exc.value.message
     assert "via=" in exc.value.message, exc.value.message
+
+
+@pytest.mark.parametrize("over, words", [
+    ({"speed": -200 * mm / s_}, "drives speed is the slide's top speed, a finite size of 0 or more"),
+    ({"speed": math.nan * mm / s_}, "drives speed is"),
+    ({"accel": -2000 * mm / s_ ** 2}, "drives accel is the slide's peak acceleration, a finite size of 0 or more"),
+    ({"accel": -0.001 * mm / s_ ** 2}, "drives accel is"),
+    ({"accel": math.inf * mm / s_ ** 2}, "drives accel is"),
+    ({"friction": -5 * N}, "drives friction is the guides' drag, a finite force of 0N or more"),
+    ({"friction": math.nan * N}, "drives friction is"),
+    ({"force": math.nan * N}, "drives force is a finite force along the slide"),
+    ({"counter": math.inf * N}, "drives counter is"),
+])
+def test_drives_refuses_a_negative_or_non_finite_value(over, words):
+    """R1 batch 10 B3: speed=-200mm/s passed all four results where +200 fails the torque ('at -3000rpm'); a negative
+    accel or friction passed with 'nothing asked'; a NaN passed 'at nanrpm'. Each is refused at the line."""
+    from aicad.errors import AicadError
+
+    kw = {"accel": 2000 * mm / s_ ** 2, "speed": 200 * mm / s_, **over}
+    a = Axis().record()
+    with pytest.raises(AicadError) as exc:
+        mech.drives(a.motor, a.train(), **kw)
+    assert exc.value.code == "bad-check-args" and words in exc.value.message, exc.value.message
+    assert "*" in exc.value.message, exc.value.message  # names a value that works
+
+
+def test_the_pull_out_is_never_read_at_a_negative_or_nan_speed():
+    """R1 batch 10 B3: `_pullout_at` gave the 0rpm fraction for a negative rpm and the last for NaN."""
+    from aicad.parts.drive_data import MOTOR_TORQUE, pullout_shape_at
+
+    for bad in (-1.0, math.nan, math.inf):
+        with pytest.raises(ModelError) as exc:
+            pullout_shape_at(bad)
+        assert exc.value.code == "bad-check-args"
+        with pytest.raises(ModelError):
+            MOTOR_TORQUE[(17, 40)].at_supply(bad, 24.0)
+    assert pullout_shape_at(0.0) == pytest.approx(0.71)

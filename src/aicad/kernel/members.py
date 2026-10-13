@@ -58,12 +58,14 @@ class Group:
 @dataclass
 class MemberBeam:
     """A beam of a member: the frame's `beam`, the station `groups` it spans (in order), from height `h0` to `h1`
-    along the member's axis."""
+    along the member's axis; `ends`, the groups whose stations hold each end (two where an end lies on the boundary
+    between them, whatever the overlap's rounding): a beam's moment peaks at its ends, where they are read."""
 
     beam: Beam
     groups: list
     h0: float = 0.0
     h1: float = 0.0
+    ends: tuple = ((), ())
 
 
 @dataclass
@@ -173,8 +175,40 @@ def _group(raw: list, axis) -> list:
     return [[Group(s, w, r) for r in rs] for (s, w, _), rs in zip(raw, regs)]
 
 
+def _cited(source) -> str:
+    """A catalog value's source as its record names it: a `Source` by `structure.data.cite` and what it states, else
+    the spec's own text."""
+    from aicad.cards._core import Source
+    from aicad.structure.data import cite
+
+    return f"{cite(source)}: {source.where}" if isinstance(source, Source) else str(source)
+
+
+def catalog_region(b: Built, sec: dict, axis, s: float):
+    """R1: a bought part's catalog section at station `s` along `axis` (world) as a `Section`: its own x and y the
+    section's axes (`ix` about x, `iy` about y), its centre on its own z axis, its outline its `w` x `h`, its J the
+    spec's (kind "catalog"); `cite` names the section's source and its J's (a typical J says so)."""
+    import dataclasses
+
+    from aicad.cards._core import Source
+    from aicad.structure.data import cite
+    from aicad.structure.sections import make
+
+    x, y, _ = own_axes(b)
+    o = np.asarray(b.to_world((0.0, 0.0, 0.0)), float)
+    c = o + (s - float(o @ axis)) * np.asarray(axis, float)
+    S = sec["iy"] * np.outer(x, x) + sec["ix"] * np.outer(y, y)  # ∫xx dA = Iy, ∫yy dA = Ix
+    w, h = sec["w"] / 2, sec["h"] / 2
+    edge = [c + p * x + q * y for p in (-w, 0.0, w) for q in (-h, 0.0, h) if (p, q) != (0.0, 0.0)]
+    src = sec.get("source")
+    how = (f"the maker's catalogue section: {cite(src)}" if isinstance(src, Source) and src.kind == "maker" else
+           f"its catalogue section: {cite(src)}" if isinstance(src, Source) else f"its section: {src}")
+    return dataclasses.replace(make(sec["area"], c, axis, S, "catalog", sec["j"], sec["area"], S, edge, 0),
+                               cite=(how, _cited(sec.get("j_source"))))
+
+
 def build_member(frame: Frame, b: Built, e: float, attach, *, walls_t: float = 0.0, phi: float = 1.0,
-                 axis=None, n: int = SPAN_NODES) -> Member:
+                 axis=None, n: int = SPAN_NODES, g: float | None = None) -> Member:
     """`b` (a placed child) as frame members in `frame`: slice it (`walls_t` of walls over a core of stiffness share
     `phi`), group, link, chain. Each chain covers its stations' extent (to the part's faces at its ends); its nodes
     lie on its centroid line at its ends, at each attach point's height along it and about every span/n between;
@@ -182,8 +216,16 @@ def build_member(frame: Frame, b: Built, e: float, attach, *, walls_t: float = 0
     together by a rigid arm across their shared plane. `e` the modulus (MPa); `attach` the world points joints, loads
     and supports attach at."""
     axis = member_axis(b, attach) if axis is None else np.asarray(axis, float)
-    m = Member(uname(b) or b.part.path, b, axis, e, e / (2 * (1 + NU.value)))
-    raw = [(s, w, slice_regions(b.shape, axis, s, walls_t, phi)) for s, w in stations(b.shape, axis, n)]
+    m = Member(uname(b) or b.part.path, b, axis, e, g if g is not None else e / (2 * (1 + NU.value)))
+    # the class's, not the part's: a plain part's __getattr__ would record it and read its caller per member
+    catalog = getattr(type(b.part), "catalog_section", None)
+    if catalog is not None:  # R1: a bought extrusion is its catalog section: a slice would read its bore as closed
+        axis = own_axes(b)[2] * (1.0 if float(own_axes(b)[2] @ axis) >= 0 else -1.0)
+        m.axis = axis
+        sec = catalog(b.part)
+        raw = [(s, w, [catalog_region(b, sec, axis, s)]) for s, w in stations(b.shape, axis, n)]
+    else:
+        raw = [(s, w, slice_regions(b.shape, axis, s, walls_t, phi)) for s, w in stations(b.shape, axis, n)]
     m.slices = len(raw)
     m.groups = _group(raw, axis)
     links: dict = {}
@@ -265,7 +307,11 @@ def _beam(frame: Frame, m: Member, groups: list, h0: float, h1: float, n0: int, 
     A, I1, I2, J = L / flex
     beam = Beam(n0, n1, m.e, m.g, A, I1, I2, J, KAPPA.value * A, KAPPA.value * A, tuple(y), tag=(m.name, h0, h1))
     frame.beams.append(beam)
-    m.beams.append(MemberBeam(beam, [g for _, g in spanned], h0, h1))
+
+    def holding(h):  # within 1µm of a station's interval (tolerance): an end on a boundary is both stations'
+        return tuple(g for g in groups if g.s - g.w / 2 - 1e-3 <= h <= g.s + g.w / 2 + 1e-3)
+
+    m.beams.append(MemberBeam(beam, [g for _, g in spanned], h0, h1, (holding(h0), holding(h1))))
 
 
 def member_modulus(data, part, profile, axis, built: Built) -> float:

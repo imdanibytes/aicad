@@ -20,7 +20,7 @@ from aicad.core.placement import Placement, _offset, axis_frame, pattern_targets
 from aicad.core.units import Angle, Length, Quantity, deg, mm, require, to_mm, value_text
 from aicad.core.xyz import PATTERN, PartPoint, PointError
 from aicad.diagnostics import ADVISORY, ALLOWABLE, SCOPABLE, STOPPING, WARNING, Diagnostic
-from aicad.errors import UnknownRoleError, caller_source, kit_recording
+from aicad.errors import _PACKAGE, UnknownRoleError, caller_source, kit_recording
 from aicad.help_pages import ADDRESSING
 from aicad.profile import active_profile, recording_reads
 
@@ -106,9 +106,31 @@ class Port:
             raise ModelError(f"port {self} is a {self.kind} port, not a part pattern's export: only a pattern's export "
                              f"takes an index", path=str(self), code="bad-port", source=caller_source())
         instance = target[i]
-        return Port(self.owner, f"{self.name}[{instance._pattern[1]}]", instance, via=self, kind="part")
+        return Export(self.owner, f"{self.name}[{instance._pattern[1]}]", instance, via=self, kind="part")
 
     __iter__ = None  # indexing is a pattern export's; a port is never iterated
+
+
+# A Port's own fields: an export's target may have a port, feature, child or param of one of these names (a NEMA's
+# `face`), which the field would otherwise shadow (batch 10, fuzz B4).
+_PORT_FIELDS = frozenset(f.name for f in dataclasses.fields(Port))
+
+
+class Export(Port):
+    """A part or motion port (A1 spec §2), as `self.port("plate", self.sheet)` makes it. It stands for what it
+    exports: the user's code reads the exported part's own members through it, a `face` port, a `load` param or a
+    child named `name` included (batch 10, fuzz B4: `self.bed.plate.face` is the sheet's port `face`, as
+    `self.bed.plate.top` is its `top`). aicad's own code, which handles the export as a port, reads the port's
+    fields: the caller decides, as `caller_source` tells the user's line from aicad's."""
+
+    def __getattribute__(self, name: str):
+        if name in _PORT_FIELDS and not sys._getframe(1).f_code.co_filename.startswith((_PACKAGE, "<")):
+            target = object.__getattribute__(self, "ref")
+            if isinstance(target, Part):
+                target.record()
+                if name in target._ports or name in vars(target):
+                    return getattr(target, name)
+        return object.__getattribute__(self, name)
 
 
 # How a joint message names a kind of joint end (spec §3.6).
@@ -186,6 +208,15 @@ def export_name(holder: "Part", target: object) -> str:
     return name if name is not None and _free(holder, name, target) else own
 
 
+def _fresh(level: "Part", below: str, target: object) -> str:
+    """The name `level` forwards its child's export `below` (`inner.travel`) under: the export's own name while
+    `level` has nothing else by it (`_free`), else the child's name before it (`inner_travel`), numbered if that is
+    taken too (batch 10, fuzz B13: the advice named a port the level already had, another motion)."""
+    child, name = below.split(".")[0].split("[")[0], below.split(".")[-1]
+    candidates = [name, f"{child}_{name}"] + [f"{child}_{name}{n}" for n in range(2, 100)]
+    return next((c for c in candidates if _free(level, c, target)), candidates[-1])
+
+
 def _export_steps(top: "Part", target: object) -> list | None:
     """The levels from the part holding `target` up to `top`'s direct child (A1 spec §2): `[(level, the name it
     exports target under, the port() call it lacks or None, whole), ...]`, `whole` when that name is a pattern's
@@ -201,7 +232,7 @@ def _export_steps(top: "Part", target: object) -> list | None:
     for k, level in enumerate(chain):  # from the holder up to top's direct child, each forwarding its child's export
         port = _exporting(level, target)
         if port is None:
-            name = export_name(level, target) if k == 0 else below.split(".")[-1]
+            name = export_name(level, target) if k == 0 else _fresh(level, below, target)
             whole = instance
             steps.append((level, name, f'self.port("{name}", self.{below})', whole))
         else:
@@ -473,6 +504,16 @@ def _kind(node: object) -> str:
     return "features" if isinstance(node, Feature) else "parts"
 
 
+def _plain_attribute(cls: type, name: str) -> bool:
+    """Whether `name` is a plain data attribute of `cls` (its own or inherited), as `mount_xs = (...)`: not a
+    method, property or nested class."""
+    for klass in cls.__mro__:
+        if name in vars(klass):
+            value = vars(klass)[name]
+            return not (callable(value) or isinstance(value, (property, classmethod, staticmethod)))
+    return False
+
+
 class Part(Node):
     # How the part is made and what of (`aicad.process`, spec §3.1): plain
     # class attributes, not params. None defers to the nearest ancestor that
@@ -522,10 +563,17 @@ class Part(Node):
             valid = ", ".join(sorted(self._param_specs)) or "none"
             annotations = _annotations(type(self))
             plain = sorted(name for name in unknown if name in annotations)
+            # R1 batch 9 (probe a: `mount_xs = (...)`): an unannotated class attribute names itself and its type
+            attrs = sorted(name for name in unknown if name not in annotations and _plain_attribute(type(self), name))
             # M2d Task 8 (friction 55): say which types a parameter takes, and why a declared one is not
             if plain:
                 kind = getattr(annotations[plain[0]], "__name__", str(annotations[plain[0]]))
                 what = f"{plain[0]}: {kind} is a plain class attribute, not a parameter"
+            elif attrs:
+                plain = attrs
+                value = getattr(type(self), attrs[0])
+                kind = f": {type(value).__name__}" if value is not None else ""
+                what = f"{attrs[0]}{kind} is a plain class attribute of {type(self).__name__}, not a parameter"
             else:
                 what = "a bool, int, str or tuple option is a plain class attribute, not a parameter"
             hint = (f"; {what}: a parameter is annotated Length, Angle or a catalog type (Bolt, Insert, Bearing, "
@@ -1323,7 +1371,8 @@ class Part(Node):
             # unless the caller overrides it here.
             forwarded = hardware if hardware is not None else ref.hardware
             loaded = ref.load if load is None else _load(load, ref.kind, f"{self.path}.{name}", source)
-            self._ports[name] = Port(self, name, ref.ref, via=ref, hardware=forwarded, kind=ref.kind, face=ref.face,
+            made = Export if ref.kind in ("part", "motion") else Port  # B4: a re-exported part stands for it
+            self._ports[name] = made(self, name, ref.ref, via=ref, hardware=forwarded, kind=ref.kind, face=ref.face,
                                      load=loaded, own_load=load is not None)
             return self._ports[name]
         kind, local = self._port_kind(name, ref, source)
@@ -1359,7 +1408,7 @@ class Part(Node):
         if motion:
             parts = tuple(ref.ported_parts())
             if all(p._owner is self for p in parts):
-                self._ports[name] = Port(self, name, ref, kind="motion")
+                self._ports[name] = Export(self, name, ref, kind="motion")
                 return self._ports[name]
             stray = next((p for p in parts if p._owner is not holder), None)
             if holder is None or stray is not None or not any(v is ref for v in vars(holder).values()):
@@ -1370,7 +1419,7 @@ class Part(Node):
                     f"assembly holding {stray._name}, and export it there), or re-exports a direct child's motion "
                     f"port (self.port(\"{name}\", self.<child>.<its port>))", path=path, code="bad-port", source=source)
         elif holder is self:
-            self._ports[name] = Port(self, name, ref, kind="part")
+            self._ports[name] = Export(self, name, ref, kind="part")
             return self._ports[name]
         child = holder
         while child is not None and child._owner is not self:
@@ -1390,7 +1439,7 @@ class Part(Node):
         if via is None:
             raise EncapsulationError(f"port {path} uses {shown}, which {child.path} does not export: "
                                      f"{export_hint(missing)}" + ADDRESSING, path=path, source=source)
-        self._ports[name] = Port(self, name, ref, via=via, kind=kind)
+        self._ports[name] = Export(self, name, ref, via=via, kind=kind)
         return self._ports[name]
 
     def _port_kind(self, name: str, ref: object, source: str | None) -> tuple[str, object]:
@@ -2076,6 +2125,14 @@ def _joint(anchor: object, moving: object, offset, turn, flip, how: str, source:
             code="port-mismatch",
             source=source,
         )
+    if isinstance(anchor, Port):
+        # R1 batch 8 (M1): a part may refuse what joins one of its ports (a spindle's nut takes only a cutter in a
+        # collet its nut holds): `_joint_rule(port name, other port, source)` on the declaring part's class.
+        ends = (port_origin(anchor), port_origin(moving))
+        for mine, other in (ends, ends[::-1]):
+            rule = getattr(type(mine.owner), "_joint_rule", None)
+            if rule is not None:
+                rule(mine.owner, mine.name, other, source)
     if not isinstance(offset, (tuple, list)) or len(offset) != 3:
         raise ModelError(
             f"{how} offset must be (u, v, n), three lengths like (0*mm, 0*mm, 2*mm), got {value_text(offset)}",

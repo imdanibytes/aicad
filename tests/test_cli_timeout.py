@@ -1,7 +1,7 @@
 """The CLI's time limit (spec §6, "Timeout"; `aicad.supervise`): the `aicad`
 script runs a command that builds in a forked child and kills it when the
 kernel has not finished within `--timeout` (else `AICAD_TIMEOUT`, else
-120s), with a `kernel-timeout` error and exit code 1. A normal build's
+600s), with a `kernel-timeout` error and exit code 1. A normal build's
 output and exit code are unchanged.
 
 The hangs here are parts whose `build()` never returns: a Python loop, and

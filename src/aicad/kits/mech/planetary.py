@@ -29,6 +29,7 @@ import dataclasses
 import math
 from dataclasses import dataclass
 
+from aicad.checks import declares
 from aicad.core.pattern import Pose
 from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import caller_source
@@ -282,6 +283,7 @@ class Planetary:
         return (f"planets clash: each planet's tips span {_mm(tips)}, but neighbours' centres are {_mm(gap)} apart; "
                 f"{fewer}, a larger sun or smaller planets"), (fits[0] if fits else None)
 
+    @declares(many=True)  # batch 10: a refusal fails these checks only, as every check function's does
     def checks(self, name: str | None = None):
         """Every spec's checks (sun, planet, ring), both meshes' pair checks, then the set's: coaxial, assembly,
         neighbour, and the repairs made (a passing check whose note lists them, only when there are some)."""

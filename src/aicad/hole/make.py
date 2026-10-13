@@ -89,14 +89,95 @@ def _py(q: Quantity) -> str:
     return f"{q.value:g}*mm"
 
 
-def clearance(screw: Bolt, fit: str = "normal", seat: str | None = None, recess: Quantity | None = None) -> HoleSpec:
+def screw_for_hole(d: Quantity) -> Bolt | None:
+    """The metric screw a hole of diameter `d` is for (R1): the one whose ISO 273 clearances (close to loose) bracket
+    it, else the largest thinner than it; None when `d` is under the smallest."""
+    metric = [b for b in ITEMS if isinstance(b, Bolt) and b.head == "socket" and b.name in CLEARANCE
+              and b.name.startswith("M")]
+    for bolt in sorted(metric, key=lambda b: b.d.value):
+        table = CLEARANCE[bolt.name]
+        if table["close"].value - 1e-9 <= d.value <= table["loose"].value + 1e-9:
+            return bolt
+    thinner = [b for b in metric if b.d.value < d.value]
+    return max(thinner, key=lambda b: b.d.value) if thinner else None
+
+
+MAKER_HOLE = ("the maker's own hole: its drawing's diameter (and counterbore), not an ISO 273 fit; "
+              "screw_fits passes any screw thinner than it, its head wider than it")
+
+
+def _stated(bolt: Bolt, fit, seat, recess, d, cbore, source) -> HoleSpec:
+    """`hole.clearance(screw, d=, cbore=)` (R1 spec §1): a maker's hole of a stated diameter `d` (default the
+    screw's ISO 273 normal bore, when only `cbore` is stated) and, with `cbore=(diameter, depth)`, a counterbore of
+    its own size for a socket head. Its `fit` is "stated"."""
+    who = _name(bolt)
+    if fit != "normal":
+        raise HoleError(f"hole.clearance d= is the maker's own diameter, so it takes no fit: drop fit= "
+                        f"(hole.clearance({who}, d=...))", source=source)
+    if recess is not None:
+        why = "cbore= states the counterbore's own depth" if cbore is not None else "d= is the maker's own hole"
+        raise HoleError(f"hole.clearance {why}, so it takes no recess=: drop recess=", source=source)
+    if d is None:
+        table = clearance_table(bolt)
+        if table is None or "normal" not in table:
+            raise CatalogError(f"hole.clearance: no ISO 273 data for {who}: state its hole, "
+                               f"hole.clearance({who}, d=..., cbore=...)", source=source)
+        d = table["normal"]
+    d = require(d, "length", "hole.clearance d", source)
+    if not d.value > bolt.d.value:
+        raise HoleError(f"hole.clearance({who}, d={_py(d)}): a {mm_text(d.value)} hole does not pass {who} "
+                        f"({mm_text(bolt.d.value)}): name the screw it takes, a thinner one", source=source)
+    bore = Segment("circle", d, None, label=f"bore ({who}, the maker's)", note="the maker's drawing")
+    sources, checks = [MAKER_HOLE], ()
+    if cbore is None:
+        if seat is not None:
+            raise HoleError(f"hole.clearance d= with seat={value_text(seat)}: a maker's counterbore is stated, "
+                            f"cbore=(<its diameter>, <its depth>)", source=source)
+        segments, depth = (bore,), None
+    else:
+        if seat not in (None, "counterbore"):
+            raise HoleError(f"hole.clearance cbore= is a counterbore, for a socket head: seat={value_text(seat)} "
+                            f"does not take one", source=source)
+        if bolt.head != "socket":
+            raise HoleError(f"{who} is a flat head: a counterbore (cbore=) seats a socket head, "
+                            f"{_twin(bolt, 'socket')}", source=source)
+        if not (isinstance(cbore, (tuple, list)) and len(cbore) == 2):
+            raise HoleError(f"hole.clearance cbore= is (diameter, depth), two lengths, got {value_text(cbore)}",
+                            source=source)
+        cb_d = require(cbore[0], "length", "hole.clearance cbore diameter", source)
+        depth = require(cbore[1], "length", "hole.clearance cbore depth", source)
+        if not cb_d.value > max(d.value, bolt.head_d.value):
+            raise HoleError(f"hole.clearance cbore=({_py(cb_d)}, ...): the counterbore must be wider than {who}'s "
+                            f"head ({mm_text(bolt.head_d.value)}) and the bore", source=source)
+        if not depth.value > 0:
+            raise HoleError(f"hole.clearance cbore depth must be positive, got {depth}", source=source)
+        segments = (Segment("circle", cb_d, depth, role="seat", label=f"counterbore ({who}, the maker's, "
+                            f"{mm_text(depth.value)} deep)", note="the maker's drawing"), bore)
+        checks = (CheckSpec("under seat", why="the profile's min_wall"),)
+        seat = "counterbore"
+    sources.append(FDM_HOLE)
+    call = (f"hole.clearance({who}, d={_py(d)}" + (f", cbore=({_py(cbore[0])}, {_py(cbore[1])})" if cbore else "")
+            + ")")
+    recess = None if cbore is None else Quantity(depth.value - bolt.head_h.value, "length")
+    return HoleSpec("clearance", bolt, "stated", segments, checks=checks, sources=tuple(sources), seat=seat,
+                    recess=recess, call=call)
+
+
+def clearance(screw: Bolt, fit: str = "normal", seat: str | None = None, recess: Quantity | None = None, *,
+              d: Quantity | None = None, cbore: tuple | None = None) -> HoleSpec:
     """A hole a screw passes through (M6a spec §1): ISO 273's bore for `fit` (close|fine|H12,
     normal|medium|free|H13, loose|coarse|H14) and, with `seat="counterbore"` (a socket head), DIN 974-1's
     counterbore `head_h + recess` deep, or with `seat="countersink"` (a flat head), a cone of the head's own angle
     whose mouth is the head widened by 2·recess·tan(angle/2), so the head sits `recess` below the surface. Checks:
-    `under seat`, the material left under a seat. `recess` (default 0.2mm) needs a seat."""
+    `under seat`, the material left under a seat. `recess` (default 0.2mm) needs a seat.
+
+    R1: `d=` states a maker's diameter (a NEMA 23's Ø5.0, `hole.clearance(M4, d=5*mm)`), and `cbore=(diameter,
+    depth)` its counterbore (a BK10's Ø6.6 under Ø10.8 x 5, `hole.clearance(M6, d=6.6*mm, cbore=(10.8*mm, 5*mm))`):
+    the hole is still for that screw, so `screw_fits` (any screw thinner than `d`) and `reach` read it."""
     source = caller_source()
     bolt = _bolt(screw, "hole.clearance", source)
+    if d is not None or cbore is not None:
+        return _stated(bolt, fit, seat, recess, d, cbore, source)
     key = fit.lower() if isinstance(fit, str) else None
     if key not in FIT_ALIASES:
         raise CatalogError(f"hole.clearance: unknown fit {value_text(fit)} (fits: close|fine|H12, "

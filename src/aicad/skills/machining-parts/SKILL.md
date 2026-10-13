@@ -105,4 +105,7 @@ More in `resources/sounds-like.md`.
 - `resources/numbers.md`: the rules of thumb, with sources.
 - `resources/sounds-like.md`: a user's words, and the machining rule they mean.
 - `example/`: an aluminium adapter plate, one setup: a recess, tapped and counterbored holes, the machined `[fits]`.
+- `examples/router` (in aicad's repository): a desktop router's machined 6061 plates (its stages' beds, plates
+  and motor plates, the uprights, the foot brackets), each exported for the shop to `out/machine/<part path>.step`
+  (step 7).
 - `working-to-a-standard` (listed once a part follows a spec card or names one; otherwise read it by name): a part made to a published standard.

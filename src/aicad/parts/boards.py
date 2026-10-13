@@ -1,26 +1,51 @@
-"""Feet and controller boards (G2b spec §1): `Foot` (3M Bumpon self-adhesive, Keystone screw-on) and `Board` (an
-Arduino Uno with a CNC shield, the EiBotBoard, BTT SKR Mini E3 V3, MKS DLC32), each with its sourced outline and
-holes. Pure Python."""
-from aicad.catalog import M3
+"""Feet and controller boards (G2b spec §1): `Foot` (3M Bumpon self-adhesive, Keystone screw-on; R1: rated feet,
+Sorbothane, Newport, RS PRO) and `Board` (an Arduino Uno with a CNC shield, the EiBotBoard, BTT SKR Mini E3 V3, MKS
+DLC32), each with its sourced outline and holes. Pure Python."""
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder, Holes
 from aicad.core.part import Part
-from aicad.core.units import mm
+from aicad.core.units import Quantity, mm, value_text
 from aicad.core.xyz import xyz
-from aicad.hole import clearance
-from aicad.parts.data import _plain
+from aicad.errors import caller_source
+from aicad.parts.data import PartError, _bare_cbore, _maker_holes, _plain, _screw_hardware
 from aicad.parts.drive_data import ARDUINO_UNO, BoardSpec, FootSpec, board, foot
 
 WELL = 8 * mm  # the clear well round each board hole in the components envelope (assumed: an M3 head and its key)
 
 
+def _window(s) -> None:
+    """Batch 8 (carry-over 10): a foot's load window is two masses, each above zero, the least first; else refused,
+    naming the field (a plain number crashed feet_ok, a force was read as grams)."""
+    def kg(q) -> str:
+        return f"{q.value / 1000:.3g}kg"
+
+    for name in ("load_min", "load_max"):
+        q = getattr(s, name)
+        if q is None:
+            continue
+        if not isinstance(q, Quantity) or q.dim != "mass":
+            raise PartError(f"FootSpec {s.name}: {name}= {value_text(q)} is not a mass: its maker's load per foot as "
+                            f"a mass, FootSpec(..., {name}={2 if name == 'load_min' else 6}*kg)",
+                            source=caller_source())
+        if not q.value > 0:
+            raise PartError(f"FootSpec {s.name}: {name}= {kg(q)}: a foot's load window is above zero, FootSpec(..., "
+                            f"{name}={2 if name == 'load_min' else 6}*kg)", source=caller_source())
+    if s.load_min is not None and s.load_max is not None and s.load_min.value > s.load_max.value:
+        raise PartError(f"FootSpec {s.name}: load_min= {kg(s.load_min)} is over load_max= {kg(s.load_max)}: the least "
+                        f"load per foot first, FootSpec(..., load_min={kg(s.load_max)[:-2]}*kg, "
+                        f"load_max={kg(s.load_min)[:-2]}*kg)", source=caller_source())
+
+
 class Foot(Part):
-    """A bumper foot (`Foot("SJ5003")`, `Foot("720")`): origin at the face it mounts by, +z into the part it holds,
-    its body below (−z). A dome or a cylinder is its d x h envelope; a square a d x d x h block; a Keystone screw-on
-    foot a cylinder with its screw's hole and, from its bottom, the counterbore its head sits in. Ports `base` (the
-    mounting face, n +z: `joint(self.plate.foot_a, self.feet[0].base)`) and on a screw foot `screw` (the
-    counterbore's floor, n −z, hardware its screw). A dome is modelled as its full d x h cylinder, an envelope: its
-    volume, and so its mass, reads about three times a real dome's (SJ5027: 1.75g against about 0.6g)."""
+    """A bumper foot (`Foot("SJ5003")`, `Foot("720")`, `Foot("SORBOTHANE_150_70")`): origin at the face it mounts by,
+    +z into the part it holds, its body below (−z). A dome or a cylinder is its d x h envelope; a square a d x d x h
+    block; a Keystone screw-on foot a cylinder with its screw's hole and, from its bottom, the counterbore its head
+    sits in; a Sorbothane hemisphere its d x h envelope (self-adhesive); a stud mount (Newport, RS PRO) its d x h
+    body, its stud's thread its spec's `screw` (the part it holds is tapped for it). A rated foot's spec carries its
+    load window (`feet_ok`). Ports `base` (the mounting face, n +z: `joint(self.plate.foot_a, self.feet[0].base)`)
+    and on a screw foot `screw` (the counterbore's floor, n −z, hardware its screw). A dome is modelled as its full
+    d x h cylinder, an envelope: its volume, and so its mass, reads about three times a real dome's (SJ5027: 1.75g
+    against about 0.6g)."""
 
     process = "none"
     material = "rubber"
@@ -33,6 +58,7 @@ class Foot(Part):
 
     def build(self):
         s = self.spec
+        _window(s)
         d, h = _plain(s.d), _plain(s.h)
         if s.family == "square":
             self.body = Box(d, d, h).at(0 * mm, 0 * mm, -h)
@@ -40,11 +66,13 @@ class Foot(Part):
             self.body = Cylinder(d / 2, h).at(0 * mm, 0 * mm, -h)
         self.base_frame = Datum.frame(normal="+z")
         self.port("base", self.base_frame, hardware=s)
-        if s.family == "screw":
-            self.hole = Holes(_plain(s.hole_d)).through(self.body.top)
-            self.counterbore = Holes(_plain(s.cb_d), _plain(s.cb_depth)).through(self.body.bottom)
+        if s.family == "screw":  # R1: its hole for its screw, the head in its counterbore from below
+            self.hole = Holes(_maker_holes(s.screw, s.hole_d, (s.cb_d, s.cb_depth))).through(self.body.bottom)
+            bare = _bare_cbore(s.screw, s.cb_d, s.cb_depth)
+            if bare is not None:  # a foot of your own naming no screw: a bare hole, and the counterbore its own cut
+                self.counterbore = Holes(*bare).through(self.body.bottom)
             self.screw_frame = Datum.frame(at=(0 * mm, 0 * mm, -h + _plain(s.cb_depth)), normal="-z")
-            self.port("screw", self.screw_frame, hardware=s.screw)
+            self.port("screw", self.screw_frame, **_screw_hardware(s.screw))
 
 
 class Board(Part):
@@ -74,10 +102,11 @@ class Board(Part):
         points = [xyz(x=u, y=v) for u, v in s.pattern()]
         self.slab = Box(_plain(s.length), _plain(s.width), t)
         # from the top, before the components envelope covers it: the screws go down into standoffs
-        self.mounting_holes = Holes(clearance(M3, "close"), at=points).through(self.slab.top)
+        # R1: the board's own drawn hole (the Uno's Ø3.2, the EBB's Ø3.302) for its spec's screw
+        self.mounting_holes = Holes(_maker_holes(s.screw, s.hole_d), at=points).through(self.slab.top)
         self.parts = Box(_plain(s.length), _plain(s.width), _plain(s.parts_h)).at(0 * mm, 0 * mm, t)
         self.top_frame = Datum.frame(at=(0 * mm, 0 * mm, t), normal="+z")
         self.wells = Holes(WELL, _plain(s.parts_h), at=points).through(self.parts.top)
-        self.port("mounting", self.mounting_holes, face=self.slab.bottom, hardware=M3)
+        self.port("mounting", self.mounting_holes, face=self.slab.bottom, **_screw_hardware(s.screw))
         self.port("top", self.top_frame)
         self.port("bottom", self.slab.bottom, load="up")

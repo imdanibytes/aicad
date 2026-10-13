@@ -400,7 +400,7 @@ def _moved_belts(node, moves) -> list:
     from aicad.kits.mech.belt import Belt
 
     return [u.part for u in _units_of(node).values() if isinstance(u.part, Belt)
-            and any(rel(node, p) in moves for p in (*u.part.wrap_parts, *u.part.end_owners))]
+            and any(rel(node, p) in moves for p in (*u.part.wrap_parts, *u.part.clamp_owners))]
 
 
 def positions_named(node, decl) -> None:
@@ -418,10 +418,11 @@ def positions_named(node, decl) -> None:
     for moved in () if at is None else at.moveds if isinstance(at, AnyOf) else (at,):
         vouched = set()
         for m in moved.motions:
-            _children(node.part, m.moving, type(m).__name__.lower(), decl.source, motion=m, call="")
+            named = (*m.moving, *getattr(m, "chains", ()))  # R1 batch 6: an exported slide carries its drag chains
+            _children(node.part, named, type(m).__name__.lower(), decl.source, motion=m, call="")
             for p in own_axis(node.part, m):
                 _child(node, p, decl)
-            vouched.update(id(p) for p in m.moving)
+            vouched.update(id(p) for p in named)
         for unit, _ in moved.moves:
             if id(unit) not in vouched:
                 _child(node, unit, decl)
@@ -537,10 +538,11 @@ def _reach(node, decl, profile, only=None) -> _Reached:
 
     belts = _moved_belts(node, moves)
     bands = None
-    if belts:  # G2b: the band as the clamps and wraps stand at this position, not as built
+    if belts or getattr(moves, "rolls", None):  # G2b: the band as its clamps and wraps stand; R1: a chain re-solved
         # `_Bands` reads a RigidSweep's `belts`, `steps` (for a step's label) and `between`: a pose is one step with
-        # no motions of its own, so a stand-in with those three serves; `hold=False` says it is a pose, not a stroke
-        pose = SimpleNamespace(belts=belts, steps=[(decl.at.label, ())], between=None)
+        # no motions of its own, so a stand-in with those three (and `source`, for a chain refused at it) serves;
+        # `hold=False` says it is a pose, not a stroke
+        pose = SimpleNamespace(belts=belts, steps=[(decl.at.label, ())], between=None, source=decl.source)
         bands = _Bands(node, pose, hold=False)
     left = _left_out(node, decl)
     try:

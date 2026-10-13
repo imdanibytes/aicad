@@ -121,9 +121,10 @@ def _service_temp(part, g, name: str, profile) -> tuple[float, str]:
     return got.value, "room"
 
 
-def _cases(node, decl, declared, g, path: list, reader, profile) -> list[Case]:
+def _cases(node, decl, declared, g, path: list, reader, profile, lost: list | None = None) -> list[Case]:
     """The load cases `decl` checks: each belt alone (its tension), the weight, each drive's peak, the agent's loads
-    by kind; `loads=` narrows them."""
+    by kind; `loads=` narrows them. A case none of whose loads reaches the path is left out, its loads `(Force, why)`
+    kept in `lost` (R1 batch 9: `measure_holds` fails on them when no case is left)."""
     from aicad.kits.mech.belt import Belt
     from aicad.kits.mech.sizing import Drives
     from aicad.structure.holds import WEIGHT, Load
@@ -131,7 +132,7 @@ def _cases(node, decl, declared, g, path: list, reader, profile) -> list[Case]:
     on = set(path)
     chosen = decl.loads
     belts = [c.part for c in node.children.values() if isinstance(c.part, Belt)]
-    drives = [x for x in declared if isinstance(x, Drives)]
+    drives = [x for x in declared if isinstance(x, Drives) and not x.rule]  # R1: a screw drive's torque, once
     loads = [x for x in (chosen or ()) if isinstance(x, Load)]
     if chosen is None:
         want_belts, want_weight, want_drives = belts, True, drives
@@ -154,6 +155,8 @@ def _cases(node, decl, declared, g, path: list, reader, profile) -> list[Case]:
                              "off the path, joined to nothing on it"))
         if carried:
             cases.append(Case(name, kind, carried, balanced(carried), left, belt, tension))
+        elif lost is not None:
+            lost.extend(left)
 
     for belt in want_belts:  # A1: named by its path below the checking node (two placed copies are two)
         tension = (belt.tension if getattr(belt, "tension", None) is not None else belt.spec.t_general).value
@@ -239,6 +242,9 @@ def _forces_at(fe: np.ndarray, t: float) -> tuple:
     return (-fe[0], -fe[1], -fe[2], -fe[3], -fe[4] * (1 - t) + fe[10] * t, -fe[5] * (1 - t) + fe[11] * t)
 
 
+NOISE = 1e-9  # a moment under this share of a station's other actions (N·mm) is a solve's rounding (tolerance)
+
+
 def _stress(sec, axes, forces, kt: float = 1.0) -> tuple[float, float, float]:
     """`(σ_eq, gradient depth, the Kt it took)`: the largest von Mises stress over the section's boundary (normal from
     N and the two moments on the effective section, `kt` times it on a hole's edge; shear 1.5V/A + T·t/J), and the
@@ -260,10 +266,13 @@ def _stress(sec, axes, forces, kt: float = 1.0) -> tuple[float, float, float]:
     at_hole = kt * max((sigma(p, q) for p, q in sec.hole_edge), default=0.0)
     took = kt if at_hole > best else 1.0
     best = max(best, at_hole)
-    thin = min(sec.extent(e1), sec.extent(e2))
+    thin = sec.thinnest  # the outline's least width, any way (fuzz B7: not along the principal axes, a square's any)
     tau = 1.5 * math.hypot(Vy, Vz) / sec.area_eff + abs(T) * thin / sec.j
     grad = M1 * f / sec.i1_eff - M2 * e1 / sec.i2_eff
-    depth = sec.extent(grad / np.linalg.norm(grad)) if np.linalg.norm(grad) > 1e-12 else thin
+    # the depth along the bending gradient where it bends; where its moment is rounding next to what else it carries
+    # (a station at a moment's zero, or none), its depth for any bending: a noise gradient's direction set L/d (B9)
+    bends = float(np.linalg.norm(moment)) > NOISE * (abs(T) + (abs(N) + math.hypot(Vy, Vz)) * sec.depth)
+    depth = sec.extent(grad / np.linalg.norm(grad)) if bends and np.linalg.norm(grad) > 1e-12 else sec.deepest
     return math.sqrt(best * best + 3 * tau * tau), depth, took
 
 
@@ -315,7 +324,9 @@ def _readings(model, case: Case, bound: str, path: Path, profile, decl) -> Readi
             frame = model.tied(bound, extra=tuple(extra))
     r.held_by = [sp[0].what for sp in extra]
     r.sol = sol
-    r.rotation = float(np.abs(sol.u[:, 3:]).max())
+    # the largest rotation's size, not its largest world component: a frame turned 45deg read a fold 1/sqrt2 small
+    # (fuzz B6)
+    r.rotation = float(np.linalg.norm(sol.u[:, 3:], axis=1).max())
     r.deflection = max((float(np.linalg.norm(sol.u[k][:3])) for k in loads), default=0.0)
     if case.belt is not None:
         r.slack = sum(float(c.force @ sol.u[k][:3]) for k, cs in model.load_nodes.items() for c in cs
@@ -338,16 +349,23 @@ def _readings(model, case: Case, bound: str, path: Path, profile, decl) -> Readi
             fe = sol.beam_ends[index[id(mb.beam)]]
             axes = _axes(frame.nodes[mb.beam.i], frame.nodes[mb.beam.j], mb.beam.y)[1]
             s0, s1 = mb.h0, mb.h1
-            for g in mb.groups:
-                t = min(1.0, max(0.0, (g.s - s0) / (s1 - s0)))
+            # its stations, then its ends (fuzz B2: a point load's moment peaks at a beam's end, a support's face or
+            # a load's node, which a station touches or not as the overlap rounds), each on the section there
+            reads = [(g.s, min(1.0, max(0.0, (g.s - s0) / (s1 - s0))), g, True) for g in mb.groups]
+            reads += [(h, t, g, False) for h, t, at in ((s0, 0.0, mb.ends[0]), (s1, 1.0, mb.ends[1])) for g in at]
+            for at, t, g, own in reads:
                 forces = _forces_at(fe, t)
                 sigma, depth, kt = _stress(g.section, axes, forces, d.KT_HOLE.value)
-                squeezed[g.s] = (g.w, max(squeezed.get(g.s, (0.0, 0.0))[1], -forces[0]))
-                zone = next((why for h, why in zones if abs(h - g.s) < max(depth, 1e-6)), "")
-                st = Station(name, g.s, sigma, allow, sigma / allow.value.value, forces, kt, zone, depth, g.section)
-                if not zone and (worst is None or st.use > worst.use):
+                if own:
+                    squeezed[g.s] = (g.w, max(squeezed.get(g.s, (0.0, 0.0))[1], -forces[0]))
+                # a joint's or a contact's Saint-Venant zone is the joint check's; a load's or a support's is read,
+                # M·c/I on the gross section at its node or face (fuzz B2: skipped, nothing rated a cantilever's root
+                # or a short stub)
+                zone = next((why for h, why in zones if why not in READ and abs(h - at) < max(depth, 1e-6)), "")
+                st = Station(name, at, sigma, allow, sigma / allow.value.value, forces, kt, zone, depth, g.section)
+                if not zone and (worst is None or _more(st.use, worst.use)):
                     worst = st
-                if peak is None or st.use > peak.use:
+                if peak is None or _more(st.use, peak.use):
                     peak = st
         if squeezed:  # a strut is compressed along its length: a ply's local compression in a lap is not one
             total = sum(w for w, _ in squeezed.values())
@@ -655,6 +673,7 @@ def _found(model, bound: str, held, part: str, mode=None) -> str:
         supports = ", ".join(dict.fromkeys(named)) or "none"
     near = model.near.get(part, [])
     on = [nb for nb in near if nb in model.members and nb != part]
+    on.sort(key=lambda nb: frozenset((part, nb)) not in model.read_jointed)  # its joint() read as a contact first
     off = [nb for nb in near if nb not in model.members]
     rides = _riding(model, bound, part, mode)
     if rides:  # A1: free along its sliding joints, the axis' own motion (the Task 8 review's minor 2: not a screw)
@@ -662,6 +681,10 @@ def _found(model, bound: str, held, part: str, mode=None) -> str:
         fix = (f"{part} slides along {axis} on its sliding joints ({', '.join(slid)}): that is its axis' motion, "
                f"which its drive holds, not the frame: size a push along it with mech.drives and load {part} across "
                f"its rods here, or hold it where its drive does (supports=[Support(<a port of {part}>)])")
+    elif on and frozenset((part, on[0])) in model.read_jointed:
+        fix = (f"the joint() between {part} and {on[0]} is read as their contact (its faces touch), which only bears: "
+               f"screw {part} to {on[0]} (holes that line up: screw_fits(..., load=) rates them), or hold it: "
+               f"supports=[Support(<a port of {part}>)]")
     elif on:
         fix = (f"screw {part} to {on[0]} (holes that line up: screw_fits(..., load=) rates them), or a joint(), "
                f"or hold it: supports=[Support(<a port of {part}>)]")
@@ -751,17 +774,23 @@ def measure_holds(node, decl, profile, declared=(), reader=None):
         return _result(node, decl, FAIL, why)
     links = _path_links(g, path)
     lonely = _disconnected(path, links)
+    between = _between(g, path, lonely) if lonely else []
+    unread = _t_slot(g, path + between, links)
+    if unread:  # R1 batch 9: members joined only by T-slot hardware off the path, touching or apart, say it alike
+        return _result(node, decl, FAIL, _t_slot_text(g, path, lonely, between, unread), code="bad-load")
     if lonely:
+        named = (f" (off it: {', '.join(between)}): {_holds_call(path + between)}" if between else "")
         return _result(node, decl, FAIL, f"the path is not connected: {', '.join(lonely)} joins none of "
                        f"{', '.join(p for p in path if p not in lonely)} (no screw, contact, press fit, sliding fit "
-                       f"or joint() between them): list the parts between, or join them",
+                       f"or joint() between them): list the parts between{named}, or join them",
                        code="bad-load")
+    lost: list = []
     try:
-        cases = _cases(node, decl, declared, g, path, reader, profile)
+        cases = _cases(node, decl, declared, g, path, reader, profile, lost)
     except LoadError as err:
         return _result(node, decl, FAIL, err.message, code="bad-load")
-    if not cases:
-        return _result(node, decl, PASS, "no load reaches the path: nothing to hold")
+    if not cases:  # R1 batch 9: it passed "nothing to hold" (probe a's tip load on a beam that never carried it)
+        return _result(node, decl, FAIL, _unreached_text(g, path, lost), code="bad-load")
     try:
         held = _supports(node, decl, g, path) if decl.supports or any(not c.balance for c in cases) else []
     except LoadError as err:
@@ -796,6 +825,9 @@ def _placed(b, v) -> np.ndarray:
 
     out = np.asarray(placed_direction(b, v), float)
     return out / np.linalg.norm(out)
+
+
+READ = ("a load", "a support")  # the zones whose stresses holds reads (fuzz B2); a joint's or a contact's it skips
 
 
 def _zones(model, name: str, m) -> list:
@@ -905,6 +937,114 @@ def _slide_rating(s, tf, r, path, profile, over: dict, warns: list, inputs: list
         over[id(s)] = (force, f"the sliding joint {s.a}–{s.b} bears {_n(force)} on its {s.d:g} x {s.length:.3g}mm "
                               f"bore {at}, over {_n(allow)} ({data.name}'s {data.compressive.value:g}MPa, {_sc(data)}, "
                               f"/ SF {sf.value:g}): a longer bore, or a linear bearing")
+
+
+def _holds_call(names) -> str:
+    """A holds call on `names` (the checking node's children) as the agent writes it, loads and supports elided."""
+    return f"holds({', '.join('self.' + n for n in names)})"
+
+
+def _route(g, start: str, path) -> tuple:
+    """The parts off `path` on a shortest route from child `start` to a part on it, `start` first (structural parts
+    only: not a belt, not a foot); () when none reaches it."""
+    from collections import deque
+
+    from aicad.kernel.loads import _structural
+    from aicad.parts import Foot
+
+    seen, queue = {start: (start,)}, deque([start])
+    while queue:
+        cur = queue.popleft()
+        for nb in g.neighbours(cur):
+            if nb in seen or not _structural(g, nb) or isinstance(g.kids[nb].part, Foot):
+                continue
+            if nb in path:
+                return seen[cur]
+            seen[nb] = seen[cur] + (nb,)
+            queue.append(nb)
+    return ()
+
+
+def _between(g, path: list, lonely: list) -> list:
+    """The parts off the path on a shortest route joining each part of `lonely` to the rest (R1 batch 9: "list the
+    parts between" names them), in route order, each once."""
+    out: list = []
+    for p in lonely:
+        rest = [x for x in path if x not in lonely]
+        route = _route(g, p, rest)
+        out += [x for x in route[1:] if x not in path and x not in out]
+    return out
+
+
+def _t_slot(g, members: list, links: dict) -> list:
+    """R1 batch 9: the pairs of `members` that share no joint holds reads (no screw, press fit, sliding fit or
+    joint() between them: a contact at most) while T-slot hardware off them joins them (`TNut`s in their slots,
+    `Bracket`s, screwed to each other): `[(a, b, touching, hardware)]` in members' order. Batch 8 reads such a joint
+    only with its hardware on the path; off it, b's and c's frames passed "4 parts, 0 joints" on their contacts."""
+    from aicad.parts import Bracket, TNut
+
+    on = set(members)
+    hardware = [n for n, k in g.kids.items() if n not in on and isinstance(k.part, (TNut, Bracket))]
+    out, seen = [], set()
+    for start in hardware:
+        if start in seen:
+            continue
+        group, todo = {start}, [start]  # one connected group of hardware (in the tree's order), the members it joins
+        while todo:
+            for nb in g.neighbours(todo.pop()):
+                if nb in hardware and nb not in group:
+                    group.add(nb)
+                    todo.append(nb)
+        seen |= group
+        held = [m for m in members if any(g.link(h, m) for h in group)]
+        for a, b in combinations(held, 2):
+            link = links.get((a, b)) or links.get((b, a)) or g.link(a, b)
+            if link.screws or link.touch is not None or link.jointed is not None or link.slides:
+                continue
+            for row in out:
+                if row[:2] == (a, b):
+                    row[3].extend(h for h in hardware if h in group and h not in row[3])
+                    break
+            else:
+                out.append((a, b, bool(link.contacts), [h for h in hardware if h in group]))
+    return out
+
+
+def _t_slot_text(g, path: list, lonely: list, between: list, unread: list) -> str:
+    """The T-slot refusal (R1 batch 9), alike for members that touch and members apart: which pairs, what joins
+    them off the path, and the call with the parts between and the hardware on it."""
+    touching = [(a, b, hw) for a, b, touch, hw in unread if touch]
+    apart = [(a, b, hw) for a, b, touch, hw in unread if not touch]
+    said = []
+    if lonely and between:
+        rest = [p for p in path if p not in lonely]
+        said.append(f"{', '.join(lonely)} joins {', '.join(rest)} only through {', '.join(between)}, off the path")
+    for rows, how in ((touching, "only touch"), (apart, "do not touch")):
+        if rows:
+            pairs = " and ".join(f"{a}–{b}" for a, b, _ in rows)
+            hw = [h for h in g.kids if any(h in hs for *_, hs in rows)]
+            said.append(f"{pairs} share no joint on the path: they {how}, joined by T-slot hardware off it "
+                        f"({', '.join(hw)})")
+    hardware = [h for h in g.kids if any(h in hs for *_, hs in unread)]  # in the tree's order
+    call = _holds_call(list(dict.fromkeys(path + between + hardware)))
+    return (f"{'; '.join(said)}. T-slot joints (a T-nut in its slot, a bracket) are read only on the path, their "
+            f"capacity unknown until R2's joint_ok: put them on it, {call} with the same loads and supports")
+
+
+def _unreached_text(g, path: list, lost: list) -> str:
+    """No load reaches the path (R1 batch 9: it passed "nothing to hold"): each load, the part it is on, why it
+    stays off, and the call with the parts it goes through on the path."""
+    said, add = [], []
+    for f, why in lost:
+        said.append(f"{_n(float(np.linalg.norm(f.force)))} ({f.what}, on {f.part}: {why})")
+        add += [x for x in _route(g, f.part, path) if x not in path and x not in add]
+    loads = "; ".join(said) or "no load given acts on any part"
+    if not add:  # joined to nothing on it: listing it would leave the path unconnected
+        loaded = list(dict.fromkeys(f.part for f, _ in lost))
+        return (f"no load reaches the path: {loads}. Nothing on the path carries it: join "
+                f"{', '.join(loaded) or 'the loaded part'} to a part on the path, or load a port of a part on it")
+    return (f"no load reaches the path: {loads}. Nothing on the path carries it: put {', '.join(add)} on the path, "
+            f"{_holds_call(path + add)}, or load a port of a part on it")
 
 
 def _disconnected(path: list, links: dict) -> list:
@@ -1038,9 +1178,10 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
                 _slide_rating(what, tf, r, path, profile, slid_over, warns, inputs, unknown)
             elif kind in ("touch", "jointed") and np.linalg.norm(tf[:3]) > 1e-6 and id(what) not in unknown:
                 unknown.add(id(what))  # once a bond, at the first reading it carries in
+                how, why = (("a press fit", "no data for a press fit or glue") if kind == "touch" else
+                            (what.how, what.unknown))  # R1 batch 8: a T-nut in its slot says so
                 warns.append(("capacity-unknown", f"{what.a}–{what.b} carries {_n(float(np.linalg.norm(tf[:3])))} by "
-                                                  f"{'a press fit' if kind == 'touch' else 'a joint() alone'} "
-                                                  f"({r.case.name}): capacity unknown (no data for a press fit or glue)"))
+                                                  f"{how} ({r.case.name}): capacity unknown ({why})"))
     fails += [(1, text) for _, text in slid_over.values()]
     if decl.deflection is not None:
         limit = decl.deflection.value
@@ -1144,8 +1285,19 @@ def _section_text(st) -> str:
         return ""
     kt = (f", x Kt {d.KT_HOLE.value:g} at a hole's edge ({d.cite(d.KT_HOLE.source)})" if st.kt > 1 else
           f"; Kt {d.KT_HOLE.value:g} at a hole's edge ({d.cite(d.KT_HOLE.source)}) where it has one")
+    if sec.kind == "catalog" and sec.cite:
+        # R1: a bought extrusion's section is its catalogue's and its J its own source's (Misumi's a labelled typical),
+        # each named; its torsion stress reads the outline as the wall, conservative for an open profile (T5 review)
+        how, j_how = sec.cite
+        return (f"section: A {record_text(Quantity(sec.area_eff, 'area'))}, I1 {sec.i1_eff:.3g}mm⁴, I2 "
+                f"{sec.i2_eff:.3g}mm⁴ ({how}), J {sec.j:.3g}mm⁴ ({j_how}); von Mises of N/A + M·c/I and 1.5V/A + "
+                f"T·t/J with t the outline's smaller side (conservative: an open profile's walls are thinner) at the "
+                f"section's edge{kt}")
+    # R1 batch 9 (probe c): only a section with an infill core is an effective one; a metal's, or a print's at full
+    # infill, is its solid section (it read "walls round an infill core" on 6061)
+    how = "effective: walls round an infill core" if sec.core else "the solid section"
     return (f"section: A {record_text(Quantity(sec.area_eff, 'area'))}, I1 {sec.i1_eff:.3g}mm⁴, I2 {sec.i2_eff:.3g}mm⁴ "
-            f"(effective: walls round an infill core), J {sec.j:.3g}mm⁴ ({sec.kind}); von Mises of N/A + M·c/I and "
+            f"({how}), J {sec.j:.3g}mm⁴ ({sec.kind}); von Mises of N/A + M·c/I and "
             f"1.5V/A + T·t/J at the section's edge{kt}")
 
 

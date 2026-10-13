@@ -8,7 +8,7 @@ from aicad.core.part import Part
 from aicad.core.sketch import Sketch
 from aicad.core.units import mm
 from aicad.hole import tapped
-from aicad.parts.data import CouplerSpec, NemaSpec, _plain, coupler, nema, set_screw
+from aicad.parts.data import CouplerSpec, NemaSpec, _maker_holes, _plain, _screw_hardware, coupler, nema, set_screw
 
 # How far a NEMA 23's body stands back from each flange hole's axis behind the flange: an M5 washer's Ø10 (typical,
 # so a nut and washer fit behind; the drawings read give the flange, not the body's corners)
@@ -23,8 +23,13 @@ class Nema(Part):
     (the flange face, n +z: `joint(self.plate.seat, self.motor.face)`), `shaft` (the boss face on the axis, n along the
     shaft), `shaft_tip`, `screws` (the tapped holes, the Holes `screw_holes`: `screw_fits(M3, 8*mm, through=plate.holes,
     into=motor.screw_holes)`).
+    R1: a NEMA 23 `model` (`Nema(23, model="23HS22-2804S")`, `Nema(23, model="PKP268D28M-L")`: `aicad catalog
+    nema23`) brings its length, shaft, holding torque, rotor inertia and Novanta's pull-out curves by supply (read by
+    `drives(..., supply=)`), a braked model its `spec.brake`; `brake=` a power-off brake's static torque from your
+    datasheet.
     NEMA 23 is through-bolted: its `screws` are the drawing's Ø5.0 holes through its `flange_t` flange (typical
-    5mm), and the body behind is relieved at the corners so an M5 nut and washer sit behind each hole.
+    5mm), each `hole.clearance(M4, d=5*mm)` (R1: Novanta's 5.0 +/-0.25 clears an M4, not an M5), and the body behind
+    is relieved at the corners so a nut and washer (up to M5's) sit behind each hole.
 
     Its material is `stepper_motor`, an effective density: the solid body weighs what a motor does (280g for a
     NEMA 17-40, Leison/Hanpose 17HS4401)."""
@@ -33,9 +38,11 @@ class Nema(Part):
     material = "stepper_motor"
     spec: NemaSpec = nema(17)
 
-    def __init__(self, size=None, length=None, torque=None, inertia=None, **params):
-        if size is not None or length is not None or torque is not None or inertia is not None:
-            params["spec"] = nema(17 if size is None else size, length, torque, inertia)
+    def __init__(self, size=None, length=None, torque=None, inertia=None, *, model=None, brake=None, **params):
+        if any(v is not None for v in (size, length, torque, inertia, model, brake)):
+            # a model with no size is refused naming Nema(23, model=...): the models are NEMA 23s
+            params["spec"] = nema(17 if size is None and model is None else size, length, torque, inertia,
+                                  model=model, brake=brake)
         super().__init__(**params)
 
     def build(self):
@@ -61,15 +68,16 @@ class Nema(Part):
         self.connector = Box(w, proud, h).at(0 * mm, -(f / 2 + proud / 2), -L)
         if s.tapped is not None:
             self.screw_holes = Holes(tapped(s.screw), _plain(s.tapped), at=s.pattern()).through(self.body.top)
-        else:  # NEMA 23: the drawing's Ø5.0 through the flange (the motor's own hole, not an ISO 273 fit)
-            self.screw_holes = Holes(_plain(s.flange_hole), at=s.pattern()).through(self.body.top)
+        else:  # NEMA 23 (R1): the drawing's Ø5.0 for its screw (M4), from the flange's back: the bolt's head behind
+            # the flange, in the relieved corner, its shank through into the plate (a spec naming no screw: bare)
+            self.screw_holes = Holes(_maker_holes(s.screw, s.flange_hole), at=s.pattern()).through(self.back_frame)
         self.face_frame = Datum.frame(normal="+z")
         self.shaft_frame = Datum.frame(at=(0 * mm, 0 * mm, _plain(s.pilot_h)), normal="+z")
         self.tip_frame = Datum.frame(at=(0 * mm, 0 * mm, _plain(s.pilot_h) + _plain(s.shaft_length)), normal="+z")
         self.port("face", self.face_frame, hardware=s)
         self.port("shaft", self.shaft_frame)
         self.port("shaft_tip", self.tip_frame)
-        self.port("screws", self.screw_holes, hardware=s.screw)
+        self.port("screws", self.screw_holes, **_screw_hardware(s.screw))
 
 
 class Coupler(Part):
@@ -77,15 +85,17 @@ class Coupler(Part):
     from the bottom, d2 from the top. Ports `end_a`/`end_b` (its end faces), `seat_a`/`seat_b` (where each shaft's
     tip sits, 0.5mm either side of the middle: `joint(self.motor.shaft_tip, self.coupler.seat_a)`), `set_a`/`set_b`
     (the set screws' sockets on its side, n +x, hardware an M3 set screw, ISO 4026's 1.5mm key; M4 with a 6.35mm
-    bore: `reach(self.coupler.set_a)`)."""
+    bore: `reach(self.coupler.set_a)`). R1: Misumi's clamping slit, Oldham and jaw couplings with their rated torque
+    and stiffness, `Coupler(6.35*mm, 8*mm, kind="slit")` (the 25mm class, 2N·m; `od=20*mm` the 20mm's 1N·m), their
+    `set_a`/`set_b` the clamp screws (cap screws, M2.5 or M3)."""
 
     process = "none"
     material = "aluminium_6061"
     spec: CouplerSpec = coupler()
 
-    def __init__(self, d1=None, d2=None, kind="helical", **params):
-        if d1 is not None or d2 is not None or kind != "helical":
-            params["spec"] = coupler(5 * mm if d1 is None else d1, 8 * mm if d2 is None else d2, kind)
+    def __init__(self, d1=None, d2=None, kind="helical", od=None, spider=None, **params):
+        if d1 is not None or d2 is not None or kind != "helical" or od is not None or spider is not None:
+            params["spec"] = coupler(5 * mm if d1 is None else d1, 8 * mm if d2 is None else d2, kind, od, spider)
         super().__init__(**params)
 
     def build(self):
@@ -105,5 +115,7 @@ class Coupler(Part):
         self.port("end_b", self.end_b_frame)
         self.port("seat_a", self.seat_a_frame)
         self.port("seat_b", self.seat_b_frame)
-        self.port("set_a", self.set_a_frame, hardware=set_screw(s.set_screw))  # a grub screw: ISO 4026's key
-        self.port("set_b", self.set_b_frame, hardware=set_screw(s.set_screw))
+        # a grub screw (ISO 4026's key), or a clamping hub's cap screw (R1: DIN 912's key)
+        screw = s.set_screw if s.clamped else set_screw(s.set_screw)
+        self.port("set_a", self.set_a_frame, hardware=screw)
+        self.port("set_b", self.set_b_frame, hardware=screw)

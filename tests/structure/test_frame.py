@@ -349,3 +349,23 @@ def test_a_null_space_lapack_fails_to_converge_on_is_found_another_way(monkeypat
     assert got.shape == want.shape == (3, 1)
     assert np.abs(C @ got).max() < 1e-12
     assert abs(float(got[:, 0] @ want[:, 0])) == pytest.approx(1.0)
+
+
+def test_a_free_motion_the_loads_do_no_work_on_is_left_out_of_the_answer():
+    """Fuzz B8 (FREE-TWIST): a 60mm HFS5-2020 (aluminium: E 69000, G 26000, A 183, I 7420, J 742) pinned at both ends
+    through its supports' ties is free to twist about its axis; 1N at its slot's mouth (10mm off the axis, on an arm)
+    along -x, through the axis, does no work on that twist, so none of it is in the answer. The scaled solve left an
+    arbitrary share in (orthogonal to it only in its diagonally scaled space): the mouth moved 1.2e-6mm across."""
+    f = Frame()
+    a, mid, b = (f.node((0, 0, z)) for z in (0, 30, 60))
+    for p, q in ((a, mid), (mid, b)):
+        f.beams.append(Beam(p, q, 69000.0, 26000.0, 183.0, 7420.0, 7420.0, 742.0, KAPPA * 183, KAPPA * 183, (1, 0, 0)))
+    mouth = f.node((10.0, 0, 30))
+    g0, g1 = f.node((0, 0, 0)), f.node((0, 0, 60))
+    f.ties += [Tie(mid, mouth, arm=True), Tie(g0, a, held=(0, 1, 2)), Tie(g1, b, held=(0, 1, 2))]
+    sol = solve(f, {g0: range(6), g1: range(6)}, {mouth: np.array([-1.0, 0, 0, 0, 0, 0])})
+    u = np.asarray(sol.u)
+    assert np.abs(u[:, 5]).max() <= 1e-9 * np.abs(u[:, 3:]).max()  # no twist about z
+    assert abs(u[mouth][1]) <= 1e-9 * abs(u[mouth][0])  # nothing across the load
+    expected = 60 ** 3 / (48 * 69000.0 * 7420.0) + 60 / (4 * KAPPA * 26000.0 * 183)
+    assert -u[mouth][0] == pytest.approx(expected, rel=1e-9)

@@ -1,29 +1,29 @@
 ---
 name: building-mechanisms
-description: Use when a design moves (a carriage on rods or a rail, a lead screw, a motor driving a shaft, a stage, a slide, a belt drive (GT2 pulleys, a belt clamped at a carriage, a tensioner), a servo pen lift, a plotter's axis) or takes bought-in motion parts (a stepper, a coupler, LM8UU bearings, rods, a flange nut, 608s, pulleys, idlers, a servo): place the bought-in parts from aicad.parts, declare a belt with mech.Belt and prove it with belt_ok, size the motor with drives, prove the stroke with mech.Slide or a Train, and every screw's reach.
+description: Use when a design moves (a carriage on rods or a rail, a lead or ball screw, a motor driving a shaft, a stage, a slide, a belt drive (GT2 pulleys, a belt clamped at a carriage, a tensioner), a servo pen lift, a plotter's axis, a CNC router's axes, its spindle and cutter) or takes bought-in motion parts (a stepper, a coupler, LM8UU bearings, rods, a flange nut, a ball screw and its BK/BF supports, MGN rails, 608s, pulleys, idlers, a servo, a spindle, a drag chain, rated feet): place the bought-in parts from aicad.parts, declare a belt with mech.Belt and prove it with belt_ok, size the motor with drives, prove the stroke with mech.Slide or a Train, and every screw's reach.
 ---
 
 # Building mechanisms
 
 A mechanism is mostly bought-in parts held in the right places by printed ones. Place each bought-in part as a
-part (aicad.parts: Nema, Coupler, LeadScrew, FlangeNut, Rod, LinearBearing, BallBearing, Rail, Carriage, Pulley,
-Idler, Servo, ServoHorn), never
+part (aicad.parts: Nema, Coupler, LeadScrew, FlangeNut, BallScrew, BallNut, EndSupport, Rod, LinearBearing,
+BallBearing, Rail, Carriage, Pulley, Idler, Servo, ServoHorn, Spindle, EndMill, DragChain, Extrusion, Foot), never
 from memory: its sizes are sourced, and its body lets aicad check interference and measure against it. Then prove
 the motion over its whole stroke, and that every screw can be reached once the parts are together.
 
 ## Check
 
-- [ ] bought-in: Every bought-in part is an aicad.parts part (or its spec), placed by its ports; no bought-in size is typed from memory (aicad catalog lm8uu); a typical value (a coupler, a T8 nut) is labelled so in the docstring.
+- [ ] bought-in: Every bought-in part is an aicad.parts part (or its spec), placed by its ports; no bought-in size is typed from memory (aicad catalog lm8uu); a typical value (a coupler, a T8 nut) is labelled so in the docstring; a parameter no maker publishes (a spindle's nose=) is measured, and says so.
 - [ ] guide-rods: Two parallel rods: one fixed, pressed (or clamped) at one end, its other end and the other rod in slide bores (floating), so the pair never binds; no rod pressed or clamped at both ends.
 - [ ] bearing-retention: Each LM8UU is held: a press pocket with a shoulder (hole.bore(LM8UU, fit="press", shoulder=True)), two from either end with a lip between; its under-seat check passes.
 - [ ] lead-screw: The lead screw is fixed at one end only (the motor's coupler), its other end free or in a loose guide; the nut floats or the coupler is flexible.
 - [ ] motor-mount: The motor's plate follows the nema_motor card (self.follows); its screws pass screw_fits into the motor's threads (into=self.motor.screw_holes: at most their 4.5mm); the plate is PETG or ABS, never PLA.
-- [ ] stroke: The stroke is proved over its whole range: mech.turns(self, slide), or mech.turns(self, train) with the lead screw driving the Slide (over=stroke when it drives the nut), the carried parts with it: everything that rides on the carriage (bearings, the nut, a clamped tool) is in carried=, since only the Slide's part and carried= move; range= and at= are on one scale you choose, at= where the part is built on it (not offsets from its placement); no parameter-sweep builds. Two axes of one design are one sub-assembly class exporting its motion (self.port("travel", slide)), placed twice and swept from the machine: mech.turns(self, [self.x.travel, self.y.travel]).
+- [ ] stroke: The stroke is proved over its whole range: mech.turns(self, slide), or mech.turns(self, train) with the lead screw driving the Slide (over=stroke when it drives the nut), the carried parts with it: everything that rides on the carriage (bearings, the nut, a clamped tool) is in carried=, since only the Slide's part and carried= move; range= and at= are on one scale you choose, at= where the part is built on it (not offsets from its placement); no parameter-sweep builds. Two axes of one design are one sub-assembly class exporting its motion (self.port("travel", slide)), placed twice and swept from the machine: mech.turns(self, [self.x.travel, self.y.travel]); a router's three with its cutter allowed into the spoilboard, mech.turns(self, [x, y, z], allow=[(cutter, spoilboard, 2*mm)]), and its area by mech.covers(cutter.tip, area, by=[x, y, z]) (every slide that moves the tip, Z included).
 - [ ] reach: Every screw passes reach() (at the carriage's position it is driven from: at=slide.to(...)), or the docstring says why the conservative check is wrong there. A machine on feet stands on a desk: a screw driven up from under its base is blocked, unless driven at the bench (reach(..., desk=False)).
 - [ ] nut-traps: A nut is held in hole.nut_trap (screw_fits into it), its print orientation stated: a top-loaded pocket opens away from the bed, a captive one has its slot.
 - [ ] load-path: holds(...) passes on each belt loop (its towers and what joins them) and on the heaviest load path, and belt_ok's frame rule passes, with no force typed that the model has (aicad help structure); a load hangs from no screw in tension: a flange nut's flange under the carriage.
 - [ ] belt: An open belt clamped at the carriage (mech.Belt(..., ends=(clamp_a, clamp_b)), hole.belt_clamp()), its wraps from aicad.parts (Pulley, Idler, or a stack of F695s on its back), belt_ok(belt, slide=...) passing; its tensioner a Slide on its idler (tensioner=), locked by a screw (never a free spring on an axis that reverses), its range at least belt_ok's travel (2mm + stretch + installation slack); a closed loop only between shafts, its stock length reached.
-- [ ] drive-sizing: Each motor passes mech.drives(motor, train, accel=, speed=) with no inertia-ratio warning, or the docstring says why (a closed-loop driver); each guide rod passes mech.sag; no mass typed as a constant (mass(part) reads it).
+- [ ] drive-sizing: Each motor passes mech.drives(motor, train, accel=, speed=) with no inertia-ratio warning, or the docstring says why (a closed-loop driver); each guide rod passes mech.sag; no mass typed as a constant (mass(part) reads it). A NEMA 23 states its supply (supply=48); a ball screw is a mech.BallScrewPair with its supports and coupler, its speed, thrust and holding results pass with no stall-thrust or backdrives warning (a vertical axis held by a brake or counter=); a cutting force is stated (force=), from cutting_force, never assumed.
 - [ ] pen-lift: A servo lifts the pen and gravity lowers it: mech.Swing on the horn plus mech.Follower on the sleeve, turns over the swing (the lift's travel in its message), mech.lifts passing with no servo-preload warning.
 
 ## Steps
@@ -41,7 +41,11 @@ the motion over its whole stroke, and that every screw can be reached once the p
 5. A machine of repeated axes: build the axis once as an Assembly in its own frame, exporting its travel, belt,
    carriage and the parts the machine checks (self.port(...)); place it twice; check what meets both axes from the
    machine (resources/decisions.md, "Two axes from one sub-assembly"; examples/plotter).
-6. Answer each Check item in the docstring; resources/decisions.md has the recipes, numbers.md the sizes.
+6. A router: one ball-screw stage class placed three times (Z on X's plate), the spindle clamped by its band, the
+   cutter in its collet (its tip from the stickout), a drag chain on the moving axis, rated feet (feet_ok); state
+   the cut (aicad help cutting) and drive each axis with it (aicad help screws; resources/decisions.md, "A router's
+   ball-screw axis"; examples/router).
+7. Answer each Check item in the docstring; resources/decisions.md has the recipes, numbers.md the sizes.
 
 ## Decide first
 
@@ -50,6 +54,8 @@ the motion over its whole stroke, and that every screw can be reached once the p
 | a carriage on two rods | `Rod` x 2, `LinearBearing("LM8UU")` in shouldered press pockets, `mech.Slide(carriage, along=, range=)` |
 | a carriage on a rail | `Rail("MGN12", length)`, `Carriage("MGN12H")` on its `rail` port, `mech.Slide` |
 | a stepper lifting a carriage | `Nema(17)` on a card-made plate, `Coupler`, `LeadScrew("Tr8x2")`, `FlangeNut("T8")` under the carriage, a `mech.Train` of a `mech.LeadScrewPair` |
+| a ball-screw axis | `BallScrew("SFU1204", 450*mm)` on `EndSupport("BK10")` and `("BF10")`, `BallNut` under the plate, `Coupler(..., kind="slit")`, `Nema(23, model=...)`, `mech.BallScrewPair(..., supports=, coupler=)` |
+| a spindle and its cutter | `Spindle("DC52_500W", nose=...)` clamped by its band, `EndMill("C3D_201", collet="ERM11")`, `joint(spindle.nut, cutter.nut)` |
 | a shaft in two bearings | `BallBearing("608")` x 2 in `hole.bore(..., fit="press", shoulder=True)`, the spacer a `Stack` (fitting-parts) |
 | a nut held in a printed part | `hole.nut_trap(M3)`, `screw_fits(..., into=<the trap>)` |
 | a belt axis | `Pulley(20)` on the motor, `Idler(20)`, `mech.Belt([...], ends=...)`, `hole.belt_clamp()` on the carriage |
@@ -63,6 +69,7 @@ the motion over its whole stroke, and that every screw can be reached once the p
 | "a focus stage", "a Z axis" | a lead-screw Train, turns over the stroke |
 | "can I get a key on that screw?" | reach() on every screw, at the carriage's position |
 | "a plotter", "a pen plotter", "a CNC axis" | one belt axis class placed twice, turns(self, [self.x.travel, self.y.travel]) |
+| "a CNC router", "a mill" | one ball-screw stage placed three times, turns(..., allow=), covers, drives with a stated cut |
 | "GT2", "a timing belt" | mech.Belt and belt_ok (aicad help belts) |
 
 More in `resources/sounds-like.md`.
@@ -82,7 +89,7 @@ More in `resources/sounds-like.md`.
 
 - `resources/decisions.md`: the recipes: guide rods, LM8UU retention, lead screws, motor mounts, the stroke, tool
   reach, the load path; a belt axis, a printed tooth clamp, an idler tensioner, a servo pen lift, a rod along an axis;
-  a stiff belt loop; two axes from one sub-assembly.
+  a stiff belt loop; two axes from one sub-assembly; a router's ball-screw axis.
 - `resources/numbers.md`: the bought-in parts' sizes, each with its source.
 - `resources/sounds-like.md`: a user's words, and what to apply.
 - `example/`: a lead-screw stand (base, top, two rods, LM8UU, Tr8x2, a T8 nut under the carriage).
@@ -91,3 +98,7 @@ More in `resources/sounds-like.md`.
 - `examples/plotter` (in aicad's repository): the whole pen plotter, one belt axis class placed twice (the bed's
   turned 90deg), a printed base split in four tiles on feet.
 - `aicad help belts`: the belt's declaration, its rules and their sources, drives, sag and lifts.
+- `aicad help screws`: a ball-screw drive's parts and drives' speed, thrust and holding; `aicad help cutting`: the
+  tip, the cut, turns(allow=), covers, drag chains, feet_ok.
+- `examples/router` (in aicad's repository): a desktop router, one ball-screw stage placed three times: 300 x 300
+  x 80mm of travel on a moving table, Z counterbalanced, 48.3kg on five rated feet, 156 checks.

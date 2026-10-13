@@ -231,24 +231,53 @@ MU_ASSUMED = _f(0.1, Source("E1 research", "friction against steel", "typical", 
 
 @dataclass(frozen=True)
 class Metal:
-    """A metal on a frame's path (a steel rod, an aluminium extrusion): `e` and `yield_`, typical."""
+    """A metal on a frame's path (a steel rod, an aluminium extrusion): `e` and `yield_`, typical; `g` its shear
+    modulus where a maker gives it (R1: Hydro's 6063), else E/(2(1 + ν))."""
 
     name: str
     e: Sourced
     yield_: Sourced
+    g: Sourced | None = None
 
 
+# R1 (batch 3): an EndMill is carbide; a holds path through one needs its stiffness and strength
+CARBIDE = Source("Goodfellow tungsten carbide WC 94/Co 6 (AZoM)", "tensile modulus 600GPa, tensile strength 1440MPa, "
+                 "compressive strength 5300 to 7000MPa", "typical",
+                 url="https://www.azom.com/article.aspx?ArticleID=2278",
+                 note="assumed: a handbook value, not in the R1 research; carbide is brittle: its tensile strength "
+                      "stands for the yield")
 METAL = {
     "steel": Metal("steel", sourced(200000 * MPA, METALS), sourced(250 * MPA, METALS)),
     "stainless_316": Metal("stainless_316", sourced(193000 * MPA, METALS), sourced(205 * MPA, METALS)),
     "aluminium_6061": Metal("aluminium_6061", sourced(69000 * MPA, METALS), sourced(276 * MPA, METALS)),
     "brass": Metal("brass", sourced(100000 * MPA, METALS), sourced(200 * MPA, METALS)),
+    "carbide": Metal("carbide", sourced(600000 * MPA, CARBIDE), sourced(1440 * MPA, CARBIDE)),
 }
 
 
+# R1: EN AW-6063 T5, the T-slot extrusions' metal (its own here, so this module never loads aicad.parts)
+HYDRO = Source("Hydro EN AW-6063 data sheet", "E 69GPa, G 26GPa; EN 755-2 T5 (t ≤ 10mm) Rp0.2 130MPa", "maker",
+               url="https://hydro.com/globalassets/08-about-hydro/hydro-worldwide/austria/nenzing/alloy-data-sheets/"
+                   "hydro-en-aw-6063.pdf",
+               note="the conservative T5 alloy of the T-slot families; Misumi's HFS alloys are stronger")
+ALUMINIUM_6063 = (sourced(Quantity(69000, "stress"), HYDRO), sourced(Quantity(130, "stress"), HYDRO),
+                  sourced(Quantity(26000, "stress"), HYDRO))  # E, yield (T5), G
+METAL["aluminium_6063"] = Metal("aluminium_6063", *ALUMINIUM_6063)
+EXTRUSION_PREFIX = "extrusion_"  # an aicad.parts.Extrusion's effective-density material: `extrusion_<profile>`
+
+
 def material(name: str):
-    """The `Printed` or `Metal` entry named `name`, or None (no stiffness or strength data)."""
-    return PRINTED.get(name) or METAL.get(name)
+    """The `Printed` or `Metal` entry named `name`, or None (no stiffness or strength data). R1: an extrusion's
+    effective-density material (a catalogue profile's `extrusion_hfs5_2040`, in `aicad.process.MATERIALS`; a spec of
+    your own's `extrusion_custom_<name>`) is EN AW-6063 T5's (Hydro), under its own name; a project's own
+    `[materials.extrusion_foo]` is not (batch 4)."""
+    from aicad.process import MATERIALS
+
+    found = PRINTED.get(name) or METAL.get(name)
+    if found is None and isinstance(name, str) and (name.startswith(EXTRUSION_PREFIX + "custom_") or (
+            name.startswith(EXTRUSION_PREFIX) and name in MATERIALS)):
+        return Metal(name, *ALUMINIUM_6063)
+    return found
 
 
 # --- the allowable's factors -----------------------------------------------------------------------------------------
@@ -347,7 +376,11 @@ class Allowable:
         sf = f"SF {self.sf.value:g}{', a design choice' if 'design choice' in cite(self.sf.source) else ''}"
         source = getattr(self.strength, "source", None)
         if self.metal:
-            return (f"{self.value.value:.3g}MPa ({self.metal}'s typical yield {self.strength.value:g}MPa / {sf}"
+            # batch 8 (carry-over 13): an extrusion's effective-density key is EN AW-6063 T5, and Hydro's value is
+            # the maker's, not typical
+            who = "EN AW-6063 T5" if self.metal.startswith(EXTRUSION_PREFIX) else self.metal
+            typical = "typical " if source is None or getattr(source, "kind", None) == "typical" else ""
+            return (f"{self.value.value:.3g}MPa ({who}'s {typical}yield {self.strength.value:g}MPa / {sf}"
                     f"{': ' + cite(source) if source is not None else ''})")
         where = "along" if self.along else "across"
         of = f"{source.title}'s " if source is not None else ""

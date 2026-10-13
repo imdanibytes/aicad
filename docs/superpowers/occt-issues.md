@@ -10,6 +10,7 @@ Nothing here has been reported upstream. "Candidate for upstream report" marks e
 
 - **New findings get an entry when found**, in the same commit as the guard, refusal or workaround that handles them (standing rule in `.superpowers/sdd/m2b-constraints.md`). An unhandled finding still gets an entry, with status `open`.
 - **Facts only, each traceable.** Cite the test, the source file or function, the report or the commit that shows it. Where a source is ambiguous or a figure did not reproduce, say so. Do not write a repro that has not been run.
+- **Every entry has a minimal standalone repro test** in `tests/occt/` (pure OCP, no aicad), asserting the current wrong behaviour so it fails when OCCT fixes it; an OCCT upgrade that fails one means re-check that guard. Its failure message names the entry, the OCCT version and the guard. Native crashes and hangs run in a subprocess (see `tests/occt/test_occt_001.py`). An entry with no test says why in its **Repro test** field (not reproduced at the current OCCT, with what was tried, or aicad-level, not OCCT).
 - **Run native-crash probes quietly**: `uv run python tools/quiet.py script.py`, or inside pytest or the fuzz isolation worker (`tests/kernel/fuzz_isolation.py`). A bare `python script.py` opens a macOS crash dialog per segfault.
 
 ### How to add an entry
@@ -17,8 +18,9 @@ Nothing here has been reported upstream. "Candidate for upstream report" marks e
 1. Take the next free ID (`OCCT-0NN`; IDs are never reused or renumbered). Put the entry in the section for its operation, or start a section.
 2. Fill every field below. Write "not recorded" or "unknown" rather than guessing.
 3. If it crashes natively, also add the program to `tests/kernel/test_known_crashes.py` and, only for a new op or a new builder call site, to `KNOWN_CRASHES` / `KNOWN_SITES` in `tests/kernel/fuzz_isolation.py` (that file says to add there only with a program that shows OCCT crashing).
-4. Add a row to the index table at the end.
-5. Cross-link the entry from the code comment at the guard (`OCCT-0NN`) when practical.
+4. Write `tests/occt/test_occt_0NN.py`: the smallest pure-OCP input, asserting today's wrong behaviour, its module docstring the entry's title and what, input, expected and actual; its failure message "OCCT-0NN appears fixed in this OCCT version (<version>): re-check the guard at <file:function> and the catalog entry". Run it with `uv run pytest -q -p no:randomly tests/occt/test_occt_0NN.py`.
+5. Add a row to the index table at the end.
+6. Cross-link the entry from the code comment at the guard (`OCCT-0NN`) when practical.
 
 ### Fields
 
@@ -33,6 +35,7 @@ Nothing here has been reported upstream. "Candidate for upstream report" marks e
 | **Status** | `handled` (no known input gets through wrong), `partially handled`, `open` |
 | **Found** | milestone and task, or commit |
 | **Upstream** | whether worth reporting |
+| **Repro test** | its `tests/occt/test_occt_0NN.py` and what it pins, or `none:` and why (not reproduced at OCCT 8.0.1 with what was tried, or aicad-level) |
 
 Spec sources: `docs/superpowers/specs/2026-09-26-aicad-design.md` (spec), cited by section (§5.2 shape construction, §5.5 error causes, §5.6 worker, §10 carry-overs). Research: `docs/superpowers/research/2026-10-01-shell-investigation.md` (shell research). Spikes: `docs/milestone-2b-spike.md`, `docs/milestone-0-results.md`, `docs/milestone-2a-spike.md`. Reports: `.superpowers/sdd/*-report.md` (git-ignored working notes; cited by file name).
 
@@ -57,6 +60,7 @@ Spec sources: `docs/superpowers/specs/2026-09-26-aicad-design.md` (spec), cited 
 - **Status:** open (the crash is not preventable by a pre-check we know of; its effect is contained).
 - **Found:** M1a (first segfault, `ed047dc`, 2026-09-26); second class `82e002c`; loft foot M2b Task 4 / `44c5701`.
 - **Upstream:** candidate for upstream report only after a raw-OCCT repro is extracted: the recorded repros are aicad programs, not BREP + raw calls.
+- **Repro test:** `tests/occt/test_occt_001.py`: a 10mm cube shelled 1mm open at +X, the four edges of its -Y face filleted r1 (the wall) dies with SIGSEGV in `Build` (subprocess). Three of the four edges, or the same fillet on the unshelled box, build. A raw-OCCT repro, smaller than the recorded fuzz programs.
 
 ### OCCT-002: `StripeStatus` of a failed fillet's contour segfaults
 
@@ -69,6 +73,7 @@ Spec sources: `docs/superpowers/specs/2026-09-26-aicad-design.md` (spec), cited 
 - **Status:** handled (avoided).
 - **Found:** fuzz, commit `ad77309` (2026-09-28).
 - **Upstream:** worth reporting only with a raw repro; none extracted.
+- **Repro test:** `tests/occt/test_occt_002.py`: two stacked boss boxes on a 10 x 30 x 50 box, the upper boss's -X face filleted r0.499995: `Build` fails with `NbContours` 4, `NbFaultyContours` 1 and `FaultyContour(1)` = 5, past the last contour; `StripeStatus(5)` dies with SIGSEGV (subprocess). The likely cause is that out-of-range index.
 
 ### OCCT-003: `MakeThickSolidByJoin` segfaults on some bodies
 
@@ -86,6 +91,7 @@ Spec sources: `docs/superpowers/specs/2026-09-26-aicad-design.md` (spec), cited 
 - **Status:** open.
 - **Found:** fuzz seeds 21, 24, 28; `2d4ea90` (follow-ups after M2b Task 2).
 - **Upstream:** candidate for upstream report: raw-OCCT reproduction on a BREP is recorded in two sources, but the BREP files are not in the repo (regenerate from the programs).
+- **Repro test:** `tests/occt/test_occt_003.py`: `SHELL_HOLE_THROUGH_CHAMFERS` rebuilt in raw OCP (10mm cube, +Y edges chamfered 0.5, an r3 hole along Z at y = 6.5625 breaking into the chamfers, shelled 0.5mm open at +Z) dies with SIGSEGV in `MakeThickSolidByJoin` (subprocess). The other two programs were not rebuilt.
 
 ### OCCT-004: `BRepOffsetAPI_DraftAngle::Build` segfaults
 
@@ -103,6 +109,7 @@ Spec sources: `docs/superpowers/specs/2026-09-26-aicad-design.md` (spec), cited 
 - **Status:** open.
 - **Found:** fuzz seeds 4, 7, 9, harden (M2b hardening, `e750dca`, 2026-09-30).
 - **Upstream:** candidate for upstream report (raw repro confirmed by the hardening report; BREPs not kept).
+- **Repro test:** `tests/occt/test_occt_004.py`: `DRAFT_BETWEEN_CHAMFERS` rebuilt in raw OCP (10mm cube, +Y then -X edges chamfered 0.5, -X drafted 4.57deg about z = 9.5, pull +Z) dies with SIGSEGV in `Build` (subprocess); 2deg builds. The cone cases were not rebuilt.
 
 ### OCCT-005: `ShapeType()` of a null shape segfaults
 
@@ -115,6 +122,7 @@ Spec sources: `docs/superpowers/specs/2026-09-26-aicad-design.md` (spec), cited 
 - **Status:** handled (avoided).
 - **Found:** M2b Task 1 spike (2026-09-29).
 - **Upstream:** low value (a null-dereference on documented misuse), no standalone repro recorded.
+- **Repro test:** `tests/occt/test_occt_005.py`: `ShapeType()` of the on-axis edge's null `Revol().Shape(edge)` (a 2 x 3 rectangle with one side on the axis, 360deg), and of a bare `TopoDS_Shape()`, each die with SIGSEGV (subprocess).
 
 ### OCCT-006: OCCT can spin forever in native code, holding the GIL
 
@@ -123,10 +131,24 @@ Spec sources: `docs/superpowers/specs/2026-09-26-aicad-design.md` (spec), cited 
 - **Symptom:** a build never returns; Ctrl-C cannot reach Python.
 - **Trigger:** none recorded as a minimal repro. The sources state the fact (`aicad/worker.py` module docstring and `_watchdog`, `aicad/client.py`, `aicad/supervise.py`, spec §5.6, §6 "Timeout", §10); no OCCT input that hangs is named in what was read.
 - **Cause:** unknown.
-- **aicad's handling:** a build worker with a timeout whose watchdog is `faulthandler.dump_traceback_later(limit, exit=True)`, a C thread that needs no GIL (`worker._watchdog`); the client kills the worker's process group and reports `kernel-timeout` after 120s by default; the CLI forks a supervisor with `--timeout` / `AICAD_TIMEOUT` (`aicad/supervise.py`); fuzz calls past `TIMEOUT` are `FuzzHang`, never a known crash (`fuzz_isolation.py`).
+- **aicad's handling:** a build worker with a timeout whose watchdog is `faulthandler.dump_traceback_later(limit, exit=True)`, a C thread that needs no GIL (`worker._watchdog`); the client kills the worker's process group and reports `kernel-timeout` after 120s by default (the MCP server and the CLI: 600s since R1 batch 9); the CLI forks a supervisor with `--timeout` / `AICAD_TIMEOUT` (`aicad/supervise.py`); fuzz calls past `TIMEOUT` are `FuzzHang`, never a known crash (`fuzz_isolation.py`).
 - **Status:** partially handled (detected and killed after the timeout, not avoided).
 - **Found:** M2b close (`b3dd6a0`), harden-m2 CLI timeout.
 - **Upstream:** no repro; not reportable as is.
+- **Repro test:** none: no hanging input is recorded (see Trigger), so there is nothing to pin. OCCT-039 was a candidate and did not reproduce in raw OCP.
+
+### OCCT-050: `BRepBuilderAPI_MakeFace(plane, wire, True)` segfaults on a small circle far from the origin
+
+- **Operation / API:** `BRepBuilderAPI_MakeFace(gp_Pln, TopoDS_Wire, OnlyPlane=True)`, reached via `kernel.sketch.sketch_face` (every Extrude, Revolve and Loft section).
+- **Class:** native crash.
+- **Symptom:** the process dies with SIGSEGV inside the call (the C stack ends in `PerformApprox` in `libTKGeomBase`, projecting the wire's edge on the plane). Nearer in, the same call raises `Standard_Failure` ("NCollection_Array1::Resize"), which aicad catches as `feature-failed`.
+- **Trigger:** a 34.65mm circle in the XZ plane centred at x = 1e200 (segfault); at 1e50 it raises; at 1e30 the face is done. Found by the R1 API fuzz (`tests/test_fuzz_r1_api.py`, fuzz B21): `DragChain("IGUS_08_10_R25", stroke=2e291*mm, pitch=1.68e15*mm)` put its bend's ring 5e290mm out (`kernel/sketch.py` `sketch_face`, the `MakeFace` line). The same fuzz found `BallScrew("SFU1204", length=3.6e81*mm)` spinning in its fuse past 60s (an OCCT-006 hang, not isolated in raw OCP).
+- **Cause:** unknown; at that distance a 35mm circle is far below one ulp of its centre's coordinate (about 1e184 at 1e200), so the projection works on degenerate geometry and is not guarded.
+- **aicad's handling:** refused before OCCT sees it. `kernel/sketch.py` `_check_far` refuses a sketch whose plane origin or any size is past `parts.data.SIZE_LIMIT` (1e6mm, a kilometre, aicad's bound) or is not finite (`feature-failed`, naming the limit); the bought parts refuse their lengths past it at the user's line (`parts.data.check_size`: DragChain's stroke, pitch and position, BallScrew's length and journal, Extrusion's length, Spindle's nose, EndMill's insert; `PartError` `bad-part`). Batch 10.
+- **Status:** handled (avoided).
+- **Found:** R1 fuzz backfill (2026-10-13), triage candidate 22.
+- **Upstream:** candidate for upstream report (a one-edge wire is a minimal repro), though the input is absurd.
+- **Repro test:** `tests/occt/test_occt_050.py`: the circle at 1e200 dies with SIGSEGV in the call (subprocess); at 1e50 it raises `Standard_Failure`; at 1e30 the face is done. aicad's guards: `tests/kernel/test_far_sketch.py`.
 
 ---
 
@@ -145,6 +167,7 @@ All shell entries use `MakeThickSolidByJoin` as `ops.shell` calls it. Research: 
 - **Status:** partially handled. Only the shell is guarded; booleans and fillets are not (spec §10: "silent if one occurs ... none has been seen outside shells"). Measured after: 0 of 576 fuzz shells and 0 of 180 corpus shells refused as loose; revolve-then-shell hunt 2 of 795 (0.25%).
 - **Found:** M2b fuzz seed 3, `revolve-vertex-report.md`; refined by `ee27a7f` (2026-10-01).
 - **Upstream:** candidate for upstream report (the fuzz program and the BREPs of 20 loose shells existed in the session scratchpad; not kept).
+- **Repro test:** `tests/occt/test_occt_007.py`: a 10mm box fused with a 45deg revolved triangle lying with a generator on its bottom face, shelled 0.5mm open at y = 10: valid, yet an edge's 3D curve stops 0.324mm from its vertex (the fuzz input's hole is not needed).
 
 ### OCCT-008: thick solid returns a "valid" solid whose shells cross
 
@@ -157,6 +180,7 @@ All shell entries use `MakeThickSolidByJoin` as `ops.shell` calls it. Research: 
 - **Status:** handled.
 - **Found:** fuzz seed 4, M2b hardening, `8ea118e` (2026-09-30).
 - **Upstream:** candidate for upstream report.
+- **Repro test:** `tests/occt/test_occt_008.py`: a 10mm box with a 4 x 4 x 2mm pocket in its bottom, shelled 1mm open at the pocket's floor: among 40 `BRepBuilderAPI_Copy` copies one gives a valid two-shell solid whose shells touch (distance 0) and that `BOPAlgo_CheckerSI` accepts (the others give OCCT-013's invalid solid). A plain rectangular pocket shows it; the tapered hex pocket alone shells fine in raw OCP.
 
 ### OCCT-009: thick solid leaves a sealed void no opening reaches
 
@@ -169,6 +193,7 @@ All shell entries use `MakeThickSolidByJoin` as `ops.shell` calls it. Research: 
 - **Status:** handled. Spec §10 strikes through the old "sealed cavity is not caught" item; `shell_wall_disagreements` stays a corpus-only check.
 - **Found:** hardening review, `4f43f11`.
 - **Upstream:** possible; no minimal OCCT-only repro recorded.
+- **Repro test:** `tests/occt/test_occt_009.py`: the dumbbell (two 10mm cubes, 2 x 2mm neck) open at x = 0: 0.5mm gives one shell, 1.5mm a valid solid of two shells, the second over 1mm from the first.
 
 ### OCCT-010: thick solid does nothing and reports success
 
@@ -181,6 +206,7 @@ All shell entries use `MakeThickSolidByJoin` as `ops.shell` calls it. Research: 
 - **Status:** handled (the failure is always refused); the narrow-opening cause fires on 36 of 537 refusals and on none of 297 shells that build.
 - **Found:** M0 final review (`final-fix-report.md`); narrow-opening cause harden-m2 `9167825`.
 - **Upstream:** low (behaviour of a documented operation on geometry it cannot handle).
+- **Repro test:** `tests/occt/test_occt_010.py`: (a) a 20mm box with no face removed, 1mm: done, valid, one shell, volume 18³ (an offset, not a hollow); (b) a 1mm chamfer opened at 1mm walls: done, `NoError`, valid, nothing `Generated`, the input's volume and faces (0.4mm walls hollow it).
 
 ### OCCT-011: thick solid cannot open certain faces
 
@@ -196,6 +222,7 @@ All shell entries use `MakeThickSolidByJoin` as `ops.shell` calls it. Research: 
 - **Status:** handled (refused with a cause) for the cases listed. The half-cone lying on a plate with its apex on it is still a bare `failed` (spec §10).
 - **Found:** M2b spike (2026-09-29) and shell-tight task.
 - **Upstream:** low; these are limits of the offset algorithm.
+- **Repro test:** `tests/occt/test_occt_011.py`: a 20mm box rounded r2 on every edge, opened at the top: walls 0.5, 1 and 3mm all report done and none gives one valid single-shell solid of smaller volume.
 
 ### OCCT-012: thick solid refusals carry no cause
 
@@ -208,6 +235,7 @@ All shell entries use `MakeThickSolidByJoin` as `ops.shell` calls it. Research: 
 - **Status:** partially handled (150 of about 870 fuzz and hunt shells, 17%, still bare). The colliding-walls cause also holds on 3% of shells that build (9 of 297), so when such a shell fails for another reason the message names a real collision that is not the reason (spec §10).
 - **Found:** harden-m2 (`9167825`, `26368c7`).
 - **Upstream:** the error codes themselves ("NotConnectedShell", "UnknownError") are an upstream usability issue; no repro.
+- **Repro test:** `tests/occt/test_occt_012.py`: a box fused with a cylinder on its corner edge, opened at x = 0: two inputs not done with `BRepOffset_UnknownError` while a neighbouring input builds.
 
 ### OCCT-013: thick solid result depends on where its input lives in memory
 
@@ -220,6 +248,7 @@ All shell entries use `MakeThickSolidByJoin` as `ops.shell` calls it. Research: 
 - **Status:** partially handled (understood, no accepted-geometry variance found, unfixable from Python).
 - **Found:** `shell-tight-report.md`; investigated harden-m2 (`1f08def`, `9167825`, 2026-10-01).
 - **Upstream:** candidate for upstream report (address-keyed hashing making a result order-dependent); the repro is a `BRepBuilderAPI_Copy` loop on one captured input, which was not committed (scratch inputs not kept; see research "What remains").
+- **Repro test:** `tests/occt/test_occt_013.py`: the OCCT-008 pocket input: five calls on the same objects agree, while 80 `BRepBuilderAPI_Copy` copies give more than one outcome (about 80% a valid two-shell solid, 20% an invalid one). This replaces the uncommitted captured input.
 
 ---
 
@@ -238,6 +267,7 @@ Spec §3.4 and §5.2 Loft; spike `docs/milestone-2b-spike.md` §3; `sweeps.loft`
 - **Status:** handled for planar sides; non-planar loft sides remain B-splines and cannot be placed on or shelled open.
 - **Found:** M2b spike, M2b Task 4 (`9c03c6e`, controller decision).
 - **Upstream:** not a defect as such.
+- **Repro test:** `tests/occt/test_occt_014.py`: a ruled and a smooth 40 -> 20 square loft: volume 28000, but the four flat sides are `BSplineSurface` (poles coplanar within 1e-9).
 
 ### OCCT-015: a turned circle's seam builds a hyperboloid
 
@@ -250,6 +280,7 @@ Spec §3.4 and §5.2 Loft; spike `docs/milestone-2b-spike.md` §3; `sweeps.loft`
 - **Status:** handled.
 - **Found:** M2b Task 4 (`9c03c6e`) and fix round 1 (`fdca375`).
 - **Upstream:** this is documented-ish ThruSections seam behaviour; low value.
+- **Repro test:** `tests/occt/test_occt_015.py`: r20 -> r10 circles 30mm apart, `CheckCompatibility(False)`: seams aligned give a cone of 21991.149; the second seam turned 90deg gives a valid hyperboloid of 15707.963.
 
 ### OCCT-016: smooth loft of three or more sections overshoots its sections
 
@@ -262,6 +293,7 @@ Spec §3.4 and §5.2 Loft; spike `docs/milestone-2b-spike.md` §3; `sweeps.loft`
 - **Status:** handled (refused; a bulge that does not self-intersect is accepted: tests allow "curved sides may bulge a little past the circles", `test_loft.py` near line 433).
 - **Found:** M2b Task 4.
 - **Upstream:** no (inherent to smooth interpolation).
+- **Repro test:** `tests/occt/test_occt_016.py`: the smooth loft through 2 x 2, 2 x 2, 2 x 11 rectangles: `BRepCheck` passes, `BRepAlgoAPI_Check` reports `BOPAlgo_SelfIntersect`; the sides pinch 0.131mm inward at z = 1 and reach just past z = 4. The 0.056mm overshoot in Symptom did not reproduce in raw OCP (0.00076mm past the last section); it may come from aicad's wire starts or its measurement.
 
 ### OCCT-017: keyed edge pairing: compatibility shifts starts, and a twist is not reported
 
@@ -274,6 +306,7 @@ Spec §3.4 and §5.2 Loft; spike `docs/milestone-2b-spike.md` §3; `sweeps.loft`
 - **Status:** partially handled: **silent**: there is no twist limit (spec §10 Loft: a square into a square turned 150deg builds, validly, and nothing says it is twisted).
 - **Found:** M2b spike / Task 4.
 - **Upstream:** no (documented option semantics).
+- **Repro test:** `tests/occt/test_occt_017.py`: a ruled 40 square -> 20 square turned 150deg: unchecked it is a 13071.797 twisted solid `BRepAlgoAPI_Check` passes, checked OCCT re-pairs it to 26928.203; square -> circle unchecked is invalid.
 
 ---
 
@@ -292,6 +325,7 @@ Spec §5.2 Revolve; `sweeps.revolve`; M2b Task 3 fuzz.
 - **Status:** handled. **Silent residual** (spec §10): an edge whose radius differs by 1e-7mm or less is still swept as a cylinder (inside OCCT's confusion tolerance), and a generic `SurfaceOfRevolution` is accepted as exact; the thresholds are measured.
 - **Found:** M2b Task 3 (`a8c39a0`).
 - **Upstream:** candidate for upstream report (valid solid with the wrong surface); test above is a repro through aicad, not raw OCCT.
+- **Repro test:** `tests/occt/test_occt_018.py`: a full-turn revolve of (0,0) (0,1) (1+d,1) (1,0): for d = 1e-4 and 2e-4 the outer edge sweeps a cylinder and the valid solid is off Pappus by 6.7e-5 and 1.3e-4 relative; d = 1e-3 sweeps the exact cone.
 
 ### OCCT-019: near-degenerate revolve inputs close the sweep or sweep nothing
 
@@ -304,6 +338,7 @@ Spec §5.2 Revolve; `sweeps.revolve`; M2b Task 3 fuzz.
 - **Status:** handled. The pure `on_axis` and the kernel's null sweep can disagree for an edge between 1e-9 and 1e-7mm off the axis; the kernel still refuses it with the generic message (spec §10).
 - **Found:** M2b Task 3.
 - **Upstream:** no.
+- **Repro test:** `tests/occt/test_occt_019.py`: 2pi - 5e-13 rad closes the sweep (control 2pi - 2e-12 stays open); an edge 1e-6 or 1e-5mm off the axis sweeps nothing; 3e-5 off is not done; an axial edge at r = 1e-7 raises `NCollection_Sequence::Value`.
 
 ### OCCT-020: `MakeRevol.Generated` is incomplete at 360 degrees
 
@@ -316,6 +351,7 @@ Spec §5.2 Revolve; `sweeps.revolve`; M2b Task 3 fuzz.
 - **Status:** handled.
 - **Found:** M2b spike.
 - **Upstream:** candidate for upstream report (history incomplete: `Generated`/`IsDeleted`); repro is the spike's rect on the axis at 360deg.
+- **Repro test:** `tests/occt/test_occt_020.py`: 360deg of a rectangle on the axis (and of a tube): `Generated` sizes [0,1,0,0] ([0,1,0,1]) and `IsDeleted` True for the end discs that `Revol().Shape` names in the solid; 90deg is complete. A triangle touching the axis at a vertex: the apex edge's face is not in the solid.
 
 ---
 
@@ -334,6 +370,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Status:** handled.
 - **Found:** M2b Task 2.
 - **Upstream:** low.
+- **Repro test:** `tests/occt/test_occt_021.py`: a 30 x 20 x 10 box's +X face drafted 0.5e-4 rad: done, `Draft_NoError`, but no image, the face unchanged and the volume still 6000; 1.01e-4 rad tilts it.
 
 ### OCCT-022: drafted cone narrows badly; right-volume solid with a cone face failing `BRepCheck`
 
@@ -346,6 +383,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Status:** handled. Spec §10: the limits (no tilt at 1e-4 rad or less, slots and D shapes at extreme ratios) are measured; a repair that cut a narrowed circle to a sliver was refused.
 - **Found:** M2b Task 2 (`fec266a`).
 - **Upstream:** not worked up.
+- **Repro test:** `tests/occt/test_occt_022.py`: an r10 circle prism drafted 10deg to a top radius of r/25 gives an invalid solid (r/19 is exact); a D shape widened 6deg over 32mm has the right volume but its cone face fails `BRepCheck` (16 and 64mm are valid).
 
 ### OCCT-023: `DraftAngle` also tilts faces joined by a smooth edge, reported as `Generated`
 
@@ -358,6 +396,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Status:** handled.
 - **Found:** M2b spike fix round 1.
 - **Upstream:** no.
+- **Repro test:** `tests/occt/test_occt_023.py`: a box with its vertical +X|+Y edge filleted r3, only +X drafted 2deg: `ConnectedFaces` is 3, and the fillet and +Y are each reported `Generated` (1 image, `Modified` empty), +Y tilted and the fillet now a cone.
 
 ### OCCT-024: `DraftAngle` cannot follow a neighbour in the drafted face's plane
 
@@ -370,6 +409,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Status:** handled.
 - **Found:** M2b Task 6.
 - **Upstream:** no.
+- **Repro test:** `tests/occt/test_occt_024.py`: the +X face split at z = 3 (split edge set C0), drafted about z = 0: the lower piece alone is done with `Draft_NoError` but invalid; both pieces is not done (`Draft_EdgeRecomputation`) and `Shape()` raises.
 
 ### OCCT-025: `DraftAngle` failures give a status code, not a cause
 
@@ -381,6 +421,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Status:** handled.
 - **Found:** M2b spike / Task 6.
 - **Upstream:** no.
+- **Repro test:** `tests/occt/test_occt_025.py`: a face parallel to the neutral plane: `AddDone` False, `Draft_FaceRecomputation`; +X at -75deg about z = 10: not done, `Draft_EdgeRecomputation`, an EDGE as `ProblematicShape`, `Shape()` raises an empty `Standard_Failure` (-60 and -70deg build).
 
 ### OCCT-026: `LocOpe_DPrism` rounds corners and splits a tapered circle's cone
 
@@ -392,6 +433,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Status:** handled (avoided).
 - **Found:** M2b spike (2026-09-29).
 - **Upstream:** no.
+- **Repro test:** `tests/occt/test_occt_026.py`: `LocOpe_DPrism` of a 30 x 20 rectangle at -5deg gives 6 planes and 4 cones, 6445.459 against the frustum's 6447.649; an r10 circle at +5deg gives 3 cones.
 
 ---
 
@@ -407,6 +449,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Status:** handled (avoided).
 - **Found:** M2b spike.
 - **Upstream:** the invalid-solid case is plausibly reportable; no raw repro kept.
+- **Repro test:** `tests/occt/test_occt_027.py`, the OCCT part only: `BRepAlgoAPI_Splitter` of a face by a tool in its own plane leaves it unsplit, yet `Modified` returns the face itself and each of its edges itself. Not tested: the face-to-compound history comes from aicad's own `BRepTools_ReShape` route (the spike's route B), and the COMPOUND result from splitting a `BRepAlgoAPI_Cut` result, which is a compound (on the solid inside it the split is a valid solid). The coplanar invalid solid traces to that self-`Modified` history replayed through ReShape.
 
 ### OCCT-028: split edges are smooth (CN), and a unify merge undoes the split
 
@@ -418,6 +461,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Status:** handled.
 - **Found:** M2b spike / Task 5.
 - **Upstream:** no.
+- **Repro test:** `tests/occt/test_occt_028.py`: `BRepFeat_SplitShape` makes the shared edge `GeomAbs_CN`; drafting the lower piece then also tilts the upper (6006.984, not 5994.413; C0 gives 5994.413); the untouched -X face is reported `Modified` into itself. Not tested: the unify merge of the pieces, which is what `UnifySameDomain` is documented to do.
 
 ---
 
@@ -434,6 +478,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Status:** partially handled. **Silent residuals:** `fingerprint.describe` volumes stay on the default accuracy (stable for the same geometry, so determinism holds, but a diff shows that number; spec §10); internal guards using `faces.volume` at 1e-9 relative (`sweeps._repaired`, `faceops`) could be spuriously tripped by default noise on a freeform body (none seen); the helical guard does difference two body volumes (`helix._check`: the body's change), but at `EXACT_EPS` (1e-10 of the body, against a tolerance of 1% of the tooth), and pays two whole-body integrals for it; and a fuse that loses, or a cut that leaves, less than the noise floor passes unreported (a small void in a huge block, up to 1mm3 in a litre) (spec §10 Booleans).
 - **Found:** M2b Task 2 fix rounds 1-4 (`4c3d5ba`), `e05d85d`, `b772477`.
 - **Upstream:** the fact (a default-accuracy integral off by 8e-4 with no error flag) is worth a note; no minimal OCCT-only repro committed.
+- **Repro test:** `tests/occt/test_occt_029.py`: an r5 x 10 cylinder made B-spline by `BRepBuilderAPI_NurbsConvert` reads 792.165 at default accuracy against 785.398 (1e-10 is exact); an r20/r19.5 pipe tee's default volume and area are 5e-5 off.
 
 ### OCCT-030: `BRepAlgoAPI_Common` of a thin slab with a body returns empty
 
@@ -446,6 +491,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Status:** handled in the oracle; open for the kernel (not known to be affected).
 - **Found:** fuzz profile seed 1, M2a (`9e184af`; `fuzz-start-report.md`).
 - **Upstream:** candidate for upstream report: a repro exists through aicad, not a raw BREP.
+- **Repro test:** `tests/occt/test_occt_030.py`: a pure-OCP rebuild of the fuzz body (10mm box, hexagon prism with corner radius 2.5 on y = 10, an r3 through cut): the Common with an r2 slab 1e-3 thick on the slanted side is 0 although a point inside the slab classifies IN (1e-2 gives volume); with the slab's default seam direction it returns the whole slab instead.
 
 ### OCCT-031: loose bounding boxes overshoot after a boolean
 
@@ -457,6 +503,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Status:** handled for the boolean guard.
 - **Found:** M2b Task 2 fix round 4.
 - **Upstream:** no.
+- **Repro test:** `tests/occt/test_occt_031.py`: an r20 cylinder cut by an r7 cross bore: the loose `BRepBndLib::Add` box reaches y = 20.0116, the optimal one 20.
 
 ### OCCT-032: fused faces whose wires do not close exactly change the area
 
@@ -468,6 +515,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Status:** handled (measurement artefact in the oracle).
 - **Found:** fuzz seed 6, M2b hardening (`3370d14`).
 - **Upstream:** no.
+- **Repro test:** `tests/occt/test_occt_032.py`: a 10mm box with three 7 x 7 x 6 boxes fused in turn at the regression's tolerance-shifted corners, each unified: the merged back face's wire has 3.04e-7mm gaps, and its two split pieces sum to 84.0000024 against 84.0000021.
 
 ### OCCT-033: primitive builders accept degenerate sizes, or refuse near-equal radii
 
@@ -479,6 +527,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Status:** handled.
 - **Found:** M1a (`ed047dc`); cone M2b Task 2 (2026-09-29).
 - **Upstream:** no.
+- **Repro test:** `tests/occt/test_occt_033.py`: `MakeCylinder(0, 10)` and `(5, 0)` are done with an invalid zero-volume shape while `MakeBox` with a zero side raises; `MakeCone(5, 5 + 1e-8, 10)` raises "cone with two identic radii" (1e-7 apart builds).
 
 ### OCCT-034: the chamfer builder makes left-handed planes
 
@@ -490,6 +539,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Status:** handled.
 - **Found:** quick-wins (`quick-wins-report.md`; date not recorded).
 - **Upstream:** no (documented orientation semantics).
+- **Repro test:** `tests/occt/test_occt_034.py`: each of a 10mm box's 12 edges chamfered 1mm alone: 8 chamfer faces lie on indirect planes whose axis (orientation applied) points into the box while the face's true normal points out; `MakeBox`'s own planes are all direct.
 
 ### OCCT-035: `BRepExtrema_DistShapeShape` reports an on-edge solution's point as the origin
 
@@ -501,6 +551,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Status:** partially handled.
 - **Found:** M1b/M1c (`measure.py`); date not recorded.
 - **Upstream:** possible; no repro.
+- **Repro test:** `tests/occt/test_occt_035.py`: a 10 x 10 x 2 box at (-18, -20, 0) against the z = 0 face of a 36 x 40 x 30 box at the same corner: one `IsOnEdge` solution's point is (0, 0, 0), not on the box. The first minimal repro of this entry.
 
 ### OCCT-036: `BRepOffsetAPI_MakeOffset` cannot mitre some outlines
 
@@ -512,6 +563,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Status:** partially handled (spec §10 Taper limits).
 - **Found:** M2b Task 2.
 - **Upstream:** no.
+- **Repro test:** `tests/occt/test_occt_036.py`: the `DUMBBELL` outline's `GeomAbs_Intersection` offset is not done at any t from 0.1 to 3; `GeomAbs_Arc` and an L outline offset.
 
 ### OCCT-037: STEP writer state is process-wide and its product names carry a counter
 
@@ -523,6 +575,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Status:** handled.
 - **Found:** M1d Task 5 (`m1d-task-5-report.md`; the restoration was a review minor).
 - **Upstream:** no.
+- **Repro test:** `tests/occt/test_occt_037.py`: one box written by two `STEPControl_Writer`s in one process: products "Open CASCADE STEP translator 8.0 1" then "... 2", and the transfer statistics on stdout (subprocess).
 
 ### OCCT-038: a cut whose tool has a face coincident with the target's leaves slivers
 
@@ -530,10 +583,11 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Class:** misleading error (detected as `invalid-solid`).
 - **Symptom:** a turned spindle cut from a rail, where the spindle's tenon shoulder lies exactly on the rail's face, leaves slivers of 0.5–2mm³. The result is several solids, and aicad reports "cuts head_low into 13 pieces ... make the tool stop short of the far side". That message points at the far side, not at the coincident face that caused it. Moving the spindle by 0.01mm did not help.
 - **Trigger:** the slat bed practice attempt 2 (`docs/superpowers/practice/bed/REPORT-slat_bed-2.md`, cycles 3 and 4): `Cut(rail, by=spindle)`, with the shoulder plane equal to the rail's top face.
-- **aicad's handling:** none specific. The split is detected, but the message names the wrong cause. The agent worked around it with a drilled `Tool` (cylinders only, no shoulder).
+- **aicad's handling:** none specific. The split is detected, but the message names the wrong cause. The agent worked around it with a drilled `Tool` (cylinders only, no shoulder). R1 batch 9: there is no guard of this entry's own to keep or remove; the split detection it relied on (`ops._shape_or_raise`'s `invalid-solid`) is every cut's and stays. As it does not reproduce in raw OCP, the slivers more likely came from aicad's placement or the attempt's exact geometry.
 - **Status:** open. Candidates: name coincident faces in the `invalid-solid` message, or drop slivers under a volume tolerance.
 - **Found:** slat bed practice article, 2026-10-03.
 - **Upstream:** no.
+- **Repro test:** none: did not reproduce at OCCT 8.0.1 in raw OCP. Tried: the spindle's turned profile (16mm tenon 20mm long, r13 shoulder, beads and swell, `MakeRevol` 360deg) standing in a 45 x 120mm rail with its shoulder exactly on the rail's top face, placed by location and by copy, with and without the beads, one spindle at a time, all twelve as one compound and twelve in turn, on a plain rail and on one fused with its tenon: every `Cut` was one valid solid. The slivers may need aicad's placement or the attempt's exact geometry (the practice project now uses a drilled `Tool`).
 
 ### OCCT-039: `BRepAlgoAPI_Common` does not finish on coincident faces
 
@@ -541,10 +595,11 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Class:** misleading error ("boolean common did not finish").
 - **Symptom:** `no_interference(spindle, rail)` fails to finish when the spindle's round tenon ends exactly at the bottom of its hole, so two faces coincide. The same geometry on the top rails passed.
 - **Trigger:** the slat bed practice attempt 2 (`REPORT-slat_bed-2.md`, cycle 7). Drilling the hole 1.5mm deeper than the tenon made it finish.
-- **aicad's handling:** none specific. The check fails with the kernel's message, which does not name the coincident faces.
+- **aicad's handling:** none specific. The check fails with the kernel's message, which does not name the coincident faces. R1 batch 9: there is no guard of this entry's own, so none to keep or remove; a `Common` that does not finish still fails the check with that message, which stays (every boolean's).
 - **Status:** open. Candidates: retry with a fuzzy value, or say in the message that coincident faces are the likely cause.
 - **Found:** slat bed practice article, 2026-10-03.
 - **Upstream:** no.
+- **Repro test:** none: did not reproduce at OCCT 8.0.1 in raw OCP. Tried: `BRepAlgoAPI_Common` of the turned spindle with a rail drilled r8, 8.05 and 8.1, the tenon ending exactly at the hole's bottom and 1.5mm short of it: each finished at once, done, volume 0.
 
 ### OCCT-041: `BRepFilletAPI_MakeChamfer` reports no failing edge, and fails at a size just above ones that work
 
@@ -557,6 +612,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Status:** handled.
 - **Found:** L1 planning, 2026-10-08 (the probe's stuck point 13).
 - **Upstream:** no.
+- **Repro test:** `tests/occt/test_occt_041.py`: `MakeChamfer` has none of `MakeFillet`'s `NbFaultyContours`, `FaultyContour`, `StripeStatus`, `HasResult`; on a new minimal input (a 30 x 20 x 10 ring with two r2 bosses inside an end wall), each boss's top arc alone fails at 0.2 and 0.4mm while all 12 top edges chamfer together at 0.4 and 0.47mm, and at 0.5mm all fail with nothing naming an edge.
 
 ### OCCT-042: a glued boolean reads 0 where the shapes cross
 
@@ -569,6 +625,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Status:** open (nothing in aicad is exposed; this entry is the reason not to try glue again).
 - **Found:** performance review round 2 (2026-10-08), 5151543 (the glued path it reverted: ed94d62).
 - **Upstream:** not a defect (documented precondition); note only.
+- **Repro test:** `tests/occt/test_occt_042.py`: glued (`BOPAlgo_GlueShift`) `Common` of a 100 x 100 x 10 box and a 20 x 20 x 30 box through it is done with volume 0; unglued it is 4000.
 
 ### OCCT-043: a multi-turn helical sweep crossing a planar face booleans wrongly by seam phase
 
@@ -582,6 +639,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Status:** handled: no known input gets through wrong by more than the guard's tolerance. On the default per-turn path every probe agreed with an oracle independent of the guard (G2a Task 2 re-review: the bolt into its head, one and two starts; the counterbored nut, left hand; a filleted and chamfered core; a nut with an axial pin hole and one with a radial set-screw hole, against the same cuts made in the other order; 24 phases each). **Residuals:** errors under 1% of the tooth are below the guard by design (`VOLUME_TOL`). The fresh `Common` can err with the boolean: swept whole (`WHOLE_FIRST`, test-only with a body), the bolt into its head at 105deg was accepted 0.006mm³ off (2e-5 of the tooth), the `Common` reading 281.958 against 281.964mm³ in lockstep; every gross failure was caught. A crossing at which the per-turn tool fails too is refused, not built.
 - **Found:** G2 research (2026-10-09), `helical_and_threads.md`.
 - **Upstream:** known (#1543).
+- **Repro test:** `tests/occt/test_occt_043.py`: an M10 x 1.5 tooth swept two turns (Frenet `MakePipeShell`) crossing both ends of a coaxial core: fused at phase 0 it is one 197.0mm³ solid; turned 180deg it is done but two solids, 202.4mm³, nothing merged. One turn does not reproduce.
 
 ### OCCT-044: `MakePipeShell` sweeps a lone profile from the spine point nearest it, not from the spine's start
 
@@ -594,18 +652,20 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Status:** handled (every profile now starts on its spine; the volume guard still checks each join).
 - **Found:** G2a Task 7 (the worm, 2026-10-09).
 - **Upstream:** not a defect (documented placement); note only.
+- **Repro test:** `tests/occt/test_occt_044.py`: a Frenet sweep along an r5 helix (pitch 4.712) of an r0.6 circle at height v: the first section lands at v - k * pitch (0.288 for v = 5, 0.864 for v = 15); v = 2 starts at the profile.
 
-### OCCT-045: a rigid sweep read two solids 168mm apart as touching (suspected `BRepClass3d_SolidClassifier`; not reproduced)
+### OCCT-045: a rigid sweep read two solids 168mm apart as touching (aicad-level: aicad trusted the classifier outside a solid's box and never checked a solid's orientation; first filed as a suspected `BRepClass3d_SolidClassifier` fault)
 
 - **Operation / API:** the containment test of `kernel/measure.py` `_Unit.distance` (`_Unit.holds`: one vertex of each solid classified against the other unit's solids by `BRepClass3d_SolidClassifier`, loaded once, the point moved back by the step's transform), under `mech.turns(..., over=...)`'s `RigidSweep`.
 - **Class:** wrong result (silent): a false `gear-interference`.
 - **Symptom:** the G2a after-probe's stroke check, its M10 thumb screw's thread built at exactly 180deg, failed "slide.screw and slide.base touch or overlap ... at (-113.95, -37.9, 23.65)mm"; at 170deg it passed. That location is exactly the midpoint of the pair's true nearest points at the sweep's first step (rack +0mm): the screw's knob at (-197.91, -37.9, 25.8) and the base's ear at (-30, -37.9, 21.5), 167.96mm apart (measured on a scratch copy of `docs/superpowers/practice/g2-probe-after/project/parts/`, G2a final fixes). So the faces' distance was right, and the reading was set to 0 afterwards: the only path in `_Unit.distance` that does so is `holds`, a classifier calling one solid's vertex IN the other (the screw's first vertex, (-211.15, -40.23, 25.76), against the base, or the base's, (50.5, 26, -25), against the screw), each far outside the other's box. The thread's phase moves the screw's first vertex, which fits a failure at 180deg and not at 170deg.
 - **Trigger:** not reproduced. With the after-probe's parts at 180deg (its final model; the failing build's base may have differed), every reading was right: the stroke built cold, in process and through the CLI's worker, and after a build at 170deg filled the cache (the probe's sequence), with the box skip off; and the screw turned about its axis at 360 phases, 1deg apart, at each of the 33 steps (11880 readings, the nearest 14.56mm), against an independent whole-solid `BRepExtrema_DistShapeShape`.
-- **Cause:** unknown. Suspected: `BRepClass3d_SolidClassifier`'s ray-parity count against the helical thread's B-spline faces, or the base's, for that one point.
-- **aicad's handling:** `kernel/measure.py`. A touch the sweep reads only because the classifier put a vertex inside (`_Unit.distance`'s `held`; a touch the faces' own distance found stands, G2a final fixes round 2), and its slack does not part, is confirmed before it fails, by `_second_reading`: the whole moved solids' distance from a fresh, single-threaded `BRepExtrema_DistShapeShape`, sharing nothing with the sweep's face pieces or classifier, and, only where one's box holds the other's (one may lie inside the other), their `Common`'s volume. If that reading says apart, the sample is taken as apart and the passing message says so: "the sweep read A and B touching, but the whole solids measure Xmm apart: OpenCascade's error in the first reading (OCCT-045), taken as apart"; if OCCT cannot say, the touch stands and fails. `tests/mech/test_train.py::test_a_touch_the_whole_solids_refute_is_taken_as_apart_and_said` and `::test_a_touch_no_second_reading_can_refute_still_fails` inject the false reading; `::test_a_touch_the_faces_distance_found_is_not_read_again` shows the faces' own touch is not read again. Separately, a pair whose moved boxes stay over 1mm apart at a step is no longer measured there (G2a final fixes P6), so the probe's pair, never within 14mm, is not classified at all.
-- **Status:** handled (guarded); cause unconfirmed.
+- **Cause:** aicad-level (reclassified in R1 batch 9, 2026-10-13). `BRepClass3d_SolidClassifier` calls a point outside a solid's box IN only when it loaded that solid as a hole in space: `Load` classifies an infinite point, and if that reads IN, `Perform` answers IN for every point off the box instead of OUT (an inside-out solid, whose faces are turned in, is such a solid: a reversed 10mm box reads a point 190mm away IN, and `BRepExtrema_DistShapeShape` reads 0 to a box 190mm off it). That is the classifier's documented reading of an inside-out solid, not a fault. The probe's points were each far outside the other solid's box, so the solid they were classified against was loaded as a hole in space; aicad asked it anyway and never checked its units' solids' orientation. Not known: why that solid read so in the probe's build (an inside-out solid, or a wrong infinite-point reading on the thread's B-spline faces at 180deg). Today's build of the probe's parts at 180deg has every solid outward (positive volume, the infinite point OUT; checked in R1 batch 9), so the input is gone. Original suspicion, kept: the classifier's ray-parity count against the helical thread's B-spline faces, or the base's, for that one point.
+- **aicad's handling:** `kernel/measure.py`. A touch the sweep reads only because the classifier put a vertex inside (`_Unit.distance`'s `held`; a touch the faces' own distance found stands, G2a final fixes round 2), and its slack does not part, is confirmed before it fails, by `_second_reading`: the whole moved solids' distance from a fresh, single-threaded `BRepExtrema_DistShapeShape`, sharing nothing with the sweep's face pieces or classifier, and, only where one's box holds the other's (one may lie inside the other), their `Common`'s volume. If that reading says apart, the sample is taken as apart and the passing message says so: "the sweep read A and B touching, but the whole solids measure Xmm apart: OpenCascade's error in the first reading (OCCT-045), taken as apart"; if OCCT cannot say, the touch stands and fails. `tests/mech/test_train.py::test_a_touch_the_whole_solids_refute_is_taken_as_apart_and_said` and `::test_a_touch_no_second_reading_can_refute_still_fails` inject the false reading; `::test_a_touch_the_faces_distance_found_is_not_read_again` shows the faces' own touch is not read again. Separately, a pair whose moved boxes stay over 1mm apart at a step is no longer measured there (G2a final fixes P6), so the probe's pair, never within 14mm, is not classified at all. R1 batch 9 removes the cause in aicad: `_Unit` reverses each inside-out solid (negative volume) to the solid it bounds before it is classified or measured (`_outward`: the classifier and the whole-solid distance both read it so), and `_Unit.holds` classifies a point only inside the solid's own box (a point off it is out, whatever the classifier loaded). `tests/kernel/test_r1_occt045_unit.py` reproduces the probe's reading at the aicad level (two units 167.96mm apart, one inside-out, read 0 through `held`; and a classifier that calls every point IN) and pins both guards.
+- **Status:** handled (aicad-level; the second reading stays as a backstop).
 - **Found:** G2a after-probe (2026-10-09), `docs/superpowers/practice/g2-probe-after/project/REPORT.md` stuck point 9.
 - **Upstream:** no: no repro.
+- **Repro test:** `tests/occt/test_occt_045.py` pins the documented reading aicad now guards against (a note, not a claimed defect, as OCCT-044's): a 10mm `BRepPrimAPI_MakeBox` solid `Reversed()` classifies gp_Pnt(200, 5, 5) `TopAbs_IN` and reads 0.0 by `BRepExtrema_DistShapeShape` to a 10mm box at x = 200; unreversed, `TopAbs_OUT` and 190mm. The probe's own reading was not reproduced in raw OCP. Tried: a 10-turn M10 Frenet-swept tooth turned through 360 phases 1deg apart, 8 points about 168mm away classified by `BRepClass3d_SolidClassifier` (loaded once and built per point): 5760 classifications, none IN or ON. Each catalog point lies far outside the other solid's box, which the classifier checks first for an outward solid, so the false touch came from what aicad handed it (the step's transform was the first suspect; at the first step it is the identity). The aicad-level reproduction is `tests/kernel/test_r1_occt045_unit.py`.
 
 ### OCCT-046: `ShapeUpgrade_UnifySameDomain` changes the shape it merges in place (a D on a round end of its diameter)
 
@@ -624,6 +684,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Status:** handled.
 - **Found:** D1 Task 2 (2026-10-10); traced in its fix round 1, `.superpowers/sdd/d1-task-2-report.md`.
 - **Upstream:** candidate, once a raw repro shows the input changed by an abandoned merge (not yet written).
+- **Repro test:** `tests/occt/test_occt_046.py`: a new raw repro (Trigger said none reproduced): `MakeCylinder(3, 6)` fused with a D-section prism (r3 arc, flat at y = 1.5) on its top is valid; after `ShapeUpgrade_UnifySameDomain(union, True, True, True).Build()` the merge is invalid and the input union is invalid too, while a `BRepBuilderAPI_Copy` taken before stays valid. `UnifyFaces` is the trigger; a stem made by `MakePrism` of a circle does not reproduce.
 
 ## H. Curves
 
@@ -638,6 +699,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Status:** handled.
 - **Found:** G1 Task 1 (`g1-task-1-report.md`).
 - **Upstream:** candidate for upstream report (minimal repro above).
+- **Repro test:** `tests/occt/test_occt_040.py`: 17 points of an r20 quarter circle with unit end tangents, `Load(..., Scale=True)` in both forms: end derivatives 1.004 and 2.41 and the curve 0.026mm off the circle; `Scale=False` stays within 1e-4.
 
 ### OCCT-047: `GC_MakeArcOfCircle` raises a bare `Standard_Failure` for an arc whose three points lie within `Precision::Confusion`
 
@@ -650,6 +712,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Status:** handled.
 - **Found:** G2b Task 5 (2026-10-10), probing the band on near-degenerate layouts.
 - **Upstream:** not a defect (documented); note only.
+- **Repro test:** `tests/occt/test_occt_047.py`: `GC_MakeArcOfCircle` on the belt's three wrap points (4.6e-8mm apart) is not done and `Value()` raises "no result"; the same wrap 100 times longer is done.
 
 ## I. 2D offsets
 
@@ -664,6 +727,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Status:** handled.
 - **Found:** E1 Task 2 review (2026-10-11), fixed in E1 Fix A.
 - **Upstream:** candidate for upstream report (a two-circle annulus face is a minimal repro).
+- **Repro test:** `tests/occt/test_occt_048.py`: `MakeOffset(...).Perform(-t)`, t = 0.2, 0.5, 1, is not done on an r10 face with a concentric r8 hole (both joins) nor on a 20mm square with a concentric 18mm square hole (`GeomAbs_Intersection`); an eccentric hole, each loop alone, and the square ring with `GeomAbs_Arc` offset.
 
 ---
 
@@ -675,53 +739,54 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 
 ## Index
 
-| ID | Title | Class | Status |
-|---|---|---|---|
-| OCCT-001 | `MakeFillet::Build` segfaults on some bodies | native crash | open (contained) |
-| OCCT-002 | `StripeStatus` of a failed fillet segfaults | native crash | handled (avoided) |
-| OCCT-003 | `MakeThickSolidByJoin` segfaults on some bodies | native crash | open (contained) |
-| OCCT-004 | `DraftAngle::Build` segfaults | native crash | open (contained) |
-| OCCT-005 | `ShapeType()` of a null shape segfaults | native crash | handled (avoided) |
-| OCCT-006 | OCCT spins forever in native code | native crash (hang) | partially handled |
-| OCCT-007 | Thick solid leaves a loose edge | wrong geometry (silent) | partially handled |
-| OCCT-008 | Thick solid with crossing shells | wrong geometry (silent) | handled |
-| OCCT-009 | Thick solid leaves a sealed void | wrong geometry (silent) | handled |
-| OCCT-010 | Thick solid does nothing, reports success | wrong geometry (silent) | handled |
-| OCCT-011 | Thick solid cannot open certain faces | misleading error | handled |
-| OCCT-012 | Thick solid refusals carry no cause | misleading error | partially handled |
-| OCCT-013 | Thick solid depends on input memory addresses | nondeterminism | partially handled |
-| OCCT-014 | Every loft side is a B-spline | wrong geometry (detected) | handled |
-| OCCT-015 | Turned circle seam builds a hyperboloid | wrong geometry (silent) | handled |
-| OCCT-016 | Smooth loft overshoots its sections | wrong geometry (detected) | handled |
-| OCCT-017 | Keyed pairing shifts; twist not reported | wrong geometry (silent) | partially handled |
-| OCCT-018 | Near-parallel edge revolved as a cylinder | wrong geometry (silent) | handled |
-| OCCT-019 | Near-degenerate revolve inputs | wrong geometry (detected) | handled |
-| OCCT-020 | `MakeRevol.Generated` incomplete at 360deg | misleading error | handled |
-| OCCT-021 | Draft under 1e-4 rad leaves face untouched | wrong geometry (silent) | handled |
-| OCCT-022 | Drafted cone narrows badly / invalid cone face | wrong geometry (detected) | handled |
-| OCCT-023 | `DraftAngle` tilts smooth-edge neighbours | wrong geometry (silent) | handled |
-| OCCT-024 | `DraftAngle` cannot follow in-plane neighbours | wrong geometry (detected) | handled |
-| OCCT-025 | `DraftAngle` failures give a status, not a cause | misleading error | handled |
-| OCCT-026 | `LocOpe_DPrism` rounds corners | wrong geometry (detected) | handled (avoided) |
-| OCCT-027 | `BRepAlgoAPI_Splitter` compound / invalid solid | wrong geometry (detected) | handled (avoided) |
-| OCCT-028 | Split edges are CN; unify undoes the split | wrong geometry (silent) | handled |
-| OCCT-029 | Default `BRepGProp` volume/area off on freeform | precision | partially handled |
-| OCCT-030 | Thin-slab `Common` returns empty | wrong geometry (silent) | handled (oracle), open (kernel) |
-| OCCT-031 | Loose bounding boxes overshoot after a boolean | precision | handled |
-| OCCT-032 | Fused face wires do not close exactly | precision | handled (oracle) |
-| OCCT-033 | Primitive builders accept degenerate sizes | wrong geometry (silent) | handled |
-| OCCT-034 | Chamfer builder makes left-handed planes | wrong geometry (silent) | handled |
-| OCCT-035 | `DistShapeShape` reports origin for on-edge solutions | wrong geometry (silent) | partially handled |
-| OCCT-036 | `MakeOffset` cannot mitre some outlines | misleading error | partially handled |
-| OCCT-037 | STEP writer process-wide state and counters | nondeterminism | handled |
-| OCCT-038 | Cut with a coincident face leaves slivers | misleading error | open |
-| OCCT-039 | `Common` does not finish on coincident faces | misleading error | open |
-| OCCT-040 | `GeomAPI_Interpolate` `Scale=True` rescales end tangents unevenly | wrong geometry (silent) | handled |
-| OCCT-041 | `MakeChamfer` reports no failing edge | misleading error | handled |
-| OCCT-042 | Glued boolean reads 0 where shapes cross | wrong geometry (silent) | open |
-| OCCT-043 | Helical sweep crossing a planar face booleans wrongly by seam phase | wrong geometry (silent) | handled |
-| OCCT-044 | `MakePipeShell` sweeps a lone profile from the spine point nearest it | wrong geometry (detected) | handled |
-| OCCT-045 | A rigid sweep read solids 168mm apart as touching (suspected classifier; not reproduced) | wrong result (silent) | handled (guarded) |
-| OCCT-046 | `UnifySameDomain` changes the union it merges in place (a D on a round end of its diameter) | wrong geometry (detected) | handled |
-| OCCT-047 | `GC_MakeArcOfCircle` raises a bare `Standard_Failure` for an arc under `Precision::Confusion` (a belt's barely-touching wrap) | misleading error | handled |
-| OCCT-048 | `BRepOffsetAPI_MakeOffset` is not done on a face whose hole is concentric with its outline (a round or square tube's slice) | wrong geometry (silent) | handled |
+| ID | Title | Class | Status | Repro |
+|---|---|---|---|---|
+| OCCT-001 | `MakeFillet::Build` segfaults on some bodies | native crash | open (contained) | `test_occt_001.py` |
+| OCCT-002 | `StripeStatus` of a failed fillet segfaults | native crash | handled (avoided) | `test_occt_002.py` |
+| OCCT-003 | `MakeThickSolidByJoin` segfaults on some bodies | native crash | open (contained) | `test_occt_003.py` |
+| OCCT-004 | `DraftAngle::Build` segfaults | native crash | open (contained) | `test_occt_004.py` |
+| OCCT-005 | `ShapeType()` of a null shape segfaults | native crash | handled (avoided) | `test_occt_005.py` |
+| OCCT-006 | OCCT spins forever in native code | native crash (hang) | partially handled | none (no input) |
+| OCCT-007 | Thick solid leaves a loose edge | wrong geometry (silent) | partially handled | `test_occt_007.py` |
+| OCCT-008 | Thick solid with crossing shells | wrong geometry (silent) | handled | `test_occt_008.py` |
+| OCCT-009 | Thick solid leaves a sealed void | wrong geometry (silent) | handled | `test_occt_009.py` |
+| OCCT-010 | Thick solid does nothing, reports success | wrong geometry (silent) | handled | `test_occt_010.py` |
+| OCCT-011 | Thick solid cannot open certain faces | misleading error | handled | `test_occt_011.py` |
+| OCCT-012 | Thick solid refusals carry no cause | misleading error | partially handled | `test_occt_012.py` |
+| OCCT-013 | Thick solid depends on input memory addresses | nondeterminism | partially handled | `test_occt_013.py` |
+| OCCT-014 | Every loft side is a B-spline | wrong geometry (detected) | handled | `test_occt_014.py` |
+| OCCT-015 | Turned circle seam builds a hyperboloid | wrong geometry (silent) | handled | `test_occt_015.py` |
+| OCCT-016 | Smooth loft overshoots its sections | wrong geometry (detected) | handled | `test_occt_016.py` |
+| OCCT-017 | Keyed pairing shifts; twist not reported | wrong geometry (silent) | partially handled | `test_occt_017.py` |
+| OCCT-018 | Near-parallel edge revolved as a cylinder | wrong geometry (silent) | handled | `test_occt_018.py` |
+| OCCT-019 | Near-degenerate revolve inputs | wrong geometry (detected) | handled | `test_occt_019.py` |
+| OCCT-020 | `MakeRevol.Generated` incomplete at 360deg | misleading error | handled | `test_occt_020.py` |
+| OCCT-021 | Draft under 1e-4 rad leaves face untouched | wrong geometry (silent) | handled | `test_occt_021.py` |
+| OCCT-022 | Drafted cone narrows badly / invalid cone face | wrong geometry (detected) | handled | `test_occt_022.py` |
+| OCCT-023 | `DraftAngle` tilts smooth-edge neighbours | wrong geometry (silent) | handled | `test_occt_023.py` |
+| OCCT-024 | `DraftAngle` cannot follow in-plane neighbours | wrong geometry (detected) | handled | `test_occt_024.py` |
+| OCCT-025 | `DraftAngle` failures give a status, not a cause | misleading error | handled | `test_occt_025.py` |
+| OCCT-026 | `LocOpe_DPrism` rounds corners | wrong geometry (detected) | handled (avoided) | `test_occt_026.py` |
+| OCCT-027 | `BRepAlgoAPI_Splitter` compound / invalid solid | wrong geometry (detected) | handled (avoided) | `test_occt_027.py` |
+| OCCT-028 | Split edges are CN; unify undoes the split | wrong geometry (silent) | handled | `test_occt_028.py` |
+| OCCT-029 | Default `BRepGProp` volume/area off on freeform | precision | partially handled | `test_occt_029.py` |
+| OCCT-030 | Thin-slab `Common` returns empty | wrong geometry (silent) | handled (oracle), open (kernel) | `test_occt_030.py` |
+| OCCT-031 | Loose bounding boxes overshoot after a boolean | precision | handled | `test_occt_031.py` |
+| OCCT-032 | Fused face wires do not close exactly | precision | handled (oracle) | `test_occt_032.py` |
+| OCCT-033 | Primitive builders accept degenerate sizes | wrong geometry (silent) | handled | `test_occt_033.py` |
+| OCCT-034 | Chamfer builder makes left-handed planes | wrong geometry (silent) | handled | `test_occt_034.py` |
+| OCCT-035 | `DistShapeShape` reports origin for on-edge solutions | wrong geometry (silent) | partially handled | `test_occt_035.py` |
+| OCCT-036 | `MakeOffset` cannot mitre some outlines | misleading error | partially handled | `test_occt_036.py` |
+| OCCT-037 | STEP writer process-wide state and counters | nondeterminism | handled | `test_occt_037.py` |
+| OCCT-038 | Cut with a coincident face leaves slivers | misleading error | open | none (not reproduced) |
+| OCCT-039 | `Common` does not finish on coincident faces | misleading error | open | none (not reproduced) |
+| OCCT-040 | `GeomAPI_Interpolate` `Scale=True` rescales end tangents unevenly | wrong geometry (silent) | handled | `test_occt_040.py` |
+| OCCT-041 | `MakeChamfer` reports no failing edge | misleading error | handled | `test_occt_041.py` |
+| OCCT-042 | Glued boolean reads 0 where shapes cross | wrong geometry (silent) | open | `test_occt_042.py` |
+| OCCT-043 | Helical sweep crossing a planar face booleans wrongly by seam phase | wrong geometry (silent) | handled | `test_occt_043.py` |
+| OCCT-044 | `MakePipeShell` sweeps a lone profile from the spine point nearest it | wrong geometry (detected) | handled | `test_occt_044.py` |
+| OCCT-045 | A rigid sweep read solids 168mm apart as touching (aicad-level: classified outside a solid's box, inside-out solids unchecked; first suspected the classifier) | wrong result (silent) | handled (aicad-level) | `test_occt_045.py` (the reversed solid's reading; aicad's guard: `tests/kernel/test_r1_occt045_unit.py`) |
+| OCCT-046 | `UnifySameDomain` changes the union it merges in place (a D on a round end of its diameter) | wrong geometry (detected) | handled | `test_occt_046.py` |
+| OCCT-047 | `GC_MakeArcOfCircle` raises a bare `Standard_Failure` for an arc under `Precision::Confusion` (a belt's barely-touching wrap) | misleading error | handled | `test_occt_047.py` |
+| OCCT-048 | `BRepOffsetAPI_MakeOffset` is not done on a face whose hole is concentric with its outline (a round or square tube's slice) | wrong geometry (silent) | handled | `test_occt_048.py` |
+| OCCT-050 | `MakeFace(plane, wire, True)` segfaults on a small circle 1e200mm out (a DragChain of a 2e291mm stroke) | native crash | handled (avoided) | `test_occt_050.py` (aicad's guard: `tests/kernel/test_far_sketch.py`) |

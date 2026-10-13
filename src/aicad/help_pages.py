@@ -61,7 +61,9 @@ _LINES = (
     "    " + SNIPPETS[3],
     "",
     "screw_fits pairs one through hole per into hole, each with its nearest: as many holes on each side, of direct",
-    "  children (a pattern instance's: self.pads[0].screw); a pattern of pads screwed down takes one screw_fits each:",
+    "  children (a pattern instance's: self.pads[0].screw); into= also takes several parts' holes, each screw paired",
+    "  with the one on its axis (T-nuts: into=self.nuts, their pattern, or into=[n.thread for n in self.nuts]); a",
+    "  pattern of pads screwed down takes one screw_fits each:",
     "    " + SNIPPETS[7],
     "",
     "Sub-assemblies: exports. A check names its own children, or what a child sub-assembly exports: a check that",
@@ -212,8 +214,10 @@ def strength_lines() -> list[str]:
             if src not in seen:
                 seen.append(src)
     out += [f"    {src} ({src.kind}{': ' + src.note if src.note else ''})" for src in seen]
-    out.append("  metals on a path (assumed: textbook values from Engineering ToolBox, not in the research; a "
-               "datasheet replaces them): " + ", ".join(
+    out.append("  metals on a path (steel, stainless_316, aluminium_6061 and brass assumed: textbook values from "
+               "Engineering ToolBox, not in the research; carbide typical, Goodfellow's WC-6%Co; EN AW-6063 and the "
+               "extrusions the maker's, Hydro's data sheet; a datasheet replaces them): "
+               + ", ".join(
         f"{m.name} E {m.e.value / 1000:g}GPa, yield {m.yield_.value:g}MPa" for m in d.METAL.values()))
     out += ["  allowable = in-plane strength x k_orient (1 along the layers; 0.5 across, 0.3 ABS/ASA unenclosed; the "
             "datasheet's Z share when lower) x k_infill x k_temp / SF (2.5 short, 4 sustained: design choices; "
@@ -298,6 +302,10 @@ TOPICS = (
     ("lints", "aicad.lints:lints_text", "every lint: what it measures and its fix"),
     ("gears", "aicad.kits.mech:gears_text", "the gear kit: layers, conventions, checks and fixes"),
     ("belts", "aicad.kits.mech:belts_text", "GT2 belt drives: mech.Belt, belt_ok, hole.belt_clamp, drives, sag, lifts"),
+    ("screws", "aicad.parts.help:screws_text",
+     "ball and lead screw drives: BallScrew, BallNut, EndSupport, mech.BallScrewPair, drives' speed, thrust, holding"),
+    ("cutting", "aicad.parts.help:cutting_text",
+     "a router's tip and cut: Spindle, EndMill, cutting_force, turns(allow=), covers, chains, feet_ok, extrusions"),
     ("holes", "aicad.hole:holes_text", "the hole vocabulary: specs, the process rule, checks and refusals"),
     ("layout", "aicad.layout_help:layout_text",
      "Stack, xyz, what measures and checks take, and a part's print direction"),

@@ -20,8 +20,9 @@
     aicad test    [DIR] [--checks] [--no-skills]
                                               every parts/*.py main part, a line each
     aicad help    [TOPIC]                     the topics, a line each; or a topic's page (features, frames,
-                                              lints, gears, belts, holes, layout, threads, addressing, api,
-                                              materials, fdm, structure, project): every feature and sketch
+                                              lints, gears, belts, screws, cutting, holes, layout, threads,
+                                              addressing, api, materials, fdm, structure, project): every
+                                              feature and sketch
                                               (arguments, roles, aliases, frames), how u, v and n are chosen,
                                               every lint (what it measures, its
                                               fix), the gear kit (G1, G2a), the hole vocabulary (M6a), layout
@@ -30,6 +31,7 @@
                                               how faces, patterns, points and frames are named, the exported
                                               names by area, the materials and their densities (D1), GT2 belt
                                               drives: mech.Belt, belt_ok, hole.belt_clamp, drives, sag, lifts (G2b),
+                                              ball-screw drives and a router's tip, cut, travel and feet (R1),
                                               printing (fdm.split) and frame strength (holds) (E1), every
                                               project.toml key, its default and what reads it
     aicad skill   [NAME [FILE] | NAME --example]
@@ -43,8 +45,8 @@ For developers: `AICAD_TRACE=<path>` appends one JSON line per command; see `eva
 The commands that build take `--override k=v` (repeatable, each its own
 word: several in one, `"-o a=1mm -o b=2mm"` as zsh passes an unquoted
 `$var`, are a usage error naming the fix), `--root DIR`
-(the project root; a relative TARGET is then relative to it, else to the
-working directory), `--debug` (error rows carry the exception chain),
+(the project root; a relative TARGET is then relative to it, or, when it
+holds no such file, to the working directory), `--debug` (error rows carry the exception chain),
 `--timeout SECONDS` and `--json`. A project (a root holding `project.toml`) builds through its disk
 cache, `<root>/.aicad/cache`, as the worker does.
 
@@ -106,12 +108,12 @@ command exits 0 once the sheet is written, 2 for fewer than two options.
 
 Timeout: the `aicad` script runs a command that builds (and `test`) in a
 forked child and kills it when the kernel has not finished within
-`--timeout SECONDS` (else `$AICAD_TIMEOUT`, else 120s; 0, or more than
+`--timeout SECONDS` (else `$AICAD_TIMEOUT`, else 600s; 0, or more than
 1e7, for no limit; for `test`, per part file; for `compare`, per option's
 build and per option's render, one option that runs out of time ending
 the whole comparison with no sheet): a `kernel-timeout` error,
-exit 1. OpenCascade can spin in native code where Ctrl-C cannot reach
-it; Ctrl-C kills such a child after 2s. Normal output and exit codes are
+exit 1, whose message names a longer --timeout to rerun with. OpenCascade
+can spin in native code where Ctrl-C cannot reach it; Ctrl-C kills such a child after 2s. Normal output and exit codes are
 unchanged (`aicad.supervise`). `main(argv)` with arguments runs in-process, unlimited.
 
 Exit codes: 0 ok; 1 when the build has errors or failed checks, or the
@@ -610,8 +612,8 @@ def parser() -> argparse.ArgumentParser:
     output.add_argument("--json", action="store_true", help="print the structured reply (schema 1)")
 
     builds = argparse.ArgumentParser(add_help=False, parents=[output])
-    builds.add_argument("target", help="a part file, relative to --root or the working directory "
-                        "(parts/enclosure.py, or parts/enclosure.py:Lid)")
+    builds.add_argument("target", help="a part file, relative to --root (else, or when --root holds no such "
+                        "file, to the working directory): parts/enclosure.py, or parts/enclosure.py:Lid")
     builds.add_argument("-o", "--override", action="append", default=[], type=parse_override, metavar="KEY=VALUE",
                         help="override a parameter, e.g. wall=3mm or enclosure.lid.thickness=2mm (repeatable); "
                         "a length takes mm, cm or in (slat_t=1.5in), an angle deg (a bare number is refused)")
@@ -667,11 +669,11 @@ def parser() -> argparse.ArgumentParser:
                      help="iso (from +x+y+z), front (looking along +y), back, left, right, top (looking down), "
                      "bottom (looking up); along+x ... along-z (looking along that axis); from+x-y+z (an iso from "
                      "that corner, any signs: from+x-y+z sees the front, from+x-y-z the underside)")
-    cmd.add_argument("--part", help="render this part's subtree only")
+    cmd.add_argument("--part", help="render this part's subtree only: its path, full or relative to the root part")
     cmd.add_argument("--size", type=parse_size, metavar="WxH", help="image size in pixels (default: 800x600)")
     cmd.add_argument("--highlight", action="append", metavar="PATH",
-                     help="draw these faces red (repeatable; 'diagnostics' alone for the build's findings, which "
-                     "runs the checks unless --no-checks)")
+                     help="draw these faces red: a dotted path, full or relative to the root part (repeatable; "
+                     "'diagnostics' alone for the build's findings, which runs the checks unless --no-checks)")
     cmd.add_argument("--labels", action="store_true", help="number the faces and print the legend")
     cmd.add_argument("--section", type=parse_section, metavar="PLANE[:OFFSET]",
                      help="cut with a plane at OFFSET mm along its normal (default 0): xy (normal z, a "
@@ -687,7 +689,7 @@ def parser() -> argparse.ArgumentParser:
 
     cmd = add("export", cmd_export, "write STL, 3MF or STEP to <root>/out", [builds, limit, writes])
     cmd.add_argument("--format", required=True, choices=("stl", "3mf", "step"))
-    cmd.add_argument("--part", help="export this part's subtree only")
+    cmd.add_argument("--part", help="export this part's subtree only: its path, full or relative to the root part")
     cmd.add_argument("--each", action="store_true", help="one file per part with a body, each in its print pose "
                      "(print_direction up, its lowest point on z = 0, centred), under <out>/print/; a machined part "
                      "(process cnc) is its STEP as modelled, in its own axes, under <out>/machine/, whatever the "
@@ -775,16 +777,29 @@ def _compare_override_hint(argv: list[str]) -> str | None:
     return None
 
 
+def _help_topic_hint(argv: list[str]) -> str | None:
+    """For `aicad help building-mechanisms` (R1 batch 9): a skill's name is not a help topic, which argparse alone
+    reports as a bare `invalid choice`. The usage error naming `aicad skill NAME`, or None."""
+    if len(argv) < 2 or argv[0] != "help" or argv[1].startswith("-") or argv[1] in {n for n, _, _ in TOPICS}:
+        return None
+    from aicad.skills import load_skills
+
+    if argv[1] not in load_skills():
+        return None
+    return f"aicad help: {argv[1]} is a skill, not a help topic: aicad skill {argv[1]}"
+
+
 def main(argv: list[str] | None = None, *, supervise: bool | None = None) -> int:
     """Run one command: its exit code (argparse exits 2 itself on bad usage).
 
     A command that builds runs under the time limit (`--timeout`, else
-    `AICAD_TIMEOUT`, else 120s; `aicad.supervise`) when `supervise` is
+    `AICAD_TIMEOUT`, else 600s; `aicad.supervise`) when `supervise` is
     true, which by default it is only for the `aicad` script itself
     (`argv` None): a caller passing `argv` (the tests) runs the command
     in-process, unforked and unlimited. A bad `AICAD_TIMEOUT` is a usage
     error (2) either way."""
-    hint = _compare_override_hint(sys.argv[1:] if argv is None else argv)
+    given = sys.argv[1:] if argv is None else argv
+    hint = _compare_override_hint(given) or _help_topic_hint(given)
     if hint:
         print(hint, file=sys.stderr)
         return 2

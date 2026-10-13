@@ -11,6 +11,11 @@ from aicad.structure import data as d
 
 
 NOISE = 1e-6  # N: a share this small is the solver's float noise, not a load (numeric tolerance, not data)
+# batch 8 (M9): a joint with no printed ply (a bracket into a T-nut, a BK10 on a plate): what `rate` rates is the
+# plastic's hold, so neither its pull nor its shear is rated
+METAL_UNKNOWN = ("metal on metal: capacity unknown (the screw's own strength, its thread's and the parts' are not "
+                 "rated until R2's joint_ok): check the screw's proof load and its thread's strip-out against this "
+                 "load from their makers' data")
 
 
 def _sc(m) -> str:
@@ -127,6 +132,8 @@ def rate(share: Share, *, kind: str, screw, into, through, case_kind: str, profi
     printed_into = into if isinstance(into, d.Printed) else None
     printed_through = through if isinstance(through, d.Printed) else None
     mats = [m for m in (printed_into, printed_through) if m is not None]
+    if not mats:  # batch 8 (M9): no printed ply, so nothing here rates it: never "x0 of its capacity"
+        return Rating(0.0, "", [], METAL_UNKNOWN)
     cap = d.capacity(kind if kind != "clearance" else "nut_trap", size,
                      (printed_into or printed_through).name if mats else "petg", slot)
     pull_cap = cap.pull * boss if (cap.pull is not None and printed_into is not None and kind != "clearance") else None
@@ -181,7 +188,7 @@ def rate(share: Share, *, kind: str, screw, into, through, case_kind: str, profi
         creep = min((m.creep if m.creep is not None else d.CREEP_ASSUMED).value for m in mats) if mats else 1.0
         plies = [(m, t) for m, t in ((printed_through, t_through), (printed_into, t_into)) if m is not None and t > 0]
         weaker = min(plies, key=lambda mt: mt[0].compressive.value * mt[1]) if plies else None
-        bearing = weaker[0].compressive.value * dia * weaker[1] / sf.value if plies else math.inf
+        bearing = weaker[0].compressive.value * dia * weaker[1] / sf.value if plies else None
         slip = 0.0
         if cap.cap is None:
             unknown = unknown or (f"no torque cap for an {size} {kind} (none sourced): its clamp, so its friction, "
@@ -206,12 +213,16 @@ def rate(share: Share, *, kind: str, screw, into, through, case_kind: str, profi
         sc = _sc(weaker[0]) if weaker else "σ_c"
         if share.shear <= slip:
             lines.append(f"shear {_n(share.shear)} held by friction: {clamp_text}")
+        elif bearing is None:  # batch 8 (M9): no printed ply at the screw: its shank's bearing is not rated
+            unknown = unknown or "no printed ply at the screw: its shank's bearing unknown"
+            lines.append(f"shear {_n(share.shear)} past friction's {_n(slip)}{': ' + clamp_text if clamp_text else ''}"
+                         f"; no printed ply at the screw, so the shank's bearing is not rated")
         else:
             shear.append((share.shear / bearing, "shank bearing"))
             t_text = ", ".join(f"{t:.3g}mm" for _, t in plies)
             lines.append(f"shear {_n(share.shear)} past friction's {_n(slip)}{': ' + clamp_text if clamp_text else ''}"
                          f"; the shank bears on the plies, {_n(bearing)} ({sc} x d {dia:g}mm x t "
-                         f"{t_text or '?'} / {_sf(sf)})")
+                         f"{t_text} / {_sf(sf)})")
     use, governs = max([*tension, *shear], default=(0.0, ""))
     if tension and shear:
         p, v = max(tension)[0], max(shear)[0]

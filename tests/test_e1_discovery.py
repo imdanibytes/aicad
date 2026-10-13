@@ -58,7 +58,8 @@ def test_help_materials_has_the_strength_table():
 
 def test_the_api_lists_the_structure_area():
     text = api_text()
-    assert "structure (aicad.structure: loads, supports, holds): holds, Load, Support" in text
+    # R1 Task 10: and feet_ok
+    assert "structure (aicad.structure: loads, supports, holds): feet_ok, holds, Load, Support" in text
     assert any(line.startswith("aicad.kits.fdm: ") and "split" in line for line in text.splitlines())
 
 

@@ -85,6 +85,9 @@ MATERIALS = {
     "stainless_316": 8.00,
     "brass": 8.50,  # typical: free-cutting brass (CW614N, C36000), 8.4 to 8.5
     "fr4": 1.85,  # typical: FR-4 circuit board, 1.8 to 1.9
+    # typical: cemented carbide, WC-6%Co 14.95 (Goodfellow, https://www.azom.com/article.aspx?ArticleID=2278); WC-Co
+    # grades run 13.4 (20% Co) to 15 (a hobby end mill's 6 to 10% Co, about 14.5 to 14.95); the research gives none
+    "carbide": 14.95,
     # effective densities of bought-in envelopes (aicad.parts), so a solid body weighs what the part does:
     # a stepper's 280g over aicad.parts.Nema(17)'s 40mm body (73.9cm³; Leison/Hanpose 17HS4401: its 34 and 48mm
     # motors read 240 and 334g against 220 and 350g)
@@ -114,6 +117,15 @@ MATERIALS = {
     "mdf": 0.75,
     "hdf": 0.86,
     "hardboard": 0.95,
+    # R1: effective densities of aicad.parts.Spindle's bodies (its clamp band's cylinder, body_l long; a Kress its
+    # collar and a 67.1 x 71.4mm body), so each weighs its catalogue mass (the nose, a parameter, left out)
+    "spindle_dc52_500w": 4.253, "spindle_vfd65_1500w": 4.636, "spindle_vfd80_2200w": 5.044,
+    "spindle_makita_rt0701c": 3.616, "spindle_dewalt_dwp611": 3.726, "spindle_kress_800": 1.240,
+    # R1: effective densities of aicad.parts.Extrusion's envelopes (its outline less its slots' channels), so each
+    # weighs Misumi's kg/m: mass per metre / that area (`ExtrusionSpec.body_area`); EN AW-6063's 2.70 is the metal's
+    "extrusion_hfs5_2020": 1.953, "extrusion_hfs5_2040": 1.507, "extrusion_hfs5_2080": 1.323,
+    "extrusion_hfs5_4040": 0.976, "extrusion_hfs6_3030": 1.331, "extrusion_hfs6_3060": 1.093,
+    "aluminium_6063": 2.70,
 }
 
 
@@ -234,8 +246,17 @@ def material_names(profile) -> list[str]:
     return sorted(set(MATERIALS) | set(profile.materials) | {ANONYMOUS})
 
 
+def _own_density(part, name: str) -> Quantity | None:
+    """R1: the density a bought part carries for a material of its own (a `Spindle` or an `Extrusion` of a spec of
+    your own: its mass over its body), from its class's `own_density(name)`; None when it has none. The part carries
+    it, so no global registry is written (and two specs of one name keep their own)."""
+    own = getattr(type(part), "own_density", None)
+    return own(part, name) if callable(own) else None
+
+
 def material_of(part, profile, *, strict: bool = True) -> Resolved:
-    """`part`'s effective material under `profile`, with its density. No
+    """`part`'s effective material under `profile`, with its density (the
+    project's, the built-in, or one the part carries itself: `_own_density`). No
     material named anywhere is the project's anonymous material (name None,
     `profile.density`), shown as `"default"`. With `strict`, an unknown
     name raises `unknown-material`; without, it comes back with no density."""
@@ -246,6 +267,8 @@ def material_of(part, profile, *, strict: bool = True) -> Resolved:
             return Resolved(ANONYMOUS, "project", profile.density)
         return Resolved(name, "project", material_density(name, profile))
     density = material_density(value, profile) if isinstance(value, str) else None
+    if density is None and isinstance(value, str):
+        density = _own_density(where, value)
     if density is None and strict:
         raise UnknownMaterialError(
             f"unknown material {_shown(value)} (materials: {', '.join(material_names(profile))}; "

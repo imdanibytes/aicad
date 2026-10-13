@@ -230,7 +230,10 @@ def test_a_belt_in_loads_is_export_checked_and_may_come_through_its_port(example
     quiet, band = checks["quiet"], checks["band"]
     assert quiet.status == "fail" and quiet.code == "encapsulation", quiet.message
     assert 'add self.port("belt", self.belt) in Axis.build()' in quiet.message, quiet.message
-    assert band.status == "pass" and band.message == "no load reaches the path: nothing to hold", band.message
+    # R1 batch 9: through its port the belt is accepted (no encapsulation); its pulls never reach base, which failed
+    # to pass "nothing to hold"
+    assert band.status == "fail" and band.code == "bad-load", band.message
+    assert band.message.startswith("no load reaches the path: "), band.message
 
 
 @pytest.fixture(scope="module")

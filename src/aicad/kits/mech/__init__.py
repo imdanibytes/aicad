@@ -144,14 +144,36 @@ the swing over its range, the follower solved at each angle (checked at the
 steps), its travel in the pass message; `swing.to(30*deg)` is a pose for
 `reach(..., at=)`. `mech.turns(self, [slide_x, slide_y])` sweeps each pair
 along the motion it has relative to the other: one slide's line, or (a
-carriage riding a gantry against a still part) its own lines over the
-rectangle, spaced under the two parts' combined width across them, so a
-part met anywhere inside the travel is found:
+carriage riding a gantry against a still part) the rectangle: each slide
+over its range on the pair's own lines of the other (spaced under the two
+parts' combined width across it) and where the other is built, so it
+finds whatever a sweep of either slide alone finds, in either order:
 
     lift = mech.Swing(self.horn, about=self.servo.shaft, range=(0 * deg, 30 * deg), rides=[self.servo])
     pen = mech.Follower(self.sleeve, along="+z", rides_on=lift, carried=[self.pen])
     yield mech.turns(self, [lift, pen])
     yield mech.turns(self, [x_slide, y_slide])
+
+Three axes and the tool (R1 spec §4): `mech.turns(self, [x, y, z])` sweeps
+any number of slides, each pair along the motion it has relative to the
+other; a pair several of them move, along each of those in turn, on the
+others' lines and where they are built (as two slides are: the list's
+order changes only which failure is named first). A box takes slides
+square to each other, or along one line: two carriages on one rail are
+swept along their travel relative to each other (their ranges summed);
+a slide at another angle is refused. A pair that never meets says how
+near its boxes come;
+`allow=[(cutter, spoilboard, 2*mm)]` lets a cutter (a part with a
+`tip` port) into a sacrificial part that deep along its tip.
+`mech.covers(tip, area, by=[x, y, z])` (every slide that moves the tip, Z
+included) says whether a tip reaches all of a face port (or two `xyz`
+corners) over the slides' ranges, naming the shortfall on each side; a tip
+that never gets to the area's plane fails, naming the Z range that takes it
+there, or the slide to add to by= (a router's Z) when none of them moves it
+toward the plane:
+
+    yield mech.turns(self, [x, y, z], allow=[(self.z.cutter, self.y.spoilboard, 2 * mm)])
+    yield mech.covers(self.z.cutter.tip, self.y.spoilboard.top, by=[x, y, z])
 
 `aicad help gears` (`gears_text()`, the MCP resource
 `aicad://reference/gears`) is the kit's reference; examples/gearbox the
@@ -162,21 +184,22 @@ from aicad.kits.mech import belt_checks
 from aicad.kits.mech.belt import Belt, BeltError, Idler
 from aicad.kits.mech.belt_checks import belt_ok
 from aicad.kits.mech.checks import meshes, turns
+from aicad.kits.mech.covers import covers
 from aicad.kits.mech.help import belts_text, gears_text
 from aicad.kits.mech.mesh import Mesh, planar_motion
 from aicad.kits.mech.parts import Rack, RackPiece, RingGear, SpurGear, Worm, WormWheel
 from aicad.kits.mech.planetary import MODULES, Options, Planetary, Rejected
 from aicad.kits.mech.rack import RackSpec
 from aicad.kits.mech.sizing import drives, lifts, sag
-from aicad.kits.mech.slide import LeadScrewPair, Slide
+from aicad.kits.mech.slide import BallScrewPair, LeadScrewPair, Slide
 from aicad.kits.mech.spec import GearError, GearSpec, check_of, inv, inv_inverse
 from aicad.kits.mech.swing import Follower, Swing
 from aicad.kits.mech.tooth import flank_start, gear_sketch, ring_sketch
 from aicad.kits.mech.train import Train
 from aicad.kits.mech.worm import WormPair, WormSpec
 
-__all__ = ["Belt", "BeltError", "Follower", "GearError", "GearSpec", "Idler", "LeadScrewPair", "MODULES", "Mesh",
-           "Options", "Planetary", "Rack", "RackPiece", "RackSpec", "Rejected", "RingGear", "Slide", "SpurGear",
-           "Swing", "Train", "Worm", "WormPair", "WormSpec", "WormWheel", "belt_checks", "belt_ok", "belts_text",
-           "check_of", "drives", "flank_start", "gear_sketch", "gears_text", "inv", "inv_inverse", "lifts", "meshes", "planar_motion",
-           "ring_sketch", "sag", "turns"]
+__all__ = ["BallScrewPair", "Belt", "BeltError", "Follower", "GearError", "GearSpec", "Idler", "LeadScrewPair",
+           "MODULES", "Mesh", "Options", "Planetary", "Rack", "RackPiece", "RackSpec", "Rejected", "RingGear", "Slide",
+           "SpurGear", "Swing", "Train", "Worm", "WormPair", "WormSpec", "WormWheel", "belt_checks", "belt_ok",
+           "belts_text", "check_of", "covers", "drives", "flank_start", "gear_sketch", "gears_text", "inv",
+           "inv_inverse", "lifts", "meshes", "planar_motion", "ring_sketch", "sag", "turns"]

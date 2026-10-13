@@ -30,7 +30,8 @@ README = REPO / "README.md"
 QUIET = REPO / "tools" / "quiet.py"
 PROJECTS = ["enclosure", "bookshelf", "knob", "gearbox", "slide", "stage",  # D1 Task 9: the stage
             "plotter_axis",  # G2b Task 11: the plotter axis
-            "plotter"]  # A1 Task 10: the plotter
+            "plotter",  # A1 Task 10: the plotter
+            "router"]  # R1 Task 11: the router
 IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
 
 
@@ -81,7 +82,8 @@ def test_the_examples_are_exactly_these():
                     "slide",  # G2a Task 10: the slide
                     "stage",  # D1 Task 9: the stage
                     "plotter_axis",  # G2b Task 11: the plotter axis
-                    "plotter"}  # A1 Task 10: the plotter
+                    "plotter",  # A1 Task 10: the plotter
+                    "router"}  # R1 Task 11: the router
     for name in PROJECTS:
         assert (EXAMPLES / name / "project.toml").is_file() and (EXAMPLES / name / ".gitignore").is_file()
         assert (EXAMPLES / name / ".gitignore").read_text() == "out/\n.aicad/\n"

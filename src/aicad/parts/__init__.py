@@ -4,18 +4,33 @@
 from aicad.parts.data import *  # noqa: F403 (the data's names are the package's)
 from aicad.parts import drive_data  # after data: data loads drive_data itself for its NEMA torque
 from aicad.parts.drive_data import *  # noqa: F403 (G2b: the drive's data, sourced)
+from aicad.parts import screw_data  # R1: the ball-screw drive's data
+from aicad.parts.screw_data import *  # noqa: F403
+from aicad.parts import tool_data  # R1: spindles, collets and cutters
+from aicad.parts.tool_data import *  # noqa: F403
+from aicad.parts import frame_data  # R1: extrusions, T-nuts, brackets
+from aicad.parts.frame_data import *  # noqa: F403
 from aicad.parts.data import (ITEMS, PartError, ball_bearing, bearing_block, carriage, coupler, flange_nut, hex_key,
                               key_for, lead_screw, linear_bearing, nema, pillow_block, rail, rod, screwdriver,
                               shaft_support)
+from aicad.parts.ballscrews import BallNut, BallScrew, EndSupport
 from aicad.parts.boards import Board, Foot
 from aicad.parts.drives import Idler, Pulley
+from aicad.parts.frame import Bracket, DragChain, Extrusion, TNut
 from aicad.parts.linear import BearingBlock, Carriage, LinearBearing, Rail, Rod, ShaftSupport
 from aicad.parts.motors import Coupler, Nema
 from aicad.parts.rotary import BallBearing, PillowBlock
 from aicad.parts.screws import FlangeNut, LeadScrew
 from aicad.parts.servos import Servo, ServoHorn
+from aicad.parts.tools import EndMill, Spindle
+from aicad.parts.cutting import cutting_force
 
 __all__ = [
+    "BallNut", "BallScrew", "EndSupport", "screw_data", *screw_data.__all__,
+    "EndMill", "Spindle", "cutting_force", "tool_data", *tool_data.__all__,
+    "Bracket", "DragChain", "Extrusion", "TNut", "frame_data", *frame_data.__all__,
+    "COUPLER_SLIT_20_6_35X8", "COUPLER_SLIT_25_6_35X8", "COUPLER_SLIT_25_6_35X10", "COUPLER_SLIT_25_8X10",
+    "COUPLER_OLDHAM_20_6_35X8", "COUPLER_OLDHAM_25_6_35X10", "COUPLER_JAW_20B_6_35X8", "COUPLER_JAW_20R_6_35X8",
     "BallBearing", "BearingBlock", "Board", "Carriage", "Coupler", "FlangeNut", "Foot", "Idler", "LeadScrew",
     "LinearBearing", "Nema", "PillowBlock", "Pulley", "Rail", "Rod", "Servo", "ServoHorn", "ShaftSupport",
     "drive_data", "B695", "F695", *drive_data.__all__,
@@ -25,7 +40,9 @@ __all__ = [
     "B608", "B623", "B624", "B625", "B626", "B688", "B688ZZ", "COUPLER_5X5", "COUPLER_5X8", "COUPLER_6_35X8", "F608",
     "F623", "F624", "F625", "F626", "F688", "F688ZZ", "ITEMS", "KFL08", "KP08", "LM10LUU", "LM10UU", "LM12LUU",
     "LM12UU",
-    "LM8LUU", "LM8UU", "MGN12", "MGN12C", "MGN12H", "MGN9", "MGN9C", "MGN9H", "NEMA14", "NEMA17", "NEMA23", "PH1",
+    "LM8LUU", "LM8UU", "MGN12", "MGN12C", "MGN12H", "MGN9", "MGN9C", "MGN9H", "MGN15", "MGN15C", "MGN15H", "HGR15",
+    "HGR20", "HGH15CA", "HGH20CA", "HGW15CC", "HGW20CC", "NEMA14", "NEMA17", "NEMA23", "NEMA23_23HS22", "NEMA23_23HS30",
+    "NEMA23_PKP268", "NEMA23_PKP268_BRAKE", "NEMA23_M_2222", "NEMA23_M_2231", "PH1",
     "PH2",
     "PartError", "ROD10", "ROD12", "ROD8", "SC10UU", "SC12UU", "SC8UU", "SK10", "SK12", "SK8", "T8", "TR8X2",
     "TR8X8", "SET_KEY_FOR", "ball_bearing", "bearing_block", "carriage", "coupler", "flange_nut", "hex_key", "key_for",

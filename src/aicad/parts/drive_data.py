@@ -1,9 +1,10 @@
 """The belt drive's and the plotter's bought-in data (G2b spec §1): GT2 pulleys, idlers and belt; the Gates rules a
-belt drive is checked by; hobby servos and their horns; bumper feet; controller boards; NEMA 17 torque; and the
-constants the sizing checks use (friction, efficiency, safety factor, limits). Every value is a `Sourced` value
-(`aicad.cards`' type), a count or a `Factor` with its `Source`: `standard` (the GT2 profile's geometry), `maker`
-(Gates' Light Power & Precision manual, Misumi, TowerPro, NSK, 3M, Keystone, Arduino, BTT, MKS, MOONS, THK,
-Oriental Motor, Evil Mad Scientist) or `typical` (NopSCADlib and MCAD, vendor listings, project docs; and every value
+belt drive is checked by; hobby servos and their horns; bumper feet (R1: rated feet with their load windows,
+Sorbothane's, Newport's and RS PRO's); controller boards; NEMA 17 torque; and the constants the sizing checks use
+(friction, efficiency, safety factor, limits). Every value is a `Sourced` value (`aicad.cards`' type), a count or a
+`Factor` with its `Source`: `standard` (the GT2 profile's geometry), `maker` (Gates' Light Power & Precision manual,
+Misumi, TowerPro, NSK, 3M, Keystone, Arduino, BTT, MKS, MOONS, THK, Oriental Motor, Evil Mad Scientist, Sorbothane,
+Newport) or `typical` (NopSCADlib and MCAD, vendor listings, project docs; and every value
 no source gives, its note beginning "assumed:"). A size the tables lack is `bad-part`, naming the sizes they have.
 
 The numbers come from docs/superpowers/research/research_notes/Belts and the plotter drive/ (belt_drive_practice.md,
@@ -17,8 +18,8 @@ from dataclasses import dataclass, field
 from typing import ClassVar
 
 from aicad.cards._core import Source, Sourced, sourced
-from aicad.catalog import M2_5, M3, M4, M5, Bolt
-from aicad.core.units import N, Hz, Quantity, deg, g, m, mm, require, rpm, s, value_text
+from aicad.catalog import M2_5, M3, M4, M5, M6, M8, Bolt
+from aicad.core.units import N, Hz, Quantity, deg, g, kg, m, mm, require, rpm, s, value_text
 from aicad.errors import caller_source
 from aicad.parts.data import _BoughtIn, _refuse
 
@@ -143,6 +144,20 @@ KEYSTONE_SCREW = Source("a Keystone foot's metric screw", "#4 M3 (hole 3.2), #4 
                         "#10 M5", "typical",
                         note="assumed: the research's reading of the through holes (a #4 is 2.84mm, so an M3 passes "
                              "only a 3.2 hole); #10 as M5 is a guess")
+SORBOTHANE = Source("Sorbothane isolation hemisphere (PSA)", "load range per hemisphere, 50 and 70 duro; 'expect a "
+                    "20 to 30% deflection when statically loaded'", "maker",
+                    url="https://www.sorbothane.com/sorbothane-products/standard-industrial-products/product/"
+                        "isolation-hemisphere-with-psa/",
+                    note="lb converted at 0.4536kg; under the window it isolates poorly, over it it bottoms out")
+NEWPORT_FOOT = Source("Newport M-SA2-FT-70 Sorbothane foot", "70 duro, M6 thread, 25.4mm tall, Ø38.1 base, 8 to 12kg "
+                      "per mount", "maker", url="https://www.newport.com/p/M-SA2-FT-70")
+RS_PRO_MOUNT = Source("RS PRO cylindrical anti-vibration mount 1264314", "30 x 30mm, M8, 60 Shore A, 54.56kg "
+                      "compression", "typical", url="https://uk.rs-online.com/web/p/anti-vibration-mounts/1264314",
+                      note="a reseller's search summary; no lower bound: so stiff a mount damps rather than isolates "
+                           "at a desktop machine's load")
+BUMPON_UNRATED = Source("3M Bumpon product pages", "hardness and size; 'high load-bearing capacity', no number",
+                        "maker", url="https://www.3m.com/3M/en_US/p/dc/v000057377/",
+                        note="3M publishes no load rating for a Bumpon")
 ARDUINO = Source("Arduino Uno R3 datasheet (A000066)", "§5.4: 68.58 x 53.34, 4 x Ø3.20 holes", "maker",
                  url="https://docs.arduino.cc/resources/datasheets/A000066-datasheet.pdf",
                  note="NopSCADlib's ArduinoUno3 agrees; a CNC Shield V3 has the same footprint")
@@ -614,9 +629,12 @@ def horn(style: str = "single") -> HornSpec:
 
 @dataclass(frozen=True, repr=False)
 class FootSpec(_BoughtIn):
-    """A bumper foot: `family` "dome", "cylinder" or "square" (a 3M Bumpon, self-adhesive: `d` across, `h` tall) or
+    """A bumper foot: `family` "dome", "cylinder" or "square" (a 3M Bumpon, self-adhesive: `d` across, `h` tall),
     "screw" (a Keystone recessed bumper: a `d` x `h` cylinder, a `cb_d` x `cb_depth` counterbore from its bottom for
-    the head, a `hole_d` hole for its `screw`)."""
+    the head, a `hole_d` hole for its `screw`), "hemisphere" (a Sorbothane hemisphere, self-adhesive) or "stud" (a
+    mount with a threaded stud up, its `screw`, into a tapped hole of the part it holds). R1: `load_min`/`load_max`
+    (masses) are its load window per foot, the maker's; None where none is published (a Bumpon: `feet_ok` names
+    it unrated)."""
 
     kind: ClassVar[str] = "foot"
     aliases: ClassVar[tuple[str, ...]] = ("foot", "feet", "bumper", "bumper foot", "bumpon", "rubber foot")
@@ -629,14 +647,54 @@ class FootSpec(_BoughtIn):
     cb_depth: Quantity | None = None
     hole_d: Quantity | None = None
     screw: Bolt | None = None
+    load_min: Quantity | None = None
+    load_max: Quantity | None = None
     source: str = field(default="", compare=False)
 
     @property
     def part(self) -> str:
         return f'Foot("{self.name}")'
 
+    @property
+    def words(self) -> tuple[str, ...]:
+        """Batch 8 (carry-over 20): the catalog's own words for a rated foot, as the spec and an agent name it (a
+        Sorbothane hemisphere an isolator; a stud mount a rubber, vibration or levelling mount); none for a bumper."""
+        return {"hemisphere": ("vibration", "isolator", "isolation", "damper", "anti-vibration"),
+                "stud": ("mount", "vibration", "isolator", "isolation", "anti-vibration", "leveling", "levelling")
+                }.get(self.family, ())
+
+    def span(self) -> str:
+        """`"6.35kg to 13.6kg"` or `"up to 54.6kg"`: its load window per foot, without its source (`feet_ok`'s
+        refusals name it so); "" when it has none."""
+        if self.load_max is None:
+            return ""
+        lo = f"{self.load_min.value / 1000:.3g}kg to " if self.load_min is not None else "up to "
+        return f"{lo}{self.load_max.value / 1000:.3g}kg"
+
+    def window(self) -> str:
+        """`"6.35kg to 13.6kg per foot (Sorbothane ...)"`, or `"no load rating (3M ...)"`."""
+        if self.load_max is None:
+            return f"no load rating ({self._unrated()})"
+        where = getattr(self.load_max, "source", None)
+        own = self.source or "your own (no source given)"
+        return f"{self.span()} per foot ({where.title if where is not None else own})"
+
+    def _unrated(self) -> str:
+        """Why a foot has no load window: 3M's Bumpons have none; aicad read Keystone's catalogue for its sizes; a
+        foot of your own names its maker's."""
+        made = getattr(self.d, "source", None)
+        if made is BUMPON:
+            return BUMPON_UNRATED.note
+        if made is KEYSTONE:
+            return "none recorded from Keystone's catalogue, read for its sizes"
+        return "none given: FootSpec(..., load_min=, load_max=), its maker's window per foot"
+
     def extra(self) -> dict:
-        return {"screw": f"{self.screw.name} ({KEYSTONE_SCREW.where})"} if self.screw is not None else {}
+        out = {"load": self.window()}
+        if self.screw is not None:
+            out["screw"] = (f"{self.screw.name} ({KEYSTONE_SCREW.where})" if self.family == "screw" else
+                            f"{self.screw.name} stud, into a tapped hole of the part it holds")
+        return out
 
 
 _BUMPON = {"SJ5382": ("dome", 6.4, 1.9), "SJ5302": ("dome", 7.9, 2.2), "SJ5306": ("dome", 9.5, 3.8),
@@ -653,16 +711,40 @@ _KEYSTONE = {"720": (12.7, 6.4, 6.4, 4.7, 3.2, M3), "721": (15.9, 7.9, 6.4, 4.7,
              "726": (27.0, 11.1, 11.9, 5.9, 5.1, M5), "727": (14.3, 9.5, 5.5, 4.7, 2.9, M2_5),
              "728": (19.1, 11.1, 6.7, 6.4, 3.8, M3), "729": (23.8, 15.9, 9.1, 8.3, 4.4, M4)}
 KEYSTONE_FEET = {n: FootSpec(n, "screw", *_s(v[:5], KEYSTONE), screw=v[5]) for n, v in _KEYSTONE.items()}
-FEET = {**BUMPONS, **KEYSTONE_FEET}
+# R1: rated feet. Sorbothane's hemispheres (diameter in inches, height half of it) at 50 and 70 duro, lb per foot
+_SORBOTHANE = {(1.5, 50): (7, 14), (1.75, 50): (12, 19), (2.0, 50): (17, 24), (2.25, 50): (31, 42),
+               (2.5, 50): (45, 60), (1.5, 70): (14, 30), (1.75, 70): (15, 27), (2.0, 70): (25, 38),
+               (2.25, 70): (38, 52), (2.5, 70): (60, 80)}
+LB = 0.4536  # kg per lb
+
+
+def _sorbothane(d_in: float, duro: int, lo_lb: float, hi_lb: float) -> FootSpec:
+    d = d_in * 25.4
+    return FootSpec(f"SORBOTHANE_{round(d_in * 100)}_{duro}", "hemisphere", sourced(d * mm, SORBOTHANE),
+                    sourced(d / 2 * mm, SORBOTHANE), load_min=sourced(lo_lb * LB * kg, SORBOTHANE),
+                    load_max=sourced(hi_lb * LB * kg, SORBOTHANE))
+
+
+SORBOTHANE_FEET = {f.name: f for f in (_sorbothane(d, duro, lo, hi) for (d, duro), (lo, hi) in _SORBOTHANE.items())}
+NEWPORT_M_SA2_FT_70 = FootSpec("NEWPORT_M_SA2_FT_70", "stud", *_s((38.1, 25.4), NEWPORT_FOOT), screw=M6,
+                               load_min=sourced(8 * kg, NEWPORT_FOOT), load_max=sourced(12 * kg, NEWPORT_FOOT))
+RS_PRO_1264314 = FootSpec("RS_PRO_1264314", "stud", *_s((30, 30), RS_PRO_MOUNT), screw=M8,
+                          load_max=sourced(54.56 * kg, RS_PRO_MOUNT))
+RATED_FEET = {**SORBOTHANE_FEET, NEWPORT_M_SA2_FT_70.name: NEWPORT_M_SA2_FT_70, RS_PRO_1264314.name: RS_PRO_1264314}
+globals().update(SORBOTHANE_FEET)  # SORBOTHANE_150_70 ... importable by name
+FEET = {**BUMPONS, **KEYSTONE_FEET, **RATED_FEET}
 globals().update({name: spec for name, spec in BUMPONS.items()})  # SJ5003 ... importable by name
 globals().update({f"KEYSTONE_FOOT_{n}": spec for n, spec in KEYSTONE_FEET.items()})
 
 
 def foot(name: str = "SJ5003") -> FootSpec:
-    key = name.strip().upper().removeprefix("KEYSTONE").strip("_ ") if isinstance(name, str) else None
+    """A foot by name: a 3M Bumpon ("SJ5003"), a Keystone foot ("720"), a rated foot ("SORBOTHANE_150_70", a maker's
+    part number as written: "Newport M-SA2-FT-70", "RS PRO 1264314")."""
+    key = (name.strip().upper().replace("-", "_").replace(" ", "_").removeprefix("KEYSTONE").strip("_ ")
+           if isinstance(name, str) else None)
     if key not in FEET:
-        _refuse("Foot", name, f"3M Bumpons {', '.join(BUMPONS)} and Keystone feet {', '.join(KEYSTONE_FEET)}",
-                "Foot(spec=FootSpec(...))")
+        _refuse("Foot", name, f"3M Bumpons {', '.join(BUMPONS)}, Keystone feet {', '.join(KEYSTONE_FEET)} and "
+                f"rated feet {', '.join(RATED_FEET)}", "Foot(spec=FootSpec(...))")
     return FEET[key]
 
 
@@ -672,7 +754,8 @@ def foot(name: str = "SJ5003") -> FootSpec:
 @dataclass(frozen=True, repr=False)
 class BoardSpec(_BoughtIn):
     """A controller board: `length` (x) x `width` (y) x `thickness`, `holes` (x, y) from its lower-left corner, each
-    `hole_d`, and a components envelope `parts_h` above it."""
+    `hole_d` for its `screw` (R1; None on a board of your own that names none), and a components envelope `parts_h`
+    above it."""
 
     kind: ClassVar[str] = "board"
     aliases: ClassVar[tuple[str, ...]] = ("board", "pcb", "controller", "controller board", "circuit board")
@@ -685,11 +768,15 @@ class BoardSpec(_BoughtIn):
     parts_h: Quantity
     holes: tuple = field(default=(), compare=False)
     own_words: tuple = field(default=(), compare=False)
+    screw: Bolt | None = None  # R1: the screw its holes take (None: a spec of your own that names none)
     source: str = field(default="", compare=False)
 
     @property
     def words(self) -> tuple[str, ...]:
         return self.own_words
+
+    def extra(self) -> dict:
+        return {} if self.screw is None else {"screw": self.screw.name}
 
     @property
     def part(self) -> str:
@@ -709,19 +796,19 @@ _EBB_IN = 4.318  # the EBB's holes from each edge: (3.81 + 0.508)
 ARDUINO_UNO = BoardSpec("arduino_uno", *_s((68.58, 53.34), ARDUINO), sourced(1.6 * mm, PCB),
                         sourced(3.2 * mm, ARDUINO), sourced(18 * mm, SHIELD),
                         holes=_holes(((13.97, 2.54), (15.24, 50.8), (66.04, 35.56), (66.04, 7.62)), ARDUINO),
-                        own_words=("arduino", "uno", "cnc", "shield"))
+                        own_words=("arduino", "uno", "cnc", "shield"), screw=M3)
 EIBOTBOARD = BoardSpec("eibotboard", *_s((56.896, 56.896), EBB), sourced(1.6 * mm, PCB), sourced(3.302 * mm, EBB),
                        sourced(10 * mm, BOARD_PARTS),
                        holes=_holes(((_EBB_IN, _EBB_IN), (56.896 - _EBB_IN, _EBB_IN), (_EBB_IN, 56.896 - _EBB_IN),
                                      (56.896 - _EBB_IN, 56.896 - _EBB_IN)), EBB),
-                       own_words=("ebb", "eibotboard", "axidraw"))
+                       own_words=("ebb", "eibotboard", "axidraw"), screw=M3)
 SKR_MINI_E3_V3 = BoardSpec("skr_mini_e3_v3", *_s((103.75, 70.25), BTT), sourced(1.6 * mm, PCB),
                            sourced(3.2 * mm, BOARD_HOLE), sourced(15 * mm, BOARD_PARTS),
                            holes=_holes(((23.39, 67.03), (85.55, 67.23), (5.53, 32.05), (37.34, 29.41),
-                                         (101.22, 2.56)), BTT), own_words=("skr", "btt", "bigtreetech"))
+                                         (101.22, 2.56)), BTT), own_words=("skr", "btt", "bigtreetech"), screw=M3)
 MKS_DLC32 = BoardSpec("mks_dlc32", *_s((90, 70), MKS), sourced(1.6 * mm, PCB), sourced(3.2 * mm, BOARD_HOLE),
                       sourced(20 * mm, MKS_HEIGHT), holes=_holes(((4, 4), (86, 4), (4, 66), (86, 66)), MKS_HOLES),
-                      own_words=("mks", "dlc32", "grbl"))
+                      own_words=("mks", "dlc32", "grbl"), screw=M3)
 BOARDS = {b.name: b for b in (ARDUINO_UNO, EIBOTBOARD, SKR_MINI_E3_V3, MKS_DLC32)}
 
 
@@ -741,7 +828,9 @@ _RPMS = (0, 300, 600, 900, 1200, 1800)
 class MotorTorque:
     """A stepper's torque data: `holding` torque, `rotor` inertia, its winding (`current` A, `resistance` ohm,
     `inductance` mH: plain numbers), and `pullout`, ((rpm, fraction of holding), ...) at 24V and about 2A; `source`
-    the curve's."""
+    the curve's. R1: `curves`, ((volts, ((rpm, fraction), ...)), ...) a NEMA 23's pull-out by supply (Novanta's, read
+    by eye to about ±10%; a model with no curve of its own takes its closest electrical twin's, `twin`), past the
+    last speed falling as 1/speed (Gecko) to twice it."""
 
     holding: Quantity
     rotor: Quantity
@@ -750,10 +839,38 @@ class MotorTorque:
     inductance: float | None
     pullout: tuple | None
     source: Source | None = None
+    curves: tuple = ()  # R1: ((volts, ((rpm, fraction), ...)), ...), lowest supply first
+    twin: str = ""  # R1: the model whose curves these are, when not its own
 
     def pullout_at(self, rpm_value: float) -> float | None:
         """The fraction of holding torque at `rpm_value`, linear between the table's speeds; None past its last."""
         return None if self.pullout is None else _pullout_at(self.pullout, rpm_value)
+
+    def supplies(self) -> tuple:
+        """The supplies (V) it has a curve for (R1: NEMA 23's 24, 45, 75; a NEMA 17's MOONS 24)."""
+        return tuple(v for v, _ in self.curves) if self.curves else ((24.0,) if self.pullout else ())
+
+    def at_supply(self, rpm_value: float, supply: float | None) -> tuple[float | None, float | None, bool]:
+        """`(fraction, the curve's volts, past its last speed)` at `rpm_value` on a `supply` (V): the curve of the
+        highest supply at or under it (torque rises with voltage: the conservative one); None when the motor has no
+        curve at or under it (or it needs a supply and none is given), or past twice the curve's last speed."""
+        _rpm_ok(rpm_value)
+        if not self.curves:
+            if self.pullout is None or (supply is not None and supply < 24.0 - 1e-9):
+                return None, None, False
+            return self.pullout_at(rpm_value), 24.0, False
+        if supply is None:
+            return None, None, False
+        under = [(v, pts) for v, pts in self.curves if v <= supply + 1e-9]
+        if not under:
+            return None, None, False
+        volts, points = under[-1]
+        last = points[-1][0]
+        if rpm_value <= last + 1e-9:
+            return _pullout_at(points, rpm_value), volts, False
+        if rpm_value > ROLL_OFF.value * last + 1e-9:
+            return None, volts, True
+        return points[-1][1] * last / rpm_value, volts, True
 
     def available(self, speed: Quantity) -> Quantity | None:
         """The pull-out torque at `speed` (an angular speed), or None past the table."""
@@ -761,8 +878,20 @@ class MotorTorque:
         return None if fraction is None else self.holding * fraction
 
 
+def _rpm_ok(rpm_value: float) -> None:
+    """Refuse a speed that is no motor speed (R1 batch 10 B3): a negative rpm read the 0rpm fraction, a NaN the last."""
+    if not (isinstance(rpm_value, (int, float)) and math.isfinite(rpm_value) and rpm_value >= 0):
+        from aicad.core.graph import ModelError
+
+        raise ModelError(f"a motor's pull-out is read at a finite speed of 0rpm or more, got {value_text(rpm_value)}rpm"
+                         f": give drives a speed of 0 or more (speed=200*mm/s)", code="bad-check-args",
+                         source=caller_source())
+
+
 def _pullout_at(points, rpm_value: float) -> float | None:
-    """The fraction at `rpm_value` on ((rpm, fraction), ...), linear between them; None past the last."""
+    """The fraction at `rpm_value` on ((rpm, fraction), ...), linear between them; None past the last. A negative
+    or non-finite `rpm_value` is refused (`bad-check-args`)."""
+    _rpm_ok(rpm_value)
     if rpm_value > points[-1][0] + 1e-9:
         return None
     for (r0, f0), (r1, f1) in zip(points, points[1:]):
@@ -794,8 +923,125 @@ def pullout_shape_at(rpm_value: float) -> float | None:
 
 
 def motor_torque(size: int, length: Quantity) -> MotorTorque | None:
-    """NEMA `size`'s torque data at body `length`, or None (only NEMA 17 at 34, 40 and 48mm have it)."""
+    """NEMA `size`'s torque data at body `length`, or None (only NEMA 17 at 34, 40 and 48mm have it; a NEMA 23's
+    comes with its model, `nema23_model`)."""
     return MOTOR_TORQUE.get((size, round(length.value)))
+
+
+# --- NEMA 23 by model and supply (R1 spec §2) ----------------------------------------------------------------------
+
+_NOVANTA = "https://novanta.com/robotics-automation/wp-content/uploads/sites/3/2026/01/Nema23_motors_2022.pdf"
+NOVANTA_23 = Source("Novanta IMS NEMA 23 motors (2022)", "electrical tables; p. 3 speed-torque curves at 24, 45 and "
+                    "75V, read by eye at 300, 600 and 1200rpm, about ±10%", "maker", url=_NOVANTA,
+                    note="the drive conditions are not stated on the sheet; the M-2222-3.0 at 24V, 300rpm is 62N·cm "
+                         "(88oz-in, the R1 fact-check's adjudicated reading of a 600dpi render: the curve reaches 68 "
+                         "only near 245rpm)")
+GECKO = Source("Geckodrive, step motor basics", "above the corner speed, torque falls roughly as 1/speed; doubling "
+               "the supply doubles the corner speed", "maker",
+               url="https://www.forum.linuxcnc.org/media/kunena/attachments/28339/Step_motor_basics.pdf",
+               note="R1: a curve read to 1200rpm is carried as 1/speed to twice that, then refused")
+STEPPERONLINE = Source("StepperOnline 23HS22-2804S and 23HS30-2804S (resellers' and the maker's titles)",
+                       "56mm, 1.2 or 1.26N·m, 2.8A, 2.5mH; 76.5mm, 1.9 or 2.0N·m, 2.8A, 4.36mH, 500g·cm² (a search "
+                       "summary of its datasheet)", "typical",
+                       url="https://ozrobotics.com/shop/nema-23-bipolar-1-8deg-1-26nm-and-2-8a-with-4-wires/",
+                       note="the lower holding torque of the two listings is the value; omc-stepperonline.com was "
+                            "blocked")
+# batch 7 (audit m5): the AA's figures are the research's reading of Proax's listing (frame_motors_chains.md:189)
+ORIENTAL_PKP_AA = Source("Oriental Motor PKP268D28AA (Proax's listing)", "76mm (2.99in), 2.26N·m (320oz-in), 2.8A, "
+                         "1.23Ω, 4.4mH, 494g·cm² (2.70oz-in²)", "maker",
+                         url="https://proax.ca/en/product/2232589/oripkp268d28aa")
+ORIENTAL_PKP = Source("Oriental Motor PKP268D28M-L", "with its power-off brake 112.5mm long, 2.26N·m, 2.8A, 4.4mH, "
+                      "640g·cm²", "maker",
+                      url="https://e2e.ti.com/cfs-file/__key/communityserver-discussions-components-files/38/"
+                          "PKP268D28M_2D00_L_2D00_StepperMotor.pdf")
+ROTOR_23_TYPICAL = Source("a 54 to 56mm NEMA 23's rotor inertia", "260g·cm² (Novanta M-2222-3.0)", "typical",
+                          url=_NOVANTA, note="assumed: the 23HS22-2804S's was not found")
+TWIN = Source("a NEMA 23 with no curve of its own", "its closest electrical twin's Novanta curve, as a fraction of "
+              "its holding torque", "typical", url=_NOVANTA,
+              note="assumed: the 23HS22 (2.5mH) takes the M-2222-3.0's (2.6mH), the 76mm motors the M-2231-3.0's "
+                   "(R1 research); scaled by holding torque, so the 23HS22 is credited 1.18x the M-2222's torque at "
+                   "speed and the PKP268 1.34x the M-2231's: the optimistic end, as pull-out at speed follows the "
+                   "winding and the supply more than the holding torque")
+BRAKE_TYPICAL = Source("a stepper's power-off brake", "its static torque taken as the motor's holding torque",
+                       "typical", note="assumed: the research read the PKP268D28M-L's length and inertia, not its "
+                                       "brake's torque; give Nema(..., brake=) from your datasheet")
+NEMA23_SHAPE_SOURCE = Source("a NEMA 23 with no model", "the lower of Novanta's two curves at each speed and supply, "
+                             "as a fraction of holding", "typical", url=_NOVANTA,
+                             note="assumed: a declared holding torque with no curve of its own")
+ROLL_OFF_ASSUMED = Source("how far a pull-out curve is carried past its last reading", "as 1/speed (Gecko) to "
+                          "twice its last speed, then refused", "typical", url=GECKO.url,
+                          note="assumed: Gecko gives the 1/speed shape above the corner speed, not where it ends; "
+                               "twice the last reading is a judgement")
+ROLL_OFF = Factor(2.0, ROLL_OFF_ASSUMED)  # a curve is carried past its last speed (1/speed) to this times it
+GECKO_SUPPLY = Source("Geckodrive G203V manual", "'32 * (√mH inductance) = Power Supply Voltage'", "maker",
+                      url="https://logosfoundation.org/instrum_gwr/bug/datasheets/G203V_Motor_Drive.pdf",
+                      note="a rule of thumb: the supply past which a winding gains little (R1 research: 23HS22 about "
+                           "51V, 23HS30 and PKP268 about 67V)")
+SUPPLY_PER_ROOT_MH = Factor(32.0, GECKO_SUPPLY)
+
+
+def useful_supply(inductance: float | None) -> float | None:
+    """The highest supply (V) a winding of `inductance` (mH) makes use of, Gecko's 32·√L; None when unknown."""
+    return None if inductance is None or not inductance > 0 else SUPPLY_PER_ROOT_MH.value * math.sqrt(inductance)
+
+
+def _curve(f300, f600, f1200) -> tuple:
+    """A Novanta curve as fractions: flat below 300rpm (no reading under it), linear between readings."""
+    return ((0, f300), (300, f300), (600, f600), (1200, f1200))
+
+
+def _novanta(holding, readings) -> tuple:
+    """`readings` {volts: (N·cm at 300, 600, 1200rpm)} as fractions of `holding` (N·m)."""
+    return tuple((float(v), _curve(*(r / 100 / holding for r in pts))) for v, pts in sorted(readings.items()))
+
+
+M2222_CURVES = _novanta(1.02, {24: (62, 28, 8), 45: (76, 57, 18), 75: (84, 77, 50)})
+M2231_CURVES = _novanta(1.69, {24: (74, 29, 18), 45: (106, 53, 36), 75: (135, 106, 54)})
+NEMA23_SHAPE = tuple((v, tuple((r, min(fa, fb)) for (r, fa), (_, fb) in zip(a, b)))
+                     for (v, a), (_, b) in zip(M2222_CURVES, M2231_CURVES))
+
+
+@dataclass(frozen=True)
+class Nema23Model:
+    """A NEMA 23 catalogue motor (R1): `length` its body's, `shaft`, its `torque` (holding, rotor, winding and its
+    pull-out curves by supply), `brake` its power-off brake's static torque (None: none)."""
+
+    name: str
+    length: Quantity
+    shaft: Quantity
+    torque: MotorTorque
+    brake: Quantity | None = None
+
+
+def _model(name, length, shaft, holding, amps, ohm, mh, rotor, src, rotor_src, curves, twin="", brake=False):
+    curve_src = NOVANTA_23 if not twin else TWIN
+    torque = MotorTorque(sourced(holding * N * m, src), sourced(rotor * g * CM2, rotor_src), amps, ohm, mh, None,
+                         curve_src, curves=curves, twin=twin)
+    return Nema23Model(name, sourced(length * mm, src), sourced(shaft * mm, src), torque,
+                       sourced(holding * N * m, BRAKE_TYPICAL) if brake else None)
+
+
+NEMA23_MODELS = {m.name: m for m in (
+    _model("23HS22-2804S", 56, 6.35, 1.2, 2.8, 0.9, 2.5, 260, STEPPERONLINE, ROTOR_23_TYPICAL, M2222_CURVES,
+           "M-2222-3.0"),
+    _model("23HS30-2804S", 76.5, 6.35, 1.9, 2.8, 1.17, 4.36, 500, STEPPERONLINE, STEPPERONLINE, M2231_CURVES,
+           "M-2231-3.0"),
+    _model("PKP268D28AA", 76, 8, 2.26, 2.8, 1.23, 4.4, 494, ORIENTAL_PKP_AA, ORIENTAL_PKP_AA, M2231_CURVES,
+           "M-2231-3.0"),
+    _model("PKP268D28M-L", 112.5, 8, 2.26, 2.8, 1.23, 4.4, 640, ORIENTAL_PKP, ORIENTAL_PKP, M2231_CURVES,
+           "M-2231-3.0", brake=True),
+    _model("M-2222-3.0", 54, 6.35, 1.02, 3.0, 0.85, 2.6, 260, NOVANTA_23, NOVANTA_23, M2222_CURVES),
+    _model("M-2231-3.0", 76, 6.35, 1.69, 3.0, 0.95, 3.36, 460, NOVANTA_23, NOVANTA_23, M2231_CURVES),
+)}
+
+
+def nema23_model(name: str) -> Nema23Model:
+    found = NEMA23_MODELS.get(name.strip().upper()) if isinstance(name, str) else None
+    if found is None:
+        _refuse("Nema(23) model", name, "NEMA 23 models " + ", ".join(NEMA23_MODELS),
+                "Nema(23, torque=1.26*N*m, inertia=260*g*cm**2) from your datasheet (it then takes the lower of "
+                "Novanta's two curves: give drives(..., supply=))")
+    return found
 
 
 # --- sizing constants -------------------------------------------------------------------------------------------------
@@ -805,7 +1051,17 @@ SAFETY = Factor(2.0, ORIENTAL)  # S_f for an open-loop stepper (RK series)
 INERTIA_OPEN, INERTIA_CLOSED = Factor(10.0, ORIENTAL), Factor(30.0, ORIENTAL)
 INERTIA_CLOSE = Factor(0.9, CLOSE)  # warn over 90% of the limit
 MU_BALL_BUSHING = Factor(0.003, THK_FRICTION)  # 0.001 to 0.003: the conservative end
-MU_RAIL = Factor(0.003, THK_FRICTION)  # ball LM guides 0.002 to 0.003
+MU_RAIL = Factor(0.004, Source("HIWIN linear guideways (2024)", "§2.6.1: F = μ·W + S; 'In general, the friction "
+                                 "coefficient is about 0.004, depending on the series'", "maker",
+                                 url="https://www.albeco.com.pl/pl/katalog/preview/hiwin-linear-guideways-accessories.pdf",
+                                 note="R1: THK gives 0.002 to 0.003; HIWIN's is the conservative one"))
+RAIL_SEAL_SOURCE = Source("a miniature guide block's seal resistance", "size 9 0.2N, 12 0.59N, 15 1.18N per block (BSQ "
+                          "AM series, the unit inferred); HG 2.0N (THK HSR15 UU, a reseller snippet)", "typical",
+                          url="https://pibsales.com/wp-content/uploads/2024/03/BBSQ_Minature-Guide-1.pdf",
+                          note="assumed: no HIWIN figure; below 10% of C the seals and grease make most of the drag")
+RAIL_SEAL = {"MGN9": sourced(0.2 * N, RAIL_SEAL_SOURCE), "MGN12": sourced(0.6 * N, RAIL_SEAL_SOURCE),
+             "MGN15": sourced(1.2 * N, RAIL_SEAL_SOURCE), "HGR15": sourced(2.0 * N, RAIL_SEAL_SOURCE),
+             "HGR20": sourced(2.0 * N, RAIL_SEAL_SOURCE)}
 MU_PRINTED = Factor(0.25, PBC)
 SEAL_DRAG = sourced(0.3 * N, THK_SEAL)  # per sealed linear bushing
 LM8UU_DYNAMIC = sourced(265 * N, THK_388)
@@ -835,7 +1091,10 @@ __all__ = [
     "IDLER_16T", "IDLER_16T_9", "IDLER_16_SMOOTH", "IDLER_20T", "IDLER_20T_9", "IDLER_20_SMOOTH", "INERTIA_CLOSE",
     "INERTIA_CLOSED", "INERTIA_OPEN", "INSTALL_SLACK", "IdlerSpec", "KEYSTONE_FEET", "LM8UU_DYNAMIC", "LONG_SPAN",
     "MESH_TEETH", "MG90S", "MIN_GROOVES", "MIN_GROOVES_PREFERRED", "MIN_WRAP", "MISALIGN", "MKS_DLC32",
-    "MOTOR_TORQUE", "MU_BALL_BUSHING", "MU_NUT", "MU_PRINTED", "MU_RAIL", "MotorTorque", "PEN_MAX", "PULLEY_16T",
+    "NEMA23_MODELS", "NEMA23_SHAPE", "Nema23Model", "nema23_model", "M2222_CURVES", "M2231_CURVES", "ROLL_OFF",
+    "SUPPLY_PER_ROOT_MH", "useful_supply",
+    "MOTOR_TORQUE", "MU_BALL_BUSHING", "MU_NUT", "MU_PRINTED", "MU_RAIL", "RAIL_SEAL", "RAIL_SEAL_SOURCE",
+    "MotorTorque", "PEN_MAX", "PULLEY_16T",
     "PULLEY_16T_9", "PULLEY_20T", "PULLEY_20T_9", "PULLEYS",
     "PULLOUT_SHAPE", "PulleySpec", "RACK_SPAN", "SAFETY", "SAG_LIMIT",
     "SEAL_DRAG", "SERVOS", "SERVO_FRACTION", "SG90", "SKR_MINI_E3_V3", "ServoSpec", "TOOTH_IDLER_OD", "VORON_HZ",
@@ -843,4 +1102,5 @@ __all__ = [
     "pullout_shape_at", "screw_efficiency", "servo",
     "stock_lengths", "teeth_factor", "CLAMP_TEETH_MIN_SOURCE", "CLAMP_TEETH_SOURCE", "HOBBY_LOOPS_SOURCE",
     "LONG_SPAN_SOURCE", "MESH_TEETH_SOURCE", "PRINTER_PULLEYS", *BUMPONS, *(f"KEYSTONE_FOOT_{n}" for n in KEYSTONE_FEET),
+    "RATED_FEET", "SORBOTHANE_FEET", *SORBOTHANE_FEET, "NEWPORT_M_SA2_FT_70", "RS_PRO_1264314",
 ]

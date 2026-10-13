@@ -503,11 +503,16 @@ def failure_diagnostic(*, progress: dict | None, target: str, returncode: int | 
         code = CANCELLED
         message = "the request was cancelled; the worker was restarted"
     elif timeout is not None:
+        from aicad.supervise import DEFAULT_TIMEOUT, ENV  # supervise imports this module
+
         code = KERNEL_TIMEOUT
-        advice = ("Try different dimensions for this feature, or a longer timeout." if stage == "evaluate"
-                  else "Look for a loop or a slow call there, or use a longer timeout.")
+        advice = ("Try different dimensions for this feature, or a longer timeout" if stage == "evaluate"
+                  else "Look for a loop or a slow call there, or use a longer timeout")
+        # batch 10 (a batch 9 leftover): name how, as the CLI's names --timeout: the MCP server reads AICAD_TIMEOUT
+        longer = f"{max(2 * timeout, DEFAULT_TIMEOUT):g}"
         message = (f"the build timed out after {timeout:g}s while {activity}; the worker was stopped and "
-                   f"restarted. {advice}")
+                   f"restarted. {advice}: {ENV}={longer} in the MCP server's environment, then restart it "
+                   f"(seconds; 0 for no limit; the CLI takes --timeout {longer}).")
     elif returncode is not None and returncode >= 0:
         code = WORKER_EXIT
         message = (f"the build worker exited ({signal_name(returncode)}) while {activity}; this usually means "

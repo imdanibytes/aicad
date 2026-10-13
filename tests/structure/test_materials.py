@@ -237,3 +237,13 @@ def test_a_metals_allowable_is_its_yield_over_the_safety_factor():
     assert text == ("62.5MPa: yield 250MPa (Engineering ToolBox, typical, assumed) / SF 4 (E1 research: Frame "
                     "strength for printed machines, typical, design choice)")
     assert "layers" not in text and "infill" not in text
+
+
+def test_the_help_labels_each_metals_values_by_their_kind():
+    """Batch 4 (B3 minor): the metals line opened "assumed:" over EN AW-6063 too, a maker's value."""
+    from aicad.help_pages import materials_text
+
+    line = next(x for x in materials_text().splitlines() if x.startswith("  metals on a path"))
+    assert not line.startswith("  metals on a path (assumed:"), line
+    assert "steel, stainless_316, aluminium_6061 and brass assumed: textbook values" in line, line
+    assert "EN AW-6063 and the extrusions the maker's, Hydro's data sheet" in line, line

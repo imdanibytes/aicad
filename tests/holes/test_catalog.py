@@ -96,8 +96,13 @@ def test_lookup_finds_the_new_items():
                                      *[w for w in WOOD_SCREWS if w.head == "countersunk"]]
     assert lookup("d shaft") == [D_SHAFT_6]
     # D1: "shaft" also finds the bought-in shaft couplers, linear shafts (rods) and shaft supports, by their aliases
+    # R1 Task 2: and Misumi's clamping couplers
     assert [i.name for i in lookup("shaft")] == ["D_SHAFT_6", "SHAFT_1_4", "COUPLER_5X8", "COUPLER_5X5",
-                                                 "COUPLER_6_35X8", "ROD8", "ROD10", "ROD12", "SK8", "SK10", "SK12"]
+                                                 "COUPLER_6_35X8", "COUPLER_SLIT_20_6_35X8", "COUPLER_SLIT_25_6_35X8",
+                                                 "COUPLER_SLIT_25_6_35X10", "COUPLER_SLIT_25_8X10",
+                                                 "COUPLER_OLDHAM_20_6_35X8", "COUPLER_OLDHAM_25_6_35X10",
+                                                 "COUPLER_JAW_20B_6_35X8", "COUPLER_JAW_20R_6_35X8", "ROD8", "ROD10",
+                                                 "ROD12", "SK8", "SK10", "SK12"]
     assert lookup("panel") == [PANEL_M8, PANEL_M12, JACK_712A]
     assert lookup("jack") == [JACK_712A]
 

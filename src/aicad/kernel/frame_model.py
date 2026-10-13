@@ -72,6 +72,9 @@ class Model:
     base_ties: int = 0
     held_joints: dict = field(default_factory=dict)  # id(Held) -> the Joint of its screw group, rated from its reaction
     near: dict = field(default_factory=dict)  # a path part -> the children it joins (belts left out): a mechanism's fix
+    # pairs whose joint() is read as what else joins them (faces that touch: a contact), not as a rigid bare joint():
+    # a mechanism's fix says so (fuzz B10: it offered "or a joint()", which was there)
+    read_jointed: set = field(default_factory=set)
 
     def tied(self, bound: str, supports: bool = True, extra: tuple = ()) -> Frame:
         """The frame with its joints, bonds and (when `supports`) supports and the `extra` spares tied for `bound` (a
@@ -253,7 +256,8 @@ def build_model(node, graph, path: list, profile, links: dict, carried: list, he
             decide = attach[p]
         axis = member_axis(b, decide)
         members[p] = build_member(frame, b, member_modulus(data, b.part, profile, axis, b), attach[p],
-                                  walls_t=walls_t, phi=phi, axis=axis)
+                                  walls_t=walls_t, phi=phi, axis=axis,
+                                  g=getattr(data, "g", None) and data.g.value)  # R1: a maker's G (Hydro's 6063)
     model = Model(frame, members)
     for (a, b), link in links.items():
         screwed = {id(c) for _, c in groups[(a, b)] if c is not None}
@@ -318,6 +322,8 @@ def build_model(node, graph, path: list, profile, links: dict, carried: list, he
             for bound, dofs in (("rigid", (1, 2, 4, 5)), ("pinned", (1, 2))):
                 model.bonds.append(("slide", t.a, t.b, Tie(i, k, _frame_of(t.axis), dofs, tag=("slide", t)), t,
                                     bound))
+        if link.jointed is None and graph.joined(a, b):
+            model.read_jointed.add(frozenset((a, b)))
         if link.jointed is not None and not (link.screws or link.contacts or link.touch or link.slides):
             jd = link.jointed
             i, k = members[jd.a].attach(frame, jd.point), members[jd.b].attach(frame, jd.point)

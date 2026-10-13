@@ -232,3 +232,12 @@ class Belt(Part):
     @property
     def end_owners(self) -> tuple:
         return tuple(dict.fromkeys(p.owner for p in self._ends)) if self._ends else ()
+
+    @property
+    def clamp_owners(self) -> tuple:
+        """What holds each clamp (R1 batch 9, W1 feasibility): its port's own part, a forwarded port followed down to
+        it (`port_origin`), or the assembly a frame port is declared on. A sweep moves the clamps as these move;
+        `end_owners` (the ports' owners as given: a forwarding assembly) stays what a slide names."""
+        from aicad.core.part import port_origin
+
+        return tuple(dict.fromkeys(port_origin(p).owner for p in self._ends)) if self._ends else ()

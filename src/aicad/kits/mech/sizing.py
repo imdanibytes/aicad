@@ -9,6 +9,8 @@ to its limit, a rod's sag over its judged limit and a servo holding a preload ar
     yield mech.lifts(self.servo, pen_follower)
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+import dataclasses
+import math
 from dataclasses import dataclass
 
 from aicad.checks import Declaration, check_part, short_name
@@ -16,6 +18,7 @@ from aicad.core.graph import ModelError
 from aicad.core.part import Part, PartPattern
 from aicad.core.units import Quantity, force_text, require, value_text
 from aicad.errors import caller_source
+from aicad.checks import declares
 
 __all__ = ["Drives", "Lifts", "Sag", "drives", "force_text", "lifts", "sag", "torque_text"]  # force_text: units'
 
@@ -32,12 +35,18 @@ def torque_text(q: Quantity) -> str:
     return f"{v * 1000:.3g}mN·m" if abs(v) < 1 else f"{v:.3g}N·m"
 
 
+SCREW_RULES = ("speed", "thrust", "holding")  # R1: a screw drive's results after its torque (`Drives.expanded`)
+
+
 @dataclass(frozen=True, eq=False)
 class Drives(Declaration):
     """`drives(...)`'s declaration (G2b spec §3): `motor` (a `Nema` child), the `slide` it moves and the `link` that
     moves it (a `Belt` and its `pulley`, or a `LeadScrewPair`), `accel`, `speed`, `safety`, `closed_loop`, `friction`
     (a force, or None: by the slide's bearings); `load` the motion as given (the `Train` or the `Slide`: A1, the one
-    a sub-assembly must export)."""
+    a sub-assembly must export). R1: `supply` (volts, or None), `force` (an external force on the slide: a force, or a
+    `Load` whose component along the slide counts), `counter` (a counterbalance's lift, or None), and `rule`: "" the
+    torque (and, on a screw, its accuracy), else one of a screw drive's `SCREW_RULES`, each its own result
+    (`expanded`)."""
 
     motor: object = None
     slide: object = None
@@ -49,11 +58,29 @@ class Drives(Declaration):
     closed_loop: bool = False
     friction: Quantity | None = None
     load: object = None
+    supply: float | None = None
+    force: object = None
+    counter: Quantity | None = None
+    rule: str = ""
 
     def default_name(self) -> str:
         from aicad.checks import short_name
 
         return f"drives({short_name(self.motor)})"
+
+    @property
+    def label(self) -> str:
+        base = super().label
+        return f"{base}: {self.rule}" if self.rule else base
+
+    def expanded(self) -> tuple:
+        """The results it gives (R1): a screw drive (a lead or ball screw) its torque and its speed, thrust and holding
+        rules, each a declaration of its own; a belt drive its torque alone."""
+        from aicad.kits.mech.slide import LeadScrewPair
+
+        if self.rule or not isinstance(self.link, LeadScrewPair):
+            return (self,)
+        return (self, *(dataclasses.replace(self, rule=r) for r in SCREW_RULES))
 
 
 @dataclass(frozen=True, eq=False)
@@ -106,8 +133,9 @@ def _load(load, what: str, source):
                f"{value_text(load)}", source)
 
 
-def drives(motor, load, *, accel, speed, safety=None, via=None, closed_loop=False, friction=None,
-           name: str | None = None) -> Drives:
+@declares
+def drives(motor, load, *, accel, speed, safety=None, via=None, closed_loop=False, friction=None, supply=None,
+           force=None, counter=None, name: str | None = None) -> Drives:
     """`motor` (a `Nema` child) drives `load` at `accel` and `speed` (G2b spec §3, Oriental Motor's chain): `load` a
     `Train` whose first link is a belt or lead-screw link driving a `Slide`, or a `Slide` with `via=` its `Belt` or
     `LeadScrewPair`. The required torque (T_L + T_a) x `safety` (default 2, Oriental's for an open-loop stepper)
@@ -115,7 +143,25 @@ def drives(motor, load, *, accel, speed, safety=None, via=None, closed_loop=Fals
     `closed_loop`), the belt's pull against Gates' rated working tension x its teeth-in-mesh factor; `friction` a
     force replaces the bearings' (LM8UU: THK's 0.003 and 0.3N of seal drag each, extrapolated). On a slide off level
     the weight along it is added (gravity the built root's -z, named in the check's line and inputs): `friction` is
-    the guides' drag alone, never the weight (router probe: a Z axis given both counted it twice)."""
+    the guides' drag alone, never the weight (router probe: a Z axis given both counted it twice).
+
+    R1: `supply` the motor driver's supply in volts, a plain number (`supply=48`): the pull-out curve of the highest
+    supply the motor has a curve for at or under it (a NEMA 23 needs one; a NEMA 17's MOONS curves are 24V). `force` an
+    external force on the slide: a force (all of it along the slide, the conservative reading) or a
+    `structure.Load` (its component along the slide: a stated cutting force at a cutter's tip, `aicad help cutting`;
+    its (x, y, z) in the axes of the assembly whose checks() declares it, wherever that is placed).
+    On a lead or ball screw (`mech.BallScrewPair`, its `supports` and `coupler`) it gives three more results: speed
+    (critical speed with the supports' end fixity, THK; the DN limit of a rolled ball screw, TBI), thrust (buckling
+    under the peak thrust, THK; the thrust a stalled motor pushes into the fixed support and its torque through the
+    coupler, a warning `stall-thrust`) and holding (an axis off level that falls when unpowered warns `backdrives`,
+    unless a brake (`Nema(..., brake=)`), the guides' friction (its weight less a counterbalance `counter`, its lift
+    along the slide, either way, within the friction drives reads for the guides) or a self-locking lead screw holds
+    it; a counterbalance over the weight by more lifts it, warned the same way); its accuracy (play, lead error) is
+    reported. The torque and thrust count the weight less `counter` either way: an over-balance is a load the motor
+    pushes down; `holds`' drive case does not (a counterbalance relieves the screw, not the frame). A counterbalance
+    acts against the weight along the slide: `counter` on a level slide is refused. A slide's drag chains are in its
+    moved mass, not in its guides' friction; on a slide off level their share of the weight changes over the stroke,
+    and the holding rule reads both ends. A `BallScrewPair`'s units fit its screw's journals and its nut its lead."""
     from aicad.kits.mech.belt import Belt
     from aicad.kits.mech.slide import LeadScrewPair, Slide
     from aicad.kits.mech.train import Train
@@ -157,15 +203,43 @@ def drives(motor, load, *, accel, speed, safety=None, via=None, closed_loop=Fals
         raise _bad(f"drives load is a mech.Train (a belt or lead-screw link driving a Slide) or a mech.Slide with "
                    f"via=, got {value_text(load)}", source)
     accel = require(accel, "acceleration", "drives accel", source)
+    if not (math.isfinite(accel.value) and accel.value >= 0):  # R1 batch 10 B3: a sign slip passed a failing axis
+        raise _bad(f"drives accel is the slide's peak acceleration, a finite size of 0 or more (accel=2000*mm/s**2), "
+                   f"got {accel}", source)
     speed = require(speed, "speed", "drives speed", source)
+    if not (math.isfinite(speed.value) and speed.value >= 0):
+        raise _bad(f"drives speed is the slide's top speed, a finite size of 0 or more (speed=200*mm/s), got {speed}",
+                   source)
     if safety is not None and (isinstance(safety, bool) or not isinstance(safety, (int, float)) or safety < 1):
         raise _bad(f"drives safety is a factor of 1 or more (Oriental: 1.5 to 2), got {value_text(safety)}", source)
     if friction is not None:
         friction = require(friction, "force", "drives friction", source)
+        if not (math.isfinite(friction.value) and friction.value >= 0):
+            raise _bad(f"drives friction is the guides' drag, a finite force of 0N or more (friction=5*N), got "
+                       f"{friction}", source)
+    if supply is not None and (isinstance(supply, bool) or not isinstance(supply, (int, float)) or not supply > 0):
+        raise _bad(f"drives supply is the driver's supply in volts, a plain number like 48 (supply=48), got "
+                   f"{value_text(supply)}", source)
+    if force is not None:
+        from aicad.structure.holds import Load
+
+        if not isinstance(force, Load) and not (isinstance(force, Quantity) and force.dim == "force"):
+            raise _bad(f"drives force is an external force on the slide: a force (force=50*N, all of it along the "
+                       f"slide) or a Load on a port (force=Load(self.table.top, (30*N, 0*N, 0*N)), its component "
+                       f"along the slide), got {value_text(force)}", source)
+        if isinstance(force, Quantity) and not math.isfinite(force.value):
+            raise _bad(f"drives force is a finite force along the slide (force=50*N), got {force}", source)
+    if counter is not None:
+        counter = require(counter, "force", "drives counter", source)
+        if not (math.isfinite(counter.value) and counter.value >= 0):
+            raise _bad(f"drives counter is the counterbalance's lift along the slide, a finite force of 0N or more "
+                       f"(counter=10*N), got {counter}", source)
     return Drives(motor, slide, pair, pulley, accel, speed, None if safety is None else float(safety),
-                  bool(closed_loop), friction, load, name=name, source=source)
+                  bool(closed_loop), friction, load, None if supply is None else float(supply), force, counter,
+                  name=name, source=source)
 
 
+@declares
 def sag(rod, load, span=None, *, limit=None, share=None, name: str | None = None) -> Sag:
     """`rod` (a `Rod` child) under `load` (a `Slide`: its moving mass; child parts; or a mass), `share`d by the rods
     carrying it (default: the slide's rides that are rods, else 1), as a point load at mid-span, plus its own weight:
@@ -191,6 +265,7 @@ def sag(rod, load, span=None, *, limit=None, share=None, name: str | None = None
     return Sag(rod, load, span, limit, share, name=name, source=source)
 
 
+@declares
 def lifts(servo, load, arm=None, *, preload=None, name: str | None = None) -> Lifts:
     """`servo` (a `Servo` child) lifts `load` (a `Follower`: its moving mass; child parts; or a mass) on `arm` (default
     the horn's, when the load rides on a `ServoHorn`): F x arm against half its stall torque (the half unverified:

@@ -1,12 +1,11 @@
 """Lead screws and their nuts (D1 spec §1): `LeadScrew` (a plain rod, its thread cosmetic: designation, lead and
 length) and `FlangeNut` (vendor-typical T8). Pure Python."""
-from aicad.catalog import M3
 from aicad.core.datums import Datum
 from aicad.core.features import Cylinder, Holes
 from aicad.core.part import Part
 from aicad.core.units import Length, Quantity, mm
-from aicad.hole import clearance
-from aicad.parts.data import FlangeNutSpec, LeadScrewSpec, _plain, flange_nut, lead_screw
+from aicad.parts.data import (FlangeNutSpec, LeadScrewSpec, _maker_holes, _plain, _screw_hardware, flange_nut,
+                              lead_screw)
 
 
 class LeadScrew(Part):
@@ -46,7 +45,7 @@ class FlangeNut(Part):
     """A lead screw's flange nut (`FlangeNut("T8")`, vendor-typical): the flange's body-side face at z = 0, the
     flange below it, the body rising from it, the thread's bore through. Ports `flange` (that face, n +z: put it
     under the carriage, `joint(self.carriage.nut_seat, self.nut.flange)`, so the carriage's weight bears on it) and
-    `screws` (its four holes, drawn as ISO 273's loose M3, Ø3.6, for the vendors' Ø3.5, so
+    `screws` (its holes, the spec's `hole_d` for its `screw` (R1: `hole.clearance(M3, d=3.5*mm)` on a T8), so
     `screw_fits(through=nut.holes)` reads them)."""
 
     process = "none"
@@ -64,7 +63,8 @@ class FlangeNut(Part):
         self.flange_disc = Cylinder(_plain(s.flange_d) / 2, t).at(0 * mm, 0 * mm, -t)
         self.body = Cylinder(_plain(s.body_d) / 2, _plain(s.length) - t).on(self.flange_disc.top)
         self.bore = Holes(_plain(s.thread_d)).through(self.body.top)
-        self.holes = Holes(clearance(M3, "loose"), at=s.pattern()).through(self.flange_disc.bottom)
+        # R1: the spec's own holes for its own screw (the T8's Ø3.5 for M3), never a fixed M3
+        self.holes = Holes(_maker_holes(s.screw, s.hole_d), at=s.pattern()).through(self.flange_disc.bottom)
         self.flange_frame = Datum.frame(normal="+z")
         self.port("flange", self.flange_frame, hardware=s)
-        self.port("screws", self.holes, hardware=M3)
+        self.port("screws", self.holes, **_screw_hardware(s.screw))

@@ -92,11 +92,36 @@ class Touch:
 
 @dataclass(frozen=True)
 class Jointed:
-    """Children `a` and `b` joined by a `joint()` with no screw, contact or touch: the anchor's `point` (world)."""
+    """Children `a` and `b` joined by a `joint()` with no screw, contact or touch: the anchor's `point` (world). R1
+    batch 8: or a T-nut in an extrusion's slot however placed (`how`, what `holds` says carries the load; `unknown`,
+    why its capacity is not rated)."""
 
     a: str
     b: str
     point: tuple
+    how: str = "a joint() alone"
+    unknown: str = "no data for a press fit or glue"
+
+
+SLOT_HOLD = ("a T-nut in its slot", "Misumi rates a bracket with its screws and T-nuts, not a T-nut's hold in its slot "
+             "alone: the bracket's allowable is R2's joint_ok")
+
+
+def _in_slot(x: Built, y: Built) -> tuple | None:
+    """R1 batch 8 (carry-over 11): where a T-nut sits in an extrusion's slot (the nut's box centre, world) when one of
+    `x`, `y` is an `aicad.parts.TNut` whose centre lies in the other, an `Extrusion`; else None. Its core is drawn
+    0.2mm clear of the channel, so no contact finds it: its wings under the lip hold it, clamped by its screw."""
+    from aicad.parts import Extrusion, TNut
+
+    if isinstance(x.part, Extrusion) and isinstance(y.part, TNut):
+        x, y = y, x
+    if not (isinstance(x.part, TNut) and isinstance(y.part, Extrusion)):
+        return None
+    lo, hi = _box(x.shape).CornerMin(), _box(x.shape).CornerMax()
+    centre = gp_Pnt((lo.X() + hi.X()) / 2, (lo.Y() + hi.Y()) / 2, (lo.Z() + hi.Z()) / 2)
+    if _box(y.shape, TOUCH).IsOut(centre):
+        return None
+    return (centre.X(), centre.Y(), centre.Z())
 
 
 def _box(shape, grow: float = 0.0) -> Bnd_Box:
@@ -565,6 +590,7 @@ class Graph:
         if key not in self._links:
             x, y = self.kids[key[0]], self.kids[key[1]]
             sc = [s for s in self.all_screws if {s.a, s.b} == set(key)]
+            slot = None
             if self.boxes[key[0]].IsOut(self.boxes[key[1]]):
                 found = Link(sc, [], None, None)
             else:
@@ -572,10 +598,18 @@ class Graph:
                 found = Link(sc, contacts(x, y), t, None, [] if t is not None else _slides(x, y))
                 if found.touch is not None and _rides(x, y):  # a linear bearing on its rod slides along it
                     found.touch, found.slides = None, [_slid(x, y, found.touch)]
-            if not found and key in self._joints:
+                slot = _in_slot(x, y)
+            if not found and slot is not None:  # R1 batch 8: a T-nut in its slot, by joint() or .at()
+                found.jointed = Jointed(key[0], key[1], self._joints.get(key, slot), *SLOT_HOLD)
+            elif not found and key in self._joints:
                 found.jointed = Jointed(key[0], key[1], self._joints[key])
             self._links[key] = found
         return self._links[key]
+
+    def joined(self, a: str, b: str) -> bool:
+        """Whether a `joint()` joins children `a` and `b`, whatever their link reads it as (faces that touch: a
+        contact)."""
+        return tuple(sorted((a, b))) in self._joints
 
     def neighbours(self, a: str) -> list[str]:
         return [b for b in self.kids if b != a and self.link(a, b)]

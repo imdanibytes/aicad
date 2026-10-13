@@ -49,7 +49,6 @@ from contextvars import ContextVar
 from pathlib import Path
 
 from aicad._build import BuildResult, _classify, _exception_text, _kind, build, detail_of, exit_text
-from aicad.catalog.data import ITEMS
 from aicad.core.graph import ModelError
 from aicad.core.part import Assembly, ParamError, Part, _recording, _snake
 from aicad.core.units import UnitError
@@ -88,11 +87,17 @@ def _split(target: str) -> tuple[str, str | None]:
 
 def _resolve(target: str, root: str | os.PathLike | None) -> tuple[str, str | None, Path, Path]:
     """`(file as given, class name, absolute file, root)`. A relative file is
-    relative to `root` when one is given, else to the working directory."""
+    relative to `root` when one is given, else to the working directory;
+    with a `root` holding no such file, a file relative to the working
+    directory that exists is taken (R1 batch 9: `aicad build
+    docs/p/parts/a.py --root docs/p`)."""
     file, name = _split(target)
     path = Path(file)
     if not path.is_absolute():
-        path = (Path(root) if root is not None else Path.cwd()) / path
+        if root is not None and not (Path(root) / path).is_file() and path.is_file():
+            path = Path.cwd() / path
+        else:
+            path = (Path(root) if root is not None else Path.cwd()) / path
     path = path.resolve()
     return file, name, path, (Path(root).resolve() if root is not None else find_root(path))
 
@@ -457,9 +462,11 @@ def _parse_value(key: str, text: object, spec: tuple[str, object, object]):
         wrong_dim = quantity is not None or _is_number(stripped)
         error = UnitError if wrong_dim else OverrideError
         raise error(expected_quantity(text, meta), path=key)
-    items = [item for item in ITEMS if isinstance(item, meta)]
+    from aicad.catalog import all_items, import_name  # batch 10: the bought parts' specs too (-o end_mill=C3D_102)
+
+    items = [item for item in all_items() if isinstance(item, meta)]
     for item in items:
-        if isinstance(text, str) and item.name.lower() == text.strip().lower():
+        if isinstance(text, str) and text.strip().lower() in (item.name.lower(), (import_name(item) or "").lower()):
             return item
     listed = ", ".join(item.name for item in items) or "none in the catalog"
     raise OverrideError(f"expected a {meta.__name__} ({listed}), got {text!r}", path=key)

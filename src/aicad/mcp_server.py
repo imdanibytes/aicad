@@ -49,7 +49,10 @@ timeout or cancellation: those come back with their diagnostic code
 (`kernel-crash`, `kernel-timeout`, `worker-exit`, `cancelled`) and never
 raise out of the server.
 
-The server owns one `WorkerClient`; the builds run in its worker process,
+The server owns one `WorkerClient` (its limit per request `AICAD_TIMEOUT`
+in the server's environment, else the CLI's default,
+`aicad.supervise.DEFAULT_TIMEOUT`, 600s; 0 for none: `server_timeout`;
+a timeout's message names the variable); the builds run in its worker process,
 so this process never imports OCP or the kernel (the meta-test checks).
 Requests are served one at a time. A cancelled MCP request calls
 `WorkerClient.cancel()`, which kills the worker under it; the next request
@@ -63,7 +66,8 @@ features`, `aicad://reference/frames` that of `aicad help frames`
 (`aicad.reference`, pure) and `aicad://reference/lints` that of `aicad
 help lints` (`aicad.lints`, M2d), `aicad://reference/gears` that of
 `aicad help gears` (`aicad.kits.mech.gears_text`, G1), `aicad://reference/belts` that of `aicad help belts`
-(`aicad.kits.mech.belts_text`, G2b), `aicad://reference/holes` that of
+(`aicad.kits.mech.belts_text`, G2b), `aicad://reference/screws` and `/cutting` those of `aicad help screws` and
+`cutting` (`aicad.parts.help`, R1), `aicad://reference/holes` that of
 `aicad help holes` (`aicad.hole.holes_text`, M6a), `aicad://reference/layout` that of
 `aicad help layout` (`aicad.layout_help.layout_text`, L1), `aicad://reference/threads` that of
 `aicad help threads` (`aicad.thread.threads_text`, G2a), `aicad://reference/fdm` that of `aicad help fdm`
@@ -121,6 +125,7 @@ from aicad.diagnostics import ERROR, Diagnostic
 from aicad.guides import GuideError, UnknownGuideError, guide_text, index_text
 from aicad.skills import SkillError, UnknownSkillError, example_text, resource_text, skill_text
 from aicad.skills import index_text as skills_index_text
+from aicad.supervise import MAX_TIMEOUT, TimeoutSettingError, resolve_timeout
 from aicad.prompts import design_prompt, review_structure_prompt
 from aicad.hole import holes_text
 from aicad.kits.mech import belts_text, gears_text
@@ -131,6 +136,7 @@ from aicad.thread import threads_text
 from aicad.help_pages import addressing_text, api_text, help_index_text, materials_text, project_text
 from aicad.kits.fdm import fdm_text
 from aicad.structure import structure_text
+from aicad.parts.help import cutting_text, screws_text
 from aicad.compare import sheet_text as compare_sheet_text
 from aicad.cards import CardError
 from aicad.replies import (build_status, build_summary, card_index_text, card_text, cards_lines, catalog_text,
@@ -166,6 +172,9 @@ For gears (a gearbox, spur, helical or ring gears, a worm or a rack), aicad://re
 mech.Planetary.options, mech.WormPair or mech.Mesh.
 For a belt drive (GT2 pulleys, an open belt clamped at a carriage, a tensioner, a plotter's axis),
 aicad://reference/belts: mech.Belt, belt_ok, hole.belt_clamp, drives, sag and lifts.
+For a ball-screw drive (an SFU on BK/BF supports, a NEMA 23 by model and supply), aicad://reference/screws:
+mech.BallScrewPair and drives' speed, thrust and holding. For a router's spindle, cutter, cut, travel and feet,
+aicad://reference/cutting: cutting_force (state the force you design to), turns(allow=), covers, feet_ok.
 For a screw, insert, shaft or panel-part hole, aicad://reference/holes is the vocabulary: hole.clearance(M3) and
 the rest.
 For heights, offsets and measures, aicad://reference/layout: Stack, xyz, measuring a feature, gap() to a datum.
@@ -263,13 +272,22 @@ def _trace_root(action: str, params: dict, root: str | None, file: str | None):
     return project_root(root, file)
 
 
+def server_timeout() -> float:
+    """The server's limit per request, in seconds (batch 10, a batch 9 leftover): `AICAD_TIMEOUT` in its environment,
+    else the CLI's default (600s), as the CLI reads it (`aicad.supervise.resolve_timeout`); 0, or more than
+    `MAX_TIMEOUT`, is no limit (`MAX_TIMEOUT` itself, the worker's watchdog needing a number). A value that is no
+    number of seconds raises `TimeoutSettingError`."""
+    limit = resolve_timeout(None)
+    return MAX_TIMEOUT if limit is None else limit
+
+
 class AicadTools:
     """The MCP tools, as plain async methods (the tests call them without
     a transport). `client` is the `WorkerClient` they share (default: a new
     one, started on the first call)."""
 
     def __init__(self, client: WorkerClient | None = None):
-        self.client = client if client is not None else WorkerClient()
+        self.client = client if client is not None else WorkerClient(timeout=server_timeout())  # as the CLI's
         self._serial = threading.Lock()  # one worker call at a time
         self._state = threading.Lock()  # guards `_current`
         self._current: _Request | None = None
@@ -545,8 +563,9 @@ class AicadTools:
     async def render(self, file: File, views: Annotated[list[View] | None, Field(
             description="the views, one PNG each (default [iso, front, top])")] = None,
             part: Part = None, size: Size = None, highlight: Annotated[list[str] | None, Field(
-                description="face or feature paths to draw red; ['diagnostics'] alone for the build's findings "
-                            "(not mixed with paths)")] = None,
+                description="face, feature or part paths to draw red, full or relative to the root part "
+                            "(lid.top); ['diagnostics'] alone for the build's findings (not mixed with "
+                            "paths)")] = None,
             labels: Annotated[bool, Field(description="number the faces and list them in the legend")] = False,
             section: Annotated[str | None, Field(description="cut with a plane, PLANE[:OFFSET] in mm along its normal: "
                                                          "xy (normal z), yz (normal x), xz (normal y), e.g. xz:5; "
@@ -765,6 +784,8 @@ ADDRESSING_URI = "aicad://reference/addressing"  # aicad help addressing (D1)
 API_URI = "aicad://reference/api"  # aicad help api (D1)
 MATERIALS_URI = "aicad://reference/materials"  # aicad help materials (D1)
 BELTS_URI = "aicad://reference/belts"  # aicad help belts (G2b)
+SCREWS_URI = "aicad://reference/screws"  # aicad help screws (R1)
+CUTTING_URI = "aicad://reference/cutting"  # aicad help cutting (R1)
 FDM_URI = "aicad://reference/fdm"  # aicad help fdm (E1)
 STRUCTURE_URI = "aicad://reference/structure"  # aicad help structure (E1)
 PROJECT_URI = "aicad://reference/project"  # aicad help project
@@ -912,6 +933,12 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
     server.resource(BELTS_URI, name="belts", mime_type="text/plain",
                     description="GT2 belt drives: mech.Belt, belt_ok and its sources, hole.belt_clamp, tensioners, "
                                 "drives, sag and lifts (the text of aicad help belts)")(belts_text)
+    server.resource(SCREWS_URI, name="screws", mime_type="text/plain",
+                    description="ball and lead screw drives: BallScrew, BallNut, EndSupport, mech.BallScrewPair, "
+                                "drives' speed, thrust and holding (the text of aicad help screws)")(screws_text)
+    server.resource(CUTTING_URI, name="cutting", mime_type="text/plain",
+                    description="a router's tip and cut: Spindle, EndMill, cutting_force, turns(allow=), covers, "
+                                "drag chains, feet_ok (the text of aicad help cutting)")(cutting_text)
     server.resource(FDM_URI, name="fdm", mime_type="text/plain",
                     description="FDM printing: print direction, fdm.split and its seams, the across-layer rule (the "
                                 "text of aicad help fdm)")(fdm_text)
@@ -962,7 +989,11 @@ def serve_stdio() -> int | None:
     """Serve MCP over stdin/stdout until the client closes it (the CLI's
     `aicad mcp serve --stdio`). Logs go to stderr."""
     logging.basicConfig(stream=sys.stderr, level=logging.WARNING, format="aicad mcp: %(message)s")
-    tools = AicadTools()
+    try:
+        tools = AicadTools()
+    except TimeoutSettingError as err:  # batch 10: a bad AICAD_TIMEOUT stops the server at start, naming it
+        print(f"aicad mcp serve: {err}", file=sys.stderr)
+        return 2
     try:
         create_server(tools).run("stdio")
     except KeyboardInterrupt:

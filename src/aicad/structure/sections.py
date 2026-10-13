@@ -4,6 +4,7 @@ torsion constant by the slice's class (Roark's rectangle for a solid, Σbt³/3 f
 closed cell, πd⁴/32 for a round), the walls-plus-infill effective section (spec §1: E·I_eff = E·(I − (1 − φ)·I_core),
 the core the region inside the walls) and several regions of one station taken as one (a member a hole splits for a
 moment). mm, mm², mm⁴. Pure: numpy only."""
+import functools
 import math
 from dataclasses import dataclass
 
@@ -107,11 +108,11 @@ def round_j(d_out: float, d_in: float = 0.0) -> float:
     return math.pi * (d_out ** 4 - d_in ** 4) / 32
 
 
-def hull_area(points) -> float:
-    """The area of the convex hull of 2D `points` (Andrew's monotone chain)."""
+def hull(points) -> list:
+    """The convex hull of 2D `points`, counter-clockwise (Andrew's monotone chain); fewer than 3 points as they are."""
     pts = sorted(set((float(x), float(y)) for x, y in points))
     if len(pts) < 3:
-        return 0.0
+        return pts
 
     def cross(o, a, b):
         return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
@@ -125,8 +126,30 @@ def hull_area(points) -> float:
         while len(upper) >= 2 and cross(upper[-2], upper[-1], p) <= 0:
             upper.pop()
         upper.append(p)
-    hull = lower[:-1] + upper[:-1]
-    return 0.5 * abs(sum(hull[i][0] * hull[i - 1][1] - hull[i - 1][0] * hull[i][1] for i in range(len(hull))))
+    return lower[:-1] + upper[:-1]
+
+
+def hull_area(points) -> float:
+    """The area of the convex hull of 2D `points`."""
+    h = hull(points)
+    if len(h) < 3:
+        return 0.0
+    return 0.5 * abs(sum(h[i][0] * h[i - 1][1] - h[i - 1][0] * h[i][1] for i in range(len(h))))
+
+
+def least_width(points) -> float:
+    """The least width of 2D `points` over every direction: the convex hull's, which is across one of its edges (the
+    rotating calipers' rule); 0 for fewer than 3 points not in a line."""
+    h = np.asarray(hull(points), float)
+    if len(h) < 3:
+        return 0.0
+    best = math.inf
+    for i in range(len(h)):
+        e = h[(i + 1) % len(h)] - h[i]
+        size = float(np.hypot(*e))
+        if size > 0:
+            best = min(best, float(np.abs((h - h[i]) @ np.array((-e[1], e[0])) / size).max()))
+    return best
 
 
 def _basis(n) -> tuple[np.ndarray, np.ndarray]:
@@ -162,7 +185,8 @@ class Section:
     boundary as points (p, q) along e1 and e2 from the centre (`edge`); `holes`, the loops inside it (a hole through
     the member: Kt); `S` and `S_eff` (∫ r rᵀ dA, 3x3); `core`, how the walls-and-infill core was found ("" none
     asked; "offset" OCCT's 2D offset; "loops" its outline offset in less its holes offset out (OCCT-048); "annulus"
-    a round's, exact; "rectangle" the equivalent rectangle's, when OCCT could offset nothing)."""
+    a round's, exact; "rectangle" the equivalent rectangle's, when OCCT could offset nothing); `cite`, a catalog
+    section's sources as text (R1: the section's, its J's)."""
 
     area: float
     centre: tuple
@@ -182,6 +206,7 @@ class Section:
     S_eff: tuple
     hole_edge: tuple = ()  # boundary points (p, q) on a hole's edge (a hole inside it, or the gap a hole split): Kt
     core: str = ""
+    cite: tuple = ()  # R1: a catalog section's (how its section is known, how its J is), as its record names them
 
     def extent(self, direction) -> float:
         """The region's width along the in-plane `direction` (unit): its depth for a bending that strains along it."""
@@ -189,6 +214,22 @@ class Section:
         e1, e2 = np.asarray(self.e1), np.asarray(self.e2)
         values = [p * (e1 @ d) + q * (e2 @ d) for p, q in self.edge]
         return max(values) - min(values)
+
+    @functools.cached_property
+    def thinnest(self) -> float:
+        """Its least width over every in-plane direction (its outline's convex hull's): the torsion stress's t. Not
+        its width along e1 or e2: a square's principal axes are any (fuzz B7: turned 45deg it read t x√2)."""
+        return least_width(self.edge) if len(self.edge) >= 3 else min(self.extent(self.e1), self.extent(self.e2))
+
+    @functools.cached_property
+    def deepest(self) -> float:
+        """Its depth for a bending not known (L/d's d): its larger extent along its principal axes; for a section
+        whose two are equal (a square: its principal axes any), its largest width any way, its outline's diagonal
+        (fuzz B9: read along world-set axes, a 60mm 3030's L/d came and went with its pose)."""
+        if self.i1 - self.i2 > 1e-6 * max(self.i1, 1e-300) or len(self.edge) < 2:
+            return self.depth
+        pts = np.asarray(hull(self.edge), float)
+        return float(np.linalg.norm(pts[:, None, :] - pts[None, :, :], axis=2).max())
 
     @property
     def depth(self) -> float:

@@ -56,6 +56,7 @@ _DIMS = {
     "linear density": ((-1, 1, 0, 0), 1e-3, "g/m", "g/m"),  # a belt's mass per metre
     "frequency": ((0, 0, -1, 0), 1.0, "Hz", "Hz"),
     "angular speed": ((0, 0, -1, 1), 6.0, "rpm", "rpm"),     # 1 rpm = 360deg / 60s = 6 deg/s
+    "power": ((2, 1, -3, 0), 1e9, "W", "W"),                 # R1: 1 W = 1 N·m/s = 1e9 g·mm²/s³ (a spindle's)
 }
 _NAMED = {exps: name for name, (exps, *_) in _DIMS.items()}
 # each named dimension's symbol and ASCII unit (kept for `kernel.cards` and `replies`, which read them)
@@ -320,6 +321,7 @@ s = Quantity(1.0, "time")
 N = Quantity(1.0, "force")
 rpm = Quantity(1.0, "angular speed")
 Hz = Quantity(1.0, "frequency")
+W = Quantity(1.0, "power")  # R1
 
 
 class Length:
@@ -338,7 +340,7 @@ _EXAMPLE = {"length": "40*mm", "area": "9*mm2", "volume": "8*mm3", "angle": "30*
             "time": "0.5*s", "force": "10*N", "torque": "0.4*N*m", "speed": "200*mm/s",
             "acceleration": "2000*mm/s**2", "angular speed": "300*rpm", "inertia": "54*g*cm**2",
             "stiffness": "80*N/mm", "linear density": "11*g/m", "frequency": "110*Hz", "density": "1.27*g/cm**3",
-            "stress": "50*N/mm**2"}
+            "stress": "50*N/mm**2", "power": "500*W"}
 
 
 def require(value: object, dim: str, what: str, source: str | None = None) -> Quantity:

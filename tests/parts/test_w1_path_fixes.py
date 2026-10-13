@@ -67,3 +67,34 @@ def test_a_capped_grid_widens_every_step_by_one_factor():
     s = sample(Way((0, 0, 0), (1, 0, 0)), Way((400, 0, 50), (1, 0, 0)), 35.0, {}, {k: ("shift", e[k]) for k in range(3)},
                [Motion(-150, 150, 0), Motion(-150, 150, 0), Motion(0, 80, 0)])
     assert 90_000 <= s.poses <= cable_path.MAX_POSES and max(s.steps) < 4.5 and s.bound < 6.5
+
+
+def test_a_grid_mostly_too_tight_to_turn_stops_the_fan_at_its_first_broken_pose(monkeypatch):
+    """W1 fix batch 3 (fix batch 2's concern 1): a span broken at a sampled pose fails length and reaches whatever its
+    other poses read, so the sampler stops at its first confirmed broken pose, keeping it (and the others it confirmed
+    with it) for turn's message and its room. Three slides over a grid it can't turn on most of (99,400 poses, the
+    fallback fan at nearly every one: 19s) now fan one batch."""
+    fanned = []
+    real = cable_path._fanned
+
+    def counted(w, u, v, R):
+        fanned.append(len(w))
+        return real(w, u, v, R)
+
+    monkeypatch.setattr(cable_path, "_fanned", counted)
+    e = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)]
+    s = sample(Way((0, 0, 0), (1, 0, 0)), Way((20, 5, 10), (0, 0, 1)), 48.75, {},
+               {k: ("shift", e[k]) for k in range(3)},
+               [Motion(-150, 150, 0), Motion(-150, 150, 0), Motion(0, 80, 0)])
+    assert s.broken is not None and math.isnan(s.worst) and s.poses < 99_400, (s.broken, s.worst, s.poses)
+    assert sum(fanned) <= cable_path.FAN_BATCH, fanned
+    assert len(s.broken_at) and any(tuple(p) == s.broken for p in s.broken_at)
+
+
+def test_a_grid_it_turns_on_everywhere_is_solved_whole():
+    """... and never short where it turns: every pose solved, its worst the grid's."""
+    e = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)]
+    s = sample(Way((0, 0, 0), (1, 0, 0)), Way((400, 0, 50), (1, 0, 0)), 48.75, {},
+               {k: ("shift", e[k]) for k in range(3)},
+               [Motion(-150, 150, 0), Motion(-150, 150, 0), Motion(0, 80, 0)])
+    assert s.broken is None and s.poses == 99_400 and not math.isnan(s.worst)

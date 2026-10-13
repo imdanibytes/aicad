@@ -150,12 +150,16 @@ def fill(ods, inner_w: float, inner_h: float) -> float:
     return sum(math.pi * d * d / 4 for d in ods) / (inner_w * inner_h)
 
 
+BANDS = ((305.0, 25.0), (1524.0, 51.0), (3048.0, 102.0), (7620.0, 152.0))  # A620: (up to mm, plus mm), all -0
+BEYOND = 0.05  # A620: past the last band, plus this share of the length
+
+
 def band(length: float) -> float:
     """IPC/WHMA-A-620's plus tolerance for a cut `length` (mm; all -0)."""
-    for upto, plus in ((305.0, 25.0), (1524.0, 51.0), (3048.0, 102.0), (7620.0, 152.0)):
+    for upto, plus in BANDS:
         if length <= upto + 1e-9:
             return plus
-    return 0.05 * length
+    return BEYOND * length
 
 
 def cut(free: float, slack: float, chain: float, clamps: float, ends: float, loops: float) -> tuple[float, float]:

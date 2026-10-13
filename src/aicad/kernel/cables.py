@@ -275,9 +275,23 @@ def cable_built(cable, shape, tags: dict, key=None) -> Built:
     return Built(cable, TaggedShape(shape, table), key=key)
 
 
+def gate(built: Built, cable) -> None:
+    """Refuse a waypoint reached through a child that does not export it (W1 spec §3, A1's refusal in its own words):
+    each end's and clip's part (`port.owner`, so a frame port forwarded level by level passes, as A1's ports do) and
+    each chain must be the cable's assembly's own child, or exported up to one. `bad-cable`, at the cable's line."""
+    from aicad.core.part import export_gap, export_hint
+
+    for target in (*(p.owner for p in cable.stops), *cable.chains):
+        missing = export_gap(cable.owner, target)
+        if missing:
+            raise CableError(f"{rel(built, target)} is inside {rel(built, missing[0][0])}, which does not export it: "
+                             f"{export_hint(missing)}", source=cable.source)
+
+
 def cable_step(built: Built, cable) -> None:
-    """Give `cable` (a child of `built`'s part) its body, solved from the placed frames (W1 spec §4). It keeps the
-    empty part's cache key, as a belt's band does (`kernel.belts.band_step`)."""
+    """Give `cable` (a child of `built`'s part) its body, solved from the placed frames (W1 spec §4), once its
+    waypoints pass the gate. It keeps the empty part's cache key, as a belt's band does (`kernel.belts.band_step`)."""
+    gate(built, cable)
     shape, tags, _ = cable_shape(solve_cable(built, cable))
     old = built.children[cable.name]
     built.children[cable.name] = cable_built(cable, shape, tags, key=old.key)

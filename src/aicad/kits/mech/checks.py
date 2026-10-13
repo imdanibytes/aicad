@@ -748,7 +748,8 @@ def _swing_turns(assembly, swing, followers, steps, also, name, source) -> Rigid
     """`turns(self, swing)` or `turns(self, [swing, follower, ...])` (G2b): the swing's part and carried parts turned
     from its range's low end to its high, each follower solved at each sample (the kernel), against every still unit
     (`_units`) but the rides; a follower never against what it rides on. Continuous: the kernel bounds the bisection by
-    the moving parts' farthest reach from the axis."""
+    the moving parts' farthest reach from the axis. W1: a cable (or a belt) the swing moves a holder of is re-solved
+    at every step, swept as at a stroke (`_belt_pairs`)."""
     moving = tuple(swing.moving)
     lifted = tuple(p for f in followers for p in f.moving)
     _children(assembly, moving, "swing", source, motion=swing)
@@ -767,9 +768,10 @@ def _swing_turns(assembly, swing, followers, steps, also, name, source) -> Rigid
         return swing.label(round(a, 6)), tuple((m, move) for m in moving)
 
     ts = tuple(k / n for k in range(n + 1))
-    still = _still(assembly, moving + lifted, swing.rides)
+    belts = _moving_belts(assembly, moving + lifted)  # W1: a cable (or a belt) on the swing's parts, re-solved
+    still = tuple(c for c in _still(assembly, moving + lifted, swing.rides) if c not in belts)
     moving, lifted, ridden = _leaves(moving), _leaves(lifted), _leaves(swing.rides)  # A1: a sub-assembly's parts
-    pairs = tuple((m, s) for m in moving for s in still)
+    pairs = tuple((m, s) for m in moving for s in still) + _belt_pairs(assembly, belts, swing.rides)
     # a follower rides only on its swing's part: it is swept against the swing's rides too (a pen's sleeve beside the
     # servo whose spline the horn sits on)
     pairs += tuple((m, s) for f in followers for m in _leaves(f.moving) for s in still + ridden + moving
@@ -779,7 +781,7 @@ def _swing_turns(assembly, swing, followers, steps, also, name, source) -> Rigid
     if not pairs:
         raise _bad("turns: nothing still to sweep the swing against", source)
     return RigidSweep(steps=tuple(at(t) for t in ts), pairs=pairs, between=at, ts=ts, stroke=0.0, fix=SWING_FIX,
-                      source=source, swing=(swing.about, hi - lo, moving), followers=tuple(followers),
+                      source=source, swing=(swing.about, hi - lo, moving), followers=tuple(followers), belts=belts,
                       named=own_axis(assembly, swing) + _named(extra),
                       name=name if name is not None else f"turns({short_name(swing.part)})")
 

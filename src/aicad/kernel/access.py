@@ -395,12 +395,12 @@ def _bodies(node, moves, bands=None, without=frozenset()) -> list:
 
 
 def _moved_belts(node, moves) -> list:
-    """The belts among the units below `node` (A1, by path) whose wraps or clamps' parts `moves` moves (G2b): their
-    bands change."""
-    from aicad.kits.mech.belt import Belt
+    """The belts and cables among the units below `node` (A1, by path) whose holders `moves` moves (G2b: a belt's
+    wraps and clamps' parts; W1: a cable's ends' and clips' parts and its chains): their bodies change."""
+    from aicad.kits.mech.checks import _deformable, _held_by
 
-    return [u.part for u in _units_of(node).values() if isinstance(u.part, Belt)
-            and any(rel(node, p) in moves for p in (*u.part.wrap_parts, *u.part.clamp_owners))]
+    return [u.part for u in _units_of(node).values() if _deformable(u.part)
+            and any(rel(node, p) in moves for p in _held_by(u.part))]
 
 
 def positions_named(node, decl) -> None:

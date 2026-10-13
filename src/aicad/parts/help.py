@@ -283,8 +283,11 @@ _CABLES = (
         "way it turns between two samples (its length jumps there, or a pose is too tight to turn at), the step is "
         f"refined down to {cable_path.FINE.value:g}mm (aicad's own sampling, as the 1mm is), so only a jump or a "
         "tight pose narrower than that, or one inside a box of several motions' cell crossing none of its edges, can "
-        f"be missed; past {cable_path.MAX_POSES:,} poses every step widens together, and the length line gives the "
-        "step and the bound. Drawn taut: the slack line says how much a span gains at its shortest."),
+        "be missed. Off a plane where a span's way of turning ends is read to first order (how fast its straight "
+        "and its arcs' turns change), taken at half: a tight pose narrower than a step can still be missed where they "
+        f"change faster than twice that. Past {cable_path.REFINE_MAX:,} refining solves on a span the refinement "
+        f"stops wider, and past {cable_path.MAX_POSES:,} poses every step widens together: the length line gives the "
+        "step reached and the bound. Drawn taut: the slack line says how much a span gains at its shortest."),
     "",
     "Junctions: a stock lead is not chain-rated (a lead through a chain is bad-cable). End it at a port on the",
     "carriage before the chain, shared with the chain cable's start (its terminal a JST XH pair), and run the chain",

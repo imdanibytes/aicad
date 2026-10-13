@@ -83,8 +83,9 @@ a failed build's counts line `checks not run`. `build`, `test`,
 comma-separated or repeated) run only the checks and card rules whose
 names start with one of `--only`'s prefixes and none of `--skip`'s
 (`aicad.checks.CheckFilter`): on the router `--skip reach` leaves out 40
-of its 156 checks and most of its build time, and `--only cables_ok` runs
-the cable rules alone. The geometry and the lints still build whole. Such
+of its 156 checks and about 57s of a 94s cold build (about 31s), and
+`--only cables_ok` runs the cable rules alone. The geometry and the lints
+still build whole. Such
 a build is partial and never reads as a pass: its counts line says so
 (`partial — 4 of 156 checks run (--only cables_ok), 4 checks passed`, or
 `FAILED — ...` when anything failed), its JSON's `ok` is false with

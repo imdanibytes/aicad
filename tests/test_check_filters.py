@@ -247,6 +247,24 @@ def test_a_partial_build_calls_no_port_or_allow_unused():
     assert unused(build(Pair(), skip="gap")) == set() and unused(build(Pair(), only="gap")) == set()
 
 
+def test_the_checks_stage_is_reported_as_each_part_declares_and_again_as_its_kept_checks_run():
+    """A crash or a timeout is worded by the last stage reported: `checks()` declaring is the `checks` stage too."""
+    from aicad.core.part import on_stage
+
+    def stages(**kwargs) -> list[tuple[str, str]]:
+        seen = []
+        token = on_stage.set(lambda stage, part: seen.append((stage, part.path)))
+        try:
+            build(Pair(), **kwargs)
+        finally:
+            on_stage.reset(token)
+        return [s for s in seen if s[0] == "checks"]
+
+    each = [("checks", "pair"), ("checks", "pair.a"), ("checks", "pair.b")]
+    assert stages() == each
+    assert stages(only="reach") == each + each
+
+
 def test_without_checks_the_filter_is_ignored():
     result = build(Kit(), checks=False, only="typo")
     assert result.checks == [] and not result.checked and result.partial is None and result.ok

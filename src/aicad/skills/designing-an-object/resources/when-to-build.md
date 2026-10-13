@@ -70,11 +70,25 @@ name is what the build's rows show: `reach(tray.screws)`,
 `--checks` lists every one. A prefix that starts no name is refused
 (`unknown-check`, no check run), and the message lists the prefixes the
 names do start with, with counts. The geometry and the lints still build
-whole; only the checks left out are saved.
+whole: the time saved is the checks left out.
 
-TIMINGS
+Wall time of `aicad build parts/router.py --no-skills` in `examples/router`
+(68 parts, 156 checks), from an empty `.aicad/cache` and again with its
+geometry cached, on the same shared Apple M4 Max (aicad at 502397ec,
+2026-10-13):
 
-Such a build is partial, never a pass, whatever ran: its first line says
+| command | cold | geometry cached |
+|---|---|---|
+| every check | about 94s | about 75s |
+| `--skip reach`: 116 of 156 checks | about 31s | about 24s |
+| `--only turns`: 4 of 156 checks, the axes' sweeps | about 28s | about 24s |
+| `--only` a prefix no check's name starts with | refused, about 6s | |
+
+The 40 `reach` checks are about 57s of the full build's 86s of checks, and
+the four `turns` sweeps about 22s: a build that runs them takes at least
+that.
+
+Such a build is partial, never a pass, whatever ran: its counts line says
 `partial — 4 of 156 checks run (--only cables_ok), 4 checks passed`
 (`FAILED — ...` when one fails), its JSON's `ok` is false, and it exits 3
 when what ran passed. A partial build is not stored as the build's

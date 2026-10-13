@@ -469,8 +469,8 @@ class AicadTools:
         """Build a part file and report its diagnostics and checks. Call it at checkpoints (a sub-assembly done, a
         batch of edits made, before exporting); inspect, measure and render without checks answer faster between them.
         `only` and `skip` run some of the checks, by name prefix (only="cables_ok": the cable rules alone, in the time
-        the geometry and those checks take; skip="reach": all but the reach checks, most of a machine's build): a
-        partial build, never ok, so build without them before calling the design done.
+        the geometry and those checks take; skip="reach": all but the reach checks, about 31s of the router's 94s
+        cold build): a partial build, never ok, so build without them before calling the design done.
 
         Returns the short part tree (a line per part: path, params with values, port count), then the counts line
         (`ok — 18 checks passed, 1 warning` or `FAILED — 1 error (bad-override), ...`: the first error's code is on it),

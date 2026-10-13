@@ -182,9 +182,11 @@ def _run_part(node: Built, profile: Profile, on_error: OnError, found=None, want
 
 
 def _declared(node: Built, on_error: OnError) -> tuple[list[Declaration], tuple | None]:
-    """`_declare` under `_CHECKING`, as the checks run."""
+    """`_declare` under `_CHECKING`, as the checks run, after the `checks` stage (a crash in `checks()` is worded
+    by it; `run_checks` reports the stage again as the kept checks are measured)."""
     from aicad.checks import _CHECKING
 
+    _stage("checks", node.part)
     token = _CHECKING.set(node.part)
     try:
         return _declare(node, on_error)

@@ -1862,6 +1862,25 @@ class _Bands:
             self._chain_units[k] = _Unit(Built(chain, TaggedShape(whole, TagTable({}))), divide=False)
         return self._chain_units[k]
 
+    def bracket_envelope(self, name: str, q0: float, q1: float, end: str) -> _Unit:
+        """The drag chain `name`'s whole sweep with its moving end from `q0` to `q1`, as its `end` bracket ("fixed" or
+        "moving") sees it (W1 Task 9b: a mount there moves with it), placed where the chain is built: one unit of
+        `kernel.chains.bracket_boxes`' boxes (each run's places, the bend's, the ring's hole filled)."""
+        k = (name, "mount", end, round(q0, 9), round(q1, 9))
+        if k not in self._chain_units:
+            from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+
+            from aicad.kernel.chains import bracket_boxes
+            from aicad.kernel.tagged import TaggedShape, TagTable
+
+            built = self.chains[name]
+            whole = _compound([BRepPrimAPI_MakeBox(gp_Pnt(*lo), gp_Pnt(*hi)).Shape()
+                               for lo, hi in bracket_boxes(built.part, q0, q1, end)])
+            if built.placement is not None:
+                whole = whole.Moved(TopLoc_Location(built.placement))
+            self._chain_units[k] = _Unit(Built(built.part, TaggedShape(whole, TagTable({}))), divide=False)
+        return self._chain_units[k]
+
     def chain_unit(self, name: str, q: float) -> _Unit:
         """The drag chain `name` built whole with its moving end at `q`, as a `_Unit` (made once per place)."""
         from aicad.kernel.chains import chain_at
@@ -2483,7 +2502,9 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
     other motion, or by one slide carrying both: `_same_rigid`), rests at `TRAY_LIFT` throughout, which no bisection
     can prove apart: it is measured once, against the chain's whole sweep (`_Bands.tray_envelope`), and when clear,
     left out of the steps, its `(chain, tray)` paths in `rested` (when given); one that touches the envelope, or that
-    another motion moves apart, is swept step by step, to name where."""
+    another motion moves apart, is swept step by step, to name where. A chain's pair with one of its mounts (W1 Task
+    9b, `DragChain.mounts`: a part jointed to a bracket port) likewise, against the chain's whole sweep from that
+    bracket (`_mounted`), its `(chain, mount)` paths in `rested`."""
     if not decl.steps or not decl.pairs:
         raise ModelError(f"{decl.label} has no {'steps' if not decl.steps else 'pairs'} to sweep: a check that "
                          f"measures nothing proves nothing", path=node.part.path, code="bad-check-args",
@@ -2506,10 +2527,10 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
     touching: dict = {}  # (id(x), id(y)) -> each step: a touch the slack does not part (a clash)
     whole = set()  # pairs proved apart throughout by their boxes alone
     gaps = {}  # (id(x), id(y)) -> each step's distance between the pair's moved boxes (a pair with no bound)
-    resting = set()  # R1 batch 7: a chain and its tray, proved clear (but for its lower run's resting) at once
+    resting = set()  # R1 batch 7: a chain and its tray (W1 Task 9b: or a mount), proved clear at once
     for a, b in groups:
         for x, y in _pairs(a, b):
-            on = _rests(node, decl, bands, x, y, steps, units)
+            on = _rests(node, decl, bands, x, y, steps, units) or _mounted(node, decl, bands, x, y, steps, units)
             if on is not None:
                 resting.add((id(x), id(y)))
                 if rested is not None:
@@ -2624,6 +2645,79 @@ def _rests(node: Built, decl: RigidSweep, bands: _Bands, x: Built, y: Built, ste
         value, _ = envelope.distance(_unit(units, tray), lift, None, _node_axis(node))
         return (chain.part.path, tray.part.path) if value > decl.clear.value else None
     return None
+
+
+def _mount_of(chain, part) -> str | None:
+    """The bracket ("fixed" or "moving") `part` is a mount of when `chain` is a drag chain and the joint graph ties
+    `part` to that bracket's port (W1 Task 9b, `DragChain.mounts`), else None."""
+    from aicad.kernel.chains import is_chain
+
+    if not is_chain(chain):
+        return None
+    return next((end for end, p in chain.mounts if p is part), None)
+
+
+def _mounted(node: Built, decl: RigidSweep, bands: _Bands, x: Built, y: Built, steps: list,
+             units: dict) -> tuple[str, str] | None:
+    """`(chain path, mount path)` when `x`, `y` are a drag chain and one of its mounts (W1 Task 9b: a part jointed to
+    its bracket port), the mount moved as its bracket at every step (a fixed bracket's with the chain's rigid move, a
+    moving one's with that and its slide's travel along the runs) and clear of the chain's whole sweep from that
+    bracket (`_Bands.bracket_envelope`): proved once, left out of the steps, as a chain's tray is (`_rests`). A riser
+    on its port is 0.01mm from the chain's end at every step, which no bisection can prove apart (Decision 30's 223s
+    router). Else None: swept step by step (a mount that reaches under or over its run, or that another motion
+    moves)."""
+    from aicad.kernel.chains import runs_along
+
+    for chain, mount in ((x, y), (y, x)):
+        end = _mount_of(chain.part, mount.part)
+        if end is None:
+            continue
+        kc, km = rel(node, chain.part), rel(node, mount.part)
+        if kc not in bands.chains:
+            return None
+        built = bands.chains[kc]
+        run, at = runs_along(built), chain.part.position.value
+        qs = []
+        for k, (_, moves) in enumerate(steps):
+            try:
+                q, rigid = bands.chain_place(kc, moves, ("step", k))
+            except _BandBroken:
+                return None  # past its stroke at a step: the sweep fails there, after the steps before it
+            want = rigid
+            if end == "moving":  # the moving bracket goes on along the runs as its slide moves it
+                shift = gp_Trsf()
+                shift.SetTranslation(gp_Vec(*((q - at) * c for c in run)))
+                want = shift if rigid is None else rigid.Multiplied(shift)
+            if not _same_rigid(want, moves.get(km)):
+                return None  # the mount is not moved as its bracket: swept step by step
+            qs.append(q)
+        envelope = bands.bracket_envelope(kc, min(qs), max(qs), end)
+        value, _ = envelope.distance(_unit(units, mount), None, None, _node_axis(node))
+        return (chain.part.path, mount.part.path) if value > decl.clear.value else None
+    return None
+
+
+def _mount_hint(node: Built, bad) -> str:
+    """W1 Task 9b: a failure between a drag chain and one of its mounts says what a mount may be; "" for any other."""
+    for c, m in ((bad.a, bad.b), (bad.b, bad.a)):
+        chain, mount = _by_path(node, c), _by_path(node, m)
+        end = _mount_of(chain, mount)
+        if end is not None:
+            return (f"; {short_name(mount)} is {short_name(chain)}'s mount (jointed to its {end} bracket): a mount "
+                    f"stands beyond the bracket's port (the chain stops 0.01mm short of it) and moves with it; one "
+                    f"that reaches under or over the chain, or that another motion moves, is swept as any part")
+    return ""
+
+
+def _rest_words(node: Built, chain: str, other: str) -> str:
+    """How a pass names a drag chain's pair proved clear at once (`rested`): its tray it rests on (R1 batch 7), or a
+    mount (W1 Task 9b) that holds its bracket."""
+    c, o = _by_path(node, chain), _by_path(node, other)
+    if _on_tray(node, chain, other) is None and _mount_of(c, o) is not None:
+        return (f"; {short_name(o)} holds {short_name(c)}'s {_mount_of(c, o)} bracket, clear of the chain's whole "
+                f"sweep past it (measured once)")
+    return f"; {short_name(c)} rests on its tray {short_name(o)}, clear of it but for that (the chain's whole sweep, " \
+           f"measured once)"
 
 
 def _same_rigid(a: gp_Trsf | None, b: gp_Trsf | None) -> bool:
@@ -2954,7 +3048,7 @@ def _sweep_with_bands(node: Built, decl: RigidSweep, bands: _Bands) -> CheckResu
                        f"allow it deeper{said}", bad.distance * mm, expected, location=bad.location)
     if bad is not None:
         # a stroke's failure (no code) is a plain failed check, naming the position (D1)
-        hint = _tray_hint(node, decl, bad)
+        hint = _tray_hint(node, decl, bad) or _mount_hint(node, bad)
         if not hint:
             hint = _sweep_rides_hint(node, decl, bad) + _as_built_hint(node, decl, bad)
         return _result(node, decl, FAIL, f"at {bad.label}, {bad.a} and {bad.b} touch or overlap: {decl.fix}{hint}"
@@ -2971,8 +3065,7 @@ def _sweep_with_bands(node: Built, decl: RigidSweep, bands: _Bands) -> CheckResu
                  f"{_mm3(first)}mm, {decl.steps[-1][0]}: {_mm3(last)}mm), checked at the steps (a touch "
                  f"there bisected back to where it starts)")
     bisected = f"{len(between)} measured only between the steps (bisected, proved apart)" if between else ""
-    rests = "".join(f"; {short_name(_by_path(node, c))} rests on its tray {short_name(_by_path(node, t))}, clear of "
-                    f"it but for that (the chain's whole sweep, measured once)" for c, t in rested)
+    rests = "".join(_rest_words(node, c, t) for c, t in rested)
     if not samples and decl.between is None:  # every pair skipped: farther apart than the margin throughout
         return _result(node, decl, PASS, f"clear at {len(decl.steps)} steps: all {len(skipped)} pairs stay more than "
                        f"{SWEEP_MARGIN:g}mm apart (their moved boxes), so none was measured{rests}", None, expected)

@@ -624,7 +624,7 @@ class AicadTools:
         return await self._building("render", file, root, params, text, images=images, out_arg=out)
 
     async def export(self, file: File, format: Annotated[Literal["stl", "3mf", "step", "cables"], Field(
-            description="the file format; cables (W1): the cut list and WireViz harness, under <out>/cables/, from "
+            description="the file format; cables: the cut list and WireViz harness, under <out>/cables/, from "
                         "cables_ok's records")],
                      part: Part = None, out: Out = None, overrides: Overrides = None, root: Root = None,
                      debug: Debug = False,
@@ -638,7 +638,7 @@ class AicadTools:
                          description="false skips the model's checks for stl, 3mf or step (a large model's checks "
                                      "are most of its build); cables refuses it (it reads cables_ok's records)")] = None
                      ) -> CallToolResult:
-        """Write the part as STL, 3MF or STEP to <root>/out/ (or `out`), or (`cables`, W1) its cables' cut list
+        """Write the part as STL, 3MF or STEP to <root>/out/ (or `out`), or (`cables`) its cables' cut list
         and WireViz harness under <root>/out/cables/. Refused (`export-blocked`) while the build has errors, and for
         `cables` while a `cables_ok` line fails. `each`: per-piece print files, and a machined part's STEP.
 

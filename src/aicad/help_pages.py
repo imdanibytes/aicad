@@ -307,7 +307,7 @@ TOPICS = (
     ("cutting", "aicad.parts.help:cutting_text",
      "a router's tip and cut: Spindle, EndMill, cutting_force, turns(allow=), covers, chains, feet_ok, extrusions"),
     ("cables", "aicad.parts.help:cables_text",
-     "cable runs: Cable, junctions, clamps, cables_ok, the cut list and the WireViz harness (W1)"),
+     "cable runs: Cable, junctions, clamps, cables_ok, the cut list and the WireViz harness"),
     ("holes", "aicad.hole:holes_text", "the hole vocabulary: specs, the process rule, checks and refusals"),
     ("layout", "aicad.layout_help:layout_text",
      "Stack, xyz, what measures and checks take, and a part's print direction"),

@@ -692,7 +692,7 @@ def parser() -> argparse.ArgumentParser:
     cmd = add("export", cmd_export, "write STL, 3MF or STEP to <root>/out, or the cables' cut list and harness",
               [builds, limit, writes])
     cmd.add_argument("--format", required=True, choices=("stl", "3mf", "step", "cables"),
-                     help="cables (W1): <out>/cables/<root>.cuts.tsv and <root>.harness.yml (WireViz), from "
+                     help="cables: <out>/cables/<root>.cuts.tsv and <root>.harness.yml (WireViz), from "
                      "cables_ok's records; wireviz runs on the harness when it is on PATH")
     cmd.add_argument("--checks", action=argparse.BooleanOptionalAction,
                      help="run the model's checks (the default): --no-checks skips them for stl, 3mf or step (a "

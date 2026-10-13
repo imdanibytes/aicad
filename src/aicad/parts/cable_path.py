@@ -240,17 +240,19 @@ def _fanned(w, u, v, R):
 WORDS = ((1, 1), (-1, -1), (1, -1), (-1, 1))  # each planar word's two turns: L = +1 (turning left), R = -1
 
 
-def solve(P, U, Q, V, R):
+def solve(P, U, Q, V, R, stop: bool = False):
     """The shortest arc-line-arc from (P, U) to (Q, V) at R for N spans at once (arrays (N, 3); R (N,) or a number):
-    `(length, d)`, length (N,) nan where none exists, d (N, 3) its tangent's direction."""
-    length, d, _, _ = _solve(P, U, Q, V, R)
+    `(length, d)`, length (N,) nan where none exists, d (N, 3) its tangent's direction. `stop` (W1 fix batch 3, the
+    sampler's): once one span is confirmed to have none, the rest still unsolved are left unread, their length inf (a
+    planar span with no word, or a fallback fan batch with a span none of its seeds closes)."""
+    length, d, _, _ = _solve(P, U, Q, V, R, stop)
     return length, d
 
 
-def _solve(P, U, Q, V, R):
+def _solve(P, U, Q, V, R, stop: bool = False):
     """`solve`'s work, and the side each arc turns toward: `(length, d, side1, side2)`, side1 the unit vector from P
     to the first arc's centre (square to u), side2 from the line's end to the second's (square to d). A half turn's
-    side is the word's, since u and d alone can't say it (u + d = 0)."""
+    side is the word's, since u and d alone can't say it (u + d = 0). `stop`: `solve`'s."""
     P, U, Q, V = (np.atleast_2d(np.asarray(x, dtype=float)) for x in (P, U, Q, V))
     U, V = _unit(U), _unit(V)
     R = np.broadcast_to(np.asarray(R, dtype=float), P.shape[:1]).copy()
@@ -276,6 +278,9 @@ def _solve(P, U, Q, V, R):
         best_d = np.where(better[..., None], d3, best_d)
         best_s = np.where(better[..., None], np.array(WORDS[k], dtype=float), best_s)
     idx = np.nonzero(~flat)[0]
+    if stop and len(idx) and np.isnan(best_l[flat]).any():  # a planar span confirmed to have none: read no further
+        best_l[idx] = np.inf
+        idx = idx[:0]
     if len(idx):
         w_, u_, v_, R_ = w[idx], U[idx], V[idx], R[idx]
         seeds = [_unit(w_)]
@@ -298,6 +303,9 @@ def _solve(P, U, Q, V, R):
         for i in range(0, len(lost), FAN_BATCH):  # no seed closed: the fixed fan, damped (W1 fix: the five seeds all
             j = lost[i:i + FAN_BATCH]             # fell back to the chord where an end faces away, a false "no span")
             sub_l[j], sub_d[j] = _fanned(w_[j], u_[j], v_[j], R_[j])
+            if stop and np.isnan(sub_l[j]).any():  # one confirmed to have none: the rest left unread
+                sub_l[lost[i + FAN_BATCH:]] = np.inf
+                break
         best_l[idx], best_d[idx] = sub_l, sub_d
     # in a plane, each arc's centre is left of its tangent (n × t) for an L, right for an R; off it, toward d (from
     # u) and toward v (from d), each arc under 180deg there; a turn of 0 takes any square side (it is no piece)
@@ -491,9 +499,11 @@ class Motion:
 class Sampled:
     """A free span sampled over the motions that move its ends apart (`motions`, their indices): `worst` its longest
     sampled length plus `bound`, at `worst_at` (a position per motion, in `motions`' order), `shortest` its shortest
-    at `shortest_at`, `poses` how many were solved, `steps` each motion's step, `broken` the first pose at which it
-    can't turn at its radius (None: none), `broken_at` every such pose (an array, (k, m): a position per motion), for
-    the room a turn needs to be read there without solving the grid again (fix batch 2)."""
+    at `shortest_at`, `poses` how many were solved, `steps` each motion's step, `broken` the first pose found at which
+    it can't turn at its radius (None: none), `broken_at` every such pose found (an array, (k, m): a position per
+    motion), for the room a turn needs to be read there without solving the grid again (fix batch 2). A span found
+    broken is sampled no further (W1 fix batch 3: its length and reaches fail whatever the rest reads): its worst and
+    shortest are nan, `poses` the ones read."""
 
     motions: tuple
     worst: float
@@ -551,7 +561,9 @@ def sample(a: Way, b: Way, radius: float, moves_a: dict, moves_b: dict, motions:
     `motions`: each index's `Motion`. A slide is sampled at `STEP` (its stroke's ends included), a swing at the step
     that keeps its bound `SWING_BOUND`, (r + 2R)·Δφ/2, r its moved end's farthest from the axis. The bound is half a
     step's change of the ends' relative position on each sampled motion, added: the true worst is never above
-    `worst`, and at most `bound` under it."""
+    `worst`, and at most `bound` under it. At the first pose found where it can't turn the sampling stops (W1 fix
+    batch 3: no length is counted for such a span, so the rest of the grid can't change a verdict; on a grid mostly
+    too tight, the fallback fan at every pose was 19s): that pose, and those confirmed with it, are kept."""
     keys = tuple(k for k in range(len(motions)) if moves_a.get(k) != moves_b.get(k))
     if not keys:
         found = span(a, b, radius)
@@ -594,12 +606,12 @@ def sample(a: Way, b: Way, radius: float, moves_a: dict, moves_b: dict, motions:
         g = grid[i:i + CHUNK]
         pa, da = _place(a, moves_a, keys, ats, g)
         pb, db = _place(b, moves_b, keys, ats, g)
-        lengths[i:i + CHUNK], _ = solve(pa, da, pb, db, radius)
-    bad = np.nonzero(np.isnan(lengths))[0]
-    broken = None if not len(bad) else _floats(grid[bad[0]])
-    at = grid[bad] if len(bad) else None
-    if len(bad) == len(lengths):
-        return Sampled(keys, math.nan, (), math.nan, (), bound, len(lengths), tuple(spacing), broken, at)
-    hi, lo = int(np.nanargmax(lengths)), int(np.nanargmin(lengths))
+        lengths[i:i + CHUNK], _ = solve(pa, da, pb, db, radius, stop=True)
+        bad = np.nonzero(np.isnan(lengths[i:i + CHUNK]))[0]
+        if len(bad):  # W1 fix batch 3: broken here, so length and reaches fail whatever the rest reads: stop
+            solved = i + len(g) - int(np.isinf(lengths[i:i + CHUNK]).sum())
+            return Sampled(keys, math.nan, (), math.nan, (), bound, solved, tuple(spacing), _floats(g[bad[0]]),
+                           g[bad])
+    hi, lo = int(np.argmax(lengths)), int(np.argmin(lengths))
     return Sampled(keys, float(lengths[hi]) + bound, _floats(grid[hi]), float(lengths[lo]), _floats(grid[lo]), bound,
-                   len(lengths), tuple(spacing), broken, at)
+                   len(lengths), tuple(spacing), None, None)

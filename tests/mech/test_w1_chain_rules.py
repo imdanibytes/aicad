@@ -278,6 +278,17 @@ def test_an_unrated_cable_in_a_chain_warns_naming_a_rated_one():
     assert not rules["c0:bend"].passed  # its 10·d is 50: R48 too tight
 
 
+def test_a_cable_no_catalogue_chain_bends_for_is_told_to_give_a_chain_of_its_own():
+    """W1 fix batch 3 (Task 11 review, minor 9): with no catalogue chain at R50 the line read "none in the catalogue:
+    a chain of your own (...), the smallest catalogue chain that bends at R50 or more", as if one were named."""
+    plain = CableSpec("PLAIN4", od=5 * mm, cores=4, flex_rated=False)
+    bend = _rules(cables=(plain,))[0]["c0:bend"]
+    assert not bend.passed and "no catalogue chain bends at R50 or more (its stiffest cable, PLAIN4) and holds its " \
+        "cables'" in bend.message and "a chain of your own (DragChain(spec=ChainSpec(...)))" in bend.message, \
+        bend.message
+    assert "the smallest catalogue chain" not in bend.message, bend.message
+
+
 def test_the_rated_cable_named_matches_its_section_and_shield():
     """W1 fixes (task 5 minor): an unrated shielded 4 x 1.5mm² spindle cable was pointed at CF9_INI_4X034 (0.34mm²,
     unshielded); the row named carries its current and its shield: CF10_4G15C."""
@@ -528,7 +539,8 @@ def test_a_trains_carriage_is_sampled_through_its_slide(monkeypatch, keep):
         return
     result = build(Wired())
     rules = [c for c in result.checks if c.name.startswith("cables_ok")]
-    assert len(rules) == 10 and rules[1].name == "cables_ok(c): turn" and rules[1].passed, rules[1].message
+    # W1 fix batch 3: twelve rules a cable (seated and clear joined)
+    assert len(rules) == 12 and rules[1].name == "cables_ok(c): turn" and rules[1].passed, rules[1].message
     assert "R27.5 (k_moving: its ends move apart)" in rules[1].message
 
 

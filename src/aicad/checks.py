@@ -525,6 +525,9 @@ class RigidSweep(Declaration):
     grid: object = field(default=None, compare=False)
     named: tuple = ()  # A1 final fixes: the parts the user named, resolved with the export rule before the sweep
     allow: tuple = ()  # R1: (cutter, part, depth mm) pairs: the cutter may enter the part so deep along its tip
+    # W1 fix batch 3: the belts and cables a slide of this sweep bends, named as re-solved in its pass (a cable it
+    # carries whole, or one only in a pair with what it moves, is not); None: every one of `belts`
+    bent: tuple | None = None
 
     def default_name(self) -> str:
         return "sweep"

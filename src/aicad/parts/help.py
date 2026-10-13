@@ -131,7 +131,7 @@ _CUTTING = (
     "    the runs along its +x) to its bend at chain.bend(position), the bend, and its upper run back to its moving",
     "    end, `position` from mid-stroke as built. turns re-solves it at every step: the moving end goes with the",
     "    carriage, the bend at half its speed. Its lower run may rest on its tray (tray=); anything else it meets",
-    "    fails. The cables it carries are Cables through it (via=[self.chain]): aicad help cables (W1).",
+    "    fails. The cables it carries are Cables through it (via=[self.chain]): aicad help cables.",
     "",
     "The stance",
     "  Foot(\"SORBOTHANE_150_70\") (6.35 to 13.6kg each), Foot(\"NEWPORT_M_SA2_FT_70\") (8 to 12kg, an M6 stud): rated",
@@ -161,25 +161,30 @@ H = 2 * 38 + 19.3 / 2  # IGUS_08_20_R38's moving bracket over its tray: 2·R + i
 
 
 class Base(Part):
-    """The frame under the axis: the chain's tray; a ferrule into the controller, 150mm behind the chain."""
+    """The frame under the axis: the chain's tray; a ferrule into the controller's terminal block, 150mm behind the
+    chain, its port 5mm off the block (a terminal sits on its part: within its allowance, FERRULE_05's 11mm)."""
 
     process = "cnc"
     material = "aluminium_6061"
 
     def build(self):
         self.body = Box(700 * mm, 300 * mm, 20 * mm).at(0 * mm, 0 * mm, -20 * mm)
+        self.block = Box(10 * mm, 20 * mm, 40 * mm).at(-160 * mm, 0 * mm, 0 * mm)
         self.terminal_frame = Datum.frame(at=(-150 * mm, 0 * mm, 30 * mm), normal="+x")
         self.port("terminal", self.terminal_frame, hardware=FERRULE_05)
 
 
 class Carriage(Part):
-    """The moving plate; a junction (a JST XH pair) 150mm behind the chain's moving bracket, in line with it."""
+    """The moving plate; a junction (a JST XH pair) 150mm behind the chain's moving bracket, in line with it, on a
+    hanger down from an arm off the plate: 5mm off the hanger (within JST_XH's 10mm), beside the cables' run."""
 
     process = "cnc"
     material = "aluminium_6061"
 
     def build(self):
         self.body = Box(120 * mm, 80 * mm, 10 * mm).at(0 * mm, 0 * mm, 200 * mm)
+        self.arm = Box(100 * mm, 10 * mm, 10 * mm).at(-110 * mm, -10 * mm, 200 * mm)
+        self.hanger = Box(10 * mm, 10 * mm, 45 * mm).at(-150 * mm, -10 * mm, 155 * mm)
         self.join_frame = Datum.frame(at=(-150 * mm, 0 * mm, 160 * mm), normal="+x")
         self.port("join", self.join_frame, hardware=JST_XH)
 
@@ -191,7 +196,8 @@ class Axis(Assembly):
         self.base = Base()
         self.chain = DragChain("IGUS_08_20_R38", stroke=300 * mm, position=self.pos, tray=self.base)
         self.carriage = Carriage().at(self.pos, 0 * mm, (H - 160) * mm)
-        # the motor rides the carriage; its lead leaves (-y) 100mm behind the junction and 100mm to its side
+        # the motor rides the carriage; its lead leaves (-y) 100mm behind the junction and 100mm to its side (28.15
+        # and 34.5: the lead port's offset from the motor's origin: aicad inspect parts/axis.py motor.lead)
         self.motor = Nema(17, lead="LEAD_17HS19").at(self.pos - 250 * mm, 128.15 * mm, (H + 34.5) * mm)
         self.slide = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=self.pos,
                                 chains=[self.chain], carried=[self.motor])
@@ -214,8 +220,8 @@ def _wrapped(text: str, indent: str = "  ", more: str | None = None) -> list[str
 
 
 def _bands() -> str:
-    """A-620's bands as the cut list gives them (`cable_rules.band`)."""
-    return ", ".join(f"+{cr.band(upto):g} to {upto:g}mm" for upto in (305.0, 1524.0, 3048.0))
+    """A-620's bands as the cut list gives them (`cable_rules.band`): each to its length, and the share beyond."""
+    return ", ".join(f"+{plus:g} to {upto:g}mm" for upto, plus in cr.BANDS) + f", +{100 * cr.BEYOND:g}% beyond"
 
 
 # the research's run: 550mm of free span, a 500mm chain, a JST_XH at one end and a FERRULE_05 at the other: (1100, 1098.5)
@@ -227,18 +233,26 @@ _CABLES = (
     "A cable is declared, not drawn: name its ends and what it runs through, in order; aicad solves its path once the",
     "assembly is placed and at every pose a sweep moves it to, and builds its body (a child part, process none).",
     "  self.z_cable = Cable(\"CF10_4X05C\", ends=(self.carriage.join, self.tray.z_motor), via=[self.chain, self.frame.clip])",
-    "  ends: two frame ports (Datum.frame: a point and the way the cable runs there): it leaves ends[0] along its n and",
-    "    arrives at ends[1] against its n. A port's hardware= is the terminal there (JST_XH, FERRULE_05: aicad catalog",
-    "    terminal), its allowance in the cut; a motor's or a spindle's own lead port takes none.",
+    *_wrapped(
+        "ends: two frame ports (Datum.frame: a point and the way the cable runs there): it leaves ends[0] along its n "
+        "and arrives at ends[1] against its n (n points out of the terminal, toward the cable). A port's hardware= is "
+        "the terminal there (JST_XH, FERRULE_05: aicad catalog terminal), its allowance in the cut; a motor's, a "
+        "spindle's or a servo's own lead port takes none, and a port with no hardware= takes "
+        f"{cable_data.PLAIN_END.value:g}mm (typical).", more="    "),
     "  via: clips (frame ports, n the way the cable runs: aicad passes each the way that turns it less) and the",
     "    DragChains it rides, in order from ends[0]. A chain's own brackets (chain.moving, chain.fixed) are no end or",
     "    clip: they roll with the chain. Ride it with via=[chain], and end the cable beside the bracket (a junction on",
     "    the carriage, a terminal on the frame). A port at any depth, exported level by level (aicad help addressing):",
     "    a waypoint behind a child that does not export it is bad-cable, naming the export to add.",
+    *_wrapped(
+        "Each stop sits on its part (the seated rule): a clip's port is the cable's centre, d/2 off the face the "
+        f"cable is tied to (and up to {cr.SEAT_CLIP.value:g}mm more, aicad's own); a terminal's port is where the "
+        "cable enters it, within its allowance of the part it sits on; a junction's likewise. A board's terminals "
+        "are ports of its tray: the board, jointed to the tray, counts as their part.", more="    "),
     f"  slack={cr.SLACK.value:g} ({cr.SLACK_TYPICAL.title}'s {100 * cr.SLACK.value:g}%, on free spans only), "
     "loop= a service loop (none by",
-    "    default: no standard gives one), length= a cable already cut, current= the amps where no motor at its ends",
-    "    gives them.",
+    "    default: no standard gives one), length= a cable already cut, current= the amps where no motor at its ends,",
+    "    or at a cable joined to it through a junction, gives them.",
     "  The cables (aicad catalog cable): igus chainflex CF9, CF10, CF5, CF130.UL and LAPP's FD, each with its od, its",
     "    bend factors moving and fixed and its g/m; a stepper's stock lead (LEAD_17HS19, LEAD_23HS22: Nema(...,",
     "    lead=)). Your own: CableSpec(name=\"MY_CABLE\", od=6*mm, cores=4, k_moving=7.5, k_fixed=4, source=\"its",
@@ -279,10 +293,16 @@ _CABLES = (
     "checks() is refused. A waypoint a Follower moves, or a Train that no kept Slide also moves, is refused too",
     "(cables_ok samples a Slide's travel and a Swing's turn): end the cable on a part a Slide or a Swing moves, or on",
     "a still one, and list that. Every cable below the assembly and every chain carrying one, a check per rule:",
-    "  each cable: bend (the chain's R at least k_moving·d, else the smallest catalogue chain that bends at it), turn,",
-    "    rated (cable-unrated), reaches (a stock lead or length=: else a junction nearer the motor and an extension),",
-    "    strain (cable-clamp), length (the cut, below), slack, current (a terminal's rating: cable-current), resistance",
-    "    (IEC 60228's class 5, unchecked) and life (igus' guaranteed strokes at the k used).",
+    *_wrapped(
+        "each cable: bend (the chain's R at least k_moving·d, else the smallest catalogue chain that bends at it), "
+        "turn, seated (every stop on its part, above), clear (each free span, as built, no more than "
+        f"{cr.CONTACT.value:g}mm, aicad's own, into a part that never moves apart from it, nor into the parts its "
+        "stops sit on away from those stops: a cable lying on a face passes, one through the frame fails, naming "
+        "the overlap: add a clip; the parts that move apart from it are turns'), rated (cable-unrated), reaches (a "
+        "stock lead or length=: if short, a junction nearer the motor and an extension Cable, or for a length= "
+        "cable the length= to give), strain (cable-clamp), length (the cut, below), slack, current (a terminal's "
+        "rating: cable-current), resistance (IEC 60228's class 5, unchecked) and life (igus' guaranteed strokes at "
+        "the k used).", more="    "),
     *_wrapped(
         f"each chain: slot (d + max({cr.CLEAR_FACTOR.value:g}·d, {cr.CLEAR_FLOOR.value:g}mm) at most its inner "
         "height), width (the slots and separators within its inner width: chain-separator warns, with the bound it "
@@ -290,10 +310,11 @@ _CABLES = (
         "aicad's own floor, is a slot overflow and fails: a wider chain, or DragChain(..., separator=)), stack (no "
         f"second row), fill (chain-fill over {100 * cr.FILL_MAX.value:g}% a compartment), narrow (chain-narrow), "
         "mass.", more="    "),
-    "  A warning is allowed by its code: self.allow(\"chain-separator\", reason=\"...\").",
+    "  A warning is allowed by its code, in build(): self.allow(\"chain-separator\", reason=\"...\").",
     "",
-    "The cut: L_cut = ceil10(L_free,max·(1 + s) + L_chain + bracket to clamp + the ends' allowances + loops), never",
-    f"rounded down, with IPC/WHMA-A-620's band ({_bands()}, all -0).",
+    *_wrapped(
+        "The cut: L_cut = ceil10(L_free,max·(1 + s) + L_chain + bracket to clamp + the ends' allowances + loops), "
+        f"never rounded down, with IPC/WHMA-A-620's band ({_bands()}, all -0).", indent=""),
     f"The research's run (550mm of free span at its worst, a 500mm chain, a JST_XH's {_ENDS[0]:g} and a FERRULE_05's "
     f"{_ENDS[1]:g}):",
     f"  550 x {1 + cr.SLACK.value:g} + 500 + {sum(_ENDS):g} = {_EXAMPLE_CUT[1]:g}, cut {_EXAMPLE_CUT[0]:g}mm "

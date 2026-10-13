@@ -189,7 +189,10 @@ def _passing_chain(chain, need_r: float | None = None) -> str:
     given = chain.separator.value if chain.separator.value > 0 else None
     found = sorted((c for c in CHAINS.values() if c.r.value >= r - 1e-9 and _holds(c, items, given)),
                    key=lambda c: (c.r.value, c.inner_w.value))
-    return found[0].name if found else "none in the catalogue: a chain of your own (DragChain(spec=ChainSpec(...)))"
+    return found[0].name if found else NO_CHAIN
+
+
+NO_CHAIN = "none in the catalogue: a chain of your own (DragChain(spec=ChainSpec(...)))"  # `_passing_chain`'s miss
 
 
 def _names(chain) -> dict:
@@ -222,11 +225,16 @@ def _bend(node, decl, f: Facts):
         if s.r.value < need - 1e-9:
             stiff = max(chain_cables(chain), key=lambda c: c.spec.radius(True))
             lay = chain_layout(chain)
-            failed.append(f"{line}: too tight ({cr.IGUS_RADIUS.title}): "
-                          f"{_passing_chain(chain, stiff.spec.radius(True))}, the smallest "
-                          f"catalogue chain that bends at R{stiff.spec.radius(True):g} or more (its stiffest cable, "
-                          f"{stiff.spec.name}) and holds its cables' {_mm(sum(lay.slots))} of slots"
-                          + (" and their separators" if lay.count else ""))
+            r = stiff.spec.radius(True)
+            what = (f"bends at R{r:g} or more (its stiffest cable, {stiff.spec.name}) and holds its cables' "
+                    f"{_mm(sum(lay.slots))} of slots" + (" and their separators" if lay.count else ""))
+            found = _passing_chain(chain, r)
+            if found == NO_CHAIN:  # fix batch 3 (Task 11 review minor 9): no smallest one to name
+                failed.append(f"{line}: too tight ({cr.IGUS_RADIUS.title}): no catalogue chain {what}: a chain of "
+                              f"your own (DragChain(spec=ChainSpec(...)))")
+            else:
+                failed.append(f"{line}: too tight ({cr.IGUS_RADIUS.title}): {found}, the smallest catalogue chain "
+                              f"that {what}")
         else:
             lines.append(line)
     if failed:
@@ -568,7 +576,7 @@ def _clear(node, decl, f: Facts):
     units: dict = {}
     obstacles = _obstacles(node)
     own_chains = {id(c) for c in cable.chains}
-    skipped, met, touching, pairs = [], None, {}, 0
+    skipped, met, pairs = [], None, 0
     for fr in f.solved.free:
         if fr.span is None:  # drawn as its chord: the turn line's
             skipped.append(fr.index)
@@ -598,8 +606,6 @@ def _clear(node, decl, f: Facts):
             pairs += 1
             value, _ = pieces.distance(other)
             if value > _EPS:
-                if value <= 2 * cr.CONTACT.value:
-                    touching.setdefault(rel(node, part), None)
                 continue
             met = (fr, u, at)
             break
@@ -622,13 +628,13 @@ def _clear(node, decl, f: Facts):
             fix = "add a clip (a port in via=) to route round it"
         return FAIL, (f"{_span_text(fr)} passes into {name}{whose}: {into}, deeper than the {cr.CONTACT.value:g}mm a "
                       f"cable lying on a part may reach ({cr.AICAD_CONTACT.title}): {fix}"), None, (), centre
-    near = f"; it lies on {', '.join(touching)}" if touching else ""
     not_read = (f"; span{'s' if len(skipped) > 1 else ''} {', '.join(map(str, skipped))} can't turn (the turn line): "
                 f"not read" if skipped else "")
     return PASS, (f"each free span is clear, as built, of the parts that never move apart from it, and of the parts its "
-                  f"stops sit on away from those stops: none reached more than {cr.CONTACT.value:g}mm into one "
-                  f"({cr.AICAD_CONTACT.title}; {pairs} pair{'' if pairs == 1 else 's'} near enough to measure)"
-                  f"{near}{not_read}; turns sweeps the parts that move apart from it"), None, ()
+                  f"stops sit on away from those stops: none reaches more than {cr.CONTACT.value:g}mm into one "
+                  f"({cr.AICAD_CONTACT.title}: lying on a face is no more; {pairs} pair{'' if pairs == 1 else 's'} "
+                  f"near enough to measure, the rest apart by their boxes){not_read}; turns sweeps the parts that move "
+                  f"apart from it"), None, ()
 
 
 # --- the ends: terminals, allowances, currents ------------------------------------------------------------------------

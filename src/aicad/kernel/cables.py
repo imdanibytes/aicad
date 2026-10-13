@@ -21,7 +21,7 @@ from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import FaceKey, faces_of, volume
 from aicad.kernel.tagged import TaggedShape
 from aicad.kernel.units import _below, rel
-from aicad.parts.cable_path import PIECE_TOL, Line, Way, chain_line, moved_piece, moved_span, reversed_piece
+from aicad.parts.cable_path import PIECE_TOL, Line, Way, chain_line, moved_piece, moved_spans, reversed_piece
 from aicad.parts.cables import CableError, plan_of, route
 from aicad.refs.tags import Tag, TagTable
 
@@ -215,8 +215,22 @@ def solve_cable(node: Built, cable, moves=None, plan=None, decl=None) -> Solved:
     """`cable` (below `node`'s part) solved at `moves` (a step's; None: as placed) under `plan` (`cable_plan`, read as
     built; computed when None): each free span between two stops at its radius, each chain section the chain's own
     length on its neutral line."""
+    return solve_cables(node, cable, [moves], plan, decl)[0]
+
+
+def solve_cables(node: Built, cable, poses, plan=None, decl=None) -> list:
+    """`solve_cable` at each moves of `poses`, every free span of them all solved at once (`moved_spans`: W1 review
+    fixes, a sweep's cell reads a cable at nine poses)."""
     plan = cable_plan(node, cable) if plan is None else plan
-    stops = []  # (label, Way, stop) for an end or a clip; a Section for a chain
+    stopped = [_stops(node, cable, moves, plan, decl) for moves in poses]
+    found = iter(moved_spans([problem for _, problems in stopped for problem in problems]))
+    return [Solved(cable, tuple(_parts(node, stops, plan, found))) for stops, _ in stopped]
+
+
+def _stops(node: Built, cable, moves, plan, decl) -> tuple:
+    """`(stops, problems)`: the cable's stops at `moves`, each `(label, Way, stop)` for an end or a clip, a `Section`
+    for a chain; and each free span's `(way a, way b, radius)` between them, in order."""
+    stops = []
     a, b = cable.ends
     stops.append((label(node, a), stop_way(node, a, moves), ("port", a)))
     k = 0
@@ -231,6 +245,16 @@ def solve_cable(node: Built, cable, moves=None, plan=None, decl=None) -> Solved:
             stops.append(section(node, item, plan.enter[id(item)], plan.slot[id(item)], moves, decl))
     w = stop_way(node, b, moves)
     stops.append((label(node, b), Way(w.point, tuple(plan.arrive * c for c in w.direction)), ("port", b)))
+    problems = []
+    for i, (here, there) in enumerate(zip(stops, stops[1:])):
+        wa = here.way_out if isinstance(here, Section) else here[1]
+        wb = there.way_in if isinstance(there, Section) else there[1]
+        problems.append((wa, wb, plan.radii[i][0]))
+    return stops, problems
+
+
+def _parts(node: Built, stops, plan, found) -> list:
+    """The cable's parts, each free span from `found` (an iterator of its spans, in order) and each chain section."""
     parts, i = [], 0
     for here, there in zip(stops, stops[1:]):
         if isinstance(here, Section):
@@ -244,11 +268,11 @@ def solve_cable(node: Built, cable, moves=None, plan=None, decl=None) -> Solved:
         else:
             lb, wb, sb = there
         radius, moving = plan.radii[i]
-        found = moved_span(wa, wb, radius)
-        pieces = found.pieces if found is not None else (Line(wa.point, wb.point),)
-        parts.append(Free(i, la, lb, sa, sb, wa, wb, radius, moving, found, pieces))
+        span_ = next(found)
+        pieces = span_.pieces if span_ is not None else (Line(wa.point, wb.point),)
+        parts.append(Free(i, la, lb, sa, sb, wa, wb, radius, moving, span_, pieces))
         i += 1
-    return Solved(cable, tuple(parts))  # its last stop is always ends[1], never a chain
+    return parts  # its last stop is always ends[1], never a chain
 
 
 def _edge(piece):

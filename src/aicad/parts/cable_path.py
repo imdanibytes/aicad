@@ -17,8 +17,8 @@ included, a swing at the step that keeps the same bound; a span's length changes
 position, so half a step per motion, added, makes the sampled worst never short of the true one.
 
 All lengths mm, angles radians (a swing's positions degrees)."""
-import functools
 import math
+from collections import OrderedDict
 from dataclasses import dataclass
 
 import numpy as np
@@ -329,10 +329,24 @@ def _arc(start, tangent, side, angle, R) -> Arc:
 def span(a: Way, b: Way, radius: float) -> Span | None:
     """The free span from `a` to `b` at `radius`, its pieces in order; None when none turns at it. Drawn forward from
     `a`, each arc round its own centre (a half turn too), the line between."""
-    length, d, side1, side2 = _solve([a.point], [a.direction], [b.point], [b.direction], radius)
-    if np.isnan(length[0]):
+    return spans([(a, b, radius)])[0]
+
+
+def spans(problems) -> list:
+    """`span` of each `(a, b, radius)` of `problems`, solved at once (W1 review fixes: a sweep's cell reads a cable at
+    nine poses; one solve of them all, not nine)."""
+    if not problems:
+        return []
+    length, d, side1, side2 = _solve([a.point for a, _, _ in problems], [a.direction for a, _, _ in problems],
+                                     [b.point for _, b, _ in problems], [b.direction for _, b, _ in problems],
+                                     [r for _, _, r in problems])
+    return [_assemble(a, b, r, length[i], d[i], side1[i], side2[i]) for i, (a, b, r) in enumerate(problems)]
+
+
+def _assemble(a: Way, b: Way, radius: float, length, d, side1, side2) -> Span | None:
+    """The span `_solve` found (`length`, its tangent's direction `d`, its arcs' sides), as pieces."""
+    if np.isnan(length):
         return None
-    d = d[0]
     u = np.asarray(a.direction, dtype=float) / np.linalg.norm(a.direction)
     v = np.asarray(b.direction, dtype=float) / np.linalg.norm(b.direction)
     t1 = math.acos(max(-1.0, min(1.0, float(np.dot(u, d)))))
@@ -340,31 +354,44 @@ def span(a: Way, b: Way, radius: float) -> Span | None:
     # a turn under STRAIGHT_TOL is none: on a straight span acos reads a direction 1ulp off as 1.5e-8rad, and the
     # micro-arcs it drew (1e-6mm at R68) swept invalid, short pipes (OCCT-055); the line takes up their length
     t1, t2 = (0.0 if t < STRAIGHT_TOL else t for t in (t1, t2))
-    s = max(float(length[0]) - radius * (t1 + t2), 0.0)
+    s = max(float(length) - radius * (t1 + t2), 0.0)
     pieces, here = [], np.asarray(a.point, dtype=float)
     if radius * t1 > PIECE_TOL:
-        pieces.append(_arc(here, u, side1[0], t1, radius))
+        pieces.append(_arc(here, u, side1, t1, radius))
         here = np.asarray(pieces[-1].end)
     there = here + s * d
     if s > PIECE_TOL:
         pieces.append(Line(_floats(here), _floats(there)))
     if radius * t2 > PIECE_TOL:
-        pieces.append(_arc(there, d, side2[0], t2, radius))
+        pieces.append(_arc(there, d, side2, t2, radius))
     return Span(a, b, radius, (t1, t2), s, _floats(d), tuple(pieces))
 
 
-@functools.lru_cache(maxsize=8192)
-def _span_from_origin(rel: tuple, u: tuple, v: tuple, radius: float) -> Span | None:
-    return span(Way((0.0, 0.0, 0.0), u), Way(rel, v), radius)
+_FROM_ORIGIN: OrderedDict = OrderedDict()  # `moved_span`'s solves by their rounded problem, the last 8192 used
 
 
-def moved_span(a: Way, b: Way, radius: float) -> Span | None:
-    """`span(a, b, radius)`, solved once for `b`'s place relative to `a` and the two directions (rounded to 1e-9mm and
-    1e-12) and moved to `a`: a sweep re-solves a cable at every step, and a span whose two ends a step shifts alike
-    (both on one carriage, or both still) is then the same span shifted (Measured 11)."""
-    rel = tuple(round(q - p, 9) + 0.0 for p, q in zip(a.point, b.point))
-    found = _span_from_origin(rel, tuple(round(c, 12) + 0.0 for c in a.direction),
-                              tuple(round(c, 12) + 0.0 for c in b.direction), radius)
+def _from_origin(keys: list) -> list:
+    """The span of each rounded problem (`_origin_problem`) from the origin, kept for reuse (`_FROM_ORIGIN`); those
+    not kept yet solved at once (`spans`)."""
+    missing = list(dict.fromkeys(k for k in keys if k not in _FROM_ORIGIN))
+    for k, found in zip(missing, spans([(Way((0.0, 0.0, 0.0), u), Way(rel, v), r) for rel, u, v, r in missing])):
+        _FROM_ORIGIN[k] = found
+    out = []
+    for k in keys:
+        _FROM_ORIGIN.move_to_end(k)
+        out.append(_FROM_ORIGIN[k])
+    while len(_FROM_ORIGIN) > 8192:
+        _FROM_ORIGIN.popitem(last=False)
+    return out
+
+
+def _origin_problem(a: Way, b: Way, radius: float) -> tuple:
+    """`moved_span`'s problem: `b`'s place relative to `a` and the two directions, rounded (1e-9mm, 1e-12)."""
+    return (tuple(round(q - p, 9) + 0.0 for p, q in zip(a.point, b.point)),
+            tuple(round(c, 12) + 0.0 for c in a.direction), tuple(round(c, 12) + 0.0 for c in b.direction), radius)
+
+
+def _moved_to(found: Span | None, a: Way, b: Way, radius: float) -> Span | None:
     if found is None:
         return None
     shift = np.asarray(a.point, dtype=float)
@@ -374,6 +401,19 @@ def moved_span(a: Way, b: Way, radius: float) -> Span | None:
 
     return Span(a, b, radius, found.turns, found.straight, found.direction,
                 tuple(moved_piece(p, move) for p in found.pieces))
+
+
+def moved_span(a: Way, b: Way, radius: float) -> Span | None:
+    """`span(a, b, radius)`, solved once for `b`'s place relative to `a` and the two directions (rounded to 1e-9mm and
+    1e-12) and moved to `a`: a sweep re-solves a cable at every step, and a span whose two ends a step shifts alike
+    (both on one carriage, or both still) is then the same span shifted (Measured 11)."""
+    return moved_spans([(a, b, radius)])[0]
+
+
+def moved_spans(problems) -> list:
+    """`moved_span` of each `(a, b, radius)` of `problems`, the same rounded problems solved at once (`spans`)."""
+    found = _from_origin([_origin_problem(a, b, r) for a, b, r in problems])
+    return [_moved_to(f, a, b, r) for f, (a, b, r) in zip(found, problems)]
 
 
 def room(a: Way, b: Way, radius: float, reach: float = 4.0) -> float | None:

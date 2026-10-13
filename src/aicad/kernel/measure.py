@@ -3286,11 +3286,17 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
         bands._solved.clear()
         store.get("shapes", {}).clear()
 
+    def solve(ps) -> None:  # the poses not solved yet, at once (`kernel.cables.solve_cables`)
+        from aicad.kernel.cables import cable_plan, solve_cables
+
+        ps = [p for p in dict.fromkeys(ps) if p not in solves]
+        if ps:
+            found = solve_cables(node, cable, [_step_moves(node, line, pose(p)[1]) for p in ps], cable_plan(node, cable),
+                                 line)
+            solves.update((p, (f, (0.0, 0.0, 0.0))) for p, f in zip(ps, found))
+
     def solved(p, counts=None):
-        if p not in solves:
-            moves = _step_moves(node, line, pose(p)[1])
-            solves[p] = (bands.solved(name, moves, ("p", p)), bands.shift(name, moves))
-            forget()
+        solve([p])
         return _cable_points(solves[p][0], counts, solves[p][1])
 
     def axis_gap(p, i: int, uo, to) -> float:
@@ -3319,6 +3325,7 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
         nonlocal nearest, poses
         from aicad.kernel.cables import drawn
 
+        solve([c, *around(c, h)])
         spans, counts, points = solved(c)
         moved, shapes = [np.zeros(n) for n in counts], [points]
         for k in around(c, h):
@@ -3330,6 +3337,7 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
         spare = sum(o * w for o, w in zip(others, h))
         label, motions = pose(c)
         moves = _step_moves(node, line, motions)
+        bands._solved[(name, ("p", c))] = solves[c][0]  # its unit drawn from the solve read with the lattice's
         if c not in read:
             read.add(c)
             poses += 1
@@ -3344,6 +3352,7 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
             forget()
             if far - r - spare - 2 * MOTION_SAFETY * reach > clear:
                 return True, None, far - r - clear, jumps
+            bands._solved[(name, ("p", c))] = solves[c][0]
         tags = [tag for tag, _ in drawn(solves[c][0], free_only=True)]  # each pipe's span, as the sweep unit holds
         margin, proved = math.inf, True
         for j, (x, y) in enumerate(pairs):

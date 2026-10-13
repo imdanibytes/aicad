@@ -248,9 +248,7 @@ def solve_cable(node: Built, cable, moves=None, plan=None, decl=None) -> Solved:
         pieces = found.pieces if found is not None else (Line(wa.point, wb.point),)
         parts.append(Free(i, la, lb, sa, sb, wa, wb, radius, moving, found, pieces))
         i += 1
-    if isinstance(stops[-1], Section):
-        parts.append(stops[-1])
-    return Solved(cable, tuple(parts))
+    return Solved(cable, tuple(parts))  # its last stop is always ends[1], never a chain
 
 
 def _edge(piece):

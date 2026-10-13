@@ -808,7 +808,7 @@ def _cable_deform(cable, slides) -> tuple:
     that move some but not all."""
     from aicad.core.part import port_origin
 
-    def moved(k, s):
+    def moved(s):
         leaves = {id(p) for p in (*_leaves(s.moving), *_assemblies(s.moving))}
         out = []
         for p in cable.stops:
@@ -819,8 +819,8 @@ def _cable_deform(cable, slides) -> tuple:
             out += [rigid, rigid or any(c is x for x in s.chains)]
         return out
 
-    rigid = frozenset(k for k, s in enumerate(slides) if all(moved(k, s)))
-    bend = frozenset(k for k, s in enumerate(slides) if any(moved(k, s))) - rigid
+    rigid = frozenset(k for k, s in enumerate(slides) if all(moved(s)))
+    bend = frozenset(k for k, s in enumerate(slides) if any(moved(s))) - rigid
     return rigid, bend
 
 

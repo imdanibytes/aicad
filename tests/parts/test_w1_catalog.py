@@ -1,13 +1,12 @@
 """Cables and terminals in the catalogue (W1 spec §1, §2): each cable row the research's (od, g/m, k, the radius it
 needs), each terminal's allowance and rating with its source, the stock leads, a cable or terminal of your own; the
-`lead` ports where a bought part's cable leaves; a chain's separator and clamps; a Plug refuses a Terminal."""
-import re
-
+`lead` ports where a bought part's cable leaves; a chain's separator and clamps; a Plug refuses a Terminal. And
+(the review's) every value of your own labelled given and checked, a drag chain of your own refused unless its inside
+is inside its outside, a Nema lead of your own named by the route that works."""
 import pytest
 
-from aicad import Assembly, Datum, Part, build, evaluate, mm
+from aicad import Box, Datum, Part, evaluate, mm
 from aicad.catalog import lookup
-from aicad.core.graph import ModelError
 from aicad.parts import (CABLES, TERMINALS, CableSpec, DragChain, Nema, PartError, Servo, Spindle, Terminal, cable,
                          cable_data as cd, frame_data as fd, terminal)
 
@@ -30,6 +29,27 @@ def test_the_rows_are_the_researchs(name, od, gm, k, need):
 def test_cf130ul_keeps_the_2012_values_and_says_why():
     c = cable("CF130UL_4G05")
     assert (c.od.value, c.g_per_m.value) == (6.5, 60) and "6.0mm and 48g/m were not verified" in c.od.source.note
+    # every step of its life names its figure (research cable_data.md §4: 8.5·d at 7.5M, 9.5·d at 10M)
+    assert c.life == ((7.5, 5_000_000), (8.5, 7_500_000), (9.5, 10_000_000))
+    assert all(f"{k:g} x d at {n}" in c.life_source.where for k, n in ((7.5, "5 million"), (8.5, "7.5 million"),
+                                                                      (9.5, "10 million")))
+
+
+def test_each_allowance_source_names_what_it_is():
+    """Task 2 review: a plain end (no terminal, or USB_C) cited "a crimp housing's cable allowance"; the ferrules' row
+    came from search snippets with no note, as JST PH's has."""
+    assert "no terminal, or a panel connector" in cd.PLAIN_END.source.title and cd.PLAIN_END.value == 10 and \
+        cd.PLAIN_END.typical and "crimp housing" not in cd.PLAIN_END.source.title
+    assert "search snippets" in cd.PHOENIX_AI.note and "not opened" in cd.JST_PH_SOURCE.note
+
+
+def test_the_cable_module_leaves_items_to_data():
+    """Task 2 review: `aicad.parts` star-imports every *_data module; only parts.data's ITEMS is the package's."""
+    import aicad.parts
+    from aicad.parts import data
+
+    assert "ITEMS" not in cd.__all__ and aicad.parts.ITEMS is data.ITEMS
+    assert set(cd.ITEMS) == {*CABLES.values(), *TERMINALS.values()}
 
 
 def test_the_stock_leads():
@@ -130,6 +150,9 @@ def test_the_terminals(name, allowance, rating, by):
     assert t.allowance.value == allowance and t.rating == rating
     assert by is None or t.rating_source.title.startswith(by)
     assert t.allowance.typical == (name not in ("FERRULE_05", "FERRULE_15"))  # a crimp housing's 10mm is typical
+
+
+def test_gx16s_rating_is_typical_and_says_why():
     assert TERMINALS["GX16"].rating_source.kind == "typical" and "4 to 7A" in TERMINALS["GX16"].rating_source.note
 
 
@@ -297,7 +320,12 @@ def test_a_spindles_and_a_servos_cable_leave_them():
     assert tuple(top.n) == pytest.approx((0, 0, 1)) and top.origin[2] == pytest.approx(spindle.spec.body_l.value)
     servo = Servo("SG90")
     side = evaluate(servo).frame_of(servo.ports["lead"].ref)
+    s = servo.spec
     assert tuple(side.n) == pytest.approx((1, 0, 0))
+    assert tuple(side.origin) == pytest.approx((s.body_l.value - s.shaft_from_end.value, 0, 4))  # the far end, 4mm up
+    from aicad.parts import servos
+
+    assert servos.LEAD_UP.value == 4 and servos.LEAD_UP.typical and servos.LEAD_UP.source.note.startswith("assumed:")
 
 
 def test_a_chain_names_its_separator_and_its_clamps():
@@ -313,8 +341,6 @@ def test_a_chains_clamps_take_none_or_a_frame_port():
     """Each end's clamp: "bracket", None or an external clamp's frame port; a face port, or a value that isn't one of
     them (an array once raised a bare ValueError), is refused."""
     import numpy as np
-
-    from aicad import Box, Datum, Part, evaluate
 
     class Post(Part):
         process = "none"

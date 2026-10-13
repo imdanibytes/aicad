@@ -28,7 +28,8 @@ IGUS_FIXED = Source("igus chainflex catalogue 2012-06 (mirror)", "fixed-installa
                     "CF5 4 x d; CF130.UL 5 x d", "maker", url=_IGUS_2012,
                     note="W1 takes 5 x d, the conservative end of igus' 3 to 5 x d, for every igus row")
 IGUS_CF130 = Source("igus CF130.UL datasheet (2014, mirror) and catalogue 2012", "4G0,5: 6.5mm, 60g/m (2012); e-chain "
-                    "7.5 x d at 5 million double strokes (+15/+60 °C, travel under 10m)", "maker",
+                    "7.5 x d at 5 million double strokes, 8.5 x d at 7.5 million, 9.5 x d at 10 million (+15/+60 °C, "
+                    "travel under 10m)", "maker",
                     url="https://static.chipdip.ru/lib/158/DOC011158721.pdf",
                     note="the 2014 datasheet's 6.0mm and 48g/m were not verified: the 2012 values, the larger, are kept")
 IGUS_CF5 = Source("igus CF5 datasheet (2015, mirror)", "4G0,75: 7.0mm, 68g/m; e-chain 6.8 x d at 5 million double "
@@ -74,13 +75,22 @@ GX16_TYPICAL = Source("GX16 aviation connectors (sellers' listings)", "4-pin 5A/
                       url="https://www.olimex.com/Products/Components/Connectors/CONNECTOR-GX16-4/",
                       note="no maker standard: sellers give 4 to 7A; 5A taken")
 PHOENIX_AI = Source("Phoenix Contact AI insulated ferrules (1200104 and the 1.5mm² size)", "0.5mm²: 11mm strip; "
-                    "1.5mm²: 15mm strip", "maker", url="https://www.phoenixcontact.com/us/products/1200104/pdf")
+                    "1.5mm²: 15mm strip", "maker", url="https://www.phoenixcontact.com/us/products/1200104/pdf",
+                    note="as summarised in the research's search snippets (with an RS listing), not opened; 0.5mm²'s "
+                         "11mm is its maximum strip, the long side")
 STRIP_TYPICAL = Source("a crimp housing's cable allowance", "10mm per end (SolidWorks' 'Additional Internal Wire' in "
                        "Solid Solutions' worked example)", "typical",
                        url="https://www.solidsolutions.co.uk/how-to-calculate-wire-lengths-in-solidworks-electrical-"
                            "routing/",
                        note="no maker publishes a crimp housing's strip length (JST, Molex, Dupont): the research's "
                             "default")
+PLAIN_TYPICAL = Source("an end's cable allowance (no terminal, or a panel connector such as USB_C)", "10mm per end "
+                       "(SolidWorks' 'Additional Internal Wire' per connection point in Solid Solutions' worked "
+                       "example)", "typical",
+                       url="https://www.solidsolutions.co.uk/how-to-calculate-wire-lengths-in-solidworks-electrical-"
+                           "routing/",
+                       note="W1 spec §1: a port with no terminal, or a Connector, takes a crimp housing's 10mm and no "
+                            "rating; no maker publishes one")
 
 
 _OWN_VALUES = (  # a CableSpec's measured fields: (field, its dimension, its bound, a refusal's words naming a fix)
@@ -100,8 +110,11 @@ class CableSpec(_BoughtIn):
     labelled given), `mm2` each core's section (None: unpublished), `g_per_m` its weight (None: unpublished, no mass),
     `flex_rated` (rated for a moving chain), `shielded`; a stock lead's `stock` length and `tolerance` (None:
     unpublished), its `colors` and `pins` where sourced; `life` ((k, double strokes), ...) the maker's guaranteed life
-    at each bend factor, lowest first, and its `life_source`; `source` your own's text. A cable with no datasheet is `flex_rated=False`
-    with no k: 10·d both (Kabelschlepp's standard continuous-flex figure, aicad's choice)."""
+    at each bend factor, lowest first, and its `life_source`; `source` your own's text. A cable with no datasheet is
+    `flex_rated=False` with no k: 10·d both (Kabelschlepp's standard continuous-flex figure, aicad's choice). Your
+    own's plain od, mm2, g_per_m, stock and tolerance are labelled given (Decision 38: a typical Source titled with
+    `source=`), as its plain k are, and a life given with no `life_source` takes that Source: every rule reads a
+    value's source. Each is checked at your line (`bad-part`, naming the field)."""
 
     kind: ClassVar[str] = "cable"
     aliases: ClassVar[tuple[str, ...]] = ("cable", "wire", "lead", "chainflex")
@@ -189,8 +202,9 @@ class CableSpec(_BoughtIn):
                 isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v > 0 for v in s)
             for s in steps)
         if not ok:
-            raise PartError(f"CableSpec {self.name}: life is ((k, double strokes), ...), the maker's guaranteed life at "
-                            f"each bend factor (life=((7.5, 5_000_000),)), got {value_text(steps)}", source=source)
+            raise PartError(f"CableSpec {self.name}: life is ((k, double strokes), ...), the maker's guaranteed life "
+                            f"at each bend factor (life=((7.5, 5_000_000),)), got {value_text(steps)}",
+                            source=source)
         object.__setattr__(self, "life", tuple(sorted((float(k), n) for k, n in steps)))
         if self.life_source is not None and not isinstance(self.life_source, Source):
             raise PartError(f"CableSpec {self.name}: life_source is its life's Source (aicad.cards.Source), or None: "
@@ -271,14 +285,14 @@ class Terminal(_BoughtIn):
                                 f"None: unpublished, not checked; got {value_text(r)}", source=source)
             object.__setattr__(self, "rating", float(r))
         if self.rating_source is not None and not isinstance(self.rating_source, Source):
-            raise PartError(f"Terminal {self.name}: rating_source is its rating's Source (aicad.cards.Source), or None: "
-                            f"your source= text, got {value_text(self.rating_source)}", source=source)
+            raise PartError(f"Terminal {self.name}: rating_source is its rating's Source (aicad.cards.Source), or "
+                            f"None: your source= text, got {value_text(self.rating_source)}", source=source)
         if r is not None and self.rating_source is None:
             object.__setattr__(self, "rating_source", given)
         p = self.pins
         if p is not None and (isinstance(p, bool) or not isinstance(p, int) or p < 1):
-            raise PartError(f"Terminal {self.name}: pins is how many contacts it takes, a whole number over 0 (pins=4), "
-                            f"or None: any count; got {value_text(p)}", source=source)
+            raise PartError(f"Terminal {self.name}: pins is how many contacts it takes, a whole number over 0 "
+                            f"(pins=4), or None: any count; got {value_text(p)}", source=source)
 
     @property
     def part(self) -> str:
@@ -345,7 +359,7 @@ TERMINALS = {t.name: t for t in (
     _terminal("FERRULE_05", 11, PHOENIX_AI, what="a Phoenix AI ferrule for 0.5mm², into a screw terminal"),
     _terminal("FERRULE_15", 15, PHOENIX_AI, what="a Phoenix AI ferrule for 1.5mm², into a screw terminal"),
 )}
-PLAIN_END = sourced(10 * mm, STRIP_TYPICAL)  # a port with no terminal, or a panel Connector (USB_C): its allowance
+PLAIN_END = sourced(10 * mm, PLAIN_TYPICAL)  # a port with no terminal, or a panel Connector (USB_C): its allowance
 
 
 def cable(name: str = "CF10_4X05C") -> CableSpec:
@@ -366,8 +380,7 @@ def terminal(name: str = "JST_XH") -> Terminal:
     return TERMINALS[key]
 
 
-ITEMS = [*CABLES.values(), *TERMINALS.values()]
+ITEMS = [*CABLES.values(), *TERMINALS.values()]  # the catalog's (`all_items`); not exported: aicad.parts' is data's
 globals().update(CABLES)
 globals().update(TERMINALS)
-__all__ = ["CABLES", "CableSpec", "ITEMS", "PLAIN_END", "TERMINALS", "Terminal", "cable", "terminal", *CABLES,
-           *TERMINALS]
+__all__ = ["CABLES", "CableSpec", "PLAIN_END", "TERMINALS", "Terminal", "cable", "terminal", *CABLES, *TERMINALS]

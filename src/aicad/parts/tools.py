@@ -21,7 +21,8 @@ class Spindle(Part):
     and else a parameter: measure yours (no maker of a 52, 65 or 80mm spindle or a Makita or DeWalt publishes it; a
     wrong one moves the tip and every Z check). Ports `clamp` (the band's lower edge on the axis, n +z: the mount's
     bore seats it), `nut` (the nut's face on the axis, n -z: `joint(self.spindle.nut, self.cutter.nut)` puts a cutter
-    in its collet), `top`. A cutter's shank sits inside its nose by design: no no_interference between them. Its
+    in its collet), `top`, `lead` (W1: where its cable leaves, its top on the axis, n +z, typical: a `Cable`'s end).
+    A cutter's shank sits inside its nose by design: no no_interference between them. Its
     material is an effective density (its spec's mass over its body; a `ToolSpec` of your own carries its own,
     `own_density`), so its body weighs its catalogue mass; the nose adds its own volume at that density (about 3% on
     a DC52 with a 45mm nose: the heavier figure, a Z axis's load)."""

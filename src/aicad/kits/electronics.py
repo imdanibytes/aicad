@@ -63,9 +63,9 @@ class Plug(Tool):
             from aicad.core.part import ParamError
             from aicad.errors import caller_source
 
-            raise ParamError(f"Plug connector: {given.name} is a Terminal (a cable's end: a crimp housing or a ferrule, "
-                             f"no envelope): a Plug cuts a Connector's envelope, like USB_C (aicad catalog connector "
-                             f"lists both kinds)", source=caller_source())
+            raise ParamError(f"Plug connector: {given.name} is a Terminal (a cable's end: a crimp housing or a "
+                             f"ferrule, no envelope): a Plug cuts a Connector's envelope, like USB_C (aicad catalog "
+                             f"connector lists both kinds)", source=caller_source())
         super().__init__(**params)
 
     def build(self):

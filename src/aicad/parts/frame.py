@@ -256,12 +256,13 @@ class DragChain(Part):
     (swept with the chain lifted 0.01mm off it); every other contact is. Its ends stop 0.01mm short of its ports, so a
     bracket on a port does not touch it. W1: drawn as an open channel, its side plates and its web on the bend's
     inside, open along its outside (its lower run's underside on its tray, the ring's outside, its upper run's top),
-    so the cables in it show; it weighs what R1's solid envelope did. Ports `fixed` (the fixed end, at its section's
-    middle, n -x) and `moving`
+    so the cables in it show; it weighs what R1's solid envelope did, about 0.61kg/m on an 08.20 (igus' 0.21 to
+    0.37kg/m plus its 0.3kg/m cable fill). Ports `fixed` (the fixed end, at its section's middle, n -x) and `moving`
     (the moving end's, as built, n -x): a riser or a bracket joints to them, and a `Cable` rides the chain from one to
-    the other (W1). `separator=` a separator's thickness (0: its spec's, None for series 08), `clamps=(fixed,
-    moving)` each end's strain relief (W1: "bracket" by default, None, or an external clamp's frame port). An envelope: solid PA, about 0.61kg/m on an 08.20, near igus' 0.21 to
-    0.37kg/m plus its 0.3kg/m cable fill."""
+    the other by `via=[chain]` (W1: a bracket's port is no cable's end or clip; it rolls with the chain). `separator=`
+    a separator's thickness (0: its spec's, None for series 08), `clamps=(fixed, moving)` each end's strain relief (W1:
+    "bracket" by default, None, or an external clamp's frame port). A `ChainSpec` of your own is inside its outside:
+    0 < inner_h < outer_h and 0 < inner_w < outer_w (its walls (outer − inner)/2)."""
 
     process = "none"
     spec: ChainSpec = IGUS_08_CHAINS["IGUS_08_20_R38"]
@@ -283,8 +284,8 @@ class DragChain(Part):
         for what in ("stroke", "pitch", "position", "separator"):  # batch 10 (fuzz B17, B18, B21): a sane size
             check_size(getattr(self, what), f"DragChain(\"{self.spec.name}\") {what}", source)
         if self.separator.value < 0:  # W1 review: a negative one read as unpublished
-            raise PartError(f"DragChain(\"{self.spec.name}\") separator is a separator's thickness, 0mm or more (0: its "
-                            f"spec's; separator=1.5*mm), got {self.separator}", source=source)
+            raise PartError(f"DragChain(\"{self.spec.name}\") separator is a separator's thickness, 0mm or more (0: "
+                            f"its spec's; separator=1.5*mm), got {self.separator}", source=source)
         _section_fits(self.spec, source)
         if not self.stroke.value > 0:  # batch 7 (m10)
             raise PartError(f"DragChain(\"{self.spec.name}\") stroke is its moving end's travel, a length over 0: "

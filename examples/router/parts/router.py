@@ -55,8 +55,9 @@ DC52 spindle and a #201, an igus 08.30.048 chain (18 links, 360mm) and its two m
 modelled: on the riser's shelf and the beam), 5 Newport M-SA2-FT-70, a 35N gas strut, M3 to M6 screws, M3 heat-set
 inserts. The cables (export's cut list, each cut plus its A-620 band, never short): the spindle's CF10_4G15C cut
 1600mm (+102), Z's CF10_4X05C 1310mm, X's CF9_4X05 1090mm and Y's 430mm (+51 each), the three motors' leads as they
-come (300mm; 159, 159 and 113mm used, the rest a coil to stow); to buy 1.7m of CF10_4G15C, 1.36m of CF10_4X05C and
-1.62m of CF9_4X05, 6 JST_XH housings (a pair at each junction), 12 FERRULE_05 and 4 FERRULE_15.
+come (300mm; 169, 169.4 and 123.4mm used, the path and its housing's 10mm, the rest a coil to stow); to buy 1.7m of
+CF10_4G15C, 1.36m of CF10_4X05C and 1.62m of CF9_4X05, 6 JST_XH housings (a pair at each junction), 12 FERRULE_05
+and 4 FERRULE_15.
 
 Layout (mm; the base's top at z 0, the axes built mid-travel, the spindle's axis on x 0, y 0). The Y bed's floor on
 the base, its travel along +y; the table's top at z 78, the spoilboard's at 90. The gantry's beam (X's bed) along x
@@ -102,7 +103,7 @@ the three axes, twelve rules on each of the seven cables and six on the chain: e
 its cable's radius off its face, the mast's 0.5mm more; each junction 2.75 to 5.15mm off its face; each terminal
 2mm off the board, jointed to its tray) and every still span clear of the still frame; the spindle's span over Z
 at k_moving (R45), 80mm of slack at its shortest (-o z_pos=40mm), its longest at -o z_pos=-40mm; every other span
-at k_fixed (R27.5 to R40), nothing moving its ends apart; each lead reaches (169, 169 and 123mm of its 300mm); 2.8A
+at k_fixed (R27.5 to R40), nothing moving its ends apart; each lead reaches (169, 169.4 and 123.4mm of its 300mm); 2.8A
 through each junction's JST_XH (rated 3A), the spindle's 10.4A on unrated ferrules (not checked); the chain bends at
 R48 over the spindle cable's R45, | CF10_4G15C | sep | CF10_4X05C | across it, 23% full.
 

@@ -270,10 +270,12 @@ _CABLES = (
         "no_interference, reach)."),
     *_wrapped(
         "Never short: a span's length moves no faster than its ends while it turns the same way, so every motion "
-        "sampled at 1mm with half a step added per motion is never under the true worst (where a span flips the way "
-        "it turns, its length jumps: a jump narrower than a step can be missed, as can a pose too tight to turn at; "
-        f"past {cable_path.MAX_POSES:,} poses every step widens together, and the length line gives the step and the "
-        "bound). Drawn taut: the slack line says how much a span gains at its shortest."),
+        "sampled at 1mm with half a step added per motion is never under the true worst. Where a span may flip the "
+        "way it turns between two samples (its length jumps there, or a pose is too tight to turn at), the step is "
+        f"refined down to {cable_path.FINE.value:g}mm (aicad's own sampling, as the 1mm is), so only a jump or a "
+        "tight pose narrower than that, or one inside a box of several motions' cell crossing none of its edges, can "
+        f"be missed; past {cable_path.MAX_POSES:,} poses every step widens together, and the length line gives the "
+        "step and the bound. Drawn taut: the slack line says how much a span gains at its shortest."),
     "",
     "Junctions: a stock lead is not chain-rated (a lead through a chain is bad-cable). End it at a port on the",
     "carriage before the chain, shared with the chain cable's start (its terminal a JST XH pair), and run the chain",
@@ -297,8 +299,10 @@ _CABLES = (
         "each cable: bend (the chain's R at least k_moving·d, else the smallest catalogue chain that bends at it), "
         "turn, seated (every stop on its part, above), clear (each free span, as built, no more than "
         f"{cr.CONTACT.value:g}mm, aicad's own, into a part that never moves apart from it, nor into the parts its "
-        "stops sit on away from those stops: a cable lying on a face passes, one through the frame fails, naming "
-        "the overlap: add a clip; the parts that move apart from it are turns'), rated (cable-unrated), reaches (a "
+        "stops sit on away from those stops, and a span whose ends move apart against its stops' parts at each pose "
+        "it is sampled at too (not between them; at most 1,000 spread over a larger grid): a cable lying on a face "
+        "passes, one through the frame fails, naming the overlap: add a clip; the other parts that move apart from "
+        "it are turns'; a free span against its own chain is read by neither), rated (cable-unrated), reaches (a "
         "stock lead or length=: if short, a junction nearer the motor and an extension Cable, or for a length= "
         "cable the length= to give), strain (cable-clamp), length (the cut, below), slack, current (a terminal's "
         "rating: cable-current), resistance (IEC 60228's class 5, unchecked) and life (igus' guaranteed strokes at "

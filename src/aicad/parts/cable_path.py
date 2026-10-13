@@ -14,7 +14,9 @@ its ends must be).
 
 The worst pose is sampled (`sample`): every slide that moves a span's ends apart at 1mm steps, its stroke's ends
 included, a swing at the step that keeps the same bound; a span's length changes no faster than its ends' relative
-position, so half a step per motion, added, makes the sampled worst never short of the true one.
+position while it keeps its word, so half a step per motion, added, makes the sampled worst never short of the true
+one. Where its word may change between two neighbouring samples (the length can jump there, or the span stop
+turning), the step is refined down to 0.01mm (`_refine`, W1 fix batch 4).
 
 All lengths mm, angles radians (a swing's positions degrees)."""
 import math
@@ -22,6 +24,9 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 
 import numpy as np
+
+from aicad.cards._core import Source
+from aicad.parts.drive_data import Factor
 
 TURN_TOL = 1e-9   # rad: a planar word's turn this close to 180deg (or to 0) is taken as it
 SOLVE_TOL = 1e-9  # mm (per mm of span): the span's closing error that counts as solved
@@ -478,10 +483,20 @@ def moved_piece(piece, move):
 
 # --- the worst pose, sampled with a bound -----------------------------------------------------------------------------
 
-STEP = 1.0  # mm: a slide's sampling step (fitted to its stroke, both ends sampled)
-SWING_BOUND = 0.5  # mm: a swing's step keeps its bound at this, as a slide's 1mm step does
+AICAD_SAMPLING = Source("aicad's own sampling", "a span whose ends move apart is sampled every 1mm of their relative "
+                        "motion along a slide, and along a swing at the step that keeps the same 0.5mm bound; between "
+                        "two samples where its word may change, refined down to 0.01mm", "typical",
+                        note="assumed: no maker or standard samples a cable's path; 1mm keeps the bound added to the "
+                             "cut (half a step per motion) under A-620's least band, and 0.01mm is under a cable's "
+                             "tolerance anywhere")
+STEP = Factor(1.0, AICAD_SAMPLING)  # mm: a slide's sampling step (fitted to its stroke, both ends sampled)
+SWING_BOUND = Factor(0.5, AICAD_SAMPLING)  # mm: a swing's step keeps its bound at this, as a slide's 1mm step does
+FINE = Factor(0.01, AICAD_SAMPLING)  # mm of the ends' relative motion: `_refine` stops at this width
 MAX_POSES = 100_000  # past this every motion's step widens together; the bound grows with it and is reported
+REFINE_MAX = 50_000  # solves `_refine` may add to a span's grid: past this it stops wider than FINE, and says so
 CHUNK = 20_000  # poses solved at once
+SAFETY = 0.5  # `_reading`'s margin is taken at this fraction of its estimate (an estimate off a plane)
+WORD_TURN = 1e-3  # rad: an arc turning less than this has no side worth comparing (`_differ`)
 
 
 @dataclass(frozen=True)
@@ -503,7 +518,9 @@ class Sampled:
     it can't turn at its radius (None: none), `broken_at` every such pose found (an array, (k, m): a position per
     motion), for the room a turn needs to be read there without solving the grid again (fix batch 2). A span found
     broken is sampled no further (W1 fix batch 3: its length and reaches fail whatever the rest reads): its worst and
-    shortest are nan, `poses` the ones read."""
+    shortest are nan, `poses` the ones read. `refined` (W1 fix batch 4): how many of `poses` were solved between
+    neighbouring samples near a change of the span's word (`_refine`), and `fine` the width (mm of the ends' relative
+    motion) its refinement stopped at: `FINE`, or wider where it ran out of `REFINE_MAX` (0: nothing to refine)."""
 
     motions: tuple
     worst: float
@@ -515,6 +532,8 @@ class Sampled:
     steps: tuple
     broken: tuple | None
     broken_at: object = field(default=None, compare=False, repr=False)
+    refined: int = 0
+    fine: float = 0.0
 
 
 def _rotate(points, dirs, origin, axis, degrees):
@@ -555,15 +574,135 @@ def _relative(moves_a: dict, moves_b: dict, k) -> float:
     return float(np.linalg.norm(va - vb))
 
 
+# --- refining between samples where the span's word may change (W1 fix batch 4) ---------------------------------------
+
+@dataclass(frozen=True)
+class _Reading:
+    """Solved spans as `_refine` compares them (arrays of N): each arc's turn (`t1`, `t2`, rad) and side (`side1`,
+    `side2`, `_solve`'s unit vectors), and `margin`: how far (mm) the ends may move relative to each other before the
+    span's word can stop existing, so that the length could jump (Decision 33)."""
+
+    t1: np.ndarray
+    t2: np.ndarray
+    side1: np.ndarray
+    side2: np.ndarray
+    margin: np.ndarray
+
+    def take(self, rows) -> "_Reading":
+        return _Reading(self.t1[rows], self.t2[rows], self.side1[rows], self.side2[rows], self.margin[rows])
+
+    @staticmethod
+    def joined(*readings) -> "_Reading":
+        return _Reading(*(np.concatenate([getattr(r, k) for r in readings]) for k in
+                          ("t1", "t2", "side1", "side2", "margin")))
+
+
+def _reading(P, U, Q, V, R, length, d, side1, side2) -> _Reading:
+    """The `_Reading` of spans `_solve` found (arrays of N). A word stops existing only where an arc's turn reaches a
+    half turn or, where the arcs turn opposite ways, where the two circles meet (the straight 0 long): an outer word's
+    straight runs along its circles' centres D, so an arc's turn reaches 180deg only once D has moved
+    |D|·sin(180deg − turn) (or |D| from under 90deg); an inner word's turns change faster, by up to (s + 2R)/(|D|·s)
+    rad per mm, and its circles meet once |D| − 2R = s²/(√(s² + 4R²) + 2R) is used up. Exact in a plane, an
+    estimate off it; each taken at `SAFETY` of itself."""
+    u, v = _unit(np.asarray(U, dtype=float)), _unit(np.asarray(V, dtype=float))
+    P = np.asarray(P, dtype=float)
+    t1 = np.arccos(np.clip(np.sum(u * d, axis=-1), -1.0, 1.0))
+    t2 = np.arccos(np.clip(np.sum(d * v, axis=-1), -1.0, 1.0))
+    s = np.maximum(length - R * (t1 + t2), 0.0)
+    end1 = P + R * (np.sin(t1)[..., None] * u + (1 - np.cos(t1))[..., None] * side1)
+    D = end1 + s[..., None] * d + R * side2 - (P + R * side1)
+    n = np.linalg.norm(D, axis=-1)
+    inner = np.sum(np.cross(u, side1) * np.cross(d, side2), axis=-1) < 0
+    lever = np.where(inner, n * s / (s + 2 * R), n)
+    margin = np.minimum(np.sin(np.minimum(math.pi - t1, math.pi / 2)), np.sin(np.minimum(math.pi - t2, math.pi / 2)))
+    margin = np.maximum(margin, 0.0) * lever
+    margin = np.where(inner, np.minimum(margin, s * s / (np.sqrt(s * s + 4 * R * R) + 2 * R)), margin)
+    return _Reading(t1, t2, side1, side2, np.where(np.isfinite(length), SAFETY * margin, 0.0))
+
+
+def _differ(r0: _Reading, r1: _Reading) -> np.ndarray:
+    """Where two readings' words differ: an arc that turns at both (over `WORD_TURN`) toward another side, or the
+    turns jumping by a quarter turn or more (another branch off a plane)."""
+    flip = ((r0.t1 > WORD_TURN) & (r1.t1 > WORD_TURN) & (np.sum(r0.side1 * r1.side1, axis=-1) < 0.9)) | \
+           ((r0.t2 > WORD_TURN) & (r1.t2 > WORD_TURN) & (np.sum(r0.side2 * r1.side2, axis=-1) < 0.9))
+    return flip | (np.abs(r0.t1 - r1.t1) + np.abs(r0.t2 - r1.t2) >= math.pi / 2)
+
+
+def _solved(a: Way, b: Way, radius: float, moves_a: dict, moves_b: dict, keys, ats, poses) -> tuple:
+    """The span at each of `poses` (N, m): `(lengths, its reading or None, the rows found broken)`, solved with
+    `solve`'s early stop (an unread pose's length inf)."""
+    pa, da = _place(a, moves_a, keys, ats, poses)
+    pb, db = _place(b, moves_b, keys, ats, poses)
+    length, d, side1, side2 = _solve(pa, da, pb, db, radius, stop=True)
+    bad = np.nonzero(np.isnan(length))[0]
+    if len(bad):
+        return length, None, bad
+    return length, _reading(pa, da, pb, db, radius, length, d, side1, side2), bad
+
+
+def _refine(a: Way, b: Way, radius: float, moves_a: dict, moves_b: dict, keys, ats, axes, grid, read: _Reading,
+            widths) -> tuple:
+    """Between each two neighbouring samples of `grid` (`axes` its motions' positions; `widths` each motion's step
+    in mm of the ends' relative motion) that differ in word (`_differ`), or where either's word may stop existing
+    within half the step (its `margin`), the midpoint is solved, and each half the same, down to `FINE` (Decision 33:
+    the length jumps where the shortest word changes, and a jump up between two samples could be missed): `(poses,
+    lengths, solved, fine, broken rows)`, the poses solved and their lengths, `fine` the width it stopped at (0: none
+    needed it; wider than `FINE` past `REFINE_MAX` solves). A sample's word holds within its margin, so its length
+    rises no faster than the ends' relative motion there: elsewhere the bound holds as it is."""
+    counts = [len(x) for x in axes]
+    index = np.arange(len(grid)).reshape(counts)
+    lo, hi, w = [], [], []
+    for j, n in enumerate(counts):
+        if n < 2:
+            continue
+        first = np.take(index, np.arange(n - 1), axis=j).ravel()
+        lo.append(first)
+        hi.append(first + int(np.prod(counts[j + 1:], dtype=np.int64)))
+        w.append(np.full(len(first), widths[j]))
+    empty = (np.zeros((0, grid.shape[1])), np.zeros(0), 0, 0.0, None)
+    if not lo:
+        return empty
+    lo, hi, w = np.concatenate(lo), np.concatenate(hi), np.concatenate(w)
+    p0, p1, r0, r1 = grid[lo], grid[hi], read.take(lo), read.take(hi)
+    found, lengths, solved, fine = [], [], 0, 0.0
+    while len(w):
+        need = (np.minimum(r0.margin, r1.margin) <= w / 2) | _differ(r0, r1)
+        go = need & (w > FINE.value)
+        if (need & ~go).any():  # down to FINE: left there
+            fine = max(fine, float(w[need & ~go].max()))
+        if not go.any():
+            break
+        if solved + int(go.sum()) > REFINE_MAX:  # out of budget: the width reached is reported
+            fine = max(fine, float(w[go].max()))
+            break
+        p0, p1, r0, r1, w = p0[go], p1[go], r0.take(go), r1.take(go), w[go]
+        mid = (p0 + p1) / 2
+        got, rm, bad = _solved(a, b, radius, moves_a, moves_b, keys, ats, mid)
+        solved += len(mid) - int(np.isinf(got).sum())
+        if len(bad):
+            return mid, got, solved, fine, bad
+        found.append(mid)
+        lengths.append(got)
+        p0, p1 = np.concatenate([p0, mid]), np.concatenate([mid, p1])
+        r0, r1 = _Reading.joined(r0, rm), _Reading.joined(rm, r1)
+        w = np.concatenate([w / 2, w / 2])
+    if not found:
+        return empty[0], empty[1], 0, fine, None
+    return np.concatenate(found), np.concatenate(lengths), solved, fine, None
+
+
 def sample(a: Way, b: Way, radius: float, moves_a: dict, moves_b: dict, motions: list) -> Sampled:
     """The free span from `a` to `b` at `radius` over every pose of the motions that move its ends apart. `moves_a`,
     `moves_b`: motion index -> ("shift", world vector per mm) or ("turn", axis origin, axis direction), per degree;
     `motions`: each index's `Motion`. A slide is sampled at `STEP` (its stroke's ends included), a swing at the step
     that keeps its bound `SWING_BOUND`, (r + 2R)·Δφ/2, r its moved end's farthest from the axis. The bound is half a
     step's change of the ends' relative position on each sampled motion, added: the true worst is never above
-    `worst`, and at most `bound` under it. At the first pose found where it can't turn the sampling stops (W1 fix
-    batch 3: no length is counted for such a span, so the rest of the grid can't change a verdict; on a grid mostly
-    too tight, the fallback fan at every pose was 19s): that pose, and those confirmed with it, are kept."""
+    `worst`, and at most `bound` under it, while the span keeps its word between samples: between two neighbouring
+    samples where it may not (Decision 33: the length jumps where the shortest word stops existing), the step is
+    refined down to `FINE` (`_refine`, W1 fix batch 4), the refined poses' lengths counted and the bound kept on top.
+    At the first pose found where it can't turn the sampling stops (W1 fix batch 3: no length is counted for such a
+    span, so the rest of the grid can't change a verdict; on a grid mostly too tight, the fallback fan at every pose
+    was 19s): that pose, and those confirmed with it, are kept."""
     keys = tuple(k for k in range(len(motions)) if moves_a.get(k) != moves_b.get(k))
     if not keys:
         found = span(a, b, radius)
@@ -583,10 +722,10 @@ def sample(a: Way, b: Way, radius: float, moves_a: dict, moves_b: dict, motions:
                     rel = np.asarray(way.point, dtype=float) - o
                     r = max(r, float(np.linalg.norm(rel - (rel @ ax) * ax)))
             rate = math.radians(1.0) * (r + 2 * radius)  # mm of length per degree, at most
-            step = 2 * SWING_BOUND / rate
+            step = 2 * SWING_BOUND.value / rate
         else:
             rate = _relative(moves_a, moves_b, k)
-            step = STEP / max(rate, 1e-12)
+            step = STEP.value / max(rate, 1e-12)
         counts.append(max(1, math.ceil((m.hi - m.lo) / step - 1e-9)) + 1)
         steps.append(step)
         rates.append(rate)
@@ -601,17 +740,21 @@ def sample(a: Way, b: Way, radius: float, moves_a: dict, moves_b: dict, motions:
     axes = [np.linspace(motions[k].lo, motions[k].hi, n) for k, n in zip(keys, counts)]
     grid = np.stack(np.meshgrid(*axes, indexing="ij"), axis=-1).reshape(-1, len(keys))
     ats = [motions[k].at for k in keys]
-    lengths = np.empty(grid.shape[0])
+    lengths, reads = np.empty(grid.shape[0]), []
     for i in range(0, grid.shape[0], CHUNK):
         g = grid[i:i + CHUNK]
-        pa, da = _place(a, moves_a, keys, ats, g)
-        pb, db = _place(b, moves_b, keys, ats, g)
-        lengths[i:i + CHUNK], _ = solve(pa, da, pb, db, radius, stop=True)
-        bad = np.nonzero(np.isnan(lengths[i:i + CHUNK]))[0]
+        lengths[i:i + CHUNK], read, bad = _solved(a, b, radius, moves_a, moves_b, keys, ats, g)
         if len(bad):  # W1 fix batch 3: broken here, so length and reaches fail whatever the rest reads: stop
             solved = i + len(g) - int(np.isinf(lengths[i:i + CHUNK]).sum())
             return Sampled(keys, math.nan, (), math.nan, (), bound, solved, tuple(spacing), _floats(g[bad[0]]),
                            g[bad])
+        reads.append(read)
+    poses, more, refined, fine, bad = _refine(a, b, radius, moves_a, moves_b, keys, ats, axes, grid,
+                                              _Reading.joined(*reads), [h * r for h, r in zip(spacing, rates)])
+    if bad is not None:  # broken between two samples (W1 fix batch 4): as above
+        return Sampled(keys, math.nan, (), math.nan, (), bound, len(lengths), tuple(spacing), _floats(poses[bad[0]]),
+                       poses[bad], refined, fine)
+    grid, lengths = np.concatenate([grid, poses]), np.concatenate([lengths, more])
     hi, lo = int(np.argmax(lengths)), int(np.argmin(lengths))
     return Sampled(keys, float(lengths[hi]) + bound, _floats(grid[hi]), float(lengths[lo]), _floats(grid[lo]), bound,
-                   len(lengths), tuple(spacing), None, None)
+                   len(lengths) - len(more), tuple(spacing), None, None, refined, fine)

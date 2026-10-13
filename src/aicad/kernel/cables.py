@@ -339,9 +339,18 @@ def gate(built: Built, cable) -> None:
     each end's, clip's and external clamp's part (`port.owner`, so a frame port forwarded level by level passes, as
     A1's ports do) and each chain must be the cable's assembly's own child, or exported up to one. `bad-cable`, at the
     cable's line."""
-    from aicad.core.part import export_gap, export_hint
+    from aicad.core.part import build_name, export_gap, export_hint
 
+    top = cable.owner
     for target in (*(p.owner for p in cable.stops), *cable.chains):
+        if target is not top and not target.path.startswith(top.path + "."):  # fix batch 4 (m6): outside it
+            common = target.owner
+            while common is not None and not (top.path == common.path or top.path.startswith(common.path + ".")):
+                common = common.owner
+            where = f"declare the Cable in {build_name(common)}, an assembly" if common is not None else \
+                "declare the Cable in an assembly"
+            raise CableError(f"{target.path} is not below {top.path}, the assembly that declares {cable.name}: "
+                             f"{where} every end, clip and chain of it is below", source=cable.source)
         missing = export_gap(cable.owner, target)
         if missing:
             raise CableError(f"{rel(built, target)} is inside {rel(built, missing[0][0])}, which does not export it: "

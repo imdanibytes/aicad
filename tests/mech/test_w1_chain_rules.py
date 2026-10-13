@@ -139,14 +139,20 @@ def test_a_layout_with_no_width_left_for_its_separators_fails():
 
 def test_a_separator_under_aicads_floor_is_a_slot_overflow():
     """Fix batch 2 (rules re-review M2): three 8.8mm cables in an 08_30 leave 0.6mm for two separators; width passed
-    "for a separator up to 0.3mm" and an allow made it pass. No maker publishes a separator's thickness, so the floor
-    is aicad's own, 1mm, said so; the chain a fix names leaves 1mm for each."""
+    "for a separator up to 0.3mm" and an allow made it pass. igus publishes no separator thickness for series 08, so
+    the floor is aicad's own, 1mm, said so; the chain a fix names leaves 1mm for each. W1 fix batch 4 (final review
+    m1): the message no longer says no maker publishes one (Kabelschlepp's dividers are 0.30in, chain_fill_rules.md),
+    and the stack record's separator input says whose is unpublished."""
     thin = CableSpec("THIN", od=8.8 * mm, cores=4, k_moving=5, k_fixed=5, source="a test")
     rules, _ = _rules(chain_name="IGUS_08_30_R48", cables=(thin,) * 3)
     width = rules["chain:width"]
     assert not width.passed and "29.4mm of slots and 2 separators in 30mm: 0.3mm for each separator, under 1mm, " \
-        "the thinnest aicad takes one to be (aicad's own floor: no maker publishes a separator's thickness)" in \
-        width.message and "a wider chain (IGUS_08_40_R48)" in width.message, width.message
+        "the thinnest aicad takes one to be (aicad's own floor: igus publishes no separator thickness for series 08)" \
+        in width.message and "a wider chain (IGUS_08_40_R48)" in width.message, width.message
+    assert "it can only fail a layout, never pass one" in width.message, width.message
+    [separator] = [i for i in rules["chain:stack"].inputs if i.name == "separator"]
+    assert separator.source == "igus publishes no separator thickness for series 08: width gives its bound", \
+        separator.source
 
 
 def test_the_chain_a_fix_names_bends_for_its_stiffest_cable():
@@ -164,6 +170,16 @@ def test_a_compartment_over_60_percent_warns():
     fill = rules["chain:fill"]
     assert fill.warns == "chain-fill" and "a compartment is 64% full, over 60%" in fill.message, fill.message
     assert rules["chain:narrow"].warns == "chain-narrow"  # 10 < 2·10 and R48 > 3·14
+    # W1 fix batch 4 (final review m10): each names the catalogue chain that passes, which does
+    import re
+
+    for rule in ("fill", "narrow"):
+        line = rules[f"chain:{rule}"].message
+        named = re.search(r"a wider chain \((IGUS_\w+)\), or allow\('chain-" + rule, line)
+        assert named, line
+        again, _ = _rules(chain_name=named[1], cables=("CF10_4G15C",))
+        assert again[f"chain:{rule}"].passed and again[f"chain:{rule}"].warns is None, again[f"chain:{rule}"].message
+        assert again["c0:bend"].passed and again["chain:width"].passed, named[1]
 
 
 class Back(Carriage):
@@ -366,7 +382,10 @@ def test_a_motion_listed_twice_is_one_axis():
 
     result = build(Twice())
     length = next(c for c in result.checks if c.name == "cables_ok(cside): length")
-    assert {i.name: i.value for i in length.inputs}["bound"].value == pytest.approx(0.5)
+    bound = {i.name: i for i in length.inputs}["bound"]
+    assert bound.value.value == pytest.approx(0.5)
+    # W1 fix batch 4 (final review m2): the record names the bound's source, aicad's own sampling
+    assert "aicad's own sampling" in bound.source, bound.source
 
 
 class Collar(Part):
@@ -480,6 +499,27 @@ def test_a_follower_in_by_that_moves_no_cable_is_told_to_leave_it_out():
         "leave it out of by=" in message, message
 
 
+class NoCable(StillPosts):
+    """StillPosts with no cable: by= still lists the Follower."""
+
+    def build(self):
+        from aicad import deg
+        from aicad.parts import Servo, ServoHorn
+
+        self.servo = Servo("SG90").at(0 * mm, 0 * mm, 0 * mm, axis="+x")
+        self.horn = ServoHorn("SG90", "single").at(30.3 * mm, 0 * mm, 0 * mm, axis="+x")
+        self.collar = Collar()
+        self.swing = mech.Swing(self.horn, about=self.servo.shaft, range=(0 * deg, 30 * deg), rides=[self.servo])
+        self.follow = mech.Follower(self.collar, along="+z", rides_on=self.swing)
+
+
+def test_a_model_with_no_cable_is_told_to_declare_one_before_anything_about_by():
+    """W1 fix batch 4 (fix 2 re-review minor 4): the Follower refusal ran first, so a model with no cable was told
+    to leave the Follower out of by=, then, once it had, that it has no cable."""
+    message = _refused(NoCable())
+    assert "has no Cable below it: declare one in build()" in message and "Follower" not in message, message
+
+
 class ArmLift(PenLift):
     """The collar swung on the servo's shaft itself (no Follower): a span a Swing moves."""
 
@@ -579,6 +619,40 @@ def test_a_nested_cables_spans_read_the_motions_below_its_owner():
     assert "(k_moving: its ends move apart)" in rules["cables_ok(c): turn"].message
     assert "(k_fixed)" in rules["cables_ok(whole): turn"].message
     assert "one length: no listed motion moves its ends apart" in rules["cables_ok(whole): length"].message
+
+
+class Sled(Assembly):
+    """A cable declared here, its collar on a slide its parent declares (through an exported part port): the fix 2
+    re-review's owner_gap.py, its sub variant."""
+
+    def build(self):
+        self.collar = Collar()
+        self.post = Post()
+        self.c = Cable("CF9_4X05", ends=(self.collar.j, self.post.t))
+        self.port("collar", self.collar)
+
+    def checks(self):
+        yield from cables_ok(self)
+
+
+class SledRoot(Assembly):
+    def build(self):
+        self.s = Sled()
+        self.slide = mech.Slide(self.s.collar, along="+x", range=(-50 * mm, 50 * mm), at=0 * mm)
+
+
+def test_a_motion_declared_above_the_cables_assembly_moving_a_part_below_it_is_refused():
+    """W1 fix batch 4 (fix 2 re-review minor 2, the owner gap's residual): the sled's cables_ok passed with k_fixed and
+    one length while the root's slide, declared above the sled, moved the cable's end (its cut short by up to the
+    travel); a root check reading that slide refuses it, in turns' words. cables_ok refuses it too."""
+    result = build(SledRoot())
+    [error] = [d for d in result.diagnostics if d.level == "error"] or [None]
+    lines = [c for c in result.checks if c.name.startswith("cables_ok")]
+    assert error is None and len(lines) == 1 and not lines[0].passed, \
+        [c.message for c in result.checks if c.name.startswith("cables_ok")]
+    assert "c's j moves with collar's motion, declared above s in SledRoot.build(): it can't be sampled here " \
+        "(the motions a cable's spans are laid from are its assembly's): the Slide is made inside" in \
+        lines[0].message, lines[0].message
 
 
 def test_a_pose_is_named_as_its_override():

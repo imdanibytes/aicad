@@ -2907,6 +2907,36 @@ def _as_built_hint(node: Built, decl: RigidSweep, bad) -> str:
     return f"; they touch as built: if they touch by design, list {short_name(pair[0].part)} in rides="
 
 
+def _cable_hint(node: Built, bad, solved_at) -> str:
+    """W1 fix batch 4 (the after-probe's smaller frictions): a failing pair with a cable says what to do with the
+    cable (`kernel.cable_checks.contact_fix`: the span nearest the contact to route with a clip, the stop to move),
+    the cable solved at the failing pose (`solved_at(cable)`, else as built: a still cable), else ""."""
+    from aicad.kernel.cable_checks import contact_fix
+    from aicad.kernel.cables import solve_cable
+
+    units = {b.part.path: b for b in _walk(node)}
+    for mine, other in ((bad.a, bad.b), (bad.b, bad.a)):
+        unit = units.get(mine)
+        if unit is not None and _is_cable(unit.part):
+            solved = solved_at(unit.part)
+            if solved is None:
+                try:
+                    solved = solve_cable(node, unit.part)
+                except AicadError:
+                    solved = None
+            return "; " + contact_fix(mine, solved, bad.location, other)
+    return ""
+
+
+def _band_solved(bands: "_Bands", node: Built, label: str):
+    """`solved_at` for `_cable_hint` from a sweep's bands: the cable as solved at the step or probe named `label`."""
+    def find(cable):
+        name = rel(node, cable)
+        return next((s for (n, key), s in bands._solved.items() if n == name and bands._label(key) == label), None)
+
+    return find
+
+
 def _rigid_sweep(node: Built, decl: RigidSweep, shared: dict | None = None) -> CheckResult:
     """`_sweep_with_bands`, after the kernel resolves a belt train's direction (G2b fix round 1 I1,
     `RigidSweep.resolve`: each link's sign measured, `kernel.belts.belt_direction`, named at the message's end), and
@@ -3051,6 +3081,7 @@ def _sweep_with_bands(node: Built, decl: RigidSweep, bands: _Bands) -> CheckResu
         hint = _tray_hint(node, decl, bad) or _mount_hint(node, bad)
         if not hint:
             hint = _sweep_rides_hint(node, decl, bad) + _as_built_hint(node, decl, bad)
+        hint += _cable_hint(node, bad, _band_solved(bands, node, bad.label))
         return _result(node, decl, FAIL, f"at {bad.label}, {bad.a} and {bad.b} touch or overlap: {decl.fix}{hint}"
                        f"{said}",
                        bad.distance * mm, expected, code=decl.code or None, location=bad.location)
@@ -3553,9 +3584,10 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
         forget()
         return proved, None, margin, jumps
 
-    def failed(sample):
+    def failed(sample, solved=None):
+        hint = _cable_hint(node, sample, lambda part: solved if part is cable else None)  # fix batch 4
         return _result(node, decl, FAIL, f"at {sample.label}, {sample.a} and {sample.b} touch or overlap: "
-                       f"{decl.fix}", sample.distance * mm, f"> {decl.clear} at every pose of the box",
+                       f"{decl.fix}{hint}", sample.distance * mm, f"> {decl.clear} at every pose of the box",
                        code=decl.code or None, location=sample.location)
 
     centre = tuple((x + y) / 2 for x, y in zip(lo, hi))
@@ -3565,7 +3597,7 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
         _, c, h = heapq.heappop(heap)
         proved, hit, margin, jumps = check(c, h)
         if hit is not None:
-            return failed(hit), nearest, cells, count, jumped
+            return failed(hit, solves[c][0] if c in solves else None), nearest, cells, count, jumped
         split = not proved and sum(v * w for v, w in zip(speed, h)) > REFINE  # else proved, or at the floor (a
         # continuous sweep's): taken as apart, as its bisection takes it
         if split and jumps and max(h) <= JUMP_FLOOR:
@@ -3687,9 +3719,10 @@ def _cable_boxes(node: Built, decl: RigidSweep, bent: list, units: dict, shared:
     if not bent:
         return ""
     said = (f"; {len(bent)} pair{'' if len(bent) == 1 else 's'} with a cable these slides bend proved apart over the "
-            f"whole box in {cells} cell{'' if cells == 1 else 's'} ({poses} poses solved: each cell read at its "
-            f"centre against the most the cable moves past the other within it, measured at its corners and its "
-            f"edges' and faces' middles)")
+            f"whole box in {cells} cell{'' if cells == 1 else 's'} (counted by centre: a middle third shares its "
+            f"parent's; {poses} solves, a pose dropped from the cache and asked again counted again: each cell read "
+            f"at its centre against the most the cable moves past the other within it, measured at its corners and "
+            f"its edges' and faces' middles)")
     if jumped:  # Decision 3's caveat, said where it applied
         said += (f", but for {jumped} cell{'' if jumped == 1 else 's'} across a jump of the cable's shape (a span that "
                  f"can't turn at some of their poses, drawn as its chord: cables_ok's turn names it) read every "

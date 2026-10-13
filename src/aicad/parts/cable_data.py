@@ -175,6 +175,17 @@ class CableSpec(_BoughtIn):
         if isinstance(self.cores, bool) or not isinstance(self.cores, int) or self.cores < 1:
             raise PartError(f"CableSpec {self.name}: cores is how many conductors it has, a whole number (cores=4), "
                             f"got {value_text(self.cores)}", source=source)
+        # fix batch 4 (final review m11): "no" is truthy (the harness wrote shield: true), and a harness writes the
+        # pins and colours against the core count
+        for what, words, example in (("flex_rated", "whether it is rated for a moving chain", "flex_rated=False"),
+                                     ("shielded", "whether it has a screen", "shielded=True")):
+            if not isinstance(getattr(self, what), bool):
+                raise PartError(f"CableSpec {self.name}: {what} is {words}, True or False ({example}), got "
+                                f"{value_text(getattr(self, what))}", source=source)
+        for what, words in (("pins", "each core's pin name"), ("colors", "each core's colour")):
+            if getattr(self, what) and len(getattr(self, what)) != self.cores:
+                raise PartError(f"CableSpec {self.name}: {what} is {words}, one for each of its {self.cores} cores, "
+                                f"got {len(getattr(self, what))}", source=source)
         for what in ("k_moving", "k_fixed"):
             k = getattr(self, what)
             if k is None and not self.flex_rated:

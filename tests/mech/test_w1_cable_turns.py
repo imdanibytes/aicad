@@ -109,19 +109,94 @@ def test_a_free_span_that_meets_a_part_fails_where_it_meets_it():
 
 
 def test_the_chain_section_keeps_its_length_at_every_step(bench):
-    """Spec §4, §10: the in-chain length is DragChain.length at every step; the junction's span rides with the
-    carriage."""
+    """Spec §4, §10: the in-chain length is DragChain.length at every step: its drawn neutral line's pieces, summed,
+    are igus' S/2 + K in whole links (W1 fix batch 4, the final review's I3 (c): `chain_length` is the chain's own
+    constant, so comparing it with 320 compared a constant with itself), from the moving bracket's place at that step
+    to the fixed bracket's; the junction's span rides with the carriage."""
     from aicad.kernel.cables import solve_cable
+    from aicad.kernel.evaluate import port_frame
     from aicad.kernel.measure import _step_moves
 
     part, built = bench
+    spec = part.chain.spec
+    links = math.ceil((300 / 2 + spec.k.value) / spec.pitch.value - 1e-9)  # igus: L = S/2 + K, whole links
     sweep = mech.turns(part, part.slide)
-    lengths = set()
+    fixed, moving = (port_frame(built, part.chain.ports[end]).origin for end in ("fixed", "moving"))
+    lengths, places = set(), set()
     for _, motions in sweep.steps:
-        solved = solve_cable(built, part.cable, _step_moves(built, sweep, motions))
-        assert solved.chain_length == pytest.approx(320)
+        moves = _step_moves(built, sweep, motions)
+        solved = solve_cable(built, part.cable, moves)
+        [section] = solved.sections
+        travel = moves.get("carriage").TranslationPart().X() if moves.get("carriage") is not None else 0.0
+        assert sum(p.length for p in section.pieces) == pytest.approx(links * spec.pitch.value)
+        assert section.way_in.point == pytest.approx((moving[0] + travel, moving[1], moving[2]))  # with the carriage
+        assert section.way_out.point == pytest.approx(tuple(fixed))
+        places.add(round(section.way_in.point[0], 6))
         lengths.add(round(solved.free[0].length, 6))
-    assert len(lengths) == 1
+    assert len(lengths) == 1 and len(places) == len(sweep.steps) > 1
+
+
+class Leg(Part):
+    """A table's leg, 20 x 20 x 50, its foot at its placed z."""
+
+    process = "none"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, 50 * mm)
+
+
+class Floor(Part):
+    """400 x 400 x 10 (z 0 to 10), a cable's ends d/2 (3.5mm) over it at x ±150, n along x: a CF10_4X05C lies on it."""
+
+    process = "none"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(400 * mm, 400 * mm, 10 * mm)
+        self.a_frame = Datum.frame(at=(-150 * mm, 0 * mm, 13.5 * mm), normal="+x")
+        self.port("a", self.a_frame)
+        self.b_frame = Datum.frame(at=(150 * mm, 0 * mm, 13.5 * mm), normal="-x")
+        self.port("b", self.b_frame)
+
+
+class Snag(Assembly):
+    """A table's leg on a slide along y over a cable lying still on the floor (W1 spec §10.3): its foot at `leg_z`,
+    5mm under the cable's top (17mm) at 12mm."""
+
+    pos: Length = 100 * mm
+    leg_z: Length = 12 * mm
+    leg_x = 0.0
+
+    def build(self):
+        self.floor = Floor()
+        self.table = Leg().at(self.leg_x * mm, self.pos, self.leg_z)
+        self.slide = mech.Slide(self.table, along="+y", range=(-150 * mm, 150 * mm), at=self.pos)
+        self.cable = Cable("CF10_4X05C", ends=(self.floor.a, self.floor.b))
+
+    def checks(self):
+        yield mech.turns(self, self.slide)
+
+
+def test_a_moving_table_snags_a_still_cable_where_its_leg_crosses_it():
+    """Spec §10.3, the final review's I3 (a): a moving table's leg over a cable lying still on the floor; turns fails
+    where the leg first reaches the cable, -13.48mm (the leg's face, 10mm off its centre, at the cable's side, 3.5mm
+    off its line), and a leg 5.5mm higher passes 0.5mm over it."""
+    [snag] = build(Snag()).checks
+    assert not snag.passed and "at table at -13.4766mm, snag.table and snag.cable touch or overlap" in \
+        snag.message, snag.message
+    [over] = build(Snag(leg_z=17.5 * mm)).checks
+    assert over.passed and "closest snag.table and snag.cable, 0.5mm" in over.message, over.message
+
+
+def test_a_cable_turns_runs_into_is_told_where_to_add_a_clip_or_which_to_move():
+    """W1 fix batch 4 (the after-probe's smaller frictions): a turns failure on a cable said where it touched and to
+    shorten the stroke or move the part, not what to do with the cable. It names the cable's span nearest the
+    contact, to route with a clip, and the stop of it nearest there to move (the leg near floor.b)."""
+    [snag] = build(type("Near", (Snag,), {"leg_x": 120.0})()).checks
+    assert not snag.passed and "; near.cable is a cable: add a clip (a port in via=) to route its span 0 (floor.a to " \
+        "floor.b) round near.table, or move floor.b, the stop of it nearest where they meet" in snag.message, \
+        snag.message
 
 
 def test_a_cable_on_one_carriage_is_solved_once_and_moved(monkeypatch):

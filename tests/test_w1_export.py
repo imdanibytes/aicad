@@ -8,6 +8,7 @@ import shutil
 import pytest
 
 from aicad.cli import main
+from aicad.core.units import mm
 from aicad.kernel.cable_export import yaml_text
 from aicad.kernel.export import export
 from aicad.project import build_file
@@ -172,7 +173,9 @@ def test_a_row_per_cable_with_its_terms(written):
     """Spec §7: each term with its provenance, L_cut and its band, the poses, the marks, g/m and weight."""
     result, _, folder = written
     lines = (folder / "rig.cuts.tsv").read_text().splitlines()
-    assert lines[0].startswith("# rig: cut list (aicad W1)") and lines[1] == "# warnings: none"
+    # W1 fix batch 4 (final review m8): no milestone's name in what a builder reads
+    assert lines[0].startswith("# rig: cut list: lengths from cables_ok's records") and lines[1] == "# warnings: none"
+    assert "W1" not in (folder / "rig.cuts.tsv").read_text() + (folder / "rig.harness.yml").read_text()
     head = lines[2].split("\t")
     rows = {r.split("\t")[0]: dict(zip(head, r.split("\t"))) for r in lines[3:5]}
     records = _records(result)
@@ -270,6 +273,28 @@ def test_a_wireviz_that_cannot_run_leaves_the_files_written(project, tmp_path, m
     out = export(build_file("parts/rig.py:Rig", root=project), "cables", out_dir=tmp_path)
     assert "error" not in out and len(out["files"]) == 2 and out["wireviz"]["ran"] is False, out
     assert "wireviz could not run on" in out["wireviz"]["message"] and "TimeoutExpired" in out["wireviz"]["message"]
+
+
+def test_a_wireviz_that_fails_says_the_files_are_written_and_how_to_see_why(project, tmp_path, monkeypatch):
+    """W1 fix batch 4 (final review m10): "wireviz failed on ...: <stderr>" said nothing to do."""
+    import subprocess
+
+    from aicad.kernel import cable_export
+
+    monkeypatch.setattr(cable_export.shutil, "which", lambda name: "/usr/local/bin/wireviz")
+    monkeypatch.setattr(cable_export.subprocess, "run",
+                        lambda *a, **k: subprocess.CompletedProcess(a[0], 1, "", "KeyError: 'pincount'"))
+    out = export(build_file("parts/rig.py:Rig", root=project), "cables", out_dir=tmp_path)
+    harness = tmp_path / "cables" / "rig.harness.yml"
+    assert out["wireviz"]["ran"] is False and out["wireviz"]["message"] == (
+        f"wireviz failed on {harness}: KeyError: 'pincount'; the cut list and the harness are written: run wireviz "
+        f"{harness} to see why"), out["wireviz"]
+
+
+def test_an_unknown_format_is_named_as_given(project):
+    """W1 fix batch 4 (final review m5): the refusal printed the value's repr (Quantity(value=5.0, dim='length'))."""
+    out = export(build_file("parts/rig.py:Rig", root=project), 5 * mm)
+    assert out["error"]["message"].startswith("unknown export format 5mm; use one of"), out
 
 
 def test_part_and_each_are_refused(project):

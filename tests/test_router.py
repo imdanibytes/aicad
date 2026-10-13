@@ -246,16 +246,59 @@ def test_the_sweep_re_solves_its_cables(router):
     assert "closest router.x.riser and router.sp_cable" in c.message, c.message
 
 
+CABLES = {"router.z_lead", "router.z_cable", "router.sp_cable", "router.x_lead", "router.x_cable", "router.y_lead",
+          "router.y_cable"}
+
+
+def _harness_matches_cuts(out, folder, root: str, cables: set) -> dict:
+    """W1 fix batch 4 (the final review's I3 (d): the tests read the cut list alone): the export writes the harness
+    beside the cut list, a WireViz connector per end and a cable per `Cable`, each its cut (or the length it comes
+    in) in metres, wired straight through its ends: `{cable: its cut mm}`."""
+    import json
+
+    assert {Path(f["path"]).name for f in out["files"]} == {f"{root}.cuts.tsv", f"{root}.harness.yml"}
+    rows = (folder / f"{root}.cuts.tsv").read_text().split("\n\n")[0].splitlines()
+    head = rows[2].split("\t")
+    cuts = {r.split("\t")[0]: float(r.split("\t")[head.index("cut mm")].split()[0]) for r in rows[3:]}
+    harness = json.loads((folder / f"{root}.harness.yml").read_text())  # YAML 1.2 written as JSON (Decision 27)
+    assert set(harness) == {"metadata", "connectors", "cables", "connections"}
+    assert set(cuts) == set(harness["cables"]) == cables
+    for path, cable in harness["cables"].items():
+        assert cable["length"] == pytest.approx(cuts[path] / 1000), path
+    for a, wire, b in harness["connections"]:
+        assert set(a) <= set(harness["connectors"]) and set(b) <= set(harness["connectors"])
+        assert list(wire.values())[0] == list(range(1, harness["cables"][next(iter(wire))]["wirecount"] + 1))
+    return cuts
+
+
 def test_its_cut_list_exports(router, tmp_path):
     from aicad.kernel.export import export
 
     out = export(router, "cables", out_dir=tmp_path)
     assert "error" not in out, out
     rows = (tmp_path / "cables" / "router.cuts.tsv").read_text().splitlines()
-    assert {r.split("\t")[0] for r in rows[3:10]} == {"router.z_lead", "router.z_cable", "router.sp_cable",
-                                                      "router.x_lead", "router.x_cable", "router.y_lead",
-                                                      "router.y_cable"}
+    assert {r.split("\t")[0] for r in rows[3:10]} == CABLES
     assert "chain-separator at router (allowed:" in rows[1]
+    cuts = _harness_matches_cuts(out, tmp_path / "cables", "router", CABLES)
+    # W1 fix batch 4 (final review m7): the docstring's cut list, metres to buy and leads are the export's and
+    # reaches' ("used": what reaches needs, its path and its ends' allowances)
+    text = (tmp_path / "cables" / "router.cuts.tsv").read_text()
+    head = text.splitlines()[2].split("\t")
+    band = {r.split("\t")[0]: r.split("\t")[head.index("band mm")] for r in text.split("\n\n")[0].splitlines()[3:]}
+    buy = dict(line.split("\t")[:2] for line in text.split("# to buy\n")[1].split("\n\n")[0].splitlines()[1:]
+               if line.count("\t") == 2)
+    doc = _flat(DOC)
+    said = (f"the spindle's CF10_4G15C cut {cuts['router.sp_cable']:g}mm (+{band['router.sp_cable']}), Z's CF10_4X05C "
+            f"{cuts['router.z_cable']:g}mm, X's CF9_4X05 {cuts['router.x_cable']:g}mm and Y's "
+            f"{cuts['router.y_cable']:g}mm (+{band['router.y_cable']} each)")
+    assert said in doc and band["router.z_cable"] == band["router.x_cable"] == band["router.y_cable"], said
+    said = (f"to buy {buy['CF10_4G15C']}m of CF10_4G15C, {buy['CF10_4X05C']}m of CF10_4X05C and {buy['CF9_4X05']}m "
+            f"of CF9_4X05")
+    assert said in doc, said
+    needs = [re.search(r"([\d.]+)mm needed", c.message)[1] for n in ("z_lead", "x_lead", "y_lead")
+             for c in _checks(router, f"cables_ok({n}): reaches")]
+    said = f"come ({cuts['router.z_lead']:g}mm; {needs[0]}, {needs[1]} and {needs[2]}mm used"
+    assert said in doc and f"each lead reaches ({needs[0]}, {needs[1]} and {needs[2]}mm of its 300mm)" in doc, said
 
 
 # --- W1 Task 9b: nothing floating --------------------------------------------------------------------------------

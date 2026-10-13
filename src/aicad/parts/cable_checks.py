@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from aicad.checks import Declaration, declares, short_name
 from aicad.core.graph import ModelError
-from aicad.core.part import Assembly, port_origin
+from aicad.core.part import Assembly, build_name, port_origin
 from aicad.core.units import value_text
 from aicad.errors import caller_source
 
@@ -129,6 +129,33 @@ def waypoint_motions(cable) -> list:
     return found
 
 
+def motions_above(cable) -> list:
+    """`[(what, motion, part, holder), ...]`: each motion declared above the cable's assembly (in `holder`'s build(),
+    up to the root) that moves one of its ends, clips or chains through a part below that assembly (`part`, the
+    lowest on its line), not the assembly whole (W1 fix batch 4, fix 2 re-review minor 2: the owner gap's residual).
+    The cable's own cables_ok can't sample it, and laid without it the span is k_fixed and one length, short by up to
+    its travel."""
+    from aicad.parts.cables import declared_motions
+
+    found, seen = [], set()
+    for what, part in [(p, port_origin(p).owner) for p in cable.stops] + [(c, c) for c in cable.chains]:
+        line = [part]
+        while line[-1] is not cable.owner and line[-1].owner is not None:
+            line.append(line[-1].owner)
+        if line[-1] is not cable.owner:
+            continue  # not below it: the gate's refusal
+        below = line[:-1]  # the waypoint's part up to, not including, the cable's assembly
+        holder = cable.owner.owner
+        while holder is not None:
+            for m in declared_motions(holder):
+                mover = next((x for x in below if any(x is y for y in m.moving)), None)
+                if mover is not None and id(m) not in seen:
+                    seen.add(id(m))
+                    found.append((what, m, mover, holder))
+            holder = holder.owner
+    return found
+
+
 def _kept(machine) -> set:
     """The ids of every motion a build() in `machine`'s model keeps (`parts.cables.declared_motions`): the motions a
     cable's spans are laid from (Decision 6)."""
@@ -224,6 +251,9 @@ def cables_ok(machine, *, by=()) -> tuple:
     motions = tuple(motion_of(m, "cables_ok by", source) for m in (by if isinstance(by, (list, tuple)) else [by]))
     motions = tuple({id(m): m for m in motions}.values())  # once each: a slide listed twice is one axis, not two
     cables = cables_below(machine)
+    if not cables:  # fix batch 4 (fix 2 re-review minor 4): first, before anything by= lists
+        raise ModelError(f"cables_ok: {machine.path} has no Cable below it: declare one in build(), "
+                         f"Cable(\"CF10_4X05C\", ends=(a, b), via=[...])", code="bad-check-args", source=source)
     for m in motions:
         if isinstance(m, Exported) and hasattr(m, "moving") and not isinstance(m, (Slide, Swing)):
             if not any(_moves(m, c) is not None for c in cables):  # fix batch 2 (rules re-review M1)
@@ -239,9 +269,6 @@ def cables_ok(machine, *, by=()) -> tuple:
         if fix is not None:
             raise ModelError(f"cables_ok by: {short_name(m.part)}'s motion is inside a sub-assembly that does not "
                              f"export it: {fix}", code="encapsulation", source=source)
-    if not cables:
-        raise ModelError(f"cables_ok: {machine.path} has no Cable below it: declare one in build(), "
-                         f"Cable(\"CF10_4X05C\", ends=(a, b), via=[...])", code="bad-check-args", source=source)
     kept = _kept(machine)
     for m in motions:  # Decision 6: a cable's spans are laid from the motions build() keeps
         hit = next(((c, w) for c, w in ((c, _moves(m, c)) for c in cables) if w is not None), None)
@@ -255,6 +282,12 @@ def cables_ok(machine, *, by=()) -> tuple:
                              code="bad-check-args", source=source)
     listed = {id(m) for m in motions}
     for cable in cables:
+        for what, m, part, holder in motions_above(cable):  # fix batch 4 (fix 2 re-review minor 2)
+            fix = unexported(holder, m) or f"declare it in {build_name(cable.owner)} and export it"
+            raise ModelError(f"cables_ok: {short_name(cable)}'s {getattr(what, 'name', what)} moves with "
+                             f"{short_name(part)}'s motion, declared above {short_name(cable.owner)} in "
+                             f"{build_name(holder)}: it can't be sampled here (the motions a cable's spans are laid "
+                             f"from are its assembly's): {fix}", code="encapsulation", source=source)
         found = waypoint_motions(cable)
         sampled = [(what, part) for what, m, part in found if isinstance(m, (Slide, Swing))]
         for what, m, part in found:

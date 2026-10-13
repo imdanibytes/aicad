@@ -100,11 +100,44 @@ def test_the_motors_stock_leads_reach_the_board(result):
 
 
 def test_its_cut_list_exports(result, tmp_path):
+    import json
+
     from aicad.kernel.export import export
 
     out = export(result, "cables", out_dir=tmp_path)
     assert "error" not in out, out
-    text = (tmp_path / "cables" / "plotter.cuts.tsv").read_text()
+    folder = tmp_path / "cables"
+    # W1 fix batch 4 (the final review's I3 (d)): the harness beside the cut list, each cable its cut in metres
+    assert {Path(f["path"]).name for f in out["files"]} == {"plotter.cuts.tsv", "plotter.harness.yml"}
+    rows = (folder / "plotter.cuts.tsv").read_text().split("\n\n")[0].splitlines()
+    head = rows[2].split("\t")
+    cuts = {r.split("\t")[0]: float(r.split("\t")[head.index("cut mm")].split()[0]) for r in rows[3:]}
+    harness = json.loads((folder / "plotter.harness.yml").read_text())  # YAML 1.2 written as JSON (Decision 27)
+    assert set(cuts) == set(harness["cables"]) == {"plotter.x_lead", "plotter.y_lead", "plotter.servo_lead",
+                                                   "plotter.servo_cable"}
+    for path, cable in harness["cables"].items():
+        assert cable["length"] == pytest.approx(cuts[path] / 1000), path
+    for a, wire, b in harness["connections"]:
+        assert set(a) <= set(harness["connectors"]) and set(b) <= set(harness["connectors"])
+    text = (folder / "plotter.cuts.tsv").read_text()
+    # W1 fix batch 4 (final review m7): the docstring's numbers are the export's and reaches' ("used": what reaches
+    # needs, its path and its ends' allowances; the metres to buy, cut and band)
+    import ast
+    import re
+
+    doc = " ".join(ast.get_docstring(ast.parse((ROOT / "parts" / "plotter.py").read_text())).split())
+    buy = dict(line.split("\t")[:2] for line in text.split("# to buy\n")[1].split("\n\n")[0].splitlines()[1:]
+               if line.count("\t") == 2)
+    band = next(r for r in rows if r.startswith("plotter.servo_cable\t")).split("\t")[head.index("band mm")]
+    free = next(i for i in _cable(result, "servo_cable", "length").inputs if i.name == "free").value.value
+    said = (f"{buy['CF9_3X014']}m of CF9_3X014 (the servo's cable, cut {cuts['plotter.servo_cable']:g}mm +{band}/−0: "
+            f"its free spans {round(free, 1):g}mm at their worst")
+    assert said in doc, said
+    needs = {n: re.search(r"([\d.]+)mm needed", _cable(result, n, "reaches").message)[1]
+             for n in ("x_lead", "y_lead", "servo_lead")}
+    said = (f"(1000mm; {needs['x_lead']} and {needs['y_lead']}mm used, the rest a coil to stow) and the SG90's own "
+            f"(250mm; {needs['servo_lead']}mm used")
+    assert said in doc, said
     # od with its provenance (the W1 fixes' export)
     assert "\nplotter.servo_cable\tCF9_3X014\t3\t0.14\t4 (sourced)\t" in text, text[:600]
     assert "# not bought by the metre: plotter.servo_lead" in text

@@ -77,6 +77,49 @@ def test_a_stock_lead_of_your_own_through_a_chain_is_refused_in_aicads_words():
         "on the carriage before the chain's moving bracket" in error.message, error.message
 
 
+def test_a_flex_rated_cable_bought_cut_to_length_rides_a_chain():
+    """W1 fix batch 4 (final review m3): the chain refusal read stock=, so a chain-rated cable of your own that comes
+    cut to a length (its datasheet's k) was refused as "a plain lead"; it rides the chain, its length reached."""
+    own = CableSpec("MY_FLEX", od=6 * mm, cores=4, k_moving=7.5, k_fixed=4, stock=2000 * mm, source="its datasheet")
+
+    class Bench(Assembly):
+        def build(self):
+            self.a = Block()
+            self.b = Block().at(200 * mm, 0 * mm, 0 * mm)
+            self.chain = DragChain("IGUS_08_20_R48", stroke=300 * mm).at(0 * mm, 200 * mm, 0 * mm)
+            self.cable = Cable(own, ends=(self.a.lead, self.b.lead), via=[self.chain])
+
+    assert not [d.message for d in build(Bench()).diagnostics if d.code == "bad-cable"]
+
+
+def test_a_stock_cable_of_your_own_that_cant_turn_at_its_own_k_fails_turn():
+    """Final review m3: "its 10·d is aicad's choice, so this is a warning" was printed for any spec with a stock, a k
+    from your own datasheet too. The warning is for a k that is aicad's choice (Kabelschlepp's 10·d, a stock lead's);
+    one from your datasheet that can't turn fails, as a cut cable's does, naming its own figure."""
+    from tests.mech.test_w1_cable_rules import TurnAllowed
+
+    mine = CableSpec("MY_LEAD", od=4 * mm, cores=4, k_moving=10, k_fixed=10, stock=300 * mm, source="its drawing")
+    result = build(type("Own", (TurnAllowed,), {"lead_spec": mine})())
+    turn = next(c for c in result.checks if c.name == "cables_ok(lead): turn")
+    assert not turn.passed and turn.warns is None and "(k_fixed 10·4mm, its drawing)" in turn.message, turn.message
+    assert "aicad's choice" not in turn.message, turn.message
+    lead = build(TurnAllowed())  # the 23HS22's stock lead: its 10·d is aicad's, a warning (allowed in the rig)
+    turn = next(c for c in lead.checks if c.name == "cables_ok(lead): turn")
+    assert turn.passed and turn.warns == "cable-turn" and "its 10·d is aicad's choice" in turn.message, turn.message
+
+
+def test_an_unrated_cable_with_its_own_k_is_laid_at_it():
+    """Final review m3: rated said "laid at 10·d" whatever the k; an unrated cable of your own with a datasheet k is
+    laid at that k, named with its source."""
+    from tests.mech.test_w1_chain_rules import _rules as chain_rules
+
+    plain = CableSpec("PLAIN75", od=5 * mm, cores=4, k_moving=7.5, k_fixed=4, flex_rated=False,
+                      source="its datasheet")
+    rated = chain_rules(cables=(plain,))[0]["c0:rated"]
+    assert rated.warns == "cable-unrated" and "laid at 7.5·d (its datasheet)" in rated.message, rated.message
+    assert "10·d" not in rated.message, rated.message
+
+
 def test_a_terminal_of_your_own_is_read_as_given():
     """replies.py's own terminal line, rated 2A, as the junction: the lead reaches with its 12mm (labelled given, its
     source your text), the chain cable's cut adds it, and the 23HS22's 2.8A on it warns, naming its rating's

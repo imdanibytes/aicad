@@ -112,7 +112,7 @@ def _warnings(result) -> list:
 
 def cut_list(root: str, records: dict, chains: list, warnings: list) -> str:
     """The TSV: a header, a row per cable, the to-buy block and the chains block."""
-    lines = [f"# {root}: cut list (aicad W1): lengths from cables_ok's records; bands IPC/WHMA-A-620 (+, all -0)"]
+    lines = [f"# {root}: cut list: lengths from cables_ok's records; bands IPC/WHMA-A-620 (+, all -0)"]
     lines.append("# warnings: " + ("; ".join(warnings) if warnings else "none"))
     lines.append("\t".join(h for h, _ in COLUMNS))
     for path in sorted(records):
@@ -185,7 +185,7 @@ def harness(root: str, records: dict) -> dict:
         cables[path] = cable
         wires = list(range(1, cores + 1))
         connections.append([{got["port a"].value: wires}, {path: wires}, {got["port b"].value: wires}])
-    return {"metadata": {"title": root, "notes": "lengths computed by aicad (W1): each cable's cut length"},
+    return {"metadata": {"title": root, "notes": "lengths computed by aicad: each cable's cut length"},
             "connectors": connectors, "cables": cables, "connections": connections}
 
 
@@ -212,7 +212,8 @@ def _wireviz(path: Path) -> dict:
         return {"ran": False, "message": f"wireviz could not run on {path} ({type(err).__name__}: {err}): run "
                                          f"wireviz {path} yourself"}
     if done.returncode != 0:
-        return {"ran": False, "message": f"wireviz failed on {path}: {(done.stderr or done.stdout).strip()[-400:]}"}
+        return {"ran": False, "message": f"wireviz failed on {path}: {(done.stderr or done.stdout).strip()[-400:]}; "
+                                         f"the cut list and the harness are written: run wireviz {path} to see why"}
     return {"ran": True, "message": f"wireviz drew {path.with_suffix('.svg').name} and its .html and .bom.tsv"}
 
 

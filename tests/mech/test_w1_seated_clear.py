@@ -127,6 +127,22 @@ def test_a_still_cable_through_a_still_part_fails_clear():
     assert "mm³" in clear.message and clear.location is not None
 
 
+class NearTerminal(Rig):
+    """The still block 40mm from the terminal (x -110) on the run's way along the base."""
+
+    def build(self):
+        super().build()
+        self.obstacle = Block(x=-110 * mm)
+
+
+def test_clear_names_the_stop_nearest_the_overlap_to_move():
+    """W1 fix batch 4 (the after-probe's smaller frictions): the span to route with a clip, or the stop of it
+    nearest the overlap to move, base.t."""
+    clear = _rules(NearTerminal())["cable:clear"]
+    assert not clear.passed and "add a clip (a port in via=) to route round it, or move base.t, the stop of it " \
+        "nearest the overlap" in clear.message, clear.message
+
+
 def test_a_cable_passing_through_its_clips_part_away_from_the_clip_fails_clear():
     """The terminal under the base (10mm off its underside, in the ferrule's 11mm: seated): the run dives through
     the base it is clipped to."""
@@ -196,6 +212,41 @@ def test_a_terminal_on_a_part_jointed_to_its_own_is_seated():
     assert seated.passed and "tray.t 4mm off board, jointed to tray: within FERRULE_05's 11mm allowance" in \
         seated.message, seated.message
     assert rules["cable:clear"].passed, rules["cable:clear"].message
+
+
+class Ghost(Part):
+    """No body: a port `under` jointed onto a tray's seat and a ferrule's terminal `t` 40mm over it."""
+
+    process = "none"
+    material = "petg"
+
+    def build(self):
+        self.under_frame = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="-z")
+        self.port("under", self.under_frame)
+        self.t_frame = Datum.frame(at=(0 * mm, 0 * mm, 40 * mm), normal="+x")
+        self.port("t", self.t_frame, hardware=FERRULE_05)
+
+
+class Haunted(Assembly):
+    def build(self):
+        self.base = Base()
+        self.upright = Upright()
+        self.tray = Tray().at(-150 * mm, 0 * mm, 0 * mm)
+        self.ghost = Ghost()
+        joint(self.tray.seat, self.ghost.under)
+        self.cable = Cable("CF9_4X05", ends=(self.upright.j, self.ghost.t), via=[self.base.c])
+
+    def checks(self):
+        yield from cables_ok(self, by=[])
+
+
+def test_a_stop_on_a_part_with_no_body_beyond_its_jointed_parts_reach_says_so():
+    """W1 fix batch 4 (final review m4): a terminal on a body-less part jointed to a tray, 40mm over the tray: seats
+    leaves the body-less part out, and the line raised a stray StopIteration ("the kernel failed to measure")."""
+    seated = _rules(Haunted())["cable:seated"]
+    assert not seated.passed and "end ghost.t (FERRULE_05)'s part ghost has no body to sit on, and tray, jointed to " \
+        "it, is 40mm off: put the port on a part with a body, within its 11mm allowance of it" in seated.message, \
+        seated.message
 
 
 def test_the_same_part_placed_without_a_joint_is_not_its_seat():
@@ -297,3 +348,72 @@ def test_the_line_along_a_slide_names_only_the_cables_it_bends():
     [turns] = build(TwoSlides()).checks
     assert turns.passed and "(bent re-solved at every step)" in turns.message, turns.message
     assert "lying" not in turns.message, turns.message
+
+
+# --- a span whose ends move apart, against the parts its own stops sit on (W1 fix batch 4, final review I1) ------
+
+
+class Wall(Part):
+    """20 x 260 x 100, placed at x -10..10, y -200..60: a terminal `a` and a clip on its +x face, each d/2 (3.5mm on a
+    CF10_4X05C) off it, n +y."""
+
+    process = "none"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(20 * mm, 260 * mm, 100 * mm)
+        self.a_frame = Datum.frame(at=(13.5 * mm, -80 * mm, 50 * mm), normal="+y")
+        self.port("a", self.a_frame)
+        self.clip_frame = Datum.frame(at=(13.5 * mm, 70 * mm, 50 * mm), normal="+y")
+        self.port("clip", self.clip_frame)
+
+
+class Sled(Part):
+    process = "none"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(40 * mm, 20 * mm, 20 * mm)
+        self.end_frame = Datum.frame(at=(0 * mm, -10 * mm, 10 * mm), normal="-y")
+        self.port("end", self.end_frame)
+
+
+class WallBench(Assembly):
+    """The final review's I1 model: the cable leaves its clip along the wall's face toward a sled X moves; past the
+    wall's far side (x under 0) its first arc off the clip turns back into the wall."""
+
+    pos: Length = 0 * mm
+    lo = -150
+
+    def build(self):
+        self.wall = Wall().at(0 * mm, -70 * mm, 0 * mm)
+        self.sled = Sled().at(13.5 * mm + self.pos, 210 * mm, 40 * mm)
+        self.slide = mech.Slide(self.sled, along="+x", range=(self.lo * mm, 150 * mm), at=self.pos)
+        self.cable = Cable("CF10_4X05C", ends=(self.wall.a, self.sled.end), via=[self.wall.clip])
+
+    def checks(self):
+        yield mech.turns(self, self.slide)
+        yield from cables_ok(self, by=[self.slide])
+
+
+def _clear_of(model):
+    return next(c for c in build(model).checks if c.name == "cables_ok(cable): clear")
+
+
+def test_a_span_whose_ends_move_apart_is_read_against_its_clips_part_at_every_sampled_pose():
+    """Final review I1: as built (x 0) the span runs straight along the wall's face, and turns leaves the clip's part
+    out, so every check passed while at x -150 to -50 the cable ran 1,255 to 1,677mm³ into the wall. clear reads the
+    span against its stops' parts at each pose it is sampled at, trimmed d/2 at the stop on that part."""
+    clear = _clear_of(WallBench())
+    assert not clear.passed, clear.message
+    assert "its span 1 (wall.clip to sled.end) passes into wall, the part wall.clip sits on, away from that stop" in \
+        clear.message, clear.message
+    assert "at -o pos=" in clear.message and "mm³ into it" in clear.message, clear.message
+    assert clear.location is not None
+
+
+def test_the_same_span_kept_off_the_wall_passes_clear_read_at_its_poses():
+    """The control: the sled kept on the wall's near side (x 0 to 150), the span never turns into the wall."""
+    clear = _clear_of(type("Near", (WallBench,), {"lo": 0})())
+    assert clear.passed, clear.message
+    assert "151 sampled poses" in clear.message, clear.message

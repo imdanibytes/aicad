@@ -79,6 +79,7 @@ from OCP.TCollection import TCollection_HAsciiString
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Compound
 
+from aicad.core.units import value_text
 from aicad.diagnostics import ERROR, INTERNAL, WARNING
 from aicad.errors import AicadError
 from aicad.kernel.faces import faces_of, solids_of, volume_props
@@ -160,7 +161,7 @@ def _prepared(result, fmt, part, out_dir, profile):
     share: an unknown format, a build with errors or no geometry, a Tool."""
     name = fmt.lower() if isinstance(fmt, str) else fmt
     if name not in FORMATS:
-        raise AicadError(f"unknown export format {fmt!r}; use one of {', '.join(FORMATS)}, or cables",
+        raise AicadError(f"unknown export format {value_text(fmt)}; use one of {', '.join(FORMATS)}, or cables",
                          code=BAD_ARGS_CODE)
     blocked(result)
     node = result.built if part is None else part_node(result.built, part)

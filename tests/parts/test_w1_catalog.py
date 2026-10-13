@@ -128,6 +128,13 @@ def test_every_value_of_your_own_is_labelled_given():
                           "got 'BK GN'"),
     ({"pins": (1, 2)}, "pins is each core's pin name, a tuple of text (pins=(\"A+\", \"A-\", \"B+\", \"B-\")), got "
                        "(1, 2)"),
+    # W1 fix batch 4 (final review m11): "no" is truthy, and the harness wrote shield: true; pins and colours a
+    # harness writes against its core count
+    ({"shielded": "no"}, "shielded is whether it has a screen, True or False (shielded=True), got 'no'"),
+    ({"flex_rated": 1}, "flex_rated is whether it is rated for a moving chain, True or False (flex_rated=False), got "
+                        "1"),
+    ({"pins": ("A+", "A-", "B+")}, "pins is each core's pin name, one for each of its 4 cores, got 3"),
+    ({"colors": ("BK", "GN", "RD", "BU", "YE")}, "colors is each core's colour, one for each of its 4 cores, got 5"),
     ({"name": ""}, "a CableSpec's name is its catalogue name, text (name=\"MY_CABLE\"), got ''"),
     ({"source": 5}, "source is your text naming where its values come from (source=\"its datasheet\"), got 5"),
 ])

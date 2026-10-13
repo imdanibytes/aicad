@@ -367,8 +367,11 @@ def _cells(message: str) -> int:
 
 
 # on the cable's centre line at x = y = 37.5mm, 35% and 65% of its length from the frame, less the head's shift there:
-# a 1mm cube carried with the head meets the cable at 35 and 207 poses of a 2.5mm grid of the box, none on a line
-CARRIED = {35: (-103.364, -95.953, -38.946), 65: (-143.595, -161.073, -82.334)}
+# a 1mm cube carried with the head meets the cable at 35 and 207 poses of a 2.5mm grid of the box, none on a line.
+# W1 fix batch 4 (fix 2 re-review minor 3): 45% pins the half-shift mutant (half the head's shift taken off the
+# cable's motion past the post, `_cable_box`), which passed 35% and 65% and was caught only by a budget failure; at
+# 45% it passes the box. Near the head's end (0.8 to 0.97, the re-review's guess) the mutant met all 15 islands found
+CARRIED = {35: (-103.364, -95.953, -38.946), 45: (-116.774, -117.66, -53.409), 65: (-143.595, -161.073, -82.334)}
 
 
 class CarriedPost(Plotter):
@@ -395,6 +398,9 @@ def test_a_part_the_head_carries_into_the_cable_inside_the_box_is_met(along):
     [turns] = build(type("CarriedPost", (CarriedPost,), {"where": CARRIED[along]})()).checks
     assert not turns.passed and "carried_post.post and carried_post.cable touch or overlap" in turns.message, \
         turns.message
+    # W1 fix batch 4 (the after-probe's smaller frictions): the box's failure names the cable's fix too
+    assert "; carried_post.cable is a cable: add a clip (a port in via=) to route its span 0 (frame.out to head.end) " \
+        "round carried_post.post" in turns.message, turns.message
     x, y = (float(turns.message.split(f"{w} at ", 1)[1].split("mm", 1)[0]) for w in ("head", "gantry"))
     assert 0 < x < 75 and 0 < y < 75, turns.message  # inside the box, off its lines
 
@@ -407,6 +413,9 @@ def test_a_part_on_the_head_beside_the_cables_exit_is_proved_apart(lift):
     [turns] = build(type("Lifted", (OnTheHead,), {"lift": True})() if lift else OnTheHead()).checks
     assert turns.passed and "proved apart over the whole box" in turns.message, turns.message
     assert _cells(turns.message) < 2000, turns.message
+    # W1 fix batch 4 (fix 2 re-review minor 4): its counts say what they count
+    assert "cells (counted by centre: a middle third shares its parent's; " in turns.message and \
+        " solves, a pose dropped from the cache and asked again counted again:" in turns.message, turns.message
     assert "across a jump" not in turns.message  # every span turns over the box: no jump to blame (minor 3)
 
 

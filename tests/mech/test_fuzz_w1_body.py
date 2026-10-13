@@ -12,7 +12,7 @@ import pytest
 from hypothesis import assume, given
 from hypothesis import strategies as st
 
-from aicad.kernel.cables import VOLUME_TOL, Free, Solved, cable_shape
+from aicad.kernel.cables import DRAW_TOL, VOLUME_TOL, Free, Solved, cable_shape
 from aicad.kernel.faces import faces_of, volume
 from aicad.parts.cable_data import CABLES
 from aicad.parts.cable_path import Line, Way, span
@@ -40,7 +40,8 @@ def _check(solved):
     shape, tags, pipes = cable_shape(solved)
     r = solved.cable.spec.od.value / 2
     total = sum(p.length for f in solved.free for p in f.pieces)
-    assert len(pipes) == sum(1 for f in solved.free for p in f.pieces if p.length >= 1e-6)
+    # W1 fix (OCCT-055): a piece under the drawing floor is left out of the body
+    assert len(pipes) == sum(1 for f in solved.free for p in f.pieces if p.length >= DRAW_TOL)
     assert volume(shape) == pytest.approx(math.pi * r * r * total, rel=VOLUME_TOL)
     assert set(tags.values()) <= {f"span{f.index}" for f in solved.free}
     assert len(tags) == len(faces_of(shape))

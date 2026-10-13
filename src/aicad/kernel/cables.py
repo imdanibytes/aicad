@@ -29,6 +29,10 @@ from aicad.refs.tags import Tag, TagTable
 # read a cable's plan once a run, as built; Measured 11)
 _PLANS: ContextVar[dict | None] = ContextVar("aicad_cable_plans", default=None)
 VOLUME_TOL = 0.01  # each piece's pipe within 1% of πr²·its length (OCCT-049: a pipe that stopped at a kink is short)
+# mm: a piece shorter than this is left out of the body, a gap nothing resolves (OCCT-055: MakePipe along a spine
+# under about 3e-4mm returns an invalid solid, a third of πr²L under 1e-4mm, or throws); the path keeps its length
+DRAW_TOL = 1e-3
+
 
 def is_cable(part) -> bool:
     from aicad.parts.cables import Cable
@@ -265,27 +269,32 @@ def _pipe(piece, r: float):
     return maker.Shape()
 
 
+def drawn(solved: Solved, free_only: bool = False) -> list:
+    """`(tag, piece)` for each piece `cable_shape` sweeps, in order: those at least `DRAW_TOL` long (OCCT-055)."""
+    return [(tag, piece) for tag, piece in solved.pieces(free_only) if piece.length >= max(DRAW_TOL, PIECE_TOL)]
+
+
 def cable_shape(solved: Solved, free_only: bool = False) -> tuple:
     """`(shape, tags, pipes)`: a circle of the cable's od swept along each piece of its path on its own (a compound of
     one `MakePipe` per piece: OCCT-049, a pipe along a wire stops silently at a joint that is not tangent, and a
     span that can't turn is drawn as its chord), each piece's volume checked against πr²·its length; each face's tag
-    (`span<i>`, `chain<j>`), and each piece's pipe (a sweep measures them one by one, `kernel.measure._Pieces`).
-    `free_only`: its free spans alone (a sweep's: the in-chain section is the chain's to sweep). `bad-cable`, naming
-    the cable, when OpenCascade cannot sweep it or sweeps it short."""
+    (`span<i>`, `chain<j>`), and each piece's pipe (a sweep measures them one by one, `kernel.measure._Pieces`). A
+    piece under `DRAW_TOL` is left out (`drawn`: OCCT-055). `free_only`: its free spans alone (a sweep's: the in-chain
+    section is the chain's to sweep). `bad-cable`, naming the cable, when OpenCascade cannot sweep it or sweeps it
+    short or long."""
     cable = solved.cable
     r = cable.spec.od.value / 2
     builder, compound = BRep_Builder(), TopoDS_Compound()
     builder.MakeCompound(compound)
     tags, pipes = {}, []
     try:
-        for tag, piece in solved.pieces(free_only):
-            if piece.length < PIECE_TOL:
-                continue
+        for tag, piece in drawn(solved, free_only):
             pipe = _pipe(piece, r)
-            want = math.pi * r * r * piece.length
-            if abs(volume(pipe) - want) > VOLUME_TOL * want:
-                raise CableError(f"OpenCascade swept {cable.path}'s {tag} short ({volume(pipe) / want:.0%} of its "
-                                 f"volume, OCCT-049): report the layout (aicad build --debug)", source=cable.source)
+            want, got = math.pi * r * r * piece.length, volume(pipe)
+            if abs(got - want) > VOLUME_TOL * want:
+                raise CableError(f"OpenCascade swept {cable.path}'s {tag} {'short' if got < want else 'long'} "
+                                 f"({got / want:.0%} of its volume, OCCT-049): report the layout (aicad build "
+                                 f"--debug)", source=cable.source)
             builder.Add(compound, pipe)
             pipes.append(pipe)
             for f in faces_of(pipe):

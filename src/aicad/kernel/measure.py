@@ -1432,6 +1432,8 @@ class _Pieces(_Unit):
         return None
 
     def distance(self, other, mine=None, theirs=None, axis=None, held=None):
+        if not self.parts:  # every free piece under the drawing floor (ends at a chain's mouths): nothing to meet
+            return math.inf, []
         around = other.box_at(theirs)
         a, b = _shift(mine), _shift(theirs)
         memo = None if a is None or b is None else other.__dict__.setdefault("_piece_memo", {})
@@ -1475,11 +1477,11 @@ def _shift(trsf) -> tuple | None:
 
 def _box_gap(ux: _Unit, uy: _Unit, tx, ty) -> float:
     """The distance between two units' moved boxes, a lower bound on theirs; a cable's (W1, `_Pieces`) its nearest
-    piece's box's."""
+    piece's box's, infinite when it has none (every free piece under the drawing floor)."""
     for a, b, ta, tb in ((ux, uy, tx, ty), (uy, ux, ty, tx)):
         if isinstance(a, _Pieces):
             around = b.box_at(tb)
-            return min(u.box_at(ta).Distance(around) for u in a.parts)
+            return min((u.box_at(ta).Distance(around) for u in a.parts), default=math.inf)
     return ux.box_at(tx).Distance(uy.box_at(ty))
 
 
@@ -2011,14 +2013,13 @@ class _Bands:
 
             def body(belt, solved) -> _Unit:
                 if _is_cable(belt):  # W1: its free spans, piece by piece; the in-chain section is never swept
-                    from aicad.kernel.cables import cable_built, cable_shape
+                    from aicad.kernel.cables import cable_built, cable_shape, drawn
                     from aicad.kernel.tagged import TaggedShape, TagTable
-                    from aicad.parts.cable_path import PIECE_TOL
 
                     shape, tags, pipes = cable_shape(solved, free_only=True)
                     r = belt.spec.od.value / 2
                     keys = [(p.start, p.end, *((p.mid,) if hasattr(p, "mid") else ()), r)
-                            for _, p in solved.pieces(free_only=True) if p.length >= PIECE_TOL]
+                            for _, p in drawn(solved, free_only=True)]  # one per pipe, in its order
                     return _Pieces(cable_built(belt, shape, tags),
                                    [Built(belt, TaggedShape(p, TagTable({}))) for p in pipes], keys)
                 return _Unit(band_built(belt, band_shape(solved)), divide=False)

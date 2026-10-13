@@ -2259,7 +2259,8 @@ def _cable_moved(a, b) -> list:
     span. Its spans are the same at every pose (a span that can't turn is its chord, its points matched by their
     fractions of it), so a change of a span's shape reads as its points' jump: large, never no bound (fix batch 2)."""
     if a[0] != b[0] or a[1] != b[1]:
-        raise ValueError(f"two readings of a cable at different spans or counts: {a[:2]} and {b[:2]}")
+        raise ValueError(  # builtin-ok: never in a model: the kernel's own readings, matched
+            f"two readings of a cable at different spans or counts: {a[:2]} and {b[:2]}")
     return [np.linalg.norm(q - p, axis=1) for p, q in zip(a[2], b[2])]
 
 

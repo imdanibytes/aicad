@@ -6,7 +6,7 @@ import math
 
 import pytest
 
-from aicad import Assembly, Box, Datum, Length, Part, build, mm
+from aicad import A, Assembly, Box, Datum, Length, Part, build, mm
 from aicad.kits import mech
 from aicad.parts import FERRULE_05, JST_PH, JST_XH, Cable, DragChain, Nema, cables_ok, frame_data as fd
 
@@ -73,7 +73,8 @@ class Rig(Assembly):
                                 chains=[self.chain], carried=[self.motor])
         self.lead = Cable(self.lead_spec, ends=(self.motor.lead, self.carriage.j))
         self.z = Cable(self.z_spec, ends=(self.carriage.j, self.base.t), via=[self.chain],
-                       length=None if self.z_length is None else self.z_length * mm, current=self.z_current)
+                       length=None if self.z_length is None else self.z_length * mm,
+                       current=None if self.z_current is None else self.z_current * A)
         self.side = Cable("CF9_4X05", ends=(self.carriage.k, self.base.k),
                           length=None if self.side_length is None else self.side_length * mm)
 

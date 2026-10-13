@@ -260,8 +260,8 @@ _CABLES = (
         "board's edge, its cable leaving along n, is clear in both.", more="    "),
     f"  slack={cr.SLACK.value:g} ({cr.SLACK_TYPICAL.title}'s {100 * cr.SLACK.value:g}%, on free spans only), "
     "loop= a service loop (none by",
-    "    default: no standard gives one), length= a cable already cut, current= the amps where no motor at its ends,",
-    "    or at a cable joined to it through a junction, gives them.",
+    "    default: no standard gives one), length= a cable already cut, current= its current in amps (10.4*A: aicad's",
+    "    A) where no motor at its ends, or at a cable joined to it through a junction, gives them.",
     "  The cables (aicad catalog cable): igus chainflex CF9, CF10, CF5, CF130.UL and LAPP's FD, each with its od, its",
     "    bend factors moving and fixed and its g/m; a stepper's stock lead (LEAD_17HS19, LEAD_23HS22: Nema(...,",
     "    lead=)). Your own: CableSpec(name=\"MY_CABLE\", od=6*mm, cores=4, k_moving=7.5, k_fixed=4, source=\"its",

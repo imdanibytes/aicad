@@ -9,7 +9,7 @@ import math
 
 import pytest
 
-from aicad import Assembly, Box, Datum, Length, Part, build, deg, evaluate, mm, reach
+from aicad import A, Assembly, Box, Datum, Length, Part, build, deg, evaluate, mm, reach
 from aicad.checks import combine
 from aicad.core.part import port_origin
 from aicad.kernel.cables import solve_cable, stop_way
@@ -216,8 +216,11 @@ def test_the_gate_passes_a_port_forwarded_level_by_level_and_a_childs_own_export
     (lambda s: Cable("NOPE", ends=(s.a.lead, s.b.lead)), "Cable 'NOPE': aicad.parts has CF9_3X014"),
     (lambda s: Cable("CF9_4X05", ends=(s.a.lead, s.b.lead), slack=1.5), "slack is the share added to the free spans"),
     # W1 fix batch 4 (final review m11): an infinite current printed "infA" in the current line
-    (lambda s: Cable("CF9_4X05", ends=(s.a.lead, s.b.lead), current=float("inf")),
-     "current is the amps through it, a finite number (current=2.8), got inf"),
+    (lambda s: Cable("CF9_4X05", ends=(s.a.lead, s.b.lead), current=float("inf") * A),
+     "current is the current through it, a finite one (current=2.8*A), got infA"),
+    # W1 fix batch 5 (cable-probe b: current= took a bare number, no unit)
+    (lambda s: Cable("CF9_4X05", ends=(s.a.lead, s.b.lead), current=10.4),
+     "current is the current through it, in amps: current=10.4*A (from aicad import A), got 10.4"),
 ])
 def test_the_declarations_refusals(make, words):
     class Bench(Assembly):

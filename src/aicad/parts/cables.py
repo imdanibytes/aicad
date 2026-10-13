@@ -137,7 +137,7 @@ class Cable(Part):
     leaves each along its n; a port's `hardware=` is the terminal there) through `via` in order (frame ports it is
     clipped to, n the way it runs; `DragChain`s it rides). `slack` the share added to its free spans (Solid Edge's
     5%), `loop` a service loop's length, `length` a length it is already cut to (a stock lead's is its spec's),
-    `current` the amps through it (else a motor's winding current at its ends, Decision 20). A child part
+    `current` the current through it (`2.8*A`; else a motor's winding current at its ends, Decision 20). A child part
     (`process = "none"`); its body is the kernel's, at every pose. Errors are `bad-cable`, at this line."""
 
     process = "none"
@@ -182,10 +182,15 @@ class Cable(Part):
             length = require(length, "length", "Cable length", source)
             if not (math.isfinite(length.value) and length.value > 0):
                 raise CableError(f"length is the length it is cut to, over 0mm, got {length}", source=source)
-        if current is not None and (not isinstance(current, (int, float)) or isinstance(current, bool)
-                                    or not current >= 0 or not math.isfinite(current)):  # fix batch 4 (m11): inf
-            raise CableError(f"current is the amps through it, a finite number (current=2.8), got "
-                             f"{value_text(current)}", source=source)
+        if current is not None:  # fix batch 5 (cable-probe b): a current, never a bare number
+            if isinstance(current, (int, float)) and not isinstance(current, bool):
+                raise CableError(f"current is the current through it, in amps: current={current:g}*A (from aicad "
+                                 f"import A), got {current:g}", source=source)
+            if not (isinstance(current, Quantity) and current.dim == "current" and current.value >= 0
+                    and math.isfinite(current.value)):  # fix batch 4 (m11): inf
+                raise CableError(f"current is the current through it, a finite one (current=2.8*A), got "
+                                 f"{value_text(current)}", source=source)
+            current = current.value
         for name, value in (("_spec", spec), ("_ends", ends), ("_via", tuple(made)), ("_slack", float(slack)),
                             ("_loop", loop), ("_length", length), ("_current", current), ("_cable_source", source)):
             object.__setattr__(self, name, value)

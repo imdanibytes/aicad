@@ -490,17 +490,17 @@ def _units(built: Built) -> list[Built]:
 def _measured(unit: Built) -> Built:
     """`unit` as a check measures it (W1 review fix, soundness 3): a `DragChain` its closed envelope where it is built
     (`kernel.chains.envelope_of`: R1's solid, which its crossbars and cables fill; it is drawn as its open channel),
-    made once a run; any other unit itself."""
+    made once for the placed unit and kept on it (one object, so a sweep's pairs keyed by it stay one); any other
+    unit itself."""
     from aicad.kernel.chains import envelope_of, is_chain
 
     if not is_chain(unit.part):
         return unit
-    shared = _UNITS.get()
-    store = shared if shared is not None else {}
-    key = ("envelope", id(unit))
-    if key not in store:
-        store[key] = (unit, envelope_of(unit, {}))
-    return store[key][1]
+    found = unit.__dict__.get("_measured_envelope")
+    if found is None:
+        found = envelope_of(unit, {})
+        unit.__dict__["_measured_envelope"] = found
+    return found
 
 
 def _result(node: Built, decl: Declaration, status: str, message: str, measured=None, expected=None, *,

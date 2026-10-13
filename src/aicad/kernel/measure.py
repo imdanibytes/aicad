@@ -872,7 +872,14 @@ def _no_interference(node: Built, decl: NoInterference, a: Built, b: Built) -> C
     instances; the pairs of one pattern against itself). The measured
     volume is the total overlap, the location the first overlap's centroid,
     else the closest point. Each clash names its overlap's box, centre and
-    bounding faces (`_overlap`, L1); a failure marks the first's faces."""
+    bounding faces (`_overlap`, L1); a failure marks the first's faces. A drag chain and a cable it carries (W1) pass
+    unmeasured: the cable's body is idealised on the neutral line, and their fit is `cables_ok`'s slot and width."""
+    from aicad.kernel.chains import is_chain
+
+    for chain, cable in ((a.part, b.part), (b.part, a.part)):
+        if is_chain(chain) and _is_cable(cable) and any(chain is c for c in cable.chains):
+            return _result(node, decl, PASS, f"{chain.path} carries {cable.path}: their fit is cables_ok's slot and "
+                           f"width, not a clearance (the cable is drawn on the chain's neutral line)")
     ua, ub = _units(a), _units(b)
     pairs = _pairs(a, b)
     shapes = {id(u): _shape(u) for u in ua + ub}

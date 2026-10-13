@@ -112,6 +112,19 @@ class Cable(Part):
         """Nothing: the body is built by the kernel, after the assembly's placements."""
 
     @property
+    def material(self) -> str:
+        return f"cable_{self._spec.name.lower()}"
+
+    def own_density(self, name: str):
+        """Its g/m over its section (W1 spec §1: its body weighs what the maker's table says a metre does; g/m over
+        mm² is g/cm³), 0 when its weight is unpublished (no mass); None for any other material."""
+        if name != self.material:
+            return None
+        spec = self._spec
+        per_m = spec.g_per_m.value if spec.g_per_m is not None else 0.0
+        return Quantity(per_m / (math.pi * (spec.od.value / 2) ** 2), "density")
+
+    @property
     def spec(self):
         return self._spec
 

@@ -69,7 +69,7 @@ the middle): six would carry 6 to 10kg each, under the window.
 
 The axes moved (the second command: X and Y at a corner of their travel, Z 40mm down). The working area goes with the
 table (its corners are read where the parts are built: y offset by y_pos), and every check passes as above but one:
-feet_ok reads the built pose, and there feet[2] carries 7.82kg (the back left), under its 8kg: a foot-load
+feet_ok reads the built pose, and there feet[2] carries 7.83kg (the back left), under its 8kg: a foot-load
 warning. The table's 5.3kg and X's 10.3kg move the centre of mass 63 x 33mm over the travel, more than five of these
 feet under this base can keep within 8 to 12kg at every corner (estimated, placing them for it): the feet are placed
 for the machine built mid-travel, the first command, where each is within its window.

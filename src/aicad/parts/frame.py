@@ -4,10 +4,10 @@ T-nut's core sits in, its tapped ends; in `holds` its catalog section, never a s
 import math
 
 from aicad.core.datums import Datum
-from aicad.core.features import Box, Cylinder, Extrude, Holes
+from aicad.core.features import Box, Extrude, Holes, Revolve
 from aicad.core.part import Part, PartPattern
 from aicad.core.sketch import Sketch
-from aicad.core.units import Length, Quantity, mm, require, value_text
+from aicad.core.units import Length, Quantity, deg, mm, require, value_text
 from aicad.core.xyz import xyz
 from aicad.errors import caller_source
 from aicad.hole import tapped
@@ -216,6 +216,9 @@ def _clamps(name: str, clamps, source) -> tuple:
     return tuple(clamps)
 
 
+PA_DENSITY = 1.12  # g/cm³: igus' PA, R1's envelope (`aicad.process.MATERIALS["pa"]`)
+
+
 class DragChain(Part):
     """A cable drag chain, whole (`DragChain("IGUS_08_20_R38", stroke=300*mm, position=0*mm, tray=self.beam)`, R1
     batch 7): its lower run from its fixed end along +x, resting on z = 0 (its tray), its bend, a half ring of its
@@ -228,14 +231,16 @@ class DragChain(Part):
     re-solves the whole chain at every step and probe (one slide, several, a Train), as a belt's band is. `tray` (a
     child part: the beam or the trough under it) is what the lower run rests on: their contact is not a collision
     (swept with the chain lifted 0.01mm off it); every other contact is. Its ends stop 0.01mm short of its ports, so a
-    bracket on a port does not touch it. Ports `fixed` (the fixed end, at its section's middle, n -x) and `moving`
+    bracket on a port does not touch it. W1: drawn as an open channel, its side plates and its web on the bend's
+    inside, open along its outside (its lower run's underside on its tray, the ring's outside, its upper run's top),
+    so the cables in it show; it weighs what R1's solid envelope did. Ports `fixed` (the fixed end, at its section's
+    middle, n -x) and `moving`
     (the moving end's, as built, n -x): a riser or a bracket joints to them, and a `Cable` rides the chain from one to
     the other (W1). `separator=` a separator's thickness (0: its spec's, None for series 08), `clamps=(fixed,
     moving)` each end's strain relief (W1: "bracket" by default, None, or an external clamp's frame port). An envelope: solid PA, about 0.61kg/m on an 08.20, near igus' 0.21 to
     0.37kg/m plus its 0.3kg/m cable fill."""
 
     process = "none"
-    material = "pa"  # igus PA: a solid envelope of its outer section (about the chain plus a typical cable fill)
     spec: ChainSpec = IGUS_08_CHAINS["IGUS_08_20_R38"]
     stroke: Length = 300 * mm
     pitch: Length = 0 * mm  # 0: the spec's
@@ -281,6 +286,33 @@ class DragChain(Part):
                         f"(its ChainSpec {k} too small): a larger ChainSpec(..., k=), over π·R + 2·0.01mm "
                         f"({Quantity(pr + 2 * END_GAP.value, 'length')}), or k=None for the default π·R + 2·pitch "
                         f"({Quantity(pr + 2 * self._pitch.value, 'length')})", source=source)
+
+    def _walls(self) -> tuple:
+        """`(side, web, inner)`: a side plate's thickness ((outer − inner width)/2), the web's on the bend's inside
+        ((outer − inner height)/2), the inner width."""
+        s = self.spec
+        side = (_plain(s.outer_w) - _plain(s.inner_w)) / 2
+        web = (_plain(s.outer_h) - _plain(s.inner_h)) / 2
+        return side, web, _plain(s.inner_w)
+
+    @property
+    def material(self) -> str:
+        return f"chain_{self.spec.name.lower()}"
+
+    def own_density(self, name: str):
+        """R1's mass in W1's open channel (W1 spec §5): PA's density times the solid envelope's volume over the
+        channel's, so the chain weighs what R1's envelope did (about 0.61kg/m on an 08.20: the chain and a typical
+        fill, `cable_rules.FILL_TYPICAL`)."""
+        if name != self.material:
+            return None
+        s = self.spec
+        r, h, w = s.r.value, s.outer_h.value, s.outer_w.value
+        side, web, inner = (v.value for v in self._walls())
+        runs = self.length.value - math.pi * r - 2 * END_GAP.value
+        envelope = runs * w * h + math.pi * r * h * w
+        channel = (runs * (2 * side * h + inner * web) + 2 * side * math.pi * r * h
+                   + inner * math.pi * ((r - h / 2 + web) ** 2 - (r - h / 2) ** 2) / 2)
+        return Quantity(PA_DENSITY * envelope / channel, "density")
 
     @property
     def tray(self):
@@ -344,16 +376,30 @@ class DragChain(Part):
     def build(self):
         s = self.spec
         r, h, w = _plain(s.r), _plain(s.outer_h), _plain(s.outer_w)
+        side, web, inner = self._walls()
         q, gap = self.position, END_GAP
         b = self.bend(q)  # each run over END_GAP long: `_runs_fit`, at its stroke's ends, where they are shortest
         mid = h / 2 + r  # the bend's centre over the tray
-        self.ring = Cylinder(r + h / 2, w).at(b, -w / 2, mid, axis="+y")
-        self.ring_frame = Datum.frame(at=(b, w / 2, mid), normal="+y")
-        self.inner = Holes(2 * r - h).through(self.ring_frame)
-        self.half_frame = Datum.frame(at=(b - (r + h), 0 * mm, 2 * r + 3 * h / 2), normal="+z")
-        self.half = Extrude(Sketch.rect(2 * (r + h), 2 * w).on(self.half_frame), 2 * r + 2 * h, cut=True)
-        self.lower = Box(b - gap, w, h).at((b + gap) / 2, 0 * mm, 0 * mm)
-        self.upper = Box(b - q - gap, w, h).at((b + q + gap) / 2, 0 * mm, 2 * r)
+        # W1: an open channel, its two side plates and its web on the bend's inside; open along its outside (the lower
+        # run's underside on its tray, the ring's outside, the upper run's top), so the cables in it show. Three
+        # features (a sweep rebuilds it at every step): the lower run's U section extruded, turned half round the
+        # bend's axis, the upper run's extruded back to the moving end
+        def section(z0, web_top: bool):
+            """The channel's U across the width (u along y, v up), its base at z0, its web on top or at the bottom."""
+            if web_top:  # the lower run's: open below, on its tray
+                return Sketch.polygon(points=[(-w / 2, z0), (-w / 2 + side, z0), (-w / 2 + side, z0 + h - web),
+                                              (w / 2 - side, z0 + h - web), (w / 2 - side, z0), (w / 2, z0),
+                                              (w / 2, z0 + h), (-w / 2, z0 + h)])
+            return Sketch.polygon(points=[(-w / 2, z0), (w / 2, z0), (w / 2, z0 + h), (w / 2 - side, z0 + h),
+                                          (w / 2 - side, z0 + web), (-w / 2 + side, z0 + web), (-w / 2 + side, z0 + h),
+                                          (-w / 2, z0 + h)])
+
+        self.lower_frame = Datum.frame(at=(gap, 0 * mm, 0 * mm), normal="+x")
+        self.lower = Extrude(section(0 * mm, True).on(self.lower_frame), b - gap)
+        self.ring_frame = Datum.frame(at=(b, 0 * mm, 0 * mm), normal="-x")  # u along -y: a turn about it goes over +x
+        self.ring = Revolve(section(0 * mm, True).on(self.ring_frame), 180 * deg, axis="u", offset=mid)
+        self.upper_frame = Datum.frame(at=(q + gap, 0 * mm, 0 * mm), normal="+x")
+        self.upper = Extrude(section(2 * r, False).on(self.upper_frame), b - q - gap)
         self.fixed_frame = Datum.frame(at=(0 * mm, 0 * mm, h / 2), normal="-x")
         self.moving_frame = Datum.frame(at=(q, 0 * mm, 2 * r + h / 2), normal="-x")
         self.port("fixed", self.fixed_frame, hardware=s)

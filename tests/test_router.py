@@ -179,6 +179,7 @@ def test_the_documented_moved_pose_builds_and_covers_its_area(moved):
     others = [c for c in moved.checks if not c.passed or c.warns]
     assert [(c.name, c.passed, c.warns) for c in others] == [("feet_ok", True, "foot-load")], \
         [c.message for c in others]
-    # R1 batch 9: was 7.83kg; the beds' floor counterbores are deeper (7.5mm, so a stock M5x12 takes a T-nut)
-    assert "feet[2] 7.82kg under NEWPORT_M_SA2_FT_70's 8kg to 12kg per foot" in others[0].message, others[0].message
-    assert "feet[2] carries 7.82kg" in _flat(DOC)
+    # R1 batch 9: was 7.83kg; the beds' floor counterbores are deeper (7.5mm, so a stock M5x12 takes a T-nut). W1
+    # Task 4: 7.83kg again: the open-channel chain weighs what the envelope did, its web on the bend's inside
+    assert "feet[2] 7.83kg under NEWPORT_M_SA2_FT_70's 8kg to 12kg per foot" in others[0].message, others[0].message
+    assert "feet[2] carries 7.83kg" in _flat(DOC)

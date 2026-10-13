@@ -18,7 +18,7 @@ from OCP.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Pnt
 
 from aicad.core.part import Port, port_origin
 from aicad.kernel.evaluate import Built, port_frame
-from aicad.kernel.faces import FaceKey, faces_of
+from aicad.kernel.faces import FaceKey, faces_of, volume
 from aicad.kernel.tagged import TaggedShape
 from aicad.kernel.units import _below, rel
 from aicad.parts.cable_path import PIECE_TOL, Line, Way, chain_line, moved_piece, moved_span, reversed_piece
@@ -28,7 +28,7 @@ from aicad.refs.tags import Tag, TagTable
 # one run's cable plans: (id(node), id(cable)) -> Plan (`kernel.measure.run_checks` sets it: every sweep's bands
 # read a cable's plan once a run, as built; Measured 11)
 _PLANS: ContextVar[dict | None] = ContextVar("aicad_cable_plans", default=None)
-
+VOLUME_TOL = 0.01  # each piece's pipe within 1% of πr²·its length (OCCT-049: a pipe that stopped at a kink is short)
 
 def is_cable(part) -> bool:
     from aicad.parts.cables import Cable
@@ -245,9 +245,11 @@ def _pipe(piece, r: float):
 
 def cable_shape(solved: Solved, free_only: bool = False) -> tuple:
     """`(shape, tags, pipes)`: a circle of the cable's od swept along each piece of its path on its own (a compound of
-    one `MakePipe` per piece), each face's tag (`span<i>`, `chain<j>`), and each piece's pipe (a sweep measures them
-    one by one, `kernel.measure._Pieces`). `free_only`: its free spans alone (a sweep's: the in-chain section is the
-    chain's to sweep). `bad-cable`, naming the cable, when OpenCascade cannot sweep it."""
+    one `MakePipe` per piece: OCCT-049, a pipe along a wire stops silently at a joint that is not tangent, and a
+    span that can't turn is drawn as its chord), each piece's volume checked against πr²·its length; each face's tag
+    (`span<i>`, `chain<j>`), and each piece's pipe (a sweep measures them one by one, `kernel.measure._Pieces`).
+    `free_only`: its free spans alone (a sweep's: the in-chain section is the chain's to sweep). `bad-cable`, naming
+    the cable, when OpenCascade cannot sweep it or sweeps it short."""
     cable = solved.cable
     r = cable.spec.od.value / 2
     builder, compound = BRep_Builder(), TopoDS_Compound()
@@ -258,6 +260,10 @@ def cable_shape(solved: Solved, free_only: bool = False) -> tuple:
             if piece.length < PIECE_TOL:
                 continue
             pipe = _pipe(piece, r)
+            want = math.pi * r * r * piece.length
+            if abs(volume(pipe) - want) > VOLUME_TOL * want:
+                raise CableError(f"OpenCascade swept {cable.path}'s {tag} short ({volume(pipe) / want:.0%} of its "
+                                 f"volume, OCCT-049): report the layout (aicad build --debug)", source=cable.source)
             builder.Add(compound, pipe)
             pipes.append(pipe)
             for f in faces_of(pipe):

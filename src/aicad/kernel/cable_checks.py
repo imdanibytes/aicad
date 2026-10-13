@@ -733,9 +733,9 @@ def _resistance(node, decl, f: Facts):
     cable, spec = decl.cable, decl.cable.spec
     if spec.mm2 is None:
         return PASS, f"{spec.name}'s core section is unpublished: not checked", None, ()
-    if f.unsolved:  # never a chord
+    given = given_length(cable)  # the length it comes in: its resistance doesn't depend on its path (fix batch 2)
+    if given is None and f.unsolved:  # never a chord
         return PASS, (f"not checked: no length where {_no_length(node, decl, f)} (the turn line's fix first)"), None, ()
-    given = given_length(cable)
     cut = length_terms(cable, f)["cut"] if given is None else given.value  # its cut, or the length it comes in
     ohm = cr.loop_resistance(spec.mm2.value, cut)
     if ohm is None:

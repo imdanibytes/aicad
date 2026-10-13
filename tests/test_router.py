@@ -279,7 +279,26 @@ def test_its_cut_list_exports(router, tmp_path):
     rows = (tmp_path / "cables" / "router.cuts.tsv").read_text().splitlines()
     assert {r.split("\t")[0] for r in rows[3:10]} == CABLES
     assert "chain-separator at router (allowed:" in rows[1]
-    _harness_matches_cuts(out, tmp_path / "cables", "router", CABLES)
+    cuts = _harness_matches_cuts(out, tmp_path / "cables", "router", CABLES)
+    # W1 fix batch 4 (final review m7): the docstring's cut list, metres to buy and leads are the export's and
+    # reaches' ("used": what reaches needs, its path and its ends' allowances)
+    text = (tmp_path / "cables" / "router.cuts.tsv").read_text()
+    head = text.splitlines()[2].split("\t")
+    band = {r.split("\t")[0]: r.split("\t")[head.index("band mm")] for r in text.split("\n\n")[0].splitlines()[3:]}
+    buy = dict(line.split("\t")[:2] for line in text.split("# to buy\n")[1].split("\n\n")[0].splitlines()[1:]
+               if line.count("\t") == 2)
+    doc = _flat(DOC)
+    said = (f"the spindle's CF10_4G15C cut {cuts['router.sp_cable']:g}mm (+{band['router.sp_cable']}), Z's CF10_4X05C "
+            f"{cuts['router.z_cable']:g}mm, X's CF9_4X05 {cuts['router.x_cable']:g}mm and Y's "
+            f"{cuts['router.y_cable']:g}mm (+{band['router.y_cable']} each)")
+    assert said in doc and band["router.z_cable"] == band["router.x_cable"] == band["router.y_cable"], said
+    said = (f"to buy {buy['CF10_4G15C']}m of CF10_4G15C, {buy['CF10_4X05C']}m of CF10_4X05C and {buy['CF9_4X05']}m "
+            f"of CF9_4X05")
+    assert said in doc, said
+    needs = [re.search(r"([\d.]+)mm needed", c.message)[1] for n in ("z_lead", "x_lead", "y_lead")
+             for c in _checks(router, f"cables_ok({n}): reaches")]
+    said = f"come ({cuts['router.z_lead']:g}mm; {needs[0]}, {needs[1]} and {needs[2]}mm used"
+    assert said in doc and f"each lead reaches ({needs[0]}, {needs[1]} and {needs[2]}mm of its 300mm)" in doc, said
 
 
 # --- W1 Task 9b: nothing floating --------------------------------------------------------------------------------

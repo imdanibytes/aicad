@@ -120,6 +120,24 @@ def test_its_cut_list_exports(result, tmp_path):
     for a, wire, b in harness["connections"]:
         assert set(a) <= set(harness["connectors"]) and set(b) <= set(harness["connectors"])
     text = (folder / "plotter.cuts.tsv").read_text()
+    # W1 fix batch 4 (final review m7): the docstring's numbers are the export's and reaches' ("used": what reaches
+    # needs, its path and its ends' allowances; the metres to buy, cut and band)
+    import ast
+    import re
+
+    doc = " ".join(ast.get_docstring(ast.parse((ROOT / "parts" / "plotter.py").read_text())).split())
+    buy = dict(line.split("\t")[:2] for line in text.split("# to buy\n")[1].split("\n\n")[0].splitlines()[1:]
+               if line.count("\t") == 2)
+    band = next(r for r in rows if r.startswith("plotter.servo_cable\t")).split("\t")[head.index("band mm")]
+    free = next(i for i in _cable(result, "servo_cable", "length").inputs if i.name == "free").value.value
+    said = (f"{buy['CF9_3X014']}m of CF9_3X014 (the servo's cable, cut {cuts['plotter.servo_cable']:g}mm +{band}/−0: "
+            f"its free spans {round(free, 1):g}mm at their worst")
+    assert said in doc, said
+    needs = {n: re.search(r"([\d.]+)mm needed", _cable(result, n, "reaches").message)[1]
+             for n in ("x_lead", "y_lead", "servo_lead")}
+    said = (f"(1000mm; {needs['x_lead']} and {needs['y_lead']}mm used, the rest a coil to stow) and the SG90's own "
+            f"(250mm; {needs['servo_lead']}mm used")
+    assert said in doc, said
     # od with its provenance (the W1 fixes' export)
     assert "\nplotter.servo_cable\tCF9_3X014\t3\t0.14\t4 (sourced)\t" in text, text[:600]
     assert "# not bought by the metre: plotter.servo_lead" in text

@@ -50,7 +50,7 @@ sleeve and the SG90, the bed's a deck under the paper bed. The base: four printe
 (`BoardTray`). Bought: two NEMA 17 and 20T pulleys, two 20T idlers, two GT2 6mm belts (cut 612 and 698mm), four 8mm
 rods, eight LM8UU, an SG90 and its horn, a pen, the hardboard bed, nine SJ5003 feet, M3 screws and inserts, an M3 nut
 in each tensioner and the seams' nuts; W1: an EiBotBoard and its cables, from `aicad export parts/plotter.py --format
-cables` (out/cables/plotter.cuts.tsv): 0.4m of CF9_3X014 (the servo's cable, cut 400mm +51/−0: its free spans 354.7mm
+cables` (out/cables/plotter.cuts.tsv): 0.45m of CF9_3X014 (the servo's cable, cut 400mm +51/−0: its free spans 354.7mm
 at their worst, x_travel 52.5mm with the sampling's 0.5mm, x 1.05, and its two housings' 10mm each), five HARWIN_254
 housings (each cable end at a terminal or the junction), and the leads as they come, not cut: the two 17HS19 leads
 (1000mm; 87.7 and 101.8mm used, the rest a coil to stow) and the SG90's own (250mm; 19.2mm used to the junction).

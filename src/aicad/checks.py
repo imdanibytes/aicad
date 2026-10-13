@@ -183,11 +183,16 @@ class Refused(Declaration):
         return self.what
 
 
-def declares(fn):
+def declares(fn=None, *, many: bool = False):
     """A check function whose refusal at its line, while a part's checks() run, is that check's failure (a `Refused`)
     rather than the end of checks() (R1 batch 9, probe b: `screw_fits(into=[...])` stopped the 157 checks after it).
-    Called anywhere else, it raises as before."""
+    Called anywhere else, it raises as before. `many`: it returns a tuple of declarations (`yield from` takes it), so a
+    refusal is a tuple of one. A declared check returns, never yields: a generator's refusal would be raised inside the
+    caller's `yield from`, past this wrapper (review: `belt_ok`)."""
     import functools
+
+    if fn is None:
+        return lambda f: declares(f, many=many)
 
     @functools.wraps(fn)
     def declare(*args, **kwargs):
@@ -197,9 +202,11 @@ def declares(fn):
             if _CHECKING.get() is None or not getattr(err, "code", None):
                 raise
             name = kwargs.get("name")
-            return Refused(error=err, what=fn.__name__, name=name if isinstance(name, str) else None,
-                           source=err.source)
+            refused = Refused(error=err, what=fn.__name__, name=name if isinstance(name, str) else None,
+                              source=err.source)
+            return (refused,) if many else refused
 
+    declare.__declares__ = True
     return declare
 
 

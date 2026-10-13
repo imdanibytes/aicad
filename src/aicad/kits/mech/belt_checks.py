@@ -16,11 +16,12 @@ from aicad.checks import declares
 RULES = ("teeth", "wrap", "smallest", "idlers", "faces", "clamps", "spans", "length", "tensioner", "tension", "frame")
 
 
-@declares
-def belt_ok(belt, slide=None, *, slack=None):
+@declares(many=True)
+def belt_ok(belt, slide=None, *, slack=None) -> tuple:
     """Each of `RULES` for `belt` (a child `mech.Belt` of this assembly), against `slide` (the `mech.Slide` its clamps
     ride on: the spans that change length must be parallel to it) when given; `slack` the installation slack, as
-    idler travel (default `drive_data.INSTALL_SLACK`, 2mm: aicad's heuristic)."""
+    idler travel (default `drive_data.INSTALL_SLACK`, 2mm: aicad's heuristic). A tuple of `BeltRule`s, its arguments
+    checked at the call (R1 batch 9 review: a generator refused inside the caller's `yield from`)."""
     from aicad.kits.mech.belt import Belt
     from aicad.kits.mech.slide import Slide
 
@@ -29,7 +30,8 @@ def belt_ok(belt, slide=None, *, slack=None):
 
     belt, slide = export_target(belt), export_target(slide)  # A1: a sub-assembly's belt and travel, exported
     if not isinstance(belt, Belt):
-        raise ModelError(f"belt_ok takes a child mech.Belt (self.y_belt), got {value_text(belt)}",
+        got = f"{belt.path} ({type(belt).__name__})" if hasattr(belt, "kind") else value_text(belt)
+        raise ModelError(f"belt_ok takes a child mech.Belt (self.y_belt), got {got}",
                          code="bad-check-args", source=source)
     check_part(belt, "belt_ok belt", source)
     if slide is not None and not isinstance(slide, Slide):
@@ -41,5 +43,5 @@ def belt_ok(belt, slide=None, *, slack=None):
                          f"(the clamps' part): give the carriage's slide", code="bad-check-args", source=source)
     if slack is not None:
         require(slack, "length", "belt_ok slack", source)
-    for rule in RULES:
-        yield BeltRule(belt, rule, slide, slack, name=f"belt_ok({short_name(belt)}): {rule}", source=source)
+    return tuple(BeltRule(belt, rule, slide, slack, name=f"belt_ok({short_name(belt)}): {rule}", source=source)
+                 for rule in RULES)

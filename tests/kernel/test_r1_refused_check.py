@@ -46,3 +46,45 @@ def test_outside_checks_a_refusal_still_raises_at_its_line():
         screw_fits(M3, 10 * mm, through=lap.b.clear, into=[lap.a.ins])
     with pytest.raises(AicadError):
         holds(lap.a, loads=Load(lap.a.tip, 1 * N), supports=5)
+
+
+class BadBelt(Assembly):
+    """belt_ok given a part, not a mech.Belt: refused at its line (review: belt_ok, a generator, raised inside the
+    user's `yield from`, past the decorator, and still ended checks())."""
+
+    def build(self):
+        self.a = Under()
+
+    def checks(self):
+        yield from mech.belt_ok(self.a)
+        yield no_interference(self.a, self.a, name="after")
+
+
+def test_a_belt_ok_refusal_fails_as_belt_ok_and_the_rest_run():
+    results = build(BadBelt()).checks
+    names = [c.name for c in results]
+    assert names[:2] == ["belt_ok", "after"] and "checks" not in names, [(c.name, c.message) for c in results]
+    refused = results[0]
+    assert refused.status == "fail" and refused.code == "bad-check-args", refused
+    assert "belt_ok takes a child mech.Belt" in refused.message
+    assert refused.source.endswith("test_r1_refused_check.py:59"), refused.source
+
+
+def test_belt_ok_outside_checks_refuses_at_its_call():
+    with pytest.raises(AicadError):
+        mech.belt_ok(Under())  # eagerly: no iteration needed
+
+
+def test_no_declared_check_is_a_generator():
+    """A generator's refusal is raised in the caller's `yield from`, past `declares`: each declared check returns."""
+    import importlib
+    import inspect
+
+    mods = [importlib.import_module(m) for m in (
+        "aicad.access", "aicad.checks", "aicad.kits.mech.belt_checks", "aicad.kits.mech.checks",
+        "aicad.kits.mech.covers", "aicad.kits.mech.sizing", "aicad.structure.feet", "aicad.structure.holds",
+        "aicad.thread.mate")]
+    declared = {id(f): f for m in mods for f in vars(m).values() if callable(f) and getattr(f, "__declares__", False)}
+    declared = list(declared.values())
+    assert len(declared) >= 18, [f.__name__ for f in declared]
+    assert not [f.__name__ for f in declared if inspect.isgeneratorfunction(f.__wrapped__)]

@@ -18,7 +18,7 @@ from aicad.kernel.cables import cable_plan, solve_cable
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.units import rel
 from aicad.parts import cable_rules as cr
-from aicad.parts.cable_data import KABELSCHLEPP_10D
+from aicad.parts.cable_data import KABELSCHLEPP_10D, TERMINALS
 from aicad.parts.cable_checks import chain_cables
 from aicad.parts.cable_path import AICAD_SAMPLING, FINE, STEP, SWING_BOUND, Motion, Way, _place, room, sample
 
@@ -417,14 +417,13 @@ def _stop_motions(node: Built, stop) -> frozenset:
 
 
 def seats(node: Built, port) -> list:
-    """`[(part, its placed node), ...]`: what a stop `port` may sit on (seated): its own part (the part of the port it
-    forwards) and the parts jointed to that part that the same motions move (`parts.cable_checks.jointed`: a board on
-    its tray; Decision 18 puts a board's terminals on its tray's ports)."""
+    """`[(part, its placed node), ...]`: what a stop `port` may sit on (seated), those with a body: the parts it sits
+    on (`parts.cable_checks.sits_on`, the rule turns leaves them out by too: its own part and the parts jointed to it
+    that the same motions move, a board on its tray; Decision 18 puts a board's terminals on its tray's ports)."""
     from aicad.kernel.units import _below
-    from aicad.parts.cable_checks import jointed
+    from aicad.parts.cable_checks import sits_on
 
-    own = port_origin(port).owner
-    out = [own] + [p for p in jointed(own) if _motions(node, p) == _motions(node, own)]
+    out = sits_on(port, node.part, lambda p: _motions(node, p))
     return [(p, b) for p in out for b in (node if p is node.part else _below(node, p),) if b is not None and b.solids()]
 
 
@@ -434,12 +433,21 @@ def _gap(node: Built, b: Built, point) -> float:
     from OCP.BRepExtrema import BRepExtrema_DistShapeShape
     from OCP.gp import gp_Pnt
 
+    from OCP.BRepClass3d import BRepClass3d_SolidClassifier
+    from OCP.TopAbs import TopAbs_IN
+
+    from aicad.kernel.faces import solids_of
+
     cache = _store(node).setdefault("gaps", {})
     key = (id(b), tuple(round(c, 9) for c in point))
     if key not in cache:
         shape = cache.setdefault(("shape", id(b)), b.shape)
         found = BRepExtrema_DistShapeShape(shape, BRepBuilderAPI_MakeVertex(gp_Pnt(*point)).Vertex())
-        cache[key] = 0.0 if found.InnerSolution() else found.Value()
+        # W1 fix batch 5 (its fuzz run): a point inside a placed body read its distance to the nearest face, not 0
+        # (InnerSolution is never set for a compound of solids against a vertex)
+        inside = found.InnerSolution() or any(
+            BRepClass3d_SolidClassifier(solid, gp_Pnt(*point), 1e-7).State() == TopAbs_IN for solid in solids_of(shape))
+        cache[key] = 0.0 if inside else found.Value()
     return cache[key]
 
 
@@ -646,18 +654,20 @@ CLEAR_POSES = 1000  # a span whose ends move apart: at most this many of its sam
 
 def _clear_grid(decl, s) -> tuple:
     """`(poses, whole)`: the poses `s` (a `Sampled`) was sampled at, (N, len(s.motions)), at most `CLEAR_POSES` of its
-    grid spread evenly (each motion's ends kept), and its worst and shortest; `whole` whether that is its whole
-    grid."""
+    grid spread evenly (each motion's ends kept; past its corners alone, ten motions or more, that many of its corners
+    spread evenly), and its worst and shortest; `whole` whether that is its whole grid."""
     axes = []
     for k, h in zip(s.motions, s.steps):
         m = decl.motions[k]
         axes.append([m.lo, m.hi, int(round((m.hi - m.lo) / h)) + 1 if h > 0 else 1])
     whole = math.prod(n for _, _, n in axes) <= CLEAR_POSES
-    while math.prod(n for _, _, n in axes) > CLEAR_POSES:  # the longest axis thinned first
+    while math.prod(n for _, _, n in axes) > CLEAR_POSES and any(n > 2 for _, _, n in axes):  # the longest first
         widest = max(axes, key=lambda a: a[2])
         widest[2] = max(2, widest[2] // 2 + 1)
     grid = np.stack(np.meshgrid(*(np.linspace(lo, hi, n) for lo, hi, n in axes), indexing="ij"), axis=-1)
     grid = grid.reshape(-1, len(axes))
+    if len(grid) > CLEAR_POSES:  # fix batch 5 (re-review minor 2): ten motions or more have over 1,000 corners alone
+        grid = grid[np.unique(np.linspace(0, len(grid) - 1, CLEAR_POSES).round().astype(int))]
     extra = [p for p in dict.fromkeys(q for q in (s.worst_at, s.shortest_at) if q)  # a refined pose is off the grid
              if not np.any(np.all(np.abs(grid - np.asarray(p)) <= 1e-9, axis=1))]
     return np.concatenate([grid, np.asarray(extra, dtype=float).reshape(-1, len(axes))]), whole
@@ -817,8 +827,12 @@ def _clear(node, decl, f: Facts):
             whose = (f", the part {' and '.join(stops)} {'sit' if len(stops) > 1 else 'sits'} on, away from "
                      f"{'those stops' if len(stops) > 1 else 'that stop'}, at {pose} (its ends move apart, so it is "
                      f"read against its stops' parts at each sampled pose: turns leaves them out)")
+            from aicad.kits.mech.swing import Swing
+
+            kinds = " or ".join(sorted({"Swing" if isinstance(decl.motions[k], Swing) else "Slide"  # fix batch 5
+                                        for k in f.sampled[fr.index].motions}))
             fix = (f"add a clip (a port in via=) to route round it, turn the port of {' and '.join(stops)} (its n) "
-                   f"away from that part, or keep the motion off that side (Slide range=)")
+                   f"away from that part, or keep the motion off that side ({kinds} range=)")
         elif stops:
             whose = (f", the part {' and '.join(stops)} {'sit' if len(stops) > 1 else 'sits'} on, away from "
                      f"{'those stops' if len(stops) > 1 else 'that stop'} (turns leaves a cable's own stops' parts "
@@ -1114,7 +1128,15 @@ def _length(node, decl, f: Facts):
     slack = "typical" if cable.slack == cr.SLACK.value else "given"
     given = given_length(cable)  # a length it comes in: never cut
     times = "" if given is not None else f"; ×{1 + cable.slack:g}, {slack}"
-    how = (f"at {worst} (sampled at {_steps_text(decl, f)}, its {_mm(f.bound)} bound included{times})" if worst
+    from aicad.parts import cable_path
+
+    fine = max((s.fine for s in f.sampled if s is not None), default=0.0)  # fix batch 5: the step reached
+    short = fine > FINE.value * (1 + 1e-9)
+    refined = (f"refined where a span's word may change down to {fine:.3g}mm only, short of {FINE.value:g}mm: its "
+               f"{cable_path.REFINE_MAX:,} refining solves ran out" if short else
+               f"refined to {FINE.value:g}mm where a span's word may change")
+    shy = f", refined only to {fine:.3g}mm where a span's word may change" if short else ""
+    how = (f"at {worst} (sampled at {_steps_text(decl, f)}, its {_mm(f.bound)} bound included{shy}{times})" if worst
            else f"(one length: no listed motion moves its ends apart{times})")
     bands = [(s.chain, cr.in_chain_band(s.chain.spec.inner_h.value, spec.od.value)) for s in f.solved.sections]
     chains = "".join(f" + chain {_mm(s.length)} ({s.chain.links} links; ±{band:.0f}mm off its neutral line)"
@@ -1142,8 +1164,7 @@ def _length(node, decl, f: Facts):
               Input("shortest", shortest or "", "derived", "the shortest pose sampled"),
               Input("bound", Quantity(f.bound, "length"), "derived",
                     f"half a sampling step per motion ({AICAD_SAMPLING.title}: {STEP.value:g}mm along a slide, "
-                    f"{SWING_BOUND.value:g}mm a swing's step; refined to {FINE.value:g}mm where a span's word may "
-                    f"change)"),
+                    f"{SWING_BOUND.value:g}mm a swing's step; {refined})"),
               Input("slack", "" if given is not None else t["slack"], "typical" if slack == "typical" else "declared",
                     cr.SLACK_TYPICAL.title if slack == "typical" else "Cable(..., slack=)"),
               Input("chain", Quantity(t["chain"], "length"), "derived",
@@ -1157,6 +1178,10 @@ def _length(node, decl, f: Facts):
                 for i, (_, _, _, _, term) in enumerate(t["ends"])),
               *(Input(f"terminal {'ab'[i]} count", 0 if term is None else spec.cores if term.per_core else 1,
                       "datasheet", "" if term is None else "one on each conductor" if term.per_core else "one per end")
+                for i, (_, _, _, _, term) in enumerate(t["ends"])),
+              *(Input(f"terminal {'ab'[i]} pins", "" if term is None or term.pins is None else term.pins,
+                      "datasheet" if TERMINALS.get(getattr(term, "name", None)) is term else "declared",
+                      "" if term is None or term.pins is None else "its pins (Terminal pins=)")
                 for i, (_, _, _, _, term) in enumerate(t["ends"])),
               *(Input(f"port {'ab'[i]}", f"{port.owner.path}.{port.name}", "declared", "")
                 for i, port in enumerate(cable.ends)),

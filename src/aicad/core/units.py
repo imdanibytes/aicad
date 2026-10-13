@@ -10,7 +10,8 @@ Lengths multiply into areas (`mm2`) and volumes (`mm3`), divide back, and take w
 `sqrt` and `hypot` give lengths (L1).
 
 G2b (spec §3): a dimension is an exponent vector over length, mass and time (base units mm, g and s), with angle
-kept apart: `g` and `kg`, `s`, `N` (kg·m/s²), `N*m` (a torque), `mm/s` and `mm/s**2`, `rpm`. Each named dimension
+kept apart: `g` and `kg`, `s`, `N` (kg·m/s²), `N*m` (a torque), `mm/s` and `mm/s**2`, `rpm`; W1 fix batch 5: and
+current, in amps (`A`, a cable's: `Cable(current=2.8*A)`), a fifth exponent. Each named dimension
 keeps its value in its own unit (a force in N, a torque in N·m, a density in g/cm³), so `str()`, `to_plain()` and
 every message read as before; arithmetic goes through the base units (N = 1e6 g·mm/s²) and a result whose exponents
 have a name takes it: `0.4*N*m / (6.37*mm)` is 62.8N, `1.2*kg * 2000*mm/s**2` is 2.4N. A product with no name is
@@ -37,7 +38,7 @@ class UnitError(AicadError, TypeError):
 
 
 # name -> (exponents (length, mass, time, angle), scale: one of this unit in base units mm, g, s, deg; symbol; the
-# ASCII unit of `to_plain()`)
+# ASCII unit of `to_plain()`); a fifth exponent, current (A), appended below
 _DIMS = {
     "length": ((1, 0, 0, 0), 1.0, "mm", "mm"),
     "area": ((2, 0, 0, 0), 1.0, "mm²", "mm2"),
@@ -58,26 +59,28 @@ _DIMS = {
     "angular speed": ((0, 0, -1, 1), 6.0, "rpm", "rpm"),     # 1 rpm = 360deg / 60s = 6 deg/s
     "power": ((2, 1, -3, 0), 1e9, "W", "W"),                 # R1: 1 W = 1 N·m/s = 1e9 g·mm²/s³ (a spindle's)
 }
+_DIMS = {name: ((*exps, 0), *rest) for name, (exps, *rest) in _DIMS.items()}
+_DIMS["current"] = ((0, 0, 0, 0, 1), 1.0, "A", "A")  # W1 fix batch 5: a cable's current (`Cable(current=2.8*A)`)
 _NAMED = {exps: name for name, (exps, *_) in _DIMS.items()}
 # each named dimension's symbol and ASCII unit (kept for `kernel.cards` and `replies`, which read them)
 _SYMBOL = {name: d[2] for name, d in _DIMS.items()}
 _UNIT = {name: d[3] for name, d in _DIMS.items()}
-_COMPOUND = re.compile(r"L(-?\d+) M(-?\d+) T(-?\d+) A(-?\d+)")
-_BASE = (("g", 1), ("mm", 0), ("s", 2), ("deg", 3))  # a compound's units, in this order
+_COMPOUND = re.compile(r"L(-?\d+) M(-?\d+) T(-?\d+) A(-?\d+)(?: I(-?\d+))?")  # A the angle's, I a current's
+_BASE = (("g", 1), ("mm", 0), ("s", 2), ("deg", 3), ("A", 4))  # a compound's units, in this order
 _SUPERSCRIPT = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
 _HAS = ("aicad has lengths (mm), areas (mm2) and volumes (mm3); keep the power at 3 or less, or divide first "
         "(a plain number divided by a length is not a length)")
 
 
-def _exps(dim: str) -> tuple[int, int, int, int]:
-    """A dimension's exponents (length, mass, time, angle): a named one's, or a compound's from its name."""
+def _exps(dim: str) -> tuple[int, int, int, int, int]:
+    """A dimension's exponents (length, mass, time, angle, current): a named one's, or a compound's from its name."""
     named = _DIMS.get(dim)
     if named is not None:
         return named[0]
     m_ = _COMPOUND.fullmatch(dim)
     if m_ is None:
         raise UnitError(f"unknown dimension '{dim}'")
-    return tuple(int(x) for x in m_.groups())
+    return tuple(int(x) if x is not None else 0 for x in m_.groups())
 
 
 def _scale(dim: str) -> float:
@@ -103,14 +106,14 @@ def _of_exps(base_value: float, exps: tuple, computed: str) -> "Quantity | float
     """`base_value` (base units) as the quantity of dimension `exps`: a plain number when dimensionless; a pure length
     only as a length, an area or a volume (else `unit-mismatch` naming what was `computed`: `3mm² * 4mm² is a
     length⁴`); a named dimension in its own unit; any other a compound."""
-    if exps == (0, 0, 0, 0):
+    if exps == (0, 0, 0, 0, 0):
         return base_value
-    if exps[1:] == (0, 0, 0) and exps[0] not in (1, 2, 3):
+    if exps[1:] == (0, 0, 0, 0) and exps[0] not in (1, 2, 3):
         raise UnitError(f"{computed} is a length{str(exps[0]).translate(_SUPERSCRIPT)}; {_HAS}")
     name = _NAMED.get(exps)
     if name is not None:
         return Quantity(base_value / _DIMS[name][1], name)
-    return Quantity(base_value, "L{} M{} T{} A{}".format(*exps))
+    return Quantity(base_value, "L{} M{} T{} A{}".format(*exps[:4]) + (f" I{exps[4]}" if exps[4] else ""))
 
 
 def _angled(a: tuple, b: tuple, exps: tuple) -> bool:
@@ -119,7 +122,7 @@ def _angled(a: tuple, b: tuple, exps: tuple) -> bool:
     never an angle squared or an angle·time. Otherwise it multiplies and divides by plain numbers only."""
     if a[3] == 0 and b[3] == 0:
         return False
-    if any(x[i] != 0 for x in (a, b) for i in (0, 1)):
+    if any(x[i] != 0 for x in (a, b) for i in (0, 1, 4)):
         return True
     return exps[3] not in (0, 1) or (exps[3] == 1 and exps[2] > 0)
 
@@ -201,7 +204,7 @@ class Quantity:
         if n != n or n in (float("inf"), float("-inf")) or n != int(n):
             raise UnitError(f"cannot raise {self} to {n:g}: only whole powers; use sqrt() for a square root")
         computed, new = f"{self} ** {int(n)}", tuple(e * int(n) for e in exps)
-        if new[1:] == (0, 0, 0) and new[0] not in (0, 1, 2, 3):  # refuse before computing: 0 ** -1, 2 ** 5000
+        if new[1:] == (0, 0, 0, 0) and new[0] not in (0, 1, 2, 3):  # refuse before computing: 0 ** -1, 2 ** 5000
             _of_exps(0.0, new, computed)
         try:
             return _of_exps(float(self.value * _scale(self.dim)) ** int(n), new, computed)
@@ -322,6 +325,7 @@ N = Quantity(1.0, "force")
 rpm = Quantity(1.0, "angular speed")
 Hz = Quantity(1.0, "frequency")
 W = Quantity(1.0, "power")  # R1
+A = Quantity(1.0, "current")  # W1 fix batch 5: a cable's current, Cable(current=2.8*A)
 
 
 class Length:
@@ -340,7 +344,7 @@ _EXAMPLE = {"length": "40*mm", "area": "9*mm2", "volume": "8*mm3", "angle": "30*
             "time": "0.5*s", "force": "10*N", "torque": "0.4*N*m", "speed": "200*mm/s",
             "acceleration": "2000*mm/s**2", "angular speed": "300*rpm", "inertia": "54*g*cm**2",
             "stiffness": "80*N/mm", "linear density": "11*g/m", "frequency": "110*Hz", "density": "1.27*g/cm**3",
-            "stress": "50*N/mm**2", "power": "500*W"}
+            "stress": "50*N/mm**2", "power": "500*W", "current": "2.8*A"}
 
 
 def require(value: object, dim: str, what: str, source: str | None = None) -> Quantity:

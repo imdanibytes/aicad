@@ -12,7 +12,7 @@ The rig: a CF9_4X05 (5.5mm, R27.5 still) from a junction 5mm off an upright's fa
 and along the base to a ferrule's terminal; nothing moves."""
 import pytest
 
-from aicad import Assembly, Box, Datum, Length, Part, build, joint, mm
+from aicad import Assembly, Box, Datum, Length, Part, build, deg, joint, mm
 from aicad.kits import mech
 from aicad.parts import FERRULE_05, JST_XH, Cable, Nema, cables_ok
 
@@ -417,3 +417,133 @@ def test_the_same_span_kept_off_the_wall_passes_clear_read_at_its_poses():
     clear = _clear_of(type("Near", (WallBench,), {"lo": 0})())
     assert clear.passed, clear.message
     assert "151 sampled poses" in clear.message, clear.message
+
+
+class PivotWall(Wall):
+    """The wall, turning about a vertical axis through its clip."""
+
+    def build(self):
+        super().build()
+        self.pivot_frame = Datum.frame(at=(13.5 * mm, 70 * mm, 50 * mm), normal="+z")
+        self.port("pivot", self.pivot_frame)
+
+
+class Stand(Part):
+    process = "none"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(40 * mm, 20 * mm, 20 * mm)
+        self.end_frame = Datum.frame(at=(0 * mm, -10 * mm, 10 * mm), normal="-y")
+        self.port("end", self.end_frame)
+
+
+class SwingBench(Assembly):
+    """The final review's I1 model on a swing: the wall turns ±40deg about its clip and the cable runs on to a still
+    post; turned clockwise, the span's first arc off the clip turns back into the wall."""
+
+    def build(self):
+        self.wall = PivotWall().at(0 * mm, -70 * mm, 0 * mm)
+        self.post = Stand().at(13.5 * mm, 210 * mm, 40 * mm)
+        self.swing = mech.Swing(self.wall, about=self.wall.pivot, range=(-40 * deg, 40 * deg), at=0 * deg)
+        self.cable = Cable("CF10_4X05C", ends=(self.wall.a, self.post.end), via=[self.wall.clip])
+
+    def checks(self):
+        yield from cables_ok(self, by=[self.swing])
+
+
+def test_a_span_a_swing_turns_into_its_clips_part_names_the_swings_range():
+    """W1 fix batch 5 (the fix-batch-4 re-review's minor 3): the fix named a slide's range for a swing too."""
+    clear = _clear_of(SwingBench())
+    assert not clear.passed and "passes into wall, the part wall.clip sits on" in clear.message, clear.message
+    assert "keep the motion off that side (Swing range=)" in clear.message, clear.message
+
+
+@pytest.mark.parametrize("count", [9, 10, 12])
+def test_the_clear_grid_of_many_motions_is_thinned_to_its_corners_and_ends(count):
+    """W1 fix batch 5 (the fix-batch-4 re-review's minor 2): `_clear_grid` thinned each axis down to 2 points while
+    the grid held over 1,000 poses, so ten motions moving a span's ends apart (2^10 = 1,024 corners) never returned.
+    Past its corners it takes 1,000 of them spread evenly, each motion's two ends among them (and the worst and the
+    shortest pose)."""
+    import threading
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from aicad.kernel import cable_checks
+    from aicad.parts.cable_path import Motion
+
+    decl = SimpleNamespace(motions=[Motion(-10.0, 10.0, 0.0)] * count)
+    s = SimpleNamespace(motions=tuple(range(count)), steps=(1.0,) * count, worst_at=(10.0,) * count,
+                        shortest_at=(0.5,) * count)
+    out = []
+    worker = threading.Thread(target=lambda: out.append(cable_checks._clear_grid(decl, s)), daemon=True)
+    worker.start()
+    worker.join(30)
+    assert out, f"_clear_grid did not return for {count} motions"
+    grid, whole = out[0]
+    assert not whole and len(grid) <= cable_checks.CLEAR_POSES + 2, len(grid)
+    for j in range(count):  # each motion's two ends are read
+        assert {-10.0, 10.0} <= set(np.round(grid[:, j], 9)), j
+    assert any(np.allclose(p, 0.5) for p in grid)  # the shortest pose, off the grid
+
+
+# --- a terminal on its board's edge: one rule for the parts a stop sits on (W1 fix batch 5, cable-probe b) --------
+
+
+class EdgeTray(Part):
+    """A 60 x 60 x 6 tray, a `seat` on its top for a 30 x 30 x 20 board; a ferrule's terminal `t` exactly on the
+    board's +x face (x 15), 10mm up it, n +x: the cable leaves the board's edge along n."""
+
+    process = "none"
+    material = "petg"
+
+    def build(self):
+        self.body = Box(60 * mm, 60 * mm, 6 * mm)
+        self.seat_frame = Datum.frame(at=(0 * mm, 0 * mm, 6 * mm), normal="+z")
+        self.port("seat", self.seat_frame)
+        self.t_frame = Datum.frame(at=(15 * mm, 0 * mm, 16 * mm), normal="+x")
+        self.port("t", self.t_frame, hardware=FERRULE_05)
+
+
+class Puck(Part):
+    """A 40 x 40 x 20 block X moves, a junction `end` on its -x face, n -x."""
+
+    process = "none"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(40 * mm, 40 * mm, 20 * mm)
+        self.end_frame = Datum.frame(at=(-20 * mm, 0 * mm, 10 * mm), normal="-x")
+        self.port("end", self.end_frame, hardware=JST_XH)
+
+
+class EdgeBench(Assembly):
+    """Cable-probe b's stuck point 4: a board on its tray (jointed), the tray's terminal on the board's edge, its
+    cable leaving along n to a puck X moves along the same line."""
+
+    def build(self):
+        self.tray = EdgeTray()
+        self.board = Riser()
+        joint(self.tray.seat, self.board.under)
+        self.puck = Puck().at(200 * mm, 0 * mm, 6 * mm)
+        self.slide = mech.Slide(self.puck, along="+x", range=(-50 * mm, 50 * mm), at=0 * mm)
+        self.cable = Cable("CF9_4X05", ends=(self.tray.t, self.puck.end))
+
+    def checks(self):
+        yield mech.turns(self, self.slide)
+        yield from cables_ok(self, by=[self.slide])
+
+
+def test_a_terminal_on_its_boards_edge_is_clear_in_turns_as_in_cables_ok():
+    """Cable-probe b, stuck point 4: a terminal port exactly on its board's edge passed cables_ok (seated: the board,
+    jointed to its tray, is the terminal's part; clear: read less its first d/2 there), but turns swept the cable
+    against the board and failed "cable and board touch or overlap". One rule for the parts a stop sits on
+    (`parts.cable_checks.sits_on`: its own part and those jointed to it that the same motions move): turns leaves
+    them all out, and clear reads the cable against them, so the board's edge is clear in both."""
+    checks = {c.name: c for c in build(EdgeBench()).checks}
+    turns = next(c for n, c in checks.items() if n.startswith("turns"))
+    assert checks["cables_ok(cable): seated"].passed and "tray.t 0mm off board, jointed to tray" in \
+        checks["cables_ok(cable): seated"].message, checks["cables_ok(cable): seated"].message
+    assert checks["cables_ok(cable): clear"].passed, checks["cables_ok(cable): clear"].message
+    assert turns.passed, turns.message

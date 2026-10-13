@@ -75,9 +75,9 @@ def _got(value) -> str:
 
 
 def _shadowing(value) -> tuple | None:
-    """`(part, parameter)` when `value` is a parameter of the assembly whose build() is declaring the cable, or of
-    one of its children: read where a port of the same name was meant (`switch.lead`, `lead` a Length), since a
-    parameter shadows a port named like it; None otherwise. The assembly is the innermost `self` of a part's build()
+    """`(part, parameter)` when `value` is a Length or Angle parameter of the assembly whose build() is declaring the
+    cable, or of one of its children: read where a port of the same name was meant (`switch.lead`, `lead` a Length),
+    since a parameter shadows a port named like it; None otherwise (a catalogue constant, `M3`, is held by many). The assembly is the innermost `self` of a part's build()
     outside aicad on the stack."""
     import sys
 
@@ -94,8 +94,8 @@ def _shadowing(value) -> tuple | None:
     for part in (*holder.__dict__.get("_children", {}).values(), holder):
         if not isinstance(part, Part):
             continue
-        for name in part._param_specs:
-            if part.__dict__.get(name) is value:
+        for name, spec in part._param_specs.items():  # fix batch 5 (re-review minor 4): a Length or Angle only (a
+            if spec[0] == "quantity" and part.__dict__.get(name) is value:  # catalogue constant is many parts' too)
                 return ("self" if part is holder else _below_root(part.path)), name
     return None
 
@@ -137,7 +137,7 @@ class Cable(Part):
     leaves each along its n; a port's `hardware=` is the terminal there) through `via` in order (frame ports it is
     clipped to, n the way it runs; `DragChain`s it rides). `slack` the share added to its free spans (Solid Edge's
     5%), `loop` a service loop's length, `length` a length it is already cut to (a stock lead's is its spec's),
-    `current` the amps through it (else a motor's winding current at its ends, Decision 20). A child part
+    `current` the current through it (`2.8*A`; else a motor's winding current at its ends, Decision 20). A child part
     (`process = "none"`); its body is the kernel's, at every pose. Errors are `bad-cable`, at this line."""
 
     process = "none"
@@ -182,10 +182,15 @@ class Cable(Part):
             length = require(length, "length", "Cable length", source)
             if not (math.isfinite(length.value) and length.value > 0):
                 raise CableError(f"length is the length it is cut to, over 0mm, got {length}", source=source)
-        if current is not None and (not isinstance(current, (int, float)) or isinstance(current, bool)
-                                    or not current >= 0 or not math.isfinite(current)):  # fix batch 4 (m11): inf
-            raise CableError(f"current is the amps through it, a finite number (current=2.8), got "
-                             f"{value_text(current)}", source=source)
+        if current is not None:  # fix batch 5 (cable-probe b): a current, never a bare number
+            if isinstance(current, (int, float)) and not isinstance(current, bool):
+                raise CableError(f"current is the current through it, in amps: current={current:g}*A (from aicad "
+                                 f"import A), got {current:g}", source=source)
+            if not (isinstance(current, Quantity) and current.dim == "current" and current.value >= 0
+                    and math.isfinite(current.value)):  # fix batch 4 (m11): inf
+                raise CableError(f"current is the current through it, a finite one (current=2.8*A), got "
+                                 f"{value_text(current)}", source=source)
+            current = current.value
         for name, value in (("_spec", spec), ("_ends", ends), ("_via", tuple(made)), ("_slack", float(slack)),
                             ("_loop", loop), ("_length", length), ("_current", current), ("_cable_source", source)):
             object.__setattr__(self, name, value)

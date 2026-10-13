@@ -13,7 +13,9 @@ from aicad.kernel.cable_export import yaml_text
 from aicad.kernel.export import export
 from aicad.project import build_file
 
-RIG = '''from aicad import Assembly, Box, Datum, Length, Part, mm
+RIG = '''from dataclasses import replace
+
+from aicad import Assembly, Box, Datum, Length, Part, mm
 from aicad.kits import mech
 from aicad.parts import FERRULE_05, JST_XH, Cable, DragChain, Nema, cables_ok, frame_data as fd
 
@@ -97,6 +99,20 @@ class Given(Rig):
     z_length = 2000.0
 
 
+class HousedBase(Base):
+    """The base's terminal a 3-pin JST XH (the catalogue's JST_XH gives no pin count: its sizes run 2 to 16)."""
+
+    def build(self):
+        self.body = Box(700 * mm, 300 * mm, 20 * mm).at(0 * mm, 0 * mm, -20 * mm)
+        self.block = Box(10 * mm, 20 * mm, 40 * mm).at(-160 * mm, 0 * mm, 0 * mm)
+        self.t_frame = Datum.frame(at=(-150 * mm, 0 * mm, 30 * mm), normal="+x")
+        self.port("t", self.t_frame, hardware=replace(JST_XH, pins=3))
+
+
+class Housed(Rig):
+    base_kind = HousedBase
+
+
 class Unclamped(Rig):
     clamps = (None, "bracket")  # warns cable-clamp: the header names the line
 
@@ -137,8 +153,8 @@ class Bare(Part):
 # WireViz 0.4.1's syntax.md (2024-07-13): the keys aicad writes, each documented there
 WIREVIZ_KEYS = {"top": {"metadata", "connectors", "cables", "connections"},
                 "metadata": {"title", "notes"},
-                "connector": {"type", "pincount", "pinlabels"},
-                "cable": {"wirecount", "gauge", "length", "shield", "type", "colors"}}
+                "connector": {"type", "pincount", "pinlabels", "notes"},
+                "cable": {"wirecount", "gauge", "length", "shield", "type", "colors", "notes"}}
 
 
 @pytest.fixture(scope="module")
@@ -216,7 +232,10 @@ def test_the_harness_is_wirevizs_keys_straight_through(written):
     assert set(harness["connectors"]) == {"rig.motor.lead", "rig.carriage.j", "rig.base.t"}
     assert all(set(c) <= WIREVIZ_KEYS["connector"] for c in harness["connectors"].values())
     assert all(set(c) <= WIREVIZ_KEYS["cable"] for c in harness["cables"].values())
-    assert harness["connectors"]["rig.carriage.j"] == {"pincount": 4, "type": "JST_XH", "pinlabels": ["A+", "A-", "B+", "B-"]}
+    assert harness["connectors"]["rig.carriage.j"] == {
+        "pincount": 4, "type": "JST_XH", "pinlabels": ["A+", "A-", "B+", "B-"],
+        "notes": "4 pins, one per core used: aicad's catalogue gives JST_XH no pin count (a 3-pin one: hardware="
+                 "replace(JST_XH, pins=3))"}
     lead, z = harness["cables"]["rig.lead"], harness["cables"]["rig.z"]
     assert lead["colors"] == ["BK", "GN", "RD", "BU"] and "gauge" not in lead and lead["length"] == 1.0
     assert z == {"wirecount": 4, "length": _records(result)["rig.z"]["cut"].value / 1000, "type": "CF10_4X05C",
@@ -225,6 +244,21 @@ def test_the_harness_is_wirevizs_keys_straight_through(written):
                                          {"rig.base.t": [1, 2, 3, 4]}]
     assert '"connections": [\n    [\n      {\n        "rig.motor.lead": [1, 2, 3, 4]' in \
         (folder / "rig.harness.yml").read_text()  # a list of numbers on one line
+
+
+def test_the_harness_reads_a_housings_pins_and_cuts_back_a_core_it_has_none_for(project, tmp_path):
+    """Cable-probe b, stuck point 10: every connector was written pincount 4, a 3-pin JST XH too. A terminal's pins
+    where it gives them (a 3-pin JST XH: 3), else one per core used, said in its notes; a 4-core cable on a 3-pin
+    housing lands three cores, the 4th cut back at both ends, said on the cable."""
+    out = export(build_file("parts/rig.py:Housed", root=project), "cables", out_dir=tmp_path)
+    assert "error" not in out, out
+    harness = json.loads((tmp_path / "cables" / "housed.harness.yml").read_text())
+    assert harness["connectors"]["housed.base.t"] == {"pincount": 3, "type": "JST_XH"}
+    assert harness["connections"][1] == [{"housed.carriage.j": [1, 2, 3]}, {"housed.z": [1, 2, 3]},
+                                         {"housed.base.t": [1, 2, 3]}]
+    assert harness["cables"]["housed.z"]["notes"] == "core 4 cut back at both ends: housed.base.t takes 3 pins"
+    assert harness["connectors"]["housed.carriage.j"]["pincount"] == 4  # the lead's four cores land there
+    assert all(set(c) <= WIREVIZ_KEYS["connector"] for c in harness["connectors"].values())
 
 
 @pytest.mark.skipif(shutil.which("wireviz") is None, reason="wireviz is not on PATH (pipx install wireviz)")

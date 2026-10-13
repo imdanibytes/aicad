@@ -121,6 +121,22 @@ def bracket_boxes(chain, q0: float, q1: float, end: str) -> list[tuple[tuple, tu
     return out + [((bend[0], -w / 2, 0.0), (bend[1], w / 2, 2 * r + h))]
 
 
+MOUNT_TOUCH = 1.0  # mm: a part this close to a bracket's box (`bracket_box`) as built holds that bracket (aicad's own)
+
+
+def bracket_box(chain, end: str) -> tuple[tuple, tuple]:
+    """W1 fix batch 5: the box `(low corner, high corner)`, in the chain's own frame as built, where its `end`
+    bracket ("fixed" or "moving") holds it: the chain's section from its bracket's port to its end `END_GAP` past
+    it, grown `MOUNT_TOUCH` all round. A part touching it that moves with the bracket is the chain's mount, as one
+    jointed to the port is (`DragChain.mounts`)."""
+    from aicad.parts.frame import END_GAP
+
+    s = chain.spec
+    r, h, w, gap, t = s.r.value, s.outer_h.value, s.outer_w.value, END_GAP.value, MOUNT_TOUCH
+    x, z = (chain.position.value, 2 * r) if end == "moving" else (0.0, 0.0)
+    return (x - t, -w / 2 - t, z - t), (x + gap + t, w / 2 + t, z + h + t)
+
+
 def extent_along(built: Built, qs, v, store: dict) -> tuple[float, float]:
     """The chain's extent along the world direction `v` over its moving end's places `qs` (each end of a range:
     its ends and its bend move one way as the moving end does, so the two ends' boxes hold every place between)."""

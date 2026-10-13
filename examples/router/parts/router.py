@@ -415,7 +415,7 @@ class Router(Assembly):
         self.z_lead = Cable("LEAD_23HS22", ends=(self.x.z_motor.lead, self.x.riser.z_join))
         self.z_cable = Cable("CF10_4X05C", ends=(self.x.riser.z_join, self.tray.z_motor),
                              via=[self.x.chain, self.left.z_top, self.base.z_low])
-        self.sp_cable = Cable("CF10_4G15C", ends=(self.x.spindle.lead, self.tray.spindle), current=10.4,
+        self.sp_cable = Cable("CF10_4G15C", ends=(self.x.spindle.lead, self.tray.spindle), current=10.4 * A,
                               via=[self.x.mast.clip, self.x.chain, self.left.sp_top, self.base.sp_low])
         # W1 Step 7: X's and Y's motors' stock leads to junctions by them, CF9_4X05 extensions on to the board: X's
         # from the right upright's front face along the base's right side and front edge to the board's front edge,

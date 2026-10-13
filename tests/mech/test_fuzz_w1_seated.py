@@ -7,7 +7,7 @@ worked by hand:
   the cable (its section at the radius less aicad's 0.01mm meets the block's)."""
 import math
 
-from hypothesis import assume, given
+from hypothesis import assume, example, given
 from hypothesis import strategies as st
 
 from aicad import Box, Length, Part, mm
@@ -17,6 +17,8 @@ from tests.mech.test_w1_seated_clear import R, Rig, _rig, _rules
 MARGIN = 1e-3  # mm: a drawn place this close to the boundary is left out (the measure's own noise)
 
 
+# W1 fix batch 5's fuzz run: a port 4mm inside the plate read 4mm off it (to its nearest face), not 0, and failed
+@example(y=0.0, z=-4.0)
 @given(y=st.floats(-160, 160), z=st.floats(-50, 70))
 def test_a_clip_is_seated_exactly_when_it_is_on_its_plate(y, z):
     """The plate is y -100 to 100, z -10 to 0 at the clip's x 0: its distance from the port, worked by hand."""

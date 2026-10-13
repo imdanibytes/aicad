@@ -16,7 +16,8 @@ The worst pose is sampled (`sample`): every slide that moves a span's ends apart
 included, a swing at the step that keeps the same bound; a span's length changes no faster than its ends' relative
 position while it keeps its word, so half a step per motion, added, makes the sampled worst never short of the true
 one. Where its word may change between two neighbouring samples (the length can jump there, or the span stop
-turning), the step is refined down to 0.01mm (`_refine`, W1 fix batch 4).
+turning), the step is refined down to 0.01mm (`_refine`, W1 fix batch 4); off a plane, where a word ends is read to
+first order, its straight's reach to 0 included (`_straight_reach`, W1 fix batch 5).
 
 All lengths mm, angles radians (a swing's positions degrees)."""
 import math
@@ -597,13 +598,50 @@ class _Reading:
                           ("t1", "t2", "side1", "side2", "margin")))
 
 
+def _flat(U, V, w) -> np.ndarray:
+    """Where a span lies in a plane, as `_solve` reads it: |v·n| under `COPLANAR`, n the normal of the plane of u and
+    w = b − a (of u and v when w lies along u; any plane holding u when v does too). Arrays of N."""
+    n = np.cross(U, w)
+    weak = np.linalg.norm(n, axis=-1) < 1e-9 * np.maximum(1.0, np.linalg.norm(w, axis=-1))
+    n = np.where(weak[..., None], np.cross(U, V), n)
+    weak = np.linalg.norm(n, axis=-1) < 1e-12
+    n = _unit(np.where(weak[..., None], _basis(U)[0], n))
+    return np.abs(np.sum(V * n, axis=-1)) < COPLANAR
+
+
+def _straight_reach(u, v, R, d, s) -> np.ndarray:
+    """How far (mm) the ends may move relative to each other before a span's straight `s` can reach 0, to first order:
+    s/|∇s|, ∇s the straight's gradient over w = b − a with the directions held. The closing equation w = F(d, s) =
+    R·tan(θ₁/2)·(u + d) + s·d + R·tan(θ₂/2)·(d + v) has the Jacobian [∂F/∂d (two directions on the sphere, by
+    central differences), d]; s's row of its inverse is c/(d·c), c the cross product of the two d columns, so s/|∇s| =
+    s·|d·c|/|c| (W1 fix batch 5, the re-review's N1: off a plane s moves up to about 5x faster than the end the
+    margin read, and the word ended unseen between two samples). Arrays of N; 0 where the Jacobian is singular."""
+    h = 1e-6
+    e1, e2 = _basis(d)
+    R = np.broadcast_to(np.asarray(R, dtype=float), s.shape)
+
+    def closing(dd):
+        dd = _unit(dd)
+        k1 = R * np.tan(np.minimum(np.arccos(np.clip(np.sum(u * dd, axis=-1), -1.0, 1.0)), math.pi - 1e-6) / 2)
+        k2 = R * np.tan(np.minimum(np.arccos(np.clip(np.sum(dd * v, axis=-1), -1.0, 1.0)), math.pi - 1e-6) / 2)
+        return k1[..., None] * (u + dd) + k2[..., None] * (dd + v) + s[..., None] * dd
+
+    c = np.cross((closing(d + h * e1) - closing(d - h * e1)) / (2 * h),
+                 (closing(d + h * e2) - closing(d - h * e2)) / (2 * h))
+    size = np.linalg.norm(c, axis=-1)
+    return s * np.abs(np.sum(d * c, axis=-1)) / np.where(size > 0, size, np.inf)
+
+
 def _reading(P, U, Q, V, R, length, d, side1, side2) -> _Reading:
     """The `_Reading` of spans `_solve` found (arrays of N). A word stops existing only where an arc's turn reaches a
     half turn or, where the arcs turn opposite ways, where the two circles meet (the straight 0 long): an outer word's
     straight runs along its circles' centres D, so an arc's turn reaches 180deg only once D has moved
     |D|·sin(180deg − turn) (or |D| from under 90deg); an inner word's turns change faster, by up to (s + 2R)/(|D|·s)
-    rad per mm, and its circles meet once |D| − 2R = s²/(√(s² + 4R²) + 2R) is used up. Exact in a plane, an
-    estimate off it; each taken at `SAFETY` of itself."""
+    rad per mm, and its circles meet once |D| − 2R = s²/(√(s² + 4R²) + 2R) is used up. Exact in a plane. Off it a
+    word whose arcs turn in nearly square planes reads as outer, but ends where its straight reaches 0, and the
+    straight moves faster than its ends (W1 fix batch 5, the re-review's N1): there the margin is also bounded by the
+    straight's own reach (`_straight_reach`, to first order). Each taken at `SAFETY` of itself: a straight ending at a
+    fold (a square root, as an inner word's does) comes in at half its first-order reach."""
     u, v = _unit(np.asarray(U, dtype=float)), _unit(np.asarray(V, dtype=float))
     P = np.asarray(P, dtype=float)
     t1 = np.arccos(np.clip(np.sum(u * d, axis=-1), -1.0, 1.0))
@@ -617,6 +655,10 @@ def _reading(P, U, Q, V, R, length, d, side1, side2) -> _Reading:
     margin = np.minimum(np.sin(np.minimum(math.pi - t1, math.pi / 2)), np.sin(np.minimum(math.pi - t2, math.pi / 2)))
     margin = np.maximum(margin, 0.0) * lever
     margin = np.where(inner, np.minimum(margin, s * s / (np.sqrt(s * s + 4 * R * R) + 2 * R)), margin)
+    off = ~_flat(u, v, np.asarray(Q, dtype=float) - P) & np.isfinite(length)
+    if off.any():  # off a plane, the straight's own reach too
+        margin[off] = np.minimum(margin[off], _straight_reach(u[off], v[off], np.broadcast_to(R, s.shape)[off],
+                                                              d[off], s[off]))
     return _Reading(t1, t2, side1, side2, np.where(np.isfinite(length), SAFETY * margin, 0.0))
 
 

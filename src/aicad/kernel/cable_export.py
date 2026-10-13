@@ -160,21 +160,36 @@ def cut_list(root: str, records: dict, chains: list, warnings: list) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _pins(got, end: str) -> int | None:
+    """The pins end `end`'s terminal takes, where it gives them (`Terminal.pins`), else None."""
+    found = got.get(f"terminal {end} pins")
+    return None if found is None or found.value == "" else int(found.value)
+
+
 def harness(root: str, records: dict) -> dict:
-    """The WireViz harness (0.4.1's keys): a connector per end port, a cable per `Cable`, straight through."""
-    connectors, cables, connections = {}, {}, []
+    """The WireViz harness (0.4.1's keys): a connector per end port, a cable per `Cable`, straight through. A
+    connector's pincount is its terminal's pins where it gives them (W1 fix batch 5, cable-probe b: every connector
+    was written 4 pins, a 3-pin JST XH too), else one per core landed there, said in its notes; a cable lands the
+    cores both its ends take, pin i to wire i, the rest cut back at both ends, said in its notes."""
+    connectors, cables, connections, used = {}, {}, [], {}
     for path in sorted(records):
         got = records[path]
         cores = int(got["cores"].value)
-        pins = got["pins"].value.split() if got["pins"].value else []
+        landed = min([cores, *(p for p in (_pins(got, "a"), _pins(got, "b")) if p is not None)])
+        labels = got["pins"].value.split() if got["pins"].value else []
         for end in "ab":
-            port, term = got[f"port {end}"].value, got[f"terminal {end}"].value
-            entry = connectors.setdefault(port, {"pincount": cores})
-            entry["pincount"] = max(entry["pincount"], cores)
+            port, term, pins = got[f"port {end}"].value, got[f"terminal {end}"].value, _pins(got, end)
+            entry = connectors.setdefault(port, {})
+            used[port] = max(used.get(port, 0), landed)
+            entry["pincount"] = pins if pins is not None else used[port]
             if term:
                 entry["type"] = term
-            if pins:
-                entry["pinlabels"] = pins
+            if labels:
+                entry["pinlabels"] = labels[:entry["pincount"]]
+            if pins is None:
+                entry["notes"] = (f"{used[port]} pins, one per core used: "
+                                  + (f"aicad's catalogue gives {term} no pin count (a 3-pin one: hardware="
+                                     f"replace({term}, pins=3))" if term else "no terminal given"))
         length = got["given"].value if got["given"].value != "" else got["cut"].value  # the wire as it is
         cable = {"wirecount": cores, "length": round(length.value / 1000, 3), "type": got["spec"].value,
                  "shield": bool(got["shielded"].value)}
@@ -182,8 +197,13 @@ def harness(root: str, records: dict) -> dict:
             cable["gauge"] = f"{got['mm2'].value:g} mm2"
         if got["colors"].value:
             cable["colors"] = got["colors"].value.split()
+        if landed < cores:
+            short = [got[f"port {end}"].value for end in "ab" if _pins(got, end) == landed]
+            cable["notes"] = (f"core{'s' if cores - landed > 1 else ''} "
+                              f"{', '.join(str(k) for k in range(landed + 1, cores + 1))} cut back at both ends: "
+                              f"{' and '.join(short)} take{'s' if len(short) == 1 else ''} {landed} pins")
         cables[path] = cable
-        wires = list(range(1, cores + 1))
+        wires = list(range(1, landed + 1))
         connections.append([{got["port a"].value: wires}, {path: wires}, {got["port b"].value: wires}])
     return {"metadata": {"title": root, "notes": "lengths computed by aicad: each cable's cut length"},
             "connectors": connectors, "cables": cables, "connections": connections}

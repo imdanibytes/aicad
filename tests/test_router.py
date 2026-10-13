@@ -253,7 +253,8 @@ CABLES = {"router.z_lead", "router.z_cable", "router.sp_cable", "router.x_lead",
 def _harness_matches_cuts(out, folder, root: str, cables: set) -> dict:
     """W1 fix batch 4 (the final review's I3 (d): the tests read the cut list alone): the export writes the harness
     beside the cut list, a WireViz connector per end and a cable per `Cable`, each its cut (or the length it comes
-    in) in metres, wired straight through its ends: `{cable: its cut mm}`."""
+    in) in metres, wired straight through its ends (every core both ends have a pin for: W1 fix batch 5), the
+    metadata WireViz titles it with: `{cable: its cut mm}`. The plotter's test reads it too (fix batch 5)."""
     import json
 
     assert {Path(f["path"]).name for f in out["files"]} == {f"{root}.cuts.tsv", f"{root}.harness.yml"}
@@ -262,12 +263,16 @@ def _harness_matches_cuts(out, folder, root: str, cables: set) -> dict:
     cuts = {r.split("\t")[0]: float(r.split("\t")[head.index("cut mm")].split()[0]) for r in rows[3:]}
     harness = json.loads((folder / f"{root}.harness.yml").read_text())  # YAML 1.2 written as JSON (Decision 27)
     assert set(harness) == {"metadata", "connectors", "cables", "connections"}
+    assert harness["metadata"]["title"] == root
     assert set(cuts) == set(harness["cables"]) == cables
     for path, cable in harness["cables"].items():
         assert cable["length"] == pytest.approx(cuts[path] / 1000), path
+    assert len(harness["connections"]) == len(cables)
     for a, wire, b in harness["connections"]:
         assert set(a) <= set(harness["connectors"]) and set(b) <= set(harness["connectors"])
-        assert list(wire.values())[0] == list(range(1, harness["cables"][next(iter(wire))]["wirecount"] + 1))
+        pins = [harness["connectors"][next(iter(end))]["pincount"] for end in (a, b)]
+        landed = list(range(1, min(harness["cables"][next(iter(wire))]["wirecount"], *pins) + 1))
+        assert list(a.values())[0] == list(wire.values())[0] == list(b.values())[0] == landed, wire
     return cuts
 
 

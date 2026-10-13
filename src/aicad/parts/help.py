@@ -132,6 +132,12 @@ _CUTTING = (
     "    end, `position` from mid-stroke as built. turns re-solves it at every step: the moving end goes with the",
     "    carriage, the bend at half its speed. Its lower run may rest on its tray (tray=); anything else it meets",
     "    fails. The cables it carries are Cables through it (via=[self.chain]): aicad help cables.",
+    "    Its mounts: the part holding a bracket (a riser under the moving one, carried with the carriage) is",
+    "    jointed to the bracket's port (joint(self.chain.moving, self.riser.seat)), or touches the bracket's end",
+    "    (within 1mm of the chain's section at the port) as built and moves with it. turns proves a mount clear of",
+    "    the chain's whole sweep past its bracket once; one that reaches under or over a run, or that the bracket",
+    "    does not carry, is swept as any part (a part held 0.01mm off the chain costs a rebuild of it at every",
+    "    bisection).",
     "",
     "The stance",
     "  Foot(\"SORBOTHANE_150_70\") (6.35 to 13.6kg each), Foot(\"NEWPORT_M_SA2_FT_70\") (8 to 12kg, an M6 stud): rated",
@@ -248,11 +254,14 @@ _CABLES = (
         "Each stop sits on its part (the seated rule): a clip's port is the cable's centre, d/2 off the face the "
         f"cable is tied to (and up to {cr.SEAT_CLIP.value:g}mm more, aicad's own); a terminal's port is where the "
         "cable enters it, within its allowance of the part it sits on; a junction's likewise. A board's terminals "
-        "are ports of its tray: the board, jointed to the tray, counts as their part.", more="    "),
+        "are ports of its tray: the board, jointed to the tray, counts as their part. The parts a stop sits on (its "
+        "own and those jointed to it that the same motions move) are one rule for every check: turns never sweeps "
+        "the cable against them and clear reads it against them less d/2 at that stop, so a terminal on its "
+        "board's edge, its cable leaving along n, is clear in both.", more="    "),
     f"  slack={cr.SLACK.value:g} ({cr.SLACK_TYPICAL.title}'s {100 * cr.SLACK.value:g}%, on free spans only), "
     "loop= a service loop (none by",
-    "    default: no standard gives one), length= a cable already cut, current= the amps where no motor at its ends,",
-    "    or at a cable joined to it through a junction, gives them.",
+    "    default: no standard gives one), length= a cable already cut, current= its current in amps (10.4*A: aicad's",
+    "    A) where no motor at its ends, or at a cable joined to it through a junction, gives them.",
     "  The cables (aicad catalog cable): igus chainflex CF9, CF10, CF5, CF130.UL and LAPP's FD, each with its od, its",
     "    bend factors moving and fixed and its g/m; a stepper's stock lead (LEAD_17HS19, LEAD_23HS22: Nema(...,",
     "    lead=)). Your own: CableSpec(name=\"MY_CABLE\", od=6*mm, cores=4, k_moving=7.5, k_fixed=4, source=\"its",
@@ -274,8 +283,11 @@ _CABLES = (
         "way it turns between two samples (its length jumps there, or a pose is too tight to turn at), the step is "
         f"refined down to {cable_path.FINE.value:g}mm (aicad's own sampling, as the 1mm is), so only a jump or a "
         "tight pose narrower than that, or one inside a box of several motions' cell crossing none of its edges, can "
-        f"be missed; past {cable_path.MAX_POSES:,} poses every step widens together, and the length line gives the "
-        "step and the bound. Drawn taut: the slack line says how much a span gains at its shortest."),
+        "be missed. Off a plane where a span's way of turning ends is read to first order (how fast its straight "
+        "and its arcs' turns change), taken at half: a tight pose narrower than a step can still be missed where they "
+        f"change faster than twice that. Past {cable_path.REFINE_MAX:,} refining solves on a span the refinement "
+        f"stops wider, and past {cable_path.MAX_POSES:,} poses every step widens together: the length line gives the "
+        "step reached and the bound. Drawn taut: the slack line says how much a span gains at its shortest."),
     "",
     "Junctions: a stock lead is not chain-rated (a lead through a chain is bad-cable). End it at a port on the",
     "carriage before the chain, shared with the chain cable's start (its terminal a JST XH pair), and run the chain",
@@ -300,7 +312,8 @@ _CABLES = (
         "turn, seated (every stop on its part, above), clear (each free span, as built, no more than "
         f"{cr.CONTACT.value:g}mm, aicad's own, into a part that never moves apart from it, nor into the parts its "
         "stops sit on away from those stops, and a span whose ends move apart against its stops' parts at each pose "
-        "it is sampled at too (not between them; at most 1,000 spread over a larger grid): a cable lying on a face "
+        "of its sampled grid and its worst and shortest too (not between them; at most 1,000 spread over a larger "
+        "grid): a cable lying on a face "
         "passes, one through the frame fails, naming the overlap: add a clip; the other parts that move apart from "
         "it are turns'; a free span against its own chain is read by neither), rated (cable-unrated), reaches (a "
         "stock lead or length=: if short, a junction nearer the motor and an extension Cable, or for a length= "
@@ -330,6 +343,12 @@ _CABLES = (
     "<root>.harness.yml (a WireViz harness; aicad runs wireviz on it when it is on PATH: pipx install wireviz). It",
     "reads cables_ok's records, so a failing cables_ok writes nothing (export-blocked). --no-checks skips the checks",
     "for stl, 3mf and step (a large model's checks are most of its build).",
+    *_wrapped(
+        "A harness connector has its terminal's pins where the terminal gives them (HARWIN_254: 4), else one per "
+        "core used, said in its notes: JST_XH and the like come in many sizes, so give a 3-pin one as "
+        "hardware=replace(JST_XH, pins=3) (from dataclasses import replace). A cable lands the cores both its ends "
+        "take, pin i to wire i: a 4-core cable on a 3-pin housing has its 4th core cut back, said on the cable.",
+        indent=""),
     "",
     "A worked axis (aicad builds it in its tests):",
     *("  " + line if line else "" for line in CABLE_EXAMPLE.splitlines()),

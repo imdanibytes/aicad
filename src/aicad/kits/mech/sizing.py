@@ -17,6 +17,7 @@ from aicad.core.graph import ModelError
 from aicad.core.part import Part, PartPattern
 from aicad.core.units import Quantity, force_text, require, value_text
 from aicad.errors import caller_source
+from aicad.checks import declares
 
 __all__ = ["Drives", "Lifts", "Sag", "drives", "force_text", "lifts", "sag", "torque_text"]  # force_text: units'
 
@@ -131,6 +132,7 @@ def _load(load, what: str, source):
                f"{value_text(load)}", source)
 
 
+@declares
 def drives(motor, load, *, accel, speed, safety=None, via=None, closed_loop=False, friction=None, supply=None,
            force=None, counter=None, name: str | None = None) -> Drives:
     """`motor` (a `Nema` child) drives `load` at `accel` and `speed` (G2b spec §3, Oriental Motor's chain): `load` a
@@ -225,6 +227,7 @@ def drives(motor, load, *, accel, speed, safety=None, via=None, closed_loop=Fals
                   name=name, source=source)
 
 
+@declares
 def sag(rod, load, span=None, *, limit=None, share=None, name: str | None = None) -> Sag:
     """`rod` (a `Rod` child) under `load` (a `Slide`: its moving mass; child parts; or a mass), `share`d by the rods
     carrying it (default: the slide's rides that are rods, else 1), as a point load at mid-span, plus its own weight:
@@ -250,6 +253,7 @@ def sag(rod, load, span=None, *, limit=None, share=None, name: str | None = None
     return Sag(rod, load, span, limit, share, name=name, source=source)
 
 
+@declares
 def lifts(servo, load, arm=None, *, preload=None, name: str | None = None) -> Lifts:
     """`servo` (a `Servo` child) lifts `load` (a `Follower`: its moving mass; child parts; or a mass) on `arm` (default
     the horn's, when the load rides on a `ServoHorn`): F x arm against half its stall torque (the half unverified:

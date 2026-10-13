@@ -155,6 +155,7 @@ def structure_text() -> str:
         "  placed by joint(self.beam.slot_y0, self.nut.slot) or .at(), joins its profile: capacity-unknown (Misumi",
         "  rates a bracket with its screws and nuts, not a nut's hold alone). A screw between two metal parts (a",
         "  bracket into a T-nut, a BK10 on a plate) is capacity-unknown: the ratings above are the plastic's.",
+        "  Put a frame's T-nuts and brackets on its path: off it they join nothing, and holds fails naming them.",
         "  feet_ok(self) puts the machine's weight on its rated feet (aicad help cutting).",
         "",
         "Seams (fdm.split)",

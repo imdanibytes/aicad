@@ -121,9 +121,10 @@ def _service_temp(part, g, name: str, profile) -> tuple[float, str]:
     return got.value, "room"
 
 
-def _cases(node, decl, declared, g, path: list, reader, profile) -> list[Case]:
+def _cases(node, decl, declared, g, path: list, reader, profile, lost: list | None = None) -> list[Case]:
     """The load cases `decl` checks: each belt alone (its tension), the weight, each drive's peak, the agent's loads
-    by kind; `loads=` narrows them."""
+    by kind; `loads=` narrows them. A case none of whose loads reaches the path is left out, its loads `(Force, why)`
+    kept in `lost` (R1 batch 9: `measure_holds` fails on them when no case is left)."""
     from aicad.kits.mech.belt import Belt
     from aicad.kits.mech.sizing import Drives
     from aicad.structure.holds import WEIGHT, Load
@@ -154,6 +155,8 @@ def _cases(node, decl, declared, g, path: list, reader, profile) -> list[Case]:
                              "off the path, joined to nothing on it"))
         if carried:
             cases.append(Case(name, kind, carried, balanced(carried), left, belt, tension))
+        elif lost is not None:
+            lost.extend(left)
 
     for belt in want_belts:  # A1: named by its path below the checking node (two placed copies are two)
         tension = (belt.tension if getattr(belt, "tension", None) is not None else belt.spec.t_general).value
@@ -751,17 +754,23 @@ def measure_holds(node, decl, profile, declared=(), reader=None):
         return _result(node, decl, FAIL, why)
     links = _path_links(g, path)
     lonely = _disconnected(path, links)
+    between = _between(g, path, lonely) if lonely else []
+    unread = _t_slot(g, path + between, links)
+    if unread:  # R1 batch 9: members joined only by T-slot hardware off the path, touching or apart, say it alike
+        return _result(node, decl, FAIL, _t_slot_text(g, path, lonely, between, unread), code="bad-load")
     if lonely:
+        named = (f" (off it: {', '.join(between)}): {_holds_call(path + between)}" if between else "")
         return _result(node, decl, FAIL, f"the path is not connected: {', '.join(lonely)} joins none of "
                        f"{', '.join(p for p in path if p not in lonely)} (no screw, contact, press fit, sliding fit "
-                       f"or joint() between them): list the parts between, or join them",
+                       f"or joint() between them): list the parts between{named}, or join them",
                        code="bad-load")
+    lost: list = []
     try:
-        cases = _cases(node, decl, declared, g, path, reader, profile)
+        cases = _cases(node, decl, declared, g, path, reader, profile, lost)
     except LoadError as err:
         return _result(node, decl, FAIL, err.message, code="bad-load")
-    if not cases:
-        return _result(node, decl, PASS, "no load reaches the path: nothing to hold")
+    if not cases:  # R1 batch 9: it passed "nothing to hold" (probe a's tip load on a beam that never carried it)
+        return _result(node, decl, FAIL, _unreached_text(g, path, lost), code="bad-load")
     try:
         held = _supports(node, decl, g, path) if decl.supports or any(not c.balance for c in cases) else []
     except LoadError as err:
@@ -905,6 +914,114 @@ def _slide_rating(s, tf, r, path, profile, over: dict, warns: list, inputs: list
         over[id(s)] = (force, f"the sliding joint {s.a}–{s.b} bears {_n(force)} on its {s.d:g} x {s.length:.3g}mm "
                               f"bore {at}, over {_n(allow)} ({data.name}'s {data.compressive.value:g}MPa, {_sc(data)}, "
                               f"/ SF {sf.value:g}): a longer bore, or a linear bearing")
+
+
+def _holds_call(names) -> str:
+    """A holds call on `names` (the checking node's children) as the agent writes it, loads and supports elided."""
+    return f"holds({', '.join('self.' + n for n in names)})"
+
+
+def _route(g, start: str, path) -> tuple:
+    """The parts off `path` on a shortest route from child `start` to a part on it, `start` first (structural parts
+    only: not a belt, not a foot); () when none reaches it."""
+    from collections import deque
+
+    from aicad.kernel.loads import _structural
+    from aicad.parts import Foot
+
+    seen, queue = {start: (start,)}, deque([start])
+    while queue:
+        cur = queue.popleft()
+        for nb in g.neighbours(cur):
+            if nb in seen or not _structural(g, nb) or isinstance(g.kids[nb].part, Foot):
+                continue
+            if nb in path:
+                return seen[cur]
+            seen[nb] = seen[cur] + (nb,)
+            queue.append(nb)
+    return ()
+
+
+def _between(g, path: list, lonely: list) -> list:
+    """The parts off the path on a shortest route joining each part of `lonely` to the rest (R1 batch 9: "list the
+    parts between" names them), in route order, each once."""
+    out: list = []
+    for p in lonely:
+        rest = [x for x in path if x not in lonely]
+        route = _route(g, p, rest)
+        out += [x for x in route[1:] if x not in path and x not in out]
+    return out
+
+
+def _t_slot(g, members: list, links: dict) -> list:
+    """R1 batch 9: the pairs of `members` that share no joint holds reads (no screw, press fit, sliding fit or
+    joint() between them: a contact at most) while T-slot hardware off them joins them (`TNut`s in their slots,
+    `Bracket`s, screwed to each other): `[(a, b, touching, hardware)]` in members' order. Batch 8 reads such a joint
+    only with its hardware on the path; off it, b's and c's frames passed "4 parts, 0 joints" on their contacts."""
+    from aicad.parts import Bracket, TNut
+
+    on = set(members)
+    hardware = [n for n, k in g.kids.items() if n not in on and isinstance(k.part, (TNut, Bracket))]
+    out, seen = [], set()
+    for start in hardware:
+        if start in seen:
+            continue
+        group, todo = {start}, [start]  # one connected group of hardware (in the tree's order), the members it joins
+        while todo:
+            for nb in g.neighbours(todo.pop()):
+                if nb in hardware and nb not in group:
+                    group.add(nb)
+                    todo.append(nb)
+        seen |= group
+        held = [m for m in members if any(g.link(h, m) for h in group)]
+        for a, b in combinations(held, 2):
+            link = links.get((a, b)) or links.get((b, a)) or g.link(a, b)
+            if link.screws or link.touch is not None or link.jointed is not None or link.slides:
+                continue
+            for row in out:
+                if row[:2] == (a, b):
+                    row[3].extend(h for h in hardware if h in group and h not in row[3])
+                    break
+            else:
+                out.append((a, b, bool(link.contacts), [h for h in hardware if h in group]))
+    return out
+
+
+def _t_slot_text(g, path: list, lonely: list, between: list, unread: list) -> str:
+    """The T-slot refusal (R1 batch 9), alike for members that touch and members apart: which pairs, what joins
+    them off the path, and the call with the parts between and the hardware on it."""
+    touching = [(a, b, hw) for a, b, touch, hw in unread if touch]
+    apart = [(a, b, hw) for a, b, touch, hw in unread if not touch]
+    said = []
+    if lonely and between:
+        rest = [p for p in path if p not in lonely]
+        said.append(f"{', '.join(lonely)} joins {', '.join(rest)} only through {', '.join(between)}, off the path")
+    for rows, how in ((touching, "only touch"), (apart, "do not touch")):
+        if rows:
+            pairs = " and ".join(f"{a}–{b}" for a, b, _ in rows)
+            hw = [h for h in g.kids if any(h in hs for *_, hs in rows)]
+            said.append(f"{pairs} share no joint on the path: they {how}, joined by T-slot hardware off it "
+                        f"({', '.join(hw)})")
+    hardware = [h for h in g.kids if any(h in hs for *_, hs in unread)]  # in the tree's order
+    call = _holds_call(list(dict.fromkeys(path + between + hardware)))
+    return (f"{'; '.join(said)}. T-slot joints (a T-nut in its slot, a bracket) are read only on the path, their "
+            f"capacity unknown until R2's joint_ok: put them on it, {call} with the same loads and supports")
+
+
+def _unreached_text(g, path: list, lost: list) -> str:
+    """No load reaches the path (R1 batch 9: it passed "nothing to hold"): each load, the part it is on, why it
+    stays off, and the call with the parts it goes through on the path."""
+    said, add = [], []
+    for f, why in lost:
+        said.append(f"{_n(float(np.linalg.norm(f.force)))} ({f.what}, on {f.part}: {why})")
+        add += [x for x in _route(g, f.part, path) if x not in path and x not in add]
+    loads = "; ".join(said) or "no load given acts on any part"
+    if not add:  # joined to nothing on it: listing it would leave the path unconnected
+        loaded = list(dict.fromkeys(f.part for f, _ in lost))
+        return (f"no load reaches the path: {loads}. Nothing on the path carries it: join "
+                f"{', '.join(loaded) or 'the loaded part'} to a part on the path, or load a port of a part on it")
+    return (f"no load reaches the path: {loads}. Nothing on the path carries it: put {', '.join(add)} on the path, "
+            f"{_holds_call(path + add)}, or load a port of a part on it")
 
 
 def _disconnected(path: list, links: dict) -> list:
@@ -1153,8 +1270,11 @@ def _section_text(st) -> str:
                 f"{sec.i2_eff:.3g}mm⁴ ({how}), J {sec.j:.3g}mm⁴ ({j_how}); von Mises of N/A + M·c/I and 1.5V/A + "
                 f"T·t/J with t the outline's smaller side (conservative: an open profile's walls are thinner) at the "
                 f"section's edge{kt}")
+    # R1 batch 9 (probe c): only a section with an infill core is an effective one; a metal's, or a print's at full
+    # infill, is its solid section (it read "walls round an infill core" on 6061)
+    how = "effective: walls round an infill core" if sec.core else "the solid section"
     return (f"section: A {record_text(Quantity(sec.area_eff, 'area'))}, I1 {sec.i1_eff:.3g}mm⁴, I2 {sec.i2_eff:.3g}mm⁴ "
-            f"(effective: walls round an infill core), J {sec.j:.3g}mm⁴ ({sec.kind}); von Mises of N/A + M·c/I and "
+            f"({how}), J {sec.j:.3g}mm⁴ ({sec.kind}); von Mises of N/A + M·c/I and "
             f"1.5V/A + T·t/J at the section's edge{kt}")
 
 

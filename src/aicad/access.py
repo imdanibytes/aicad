@@ -25,6 +25,7 @@ from aicad.catalog import UNC6_32, Bolt, WoodScrew
 from aicad.core.graph import ModelError
 from aicad.core.units import Quantity, deg, require, value_text
 from aicad.errors import caller_source
+from aicad.checks import declares
 
 TILT_STEPS = 12  # azimuths a ball-end key's tilts are tried at (and the default tool's, to name one in a fix)
 PH1_UP_TO = 3.6  # mm: a Phillips screw up to this diameter (#6, M3.5) takes a PH1, a larger one a PH2 (typical)
@@ -238,6 +239,7 @@ def any_of(positions) -> AnyOf:
     return AnyOf(tuple(out))
 
 
+@declares
 def reach(holes, tool=None, room=None, *, at=None, without=None, desk=True, name: str | None = None):
     """Each screw of `holes` can be driven (D1 spec §3): `holes` a `hole.clearance` Holes of a direct child (each of
     its holes; a part pattern instance's too), a direct child's frame port whose `hardware` is a screw (a coupler's

@@ -400,7 +400,7 @@ def _moved_belts(node, moves) -> list:
     from aicad.kits.mech.belt import Belt
 
     return [u.part for u in _units_of(node).values() if isinstance(u.part, Belt)
-            and any(rel(node, p) in moves for p in (*u.part.wrap_parts, *u.part.end_owners))]
+            and any(rel(node, p) in moves for p in (*u.part.wrap_parts, *u.part.clamp_owners))]
 
 
 def positions_named(node, decl) -> None:

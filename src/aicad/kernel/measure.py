@@ -78,8 +78,8 @@ from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Compound
 
 from aicad.checks import (FAIL, PASS, BeltRule, Check, CheckResult, Composed, Declaration, Fits, Gap, HoleCheck,
-                          MaxOverhang, MinWall, NoInterference, PartDistance, Reach, RigidSweep, Roll, Rotate,
-                          ScrewFits, Shift, Spin, StackCheck, Swept, ThreadsMate, short_name)
+                          MaxOverhang, MinWall, NoInterference, PartDistance, Reach, Refused, RigidSweep, Roll,
+                          Rotate, ScrewFits, Shift, Spin, StackCheck, Swept, ThreadsMate, short_name)
 from aicad.core.datums import Datum, DatumRef
 from aicad.core.graph import EncapsulationError, ModelError, Ref
 from aicad.timing import span, timed
@@ -249,6 +249,8 @@ def _phase_hint(node: Built, decl: NoInterference, result: CheckResult, mates: d
 
 def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | None = None,
              mates: dict | None = None, declared: list | None = None) -> CheckResult:
+    if isinstance(decl, Refused):  # R1 batch 9: refused at its line in checks(): this check's failure alone
+        raise decl.error
     if isinstance(decl, Check):
         return _check(node, decl)
     if isinstance(decl, (NoInterference, Fits, PartDistance, StackCheck)):
@@ -1255,7 +1257,7 @@ class _Unit:
     many and local already; dividing them was most of a cold `turns`)."""
 
     def __init__(self, built: Built, divide: bool = True):
-        self.built, self.shape = built, _shape(built)
+        self.built, self.shape = built, _outward(_shape(built))
         self.faces = []
         for face in faces_of(_divided(self.shape) if divide else self.shape):
             box = Bnd_Box()
@@ -1278,11 +1280,18 @@ class _Unit:
             for solid in self.solids:
                 classifier = BRepClass3d_SolidClassifier()
                 classifier.Load(solid)
-                self._classifiers.append(classifier)
+                box = Bnd_Box()
+                BRepBndLib.Add_s(solid, box, False)
+                box.Enlarge(_EPS)
+                self._classifiers.append((classifier, box))
         back = None if trsf is None else trsf.Inverted()
         for p in points:
             q = p if back is None else p.Transformed(back)
-            for classifier in self._classifiers:
+            for classifier, box in self._classifiers:
+                # OCCT-045 (R1 batch 9): a point off the solid's box is outside it, asked or not. The classifier
+                # skips its own box test for a solid it loads as a hole in space, and calls every such point IN
+                if box.IsOut(q):
+                    continue
                 classifier.Perform(q, _EPS)
                 if classifier.State() == TopAbs_IN:
                     return True
@@ -1375,6 +1384,25 @@ class _Unit:
     def origin_at(self, trsf: gp_Trsf | None) -> gp_Pnt:
         """The unit's origin (its part's frame's), moved by `trsf`."""
         return self.origin if trsf is None else self.origin.Transformed(trsf)
+
+
+def _outward(shape):
+    """`shape` with each inside-out solid (a negative volume: its faces turned in) reversed to the solid it bounds
+    (OCCT-045, R1 batch 9): a classifier reads an inside-out solid as a hole in space, everything outside it IN, and
+    `BRepExtrema_DistShapeShape` reads 0 to anything outside it; a sweep read two solids 168mm apart as touching."""
+    solids = solids_of(shape)
+    flipped = []
+    for solid in solids:
+        props = GProp_GProps()
+        BRepGProp.VolumeProperties_s(solid, props)
+        flipped.append(props.Mass() < 0)
+    if not any(flipped):
+        return shape
+    builder, out = BRep_Builder(), TopoDS_Compound()
+    builder.MakeCompound(out)
+    for solid, inside_out in zip(solids, flipped):
+        builder.Add(out, solid.Reversed() if inside_out else solid)
+    return out
 
 
 _PIECES = 16  # `_divided`: the largest face is cut into about this many pieces
@@ -1810,7 +1838,7 @@ class _Bands:
         """`(each owner's translation less the first's, the first's)` for the belt's wraps and clamps' owners at
         `moves`, rounded to 1e-9mm; None when one of them turns (only a translation moves a solve rigidly)."""
         found = []
-        for part in (*belt.wrap_parts, *belt.end_owners):
+        for part in (*belt.wrap_parts, *belt.clamp_owners):  # R1 batch 9: what holds each clamp, as it moves
             trsf = moves.get(rel(self.node, part))
             if trsf is None:
                 found.append((0.0, 0.0, 0.0))
@@ -2317,7 +2345,10 @@ def _leaf_keys(node: Built, part, decl: Declaration) -> list[str]:
     key = rel(node, part)
     if getattr(part, "kind", None) != "assembly":
         return [key]
-    return [key, *(rel(node, b.part) for b in units(_unit_of(node, part, decl)).values())]
+    # R1 batch 9 (W1 feasibility): its sub-assemblies too, so a port one of them owns moves with it
+    found = _unit_of(node, part, decl)
+    nested = [rel(node, b.part) for b in _walk(found) if b is not found and b.part.kind == "assembly"]
+    return [key, *nested, *(rel(node, b.part) for b in units(found).values())]
 
 
 def _step_moves(node: Built, decl: RigidSweep, motions) -> dict:

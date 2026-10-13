@@ -71,7 +71,9 @@ class UnknownPathError(AicadError):
 _DERIVED: tuple[tuple[type, dict[str, int]], ...] = (
     (Shell, {"inner": 1}), (_EdgeFeature, {"face": 2}), (Split, {"below": 1, "above": 1}))
 
-_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+# R1 batch 9: a name may hold a "-" between its characters (a port of your own, port("mount-a", ...), which port()
+# takes); a sign starts no name, so a selector's direction (face(-x)) and a key ([-u]) read as before
+_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*")
 _INDEX = re.compile(r"\d+")
 _AXIS = re.compile(r"[+-][xyz]")
 _NUMBER = re.compile(r"\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?\s*")

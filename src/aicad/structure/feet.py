@@ -9,6 +9,7 @@ from aicad.core.graph import ModelError
 from aicad.core.part import Assembly
 from aicad.core.units import value_text
 from aicad.errors import caller_source
+from aicad.checks import declares
 
 __all__ = ["FeetOk", "feet_ok"]
 
@@ -23,6 +24,7 @@ class FeetOk(Declaration):
         return "feet_ok"
 
 
+@declares
 def feet_ok(machine, *, name: str | None = None) -> FeetOk:
     """The machine's weight over its feet (the `aicad.parts.Foot`s below it, at any depth, whose bottoms lie on the
     plane it stands on: the lowest foot's, within 0.1mm; a bumper on a lid or a side is no support, named as left

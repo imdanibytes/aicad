@@ -15,6 +15,7 @@ from aicad.core.part import Port, export_target
 from aicad.core.units import value_text
 from aicad.core.xyz import PartPoint
 from aicad.errors import caller_source
+from aicad.checks import declares
 
 
 ONCE = "give each axis once; for a dual-drive gantry, the one slide that carries it"  # batch 7 (I9)
@@ -41,6 +42,7 @@ class Covers(Declaration):
         return f"covers({short_name(self.tip.owner)}.{self.tip.name}, {what})"
 
 
+@declares
 def covers(tip, area, *, by, on=None, name: str | None = None) -> Covers:
     """The `tip` (a frame or datum port of a child: an `EndMill`'s `tip`) reaches all of `area` (a face port of a
     child, its face's extent in its plane; or two `xyz` corners of a rectangle in the checking assembly's axes, on

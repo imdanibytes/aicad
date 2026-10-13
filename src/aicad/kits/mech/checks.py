@@ -64,6 +64,7 @@ from aicad.kits.mech.slide import Slide
 from aicad.kits.mech.spec import GearError
 from aicad.kits.mech.train import Train, order_fault, pair_relation
 from aicad.kits.mech.worm import WormPair
+from aicad.checks import declares
 
 MESH_TOL = 0.02 * mm  # meshes' default tolerance on the flank gap
 # The slack: above the splines' overlap at zero backlash (about 2.9µm at module 1.5, about 0.002·module; G1 Task 3
@@ -120,6 +121,7 @@ def _angle(value: object, what: str, source: str | None) -> Quantity:
     return value
 
 
+@declares
 def meshes(a, b, mesh, *, tol=MESH_TOL, name: str | None = None) -> PartDistance:
     """Each gear of `a` against each of `b` (direct children; a pattern's
     instances), as placed: the smallest distance is `mesh.flank_gap` within
@@ -269,6 +271,30 @@ def _leaves(parts) -> tuple:
     return tuple(out)
 
 
+def _assemblies(parts) -> tuple:
+    """The sub-assemblies among `parts` and every one below them (R1 batch 9: a port an assembly owns moves as it
+    does, so a sweep keys it as `Slide.to()` does)."""
+    out = []
+
+    def walk(a):
+        out.append(a)
+        for c in a.children.values():
+            if c.kind == "assembly":
+                walk(c)
+
+    for p in parts:
+        if getattr(p, "kind", None) == "assembly":
+            walk(p)
+    return tuple(out)
+
+
+def _clamp_parts(belt) -> tuple:
+    """The parts a belt's clamps sit on, which its sweep leaves out: its ports' owners as given and what a forwarded
+    port follows down to (`clamp_owners`), parts only. A clamp on a frame port an assembly owns leaves out none of
+    that assembly's parts (R1 batch 9 review: skipping them all passed a wall the head carries across the run)."""
+    return tuple(p for p in (*belt.end_owners, *belt.clamp_owners) if getattr(p, "kind", None) != "assembly")
+
+
 def _still(assembly, moving, rides) -> tuple:
     """The units of `assembly` (`_units`) that do not move, are no `Tool` and are not ridden on (D1 Decision 26); a
     moving or ridden sub-assembly's parts with it (`_leaves`)."""
@@ -281,9 +307,9 @@ def _moving_belts(assembly, moving) -> tuple:
     re-solved at every step (its band deforms)."""
     from aicad.kits.mech.belt import Belt
 
-    ids = {id(p) for p in _leaves(moving)}
+    ids = {id(p) for p in (*_leaves(moving), *_assemblies(moving))}  # R1 batch 9: a clamp an assembly holds
     return tuple(c for c in _units(assembly) if isinstance(c, Belt)
-                 and any(id(p) in ids for p in (*c.wrap_parts, *c.end_owners)))
+                 and any(id(p) in ids for p in (*c.wrap_parts, *c.clamp_owners)))
 
 
 def _belt_pairs(assembly, belts, rides) -> tuple:
@@ -292,7 +318,8 @@ def _belt_pairs(assembly, belts, rides) -> tuple:
     out = []
     units = _units(assembly)
     for i, belt in enumerate(belts):
-        skip = {id(p) for p in (belt, *belt.wrap_parts, *belt.end_owners, *_leaves(rides))} | {id(b) for b in belts[:i]}
+        skip = {id(p) for p in (belt, *belt.wrap_parts, *_clamp_parts(belt), *_leaves(rides))}
+        skip |= {id(b) for b in belts[:i]}
         out += [(belt, c) for c in units if id(c) not in skip]
     return tuple(out)
 
@@ -307,9 +334,10 @@ def _stroke(assembly, translating, rest, at, n: int, span: float, extra, rides, 
     part: the kernel re-solves its band at every step and probe (`RigidSweep.belts`), swept against all but its
     wraps, its clamps' owners and the rides. `extra` (`also=`'s pairs) are named (`_named`)."""
     ts = tuple(k / n for k in range(n + 1))
+    held = _assemblies(translating)  # R1 batch 9: a clamp on a moving assembly itself moves the belt too
     translating = _leaves(translating)  # A1: a moving sub-assembly is swept by its parts
     movers = (*translating, *(m for pair in rest for m in pair))
-    belts = _moving_belts(assembly, movers)
+    belts = _moving_belts(assembly, (*movers, *held))
     still = tuple(c for c in _still(assembly, translating, rides) if c not in belts)
     pairs = tuple(rest) + tuple((m, s) for m in translating for s in still) + tuple(extra)
     pairs += _belt_pairs(assembly, belts, rides)
@@ -891,7 +919,7 @@ def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
     belts = [c for c in units if isinstance(c, Belt)]
     deform = {}
     for belt in belts:
-        own = (*belt.wrap_parts, *belt.end_owners)
+        own = (*belt.wrap_parts, *_leaves(belt.clamp_owners))  # R1 batch 9: the parts holding its clamps
         rigid = frozenset(k for k, s in enumerate(slides) if all(p in _leaves(s.moving) for p in own))
         bend = frozenset(k for k, s in enumerate(slides) if any(p in _leaves(s.moving) for p in own)) - rigid
         deform[belt] = (rigid, bend)
@@ -902,7 +930,7 @@ def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
     classes: dict = {}
     for i, a in enumerate(children):
         for b in children[i + 1:]:
-            if any(isinstance(x, Belt) and y in (*x.wrap_parts, *x.end_owners) for x, y in ((a, b), (b, a))):
+            if any(isinstance(x, Belt) and y in (*x.wrap_parts, *_clamp_parts(x)) for x, y in ((a, b), (b, a))):
                 continue
             if frozenset((id(a), id(b))) in asked:  # also=: its own class, below, along every slide that moves it
                 continue
@@ -968,7 +996,9 @@ def _moves_at(slides, positions) -> dict:
 
     out = {}
     for s, p in zip(slides, positions):
-        for m in _leaves(s.moving):
+        # R1 batch 9 (W1 feasibility): a moved sub-assembly and those below it too, as `Slide.to()` keys them (a
+        # port on an assembly itself stayed where it was built, 150mm off)
+        for m in (*_leaves(s.moving), *_assemblies(s.moving)):
             out.setdefault(id(m), (m, []))[1].append(s.shift(p))
         for c in s.chains:
             out.setdefault(id(c), (c, []))[1].append(s.half(p))
@@ -993,6 +1023,7 @@ def _line(s, others, n: int):
     return at, tuple(k / n for k in range(n + 1)), s.hi - s.lo
 
 
+@declares
 def turns(first, second, mesh=None, *, sun=None, planets=None, ring=None, crank=None, steps=None, over=None,
           also=None, allow=None, name: str | None = None) -> RigidSweep | Swept:
     """The gears turn (spec §2.6, G2a §3.4), by rigid transforms of the evaluated solids, never a rebuild:

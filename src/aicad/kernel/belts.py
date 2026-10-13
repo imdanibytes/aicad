@@ -137,6 +137,15 @@ class Solved:
         return [(self.plane.to3(s.start), self.plane.to3(s.end)) for s in self.path.spans]
 
 
+def _key(node: Built, port) -> str:
+    """The moves key of what holds `port` (R1 batch 9, W1 feasibility): its own part's or assembly's path below
+    `node`, a forwarded port followed down to the port it re-exposes (its owner as given, the forwarding assembly,
+    is no unit, so no step moved it)."""
+    from aicad.core.part import port_origin
+
+    return rel(node, port_origin(port).owner)
+
+
 def wrap_frame(node: Built, wrap, moves: dict | None = None, source: str | None = None) -> tuple[tuple, tuple]:
     """`(origin, axis)` of a wrap's belt mid-plane: a pulley's or an idler's `belt` port; a bearing stack's
     bearings' `centre` ports, averaged (the stack's middle). A stack whose bearings are not on one axis (a centre more
@@ -145,7 +154,7 @@ def wrap_frame(node: Built, wrap, moves: dict | None = None, source: str | None 
     ports = [wrap.part.belt] if wrap.spec.kind != "bearing" else [p.centre for p in wrap.parts]
     for port in ports:
         frame = port_frame(node, port)
-        trsf = None if moves is None else moves.get(rel(node, port.owner))
+        trsf = None if moves is None else moves.get(_key(node, port))
         found.append(_moved(frame.origin, frame.n, trsf))
     (o0, a0), cos_tol = found[0], math.cos(math.radians(AXIS_TOL))
     a0 = _unit(a0)
@@ -173,7 +182,7 @@ def end_exits(node: Built, port, moves: dict | None = None) -> list[tuple[tuple,
     from aicad.hole.make import CLAMP_DEPTH, clamp_axes, clamp_pitch_offset
 
     frame = port_frame(node, port)
-    trsf = None if moves is None else moves.get(rel(node, port.owner))
+    trsf = None if moves is None else moves.get(_key(node, port))
     ref = port.ref
     if isinstance(ref, Holes) and ref.spec is not None and ref.spec.purpose == "belt_clamp":
         spec = ref.spec

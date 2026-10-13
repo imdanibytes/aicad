@@ -6,8 +6,10 @@ from aicad.core.graph import ModelError
 from aicad.core.units import value_text
 from aicad.errors import caller_source
 from aicad.thread.feature import Thread
+from aicad.checks import declares
 
 
+@declares
 def threads_mate(screw, nut, *, name: str | None = None) -> ThreadsMate:
     """The screw's thread mates with the nut's (G2a spec §2.3): `screw` a `Thread` of one direct child
     (`self.screw.thread`), `nut` a `Holes` made from `hole.tapped(...)` of another (`self.nut.tapped`). Measured

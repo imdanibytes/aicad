@@ -1811,6 +1811,7 @@ class _Bands:
         self._plans: dict = {}  # W1: each cable's plan, read once as built
         self.allowed: dict = {}  # R1 (`_allowed`): (id(x part), id(y part)) -> (side, shift) or None
         self.trayed: dict = {}  # R1 batch 7 (`_trayed`): the same, for a drag chain and its tray
+        self.mount_ends: dict = {}  # W1 fix batch 5 (`_mounted`): (id(chain), id(part)) -> `_mount_end`'s
         self._shapes = store.setdefault("shapes", {})  # (belt path, owners' moves less the first's) -> [its
         # translation, the Solved, its _Unit or None until asked]
         self._built = store.setdefault("built", {})  # belt path -> its open length as built
@@ -2657,21 +2658,77 @@ def _mount_of(chain, part) -> str | None:
     return next((end for end, p in chain.mounts if p is part), None)
 
 
+def _touched_end(chain: Built, part: Built) -> str | None:
+    """W1 fix batch 5 (cable-probe b: a riser placed by .at() under the moving bracket, 0.01mm from the chain's end,
+    cost its sweep 10,350 chain rebuilds): the bracket ("fixed" or "moving") whose box (`kernel.chains.bracket_box`,
+    the chain's section at the port, grown `MOUNT_TOUCH`) the placed `part` touches as built, else None."""
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+
+    from aicad.kernel.chains import bracket_box
+
+    shape = part.shape
+    if shape is None or shape.IsNull():
+        return None
+    mine = Bnd_Box()
+    BRepBndLib.Add_s(shape, mine)
+    for end in ("moving", "fixed"):
+        lo, hi = bracket_box(chain.part, end)
+        box = BRepPrimAPI_MakeBox(gp_Pnt(*lo), gp_Pnt(*hi)).Shape()
+        if chain.placement is not None:
+            box = box.Moved(TopLoc_Location(chain.placement))
+        near = Bnd_Box()
+        BRepBndLib.Add_s(box, near)
+        if mine.IsOut(near):
+            continue
+        found = BRepExtrema_DistShapeShape(shape, box)
+        if found.IsDone() and (found.InnerSolution() or found.Value() <= _EPS):
+            return end
+    return None
+
+
+def _mount_end(chain: Built, part: Built) -> tuple[str, str] | None:
+    """`(end, how)` when `part` is a mount of the drag chain `chain` (placed units): jointed to its `end` bracket's
+    port (`DragChain.mounts`, how "jointed"), else touching that bracket's box as built (`_touched_end`, how
+    "touching"); None for any other pair. Either is proved once from its bracket only while it moves with it at
+    every step (`_mounted`): a mount the bracket does not carry is swept as any part."""
+    from aicad.kernel.chains import is_chain
+
+    if not is_chain(chain.part) or part.part.kind == "assembly" or is_chain(part.part):
+        return None
+    end = _mount_of(chain.part, part.part)
+    if end is not None:
+        return end, "jointed"
+    tray = getattr(chain.part, "tray", None)
+    if tray is not None and _within(part.part.path, tray):
+        return None  # its tray, which it rests on (`_rests`)
+    end = _touched_end(chain, part)
+    return None if end is None else (end, "touching")
+
+
+def _built_at(node: Built, path: str) -> Built | None:
+    """The unit below `node` at the full `path` (a sample's names), else None."""
+    return next((b for b in _walk(node) if b.part.path == path), None)
+
+
 def _mounted(node: Built, decl: RigidSweep, bands: _Bands, x: Built, y: Built, steps: list,
              units: dict) -> tuple[str, str] | None:
     """`(chain path, mount path)` when `x`, `y` are a drag chain and one of its mounts (W1 Task 9b: a part jointed to
-    its bracket port), the mount moved as its bracket at every step (a fixed bracket's with the chain's rigid move, a
-    moving one's with that and its slide's travel along the runs) and clear of the chain's whole sweep from that
-    bracket (`_Bands.bracket_envelope`): proved once, left out of the steps, as a chain's tray is (`_rests`). A riser
-    on its port is 0.01mm from the chain's end at every step, which no bisection can prove apart (Decision 30's 223s
-    router). Else None: swept step by step (a mount that reaches under or over its run, or that another motion
-    moves)."""
+    its bracket port; W1 fix batch 5, `_mount_end`: or touching its bracket's box as built), the mount moved as its
+    bracket at every step (a fixed bracket's with the chain's rigid move, a moving one's with that and its slide's
+    travel along the runs) and clear of the chain's whole sweep from that bracket (`_Bands.bracket_envelope`):
+    proved once, left out of the steps, as a chain's tray is (`_rests`). A riser on its port is 0.01mm from the
+    chain's end at every step, which no bisection can prove apart (Decision 30's 223s router; cable-probe b's 10,305
+    chain rebuilds, its riser placed by .at()). Else None: swept step by step (a mount that reaches under or over its
+    run, or that another motion moves)."""
     from aicad.kernel.chains import runs_along
 
     for chain, mount in ((x, y), (y, x)):
-        end = _mount_of(chain.part, mount.part)
-        if end is None:
+        key = (id(chain.part), id(mount.part))
+        if key not in bands.mount_ends:  # W1 fix batch 5: jointed to a bracket's port, or touching its box
+            bands.mount_ends[key] = _mount_end(chain, mount)
+        if bands.mount_ends[key] is None:
             continue
+        end = bands.mount_ends[key][0]
         kc, km = rel(node, chain.part), rel(node, mount.part)
         if kc not in bands.chains:
             return None
@@ -2700,12 +2757,14 @@ def _mounted(node: Built, decl: RigidSweep, bands: _Bands, x: Built, y: Built, s
 def _mount_hint(node: Built, bad) -> str:
     """W1 Task 9b: a failure between a drag chain and one of its mounts says what a mount may be; "" for any other."""
     for c, m in ((bad.a, bad.b), (bad.b, bad.a)):
-        chain, mount = _by_path(node, c), _by_path(node, m)
-        end = _mount_of(chain, mount)
-        if end is not None:
-            return (f"; {short_name(mount)} is {short_name(chain)}'s mount (jointed to its {end} bracket): a mount "
-                    f"stands beyond the bracket's port (the chain stops 0.01mm short of it) and moves with it; one "
-                    f"that reaches under or over the chain, or that another motion moves, is swept as any part")
+        chain, mount = _built_at(node, c), _built_at(node, m)
+        found = None if chain is None or mount is None else _mount_end(chain, mount)
+        if found is not None:
+            end, how = found
+            why = f"jointed to its {end} bracket" if how == "jointed" else f"touching its {end} bracket as built"
+            return (f"; {short_name(mount.part)} is {short_name(chain.part)}'s mount ({why}): a mount stands beyond "
+                    f"the bracket's port (the chain stops 0.01mm short of it) and moves with it; one that reaches "
+                    f"under or over the chain, or that another motion moves, is swept as any part")
     return ""
 
 
@@ -2713,9 +2772,12 @@ def _rest_words(node: Built, chain: str, other: str) -> str:
     """How a pass names a drag chain's pair proved clear at once (`rested`): its tray it rests on (R1 batch 7), or a
     mount (W1 Task 9b) that holds its bracket."""
     c, o = _by_path(node, chain), _by_path(node, other)
-    if _on_tray(node, chain, other) is None and _mount_of(c, o) is not None:
-        return (f"; {short_name(o)} holds {short_name(c)}'s {_mount_of(c, o)} bracket, clear of the chain's whole "
-                f"sweep past it (measured once)")
+    if _on_tray(node, chain, other) is None:
+        bc, bo = _built_at(node, chain), _built_at(node, other)
+        found = None if bc is None or bo is None else _mount_end(bc, bo)
+        if found is not None:
+            return (f"; {short_name(o)} holds {short_name(c)}'s {found[0]} bracket, clear of the chain's whole sweep "
+                    f"past it (measured once)")
     return f"; {short_name(c)} rests on its tray {short_name(o)}, clear of it but for that (the chain's whole sweep, " \
            f"measured once)"
 

@@ -2,8 +2,10 @@
 mount, read from the joint graph (`DragChain.mounts`). `turns` proves a mount clear of the chain's whole sweep once,
 from its bracket (the chain's runs and bend as they go past it), and leaves it out of the steps, as it does the
 chain's tray: a riser 0.01mm from the chain's end (its ports' gap) cost the sweep a chain rebuild at every bisection
-(the router's Decision 30: 223s cold). A part the joint graph does not tie to a bracket, a mount that reaches under its
-run, or one another motion moves, is swept step by step as before."""
+(the router's Decision 30: 223s cold). W1 fix batch 5 (cable-probe b: a riser placed by .at() under the moving
+bracket cost 10,305 chain rebuilds): a part touching a bracket's box as built (`kernel.chains.bracket_box`) and moving
+with it is a mount too. A part near the chain but not at a bracket, a mount that reaches under its run, or one another
+motion moves, is swept step by step as before."""
 import pytest
 
 from aicad import Assembly, Box, Datum, Length, Part, build, joint, mm
@@ -140,14 +142,63 @@ def test_a_mount_on_the_fixed_bracket(probes):
     assert frozenset(("bench.chain", "bench.riser")) not in probes, probes
 
 
-def test_a_block_not_jointed_is_no_mount_and_fails_where_it_hits():
-    """The same block placed by .at() 2mm into the upper run's end: no joint ties it to a bracket, so it is swept as
-    any part and meets the chain as built."""
+def test_a_block_placed_on_the_bracket_is_its_mount_as_one_jointed_is(probes):
+    """W1 fix batch 5 (cable-probe b: its riser, placed by .at() under the moving bracket and carried with the
+    carriage, cost the root's turns 10,350 chain rebuilds): a part that touches a bracket's box as built
+    (`kernel.chains.bracket_box`) and moves with it is the chain's mount, as one jointed to the port is: proved
+    clear once and never read between the steps."""
+    c, result = _turns(_bench(how="at"))
+    assert result.built.children["chain"].part.mounts == ()  # no joint: its touch says it
+    assert c.passed, c.message
+    assert "riser holds chain's moving bracket, clear of the chain's whole sweep past it (measured once)" in \
+        c.message, c.message
+    assert frozenset(("bench.chain", "bench.riser")) not in probes, probes
+
+
+def test_a_block_touching_the_bracket_that_reaches_into_the_run_fails_where_it_hits():
+    """The same block placed by .at() 2mm into the upper run's end: its mount's proof fails, so it is swept as any
+    part, meets the chain as built, and says what a mount may be."""
     c, result = _turns(_bench(how="at"), ahead=2 * mm)
     assert result.built.children["chain"].part.mounts == ()
     assert not c.passed, c.message
     assert c.message.startswith("at carriage at -150mm, bench.chain and bench.riser touch or overlap"), c.message
-    assert "mount" not in c.message, c.message
+    assert "riser is chain's mount (touching its moving bracket as built): a mount stands beyond the bracket's " \
+        "port" in c.message, c.message
+
+
+class Hood(Part):
+    """A 20 x 28.2 x 10 block the carriage carries 0.5mm over the chain's upper run, 40mm from its moving bracket:
+    near the chain, not at its bracket."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(20 * mm, 28.2 * mm, 10 * mm).at(50 * mm, 0 * mm, 86.15 * mm)
+
+
+class Hooded(Assembly):
+    """The bench's chain and carriage, a hood the carriage carries near the upper run."""
+
+    def build(self):
+        self.beam = Beam()
+        self.chain = DragChain("IGUS_08_20_R38", stroke=300 * mm, tray=self.beam).at(0 * mm, 0 * mm, LIFT)
+        self.carriage = Plate().at(0 * mm, 0 * mm, 200 * mm)
+        self.hood = Hood()
+        self.slide = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=0 * mm,
+                                carried=[self.hood], chains=[self.chain])
+
+    def checks(self):
+        yield mech.turns(self, self.slide)
+
+
+def test_a_part_near_the_chain_but_not_at_its_bracket_is_still_swept(probes):
+    """A part the carriage carries 0.5mm over the upper run, away from the bracket's box: no mount, swept step by step
+    and read between the steps."""
+    c, _ = _turns(Hooded)
+    assert c.passed, c.message
+    assert "hood holds" not in c.message, c.message
+    assert probes.get(frozenset(("hooded.chain", "hooded.hood")), 0) > 0, probes
 
 
 def test_a_mount_reaching_under_its_run_is_swept_as_any_part():

@@ -407,6 +407,42 @@ def test_a_part_on_the_head_beside_the_cables_exit_is_proved_apart(lift):
     [turns] = build(type("Lifted", (OnTheHead,), {"lift": True})() if lift else OnTheHead()).checks
     assert turns.passed and "proved apart over the whole box" in turns.message, turns.message
     assert _cells(turns.message) < 2000, turns.message
+    assert "across a jump" not in turns.message  # every span turns over the box: no jump to blame (minor 3)
+
+
+class OnARail(Assembly):
+    """Fix batch 2 (sweeps re-review minor 7): r1's cable on a carriage that slides along a rail (`a` moves both its
+    ends: the cable whole), its head moved across by `y` (which bends it), and a 4mm block at `where` on a carriage
+    running the other way along the same line (`b`): two slides along one line and a cable a third bends, the box
+    branch of `_grouped_sweep`. At (-43.5, -95.84, -62.31) the block sits on the cable's centre line at y = 30mm,
+    a + b = 60mm."""
+
+    where = (100.0, -110.0, 60.0)
+
+    def build(self):
+        self.frame = FrameEnd()
+        self.head = Head().at(*(c * mm for c in C0))
+        self.other = Cube(size=4 * mm).at(*(c * mm for c in self.where))
+        self.a = mech.Slide(self.frame, along="+x", range=(-50 * mm, 50 * mm), at=0 * mm, carried=[self.head])
+        self.y = mech.Slide(self.head, along="+y", range=(0 * mm, 60 * mm), at=0 * mm)
+        self.b = mech.Slide(self.other, along="-x", range=(0 * mm, 150 * mm), at=0 * mm)
+        self.cable = Cable("CF130UL_4G05", ends=(self.frame.out, self.head.end))
+
+    def checks(self):
+        yield mech.turns(self, [self.a, self.b, self.y])
+
+
+@pytest.mark.parametrize("where, met", [((100.0, -110.0, 60.0), False), ((-43.5, -95.84, -62.31), True)])
+def test_a_cable_a_square_slide_bends_beside_slides_along_one_line_is_proved_over_the_box(where, met):
+    [turns] = build(type("OnARail", (OnARail,), {"where": where})()).checks
+    assert "frame and other slide along one line" in turns.message or met, turns.message
+    if not met:
+        assert turns.passed and "1 pair with a cable these slides bend proved apart over the whole box" in \
+            turns.message, turns.message
+        return
+    assert not turns.passed and "on_a_rail.other and on_a_rail.cable touch or overlap" in turns.message, \
+        turns.message
+    assert float(turns.message.split("head at ", 1)[1].split("mm", 1)[0]) == pytest.approx(30, abs=6), turns.message
 
 
 def test_a_belt_whose_idler_a_swing_moves_is_re_solved():

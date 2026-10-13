@@ -153,19 +153,84 @@ def test_a_cables_catalog_line():
     assert lead["values"] == "typical" and lead["section"] == "unpublished" and lead["weight"] == "unpublished: no mass"
 
 
-def test_your_own_lines_make_one():
+def _made(line: str, call: str):
+    """The `call(...)` a hint line shows, evaluated."""
     from aicad.core.units import mm2
+
+    start, depth = line.index(call + "("), 0
+    for i in range(start, len(line)):
+        depth += 1 if line[i] == "(" else -1 if line[i] == ")" else 0
+        if depth == 0 and line[i] == ")":
+            return eval(line[start:i + 1], {"CableSpec": CableSpec, "Terminal": Terminal, "mm": mm, "mm2": mm2})
+
+
+def test_your_own_lines_make_one():
+    """Each hint makes one whose catalogue line reads, every value with its source (the terminal's hint once gave a
+    rating with no rating_source, and its extra() raised)."""
+    from aicad.actions import catalog_item
+    from aicad.profile import Profile
     from aicad.replies import CUSTOM_BY_KIND
 
     for kind, call in (("cable", "CableSpec"), ("terminal", "Terminal")):
         line = CUSTOM_BY_KIND[kind][0]
-        start, depth = line.index(call + "("), 0
-        for i in range(start, len(line)):
-            depth += 1 if line[i] == "(" else -1 if line[i] == ")" else 0
-            if depth == 0 and line[i] == ")":
-                made = eval(line[start:i + 1], {"CableSpec": CableSpec, "Terminal": Terminal, "mm": mm, "mm2": mm2})
-                break
+        made = _made(line, call)
         assert made.name.startswith("MY_"), line
+        out = catalog_item(made, Profile())
+        assert out["kind"] == kind and out["values"] == "typical", out
+    plug = _made(CUSTOM_BY_KIND["terminal"][0], "Terminal")
+    assert plug.allowance.source.title == plug.rating_source.title == "its datasheet" and plug.allowance.typical
+    assert catalog_item(plug, Profile())["rating"] == "4A per contact (its datasheet, typical)"
+
+
+def test_the_two_terminal_hints_agree():
+    """replies.py's line and terminal()'s refusal show the same call."""
+    from aicad.replies import CUSTOM_BY_KIND
+
+    with pytest.raises(PartError) as err:
+        terminal("NOPE")
+    assert _made(err.value.message, "Terminal") == _made(CUSTOM_BY_KIND["terminal"][0], "Terminal")
+    assert _made(err.value.message, "Terminal").rating_source.title == "its datasheet"
+
+
+def test_a_terminal_of_your_own():
+    """Labelled given as a cable's values are: its allowance a typical Source titled with your text; a rating with no
+    rating_source takes that Source; the catalogue's keep their own."""
+    plug = Terminal("MY_PLUG", allowance=12 * mm, rating=4, pins=4, source="its datasheet")
+    assert plug.allowance.value == 12 and plug.allowance.typical and plug.allowance.source.title == "its datasheet"
+    assert plug.rating == 4.0 and plug.rating_source.title == "its datasheet" and plug.pins == 4
+    assert plug.extra()["rating"] == "4A per contact (its datasheet, typical)"
+    bare = Terminal("MY_END", allowance=0 * mm)
+    assert bare.allowance.source.title == "your own terminal (no source given)" and bare.rating_source is None
+    assert bare.extra()["rating"] == "unpublished: not checked"
+    assert terminal("JST_XH").allowance.source is cd.STRIP_TYPICAL and terminal("JST_XH").rating_source is \
+        cd.DIGIKEY_XH
+
+
+@pytest.mark.parametrize("given, words", [
+    ({"allowance": 12}, "allowance is the cable length it takes (strip and embedded), a length of 0mm or more "
+                        "(allowance=12*mm), got 12"),
+    ({"allowance": -5 * mm}, "allowance is the cable length it takes (strip and embedded), a length of 0mm or more "
+                             "(allowance=12*mm), got -5mm"),
+    ({"allowance": float("nan") * mm}, "a length of 0mm or more (allowance=12*mm), got nanmm"),
+    ({"rating": "4A"}, "rating is amps per contact, a number over 0 (rating=4.0), or None: unpublished, not checked; "
+                       "got '4A'"),
+    ({"rating": 0}, "rating is amps per contact, a number over 0 (rating=4.0)"),
+    ({"rating": float("inf")}, "rating is amps per contact, a number over 0 (rating=4.0)"),
+    ({"rating": 4.0, "rating_source": "JST"}, "rating_source is its rating's Source (aicad.cards.Source), or None: "
+                                              "your source= text, got 'JST'"),
+    ({"pins": 0}, "pins is how many contacts it takes, a whole number over 0 (pins=4), or None: any count; got 0"),
+    ({"pins": 4.0}, "pins is how many contacts it takes, a whole number over 0 (pins=4)"),
+    ({"name": None}, "a Terminal's name is its catalogue name, text (name=\"MY_PLUG\"), got None"),
+    ({"what": 5}, "what is a few words on what it is, text (what=\"a 4-pin crimp housing\"), got 5"),
+    ({"source": 5}, "source is your text naming where its values come from (source=\"its datasheet\"), got 5"),
+])
+def test_a_terminal_of_your_own_is_refused_naming_the_field(given, words):
+    """Never short: a negative allowance would shorten the cut; each refusal a PartError at your line."""
+    args = {"name": "MY_PLUG", "allowance": 12 * mm, **given}
+    with pytest.raises(PartError) as err:
+        Terminal(**args)
+    assert words in err.value.message, err.value.message
+    assert err.value.source is not None and err.value.source.startswith(__file__), err.value.source
 
 
 def test_a_plug_cuts_a_connector_not_a_terminal():

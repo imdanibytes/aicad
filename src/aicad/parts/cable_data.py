@@ -226,8 +226,11 @@ class CableSpec(_BoughtIn):
 @dataclass(frozen=True, repr=False)
 class Terminal(_BoughtIn):
     """What a cable ends in (W1): a crimp housing, a circular plug, a ferrule. `allowance` the cable length it takes
-    (strip and embedded, a `Sourced` length), `rating` amps per contact (a plain number, None: unpublished) and
-    `rating_source` its `Source`, `pins` (None: any count). A port names it as its hardware (`hardware=JST_XH`)."""
+    (strip and embedded, a `Sourced` length, 0mm or more), `rating` amps per contact (a plain number, None:
+    unpublished) and `rating_source` its `Source`, `pins` (None: any count), `source` your own's text. Your own's plain
+    allowance is labelled given (a typical Source titled with `source=`), as a `CableSpec`'s values are, and its
+    rating's source is that one unless you give `rating_source`. A port names it as its hardware
+    (`hardware=JST_XH`)."""
 
     kind: ClassVar[str] = "terminal"
     aliases: ClassVar[tuple[str, ...]] = ("terminal", "crimp", "housing", "ferrule", "connector")
@@ -239,6 +242,43 @@ class Terminal(_BoughtIn):
     pins: int | None = None
     what: str = ""
     source: str = field(default="", compare=False)
+
+    def __post_init__(self):
+        """Your own's values checked at your line, each refusal naming the field; a plain allowance labelled given (a
+        typical Source titled with your source= text), as a CableSpec's are, and a rating with no rating_source given
+        that Source (never short: an allowance is 0mm or more)."""
+        source = caller_source()
+        if not isinstance(self.name, str) or not self.name.strip():
+            raise PartError(f"a Terminal's name is its catalogue name, text (name=\"MY_PLUG\"), got "
+                            f"{value_text(self.name)}", source=source)
+        for what, example in (("source", "your text naming where its values come from (source=\"its datasheet\")"),
+                              ("what", "a few words on what it is, text (what=\"a 4-pin crimp housing\")")):
+            if not isinstance(getattr(self, what), str):
+                raise PartError(f"Terminal {self.name}: {what} is {example}, got {value_text(getattr(self, what))}",
+                                source=source)
+        given = Source(self.source or "your own terminal (no source given)", "given with Terminal(...)", "typical",
+                       note="given with Terminal(...)")
+        a = self.allowance
+        if not (isinstance(a, Quantity) and a.dim == "length" and math.isfinite(a.value) and a.value >= 0):
+            raise PartError(f"Terminal {self.name}: allowance is the cable length it takes (strip and embedded), a "
+                            f"length of 0mm or more (allowance=12*mm), got {value_text(a)}", source=source)
+        if not isinstance(a, Sourced):
+            object.__setattr__(self, "allowance", sourced(a, given))
+        r = self.rating
+        if r is not None:
+            if isinstance(r, bool) or not isinstance(r, (int, float)) or not (math.isfinite(r) and r > 0):
+                raise PartError(f"Terminal {self.name}: rating is amps per contact, a number over 0 (rating=4.0), or "
+                                f"None: unpublished, not checked; got {value_text(r)}", source=source)
+            object.__setattr__(self, "rating", float(r))
+        if self.rating_source is not None and not isinstance(self.rating_source, Source):
+            raise PartError(f"Terminal {self.name}: rating_source is its rating's Source (aicad.cards.Source), or None: "
+                            f"your source= text, got {value_text(self.rating_source)}", source=source)
+        if r is not None and self.rating_source is None:
+            object.__setattr__(self, "rating_source", given)
+        p = self.pins
+        if p is not None and (isinstance(p, bool) or not isinstance(p, int) or p < 1):
+            raise PartError(f"Terminal {self.name}: pins is how many contacts it takes, a whole number over 0 (pins=4), "
+                            f"or None: any count; got {value_text(p)}", source=source)
 
     @property
     def part(self) -> str:
@@ -321,7 +361,8 @@ def terminal(name: str = "JST_XH") -> Terminal:
     key = name.strip().upper() if isinstance(name, str) else None
     if key not in TERMINALS:
         _refuse("Terminal", name, ", ".join(TERMINALS) + " (aicad catalog terminal)",
-                'Terminal("MY_PLUG", allowance=12*mm, rating=4.0, rating_source=Source(...), pins=4)')
+                'Terminal(name="MY_PLUG", allowance=12*mm, rating=4.0, pins=4, source="its datasheet") (allowance the '
+                'cable length it takes, rating amps per contact)')
     return TERMINALS[key]
 
 

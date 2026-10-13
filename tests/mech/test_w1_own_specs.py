@@ -6,9 +6,9 @@ import pytest
 
 from aicad import Assembly, build, mm
 from aicad.core.units import mm2
-from aicad.parts import Cable, CableSpec, DragChain
+from aicad.parts import Cable, CableSpec, DragChain, Terminal
 
-from tests.mech.test_w1_cable_rules import _inputs, _lead_need, _rules
+from tests.mech.test_w1_cable_rules import Carriage, _inputs, _lead_need, _rules
 from tests.mech.test_w1_depth import Block
 
 KERNEL_FAILED = "the kernel failed to measure"
@@ -73,3 +73,31 @@ def test_a_stock_lead_of_your_own_through_a_chain_is_refused_in_aicads_words():
     [error] = [d for d in build(Bench()).diagnostics if d.level == "error"]
     assert error.code == "bad-cable" and "MY_LEAD is not chain-rated (its drawing: a plain lead): end it at a port " \
         "on the carriage before the chain's moving bracket" in error.message, error.message
+
+
+def test_a_terminal_of_your_own_is_read_as_given():
+    """replies.py's own terminal line, rated 2A, as the junction: the lead reaches with its 12mm (labelled given, its
+    source your text), the chain cable's cut adds it, and the 23HS22's 2.8A on it warns, naming its rating's
+    source; no line fails in the kernel (six failed with "'Quantity' object has no attribute 'typical'")."""
+    plug = Terminal(name="MY_PLUG", allowance=12 * mm, rating=2.0, pins=4, source="its datasheet")
+    rules = _rules(carriage_kind=type("Carriage", (Carriage,), {"junction": plug}))
+    _clean(rules)
+    need = _lead_need(100) - 10 + 12  # the path and MY_PLUG's 12mm (the exit takes none)
+    assert rules["lead:reaches"].passed and f"{need:.1f}mm needed of LEAD_23HS22's 300mm" in \
+        rules["lead:reaches"].message, rules["lead:reaches"].message
+    length = rules["z:length"]
+    assert "+ MY_PLUG 12 (typical) + FERRULE_05 11 (sourced)" in length.message, length.message
+    end_a = next(i for i in length.inputs if i.name == "end a")
+    assert end_a.value.value == 12 and (end_a.provenance, end_a.source) == ("typical", "MY_PLUG: its datasheet")
+    for name in ("lead:current", "z:current"):
+        current = rules[name]
+        assert current.warns == "cable-current" and "on MY_PLUG, rated 2A (its datasheet)" in current.message, \
+            current.message
+    assert "out and back over" in rules["z:resistance"].message
+
+
+def test_a_terminal_of_your_own_with_no_rating_is_not_checked():
+    plug = Terminal(name="MY_END", allowance=0 * mm)
+    rules = _rules(carriage_kind=type("Carriage", (Carriage,), {"junction": plug}))
+    _clean(rules)
+    assert "MY_END: no rating published, not checked" in rules["z:current"].message, rules["z:current"].message

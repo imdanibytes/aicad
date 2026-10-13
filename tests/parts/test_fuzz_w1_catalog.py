@@ -1,6 +1,7 @@
-"""Fuzzing a cable of your own (W1 spec §1, Decision 38; pure Python): whatever values a `CableSpec` is given, it is
-either refused with a `PartError` naming the field at your line, or every value it holds names its source (your
-own labelled given, its source your text) and its catalogue line and bend radius read without an error.
+"""Fuzzing a cable and a terminal of your own (W1 spec §1, Decision 38; pure Python): whatever values a `CableSpec` or
+a `Terminal` is given, it is either refused with a `PartError` naming the field at your line, or every value it holds
+names its source (your own labelled given, its source your text) and its catalogue line (and a cable's bend radius)
+read without an error; a terminal's allowance is never under 0 (never short).
 """
 import math
 
@@ -11,7 +12,7 @@ from aicad.actions import catalog_item
 from aicad.cards import Source
 from aicad.cards._core import Sourced
 from aicad.core.units import Quantity
-from aicad.parts import CableSpec, PartError
+from aicad.parts import CableSpec, PartError, Terminal
 from aicad.profile import Profile
 
 numbers = st.one_of(st.floats(allow_nan=True, allow_infinity=True), st.integers(-5, 2000))
@@ -61,3 +62,31 @@ def test_a_cable_of_your_own_is_refused_or_says_where_every_value_is_from(args):
     assert spec.radius(True) > 0 and spec.radius(False) > 0
     out = catalog_item(spec, Profile())
     assert out["name"] == spec.name and "k_moving" in out
+
+
+@st.composite
+def own_terminals(draw):
+    return {"name": draw(st.sampled_from(["MY_PLUG", "", None])), "allowance": draw(_value("length")),
+            "rating": draw(st.one_of(st.none(), numbers, st.just("4A"), st.just(True))),
+            "rating_source": draw(st.one_of(st.none(), st.just(Source("its datasheet", "4A", "maker")),
+                                            st.just("JST"))),
+            "pins": draw(st.one_of(st.none(), st.integers(-1, 12), st.just(4.0))),
+            "source": draw(st.one_of(st.just(""), st.just("its datasheet"), st.just(5)))}
+
+
+@given(own_terminals())
+def test_a_terminal_of_your_own_is_refused_or_says_where_every_value_is_from(args):
+    """Never short: its allowance (added to every cut it ends) is 0mm or more; a rating it has names its source."""
+    try:
+        term = Terminal(**args)
+    except PartError as e:
+        assert e.message.startswith(("Terminal ", "a Terminal's name")) and e.source is not None, e.message
+        return
+    a = term.allowance
+    assert isinstance(a, Sourced) and isinstance(a.source, Source) and a.value == args["allowance"].value
+    assert math.isfinite(a.value) and a.value >= 0
+    assert a.source.title == (args["source"] or "your own terminal (no source given)") and a.typical
+    assert term.rating is None or (term.rating > 0 and isinstance(term.rating_source, Source))
+    assert term.pins is None or (isinstance(term.pins, int) and term.pins > 0)
+    out = catalog_item(term, Profile())
+    assert out["name"] == term.name and "rating" in out

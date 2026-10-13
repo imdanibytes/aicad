@@ -541,8 +541,8 @@ def _seated(node, decl, f: Facts):
                 what = (f"{'junction' if kind == 'junction' else 'end'} {label(node, port)} "
                         f"({term.name if term is not None else name})")
                 where = f"within its {_mm(reach)} allowance of it"
-            bad.append(f"{what}'s part {rel(node, own)} has no body to sit on, and {rel(node, part)}, jointed to it, is "
-                       f"{_mm(gap)} off: put the port on a part with a body, {where}")
+            bad.append(f"{what}'s part {rel(node, own)} has no body to sit on, and {rel(node, part)}, jointed to it, "
+                       f"is {_mm(gap)} off: put the port on a part with a body, {where}")
             continue
         if kind == "clip":
             bad.append(f"clip {label(node, port)} is {_mm(own_gap)} off {names}: put its port on the face the cable "

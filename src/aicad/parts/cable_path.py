@@ -600,10 +600,10 @@ class _Reading:
 def _reading(P, U, Q, V, R, length, d, side1, side2) -> _Reading:
     """The `_Reading` of spans `_solve` found (arrays of N). A word stops existing only where an arc's turn reaches a
     half turn or, where the arcs turn opposite ways, where the two circles meet (the straight 0 long): an outer word's
-    straight runs along its circles' centres D, so an arc's turn reaches 180deg only once D has moved |D|·sin(180deg −
-    turn) (or |D| from under 90deg); an inner word's turns change faster, by up to (s + 2R)/(|D|·s) rad per mm, and
-    its circles meet once |D| − 2R = s²/(√(s² + 4R²) + 2R) is used up. Exact in a plane, an estimate off it; each
-    taken at `SAFETY` of itself."""
+    straight runs along its circles' centres D, so an arc's turn reaches 180deg only once D has moved
+    |D|·sin(180deg − turn) (or |D| from under 90deg); an inner word's turns change faster, by up to (s + 2R)/(|D|·s)
+    rad per mm, and its circles meet once |D| − 2R = s²/(√(s² + 4R²) + 2R) is used up. Exact in a plane, an
+    estimate off it; each taken at `SAFETY` of itself."""
     u, v = _unit(np.asarray(U, dtype=float)), _unit(np.asarray(V, dtype=float))
     P = np.asarray(P, dtype=float)
     t1 = np.arccos(np.clip(np.sum(u * d, axis=-1), -1.0, 1.0))

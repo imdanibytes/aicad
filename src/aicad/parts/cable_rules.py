@@ -48,6 +48,11 @@ INVENTOR_ROUND = Source("Autodesk Inventor Help, Cable & Harness settings", "'Ad
                         url="https://help.autodesk.com/cloudhelp/2025/ENU/Inventor-Help/files/"
                             "GUID-EA41610E-ACFF-4F8B-9A05-339CA9CAEB1A.htm",
                         note="assumed: the increment is a setting; 10mm is the research's ceil₁₀ (W1 spec §7)")
+AICAD_SEPARATOR = Source("aicad's own floor", "a separator of unpublished thickness is taken as at least 1mm thick: "
+                         "less width than that for one is a slot overflow", "typical",
+                         note="assumed: igus' series 08 and the generic chain publish no separator thickness (the "
+                              "research's gap); 1mm is igus' least clearance beside one (filling rule), not its "
+                              "thickness")
 CHAIN_FILL_TYPICAL = Source("igus series 08", "the clearance over the bend H + 15 counts a 0.3kg/m fill; the chain "
                             "itself 0.21 to 0.37kg/m over its widths", "maker",
                             url="https://static.chipdip.ru/lib/417/DOC038417326.pdf",
@@ -57,6 +62,7 @@ CHAIN_FILL_TYPICAL = Source("igus series 08", "the clearance over the bend H + 1
 CLEAR_FACTOR = Factor(0.1, IGUS_FILL)  # a slot's clearance: 10% of d ...
 CLEAR_FLOOR = Factor(1.0, IGUS_FILL)  # ... at least 1mm
 SEPARATE = Factor(1.2, IGUS_SEPARATE)  # a separator when d1 + d2 ≤ 1.2·hi
+SEPARATOR_FLOOR = Factor(1.0, AICAD_SEPARATOR)  # mm: a separator of unpublished thickness, at least (fix batch 2)
 FILL_MAX = Factor(0.6, KABEL_FILL)
 NARROW = Factor(2.0, KABEL_FILL)  # Bi < 2·hi
 NARROW_R = Factor(3.0, KABEL_FILL)  # ... and R over 3x the link's height

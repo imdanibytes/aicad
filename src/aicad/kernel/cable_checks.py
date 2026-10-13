@@ -165,16 +165,15 @@ def _items(chain) -> list:
 def _holds(spec, items, separator: float | None) -> bool:
     """Whether chain `spec` holds `items` in one row (`cable_rules.layout` in it): every slot within its inner height,
     the slots and separators within its inner width (`separator` thick, else its spec's; one of unknown thickness
-    needs some width beyond the slots)."""
+    `cable_rules.SEPARATOR_FLOOR`, aicad's own: fix batch 2, any width over the slots held one)."""
     lay = cr.layout(items, spec.inner_w.value, spec.inner_h.value)
     slots, bi = sum(lay.slots), spec.inner_w.value
     if not lay.slots:
         return True
     if max(lay.slots) > spec.inner_h.value + 1e-9 or slots > bi + 1e-9:
         return False
-    t = separator if separator is not None else (None if spec.separator is None else spec.separator.value)
-    if t is None:
-        return not lay.count or slots < bi - 1e-9
+    t = separator if separator is not None else (cr.SEPARATOR_FLOOR.value if spec.separator is None
+                                                 else spec.separator.value)
     return slots + lay.count * t <= bi + 1e-9
 
 
@@ -822,6 +821,13 @@ def measure_chain_rule(node: Built, decl):
             message = (f"{text}: {_mm(slots)} of slots and {lay.count} separator{'s' if lay.count != 1 else ''} in "
                        f"{_mm(bi)}: no width left for a separator (its thickness is unpublished, and any is over the "
                        f"0mm left): a wider chain ({_passing_chain(chain)})")
+        elif (bi - slots) / lay.count < cr.SEPARATOR_FLOOR.value - 1e-9:  # fix batch 2 (rules re-review M2)
+            status = FAIL
+            message = (f"{text}: {_mm(slots)} of slots and {lay.count} separator{'s' if lay.count != 1 else ''} in "
+                       f"{_mm(bi)}: {_mm((bi - slots) / lay.count)} for each separator, under "
+                       f"{_mm(cr.SEPARATOR_FLOOR.value)}, the thinnest aicad takes one to be (aicad's own floor: no "
+                       f"maker publishes a separator's thickness), so the slots overflow: a wider chain "
+                       f"({_passing_chain(chain)}), or DragChain(..., separator=) if yours is thinner")
         else:
             bound = (bi - slots) / lay.count
             status, warns = PASS, "chain-separator"

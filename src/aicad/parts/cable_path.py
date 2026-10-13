@@ -27,7 +27,11 @@ TURN_TOL = 1e-9   # rad: a planar word's turn this close to 180deg (or to 0) is 
 SOLVE_TOL = 1e-9  # mm (per mm of span): the span's closing error that counts as solved
 COPLANAR = 1e-9   # |v·n| under this, n the normal of the plane of u and b − a: the span is planar, solved exactly
 NEWTON_STEPS = 40
+FAN = 16  # Decision 1's fallback: a span no seed closes is sought again from this many fixed directions (`_fan`)
+FAN_STEPS = 40  # the fallback's damped Newton steps
+FAN_BATCH = 2048  # spans the fallback solves at once (FAN rows each)
 PIECE_TOL = 1e-6  # mm: a piece shorter than this is left out of the path
+STRAIGHT_TOL = 1e-7  # rad: an arc turning less than this is no turn (acos noise on a straight span; OCCT-055)
 
 
 @dataclass(frozen=True)
@@ -167,12 +171,14 @@ def _basis(d):
     return e1, np.cross(d, e1)
 
 
-def _newton(w, u, v, R, d):
+def _newton(w, u, v, R, d, damped: bool = False):
     """Newton's method on the sphere for d from the seeds `d` (N, 3): `(d, ok)`, ok where the span closes within
     `SOLVE_TOL` with s ≥ 0 and both arcs under 180deg. Its residual: the direction of what the arcs leave of w, less
-    d, in two coordinates square to d."""
+    d, in two coordinates square to d. `damped` (the fallback fan's, `FAN`): `FAN_STEPS` steps of at most 0.25 rad,
+    each halved (up to 6 times) while it would leave a larger residual."""
     h = 1e-7
     zero = np.zeros(d.shape[0])
+    cap, steps = (0.25, FAN_STEPS) if damped else (0.5, NEWTON_STEPS)
 
     def gap(d0, e1, e2, a, b):
         d1 = _unit(d0 + a[..., None] * e1 + b[..., None] * e2)
@@ -180,7 +186,7 @@ def _newton(w, u, v, R, d):
         g = _unit(r) - d1
         return np.stack([np.sum(g * e1, axis=-1), np.sum(g * e2, axis=-1)], axis=-1)
 
-    for _ in range(NEWTON_STEPS):
+    for _ in range(steps):
         e1, e2 = _basis(d)
         f = gap(d, e1, e2, zero, zero)
         if np.all(np.abs(f) < 1e-13):
@@ -192,11 +198,43 @@ def _newton(w, u, v, R, d):
         y = -(-J[..., 1, 0] * f[..., 0] + J[..., 0, 0] * f[..., 1]) / det
         step = np.stack([x, y], axis=-1)
         big = np.linalg.norm(step, axis=-1, keepdims=True)
-        step = np.where(big > 0.5, step * 0.5 / np.where(big > 0, big, 1.0), step)  # at most 0.5 rad a step
+        step = np.where(big > cap, step * cap / np.where(big > 0, big, 1.0), step)  # at most `cap` rad a step
+        if damped:
+            now = np.linalg.norm(f, axis=-1)
+            for _ in range(6):
+                worse = np.linalg.norm(gap(d, e1, e2, step[..., 0], step[..., 1]), axis=-1) > now
+                if not worse.any():
+                    break
+                step = np.where(worse[..., None], step / 2, step)
         d = _unit(d + step[..., :1] * e1 + step[..., 1:] * e2)
     r, s, t1, t2 = _residual(w, u, v, R, d)
     closed = np.linalg.norm(r - s[..., None] * d, axis=-1) <= SOLVE_TOL * np.maximum(1.0, np.linalg.norm(w, axis=-1))
     return d, closed & (s >= -SOLVE_TOL) & (t1 <= math.pi - 1e-6) & (t2 <= math.pi - 1e-6)
+
+
+def _fan(m: int):
+    """`m` fixed directions spread evenly over the sphere (a Fibonacci lattice): (m, 3)."""
+    i = np.arange(m) + 0.5
+    phi, theta = np.arccos(1 - 2 * i / m), math.pi * (1 + 5 ** 0.5) * i
+    return np.stack([np.cos(theta) * np.sin(phi), np.sin(theta) * np.sin(phi), np.cos(phi)], axis=-1)
+
+
+_FAN_SEEDS = _fan(FAN)
+
+
+def _fanned(w, u, v, R):
+    """Decision 1's fallback for the off-plane spans no seed closed (n of them): damped Newton from each of the
+    `FAN` fixed directions, the shortest that closes: `(length, d)`, (n,) and (n, 3), nan where none closes. Still a
+    function of the span alone (no warm start), so the sampler's bound holds."""
+    n, m = len(w), FAN
+    rows = np.repeat(np.arange(n), m)
+    d, ok = _newton(w[rows], u[rows], v[rows], R[rows], np.tile(_FAN_SEEDS, (n, 1)), damped=True)
+    _, s, t1, t2 = _residual(w[rows], u[rows], v[rows], R[rows], d)
+    length = np.where(ok, R[rows] * (t1 + t2) + s, np.inf).reshape(n, m)
+    k = np.argmin(length, axis=1)
+    best = length[np.arange(n), k]
+    found = np.isfinite(best)
+    return np.where(found, best, np.nan), np.where(found[..., None], d.reshape(n, m, 3)[np.arange(n), k], np.nan)
 
 
 WORDS = ((1, 1), (-1, -1), (1, -1), (-1, 1))  # each planar word's two turns: L = +1 (turning left), R = -1
@@ -252,6 +290,10 @@ def _solve(P, U, Q, V, R):
             better = ok & ~(length >= sub_l - 1e-9)
             sub_l = np.where(better, length, sub_l)
             sub_d = np.where(better[..., None], d, sub_d)
+        lost = np.nonzero(np.isnan(sub_l))[0]
+        for i in range(0, len(lost), FAN_BATCH):  # no seed closed: the fixed fan, damped (W1 fix: the five seeds all
+            j = lost[i:i + FAN_BATCH]             # fell back to the chord where an end faces away, a false "no span")
+            sub_l[j], sub_d[j] = _fanned(w_[j], u_[j], v_[j], R_[j])
         best_l[idx], best_d[idx] = sub_l, sub_d
     # in a plane, each arc's centre is left of its tangent (n × t) for an L, right for an R; off it, toward d (from
     # u) and toward v (from d), each arc under 180deg there; a turn of 0 takes any square side (it is no piece)
@@ -291,6 +333,9 @@ def span(a: Way, b: Way, radius: float) -> Span | None:
     v = np.asarray(b.direction, dtype=float) / np.linalg.norm(b.direction)
     t1 = math.acos(max(-1.0, min(1.0, float(np.dot(u, d)))))
     t2 = math.acos(max(-1.0, min(1.0, float(np.dot(d, v)))))
+    # a turn under STRAIGHT_TOL is none: on a straight span acos reads a direction 1ulp off as 1.5e-8rad, and the
+    # micro-arcs it drew (1e-6mm at R68) swept invalid, short pipes (OCCT-055); the line takes up their length
+    t1, t2 = (0.0 if t < STRAIGHT_TOL else t for t in (t1, t2))
     s = max(float(length[0]) - radius * (t1 + t2), 0.0)
     pieces, here = [], np.asarray(a.point, dtype=float)
     if radius * t1 > PIECE_TOL:

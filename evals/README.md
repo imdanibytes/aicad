@@ -300,3 +300,25 @@ A record that cannot be made or written (the path is a directory, its folder is 
 The worker never writes the trace. The front ends do: the CLI around each command (the supervising parent for a build it stopped or saw crash, so a call always has exactly one record) and the MCP server around each worker call and skill read.
 
 The format changes only with a new `"trace"` number; a reader should refuse a number it does not know. A key added inside an existing key (such as `checks.codes`) keeps the number, as the reply schema's rule for additive keys does; a reader takes it as absent in older records.
+
+## Probe runs
+
+A probe is a fresh Claude Code agent given a one-paragraph brief to build with aicad, learning only from what a user sees (`aicad help`, `aicad catalog`, `docs/guide/`, the skills, `examples/`); its run is a Claude Code transcript (JSON Lines). `evals/probe_runs.py` mines those transcripts for what the agents struggled to find and what each run cost. It reads the transcript alone, as data: nothing is re-run, and it never imports aicad.
+
+```
+uv run python -m evals.probe_runs <transcript.jsonl> [...] [--label NAME ...] [--json OUT] [--md OUT]
+                                  [--price-input USD] [--price-output USD] [--price-cache-write USD] [--price-cache-read USD]
+```
+
+One `--label` per transcript, in order (default: the file's stem). Without `--json` or `--md` the report is printed. Per run:
+
+| Measure | What it is |
+|---|---|
+| Calls by kind | One kind a tool call, with its count and time. A Bash call is its heaviest aicad command (`aicad build`, `test`, `export`, `render`, `measure`, `inspect`, `query`, `compare`, `catalog`, `help`, `skill`, `card`, `guide`), else `python+aicad` (Python importing aicad), an edit, `wait` (`sleep`), a read, `grep/glob` or `other`. A read is classed by its file: `guide`, `skill`, `example`, `project` (under a project root: an aicad call's `--root`, else the folder above its part file's `parts/`, else its working directory) or `other`; an edit is `project` or `other`. |
+| Lookups | Each `aicad help [topic]` (and `--help`), `catalog`, `skill`, `card`, `guide`; each grep over the guides, skills, examples, `docs/` or a saved `help/` folder; each read of a guide, skill or example; each Python asking aicad for `help()`, `signature()`, `dir()` or a `__doc__`. With the words searched and whether it found anything: a miss is aicad saying so (`no catalog item matches`, an unknown topic, skill or card, a usage error), a grep (or a lookup piped into grep) printing nothing, a missing file, a Python error, or a shell error (zsh's unmatched glob). When the agent echoed separators between searches, each lookup is judged on its own part of the output. |
+| Re-search chains | Calls that looked things up, at most two other calls apart, each after a call with a miss or sharing a word with the chain so far: an estimate of the calls it took to find something. One call's lookups (a loop) are one step. |
+| Failures | Tool results that are errors; aicad diagnostic codes with their worst level and the calls that showed them (read from building commands' output; `(usage error)` from any aicad command's); building calls that said `FAILED`. |
+| Time | Wall time from the first record to the last; each call's time from its `tool_use` to its `tool_result`; the time in `build`, `test`, `render` and `export`, in all aicad calls, and waiting (a call run in the background returns at once, so it is counted, not timed). |
+| Tokens and cost | `message.usage` summed over the assistant messages, each message once with its largest figures; priced at $3/M input, $15/M output, $3.75/M cache writes and $0.30/M cache reads (Sonnet-class list prices, overridable): **API-equivalent**, not what a subscription paid. Also the cache writes of messages sent over five minutes after the one before: the prompt cache expired during a long call, so the whole context was written again. |
+
+The markdown has the runs side by side, one table per run with its chains, then across the runs the missed lookups and the most-repeated search words (folded to a stem). The JSON keeps every figure, every lookup and a log of the calls. Its tests (`evals/tests/test_probe_runs.py`) read a hand-made transcript, `evals/tests/fixtures/probe-runs/probe.jsonl`. The shell is read only as far as these measures need: quotes, `&&`, `;`, pipes, redirections, here-documents, `cd`, variables set in the same call, `for` loops (expanded), and `time`, `timeout`, `( ... )` and `sh -c` seen through.

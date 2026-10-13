@@ -2862,7 +2862,8 @@ def _mounted(node: Built, decl: RigidSweep, bands: _Bands, x: Built, y: Built, s
     proved once, left out of the steps, as a chain's tray is (`_rests`). A riser on its port is 0.01mm from the
     chain's end at every step, which no bisection can prove apart (Decision 30's 223s router; cable-probe b's 10,305
     chain rebuilds, its riser placed by .at()). Else None: swept step by step (a mount that reaches under or over its
-    run, or that another motion moves)."""
+    run, or that another motion moves; W1 fix batch 7: a cable or belt, never a mount, and a band the sweep re-solves,
+    which `_rigid_of` never moves as its bracket)."""
     from aicad.kernel.chains import runs_along
 
     for chain, mount in ((x, y), (y, x)):

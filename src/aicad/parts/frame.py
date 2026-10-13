@@ -267,8 +267,9 @@ class DragChain(Part):
     (`joint(self.chain.moving, self.riser.seat)`, the riser carried with the carriage): the chain's mount (W1 Task
     9b, `mounts`; W1 fix batch 5: or a part touching the bracket's end as built that moves with it, within 1mm of
     the chain's section at the port), standing beyond the port, which `turns` proves clear of the chain's whole
-    sweep once and leaves out of the steps, as it does the tray (a mount that reaches under or over the chain is
-    swept as any part); and
+    sweep once and leaves out of the steps, as it does the tray (a mount that reaches under or over the chain, or
+    that the bracket does not carry, is swept as any part; W1 fix batch 7: a cable or belt is never a mount, though
+    it touch a bracket: it bends, re-solved at every step, so it is always swept); and
     a `Cable` rides the chain from one to the other by `via=[chain]` (W1: a bracket's port is no cable's end or clip;
     it rolls with the chain). `separator=` a separator's thickness (0: its spec's, None for series 08),
     `clamps=(fixed, moving)` each end's strain relief (W1: "bracket" by default, None, or an external clamp's frame

@@ -240,6 +240,26 @@ class Switch(Block):
     lead: Length = 1 * mm
 
 
+def test_a_catalogue_constant_given_as_an_end_is_no_shadowed_port():
+    """W1 fix batch 5 (the fix-batch-4 re-review's minor 4): the shadowing read matched by identity alone, so M3 given
+    as an end beside a child whose `bolt: Bolt = M3` holds the same object read as "pcb's parameter bolt ... rename
+    the parameter", and pcb has no port bolt. Only a Length or Angle parameter shadows a port."""
+    from aicad import Bolt, M3
+
+    class Pcb(Block):
+        bolt: Bolt = M3
+
+    class Bench(Assembly):
+        def build(self):
+            self.a = Block()
+            self.pcb = Pcb().at(200 * mm, 0 * mm, 0 * mm)
+            self.cable = Cable("CF9_4X05", ends=(self.a.lead, M3))
+
+    [error] = [d for d in build(Bench()).diagnostics if d.level == "error"]
+    assert error.code == "bad-cable" and "got Bolt(M3)" in error.message, error.message
+    assert "rename the parameter" not in error.message and "parameter bolt" not in error.message, error.message
+
+
 class Enclosing(Assembly):
     """A cable declared in `inner` whose end is a port of `a`, the root's own part: outside the assembly that
     declares it (the final review's m6: it passed the gate and failed as "not part of enclosing.inner")."""

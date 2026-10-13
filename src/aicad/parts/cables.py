@@ -75,9 +75,9 @@ def _got(value) -> str:
 
 
 def _shadowing(value) -> tuple | None:
-    """`(part, parameter)` when `value` is a parameter of the assembly whose build() is declaring the cable, or of
-    one of its children: read where a port of the same name was meant (`switch.lead`, `lead` a Length), since a
-    parameter shadows a port named like it; None otherwise. The assembly is the innermost `self` of a part's build()
+    """`(part, parameter)` when `value` is a Length or Angle parameter of the assembly whose build() is declaring the
+    cable, or of one of its children: read where a port of the same name was meant (`switch.lead`, `lead` a Length),
+    since a parameter shadows a port named like it; None otherwise (a catalogue constant, `M3`, is held by many). The assembly is the innermost `self` of a part's build()
     outside aicad on the stack."""
     import sys
 
@@ -94,8 +94,8 @@ def _shadowing(value) -> tuple | None:
     for part in (*holder.__dict__.get("_children", {}).values(), holder):
         if not isinstance(part, Part):
             continue
-        for name in part._param_specs:
-            if part.__dict__.get(name) is value:
+        for name, spec in part._param_specs.items():  # fix batch 5 (re-review minor 4): a Length or Angle only (a
+            if spec[0] == "quantity" and part.__dict__.get(name) is value:  # catalogue constant is many parts' too)
                 return ("self" if part is holder else _below_root(part.path)), name
     return None
 

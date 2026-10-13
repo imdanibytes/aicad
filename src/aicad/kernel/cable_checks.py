@@ -818,8 +818,12 @@ def _clear(node, decl, f: Facts):
             whose = (f", the part {' and '.join(stops)} {'sit' if len(stops) > 1 else 'sits'} on, away from "
                      f"{'those stops' if len(stops) > 1 else 'that stop'}, at {pose} (its ends move apart, so it is "
                      f"read against its stops' parts at each sampled pose: turns leaves them out)")
+            from aicad.kits.mech.swing import Swing
+
+            kinds = " or ".join(sorted({"Swing" if isinstance(decl.motions[k], Swing) else "Slide"  # fix batch 5
+                                        for k in f.sampled[fr.index].motions}))
             fix = (f"add a clip (a port in via=) to route round it, turn the port of {' and '.join(stops)} (its n) "
-                   f"away from that part, or keep the motion off that side (Slide range=)")
+                   f"away from that part, or keep the motion off that side ({kinds} range=)")
         elif stops:
             whose = (f", the part {' and '.join(stops)} {'sit' if len(stops) > 1 else 'sits'} on, away from "
                      f"{'those stops' if len(stops) > 1 else 'that stop'} (turns leaves a cable's own stops' parts "

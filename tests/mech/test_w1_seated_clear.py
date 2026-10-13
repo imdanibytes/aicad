@@ -12,7 +12,7 @@ The rig: a CF9_4X05 (5.5mm, R27.5 still) from a junction 5mm off an upright's fa
 and along the base to a ferrule's terminal; nothing moves."""
 import pytest
 
-from aicad import Assembly, Box, Datum, Length, Part, build, joint, mm
+from aicad import Assembly, Box, Datum, Length, Part, build, deg, joint, mm
 from aicad.kits import mech
 from aicad.parts import FERRULE_05, JST_XH, Cable, Nema, cables_ok
 
@@ -417,6 +417,46 @@ def test_the_same_span_kept_off_the_wall_passes_clear_read_at_its_poses():
     clear = _clear_of(type("Near", (WallBench,), {"lo": 0})())
     assert clear.passed, clear.message
     assert "151 sampled poses" in clear.message, clear.message
+
+
+class PivotWall(Wall):
+    """The wall, turning about a vertical axis through its clip."""
+
+    def build(self):
+        super().build()
+        self.pivot_frame = Datum.frame(at=(13.5 * mm, 70 * mm, 50 * mm), normal="+z")
+        self.port("pivot", self.pivot_frame)
+
+
+class Stand(Part):
+    process = "none"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(40 * mm, 20 * mm, 20 * mm)
+        self.end_frame = Datum.frame(at=(0 * mm, -10 * mm, 10 * mm), normal="-y")
+        self.port("end", self.end_frame)
+
+
+class SwingBench(Assembly):
+    """The final review's I1 model on a swing: the wall turns ±40deg about its clip and the cable runs on to a still
+    post; turned clockwise, the span's first arc off the clip turns back into the wall."""
+
+    def build(self):
+        self.wall = PivotWall().at(0 * mm, -70 * mm, 0 * mm)
+        self.post = Stand().at(13.5 * mm, 210 * mm, 40 * mm)
+        self.swing = mech.Swing(self.wall, about=self.wall.pivot, range=(-40 * deg, 40 * deg), at=0 * deg)
+        self.cable = Cable("CF10_4X05C", ends=(self.wall.a, self.post.end), via=[self.wall.clip])
+
+    def checks(self):
+        yield from cables_ok(self, by=[self.swing])
+
+
+def test_a_span_a_swing_turns_into_its_clips_part_names_the_swings_range():
+    """W1 fix batch 5 (the fix-batch-4 re-review's minor 3): the fix named a slide's range for a swing too."""
+    clear = _clear_of(SwingBench())
+    assert not clear.passed and "passes into wall, the part wall.clip sits on" in clear.message, clear.message
+    assert "keep the motion off that side (Swing range=)" in clear.message, clear.message
 
 
 @pytest.mark.parametrize("count", [9, 10, 12])

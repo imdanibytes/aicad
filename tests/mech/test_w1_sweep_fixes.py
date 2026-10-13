@@ -367,8 +367,11 @@ def _cells(message: str) -> int:
 
 
 # on the cable's centre line at x = y = 37.5mm, 35% and 65% of its length from the frame, less the head's shift there:
-# a 1mm cube carried with the head meets the cable at 35 and 207 poses of a 2.5mm grid of the box, none on a line
-CARRIED = {35: (-103.364, -95.953, -38.946), 65: (-143.595, -161.073, -82.334)}
+# a 1mm cube carried with the head meets the cable at 35 and 207 poses of a 2.5mm grid of the box, none on a line.
+# W1 fix batch 4 (fix 2 re-review minor 3): 45% pins the half-shift mutant (half the head's shift taken off the
+# cable's motion past the post, `_cable_box`), which passed 35% and 65% and was caught only by a budget failure; at
+# 45% it passes the box. Near the head's end (0.8 to 0.97, the re-review's guess) the mutant met all 15 islands found
+CARRIED = {35: (-103.364, -95.953, -38.946), 45: (-116.774, -117.66, -53.409), 65: (-143.595, -161.073, -82.334)}
 
 
 class CarriedPost(Plotter):

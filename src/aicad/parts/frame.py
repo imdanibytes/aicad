@@ -222,8 +222,11 @@ def _clamps(name: str, clamps, source) -> tuple:
 def _section_fits(spec: ChainSpec, source) -> None:
     """Refuse a chain spec whose inside is not inside its outside (W1 review): the open channel's side plates are
     (outer − inner width)/2 thick and its web (outer − inner height)/2, and they drive its body and its density; and a
-    separator under 0. `bad-part` at the DragChain's line, naming the field and igus' sizes."""
-    igus = "igus 08.20: inner 15 x 20mm, outer 19.3 x 28.2mm"
+    separator under 0. `bad-part` at the DragChain's line, naming the field and a catalogue chain that builds, by name
+    and its sizes (fix batch 2: its sizes alone)."""
+    good = IGUS_08_CHAINS["IGUS_08_20_R38"]
+    igus = (f"a catalogue chain that builds: {good.name}, inner {good.inner_h.value:g} x {good.inner_w.value:g}mm, "
+            f"outer {good.outer_h.value:g} x {good.outer_w.value:g}mm")
     for inner, outer, what, wall in (("inner_h", "outer_h", "height", "web"), ("inner_w", "outer_w", "width",
                                                                               "side plates")):
         i, o = getattr(spec, inner), getattr(spec, outer)

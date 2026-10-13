@@ -137,6 +137,18 @@ def test_a_layout_with_no_width_left_for_its_separators_fails():
         width.message and "a wider chain (IGUS_08_40_R48)" in width.message, width.message
 
 
+def test_a_separator_under_aicads_floor_is_a_slot_overflow():
+    """Fix batch 2 (rules re-review M2): three 8.8mm cables in an 08_30 leave 0.6mm for two separators; width passed
+    "for a separator up to 0.3mm" and an allow made it pass. No maker publishes a separator's thickness, so the floor
+    is aicad's own, 1mm, said so; the chain a fix names leaves 1mm for each."""
+    thin = CableSpec("THIN", od=8.8 * mm, cores=4, k_moving=5, k_fixed=5, source="a test")
+    rules, _ = _rules(chain_name="IGUS_08_30_R48", cables=(thin,) * 3)
+    width = rules["chain:width"]
+    assert not width.passed and "29.4mm of slots and 2 separators in 30mm: 0.3mm for each separator, under 1mm, " \
+        "the thinnest aicad takes one to be (aicad's own floor: no maker publishes a separator's thickness)" in \
+        width.message and "a wider chain (IGUS_08_40_R48)" in width.message, width.message
+
+
 def test_the_chain_a_fix_names_bends_for_its_stiffest_cable():
     """W1 fixes (task 5 review 3, Decision 22): with an 08_20_R28 too narrow and too tight for three CF10_4X05C (R35
     each), bend, width and stack all name IGUS_08_30_R38 (width and stack named IGUS_08_30_R28, which fails bend)."""
@@ -216,6 +228,27 @@ def test_a_span_that_cant_turn_at_a_sampled_pose_names_the_room_there(sided):
         "at -o pos=" in turn.message and "no distance along that line gives one: turn carriage.j0's port (its n) " \
         "toward base.s" in turn.message, turn.message
     assert "102mm between them" not in turn.message
+
+
+def test_the_room_is_read_from_the_samplers_broken_poses_not_a_second_solve(monkeypatch):
+    """Fix batch 2 (sweeps re-review minor 5): the turn line read the room by solving the sampler's whole grid again
+    (on a three-slide grid that can't turn over most of it, 19s twice); it now reads the poses the sampler found
+    broken, and solves none."""
+    import aicad.kernel.cable_checks as kc
+
+    placed = []
+
+    def place(way, moves, keys, ats, grid):
+        placed.append(len(grid))
+        return _place(way, moves, keys, ats, grid)
+
+    from aicad.parts.cable_path import _place
+
+    monkeypatch.setattr(kc, "_place", place)
+    turn = {c.name: c for c in build(Sided()).checks}["cables_ok(cside): turn"]
+    assert not turn.passed and "no distance along that line gives one: turn carriage.j0's port (its n) toward " \
+        "base.s" in turn.message, turn.message
+    assert placed and max(placed) <= kc.ROOM_POSES, placed  # the grid has 301 poses
 
 
 def test_a_span_with_no_length_at_a_sampled_pose_has_no_cut(sided):
@@ -379,6 +412,63 @@ def test_a_follower_is_refused_in_one_way(listed):
         "on) or on a still part" in message, message
 
 
+class CarriedLift(PenLift):
+    """The rules re-review's N1 (`p_follower_carried.py`): the collar carried by a kept Slide and lifted by a
+    Follower riding on a Swing, a cable from the collar to a post."""
+
+    listed = ("slide", "swing")
+
+    def build(self):
+        from aicad import deg
+        from aicad.parts import Servo, ServoHorn
+
+        self.servo = Servo("SG90").at(0 * mm, 0 * mm, 0 * mm, axis="+x")
+        self.horn = ServoHorn("SG90", "single").at(30.3 * mm, 0 * mm, 0 * mm, axis="+x")
+        self.collar = Collar()
+        self.post = Post()
+        self.slide = mech.Slide(self.servo, along="+x", range=(-20 * mm, 20 * mm), at=0 * mm,
+                                carried=[self.horn, self.collar])
+        self.swing = mech.Swing(self.horn, about=self.servo.shaft, range=(0 * deg, 30 * deg), rides=[self.servo])
+        self.follow = mech.Follower(self.collar, along="+z", rides_on=self.swing)
+        self.c = Cable("CF9_4X05", ends=(self.collar.j, self.post.t))
+
+
+@pytest.mark.parametrize("listed", [("slide", "swing"), ("slide",)])
+def test_a_follower_lifting_a_part_a_kept_slide_carries_is_refused(listed):
+    """Fix batch 2 (rules re-review N1): a Slide that carries the collar covered the Follower that lifts it, so its
+    lift was never sampled and all ten lines passed; a Train's slid member is the only one a Slide covers."""
+    message = _refused(type("CarriedLift", (CarriedLift,), {"listed": listed})())
+    assert "c's j moves with collar's motion, a Follower (Follower(collar on horn)), which cables_ok can't sample" \
+        in message, message
+
+
+class StillPosts(PenLift):
+    """The rules re-review's M1 (`p_follower_listed.py`): a Follower in by= that moves no cable's end or clip."""
+
+    listed = ("swing", "follow")
+
+    def build(self):
+        from aicad import deg
+        from aicad.parts import Servo, ServoHorn
+
+        self.servo = Servo("SG90").at(0 * mm, 0 * mm, 0 * mm, axis="+x")
+        self.horn = ServoHorn("SG90", "single").at(30.3 * mm, 0 * mm, 0 * mm, axis="+x")
+        self.collar = Collar()
+        self.post = Post()
+        self.post2 = type("Post2", (Post,), {"at_y": 120.0, "at_z": 40.0})()
+        self.swing = mech.Swing(self.horn, about=self.servo.shaft, range=(0 * deg, 30 * deg), rides=[self.servo])
+        self.follow = mech.Follower(self.collar, along="+z", rides_on=self.swing)
+        self.c = Cable("CF9_4X05", ends=(self.post2.t, self.post.t))
+
+
+def test_a_follower_in_by_that_moves_no_cable_is_told_to_leave_it_out():
+    """Fix batch 2 (rules re-review M1): it was told to end the cable on a part a Slide or a Swing moves, which it
+    already does; the fix that works is to leave the Follower out of by=."""
+    message = _refused(StillPosts())
+    assert "by= lists a Follower (Follower(collar on horn)), which moves no cable's end, clip or chain here: " \
+        "leave it out of by=" in message, message
+
+
 class ArmLift(PenLift):
     """The collar swung on the servo's shaft itself (no Follower): a span a Swing moves."""
 
@@ -440,6 +530,43 @@ def test_a_trains_carriage_is_sampled_through_its_slide(monkeypatch, keep):
     rules = [c for c in result.checks if c.name.startswith("cables_ok")]
     assert len(rules) == 10 and rules[1].name == "cables_ok(c): turn" and rules[1].passed, rules[1].message
     assert "R27.5 (k_moving: its ends move apart)" in rules[1].message
+
+
+class NestedStage(Assembly):
+    """A cable declared in a sub-assembly: its collar on the stage's own exported travel, its post still; `whole`
+    another cable whose ends are both still in the stage."""
+
+    def build(self):
+        self.collar = Collar()
+        self.post = Post()
+        self.lug = type("Lug", (Collar,), {})()  # the collar's twin, still
+        self.post3 = type("Post3", (Post,), {"at_y": 300.0, "at_z": 60.0})()
+        self.c = Cable("CF9_4X05", ends=(self.collar.j, self.post.t))
+        self.whole = Cable("CF9_4X05", ends=(self.lug.j, self.post3.t))
+        self.travel = mech.Slide(self.collar, along="+x", range=(-20 * mm, 20 * mm), at=0 * mm)
+        self.port("travel", self.travel)
+
+    def checks(self):
+        yield from cables_ok(self, by=[self.travel])
+
+
+class NestedGantry(Assembly):
+    def build(self):
+        self.stage = NestedStage()
+        self.y = mech.Slide(self.stage, along="+y", range=(-50 * mm, 50 * mm), at=0 * mm)
+
+
+def test_a_nested_cables_spans_read_the_motions_below_its_owner():
+    """Fix batch 2 (task-1 minor 3, the owner gap): `motions_of` stops at the cable's owner. The stage's own travel
+    moves the collar from the post (k_moving, sampled); the gantry's slide, declared above, moves the stage whole, so
+    every waypoint with it: no span's ends apart (k_fixed, one length), and the stage's cables_ok, which can't name
+    it, is not asked to list it."""
+    result = build(NestedGantry())
+    assert not [d for d in result.diagnostics if d.level == "error"], [d.message for d in result.diagnostics]
+    rules = {c.name: c for c in result.checks}
+    assert "(k_moving: its ends move apart)" in rules["cables_ok(c): turn"].message
+    assert "(k_fixed)" in rules["cables_ok(whole): turn"].message
+    assert "one length: no listed motion moves its ends apart" in rules["cables_ok(whole): length"].message
 
 
 def test_a_pose_is_named_as_its_override():

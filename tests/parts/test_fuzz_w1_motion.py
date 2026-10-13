@@ -4,6 +4,10 @@ measured at a few poses, and the sweep takes it `MOTION_SAFETY` times over.
 - A box of two slides (`kernel.measure._cable_box`): a cell is proved from its centre against how far each point of
   the cable's centre line moves to the cell's corners and its edges' middles. Any pose inside the cell moves each
   point no further than `MOTION_SAFETY` times that, while the span turns throughout the cell.
+- The same, past a part the slides shift whole (fix batch 2: the prover reads the cable's motion less the other's
+  shift, pose by pose, when that is less): the points less the part's shift move no further inside the cell than
+  `MOTION_SAFETY` times they do at its lattice, the part carried by one slide or by both (a bracket on the head,
+  beside the cable's moving end).
 - A stroke or a swing (`_refine` with `_cable_motion`): between two poses read, a pose between them lies no further
   from the two, summed, than `MOTION_SAFETY` times the distance the points moved from one to the other.
 
@@ -69,6 +73,35 @@ def test_a_cells_inside_moves_no_further_than_its_lattice_shows(q, u, v, e1, e2,
         there = _read(a, b, fx * h1 * x + fy * h2 * y, radius, n)
         assume(there is not None)
         assert np.all(np.linalg.norm(there[1] - here, axis=1) <= MOTION_SAFETY * moved + 1e-6), (fx, fy)
+
+
+@given(st.tuples(coords, coords, coords), directions(), directions(), directions(), directions(),
+       st.floats(15, 60), st.floats(0.3, 30), st.floats(0.3, 30), st.sampled_from([(1, 0), (0, 1), (1, 1)]),
+       st.lists(st.tuples(st.floats(-1, 1), st.floats(-1, 1)), min_size=4, max_size=4))
+def test_a_cells_inside_moves_past_a_shifted_part_no_further_than_its_lattice_shows(q, u, v, e1, e2, radius, h1, h2,
+                                                                                    carried, inside):
+    a, b = Way((0.0, 0.0, 0.0), tuple(u)), Way(q, tuple(v))
+    x = e1
+    y = _square_to(x, e2)
+
+    def shift(fx, fy):  # the part's: the slides that carry it
+        return carried[0] * fx * h1 * x + carried[1] * fy * h2 * y
+
+    centre = _read(a, b, np.zeros(3), radius)
+    assume(centre is not None)
+    n, here = centre
+    moved = np.zeros(n)
+    for sx, sy in itertools.product((-1, 0, 1), repeat=2):
+        if not (sx or sy):
+            continue
+        there = _read(a, b, sx * h1 * x + sy * h2 * y, radius, n)
+        assume(there is not None)
+        moved = np.maximum(moved, np.linalg.norm(there[1] - shift(sx, sy) - here, axis=1))
+    for fx, fy in inside:
+        there = _read(a, b, fx * h1 * x + fy * h2 * y, radius, n)
+        assume(there is not None)
+        past = np.linalg.norm(there[1] - shift(fx, fy) - here, axis=1)
+        assert np.all(past <= MOTION_SAFETY * moved + 1e-6), (fx, fy)
 
 
 @given(st.tuples(coords, coords, coords), directions(), directions(), directions(), st.floats(15, 60),

@@ -35,8 +35,8 @@ def test_no_unkeyed_package_file_runs_while_a_build_computes_what_it_caches(tmp_
     package = Path(_PACKAGE)
     for file in package.rglob("*.py"):
         rel = file.relative_to(package).as_posix()
-        if not _keyed(rel) and "/example/" not in rel:
-            importlib.import_module(".".join(["aicad", *rel.removesuffix(".py").split("/")]).removesuffix(".__init__"))
+        if not _keyed(rel):
+            importlib.import_module("aicad." + rel.removesuffix(".py").removesuffix("/__init__").replace("/", "."))
     ran: set[str] = set()
 
     def note(frame, event, arg):

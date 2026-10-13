@@ -65,8 +65,9 @@ A part has no key (`None`, never cached, nor is any ancestor of it) when
 its class has no source file (defined by `exec`, or at a REPL), when its
 module was replaced by a later load, when a source file changed on disk
 since it was executed, when a source module may import dynamically (it
-imports `importlib` or `runpy`, or uses `exec`, `eval`, `__import__` or
-`import_module`, aliased or not), when its inputs changed in
+imports `importlib`, `runpy`, `pkgutil`, `pydoc` or `zipimport`, each of
+which can load a module named by a string, or uses `exec`, `eval`,
+`__import__` or `import_module`, aliased or not), when its inputs changed in
 place after it was recorded (`Part.inputs_changed()`), or when an import that looks like a project module
 (its first name is a file or directory under the root or next to the
 importer) cannot be resolved.
@@ -204,17 +205,20 @@ def _display(file: Path, root: Path) -> str:
     return file.relative_to(root).as_posix() if _within(file, root) else file.as_posix()
 
 
-# Modules whose import alone makes a module's dependencies unknowable, and
-# names that load code no static `import` names. Matched on any use, not
-# only a direct call, so an alias (`from importlib import import_module as
-# im`, `load = __import__`) cannot slip past.
-_DYNAMIC_MODULES = frozenset({"importlib", "runpy"})
+# Modules whose import alone makes a module's dependencies unknowable (each
+# can load a module named by a string: `importlib.import_module`,
+# `runpy.run_module`, `pkgutil.resolve_name`, `pydoc.locate`,
+# `zipimport.zipimporter(...).exec_module`), and names that load code no
+# static `import` names. Matched on any use, not only a direct call, so an
+# alias (`from importlib import import_module as im`, `load = __import__`)
+# cannot slip past.
+_DYNAMIC_MODULES = frozenset({"importlib", "pkgutil", "pydoc", "runpy", "zipimport"})
 _DYNAMIC_NAMES = frozenset({"__import__", "exec", "eval", "import_module"})
 
 
 def _is_dynamic_import(node: ast.AST) -> str | None:
-    """What makes `node` a dynamic import, or None: an import of
-    `importlib`/`runpy` (or a submodule, or a name from one), or any use of
+    """What makes `node` a dynamic import, or None: an import of one of
+    `_DYNAMIC_MODULES` (or a submodule, or a name from one), or any use of
     `__import__`, `exec`, `eval` or `import_module`, whether as a name
     (`exec(...)`, `load = __import__`) or an attribute (`builtins.exec`,
     `il.import_module`)."""

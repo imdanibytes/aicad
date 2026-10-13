@@ -821,7 +821,7 @@ The `Extrude(Sketch.rect)` rows equal the `Box` rows above, since a `Box` is tha
   - its module was replaced by a later load;
   - a source changed on disk after it executed;
   - a project-looking import cannot be resolved;
-  - a source module may import dynamically: it imports `importlib` or `runpy` (or a submodule, or a name from one), or uses `exec`, `eval`, `__import__` or `import_module` in any form: a call, an alias (`from importlib import import_module as im`, `load = __import__`) or an attribute (`builtins.exec`);
+  - a source module may import dynamically: it imports `importlib`, `runpy`, `pkgutil`, `pydoc` or `zipimport` (each can load a module named by a string; or a submodule, or a name from one), or uses `exec`, `eval`, `__import__` or `import_module` in any form: a call, an alias (`from importlib import import_module as im`, `load = __import__`) or an attribute (`builtins.exec`);
   - a param, external attribute or class data attribute was changed in place after the part was recorded (an info `uncacheable-part` diagnostic says so);
   - a param, its external state or its class data holds something that is not plain data (an info `uncacheable-part` names the attribute);
   - or it was recorded under a profile other than the active one.

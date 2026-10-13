@@ -1113,8 +1113,8 @@ def test_a_dynamic_import_is_not_cached(tmp_path):
 
 
 # Each loads lib/k.py's W in a way no static `import` names. Any module that
-# imports importlib or runpy, or calls exec/eval/__import__, aliased or not,
-# is uncacheable.
+# imports importlib, runpy, pkgutil, pydoc or zipimport, or calls
+# exec/eval/__import__, aliased or not, is uncacheable.
 DYNAMIC = {
     "aliased-import-module": """
         from importlib import import_module as im
@@ -1153,6 +1153,23 @@ DYNAMIC = {
     "aliased-dunder-import": """
         load = __import__
         W = load("lib.k", fromlist=["W"]).W
+    """,
+    "pkgutil-resolve-name": """
+        import pkgutil
+        W = pkgutil.resolve_name("lib.k:W")
+    """,
+    "from-pkgutil": """
+        from pkgutil import resolve_name as rn
+        W = rn("lib.k").W
+    """,
+    "pydoc-locate": """
+        from pydoc import locate
+        W = locate("lib.k.W")
+    """,
+    "zipimport": """
+        import zipimport
+        from aicad import mm
+        W = 5 * mm
     """,
 }
 

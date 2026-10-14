@@ -52,7 +52,8 @@ def test_source_names_the_form_a_card_value_takes(capsys):
 def test_a_function_prints_its_signature(capsys):
     code, out, _ = _help(capsys, "reach")
     assert code == 0
-    assert "def reach(holes, tool=None, room=None, *, at=None, without=None, desk=True, cables=False, name=None)" in out
+    # R2 Task 9: out= after without= (the ways the parts left out come off)
+    assert "def reach(holes, tool=None, room=None, *, at=None, without=None, out=None, desk=True, cables=False," in out
 
 
 def test_a_long_signature_wraps_under_120_characters(capsys):

@@ -479,12 +479,28 @@ def positions_named(node, decl) -> None:
 
 def measure_reach(node, decl, profile):
     """`decl` (a `Reach`) on the placed units below `node` (D1 spec §3, A1); at `any_of` positions (E1), each screw
-    in one."""
-    from aicad.access import AnyOf
+    in one. R2: a `without=` state is verified first (`kernel.states.verify`: each part's own screws, its straight way
+    out), its words added to a pass; a blocked screw's fixes end with the state that clears it, when one passes
+    (`kernel.states.propose`)."""
+    from dataclasses import replace
 
-    if isinstance(decl.at, AnyOf):
-        return _any_of(node, decl, profile)
-    return _reach(node, decl, profile).result
+    from aicad.access import AnyOf
+    from aicad.kernel import states
+
+    said, left = "", None
+    if decl.without:  # R2: the state verified first, in order (`kernel.states`)
+        verdict = states.verify(node, decl, profile)
+        if not verdict.ok:
+            return verdict.result
+        said, left = states.words(node, verdict.offs), verdict.left | _cables(node, decl)
+    def offer():  # R2: the parts in the way taken off, verified (only a failure's words ask for it)
+        return states.propose(node, decl, profile)
+
+    result = (_any_of(node, decl, profile, left, offer) if isinstance(decl.at, AnyOf) else
+              _reach(node, decl, profile, left=left, offer=offer).result)
+    if result.passed:
+        return replace(result, message=result.message + said) if said else result
+    return result
 
 
 def _left_out(node, decl, leaves: bool = True) -> frozenset:
@@ -509,12 +525,14 @@ def _left_out(node, decl, leaves: bool = True) -> frozenset:
 class _Reached:
     """`_reach`'s outcome at one position: its `result` (None from a `brief` one that measured); `blocked` each
     blocked screw's label -> the part in its way (None: a belt could not run there, `result` says why); the `heads`
-    checked; the screws a ball-end key cleared tilted, `(head, (tilt, azimuth))`."""
+    checked; the screws a ball-end key cleared tilted, `(head, (tilt, azimuth))`; `keys` the units in the way, by key
+    (R2: what a proposal takes off)."""
 
     result: object
     blocked: dict | None
     heads: list
     tilted: list
+    keys: dict | None = None  # R2: each blocked screw's label -> the key (`rel`) of the unit in its way (None: desk)
 
 
 def _cleared_text(node, decl, heads, tilted) -> str:
@@ -536,7 +554,7 @@ def _without_text(node, decl) -> str:
     return f" without {', '.join(sorted(_left_out(node, decl, leaves=False)))}" if decl.without else ""
 
 
-def _any_of(node, decl, profile):
+def _any_of(node, decl, profile, left=None, offer=None):
     """Each screw reachable in one of `decl.at`'s positions at least (E1 spec §6). A pass names the screws each
     position clears. A screw blocked in every position fails with its block at the first in full and its blocker at
     each other (review T10-I2). A position where a belt cannot run clears nothing: it is named, and its failure is
@@ -545,7 +563,7 @@ def _any_of(node, decl, profile):
 
     reached, broken = {}, {}
     for at in decl.at.moveds:
-        one = _reach(node, replace(decl, at=at), profile, brief=True)
+        one = _reach(node, replace(decl, at=at), profile, brief=True, left=left)
         if one.blocked is None:
             broken[at.label] = one.result
         else:
@@ -556,7 +574,7 @@ def _any_of(node, decl, profile):
     skipped = "".join(f"; at {label}: {result.message} (clears nothing)" for label, result in broken.items())
     if common:
         (at, _), *others = reached.values()
-        first = _reach(node, replace(decl, at=at), profile, only=common).result
+        first = _reach(node, replace(decl, at=at), profile, only=common, left=left, offer=offer).result
         elsewhere = "".join(f"; at {other.label}: {screw} blocked by {one.blocked[screw]}"
                             for other, one in others for screw in sorted(common))
         noun = "screw" if len(common) == 1 else "screws"
@@ -577,15 +595,14 @@ def _any_of(node, decl, profile):
                    Quantity(0.0, "volume"), Quantity(0.0, "volume"))
 
 
-def _reach(node, decl, profile, only=None, brief: bool = False) -> _Reached:
-    """`decl` at its one position (`decl.at` a `Moved` or None); `only` the screws' labels to check (`_any_of`'s
-    screws blocked everywhere). `brief`: the outcome without its words (`result` None but where a belt cannot run):
-    `_any_of` reads a position's blocked screws and heads, and words only the screws blocked everywhere, measured
-    again (a blocked screw's fixes, searched for its message, are most of a failing position's time)."""
-    moves = _step_moves(node, decl, decl.at.moves) if decl.at is not None else {}
+def scene(node, decl, at):
+    """`(moves, bands)` at position `at` (a `Moved`, or None as placed): the units `at` moves (`_step_moves`) and the
+    belts' bands re-solved there (G2b; R1: a chain), or None when no belt moves. R2: `kernel.states` sets its sweeps
+    up the same way."""
+    moves = _step_moves(node, decl, at.moves) if at is not None else {}
     from types import SimpleNamespace
 
-    from aicad.kernel.measure import _Bands, _BandBroken
+    from aicad.kernel.measure import _Bands
 
     belts = _moved_belts(node, moves, decl.cables)
     bands = None
@@ -593,9 +610,28 @@ def _reach(node, decl, profile, only=None, brief: bool = False) -> _Reached:
         # `_Bands` reads a RigidSweep's `belts`, `steps` (for a step's label) and `between`: a pose is one step with
         # no motions of its own, so a stand-in with those three (and `source`, for a chain refused at it) serves;
         # `hold=False` says it is a pose, not a stroke
-        pose = SimpleNamespace(belts=belts, steps=[(decl.at.label, ())], between=None, source=decl.source)
+        pose = SimpleNamespace(belts=belts, steps=[(at.label, ())], between=None, source=decl.source)
         bands = _Bands(node, pose, hold=False)
-    left = _left_out(node, decl) | _cables(node, decl)
+    return moves, bands
+
+
+def unit_key(node, unit) -> str | None:
+    """The key (`rel`) of a unit in a tool's way, None for the desk (R2: a proposal takes the unit off)."""
+    return None if unit is DESK else rel(node, unit.part)
+
+
+def _reach(node, decl, profile, only=None, brief: bool = False, left=None, heads=None, offer=None) -> _Reached:
+    """`decl` at its one position (`decl.at` a `Moved` or None); `only` the screws' labels to check (`_any_of`'s
+    screws blocked everywhere). `brief`: the outcome without its words (`result` None but where a belt cannot run):
+    `_any_of` reads a position's blocked screws and heads, and words only the screws blocked everywhere, measured
+    again (a blocked screw's fixes, searched for its message, are most of a failing position's time). R2
+    (`kernel.states`): `left` the units' keys left out (None: `without=`'s and the cables), `heads` a function
+    `(moves, left) -> [_Head]` giving the screws to reach (None: `decl.targets`'), `offer` a function giving the state
+    that clears a blocked screw (`kernel.states.propose`), or None: the last fix a failure names."""
+    from aicad.kernel.measure import _BandBroken
+
+    moves, bands = scene(node, decl, decl.at)
+    left = _left_out(node, decl) | _cables(node, decl) if left is None else left
     try:
         bodies = _bodies(node, moves, bands, left)
     except _BandBroken as broke:
@@ -603,7 +639,8 @@ def _reach(node, decl, profile, only=None, brief: bool = False) -> _Reached:
     feet = _feet(node)
     if decl.desk:
         bodies += _desk(node, feet)
-    heads = [h for h in _heads(node, decl, moves, left) if only is None or h.label in only]
+    found = _heads(node, decl, moves, left) if heads is None else heads(moves, left)
+    heads = [h for h in found if only is None or h.label in only]
     tilted, blocked = [], []
     for head in heads:
         tool = decl.tool if decl.tool is not None else tool_for(head.screw)
@@ -618,8 +655,9 @@ def _reach(node, decl, profile, only=None, brief: bool = False) -> _Reached:
                 tilted.append((head, found))
                 continue
         blocked.append((head, tool, hit))
+    keys = {h.label: unit_key(node, x.unit) for h, _, x in blocked}
     if brief:
-        return _Reached(None, {h.label: _name(x.unit) for h, _, x in blocked}, heads, tilted)
+        return _Reached(None, {h.label: _name(x.unit) for h, _, x in blocked}, heads, tilted, keys)
     where = "" if decl.at is None else f" at {decl.at.label}"
     if not blocked:
         noun = "screw" if len(heads) == 1 else "screws"
@@ -635,7 +673,7 @@ def _reach(node, decl, profile, only=None, brief: bool = False) -> _Reached:
                    f"{tool_text(tool, head.screw, decl.room)} reaches below the plane the machine stands on")
         return _Reached(_result(node, decl, FAIL, message, Quantity(hit.volume, "volume"), Quantity(0.0, "volume"),
                                 code="tool-blocked", location=hit.centre),
-                        {h.label: _name(x.unit) for h, _, x in blocked}, heads, tilted)
+                        {h.label: _name(x.unit) for h, _, x in blocked}, heads, tilted, keys)
     p = hit.piece
     more = f" ({len(blocked) - 1} more blocked)" if len(blocked) > 1 else ""
     hint = ""
@@ -644,11 +682,13 @@ def _reach(node, decl, profile, only=None, brief: bool = False) -> _Reached:
         hint = rides_hint(hit.unit, [u for k, u in _units_of(node).items() if k in moves], decl.at.label)
     sat = f" (its head on {head.seat})" if head.seat else ""
     # probe FINDINGS quick fix 4: what is blocked, the fix, then the detail (agents cut at 200 characters)
+    offered = offer() if offer is not None else None
+    state = f"; or {offered}" if offered else ""
     message = (f"{head.label}'s {head.screw}{sat} is blocked{where} by {name}{more}; fix: "
-               f"{_fix(node, head, tool, hit, bodies, decl.room, name)}{hint}; "
+               f"{_fix(node, head, tool, hit, bodies, decl.room, name)}{state}{hint}; "
                f"{tool_text(tool, head.screw, decl.room)}; the {p.what} ({p.d:g}mm across, {p.start:g} to {p.start + p.length:g}mm out from the head) overlaps "
                f"{name} by {round(hit.volume, 3):g}mm³ at {_local_text(node, hit.centre)}, bounded by "
                f"{_faces_text(hit.names)}")
     return _Reached(_result(node, decl, FAIL, message, Quantity(hit.volume, "volume"), Quantity(0.0, "volume"),
                             code="tool-blocked", location=hit.centre, marks=hit.marks),
-                    {h.label: _name(x.unit) for h, _, x in blocked}, heads, tilted)
+                    {h.label: _name(x.unit) for h, _, x in blocked}, heads, tilted, keys)

@@ -175,6 +175,8 @@ STOPPING = frozenset({
     # an xyz that cannot be placed on its face (L1, aicad.core.xyz): an in-plane coordinate left out, off the plane,
     # or a pattern of faces
     "bad-point",
+    # a reach check's state whose part has no straight way out (R2, aicad.access: without=, out=)
+    "no-straight-escape",
 })
 # Info diagnostics that advise and never stop the build, and that `allow()`
 # refuses: `unused-allow` (an allow that suppressed nothing in its scope

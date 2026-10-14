@@ -14,7 +14,8 @@ tilt that far (a ball-end key, Wera's 25deg).
     yield reach(self.carriage.nut_screws, tool=ball_key())       # tilting up to 25deg
     yield reach(self.plate.motor_screws, at=slide.to(0 * mm))    # with the carriage lowered (mech.Slide)
     yield reach([self.coupler.set_a, self.coupler.set_b])        # a port's screw, along its frame
-    yield reach(self.tray.board_screws, without=[self.cover])    # with the cover off (E1)
+    yield reach(self.tray.board_screws, without=[self.cover])    # with the cover off (E1), verified (R2)
+    yield reach(self.plate.cscrews0, without=[self.cap_a, self.spindle], out={self.spindle: "+z"})  # in order (R2)
     yield reach(self.bed.screws, at=any_of([y.to(-145 * mm), y.to(145 * mm)]))  # each in one position at least
 
 Pure Python: never imports OCP or `aicad.kernel`."""
@@ -240,7 +241,8 @@ def any_of(positions) -> AnyOf:
 
 
 @declares
-def reach(holes, tool=None, room=None, *, at=None, without=None, desk=True, cables=False, name: str | None = None):
+def reach(holes, tool=None, room=None, *, at=None, without=None, out=None, desk=True, cables=False,
+          name: str | None = None):
     """Each screw of `holes` can be driven (D1 spec §3): `holes` a `hole.clearance` Holes of a direct child (each of
     its holes; a part pattern instance's too), a direct child's frame port whose `hardware` is a screw (a coupler's
     `set_a`), a hole-pattern port of such Holes (a servo's `tabs`, a board's `mounting`), or a list of them; `tool`
@@ -258,7 +260,13 @@ def reach(holes, tool=None, room=None, *, at=None, without=None, desk=True, cabl
     y.to(0*mm)]`, and a belt whose clamps or wraps they move is re-solved there. `at=any_of([...])` (E1): each
     screw reachable in one of the positions at least. `without` (E1) a direct child, a part pattern, or a list of
     them (empty: none) left out of the tool's way and off the head's seat (a cover off): not the part (or the
-    pattern) whose screws it reaches. A machine standing on feet (`aicad.parts.Foot` below this assembly) stands on a
+    pattern) whose screws it reaches. R2 (spec §7): `without` is ordered and verified, "taken off in this order" (a
+    build step's "fitted after these screws", or a service's): each part's own fastening screws (those joining it to
+    what remains) are reached with the earlier ones off, and it sweeps straight out, its own extent plus 5mm, along
+    `out={part: "+z"}` (a direction in this assembly's axes) or the first clear of its screws' axes, its contacts'
+    normals and the six axes; the parts held to it only by joint() come off with it. No straight way out fails
+    `no-straight-escape` (it may still come out on a bent path: declare `out=`). A failure in the full assembly
+    offers the parts in the way taken off first, once that state passes. A machine standing on feet (`aicad.parts.Foot` below this assembly) stands on a
     desk (A1): a tool reaching below the plane under its lowest foot (the feet taken to point down: the plane is
     level) is blocked by it ("drive it from above, or at the bench before the machine stands"); `desk=False` leaves
     it out, for a screw driven at the bench, and the check says so. Cables (`aicad.parts.Cable`, a drag chain's
@@ -312,8 +320,37 @@ def reach(holes, tool=None, room=None, *, at=None, without=None, desk=True, cabl
     if not isinstance(cables, bool):
         raise _bad(f"reach cables= is True or False (True: the cables in the tool's way, fitted before the screws "
                    f"are driven), got {value_text(cables)}", source)
-    return Reach(tuple(targets), tool, _room(room, source), at, _without(without, targets, source), bool(desk),
-                 cables, name=name, source=source)
+    left = _without(without, targets, source)
+    return Reach(tuple(targets), tool, _room(room, source), at, left, bool(desk), cables, _out(out, left, source),
+                 name=name, source=source)
+
+
+def _out(out, left: tuple, source) -> tuple:
+    """`reach(out=)`'s declared directions (R2 spec §7): `{part: direction}`, each part one `without=` leaves out (a
+    part port stands for its part), each direction "+x" ... "-z" or a non-zero (x, y, z) in the checking assembly's
+    axes, as `((part, unit vector), ...)`; None or {}: none."""
+    from aicad.core.directions import direction
+    from aicad.core.part import Port, export_target
+
+    if out is None:
+        return ()
+    if not isinstance(out, dict):
+        raise _bad(f"reach out= takes {{part: direction}}, out={{self.spindle: \"+z\"}}, the way a part left out comes "
+                   f"off, got {value_text(out)}", source)
+    found = []
+    for part, way in out.items():
+        part = export_target(part) if isinstance(part, Port) and part.kind == "part" else part
+        if not any(part is p for p in left):
+            name = getattr(part, "name", None)
+            got = name if isinstance(name, str) else value_text(part)
+            raise _bad(f"reach out= names {got}, which without= does not leave out: out= says how a part taken off "
+                       f"comes off (list it in without= first)", source)
+        try:
+            found.append((part, direction(way, "reach out= direction", source)))
+        except ModelError:
+            raise _bad(f"reach out= gives {part.name} the direction {value_text(way)}: a direction is \"+x\" ... "
+                       f"\"-z\" or a non-zero (x, y, z), in this assembly's axes", source) from None
+    return tuple(found)
 
 
 def _without(without, targets, source) -> tuple:

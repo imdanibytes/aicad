@@ -242,6 +242,12 @@ class Stage(Assembly):
     def chains(self):
         return ()
 
+    def payload(self):
+        """R2: `(parts, out, at)`: what the moving plate carries over its carriage screws, taken off in this order
+        before the screws are driven (reach(without=), verified: each part's own screws reached, its straight way
+        out), `out` the ways declared for some of them, `at` the position the state is checked at. None here."""
+        return [], None, None
+
     motor_turn = 0 * deg  # W1: the motor turned about its shaft, its lead's exit with it
 
     def build(self):
@@ -280,8 +286,11 @@ class Stage(Assembly):
         yield mech.turns(self, self.slide)
         for rail, taps in ((self.rails[0], self.bed.taps_a), (self.rails[1], self.bed.taps_b)):
             yield screw_fits(M3, 10 * mm, through=rail.holes, into=taps)     # HIWIN's Ø3.5, by engagement
+        off, out, at = self.payload()
         for i in range(4):
             yield screw_fits(M3, 12 * mm, through=getattr(self.plate, f"cscrews{i}"), into=self.carriages[i].taps)
+            # R2: the 16 M3 under the plate are driven before what it carries goes on (its build state, verified)
+            yield reach(getattr(self.plate, f"cscrews{i}"), without=off, out=out, at=at)
         yield screw_fits(M4, 20 * mm, through=self.nut.holes, into=self.plate.flange_taps)  # the nut's six
         yield screw_fits(M6, 35 * mm, through=self.bk.holes, into=self.bed.bk_taps)        # Ø6.6 under Ø10.8 x 5
         yield screw_fits(M6, 35 * mm, through=self.bf.holes, into=self.bed.bf_taps)

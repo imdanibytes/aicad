@@ -97,8 +97,9 @@ def test_the_y_rapid_passes_at_48v(router):
 
 def test_every_bought_parts_screws_fit_and_are_reached(router):
     fits, reaches = _checks(router, "screw_fits"), _checks(router, "reach")
-    # W1 Task 9b: 51 and 42, the chain's riser's two M4 and the cable mast's two into X's plate (49 and 40 before)
-    assert (len(fits), len(reaches)) == (51, 42), (len(fits), len(reaches))
+    # W1 Task 9b: 51 and 42, the chain's riser's two M4 and the cable mast's two into X's plate (49 and 40 before);
+    # R2 Task 9: 54 reaches, each stage's four groups of carriage screws in their build state
+    assert (len(fits), len(reaches)) == (51, 54), (len(fits), len(reaches))
     assert {"reach(riser.screws)", "reach(mast.screws)"} <= {c.name for c in reaches if c.path == "router.x"}
     for stage in STAGES:  # the rails, the nut, the BK10, the BF10, the motor and the coupler's clamp screws
         names = {c.name.split(" at ")[0] for c in reaches if c.path == stage}
@@ -106,6 +107,23 @@ def test_every_bought_parts_screws_fit_and_are_reached(router):
                 "reach(bf.holes)", "reach(motor.screw_holes)", "reach(coupler.set_a, coupler.set_b)"} <= names, names
         assert len([c for c in fits if c.path == stage]) >= 12
     assert "reach(board.mounting_holes)" in {c.name for c in reaches if c.path == "router"}
+
+
+def test_every_carriage_screw_is_reached_in_its_build_state(router):
+    """R2 spec §9: the 16 M3 under each moving plate, reached with what the plate carries taken off first, in order,
+    each part's own screws reached and its straight way out verified: Y's under the spoilboard, X's under the Z stage,
+    Z's under its caps and the spindle (the cutter coming off with it)."""
+    reaches = _checks(router, "reach(plate.cscrews")
+    states = {"router.y": "without spoil", "router.x": "without z", "router.x.z": "without cap_a, cap_b, spindle"}
+    assert len(reaches) == 12 and all(c.passed for c in reaches), [c.message for c in reaches if not c.passed]
+    for c in reaches:
+        assert c.name.endswith(states[c.path]) and c.message.startswith("4 screws reachable"), (c.name, c.message)
+    said = {c.path: c.message.split("; verified: ", 1)[1] for c in reaches}
+    assert said["router.y"].startswith("spoil off first (its 36 M6, 4 M5 reached; along +z 17mm, clear)"), said
+    assert said["router.x"].startswith("z off first (its 4 M5 reached; along +z 145mm, clear)"), said
+    assert said["router.x.z"].startswith("cap_a off first (its 2 M5 reached; along +z 36mm, clear); then cap_b off ("
+                                         "its 2 M5 reached; along +z 36mm, clear); then spindle off (no screw holds "
+                                         "it; along +z 57mm, clear, cutter with it (joint() alone))"), said
 
 
 def test_the_motor_plates_follow_the_nema_23_card(router):

@@ -101,7 +101,7 @@ spoilboard at Z's low end as the #201 does. Y's and Z's beds bolt down with M5x1
 into the base's taps or X's plate's, and the same screw takes a 6mm T-nut in a 20-series slot (5.8mm of thread) if a
 copy stands its beds on extrusions.
 
-What it passes (320 checks; three warnings, each allowed: chain-separator, and tip_ok's two stiffness-straddles). turns over the three axes, each pair along each
+What it passes (332 checks; three warnings, each allowed: chain-separator, and tip_ok's two stiffness-straddles). turns over the three axes, each pair along each
 slide in turn, the cutter allowed 2mm into the spoilboard (closest: X's plate to its bed 2mm, Y's table over its
 motor 1.8mm; the cutter goes 1mm into the board), X's drag chain re-solved at every step, its lower run resting on the
 beam (its tray) and the riser holding its moving bracket (its mount: each proved clear of the chain's whole sweep
@@ -166,8 +166,15 @@ cutter together decide it) and play alone, the nut's 50µm, is over the 25µm: t
 takes it out. Both straddles are allowed, saying why (the play is in the aluminium check's message); the spindle's
 nose is left unstated, so its break-even shows (X's stiff end holds while it is over 0.42 N/µm).
 
-Not checked (R2): reach with a part removed (the carriage screws go in before the plates carry anything); the feet's
-M6 studs (a stud has no hole for screw_fits).
+Build states (R2). The carriage screws go in before the plates carry anything: each stage reaches its 16 M3 under its
+moving plate with what the plate carries taken off first, in order (lib/stage.py's payload, reach(without=), each
+part's own screws reached and its straight way out verified): Y's under the spoilboard (its M5 and the clamp grid's
+M6 reached, it lifts off along +z), X's under the Z stage (its four M5 into X's plate reached, it comes off along +z
+in X's axes, 145mm), Z's under its two caps and the spindle (each cap's two M5, then the spindle, no screw holding it,
+lifted out of its cradle along +z with the cutter in its collet). Only the caps stand over Z's screws (each group's
+failing reach offered without=[self.cap_a] alone), but they and the spindle go on after the screws in the build.
+
+Not checked (R2): the feet's M6 studs (a stud has no hole for screw_fits).
 """
 from aicad import *
 from aicad import hole
@@ -241,6 +248,9 @@ class YStage(Stage):
     def extra_ports(self):
         self.port("spoil", self.spoil)
 
+    def payload(self):  # R2: the table's carriage screws go in before the spoilboard
+        return [self.spoil], None, None
+
     def extra_checks(self):
         yield screw_fits(M5_FLAT, 20 * mm, through=self.spoil.fix, into=self.plate.fix)
         yield reach(self.spoil.fix)
@@ -295,6 +305,9 @@ class ZStage(Stage):
     def extra_ports(self):
         for name in ("spindle", "cutter", "cap_a", "cap_b"):
             self.port(name, getattr(self, name))
+
+    def payload(self):  # R2: Z's carriage screws go in before the caps and the spindle (the cutter in it)
+        return [self.cap_a, self.cap_b, self.spindle], None, None
 
     def extra_checks(self):
         yield screw_fits(M5, 35 * mm, through=self.cap_a.screws, into=self.plate.cap_taps_a)
@@ -361,6 +374,9 @@ class XStage(Stage):
 
     def extra_carried(self):
         return [self.z, self.riser, self.mast]
+
+    def payload(self):  # R2: X's carriage screws go in before the Z stage, its bed's M5 clear at either end of Z
+        return [self.z], None, any_of([self.z.travel.to(-40 * mm), self.z.travel.to(40 * mm)])
 
     def chains(self):
         return [self.chain]

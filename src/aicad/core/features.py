@@ -204,6 +204,7 @@ class Holes(Feature):
         if isinstance(at, PartPoint):
             raise ModelError(f"Holes at= takes a list of positions: at=[{at}]", code="bad-feature-args", source=src)
         self.at = [_hole_offset(item, src) for item in (at or [(0 * mm, 0 * mm)])]
+        self.at_given = at is not None  # without it the hole sits at its face's centroid (an overlap says so)
         # as given to .through() (1d's `face`, renamed so `holes.face(d)` is the selector, spec §3.4)
         self.target: Ref | list | None = None
         self.faces: tuple = ()  # one face ref per instance
@@ -534,8 +535,9 @@ class Revolve(Feature):
         if name == "side":
             return SideRef(self, "side")
         if name in ("start", "end") and self.full:
-            raise UnknownRoleError(
-                f"{self.path} has no face '{name}': a full (360deg) Revolve has no start or end; "
+            raise UnknownRoleError(  # probe FINDINGS quick fix 4: the fix in the first 200 characters
+                f"{self.path} has no face '{name}': a full (360deg) Revolve has no start or end; name a segment with "
+                f"key= in the profile (.line_to((u, v), key=\"top\")) and use its side, {self.path}.side[\"top\"]; "
                 f"faces: {self._listing()}", source=caller_source(),
             )
         return super().__getattr__(name)

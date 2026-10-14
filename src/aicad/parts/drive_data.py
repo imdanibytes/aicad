@@ -1011,21 +1011,22 @@ class Nema23Model:
     shaft: Quantity
     torque: MotorTorque
     brake: Quantity | None = None
+    lead: str = ""  # W1: its stock lead's catalogue name (aicad.parts.cable_data), "" for none published
 
 
-def _model(name, length, shaft, holding, amps, ohm, mh, rotor, src, rotor_src, curves, twin="", brake=False):
+def _model(name, length, shaft, holding, amps, ohm, mh, rotor, src, rotor_src, curves, twin="", brake=False, lead=""):
     curve_src = NOVANTA_23 if not twin else TWIN
     torque = MotorTorque(sourced(holding * N * m, src), sourced(rotor * g * CM2, rotor_src), amps, ohm, mh, None,
                          curve_src, curves=curves, twin=twin)
     return Nema23Model(name, sourced(length * mm, src), sourced(shaft * mm, src), torque,
-                       sourced(holding * N * m, BRAKE_TYPICAL) if brake else None)
+                       sourced(holding * N * m, BRAKE_TYPICAL) if brake else None, lead)
 
 
 NEMA23_MODELS = {m.name: m for m in (
     _model("23HS22-2804S", 56, 6.35, 1.2, 2.8, 0.9, 2.5, 260, STEPPERONLINE, ROTOR_23_TYPICAL, M2222_CURVES,
-           "M-2222-3.0"),
+           "M-2222-3.0", lead="LEAD_23HS22"),
     _model("23HS30-2804S", 76.5, 6.35, 1.9, 2.8, 1.17, 4.36, 500, STEPPERONLINE, STEPPERONLINE, M2231_CURVES,
-           "M-2231-3.0"),
+           "M-2231-3.0", lead="LEAD_23HS22"),
     _model("PKP268D28AA", 76, 8, 2.26, 2.8, 1.23, 4.4, 494, ORIENTAL_PKP_AA, ORIENTAL_PKP_AA, M2231_CURVES,
            "M-2231-3.0"),
     _model("PKP268D28M-L", 112.5, 8, 2.26, 2.8, 1.23, 4.4, 640, ORIENTAL_PKP, ORIENTAL_PKP, M2231_CURVES,

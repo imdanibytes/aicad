@@ -109,3 +109,20 @@ def test_a_mismatch_is_still_unit_mismatch_naming_an_example():
 def test_exported():
     assert {"g", "kg", "s", "N", "m", "rpm", "Hz"} <= set(aicad.__all__)
     assert aicad.kg == 1000 * aicad.g and aicad.m == 1000 * aicad.mm
+
+
+def test_a_current_in_amps():
+    """W1 fix batch 5 (cable-probe b: `Cable(current=10.4)` took a bare number): `A`, a dimension of its own, kept
+    apart from the others' arithmetic but for a product, a quotient and a power."""
+    from aicad.core.units import A
+
+    i = 2.8 * A
+    assert i.dim == "current" and str(i) == "2.8A" and i.to_plain() == {"value": 2.8, "unit": "A"}
+    assert i + 0.2 * A == 3 * A and (i * (2 * s)).dim == "L0 M0 T1 A0 I1" and str(i * (2 * s)) == "5.6s·A"
+    assert i / (2 * A) == pytest.approx(1.4) and (i * i).to_plain()["unit"] == "A2"
+    assert Quantity(4, "L4 M0 T0 A0") == Quantity(4, "L4 M0 T0 A0")  # a compound with no current reads as before
+    with pytest.raises(UnitError, match=r"expected a current like 2.8\*A, got 2.8"):
+        require(2.8, "current", "current")
+    with pytest.raises(UnitError):
+        i + 3 * mm
+    assert "A" in aicad.__all__ and aicad.A == A

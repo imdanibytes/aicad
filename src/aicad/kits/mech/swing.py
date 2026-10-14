@@ -30,6 +30,10 @@ class Swing(Exported):
         if not isinstance(part, Part):
             raise GearError(f"Swing takes a child part (self.horn), got {value_text(part)}", source=source)
         if not isinstance(about, Port) or about.kind not in ("frame", "datum"):
+            feature = _feature_port_fix(about)
+            if feature is not None:
+                raise GearError(f"Swing about takes a port, {feature} (a frame or datum port on the axis: its origin "
+                                f"on it, n along it)", source=source)
             raise GearError(f"Swing about is a frame or datum port on its axis (self.servo.shaft: its origin on the "
                             f"axis, n along it), got {value_text(about)}", source=source)
         if not isinstance(range, (tuple, list)) or len(range) != 2:
@@ -42,6 +46,7 @@ class Swing(Exported):
         if not lo - 1e-9 <= position <= hi + 1e-9:
             raise GearError(f"Swing at {position:g}deg lies outside its range {lo:g} to {hi:g}deg", source=source)
         self.part, self.about, self.at = part, about, position
+        self.at_value = at  # W1: the value given (a parameter's own), so a pose is named as its -o override
         self.carried = expand(carried, "Swing carried", source)
         self.rides = expand(rides, "Swing rides", source)
 
@@ -71,6 +76,25 @@ class Swing(Exported):
             raise GearError(f"Swing.to {a:g}deg lies outside its range {self.lo:g} to {self.hi:g}deg", source=source)
         move = self.rotate(a)
         return Moved(self.label(a), tuple((m, move) for m in self.moving), (self,))  # A1: held to its export
+
+
+def _feature_port_fix(about) -> str | None:
+    """For a Datum feature passed where a port goes (the SCARA probe: `about=self.link1.elbow_axis`), `got the Datum
+    feature link1.elbow_axis: pass its port link1.elbow`, or how to declare one when it has none; else None."""
+    from aicad.core.datums import Datum
+
+    owner = getattr(about, "_owner", None)
+    if not isinstance(about, Datum) or owner is None or about._name is None:
+        return None
+    where = short_name(owner)
+    got = f"got the Datum feature {where}.{about._name}"
+    port = next((name for name, p in owner._ports.items() if getattr(p, "ref", None) is about), None)
+    if port is not None:
+        return f"{got}: pass its port {where}.{port}"
+    name = next((about._name.removesuffix(end) for end in ("_axis", "_frame", "_datum")
+                 if about._name.endswith(end) and about._name != end), f"{about._name}_port")
+    return (f"{got}: declare a port on it, self.port(\"{name}\", self.{about._name}) in {type(owner).__name__}, and "
+            f"pass {where}.{name}")
 
 
 class Follower(Exported):

@@ -90,9 +90,11 @@ def test_ambiguous_part():
     with pytest.raises(AicadError) as exc:
         load_part_class("parts/two.py", root=ERRORS)
     assert exc.value.code == "ambiguous-part"
+    # probe FINDINGS #17 (quick fix 4): the Strandbeest's cut -c1-300 dropped the fix after a long list of parts; the
+    # fixes lead, the parts follow
     assert str(exc.value) == (
-        "parts/two.py: several parts (Alpha, Beta); name one, e.g. parts/two.py:Alpha, or set __main_part__ "
-        "(__main_part__ = None marks a helper module, which aicad test skips)"
+        "parts/two.py: several parts: name one (parts/two.py:Alpha), set __main_part__ = Alpha, or mark a helper "
+        "module __main_part__ = None (aicad test skips it); its parts: Alpha, Beta"
     )
 
 
@@ -131,7 +133,8 @@ def test_bad_target_missing_file():
     with pytest.raises(AicadError) as exc:
         load_part_class("parts/nope.py", root=ERRORS)
     assert exc.value.code == "bad-target"
-    assert str(exc.value) == "parts/nope.py: no such file"
+    assert str(exc.value).startswith("parts/nope.py: no such file: paths are relative to --root "), str(exc.value)
+    assert str(exc.value).endswith(", else to the working directory"), str(exc.value)
 
 
 def test_bad_target_missing_class():

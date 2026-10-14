@@ -2730,10 +2730,13 @@ def _parts(part: Part):
 
 
 def _belt_ports(part) -> tuple:
-    """The ports a `mech.Belt` child reads (its `ends`, each wrap's `belt` port or a bearing stack's `centre`s), else
-    ()."""
+    """The ports a `mech.Belt` child reads (its `ends`, each wrap's `belt` port or a bearing stack's `centre`s), or a
+    `Cable` (W1: its ends and clips, `Cable.stops`), else ()."""
     from aicad.kits.mech.belt import Belt
+    from aicad.parts.cables import Cable
 
+    if isinstance(part, Cable):
+        return part.stops
     if not isinstance(part, Belt):
         return ()
     wraps = tuple(getattr(p, "belt" if w.spec.kind != "bearing" else "centre", None) for w in part.wraps
@@ -2756,7 +2759,7 @@ def _unused_ports(built: Built) -> list[Diagnostic]:
     judged by the class that defines `build()`; `mech.SpurGear`'s `bottom`, `top` and
     `axis` are the kit's interface, offered whether or not this design
     joins by them; G1 Task 7, fix rounds 1 and 2), nor a port a `mech.Belt`
-    reads (its clamps' `ends`, its wraps' ports; G2b).
+    reads (its clamps' `ends`, its wraps' ports; G2b) or a `Cable` runs through (its ends and clips; W1).
     A port that is only forwarded is left to the forwarding port's own
     report, so one unused chain yields one diagnostic. A part placed with
     `.on()` hears that `joint()` would place it by the port."""
@@ -2771,7 +2774,8 @@ def _unused_ports(built: Built) -> list[Diagnostic]:
     # a port a spec card's role is bound to (`self.follows(spec, holes=self.side.screws)`): its rules read it
     mated |= {id(v) for part in parts for record in part.follows_records for v in record.roles.values()
               if isinstance(v, Port)}
-    # a port a mech.Belt reads (G2b Task 6 fix round 1): its clamps' ends and its wraps' belt or centre ports
+    # a port a mech.Belt reads (G2b Task 6 fix round 1): its clamps' ends and its wraps' belt or centre ports; a
+    # Cable's ends and clips (W1)
     mated |= {id(p) for part in parts for p in _belt_ports(part)}
     forwarded_by: dict[int, list[Port]] = {}
     for part in parts:

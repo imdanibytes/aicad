@@ -98,6 +98,7 @@ class Slide(Exported):
         position = lo if at is None else require(at, "length", "Slide at", source).value
         self.check(position, "Slide at", source)
         self.part, self.vector, self.at = part, vector, position
+        self.at_value = at  # W1: the value given (a parameter's own), so a pose is named as its -o override
         # R1 batch 9 (probe c): a part of a sub-assembly the slide already moves (its part, or one carried) moves with
         # it as a unit: taken, once (it was refused "inside gantry, which does not export this motion")
         listed = expand(carried, "Slide carried", source)

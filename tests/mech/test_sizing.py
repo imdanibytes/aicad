@@ -145,6 +145,34 @@ def test_sag_reads_its_span_from_its_supports():
     assert span.value == pytest.approx(380.0, abs=0.01)
 
 
+class Threaded(Part):
+    """A block with a modelled M5 thread on it (a `Thread` feature: its spec a ThreadSpec, no hole spec)."""
+
+    process = "none"
+    material = "steel"
+
+    def build(self):
+        from aicad import Thread, thread
+
+        self.body = Box(10 * mm, 10 * mm, 10 * mm)
+        self.stud = Thread(thread.metric("M5"), 6 * mm).at(0 * mm, 0 * mm, 10 * mm)
+
+
+def test_sag_reads_its_supports_past_a_modelled_thread():
+    """The span search reads each sibling's bores: a Thread's spec is no hole spec (the CoreXY probe's holds crash,
+    "'ThreadSpec' object has no attribute 'purpose'", in the sag's span search too)."""
+
+    class WithStud(Rail):
+        def build(self):
+            super().build()
+            self.stud = Threaded().at(200 * mm, 40 * mm, 0 * mm)
+
+    c = next(x for x in build(WithStud()).checks if x.name == "from its supports")
+    assert "failed to measure" not in c.message, c.message
+    span = next(i.value for i in c.inputs if i.name == "span")
+    assert span.value == pytest.approx(380.0, abs=0.01), c.message
+
+
 def test_a_vertical_rod_does_not_sag():
     """Gravity is -z: a rod standing vertical carries its load along it."""
 

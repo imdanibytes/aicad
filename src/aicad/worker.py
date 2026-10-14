@@ -31,7 +31,8 @@ stdout, one JSON object per line, each flushed at once. Every reply carries
   "progress": {"stage": stage, "part": path, "feature": path (evaluate
   only), "source": src}}` come first: stage `record` once as each part
   starts its `build()`, `evaluate` before each part's body and before each
-  feature, `lint` once (the root), `checks` before each part's `checks()`,
+  feature, `lint` once (the root), `checks` before each part's `checks()` (twice in
+  a partial build: as it declares, then as its kept checks run),
   `cards` before each part's `follows()` card rules (M2e); then, for an
   action other than `build`, `{"stage": "act", "action": name, "part":
   <root path>, "source": null}`. The reply is `{"schema": 1,
@@ -208,7 +209,8 @@ class Worker:
             try:
                 result = aicad.project.build_file(target, overrides=params["overrides"] or None, root=root,
                                                   cache=self.cache, debug=params["debug"],
-                                                  checks=runs_checks(name, params))
+                                                  checks=runs_checks(name, params), only=params.get("only"),
+                                                  skip=params.get("skip"))
             except SystemExit as err:  # second guard: user code must never end the worker
                 result = _exit_result(err, target)
                 result.cache, result.root = {"hits": [], "misses": []}, root

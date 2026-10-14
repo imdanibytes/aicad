@@ -3,7 +3,9 @@
 Each worker action is an MCP tool: `build`, `test`, `inspect`, `measure`,
 `query`, `render`, `export`, `catalog` and `compare` (M2d Task 7: `options`,
 a list of `{"name", "file", "overrides"}`, two or more, plus `root`, `out`
-and `debug`). Their parameters mirror the CLI:
+and `debug`). `find` (`words`: a string or a list) is `aicad help --find`,
+the search over every reference page, exported name, skill, guide and
+example (`aicad.help_find`), run in this process: it is pure. Their parameters mirror the CLI:
 the building tools take `file`, `overrides`, `root` and `debug` plus the
 action's own. A relative `file` (or `out`) is relative to `root` when given,
 else to the server's working directory; the project root is found from
@@ -67,7 +69,8 @@ features`, `aicad://reference/frames` that of `aicad help frames`
 help lints` (`aicad.lints`, M2d), `aicad://reference/gears` that of
 `aicad help gears` (`aicad.kits.mech.gears_text`, G1), `aicad://reference/belts` that of `aicad help belts`
 (`aicad.kits.mech.belts_text`, G2b), `aicad://reference/screws` and `/cutting` those of `aicad help screws` and
-`cutting` (`aicad.parts.help`, R1), `aicad://reference/holes` that of
+`cutting` (`aicad.parts.help`, R1), `aicad://reference/cables` that of `aicad help cables` (`aicad.parts.help`, W1),
+`aicad://reference/holes` that of
 `aicad help holes` (`aicad.hole.holes_text`, M6a), `aicad://reference/layout` that of
 `aicad help layout` (`aicad.layout_help.layout_text`, L1), `aicad://reference/threads` that of
 `aicad help threads` (`aicad.thread.threads_text`, G2a), `aicad://reference/fdm` that of `aicad help fdm`
@@ -136,7 +139,7 @@ from aicad.thread import threads_text
 from aicad.help_pages import addressing_text, api_text, help_index_text, materials_text, project_text
 from aicad.kits.fdm import fdm_text
 from aicad.structure import structure_text
-from aicad.parts.help import cutting_text, screws_text
+from aicad.parts.help import cables_text, cutting_text, screws_text
 from aicad.compare import sheet_text as compare_sheet_text
 from aicad.cards import CardError
 from aicad.replies import (build_status, build_summary, card_index_text, card_text, cards_lines, catalog_text,
@@ -153,6 +156,7 @@ INTERNAL_CODE = WorkerError.code  # the worker could not serve the request: it w
 # checks, `needs-body`, `not-measurable`, `export-blocked`, a crash, timeout or cancel) is a normal result.
 REQUEST_ERRORS = frozenset({"bad-expression", "bad-query", "unknown-path", "bad-render-args", "bad-export-args",
                             "bad-target", BAD_REQUEST_CODE})
+UNKNOWN_CHECK = "unknown-check"  # a build's `only` or `skip` prefix that starts no check's name: the request's
 # Build errors that are the request's when they name one of its `overrides`.
 OVERRIDE_ERRORS = frozenset({"bad-override", "unknown-param", "unit-mismatch"})
 WRITE_FAILED = "export-failed"  # the request's when it names the directory (`out`)
@@ -175,6 +179,8 @@ aicad://reference/belts: mech.Belt, belt_ok, hole.belt_clamp, drives, sag and li
 For a ball-screw drive (an SFU on BK/BF supports, a NEMA 23 by model and supply), aicad://reference/screws:
 mech.BallScrewPair and drives' speed, thrust and holding. For a router's spindle, cutter, cut, travel and feet,
 aicad://reference/cutting: cutting_force (state the force you design to), turns(allow=), covers, feet_ok.
+For the cables (a motor's or a spindle's to its controller, through a drag chain), aicad://reference/cables: Cable,
+junctions before the chain, yield from cables_ok(self, by=[...]), aicad export --format cables.
 For a screw, insert, shaft or panel-part hole, aicad://reference/holes is the vocabulary: hole.clearance(M3) and
 the rest.
 For heights, offsets and measures, aicad://reference/layout: Stack, xyz, measuring a feature, gap() to a datum.
@@ -188,6 +194,8 @@ Bought-in parts (motors, couplers, lead screws, rods, linear and ball bearings, 
 sourced sizes: aicad catalog lm8uu. How faces, patterns and points are named: aicad://reference/addressing.
 project.toml's keys (the printer, fits, materials), each with its default: aicad://reference/project; every
 reference page, a line each: aicad://reference.
+To find a name or a rule, call `find` (one search over every reference page, exported name, skill, guide and
+example) before grepping or reading aicad's Python.
 Start with the designing-an-object skill (aicad://skills/designing-an-object); a build's reply lists the skills that
 apply and their Check items: answer each. aicad://reference/frames explains u, v and n; aicad://reference/lints the
 lints."""
@@ -208,6 +216,14 @@ RunChecks = Annotated[bool | None, Field(
     description="true runs the model's checks too, as build does, and adds the failures after the output; by default "
                 "they do not run (only the geometry and the lints: a cold build is mostly checks), and the structured "
                 "build block says \"checked\": false")]
+Only = Annotated[str | list[str] | None, Field(
+    description="run only the checks (and card rules) whose names start with one of these prefixes, e.g. "
+                "\"cables_ok,turns\" or [\"cables_ok\", \"turns\"]: a partial build, never ok (`build.ok` false, "
+                "`partial.passed` whether what ran passed), its counts line `4 of 156 checks run (--only cables_ok)`; "
+                "a prefix that starts no check's name is refused (unknown-check), listing the prefixes they start with")]
+Skip = Annotated[str | list[str] | None, Field(
+    description="do not run the checks (and card rules) whose names start with one of these prefixes, e.g. "
+                "\"reach\": partial, as `only`, which it narrows when both are given")]
 Skills = Annotated[bool, Field(
     description="false leaves the skills block (each skill's Check items) and the cards block out of the text; the "
                 "structured reply keeps \"skills\" and \"cards\" (test's text never has the blocks)")]
@@ -455,9 +471,13 @@ class AicadTools:
     # --- the tools ---------------------------------------------------------------------------------------
 
     async def build(self, file: File, overrides: Overrides = None, root: Root = None,
-                    debug: Debug = False, checks: Checks = "failed", skills: Skills = True) -> CallToolResult:
+                    debug: Debug = False, checks: Checks = "failed", skills: Skills = True, only: Only = None,
+                    skip: Skip = None) -> CallToolResult:
         """Build a part file and report its diagnostics and checks. Call it at checkpoints (a sub-assembly done, a
         batch of edits made, before exporting); inspect, measure and render without checks answer faster between them.
+        `only` and `skip` run some of the checks, by name prefix (only="cables_ok": the cable rules alone, in the time
+        the geometry and those checks take; skip="reach": all but the reach checks, about 31s of the router's 94s
+        cold build): a partial build, never ok, so build without them before calling the design done.
 
         Returns the short part tree (a line per part: path, params with values, port count), then the counts line
         (`ok — 18 checks passed, 1 warning` or `FAILED — 1 error (bad-override), ...`: the first error's code is on it),
@@ -469,9 +489,10 @@ class AicadTools:
         (`ok`, `diagnostics`, `checks`, `tree`, `cache`, `profile`: the project's default `process` and
         `material`, `skills`: `[{"name", "uri", "why", "checks": [{"id", "text"}]}]`, `cards`: the spec cards it
         follows, `[{"name", "specs", "why", "checks": [{"id", "text", "source"}]}]`, after the skills in the text,
-        each card's conventions to answer too, and `guides`, deprecated) plus the `build` counts. No images: use
-        `render`."""
-        params = {**self._params(file, overrides, root, debug), "checks": checks == "all"}
+        each card's conventions to answer too, and `guides`, deprecated; with `only` or `skip`, `partial`: `{"only",
+        "skip", "run", "of", "passed"}`) plus the `build` counts. No images: use `render`."""
+        params = {**self._params(file, overrides, root, debug, only=_prefix_list(only), skip=_prefix_list(skip)),
+                  "checks": checks == "all"}
         try:
             _validate("build", params)
         except WorkerError as err:
@@ -621,8 +642,9 @@ class AicadTools:
 
         return await self._building("render", file, root, params, text, images=images, out_arg=out)
 
-    async def export(self, file: File, format: Annotated[Literal["stl", "3mf", "step"], Field(
-            description="the file format")],
+    async def export(self, file: File, format: Annotated[Literal["stl", "3mf", "step", "cables"], Field(
+            description="the file format; cables: the cut list and WireViz harness, under <out>/cables/, from "
+                        "cables_ok's records")],
                      part: Part = None, out: Out = None, overrides: Overrides = None, root: Root = None,
                      debug: Debug = False,
                      each: Annotated[bool, Field(description="one file per part with a body, each in its print "
@@ -630,10 +652,14 @@ class AicadTools:
                                                              "(process cnc) its STEP as modelled, under "
                                                              "<root>/out/machine/, whatever the format; alike "
                                                              "pattern instances are one file; bought-in parts "
-                                                             "(process none) beside made ones skipped")] = False
+                                                             "(process none) beside made ones skipped")] = False,
+                     checks: Annotated[bool | None, Field(
+                         description="false skips the model's checks for stl, 3mf or step (a large model's checks "
+                                     "are most of its build); cables refuses it (it reads cables_ok's records)")] = None
                      ) -> CallToolResult:
-        """Write the part as STL, 3MF or STEP to <root>/out/ (or `out`). Refused (`export-blocked`) while the
-        build has errors. `each`: per-piece print files, and a machined part's STEP.
+        """Write the part as STL, 3MF or STEP to <root>/out/ (or `out`), or (`cables`) its cables' cut list
+        and WireViz harness under <root>/out/cables/. Refused (`export-blocked`) while the build has errors, and for
+        `cables` while a `cables_ok` line fails. `each`: per-piece print files, and a machined part's STEP.
 
         Returns `wrote /abs/out/enclosure.stl  27484 bytes`, then triangles, warnings and failed checks; with
         `each`, a line per file naming its part, count and triangles. Structured: `{"format", "files": [{"path"
@@ -642,20 +668,46 @@ class AicadTools:
         a bought-in part (process none) beside parts that are made is not written."""
         project = project_root(root, file)
         out_dir = str(self._out_dir(out, root, project)) if out else None
-        params = self._params(file, overrides, root, debug, format=format, part=part, out_dir=out_dir, each=each)
+        params = self._params(file, overrides, root, debug, format=format, part=part, out_dir=out_dir, each=each,
+                              checks=checks)
         return await self._building("export", file, root, params, lambda output, _: export_text(output),
                                     out_arg=out)
 
-    async def catalog(self, query: Annotated[str, Field(description="e.g. M3, 608, heatset")],
+    async def catalog(self, query: Annotated[str | None, Field(
+            description="a size, a name or a kind, e.g. M3, 608, heatset, drag chain; null for the kinds, each with "
+                        "its count and a query to try")] = None,
                       root: Annotated[str | None, Field(description="the project whose profile sets the fits "
                                                                     "(default: the server's working directory)")]
                       = None) -> CallToolResult:
         """Hardware dimensions and hole sizes: bolts (with clearance holes per fit), nuts, heat-set inserts,
         bearings (with housing fits). Use it before sizing a hole or pocket.
 
-        Returns a line per item, then the spec cards the query names (`cards: vesa (aicad card vesa)`). Structured:
-        `{"query", "items": [...], "fits", "cards": [{"name", "title"}]}`, dimensions as `{"value", "unit"}`."""
+        Returns a line per item, then the spec cards the query names (`cards: vesa (aicad card vesa)`). A miss names
+        the nearest kinds and names, or a part aicad has none of yet and how to write your own. Structured:
+        `{"query", "items": [...], "fits", "cards": [{"name", "title"}]}`, dimensions as `{"value", "unit"}`; a miss
+        adds `"nearest": {"kinds", "names"}` and `"not_yet"`; no query, `"kinds": [{"kind", "count", "try",
+        "names"}]`."""
         return await self._plain("catalog", {"query": query, "root": root}, catalog_text)
+
+    async def find(self, words: Annotated[str | list[str], Field(
+            description="the words to look for, e.g. \"nut trap\" or [\"nut\", \"trap\"] (any case, part of a "
+                        "word too): the lines near all of them rank first")]) -> CallToolResult:
+        """Search everything aicad says about itself, in one call: every reference page (aicad://reference/*), every
+        exported class's and function's page (signature, docstring, fields), the skills and their resources,
+        docs/guide and the examples' docstrings. Use it before grepping or reading Python to find a name or a rule.
+
+        Returns `source:line` hits, best first, each with a snippet: `help gears:42` is line 42 of `aicad help gears`
+        (aicad://reference/gears), `help mech.Swing:3` line 3 of `aicad help mech.Swing`, `skill S:N` and `skill S
+        F:N` lines of aicad://skills/S and aicad://skills/S/resources/F, a path a file of the aicad repository. At
+        most 15 hits, 3 from a source, then the rest counted by source; none says so and lists the topics.
+        Structured: `{"words", "all_words", "hits": [{"source", "line", "text", "line_text"}], "total", "more"}`."""
+        from aicad.help_find import find, find_text
+
+        items = [w for chunk in ([words] if isinstance(words, str) else words) for w in str(chunk).split()]
+        if not items:
+            return self._refused("find takes a word at least: words=\"nut trap\" or [\"nut\", \"trap\"]")
+        result = await anyio.to_thread.run_sync(find, items)
+        return self._result([find_text(result)], result)
 
     async def test(self, dir: Annotated[str | None, Field(
             description="the project root (default: the server's working directory's project)")] = None,
@@ -754,13 +806,23 @@ def _validate(action: str, params: dict) -> None:
     validate(action, ACTIONS[action], params)
 
 
+def _prefix_list(value: str | list[str] | None) -> list | None:
+    """`only`'s or `skip`'s prefixes as the build action takes them: a comma-separated string split, each
+    stripped (an empty one is left for `validate` to refuse)."""
+    if value is None:
+        return None
+    items = value.split(",") if isinstance(value, str) else value
+    return [p.strip() if isinstance(p, str) else p for p in items]
+
+
 def _request_error(code: str | None, result: dict, params: dict, *, out_given: bool = False) -> bool:
     """Whether the request itself was wrong (`isError`): the action's error
     `code` is a request error (`REQUEST_ERRORS`), or a write failure under
     the `out` it gave; or the build could not load the target
     (`bad-target` with no tree: raised by the part's own code, a tree was
     recorded and it is the model's failure), or refused one of its
-    `overrides` (`bad-override`, `unknown-param`, or `unit-mismatch` naming an override key)."""
+    `overrides` (`bad-override`, `unknown-param`, or `unit-mismatch` naming an override key), or its `only` or
+    `skip` (`unknown-check`)."""
     if code in REQUEST_ERRORS or (code == WRITE_FAILED and out_given):
         return True
     overrides = params.get("overrides") or {}
@@ -768,12 +830,13 @@ def _request_error(code: str | None, result: dict, params: dict, *, out_given: b
     for d in result["diagnostics"]:
         if d["level"] != ERROR:
             continue
-        if (d["code"] == "bad-target" and unloaded) or (d["code"] in OVERRIDE_ERRORS and d["path"] in overrides):
+        if (d["code"] == "bad-target" and unloaded) or (d["code"] in OVERRIDE_ERRORS and d["path"] in overrides) or (
+                d["code"] == UNKNOWN_CHECK):
             return True
     return False
 
 
-TOOLS = ("build", "test", "inspect", "measure", "query", "render", "export", "catalog", "compare")
+TOOLS = ("build", "test", "inspect", "measure", "query", "render", "export", "catalog", "compare", "find")
 FEATURES_URI = "aicad://reference/features"  # `aicad help features`, as a resource (spec §6)
 FRAMES_URI = "aicad://reference/frames"  # `aicad help frames`
 LINTS_URI = "aicad://reference/lints"  # `aicad help lints` (M2d)
@@ -787,6 +850,7 @@ MATERIALS_URI = "aicad://reference/materials"  # aicad help materials (D1)
 BELTS_URI = "aicad://reference/belts"  # aicad help belts (G2b)
 SCREWS_URI = "aicad://reference/screws"  # aicad help screws (R1)
 CUTTING_URI = "aicad://reference/cutting"  # aicad help cutting (R1)
+CABLES_URI = "aicad://reference/cables"  # aicad help cables (W1)
 FDM_URI = "aicad://reference/fdm"  # aicad help fdm (E1)
 STRUCTURE_URI = "aicad://reference/structure"  # aicad help structure (E1)
 PROJECT_URI = "aicad://reference/project"  # aicad help project
@@ -940,6 +1004,9 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
     server.resource(CUTTING_URI, name="cutting", mime_type="text/plain",
                     description="a router's tip and cut: Spindle, EndMill, cutting_force, turns(allow=), covers, "
                                 "drag chains, feet_ok (the text of aicad help cutting)")(cutting_text)
+    server.resource(CABLES_URI, name="cables", mime_type="text/plain",
+                    description="cable runs: Cable, junctions, clamps, cables_ok's rules, the cut and its WireViz "
+                                "harness (the text of aicad help cables)")(cables_text)
     server.resource(FDM_URI, name="fdm", mime_type="text/plain",
                     description="FDM printing: print direction, fdm.split and its seams, the across-layer rule (the "
                                 "text of aicad help fdm)")(fdm_text)

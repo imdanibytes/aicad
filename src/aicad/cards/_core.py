@@ -65,8 +65,11 @@ class Sourced(Quantity):
     typical: bool = field(default=False, compare=False, kw_only=True)
 
     def __post_init__(self):
-        if not isinstance(self.source, Source):
-            raise CardError(f"{self} has no Source: every card value names where it comes from", code="bad-card")
+        if not isinstance(self.source, Source):  # probe FINDINGS quick fix 9: the working form, not just the rule
+            title = self.source if isinstance(self.source, str) and self.source else "its datasheet"
+            raise CardError(f"{self} has no Source: give one, sourced({self.value:g}*{self.to_plain()['unit']}, "
+                            f"Source(\"{title}\", \"its table or page\", \"typical\")), its kind standard, maker, "
+                            f"public or typical: every card value names where it comes from", code="bad-card")
 
     def __eq__(self, other):
         # the generated __eq__ also demands the same class; a Sourced equals the plain quantity it carries
@@ -321,11 +324,23 @@ def _did_you_mean(name: str) -> str:
 
 
 def get_card(name: str) -> Card:
+    """The card `name`; else the one card whose name (in any case) or keyword it is (`stepper`, `NEMA17`: probe
+    FINDINGS quick fix 8). A keyword of several cards (`nema`) is `unknown-card` listing them with their titles; a
+    name of none, `unknown-card` naming the close matches."""
     card_index()
     if name in CARDS:
         return CARDS[name]
     if name in BROKEN:
         raise CardError(f"card module aicad.cards.{name} does not load: {BROKEN[name]}", code="bad-card")
+    key = " ".join(name.lower().split())
+    owners = [c for c in sorted(CARDS.values(), key=lambda c: c.name)
+              if key == c.name.lower() or key in {" ".join(k.lower().split()) for k in c.keywords}]
+    if len(owners) == 1:
+        return owners[0]
+    if owners:
+        listed = " or ".join(f"aicad card {c.name} ({c.title})" for c in owners)
+        raise CardError(f"no card named '{name}': {name} is a keyword of {len(owners)} cards: {listed}",
+                        code="unknown-card")
     known = f" The cards are: {', '.join(sorted(CARDS))}." if CARDS else ""
     raise CardError(f"no card named {name!r}{_did_you_mean(name)}.{known}", code="unknown-card")
 

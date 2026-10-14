@@ -141,6 +141,50 @@ def test_f623_idlers_on_the_tooth_side_warn():
     assert any(d.code == "belt-idler" for d in rules["_warnings"])
 
 
+class BackStack(Axis):
+    """The CoreXY probe's gantry wrap, first along the belt: an F695 stack (mech.Idler) above the top run, which the
+    belt passes under clockwise on its back, before the pulley and the far idler (both counterclockwise)."""
+
+    stroke = (-20 * mm, 20 * mm)  # clamp_a stays right of the stack
+
+    def build(self):
+        self.b1 = BallBearing("F695").at(70 * mm, (R + 7) * mm, 6 * mm)
+        self.b2 = BallBearing("F695").at(70 * mm, (R + 7) * mm, 14 * mm, axis="-z")
+        self.stack = mech.Idler([self.b1, self.b2])
+        self.pulley = Pulley(20)
+        self.idler = Idler(20).at(300 * mm, 0 * mm, 5.75 * mm)
+        self.carriage = type("Raised", (Carriage,), {"rise": 3 * mm})()
+        self.belt = mech.Belt([(self.stack, "cw"), (self.pulley, "ccw"), (self.idler, "ccw")],
+                              ends=(self.carriage.clamp_a, self.carriage.clamp_b))
+
+
+def test_faces_measures_a_smooth_stack_on_the_belts_back_first_along_it():
+    """The CoreXY probe: a belt whose first wrap is a smooth idler stack on its back failed to measure faces (an
+    UnboundLocalError reached the user). Its 8mm face (two F695) holds the 6mm belt: a pass."""
+    rules = _rules(build=BackStack.build, stroke=BackStack.stroke)
+    assert "on its back" in rules["idlers"].message
+    faces = rules["faces"]
+    assert faces.status == "pass" and faces.warns is None, faces.message
+    assert faces.message.startswith("every face holds the belt"), faces.message
+
+
+def test_a_narrow_idler_after_the_pulley_names_its_own_rule():
+    """An idler's face is judged against the belt's width (6mm), not the pulley's belt + 1mm read before it."""
+
+    class Narrow(Axis):
+        def build(self):
+            self.pulley = Pulley(20)
+            self.bearing = BallBearing("F695").at(300 * mm, 0 * mm, 8 * mm)
+            self.carriage = Carriage()
+            self.belt = mech.Belt([(self.pulley, "ccw"), (self.bearing, "ccw")],
+                                  ends=(self.carriage.clamp_a, self.carriage.clamp_b))
+
+    faces = _rules(build=Narrow.build)["faces"]
+    assert faces.warns == "belt-face", faces.message
+    assert "face is 4mm, under the belt's width, 6mm (an idler: aicad's rule)" in faces.message, faces.message
+    assert "the belt overhangs its edge" in faces.message, faces.message  # one F695: no flanges to rub
+
+
 def test_a_warning_is_allowed_with_a_reason():
     class Allowed(Axis):
         tensioned = False
@@ -263,6 +307,7 @@ def test_a_belt_round_idlers_alone_has_no_loaded_pulley():
     rules = _rules(build=Idlers.build, checks=Idlers.checks)
     for rule in ("teeth", "wrap"):
         assert rules[rule].status == "pass" and "exempt" in rules[rule].message, rules[rule].message
+    assert rules["faces"].status == "pass" and rules["faces"].warns is None, rules["faces"].message
 
 
 def test_the_record_is_text_and_json(ok):

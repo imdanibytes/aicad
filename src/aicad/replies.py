@@ -26,9 +26,10 @@ Pure Python: it never imports OCP or the kernel (the meta-test checks)."""
 import base64
 import os
 import re
+import textwrap
 from pathlib import Path
 
-from aicad.diagnostics import ERROR, WARNING, display_source
+from aicad.diagnostics import ERROR, WARNING, display_source, partial_text
 from aicad.profile import find_root
 
 _SYMBOL = {"mm2": "mm²", "mm3": "mm³", "g/cm3": "g/cm³", "N*m": "N·m", "mm/s2": "mm/s²", "g*cm2": "g·cm²"}
@@ -338,6 +339,14 @@ def _args_lines(feature: dict) -> list[str]:
 
 
 def inspect_text(out: dict, root) -> list[str]:
+    if "results" in out:  # several paths (probe FINDINGS quick fix 13): each one's lines, an error as one line
+        lines = []
+        for item in out["results"]:
+            if "error" in item:
+                lines.append(f"{item['path']}: error: {item['error']['code']}: {item['error']['message']}")
+            else:
+                lines += inspect_text(item, root)
+        return lines
     kind, node = out["kind"], out["node"]
     if kind == "part":
         return _part_lines(node, root)
@@ -467,8 +476,9 @@ CUSTOM_WOOD_SCREW = [
 
 # D1: how to declare each kind of bought-in part the catalog lacks, shown under any item of that kind.
 CUSTOM_BY_KIND = {
-    "bearing": ['your own: Bearing(name="6000", bore=10*mm, od=26*mm, width=8*mm)  (a BallBearingSpec(...) of '
-                'aicad.parts adds its shoulders)'],
+    "bearing": ['your own: BallBearingSpec(name="6000", bore=10*mm, od=26*mm, width=8*mm, shaft_shoulder=12*mm, '
+                'housing_shoulder=24*mm, source="the maker\'s drawing")  (from aicad.parts; plain lengths read as '
+                'given; hole.bore(spec, shoulder=True) and BallBearing(spec=spec) take it)'],
     "motor": ['your own: Nema(spec=dataclasses.replace(parts.nema(17), length=38*mm, source="your motor\'s drawing"))'],
     "coupler": ['your own: Coupler(spec=CouplerSpec(name="MY_5X8", d1=5*mm, d2=8*mm, od=20*mm, length=26*mm, '
                 'set_from_end=5*mm, source="the maker\'s drawing"))'],
@@ -546,19 +556,72 @@ CUSTOM_BY_KIND = {
                    'half the travel; tray= the part its lower run rests on)'],
     "board": ['your own: Board(spec=BoardSpec(name="my_board", length=60*mm, width=55*mm, thickness=1.6*mm, '
               'hole_d=3.2*mm, screw=M3, parts_h=14*mm, holes=((3.5*mm, 3.5*mm), ...), source="your board\'s drawing"))'],
+    # W1: a cable and a terminal of your own
+    "cable": ['your own: CableSpec(name="MY_CABLE", od=6*mm, cores=4, k_moving=7.5, k_fixed=4, mm2=0.5*mm2, '
+              'source="its datasheet"), then Cable(spec, ends=(a, b))  (flex_rated=False with no k for a cable with '
+              'no datasheet: 10 x d, aicad\'s choice, and cables_ok warns it is unrated)'],
+    "terminal": ['your own: Terminal(name="MY_PLUG", allowance=12*mm, rating=4.0, pins=4, source="its datasheet")  '
+                 '(a port\'s hardware=: its allowance is the cable length it takes, rating amps per contact)'],
 }
 
 
 FIT_NAMES = {"close": "close/fine/H12", "normal": "normal/medium/free/H13", "loose": "loose/coarse/H14"}
 
 
+def kinds_lines(kinds: list[dict]) -> list[str]:
+    """`aicad catalog` alone (quick fix 8): a line per kind, its count, the query to try and its first names."""
+    width = max(len(k["kind"]) for k in kinds)
+    tries = max(len(k["try"]) for k in kinds)
+    lines = [f"aicad catalog: {sum(k['count'] for k in kinds)} items of {len(kinds)} kinds; aicad catalog QUERY looks "
+             "one up by a size, a name or a kind (M3, 608, drag chain)"]
+    for k in kinds:
+        names = ", ".join(k["names"]) + (", ..." if k["count"] > len(k["names"]) else "")
+        lines.append(f"  {k['kind']:<{width}}  {k['count']:>3}  aicad catalog {k['try']:<{tries}}  {names}"[:196])
+    lines.append("also: aicad card (the spec cards: VESA, NEMA, ...); a part aicad lacks is a Part of your own with "
+                 "process = \"none\" (docs/guide/bought-parts.md)")
+    return lines
+
+
+def miss_lines(out: dict, carded: bool = False) -> list[str]:
+    """Where a catalogue miss leads (quick fix 8): the part aicad has none of yet and how to write your own; the
+    nearest kinds (each with its count and query) and names, then the own-part lines of those kinds (a bolt's or an
+    insert's only when one is near); with nothing near (and no card), every kind."""
+    lines = []
+    yet = out.get("not_yet")
+    if yet:
+        lines += [f"not in the catalogue yet: {yet['what']}", yet["own"]]
+    near = out.get("nearest") or {"kinds": [], "names": []}
+    if near["names"]:
+        lines.append(f"nearest names: {', '.join(near['names'])} (aicad catalog {near['names'][0]})")
+    if near["kinds"]:
+        lines.append("nearest kinds: " + ", ".join(f"{k['kind']} ({k['count']}: aicad catalog {k['try']})"
+                                                   for k in near["kinds"]))
+        found = [k["kind"] for k in near["kinds"]]
+        if "bolt" in found or "insert" in found:
+            lines += CUSTOM_HARDWARE
+        for kind in found:
+            lines += CUSTOM_BY_KIND.get(kind, [])
+    if not yet and not near["names"] and not near["kinds"] and not carded:
+        from aicad.catalog.kinds import kinds
+
+        every = kinds()
+        lines.append(f"nothing in the catalogue is near it; aicad catalog alone lists its {len(every)} kinds with a "
+                     "query to try each:")
+        lines += textwrap.wrap(", ".join(f"{k['kind']} ({k['count']})" for k in every), 116,
+                               initial_indent="  ", subsequent_indent="  ")
+    return lines
+
+
 def catalog_text(out: dict) -> list[str]:
-    """A line per item, then (M2e Task 4) `cards: vesa (aicad card vesa)` when the query names a spec card; no item
-    and no card: how to declare your own bolt or insert."""
+    """A line per item, then (M2e Task 4) `cards: vesa (aicad card vesa)` when the query names a spec card. No query
+    (quick fix 8): the kinds, each with its count, a query to try and its first names. No item: where to go
+    (`miss_lines`), then the cards."""
     cards = ["cards: " + ", ".join(f"{c['name']} (aicad card {c['name']})" for c in out["cards"])] \
         if out.get("cards") else []
+    if out.get("query") is None and "kinds" in out:
+        return kinds_lines(out["kinds"])
     if not out["items"]:
-        return [f"no catalog item matches {out['query']!r}", *(cards or CUSTOM_HARDWARE)]
+        return [f"no catalog item matches {out['query']!r}", *miss_lines(out, bool(cards)), *cards]
     lines = []
     for item in out["items"]:
         bought = item.get("module") == "aicad.parts"  # D1: a bought-in part, with how to place it and its source
@@ -694,6 +757,8 @@ def export_text(out: dict) -> list[str]:
         notes.append(out["note"])
     if notes:
         lines.append(", ".join(notes))
+    if out.get("wireviz"):  # W1: --format cables, whether wireviz drew the harness
+        lines.append(out["wireviz"]["message"])
     return lines
 
 
@@ -712,7 +777,10 @@ def error_text(error: dict, text: str | None = None) -> list[str]:
 
 def test_text(out: dict, checks: bool = False) -> list[str]:
     """A line per file (`parts/a.py  ok — 2 checks passed`, the rows of a failed one indented under it, every
-    file's rows with `checks`, `skipped (no part)` for a helper module), in name order, then the total."""
+    file's rows with `checks`, `skipped (no part)` for a helper module), in name order, then the total. A partial
+    test (`--only`, `--skip`) labels a file that passed what ran `partial`, and its total says it is not a pass of
+    the project: `partial — 4 of 160 checks run (--only cables_ok) in 2 parts, all passed: not a pass of the
+    project (...)`."""
     root = out["root"]
     entries = [(e["target"], e) for e in out["parts"]] + [(t, None) for t in out["skipped"]]
     lines = []
@@ -725,19 +793,31 @@ def test_text(out: dict, checks: bool = False) -> list[str]:
         findings = entry.get("determinism")
         if findings is not None:
             counts += f", {_count(len(findings), 'determinism finding')}" if findings else ", deterministic"
-        lines.append(f"{target}  {'ok' if entry['ok'] else 'FAILED'} — {counts}")
-        if not entry["ok"] or checks:
+        partial = not entry["ok"] and _passed_partial(entry)
+        lines.append(f"{target}  {'ok' if entry['ok'] else 'partial' if partial else 'FAILED'} — {counts}")
+        if not (entry["ok"] or partial) or checks:
             lines += [f"  {row}" for row in rows]
         if not entry["ok"]:
             lines += [f"  {display_source(d['source'], root)}  {d['path']}  {d['level']}  {d['code']}  "
                       f"{d['message']}" for d in findings or []]
-    parts, failed = len(out["parts"]), sum(not e["ok"] for e in out["parts"])
+    parts = len(out["parts"])
+    failed = sum(not (e["ok"] or _passed_partial(e)) for e in out["parts"])
     skipped = f", {len(out['skipped'])} skipped" if out["skipped"] else ""
+    partial = out.get("partial")
     if failed:
-        lines.append(f"FAILED — {failed} of {parts} parts failed{skipped}")
+        lines.append(f"FAILED — {failed} of {parts} parts failed{skipped}"
+                     + (f", {partial_text(partial)}" if partial else ""))
+    elif partial:
+        lines.append(f"partial — {partial_text(partial)} in {_count(parts, 'part')}, all passed{skipped}: not a pass "
+                     "of the project (aicad test without --only and --skip runs every check)")
     else:
         lines.append(f"ok — {_count(parts, 'part')} passed{skipped}")
     return lines
+
+
+def _passed_partial(entry: dict) -> bool:
+    """Whether a test entry is a partial build that passed what ran, with no determinism finding."""
+    return bool((entry["result"].get("partial") or {}).get("passed") and not entry.get("determinism"))
 
 test_text.__test__ = False  # not a pytest test
 
@@ -750,7 +830,8 @@ def build_summary(result: dict) -> dict:
     `BuildResult.to_dict()`: the counts the text form's status line shows
     (allowed diagnostics are not counted), and `"checked": false` when the
     checks did not run (`inspect`, `measure`, `query` and `render` by default), so its `ok`
-    never reads as the checks passing."""
+    never reads as the checks passing; a partial build's `"partial"` (`--only`, `--skip`: `{"only",
+    "skip", "run", "of", "passed"}`, its `ok` false)."""
     counted = [d for d in result["diagnostics"] if d.get("suppressed_reason") is None]
     out = {
         "ok": bool(result["ok"]),
@@ -760,6 +841,8 @@ def build_summary(result: dict) -> dict:
     }
     if result.get("checked") is False:
         out["checked"] = False
+    if result.get("partial") is not None:  # --only, --skip: `ok` false, `partial.passed` whether what ran passed
+        out["partial"] = dict(result["partial"])
     return out
 
 

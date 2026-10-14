@@ -1,8 +1,11 @@
 """`aicad help screws` and `aicad help cutting` (R1 spec §5): a ball-screw drive's parts and checks, and the tool tip,
-the cut and the travel a router's checks read. The numbers in the text are the parts' and the checks' own, each with
-its source (`tests/test_r1_discovery.py` holds them to the code). Pure Python."""
+the cut and the travel a router's checks read; `aicad help cables` (W1 spec §8): a cable run, its checks, its cut and
+its export. The numbers in the text are the parts' and the checks' own, each with its source
+(`tests/test_r1_discovery.py` and `tests/test_w1_discovery.py` hold them to the code). Pure Python."""
 import textwrap
 
+from aicad.parts import cable_data, cable_path
+from aicad.parts import cable_rules as cr
 from aicad.parts import screw_data
 from aicad.parts.data import _maker_holes
 
@@ -128,7 +131,14 @@ _CUTTING = (
     "    the runs along its +x) to its bend at chain.bend(position), the bend, and its upper run back to its moving",
     "    end, `position` from mid-stroke as built. turns re-solves it at every step: the moving end goes with the",
     "    carriage, the bend at half its speed. Its lower run may rest on its tray (tray=); anything else it meets",
-    "    fails.",
+    "    fails. The cables it carries are Cables through it (via=[self.chain]): aicad help cables.",
+    "    Its mounts: the part holding a bracket (a riser under the moving one, carried with the carriage) is",
+    "    jointed to the bracket's port (joint(self.chain.moving, self.riser.seat)), or touches the bracket's end",
+    "    (within 1mm of the chain's section at the port) as built and moves with it. turns proves a mount clear of",
+    "    the chain's whole sweep past its bracket once; one that reaches under or over a run, or that the bracket",
+    "    does not carry, is swept as any part (a part held 0.01mm off the chain costs a rebuild of it at every",
+    "    bisection). A cable or belt is never a mount, though it touch a bracket: it bends (re-solved at every",
+    "    step, it moves with no bracket), so it is always swept.",
     "",
     "The stance",
     "  Foot(\"SORBOTHANE_150_70\") (6.35 to 13.6kg each), Foot(\"NEWPORT_M_SA2_FT_70\") (8 to 12kg, an M6 stud): rated",
@@ -149,6 +159,207 @@ _CUTTING = (
 )
 
 
+# W1: `aicad help cables`, its worked axis built by tests/test_w1_discovery.py
+CABLE_EXAMPLE = '''from aicad import Assembly, Box, Datum, Length, Part, mm
+from aicad.kits import mech
+from aicad.parts import FERRULE_05, JST_XH, Cable, DragChain, Nema, cables_ok
+
+H = 2 * 38 + 19.3 / 2  # IGUS_08_20_R38's moving bracket over its tray: 2·R + its link's height / 2
+
+
+class Base(Part):
+    """The frame under the axis: the chain's tray; a ferrule into the controller's terminal block, 150mm behind the
+    chain, its port 5mm off the block (a terminal sits on its part: within its allowance, FERRULE_05's 11mm)."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(700 * mm, 300 * mm, 20 * mm).at(0 * mm, 0 * mm, -20 * mm)
+        self.block = Box(10 * mm, 20 * mm, 40 * mm).at(-160 * mm, 0 * mm, 0 * mm)
+        self.terminal_frame = Datum.frame(at=(-150 * mm, 0 * mm, 30 * mm), normal="+x")
+        self.port("terminal", self.terminal_frame, hardware=FERRULE_05)
+
+
+class Carriage(Part):
+    """The moving plate; a junction (a JST XH pair) 150mm behind the chain's moving bracket, in line with it, on a
+    hanger down from an arm off the plate: 5mm off the hanger (within JST_XH's 10mm), beside the cables' run."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(120 * mm, 80 * mm, 10 * mm).at(0 * mm, 0 * mm, 200 * mm)
+        self.arm = Box(100 * mm, 10 * mm, 10 * mm).at(-110 * mm, -10 * mm, 200 * mm)
+        self.hanger = Box(10 * mm, 10 * mm, 45 * mm).at(-150 * mm, -10 * mm, 155 * mm)
+        self.join_frame = Datum.frame(at=(-150 * mm, 0 * mm, 160 * mm), normal="+x")
+        self.port("join", self.join_frame, hardware=JST_XH)
+
+
+class Axis(Assembly):
+    pos: Length = 0 * mm
+
+    def build(self):
+        self.base = Base()
+        self.chain = DragChain("IGUS_08_20_R38", stroke=300 * mm, position=self.pos, tray=self.base)
+        self.carriage = Carriage().at(self.pos, 0 * mm, (H - 160) * mm)
+        # the motor rides the carriage; its lead leaves (-y) 100mm behind the junction and 100mm to its side (28.15
+        # and 34.5: the lead port's offset from the motor's origin: aicad inspect parts/axis.py motor.lead)
+        self.motor = Nema(17, lead="LEAD_17HS19").at(self.pos - 250 * mm, 128.15 * mm, (H + 34.5) * mm)
+        self.slide = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=self.pos,
+                                chains=[self.chain], carried=[self.motor])
+        self.motor_lead = Cable("LEAD_17HS19", ends=(self.motor.lead, self.carriage.join))
+        self.chain_cable = Cable("CF10_4X05C", ends=(self.carriage.join, self.base.terminal), via=[self.chain])
+
+    def checks(self):
+        yield mech.turns(self, self.slide)
+        yield from cables_ok(self, by=[self.slide])
+
+
+__main_part__ = Axis
+'''
+
+
+def _wrapped(text: str, indent: str = "  ", more: str | None = None) -> list[str]:
+    """`text` wrapped to the page's width, each line indented (`more` for the lines after the first)."""
+    return textwrap.wrap(text, 118, initial_indent=indent, subsequent_indent=indent if more is None else more,
+                         break_on_hyphens=False, break_long_words=False)
+
+
+def _bands() -> str:
+    """A-620's bands as the cut list gives them (`cable_rules.band`): each to its length, and the share beyond."""
+    return ", ".join(f"+{plus:g} to {upto:g}mm" for upto, plus in cr.BANDS) + f", +{100 * cr.BEYOND:g}% beyond"
+
+
+# the research's run: 550mm of free span, a 500mm chain, a JST_XH at one end and a FERRULE_05 at the other: (1100, 1098.5)
+_ENDS = (cable_data.JST_XH.allowance.value, cable_data.FERRULE_05.allowance.value)
+_EXAMPLE_CUT = cr.cut(550, cr.SLACK.value, 500, 0, sum(_ENDS), 0)
+_CABLES = (
+    "aicad cables: cable runs (aicad.parts.Cable, cables_ok; aicad export --format cables)",
+    "",
+    "A cable is declared, not drawn: name its ends and what it runs through, in order; aicad solves its path once the",
+    "assembly is placed and at every pose a sweep moves it to, and builds its body (a child part, process none).",
+    "  self.z_cable = Cable(\"CF10_4X05C\", ends=(self.carriage.join, self.tray.z_motor), via=[self.chain, self.frame.clip])",
+    *_wrapped(
+        "ends: two frame ports (Datum.frame: a point and the way the cable runs there): it leaves ends[0] along its n "
+        "and arrives at ends[1] against its n (n points out of the terminal, toward the cable). A port's hardware= is "
+        "the terminal there (JST_XH, FERRULE_05: aicad catalog terminal), its allowance in the cut; a motor's, a "
+        "spindle's or a servo's own lead port takes none, and a port with no hardware= takes "
+        f"{cable_data.PLAIN_END.value:g}mm (typical).", more="    "),
+    "  via: clips (frame ports, n the way the cable runs: aicad passes each the way that turns it less) and the",
+    "    DragChains it rides, in order from ends[0]. A chain's own brackets (chain.moving, chain.fixed) are no end or",
+    "    clip: they roll with the chain. Ride it with via=[chain], and end the cable beside the bracket (a junction on",
+    "    the carriage, a terminal on the frame). A port at any depth, exported level by level (aicad help addressing):",
+    "    a waypoint behind a child that does not export it is bad-cable, naming the export to add.",
+    *_wrapped(
+        "Each stop sits on its part (the seated rule): a clip's port is the cable's centre, d/2 off the face the "
+        f"cable is tied to (and up to {cr.SEAT_CLIP.value:g}mm more, aicad's own); a terminal's port is where the "
+        "cable enters it, within its allowance of the part it sits on; a junction's likewise. A board's terminals "
+        "are ports of its tray: the board, jointed to the tray, counts as their part. The parts a stop sits on (its "
+        "own and those jointed to it that the same motions move) are one rule for every check: turns never sweeps "
+        "the stop's own spans against them and clear reads those spans against them less d/2 at that stop, so a "
+        "terminal on its board's edge, its cable leaving along n, is clear in both. The cable's other spans are "
+        "swept against them where they move apart (a carriage holding a junction that runs into the same cable's "
+        "span along the base fails turns), and read by clear as built where they never do (a span lying along "
+        "another clip's upright passes).", more="    "),
+    f"  slack={cr.SLACK.value:g} ({cr.SLACK_TYPICAL.title}'s {100 * cr.SLACK.value:g}%, on free spans only), "
+    "loop= a service loop (none by",
+    "    default: no standard gives one), length= a cable already cut, current= its current in amps (10.4*A: aicad's",
+    "    A) where no motor at its ends, or at a cable joined to it through a junction, gives them.",
+    "  The cables (aicad catalog cable): igus chainflex CF9, CF10, CF5, CF130.UL and LAPP's FD, each with its od, its",
+    "    bend factors moving and fixed and its g/m; a stepper's stock lead (LEAD_17HS19, LEAD_23HS22: Nema(...,",
+    "    lead=)). Your own: CableSpec(name=\"MY_CABLE\", od=6*mm, cores=4, k_moving=7.5, k_fixed=4, source=\"its",
+    "    datasheet\"), or flex_rated=False for one with none (10·d, Kabelschlepp's figure).",
+    "",
+    "The path",
+    *_wrapped(
+        "Each free span (between two stops) is the shortest arc-line-arc at the cable's bend radius: k_fixed·d where "
+        "no motion moves its ends apart, k_moving·d where one does (it flexes every stroke). A span that can't turn "
+        "there is the turn rule's error, naming the span, the pose and the room it needs (a stock lead's 10·d is "
+        "aicad's choice, so its turn only warns, cable-turn). Such a span has no length, for aicad never counts its "
+        "chord: length fails on it, and reaches for a stock lead or a cable with length=, whatever is allowed. In a "
+        "chain the cable is the chain's own length on its neutral line, at its slot in igus' layout (the heaviest at "
+        "the walls). A chain is drawn as an open channel but swept and measured as R1's closed envelope (turns, "
+        "no_interference, reach)."),
+    *_wrapped(
+        "Never short: a span's length moves no faster than its ends while it turns the same way, so every motion "
+        "sampled at 1mm with half a step added per motion is never under the true worst. Where a span may flip the "
+        "way it turns between two samples (its length jumps there, or a pose is too tight to turn at), the step is "
+        f"refined down to {cable_path.FINE.value:g}mm (aicad's own sampling, as the 1mm is), so only a jump or a "
+        "tight pose narrower than that, or one inside a box of several motions' cell crossing none of its edges, can "
+        "be missed. Off a plane where a span's way of turning ends is read to first order (how fast its straight "
+        "and its arcs' turns change), taken at half: a tight pose narrower than a step can still be missed where they "
+        f"change faster than twice that. Past {cable_path.REFINE_MAX:,} refining solves on a span the refinement "
+        f"stops wider, and past {cable_path.MAX_POSES:,} poses every step widens together: the length line gives the "
+        "step reached and the bound. Drawn taut: the slack line says how much a span gains at its shortest."),
+    "",
+    "Junctions: a stock lead is not chain-rated (a lead through a chain is bad-cable). End it at a port on the",
+    "carriage before the chain, shared with the chain cable's start (its terminal a JST XH pair), and run the chain",
+    "cable from there. A junction's n is the way the run goes on through it (two cables that both start, or both",
+    "end, at one port are bad-cable):",
+    "  self.z_lead = Cable(\"LEAD_23HS22\", ends=(self.motor.lead, self.carriage.join))",
+    "  self.z_cable = Cable(\"CF10_4X05C\", ends=(self.carriage.join, self.tray.z_motor), via=[self.chain])",
+    "",
+    "Clamps: a chain clamps its cables at both brackets (igus' integrated clamp, the default). DragChain(...,",
+    f"clamps=(fixed, moving)) takes a frame port for an external clamp (within {cr.CLAMP_MAX.value:g}·d of the "
+    "bracket, else the warning",
+    "cable-clamp) or None: the moving end's removed fails, the fixed end's warns.",
+    "",
+    "The checks: yield from cables_ok(self, by=[x, y, z]) in the assembly's checks(). by= lists the motions that move",
+    "the cables' ends, clips and chains (mech.Slide, mech.Swing, a sub-assembly's exported travel), every one: one",
+    "left out is refused, naming it, and each is kept by a build() (self.slide = mech.Slide(...)): one made in",
+    "checks() is refused. A waypoint a Follower moves, or a Train that no kept Slide also moves, is refused too",
+    "(cables_ok samples a Slide's travel and a Swing's turn): end the cable on a part a Slide or a Swing moves, or on",
+    "a still one, and list that. Every cable below the assembly and every chain carrying one, a check per rule:",
+    *_wrapped(
+        "each cable: bend (the chain's R at least k_moving·d, else the smallest catalogue chain that bends at it), "
+        "turn, seated (every stop on its part, above), clear (each free span, as built, no more than "
+        f"{cr.CONTACT.value:g}mm, aicad's own, into a part that never moves apart from it, nor into the parts its "
+        "stops sit on away from those stops, and a span whose ends move apart against its stops' parts at each pose "
+        "of its sampled grid and its worst and shortest too (not between them; at most 1,000 spread over a larger "
+        "grid): a cable lying on a face "
+        "passes, one through the frame fails, naming the overlap: add a clip; the other parts that move apart from "
+        "it, another stop's part among them, are turns'; a free span against its own chain is read by neither), "
+        "rated (cable-unrated), reaches (a "
+        "stock lead or length=: if short, a junction nearer the motor and an extension Cable, or for a length= "
+        "cable the length= to give), strain (cable-clamp), length (the cut, below), slack, current (a terminal's "
+        "rating: cable-current), resistance (IEC 60228's class 5, unchecked) and life (igus' guaranteed strokes at "
+        "the k used).", more="    "),
+    *_wrapped(
+        f"each chain: slot (d + max({cr.CLEAR_FACTOR.value:g}·d, {cr.CLEAR_FLOOR.value:g}mm) at most its inner "
+        "height), width (the slots and separators within its inner width: chain-separator warns, with the bound it "
+        f"passes up to, while the separator's thickness is unpublished; a bound under {cr.SEPARATOR_FLOOR.value:g}mm, "
+        "aicad's own floor, is a slot overflow and fails: a wider chain, or DragChain(..., separator=)), stack (no "
+        f"second row), fill (chain-fill over {100 * cr.FILL_MAX.value:g}% a compartment), narrow (chain-narrow), "
+        "mass.", more="    "),
+    "  A warning is allowed by its code, in build(): self.allow(\"chain-separator\", reason=\"...\").",
+    "",
+    *_wrapped(
+        "The cut: L_cut = ceil10(L_free,max·(1 + s) + L_chain + bracket to clamp + the ends' allowances + loops), "
+        f"never rounded down, with IPC/WHMA-A-620's band ({_bands()}, all -0).", indent=""),
+    f"The research's run (550mm of free span at its worst, a 500mm chain, a JST_XH's {_ENDS[0]:g} and a FERRULE_05's "
+    f"{_ENDS[1]:g}):",
+    f"  550 x {1 + cr.SLACK.value:g} + 500 + {sum(_ENDS):g} = {_EXAMPLE_CUT[1]:g}, cut {_EXAMPLE_CUT[0]:g}mm "
+    f"+{cr.band(_EXAMPLE_CUT[0]):g}/-0",
+    "A stock lead, or a cable given length=, is not cut: its reaches line compares its run with its length.",
+    "",
+    "The export: aicad export parts/machine.py --format cables writes out/cables/<root>.cuts.tsv (a row per cable",
+    "with each term and its provenance, the clamp marks from end a, the metres to buy, each chain's layout) and",
+    "<root>.harness.yml (a WireViz harness; aicad runs wireviz on it when it is on PATH: pipx install wireviz). It",
+    "reads cables_ok's records, so a failing cables_ok writes nothing (export-blocked). --no-checks skips the checks",
+    "for stl, 3mf and step (a large model's checks are most of its build).",
+    *_wrapped(
+        "A harness connector has its terminal's pins where the terminal gives them (HARWIN_254: 4), else one per "
+        "core used, said in its notes: JST_XH and the like come in many sizes, so give a 3-pin one as "
+        "hardware=replace(JST_XH, pins=3) (from dataclasses import replace). A cable lands the cores both its ends "
+        "take, pin i to wire i: a 4-core cable on a 3-pin housing has its 4th core cut back, said on the cable.",
+        indent=""),
+    "",
+    "A worked axis (aicad builds it in its tests):",
+    *("  " + line if line else "" for line in CABLE_EXAMPLE.splitlines()),
+)
+
+
 def screws_text() -> str:
     """`aicad help screws` (no trailing newline)."""
     return "\n".join(_SCREWS)
@@ -157,3 +368,8 @@ def screws_text() -> str:
 def cutting_text() -> str:
     """`aicad help cutting` (no trailing newline)."""
     return "\n".join(_CUTTING)
+
+
+def cables_text() -> str:
+    """`aicad help cables` (W1; no trailing newline)."""
+    return "\n".join(_CABLES)

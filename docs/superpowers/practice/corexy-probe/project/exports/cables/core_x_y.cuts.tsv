@@ -1,0 +1,18 @@
+# core_x_y: cut list: lengths from cables_ok's records; bands IPC/WHMA-A-620 (+, all -0)
+# warnings: none
+cable	spec	cores	mm2	od mm	free mm	worst pose	bound mm	shortest pose	slack	chain mm	in-chain band	clamps mm	end a	end a mm	end b	end b mm	loop mm	cut mm	band mm	clamp marks from end a	g/m	weight g
+core_x_y.bedcable	CF10_4G15C	4	1.5	9 (sourced)	349.5	-o z=0mm	0.5	-o z=250mm	0.05 (typical)	0		0	FERRULE_15	15 (sourced)	FERRULE_15	15 (sourced)	0	400	51		144	57.6
+core_x_y.power	CF9_4X05	4	0.5	5.5 (sourced)	356	toolhead at -110mm, xbeam at -64mm	1	toolhead at 0mm, xbeam at 156mm	0.05 (typical)	0		0	JST_XH	10 (typical)	JST_XH	10 (typical)	0	400	51		36	14.4
+core_x_y.signal	CF9_INI_4X034	4	0.34	5 (sourced)	353.1	toolhead at -110mm, xbeam at -64mm	1	toolhead at 0mm, xbeam at 156mm	0.05 (typical)	0		0	JST_XH	10 (typical)	JST_XH	10 (typical)	0	400	51		31	12.4
+
+# to buy
+item	quantity	unit
+CF10_4G15C	0.45	m
+CF9_4X05	0.45	m
+CF9_INI_4X034	0.45	m
+FERRULE_15	8	ferrules
+JST_XH	4	terminals
+# metres: each cut plus its A-620 band (a cut may come out that much long, never short); terminals one per cable end, their crimp contacts not listed; ferrules one on each conductor
+
+# chains
+chain	spec	layout	slots	separator	fill

@@ -286,3 +286,52 @@ def test_a_location_the_message_already_gives_is_not_repeated():
     result = build(Moved())
     text = format_result(result)
     assert "(centre (3.5, 1.5, 7)mm)" in text and "    at (" not in text, text
+
+
+# --- probe FINDINGS quick fix 4: an overlap at a hole placed without at= says it sits at the face's centroid ----------
+
+
+class Slotted(Part):
+    """A 40 x 10 x 5mm plate, a 3mm hole through its top: with no at=, at the top's centroid, x 0."""
+
+    hole_at = None
+
+    def build(self):
+        from aicad import Holes
+
+        self.plate = Box(40 * mm, 10 * mm, 5 * mm)
+        at = type(self).hole_at
+        self.bore = (Holes(3 * mm) if at is None else Holes(3 * mm, at=[at])).through(self.plate.top)
+
+
+class Pin(Part):
+    def build(self):
+        from aicad import Cylinder
+
+        self.body = Cylinder(1.5 * mm, 10 * mm)
+
+
+def _pinned(at):
+    class Pinned(Assembly):
+        """A pin meant for a hole at x 2.5, the hole elsewhere (the orrery's D-bore mid-slot)."""
+
+        def build(self):
+            self.plate = type("Plate", (Slotted,), {"hole_at": at})()
+            self.pin = Pin().at(2.5 * mm, 0 * mm, -2 * mm)
+
+        def checks(self):
+            yield no_interference(self.plate, self.pin)
+
+    return Pinned()
+
+
+def test_an_overlap_at_a_hole_placed_without_at_says_it_sits_at_the_faces_centroid():
+    """The orrery probe: `Holes(...).through(slot_face)` put the bore mid-slot, and the only symptom was an overlap."""
+    c = only(build(_pinned(None)))
+    assert not c.passed, c.message
+    assert "pinned.plate.bore has no at=, so it sits at its face's centroid" in c.message[:200], c.message
+
+
+def test_an_overlap_at_a_placed_hole_says_nothing_of_centroids():
+    c = only(build(_pinned((1 * mm, 0 * mm))))
+    assert not c.passed and "centroid" not in c.message, c.message

@@ -25,7 +25,7 @@ from aicad.errors import ADDRESSING
 from aicad.kernel.evaluate import port_frame
 from aicad.kernel.faces import extent_along, volume_props
 from aicad.kernel.hole_checks import _holder, _world, hole_axes
-from aicad.kernel.measure import _bounding, _faces_text, _local_text, _result, _step_moves, rides_hint
+from aicad.kernel.measure import _bounding, _faces_text, _local_text, _measured, _result, _step_moves, rides_hint
 from aicad.kernel.sizing import child_depth
 from aicad.kernel.units import rel, resolve, units as _units_of
 from aicad.access import BALL_TILT, TILT_STEPS, KeyTool, Piece, _key, envelope, head_top, screw_of, tool_for, tool_text
@@ -165,7 +165,7 @@ def _seat(node, owner, screw, mouth, out, moves, without=frozenset()) -> tuple[f
         box.Enlarge(radii[-1] + 1e-3)
         return not box.IsOut(line)
 
-    others = [u for k, u in _units_of(node).items()
+    others = [_measured(u) for k, u in _units_of(node).items()
               if u is not owner and u.part.kind != "tool" and k not in without and u.solids() and near(k, u)]
     rays: dict = {}
     ref = (1.0, 0.0, 0.0) if abs(out[0]) < 0.9 else (0.0, 1.0, 0.0)
@@ -389,18 +389,18 @@ def _bodies(node, moves, bands=None, without=frozenset()) -> list:
             fresh, t = bands.placed(key, moves, ("step", 0))
             out.append((fresh.built, fresh.shape, _box(fresh.shape), t))
             continue
-        t = moves.get(key)
+        t, unit = moves.get(key), _measured(unit)  # W1 fix: a drag chain its closed envelope, as a sweep reads it
         out.append((unit, unit.shape, _box(unit.shape), t))
     return out
 
 
 def _moved_belts(node, moves) -> list:
-    """The belts among the units below `node` (A1, by path) whose wraps or clamps' parts `moves` moves (G2b): their
-    bands change."""
-    from aicad.kits.mech.belt import Belt
+    """The belts and cables among the units below `node` (A1, by path) whose holders `moves` moves (G2b: a belt's
+    wraps and clamps' parts; W1: a cable's ends' and clips' parts and its chains): their bodies change."""
+    from aicad.kits.mech.checks import _deformable, _held_by
 
-    return [u.part for u in _units_of(node).values() if isinstance(u.part, Belt)
-            and any(rel(node, p) in moves for p in (*u.part.wrap_parts, *u.part.clamp_owners))]
+    return [u.part for u in _units_of(node).values() if _deformable(u.part)
+            and any(rel(node, p) in moves for p in _held_by(u.part))]
 
 
 def positions_named(node, decl) -> None:
@@ -576,8 +576,9 @@ def _reach(node, decl, profile, only=None) -> _Reached:
     name = _name(hit.unit)
     if hit.unit is DESK:
         more = f" ({len(blocked) - 1} more blocked)" if len(blocked) > 1 else ""
-        message = (f"{head.label}'s {head.screw} is blocked{where} by {DESK}: {tool_text(tool, head.screw, decl.room)} "
-                   f"reaches below the plane the machine stands on{more}; fix: {DESK_FIX}")
+        # probe FINDINGS quick fix 4: what is blocked, the fix, then the detail (agents cut at 200 characters)
+        message = (f"{head.label}'s {head.screw} is blocked{where} by {DESK}{more}; fix: {DESK_FIX}; "
+                   f"{tool_text(tool, head.screw, decl.room)} reaches below the plane the machine stands on")
         return _Reached(_result(node, decl, FAIL, message, Quantity(hit.volume, "volume"), Quantity(0.0, "volume"),
                                 code="tool-blocked", location=hit.centre),
                         {h.label: _name(x.unit) for h, _, x in blocked}, heads, tilted)
@@ -588,11 +589,12 @@ def _reach(node, decl, profile, only=None) -> _Reached:
         # in the way where it stayed: a part left out of carried= (P2)
         hint = rides_hint(hit.unit, [u for k, u in _units_of(node).items() if k in moves], decl.at.label)
     sat = f" (its head on {head.seat})" if head.seat else ""
-    message = (f"{head.label}'s {head.screw}{sat} is blocked{where} by {name}: "
-               f"{tool_text(tool, head.screw, decl.room)}; the {p.what} ({p.d:g}mm across, {p.start:g} to "
-               f"{p.start + p.length:g}mm out from the head) overlaps {name} by {round(hit.volume, 3):g}mm³ at "
-               f"{_local_text(node, hit.centre)}, bounded by "
-               f"{_faces_text(hit.names)}{more}; fix: {_fix(node, head, tool, hit, bodies, decl.room, name)}{hint}")
+    # probe FINDINGS quick fix 4: what is blocked, the fix, then the detail (agents cut at 200 characters)
+    message = (f"{head.label}'s {head.screw}{sat} is blocked{where} by {name}{more}; fix: "
+               f"{_fix(node, head, tool, hit, bodies, decl.room, name)}{hint}; "
+               f"{tool_text(tool, head.screw, decl.room)}; the {p.what} ({p.d:g}mm across, {p.start:g} to {p.start + p.length:g}mm out from the head) overlaps "
+               f"{name} by {round(hit.volume, 3):g}mm³ at {_local_text(node, hit.centre)}, bounded by "
+               f"{_faces_text(hit.names)}")
     return _Reached(_result(node, decl, FAIL, message, Quantity(hit.volume, "volume"), Quantity(0.0, "volume"),
                             code="tool-blocked", location=hit.centre, marks=hit.marks),
                     {h.label: _name(x.unit) for h, _, x in blocked}, heads, tilted)

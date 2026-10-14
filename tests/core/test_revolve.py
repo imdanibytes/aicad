@@ -201,8 +201,10 @@ def test_a_full_revolve_has_no_start():
         with pytest.raises(UnknownRoleError) as exc:
             getattr(p.body, name)
         assert exc.value.code == "unknown-role"
-        assert str(exc.value) == (f"knob.body has no face '{name}': a full (360deg) Revolve has no start or end; "
-                                  "faces: side, side[0..3]")
+        # probe FINDINGS quick fix 4: the fix, a keyed segment's side, in the first 200 characters
+        assert str(exc.value) == (f"knob.body has no face '{name}': a full (360deg) Revolve has no start or end; name "
+                                  "a segment with key= in the profile (.line_to((u, v), key=\"top\")) and use its "
+                                  "side, knob.body.side[\"top\"]; faces: side, side[0..3]")
 
 
 def test_a_partial_revolves_roles_are_refs():

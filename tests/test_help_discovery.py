@@ -19,9 +19,13 @@ from tests.reach.test_g2b_reach import Block, Roof
 
 
 def _help_choices() -> tuple:
+    """The topics `aicad help --help` names: the argument takes an exported name too (quick fix 6), so it has no
+    choices; its help lists the topics."""
     [sub] = [a for a in parser()._actions if a.dest == "command"]
     [topic] = [a for a in sub.choices["help"]._actions if a.dest == "topic"]
-    return tuple(topic.choices)
+    assert topic.choices is None
+    listed = re.search(r"aicad help alone lists them: ([\w, ]+)\)", topic.help).group(1)
+    return tuple(listed.split(", "))
 
 
 def test_help_alone_lists_every_topic(capsys):

@@ -485,8 +485,14 @@ def test_catalog(enclosure, capsys):
 
 
 def test_catalog_with_no_match(enclosure, capsys):
+    """Quick fix 8: a miss near nothing lists the kinds, not the bolt template; a size near the bolts keeps it."""
     code, out, _ = _run(capsys, "catalog", "zzz")
-    assert code == 0 and out.splitlines() == ["no catalog item matches 'zzz'", *CUSTOM]
+    assert code == 0 and out.splitlines()[0] == "no catalog item matches 'zzz'"
+    assert out.splitlines()[1].startswith("nothing in the catalogue is near it; aicad catalog alone lists its ")
+    assert CUSTOM[0] not in out
+    code, out, _ = _run(capsys, "catalog", "M7")
+    assert code == 0 and out.splitlines()[0] == "no catalog item matches 'M7'"
+    assert "\n".join(CUSTOM) in out
 
 
 # --- test ---------------------------------------------------------------------------------------------

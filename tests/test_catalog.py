@@ -201,7 +201,8 @@ def test_mismatched_hardware_on_mate_is_a_port_mismatch_error():
     with pytest.raises(ModelError) as exc:
         Assy().record()
     assert exc.value.code == "port-mismatch"
-    assert str(exc.value) == "assy: assy.left.mount (M3) mated to assy.board.mount (M4)"
+    assert str(exc.value) == ("assy: assy.left.mount (M3) mated to assy.board.mount (M4): left.mount joins a port for "
+                              "M3 and board.mount a port for M4, or either a port with no hardware")
 
 
 class Boss(Part):
@@ -234,7 +235,8 @@ def test_a_bolt_that_does_not_fit_the_insert_is_a_port_mismatch_naming_both():
     with pytest.raises(ModelError) as exc:
         Assy().record()
     assert exc.value.code == "port-mismatch"
-    assert str(exc.value) == "assy: assy.boss.mount (M3_HEATSET, for M3) mated to assy.lid.mount (M4)"
+    assert str(exc.value) == ("assy: assy.boss.mount (M3_HEATSET, for M3) mated to assy.lid.mount (M4): boss.mount "
+                              "joins a port for M3 and lid.mount a port for M4, or either a port with no hardware")
 
 
 def test_two_inserts_for_different_bolts_mismatch():

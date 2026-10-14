@@ -41,6 +41,11 @@ build as a whole, so a one-line edit runs every check again:
 Bigger machines take minutes a build. Two rebuilds are free: one with
 nothing changed (about 1s: the results are replayed, failures too), and
 one after undoing an edit (about 1s: the old results are still cached).
+The results are cached by source, not by the environment: a part file that
+reads an environment variable is served stale results when only the
+variable changes (a probe got "ok — 60 checks passed" in 1.1s for another
+`ONLY=`). Vary a build with `-o` overrides, and choose its checks with
+`--only` and `--skip`.
 
 ## Which command answers which question
 

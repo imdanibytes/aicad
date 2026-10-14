@@ -210,6 +210,7 @@ class Stage(Assembly):
     speed = 100 * mm / s
     cut = 30 * N                # the cutting force designed to (parts/router.py has cutting_force's working)
     counter = None              # a counterbalance's lift along the slide
+    lead_at = None              # the side the motor's lead leaves (Nema lead_at=): None the drawing's
 
     def layout(self):
         x_bk = self.stroke / 2 + self.bk_at
@@ -260,7 +261,7 @@ class Stage(Assembly):
         joint(self.plate.flange_seat, self.nut.flange)
         self.coupler = Coupler(6.35 * mm, 8 * mm, kind="slit")
         joint(self.screw.motor_tip, self.coupler.seat_b, turn=COUPLER_TURN)
-        self.motor = Nema(23, model=self.model)
+        self.motor = Nema(23, model=self.model, lead_at=self.lead_at)
         joint(self.coupler.seat_a, self.motor.shaft_tip)
         self.extras(lay)
         self.slide = mech.Slide(self.plate, along="+x", range=(-self.stroke / 2, self.stroke / 2), at=self.pos,

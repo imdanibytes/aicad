@@ -6,7 +6,16 @@ from aicad import *
 from aicad import hole
 from aicad.parts import C3D_201, MKS_DLC32, collet, stickout
 
-from lib.stage import TOP, Plate
+from lib.cabling import XH3, XH4, clip, junction
+from lib.stage import TOP, Bed, MotorPlate, Plate
+
+TRAY_AT = (-187 * mm, 205 * mm)    # the controller tray (W2 baseline: moved to the back left, inside the left upright)
+# the board's terminals in world axes: (name, x, y, z, the way the cable arrives from, hardware); the tray is turned 90deg
+TERMINALS = [
+    ("x_lim", -224.5, 157, 14.5, "-y", XH3), ("x_motor", -221, 245, 36, "+z", XH4), ("z_motor", -221, 233, 36, "+z", XH4),
+    ("z_lim", -221, 221, 36, "+z", XH3), ("y_motor", -175, 262, 17, "+y", XH4), ("y_lim", -147, 205, 17, "+x", XH3),
+]
+_LOCAL_N = {"+z": "+z", "+x": "-y", "-y": "-x", "-x": "+y", "+y": "+x"}   # world -> the tray's axes (turned 90deg)
 
 GRID = [-125 * mm, -75 * mm, -25 * mm, 25 * mm, 75 * mm, 125 * mm]   # the table's M6 tapped grid, 50mm pitch
 FIX = 160 * mm                                                       # the spoilboard's four M5 screws, in its margin
@@ -169,3 +178,54 @@ class ControllerTray(Part):
                             at=[xyz(x=sx * 55 * mm, y=sy * 42 * mm) for sx in (-1, 1) for sy in (-1, 1)]
                             ).through(self.plate.top)
         self.port("standoffs", self.inserts)
+        tx, ty = TRAY_AT
+        for name, wx, wy, wz, n, hw in TERMINALS:
+            junction(self, name, (wy * mm - ty, tx - wx * mm, wz * mm), _LOCAL_N[n], hw)
+
+
+# --- W2 baseline: where the cables lie ------------------------------------------------------------------------------
+UP_FACE = -235 * mm                 # the left upright's inner face (x)
+LANE_UP = {"spindle": 191.5 * mm, "x_motor": 200.5 * mm, "z_motor": 209 * mm, "z_lim": 215 * mm}
+XM_BACK_Z = 324 * mm              # X motor cable's lane on the beam's back face (world z)   # y of each cable's drop
+OD = {"x_motor": 7 * mm, "z_motor": 7 * mm, "z_lim": 4 * mm, "spindle": 9 * mm}                    # each cable's od
+
+
+class CabledBed(Bed):
+    """X's beam with the clips of the cables that lie on it (stage axes: the beam's top is the ribs' outer face at
+    stage y 60, world z 332.5; its back is stage z -53, world y 187). Zmot, Zlim and spindle lie on the beam's top
+    behind the chain's fixed end; X's motor cable lies on the beam's back."""
+
+    def build(self):
+        super().build()
+        top = {"z_motor": -16 * mm, "z_lim": -26 * mm, "spindle": -38 * mm}   # stage z of each cable's lane on the top
+        for name, sz in top.items():
+            d = OD[name]
+            clip(self, f"{name}_top", (-100 * mm, 60 * mm + d / 2 + 0.3 * mm, sz), "-x")
+        for i, x in enumerate((120, -60, -185)):   # X's motor cable on the beam's back face, 7mm cable
+            clip(self, f"x_motor_back{i}", (x * mm, XM_BACK_Z - 272.5 * mm, -53 * mm - 3.5 * mm - 0.3 * mm), "-x")
+
+
+class CabledUpright(Upright):
+    """The left upright with the clips of the cables dropping down its inner face to the board."""
+
+    def build(self):
+        super().build()
+        for name, y in LANE_UP.items():
+            d = OD[name]
+            for tag, z in (("a", 338 if name == "spindle" else 285 if name == "x_motor" else 320), ("b", 170)):
+                clip(self, f"{name}_{tag}", (UP_FACE + d / 2 + 0.3 * mm, y, z * mm), "-z")
+
+        # the X limit's cable: down the face from the switch, then along the base to the board's front edge
+        clip(self, "x_lim_a", (UP_FACE + 2.3 * mm, 104 * mm, 210 * mm), "-z")
+
+
+class XMotorPlate(MotorPlate):
+    """X's motor plate, the right upright (stage axes: world x = stage x, y = 134 - z, z = 272.5 + y): the junction of
+    X's motor lead on its outer face, behind the motor (world y 195), 330mm up, its run going on up (+z)."""
+
+    def build(self):
+        super().build()
+        # a clip on the plate's top (world z 342.5), behind the motor: the cable crosses over it toward the beam's back
+        clip(self, "top_clip", (233.0 * mm, (342.5 - 272.5) * mm + 4.5 * mm, (134 - 195) * mm), "-x")
+
+

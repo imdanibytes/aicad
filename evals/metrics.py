@@ -72,7 +72,10 @@ def regressions(records: list[dict]) -> tuple[int, int]:
     hash, `ok`, the set of passing checks). A call on a target that has one, whose hash differs from that
     call's, is an edit observed on that target (so a `test .` after an edit to a part, and a new target seen first
     after it, each count on their own); it regressed when the target was ok and is not, or a check that passed
-    now fails. Calls with no hash, and commands that do not build, are skipped."""
+    now fails. A partial build or test (`--only`, `--skip`) regressed when the target was ok and what ran failed,
+    or a check that passed now fails; it says nothing of the checks it left out, so the target keeps the ok it had
+    (a partial pass never makes it ok) and the checks that passed before, less those that failed now. Calls with no
+    hash, and commands that do not build, are skipped."""
     state: dict[str, tuple[str, bool, frozenset]] = {}
     edits = regressed = 0
     for record in records:
@@ -82,13 +85,18 @@ def regressions(records: list[dict]) -> tuple[int, int]:
         target = record.get("target")
         checks = record.get("checks") or {}
         passed, failed = frozenset(checks.get("passed", ())), frozenset(checks.get("failed", ()))
-        ok = bool(record.get("ok"))
+        partial = record.get("partial")  # --only, --skip: its `ok` is false whatever ran; `passed` is what ran's
+        ok = bool(partial.get("passed")) if isinstance(partial, dict) else bool(record.get("ok"))
         if target in state and state[target][0] != digest:
             edits += 1
             _, was_ok, passed_before = state[target]
             if (was_ok and not ok) or (passed_before & failed):
                 regressed += 1
-        state[target] = (digest, ok, passed)
+        if isinstance(partial, dict):  # it says nothing of the checks it left out
+            _, was_ok, passed_before = state.get(target, (digest, False, frozenset()))
+            state[target] = (digest, was_ok and ok, (passed_before - failed) | passed)
+        else:
+            state[target] = (digest, ok, passed)
     return regressed, edits
 
 

@@ -28,7 +28,7 @@ import os
 import re
 from pathlib import Path
 
-from aicad.diagnostics import ERROR, WARNING, display_source
+from aicad.diagnostics import ERROR, WARNING, display_source, partial_text
 from aicad.profile import find_root
 
 _SYMBOL = {"mm2": "mm²", "mm3": "mm³", "g/cm3": "g/cm³", "N*m": "N·m", "mm/s2": "mm/s²", "g*cm2": "g·cm²"}
@@ -720,7 +720,10 @@ def error_text(error: dict, text: str | None = None) -> list[str]:
 
 def test_text(out: dict, checks: bool = False) -> list[str]:
     """A line per file (`parts/a.py  ok — 2 checks passed`, the rows of a failed one indented under it, every
-    file's rows with `checks`, `skipped (no part)` for a helper module), in name order, then the total."""
+    file's rows with `checks`, `skipped (no part)` for a helper module), in name order, then the total. A partial
+    test (`--only`, `--skip`) labels a file that passed what ran `partial`, and its total says it is not a pass of
+    the project: `partial — 4 of 160 checks run (--only cables_ok) in 2 parts, all passed: not a pass of the
+    project (...)`."""
     root = out["root"]
     entries = [(e["target"], e) for e in out["parts"]] + [(t, None) for t in out["skipped"]]
     lines = []
@@ -733,19 +736,31 @@ def test_text(out: dict, checks: bool = False) -> list[str]:
         findings = entry.get("determinism")
         if findings is not None:
             counts += f", {_count(len(findings), 'determinism finding')}" if findings else ", deterministic"
-        lines.append(f"{target}  {'ok' if entry['ok'] else 'FAILED'} — {counts}")
-        if not entry["ok"] or checks:
+        partial = not entry["ok"] and _passed_partial(entry)
+        lines.append(f"{target}  {'ok' if entry['ok'] else 'partial' if partial else 'FAILED'} — {counts}")
+        if not (entry["ok"] or partial) or checks:
             lines += [f"  {row}" for row in rows]
         if not entry["ok"]:
             lines += [f"  {display_source(d['source'], root)}  {d['path']}  {d['level']}  {d['code']}  "
                       f"{d['message']}" for d in findings or []]
-    parts, failed = len(out["parts"]), sum(not e["ok"] for e in out["parts"])
+    parts = len(out["parts"])
+    failed = sum(not (e["ok"] or _passed_partial(e)) for e in out["parts"])
     skipped = f", {len(out['skipped'])} skipped" if out["skipped"] else ""
+    partial = out.get("partial")
     if failed:
-        lines.append(f"FAILED — {failed} of {parts} parts failed{skipped}")
+        lines.append(f"FAILED — {failed} of {parts} parts failed{skipped}"
+                     + (f", {partial_text(partial)}" if partial else ""))
+    elif partial:
+        lines.append(f"partial — {partial_text(partial)} in {_count(parts, 'part')}, all passed{skipped}: not a pass "
+                     "of the project (aicad test without --only and --skip runs every check)")
     else:
         lines.append(f"ok — {_count(parts, 'part')} passed{skipped}")
     return lines
+
+
+def _passed_partial(entry: dict) -> bool:
+    """Whether a test entry is a partial build that passed what ran, with no determinism finding."""
+    return bool((entry["result"].get("partial") or {}).get("passed") and not entry.get("determinism"))
 
 test_text.__test__ = False  # not a pytest test
 
@@ -758,7 +773,8 @@ def build_summary(result: dict) -> dict:
     `BuildResult.to_dict()`: the counts the text form's status line shows
     (allowed diagnostics are not counted), and `"checked": false` when the
     checks did not run (`inspect`, `measure`, `query` and `render` by default), so its `ok`
-    never reads as the checks passing."""
+    never reads as the checks passing; a partial build's `"partial"` (`--only`, `--skip`: `{"only",
+    "skip", "run", "of", "passed"}`, its `ok` false)."""
     counted = [d for d in result["diagnostics"] if d.get("suppressed_reason") is None]
     out = {
         "ok": bool(result["ok"]),
@@ -768,6 +784,8 @@ def build_summary(result: dict) -> dict:
     }
     if result.get("checked") is False:
         out["checked"] = False
+    if result.get("partial") is not None:  # --only, --skip: `ok` false, `partial.passed` whether what ran passed
+        out["partial"] = dict(result["partial"])
     return out
 
 

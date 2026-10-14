@@ -355,6 +355,7 @@ mm = Quantity(1.0, "length")
 cm = 10 * mm
 m = 1000 * mm  # G2b: for N*m
 inch = 25.4 * mm
+um = mm / 1000  # R2: a micrometre, for stiffness in N/µm (`Spindle(..., stiffness=2*N/um)`) and tip deflections
 deg = Quantity(1.0, "angle")
 mm3 = Quantity(1.0, "volume")  # M6a: an overlap volume, no_interference(allow=8*mm3)
 mm2 = Quantity(1.0, "area")  # L1: an area, (3*mm) * (4*mm) == 12*mm2

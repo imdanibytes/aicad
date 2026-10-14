@@ -213,3 +213,63 @@ def drive(screw, fixed, coupler, a: float, fa: float, *, holding: float | None =
     sources = (THK_SERIES, HIWIN_M39, HIWIN_NUT_K) + ((REFLECTED,) if kc != math.inf else ())
     one = lambda k: (k, 0.0, 0.0, 0.0, 0.0, 0.0)  # noqa: E731
     return Band(one(stiff), one(middle(stiff, soft)), one(soft), "derived", "; ".join(parts), sources)
+
+
+# --- the tool end (spec §1 "The tool end") ------------------------------------------------------------------------
+
+MMC_STEPPED = Source("Mitsubishi Materials: an end mill's deflection (the R2 feasibility study)", "the stiff end a "
+                     "stepped rod: the exposed shank at its own diameter, the flutes at 0.8·D; the soft end the whole "
+                     "stickout at 0.7·D", "maker",
+                     url="https://www.mmc-carbide.com/permanent/courses/70/cutting-edge-classification.html",
+                     note="derived: MMC's page does not say over what length its 0.7 to 0.8·D applies, and draws a "
+                          "4-flute end mill; a dial at the tip settles it")
+FLUTE_STIFF = 0.8  # x D: the flutes' equivalent diameter at the stiff end (MMC_STEPPED)
+WHOLE_SOFT = 0.7  # x D: the whole stickout's at the soft end
+NTN_7005 = "the NTN 7005's 222.8 N/µm is a bearing, not a spindle: context, never used"
+
+
+def _cantilever(e: float, segments: list) -> float:
+    """A stepped cantilever's tip compliance (mm/N) under a tip force: `segments` [(length, I)] from the tip back to
+    its root, δ/P = Σ (x₁³ − x₀³)/(3·E·I) over each segment's span x₀..x₁ from the tip."""
+    out, x0 = 0.0, 0.0
+    for length, i in segments:
+        x1 = x0 + length
+        out += (x1 ** 3 - x0 ** 3) / (3 * e * i)
+        x0 = x1
+    return out
+
+
+def cutter(spec, stickout: float, e: float = 600000.0) -> Band:
+    """An end mill `stickout` mm out of its nut, as a spring at its tip (rows: along the tool, then two across it): its
+    stiff end a stepped rod (the flutes `flute_l` at 0.8·D, the exposed shank at its own diameter), its soft end the
+    whole stickout at 0.7·D (`MMC_STEPPED`); E carbide's 600GPa. Across: 3EI/L³-equivalent (1/the tip compliance);
+    along EA/L; about its axis GJ/L; its tip's turning EI/L (unloaded at a tip load: no term)."""
+    d, shank, flutes = spec.d.value, spec.shank.value, spec.flute_l.value
+    area_i = lambda dd: math.pi * dd ** 4 / 64  # noqa: E731
+    fluted = min(flutes, stickout)
+    stepped = [(fluted, area_i(FLUTE_STIFF * d))] + ([(stickout - fluted, area_i(shank))] if stickout > fluted else [])
+    whole = [(stickout, area_i(WHOLE_SOFT * d))]
+    g = e / (2 * 1.22)  # ν 0.22, carbide (assumed, an axial and torsion term the tip load does not load)
+
+    def ends(segs, dd):
+        i = area_i(dd)
+        k = 1 / _cantilever(e, segs)
+        return (e * math.pi * dd * dd / 4 / stickout, k, k, g * 2 * i / stickout, e * i / stickout, e * i / stickout)
+
+    stiff, soft = ends(stepped, FLUTE_STIFF * d), ends(whole, WHOLE_SOFT * d)
+    centre = tuple(middle(a, b) for a, b in zip(stiff, soft))
+    words = (f"carbide rod {stickout:.3g}mm out of its nut, stepped (flutes {fluted:.3g}mm at Ø{FLUTE_STIFF * d:.2f}"
+             f"{f', shank {stickout - fluted:.3g}mm at Ø{shank:.2f}' if stickout > fluted else ''}) to whole at "
+             f"Ø{WHOLE_SOFT * d:.2f} (Mitsubishi {WHOLE_SOFT:g} to {FLUTE_STIFF:g}·D, a 4-flute end mill's figure; "
+             f"derived); test: a dial at the tip")
+    return Band(stiff, centre, soft, "derived", words, (MMC_STEPPED,))
+
+
+def nose(stiffness: float | None) -> Band | None:
+    """A spindle's nose, collet included, as a radial spring at its nut (rows: along the tool, then across): its
+    stated `stiffness` (N/mm, `Spindle(..., stiffness=)`), rigid along and about; None when absent (the term is
+    omitted, with its break-even)."""
+    if stiffness is None:
+        return None
+    k = (math.inf, stiffness, stiffness, math.inf, math.inf, math.inf)
+    return Band(k, k, k, "given", f"its nose {_n_um(stiffness)} (given, Spindle(..., stiffness=))", ())

@@ -6,7 +6,7 @@ from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder, Extrude, Holes
 from aicad.core.part import Part
 from aicad.core.sketch import Sketch
-from aicad.core.units import deg, mm, value_text
+from aicad.core.units import deg, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.hole import tapped
 from aicad.parts.data import (CouplerSpec, NemaSpec, PartError, _maker_holes, _plain, _screw_hardware, coupler, nema,
@@ -47,7 +47,9 @@ class Nema(Part):
     R1: a NEMA 23 `model` (`Nema(23, model="23HS22-2804S")`, `Nema(23, model="PKP268D28M-L")`: `aicad catalog
     nema23`) brings its length, shaft, holding torque, rotor inertia and Novanta's pull-out curves by supply (read by
     `drives(..., supply=)`), a braked model its `spec.brake`; `brake=` a power-off brake's static torque from your
-    datasheet.
+    datasheet. R2: `holding=` its holding stiffness at standstill (N·m per radian, `holding=60*N*m`): no maker
+    publishes it, so `tip_ok` ends a ball-screw drive's spring at its coupler and names the motor's break-even when it
+    is absent.
     NEMA 23 is through-bolted: its `screws` are the drawing's Ø5.0 holes through its `flange_t` flange (typical
     5mm), each `hole.clearance(M4, d=5*mm)` (R1: Novanta's 5.0 +/-0.25 clears an M4, not an M5), and the body behind
     is relieved at the corners so a nut and washer (up to M5's) sit behind each hole.
@@ -59,9 +61,10 @@ class Nema(Part):
     material = "stepper_motor"
     spec: NemaSpec = nema(17)
     lead_at = "-y"  # the side its lead leaves (`Nema(..., lead_at="+x")`): the drawing's
+    holding = None  # R2: its holding stiffness at standstill, N·m per radian (given: no maker publishes it)
 
     def __init__(self, size=None, length=None, torque=None, inertia=None, *, model=None, brake=None, lead=None,
-                 lead_at=None, **params):
+                 lead_at=None, holding=None, **params):
         source = caller_source()
         if any(v is not None for v in (size, length, torque, inertia, model, brake, lead)):
             # a model with no size is refused naming Nema(23, model=...): the models are NEMA 23s
@@ -71,6 +74,14 @@ class Nema(Part):
         if lead_at is not None:  # external state, so the build cache keys on it and a fresh copy keeps it
             self.lead_at = lead_at
         _lead_side(self.lead_at, source)
+        if holding is not None:  # R2: its stiffness holding the shaft, in a ball-screw drive's series (tip_ok)
+            holding = require(holding, "torque", "Nema holding= (its holding stiffness, N·m per radian: "
+                              "holding=60*N*m)", source)
+            if not holding.value > 0:
+                raise PartError(f"Nema holding={holding}: holding= is its holding stiffness, N·m per radian, over 0 "
+                                f"(no maker publishes it: measure the shaft's turn under a known torque at its holding "
+                                f"current)", source=source)
+            self.holding = holding
 
     def build(self):
         s = self.spec

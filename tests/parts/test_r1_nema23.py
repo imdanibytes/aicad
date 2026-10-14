@@ -114,8 +114,8 @@ def test_the_part_line_reproduces_a_brake_of_your_own():
 
 def test_the_catalog_line_gives_the_supplies_and_the_brake():
     extra = data.NEMA23_PKP268_BRAKE.extra()
-    assert extra["supplies"] == "24/45/75V (M-2231-3.0's curves)" and extra["brake"] == "2.26N·m", extra
-    assert data.NEMA23_M_2222.extra()["supplies"] == "24/45/75V", data.NEMA23_M_2222.extra()
+    assert extra["torque.supplies()"] == "24/45/75V (M-2231-3.0's curves)" and extra["brake"] == "2.26N·m", extra
+    assert data.NEMA23_M_2222.extra()["torque.supplies()"] == "24/45/75V", data.NEMA23_M_2222.extra()
 
 
 def test_the_star_import_has_the_nema_23_models():

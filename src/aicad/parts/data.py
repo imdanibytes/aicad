@@ -385,9 +385,11 @@ class NemaSpec(_BoughtIn):
         else:
             out["screw"] = self.screw.name
         if self.torque is not None:
-            out["holding"] = f"{self.torque.holding}"
+            holding = self.torque.holding  # the keys are the paths a part file types: spec.torque.holding
+            band = getattr(holding, "tolerance", None)
+            out["torque.holding"] = f"{holding}" + (f" (tolerance {band[0].value:g} to {band[1]})" if band else "")
             if self.torque.curves:
-                out["supplies"] = "/".join(f"{v:g}" for v in self.torque.supplies()) + "V" + (
+                out["torque.supplies()"] = "/".join(f"{v:g}" for v in self.torque.supplies()) + "V" + (
                     f" ({self.torque.twin}'s curves)" if self.torque.twin else "")
         if self.brake is not None:
             out["brake"] = f"{self.brake}"
@@ -567,10 +569,8 @@ class CouplerSpec(_BoughtIn):
         return f"Coupler({self.d1.value:g}*mm, {self.d2.value:g}*mm{more})"
 
     def extra(self) -> dict:
-        out = {"set_screw" if not self.clamped else "clamp_screw": self.set_screw.name, "style": self.style}
-        if self.torque is not None:
-            out["rated"] = f"{self.torque}"
-        return out
+        # the rated torque is the `torque` field, which the line already lists with the dimensions
+        return {"set_screw": self.set_screw.name + (" (the clamp screw)" if self.clamped else ""), "style": self.style}
 
 
 def _coupler(d1: float, d2: float) -> CouplerSpec:

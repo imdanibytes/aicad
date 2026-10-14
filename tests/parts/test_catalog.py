@@ -104,6 +104,49 @@ def test_a_catalog_line_says_the_screws_it_takes_and_typical_once(capsys):
     assert "set_screw=M3" in lines["COUPLER_5X8"] and "set_screw=M4" in lines["COUPLER_6_35X8"]
 
 
+# --- attribute paths (probe FINDINGS quick fix 14: `NEMA17.holding` was an AttributeError; `torque.holding` was
+# found by dir()) ------------------------------------------------------------------------------------------------
+
+# the catalog's descriptive notes: derived text, not an attribute of the spec
+NOTES = {"load", "holes_along", "needs", "weight", "section", "per"}
+
+
+def _resolves(spec, path: str) -> bool:
+    """Whether `spec.<path>` reads, a trailing `()` a method call."""
+    obj = spec
+    for part in path.removesuffix("()").split("."):
+        if not hasattr(obj, part):
+            return False
+        obj = getattr(obj, part)
+    return True
+
+
+def test_the_nema_line_prints_the_path_of_the_holding_torque_with_its_band(capsys):
+    assert main(["catalog", "nema 17"]) == 0
+    line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("motor NEMA17 "))
+    assert "torque.holding=0.48N·m (tolerance 0.35 to 0.5N·m)" in line, line
+    assert " holding=" not in line
+    [spec] = [i for i in lookup("nema 17") if i.name == "NEMA17"]
+    assert str(spec.torque.holding) == "0.48N·m"  # the path it prints reads
+
+
+def test_the_nema_23s_supplies_are_a_method_path():
+    from aicad.parts.data import NEMA23_M_2222
+
+    extra = NEMA23_M_2222.extra()
+    assert extra["torque.supplies()"] == "24/45/75V" and "supplies" not in extra
+
+
+def test_every_key_a_bought_in_line_prints_reads_on_the_spec():
+    """The line is `key=value` for each key of the spec's `extra()`: a user types the key (`spec.torque.holding`),
+    so it is the attribute path (nested as `torque.holding`, a method as `torque.supplies()`), but for the notes."""
+    from aicad.catalog import all_items
+
+    unreadable = {(type(item).__name__, key) for item in all_items() if getattr(item, "bought_in", False)
+                  for key in item.extra() if key not in NOTES and not _resolves(item, key)}
+    assert unreadable == set()
+
+
 # --- the reply's own keys (R1 batch 2: Task 5 hit `ExtrusionSpec.module`) -------------------------------------------
 
 

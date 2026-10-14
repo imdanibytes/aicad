@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from aicad.core.part import Part, Port, export_target, port_origin
 from aicad.core.units import Quantity, mm, require, value_text
 from aicad.errors import AicadError, caller_source
+from aicad.parts.cable_rules import free_radius
 
 FRAME_KINDS = ("frame",)
 
@@ -403,23 +404,18 @@ def motions_of(part, top) -> tuple[frozenset, frozenset]:
 class Plan:
     """What a cable's solve reads once, as built (W1 spec §3, §4): `signs` (+1 or −1 per clip: the sense it passes it,
     whichever turns less), `enter` (per chain id: "fixed" or "moving", the bracket nearer the stop before it), `slot`
-    (per chain id: its slot's offset across the chain's width, mm), `radii` ((mm, moving) per free span: k_moving·d
-    where its ends are moved by different motions, else k_fixed·d), `motions` (per free span, its two ends' motion
-    ids), `arrive` (`end_sense`)."""
+    (per chain id: its slot's offset across the chain's width, mm), `radii` ((mm, moving) per free span: k·d + D/2
+    on its centre line, `cable_rules.free_radius`: k_moving where its ends are moved by different motions, else
+    k_fixed; D the cable's od, or its bundle's on a span its clips' cables share), `motions` (per free span, its two
+    ends' motion ids), `arrive` (`end_sense`)."""
 
     signs: tuple
     enter: dict
     slot: dict
-    radii: tuple  # W2: k·d + D/2 (`cable_rules.free_radius`)
+    radii: tuple
     motions: tuple
     arrive: int = -1
     rhos: tuple = ()  # W2: each free span's swept radius: d/2, or its bundle's D/2 on a span its clips' cables share
-
-
-def free_radius(k: float, d: float, bundle: float | None = None) -> float:
-    from aicad.parts.cable_rules import free_radius as radius
-
-    return radius(k, d, bundle)
 
 
 def _turns(a, b, radius: float) -> float:

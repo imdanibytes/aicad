@@ -351,7 +351,8 @@ def _turn(node, decl, f: Facts):
                    f"no distance along that line gives one: turn {move}'s port (its n) toward {other}")
         message = (f"{_span_text(free)} can't turn at R{free.radius:g} "
                    f"({'k_moving' if free.moving else 'k_fixed'} {k.value:g}·{spec.od.value:g}mm, {k.source.title}) "
-                   f"+ D/2 {_mm(free.radius - k.value * spec.od.value)} ({cr.AICAD_INNER.title}) {where}: "
+                   f"+ D/2 {round(free.radius - k.value * spec.od.value, 6) + 0.0:g}mm ({cr.AICAD_INNER.title}) "
+                   f"{where}: "
                    f"{_mm(have)} between them, {fix}")
         if spec.stock is not None and k.source is KABELSCHLEPP_10D:  # a stock lead's 10·d is aicad's choice: a
             # warning; its length and reach fail (fix batch 4, m3: only where the k is aicad's, not your datasheet's)
@@ -1288,15 +1289,20 @@ def _length(node, decl, f: Facts):
     return PASS, message, None, tuple(inputs)
 
 
-def slack_places(node, cable, f: Facts) -> str:
-    """Where the slack stows (W2 spec §6): `": 12mm at tray.x_motor, 9mm on span 0 (moving)"`, a terminal span's at its
-    cable end, a moving span's in it; the cut's rounding goes to the terminals too."""
+def slack_places(node, cable, f: Facts, broken: frozenset = frozenset()) -> str:
+    """Where the slack stows (W2 spec §6): `": 12mm at tray.x_motor, 9mm on its span 0 (...) (its ends move apart)"`, a
+    terminal span's at its cable end, a moving span's in it. A span in `broken` (it can't turn at a sampled pose: no
+    length, so no slack figure; the slack line says it is not measured) is left out: `": none measured"` when it was
+    the only one."""
     from aicad.kernel.cables import label
 
     ends = {id(p) for p in cable.ends}
-    out = []
+    out, skipped = [], False
     for fr, s in zip(f.solved.free, f.sampled):
         if not slacked(cable, fr):
+            continue
+        if fr.index in broken:  # T4 I1: never a figure from the poses that solve
+            skipped = True
             continue
         extra = cable.slack * _worst(fr, s)
         if fr.moving:
@@ -1304,7 +1310,7 @@ def slack_places(node, cable, f: Facts) -> str:
             continue
         stop = next(st for st in (fr.stop_b, fr.stop_a) if st[0] == "port" and id(st[1]) in ends)
         out.append(f"{_mm(extra)} at {label(node, stop[1])}")
-    return (": " + ", ".join(out)) if out else ""
+    return (": " + ", ".join(out)) if out else ": none measured" if skipped else ""
 
 
 def _row(spec) -> tuple:
@@ -1331,14 +1337,16 @@ def _slack(node, decl, f: Facts):
         lines.append(f"{_span_text(free)}: {_mm(excess)} at its shortest "
                      f"({pose_text(decl.motions, s.motions, s.shortest_at)})")
     taken = "; ".join(lines) + ": a loop or a clip takes it up (drawn taut)" if lines else ""
-    still = [fr for fr in f.solved.free if not slacked(decl.cable, fr) and fr.index not in broken]
+    still = [(fr, s) for fr, s in zip(f.solved.free, f.sampled)
+             if not slacked(decl.cable, fr) and fr.index not in broken]
+    sag = max((cr.sag(_worst(fr, s), 0.0) for fr, s in still), default=0.0)  # cut taut: no extra length to sag
     given = given_length(decl.cable)
     placed = "" if given is not None else (
         f"slack {100 * decl.cable.slack:g}% on its terminal and moving spans"
-        f"{slack_places(node, decl.cable, f) or ': none'}"
+        f"{slack_places(node, decl.cable, f, frozenset(broken)) or ': none'}"
         + (f"; {len(still)} still span{'' if len(still) == 1 else 's'} between supports taut, "
-           f"{'its' if len(still) == 1 else 'each'} sag 0 of {cr.SAG_MAX.value:g}mm ({cr.FAA_SLACK.title})"
-           if still else ""))
+           f"{'its' if len(still) == 1 else 'each'} sag {round(sag, 2) + 0.0:g} of {cr.SAG_MAX.value:g}mm "
+           f"({cr.FAA_SLACK.title})" if still else ""))
     if not lines and not unmeasured:
         taken = "no free span changes length with the listed motions"
     return PASS, "; ".join(x for x in (placed, taken, *unmeasured) if x), None, ()

@@ -6,6 +6,7 @@ import difflib
 import inspect
 import re
 import sys
+import types
 from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -1355,6 +1356,13 @@ class Part(Node):
                 f"'{name}' is already {what}; ports and {kind} share one namespace, pick another port name",
                 path=self.path, source=source,
             )
+        method = _method_of(type(self), name)
+        if method is not None:  # the orrery probe: `self.arm.relay` read the method, never the port
+            raise DuplicateNameError(
+                f"'{name}' is already a method of {method.__name__}; ports and methods share one namespace "
+                f"(self.{name} reads the method): rename the method (make_{name}) or pick another port name",
+                path=self.path, source=source,
+            )
         if isinstance(ref, (Part, PartPattern)) or hasattr(type(ref), "motion_kind"):  # A1: an export
             return self._export(name, ref, face, hardware, load, source)
         if isinstance(ref, Port):
@@ -1955,6 +1963,17 @@ def _same_hardware(a: object, b: object) -> bool:
 def _hardware_text(hardware: object) -> str:
     bolt = _bolt(hardware)
     return str(hardware) if bolt is hardware else f"{hardware}, for {bolt}"
+
+
+def _method_of(cls: type, name: str) -> type | None:
+    """The class below aicad's own bases (`Part`, `Assembly` and `aicad.core`) that defines `name` as a method or
+    property, or None: a port of that name could never be read, the class attribute shadowing it."""
+    for klass in cls.__mro__:
+        if klass.__module__.startswith("aicad.core") or klass is object:
+            return None
+        if isinstance(vars(klass).get(name), (types.FunctionType, property, classmethod, staticmethod)):
+            return klass
+    return None
 
 
 def _joins_text(part: "Part", anchor: Port, moving: Port) -> str:

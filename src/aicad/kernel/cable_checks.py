@@ -277,16 +277,16 @@ def _bend(node, decl, f: Facts):
 
 def _movable(free):
     """The end of a span to move (Decision 10): a clip, a junction or a plain port, never a chain's bracket or a
-    part's own cable exit; `(label, other's label)`, or None when neither end may move (a part's exit straight into a
-    bracket, or bracket to bracket)."""
+    part's own cable exit; `(label, other's label, its port)`, or None when neither end may move (a part's exit
+    straight into a bracket, or bracket to bracket)."""
     from aicad.parts.cables import is_exit
 
     def ok(stop):
         return stop[0] == "port" and not is_exit(stop[1])
 
     if ok(free.stop_a):
-        return free.a, free.b
-    return (free.b, free.a) if ok(free.stop_b) else None
+        return free.a, free.b, free.stop_a[1]
+    return (free.b, free.a, free.stop_b[1]) if ok(free.stop_b) else None
 
 
 def _broken(node, decl, f: Facts, free, s) -> tuple:
@@ -371,6 +371,8 @@ def _u_turns(node, decl, f: Facts) -> str:
 
 
 def _turn(node, decl, f: Facts):
+    from aicad.parts.cables import end_sense
+
     cable, spec = decl.cable, decl.cable.spec
     for free, s in f.unsolved:
         k = spec.k_moving if free.moving else spec.k_fixed
@@ -380,10 +382,15 @@ def _turn(node, decl, f: Facts):
             fix = ("neither end is one to move (a part's own exit, a chain's bracket): add a clip between them (a port "
                    "in via=), or turn the part")
         else:
-            move, other = ends
+            move, other, port = ends
+            # the cable leaves a start or a clip along its n and arrives at a terminal against it: n toward `other`;
+            # it arrives at a junction along it, the run going on through it: n away from `other`
+            on = port is cable.ends[1] and end_sense(cable) > 0
+            way = "away from" if on else "toward"
+            why = ", the way the run goes on (a junction's n)" if on else ""
             fix = (f"a turn this sharp needs {_mm(need)}: move {move} {_mm(need - have)} further from {other}, or "
-                   f"turn its port toward it" if need is not None else
-                   f"no distance along that line gives one: turn {move}'s port (its n) toward {other}")
+                   f"turn its port {way} it{why}" if need is not None else
+                   f"no distance along that line gives one: turn {move}'s port (its n) {way} {other}{why}")
         message = (f"{_u_turns(node, decl, f)}{_span_text(free)} can't turn at R{free.radius:g} "
                    f"({'k_moving' if free.moving else 'k_fixed'} {k.value:g}·{spec.od.value:g}mm, {k.source.title}) "
                    f"+ D/2 {round(free.radius - k.value * spec.od.value, 6) + 0.0:g}mm ({cr.AICAD_INNER.title}) "

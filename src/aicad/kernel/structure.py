@@ -920,7 +920,7 @@ def _slide_rating(s, tf, r, path, profile, over: dict, warns: list, inputs: list
                             f"({d.cite(LM8UU_DYNAMIC.source)})"))
         if force > cap and (id(s) not in over or force > over[id(s)][0]):
             over[id(s)] = (force, f"the sliding joint {s.a}–{s.b} on {s.bearing} carries {_n(force)} {at}, over an "
-                                  f"LM8UU's dynamic load rating {_n(cap)} (THK): a larger bearing, or two farther apart")
+                                  f"LM8UU's dynamic load rating {_n(cap)} (THK)", "a larger bearing, or two farther apart")
         return
     printed = [x for x in (path.info[s.a][0], path.info[s.b][0]) if isinstance(x, d.Printed)]
     if not printed:
@@ -936,7 +936,7 @@ def _slide_rating(s, tf, r, path, profile, over: dict, warns: list, inputs: list
     if force > allow and (id(s) not in over or force > over[id(s)][0]):
         over[id(s)] = (force, f"the sliding joint {s.a}–{s.b} bears {_n(force)} on its {s.d:g} x {s.length:.3g}mm "
                               f"bore {at}, over {_n(allow)} ({data.name}'s {data.compressive.value:g}MPa, {_sc(data)}, "
-                              f"/ SF {sf.value:g}): a longer bore, or a linear bearing")
+                              f"/ SF {sf.value:g})", "a longer bore, or a linear bearing")
 
 
 def _holds_call(names) -> str:
@@ -1088,10 +1088,12 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
             where = ", ".join(parts) + (f", and at {joint}" if joint else "")
             closes = (f" and closes {belt_name(node, r.case.belt)}'s wraps {_mm(r.closing)}"
                       if r.case.belt is not None else "")
+            most = parts[0] if parts else joint or "it"
             fails.append((0, f"folds under {r.case.name} ({r.bound} joints): linear theory turns it "
                              f"{r.rotation:.2g} rad{closes}, outside small-deflection theory (over "
                              f"{d.LARGE_ROTATION.value:g} rad, or a member bent past 10% of its length): most across "
-                             f"{where}"))
+                             f"{where}", f"brace or stiffen the frame where it turns most ({most}), or hold it nearer "
+                                         f"its loads (supports=)"))
             break
     over = {}
     for r in solved:
@@ -1101,7 +1103,8 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
     for name, (st, r) in over.items():
         fails.append((1, f"{name} at {_mm(st.s - model.members[name].start)} along it: {st.sigma:.3g}MPa"
                          f"{' (Kt 3 at a hole, ' + d.cite(d.KT_HOLE.source) + ')' if st.kt > 1 else ''} over its "
-                         f"{st.allow.brief()} ({r.case.name}, {r.bound} joints): x{_x(st.use)}"))
+                         f"{st.allow.brief()} ({r.case.name}, {r.bound} joints): x{_x(st.use)}",
+                      f"a deeper or wider section for {name}, a stronger material, or a support nearer the load"))
     # each joint's worst screw rating and its worst tab, each in the reading it is worst in: one does not hide the
     # other (E1 Fix C1)
     seen_joints, seen_tabs = {}, {}
@@ -1121,8 +1124,11 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
         if jr.rating.unknown:
             warns.append(("capacity-unknown", f"{what}: {jr.rating.unknown}"))
         if jr.rating.use > 1:
+            from aicad.kernel.hole_checks import GOVERNS_FIX
+
             fails.append((1, f"{what} ({r.case.name}, {r.bound} joints): {jr.rating.governs} x{_x(jr.rating.use)} of "
-                             f"its capacity"))
+                             f"its capacity", f"{GOVERNS_FIX.get(jr.rating.governs, 'more screws or a larger size')} at "
+                                              f"{j.name}"))
         tabbed = seen_tabs.get(key)
         if tabbed is not None and tabbed[2] > 1:
             sigma, allow, name, e, width, t = tabbed[0].tab
@@ -1130,7 +1136,9 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
             fails.append((1, f"{what} ({tabbed[1].case.name}, {tabbed[1].bound} joints): its tab on "
                              f"{name} ({_mm(width)} wide, {_mm(t)} thick, the screw {_mm(e)} out) bends {where} its "
                              f"layers at {sigma:.3g}MPa over {allow.value.value:.3g}MPa, on its screws' pull (their "
-                             f"share of the net pull, and of the moment where it lifts the tab)"))
+                             f"share of the net pull, and of the moment where it lifts the tab)",
+                          f"a thicker tab on {name} (its stress falls with the thickness squared), or its screw nearer "
+                          f"the tab's root"))
         for line in jr.rating.lines:
             inputs.append(Input(f"{j.name}{' support' if j.support else ''} ({r.case.name}, {r.bound})", line,
                                 "derived", d.SEAM.note if j.lap else ""))
@@ -1173,7 +1181,8 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
                         sf = d.safety(r.case.kind, profile)
                         fails.append((1, f"the contact {what.a}–{what.b} bears {_n(tf[0])} on {what.area:.3g}mm², over "
                                          f"{_n(allow)} ({r.case.name}: {data.name}'s {data.compressive.value:g}MPa, "
-                                         f"{_sc(data)}, / SF {sf.value:g}, {d.cite(sf.source)})"))
+                                         f"{_sc(data)}, / SF {sf.value:g}, {d.cite(sf.source)})",
+                                      f"a larger contact between {what.a} and {what.b}, or a stronger material"))
             elif kind == "slide":  # A1: a sliding joint, by its bearing's rating or its bore's bearing pressure
                 _slide_rating(what, tf, r, path, profile, slid_over, warns, inputs, unknown)
             elif kind in ("touch", "jointed") and np.linalg.norm(tf[:3]) > 1e-6 and id(what) not in unknown:
@@ -1182,7 +1191,7 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
                             (what.how, what.unknown))  # R1 batch 8: a T-nut in its slot says so
                 warns.append(("capacity-unknown", f"{what.a}–{what.b} carries {_n(float(np.linalg.norm(tf[:3])))} by "
                                                   f"{how} ({r.case.name}): capacity unknown ({why})"))
-    fails += [(1, text) for _, text in slid_over.values()]
+    fails += [(1, text, fix) for _, text, fix in slid_over.values()]
     if decl.deflection is not None:
         limit = decl.deflection.value
         for r in solved:
@@ -1190,7 +1199,8 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
             if value > limit:
                 text = f"deflects {_mm(value)} under {r.case.name}, over {decl.deflection}"
                 if r.bound == "rigid":
-                    fails.append((2, text + " even with its joints rigid"))
+                    fails.append((2, text + " even with its joints rigid", "stiffer members or joints, or hold it "
+                                                                          "nearer its loads (supports=)"))
                 else:
                     warns.append(("fixity-decides", text + " with its joints pinned (rigid, it holds): their fixity "
                                                            "decides it"))
@@ -1260,7 +1270,10 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
     measured = None if measured is None else measured * mm
     if fails:
         fails.sort(key=lambda t: t[0])
-        message = "; ".join(t for _, t in fails)
+        # probe FINDINGS quick fix 4: the first failure's fix first (agents cut at 200 characters), then each failure,
+        # the others' fixes after them
+        message = f"fix: {fails[0][2]}; " + "; ".join(text + (f": {fix}" if i and fix else "")
+                                                     for i, (_, text, fix) in enumerate(fails))
         tail = "; ".join(t for _, t in warns)
         return _result(node, decl, FAIL, message + (f"; also {tail}" if tail else "") + f" ({head})", measured,
                        decl.deflection, inputs=inputs)
@@ -1353,8 +1366,8 @@ def _strut(model, name: str, m, solved: list, path: Path, profile) -> list:
     if worst[0] <= allow:
         return []
     return [(1, f"{name} buckles: {_n(worst[0])} in compression ({worst[1].case.name}, {worst[1].bound} joints) over "
-                f"{_n(allow)}, a strut's {_n(p_cr)} (K {k.value:g}, {k.source.title}) / the safety factor: "
-                f"a stiffer section, or hold it nearer its middle")]
+                f"{_n(allow)}, a strut's {_n(p_cr)} (K {k.value:g}, {k.source.title}) / the safety factor",
+             f"a stiffer section for {name}, or hold it nearer its middle")]
 
 
 def _plate(name: str, m, solved: list) -> list:
@@ -1372,7 +1385,7 @@ def _plate(name: str, m, solved: list) -> list:
         if r.sag.get(name, 0.0) > d.PLATE_DEFLECTION.value * thin:
             return [(0, f"folds: {name}, a {_mm(thin)} plate, bends {_mm(r.sag[name])} under {r.case.name} "
                         f"({r.bound} joints), past half its thickness: outside small-deflection theory "
-                        f"({d.PLATES.title})")]
+                        f"({d.PLATES.title})", f"a thicker {name}, ribs across its span, or a support nearer the load")]
     return []
 
 

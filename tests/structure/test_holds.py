@@ -407,6 +407,20 @@ def test_a_metal_member_is_judged_on_its_yield_not_layers():
     assert "layers" not in c.message.split("(")[0] + c.message.split("over its 100MPa")[1].split(")")[0]
 
 
+def test_a_failing_holds_leads_with_its_fix():
+    """Probe FINDINGS quick fix 4: agents cut aicad's output at 200 to 300 characters, and holds' multi-clause failures
+    put their fix last, if at all. Each failure now leads with "fix: ...", then the detail."""
+    c = _check(Rodded())
+    assert c.message.startswith("fix: a deeper or wider section for rod, a stronger material, or a support nearer "
+                                "the load; rod at "), c.message
+    strut = _check(Column())
+    assert strut.message.startswith("fix: a stiffer section for bar, or hold it nearer its middle; bar buckles: "), \
+        strut.message
+    plate = _check(Spanned())
+    assert plate.message.startswith("fix: "), plate.message
+    assert plate.message.index("fix: ") < plate.message.index("folds"), plate.message
+
+
 class SteelPushed(Pushed):
     """Pushed's bars, a steel (named first): its contact bears on b's PETG, which the check must judge."""
 

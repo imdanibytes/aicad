@@ -358,7 +358,14 @@ def cables_ok(machine, *, by=(), down="-z") -> tuple:
     clips and chains, every one of them listed, each kept by a build() (Decision 6: the spans are laid from those).
     A tuple of declarations; refused at the call for a motion left out, one no build() keeps, and a waypoint a
     `Follower` or a `Train` moves (neither can be sampled; a Train's slid member a kept Slide moves is that Slide's),
-    a Follower or a Train listed in by= (one that moves no waypoint: told to leave it out)."""
+    a Follower or a Train listed in by= (one that moves no waypoint: told to leave it out).
+
+    W2: each of `CLIP_RULES` for each catalogue clip below `machine` (a clip no cable passes too): `fits` (the bundle
+    through it in its window), `tie` (its tie holding the bundle), `mount` (the clip on its host, by family and the
+    host's process), `adhesive` (a stuck-on base's temperature, surface, load and hang: warnings) and `hold` (the
+    steady load against its tie: info), each naming its source and a row or fix that passes. `down` is gravity in
+    `machine`'s axes ("-z", or a vector): the span table's horizontal or vertical, and a span hanging from an adhesive
+    clip."""
     from aicad.kits.mech.checks import motion_of, unexported
     from aicad.kits.mech.slide import Exported, Slide
     from aicad.kits.mech.swing import Swing

@@ -42,9 +42,13 @@ HT_00229_HEAD = Source("HellermannTyton TDS 151-00229", "PBM push button 6.6 W x
                        url="https://www.hellermanntyton.com/shared/assets/TDS_151-00229_com.pdf",
                        note="assumed: the sheet does not say which way the cable runs or how much of the 10.2mm stands "
                             "over the panel; all of it is taken, which seats the cable highest (never short)")
-HT_PBM_US = Source("HellermannTyton US, PBM (151-00229) page title", "0.25in hole, 0.12in max panel, 0.2in (5.0mm) max "
-                   "tie width", "maker", url="https://www.hellermanntyton.us/products/cable-tie-mounts/pbm/151-00229",
-                   note="unverified: the US page title only (its TDS gives no tie width)")
+HT_PBM_SHEETS = Source("HellermannTyton PBM datasheets 151-00228, 151-00230, 151-00231, 151-00232", "the same push "
+                       "button in other colours: hole 6.25-6.55, panel 3.0, max tie width 5.0mm (0.2in), T18 to T50 "
+                       "ties", "maker",
+                       url="https://res.cloudinary.com/iwh/image/upload/q_auto,g_center/assets/1/26/"
+                           "HellermannTyton_151-00228_Datasheet_0526.pdf",
+                       note="151-00229's own TDS gives no tie width; its colour variants' sheets, whose hole, panel "
+                            "and head are its own, give 5.0mm, as HT's US page title does")
 PANDUIT_B218 = Source("Panduit catalogue B2.18 (a distributor's copy)", "PBMS-H25 push button: a 0.250in (6.4mm) hole, "
                       "panel up to 0.125in (3.2mm), no lower limit; miniature to standard ties", "public",
                       url="https://www.expresselectrical.co.uk/files//f722647b-3877-4af7-8ab8-aac700d723f1/"
@@ -588,7 +592,7 @@ CLIPS = {c.name: c for c in (
     _push("HT_150_15493", (5.7, 6.3), (1.0, 3.0), HT_15493, bundle=(7.0, 45), tie_w=4.6, loop=355, temp=(-40, 105)),
     _push("HT_156_00235", (8.0, 8.5), (1.5, 4.0), HT_00235, bundle=(1.0, 45), tie_w=4.6, loop=225, temp=(-40, 130),
           material="pa46", grips_wall=True),
-    _push("HT_151_00229", (6.25, 6.55), (3.0, 3.0), HT_00229, tie_w=5.0, tie_src=HT_PBM_US, temp=(-40, 85),
+    _push("HT_151_00229", (6.25, 6.55), (3.0, 3.0), HT_00229, tie_w=5.0, tie_src=HT_PBM_SHEETS, temp=(-40, 85),
           head=(6.6, 10.7, 10.2), head_src=HT_00229_HEAD),
     _push("PANDUIT_PBMS_H25", (6.4, 6.4), (None, 3.2), PANDUIT_B218, tie_w=4.8, tie_src=PANDUIT_TIE),
     _base("HT_MB3A", "adhesive_base", 19, 19, 3.8, HT_MB, g=4.1, fixing=3.1, fix_src=HT_MB3A_PAGE,
@@ -612,7 +616,7 @@ CLIPS = {c.name: c for c in (
     _pclip("RICHCO_N8B", 12.70, 5.18, 12.7, OLANDER, strap=1.6),
     _edge("HT_151_00982", (1.0, 3.0), HT_00982, bundle=(5.0, 7.59), width=13, material="ss304"),
     _edge("HT_151_01699", (1.5, 2.0), HT_01699, bundle=(4.1, 7.0), width=9.5, material="ss304"),
-    _edge("HT_156_01546", (0.5, 2.5), HT_01546, tie_w=3.4, temp=(-40, 105), material="pa66"),
+    _edge("HT_156_01546", (0.5, 2.5), HT_01546, tie_w=3.4, temp=(-40, 105)),  # its PA66 is its tie's
     _edge("HT_T50REC9SD", (1.0, 3.0), HT_00551, bundle=(5, 50), tie_w=4.6, loop=225, width=14, temp=(-40, 105)),
     _edge("HT_EC1640", (1.6, 4.0), HT_02866, width=15, height=13.3, temp=(-40, 110), material="pa66"),
     _tslot("MISUMI_HFCN5", 6, 18, 14, MISUMI), _tslot("MISUMI_HFCN6", 8, 25, 19, MISUMI),

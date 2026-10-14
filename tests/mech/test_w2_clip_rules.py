@@ -444,3 +444,10 @@ def test_one_service_temperature_rule_for_holds_and_a_clips_adhesive(monkeypatch
     adhesive = _rules(row="HT_MB4A", fix="adhesive")["adhesive"]
     assert "base at 99°C (it touches a stepper (E1: 40-60°C, assumed 50))" in adhesive.message, adhesive.message
     assert structure._service_temp(None, None, "base", None) == (99.0, "touches a stepper (40-60°C, assumed 50)")
+
+
+def test_cables_ok_says_its_clip_rules_and_down():
+    """T6 m8: cables_ok's docstring (its `aicad help`) names the clip rules it adds and what down= is."""
+    doc = " ".join(cables_ok.__doc__.split())
+    assert all(rule in doc for rule in ("fits", "tie", "mount", "adhesive", "hold")), doc
+    assert "down" in doc and "gravity" in doc and "each catalogue clip" in doc, doc

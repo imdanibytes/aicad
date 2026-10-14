@@ -222,7 +222,9 @@ def test_the_edge_clips_keep_their_published_values():
     assert clip("HT_151_00982").material == "ss304"
     assert [[t.value for t in clip(n).temp] for n in ("HT_156_01546", "HT_EC1640", "HT_T50REC9SD")] == \
         [[-40, 105], [-40, 110], [-40, 105]]
-    assert clip("HT_EC1640").material == "pa66" and clip("HT_156_01546").material == "pa66"
+    assert clip("HT_EC1640").material == "pa66"
+    # fix A's re-review m8: 156-01546's PA66 is its tie's ("its own 3.4mm tie (heat-stabilised PA66)"), not the clip's
+    assert clip("HT_156_01546").material == "nylon" and "tie (heat-stabilised PA66)" in cd.HT_01546.where
     assert "largest" not in cd.AICAD_EDGE.where and "EC1640" in cd.AICAD_EDGE.where
 
 
@@ -233,8 +235,10 @@ def test_unverified_and_assumed_notes_show_on_the_catalogue_line():
 
     assert "unverified" in catalog_item(tie("HT_T18R"), Profile())["source"]
     assert "assumed: no drawing of these heads" in catalog_item(clip("HT_157_04130"), Profile())["source"]
-    pbm = catalog_item(clip("HT_151_00229"), Profile())["source"]
-    assert "unverified" in pbm and "US page title" in pbm  # its G: the page's title, not its TDS
+    pbm = clip("HT_151_00229").tie_max  # fix A's re-review m6: its G from its colour variants' own datasheets
+    assert pbm.value == 5.0 and pbm.source is cd.HT_PBM_SHEETS and pbm.source.kind == "maker"
+    assert "151-00228" in pbm.source.title and "unverified" not in (pbm.source.note or "")
+    assert "151-00228" in catalog_item(clip("HT_151_00229"), Profile())["source"]
 
 
 def test_a_fir_tree_is_known_by_its_data_not_its_name():

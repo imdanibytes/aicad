@@ -547,3 +547,30 @@ def test_a_clip_with_no_hole_names_rows_with_one():
 
     assert 'Clip HT_RB5 has no fixing hole for fix="screw": fix="adhesive", or a row with one (HT_MB3A, HT_MB4A)' \
         in _refused(rb5)
+
+
+def test_the_refusals_at_a_clip_line_choose_their_rows_by_the_helper(monkeypatch):
+    """Fix A's re-review m2: the refusals raised at the Clip line (fix= a row can't take, a tie on a row with its own,
+    a tie wider than its G) choose the rows they name by `clip_rules.rows_for`, with the case known there: the host's
+    wall is not built yet, so the mount rule checks the row where it sits (Case.wall None)."""
+    seen = []
+    real = clr.rows_for
+
+    def spy(case, **kw):
+        seen.append(case)
+        return real(case, **kw)
+
+    monkeypatch.setattr(clr, "rows_for", spy)
+    from aicad.parts import TieSpec
+
+    wide = TieSpec("WIDE", 4.9 * mm, 1.2 * mm, source="my sheet")
+    for row, kw, said in (("HT_MB5A", {"fix": "screw"}, "a row with one (HT_MB3A, HT_MB4A)"),
+                          ("HT_157_04130", {"tie": wide}, "a mount that takes it (HT_151_00229)"),
+                          ("HT_MB3A", {"tie": "HT_T50R"}, "HT_T18R or HT_MB4A")):
+        def body(self, row=row, kw=kw):
+            self.base = Base()
+            self.c = Clip(row, on=self.base, face="+z", at=xyz(x=0 * mm, y=0 * mm), along="x", **kw)
+
+        seen.clear()
+        assert said in _refused(body)
+        assert seen and all(c.wall is None for c in seen), seen

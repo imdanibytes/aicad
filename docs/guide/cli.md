@@ -22,6 +22,7 @@ uv run aicad help    layout                             # Stack, xyz, what measu
 uv run aicad help    gears                              # the gear kit: spur, helical, worm, rack, trains
 uv run aicad help    threads                            # modelled threads: thread.metric, Thread, threads_mate
 uv run aicad help    project                            # every project.toml key: its default, what reads it
+uv run aicad help    mech.Swing                         # an exported name: its signature, docstring and fields
 uv run aicad skill   designing-an-object                # a skill
 ```
 

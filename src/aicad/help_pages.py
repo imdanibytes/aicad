@@ -121,6 +121,8 @@ def api_text() -> str:
         module = aicad._LAZY.get(name, f"aicad.{name}")
         groups.setdefault(_AREAS.get(module, "subpackages (aicad.<name>)"), []).append(name)
     lines = ["aicad's names by area: from aicad import <name>; each subpackage by its own import",
+             "aicad help <name> prints one's signature, docstring and fields (aicad help mech.Swing, aicad help "
+             "BallBearingSpec, aicad help parts.NEMA17); aicad help --find WORD searches every page",
              "Your project's own modules: a part file imports another by its path from the project root (on the path, "
              "not parts/): from parts.pcb import Pcb", ""]
     notes = _area_notes()
@@ -337,5 +339,7 @@ def help_index_text() -> str:
     return "\n".join([
         "aicad help: the reference pages; aicad help <topic> prints one (the MCP server's aicad://reference/<topic>)",
         "", *(f"  {name:<{width}}  {summary}" for name, _, summary in TOPICS), "",
+        "aicad help <name>: an exported name's signature, docstring and fields (aicad help mech.Swing, aicad help",
+        "  BallBearingSpec, aicad help parts.NEMA17).",
         "Commands of their own: aicad skill (how to design, step by step, with checklists), aicad card (the spec",
         "  cards: VESA, NEMA, ...), aicad catalog QUERY (hardware sizes and holes: aicad catalog M3)."])

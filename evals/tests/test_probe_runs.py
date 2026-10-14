@@ -149,6 +149,8 @@ def test_help_skill_and_card_misses_and_usage_errors():
     calls, roots = analysed(
         bash("uv run aicad help cable", "aicad help: error: argument topic: invalid choice: 'cable' (choose from "
                                         "'features')", True),
+        bash("uv run aicad help Swnig", "aicad help: Swnig is no help topic and no exported name; did you mean "
+                                        "mech.Swing? Search every page: aicad help --find Swnig.", True),
         bash("uv run aicad help building-mechanisms",
              "aicad help: building-mechanisms is a skill, not a help topic: aicad skill building-mechanisms", True),
         bash("uv run aicad skill cabling", "aicad skill: no skill named 'cabling' (skills: x)", True),
@@ -156,7 +158,8 @@ def test_help_skill_and_card_misses_and_usage_errors():
         bash("uv run aicad catalog 2>&1 | head", "aicad catalog: error: the following arguments are required: query"),
         bash("uv run aicad render --help", "usage: aicad render [-h] ..."))
     assert found(calls, roots) == [
-        ("help", "cable", False, "unknown help topic"), ("help", "building-mechanisms", False, "a skill, not a topic"),
+        ("help", "cable", False, "unknown help topic"), ("help", "Swnig", False, "unknown help topic"),
+        ("help", "building-mechanisms", False, "a skill, not a topic"),
         ("skill", "cabling", False, "unknown skill"), ("card", "vesa_x", False, "unknown card"),
         ("catalog", "(none)", False, "usage error"), ("help", "render --help", True, None)]
 

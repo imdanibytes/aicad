@@ -753,8 +753,9 @@ def _aicad_miss(aicad: _Aicad, text: str) -> str | None:
         return "usage error" if re.search(rf"^aicad {re.escape(aicad.kind)}: error: ", text, re.M) else None
     if aicad.kind == "catalog" and f"no catalog item matches {topic!r}" in text:
         return "no catalog match"
-    if aicad.kind == "help" and f"invalid choice: {topic!r}" in text:
-        return "unknown help topic"
+    if aicad.kind == "help" and (f"invalid choice: {topic!r}" in text
+                                 or f"{topic} is no help topic and no exported name" in text):
+        return "unknown help topic"  # argparse's refusal before `aicad help <Name>`, aicad's own since
     if aicad.kind == "help" and f"{topic} is a skill, not a help topic" in text:
         return "a skill, not a topic"
     if aicad.kind == "skill":

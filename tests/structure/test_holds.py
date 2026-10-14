@@ -49,7 +49,7 @@ def test_a_cantilevers_tip_is_pl3_over_3ei_plus_shear_within_1_percent():
     I, A = 10 * 10 ** 3 / 12, 100.0
     expected = 2 * 100 ** 3 / (3 * E * I) + 2 * 100 / (5 / 6 * G * A)
     assert c.passed and c.measured.value == pytest.approx(expected, rel=0.01)
-    assert "moves its loads" in c.message
+    assert "the path's own give" in c.message
 
 
 class Stubby(Assembly):

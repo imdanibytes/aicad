@@ -584,6 +584,15 @@ def measure_screw_fits(node: Built, decl, profile) -> Outcome:
     note = note_of(t_built.part) if callable(note_of) else None
     if note and (o.status == PASS or f"{size_name(decl.screw)}x" in o.message):
         o = replace(o, message=f"{o.message} ({note})")
+    torque = getattr(decl, "torque", None)
+    if torque is not None:  # R2 (spec §2): its preload, F = T/(K·d), K 0.2 to 0.3
+        from aicad.checks import Input
+        from aicad.structure.data import PRELOAD, cite, preload
+
+        d = decl.screw.d.value
+        lo, hi = preload(torque.value, d, 0.3), preload(torque.value, d, 0.2)
+        o = replace(o, inputs=(*o.inputs, Input("preload", f"{lo:.4g}N to {hi:.4g}N a screw at {torque}: T/(K·d), "
+                                                           f"K 0.3 to 0.2", "derived", cite(PRELOAD))))
     return o
 
 

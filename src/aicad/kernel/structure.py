@@ -1075,7 +1075,8 @@ def _t_slot_text(g, path: list, lonely: list, between: list, unread: list) -> st
     hardware = [h for h in g.kids if any(h in hs for *_, hs in unread)]  # in the tree's order
     call = _holds_call(list(dict.fromkeys(path + between + hardware)))
     return (f"{'; '.join(said)}. T-slot joints (a T-nut in its slot, a bracket) are read only on the path, their "
-            f"capacity unknown until R2's joint_ok: put them on it, {call} with the same loads and supports")
+            f"capacity unknown (a bracket's stiffness is tip_ok's): put them on it, {call} with the same loads and "
+            f"supports")
 
 
 def _unreached_text(g, path: list, lost: list) -> str:
@@ -1309,9 +1310,13 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
                 moves.append(f"{case.name} closes its wraps {_mm(pair['rigid'].closing)} (joints rigid) to "
                              f"{_mm(pair['pinned'].closing)} (pinned)")
             else:
-                moves.append(f"{case.name} moves its loads {_mm(pair['rigid'].deflection)} to "
+                moves.append(f"{case.name}: the path's own give {_mm(pair['rigid'].deflection)} to "
                              f"{_mm(pair['pinned'].deflection)}")
     groups = (f", {len(model.held_joints)} support screw groups" if model.held_joints else "")
+    spread = [j for j in model.joints if j.pattern == "spread"]
+    if spread:  # R2 (spec §2): a spread pattern is rigid for strength; its stiffness is the tip check's
+        groups += (f", {len(spread)} spread screw pattern{'s' if len(spread) > 1 else ''} rigid in both bounds for "
+                   f"strength (their stiffness is in tip_ok)")
     slid = sum(1 for kind, *_, only in model.bonds if kind == "slide" and only == "rigid")
     groups += f", {slid} sliding joints" if slid else ""
     for kind in ("guide", "drive"):  # R2

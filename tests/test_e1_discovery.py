@@ -43,7 +43,7 @@ def test_the_worked_example_builds_and_holds():
     assert "2 parts, 1 joints" in held.message
     # the page's quoted result (the final review's m7)
     assert "the worst member at x0.0567 of its allowable" in held.message
-    assert "moves its loads 1.71mm to 1.71mm" in held.message and "tower L/d 4.3: approximate" in held.message
+    assert "the path's own give 1.71mm to 1.71mm" in held.message and "tower L/d 4.3: approximate" in held.message
     [fits] = [c for c in result.checks if c.name.startswith("screw_fits")]
     assert "x0.0249 of its capacity, head bearing governs" in fits.message
     text = structure_text()

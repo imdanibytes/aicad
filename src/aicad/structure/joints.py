@@ -14,8 +14,8 @@ NOISE = 1e-6  # N: a share this small is the solver's float noise, not a load (n
 # batch 8 (M9): a joint with no printed ply (a bracket into a T-nut, a BK10 on a plate): what `rate` rates is the
 # plastic's hold, so neither its pull nor its shear is rated
 METAL_UNKNOWN = ("metal on metal: capacity unknown (the screw's own strength, its thread's and the parts' are not "
-                 "rated until R2's joint_ok): check the screw's proof load and its thread's strip-out against this "
-                 "load from their makers' data")
+                 "rated: tip_ok reads a face-to-face joint's slip and decompression (R2), not its proof load): check "
+                 "the screw's proof load and its thread's strip-out against this load from their makers' data")
 
 
 def _sc(m) -> str:

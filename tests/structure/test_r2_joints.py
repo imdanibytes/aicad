@@ -1,0 +1,130 @@
+"""R2 Task 4 (spec §2, §11.1 "Joints", "Brackets"): joints that bend. A face-to-face joint is rigid below its
+decompression moment (four M5 at 5kN across 60mm: about 200N·m), above it Σk·z² about its compression edge (not its
+centroid), with a closure break-even when no torque is stated and a slip capacity μ·n·F_p when one is; the T-slot
+rows (a 2020 bracket under 12.5N·m turns about 18mrad, 4.5mm at 250mm; two 2x; a single one in its member's torsion
+pinned at its soft end; a joining plate, a brace); an unclassified joint bounded rigid to pinned; `screw_fits(torque=)`
+and its preload in the record; holds says a spread pattern's stiffness is tip_ok's, and "the path's own give"."""
+import math
+
+import pytest
+
+from aicad import (M5, Assembly, Box, Datum, Holes, Load, N, Part, Support, build, hole, holds, m, mm, screw_fits,
+                   xyz)
+from aicad.structure import joint_springs as js
+
+
+def test_four_m5_at_5kn_across_60mm_decompress_at_about_200nm():
+    """The research's example: F_p 5kN each (7.5N·m at K 0.3 on an M5), n·F_p·b/6 = 200N·m about each row."""
+    joint = js.face_to_face([(-20.0, -20.0), (20.0, -20.0), (20.0, 20.0), (-20.0, 20.0)], (-30.0, 30.0, -30.0, 30.0),
+                            5.0, torque_nm=7.5)
+    assert joint.preload == pytest.approx(5000.0)
+    assert joint.m_dec[0] / 1000 == pytest.approx(200.0) and joint.m_dec[1] / 1000 == pytest.approx(200.0)
+    assert joint.slip == pytest.approx(0.2 * 4 * 5000.0)  # μ·n·F_p, μ a placeholder
+    assert all(k == math.inf for k in joint.band.stiff) and all(k == math.inf for k in joint.band.soft)
+    assert "rigid below decompression" in joint.model
+
+
+def test_with_no_torque_the_band_runs_from_closed_to_zero_preload_about_the_compression_edge():
+    """Two M5 20mm either side of the centroid in a 60mm contact: about its edge Σz² is 10² + 50² (2600mm²) a
+    screw-squared; about its centroid 2 x 20² (800): the edge reading is 3.25x stiffer (the study: X's joints 6.85µm
+    about the edge, 29.7 about the centroid)."""
+    joint = js.face_to_face([(-20.0, 0.0), (20.0, 0.0)], (-30.0, 30.0, -10.0, 10.0), 5.0)
+    assert joint.band.stiff[5] == math.inf  # closed: rigid
+    assert joint.band.soft[5] == pytest.approx(10e3 * 2600)  # about v (levering along u), k at 10kN/mm
+    assert joint.band.soft[5] / (10e3 * 800) == pytest.approx(3.25)
+    assert joint.band.centre[5] == pytest.approx(2 * joint.band.soft[5])  # the middle of its compliance
+    assert joint.band.soft[0] == joint.band.soft[1] == joint.band.soft[3] == math.inf  # along and about its screws
+    assert joint.m_dec is None and joint.slip is None and joint.band.kind == "unverified"
+    # the preload a screw needs to stay closed under 12.5N·m levering along u: 6M/(n·b)
+    assert joint.closure(0.0, 12.5e3) == pytest.approx(6 * 12.5e3 / (2 * 60))
+
+
+def test_a_2020_bracket_under_12_5nm_turns_18mrad_and_moves_4_5mm_at_250mm():
+    band = js.bracket(20.0)
+    turn = 12.5e3 / band.centre[4]
+    assert turn * 1000 == pytest.approx(17.86, abs=0.01) and turn * 250 == pytest.approx(4.46, abs=0.01)
+    assert (band.soft[4], band.stiff[4]) == pytest.approx((0.4e6, 1.8e6))
+    assert band.centre[5] == pytest.approx(0.25 * 0.7e6) and band.soft[5] == 0.0  # out of plane: placeholder
+    assert band.kind == "placeholder"
+
+
+def test_two_brackets_and_the_45_series_and_a_single_bracket_in_torsion():
+    two = js.bracket(20.0, 2)
+    assert (two.soft[4], two.centre[4], two.stiff[4]) == pytest.approx((0.6e6, 1.4e6, 4.5e6))
+    assert js.bracket(45.0).centre[4] == pytest.approx(8e6)
+    assert js.series_of(40.0) == 40 and js.series_of(30.0) == 30
+    pivot = js.bracket(40.0, in_torsion=True)
+    assert pivot.soft[3] == 0.0 and "friction pivot" in pivot.model
+
+
+def test_a_joining_plate_and_a_brace():
+    """The research's brace: two T-nut connections at 30kN/mm each in series (k_b 15kN/mm) at a 100mm: 75 kN·m/rad,
+    about 10x a 45-series bracket."""
+    assert js.brace(15e3, 100.0) / 1e6 == pytest.approx(75.0)
+    assert js.brace(15e3, 100.0) / js.bracket(45.0).centre[4] == pytest.approx(9.375)
+    assert js.joining_plate([15.0, 15.0]) == pytest.approx(20e3 * 450)
+
+
+def test_an_unclassified_joint_is_bounded_rigid_to_pinned():
+    band = js.bounded("left.feet: 2 M5 a leg")
+    assert band.kind == "bounded" and "bounded, not modelled" in band.model
+    assert all(k == math.inf for k in band.stiff) and band.soft[3:] == (0.0, 0.0, 0.0)
+
+
+class Plate(Part):
+    material = "aluminium_6061"
+    process = "cnc"
+
+    def build(self):
+        self.slab = Box(80 * mm, 60 * mm, 6 * mm)
+        self.holes = Holes(hole.clearance(M5), at=[xyz(x=x, y=y) for x in (-20 * mm, 20 * mm)
+                                                   for y in (-20 * mm, 20 * mm)]).through(self.slab.top)
+        self.tip_frame = Datum.frame(at=(40 * mm, 0 * mm, 3 * mm), normal="+x")
+        self.port("tip", self.tip_frame)
+
+
+class Block(Part):
+    material = "aluminium_6061"
+    process = "cnc"
+
+    def build(self):
+        self.body = Box(80 * mm, 60 * mm, 20 * mm).at(0 * mm, 0 * mm, -20 * mm)
+        self.taps = Holes(hole.tapped(M5), 12 * mm, at=[xyz(x=x, y=y) for x in (-20 * mm, 20 * mm)
+                                                        for y in (-20 * mm, 20 * mm)]).through(self.body.top)
+        self.end_frame = Datum.frame(at=(-40 * mm, 0 * mm, -10 * mm), normal="-x")
+        self.port("end", self.end_frame)
+
+
+class Pair(Assembly):
+    def build(self):
+        self.block = Block()
+        self.plate = Plate()
+
+    def checks(self):
+        yield screw_fits(M5, 16 * mm, through=self.plate.holes, into=self.block.taps, torque=7.5 * N * m)
+        yield holds(self.plate, self.block, supports=Support(self.block.end, "fixed"),
+                    loads=Load(self.plate.tip, (0 * N, 0 * N, 30 * N), kind="short"))
+
+
+@pytest.fixture(scope="module")
+def pair():
+    return build(Pair())
+
+
+def test_screw_fits_takes_a_torque_and_records_its_preload(pair):
+    [fit] = [c for c in pair.checks if c.name.startswith("screw_fits")]
+    assert fit.passed, fit.message
+    [pre] = [i for i in fit.inputs if i.name == "preload"]
+    assert pre.value.startswith("5000N to 7500N a screw at 7.5N·m: T/(K·d), K 0.3 to 0.2"), pre.value
+
+
+def test_screw_fits_refuses_a_torque_that_is_not_one():
+    with pytest.raises(Exception, match="expected a torque"):
+        screw_fits(M5, 16 * mm, through=Plate().holes, into=Block().taps, torque=7.5 * mm)
+
+
+def test_holds_says_a_spread_patterns_stiffness_is_tip_oks_and_names_the_paths_own_give(pair):
+    [c] = [c for c in pair.checks if c.name.startswith("holds")]
+    assert c.passed, c.message
+    assert "1 spread screw pattern rigid in both bounds for strength (their stiffness is in tip_ok)" in c.message
+    assert "the short loads: the path's own give " in c.message, c.message

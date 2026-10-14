@@ -104,7 +104,7 @@ class Jointed:
 
 
 SLOT_HOLD = ("a T-nut in its slot", "Misumi rates a bracket with its screws and T-nuts, not a T-nut's hold in its slot "
-             "alone: the bracket's allowable is R2's joint_ok")
+             "alone: a bracket's stiffness is tip_ok's (R2), its strength unrated")
 
 
 def _in_slot(x: Built, y: Built) -> tuple | None:

@@ -730,6 +730,7 @@ class ScrewFits(Declaration):
     load: Quantity | None = None
     shear: Quantity | None = None
     kind: str = "sustained"
+    torque: Quantity | None = None  # R2 (spec §2): the tightening torque, a face-to-face joint's preload in tip_ok
 
     def default_name(self) -> str:
         from aicad.hole.checks import size_name
@@ -765,7 +766,7 @@ class Reach(Declaration):
 
 @declares
 def screw_fits(screw, length: Quantity, *, through, into, load=None, shear=None, kind: str | None = None,
-               name: str | None = None) -> ScrewFits:
+               torque=None, name: str | None = None) -> ScrewFits:
     """A screw of `length` (a socket head's under its head, ISO 4762; a flat head's overall, ISO 10642) through
     `through`, a `hole.clearance` `Holes` of one direct child, into `into`, a `hole.insert`, `hole.pilot` or
     `hole.tapped` `Holes` of another (M6a spec §4), or a `hole.nut_trap` (D1), or several parts' holes of one kind
@@ -786,7 +787,10 @@ def screw_fits(screw, length: Quantity, *, through, into, load=None, shear=None,
     (given only with a load):
     when the fit passes, each screw is rated against what the printed parts hold (pull-out, its head's bearing, slip or
     the shank's bearing; `aicad help structure`) and the check fails on a rating over 1; a fastener with no data warns
-    `capacity-unknown`."""
+    `capacity-unknown`. `torque` (R2, spec §2) the torque the screws are tightened to: their preload F = T/(K·d), K
+    0.2 to 0.3, in the record, and in `tip_ok` the joint's preload (closed below its decompression moment; without it
+    the joint's band runs from closed to zero preload). No torque table for screws into tapped aluminium is sourced:
+    state yours."""
     from aicad.catalog import Bolt
     from aicad.core.features import Holes
 
@@ -846,10 +850,15 @@ def screw_fits(screw, length: Quantity, *, through, into, load=None, shear=None,
                          code="bad-check-args", source=source)
     if isinstance(into, tuple):
         _one_kind(into, forces, source)
+    if torque is not None:
+        torque = require(torque, "torque", "screw_fits torque (the tightening torque: torque=0.5*N*m)", source)
+        if not torque.value > 0:
+            raise ModelError(f"screw_fits torque= is the torque the screws are tightened to, over 0, got {torque}",
+                             code="bad-check-args", source=source)
     if kind is not None and load is None and shear is None:
         raise ModelError(f"screw_fits kind={value_text(kind)} rates a load, and there is none: give load= or shear= with it "
                          f"(alone it checks the fit only)", code="bad-check-args", source=source)
-    return ScrewFits(screw, length, through, into, *forces, kind or "sustained", name=name, source=source)
+    return ScrewFits(screw, length, through, into, *forces, kind or "sustained", torque, name=name, source=source)
 
 
 def _port_holes(value):

@@ -20,6 +20,7 @@ KIND_QUERIES = {
     "board": "board", "ball_screw": "sfu1204", "ball_nut": "ball nut", "end_support": "bk12",
     "extrusion": "2020", "t-nut": "t-nut", "bracket": "corner bracket", "drag_chain": "drag chain",
     "spindle": "spindle", "collet": "er11", "end_mill": "end mill", "cable": "chainflex", "terminal": "jst xh",
+    "clip": "tie mount", "tie": "cable tie",  # W2
 }
 
 _OWN = ('your own: class {cls}(Part), process = "none": its body from the maker\'s drawing ({body}), Holes for its '

@@ -149,6 +149,15 @@ def test_the_pages_shared_proposal_is_what_span_prints_in_every_members_line():
     assert all(c.passed for c in result.checks), [(c.name, c.message) for c in result.checks if not c.passed]
 
 
+def test_the_page_says_what_a_clips_clear_reads_and_what_a_proposal_clears():
+    """W2 fix E2: the clip rule clear and the proposals read against their neighbours, the numbers read from the code."""
+    text = _flat(clips_text())
+    assert "clear: the clip's body clear of every part but its host, every other clip and every cable it doesn't " \
+        f"hold (a cable within its radius less {cr.CONTACT.value:g}mm" in text
+    assert "pasting any of the printed fixes, or all of them, never makes two collide" in text
+    assert f"tried along its span (every {clr.STEP.value:g}mm, up to a quarter of the spacing), then withheld" in text
+
+
 @pytest.mark.parametrize("query, words", [
     ("clip", ("HT_MB4A", "HT_157_04130", "RICHCO_N6", "TIE_SLOT")),
     ("tie mount", ("HT_MB3A", "HT_MB4A")),

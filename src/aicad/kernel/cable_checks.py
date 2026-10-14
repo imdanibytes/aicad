@@ -1268,9 +1268,15 @@ def _life(node, decl, f: Facts):
                   f"({spec.life_source.title})"), None, ()
 
 
+def _span_rule(node, decl, f):
+    """`span` (`kernel.span_checks._span`), handed this run's `facts` for the other cables its proposals read (W2 fix
+    E2: every proposal below the node is read against the others)."""
+    return _span(node, decl, f, lambda c: facts(node, c, decl.motions))
+
+
 CABLE_RULES = {"bend": _bend, "turn": _turn, "seated": _seated, "clear": _clear, "rated": _rated, "reaches": _reaches,
                "strain": _strain, "length": _length, "slack": _slack, "current": _current, "resistance": _resistance,
-               "life": _life, "span": _span, "lead_in": _lead_in}
+               "life": _life, "span": _span_rule, "lead_in": _lead_in}
 
 
 def measure_cable_rule(node: Built, decl):

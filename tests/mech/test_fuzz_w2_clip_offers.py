@@ -9,7 +9,8 @@ chose it (`clip_rules.passes`); another row passes every rule there, the row its
 rule it passed (fix D's re-review m1: a fit's offer never fails its mount).
 
 A span over its limit between two such clips (W2 fix E): its printed fix pasted as text, the spans and the offered
-clips' rules all pass, and nothing that passed fails."""
+clips' rules all pass (their clear among them: W2 fix E2), nothing that passed fails, and the offered clips warn only
+what their line says they will."""
 import re
 
 from hypothesis import event, example, given
@@ -135,9 +136,10 @@ def test_every_offered_fix_passes_the_rule_that_offered_it(row, fix_i, small, ho
             if code is not None:
                 assert result.warns != code, (row, fix, message, other, result.message)
             # fix D's re-review m1: another row passes every rule there (an offer for its fit never fails its mount);
-            # the row itself fixed or tied otherwise fails no rule it passed
+            # the row itself fixed or tied otherwise fails no rule it passed, and none at all where the bench was
+            # refused (nothing passed: fix E's re-review m6, the refusal's same-row offer was exempt)
             worse = {name: r.message for name, r in got.items() if name != "hold" and not r.passed and (
-                other[0] != row or (not errors and name not in failing))}
+                other[0] != row or errors or name not in failing)}
             assert not worse, (row, fix, rule, message, other, worse)
 
 
@@ -229,3 +231,8 @@ def test_every_offered_span_clip_passes_every_rule_when_pasted(row, fix_i, host,
         name.endswith(": span") or any(f"cables_ok({n}): " in name for n in new) and not name.endswith(": hold")
         or (name in before and before[name].passed))}
     assert not worse, (message, worse)
+    # W2 fix E2 (fix E's re-review m1): a pasted clip's rules warn only what its line said they will
+    fix_text = message.split(" Its span")[0]
+    unsaid = {name: r.warns for name, r in after.items() if r.warns and any(f"cables_ok({n}): " in name for n in new)
+              and f"it will warn {r.warns} there" not in fix_text}
+    assert not unsaid, (message, unsaid)

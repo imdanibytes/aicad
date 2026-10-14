@@ -437,7 +437,7 @@ __main_part__ = Run
 PROPOSAL = (
     "  fix: add a clip on base's +z face: self.spindle_c1 = Clip(\"HT_MB4A\", on=self.base, face=\"+z\",",
     "  at=xyz(x=0*mm, y=-6*mm), along=\"x\", fix=\"screw\"), then self.spindle_c1 in spindle's via after self.base.j0",
-    "  (checked: its mount, the spans it makes, clear).",
+    "  (checked: its mount, the spans it makes, clear, its body clear of its neighbours).",
 )
 
 
@@ -446,7 +446,9 @@ PROPOSAL = (
 PROPOSAL_SHARED = (
     "  fix: add one clip for the bundle spindle and motor share, on base's +z face: self.end_mid_c1 = Clip(\"HT_MB4A\",",
     "  on=self.base, face=\"+z\", at=xyz(x=0*mm, y=0*mm), along=\"x\", fix=\"screw\"), then self.end_mid_c1 in spindle's via",
-    "  after self.mid and self.end_mid_c1 in motor's via after self.mid (checked: its mount, the spans it makes, clear).",
+    "  after self.mid and self.end_mid_c1 in motor's via after self.mid (checked: its mount, the spans it makes, clear,"
+    " its",
+    "  body clear of its neighbours). Every member's span line prints this fix: paste it once.",
 )
 
 
@@ -588,7 +590,10 @@ def _clips() -> tuple:
             f"hole across the print (clip-printed). adhesive: 3M's area rule ({clr.AREA_PER_KG.value:g}cm² per kg: "
             f"{clr.adhesive_capacity(19 * 19):.0f}g on a 19mm base, {clr.adhesive_capacity(28 * 28):.0f}g on 28mm), "
             "its adhesive's own temperature window, a surface no source tests (clip-adhesive). hold: the steady load "
-            "against the tie's loop strength, as advice; an anchor's grip is refused (no maker publishes one).",
+            "against the tie's loop strength, as advice; an anchor's grip is refused (no maker publishes one). clear: "
+            "the clip's body clear of every part but its host, every other clip and every cable it doesn't hold (a "
+            f"cable within its radius less {cr.CONTACT.value:g}mm, as the cable's own clear reads it); it fails naming "
+            "each it runs into and the least move along or across its face that clears them, as the at= to paste.",
             more="    "),
         *_wrapped(
             f"span: each still span at most its IET row for its smallest member and its orientation ({rows}: d up to, "
@@ -599,9 +604,12 @@ def _clips() -> tuple:
         "",
         *_wrapped(
             "Proposals: a span too long fails with the clips that fix it, each checked (its mount, the spans it makes "
-            "within their limit and turnable, clear) before it is offered, on a face of the assembly's own parts, an "
-            "upward one first, as lines to paste; its row is the nearest clip's when that passes where the new one "
-            "goes, else the smallest base that does. The worked run below with one cable (take out its Clip line and "
+            "within their limit and turnable, clear, and its body clear of every part, clip and cable beside it and of "
+            "every clip and span the build offers before it, so pasting any of the printed fixes, or all of them, "
+            "never makes two collide) before it is offered, on a face of the assembly's own parts, an upward one "
+            "first, as lines to paste; its row is the nearest clip's when that passes where the new one goes, else "
+            "the smallest base that does, one its rules warn nothing for first (a row that warns says so in its "
+            "line). The worked run below with one cable (take out its Clip line and "
             "its motor Cable line, drop via=[self.mid] from the spindle's, and set AXIS = 4.7 + 9.0 / 2) fails span "
             "with a message that begins:", indent=""),
         *PROPOSAL,
@@ -624,10 +632,12 @@ def _clips() -> tuple:
             "gets \"no face under it within its clip's axis height and 2mm\", or the first row's own fault (\"no edge "
             "it fits\"). Then bring the span down to a clip's reach: route it along a face, give it a stand-off (a block "
             "to rest on), or move its ends down, and span offers again; or declare a clip yourself, taking a row from "
-            "Choosing a row. A shared span no one clip can serve (a member that passes both clips but not one after "
-            "the other, or a face on a part a member's via cannot name) says to share a clip by hand: one Clip on a face "
-            "under it, sized for the bundle, declared where each of them can name it, then that one clip in each one's "
-            "via between its ends.", indent=""),
+            "Choosing a row. A clip that would run into a part or a cable beside it is tried along its span (every "
+            f"{clr.STEP.value:g}mm, up to a quarter of the spacing), then withheld, naming what is in the way: for a cable lying beside "
+            "it, share one clip for both by hand, or route them further apart. A shared span no one clip can serve "
+            "(a face on a part a member's via cannot name) says to share a clip by hand: one Clip on a face under "
+            "it, sized for the bundle, declared where each of them can name it, then that one clip in each one's via "
+            "between its ends.", indent=""),
         "",
         *_wrapped(
             "The export: aicad export --format cables gives each cable's clips from end a, and the buy block lists the "

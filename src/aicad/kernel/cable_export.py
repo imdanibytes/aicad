@@ -2,10 +2,10 @@
 `<out>/cables/`, read from `cables_ok`'s records: each cable's `length` line (`CheckResult.inputs`: every term with its
 provenance, the poses, the clamp marks) and each chain's `stack` line (its layout). It solves nothing again.
 
-- `<root>.cuts.tsv`: a row per cable (`COLUMNS`), then two blocks: to buy (metres per cable type, each cut with its
-  A-620 band, terminals per type (one per end), ferrules per size (one on each conductor: `Terminal.per_core`); no reel
-  rounding: no source gives reel steps) and the chains as laid out. Its header names each warning the cables' checks
-  raised, with its line.
+- `<root>.cuts.tsv`: a row per cable (`COLUMNS`), how its cells make its cut (`CUT_SUM`), then two blocks: to buy
+  (metres per cable type, each cut with its A-620 band, terminals per type (one per end), ferrules per size (one on
+  each conductor: `Terminal.per_core`); no reel rounding: no source gives reel steps) and the chains as laid out. Its
+  header names each warning the cables' checks raised, with its line.
 - `<root>.harness.yml`: a WireViz harness (its 0.4.1 `syntax.md`: `connectors`, `cables`, `connections`,
   `metadata`), written as indented JSON, which is YAML 1.2 (Decision 27). A connector per end port, named by its path
   (a junction is one connector with two cables); a cable per `Cable`, pin i to wire i. When a `wireviz` command is on
@@ -34,7 +34,14 @@ COLUMNS = (("cable", "cable"), ("spec", "spec"), ("cores", "cores"), ("mm2", "mm
            ("slack", "slack"), ("chain mm", "chain"), ("in-chain band", "in_chain_band"), ("clamps mm", "clamps"),
            ("end a", "terminal a"), ("end a mm", "end a"), ("end b", "terminal b"), ("end b mm", "end b"),
            ("loop mm", "loop"), ("cut mm", "cut"), ("band mm", "band"), ("clamp marks from end a", "marks"),
-           ("clips from end a", "clip marks"), ("g/m", "g_per_m"), ("weight g", "weight"))
+           ("clips from end a", "clip marks"), ("g/m", "g_per_m"), ("weight g", "weight"),
+           # W2 fix (T4 I2): the cut's other terms, added after W1's columns (an export format: none moves)
+           ("taut mm", "taut"), ("clips mm", "clips"), ("lanes mm", "lanes"))
+# how a row's cells make its cut (W1 spec §7, W2 spec §5, §6), written under the rows
+CUT_SUM = ("# cut mm = (free mm - taut mm) x (1 + slack) + taut mm + chain mm + clamps mm + clips mm + lanes mm "
+           "+ end a mm + end b mm + loop mm, rounded up to 10mm (never down); free mm the free spans at their worst, "
+           "the bound in, less the bracket-to-clamp spans (clamps mm); taut mm the part of it on still spans between "
+           "supports, which takes no slack; a stock lead or a length= cable is not cut")
 # how a record's provenance reads on the cut list
 SAID = {"datasheet": "sourced", "typical": "typical", "declared": "parameter", "measured": "measured",
         "derived": "derived", "refused": "refused"}
@@ -145,7 +152,7 @@ def cut_list(root: str, records: dict, chains: list, warnings: list, clips: list
                 text = ""
             cells.append(text.replace("\t", " "))
         lines.append("\t".join(cells))
-    lines += ["", "# to buy", "item\tquantity\tunit"]
+    lines += ["", CUT_SUM, "", "# to buy", "item\tquantity\tunit"]
     metres, terms, kept = {}, {}, []
     for path, got in sorted(records.items()):
         spec = got["spec"].value

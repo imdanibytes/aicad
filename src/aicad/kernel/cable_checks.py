@@ -973,8 +973,10 @@ def slacked(cable, fr) -> bool:
 
 def length_terms(cable, f: Facts) -> dict:
     """The cut length's terms (W1 spec §7): `free` (the free spans at their worst, the bound in, less the clamps'),
-    `slack`, `chain` (its sections), `clamps` (bracket to clamp), `ends` (`end_terms`), `loop`, `exact`, `cut` (up to
-    10mm) and `band` (A-620's plus)."""
+    `slack`, `taut` (W2 spec §6: the part of `free` on still spans between supports, which takes no slack), `chain`
+    (its sections), `clamps` (bracket to clamp), `clips` (the straights through catalogue clips), `lanes` (W2 spec §5:
+    `lane_bound`), `ends` (`end_terms`), `loop`, `exact`, `cut` (up to 10mm) and `band` (A-620's plus):
+    exact = (free - taut)·(1 + slack) + taut + chain + clamps + clips + lanes + ends + loop."""
     clamped = clamp_spans(cable, f)
     clamps = sum(_worst(fr, s) for fr, s in zip(f.solved.free, f.sampled) if fr.index in clamped)
     ends = end_terms(cable)
@@ -1226,7 +1228,8 @@ def _length(node, decl, f: Facts):
         what = "its length=" if cable.length is not None else "a stock lead of"
         run = f.free + t["chain"] + t["clips"] + t["lanes"] + sum(e[1] for e in t["ends"]) + t["loop"]
         head = f"not cut ({what} {_mm(given.value)}: the reaches line compares): its run {_mm(run)}"
-    message = f"{rel(node, cable)}: {head}: free {_mm(t['free'])} {how}{chains}{clamps}{ends}{loop}{stow}"
+    taut = f" ({_mm(t['taut'])} of it taut: no slack)" if t["taut"] and given is None else ""  # T4 I2: its terms add up
+    message = f"{rel(node, cable)}: {head}: free {_mm(t['free'])}{taut} {how}{chains}{clamps}{ends}{loop}{stow}"
     has = t["cut"] if given is None else given.value  # what it weighs: its cut, or the length it comes in
     grams = None if spec.g_per_m is None else spec.g_per_m.value * has / 1000
     row = _row(spec)  # the catalogue row's source, or your own CableSpec's
@@ -1235,7 +1238,8 @@ def _length(node, decl, f: Facts):
               Input("cores", spec.cores, *row),
               Input("mm2", "" if spec.mm2 is None else spec.mm2.value, _kind(spec.mm2), _source(spec.mm2, spec.source)),
               Input("od", Quantity(spec.od.value, "length"), _kind(spec.od), _source(spec.od, spec.source)),
-              Input("free", Quantity(t["free"], "length"), "derived", "the free spans at their worst, the bound in"),
+              Input("free", Quantity(t["free"], "length"), "derived",
+                    "the free spans at their worst, the bound in; the taut input part of it, cut with no slack"),
               Input("worst", worst or "", "derived", "the longest pose sampled"),
               Input("shortest", shortest or "", "derived", "the shortest pose sampled"),
               Input("bound", Quantity(f.bound, "length"), "derived",

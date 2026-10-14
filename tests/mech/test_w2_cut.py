@@ -64,3 +64,75 @@ def test_the_still_spans_sag_is_read_from_the_formula(monkeypatch):
     slack = _by_rule(build(TwoClips()))["cable:slack"].message
     assert "1 still span between supports taut, its sag 3.25 of 12.7mm (FAA AC 43.13-1B)" in slack, slack
     assert seen and all(extra == 0 for _, extra in seen) and any(length == pytest.approx(52) for length, _ in seen)
+
+
+# --- T4 I2: the cut is its terms ------------------------------------------------------------------------------------
+
+TERMS = ("free mm", "slack", "taut mm", "chain mm", "clamps mm", "clips mm", "lanes mm", "end a mm", "end b mm",
+         "loop mm", "cut mm")
+
+
+def _cut_rows(result) -> tuple:
+    """`(text, {cable path: {heading: cell}})`: the cut list `export --format cables` writes, read by its headings."""
+    from aicad.kernel.cable_export import _clips, _records, _warnings, cut_list
+
+    records, chains = _records(result)
+    text = cut_list(result.built.part.path, records, chains, _warnings(result), _clips(result))
+    lines = text.split("\n\n")[0].splitlines()
+    head = lines[2].split("\t")
+    return text, {r.split("\t")[0]: dict(zip(head, r.split("\t"))) for r in lines[3:]}
+
+
+def _number(cell: str) -> float:
+    return float(cell.split(" ")[0] or 0)
+
+
+def _adds_up(row: dict) -> None:
+    """(free - taut)·(1 + slack) + taut + chain + clamps + clips + lanes + end a + end b + loop, rounded up to 10mm,
+    from the row's own cells (each to 0.1mm: within their rounding)."""
+    free, slack, taut, *rest, cut = (_number(row[h]) for h in TERMS)
+    exact = (free - taut) * (1 + slack) + taut + sum(rest)
+    assert exact - 1 <= cut < exact + 10 + 1e-9 and cut % 10 == 0, (row, exact)
+
+
+@pytest.fixture(scope="module")
+def two_clips():
+    return build(TwoClips())
+
+
+@pytest.fixture(scope="module")
+def shared():
+    from tests.mech.test_w2_bundle import Shared
+
+    return build(Shared())
+
+
+def test_a_taut_spans_cut_adds_up_from_its_cut_list_row(two_clips):
+    """T4 I2: TwoClips' 52mm between its clips is taut: the row gives it (taut mm) and the clips' straights (clips
+    mm), so its cells add up to its cut; the record's terms do so exactly."""
+    from aicad.parts import cable_rules as cr
+
+    text, rows = _cut_rows(two_clips)
+    row = rows["two_clips.cable"]
+    assert _number(row["taut mm"]) == pytest.approx(52) and _number(row["clips mm"]) == pytest.approx(56)
+    _adds_up(row)
+    length = _by_rule(two_clips)["cable:length"]
+    got = {i.name: i.value for i in length.inputs}
+    v = {k: (x.value if hasattr(x, "value") else x) for k, x in got.items()}
+    exact = ((v["free"] - v["taut"]) * (1 + v["slack"]) + v["taut"] + v["chain"] + v["clamps"] + v["clips"]
+             + v["lanes"] + v["end a"] + v["end b"] + v["loop"])
+    assert v["cut"] == cr.round_up(exact)
+    assert f"free {v['free']:.1f}mm (52mm of it taut: no slack) " in length.message, length.message
+    assert "the taut input part of it" in next(i.source for i in length.inputs if i.name == "free")
+    # the formula, under the rows, names the columns it adds
+    assert "\n\n# cut mm = (free mm - taut mm) x (1 + slack) + taut mm + chain mm + clamps mm + clips mm + lanes mm " \
+           "+ end a mm + end b mm + loop mm, rounded up to 10mm" in text, text
+
+
+def test_a_shared_clips_lanes_are_a_column_and_add_up(shared):
+    """T4 I2: the lanes (D - d)/2 at each span end in a shared clip are a term of the cut: a column, adding up."""
+    _, rows = _cut_rows(shared)
+    assert _number(rows["shared.sp"]["lanes mm"]) == pytest.approx(14) and \
+        _number(rows["shared.z"]["lanes mm"]) == pytest.approx(18)
+    for row in rows.values():
+        _adds_up(row)

@@ -27,7 +27,7 @@ flat)`:
 | `query` | `selector`, `render?`, `view?`, `size?`, `checks?` | `aicad.kernel.query.query`, `png` base64 |
 | `render` | `part?` (full, or relative to the root), `views?`, `size?`, `highlight?` (paths, full or relative to the root), `labels?`, `section?`, `checks?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}` |
 | `export` | `format`, `part?`, `out_dir?` | `aicad.kernel.export.export`: `{"format", "files", ...}` |
-| `catalog` | `query`, `root?` | `{"query", "items": [...], "fits", "cards": [{"name", "title"}]}` |
+| `catalog` | `query?`, `root?` | `{"query", "items": [...], "fits", "cards": [{"name", "title"}]}`; a miss adds `"nearest": {"kinds", "names"}` and `"not_yet"`; no query, `{"query": null, "kinds": [{"kind", "count", "try", "names"}], ...}` |
 | `card` | `name?` | `{"cards": [{"name", "title", "keywords", "summary"}]}` (and `"broken": [{"name", "error"}]` when a card module does not import), or `{"card": ...}` (`aicad.cards.card_data`) |
 | `test` | `dir`, `debug?`, `determinism?`, `checks?` (L1), `only?`, `skip?` | `run_tests()` |
 | `compare` | `options` (`[{"name"?, "file", "overrides"?}]`, two or more), `root?`, `out?`, `debug?` | `{"options": [row], "differences", "sheet", "png"}` (`_compare`) |
@@ -530,7 +530,11 @@ def catalog_item(item, profile) -> dict:
 
 
 def _catalog(params, cache) -> dict:
+    """`aicad catalog QUERY`: the items `lookup` finds, the fits their holes include and the cards the query names;
+    a miss adds `"nearest"` (the close kinds and names) and `"not_yet"` (a common ask aicad has no part for, or
+    null: `aicad.catalog.kinds`). No query (null or blank): `"kinds"`, each with its count and a query to try."""
     from aicad.catalog import lookup
+    from aicad.catalog.kinds import kinds, nearest, not_yet
     from aicad.profile import find_profile
 
     from aicad.profile import find_root
@@ -546,10 +550,16 @@ def _catalog(params, cache) -> dict:
             "custom": profile.fits != Profile().fits}
     from aicad.cards import find_cards
 
+    query = params["query"]
+    if query is None or not query.strip():  # quick fix 8: the kinds, each with a query to try
+        return {"query": None, "items": [], "fits": fits, "cards": [], "kinds": kinds()}
     # M2e Task 4: the spec cards whose name, title or keywords match, so a lookup by a standard's name finds its card
-    cards = [{"name": c.name, "title": c.title} for c in find_cards(params["query"])]
-    return {"query": params["query"], "items": [catalog_item(item, profile) for item in lookup(params["query"])],
-            "fits": fits, "cards": cards}
+    cards = [{"name": c.name, "title": c.title} for c in find_cards(query)]
+    out = {"query": query, "items": [catalog_item(item, profile) for item in lookup(query)], "fits": fits,
+           "cards": cards}
+    if not out["items"]:  # quick fix 8: a miss leads on, to the nearest kinds and names, or says aicad has none yet
+        out.update(nearest=nearest(query), not_yet=not_yet(query))
+    return out
 
 
 def _card(params, cache) -> dict:
@@ -828,7 +838,7 @@ ACTIONS: dict[str, Action] = {
         **BUILD_PARAMS, "format": REQUIRED_STRING, "part": STRING_OR_NULL, "out_dir": STRING_OR_NULL,
         "each": BOOL,
     }, needs_build=True),
-    "catalog": Action(_catalog, {"query": REQUIRED_STRING, "root": STRING_OR_NULL}, needs_build=False),
+    "catalog": Action(_catalog, {"query": STRING_OR_NULL, "root": STRING_OR_NULL}, needs_build=False),
     "card": Action(_card, {"name": STRING_OR_NULL}, needs_build=False),
     "compare": Action(_compare, {
         "options": Param(lambda v: isinstance(v, list), "list (of {\"name\", \"file\", \"overrides\"})",

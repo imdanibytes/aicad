@@ -303,7 +303,7 @@ def test_the_test_action(worker, suite):
     ({"action": "query", "target": "x.py", "selector": "a", "render": 1}, "render must be true or false"),
     ({"action": "export", "target": "x.py"}, "export needs a 'format' string"),
     ({"action": "inspect", "target": "x.py", "path": 7}, "path must be a string or null"),
-    ({"action": "catalog"}, "catalog needs a 'query' string"),
+    ({"action": "catalog", "query": 3}, "query must be a string or null"),  # none lists the kinds (quick fix 8)
     ({"action": "test"}, "test needs a 'dir' string"),
     ({"action": "measure", "target": "x.py", "expr": "a", "colour": "red"},
      "measure takes no 'colour' (it takes: target, overrides, root, debug, expr, checks)"),

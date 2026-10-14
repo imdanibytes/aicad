@@ -14,7 +14,9 @@
     aicad compare FILE [FILE ...] [--option "NAME FILE [-o K=V ...]"]
                                               two or more options side by side: one sheet of
                                               renders, numbers, checks, lints and differences
-    aicad catalog QUERY                       hardware dimensions and hole sizes (and the cards it names)
+    aicad catalog [QUERY]                     hardware dimensions and hole sizes (and the cards it names); a
+                                              miss names the nearest kinds and names, or a part aicad has none
+                                              of yet; no query, the kinds with a query each (`aicad.catalog.kinds`)
     aicad card    [NAME]                      the spec cards' index, or a card: its specs, their helpers,
                                               values with sources, roles, rules and conventions (M2e)
     aicad test    [DIR] [--checks] [--no-skills] [--only PREFIX,...] [--skip PREFIX,...]
@@ -326,7 +328,7 @@ def _trace_call(args):
             files = list(args.files) + [o.file for o in args.option]
             target = files[0] if files else ""
         elif command == "catalog":
-            target = args.query
+            target = " ".join(args.query)
         elif command == "skill":
             target = trace.skill_target(args.name, args.file, args.example)
         elif command == "card":
@@ -478,7 +480,9 @@ def cmd_export(args) -> int:
 
 
 def cmd_catalog(args) -> int:
-    out = run(ACTIONS["catalog"], {"query": args.query, "root": args.root}, None)
+    """The items a query finds (its words joined: `aicad catalog limit switch` needs no quotes); with none, the kinds
+    (quick fix 8)."""
+    out = run(ACTIONS["catalog"], {"query": " ".join(args.query) or None, "root": args.root}, None)
     _attach(args, out=out)
     if args.json:
         _print_json(out)
@@ -794,8 +798,10 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--root", help="the project root (default: the nearest directory holding project.toml)")
     cmd.add_argument("--debug", action="store_true", help="show the exception chain under each error")
 
-    cmd = add("catalog", cmd_catalog, "hardware dimensions and hole sizes, e.g. M3, 608", [output])
-    cmd.add_argument("query")
+    cmd = add("catalog", cmd_catalog, "hardware dimensions and hole sizes, e.g. M3, 608; with no query, the kinds, "
+              "each with its count and a query to try", [output])
+    cmd.add_argument("query", nargs="*", help="a size, a name or a kind (M3, 608, lm8uu, drag chain, drag_chain); "
+                     "several words are one query")
     cmd.add_argument("--root", help="the project whose profile sets the fits (default: the working directory)")
 
     cmd = add("card", cmd_card, "the spec cards (VESA, NEMA, ...): their index, or the card NAME with its specs, "

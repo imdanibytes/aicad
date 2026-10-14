@@ -735,7 +735,8 @@ def _aicad_query(aicad: _Aicad) -> tuple[str, list[str]]:
     if aicad.kind == "catalog":
         if not aicad.pos:
             return "(none)", []
-        return aicad.pos[0] or "''", word_list(aicad.pos[0])
+        query = " ".join(aicad.pos)  # quick fix 8: several words are one query
+        return query or "''", word_list(query)
     if aicad.kind == "skill":
         query = "/".join(aicad.pos) or "(index)"
         return query + (" --example" if "--example" in aicad.flags else ""), word_list(" ".join(aicad.pos))
@@ -753,7 +754,7 @@ def _aicad_miss(aicad: _Aicad, text: str) -> str | None:
     topic = aicad.pos[0] if aicad.pos else None
     if topic is None:  # a catalog with no query, a skill --example with no name: usage errors
         return "usage error" if re.search(rf"^aicad {re.escape(aicad.kind)}: error: ", text, re.M) else None
-    if aicad.kind == "catalog" and f"no catalog item matches {topic!r}" in text:
+    if aicad.kind == "catalog" and f"no catalog item matches {' '.join(aicad.pos)!r}" in text:
         return "no catalog match"
     if aicad.kind == "help" and "--find" in aicad.flags and f"no hits for {' '.join(aicad.pos)}:" in text:
         return "no find hits"

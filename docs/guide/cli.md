@@ -12,6 +12,7 @@ uv run aicad export  parts/enclosure.py --format stl --part lid      # refused w
 uv run aicad compare parts/enclosure.py --option "thick parts/enclosure.py -o enclosure.wall=3mm"
                                                         # options side by side: renders, numbers, differences
 uv run aicad catalog nut                                # hardware dimensions and hole sizes
+uv run aicad catalog                                    # the kinds, each with its count and a query to try
 uv run aicad card                                       # the spec cards (VESA, NEMA, ...); aicad card NAME shows one
 uv run aicad build   parts/router.py --only cables_ok   # only the checks named cables_ok...: partial, never a pass
 uv run aicad test    examples/enclosure                 # every parts/*.py; exits 1 on any failure

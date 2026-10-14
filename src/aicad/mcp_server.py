@@ -663,15 +663,20 @@ class AicadTools:
         return await self._building("export", file, root, params, lambda output, _: export_text(output),
                                     out_arg=out)
 
-    async def catalog(self, query: Annotated[str, Field(description="e.g. M3, 608, heatset")],
+    async def catalog(self, query: Annotated[str | None, Field(
+            description="a size, a name or a kind, e.g. M3, 608, heatset, drag chain; null for the kinds, each with "
+                        "its count and a query to try")] = None,
                       root: Annotated[str | None, Field(description="the project whose profile sets the fits "
                                                                     "(default: the server's working directory)")]
                       = None) -> CallToolResult:
         """Hardware dimensions and hole sizes: bolts (with clearance holes per fit), nuts, heat-set inserts,
         bearings (with housing fits). Use it before sizing a hole or pocket.
 
-        Returns a line per item, then the spec cards the query names (`cards: vesa (aicad card vesa)`). Structured:
-        `{"query", "items": [...], "fits", "cards": [{"name", "title"}]}`, dimensions as `{"value", "unit"}`."""
+        Returns a line per item, then the spec cards the query names (`cards: vesa (aicad card vesa)`). A miss names
+        the nearest kinds and names, or a part aicad has none of yet and how to write your own. Structured:
+        `{"query", "items": [...], "fits", "cards": [{"name", "title"}]}`, dimensions as `{"value", "unit"}`; a miss
+        adds `"nearest": {"kinds", "names"}` and `"not_yet"`; no query, `"kinds": [{"kind", "count", "try",
+        "names"}]`."""
         return await self._plain("catalog", {"query": query, "root": root}, catalog_text)
 
     async def find(self, words: Annotated[str | list[str], Field(

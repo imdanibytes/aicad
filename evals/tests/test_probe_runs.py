@@ -139,6 +139,14 @@ def found(calls, roots):
     return [(lk["kind"], lk["query"], lk["found"], lk["why"]) for lk in lookups(calls, roots)]
 
 
+def test_a_catalog_query_of_several_words_is_one_query():
+    calls, roots = analysed(bash("uv run aicad catalog limit switch",
+                                 "no catalog item matches 'limit switch'\nnot in the catalogue yet: limit switches"),
+                            bash("uv run aicad catalog", "aicad catalog: 266 items of 38 kinds; ..."))
+    assert found(calls, roots) == [("catalog", "limit switch", False, "no catalog match"),
+                                   ("catalog", "(none)", True, None)]
+
+
 def test_catalog_misses_are_named_by_their_query_even_in_a_loop():
     calls, roots = analysed(bash('for q in switch M3; do uv run aicad catalog "$q"; done',
                                  "no catalog item matches 'switch'\ncards: nema_wd6\nbolt M3  d=3mm"))

@@ -26,6 +26,7 @@ Pure Python: it never imports OCP or the kernel (the meta-test checks)."""
 import base64
 import os
 import re
+import textwrap
 from pathlib import Path
 
 from aicad.diagnostics import ERROR, WARNING, display_source, partial_text
@@ -552,13 +553,60 @@ CUSTOM_BY_KIND = {
 FIT_NAMES = {"close": "close/fine/H12", "normal": "normal/medium/free/H13", "loose": "loose/coarse/H14"}
 
 
+def kinds_lines(kinds: list[dict]) -> list[str]:
+    """`aicad catalog` alone (quick fix 8): a line per kind, its count, the query to try and its first names."""
+    width = max(len(k["kind"]) for k in kinds)
+    tries = max(len(k["try"]) for k in kinds)
+    lines = [f"aicad catalog: {sum(k['count'] for k in kinds)} items of {len(kinds)} kinds; aicad catalog QUERY looks "
+             "one up by a size, a name or a kind (M3, 608, drag chain)"]
+    for k in kinds:
+        names = ", ".join(k["names"]) + (", ..." if k["count"] > len(k["names"]) else "")
+        lines.append(f"  {k['kind']:<{width}}  {k['count']:>3}  aicad catalog {k['try']:<{tries}}  {names}"[:196])
+    lines.append("also: aicad card (the spec cards: VESA, NEMA, ...); a part aicad lacks is a Part of your own with "
+                 "process = \"none\" (docs/guide/bought-parts.md)")
+    return lines
+
+
+def miss_lines(out: dict, carded: bool = False) -> list[str]:
+    """Where a catalogue miss leads (quick fix 8): the part aicad has none of yet and how to write your own; the
+    nearest kinds (each with its count and query) and names, then the own-part lines of those kinds (a bolt's or an
+    insert's only when one is near); with nothing near (and no card), every kind."""
+    lines = []
+    yet = out.get("not_yet")
+    if yet:
+        lines += [f"not in the catalogue yet: {yet['what']}", yet["own"]]
+    near = out.get("nearest") or {"kinds": [], "names": []}
+    if near["names"]:
+        lines.append(f"nearest names: {', '.join(near['names'])} (aicad catalog {near['names'][0]})")
+    if near["kinds"]:
+        lines.append("nearest kinds: " + ", ".join(f"{k['kind']} ({k['count']}: aicad catalog {k['try']})"
+                                                   for k in near["kinds"]))
+        found = [k["kind"] for k in near["kinds"]]
+        if "bolt" in found or "insert" in found:
+            lines += CUSTOM_HARDWARE
+        for kind in found:
+            lines += CUSTOM_BY_KIND.get(kind, [])
+    if not yet and not near["names"] and not near["kinds"] and not carded:
+        from aicad.catalog.kinds import kinds
+
+        every = kinds()
+        lines.append(f"nothing in the catalogue is near it; aicad catalog alone lists its {len(every)} kinds with a "
+                     "query to try each:")
+        lines += textwrap.wrap(", ".join(f"{k['kind']} ({k['count']})" for k in every), 116,
+                               initial_indent="  ", subsequent_indent="  ")
+    return lines
+
+
 def catalog_text(out: dict) -> list[str]:
-    """A line per item, then (M2e Task 4) `cards: vesa (aicad card vesa)` when the query names a spec card; no item
-    and no card: how to declare your own bolt or insert."""
+    """A line per item, then (M2e Task 4) `cards: vesa (aicad card vesa)` when the query names a spec card. No query
+    (quick fix 8): the kinds, each with its count, a query to try and its first names. No item: where to go
+    (`miss_lines`), then the cards."""
     cards = ["cards: " + ", ".join(f"{c['name']} (aicad card {c['name']})" for c in out["cards"])] \
         if out.get("cards") else []
+    if out.get("query") is None and "kinds" in out:
+        return kinds_lines(out["kinds"])
     if not out["items"]:
-        return [f"no catalog item matches {out['query']!r}", *(cards or CUSTOM_HARDWARE)]
+        return [f"no catalog item matches {out['query']!r}", *miss_lines(out, bool(cards)), *cards]
     lines = []
     for item in out["items"]:
         bought = item.get("module") == "aicad.parts"  # D1: a bought-in part, with how to place it and its source

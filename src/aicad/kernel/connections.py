@@ -622,6 +622,23 @@ class Graph:
         return [b for b in self.kids if b != a and self.link(a, b)]
 
 
+def service_temp(g: Graph, name: str, part, profile) -> tuple[float, str]:
+    """E1's service temperature of `part`, the child `name` of `g`'s node: `(°C, why)`, why "declared" (its own
+    `service_temp`, or an ancestor's), "stepper" (it touches a stepper's case: 50°C, the middle of the research's
+    40-60°C, assumed) or "room" (the profile's 25°C). One rule for `holds`' members and W2's clip hosts (Decision 20);
+    each caller words its why."""
+    from aicad.parts.motors import Nema
+    from aicad.process import service_temp_of
+    from aicad.structure import data as d
+
+    got = service_temp_of(part, profile)
+    if got.origin != "project":
+        return got.value, "declared"
+    if name in g.kids and any(isinstance(g.kids[nb].part, Nema) for nb in g.neighbours(name)):
+        return d.STEPPER_TEMP, "stepper"
+    return got.value, "room"
+
+
 def _joined(node: Built) -> dict:
     """`(a, b)` (sorted names of two direct children) -> the anchor's world point, for each `joint()` recorded by
     `node`'s part between ports of two direct children."""

@@ -158,20 +158,22 @@ def leg_need(loop: float, across_layers: bool) -> float:
 
 
 def mount_plan(spec, fix: str | None, tie, process: str, wall: float, *, slot: float | None = None,
-               allowance: float = 0.0, across_layers: bool = True, bundle: float = 0.0, suggest: bool = True) -> Mount:
+               allowance: float = 0.0, across_layers: bool = True, bundle: float = 0.0, suggest: bool = True,
+               case: "Case | None" = None) -> Mount:
     """The feature a clip of `spec` (fixed by `fix`, with `tie`, a `TieSpec` or None) makes in a host of `process`
     ("fdm", "cnc", "sls", "none") whose wall under the clip is `wall` mm (along −n); `slot` the host's slot width when
     it is a T-slot extrusion (else None); `allowance` the printed-hole allowance (`[fits] hole`); `across_layers`
     whether the face prints up (a tie slot's bridge is pulled across its layers); `bundle` the bundle's D (a tie slot's
     two slots sit that far apart). W2 spec §3's table, a row per family, a column per process. A refusal names the
-    catalogue rows that pass this very case (`offer`), never `spec` itself; `suggest=False` names none (`passes` asks
-    whether a row's plan is refused, not what to do instead)."""
+    catalogue rows that pass this very case (`offer`), never `spec` itself, chosen by `case` where the caller has it
+    (the kernel's, with the host's face, temperature and load: W2 fix D), else by these arguments; `suggest=False`
+    names none (`passes` asks whether a row's plan is refused, not what to do instead)."""
     from aicad.catalog import data as cat
     from aicad import hole
     from aicad.hole.checks import min_engagement
     from aicad.parts.frame_data import NUT_FREE
 
-    case = Case(process, wall, slot, allowance, across_layers, bundle)
+    case = case if case is not None else Case(process, wall, slot, allowance, across_layers, bundle)
 
     def say(*groups, before=()):
         if not suggest:
@@ -194,7 +196,9 @@ def mount_plan(spec, fix: str | None, tie, process: str, wall: float, *, slot: f
         if lo is not None and wall < lo.value - 1e-9:
             return Mount(refused=f"the wall under {spec.name} is {wall:g}mm, under its {lo.value:g}mm panel minimum "
                                  f"({lo.source.title}): " + say(
-                                     (f"a push mount whose window takes {wall:g}mm", {"families": ("push",)}),
+                                     (f"a push mount whose window takes {wall:g}mm", {
+                                         "families": ("push",), "where": lambda c: c.panel[0] is not None or
+                                         wall >= c.panel[1].value - 1e-9}),  # never an unpublished minimum
                                      ("an adhesive clip", {"families": ("adhesive_clip",)}),
                                      before=("a thicker boss there",)))
         h0, h1 = spec.hole
@@ -211,7 +215,8 @@ def mount_plan(spec, fix: str | None, tie, process: str, wall: float, *, slot: f
                                          ("a fir tree", {"families": ("push",), "where": lambda c: c.grips_wall}),
                                          before=(f"a pocket from the back {wall - hi.value:g}mm deep",)))
             return Mount((Cyl(d, 0.0, -reach),), words + f", blind, {reach:g}mm deep (a fir tree fits a blind hole: "
-                                                         f"{HT_BLIND.title})", web=hi.value, hole=d)
+                                                         f"{HT_BLIND.title})", web=hi.value, hole=d,
+                         extra={"blind": reach})
         shapes = [Cyl(d, 0.0, -wall)]
         if wall > hi.value + 1e-9:
             across = spec.behind[0].value
@@ -295,6 +300,7 @@ def mount_plan(spec, fix: str | None, tie, process: str, wall: float, *, slot: f
             if insert is None:
                 return Mount(refused=f"FDM refuses threads under M5 and aicad has no {name} heat-set insert: " + say(
                     ("a clip whose screw has one", {"families": SCREWED, "fix": "screw"}),
+                    ("an adhesive base", {"families": ("adhesive_base",)}),
                     before=('fix="adhesive"',) if spec.adhesive is not None else ()))
             spec_hole = hole.insert(insert)
             r = spec_hole.resolve(process).segments[0]
@@ -374,18 +380,27 @@ def bought(spec, plan: Mount) -> tuple:
 
 SCREWED = ("screw_base", "adhesive_base", "p_clip")  # the families a screw can fix (a base's fixing hole, a P-clip's)
 FIXED = {"adhesive_base": "adhesive", "adhesive_clip": "adhesive", "screw_base": "screw", "p_clip": "screw"}
+STUCK = ("adhesive_base", "adhesive_clip")  # the families whose footprint is stuck on (fix "adhesive" or "both")
 NONE_FITS = "a ClipSpec of your own (no catalogue row takes it)"
+HT_SCREWS_TOO = Source("HellermannTyton UK, self-adhesive cable tie mounts", "'If a higher load is expected we recommend "
+                       "additionally securing the mount with screws'", "maker",
+                       url="https://www.hellermanntyton.co.uk/competences/self-adhesive-cable-tie-mounts-and-clips")
 
 
 @dataclass(frozen=True)
 class Case:
-    """What a clip meets where it sits (W2 spec §3, §7), for choosing the rows a failure offers: the host's `process`,
-    its `wall` under the clip (mm), a T-slot extrusion's `slot` (else None), the printed-hole `allowance`, whether the
-    face prints up (`across_layers`), the `bundle` through it (D mm, 0: none yet), an edge's thickness (`edge`, None:
-    not on an edge), the host's service temperature (`temp` °C) and the steady load (`load` g), None where not read."""
+    """What a clip meets where it sits (W2 spec §3, §7), for its rules' verdicts (`mount_fault`, `adhesive_faults`) and
+    for choosing the rows a failure offers (`passes`): the host's `process`, its `wall` under the clip (mm; None: not
+    known, at a `Clip` line before the host is built: its mount is then the mount rule's to check where it sits), a
+    T-slot extrusion's `slot` (else None), the printed-hole `allowance`, whether the face prints up (`across_layers`),
+    the `bundle` through it (D mm, 0: none yet), the face's extent across the run (`edge`: an edge's thickness) and
+    along it (`edge_along`: the edge's straight length), the host's service temperature (`temp` °C), the steady load
+    (`load` g), whether a vertical span hangs from it (`hangs`), the host's `material`, and `off_face` (the kernel's:
+    where a footprint `along` x `across` mm at the clip's seat leaves its planar face, or None); None where not
+    read."""
 
     process: str
-    wall: float = math.inf
+    wall: float | None = math.inf
     slot: float | None = None
     allowance: float = 0.0
     across_layers: bool = True
@@ -393,6 +408,10 @@ class Case:
     edge: float | None = None
     temp: float | None = None
     load: float | None = None
+    edge_along: float | None = None
+    off_face: object = None
+    hangs: bool = False
+    material: str | None = None
 
 
 def default_tie(spec):
@@ -410,17 +429,130 @@ def default_tie(spec):
 
 
 def _window_holds(window, D: float, opening: float | None = None) -> bool:
-    if window is None:
-        return True  # unpublished: the rule says "not checked" and passes
+    """Whether a published `window` holds a `D` bundle (never over or under it): a tie a failure offers."""
     lo, hi = window
     return fit_verdict(D, None if lo is None else lo.value, hi.value, opening) not in ("over", "under")
 
 
-def passes(spec, case: Case, fix: str | None = None) -> bool:
-    """Whether a row of `spec` passes `case` (W2 spec §3, §7): fixed by `fix` (a base's or P-clip's: else its family's
-    default), with the tie `Clip` would give it, its mount not refused (`mount_plan`), a T-slot clip's slot the host's,
-    an edge clip's window holding the edge, the bundle within its window and its tie's, an adhesive's window holding
-    the host's temperature and its area holding the load (3M's rule)."""
+def shapes_reach(shapes) -> tuple:
+    """`(along, across)` mm: the extent of a mount's `shapes` (`Cyl`s and `Block`s, in the clip's frame) about the
+    clip's seat, both ways, as a footprint centred on it."""
+    along = across = 0.0
+    for s in shapes:
+        if isinstance(s, Cyl):
+            along, across = max(along, s.d), max(across, s.d)
+        else:
+            along = max(along, 2 * (abs(s.centre[0]) + s.size[0] / 2))
+            across = max(across, 2 * (abs(s.centre[1]) + s.size[1] / 2))
+    return along, across
+
+
+def mount_fault(spec, fix: str | None, plan: Mount, case: Case) -> tuple | None:
+    """`(cause, facts)`: the first reason `cables_ok`'s mount rule fails a clip of `spec`, fixed by `fix`, whose mount
+    where it meets `case` is `plan` (`mount_plan`'s there); None: it passes. The one predicate the rule
+    (`kernel.clip_checks._mount`, which words each cause and its fix) and the rows a failure offers (`passes`) read
+    (W2 fix D: an offered row never fails the rule it is offered for). The causes, in order:
+
+    - "slot": a T-slot clip off its slot (`got`: the host's slot, None: no extrusion);
+    - "refused": the host can't take its mount (`plan.refused`, its `why`);
+    - "feature": its holes, pockets or slots run off the face (`where`; the cut would break through the host's side,
+      or split it), read where `case.off_face` is given;
+    - "engagement": a tapped or inserted screw's thread under 1·d (`got`, `need`; SCREW_FITS);
+    - "insert": a heat-set insert deeper than the wall (`insert`, `need`);
+    - "footprint": an adhesive footprint off its planar face (`where`; 3M: the tape 'will not flow to fill gaps'),
+      read where `case.off_face` is given (the kernel's seat);
+    - "edge": an edge clip's edge outside its window (`got`, None: no edge read);
+    - "edge-short": the edge stands under the clip's height, or runs straight under its width."""
+    family = spec.family
+    if family == "t_slot" and (case.slot is None or abs(case.slot - spec.slot.value) > 1e-9):
+        return "slot", {"got": case.slot}
+    if plan.refused is not None:
+        return "refused", {"why": plan.refused}
+    if plan.shapes and case.off_face is not None:
+        where = case.off_face(*shapes_reach(plan.shapes))
+        if where:
+            return "feature", {"where": where}
+    if plan.screw is not None and plan.engagement is not None:
+        from aicad import catalog
+
+        need = ENGAGE_MIN.value * getattr(catalog, plan.screw).d.value
+        if plan.engagement < need - 1e-9:
+            return "engagement", {"got": plan.engagement, "need": need}
+        insert = plan.extra.get("insert")
+        if insert is not None and case.wall is not None and plan.extra["insert_depth"] > case.wall + 1e-9:
+            return "insert", {"insert": insert, "need": plan.extra["insert_depth"]}
+    if family in STUCK and fix in ("adhesive", "both") and case.off_face is not None:
+        where = case.off_face(spec.footprint[0].value, spec.footprint[1].value)
+        if where:
+            return "footprint", {"where": where}
+    if family == "edge":
+        lo, hi = spec.edge
+        if case.edge is None or not lo.value - 1e-9 <= case.edge <= hi.value + 1e-9:
+            return "edge", {"got": case.edge}
+        if (case.wall is not None and case.wall < spec.edge_height.value - 1e-9) or (
+                case.edge_along is not None and case.edge_along < spec.width.value - 1e-9):
+            return "edge-short", {}
+    return None
+
+
+def adhesive_faults(spec, fix: str | None, case: Case) -> tuple:
+    """`((cause, facts), ...)`: what `cables_ok`'s adhesive rule warns of (clip-adhesive) for a clip of `spec` stuck on
+    (`fix` "adhesive" or "both") where it meets `case`; none for one not stuck on, or a value `case` does not read. The
+    one predicate the rule (`kernel.clip_checks._adhesive`) and the rows a warning offers (`passes`) read (W2 fix D):
+
+    - "temp": the host's `case.temp` outside its adhesive's own window (`lo`, `hi`; unpublished: not checked);
+    - "surface": no source tests its adhesive on `case.material` (`surface_class`);
+    - "load": `case.load` over what its footprint holds by 3M's rule (`cap`, `area`);
+    - "hang": a vertical span hangs from it (FAA: tape is no clamping means).
+
+    With fix="both" its screw carries the load and holds a hanging span (HT advises screws as well where a higher load
+    is expected): neither is a fault; its adhesive's window and surface still are."""
+    if spec.adhesive is None or fix not in ("adhesive", "both"):
+        return ()
+    out = []
+    if case.temp is not None and spec.adhesive_temp is not None:
+        lo, hi = spec.adhesive_temp
+        if not lo.value <= case.temp <= hi.value:
+            out.append(("temp", {"lo": lo, "hi": hi}))
+    if case.material is not None and surface_class(case.material) == "untested":
+        out.append(("surface", {}))
+    if fix == "adhesive":
+        area = spec.footprint[0].value * spec.footprint[1].value
+        cap = adhesive_capacity(area)
+        if case.load is not None and case.load > cap + 1e-9:
+            out.append(("load", {"cap": cap, "area": area}))
+        if case.hangs:
+            out.append(("hang", {}))
+    return tuple(out)
+
+
+def _bundle_passes(spec, tie, D: float, how: str) -> bool:
+    """Whether a row (with `tie`) passes a `D` bundle: `how` "rule" as the fits and tie rules read it (never over or
+    under a published window: an unpublished one is "not checked" and passes); "holding" where the bundle is what the
+    offer is for (a fits or tie failure: W2 fix D, fix A's re-review m1): its window, its own else its tie's, published,
+    and the bundle well within each published one ("fits": not near its top, nor loose in a P-clip, which warn
+    clip-fit), so an offer never rests on an unpublished window."""
+    own, tied = spec.bundle, (tie.bundle if tie is not None else None)
+    if how == "holding" and own is None and tied is None:
+        return False
+    opening = spec.opening.value if spec.family == "p_clip" else None
+    for window, op in ((own, opening), (tied, None)):
+        if window is None:
+            continue
+        verdict = fit_verdict(D, None if window[0] is None else window[0].value, window[1].value, op)
+        if verdict in ("over", "under") or (how == "holding" and verdict != "fits"):
+            return False
+    return True
+
+
+def passes(spec, case: Case, fix: str | None = None, *, bundle: str = "rule") -> bool:
+    """Whether a row of `spec` is a fix that works for `case` (W2 spec §3, §7; W2 fix D): fixed by `fix` (a base's or
+    P-clip's: else its family's default), with the tie `Clip` would give it, no rule of `cables_ok` failing it there,
+    by the rules' own predicates: its fixing there, a tie for a tie-based row, the bundle (`bundle`: "rule" as the fits
+    and tie rules read it, "holding" where the offer is for the bundle, "same" for the row itself by another fixing,
+    whose windows are its own whatever holds it: `_bundle_passes`), its mount (`mount_fault`, read where the wall is
+    known: not at a `Clip` line, where the mount rule checks it where it sits), and no adhesive warning
+    (`adhesive_faults`)."""
     family = spec.family
     fix = fix if fix is not None and family in FIXED else FIXED.get(family)
     if (fix in ("screw", "both") and spec.fixing is None) or (fix in ("adhesive", "both") and spec.adhesive is None):
@@ -429,27 +561,14 @@ def passes(spec, case: Case, fix: str | None = None) -> bool:
     own_tie = spec.loop is not None and spec.bundle is not None
     if spec.seat == "rests" and tie is None and not own_tie:
         return False
-    if family == "t_slot" and (case.slot is None or abs(case.slot - spec.slot.value) > 1e-9):
+    if case.bundle > 0 and bundle != "same" and not _bundle_passes(spec, tie, case.bundle, bundle):
         return False
-    if family == "edge" and (case.edge is None or not spec.edge[0].value - 1e-9 <= case.edge <= spec.edge[1].value
-                             + 1e-9 or case.wall < spec.edge_height.value - 1e-9):
-        return False
-    plan = mount_plan(spec, fix, tie, case.process, case.wall, slot=case.slot, allowance=case.allowance,
-                      across_layers=case.across_layers, bundle=case.bundle, suggest=False)
-    if plan.refused is not None:
-        return False
-    if case.bundle > 0:
-        opening = spec.opening.value if family == "p_clip" else None
-        if not _window_holds(spec.bundle, case.bundle, opening) or (
-                tie is not None and not _window_holds(tie.bundle, case.bundle)):
+    if case.wall is not None:
+        plan = mount_plan(spec, fix, tie, case.process, case.wall, slot=case.slot, allowance=case.allowance,
+                          across_layers=case.across_layers, bundle=case.bundle, suggest=False)
+        if mount_fault(spec, fix, plan, case) is not None:
             return False
-    if fix in ("adhesive", "both"):
-        if case.temp is not None and spec.adhesive_temp is not None and not (
-                spec.adhesive_temp[0].value <= case.temp <= spec.adhesive_temp[1].value):
-            return False
-        if case.load is not None and adhesive_capacity(spec.footprint[0].value * spec.footprint[1].value) < case.load:
-            return False
-    return True
+    return not adhesive_faults(spec, fix, case)
 
 
 def _size(spec) -> tuple:
@@ -460,13 +579,16 @@ def _size(spec) -> tuple:
     return (spec.bundle is None, spec.bundle[1].value if spec.bundle is not None else area)
 
 
-def rows_for(case: Case, *, families=None, fix: str | None = None, not_=(), where=None, prefer: str | None = None):
-    """The catalogue rows that pass `case` (`passes`, fixed by `fix`), of `families` (None: any) and `where` (a
-    predicate), never those named in `not_` (the failing row): its own family (`prefer`) first, then the smallest."""
+def rows_for(case: Case, *, families=None, fix: str | None = None, not_=(), where=None, prefer: str | None = None,
+             holding: bool = False):
+    """The catalogue rows that pass `case` (`passes`, fixed by `fix`; `holding`: the offer is for the bundle, its
+    window published and holding it well), of `families` (None: any) and `where` (a predicate), never those named in
+    `not_` (the failing row): its own family (`prefer`) first, then the smallest."""
     from aicad.parts.clip_data import CLIPS
 
+    how = "holding" if holding else "rule"
     rows = [c for c in CLIPS.values() if c.name not in not_ and (families is None or c.family in families)
-            and (where is None or where(c)) and passes(c, case, fix)]
+            and (where is None or where(c)) and passes(c, case, fix, bundle=how)]
     return sorted(rows, key=lambda c: (prefer is not None and c.family != prefer, *_size(c)))
 
 
@@ -486,15 +608,17 @@ def row_text(spec, fix: str | None = None) -> str:
     return spec.name + (f', fix="{fix}"' if fix is not None and FIXED.get(spec.family) != fix else "")
 
 
-def offer(case: Case, *groups, before=(), not_=(), none: str = NONE_FITS) -> str:
+def offer(case: Case, *groups, before=(), after=(), not_=(), none: str = NONE_FITS) -> str:
     """What a failure offers (W2 fix: messages name a fix that works): `before` (fixes that are not rows: "a thicker
-    boss there"), then each group `(words, rows_for's keywords)` that has a row passing `case`, as "words (ROW)", joined
-    "a, b, or c"; `none` when nothing is left."""
+    boss there"), then each group `(words, rows_for's keywords)` that has a row passing `case`, as "words (ROW)", then
+    `after` (a fix of the row itself the caller has checked passes: `fix="both"`), joined "a, b, or c"; `none` when
+    nothing is left."""
     parts = list(before)
     for words, kw in groups:
         rows = rows_for(case, not_=not_, **kw)
         if rows:
             parts.append(f"{words} ({row_text(rows[0], kw.get('fix'))})")
+    parts += list(after)
     if not parts:
         return none
     return parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + ", or " + parts[-1]

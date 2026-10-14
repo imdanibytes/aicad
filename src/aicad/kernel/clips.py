@@ -157,10 +157,35 @@ def clip_frame(built, ref) -> Frame:
     return Frame((o.X(), o.Y(), o.Z()), *((d.X(), d.Y(), d.Z()) for d in axes))
 
 
+def face_extent(seat) -> tuple:
+    """`(across, along)`: the seat's face's extent along v and u through the seat's origin (an edge's thickness and its
+    straight length)."""
+    from OCP.BRepBndLib import BRepBndLib
+    from OCP.Bnd import Bnd_Box
+
+    box = Bnd_Box()
+    BRepBndLib.AddOptimal_s(seat.face, box, False, False)
+    lo, hi = box.CornerMin(), box.CornerMax()
+    size = (hi.X() - lo.X(), hi.Y() - lo.Y(), hi.Z() - lo.Z())
+    return (sum(abs(a) * b for a, b in zip(seat.v, size)), sum(abs(a) * b for a, b in zip(seat.u, size)))
+
+
+def footprint_off(seat, along: float, across: float) -> str | None:
+    """Where a footprint `along` x `across` mm centred on the seat leaves its planar face (a corner, in the host's own
+    axes), or None: inside."""
+    a, b = along / 2, across / 2
+    for su, sv in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
+        p = tuple(o + su * a * u + sv * b * v for o, u, v in zip(seat.origin, seat.u, seat.v))
+        if BRepClass_FaceClassifier(seat.face, gp_Pnt(*p), 1e-6).State() == TopAbs_OUT:
+            return "a corner at (" + ", ".join(f"{round(c, 1) + 0.0:g}" for c in p) + ")"
+    return None
+
+
 def case_of(built, clip, **more):
     """What `clip` meets where it sits in `built` (`parts.clip_rules.Case`): its host's process, its wall under the
-    clip, a T-slot extrusion's slot, the printed-hole allowance, whether the face prints up, and the bundle's D; `more`
-    replaces or adds a field (an edge's thickness, a temperature, a load, another bundle)."""
+    clip, a T-slot extrusion's slot, the printed-hole allowance, whether the face prints up, the bundle's D, the face's
+    extent across and along the run (an edge's thickness and straight length) and where a footprint at the seat leaves
+    the face (`footprint_off`); `more` replaces or adds a field (a temperature, a load, another bundle)."""
     from dataclasses import replace
 
     from aicad.parts.clip_rules import UPRIGHT, Case
@@ -174,9 +199,11 @@ def case_of(built, clip, **more):
     seat = seat_of(built, clip)
     up = print_direction_of(host, profile).value
     norm = math.sqrt(sum(c * c for c in up)) or 1.0
+    across, along = face_extent(seat)
     case = Case(process_of(host, profile).value, seat.wall,
                 host.spec.slot.value if isinstance(host, Extrusion) else None, profile.hole_allowance.value,
-                abs(_dot(seat.n, up)) / norm > UPRIGHT.value, clip_bundle(clip))
+                abs(_dot(seat.n, up)) / norm > UPRIGHT.value, clip_bundle(clip), edge=across, edge_along=along,
+                off_face=lambda along, across: footprint_off(seat, along, across))
     return replace(case, **more) if more else case
 
 
@@ -191,7 +218,7 @@ def plan_of_mount(built, clip):
         return store[id(clip)]
     c = case_of(built, clip)
     plan = mount_plan(clip.spec, clip.fix, clip.tie, c.process, c.wall, slot=c.slot, allowance=c.allowance,
-                      across_layers=c.across_layers, bundle=c.bundle)
+                      across_layers=c.across_layers, bundle=c.bundle, case=c)
     store[id(clip)] = plan
     return plan
 

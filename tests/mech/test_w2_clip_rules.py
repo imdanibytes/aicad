@@ -307,3 +307,140 @@ def test_a_clip_with_its_own_tie_names_a_mount_that_takes_the_one_given():
     assert named and "HT_157_04130" not in named and all(
         CLIPS[n].family == "push" and CLIPS[n].loop is None and CLIPS[n].tie_max.value >= 4.9 for n in named), \
         error.message
+
+
+# --- W2 fix batch D: one verdict for the rules and the rows they offer (fix-A re-review Important, T6 I1) ------------
+
+OFFER = r'\(([A-Z][A-Z0-9_]+)(?:, fix="(\w+)")?\)'  # "(HT_MB4A)", "(HT_MB3A, fix="screw")": a row and its fixing
+
+
+def _offers(message: str) -> list:
+    """`(row, fix)` for each catalogue row a message offers in parentheses, its `fix=` as printed (None: its family's
+    default)."""
+    import re
+
+    from aicad.parts import CLIPS
+
+    return [(m[1], m[2] or None) for m in re.finditer(OFFER, message) if m[1] in CLIPS]
+
+
+def _mounts_independently(row: str, fix, process: str, wall: float, *, slot=None, bundle=0.0) -> None:
+    """A row's mount where it is offered, read without `passes` or `mount_fault`: not refused, a tapped or inserted
+    screw engaging at least 1·d (aicad's screw_fits), an insert no deeper than the wall, a T-slot clip in its slot."""
+    from aicad import catalog
+    from aicad.parts import CLIPS, TIES
+
+    spec = CLIPS[row]
+    fix = fix or clr.FIXED.get(spec.family)
+    tie = TIES["HT_T50R"] if spec.family == "tie_slot" else None
+    plan = clr.mount_plan(spec, fix, tie, process, wall, slot=slot, allowance=0.2, bundle=bundle, suggest=False)
+    assert plan.refused is None, (row, fix, plan.refused)
+    if plan.engagement is not None:
+        assert plan.engagement >= getattr(catalog, plan.screw).d.value - 1e-9, (row, fix, plan.words)
+    if "insert" in plan.extra:
+        assert plan.extra["insert_depth"] <= wall + 1e-9, (row, fix, plan.words)
+    if spec.family == "t_slot":
+        assert slot is not None and spec.slot.value == slot, (row, slot)
+
+
+@pytest.mark.parametrize("row, fix, process, wall, slot", [
+    ("TIE_SLOT", None, "cnc", 3.5, None),  # offered HT_MB2, whose M4 is tapped 3.5mm, under 1·d
+    ("TIE_SLOT", None, "cnc", 3.9, None),
+    ("HT_6D15", None, "fdm", 4.0, None),  # offered RICHCO_N4, whose M4 insert needs 9.1mm of a 4mm wall
+    ("HT_157_04130", None, "cnc", 3.5, 6.0),  # a push mount on a slot
+    ("HT_MB5A", "screw", "cnc", 3.5, None),  # no fixing hole
+])
+def test_a_refusals_screwed_rows_engage_and_fit_their_wall(row, fix, process, wall, slot):
+    """Fix A's re-review (Important): a refused mount named rows that fail the very mount rule they are offered for.
+    Each row now named, with the fix= printed beside it, mounts there: read independently of the helper."""
+    from aicad.parts import CLIPS, TIES
+
+    spec = CLIPS[row]
+    plan = clr.mount_plan(spec, fix, TIES["HT_T50R"] if spec.family == "tie_slot" else None, process, wall, slot=slot,
+                          allowance=0.2)
+    assert plan.refused is not None
+    fixes = plan.refused.rpartition(": ")[2]
+    offered = _offers(fixes)
+    assert fixes and row not in [r for r, _ in offered], plan.refused
+    for name, printed in offered:
+        _mounts_independently(name, printed, process, wall, slot=slot)
+
+
+class Sheet35(Plate):
+    t: Length = 3.5 * mm
+
+
+def test_a_fits_failure_offers_a_row_whose_mount_passes_where_it_sits():
+    """Fix A's re-review: a 9mm cable overflowing RICHCO_N4 on a 3.5mm aluminium plate was offered RICHCO_N6, whose M4
+    is tapped 3.5mm there, under 1·d. The row offered now passes its fits and its mount rules when built there."""
+    import re
+
+    fits = _rules(plate=Sheet35, row="RICHCO_N4", fix=None, ods=("9",))["fits"]
+    assert not fits.passed, fits.message
+    named = re.fullmatch(r"([A-Z][A-Z0-9_]+)(?: with [A-Z0-9_]+)? \([\d.]+mm\)", fits.message.rpartition(": ")[2])
+    assert named and named[1] != "RICHCO_N6", fits.message
+    rules = _rules(plate=Sheet35, row=named[1], fix=None, ods=("9",))
+    assert rules["fits"].passed and rules["mount"].passed, (rules["fits"].message, rules["mount"].message)
+
+
+def test_an_offer_never_rests_on_an_unpublished_window():
+    """Fix A's re-review m1: a rule says "not checked" of an unpublished window and passes, but an offer for that very
+    quantity never rests on one: a bundle (60mm, or 9mm) is offered no HT_MB3A (its HT_T18R's range is unpublished),
+    nor a row it nearly fills; a 0.5mm wall no PANDUIT_PBMS_H25 (its panel minimum is unpublished)."""
+    from aicad.parts import CLIPS
+
+    for D in (60.0, 9.0):
+        holding = [c.name for c in clr.rows_for(clr.Case(process="cnc", wall=10.0, bundle=D), holding=True)]
+        assert "HT_MB3A" not in holding, holding
+    assert "HT_MB3A" in [c.name for c in clr.rows_for(clr.Case(process="cnc", wall=10.0, bundle=9.0))]  # the rule's
+    near = clr.rows_for(clr.Case(process="cnc", wall=10.0, bundle=19.5), holding=True)
+    assert "HT_RB20" not in [c.name for c in near]  # 19.5 of its 20mm warns clip-fit
+    thin = clr.mount_plan(CLIPS["HT_157_04130"], None, None, "cnc", 0.5)
+    assert "PANDUIT_PBMS_H25" not in thin.refused, thin.refused
+    pbm = clr.mount_plan(CLIPS["HT_151_00229"], None, None, "cnc", 2.0).refused  # under its 3.0mm minimum
+    assert pbm and "PANDUIT_PBMS_H25" not in pbm and "HT_157_04130" in pbm, pbm
+
+
+def test_fix_both_lets_its_screw_carry_the_load():
+    """T6 I1: three 9mm cables (about 86g) over HT_MB3A's 63g: stuck on alone it warns and offers fix="both"; with
+    fix="both" its screw carries the load (HT advises screws as well where a higher load is expected): no warning."""
+    alone = _rules(row="HT_MB3A", fix="adhesive", ods=("9", "9", "9"))["adhesive"]
+    assert alone.warns == "clip-adhesive" and 'fix="both"' in alone.message, alone.message
+    both = _rules(row="HT_MB3A", fix="both", ods=("9", "9", "9"))
+    adhesive = both["adhesive"]
+    assert adhesive.warns is None and "its screw carries it" in adhesive.message and \
+        "HellermannTyton UK, self-adhesive cable tie mounts" in adhesive.message, adhesive.message
+    assert both["mount"].passed, both["mount"].message
+
+
+class PrintedThin(Printed):
+    t: Length = 2 * mm
+
+
+def test_fix_both_is_offered_only_where_its_screw_mounts():
+    """On a 2mm printed plate HT_MB3A's M3 heat-set insert needs more wall than there is (the mount rule fails it), so
+    the load warning never offers fix="both" there: the same verdict reads both."""
+    alone = _rules(plate=PrintedThin, row="HT_MB3A", fix="adhesive", ods=("9", "9", "9"))["adhesive"]
+    assert alone.warns == "clip-adhesive" and 'fix="both"' not in alone.message, alone.message
+    assert not _rules(plate=PrintedThin, row="HT_MB3A", fix="both", ods=("9", "9", "9"))["mount"].passed
+
+
+def test_a_blind_holes_mount_line_says_no_web():
+    """T6 m4: a fir tree in a blind hole has no web: its mount line says so, never "the web 3.5mm within ..."."""
+    class Block(Plate):
+        process = "cnc"
+        t: Length = 30 * mm
+
+    mount = _rules(plate=Block, row="HT_157_04130", fix=None)["mount"]
+    assert mount.passed and "blind, no web" in mount.message and "the web" not in mount.message, mount.message
+
+
+def test_one_service_temperature_rule_for_holds_and_a_clips_adhesive(monkeypatch):
+    """T6 m1 (Decision 20): E1's holds and a clip's adhesive read one rule (`kernel.connections.service_temp`), each
+    wording its why: a change to it reaches both."""
+    from aicad.kernel import connections, structure
+
+    monkeypatch.setattr(connections, "service_temp", lambda g, name, part, profile: (99.0, "stepper"))
+    adhesive = _rules(row="HT_MB4A", fix="adhesive")["adhesive"]
+    assert "base at 99°C (it touches a stepper (E1: 40-60°C, assumed 50))" in adhesive.message, adhesive.message
+    assert structure._service_temp(None, None, "base", None) == (99.0, "touches a stepper (40-60°C, assumed 50)")

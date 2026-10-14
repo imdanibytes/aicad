@@ -1,0 +1,910 @@
+"""`tip_ok` measured (R2 spec §4): the structural loop between the tool's tip and the work, found in the connection
+graph; its pieces (sliced members, bought blocks as rigid bodies, the catalogue's springs, joints with their bands);
+its poses; its solves, one reduction for the whole check and a Cholesky per pose and band end.
+
+**The loop.** The parts on some connection path between the tip's part and the work's: the blocks of the connection
+graph (biconnected components) on the block-cut tree's path between them. A link is a screw group, a press fit, a
+sliding joint, a guide (a carriage on its rail) or a `joint()` between parts that touch; a contact alone is not (the
+check is linear, and a contact opens under one of a load's signs), nor a `joint()` across a gap. A ball-screw pair's
+drive train (its screw, nut, supports, coupler and motor) is one link, its drive spring, between the parts its nut and
+its fixed support are screwed to. Cables, clips, belts, drag chains and feet are never on it.
+
+**Its pieces.** A machined or printed part is sliced into members (E1's `build_member`), all poses' attach points
+among its stations; a bought block (a carriage, a nut, a support, a coupler, a motor, a spindle's body), a stubby part
+(shorter than twice its section's depth) and the work are rigid bodies, one node with arms to where they join; a
+rail goes into the part it is screwed to and a carriage into its plate, so a guide spring joins those two; the cutter
+is a spring at its tip and the spindle's nose (when stated) a spring at its nut; a screw group is a joint whose
+rotations are a spring with its band (`structure.joint_springs`), its translations tied.
+
+**Poses.** Each pose moves the parts its slides carry; the members and every tie between two parts that move together
+are the same at every pose, so the frame is reduced once (`structure.frame.Linear`), and each pose re-places only its
+springs (the guides at the carriages' places on their beds, the drives at their nuts' distances) and the work's load
+point. Each band end (stiff, centre, soft; and the rigid and pinned outer bounds) is one Cholesky a pose, its three
+directions back-substitutions.
+
+Working units N, mm, N·mm."""
+import math
+from collections import deque
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from aicad.checks import FAIL, PASS, Input
+from aicad.core.units import Quantity, record_text
+from aicad.structure import joint_springs as js
+from aicad.structure import member_bands as mb
+from aicad.structure import springs as sp
+from aicad.structure.frame import REF_FORCE, REF_MOMENT, Beam, Frame, Linear, Spring, Tie, Unsolved
+
+ENDS = ("stiff", "centre", "soft")
+BOUNDS = ("rigid", "pinned")
+TOUCH = 0.05  # mm: a `joint()`'s parts this near are touching (a collet's cutter in its spindle's nose overlaps)
+STUBBY = 2.0  # a part shorter than this times its section's depth is a block, rigid (E1's STUBBY)
+RIGID = (REF_FORCE, REF_FORCE, REF_FORCE, REF_MOMENT, REF_MOMENT, REF_MOMENT)  # a band's "rigid" as a spring
+
+
+def _um(x: float) -> str:
+    return f"{x * 1000:.3g}µm"
+
+
+def _mm(x: float) -> str:
+    return record_text(Quantity(x, "length"))
+
+
+# --- the loop --------------------------------------------------------------------------------------------------------
+
+
+def _kind(part) -> str:
+    """What a loop part is: "carriage", "rail", "drive" (a drive train's), "tool" (an end mill), "block" (a bought
+    block: rigid), "skip" (never on the loop) or "member"."""
+    from aicad.kernel.cables import is_cable
+    from aicad.kits.mech.belt import Belt
+    from aicad.parts import (BallNut, BallScrew, Carriage, Coupler, EndMill, EndSupport, Foot, Nema, Rail,
+                             Spindle)
+    from aicad.parts.clips import is_clip
+    from aicad.parts.frame import DragChain
+
+    if is_cable(part) or is_clip(part) or isinstance(part, (Belt, DragChain, Foot)):
+        return "skip"
+    if isinstance(part, Carriage):
+        return "carriage"
+    if isinstance(part, Rail):
+        return "rail"
+    if isinstance(part, EndMill):
+        return "tool"
+    if isinstance(part, (BallNut, BallScrew, EndSupport, Coupler, Nema)):
+        return "drive"
+    if isinstance(part, Spindle) or part.kind == "tool" or getattr(part, "process", None) == "none":
+        return "block"
+    return "member"
+
+
+def _touching(node, a: str, b: str) -> bool:
+    """Whether two children's bodies touch or overlap (within `TOUCH`)."""
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+
+    sa, sb = node.children[a].shape, node.children[b].shape
+    d = BRepExtrema_DistShapeShape(sa, sb)
+    return d.IsDone() and d.NbSolution() > 0 and d.Value() <= TOUCH
+
+
+@dataclass
+class Drive:
+    """A ball-screw pair's drive on the loop: its holders (`a` the fixed support's part, `b` the nut's), its
+    units, the pair."""
+
+    pair: object
+    a: str
+    b: str
+    nut: str
+    screw: str
+    fixed: list
+    units: tuple
+
+
+def _drives(node, g, kinds: dict) -> list[Drive]:
+    """Each ball-screw pair whose nut and fixed support are screwed to parts (their holders), as a `Drive`."""
+    from aicad.kernel.loads import units_of
+    from aicad.kernel.springs import pairs_under
+    from aicad.parts import EndSupport
+
+    out = []
+    for pair in pairs_under(node.part):
+        if pair._nut_part is None or pair._screw_part is None:
+            continue
+        nut, screw = units_of(node, pair._nut_part), units_of(node, pair._screw_part)
+        fixed = [u for s in pair.supports if isinstance(s, EndSupport) and s.spec.style == "fixed"
+                 for u in units_of(node, s)]
+        if len(nut) != 1 or len(screw) != 1 or not fixed:
+            continue
+        others = [u for s in pair.supports for u in units_of(node, s)]
+        coupler = units_of(node, pair.coupler) if pair.coupler is not None else []
+        motors = [nb for c in coupler for nb in g.neighbours(c) if kinds.get(nb) == "drive" and nb not in others
+                  and nb not in screw]
+        train = {nut[0], screw[0], *others, *coupler, *motors}
+
+        def holder(unit):
+            near = [nb for nb in g.neighbours(unit) if nb not in train and kinds.get(nb) in ("member", "block")
+                    and g.link(unit, nb).screws]
+            return near[0] if len(near) == 1 else None
+
+        a, b = holder(fixed[0]), holder(nut[0])
+        if a is not None and b is not None and a != b:
+            out.append(Drive(pair, a, b, nut[0], screw[0], fixed, tuple(train)))
+    return out
+
+
+def _holder_of(g, unit: str, kinds: dict) -> str | None:
+    """The part a carriage or a rail is screwed to (its plate, its bed)."""
+    near = [nb for nb in g.neighbours(unit) if kinds.get(nb) in ("member", "block") and g.link(unit, nb).screws]
+    return near[0] if len(near) == 1 else None
+
+
+def loop_graph(node, g) -> tuple[dict, dict, list, list]:
+    """`(adjacency, kinds, drives, guides)`: the loop's graph over the parts that may be on it, each edge a link
+    (spec §4 "What is a link"), a drive between its holders, a guide between a rail's holder and its carriage's."""
+    kinds = {n: _kind(k.part) for n, k in g.kids.items()}
+    drives = _drives(node, g, kinds)
+    in_train = {u for d in drives for u in d.units}
+    adj: dict = {n: set() for n, kind in kinds.items() if kind != "skip" and n not in in_train}
+    guides = []
+    for a in list(adj):
+        for b in g.neighbours(a):
+            if b not in adj or b <= a:
+                continue
+            link = g.link(a, b)
+            pair = {kinds[a], kinds[b]}
+            if pair == {"carriage", "rail"}:
+                if link.contacts:
+                    adj[a].add(b)
+                    adj[b].add(a)
+                    car, rail = (a, b) if kinds[a] == "carriage" else (b, a)
+                    guides.append((car, rail))
+                continue
+            if link.screws or link.touch is not None or link.slides or (
+                    link.jointed is not None and _touching(node, a, b)):
+                adj[a].add(b)
+                adj[b].add(a)
+    for d in drives:
+        adj[d.a].add(d.b)
+        adj[d.b].add(d.a)
+    return adj, kinds, drives, guides
+
+
+def blocks_between(adj: dict, s: str, t: str) -> set:
+    """The vertices of the blocks (biconnected components) on the block-cut tree's path between `s` and `t`: every
+    vertex on some simple path between them. Empty when they are not connected."""
+    index, low, stack, blocks, counter = {}, {}, [], [], [0]
+
+    def strong(root):
+        work = [(root, None, iter(sorted(adj[root])))]
+        index[root] = low[root] = counter[0]
+        counter[0] += 1
+        while work:
+            v, parent, it = work[-1]
+            advanced = False
+            for w in it:
+                if w == parent:
+                    continue
+                if w not in index:
+                    stack.append((v, w))
+                    index[w] = low[w] = counter[0]
+                    counter[0] += 1
+                    work.append((w, v, iter(sorted(adj[w]))))
+                    advanced = True
+                    break
+                if index[w] < index[v]:
+                    stack.append((v, w))
+                    low[v] = min(low[v], index[w])
+            if advanced:
+                continue
+            work.pop()
+            if parent is not None:
+                low[parent] = min(low[parent], low[v])
+                if low[v] >= index[parent]:
+                    block = set()
+                    while stack:
+                        e = stack.pop()
+                        block |= set(e)
+                        if e == (parent, v):
+                            break
+                    blocks.append(block)
+
+    if s not in adj or t not in adj:
+        return set()
+    strong(s)
+    if t not in index:
+        return set()
+    tree: dict = {}
+    for i, block in enumerate(blocks):
+        for v in block:
+            tree.setdefault(("V", v), set()).add(("B", i))
+            tree.setdefault(("B", i), set()).add(("V", v))
+    prev, queue = {("V", s): None}, deque([("V", s)])
+    while queue:
+        cur = queue.popleft()
+        if cur == ("V", t):
+            break
+        for nb in tree.get(cur, ()):
+            if nb not in prev:
+                prev[nb] = cur
+                queue.append(nb)
+    if ("V", t) not in prev:
+        return set()
+    out, cur = set(), ("V", t)
+    while cur is not None:
+        if cur[0] == "B":
+            out |= blocks[cur[1]]
+        cur = prev[cur]
+    return out | {s, t}
+
+
+# --- poses ------------------------------------------------------------------------------------------------------------
+
+
+def _slide_vector(node, slide) -> np.ndarray:
+    from aicad.checks import Shift
+    from aicad.kernel.measure import _motion_trsf
+
+    move = _motion_trsf(node, Shift(tuple(slide.vector), frame=slide.part.owner)).TranslationPart()
+    return np.array((move.X(), move.Y(), move.Z()))
+
+
+def poses_of(node, decl) -> list[tuple[str, dict]]:
+    """`[(label, {slide: position})]`: `decl.poses`, else each slide at its two ends and its middle, a vertical one
+    (its motion within 25deg of the checking assembly's z) at its lowest only (the longest overhang)."""
+    if decl.poses:
+        return [(label, dict(pos)) for label, pos in decl.poses]
+    choices = []
+    for s in decl.slides:
+        v = _slide_vector(node, s)
+        if abs(v[2]) > math.cos(math.radians(25)) * np.linalg.norm(v):
+            choices.append([(s, s.lo if v[2] > 0 else s.hi)])
+        else:
+            choices.append([(s, s.lo), (s, (s.lo + s.hi) / 2), (s, s.hi)])
+    out = [[]]
+    for c in choices:
+        out = [o + [x] for o in out for x in c]
+    from aicad.checks import short_name
+
+    return [(", ".join(f"{short_name(s.part)} {p:g}mm" for s, p in o) or "as built", dict(o)) for o in out]
+
+
+def _moves(node, units: list, decl) -> tuple[dict, dict]:
+    """`(carried, vectors)`: per unit the slides that carry it, per slide its world motion per mm."""
+    from aicad.kernel.covers import _carried
+
+    vectors = {id(s): _slide_vector(node, s) for s in decl.slides}
+    for _, pose in (decl.poses or ()):
+        for s, _ in pose:
+            vectors.setdefault(id(s), _slide_vector(node, s))
+    slides = list(decl.slides) + [s for _, pose in (decl.poses or ()) for s, _ in pose if s not in decl.slides]
+    carried = {u: [s for s in slides if _carried(node.children[u].part, s, node.part)] for u in units}
+    return carried, vectors
+
+
+def _shift(u: str, pose: dict, carried: dict, vectors: dict) -> np.ndarray:
+    """Unit `u`'s translation at `pose` from where it is built."""
+    out = np.zeros(3)
+    for s in carried[u]:
+        if s in pose:
+            out += (pose[s] - s.at) * vectors[id(s)]
+    return out
+
+
+# --- the model --------------------------------------------------------------------------------------------------------
+
+
+@dataclass
+class Term:
+    """One term of the tip's budget: `key` its name (a part, a joint, a spring), its `kind` (`springs.KINDS`), its
+    `model` in words, the frame's `beams` (indices) and the pose's springs (`spring` keys) that are it."""
+
+    key: str
+    kind: str
+    model: str
+    beams: list = field(default_factory=list)
+    band: object = None  # a member's `MemberBand`, else None
+
+
+@dataclass
+class PoseSpring:
+    """A spring at a pose: its frame nodes `i`, `j`, rows, its `band` (`springs.Band`), the term it belongs to,
+    `joint` (True: a joint's rotations: rigid and pinned as the outer bounds), and its `extra` (a drive's or a
+    guide's own reading)."""
+
+    i: int
+    j: int
+    rows: tuple
+    band: object
+    term: str
+    joint: bool = False
+    extra: dict = field(default_factory=dict)
+
+
+@dataclass
+class Loop:
+    """A tip check's model: its `frame` (members and ties, the built pose), `fixed` (the work held), `linear` (its
+    reduction), `terms` by key, the `poses` ((label, {slide: mm})), per pose its `springs` (`PoseSpring`), its
+    nodes' places (`at`: node -> point, the moved parts' nodes) and the work's load node; the `tip` node; `units` on
+    the loop; what is `rigid` (named blocks) and `omitted` (what has no data: (what, why))."""
+
+    frame: Frame
+    fixed: dict
+    linear: Linear
+    terms: dict
+    poses: list
+    springs: list
+    at: list
+    work_nodes: list
+    tip: int
+    units: list
+    rigid: list
+    omitted: list
+    axis: np.ndarray
+    drives: list = field(default_factory=list)
+    inputs: list = field(default_factory=list)  # the record's lines about the loop itself
+    tip_unit: str = ""
+    tip_holder: str = ""
+    tip_point: np.ndarray | None = None
+
+
+class LoopError(Exception):
+    """A loop that cannot be built: `code` and `message` (`bad-load`, `bad-check-args`)."""
+
+    def __init__(self, message: str, code: str = "bad-load"):
+        super().__init__(message)
+        self.message, self.code = message, code
+
+
+def _finite(k) -> tuple:
+    """A band's stiffness as a spring takes it: rigid (`math.inf`) as `RIGID`."""
+    return tuple(RIGID[d] if v == math.inf else float(v) for d, v in enumerate(k))
+
+
+def _stubby(b) -> bool:
+    """Whether a placed child is a block, neither a beam nor a plate: its longest extent under `STUBBY` times its
+    shortest (a cap, a boss; a plate's shortest is its thickness)."""
+    from aicad.kernel.faces import bounds
+
+    lo = bounds(b.shape)
+    dims = sorted((lo[3] - lo[0], lo[4] - lo[1], lo[5] - lo[2]))
+    return dims[2] < STUBBY * dims[0]
+
+
+def _unit(node, part) -> str:
+    from aicad.kernel.loads import units_of
+
+    units = units_of(node, part)
+    if len(units) != 1:
+        raise LoopError(f"tip_ok: {getattr(part, 'path', part)} is {len(units)} parts here, not one: name one",
+                        "bad-check-args")
+    return units[0]
+
+
+def _torques(declared) -> dict:
+    """The torque each screw group's holes were stated at (`screw_fits(..., torque=)` in the same checks()): by the
+    id of its through Holes."""
+    out = {}
+    for d in declared:
+        if type(d).__name__ == "ScrewFits" and getattr(d, "torque", None) is not None:
+            out[id(d.through)] = d.torque.value
+    return out
+
+
+def build_loop(node, decl, profile, declared=()) -> Loop:
+    """The tip check's model (the module's docstring)."""
+    from aicad.core.part import port_origin
+    from aicad.kernel.connections import graph
+    from aicad.kernel.evaluate import port_frame
+    from aicad.kernel.frame_model import _edge, _frame_of, _group, _joint
+    from aicad.kernel.members import build_member, member_axis, member_modulus, section_reduction
+    from aicad.process import mechanical_of
+
+    g = graph(node)
+    adj, kinds, drives, guides = loop_graph(node, g)
+    tip_u = _unit(node, port_origin(decl.tip).owner)
+    work_u = _unit(node, decl.work)
+    loop = blocks_between(adj, tip_u, work_u)
+    if not loop:
+        reached = _reached(adj, tip_u)
+        raise LoopError(f"tip_ok: no loop joins {tip_u} to {work_u}: from the tip it reaches "
+                        f"{', '.join(sorted(reached)[:8]) or 'nothing'}; a link is a screw group, a press fit, a "
+                        f"sliding joint, a carriage on its rail, a joint() between parts that touch, or a drive "
+                        f"(mech.BallScrewPair) between the parts its nut and its fixed support are screwed to")
+    units = sorted(loop)
+    drives = [d for d in drives if d.a in loop and d.b in loop]
+    guides = [(c, r) for c, r in guides if c in loop and r in loop]
+    tip_frame = port_frame(node, decl.tip)
+    tip_point = np.asarray(tip_frame.origin, float)
+    axis = -np.asarray(tip_frame.n, float)  # along the tool, from its tip into its holder
+    poses = poses_of(node, decl)
+    moved = sorted(set(units) | {u for d in drives for u in d.units})
+    carried, vectors = _moves(node, moved, decl)
+    shift = {(u, k): _shift(u, pose, carried, vectors) for k, (_, pose) in enumerate(poses) for u in moved}
+
+    # what each unit is in the model
+    role = {}
+    omitted, rigid = [], []
+    for u in units:
+        kind = kinds[u]
+        if u == work_u:
+            role[u] = "block"
+            omitted.append((u, "the work: rigid, not priced"))
+        elif kind == "member":
+            name, data = mechanical_of(node.children[u].part, profile)
+            if data is None:
+                raise LoopError(f"tip_ok: {u} is {name}, which has no stiffness data in aicad: make it of a material "
+                                f"aicad knows (aicad help materials), or take it off the loop", "bad-load")
+            role[u] = "block" if _stubby(node.children[u]) else "member"
+            if role[u] == "block":
+                rigid.append(f"{u} (a block, its give not priced)")
+        elif kind in ("block", "tool", "carriage", "rail"):
+            role[u] = kind
+        else:
+            role[u] = kind
+    for c, r in guides:
+        for x in (c, r):
+            if _holder_of(g, x, kinds) not in loop:
+                raise LoopError(f"tip_ok: {x} on the loop is screwed to no part on it: screw it down")
+
+    attach: dict = {u: [] for u in units}
+
+    def add(u, p):
+        attach[u].append(np.asarray(p, float))
+
+    # screw groups between modelled parts
+    groups = []
+    for a in units:
+        for b in units:
+            if b <= a or role[a] not in ("member", "block") or role[b] not in ("member", "block"):
+                continue
+            link = g.link(a, b)
+            if not link:
+                continue
+            for ss, contact in _group(link.screws, link.contacts):
+                j = _joint(a, b, ss, contact)
+                j.edge = _edge(j)
+                groups.append(j)
+                add(j.a, j.point)
+                add(j.b, j.point)
+            for item in ([link.touch] if link.touch is not None else []) + list(link.slides):
+                add(item.a, item.point)
+                add(item.b, item.point)
+            if link.jointed is not None and not (link.screws or link.touch or link.slides):
+                add(a, link.jointed.point)
+                add(b, link.jointed.point)
+    # guides: the plate side at the block's contact, the bed side at every pose's
+    guide_at = []
+    for c, r in guides:
+        link = g.link(c, r)
+        point = np.asarray(max(link.contacts, key=lambda x: x.area).centre, float)
+        hc, hr = _holder_of(g, c, kinds), _holder_of(g, r, kinds)
+        add(hc, point)
+        for k in range(len(poses)):
+            add(hr, point + shift[(c, k)] - shift[(r, k)])
+        guide_at.append((c, r, hc, hr, point))
+    # drives: the fixed support's part at its centre on the screw's axis; the nut's part there at every pose
+    drive_at = []
+    for d in drives:
+        from aicad.kernel.members import own_axes
+
+        sb = node.children[d.screw]
+        saxis = own_axes(sb)[2]
+        origin = np.asarray(sb.to_world((0.0, 0.0, 0.0)), float)
+        on_axis = lambda p: origin + saxis * float((np.asarray(p, float) - origin) @ saxis)  # noqa: E731
+        bk = on_axis(node.children[d.fixed[0]].to_world((0.0, 0.0, 0.0)))
+        nut = on_axis(node.children[d.nut].to_world((0.0, 0.0, 0.0)))
+        add(d.a, bk)
+        for k in range(len(poses)):
+            add(d.b, bk + shift[(d.a, k)] - shift[(d.b, k)])
+        drive_at.append((d, bk, nut, saxis))
+    # the tool: the spindle (the block the cutter is jointed to) at the tip and the nut; a tip on any other part (a
+    # pen's, a plate's port) is that part's own point
+    is_tool = role[tip_u] == "tool"
+    holder = (next((nb for nb in adj[tip_u] if nb in loop and role.get(nb) in ("block", "member")), None) if is_tool
+              else tip_u)
+    if holder is None:
+        raise LoopError(f"tip_ok: {tip_u} is held by nothing on the loop: joint it into its spindle")
+    spindle = node.children[holder].part
+    tool = node.children[tip_u].part
+    add(holder, tip_point)
+    nut_point = None
+    if is_tool and getattr(spindle, "stiffness", None) is not None:
+        nut_point = tip_point + axis * float(tool.stickout.value)
+        add(holder, nut_point)
+    # the work: the tip's point at every pose
+    for k in range(len(poses)):
+        add(work_u, tip_point + shift[(tip_u, k)] - shift[(work_u, k)])
+
+    frame = Frame()
+    members, bodies, terms = {}, {}, {}
+    for u in units:
+        if role[u] == "member":
+            b = node.children[u]
+            name, data = mechanical_of(b.part, profile)
+            walls_t, phi = section_reduction(b.part, profile, data)
+            axis_u = member_axis(b, attach[u])
+            first = len(frame.beams)
+            members[u] = build_member(frame, b, member_modulus(data, b.part, profile, axis_u, b), attach[u],
+                                      walls_t=walls_t, phi=phi, axis=axis_u, g=getattr(data, "g", None) and data.g.value)
+            terms[u] = Term(u, "derived", f"{u}: {data.name} member, sliced", list(range(first, len(frame.beams))),
+                            _member_band(members[u], b))
+        elif role[u] == "block":
+            p = attach[u][0] if attach[u] else np.asarray(node.children[u].to_world((0.0, 0.0, 0.0)), float)
+            bodies[u] = frame.node(p)
+            if u != work_u and kinds[u] != "member":
+                rigid.append(f"{u} (bought: rigid)")
+
+    def at(u, p) -> int:
+        """A frame node of unit `u` at point `p` (built coordinates)."""
+        if u in members:
+            return members[u].attach(frame, p)
+        base = bodies[u]
+        if float(np.linalg.norm(np.subtract(frame.nodes[base], p))) < 1e-6:
+            return base
+        k = frame.node(p)
+        frame.ties.append(Tie(base, k, arm=True, tag=("arm", u)))
+        return k
+
+    joint_springs = []
+    torques = _torques(declared)
+    for j in groups:
+        ia, ib = at(j.a, j.point), at(j.b, j.point)
+        frame.ties.append(Tie(ia, ib, j.frame, (0, 1, 2), tag=("joint", j)))
+        u, v = np.asarray(j.frame[1]), np.asarray(j.frame[2])
+        pts = [(float((np.asarray(s.point) - j.point) @ u), float((np.asarray(s.point) - j.point) @ v))
+               for s in j.screws]
+        torque = torques.get(id(j.screws[0].through), decl.torque.value if decl.torque is not None else None)
+        if j.pattern == "spread" and j.edge is not None:
+            reading = js.face_to_face(pts, j.edge, j.screws[0].screw.d.value, torque)
+            band, model = reading.band, reading.model
+        else:
+            band = js.bounded(f"{len(j.screws)} {j.screws[0].screw.name} in a {j.pattern}")
+            model = band.model
+        key = f"the joint {j.name}"
+        terms[key] = Term(key, band.kind, model)
+        joint_springs.append(PoseSpring(ia, ib, j.frame, band, key, joint=True, extra={"joint": j}))
+    for a in units:
+        for b in units:
+            if b <= a or a not in {**members, **bodies} or b not in {**members, **bodies}:
+                continue
+            link = g.link(a, b)
+            if link.jointed is not None and not (link.screws or link.touch or link.slides) and b in adj[a]:
+                ia, ib = at(a, link.jointed.point), at(b, link.jointed.point)
+                frame.ties.append(Tie(ia, ib, tag=("jointed", (a, b))))
+                rigid.append(f"{a}–{b} (a joint(): rigid, named)")
+            if link.touch is not None:  # a press fit, a clamp's bore: rigid, its grip not rated (spec §1, §10)
+                t = link.touch
+                frame.ties.append(Tie(at(t.a, t.point), at(t.b, t.point), tag=("touch", t)))
+                rigid.append(f"{t.a}–{t.b} (a clamp or press fit: rigid, its grip not rated)")
+            for t in link.slides:
+                frame.ties.append(Tie(at(t.a, t.point), at(t.b, t.point), _frame_of(t.axis), (1, 2, 4, 5),
+                                      tag=("slide", t)))
+    # the tool end: the spindle's side at the tip (through its nose's spring when stated) and the tip's node
+    side = at(holder, tip_point)
+    tip = frame.node(tip_point) if is_tool else side
+    tool_springs = []
+    if not is_tool:
+        pass
+    elif nut_point is not None:
+        ns, nn = at(holder, nut_point), frame.node(nut_point)
+        band = sp.nose(spindle.stiffness.value)
+        rows = _frame_of(axis)
+        terms[f"{holder}'s nose"] = Term(f"{holder}'s nose", "given", band.model)
+        tool_springs.append(PoseSpring(ns, nn, rows, band, f"{holder}'s nose"))
+        side = frame.node(tip_point)
+        frame.ties.append(Tie(nn, side, arm=True, tag=("arm", "nose")))
+    else:
+        omitted.append((f"{holder}'s nose", "no stiffness given: Spindle(..., stiffness=)"))
+    if is_tool:
+        cutter = sp.cutter(tool.spec, float(tool.stickout.value))
+        terms[tip_u] = Term(tip_u, cutter.kind, f"{tip_u}: {cutter.model}")
+        tool_springs.append(PoseSpring(side, tip, _frame_of(axis), cutter, tip_u))
+    work_nodes = [at(work_u, tip_point + shift[(tip_u, k)] - shift[(work_u, k)]) for k in range(len(poses))]
+    # per pose: guides, drives, and where the moved nodes stand
+    per_pose, places = [], []
+    from aicad.parts import Carriage
+
+    groups_of: dict = {}
+    for c, r, hc, hr, point in guide_at:
+        groups_of.setdefault((hc, hr), []).append((c, r, point))
+    for k, (_, pose) in enumerate(poses):
+        springs = list(joint_springs) + list(tool_springs)
+        for (hc, hr), blocks in groups_of.items():
+            key = f"{hc} on {hr}'s rails"
+            spec = node.children[blocks[0][0]].part.spec
+            for c, r, point in blocks:
+                part = node.children[c].part
+                band = sp.guide(part.spec, getattr(part, "preload", "Z0") if isinstance(part, Carriage) else "Z0")
+                ia = at(hr, point + shift[(c, k)] - shift[(r, k)])
+                ib = at(hc, point)
+                along = _axes_of(node, r)[0]
+                radial = _axes_of(node, c)[2]
+                radial = radial - along * float(radial @ along)
+                radial /= np.linalg.norm(radial)
+                rows = (tuple(along), tuple(radial), tuple(np.cross(along, radial)))
+                springs.append(PoseSpring(ia, ib, rows, band, key, extra={"carriage": c, "spec": part.spec}))
+            if key not in terms:
+                terms[key] = Term(key, "unverified", f"{key}: {len(blocks)} {spec.name}: {sp.guide(spec).model}")
+        for d, bk, nut, saxis in drive_at:
+            a_mm = abs(float((nut + shift[(d.nut, k)] - (bk + shift[(d.a, k)])) @ saxis))
+            pair = d.pair
+            band = sp.drive(pair.screw, d.fixed and node.children[d.fixed[0]].part.spec, pair.coupler.spec if
+                            pair.coupler is not None else None, a_mm, decl.force,
+                            holding=_holding(node, g, d))
+            ia, ib = at(d.a, bk), at(d.b, bk + shift[(d.a, k)] - shift[(d.b, k)])
+            side_ = np.cross(saxis, (0.0, 0.0, 1.0) if abs(saxis[2]) < 0.9 else (1.0, 0.0, 0.0))
+            side_ /= np.linalg.norm(side_)
+            key = f"{d.screw}'s drive"
+            springs.append(PoseSpring(ia, ib, (tuple(saxis), tuple(side_), tuple(np.cross(saxis, side_))), band,
+                                      key, extra={"drive": d, "a": a_mm}))
+            if key not in terms:
+                terms[key] = Term(key, "derived", f"{key}: {band.model}")
+        per_pose.append(springs)
+    fixed = {bodies[work_u]: range(6)}
+    linear = Linear(frame, fixed)
+    # where each moved node stands at each pose (the frame is built at the as-built pose)
+    owner = _owners(frame, members, bodies)
+    for k in range(len(poses)):
+        places.append({n: tuple(np.asarray(frame.nodes[n]) + shift[(owner[n], k)]) for n in owner})
+    loop_ = Loop(frame, fixed, linear, terms, poses, per_pose, places, work_nodes, tip, units, rigid, omitted, axis,
+                 drives)
+    loop_.tip_unit, loop_.tip_holder, loop_.tip_point = tip_u, holder, tip_point
+    for k in range(len(poses)):  # the tip's node and its tool-end nodes move with the tip's part
+        for n in (tip, side) + ((nn,) if nut_point is not None else ()):
+            loop_.at[k][n] = tuple(np.asarray(frame.nodes[n]) + shift[(tip_u, k)])
+    loop_.inputs = [Input("loop", ", ".join(units), "measured", "the parts on some connection path between the tip "
+                          "and the work"),
+                    Input("poses", "; ".join(label for label, _ in poses), "declared"),
+                    Input("rigid", "; ".join(rigid) or "none", "measured"),
+                    Input("omitted", "; ".join(f"{w}: {why}" for w, why in omitted) or "none", "measured")]
+    return loop_
+
+
+def _axes_of(node, u):
+    from aicad.kernel.members import own_axes
+
+    return own_axes(node.children[u])
+
+
+def _holding(node, g, d) -> float | None:
+    """The motor's holding stiffness (N·mm/rad) in a drive's train, when stated (`Nema(..., holding=)`)."""
+    from aicad.parts import Nema
+
+    for u in d.units:
+        part = node.children[u].part
+        if isinstance(part, Nema) and getattr(part, "holding", None) is not None:
+            return part.holding.value * 1000
+    return None
+
+
+def _owners(frame, members, bodies) -> dict:
+    """Each frame node's unit: a member's nodes, a body's node, and every node an arm hangs on one of them."""
+    out = {}
+    for u, m in members.items():
+        for k in m.nodes.values():
+            out[k] = u
+    for u, k in bodies.items():
+        out[k] = u
+    changed = True
+    while changed:
+        changed = False
+        for t in frame.ties:
+            if t.arm and t.i in out and t.j not in out:
+                out[t.j] = out[t.i]
+                changed = True
+    return out
+
+
+def _member_band(m, b) -> object:
+    """A member's band: a plate's bending (`member_bands.plate`) or a typical extrusion's torsion, else None."""
+    catalog = getattr(type(b.part), "catalog_section", None)
+    if catalog is not None:
+        sec = catalog(b.part)
+        typical = getattr(getattr(b.part.spec, "j", None), "source", None)
+        from aicad.parts.frame_data import TORSION_TYPICAL
+
+        if typical is TORSION_TYPICAL:
+            return mb.torsion(sec["j"], min(sec["ix"], sec["iy"]), typical=True)
+        return None
+    widths, depths = [], []
+    for groups in m.groups:
+        for grp in groups:
+            sec = grp.section
+            a, b_ = sec.extent(np.asarray(sec.e1)), sec.extent(np.asarray(sec.e2))
+            widths.append(max(a, b_))
+            depths.append(min(a, b_))
+    if not widths:
+        return None
+    return mb.plate(float(np.median(widths)), float(np.median(depths)), m.length)
+
+
+def _reached(adj: dict, s: str) -> set:
+    seen, todo = {s}, [s]
+    while todo:
+        for nb in adj.get(todo.pop(), ()):
+            if nb not in seen:
+                seen.add(nb)
+                todo.append(nb)
+    return seen - {s}
+
+
+# --- the solves -------------------------------------------------------------------------------------------------------
+
+
+@dataclass
+class Reading:
+    """One pose, band end and load direction: the tip's motion along the load (`delta`, mm, relative to the work),
+    its largest motion across it (`cross`, mm), each term's strain energy (`energy`, N·mm: its share of the work),
+    or `free` (a mechanism: what moves)."""
+
+    pose: int
+    end: str
+    direction: int
+    delta: float = 0.0
+    cross: float = 0.0
+    energy: dict = field(default_factory=dict)
+    free: str = ""
+
+
+def _scaled(beam: Beam, band, end: str) -> Beam:
+    """A member's beam at a band's end: its bending compliance about its weak and strong axes and its torsion
+    compliance times the band's factors there."""
+    if band is None:
+        return beam
+    weak_y = beam.Iy <= beam.Iz
+    fw, fs, ft = band.factor("weak", end), band.factor("strong", end), band.factor("torsion", end)
+    iy, iz = (beam.Iy / fw, beam.Iz / fs) if weak_y else (beam.Iy / fs, beam.Iz / fw)
+    return Beam(beam.i, beam.j, beam.E, beam.G, beam.A, iy, iz, beam.J / ft, beam.Ay, beam.Az, beam.y, beam.tag)
+
+
+def _k(spring: PoseSpring, end: str) -> tuple:
+    """A pose's spring's stiffness at a band's `end`, or an outer bound's ("rigid": a joint rigid, any other spring
+    at its stiff end; "pinned": a joint's rotations free, any other at its soft end); a joint's translations are its
+    ties'."""
+    if spring.joint:
+        if end == "rigid":
+            k = RIGID
+        elif end == "pinned":  # E1's pinned: a spread pattern rigid, a row free about its line, one screw every way
+            held = spring.extra["joint"].held("pinned")
+            k = tuple(RIGID[d] if d in held else 0.0 for d in range(6))
+        else:
+            k = _finite(spring.band.at(end))
+        return (0.0, 0.0, 0.0) + tuple(k[3:])
+    return _finite(spring.band.at({"rigid": "stiff", "pinned": "soft"}.get(end, end)))
+
+
+def solve_loop(node, loop: Loop, decl) -> list[Reading]:
+    """Every pose at every band end (and the two outer bounds), each load direction: `Reading`s."""
+    from aicad.kernel.evaluate import placed_direction
+
+    dirs = [np.asarray(placed_direction(node, d), float) for _, d, _ in decl.loads]
+    forces = [f for _, _, f in decl.loads]
+    member_ends = {}
+    for end in (*ENDS, *BOUNDS):
+        band_end = {"rigid": "stiff", "pinned": "soft"}.get(end, end)
+        beams = list(loop.frame.beams)
+        for term in loop.terms.values():
+            if term.band is not None:
+                for b in term.beams:
+                    beams[b] = _scaled(beams[b], term.band, band_end)
+        member_ends[end] = loop.linear.members(beams)
+    beam_term = {b: t.key for t in loop.terms.values() for b in t.beams}
+    out = []
+    for k in range(len(loop.poses)):
+        springs = loop.springs[k]
+        loop.linear.place([Spring(s.i, s.j, (0.0,) * 6, s.rows, tag=s.term) for s in springs], at=loop.at[k])
+        loads = []
+        for d, f in zip(dirs, forces):
+            loads.append({loop.tip: np.r_[f * d, 0, 0, 0], loop.work_nodes[k]: np.r_[-f * d, 0, 0, 0]})
+        for end in (*ENDS, *BOUNDS):
+            A, kept = member_ends[end]
+            try:
+                sol = loop.linear.solve(loads, [_k(s, end) for s in springs], A, kept)
+            except Unsolved as un:
+                out += [Reading(k, end, c, free=_free_words(loop, un.mode, springs)) for c in range(len(dirs))]
+                continue
+            for c, (d, f) in enumerate(zip(dirs, forces)):
+                total = sol.beam_energy[c].sum() + sol.spring_energy[c].sum()
+                if min(sol.beam_energy[c].min(initial=0.0), sol.spring_energy[c].min(initial=0.0)) < -1e-6 * total:
+                    # a near-mechanism: a free motion only rounding holds, its energies rounding's (spec §4: an
+                    # outer bound's pinned joints letting the loop move)
+                    out.append(Reading(k, end, c, free="a mechanism: only rounding holds it"))
+                    continue
+                u = sol.u[c][loop.tip][:3] - sol.u[c][loop.work_nodes[k]][:3]
+                along = float(u @ d)
+                across = float(np.linalg.norm(u - along * d))
+                energy: dict = {}
+                for b, e in enumerate(sol.beam_energy[c]):
+                    key = beam_term.get(b)
+                    if key is not None:
+                        energy[key] = energy.get(key, 0.0) + float(e)
+                for s, e in zip(springs, sol.spring_energy[c]):
+                    energy[s.term] = energy.get(s.term, 0.0) + float(e)
+                out.append(Reading(k, end, c, along, across, energy))
+    return out
+
+
+def _free_words(loop: Loop, mode, springs=()) -> str:
+    """A mechanism's words: a guided part sliding along its rails with nothing driving it (spec §4 "Errors"), else
+    the term that moves most in it."""
+    for s in springs:
+        if "carriage" not in s.extra:
+            continue
+        rel = mode[s.j][:3] - mode[s.i][:3]
+        size = float(np.linalg.norm(rel))
+        if size > 0.5 * float(np.abs(mode[:, :3]).max()) and abs(float(rel @ np.asarray(s.rows[0]))) > 0.99 * size:
+            plate = s.term.split(" on ")[0]
+            return (f"{plate} slides along its rails with nothing holding it: declare its drive "
+                    f"(mech.BallScrewPair with its nut screwed to {plate} and its fixed support to the rails' part)")
+    peak, what = 0.0, "the loop"
+    for term in loop.terms.values():
+        for b in term.beams:
+            beam = loop.frame.beams[b]
+            amp = max(float(np.linalg.norm(mode[beam.i][:3])), float(np.linalg.norm(mode[beam.j][:3])))
+            if amp > peak:
+                peak, what = amp, term.key
+    return f"a mechanism: {what} moves freely"
+
+
+# --- the check --------------------------------------------------------------------------------------------------------
+
+
+def measure_tip_ok(node, decl, profile, declared=()):
+    """`decl` (a `TipOk`) on `node`'s placed children: the loop, its solves and the verdict (Task 7 words it)."""
+    from aicad.kernel.measure import _result
+
+    try:
+        loop = build_loop(node, decl, profile, declared)
+    except LoopError as err:
+        return _result(node, decl, FAIL, err.message, code=err.code)
+    readings = solve_loop(node, loop, decl)
+    return verdict(node, decl, loop, readings)
+
+
+def band_of(readings: list, direction: int, end: str) -> tuple[float, int] | None:
+    """The worst (largest) tip motion along `direction` at `end` over the poses, and the pose; None when every pose
+    is a mechanism there."""
+    got = [(r.delta, r.pose) for r in readings if r.direction == direction and r.end == end and not r.free]
+    return max(got) if got else None
+
+
+def verdict(node, decl, loop: Loop, readings: list):
+    """The three-way verdict per direction (spec §4): fails even at the stiff end, passes even at the soft end, or
+    straddles (passes with `stiffness-straddles`)."""
+    from aicad.kernel.measure import _result
+
+    target = decl.target  # N/mm
+    lines, fails, straddles, inputs = [], [], [], list(loop.inputs)
+    worst_ratio = 0.0
+    for c, (label, _, f) in enumerate(decl.loads):
+        stiff, soft = band_of(readings, c, "stiff"), band_of(readings, c, "soft")
+        centre = band_of(readings, c, "centre")
+        if stiff is None:
+            free = next(r.free for r in readings if r.direction == c and r.end == "stiff" and r.free)
+            return _result(node, decl, FAIL, f"tip_ok along {label}: {free}", code="bad-load", inputs=inputs)
+        allowed = f / target
+        k_hi = f / stiff[0] if stiff[0] > 0 else math.inf
+        k_lo = f / soft[0] if soft is not None and soft[0] > 0 else 0.0
+        pose = loop.poses[(soft or stiff)[1]][0]
+        words = (f"along {label} at {pose}: {k_lo / 1000:.3g}–{k_hi / 1000:.3g} N/µm ({_um(stiff[0])}–"
+                 f"{_um(soft[0]) if soft is not None else 'a mechanism'} at {f:.3g}N) against {target / 1000:.3g} "
+                 f"N/µm")
+        inputs.append(Input(f"along {label}", words, "derived"))
+        worst_ratio = max(worst_ratio, (soft[0] if soft is not None else math.inf) / allowed)
+        if stiff[0] > allowed:
+            fails.append(f"fails even at the stiff end: {words}")
+        elif soft is None or soft[0] > allowed:
+            straddles.append(f"straddles: {words}")
+        else:
+            lines.append(f"passes even at the soft end: {words}")
+        if centre is not None:
+            inputs.append(Input(f"along {label} centre", _um(centre[0]), "derived"))
+    head = f"tip_ok over {len(loop.poses)} poses, {len(loop.terms)} terms"
+    if fails:
+        return _result(node, decl, FAIL, f"tip_ok {'; '.join(fails)} ({head})", inputs=inputs)
+    if straddles:
+        return _result(node, decl, PASS, f"tip_ok {'; '.join(straddles + lines)} ({head})",
+                       warns="stiffness-straddles", inputs=inputs)
+    return _result(node, decl, PASS, f"tip_ok {'; '.join(lines)} ({head})", inputs=inputs)

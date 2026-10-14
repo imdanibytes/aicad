@@ -27,7 +27,8 @@ of other checks).
   reads);
 - the declaration, by value (`_canon`), and the declarations of the same `checks()` it reads (`_siblings`): a
   narrowed `min_wall` the other narrowed ones, `no_interference` the `threads_mate`s (its phase hint), `holds` the
-  `drives`, `belt_ok`'s frame rule the `holds` and the `drives`.
+  `drives`, `belt_ok`'s frame rule the `holds` and the `drives`, `tip_ok` the `screw_fits(torque=)` (its joints'
+  preload).
 
 **A node's identity** (`_Identities.node`) is what the part is, not the source it came from: its classes (aicad's
 by name; a user's by name with every attribute, data by value and a method by where its code is), its recorded
@@ -624,6 +625,8 @@ def _siblings(decl: Declaration, declared: list) -> list:
         return [d for d in declared if type(d).__name__ == "Drives"]
     if name == "BeltRule":
         return [d for d in declared if type(d).__name__ in ("Holds", "Drives")]
+    if name == "TipOk":  # R2: the joints' torques stated beside it (`kernel.tip._torques`)
+        return [d for d in declared if type(d).__name__ == "ScrewFits" and getattr(d, "torque", None) is not None]
     return []
 
 

@@ -588,10 +588,18 @@ class Linear:
         self.A = self.Z.T @ Km @ self.Z
         self.place(frame.springs)
 
-    def place(self, springs) -> None:
-        """Re-place the springs (each between nodes at one point): their rows on the reduced space."""
+    def members(self, beams) -> tuple:
+        """`(A, kept)`: the reduced stiffness of other members on the same nodes (a band's end: the same beams, other
+        sections), and their `(T, kl, idx)` for `solve(..., kept=)`."""
+        Km, kept = _members(Frame(self.frame.nodes, list(beams), []))
+        return self.Z.T @ Km @ self.Z, kept
+
+    def place(self, springs, at: dict | None = None) -> None:
+        """Re-place the springs (each between nodes at one point, as the frame's nodes stand or as `at` (node ->
+        point) places them: a pose moves the parts that carry them): their rows on the reduced space."""
+        where = (lambda k: at.get(k, self.frame.nodes[k])) if at is not None else (lambda k: self.frame.nodes[k])
         for s in springs:
-            gap = float(np.linalg.norm(np.subtract(self.frame.nodes[s.j], self.frame.nodes[s.i])))
+            gap = float(np.linalg.norm(np.subtract(where(s.j), where(s.i))))
             if gap > AT_ONE_POINT:
                 raise AicadError(f"a spring between frame nodes {s.i} and {s.j} {gap:.3g}mm apart ({s.tag}): a "
                                  f"spring acts at one point; bring its nodes there with arms")
@@ -606,13 +614,16 @@ class Linear:
                 H[6 * k + off:6 * k + off + 3] = R @ (zj - zi)
         self.H = H
 
-    def solve(self, loads: list, ks: list | None = None) -> LinearSolution:
-        """Each load (node -> (6,)) solved with the springs at their own `k`, or at `ks` (a (6,) beside each)."""
+    def solve(self, loads: list, ks: list | None = None, A: np.ndarray | None = None,
+              kept: list | None = None) -> LinearSolution:
+        """Each load (node -> (6,)) solved with the springs at their own `k`, or at `ks` (a (6,) beside each), and the
+        members' reduced stiffness `A` (`members()`: a band's end; its `kept` the beams' own, for their energies)."""
         n, r = self.n, self.Z.shape[1]
         kvec = np.concatenate([np.asarray(k, float) for k in (ks if ks is not None else
                                                              [s.k for s in self.springs])]) if self.springs else \
             np.zeros(0)
-        Kr = self.A + (self.H.T * kvec) @ self.H if len(kvec) else self.A.copy()
+        base = self.A if A is None else A
+        Kr = base + (self.H.T * kvec) @ self.H if len(kvec) else base.copy()
         F = np.zeros((6 * n, len(loads)))
         for c, load in enumerate(loads):
             for node, f in load.items():
@@ -629,8 +640,9 @@ class Linear:
             X = _spd_solve(Kr + max(float(np.abs(np.diag(Kr)).max()), 1.0) * (Q @ Q.T), Fr)
             X = X - Q @ (Q.T @ X)
         U = self.Z @ X
-        beams = np.zeros((len(loads), len(self.kept)))
-        for b, (T, kl, idx) in enumerate(self.kept):
+        kept = self.kept if kept is None else kept
+        beams = np.zeros((len(loads), len(kept)))
+        for b, (T, kl, idx) in enumerate(kept):
             local = T @ U[idx]  # (12, m)
             beams[:, b] = 0.5 * np.einsum("im,im->m", local, kl @ local)
         D = (self.H @ X).T.reshape(len(loads), len(self.springs), 6)  # each spring's deformation, per load

@@ -459,7 +459,8 @@ def test_each_registered_lint_matches_its_implementation():
                                            "short-engagement", "cable-moving-span", "cable-unfixed", "cable-lead-in",
                                            "cable-bundle-ties",
                                            # a passing holds that carries nothing (probe FINDINGS quick fix 11)
-                                           "holds-vacuous", "load-not-carried", "preload-exceeded"}
+                                           "holds-vacuous", "load-not-carried", "preload-exceeded",
+                                           "stiffness-straddles"}
 
 
 # --- fix round 1 (M2d Task 3 review) ---------------------------------------------------------------

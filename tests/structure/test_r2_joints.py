@@ -65,10 +65,11 @@ def test_a_joining_plate_and_a_brace():
     assert js.joining_plate([15.0, 15.0]) == pytest.approx(20e3 * 450)
 
 
-def test_an_unclassified_joint_is_bounded_rigid_to_pinned():
+def test_an_unclassified_joint_is_bounded_rigid_within_its_band():
+    """Pinned only in the outer bound (E1's: a row free about its line), where it may be a mechanism."""
     band = js.bounded("left.feet: 2 M5 a leg")
-    assert band.kind == "bounded" and "bounded, not modelled" in band.model
-    assert all(k == math.inf for k in band.stiff) and band.soft[3:] == (0.0, 0.0, 0.0)
+    assert band.kind == "bounded" and "bounded, not modelled: rigid to pinned" in band.model
+    assert all(k == math.inf for end in (band.stiff, band.centre, band.soft) for k in end)
 
 
 class Plate(Part):

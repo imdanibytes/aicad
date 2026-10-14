@@ -72,7 +72,9 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              "holds-vacuous",
              # R2: a passing holds whose case's load reaches no ground on the path (its only holds are where the load
              # comes in), a block past its stated preload
-             "load-not-carried", "preload-exceeded")
+             "load-not-carried", "preload-exceeded",
+             # R2: a passing tip_ok whose band straddles its target (the deciding terms named with their fixes)
+             "stiffness-straddles")
 # The allowable codes whose diagnostics carry `flags` (what they flagged), so `allow(code, on=x)` can narrow
 # them to one feature, instance, face or port (M2d Task 3). The rest flag nothing narrower than their part
 # (`exceeds-build-volume` measures the whole body): `on=` is refused for them, and they are allowed whole.

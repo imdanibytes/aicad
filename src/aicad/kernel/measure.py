@@ -441,6 +441,15 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             for s in decl.supports:
                 _child(node, s.target.owner if isinstance(s.target, Port) else s.target, decl)
             return measure_holds(view(node), decl, profile, declared or [], _MASS.get() or MassReader(node, profile))
+        if type(decl).__name__ == "TipOk":  # R2: the tool tip's stiffness against the work
+            from aicad.kernel.tip import measure_tip_ok
+            from aicad.kernel.units import view
+
+            _child(node, decl.tip.owner, decl)
+            _child(node, decl.work, decl)
+            for slide in decl.slides:
+                _exported(node, slide, decl)
+            return measure_tip_ok(view(node), decl, profile, declared or [])
         if type(decl).__name__ == "FeetOk":  # R1: the machine's weight over its rated feet
             from aicad.kernel.feet import measure_feet
 

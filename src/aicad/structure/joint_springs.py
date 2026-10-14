@@ -112,11 +112,12 @@ def face_to_face(points: list, edge: tuple, d: float, torque_nm: float | None = 
 
 
 def bounded(words: str) -> Band:
-    """An unclassified joint, rigid to pinned (its rotations free at the soft end), "bounded, not modelled"."""
+    """An unclassified joint, "bounded, not modelled": rigid within the band (no data puts it anywhere between), and
+    pinned (as E1 pins it: a row of screws free about its line, one screw every way) only in the outer pinned bound,
+    where it may be a mechanism; a straddle it decides says "stiffen it or test it"."""
     inf = math.inf
     stiff = (inf,) * 6
-    soft = (inf, inf, inf, 0.0, 0.0, 0.0)
-    return Band(stiff, stiff, soft, "bounded", f"{words} (bounded, not modelled: rigid to pinned)", ())
+    return Band(stiff, stiff, stiff, "bounded", f"{words} (bounded, not modelled: rigid to pinned)", ())
 
 
 def series_of(size: float) -> int:

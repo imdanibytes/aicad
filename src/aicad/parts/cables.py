@@ -66,6 +66,9 @@ def _got(value) -> str:
         where = f"{_below_root(owner.path)}." if owner is not None else ""
         return (f"{where}{getattr(value.node, '_name', '?')}.{value.role}, a face, not a port: give a Datum.frame port "
                 f"on that part")
+    if getattr(value, "_aicad_slot_port", False):  # W2: a chain's slot, for placing a clip in line with it
+        return (f"{value}, a chain's slot: no waypoint (the chain section already ends there): list the chain in via=, "
+                f"and place a clip in line with its slot by Clip(..., at={value.chain.name}.slot(...))")
     shadow = _shadowing(value)
     if shadow is not None:
         name, param = shadow
@@ -395,6 +398,7 @@ class Plan:
     radii: tuple  # W2: k·d + D/2 (`cable_rules.free_radius`)
     motions: tuple
     arrive: int = -1
+    rhos: tuple = ()  # W2: each free span's swept radius: d/2, or its bundle's D/2 on a span its clips' cables share
 
 
 def free_radius(k: float, d: float, bundle: float | None = None) -> float:
@@ -425,6 +429,19 @@ def route(cable, enter: dict) -> tuple:
         out.append((item, None))
         out += [(last, item)] if isinstance(last, Port) else []
     return tuple(out)
+
+
+def shared_bundle(here, there):
+    """`(D, cables)` when the span between two plan entries runs between two catalogue clips the same two or more
+    cables pass (W2 spec §5: they leave together, laid at the bundle's radius), else None."""
+    from aicad.parts.clips import clip_bundle, clip_cables
+
+    if here[0] != "held" or there[0] != "held":
+        return None
+    a, b = clip_cables(here[4]), clip_cables(there[4])
+    if len(a) < 2 or {id(c) for c in a} != {id(c) for c in b}:
+        return None
+    return clip_bundle(here[4]), a
 
 
 def held_ways(way, sign: int, width: float) -> tuple:
@@ -460,7 +477,7 @@ def plan_of(cable, ways: dict, brackets: dict, slots: dict | None = None) -> Pla
             seq.append(("clip", ways[id(item)], motions_of(port_origin(item).owner, top)[0]))
             continue
         if _is_clip(item):  # W2: a catalogue clip, its way at its axis; passed straight across its width
-            seq.append(("held", ways[id(stop_port(item))], motions_of(item, top)[0], item.width))
+            seq.append(("held", ways[id(stop_port(item))], motions_of(item, top)[0], item.width, item))
             continue
         fixed, moving = brackets[id(item)]
         rigid, rolled = motions_of(item, top)
@@ -472,13 +489,21 @@ def plan_of(cable, ways: dict, brackets: dict, slots: dict | None = None) -> Pla
     last = ways[id(cable.ends[1])]
     seq.append(("end", Way(last.point, tuple(arrive * c for c in last.direction)),
                 motions_of(port_origin(cable.ends[1]).owner, top)[0]))
-    span_of, radii, motions = {}, [], []
+    span_of, radii, motions, rhos = {}, [], [], []
     for i in range(len(seq) - 1):
         if seq[i][0] == "in" and seq[i + 1][0] == "out":
             continue  # inside the chain
         span_of[i] = len(radii)
         moved = seq[i][2] != seq[i + 1][2]
-        radii.append((free_radius((spec.k_moving if moved else spec.k_fixed).value, spec.od.value), moved))
+        shared = shared_bundle(seq[i], seq[i + 1])
+        if shared is None:
+            radii.append((free_radius((spec.k_moving if moved else spec.k_fixed).value, spec.od.value), moved))
+            rhos.append(spec.od.value / 2)
+        else:  # W2 spec §5: a span two clips the same cables share is laid, swept and cleared as their bundle
+            bundle, members = shared
+            radii.append((max(free_radius((c.spec.k_moving if moved else c.spec.k_fixed).value, c.spec.od.value,
+                                          bundle) for c in members), moved))
+            rhos.append(bundle / 2)
         motions.append((seq[i][2], seq[i + 1][2]))
     signs = []
     for i, (kind, way, *rest) in enumerate(seq):
@@ -501,4 +526,4 @@ def plan_of(cable, ways: dict, brackets: dict, slots: dict | None = None) -> Pla
 
         signs.append(min((1, -1), key=turned))
     return Plan(tuple(signs), enter, dict(slots or {id(c): 0.0 for c in cable.chains}), tuple(radii), tuple(motions),
-                arrive)
+                arrive, tuple(rhos))

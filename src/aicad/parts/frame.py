@@ -404,6 +404,23 @@ class DragChain(Part):
         bracket)."""
         return self._clamps
 
+    def slot(self, cable, end: str = "fixed") -> "SlotPort":
+        """W2 spec §6: where `cable` (a `Cable` riding this chain, or its name in the assembly that declares it, since
+        a clip in its `via` is declared before it) leaves this chain at its `end` bracket ("fixed" or "moving"), on
+        its slot (offset across the width by the chain's layout), n out of the chain along the run: for reading and for
+        placing a clip in line with it (`Clip(..., at=self.x.chain.slot("z_cable"))`), never a waypoint (the chain
+        section already ends there). Resolved once the model's cables are known, as the layout is."""
+        source = caller_source()
+        from aicad.parts.cables import Cable
+
+        if not (isinstance(cable, Cable) or (isinstance(cable, str) and cable.strip())):
+            raise PartError(f"DragChain.slot takes a Cable riding the chain, or its name (slot(\"z_cable\")), got "
+                            f"{value_text(cable)}", source=source)
+        if end not in ("fixed", "moving"):
+            raise PartError(f"DragChain.slot end is \"fixed\" or \"moving\" (the bracket), got {value_text(end)}",
+                            source=source)
+        return SlotPort(self, cable, end, source)
+
     def separator_t(self) -> Quantity | None:
         """A separator's thickness (W1): `separator=`, else its spec's, else None (unpublished)."""
         if self.separator.value > 0:
@@ -528,3 +545,35 @@ class ChainEnvelope(DragChain):
 
     def build(self):
         self._chain_body(closed=True)
+
+
+class SlotPort:
+    """`DragChain.slot(cable, end)` (W2 spec §6): where a cable leaves a chain's bracket on its slot, a place for
+    reading and for placing a clip (`Clip(at=)`); no waypoint. `cable` a `Cable` or its name; the kernel reads it in a
+    node's frame (`aicad.kernel.clips.slot_way`)."""
+
+    _aicad_slot_port = True
+
+    def __init__(self, chain, cable, end: str, source=None):
+        self.chain, self.cable, self.end, self.source = chain, cable, end, source
+
+    def resolved(self):
+        """The `Cable` it names: itself, or the cable of that name riding the chain (`bad-part` when none does)."""
+        from aicad.parts.cable_checks import chain_cables
+
+        riding = chain_cables(self.chain)
+        if not isinstance(self.cable, str):
+            if not any(c is self.cable for c in riding):
+                raise PartError(f"{self.cable.path} does not ride {self.chain.path}: a chain's slot is a cable's that "
+                                f"rides it (via=[..., chain, ...])", source=self.source)
+            return self.cable
+        found = [c for c in riding if c.name == self.cable.strip()]
+        if not found:
+            names = ", ".join(c.name for c in riding) or "none yet"
+            raise PartError(f"no cable named {self.cable} rides {self.chain.path} (its cables: {names})",
+                            source=self.source)
+        return found[0]
+
+    def __str__(self) -> str:
+        name = self.cable if isinstance(self.cable, str) else self.cable.name
+        return f"{self.chain.path}.slot({name}, {self.end})"

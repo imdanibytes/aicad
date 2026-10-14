@@ -18,6 +18,7 @@ from aicad.core.part import Port
 from aicad.core.xyz import PartPoint
 from aicad.kernel.faces import faces_of, is_planar, plane_normal
 from aicad.kernel.frames import Frame
+from aicad.errors import AicadError
 from aicad.parts.clips import ClipError
 
 FAR = 1e5  # mm: a projection starts this far out along the face's normal when `at` leaves that coordinate out
@@ -69,7 +70,10 @@ def _start(clip, built, host_built) -> tuple:
 
         p = _local(host_built, port_frame(built, at).origin)
         return p, _dot(p, n)
-    point = at.point(built)  # a chain's slot (`DragChain.slot`, W2 Task 5): its point in the assembly's frame
+    try:
+        point = slot_way(built, at).point  # a chain's slot (`DragChain.slot`): its point in the assembly's frame
+    except AicadError as err:
+        raise ClipError(f"{clip.path}'s at, {at}: {err}", source=clip.source) from None
     p = _local(host_built, point)
     return p, _dot(p, n)
 
@@ -216,3 +220,22 @@ def mount_key(built, clip) -> str:
     fixing and tie, the host's process, its wall, the printed-hole allowance, the bundle (a tie slot)."""
     plan = plan_of_mount(built, clip)
     return f"{clip.spec.name}:{clip.fix}:{getattr(clip.tie, 'name', None)}:{plan.words}"
+
+
+def slot_way(node, slot):
+    """A chain's slot (`DragChain.slot`) in `node`'s frame, as built: its bracket's port origin offset across the
+    chain's width by the cable's place in the layout (`kernel.cable_checks.chain_layout`), n out of the chain along
+    the run (the bracket's n)."""
+    from aicad.kernel.cable_checks import chain_layout
+    from aicad.kernel.cables import clamp_way
+    from aicad.kernel.evaluate import port_frame
+    from aicad.parts.cable_path import Way
+
+    chain = slot.chain
+    cable = slot.resolved()
+    lay = chain_layout(chain)
+    offset = lay.offsets[lay.names.index(cable.path)]
+    port = chain.ports[slot.end]
+    frame = port_frame(node, port)
+    way = clamp_way(node, chain, port, offset)
+    return Way(way.point, tuple(frame.n))

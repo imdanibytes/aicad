@@ -50,20 +50,24 @@ GLENAIR_F = {1: 1.0, 2: 2.0, 3: 2.2, 4: 2.4, 7: 3.0, 10: 4.0}
 CLOSED = Factor(1.25, BUNDLE_FIT)
 
 
-def bundle_d(ods) -> float:
-    """mm: the diameter of cables of `ods` (mm) tied together (W2 spec §5, Glenair): one cable its own d; two side by
-    side d̄·2.0; 3 to 10 the larger of Glenair's f(N)·d̄ (where its table gives N) and 1.25·√(Σd²); over 10 the
-    closed form. 9.0 + 7.0 + 7.0mm make 16.9mm; 9.0 + 7.0 make 16.0mm."""
-    ods = [float(d) for d in ods]
+def _bundle_of(ods: list) -> float:
+    """Glenair's form for exactly these cables: one its own d; two side by side d̄·2.0; 3 to 10 the larger of f(N)·d̄
+    (where the table gives N) and 1.25·√(Σd²); over 10 the closed form."""
     n = len(ods)
-    if n == 0:
-        return 0.0
     mean = sum(ods) / n
     closed = CLOSED.value * math.sqrt(sum(d * d for d in ods))
     if n <= 2:
         return GLENAIR_F[n] * mean
     table = GLENAIR_F.get(n) if n <= 10 else None
     return max(table * mean, closed) if table is not None else closed
+
+
+def bundle_d(ods) -> float:
+    """mm: the diameter of cables of `ods` (mm) tied together (W2 spec §5, Glenair): `_bundle_of` the thickest m of them
+    at its largest over m, so a bundle is never thinner than part of it (the fuzz profile: Glenair's mean form makes
+    3 + 3 + 2mm 5.87mm, under the 6.0mm of its two 3mm cables). 9.0 + 7.0 + 7.0mm make 16.9mm; 9.0 + 7.0 16.0mm."""
+    ods = sorted((float(d) for d in ods), reverse=True)
+    return max((_bundle_of(ods[:m]) for m in range(1, len(ods) + 1)), default=0.0)
 
 
 @dataclass(frozen=True)

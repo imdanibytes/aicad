@@ -182,6 +182,7 @@ class Free:
     moving: bool
     span: object
     pieces: tuple
+    rho: float | None = None  # W2: its swept radius, the cable's or its bundle's (`Plan.rhos`); None: the cable's
 
     @property
     def length(self) -> float:
@@ -334,7 +335,8 @@ def _parts(node: Built, stops, plan, found) -> list:
         radius, moving = plan.radii[i]
         span_ = next(found)
         pieces = span_.pieces if span_ is not None else (Line(wa.point, wb.point),)
-        parts.append(Free(i, la, lb, sa, sb, wa, wb, radius, moving, span_, pieces))
+        rho = plan.rhos[i] if plan.rhos else None
+        parts.append(Free(i, la, lb, sa, sb, wa, wb, radius, moving, span_, pieces, rho))
         i += 1
     return parts  # its last stop is always ends[1], never a chain
 
@@ -376,13 +378,16 @@ def cable_shape(solved: Solved, free_only: bool = False) -> tuple:
     short or long."""
     cable = solved.cable
     r = cable.spec.od.value / 2
+    # W2 spec §5: a sweep (`free_only`) reads a span its clips' cables share as their bundle, D/2 round
+    swept = {f"span{f.index}": f.rho for f in solved.free if f.rho is not None} if free_only else {}
     builder, compound = BRep_Builder(), TopoDS_Compound()
     builder.MakeCompound(compound)
     tags, pipes = {}, []
     try:
         for tag, piece in drawn(solved, free_only):
-            pipe = _pipe(piece, r)
-            want, got = math.pi * r * r * piece.length, volume(pipe)
+            rho = swept.get(tag, r)
+            pipe = _pipe(piece, rho)
+            want, got = math.pi * rho * rho * piece.length, volume(pipe)
             if abs(got - want) > VOLUME_TOL * want:
                 raise CableError(f"OpenCascade swept {cable.path}'s {tag} {'short' if got < want else 'long'} "
                                  f"({got / want:.0%} of its volume, OCCT-049): report the layout (aicad build "

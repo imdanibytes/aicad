@@ -121,6 +121,8 @@ AICAD_HEAD = Source("aicad's own push-mount head", "a push mount's head above th
                     "across, 6mm high, the cable resting on it", "typical",
                     note="assumed: no drawing of these heads was read (the research's gap); measure yours and give a "
                          "ClipSpec of your own")
+BEHIND_LENGTH = 15.0  # mm: how far behind its panel a push mount's envelope reaches (AICAD_BEHIND); a wall deeper than the
+# panel's maximum plus this takes a fir tree's blind hole (`clip_rules.blind_from`)
 AICAD_BEHIND = Source("aicad's own envelope behind the panel", "a cylinder the hole's maximum plus 4mm across and 15mm "
                       "long", "typical",
                       note="assumed: makers mostly publish no envelope behind the panel (spec §1)")
@@ -319,7 +321,7 @@ class ClipSpec(_BoughtIn):
         if self.family == "push":
             if self.behind is None:
                 object.__setattr__(self, "behind", (sourced((hole_max + 4.0) * mm, AICAD_BEHIND),
-                                                    sourced(15.0 * mm, AICAD_BEHIND)))
+                                                    sourced(BEHIND_LENGTH * mm, AICAD_BEHIND)))
             if self.footprint is None:
                 object.__setattr__(self, "footprint", (self.width, self.width))  # its head: its width across
         if self.family == "edge" and self.edge_height is None:
@@ -542,7 +544,7 @@ def _push(name, hole, panel, src, *, bundle=None, tie_w=None, tie_src=None, loop
     return ClipSpec(name, "push", width=_q(along, hs), height=_q(high, hs), footprint=(_q(along, hs), _q(wide, hs)),
                     bundle=None if bundle is None else _w(*bundle, src), tie_max=_q(tie_w, tie_src or src), tie=tie,
                     hole=_w(lo, hi, src), panel=_w(*panel, panel_src or src),
-                    behind=(_q(hi + 4.0, AICAD_BEHIND), _q(15.0, AICAD_BEHIND)),
+                    behind=(_q(hi + 4.0, AICAD_BEHIND), _q(BEHIND_LENGTH, AICAD_BEHIND)),
                     loop=None if loop is None else Factor(float(loop), src),
                     temp=None if temp is None else _temp(*temp, src), material=material, grips_wall=grips_wall)
 

@@ -250,13 +250,19 @@ def _wide_roof_text(mount, span: float) -> str:
     """The `potential-overhang` text for a mount's roof wider than a short bridge (fix batch F, fix D re-review m7): the
     span, the clip, the fixes, and the one `allow` that silences it (the mount's, not the clip's)."""
     from aicad.kernel.holes import CLIP_BRIDGE_MAX
+    from aicad.parts.clip_data import BEHIND_LENGTH
+    from aicad.parts.clip_rules import blind_walls
 
     clip = mount.tools[0].name
+    walls = blind_walls()
+    fir = min(walls, key=walls.get)  # the shallowest wall a fir tree takes a blind hole in
     return (f"over {clip}'s mount's roof, {span:.1f}mm across the print, more than the {CLIP_BRIDGE_MAX:g}mm a printed "
-            f"bridge spans (typical: the fdm guide's about 10mm; a push mount's back pocket roofs this wide where its "
-            f"host is thicker than the mount's panel): use a fir tree (it takes a blind hole, no pocket), a TIE_SLOT, or "
-            f"print the host with this face up; to keep it, allow('potential-overhang', on=self.{mount.name}, "
-            f"reason=\"{span:.1f}mm bridge\") (on=self.{clip} does not cover it; heuristic: ignores bridges/supports)")
+            f"bridge spans (typical: the fdm guide's about 10mm; a push mount's back pocket roofs this wide wherever its "
+            f"host is thicker than the mount's panel, up to {walls[fir]:g}mm): use a fir tree in a wall over "
+            f"{walls[fir]:g}mm ({fir}: its panel's maximum plus the {BEHIND_LENGTH:g}mm behind it; it takes a blind "
+            f"hole, no pocket), a TIE_SLOT, or print the host with this face up; to keep it, "
+            f"allow('potential-overhang', on=self.{mount.name}, reason=\"{span:.1f}mm bridge\") (on=self.{clip} does "
+            f"not cover it; heuristic: ignores bridges/supports)")
 
 
 def _roof_span(face, d) -> float:

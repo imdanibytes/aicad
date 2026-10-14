@@ -78,11 +78,108 @@ def test_the_page_answers_a_newcomer_choosing_and_declaring_a_clip():
                   "so a refusal there cannot check the row's mount (its wall, its engagement, its footprint on the face)",
                   "A back pocket roofs 10.3 to 12.5mm across", "the 10mm a printed bridge spans",
                   "a printed host thicker than the panel warns potential-overhang on it",
-                  "a fir tree in a blind hole (no pocket), a TIE_SLOT, or the host printed with that face up",
+                  f"a fir tree in a wall over {clr.blind_walls()['HT_157_04130']:g}mm (HT_157_04130: it takes a blind hole, "
+                  "no pocket), a TIE_SLOT, or the host printed with that face up",  # fix F2 I1: the threshold, from the code
                   'allow("potential-overhang", on=self.mid_mount, reason="10.9mm bridge"); on=self.mid, the clip, does not '
-                  "silence it", "a clip with a mount (a push, screw or tie-slot row, or fix=\"screw\") registers it as "
-                  "mid_mount", "screw_base (a tie mount screwed through its hole, no tape)"):
+                  "silence it", "a clip with a mount (a push, screw_base, p_clip or tie_slot row, or any row with "
+                  "fix=\"screw\" or fix=\"both\") registers it as mid_mount",  # fix F2 minor 3
+                  "screw_base (a tie mount screwed through its hole, no tape)"):
         assert words in text, words
+
+
+def test_the_blind_hole_threshold_the_pages_and_the_lint_quote_is_the_mount_plans():
+    """Fix batch F2 (F re-review I1): a fir tree takes a blind hole only in a wall over its panel's maximum plus the
+    15mm behind it (18.5mm for HT_157_04130, 19mm for HT_156_00235); up to it every push row, fir trees too, gets the
+    back pocket. `clip_rules.blind_walls` is that wall, read from the rows; the plan agrees either side of it, and the
+    page quotes it."""
+    from aicad.parts.clip_data import BEHIND_LENGTH, CLIPS
+
+    walls = clr.blind_walls()
+    assert walls == {"HT_157_04130": 3.5 + BEHIND_LENGTH, "HT_156_00235": 4.0 + BEHIND_LENGTH} == {
+        n: CLIPS[n].panel[1].value + CLIPS[n].behind[1].value for n in clr.FIR_TREES}
+    for name, wall in walls.items():
+        spec = CLIPS[name]
+        at = clr.mount_plan(spec, None, None, "fdm", wall, allowance=0.2)
+        over = clr.mount_plan(spec, None, None, "fdm", wall + 0.1, allowance=0.2)
+        assert at.refused is None and "pocket" in at.words and "blind" not in at.words, at.words
+        assert over.refused is None and "blind" in over.words, over.words
+    for name, spec in CLIPS.items():
+        if spec.family != "push":
+            continue
+        for wall in (spec.panel[1].value + 0.1, 12.0, clr.blind_from(spec)):  # from just over the panel to the limit
+            plan = clr.mount_plan(spec, None, None, "fdm", wall, allowance=0.2)
+            assert plan.refused is None and "pocket" in plan.words, (name, wall, plan.refused or plan.words)
+        if name not in walls:  # a snap-in row is refused in a deeper wall
+            assert clr.mount_plan(spec, None, None, "fdm", clr.blind_from(spec) + 0.1, allowance=0.2,
+                                  suggest=False).refused
+    text = _flat(clips_text())
+    assert "over 18.5mm for HT_157_04130, over 19mm for HT_156_00235" in text
+    assert f"plus the {BEHIND_LENGTH:g}mm behind it" in text and "every push row, fir trees too, gets the pocket" in text
+    assert "a printed host thicker than the panel warns potential-overhang on it until a fir tree's blind hole takes over" \
+        in text
+
+
+def test_the_fdm_skills_bridges_line_and_its_guide_quote_say_the_blind_hole_wall():
+    """Fix batch F2 (I1): the designing-for-fdm bridges item and its quote in the materials guide (a pair, pinned by
+    test_skills) name the wall a fir tree needs for a blind hole, the code's."""
+    wall = f"{min(clr.blind_walls().values()):g}mm"
+    line = (f"in a host thicker than its panel, up to {wall}, roofs 10.3 to 12.5mm: use a fir tree in a wall over {wall} "
+            "(it takes a blind hole) or a TIE_SLOT, aicad help clips")
+    for path in (REPO / "src" / "aicad" / "skills" / "designing-for-fdm" / "SKILL.md", GUIDE / "materials.md"):
+        assert line in " ".join(path.read_text(encoding="utf-8").split()), path
+
+
+def test_the_page_says_each_reason_a_proposal_gives_none_and_a_stand_off_recipe_that_works():
+    """Fix batch F2 (F re-review minor 1): every "No clip offered" reason in `span_checks` is on the page with what to
+    do (each fragment is also in the code, so a reworded reason fails here), and the stand-off recipe builds: with no
+    face under the span there is no offer; with a block placed under it (top face a clip's axis height below the cable's
+    axis) the span offers an HT_MB4A on the block's +z face."""
+    page = _flat(clips_text())
+    code = " ".join((REPO / "src" / "aicad" / "kernel" / "span_checks.py").read_text(encoding="utf-8").split())
+    for fragment in ("no straight near", "no face under it within its clip's axis height and",
+                     "is an edge (a slot's lip, or a corner)", "whose clip", "via can't name",
+                     "under it as a Clip line puts it", "no row mounts on", "no row's axis reaches the cable on",
+                     "would run into", "can't turn at R", "still over", "its spans pass into", "its spans would pass into",
+                     "share a clip by hand", "paste that line first, then build again"):
+        assert fragment in code, fragment
+        assert fragment in page, fragment
+    assert "A stand-off is a small block of your own: a Part placed under the span with .at()" in page
+    assert "an HT_MB4A's height H plus the cable's radius: 9.2mm for a 9mm cable" in page
+    scope: dict = {}
+    source = CLIP_EXAMPLE.replace("AXIS = 4.7 + 16.0 / 2", "AXIS = 40.0").replace(
+        "Box(10 * mm, 40 * mm, 30 * mm)", "Box(10 * mm, 40 * mm, 60 * mm)")
+    lines = [line for line in source.splitlines() if "self.mid = Clip" not in line and "self.motor = Cable" not in line
+             and "j1_frame" not in line]
+    one = "\n".join(lines).replace(", via=[self.mid]", "").replace("for i, y in enumerate((-6, 6))", "for i, y in enumerate((0,))")
+    span = {c.name: c for c in build(_run(one)).checks}["cables_ok(spindle): span"]
+    assert not span.passed and "no face under it within its clip's axis height and 2mm" in span.message, span.message
+    pad = (one.replace("class Run(Assembly):", "class Pad(Part):\n    process = \"cnc\"\n    material = \"aluminium_6061\"\n\n"
+                       "    def build(self):\n        self.body = Box(30 * mm, 30 * mm, (40.0 - 4.7 - 9.0 / 2) * mm)"
+                       ".at(0 * mm, 0 * mm, 0 * mm)\n\n\nclass Run(Assembly):")
+           .replace("        self.base = Base()\n", "        self.base = Base()\n        self.pad = Pad().at(0 * mm, 0 * mm, 0 * mm)\n"))
+    span = {c.name: c for c in build(_run(pad)).checks}["cables_ok(spindle): span"]
+    assert not span.passed and span.message.startswith("fix: add a clip on pad's +z face: self.spindle_c1 = Clip("
+                                                       "\"HT_MB4A\", on=self.pad, face=\"+z\""), span.message
+
+
+def test_the_page_chooses_a_row_for_sheet_and_wood_as_the_code_mounts_them():
+    """Fix batch F2 (F re-review minor 2): a sheet (3mm or under) takes a push mount through a hole, a screw base with a
+    clearance hole and a nut, an edge clip; wood is a cnc part, whose adhesive bases warn clip-adhesive for want of a
+    source for the surface (so a proposal never offers one) while its screwed and pushed rows mount as in metal."""
+    from aicad.parts.clip_data import CLIPS
+
+    text = _flat(clips_text())
+    assert f"A sheet ({clr.SHEET_MAX.value:g}mm or under, sheet metal or thin plywood): a push mount whose panel window " \
+           "holds its thickness" in text
+    assert "Wood is a machined (cnc) part: the same rows, but no source tests 3M's adhesive on wood" in text
+    sheet = clr.mount_plan(CLIPS["HT_MB4A"], "screw", clr.default_tie(CLIPS["HT_MB4A"]), "cnc", 3.0)
+    assert "clearance hole" in sheet.words and "nut behind" in sheet.words
+    assert clr.mount_plan(CLIPS["HT_157_04130"], None, None, "cnc", 3.0).refused is None
+    for wall in (3.0, 12.0):
+        case = clr.Case("cnc", wall, None, 0.0, True, 6.0, material="plywood", temp=25.0)
+        assert ("surface", {}) in clr.adhesive_faults(CLIPS["HT_MB3A"], "adhesive", case)
+        assert clr.passes(CLIPS["HT_MB4A"], case, "screw") and clr.passes(CLIPS["HT_157_04130"], case, None)
+        assert not clr.passes(CLIPS["HT_MB3A"], case, "adhesive")
 
 
 def test_the_page_offers_the_cheapest_missing_measurement():

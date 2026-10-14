@@ -162,6 +162,21 @@ def leg_need(loop: float, across_layers: bool) -> float:
     return LEG_FACTOR.value * loop / sigma
 
 
+def blind_from(spec) -> float:
+    """mm: the wall a push mount's panel and its envelope behind it fill (the panel's maximum plus the envelope's
+    depth); a wall deeper takes a fir tree's blind hole (a row that grips a hole's wall), a wall up to it gets the
+    back pocket, whatever the row."""
+    return spec.panel[1].value + spec.behind[1].value
+
+
+def blind_walls() -> dict:
+    """{fir tree row: the wall (mm) it must exceed to take a blind hole instead of a back pocket}, read from the rows:
+    the lint and `aicad help clips` quote it."""
+    from aicad.parts.clip_data import CLIPS
+
+    return {n: blind_from(c) for n, c in CLIPS.items() if c.grips_wall}
+
+
 def mount_plan(spec, fix: str | None, tie, process: str, wall: float, *, slot: float | None = None,
                allowance: float = 0.0, across_layers: bool = True, bundle: float = 0.0, suggest: bool = True,
                case: "Case | None" = None) -> Mount:
@@ -211,7 +226,7 @@ def mount_plan(spec, fix: str | None, tie, process: str, wall: float, *, slot: f
         d = middle + (allowance if fdm else 0.0)
         web = min(wall, hi.value)
         words = f"a {d:g}mm hole ({middle:g}, its window's middle{f', + {allowance:g}mm [fits] hole' if fdm else ''})"
-        reach = hi.value + spec.behind[1].value  # its envelope behind the face: a pocket deeper is a blind hole
+        reach = blind_from(spec)  # its envelope behind the face: a wall deeper is a blind hole
         if wall > reach + 1e-9:
             if not spec.grips_wall:
                 return Mount(refused=f"the wall under {spec.name} is {wall:g}mm, deeper than its {hi.value:g}mm panel "

@@ -462,10 +462,14 @@ def _rows(family: str) -> str:
 def _clips() -> tuple:
     """The page's lines: built on first use, so `aicad help` lists topics without importing the clip modules."""
     from aicad.parts import clip_rules as clr
-    from aicad.parts.clip_data import CLIPS, HT_157_04130, HT_T18R, HT_T50R
+    from aicad.parts.clip_data import BEHIND_LENGTH, CLIPS, HT_157_04130, HT_T18R, HT_T50R
 
     behind = [c.behind[0].value for c in CLIPS.values() if c.family == "push"]
     pocket = (min(behind), max(behind))
+    blind = clr.blind_walls()  # the walls a fir tree takes a blind hole in, not a pocket
+    blind_row = min(blind, key=blind.get)
+    blind_min = blind[blind_row]
+    blind_text = ", ".join(f"over {w:g}mm for {n}" for n, w in blind.items())
     m = clr.mount_plan(HT_157_04130, None, None, "cnc", 12.0)
     printed = clr.mount_plan(CLIPS["HT_151_00229"], None, None, "fdm", 6.0, allowance=0.2)
     t50, t18 = clr.tie_slot(HT_T50R.width.value, HT_T50R.thickness.value), \
@@ -490,8 +494,8 @@ def _clips() -> tuple:
             "whichever turns the cable less. tie: a tie-based row's tie (default its own, else the widest catalogue "
             "tie within its G). fix: a base's fixing, \"adhesive\" (an adhesive row's default), \"screw\" (through "
             "its fixing hole, the screw from aicad's clearance table) or \"both\" (taped and screwed: the screw then "
-            "carries the load). Assigned as self.mid, a clip with a mount (a push, screw or tie-slot row, or "
-            "fix=\"screw\") registers it as mid_mount, a cut of its host. It moves with its host, has no mass and "
+            "carries the load). Assigned as self.mid, a clip with a mount (a push, screw_base, p_clip or tie_slot "
+            "row, or any row with fix=\"screw\" or fix=\"both\") registers it as mid_mount, a cut of its host. It moves with its host, has no mass and "
             "joins nothing in holds. A refusal is bad-clip, at the Clip line, naming the fix; at that line the host "
             "is not built yet, so a refusal there cannot check the row's mount (its wall, its engagement, its "
             "footprint on the face): the mount rule checks that when the model builds, and names the row that "
@@ -512,9 +516,15 @@ def _clips() -> tuple:
         "Choosing a row: by the host and its fixing, then the bundle, then the catalogue.",
         *_wrapped(
             "1. The host's process and how the clip is fixed. A printed part: TIE_SLOT (slots printed in the face; the "
-            "tie is all that is bought) or a push mount into a hole in it (a fir tree, HT_157_04130). A machined part: "
+            "tie is all that is bought) or a push mount into a hole in it (a fir tree, HT_157_04130; in a wall "
+            "thicker than its panel it prints a back pocket that warns, see the mount below). A machined part: "
             "HT_MB4A with fix=\"screw\" (tapped M3), or an adhesive base (HT_MB3A, HT_MB4A, HT_MB5A) on a flat clean "
-            "face under a light load. An extrusion: a T-slot clip. A sheet's edge: an edge clip. A cable that must be "
+            f"face under a light load. A sheet ({clr.SHEET_MAX.value:g}mm or under, sheet metal or thin plywood): a "
+            "push mount whose panel window holds its thickness (aicad catalog clip NAME prints it), a screw base with "
+            "fix=\"screw\" (a clearance hole and a nut behind), or an edge clip on its edge. Wood is a machined (cnc) "
+            "part: the same rows, but no source tests 3M's adhesive on wood, so an adhesive base there warns "
+            "clip-adhesive (surface) and a proposal never offers one: screw it (fix=\"screw\") or push a mount in. "
+            "An extrusion: a T-slot clip. A sheet's edge: an edge clip. A cable that must be "
             "held, not rested: a one-piece clip or a P-clip.", indent="  ", more="    "),
         *_wrapped(
             "2. The bundle. The cables through the clip make one bundle of diameter D (below); D must lie in the row's "
@@ -532,13 +542,16 @@ def _clips() -> tuple:
             "push: a hole at its window's middle (+ the [fits] hole allowance printed), and where the wall is thicker "
             "than the anchor's panel a pocket from the back, leaving a web at the panel's maximum: "
             f"{HT_157_04130.name} on 12mm 6061 gets {m.words}; HT_151_00229 on a 6mm printed plate {printed.words}. A wall under the "
-            "panel's minimum is refused; a fir tree in a wall deeper than its panel and envelope takes a blind hole.",
+            "panel's minimum is refused. A fir tree takes a blind hole instead of the pocket in a wall deeper than its "
+            f"panel's maximum plus the {BEHIND_LENGTH:g}mm behind it ({blind_text}); a snap-in row there is refused.",
             more="    "),
         *_wrapped(
             f"A back pocket roofs {pocket[0]:g} to {pocket[1]:g}mm across (the anchors' envelopes behind the panel), over "
             f"the {clr.BRIDGE_SPAN.value:g}mm a printed bridge spans (the fdm guide's, typical): a printed host thicker than "
-            "the panel warns potential-overhang on it, naming the clip's mount, the roof's span and the fixes: a fir "
-            "tree in a blind hole (no pocket), a TIE_SLOT, or the host printed with that face up. To keep it: "
+            f"the panel warns potential-overhang on it until a fir tree's blind hole takes over ({blind_text}; every "
+            "push row, fir trees too, gets the pocket below that), naming the clip's mount, the roof's span and the fixes: a fir "
+            f"tree in a wall over {blind_min:g}mm ({blind_row}: it takes a blind hole, no pocket), a TIE_SLOT, or the "
+            "host printed with that face up. To keep it: "
             "allow(\"potential-overhang\", on=self.mid_mount, reason=\"10.9mm bridge\"); on=self.mid, the clip, does "
             "not silence it.", more="    "),
         *_wrapped(
@@ -626,18 +639,66 @@ def _clips() -> tuple:
             "Paste the clip once, then each via edit it names (never one clip for each cable: they would overlap).",
             indent=""),
         *_wrapped(
-            "\"No clip offered\" says that no proposal could be checked, where along the span, and why. A cable whose "
-            "ends sit higher than any base's axis (the worked run's two cables with no clip, their ports at the bundle's "
-            "height; or a cable in a tall edge or T-slot clip, 13mm up and more, which does not mount on a flat plate) "
-            "gets \"no face under it within its clip's axis height and 2mm\", or the first row's own fault (\"no edge "
-            "it fits\"). Then bring the span down to a clip's reach: route it along a face, give it a stand-off (a block "
-            "to rest on), or move its ends down, and span offers again; or declare a clip yourself, taking a row from "
-            "Choosing a row. A clip that would run into a part or a cable beside it is tried along its span (every "
-            f"{clr.STEP.value:g}mm, up to a quarter of the spacing), then withheld, naming what is in the way: for a cable lying beside "
-            "it, share one clip for both by hand, or route them further apart. A shared span no one clip can serve "
-            "(a face on a part a member's via cannot name) says to share a clip by hand: one Clip on a face under "
-            "it, sized for the bundle, declared where each of them can name it, then that one clip in each one's via "
-            "between its ends.", indent=""),
+            "\"No clip offered for its span 0 ... at 225mm along it: <reason>\" says that no proposal could be "
+            "checked at that place along the span, and why; the span's own failure follows in the same line. A span "
+            "its cables share says \"No clip offered for ..., which a and b share: <reason>: share a clip by hand\" "
+            "(the last reason below). Each reason, and what to do:", indent=""),
+        *_wrapped(
+            "\"no straight near 225mm along it\": the place falls in a bend (an arc of the cable). Route the cable straighter, or give "
+            "span= with a reason.", indent="  - ", more="    "),
+        *_wrapped(
+            "\"no face under it within its clip's axis height and 2mm\": no face of the assembly's own parts lies "
+            "under the cable close enough (a cable whose ends sit higher than any base's axis: the worked run's two "
+            "cables with no clip, their ports at the bundle's height; a cable in a tall edge or T-slot clip, 13mm up "
+            "and more, which does not mount on a flat plate; a span crossing an empty gap). Bring the span down to a "
+            "clip's reach: route it along a face, move its ends down, or give it a stand-off, and span offers again; "
+            "or declare a clip yourself, taking a row from Choosing a row.", indent="  - ", more="    "),
+        *_wrapped(
+            "A stand-off is a small block of your own: a Part placed under the span with .at() (or joint()ed to the "
+            "base, so it moves with it), its top face a clip's axis height below the cable's axis (an HT_MB4A's "
+            "height H plus the cable's radius: 9.2mm for a 9mm cable), as wide as the clip's footprint. Build again: "
+            "span offers a clip on its +z face, for example Clip(\"HT_MB4A\", on=self.pad, face=\"+z\", ...).",
+            indent="    "),
+        *_wrapped(
+            "\"the nearest of P under it is an edge (a slot's lip, or a corner)\": the cable runs over a slot's "
+            "opening or past a part's corner. Put a clip on it by hand (a T-slot clip on its slot), or route it over a "
+            "face.", indent="  - ", more="    "),
+        *_wrapped(
+            "\"the face under it is on P, whose clip C's via can't name\": a clip is declared in its host's assembly, "
+            "and a cable's via names one there or in a sub-assembly below, exported. Declare the clip in P's assembly "
+            "and export it (self.port(\"c\", self.c)), or move the face's part into the cable's assembly.",
+            indent="  - ", more="    "),
+        *_wrapped(
+            "\"no face of P under it as a Clip line puts it\": the face found cannot be seated as a Clip line "
+            "reads it (a slanted face with another further out along its normal). Declare a clip yourself on a face "
+            "it can name.", indent="  - ", more="    "),
+        *_wrapped(
+            "\"no row mounts on P there (ROW: <fault>)\": the first row tried fails on that face, for its mount (it "
+            "runs off the face, the footprint leaves it, its screw would engage under 1·d, its insert is deeper than "
+            "the wall, no edge or T-slot it fits), its adhesive (clip-adhesive), its tie (it takes no catalogue tie) "
+            "or its window (it doesn't hold the bundle). Pick another face, or declare a row from Choosing a row that "
+            "passes there; aicad catalog clip NAME prints each window.", indent="  - ", more="    "),
+        *_wrapped(
+            f"\"no row's axis reaches the cable on P there within {clr.REACH.value:g}mm\": a face was found, but it "
+            "lies further below the cable than any row's axis height plus that, or the straight there is shorter than "
+            "any row is wide. Bring the span within a clip's reach (above), or declare a clip yourself.", indent="  - ", more="    "),
+        *_wrapped(
+            "\"its ROW on P would run into X (N mm³)\": a clip that would run into a part or a cable beside it is "
+            f"tried along its span (every {clr.STEP.value:g}mm, up to a quarter of the spacing), then withheld, naming "
+            "what is in the way. For a part: route the cable further from it, or declare a clip by hand where one "
+            "clears it (cables_ok's clear on that clip says how far to move it). For a cable lying beside it: share "
+            "one clip for both by hand (one Clip on a face under them, sized for their bundle, then that one clip in "
+            "each one's via), or route them further apart. For a clip another span line offers: paste that line "
+            "first, then build again, and span offers round it.", indent="  - ", more="    "),
+        *_wrapped(
+            "\"a span it makes can't turn at R\", \"a span it makes is Nmm, still over Lmm\", \"its spans pass "
+            "into P\", \"its spans would pass into X\": clips were found, but the spans they would make (checked "
+            "as cables_ok reads them once pasted) fail. Move the cable, or declare the clips by hand where the spans "
+            "between them turn, stay within their limit and keep clear.", indent="  - ", more="    "),
+        *_wrapped(
+            "\"share a clip by hand\" (a span two or more cables share, where no one clip can serve): one Clip on a "
+            "face under it, sized for the bundle, declared where each of them can name it, then that one clip in each "
+            "one's via between its ends (never one each).", indent="  - ", more="    "),
         "",
         *_wrapped(
             "The export: aicad export --format cables gives each cable's clips from end a, and the buy block lists the "

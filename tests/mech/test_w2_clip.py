@@ -599,7 +599,10 @@ def test_a_mounts_short_roof_is_a_bridge_and_a_wide_one_is_reported():
     assert "c_mount" in found.message, found.message
     # fix batch F (fix D re-review m7): it names the clip, the roof's span, the fixes and the one allow that works
     assert "c's mount's roof, 10.9mm across the print, more than the 10mm a printed bridge spans" in found.message
-    assert "a fir tree (it takes a blind hole, no pocket), a TIE_SLOT" in found.message, found.message
+    # fix batch F2 (F re-review I1): the fir tree takes a blind hole only in a wall over its panel's maximum plus the 15mm
+    # behind it, so the message says that wall (from the code), not just "a fir tree"
+    assert (f"a fir tree in a wall over {clr.blind_walls()['HT_157_04130']:g}mm (HT_157_04130: its panel's maximum plus "
+            "the 15mm behind it; it takes a blind hole, no pocket), a TIE_SLOT") in found.message, found.message
     assert 'allow(\'potential-overhang\', on=self.c_mount, reason="10.9mm bridge")' in found.message
     assert "(on=self.c does not cover it" in found.message, found.message
 

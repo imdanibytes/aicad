@@ -21,13 +21,15 @@ CLIP_RULES = ("fits", "tie", "mount", "adhesive", "hold")  # W2 spec §7: per cl
 @dataclass(frozen=True, eq=False)
 class CableRule(Declaration):
     """One of `cables_ok`'s per-cable rules (`RULES`) for `cable` (a `Cable` below `machine`), sampled over
-    `motions` (`by=`)."""
+    `motions` (`by=`). `alongside`: the other cables its rules read (`alongside`), wherever each is declared, so the
+    check cache keys them (`aicad.check_cache`: by its path below `machine`; one declared above it is never stored)."""
 
     machine: object = None
     cable: object = None
     rule: str = ""
     motions: tuple = ()
     down: tuple = (0.0, 0.0, -1.0)  # W2: gravity in `machine`'s axes (the span table's orientation)
+    alongside: tuple = ()
 
     def default_name(self) -> str:
         return f"cables_ok({short_name(self.cable)}): {self.rule}"
@@ -101,6 +103,29 @@ def cables_below(machine) -> tuple:
 def chains_of(cables) -> tuple:
     """The drag chains `cables` ride, once each, in order."""
     return tuple({id(c): c for cable in cables for c in cable.chains}.values())
+
+
+def alongside(cable) -> tuple:
+    """Every other cable in the model whose declaration `cable`'s rules read, in tree order, wherever it is declared
+    (`via` follows exports, so a cable above `cables_ok`'s assembly can pass a clip or ride a chain below it): those
+    through a catalogue clip it passes (their bundle's D sets its height in the clip, a span they share, its lane: W2
+    spec §5), those riding a chain it rides (the chain's layout lays its slot) and those joined to it through
+    junctions, in turn (the motors and the currents at their ends)."""
+    from aicad.parts.cables import _same, model_cables
+    from aicad.parts.clips import is_clip
+
+    others = model_cables(cable)
+    clips = [v for v in cable.via if is_clip(v)]
+    joined, todo = {id(cable)}, [cable]
+    while todo:
+        c = todo.pop()
+        for other in others:
+            if id(other) not in joined and any(_same(p, q) for p in c.ends for q in other.ends):
+                joined.add(id(other))
+                todo.append(other)
+    return tuple(o for o in others if o is not cable and (
+        id(o) in joined or any(v is k for v in o.via for k in clips)
+        or any(x is ch for x in o.chains for ch in cable.chains)))
 
 
 def chain_cables(chain) -> tuple:
@@ -403,8 +428,8 @@ def cables_ok(machine, *, by=(), down="-z") -> tuple:
                                  f"{short_name(m.part)}'s motion, which by= does not list: add its travel (exported: "
                                  f"self.<child>.travel) to cables_ok(self, by=[...])", code="bad-check-args",
                                  source=source)
-    out = [CableRule(machine, c, rule, motions, down_v, name=f"cables_ok({short_name(c)}): {rule}", source=source)
-           for c in cables for rule in RULES]
+    out = [CableRule(machine, c, rule, motions, down_v, alongside(c), name=f"cables_ok({short_name(c)}): {rule}",
+                     source=source) for c in cables for rule in RULES]
     for chain in chains_of(cables):
         out += [ChainRule(machine, chain, chain_cables(chain), rule, name=f"cables_ok({short_name(chain)}): {rule}", source=source)
                 for rule in CHAIN_RULES]

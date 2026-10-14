@@ -61,7 +61,10 @@ is not (its version is fixed, as for the build cache).
   inside a function;
 - a check of a belt or below one (`solved_by_owner`): its band is solved by its assembly, outside `N`;
 - a check whose subtree or declaration holds a value with no canonical form (a shape), or names a part outside
-  `N`'s subtree; one during which user code ran; one whose result has no exact JSON form (`verdicts.dump_check`);
+  `N`'s subtree (a `cables_ok` rule of a cable sharing a clip, a chain or a junction with a cable declared above `N`:
+  its declaration names every cable its rules read, `parts.cable_checks.alongside`, as a clip's and a chain's rules
+  name the cables through them); one during which user code ran; one whose result has no exact JSON form
+  (`verdicts.dump_check`);
 - the card rules (`run_follows`: milliseconds).
 
 A check that read project files (`read_project_file`) lists them in its entry, which replays only while each reads

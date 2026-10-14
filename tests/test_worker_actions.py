@@ -302,7 +302,7 @@ def test_the_test_action(worker, suite):
     ({"action": "render", "target": "x.py", "section": "xy"}, "section must be an object or null"),
     ({"action": "query", "target": "x.py", "selector": "a", "render": 1}, "render must be true or false"),
     ({"action": "export", "target": "x.py"}, "export needs a 'format' string"),
-    ({"action": "inspect", "target": "x.py", "path": 7}, "path must be a string or null"),
+    ({"action": "inspect", "target": "x.py", "path": 7}, "path must be a string, a non-empty list of strings or null"),
     ({"action": "catalog"}, "catalog needs a 'query' string"),
     ({"action": "test"}, "test needs a 'dir' string"),
     ({"action": "measure", "target": "x.py", "expr": "a", "colour": "red"},

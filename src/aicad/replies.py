@@ -338,6 +338,14 @@ def _args_lines(feature: dict) -> list[str]:
 
 
 def inspect_text(out: dict, root) -> list[str]:
+    if "results" in out:  # several paths (probe FINDINGS quick fix 13): each one's lines, an error as one line
+        lines = []
+        for item in out["results"]:
+            if "error" in item:
+                lines.append(f"{item['path']}: error: {item['error']['code']}: {item['error']['message']}")
+            else:
+                lines += inspect_text(item, root)
+        return lines
     kind, node = out["kind"], out["node"]
     if kind == "part":
         return _part_lines(node, root)

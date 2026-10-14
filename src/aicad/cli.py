@@ -3,7 +3,7 @@
 
     aicad build   TARGET [--checks] [--no-skills] [--only PREFIX,...] [--skip PREFIX,...]
                                               the build: a short part tree, then the text form
-    aicad inspect TARGET [PATH] [--checks]    the part tree, or the node at PATH
+    aicad inspect TARGET [PATH ...] [--checks] the part tree, or the node at each PATH (one build)
     aicad measure TARGET EXPR [EXPR ...] [--checks]
                                               a value with units, a line each
     aicad query   TARGET SELECTOR [--render] [--checks]
@@ -367,6 +367,7 @@ SKIP_HELP = ("do not run the checks (and card rules) whose names start with one 
 
 NO_SKILLS_HELP = ("leave the skills block (each skill's Check items) and the cards block out of the text; the JSON "
                   "keeps \"skills\" and \"cards\" (aicad test's text never has the blocks)")
+NO_SKILLS_NOOP_HELP = "accepted on every command; this one prints no skills block, so it changes nothing"
 
 
 def cmd_build(args) -> int:
@@ -389,12 +390,15 @@ def cmd_build(args) -> int:
 
 
 def cmd_inspect(args) -> int:
-    built = _build(args, "inspect", path=args.path, checks=args.checks)
+    """One path, or several from one build (each path's lines in order; exit 1 when any of them is an error)."""
+    path = None if not args.path else args.path[0] if len(args.path) == 1 else list(args.path)
+    built = _build(args, "inspect", path=path, checks=args.checks)
     if isinstance(built, int):
         return built
     result, out, root, _ = built
     lines = error_text(out["error"]) if "error" in out else inspect_text(out, root)
-    return _finish(args, result, out, root, lines)
+    code = _finish(args, result, out, root, lines)
+    return 1 if any("error" in item for item in out.get("results", ())) else code
 
 
 def cmd_measure(args) -> int:
@@ -690,8 +694,9 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--only", action="append", default=[], type=parse_prefixes, metavar="PREFIX,...", help=ONLY_HELP)
     cmd.add_argument("--skip", action="append", default=[], type=parse_prefixes, metavar="PREFIX,...", help=SKIP_HELP)
 
-    cmd = add("inspect", cmd_inspect, "the part tree, or the part, feature, port or face at PATH", [builds, limit])
-    cmd.add_argument("path", nargs="?", help="a dotted path, full or relative to the root part")
+    cmd = add("inspect", cmd_inspect, "the part tree, or the part, feature, port or face at PATH (several PATHs "
+              "inspect from one build, in order)", [builds, limit])
+    cmd.add_argument("path", nargs="*", help="a dotted path, full or relative to the root part")
     cmd.add_argument("--checks", action=argparse.BooleanOptionalAction, help=CHECKS_HELP)
 
     cmd = add("measure", cmd_measure, "measure one or more expressions from one build, a line each: a path's "
@@ -808,6 +813,13 @@ def parser() -> argparse.ArgumentParser:
     serve = mcp_sub.add_parser("serve", help="serve MCP (needs the mcp extra)", description="serve MCP")
     serve.add_argument("--stdio", action="store_true", required=True, help="over stdin/stdout (the only transport)")
     serve.set_defaults(handler=cmd_mcp_serve)
+    # probe FINDINGS quick fix 13: every command takes --no-skills, a no-op where it prints no skills block, so one
+    # habit fits every command line (the SCARA added it to inspect seven times: "unrecognized arguments")
+    for cmd in [*sub.choices.values(), serve]:
+        try:
+            cmd.add_argument("--no-skills", action="store_true", help=NO_SKILLS_NOOP_HELP)
+        except argparse.ArgumentError:  # build and test take it for real
+            pass
     return top
 
 

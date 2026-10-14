@@ -93,6 +93,19 @@ def seat_of(built, clip) -> Seat:
                         source=clip.source)
     n = clip.face
     p, given = _start(clip, built, host_built)
+    seat, facing = _seat_on(shape, n, p, given, clip.along)
+    if seat is None:
+        raise ClipError(_no_face(clip, facing, p, given), source=clip.source)
+    store[id(clip)] = seat
+    return seat
+
+
+def _seat_on(shape, n, p, given, u) -> tuple:
+    """`(seat or None, the planar faces facing n)`: a clip at `p` on `shape` (in its own axes), on its planar face whose
+    outward normal is `n`, crossed by the line through `p` along `n` (the one at `given` along it, else the outermost),
+    running along `u`; None when no such face is there. `seat_of`'s reading, and a proposal's (`seat_at`)."""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+
     base = tuple(c - _dot(p, n) * k for c, k in zip(p, n))  # the line's point on the plane through the origin
     hits, facing = [], []
     for face in faces_of(shape):
@@ -102,22 +115,24 @@ def seat_of(built, clip) -> Seat:
         if _dot(normal, n) < 1 - FACE_TOL:
             continue
         facing.append(face)
-        from OCP.BRepAdaptor import BRepAdaptor_Surface
-
         location = BRepAdaptor_Surface(face).Plane().Location()
         height = _dot((location.X(), location.Y(), location.Z()), n)
         q = tuple(b + height * k for b, k in zip(base, n))
         if BRepClass_FaceClassifier(face, gp_Pnt(*q), 1e-6).State() != TopAbs_OUT:
             hits.append((height, q, face))
     if not hits:
-        raise ClipError(_no_face(clip, facing, p, given), source=clip.source)
+        return None, facing
     height, q, face = (min(hits, key=lambda h: abs(h[0] - given)) if given is not None else max(hits,
                                                                                                key=lambda h: h[0]))
-    u = clip.along
-    v = _cross(n, u)
-    seat = Seat(q, u, v, n, face, _wall(shape, q, n))
-    store[id(clip)] = seat
-    return seat
+    return Seat(q, tuple(u), _cross(n, u), tuple(n), face, _wall(shape, q, n)), facing
+
+
+def seat_at(shape, n, p, u, given=None):
+    """Where a clip declared at `p` (the host's own axes; `given` its coordinate along `n`, None: left out, the
+    outermost face) on the face of `shape` (the host's own body, before any cut) facing `n`, running along `u`, would
+    sit (`Seat`), as `seat_of` reads it once declared; None when no such face lies under it (W2 spec §8: a span's
+    proposal is read where its pasted line puts it)."""
+    return _seat_on(shape, n, p, given, u)[0]
 
 
 def _wall(shape, q, n) -> float:

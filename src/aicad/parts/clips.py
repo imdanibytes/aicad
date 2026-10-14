@@ -328,19 +328,16 @@ class Clip(Part):
     @property
     def width(self) -> float:
         """mm: its length along the cable, the straight the cable keeps through it (a tie slot's: its slot's)."""
-        if self.spec.family == "tie_slot":
-            from aicad.parts.clip_rules import tie_slot
+        from aicad.parts.clip_rules import clip_width
 
-            return tie_slot(self._tie.width.value, self._tie.thickness.value)[0]
-        return self.spec.width.value
+        return clip_width(self.spec, self._tie)
 
     def axis(self, bundle: float) -> float:
         """mm: the cable's axis over the face for a bundle of `bundle` mm: its seat plus D/2 for a clip the cable
-        rests on (W2 spec §4: H + D/2 on a tie base), its opening's centre for one that holds it."""
-        s = self.spec
-        if s.axis_fixed is not None:
-            return s.axis_fixed
-        return (s.height.value if s.height is not None else 0.0) + bundle / 2
+        rests on (W2 spec §4: H + D/2 on a tie base), its opening's centre for one that holds it (`clip_axis`)."""
+        from aicad.parts.clip_rules import clip_axis
+
+        return clip_axis(self.spec, bundle)
 
 
 class MountCut(Cut):

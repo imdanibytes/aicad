@@ -713,6 +713,14 @@ BUNDLE_TIES = Factor(305.0, FAA_SPAN)
 MOVING_SPAN = Factor(300.0, ALLPCB)
 LEAD_IN = ((12.7, 25.0), (25.4, 51.0), (math.inf, 76.0))  # NASA_LEAD: (bundle under, first clip at least)
 STEEP = Factor(45.0, AICAD_VERTICAL)  # deg
+AICAD_PROPOSAL = Source("aicad's own proposal geometry", "a proposed clip goes on a planar face square to the run "
+                        "(its normal within about 3deg of square: |n.t| at most 0.05), the cable's axis no further from it "
+                        "than the clip's own axis height plus 2mm; a face whose normal is within about 45deg of up "
+                        "(n.down under -0.7) is under the cable, and is preferred", "typical",
+                        note="W2 spec §8: the 2mm is aicad's own allowance; the angles are aicad's")
+REACH = Factor(2.0, AICAD_PROPOSAL)  # mm past the clip's axis height a proposal's face may lie from the cable's axis
+SQUARE = Factor(0.05, AICAD_PROPOSAL)  # |n·t| at most this: the face is square to the run
+UNDER = Factor(-0.7, AICAD_PROPOSAL)  # n·down under this: the face looks up, under the cable
 
 
 def span_limit(d: float, vertical: bool, stated: float | None = None) -> tuple:
@@ -733,6 +741,23 @@ def lead_in(bundle: float) -> float:
     """mm: how far from a terminal its first clip should be at least (NASA Table 9-2's lower bound): 25mm for a bundle
     under 12.7mm, 51mm up to 25.4mm, 76mm above."""
     return next(at for under, at in LEAD_IN if bundle < under)
+
+
+def clip_axis(spec, bundle: float) -> float:
+    """mm: the cable's axis over the face in a clip of `spec` for a bundle `bundle` mm across (W2 spec §4): its opening's
+    centre for one that holds the cable (`axis_fixed`), else its seat plus D/2 (H + D/2 on a tie base). `Clip.axis`
+    and a span's proposals read this one rule."""
+    if spec.axis_fixed is not None:
+        return spec.axis_fixed
+    return (spec.height.value if spec.height is not None else 0.0) + bundle / 2
+
+
+def clip_width(spec, tie) -> float:
+    """mm: a clip of `spec` along the cable, the straight the cable keeps through it (W2 spec §4): its row's width, a
+    printed tie slot's its slot's for `tie` (`tie_slot`). `Clip.width` and a span's proposals read this one rule."""
+    if spec.family == "tie_slot":
+        return tie_slot(tie.width.value, tie.thickness.value)[0]
+    return spec.width.value
 
 
 def proposal_count(length: float, limit: float) -> int:

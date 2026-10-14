@@ -43,13 +43,25 @@ CUT_SUM = ("# cut mm = (free mm - taut mm) x (1 + slack) + taut mm + chain mm + 
            "+ end a mm + end b mm + loop mm, rounded up to 10mm (never down); free mm the free spans at their worst, "
            "the bound in, less the bracket-to-clamp spans (clamps mm); taut mm the part of it on still spans between "
            "supports, which takes no slack; a stock lead or a length= cable is not cut")
-# the to-buy block's clip lines (W2 spec §9; fix T7 m5), said under it when the model has catalogue clips
-CLIPS_NOTE = ("# clips: one per catalogue clip, by row (a printed TIE_SLOT is its host's own feature: none bought); "
-              "ties: one per tie-based clip, by row; screws: one per screwed mount, by size and length under the head "
-              "(ISO 4762): MxL where the hole goes through, the clip's base (unpublished at its hole) taken at the "
-              "clip's full height, so its tip may stand that much proud; length to suit where a blind tapped hole, a "
-              "T-nut's slot floor or an insert's hole stops it: the clip's base at its hole plus the range given (each "
-              "mount line says why); nuts (ISO 4032), T-nuts and heat-set inserts one per screw that takes one")
+# the to-buy block's clip lines (W2 spec §9; fix T7 m5), said under it for the lines it has (`clips_note`)
+CLIPS_NOTE = {
+    "clips": "clips: one per catalogue clip, by row (a printed TIE_SLOT is its host's own feature: none bought)",
+    "no clips": "clips: none bought (a printed TIE_SLOT is its host's own feature)",
+    "ties": "ties: one per tie-based clip, by row",
+    "screws": "screws: one per screwed mount, by size and length under the head (ISO 4762): MxL where the hole goes "
+              "through, the clip's base (unpublished at its hole) taken at the clip's full height, so its tip may "
+              "stand that much proud; length to suit where a blind tapped hole, a T-nut's slot floor or an insert's "
+              "hole stops it: the clip's base at its hole plus the range given (each mount line says why); nuts (ISO "
+              "4032), T-nuts and heat-set inserts one per screw that takes one"}
+
+
+def clips_note(rows: dict, ties: dict, hardware: dict) -> str:
+    """The footnote under the to-buy block, explaining only the clip, tie and screw lines the block has (a plotter's
+    printed tie slots buy no clip and no screw: its note says so, and explains its ties)."""
+    parts = ["clips" if rows else "no clips", *(["ties"] if ties else []), *(["screws"] if hardware else [])]
+    return "# " + "; ".join(CLIPS_NOTE[p] for p in parts)
+
+
 # how a record's provenance reads on the cut list
 SAID = {"datasheet": "sourced", "typical": "typical", "declared": "parameter", "measured": "measured",
         "derived": "derived", "refused": "refused"}
@@ -196,8 +208,8 @@ def cut_list(root: str, records: dict, chains: list, warnings: list, clips: list
         lines.append("# not bought by the metre: " + "; ".join(kept))
     lines.append("# metres: each cut plus its A-620 band (a cut may come out that much long, never short); terminals "
                  "one per cable end, their crimp contacts not listed; ferrules one on each conductor")
-    if clips:
-        lines.append(CLIPS_NOTE)
+    if rows or ties or hardware:
+        lines.append(clips_note(rows, ties, hardware))
     lines += ["", "# chains", "chain\tspec\tlayout\tslots\tseparator\tfill"]
     for got in sorted(chains, key=lambda g: g["chain"].value):
         lines.append("\t".join((got["chain"].value, got["chain"].source, got["layout"].value, got["slots"].value,

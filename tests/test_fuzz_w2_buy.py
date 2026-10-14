@@ -54,7 +54,13 @@ def test_the_to_buy_block_counts_each_clip_tie_and_screw(clips):
         assert got[name] == (n, UNITS[kind]), (name, got[name])
     assert set(got) == {*rows, *ties, *(name for _, name in hardware)}
     assert "TIE_SLOT" not in got
-    assert ("# clips: one per catalogue clip, by row" in text) == bool(clips)
+    # fix batch F (fix C re-review m3): the footnote explains only the lines the block has (a plotter's printed tie slots
+    # buy no clip and no screw), and names none of them when nothing is bought
+    notes = [line for line in text.splitlines() if line.startswith("# clips:")]
+    assert len(notes) == bool(rows or ties or hardware), notes
+    assert ("# clips: one per catalogue clip, by row" in text) == bool(rows)
+    assert ("; ties: one per tie-based clip" in text) == bool(ties and notes)
+    assert ("; screws: one per screwed mount" in text) == bool(hardware)
 
 
 SCREWED = sorted(n for n, c in CLIPS.items() if c.fixing is not None)

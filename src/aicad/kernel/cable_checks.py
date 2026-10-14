@@ -1079,7 +1079,8 @@ def _length(node, decl, f: Facts):
               Input("mm2", "" if spec.mm2 is None else spec.mm2.value, _kind(spec.mm2), _source(spec.mm2, spec.source)),
               Input("od", Quantity(spec.od.value, "length"), _kind(spec.od), _source(spec.od, spec.source)),
               Input("free", Quantity(t["free"], "length"), "derived",
-                    "the free spans at their worst, the bound in; the taut input part of it, cut with no slack"),
+                    "all the free spans at their worst, the bound in, the still ones between supports too; the taut "
+                    "input is the part of it cut with no slack"),
               Input("worst", worst or "", "derived", "the longest pose sampled"),
               Input("shortest", shortest or "", "derived", "the shortest pose sampled"),
               Input("bound", Quantity(f.bound, "length"), "derived",

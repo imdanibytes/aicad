@@ -89,10 +89,12 @@ def _number(cell: str) -> float:
 
 def _adds_up(row: dict) -> None:
     """(free - taut)·(1 + slack) + taut + chain + clamps + clips + lanes + end a + end b + loop, rounded up to 10mm,
-    from the row's own cells (each to 0.1mm: within their rounding)."""
+    from the row's own cells. Each cell is printed to 0.1mm, so the sum from them is within half a cell of each term's
+    weight (free 1 + slack, taut slack, the rest 1) of the true sum: never short by more than that rounding."""
     free, slack, taut, *rest, cut = (_number(row[h]) for h in TERMS)
     exact = (free - taut) * (1 + slack) + taut + sum(rest)
-    assert exact - 1 <= cut < exact + 10 + 1e-9 and cut % 10 == 0, (row, exact)
+    rounding = 0.05 * (1 + 2 * slack + len(rest))
+    assert exact - rounding <= cut < exact + 10 + rounding and cut % 10 == 0, (row, exact)
 
 
 @pytest.fixture(scope="module")
@@ -123,7 +125,8 @@ def test_a_taut_spans_cut_adds_up_from_its_cut_list_row(two_clips):
              + v["lanes"] + v["end a"] + v["end b"] + v["loop"])
     assert v["cut"] == cr.round_up(exact)
     assert f"free {v['free']:.1f}mm (52mm of it taut: no slack) " in length.message, length.message
-    assert "the taut input part of it" in next(i.source for i in length.inputs if i.name == "free")
+    free_source = next(i.source for i in length.inputs if i.name == "free")
+    assert "the taut input is the part of it cut with no slack" in free_source
     # the formula, under the rows, names the columns it adds
     assert "\n\n# cut mm = (free mm - taut mm) x (1 + slack) + taut mm + chain mm + clamps mm + clips mm + lanes mm " \
            "+ end a mm + end b mm + loop mm, rounded up to 10mm" in text, text

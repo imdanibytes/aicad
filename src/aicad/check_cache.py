@@ -70,11 +70,16 @@ is not (its version is fixed, as for the build cache).
   check over `N`'s tree is measured every build (`no_interference`, `turns`, `reach`, `holds`, the clip and cable
   rules: any of them may read that body), not only `cables_ok`. A check that reads a cable outside `N`'s tree
   names it in its declaration: a `cables_ok` rule names every cable its rules read (`parts.cable_checks.alongside`),
-  a clip's and a chain's rules the cables through them. A tree with no cable of its own reads no cable body, so a
-  clip or a chain in it that an outer cable passes leaves its checks keyed (the router's `x`: its clips and chain
-  carry the root's cables, its own checks never read them); one during which user code ran; one whose result has
-  no exact JSON form (`verdicts.dump_check`);
+  a clip's and a chain's rules the cables through them;
+- a check during which user code ran, or whose result has no exact JSON form (`verdicts.dump_check`);
 - the card rules (`run_follows`: milliseconds).
+
+A tree with no cable of its own reads no cable body, so a clip or a chain in it that an outer cable passes leaves its
+checks keyed (the router's `x`: its clips and chain carry the root's cables, its own checks never read them). The one
+thing such a cable moves there is a bundle's width, and it reaches a host only through the host's mount cut (a tie
+slot's two slots sit a bundle's width apart): the build cache keys that cut by `mount_key`'s shapes, exact, and the
+cut's digest is in the host's identity here, so a changed bundle changes the host's key and re-measures its checks
+(`tests/mech/test_w2_check_cache.py`, a printed host with a `TIE_SLOT` in a cable-free sub-assembly).
 
 A check that read project files (`read_project_file`) lists them in its entry, which replays only while each reads
 the same (`verdicts._unchanged`), as the whole build's verdicts do. The lints run again whenever the whole build's

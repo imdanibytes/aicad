@@ -27,14 +27,15 @@ def _write(root: pathlib.Path, state) -> None:
 
 @given(st.lists(STATES, min_size=2, max_size=3))
 def test_a_cached_build_under_an_outer_cable_equals_a_fresh_one(states):
-    root = pathlib.Path(tempfile.mkdtemp()) / "rig"
-    (root / "parts").mkdir(parents=True)
-    (root / "project.toml").write_text('[project]\nprocess = "cnc"\n')
-    cache = BuildCache(None)
-    for state in states:
-        _write(root, state)
-        cached, fresh = build_file("parts/run.py", root=root, cache=cache), build_file("parts/run.py", root=root)
-        assert _results(cached) == _results(fresh), state
-        if state is not None and cached.check_cache is not None:  # z shapes sp (or shares a clip): never stored
-            assert not [m for m in cached.check_cache["misses"] + cached.check_cache["hits"]
-                        if m.startswith("top.sub:")], cached.check_cache
+    with tempfile.TemporaryDirectory() as tmp:  # one per example, removed with it (fix batch F: it used to leak)
+        root = pathlib.Path(tmp) / "rig"
+        (root / "parts").mkdir(parents=True)
+        (root / "project.toml").write_text('[project]\nprocess = "cnc"\n')
+        cache = BuildCache(None)
+        for state in states:
+            _write(root, state)
+            cached, fresh = build_file("parts/run.py", root=root, cache=cache), build_file("parts/run.py", root=root)
+            assert _results(cached) == _results(fresh), state
+            if state is not None and cached.check_cache is not None:  # z shapes sp (or shares a clip): never stored
+                assert not [m for m in cached.check_cache["misses"] + cached.check_cache["hits"]
+                            if m.startswith("top.sub:")], cached.check_cache

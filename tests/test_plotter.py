@@ -136,4 +136,9 @@ def test_its_cut_list_exports(result, tmp_path):
     assert "\nplotter.servo_cable\tCF9_3X014\t3\t0.14\t4 (sourced)\t" in text, text[:600]
     # W2 Task 7: its two printed tie slots buy no clip, a tie each
     assert buy["HT_T18R"] == "2" and "TIE_SLOT" not in buy, buy
+    # fix batch F (fix C re-review m3): its footnote explains the ties it buys and not the screws, nuts and inserts it
+    # buys none of
+    [note] = [line for line in text.splitlines() if line.startswith("# clips:")]
+    assert note.startswith("# clips: none bought (a printed TIE_SLOT is its host's own feature); ties: one per") \
+        and "screws" not in note, note
     assert "# not bought by the metre: plotter.servo_lead" in text

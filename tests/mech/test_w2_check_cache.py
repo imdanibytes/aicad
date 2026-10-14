@@ -198,7 +198,7 @@ def test_a_root_cables_spec_through_a_sub_assemblys_clips_never_replays_stale(tm
     checks = {c.name: c for c in result.checks}
     assert "R54" in checks["cables_ok(sp): turn"].message, checks["cables_ok(sp): turn"].message
     assert "cut 510mm" in checks["cables_ok(sp): length"].message, checks["cables_ok(sp): length"].message
-    why = _uncached(result)  # fix batch B2: the sub's clips name z in their identity, so its whole tree is uncached
+    why = _uncached(result)  # fix batch B2: sp's identity names z (`Cable.cache_mates`): the sub's tree is uncached
     assert why.get("top.sub: cables_ok(sp): length") == "a part in its tree names a part above it", why
     edit(spec="CF10_4X05C")  # and back
 
@@ -455,3 +455,98 @@ def test_a_sub_assembly_with_no_cable_of_its_own_stays_keyed_beside_an_outer_cab
     stats = first.check_cache
     assert not [k for k, _ in stats["uncached"] if k.startswith("top.sub:")], stats["uncached"]
     assert {"top.sub: no_interference(base, blk)", "top.sub: no_interference(b, blk)"} <= set(stats["hits"]), stats
+
+
+# --- a printed host's tie slots: a cable-free sub-assembly whose host's cut a root cable's bundle sizes (fix batch F) --
+# `Base` below is printed and carries a TIE_SLOT clip; the sub declares no cable, so its tree holds no cable body and its
+# checks stay keyed. The one thing a root cable moves there is the slots' distance apart (the bundle's width), and that
+# reaches the host only through its mount cut, which the build cache keys by `mount_key`'s shapes: a changed bundle moves
+# the cut, so the check over the host re-measures; an edit that moves nothing replays it.
+TIE_HOST = """\
+from aicad import Assembly, Box, Datum, Part, mm, no_interference, xyz
+from aicad.parts import FERRULE_05, FERRULE_15, JST_XH, Cable, Clip
+
+
+class Base(Part):
+    process = "fdm"
+    material = "petg"
+
+    def build(self):
+        self.body = Box(500 * mm, 300 * mm, 12 * mm).at(0 * mm, 0 * mm, -12 * mm)
+        self.t1_frame = Datum.frame(at=(-220 * mm, 30 * mm, 4.5 * mm), normal="+x")
+        self.port("t1", self.t1_frame, hardware=FERRULE_15)
+        self.t2_frame = Datum.frame(at=(-220 * mm, -30 * mm, 3.5 * mm), normal="+x")
+        self.port("t2", self.t2_frame, hardware=FERRULE_05)
+        for name, y in (("j1", 15), ("j2", -15)):
+            setattr(self, f"{{name}}_frame", Datum.frame(at=(220 * mm, y * mm, 20 * mm), normal="-x"))
+            self.port(name, getattr(self, f"{{name}}_frame"), hardware=JST_XH)
+
+
+class Blk(Part):
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(4 * mm, 8 * mm, 6 * mm).at(0 * mm, 6 * mm, -4 * mm)
+
+
+class Sub(Assembly):
+    def build(self):
+        self.base = Base()
+        self.blk = Blk()
+        self.t = Clip("TIE_SLOT", on=self.base, face="+z", at=xyz(x=0 * mm, y=0 * mm), along="x", tie="HT_T50R")
+        self.port("t", self.t)
+        self.port("j1", self.base.j1)
+        self.port("t1", self.base.t1)
+        self.port("j2", self.base.j2)
+        self.port("t2", self.base.t2)
+
+    def checks(self):
+        yield no_interference(self.base, self.blk)
+
+
+class Top(Assembly):
+    def build(self):
+        self.sub = Sub()
+{z}
+
+
+__main_part__ = Top
+"""
+TIE_Z = '        self.z = Cable("{spec}", ends=(self.sub.j2, self.sub.t2), via=[self.sub.t])\n{y}'
+TIE_Y = '        self.y = Cable("CF10_4G15C", ends=(self.sub.j1, self.sub.t1), via=[self.sub.t])'
+
+
+def test_a_printed_hosts_tie_slots_follow_a_root_cables_bundle_in_a_cable_free_sub(tmp_path):
+    """The sub holds no cable, so its check over the host stays keyed; the root's z, then a second root cable joining
+    the clip, widen the bundle and move the slots: `no_interference(base, blk)` re-measures each time (a miss, never a
+    stale hit) and its overlap changes; an edit that changes nothing (a comment) replays it."""
+    root, cache = tmp_path / "tie", BuildCache(None)
+    state = {"spec": "CF10_4X05C", "y": ""}
+
+    def write():
+        (root / "parts").mkdir(parents=True, exist_ok=True)
+        (root / "parts" / "run.py").write_text(TIE_HOST.replace("{z}", TIE_Z.format(**state))
+                                               .replace("{{", "{").replace("}}", "}"))
+        (root / "project.toml").write_text('[project]\nprocess = "fdm"\n')
+
+    def edit(**changes):
+        state.update(changes)
+        write()
+        cached, fresh = build_file("parts/run.py", root=root, cache=cache), build_file("parts/run.py", root=root)
+        assert not [d for d in fresh.diagnostics if d.level == "error"], [d.message for d in fresh.diagnostics]
+        assert _results(cached) == _results(fresh)
+        return cached
+
+    write()
+    build_file("parts/run.py", root=root, cache=cache)
+    messages = [{c.name: c for c in build_file("parts/run.py", root=root).checks}["no_interference(base, blk)"].message]
+    wider = edit(spec="CF10_4G15C")
+    joined = edit(y=TIE_Y)
+    for result in (wider, joined):
+        assert "top.sub: no_interference(base, blk)" in result.check_cache["misses"], result.check_cache
+        assert not [k for k, _ in result.check_cache["uncached"] if k.startswith("top.sub:")], result.check_cache
+        messages.append({c.name: c for c in result.checks}["no_interference(base, blk)"].message)
+    assert len(set(messages)) == 3, messages  # each bundle puts the slots, and so the overlap, somewhere else
+    same = edit(y=TIE_Y + "  # no-op")
+    assert "top.sub: no_interference(base, blk)" in same.check_cache["hits"], same.check_cache

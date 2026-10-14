@@ -86,7 +86,8 @@ cut's digest is in the host's identity here, so a changed bundle changes the hos
 
 A check that read project files (`read_project_file`) lists them in its entry, which replays only while each reads
 the same (`verdicts._unchanged`), as the whole build's verdicts do. The lints run again whenever the whole build's
-verdicts miss (a tenth of a second on the plotter).
+verdicts miss (a tenth of a second on the plotter; about 2s on the router, R2's CNC lints read every machined
+body's B-rep).
 
 Assumed, as the whole build's verdicts assume: a check is a function of its inputs (`Part.checks()`' contract: no
 clock, environment or file opened directly), aicad's evaluation is deterministic (the build cache's bodies are), and

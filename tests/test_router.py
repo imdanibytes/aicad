@@ -130,6 +130,24 @@ def test_every_carriage_screw_is_reached_in_its_build_state(router):
                                          "it; along +z 57mm, clear, cutter with it (joint() alone))"), said
 
 
+def test_its_machined_parts_pass_the_cnc_lints(router):
+    """R2 Task 11 (spec §9): every machined part linted, no CNC error or warning left (the base's 0.076mm wall between
+    a foot's M6 tap and a bracket's M5 fixed by moving the foot; every drill relief leaves 2.5mm or more), and the
+    infos the docstring names: X's motor plate's two 27.4deg knife edges, the beds' rail datums, the parts machined in
+    three or four setups."""
+    cnc = [d for d in router.diagnostics if d.code.startswith("cnc-") or d.code == "rail-datum"]
+    assert not [d for d in cnc if d.level in ("error", "warning")], [d.message for d in cnc if d.level != "info"]
+    [knife] = [d for d in cnc if d.code == "cnc-acute-edge"]
+    assert knife.path == "router.x.mplate" and "a knife edge, 27.4deg of material (2 edges)" in knife.message, \
+        knife.message
+    datums = [d for d in cnc if d.code == "rail-datum"]
+    assert sorted(d.path for d in datums) == ["router.x.bed", "router.x.z.bed", "router.y.bed"], datums
+    assert all("rails[0] and rails[1] stand on one of its planes: skim it flat to 0.025mm per 200mm" in d.message
+               for d in datums), [d.message for d in datums]
+    assert {d.path for d in cnc if d.code == "cnc-setups"} == {"router.y.plate", "router.x.plate",
+                                                                 "router.x.z.plate", "router.x.bed"}
+
+
 def test_the_motor_plates_follow_the_nema_23_card(router):
     card = [c for c in router.checks if c.name.startswith("nema_motor NEMA 23")]
     assert len(card) == 6 and {c.path.rsplit(".", 1)[0] for c in card} == set(STAGES), [c.path for c in card]
@@ -217,9 +235,10 @@ def test_the_documented_moved_pose_builds_and_covers_its_area(moved):
     # R1 batch 9: was 7.83kg; the beds' floor counterbores are deeper (7.5mm, so a stock M5x12 takes a T-nut). W1
     # Task 4: 7.83kg again: the open-channel chain weighs what the envelope did, its web on the bend's inside. W1
     # Task 9: 7.95kg with the cables, the wider chain, the mast and the post. W1 Task 9b: 7.97kg with X's and Y's
-    # cables, the riser and the mast down the plate's back face
-    assert "feet[2] 7.97kg under NEWPORT_M_SA2_FT_70's 8kg to 12kg per foot" in others[0].message, others[0].message
-    assert "feet[2] carries 7.97kg" in _flat(DOC)
+    # cables, the riser and the mast down the plate's back face. R2 Task 11: 7.95kg, the back right foot 3mm further
+    # back (y 253: its M6 tap left 0.076mm to the bracket's M5, cnc-thin-wall)
+    assert "feet[2] 7.95kg under NEWPORT_M_SA2_FT_70's 8kg to 12kg per foot" in others[0].message, others[0].message
+    assert "feet[2] carries 7.95kg" in _flat(DOC)
 
 
 # --- W1 Task 9: the cables ---------------------------------------------------------------------------------------

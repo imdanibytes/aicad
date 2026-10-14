@@ -427,7 +427,10 @@ def test_each_registered_lint_matches_its_implementation():
             "potential-overhang", "exceeds-build-volume", "unused-port", "load-unsupported",
             "load-unstated", "internal-void", "load-path",  # load-path: the mech kit's (D1 Task 7)
             # R2 Task 10: the CNC lints from features
-            "cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread"} == set(LINTS)
+            "cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread",
+            # R2 Task 11: from the B-rep, and the rail datum
+            "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut", "cnc-setups", "cnc-stock",
+            "cnc-acute-edge", "rail-datum"} == set(LINTS)
     for code, info in LINTS.items():
         assert info.code == code
         body = tuple(kind for kind, process in PROCESSES.items() if code in process.lints)

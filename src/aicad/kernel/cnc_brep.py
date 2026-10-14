@@ -1,0 +1,791 @@
+"""The CNC lints read from the B-rep (R2 spec §6 as amended by the feasibility study's items 24–28), on one `cnc`
+part's body as modelled (local coordinates), graded by `aicad.cnc_rules`. Setup directions are the part's six local
+axes (the machining STEP is in the part's own axes).
+
+- **Reach** (`_Reach`): a face is reached from a direction d when none of its samples' normals faces away from d and a
+  ray from each sample (nudged 0.01mm off the face and along d) along d leaves the part (Regli et al.; the spec's ray
+  rule). `cnc-undercut` (error): a face no direction reaches. A slot open at both ends reads as reached along it, so a
+  T-slot cutter must be named (the allow says which). `cnc-setups` (info): the fewest directions that reach every
+  reached face, an exact set cover of at most 6, when more than 2 (a design choice, labelled).
+- **Inside corners** (`_corners`): a concave line edge along a setup axis between two faces parallel to it is sharp
+  (r = 0, an error: no dog-bone or T-bone leaves one); a concave cylinder along an axis gives its radius (a warning
+  under max(h/3, 1.25·r_tool) with `[cnc] cutter=`, else under h/3, h its depth along the axis). A concave edge one
+  of whose faces, near it, is reached along its own normal is a floor edge for another setup, not a corner (the
+  study's filter: it drops an open notch's back corners, which the notch's open side's setup cuts). `Holes` faces
+  are never corners: holes come from their specs.
+- **Pockets** (`_pockets`, `cnc-pocket-depth`, a warning past 4 x): a floor is a planar face facing a setup axis,
+  below the part's top along it, reached along it, not made by `Holes`. Its cavity is read in the section halfway
+  between the floor and the next level facing the axis (the next floor, or the top): the air there, the component over
+  the floor (`_cavity`). Its width is the least of the double-normal chords across it between its walls
+  (`BRepExtrema_DistShapeShape` of each pair of wall faces, a chord kept when it leaves each end inside that end's
+  normal cone: a face's normal, an edge's or a vertex's adjacent faces' cone, `_in_cone`), a concave cylinder's own
+  diameter where it spans half a turn or more (a dog-bone, a slot's end), and the diameter of the largest circle
+  inscribed in the cavity within the part's box (`_inscribed`: a pocket with no facing walls, a triangle or a taper,
+  has a width; and where the double normal reads a length, the inscribed circle is the smaller). `Holes` faces are
+  never walls or chord ends. Its depth is from the part's top along the axis.
+- **Walls** (`_walls`, `cnc-thin-wall`): the double-normal chords through material between every pair of faces whose
+  boxes lie within the warn line (faces sharing an edge or a vertex skipped), each end in its normal cone; a tapped
+  hole's wall grown to its thread's major diameter (the study's checker: the router base's taps leave 0.076mm).
+  Metal warns under 0.8mm and errs under 0.5mm; plastic (and wood, assumed) 1.5 and 1.0 (Hubs).
+- **Knife edges** (`_acute`, `cnc-acute-edge`, an info): an edge whose material angle is under 45°, from its two faces'
+  normals at its middle (exact for planes and cylinders).
+- **Stock** (`_stock`, `cnc-stock`, an info, metal only): the part's box against Gleich C250's cast-plate grid
+  (thickness on the grid: the plate as it comes; else faced from the next size past it plus Hubs' 3mm; past 30mm
+  rolled plate), with the part's mass against its blank's.
+
+`BRepExtrema_DistShapeShape` puts a face pair's minimum on their vertices or edges (documented semantics, the study's
+item 6): an end is judged by the cone of the faces at its support, never by the support's type alone."""
+import itertools
+import math
+from dataclasses import dataclass, field
+
+import numpy as np
+from OCP.BRep import BRep_Tool
+from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut
+from OCP.BRepBndLib import BRepBndLib
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeVertex
+from OCP.BRepClass import BRepClass_FaceClassifier
+from OCP.BRepClass3d import BRepClass3d_SolidClassifier
+from OCP.BRepExtrema import BRepExtrema_DistShapeShape, BRepExtrema_SupportType
+from OCP.BRepGProp import BRepGProp_Face
+from OCP.BRepTools import BRepTools
+from OCP.Bnd import Bnd_Box
+from OCP.GeomAbs import GeomAbs_Circle, GeomAbs_Cylinder, GeomAbs_Line, GeomAbs_Plane
+from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
+from OCP.IntTools import IntTools_FClass2d
+from OCP.ShapeAnalysis import ShapeAnalysis_Surface
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_IN, TopAbs_ON, TopAbs_OUT, TopAbs_VERTEX
+from OCP.TopExp import TopExp_Explorer
+from OCP.TopoDS import TopoDS
+from OCP.gp import gp_Dir, gp_Lin, gp_Pln, gp_Pnt, gp_Pnt2d, gp_Vec
+
+from aicad.kernel.faces import FaceKey, faces_of, plane_normal
+
+AXES = ((0.0, 0.0, 1.0), (0.0, 0.0, -1.0), (1.0, 0.0, 0.0), (-1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, -1.0, 0.0))
+AXIS_NAMES = ("+z", "-z", "+x", "-x", "+y", "-y")
+GRID = 3  # samples a side on a face for the reach rays (a 3 x 3 grid, refined to 5 x 5 when none lands on it)
+NUDGE = 0.01  # mm: a reach ray starts this far off its face and along its direction
+COS = 0.9999  # a direction this close to another is it (0.8deg)
+CONE_TOL = 1e-4
+BIG = 1e4
+
+
+def _v(p) -> np.ndarray:
+    return np.array((p.X(), p.Y(), p.Z()))
+
+
+def _unit(v) -> np.ndarray:
+    n = float(np.linalg.norm(v))
+    return v / n if n > 0 else v
+
+
+def _box(shape) -> Bnd_Box:
+    box = Bnd_Box()
+    BRepBndLib.Add_s(shape, box, False)
+    return box
+
+
+@dataclass(eq=False)
+class _Face:
+    """One face of the body: its `kind` ("plane", "cyl", "other"), outward `n` (a plane's), a cylinder's `axis`,
+    `centre` (a point on the axis) and `r`, whether it is `concave` (its axis on the material's outside: a fillet, a
+    bore), its `box`, whether a `Holes` feature made it (`hole`) and how much its wall grows at a thread's major
+    diameter (`grow`, a tapped hole's P/2-ish: (d - drill)/2)."""
+
+    face: object
+    kind: str
+    n: np.ndarray | None
+    axis: np.ndarray | None
+    centre: np.ndarray | None
+    r: float
+    concave: bool
+    box: Bnd_Box
+    hole: bool
+    grow: float
+    index: int
+    offset: float = 0.0  # a plane's: its outward normal dotted with a point on it
+
+
+@dataclass(eq=False)
+class Body:
+    """A `cnc` body as the B-rep lints read it, made once (`read`): its faces, edge and vertex adjacency, rays, a
+    classifier, its box."""
+
+    shape: object
+    faces: list
+    by_key: dict
+    edge_faces: dict  # FaceKey(edge) -> the records of the faces it bounds
+    vertex_faces: dict  # FaceKey(vertex) -> the records of the faces at it
+    edges: list  # each edge once
+    rays: object
+    classifier: object
+    lo: np.ndarray
+    hi: np.ndarray
+    _reach: dict = field(default_factory=dict)
+
+    def face_of(self, face) -> "_Face | None":
+        return self.by_key.get(FaceKey(face))
+
+    @property
+    def adjacent(self) -> set:
+        """`(i, j)`, i < j: the faces sharing an edge or a vertex (they touch: no chord between them), made once."""
+        if "_adjacent" not in self.__dict__:
+            found = set()
+            for m in (self.edge_faces, self.vertex_faces):
+                for group in m.values():
+                    found.update(itertools.combinations(sorted({g.index for g in group}), 2))
+            self.__dict__["_adjacent"] = found
+        return self.__dict__["_adjacent"]
+
+    def inside(self, p) -> int:
+        self.classifier.Perform(gp_Pnt(*map(float, p)), 1e-6)
+        return self.classifier.State()
+
+    def first(self, p, d) -> float | None:
+        self.rays.Perform(gp_Lin(gp_Pnt(*map(float, p)), gp_Dir(*map(float, d))), 1e-7, 1e9)
+        if not self.rays.IsDone() or self.rays.NbPnt() == 0:
+            return None
+        return min(self.rays.WParameter(i) for i in range(1, self.rays.NbPnt() + 1))
+
+    def leaves(self, p, d, n=None) -> bool:
+        q = np.asarray(p, float) + NUDGE * np.asarray(d, float)
+        if n is not None:
+            q = q + NUDGE * np.asarray(n, float)
+        return self.first(q, d) is None
+
+
+def read(node) -> Body:
+    """The body of `node` as modelled, with its faces' kinds and their `Holes` tags (a face a `Holes` feature made, or
+    a clip's mount cut: W2's `MountCut`, a tapped or clearance hole from the clip's row)."""
+    from aicad.core.features import Holes
+    from aicad.parts.clips import MountCut
+
+    shape = node.local_body.shape
+    table = node.local_body.table.faces
+    faces, by_key = [], {}
+    for i, f in enumerate(faces_of(shape)):
+        s = BRepAdaptor_Surface(f)
+        kind, n, axis, centre, r, concave = "other", None, None, None, 0.0, False
+        offset = 0.0
+        if s.GetType() == GeomAbs_Plane:
+            kind, n = "plane", np.array(plane_normal(f))
+            offset = float(n @ _v(s.Plane().Location()))
+        elif s.GetType() == GeomAbs_Cylinder:
+            c = s.Cylinder()
+            kind, r = "cyl", c.Radius()
+            axis, centre = _v(c.Axis().Direction()), _v(c.Axis().Location())
+            u0, u1, v0, v1 = BRepTools.UVBounds_s(f)
+            p, nn = _normal_uv(f, (u0 + u1) / 2, (v0 + v1) / 2)
+            radial = p - centre - float((p - centre) @ axis) * axis
+            concave = nn is not None and float(nn @ radial) < 0  # the outward normal points at the axis
+        hole, grow = False, 0.0
+        for tag in table.get(FaceKey(f), ()):
+            feature = tag.feature
+            if isinstance(feature, MountCut):
+                hole = True
+            if isinstance(feature, Holes):
+                hole = True
+                spec = feature.spec
+                if spec is not None and spec.purpose == "tapped" and kind == "cyl":
+                    major = spec.item.d.value if hasattr(spec.item, "d") else spec.item.major_d.value
+                    grow = max(grow, (major - 2 * r) / 2)
+        rec = _Face(f, kind, n, axis, centre, r, concave, _box(f), hole, max(grow, 0.0), i, offset)
+        faces.append(rec)
+        by_key[FaceKey(f)] = rec
+    efm, vfm, edges = {}, {}, []  # by exploring each face (OCCT's ancestor map is slow to read from Python)
+    for rec in faces:
+        for kind, store in ((TopAbs_EDGE, efm), (TopAbs_VERTEX, vfm)):
+            explorer = TopExp_Explorer(rec.face, kind)
+            while explorer.More():
+                key = FaceKey(explorer.Current())
+                found = store.setdefault(key, [])
+                if not found and kind == TopAbs_EDGE:
+                    edges.append(TopoDS.Edge(explorer.Current()))
+                if rec not in found:
+                    found.append(rec)
+                explorer.Next()
+    rays = IntCurvesFace_ShapeIntersector()
+    rays.Load(shape, 1e-6)
+    box = Bnd_Box()
+    BRepBndLib.AddOptimal_s(shape, box, False, False)
+    lo, hi = _v(box.CornerMin()), _v(box.CornerMax())
+    return Body(shape, faces, by_key, efm, vfm, edges, rays, BRepClass3d_SolidClassifier(shape), lo, hi)
+
+
+def _normal_uv(face, u, v):
+    p, n = gp_Pnt(), gp_Vec()
+    BRepGProp_Face(face).Normal(u, v, p, n)
+    m = n.Magnitude()
+    return _v(p), (np.array((n.X(), n.Y(), n.Z())) / m if m > 0 else None)
+
+
+def normal_at(face, p, rec=None) -> np.ndarray | None:
+    """The outward unit normal of `face` at the point `p` on it: a plane's own, a cylinder's radial (inward when it is
+    concave), any other surface's by projecting `p` on it (its analysis made once, on `rec`)."""
+    if rec is not None and rec.kind == "plane":
+        return rec.n
+    if rec is not None and rec.kind == "cyl":
+        q = np.asarray(p, float) - rec.centre
+        radial = _unit(q - float(q @ rec.axis) * rec.axis)
+        return -radial if rec.concave else radial
+    analysis = getattr(rec, "analysis", None) if rec is not None else None
+    if analysis is None:
+        analysis = ShapeAnalysis_Surface(BRep_Tool.Surface_s(face))
+        if rec is not None:
+            rec.analysis = analysis
+    uv = analysis.ValueOfUV(gp_Pnt(*map(float, p)), 1e-7)
+    return _normal_uv(face, uv.X(), uv.Y())[1]
+
+
+def _normal(body, face, p) -> np.ndarray | None:
+    return normal_at(face, p, body.face_of(face))
+
+
+def _adjacent(m: dict, shape) -> list:
+    """The records of the faces an edge or a vertex bounds (`Body.edge_faces`, `vertex_faces`)."""
+    return m.get(FaceKey(shape), [])
+
+
+def _in_cone(w, normals, tangent=None) -> bool:
+    """Whether the unit direction `w` lies in the convex cone of the unit `normals` (one: within 0.8deg of it; an
+    edge's two: square to its `tangent` and a non-negative sum of them; a vertex's: in the cone of some three)."""
+    if not normals:
+        return False
+    if any(float(w @ n) > COS for n in normals):
+        return True
+    if len(normals) == 1:
+        return False
+    if tangent is not None and abs(float(w @ tangent)) > 1e-3:
+        return False
+    for k in (2, 3):
+        for group in itertools.combinations(normals, k):
+            a = np.array(group).T
+            coef, *_ = np.linalg.lstsq(a, w, rcond=None)
+            if (coef >= -CONE_TOL).all() and float(np.linalg.norm(a @ coef - w)) < 1e-3:
+                return True
+    return False
+
+
+def _end_ok(body: Body, ext, k: int, which: int, face, w, sign: float) -> bool:
+    """Whether a chord leaving solution `k`'s point on shape `which` (`face`) along `w` is normal to the boundary
+    there: `sign` 1 for a chord into the air (a pocket's width: `w` in the outward cone), -1 into the material (a
+    wall: `-w` in it). The cone is the face's normal, or at an edge or a vertex the normals there of every face it
+    bounds."""
+    st = ext.SupportTypeShape1(k) if which == 1 else ext.SupportTypeShape2(k)
+    p = _v(ext.PointOnShape1(k) if which == 1 else ext.PointOnShape2(k))
+    target = sign * w
+    n = _normal(body, face, p)
+    if n is not None and float(n @ target) > COS:
+        return True
+    if st == BRepExtrema_SupportType.BRepExtrema_IsInFace:
+        return False
+    support = ext.SupportOnShape1(k) if which == 1 else ext.SupportOnShape2(k)
+    tangent = None
+    if st == BRepExtrema_SupportType.BRepExtrema_IsOnEdge:
+        edge = TopoDS.Edge(support)
+        recs = _adjacent(body.edge_faces, edge)
+        curve = BRepAdaptor_Curve(edge)
+        t = ext.ParOnEdgeS1(k) if which == 1 else ext.ParOnEdgeS2(k)
+        t = t[0] if isinstance(t, tuple) else t  # OCP returns the out-parameter in a tuple
+        d1 = gp_Vec()
+        pnt = gp_Pnt()
+        curve.D1(t, pnt, d1)
+        tangent = _unit(np.array((d1.X(), d1.Y(), d1.Z())))
+    else:
+        recs = _adjacent(body.vertex_faces, TopoDS.Vertex(support))
+    normals = [m for m in (normal_at(r.face, p, r) for r in recs) if m is not None]
+    return _in_cone(target, normals, tangent)
+
+
+def _chords(body: Body, fa: _Face, fb: _Face, sign: float, band=None, axis=None) -> list:
+    """The double-normal chords between faces `fa` and `fb` that `BRepExtrema_DistShapeShape` finds: `[(length, mid,
+    p, q)]`; `sign` 1 across air (its middle not in the material), -1 through material (its middle in it). `axis` and
+    `band`: a chord square to the axis, its middle within the band along it."""
+    ext = BRepExtrema_DistShapeShape(fa.face, fb.face)
+    if not ext.IsDone():
+        return []
+    out = []
+    for k in range(1, ext.NbSolution() + 1):
+        p, q = _v(ext.PointOnShape1(k)), _v(ext.PointOnShape2(k))
+        length = float(np.linalg.norm(q - p))
+        if length < 1e-6:
+            continue
+        w = (q - p) / length
+        if axis is not None and abs(float(w @ axis)) > 0.02:
+            continue
+        mid = (p + q) / 2
+        if band is not None and not (band[0] - 1e-6 <= float(mid @ axis) <= band[1] + 1e-6):
+            continue
+        if not (_end_ok(body, ext, k, 1, fa.face, w, sign) and _end_ok(body, ext, k, 2, fb.face, -w, sign)):
+            continue
+        state = body.inside(mid)
+        if (sign > 0 and state == TopAbs_IN) or (sign < 0 and state == TopAbs_OUT):
+            continue
+        out.append((length, mid, p, q))
+    return out
+
+
+# --- reach: undercuts and setups ---------------------------------------------------------------------------------
+
+
+def samples(face, n: int = GRID) -> list:
+    """Up to n x n points inside `face` (a UV grid classified against its own boundary) with the outward normal at
+    each; a finer grid when none lands on it."""
+    from OCP.TopAbs import TopAbs_IN as IN
+
+    u0, u1, v0, v1 = BRepTools.UVBounds_s(face)
+    cls = IntTools_FClass2d(face, 1e-7)
+    for m in (n, 5, 9):
+        out = []
+        for i in range(m):
+            for j in range(m):
+                u, v = u0 + (u1 - u0) * (i + 0.5) / m, v0 + (v1 - v0) * (j + 0.5) / m
+                if cls.Perform(gp_Pnt2d(u, v)) == IN:
+                    p, nn = _normal_uv(face, u, v)
+                    if nn is not None:
+                        out.append((p, nn))
+        if out:
+            return out
+    return []
+
+
+def reached(body: Body, f: _Face) -> tuple:
+    """The axes (indices into `AXES`) from which face `f` is reached, made once per face."""
+    if f.index in body._reach:
+        return body._reach[f.index]
+    pts = samples(f.face)
+    found = []
+    for k, d in enumerate(AXES):
+        dd = np.array(d)
+        if not pts or any(float(n @ dd) < -1e-6 for _, n in pts):
+            continue
+        if all(body.leaves(p, dd, n) for p, n in pts):
+            found.append(k)
+    body._reach[f.index] = tuple(found)
+    return body._reach[f.index]
+
+
+def setup_cover(sets: list) -> tuple:
+    """The fewest axes (indices) whose union covers every face's reaching set in `sets` (an exact set cover over the
+    six axes); () when there is none to cover."""
+    sets = [s for s in sets if s]
+    if not sets:
+        return ()
+    for k in range(1, len(AXES) + 1):
+        for combo in itertools.combinations(range(len(AXES)), k):
+            chosen = set(combo)
+            if all(chosen & set(s) for s in sets):
+                return combo
+    return tuple(range(len(AXES)))
+
+
+# --- corners ---------------------------------------------------------------------------------------------------------
+
+
+def _along(t) -> int | None:
+    """The axis (an index into AXES, the + one) a unit vector runs along, or None."""
+    for k in (0, 2, 4):
+        if abs(float(t @ np.array(AXES[k]))) > COS:
+            return k
+    return None
+
+
+def _parallel_to(f: _Face, t) -> bool:
+    if f.kind == "plane":
+        return abs(float(f.n @ t)) < 1e-6
+    if f.kind == "cyl":
+        return abs(float(f.axis @ t)) > COS
+    return False
+
+
+def corners(body: Body) -> list:
+    """`[(r, h, axis, faces, point)]`: each inside corner along a setup axis (see the module's docstring), r 0 for a
+    sharp one, h its depth along the axis."""
+    out = []
+    for f in body.faces:
+        if f.kind == "cyl" and f.concave and not f.hole:
+            k = _along(f.axis)
+            if k is None or not {k, k + 1} & set(reached(body, f)):
+                continue  # a floor's fillet along another axis: the tool along this one never meets it
+            a = np.array(AXES[k])
+            lo = min(float(_v(c) @ a) for c in (f.box.CornerMin(), f.box.CornerMax()))
+            hi = max(float(_v(c) @ a) for c in (f.box.CornerMin(), f.box.CornerMax()))
+            out.append((f.r, hi - lo, k, (f.face,), f.centre))
+    explorer = TopExp_Explorer(body.shape, TopAbs_EDGE)
+    seen = set()
+    while explorer.More():
+        edge = TopoDS.Edge(explorer.Current())
+        explorer.Next()
+        curve = BRepAdaptor_Curve(edge)
+        if curve.GetType() != GeomAbs_Line:
+            continue
+        t = _v(curve.Line().Direction())
+        k = _along(t)
+        if k is None:
+            continue
+        recs = _adjacent(body.edge_faces, edge)
+        if len(recs) != 2 or any(r.hole or not _parallel_to(r, t) for r in recs):
+            continue
+        faces = [r.face for r in recs]
+        u0, u1 = curve.FirstParameter(), curve.LastParameter()
+        mid = _v(curve.Value((u0 + u1) / 2))
+        if (round(float(mid[0]), 6), round(float(mid[1]), 6), round(float(mid[2]), 6), k) in seen:
+            continue
+        seen.add((round(float(mid[0]), 6), round(float(mid[1]), 6), round(float(mid[2]), 6), k))
+        n1, n2 = normal_at(faces[0], mid, recs[0]), normal_at(faces[1], mid, recs[1])
+        if n1 is None or n2 is None or float(n1 @ n2) > math.cos(math.radians(1.0)):
+            continue  # a smooth edge: a fillet's tangent line
+        if not (body.inside(mid + 0.01 * n1 - 0.01 * n2) == TopAbs_IN
+                and body.inside(mid + 0.01 * n2 - 0.01 * n1) == TopAbs_IN):
+            continue  # convex
+        # a floor edge for another setup: one face, near the edge, reached along its own normal
+        if body.leaves(mid + 0.05 * n2, n1) or body.leaves(mid + 0.05 * n1, n2):
+            continue
+        if not any({k, k + 1} & set(reached(body, r)) for r in recs):
+            continue  # neither wall is reached along the edge: not a corner a cutter along it makes
+        out.append((0.0, abs(u1 - u0), k, tuple(faces), mid))
+    return out
+
+
+# --- pockets ---------------------------------------------------------------------------------------------------------
+
+
+def _extent(body: Body, d) -> tuple[float, float]:
+    corners_ = np.array([[x, y, z] for x in (body.lo[0], body.hi[0]) for y in (body.lo[1], body.hi[1])
+                         for z in (body.lo[2], body.hi[2])])
+    h = corners_ @ np.asarray(d, float)
+    return float(h.min()), float(h.max())
+
+
+def floors(body: Body) -> list:
+    """`[(face record, axis index, height, top)]`: each planar face facing a setup axis, below the part's top along it,
+    reached along it, not made by `Holes`."""
+    out = []
+    for f in body.faces:
+        if f.kind != "plane" or f.hole:
+            continue
+        for k, d in enumerate(AXES):
+            dd = np.array(d)
+            if float(f.n @ dd) < COS:
+                continue
+            top = _extent(body, dd)[1]
+            h = float(_v(f.box.CornerMin()) @ dd) if dd.sum() > 0 else float(_v(f.box.CornerMax()) @ dd)
+            if h >= top - 1e-3 or k not in reached(body, f):
+                continue
+            out.append((f, k, h, top))
+    return out
+
+
+def _levels(body: Body, k: int) -> list:
+    dd = np.array(AXES[k])
+    hs = set()
+    for f in body.faces:
+        if f.kind == "plane" and float(f.n @ dd) > COS:
+            hs.add(round(float(_v(f.box.CornerMin()) @ dd) if dd.sum() > 0 else float(_v(f.box.CornerMax()) @ dd), 6))
+    return sorted(hs)
+
+
+def _cavity(body: Body, f: _Face, k: int, h0: float, top: float):
+    """`(level, air face, plane frame)`: the air in the section halfway between the floor and the next level facing
+    the axis, the component over a point of the floor; None when OCCT cannot cut it."""
+    dd = np.array(AXES[k])
+    above = [x for x in _levels(body, k) if x > h0 + 1e-4] + [top]
+    level = (h0 + min(above)) / 2
+    plane = gp_Pln(gp_Pnt(*(level * dd)), gp_Dir(*dd))
+    big = BRepBuilderAPI_MakeFace(plane, -BIG, BIG, -BIG, BIG).Face()
+    common = BRepAlgoAPI_Common(body.shape, big)
+    if not common.IsDone():
+        return None
+    material = common.Shape()
+    margin = 5.0
+    lo, hi = body.lo - margin, body.hi + margin
+    # the plane's own axes: a face made on it takes its (u, v) bounds in them (its location projects to 0 on each)
+    u, v = _v(plane.Position().XDirection()), _v(plane.Position().YDirection())
+    us = [float(c @ u) for c in _box_corners(lo, hi)]
+    vs = [float(c @ v) for c in _box_corners(lo, hi)]
+    frame = BRepBuilderAPI_MakeFace(plane, min(us), max(us), min(vs), max(vs)).Face()
+    cut = BRepAlgoAPI_Cut(frame, material)
+    if not cut.IsDone():
+        return None
+    probe = None
+    for p, _ in samples(f.face, 5):
+        probe = p - float(p @ dd) * dd + level * dd
+        break
+    if probe is None:
+        return None
+    explorer = TopExp_Explorer(cut.Shape(), TopAbs_FACE)
+    while explorer.More():
+        air = TopoDS.Face(explorer.Current())
+        explorer.Next()
+        surface = BRep_Tool.Surface_s(air)
+        uv = ShapeAnalysis_Surface(surface).ValueOfUV(gp_Pnt(*probe), 1e-7)
+        state = BRepClass_FaceClassifier(air, uv, 1e-6).State()
+        if state in (TopAbs_IN, TopAbs_ON):
+            return level, air, (u, v, dd)
+    return None
+
+
+def _box_corners(lo, hi):
+    return [np.array((x, y, z)) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]
+
+
+def _walls_of(body: Body, air, axis) -> tuple[list, bool]:
+    """`(walls, open)`: the body's faces bounding the air face `air` (each boundary edge's middle on the face), but
+    `Holes` faces; `open` when some boundary edge lies on no face of the body (the stock frame round an open
+    cavity)."""
+    out, is_open = [], False
+    explorer = TopExp_Explorer(air, TopAbs_EDGE)
+    while explorer.More():
+        edge = TopoDS.Edge(explorer.Current())
+        explorer.Next()
+        c = BRepAdaptor_Curve(edge)
+        mid = _v(c.Value((c.FirstParameter() + c.LastParameter()) / 2))
+        point = BRepBuilderAPI_MakeVertex(gp_Pnt(*mid)).Vertex()
+        found = None
+        for f in body.faces:
+            box = Bnd_Box()
+            box.Add(f.box)
+            box.Enlarge(1e-4)
+            if box.IsOut(gp_Pnt(*mid)):
+                continue
+            ext = BRepExtrema_DistShapeShape(point, f.face)
+            if ext.IsDone() and ext.Value() < 1e-5:
+                found = f
+                break
+        if found is None:
+            is_open = True
+        elif not found.hole and found not in out:
+            out.append(found)
+    return out, is_open
+
+
+def _segments(air, walls, frame) -> list:
+    """The air face's boundary on the walls as 2D pieces in the frame (u, v): `("line", a, b)` and `("arc", c, x, y,
+    r, u0, u1)` (a circle's centre, its own x and y axes in the plane, radius and parameter range), each on a wall face
+    (a `Holes` face's or the frame's are not obstacles to an inscribed circle)."""
+    u, v, _ = frame
+    out = []
+    explorer = TopExp_Explorer(air, TopAbs_EDGE)
+    keys = [w.face for w in walls]
+    while explorer.More():
+        edge = TopoDS.Edge(explorer.Current())
+        explorer.Next()
+        c = BRepAdaptor_Curve(edge)
+        u0, u1 = c.FirstParameter(), c.LastParameter()
+        mid = _v(c.Value((u0 + u1) / 2))
+        vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*mid)).Vertex()
+        if not any(_touches(vertex, face) for face in keys):
+            continue
+        two = lambda p: np.array((float(p @ u), float(p @ v)))  # noqa: E731
+        if c.GetType() == GeomAbs_Line:
+            out.append(("line", two(_v(c.Value(u0))), two(_v(c.Value(u1)))))
+        elif c.GetType() == GeomAbs_Circle:
+            circ = c.Circle()
+            out.append(("arc", two(_v(circ.Location())), two(_v(circ.XAxis().Direction())),
+                        two(_v(circ.YAxis().Direction())), circ.Radius(), u0, u1))
+        else:  # any other curve: a fine polyline (a chord lies inside a convex arc: the distance errs short)
+            pts = [two(_v(c.Value(u0 + (u1 - u0) * i / 64))) for i in range(65)]
+            out += [("line", a, b) for a, b in zip(pts, pts[1:])]
+    return out
+
+
+def _touches(vertex, face) -> bool:
+    ext = BRepExtrema_DistShapeShape(vertex, face)
+    return ext.IsDone() and ext.Value() < 1e-5
+
+
+def _distance(points, pieces) -> np.ndarray:
+    """Each 2D point's distance to the nearest piece: a segment's, or an arc's (to its circle where the point's angle
+    lies in its range, else to its nearer end)."""
+    best = np.full(len(points), np.inf)
+    for piece in pieces:
+        if piece[0] == "line":
+            _, a, b = piece
+            e = b - a
+            L2 = float(e @ e)
+            t = np.clip(((points - a) @ e) / L2, 0.0, 1.0) if L2 > 0 else np.zeros(len(points))
+            d = np.linalg.norm(points - (a + t[:, None] * e), axis=1)
+        else:
+            _, c, x, y, r, u0, u1 = piece
+            q = points - c
+            angle = np.mod(np.arctan2(q @ y, q @ x) - u0, 2 * math.pi)
+            on = angle <= (u1 - u0) + 1e-12
+            ends = [c + r * (math.cos(t) * x + math.sin(t) * y) for t in (u0, u1)]
+            d_end = np.minimum(*(np.linalg.norm(points - p, axis=1) for p in ends))
+            d = np.where(on, np.abs(np.linalg.norm(q, axis=1) - r), d_end)
+        best = np.minimum(best, d)
+    return best
+
+
+def _inscribed(body: Body, air, walls, frame) -> float | None:
+    """The diameter of the largest circle in the air face within the part's box, touching no wall (`_segments`): a
+    24 x 24 grid over the box, then its three best points each refined on finer grids until the step is 1µm."""
+    u, v, dd = frame
+    pieces = _segments(air, walls, frame)
+    if not pieces:
+        return None
+    us = [float(c @ u) for c in _box_corners(body.lo, body.hi)]
+    vs = [float(c @ v) for c in _box_corners(body.lo, body.hi)]
+    lo, hi = np.array((min(us), min(vs))), np.array((max(us), max(vs)))
+    explorer = TopExp_Explorer(air, TopAbs_VERTEX)
+    level = float(_v(BRep_Tool.Pnt_s(TopoDS.Vertex(explorer.Current()))) @ dd)
+    analysis = ShapeAnalysis_Surface(BRep_Tool.Surface_s(air))
+    memo = {}
+
+    def inside(p2) -> bool:
+        key = (round(float(p2[0]), 9), round(float(p2[1]), 9))
+        if key not in memo:
+            p3 = p2[0] * u + p2[1] * v + level * dd
+            uv = analysis.ValueOfUV(gp_Pnt(*p3), 1e-7)
+            memo[key] = BRepClass_FaceClassifier(air, uv, 1e-6).State() == TopAbs_IN
+        return memo[key]
+
+    def best_of(grid, floor):
+        grid = grid[(grid >= lo - 1e-9).all(axis=1) & (grid <= hi + 1e-9).all(axis=1)]
+        if not len(grid):
+            return []
+        dist = _distance(grid, pieces)
+        out = []
+        for i in np.argsort(-dist):
+            if dist[i] <= floor:
+                break
+            if inside(grid[i]):
+                out.append((float(dist[i]), grid[i]))
+                if len(out) == 3:
+                    break
+        return out
+
+    n = 24
+    xs, ys = np.linspace(lo[0], hi[0], n), np.linspace(lo[1], hi[1], n)
+    seeds = best_of(np.array([(x, y) for x in xs for y in ys]), 0.0)
+    step = (hi - lo) / (n - 1)
+    best = 0.0
+    for r, at in seeds:
+        size = step.copy()
+        while size.max() > 1e-3:
+            xs = np.linspace(at[0] - size[0], at[0] + size[0], 9)
+            ys = np.linspace(at[1] - size[1], at[1] + size[1], 9)
+            found = best_of(np.array([(x, y) for x in xs for y in ys]), r - 1e-12)
+            if found:
+                r, at = found[0]
+            size = size / 4
+        best = max(best, r)
+    return 2 * best if best > 0 else None
+
+
+def pocket_width(body: Body, f: _Face, k: int, h0: float, top: float, limit: float = math.inf):
+    """`(width, how, level, cavity)` of the pocket over floor `f` along axis k (see the module's docstring), `cavity` a
+    signature of its air (the axis, the level and its area: floors of one pocket read one cavity), or None: no cavity,
+    an open one with no two walls facing (a step on the outside, not a pocket), or (with `limit`) no width under it:
+    the lint asks only whether the width is under depth/4, so wall pairs further apart are never measured."""
+    from OCP.BRepGProp import BRepGProp
+    from OCP.GProp import GProp_GProps
+
+    found = _cavity(body, f, k, h0, top)
+    if found is None:
+        return None
+    level, air, frame = found
+    dd = frame[2]
+    walls, is_open = _walls_of(body, air, dd)
+    if not walls:
+        return None
+    props = GProp_GProps()
+    BRepGProp.SurfaceProperties_s(air, props)
+    cavity = (k, round(level, 4), round(props.Mass(), 2))
+    band = (min(h0, level), max(h0, level) + abs(level - h0))
+    best, how = limit, None
+    for i, fa in enumerate(walls):
+        if fa.kind == "cyl" and fa.concave and abs(float(fa.axis @ dd)) > COS:
+            u0, u1, _, _ = BRepTools.UVBounds_s(fa.face)
+            if abs(u1 - u0) >= math.pi - 1e-6 and 2 * fa.r < best:
+                best, how = 2 * fa.r, "its own diameter (a dog-bone or a slot's end)"
+        for fb in walls[i + 1:]:
+            gap = fa.box.Distance(fb.box)
+            if gap >= best or tuple(sorted((fa.index, fb.index))) in body.adjacent or not _facing(fa, fb) \
+                    or not _facing(fb, fa):
+                continue
+            for length, *_ in _chords(body, fa, fb, 1.0, band, dd):
+                if length < best:
+                    best, how = length, "across its walls (a double normal)"
+    if is_open and how is None:
+        return None  # open, no two walls facing (under the limit): a step, not a pocket
+    inscribed = _inscribed(body, air, walls, frame)
+    if inscribed is not None and inscribed < best - 1e-3:  # within 1µm of a double normal, the double normal
+        best, how = inscribed, "its largest inscribed circle"
+    if how is None:
+        return None
+    return best, how, level, cavity
+
+
+def _facing(fa: _Face, fb: _Face) -> bool:
+    """Whether some of `fb` lies in front of the plane `fa` (its box past it along its outward normal): no chord across
+    air leaves a plane toward what is behind it. A face that is not a plane faces everything."""
+    if fa.kind != "plane":
+        return True
+    corners_ = _box_corners(_v(fb.box.CornerMin()), _v(fb.box.CornerMax()))
+    return max(float(c @ fa.n) for c in corners_) > fa.offset + 1e-6
+
+
+# --- walls -----------------------------------------------------------------------------------------------------------
+
+
+def thin_walls(body: Body, limit: float) -> list:
+    """`[(thickness, fa, fb, mid, grown)]`: each double-normal chord through material thinner than `limit` (mm), a
+    tapped hole's wall grown to its thread's major diameter where the chord leaves it radially (`grown`, mm: how much
+    that took off; see the module's docstring)."""
+    grow_max = max((f.grow for f in body.faces), default=0.0)
+    reach = limit + 2 * grow_max
+    adjacent = body.adjacent  # faces sharing an edge or a vertex touch: their distance is 0, no wall between them
+    out = []
+    faces = body.faces
+    lo = np.array([_v(f.box.CornerMin()) for f in faces])
+    hi = np.array([_v(f.box.CornerMax()) for f in faces])
+    for i, fa in enumerate(faces):  # the boxes' gaps, a face against every later one at once
+        gap = np.maximum(0.0, np.maximum(lo[i + 1:] - hi[i], lo[i] - hi[i + 1:]))
+        for j in np.nonzero(np.linalg.norm(gap, axis=1) <= reach)[0]:
+            fb = faces[i + 1 + int(j)]
+            if (fa.index, fb.index) in adjacent:
+                continue
+            for length, mid, p, q in _chords(body, fa, fb, -1.0):
+                w = (q - p) / length
+                grown = _grown(fa, w) + _grown(fb, w)
+                if length - grown < limit - 1e-9:
+                    out.append((length - grown, fa, fb, mid, grown))
+    return out
+
+
+def _grown(f: _Face, w) -> float:
+    """How far a tapped hole's wall `f` moves toward a chord along `w` at its thread's major diameter: its growth when
+    the chord runs radially from it (square to its axis), else none (a chord from its floor's edge along the axis)."""
+    if f.grow <= 0 or f.axis is None or abs(float(w @ f.axis)) > 1e-3:
+        return 0.0
+    return f.grow
+
+
+# --- knife edges -----------------------------------------------------------------------------------------------------
+
+
+def acute_edges(body: Body, limit_deg: float = 45.0) -> list:
+    """`[(angle_deg, faces, mid)]`: each edge whose material angle at its middle is under `limit_deg`."""
+    out = []
+    for edge in body.edges:
+        if BRep_Tool.Degenerated_s(edge):
+            continue
+        recs = _adjacent(body.edge_faces, edge)
+        if len(recs) != 2:
+            continue
+        faces = tuple(r.face for r in recs)
+        c = BRepAdaptor_Curve(edge)
+        mid = _v(c.Value((c.FirstParameter() + c.LastParameter()) / 2))
+        n1, n2 = normal_at(faces[0], mid, recs[0]), normal_at(faces[1], mid, recs[1])
+        if n1 is None or n2 is None:
+            continue
+        between = math.degrees(math.acos(max(-1.0, min(1.0, float(n1 @ n2)))))
+        if 180.0 - between >= limit_deg - 1e-6:
+            continue  # a material angle under the limit needs normals more than 180 - limit apart (a convex edge)
+        convex = body.inside(mid - 0.01 * _unit(n1 + n2)) == TopAbs_IN
+        material = 180.0 - between if convex else 180.0 + between
+        if material < limit_deg - 1e-6:
+            out.append((material, tuple(faces), mid))
+    return out

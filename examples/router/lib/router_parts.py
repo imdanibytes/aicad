@@ -41,6 +41,7 @@ class Spoilboard(Part):
 
     process = "cnc"
     material = "mdf"
+    shop = "self"  # R2: cut on the machine as its first job: the CNC lints' recommended line is its error line
 
     def build(self):
         self.board = Box(TABLE, TABLE, SPOIL_T)
@@ -105,7 +106,7 @@ class XPlate(Plate):
     def build(self):
         super().build()
         self.plane = Datum.frame(at=(0 * mm, 0 * mm, TOP), normal="+z")
-        self.z_taps = Holes(*tap(M5, 9 * mm),
+        self.z_taps = Holes(*tap(M5, 7 * mm),  # R2: 2.5mm left under the drill (cnc-thin-wall); Z's M5x12 engage 5.5
                             at=[xyz(x=sx * 24 * mm, y=sy * 112 * mm) for sx in (-1, 1) for sy in (-1, 1)]
                             ).through(self.plane)
         self.back = Datum.frame(at=(0 * mm, 0 * mm, CARRIAGE_TOP), normal="-z")
@@ -195,7 +196,7 @@ class Upright(Part):
                                 at=[xyz(y=y, z=self.axis_z + dz) for y in (144 * mm, 164 * mm)
                                     for dz in (-46 * mm, 46 * mm)]).through(self.face)
         for tag, y in zip("ab", BRACKET_Y):
-            setattr(self, f"bracket_taps_{tag}", Holes(*tap(M5, 12 * mm),
+            setattr(self, f"bracket_taps_{tag}", Holes(*tap(M5, 10 * mm),  # R2: 2.5mm under the drill
                                                       at=[xyz(y=y + 12 * mm, z=24 * mm), xyz(y=y - 12 * mm, z=24 * mm)]
                                                       ).through(self.face))
 

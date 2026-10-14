@@ -206,8 +206,62 @@ for _info in (  # R2 spec §6: the CNC lints from features (`aicad.kernel.cnc_li
         "a tapped thread under M6 (Hubs recommends M6 or larger; M1 feasible)",
         "an M6 where the part allows it, or a thread insert",
     ),
+    # R2 Task 11: from the B-rep (`aicad.kernel.cnc_brep`), the setup directions the part's six local axes
+    LintInfo(
+        "cnc-inside-corner", "error", _CNC,
+        "a concave edge along a setup axis between two faces parallel to it (sharp: an error, no cutter leaves r = 0 "
+        "and no dog-bone relieves it), or a concave cylinder along an axis (its radius under a third of its depth, "
+        "Hubs, or under 1.25 x the [cnc] cutter's radius: a warning); an edge one of whose faces is reached along "
+        "its own normal is a floor edge for another setup, not a corner; Holes faces never",
+        "round it (a fillet, a rounded sketch corner) or relieve it with a dog-bone; or allow('cnc-inside-corner', "
+        "on=..., reason=...)",
+    ),
+    LintInfo(
+        "cnc-pocket-depth", "warning", _CNC,
+        "a floor facing a setup axis below the part's top, reached along it: its depth over its pocket's narrowest "
+        "width, read halfway between the floor and the next level up, the least of the double-normal chords across "
+        "its walls, a concave cylinder's own diameter (a dog-bone, a slot's end) and the largest inscribed circle; "
+        "an open cavity with no two walls facing is a step, not a pocket; past 4 x (Hubs)",
+        "a shallower pocket, or wider where it is narrowest; or allow('cnc-pocket-depth', on=..., reason=...)",
+    ),
+    LintInfo(
+        "cnc-thin-wall", "error", _CNC,
+        "the double-normal chords through material between faces, a tapped hole grown to its thread's major diameter; "
+        "metal warns under 0.8mm and errs under 0.5mm, plastic (wood and MDF too, assumed) 1.5 and 1.0mm (Hubs)",
+        "move the features apart or thicken what is between; or allow('cnc-thin-wall', on=..., reason=...)",
+    ),
+    LintInfo(
+        "cnc-undercut", "error", _CNC,
+        "a face no setup axis reaches: rays from it along each axis it does not face away from meet the part "
+        "(Regli et al., DFMXpress); a slot open at both ends reads as reached along it",
+        "open it to an axis, or allow('cnc-undercut', on=..., reason=...) naming the special cutter (a T-slot or "
+        "dovetail cutter)",
+    ),
+    LintInfo(
+        "cnc-setups", "info", _CNC,
+        "the fewest setup axes that reach every reached face (an exact set cover of the six), past two (a design "
+        "choice)",
+        "move or open a face to an axis already used",
+    ),
+    LintInfo(
+        "cnc-stock", "info", _CNC,
+        "a metal part's box against Gleich C250's cast-plate grid (5 to 30mm; rolled plate past it) and Hubs' 3mm "
+        "blank allowance, its mass against its blank's",
+        "a thickness on the grid saves facing",
+    ),
+    LintInfo(
+        "cnc-acute-edge", "info", _CNC,
+        "an edge whose material angle is under 45deg (a knife edge: a design choice), from its two faces' normals",
+        "move the features apart, or break the edge",
+    ),
 ):
     register(_info)
+
+register(LintInfo(
+    "rail-datum", "info", ("cnc",),
+    "a cnc part's face an aicad.parts Rail stands on: skim it flat to 0.05mm per 200mm (Hiwin MG, Z0/ZF; halved for "
+    "Z1 or two rails on one face)",
+    "call the face a datum on the drawing and skim it after roughing"))
 
 register(LintInfo(
     "load-path", "info", None,

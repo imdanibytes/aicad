@@ -79,17 +79,23 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              "stiffness-straddles", "play-exceeds", "low-first-mode", "decompresses", "slips",
              # R2: the CNC lints from features (`kernel.cnc_lints`): a hole's depth, a small hole, a blind tap's relief,
              # a thread under M6
-             "cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread")
+             "cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread",
+             # R2: the CNC lints from the B-rep (`kernel.cnc_brep`): corners, pockets, walls, undercuts, setups, stock,
+             # knife edges; and the face a rail is screwed to
+             "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut", "cnc-setups", "cnc-stock",
+             "cnc-acute-edge", "rail-datum")
 # The allowable codes whose diagnostics carry `flags` (what they flagged), so `allow(code, on=x)` can narrow
 # them to one feature, instance, face or port (M2d Task 3). The rest flag nothing narrower than their part
 # (`exceeds-build-volume` measures the whole body): `on=` is refused for them, and they are allowed whole.
 SCOPABLE = ("thin-wall", "potential-overhang", "unused-port", "port-obstructed", "load-on-brace",
             "load-across-layers", "opening-too-small", "load-unsupported", "load-unstated", "internal-void",
             # R2: the CNC lints, by the feature (and its faces) each flags
-            "cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread")
+            "cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-inside-corner", "cnc-pocket-depth",
+            "cnc-thin-wall", "cnc-undercut", "cnc-acute-edge")
 # R2 spec §6: the lints whose findings may be errors, which fail the build like a failed check until
 # `allow(code, on=, reason=)` silences them, naming why (every other error stops the build and cannot be allowed)
-ALLOWABLE_ERRORS = frozenset({"cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth"})
+ALLOWABLE_ERRORS = frozenset({"cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-inside-corner",
+                              "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut"})
 # Known error codes that stop the build (spec §4.2 plus the ones aicad adds),
 # named when `allow()` refuses one.
 STOPPING = frozenset({

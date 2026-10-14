@@ -188,10 +188,11 @@ class MotorPlate(Part):
               [xyz(y=sy * self.bolt_yb, z=self.bolt_zb) for sy in (-1, 1)]
         self.bed_screws = Holes(hole.clearance(M5, seat="counterbore"), at=pts).through(self.motor_face)
         if self.tap_y != 0 * mm:
-            self.bracket_taps_a = Holes(*tap(M5, 12 * mm), at=[xyz(y=self.tap_y, z=self.tap_za - 12 * mm),
+            # R2: a 10mm thread, its drill 12.5 deep, 2.5mm under it in the 15mm plate (cnc-thin-wall)
+            self.bracket_taps_a = Holes(*tap(M5, 10 * mm), at=[xyz(y=self.tap_y, z=self.tap_za - 12 * mm),
                                                                        xyz(y=self.tap_y, z=self.tap_za + 12 * mm)]
                                         ).through(self.motor_face)
-            self.bracket_taps_b = Holes(*tap(M5, 12 * mm), at=[xyz(y=self.tap_y, z=self.tap_zb - 12 * mm),
+            self.bracket_taps_b = Holes(*tap(M5, 10 * mm), at=[xyz(y=self.tap_y, z=self.tap_zb - 12 * mm),
                                                                        xyz(y=self.tap_y, z=self.tap_zb + 12 * mm)]
                                         ).through(self.motor_face)
         if self.slot_x != 0 * mm:

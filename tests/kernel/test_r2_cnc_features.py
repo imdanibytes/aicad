@@ -72,7 +72,9 @@ def test_an_error_lint_is_silenced_by_an_allow_naming_why():
 def test_other_errors_still_cannot_be_allowed():
     from aicad.diagnostics import ALLOWABLE_ERRORS
 
-    assert ALLOWABLE_ERRORS == {"cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth"}
+    assert ALLOWABLE_ERRORS == {"cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth",
+                                # R2 Task 11: the B-rep lints that err
+                                "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut"}
 
 
 @pytest.mark.parametrize("how", ["profile", "part", "ancestor"])

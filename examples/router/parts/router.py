@@ -131,7 +131,7 @@ R48 over the spindle cable's R45, | CF10_4G15C | sep | CF10_4X05C | across it, 2
 
 The axes moved (the second command: X and Y at a corner of their travel, Z 40mm down). The working area goes with the
 table (its corners are read where the parts are built: y offset by y_pos), and every check passes as above but one:
-feet_ok reads the built pose, and there feet[2] carries 7.97kg (the back left), under its 8kg: a foot-load
+feet_ok reads the built pose, and there feet[2] carries 7.95kg (the back left), under its 8kg: a foot-load
 warning. The table's 5.3kg and X's 10.8kg move the centre of mass 65 x 33mm over the travel, more than five of these
 feet under this base can keep within 8 to 12kg at every corner (estimated, placing them for it): the feet are placed
 for the machine built mid-travel, the first command, where each is within its window.
@@ -174,11 +174,19 @@ in X's axes, 145mm), Z's under its two caps and the spindle (each cap's two M5, 
 lifted out of its cradle along +z with the cutter in its collet). Only the caps stand over Z's screws (each group's
 failing reach offered without=[self.cap_a] alone), but they and the spindle go on after the screws in the build.
 
-Machinability (R2, the CNC lints). Every tapped hole is drilled 0.5·D past its thread (Hubs, the cnc-tap-depth lint:
-lib/stage.py's `tap`), through where the plate is thinner than that; the BK10's and BF10's M6 run an M6x40 12.5mm into
-a 13mm thread, 2·d (Nord-Lock's full strength in aluminium), where the thrust runs; the plates' other screws engage
-1.1·d at the least, under 2·d, and short-engagement is allowed, saying why. The taps under M6 are infos (Hubs
-recommends M6).
+Machinability (R2, the CNC lints, every machined part). Every tapped hole is drilled 0.5·D past its thread (Hubs, the
+cnc-tap-depth lint: lib/stage.py's `tap`), through where the plate is thinner than that, and no drill leaves less than
+2.5mm under it (X's plate's Z taps a 7mm thread, the uprights' bracket taps 10mm: at 9 and 12 the relief left 0.5mm,
+which cnc-thin-wall warned); the BK10's and BF10's M6 run an M6x40 12.5mm into a 13mm thread, 2·d (Nord-Lock's full
+strength in aluminium), where the thrust runs; the plates' other screws engage 1.1·d at the least, under 2·d, and
+short-engagement is allowed, saying why. The back right foot stands at y 253, not 250: its M6 tap from below and the
+right bracket's M5 from above left 0.076mm between them at their threads' major diameters (cnc-thin-wall, an error
+under Hubs' 0.5mm). What stays as infos: the taps under M6 (Hubs recommends M6); X's motor plate's two 27.4deg knife
+edges, where the coupler's set-screw channel breaks out of the bed side by 0.45mm (cnc-acute-edge: the channel sits
+where the clamp screw is); the rail faces of the three beds, each pair skimmed to 0.025mm per 200mm (rail-datum,
+Hiwin); the table, X's and Z's plates and X's bed machined in three or four setups (cnc-setups); the stock each part
+comes from (cnc-stock). No inside corner, pocket, undercut or wall past a line: the three trenches read 192, 64 and
+84mm wide, 39 deep. The spoilboard is cut on the machine (`shop = "self"`: the recommended line is its error line).
 
 Not checked (R2): the feet's M6 studs (a stud has no hole for screw_fits).
 """
@@ -205,7 +213,7 @@ CHAIN_Y = 60 * mm                  # the chain's lower run on the beam's top, it
 CHAIN_Z = -26.5 * mm               # across the beam's 53mm top, in its middle
 BASE_X0, BASE_X1 = -295 * mm, 290 * mm
 BASE_Y0, BASE_Y1 = -272 * mm, 272 * mm  # W2: 10mm more at the front, for X's clips
-FEET = [(-270 * mm, -240 * mm), (266 * mm, -240 * mm), (-270 * mm, 250 * mm), (0 * mm, 250 * mm), (266 * mm, 250 * mm)]
+FEET = [(-270 * mm, -240 * mm), (266 * mm, -240 * mm), (-270 * mm, 250 * mm), (0 * mm, 250 * mm), (266 * mm, 253 * mm)]
 Y_MOUNTS = (120 * mm, 215 * mm)    # the Y bed's floor screws into the base, along the Y travel, ±60 across
 TRAY_AT = (-235 * mm, -100 * mm)
 X_JOIN = (3.5 * mm, 150 * mm)  # X's junction on the right upright's front face: in from its outer edge, its height

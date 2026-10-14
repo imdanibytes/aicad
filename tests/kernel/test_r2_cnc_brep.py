@@ -1,0 +1,360 @@
+"""R2 spec §6 (as amended by the feasibility study's items 24–28): the CNC lints read from the B-rep, on fixtures with
+answers by hand (the study's F- and the checker's X-fixtures, Hubs' numbers):
+
+- pocket width: the least of the double-normal chords across the walls, a concave cylinder's own diameter (a dog-bone,
+  a slot's end) and the largest inscribed circle, read halfway up; an open cavity with no two walls facing is a step;
+- walls: double normals through material, edge and vertex supports judged by their normal cones, taps at their
+  thread's major diameter;
+- corners: sharp concave edges along an axis (an error) and concave cylinders under depth/3 (a warning), a floor edge
+  for another setup dropped;
+- undercuts and setups by rays along the six axes; stock against Gleich's grid; knife edges; rail datums."""
+import math
+
+import pytest
+
+from aicad import (M5, Assembly, Box, Cylinder, Datum, Extrude, Holes, Part, Pose, Sketch, build, deg, hole, mm,
+                   xyz)
+from aicad.kernel import cnc_brep as B
+from aicad.kernel.evaluate import evaluate
+from aicad.parts import Rail
+from aicad.profile import Profile
+
+CNC = Profile(process="cnc", material="aluminium_6061")
+
+
+class _Cnc(Part):
+    process = "cnc"
+    material = "aluminium_6061"
+
+
+def rect_at(w, h, x0, y0):
+    x, y = w / 2, h / 2
+    return (Sketch.path(start=((x0 - x) * mm, (y0 - y) * mm)).line_to(((x0 + x) * mm, (y0 - y) * mm))
+            .line_to(((x0 + x) * mm, (y0 + y) * mm)).line_to(((x0 - x) * mm, (y0 + y) * mm)).close())
+
+
+def rounded_rect(w, h, r):
+    x, y = w / 2, h / 2
+    return (Sketch.path(start=(-x * mm, -y * mm)).line_to((x * mm, -y * mm)).fillet(r * mm)
+            .line_to((x * mm, y * mm)).fillet(r * mm).line_to((-x * mm, y * mm)).fillet(r * mm).close(fillet=r * mm))
+
+
+# --- the fixtures: plates 60 x 40 x 15 (x ±30, y ±20, z 0..15), pockets from the top, unless stated -----------------
+
+
+class Sharp(_Cnc):  # F01: 30 x 16, 6 deep: sharp corners, w 16, wall 9 (the floor)
+    def build(self):
+        self.plate = Box(60 * mm, 40 * mm, 15 * mm)
+        self.pocket = Extrude(Sketch.rect(30 * mm, 16 * mm).on(self.plate.top), 6 * mm, cut=True)
+
+
+class Fillet4(_Cnc):  # F02: r4 corners in a 6 deep pocket: r ≥ 6/3
+    def build(self):
+        self.plate = Box(60 * mm, 40 * mm, 15 * mm)
+        self.pocket = Extrude(rounded_rect(30, 16, 4).on(self.plate.top), 6 * mm, cut=True)
+
+
+class Fillet1Deep(_Cnc):  # F03: r1 corners in a 10 deep pocket: under 10/3
+    def build(self):
+        self.plate = Box(60 * mm, 40 * mm, 15 * mm)
+        self.pocket = Extrude(rounded_rect(30, 16, 1).on(self.plate.top), 10 * mm, cut=True)
+
+
+class OpenSlot(_Cnc):  # F05: 8 wide, open at both ends: w 8, no corner
+    def build(self):
+        self.plate = Box(60 * mm, 40 * mm, 15 * mm)
+        self.slot = Extrude(Sketch.rect(80 * mm, 8 * mm).on(self.plate.top), 5 * mm, cut=True)
+
+
+class IslandRect(_Cnc):  # F07: a 16 x 10 island in a 40 x 30 pocket: w 10 (w_ins 13.016)
+    def build(self):
+        self.plate = Box(60 * mm, 40 * mm, 15 * mm)
+        self.pocket = Extrude(Sketch.rect(40 * mm, 30 * mm).on(self.plate.top), 6 * mm, cut=True)
+        self.island = Box(16 * mm, 10 * mm, 6 * mm).at(0 * mm, 0 * mm, 9 * mm)
+
+
+class Annulus(_Cnc):  # F08: an r10 island concentric in an r20 pocket: w 10
+    def build(self):
+        self.plate = Box(60 * mm, 50 * mm, 15 * mm)
+        self.pocket = Extrude(Sketch.circle(20 * mm).on(self.plate.top), 6 * mm, cut=True)
+        self.island = Cylinder(10 * mm, 6 * mm).at(0 * mm, 0 * mm, 9 * mm)
+
+
+class LUnion(_Cnc):  # F10: an 8-wide arm joined to a 20 x 24 block: w 8 (w_ins 20)
+    def build(self):
+        self.plate = Box(60 * mm, 40 * mm, 15 * mm)
+        self.arm = Extrude(rect_at(30, 8, -10, -8).on(self.plate.top), 5 * mm, cut=True)
+        self.block = Extrude(rect_at(20, 24, 5, 0).on(self.plate.top), 5 * mm, cut=True)
+
+
+class ThinBetween(_Cnc):  # F14: two pockets 0.6 apart
+    def build(self):
+        self.plate = Box(60 * mm, 40 * mm, 15 * mm)
+        self.a = Extrude(rect_at(20, 20, -10.3, 0).on(self.plate.top), 8 * mm, cut=True)
+        self.b = Extrude(rect_at(20, 20, 10.3, 0).on(self.plate.top), 8 * mm, cut=True)
+
+
+class ThinFloor(_Cnc):  # F16: a 0.5mm floor
+    def build(self):
+        self.plate = Box(60 * mm, 40 * mm, 15 * mm)
+        self.pocket = Extrude(Sketch.rect(30 * mm, 16 * mm).on(self.plate.top), 14.5 * mm, cut=True)
+
+
+class CurvedThin(_Cnc):  # F17: an r15.2 pocket in an r16 disc: a 0.8mm curved wall; w 30.4 (its own diameter)
+    def build(self):
+        self.disc = Cylinder(16 * mm, 10 * mm)
+        self.pocket = Extrude(Sketch.circle(15.2 * mm).on(self.disc.top), 6 * mm, cut=True)
+
+
+class TSlotBlind(_Cnc):  # F18: a blind T-slot: its head an undercut
+    def build(self):
+        self.plate = Box(60 * mm, 40 * mm, 20 * mm)
+        self.neck = Extrude(Sketch.rect(40 * mm, 6 * mm).on(self.plate.top), 5 * mm, cut=True)
+        self.level = Datum.offset(self.origin, 15 * mm)
+        self.head = Extrude(Sketch.rect(40 * mm, 14 * mm).on(self.level), 6 * mm, cut=True)
+
+
+class TSlotThrough(_Cnc):  # F19: open at both ends: reached along x by the ray rule (a T-slot cutter by hand)
+    def build(self):
+        self.plate = Box(60 * mm, 40 * mm, 20 * mm)
+        self.neck = Extrude(Sketch.rect(80 * mm, 6 * mm).on(self.plate.top), 5 * mm, cut=True)
+        self.level = Datum.offset(self.origin, 15 * mm)
+        self.head = Extrude(Sketch.rect(80 * mm, 14 * mm).on(self.level), 6 * mm, cut=True)
+
+
+class Dovetail(_Cnc):  # F20: walls leaning out: an undercut
+    def build(self):
+        self.plate = Box(60 * mm, 40 * mm, 15 * mm)
+        self.pocket = Extrude(Sketch.rect(20 * mm, 10 * mm).on(self.plate.top), 6 * mm, cut=True, taper=-10 * deg)
+
+
+class Counterbore(_Cnc):  # F21: a hole's faces: no corner, no pocket, no wall (holes come from their specs)
+    def build(self):
+        self.plate = Box(60 * mm, 40 * mm, 15 * mm)
+        self.screw = Holes(hole.clearance(M5, seat="counterbore"), at=[xyz(x=0 * mm, y=0 * mm)]).through(
+            self.plate.top)
+
+
+class DogBone(_Cnc):  # F24: Ø6 reliefs at the corners: w 6 (their own diameter), r 3
+    def build(self):
+        self.plate = Box(60 * mm, 40 * mm, 15 * mm)
+        self.pocket = Extrude(Sketch.rect(30 * mm, 16 * mm).on(self.plate.top), 6 * mm, cut=True)
+        dog = 3 / math.sqrt(2) - 0.05
+        for i, (sx, sy) in enumerate(((1, 1), (-1, 1), (-1, -1), (1, -1))):
+            setattr(self, f"relief{i}", Extrude(Sketch.circle(3 * mm).on(
+                self.plate.top, offset=(sx * (15 - dog) * mm, sy * (8 - dog) * mm)), 6 * mm, cut=True))
+
+
+class NarrowDeep(_Cnc):  # F26: 4 wide, 20 deep: 5 x its width
+    shop = None
+
+    def build(self):
+        self.plate = Box(60 * mm, 40 * mm, 25 * mm)
+        self.slot = Extrude(Sketch.rect(30 * mm, 4 * mm).on(self.plate.top), 20 * mm, cut=True)
+
+
+class Rotated(_Cnc):  # X01: a 30 x 12 pocket turned 30deg, its corner edge 0.6 from the +y face
+    def build(self):
+        self.plate = Box(60 * mm, 40 * mm, 15 * mm)
+        self.pocket = Extrude(Sketch.rect(30 * mm, 12 * mm).on(self.plate.top, offset=(0 * mm, 6.704 * mm),
+                                                               turn=30 * deg), 6 * mm, cut=True)
+
+
+class TwoIslands(_Cnc):  # X02: two r5 islands 6 apart: w 6
+    def build(self):
+        self.plate = Box(60 * mm, 40 * mm, 15 * mm)
+        self.pocket = Extrude(Sketch.rect(50 * mm, 30 * mm).on(self.plate.top), 6 * mm, cut=True)
+        self.isl_a = Cylinder(5 * mm, 6 * mm).at(-8 * mm, 0 * mm, 9 * mm)
+        self.isl_b = Cylinder(5 * mm, 6 * mm).at(8 * mm, 0 * mm, 9 * mm)
+
+
+class Hexagon(_Cnc):  # X05: 20 across flats: wall 8.453 from the +y face to a corner edge
+    def build(self):
+        self.plate = Box(60 * mm, 40 * mm, 15 * mm)
+        self.pocket = Extrude(Sketch.polygon(6, across_flats=20 * mm).on(self.plate.top), 6 * mm, cut=True)
+
+
+class Diamond(_Cnc):  # X06: a diamond island's vertex 5 from the y wall: w 5
+    def build(self):
+        self.plate = Box(60 * mm, 40 * mm, 15 * mm)
+        self.pocket = Extrude(Sketch.rect(40 * mm, 30 * mm).on(self.plate.top), 6 * mm, cut=True)
+        self.island = Extrude(Sketch.polygon(points=[(10 * mm, 0 * mm), (0 * mm, 10 * mm), (-10 * mm, 0 * mm),
+                                                     (0 * mm, -10 * mm)]).on(self.pocket.end), 6 * mm)
+
+
+class Trapezoid(_Cnc):  # X09: no two side walls facing: the ends 30 apart, w_ins 15.87
+    def build(self):
+        self.plate = Box(60 * mm, 40 * mm, 15 * mm)
+        self.pocket = Extrude(Sketch.polygon(points=[(-15 * mm, -10 * mm), (15 * mm, -3 * mm), (15 * mm, 3 * mm),
+                                                     (-15 * mm, 10 * mm)]).on(self.plate.top), 6 * mm, cut=True)
+
+
+class Triangle(_Cnc):  # X10: no double normal at all: w_ins 2 x 330 / 41.627 = 15.855
+    def build(self):
+        self.plate = Box(60 * mm, 40 * mm, 15 * mm)
+        self.pocket = Extrude(Sketch.polygon(points=[(-15 * mm, -10 * mm), (15 * mm, -10 * mm), (0 * mm, 12 * mm)])
+                              .on(self.plate.top), 6 * mm, cut=True)
+
+
+class Step(_Cnc):  # a rabbet along the top's +y edge: open on three sides, no two walls facing: not a pocket
+    def build(self):
+        self.plate = Box(60 * mm, 40 * mm, 15 * mm)
+        self.rabbet = Extrude(rect_at(80, 10, 0, 17).on(self.plate.top), 30 * mm / 4, cut=True)
+
+
+def _body(cls):
+    return B.read(evaluate(cls()))
+
+
+def _widths(cls) -> list:
+    body = _body(cls)
+    out = []
+    for f, k, h, top in B.floors(body):
+        got = B.pocket_width(body, f, k, h, top)
+        out.append(None if got is None else round(got[0], 3))
+    return out
+
+
+@pytest.mark.parametrize("cls, widths", [
+    (Sharp, [16.0]), (OpenSlot, [8.0]), (IslandRect, [10.0]), (Annulus, [10.0]), (LUnion, [8.0, 8.0, 8.0]),
+    (CurvedThin, [30.4]), (DogBone, [5.998] * 9), (TwoIslands, [6.0]), (Diamond, [5.0]), (Trapezoid, [15.87]),
+    (Triangle, [15.855]), (Step, [None, None]),  # the rabbet's floor (+z) and its wall (+y): both steps
+])
+def test_pocket_width_is_the_least_of_double_normals_own_diameters_and_the_inscribed_circle(cls, widths):
+    """The L's floor is three faces (a union of boxes), each reading the pocket; the dog-bones' pocket floor is nine.
+    The lint reads each cavity once (by its signature)."""
+    assert _widths(cls) == pytest.approx(widths, abs=0.01), _widths(cls)
+
+
+@pytest.mark.parametrize("cls, wall", [(Sharp, 9.0), (ThinBetween, 0.6), (ThinFloor, 0.5), (CurvedThin, 0.8),
+                                       (Rotated, 0.6), (Hexagon, 8.453)])
+def test_the_thinnest_wall_by_double_normals(cls, wall):
+    """X01 and X05 end on an edge or a vertex: the chord is judged by that support's normal cone."""
+    walls = B.thin_walls(_body(cls), 20.0)
+    assert min(t for t, *_ in walls) == pytest.approx(wall, abs=1e-3)
+
+
+class TapNearEdge(_Cnc):
+    """An M5 tap (Ø4.2 drill) 3.1mm from the +x face: 1.0mm at the drill, 0.6mm at the thread's major diameter."""
+
+    def build(self):
+        self.plate = Box(20 * mm, 20 * mm, 10 * mm)
+        self.tap = Holes(hole.tapped(M5), 8 * mm, at=[xyz(x=6.9 * mm, y=0 * mm)]).through(self.plate.top)
+
+
+def test_a_tapped_hole_is_read_at_its_threads_major_diameter():
+    walls = B.thin_walls(_body(TapNearEdge), 20.0)
+    t, fa, fb, mid, grown = min(walls, key=lambda w: w[0])
+    assert t == pytest.approx(0.6, abs=1e-3) and grown == pytest.approx(0.4, abs=1e-6)
+    result = build(TapNearEdge(), CNC)
+    [d] = [d for d in result.diagnostics if d.code == "cnc-thin-wall"]
+    assert d.level == "warning" and d.message.startswith("tap_near_edge.plate.right and tap_near_edge.tap.wall: a "
+                                                         "0.600mm wall (a tapped hole at its thread's major diameter: "
+                                                         "0.40mm off the drill's)"), d.message
+
+
+def _found(cls, code, profile=CNC):
+    result = build(cls(), profile)
+    return result, [d for d in result.diagnostics if d.code == code]
+
+
+def test_a_sharp_inside_corner_is_an_error_a_fillet_under_a_third_of_the_depth_warns():
+    result, [d] = _found(Sharp, "cnc-inside-corner")
+    assert d.level == "error" and not result.ok, d.message
+    assert "a sharp inside corner along +z, 6.0mm deep (4 corners): no cutter leaves r = 0" in d.message, d.message
+    assert _found(Fillet4, "cnc-inside-corner")[1] == []
+    _, [d] = _found(Fillet1Deep, "cnc-inside-corner")
+    assert d.level == "warning" and "an inside corner r1 along +z, 10.0mm deep (4 corners): under 3.33mm" in d.message
+    with_cutter = Profile(process="cnc", material="aluminium_6061", cnc_cutter=8 * mm)
+    _, [d] = _found(Fillet4, "cnc-inside-corner", with_cutter)  # r4 under 1.25 x the 8mm cutter's 4mm radius
+    assert d.level == "warning" and "under 5.00mm" in d.message and "1.25 x the [cnc] cutter's 4mm radius" in d.message
+
+
+def test_an_open_slot_or_a_hole_has_no_corner_and_an_error_can_be_allowed():
+    assert _found(OpenSlot, "cnc-inside-corner")[1] == [] and _found(Counterbore, "cnc-inside-corner")[1] == []
+
+    class Allowed(Sharp):
+        def build(self):
+            super().build()
+            self.allow("cnc-inside-corner", on=self.pocket, reason="EDM'd corners")
+
+    result, [d] = _found(Allowed, "cnc-inside-corner")
+    assert d.suppressed_reason == "EDM'd corners" and result.ok
+
+
+def test_a_deep_narrow_pocket_warns_and_errs_under_shop_self():
+    _, [d] = _found(NarrowDeep, "cnc-pocket-depth")
+    assert d.level == "warning" and d.message.startswith("narrow_deep.slot.end: a pocket 20.0mm deep along +z and "
+                                                         "4.00mm wide (across its walls (a double normal)): 5.0 x its "
+                                                         "width, over Hubs"), d.message
+    _, [d] = _found(type("N", (NarrowDeep,), {"shop": "self"}), "cnc-pocket-depth")
+    assert d.level == "error"
+    assert _found(Sharp, "cnc-pocket-depth")[1] == [] and _found(Step, "cnc-pocket-depth")[1] == []
+
+
+def test_undercuts_by_the_ray_rule():
+    _, found = _found(TSlotBlind, "cnc-undercut")
+    assert found and all(d.level == "error" for d in found) and "no setup reaches" in found[0].message
+    assert _found(TSlotThrough, "cnc-undercut")[1] == []  # reached along x: a T-slot cutter is named by hand
+    assert _found(Dovetail, "cnc-undercut")[1]
+
+
+class ThreeSides(_Cnc):  # a top pocket, a side pocket and a bottom pocket: +z, -z and +x
+    def build(self):
+        self.plate = Box(60 * mm, 40 * mm, 15 * mm)
+        self.top_pocket = Extrude(Sketch.rect(20 * mm, 10 * mm).on(self.plate.top), 4 * mm, cut=True)
+        self.bottom_pocket = Extrude(Sketch.rect(20 * mm, 10 * mm).on(self.plate.bottom), 4 * mm, cut=True)
+        self.side_pocket = Extrude(Sketch.rect(16 * mm, 6 * mm).on(self.plate.right), 5 * mm, cut=True)
+
+
+def test_setups_past_two_are_an_info():
+    _, [d] = _found(ThreeSides, "cnc-setups")
+    assert d.level == "info" and d.message == (
+        "three_sides: machined in 3 setups (+z, -z, +x), the fewest whose axes reach every face (Regli, Gupta and "
+        "Nau, Extracting alternative machining features (1994)); more than 2 (aicad's design choice on setups): each "
+        "setup is a fixturing and a datum to hold; a face moved or opened to an axis already used saves one")
+    assert _found(Sharp, "cnc-setups")[1] == []
+
+
+def test_stock_against_the_cast_plate_grid():
+    _, [d] = _found(Sharp, "cnc-stock")
+    assert d.message.startswith("sharp: 15 x 40 x 60mm, cast plate 15mm (Gleich G.AL C250 cast aluminium plate), a 15 "
+                                "x 43 x 63mm blank (3mm over the part"), d.message
+    assert _found(type("M", (Sharp,), {"material": "mdf"}), "cnc-stock")[1] == []  # sheet goods: not in these lints
+
+
+class Knife(_Cnc):
+    """X's motor plate's channel: an Ø8 bore whose axis is 3.55mm inside the -x face breaks out by 0.45mm, leaving two
+    knife edges of acos(3.55/4) = 27.4deg."""
+
+    def build(self):
+        self.body = Box(15 * mm, 40 * mm, 30 * mm).at(7.5 * mm, 0 * mm, 0 * mm)
+        self.top_plane = Datum.frame(at=(0 * mm, 0 * mm, 30 * mm), normal="+z")
+        self.channel = Holes(8 * mm, 20 * mm, at=[xyz(x=3.55 * mm, y=0 * mm)]).through(self.top_plane)
+
+
+def test_a_knife_edge_is_an_info():
+    _, [d] = _found(Knife, "cnc-acute-edge")
+    assert d.level == "info" and "a knife edge, 27.4deg of material (2 edges), under 45deg" in d.message, d.message
+
+
+class RailBed(_Cnc):
+    def build(self):
+        self.body = Box(200 * mm, 80 * mm, 10 * mm).at(0 * mm, 0 * mm, -10 * mm)
+
+
+class Slide(Assembly):
+    ys = (20, -20)
+
+    def build(self):
+        self.bed = RailBed()
+        self.rails = Rail("MGN12", 150 * mm).at_each([Pose(-75 * mm, y * mm, 0 * mm) for y in self.ys])
+
+
+def test_a_face_a_rail_stands_on_is_a_datum_halved_for_two_rails_on_one_plane():
+    _, [d] = _found(Slide, "rail-datum")
+    assert d.level == "info" and d.path == "slide.bed" and d.message.startswith(
+        "slide.bed: rails[0] and rails[1] stand on one of its planes: skim it flat to 0.025mm per 200mm (HIWIN MG"), \
+        d.message
+    _, [d] = _found(type("One", (Slide,), {"ys": (20,)}), "rail-datum")
+    assert "rails[0] stand on one of its planes: skim it flat to 0.05mm per 200mm" in d.message, d.message

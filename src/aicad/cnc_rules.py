@@ -94,3 +94,70 @@ def hole_depth_level(ratio: float, shop: str) -> str | None:
 def tap_relief_needed(d: float) -> float:
     """mm: the unthreaded length a blind tapped hole of thread diameter `d` needs below its thread (Hubs: 0.5·D)."""
     return TAP_RELIEF.value * d
+
+
+# --- R2 Task 11: the B-rep lints' numbers -----------------------------------------------------------------------------
+
+HUBS_CORNERS = Source("Hubs, sharp corners in CNC machining", "an internal corner's radius is at least the cutter's; "
+                      "a dog-bone's relief circle sits R/√2 from the corner along its bisector, a T-bone's along one "
+                      "wall", "public", url="https://hubs.com/knowledge-base/sharp-corners-in-cnc-machining")
+DFMXPRESS = Source("SolidWorks DFMXpress, milling rules", "inaccessible features; deep pockets and slots", "maker",
+                   url="http://blogs.solidworks.com/products/solidworks/solidworks-tech-tip-using-dfmxpress")
+REGLI = Source("Regli, Gupta and Nau, Extracting alternative machining features (1994)", "approach directions: a "
+               "feature is accessible from a direction when the tool's path along it leaves the part", "public",
+               url="https://www.cs.umd.edu/~nau/papers/regli1994feature.pdf")
+GLEICH_C250 = Source("Gleich G.AL C250 cast aluminium plate", "EN AW-5083, both faces precision milled, ±0.10mm, in "
+                     "5, 6, 8, 10, 12, 15, 16, 18, 20, 25 and 30mm (and on to 80)", "maker",
+                     url="https://gleich.de/en/products/g-al-c250/")
+GLEICH_6082 = Source("Gleich EN AW-6082-T651 rolled plate", "20, 25, 30, 40, 60 and 80mm, rolled skin, EN 485-3",
+                     "maker", url="https://gleich.de/wp-content/uploads/2021/03/en_en_aw_6082.pdf")
+HIWIN_MG = Source("HIWIN MG miniature guideways (MGN/MGW catalogue, 2023)", "mounting surface flatness 0.050mm per "
+                  "200mm for MG12 ZF/Z0, at least halved for Z1 or two rails on one face (the research's fact-check)",
+                  "maker", url="https://damencnc.com/userdata/file/3455-3_HIWIN_MGN_and_MGW_Product_Catalog_2023.pdf")
+AICAD_SETUPS = Source("aicad's design choice on setups", "more than two setups (the part turned more than once) is "
+                      "worth a look", "typical", note="assumed: no source gives a number; two (a face and its back) "
+                                                      "is a plate's usual count")
+AICAD_ACUTE = Source("aicad's design choice on knife edges", "a material edge under 45deg", "typical",
+                     note="assumed: the feasibility study's line (R2, item 28); a feather edge burrs and bends under a "
+                          "cutter, no source gives an angle")
+
+CORNER_DEPTH = Factor(1 / 3, HUBS)  # a corner's radius at least this x its cavity's depth
+CORNER_TOOL = Factor(1.25, HUBS_COST)  # and this x the cutter's radius: one worked example (5mm on an 8mm tool)
+POCKET_DEPTH = Factor(4.0, HUBS)  # a cavity no deeper than this x its width (recommended; no feasible line)
+WALLS = {  # column -> (recommended, feasible), mm (Hubs)
+    "metal": (sourced(0.8 * mm, HUBS), sourced(0.5 * mm, HUBS)),
+    "plastic": (sourced(1.5 * mm, HUBS), sourced(1.0 * mm, HUBS)),
+}
+SETUPS = Factor(2.0, AICAD_SETUPS)  # an info past this many setups
+PLATE_GRID = tuple(sourced(t * mm, GLEICH_C250) for t in (5, 6, 8, 10, 12, 15, 16, 18, 20, 25, 30))
+ROLLED_GRID = tuple(sourced(t * mm, GLEICH_6082) for t in (40, 60, 80))
+STOCK_ALLOWANCE = sourced(3 * mm, HUBS_COST)  # a blank at least this much larger than the part, every dimension
+RAIL_FLAT = sourced(0.05 * mm, HIWIN_MG)  # per RAIL_SPAN, Z0/ZF; half for Z1 or two rails on one face
+RAIL_SPAN = sourced(200 * mm, HIWIN_MG)
+ACUTE = 45.0  # deg, `AICAD_ACUTE`
+
+
+def corner_need(depth: float, cutter: float | None) -> float:
+    """mm: the least inside-corner radius for a cavity `depth` deep: depth/3 (Hubs), and 1.25 x the cutter's radius
+    when `[cnc] cutter=` names its diameter (Hubs' worked example)."""
+    need = CORNER_DEPTH.value * depth
+    if cutter is not None:
+        need = max(need, CORNER_TOOL.value * cutter / 2)
+    return need
+
+
+def stock_for(thickness: float) -> tuple[str, float]:
+    """`(how, mm)`: the plate a part `thickness` thick is cut from: the cast plate itself when its thickness is on the
+    grid; else faced from the next grid size past it plus `STOCK_ALLOWANCE`; past the cast grid, rolled plate; past
+    that, a block."""
+    for t in PLATE_GRID:
+        if abs(t.value - thickness) <= 0.01:
+            return "cast plate", t.value
+    need = thickness + STOCK_ALLOWANCE.value
+    for t in PLATE_GRID:
+        if t.value >= need - 1e-9:
+            return "faced from cast plate", t.value
+    for t in ROLLED_GRID:
+        if t.value >= need - 1e-9:
+            return "faced from rolled plate", t.value
+    return "a block past Gleich's rolled plate (80mm), faced to", need

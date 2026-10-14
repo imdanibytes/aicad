@@ -162,3 +162,20 @@ def test_a_deterministic_part_with_a_failing_check_and_a_warning_has_no_diagnost
 def test_a_build_that_fails_with_an_error_returns_its_diagnostics():
     [diagnostic] = check_determinism("parts/broken.py", root=RANDOMNESS)
     assert (diagnostic.code, diagnostic.message) == ("user-code-error", "ValueError: nope")
+
+
+# --- what the two builds run --------------------------------------------------------------------------------------
+
+
+def test_the_two_builds_run_no_checks_as_only_their_geometry_is_compared(monkeypatch):
+    """The check compares geometry fingerprints only, so its two builds skip the model's checks (most of a machine's
+    build: the router's reach and turns), as `measure` and `render` do; a failing check never stopped it anyway."""
+    import aicad._build
+
+    calls = []
+    real = aicad._build.run_checks
+    monkeypatch.setattr(aicad._build, "run_checks", lambda *args, **kwargs: calls.append(1) or real(*args, **kwargs))
+    assert check_determinism("parts/steady_failing.py", root=RANDOMNESS) == []
+    [diagnostic] = check_determinism("parts/wobbly_failing.py", root=RANDOMNESS)
+    assert diagnostic.code == "nondeterministic-build"
+    assert calls == []

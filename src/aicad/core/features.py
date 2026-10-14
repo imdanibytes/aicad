@@ -7,8 +7,7 @@ from aicad.core.sketch import InvalidSketchError, Sketch
 from aicad.core.sketch_path import SketchPath
 from aicad.core.units import Bound, Quantity, UnitError, deg, mm, positive, require, to_mm, value_text
 from aicad.core.xyz import PATTERN, PartPoint, PointError
-from aicad.errors import UnknownRoleError, caller_source
-from aicad.help_pages import ADDRESSING
+from aicad.errors import ADDRESSING, UnknownRoleError, caller_source
 
 Offset = tuple[Quantity, Quantity] | PartPoint
 

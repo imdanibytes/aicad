@@ -45,8 +45,7 @@ from aicad.kernel.boolean import apply_cut, edge_frame, evaluate_meeting
 from aicad.kernel.sketch import sketch_face
 from aicad.kernel.serialize import prune_frames
 from aicad.kernel.tagged import KernelOpError, LocalBody, TaggedShape, ToolBox, drop_tilted_frames, is_stale
-from aicad.errors import AicadError
-from aicad.help_pages import ADDRESSING
+from aicad.errors import ADDRESSING, AicadError
 from aicad.profile import active_profile
 from aicad.refs.faceset import (
     FaceSet, ReferenceCardinalityError, ReferenceDiagnostic, SelectorError, UnknownReferenceError, resolve,

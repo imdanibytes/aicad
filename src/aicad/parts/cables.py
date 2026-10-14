@@ -135,18 +135,19 @@ def _spec(spec, source):
 
 
 class Cable(Part):
-    """`Cable(spec, *, ends, via=(), slack=0.05, loop=0*mm, length=None, current=None)` (W1 spec §3): a cable
+    """`Cable(spec, *, ends, via=(), slack=0.05, loop=0*mm, length=None, current=None, span=None)` (W1 spec §3): a cable
     `spec` (a catalogue name, `aicad catalog cable`, or a `CableSpec`) from `ends[0]` to `ends[1]` (frame ports: it
     leaves each along its n; a port's `hardware=` is the terminal there) through `via` in order (frame ports it is
     clipped to, n the way it runs; `DragChain`s it rides). `slack` the share added to its free spans (Solid Edge's
     5%), `loop` a service loop's length, `length` a length it is already cut to (a stock lead's is its spec's),
-    `current` the current through it (`2.8*A`; else a motor's winding current at its ends, Decision 20). A child part
+    `current` the current through it (`2.8*A`; else a motor's winding current at its ends, Decision 20); `span` a support
+    spacing of your own (W2: up to 610mm; else the IET table's for its diameter). A child part
     (`process = "none"`); its body is the kernel's, at every pose. Errors are `bad-cable`, at this line."""
 
     process = "none"
     solved_by_owner = True  # the kernel builds its body after its assembly's placements (`kernel.cables.cable_step`)
 
-    def __init__(self, spec, *, ends, via=(), slack=0.05, loop=0 * mm, length=None, current=None):
+    def __init__(self, spec, *, ends, via=(), slack=0.05, loop=0 * mm, length=None, current=None, span=None):
         from aicad.parts.frame import DragChain
 
         source = caller_source()
@@ -199,8 +200,17 @@ class Cable(Part):
                 raise CableError(f"current is the current through it, a finite one (current=2.8*A), got "
                                  f"{value_text(current)}", source=source)
             current = current.value
+        if span is not None:  # W2 spec §7: a support spacing of your own, never past FAA's 610mm
+            from aicad.parts.clip_rules import SPAN_CAP
+
+            span = require(span, "length", "Cable span", source)
+            if not (math.isfinite(span.value) and 0 < span.value <= SPAN_CAP.value + 1e-9):
+                raise CableError(f"span is the most a still span may run between its supports, over 0mm and never past "
+                                 f"{SPAN_CAP.value:g}mm ({SPAN_CAP.source.title}, 11-146), got {span}", source=source)
+            span = span.value
         for name, value in (("_spec", spec), ("_ends", ends), ("_via", tuple(made)), ("_slack", float(slack)),
-                            ("_loop", loop), ("_length", length), ("_current", current), ("_cable_source", source)):
+                            ("_loop", loop), ("_length", length), ("_current", current), ("_cable_source", source),
+                            ("_span", span)):
             object.__setattr__(self, name, value)
 
     def build(self):
@@ -250,6 +260,11 @@ class Cable(Part):
     @property
     def source(self) -> str | None:
         return self._cable_source
+
+    @property
+    def span(self) -> float | None:
+        """mm: the support spacing stated with `span=` (W2), else None (the IET table's)."""
+        return self.__dict__.get("_span")
 
     @property
     def chains(self) -> tuple:

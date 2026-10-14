@@ -62,12 +62,13 @@ def test_the_mcp_serves_the_page():
 
 def test_the_pages_worked_axis_builds_clean():
     """The page's example is a module's source: its Axis builds with turns and every cables_ok rule passing (two
-    cables, twelve rules each since W1 fix batch 3's seated and clear; one chain, six), and no warning."""
+    cables, twelve rules each since W1 fix batch 3's seated and clear, fourteen since W2's span and lead_in; one
+    chain, six), and no warning."""
     scope: dict = {}
     exec(compile(CABLE_EXAMPLE, "<cables help>", "exec"), scope)
     result = build(scope["Axis"]())
     names = [c.name for c in result.checks]
-    assert sum(n.startswith("cables_ok(") for n in names) == 30 and any(n.startswith("turns") for n in names), names
+    assert sum(n.startswith("cables_ok(") for n in names) == 34 and any(n.startswith("turns") for n in names), names
     assert all(c.passed and c.warns is None for c in result.checks), \
         [(c.name, c.message) for c in result.checks if not c.passed or c.warns]
     assert not [d for d in result.diagnostics if d.level in ("error", "warning")]

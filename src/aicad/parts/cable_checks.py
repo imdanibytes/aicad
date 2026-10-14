@@ -13,7 +13,7 @@ from aicad.core.units import value_text
 from aicad.errors import caller_source
 
 RULES = ("bend", "turn", "seated", "clear", "rated", "reaches", "strain", "length", "slack", "current", "resistance",
-         "life")
+         "life", "span", "lead_in")  # W2: span and lead_in
 CHAIN_RULES = ("slot", "width", "stack", "fill", "narrow", "mass")
 CLIP_RULES = ("fits", "tie", "mount", "adhesive", "hold")  # W2 spec §7: per clip
 
@@ -27,6 +27,7 @@ class CableRule(Declaration):
     cable: object = None
     rule: str = ""
     motions: tuple = ()
+    down: tuple = (0.0, 0.0, -1.0)  # W2: gravity in `machine`'s axes (the span table's orientation)
 
     def default_name(self) -> str:
         return f"cables_ok({short_name(self.cable)}): {self.rule}"
@@ -402,7 +403,7 @@ def cables_ok(machine, *, by=(), down="-z") -> tuple:
                                  f"{short_name(m.part)}'s motion, which by= does not list: add its travel (exported: "
                                  f"self.<child>.travel) to cables_ok(self, by=[...])", code="bad-check-args",
                                  source=source)
-    out = [CableRule(machine, c, rule, motions, name=f"cables_ok({short_name(c)}): {rule}", source=source)
+    out = [CableRule(machine, c, rule, motions, down_v, name=f"cables_ok({short_name(c)}): {rule}", source=source)
            for c in cables for rule in RULES]
     for chain in chains_of(cables):
         out += [ChainRule(machine, chain, chain_cables(chain), rule, name=f"cables_ok({short_name(chain)}): {rule}", source=source)

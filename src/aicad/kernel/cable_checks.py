@@ -1411,9 +1411,11 @@ def _life(node, decl, f: Facts):
                   f"({spec.life_source.title})"), None, ()
 
 
+from aicad.kernel.span_checks import _lead_in, _span  # noqa: E402 (W2: the span rules, which read this module's)
+
 CABLE_RULES = {"bend": _bend, "turn": _turn, "seated": _seated, "clear": _clear, "rated": _rated, "reaches": _reaches,
                "strain": _strain, "length": _length, "slack": _slack, "current": _current, "resistance": _resistance,
-               "life": _life}
+               "life": _life, "span": _span, "lead_in": _lead_in}
 
 
 def measure_cable_rule(node: Built, decl):

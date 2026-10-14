@@ -324,6 +324,67 @@ def surface_class(material: str | None) -> str:
     return next((v for k, v in SURFACES.items() if name.startswith(k)), "untested")
 
 
+# --- spans (W2 spec §7, §8) -----------------------------------------------------------------------------------------
+
+IET = Source("IET On-Site Guide, Appendix E, as squote reproduces it", "mm between clips by overall diameter: up to 9mm "
+             "250 horizontal, 400 vertical (squote's flat-cable row, extrapolated); 9-15mm 300 / 400; 15-20mm 350 / 450; "
+             "20-40mm 400 / 550", "typical", url="https://squote.app/knowledge/electrical/cable-clipping-and-fixings",
+             note="the guide itself is paywalled and was not opened; its round-cable row up to 9mm extrapolates the "
+                  "flat-cable figures (the research)")
+FAA_SPAN = Source("FAA AC 43.13-1B", "11-146: clamps at intervals not exceeding 24in (610mm); 11-158b: bundle ties where "
+                  "supports are more than 12in (305mm) apart", "standard",
+                  url="https://www.faa.gov/documentLibrary/media/Advisory_Circular/AC_43.13-1B_w-chg1.pdf")
+ALLPCB = Source("ALLPCB, wheel speed sensor harnesses", "at most 300mm between moving fixing points", "typical",
+                url="https://www.allpcb.com/allelectrohub/wheel-speed-sensor-harness-function-and-common-structures",
+                note="one automotive article")
+NASA_LEAD = Source("NASA-STD-8739.4A, Table 9-2", "the first harness tie from a connector: 25-51mm for bundles under "
+                   "12.7mm, 51-76mm up to 25.4mm, 76-102mm above", "standard",
+                   url="https://nepp.nasa.gov/files/27631/nstd87394a.pdf",
+                   note="borrowed by aicad for a clip: the lower bound, as 'no closer than'")
+IGUS_FIX = Source("igus assembly manual", "fix the cable no more than 10-30 x d from the end of the bending motion",
+                  "maker", url="https://www.igus.eu/contentData/Product_Files/Download/pdf/EN_assembly_the-chain_web.pdf")
+AICAD_VERTICAL = Source("aicad's own span orientation", "a span is vertical when its chord is steeper than 45deg to "
+                        "gravity's plane", "typical", note="the IET table splits on orientation; 45deg is aicad's")
+IET_ROWS = ((9.0, 250.0, 400.0), (15.0, 300.0, 400.0), (20.0, 350.0, 450.0), (40.0, 400.0, 550.0))
+SPAN_CAP = Factor(610.0, FAA_SPAN)
+BUNDLE_TIES = Factor(305.0, FAA_SPAN)
+MOVING_SPAN = Factor(300.0, ALLPCB)
+LEAD_IN = ((12.7, 25.0), (25.4, 51.0), (math.inf, 76.0))  # NASA_LEAD: (bundle under, first clip at least)
+STEEP = Factor(45.0, AICAD_VERTICAL)  # deg
+
+
+def span_limit(d: float, vertical: bool, stated: float | None = None) -> tuple:
+    """`(mm or None, words)`: the most a still span of cable `d` (its smallest member's) may run between supports
+    (W2 spec §7): the agent's `stated` limit (never past FAA's 610mm), else the IET row for its diameter and
+    orientation; None past the table's 40mm (give span=)."""
+    if stated is not None:
+        return min(stated, SPAN_CAP.value), f"span= {stated:g}mm (stated; never past {SPAN_CAP.value:g}mm, FAA 11-146)"
+    for top, horizontal, upright in IET_ROWS:
+        if d <= top + 1e-9:
+            way = "vertical" if vertical else "horizontal"
+            ext = ", extrapolated from flat cable" if top == 9.0 else ""
+            return (upright if vertical else horizontal), (f"IET, {way}, d ≤ {top:g}mm: typical{ext}")
+    return None, f"no IET row past 40mm: give span="
+
+
+def lead_in(bundle: float) -> float:
+    """mm: how far from a terminal its first clip should be at least (NASA Table 9-2's lower bound): 25mm for a bundle
+    under 12.7mm, 51mm up to 25.4mm, 76mm above."""
+    return next(at for under, at in LEAD_IN if bundle < under)
+
+
+def proposal_count(length: float, limit: float) -> int:
+    """How many clips split a span `length` long into pieces no longer than `limit`: ⌈L ÷ limit⌉ − 1."""
+    return max(math.ceil(length / limit - 1e-9) - 1, 0)
+
+
+def split_at(length: float, limit: float) -> list:
+    """mm along a span `length` long where its proposed clips go (W2 spec §8): `proposal_count` of them, evenly: each
+    piece `length` ÷ (n + 1), no longer than `limit`, with the fewest clips that do it."""
+    n = proposal_count(length, limit)
+    return [length * i / (n + 1) for i in range(1, n + 1)]
+
+
 def _tnuts() -> dict:
     from aicad.parts.frame_data import TNUTS
 

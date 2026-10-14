@@ -209,8 +209,9 @@ def test_its_cables_pass_cables_ok(router):
     rule passing; the chain's separator allowed, its bound 12mm."""
     rules = [c for c in router.checks if c.name.startswith("cables_ok(")]
     # W1 Task 9b (Step 7): X's and Y's motors' leads and extensions, 7 cables; W1 fix batch 3: twelve rules a cable
-    # (seated and clear joined); W2 Task 7: five rules on each of its seven catalogue clips
-    assert len(rules) == 7 * 12 + 6 + 7 * 5 and all(c.passed for c in rules), [c.message for c in rules if not c.passed]
+    # (seated and clear joined); W2 Task 7: five rules on each of its catalogue clips; W2 Task 8: fourteen a cable
+    # (span and lead_in joined), and nine clips (span's two proposals taken)
+    assert len(rules) == 7 * 14 + 6 + 9 * 5 and all(c.passed for c in rules), [c.message for c in rules if not c.passed]
     width = _cable(router, "x.chain", "width")
     assert width.warns == "chain-separator" and "passes for a separator up to 12mm" in width.message, width.message
     assert "| CF10_4G15C | sep | CF10_4X05C |" in _cable(router, "x.chain", "stack").message
@@ -303,9 +304,10 @@ def test_its_cut_list_exports(router, tmp_path):
     assert said in doc, said
     # W2 Task 7 (spec §9): the clips by row, their ties and their mounts' screws in the to-buy block; each cable's
     # clips from end a
-    assert (buy["HT_MB4A"], buy["HT_MB3A"], buy["HT_T50R"], buy["HT_T18R"], buy["M3"]) == ("6", "1", "6", "1", "6"), buy
+    assert (buy["HT_MB4A"], buy["HT_MB3A"], buy["HT_T50R"], buy["HT_T18R"], buy["M3"]) == ("8", "1", "8", "1", "8"), buy
     marks = {r.split("\t")[0]: r.split("\t")[head.index("clips from end a")] for r in text.split("\n\n")[0].splitlines()[3:]}
-    assert re.fullmatch(r"x\.sp_clip [\d.]+mm; drop [\d.]+mm; foot [\d.]+mm", marks["router.sp_cable"]), marks
+    assert re.fullmatch(r"x\.sp_clip [\d.]+mm; x\.beam_clip [\d.]+mm; drop [\d.]+mm; foot [\d.]+mm",
+                        marks["router.sp_cable"]), marks
     needs = [re.search(r"([\d.]+)mm needed", c.message)[1] for n in ("z_lead", "x_lead", "y_lead")
              for c in _checks(router, f"cables_ok({n}): reaches")]
     said = f"come ({cuts['router.z_lead']:g}mm; {needs[0]}, {needs[1]} and {needs[2]}mm used"

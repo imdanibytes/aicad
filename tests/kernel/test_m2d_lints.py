@@ -460,7 +460,8 @@ def test_each_registered_lint_matches_its_implementation():
                                            "cable-bundle-ties",
                                            # a passing holds that carries nothing (probe FINDINGS quick fix 11)
                                            "holds-vacuous", "load-not-carried", "preload-exceeded",
-                                           "stiffness-straddles"}
+                                           "stiffness-straddles", "play-exceeds", "low-first-mode", "decompresses",
+                                           "slips"}
 
 
 # --- fix round 1 (M2d Task 3 review) ---------------------------------------------------------------

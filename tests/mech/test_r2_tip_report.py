@@ -1,0 +1,142 @@
+"""R2 Task 7 (spec §4 "What it reports", "The verdict", §11.2 "Honesty, tested"): `tip_ok`'s report on the router:
+the band with its centre against the stated target, the terms ranked by share (the cutter first), every term in the
+record with its kind and its band, the omitted terms with their break-evens (never a number for the spindle's nose),
+play apart, the deciding terms with their fixes and tests, the kinds counted with the outer bounds, the accuracy line
+printed beside the band, the first mode; the aluminium point's play over its allowance; a torque stated closes the
+face-to-face joints; a spindle's stated nose stiffness is a term, not an omission."""
+import shutil
+from pathlib import Path
+
+import pytest
+
+from aicad import build_file
+
+ROUTER = Path(__file__).parents[2] / "examples" / "router"
+IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
+
+TIPS = '''
+from aicad import *
+from aicad.kits import mech
+from aicad.parts import C3D_201, EndMill, EndMillSpec, Spindle
+from parts.router import COLLET, NOSE, Router, ZStage
+
+
+class TipRouter(Router):
+    end_mill: EndMillSpec = C3D_201  # the #201, 45.5mm out, whatever the example's own
+
+    def checks(self):
+        x, y, z = self.x.travel, self.y.travel, self.x.ztravel
+        yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, within=0.1 * mm, by=[x, y, z],
+                          name="wood")
+        yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=15 * N, within=0.025 * mm, by=[x, y, z],
+                          name="aluminium")
+        yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, k=0.3 * N / um, by=[x, y, z],
+                          torque=0.5 * N * m, name="torqued")
+
+
+class StiffZ(ZStage):
+    """Z alone, its spindle's nose stated."""
+
+    end_mill: EndMillSpec = C3D_201
+
+    def extras(self, lay):
+        self.spindle = Spindle("DC52_500W", nose=NOSE, stiffness=2 * N / um)
+        joint(self.plate.saddle, self.spindle.clamp)
+        self.cutter = EndMill(spec=self.end_mill, collet=COLLET)
+        joint(self.spindle.nut, self.cutter.nut)
+        from lib.router_parts import BORE_Z, CAP_X, ClampCap, cradle_x
+
+        cx = self.pos + cradle_x(self.end_mill)
+        self.cap_a = ClampCap().at(cx - CAP_X, 0 * mm, BORE_Z)
+        self.cap_b = ClampCap().at(cx + CAP_X, 0 * mm, BORE_Z)
+
+    def checks(self):
+        yield mech.tip_ok(self.cutter.tip, self.bed, load=30 * N, within=0.1 * mm, by=[self.slide])
+
+
+__main_part__ = TipRouter
+'''
+
+
+@pytest.fixture(scope="module")
+def project(tmp_path_factory):
+    root = Path(shutil.copytree(ROUTER, tmp_path_factory.mktemp("r") / "router", ignore=IGNORE))
+    (root / "parts" / "tips.py").write_text(TIPS)
+    return root
+
+
+@pytest.fixture(scope="module")
+def tips(project):
+    result = build_file("parts/tips.py", root=project, only=["wood", "aluminium", "torqued"])
+    return {c.name: c for c in result.checks}
+
+
+def _block(message: str, label: str) -> str:
+    """One direction's lines of a report."""
+    start = message.index(f"along {label} at ")
+    end = message.find("\nstraddles: ", start + 1)
+    nxt = [i for i in (message.find("\nstraddles: ", start + 1), message.find("\npasses even", start + 1),
+                       message.find("\nfails even", start + 1)) if i > 0]
+    return message[start:min(nxt) if nxt else len(message)]
+
+
+def test_the_band_its_centre_and_its_target_with_its_inputs(tips):
+    c = tips["wood"]
+    assert c.passed and c.warns == "stiffness-straddles", c.message
+    x = _block(c.message, "x")
+    assert "N/µm (" in x and "at 30N, centre " in x and "against 0.3 N/µm (0.1mm at 30N, stated)" in x, x
+
+
+def test_the_terms_ranked_the_cutter_first_each_with_its_kind_and_band(tips):
+    c = tips["wood"]
+    x = _block(c.message, "x")
+    assert "  1. x.z.cutter: carbide rod 45.5mm out of its nut, stepped to whole at Ø4.44" in x, x
+    assert "21.8µm–81.9µm" in x
+    terms = [i for i in c.inputs if i.name.startswith("along x: ")]
+    assert len(terms) >= 10
+    for i in terms:  # every term in the record: its band and its kind (no stiffness without its band)
+        assert "µm–" in i.value and any(f"({k}): " in i.value for k in ("sourced", "given", "derived", "typical",
+                                                                          "unverified", "placeholder", "bounded")), \
+            i.value
+
+
+def test_an_omitted_nose_gives_a_break_even_never_a_number(tips):
+    x = _block(tips["wood"].message, "x")
+    assert "x.z.spindle's nose (the stiff end holds only if it is over " in x and "Spindle(..., stiffness=)" in x
+    assert "x.screw's motor's holding stiffness (the stiff end holds only if it is over " in x
+    z = tips["wood"].message[tips["wood"].message.index("along z at "):]
+    assert "x.z.spindle's nose (radial: it does not move the tip along the tool)" in z, z
+
+
+def test_play_is_apart_and_the_deciding_terms_name_a_fix_and_a_test(tips):
+    x = _block(tips["wood"].message, "x")
+    assert "play, apart: x.screw's nut ≤ 50µm (THK General Catalog A15-19, Table 13)" in x, x
+    assert "decides: x.z.cutter (" in x and "test: a dial at the tip" in x, x
+
+
+def test_the_kinds_the_outer_bounds_the_accuracy_line_and_the_first_mode(tips):
+    x = _block(tips["wood"].message, "x")
+    assert "  terms: " in x and " bounded, " in x and "outer bounds " in x and "(rigid)" in x
+    assert "uncalibrated: lumped models like this have been 11% to 2x off measured (Røsjordet & Hovland)" in x
+    assert "first mode along x ≤ " in x and "Hz (Rayleigh, an upper bound)" in x
+
+
+def test_at_the_aluminium_point_play_alone_is_over_its_allowance(tips):
+    """60–70µm of play against 25 (the feasibility study §4): said beside the straddle, which leads."""
+    c = tips["aluminium"]
+    assert c.passed and c.warns == "stiffness-straddles", c.message
+    assert "along x play alone, " in c.message and "is over the 25µm allowed" in c.message, c.message
+
+
+def test_a_stated_torque_closes_the_face_to_face_joints(tips):
+    wood, torqued = tips["wood"].message, tips["torqued"].message
+    assert "stays closed: " in wood and "stays closed: " not in torqued
+    assert "against 0.3 N/µm (0.3 N/µm, stated)" in torqued, torqued
+
+
+def test_a_stated_nose_stiffness_is_a_term(project):
+    result = build_file("parts/tips.py:StiffZ", root=project, only=["tip_ok"])
+    [c] = [c for c in result.checks if c.name.startswith("tip_ok")]
+    assert "spindle's nose" not in c.message.split("omitted:")[-1].split("\n")[0], c.message
+    assert any("spindle's nose" in i.name and "(given)" in i.value for i in c.inputs), \
+        [i.name for i in c.inputs]

@@ -1,0 +1,44 @@
+"""R2 (spec §4 "What it reports"): the tip check's reference figures, each with its source: the accuracy evidence
+printed beside every band (not multiplied into it), the reference stiffness classes, the first mode's flag, the
+guides' play, and each kind of term's fix and test (what a straddle's deciding term suggests). Pure."""
+from aicad.cards._core import Source
+
+REPORT = "docs/superpowers/research/reports/Router stiffness and machining rules.md"
+ROSJORDET = Source("Røsjordet & Hovland, MIC 40(1) (2019) 11-25", "an untuned lumped model 11% off with its load "
+                   "case matched, about 2x too soft when not", "public",
+                   url="https://www.mic-journal.no/PDF/2019/MIC-2019-1-2.pdf")
+LIAMN = Source("LiamN on the Carbide 3D forum", "a Shapeoko XXL X-beam: 0.027mm calculated, about 0.05mm measured at 50N",
+               "typical", url="https://community.carbide3d.com/t/backlash-deflection-and-vibration/28669",
+               note="one hobby check, against a 0.03mm noise floor")
+LASPAS = Source("Laspas, KTH thesis 2023 (citing Ito)", "joints carry up to 65-70% of a machine tool's compliance",
+                "public", url="https://www.diva-portal.org/smash/get/diva2:1813084/FULLTEXT01.pdf")
+MAJDA = Source("Majda et al., euspen 2026", "2 N/µm for long-overhang machines, 30 N/µm for stiff machine tools",
+               "public", url="https://www.euspen.eu/knowledge-base/ICE26207.pdf")
+KIRSANOV = Source("Kirsanov et al. (spbstu)", "Rayleigh's quotient on the static shape: an upper bound on the first "
+                  "mode", "public", url="https://engstroy.spbstu.ru/article/2022.111.14/")
+HIWIN_PLAY = Source("Hiwin MGN/MGW catalogue H-MG22, Table 3.75", "MGN ZF 4-10µm clearance; Z0 0-3µm, reduced play to "
+                    "very light preload; Z1 light preload", "maker",
+                    url="https://damencnc.com/userdata/file/3455-3_HIWIN_MGN_and_MGW_Product_Catalog_2023.pdf")
+
+ACCURACY = ("uncalibrated: lumped models like this have been 11% to 2x off measured (Røsjordet & Hovland); one hobby "
+            "check came in 1.9x too stiff (LiamN); joints carry up to 65-70% of a machine tool's compliance (Laspas), "
+            "so their bands carry most of it")
+CLASSES = "2 N/µm long-overhang machines, 30 stiff machine tools (Majda et al.); hobby routers measured 0.03 to 2.5"
+FIRST_MODE_FLAG = 30.0  # Hz: the research's flag (spec §4)
+GUIDE_PLAY = {"Z0": 0.003, "unbranded": 0.010, "ZF": 0.010}  # mm: the class's largest clearance (HIWIN_PLAY)
+
+# (fix, test) by what a term is
+FIXES = {
+    "cutter": ("a shorter stickout: a shorter catalogue cutter (ONSRUD_63_620 stands 32.8mm out of an ER11, x0.375 the "
+               "term), or a larger diameter", "a dial at the tip"),
+    "nose": ("a stiffer spindle", "a dial at the nut under a known side load"),
+    "bounded": ("stiffen it: a gusset, a brace, or a face-to-face joint the model reads", "a dial across the joint"),
+    "joint": ("state its torque, screw_fits(..., torque=): closed below decompression it is rigid",
+              "a dial across the joint"),
+    "plate": ("a thicker plate, or supports along its edges", "a dial on the plate under a known load"),
+    "torsion": ("twin beams, or a closed section", "a dial at the tool under a known side load"),
+    "guide": ("a stiffer preload class, a second rail, or blocks farther apart", "a dial at the carriage"),
+    "drive": ("fixed–fixed supports, or a stiffer coupler", "a dial at the plate along the screw"),
+    "bracket": ("a second bracket, a joining plate, or a brace", "a dial at the corner"),
+    "member": ("a deeper section", "a dial on the part"),
+}

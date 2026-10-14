@@ -100,6 +100,7 @@ class Drive:
     screw: str
     fixed: list
     units: tuple
+    holding_given: bool = False
 
 
 def _drives(node, g, kinds: dict) -> list[Drive]:
@@ -305,6 +306,10 @@ class Term:
     model: str
     beams: list = field(default_factory=list)
     band: object = None  # a member's `MemberBand`, else None
+    cls: str = "member"  # what it is, for its fix and test (`structure.tip_data.FIXES`)
+    uncertain: bool = False  # its band has width (or it is bounded): a straddle may turn on it
+    extra_names: list = field(default_factory=list)  # a grouped term's joints
+    short: str = ""  # its line in the ranking (the record keeps `model`)
 
 
 @dataclass
@@ -344,6 +349,10 @@ class Loop:
     axis: np.ndarray
     drives: list = field(default_factory=list)
     inputs: list = field(default_factory=list)  # the record's lines about the loop itself
+    drive_axes: dict = field(default_factory=dict)  # a drive's screw -> its axis
+    guide_rows: dict = field(default_factory=dict)  # a guide group's term -> (its preload class, its rows)
+    poses_slides: list = field(default_factory=list)
+    reduced: dict = field(default_factory=dict)  # the members' reductions by their terms' ends (`solve_pose`)
     tip_unit: str = ""
     tip_holder: str = ""
     tip_point: np.ndarray | None = None
@@ -528,8 +537,14 @@ def build_loop(node, decl, profile, declared=()) -> Loop:
             first = len(frame.beams)
             members[u] = build_member(frame, b, member_modulus(data, b.part, profile, axis_u, b), attach[u],
                                       walls_t=walls_t, phi=phi, axis=axis_u, g=getattr(data, "g", None) and data.g.value)
-            terms[u] = Term(u, "derived", f"{u}: {data.name} member, sliced", list(range(first, len(frame.beams))),
-                            _member_band(members[u], b))
+            band = _member_band(members[u], b)
+            cls = "member" if band is None else ("torsion" if band.torsion != (1.0, 1.0) else "plate")
+            terms[u] = Term(u, "derived" if band is None else band.kind,
+                            f"{u}: {data.name}, sliced" + (f"; {band.model}" if band is not None else ""),
+                            list(range(first, len(frame.beams))), band, cls, band is not None)
+            terms[u].short = (f"{u}: {data.name}" + ("" if band is None else
+                                                     f", a plate banded x{mb.STIFF:g} to x{mb.OUT_OF_PLANE_SOFT:g}"
+                                                     if cls == "plate" else ", It 0.10 to 0.15·I"))
         elif role[u] == "block":
             p = attach[u][0] if attach[u] else np.asarray(node.children[u].to_world((0.0, 0.0, 0.0)), float)
             bodies[u] = frame.node(p)
@@ -548,23 +563,37 @@ def build_loop(node, decl, profile, declared=()) -> Loop:
         return k
 
     joint_springs = []
+    bounded_keys: dict = {}
     torques = _torques(declared)
-    for j in groups:
+    for j in groups:  # its translations a stiff spring too (`RIGID`: a few hundredths of a µm), so its shear is read
         ia, ib = at(j.a, j.point), at(j.b, j.point)
-        frame.ties.append(Tie(ia, ib, j.frame, (0, 1, 2), tag=("joint", j)))
         u, v = np.asarray(j.frame[1]), np.asarray(j.frame[2])
         pts = [(float((np.asarray(s.point) - j.point) @ u), float((np.asarray(s.point) - j.point) @ v))
                for s in j.screws]
         torque = torques.get(id(j.screws[0].through), decl.torque.value if decl.torque is not None else None)
+        reading = None
         if j.pattern == "spread" and j.edge is not None:
             reading = js.face_to_face(pts, j.edge, j.screws[0].screw.d.value, torque)
             band, model = reading.band, reading.model
         else:
             band = js.bounded(f"{len(j.screws)} {j.screws[0].screw.name} in a {j.pattern}")
             model = band.model
-        key = f"the joint {j.name}"
-        terms[key] = Term(key, band.kind, model)
-        joint_springs.append(PoseSpring(ia, ib, j.frame, band, key, joint=True, extra={"joint": j}))
+        bounded = band.kind == "bounded"
+        if bounded:  # one term for every bounded joint between parts of the same two classes (a machine's feet)
+            pair = tuple(sorted(type(node.children[x].part).__name__ for x in (j.a, j.b)))
+            key = bounded_keys.setdefault(pair, f"the {pair[0]}–{pair[1]} joints")
+            had = terms.get(key)
+            names = (had.extra_names if had is not None else []) + [j.name]
+            terms[key] = Term(key, band.kind, f"{key}: {', '.join(names)} (bounded, not modelled: rigid to "
+                                              f"pinned)", cls="bounded", uncertain=True)
+            terms[key].extra_names = names
+            terms[key].short = f"{key}: {len(names)} {j.screws[0].screw.name} groups (bounded, not modelled)"
+        else:
+            key = f"the joint {j.name}"
+            terms[key] = Term(key, band.kind, model, cls="joint", uncertain=band.stiff != band.soft)
+            terms[key].short = key + (" (face to face: closed to zero preload, Σk·z² about its edge)" if torque is None
+                                      else f" (face to face at {torque:g}N·m)")
+        joint_springs.append(PoseSpring(ia, ib, j.frame, band, key, joint=True, extra={"joint": j, "reading": reading}))
     for a in units:
         for b in units:
             if b <= a or a not in {**members, **bodies} or b not in {**members, **bodies}:
@@ -591,7 +620,7 @@ def build_loop(node, decl, profile, declared=()) -> Loop:
         ns, nn = at(holder, nut_point), frame.node(nut_point)
         band = sp.nose(spindle.stiffness.value)
         rows = _frame_of(axis)
-        terms[f"{holder}'s nose"] = Term(f"{holder}'s nose", "given", band.model)
+        terms[f"{holder}'s nose"] = Term(f"{holder}'s nose", "given", band.model, cls="nose", short=band.model)
         tool_springs.append(PoseSpring(ns, nn, rows, band, f"{holder}'s nose"))
         side = frame.node(tip_point)
         frame.ties.append(Tie(nn, side, arm=True, tag=("arm", "nose")))
@@ -599,7 +628,10 @@ def build_loop(node, decl, profile, declared=()) -> Loop:
         omitted.append((f"{holder}'s nose", "no stiffness given: Spindle(..., stiffness=)"))
     if is_tool:
         cutter = sp.cutter(tool.spec, float(tool.stickout.value))
-        terms[tip_u] = Term(tip_u, cutter.kind, f"{tip_u}: {cutter.model}")
+        out_mm = float(tool.stickout.value)
+        terms[tip_u] = Term(tip_u, cutter.kind, f"{tip_u}: {cutter.model}", cls="cutter", uncertain=True,
+                            short=f"{tip_u}: carbide rod {out_mm:.3g}mm out of its nut, stepped to whole at "
+                                  f"Ø{sp.WHOLE_SOFT * tool.spec.d.value:.2f} (Mitsubishi 0.7 to 0.8·D)")
         tool_springs.append(PoseSpring(side, tip, _frame_of(axis), cutter, tip_u))
     work_nodes = [at(work_u, tip_point + shift[(tip_u, k)] - shift[(work_u, k)]) for k in range(len(poses))]
     # per pose: guides, drives, and where the moved nodes stand
@@ -626,7 +658,9 @@ def build_loop(node, decl, profile, declared=()) -> Loop:
                 rows = (tuple(along), tuple(radial), tuple(np.cross(along, radial)))
                 springs.append(PoseSpring(ia, ib, rows, band, key, extra={"carriage": c, "spec": part.spec}))
             if key not in terms:
-                terms[key] = Term(key, "unverified", f"{key}: {len(blocks)} {spec.name}: {sp.guide(spec).model}")
+                terms[key] = Term(key, "unverified", f"{key}: {len(blocks)} {spec.name}: {sp.guide(spec).model}",
+                                  cls="guide", uncertain=True,
+                                  short=f"{key}: {len(blocks)} {spec.name} (Hiwin radial; lateral 0.7x, unverified)")
         for d, bk, nut, saxis in drive_at:
             a_mm = abs(float((nut + shift[(d.nut, k)] - (bk + shift[(d.a, k)])) @ saxis))
             pair = d.pair
@@ -640,7 +674,9 @@ def build_loop(node, decl, profile, declared=()) -> Loop:
             springs.append(PoseSpring(ia, ib, (tuple(saxis), tuple(side_), tuple(np.cross(saxis, side_))), band,
                                       key, extra={"drive": d, "a": a_mm}))
             if key not in terms:
-                terms[key] = Term(key, "derived", f"{key}: {band.model}")
+                terms[key] = Term(key, "derived", f"{key}: {band.model}", cls="drive", uncertain=True,
+                                  short=f"{key}: {pair.screw.name} nut {a_mm:.0f}mm from its fixed support "
+                                        f"(THK, Hiwin)")
         per_pose.append(springs)
     fixed = {bodies[work_u]: range(6)}
     linear = Linear(frame, fixed)
@@ -648,8 +684,16 @@ def build_loop(node, decl, profile, declared=()) -> Loop:
     owner = _owners(frame, members, bodies)
     for k in range(len(poses)):
         places.append({n: tuple(np.asarray(frame.nodes[n]) + shift[(owner[n], k)]) for n in owner})
+    for d in drives:
+        d.holding_given = _holding(node, g, d) is not None
     loop_ = Loop(frame, fixed, linear, terms, poses, per_pose, places, work_nodes, tip, units, rigid, omitted, axis,
                  drives)
+    loop_.drive_axes = {d.screw: saxis for d, _, _, saxis in drive_at}
+    loop_.guide_rows = {}
+    for s_ in per_pose[0] if per_pose else []:
+        if "carriage" in s_.extra and s_.term not in loop_.guide_rows:
+            part = node.children[s_.extra["carriage"]].part
+            loop_.guide_rows[s_.term] = (getattr(part, "preload", "Z0"), s_.rows)
     loop_.tip_unit, loop_.tip_holder, loop_.tip_point = tip_u, holder, tip_point
     for k in range(len(poses)):  # the tip's node and its tool-end nodes move with the tip's part
         for n in (tip, side) + ((nn,) if nut_point is not None else ()):
@@ -698,7 +742,9 @@ def _owners(frame, members, bodies) -> dict:
 
 
 def _member_band(m, b) -> object:
-    """A member's band: a plate's bending (`member_bands.plate`) or a typical extrusion's torsion, else None."""
+    """A member's band: a plate's bending (`member_bands.plate`: any plate-like member, an upright on two feet as much
+    as a table on four blocks: point supports, which the band covers), or a typical extrusion's torsion, else
+    None."""
     catalog = getattr(type(b.part), "catalog_section", None)
     if catalog is not None:
         sec = catalog(b.part)
@@ -761,8 +807,8 @@ def _scaled(beam: Beam, band, end: str) -> Beam:
 
 def _k(spring: PoseSpring, end: str) -> tuple:
     """A pose's spring's stiffness at a band's `end`, or an outer bound's ("rigid": a joint rigid, any other spring
-    at its stiff end; "pinned": a joint's rotations free, any other at its soft end); a joint's translations are its
-    ties'."""
+    at its stiff end; "pinned": a joint pinned as E1 pins it, any other at its soft end); a joint's translations are
+    `RIGID` (held, its shear read from its spring)."""
     if spring.joint:
         if end == "rigid":
             k = RIGID
@@ -771,7 +817,7 @@ def _k(spring: PoseSpring, end: str) -> tuple:
             k = tuple(RIGID[d] if d in held else 0.0 for d in range(6))
         else:
             k = _finite(spring.band.at(end))
-        return (0.0, 0.0, 0.0) + tuple(k[3:])
+        return tuple(RIGID[:3]) + tuple(k[3:])
     return _finite(spring.band.at({"rigid": "stiff", "pinned": "soft"}.get(end, end)))
 
 
@@ -784,12 +830,14 @@ def solve_loop(node, loop: Loop, decl) -> list[Reading]:
     member_ends = {}
     for end in (*ENDS, *BOUNDS):
         band_end = {"rigid": "stiff", "pinned": "soft"}.get(end, end)
-        beams = list(loop.frame.beams)
-        for term in loop.terms.values():
-            if term.band is not None:
-                for b in term.beams:
-                    beams[b] = _scaled(beams[b], term.band, band_end)
-        member_ends[end] = loop.linear.members(beams)
+        ends = tuple((t.key, band_end) for t in loop.terms.values() if t.band is not None)
+        if ends not in loop.reduced:
+            beams = list(loop.frame.beams)
+            for key, e in ends:
+                for b in loop.terms[key].beams:
+                    beams[b] = _scaled(beams[b], loop.terms[key].band, e)
+            loop.reduced[ends] = loop.linear.members(beams)
+        member_ends[end] = loop.reduced[ends]
     beam_term = {b: t.key for t in loop.terms.values() for b in t.beams}
     out = []
     for k in range(len(loop.poses)):
@@ -826,6 +874,35 @@ def solve_loop(node, loop: Loop, decl) -> list[Reading]:
     return out
 
 
+def solve_pose(node, loop: Loop, decl, k: int, end_of=lambda term: "centre", outer: str | None = None,
+               spring_end=None):
+    """The loads at pose `k` with each term at the band end `end_of(term key)` (an outer bound for every term when
+    `outer`; `spring_end(spring)` a spring's own, a bounded joint's "rigid" or "pinned"): the `LinearSolution`, or None
+    when a mechanism."""
+    from aicad.kernel.evaluate import placed_direction
+
+    dirs = [np.asarray(placed_direction(node, d), float) for _, d, _ in decl.loads]
+    ends = tuple((term.key, {"rigid": "stiff", "pinned": "soft"}.get(outer or end_of(term.key),
+                                                                    outer or end_of(term.key)))
+                 for term in loop.terms.values() if term.band is not None)
+    if ends not in loop.reduced:  # the members' reduction at these ends, once (it is pose-invariant)
+        beams = list(loop.frame.beams)
+        for key, end in ends:
+            for b in loop.terms[key].beams:
+                beams[b] = _scaled(beams[b], loop.terms[key].band, end)
+        loop.reduced[ends] = loop.linear.members(beams)
+    A, kept = loop.reduced[ends]
+    springs = loop.springs[k]
+    loop.linear.place([Spring(s.i, s.j, (0.0,) * 6, s.rows, tag=s.term) for s in springs], at=loop.at[k])
+    loads = [{loop.tip: np.r_[f * d, 0, 0, 0], loop.work_nodes[k]: np.r_[-f * d, 0, 0, 0]}
+             for d, (_, _, f) in zip(dirs, decl.loads)]
+    ks = [_k(s, outer or (spring_end(s) if spring_end is not None else end_of(s.term))) for s in springs]
+    try:
+        return loop.linear.solve(loads, ks, A, kept)
+    except Unsolved:
+        return None
+
+
 def _free_words(loop: Loop, mode, springs=()) -> str:
     """A mechanism's words: a guided part sliding along its rails with nothing driving it (spec §4 "Errors"), else
     the term that moves most in it."""
@@ -860,7 +937,9 @@ def measure_tip_ok(node, decl, profile, declared=()):
     except LoopError as err:
         return _result(node, decl, FAIL, err.message, code=err.code)
     readings = solve_loop(node, loop, decl)
-    return verdict(node, decl, loop, readings)
+    from aicad.kernel.tip_report import report
+
+    return report(node, decl, loop, readings, profile)
 
 
 def band_of(readings: list, direction: int, end: str) -> tuple[float, int] | None:

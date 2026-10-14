@@ -322,6 +322,7 @@ def insert(item: Insert) -> HoleSpec:
 
 
 SLOTS = ("+u", "-u", "+v", "-v")
+FLATS = (*SLOTS, "+x", "-x", "+y", "-y", "+z", "-z")  # a D-bore's flat: the drilled face's axes, or the part's
 ROOFS = ("bridge", None)
 NUT_DEPTH = 0.5 * mm  # the pocket over the nut's thickness (NopSCADlib's M3 3mm for a 2.4mm nut)
 ISO_4032 = ("ISO 4032 hex nuts, across flats and height (BOSL2's table, screws.scad): "
@@ -430,7 +431,7 @@ def _lip(item, shoulder, who: str, source) -> tuple[Quantity, str]:
     return lip, "the lip's diameter given"
 
 
-def bore(shaft, fit: str = "snug", shoulder=None) -> HoleSpec:
+def bore(shaft, fit: str = "snug", shoulder=None, flat: str | None = None) -> HoleSpec:
     """A hole a shaft or bearing fits in (M6a spec §1, D1 §2): a `Shaft` (a D-shaft's flat too), a `Bearing` (its
     OD; `aicad.parts`' ball bearings too), a linear bearing (`LM8UU`, or an `aicad.parts` `LinearBearing`) or a
     diameter (`6*mm`), at `fit` `"press"`, `"snug"` or `"slide"`. On FDM the bore is the shaft plus the fit's own
@@ -439,28 +440,36 @@ def bore(shaft, fit: str = "snug", shoulder=None) -> HoleSpec:
     own lip: a ball bearing's housing shoulder, NSK's Da max, the open bearing's but for the shielded 688ZZ; a linear
     bearing's, typical; on FDM the opening is that + [fits] hole) or a lip's diameter leaves
     a retaining lip at the far end: the seat as deep as the bearing is long, the lip through, its thickness checked
-    (`under seat`, the profile's min_wall)."""
+    (`under seat`, the profile's min_wall). A D-shaft's flat faces +v of the drilled face, which a turned sketch
+    flips; `flat="+y"` pins it: the part's own `"+x"` to `"-z"` (the part of that direction lying in the drilled
+    face's plane, so a turned sketch leaves it) or the face's `"+u"`, `"-u"`, `"+v"`, `"-v"` (as a nut trap's `slot=`)."""
     from aicad.parts.data import LinearBearingSpec
 
     source = caller_source()
     if not isinstance(fit, str) or fit not in BORE_FITS:
         raise HoleError(f"hole.bore fit is 'press', 'snug' or 'slide', got {value_text(fit)}", source=source)
+    if flat is not None and flat not in FLATS:
+        raise HoleError(f"hole.bore flat is '+u', '-u', '+v' or '-v' (the drilled face's frame) or '+x', '-x', '+y', "
+                        f"'-y', '+z' or '-z' (the part's own axes), got {value_text(flat)}", source=source)
     shaft = _bearing_of(shaft)
     bearing = isinstance(shaft, (Bearing, LinearBearingSpec))
     if shoulder is not None and shoulder is not True and not isinstance(shoulder, Quantity):
         raise HoleError(f"hole.bore shoulder= is True or a lip's diameter, got {value_text(shoulder)}", source=source)
     if isinstance(shaft, Shaft):
-        d, flat, who, sources = shaft.d, shaft.flat, _name(shaft), (shaft.source, QIDI)
+        d, across, who, sources = shaft.d, shaft.flat, _name(shaft), (shaft.source, QIDI)
     elif bearing:
-        d, flat, who, sources = shaft.od, None, f"{_name(shaft)}'s outside", (QIDI,)
+        d, across, who, sources = shaft.od, None, f"{_name(shaft)}'s outside", (QIDI,)
     elif isinstance(shaft, Quantity):
         d = require(shaft, "length", "hole.bore diameter", source)
         if not d.value > 0:
             raise HoleError(f"hole.bore diameter must be positive, got {d}", source=source)
-        flat, who, sources = None, _py(d), (QIDI,)
+        across, who, sources = None, _py(d), (QIDI,)
     else:
         raise CatalogError(f"hole.bore: expected a shaft like D_SHAFT_6, a bearing like BEARING_608 or LM8UU, or a "
                            f"diameter like 6*mm, got {value_text(shaft)}", source=source)
+    if flat is not None and across is None:
+        raise HoleError("hole.bore flat= aims a D-shaft's flat (D_SHAFT_6): a round bore or a bearing's has none",
+                        source=source)
     if shoulder is not None and not bearing:
         raise HoleError("hole.bore shoulder= is for a bearing (a ball bearing or a linear bearing): a shaft's or a "
                         "diameter's bore has no lip; drill a smaller Holes() under it", source=source)
@@ -475,9 +484,10 @@ def bore(shaft, fit: str = "snug", shoulder=None) -> HoleSpec:
                     Segment("circle", lip, None, label="shoulder lip", note=lip_source))
         return HoleSpec("bore", shaft, fit, segments, checks=(CheckSpec("under seat", why="the lip"),),
                         sources=(*sources, lip_source), call=call)
-    call = f"hole.bore({name}" + (f", fit={fit!r}" if fit != "snug" else "") + ")"
-    segment = Segment("d" if flat is not None else "circle", d, None, flat=flat, allowance=fit,
-                      label=f"{'D-bore' if flat is not None else 'bore'} ({who}, {fit})")
+    call = f"hole.bore({name}" + (f", fit={fit!r}" if fit != "snug" else "") + \
+        (f", flat={flat!r}" if flat is not None else "") + ")"
+    segment = Segment("d" if across is not None else "circle", d, None, flat=across, allowance=fit,
+                      label=f"{'D-bore' if across is not None else 'bore'} ({who}, {fit})", flat_toward=flat)
     return HoleSpec("bore", shaft, fit, (segment,), sources=sources, call=call)
 
 

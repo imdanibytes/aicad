@@ -79,6 +79,8 @@ class Reading:
     bonds: list = field(default_factory=list)  # (kind, what, its force) per contact, touch, bare joint()
     depth: dict = field(default_factory=dict)  # by part: the bending depth at its most stressed station (zones too)
     compression: dict = field(default_factory=dict)  # by part: its axial compression averaged over its length (N)
+    springs: list = field(default_factory=list)  # R2: (Placed, its force and moment in its rows) per guide and drive
+    unheld: str = ""  # R2: load-not-carried: why the case's load has nowhere to go
 
 
 @dataclass(eq=False)
@@ -295,20 +297,23 @@ class Path:
 def _readings(model, case: Case, bound: str, path: Path, profile, decl) -> Reading:
     """Solve `case` in `bound` and read it."""
     r = Reading(case, bound)
-    frame = model.tied(bound)
     loads = {}
     for k, cs in model.load_nodes.items():
         mine = [c for c in cs if c in case.carried]
         if mine:
             loads[k] = np.r_[sum(c.force for c in mine), sum(c.moment for c in mine)]
     grounds = {ground: range(6) for _, _, ground in (*model.supports, *model.spares)}
+    # R2: each drive's nut read at the case's force along its screw
+    axial = {id(p): abs(sum(float(c.force @ np.asarray(p.rows[0])) for c in case.carried))
+             for p in model.springs if p.kind == "drive"}
     if case.balance and not decl.supports:
         # held against rigid motion only (a machine on feet does not pull its feet down); the grounds tie nothing.
         # Supports the agent gives hold every case: a tower standing on a board it is screwed to
         fixed = {model.anchor: range(6), **grounds}
-        frame = model.tied(bound, supports=False)
+        frame = model.tied(bound, supports=False, axial=axial)
     else:
         fixed = grounds
+        frame = model.tied(bound, axial=axial)
     extra: list = []
     while True:
         try:
@@ -319,15 +324,31 @@ def _readings(model, case: Case, bound: str, path: Path, profile, decl) -> Readi
             more = [sp for sp in model.spares if sp[0].holder == part and sp not in extra] if not case.balance else []
             if not more:
                 r.free = _free_motion(model, frame, un.mode, bound)
+                slides = _guided(model, un.mode)
+                if slides:  # R2: it slides on its guides, its drive off the path: the load reaches no ground
+                    r.unheld = (f"under {case.name} {slides}, and no drive on the path holds them along it (a ball-"
+                                f"screw pair's nut and its fixed support, each a path part or screwed to one): put the "
+                                f"parts they are screwed to on the path, or hold it along its rails (supports=)")
+                    return r
                 if not r.free.startswith("it turns about the joint"):
                     held = (None if case.balance and not decl.supports else
                             [*model.supports, *(sp for sp in model.spares if sp in extra)])
                     r.found = _found(model, bound, held, part, un.mode)
                 return r
             extra += more  # a part free under these loads: held where the parts off the path hold it
-            frame = model.tied(bound, extra=tuple(extra))
+            frame = model.tied(bound, extra=tuple(extra), axial=axial)
+    # R2 (spec §5 "Grounding"): spares that ground every node the case's load enters the path at lock it to the
+    # ground, and the path carries none of it (the feasibility study's 0mm along X: the cut grounded at x.rails,
+    # x.bk and x.bf, where it entered x.bed): said, never a 0mm pass
+    grounded = {sp[1] for sp in extra}
+    if extra and loads and all(k in grounded for k in loads):
+        r.unheld = (f"under {case.name} the path carries none of its load: it is held only where the load comes in "
+                    f"(at {', '.join(dict.fromkeys(sp[0].by for sp in extra))}, off the path): put the parts that "
+                    f"carry it on to the ground on the path, or hold it where it is held (supports=)")
+        return r
     r.held_by = [sp[0].what for sp in extra]
     r.sol = sol
+    r.springs = [(p, sol.spring_forces[k]) for k, p in enumerate(model.springs)]
     # the largest rotation's size, not its largest world component: a frame turned 45deg read a fold 1/sqrt2 small
     # (fuzz B6)
     r.rotation = float(np.linalg.norm(sol.u[:, 3:], axis=1).max())
@@ -604,6 +625,24 @@ def _turned(model, frame, sol) -> list:
     for j in model.joints:
         out.append((float(np.linalg.norm(sol.u[j.nodes[0]][3:] - sol.u[j.nodes[1]][3:])), f"the joint {j.name}"))
     return sorted(out, key=lambda t: -float(f"{t[0]:.4g}"))  # equal to 4 figures: in order (float noise ties)
+
+
+def _guided(model, mode) -> str:
+    """R2: the words for a free motion that slides carriages along their rails (each moving carriage's motion
+    relative to its rail along the rail, within 1%), else ""."""
+    guides = [p for p in model.springs if p.kind == "guide"]
+    if not guides:
+        return ""
+    rel = {id(p): mode[p.nodes[1]][:3] - mode[p.nodes[0]][:3] for p in guides}
+    peak = max(float(np.linalg.norm(v)) for v in rel.values())
+    if peak < 1e-9:
+        return ""
+    moving = [p for p in guides if float(np.linalg.norm(rel[id(p)])) > 0.5 * peak]
+    if not all(abs(float(rel[id(p)] @ np.asarray(p.rows[0]))) > 0.99 * float(np.linalg.norm(rel[id(p)]))
+               for p in moving):
+        return ""
+    axis = "xyz"[int(np.argmax(np.abs(np.asarray(moving[0].rows[0]))))]
+    return f"{', '.join(dict.fromkeys(p.b for p in moving))} slide along {axis} on their rails"
 
 
 def _free_part(model, mode) -> str:
@@ -1078,6 +1117,10 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
 
     fails, warns, notes, inputs = [], [], [], []
     for r in readings:
+        if r.unheld:  # R2: its load reaches no ground on the path: said, never a 0mm pass
+            if r.bound == "rigid":
+                warns.append(("load-not-carried", r.unheld))
+            continue
         if r.free:
             found = f". It found {r.found}" if r.found else ""
             if r.bound == "rigid":
@@ -1172,6 +1215,7 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
                                     f"root where it lifts the tab, an elastic bolt group about the patch's far edge; "
                                     f"the research's plain cantilever, no prying amplification); against "
                                     f"{allow.text()}"))
+    _rate_springs(solved, fails, warns, inputs)
     unknown: set = set()
     slid_over: dict = {}
     for r in solved:
@@ -1270,6 +1314,9 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
     groups = (f", {len(model.held_joints)} support screw groups" if model.held_joints else "")
     slid = sum(1 for kind, *_, only in model.bonds if kind == "slide" and only == "rigid")
     groups += f", {slid} sliding joints" if slid else ""
+    for kind in ("guide", "drive"):  # R2
+        count = sum(1 for p in model.springs if p.kind == kind)
+        groups += f", {count} {kind}s" if count else ""
     head = "; ".join(x for x in (f"{len(model.members)} parts, {len(model.joints)} joints{groups}, "
                                  f"{len(readings) // 2} cases, both bounds", f"the worst member at x{_x(worst)} of its "
                                  f"allowable", *moves) if x)
@@ -1303,6 +1350,34 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
                        warns=code, inputs=inputs)
     return _result(node, decl, PASS, head + (f"; {'; '.join(notes)}" if notes else ""), measured, decl.deflection,
                    inputs=inputs)
+
+
+def _rate_springs(solved: list, fails: list, warns: list, inputs: list) -> None:
+    """R2 (spec §5): each guide's block rated against its C0 (Hiwin's static safety, the equivalent-load method) and
+    `preload-exceeded` past THK's 2.8·P0 where a preload is stated; each drive against its fixed support's
+    permissible axial load (THK). One line a spring, at its worst reading."""
+    from aicad.kernel.springs import drive_rating, guide_rating
+    from aicad.structure.springs import preload_exceeded
+
+    worst: dict = {}
+    for r in solved:
+        for p, f in r.springs:
+            use, words = (guide_rating if p.kind == "guide" else drive_rating)(p, f)
+            inputs.append(Input(f"{p.what} ({r.case.name}, {r.bound})", f"x{_x(use)}: {words}", "derived", ""))
+            if id(p) not in worst or _more(use, worst[id(p)][0]):
+                worst[id(p)] = (use, words, r, p, f)
+    for use, words, r, p, f in worst.values():
+        if use > 1:
+            fix = ("a larger block or a second one, or the load nearer its rails" if p.kind == "guide" else
+                   f"a larger support than its {p.fixed.name}, or a lighter load along the screw")
+            fails.append((1, f"{words} ({r.case.name}, {r.bound} joints): x{_x(use)}", fix))
+        if p.kind == "guide":
+            across = float(abs(f[1]) + abs(f[2]))
+            if preload_exceeded(p.spec, p.preload, across):
+                warns.append(("preload-exceeded", f"{p.what}: {across:.3g}N across its rail ({r.case.name}), past "
+                                                  f"THK's 2.8 x its {p.preload} preload: its stiffness falls to the "
+                                                  f"clearance curve (4.5x softer): a heavier preload class, or more "
+                                                  f"blocks"))
 
 
 def _more(a: float, b: float) -> bool:

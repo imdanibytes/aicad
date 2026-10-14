@@ -233,8 +233,10 @@ def carry(graph, force: Force, path: set) -> list[Carried]:
     """Where `force` reaches the path: on its own part when that is on it; else on the path parts reached in the
     fewest steps through the parts off it that hang on it (belts left out; a part off the path that stands on feet is
     ground: a load reaching it goes to the floor, not the path); one holder, at the load's own point (an arm to it);
-    several, the load (its force and its moment) shared equally, each share at the link that enters its part (a rod
-    across two towers is simply supported by them); none: []."""
+    several, the load (its force and its moment) shared between them at the links that enter their parts: where
+    every such link is a screw group, as the least wrench that keeps its resultant (R2, `split`: a tool's cut split
+    between two rails' screws keeps its lever); else equally (E1: a rod across two towers is simply supported by
+    them, and a press fit or a sliding joint carries no moment about its own axis); none: []."""
     if force.part in path:
         return [Carried(force.part, force.point, force.force, force.moment, (), force)]
     if stands(graph, force.part, path):
@@ -261,9 +263,37 @@ def carry(graph, force: Force, path: set) -> list[Carried]:
     if len(found) == 1:
         holder, chain = found[0]
         return [Carried(holder, force.point, force.force, force.moment, chain, force)]
-    share = 1.0 / len(found)
-    return [Carried(h, entry(graph.link(chain[-1], h)), force.force * share, force.moment * share, chain, force)
-            for h, chain in found]
+    links = [graph.link(chain[-1], h) for h, chain in found]
+    at = [entry(link) for link in links]
+    if all(link.screws for link in links):  # R2: screw groups carry moments: the least wrench that keeps it
+        shares = split(np.asarray(force.point, float), force.force, force.moment, at)
+    else:  # E1: a press fit, a contact or a sliding joint does not: equal shares of the force and the moment
+        share = 1.0 / len(found)
+        shares = [(force.force * share, force.moment * share)] * len(found)
+    return [Carried(h, p, f, m, chain, force) for (h, chain), p, (f, m) in zip(found, at, shares)]
+
+
+def split(point, force, moment, at: list) -> list:
+    """R2 (spec §5): a load (`force`, `moment` at `point`) shared between holders entered at the points `at`, as the
+    least wrench that keeps its resultant: each share `(f, m)`, Σf = force and Σ(m + (p − point) × f) = moment,
+    minimising Σ|f|² + Σ|m|²/(L/10)² (L the holders' spread: forces before moments, so a moment the holders' forces
+    can carry as a couple goes as forces, and only the part about the line through two holders stays a moment; at
+    L/1 the moments would be four times cheaper than the couple, design choice). Equal
+    halves of the force with no moment (E1) dropped the lever of a tip load split between two rails' screws: 4.3N·m of
+    the 30N cut's 143.5mm along Y."""
+    n = len(at)
+    pts = [np.asarray(p, float) for p in at]
+    spread = max((float(np.linalg.norm(a - b)) for a in pts for b in pts), default=0.0) or 1.0
+    A = np.zeros((6, 6 * n))
+    for i, p in enumerate(pts):
+        r = p - point
+        A[:3, 6 * i:6 * i + 3] = np.eye(3)
+        A[3:, 6 * i:6 * i + 3] = np.array([[0.0, -r[2], r[1]], [r[2], 0.0, -r[0]], [-r[1], r[0], 0.0]])
+        A[3:, 6 * i + 3:6 * i + 6] = np.eye(3)
+    w = np.tile(np.r_[np.ones(3), np.full(3, 10.0 / spread)], n)  # x = W y: minimise |y|²
+    y = np.linalg.lstsq(A * w, np.r_[force, moment], rcond=None)[0]
+    x = w * y
+    return [(x[6 * i:6 * i + 3], x[6 * i + 3:6 * i + 6]) for i in range(n)]
 
 
 @dataclass(eq=False)

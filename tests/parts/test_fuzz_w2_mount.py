@@ -22,17 +22,26 @@ PUSH = sorted(n for n, c in CLIPS.items() if c.family == "push")
 
 @given(st.sampled_from(PUSH), st.floats(0.0, 40.0), st.sampled_from(["fdm", "cnc"]), st.floats(0.0, 0.4))
 def test_a_push_mounts_web_lies_in_its_window(name, extra, process, allowance):
+    """W2 Task 6: past its panel and the envelope behind it, a fir tree takes a blind hole (HT) and a mount that snaps
+    behind a panel is refused, naming the fir tree."""
     spec = CLIPS[name]
     lo, hi = spec.panel
     wall = (lo.value if lo is not None else 0.1) + extra
     plan = clr.mount_plan(spec, None, None, process, wall, allowance=allowance)
+    deep = wall > hi.value + spec.behind[1].value + 1e-9
+    if deep and name not in clr.FIR_TREES:
+        assert plan.refused is not None and "HT_157_04130" in plan.refused
+        return
     assert plan.refused is None
     assert (lo.value if lo is not None else 0.0) - 1e-9 <= plan.web <= hi.value + 1e-9
     h0, h1 = spec.hole
     middle = h1.value if h0 is None else (h0.value + h1.value) / 2
     assert plan.hole == pytest.approx(middle + (allowance if process == "fdm" else 0.0))
     pockets = [s for s in plan.shapes if s.d == spec.behind[0].value and s.top < 0]
-    assert bool(pockets) == (wall > hi.value + 1e-9)  # a pocket only where the wall is thicker than the panel
+    assert bool(pockets) == (hi.value + 1e-9 < wall and not deep)  # a pocket where the wall is thicker than the panel
+    if deep:
+        [blind] = plan.shapes
+        assert blind.bottom == pytest.approx(-(hi.value + spec.behind[1].value)) and "blind" in plan.words
 
 
 @given(st.sampled_from([n for n in PUSH if CLIPS[n].panel[0] is not None]), st.floats(0.01, 0.99))

@@ -15,6 +15,7 @@ from aicad.errors import caller_source
 RULES = ("bend", "turn", "seated", "clear", "rated", "reaches", "strain", "length", "slack", "current", "resistance",
          "life")
 CHAIN_RULES = ("slot", "width", "stack", "fill", "narrow", "mass")
+CLIP_RULES = ("fits", "tie", "mount", "adhesive", "hold")  # W2 spec §7: per clip
 
 
 @dataclass(frozen=True, eq=False)
@@ -43,6 +44,40 @@ class ChainRule(Declaration):
 
     def default_name(self) -> str:
         return f"cables_ok({short_name(self.chain)}): {self.rule}"
+
+
+@dataclass(frozen=True, eq=False)
+class ClipRule(Declaration):
+    """One of `cables_ok`'s per-clip rules (`CLIP_RULES`, W2 spec §7) for `clip` (a `Clip` below `machine`), the
+    `cables` through it, sampled over `motions`, gravity `down` (a direction in `machine`'s axes)."""
+
+    machine: object = None
+    clip: object = None
+    cables: tuple = ()
+    rule: str = ""
+    motions: tuple = ()
+    down: tuple = (0.0, 0.0, -1.0)
+
+    def default_name(self) -> str:
+        return f"cables_ok({short_name(self.clip)}): {self.rule}"
+
+
+def clips_below(machine) -> tuple:
+    """Every `Clip` below `machine`, at any depth, in tree order (W2: each is checked, a clip no cable passes said
+    so)."""
+    from aicad.parts.clips import Clip
+
+    out = []
+
+    def walk(part):
+        for child in part.children.values():
+            if isinstance(child, Clip):
+                out.append(child)
+            elif child.kind == "assembly":
+                walk(child)
+
+    walk(machine)
+    return tuple(out)
 
 
 def cables_below(machine) -> tuple:
@@ -287,7 +322,7 @@ def override_of(motion) -> str | None:
 
 
 @declares(many=True)
-def cables_ok(machine, *, by=()) -> tuple:
+def cables_ok(machine, *, by=(), down="-z") -> tuple:
     """Each of `RULES` for every cable below `machine` (`self`, at any depth: the root's vouches for its
     sub-assemblies' cables) and each of `CHAIN_RULES` for every chain one rides (W1 spec §6), the poses over `by`:
     the motions (`mech.Slide`s and `mech.Swing`s, or a sub-assembly's exported travel) that move the cables' ends,
@@ -303,6 +338,13 @@ def cables_ok(machine, *, by=()) -> tuple:
     if not isinstance(machine, Assembly):
         raise ModelError(f"cables_ok takes the assembly whose cables it checks, cables_ok(self, by=[...]) in its "
                          f"checks(), got {value_text(machine)}", code="bad-check-args", source=source)
+    from aicad.core.directions import direction
+
+    try:  # W2: gravity in this assembly's axes, for the span table and an adhesive mount's hang
+        down_v = direction(down, "cables_ok down", source)
+    except ModelError:
+        raise ModelError(f"cables_ok down is gravity in this assembly's axes (\"-z\", or a vector), got "
+                         f"{value_text(down)}", code="bad-check-args", source=source) from None
     motions = tuple(motion_of(m, "cables_ok by", source) for m in (by if isinstance(by, (list, tuple)) else [by]))
     motions = tuple({id(m): m for m in motions}.values())  # once each: a slide listed twice is one axis, not two
     cables = cables_below(machine)
@@ -362,4 +404,9 @@ def cables_ok(machine, *, by=()) -> tuple:
     for chain in chains_of(cables):
         out += [ChainRule(machine, chain, chain_cables(chain), rule, name=f"cables_ok({short_name(chain)}): {rule}", source=source)
                 for rule in CHAIN_RULES]
+    from aicad.parts.clips import clip_cables
+
+    for clip_ in clips_below(machine):  # W2 spec §7
+        out += [ClipRule(machine, clip_, clip_cables(clip_), rule, motions, down_v,
+                         name=f"cables_ok({short_name(clip_)}): {rule}", source=source) for rule in CLIP_RULES]
     return tuple(out)

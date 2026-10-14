@@ -21,6 +21,11 @@ NORD_LOCK = Source("Nord-Lock, thread engagement in a tapped hole", "about 1·d 
 PRUSAMENT_PETG = Source("Prusament PETG TDS (2021-10)", "interlayer adhesion 18 ± 4 MPa, in the layer plane 47 MPa",
                         "maker", url="https://prusament.com/wp-content/uploads/2022/10/"
                                      "PETG_Prusament_TDS_2021_10_EN.pdf")
+HT_BLIND = Source("HellermannTyton 157-00169 fir tree spec sheet", "the disc covers the hole; the tree also fits threaded "
+                  "blind holes", "maker",
+                  url="https://assets.testequity.com/te1/Documents/pdf/hellermann_tyton/Hellermann_157-00169_Fir-Tree-"
+                      "Mount-Cable-Tie_Spec_Sheet.pdf",
+                  note="a fir tree grips the hole's wall; a push button or an arrowhead snaps behind a panel")
 AICAD_LEG = Source("aicad's own tie-slot factor", "a printed tie slot's bridge holds 4 x its tie's loop strength",
                    "typical", note="assumed: no pull-out test of a printed tie slot is published (the research)")
 AICAD_BRIDGE = Source("aicad's own bridge floor", "a printed tie slot's bridge at least 2mm thick", "typical",
@@ -39,6 +44,7 @@ ACROSS_LAYERS = Factor(18.0, PRUSAMENT_PETG)  # MPa: a bridge pulled along the p
 IN_PLANE = Factor(47.0, PRUSAMENT_PETG)  # MPa: pulled in the layer plane
 BRIDGE_MIN = Factor(2.0, AICAD_BRIDGE)  # mm
 SCREW_SIZES = ("M2", "M2_5", "M3", "M4", "M5", "M6", "M8")  # the catalogue's metric screws, smallest first
+FIR_TREES = ("HT_157_04130", "HT_156_00235")  # the push mounts that grip a hole's wall (a blind hole takes them)
 GLENAIR = Source("Glenair wire bundle diameter calculator", "N equal wires make d·f(N): f 2.0 for 2, 2.2 for 3, 2.4 for "
                  "4, 3.0 for 7, 4.0 for 10; mixed sizes the count-weighted mean diameter times f(N)", "maker",
                  url="https://www.glenair.com/circular-connector-backshells-and-accessories/"
@@ -164,8 +170,17 @@ def mount_plan(spec, fix: str | None, tie, process: str, wall: float, *, slot: f
         middle = h1.value if h0 is None else (h0.value + h1.value) / 2
         d = middle + (allowance if fdm else 0.0)
         web = min(wall, hi.value)
-        shapes = [Cyl(d, 0.0, -wall)]
         words = f"a {d:g}mm hole ({middle:g}, its window's middle{f', + {allowance:g}mm [fits] hole' if fdm else ''})"
+        reach = hi.value + spec.behind[1].value  # its envelope behind the face: a pocket deeper is a blind hole
+        if wall > reach + 1e-9:
+            if "fir tree" not in spec.name.lower() and spec.name not in FIR_TREES:
+                return Mount(refused=f"the wall under {spec.name} is {wall:g}mm, deeper than its {hi.value:g}mm panel "
+                                     f"and the {spec.behind[1].value:g}mm behind it: it snaps behind a panel, so a "
+                                     f"pocket from the back {wall - hi.value:g}mm deep, or a fir tree (HT_157_04130), "
+                                     f"which fits a blind hole ({HT_BLIND.title})")
+            return Mount((Cyl(d, 0.0, -reach),), words + f", blind, {reach:g}mm deep (a fir tree fits a blind hole: "
+                                                         f"{HT_BLIND.title})", web=hi.value, hole=d)
+        shapes = [Cyl(d, 0.0, -wall)]
         if wall > hi.value + 1e-9:
             across = spec.behind[0].value
             shapes.append(Cyl(across, -hi.value, -wall))
@@ -245,6 +260,68 @@ def mount_plan(spec, fix: str | None, tie, process: str, wall: float, *, slot: f
         return Mount((Cyl(drill, 0.0, -depth),), f"tapped {name} (a {drill:g}mm drill, d - P), {depth:g}mm of thread",
                      buy=((name, 1),), screw=name, engagement=depth)
     return Mount((), "adhesive, no feature")  # an adhesive base or clip
+
+
+# --- the clip rules' thresholds (W2 spec §7) ------------------------------------------------------------------------
+
+AICAD_NEAR = Source("aicad's own fit margin", "a bundle over 95% of a clip's largest warns: the next size", "typical",
+                    note="Glenair advises the next size when a bundle 'almost exceeds' the limit; 95% is aicad's")
+FAA_CLAMP = Source("FAA AC 43.13-1B", "11-146a: a clamp snug, not pinching, the bundle not sliding through it; tape may "
+                   "be wrapped to reach that fit", "standard",
+                   url="https://www.faa.gov/documentLibrary/media/Advisory_Circular/AC_43.13-1B_w-chg1.pdf")
+AICAD_SNUG = Source("aicad's own P-clip fit", "a bundle under 85% of a P-clip's opening warns: wrap tape", "typical",
+                    note="FAA 11-146a accepts tape to make a clamp snug; 85% is aicad's own")
+THREE_M = Source("3M VHB 4941F technical data sheet", "static design: about 57 cm² of tape per kg; 'will not flow to "
+                 "fill gaps between the materials'", "typical",
+                 url="https://www.3market.cz/user/related_files/3m_vhb_tape_4941f.pdf",
+                 note="a proxy from another product: HT publishes no force for its adhesive mounts (the research)")
+THREE_M_CURE = Source("3M VHB surface preparation bulletin", "50% of full strength at 20 minutes, 90% at 24 hours, 100% "
+                      "at 72 hours; IPA and water to clean", "maker",
+                      url="https://multimedia.3m.com/mws/media/66019O/vhb-tm-tape-surface-preparation-technical-bulletin."
+                          "pdf")
+THREE_M_PET = Source("3M IATD brochure and Prusament PETG TDS", "3M classes PET as a medium-surface-energy plastic; Prusa "
+                     "calls PETG a PET copolymer", "typical",
+                     url="https://multimedia.3m.com/mws/media/1851597O/3m-iatd-best-seller-brochure-lock-function.pdf",
+                     note="inferred, not tested: no source read classes PLA, ASA or ABS")
+FAA_HANG = Source("FAA AC 43.13-1B", "11-146: adhesive tapes 'are not acceptable as a clamping means'", "standard",
+                  url="https://www.faa.gov/documentLibrary/media/Advisory_Circular/AC_43.13-1B_w-chg1.pdf")
+SCREW_FITS = Source("aicad's screw_fits", "a screw's thread engaged at least 1·d (the repo's rule, Nord-Lock's steel "
+                    "figure)", "typical", note="aicad.hole's help: its floor; Nord-Lock asks about 2·d in aluminium")
+
+FIT_NEAR = Factor(0.95, AICAD_NEAR)
+SNUG = Factor(0.85, AICAD_SNUG)
+AREA_PER_KG = Factor(57.0, THREE_M)  # cm² of tape per kg of steady load
+ENGAGE_MIN = Factor(1.0, SCREW_FITS)  # x d
+ENGAGE_ALU = Factor(2.0, NORD_LOCK)  # x d in aluminium
+GRAVITY = 9.80665  # m/s²
+SURFACES = {"aluminium": "fine", "steel": "fine", "petg": "inferred", "pet": "inferred"}  # else untested
+
+
+def fit_verdict(D: float, lo: float | None, hi: float, opening: float | None = None) -> str:
+    """A bundle `D` in a clip's window [lo, hi] (W2 spec §7): "over" or "under" it (an error), "near" (over 95% of hi:
+    clip-fit), "loose" (under 85% of a P-clip's `opening`: clip-fit, wrap tape), else "fits"."""
+    if D > hi + 1e-9:
+        return "over"
+    if lo is not None and D < lo - 1e-9:
+        return "under"
+    if D > FIT_NEAR.value * hi:
+        return "near"
+    if opening is not None and D < SNUG.value * opening:
+        return "loose"
+    return "fits"
+
+
+def adhesive_capacity(area_mm2: float) -> float:
+    """g: the steady load 3M's static rule allows an adhesive base of `area_mm2`: area ÷ 57 cm² per kg (typical, a
+    proxy): 63g for a 19mm base, 138g for 28mm, 249g for 37.7mm."""
+    return area_mm2 / 100 / AREA_PER_KG.value * 1000
+
+
+def surface_class(material: str | None) -> str:
+    """How well an adhesive base takes to a host of `material` (W2 spec §7): "fine" (metals), "inferred" (PETG, as
+    PET), "untested" (any other: PLA, ASA, ABS, no source classes them)."""
+    name = (material or "").lower()
+    return next((v for k, v in SURFACES.items() if name.startswith(k)), "untested")
 
 
 def _tnuts() -> dict:

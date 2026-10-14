@@ -79,6 +79,12 @@ def _tie(value, spec: ClipSpec, source) -> TieSpec | None:
             raise ClipError(f"Clip {spec.name} holds its cable in its opening: it takes no tie (leave tie= out)",
                             source=source)
         return None
+    if spec.loop is not None and spec.bundle is not None:  # its own tie, moulded on (a fir tree's T50S)
+        if value is not None:
+            raise ClipError(f"Clip {spec.name} comes with its own tie ({spec.tie_max.value:g}mm, "
+                            f"{spec.loop.value:g}N): leave tie= out, or a mount that takes one (PANDUIT_PBMS_H25)",
+                            source=source)
+        return None
     if value is None:
         value = spec.tie
     if value is None:
@@ -206,7 +212,8 @@ class Clip(Part):
             r = s.opening.value * mm / 2
             self.tab = Box(w, s.footprint[1].value * mm, strap)
             self.ring = Cylinder(r + strap, w).at(-w / 2, 0 * mm, strap + r, axis="+x")
-            self.bore = Extrude(Sketch.circle(r), w, cut=True).at(w / 2, 0 * mm, strap + r, axis="+x")
+            self.bore_frame = Datum.frame(at=(w / 2, 0 * mm, strap + r), normal="+x")
+            self.bore = Extrude(Sketch.circle(r).on(self.bore_frame), w, cut=True)
         elif family == "edge":
             thick, deep = s.edge[1].value + 3.0, s.edge_height.value
             self.body = Box(s.width.value * mm, thick * mm, h + deep * mm).at(0 * mm, 0 * mm, -deep * mm)
@@ -214,8 +221,8 @@ class Clip(Part):
             if s.seat == "bore":  # a clamp ring standing on the face
                 r_out, r_in = s.head.value * mm / 2, s.bundle[1].value * mm / 2
                 self.ring = Cylinder(r_out, s.width.value * mm).at(-s.width.value * mm / 2, 0 * mm, r_out, axis="+x")
-                self.bore = Extrude(Sketch.circle(r_in), s.width.value * mm, cut=True).at(
-                    s.width.value * mm / 2, 0 * mm, r_out, axis="+x")
+                self.bore_frame = Datum.frame(at=(s.width.value * mm / 2, 0 * mm, r_out), normal="+x")
+                self.bore = Extrude(Sketch.circle(r_in).on(self.bore_frame), s.width.value * mm, cut=True)
             else:
                 self.head = Cylinder(s.head.value * mm / 2, h)
         seat = s.axis_fixed if s.axis_fixed is not None else (s.height.value if s.height is not None else 0.0)

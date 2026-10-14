@@ -445,8 +445,12 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             from aicad.kernel.feet import measure_feet
 
             return measure_feet(node, decl, profile)
-        from aicad.parts.cable_checks import CableRule, ChainRule
+        from aicad.parts.cable_checks import CableRule, ChainRule, ClipRule
 
+        if isinstance(decl, ClipRule):  # W2: cables_ok's clip rules
+            from aicad.kernel.clip_checks import measure_clip_rule
+
+            return measure_clip_rule(node, decl)
         if isinstance(decl, (CableRule, ChainRule)):  # W1: cables_ok
             from aicad.kernel.cable_checks import measure_cable_rule, measure_chain_rule
 

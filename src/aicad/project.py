@@ -331,9 +331,10 @@ def _pick(module, file: str, name: str | None) -> type[Part]:
         return cls
     if len(candidates) > 1:
         names = ", ".join(c.__name__ for c in candidates)
-        raise ProjectError(
-            f"several parts ({names}); name one, e.g. {file}:{candidates[0].__name__}, or set __main_part__ "
-            f"(__main_part__ = None marks a helper module, which aicad test skips)",
+        first = candidates[0].__name__
+        raise ProjectError(  # probe FINDINGS #17: the fixes first, then the parts (a long list cut them off)
+            f"several parts: name one ({file}:{first}), set __main_part__ = {first}, or mark a helper module "
+            f"__main_part__ = None (aicad test skips it); its parts: {names}",
             path=file, code="ambiguous-part",
         )
     if not candidates:

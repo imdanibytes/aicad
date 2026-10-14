@@ -66,7 +66,7 @@ def test_the_still_spans_sag_is_read_from_the_formula(monkeypatch):
     assert seen and all(extra == 0 for _, extra in seen) and any(length == pytest.approx(52) for length, _ in seen)
 
 
-# --- T4 I2: the cut is its terms ------------------------------------------------------------------------------------
+# --- T4 I2: the cut is its terms --------------------------------------------------------------------------------------
 
 TERMS = ("free mm", "slack", "taut mm", "chain mm", "clamps mm", "clips mm", "lanes mm", "end a mm", "end b mm",
          "loop mm", "cut mm")
@@ -138,7 +138,7 @@ def test_a_shared_clips_lanes_are_a_column_and_add_up(shared):
         _adds_up(row)
 
 
-# --- T7 m3: one walk for the clamp and clip marks, its lanes counted ---------------------------------------------------
+# --- T7 m3: one walk for the clamp and clip marks, its lanes counted --------------------------------------------------
 
 def _marks(text: str) -> list:
     return [float(m.rpartition(" ")[2].removesuffix("mm")) for m in text.split("; ") if m]
@@ -174,3 +174,23 @@ def test_every_mark_rises_from_end_a_and_ends_inside_the_cut(shared, two_clips):
                 marks = _marks(got[name])
                 assert marks == sorted(marks) and all(0 < m < got["cut"].value for m in marks), (check.name, marks)
     assert not hasattr(kc, "clip_marks") and not hasattr(kc, "clamp_marks")  # one walk: `marks`
+
+
+# --- T7 I1, m5: what the clips buy ------------------------------------------------------------------------------------
+
+def test_the_mount_record_buys_each_item_by_its_kind_and_the_cut_list_says_so(two_clips):
+    """T7 I1, m5: each mount record names what it buys as "buy <kind>: <item>", the screw with its length (here
+    length to suit: tapped 6mm into the 12mm 6061 base, blind, under an HT_MB4A whose base at its hole is
+    unpublished); the to-buy block counts it by item in its kind's unit, and its footnote explains the clip, tie and
+    screw lines."""
+    mounts = [c for c in two_clips.checks if c.name.endswith(": mount")]
+    assert len(mounts) == 2
+    for check in mounts:
+        bought = {i.name: i for i in check.inputs if i.name.startswith("buy ")}
+        assert list(bought) == ["buy screw: M3, length to suit (HT_MB4A's base + 3 to 6mm)"], list(bought)
+        assert "unpublished" in next(iter(bought.values())).source
+    text, _ = _cut_rows(two_clips)
+    block = text.split("# to buy\n")[1].split("\n\n")[0]
+    assert "\nM3, length to suit (HT_MB4A's base + 3 to 6mm)\t2\tscrews\n" in block, block
+    assert "\n# clips: one per catalogue clip, by row (a printed TIE_SLOT is its host's own feature: none bought); " \
+           "ties: one per tie-based clip, by row; screws: " in block, block

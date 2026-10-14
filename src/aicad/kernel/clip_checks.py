@@ -139,12 +139,13 @@ def _mount(node, holder, decl):
     process = process_of(clip.host, profile).value
     up = print_direction_of(clip.host, profile).value
     n_up = sum(a * b for a, b in zip(seat.n, up)) / (math.sqrt(sum(c * c for c in up)) or 1.0)
-    # the cut list's to-buy block reads this record (W2 spec §9): the clip, its tie, its mount's screws and nuts
+    # the cut list's to-buy block reads this record (W2 spec §9): the clip, its tie, its mount's screws (each with its
+    # length), nuts, T-nuts and inserts, each input named "buy <kind>: <item>" (the kind its unit: never a name's guess)
     inputs = [Input("clip", clip.path, "declared", s.name), Input("row", s.name, *_row_source(s)),
               Input("tie", "" if clip.tie is None else clip.tie.name, "declared" if clip.tie is None else "datasheet",
                     "" if clip.tie is None else clip.tie.width.source.title),
               Input("mount", plan.words, "derived", f"{s.family} on {process} ({clr.AICAD_MIDDLE.title})")]
-    inputs += [Input(f"buy {item}", n, "derived", "its mount") for item, n in plan.buy]
+    inputs += [Input(f"buy {kind}: {item}", n, "derived", why) for kind, item, n, why in clr.bought(s, plan)]
     warn, lines = None, [f"{s.name} on {host}'s face: {plan.words}"]
     if s.family == "push":
         lo, hi = s.panel

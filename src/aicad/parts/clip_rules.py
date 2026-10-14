@@ -110,13 +110,17 @@ class Block:
 class Mount:
     """A clip's mount in its host (W2 spec §3): `shapes` to cut (`Cyl`s and `Block`s; none: no feature), `words` what it
     is ("a 6.6mm hole and a 10.9mm pocket from the back leaving a 3.5mm web"), `buy` ((item, count), ...) the screws,
-    nuts and inserts it needs, `web` the panel it leaves (push: the wall at the hole), `engagement` a screw's thread
-    (mm) and `screw` its name, `refused` why the host can't take it (a `bad-clip` message), `warn` a warning's code
-    and words, `leg` a tie slot's (section mm², need mm²)."""
+    nuts and inserts it needs and `kinds` each one's kind (`KINDS`: the cut list's unit, never guessed from a name: an
+    HNTT5-3 is a T-nut), `thread` a screw's length past the clip's base its mount takes, `(least, most or None, why)`
+    mm (None: the hole goes through, nothing stops the tip), `web` the panel it leaves (push: the wall at the hole),
+    `engagement` a screw's thread (mm) and `screw` its name, `refused` why the host can't take it (a `bad-clip`
+    message), `warn` a warning's code and words, `leg` a tie slot's (section mm², need mm²)."""
 
     shapes: tuple = ()
     words: str = ""
     buy: tuple = ()
+    kinds: dict = field(default_factory=dict)
+    thread: tuple | None = None
     web: float | None = None
     hole: float | None = None
     engagement: float | None = None
@@ -164,6 +168,8 @@ def mount_plan(spec, fix: str | None, tie, process: str, wall: float, *, slot: f
     whether a row's plan is refused, not what to do instead)."""
     from aicad.catalog import data as cat
     from aicad import hole
+    from aicad.hole.checks import min_engagement
+    from aicad.parts.frame_data import NUT_FREE
 
     case = Case(process, wall, slot, allowance, across_layers, bundle)
 
@@ -277,8 +283,12 @@ def mount_plan(spec, fix: str | None, tie, process: str, wall: float, *, slot: f
                                          ("a T-slot clip for its slot", {"families": ("t_slot",)}),
                                          ("an adhesive base", {"families": ("adhesive_base",)}),
                                          before=('fix="adhesive"',) if spec.adhesive is not None else ()))
+            floor = _tnuts()[nut].height.value + NUT_FREE.value  # its tapped hole runs on to the slot's floor
             return Mount((), f"{article(name)} {name} into a {nut} T-nut in the {slot:g}mm slot",
-                         buy=((name, 1), (nut, 1)),
+                         buy=((name, 1), (nut, 1)), kinds={name: "screw", nut: "t-nut"},
+                         thread=(ENGAGE_MIN.value * d, floor,
+                                 f"at least 1·d ({SCREW_FITS.title}) into the {nut}, its tip no deeper than the "
+                                 f"slot's floor, {floor:g}mm under its mouth ({NUT_FREE.source.title})"),
                          screw=name, engagement=None)
         if fdm:
             insert = getattr(cat, f"{name}_HEATSET", None)
@@ -286,22 +296,78 @@ def mount_plan(spec, fix: str | None, tie, process: str, wall: float, *, slot: f
                 return Mount(refused=f"FDM refuses threads under M5 and aicad has no {name} heat-set insert: " + say(
                     ("a clip whose screw has one", {"families": SCREWED, "fix": "screw"}),
                     before=('fix="adhesive"',) if spec.adhesive is not None else ()))
-            r = hole.insert(insert).resolve(process).segments[0]
+            spec_hole = hole.insert(insert)
+            r = spec_hole.resolve(process).segments[0]
             depth = min(r.length, wall)
+            need, why = min_engagement(spec_hole)
+            through = depth >= wall - 1e-9
             return Mount((Cyl(r.d, 0.0, -depth),), f"{article(name)} {name} heat-set insert's {r.d:g}mm hole, "
                                                    f"{depth:g}mm deep",
-                         buy=((name, 1), (insert.name, 1)), screw=name, engagement=insert.depth.value,
+                         buy=((name, 1), (insert.name, 1)), kinds={name: "screw", insert.name: "insert"},
+                         thread=(need.value, None if through else depth,
+                                 f"at least {need.value:g}mm into the {insert.name} ({why})"
+                                 + ("" if through else f", no deeper than its {depth:g}mm hole")),
+                         screw=name, engagement=insert.depth.value,
                          extra={"insert": insert, "insert_depth": r.length})
         if sheet:
             clear = hole.clearance(bolt).resolve(process).segments[0].d
+            nut_h = bolt.nut_h.value
             return Mount((Cyl(clear, 0.0, -wall),), f"{article(f'{clear:g}')} {clear:g}mm clearance hole for "
                                                     f"{article(name)} {name}, a nut behind ({AICAD_SHEET.title})",
-                         buy=((name, 1), (f"{name} nut", 1)), screw=name, engagement=None)
+                         buy=((name, 1), (f"{name} nut", 1)), kinds={name: "screw", f"{name} nut": "nut"},
+                         thread=(wall + nut_h, None, f"through the {wall:g}mm sheet and its {nut_h:g}mm nut "
+                                                     f"(ISO 4032)"),
+                         screw=name, engagement=None)
         drill = d - pitch
         depth = min(TAP_DEPTH.value * d, wall)
+        through = depth >= wall - 1e-9
+        thread = ((depth, None, f"all of the {depth:g}mm wall it is tapped through") if through else
+                  (ENGAGE_MIN.value * d, depth, f"at least 1·d ({SCREW_FITS.title}), no deeper than its thread, "
+                                                f"tapped {depth:g}mm deep"))
         return Mount((Cyl(drill, 0.0, -depth),), f"tapped {name} (a {drill:g}mm drill, d - P), {depth:g}mm of thread",
-                     buy=((name, 1),), screw=name, engagement=depth)
+                     buy=((name, 1),), kinds={name: "screw"}, thread=thread, screw=name, engagement=depth)
     return Mount((), "adhesive, no feature")  # an adhesive base or clip
+
+
+KINDS = {"screw": "screws", "nut": "nuts", "t-nut": "T-nuts", "insert": "inserts"}  # a kind: its cut-list unit
+
+
+def bought(spec, plan: Mount) -> tuple:
+    """What `plan` (a clip of `spec`'s mount) buys, `((kind, item, count, why), ...)` (W2 spec §9; fix T7 I1, m5): each
+    item by its kind (`plan.kinds`), a screw named with its length under its head (ISO 4762). The clip's base at its
+    hole, which the screw clamps, is unpublished, and at most the clip's height. Where nothing stops the tip
+    (`plan.thread`'s most is None) the base is taken at that height and the shortest stock length (`aicad.hole`'s
+    ISO 4762 preferred lengths) that engages all of the thread past it is named ("M3x10"): never short, its tip
+    standing past the thread by up to the base's thickness more. Where something stops it (a blind tapped hole, a
+    T-nut's slot floor, an insert's hole) no one length is right for every base: "length to suit", the range past the
+    base given; so too where the clip gives no height (a P-clip's tab)."""
+    from aicad import catalog
+    from aicad.hole.checks import fitting_length
+
+    out = []
+    for item, n in plan.buy:
+        kind = plan.kinds[item]
+        if kind != "screw" or plan.thread is None:
+            out.append((kind, item, n, f"{spec.name}'s mount: {plan.words}"))
+            continue
+        lo, hi, words = plan.thread
+        part = "tab" if spec.family == "p_clip" else "base"
+        high = spec.height.value if spec.height is not None and spec.family != "p_clip" else None
+        length = None if hi is not None or high is None else fitting_length(getattr(catalog, item), high, lo, None)
+        if length is not None:
+            out.append((kind, f"{item}x{length:g}", n,
+                        f"{length:g}mm under its head: {spec.name}'s {part} at its hole is unpublished, so taken at "
+                        f"its full {high:g}mm height ({spec.height.source.title}), + {lo:g}mm {words}: the "
+                        f"shortest of ISO 4762's preferred lengths that takes it; a thinner {part} leaves its tip up "
+                        f"to {length - lo:g}mm past the thread"))
+            continue
+        span = f"{lo:g}mm or more" if hi is None else f"{lo:g} to {hi:g}mm" if hi - lo > 1e-9 else f"{lo:g}mm"
+        unknown = (f"{spec.name}'s {part} at its hole is unpublished" if high is None or hi is None else
+                   f"{spec.name}'s {part} at its hole is unpublished (at most its {high:g}mm height)")
+        out.append((kind, f"{item}, length to suit ({spec.name}'s {part} + {span})", n,
+                    f"length to suit: {unknown}, so no one length is right; its length under its head is that "
+                    f"{part} + {span}: {words}"))
+    return tuple(out)
 
 
 # --- the rows a failure offers (W2 fix: one catalogue-driven helper) -------------------------------------------------

@@ -303,8 +303,11 @@ def test_its_cut_list_exports(router, tmp_path):
             f"of CF9_4X05")
     assert said in doc, said
     # W2 Task 7 (spec §9): the clips by row, their ties and their mounts' screws in the to-buy block; each cable's
-    # clips from end a
-    assert (buy["HT_MB4A"], buy["HT_MB3A"], buy["HT_T50R"], buy["HT_T18R"], buy["M3"]) == ("8", "1", "8", "1", "8"), buy
+    # clips from end a. W2 fix C (T7 m5): a screw is bought with its length, here length to suit (tapped blind)
+    screws = "M3, length to suit (HT_MB4A's base + 3 to 6mm)"
+    assert (buy["HT_MB4A"], buy["HT_MB3A"], buy["HT_T50R"], buy["HT_T18R"], buy[screws]) == ("8", "1", "8", "1", "8"), \
+        buy
+    assert f"8 M3 screws for the mounts, length to suit (each HT_MB4A's base + 3 to 6mm" in doc
     marks = {r.split("\t")[0]: r.split("\t")[head.index("clips from end a")] for r in text.split("\n\n")[0].splitlines()[3:]}
     assert re.fullmatch(r"x\.sp_clip [\d.]+mm; x\.beam_clip [\d.]+mm; drop [\d.]+mm; foot [\d.]+mm",
                         marks["router.sp_cable"]), marks

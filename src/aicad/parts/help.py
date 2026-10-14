@@ -501,7 +501,8 @@ def _clips() -> tuple:
             "screw: tapped in aluminium (d - P, 2·d of thread where the wall gives it; less warns short-engagement, "
             f"Nord-Lock's 2·d), a clearance hole and a nut behind on sheet ({clr.SHEET_MAX.value:g}mm or under: one "
             "diameter of thread can't be held), a heat-set insert printed (FDM refuses threads under M5), a T-nut in a "
-            "T-slot. The screws, nuts and inserts go in the cut list's buy block.", more="    "),
+            "T-slot. The screws (each with its length, or length to suit where a blind hole stops it), nuts, T-nuts "
+            "and inserts go in the cut list's buy block.", more="    "),
         *_wrapped(
             "adhesive: no feature; its footprint must lie on its face (3M: the tape \"will not flow to fill gaps\"). "
             f"tie_slot: printed only, two slots the tie plus {clr.SLOT_WIDE.value:g} x {clr.SLOT_HIGH.value:g}mm "
@@ -567,7 +568,8 @@ def _clips() -> tuple:
         "",
         *_wrapped(
             "The export: aicad export --format cables gives each cable's clips from end a, and the buy block lists the "
-            "clips by row, the ties and the screws, nuts and inserts their mounts take.", indent=""),
+            "clips by row, the ties and the screws (with their lengths), nuts, T-nuts and inserts their mounts take, "
+            "each in its own unit.", indent=""),
         "",
         *_wrapped(
             "Not measured yet (the research's cheapest missing measurement): how well a printed part holds a push "

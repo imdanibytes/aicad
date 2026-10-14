@@ -56,8 +56,9 @@ into the clip at every Z). Bought: 3 SFU1204 (cut 428, 410 and 198mm) and their 
 and 3 BF10, 3 slit couplers 6.35 to 8mm, 3 23HS22-2804S, 6 MGN12 rails (2 x 500, 2 x 450, 2 x 240) and 12 MGN12H, the
 DC52 spindle and a #201, an igus 08.30.048 chain (18 links, 360mm) and its two mounting brackets (bought, not
 modelled: on the riser's shelf and the beam), 5 Newport M-SA2-FT-70, a 35N gas strut, M3 to M6 screws, M3 heat-set
-inserts; W2: 8 HT_MB4A and 1 HT_MB3A cable tie mounts, 8 HT_T50R and 1 HT_T18R ties, 8 M3 screws for the mounts (the
-cut list's to-buy block). The cables (export's cut list, each cut plus its A-620 band, never short): the spindle's CF10_4G15C cut
+inserts; W2: 8 HT_MB4A and 1 HT_MB3A cable tie mounts, 8 HT_T50R and 1 HT_T18R ties, 8 M3 screws for the mounts,
+length to suit (each HT_MB4A's base + 3 to 6mm: tapped 6mm blind, and no maker gives the base at its hole; the cut
+list's to-buy block). The cables (export's cut list, each cut plus its A-620 band, never short): the spindle's CF10_4G15C cut
 1620mm (+102), Z's CF10_4X05C 1260mm, X's CF9_4X05 1040mm and Y's 430mm (+51 each), the three motors' leads as they
 come (300mm; 172.8, 171.2 and 123.6mm used, the path and its housing's 10mm, the rest a coil to stow); to buy 1.72m of
 CF10_4G15C, 1.31m of CF10_4X05C and 1.57m of CF9_4X05, 6 JST_XH housings (a pair at each junction), 12 FERRULE_05

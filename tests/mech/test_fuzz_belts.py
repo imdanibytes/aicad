@@ -476,3 +476,67 @@ def test_a_stroke_past_the_tangent_point_fails_as_one_onto_it():
         assert longer.status == "fail", (lo, longer.message)
         assert f"carriage.clamp_a has run {-20 - lo:g}mm past the tangent point of its wrap" in longer.message, \
             longer.message
+
+
+# --- belt_ok's per-wrap rules: any wraps, in any order ------------------------------------------------------------
+
+
+@st.composite
+def wrap_lists(draw):
+    """2-5 wraps in any order: pulleys (loaded), toothed or smooth idlers, bearing stacks, each wrapped either way,
+    its face 3-16mm (half the draws 12mm or more, wide enough for any need, so whole belts hold as often as not),
+    flanged or not; one toothed at least (`mech.Belt` refuses a belt without)."""
+    from types import SimpleNamespace
+
+    from aicad.kits.mech.belt import WrapSpec
+
+    wraps = []
+    for i in range(draw(st.integers(2, 5))):
+        kind = draw(st.sampled_from(["pulley", "idler", "bearing"]))
+        teeth = draw(st.sampled_from([16, 20])) if kind == "pulley" else (
+            draw(st.sampled_from([None, 20])) if kind == "idler" else None)
+        od = teeth * 2 / math.pi - 0.5 if teeth else draw(st.sampled_from([10.0, 13.0, 18.0, 25.4]))
+        face = draw(st.floats(12.0, 16.0)) if draw(st.booleans()) else draw(st.floats(3.0, 12.0))
+        spec = WrapSpec(kind, teeth, od, teeth * 2 / math.pi if teeth else None, face, draw(st.booleans()), 1.0,
+                        kind == "pulley", f"w{i} ({kind})")
+        wraps.append(SimpleNamespace(spec=spec, sense=draw(st.sampled_from([1, -1]))))
+    assume(any(w.spec.teeth for w in wraps))
+    return tuple(wraps)
+
+
+@given(wrap_lists(), st.sampled_from([6, 9]), st.lists(st.floats(1.0, 400.0), min_size=1, max_size=6), st.data())
+def test_belt_oks_wrap_rules_judge_any_wraps_in_any_order(wraps, width, spans, data):
+    """The CoreXY probe: `faces` read an idler's need before setting it, so a belt whose first wrap was an idler (its
+    smooth stack on the belt's back) failed to measure, a Python error in the report, and an idler after a pulley was
+    judged in the pulley's words. Every rule that walks the wraps returns a verdict, whatever their kinds and order;
+    faces flags the first wrap under its own need (the belt + Gates' allowance on a pulley, the belt's width on an
+    idler), naming that need."""
+    from types import SimpleNamespace
+
+    from aicad import mm
+    from aicad.checks import FAIL, PASS
+    from aicad.kernel import belt_checks as bc
+    from aicad.kernel.belts import Solved
+    from aicad.parts import drive_data as dd
+
+    belt = SimpleNamespace(wraps=wraps, spec=dd.gt2_belt(width * mm), closed=False)
+    arcs = [SimpleNamespace(degrees=data.draw(st.floats(1.0, 270.0))) for _ in wraps]
+    path = SimpleNamespace(arcs=arcs, spans=[SimpleNamespace(length=L) for L in spans])
+    driver = next((w for w in wraps if w.spec.loaded), None) or next(w for w in wraps if w.spec.teeth)
+    solved = Solved(belt, None, path, (), (), driver.sense, 1.38, 0.254, float(width))
+    for rule in (bc._teeth, bc._wrap, bc._smallest, bc._idlers, bc._faces):
+        status, message, _warns, _measured = rule(solved, belt)
+        assert status in (PASS, FAIL) and isinstance(message, str), rule.__name__
+
+    def need(s) -> float:
+        return width + (dd.FACE_FLANGED if s.flanged else dd.FACE_UNFLANGED).value if s.loaded else float(width)
+
+    _status, message, warns, _measured = bc._faces(solved, belt)
+    under = [w.spec for w in wraps if w.spec.face < need(w.spec) - 1e-9]
+    event(f"{'under' if under else 'holds'}, first wrap {wraps[0].spec.kind}")
+    if not under:
+        assert warns is None and message.startswith("every face holds the belt"), message
+        return
+    first = under[0]
+    assert warns == "belt-face" and message.startswith(f"{first.label}'s face is {first.face:g}mm, under "), message
+    assert f", {need(first):g}mm (" in message, message

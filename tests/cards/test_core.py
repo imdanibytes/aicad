@@ -46,6 +46,18 @@ def test_a_sourced_value_must_have_a_source():
     assert e.value.code == "bad-card" and isinstance(e.value, AicadError)
 
 
+def test_a_source_given_as_text_names_the_working_form():
+    """The orrery probe: `sourced(33*mm, "NSK")` said "bad-card: 33mm has no Source", and the agent introspected
+    Source and SOURCE_KINDS to learn the form. The message names it."""
+    from aicad.cards import sourced
+
+    with pytest.raises(CardError) as e:
+        sourced(33 * mm, "NSK's 6806 page")
+    message = e.value.message
+    assert message.startswith("33mm has no Source: give one, sourced(33*mm, Source(\"NSK's 6806 page\", "), message
+    assert "standard, maker, public or typical" in message, message
+
+
 def test_source_kind_is_checked():
     with pytest.raises(CardError) as e:
         Source("Hearsay", "somewhere", "rumour")

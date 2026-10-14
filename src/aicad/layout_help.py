@@ -67,6 +67,12 @@ _LINES = (
     "The build's text: the first line counts (ok — 18 checks passed, 1 warning); each failure follows in full, then "
     "the warnings; --checks (MCP checks=\"all\") lists the passing checks too; once you have read the skills, "
     "--no-skills (MCP skills=false) leaves their Check items out",
+    "Some checks only: aicad build FILE --only cables_ok,turns (MCP only=\"cables_ok,turns\") runs the checks and "
+    "card rules whose names start with a prefix given, --skip reach (MCP skip=) all but those; the geometry still "
+    "builds whole. The build is partial, never ok: partial — 4 of 156 checks run (--only cables_ok), 4 checks passed "
+    "(exit 3; FAILED and exit 1 when one fails), so build without them at a checkpoint and before calling it done; "
+    "aicad test takes them too and is then never ok. A prefix no check's name starts with is unknown-check, listing "
+    "the prefixes the names start with",
     "inspect, measure, query and render answer about the tree and the geometry: the checks do not run (fast, and "
     "a pose given by -o does not bury the answer under the checks it fails); --checks (MCP checks=true) runs them "
     "and prints the failures after the output; render --highlight diagnostics runs them to mark the failed ones",

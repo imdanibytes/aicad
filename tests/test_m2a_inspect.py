@@ -174,3 +174,28 @@ def test_a_whole_part_pattern(scene, capsys):
     assert inspect(capsys, "Bookshelf", "posts") == [
         f"pattern bookshelf.posts (Post x4)  {line('self.posts =')}",
         "  part pattern of 4 instances, bookshelf.posts[0]…[3]"]
+
+
+# --- probe FINDINGS quick fix 13: inspect takes several paths, as measure takes several expressions -------------------
+
+
+def test_several_paths_inspect_from_one_build(scene, capsys):
+    """Three probes passed inspect several paths ("unrecognized arguments"). Each path's lines, in order, from one
+    build; a bad path is its own error line and the others still inspect (exit 1)."""
+    both = inspect(capsys, "Bookshelf", "levels[3]", "origin")
+    assert both == inspect(capsys, "Bookshelf", "levels[3]") + inspect(capsys, "Bookshelf", "origin")
+    assert main(["inspect", "parts/scene.py:Bookshelf", "posts[4]", "origin"]) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert out[0].startswith("posts[4]: error: unknown-path: ") and "has 4 instances (0-3)" in out[0], out
+    assert out[1] == "datum bookshelf.origin  frame  origin (0, 0, 0)mm  n +z  u +x  v +y", out
+
+
+@pytest.mark.parametrize("argv", [["inspect", "parts/scene.py:Bookshelf", "origin"],
+                                  ["measure", "parts/scene.py:Bookshelf", "bookshelf.volume"],
+                                  ["catalog", "608"], ["help"], ["skill"], ["guide"], ["card"]])
+def test_every_command_takes_no_skills(scene, capsys, argv):
+    """The SCARA added --no-skills to inspect seven times in one loop ("unrecognized arguments: --no-skills"): every
+    command takes it, a no-op where it prints no skills."""
+    code = main([*argv, "--no-skills"])
+    shown = capsys.readouterr()
+    assert "unrecognized arguments" not in shown.err and code in (0, 1), shown.err

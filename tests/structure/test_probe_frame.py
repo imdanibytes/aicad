@@ -23,7 +23,8 @@ def as_built():
 
 def test_the_probes_base_folds_under_its_x_belt(as_built):
     c = as_built
-    assert not c.passed and c.message.startswith("folds under xbelt's tension")
+    fix, _, rest = c.message.partition("; ")  # probe FINDINGS quick fix 4: its fix first
+    assert not c.passed and fix.startswith("fix: ") and rest.startswith("folds under xbelt's tension"), c.message
     assert "tile_c" in c.message and "the joint tile_c–arm_r (3 M3)" in c.message
     assert "a lap: the couple across this seam" in c.message  # the half-lap seams, judged
     assert "bends across its layers" in c.message  # the motor bridge's 6mm tabs

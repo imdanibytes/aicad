@@ -220,13 +220,15 @@ def _span(rounds, mouth, d) -> tuple[float, float]:
 def _bores(kids: dict) -> list[_Bore]:
     """Every screw hole (clearance or one a screw takes) of each child in `kids` (name -> Built) and its
     descendants, as placed."""
+    from aicad.core.features import Holes
     from aicad.kernel.hole_checks import _world, hole_axes
 
     out = []
     for name, kid in kids.items():
         for leaf in _leaves(kid):
+            # a Holes made from a hole spec only: a modelled Thread has a spec too, a ThreadSpec, with no purpose
             holes = [h for h in leaf.part.features
-                     if getattr(h, "spec", None) is not None and h.spec.purpose in ("clearance", *TAKES)]
+                     if isinstance(h, Holes) and h.spec is not None and h.spec.purpose in ("clearance", *TAKES)]
             if not holes or leaf.body is None:
                 continue
             rounds = None
@@ -563,12 +565,15 @@ class Link:
 
 class Graph:
     """The children of an evaluated assembly `node` and what joins them, found pair by pair on demand (boxes first)
-    and kept: `link(a, b)`, `neighbours(a)`."""
+    and kept: `link(a, b)`, `neighbours(a)`. A cable is none of them (W1): it carries no load between parts."""
 
     def __init__(self, node: Built):
         self.node = node
+        from aicad.kernel.cables import is_cable
+
+        # W1: a cable joins nothing (its end cap on a port's face would read as a contact in compression)
         self.kids = {name: c for name, c in node.children.items()
-                     if c.part.kind != "tool" and c.solids()}
+                     if c.part.kind != "tool" and c.solids() and not is_cable(c.part)}
         self.boxes = {name: _box(c.shape, TOUCH * 2) for name, c in self.kids.items()}
         self._links: dict = {}
         self._joints = _joined(node)

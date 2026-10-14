@@ -78,7 +78,7 @@ def test_a_target_relative_to_root_still_builds(enclosure, capsys):
 def test_a_target_in_neither_place_is_still_no_such_file(enclosure, capsys):
     code, out, _ = _run(capsys, "build", "parts/nope.py", "--root", "project/enclosure")
     assert code == 1
-    assert "parts/nope.py  error  bad-target  no such file" in out
+    assert "parts/nope.py  error  bad-target  no such file: paths are relative to --root project/enclosure" in out, out
 
 
 def test_the_root_relative_file_wins_when_both_exist(enclosure, tmp_path, capsys):
@@ -129,11 +129,12 @@ def test_help_of_a_skills_name_points_at_aicad_skill(capsys):
     assert "building-mechanisms is a skill, not a help topic: aicad skill building-mechanisms" in err
 
 
-def test_help_of_an_unknown_topic_is_still_argparses_refusal(capsys):
-    with pytest.raises(SystemExit) as exc:
-        main(["help", "no-such-topic"])
-    assert exc.value.code == 2
-    assert "invalid choice" in capsys.readouterr().err
+def test_help_of_an_unknown_topic_is_still_a_usage_error_naming_the_topics(capsys):
+    # quick fix 6: the argument takes an exported name too, so the refusal is aicad's, not argparse's invalid choice
+    code, out, err = _run(capsys, "help", "no-such-topic")
+    assert code == 2 and out == ""
+    assert "no-such-topic is no help topic and no exported name" in err
+    assert "The topics: features, frames, lints" in err and "aicad help --find no-such-topic" in err
 
 
 # --- a tuple class attribute passed as a parameter (a: "unknown-param: YSide: unknown parameter(s) ['mount_xs']") ----

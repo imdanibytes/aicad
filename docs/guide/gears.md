@@ -26,9 +26,9 @@ Printing: each gear flat on its face (its axis along Z, the teeth along the laye
 its pins up. No bed chamfer on the gears: at module 1mm a 0.4mm chamfer would take most of a tooth's top land (0.48mm
 at the smallest) at the first layer; tune the first layer, or raise [fits] gear_backlash if the bottom layer binds.
 building-mechanisms: bought-in (the 5mm D-shaft, modelled here: aicad.parts has no D-shaft; its flat typical);
-stroke (mech.turns over the carrier's turn, every gear at its pose); n/a: guide-rods, bearing-retention,
-lead-screw, motor-mount, reach, nut-traps and load-path (no rods, linear bearings, lead screw, motor plate, screws,
-nuts or hung load here)."""
+stroke (mech.turns over the carrier's turn, every gear at its pose); n/a: guide-rods, lead-screw, motor-mount,
+reach, nut-traps, load-path and cables (no rods, linear bearings, lead screw, motor plate, screws, nuts, hung load or
+cable here)."""
 from aicad import Angle, Assembly, Extrude, Part, Sketch, deg, fit, mm, no_interference
 from aicad.kits import mech
 
@@ -153,3 +153,19 @@ __main_part__ = Drive
 ```
 
 [examples/slide/](../../examples/slide/) is this drive with D-bores, its carriage locked by an M10 thumb screw in a tapped hole, and its stroke from -40 to 40mm of `travel` proved; `aicad build parts/slide.py -o travel=20mm` moves every member.
+
+A `mech.Swing` is a part turned about an axis over a range, a servo's horn: `mech.Swing(self.horn, about=self.servo.shaft, range=(0*deg, 30*deg))` (`aicad help mech.Swing`). Rotary motion is newer than slides, so fewer calls take one yet:
+
+| Call | Takes a Swing? |
+|---|---|
+| `mech.turns(self, swing)`, `mech.turns(self, [swing, follower])` | Yes: its whole range, each `mech.Follower` solved at each sample (no `over=`, no `allow=`) |
+| `reach(..., at=swing.to(20*deg))` | Yes: a position inside its range, alone, in a list with slides' positions, or in `any_of([...])` |
+| `mech.Follower(part, along="+z", rides_on=swing)`, `mech.lifts(servo, follower)` | Yes: a part the swing lifts, and the servo's torque for it |
+| `cables_ok(self, by=[slide, swing])` | Yes: in `by=`, not `at=`, with the other motions that move the cables' ends, clips and chains, each kept by `build()`; it samples the swing's turn |
+| `self.port("lift", swing)` | Yes: a sub-assembly exports it, as it does a Slide |
+| `mech.covers(tip, area, by=[...])` | Not yet: Slides only, so a tip's reach over a swing's arc is not checked |
+| `mech.drives(motor, load, ...)` | Not yet: a Train or a Slide that a belt or a lead screw moves; no joint torque from a force at the tip, so write a `check()` of it |
+| `mech.Belt(..., tensioner=)` | Not yet: the Slide that moves one of the belt's idlers |
+| `mech.turns` over two joints | Not yet: a second Swing, or a Swing with a Slide, is refused. Sweep each swing alone, the other placed by an Angle param (`-o shoulder=30deg`) and built `at=` it |
+
+Each "not yet" refuses a Swing at the call, naming what it takes. `mech.planar_motion(p0, p1)` returns `(turn deg, du mm, dv mm)`, the rigid motion in the plane that takes one `Pose` to another: `turns` of a planetary moves the sun and planets by it. It moves nothing itself and solves no linkage, so place parts at their poses instead (`GB.planet_poses(crank)`, `m.pose_b(...)`).

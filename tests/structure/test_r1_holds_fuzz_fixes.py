@@ -91,7 +91,8 @@ def test_a_fold_is_the_rotations_size_whatever_the_frames_turn():
                 self.arm = Arm().at(0 * mm, 0 * mm, 0 * mm, spin * deg)
 
         [c] = build(Room(), SOLID).checks
-        assert not c.passed and c.message.startswith("folds"), c.message
+        fix, _, rest = c.message.partition("; ")  # probe FINDINGS quick fix 4: its fix first
+        assert not c.passed and fix.startswith("fix: ") and rest.startswith("folds"), c.message
         return c.message.split("turns it ")[1].split(" rad")[0]
 
     assert message(0) == message(45) == "0.12"

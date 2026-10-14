@@ -331,9 +331,10 @@ def _pick(module, file: str, name: str | None) -> type[Part]:
         return cls
     if len(candidates) > 1:
         names = ", ".join(c.__name__ for c in candidates)
-        raise ProjectError(
-            f"several parts ({names}); name one, e.g. {file}:{candidates[0].__name__}, or set __main_part__ "
-            f"(__main_part__ = None marks a helper module, which aicad test skips)",
+        first = candidates[0].__name__
+        raise ProjectError(  # probe FINDINGS #17: the fixes first, then the parts (a long list cut them off)
+            f"several parts: name one ({file}:{first}), set __main_part__ = {first}, or mark a helper module "
+            f"__main_part__ = None (aicad test skips it); its parts: {names}",
             path=file, code="ambiguous-part",
         )
     if not candidates:
@@ -342,8 +343,13 @@ def _pick(module, file: str, name: str | None) -> type[Part]:
 
 
 def _load(file: str, name: str | None, path: Path, root: Path) -> type[Part]:
-    if not path.is_file():
-        raise ProjectError("no such file", path=file)
+    if not path.is_file():  # probe FINDINGS quick fix 4: where it looked, so the next path is right
+        try:
+            shown = root.relative_to(Path.cwd()).as_posix() or "."
+        except ValueError:
+            shown = str(root)
+        raise ProjectError(f"no such file: paths are relative to --root {shown}, else to the working directory",
+                           path=file)
     return _pick(_import(path, root, file), file, name)
 
 
@@ -668,6 +674,9 @@ def build_file(
     cache=None,
     debug: bool = False,
     checks: bool = True,
+    only=None,
+    skip=None,
+    refuse_unknown: bool = True,
 ) -> BuildResult:
     """Load `target` (see `load_part_class`), construct its part with the
     root's `overrides`, and `aicad.build()` it under `profile` (default:
@@ -676,10 +685,11 @@ def build_file(
     `project.toml` or a bad override are error diagnostics in the result,
     and so is user code calling `sys.exit()` (`user-code-error`).
     `cache` (an `aicad.cache.BuildCache`), `debug` (error diagnostics
-    carry `detail`, the formatted exception chain) and `checks` (False: the
-    checks do not run) are passed on to `aicad.build()`; with `debug` a
-    loading error carries a `detail` too, and with `checks=False` its
-    result's `checked` is False.
+    carry `detail`, the formatted exception chain), `checks` (False: the
+    checks do not run) and `only`, `skip` and `refuse_unknown` (the checks
+    to run, by name: `aicad build --only`, `--skip`) are passed on to
+    `aicad.build()`; with `debug` a loading error carries a `detail` too, and
+    with `checks=False` its result's `checked` is False.
     The result's `root` is the project root, so its text form (`str()`)
     shows sources relative to it."""
     caller = sys._getframe(1)
@@ -702,6 +712,7 @@ def build_file(
                 raise
             return BuildResult(None, [diagnostic], [], {"hits": [], "misses": []} if cache is not None else None,
                                root=root, checked=checks)
-        result = build(part, profile, overrides=plan, cache=cache, debug=debug, checks=checks)
+        result = build(part, profile, overrides=plan, cache=cache, debug=debug, checks=checks, only=only, skip=skip,
+                       refuse_unknown=refuse_unknown)
         result.root = root
         return result

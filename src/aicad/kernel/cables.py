@@ -1,0 +1,366 @@
+"""Cables in the kernel (W1 spec §4, §5): a `Cable`'s waypoints read once its assembly has placed its other children
+(`port_frame`), moved at a sweep's step by what holds each (`port_origin`'s owner; a chain's brackets through
+`moves.rolls`), solved as free spans (`aicad.parts.cable_path.span`) and chain sections, and its body: a circle of its
+od swept along each piece of the path on its own (`BRepOffsetAPI_MakePipe`).
+
+All lengths mm, in the solving node's frame (the declaring assembly's while it is evaluated; the world in a check)."""
+import math
+from contextvars import ContextVar
+from dataclasses import dataclass
+
+from OCP.BRep import BRep_Builder
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeWire
+from OCP.BRepOffsetAPI import BRepOffsetAPI_MakePipe
+from OCP.GC import GC_MakeArcOfCircle
+from OCP.Standard import Standard_Failure
+from OCP.TopoDS import TopoDS_Compound
+from OCP.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Pnt
+
+from aicad.core.part import Port, port_origin
+from aicad.kernel.evaluate import Built, port_frame
+from aicad.kernel.faces import FaceKey, faces_of, volume
+from aicad.kernel.tagged import TaggedShape
+from aicad.kernel.units import _below, rel
+from aicad.parts.cable_path import PIECE_TOL, Line, Way, chain_line, moved_piece, moved_spans, reversed_piece
+from aicad.parts.cables import CableError, plan_of, route
+from aicad.refs.tags import Tag, TagTable
+
+# one run's cable plans: (id(node), id(cable)) -> Plan (`kernel.measure.run_checks` sets it: every sweep's bands
+# read a cable's plan once a run, as built; Measured 11)
+_PLANS: ContextVar[dict | None] = ContextVar("aicad_cable_plans", default=None)
+VOLUME_TOL = 0.01  # each piece's pipe within 1% of πr²·its length (OCCT-049: a pipe that stopped at a kink is short)
+# mm: a piece shorter than this is left out of the body, a gap nothing resolves (OCCT-051: MakePipe along a spine
+# under about 3e-4mm returns an invalid solid, a third of πr²L under 1e-4mm, or throws); the path keeps its length
+DRAW_TOL = 1e-3
+
+
+def is_cable(part) -> bool:
+    from aicad.parts.cables import Cable
+
+    return isinstance(part, Cable)
+
+
+def _moved(point, direction, trsf):
+    """A point and a direction moved by a step's `trsf` (None: as placed)."""
+    if trsf is None:
+        return tuple(point), tuple(direction)
+    p = gp_Pnt(*point).Transformed(trsf)
+    d = gp_Dir(*direction).Transformed(trsf)
+    return (p.X(), p.Y(), p.Z()), (d.X(), d.Y(), d.Z())
+
+
+def stop_way(node: Built, port, moves=None) -> Way:
+    """An end's or a clip's frame as an oriented point (its origin, its n), moved at `moves` by what holds it: the
+    part of the port it forwards (`port_origin`), keyed by its path below `node` (a forwarded port's owner, the
+    forwarding assembly, is no unit, and no step moves it)."""
+    frame = port_frame(node, port)
+    trsf = None if moves is None else moves.get(rel(node, port_origin(port).owner))
+    point, n = _moved(frame.origin, frame.n, trsf)
+    return Way(point, n)
+
+
+def label(node: Built, port) -> str:
+    """A port as a cable's messages name it: its path below `node` (`x.plate.z_join`)."""
+    return f"{rel(node, port.owner)}.{port.name}"
+
+
+def chain_at(node: Built, chain, moves=None, decl=None) -> tuple:
+    """`(q, rigid, built)`: the chain's moving end's place at `moves` (mm from mid-stroke, as `kernel.chains` reads
+    it: its slide's roll, `moves.rolls`), the rigid move another motion gives the whole chain (None), its placed
+    node. The moving bracket goes with the carriage; `moves.get(chain)` alone is the roll's half travel (R1)."""
+    from aicad.kernel.chains import travel_of
+
+    built = _below(node, chain)
+    key = rel(node, chain)
+    rolled = None if moves is None else getattr(moves, "rolls", {}).get(key)
+    if rolled is None:
+        return chain.position.value, None if moves is None else moves.get(key), built
+    rigid, travel = rolled
+    return chain.position.value + travel_of(built, travel, decl), rigid, built
+
+
+def clamp_way(node: Built, chain, port, slot: float, moves=None, decl=None) -> Way:
+    """A chain's external clamp as the cable passes it (Decision 24): the clamp port's frame (`stop_way`), its origin
+    offset `slot` across the chain's width (the cable's place in the layout, as it leaves the bracket)."""
+    way = stop_way(node, port, moves)
+    _, rigid, built = chain_at(node, chain, moves, decl)
+    across = gp_Dir(0, 1, 0)
+    if built.placement is not None:
+        across = across.Transformed(built.placement)
+    if rigid is not None:
+        across = across.Transformed(rigid)
+    point = tuple(p + slot * c for p, c in zip(way.point, (across.X(), across.Y(), across.Z())))
+    return Way(point, way.direction)
+
+
+@dataclass(frozen=True)
+class Section:
+    """A cable's section through a chain: `chain`, its `pieces` in the cable's order, its `length` (the chain's
+    own), `enter` ("fixed" or "moving": the bracket it enters by), `way_in` and `way_out` (the brackets as the cable
+    passes them)."""
+
+    chain: object
+    pieces: tuple
+    length: float
+    enter: str
+    way_in: Way
+    way_out: Way
+
+
+def section(node: Built, chain, enter: str, slot: float, moves=None, decl=None) -> Section:
+    """The cable's section through `chain` at `moves`, on the neutral line offset `slot` across the width, entering
+    by `enter`."""
+    q, rigid, built = chain_at(node, chain, moves, decl)
+    s = chain.spec
+
+    def move(p):
+        out = gp_Pnt(*p)
+        if built.placement is not None:
+            out = out.Transformed(built.placement)
+        if rigid is not None:
+            out = out.Transformed(rigid)
+        return (out.X(), out.Y(), out.Z())
+
+    pieces = [moved_piece(p, move) for p in chain_line(chain.length.value, s.r.value, s.outer_h.value, q, slot)]
+    if enter == "moving":
+        pieces = [reversed_piece(p) for p in reversed(pieces)]
+    return Section(chain, tuple(pieces), chain.length.value, enter, Way(pieces[0].start, pieces[0].tangent),
+                   Way(pieces[-1].end, pieces[-1].end_tangent))
+
+
+@dataclass(frozen=True)
+class Free:
+    """A free span: its `index`, the stops it runs between (`a`, `b` their labels; `stop_a`, `stop_b`: ("port",
+    port) or ("fixed" | "moving", chain)), `way_a`, `way_b`, `radius`, `moving` (k_moving: its ends move apart), its
+    `span` (None: it can't turn at `radius`) and `pieces` (the chord when it can't, so the failure shows where)."""
+
+    index: int
+    a: str
+    b: str
+    stop_a: tuple
+    stop_b: tuple
+    way_a: Way
+    way_b: Way
+    radius: float
+    moving: bool
+    span: object
+    pieces: tuple
+
+    @property
+    def length(self) -> float:
+        return self.span.length if self.span is not None else math.dist(self.way_a.point, self.way_b.point)
+
+
+@dataclass(frozen=True)
+class Solved:
+    """A cable solved at a pose: its `parts`, each a `Free` span or a chain `Section`, in order along it."""
+
+    cable: object
+    parts: tuple
+
+    @property
+    def free(self) -> tuple:
+        return tuple(p for p in self.parts if isinstance(p, Free))
+
+    @property
+    def sections(self) -> tuple:
+        return tuple(p for p in self.parts if isinstance(p, Section))
+
+    @property
+    def free_length(self) -> float:
+        return sum(f.length for f in self.free)
+
+    @property
+    def chain_length(self) -> float:
+        return sum(s.length for s in self.sections)
+
+    def pieces(self, free_only: bool = False) -> list:
+        """`(tag, piece)` in order: `span<i>` for a free span's, `chain<j>` for a chain section's."""
+        out, j = [], 0
+        for p in self.parts:
+            if isinstance(p, Free):
+                out += [(f"span{p.index}", q) for q in p.pieces]
+                continue
+            if not free_only:
+                out += [(f"chain{j}", q) for q in p.pieces]
+            j += 1
+        return out
+
+
+def cable_plan(node: Built, cable):
+    """`cable`'s plan (`aicad.parts.cables.plan_of`) from its stops' and its chains' brackets' frames as built, each
+    chain's slot the offset its layout gives the cable (`kernel.cable_checks.chain_layout`: every cable riding it);
+    once a run (`_PLANS`)."""
+    from aicad.kernel.cable_checks import chain_layout
+
+    store = _PLANS.get()
+    if store is not None and (id(node), id(cable)) in store:
+        return store[(id(node), id(cable))]
+    brackets, slots = {}, {}
+    for c in cable.chains:
+        fixed, moving = port_frame(node, c.fixed), port_frame(node, c.moving)
+        brackets[id(c)] = (Way(tuple(fixed.origin), tuple(fixed.n)), Way(tuple(moving.origin), tuple(moving.n)))
+        lay = chain_layout(c)
+        slots[id(c)] = lay.offsets[lay.names.index(cable.path)]
+    ways = {id(p): stop_way(node, p) for p in cable.stops}
+    for c, _, p in cable.clamps:
+        ways[id(p)] = clamp_way(node, c, p, slots[id(c)])
+    plan = plan_of(cable, ways, brackets, slots)
+    if store is not None:
+        store[(id(node), id(cable))] = plan
+    return plan
+
+
+def solve_cable(node: Built, cable, moves=None, plan=None, decl=None) -> Solved:
+    """`cable` (below `node`'s part) solved at `moves` (a step's; None: as placed) under `plan` (`cable_plan`, read as
+    built; computed when None): each free span between two stops at its radius, each chain section the chain's own
+    length on its neutral line."""
+    return solve_cables(node, cable, [moves], plan, decl)[0]
+
+
+def solve_cables(node: Built, cable, poses, plan=None, decl=None) -> list:
+    """`solve_cable` at each moves of `poses`, every free span of them all solved at once (`moved_spans`: W1 review
+    fixes, a sweep's cell reads a cable at nine poses)."""
+    plan = cable_plan(node, cable) if plan is None else plan
+    stopped = [_stops(node, cable, moves, plan, decl) for moves in poses]
+    found = iter(moved_spans([problem for _, problems in stopped for problem in problems]))
+    return [Solved(cable, tuple(_parts(node, stops, plan, found))) for stops, _ in stopped]
+
+
+def _stops(node: Built, cable, moves, plan, decl) -> tuple:
+    """`(stops, problems)`: the cable's stops at `moves`, each `(label, Way, stop)` for an end or a clip, a `Section`
+    for a chain; and each free span's `(way a, way b, radius)` between them, in order."""
+    stops = []
+    a, b = cable.ends
+    stops.append((label(node, a), stop_way(node, a, moves), ("port", a)))
+    k = 0
+    for item, chain in route(cable, plan.enter):
+        if isinstance(item, Port):  # a clip, or a chain's external clamp
+            w = stop_way(node, item, moves) if chain is None else clamp_way(node, chain, item, plan.slot[id(chain)],
+                                                                             moves, decl)
+            stops.append((label(node, item), Way(w.point, tuple(plan.signs[k] * c for c in w.direction)),
+                          ("port", item)))
+            k += 1
+        else:
+            stops.append(section(node, item, plan.enter[id(item)], plan.slot[id(item)], moves, decl))
+    w = stop_way(node, b, moves)
+    stops.append((label(node, b), Way(w.point, tuple(plan.arrive * c for c in w.direction)), ("port", b)))
+    problems = []
+    for i, (here, there) in enumerate(zip(stops, stops[1:])):
+        wa = here.way_out if isinstance(here, Section) else here[1]
+        wb = there.way_in if isinstance(there, Section) else there[1]
+        problems.append((wa, wb, plan.radii[i][0]))
+    return stops, problems
+
+
+def _parts(node: Built, stops, plan, found) -> list:
+    """The cable's parts, each free span from `found` (an iterator of its spans, in order) and each chain section."""
+    parts, i = [], 0
+    for here, there in zip(stops, stops[1:]):
+        if isinstance(here, Section):
+            out = "moving" if here.enter == "fixed" else "fixed"
+            la, wa, sa = f"{rel(node, here.chain)}.{out}", here.way_out, (out, here.chain)
+            parts.append(here)
+        else:
+            la, wa, sa = here
+        if isinstance(there, Section):
+            lb, wb, sb = f"{rel(node, there.chain)}.{there.enter}", there.way_in, (there.enter, there.chain)
+        else:
+            lb, wb, sb = there
+        radius, moving = plan.radii[i]
+        span_ = next(found)
+        pieces = span_.pieces if span_ is not None else (Line(wa.point, wb.point),)
+        parts.append(Free(i, la, lb, sa, sb, wa, wb, radius, moving, span_, pieces))
+        i += 1
+    return parts  # its last stop is always ends[1], never a chain
+
+
+def _edge(piece):
+    if isinstance(piece, Line):
+        return BRepBuilderAPI_MakeEdge(gp_Pnt(*piece.start), gp_Pnt(*piece.end)).Edge()
+    arc = GC_MakeArcOfCircle(gp_Pnt(*piece.start), gp_Pnt(*piece.mid), gp_Pnt(*piece.end)).Value()
+    return BRepBuilderAPI_MakeEdge(arc).Edge()
+
+
+def _pipe(piece, r: float):
+    """A circle of radius `r` swept along one piece, a line or an arc (one smooth edge: OCCT-049 never applies)."""
+    circle = gp_Circ(gp_Ax2(gp_Pnt(*piece.start), gp_Dir(*piece.tangent)), r)
+    face = BRepBuilderAPI_MakeFace(BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(circle).Edge()).Wire()).Face()
+    maker = BRepOffsetAPI_MakePipe(BRepBuilderAPI_MakeWire(_edge(piece)).Wire(), face)
+    maker.Build()
+    return maker.Shape()
+
+
+def drawn(solved: Solved, free_only: bool = False) -> list:
+    """`(tag, piece)` for each piece `cable_shape` sweeps, in order: those at least `DRAW_TOL` long (OCCT-051)."""
+    return [(tag, piece) for tag, piece in solved.pieces(free_only) if piece.length >= max(DRAW_TOL, PIECE_TOL)]
+
+
+def cable_shape(solved: Solved, free_only: bool = False) -> tuple:
+    """`(shape, tags, pipes)`: a circle of the cable's od swept along each piece of its path on its own (a compound of
+    one `MakePipe` per piece: OCCT-049, a pipe along a wire stops silently at a joint that is not tangent, and a
+    span that can't turn is drawn as its chord), each piece's volume checked against πr²·its length; each face's tag
+    (`span<i>`, `chain<j>`), and each piece's pipe (a sweep measures them one by one, `kernel.measure._Pieces`). A
+    piece under `DRAW_TOL` is left out (`drawn`: OCCT-051). `free_only`: its free spans alone (a sweep's: the in-chain
+    section is the chain's to sweep). `bad-cable`, naming the cable, when OpenCascade cannot sweep it or sweeps it
+    short or long."""
+    cable = solved.cable
+    r = cable.spec.od.value / 2
+    builder, compound = BRep_Builder(), TopoDS_Compound()
+    builder.MakeCompound(compound)
+    tags, pipes = {}, []
+    try:
+        for tag, piece in drawn(solved, free_only):
+            pipe = _pipe(piece, r)
+            want, got = math.pi * r * r * piece.length, volume(pipe)
+            if abs(got - want) > VOLUME_TOL * want:
+                raise CableError(f"OpenCascade swept {cable.path}'s {tag} {'short' if got < want else 'long'} "
+                                 f"({got / want:.0%} of its volume, OCCT-049): report the layout (aicad build "
+                                 f"--debug)", source=cable.source)
+            builder.Add(compound, pipe)
+            pipes.append(pipe)
+            for f in faces_of(pipe):
+                tags[FaceKey(f)] = tag
+    except Standard_Failure:
+        raise CableError(f"OpenCascade could not sweep {cable.path}: report the layout (aicad build --debug)",
+                         source=cable.source) from None
+    return compound, tags, pipes
+
+
+def cable_built(cable, shape, tags: dict, key=None) -> Built:
+    """`cable`'s evaluated child: its body, each face tagged by its piece (`render --highlight diagnostics` colours
+    the span that fails)."""
+    table = TagTable({k: frozenset({Tag(cable, t)}) for k, t in tags.items()})
+    return Built(cable, TaggedShape(shape, table), key=key)
+
+
+def gate(built: Built, cable) -> None:
+    """Refuse a waypoint reached through a child that does not export it (W1 spec §3, A1's refusal in its own words):
+    each end's, clip's and external clamp's part (`port.owner`, so a frame port forwarded level by level passes, as
+    A1's ports do) and each chain must be the cable's assembly's own child, or exported up to one. `bad-cable`, at the
+    cable's line."""
+    from aicad.core.part import build_name, export_gap, export_hint
+
+    top = cable.owner
+    for target in (*(p.owner for p in cable.stops), *cable.chains):
+        if target is not top and not target.path.startswith(top.path + "."):  # fix batch 4 (m6): outside it
+            common = target.owner
+            while common is not None and not (top.path == common.path or top.path.startswith(common.path + ".")):
+                common = common.owner
+            where = f"declare the Cable in {build_name(common)}, an assembly" if common is not None else \
+                "declare the Cable in an assembly"
+            raise CableError(f"{target.path} is not below {top.path}, the assembly that declares {cable.name}: "
+                             f"{where} every end, clip and chain of it is below", source=cable.source)
+        missing = export_gap(cable.owner, target)
+        if missing:
+            raise CableError(f"{rel(built, target)} is inside {rel(built, missing[0][0])}, which does not export it: "
+                             f"{export_hint(missing)}", source=cable.source)
+
+
+def cable_step(built: Built, cable) -> None:
+    """Give `cable` (a child of `built`'s part) its body, solved from the placed frames (W1 spec §4), once its
+    waypoints pass the gate. It keeps the empty part's cache key, as a belt's band does (`kernel.belts.band_step`)."""
+    gate(built, cable)
+    shape, tags, _ = cable_shape(solve_cable(built, cable))
+    old = built.children[cable.name]
+    built.children[cable.name] = cable_built(cable, shape, tags, key=old.key)

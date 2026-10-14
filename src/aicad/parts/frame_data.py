@@ -205,6 +205,8 @@ class TNutSpec(_BoughtIn):
 
     kind: ClassVar[str] = "t-nut"
     aliases: ClassVar[tuple[str, ...]] = ("t-nut", "tnut", "t nut", "tee nut", "slot nut", "hntt")
+    # what its `slot` port (the port carrying this spec) joins, for a port-mismatch (`core.part._joins_text`)
+    joins: ClassVar[tuple[str, str]] = ("an extrusion's slot", "joint(self.beam.slot_y0, self.{port})")
 
     name: str
     slot: Quantity
@@ -257,6 +259,8 @@ class BracketSpec(_BoughtIn):
 
     kind: ClassVar[str] = "bracket"
     aliases: ClassVar[tuple[str, ...]] = ("bracket", "corner bracket", "angle bracket", "l bracket", "hblfs")
+    # what its `face_a` port (the port carrying this spec) joins, for a port-mismatch (`core.part._joins_text`)
+    joins: ClassVar[tuple[str, str]] = ("an extrusion's slot", "joint(self.beam.slot_y0, self.{port})")
 
     name: str
     slot: Quantity
@@ -339,7 +343,8 @@ GENERIC_CHAIN = Source("a generic 10 x 15mm drag chain (VXB)", "inner 10 x 15, o
 class ChainSpec(_BoughtIn):
     """A cable drag chain: inner `inner_h` x `inner_w`, outer `outer_h` x `outer_w`, `pitch` per link (None:
     unpublished, a parameter), bend radius `r` (to its pitch line), bend height `bend_h` (outer to outer), `k` the
-    length's add-on for its bend (None: π·R + 2·pitch); its clearance over the bend `clearance`."""
+    length's add-on for its bend (None: π·R + 2·pitch); its clearance over the bend `clearance`; W1: `separator` a
+    separator's thickness (None: unpublished, as series 08's is: cables_ok's width rule then gives its bound)."""
 
     kind: ClassVar[str] = "drag_chain"
     aliases: ClassVar[tuple[str, ...]] = ("drag chain", "cable chain", "energy chain", "e-chain", "cable carrier")
@@ -354,6 +359,7 @@ class ChainSpec(_BoughtIn):
     clearance: Quantity
     pitch: Quantity | None = None
     k: Quantity | None = None
+    separator: Quantity | None = None  # W1: a separator's thickness; None: unpublished (series 08, the generic chain)
     source: str = field(default="", compare=False)
 
     @property

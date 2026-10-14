@@ -35,6 +35,26 @@ def test_a_port_named_like_a_parameter_is_refused():
         Bad().record()
 
 
+def test_a_port_named_like_a_method_is_refused():
+    """The orrery probe: a sub-assembly's `def relay(self)` and its `self.port("relay", ...)`: the parent's
+    `self.arm.relay` read the method, and its check crashed with `AttributeError: 'function' object has no attribute
+    'motion'`. Ports, parameters and methods share one namespace: the same `duplicate-name` as a parameter's."""
+
+    class Arm(Tray):
+        def relay(self):
+            return self.body.end
+
+        def build(self):
+            super().build()
+            self.port("relay", self.relay())
+
+    with pytest.raises(DuplicateNameError) as info:
+        Arm().record()
+    message = info.value.message
+    assert message.startswith("'relay' is already a method of Arm; ports and methods share one namespace"), message
+    assert "make_relay" in message[:200], message
+
+
 def test_a_joint_on_a_childs_parameter_names_it():
     class Set(Assembly):
         def build(self):

@@ -31,6 +31,36 @@ def test_a_shoulder_leaves_a_lip():
     assert sizes(hole.bore(LM8UU, fit="press", shoulder=12 * mm))[1] == ("circle", 12.2, None, "wall")
 
 
+def test_a_bearing_of_your_own_takes_plain_shoulders_labelled_as_given():
+    """Probe FINDINGS quick fix 9 (the orrery's 6806): `BallBearingSpec(..., shaft_shoulder=33*mm)` crashed in
+    hole.bore(shoulder=True) with "'Quantity' object has no attribute 'source'". Plain lengths are labelled given (a
+    typical Source titled with your source= text), as a CableSpec's are; a sourced one is kept."""
+    from aicad.cards import Source, Sourced, sourced
+    from aicad.parts import BallBearingSpec
+
+    spec = BallBearingSpec("6806", 30 * mm, 42 * mm, 7 * mm, shaft_shoulder=33 * mm, housing_shoulder=39 * mm,
+                           source="NSK's 6806 page")
+    for value in (spec.shaft_shoulder, spec.housing_shoulder):
+        assert isinstance(value, Sourced) and value.typical and value.source.title == "NSK's 6806 page", value
+        assert value.source.where == "given with BallBearingSpec(...)"
+    made = hole.bore(spec, fit="press", shoulder=True)
+    assert sizes(made) == [("circle", 42.1, 7.0, "seat"), ("circle", 39.2, None, "wall")]
+    assert "NSK's 6806 page" in made.segments[1].note, made.segments[1].note
+    bare = BallBearingSpec("6806", 30 * mm, 42 * mm, 7 * mm, housing_shoulder=39 * mm)
+    assert bare.housing_shoulder.source.title == "your own bearing (no source given)"
+    nsk = Source("NSK", "6806 abutment table", "maker")
+    kept = BallBearingSpec("6806", 30 * mm, 42 * mm, 7 * mm, housing_shoulder=sourced(39 * mm, nsk))
+    assert kept.housing_shoulder.source is nsk
+
+
+def test_a_bearings_shoulder_that_is_not_a_length_is_refused_naming_the_field():
+    from aicad.parts import BallBearingSpec, PartError
+
+    with pytest.raises(PartError) as exc:
+        BallBearingSpec("6806", 30 * mm, 42 * mm, 7 * mm, housing_shoulder=39)
+    assert "housing_shoulder" in exc.value.message and "39*mm" in exc.value.message, exc.value.message
+
+
 @pytest.mark.parametrize("call, words", [
     (lambda: hole.bore(8 * mm, shoulder=True), "shoulder= is for a bearing"),
     (lambda: hole.bore(LM8UU, shoulder=16 * mm), "between the bore (8mm) and the outside (15mm)"),

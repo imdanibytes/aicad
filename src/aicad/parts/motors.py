@@ -22,7 +22,8 @@ class Nema(Part):
     the D-flat the shaft's last `flat_length` facing +y, the connector's keep-out at the rear on −y. Ports: `face`
     (the flange face, n +z: `joint(self.plate.seat, self.motor.face)`), `shaft` (the boss face on the axis, n along the
     shaft), `shaft_tip`, `screws` (the tapped holes, the Holes `screw_holes`: `screw_fits(M3, 8*mm, through=plate.holes,
-    into=motor.screw_holes)`).
+    into=motor.screw_holes)`), `lead` (W1: where its cable leaves, the connector keep-out's face, n out of the motor:
+    a `Cable`'s end). `lead=` names its stock lead (`Nema(17, 40*mm, lead="LEAD_17HS19")`; a NEMA 23 model's own).
     R1: a NEMA 23 `model` (`Nema(23, model="23HS22-2804S")`, `Nema(23, model="PKP268D28M-L")`: `aicad catalog
     nema23`) brings its length, shaft, holding torque, rotor inertia and Novanta's pull-out curves by supply (read by
     `drives(..., supply=)`), a braked model its `spec.brake`; `brake=` a power-off brake's static torque from your
@@ -38,11 +39,12 @@ class Nema(Part):
     material = "stepper_motor"
     spec: NemaSpec = nema(17)
 
-    def __init__(self, size=None, length=None, torque=None, inertia=None, *, model=None, brake=None, **params):
-        if any(v is not None for v in (size, length, torque, inertia, model, brake)):
+    def __init__(self, size=None, length=None, torque=None, inertia=None, *, model=None, brake=None, lead=None,
+                 **params):
+        if any(v is not None for v in (size, length, torque, inertia, model, brake, lead)):
             # a model with no size is refused naming Nema(23, model=...): the models are NEMA 23s
             params["spec"] = nema(17 if size is None and model is None else size, length, torque, inertia,
-                                  model=model, brake=brake)
+                                  model=model, brake=brake, lead=lead)
         super().__init__(**params)
 
     def build(self):
@@ -66,6 +68,9 @@ class Nema(Part):
                                   _plain(s.flat_length))
         w, h, proud = (_plain(c) for c in s.connector)
         self.connector = Box(w, proud, h).at(0 * mm, -(f / 2 + proud / 2), -L)
+        # W1: where its cable leaves, the connector keep-out's outer face, n out of the motor (typical: MOONS' callouts
+        # put the exit there; no drawing gives the spot)
+        self.lead_frame = Datum.frame(at=(0 * mm, -(f / 2 + proud), -L + h / 2), normal="-y")
         if s.tapped is not None:
             self.screw_holes = Holes(tapped(s.screw), _plain(s.tapped), at=s.pattern()).through(self.body.top)
         else:  # NEMA 23 (R1): the drawing's Ø5.0 for its screw (M4), from the flange's back: the bolt's head behind
@@ -78,6 +83,7 @@ class Nema(Part):
         self.port("shaft", self.shaft_frame)
         self.port("shaft_tip", self.tip_frame)
         self.port("screws", self.screw_holes, **_screw_hardware(s.screw))
+        self.port("lead", self.lead_frame)
 
 
 class Coupler(Part):

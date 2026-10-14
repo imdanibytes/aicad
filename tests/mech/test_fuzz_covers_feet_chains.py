@@ -687,7 +687,9 @@ def test_a_built_chain_is_its_runs_and_its_bend_whole(case):
     b = chain.bend(q * mm).value
     assert (x0, x1) == pytest.approx((min(0.0, q) + GAP, b + r + h / 2), abs=1e-6)
     assert (y0, y1, z0, z1) == pytest.approx((-w / 2, w / 2, 0.0, 2 * r + h), abs=1e-6)
-    assert volume(shape) == pytest.approx(w * h * (chain.length.value - 2 * GAP), rel=1e-6)
+    # W1 Task 4: an open channel now, weighing what the envelope did (PA's density times envelope over channel)
+    assert volume(shape) * chain.own_density(chain.material).value == pytest.approx(
+        1.12 * w * h * (chain.length.value - 2 * GAP), rel=1e-6)
     assert len(evaluate(chain).solids()) == 1
 
 

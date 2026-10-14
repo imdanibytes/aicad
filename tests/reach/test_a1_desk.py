@@ -55,8 +55,10 @@ def test_a_screw_driven_up_from_under_a_base_on_feet_meets_the_desk():
     c = _reach()
     assert c.status == "fail" and c.code == "tool-blocked", c.message
     assert "is blocked by the desk under the feet" in c.message and "(1 more blocked)" in c.message, c.message
-    assert c.message.endswith("fix: drive it from above, or at the bench before the machine stands "
-                              "(reach(..., desk=False))"), c.message
+    # probe FINDINGS quick fix 4: the fix before the detail, in the first 200 characters
+    assert ("fix: drive it from above, or at the bench before the machine stands (reach(..., desk=False))"
+            in c.message[:200]), c.message
+    assert c.message.index("fix: ") < c.message.index("reaches below the plane"), c.message
 
 
 def test_at_the_bench_it_passes_and_says_so():

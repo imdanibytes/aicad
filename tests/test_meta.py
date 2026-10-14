@@ -73,7 +73,8 @@ PURE = ("aicad.errors", "aicad.diagnostics", "aicad.checks", "aicad.profile", "a
         "aicad.refs", "aicad.client", "aicad.tree", "aicad.paths", "aicad.measure_parse", "aicad.replies",
         "aicad.mcp_server", "aicad.reference", "aicad.guides", "aicad.prompts", "aicad.kits", "aicad.lints",
         "aicad._dirs", "aicad.skills", "aicad.compare", "aicad.trace", "aicad.timing", "aicad.verdicts", "aicad.thread",
-        "aicad.parts", "aicad.access", "aicad.help_pages", "aicad.structure")
+        "aicad.parts", "aicad.access", "aicad.help_pages", "aicad.structure", "aicad.help_names",
+        "aicad.help_find")
 PURE_MODULES = [(name, path) for name, path in _modules() if any(name == p or name.startswith(p + ".") for p in PURE)]
 
 

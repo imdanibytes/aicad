@@ -98,6 +98,46 @@ def test_refusals(make, words):
     assert words in exc.value.message, exc.value.message
 
 
+class Link(Part):
+    """A 40mm link along +x, its elbow axis a frame at its far end (a Datum feature) and that frame's port."""
+
+    def build(self):
+        from aicad import Datum
+
+        self.bar = Box(40 * mm, 6 * mm, 4 * mm).at(20 * mm, 0 * mm, 0 * mm)
+        self.elbow_axis = Datum.frame(at=(40 * mm, 0 * mm, 2 * mm), normal="+z")
+        self.port("elbow", self.elbow_axis)
+        self.tip_axis = Datum.frame(at=(0 * mm, 0 * mm, 2 * mm), normal="+z")  # no port of its own
+
+
+class Arm(Assembly):
+    def build(self):
+        self.link1 = Link()
+        self.link2 = Link().at(40 * mm, 0 * mm, 4 * mm)
+
+
+@pytest.mark.parametrize("feature, words", [
+    ("elbow_axis", "got the Datum feature link1.elbow_axis: pass its port link1.elbow"),
+    ("tip_axis", "got the Datum feature link1.tip_axis: declare a port on it, self.port(\"tip\", self.tip_axis) "
+                 "in Link, and pass link1.tip"),
+])
+def test_a_swing_about_a_datum_feature_names_its_port(feature, words):
+    """The SCARA probe: `Swing about is a frame or datum port on its axis ..., got <aicad.core.datums.Datum object at
+    0x10ebbd7e0>`: it had passed the Datum feature, not its port. The fix leads, naming the port."""
+    from aicad.checks import _CHECKING
+    from aicad.kits.mech import GearError
+
+    arm = Arm().record()
+    token = _CHECKING.set(arm)
+    try:
+        with pytest.raises(GearError) as exc:
+            mech.Swing(arm.link2, about=getattr(arm.link1, feature), range=(0 * deg, 90 * deg))
+    finally:
+        _CHECKING.reset(token)
+    assert words in exc.value.message[:200], exc.value.message
+    assert "object at 0x" not in exc.value.message, exc.value.message
+
+
 def test_a_follower_resting_on_the_horn_warns():
     """The horn built at 20deg, its range 20 to 30deg: at its lowest the collar still rests on the arm."""
 

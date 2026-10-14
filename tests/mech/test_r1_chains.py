@@ -59,7 +59,9 @@ def test_the_runs_at_both_stroke_ends_and_mid(position, lower, upper):
     x0, y0, z0, x1, y1, z1 = bounds(built.shape)
     assert x0 == pytest.approx(min(0, position) + 0.01, abs=1e-6) and x1 == pytest.approx(lower + 47.65, abs=0.01)
     assert (z0, z1) == pytest.approx((0.0, 95.3), abs=1e-6) and y1 - y0 == pytest.approx(28.2)
-    assert volume(built.shape) == pytest.approx((low.value + up.value - 0.02) * SECTION + HALF_RING, rel=1e-6)
+    # W1 Task 4: an open channel now, weighing what this envelope did (its density PA's times envelope over channel)
+    assert volume(built.shape) * chain.own_density(chain.material).value == pytest.approx(
+        1.12 * ((low.value + up.value - 0.02) * SECTION + HALF_RING), rel=1e-6)
     assert len(built.solids()) == 1
 
 
@@ -430,7 +432,7 @@ def test_reach_at_an_exported_slides_position_rolls_its_loop():
 
     got = {c.name: c for c in build(Bench()).checks}
     assert got["over"].status == "fail" and got["over"].code == "tool-blocked", got["over"].message
-    assert "by axis.chain:" in got["over"].message, got["over"].message
+    assert "by axis.chain; fix:" in got["over"].message, got["over"].message
     assert got["away"].status == "pass", got["away"].message
 
 
@@ -476,7 +478,7 @@ def test_reach_at_a_slides_position_rebuilds_the_chain_there():
             yield reach(self.block.holes, at=self.axis.travel.to(100 * mm), name="under")
 
     [c] = [c for c in build(Bench()).checks if c.name == "under"]
-    assert c.status == "fail" and c.code == "tool-blocked" and "by axis.chain:" in c.message, c.message
+    assert c.status == "fail" and c.code == "tool-blocked" and "by axis.chain; fix:" in c.message, c.message
 
 
 def test_a_trains_export_holds_its_slides_chains():

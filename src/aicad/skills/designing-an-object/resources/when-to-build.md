@@ -2,8 +2,9 @@
 
 `aicad build` answers one question: does the design pass? It runs every
 check, and on a machine the checks take most of its time. A question about
-shape or placement has a faster answer. Build at checkpoints, not after
-every edit.
+shape or placement has a faster answer, and so does a question about one
+kind of check: `--only` and `--skip` run some checks, a partial build that
+is never a pass. Build at checkpoints, not after every edit.
 
 ## What each command costs
 
@@ -42,6 +43,11 @@ every check again:
 Bigger machines take minutes a build. Two rebuilds are free: one with
 nothing changed (about 1s: the results are replayed, failures too), and
 one after undoing an edit (about 1s: the old results are still cached).
+The results are cached by source, not by the environment: a part file that
+reads an environment variable is served stale results when only the
+variable changes (a probe got "ok — 60 checks passed" in 1.1s for another
+`ONLY=`). Vary a build with `-o` overrides, and choose its checks with
+`--only` and `--skip`.
 
 ## Which command answers which question
 
@@ -51,6 +57,7 @@ one after undoing an edit (about 1s: the old results are still cached).
 | how big, how far apart, where a face or hole is | `aicad measure FILE "distance(a, b)" "bbox(x.carriage)"` |
 | which way up, how it looks, what is in the way | `aicad render FILE --no-checks` (`--views`, `--section xz:0`) |
 | where it is at a pose (the carriage at the end of its travel) | `measure` or `render` with `-o x_travel=60mm` |
+| do the checks of one kind pass (the cable rules, after editing the cables) | `aicad build FILE --only cables_ok` (partial) |
 | does it pass: checks, lints, strokes, holds, reach | `aicad build FILE` |
 
 `inspect`, `measure` and `render` make the geometry and run the lints, but
@@ -59,6 +66,44 @@ edit (a `measure` of the plotter took about 4s after moving the clip).
 One `measure` takes several expressions from one build. A pose given by
 `-o` fails the checks by design, so ask about it with `measure` or
 `render`.
+
+## Run some checks: --only and --skip
+
+`aicad build FILE --only cables_ok,turns` runs only the checks (and spec
+card rules) whose names start with one of the prefixes; `--skip reach` runs
+all but those (MCP: `only="cables_ok,turns"`, `skip="reach"`). A check's
+name is what the build's rows show: `reach(tray.screws)`,
+`screw_fits(M5x12)`, `holes: under seat`, a `check("...")`'s own text;
+`--checks` lists every one. A prefix that starts no name is refused
+(`unknown-check`, no check run), and the message lists the prefixes the
+names do start with, with counts. The geometry and the lints still build
+whole: the time saved is the checks left out.
+
+Wall time of `aicad build parts/router.py --no-skills` in `examples/router`
+(68 parts, 156 checks), from an empty `.aicad/cache` and again with its
+geometry cached, on the same shared Apple M4 Max (aicad at 502397ec,
+2026-10-13):
+
+| command | cold | geometry cached |
+|---|---|---|
+| every check | about 94s | about 75s |
+| `--skip reach`: 116 of 156 checks | about 31s | about 24s |
+| `--only turns`: 4 of 156 checks, the axes' sweeps | about 28s | about 24s |
+| `--only` a prefix no check's name starts with | refused, about 6s | |
+
+The 40 `reach` checks are about 57s of the full build's 86s of checks, and
+the four `turns` sweeps about 22s: a build that runs them takes at least
+that.
+
+Such a build is partial, never a pass, whatever ran: its counts line says
+`partial — 4 of 156 checks run (--only cables_ok), 4 checks passed`
+(`FAILED — ...` when one fails), its JSON's `ok` is false, and it exits 3
+when what ran passed. A partial build is not stored as the build's
+results, so each runs its checks again. Use it between checkpoints, for
+the checks an edit is about (the cable rules while wiring, `--skip reach`
+while the reach checks are not in question), and build in full at each
+checkpoint: the Check's `checks-pass` needs a full build. `aicad test`
+takes them too and is then never ok.
 
 ## Build a sub-assembly in its own file
 
@@ -87,7 +132,8 @@ Build the whole machine:
 - when a batch of related edits is done (the clips, a joint's screws, a
   part's holes), not after each one;
 - before `aicad export` or `aicad compare` (both build and check anyway);
-- at the end, for the Check's `checks-pass`.
+- at the end, for the Check's `checks-pass` (never a partial build: no
+  `--only` or `--skip`).
 
 Between checkpoints, settle each edit with `measure` or `render`: whether
 a moved clip clears its neighbour is a `measure` (about 4s), not a build

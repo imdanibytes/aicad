@@ -21,9 +21,10 @@ IDS = {
     "machining-parts": ["stock", "setups", "inside-corners", "pocket-depth", "walls", "holes", "heads", "tolerances",
                         "edges", "turned", "standard"],
     # D1 Task 9
-    "building-mechanisms": ["bought-in", "guide-rods", "bearing-retention", "lead-screw", "motor-mount", "stroke",
+    "building-mechanisms": ["bought-in", "guide-rods", "lead-screw", "motor-mount", "stroke",
                             "reach", "nut-traps", "load-path",
-                            "belt", "drive-sizing", "pen-lift"],  # G2b Task 11: the tensioner in belt (at most 12)
+                            "belt", "drive-sizing", "pen-lift",  # G2b Task 11: the tensioner in belt (at most 12)
+                            "cables"],  # W1 Task 11: bearing-retention in guide-rods, the cables their own
 }
 
 FDM = ("designing-for-fdm", "process fdm")  # M2d Task 9: every fdm build

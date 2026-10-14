@@ -3,7 +3,7 @@ stubby block outside the beam model, a tab across its layers failing where the s
 mechanism named, the deflection limit, the bounds; a changed service_temp measured again, not replayed."""
 import pytest
 
-from aicad import M3, M3_HEATSET, Assembly, Box, Datum, Holes, N, Part, build, hole, mm, xyz
+from aicad import M3, M3_HEATSET, M5, Assembly, Box, Datum, Holes, N, Part, build, hole, mm, xyz
 from aicad.profile import Profile
 from aicad.structure import Load, Support, holds
 
@@ -407,6 +407,20 @@ def test_a_metal_member_is_judged_on_its_yield_not_layers():
     assert "layers" not in c.message.split("(")[0] + c.message.split("over its 100MPa")[1].split(")")[0]
 
 
+def test_a_failing_holds_leads_with_its_fix():
+    """Probe FINDINGS quick fix 4: agents cut aicad's output at 200 to 300 characters, and holds' multi-clause failures
+    put their fix last, if at all. Each failure now leads with "fix: ...", then the detail."""
+    c = _check(Rodded())
+    assert c.message.startswith("fix: a deeper or wider section for rod, a stronger material, or a support nearer "
+                                "the load; rod at "), c.message
+    strut = _check(Column())
+    assert strut.message.startswith("fix: a stiffer section for bar, or hold it nearer its middle; bar buckles: "), \
+        strut.message
+    plate = _check(Spanned())
+    assert plate.message.startswith("fix: "), plate.message
+    assert plate.message.index("fix: ") < plate.message.index("folds"), plate.message
+
+
 class SteelPushed(Pushed):
     """Pushed's bars, a steel (named first): its contact bears on b's PETG, which the check must judge."""
 
@@ -423,3 +437,52 @@ def test_a_contact_bearing_is_judged_on_its_weaker_printed_side():
 def test_a_head_with_no_moves_has_no_dangling_separator():
     c = _check(Lapped())  # its pinned bound a mechanism: no moves to say, so none joined in
     assert "; )" not in c.message and not c.message.rstrip(")").endswith("; "), c.message
+
+
+class Tapped(Part):
+    """A PETG plate with an M5 tapped hole through it, held on its underside."""
+
+    process = "fdm"
+    material = "petg"
+
+    def build(self):
+        from aicad import hole as hole_
+
+        self.plate = Box(40 * mm, 40 * mm, 8 * mm)
+        self.tap = Holes(hole_.tapped(M5), at=[xyz(x=0 * mm, y=0 * mm)]).through(self.plate.top)
+        self.seat_frame = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="-z")
+        self.port("seat", self.seat_frame)
+
+
+class Stud(Part):
+    """A steel axle whose foot is a modelled M5 thread (a `Thread` feature, its spec a ThreadSpec: no `purpose`)."""
+
+    process = "none"
+    material = "steel"
+
+    def build(self):
+        from aicad import Cylinder, Thread, thread
+
+        self.stud = Thread(thread.metric("M5"), 6 * mm)
+        self.shank = Cylinder(2.5 * mm, 30 * mm).at(0 * mm, 0 * mm, 6 * mm)
+        self.tip_frame = Datum.frame(at=(0 * mm, 0 * mm, 36 * mm), normal="+z")
+        self.port("tip", self.tip_frame)
+
+
+class Threaded(Assembly):
+    """The CoreXY probe's t15.py: a threaded stud in a tapped plate, pushed across at its tip."""
+
+    def build(self):
+        self.plate = Tapped()
+        self.axle = Stud().at(0 * mm, 0 * mm, 2 * mm)
+
+    def checks(self):
+        yield holds(self.plate, self.axle, loads=Load(self.axle.tip, (30 * N, 0 * N, 0 * N), kind="short"),
+                    supports=Support(self.plate.seat, "fixed"))
+
+
+def test_a_modelled_thread_on_the_path_does_not_crash_holds():
+    """The CoreXY probe: "the kernel failed to measure this check ('ThreadSpec' object has no attribute
+    'purpose')": a Thread feature has a spec, but it is no hole spec."""
+    c = _check(Threaded(), Profile(process="fdm", material="petg"))
+    assert "failed to measure" not in c.message and "purpose" not in c.message, c.message

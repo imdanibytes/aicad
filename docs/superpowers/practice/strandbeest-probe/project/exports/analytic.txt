@@ -1,0 +1,29 @@
+closest approach of the bars over the turn (0.5 deg steps), edge to edge = centre line distance - 10mm
+   C-j  layers 0/1  centre lines    0.00  edges  -10.00   shares a pin
+   C-k  layers 0/2  centre lines    0.00  edges  -10.00   shares a pin
+   j-k  layers 1/2  centre lines    0.00  edges  -10.00   shares a pin
+   j-T1 layers 1/0  centre lines    0.00  edges  -10.00   shares a pin
+   k-c  layers 2/1  centre lines    0.00  edges  -10.00   shares a pin
+   k-T2 layers 2/0  centre lines    0.00  edges  -10.00   shares a pin
+   c-T1 layers 1/0  centre lines    0.00  edges  -10.00   shares a pin
+   c-T2 layers 1/0  centre lines    0.00  edges  -10.00   shares a pin
+  T1-f  layers 0/1  centre lines    0.00  edges  -10.00   shares a pin
+   f-T2 layers 1/0  centre lines    0.00  edges  -10.00   shares a pin
+   k-T1 layers 2/0  centre lines   11.82  edges    1.82   
+   k-f  layers 2/1  centre lines   26.50  edges   16.50   
+   c-f  layers 1/1  centre lines   26.50  edges   16.50  SAME LAYER 
+  T1-T2 layers 0/0  centre lines   27.66  edges   17.66  SAME LAYER 
+   j-c  layers 1/1  centre lines   39.27  edges   29.27  SAME LAYER 
+   C-c  layers 0/1  centre lines   47.58  edges   37.58   
+   C-T1 layers 0/0  centre lines   47.58  edges   37.58  SAME LAYER 
+   C-T2 layers 0/0  centre lines   93.80  edges   83.80  SAME LAYER 
+   j-f  layers 1/1  centre lines  107.31  edges   97.31  SAME LAYER 
+   j-T2 layers 1/0  centre lines  116.33  edges  106.33   
+   C-f  layers 0/1  centre lines  127.76  edges  117.76   
+same-layer pairs that do not share a pin (they must never touch):
+  tightest edge gap 16.50 mm
+foot path: {'stride': 135.82, 'step': 44.91, 'lowest': -183.67, 'flat': 123.85, 'flat_fraction': 0.48}
+  flat within 1mm of the lowest point: 100.4mm long, 37% of the turn
+  flat within 2mm of the lowest point: 114.6mm long, 43% of the turn
+  flat within 3mm of the lowest point: 123.9mm long, 48% of the turn
+  flat within 5mm of the lowest point: 133.6mm long, 56% of the turn

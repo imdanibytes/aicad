@@ -347,6 +347,7 @@ class NemaSpec(_BoughtIn):
     screw_source: Source | None = None  # why `screw` is the one it is, where its drawing does not name it (assumed)
     model: str = ""  # R1: a NEMA 23's catalogue model (drive_data.NEMA23_MODELS)
     brake: Quantity | None = None  # R1: a power-off brake's static torque (None: none)
+    lead: str = ""  # W1: its stock lead's catalogue name (aicad.parts.cable_data: LEAD_23HS22), "" for none
 
     @property
     def name(self) -> str:
@@ -390,6 +391,8 @@ class NemaSpec(_BoughtIn):
                     f" ({self.torque.twin}'s curves)" if self.torque.twin else "")
         if self.brake is not None:
             out["brake"] = f"{self.brake}"
+        if self.lead:
+            out["lead"] = self.lead
         return out
 
 
@@ -405,16 +408,20 @@ _DEFAULT_LENGTH = {14: 36, 17: 40, 23: 55}
 
 
 def nema(size: int = 17, length: Quantity | None = None, torque: Quantity | None = None,
-         inertia: Quantity | None = None, *, model: str | None = None, brake: Quantity | None = None) -> NemaSpec:
+         inertia: Quantity | None = None, *, model: str | None = None, brake: Quantity | None = None,
+         lead: str | None = None) -> NemaSpec:
     """A NEMA 14, 17 or 23 stepper of body `length` (one of the drawings' families; default 36, 40 and 55mm): at its
     default length the module's `NEMA14`, `NEMA17` or `NEMA23` itself. `torque` (holding, N·m) and `inertia` (rotor,
     g·cm²) from your motor's datasheet replace the table's (G2b: NEMA 17 at 34, 40 and 48mm has one). R1: a NEMA 23
     `model` ("23HS22-2804S", ...: `drive_data.NEMA23_MODELS`) brings its length, shaft, torque and pull-out curves by
-    supply (and a braked model its brake); `brake` a power-off brake's static torque from your datasheet."""
+    supply (and a braked model its brake); `brake` a power-off brake's static torque from your datasheet. W1: `lead` its
+    stock lead's catalogue name (`"LEAD_17HS19"`; a NEMA 23 model names its own)."""
     if model is not None:
         spec = _model23(size, model, length)
     else:
         spec = _nema(size, length)
+    if lead is not None:
+        spec = dataclasses.replace(spec, lead=_lead(lead))
     if brake is not None:
         brake = require(brake, "torque", "Nema brake", caller_source())
         if brake.value < 0:  # batch 7 (audit m10)
@@ -423,10 +430,28 @@ def nema(size: int = 17, length: Quantity | None = None, torque: Quantity | None
         spec = dataclasses.replace(spec, brake=brake)
     if torque is not None or inertia is not None:
         return dataclasses.replace(spec, torque=_torque(spec, torque, inertia))
-    if model is not None or brake is not None:
+    if model is not None or brake is not None or lead is not None:
         return spec
     constant = _NEMA.get(size) if isinstance(size, int) else None
     return constant if constant is not None and spec == constant else spec
+
+
+def _lead(name) -> str:
+    """A stock lead's catalogue name (W1: a `CableSpec` with a `stock` length; the catalogue's own spec passed as
+    itself is taken by its name), else `bad-part` naming them and the route for a lead of your own: no `lead=`, and a
+    `Cable` of its `CableSpec` from the motor's `lead` port (the name only words one `reaches` line)."""
+    from aicad.parts.cable_data import CABLES
+
+    if isinstance(getattr(name, "name", None), str) and CABLES.get(name.name.upper()) is name:
+        name = name.name
+    key = name.strip().upper() if isinstance(name, str) else None
+    if key not in CABLES or CABLES[key].stock is None:
+        leads = ", ".join(k for k, c in CABLES.items() if c.stock is not None)
+        raise PartError(f"Nema lead {value_text(name)}: aicad.parts has stock leads {leads}; a lead of your own is no "
+                        f"lead= here and Cable(CableSpec(name=\"MY_LEAD\", od=4*mm, cores=4, flex_rated=False, "
+                        f"stock=500*mm, source=\"its drawing\"), ends=(motor.lead, junction)) (its length line and "
+                        f"reaches read its stock)", source=caller_source())
+    return key
 
 
 def _model23(size, model, length=None) -> NemaSpec:
@@ -450,7 +475,7 @@ def _model23(size, model, length=None) -> NemaSpec:
                 f"with no model")
     base = _nema(23, None)
     return dataclasses.replace(base, length=found.length, lengths=(found.length,), shaft=found.shaft,
-                               torque=found.torque, model=found.name, brake=found.brake)
+                               torque=found.torque, model=found.name, brake=found.brake, lead=found.lead)
 
 
 def _torque(spec, torque, inertia):
@@ -1094,6 +1119,26 @@ class BallBearingSpec(_BoughtIn, Bearing):
     source: str = field(default="", compare=False)
 
     aliases: ClassVar[tuple[str, ...]] = ("ball bearing", "miniature bearing", "flanged bearing")
+
+    def __post_init__(self):
+        """Your own's shoulders and flange checked at your line, each refusal naming the field; a plain length
+        labelled given (a typical Source titled with your source= text), as a CableSpec's are, so hole.bore(shoulder=
+        True) reads its source (probe FINDINGS quick fix 9: the orrery's 6806 crashed there)."""
+        source = caller_source()
+        given = None
+        for what in ("shaft_shoulder", "housing_shoulder", "shaft_shoulder_shielded", "housing_shoulder_shielded",
+                     "shaft_shoulder_max", "flange_d", "flange_w"):
+            value = getattr(self, what)
+            if value is None or isinstance(value, Sourced):
+                continue
+            if not (isinstance(value, Quantity) and value.dim == "length" and math.isfinite(value.value)
+                    and value.value > 0):
+                raise PartError(f"BallBearingSpec {self.name}: {what} is a diameter, a length over 0 ({what}=39*mm), "
+                                f"got {value_text(value)}", source=source)
+            if given is None:
+                given = Source(self.source or "your own bearing (no source given)", "given with BallBearingSpec(...)",
+                               "typical", note="given with BallBearingSpec(...)")
+            object.__setattr__(self, what, sourced(value, given))
 
     @property
     def part(self) -> str:

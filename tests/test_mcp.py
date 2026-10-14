@@ -517,7 +517,7 @@ def test_the_tools_and_their_annotations(monkeypatch):
     server = create_server(AicadTools(WorkerClient()))
     listed = {t.name: t for t in anyio.run(server.list_tools)}
     assert set(listed) == {"build", "test", "inspect", "measure", "query", "render", "export", "catalog",
-                           "compare"}  # compare: M2d Task 7
+                           "compare", "find"}  # compare: M2d Task 7; find: aicad help --find (quick fix 3)
     for name, tool in listed.items():
         assert tool.annotations.read_only_hint is (name not in ("render", "export", "compare")), name
         assert len(tool.description) > 80, name  # written for an AI: what it returns, when to use it
@@ -537,7 +537,7 @@ def test_the_schemas_enumerate_formats_and_views_and_bound_sizes():
     views = ["iso", "front", "back", "left", "right", "top", "bottom",
              "along+x", "along-x", "along+y", "along-y", "along+z", "along-z",
              *(f"from{x}x{y}y{z}z" for x in "+-" for y in "+-" for z in "+-")]
-    assert prop("export", "format")["enum"] == ["stl", "3mf", "step"]
+    assert prop("export", "format")["enum"] == ["stl", "3mf", "step", "cables"]  # W1: the cut list and harness
     assert prop("query", "view")["enum"] == views
     assert prop("render", "views")["items"]["enum"] == views
     size = prop("render", "size")

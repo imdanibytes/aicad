@@ -7,8 +7,7 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass, field
 
 from aicad.core.units import number_text, to_mm
-from aicad.errors import AicadError, caller_source
-from aicad.help_pages import ADDRESSING  # pure, imports nothing at load
+from aicad.errors import ADDRESSING, AicadError, caller_source
 
 
 class PointError(AicadError):

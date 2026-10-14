@@ -32,13 +32,14 @@ import ast
 import os
 import re
 import sysconfig
+import time
 import tokenize
 import traceback
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 
-from aicad.checks import CheckResult
+from aicad.checks import CheckFilter, CheckResult, Partial, slowest_of
 from aicad.core.graph import ModelError, Ref
 from aicad.core.part import Part, Port, _overrides, _stage, allow_covers, same_target, source_of
 from aicad.diagnostics import (ALLOWABLE, ERROR, INFO, SCHEMA, WARNING, Diagnostic, display_source, format_result,
@@ -51,7 +52,7 @@ from aicad.kernel.boolean import meeting_records, removed_volumes
 from aicad.kernel.evaluate import Built, evaluate
 from aicad.kernel.lint import lint
 from aicad.kernel.measure import run_checks
-from aicad.kernel.cards import run_follows
+from aicad.kernel.cards import rule_names, run_follows
 from aicad.process import check_parts, process_of
 from aicad.profile import Profile, using
 from aicad.timing import span, timed
@@ -86,7 +87,10 @@ class BuildResult:
     by hand, whose `to_dict()` reads them from its evaluated part (`[]`
     without one). `checked` is False for a build asked not to run its
     checks (`build(checks=False)`: `inspect`, `measure`, `query` and `render` by default), whose
-    `checks` are then empty and whose `ok` says nothing about them."""
+    `checks` are then empty and whose `ok` says nothing about them. `partial` is the record of a
+    build that ran only some of its checks (`build(only=, skip=)`: `aicad build --only`, `--skip`),
+    an `aicad.checks.Partial`: such a build is never `ok`, whatever ran, and `passed` says whether
+    what ran passed; None for a build of every check."""
 
     built: Built | None = field(repr=False)
     diagnostics: list[Diagnostic] = field(default_factory=list)
@@ -99,12 +103,26 @@ class BuildResult:
     skills: list[dict] | None = field(default=None, repr=False)
     cards: list[dict] | None = field(default=None, repr=False)
     checked: bool = True
+    partial: Partial | None = None
+    # the build's wall time (s), which `build()` sets; None for a result made by hand
+    seconds: float | None = field(default=None, repr=False)
 
     @property
-    def ok(self) -> bool:
+    def slowest(self) -> dict | None:
+        """A build over a minute: its slowest check groups and the `--skip` to iterate without them
+        (`aicad.checks.slowest_of`, probe FINDINGS quick fix 2), else None."""
+        return slowest_of(self.seconds, self.checks)
+
+    @property
+    def passed(self) -> bool:
+        """No unsuppressed error and no failed check: `ok`, for a build of every check."""
         return not any(d.level == ERROR and d.suppressed_reason is None for d in self.diagnostics) and all(
             c.passed for c in self.checks
         )
+
+    @property
+    def ok(self) -> bool:
+        return self.passed and self.partial is None
 
     @timed("build.to_dict")
     def to_dict(self) -> dict:
@@ -123,7 +141,9 @@ class BuildResult:
         follows, sorted by name: `[{"name", "specs", "why", "checks": [{"id",
         "text", "source"}]}]`, `checks` the followed specs' conventions, each
         once (M2e Task 4). A build that skipped its checks adds `"checked":
-        false`; any other leaves the key out."""
+        false`; any other leaves the key out. A partial build (`only=`,
+        `skip=`) adds `"partial": {"only", "skip", "run", "of", "passed"}`
+        (`Partial.to_dict`), its `ok` false; any other leaves the key out."""
         out = {
             "schema": SCHEMA,
             "ok": self.ok,
@@ -142,6 +162,11 @@ class BuildResult:
         }
         if not self.checked:
             out["checked"] = False
+        if self.partial is not None:
+            out["partial"] = self.partial.to_dict(self.passed)
+        slowest = self.slowest
+        if slowest is not None:  # a build over a minute: `{"seconds", "groups", "hint"}`; any other leaves it out
+            out["slowest"] = slowest
         return out
 
     def __str__(self) -> str:
@@ -153,7 +178,7 @@ BuildResult.__module__ = "aicad"
 
 def build(
     part: Part, profile: Profile | None = None, *, overrides=None, cache=None, debug: bool = False,
-    checks: bool = True,
+    checks: bool = True, only=None, skip=None, refuse_unknown: bool = True,
 ) -> BuildResult:
     """Record, evaluate, lint and check `part` (and its descendants) against
     `profile` (default: `Profile()`). Evaluation errors stop the build with a
@@ -184,22 +209,41 @@ def build(
     verdicts. A port only a check could use is then not called unused, nor
     is an allow only a check's warning could use.
 
+    `only` and `skip` (`aicad build --only cables_ok,turns --skip reach`;
+    each a comma-separated string or a list of prefixes) run only the checks
+    and card rules whose names start with one of `only` and none of `skip`
+    (`aicad.checks.CheckFilter`), once every part's `checks()` has declared;
+    what does not run is not measured, and the geometry is made whole, as
+    the lints and the tree need it. The result is `partial`: never `ok`, its
+    counts line `4 of 156 checks run (--only cables_ok)`. A prefix that
+    starts no check's name refuses the checks, none running: an
+    `unknown-check` error listing the prefixes the names start with
+    (`refuse_unknown=False` keeps it: `aicad test` refuses one no part file
+    has). A partial build neither replays nor stores the cached verdicts,
+    nor calls a port or an allow unused (a skipped check could use it). An
+    empty prefix raises `bad-check-args`.
+
     A part already recorded under another profile (an earlier `build()`
     with different fits), or recorded before these overrides applied, is
     not re-recorded in place: the build records a fresh copy of it
     (`_fresh_copy()`), so an older `BuildResult` keeps its feature graph
     and its references keep resolving."""
+    started = time.perf_counter()  # the result's `seconds`: a build over a minute names its slowest checks
     profile = profile if profile is not None else Profile()
+    chosen = CheckFilter.of(only, skip, refuse_unknown=refuse_unknown) if checks else None
     with using(profile):
         if part._recorded and (overrides is not None or not part.recorded_under(profile)):
             part = _fresh_copy(part, overrides)
         if overrides is None:
-            return _build(part, profile, cache=cache, debug=debug, checking=checks)
-        token = _overrides.set(overrides)
-        try:
-            return _build(part, profile, overrides, cache=cache, debug=debug, checking=checks)
-        finally:
-            _overrides.reset(token)
+            result = _build(part, profile, cache=cache, debug=debug, checking=checks, chosen=chosen)
+        else:
+            token = _overrides.set(overrides)
+            try:
+                result = _build(part, profile, overrides, cache=cache, debug=debug, checking=checks, chosen=chosen)
+            finally:
+                _overrides.reset(token)
+    result.seconds = time.perf_counter() - started
+    return result
 
 
 def _fresh_copy(part: Part, overrides=None) -> Part:
@@ -240,7 +284,7 @@ def _record_tree(part: Part) -> None:
 
 
 def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool = False,
-           checking: bool = True) -> BuildResult:
+           checking: bool = True, chosen: CheckFilter | None = None) -> BuildResult:
     stats = {"hits": [], "misses": []} if cache is not None else None
     kept = getattr(overrides, "kept", None)
     if kept is not None:
@@ -265,39 +309,46 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
         return _with_guides(BuildResult(None, [diagnostic, *_deprecations(part)], [], stats,
                                         tree=part_tree(part, profile), profile=profile, checked=checking), part)
 
-    key = _verdict_key(cache, built, stats, profile, debug) if checking else None  # the lints alone are not kept
+    # the lints alone are not kept, nor a partial build's verdicts (the entry holds a whole build's)
+    key = _verdict_key(cache, built, stats, profile, debug) if checking and chosen is None else None
     with span("build.verdicts"):
         stored = _stored_verdicts(cache, key)
     outer = verdicts._reads.get()  # this build runs inside another's checks, whose verdicts depend on its reads too
+    partial = None
     if stored is not None:
         diagnostics, checks, linted, reads = stored
     else:
         reads = []
         token = verdicts._reads.set(reads)
         try:
-            diagnostics, checks, linted = _verdicts(part, built, profile, debug, checking)
+            diagnostics, checks, linted, partial = _verdicts(part, built, profile, debug, checking, chosen)
         finally:
             verdicts._reads.reset(token)
         _store_verdicts(cache, key, part, diagnostics, checks, linted, reads)
     if outer is not None:
         outer.extend(reads)
-    # a port a `gap` check measures from is used, as a jointed one is; without the checks no port is known unused
+    checked = checking and (chosen is None or partial is not None)  # a refused filter (unknown-check) ran none
+    # a port a `gap` check measures from is used, as a jointed one is; without every check no port is known unused
+    every = checked and partial is None
     gapped = {str(port) for c in checks for port in c.ports}
-    diagnostics = [d for d in diagnostics if not (d.code == "unused-port" and (not checking or d.path in gapped))]
+    diagnostics = [d for d in diagnostics if not (d.code == "unused-port" and (not every or d.path in gapped))]
     diagnostics += uncacheable + list(kept or ()) + _deprecations(part)
     with span("build.tree"):
         tree = part_tree(part, profile, evaluated_placements(built), removed_volumes(built), meeting_records(built),
                          _load_angles(built))
-    return _with_guides(BuildResult(built, _apply_allows(part, diagnostics, report_unused=linted and checking),
-                                    checks, stats, tree=tree, profile=profile, checked=checking), part)
+    return _with_guides(BuildResult(built, _apply_allows(part, diagnostics, report_unused=linted and every),
+                                    checks, stats, tree=tree, profile=profile, checked=checked, partial=partial), part)
 
 
-def _verdicts(part: Part, built: Built, profile: Profile, debug: bool,
-              checking: bool = True) -> tuple[list, list, bool]:
-    """`(diagnostics, checks, linted)`: the lints, checks and card rules of
-    `built` (the lints alone when not `checking`). Lints and checks fail
-    separately: an error in one keeps the other. `linted` is False when the
-    lints raised."""
+def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking: bool = True,
+              chosen: CheckFilter | None = None) -> tuple[list, list, bool, Partial | None]:
+    """`(diagnostics, checks, linted, partial)`: the lints, checks and card
+    rules of `built` (the lints alone when not `checking`). Lints and checks
+    fail separately: an error in one keeps the other. `linted` is False when
+    the lints raised. With `chosen` (`--only`, `--skip`) only the checks and
+    card rules it keeps run, once every name is known, and `partial` is their
+    record; a prefix that starts no name refuses them all (`unknown-check`,
+    no check run, `partial` None)."""
     diagnostics: list[Diagnostic] = []
     checks: list[CheckResult] = []
     linted = True
@@ -309,19 +360,34 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool,
         linted = False
         diagnostics.append(_diagnostic_or_raise(err, part, debug))
     if not checking:
-        return diagnostics, checks, linted
+        return diagnostics, checks, linted, None
+    chose: dict[str, list[str]] = {}  # "names": every check's and card rule's name, once `select` has chosen
+
+    def select(declared: list[str]):
+        every = [*declared, *rule_names(built)]
+        refused = chosen.refusal(every, part.path) if chosen.refuse_unknown else None
+        if refused is not None:
+            raise ModelError(refused, path=part.path, code="unknown-check")
+        chose["names"] = every
+        return chosen.wants
+
     try:
         with span("build.checks"):
-            checks = run_checks(built, profile, on_error=_check_error)
+            checks = run_checks(built, profile, on_error=_check_error, select=select if chosen else None)
     except Exception as err:
         diagnostics.append(_diagnostic_or_raise(err, part, debug))
+    if chosen is not None and "names" not in chose:  # refused, or failed before choosing: nothing chosen runs
+        return diagnostics, checks, linted, None
     try:  # the card rules (M2e): a fault here never loses the checks above
         with span("build.follows"):
-            checks += run_follows(built, profile, on_error=_check_error)
+            checks += run_follows(built, profile, on_error=_check_error, wants=chosen.wants if chosen else None)
     except Exception as err:
         diagnostics.append(_diagnostic_or_raise(err, part, debug))
     diagnostics += _check_warnings(checks)
-    return diagnostics, checks, linted
+    if chosen is None:
+        return diagnostics, checks, linted, None
+    skipped = sum(not chosen.wants(n) for n in chose["names"])
+    return diagnostics, checks, linted, Partial(chosen, len(checks), len(checks) + skipped, tuple(chose["names"]))
 
 
 def _check_warnings(checks: list[CheckResult]) -> list[Diagnostic]:

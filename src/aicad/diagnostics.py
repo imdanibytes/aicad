@@ -55,7 +55,15 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              # coupler's rating
              "backdrives", "stall-thrust",
              # R1: a foot loaded under its window (it isolates poorly)
-             "foot-load")
+             "foot-load",
+             # W1: cables_ok's warnings: a stock lead that can't turn at its typical 10·d, a cable not rated for a
+             # moving chain, a clamp past 30·d or the fixed end's removed, a terminal over its rating, separators
+             # unpublished, a compartment over 60%, a narrow chain with a large radius
+             "cable-turn", "cable-unrated", "cable-clamp", "cable-current", "chain-separator", "chain-fill",
+             "chain-narrow",
+             # a passing holds that carries nothing: its worst member under 1e-6 of its allowable, or the agent's
+             # loads netting to zero with no supports= (probe FINDINGS quick fix 11)
+             "holds-vacuous")
 # The allowable codes whose diagnostics carry `flags` (what they flagged), so `allow(code, on=x)` can narrow
 # them to one feature, instance, face or port (M2d Task 3). The rest flag nothing narrower than their part
 # (`exceeds-build-volume` measures the whole body): `on=` is refused for them, and they are allowed whole.
@@ -88,6 +96,8 @@ STOPPING = frozenset({
     "not-a-child", "bad-feature-args", "needs-body", "missing-build", "bad-allow",
     "unassigned-feature", "timeline-order", "unsupported-feature", "foreign-reference", "bad-check-args",
     "not-a-check", "unsupported-check",
+    # a build's --only or --skip prefix that starts no check's name (`aicad.checks.CheckFilter`): no check runs
+    "unknown-check",
     # `follows()` (M2e): outside build(), a spec that is not one, an unknown role, a value of the wrong kind or
     # of another part, or a required role left unbound
     "bad-follows",
@@ -123,6 +133,10 @@ STOPPING = frozenset({
     # a belt that cannot be solved (G2b, aicad.kits.mech.Belt): fewer than two wraps, crossing spans, a wrap or a clamp
     # off its plane, a toothed wrap on its back, ends that are not clamp frames, a closed loop with clamps
     "bad-belt",
+    # a cable that cannot be declared or solved (W1, aicad.parts.Cable): an end or a clip with no direction, a via that
+    # is neither a port nor a chain, a waypoint behind an unexported child, a stock lead through a chain, a junction
+    # two cables both start or both end at
+    "bad-cable",
     # E1 (aicad.structure): a load on no port, a support on nothing, a path that is not connected
     "bad-load",
     # E1: a holds frame that is a mechanism under its loads, its joints rigid (a singular frame)
@@ -335,6 +349,17 @@ def _inputs_detail(check) -> str | None:
     return ("inputs: " + "; ".join(str(i) for i in inputs)) if inputs else None
 
 
+def filter_text(only, skip) -> str:
+    """`--only cables_ok,turns --skip reach`: a build's check filter as typed (`aicad.checks.CheckFilter`)."""
+    return " ".join(f"--{flag} {','.join(given)}" for flag, given in (("only", only), ("skip", skip)) if given)
+
+
+def partial_text(partial: dict) -> str:
+    """`4 of 156 checks run (--only cables_ok)`: a partial build's (`"partial"` of its reply, or of `aicad test`'s)."""
+    of = partial["of"]
+    return f"{partial['run']} of {of} {'check' if of == 1 else 'checks'} run ({filter_text(partial['only'], partial['skip'])})"
+
+
 def format_result(result, root: str | os.PathLike | None = None, *, passed: bool = False) -> str:
     """The compact text form of a `BuildResult` (L1 spec §6). The first line counts:
     `ok — 18 checks passed, 1 warning, 1 info` or `FAILED — 1 error (bad-override), 18 checks passed, 1 failed,
@@ -342,7 +367,12 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
     so the line alone says why a build failed; zero counts are left out, except checks passed (always shown:
     `0 checks passed` means no checks ran); errors come first, info last; allowed diagnostics are listed but not
     counted; a result whose checks did not run (`checked` False: `inspect`, `measure`, `query` and `render` by
-    default) reads `checks not run` in place of the checks passed. Then one row per item: errors, failed checks (each followed, indented four spaces, by
+    default) reads `checks not run` in place of the checks passed. A partial build (`--only`, `--skip`: its
+    `partial`) says so before its checks passed, `4 of 156 checks run (--only cables_ok)`, and its status is
+    `partial`, never `ok`, when what ran passed (`partial — 4 of 156 checks run (--only cables_ok), 4 checks
+    passed`). A build over a minute (its `slowest`) then names its slowest check groups and the prefix to skip,
+    `slowest: turns 120s, cables_ok 25s: aicad build --skip turns to iterate`. Then one row per item: errors, failed
+    checks (each followed, indented four spaces, by
     `measured X; required Y` where its message does not already say them, and an engineering check's inputs, G2b),
     passing checks with `passed` only (`--checks`, MCP `checks="all"`; an engineering check's inputs under its row),
     warnings, then info. Columns are separated by two spaces and left-aligned; sources are shown relative to `root`
@@ -382,14 +412,21 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
     error_codes = [d.code for d in unsuppressed if d.level == ERROR]
     warnings = sum(d.level == WARNING for d in unsuppressed)
     infos = sum(d.level == INFO for d in unsuppressed)
+    checked = getattr(result, "checked", True)
+    partial = getattr(result, "partial", None) if checked else None
     counts = [_error_count(error_codes),
-              "checks not run" if not getattr(result, "checked", True) else
+              partial_text(partial.to_dict(False)) if partial is not None else None,  # `4 of 156 checks run (...)`
+              "checks not run" if not checked else
               f"{len(passing)} check passed" if len(passing) == 1 else f"{len(passing)} checks passed",
               f"{len(failed)} failed" if failed else None,
               _count(warnings, "warning") if warnings else None,
               f"{infos} info" if infos else None]  # M2d Task 8: an info row is easy to miss without its count
-    status = "ok" if result.ok else "FAILED"
+    # a partial build (--only, --skip) is never ok: what did not run did not pass
+    status = "ok" if result.ok else "partial" if partial is not None and not error_codes and not failed else "FAILED"
     lines = [f"{status} — " + ", ".join(c for c in counts if c)]
+    slowest = getattr(result, "slowest", None)  # a build over a minute (probe FINDINGS quick fix 2)
+    if slowest is not None:
+        lines.append(slowest["hint"])
     if rows:
         widths = [max(len(row[i]) for row, _ in rows) for i in range(len(rows[0][0]) - 1)]
         for row, detail in rows:

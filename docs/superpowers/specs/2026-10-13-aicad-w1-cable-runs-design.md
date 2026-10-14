@@ -1,6 +1,6 @@
 # W1: Cable runs
 
-**Status:** draft 2026-10-13, revised the same day after the feasibility probe: Claude chose this milestone with the user (they asked for wire runs and lengths for manufacture, 'what about wire viz?'); to be approved after R1 merges. In their words: "viz for the wire/chains ... like what we did for the belts could also help in determining correct wire run lengths for manufacture". It rests on:
+**Status:** done 2026-10-14 (see "Outcome" at the end). Approved 2026-10-13 with its plan (`docs/superpowers/plans/2026-10-13-aicad-w1-cable-runs.md`, whose Decisions settle where this spec was silent or wrong). Drafted 2026-10-13, revised the same day after the feasibility probe: Claude chose this milestone with the user (they asked for wire runs and lengths for manufacture, 'what about wire viz?'); to be approved after R1 merges. In their words: "viz for the wire/chains ... like what we did for the belts could also help in determining correct wire run lengths for manufacture". It rests on:
 - **The research:** `docs/superpowers/research/reports/Cable runs through drag chains.md` and its notes (`cable_data.md`, `chain_fill_rules.md`, `harness_length_methods.md`). Two checkers each checked three of its sources claim by claim (the Kabelschlepp handbook, the igus chainflex catalogue 2012, the igus assembly manual). No number was found wrong. Sources nobody checked are labelled where this spec uses them.
 - **The feasibility probe** (`.superpowers/sdd/w1-feasibility.md`, on `r1` at c59b8e90). A cable's waypoints resolve at any depth with today's machinery, so the draft's fallback is gone (§3). It found three risks this revision answers: the draft's path model came out short (§4), the `turns` work was understated (§4, §5), and a cable in a solid chain can't be seen (§5). It also found an OCCT sweep bug (OCCT-049, §5).
 - **The probes:** the plotter probe's stuck point 17 ("No wiring: no cable or harness kit"). The E1 after-probe wanted the servo lead and the stepper cables "routed and checked for the whole travel", "a cable (flexible link) swept by `turns`". The router probe drew a 10 x 15 R18 chain as a keep-out and checked only that nothing touched it.
@@ -136,7 +136,7 @@ self.z_lead = Cable("LEAD_23HS22", ends=(self.z.motor.lead, self.plate.z_join))
 **Across sub-assemblies, by exports.** A cable spans the machine, so its waypoints sit at any depth. The feasibility probe resolved every kind with today's machinery and no new A1 machinery: a grandchild's port, a port forwarded twice, a chain's brackets and a root child's port, at the built pose, at every `-o` pose and at `turns`' grid steps, Z nested in X included. There is no fallback. Four rules make it exact:
 - **Where a port is.** `port_frame(built, port)` gives its world frame at any depth. The kernel solves a cable at the solve stage, as `evaluate._belt_steps` solves a belt, dispatching a `Cable` to its own `cable_step`. A cable declared inside X is solved in X's frame and moved with X.
 - **What moves it.** At a moved pose each waypoint is moved by its origin's part: the key is `rel(node, port_origin(p).owner)`, not `p.owner`. A forwarded port's owner is the assembly that forwards it, and no step's moves name an assembly, so keyed by owner it never moves. Belts have the same bug today (`kernel/belts.py` `wrap_frame`, `end_exits`, `Belt.end_owners`); R1's batch 9 fixes it, and the cable shares that helper.
-- **A chain's brackets** are moved through `moves.rolls[chain] = (rigid, travel)` (`kernel/measure.py` `_rolled`): the fixed bracket by `rigid`, the moving one by `rigid` plus `travel`. Nothing else knows where the moving bracket is: it is not attached to the carriage in the model. `moves.get(chain)` is the chain's `Roll`, half the travel for both brackets, 75mm off at x = 150mm.
+- **A chain's brackets** (the stops a chain section enters and leaves by, which aicad adds for `via=[chain]`) are moved through `moves.rolls[chain] = (rigid, travel)` (`kernel/measure.py` `_rolled`): the fixed bracket by `rigid`, the moving one by `rigid` plus `travel`. Nothing else knows where the moving bracket is: it is not attached to the carriage in the model. `moves.get(chain)` is the chain's `Roll`, half the travel for both brackets, 75mm off at x = 150mm.
 - **An assembly's own port** (a `Datum.frame` port on an `Assembly`, not a part) is moved by `Slide.to()` but not by `turns`' grid steps: 150mm off in the probe. R1's batch 9 either makes `turns` move it or refuses it in sweeps. W1 follows what lands. If it moves, a cable takes it. If it is refused, `Cable(...)` refuses it in the same words: tie the cable to a part's port.
 
 **The gate.** Nothing gates a declaration today: a `Belt(ends=...)` takes any frame port it can reach by attribute. W1 adds a gate for the cable; it lifts none. At the solve stage, reported at the `Cable(...)` line, each waypoint's `port.owner` must be exported to the cable's own assembly: `export_gap(cable.owner, port.owner)`. A gap is `bad-cable` with `export_hint`'s words, A1's exact refusal: "x.z.motor is inside x, which does not export it: add self.port("motor", self.z.motor) in XStage.build()". The gate reads `port.owner`, not the origin's owner, so a frame port forwarded level by level (`self.port("z_lead", self.z.lead)`) passes, as A1's classic ports do. The root's `cables_ok` vouches for a nested cable's waypoints (`named=False`, as sweeps do): they were gated where the cable was declared. Without that, X's `z_lead` would be refused at the root, since `x.z.motor` is not exported there.
@@ -148,6 +148,7 @@ The router's lines above already pass: X exports `plate` and `chain`, and `self.
 - a via that is neither a port nor a `DragChain`, or the same chain twice;
 - a port reached through a child that does not export it (A1's message, above);
 - a port owned by an assembly, if R1's batch 9 refuses those;
+- **a chain's own bracket port as an end or a clip** (decided in review: plan Decision 39), a port forwarded from one too. Read as a waypoint it was moved by the chain's roll, half the travel, so its span took the wrong k and was cut about 300mm wrong: "a cable's end 0 chain.moving is chain's moving bracket: a cable rides a chain with via=[chain] (...); end it (or clip it) at a port on the part beside the bracket (a junction on the carriage by the moving bracket, a terminal on the frame by the fixed one)";
 - **a stock lead routed through a chain.** For example: "x.z.motor's LEAD_23HS22 is not chain-rated (StepperOnline: a plain lead): end it at a port on the carriage before x.chain's moving bracket (a terminal, hardware=JST_XH), and run a chain cable (CF10_4X05C) from there through the chain: two Cables".
 
 ## 4. Solved per pose
@@ -183,7 +184,7 @@ The kernel solves a cable once its assembly has placed its other children, as it
 
 A cable also needs four things a belt never did. Its waypoints are keyed by their origin (§3). Its chain brackets are read through `moves.rolls` (§3). Rigid means moved by the same motions (above). The root's `cables_ok` vouches for nested cables (§3).
 
-It is swept against everything except the parts its ends and clips sit on, its chain, and other cables (cables lie together by design). A free span that meets a part fails at that step: "at x.travel 150mm, y_cable meets y.table: add a clip (a port in via=) to route round it". `reach(..., at=)` and `-o` builds pose it too.
+Each free span is swept against everything except the parts its own two stops sit on, the cable's chains, and other cables (cables lie together by design). The parts a stop sits on are `seated`'s: its own part and the parts jointed to it that the same motions move, a board on its tray (fix batch 5, one rule for both checks: `turns` had left out the tray only, so a terminal on its board's edge passed `seated` and `clear` and failed `turns`). They are left out per span, not per cable (fix batch 6): leaving every stop's parts out of the whole cable, a carriage holding the cable's junction ran its skirt through the same cable's still span along the base, and neither check read it. Now a span is swept against another stop's part wherever they move apart; where they never do, `clear` reads them as built, as it reads a still span against the frame (the router's spindle cable lies along the left upright, its clip's part, from the clip on the base on: lying on a face passes `clear`, where a sweep reads it touching). So each span and stop's part is read by one of the two checks (the kernel's `_Bands.cleared`). A free span that meets a part fails at that step: "at x.travel 150mm, y_cable meets y.table: add a clip (a port in via=) to route round it". `reach(..., at=)` and `-o` builds pose it too. `turns` pairs only parts that move apart, so what it leaves out is `cables_ok`'s (decided in fix batch 3: plan Decisions 42 to 45): `seated` puts every stop on its part, and `clear` reads each free span as built against the parts that never move apart from it, and against the parts its stops sit on away from those stops (§6). A span whose ends move apart is read against its stops' parts at each pose it is sampled at too (fix batch 4: the final review's I1, a cable run through the wall its clip is on while every check passed), at those poses only, not between them, and at most 1,000 of them spread over a larger grid; `turns` still never pairs it with them.
 
 **A cable joins nothing in `holds`.** Its flat end cap on a port's face would read as a planar contact in compression, and E1's connection finder would join the frame through it. So it is left out of the finder (`Graph.kids`, `kernel/connections.py`) and out of the weight case, as belts are (`kernel/structure.py:163`). Its mass counts in `mass()`.
 
@@ -225,7 +226,9 @@ The bug gets entry OCCT-049 in `docs/superpowers/occt-issues.md`, in the guard's
 | rule | verdict | source |
 |---|---|---|
 | `bend` | the chain's catalogue R ≥ k_moving·d of each cable in it, else an error naming the stiffest cable and the smallest catalogue chain that passes; info: the inner-wall radius R − (hi − d)/2 | igus manual and wiki; datasheets |
-| `turn` | each free span is laid at its k·d (§4); one that can't turn there at some sampled pose is an error naming the span, the pose and the room it needs. A stock lead is laid at 10·d of its typical OD, aicad's choice, so for it the same finding is a warning, `cable-turn` | igus 2012; LAPP |
+| `turn` | each free span is laid at its k·d (§4); one that can't turn there at some sampled pose is an error naming the span, the pose and the room it needs. A stock lead is laid at 10·d of its typical OD, aicad's choice, so for it the same finding is a warning, `cable-turn`. Allowing it keeps this line a warning and nothing more: the span still has no length there (aicad never counts its chord), so `reaches` and `length` fail whatever is allowed (decided in review: plan Decision 26) | igus 2012; LAPP |
+| `seated` | every end, clip and junction lies on its part, or on a part jointed to it that the same motions move (a board on its tray: Decision 18 puts a board's terminals on its tray's ports). A clip's port is the cable's centre, so it is at most d/2 and 1mm (aicad's own) off its part. A terminal's port is where the cable enters it, so it is at most the terminal's allowance off its part (the cable runs that far on into the terminal, which sits on the part); a part's own exit is on it. Else an error naming the stop, its part and the gap: "clip x.clip_a is 42.8mm off x.upright: put its port on the face the cable lies on (d/2 = 2.8mm off it, within 1mm more: aicad's own)" (decided in fix batch 3: plan Decisions 42, 43) | aicad's own; the terminals' allowances |
+| `clear` | each free span, as built, reaches no more than 0.01mm (aicad's own) into a part that never moves apart from it (the same motions move both: a still span and the frame, at every pose), nor into the parts its stops sit on, away from those stops (their first and last d/2 along it are the stops' own contact). A span whose ends move apart is read against its stops' parts at each pose of its sampled grid as well (the grid, at most 1,000 of its poses spread over a larger one, and its worst and shortest poses: not the poses the sampler refines between two samples, and none between them), each part where its stop's motions put it (fix batch 4; the wording fix batch 5's). A cable lying on a face, exactly d/2 off it, passes. Its chains and every cable are left out, and parts that move apart from it are `turns`', another stop's part among them (fix batch 6: `turns` leaves out of each span the parts its own two stops sit on, and another stop's part only where it never moves apart from the span, so a span is read against every stop's part by one of the two checks). Else an error naming the span, the part and the overlap: "its span 2 (base.y_back to base.y_left) passes into y.mplate (as built: they never move apart, so turns never sweeps them together): 9.6mm³ into it ...: add a clip (a port in via=) to route round it" (decided in fix batch 3: plan Decision 44) | aicad's own |
 | `rated` | a cable in a chain, or on a span across motions, must be `flex_rated`; else warning `cable-unrated` (k 10·d, life refused), naming the chain-rated row that would pass | igus failure modes; Kabelschlepp p.2.08 |
 | `reaches` | a stock lead, or a cable given `length=`: the worst path (with its bound) plus its end allowances ≤ its length minus its tolerance; else an error naming the shortfall, the pose and the fix: "too short at x.travel 150mm: 412mm needed, the 23HS22's 300mm lead: a junction nearer the motor and an extension Cable". Excess is reported as a coil to stow | StepperOnline drawing; derived |
 | `strain` | clamped at both brackets by default; an external clamp (`clamps=`) more than 30·d from the bend warns `cable-clamp`; removing the moving end's clamp (`clamps=(..., None)`) is an error | igus manual p.11–12, 17, 19; Kabelschlepp p.2.13, 2.36–2.37, 2.39 |
@@ -240,7 +243,7 @@ The bug gets entry OCCT-049 in `docs/superpowers/occt-issues.md`, in the guard's
 | rule | verdict | source |
 |---|---|---|
 | `slot` | d + max(0.1·d, 1mm) ≤ hi, else an error | igus wiki; Kabelschlepp p.2.04 |
-| `width` | the slots plus the separators ≤ Bi, else an error naming a wider catalogue chain. With `separator` unknown: warning `chain-separator` giving the bound ("18mm of slots and one separator in 30mm: passes for a separator up to 12mm; give DragChain(..., separator=)") | Kabelschlepp p.2.05 |
+| `width` | the slots plus the separators ≤ Bi, else an error naming a wider catalogue chain. With `separator` unknown: warning `chain-separator` giving the bound ("18mm of slots and one separator in 30mm: passes for a separator up to 12mm; give DragChain(..., separator=)"); a bound under 1mm, aicad's own floor, said to be aicad's, is an error as a slot overflow (decided in review: plan Decision 41) | Kabelschlepp p.2.05 |
 | `stack` | a layout that needs a second row is an error naming a wider chain: stacking needs a shelf above 0.5 m/s and 10,000 strokes a year, and aicad lays no shelves | igus designing/filling; manual p.13–14 |
 | `fill` | info: Σπd²/4 over the section; warning `chain-fill` above 60% per compartment | Kabelschlepp p.2.05; Dynatect |
 | `narrow` | info when Bi < 2·hi; a warning only when R also exceeds 3× the link's height | Kabelschlepp p.2.37 |
@@ -405,8 +408,167 @@ It writes:
 - **Measure before building the sweep.** Seven special-cased paths and a memo that misses for moving spans could make the router slow. One cable timed on the router decides, against a stated budget, before the rest is built.
 - **The cut list reads `cables_ok`'s records, and needs them.** The worst pose depends on the motions, which only `cables_ok(by=)` names. Solving them again in export would be a second, unchecked answer. A model with cables and no check gets a refusal naming the line to add.
 - **Refuse R18, don't relax k.** The research's sharpest finding is that the cheap chain carries no rated cable. Accepting hobby wire quietly would hide the one decisive number.
-- **The width check warns with a bound when the separator is unknown.** Nobody publishes series 08's separator thickness. A guessed one would decide a fit by assumption.
+- **The width check warns with a bound when the separator is unknown.** igus publishes no separator thickness for series 08, nor for the generic chain (Kabelschlepp's dividers are 0.30in in its worked example: `chain_fill_rules.md`). A guessed one would decide a fit by assumption. The floor is an assumption too, but it cuts one way: it can only fail a layout that leaves under 1mm per separator, never pass one, and a thinner separator is given with separator= (plan Decision 41).
 - **Bi < 2·hi is info unless R > 3× the link height.** Every series 08 chain under 30mm wide has Bi < 2·hi, and Kabelschlepp only says it "may become unstable". A warning on every micro chain would be noise.
 - **No rolling loop in W1.** It is unsourced. If Z's span can't turn at its radius, Z gets a catalogue chain, which every rule already covers.
 - **WireViz is an export, not a dependency.** It computes no length, and aicad computes the lengths. YAML keeps the boundary clean. WireViz is GPL-3.0 (to confirm in the plan) and aicad is Apache-2.0, so aicad runs it only if installed and never imports it.
+- **What `turns` leaves out is `cables_ok`'s (fix batch 3).** `turns` pairs parts that move apart, and never a span with what its own stops sit on (per span since fix batch 6: per cable, a part one stop sits on was left out of the cable's other spans too, which `clear` reads against it only where they never move apart, so a carriage could run through the same cable's span along the base). A clip 40mm off its part, and a still cable through the frame, passed every check (the router's Task 9 floating clips, and a 75mm³ overlap in its first X lead route). `seated` and `clear` read the cable as built, against the parts that never move apart from it, so they cost no sweep (plan Decisions 42 to 45). A span whose ends move apart is the one exception: it flexes against the parts its own stops sit on, which no check paired (fix batch 4), so `clear` reads it against them at its sampled poses, not in `turns`' continuous sweep: a cable lying along its clip's face stays 0.01mm off it, which a sweep can't prove apart between steps without bisecting every one.
 - **Outputs stay in two files.** The cut list carries the clamp marks, the buying block and the chain sections; the harness carries the diagram. Labels and reel rounding wait for data.
+
+## Outcome
+
+W1 was built from master `54661744`: 12 planned tasks, Task 9b and 7 review-fix batches, 108 commits and 16 merges (`git log master..w1`). The plan was written prototype-first: its planner ran Tasks 1 to 9 (Task 9's steps 1 to 6) and Task 11 in a scratch clone, so their code went into the plan whole. Tasks 1 to 9 were cherry-picked from that prototype unchanged (kept as branch `w1-proto`). Then:
+- **Reviews of Tasks 1 to 9:** nine task reviewers and a soundness lens. Every task needed fixes: 2 Critical, 29 Important and 66 Minor, several sharing a cause (`.superpowers/sdd/w1-review-summary.txt`). The two Critical: a cable that two slides bend was checked only on G2b's grid lines, and a `CableSpec` or `Terminal` of your own crashed the rules.
+- **Tasks 10 and 11** (the plotter; the help, skill and guide) were built by their own agents. Task 11 had its own review (1 Important: `.superpowers/sdd/w1-task-11-review.md`).
+- **Task 9b** was added by the controller after the user asked about the floating cable ends in the baseline's render. It overrode plan Decision 30: a drag chain's mounts in the kernel, a riser under X's chain, every clip and junction on material, and X's and Y's motor runs.
+- **Seven fix batches:**
+  - batch 1 (three fixers: sweeps, data, rules) and batch 2 took the task reviews;
+  - batch 3 added `seated` and `clear`, after Task 9b found that nothing checked a still cable against a still part;
+  - batch 4 took the final review and after-probe a;
+  - batch 5 took batch 4's re-review and after-probe b;
+  - batches 6 and 7 took the findings left after those.
+- **Six re-reviews:** batch 1's three areas, batch 2, batch 4, and batches 5 and 6 together. Four were not ok, and each sent an Important on: batch 1's sweeps and rules (to batch 2), batch 4's 3D sampler (N1, to batch 5) and batch 5's mount by contact (I1, to batch 7). The final review was the first review of batch 3, of Task 9b's kernel half and of Task 10. Batch 7 was checked by its tests only (454 passed, 1 skipped; the ledger).
+- **A final whole-branch review** (one agent, `w1` at 2e2e35c9, 79 commits): no Critical, 3 Important, 11 Minor (`.superpowers/sdd/w1-final-review.md`). Batch 4 fixed all of them but I2, the budget, which the close measured, and m9, WireViz, which needs the user.
+- **Two after-probes,** a fuzz-profile run and the full suite.
+
+Master was merged in three times (2e2e35c9, cb349faf, 012e0a6c). The ledger is `.superpowers/sdd/progress.md` from "W1 started". The briefs, reports and reviews are `.superpowers/sdd/w1-*`.
+
+**What shipped** (spec §1-8), with the changes made during review:
+- **Cable data** (`parts/cable_data.py`):
+  - ten chain-cable rows and two stock leads (`LEAD_17HS19`, `LEAD_23HS22`) as `CableSpec`, and seven terminals as a new `Terminal` kind;
+  - `ChainSpec.separator`;
+  - a spec of your own has its plain values labelled given and checked (Decision 38, batch 1), and `Plug` refuses a `Terminal`;
+  - `aicad.A`, a current unit, for `Cable(current=)` (batch 5).
+- **`lead` ports** on `Nema`, `Spindle` and `Servo`; a motor's spec names its stock lead (`lead="LEAD_17HS19"`).
+- **`Cable(spec, ends=, via=, slack=, loop=, length=, current=)`:**
+  - ports are its ends and clips, a `DragChain` in `via=` is its chain section, and a port two cables share is a junction;
+  - waypoints resolve at any depth through A1's exports, gated in A1's words;
+  - a stock lead through a chain is refused, naming the junction and the chain cable.
+
+  Review added four refusals, each naming its fix:
+  - a chain's own bracket port as an end or a clip (Decision 39). Read as a waypoint it moved half the travel, and its cut came out about 300mm wrong;
+  - a waypoint outside the cable's assembly, a Part given for its port, and a parameter that shadows a port (batch 4).
+- **The path** (`parts/cable_path.py`):
+  - each free span is the shortest arc-line-arc at k·d: exact in a plane, Newton's method off it, never shorter than its chord;
+  - the chain section is `DragChain.length` at every pose;
+  - the worst pose is sampled at 1mm with 0.5mm per slide added, so the cut is never short.
+
+  Review changed:
+  - a span that can't turn has no length: `length` and `reaches` fail there, and no chord is ever counted (batch 1; Decision 26);
+  - the sampler stops at its first broken pose (Decision 45: 19.1s to 1.7s on a three-slide grid that can't turn);
+  - it refines down to 0.01mm where a span's word may change, since the length jumps there (batch 4; Decision 33);
+  - off a plane its margin is also the straight's reach (batch 5; Decision 3: 0 of 297 windows missed, from 6).
+- **The body:** one `MakePipe` per piece with a volume check (OCCT-049); a piece under 1e-3mm is left out (OCCT-051). Cables count in `mass()` and join nothing in `holds`.
+- **The drag chain:**
+  - drawn as an open channel at R1's mass, so its cables show, and swept and measured as R1's closed envelope (Decision 40);
+  - its mounts are left out of the steps, proved once against the chain's whole sweep. A mount is a part jointed to a bracket port (Task 9b), or one touching a bracket's end within 1mm and moving with it (batch 5). A cable or belt never is (batch 7: as a mount, a cable 943mm³ into the chain had passed).
+- **`turns`:**
+  - it re-solves every cable at each step and measures it piece by piece (plan, Measured 2: +10.9s on the router as one unit, +1.9s by pieces);
+  - a cable that two slides bend is proved over the whole box, not on grid lines (batch 1, the Critical), by relative motion (batch 2: a valid model had failed in 87.6s, and passes in 1.16s: `.superpowers/sdd/w1-fix2-report.md`);
+  - a span's own stops' parts are left out per span, exactly where `clear` reads them (batch 6; Decision 44).
+- **`cables_ok(self, by=[...])`:** twelve rules a cable (bend, turn, seated, clear, rated, reaches, strain, length, slack, current, resistance, life) and six a chain (slot, width, stack, fill, narrow, mass). Each names its source, and a failure names the catalogue entry that passes. Review added:
+  - `seated` and `clear` (batch 3; Decisions 42 to 44). A clip lies at most d/2 + 1mm off its part, a terminal at most its allowance, and a still span reaches no more than 0.01mm into a part that never moves apart from it. A span whose ends move apart is read against its stops' parts at up to 1,000 sampled poses (batch 4, the final review's I1: a cable had run 1,677mm³ into its clip's wall with every check passing);
+  - one rule (`sits_on`) for the parts a stop sits on, in `turns` and `cables_ok` alike (batch 5, from after-probe b);
+  - an unpublished separator is at least 1mm, aicad's own floor, which can only fail a layout (Decision 41);
+  - `by=` refuses a motion `build()` doesn't keep, a carried `Follower`, and a motion declared above the cable's assembly that moves a part below it.
+- **`aicad export --format cables`:**
+  - it writes a cut list (`<root>.cuts.tsv`: each term with its provenance, the A-620 band, the poses, clamp marks, metres to buy, the chains' sections) and a WireViz harness (`<root>.harness.yml`, JSON as YAML: Decision 27);
+  - it reads `cables_ok`'s records, so a failing line writes nothing;
+  - review: ferrules are bought one per conductor (batch 1), and each connector takes its terminal's pin count (batch 5);
+  - `aicad export --no-checks` for the geometry formats (Decision 28).
+- **Showcases:**
+  - `examples/router`: seven cables. Z's motor and the spindle run through X's chain, now `IGUS_08_30_R48`; X's and Y's motors run along the frame. The chain's moving end sits on a riser, a mast over Z holds the spindle cable's clip, and each motor is turned on its shaft toward its junction. 250 checks pass, one warning allowed (`chain-separator`). Its cut list, pinned in `tests/test_router.py`: the spindle's CF10_4G15C 1600mm (+102), Z's CF10_4X05C 1310mm, X's CF9_4X05 1090mm and Y's 430mm (+51 each), the three leads as they come.
+  - `examples/plotter`: an EiBotBoard on a printed tray, both motors' stock leads to it, and the servo through a junction and a CF9_3X014 free span across X (no chain fits: Decision 36). 201 checks pass (`.superpowers/sdd/w1-fix6-report.md`).
+- **Help and discovery:**
+  - `aicad help cables` and its MCP resource, and `docs/guide/cables.md`;
+  - the building-mechanisms skill's `cables` item (its Check list kept at 12 by folding `bearing-retention` into `guide-rods`: Decision 31);
+  - `aicad catalog cable`, `terminal` and `connector`;
+  - a cable's stops count as used ports (Decision 35).
+
+**Older behaviour fixed on the way:**
+- **Belts on a swing:** a belt whose idler a `Swing` moves is re-solved at each step. Before, it failed "they touch as built" (Task 3; pinned in batch 1).
+- **R1's drag chain:**
+  - its moving end floated over X's plate (33.5mm with R48: Decision 30), and a part placed within a millimetre of a chain made the sweep rebuild the chain at every bisection;
+  - that cost the router 223s cold in planning (plan, Measured 11) and after-probe b 421s (`.superpowers/sdd/w1-fix5-report.md`);
+  - with mounts, probe b's build takes 153s (the same report), and the example router's about 85s (`.superpowers/sdd/w1-budget.txt`).
+- **`holds`** no longer reads a drag chain as solid PA: its material is its own, at R1's mass (`.superpowers/sdd/w1-final-review.md`, "Held").
+- **`aicad export`** re-ran every check: 6 minutes for a STEP in the baseline probe (plan, Measured 9). `--no-checks` skips them for the geometry formats.
+- **Export's unknown-format refusal** printed the value's repr; it now prints it as given (final review m5).
+
+**Testing practice:**
+- **Fuzz:** each invariant of §10.2 and of the fixes is a committed Hypothesis property under the `ci` and `fuzz` profiles: 27 tests in nine `test_fuzz_w1_*` files under `tests/parts` and `tests/mech`.
+  - They found three bugs before merge. A half turn was drawn with NaN points, and the length jumps where a span's word changes (both while planning: plan, Measured 12; the second again in the fuzz profile, fixed in batch 4: Decision 33). A port inside a compound body read as off it (batch 5).
+  - The fuzz profile passed 25 of 25 at batch 5 (eight files, 21m23s: `.superpowers/sdd/w1-fix5-report.md`) and all 27 tests in the nine W1 fuzz files on the final runs: 18 of 18 in five files (40m10s under load: `.superpowers/sdd/w1-fuzz-final.txt`), then 9 of 9 in the other four (3m20s: `w1-fuzz-final2.txt`).
+- **OCCT:** two new entries, each with a pure-OCP repro that asserts the bug, and aicad's guard tested apart:
+  - OCCT-049: `MakePipeShell` and `MakePipe` stop at a kink and return a valid solid, 0.500 of πr²L on two lines at 90° (plan, Measured 6; `tests/occt/test_occt_049.py`);
+  - OCCT-051: `MakePipe` along a spine under about 3e-4mm returns an invalid solid (`tests/occt/test_occt_051.py`).
+- **Tests that could not fail were made real** (the final review's I3, batch 4): the snag is a table's leg on a slide over a still cable; the guard runs OCCT-049's own kinked spine; the chain section sums its drawn pieces; both machines' export tests read the harness.
+- **The full suite** on `w1` 012e0a6c: 11,710 passed, 1 skipped, 0 failed, in 37m55s (`.superpowers/sdd/w1-suite.log`). The skip is the WireViz test: WireViz isn't installed.
+
+**§10 success criteria:**
+1. **Units:** met. The worked numbers are pinned (the plan's "Success criteria → their tests or evidence"):
+   - d_max 3.6, 5.0, 5.6, 7.6 and 9.6mm at R18 to R48;
+   - `CHAIN_10X15_R18` fails `bend` with CF9_3X014, naming R20 and IGUS_08_10_R25, and two 6mm leads warn `width` with a 1mm bound;
+   - the gantry chain's 32mm of slots and 26.7% of an 08_40 (160.2 of 600mm²);
+   - the cut, 1098.5mm cut at 1100mm +51/−0, and A-620's +25, +51 and +102;
+   - the quarter turn, 219.978mm (the fillet model gave 193.1), and the U-turn's 90mm;
+   - ±14.92mm off the neutral line; 0.156Ω, 17.3% of 0.9Ω; OCCT-049's half-volume pipe.
+
+   The depth, gate, junction, strain-relief, "seen", `holds` and export cases each have their test in the same table. WireViz itself never ran (carry-overs). Two pins are weaker than they read: d_max is the test's own arithmetic, and the gantry chain's overflow runs no rule (final review, carry-over 14).
+2. **Properties:** met, with the bound's premise held within a word. Every §10.2 property is committed and passed the fuzz profile. The premise (a span's length changes no faster than its ends move) is false where the shortest word changes: the length jumps there, 0 to 2πR + 1 for 1mm (plan, Measured 12). So the property is tested within a word, and the sampler refines where the word may change (Decision 33).
+3. **Real models:** met.
+   - The router (250 checks) and the plotter (201) build clean, wired, with `cables_ok` and `turns` over their axes.
+   - The budget: +6.9s against +20s (below).
+   - A table's leg on a slide over a still cable fails `turns` at −13.48mm, and 5.5mm higher passes (`tests/mech/test_w1_cable_turns.py`).
+   - A `length=` cable too short at one pose fails at that pose (`tests/mech/test_w1_cable_rules.py`).
+   - `export --format cables` writes both machines' cut lists and harnesses, each read by its test.
+4. **Discovery:** met. `aicad help cables` and `aicad catalog cable`, `terminal` and `connector` cover the model (`tests/test_w1_discovery.py`). Every refusal names its fix (the final review's m6 and m10, fixed in batch 4). Probe b still found two answers only by failing: why a clip's port sits up to 1mm off its face, and the chain's slot positions (`docs/superpowers/practice/probe-metrics/FINDINGS.md`, "Found but didn't answer", rows 13 and 14).
+5. **The after-probe:** partly met (below).
+
+**The budget** (spec §5, §10.3): the router's cold `aicad build parts/router.py --checks --no-skills`, back to back, twice each, at a load of about 3.5 (`.superpowers/sdd/w1-budget.txt`):
+- master: 81.1s and 76.2s, 156 checks;
+- `w1`: 85.8s and 85.2s, 250 checks.
+
+The medians are 78.7s and 85.5s: +6.9s, inside the spec's +20s. The spec's "about 65s" for master came from a quieter run (the plan measured 73.7s), so read against 65 + 20 = 85s the median is 0.5s over. The back-to-back difference is the measure. The docs' "about 110s cold" is corrected to 85s (the final review's I2).
+
+**The after-probes** (`docs/superpowers/practice/cable-probe-after/`, its `COMPARISON.md`): two fresh Sonnet agents on the baseline's brief, which is to wire the router for manufacture. The baseline (`docs/superpowers/practice/cable-probe/project/REPORT.md`, master after R1) drew seven cables as cylinders and cut them from its own script: 88 calls, 15 stuck points.
+- **Probe a doesn't count.** `docs/guide/cables.md` points to `examples/router`, already wired, and it copied the router's cabling (86 calls, 8 stuck points).
+- **Probe b**, with `examples/router` off limits, met 5 of §10.5's 6 points. 288 checks pass.
+  - Every cable is a `Cable`, with no hand-written sums and no assumed ODs.
+  - The stock leads join chain cables before the chain.
+  - It moved from R38 to `IGUS_08_30_R48` by following `bend` (the spindle cable's R45) and `width` (25.5mm of slots).
+  - `turns` sweeps the cables.
+  - It exported the cut list and the WireViz YAML.
+- **It missed "fewer calls and no cable stuck point".**
+  - It took about 96 calls against 88 (97 by `evals/probe_runs.py`: FINDINGS), though it did more than the baseline: 34 clips of its own, end-stop modules, a redesigned chain end.
+  - Its cable stuck points go to W2: no routing help (1), the chain's slot positions hidden (2), no catalogue clips (3), and no cable-to-cable or support-span check (8).
+- **Its build** took 6.5 to 7.5 minutes as run. The chain was rebuilt about 10,300 times against its riser, which was placed by `.at()`, not jointed. Batch 5's mount by contact took it to 153s.
+- **Cost:** about $25 API-equivalent against about $10 for the baseline (Sonnet list prices: COMPARISON). $13.50 of it was cache rewrites after builds over 5 minutes (FINDINGS).
+- **The probes changed W1 before merge.** Batch 4: a parameter that shadows a port, and a cable's `turns` or `clear` failure naming the clip to add. Batch 5: one `sits_on` rule, the harness's pin counts, `current=` in amps, and the build time.
+
+**Carry-overs:**
+- **Next milestones**, in the user's order (2026-10-13): W1, W2, R2, then F1.
+  - **W2, cable clips and their mounts** (the user's idea, scheduled next): catalogue clips and mounts, the chain's slot positions as ports, a support-span rule, a cable-to-cable or bundle rule, and routing help ("from here to there via this chain"). Its research is written (`docs/superpowers/research/reports/Cable clips and their mounts.md`); it questions W1's 5% slack on still spans.
+  - R2, router stiffness; then F1, the fab pack, which takes W1's cut list.
+- **Later, from the probes:**
+  - limit switches, and a check that each trips at its stroke end (all three cable runs: FINDINGS, capability 8);
+  - an electrical catalogue: controllers with connector ports (Decision 18), power supplies, the spindle's volts and amps;
+  - cable ampacity; pin-outs and shield terminations;
+  - torsion through hollow joints: the SCARA probe ran a cable down its shoulder shaft, which `cables_ok` reads as a straight span (FINDINGS, theme 9);
+  - `DragChain(reverse=)`: a flipped chain silently inverts `position=` (probe b);
+  - `Nema(lead_at=)`: a lead's direction decided where probe b's junction could go;
+  - int, bool and str part parameters (5 of the 9 probe runs: FINDINGS, capability 10);
+  - `measure` on a cable, and the plotter's chain (plan carry-overs 6 and 9).
+- **WireViz has never drawn a harness aicad wrote** (final review m9). `tests/test_w1_export.py::test_wireviz_draws_it` skips here. Running it once (`pipx run wireviz==0.4.1`) downloads a GPL tool, which needs the user's go-ahead.
+- **Disclosed limits** (the final review's carry-overs 1, 2 and 4; the batch reports' Concerns):
+  - `seated` is one-sided, so a clip sunk up to d/2 into its face passes;
+  - a span whose ends move apart is read against its stops' parts at sampled poses only, not between them;
+  - off a plane the sampler's margins are first-order estimates;
+  - the early stop can under-name a turn's room over a wide broken range;
+  - a free span is never checked against its own chain, and the help doesn't say so;
+  - `turns` reads a still span lying on a still part that no stop sits on as touching, where `clear` passes it (batch 6);
+  - on a real overlap the box prover can run out of cells and fail without naming the touch (batch 2's re-review);
+  - the router's X drive margin is x1.04, with the riser and the mast riding X (Task 9b);
+  - `BRepExtrema_DistShapeShape.InnerSolution()` is never set for a compound against a vertex (batch 5's fuzz): `seated` classifies the point itself, and there is no OCCT entry yet.
+- **Code shape:** what moves a waypoint is read five ways, which agree today; some walks and helpers are duplicated; `kernel/measure.py` is 4,281 lines at 012e0a6c and `kernel/cable_checks.py` 1,434 (`wc -l`; the final review's carry-overs 6 to 8).
+- **Every remaining minor** is in the final review's Carry-over (`.superpowers/sdd/w1-final-review.md`; its item 3 was fixed in batch 4) and the batch reports' Concerns (`.superpowers/sdd/w1-fix*-report.md`).

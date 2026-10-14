@@ -432,7 +432,7 @@ def test_reach_at_an_exported_slides_position_rolls_its_loop():
 
     got = {c.name: c for c in build(Bench()).checks}
     assert got["over"].status == "fail" and got["over"].code == "tool-blocked", got["over"].message
-    assert "by axis.chain:" in got["over"].message, got["over"].message
+    assert "by axis.chain; fix:" in got["over"].message, got["over"].message
     assert got["away"].status == "pass", got["away"].message
 
 
@@ -478,7 +478,7 @@ def test_reach_at_a_slides_position_rebuilds_the_chain_there():
             yield reach(self.block.holes, at=self.axis.travel.to(100 * mm), name="under")
 
     [c] = [c for c in build(Bench()).checks if c.name == "under"]
-    assert c.status == "fail" and c.code == "tool-blocked" and "by axis.chain:" in c.message, c.message
+    assert c.status == "fail" and c.code == "tool-blocked" and "by axis.chain; fix:" in c.message, c.message
 
 
 def test_a_trains_export_holds_its_slides_chains():

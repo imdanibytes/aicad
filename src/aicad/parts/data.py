@@ -1095,6 +1095,26 @@ class BallBearingSpec(_BoughtIn, Bearing):
 
     aliases: ClassVar[tuple[str, ...]] = ("ball bearing", "miniature bearing", "flanged bearing")
 
+    def __post_init__(self):
+        """Your own's shoulders and flange checked at your line, each refusal naming the field; a plain length
+        labelled given (a typical Source titled with your source= text), as a CableSpec's are, so hole.bore(shoulder=
+        True) reads its source (probe FINDINGS quick fix 9: the orrery's 6806 crashed there)."""
+        source = caller_source()
+        given = None
+        for what in ("shaft_shoulder", "housing_shoulder", "shaft_shoulder_shielded", "housing_shoulder_shielded",
+                     "shaft_shoulder_max", "flange_d", "flange_w"):
+            value = getattr(self, what)
+            if value is None or isinstance(value, Sourced):
+                continue
+            if not (isinstance(value, Quantity) and value.dim == "length" and math.isfinite(value.value)
+                    and value.value > 0):
+                raise PartError(f"BallBearingSpec {self.name}: {what} is a diameter, a length over 0 ({what}=39*mm), "
+                                f"got {value_text(value)}", source=source)
+            if given is None:
+                given = Source(self.source or "your own bearing (no source given)", "given with BallBearingSpec(...)",
+                               "typical", note="given with BallBearingSpec(...)")
+            object.__setattr__(self, what, sourced(value, given))
+
     @property
     def part(self) -> str:
         return f'BallBearing("{self.name}")'

@@ -467,8 +467,9 @@ CUSTOM_WOOD_SCREW = [
 
 # D1: how to declare each kind of bought-in part the catalog lacks, shown under any item of that kind.
 CUSTOM_BY_KIND = {
-    "bearing": ['your own: Bearing(name="6000", bore=10*mm, od=26*mm, width=8*mm)  (a BallBearingSpec(...) of '
-                'aicad.parts adds its shoulders)'],
+    "bearing": ['your own: BallBearingSpec(name="6000", bore=10*mm, od=26*mm, width=8*mm, shaft_shoulder=12*mm, '
+                'housing_shoulder=24*mm, source="the maker\'s drawing")  (from aicad.parts; plain lengths read as '
+                'given; hole.bore(spec, shoulder=True) and BallBearing(spec=spec) take it)'],
     "motor": ['your own: Nema(spec=dataclasses.replace(parts.nema(17), length=38*mm, source="your motor\'s drawing"))'],
     "coupler": ['your own: Coupler(spec=CouplerSpec(name="MY_5X8", d1=5*mm, d2=8*mm, od=20*mm, length=26*mm, '
                 'set_from_end=5*mm, source="the maker\'s drawing"))'],

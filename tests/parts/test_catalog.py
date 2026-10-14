@@ -41,6 +41,23 @@ def test_a_typical_part_says_so(capsys):
     assert "typical values: check your part" in line
 
 
+def test_the_bearings_your_own_line_is_the_working_form_with_its_shoulders(capsys):
+    """Probe FINDINGS quick fix 9 (found but didn't answer #1): the line read `Bearing(name="6000", ...)  (a
+    BallBearingSpec(...) of aicad.parts adds its shoulders)`, which did not lead to the working form. It is that form,
+    and it runs: hole.bore(shoulder=True) takes it."""
+    from aicad import hole, mm  # noqa: F401 - the line's names
+    from aicad.parts import BallBearingSpec
+
+    assert main(["catalog", "608"]) == 0
+    line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("your own: "))
+    assert line.startswith('your own: BallBearingSpec(name="6000", bore=10*mm, od=26*mm, width=8*mm, '
+                           'shaft_shoulder=12*mm, housing_shoulder=24*mm'), line
+    code = line.removeprefix("your own: ").split("  (")[0]
+    # eval is safe here: the text is aicad's own catalogue line, run with only these two names in scope
+    spec = eval(code, {"__builtins__": {}, "BallBearingSpec": BallBearingSpec, "mm": mm})
+    assert isinstance(spec, BallBearingSpec) and hole.bore(spec, fit="press", shoulder=True) is not None
+
+
 @pytest.mark.parametrize("query, kind", [("608", "bearing"), ("rod", "rod"), ("nema 17", "motor"),
                                          ("coupler", "coupler"), ("mgn12", "rail"), ("kfl08", "pillow_block")])
 def test_every_kind_has_a_your_own_line(capsys, query, kind):

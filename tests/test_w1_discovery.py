@@ -43,7 +43,8 @@ def test_the_pages_numbers_are_the_codes():
     # W1 fix batch 3 (Task 11 review, minor 3): the whole table, as the cut list gives it
     assert "+25 to 305mm, +51 to 1524mm, +102 to 3048mm, +152 to 7620mm, +5% beyond, all -0" in text
     assert f"within {cr.CLAMP_MAX.value:g}·d of the bracket" in text and f"over {100 * cr.FILL_MAX.value:g}%" in text
-    assert "d + max(0.1·d, 1mm)" in text and "slack=0.05" in text and "5%, on free spans only" in text
+    # W2 Task 9: slack on a cable's terminal and moving spans only (W2 spec §6: a still span between supports is taut)
+    assert "d + max(0.1·d, 1mm)" in text and "slack=0.05" in text and "5%, on its terminal and moving spans" in text
     for words in ("Cable(\"CF10_4X05C\"", "Cable(\"LEAD_23HS22\"", "yield from cables_ok(self, by=[x, y, z])",
                   "clamps=(fixed, moving)", "self.allow(\"chain-separator\"", "--format cables", "--no-checks",
                   "pipx install wireviz", "A worked axis"):
@@ -99,7 +100,8 @@ CHAIN_CABLE = 'Cable("CF10_4X05C", ends=(self.carriage.join, self.base.terminal)
 
 def test_the_page_says_what_seated_and_clear_ask():
     text = _flat(cables_text())
-    for words in ("seated (every stop on its part, above)", "a clip's port is the cable's centre, d/2 off the face",
+    # W2 Task 9: the d/2 seat is a bare clip's (a catalogue clip gives the cable its own height, W2 spec §4)
+    for words in ("seated (every stop on its part, above)", "a bare clip's port is the cable's centre, d/2 off the face",
                   f"up to {cr.SEAT_CLIP.value:g}mm more, aicad's own", "within its allowance of the part it sits on",
                   "the board, jointed to the tray, counts as their part", "clear (each free span, as built, no more "
                   f"than {cr.CONTACT.value:g}mm", "a cable lying on a face passes, one through the frame fails",

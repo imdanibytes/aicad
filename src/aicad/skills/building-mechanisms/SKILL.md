@@ -24,7 +24,7 @@ the motion over its whole stroke, and that every screw can be reached once the p
 - [ ] belt: An open belt clamped at the carriage (mech.Belt(..., ends=(clamp_a, clamp_b)), hole.belt_clamp()), its wraps from aicad.parts (Pulley, Idler, or a stack of F695s on its back), belt_ok(belt, slide=...) passing; its tensioner a Slide on its idler (tensioner=), locked by a screw (never a free spring on an axis that reverses), its range at least belt_ok's travel (2mm + stretch + installation slack); a closed loop only between shafts, its stock length reached.
 - [ ] drive-sizing: Each motor passes mech.drives(motor, train, accel=, speed=) with no inertia-ratio warning, or the docstring says why (a closed-loop driver); each guide rod passes mech.sag; no mass typed as a constant (mass(part) reads it). A NEMA 23 states its supply (supply=48); a ball screw is a mech.BallScrewPair with its supports and coupler, its speed, thrust and holding results pass with no stall-thrust or backdrives warning (a vertical axis held by a brake or counter=); a cutting force is stated (force=), from cutting_force, never assumed.
 - [ ] pen-lift: A servo lifts the pen and gravity lowers it: mech.Swing on the horn plus mech.Follower on the sleeve, turns over the swing (the lift's travel in its message), mech.lifts passing with no servo-preload warning.
-- [ ] cables: Each motor's and the spindle's cable is a Cable (aicad help cables), the cable chosen first and the chain by bend's message; a stock lead ends at a junction on the carriage before the chain (a port both cables share, hardware=JST_XH), never in it; each clip's n points the way the cable runs, its port d/2 off the face the cable is tied to, and each terminal sits on its part (seated); yield from cables_ok(self, by=[...]) passes, every motion that moves an end, a clip or a chain listed; aicad export --format cables writes the cut list and the harness.
+- [ ] cables: Each motor's and the spindle's cable is a Cable (aicad help cables), the cable chosen first and the chain by bend's message; a stock lead ends at a junction on the carriage before the chain (a port both cables share, hardware=JST_XH), never in it; every cable held by catalogue clips (Clip("HT_MB4A", on=self.base, face="+z", at=xyz(...), along="x"): aicad help clips), along= the way the cable runs, cables that run together sharing a clip, no part of your own with a port; span's proposals pasted where a still span runs too long; each terminal sits on its part (seated); yield from cables_ok(self, by=[...]) passes, every motion that moves an end, a clip or a chain listed; aicad export --format cables writes the cut list and the harness.
 
 ## Steps
 
@@ -60,7 +60,8 @@ the motion over its whole stroke, and that every screw can be reached once the p
 | a nut held in a printed part | `hole.nut_trap(M3)`, `screw_fits(..., into=<the trap>)` |
 | a belt axis | `Pulley(20)` on the motor, `Idler(20)`, `mech.Belt([...], ends=...)`, `hole.belt_clamp()` on the carriage |
 | a pen lift | `Servo("SG90")`, `ServoHorn`, `mech.Swing` + `mech.Follower`, `mech.lifts` |
-| a cable to the controller | `Cable("CF10_4X05C", ends=(junction, terminal), via=[self.chain, clip])`, the motor's stock lead a `Cable` to the junction, `yield from cables_ok(self, by=[...])` (aicad help cables) |
+| a cable to the controller | `Cable("CF10_4X05C", ends=(junction, terminal), via=[self.chain, self.clip])`, the motor's stock lead a `Cable` to the junction, `yield from cables_ok(self, by=[...])` (aicad help cables) |
+| a cable held to a face | `self.clip = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=..., y=...), along="x", fix="screw")`, in each cable's via; span's proposals as printed (aicad help clips) |
 | a rod or a motor lying down | `.at(x, y, z, axis="+y")` |
 
 ## Sounds like
@@ -73,6 +74,7 @@ the motion over its whole stroke, and that every screw can be reached once the p
 | "a CNC router", "a mill" | one ball-screw stage placed three times, turns(..., allow=), covers, drives with a stated cut |
 | "GT2", "a timing belt" | mech.Belt and belt_ok (aicad help belts) |
 | "wiring", "a cable chain", "cut list for the harness" | Cable, cables_ok, aicad export --format cables (aicad help cables) |
+| "cable clips", "tie mounts", "zip-tie the wires down" | Clip from the catalogue (aicad catalog clip), its mount cut for you (aicad help clips) |
 
 More in `resources/sounds-like.md`.
 
@@ -103,7 +105,8 @@ More in `resources/sounds-like.md`.
 - `aicad help screws`: a ball-screw drive's parts and drives' speed, thrust and holding; `aicad help cutting`: the
   tip, the cut, turns(allow=), covers, drag chains, feet_ok.
 - `aicad help cables`: a cable run: Cable, junctions before the chain, clamps, cables_ok's rules, the cut list and
-  the harness (aicad export --format cables).
+  the harness (aicad export --format cables); `aicad help clips`: catalogue clips, their mounts, bundles, spans and
+  proposals.
 - `examples/router` (in aicad's repository): a desktop router, one ball-screw stage placed three times: 300 x 300
-  x 80mm of travel on a moving table, Z counterbalanced, 49.1kg on five rated feet, seven cables cut to length,
-  250 checks.
+  x 80mm of travel on a moving table, Z counterbalanced, 49.5kg on five rated feet, seven cables cut to length
+  and held by nine catalogue clips, 309 checks.

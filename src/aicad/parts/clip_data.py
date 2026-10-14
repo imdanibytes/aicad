@@ -222,6 +222,11 @@ class ClipSpec(_BoughtIn):
     reopenable: bool = False
     source: str = field(default="", compare=False)
 
+    @property
+    def source_text(self) -> str:
+        """Its values' sources; a row with none (TIE_SLOT: sized from its tie) its own `source`."""
+        return super().source_text or self.source
+
     def __post_init__(self):
         source = caller_source()
         _name(self, "ClipSpec", source)
@@ -489,7 +494,7 @@ CLIPS = {c.name: c for c in (
     _tslot("MISUMI_HFCN5", 6, 18, 14, MISUMI), _tslot("MISUMI_HFCN6", 8, 25, 19, MISUMI),
     _tslot("MISUMI_HFCC5", 6, 18, 14, MISUMI, bore=12, h_src=AICAD_HFCC),
     _tslot("MISUMI_HFCC6", 8, 25, 19, MISUMI, bore=16, h_src=AICAD_HFCC),
-    ClipSpec("TIE_SLOT", "tie_slot", material="printed"),
+    ClipSpec("TIE_SLOT", "tie_slot", material="printed", source=f"{AICAD_TIE_SLOT} (typical)"),
 )}
 
 

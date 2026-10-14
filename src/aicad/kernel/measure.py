@@ -2888,6 +2888,8 @@ def _touched_end(chain: Built, part: Built) -> str | None:
         BRepBndLib.Add_s(box, near)
         if mine.IsOut(near):
             continue
+        # the box (a solid) second: a part reaching into it reads 0; a box wholly inside one of the part's solids
+        # does not (OCCT-052: a compound's solids are not read), so that part is swept as any part
         found = BRepExtrema_DistShapeShape(shape, box)
         if found.IsDone() and (found.InnerSolution() or found.Value() <= _EPS):
             return end

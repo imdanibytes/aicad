@@ -874,4 +874,4 @@ def __getattr__(name: str):
         from aicad.parts.clip_data import CLIPS
 
         return tuple(n for n, c in CLIPS.items() if c.grips_wall)
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")  # builtin-ok: a module __getattr__ raises it

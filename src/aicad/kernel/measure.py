@@ -793,9 +793,28 @@ def _overlap(node: Built, x: Built, y: Built, sx, sy) -> tuple[float, tuple | No
         box = f"in {_box_text(node, shape)} (centre {_local_text(node, point)})"
     names_x, marks_x = _bounding(op, x, shape)
     names_y, marks_y = _bounding(op, y, shape)
-    where = (f" {box}, bounded by {_unit_name(node, x)}: {_faces_text(names_x)}; {_unit_name(node, y)}: "
+    centred = _centred_holes(op, x, shape) + _centred_holes(op, y, shape)
+    said = (f" ({', '.join(centred)} has no at=, so it sits at its face's centroid: place it with at=[(u, v)] or "
+            f"at=[xyz(...)])" if centred else "")  # the orrery probe: a D-bore mid-slot showed only as an overlap
+    where = (f"{said} {box}, bounded by {_unit_name(node, x)}: {_faces_text(names_x)}; {_unit_name(node, y)}: "
              f"{_faces_text(names_y)}")
     return v, point, where, tuple(marks_x + marks_y)
+
+
+def _centred_holes(op, unit: Built, result) -> list[str]:
+    """The paths of the `Holes` placed without `at=` (at their face's centroid) whose faces in `unit`'s placed bodies
+    bound the overlap `result` of `op`, once each."""
+    from aicad.core.features import Holes
+
+    kept = ShapeMap()
+    TopExp.MapShapes_s(result, TopAbs_FACE, kept)
+    out = []
+    for _, body in _placed_bodies(unit):
+        for key, tags in body.table.faces.items():
+            holes = [t.feature for t in tags if isinstance(t.feature, Holes) and not getattr(t.feature, "at_given", True)]
+            if holes and (kept.Contains(key.face) or shapes_of(op.Modified(key.face))):
+                out += [h.path for h in holes if h.path not in out]
+    return out
 
 
 def _unit_name(node: Built, unit: Built) -> str:

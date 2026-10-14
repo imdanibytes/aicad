@@ -225,13 +225,14 @@ def _is_clip_face(source, face) -> bool:
 def _is_mount_roof(source, face, direction) -> bool:
     """Whether `face` is a clip's mount's roof that prints as a short bridge (W2: `parts.clips.MountCut`, a printed tie
     slot's channel, read from the body's face tags) spanning at most `kernel.holes.CLIP_BRIDGE_MAX` across the print
-    (`direction`) at its narrowest (T7 m2: a push mount's back pocket roofs its whole 10.5 to 12.5mm, which the lint
+    (`direction`) at its narrowest (T7 m2: a push mount's back pocket roofs its whole 10.3 to 12.5mm, which the lint
     reports, as any flat roof that wide)."""
     from aicad.kernel.holes import CLIP_BRIDGE_MAX
     from aicad.parts.clips import MountCut
 
     table = getattr(source, "table", None)
-    if table is None or not any(isinstance(getattr(t, "feature", None), MountCut) for t in table.get(FaceKey(face), ())):
+    tags = table.get(FaceKey(face), ()) if table is not None else ()
+    if not any(isinstance(getattr(t, "feature", None), MountCut) for t in tags):
         return False
     return _roof_span(face, _unit(direction)) <= CLIP_BRIDGE_MAX + 1e-9
 

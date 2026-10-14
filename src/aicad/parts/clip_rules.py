@@ -382,8 +382,8 @@ SCREWED = ("screw_base", "adhesive_base", "p_clip")  # the families a screw can 
 FIXED = {"adhesive_base": "adhesive", "adhesive_clip": "adhesive", "screw_base": "screw", "p_clip": "screw"}
 STUCK = ("adhesive_base", "adhesive_clip")  # the families whose footprint is stuck on (fix "adhesive" or "both")
 NONE_FITS = "a ClipSpec of your own (no catalogue row takes it)"
-HT_SCREWS_TOO = Source("HellermannTyton UK, self-adhesive cable tie mounts", "'If a higher load is expected we recommend "
-                       "additionally securing the mount with screws'", "maker",
+HT_SCREWS_TOO = Source("HellermannTyton UK, self-adhesive cable tie mounts", "'If a higher load is expected we "
+                       "recommend additionally securing the mount with screws'", "maker",
                        url="https://www.hellermanntyton.co.uk/competences/self-adhesive-cable-tie-mounts-and-clips")
 
 

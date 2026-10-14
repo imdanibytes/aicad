@@ -341,7 +341,8 @@ def _adhesive(node, holder, decl):
                      + (f"{screwed}, or test it" if screwed else "test it (no catalogue screw base mounts there)"))
     else:
         surface = clr.surface_class(case.material)
-        lines.append(f"on {case.material}: {'fine' if surface == 'fine' else 'inferred (' + clr.THREE_M_PET.title + ')'}")
+        said = "fine" if surface == "fine" else f"inferred ({clr.THREE_M_PET.title})"
+        lines.append(f"on {case.material}: {said}")
     grams = case.load
     area = s.footprint[0].value * s.footprint[1].value
     cap = clr.adhesive_capacity(area)

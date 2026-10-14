@@ -74,8 +74,8 @@ def offers(message: str, row: str, fix, tie) -> list:
     "ROW with TIE (50mm)" (the next row that fits), "(ROW: 0.5mm to 2.5mm)" (an edge clip), a bare `fix="..."` (this
     row so fixed) and `tie="..."` (this row with that tie). A row named takes its family's default fixing and tie."""
     found = []
-    for m in re.finditer(rf'\(({ROW})(?:, fix="(\w+)")?\)|(?<![\w"])({ROW})(?: with {ROW})? \(\d|\(({ROW}): [\d.]+mm to',
-                         message):
+    pattern = rf'\(({ROW})(?:, fix="(\w+)")?\)|(?<![\w"])({ROW})(?: with {ROW})? \(\d|\(({ROW}): [\d.]+mm to'
+    for m in re.finditer(pattern, message):
         name = m[1] or m[3] or m[4]
         if name in CLIPS and name != row:
             found.append((name, m[2] if m[1] else None, None))
@@ -95,7 +95,7 @@ def _takes_a_tie(spec) -> bool:
        st.sampled_from([1.0, 2.0, 3.0, 3.5, 4.0, 6.0, 12.0, 25.0]), st.sampled_from([1.5, 2.0, 3.0, 20.0, 120.0]),
        st.sampled_from([None, 70.0]), st.sampled_from([20.0, -300.0]),
        st.lists(st.sampled_from(sorted(CABLES)), min_size=1, max_size=3))
-@example("RICHCO_N4", 0, False, HOSTS[0], 3.5, 120.0, None, 20.0, ["9"])  # fits: not RICHCO_N6, tapped 3.5mm (re-review)
+@example("RICHCO_N4", 0, False, HOSTS[0], 3.5, 120.0, None, 20.0, ["9"])  # fits: not RICHCO_N6, tapped 3.5mm there
 @example("TIE_SLOT", 0, False, HOSTS[0], 3.5, 120.0, None, 20.0, ["5.5"])  # refused: not HT_MB2, tapped 3.5mm
 @example("HT_6D15", 0, False, HOSTS[1], 4.0, 120.0, None, 20.0, ["5.5"])  # refused on FDM: not RICHCO_N4's insert
 @example("HT_MB3A", 1, False, HOSTS[0], 12.0, 120.0, None, 20.0, ["9", "9", "9"])  # load: a larger base, fix="both"

@@ -6,7 +6,9 @@ and every miss printed the template for a bolt of your own whatever was asked.
   spaced form does.
 - A miss lists the nearest kinds and names, with their own-part lines, never the generic Bolt template; a common ask
   aicad has no part for (a limit switch, an endstop, a hot end, a washer, a tube, a D rod) says "not in the catalogue
-  yet" and how to write your own."""
+  yet" and how to write your own.
+- `aicad card nema` lists the cards `nema` names instead of suggesting the name it refused; a keyword of one card
+  is that card."""
 import json
 from collections import Counter
 
@@ -141,6 +143,24 @@ def test_any_query_answers_without_raising(query):
         out = {"query": query, "items": [], "cards": [], "fits": None, "nearest": near, "not_yet": not_yet(query)}
         text = "\n".join(catalog_text(out))
         assert ("your own: Bolt(" in text) == any(k["kind"] in ("bolt", "insert") for k in near["kinds"])
+
+
+# --- aicad card nema --------------------------------------------------------------------------------------------------
+
+def test_card_nema_lists_the_cards_it_names_instead_of_suggesting_itself(capsys):
+    code, out, err = _run(capsys, "card", "nema")
+    assert code == 2 and not out
+    assert "nema is a keyword of 2 cards: aicad card nema_motor (NEMA 17 and 23 stepper motor faces" in err
+    assert " or aicad card nema_wd6 (US single-gang wall plates" in err
+    assert "did you mean nema (" not in err
+
+
+@pytest.mark.parametrize("keyword", ["stepper", "NEMA17", "nema 23"])
+def test_a_keyword_of_one_card_is_that_card(keyword, capsys):
+    code, out, _ = _run(capsys, "card", keyword)
+    assert code == 0
+    code2, card, _ = _run(capsys, "card", "nema_motor")
+    assert out == card
 
 
 def test_the_mcp_catalog_with_no_query_lists_the_kinds_as_the_cli_does(capsys):

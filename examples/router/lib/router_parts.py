@@ -159,17 +159,18 @@ class ChainRiser(Part):
 
 class CableMast(Part):
     """W1: a 6061 post up X's plate's back face beside Z's motor (two M4 into the plate, their heads toward the
-    beam) and a shelf over the motor, 112mm deep, the spindle cable's clip under it straight over the spindle (W2: an
-    HT_MB4A screwed into its underside, XStage's `sp_clip`; its span rises and falls with Z, a straight line). In X's
-    frame, placed at the plate's place."""
+    beam) and a shelf over the motor, 112mm deep, the spindle cable's clip under it (W2: an HT_MB4A screwed into its
+    underside, XStage's `sp_clip`, 40mm off the spindle's axis, not over it: see the shelf below; its span rises and
+    falls with Z, a straight line). In X's frame, placed at the plate's place."""
 
     process = "cnc"
     material = "aluminium_6061"
 
     def build(self):
         self.post = Box(15 * mm, 182.5 * mm, 12 * mm).at(MAST_X, 183.75 * mm, 1 * mm)  # X's y 92.5 to 275
-        # W2: 14.5mm higher and 40mm further along -x than W1's, its clip 40mm off the spindle's axis: the cable turns
-        # its R49.5 up from the spindle into the clip's 28mm straight and on to the chain at every Z
+        # W2: 14.5mm higher and 40mm further along -x than W1's, for the clip 40mm off the spindle's axis (XStage's
+        # `sp_clip`, whose 28mm footprint must lie on the shelf: the shelf ends 55mm off the axis, so 41mm at most):
+        # the cable turns its R49.5 up from the spindle into the clip's 28mm straight and on to the chain at every Z
         self.shelf = Box(115 * mm, 8 * mm, 112 * mm).at(2.5 * mm, 271 * mm, 1 * mm)
         self.back = Datum.frame(at=(0 * mm, 0 * mm, 1 * mm), normal="-z")
         self.screws = Holes(hole.clearance(M4), at=[xyz(x=MAST_X, y=y) for y in BACK_TAPS]).through(self.back)

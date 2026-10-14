@@ -589,7 +589,11 @@ class PenAxis(BeltAxis):
         # its top, where the cable from the carriage meets it (its span across X turns at R22 at every pose there),
         # the cable on down the face; and in the inner post's toe behind the post, the cable laid along it toward the
         # gap between the two posts' toes, under the motor. A push mount would stand its barbs in the base under the
-        # toe; an adhesive clip there would sit on a face printed up, not on the bed
+        # toe; an adhesive clip there would sit on a face printed up, not on the bed. Why these places, measured:
+        # clip_in's z -8.5 is 1mm lower than W1's -7.5 because at -7.5 the span across X, from the carriage to the
+        # block, is 64.9mm at the far end of the carriage's travel (x_travel -52.5mm) where its R22 turn needs 65mm
+        # (turn fails); clip_toe's x -13.5 is not forced: it puts the slots in the toe's outer half, 3.05mm from its
+        # outer edge (the post's thinnest wall, over the 1.2mm min_wall), and -3.5 builds clean too
         self.port("servo_join", self.carriage.servo_join)
         self.clip_in = Clip("TIE_SLOT", on=self.left_end, face="+y", at=xyz(x=-3.5 * mm, z=-8.5 * mm), along="z",
                             tie="HT_T18R")

@@ -223,8 +223,8 @@ def test_the_spindle_span_rises_and_falls_with_z(router):
     turn = _cable(router, "sp_cable", "turn")
     assert "R49.5 (k_moving: its ends move apart)" in turn.message, turn.message
     slack = _cable(router, "sp_cable", "slack")
-    assert "its span 0 (x.z.spindle.lead to x.sp_clip.cable): 76.2mm at its shortest (-o z_pos=40mm)" in slack.message, \
-        slack.message
+    assert "its span 0 (x.z.spindle.lead to x.sp_clip.cable): 76.2mm at its shortest (-o z_pos=40mm)" \
+        in slack.message, slack.message
 
 
 def test_zs_lead_reaches_its_junction(router):
@@ -308,7 +308,8 @@ def test_its_cut_list_exports(router, tmp_path):
     assert (buy["HT_MB4A"], buy["HT_MB3A"], buy["HT_T50R"], buy["HT_T18R"], buy[screws]) == ("8", "1", "8", "1", "8"), \
         buy
     assert f"8 M3 screws for the mounts, length to suit (each HT_MB4A's base + 3 to 6mm" in doc
-    marks = {r.split("\t")[0]: r.split("\t")[head.index("clips from end a")] for r in text.split("\n\n")[0].splitlines()[3:]}
+    marks = {r.split("\t")[0]: r.split("\t")[head.index("clips from end a")]
+             for r in text.split("\n\n")[0].splitlines()[3:]}
     # W2 fix D (T7 I3): each clip once, in order from end a, its mark rising and inside the cable's cut
     for path, said in marks.items():
         if not said:

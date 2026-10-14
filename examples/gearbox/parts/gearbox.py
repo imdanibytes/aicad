@@ -13,9 +13,9 @@ Printing: each gear flat on its face (its axis along Z, the teeth along the laye
 its pins up. No bed chamfer on the gears: at module 1mm a 0.4mm chamfer would take most of a tooth's top land (0.48mm
 at the smallest) at the first layer; tune the first layer, or raise [fits] gear_backlash if the bottom layer binds.
 building-mechanisms: bought-in (the 5mm D-shaft, modelled here: aicad.parts has no D-shaft; its flat typical);
-stroke (mech.turns over the carrier's turn, every gear at its pose); n/a: guide-rods, bearing-retention,
-lead-screw, motor-mount, reach, nut-traps and load-path (no rods, linear bearings, lead screw, motor plate, screws,
-nuts or hung load here)."""
+stroke (mech.turns over the carrier's turn, every gear at its pose); n/a: guide-rods, lead-screw, motor-mount,
+reach, nut-traps, load-path and cables (no rods, linear bearings, lead screw, motor plate, screws, nuts, hung load or
+cable here)."""
 from aicad import Angle, Assembly, Extrude, Part, Sketch, deg, fit, mm, no_interference
 from aicad.kits import mech
 

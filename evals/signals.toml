@@ -40,8 +40,8 @@ codes = ["thin-wall"]
 checks = ["min_wall"]
 ["working-to-a-standard/thin-feature"]
 codes = ["thin-wall"]
-["building-mechanisms/bearing-retention"]
-checks = ["pockets: under seat", "upper: under seat", "lower: under seat"]  # the recipe's and example's LM8UU pockets
+["building-mechanisms/guide-rods"]
+checks = ["pockets: under seat", "upper: under seat", "lower: under seat"]  # the recipe's and example's LM8UU pockets (W1 Task 11: bearing-retention folded into guide-rods)
 ["building-mechanisms/motor-mount"]
 checks = ["screw_fits"]
 ["building-mechanisms/stroke"]

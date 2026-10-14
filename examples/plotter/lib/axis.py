@@ -3,7 +3,10 @@ frame (x along it, z up), a NEMA 17 and a 20T pulley on a bridge outboard of one
 tensioner outboard of the other, an open GT2 6mm belt clamped in a carriage that runs on two 8mm rods and four LM8UU.
 `PenAxis` (X, the fixed gantry) carries the pen on an SG90 lift; `BedAxis` (Y, the moving bed) carries the paper bed
 on a deck. Each axis exports its travel, its belt, its carriage and the parts the machine checks; its own checks
-(the drive, the rods' sag, the motor's and the tensioner's screws, the pen lift) stay here, measured in place.
+(the drive, the rods' sag, the motor's and the tensioner's screws, the pen lift) stay here, measured in place. W1:
+each motor states its stock lead (the 17HS19's, typical for a generic NEMA 17-40), its `lead` port the cable's end;
+the pen axis exports the servo cable's junction on its carriage and the clips on its left end block and inner post
+(`servo_join`, `clip_in`, `clip_toe`), so the machine declares the cables (parts/plotter.py).
 
 Layout of one axis in its own frame (mm): the rods at y ±20, z 25, the belt's plane at z 57; the carriage's origin on
 the axis at x = pos; the end blocks' inner faces at ±(half + 40) (the travel, the carriage's half, 10 clear); the motor
@@ -19,7 +22,7 @@ from aicad import (M2, M3, M3_FLAT, M3_HEATSET, Angle, Assembly, Box, Cylinder, 
 from aicad.cards import nema_motor
 from aicad.hole import clamp_pitch_offset
 from aicad.kits import mech
-from aicad.parts import LM8UU, Idler, LinearBearing, Nema, Pulley, Rod, Servo, ServoHorn, set_screw
+from aicad.parts import HARWIN_254, LM8UU, Idler, LinearBearing, Nema, Pulley, Rod, Servo, ServoHorn, set_screw
 
 MOTOR = nema_motor.face(17)
 PLANE = 57 * mm  # the belt's plane: the pulley 3mm up its shaft, its hub's grub screws clear of the motor bridge
@@ -299,12 +302,15 @@ class Carriage(Part):
 class BeltAxis(Assembly):
     """One belt axis in its own frame: the rods in two end blocks, the motor on its bridge outboard of one, the idler
     on its tensioner outboard of the other, the belt clamped in the carriage at `pos` along the travel. Subclasses
-    say its layout (`geo`), its towers' classes and what the carriage carries."""
+    say its layout (`geo`), its towers' classes and what the carriage carries. W1: the motor states its stock lead
+    (`Nema(17, 40*mm, lead="LEAD_17HS19")`) and may be turned on its shaft (`motor_turn`: its square of screws allows
+    any quarter turn) so its lead leaves toward the board; its pulley keeps its own turn in the axis' frame."""
 
     pos: Length = 0 * mm  # the carriage's place on its travel
     geo = Geo(60)
     End, FixedEnd, Bridge, Mount, Carr = RightEnd, FixedEnd, MotorBridge, IdlerMount, Carriage
     PostA, PostB = None, None  # the gantry's motor plate stands on two posts
+    motor_turn = 0 * deg  # W1: the motor turned on its shaft (its square of screws allows it), its lead's exit with it
 
     def build(self):
         g = self.geo
@@ -318,11 +324,13 @@ class BeltAxis(Assembly):
         if g.tall:
             self.post_a = self.PostA().at(towers["post_a"][0], zero, zero)
             self.post_b = self.PostB().at(towers["post_b"][0], zero, zero)
-        self.motor = Nema(17, 40 * mm)
-        joint(self.bridge.motor, self.motor.face)
+        # W1: its stock lead stated, the 17HS19's (typical for a generic NEMA 17-40: StepperOnline's 1000mm drawing)
+        self.motor = Nema(17, 40 * mm, lead="LEAD_17HS19")
+        joint(self.bridge.motor, self.motor.face, turn=self.motor_turn)
         self.pulley = Pulley(20)
-        # turned 180deg on its shaft: its hub's grub screws face away from the belt's runs
-        joint(self.motor.shaft, self.pulley.bore, offset=(0 * mm, 0 * mm, 3 * mm), turn=180 * deg)
+        # turned 180deg on its shaft as the axis is laid out (less the motor's own turn): its hub's grub screws face
+        # away from the belt's runs
+        joint(self.motor.shaft, self.pulley.bore, offset=(0 * mm, 0 * mm, 3 * mm), turn=180 * deg - self.motor_turn)
         self.mount = self.Mount().at(g.idler_x, zero, zero)
         self.slider = IdlerSlider().at(g.idler_x, zero, zero)
         self.idler = Idler(20).at(g.idler_x, zero, SLIDER_Z + 10 * mm)
@@ -373,12 +381,18 @@ class BeltAxis(Assembly):
 SERVO = (-25 * mm, 32 * mm, 46 * mm)  # the SG90's shaft axis, on the carriage at travel 0: x along it
 PEN = (16 * mm, 40 * mm)  # the pen's axis on the carriage at travel 0
 SLEEVE_R = 9.5 * mm  # the sleeve's tube: Ø19, a Ø12.2 bore for pens 8 to 12mm
+LEAD_X = SERVO[0] + 4 * mm  # W1: the servo's lead leaves its case's far end 4mm over its base (Servo's `lead`)
 PEN_BORE = 12.2 * mm
 
 
 class PenCarriage(Carriage):
     """The pen axis's carriage: on its +y side an ear with the pen sleeve's slide bore and, on top, the SG90's pocket
-    (the servo laid along +x, its tabs on the pocket's face, two M2 into pilots)."""
+    (the servo laid along +x, its tabs on the pocket's face, two M2 into pilots). W1: a slot from the pocket's end
+    through its back wall for the servo's lead (its case's far end, 4mm over its base: Servo's `lead`), and the
+    junction behind it (`servo_join`, n +y, the way the run goes on: the servo's lead ends there, its cable to the
+    board starts there): a 2.54mm housing (HARWIN_254, the catalogue's nearest to the SG90's own 2.54mm plug; its 4
+    pins against the servo's 3 cores) on the block's back face, straight ahead of the lead, which can't turn there
+    (a stock lead lies at 10 x d, R40)."""
 
     def extra(self):
         px, py = PEN
@@ -391,6 +405,15 @@ class PenCarriage(Carriage):
         self.servo_pocket = Extrude(mouth, 17.5 * mm, cut=True)  # the body, 0.3mm clear all round
         tabs = [xyz(y=mid - 13.55 * mm, z=sz), xyz(y=mid + 13.55 * mm, z=sz)]  # the tab holes, 27.1mm apart
         self.servo_pilots = Holes(hole.pilot(M2, kind="forming"), 6 * mm, at=tabs).through(self.servo_block.right)
+        # W1: the lead's slot from the pocket's end out through the block's back face, 8.5mm along x (the SG90's
+        # 7.6mm plug threads through) by 5mm (the lead's 4mm), from the pocket's floor: clear of the tab's pilot
+        end, back = mid + 11.65 * mm, 56 * mm  # the pocket's +y end and the block's back face
+        slot = Sketch.rect(8.5 * mm, 5 * mm).on(self.servo_block.back, offset=xyz(x=-21.25 * mm, z=sz))
+        self.lead_slot = Extrude(slot, back - end + 0.5 * mm, cut=True)
+        self.allow("potential-overhang", on=self.lead_slot,
+                   reason="the lead slot's roof as printed (on the carriage's -x end): a 5mm bridge")
+        self.servo_join_frame = Datum.frame(at=(LEAD_X, back + 2 * mm, sz), normal="+y")
+        self.port("servo_join", self.servo_join_frame, hardware=HARWIN_254)
 
 
 class PenSleeve(Part):
@@ -500,7 +523,18 @@ class XEnd(RightEnd):
 
 
 class XFixedEnd(FixedEnd):
+    """The gantry's left block. W1: a clip on its back face (`clip_in`, 6.5mm in from its outer edge, 47.5mm under its
+    top) where the servo's cable from the carriage meets it: the free span X's stroke moves apart turns at R20
+    (CF9_3X014's k_moving) at every pose there, the carriage at its left end included (at z 90 or higher on the face
+    it can't, the junction too near). Its n points down the face, so the cable runs on down it toward the base: along
+    X, it would leave the 20mm face at its edge, turning down at R20."""
+
     geo = X_GEO
+
+    def build(self):
+        super().build()
+        self.clip_in_frame = Datum.frame(at=(-3.5 * mm, 37 * mm, -7.5 * mm), normal="-z")
+        self.port("clip_in", self.clip_in_frame)
 
 
 class XPostA(PostA):
@@ -508,7 +542,15 @@ class XPostA(PostA):
 
 
 class XPostB(PostB):
+    """The gantry's inner post. W1: a clip on its toe's top behind the post (`clip_toe`, n -x), the servo's cable
+    laid on the toe from the left block's back face toward the gap between the two posts' toes, under the motor."""
+
     geo = X_GEO
+
+    def build(self):
+        super().build()
+        self.clip_toe_frame = Datum.frame(at=(-15.5 * mm, 37 * mm, -62.5 * mm), normal="-x")
+        self.port("clip_toe", self.clip_toe_frame)
 
 
 class XMount(IdlerMount):
@@ -533,7 +575,10 @@ class YMount(IdlerMount):
 
 class PenAxis(BeltAxis):
     """The pen axis (X, the fixed gantry): the carriage carries the SG90 pen lift, the sleeve and the pen. Exports
-    the lift (`lift`: the horn's swing) and the pen's follower (`pen`), the servo and the sleeve."""
+    the lift (`lift`: the horn's swing) and the pen's follower (`pen`), the servo and the sleeve; W1: the servo
+    cable's junction on the carriage (`servo_join`) and its clips on the left end block (`clip_in`) and the inner
+    post's toe (`clip_toe`), forwarded for the machine's cables. Its motor's lead leaves along -y as built, toward the
+    board in front of the posts."""
 
     up: Angle = 0 * deg  # the horn's angle: 0 the pen down, 30deg up
     geo = X_GEO
@@ -554,6 +599,10 @@ class PenAxis(BeltAxis):
                                     stop=-self.raised())
         self.port("lift", self.swing)
         self.port("pen", self.follow)
+        # W1: the servo cable's junction and clips, for the machine's cables
+        self.port("servo_join", self.carriage.servo_join)
+        self.port("clip_in", self.left_end.clip_in)
+        self.port("clip_toe", self.post_b.clip_toe)
 
     def raised(self) -> Length:
         """How far the horn's arm, at `up`, has raised the sleeve: its far top corner (12mm out, 2.1mm up) past the
@@ -576,10 +625,13 @@ class PenAxis(BeltAxis):
 
 
 class BedAxis(BeltAxis):
-    """The bed axis (Y, the moving bed): the carriage carries the deck and the paper bed (exported)."""
+    """The bed axis (Y, the moving bed): the carriage carries the deck and the paper bed (exported). W1: its motor is
+    turned half round on its shaft, so its lead leaves along the machine's -x, toward the board (as built it left
+    along +x, away from it; along y its bridge's legs stand in the way)."""
 
     geo = Y_GEO
     End, FixedEnd, Bridge, Mount, Carr = YEnd, YFixedEnd, YBridge, YMount, BedCarriage
+    motor_turn = 180 * deg  # W1: its lead leaves along -x, toward the board (as built it left along +x)
 
     def extras(self):
         zero = 0 * mm

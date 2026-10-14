@@ -55,6 +55,19 @@ class Plug(Tool):
     counterbore: Length = 0 * mm  # how far the overmold's box runs on over the tip; its tip_length: to the mouth
     approach = "-z"
 
+    def __init__(self, **params):
+        given = params.get("connector")
+        # W1: a Terminal has no envelope to cut (its kind read, so kits never imports aicad.parts); anything else not a
+        # Connector is refused by Tool's own check, as before W1
+        if getattr(given, "kind", None) == "terminal" and not isinstance(given, Connector):
+            from aicad.core.part import ParamError
+            from aicad.errors import caller_source
+
+            raise ParamError(f"Plug connector: {given.name} is a Terminal (a cable's end: a crimp housing or a "
+                             f"ferrule, no envelope): a Plug cuts a Connector's envelope, like USB_C (aicad catalog "
+                             f"connector lists both kinds)", source=caller_source())
+        super().__init__(**params)
+
     def build(self):
         c = self.connector
         source = self.__dict__.get("_call_source") or type(self)._source  # the Plug(...) line

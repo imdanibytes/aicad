@@ -14,14 +14,14 @@ Printing: the frame on its foot, the motor plate motor face down, the carriage u
 its pilots' roofs short bridges, allowed on those features), the base plate flat: every hole upright.
 
 building-mechanisms: bought-in (aicad.parts throughout; the coupler and the T8 nut are vendor-typical); guide-rods
-(the left rod pressed, the right sliding); bearing-retention (shouldered pockets, under seat 4mm); lead-screw (fixed
+(the left rod pressed, the right sliding; the bearings in shouldered pockets, under seat 4mm); lead-screw (fixed
 at the coupler only, its free end in a loose guide); motor-mount (the nema_motor card, M3x8 into 4.5mm threads,
 PETG); stroke (the screw drives a mech.Slide: turns over its 70mm range); reach (the foot, spine and motor screws
 and the coupler's set screws, turned to the front, clear of the rods and the spine; the motor's screws come up from
 below, reached with the carriage lowered, at=slide.to(0): raised, the carriage blocks them; the nut's four M3 are
 driven at the bench, before the lead screw goes through the nut: in place the screw and the foot block the key);
 nut-traps (the base plate's, top-loaded, opening away from the bed); load-path (the nut's flange under the
-carriage)."""
+carriage); cables (none modelled: the stage stands alone, its motor's lead to a driver beside it)."""
 from aicad import (M3, Assembly, Box, Holes, Length, Part, Pose, deg, hole, joint, mm, no_interference, reach,
                    screw_fits)
 from aicad.kits import mech

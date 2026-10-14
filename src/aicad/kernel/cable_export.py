@@ -1,0 +1,261 @@
+"""`aicad export --format cables` (W1 spec §7): a model's cut list and its WireViz harness, written under
+`<out>/cables/`, read from `cables_ok`'s records: each cable's `length` line (`CheckResult.inputs`: every term with its
+provenance, the poses, the clamp marks) and each chain's `stack` line (its layout). It solves nothing again.
+
+- `<root>.cuts.tsv`: a row per cable (`COLUMNS`), then two blocks: to buy (metres per cable type, each cut with its
+  A-620 band, terminals per type (one per end), ferrules per size (one on each conductor: `Terminal.per_core`); no reel
+  rounding: no source gives reel steps) and the chains as laid out. Its header names each warning the cables' checks
+  raised, with its line.
+- `<root>.harness.yml`: a WireViz harness (its 0.4.1 `syntax.md`: `connectors`, `cables`, `connections`,
+  `metadata`), written as indented JSON, which is YAML 1.2 (Decision 27). A connector per end port, named by its path
+  (a junction is one connector with two cables); a cable per `Cable`, pin i to wire i. When a `wireviz` command is on
+  PATH it is run on the file (its `.svg`, `.html` and `.bom.tsv` land beside it); aicad never imports it (GPL-3.0).
+
+Refused (`bad-export-args`): a model with no `Cable` ("no Cable to cut"), or a cable no `cables_ok` checks (the worst
+pose needs the motions `by=` names). A failing `cables_ok` line blocks it (`export-blocked`, the lines listed): a cut
+list from a failing check is a list of wrong lengths. That is checked before the unchecked cables: a `cables_ok`
+refused at its call (a motion left out of `by=`) leaves no record, and its fix is its own line's. A cable two
+`cables_ok` calls check is written once, from the root-most."""
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+from aicad.diagnostics import WARNING
+from aicad.errors import AicadError
+from aicad.kernel.export import BAD_ARGS_CODE, _tail, _write, blocked, out_root
+
+DIR = "cables"
+NO_CHECKS = ("--format cables reads cables_ok's records (each cable's worst pose and cut length), so it runs the "
+             "checks: drop --no-checks")
+# the cut list's columns: (heading, the record's input, how it is shown)
+COLUMNS = (("cable", "cable"), ("spec", "spec"), ("cores", "cores"), ("mm2", "mm2"), ("od mm", "od"),
+           ("free mm", "free"), ("worst pose", "worst"), ("bound mm", "bound"), ("shortest pose", "shortest"),
+           ("slack", "slack"), ("chain mm", "chain"), ("in-chain band", "in_chain_band"), ("clamps mm", "clamps"),
+           ("end a", "terminal a"), ("end a mm", "end a"), ("end b", "terminal b"), ("end b mm", "end b"),
+           ("loop mm", "loop"), ("cut mm", "cut"), ("band mm", "band"), ("clamp marks from end a", "marks"),
+           ("g/m", "g_per_m"), ("weight g", "weight"))
+# how a record's provenance reads on the cut list
+SAID = {"datasheet": "sourced", "typical": "typical", "declared": "parameter", "measured": "measured",
+        "derived": "derived", "refused": "refused"}
+LABELLED = ("od", "end a", "end b", "slack", "loop")  # the terms shown with their provenance (spec §7)
+
+
+class CableExportBlocked(AicadError):
+    code = "export-blocked"
+
+
+def _plain(value) -> str:
+    """A record's value as the cut list shows it: a quantity's number (mm, g) to 0.1, a number as it is, text."""
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if hasattr(value, "dim"):
+        return f"{round(value.value, 1) + 0.0:g}"
+    if isinstance(value, float):
+        return f"{value:g}"
+    return "" if value is None else str(value)
+
+
+def _records(result) -> tuple[dict, list]:
+    """`({cable path: {name: Input}}, [chain stack records])` from the `cables_ok` lines, the root-most declaring
+    part's record for a cable two calls check."""
+    out, chains = {}, {}
+    for check in sorted(result.checks, key=lambda c: c.path.count(".")):
+        got = {i.name: i for i in check.inputs}
+        if "cut" in got and "cable" in got:
+            out.setdefault(got["cable"].value, got)
+        elif "layout" in got and "chain" in got:
+            chains.setdefault(got["chain"].value, got)
+    return out, list(chains.values())
+
+
+def _refusals(result, records: dict) -> None:
+    """Refuse a model with no Cable, a failing `cables_ok` line (first: a `cables_ok` refused at its call, or a rule
+    that fails with no record, leaves its cables unrecorded, and is to be fixed, not added again), and a cable no
+    `cables_ok` checks."""
+    from aicad.parts.cables import model_cables
+
+    root = result.built.part
+    cables = model_cables(root)
+    if not cables:
+        raise AicadError(f"no Cable to cut: {root.path} declares none (Cable(\"CF10_4X05C\", ends=(a, b), via=[...]) "
+                         f"in build())", code=BAD_ARGS_CODE)
+    failed = [f"{c.path}.{c.name}: {c.message}" for c in result.checks
+              if c.name.startswith("cables_ok") and not c.passed]
+    if failed:
+        raise CableExportBlocked(f"cables_ok fails, so no cut list (a cut list from a failing check is a list of "
+                                 f"wrong lengths): {'; '.join(failed)}")
+    missing = [c.path for c in cables if c.path not in records]
+    if len(missing) == len(cables):
+        raise AicadError(f"{root.path} declares {len(cables)} Cable{'s' if len(cables) != 1 else ''} and checks none: "
+                         f"add yield from cables_ok(self, by=[...]) (the motions that move them) in "
+                         f"{type(root).__name__}.checks()", code=BAD_ARGS_CODE)
+    if missing:
+        raise AicadError(f"no cables_ok checks {', '.join(missing)}: the worst pose needs the motions its by= names; "
+                         f"call cables_ok(self, by=[...]) in the assembly that holds them, or one above it",
+                         code=BAD_ARGS_CODE)
+
+
+def _warnings(result) -> list:
+    """Each warning a `cables_ok` line raised (Decision 26's codes, read from the lines themselves), as
+    `<code> at <path> (allowed: <reason>): <its line>`, so the header names the cable or chain it is about."""
+    out = []
+    for c in result.checks:
+        if not (c.name.startswith("cables_ok") and c.passed and c.warns):
+            continue
+        said = next((d for d in result.diagnostics if d.level == WARNING and d.code == c.warns and d.path == c.path
+                     and d.message.startswith(f"{c.name}: ")), None)
+        allowed = f" (allowed: {said.suppressed_reason})" if said is not None and said.suppressed_reason else ""
+        out.append(f"{c.warns} at {c.path}{allowed}: {c.name}")
+    return out
+
+
+def cut_list(root: str, records: dict, chains: list, warnings: list) -> str:
+    """The TSV: a header, a row per cable, the to-buy block and the chains block."""
+    lines = [f"# {root}: cut list: lengths from cables_ok's records; bands IPC/WHMA-A-620 (+, all -0)"]
+    lines.append("# warnings: " + ("; ".join(warnings) if warnings else "none"))
+    lines.append("\t".join(h for h, _ in COLUMNS))
+    for path in sorted(records):
+        got = records[path]
+        given = got["given"].value
+        cells = []
+        for _, name in COLUMNS:
+            item = got.get(name)
+            text = "" if item is None else _plain(item.value)
+            if name in LABELLED and item is not None and text and not (name == "loop" and not item.value.value):
+                exit_ = name.startswith("end") and item.provenance == "derived"  # a part's own exit: none taken
+                text += " (none: its lead starts there)" if exit_ else f" ({SAID.get(item.provenance, item.provenance)})"
+            if name in ("worst", "shortest") and not text:
+                text = "as built"
+            if name == "cut" and given != "":  # a stock lead, or a length= cable: it comes in its length
+                text = f"{_plain(given)} ({'given' if got['given'].provenance == 'declared' else 'stock'}: not cut)"
+            if name == "band" and given != "":
+                text = ""
+            cells.append(text.replace("\t", " "))
+        lines.append("\t".join(cells))
+    lines += ["", "# to buy", "item\tquantity\tunit"]
+    metres, terms, kept = {}, {}, []
+    for path, got in sorted(records.items()):
+        spec = got["spec"].value
+        if got["given"].value != "":  # never bought by the metre: a motor's own lead, or a cable already cut
+            kept.append(f"{path} ({spec}, {_plain(got['given'].value)}mm "
+                        f"{'given length=' if got['given'].provenance == 'declared' else 'stock lead'})")
+        else:  # its cut and its band: a cut may come out up to its band long (A-620 is plus-only)
+            metres[spec] = metres.get(spec, 0.0) + (got["cut"].value.value + got["band"].value.value) / 1000
+        for end in "ab":
+            name, count = got[f"terminal {end}"].value, got.get(f"terminal {end} count")
+            if name:  # a ferrule on each conductor, a housing (or a plug) once per end
+                terms[name] = terms.get(name, 0) + (1 if count is None else int(count.value))
+    lines += [f"{spec}\t{round(m, 2) + 0.0:g}\tm" for spec, m in sorted(metres.items())]
+    lines += [f"{name}\t{n}\t{'ferrules' if name.startswith('FERRULE') else 'terminals'}"
+              for name, n in sorted(terms.items())]
+    if kept:
+        lines.append("# not bought by the metre: " + "; ".join(kept))
+    lines.append("# metres: each cut plus its A-620 band (a cut may come out that much long, never short); terminals "
+                 "one per cable end, their crimp contacts not listed; ferrules one on each conductor")
+    lines += ["", "# chains", "chain\tspec\tlayout\tslots\tseparator\tfill"]
+    for got in sorted(chains, key=lambda g: g["chain"].value):
+        lines.append("\t".join((got["chain"].value, got["chain"].source, got["layout"].value, got["slots"].value,
+                                got["separator"].value, got["fill"].value)))
+    return "\n".join(lines) + "\n"
+
+
+def _pins(got, end: str) -> int | None:
+    """The pins end `end`'s terminal takes, where it gives them (`Terminal.pins`), else None."""
+    found = got.get(f"terminal {end} pins")
+    return None if found is None or found.value == "" else int(found.value)
+
+
+def harness(root: str, records: dict) -> dict:
+    """The WireViz harness (0.4.1's keys): a connector per end port, a cable per `Cable`, straight through. A
+    connector's pincount is its terminal's pins where it gives them (W1 fix batch 5, cable-probe b: every connector
+    was written 4 pins, a 3-pin JST XH too), else one per core landed there, said in its notes; a cable lands the
+    cores both its ends take, pin i to wire i, the rest cut back at both ends, said in its notes."""
+    connectors, cables, connections, used = {}, {}, [], {}
+    for path in sorted(records):
+        got = records[path]
+        cores = int(got["cores"].value)
+        landed = min([cores, *(p for p in (_pins(got, "a"), _pins(got, "b")) if p is not None)])
+        labels = got["pins"].value.split() if got["pins"].value else []
+        for end in "ab":
+            port, term, pins = got[f"port {end}"].value, got[f"terminal {end}"].value, _pins(got, end)
+            entry = connectors.setdefault(port, {})
+            used[port] = max(used.get(port, 0), landed)
+            entry["pincount"] = pins if pins is not None else used[port]
+            if term:
+                entry["type"] = term
+            if labels:
+                entry["pinlabels"] = labels[:entry["pincount"]]
+            if pins is None:
+                entry["notes"] = (f"{used[port]} pins, one per core used: "
+                                  + (f"aicad's catalogue gives {term} no pin count (a 3-pin one: hardware="
+                                     f"replace({term}, pins=3))" if term else "no terminal given"))
+        length = got["given"].value if got["given"].value != "" else got["cut"].value  # the wire as it is
+        cable = {"wirecount": cores, "length": round(length.value / 1000, 3), "type": got["spec"].value,
+                 "shield": bool(got["shielded"].value)}
+        if got["mm2"].value != "":
+            cable["gauge"] = f"{got['mm2'].value:g} mm2"
+        if got["colors"].value:
+            cable["colors"] = got["colors"].value.split()
+        if landed < cores:
+            short = [got[f"port {end}"].value for end in "ab" if _pins(got, end) == landed]
+            cable["notes"] = (f"core{'s' if cores - landed > 1 else ''} "
+                              f"{', '.join(str(k) for k in range(landed + 1, cores + 1))} cut back at both ends: "
+                              f"{' and '.join(short)} take{'s' if len(short) == 1 else ''} {landed} pins")
+        cables[path] = cable
+        wires = list(range(1, landed + 1))
+        connections.append([{got["port a"].value: wires}, {path: wires}, {got["port b"].value: wires}])
+    return {"metadata": {"title": root, "notes": "lengths computed by aicad: each cable's cut length"},
+            "connectors": connectors, "cables": cables, "connections": connections}
+
+
+def yaml_text(value, depth: int = 0) -> str:
+    """`value` as indented JSON, which is YAML 1.2 (Decision 27), a list of plain values on one line (`[1, 2, 3]`)."""
+    pad, end = "  " * (depth + 1), "  " * depth
+    if isinstance(value, dict):
+        items = [f"{pad}{json.dumps(k)}: {yaml_text(v, depth + 1)}" for k, v in value.items()]
+        return "{\n" + ",\n".join(items) + f"\n{end}}}" if items else "{}"
+    if isinstance(value, list) and any(isinstance(v, (dict, list)) for v in value):
+        return "[\n" + ",\n".join(f"{pad}{yaml_text(v, depth + 1)}" for v in value) + f"\n{end}]"
+    return json.dumps(value)
+
+
+def _wireviz(path: Path) -> dict:
+    """Run `wireviz` on `path` when it is on PATH: `{"ran": bool, "message"}`."""
+    command = shutil.which("wireviz")
+    if command is None:
+        return {"ran": False, "message": f"wireviz is not on PATH: pipx install wireviz (GPL-3.0; aicad runs it, never "
+                                         f"imports it), then wireviz {path}"}
+    try:
+        done = subprocess.run([command, str(path)], capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as err:  # the files are written: say so, as a failed run does
+        return {"ran": False, "message": f"wireviz could not run on {path} ({type(err).__name__}: {err}): run "
+                                         f"wireviz {path} yourself"}
+    if done.returncode != 0:
+        return {"ran": False, "message": f"wireviz failed on {path}: {(done.stderr or done.stdout).strip()[-400:]}; "
+                                         f"the cut list and the harness are written: run wireviz {path} to see why"}
+    return {"ran": True, "message": f"wireviz drew {path.with_suffix('.svg').name} and its .html and .bom.tsv"}
+
+
+def export_cables(result, part=None, out_dir=None, each: bool = False) -> dict:
+    """Write `result`'s cut list and harness under `<out_dir>/cables/` (see the module docstring); the reply is
+    export's: `{"format": "cables", "files": [...], "warnings", "failed_checks", "wireviz"}`."""
+    if part is not None or each:
+        raise AicadError("--format cables writes the whole model's cables: drop --part and --each",
+                         code=BAD_ARGS_CODE)
+    if getattr(result, "checked", True) is False:  # built without its checks: no records to read
+        raise AicadError(NO_CHECKS, code=BAD_ARGS_CODE)
+    blocked(result)
+    records, chains = _records(result)
+    _refusals(result, records)
+    root, out = result.built.part.path, out_root(result, out_dir)
+    warnings = _warnings(result)
+    folder = out / DIR
+    files = []
+    for name, text in ((f"{root}.cuts.tsv", cut_list(root, records, chains, warnings)),
+                       (f"{root}.harness.yml", yaml_text(harness(root, records)) + "\n")):
+        data = text.encode()
+        _write(folder / name, data)
+        files.append({"path": str(folder / name), "bytes": len(data), "format": "cables", "part": root})
+    drawn = _wireviz(folder / f"{root}.harness.yml")
+    return _tail(result, {"format": "cables", "files": files, "wireviz": drawn})

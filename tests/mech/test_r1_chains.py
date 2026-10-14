@@ -59,7 +59,9 @@ def test_the_runs_at_both_stroke_ends_and_mid(position, lower, upper):
     x0, y0, z0, x1, y1, z1 = bounds(built.shape)
     assert x0 == pytest.approx(min(0, position) + 0.01, abs=1e-6) and x1 == pytest.approx(lower + 47.65, abs=0.01)
     assert (z0, z1) == pytest.approx((0.0, 95.3), abs=1e-6) and y1 - y0 == pytest.approx(28.2)
-    assert volume(built.shape) == pytest.approx((low.value + up.value - 0.02) * SECTION + HALF_RING, rel=1e-6)
+    # W1 Task 4: an open channel now, weighing what this envelope did (its density PA's times envelope over channel)
+    assert volume(built.shape) * chain.own_density(chain.material).value == pytest.approx(
+        1.12 * ((low.value + up.value - 0.02) * SECTION + HALF_RING), rel=1e-6)
     assert len(built.solids()) == 1
 
 

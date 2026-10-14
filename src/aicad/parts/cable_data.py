@@ -1,0 +1,407 @@
+"""Cables and what they end in (W1 spec §1): chain-rated cables (igus chainflex CF9, CF10, CF130.UL, CF5; LAPP's FD
+range), the stepper motors' stock leads, and the terminals at a cable's ends (crimp housings, a circular plug,
+ferrules), each value with its source. A `CableSpec` of your own takes your cable's datasheet; a cable with none is
+`CableSpec(..., flex_rated=False)` at 10·d (aicad's choice: Kabelschlepp's figure for standard continuous-flex cable).
+
+The numbers come from docs/superpowers/research/reports/Cable runs through drag chains.md and its notes
+(cable_data.md, chain_fill_rules.md, harness_length_methods.md), retrieved 2026-10-13.
+
+Pure Python: never imports OCP or `aicad.kernel`."""
+import math
+from dataclasses import dataclass, field
+from typing import ClassVar
+
+from aicad.cards._core import Source, Sourced, sourced
+from aicad.core.units import Quantity, mm, mm2, value_text
+from aicad.errors import caller_source
+from aicad.parts.data import PartError, _BoughtIn, _refuse
+from aicad.parts.drive_data import Factor
+
+# --- sources --------------------------------------------------------------------------------------------------------
+
+_IGUS_2012 = "https://static.chipdip.ru/lib/505/DOC027505847.pdf"
+IGUS_2012 = Source("igus chainflex catalogue 2012-06 (mirror)", "CF9 and CF10 delivery programmes: maximum outer "
+                   "diameter, weight; e-chain bend radius 5 x d", "maker", url=_IGUS_2012,
+                   note="igus calls its diameters maxima (not its weights); values drift up to 0.5mm between "
+                        "editions: the larger is kept")
+IGUS_FIXED = Source("igus chainflex catalogue 2012-06 (mirror)", "fixed-installation bend radius: CF9, CF10 3 x d; "
+                    "CF5 4 x d; CF130.UL 5 x d", "maker", url=_IGUS_2012,
+                    note="W1 takes 5 x d, the conservative end of igus' 3 to 5 x d, for every igus row")
+IGUS_CF130 = Source("igus CF130.UL datasheet (2014, mirror) and catalogue 2012", "4G0,5: 6.5mm, 60g/m (2012); e-chain "
+                    "7.5 x d at 5 million double strokes, 8.5 x d at 7.5 million, 9.5 x d at 10 million (+15/+60 °C, "
+                    "travel under 10m)", "maker",
+                    url="https://static.chipdip.ru/lib/158/DOC011158721.pdf",
+                    note="the 2014 datasheet's 6.0mm and 48g/m were not verified: the 2012 values, the larger, are kept")
+IGUS_CF5 = Source("igus CF5 datasheet (2015, mirror)", "4G0,75: 7.0mm, 68g/m; e-chain 6.8 x d at 5 million double "
+                  "strokes, 7.8 x d at 7.5 million, 8.8 x d at 10 million (+15/+60 °C, travel under 10m)", "maker",
+                  url="https://static.chipdip.ru/lib/237/DOC028237898.pdf")
+IGUS_LIFE = Source("igus chainflex guarantee", "36 months or 10 million double strokes, whichever comes first; the "
+                   "base factor 5 million double strokes at room temperature under 10m of travel", "maker",
+                   url="https://www.igus.co.uk/info/chainflex-guarantee")
+LAPP_FD796 = Source("LAPP e-shop, ÖLFLEX SERVO FD 796 CP 4G1.5 (0027950)", "9.1mm; continuous flexing 7.5 x d, fixed "
+                    "4 x d; up to 10 million bending cycles", "maker",
+                    url="https://e.lapp.com/apac/p/servo-and-motor-cables/oelflex-servo-fd-796-cp-4g1-5-0027950",
+                    note="unchecked: not in the research's fact-check round; no weight published")
+LAPP_UNITRONIC = Source("stex24, LAPP UNITRONIC FD CP (TP) plus A 2x2x0.25 (0034806)", "6.6mm; flexing 7.5 x d, fixed "
+                        "4 x d; up to 5 million cycles", "public",
+                        url="https://stex24.com/11139508-lapp-unitronic-fd-cptpplus-a-2x2x0.25-mmqm-awg24-ad-6.6-mm-"
+                            "105633",
+                        note="unchecked: a reseller's page, not in the fact-check round; no weight published")
+KABELSCHLEPP_10D = Source("Tsubaki Kabelschlepp technical handbook", "p. 2.08: standard continuous-flex cable, 10 x d "
+                          "where the maker gives none", "typical",
+                          url="https://tsubaki.ca/wp-content/uploads/technical-handbook-and-design-guide-tsubaki-"
+                              "canada.pdf",
+                          note="aicad's choice for a cable with no datasheet (Kabelschlepp gives no figure for "
+                               "non-flex cable and says to avoid it)")
+STEPPERONLINE_LEAD = Source("StepperOnline 17HS19-2004S1 drawing (A0842 rev 0, 2025, via Maritex)", "lead 1000 ± "
+                            "15mm, a Harwin 2.54mm 4-pin housing; pins 1 A+ black, 2 A- green, 3 B+ red, 4 B- blue",
+                            "maker", url="https://static.maritex.eu/file/display/5sXxpHH1SP-JwnhJEZ0lhfX-xdYKZRi3/"
+                                         "17HS19-2004S1_Full_Datasheet.pdf")
+OZ_LEAD = Source("Oz Robotics, NEMA 23 23HS22-2804S (a reseller copy of StepperOnline's specs)", "lead wire length "
+                 "300mm", "public", url="https://ozrobotics.com/shop/nema-23-bipolar-1-8deg-1-26nm-and-2-8a-with-4-wires/",
+                 note="its tolerance is unpublished: none is taken off it")
+LEAD_OD = Source("a stepper motor's stock lead's outside", "4mm: four UL1007 cores side by side", "typical",
+                 note="assumed: no maker publishes a stock lead's bundle; it draws the lead and sets its 10 x d turn, "
+                      "nothing else")
+DIGIKEY_XH = Source("Digi-Key, JST XH series", "2.5mm pitch, 3A AC/DC, 250V, 22 to 30 AWG", "public",
+                    url="https://www.digikey.ch/en/product-highlight/j/jst/xh-series-connectors")
+JST_PH_SOURCE = Source("JST ePH datasheet", "2.0mm pitch, 2A (AWG 24), 100V", "maker",
+                       url="https://www.jst.co.uk/downloads/series/ePH-H_(19-04-02).pdf",
+                       note="as summarised in the research's search, not opened")
+RS_MICROFIT = Source("RS, Molex Micro-Fit 3.0 headers (1671680)", "3.0mm pitch, up to 5A, 250V", "public",
+                     url="https://uk.rs-online.com/web/p/pcb-headers/1671680?gb=s",
+                     note="the 43031 crimp terminal is rated 8.5A (RS 6701863): the lower, the housing's, is taken")
+GX16_TYPICAL = Source("GX16 aviation connectors (sellers' listings)", "4-pin 5A/125V; GX16-2 7A; some 4A", "typical",
+                      url="https://www.olimex.com/Products/Components/Connectors/CONNECTOR-GX16-4/",
+                      note="no maker standard: sellers give 4 to 7A; 5A taken")
+PHOENIX_AI = Source("Phoenix Contact AI insulated ferrules (1200104 and the 1.5mm² size)", "0.5mm²: 11mm strip; "
+                    "1.5mm²: 15mm strip", "maker", url="https://www.phoenixcontact.com/us/products/1200104/pdf",
+                    note="as summarised in the research's search snippets (with an RS listing), not opened; 0.5mm²'s "
+                         "11mm is its maximum strip, the long side")
+STRIP_TYPICAL = Source("a crimp housing's cable allowance", "10mm per end (SolidWorks' 'Additional Internal Wire' in "
+                       "Solid Solutions' worked example)", "typical",
+                       url="https://www.solidsolutions.co.uk/how-to-calculate-wire-lengths-in-solidworks-electrical-"
+                           "routing/",
+                       note="no maker publishes a crimp housing's strip length (JST, Molex, Dupont): the research's "
+                            "default")
+PLAIN_TYPICAL = Source("an end's cable allowance (no terminal, or a panel connector such as USB_C)", "10mm per end "
+                       "(SolidWorks' 'Additional Internal Wire' per connection point in Solid Solutions' worked "
+                       "example)", "typical",
+                       url="https://www.solidsolutions.co.uk/how-to-calculate-wire-lengths-in-solidworks-electrical-"
+                           "routing/",
+                       note="W1 spec §1: a port with no terminal, or a Connector, takes a crimp housing's 10mm and no "
+                            "rating; no maker publishes one")
+
+
+_OWN_VALUES = (  # a CableSpec's measured fields: (field, its dimension, its bound, a refusal's words naming a fix)
+    ("od", "length", lambda v: 0 < v < 1000, "its outer diameter, a length over 0 (od=6*mm)"),
+    ("mm2", "area", lambda v: v > 0, "each core's section, an area over 0 (mm2=0.5*mm2)"),
+    ("g_per_m", "linear density", lambda v: v > 0, "its weight per metre, over 0 (g_per_m=40*g/m)"),
+    ("stock", "length", lambda v: v > 0, "the length it comes in, a length over 0 (stock=500*mm)"),
+    ("tolerance", "length", lambda v: v >= 0,
+     "its stock length's ± tolerance, 0mm or more and under its stock (tolerance=15*mm)"),
+)
+
+
+@dataclass(frozen=True, repr=False)
+class CableSpec(_BoughtIn):
+    """A cable: `od` its outer diameter (the maker's maximum), `cores`, `k_moving` and `k_fixed` its least bend
+    radius in a moving chain and laid still, as multiples of `od` (`Factor`s; a plain number of your own's is
+    labelled given), `mm2` each core's section (None: unpublished), `g_per_m` its weight (None: unpublished, no mass),
+    `flex_rated` (rated for a moving chain), `shielded`; a stock lead's `stock` length and `tolerance` (None:
+    unpublished), its `colors` and `pins` where sourced; `life` ((k, double strokes), ...) the maker's guaranteed life
+    at each bend factor, lowest first, and its `life_source`; `source` your own's text. A cable with no datasheet is
+    `flex_rated=False` with no k: 10·d both (Kabelschlepp's standard continuous-flex figure, aicad's choice). Your
+    own's plain od, mm2, g_per_m, stock and tolerance are labelled given (Decision 38: a typical Source titled with
+    `source=`), as its plain k are, and a life given with no `life_source` takes that Source: every rule reads a
+    value's source. Each is checked at your line (`bad-part`, naming the field)."""
+
+    kind: ClassVar[str] = "cable"
+    aliases: ClassVar[tuple[str, ...]] = ("cable", "wire", "lead", "chainflex")
+
+    name: str
+    od: Quantity
+    cores: int
+    k_moving: Factor | float | None = None
+    k_fixed: Factor | float | None = None
+    mm2: Quantity | None = None
+    g_per_m: Quantity | None = None
+    flex_rated: bool = True
+    shielded: bool = False
+    stock: Quantity | None = None
+    tolerance: Quantity | None = None
+    colors: tuple = ()
+    pins: tuple = ()
+    life: tuple = ()
+    life_source: Source | None = None
+    source: str = field(default="", compare=False)
+
+    def __post_init__(self):
+        source = caller_source()
+        if not isinstance(self.name, str) or not self.name.strip():
+            raise PartError(f"a CableSpec's name is its catalogue name, text (name=\"MY_CABLE\"), got "
+                            f"{value_text(self.name)}", source=source)
+        if not isinstance(self.source, str):
+            raise PartError(f"CableSpec {self.name}: source is your text naming where its values come from "
+                            f"(source=\"its datasheet\"), got {value_text(self.source)}", source=source)
+        # Decision 38: your own plain values are labelled given (a typical source titled with your text), as the bend
+        # factors below are: every rule reads a value's source. Each is checked first, at your line.
+        given = Source(self.source or "your own cable (no source given)", "given with CableSpec(...)", "typical",
+                       note="given with CableSpec(...)")
+        for what, dim, ok, words in _OWN_VALUES:
+            value = getattr(self, what)
+            if value is None and what != "od":
+                continue
+            if not (isinstance(value, Quantity) and value.dim == dim and math.isfinite(value.value)
+                    and ok(value.value)):
+                raise PartError(f"CableSpec {self.name}: {what} is {words}, got {value_text(value)}", source=source)
+            if not isinstance(value, Sourced):
+                object.__setattr__(self, what, sourced(value, given))
+        if self.tolerance is not None:
+            if self.stock is None:
+                raise PartError(f"CableSpec {self.name}: tolerance is its stock length's ± tolerance: give stock= "
+                                f"with it (stock=500*mm, tolerance=15*mm)", source=source)
+            if not self.tolerance.value < self.stock.value:
+                raise PartError(f"CableSpec {self.name}: tolerance is its stock length's ± tolerance, 0mm or more and "
+                                f"under its stock (tolerance=15*mm), got {value_text(self.tolerance)}", source=source)
+        for what, example in (("colors", '("BK", "GN", "RD", "BU")'), ("pins", '("A+", "A-", "B+", "B-")')):
+            value = getattr(self, what)
+            if not (isinstance(value, (tuple, list)) and all(isinstance(v, str) for v in value)):
+                words = "each core's colour" if what == "colors" else "each core's pin name"
+                raise PartError(f"CableSpec {self.name}: {what} is {words}, a tuple of text ({what}={example}), got "
+                                f"{value_text(value)}", source=source)
+            object.__setattr__(self, what, tuple(value))
+        self._life(given, source)
+        if isinstance(self.cores, bool) or not isinstance(self.cores, int) or self.cores < 1:
+            raise PartError(f"CableSpec {self.name}: cores is how many conductors it has, a whole number (cores=4), "
+                            f"got {value_text(self.cores)}", source=source)
+        # fix batch 4 (final review m11): "no" is truthy (the harness wrote shield: true), and a harness writes the
+        # pins and colours against the core count
+        for what, words, example in (("flex_rated", "whether it is rated for a moving chain", "flex_rated=False"),
+                                     ("shielded", "whether it has a screen", "shielded=True")):
+            if not isinstance(getattr(self, what), bool):
+                raise PartError(f"CableSpec {self.name}: {what} is {words}, True or False ({example}), got "
+                                f"{value_text(getattr(self, what))}", source=source)
+        for what, words in (("pins", "each core's pin name"), ("colors", "each core's colour")):
+            if getattr(self, what) and len(getattr(self, what)) != self.cores:
+                raise PartError(f"CableSpec {self.name}: {what} is {words}, one for each of its {self.cores} cores, "
+                                f"got {len(getattr(self, what))}", source=source)
+        for what in ("k_moving", "k_fixed"):
+            k = getattr(self, what)
+            if k is None and not self.flex_rated:
+                object.__setattr__(self, what, Factor(10.0, KABELSCHLEPP_10D))
+                continue
+            if k is None:
+                raise PartError(f"CableSpec {self.name}: give {what}= from its datasheet (its least bend radius as a "
+                                f"multiple of its od: CF9 5, LAPP FD 7.5), or flex_rated=False for a cable with none "
+                                f"(10 x d, aicad's choice)", source=source)
+            value = k.value if isinstance(k, Factor) else k
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not (math.isfinite(value) and value > 0):
+                raise PartError(f"CableSpec {self.name}: {what} is a multiple of its od, a number over 0 ({what}=7.5), "
+                                f"got {value_text(value)}", source=source)
+            if not isinstance(k, Factor):  # your own: labelled given, its source your text
+                object.__setattr__(self, what, Factor(float(value), Source(
+                    self.source or "your own cable (no source given)", f"{what} {value:g} x d", "typical",
+                    note="given with CableSpec(...)")))
+
+    def _life(self, given: Source, source) -> None:
+        """`life` checked ((k over 0, double strokes over 0), ...), ordered lowest k first; its `life_source` your
+        source= text's when you give a life with none."""
+        steps = self.life
+        ok = isinstance(steps, (tuple, list)) and all(
+            isinstance(s, (tuple, list)) and len(s) == 2 and all(
+                isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v > 0 for v in s)
+            for s in steps)
+        if not ok:
+            raise PartError(f"CableSpec {self.name}: life is ((k, double strokes), ...), the maker's guaranteed life "
+                            f"at each bend factor (life=((7.5, 5_000_000),)), got {value_text(steps)}",
+                            source=source)
+        object.__setattr__(self, "life", tuple(sorted((float(k), n) for k, n in steps)))
+        if self.life_source is not None and not isinstance(self.life_source, Source):
+            raise PartError(f"CableSpec {self.name}: life_source is its life's Source (aicad.cards.Source), or None: "
+                            f"your source= text, got {value_text(self.life_source)}", source=source)
+        if self.life and self.life_source is None:
+            object.__setattr__(self, "life_source", given)
+
+    @property
+    def part(self) -> str:
+        return f'Cable("{self.name}", ends=(..., ...), via=[...])'
+
+    def radius(self, moving: bool) -> float:
+        """Its least bend radius (mm): k_moving·od on a span that flexes (in a chain, across motions), else
+        k_fixed·od."""
+        return (self.k_moving if moving else self.k_fixed).value * self.od.value
+
+    def extra(self) -> dict:
+        out = {"cores": self.cores, "k_moving": f"{self.k_moving.value:g} x d ({self.k_moving.source.title})",
+               "k_fixed": f"{self.k_fixed.value:g} x d ({self.k_fixed.source.title})",
+               "needs": f"R{self.radius(True):g} in a chain", "flex_rated": self.flex_rated,
+               "shielded": self.shielded}
+        if self.g_per_m is None:
+            out["weight"] = "unpublished: no mass"
+        if self.mm2 is None:
+            out["section"] = "unpublished"
+        if self.colors:
+            out["colors"] = ", ".join(self.colors)
+        if self.pins:
+            out["pins"] = ", ".join(self.pins)
+        return out
+
+
+@dataclass(frozen=True, repr=False)
+class Terminal(_BoughtIn):
+    """What a cable ends in (W1): a crimp housing, a circular plug, a ferrule. `allowance` the cable length it takes
+    (strip and embedded, a `Sourced` length, 0mm or more), `rating` amps per contact (a plain number, None:
+    unpublished) and `rating_source` its `Source`, `pins` (None: any count), `per_core` (True: one goes on each
+    conductor, as a ferrule does; False: one per cable end, as a housing), `source` your own's text. Your own's plain
+    allowance is labelled given (a typical Source titled with `source=`), as a `CableSpec`'s values are, and its
+    rating's source is that one unless you give `rating_source`. A port names it as its hardware
+    (`hardware=JST_XH`)."""
+
+    kind: ClassVar[str] = "terminal"
+    aliases: ClassVar[tuple[str, ...]] = ("terminal", "crimp", "housing", "ferrule", "connector")
+
+    name: str
+    allowance: Quantity
+    rating: float | None = None
+    rating_source: Source | None = None
+    pins: int | None = None
+    per_core: bool = False  # W1 fixes: a ferrule's count is the cores', a housing's one per end
+    what: str = ""
+    source: str = field(default="", compare=False)
+
+    def __post_init__(self):
+        """Your own's values checked at your line, each refusal naming the field; a plain allowance labelled given (a
+        typical Source titled with your source= text), as a CableSpec's are, and a rating with no rating_source given
+        that Source (never short: an allowance is 0mm or more)."""
+        source = caller_source()
+        if not isinstance(self.name, str) or not self.name.strip():
+            raise PartError(f"a Terminal's name is its catalogue name, text (name=\"MY_PLUG\"), got "
+                            f"{value_text(self.name)}", source=source)
+        for what, example in (("source", "your text naming where its values come from (source=\"its datasheet\")"),
+                              ("what", "a few words on what it is, text (what=\"a 4-pin crimp housing\")")):
+            if not isinstance(getattr(self, what), str):
+                raise PartError(f"Terminal {self.name}: {what} is {example}, got {value_text(getattr(self, what))}",
+                                source=source)
+        given = Source(self.source or "your own terminal (no source given)", "given with Terminal(...)", "typical",
+                       note="given with Terminal(...)")
+        a = self.allowance
+        if not (isinstance(a, Quantity) and a.dim == "length" and math.isfinite(a.value) and a.value >= 0):
+            raise PartError(f"Terminal {self.name}: allowance is the cable length it takes (strip and embedded), a "
+                            f"length of 0mm or more (allowance=12*mm), got {value_text(a)}", source=source)
+        if not isinstance(a, Sourced):
+            object.__setattr__(self, "allowance", sourced(a, given))
+        r = self.rating
+        if r is not None:
+            if isinstance(r, bool) or not isinstance(r, (int, float)) or not (math.isfinite(r) and r > 0):
+                raise PartError(f"Terminal {self.name}: rating is amps per contact, a number over 0 (rating=4.0), or "
+                                f"None: unpublished, not checked; got {value_text(r)}", source=source)
+            object.__setattr__(self, "rating", float(r))
+        if self.rating_source is not None and not isinstance(self.rating_source, Source):
+            raise PartError(f"Terminal {self.name}: rating_source is its rating's Source (aicad.cards.Source), or "
+                            f"None: your source= text, got {value_text(self.rating_source)}", source=source)
+        if r is not None and self.rating_source is None:
+            object.__setattr__(self, "rating_source", given)
+        p = self.pins
+        if p is not None and (isinstance(p, bool) or not isinstance(p, int) or p < 1):
+            raise PartError(f"Terminal {self.name}: pins is how many contacts it takes, a whole number over 0 "
+                            f"(pins=4), or None: any count; got {value_text(p)}", source=source)
+        if not isinstance(self.per_core, bool):  # fix batch 2: any truthy value counted a ferrule per core
+            raise PartError(f"Terminal {self.name}: per_core is True for a terminal that goes on each core (a "
+                            f"ferrule), False for one per end (a housing); got {value_text(self.per_core)}",
+                            source=source)
+
+    @property
+    def part(self) -> str:
+        return f'self.port("end", Datum.frame(...), hardware={self.name})'
+
+    def extra(self) -> dict:
+        out = {"what": self.what} if self.what else {}
+        if self.rating is None:
+            out["rating"] = "unpublished: not checked"
+        else:
+            out["rating"] = f"{self.rating:g}A per contact ({self.rating_source.title}"
+            out["rating"] += ", typical)" if self.rating_source.kind == "typical" else ")"
+        if self.pins is not None:
+            out["pins"] = self.pins
+        if self.per_core:
+            out["per"] = "one on each conductor"
+        return out
+
+
+def _cable(name, od, cores, mm2_, g_m, k, src, *, od_src=None, k_src=None, k_fixed=None, fixed_src=IGUS_FIXED,
+           flex=True, shielded=False, life=(), life_src=None, stock=None, tolerance=None, stock_src=None, colors=(),
+           pins=()) -> CableSpec:
+    return CableSpec(name, sourced(od * mm, od_src or src), cores, Factor(k, k_src or src),
+                     Factor(5.0 if k_fixed is None else k_fixed, fixed_src),
+                     None if mm2_ is None else sourced(mm2_ * mm2, src),
+                     None if g_m is None else sourced(Quantity(g_m, "linear density"), src), flex, shielded,
+                     None if stock is None else sourced(stock * mm, stock_src),
+                     None if tolerance is None else sourced(tolerance * mm, stock_src), colors, pins, life, life_src)
+
+
+_BASE = ((5.0, 5_000_000),)  # igus' base factor: 5 million double strokes at 5·d (IGUS_LIFE)
+CABLES = {c.name: c for c in (
+    _cable("CF9_3X014", 4.0, 3, 0.14, 15, 5.0, IGUS_2012, life=_BASE, life_src=IGUS_LIFE),
+    _cable("CF9_INI_4X034", 5.0, 4, 0.34, 31, 5.0, IGUS_2012, life=_BASE, life_src=IGUS_LIFE),
+    _cable("CF9_4X05", 5.5, 4, 0.5, 36, 5.0, IGUS_2012, life=_BASE, life_src=IGUS_LIFE),
+    _cable("CF10_4X025C", 6.5, 4, 0.25, 52, 5.0, IGUS_2012, shielded=True, life=_BASE, life_src=IGUS_LIFE),
+    _cable("CF10_4X05C", 7.0, 4, 0.5, 68, 5.0, IGUS_2012, shielded=True, life=_BASE, life_src=IGUS_LIFE),
+    _cable("CF130UL_4G05", 6.5, 4, 0.5, 60, 7.5, IGUS_CF130,
+           life=((7.5, 5_000_000), (8.5, 7_500_000), (9.5, 10_000_000)), life_src=IGUS_CF130),
+    _cable("CF5_4G075", 7.0, 4, 0.75, 68, 6.8, IGUS_CF5,
+           life=((6.8, 5_000_000), (7.8, 7_500_000), (8.8, 10_000_000)), life_src=IGUS_CF5),
+    _cable("CF10_4G15C", 9.0, 4, 1.5, 144, 5.0, IGUS_2012, shielded=True, life=_BASE, life_src=IGUS_LIFE),
+    _cable("LAPP_SERVO_FD796CP_4G15", 9.1, 4, 1.5, None, 7.5, LAPP_FD796, k_fixed=4.0, fixed_src=LAPP_FD796,
+           shielded=True, life=((7.5, 10_000_000),), life_src=LAPP_FD796),
+    _cable("LAPP_UNITRONIC_FDCP_2X2X025", 6.6, 4, 0.25, None, 7.5, LAPP_UNITRONIC, k_fixed=4.0,
+           fixed_src=LAPP_UNITRONIC, shielded=True, life=((7.5, 5_000_000),), life_src=LAPP_UNITRONIC),
+    _cable("LEAD_17HS19", 4.0, 4, None, None, 10.0, STEPPERONLINE_LEAD, od_src=LEAD_OD, k_src=KABELSCHLEPP_10D,
+           k_fixed=10.0, fixed_src=KABELSCHLEPP_10D, flex=False, stock=1000, tolerance=15,
+           stock_src=STEPPERONLINE_LEAD, colors=("BK", "GN", "RD", "BU"), pins=("A+", "A-", "B+", "B-")),
+    _cable("LEAD_23HS22", 4.0, 4, None, None, 10.0, OZ_LEAD, od_src=LEAD_OD, k_src=KABELSCHLEPP_10D, k_fixed=10.0,
+           fixed_src=KABELSCHLEPP_10D, flex=False, stock=300, stock_src=OZ_LEAD),
+)}
+
+
+def _terminal(name, allowance, src, rating=None, rating_src=None, pins=None, what="", per_core=False) -> Terminal:
+    return Terminal(name, sourced(allowance * mm, src), rating, rating_src, pins, per_core=per_core, what=what)
+
+
+TERMINALS = {t.name: t for t in (
+    _terminal("JST_XH", 10, STRIP_TYPICAL, 3.0, DIGIKEY_XH, what="a 2.5mm crimp housing (boards' motor sockets)"),
+    _terminal("JST_PH", 10, STRIP_TYPICAL, 2.0, JST_PH_SOURCE, what="a 2.0mm crimp housing"),
+    _terminal("MICROFIT_3", 10, STRIP_TYPICAL, 5.0, RS_MICROFIT, what="a Molex Micro-Fit 3.0 crimp housing"),
+    _terminal("HARWIN_254", 10, STRIP_TYPICAL, pins=4,
+              what="the 17HS19's lead's 2.54mm 4-pin housing (StepperOnline drawing); no rating published"),
+    _terminal("GX16", 10, STRIP_TYPICAL, 5.0, GX16_TYPICAL, what="a GX16 aviation plug"),
+    _terminal("FERRULE_05", 11, PHOENIX_AI, what="a Phoenix AI ferrule for 0.5mm², into a screw terminal",
+              per_core=True),
+    _terminal("FERRULE_15", 15, PHOENIX_AI, what="a Phoenix AI ferrule for 1.5mm², into a screw terminal",
+              per_core=True),
+)}
+PLAIN_END = sourced(10 * mm, PLAIN_TYPICAL)  # a port with no terminal, or a panel Connector (USB_C): its allowance
+
+
+def cable(name: str = "CF10_4X05C") -> CableSpec:
+    key = name.strip().upper() if isinstance(name, str) else None
+    if key not in CABLES:
+        _refuse("Cable", name, ", ".join(CABLES) + " (aicad catalog cable)",
+                'CableSpec(name="MY_CABLE", od=6*mm, cores=4, k_moving=7.5, k_fixed=4, source="its datasheet") '
+                "(flex_rated=False at 10 x d for a cable with no datasheet)")
+    return CABLES[key]
+
+
+def terminal(name: str = "JST_XH") -> Terminal:
+    key = name.strip().upper() if isinstance(name, str) else None
+    if key not in TERMINALS:
+        _refuse("Terminal", name, ", ".join(TERMINALS) + " (aicad catalog terminal)",
+                'Terminal(name="MY_PLUG", allowance=12*mm, rating=4.0, pins=4, source="its datasheet") (allowance the '
+                'cable length it takes, rating amps per contact)')
+    return TERMINALS[key]
+
+
+ITEMS = [*CABLES.values(), *TERMINALS.values()]  # the catalog's (`all_items`); not exported: aicad.parts' is data's
+globals().update(CABLES)
+globals().update(TERMINALS)
+__all__ = ["CABLES", "CableSpec", "PLAIN_END", "TERMINALS", "Terminal", "cable", "terminal", *CABLES, *TERMINALS]

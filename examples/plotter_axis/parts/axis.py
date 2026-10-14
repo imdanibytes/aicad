@@ -30,8 +30,8 @@ the bridge's plate).
 building-mechanisms: bought-in (aicad.parts throughout: Nema, Pulley, Idler, Rod, LinearBearing, Servo, ServoHorn,
 Foot; the horn's sizes and the pen are assumed, labelled so; the servo's pocket takes the tabs' 15.9 to 17mm
 spread, the tabs bearing on its face: on a 15.9mm servo the horn sits 1.1mm further in, its arm still under the
-collar); guide-rods (the front rod pressed in the left end block, the rest in slide bores: one fixed, one floating);
-bearing-retention (shouldered press pockets, two from either end of each rod's bore; under seat 12mm); lead-screw
+collar); guide-rods (the front rod pressed in the left end block, the rest in slide bores: one fixed, one floating;
+the bearings in shouldered press pockets, two from either end of each rod's bore, under seat 12mm); lead-screw
 (none: a belt axis); motor-mount (the nema_motor card: the pilot through the bridge's 5mm plate, four M3x8 through
 it, 3mm into the motor's 4.5mm threads; ASA); stroke (mech.Slide over -60 to 60mm, the bearings, the servo, the
 horn, the sleeve and the pen carried, the rods riding: turns re-solves the belt at every step); reach (the motor's
@@ -50,7 +50,7 @@ M3x25 pull screw, its 12mm of range taking up 24mm of belt against belt_ok's 7.6
 needed at 300rpm against 331 available, inertia ratio 1.8, no warning; sag 0.00708mm on each rod; every mass read
 from the parts, none typed); pen-lift (mech.Swing on the horn over 0 to 30deg, mech.Follower on the sleeve: the pen
 rises 4.82mm and rests just over the paper at 0deg, clear of the horn, so lifts passes with no servo-preload
-warning)."""
+warning); cables (none modelled: one axis alone; examples/plotter routes the machine's)."""
 import math
 
 from aicad import (M2, M3, Angle, Assembly, Box, Cylinder, Datum, Extrude, Holes, Length, Part, Pose, Sketch, deg,

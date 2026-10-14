@@ -572,6 +572,11 @@ class SlotPort:
             names = ", ".join(c.name for c in riding) or "none yet"
             raise PartError(f"no cable named {self.cable} rides {self.chain.path} (its cables: {names})",
                             source=self.source)
+        if len(found) > 1:
+            raise PartError(f"{len(found)} cables named {self.cable.strip()} ride {self.chain.path} "
+                            f"({', '.join(c.path for c in found)}): give the one you mean a name of its own, or pass the "
+                            f"Cable itself (slot(cable, end) takes either) where it is declared before the clip",
+                            source=self.source)
         return found[0]
 
     def __str__(self) -> str:

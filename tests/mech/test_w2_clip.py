@@ -11,7 +11,7 @@ import math
 
 import pytest
 
-from aicad import Assembly, Box, Datum, Length, Part, build, mm, no_interference, xyz
+from aicad import Assembly, Box, Datum, Length, Part, build, joint, mm, no_interference, xyz
 from aicad.kernel.cables import solve_cable
 from aicad.kernel.faces import volume
 from aicad.kits import mech
@@ -147,6 +147,44 @@ def test_it_moves_with_its_host():
     assert any(p is rig.on_it for p in rig.slide.moving)
 
 
+class Post(Part):
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(10 * mm, 10 * mm, 20 * mm)
+        self.bottom_frame = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="-z")
+        self.port("bottom", self.bottom_frame)
+        self.p_frame = Datum.frame(at=(30 * mm, 0 * mm, 20 * mm), normal="+z")
+        self.port("p", self.p_frame)
+
+
+class Marked(Base):
+    def build(self):
+        super().build()
+        self.mark_frame = Datum.frame(at=(100 * mm, 0 * mm, 0 * mm), normal="+z")
+        self.port("mark", self.mark_frame)
+
+
+class AtAPort(Assembly):
+    """A clip at a frame port of a post placed by a joint declared after the clip (Task 3 review I1)."""
+
+    def build(self):
+        self.base = Marked()
+        self.post = Post()
+        self.c1 = Clip("HT_MB3A", on=self.base, face="+z", at=self.post.p, along="x")
+        joint(self.base.mark, self.post.bottom)
+
+
+def test_a_clip_at_a_port_waits_for_that_ports_part():
+    """Its `at` port is read where its part lands: the post is jointed to x 100, so its port p (30mm along it) is at
+    x 130, and the clip sits there on the base's top, not at the port's unplaced x 30."""
+    result = build(AtAPort())
+    assert not [d for d in result.diagnostics if d.level == "error"], [d.message for d in result.diagnostics]
+    lo, hi = _box(result.built, "c1")
+    assert (lo[0] + hi[0]) / 2 == pytest.approx(130, abs=1e-6) and lo[2] == pytest.approx(0, abs=1e-6)
+
+
 def _refused(build_body) -> str:
     """The build's one error: `bad-clip`, at the Clip(...) line (a build reports a refusal, never raises it)."""
     cls = type("R", (Assembly,), {"build": build_body})
@@ -196,6 +234,13 @@ def test_its_refusals_name_the_fix():
         self.c = Clip("HT_157_04130", on=self.plate, face="+z", at=xyz(x=0 * mm, y=0 * mm), along="x")
 
     assert "the wall under HT_157_04130 is 0.5mm, under its 0.7mm panel minimum" in _refused(thin)
+
+    def half_a_point(self):  # Task 3 review m3: a missing in-plane coordinate was taken as 0
+        self.base = Base()
+        self.c = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=100 * mm), along="x")
+
+    assert "at=xyz(x=100mm) leaves out y, which lies in the +z face's plane: give it (at=xyz(x=100*mm, y=...); " \
+           "only the coordinate along the face's normal may be left out)" in _refused(half_a_point)
 
 
 @pytest.mark.parametrize("name, process, wall, words", [

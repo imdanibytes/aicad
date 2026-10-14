@@ -135,6 +135,24 @@ def test_a_chains_slots_are_read_and_placed_on():
 
     from aicad.parts import CableError, DragChain
 
+    chain = DragChain("IGUS_08_30_R48", stroke=300 * mm)
     with pytest.raises(CableError, match=r"a chain's slot: no waypoint \(the chain section already ends there\)"):
-        chain = DragChain("IGUS_08_30_R48", stroke=300 * mm)
         Cable("CF10_4X05C", ends=(chain.slot("z"), chain.slot("z")))
+    with pytest.raises(CableError, match=r"a chain's slot: no waypoint \(the chain section already ends there\)"):
+        Cable("CF10_4X05C", ends=(root.base.t, root.carriage.j), via=[chain.slot("z")])
+
+
+def test_a_slot_named_by_two_cables_is_refused_naming_both(monkeypatch):
+    """Task 5 review m4: two cables of one name riding one chain (each in its own sub-assembly) leave `slot("z")`
+    ambiguous: refused, naming both, never the first taken."""
+    from types import SimpleNamespace
+
+    from aicad.parts import DragChain, PartError
+    from aicad.parts import cable_checks
+
+    riding = (SimpleNamespace(name="z", path="m.left.z"), SimpleNamespace(name="z", path="m.right.z"))
+    monkeypatch.setattr(cable_checks, "chain_cables", lambda chain: riding)
+    slot = DragChain("IGUS_08_30_R48", stroke=300 * mm).slot("z")
+    with pytest.raises(PartError, match=r"2 cables named z ride .*\(m\.left\.z, m\.right\.z\): give the one you "
+                                        r"mean a name of its own"):
+        slot.resolved()

@@ -142,6 +142,19 @@ def _fix(value, spec: ClipSpec, source) -> str | None:
     return value
 
 
+def _in_plane(at: PartPoint, n, source) -> None:
+    """Refuse an `at` that leaves out a coordinate in the face's plane (only the one along its normal may be left out,
+    as L1's `bad-point`): it would sit at 0 there."""
+    missing = [axis for axis, c, k in zip("xyz", at.coords, n) if c is None and abs(abs(k) - 1) > 1e-9]
+    if missing:
+        given = [f"{axis}={c:g}*mm" for axis, c in zip("xyz", at.coords) if c is not None]
+        fill = [f"{axis}=..." for axis in missing]
+        raise ClipError(f"at={at} leaves out {' and '.join(missing)}, which {'lies' if len(missing) == 1 else 'lie'} in "
+                        f"the {direction_name(n)} face's plane: give {'it' if len(missing) == 1 else 'them'} "
+                        f"(at=xyz({', '.join(given + fill)}); only the coordinate along the face's normal may be left "
+                        f"out)", source=source)
+
+
 def _along(value, n, source) -> tuple:
     try:
         a = _AXES[value] if isinstance(value, str) and value in _AXES else direction(value, "Clip along", source)
@@ -200,6 +213,8 @@ class Clip(Part):
         if not isinstance(at, (PartPoint, Port)) and not getattr(at, "_aicad_slot_port", False):
             raise ClipError(f"at is a point in the host's axes (at=xyz(x=..., y=...), the one along the face's normal "
                             f"left out) or a frame port, got {value_text(at)}", source=source)
+        if isinstance(at, PartPoint):
+            _in_plane(at, n, source)
         a = _along(along, n, source)
         for name, value in (("_host", on), ("_face", n), ("_at", at), ("_along", a), ("_tie", _tie(tie, spec, source)),
                             ("_fix", _fix(fix, spec, source)), ("_clip_source", source)):

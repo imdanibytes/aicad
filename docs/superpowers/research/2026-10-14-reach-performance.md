@@ -115,3 +115,13 @@ The CLI on the branch, at a load of about 7:
 
 `designing-an-object/resources/when-to-build.md` has these numbers. The router's checks are now mostly its slides'
 sweeps: `check.Swept` about 25s and `check.RigidSweep` about 6s, against `reach` at about 11s.
+
+**After merging master's W1 (2026-10-14).** The router now has its seven cables: 250 checks, 42 of them `reach`.
+On the merged branch, at a load of about 7:
+
+- in-process, the build takes 45.2s, of which the checks are 39.7s: `check.Swept` 26.7s, `check.RigidSweep` 3.8s,
+  `check.Reach` 8.0s;
+- through the CLI, the router takes 48.0s cold, 43.5s after the tray edit and 1.4s cached;
+- `lib/stage.py` takes 5.5s cold and 5.0s after an edit.
+
+The 887 tests of the reach-using files, the fuzz property and `test_m2c_practice` pass.

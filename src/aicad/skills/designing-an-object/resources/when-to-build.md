@@ -11,7 +11,8 @@ is never a pass. Build at checkpoints, not after every edit.
 Wall time of `uv run aicad ...` in `examples/plotter` (56 parts, 145
 checks) and `examples/router` (68 parts, 156 checks), on an Apple M4 Max
 shared with other agents' builds (aicad at 4e9a5047, 2026-10-13; the
-router's builds again after `reach` was made faster, 2026-10-14). Cold:
+router's `build` rows again on 2026-10-14, after `reach` was made faster,
+with W1's cables: 250 checks). Cold:
 an empty `.aicad/cache`. Cached: the same command again, nothing changed.
 
 | command | plotter: cold, cached | router: cold, cached |
@@ -20,14 +21,14 @@ an empty `.aicad/cache`. Cached: the same command again, nothing changed.
 | `measure parts/X.py "..."` | about 4s, 1s | about 6s, 1s |
 | `render parts/X.py --no-checks` | about 5s, 2s | about 7s, 2s |
 | `build` of one axis alone | about 2s, 1s | about 6s, 1s |
-| `build parts/X.py`, the whole machine | about 47s, 1s | about 46s, 1s |
-| `build` of the machine after a one-line edit | about 48 to 50s | about 42s |
-| `build` of the axis alone after a one-line edit | about 3s | about 6s |
+| `build parts/X.py`, the whole machine | about 47s, 1s | about 48s, 1s |
+| `build` of the machine after a one-line edit | about 48 to 50s | about 44s |
+| `build` of the axis alone after a one-line edit | about 3s | about 5s |
 
 Where the time goes: the plotter's cold build spends about 45s of its 49s
 in the checks (the strokes' sweeps, `holds`, `belt_ok`) and about 2s
-making the geometry; the router's spends about 43s of its 49s in the
-checks (the slides' sweeps about 30s, `reach` about 11s) and about 4s on
+making the geometry; the router's spends about 40s of its 45s in the
+checks (the slides' sweeps about 30s, `reach` about 8s) and about 4s on
 the geometry. The cache keeps each part's geometry, but it keeps the
 checks' results only for the build as a whole, so a one-line edit runs
 every check again:
@@ -38,7 +39,8 @@ every check again:
 - changing one number in the plotter's own `checks()` remade 5 parts and
   still ran all 145 checks: about 48s;
 - widening the router's controller tray's standoffs remade 13 of its 68
-  parts and ran all 156 checks: about 42s.
+  parts and ran all 156 checks: about 88s (about 44s with its 250 checks
+  since `reach` was made faster).
 
 Bigger machines take minutes a build. Two rebuilds are free: one with
 nothing changed (about 1s: the results are replayed, failures too), and
@@ -113,7 +115,7 @@ its screws, its fits), and builds alone while you design it: `aicad build
 lib/stage.py` (a module ending `__main_part__ = Stage`) or `aicad build
 lib/axis.py:PenAxis` (one class of a module). The plotter's pen axis
 builds in about 2s against about 47s for the plotter; the router's stage
-in about 6s against about 46s. Keep it in `lib/`, as the examples do:
+in about 6s against about 48s. Keep it in `lib/`, as the examples do:
 `aicad test` builds every file in `parts/`.
 
 A sub-assembly alone checks only itself: the machine's checks (the strokes

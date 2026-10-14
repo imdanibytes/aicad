@@ -115,8 +115,10 @@ def _write(root: Path, state: dict) -> None:
     (root / "project.toml").write_text(f'[project]\nprocess = "fdm"\n\n[fdm]\nmin_wall = "{state["min_wall"]}mm"\n')
 
 
-def _build(root: Path, cache=None):
-    return build_file("parts/machine.py", root=root, cache=cache)
+def _build(root: Path, cache=None, only=None):
+    """Every build from this one line: the line that calls `build_file` is where the root part was made, which a
+    result may name, so it is keyed (`CheckStore._key`'s `made`)."""
+    return build_file("parts/machine.py", root=root, cache=cache, only=only)
 
 
 def _results(result) -> list:
@@ -285,6 +287,26 @@ def test_an_edit_and_its_undo_replay(machine):
     replayed, measured = _ran(edit(gap=2, reach=11))  # gap back: its first result replays
     assert "machine: gap(x.car.top, base.top)" in replayed
     assert measured == {"machine: reach(x.car.holes) at x.car at 11mm"}
+
+
+def test_a_partial_build_stores_and_replays_its_checks_but_never_passes_the_whole(machine):
+    """`--only`: the checks it keeps are keyed as in a full build (every check is still declared), so it replays
+    and stores them; it is never `ok` and stores no whole verdicts, and a full build after it replays its checks
+    one by one and measures what it skipped."""
+    root, cache, _ = machine
+    _write(root, {**START, "gap": 3, "reach": 12})
+    partial = _build(root, cache, only="gap")
+    replayed, measured = _ran(partial)
+    assert measured == {"machine: gap(x.car.top, base.top)"} and replayed == set()
+    assert partial.partial is not None and not partial.ok
+    again = _build(root, cache, only="gap")
+    assert _ran(again) == ({"machine: gap(x.car.top, base.top)"}, set())  # replayed, still partial
+    assert again.partial is not None and not again.ok
+    full = _build(root, cache)
+    replayed, measured = _ran(full)  # no whole verdicts were stored: each check looked up
+    assert measured == {"machine: reach(x.car.holes) at x.car at 12mm"}
+    assert "machine: gap(x.car.top, base.top)" in replayed
+    assert full.partial is None and _results(full) == _results(_build(root))
 
 
 def test_the_check_entries_are_kept_on_disk(tmp_path):

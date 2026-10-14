@@ -257,6 +257,81 @@ def test_a_clip_at_a_port_waits_for_that_ports_part():
     assert (lo[0] + hi[0]) / 2 == pytest.approx(130, abs=1e-6) and lo[2] == pytest.approx(0, abs=1e-6)
 
 
+class Below(Part):
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(400 * mm, 200 * mm, 12 * mm).at(0 * mm, 0 * mm, -52 * mm)
+        self.t_frame = Datum.frame(at=(-150 * mm, 0 * mm, (-40 + 3.5) * mm), normal="+x")
+        self.port("t", self.t_frame)
+
+
+class Rider(Carriage):
+    def build(self):
+        super().build()
+        self.j_frame = Datum.frame(at=(30 * mm, 0 * mm, (10 + 4.7 + 3.5) * mm), normal="-x")
+        self.port("j", self.j_frame)
+
+
+class Block(Part):
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(14 * mm, 9 * mm, 9 * mm)
+
+
+class Carrying(Assembly):
+    """A carriage sliding 10mm either way with an HT_MB4A on its top, a CF10_4X05C from a junction on it through the
+    clip and down to a terminal on a plate below; a block over the carriage's top beside the cable, 2mm clear of the
+    clip's +x side as built (`block_x`, its centre)."""
+
+    block_x = 23.0
+
+    def build(self):
+        self.below = Below()
+        self.carriage = Rider()
+        self.block = Block().at(self.block_x * mm, -9.5 * mm, 11 * mm)
+        self.on_it = Clip("HT_MB4A", on=self.carriage, face="+z", at=xyz(x=0 * mm, y=0 * mm), along="x")
+        self.slide = mech.Slide(self.carriage, along="+x", range=(-10 * mm, 10 * mm))
+        self.cable = Cable("CF10_4X05C", ends=(self.carriage.j, self.below.t), via=[self.on_it])
+
+    def checks(self):
+        yield mech.turns(self, self.slide)
+
+
+def test_a_pose_moves_the_clip_with_its_host():
+    """Task 3 review m6: the slide carries the clip, at every step: 10mm along, it meets the block it clears as built
+    (its +x side at 14mm, the block from 16mm); with the block 30mm further on, nothing meets."""
+    [check] = build(Carrying()).checks
+    assert not check.passed and "carrying.on_it and carrying.block touch or overlap" in check.message, check.message
+    [check] = build(type("Far", (Carrying,), {"block_x": 53.0})()).checks
+    assert check.passed, check.message
+
+
+def test_turns_never_sweeps_a_cable_against_its_own_clip():
+    """Task 3 review m6: the cable rests on its clip (its axis at H + d/2) at every step; turns re-solves it and leaves
+    its own clip out of its sweep (their fit is cables_ok's), and still sweeps it against the rest."""
+    from aicad.kits.mech.checks import _belt_pairs
+
+    part = type("Far", (Carrying,), {"block_x": 53.0})()
+    part.record()
+    pairs = {(a.name, b.name) for a, b in _belt_pairs(part, (part.cable,), ())}
+    assert ("cable", "on_it") not in pairs and ("cable", "block") in pairs, pairs
+    [check] = build(part).checks
+    assert check.passed and "re-solved at every step" in check.message, check.message
+
+
+def test_holds_leaves_the_clips_out(rig):
+    """Task 3 review m6: a clip carries no load between parts, and its mount is cut for it: holds' connection graph
+    has the base, the plate and the upright, never the clips (nor the cable)."""
+    from aicad.kernel.connections import Graph
+    from aicad.kernel.units import view
+
+    assert set(Graph(view(rig.built)).kids) == {"base", "plate", "upright"}
+
+
 def _refused(build_body) -> str:
     """The build's one error: `bad-clip`, at the Clip(...) line (a build reports a refusal, never raises it)."""
     cls = type("R", (Assembly,), {"build": build_body})

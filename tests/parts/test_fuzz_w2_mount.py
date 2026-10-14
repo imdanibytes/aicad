@@ -62,11 +62,17 @@ def test_a_screw_mount_never_runs_past_the_wall(name, process, wall):
     assert plan.screw is not None and any(item == plan.screw for item, _ in plan.buy)
 
 
-@given(st.sampled_from(sorted(TIES)), st.floats(4.0, 40.0), st.floats(1.0, 20.0), st.booleans())
+@given(st.sampled_from(sorted(TIES)), st.floats(1.0, 40.0), st.floats(1.0, 20.0), st.booleans())
 def test_a_tie_slots_bridge_is_never_under_its_floor(tie, wall, bundle, up):
+    """Refused exactly where the wall can't hold its bridge, its tie's channel and the floor under it (Task 3 review
+    m6: the refused branch asserted nothing)."""
     plan = clr.mount_plan(CLIPS["TIE_SLOT"], None, TIES[tie], "fdm", wall, across_layers=up, bundle=bundle)
+    _, channel = clr.tie_slot(TIES[tie].width.value, TIES[tie].thickness.value)
+    need = clr.BRIDGE_MIN.value + channel + clr.UNDER_CHANNEL.value
+    assert (plan.refused is not None) == (wall < need - 1e-9), (wall, need, plan.refused)
     if plan.refused is not None:
-        assert wall < clr.BRIDGE_MIN.value + plan.extra.get("slot", (0, 1.7))[1] + 1.0 + 1e-9 or "wall" in plan.refused
+        assert plan.refused.startswith(f"the wall under the tie slot is {wall:g}mm") and f"need {need:g}mm" in \
+            plan.refused, plan.refused
         return
     assert plan.extra["bridge"] >= clr.BRIDGE_MIN.value - 1e-9
     section, need = plan.leg

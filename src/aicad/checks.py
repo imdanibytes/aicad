@@ -743,7 +743,8 @@ class Reach(Declaration):
     direct child) and ports (a direct child's frame port carrying a screw as its hardware) whose screws are driven;
     `tool` (None: by each screw); `room` (mm, or None: the tool's own); `at` a `Moved`, or None as placed, or an
     `AnyOf` (E1: each screw reachable in one of its positions at least); `without` the children left out of the
-    tool's way (E1: a cover off; never a target's own holder). Measured on the placed assembly (`kernel.access`)."""
+    tool's way (E1: a cover off; never a target's own holder); `cables` whether the cables are in the tool's way
+    (False: fitted last and pushed aside, left out). Measured on the placed assembly (`kernel.access`)."""
 
     targets: tuple = ()
     tool: object = None
@@ -751,13 +752,15 @@ class Reach(Declaration):
     at: object = None
     without: tuple = ()  # E1: the parts left out of the tool's way (a cover off)
     desk: bool = True  # A1: the plane under the feet is solid (False: a screw driven at the bench)
+    cables: bool = False  # the cables in the tool's way (False: they go in last, left out)
 
     def default_name(self) -> str:
         names = ", ".join(_feature_name(t) if not isinstance(t, Port) else f"{short_name(t.owner)}.{t.name}"
                           for t in self.targets)
         off = f" without {', '.join(short_name(p) for p in self.without)}" if self.without else ""
         bench = "" if self.desk else " at the bench"  # A1: desk=False
-        return f"reach({names})" + (f" at {self.at.label}" if self.at is not None else "") + off + bench
+        wired = " with cables" if self.cables else ""
+        return f"reach({names})" + (f" at {self.at.label}" if self.at is not None else "") + off + bench + wired
 
 
 @declares

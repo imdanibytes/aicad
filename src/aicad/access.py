@@ -240,7 +240,7 @@ def any_of(positions) -> AnyOf:
 
 
 @declares
-def reach(holes, tool=None, room=None, *, at=None, without=None, desk=True, name: str | None = None):
+def reach(holes, tool=None, room=None, *, at=None, without=None, desk=True, cables=False, name: str | None = None):
     """Each screw of `holes` can be driven (D1 spec §3): `holes` a `hole.clearance` Holes of a direct child (each of
     its holes; a part pattern instance's too), a direct child's frame port whose `hardware` is a screw (a coupler's
     `set_a`), a hole-pattern port of such Holes (a servo's `tabs`, a board's `mounting`), or a list of them; `tool`
@@ -261,7 +261,10 @@ def reach(holes, tool=None, room=None, *, at=None, without=None, desk=True, name
     pattern) whose screws it reaches. A machine standing on feet (`aicad.parts.Foot` below this assembly) stands on a
     desk (A1): a tool reaching below the plane under its lowest foot (the feet taken to point down: the plane is
     level) is blocked by it ("drive it from above, or at the bench before the machine stands"); `desk=False` leaves
-    it out, for a screw driven at the bench, and the check says so."""
+    it out, for a screw driven at the bench, and the check says so. Cables (`aicad.parts.Cable`, a drag chain's
+    riders too) are left out of the tool's way and off the head's seat: they go in after the screws are driven, and a
+    key pushes one aside; `cables=True` puts them in, for a screw driven with them fitted ("with cables"). Drag
+    chains and clips are parts fitted before the cables: they stay in the way."""
     from aicad.checks import Moved, Reach, combine
     from aicad.core.features import Holes
     from aicad.core.part import Port
@@ -306,8 +309,11 @@ def reach(holes, tool=None, room=None, *, at=None, without=None, desk=True, name
     if at is not None and not isinstance(at, (Moved, AnyOf)):
         raise _bad(f"reach at= takes a position, slide.to(70*mm) (a Moved), a list of them, or any_of([...]), got "
                    f"{value_text(at)}", source)
+    if not isinstance(cables, bool):
+        raise _bad(f"reach cables= is True or False (True: the cables in the tool's way, fitted before the screws "
+                   f"are driven), got {value_text(cables)}", source)
     return Reach(tuple(targets), tool, _room(room, source), at, _without(without, targets, source), bool(desk),
-                 name=name, source=source)
+                 cables, name=name, source=source)
 
 
 def _without(without, targets, source) -> tuple:

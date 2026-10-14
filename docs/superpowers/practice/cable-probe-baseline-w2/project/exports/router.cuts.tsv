@@ -1,0 +1,25 @@
+# router: cut list: lengths from cables_ok's records; bands IPC/WHMA-A-620 (+, all -0)
+# warnings: chain-separator at router (allowed: series 08's separator thickness is unpublished; the slots take 23 of the 30mm inner width, so a separator up to 3.5mm passes, and igus' separators are thinner than that (typical, unverified)): cables_ok(x.chain): width
+cable	spec	cores	mm2	od mm	free mm	worst pose	bound mm	shortest pose	slack	chain mm	in-chain band	clamps mm	end a	end a mm	end b	end b mm	loop mm	cut mm	band mm	clamp marks from end a	g/m	weight g
+router.spindle_cable	CF10_4G15C	4	1.5	9 (sourced)	993.6	-o z_pos=-40mm	0.5	-o z_pos=40mm	0.05 (typical)	360	±9.4mm	0		0 (none: its lead starts there)	FERRULE_15	15 (sourced)	0	1420	51	x.chain.moving 433.9mm; x.chain.fixed 793.9mm	144	204.5
+router.x_cable	CF10_4X05C	4	0.5	7 (sourced)	843.7	as built	0	as built	0.05 (typical)	0		0		0 (none: its lead starts there)	JST_XH	10 (typical)	0	900	51		68	61.2
+router.x_lim_cable	CF9_3X014	3	0.14	4 (sourced)	317.3	as built	0	as built	0.05 (typical)	0		0	SOLDER_LUG	8 (typical)	JST_XH	10 (typical)	0	360	51		15	5.4
+router.y_lead	LEAD_23HS22	4		4 (typical)	164.5	as built	0	as built		0		0		0 (none: its lead starts there)	JST_XH	10 (typical)	0	300 (stock: not cut)				
+router.y_lim_cable	CF9_3X014	3	0.14	4 (sourced)	44.5	as built	0	as built	0.05 (typical)	0		0	SOLDER_LUG	8 (typical)	JST_XH	10 (typical)	0	70	25		15	1.1
+router.z_cable	CF10_4X05C	4	0.5	7 (sourced)	713	as built	0	as built	0.05 (typical)	360	±12.6mm	0		0 (none: its lead starts there)	JST_XH	10 (typical)	0	1120	51	x.chain.moving 165.6mm; x.chain.fixed 525.6mm	68	76.2
+router.z_lim_cable	CF9_3X014	3	0.14	4 (sourced)	677	as built	0	as built	0.05 (typical)	360	±17.3mm	0	SOLDER_LUG	8 (typical)	JST_XH	10 (typical)	0	1090	51	x.chain.moving 151.5mm; x.chain.fixed 511.5mm	15	16.4
+
+# to buy
+item	quantity	unit
+CF10_4G15C	1.47	m
+CF10_4X05C	2.12	m
+CF9_3X014	1.65	m
+FERRULE_15	4	ferrules
+JST_XH	6	terminals
+SOLDER_LUG	3	terminals
+# not bought by the metre: router.y_lead (LEAD_23HS22, 300mm stock lead)
+# metres: each cut plus its A-620 band (a cut may come out that much long, never short); terminals one per cable end, their crimp contacts not listed; ferrules one on each conductor
+
+# chains
+chain	spec	layout	slots	separator	fill
+router.x.chain	IGUS_08_30_R48	| CF10_4G15C | sep | CF9_3X014 | sep | CF10_4X05C |	CF10_4G15C 10mm, CF9_3X014 5mm, CF10_4X05C 8mm	unpublished	25%

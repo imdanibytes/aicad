@@ -76,7 +76,8 @@ names one; otherwise read it by name).
    state the load on a face port at the same interface, the face the holes
    pass through (`self.port("wall", self.plate.side["back"], load="up")`).
 5. **Check.** Build at checkpoints, not after every edit: a build runs every
-   check (about 47s for the plotter example, a `measure` about 4s), so settle
+   check over what changed (an edit to a part reruns its machine's checks:
+   about 45s for the plotter example, a `measure` about 4s), so settle
    each edit with `measure` or `render`, build once a batch is done, and fix
    every failure it lists before the next (`resources/when-to-build.md`).
    Add a `check()` for each rule aicad does not measure, with the rule in its

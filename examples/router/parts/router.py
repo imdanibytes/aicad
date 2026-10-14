@@ -83,8 +83,8 @@ chain's fixed end to the upright, over 250mm (IET, d ≤ 9mm) with no face under
 over its back edge), so the beam clip went on the beam's top and the drop 15mm lower (z 285 from 300: the span from the
 beam clip down to the drop must clear the beam, which it does not at 300 or at 270); and X's run along the base's
 front edge ran 424.5mm between its corner and left clips, for which span offered an HT_MB4A at x 46.2, pasted as
-offered (`x_cable_c1`; W2 fix E2: there it ran 1105mm³ into Y's bed, which no rule read then: it sits 8.6mm further
-out now, on a 40 x 9mm tab of the base's front edge, clear of the bed). Y's lead leaves its motor toward -x to a
+offered (`x_cable_c1`; W2 fix E2: there it ran 1105mm³ into Y's bed, which no rule read then: it sits 11.4mm further
+out now, on a 40 x 12mm tab of the base's front edge, 3mm clear of the bed). Y's lead leaves its motor toward -x to a
 junction on the base behind the motor plate, its cable along the base's back edge on an adhesive HT_MB3A and on into
 the chain cables' foot clip, then to the board's back edge; X's lead leaves its motor toward the front to a junction on the right
 upright's front face, its cable down that face onto four HT_MB4A along the base's right side and front edge (the base
@@ -180,7 +180,7 @@ X_JOIN = (3.5 * mm, 150 * mm)  # X's junction on the right upright's front face:
 CF9_R = 2.75 * mm                  # a CF9_4X05's radius: its centre over the base where it lies on it
 FRONT_RUN = BASE_Y0 + 16 * mm      # X's cable along the base's front edge, between it and Y's bed's front end (y -250)
 X_C1 = 46.2 * mm                   # W2 fix E2: X's run's middle clip, on a tab of the base ...
-TAB = (40 * mm, 9 * mm)            # ... 40 x 9mm out of its front edge
+TAB = (40 * mm, 12 * mm)           # ... 40 x 12mm out of its front edge (W2 fix E3: 3mm clear of Y's bed)
 BACK_RUN = BASE_Y1 - 5 * mm        # Y's along its back edge, behind Y's motor plate (y 262.2), under Y's motor (z 7.8)
 # W1 Step 7: the junction where Y's stock lead meets its extension, on the base (a JST_XH housing on it)
 BASE_JOINS = {"y_join": ((-130 * mm, BACK_RUN, CF9_R), "-x")}
@@ -387,7 +387,7 @@ class Base(Part):
     def build(self):
         self.plate = Box(BASE_X1 - BASE_X0, BASE_Y1 - BASE_Y0, 12 * mm).at(
             (BASE_X0 + BASE_X1) / 2, (BASE_Y0 + BASE_Y1) / 2, -12 * mm)
-        # W2 fix E2: a tab 9mm out of the front edge under x_cable_c1, whose 28mm footprint fits nowhere between the
+        # W2 fix E2: a tab 12mm out of the front edge under x_cable_c1, whose 28mm footprint fits nowhere between the
         # edge and Y's bed (y -250) on X's run
         self.tab = Box(TAB[0], TAB[1], 12 * mm).at(X_C1, BASE_Y0 - TAB[1] / 2, -12 * mm)
         self.top = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
@@ -453,8 +453,9 @@ class Router(Assembly):
         # span's proposal between them), Y's on an adhesive HT_MB3A along the back edge (its 36 g/m: a few grams a
         # span, of the 63g 3M's rule gives a 19mm base), then into the chain cables' foot clip with them. Measured:
         # x_drop's y 20 is one of a range (-30 to 50 build clean; at 60 the span from the junction on the upright's
-        # front face runs into the upright, x.mplate); x_corner's FRONT_RUN + 45 likewise (+10 to +45 build clean;
-        # at +55 the span on to x_cable_c1 runs into Y's bed); x_left's -180 likewise (-150 and -210 build clean)
+        # front face runs into the upright, x.mplate); x_corner's FRONT_RUN + 45 likewise (0 to +60 build clean,
+        # measured at 0, +10 and +45 to +60 by 5, with x_cable_c1 3mm clear of Y's bed: W2 fix E3; at +70 the span on
+        # to x_cable_c1 runs into Y's bed); x_left's -180 likewise (-150 and -210 build clean)
         self.x_drop = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=UP_R - X_JOIN[0], y=20 * mm), along="y",
                            fix="screw")
         self.x_corner = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=UP_R - X_JOIN[0], y=FRONT_RUN + 45 * mm),
@@ -464,8 +465,9 @@ class Router(Assembly):
         # W2 Task 8: span's proposal, pasted as offered (its span from x_corner to x_left 424.5mm, over 250mm), at y
         # -255.6. W2 fix E2: there it ran 1105mm³ into Y's bed (no rule read a clip's neighbours then: its clear rule
         # fails it now, and span offers none on the run: no row fits between the base's edge and the bed), so it sits
-        # 8.6mm further out, on the base's tab, 0.6mm clear of the bed, the run bending out to it
-        self.x_cable_c1 = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=X_C1, y=BASE_Y0 + 7.4 * mm), along="x",
+        # further out, on the base's tab, the run bending out to it: 3mm clear of the bed (W2 fix E3; 0.6mm at first,
+        # too little for a moulded clip on a bed screwed through clearance holes)
+        self.x_cable_c1 = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=X_C1, y=BASE_Y0 + 5 * mm), along="x",
                                fix="screw")
         self.x_cable = Cable("CF9_4X05", ends=(self.x.mplate.x_join, self.tray.x_motor),
                              via=[self.x_drop, self.x_corner, self.x_cable_c1, self.x_left])

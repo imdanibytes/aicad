@@ -69,6 +69,11 @@ class BuildResult:
     `{"hits": [part paths], "misses": [part paths]}` for a build given a
     cache (empty lists when it failed before evaluating anything, e.g. a
     loading error; a part whose own body failed is a miss), else None.
+    `check_cache` is, for a build that ran its checks one by one through the
+    check cache (`aicad.check_cache`: its whole verdicts missed), `{"hits",
+    "misses", "uncached"}`: the checks replayed, measured and stored, and
+    measured but not stored (with why), each `"<part>: <label>"`; else None.
+    `to_dict()` leaves it out.
     `root` is the project root (`build_file()` sets it): the text form shows
     sources relative to it, or to the working directory when it is None.
     `tree` is the recorded part tree (`aicad.tree.part_tree`), partial when
@@ -106,6 +111,7 @@ class BuildResult:
     partial: Partial | None = None
     # the build's wall time (s), which `build()` sets; None for a result made by hand
     seconds: float | None = field(default=None, repr=False)
+    check_cache: dict | None = field(default=None, repr=False)
 
     @property
     def slowest(self) -> dict | None:
@@ -197,6 +203,9 @@ def build(
 
     `cache` is an `aicad.cache.BuildCache`: each part whose key hits takes
     its local body from it, and `BuildResult.cache` lists the hits and misses.
+    A build whose every part hits replays its whole verdicts; any other
+    replays each check whose own inputs are unchanged (`aicad.check_cache`)
+    and lists them in `BuildResult.check_cache`.
 
     With `debug`, each error diagnostic made from an exception carries
     `detail`: its formatted exception chain (the raw kernel exception
@@ -321,7 +330,8 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
         reads = []
         token = verdicts._reads.set(reads)
         try:
-            diagnostics, checks, linted, partial = _verdicts(part, built, profile, debug, checking, chosen)
+            diagnostics, checks, linted, partial = _verdicts(part, built, profile, debug, checking, chosen, cache,
+                                                             stats)
         finally:
             verdicts._reads.reset(token)
         _store_verdicts(cache, key, part, diagnostics, checks, linted, reads)
@@ -336,19 +346,26 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
     with span("build.tree"):
         tree = part_tree(part, profile, evaluated_placements(built), removed_volumes(built), meeting_records(built),
                          _load_angles(built))
+    check_stats = stats.pop("checks", None) if stats is not None else None
     return _with_guides(BuildResult(built, _apply_allows(part, diagnostics, report_unused=linted and every),
-                                    checks, stats, tree=tree, profile=profile, checked=checked, partial=partial), part)
+                                    checks, stats, tree=tree, profile=profile, checked=checked, partial=partial,
+                                    check_cache=check_stats), part)
 
 
 def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking: bool = True,
-              chosen: CheckFilter | None = None) -> tuple[list, list, bool, Partial | None]:
+              chosen: CheckFilter | None = None, cache=None,
+              stats: dict | None = None) -> tuple[list, list, bool, Partial | None]:
     """`(diagnostics, checks, linted, partial)`: the lints, checks and card
     rules of `built` (the lints alone when not `checking`). Lints and checks
     fail separately: an error in one keeps the other. `linted` is False when
     the lints raised. With `chosen` (`--only`, `--skip`) only the checks and
     card rules it keeps run, once every name is known, and `partial` is their
     record; a prefix that starts no name refuses them all (`unknown-check`,
-    no check run, `partial` None)."""
+    no check run, `partial` None). With a `cache` that keys verdicts, each
+    check whose own key it holds is replayed (`aicad.check_cache`; a partial
+    build's too: a check is keyed as in a full build), and `stats["checks"]`
+    lists the replayed, measured and unkeyed checks (`{"hits", "misses",
+    "uncached"}`), which `_build` moves to `BuildResult.check_cache`."""
     diagnostics: list[Diagnostic] = []
     checks: list[CheckResult] = []
     linted = True
@@ -371,11 +388,14 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
         chose["names"] = every
         return chosen.wants
 
+    store = _check_store(cache, profile)
     try:
         with span("build.checks"):
-            checks = run_checks(built, profile, on_error=_check_error, select=select if chosen else None)
+            checks = run_checks(built, profile, on_error=_check_error, select=select if chosen else None, store=store)
     except Exception as err:
         diagnostics.append(_diagnostic_or_raise(err, part, debug))
+    if store is not None and stats is not None:
+        stats["checks"] = {"hits": store.hits, "misses": store.misses, "uncached": store.uncached}
     if chosen is not None and "names" not in chose:  # refused, or failed before choosing: nothing chosen runs
         return diagnostics, checks, linted, None
     try:  # the card rules (M2e): a fault here never loses the checks above
@@ -388,6 +408,16 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
         return diagnostics, checks, linted, None
     skipped = sum(not chosen.wants(n) for n in chose["names"])
     return diagnostics, checks, linted, Partial(chosen, len(checks), len(checks) + skipped, tuple(chose["names"]))
+
+
+def _check_store(cache, profile: Profile):
+    """The check cache's store for one run (`aicad.check_cache.CheckStore`), for a cache that keys verdicts
+    (`BuildCache`); None for none."""
+    if getattr(cache, "verdict_key", None) is None:
+        return None
+    from aicad.check_cache import CheckStore
+
+    return CheckStore(cache, profile)
 
 
 def _check_warnings(checks: list[CheckResult]) -> list[Diagnostic]:

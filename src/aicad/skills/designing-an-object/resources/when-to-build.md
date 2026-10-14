@@ -1,10 +1,11 @@
 # When to build
 
 `aicad build` answers one question: does the design pass? It runs every
-check, and on a machine the checks take most of its time. A question about
-shape or placement has a faster answer, and so does a question about one
-kind of check: `--only` and `--skip` run some checks, a partial build that
-is never a pass. Build at checkpoints, not after every edit.
+check whose inputs changed, and on a machine the checks take most of its
+time. A question about shape or placement has a faster answer, and so does
+a question about one kind of check: `--only` and `--skip` run some checks,
+a partial build that is never a pass. Build at checkpoints, not after every
+edit.
 
 ## What each command costs
 
@@ -22,25 +23,40 @@ an empty `.aicad/cache`. Cached: the same command again, nothing changed.
 | `render parts/X.py --no-checks` | about 5s, 2s | about 7s, 2s |
 | `build` of one axis alone | about 2s, 1s | about 6s, 1s |
 | `build parts/X.py`, the whole machine | about 47s, 1s | about 48s, 1s |
-| `build` of the machine after a one-line edit | about 48 to 50s | about 44s |
+| `build` of the machine after a one-line edit | about 4s to 45s | about 2s to 30s |
 | `build` of the axis alone after a one-line edit | about 3s | about 5s |
 
 Where the time goes: the plotter's cold build spends about 45s of its 49s
 in the checks (the strokes' sweeps, `holds`, `belt_ok`) and about 2s
 making the geometry; the router's spends about 40s of its 45s in the
 checks (the slides' sweeps about 30s, `reach` about 8s) and about 4s on
-the geometry. The cache keeps each part's geometry, but it keeps the
-checks' results only for the build as a whole, so a one-line edit runs
-every check again:
+the geometry.
 
-- moving one belt clip 1mm in the plotter's `lib/axis.py` remade 24 of
-  its 56 parts (every part made in that file, and the plotter and its base,
-  which import it) and ran all 145 checks: about 50s, as long as cold;
-- changing one number in the plotter's own `checks()` remade 5 parts and
-  still ran all 145 checks: about 48s;
-- widening the router's controller tray's standoffs remade 13 of its 68
-  parts and ran all 156 checks: about 88s (about 44s with its 250 checks
-  since `reach` was made faster).
+The cache keeps each part's geometry and each check's result. A check
+reads the whole tree of the part whose `checks()` declares it: it runs
+again when anything in that tree changed (a shape, a place, a hole, a
+slide's range) or its own declaration did, and is replayed otherwise. So
+an edit inside `checks()` runs only the checks it changed, and an edit to
+one part runs the checks of the assemblies that hold it. Measured on the
+same machine, busier, before `reach` was made faster (aicad at 559cce96,
+2026-10-14: a cold build there took 77s for the plotter, 112s for the
+router):
+
+- changing one number in the plotter's own `checks()` (a `reach`'s pose)
+  ran that one check and replayed 140: about 4s;
+- changing a `screw_fits` length in the router's `checks()`: about 2s;
+  changing its `turns`' allowance ran that sweep of all three axes alone:
+  about 26s;
+- widening the router's controller tray ran the router's own checks (they
+  read the whole machine) and the tray's, 29, and replayed the three
+  stages' 121: about 39s;
+- raising the plotter's pen sleeve's collar 0.5mm in `lib/axis.py` ran the
+  pen axis' checks and the plotter's own (its strokes, `holds` and
+  `belt_ok` read every part), 79, and replayed the bed axis' and the
+  base's 62: about 73s, nearly as long as cold.
+
+A sub-assembly's own checks are replayed while you edit elsewhere; a
+machine's own checks read every part, so an edit to any part runs them.
 
 Bigger machines take minutes a build. Two rebuilds are free: one with
 nothing changed (about 1s: the results are replayed, failures too), and
@@ -139,7 +155,7 @@ Build the whole machine:
 
 Between checkpoints, settle each edit with `measure` or `render`: whether
 a moved clip clears its neighbour is a `measure` (about 4s), not a build
-(about 50s).
+(about 45s: the clip's axis and the machine's own checks run again).
 
 ## Read every failure, then fix them as a batch
 

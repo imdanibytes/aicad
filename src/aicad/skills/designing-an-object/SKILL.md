@@ -75,8 +75,8 @@ names one; otherwise read it by name).
    port (`self.port("fixings", self.screws, hardware=M4)`) takes no `load=`:
    state the load on a face port at the same interface, the face the holes
    pass through (`self.port("wall", self.plate.side["back"], load="up")`).
-5. **Check.** Build at checkpoints, not after every edit: a build runs every
-   check (about 47s for the plotter example, a `measure` about 4s), so settle
+5. **Check.** Build at checkpoints, not after every edit: a build reruns the
+   checks over what changed (a part edit: the plotter's 45s, a `measure` 4s), so settle
    each edit with `measure` or `render`, build once a batch is done, and fix
    every failure it lists before the next (`resources/when-to-build.md`).
    Add a `check()` for each rule aicad does not measure, with the rule in its

@@ -887,8 +887,10 @@ class Part(Node):
         `check("reach", ok)`, ...). Runs after evaluation; the default has none.
 
         A build whose parts all hit the build cache replays its checks'
-        results without running them, so checks must depend only on what the
-        cache keys (params, sources, the profile, project files read with
+        results without running them, and any other build replays each check
+        whose part's evaluated subtree, declaration and profile are unchanged
+        (`aicad.check_cache`), so checks must depend only on what the cache
+        keys (params, sources, the profile, project files read with
         `read_project_file()`), never on the environment, the clock or a file
         opened directly."""
         return ()

@@ -25,6 +25,10 @@ as `read_project_file` would read it; any other is a miss. The paths are
 absolute, which is safe because each part key holds its load root: a
 project copied with its cache is keyed apart from the original.
 
+The check cache (`aicad.check_cache`) stores each check's result on its own
+in the same form (`dump_check`, `load_check`), with the project files that
+check read, for a build whose whole verdicts miss.
+
 Pure Python: never imports OCP or the kernel."""
 import hashlib
 import json
@@ -86,6 +90,16 @@ _CHECK = ("name", "path", "status", "message", "measured", "expected", "source",
           "local_location", "warns")
 
 
+def _check_entry(c: CheckResult) -> dict:
+    return {**{f: _value(getattr(c, f)) for f in _CHECK}, "ports": [str(p) for p in c.ports],
+            "inputs": [[i.name, _value(i.value), i.provenance, i.source] for i in c.inputs]}
+
+
+def _check_back(c: dict) -> CheckResult:
+    return CheckResult(**{f: _back(c[f]) for f in _CHECK}, ports=tuple(c["ports"]),
+                       inputs=tuple(Input(n, _back(v), p, s) for n, v, p, s in c["inputs"]))
+
+
 def dump(diagnostics: list[Diagnostic], checks: list[CheckResult], linted: bool,
          covered: list[list[int]], reads: list[list[str | None]]) -> bytes | None:
     """The entry for these verdicts; `covered[i]` the indices of the scoped
@@ -99,9 +113,7 @@ def dump(diagnostics: list[Diagnostic], checks: list[CheckResult], linted: bool,
             "reads": [list(r) for r in dict.fromkeys(tuple(r) for r in reads)],
             "diagnostics": [{**{f: _value(getattr(d, f)) for f in _DIAGNOSTIC}, "covered": c}
                             for d, c in zip(diagnostics, covered, strict=True)],
-            "checks": [{**{f: _value(getattr(c, f)) for f in _CHECK}, "ports": [str(p) for p in c.ports],
-                        "inputs": [[i.name, _value(i.value), i.provenance, i.source] for i in c.inputs]}
-                       for c in checks],
+            "checks": [_check_entry(c) for c in checks],
         }, separators=(",", ":")).encode("utf-8")
     except _Unstorable:
         return None
@@ -132,9 +144,37 @@ def load(data: bytes) -> tuple[list[Diagnostic], list[CheckResult], bool, list] 
             return None
         diagnostics = [Diagnostic(**{f: _back(d[f]) for f in _DIAGNOSTIC}, flags=Covered(d["covered"]))
                        for d in entry["diagnostics"]]
-        checks = [CheckResult(**{f: _back(c[f]) for f in _CHECK}, ports=tuple(c["ports"]),
-                              inputs=tuple(Input(n, _back(v), p, s) for n, v, p, s in c["inputs"]))
-                  for c in entry["checks"]]
+        checks = [_check_back(c) for c in entry["checks"]]
         return diagnostics, checks, bool(entry["linted"]), entry["reads"]
+    except Exception:  # builtin-ok: an entry that does not read is a miss
+        return None
+
+
+# --- one check's result (`aicad.check_cache`) ------------------------------------------------------------------------
+
+CHECK_FORMAT = 1
+
+
+def dump_check(check: CheckResult, reads: list[list[str | None]]) -> bytes | None:
+    """The check cache's entry for one result (`aicad.check_cache`), with the project files the check read
+    (`_reads`); None when a value cannot be stored exactly."""
+    try:
+        return json.dumps({
+            "check_format": CHECK_FORMAT,
+            "reads": [list(r) for r in dict.fromkeys(tuple(r) for r in reads)],
+            "check": _check_entry(check),
+        }, separators=(",", ":")).encode("utf-8")
+    except _Unstorable:
+        return None
+
+
+def load_check(data: bytes) -> tuple[CheckResult, list] | None:
+    """`(result, reads)` of a check cache entry; None for one that does not read (another format, corrupt, not a
+    check's) or whose check read a project file that has changed since."""
+    try:
+        entry = json.loads(data)
+        if entry["check_format"] != CHECK_FORMAT or not _unchanged(entry["reads"]):
+            return None
+        return _check_back(entry["check"]), entry["reads"]
     except Exception:  # builtin-ok: an entry that does not read is a miss
         return None

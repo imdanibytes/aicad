@@ -12,7 +12,7 @@ from aicad.cli import main
 from aicad.help_pages import TOPICS, topic_text
 from aicad.parts import cable_rules as cr
 from aicad.parts import clip_rules as clr
-from aicad.parts.help import CLIP_EXAMPLE, PROPOSAL, cables_text, clips_text
+from aicad.parts.help import CLIP_EXAMPLE, PROPOSAL, PROPOSAL_SHARED, cables_text, clips_text
 
 REPO = Path(__file__).parent.parent
 GUIDE = REPO / "docs" / "guide"
@@ -67,6 +67,24 @@ def test_the_page_names_every_family_and_row():
         assert name in text, name
 
 
+def test_the_page_answers_a_newcomer_choosing_and_declaring_a_clip():
+    """Fix batch F (T9 m2, m5; fix D: the pocket's overhang, the Clip line): how to choose a row (host and fixing, then
+    the bundle, then the catalogue), that a refusal at the Clip line cannot check the mount, the back pocket's
+    overhang warning with its fixes and the allow that works, and when a clip registers its mount."""
+    text = _flat(clips_text())
+    for words in ("Choosing a row: by the host and its fixing, then the bundle, then the catalogue.",
+                  "1. The host's process and how the clip is fixed.", "2. The bundle.",
+                  "3. Declare the smallest row that fits and build",
+                  "so a refusal there cannot check the row's mount (its wall, its engagement, its footprint on the face)",
+                  "A back pocket roofs 10.3 to 12.5mm across", "the 10mm a printed bridge spans",
+                  "a printed host thicker than the panel warns potential-overhang on it",
+                  "a fir tree in a blind hole (no pocket), a TIE_SLOT, or the host printed with that face up",
+                  'allow("potential-overhang", on=self.mid_mount, reason="10.9mm bridge"); on=self.mid, the clip, does not '
+                  "silence it", "a clip with a mount (a push, screw or tie-slot row, or fix=\"screw\") registers it as "
+                  "mid_mount", "screw_base (a tie mount screwed through its hole, no tape)"):
+        assert words in text, words
+
+
 def test_the_page_offers_the_cheapest_missing_measurement():
     text = _flat(clips_text())
     assert "Print a 6.4mm hole over a 3mm web, and a tie slot, each way up" in text
@@ -108,6 +126,27 @@ def test_the_pages_proposal_is_what_span_prints():
     span = {c.name: c for c in build(_run(both.replace("via=[self.mid]", "via=[]"))).checks}["cables_ok(spindle): span"]
     assert not span.passed and "no face under it within its clip's axis height" in span.message, span.message
     assert "no face under it within its clip's axis height" in _flat(clips_text())
+    assert "No clip offered" in clips_text() and "fails span with a message that begins" in _flat(clips_text())
+
+
+def test_the_pages_shared_proposal_is_what_span_prints_in_every_members_line():
+    """Fix batch E, fix batch F: the worked run with its clip made two (mid at x 150mm, end at x -150mm, both cables
+    through both) has a span they share, 300mm over IET's 250mm: it gets ONE clip for their bundle, the page's lines word
+    for word, in both cables' span lines; pasted as printed (the clip once, each via edit) it passes."""
+    two = CLIP_EXAMPLE.replace(
+        'self.mid = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=0 * mm, y=0 * mm), along="x", fix="screw")',
+        'self.mid = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=150 * mm, y=0 * mm), along="x", fix="screw")\n'
+        '        self.end = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=-150 * mm, y=0 * mm), along="x", fix="screw")'
+    ).replace("via=[self.mid]", "via=[self.mid, self.end]")
+    checks = {c.name: c for c in build(_run(two)).checks}
+    printed = " ".join(line.strip() for line in PROPOSAL_SHARED)
+    for cable in ("spindle", "motor"):
+        span = checks[f"cables_ok({cable}): span"]
+        assert not span.passed and span.message.startswith(printed), span.message
+    fixed = two.replace("        self.spindle", """        self.end_mid_c1 = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=0*mm, y=0*mm), along="x", fix="screw")
+        self.spindle""", 1).replace("via=[self.mid, self.end]", "via=[self.mid, self.end_mid_c1, self.end]")
+    result = build(_run(fixed))
+    assert all(c.passed for c in result.checks), [(c.name, c.message) for c in result.checks if not c.passed]
 
 
 @pytest.mark.parametrize("query, words", [
@@ -133,6 +172,11 @@ def test_help_cables_points_to_it():
     assert "catalogue Clips, aicad help clips" in text and "k_fixed·d + d/2 on its centre line" in text
     assert "for aicad knows no clip there to lift it: the cable lies on the face" in text
     assert "span= the most a still span may run between supports" in text
+    # fix batch F (fix C re-review m1): the cut list's free mm column holds the taut spans too, its taut mm the part of it
+    assert "L_taut the still spans between supports (the cut list's free mm column holds both, its taut mm the second)" \
+        in text
+    # fix batch F (T9 m6): the headline example holds the cable with a catalogue clip, declared one line above
+    assert 'self.clip = Clip("HT_MB4A", on=self.frame, face="+z"' in text and "via=[self.chain, self.clip])" in text
 
 
 def test_the_skill_and_the_guides_point_to_it():
@@ -144,3 +188,19 @@ def test_the_skill_and_the_guides_point_to_it():
     assert "\n## Clips\n" in cables and "`uv run aicad help clips`" in cables
     assert "self.left.z_top" not in cables  # W1's bare clips, gone from the router
     assert "aicad://reference/clips" in (GUIDE / "claude-code.md").read_text(encoding="utf-8")
+
+
+def test_the_router_numbers_in_the_skill_and_the_guides_are_the_examples():
+    """The router's 49.5kg on its feet, its nine catalogue clips and its 309 checks, said in the building-mechanisms
+    skill, the examples guide and the router guide (fix T9 m9: a router change would stale them silently). The source
+    of each is the router's own test and docstring."""
+    tests = (REPO / "tests" / "test_router.py").read_text(encoding="utf-8")
+    docstring = (REPO / "examples" / "router" / "parts" / "router.py").read_text(encoding="utf-8")
+    assert 'startswith("49.5kg on 5 feet")' in tests and "What it passes (309 checks;" in docstring
+    assert "held by nine catalogue clips" in " ".join(docstring.split())
+    pages = {"skill": _flat(_cli("skill", "building-mechanisms")),
+             "examples": _flat((GUIDE / "examples.md").read_text(encoding="utf-8")),
+             "router": _flat((GUIDE / "router.md").read_text(encoding="utf-8"))}
+    for name, text in pages.items():
+        for words in ("49.5kg", "309 checks", "nine catalogue clips"):
+            assert words in text, (name, words)

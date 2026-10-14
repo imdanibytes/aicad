@@ -5,6 +5,7 @@
 - Every catalogue row says where its sizes come from (TIE_SLOT, with none of its own, too)."""
 import re
 
+import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -29,7 +30,7 @@ def test_every_refused_mount_names_its_fix(name, fix, process, wall, slot, tie):
     assert reason and FIXES.search(fix_text), plan.refused
 
 
-@given(st.sampled_from(sorted([*CLIPS, *TIES])))
+@pytest.mark.parametrize("name", sorted([*CLIPS, *TIES]))  # a finite list: every row, not a sample of it (T9 m8)
 def test_every_catalogue_row_names_its_source(name):
     item = CLIPS.get(name) or TIES[name]
     assert item.source_text, name

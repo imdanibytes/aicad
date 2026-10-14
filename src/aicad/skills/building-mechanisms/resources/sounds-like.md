@@ -16,3 +16,4 @@ What a user says about a mechanism, and what it points to.
 | "will the motor cope?" | mech.drives (torque at speed and the inertia ratio) |
 | "wiring", "a cable chain", "how long do I cut the cables?" | Cable through a DragChain (junctions before it), cables_ok, aicad export --format cables (aicad help cables) |
 | "the chain is turned round", "it fails only at the far end of the stroke" | DragChain(..., reverse=True): a chain laid end for end (turn=180*deg) takes the slide's position as is |
+| "the motor's wire comes out the wrong side" | Nema(..., lead_at="+x"): its lead leaves that side, as turning the motor on its square of screws does |

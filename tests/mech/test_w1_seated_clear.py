@@ -301,6 +301,70 @@ def test_a_lead_leaving_its_motors_face_is_seated_and_clear():
     assert rules["lead:clear"].passed, rules["lead:clear"].message
 
 
+# --- cable-probe b's stuck point 6: a lead leaving the side Nema(lead_at=) names -------------------------------------
+
+LEAD_OUT = 42.3 / 2 + 7  # a NEMA 17's lead port off its axis: half its flange square and the connector's 7mm proud
+LEAD_SIDE = {"-y": (0, -1), "+y": (0, 1), "+x": (1, 0), "-x": (-1, 0)}
+LEAD_AGAINST = {"-y": "+y", "+y": "-y", "+x": "-x", "-x": "+x"}
+
+
+class LeadStand(Part):
+    """A 20 x 20 x 60 post 155mm past a NEMA 17-40's lead port on `side`, a terminal `j` 5mm off its face toward the
+    motor at the port's height (z -34.5), n back toward the motor (the lead arrives against it)."""
+
+    process = "none"
+    material = "aluminium_6061"
+    side = "-y"
+
+    def build(self):
+        u, v = LEAD_SIDE[self.side]
+        post, j = LEAD_OUT + 165, LEAD_OUT + 150
+        self.body = Box(20 * mm, 20 * mm, 60 * mm).at(u * post * mm, v * post * mm, -64.5 * mm)
+        self.j_frame = Datum.frame(at=(u * j * mm, v * j * mm, -34.5 * mm), normal=LEAD_AGAINST[self.side])
+        self.port("j", self.j_frame, hardware=JST_XH)
+
+
+class Sided(Assembly):
+    """A NEMA 17-40 with its stock lead, unplaced, its lead leaving `side` (lead_at=; None: not given, the drawing's
+    -y), a Cable from its lead port straight out 150mm to a stand's terminal on `stand` (default the same side)."""
+
+    side = None
+    stand = None
+
+    def build(self):
+        self.motor = Nema(17, 40 * mm, lead="LEAD_17HS19", lead_at=self.side)
+        self.post = type("LeadStand", (LeadStand,), {"side": self.stand or self.side or "-y"})()
+        self.lead = Cable("LEAD_17HS19", ends=(self.motor.lead, self.post.j))
+
+    def checks(self):
+        yield from cables_ok(self, by=[])
+
+
+@pytest.mark.parametrize("side", list(LEAD_SIDE))
+def test_a_lead_leaving_the_side_lead_at_names_runs_straight_to_its_terminal(side):
+    """Each of the four sides: the lead leaves its motor there (seated on it, its own exit), runs straight out 150mm
+    to the terminal across from it (it turns nowhere, clear of the motor) and 10mm on into its JST XH: 160mm needed
+    of its 1000mm stock."""
+    rules = _rules(type("Sided", (Sided,), {"side": side})())
+    assert rules["lead:seated"].passed and "motor.lead on motor (its own exit)" in rules["lead:seated"].message, \
+        rules["lead:seated"].message
+    for rule in ("clear", "turn", "reaches"):
+        assert rules[f"lead:{rule}"].passed, (rule, rules[f"lead:{rule}"].message)
+    assert "160mm needed of LEAD_17HS19's 1000mm" in rules["lead:reaches"].message, rules["lead:reaches"].message
+
+
+def _needed(message: str) -> float:
+    """The run a reaches line needs: "... 160mm needed of ..." -> 160."""
+    return float(message.split(" needed of ", 1)[0].rsplit(" ", 1)[1].removesuffix("mm"))
+
+
+def test_a_lead_left_on_the_drawings_side_must_turn_to_a_terminal_on_another():
+    """The probe's stuck point: the stand on +x and the lead on the drawing's -y, the lead must turn round the motor's
+    corner to it, a longer run than the 160mm straight out of lead_at="+x"."""
+    rules = _rules(type("Sided", (Sided,), {"stand": "+x"})())
+    assert _needed(rules["lead:reaches"].message) > 160 + 20, rules["lead:reaches"].message
+
+
 # --- turns names as re-solved only the cables its slide bends (Task 9 review, minor 5) -------------------------
 
 

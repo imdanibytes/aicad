@@ -6,13 +6,28 @@ from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder, Extrude, Holes
 from aicad.core.part import Part
 from aicad.core.sketch import Sketch
-from aicad.core.units import mm
+from aicad.core.units import deg, mm, value_text
+from aicad.errors import caller_source
 from aicad.hole import tapped
-from aicad.parts.data import CouplerSpec, NemaSpec, _maker_holes, _plain, _screw_hardware, coupler, nema, set_screw
+from aicad.parts.data import (CouplerSpec, NemaSpec, PartError, _maker_holes, _plain, _screw_hardware, coupler, nema,
+                              set_screw)
 
 # How far a NEMA 23's body stands back from each flange hole's axis behind the flange: an M5 washer's Ø10 (typical,
 # so a nut and washer fit behind; the drawings read give the flange, not the body's corners)
 NUT_ROOM = 5 * mm
+
+# `Nema(lead_at=)`: each side its lead may leave, square to the shaft, as (u, v) in its own x, y, and the turn about
+# its shaft from the drawing's -y (counterclockwise seen from +z), which turns the D-flat (+y as drawn) with it
+LEAD_SIDES = {"-y": ((0, -1), 0), "+x": ((1, 0), 90), "+y": ((0, 1), 180), "-x": ((-1, 0), -90)}
+
+
+def _lead_side(side, source) -> tuple:
+    """`((u, v), turn)` of a `lead_at=` side, else `bad-part` naming the four."""
+    if not (isinstance(side, str) and side in LEAD_SIDES):
+        raise PartError(f'Nema lead_at is the side its lead leaves, square to its shaft, in its own axes: "+x", "-x", '
+                        f'"+y" or "-y" (the drawing\'s -y unless given; it turns the motor on its square of screws), '
+                        f"got {value_text(side)}", source=source)
+    return LEAD_SIDES[side]
 
 
 class Nema(Part):
@@ -24,6 +39,11 @@ class Nema(Part):
     shaft), `shaft_tip`, `screws` (the tapped holes, the Holes `screw_holes`: `screw_fits(M3, 8*mm, through=plate.holes,
     into=motor.screw_holes)`), `lead` (W1: where its cable leaves, the connector keep-out's face, n out of the motor:
     a `Cable`'s end). `lead=` names its stock lead (`Nema(17, 40*mm, lead="LEAD_17HS19")`; a NEMA 23 model's own).
+    `lead_at=` the side its lead leaves, square to the shaft in its own axes ("+x", "-x", "+y" or "-y"; the drawing's
+    "-y" unless given; cable-probe b, stuck point 6): the motor turned on its shaft a quarter or half turn, as its
+    square of screws lets you mount it, so its connector keep-out and `lead` port leave that side and the shaft's
+    D-flat turns with them (it faces away from the lead); its face, screws and body read the same. It saves turning
+    the motor's placement to bring the junction where the route wants it.
     R1: a NEMA 23 `model` (`Nema(23, model="23HS22-2804S")`, `Nema(23, model="PKP268D28M-L")`: `aicad catalog
     nema23`) brings its length, shaft, holding torque, rotor inertia and Novanta's pull-out curves by supply (read by
     `drives(..., supply=)`), a braked model its `spec.brake`; `brake=` a power-off brake's static torque from your
@@ -38,17 +58,23 @@ class Nema(Part):
     process = "none"
     material = "stepper_motor"
     spec: NemaSpec = nema(17)
+    lead_at = "-y"  # the side its lead leaves (`Nema(..., lead_at="+x")`): the drawing's
 
     def __init__(self, size=None, length=None, torque=None, inertia=None, *, model=None, brake=None, lead=None,
-                 **params):
+                 lead_at=None, **params):
+        source = caller_source()
         if any(v is not None for v in (size, length, torque, inertia, model, brake, lead)):
             # a model with no size is refused naming Nema(23, model=...): the models are NEMA 23s
             params["spec"] = nema(17 if size is None and model is None else size, length, torque, inertia,
                                   model=model, brake=brake, lead=lead)
         super().__init__(**params)
+        if lead_at is not None:  # external state, so the build cache keys on it and a fresh copy keeps it
+            self.lead_at = lead_at
+        _lead_side(self.lead_at, source)
 
     def build(self):
         s = self.spec
+        (lu, lv), turn = _lead_side(self.lead_at, self._call_source)
         f, L = _plain(s.flange), _plain(s.length)
         if s.flange_hole is None:  # NEMA 14 and 17: the screws go into the body's tapped holes
             self.body = Box(f, f, L).at(0 * mm, 0 * mm, -L)
@@ -64,13 +90,18 @@ class Nema(Part):
         self.pilot = Cylinder(_plain(s.pilot) / 2, _plain(s.pilot_h))
         round_part = _plain(s.shaft_length) - _plain(s.flat_length)
         self.shaft_round = Extrude(Sketch.circle(_plain(s.shaft) / 2).on(self.pilot.top), round_part)
-        self.shaft_flat = Extrude(Sketch.d_shape(_plain(s.shaft), _plain(s.flat)).on(self.shaft_round.end),
-                                  _plain(s.flat_length))
+        flat_on = self.shaft_round.end
+        if turn:  # lead_at=: the flat turns with the lead (the motor turned on its shaft)
+            self.flat_frame = Datum.frame(self.shaft_round.end, turn=turn * deg)
+            flat_on = self.flat_frame
+        self.shaft_flat = Extrude(Sketch.d_shape(_plain(s.shaft), _plain(s.flat)).on(flat_on), _plain(s.flat_length))
         w, h, proud = (_plain(c) for c in s.connector)
-        self.connector = Box(w, proud, h).at(0 * mm, -(f / 2 + proud / 2), -L)
+        sx, sy = (w, proud) if lu == 0 else (proud, w)  # its x and y sizes: its width along the side, its proud out
+        self.connector = Box(sx, sy, h).at((f / 2 + proud / 2) * lu, (f / 2 + proud / 2) * lv, -L)
         # W1: where its cable leaves, the connector keep-out's outer face, n out of the motor (typical: MOONS' callouts
-        # put the exit there; no drawing gives the spot)
-        self.lead_frame = Datum.frame(at=(0 * mm, -(f / 2 + proud), -L + h / 2), normal="-y")
+        # put the exit there; no drawing gives the spot), on the side lead_at= names
+        self.lead_frame = Datum.frame(at=((f / 2 + proud) * lu, (f / 2 + proud) * lv, -L + h / 2),
+                                      normal=self.lead_at)
         if s.tapped is not None:
             self.screw_holes = Holes(tapped(s.screw), _plain(s.tapped), at=s.pattern()).through(self.body.top)
         else:  # NEMA 23 (R1): the drawing's Ø5.0 for its screw (M4), from the flange's back: the bolt's head behind

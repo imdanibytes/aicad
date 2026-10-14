@@ -301,6 +301,8 @@ _CABLES = (
     "end, at one port are bad-cable):",
     "  self.z_lead = Cable(\"LEAD_23HS22\", ends=(self.motor.lead, self.carriage.join))",
     "  self.z_cable = Cable(\"CF10_4X05C\", ends=(self.carriage.join, self.tray.z_motor), via=[self.chain])",
+    "A motor's lead leaves one side (-y in its own axes): Nema(..., lead_at=\"+x\") puts it on another of the four,",
+    "as turning the motor on its square of screws does, so the junction can go where the route wants it.",
     "",
     "Clamps: a chain clamps its cables at both brackets (igus' integrated clamp, the default). DragChain(...,",
     f"clamps=(fixed, moving)) takes a frame port for an external clamp (within {cr.CLAMP_MAX.value:g}·d of the "

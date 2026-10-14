@@ -498,7 +498,7 @@ Master was merged in three times (2e2e35c9, cb349faf, 012e0a6c). The ledger is `
 **Testing practice:**
 - **Fuzz:** each invariant of §10.2 and of the fixes is a committed Hypothesis property under the `ci` and `fuzz` profiles: 27 tests in nine `test_fuzz_w1_*` files under `tests/parts` and `tests/mech`.
   - They found three bugs before merge. A half turn was drawn with NaN points, and the length jumps where a span's word changes (both while planning: plan, Measured 12; the second again in the fuzz profile, fixed in batch 4: Decision 33). A port inside a compound body read as off it (batch 5).
-  - The fuzz profile passed 25 of 25 at batch 5 (eight files, 21m23s: `.superpowers/sdd/w1-fix5-report.md`) and 18 of 18 on the final run (40m10s under load: `.superpowers/sdd/w1-fuzz-final.txt`).
+  - The fuzz profile passed 25 of 25 at batch 5 (eight files, 21m23s: `.superpowers/sdd/w1-fix5-report.md`) and all 27 tests in the nine W1 fuzz files on the final runs: 18 of 18 in five files (40m10s under load: `.superpowers/sdd/w1-fuzz-final.txt`), then 9 of 9 in the other four (3m20s: `w1-fuzz-final2.txt`).
 - **OCCT:** two new entries, each with a pure-OCP repro that asserts the bug, and aicad's guard tested apart:
   - OCCT-049: `MakePipeShell` and `MakePipe` stop at a kink and return a valid solid, 0.500 of πr²L on two lines at 90° (plan, Measured 6; `tests/occt/test_occt_049.py`);
   - OCCT-051: `MakePipe` along a spine under about 3e-4mm returns an invalid solid (`tests/occt/test_occt_051.py`).

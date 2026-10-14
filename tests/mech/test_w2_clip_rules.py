@@ -408,7 +408,7 @@ def test_fix_both_lets_its_screw_carry_the_load():
     assert alone.warns == "clip-adhesive" and 'fix="both"' in alone.message, alone.message
     both = _rules(row="HT_MB3A", fix="both", ods=("9", "9", "9"))
     adhesive = both["adhesive"]
-    assert adhesive.warns is None and "its screw carries it" in adhesive.message and \
+    assert adhesive.warns is None and "its screw carries it where the mount rule passes" in adhesive.message and \
         "HellermannTyton UK, self-adhesive cable tie mounts" in adhesive.message, adhesive.message
     assert both["mount"].passed, both["mount"].message
 
@@ -536,3 +536,14 @@ def test_a_tie_whose_range_misses_the_bundle_fails_naming_a_tie_that_holds_it():
         tie.message.endswith(': tie="HT_T50R"'), tie.message
     fixed = {c.name: c for c in build(type("T", (Tied,), {"tie": "HT_T50R"})()).checks}["cables_ok(c): tie"]
     assert fixed.passed, fixed.message
+
+
+def test_a_second_warning_code_is_marked_also_and_the_first_codes_allow_covers_it():
+    """Fix D re-review m5 (batch F): `_warned` warns with the first code and marks each other code's line, so one
+    allow() covering both is said and no cause is dropped unsaid."""
+    from aicad.kernel.clip_checks import _warned
+
+    code, text = _warned(["fine"], [("clip-fit", "A"), ("clip-adhesive", "B"), ("clip-fit", "C")])
+    assert code == "clip-fit"
+    assert text == "fine; A; B (also clip-adhesive: allow('clip-fit', ...) covers it with this check); C", text
+    assert _warned(["only"], []) == (None, "only")

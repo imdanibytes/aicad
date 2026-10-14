@@ -354,7 +354,8 @@ def _adhesive(node, holder, decl):
                            not_=(s.name,))
         warns.append(f"{held}: {larger}")
     elif grams > cap + 1e-9:  # fix="both": its screw carries it
-        lines.append(f"{held}: its screw carries it (fixed both ways, as {clr.HT_SCREWS_TOO.title} advises)")
+        lines.append(f"{held}: its screw carries it where the mount rule passes (fixed both ways, as "
+                     f"{clr.HT_SCREWS_TOO.title} advises)")
     else:
         lines.append(f"its steady {grams:.3g}g within the {cap:.3g}g its {area:g}mm² holds ({clr.THREE_M.title}, a "
                      f"proxy)")
@@ -364,8 +365,8 @@ def _adhesive(node, holder, decl):
         warns.append(f"{hang} hangs from it: adhesive tapes 'are not acceptable as a clamping means' "
                      f"({clr.FAA_HANG.title}): {fixes}")
     elif hang:  # fix="both": its screw holds it
-        lines.append(f"{hang} hangs from it: its screw holds it (fixed both ways; tape alone is no clamping means: "
-                     f"{clr.FAA_HANG.title})")
+        lines.append(f"{hang} hangs from it: its screw holds it where the mount rule passes (fixed both ways; tape "
+                     f"alone is no clamping means: {clr.FAA_HANG.title})")
     lines.append(f"full strength after 72h, load after 24h ({clr.THREE_M_CURE.title})")
     if warns:
         return PASS, "; ".join(warns) + " (or allow('clip-adhesive', reason=...)); " + "; ".join(lines), \

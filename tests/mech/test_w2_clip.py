@@ -597,6 +597,36 @@ def test_a_mounts_short_roof_is_a_bridge_and_a_wide_one_is_reported():
     result = build(type("P", (OnAPlate,), {"row": "HT_157_04130", "t": 12.0})())
     [found] = _overhangs(result, "p.plate")
     assert "c_mount" in found.message, found.message
+    # fix batch F (fix D re-review m7): it names the clip, the roof's span, the fixes and the one allow that works
+    assert "c's mount's roof, 10.9mm across the print, more than the 10mm a printed bridge spans" in found.message
+    assert "a fir tree (it takes a blind hole, no pocket), a TIE_SLOT" in found.message, found.message
+    assert 'allow(\'potential-overhang\', on=self.c_mount, reason="10.9mm bridge")' in found.message
+    assert "(on=self.c does not cover it" in found.message, found.message
+
+
+def test_the_allow_that_silences_a_wide_mount_roof_is_on_its_mount_not_its_clip():
+    """Fix D re-review m7: `allow(on=self.c_mount)` covers the pocket's roof; `on=self.c` (the clip) covers nothing, so
+    the pocket still warns and the allow is unused."""
+    class Allowed(OnAPlate):
+        row, t = "HT_157_04130", 12.0
+
+        def build(self):
+            super().build()
+            self.allow("potential-overhang", on=self.c_mount, reason="10.9mm bridge, printed with the pocket up")
+
+    class OnTheClip(OnAPlate):
+        row, t = "HT_157_04130", 12.0
+
+        def build(self):
+            super().build()
+            self.allow("potential-overhang", on=self.c, reason="10.9mm bridge")
+
+    quiet = build(Allowed())
+    assert [d for d in quiet.diagnostics if d.code == "potential-overhang" and not d.suppressed_reason] == []
+    assert not [d for d in quiet.diagnostics if d.code == "unused-allow"], [d.message for d in quiet.diagnostics]
+    loud = build(OnTheClip())
+    assert [d for d in loud.diagnostics if d.code == "potential-overhang" and not d.suppressed_reason]
+    assert [d for d in loud.diagnostics if d.code == "unused-allow"]
 
 
 def test_shared_bundle_is_the_cables_through_both_clips():

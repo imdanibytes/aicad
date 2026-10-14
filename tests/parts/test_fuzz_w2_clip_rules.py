@@ -57,7 +57,8 @@ def test_a_refusals_rows_each_pass_its_case_and_never_the_refused_row(name, fix,
     """W2 fix (T3 I3, T3 m1, T6 I2; fix D, fix A's re-review m4): every catalogue row a refused mount names (after its
     reason), with the fix= printed beside it (none: its family's default), mounts in that very case (the process, wall,
     slot and bundle), read independently of the helper that chose it: not refused, a tapped or inserted screw engaging
-    at least 1·d, an insert no deeper than the wall, a T-slot clip in its own slot, no window the bundle overflows;
+    at least 1·d, an insert no deeper than the wall, a T-slot clip in its own slot, no window the bundle overflows or
+    undershoots;
     the refused row is never offered, and "a"/"an" read right."""
     import re
 
@@ -86,7 +87,9 @@ def test_a_refusals_rows_each_pass_its_case_and_never_the_refused_row(name, fix,
             assert slot is not None and other.slot.value == slot, (row, slot)
         if bundle > 0:
             for window in (other.bundle, tie.bundle if tie is not None else None):
-                assert window is None or bundle <= window[1].value + 1e-9, (row, bundle, plan.refused)
+                if window is not None:  # both bounds where published (fix D re-review m8: only the top was read)
+                    low = -1.0 if window[0] is None else window[0].value
+                    assert low - 1e-9 <= bundle <= window[1].value + 1e-9, (row, bundle, window, plan.refused)
     # "an" before a vowel sound only: "an 8mm", "an 11mm", "an 18mm", "an M3"; "a 3.4mm", "a 6mm", "a MISUMI_HFCN6"
     assert not re.search(r"\ban (?!8|11|18|M\d|adhesive|edge|HT_|insert)", plan.refused), plan.refused
     assert not re.search(r"\ba (8\d*|11|18)(\.\d+)?mm|\ba (adhesive|edge)\b", plan.refused), plan.refused

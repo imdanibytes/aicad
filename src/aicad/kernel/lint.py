@@ -222,19 +222,41 @@ def _is_clip_face(source, face) -> bool:
     return table is not None and any(is_clip(t) for t in table.get(FaceKey(face), ()))
 
 
+def _mount_cut_of(source, face):
+    """The `parts.clips.MountCut` whose faces include `face` (W2: a clip's mount in its host, read from the body's face
+    tags), or None."""
+    from aicad.parts.clips import MountCut
+
+    table = getattr(source, "table", None)
+    for tag in table.get(FaceKey(face), ()) if table is not None else ():
+        if isinstance(getattr(tag, "feature", None), MountCut):
+            return tag.feature
+    return None
+
+
 def _is_mount_roof(source, face, direction) -> bool:
     """Whether `face` is a clip's mount's roof that prints as a short bridge (W2: `parts.clips.MountCut`, a printed tie
     slot's channel, read from the body's face tags) spanning at most `kernel.holes.CLIP_BRIDGE_MAX` across the print
     (`direction`) at its narrowest (T7 m2: a push mount's back pocket roofs its whole 10.3 to 12.5mm, which the lint
     reports, as any flat roof that wide)."""
     from aicad.kernel.holes import CLIP_BRIDGE_MAX
-    from aicad.parts.clips import MountCut
 
-    table = getattr(source, "table", None)
-    tags = table.get(FaceKey(face), ()) if table is not None else ()
-    if not any(isinstance(getattr(t, "feature", None), MountCut) for t in tags):
+    if _mount_cut_of(source, face) is None:
         return False
     return _roof_span(face, _unit(direction)) <= CLIP_BRIDGE_MAX + 1e-9
+
+
+def _wide_roof_text(mount, span: float) -> str:
+    """The `potential-overhang` text for a mount's roof wider than a short bridge (fix batch F, fix D re-review m7): the
+    span, the clip, the fixes, and the one `allow` that silences it (the mount's, not the clip's)."""
+    from aicad.kernel.holes import CLIP_BRIDGE_MAX
+
+    clip = mount.tools[0].name
+    return (f"over {clip}'s mount's roof, {span:.1f}mm across the print, more than the {CLIP_BRIDGE_MAX:g}mm a printed "
+            f"bridge spans (typical: the fdm guide's about 10mm; a push mount's back pocket roofs this wide where its "
+            f"host is thicker than the mount's panel): use a fir tree (it takes a blind hole, no pocket), a TIE_SLOT, or "
+            f"print the host with this face up; to keep it, allow('potential-overhang', on=self.{mount.name}, "
+            f"reason=\"{span:.1f}mm bridge\") (on=self.{clip} does not cover it; heuristic: ignores bridges/supports)")
 
 
 def _roof_span(face, d) -> float:
@@ -1195,6 +1217,8 @@ def _overhang(shape, part: Part, name, source, profile: Profile) -> list[Diagnos
     ancestor's or the profile's, `print_direction_of`), a round saying how
     wide it is and what to do. A teardrop's clip (`kernel.holes.is_clip`),
     a short bridge, is left out (M6a)."""
+    from aicad.kernel.holes import CLIP_BRIDGE_MAX
+
     diags = []
     limit, max_round = profile.max_overhang, profile.max_round_top
     direction = print_direction_of(part, profile).value
@@ -1202,10 +1226,14 @@ def _overhang(shape, part: Part, name, source, profile: Profile) -> list[Diagnos
                            plate=profile.layer_height.value):
         if _is_clip_face(source, found.face):
             continue  # M6a: a teardrop's clip is a short bridge (Decision 13)
-        if _is_mount_roof(source, found.face, direction):
+        mount = _mount_cut_of(source, found.face)
+        roof = _roof_span(found.face, _unit(direction)) if mount is not None else None
+        if roof is not None and roof <= CLIP_BRIDGE_MAX + 1e-9:
             continue  # W2: a clip's mount's roof up to a short bridge's span (a tie slot's channel) prints
         measured = Quantity(found.angle, "angle")
-        if found.width is None:
+        if roof is not None:
+            what = _wide_roof_text(mount, roof)
+        elif found.width is None:
             what = f"(max {limit}; heuristic: ignores bridges/supports)"
         elif found.concave:
             what = (f"over a round top {found.width * mm} across; use a teardrop or pointed top (max {limit}, "

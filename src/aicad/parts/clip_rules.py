@@ -40,7 +40,12 @@ AICAD_FACING = Source("aicad's own reading of how a face prints", "a face whose 
                       "lies on the bed", "typical",
                       note="assumed: aicad's own thresholds; no source read gives one")
 
+FDM_BRIDGE = Source("aicad's fdm guide: bridge (a flat roof)", "up to about 10mm with ordinary settings, longer with "
+                    "good cooling", "typical", note="designing-for-fdm skill, resources/numbers.md; the figure the lints "
+                    "leave a teardrop's clip and a clip's mount roof by (`kernel.holes.CLIP_BRIDGE_MAX`)")
+
 SHEET_MAX = Factor(3.0, AICAD_SHEET)  # mm: a CNC wall this thin or under is sheet
+BRIDGE_SPAN = Factor(10.0, FDM_BRIDGE)  # mm: a printed roof this wide or under is a bridge the lints leave alone
 NELCO_SLOT = Source("Nelco cable tie mounts, with aicad's allowance", "a moulded slot the tie plus 0.2mm wide and 0.3mm "
                     "high (Nelco's 4.8 x 1.5 for a standard tie), plus `[fits] hole` 0.2mm each way", "maker",
                     url="https://www.nelcoproducts.com/product/cable-tie-mounts-8-screw/",

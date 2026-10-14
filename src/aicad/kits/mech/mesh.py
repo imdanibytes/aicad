@@ -535,7 +535,9 @@ class Mesh:
 
 
 def planar_motion(p0: Pose, p1: Pose) -> tuple[float, float, float]:
-    """(turn deg, du mm, dv mm): turn about the frame's origin, then shift, taking pose p0 to p1."""
+    """(turn deg, du mm, dv mm): turn about the frame's origin, then shift, taking pose p0 to p1. `turns` of a
+    planetary moves the sun and each planet by it from one crank angle to the next. It moves nothing itself and
+    solves no linkage: a part goes where its pose puts it (`.at(GB.planet_poses(crank)[0])`)."""
     t = p1.turn.value - p0.turn.value
     c, s = math.cos(math.radians(t)), math.sin(math.radians(t))
     u0, v0 = p0.u.value, p0.v.value

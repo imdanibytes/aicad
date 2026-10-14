@@ -605,3 +605,27 @@ def test_a_t_nut_under_a_plates_hole_with_no_profile_says_which_turn_to_try():
     assert ("offset=(0*mm, 0*mm, -6*mm), turn=0*deg, flip=True) sets its top there (6mm: on_plate.plate at the hole, "
             "as modelled), at the turn that lays its length along the slot (a guess: no profile is under the hole; if "
             "no_interference finds the nut in the profile, turn=90*deg)") in d.message, d.message
+
+
+# --- quick fixes (probe FINDINGS quick fix 4): a port-mismatch names what each port joins --------------------------------
+
+
+def test_a_t_nut_jointed_to_a_brackets_face_names_what_each_joins():
+    """CoreXY run 1: `port-mismatch t.nut_a.slot (HNTT5-5) joined to t.br.face_a (HBLFSN5)` named no fix, and the
+    agent spent three calls inspecting ports. The message names, in its first 200 characters, the joint each takes."""
+
+    class T(Assembly):
+        def build(self):
+            self.beam = Extrusion("HFS5-2040", length=200 * mm)
+            self.nut_a = TNut("HNTT5-5")
+            self.br = Bracket("HBLFSN5")
+            joint(self.beam.slot_y0, self.br.face_a)
+            joint(self.br.face_a, self.nut_a.slot)
+
+    [d] = [d for d in build(T()).diagnostics if d.level == "error"]
+    assert d.code == "port-mismatch", d.message
+    head = d.message[:200]
+    assert "t.br.face_a (HBLFSN5) joined to t.nut_a.slot (HNTT5-5)" in head, d.message
+    assert "each joins an extrusion's slot" in head, d.message
+    assert "joint(self.beam.slot_y0, self.br.face_a)" in head, d.message
+    assert "joint(self.beam.slot_y0, self.nut_a.slot)" in head, d.message

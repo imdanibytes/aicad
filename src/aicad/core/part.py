@@ -1957,6 +1957,31 @@ def _hardware_text(hardware: object) -> str:
     return str(hardware) if bolt is hardware else f"{hardware}, for {bolt}"
 
 
+def _joins_text(part: "Part", anchor: Port, moving: Port) -> str:
+    """What each of two mismatched ports joins, for a `port-mismatch` (probe FINDINGS quick fix 4): a spec's own
+    `joins` (`(what, call)`: a T-nut's slot and a bracket's face each join an extrusion's slot, `call` the joint with
+    `{port}` for the port's name from `part`), else a port of the same hardware (a bolt's: a port for that bolt), or
+    one with none."""
+    said = []
+    for port in (anchor, moving):
+        name = relative_name(part, port)
+        joins = getattr(type(port.hardware), "joins", None)
+        if isinstance(joins, tuple):
+            said.append((joins[0], joins[1].format(port=name)))
+            continue
+        bolt = _bolt(port.hardware)
+        said.append((f"a port for {bolt}" if getattr(bolt, "kind", None) == "bolt" else
+                     f"a port with {port.hardware} hardware", None))
+    (what_a, call_a), (what_b, call_b) = said
+    if call_a and call_b:
+        if what_a == what_b:
+            return f"each joins {what_a}, not the other: {call_a}, {call_b}"
+        return f"{relative_name(part, anchor)} joins {what_a}: {call_a}; {relative_name(part, moving)} {what_b}: {call_b}"
+    a, b = relative_name(part, anchor), relative_name(part, moving)
+    return f"{a} joins {what_a}{f' ({call_a})' if call_a else ''} and {b} {what_b}{f' ({call_b})' if call_b else ''}, " \
+           f"or either a port with no hardware"
+
+
 def _what(value: object) -> str:
     """A value as a joint or port message shows it: a named node as `the
     Box 'base'`, an unnamed one by its type, a ref or port by its path,
@@ -2119,7 +2144,7 @@ def _joint(anchor: object, moving: object, offset, turn, flip, how: str, source:
     if anchor_hw is not None and moving.hardware is not None and not _same_hardware(anchor_hw, moving.hardware):
         raise ModelError(
             f"{anchor} ({_hardware_text(anchor_hw)}) {'mated' if verb == 'mate' else 'joined'} to {moving} "
-            f"({_hardware_text(moving.hardware)})",
+            f"({_hardware_text(moving.hardware)}): {_joins_text(part, anchor, moving)}",
             path=part.path,
             code="port-mismatch",
             source=source,

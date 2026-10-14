@@ -240,28 +240,61 @@ def _desk(node, feet=None) -> list:
     return [(DESK, slab, _box(slab), None)]
 
 
-def _first_hit(point, axis, pieces, bodies) -> _Hit | None:
-    """The first piece, nearest the head first, that a body overlaps by more than `BLOCK`, with where. A body `at=`
+def _cut(tool, box, body):
+    """The volume properties of `tool` (a piece's cylinder, `box` its box) cut against `body` (`_bodies`' `(unit,
+    shape, box, move)`), with the boolean, or None when their boxes are apart or the boolean failed. A body `at=`
     moved is cut as built, the piece moved back by the inverse of its move: both boxes and the boolean in the body's
     own place, so its faces keep their names (review Critical 1: a box where it went against the piece moved back
     missed a part moved into the way)."""
+    _, shape, ubox, trsf = body
+    moved = tool if trsf is None else tool.Moved(TopLoc_Location(trsf.Inverted()))
+    if (box if trsf is None else _box(moved)).IsOut(ubox):
+        return None
+    op = BRepAlgoAPI_Common(moved, shape)
+    if not op.IsDone():
+        return None
+    return volume_props(op.Shape()), op
+
+
+def _first_hit(point, axis, pieces, bodies, named: bool = True) -> _Hit | None:
+    """The first piece, nearest the head first, that a body overlaps by more than `BLOCK`, with where (`_cut`).
+    `named=False`: the hit's faces are not named (`names` and `marks` empty), for a caller that reads only by what a
+    screw is blocked."""
     for piece in pieces:
         tool = _cylinder(point, axis, piece)
         box = _box(tool)
-        for unit, shape, ubox, trsf in bodies:
-            moved = tool if trsf is None else tool.Moved(TopLoc_Location(trsf.Inverted()))
-            if (box if trsf is None else _box(moved)).IsOut(ubox):
+        for body in bodies:
+            cut = _cut(tool, box, body)
+            if cut is None or not cut[0].Mass() > BLOCK:
                 continue
-            op = BRepAlgoAPI_Common(moved, shape)
-            if not op.IsDone():
-                continue
-            props = volume_props(op.Shape())
-            if props.Mass() > BLOCK:
-                c = props.CentreOfMass()
-                names, marks = ([], []) if unit is DESK else _bounding(op, unit, op.Shape())
-                return _Hit(piece, unit, props.Mass(), _move((c.X(), c.Y(), c.Z()), trsf), names, tuple(marks),
-                            trsf)
+            (props, op), (unit, _, _, trsf) = cut, body
+            c = props.CentreOfMass()
+            names, marks = ([], []) if unit is DESK or not named else _bounding(op, unit, op.Shape())
+            return _Hit(piece, unit, props.Mass(), _move((c.X(), c.Y(), c.Z()), trsf), names, tuple(marks), trsf)
     return None
+
+
+def _clear(point, axis, pieces, bodies, last: list) -> bool:
+    """No piece overlaps a body by more than `BLOCK`: `_first_hit(...) is None`, the pairs cut in another order. The
+    pair that blocked last (`last`, `[piece, body]` indices, or empty; set here to the pair that blocks) is cut
+    first: a tilt's neighbour, or a longer grip, is mostly blocked by the same part, and whether any pair blocks
+    does not hang on the order they are cut in (a blocked screw's fixes and a ball-end key's tilts read only that)."""
+    tools = {}
+
+    def blocks(i, j) -> bool:
+        if i not in tools:
+            tool = _cylinder(point, axis, pieces[i])
+            tools[i] = (tool, _box(tool))
+        cut = _cut(*tools[i], bodies[j])
+        return cut is not None and cut[0].Mass() > BLOCK
+
+    pairs = [(i, j) for i in range(len(pieces)) for j in range(len(bodies))]
+    first = [tuple(last)] if last and last[0] < len(pieces) and last[1] < len(bodies) else []
+    for i, j in first + [pair for pair in pairs if pair not in first]:
+        if blocks(i, j):
+            last[:] = [i, j]
+            return False
+    return True
 
 
 def _tilted(node, head: _Head, pieces, bodies, angle: float):
@@ -272,13 +305,14 @@ def _tilted(node, head: _Head, pieces, bodies, angle: float):
     ref = (1.0, 0.0, 0.0) if abs(a[0]) < 0.9 else (0.0, 1.0, 0.0)
     u = _unit(_cross(a, ref))
     v = _cross(a, u)
+    last = []  # the pair that blocked the tilt before (`_clear`)
     for tilt in (angle / 2, angle):
         s, c = math.sin(math.radians(tilt)), math.cos(math.radians(tilt))
         for k in range(TILT_STEPS):
             phi = 2 * math.pi * k / TILT_STEPS
             side = tuple(math.cos(phi) * x + math.sin(phi) * y for x, y in zip(u, v))
             axis = tuple(c * x + s * y for x, y in zip(head.out, _turn(side, place)))
-            if _first_hit(head.point, axis, pieces, bodies) is None:
+            if _clear(head.point, axis, pieces, bodies, last):
                 return tilt, side
     return None
 
@@ -349,8 +383,9 @@ def _fix(node, head: _Head, tool, hit: _Hit, bodies, room, name: str) -> str:
         key = _key(tool, head.screw)
         current = envelope(tool, head.screw, room)[0].length
         others = [(r, past) for r, past in _rooms(head, key, bodies) if abs(r - current) > 1e-9]
+        last = []  # the pair that blocked the grip before (`_clear`)
         for r, past in others:
-            if _first_hit(head.point, head.out, envelope(tool, head.screw, r), bodies) is None:
+            if _clear(head.point, head.out, envelope(tool, head.screw, r), bodies, last):
                 fixes.append(_straight_fix(key, r, current, past, name))
                 break
         tries = ([current] if not tool.tilt else []) + [r for r, _ in others]
@@ -458,9 +493,9 @@ def _left_out(node, decl, leaves: bool = True) -> frozenset:
 
 @dataclass(frozen=True)
 class _Reached:
-    """`_reach`'s outcome at one position: its `result`; `blocked` each blocked screw's label -> the part in its way
-    (None: a belt could not run there, `result` says why); the `heads` checked; the screws a ball-end key cleared
-    tilted, `(head, (tilt, azimuth))`."""
+    """`_reach`'s outcome at one position: its `result` (None from a `brief` one that measured); `blocked` each
+    blocked screw's label -> the part in its way (None: a belt could not run there, `result` says why); the `heads`
+    checked; the screws a ball-end key cleared tilted, `(head, (tilt, azimuth))`."""
 
     result: object
     blocked: dict | None
@@ -496,7 +531,7 @@ def _any_of(node, decl, profile):
 
     reached, broken = {}, {}
     for at in decl.at.moveds:
-        one = _reach(node, replace(decl, at=at), profile)
+        one = _reach(node, replace(decl, at=at), profile, brief=True)
         if one.blocked is None:
             broken[at.label] = one.result
         else:
@@ -528,9 +563,11 @@ def _any_of(node, decl, profile):
                    Quantity(0.0, "volume"), Quantity(0.0, "volume"))
 
 
-def _reach(node, decl, profile, only=None) -> _Reached:
+def _reach(node, decl, profile, only=None, brief: bool = False) -> _Reached:
     """`decl` at its one position (`decl.at` a `Moved` or None); `only` the screws' labels to check (`_any_of`'s
-    screws blocked everywhere)."""
+    screws blocked everywhere). `brief`: the outcome without its words (`result` None but where a belt cannot run):
+    `_any_of` reads a position's blocked screws and heads, and words only the screws blocked everywhere, measured
+    again (a blocked screw's fixes, searched for its message, are most of a failing position's time)."""
     moves = _step_moves(node, decl, decl.at.moves) if decl.at is not None else {}
     from types import SimpleNamespace
 
@@ -557,7 +594,8 @@ def _reach(node, decl, profile, only=None) -> _Reached:
     for head in heads:
         tool = decl.tool if decl.tool is not None else tool_for(head.screw)
         pieces = envelope(tool, head.screw, decl.room)
-        hit = _first_hit(head.point, head.out, pieces, bodies)
+        # only the first blocked screw's hit is worded (`blocked[0]`, below): its faces named, the others' not
+        hit = _first_hit(head.point, head.out, pieces, bodies, named=not brief and not blocked)
         if hit is None:
             continue
         if isinstance(tool, KeyTool) and tool.tilt:
@@ -566,6 +604,8 @@ def _reach(node, decl, profile, only=None) -> _Reached:
                 tilted.append((head, found))
                 continue
         blocked.append((head, tool, hit))
+    if brief:
+        return _Reached(None, {h.label: _name(x.unit) for h, _, x in blocked}, heads, tilted)
     where = "" if decl.at is None else f" at {decl.at.label}"
     if not blocked:
         noun = "screw" if len(heads) == 1 else "screws"

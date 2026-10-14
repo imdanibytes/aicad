@@ -805,16 +805,22 @@ def _overlap(node: Built, x: Built, y: Built, sx, sy) -> tuple[float, tuple | No
 
 
 def _centred_holes(op, unit: Built, result) -> list[str]:
-    """The paths of the `Holes` placed without `at=` (at their face's centroid) whose faces in `unit`'s placed bodies
-    bound the overlap `result` of `op`, once each."""
+    """The paths of the user's `Holes` placed without `at=` (at their face's centroid) whose faces in `unit`'s placed
+    bodies bound the overlap `result` of `op`, once each; a ready-made part's (aicad's own: a T-nut's thread) are
+    centred by design."""
     from aicad.core.features import Holes
+
+    def centred(feature) -> bool:
+        owner = getattr(feature, "_owner", None)
+        return (isinstance(feature, Holes) and not getattr(feature, "at_given", True)
+                and not type(owner).__module__.startswith("aicad."))
 
     kept = ShapeMap()
     TopExp.MapShapes_s(result, TopAbs_FACE, kept)
     out = []
     for _, body in _placed_bodies(unit):
         for key, tags in body.table.faces.items():
-            holes = [t.feature for t in tags if isinstance(t.feature, Holes) and not getattr(t.feature, "at_given", True)]
+            holes = [t.feature for t in tags if centred(t.feature)]
             if holes and (kept.Contains(key.face) or shapes_of(op.Modified(key.face))):
                 out += [h.path for h in holes if h.path not in out]
     return out

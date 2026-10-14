@@ -926,7 +926,8 @@ def _slide_rating(s, tf, r, path, profile, over: dict, warns: list, inputs: list
                             f"({d.cite(LM8UU_DYNAMIC.source)})"))
         if force > cap and (id(s) not in over or force > over[id(s)][0]):
             over[id(s)] = (force, f"the sliding joint {s.a}–{s.b} on {s.bearing} carries {_n(force)} {at}, over an "
-                                  f"LM8UU's dynamic load rating {_n(cap)} (THK)", "a larger bearing, or two farther apart")
+                                  f"LM8UU's dynamic load rating {_n(cap)} (THK)",
+                           "a larger bearing, or two farther apart")
         return
     printed = [x for x in (path.info[s.a][0], path.info[s.b][0]) if isinstance(x, d.Printed)]
     if not printed:
@@ -1132,9 +1133,9 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
         if jr.rating.use > 1:
             from aicad.kernel.hole_checks import GOVERNS_FIX
 
+            fix = GOVERNS_FIX.get(jr.rating.governs, "more screws or a larger size")
             fails.append((1, f"{what} ({r.case.name}, {r.bound} joints): {jr.rating.governs} x{_x(jr.rating.use)} of "
-                             f"its capacity", f"{GOVERNS_FIX.get(jr.rating.governs, 'more screws or a larger size')} at "
-                                              f"{j.name}"))
+                             f"its capacity", f"{fix} at {j.name}"))
         tabbed = seen_tabs.get(key)
         if tabbed is not None and tabbed[2] > 1:
             sigma, allow, name, e, width, t = tabbed[0].tab

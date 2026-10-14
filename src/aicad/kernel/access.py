@@ -591,8 +591,8 @@ def _reach(node, decl, profile, only=None) -> _Reached:
     sat = f" (its head on {head.seat})" if head.seat else ""
     # probe FINDINGS quick fix 4: what is blocked, the fix, then the detail (agents cut at 200 characters)
     message = (f"{head.label}'s {head.screw}{sat} is blocked{where} by {name}{more}; fix: "
-               f"{_fix(node, head, tool, hit, bodies, decl.room, name)}{hint}; {tool_text(tool, head.screw, decl.room)}; "
-               f"the {p.what} ({p.d:g}mm across, {p.start:g} to {p.start + p.length:g}mm out from the head) overlaps "
+               f"{_fix(node, head, tool, hit, bodies, decl.room, name)}{hint}; "
+               f"{tool_text(tool, head.screw, decl.room)}; the {p.what} ({p.d:g}mm across, {p.start:g} to {p.start + p.length:g}mm out from the head) overlaps "
                f"{name} by {round(hit.volume, 3):g}mm³ at {_local_text(node, hit.centre)}, bounded by "
                f"{_faces_text(hit.names)}")
     return _Reached(_result(node, decl, FAIL, message, Quantity(hit.volume, "volume"), Quantity(0.0, "volume"),

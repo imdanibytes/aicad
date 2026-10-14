@@ -1992,13 +1992,13 @@ def _joins_text(part: "Part", anchor: Port, moving: Port) -> str:
         said.append((f"a port for {bolt}" if getattr(bolt, "kind", None) == "bolt" else
                      f"a port with {port.hardware} hardware", None))
     (what_a, call_a), (what_b, call_b) = said
+    a, b = relative_name(part, anchor), relative_name(part, moving)
     if call_a and call_b:
         if what_a == what_b:
             return f"each joins {what_a}, not the other: {call_a}, {call_b}"
-        return f"{relative_name(part, anchor)} joins {what_a}: {call_a}; {relative_name(part, moving)} {what_b}: {call_b}"
-    a, b = relative_name(part, anchor), relative_name(part, moving)
-    return f"{a} joins {what_a}{f' ({call_a})' if call_a else ''} and {b} {what_b}{f' ({call_b})' if call_b else ''}, " \
-           f"or either a port with no hardware"
+        return f"{a} joins {what_a}: {call_a}; {b} {what_b}: {call_b}"
+    with_a, with_b = (f" ({call})" if call else "" for call in (call_a, call_b))
+    return f"{a} joins {what_a}{with_a} and {b} {what_b}{with_b}, or either a port with no hardware"
 
 
 def _what(value: object) -> str:

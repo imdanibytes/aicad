@@ -58,7 +58,9 @@ def test_every_seeded_row_names_its_sources_and_keeps_its_windows():
             assert value.source.kind in ("maker", "public", "typical", "standard"), (spec.name, name)
         for what in cd._PAIRS:
             pair = getattr(spec, what, None)
-            if pair is not None:
+            if pair is not None and what in cd._SIZES:  # two sizes in no order (a footprint, the envelope behind)
+                assert all(v is not None and v.value > 0 for v in pair), (spec.name, what)
+            elif pair is not None:  # a window: its min (None where unpublished) no more than its max
                 assert pair[0] is None or pair[0].value <= pair[1].value, (spec.name, what)
         if isinstance(spec, ClipSpec) and spec.seat == "bore":
             assert spec.axis_fixed > 0, spec.name

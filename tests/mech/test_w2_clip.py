@@ -126,6 +126,78 @@ def test_cables_ok_passes_and_the_length_counts_the_straight(rig):
     assert "c1 holds" in near and "fits rule" in near, near
 
 
+class OnAPlate(Assembly):
+    """One push mount on a printed plate `t` thick."""
+
+    row = "HT_157_04130"
+    t = 6.0
+
+    def build(self):
+        self.plate = Plate(t=self.t * mm)
+        self.c = Clip(self.row, on=self.plate, face="+z", at=xyz(x=0 * mm, y=0 * mm), along="x")
+
+
+PUSH = ("HT_157_04130", "HT_150_15493", "HT_156_00235", "HT_151_00229", "PANDUIT_PBMS_H25")
+
+
+@pytest.mark.parametrize("row", PUSH)
+@pytest.mark.parametrize("t", [3.0, 6.0, 25.0])
+def test_a_push_mount_never_overlaps_its_host(row, t):
+    """Task 3 review m2 (controller decision): its stem is drawn at its hole's diameter (the window's middle, never
+    over the hole cut) through the panel, down to its panel's maximum, and the envelope behind only below that: on a
+    3mm plate (a hole through) and on a 6mm one (a hole and a pocket from the back) it shares no volume with its host.
+    A fir tree grips the hole's wall, its stem the hole's diameter its whole depth: in a 25mm plate's blind hole too
+    (a snap-in row is refused there)."""
+    from aicad.parts import clip
+
+    if t == 25.0 and not clip(row).grips_wall:
+        pytest.skip("a snap-in push mount is refused in a blind hole (test_its_refusals_name_the_fix's kind)")
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+
+    result = build(type("P", (OnAPlate,), {"row": row, "t": t})())
+    assert not [d for d in result.diagnostics if d.level == "error"], [d.message for d in result.diagnostics]
+    plate, clip_ = (result.built.children[n].body.shape for n in ("plate", "c"))
+    common = BRepAlgoAPI_Common(plate, clip_)
+    common.Build()
+    assert volume(common.Shape()) == pytest.approx(0, abs=1e-6)
+
+
+def test_a_push_mounts_head_is_drawn_from_both_sides_of_its_footprint():
+    """Fix batch A's concern: the push button's head is 6.6mm along by 10.7mm across and 10.2mm high (its drawing), drawn
+    so, not as a 6.6mm round; its 6.4mm stem through its 3mm panel and its 10.55mm envelope 15mm behind it. A round head
+    (equal sides: aicad's typical) is still drawn round, a fir tree's stem the hole's diameter its whole depth."""
+    from aicad.parts import clip
+
+    result = build(type("P", (OnAPlate,), {"row": "HT_151_00229", "t": 3.0})())
+    c = result.built.children["c"]
+    want = 6.6 * 10.7 * 10.2 + math.pi * 3.2 ** 2 * 3.0 + math.pi * (10.55 / 2) ** 2 * 15
+    assert volume(c.body.shape) == pytest.approx(want, rel=1e-6)
+    lo, hi = _box(result.built, "c")
+    assert (hi[1] - lo[1], hi[2]) == pytest.approx((10.7, 10.2), abs=1e-6)
+    fir = clip("HT_157_04130")
+    assert fir.footprint[0].value == fir.footprint[1].value
+    result = build(type("P", (OnAPlate,), {"row": "HT_157_04130", "t": 3.0})())
+    across = fir.footprint[0].value  # a fir tree: its 6.5mm stem its whole 18.5mm depth (it grips the hole's wall)
+    want = math.pi * (across / 2) ** 2 * fir.height.value + math.pi * 3.25 ** 2 * (3.5 + 15)
+    assert volume(result.built.children["c"].body.shape) == pytest.approx(want, rel=1e-6)
+
+
+def test_a_mount_is_keyed_by_its_shapes_exact_values():
+    """Task 3 review m5: two mounts whose words read alike (a tie slot's bridge printed to 3 figures) but whose shapes
+    differ never share a cut key."""
+    from types import SimpleNamespace
+
+    from aicad.kernel.clips import mount_key
+
+    clip_ = SimpleNamespace(spec=SimpleNamespace(name="TIE_SLOT"), fix=None, tie=SimpleNamespace(name="HT_T50R"))
+    keys = []
+    for bridge in (2.0001, 2.0002):
+        built = SimpleNamespace(_seats={id(clip_): SimpleNamespace(wall=10.0)}, _mounts={id(clip_): clr.Mount(
+            (clr.Block((0.0, 0.0, -1.0), (bridge, 5.0, 1.7)),), "two slots, a 2mm bridge")})
+        keys.append(mount_key(built, clip_))
+    assert keys[0] != keys[1]
+
+
 class Carriage(Part):
     process = "cnc"
     material = "aluminium_6061"

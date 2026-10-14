@@ -227,10 +227,22 @@ class Clip(Part):
         h = s.height.value * mm if s.height is not None else 0 * mm
         if family in ("adhesive_base", "screw_base", "adhesive_clip"):
             self.body = Box(s.footprint[0].value * mm, s.footprint[1].value * mm, h)
-        elif family == "push":
-            across, deep = s.behind[0].value, s.panel[1].value + s.behind[1].value
-            self.head = Cylinder(s.footprint[0].value * mm / 2, h)
-            self.stem = Cylinder(across * mm / 2, deep * mm).at(0 * mm, 0 * mm, -deep * mm)
+        elif family == "push":  # its head on the face; its stem at its hole's diameter through the panel, to the
+            # panel's maximum; its envelope behind only below that, so it never overlaps its host (the hole cut is at
+            # least the window's middle, `clip_rules.mount_plan`, and a wall past the panel is pocketed this wide). A
+            # fir tree grips the hole's wall (and fits a blind hole, its fins in it): its stem runs the whole depth
+            along, wide = s.footprint[0].value, s.footprint[1].value
+            lo, hi = s.hole
+            stem = hi.value if lo is None else (lo.value + hi.value) / 2
+            panel, (across, behind) = s.panel[1].value, (v.value for v in s.behind)
+            if s.grips_wall:
+                across = stem
+            if abs(along - wide) < 1e-9:  # a round head (aicad's typical)
+                self.head = Cylinder(along * mm / 2, h)
+            else:  # its drawing's along x across
+                self.head = Box(along * mm, wide * mm, h)
+            self.stem = Cylinder(stem * mm / 2, panel * mm).at(0 * mm, 0 * mm, -panel * mm)
+            self.behind = Cylinder(across * mm / 2, behind * mm).at(0 * mm, 0 * mm, -(panel + behind) * mm)
         elif family == "p_clip":
             w, strap = s.width.value * mm, s.strap.value * mm  # every P-clip row has a strap (its own, else STRAP)
             r = s.opening.value * mm / 2

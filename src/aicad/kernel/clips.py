@@ -228,9 +228,14 @@ def mount_solid(built, clip):
 
 def mount_key(built, clip) -> str:
     """What a clip's mount depends on beyond its own body and place (the cut's cache key holds both): its row, its
-    fixing and tie, the host's process, its wall, the printed-hole allowance, the bundle (a tie slot)."""
+    fixing and tie, and what `mount_plan` made of the host's process, its wall, the printed-hole allowance and the
+    bundle (a tie slot): its shapes by value, each float exact (its words print them rounded), and the wall the
+    through features overshoot."""
     plan = plan_of_mount(built, clip)
-    return f"{clip.spec.name}:{clip.fix}:{getattr(clip.tie, 'name', None)}:{plan.words}"
+    shapes = ";".join(f"cyl({s.d!r},{s.top!r},{s.bottom!r})" if hasattr(s, "d") else f"block({s.centre!r},{s.size!r})"
+                      for s in plan.shapes)
+    wall = seat_of(built, clip).wall
+    return f"{clip.spec.name}:{clip.fix}:{getattr(clip.tie, 'name', None)}:{wall!r}:{shapes}:{plan.words}"
 
 
 def slot_way(node, slot):

@@ -615,7 +615,8 @@ def lookup(query: str) -> list[object]:
     (`"d shaft"`), a panel part's its `also` (`"jack"`). A bought-in part (`aicad.parts`, D1) is found by its name or
     import name (a query word a substring of them), or by its kind and aliases as whole words (`"screw"` is a lead
     screw, not a screwdriver; `"lm8uu bearing"`, `"mgn12 rail"`, `"hex key 2.5"`), its kind also as the catalogue
-    prints it (`"drag_chain"`, `"drag_chain r48"`)."""
+    prints it (`"drag_chain"`, `"drag_chain r48"`); a query that is another kind's name alone (its `not_alone`: `"tie"`)
+    does not find it by its name (`TIE_SLOT` is a clip: `"tie slot"` finds it)."""
     words = [w.lstrip("#") for w in query.strip().lower().split()]
     q = " ".join(words)
     results = []
@@ -659,6 +660,8 @@ def lookup(query: str) -> list[object]:
             whole = True  # an alias or kind phrase, whole words ("lead screw")
         if bought and q in getattr(item, "phrases", ()):
             whole = True  # R1 batch 8: a phrase matched only whole ("collet nut"; "nut" alone is a bolt's)
+        if bought and q in getattr(item, "not_alone", ()):
+            continue  # W2 fix: another kind's name alone ("tie") finds that kind, not a clip named for it (TIE_SLOT)
         if whole or (words and all(hit(w) for w in words)):
             results.append(item)
     return results

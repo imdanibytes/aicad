@@ -14,7 +14,7 @@ from aicad.core.units import Quantity
 from aicad.kernel.evaluate import Built
 from aicad.kernel.units import _below, rel
 from aicad.parts import clip_rules as clr
-from aicad.parts.clip_data import CLIPS, TIES
+from aicad.parts.clip_data import AICAD_TIE_SLOT, CLIPS, TIES
 
 
 def _mm(x: float) -> str:
@@ -209,11 +209,14 @@ def _mount(node, holder, decl):
 
 
 def _row_source(spec) -> tuple:
-    """`(provenance, source)` of a clip's row: a catalogue row's maker, or your own's text, labelled given."""
-    if CLIPS.get(spec.name) is spec:
-        return "datasheet", (spec.hole[1] if spec.hole else spec.footprint[0] if spec.footprint else spec.width).source.title \
-            if spec.family != "tie_slot" else "aicad's own printed tie slot"
-    return "typical", spec.source or "your own clip (no source given)"
+    """`(provenance, source)` of a clip's row: a catalogue row's maker, aicad's own printed tie slot derived (Nelco's
+    margin and `[fits] hole`), or your own's text, labelled given."""
+    if CLIPS.get(spec.name) is not spec:
+        return "typical", spec.source or "your own clip (no source given)"
+    if spec.family == "tie_slot":
+        return "derived", AICAD_TIE_SLOT.title
+    value = spec.hole[1] if spec.hole else spec.footprint[0] if spec.footprint else spec.width
+    return "datasheet", value.source.title
 
 
 def _face_extent(seat) -> tuple:

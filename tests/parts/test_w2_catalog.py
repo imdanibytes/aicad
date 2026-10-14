@@ -124,7 +124,8 @@ def test_unknown_names_list_the_rows_and_the_form():
 def test_the_catalog_finds_them():
     """`aicad catalog clip` lists the clips, `tie` the ties alone (a "tie mount" is a phrase: whole), `cable` no clip."""
     assert set(CLIPS) <= {getattr(i, "name", None) for i in lookup("clip")}
-    assert {getattr(i, "name", None) for i in lookup("tie")} == {*TIES, "TIE_SLOT"}  # by name, the printed slot
+    assert {getattr(i, "name", None) for i in lookup("tie")} == set(TIES)  # the ties alone, not the printed slot
+    assert "TIE_SLOT" in {getattr(i, "name", None) for i in lookup("tie slot")}  # which its own words find
     assert not any(isinstance(i, ClipSpec) for i in lookup("cable"))
     assert {i.name for i in lookup("fir tree") if isinstance(i, ClipSpec)} >= {"HT_157_04130"}
     assert {i.name for i in lookup("tie mount")} == set(CLIPS)

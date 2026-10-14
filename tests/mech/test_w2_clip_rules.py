@@ -201,3 +201,16 @@ def test_an_adhesive_outside_its_own_window_warns():
     adhesive = _rules(plate=Warm, row="HT_MB5A", fix="adhesive")["adhesive"]
     assert adhesive.warns == "clip-adhesive" and "base at 70°C (its service_temp) is outside its adhesive's -18 to " \
         "66°C (HellermannTyton UK, MB5A" in adhesive.message, adhesive.message
+
+
+def test_a_rows_provenance_in_the_mount_record():
+    """T7 m1: a catalogue row is its maker's datasheet; aicad's own printed TIE_SLOT is derived (from Nelco's margin
+    and the printed-hole allowance), naming its own source, never "datasheet"; a row of your own is given (typical)."""
+    from aicad.kernel.clip_checks import _row_source
+    from aicad.parts import CLIPS, ClipSpec, clip_data as cd
+
+    assert _row_source(CLIPS["HT_MB4A"]) == ("datasheet", "HellermannTyton MB series catalogue page")
+    assert _row_source(CLIPS["TIE_SLOT"]) == ("derived", cd.AICAD_TIE_SLOT.title)
+    mine = ClipSpec(name="MINE", family="adhesive_base", footprint=(20 * mm, 20 * mm), height=4 * mm, tie_max=4 * mm,
+                    source="my sheet")
+    assert _row_source(mine) == ("typical", "my sheet")

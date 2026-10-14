@@ -227,6 +227,8 @@ class ClipSpec(_BoughtIn):
     # whole phrases only (as a collet nut's): "tie" alone is a tie, "cable" alone a cable, not every clip
     phrases: ClassVar[tuple[str, ...]] = ("cable clip", "tie mount", "tie base", "push mount", "fir tree", "edge clip",
                                           "cable tie mount", "p clip")
+    # a tie's own names, alone, are the tie kind's (`aicad catalog tie`), not a clip named for one (TIE_SLOT)
+    not_alone: ClassVar[tuple[str, ...]] = TieSpec.aliases
 
     name: str
     family: str

@@ -66,6 +66,7 @@ from aicad.core.part import FlagSets, Part, Port, _made_at, kit_class, relative_
 from aicad.core.units import Bound, Quantity, deg, mm
 from aicad.diagnostics import INFO, INFO_NOTES, WARNING, Diagnostic
 from aicad.errors import AicadError
+from aicad.kernel import cnc_lints as _cnc
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import FaceKey, area, centroid, faces_of, is_planar, plane_normal, solids_of, volume_props
 from aicad.kernel.ops import _done, _kernel_errors, _noise
@@ -211,6 +212,7 @@ def _face_sources(built: Built):
 
     source.flags = flags
     source.table = table  # the local body's face tags (`_is_clip_face`)
+    source.node = built  # R2: the placed part, for the CNC lints that read its features (`kernel.cnc_lints`)
     return source
 
 
@@ -1275,6 +1277,8 @@ BODY_LINTS = {
     "thin-wall": _thin_wall,
     "potential-overhang": _overhang,
     "exceeds-build-volume": lambda shape, part, _names, _sources, profile: _build_volume(shape, part, profile),
+    # R2: the CNC lints (`kernel.cnc_lints`), each the part's findings of its code, made once per part
+    **{code: _cnc.feature_lint(code) for code in _cnc.FEATURE_CODES},
 }
 
 

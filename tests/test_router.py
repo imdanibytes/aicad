@@ -32,18 +32,22 @@ def _input(check, name):
     return i
 
 
-ALLOWED = ("chain-separator", "stiffness-straddles")
+ALLOWED = ("chain-separator", "stiffness-straddles", "short-engagement")
 
 
 def test_it_builds_clean(router):
     """W1 Task 9: its one warning, chain-separator, is allowed (series 08's separators are unpublished). W1 Task 9b
     (its review's minor 6): that one, no other suppressed warning. R2 Task 8: and the tip's straddles, with their reason
-    (X's band straddles on the feet and the plates' band; the aluminium point's play is the nut's)."""
+    (X's band straddles on the feet and the plates' band; the aluminium point's play is the nut's). R2 Task 10:
+    and short-engagement, the plates' screws under 2·d in tapped 6061, allowed with its reason (the BK10's and
+    BF10's M6 engage 2·d)."""
     assert router.ok and not [d for d in router.diagnostics if d.level in ("error", "warning")
                               and not (d.code in ALLOWED and d.suppressed_reason)], \
         [d.message for d in router.diagnostics if d.level != "info"]
     assert all(c.passed and c.warns in (None, *ALLOWED) for c in router.checks), \
         [c.message for c in router.checks if not c.passed or c.warns]
+    supports = [c for c in router.checks if c.name.startswith("screw_fits(M6x40)")]
+    assert len(supports) == 6 and all(c.passed and c.warns is None for c in supports), [c.message for c in supports]
 
 
 def test_its_axes_are_one_class_placed_three_times(router):
@@ -376,8 +380,12 @@ def test_the_chains_moving_end_stands_on_its_riser(router):
         box.message, box.message
     assert "riser holds chain's moving bracket" in own.message, own.message
     fits = [c.message for c in _checks(router, "screw_fits") if c.path == "router.x"]
-    assert "M4x12 engages 6.0mm in the 8mm tapped hole (needs 4mm), coaxial within 0.00mm" in fits, fits  # the riser
-    assert "M4x20 engages 8.0mm in the 10mm tapped hole (needs 4mm), coaxial within 0.00mm" in fits, fits  # the mast
+    # R2 Task 10: each tap drilled 0.5·D past its thread (cnc-tap-depth); the riser's under 2·d warns (allowed)
+    assert any(f.startswith("M4x12 engages 6.0mm in the 8mm thread of the 10mm tapped hole (needs 4mm), coaxial "
+                            "within 0.00mm; short-engagement: 6.0mm engaged is under 2·d (8mm)") for f in fits), \
+        fits  # the riser
+    assert "M4x20 engages 8.0mm in the 10mm thread of the 12mm tapped hole (needs 4mm), coaxial within 0.00mm" in \
+        fits, fits  # the mast
 
 
 def test_every_cable_starts_and_ends_on_material(router):

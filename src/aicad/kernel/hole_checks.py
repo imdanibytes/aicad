@@ -623,8 +623,12 @@ def _screw_fits(node: Built, decl, profile) -> Outcome:
     lo_q, why = min_engagement(into.spec)
     lo, hi, length = lo_q.value, into.depth, decl.length.value
     size, kind = size_name(decl.screw), into.spec.purpose
+    tl = getattr(into.spec, "thread_length", None)  # R2: a tapped hole's thread shorter than its drill
+    if tl is not None:
+        hi = tl.value
     expected = f"{lo:g}mm to {hi:g}mm" if hi is not None else Bound(">=", lo_q)
-    hole_text = f"the {hi:g}mm {kind} hole" if hi is not None else f"the {kind} hole"
+    hole_text = (f"the {hi:g}mm thread of the {into.depth:g}mm {kind} hole" if tl is not None and into.depth else
+                 f"the {hi:g}mm {kind} hole" if hi is not None else f"the {kind} hole")
     # R1 batch 8 (carry-over 14): a part whose thread is shorter than its tapped hole (a T-nut: its height, the hole
     # on to the slot's floor) says so; a screw engages only its thread, its tip in the rest
     worst, widest, grips = None, 0.0, []
@@ -655,10 +659,11 @@ def _screw_fits(node: Built, decl, profile) -> Outcome:
                 f"{engaged - thread:.1f}mm past it in {hole_text}" if thread is not None and engaged > thread + FIT_TOL
                 else f"{size}x{length:g} engages {engaged:.1f}mm in {hole_text}")
         floor = "; its tip at the hole's floor, no room past it" if hi is not None and hi - engaged <= FIT_TOL else ""
+        short = _short_in_aluminium(decl, profile, i_built, kind, threaded, max(g for g, _ in grips), hi)
         return _rated(decl, profile, Outcome(PASS, f"{said} (needs {lo:g}mm{_no_margin(threaded - lo)}{floor}), "
-                                                  f"coaxial within {widest:.2f}mm",
-                                             measured, expected, where), t_built, i_built, len(grips),
-                      min(g for g, _ in grips), threaded)
+                                                  f"coaxial within {widest:.2f}mm{short or ''}",
+                                             measured, expected, where, warns="short-engagement" if short else None),
+                      t_built, i_built, len(grips), min(g for g, _ in grips), threaded)
     uneven = max(grips)[0] - min(grips)[0] > FIT_TOL
     worst_pair = f" (worst: {pair})" if uneven else ""
     if thread is not None and thread < lo - FIT_TOL:  # batch 9: no length fixes a thread under the least engagement
@@ -675,6 +680,35 @@ def _screw_fits(node: Built, decl, profile) -> Outcome:
         message = (f"{size}x{length:g} engages {engaged:.1f}mm, deeper than {hole_text}: it bottoms out{fits}"
                    f"{worst_pair}")
     return Outcome(FAIL, message, measured, expected, where)
+
+
+def _short_in_aluminium(decl, profile, i_built: Built, kind: str, threaded: float, grip: float,
+                        hi: float | None) -> str | None:
+    """R2 spec §6: the words of a passing fit into a tapped hole of an aluminium part that engages less than 2·d
+    (Nord-Lock's figure for full strength in aluminium, W2's `ENGAGE_ALU`), with the fix: the shortest stock screw
+    that engages 2·d, or a deeper tap; None otherwise. A warning only: IFI's 1.3·d failure line for 8.8 into light
+    alloys is a search summary, unfetched (the spec)."""
+    from aicad.parts.clip_rules import ENGAGE_ALU
+    from aicad.process import material_of
+
+    if kind != "tapped" or not str(material_of(i_built.part, profile).value).startswith("aluminium"):
+        return None
+    d = decl.screw.d.value
+    need = ENGAGE_ALU.value * d
+    if threaded >= need - FIT_TOL:
+        return None
+    size = size_name(decl.screw)
+    longer = fitting_length(decl.screw, grip, need, hi)
+    deeper = fitting_length(decl.screw, grip, need, None)  # with the tap deepened to whatever it engages
+    if longer is not None:
+        fix = f"an {size}x{longer:g} engages {longer - grip:.1f}mm"
+    elif deeper is not None:
+        fix = (f"an {size}x{deeper:g} in a deeper tap engages {deeper - grip:.1f}mm (hole.tapped({size}, "
+               f"thread_length={math.ceil(deeper - grip):g}*mm))")
+    else:
+        fix = f"{need:g}mm of thread and a screw that engages it"
+    return (f"; short-engagement: {threaded:.1f}mm engaged is under 2·d ({need:g}mm) in aluminium "
+            f"({ENGAGE_ALU.source}): {fix}, or allow('short-engagement', reason=...)")
 
 
 GOVERNS_FIX = {  # what a screw_fits(load=) failure suggests, by what governs it

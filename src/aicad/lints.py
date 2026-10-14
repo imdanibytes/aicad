@@ -176,6 +176,39 @@ for _info in (
 ):
     register(_info)
 
+_CNC = ("cnc",)
+
+for _info in (  # R2 spec §6: the CNC lints from features (`aicad.kernel.cnc_lints`, `aicad.cnc_rules`)
+    LintInfo(
+        "cnc-hole-depth", "error", _CNC,
+        "a drilled hole's depth below its seat over its bore's diameter, per Holes feature (its worst hole): a blind "
+        "hole's floor down its axis, a through hole's material beside its bore; 4 to 10 x an info (Hubs' typical), "
+        "past 10 x a warning, past 40 x an error (Hubs' feasible); [cnc] shop = \"self\" (or a part's shop = "
+        "\"self\") errs past 4 x, Hubs' recommended",
+        "a shallower hole, a larger diameter, or drill it from both faces; or allow('cnc-hole-depth', on=self.holes, "
+        "reason=...) (an error fails the build until allowed)",
+    ),
+    LintInfo(
+        "cnc-small-hole", "warning", _CNC,
+        "a bore under Hubs' recommended 2.5mm (a tapped hole's tap drill); no feasible line is published (an error "
+        "under shop \"self\")",
+        "a larger hole, or allow('cnc-small-hole', on=self.holes, reason=...)",
+    ),
+    LintInfo(
+        "cnc-tap-depth", "warning", _CNC,
+        "a blind tapped hole drilled less than 0.5·D past its thread (Hubs), the thread its hole.tapped(..., "
+        "thread_length=) or else the hole's whole depth (an error under shop \"self\")",
+        "drill it 0.5·D past its thread, Holes(hole.tapped(M3, thread_length=8*mm), 9.5*mm, ...), or a shorter "
+        "thread; or allow('cnc-tap-depth', on=self.taps, reason=...)",
+    ),
+    LintInfo(
+        "cnc-thread", "info", _CNC,
+        "a tapped thread under M6 (Hubs recommends M6 or larger; M1 feasible)",
+        "an M6 where the part allows it, or a thread insert",
+    ),
+):
+    register(_info)
+
 register(LintInfo(
     "load-path", "info", None,
     "a FlangeNut (aicad.parts) jointed by its flange port whose flange face looks down (its n within 45deg of the "
@@ -187,14 +220,16 @@ def lints_text() -> str:
     """The registry as text (`aicad help lints`, `aicad://reference/lints`):
     per lint `code  level  processes`, then `measures: ...` and `fix:
     ...`, indented; no trailing newline."""
-    lines = ["aicad lints: each warns (info for unused-port and load-path) and never blocks; accept one with "
+    lines = ["aicad lints: each warns (info for unused-port and load-path) and never blocks, but a CNC lint's error "
+             "(R2), which fails the build like a failed check until allowed; accept one with "
              "self.allow(code, reason=..., on=feature, instance, face or port), in the build() of the part that "
              "owns what it names (an assembly may name a direct child: on=self.shelf, the whole child); a "
              "diagnostic's measured is the figure its decision used, and expected the limit it was held to",
-             "Processes: fdm parts get the printing lints; sls, cnc and none parts get only the lints for every "
-             "process (no sls or cnc lints yet: the CNC lints are M10a); min_wall() and max_overhang() with no "
-             "argument read [fdm] min_wall and max_overhang whatever the process, so for an sls part give the "
-             "service's minimum wall: min_wall(t) in checks()", ""]
+             "Processes: fdm parts get the printing lints; cnc parts the CNC lints (Hubs' recommended line warns, "
+             "its feasible line errs; [cnc] shop = \"self\", or a part's shop = \"self\", makes the recommended "
+             "line the error line); sls and none parts get only the lints for every process; min_wall() and "
+             "max_overhang() with no argument read [fdm] min_wall and max_overhang whatever the process, so for an "
+             "sls part give the service's minimum wall: min_wall(t) in checks()", ""]
     for info in LINTS.values():
         processes = ", ".join(info.processes) if info.processes else "every process"
         origin = "" if info.origin == "core" else f"  ({info.origin})"

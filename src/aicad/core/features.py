@@ -182,6 +182,11 @@ class Holes(Feature):
                     raise HoleError(f"Holes depth {depth} is no deeper than {diameter}'s seat "
                                     f"({diameter.seat_length}): depth= is the whole hole's, seat included",
                                     source=src)
+                thread = getattr(diameter, "thread_length", None)  # R2: a tapped hole's thread within its depth
+                if thread is not None and thread.value > given + 1e-9:
+                    raise HoleError(f"{diameter}'s thread ({thread}) is longer than the hole ({depth}): drill it at "
+                                    f"least as deep as its thread, deeper by 0.5·D for a blind tap (Hubs)",
+                                    source=src)
                 self.depth = given
             else:
                 self.depth = None if diameter.depth is None else diameter.depth.value

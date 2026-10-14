@@ -42,8 +42,8 @@ from pathlib import Path
 from aicad.checks import CheckFilter, CheckResult, Partial, slowest_of
 from aicad.core.graph import ModelError, Ref
 from aicad.core.part import Part, Port, _overrides, _stage, allow_covers, same_target, source_of
-from aicad.diagnostics import (ALLOWABLE, ERROR, INFO, SCHEMA, WARNING, Diagnostic, display_source, format_result,
-                               sort_diagnostics)
+from aicad.diagnostics import (ALLOWABLE, ALLOWABLE_ERRORS, ERROR, INFO, SCHEMA, WARNING, Diagnostic, display_source,
+                               format_result, sort_diagnostics)
 from aicad.errors import _PACKAGE, AicadError
 from aicad import skills as _skills
 from aicad import verdicts
@@ -1113,7 +1113,7 @@ def _apply_allows(root: Part, diagnostics: list[Diagnostic], *, report_unused: b
     used_scoped: set[int] = set()
 
     def reason_for(d: Diagnostic) -> str | None:
-        if d.level == ERROR or d.code not in ALLOWABLE:
+        if d.code not in ALLOWABLE or (d.level == ERROR and d.code not in ALLOWABLE_ERRORS):  # R2: a CNC lint's error
             return None
         if d.flags:
             for i, (_, a) in enumerate(scoped):

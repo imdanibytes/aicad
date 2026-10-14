@@ -39,6 +39,9 @@ placement. The print lints,
 `export --each`'s pose read it. A value that is not three numbers, not all
 zero, is `bad-profile` at the class line that set it.
 
+**Shop** (R2): `shop_of` reads a part's `shop` ("send-out" or "self", inherited), else `[cnc] shop`: the CNC lints'
+error line (`aicad.cnc_rules`).
+
 **Mechanical data and service temperature** (E1): `mechanical_of` reads a material's stiffness and strength (`aicad.structure.data`); `service_temp_of` a part's `service_temp` (°C, a class attribute, inherited; 25°C by default), `bad-profile` when it is not a number from -50 to 300.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
@@ -64,7 +67,8 @@ PROCESSES = {
     "fdm": Process("fdm", "FDM 3D printing (fused filament)", "fdm",
                    ("thin-wall", "potential-overhang", "exceeds-build-volume")),
     "sls": Process("sls", "powder-bed sintering (SLS, MJF, DMLS)", "sls"),
-    "cnc": Process("cnc", "CNC machining (metal or wood)", "cnc"),
+    "cnc": Process("cnc", "CNC machining (metal or wood)", "cnc",
+                   ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread")),
     "none": Process("none", "no process: only the lints that are not about a process", None),
 }
 
@@ -334,6 +338,20 @@ def service_temp_of(part, profile) -> Resolved:
     return Resolved(float(value), _origin(part, where))
 
 
+def shop_of(part, profile) -> Resolved:
+    """`part`'s shop (R2 spec §6), for the CNC lints: its class's `shop` ("send-out" or "self": the spoilboard, cut on
+    the machine as its first job), else its nearest ancestor's, else the profile's `[cnc] shop` ("send-out" by
+    default). Anything else is `bad-profile` at the class line that set it."""
+    value, where = _declared(part, "shop")
+    if where is None:
+        return Resolved(profile.cnc_shop, "project")
+    if not isinstance(value, str) or value not in ("send-out", "self"):
+        raise AicadError(f"shop is \"send-out\" (a job shop: Hubs' feasible column is the CNC lints' error line) or "
+                         f"\"self\" (the machine cuts it: the recommended column is), got {_shown(value)}",
+                         path=where.path, source=_setter_source(where, "shop"), code="bad-profile")
+    return Resolved(value, _origin(part, where))
+
+
 def check_parts(root, profile) -> None:
     """Raise `unknown-process`, `unknown-material` or (a bad
     `print_direction`) `bad-profile` for the first part in `root`'s
@@ -343,5 +361,6 @@ def check_parts(root, profile) -> None:
     material_of(root, profile)
     print_direction_of(root, profile)
     service_temp_of(root, profile)
+    shop_of(root, profile)
     for child in root.__dict__.get("_children", {}).values():
         check_parts(child, profile)

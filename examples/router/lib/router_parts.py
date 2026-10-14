@@ -6,7 +6,7 @@ from aicad import *
 from aicad import hole
 from aicad.parts import C3D_201, FERRULE_05, FERRULE_15, JST_XH, MKS_DLC32, collet, drag_chain, stickout
 
-from lib.stage import CARRIAGE_TOP, TOP, Plate
+from lib.stage import CARRIAGE_TOP, TOP, Plate, tap
 
 GRID = [-125 * mm, -75 * mm, -25 * mm, 25 * mm, 75 * mm, 125 * mm]   # the table's M6 tapped grid, 50mm pitch
 FIX = 160 * mm                                                       # the spoilboard's four M5 screws, in its margin
@@ -29,8 +29,8 @@ class Table(Plate):
     def build(self):
         super().build()
         self.plane = Datum.frame(at=(0 * mm, 0 * mm, TOP), normal="+z")
-        self.grid = Holes(hole.tapped(M6), 8 * mm, at=[xyz(x=x, y=y) for x in GRID for y in GRID]).through(self.plane)
-        self.fix = Holes(hole.tapped(M5), 10 * mm,
+        self.grid = Holes(*tap(M6, 8 * mm), at=[xyz(x=x, y=y) for x in GRID for y in GRID]).through(self.plane)
+        self.fix = Holes(*tap(M5, 10 * mm),
                          at=[xyz(x=sx * FIX, y=sy * FIX) for sx in (-1, 1) for sy in (-1, 1)]).through(self.plane)
 
 
@@ -78,7 +78,7 @@ class ZPlate(Plate):
         self.groove = Holes(hole.bore(52 * mm, fit="slide"), at=[xyz(y=0 * mm, z=BORE_Z)]).through(self.saddle_frame)
         self.cap_plane = Datum.frame(at=(0 * mm, 0 * mm, BORE_Z), normal="+z")
         for tag, sx in (("a", -1), ("b", 1)):
-            setattr(self, f"cap_taps_{tag}", Holes(hole.tapped(M5), 20 * mm,
+            setattr(self, f"cap_taps_{tag}", Holes(*tap(M5, 20 * mm),
                                                   at=[xyz(x=cx + sx * CAP_X, y=-CLAMP_Y),
                                                       xyz(x=cx + sx * CAP_X, y=CLAMP_Y)]).through(self.cap_plane))
         self.port("saddle", self.saddle_frame)
@@ -105,13 +105,13 @@ class XPlate(Plate):
     def build(self):
         super().build()
         self.plane = Datum.frame(at=(0 * mm, 0 * mm, TOP), normal="+z")
-        self.z_taps = Holes(hole.tapped(M5), 9 * mm,
+        self.z_taps = Holes(*tap(M5, 9 * mm),
                             at=[xyz(x=sx * 24 * mm, y=sy * 112 * mm) for sx in (-1, 1) for sy in (-1, 1)]
                             ).through(self.plane)
         self.back = Datum.frame(at=(0 * mm, 0 * mm, CARRIAGE_TOP), normal="-z")
-        self.riser_taps = Holes(hole.tapped(M4), 8 * mm, at=[xyz(x=x, y=RISER_TAPS_Y) for x in RISER_TAPS_X]
+        self.riser_taps = Holes(*tap(M4, 8 * mm), at=[xyz(x=x, y=RISER_TAPS_Y) for x in RISER_TAPS_X]
                                 ).through(self.back)
-        self.mast_taps = Holes(hole.tapped(M4), 10 * mm, at=[xyz(x=MAST_X, y=y) for y in BACK_TAPS]).through(self.back)
+        self.mast_taps = Holes(*tap(M4, 10 * mm), at=[xyz(x=MAST_X, y=y) for y in BACK_TAPS]).through(self.back)
 
 
 CHAIN_SPEC = "IGUS_08_30_R48"  # X's chain: R48 for the spindle cable's 5 x 9mm, 30mm wide for both cables
@@ -195,7 +195,7 @@ class Upright(Part):
                                 at=[xyz(y=y, z=self.axis_z + dz) for y in (144 * mm, 164 * mm)
                                     for dz in (-46 * mm, 46 * mm)]).through(self.face)
         for tag, y in zip("ab", BRACKET_Y):
-            setattr(self, f"bracket_taps_{tag}", Holes(hole.tapped(M5), 12 * mm,
+            setattr(self, f"bracket_taps_{tag}", Holes(*tap(M5, 12 * mm),
                                                       at=[xyz(y=y + 12 * mm, z=24 * mm), xyz(y=y - 12 * mm, z=24 * mm)]
                                                       ).through(self.face))
 

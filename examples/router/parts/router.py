@@ -101,8 +101,8 @@ spoilboard at Z's low end as the #201 does. Y's and Z's beds bolt down with M5x1
 into the base's taps or X's plate's, and the same screw takes a 6mm T-nut in a 20-series slot (5.8mm of thread) if a
 copy stands its beds on extrusions.
 
-What it passes (332 checks; three warnings, each allowed: chain-separator, and tip_ok's two stiffness-straddles). turns over the three axes, each pair along each
-slide in turn, the cutter allowed 2mm into the spoilboard (closest: X's plate to its bed 2mm, Y's table over its
+What it passes (332 checks; its warnings allowed, each saying why: chain-separator, tip_ok's two
+stiffness-straddles and short-engagement). turns over the three axes, each pair along each slide in turn, the cutter allowed 2mm into the spoilboard (closest: X's plate to its bed 2mm, Y's table over its
 motor 1.8mm; the cutter goes 1mm into the board), X's drag chain re-solved at every step, its lower run resting on the
 beam (its tray) and the riser holding its moving bracket (its mount: each proved clear of the chain's whole sweep
 once), the cables re-solved with it, the spindle's (which X and Z both move) proved apart over their whole box,
@@ -174,6 +174,12 @@ in X's axes, 145mm), Z's under its two caps and the spindle (each cap's two M5, 
 lifted out of its cradle along +z with the cutter in its collet). Only the caps stand over Z's screws (each group's
 failing reach offered without=[self.cap_a] alone), but they and the spindle go on after the screws in the build.
 
+Machinability (R2, the CNC lints). Every tapped hole is drilled 0.5·D past its thread (Hubs, the cnc-tap-depth lint:
+lib/stage.py's `tap`), through where the plate is thinner than that; the BK10's and BF10's M6 run an M6x40 12.5mm into
+a 13mm thread, 2·d (Nord-Lock's full strength in aluminium), where the thrust runs; the plates' other screws engage
+1.1·d at the least, under 2·d, and short-engagement is allowed, saying why. The taps under M6 are infos (Hubs
+recommends M6).
+
 Not checked (R2): the feet's M6 studs (a stud has no hole for screw_fits).
 """
 from aicad import *
@@ -185,7 +191,7 @@ from aicad.parts import (C3D_201, JST_XH, ONSRUD_63_620, Board, Cable, Clip, Dra
 from lib.router_parts import (BORE_Z, BRACKET_Y, CAP_X, CHAIN, CHAIN_SPEC, COLLET, CONTROLLER, RISER_TAPS_Y, SPOIL_T,
                               CableMast, ChainRiser, ClampCap, ControllerTray, FootBracket, Spoilboard, Table, Upright,
                               XPlate, ZPlate, cradle_x)
-from lib.stage import BK_SETBACK, CARRIAGE_TOP, DEPTH, MOTOR_FACE, TOP, Bed, MotorPlate, Stage
+from lib.stage import BK_SETBACK, CARRIAGE_TOP, DEPTH, MOTOR_FACE, SHORT_ENGAGEMENT, TOP, Bed, MotorPlate, Stage, tap
 
 CUT = 30 * N                       # the cut each axis is driven against (stated: see the docstring)
 NOSE = 45 * mm                     # the DC52's clamp band's lower edge to its collet nut's face (measure yours)
@@ -427,20 +433,20 @@ class Base(Part):
         # edge and Y's bed (y -250) on X's run
         self.tab = Box(TAB[0], TAB[1], 12 * mm).at(X_C1, BASE_Y0 - TAB[1] / 2, -12 * mm)
         self.top = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
-        self.y_taps = Holes(hole.tapped(M5), 10 * mm,
+        self.y_taps = Holes(*tap(M5, 10 * mm),
                             at=[xyz(x=sx * 60 * mm, y=sy * y) for y in Y_MOUNTS for sx in (-1, 1) for sy in (-1, 1)]
                             ).through(self.top)
         for tag, x in (("r", UP_R + 26 * mm), ("l", UP_L - 26 * mm)):
             for i, y in enumerate(BRACKET_Y):
-                setattr(self, f"bracket_taps_{tag}{i}", Holes(hole.tapped(M5), 10 * mm,
+                setattr(self, f"bracket_taps_{tag}{i}", Holes(*tap(M5, 10 * mm),
                                                              at=[xyz(x=x, y=y - 12 * mm), xyz(x=x, y=y + 12 * mm)]
                                                              ).through(self.top))
         tx, ty = TRAY_AT
-        self.tray_taps = Holes(hole.tapped(M4), 8 * mm,
+        self.tray_taps = Holes(*tap(M4, 8 * mm),
                                at=[xyz(x=tx + sx * 42 * mm, y=ty + sy * 55 * mm) for sx in (-1, 1) for sy in (-1, 1)]
                                ).through(self.top)
         self.under = Datum.frame(at=(0 * mm, 0 * mm, -12 * mm), normal="-z")
-        self.foot_taps = Holes(hole.tapped(M6), 10 * mm, at=[xyz(x=x, y=y) for x, y in FEET]).through(self.under)
+        self.foot_taps = Holes(*tap(M6, 10 * mm), at=[xyz(x=x, y=y) for x, y in FEET]).through(self.under)
         for name, (at, n) in BASE_JOINS.items():
             setattr(self, f"{name}_frame", Datum.frame(at=at, normal=n))
             self.port(name, getattr(self, f"{name}_frame"), hardware=JST_XH)
@@ -523,6 +529,7 @@ class Router(Assembly):
                    "point's play is the nut's 50µm, which the firmware's backlash compensation takes out")
         self.allow("chain-separator", reason="igus series 08's separators are unpublished; this chain's 12mm bound "
                    "holds any of them")
+        self.allow("short-engagement", reason=SHORT_ENGAGEMENT)
 
     def checks(self):
         x, y, z = self.x.travel, self.y.travel, self.x.ztravel

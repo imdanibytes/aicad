@@ -364,7 +364,9 @@ def test_processes_are_a_closed_set():
     assert set(PROCESSES) == {"fdm", "sls", "cnc", "none"}
     assert PROCESSES["fdm"].settings == "fdm"
     assert PROCESSES["fdm"].lints == ("thin-wall", "potential-overhang", "exceeds-build-volume")
-    assert PROCESSES["sls"].lints == PROCESSES["cnc"].lints == PROCESSES["none"].lints == ()
+    assert PROCESSES["sls"].lints == PROCESSES["none"].lints == ()
+    # R2 Task 10: the CNC lints from features
+    assert PROCESSES["cnc"].lints == ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread")
 
 
 def test_default_profile_declares_no_process_and_no_material():

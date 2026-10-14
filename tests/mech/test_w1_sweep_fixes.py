@@ -371,7 +371,9 @@ def _cells(message: str) -> int:
 # W1 fix batch 4 (fix 2 re-review minor 3): 45% pins the half-shift mutant (half the head's shift taken off the
 # cable's motion past the post, `_cable_box`), which passed 35% and 65% and was caught only by a budget failure; at
 # 45% it passes the box. Near the head's end (0.8 to 0.97, the re-review's guess) the mutant met all 15 islands found
-CARRIED = {35: (-103.364, -95.953, -38.946), 45: (-116.774, -117.66, -53.409), 65: (-143.595, -161.073, -82.334)}
+# W2 (spec §6): recomputed at the cable's k·d + d/2 (R52, 48.75 before): the same fractions of its length at x = y = 37.5mm,
+# but 62% for 65%: at R52 a post at 64% or more first meets the cable on the gantry's line (y 0) or past it
+CARRIED = {35: (-104.592, -95.52, -38.0), 45: (-117.908, -117.501, -52.396), 62: (-140.545, -154.869, -76.87)}
 
 
 class CarriedPost(Plotter):

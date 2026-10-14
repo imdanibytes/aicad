@@ -61,6 +61,12 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              # unpublished, a compartment over 60%, a narrow chain with a large radius
              "cable-turn", "cable-unrated", "cable-clamp", "cable-current", "chain-separator", "chain-fill",
              "chain-narrow",
+             # W2: cables_ok's clip warnings: a bundle near its clip's limit (or loose in a P-clip), an adhesive face
+             # not printed on the bed, an adhesive mount past its temperature, surface, load or hanging a vertical run,
+             # a printed mount's untested retention, a screw short of 2·d in aluminium; a span's warnings: a moving
+             # span over 300mm, one ending at a bare port, a first clip too near its terminal, a bundle span over 305mm
+             "clip-fit", "clip-face", "clip-adhesive", "clip-printed", "short-engagement", "cable-moving-span",
+             "cable-unfixed", "cable-lead-in", "cable-bundle-ties",
              # a passing holds that carries nothing: its worst member under 1e-6 of its allowable, or the agent's
              # loads netting to zero with no supports= (probe FINDINGS quick fix 11)
              "holds-vacuous")
@@ -137,6 +143,9 @@ STOPPING = frozenset({
     # is neither a port nor a chain, a waypoint behind an unexported child, a stock lead through a chain, a junction
     # two cables both start or both end at
     "bad-cable",
+    # a clip that cannot be declared or placed (W2, aicad.parts.Clip): a host that is not a direct child, no planar
+    # face under it, its run out of the face's plane, a family the host's process refuses, a tie wider than it takes
+    "bad-clip",
     # E1 (aicad.structure): a load on no port, a support on nothing, a path that is not connected
     "bad-load",
     # E1: a holds frame that is a mechanism under its loads, its joints rigid (a singular frame)

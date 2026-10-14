@@ -22,7 +22,7 @@ from aicad import (M2, M3, M3_FLAT, M3_HEATSET, Angle, Assembly, Box, Cylinder, 
 from aicad.cards import nema_motor
 from aicad.hole import clamp_pitch_offset
 from aicad.kits import mech
-from aicad.parts import HARWIN_254, LM8UU, Idler, LinearBearing, Nema, Pulley, Rod, Servo, ServoHorn, set_screw
+from aicad.parts import HARWIN_254, LM8UU, Clip, Idler, LinearBearing, Nema, Pulley, Rod, Servo, ServoHorn, set_screw
 
 MOTOR = nema_motor.face(17)
 PLANE = 57 * mm  # the belt's plane: the pulley 3mm up its shaft, its hub's grub screws clear of the motor bridge
@@ -523,18 +523,9 @@ class XEnd(RightEnd):
 
 
 class XFixedEnd(FixedEnd):
-    """The gantry's left block. W1: a clip on its back face (`clip_in`, 6.5mm in from its outer edge, 47.5mm under its
-    top) where the servo's cable from the carriage meets it: the free span X's stroke moves apart turns at R20
-    (CF9_3X014's k_moving) at every pose there, the carriage at its left end included (at z 90 or higher on the face
-    it can't, the junction too near). Its n points down the face, so the cable runs on down it toward the base: along
-    X, it would leave the 20mm face at its edge, turning down at R20."""
+    """The gantry's left block. W2: the servo cable's tie slot in its back face is the pen axis' (`clip_in`)."""
 
     geo = X_GEO
-
-    def build(self):
-        super().build()
-        self.clip_in_frame = Datum.frame(at=(-3.5 * mm, 37 * mm, -7.5 * mm), normal="-z")
-        self.port("clip_in", self.clip_in_frame)
 
 
 class XPostA(PostA):
@@ -542,15 +533,9 @@ class XPostA(PostA):
 
 
 class XPostB(PostB):
-    """The gantry's inner post. W1: a clip on its toe's top behind the post (`clip_toe`, n -x), the servo's cable
-    laid on the toe from the left block's back face toward the gap between the two posts' toes, under the motor."""
+    """The gantry's inner post. W2: the servo cable's tie slot in its toe's top is the pen axis' (`clip_toe`)."""
 
     geo = X_GEO
-
-    def build(self):
-        super().build()
-        self.clip_toe_frame = Datum.frame(at=(-15.5 * mm, 37 * mm, -62.5 * mm), normal="-x")
-        self.port("clip_toe", self.clip_toe_frame)
 
 
 class XMount(IdlerMount):
@@ -599,10 +584,23 @@ class PenAxis(BeltAxis):
                                     stop=-self.raised())
         self.port("lift", self.swing)
         self.port("pen", self.follow)
-        # W1: the servo cable's junction and clips, for the machine's cables
+        # W1: the servo cable's junction and clips, for the machine's cables. W2: each clip a printed tie slot for an
+        # HT_T18R (2.9 x 1.5mm slots): in the left block's back face, 6.5mm in from its outer edge and 47.5mm under
+        # its top, where the cable from the carriage meets it (its span across X turns at R22 at every pose there),
+        # the cable on down the face; and in the inner post's toe behind the post, the cable laid along it toward the
+        # gap between the two posts' toes, under the motor. A push mount would stand its barbs in the base under the
+        # toe; an adhesive clip there would sit on a face printed up, not on the bed. Why these places, measured:
+        # clip_in's z -8.5 is 1mm lower than W1's -7.5 because at -7.5 the span across X, from the carriage to the
+        # block, is 64.9mm at the far end of the carriage's travel (x_travel -52.5mm) where its R22 turn needs 65mm
+        # (turn fails); clip_toe's x -13.5 is not forced: it puts the slots in the toe's outer half, 3.05mm from its
+        # outer edge (the post's thinnest wall, over the 1.2mm min_wall), and -3.5 builds clean too
         self.port("servo_join", self.carriage.servo_join)
-        self.port("clip_in", self.left_end.clip_in)
-        self.port("clip_toe", self.post_b.clip_toe)
+        self.clip_in = Clip("TIE_SLOT", on=self.left_end, face="+y", at=xyz(x=-3.5 * mm, z=-8.5 * mm), along="z",
+                            tie="HT_T18R")
+        self.clip_toe = Clip("TIE_SLOT", on=self.post_b, face="+z", at=xyz(x=-13.5 * mm, y=37 * mm), along="x",
+                             tie="HT_T18R")
+        self.port("clip_in", self.clip_in)
+        self.port("clip_toe", self.clip_toe)
 
     def raised(self) -> Length:
         """How far the horn's arm, at `up`, has raised the sleeve: its far top corner (12mm out, 2.1mm up) past the

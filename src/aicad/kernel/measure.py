@@ -445,8 +445,12 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             from aicad.kernel.feet import measure_feet
 
             return measure_feet(node, decl, profile)
-        from aicad.parts.cable_checks import CableRule, ChainRule
+        from aicad.parts.cable_checks import CableRule, ChainRule, ClipRule
 
+        if isinstance(decl, ClipRule):  # W2: cables_ok's clip rules
+            from aicad.kernel.clip_checks import measure_clip_rule
+
+            return measure_clip_rule(node, decl)
         if isinstance(decl, (CableRule, ChainRule)):  # W1: cables_ok
             from aicad.kernel.cable_checks import measure_cable_rule, measure_chain_rule
 
@@ -1006,6 +1010,9 @@ def _no_interference(node: Built, decl: NoInterference, a: Built, b: Built) -> C
         if is_chain(chain) and _is_cable(cable) and any(chain is c for c in cable.chains):
             return _result(node, decl, PASS, f"{chain.path} carries {cable.path}: their fit is cables_ok's slot and "
                            f"width, not a clearance (the cable is drawn on the chain's neutral line)")
+        if _is_cable(cable) and any(chain is c for c in cable.clips):  # W2
+            return _result(node, decl, PASS, f"{chain.path} holds {cable.path}: their fit is cables_ok's fits rule, "
+                           f"not a clearance (the cable is drawn on the clip's axis)")
     ua, ub = _units(a), _units(b)
     pairs = _pairs(a, b)
     shapes = {id(u): _shape(u) for u in ua + ub}
@@ -1542,7 +1549,7 @@ class _Pieces(_Unit):
         self.built, self.shape = built, shape
         self.parts = parts
         self.keys = keys  # per piece, its points (start, end, an arc's middle) and the pipe's radius, as solved
-        self.spans = spans  # per piece, its free span's index (None: not known, `kernel.cable_checks._pipes`')
+        self.spans = spans  # per piece, its free span's index (None: not known, `kernel.cable_common._pipes`')
         self.faces = [fb for u in self.parts for fb in u.faces]
         self.solids = [s for u in self.parts for s in u.solids]
         self.points = [p for u in self.parts for p in u.points]

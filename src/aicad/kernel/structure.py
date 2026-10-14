@@ -113,18 +113,16 @@ def _n(x: float) -> str:
     return record_text(Quantity(x, "force"))
 
 
-def _service_temp(part, g, name: str, profile) -> tuple[float, str]:
-    """A path part's service temperature: its own `service_temp`, else 50°C when it touches a stepper (assumed: the
-    middle of 40–60°C), else 25°C."""
-    from aicad.parts.motors import Nema
-    from aicad.process import service_temp_of
+_TEMP_WHY = {"declared": "declared", "stepper": "touches a stepper (40-60°C, assumed 50)", "room": "room"}
 
-    got = service_temp_of(part, profile)
-    if got.origin != "project":
-        return got.value, "declared"
-    if any(isinstance(g.kids[nb].part, Nema) for nb in g.neighbours(name)):
-        return d.STEPPER_TEMP, "touches a stepper (40-60°C, assumed 50)"
-    return got.value, "room"
+
+def _service_temp(part, g, name: str, profile) -> tuple[float, str]:
+    """A path part's service temperature (`kernel.connections.service_temp`, the rule W2's clip hosts share): its own
+    `service_temp`, else 50°C when it touches a stepper (assumed: the middle of 40–60°C), else 25°C."""
+    from aicad.kernel.connections import service_temp
+
+    temp, why = service_temp(g, name, part, profile)
+    return temp, _TEMP_WHY[why]
 
 
 def _cases(node, decl, declared, g, path: list, reader, profile, lost: list | None = None) -> list[Case]:

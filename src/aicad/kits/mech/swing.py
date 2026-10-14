@@ -55,7 +55,9 @@ class Swing(Exported):
 
     @property
     def moving(self) -> tuple:
-        return (self.part, *self.carried)
+        from aicad.kits.mech.slide import carrying
+
+        return carrying(self.part, self.carried)
 
     @property
     def span(self) -> Quantity:
@@ -138,4 +140,6 @@ class Follower(Exported):
 
     @property
     def moving(self) -> tuple:
-        return (self.part, *self.carried)
+        from aicad.kits.mech.slide import carrying
+
+        return carrying(self.part, self.carried)

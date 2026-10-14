@@ -43,8 +43,8 @@ def test_a_lead_of_your_own_long_enough_reaches_on_its_numbers():
     _clean(rules)
     reaches = rules["lead:reaches"]
     need = _lead_need(100)
-    assert reaches.passed and f"{need:.1f}mm needed of MY_LEAD's 300mm less its 15mm tolerance (its drawing)" in \
-        reaches.message and f"{285 - need:.1f}mm over" in reaches.message, reaches.message
+    assert reaches.passed and f"{round(need, 1):g}mm needed of MY_LEAD's 300mm less its 15mm tolerance (its drawing)" \
+        in reaches.message and f"{round(285 - need, 1):g}mm over" in reaches.message, reaches.message  # W2: 158mm
 
 
 def test_a_chain_cable_of_your_own_is_cut_on_its_numbers():
@@ -128,7 +128,7 @@ def test_a_terminal_of_your_own_is_read_as_given():
     rules = _rules(carriage_kind=type("Carriage", (Carriage,), {"junction": plug}))
     _clean(rules)
     need = _lead_need(100) - 10 + 12  # the path and MY_PLUG's 12mm (the exit takes none)
-    assert rules["lead:reaches"].passed and f"{need:.1f}mm needed of LEAD_23HS22's 300mm" in \
+    assert rules["lead:reaches"].passed and f"{round(need, 1):g}mm needed of LEAD_23HS22's 300mm" in \
         rules["lead:reaches"].message, rules["lead:reaches"].message
     length = rules["z:length"]
     assert "+ MY_PLUG 12 (typical) + FERRULE_05 11 (sourced)" in length.message, length.message

@@ -1236,6 +1236,20 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
 Step = tuple[str, object]
 
 
+def _at_child(part: Part, at) -> Part | None:
+    """The direct child of `part` whose placement moves a clip's `at` (W2, fix batch B): a frame port's part, or a
+    chain's slot's chain (its bracket's port, `kernel.clips.slot_way`); None for a point in the host's axes, or a port
+    of `part`'s own."""
+    if getattr(at, "_aicad_slot_port", False):
+        at = at.chain.ports[at.end]
+    if not isinstance(at, Port):
+        return None
+    p = moved_child(part, at)
+    while p is not None and p.owner is not part:
+        p = p.owner
+    return p
+
+
 def _placement_order(part: Part) -> list[Step]:
     """`part`'s placements, assembly datums, joints and cuts in dependency
     order: each step runs after the step that places the child whose port
@@ -1287,6 +1301,9 @@ def _placement_order(part: Part) -> list[Step]:
             return [cut_step[id(ref.node)]] if id(ref.node) in cut_step else []
         if isinstance(ref, MeetingFrame):  # a meeting's edge frame: after the meeting
             return [meeting_step[id(ref.meeting)]] if id(ref.meeting) in meeting_step else []
+        if getattr(ref, "_aicad_clip_frame", False):  # W2: a clip's seat on its host: after the host is placed,
+            return [placing[id(p)] for p in (ref.clip.host, _at_child(part, ref.clip.at))  # and its `at`'s part
+                    if p is not None and id(p) in placing]
         return []
 
     def earlier_cuts(step: Step) -> list[Step]:
@@ -1394,6 +1411,10 @@ def _frame_in(built: Built, ref, owner) -> Frame:
         return built.frame_of(ref)
     if isinstance(ref, MeetingFrame):
         return edge_frame(built, ref)
+    if getattr(ref, "_aicad_clip_frame", False):  # W2: a clip on its host's face (`kernel.clips.clip_frame`)
+        from aicad.kernel.clips import clip_frame
+
+        return clip_frame(built, ref)
     (dref,) = frame_refs(ref, "on", None)
     if isinstance(dref.datum, Origin):
         return WORLD

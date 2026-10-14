@@ -68,6 +68,20 @@ CHAIN_FILL_TYPICAL = Source("igus series 08", "the clearance over the bend H + 1
                             note="no weight per width is published: R1's envelope (about 0.61kg/m on an 08.20) "
                                  "counts the chain and a typical fill")
 
+NEXANS_INNER = Source("Nexans, bending radius", "the bending radius is measured at the inside of the curve", "maker",
+                      url="https://www.nexans.be/en/business/Building-Territories/Building/Distributors/"
+                          "Bending-radius.html",
+                      note="the one source the research found that states a convention; igus's is unstated "
+                           "(IGUS_RADIUS)")
+AICAD_INNER = Source("aicad's reading of a maker's bend radius", "a free span's arcs at k·d + D/2 on its centre line: "
+                     "the maker's radius to the cable's (or the bundle's) inner surface", "typical",
+                     note="the conservative reading: a run that passes it passes under either convention (W2 spec "
+                          "§6); a chain keeps igus's own pairing of its R and the cable's k·d")
+FAA_SLACK = Source("FAA AC 43.13-1B", "11-146c, 11-118: slack 'between the last clamp and the electrical equipment', "
+                   "and on spans to movable equipment; deflection between supports at most 1/2in (12.7mm)", "standard",
+                   url="https://www.faa.gov/documentLibrary/media/Advisory_Circular/AC_43.13-1B_w-chg1.pdf")
+SAG_MAX = Factor(12.7, FAA_SLACK)  # mm: the most a span may sag between supports
+
 CLEAR_FACTOR = Factor(0.1, IGUS_FILL)  # a slot's clearance: 10% of d ...
 CLEAR_FLOOR = Factor(1.0, IGUS_FILL)  # ... at least 1mm
 SEPARATE = Factor(1.2, IGUS_SEPARATE)  # a separator when d1 + d2 ≤ 1.2·hi
@@ -162,11 +176,26 @@ def band(length: float) -> float:
     return BEYOND * length
 
 
-def cut(free: float, slack: float, chain: float, clamps: float, ends: float, loops: float) -> tuple[float, float]:
-    """`(L_cut, L)`: L = free·(1 + slack) + chain + clamps + ends + loops (the harness tools' formula, slack on free
-    spans only), L_cut it rounded up to `ROUND` (A-620 is plus-only: never down)."""
-    exact = free * (1 + slack) + chain + clamps + ends + loops
+def cut(free: float, slack: float, chain: float, clamps: float, ends: float, loops: float,
+        clips: float = 0.0, taut: float = 0.0) -> tuple[float, float]:
+    """`(L_cut, L)`: L = free·(1 + slack) + taut + chain + clamps + clips + ends + loops (the harness tools' formula;
+    W2 spec §6: slack on the terminal and moving spans, `free`, none on `taut`, the still spans between supports, nor
+    on `clips`, the straights through catalogue clips), L_cut it rounded up to `ROUND` (A-620 is plus-only: never
+    down)."""
+    exact = free * (1 + slack) + taut + chain + clamps + clips + ends + loops
     return round_up(exact), exact
+
+
+def free_radius(k: float, d: float, bundle: float | None = None) -> float:
+    """mm: a free span's arc radius on its centre line (W2 spec §6): k·d + D/2, the maker's radius read to the
+    cable's inner surface (D = d alone, a bundle's D on a span its cables share): R49.5 for a 9mm cable at 5·d."""
+    return k * d + (d if bundle is None else bundle) / 2
+
+
+def sag(length: float, extra: float) -> float:
+    """mm: how far a shallow span `length` long holding `extra` mm of cable sags, √(3·L·ΔL/8) (derived, the research):
+    1.4mm on 300mm sags 12.7mm (FAA's limit), 5% (15mm) 41mm."""
+    return math.sqrt(3 * length * max(extra, 0.0) / 8)
 
 
 def round_up(length: float) -> float:

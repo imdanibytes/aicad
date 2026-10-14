@@ -83,9 +83,9 @@ def _cable(result, name, rule):
 
 def test_the_servo_cable_spans_x_at_k_moving(result):
     """Decision 36: from the junction on the pen carriage to the left end block, a free span the stroke moves apart:
-    CF9_3X014 at k_moving (5 x 4mm), rated for it, its slack over the stroke named."""
+    CF9_3X014 at k_moving (5 x 4mm + 2: W2 spec §6), rated for it, its slack over the stroke named."""
     turn = _cable(result, "servo_cable", "turn")
-    assert turn.passed and "R20 (k_moving: its ends move apart)" in turn.message, turn.message
+    assert turn.passed and "R22 (k_moving: its ends move apart)" in turn.message, turn.message
     assert "CF9_3X014 is rated for a moving chain" in _cable(result, "servo_cable", "rated").message
     assert "at its shortest (-o x_travel=" in _cable(result, "servo_cable", "slack").message
 
@@ -134,4 +134,11 @@ def test_its_cut_list_exports(result, tmp_path):
     assert said in doc, said
     # od with its provenance (the W1 fixes' export)
     assert "\nplotter.servo_cable\tCF9_3X014\t3\t0.14\t4 (sourced)\t" in text, text[:600]
+    # W2 Task 7: its two printed tie slots buy no clip, a tie each
+    assert buy["HT_T18R"] == "2" and "TIE_SLOT" not in buy, buy
+    # fix batch F (fix C re-review m3): its footnote explains the ties it buys and not the screws, nuts and inserts it
+    # buys none of
+    [note] = [line for line in text.splitlines() if line.startswith("# clips:")]
+    assert note.startswith("# clips: none bought (a printed TIE_SLOT is its host's own feature); ties: one per") \
+        and "screws" not in note, note
     assert "# not bought by the metre: plotter.servo_lead" in text

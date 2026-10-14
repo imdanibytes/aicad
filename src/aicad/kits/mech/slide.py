@@ -128,7 +128,7 @@ class Slide(Exported):
 
     @property
     def moving(self) -> tuple[Part, ...]:
-        return (self.part, *self.carried)
+        return carrying(self.part, self.carried)
 
     @property
     def stroke(self) -> Quantity:
@@ -386,3 +386,12 @@ class BallScrewPair(LeadScrewPair):
 
     def __repr__(self) -> str:
         return f"BallScrewPair({self.screw.name})"
+
+
+def carrying(part, carried) -> tuple:
+    """A motion's moving parts: its `part`, its `carried` and the clips on them (W2 spec §2: a clip moves with its host,
+    so a motion carrying the host carries it; a clip inside a carried sub-assembly moves with it already)."""
+    from aicad.parts.clips import clips_on
+
+    moved = (part, *carried)
+    return (*moved, *clips_on(moved))

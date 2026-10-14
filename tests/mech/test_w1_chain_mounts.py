@@ -316,7 +316,7 @@ def test_a_cable_touching_a_bracket_is_no_mount_and_is_swept():
     assert _mount_end(chain, cable) is None
     assert not c.passed, c.message
     assert "cable holds" not in c.message, c.message
-    assert c.message.startswith("at carriage at 65.8"), c.message
+    assert c.message.startswith("at carriage at 65.3"), c.message  # W2: at k·d + d/2, 65.8 at k·d
     assert "tethered.cable and tethered.chain touch or overlap" in c.message, c.message
     assert "span 0 (post.t to carriage.j)" in c.message, c.message
 

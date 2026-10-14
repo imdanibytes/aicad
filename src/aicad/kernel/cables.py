@@ -22,7 +22,7 @@ from aicad.kernel.faces import FaceKey, faces_of, volume
 from aicad.kernel.tagged import TaggedShape
 from aicad.kernel.units import _below, rel
 from aicad.parts.cable_path import PIECE_TOL, Line, Way, chain_line, moved_piece, moved_spans, reversed_piece
-from aicad.parts.cables import CableError, plan_of, route
+from aicad.parts.cables import CableError, held_ways, plan_of, route, stop_port
 from aicad.refs.tags import Tag, TagTable
 
 # one run's cable plans: (id(node), id(cable)) -> Plan (`kernel.measure.run_checks` sets it: every sweep's bands
@@ -52,11 +52,33 @@ def _moved(point, direction, trsf):
 def stop_way(node: Built, port, moves=None) -> Way:
     """An end's or a clip's frame as an oriented point (its origin, its n), moved at `moves` by what holds it: the
     part of the port it forwards (`port_origin`), keyed by its path below `node` (a forwarded port's owner, the
-    forwarding assembly, is no unit, and no step moves it)."""
+    forwarding assembly, is no unit, and no step moves it). A catalogue clip's `cable` port (W2) is lifted to the
+    cable's axis: its seat plus half the bundle through it, for a clip the cable rests on (`clip_lift`)."""
     frame = port_frame(node, port)
-    trsf = None if moves is None else moves.get(rel(node, port_origin(port).owner))
-    point, n = _moved(frame.origin, frame.n, trsf)
+    owner = port_origin(port).owner
+    origin = frame.origin
+    lift = clip_lift(node, owner)
+    if lift is not None:
+        origin = tuple(o + lift[0] * z for o, z in zip(origin, lift[1]))
+    trsf = None if moves is None else moves.get(rel(node, owner))
+    point, n = _moved(origin, frame.n, trsf)
     return Way(point, n)
+
+
+def clip_lift(node: Built, part):
+    """`(mm, z)`: how far a catalogue clip's cable port is lifted to the cable's axis (half the bundle through it, a
+    clip the cable rests on: W2 spec §4; 0 for one that holds it in its opening) and its face's normal in `node`'s
+    frame; None for any other part."""
+    from aicad.parts.clips import clip_bundle, is_clip
+
+    if not is_clip(part):
+        return None
+    built = _below(node, part)
+    z = gp_Dir(0, 0, 1)
+    if built is not None and built.placement is not None:
+        z = z.Transformed(built.placement)
+    lift = 0.0 if part.spec.axis_fixed is not None else clip_bundle(part) / 2
+    return lift, (z.X(), z.Y(), z.Z())
 
 
 def label(node: Built, port) -> str:
@@ -129,6 +151,21 @@ def section(node: Built, chain, enter: str, slot: float, moves=None, decl=None) 
 
 
 @dataclass(frozen=True)
+class Held:
+    """A cable's straight through a catalogue clip (W2 spec §4): `clip`, its `label` and `port`, its `pieces` (one line
+    `width` long at the cable's axis), its `length`, `way_in` and `way_out` (the clip's entry and exit as the cable
+    passes it)."""
+
+    clip: object
+    label: str
+    port: object
+    pieces: tuple
+    length: float
+    way_in: Way
+    way_out: Way
+
+
+@dataclass(frozen=True)
 class Free:
     """A free span: its `index`, the stops it runs between (`a`, `b` their labels; `stop_a`, `stop_b`: ("port",
     port) or ("fixed" | "moving", chain)), `way_a`, `way_b`, `radius`, `moving` (k_moving: its ends move apart), its
@@ -145,6 +182,7 @@ class Free:
     moving: bool
     span: object
     pieces: tuple
+    rho: float | None = None  # W2: its swept radius, the cable's or its bundle's (`Plan.rhos`); None: the cable's
 
     @property
     def length(self) -> float:
@@ -174,12 +212,27 @@ class Solved:
     def chain_length(self) -> float:
         return sum(s.length for s in self.sections)
 
+    @property
+    def held(self) -> tuple:
+        """W2: its straights through catalogue clips, in order."""
+        return tuple(p for p in self.parts if isinstance(p, Held))
+
+    @property
+    def held_length(self) -> float:
+        return sum(h.length for h in self.held)
+
     def pieces(self, free_only: bool = False) -> list:
-        """`(tag, piece)` in order: `span<i>` for a free span's, `chain<j>` for a chain section's."""
-        out, j = [], 0
+        """`(tag, piece)` in order: `span<i>` for a free span's, `chain<j>` for a chain section's, `clip<k>` for a clip's
+        straight (W2: with the chain sections, never swept: inside its clip)."""
+        out, j, k = [], 0, 0
         for p in self.parts:
             if isinstance(p, Free):
                 out += [(f"span{p.index}", q) for q in p.pieces]
+                continue
+            if isinstance(p, Held):
+                if not free_only:
+                    out += [(f"clip{k}", q) for q in p.pieces]
+                k += 1
                 continue
             if not free_only:
                 out += [(f"chain{j}", q) for q in p.pieces]
@@ -235,6 +288,13 @@ def _stops(node: Built, cable, moves, plan, decl) -> tuple:
     stops.append((label(node, a), stop_way(node, a, moves), ("port", a)))
     k = 0
     for item, chain in route(cable, plan.enter):
+        if _is_clip(item):  # W2: a catalogue clip, straight across its width at its axis
+            port = stop_port(item)
+            entry, leave = held_ways(stop_way(node, port, moves), plan.signs[k], item.width)
+            stops.append(Held(item, label(node, port), port, (Line(entry.point, leave.point),), item.width, entry,
+                              leave))
+            k += 1
+            continue
         if isinstance(item, Port):  # a clip, or a chain's external clamp
             w = stop_way(node, item, moves) if chain is None else clamp_way(node, chain, item, plan.slot[id(chain)],
                                                                              moves, decl)
@@ -247,8 +307,8 @@ def _stops(node: Built, cable, moves, plan, decl) -> tuple:
     stops.append((label(node, b), Way(w.point, tuple(plan.arrive * c for c in w.direction)), ("port", b)))
     problems = []
     for i, (here, there) in enumerate(zip(stops, stops[1:])):
-        wa = here.way_out if isinstance(here, Section) else here[1]
-        wb = there.way_in if isinstance(there, Section) else there[1]
+        wa = here.way_out if isinstance(here, (Section, Held)) else here[1]
+        wb = there.way_in if isinstance(there, (Section, Held)) else there[1]
         problems.append((wa, wb, plan.radii[i][0]))
     return stops, problems
 
@@ -261,18 +321,30 @@ def _parts(node: Built, stops, plan, found) -> list:
             out = "moving" if here.enter == "fixed" else "fixed"
             la, wa, sa = f"{rel(node, here.chain)}.{out}", here.way_out, (out, here.chain)
             parts.append(here)
+        elif isinstance(here, Held):  # W2: leaving a clip at its exit
+            la, wa, sa = here.label, here.way_out, ("port", here.port)
+            parts.append(here)
         else:
             la, wa, sa = here
         if isinstance(there, Section):
             lb, wb, sb = f"{rel(node, there.chain)}.{there.enter}", there.way_in, (there.enter, there.chain)
+        elif isinstance(there, Held):
+            lb, wb, sb = there.label, there.way_in, ("port", there.port)
         else:
             lb, wb, sb = there
         radius, moving = plan.radii[i]
         span_ = next(found)
         pieces = span_.pieces if span_ is not None else (Line(wa.point, wb.point),)
-        parts.append(Free(i, la, lb, sa, sb, wa, wb, radius, moving, span_, pieces))
+        rho = plan.rhos[i] if plan.rhos else None
+        parts.append(Free(i, la, lb, sa, sb, wa, wb, radius, moving, span_, pieces, rho))
         i += 1
     return parts  # its last stop is always ends[1], never a chain
+
+
+def _is_clip(item) -> bool:
+    from aicad.parts.clips import is_clip
+
+    return is_clip(item)
 
 
 def _edge(piece):
@@ -306,13 +378,16 @@ def cable_shape(solved: Solved, free_only: bool = False) -> tuple:
     short or long."""
     cable = solved.cable
     r = cable.spec.od.value / 2
+    # W2 spec §5: a sweep (`free_only`) reads a span its clips' cables share as their bundle, D/2 round
+    swept = {f"span{f.index}": f.rho for f in solved.free if f.rho is not None} if free_only else {}
     builder, compound = BRep_Builder(), TopoDS_Compound()
     builder.MakeCompound(compound)
     tags, pipes = {}, []
     try:
         for tag, piece in drawn(solved, free_only):
-            pipe = _pipe(piece, r)
-            want, got = math.pi * r * r * piece.length, volume(pipe)
+            rho = swept.get(tag, r)
+            pipe = _pipe(piece, rho)
+            want, got = math.pi * rho * rho * piece.length, volume(pipe)
             if abs(got - want) > VOLUME_TOL * want:
                 raise CableError(f"OpenCascade swept {cable.path}'s {tag} {'short' if got < want else 'long'} "
                                  f"({got / want:.0%} of its volume, OCCT-049): report the layout (aicad build "

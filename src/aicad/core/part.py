@@ -863,6 +863,13 @@ class Part(Node):
                 raise EncapsulationError(f"{what}, a meeting of {ref.meeting._assembly.path}; only a meeting of "
                                          f"{self.path} can place its child", path=child.path, source=source)
             return
+        if getattr(ref, "_aicad_clip_frame", False):  # W2: a clip's place on its host's face (aicad.parts.clips)
+            host = ref.clip.host
+            if host._owner is not self:
+                raise EncapsulationError(f"{what}: its host {host.path} is not a direct child of {self.path}: declare "
+                                         f"the clip in {type(host._owner).__name__}'s build()", path=child.path,
+                                         source=source)
+            return
         if isinstance(ref, Ref):
             owner = ref.node._owner
             if owner is self:
@@ -1180,6 +1187,11 @@ class Part(Node):
                 overrides = _overrides.get()
                 if overrides is not None:
                     overrides.apply(value)
+                after = getattr(type(value), "_after_assign", None)
+                if after is not None:  # W2: a part that registers its own nodes (a Clip, its mount's cut)
+                    object.__setattr__(self, name, value)
+                    after(value, self, name)
+                    return
         elif (not name.startswith("_") and name not in self._param_specs and not isinstance(value, Node)
               and _recording.get() is not self):
             self._external[name] = value

@@ -570,10 +570,12 @@ class Graph:
     def __init__(self, node: Built):
         self.node = node
         from aicad.kernel.cables import is_cable
+        from aicad.parts.clips import is_clip
 
-        # W1: a cable joins nothing (its end cap on a port's face would read as a contact in compression)
+        # W1: a cable joins nothing (its end cap on a port's face would read as a contact in compression); W2: nor a
+        # clip (it carries no load between parts, and its mount is cut for it)
         self.kids = {name: c for name, c in node.children.items()
-                     if c.part.kind != "tool" and c.solids() and not is_cable(c.part)}
+                     if c.part.kind != "tool" and c.solids() and not is_cable(c.part) and not is_clip(c.part)}
         self.boxes = {name: _box(c.shape, TOUCH * 2) for name, c in self.kids.items()}
         self._links: dict = {}
         self._joints = _joined(node)
@@ -618,6 +620,23 @@ class Graph:
 
     def neighbours(self, a: str) -> list[str]:
         return [b for b in self.kids if b != a and self.link(a, b)]
+
+
+def service_temp(g: Graph, name: str, part, profile) -> tuple[float, str]:
+    """E1's service temperature of `part`, the child `name` of `g`'s node: `(°C, why)`, why "declared" (its own
+    `service_temp`, or an ancestor's), "stepper" (it touches a stepper's case: 50°C, the middle of the research's
+    40-60°C, assumed) or "room" (the profile's 25°C). One rule for `holds`' members and W2's clip hosts (Decision 20);
+    each caller words its why."""
+    from aicad.parts.motors import Nema
+    from aicad.process import service_temp_of
+    from aicad.structure import data as d
+
+    got = service_temp_of(part, profile)
+    if got.origin != "project":
+        return got.value, "declared"
+    if name in g.kids and any(isinstance(g.kids[nb].part, Nema) for nb in g.neighbours(name)):
+        return d.STEPPER_TEMP, "stepper"
+    return got.value, "room"
 
 
 def _joined(node: Built) -> dict:

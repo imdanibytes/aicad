@@ -138,8 +138,10 @@ def apply_cut(built, cut: Cut, cache=None, stats: dict | None = None) -> None:
     target's: its key holds the meeting's parts' own keys and their
     relative placement, and its faces are tagged with the region's key
     (`fl_meeting.slabs`)."""
+    from aicad.parts.clips import is_clip
+
     target = built.children[cut.target.name]
-    nodes = [built.children[t.name] for t in cut.parts]
+    nodes = [built.children[t.name] for t in cut.parts if not is_clip(t)]  # W2: a clip cuts with its mount, not a body
     for node in (target, *nodes):
         if node.local_body is None:
             raise ModelError(f"{cut.path}: {node.part.path} has no body", path=cut.path, code="needs-body",
@@ -161,6 +163,19 @@ def apply_cut(built, cut: Cut, cache=None, stats: dict | None = None) -> None:
                 owners.append(index)
             relative.append(rel)
             tool_keys.append(own)
+        elif is_clip(tool):  # W2: its mount (`kernel.clips.mount_solid`), keyed by what sizes it
+            from aicad.kernel.clips import mount_key, mount_solid
+
+            node = built.children[tool.name]
+            solid = mount_solid(built, tool)
+            if solid is None:  # no feature (an adhesive base, a T-slot clip): nothing to cut
+                continue
+            rel = _relative(inverse, node.placement)
+            shapes.append(solid.Moved(TopLoc_Location(rel)))
+            tags.append(Tag(cut, "cut_by", key=tool.name))
+            owners.append(index)
+            relative.append(rel)
+            tool_keys.append(None if node.key is None else f"{tool.name}:{node.key}:{mount_key(built, tool)}")
         else:
             node = built.children[tool.name]
             rel = _relative(inverse, node.placement)
@@ -169,6 +184,8 @@ def apply_cut(built, cut: Cut, cache=None, stats: dict | None = None) -> None:
             owners.append(index)
             relative.append(rel)
             tool_keys.append(None if node.key is None else f"{tool.name}:{node.key}")
+    if not shapes:  # W2: a clip whose mount makes no feature in this host
+        return
     key = None
     if cache is not None:
         key = cut_key(target.key, tool_keys, [_matrix(r) for r in relative], cut.clearance, name=cut.name)

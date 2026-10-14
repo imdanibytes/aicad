@@ -76,7 +76,8 @@ class Rig(Assembly):
         self.base = Base()
         self.carriage = self.carriage_kind().at(100 * mm, 0 * mm, 0 * mm)
         self.slide = mech.Slide(self.carriage, along="+x", range=(-250 * mm, 50 * mm), at=0 * mm)
-        self.cable = Cable("CF9_4X05", ends=(self.carriage.j, self.base.t), via=[self.base.c])
+        # W2 Task 8: its 450mm span along the base is this rig's test of seats, not of spacing: its limit stated
+        self.cable = Cable("CF9_4X05", ends=(self.carriage.j, self.base.t), via=[self.base.c], span=500 * mm)
 
     def checks(self):
         yield mech.turns(self, self.slide)
@@ -94,7 +95,8 @@ class JointedRig(Assembly):
         joint(self.carriage.s, self.skirt.top)
         self.slide = mech.Slide(self.carriage, along="+x", range=(-250 * mm, 50 * mm), at=0 * mm,
                                 carried=[self.skirt])
-        self.cable = Cable("CF9_4X05", ends=(self.carriage.j, self.base.t), via=[self.base.c])
+        # W2 Task 8: its 450mm span along the base is this rig's test of seats, not of spacing: its limit stated
+        self.cable = Cable("CF9_4X05", ends=(self.carriage.j, self.base.t), via=[self.base.c], span=500 * mm)
 
     def checks(self):
         yield mech.turns(self, self.slide)
@@ -125,7 +127,8 @@ class BoxRig(Assembly):
         self.tower = Tower()
         self.sx = mech.Slide(self.carriage, along="+x", range=(-250 * mm, 50 * mm), at=0 * mm)
         self.sy = mech.Slide(self.tower, along="+y", range=(-20 * mm, 20 * mm), at=0 * mm)
-        self.cable = Cable("CF9_4X05", ends=(self.carriage.j, self.tower.t), via=[self.base.c])
+        # W2 Task 8: its 450mm span along the base is this rig's test of seats, not of spacing: its limit stated
+        self.cable = Cable("CF9_4X05", ends=(self.carriage.j, self.tower.t), via=[self.base.c], span=500 * mm)
 
     def checks(self):
         yield mech.turns(self, [self.sx, self.sy])

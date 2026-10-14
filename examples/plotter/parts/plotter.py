@@ -16,9 +16,11 @@ aicad has no hardboard). W1, the wiring: the controller is the catalogue's EiBot
 a servo; 56.9mm square, its four M3 holes on a 48.26mm square, SparkFun's board file), on a printed tray screwed to
 the base. Each NEMA 17-40 states the 17HS19's lead (`Nema(17, 40*mm, lead="LEAD_17HS19")`, typical for a generic motor:
 StepperOnline's drawing gives 1000 ± 15mm and a Harwin 2.54mm 4-pin housing, its colours and pins), its 4mm bundle
-typical (no maker publishes one) and laid at 10 x d, R40 (Kabelschlepp's standard-flex figure, aicad's choice). The
+typical (no maker publishes one) and laid at 10 x d + d/2, R42 (Kabelschlepp's standard-flex figure, aicad's choice; W2:
+its inner surface). The
 SG90's lead is stated (`SG90_LEAD`: about 250mm, 3 cores, 4mm, not chain-rated; no maker publishes it). The servo's
-cable across X is igus' CF9_3X014 (3 x 0.14mm², 4mm, 15g/m, 5 x d moving and laid still: R20; its catalogue 2012).
+cable across X is igus' CF9_3X014 (3 x 0.14mm², 4mm, 15g/m, 5 x d moving and laid still: R22 with d/2; its catalogue
+2012).
 Every end is a terminal port with hardware=HARWIN_254 (the 17HS19 lead's own housing, which the EBB's 2.54mm headers
 take): the board's three on its tray, and the junction on the pen carriage, the catalogue's nearest to the SG90's own
 2.54mm plug (its 4 pins against the servo's 3 cores). Where the EBB's headers stand is this example's: no drawing in
@@ -37,23 +39,25 @@ chain on the gantry (the spec's IGUS_08_10_R25: 180mm, 9 links for X's 105mm, 69
 X (chosen). A chain needs a fixed member along X to lie on, and the gantry has none with room for 69mm: between the
 end blocks (x -128.5 to 96.5) the pen carriage fills y -70 to 20 and z 85.5 to 133, the belt runs over it to z
 132.5 and the pen stands to z 203. So the CF9_3X014 spans from the carriage to the left end block at its k_moving
-(R20), rated for it, 75mm of slack at the carriage's left end (drawn taut: a loop or a tie takes it up). (7) The
+(R22), rated for it, 71.6mm of slack at the carriage's left end (drawn taut: a loop or a tie takes it up). (7) The
 board on the front left tile (chosen) or the left rear one (the plan's first place: x -201 to -41, y 22 to 227,
 clear of both axes' travel too). In front, Y's motor, turned half round on its shaft, runs its lead straight along
 the base into the board and X's lead drops onto it from its connector; at the rear Y's lead would cross the machine
-under X's motor with clips, at R40 round the posts' toes, and X's motor would turn its lead round. The servo's cable,
-at R20, is the one that travels: down the left end block and through the gap between the posts' toes.
+under X's motor with clips, at R42 round the posts' toes, and X's motor would turn its lead round. The servo's cable,
+at R22, is the one that travels: down the left end block and through the gap between the posts' toes.
 
 Pieces. Per axis (lib/axis.py): two rod end blocks, the motor's bridge (the gantry's a plate on two posts), the
 idler's mount and its slider (a Slide the pull screw locks), the carriage; the gantry's carriage carries the pen
 sleeve and the SG90, the bed's a deck under the paper bed. The base: four printed tiles. W1: the board's tray
 (`BoardTray`). Bought: two NEMA 17 and 20T pulleys, two 20T idlers, two GT2 6mm belts (cut 612 and 698mm), four 8mm
 rods, eight LM8UU, an SG90 and its horn, a pen, the hardboard bed, nine SJ5003 feet, M3 screws and inserts, an M3 nut
-in each tensioner and the seams' nuts; W1: an EiBotBoard and its cables, from `aicad export parts/plotter.py --format
-cables` (out/cables/plotter.cuts.tsv): 0.45m of CF9_3X014 (the servo's cable, cut 400mm +51/−0: its free spans 354.7mm
-at their worst, x_travel 52.5mm with the sampling's 0.5mm, x 1.05, and its two housings' 10mm each), five HARWIN_254
+in each tensioner and the seams' nuts, two HT_T18R ties (W2: through the servo cable's printed tie slots); W1: an
+EiBotBoard and its cables, from `aicad export parts/plotter.py --format
+cables` (out/cables/plotter.cuts.tsv): 0.45m of CF9_3X014 (the servo's cable, cut 400mm +51/−0: its free spans 356.3mm
+at their worst, x_travel 52.5mm with the sampling's 0.5mm, x 1.05 on its terminal and moving spans (W2: the span
+between its clips cut taut), and its two housings' 10mm each), five HARWIN_254
 housings (each cable end at a terminal or the junction), and the leads as they come, not cut: the two 17HS19 leads
-(1000mm; 87.7 and 101.8mm used, the rest a coil to stow) and the SG90's own (250mm; 19.2mm used to the junction).
+(1000mm; 88.5 and 101.8mm used, the rest a coil to stow) and the SG90's own (250mm; 19.2mm used to the junction).
 
 Layout (mm; x and y the world's, z up, the base's top at z 0). The gantry's frame at (-16, -40, 72.5), so the pen
 (x 16, y 40 on its carriage) stands over x 0, y 0 and the gantry's z 0 is the paper's level: its rods along x at y
@@ -71,9 +75,10 @@ X's lead from its motor's connector (y -68, z 80, n -y) down onto the board's ba
 motor's connector (turned to face -x: x -28, y -141, z 7.5) straight along the base into the board's +x edge; the
 servo's lead from its case's far end out through a slot in the pocket's back wall to the junction on the block's
 back face (y 18 at x_travel 0, n +y); the servo's cable from there, the free span across X, looping up behind the
-carriage and down to a clip on the left end block's back face (x -122, z 65, n down the face), down that face and
-over the inner post's toe (a clip on its top, z 10), through the 22mm gap between the posts' toes under X's motor
-and into the board's back edge.
+carriage and down to a tie slot in the left end block's back face (x -122, z 64, the cable on down the face; W2: two
+2.9 x 1.5mm slots and a 2mm bridge, printed in, for an HT_T18R), down that face and over the inner post's toe (a
+tie slot in its top, z 10, its bridge 3.3mm: the toe prints up, so its legs are pulled across their layers), through
+the 22mm gap between the posts' toes under X's motor and into the board's back edge.
 
 Loads. Each belt's tension (Gates' general 44.5N a span) pulls its motor's bridge and its idler's mount together;
 the rods, bearing on both, carry it between them, the towers' screws into the tiles hold them down, and the
@@ -82,7 +87,8 @@ the carriage) rides the Y carriage's four LM8UU on the rods, sliding joints that
 through the end blocks to the tiles and their feet. holds passes on both belt loops and on the bed's weight: the
 gantry's worst member at x0.56 of its allowable, the bed axis' x0.11, the weight's x0.024. The machine weighs 5.03kg
 (4.96kg before W1: the tray 44g, the board 13g, the servo's cable 5g; a stock lead's weight is unpublished, so it has
-no mass); it passes 201 checks (145 before W1: cables_ok's 48, the tray's and the board's screws).
+no mass); it passes 221 checks (145 before W1: cables_ok's 48, the tray's and the board's screws; W2: cables_ok's
+six on each of its two tie slots, span and lead_in on each of its four cables, every still span within its 250mm).
 
 Skills. building-mechanisms: bought-in (aicad.parts throughout; the pen, the bed's board and the horn's sizes are
 assumed, labelled); guide-rods (each axis' left end block presses its front rod, the rest slide; each LM8UU in a
@@ -99,7 +105,9 @@ against belt_ok's need under 8mm); drive-sizing (mech.drives and mech.sag in eac
 (mech.Swing on the horn, mech.Follower on the sleeve: 0 to 30deg lifts the pen 4.82mm; mech.lifts passes); cables
 (both motors' stock leads straight to the board, each reaching with a coil to stow; the SG90's own lead to a junction
 on the carriage, which it never leaves, so it never flexes; from there the chain-rated CF9_3X014 across X, the one
-span that moves, at R20, its 75mm of slack named, clipped down the left end block and the inner post's toe; every end
+span that moves, at R22, its 71.6mm of slack named, tied down the left end block and the inner post's toe in printed
+tie slots (W2: a push mount's barbs would stand in the base under the toe; an adhesive clip there would sit on a face
+printed up); every end
 at a terminal port; cables_ok(self, by=[x.travel, y.travel]) passes, the pen lift moving no end; the cut list
 exported).
 designing-for-fdm: each part's docstring names the face on the bed; the tiles print flat, the odd two upside down

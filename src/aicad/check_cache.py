@@ -9,7 +9,8 @@ only the checks whose key changed.
 **What a check reads.** A check declared in a part's `checks()` (the checking part, `N`) is measured on `N`'s
 evaluated subtree: the parts it names are `N`, a child, or a part exported up to one (`kernel.units.resolve`), and
 many checks read the whole subtree whatever they name (`turns` sweeps every unit, `holds` walks the connection
-graph, `reach` looks for every obstacle, `belt_ok`'s frame rule closes a loop through any part). The key does not
+graph, `reach` looks for every obstacle, `belt_ok`'s frame rule closes a loop through any part, `cables_ok`'s clip
+rule `clear` and its span proposals read every part and cable below `N`: W2 fix E2). The key does not
 try to tell them apart: every check is keyed on `N`'s whole subtree, by content, so a check re-runs when anything
 in that subtree changed, and replays when the edit was elsewhere (another sub-assembly, or only the declarations
 of other checks).
@@ -34,10 +35,14 @@ state by value (`vars(part)`: params, external state, every feature with its arg
 motions, specs, and the source lines that made them; not what places it in its owner, `_RELATION`, which its owner's
 digest holds, nor its origin datum, made on first use, `_LAZY`), the sha256 of its evaluated body as the build
 cache stores it (`Built.own_key`'s entry: body, datum frames, face roles, notes, tool boxes, drilled frames,
-resolved points) and of the cut its assembly applied to it (`Built.key`'s entry), and the values it inherits from
-an ancestor (`process`, `material` and its density, `print_direction`, `service_temp`). So an edit to one part
-class in a shared file re-runs only the checks over a part it changed (a part re-evaluated to the same bytes keeps
-its identity), and an edit inside a `checks()` re-runs only the checks it declares differently. Another part,
+resolved points) and of the cut its assembly applied to it (`Built.key`'s entry), the values it inherits from
+an ancestor (`process`, `material` and its density, `print_direction`, `service_temp`), and, for a cable, by path,
+the other cables declared anywhere in the model that its body is solved with (`_mates`, `Cable.cache_mates`: those
+through a catalogue clip it passes, riding a chain it rides, joined to it at a junction). A cable's body is solved,
+not stored (`kernel.cables.cable_step` keeps the empty part's key): its own state, its waypoints' placements (below
+its assembly, so in any subtree that holds it) and these mates' declarations are what the key sees of it. So an edit to one part class in a shared file re-runs
+only the checks over a part it changed (a part re-evaluated to the same bytes keeps its identity), and an edit
+inside a `checks()` re-runs only the checks it declares differently. Another part,
 feature or port a node names is named by its path from that node (`["up", k, path]`); a check is keyed only when
 nothing in `N`'s subtree names anything above `N` (`_Subtree.reach`: a drag chain naming its tray, a sibling, is
 keyed for its owner's checks, not its own).
@@ -61,8 +66,21 @@ is not (its version is fixed, as for the build cache).
   inside a function;
 - a check of a belt or below one (`solved_by_owner`): its band is solved by its assembly, outside `N`;
 - a check whose subtree or declaration holds a value with no canonical form (a shape), or names a part outside
-  `N`'s subtree; one during which user code ran; one whose result has no exact JSON form (`verdicts.dump_check`);
+  `N`'s subtree. A cable in `N`'s tree that shares a catalogue clip or a drag chain with a cable declared above
+  `N`, or is joined to one at a junction, names it (`Cable.cache_mates`): the outer cable shapes its body, so every
+  check over `N`'s tree is measured every build (`no_interference`, `turns`, `reach`, `holds`, the clip and cable
+  rules: any of them may read that body), not only `cables_ok`. A check that reads a cable outside `N`'s tree
+  names it in its declaration: a `cables_ok` rule names every cable its rules read (`parts.cable_checks.alongside`),
+  a clip's and a chain's rules the cables through them;
+- a check during which user code ran, or whose result has no exact JSON form (`verdicts.dump_check`);
 - the card rules (`run_follows`: milliseconds).
+
+A tree with no cable of its own reads no cable body, so a clip or a chain in it that an outer cable passes leaves its
+checks keyed (the router's `x`: its clips and chain carry the root's cables, its own checks never read them). The one
+thing such a cable moves there is a bundle's width, and it reaches a host only through the host's mount cut (a tie
+slot's two slots sit a bundle's width apart): the build cache keys that cut by `mount_key`'s shapes, exact, and the
+cut's digest is in the host's identity here, so a changed bundle changes the host's key and re-measures its checks
+(`tests/mech/test_w2_check_cache.py`, a printed host with a `TIE_SLOT` in a cable-free sub-assembly).
 
 A check that read project files (`read_project_file`) lists them in its entry, which replays only while each reads
 the same (`verdicts._unchanged`), as the whole build's verdicts do. The lints run again whenever the whole build's
@@ -409,6 +427,15 @@ def _entry(cache, key: str | None) -> str | None:
     return hashlib.sha256(data).hexdigest() if data is not None else None
 
 
+def _mates(part) -> tuple | None:
+    """The parts declared anywhere in the model whose declarations `part`'s evaluated body is solved with (its class's
+    `cache_mates`: a cable's mates through its clips, its chains and its junctions), or None for a part with none. A
+    cable's body is solved, not stored (`kernel.cables.cable_step` keeps the empty part's key), so these are what the
+    key sees of it besides its own state and its waypoints' placements."""
+    mates = getattr(type(part), "cache_mates", None)
+    return None if mates is None else tuple(mates(part))
+
+
 @dataclasses.dataclass(frozen=True)
 class _Subtree:
     """A node's subtree digest; `reach`: how many owners above the node something in its subtree names (0: none)."""
@@ -450,7 +477,9 @@ class _Identities:
                          _resolved(lambda p, prof: material_of(p, prof, strict=False), part, self.profile),
                          _resolved(print_direction_of, part, self.profile),
                          _resolved(service_temp_of, part, self.profile)]
-            return _digest(["node", _classes(type(part), ctx), _state(part, ctx), body, cut_body, inherited]), ctx.reach
+            mates = _canon(_mates(part), ctx)
+            return _digest(["node", _classes(type(part), ctx), _state(part, ctx), body, cut_body, inherited,
+                            mates]), ctx.reach
         except Unkeyable as err:
             return f"{part.path}: {err}"
         except RecursionError:

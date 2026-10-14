@@ -32,13 +32,18 @@ from aicad.kernel.ops import _ceiling, _fuse_tools, _note_tool, _overlapping_gro
 from aicad.kernel.sketch import SketchFace, _arc, _line
 from aicad.kernel.sweeps import revolve
 from aicad.kernel.tagged import KernelOpError, TaggedShape
+from aicad.parts.clip_rules import BRIDGE_SPAN
 from aicad.process import print_direction_of, process_of
 from aicad.refs.tags import Tag, TagTable
 from aicad.thread.spec import ThreadError
 
 Vec = tuple[float, float, float]
 CLIP = "clip"  # the key of a teardrop's clip face
-CLIP_BRIDGE_MAX = 10.0  # mm: a flat or clip keyed CLIP (a short bridge the lint leaves out) spans at most this
+# mm: a flat or clip keyed CLIP (a short bridge the lint leaves out) spans at most this. Its source is the fdm skill's
+# "bridge (a flat roof): up to about 10mm with ordinary settings, longer with good cooling, typical" (the guide's, in
+# designing-for-fdm/resources/numbers.md), as `parts.clip_rules.FDM_BRIDGE`; a clip's mount roof (W2: the
+# overhang lint's `_overhang`, by `kernel.lint._roof_span`) is judged by it too
+CLIP_BRIDGE_MAX = BRIDGE_SPAN.value
 SLOT_RUN = 1000.0  # mm: a slot runs out of any part aicad builds (through all material in its direction)
 SLOT_DIRS = {"+u": (1, 0), "-u": (-1, 0), "+v": (0, 1), "-v": (0, -1)}  # a nut trap's slot, on the drilled face
 BRIDGE = "bridge"  # the key of a nut trap's sacrificial layer's top face (D1, `is_bridge_layer`)

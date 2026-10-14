@@ -2,10 +2,10 @@
 `<out>/cables/`, read from `cables_ok`'s records: each cable's `length` line (`CheckResult.inputs`: every term with its
 provenance, the poses, the clamp marks) and each chain's `stack` line (its layout). It solves nothing again.
 
-- `<root>.cuts.tsv`: a row per cable (`COLUMNS`), then two blocks: to buy (metres per cable type, each cut with its
-  A-620 band, terminals per type (one per end), ferrules per size (one on each conductor: `Terminal.per_core`); no reel
-  rounding: no source gives reel steps) and the chains as laid out. Its header names each warning the cables' checks
-  raised, with its line.
+- `<root>.cuts.tsv`: a row per cable (`COLUMNS`), how its cells make its cut (`CUT_SUM`), then two blocks: to buy
+  (metres per cable type, each cut with its A-620 band, terminals per type (one per end), ferrules per size (one on
+  each conductor: `Terminal.per_core`); no reel rounding: no source gives reel steps) and the chains as laid out. Its
+  header names each warning the cables' checks raised, with its line.
 - `<root>.harness.yml`: a WireViz harness (its 0.4.1 `syntax.md`: `connectors`, `cables`, `connections`,
   `metadata`), written as indented JSON, which is YAML 1.2 (Decision 27). A connector per end port, named by its path
   (a junction is one connector with two cables); a cable per `Cable`, pin i to wire i. When a `wireviz` command is on
@@ -24,6 +24,7 @@ from pathlib import Path
 from aicad.diagnostics import WARNING
 from aicad.errors import AicadError
 from aicad.kernel.export import BAD_ARGS_CODE, _tail, _write, blocked, out_root
+from aicad.parts.clip_rules import KINDS
 
 DIR = "cables"
 NO_CHECKS = ("--format cables reads cables_ok's records (each cable's worst pose and cut length), so it runs the "
@@ -34,7 +35,33 @@ COLUMNS = (("cable", "cable"), ("spec", "spec"), ("cores", "cores"), ("mm2", "mm
            ("slack", "slack"), ("chain mm", "chain"), ("in-chain band", "in_chain_band"), ("clamps mm", "clamps"),
            ("end a", "terminal a"), ("end a mm", "end a"), ("end b", "terminal b"), ("end b mm", "end b"),
            ("loop mm", "loop"), ("cut mm", "cut"), ("band mm", "band"), ("clamp marks from end a", "marks"),
-           ("g/m", "g_per_m"), ("weight g", "weight"))
+           ("clips from end a", "clip marks"), ("g/m", "g_per_m"), ("weight g", "weight"),
+           # W2 fix (T4 I2): the cut's other terms, added after W1's columns (an export format: none moves)
+           ("taut mm", "taut"), ("clips mm", "clips"), ("lanes mm", "lanes"))
+# how a row's cells make its cut (W1 spec §7, W2 spec §5, §6), written under the rows
+CUT_SUM = ("# cut mm = (free mm - taut mm) x (1 + slack) + taut mm + chain mm + clamps mm + clips mm + lanes mm "
+           "+ end a mm + end b mm + loop mm, rounded up to 10mm (never down); free mm the free spans at their worst, "
+           "the bound in, less the bracket-to-clamp spans (clamps mm); taut mm the part of it on still spans between "
+           "supports, which takes no slack; a stock lead or a length= cable is not cut")
+# the to-buy block's clip lines (W2 spec §9; fix T7 m5), said under it for the lines it has (`clips_note`)
+CLIPS_NOTE = {
+    "clips": "clips: one per catalogue clip, by row (a printed TIE_SLOT is its host's own feature: none bought)",
+    "no clips": "clips: none bought (a printed TIE_SLOT is its host's own feature)",
+    "ties": "ties: one per tie-based clip, by row",
+    "screws": "screws: one per screwed mount, by size and length under the head (ISO 4762): MxL where the hole goes "
+              "through, the clip's base (unpublished at its hole) taken at the clip's full height, so its tip may "
+              "stand that much proud; length to suit where a blind tapped hole, a T-nut's slot floor or an insert's "
+              "hole stops it: the clip's base at its hole plus the range given (each mount line says why); nuts (ISO "
+              "4032), T-nuts and heat-set inserts one per screw that takes one"}
+
+
+def clips_note(rows: dict, ties: dict, hardware: dict) -> str:
+    """The footnote under the to-buy block, explaining only the clip, tie and screw lines the block has (a plotter's
+    printed tie slots buy no clip and no screw: its note says so, and explains its ties)."""
+    parts = ["clips" if rows else "no clips", *(["ties"] if ties else []), *(["screws"] if hardware else [])]
+    return "# " + "; ".join(CLIPS_NOTE[p] for p in parts)
+
+
 # how a record's provenance reads on the cut list
 SAID = {"datasheet": "sourced", "typical": "typical", "declared": "parameter", "measured": "measured",
         "derived": "derived", "refused": "refused"}
@@ -67,6 +94,17 @@ def _records(result) -> tuple[dict, list]:
         elif "layout" in got and "chain" in got:
             chains.setdefault(got["chain"].value, got)
     return out, list(chains.values())
+
+
+def _clips(result) -> list:
+    """Each catalogue clip's mount record (W2 spec §9: its row, its tie, its screws, nuts and inserts), once each, the
+    root-most declaring part's."""
+    found = {}
+    for check in sorted(result.checks, key=lambda c: c.path.count(".")):
+        got = {i.name: i for i in check.inputs}
+        if "row" in got and "mount" in got and "clip" in got:
+            found.setdefault(got["clip"].value, got)
+    return list(found.values())
 
 
 def _refusals(result, records: dict) -> None:
@@ -110,8 +148,9 @@ def _warnings(result) -> list:
     return out
 
 
-def cut_list(root: str, records: dict, chains: list, warnings: list) -> str:
-    """The TSV: a header, a row per cable, the to-buy block and the chains block."""
+def cut_list(root: str, records: dict, chains: list, warnings: list, clips: list = ()) -> str:
+    """The TSV: a header, a row per cable, the to-buy block (W2: the clips by row, their ties, screws, nuts and
+    inserts) and the chains block."""
     lines = [f"# {root}: cut list: lengths from cables_ok's records; bands IPC/WHMA-A-620 (+, all -0)"]
     lines.append("# warnings: " + ("; ".join(warnings) if warnings else "none"))
     lines.append("\t".join(h for h, _ in COLUMNS))
@@ -133,7 +172,7 @@ def cut_list(root: str, records: dict, chains: list, warnings: list) -> str:
                 text = ""
             cells.append(text.replace("\t", " "))
         lines.append("\t".join(cells))
-    lines += ["", "# to buy", "item\tquantity\tunit"]
+    lines += ["", CUT_SUM, "", "# to buy", "item\tquantity\tunit"]
     metres, terms, kept = {}, {}, []
     for path, got in sorted(records.items()):
         spec = got["spec"].value
@@ -149,10 +188,28 @@ def cut_list(root: str, records: dict, chains: list, warnings: list) -> str:
     lines += [f"{spec}\t{round(m, 2) + 0.0:g}\tm" for spec, m in sorted(metres.items())]
     lines += [f"{name}\t{n}\t{'ferrules' if name.startswith('FERRULE') else 'terminals'}"
               for name, n in sorted(terms.items())]
+    rows, ties, hardware = {}, {}, {}
+    for got in clips:  # W2 spec §9: clips by row, a tie per tie-based clip, the mounts' screws, nuts and inserts
+        row = got["row"].value
+        if row != "TIE_SLOT":
+            rows[row] = rows.get(row, 0) + 1
+        if got["tie"].value:
+            ties[got["tie"].value] = ties.get(got["tie"].value, 0) + 1
+        for name, item in got.items():
+            if name.startswith("buy "):  # "buy <kind>: <item>" (`clip_rules.bought`): the kind is its unit
+                kind, _, what = name[4:].partition(": ")
+                hardware[(kind, what)] = hardware.get((kind, what), 0) + int(item.value)
+    lines += [f"{name}\t{n}\tclips" for name, n in sorted(rows.items())]
+    lines += [f"{name}\t{n}\tties" for name, n in sorted(ties.items())]
+    order = list(KINDS)
+    lines += [f"{what}\t{n}\t{KINDS.get(kind, kind)}" for (kind, what), n in
+              sorted(hardware.items(), key=lambda h: (order.index(h[0][0]) if h[0][0] in order else len(order), h[0]))]
     if kept:
         lines.append("# not bought by the metre: " + "; ".join(kept))
     lines.append("# metres: each cut plus its A-620 band (a cut may come out that much long, never short); terminals "
                  "one per cable end, their crimp contacts not listed; ferrules one on each conductor")
+    if rows or ties or hardware:
+        lines.append(clips_note(rows, ties, hardware))
     lines += ["", "# chains", "chain\tspec\tlayout\tslots\tseparator\tfill"]
     for got in sorted(chains, key=lambda g: g["chain"].value):
         lines.append("\t".join((got["chain"].value, got["chain"].source, got["layout"].value, got["slots"].value,
@@ -252,7 +309,7 @@ def export_cables(result, part=None, out_dir=None, each: bool = False) -> dict:
     warnings = _warnings(result)
     folder = out / DIR
     files = []
-    for name, text in ((f"{root}.cuts.tsv", cut_list(root, records, chains, warnings)),
+    for name, text in ((f"{root}.cuts.tsv", cut_list(root, records, chains, warnings, _clips(result))),
                        (f"{root}.harness.yml", yaml_text(harness(root, records)) + "\n")):
         data = text.encode()
         _write(folder / name, data)

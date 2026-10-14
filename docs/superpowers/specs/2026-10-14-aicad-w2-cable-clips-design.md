@@ -1,6 +1,6 @@
 # W2: Cable clips and their mounts
 
-**Status:** approved 2026-10-14; the user answered its four open questions (below). The user proposed it on 2026-10-13, looking at W1's router render ("the wires look real good"): "we can route the wires using wire clips, i.e. the model adds wire clips and says the wires should go through these clips and also create some mounting for the clips like some plastic mushroom push pins thingys or adhesive to hold the wires or something else". They put it right after W1 and before R2. It feeds the router's finish line, F1's fab pack: real clips in the bill of materials and real mount features in the parts. It rests on:
+**Status:** done 2026-10-14 (see "Outcome" at the end). Approved 2026-10-14; the user answered its four open questions (below). The user proposed it on 2026-10-13, looking at W1's router render ("the wires look real good"): "we can route the wires using wire clips, i.e. the model adds wire clips and says the wires should go through these clips and also create some mounting for the clips like some plastic mushroom push pins thingys or adhesive to hold the wires or something else". They put it right after W1 and before R2. It feeds the router's finish line, F1's fab pack: real clips in the bill of materials and real mount features in the parts. It rests on:
 - **The research:** `docs/superpowers/research/reports/Cable clips and their mounts.md`, its notes (`clip_catalogue.md`, `mount_features.md`, `support_spacing.md`) and its Fact-check. Two checkers read about 275 claims and fixed 23. Where this spec uses a figure they could not open (the IET table, HT's T18R), it says so.
 - **W1** (`docs/superpowers/specs/2026-10-13-aicad-w1-cable-runs-design.md`, its plan's Decisions and its Outcome). Today a clip is a `Datum.frame` port. `seated` holds it at most d/2 + 1mm off its part (W1 Decision 42). Every free span gets 5% slack (`cable_rules.SLACK`). Arcs are laid at k·d on the cable's centre line.
 - **The probes:**
@@ -449,3 +449,181 @@ Across the two machines there is at least one of each: a screwed base tapped in 
 - **A tie slot, not a snap clip.** The tie slot's sizes come from a maker's margin and aicad's allowance. No source gives a printed snap clip's shape.
 - **Measure first.** The `Cut` route and the convention's knock-on could each reshape tasks 3 and 4. One scratch run decides both, as W1's and R2's first tasks do.
 - **The after-probe's brief is unchanged.** It doesn't mention clips, so it tests whether `span` and its proposals lead an agent to them.
+
+## Outcome
+
+W2 was built from master `7f3c084c`, which didn't move during W2: 46 commits and one merge (`git log 7f3c084c..w2`), 108 files, +14,251/−487. The plan was written prototype-first. Its planner ran Tasks 1 to 9 on branch `w2-proto` (head `350b89b1`, left unmerged), so their code went into the plan whole. Those nine commits and a commit of check-cache tests (`6ca59e90`) were cherry-picked onto `w2`. Then:
+- **Nine task reviews:** no Critical, 20 Important and 71 Minor (`.superpowers/sdd/task-N-review.md`). Tasks 1 and 9 were approved. Tasks 2 to 8 each needed fixes. The Importants shared causes:
+  - row suggestions were hard-coded, and some named the failing row itself (T3, T6);
+  - a sub-assembly's clip rules replayed stale from the check cache (T3 I2, T5 I1: a cut 10mm short on a cached rebuild);
+  - a taut span's cut terms didn't add up (T4 I2);
+  - a shared span got one overlapping proposal per cable (T8 I1).
+- **Ten fix batches** (the plan in `.superpowers/sdd/w2-fix-batches.md`), each with a re-review unless noted:
+  - **A, the catalogue and what failures suggest.** Each value was sourced or labelled, and one catalogue-driven helper chose the rows a failure suggests. Re-review: not ok. The helper offered screwed rows that failed the mount rule's own FAILs (23 cases in a sweep), because the predicates were copies. That went to D.
+  - **B, placement, geometry and the cache.** A clip waits for its `at`'s part, a push mount is drawn clear of its host, a mount is keyed by its exact shapes, and a cable's rules name every cable they read. Re-review: not ok. A cable declared above a sub-assembly that shares one of its clips still replayed stale: a `hold` load, and a `no_interference` that passed cached where a fresh build failed by 4.48mm³. That went to B2.
+  - **C, slack, the cut and the export.** Approved.
+  - **B2, the cache's second pass.** `Cable.cache_mates` puts a cable's mates in its identity, so an outer cable makes the subtree's checks uncached. Approved, and the cache issue was closed. The router's and plotter's cached rebuilds stay fully keyed (127 hits, 176 misses and 0 uncached; 68, 147 and 0).
+  - **D, one verdict.** Approved: 2.4M offers swept with none failing, and every rule run over 3,000 benches with no FAIL. It found that span proposals bypassed the verdict (RICHCO_N6 offered on a 3.5mm plate), and that the offers fuzz checked only the rule that made each offer (a mutant survived). Both went to E.
+  - **E, spans and proposals.** Re-review: not ok. Offers were never read against their neighbours. Two cables 8 to 12mm apart, or a wall 10mm beside a cable, gave pasted clips that overlapped (526 to 2,632mm³) while `cables_ok` passed. That went to E2.
+  - **F, the examples and docs.** Re-review: not ok. The back pocket's fir-tree advice was wrong for walls under about 19mm. That went to F2.
+  - **E2, clips against their neighbours.** It added the clip rule `clear` and read each offer against the model and the build's other offers. Re-review: not ok. A blocked proposal dead-ended in 19 of 110 benches, and a class count read above the checking node replayed stale. Both went to E3, as did the router's clip, 0.6mm off Y's bed (moved to 3mm).
+  - **F2** (docs) and **E3** (proposals' last gaps) were re-reviewed inside the final review.
+- **The final whole-branch review** (`w2` at `6373754e`, `.superpowers/sdd/final-review.md`): no Critical, 1 Important, 11 Minor, "Ready after fixes". The Important: "never short" failed for a member's outer lane on a shared span turning more than about 2 rad, 5.14mm short on a U-turn. The fuzz property modelled the lane at the axis radius, so it could never fail. Five Minors were must-fix. Both were fixed in `6b1cf0b8` and `6cdba5cb` (`.superpowers/sdd/final-fix-report.md`). The other six are carry-overs.
+- **The after-probe, a fuzz-profile run, the full suite and the budget** (below). The suite's one failure was fixed in `03b34109`.
+
+The ledger is `.superpowers/sdd/progress.md` from "W2 EXECUTION START". The briefs, reports, re-reviews and reviewers' probes are in the worktree's `.superpowers/sdd/`. The plan's Measured and Decisions record the planning (`docs/superpowers/plans/2026-10-14-aicad-w2-cable-clips.md`).
+
+**The user's four answers held:**
+1. **Propose, don't place:** W2 built level 2. The after-probe placed its clips with no clip stuck point, so placing on request stays a carry-over.
+2. **The inner-surface radius:** R = k·d + D/2 on free spans, igus's own rule in chains.
+3. **The span limit:** the IET table's 250mm horizontal for d ≤ 9mm, capped at FAA's 610mm.
+4. **A fresh baseline on master** (`cable-probe-baseline-w2/`, master `bab36a7b`). This was the user's choice over the recommendation to compare with probe b.
+
+**What shipped** (§1-11), with the changes review made:
+- **The catalogue (§1):** `ClipSpec` (kind `clip`) and `TieSpec` (kind `tie`) in `parts/clip_data.py`. There are 32 clip rows in the eight families (5 push, 4 adhesive base, 3 screw base, 4 self-adhesive clip, 6 P-clip and D-clip, 5 edge, 4 T-slot, `TIE_SLOT`) and two ties (`HT_T50R`, `HT_T18R`). Review (batch A):
+  - every value is sourced or labelled, and an "unverified" or "assumed" note shows on its catalogue line;
+  - the push button takes its published 10.2mm head (a controller decision over Decision 10);
+  - a row of your own is refused at its `ClipSpec` line when its family's drawing needs a width or height, naming the field;
+  - `aicad catalog tie` lists the ties alone.
+- **`Clip(spec, on=, face=, at=, along=, tie=, fix=)` (§2-4):**
+  - It is placed on a direct child's face and cuts its mount by the host's process (a `MountCut`). Task 1 measured that the `Cut` reaches the exported STEP and STL and the host's lints, so the `hole.clip` fallback was never built.
+  - It holds the cable at its own axis, straight across its width, and is carried with its host.
+  - Review (batch B): a clip at another part's port waits for that part; a missing in-plane coordinate is refused, not read as 0; an ambiguous slot name is refused; a push mount's stem is drawn at the hole's diameter, so a clip never overlaps its host. A fir tree's stem is the hole's diameter its whole depth, an accepted deviation: it is drawn without its fins' spread behind a thin panel.
+- **Bundles and slots (§5, §6):**
+  - Glenair's D, never thinner than its thickest members (fuzzing found the mean form not monotonic while planning).
+  - A shared span is the intersection of the cables through both its clips (Decision 18), turned at the bundle's radius and swept and cleared at D/2. That includes a moving shared span (batch B).
+  - Each member's cut carries its lane. After the final review that is (D − d)/2 at each end plus (D − d)/2 per radian the span turns (`clip_rules.span_lane`). It lengthened the router's spindle cut from 1620 to 1630mm and Z's from 1260 to 1280mm: their shared spans turn about 3.75 rad in S-bends. The bound is pessimistic for an S-bend, on the cut's plus-only side.
+  - `DragChain.slot(cable, end)` is a port for reading and placing, never a waypoint. The stack line gives each slot's place.
+- **W1's changes (§6):** a still span between supports is cut taut, and slack goes to the terminal and moving spans. Free spans bend at k·d + D/2. A clip's sense looks one clip ahead (Decision 14). Both machines were re-pinned.
+- **`cables_ok`'s rules (§7):**
+  - **Per clip, six:** `fits`, `tie`, `mount`, `adhesive`, `hold` and, new in batch E2, `clear`. **Per cable, two new:** `span` and `lead_in`.
+  - **One verdict** (batch D): `clip_rules.mount_fault` and `adhesive_faults` are the only predicates. The rules, the rows a failure suggests and (batch E) the span proposals all read them.
+  - **`clear`** fails a clip whose body meets any part but its host, another clip, or a cable it doesn't hold, and prints the least move that clears, along the run first, with a 1mm margin (E3). It found a real collision in the router: `x_cable_c1`, pasted from Task 8's proposal, ran 1105mm³ into Y's bed. The base gained a 40 × 12mm tab at its front edge and the clip sits 3.0mm clear (E2, then E3), with 49.5kg and `feet_ok` unchanged.
+  - **The lint** reads a mount's roof as a bridge only up to 10mm (batch D). So a printed host thicker than a push mount's panel warns `potential-overhang` on its back pocket, 10.3 to 12.5mm across. The message names the span, the fixes and the `allow` that works (batch F). A fir tree takes a blind hole from walls of 18.5mm (`HT_157_04130`) or 19mm (`HT_156_00235`), read from the code (F2).
+- **Proposals (§8):** level 2, as answered.
+  - **The row** is chosen by the clip rules' verdict at the printed, rounded point, so a pasted clip passes every rule (batch E).
+  - **A span two cables share gets one clip** sized for the bundle, named in every member's `via`. Decision 26 was amended: cables at a bundle's height that share no clip still get none, and the line says to share one by hand.
+  - **Each offer is read against the model and against the build's other offers** (E2). Each place's spans are read before it is taken, and every "No clip offered" names a fix (E3). E3's sweep of 110 side-by-side, wall and nested benches had no dead end and no failure in 303 subset pastes.
+  - **A proposal names the rule warnings its row will carry.** It doesn't name the lint warnings (a carry-over).
+- **The cut list (§9):**
+  - `taut mm`, `clips mm` and `lanes mm` columns, appended after W1's so no column moves, with a `CUT_SUM` line giving the sum the cells make (batch C);
+  - each cable's clip marks in the same walk as its clamp marks, lanes counted;
+  - a to-buy block of clips, ties, screws, nuts, T-nuts and inserts, each by its kind (a T-nut was labelled a screw before batch C).
+  - **A screw gets a named stock length only where nothing stops its tip.** Elsewhere it is "length to suit", since no maker publishes a base's thickness at its fixing hole. All eight of the router's screws read "M3, length to suit (HT_MB4A's base + 3 to 6mm)".
+- **The showcases (§11):**
+  - **`examples/router`** has nine catalogue clips: eight `HT_MB4A` screwed into tapped M3 and one adhesive `HT_MB3A` for Y's run. The chain cables share three of them as a 16mm bundle at R53, and Y's cable joins them at the foot. X's front run took `span`'s proposal (`x_cable_c1`). The router passes 318 checks with one allowed warning (`chain-separator`). Its cuts are 1630, 1280, 1040 and 430mm, and it buys 1.73, 1.33 and 1.57m (`tests/test_router.py`, which reads them from the export against the docstring).
+  - **`examples/plotter`** has two printed `TIE_SLOT`s with `HT_T18R` ties and passes 221 checks.
+  - Neither machine has a push mount (Decision 31). The push mount with its pocket, and the edge, T-slot, P-clip and self-adhesive clips, are fixtures.
+  - Every clip's placement comment gives a measured window (batch F: about 30 router variants). Most placements turned out to be free choices within it.
+- **Help:**
+  - `aicad help clips` and `aicad://reference/clips` cover choosing a row (sheet and wood too), the mount by process, every check and every "No clip offered" reason with its fix, and a stand-off recipe. Its worked run builds in a test, and its two proposals (for one cable, and for a span two cables share) are compared word for word with what `span` prints.
+  - `aicad help cables` points to it.
+  - `docs/guide/cables.md` covers clips, and the `building-mechanisms` skill's `cables` item says to hold every cable with catalogue clips.
+
+**Testing practice:**
+- **Fuzz:** 11 `test_fuzz_w2_*` files under `ci` and `fuzz`. On the final code (`6cdba5cb`) all 11 under the `fuzz` profile passed: 65 tests in 786s (`.superpowers/sdd/w2-fuzz.log`).
+  - They found bugs before merge: the bundle factor's non-monotonic mean and a pocket as deep as the plate (both while planning: plan, Measured 5); a tie offer the row no longer mounts with (E2-3, under `fuzz`); and offers checked only by the rule that made them (a mutant killed in E).
+  - The lane property was rewritten after the final review (above).
+- **The check cache:** nested-assembly rigs compare cached and fresh builds after spec, membership, `span=` and `down=` edits, and for chain mates, junction mates, a `TIE_SLOT` host, clear's neighbours and class counts. The final review's own slot attack found no stale replay.
+- **OCCT:** no new issue. W2 found no OpenCascade misbehaviour, so the next free ID is still OCCT-053.
+- **The full suite** on `w2` 50a1d6c5: 12,289 passed, 6 skipped, 1 failed, in 37m33s (`.superpowers/sdd/w2-suite.log`, in the main checkout). The failure was `tests/test_errors.py::test_no_stray_builtin_exceptions_in_the_library`, a stray-builtin-raise lint on `clip_rules`' module `__getattr__`. It was fixed in 03b34109 by marking the raise `# builtin-ok`. Its tests were re-run: 106 passed (the ledger).
+
+**The budget** (§10, restated in the plan's Decision 30). The spec put it at 15s over W1's 85.5s median. While planning, master's `reach` speed-up took the router's cold build from about 89s to about 46s, so the plan restated it as at most 15s over master's cold build, back to back. Measured at the close, twice each (`.superpowers/sdd/w2-budget.txt`, one-minute load 3.4 to 4.2):
+- master: 43.3s and 43.3s;
+- `w2`: 56.6s and 56.8s.
+
+That is **+13.4s, within the 15s.** The final review measured +11.5s (45.9 against 57.4s at `6373754e`), and the prototype +12.9s.
+- **Where it goes:** the root's `turns` (`check.Swept`) re-solves the cables at more spans: 16.7s against 27.2s in the final review's timing, with the clip rules (`check.ClipRule`) adding 0.6s.
+- **The next lever** is per-run caching of `clips_on` (178,606 calls, 5.0s under the profiler) and `clip_lift` (45,496 calls, 1.4s).
+- The docs' "about 45s cold" now reads "about a minute" (batch F).
+
+**The after-probe** (`docs/superpowers/practice/cable-probe-after-w2/`, its `COMPARISON.md`). One fresh Sonnet agent ran the baseline's brief, probe b's task word for word, unchanged, from the same starting project (`examples/router` at `bc1ceddf^1`, no cables, 156 checks). It ran on `w2` at `6373754e`, before the final review's fixes. The baseline ran on master `bab36a7b` (`cable-probe-baseline-w2/`). From `evals/probe_runs.py`:
+
+| | baseline (master) | after (W2) |
+|---|---|---|
+| tool calls | 92 | 74 (−20%) |
+| wall time | 41m 21s | 41m 10s |
+| builds, tests, renders, exports | 11 calls, 3m 22s (8% of wall) | 11 calls, 36.5s (1%) |
+| final checks passing | 246 | 367 |
+| clips | about 35 bare `Datum.frame` ports on six parts | 5 catalogue `Clip("HT_MB4A")`, screwed, none of its own |
+| to buy | no clips | 5 HT_MB4A, 5 HT_T50R |
+| stuck points | 15 | 12 |
+| cost, API-equivalent (Sonnet-class list prices) | $7.73 | $7.80 |
+
+- **What it did:** the after-probe wired twelve cables against the baseline's seven (stock leads, extensions and limit-switch leads) and added a tower for the chain's moving end. `span` passed on every cable with no `span=` stated, and a back-face clip carried the chain cables as a bundle.
+- **Why its builds took less time:** it iterated with `aicad build --only cables_ok` (3 to 4s) on the per-check cache.
+- **Cost:** both costs are floors (the analyser undercounts output tokens). Probe b, against which W1 was measured, cost about $25 in 97 calls (plan, Measured 10).
+- **Against §13.5:**
+  - catalogue clips, none of its own: met;
+  - no span over its limit: met;
+  - clips shared: met;
+  - slots learned from aicad: not exercised, since it never placed a clip at a chain's slot;
+  - fewer calls: met;
+  - no clip, slot or span stuck point: mostly met. Stuck point 1 (a cable from a beam's top to its back face: no face at the corner, so no proposal; it built a hanger) is next door, and the baseline had it too (its stuck point 8);
+  - tokens and cost reported: met.
+
+**§13 success criteria:**
+1. **Units:** met, each pinned (plan, "Success criteria → their tests or evidence"). A vertical span through `cables_ok` was pinned by the table alone until the final fixes (`test_a_vertical_still_span_fails_over_400mm`).
+2. **Properties:** met after the final review's lane fix. Before it, "never short" failed for a lane on a turning shared span (above). Every property passed the fuzz profile.
+3. **Real models:** met.
+   - Both machines build clean on catalogue clips, with no bare clip left (318 and 221 checks).
+   - `cables_ok` and `turns` pass.
+   - The budget: +13.4s against 15s.
+   - Both cut lists list the clips, ties and screws.
+4. **Discovery:** met.
+   - `aicad help clips`, `aicad catalog clip` and `tie` cover W2.
+   - Every refusal names its fix (`tests/test_w2_discovery.py`, `test_fuzz_w2_discovery.py`), and every "No clip offered" names one (E3).
+   - Proposals paste as printed, by their text.
+5. **The after-probe:** mostly met (above): 74 calls against 92, no clip or span stuck point, and the slot criterion not exercised.
+
+**Carry-overs:**
+- **Next milestones**, in the user's order: R2, router stiffness (the tip's stiffness, joints and plates, CNC lints and service reach); then F1, the fab pack (BOM, STEP and STL, hole tables, cut list, build order), the router's finish line, which reads W2's to-buy block.
+- **For F1:**
+  - **A clip base's thickness at its fixing hole** (`ClipSpec(base=)`), so a screw gets a stock length. Today every blind or slot-stopped screw is "length to suit": all eight of the router's (batch C).
+  - **Reach for a clip's screws.** The mount is a `Cut`, so `screw_fits` and `reach` don't see it (§12, Decision 1).
+  - `HT_SCREW` cites three TDS under one URL; split it per sheet when F1 touches the BOM.
+  - No end-to-end build of a T-nut mount (batch C's re-review).
+- **Cables and proposals:**
+  - **A moving shared span's worst-pose turn.** The lane term reads the span as built, so if it turns more at its worst pose the bound can fall short by δ × the extra turn. Slack covers a moving span today, and neither machine has one. Bounding it means recording the sampler's largest turn (final fix report).
+  - **Proposals don't name the lint warnings** a pasted mount raises (`potential-overhang`, `thin-wall`). Today this is low-impact: a printed host is offered a `TIE_SLOT` or a base, never a push mount (final review 9).
+  - **Build-time refusals** (`mount_solid`) suggest rows without the host's temperature, load or hang (final review 10).
+  - A proposal is read as built, not against a moving part's sweep. `turns` catches a pasted clip in a carriage's travel, and the help says so (E3).
+  - Two `cables_ok` at different levels each make their own plan, and a sub's can't see the root's parts (E2).
+  - A place's spans are read from the previous offer with no backtracking (E3).
+  - "Declare a clip by hand where one clears it" may have no such place (E3).
+  - Cables already at a bundle's height with no shared clip get no proposal (Decision 26, as amended).
+  - Placing on request (`Cable(..., clips=)`, the user's answer 1).
+- **Routing, from the probes:**
+  - over an edge, and edge-aware proposals: the after-probe's stuck point 1 and the baseline's 8. The help's stand-off recipe came after the run;
+  - routing search and an obstacle-aware span (§12; the baseline's stuck point 7);
+  - a message naming the plane when a span's stops aren't coplanar (the after-probe's 2);
+  - junction semantics and direction (the after-probe's 3; a follow-up chip exists).
+- **Machine parts, from the probes:**
+  - limit switches and a check that each trips at its stroke end;
+  - lead-length options on `Nema(model=...)`, since a 300mm stock lead forces a junction;
+  - terminals (XT60), pins without `replace`, and a wire-gauge check against the terminal;
+  - a spindle speed controller, board connector ports, and a 3-core 1.5mm² chain cable;
+  - `reach(without=)` defaulting cables out;
+  - a service pose for `reach` (the second time it has come up).
+- **Discovery:**
+  - `aicad build --brief`: the after-probe wrote a `--json` parser instead. Name `--brief` in the probe brief template and in failures' first lines.
+  - `aicad help --find` lists `examples/router` lines (the baseline's stuck point 15).
+- **Docs:** the `when-to-build` timings (`src/aicad/skills/designing-an-object/resources/when-to-build.md`: the router at 250 checks, "about 45s") need a fresh row at W2's 318 checks and about 57s.
+- **Perf, later** (the user's "perf later"): per-run caching of `clips_on` and `clip_lift` (about 5s under the profiler), and the import in the hot `_undrawn` (1.5M calls, 0.4s).
+- **Code shape** (final review 7, 8 and 11):
+  - three builders of a clip's `Case` that must keep agreeing (`kernel.clips.case_of`, `clip_checks._offer_case`, `span_checks._case`), to fold into one;
+  - private helpers imported across modules (`_clip_of`, `_still`) to move into `cable_common`, and its `_pipes` against `clip_clear.pipes`;
+  - `slot_places` reads `model_cables` where the layout reads `chain_cables`;
+  - `CLIP_RULES` names a tuple and a dict;
+  - `_mount` is about 65 lines of family branches;
+  - `Clip.axis` is unused in `src`;
+  - two white-box pins (the slot ambiguity, the turns radius);
+  - a row's `seat` is inferred from its fields.
+- **Disclosed limits:**
+  - a fir tree in a through-panel is drawn without its fins' spread (batch B);
+  - a cable declared above a checking node makes its rules uncached, not keyed (B, B2);
+  - a host between 18.5 and 19mm still gets the pocket for `HT_156_00235` (F2);
+  - a screw into wood is read as a metal tapped hole (F2);
+  - an own push row's footprint is labelled with the user's source, where it is aicad's reading (A's re-review m7);
+  - and §12's list: anchor grip, drawn ties, the pass-through grommet, torsion, chafe and EMC, lacing pitch, the 3·d service loop, the paywalled rules.
+- **Every remaining minor** is in the final review's triage tables (`.superpowers/sdd/final-review.md`) and the batch reports' Concerns (`.superpowers/sdd/fix-*-report.md`).

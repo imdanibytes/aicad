@@ -1,5 +1,7 @@
 # W2: cable clips and their mounts — implementation plan
 
+**Status:** done, merged 2026-10-14; see the spec's Outcome.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Give clips what W1 gave cables: a sourced catalogue of clips and ties in eight families (`ClipSpec`, `TieSpec`), a `Clip` declared in one line on its host's face that draws itself, cuts its own mount by the host's process (a `Cut`) and holds the cable at its own height, straight across its width; several cables in one clip sized as a bundle (Glenair); W1's slack and bend radius corrected (still spans between supports taut, free spans at k·d + D/2); clip rules (`fits`, `tie`, `mount`, `adhesive`, `hold`) and span rules (`span` against the IET table capped at FAA's 610mm, `lead_in`) inside W1's `cables_ok`, each naming its source and its fix; clips proposed, each checked, where a still span runs too long; the chain's slots as ports; clips, ties and screws in the cut list's buy block; both machines held by catalogue clips.

@@ -1316,6 +1316,7 @@ Milestone 1 is built as five sub-milestones, each with its own plan. Each one pr
 | **A1 Machines from sub-assemblies** | `docs/superpowers/specs/2026-10-11-aicad-a1-subassemblies-design.md`: part and motion ports (exports) re-exported a level at a time, every check reading a sub-assembly's parts and motions only through them; paths in the kernel; a sliding joint in `holds`; a desk in `reach`; `examples/plotter` | an agent builds a machine from sub-assemblies placed many times and checks across them with no hand-written world mapping. **Done** (2026-10-11; "Milestone A1: done", below) |
 | **R1 Router drive parts and the tool tip** | `docs/superpowers/specs/2026-10-12-aicad-r1-router-drives-design.md`: stated holes and the bought parts' screws; sourced router parts (ball screws, supports, couplers, rails, spindles and cutters, extrusions, NEMA 23 by supply, drag chains, rated feet); `BallScrewPair` and drives' four results; `cutting_force`; `turns` over N slides with `allow=`; `covers`; `feet_ok`; `examples/router` | an agent designs a desktop CNC router from catalog parts, sizes its drives against a stated cut and proves its travel. **Done** (2026-10-13; "Milestone R1: done", below) |
 | **W1 Cable runs** | `docs/superpowers/specs/2026-10-13-aicad-w1-cable-runs-design.md`: sourced cables, stock leads and terminals; `lead` ports; `Cable` through ports and drag chains at any depth, with junctions; arc-line-arc spans and a sampled worst pose that is never short; drag chains drawn open, with mounts; cables in `turns`; `cables_ok`; `aicad export --format cables` (a cut list and a WireViz harness); `examples/router` and `examples/plotter` wired | an agent wires a machine for manufacture: every cable declared, swept at every pose, checked against sourced rules and cut to a length that is never short. **Done** (2026-10-14; "Milestone W1: done", below) |
+| **W2 Cable clips and their mounts** | `docs/superpowers/specs/2026-10-14-aicad-w2-cable-clips-design.md`: sourced clips and ties in eight families (`ClipSpec`, `TieSpec`, `aicad catalog clip` and `tie`); `Clip(spec, on=, face=, at=, along=)` on a host's face, drawn, cutting its own mount by the host's process and holding the cable at its axis; bundles (Glenair's D, a shared span's radius and lane bound); still spans cut taut and free spans bent at k·d + D/2; `DragChain.slot`; `cables_ok`'s clip rules (fits, tie, mount, adhesive, hold, clear) and cable rules `span` (IET, capped at FAA's 610mm) and `lead_in`; checked proposals to paste; clips, ties and screws in the cut list's to-buy block; `aicad help clips`; `examples/router` and `examples/plotter` on catalogue clips | an agent holds every cable with catalogue clips whose mounts are cut into its parts, its spans supported to a standard and its hardware bought. **Done** (2026-10-14; "Milestone W2: done", below) |
 
 **M2a success criteria:**
 - The enclosure builds as an `Assembly` with the board jointed by its hole pattern (§3.8): no centre post; `fits(pcb, inside=case, margin=2mm)` passes with all four standoff tops as supports; removing `turn=` gives `ambiguous-joint` listing `turn=0deg` and `turn=180deg`; changing the case's `hole_dx` alone gives `port-mismatch` naming both spacings.
@@ -1712,11 +1713,31 @@ Three fresh agents designed routers from catalog parts with a stated cut, in 57 
 `examples/router` carries seven cables and `examples/plotter` four. A fresh agent wired the router on its own: every cable declared, swept and cut, 288 checks passing, in about 96 calls against 88 for a baseline that drew cylinders and summed lengths by hand. Its stuck points moved to clips and routing (`docs/superpowers/practice/cable-probe-after/COMPARISON.md`).
 
 **Milestone W1 carry-overs:** see the spec's "Outcome". In short:
-- W2, cable clips and their mounts (next);
+- W2, cable clips and their mounts (done 2026-10-14: "Milestone W2: done", below);
 - limit switches with a trip check, and an electrical catalogue;
 - ampacity, pin-outs and shields;
 - torsion through hollow joints;
 - WireViz, never yet run on aicad's harness.
+
+**Milestone W2: done** (2026-10-14, branch `w2`; spec `docs/superpowers/specs/2026-10-14-aicad-w2-cable-clips-design.md`, its "Outcome"). aicad now holds a machine's cables with real clips and cuts their mounts:
+- **Clips and ties in the catalogue:** 32 sourced clip rows in eight families (push mounts, adhesive and screw tie bases, self-adhesive clips, P-clips, edge clips, T-slot clips, a printed tie slot) and two ties, each value with its source or its label.
+- **A clip is one line on its host:** `Clip(spec, on=, face=, at=, along=)` draws itself, cuts its mount by the host's process (a hole and back pocket, a tapped hole, an insert, a nut behind sheet, a tie slot) and holds the cable at its own axis, straight across its width. It moves with its host.
+- **Bundles:** cables sharing clips are sized by Glenair's method, turned at the bundle's radius and cleared at its diameter, and each cut carries its lane in the bundle, so it is never short.
+- **W1's routes changed where the research said:** a still span between supports is cut taut, and free spans bend to the cable's inner surface (k·d + D/2).
+- **Checked:** each clip's fit, tie, mount, adhesive and clearance, with one verdict for the rules, the rows a failure suggests and the proposals; each cable's still spans against the IET table, capped at FAA's 610mm, and its first clip's lead-in. A span too long gets clips proposed, each checked against the model and the other offers, as lines to paste.
+- **Output:** the cut list's to-buy block lists the clips, ties, screws, nuts, T-nuts and inserts, and each cable's row its clip marks and its taut, clips and lanes terms.
+- **Testing:** fuzz tests for every new invariant; the check cache never replays a clip or cable check stale (pinned on nested assemblies); no new OpenCascade issue.
+
+`examples/router` is held by nine catalogue clips (318 checks; its new `clear` rule caught one of them 1105mm³ into Y's bed) and `examples/plotter` by two printed tie slots (221 checks). The router's cold build grew 13.4s, within the 15s budget. A fresh agent wired the router with five catalogue clips and twelve cables, 367 checks passing, in 74 calls against 92 for a fresh baseline on master that made about 35 clip ports by hand (`docs/superpowers/practice/cable-probe-after-w2/COMPARISON.md`).
+
+**Milestone W2 carry-overs:** see the spec's "Outcome". In short:
+- R2, router stiffness (next); then F1, the fab pack, the router's finish line;
+- for F1, a clip base's thickness at its fixing hole (`ClipSpec(base=)`), so its screws get stock lengths, and reach for a clip's screws;
+- a moving shared span's worst-pose turn in its lane bound;
+- proposals that name the lint warnings a pasted mount raises, and build-time refusals that read the host's temperature and load;
+- routing over an edge, edge-aware proposals, and junction semantics;
+- limit switches, lead lengths, terminals and wire gauge, a spindle speed controller;
+- per-run caching of `clips_on` and `clip_lift` (perf later).
 
 **Removed in M3** (the first milestone after 1e; §3.7): `mate()`; a `Part` with child parts becomes the error `part-has-children`; the design guides (`aicad guide`, `aicad://guides`, the `aicad.guides` entry-point group) *(M2d Task 4)*; the tree port key `face` and `"guides"` (with the next schema version).
 

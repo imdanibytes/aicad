@@ -7,7 +7,7 @@ its ERM11 collet and a Carbide 3D #201 (1/4in, three flutes), an MDF spoilboard,
 five Newport rated feet. W1: its seven cables, declared and cut to length: Z's motor and the spindle through X's chain,
 X's and Y's motors along the frame, all to the controller's board.
 
-    aicad build parts/router.py                    about 110s cold, a second cached (aicad build lib/stage.py: one axis)
+    aicad build parts/router.py                    about 85s cold, a second cached (aicad build lib/stage.py: one axis)
     aicad build parts/router.py -o x_pos=150mm -o y_pos=-150mm -o z_pos=-40mm      the axes moved (±150, ±150, ±40)
     aicad export parts/router.py --format cables   the cut list and the harness (out/cables/router.cuts.tsv)
 

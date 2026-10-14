@@ -31,6 +31,6 @@ class Axis(Assembly):
         yield mech.drives(self.motor, slide, via=pair, accel=1000*mm/s**2, speed=100*mm/s, supply=48, force=30*N)
 ```
 
-`building-mechanisms`' recipe "A router's ball-screw axis" builds this axis whole. [examples/router/](../../examples/router/) is a desktop router built from one such axis placed three times: 300 x 300 x 80mm of travel, 49.1kg on five rated feet, its seven cables declared and cut to length (Z's motor and the spindle through X's drag chain, X's and Y's motors along the frame), its 250 checks passing in about 110s cold.
+`building-mechanisms`' recipe "A router's ball-screw axis" builds this axis whole. [examples/router/](../../examples/router/) is a desktop router built from one such axis placed three times: 300 x 300 x 80mm of travel, 49.1kg on five rated feet, its seven cables declared and cut to length (Z's motor and the spindle through X's drag chain, X's and Y's motors along the frame), its 250 checks passing in about 85s cold.
 
 How the cables are declared, checked and cut is in [Cable runs](cables.md).

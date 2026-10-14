@@ -1303,6 +1303,7 @@ Milestone 1 is built as five sub-milestones, each with its own plan. Each one pr
 | **E1 Frame strength for printed machines** | `docs/superpowers/specs/2026-10-11-aicad-e1-frame-strength-design.md`: printed material allowables, generated loads and supports, a frame model with bounds and validity behind `holds()`, joint capacity in `screw_fits(load=)`, `belt_ok`'s frame rule, `fdm.split`, `reach(without=, any_of)`, `aicad help structure`/`fdm` | an agent checks a printed machine frame against its real loads and designs one that holds. **Done** (2026-10-11; "Milestone E1: done", below) |
 | **A1 Machines from sub-assemblies** | `docs/superpowers/specs/2026-10-11-aicad-a1-subassemblies-design.md`: part and motion ports (exports) re-exported a level at a time, every check reading a sub-assembly's parts and motions only through them; paths in the kernel; a sliding joint in `holds`; a desk in `reach`; `examples/plotter` | an agent builds a machine from sub-assemblies placed many times and checks across them with no hand-written world mapping. **Done** (2026-10-11; "Milestone A1: done", below) |
 | **R1 Router drive parts and the tool tip** | `docs/superpowers/specs/2026-10-12-aicad-r1-router-drives-design.md`: stated holes and the bought parts' screws; sourced router parts (ball screws, supports, couplers, rails, spindles and cutters, extrusions, NEMA 23 by supply, drag chains, rated feet); `BallScrewPair` and drives' four results; `cutting_force`; `turns` over N slides with `allow=`; `covers`; `feet_ok`; `examples/router` | an agent designs a desktop CNC router from catalog parts, sizes its drives against a stated cut and proves its travel. **Done** (2026-10-13; "Milestone R1: done", below) |
+| **W1 Cable runs** | `docs/superpowers/specs/2026-10-13-aicad-w1-cable-runs-design.md`: sourced cables, stock leads and terminals; `lead` ports; `Cable` through ports and drag chains at any depth, with junctions; arc-line-arc spans and a sampled worst pose that is never short; drag chains drawn open, with mounts; cables in `turns`; `cables_ok`; `aicad export --format cables` (a cut list and a WireViz harness); `examples/router` and `examples/plotter` wired | an agent wires a machine for manufacture: every cable declared, swept at every pose, checked against sourced rules and cut to a length that is never short. **Done** (2026-10-14; "Milestone W1: done", below) |
 
 **M2a success criteria:**
 - The enclosure builds as an `Assembly` with the board jointed by its hole pattern (§3.8): no centre post; `fits(pcb, inside=case, margin=2mm)` passes with all four standoff tops as supports; removing `turn=` gives `ambiguous-joint` listing `turn=0deg` and `turn=180deg`; changing the case's `hole_dx` alone gives `port-mismatch` naming both spacings.
@@ -1687,6 +1688,23 @@ Three fresh agents designed routers from catalog parts with a stated cut, in 57 
 - R2, the tip's stiffness, joints and plates, CNC lints, and service reach;
 - two-motor gantry axes;
 - spindle clamp grip and work clearance.
+
+**Milestone W1: done** (2026-10-14, branch `w1`; spec `docs/superpowers/specs/2026-10-13-aicad-w1-cable-runs-design.md`, its "Outcome"). aicad now models a machine's cables, from the catalogue to a cut list:
+- **Cables and what they end in:** sourced igus and LAPP chain cables, motors' stock leads, crimp housings and ferrules, each value with its source. Motors, spindles and servos have a `lead` port where their cable leaves.
+- **A cable is declared, not drawn:** `Cable(spec, ends=, via=)` names its ends, its clips and the drag chains it rides, at any depth through exports. A stock lead meets a chain cable at a junction before the chain.
+- **Solved at every pose:** a free span is the shortest arc-line-arc at the cable's bend radius, and inside a chain the cable is the chain's own length. The worst pose is sampled with a bound, so the cut is never short. Drag chains are drawn open, so their cables show, and `turns` re-solves every cable at each step.
+- **Checked:** `cables_ok(self, by=[...])` checks each cable's bend, turns, seating, clearance, rating, reach, strain relief, length and current, and each chain's slots, width and fill. Each rule names its source, and a failure names the catalogue entry that passes.
+- **Output:** `aicad export --format cables` writes a cut list (each term with its provenance, A-620's plus-only band, clamp marks, metres to buy) and a WireViz harness.
+- **Testing:** fuzz tests cover every new invariant, and OCCT-049 and OCCT-051 have repro tests.
+
+`examples/router` carries seven cables and `examples/plotter` four. A fresh agent wired the router on its own: every cable declared, swept and cut, 288 checks passing, in about 96 calls against 88 for a baseline that drew cylinders and summed lengths by hand. Its stuck points moved to clips and routing (`docs/superpowers/practice/cable-probe-after/COMPARISON.md`).
+
+**Milestone W1 carry-overs:** see the spec's "Outcome". In short:
+- W2, cable clips and their mounts (next);
+- limit switches with a trip check, and an electrical catalogue;
+- ampacity, pin-outs and shields;
+- torsion through hollow joints;
+- WireViz, never yet run on aicad's harness.
 
 **Removed in M3** (the first milestone after 1e; §3.7): `mate()`; a `Part` with child parts becomes the error `part-has-children`; the design guides (`aicad guide`, `aicad://guides`, the `aicad.guides` entry-point group) *(M2d Task 4)*; the tree port key `face` and `"guides"` (with the next schema version).
 

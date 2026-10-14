@@ -1738,6 +1738,7 @@ Three fresh agents designed routers from catalog parts with a stated cut, in 57 
 - routing over an edge, edge-aware proposals, and junction semantics;
 - limit switches, lead lengths, terminals and wire gauge, a spindle speed controller;
 - per-run caching of `clips_on` and `clip_lift` (perf later).
+- *(lower priority, user 2026-10-14)* a tidier Z-cable support on `examples/router`: the cable mast (a post and a 115 x 112mm shelf over Z's motor, holding the spindle cable's clip 40mm off its axis) reads like a lamp post; a builder would use a short vertical drag chain on Z, or a sprung cable loop clamped to the Z carriage. It needs a cable that can change direction off a clip on a solid face (a Z chain, or a sprung support as a `via`).
 
 **Removed in M3** (the first milestone after 1e; §3.7): `mate()`; a `Part` with child parts becomes the error `part-has-children`; the design guides (`aicad guide`, `aicad://guides`, the `aicad.guides` entry-point group) *(M2d Task 4)*; the tree port key `face` and `"guides"` (with the next schema version).
 

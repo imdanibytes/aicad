@@ -62,14 +62,27 @@ def travel_of(built: Built, travel, decl) -> float:
     return along
 
 
-def outside(chain, q: float) -> str | None:
-    """Why a moving end at `q` (mm from mid-stroke) is past the chain's stroke, else None."""
+def outside(chain, q: float, flips: bool = False) -> str | None:
+    """Why a moving end at `q` (mm from mid-stroke along its runs) is past the chain's stroke, else None. `flips`
+    (its slide's travel put it there, from its `place` as built): where the place's other sign puts it within the
+    stroke, the sign is the fault (cable-probe b, stuck point 7: a chain laid end for end, its position along its
+    own +x, which the turn points against the slide), so the fix leads: reverse=True, or dropping it."""
     half = chain.stroke.value / 2
     if abs(q) <= half + RANGE_TOL:
         return None
+    past = f"moving end is {Quantity(q, 'length')} from mid-stroke, past its stroke's ±{Quantity(half, 'length')}"
+    other = q - 2 * chain.place.value  # the same travel from the place built with its other sign
+    if flips and abs(other) <= half + RANGE_TOL and abs(other - q) > RANGE_TOL:
+        negated = Quantity(-chain.position.value + 0.0, "length")
+        if chain.reverse:
+            fix = (f"{chain.path}'s reverse=True reads position= against its slide: drop reverse=True (it is for a "
+                   f"chain laid end for end, turn=180*deg) or position={negated}")
+        else:
+            fix = (f"{chain.path}'s position= runs against its slide: DragChain(..., reverse=True) (a chain laid end "
+                   f"for end, turn=180*deg, takes the slide's position as is) or position={negated}")
+        return f"{fix}: its {past}; with position= negated, {Quantity(other + 0.0, 'length')}, within it"
     need = 2 * math.ceil(abs(q) - 1e-9)
-    return (f"{chain.path}'s moving end is {Quantity(q, 'length')} from mid-stroke, past its stroke's "
-            f"±{Quantity(half, 'length')}: a longer stroke (DragChain(..., stroke={need}*mm), its fixed end at the "
+    return (f"{chain.path}'s {past}: a longer stroke (DragChain(..., stroke={need}*mm), its fixed end at the "
             f"travel's middle), or its moving end built where the slide is (position=)")
 
 
@@ -95,7 +108,7 @@ def chain_at(built: Built, q: float, store: dict) -> Built:
 def envelope_of(built: Built, store: dict) -> Built:
     """`built` as a check measures it: a `DragChain` unit its closed envelope where it is built (`chain_at` at its
     `position`), any other unit itself."""
-    return chain_at(built, built.part.position.value, store) if is_chain(built.part) else built
+    return chain_at(built, built.part.place.value, store) if is_chain(built.part) else built
 
 
 def bracket_boxes(chain, q0: float, q1: float, end: str) -> list[tuple[tuple, tuple]]:
@@ -110,9 +123,9 @@ def bracket_boxes(chain, q0: float, q1: float, end: str) -> list[tuple[tuple, tu
 
     s = chain.spec
     r, h, w, gap = s.r.value, s.outer_h.value, s.outer_w.value, END_GAP.value
-    b0, b1 = (chain.bend(q * mm).value for q in (q0, q1))  # the bend from the fixed end, b0 <= b1
+    b0, b1 = (chain._bend_at(q) for q in (q0, q1))  # the bend from the fixed end, b0 <= b1
     if end == "moving":
-        at = chain.position.value
+        at = chain.place.value
         d0, d1 = b0 - q0 + at, b1 - q1 + at  # the bend, each place moved back to the moving end's built one: d1 <= d0
         runs, bend = [(at - q1 + gap, d0, 0.0), (at + gap, d0, 2 * r)], (d1, d0 + r + h / 2)
     else:
@@ -133,7 +146,7 @@ def bracket_box(chain, end: str) -> tuple[tuple, tuple]:
 
     s = chain.spec
     r, h, w, gap, t = s.r.value, s.outer_h.value, s.outer_w.value, END_GAP.value, MOUNT_TOUCH
-    x, z = (chain.position.value, 2 * r) if end == "moving" else (0.0, 0.0)
+    x, z = (chain.place.value, 2 * r) if end == "moving" else (0.0, 0.0)
     return (x - t, -w / 2 - t, z - t), (x + gap + t, w / 2 + t, z + h + t)
 
 

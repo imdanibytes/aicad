@@ -7,6 +7,7 @@ import pytest
 
 from aicad import Box, Datum, Part, evaluate, mm
 from aicad.catalog import lookup
+from aicad.kernel.faces import bounds, volume
 from aicad.parts import (CABLES, TERMINALS, CableSpec, DragChain, Nema, PartError, Servo, Spindle, Terminal, cable,
                          cable_data as cd, frame_data as fd, terminal)
 
@@ -306,6 +307,84 @@ def test_a_nemas_cable_leaves_its_connector():
     assert Nema(17, 40 * mm, lead="LEAD_17HS19").spec.lead == "LEAD_17HS19"
     with pytest.raises(PartError, match=r"Nema lead 'CF9_4X05'.*stock leads LEAD_17HS19, LEAD_23HS22"):
         Nema(17, 40 * mm, lead="CF9_4X05")
+
+
+# --- cable-probe b's stuck point 6: which side a motor's lead leaves (Nema(lead_at=)) --------------------------------
+
+SIDES = {"-y": (0, -1), "+y": (0, 1), "+x": (1, 0), "-x": (-1, 0)}
+
+
+def _tip_bounds(motor) -> tuple:
+    """The bounds of the motor's shaft over its D-flat's length (the tip's last `flat_length`), its own axes."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+    from OCP.gp import gp_Pnt
+
+    from aicad.kernel.faces import bounds
+
+    s = motor.spec
+    tip = s.pilot_h.value + s.shaft_length.value
+    box = BRepPrimAPI_MakeBox(gp_Pnt(-50, -50, tip - s.flat_length.value + 0.1), gp_Pnt(50, 50, tip + 1)).Shape()
+    return bounds(BRepAlgoAPI_Common(evaluate(motor).shape, box).Shape())
+
+
+@pytest.mark.parametrize("side", list(SIDES))
+@pytest.mark.parametrize("make", [lambda **k: Nema(17, 40 * mm, lead="LEAD_17HS19", **k),
+                                  lambda **k: Nema(23, model="23HS22-2804S", **k)], ids=["17", "23"])
+def test_a_nemas_lead_leaves_the_side_lead_at_names(make, side):
+    """lead_at= turns the motor on its shaft as its square of screws allows (a quarter or half turn): its connector
+    keep-out and its `lead` port leave that side (n out of it, 7mm proud of the flange square, 5.5mm up its rear end),
+    and the shaft's D-flat turns with them, facing away; its face, screws and body read the same."""
+    motor = make(lead_at=side)
+    assert motor.lead_at == side
+    s = motor.spec
+    f, L = s.flange.value, s.length.value
+    w, h, proud = (c.value for c in s.connector)
+    u, v = SIDES[side]
+    built = evaluate(motor)
+    frame = built.frame_of(motor.ports["lead"].ref)
+    out = f / 2 + proud
+    assert tuple(frame.origin) == pytest.approx((u * out, v * out, -L + h / 2)), frame.origin
+    assert tuple(frame.n) == pytest.approx((u, v, 0)), frame.n
+    plain = make()
+    x0, y0, z0, x1, y1, z1 = bounds(built.shape)
+    assert (x0, y0, x1, y1) == pytest.approx((-out if u < 0 else -f / 2, -out if v < 0 else -f / 2,
+                                              out if u > 0 else f / 2, out if v > 0 else f / 2), abs=1e-6)
+    assert volume(built.shape) == pytest.approx(volume(evaluate(plain).shape), rel=1e-9)
+    # the flat faces away from the lead: the shaft's tip is cut back on that side alone
+    d, across = s.shaft.value, s.flat.value
+    tx0, ty0, _, tx1, ty1, _ = _tip_bounds(motor)
+    near = across - d / 2  # the flat's offset from the axis
+    want = {"-y": (-d / 2, -d / 2, d / 2, near), "+y": (-d / 2, -near, d / 2, d / 2),
+            "+x": (-near, -d / 2, d / 2, d / 2), "-x": (-d / 2, -d / 2, near, d / 2)}[side]
+    assert (tx0, ty0, tx1, ty1) == pytest.approx(want, abs=1e-6)
+
+
+@pytest.mark.parametrize("given", ["+z", "left", 90, None])
+def test_lead_at_is_one_of_the_four_sides(given):
+    if given is None:  # not given: the drawing's side, -y
+        assert Nema(17, 40 * mm).lead_at == "-y"
+        return
+    with pytest.raises(PartError) as exc:
+        Nema(17, 40 * mm, lead_at=given)
+    assert 'lead_at is the side its lead leaves, square to its shaft, in its own axes: "+x", "-x", "+y" or "-y" ' \
+           '(the drawing\'s -y unless given; it turns the motor on its square of screws)' in exc.value.message, \
+        exc.value.message
+    assert "test_w1_catalog.py" in str(exc.value.source), exc.value.source
+
+
+def test_two_motors_whose_leads_leave_different_sides_are_two_bodies():
+    """lead_at is part of what the motor is built from (the build cache keys on it)."""
+    from aicad import Assembly, build
+
+    class Two(Assembly):
+        def build(self):
+            self.a = Nema(17, 40 * mm, lead_at="+x")
+            self.b = Nema(17, 40 * mm).at(100 * mm, 0 * mm, 0 * mm)
+
+    built = build(Two()).built
+    a, b = (bounds(built.children[k].shape) for k in ("a", "b"))
+    assert a[3] == pytest.approx(28.15, abs=1e-6) and b[1] == pytest.approx(-28.15, abs=1e-6), (a, b)
 
 
 def test_a_nemas_lead_of_your_own_is_a_cable_from_its_lead_port():

@@ -1942,18 +1942,19 @@ class _Bands:
         return name in self.belts or name in self.chains
 
     def chain_place(self, name: str, moves: dict, key) -> tuple[float, gp_Trsf | None]:
-        """The drag chain `name`'s moving end's place at `moves` (mm from mid-stroke: as built, plus its slide's
-        travel along its runs, `kernel.chains.travel_of`) and its rigid transform (another slide carrying it); a
-        place past its stroke raises `_BandBroken` at `key`'s label (R1 batch 7)."""
+        """The drag chain `name`'s moving end's place at `moves` (mm from mid-stroke: as built, its `place`, plus its
+        slide's travel along its runs, `kernel.chains.travel_of`) and its rigid transform (another slide carrying
+        it); a place past its stroke raises `_BandBroken` at `key`'s label (R1 batch 7), naming reverse=True where
+        the place's other sign fits."""
         from aicad.kernel.chains import outside, travel_of
 
         built = self.chains[name]
         rolled = getattr(moves, "rolls", {}).get(name)
         if rolled is None:
-            return built.part.position.value, moves.get(name)
+            return built.part.place.value, moves.get(name)
         rigid, travel = rolled
-        q = built.part.position.value + travel_of(built, travel, self.decl)
-        why = outside(built.part, q)
+        q = built.part.place.value + travel_of(built, travel, self.decl)
+        why = outside(built.part, q, flips=True)
         if why is not None:
             label = self._label(key)
             raise _BandBroken(label, f"at {label}, {why}", expected=f"{short_name(built.part)}'s moving end within "
@@ -1975,7 +1976,7 @@ class _Bands:
             built = self.chains[name]
             chain, s = built.part, built.part.spec
             ends = [chain_at(built, q, self._chain_shapes) for q in (q0, q1)]
-            b0, b1 = (chain.bend(q * mm).value for q in (q0, q1))
+            b0, b1 = (chain._bend_at(q) for q in (q0, q1))
             r, h, w = s.r.value, s.outer_h.value, s.outer_w.value
             box = BRepPrimAPI_MakeBox(gp_Pnt(b0, -w / 2, 0.0), gp_Pnt(b1 + r + h / 2, w / 2, 2 * r + h)).Shape()
             if built.placement is not None:
@@ -2573,7 +2574,7 @@ def _chain_bound(node: Built, decl: RigidSweep, bands: "_Bands", x: Built, y: Bu
         kc, ko = rel(node, chain.part), rel(node, other.part)
         if kc not in bands.chains or kc in bands.belts or ko in bands or ko in follows or kc in follows:
             continue
-        run, at = runs_along(bands.chains[kc]), chain.part.position.value
+        run, at = runs_along(bands.chains[kc]), chain.part.place.value
         unit = _unit(units, other)
 
         def apart(t0: float, t1: float, kc=kc, ko=ko, run=run, at=at, unit=unit):
@@ -2911,6 +2912,8 @@ def _touched_end(chain: Built, part: Built) -> str | None:
         BRepBndLib.Add_s(box, near)
         if mine.IsOut(near):
             continue
+        # the box (a solid) second: a part reaching into it reads 0; a box wholly inside one of the part's solids
+        # does not (OCCT-052: a compound's solids are not read), so that part is swept as any part
         found = BRepExtrema_DistShapeShape(shape, box)
         if found.IsDone() and (found.InnerSolution() or found.Value() <= _EPS):
             return end
@@ -2971,7 +2974,7 @@ def _mounted(node: Built, decl: RigidSweep, bands: _Bands, x: Built, y: Built, s
         if kc not in bands.chains:
             return None
         built = bands.chains[kc]
-        run, at = runs_along(built), chain.part.position.value
+        run, at = runs_along(built), chain.part.place.value
         qs = []
         for k, (_, moves) in enumerate(steps):
             try:
@@ -4277,7 +4280,7 @@ def _chain_lines(node: Built, decl: RigidSweep, grid, i: int, chain, other, unit
     built = _unit_of(node, chain, decl)
     sigma = 1.0 if travel_of(built, v, decl) > 0 else -1.0  # refuses a chain whose runs do not lie along it
     half = chain.stroke.value / 2
-    qs = [max(-half, min(half, chain.position.value + sigma * (p - slide.at))) for p in (slide.lo, slide.hi)]
+    qs = [max(-half, min(half, chain.place.value + sigma * (p - slide.at))) for p in (slide.lo, slide.hi)]
     c0, c1 = extent_along(built, qs, v, store)
     o0, o1 = _across(node, decl, other, units, v)
     moved = grid.moves(other, i) if not any(other is c for c in slide.chains) else 0.0

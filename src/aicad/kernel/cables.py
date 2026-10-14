@@ -74,9 +74,9 @@ def chain_at(node: Built, chain, moves=None, decl=None) -> tuple:
     key = rel(node, chain)
     rolled = None if moves is None else getattr(moves, "rolls", {}).get(key)
     if rolled is None:
-        return chain.position.value, None if moves is None else moves.get(key), built
+        return chain.place.value, None if moves is None else moves.get(key), built
     rigid, travel = rolled
-    return chain.position.value + travel_of(built, travel, decl), rigid, built
+    return chain.place.value + travel_of(built, travel, decl), rigid, built
 
 
 def clamp_way(node: Built, chain, port, slot: float, moves=None, decl=None) -> Way:

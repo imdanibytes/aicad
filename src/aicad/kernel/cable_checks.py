@@ -445,7 +445,7 @@ def _gap(node: Built, b: Built, point) -> float:
         shape = cache.setdefault(("shape", id(b)), b.shape)
         found = BRepExtrema_DistShapeShape(shape, BRepBuilderAPI_MakeVertex(gp_Pnt(*point)).Vertex())
         # W1 fix batch 5 (its fuzz run): a point inside a placed body read its distance to the nearest face, not 0
-        # (InnerSolution is never set for a compound of solids against a vertex)
+        # (InnerSolution is never set for a compound of solids against a vertex: OCCT-052)
         inside = found.InnerSolution() or any(
             BRepClass3d_SolidClassifier(solid, gp_Pnt(*point), 1e-7).State() == TopAbs_IN for solid in solids_of(shape))
         cache[key] = 0.0 if inside else found.Value()

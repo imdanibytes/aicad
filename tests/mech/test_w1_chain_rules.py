@@ -3,7 +3,7 @@ naming its source and the catalogue entry that passes. A rig: a carriage over a 
 base; each cable from a port on the carriage through the chain to a port on the base."""
 import pytest
 
-from aicad import Assembly, Box, Datum, Length, Part, build, mm
+from aicad import Assembly, Box, Datum, Length, Part, build, deg, mm
 from aicad.core.graph import ModelError
 from aicad.kits import mech
 from aicad.parts import Cable, CableSpec, DragChain, cables_ok, frame_data as fd
@@ -698,3 +698,63 @@ def test_a_pose_below_the_root_is_named_by_its_path_and_never_guessed():
     two.record()
     assert override_of(outer.inner.slide) == "outer.inner.pos"
     assert override_of(two.inner.slide) is None
+
+
+# --- cable-probe b's stuck point 7: the cables through a chain laid end for end (reverse=True) ----------------------
+
+
+class EndForEnd(Rig):
+    """Rig turned half round z, its carriage built at `pos` on a slide along +x: the chain laid end for end
+    (turn=180deg, its runs along the world's -x), the cables leaving its fixed end toward +x. `reverse`: the chain
+    takes the slide's position as is (position=self.pos, reverse=True); else position=self.pos alone, the probe's
+    first build."""
+
+    reverse = True
+
+    def build(self):
+        turn = 180 * deg
+        self.base = self.base_kind().at(0 * mm, 0 * mm, 0 * mm, turn=turn)
+        spec = fd.drag_chain(self.chain_name)
+        h = spec.outer_h.value
+        self.chain = DragChain(spec=spec, stroke=300 * mm, position=self.pos, tray=self.base,
+                               reverse=self.reverse).at(0 * mm, 0 * mm, 0 * mm, turn=turn)
+        self.carriage = self.carriage_kind().at(self.pos, 0 * mm, 2 * spec.r + h / 2 * mm - 160 * mm, turn=turn)
+        self.slide = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=self.pos,
+                                chains=[self.chain])
+        for i, name in enumerate(self.cables):
+            setattr(self, f"c{i}", Cable(name, ends=(getattr(self.carriage, f"j{i}"), getattr(self.base, f"t{i}")),
+                                         via=[self.chain]))
+
+
+def _turned(pos, reverse=True) -> dict:
+    result = build(type("EndForEnd", (EndForEnd,), {"reverse": reverse})(pos=pos * mm))
+    return {c.name.removeprefix("cables_ok(").replace("): ", ":"): c for c in result.checks}, result
+
+
+def _readings(rules: dict, flip: bool = False) -> dict:
+    """Each rule's (passed, message), a pose's -o pos= negated with `flip` (the turned rig's pose p is the rig's
+    -p)."""
+    import re
+
+    def negated(m):
+        return f"-o pos={-float(m.group(1)):g}mm"
+
+    return {k: (c.passed, re.sub(r"-o pos=(-?[\d.]+)mm", negated, c.message) if flip else c.message)
+            for k, c in rules.items()}
+
+
+@pytest.mark.parametrize("pos", [150, -100])
+def test_cables_through_a_chain_laid_end_for_end_read_as_the_rig_turned(pos):
+    """The turned rig at pos is the rig at -pos seen from the other side: with reverse=True every rule reads the
+    same, word for word, a pose's -o pos= negated (at 150: each cut 700mm, its free and chain lengths, the turns at
+    every pose; at -100 the same spans that can't turn at the same poses). Without it (the probe's first build) the
+    chain's moving end is built 2·pos from the carriage: its spans can't turn."""
+    turned, result = _turned(pos)
+    assert not [d for d in result.diagnostics if d.level == "error"], [d.message for d in result.diagnostics]
+    plain, _ = _rules(params={"pos": -pos * mm})
+    assert _readings(turned, flip=True) == _readings(plain)
+    if pos == 150:
+        assert "c0: cut 700mm" in turned["c0:length"].message and turned["c0:turn"].passed, \
+            turned["c0:length"].message
+        unreversed, _ = _turned(pos, reverse=False)
+        assert not unreversed["c0:turn"].passed and "can't turn" in unreversed["c0:turn"].message

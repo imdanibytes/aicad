@@ -253,12 +253,19 @@ class DragChain(Part):
     end, `outer_w` wide across y, `2·r + outer_h` tall. Its `length` (igus: L = S/2 + K for a fixed end at mid-stroke,
     whole links) and `links` for the `stroke`; `pitch` for a generic chain (unpublished). `position` is where its
     moving end is as built, from mid-stroke (its fixed end's x): the bend sits at `bend(position)` from the fixed end
-    and the runs are `runs(position)` long. On a slide (`mech.Slide(..., chains=[self.chain])`, its runs along the
-    slide) the moving end goes with the carriage, the bend at half its speed, the runs changing length: `turns`
-    re-solves the whole chain at every step and probe (one slide, several, a Train), as a belt's band is. `tray` (a
-    child part: the beam or the trough under it) is what the lower run rests on: their contact is not a collision
-    (swept with the chain lifted 0.01mm off it); every other contact is. Its ends stop 0.01mm short of its ports, so a
-    bracket on a port does not touch it. W1: drawn as an open channel, its side plates and its web on the bend's
+    and the runs are `runs(position)` long. `reverse=True` (cable-probe b, stuck point 7) is a chain laid end for end
+    on its slide, placed turned (`.at(..., turn=180*deg)`: its runs along the slide's -x): its `position` (and
+    `bend`'s and `runs`') is read along its own -x, so the slide's position goes in as is (`position=self.pos,
+    reverse=True`, where a plain chain turned so needs `position=-self.pos`); `place` is the moving end along its own
+    runs either way. A flag rather than the place read from the slide: the chain is drawn and its ports placed when
+    it is built, before any Slide names it, and a Slide's positions are on a scale you choose (its `at=`), not
+    offsets from the chain's fixed end, so only you know which way it lies. A sweep that finds the moving end past
+    the stroke where the other sign fits names reverse=True. On a slide (`mech.Slide(..., chains=[self.chain])`, its
+    runs along the slide) the moving end goes with the carriage, the bend at half its speed, the runs changing
+    length: `turns` re-solves the whole chain at every step and probe (one slide, several, a Train), as a belt's band
+    is. `tray` (a child part: the beam or the trough under it) is what the lower run rests on: their contact is not a
+    collision (swept with the chain lifted 0.01mm off it); every other contact is. Its ends stop 0.01mm short of its
+    ports, so a bracket on a port does not touch it. W1: drawn as an open channel, its side plates and its web on the bend's
     inside, open along its outside (its lower run's underside on its tray, the ring's outside, its upper run's top),
     so the cables in it show; it weighs what R1's solid envelope did, about 0.61kg/m on an 08.20 (near igus' 0.21 to
     0.37kg/m plus its 0.3kg/m cable fill). It is measured and swept as that envelope, closed (`ChainEnvelope`: a
@@ -283,12 +290,19 @@ class DragChain(Part):
     pitch: Length = 0 * mm  # 0: the spec's
     position: Length = 0 * mm  # the moving end as built, from mid-stroke (the fixed end's x)
     separator: Length = 0 * mm  # W1: a separator's thickness; 0: the spec's (series 08's is unpublished)
+    reverse = False  # laid end for end: `position` read along its own -x (`DragChain(..., reverse=True)`)
 
-    def __init__(self, name=None, *, tray=None, clamps=("bracket", "bracket"), **params):
+    def __init__(self, name=None, *, tray=None, clamps=("bracket", "bracket"), reverse=None, **params):
         source = caller_source()
         if name is not None:
             params["spec"] = drag_chain(name)
         super().__init__(**params)
+        if reverse is not None:  # external state, so the build cache keys on it and a fresh copy keeps it
+            self.reverse = reverse
+        if not isinstance(self.reverse, bool):
+            raise PartError(f"DragChain(\"{self.spec.name}\") reverse is True (a chain laid end for end, its runs "
+                            f"along its slide's -x: position= is the slide's position as is) or False, got "
+                            f"{value_text(self.reverse)}", source=source)
         if tray is not None and not isinstance(tray, (Part, PartPattern)):
             raise PartError(f"DragChain(\"{self.spec.name}\") tray is the part its lower run rests on, a child part "
                             f"like tray=self.beam, got {value_text(tray)}", source=source)
@@ -422,20 +436,37 @@ class DragChain(Part):
     def links(self) -> int:
         return round(self.length.value / self._pitch.value)
 
+    @property
+    def _sense(self) -> float:
+        """+1, or -1 for a chain laid end for end (`reverse`): `position`'s sense along its own runs."""
+        return -1.0 if self.reverse else 1.0
+
+    @property
+    def place(self) -> Quantity:
+        """Its moving end's place as built along its own runs (its +x, toward its bend) from mid-stroke: `position`,
+        or -`position` for a chain laid end for end (`reverse=True`). The kernel reads this one."""
+        return Quantity(self._sense * self.position.value + 0.0, "length")
+
+    def _bend_at(self, q: float) -> float:
+        """The bend's distance from the fixed end along the runs (mm), the moving end `q` mm along its own runs from
+        mid-stroke (`place`'s scale, `reverse` already read): (L - π·R + q)/2."""
+        return (self.length.value - math.pi * self.spec.r.value + q) / 2
+
     def bend(self, position) -> Quantity:
         """How far the bend sits from the fixed end along the runs when the moving end is `position` from
-        mid-stroke (within ±stroke/2): (L - π·R + position)/2."""
+        mid-stroke (within ±stroke/2; along its own -x when `reverse`, as `position=` is): (L - π·R + position)/2,
+        or (L - π·R - position)/2 reversed."""
         source = caller_source()
         p = require(position, "length", "DragChain.bend position", source).value
         self._within(p, "bend position", source)
-        return Quantity((self.length.value - math.pi * self.spec.r.value + p) / 2, "length")
+        return Quantity(self._bend_at(self._sense * p), "length")
 
     def runs(self, position) -> tuple[Quantity, Quantity]:
         """`(lower, upper)`: each run's length, from the fixed end to the bend and from the bend back to the moving
-        end, with the moving end `position` from mid-stroke: (L - π·R ± position)/2."""
+        end, with the moving end `position` from mid-stroke (as `bend` reads it): (L - π·R ± position)/2."""
         b = self.bend(position)
         p = require(position, "length", "DragChain.runs position", caller_source()).value
-        return b, Quantity(b.value - p, "length")
+        return b, Quantity(b.value - self._sense * p, "length")
 
     def build(self):
         self._chain_body(closed=False)
@@ -445,8 +476,9 @@ class DragChain(Part):
         measured and swept as; its ports either way."""
         s = self.spec
         r, h, w = _plain(s.r), _plain(s.outer_h), _plain(s.outer_w)
-        q, gap = self.position, END_GAP
-        b = self.bend(q)  # each run over END_GAP long: `_runs_fit`, at its stroke's ends, where they are shortest
+        q, gap = self.place, END_GAP
+        # each run over END_GAP long: `_runs_fit`, at its stroke's ends, where they are shortest
+        b = Quantity(self._bend_at(q.value), "length")
         mid = h / 2 + r  # the bend's centre over the tray
         if closed:  # R1: its runs outer_w x outer_h boxes, its bend a half ring of that section, whole
             self.ring = Cylinder(r + h / 2, w).at(b, -w / 2, mid, axis="+y")

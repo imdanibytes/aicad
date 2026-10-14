@@ -712,6 +712,19 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Upstream:** candidate for upstream report (one line and a circle).
 - **Repro test:** `tests/occt/test_occt_051.py`: the pipe along a 1e-5mm line and along a 2.75e-5mm arc is invalid and 0.333 of πr²L; along 1e-3mm valid and whole (the control). aicad's guard: `tests/mech/test_w1_body_fixes.py`.
 
+### OCCT-052: `BRepExtrema_DistShapeShape(...).InnerSolution()` is never set for a compound holding a solid, against a vertex inside that solid
+
+- **Operation / API:** `BRepExtrema_DistShapeShape(shape, vertex)` (either order), `InnerSolution()` and `Value()`, where `shape` is a `TopoDS_Compound` holding a solid: aicad's placed body.
+- **Class:** wrong geometry (silent) for aicad's reading. By the letter of OCCT's documentation it is intended: `InnerSolution` is "True if one of the shapes is a solid and the other shape is completely or partially inside the solid" (the OCP docstring of OCCT 8.0.1), and a compound is not a solid by its type. Nothing there says a compound's solids are not read; the measured behaviour matches a test of the top-level type (a compsolid holding the same solid is read inside).
+- **Symptom:** a vertex 4mm inside a 400 x 200 x 10 box: against the box alone (placed or not) or a compsolid holding it, `InnerSolution()` True and `Value()` 0; against a compound holding it (alone, placed, or with another solid far off), `InnerSolution()` False and `Value()` 4.0, the distance to the nearest face, as if the vertex were outside. The same for a 2mm cube wholly inside the box against the compound: False, 3.0 (against the box alone: True, 0).
+- **Trigger:** `tests/mech/test_fuzz_w1_seated.py::test_a_clip_is_seated_exactly_when_it_is_on_its_plate`, its pinned `@example(y=0.0, z=-4.0)`: a clip port 4mm inside the base plate read "clip base.c is 4mm off base" and failed seated, where seated's rule (W1 Decision 42) says a point inside is 0 off (W1 fix batch 5's fuzz run, `w1-fix5-report.md`; pre-existing on db732bf2 by `w1-fix5-probes/seated_inside.py`). Minimal: `tests/occt/test_occt_052.py`.
+- **Cause:** by the documentation's wording, the inner test runs only for a shape whose type is solid (or, as measured, compsolid); a compound's solids are not classified.
+- **aicad's handling:** `kernel/cable_checks.py` `_gap` (cable_checks.py:431) reads a stop's point as 0 off its part when `InnerSolution()` is set or `BRepClass3d_SolidClassifier` puts it inside any of the body's solids (`faces.solids_of`), else `Value()`. `kernel/measure.py` `_touched_end` (measure.py:2869) passes the bracket's box, a solid, second: a part reaching into the box reads 0 (its vertices inside the box, or its faces crossing it); a box wholly inside one of the part's solids reads its distance to the nearest face, so that part is not taken as the chain's mount by touch and is swept step by step as any part, the conservative reading (such a part holds the chain's end inside it).
+- **Status:** handled.
+- **Found:** W1 fix batch 5's fuzz run (2026-10-13), fixed in 9b951c5e; catalogued in a side quest after W1 (2026-10-14).
+- **Upstream:** not a defect by the letter of the documentation (a compound is not a solid); at most a documentation note that a compound's solids are not read.
+- **Repro test:** `tests/occt/test_occt_052.py`: the box alone, placed, and in a compsolid read the vertex inside (0, the control); in a compound (alone, placed, with another solid) it reads outside, 4.0, either argument order; a 2mm cube inside it reads 3.0 against the compound. Its failure names `_gap` and `_touched_end` to re-check. aicad's guard: `tests/mech/test_fuzz_w1_seated.py`.
+
 ## H. Curves
 
 ### OCCT-040: `GeomAPI_Interpolate::Load(..., Scale=True)` rescales unit end tangents unevenly
@@ -818,3 +831,4 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-049 | `MakePipeShell` and `MakePipe` stop at a kink in the spine, returning a valid, short solid (a cable's path) | wrong geometry (silent) | handled | `test_occt_049.py` (aicad's guard: `tests/mech/test_w1_body.py`) |
 | OCCT-050 | `MakeFace(plane, wire, True)` segfaults on a small circle 1e200mm out (a DragChain of a 2e291mm stroke) | native crash | handled (avoided) | `test_occt_050.py` (aicad's guard: `tests/kernel/test_far_sketch.py`) |
 | OCCT-051 | `MakePipe` along a spine under about 3e-4mm returns an invalid solid, a third of πr²L under 1e-4mm (a straight cable's acos-noise arcs) | wrong geometry (detected) | handled | `test_occt_051.py` (aicad's guard: `tests/mech/test_w1_body_fixes.py`) |
+| OCCT-052 | `DistShapeShape(...).InnerSolution()` is never set for a compound holding a solid against a vertex inside it (a seated clip 4mm inside its plate read 4mm off; documented by type: a compound is not a solid) | wrong geometry (silent) | handled | `test_occt_052.py` (aicad's guard: `tests/mech/test_fuzz_w1_seated.py`) |

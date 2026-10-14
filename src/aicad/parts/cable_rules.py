@@ -162,10 +162,12 @@ def band(length: float) -> float:
     return BEYOND * length
 
 
-def cut(free: float, slack: float, chain: float, clamps: float, ends: float, loops: float) -> tuple[float, float]:
-    """`(L_cut, L)`: L = free·(1 + slack) + chain + clamps + ends + loops (the harness tools' formula, slack on free
-    spans only), L_cut it rounded up to `ROUND` (A-620 is plus-only: never down)."""
-    exact = free * (1 + slack) + chain + clamps + ends + loops
+def cut(free: float, slack: float, chain: float, clamps: float, ends: float, loops: float,
+        clips: float = 0.0) -> tuple[float, float]:
+    """`(L_cut, L)`: L = free·(1 + slack) + chain + clamps + clips + ends + loops (the harness tools' formula, slack on
+    free spans only; W2: `clips` the straights through catalogue clips, no slack), L_cut it rounded up to `ROUND`
+    (A-620 is plus-only: never down)."""
+    exact = free * (1 + slack) + chain + clamps + clips + ends + loops
     return round_up(exact), exact
 
 

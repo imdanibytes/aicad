@@ -520,10 +520,17 @@ def _seated(node, decl, f: Facts):
         for stop, way in ((fr.stop_a, fr.way_a), (fr.stop_b, fr.way_b)):
             if stop[0] == "port":
                 points.setdefault(id(stop[1]), (stop[1], way.point))
+    from aicad.parts.clips import is_clip
+
     lines, bad = [], []
     for port in cable.stops:
         port, point = points.get(id(port), (port, None))
         if point is None:
+            continue
+        if is_clip(port_origin(port).owner):  # W2 spec §4: a catalogue clip sits on its host by construction
+            clip_ = port_origin(port).owner
+            lines.append(f"{label(node, port)} in {clip_.spec.name} on {rel(node, clip_.host)} (a catalogue clip: "
+                         f"on its face by construction, the cable at its axis)")
             continue
         on = seats(node, port)
         own = port_origin(port).owner
@@ -774,7 +781,7 @@ def _clear(node, decl, f: Facts):
     r = cable.spec.od.value / 2
     units: dict = {}
     obstacles = _obstacles(node)
-    own_chains = {id(c) for c in cable.chains}
+    own_chains = {id(c) for c in (*cable.chains, *cable.clips)}  # W2: nor its clips (their fit is cables_ok's)
     skipped, met, pairs, flexed = [], None, 0, []
     for fr in f.solved.free:
         if fr.span is None:  # drawn as its chord: the turn line's
@@ -957,10 +964,11 @@ def length_terms(cable, f: Facts) -> dict:
     clamped = clamp_spans(cable, f)
     clamps = sum(_worst(fr, s) for fr, s in zip(f.solved.free, f.sampled) if fr.index in clamped)
     ends = end_terms(cable)
+    clips = f.solved.held_length  # W2: straight through each catalogue clip, no slack
     cut, exact = cr.cut(f.free - clamps, cable.slack, f.solved.chain_length, clamps, sum(e[1] for e in ends),
-                        cable.loop.value)
+                        cable.loop.value, clips)
     return {"free": f.free - clamps, "slack": cable.slack, "chain": f.solved.chain_length, "clamps": clamps,
-            "ends": ends, "loop": cable.loop.value, "exact": exact, "cut": cut, "band": cr.band(cut)}
+            "clips": clips, "ends": ends, "loop": cable.loop.value, "exact": exact, "cut": cut, "band": cr.band(cut)}
 
 
 def extreme_pose(decl, f: Facts, shortest: bool = False) -> str | None:
@@ -1006,6 +1014,9 @@ def clamp_marks(node: Built, cable, f: Facts, terms: dict) -> list:
     worst = {fr.index: _worst(fr, s) for fr, s in zip(f.solved.free, f.sampled)}
     out, run = [], terms["ends"][0][1]
     for part in f.solved.parts:
+        if hasattr(part, "clip"):  # W2: straight through a catalogue clip
+            run += part.length
+            continue
         if hasattr(part, "span"):  # a free span
             if part.index in clamped:
                 first = part.stop_a[0] == "port"  # the clamp before its bracket
@@ -1059,7 +1070,7 @@ def _reaches(node, decl, f: Facts):
                       f"first"), None, ()
     ends = end_terms(cable)
     loop = cable.loop.value
-    need = f.free + f.solved.chain_length + sum(e[1] for e in ends) + loop
+    need = f.free + f.solved.chain_length + f.solved.held_length + sum(e[1] for e in ends) + loop
     have, words = _have(cable)
     pose = extreme_pose(decl, f)
     where = f"at {pose}" if pose else "as built (no listed motion moves its ends apart)"
@@ -1145,13 +1156,16 @@ def _length(node, decl, f: Facts):
     chains = "".join(f" + chain {_mm(s.length)} ({s.chain.links} links; ±{band:.0f}mm off its neutral line)"
                      for s, (_, band) in zip(f.solved.sections, bands))
     clamps = f" + clamps {_mm(t['clamps'])} (bracket to clamp)" if t["clamps"] else ""
+    n_held = len(f.solved.held)
+    clamps += (f" + clips {_mm(t['clips'])} (straight through {n_held} clip{'' if n_held == 1 else 's'})"
+               if n_held else "")
     ends = "".join(f" + {_end_words(n, a, p)}" for n, a, p, _, _ in t["ends"])
     loop = f" + loop {_mm(t['loop'])} (given)" if t["loop"] else ""
     if given is None:
         head = f"cut {t['cut']:g}mm +{t['band']:g}/−0 (A-620)"
     else:  # its run as reaches reads it: the path at its worst, its ends and its loop, no slack
         what = "its length=" if cable.length is not None else "a stock lead of"
-        run = f.free + t["chain"] + sum(e[1] for e in t["ends"]) + t["loop"]
+        run = f.free + t["chain"] + t["clips"] + sum(e[1] for e in t["ends"]) + t["loop"]
         head = f"not cut ({what} {_mm(given.value)}: the reaches line compares): its run {_mm(run)}"
     message = f"{rel(node, cable)}: {head}: free {_mm(t['free'])} {how}{chains}{clamps}{ends}{loop}"
     has = t["cut"] if given is None else given.value  # what it weighs: its cut, or the length it comes in
@@ -1175,6 +1189,8 @@ def _length(node, decl, f: Facts):
               Input("in_chain_band", ", ".join(f"±{band:.1f}mm" for _, band in bands), "derived",
                     "π·(hi − d)/2: not added (the installer sets it at the clamp marks)"),
               Input("clamps", Quantity(t["clamps"], "length"), "measured", "bracket to clamp"),
+              Input("clips", Quantity(t["clips"], "length"), "derived",
+                    "straight through each catalogue clip's width (W2 spec §4)"),
               *(Input(f"end {'ab'[i]}", Quantity(a, "length"), p, f"{n}: {src}")
                 for i, (n, a, p, src, _) in enumerate(t["ends"])),
               *(Input(f"terminal {'ab'[i]}", "" if term is None else term.name, "declared", "")

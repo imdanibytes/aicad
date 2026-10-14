@@ -570,10 +570,12 @@ class Graph:
     def __init__(self, node: Built):
         self.node = node
         from aicad.kernel.cables import is_cable
+        from aicad.parts.clips import is_clip
 
-        # W1: a cable joins nothing (its end cap on a port's face would read as a contact in compression)
+        # W1: a cable joins nothing (its end cap on a port's face would read as a contact in compression); W2: nor a
+        # clip (it carries no load between parts, and its mount is cut for it)
         self.kids = {name: c for name, c in node.children.items()
-                     if c.part.kind != "tool" and c.solids() and not is_cable(c.part)}
+                     if c.part.kind != "tool" and c.solids() and not is_cable(c.part) and not is_clip(c.part)}
         self.boxes = {name: _box(c.shape, TOUCH * 2) for name, c in self.kids.items()}
         self._links: dict = {}
         self._joints = _joined(node)

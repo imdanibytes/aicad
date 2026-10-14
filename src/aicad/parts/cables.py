@@ -162,11 +162,16 @@ class Cable(Part):
                                      f"other: list it once in via=", source=source)
                 seen.add(id(target))
                 made.append(target)
+            elif _is_clip(target):  # W2: a catalogue clip, passed straight across its width at its axis
+                if any(v is target for v in made):
+                    raise CableError(f"{item} is in via twice: a cable passes a clip once: list it once in via=",
+                                     source=source)
+                made.append(target)
             elif isinstance(item, Port):
                 made.append(_frame_port(item, "clip", source))
             else:
-                raise CableError(f"via lists the clips (frame ports) and drag chains (DragChain) the cable passes, in "
-                                 f"order from ends[0]; got {_got(item)}", source=source)
+                raise CableError(f"via lists the clips (frame ports) and drag chains (DragChain) the cable passes, and "
+                                 f"its catalogue clips (Clip), in order from ends[0]; got {_got(item)}", source=source)
         if spec.stock is not None and not spec.flex_rated and seen:  # fix batch 4 (m3): a rated one rides
             raise CableError(f"{spec.name} is not chain-rated ({spec.stock.source.title}: a plain lead): end it at a "
                              f"port on the carriage before the chain's moving bracket (a terminal, hardware=JST_XH), "
@@ -257,11 +262,16 @@ class Cable(Part):
                      if isinstance(p, Port))
 
     @property
+    def clips(self) -> tuple:
+        """W2: its catalogue clips (`Clip`s in `via`), in order."""
+        return tuple(v for v in self._via if _is_clip(v))
+
+    @property
     def stops(self) -> tuple:
-        """Its end, clip and external clamp ports (no chain): ends[0], the clips in order, the clamps, ends[1] (`route`
-        orders the clamps along it)."""
-        return (self._ends[0], *(v for v in self._via if isinstance(v, Port)), *(p for _, _, p in self.clamps),
-                self._ends[1])
+        """Its end, clip and external clamp ports (no chain): ends[0], the clips in order (a catalogue clip by its
+        `cable` port, W2), the clamps, ends[1] (`route` orders the clamps along it)."""
+        return (self._ends[0], *(stop_port(v) for v in self._via if isinstance(v, Port) or _is_clip(v)),
+                *(p for _, _, p in self.clamps), self._ends[1])
 
     @property
     def holders(self) -> tuple:
@@ -286,6 +296,17 @@ def model_cables(part) -> tuple:
 
     walk(root)
     return tuple(out)
+
+
+def _is_clip(item) -> bool:
+    from aicad.parts.clips import Clip
+
+    return isinstance(item, Clip)
+
+
+def stop_port(item):
+    """The port a via item stops the cable at: a frame port itself, a catalogue clip's `cable` port (W2)."""
+    return item.ports["cable"] if _is_clip(item) else item
 
 
 def _same(p, q) -> bool:
@@ -389,7 +410,7 @@ def route(cable, enter: dict) -> tuple:
     `((item, chain), ...)`: `chain` the clamp's chain, None for a clip or a chain."""
     out = []
     for item in cable.via:
-        if isinstance(item, Port):
+        if isinstance(item, Port) or _is_clip(item):
             out.append((item, None))
             continue
         fixed, moving = item.clamps
@@ -398,6 +419,17 @@ def route(cable, enter: dict) -> tuple:
         out.append((item, None))
         out += [(last, item)] if isinstance(last, Port) else []
     return tuple(out)
+
+
+def held_ways(way, sign: int, width: float) -> tuple:
+    """`(entry, exit)`: a clip's two ways for a cable passing it `sign` (+1: along its run, −1: against it), `width`/2
+    either side of its axis point `way` (W2 spec §4: straight across the clip's width; 0 for a bare port)."""
+    from aicad.parts.cable_path import Way
+
+    d = tuple(sign * c for c in way.direction)
+    half = width / 2
+    return (Way(tuple(p - half * c for p, c in zip(way.point, d)), d),
+            Way(tuple(p + half * c for p, c in zip(way.point, d)), d))
 
 
 def plan_of(cable, ways: dict, brackets: dict, slots: dict | None = None) -> Plan:
@@ -409,8 +441,8 @@ def plan_of(cable, ways: dict, brackets: dict, slots: dict | None = None) -> Pla
     top, spec = cable.owner, cable.spec
     enter, prev = {}, ways[id(cable.ends[0])].point
     for item in cable.via:
-        if isinstance(item, Port):
-            prev = ways[id(item)].point
+        if isinstance(item, Port) or _is_clip(item):
+            prev = ways[id(stop_port(item))].point
             continue
         fixed, moving = brackets[id(item)]
         enter[id(item)] = "fixed" if math.dist(prev, fixed.point) <= math.dist(prev, moving.point) else "moving"
@@ -420,6 +452,9 @@ def plan_of(cable, ways: dict, brackets: dict, slots: dict | None = None) -> Pla
     for item, _ in route(cable, enter):
         if isinstance(item, Port):  # a clip, or a chain's external clamp
             seq.append(("clip", ways[id(item)], motions_of(port_origin(item).owner, top)[0]))
+            continue
+        if _is_clip(item):  # W2: a catalogue clip, its way at its axis; passed straight across its width
+            seq.append(("held", ways[id(stop_port(item))], motions_of(item, top)[0], item.width))
             continue
         fixed, moving = brackets[id(item)]
         rigid, rolled = motions_of(item, top)
@@ -440,17 +475,19 @@ def plan_of(cable, ways: dict, brackets: dict, slots: dict | None = None) -> Pla
         radii.append((spec.radius(moved), moved))
         motions.append((seq[i][2], seq[i + 1][2]))
     signs = []
-    for i, (kind, way, _) in enumerate(seq):
-        if kind != "clip":
+    for i, (kind, way, *rest) in enumerate(seq):
+        if kind not in ("clip", "held"):
             continue
         before, after = seq[i - 1][1], seq[i + 1][1]
-        if seq[i - 1][0] == "clip":  # the clip before it, as it is passed
-            before = Way(before.point, tuple(signs[-1] * c for c in before.direction))
+        if seq[i - 1][0] in ("clip", "held"):  # the clip before it, as it is passed (a held one left at its exit)
+            w0 = seq[i - 1][3] / 2 if seq[i - 1][0] == "held" else 0.0
+            before = held_ways(before, signs[-1], 2 * w0)[1]
         r_in, r_out = radii[span_of[i - 1]][0], radii[span_of[i]][0]
+        width = rest[1] if kind == "held" else 0.0
 
         def turned(sign):
-            here = Way(way.point, tuple(sign * c for c in way.direction))
-            return _turns(before, here, r_in) + _turns(here, after, r_out)
+            entry, leave = held_ways(way, sign, width)
+            return _turns(before, entry, r_in) + _turns(leave, after, r_out)
 
         signs.append(min((1, -1), key=turned))
     return Plan(tuple(signs), enter, dict(slots or {id(c): 0.0 for c in cable.chains}), tuple(radii), tuple(motions),

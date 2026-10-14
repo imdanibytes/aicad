@@ -1287,6 +1287,9 @@ def _placement_order(part: Part) -> list[Step]:
             return [cut_step[id(ref.node)]] if id(ref.node) in cut_step else []
         if isinstance(ref, MeetingFrame):  # a meeting's edge frame: after the meeting
             return [meeting_step[id(ref.meeting)]] if id(ref.meeting) in meeting_step else []
+        if getattr(ref, "_aicad_clip_frame", False):  # W2: a clip's seat on its host: after the host is placed
+            host = ref.clip.host
+            return [placing[id(host)]] if id(host) in placing else []
         return []
 
     def earlier_cuts(step: Step) -> list[Step]:
@@ -1394,6 +1397,10 @@ def _frame_in(built: Built, ref, owner) -> Frame:
         return built.frame_of(ref)
     if isinstance(ref, MeetingFrame):
         return edge_frame(built, ref)
+    if getattr(ref, "_aicad_clip_frame", False):  # W2: a clip on its host's face (`kernel.clips.clip_frame`)
+        from aicad.kernel.clips import clip_frame
+
+        return clip_frame(built, ref)
     (dref,) = frame_refs(ref, "on", None)
     if isinstance(dref.datum, Origin):
         return WORLD

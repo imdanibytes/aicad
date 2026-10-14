@@ -1,0 +1,244 @@
+"""`Clip` (W2 spec §2 to §4): a bought clip declared in one line on its host's face. It sits on the face under `at`, is
+drawn as its row's envelope, cuts its mount in its host by the host's process (a tapped hole in machined aluminium, a
+hole and a back pocket in a printed plate, nothing for an adhesive base), and gives the cable its height: the cable
+passes straight across its width at its axis (H + D/2 on a tie base), the way that turns less. It moves with its host,
+joins nothing in holds and is never paired with its cables. Its refusals are `bad-clip`, at its line.
+
+The rig: a 12mm 6061 base (its top at z 0), a 6mm printed PETG plate beside it, an upright on the base; a CF9_4X05
+(5.5mm) from a junction on the upright down to an HT_MB4A screwed to the base and along the base to a ferrule's
+terminal; an HT_157_04130 on the printed plate."""
+import math
+
+import pytest
+
+from aicad import Assembly, Box, Datum, Length, Part, build, mm, no_interference, xyz
+from aicad.kernel.cables import solve_cable
+from aicad.kernel.faces import volume
+from aicad.kits import mech
+from aicad.parts import FERRULE_05, JST_XH, Cable, Clip, ClipError, cables_ok
+from aicad.parts import clip_rules as clr
+
+R = 2.75  # the CF9_4X05's radius
+AXIS = 4.7 + R  # its axis over the base on an HT_MB4A: H + D/2
+
+
+class Base(Part):
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(400 * mm, 200 * mm, 12 * mm).at(0 * mm, 0 * mm, -12 * mm)
+        self.t_frame = Datum.frame(at=(-150 * mm, 0 * mm, AXIS * mm), normal="+x")
+        self.port("t", self.t_frame, hardware=FERRULE_05)
+
+
+class Plate(Part):
+    process = "fdm"
+    material = "petg"
+    t: Length = 6 * mm
+
+    def build(self):
+        self.body = Box(60 * mm, 40 * mm, self.t).at(0 * mm, 0 * mm, -self.t)
+
+
+class Upright(Part):
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(10 * mm, 100 * mm, 150 * mm).at(105 * mm, 0 * mm, 0 * mm)
+        self.j_frame = Datum.frame(at=(95 * mm, 0 * mm, 100 * mm), normal="-x")
+        self.port("j", self.j_frame, hardware=JST_XH)
+
+
+class Rig(Assembly):
+    def build(self):
+        self.base = Base()
+        self.plate = Plate().at(0 * mm, 160 * mm, 0 * mm)
+        self.upright = Upright()
+        self.c1 = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=0 * mm, y=0 * mm), along="x", fix="screw")
+        self.c2 = Clip("HT_157_04130", on=self.plate, face="+z", at=xyz(x=0 * mm, y=0 * mm), along="x")
+        self.c3 = Clip("HT_MB3A", on=self.base, face="+z", at=xyz(x=100 * mm, y=-60 * mm), along="y")
+        self.cable = Cable("CF9_4X05", ends=(self.upright.j, self.base.t), via=[self.c1])
+
+    def checks(self):
+        yield from cables_ok(self, by=[])
+        yield no_interference(self.cable, self.c1)
+
+
+@pytest.fixture(scope="module")
+def rig():
+    result = build(Rig())
+    assert not [d for d in result.diagnostics if d.level == "error"], [d.message for d in result.diagnostics]
+    return result
+
+
+def _box(built, name):
+    from OCP.Bnd import Bnd_Box
+    from OCP.BRepBndLib import BRepBndLib
+
+    box = Bnd_Box()
+    BRepBndLib.Add_s(built.children[name].body.shape, box)
+    lo, hi = box.CornerMin(), box.CornerMax()
+    return (lo.X(), lo.Y(), lo.Z()), (hi.X(), hi.Y(), hi.Z())
+
+
+def test_a_clip_sits_on_its_hosts_face_drawn_as_its_envelope(rig):
+    lo, hi = _box(rig.built, "c1")
+    assert lo == pytest.approx((-14, -14, 0), abs=1e-6) and hi == pytest.approx((14, 14, 4.7), abs=1e-6)
+    lo, hi = _box(rig.built, "c2")  # its head on the plate's top, its envelope behind the panel 18.5mm down
+    assert hi[2] == pytest.approx(6.0, abs=1e-6) and lo[2] == pytest.approx(-(3.5 + 15), abs=1e-6)
+    assert (lo[1] + hi[1]) / 2 == pytest.approx(160, abs=1e-6)
+
+
+def test_its_mount_is_cut_by_the_hosts_process(rig):
+    """W2 spec §3, §13: tapped M3 in 6061 (a 2.5mm drill, 6mm of thread: 2·d); in the 6mm printed plate a 6.7mm hole
+    (6.5, the window's middle, + 0.2mm [fits] hole) and a 10.9mm pocket from the back leaving a 3.5mm web; the
+    adhesive MB3A cuts nothing (no c3_mount)."""
+    base = volume(rig.built.children["base"].local_body.shape)
+    assert 400 * 200 * 12 - base == pytest.approx(math.pi * 1.25 ** 2 * 6, rel=1e-6)
+    plate = volume(rig.built.children["plate"].local_body.shape)
+    assert 60 * 40 * 6 - plate == pytest.approx(math.pi * 3.35 ** 2 * 3.5 + math.pi * 5.45 ** 2 * 2.5, rel=1e-6)
+    root = rig.built.part
+    assert {"c1_mount", "c2_mount"} <= {f.name for f in root.cuts} and "c3_mount" not in vars(root)
+    assert root.c1_mount.target is root.base and root.c1_mount.tools == (root.c1,)
+
+
+def test_the_cable_runs_straight_through_the_clip_at_its_axis(rig):
+    """It comes from the upright (+x) and goes on to the terminal (−x): it passes the clip along −x, straight across its
+    28mm at H + D/2 over the base, the free spans' arcs outside it."""
+    root = rig.built.part
+    solved = solve_cable(rig.built, root.cable)
+    [held] = solved.held
+    assert held.length == pytest.approx(28) and held.way_in.direction == pytest.approx((-1, 0, 0))
+    assert held.way_in.point == pytest.approx((14, 0, AXIS)) and held.way_out.point == pytest.approx((-14, 0, AXIS))
+    assert [f.b for f in solved.free][0] == "c1.cable" and solved.free[1].way_a.point == pytest.approx((-14, 0, AXIS))
+
+
+def test_cables_ok_passes_and_the_length_counts_the_straight(rig):
+    rules = {c.name: c for c in rig.checks}
+    assert all(c.passed for c in rules.values()), {k: c.message for k, c in rules.items() if not c.passed}
+    seated = rules["cables_ok(cable): seated"].message
+    assert "c1.cable in HT_MB4A on base (a catalogue clip: on its face by construction" in seated, seated
+    length = rules["cables_ok(cable): length"].message
+    assert "+ clips 28mm (straight through 1 clip)" in length, length
+    near = rules["no_interference(cable, c1)"].message
+    assert "c1 holds" in near and "fits rule" in near, near
+
+
+class Carriage(Part):
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(60 * mm, 60 * mm, 10 * mm)
+
+
+class Moving(Assembly):
+    def build(self):
+        self.carriage = Carriage()
+        self.on_it = Clip("HT_MB3A", on=self.carriage, face="+z", at=xyz(x=0 * mm, y=0 * mm), along="x")
+        self.slide = mech.Slide(self.carriage, along="+x", range=(-10 * mm, 10 * mm))
+
+
+def test_it_moves_with_its_host():
+    rig = Moving()
+    rig.record()
+    assert any(p is rig.on_it for p in rig.slide.moving)
+
+
+def _refused(build_body) -> str:
+    """The build's one error: `bad-clip`, at the Clip(...) line (a build reports a refusal, never raises it)."""
+    cls = type("R", (Assembly,), {"build": build_body})
+    [error] = [d for d in build(cls()).diagnostics if d.level == "error"]
+    assert error.code == ClipError.code and error.source and "test_w2_clip.py" in error.source, error
+    return error.message
+
+
+def test_its_refusals_name_the_fix():
+    def nested(self):
+        self.inner = type("Inner", (Assembly,), {"build": lambda s: setattr(s, "base", Base())})()
+        self.c = Clip("HT_MB4A", on=self.inner.base, face="+z", at=xyz(x=0 * mm, y=0 * mm), along="x")
+
+    message = _refused(nested)
+    assert "a clip goes on a direct child of the assembly declaring it (its mount is a Cut): inner.base is inside " \
+           "inner: declare the clip in Inner's build(), and export it" in message, message
+
+    def out_of_plane(self):
+        self.base = Base()
+        self.c = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=0 * mm, y=0 * mm), along="z")
+
+    assert 'along=\'z\' is out of the +z face\'s plane: the cable runs along the face, "x" or "y"' in \
+        _refused(out_of_plane)
+
+    def wide_tie(self):
+        self.base = Base()
+        self.c = Clip("HT_MB3A", on=self.base, face="+z", at=xyz(x=0 * mm, y=0 * mm), along="x", tie="HT_T50R")
+
+    assert "HT_T50R (4.6mm) is wider than HT_MB3A's 4.1mm (HellermannTyton MB series catalogue page): HT_T18R or " \
+           "HT_MB4A" in _refused(wide_tie)
+
+    def no_hole(self):
+        self.base = Base()
+        self.c = Clip("HT_MB5A", on=self.base, face="+z", at=xyz(x=0 * mm, y=0 * mm), along="x", fix="screw")
+
+    assert 'Clip HT_MB5A has no fixing hole for fix="screw": fix="adhesive", or a row with one (HT_MB3A, HT_MB4A)' \
+        in _refused(no_hole)
+
+    def off_the_face(self):
+        self.base = Base()
+        self.c = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=300 * mm, y=0 * mm), along="x")
+
+    assert "no planar face of" in _refused(off_the_face)
+
+    def thin(self):
+        self.plate = Plate(t=0.5 * mm)
+        self.c = Clip("HT_157_04130", on=self.plate, face="+z", at=xyz(x=0 * mm, y=0 * mm), along="x")
+
+    assert "the wall under HT_157_04130 is 0.5mm, under its 0.7mm panel minimum" in _refused(thin)
+
+
+@pytest.mark.parametrize("name, process, wall, words", [
+    ("HT_151_00229", "fdm", 6.0, "a 6.6mm hole (6.4, its window's middle, + 0.2mm [fits] hole) and a 10.55mm pocket "
+                                 "printed into the back face, 3mm deep, leaving a 3mm web (its panel's maximum)"),
+    ("HT_157_04130", "cnc", 12.0, "a 6.5mm hole (6.5, its window's middle) and a 10.9mm pocket counterbored up from "
+                                  "the back face, 8.5mm deep, leaving a 3.5mm web (its panel's maximum)"),
+    ("HT_157_04130", "cnc", 2.0, "a 6.5mm hole (6.5, its window's middle) through the 2mm wall"),
+])
+def test_the_push_mounts_hole_and_web(name, process, wall, words):
+    """W2 spec §13: the push button on a 6mm printed plate a 6.6mm hole, a 3.0mm web and a 3.0mm pocket; the fir tree
+    on 12mm 6061 a 6.5mm hole and a 3.5mm web."""
+    from aicad.parts import clip
+
+    plan = clr.mount_plan(clip(name), None, None, process, wall, allowance=0.2)
+    assert plan.words == words and plan.refused is None
+
+
+def test_the_screw_mounts_by_process():
+    """W2 spec §13: an M3 screw base on a 2mm wall (sheet) a clearance hole and a nut behind; on 4mm 6061 tapped, 4mm
+    of thread (its short engagement is the mount rule's warning); on FDM an M3 heat-set insert."""
+    from aicad.parts import clip
+
+    mb4a = clip("HT_MB4A")
+    sheet = clr.mount_plan(mb4a, "screw", None, "cnc", 2.0)
+    assert sheet.words.startswith("an 3.4mm clearance hole for an M3, a nut behind") and ("M3 nut", 1) in sheet.buy
+    tapped = clr.mount_plan(mb4a, "screw", None, "cnc", 4.0)
+    assert tapped.words == "tapped M3 (a 2.5mm drill, d - P), 4mm of thread" and tapped.engagement == 4.0
+    printed = clr.mount_plan(mb4a, "screw", None, "fdm", 10.0)
+    assert printed.words.startswith("an M3 heat-set insert's 4.2mm hole") and ("M3_HEATSET", 1) in printed.buy
+    assert clr.screw_for(mb4a) == "M3" and clr.screw_for(clip("HT_MB4")) == "M4"  # the maker's where given
+    assert clr.screw_for(clip("RICHCO_N6")) == "M4"  # 4.37mm takes an M4's 4.3mm close clearance
+
+
+def test_the_tie_slot():
+    """W2 spec §3, §13: slots 2.9 x 1.5 for a 2.5mm tie, 5.0 x 1.7 for the T50R; a leg needs 50mm² across layers and
+    19.1mm² in plane at 4 x 225N."""
+    assert clr.tie_slot(2.5, 1.0) == (2.9, 1.5) and clr.tie_slot(4.6, 1.2) == (5.0, 1.7)
+    assert clr.leg_need(225, True) == pytest.approx(50.0) and clr.leg_need(225, False) == pytest.approx(19.15, abs=0.01)
+    from aicad.parts import TIES, clip
+
+    plan = clr.mount_plan(clip("TIE_SLOT"), None, TIES["HT_T50R"], "fdm", 10.0, across_layers=True, bundle=9.0)
+    section, need = plan.leg
+    assert section >= need - 1e-9 and plan.warn is None  # aicad sizes its bridge to pass
+    assert clr.mount_plan(clip("TIE_SLOT"), None, TIES["HT_T50R"], "cnc", 10.0).refused.startswith("a TIE_SLOT is "
+                                                                                                    "printed")

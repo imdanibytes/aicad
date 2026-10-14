@@ -1006,6 +1006,9 @@ def _no_interference(node: Built, decl: NoInterference, a: Built, b: Built) -> C
         if is_chain(chain) and _is_cable(cable) and any(chain is c for c in cable.chains):
             return _result(node, decl, PASS, f"{chain.path} carries {cable.path}: their fit is cables_ok's slot and "
                            f"width, not a clearance (the cable is drawn on the chain's neutral line)")
+        if _is_cable(cable) and any(chain is c for c in cable.clips):  # W2
+            return _result(node, decl, PASS, f"{chain.path} holds {cable.path}: their fit is cables_ok's fits rule, "
+                           f"not a clearance (the cable is drawn on the clip's axis)")
     ua, ub = _units(a), _units(b)
     pairs = _pairs(a, b)
     shapes = {id(u): _shape(u) for u in ua + ub}

@@ -358,6 +358,7 @@ def _belt_pairs(assembly, belts, rides) -> tuple:
         skip |= {id(b) for b in belts[:i]}
         if _is_cable(belt):
             skip |= {id(c) for c in units if _is_cable(c)}
+            skip |= {id(c) for c in belt.clips}  # W2: its clips hold it: their fit is cables_ok's, never a sweep's
         out += [(belt, c) for c in units if id(c) not in skip]
     return tuple(out)
 

@@ -195,3 +195,70 @@ def test_a_metal_sections_record_says_solid_and_its_joint_prints_no_inf():
     assert "infill core" not in record and "(the solid section)" in record, record
     assert "inf" not in record.replace("infill", "") and "t ?" not in record, record
     assert "metal on metal: capacity unknown" in c.message, c.message
+
+
+# --- probe FINDINGS quick fix 11: a pass that carries nothing warns holds-vacuous --------------------------------------
+
+
+class AtItsRoot(Assembly):
+    """The bar loaded where it is held: the load goes straight into the support, the bar carries nothing (the CoreXY's
+    "worst member x1e-17" pass)."""
+
+    def build(self):
+        self.bar = Bar()
+
+    def checks(self):
+        yield holds(self.bar, loads=Load(self.bar.root, (0 * N, 0 * N, -20 * N), kind="short"),
+                    supports=Support(self.bar.root, "fixed"))
+
+
+class Pulled(Assembly):
+    """The bar pulled at both ends by the user's loads, which net to zero, with no supports: nothing holds against
+    them (the router baseline's x case that "returned 0 mm")."""
+
+    def build(self):
+        self.bar = Bar()
+
+    def checks(self):
+        yield holds(self.bar, loads=[Load(self.bar.tip, (5 * N, 0 * N, 0 * N), kind="short"),
+                                     Load(self.bar.root, (-5 * N, 0 * N, 0 * N), kind="short")])
+
+
+def test_a_load_at_its_support_passes_vacuously_and_warns():
+    c = _holds(AtItsRoot())
+    assert c.passed and c.warns == "holds-vacuous", c.message
+    assert c.message.startswith("passes vacuously: the worst member is at x"), c.message
+    assert "supports=" in c.message[:200], c.message
+
+
+def test_loads_that_net_to_zero_with_no_support_warn():
+    c = _holds(Pulled())
+    assert c.passed and c.warns == "holds-vacuous", c.message
+    assert c.message.startswith("passes vacuously: the short loads net to zero"), c.message
+    assert "supports=" in c.message[:200], c.message
+
+
+def test_the_vacuous_warning_can_be_allowed():
+    class Allowed(AtItsRoot):
+        def build(self):
+            super().build()
+            self.allow("holds-vacuous", reason="the load is the support's own, on purpose")
+
+    result = build(Allowed(), PETG)
+    [d] = [d for d in result.diagnostics if d.code == "holds-vacuous"]
+    assert d.suppressed_reason == "the load is the support's own, on purpose" and result.ok
+
+
+def test_a_loaded_cantilever_does_not_warn():
+    from tests.structure.test_holds import Cantilever
+
+    c = _holds(Cantilever())
+    assert c.passed and c.warns is None, c.message
+
+
+def _unused():
+    c = _holds(MetalLap())
+    record = " ".join([c.message, *(f"{i.value} {i.source or ''}" for i in c.inputs)])
+    assert "infill core" not in record and "(the solid section)" in record, record
+    assert "inf" not in record.replace("infill", "") and "t ?" not in record, record
+    assert "metal on metal: capacity unknown" in c.message, c.message

@@ -32,6 +32,12 @@ class Case:
     left: list = field(default_factory=list)
     belt: object = None
     tension: float = 0.0
+    user: bool = False  # the agent's own Loads (a vacuous pass: loads that net to zero with no supports=)
+
+
+# a worst member under this share of its allowable carries nothing: a vacuous pass (probe FINDINGS quick fix 11: the
+# CoreXY's "worst member x1e-17", a lone belt's loads balanced away)
+VACUOUS = 1e-6
 
 
 @dataclass(eq=False)
@@ -142,7 +148,7 @@ def _cases(node, decl, declared, g, path: list, reader, profile, lost: list | No
         want_drives = [x for x in chosen if isinstance(x, Drives)]
     cases = []
 
-    def case(name, kind, forces, belt=None, tension=0.0):
+    def case(name, kind, forces, belt=None, tension=0.0, user=False):
         carried, left = [], []
         for f in forces:
             got = carry(g, f, on)
@@ -154,7 +160,7 @@ def _cases(node, decl, declared, g, path: list, reader, profile, lost: list | No
                 left.append((f, "it stands on feet off the path" if stands(g, f.part, on) else
                              "off the path, joined to nothing on it"))
         if carried:
-            cases.append(Case(name, kind, carried, balanced(carried), left, belt, tension))
+            cases.append(Case(name, kind, carried, balanced(carried), left, belt, tension, user))
         elif lost is not None:
             lost.extend(left)
 
@@ -170,7 +176,7 @@ def _cases(node, decl, declared, g, path: list, reader, profile, lost: list | No
     for kind in d.KINDS:
         mine = [ld for ld in loads if ld.kind == kind]
         if mine:
-            case(f"the {kind} loads", kind, [user_force(node, ld, "loads") for ld in mine])
+            case(f"the {kind} loads", kind, [user_force(node, ld, "loads") for ld in mine], user=True)
     return cases
 
 
@@ -1237,6 +1243,18 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
             inputs.append(Input(f"{belt_name(node, r.case.belt)} slack ({r.bound})", r.slack * mm, "derived",
                                 "Σ F·δ / T: the belt length the frame's give takes up"))
     worst = max((st.use for r in solved for st in r.worst.values()), default=0.0)
+    if not fails and solved:  # probe FINDINGS quick fix 11: a pass that carries nothing says so, first
+        netted = [c for c in dict.fromkeys(r.case for r in readings) if c.user and c.balance and not decl.supports]
+        if worst < VACUOUS:
+            warns.insert(0, ("holds-vacuous", f"passes vacuously: the worst member is at x{_x(worst)} of its "
+                                              f"allowable: the path carries none of its loads; hold it where it is "
+                                              f"really held (supports=), and load it where the force enters (a load "
+                                              f"at a support goes straight into it)"))
+        elif netted:
+            warns.insert(0, ("holds-vacuous", f"passes vacuously: {netted[0].name} net to zero, so nothing holds "
+                                              f"against them and the path only carries them between each other: hold "
+                                              f"it where it is held (supports=), or give each force's reaction where "
+                                              f"it enters"))
     moves = []
     for case in dict.fromkeys(r.case for r in readings):
         pair = {r.bound: r for r in readings if r.case is case and r.sol is not None}

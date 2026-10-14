@@ -55,7 +55,10 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              # coupler's rating
              "backdrives", "stall-thrust",
              # R1: a foot loaded under its window (it isolates poorly)
-             "foot-load")
+             "foot-load",
+             # a passing holds that carries nothing: its worst member under 1e-6 of its allowable, or the agent's
+             # loads netting to zero with no supports= (probe FINDINGS quick fix 11)
+             "holds-vacuous")
 # The allowable codes whose diagnostics carry `flags` (what they flagged), so `allow(code, on=x)` can narrow
 # them to one feature, instance, face or port (M2d Task 3). The rest flag nothing narrower than their part
 # (`exceeds-build-volume` measures the whole body): `on=` is refused for them, and they are allowed whole.

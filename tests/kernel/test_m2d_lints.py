@@ -450,7 +450,9 @@ def test_each_registered_lint_matches_its_implementation():
                                            "screw-protrudes",
                                            # R1: warnings from drives' thrust and holding rules (Task 8) and
                                            # feet_ok (Task 10), not lints
-                                           "stall-thrust", "backdrives", "foot-load"}
+                                           "stall-thrust", "backdrives", "foot-load",
+                                           # a passing holds that carries nothing (probe FINDINGS quick fix 11)
+                                           "holds-vacuous"}
 
 
 # --- fix round 1 (M2d Task 3 review) ---------------------------------------------------------------

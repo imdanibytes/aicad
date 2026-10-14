@@ -2612,6 +2612,8 @@ def _tray_hint(node: Built, decl: RigidSweep, bad) -> str:
 
 
 TRAY_HINT = 1.0  # mm: a contact this close to a drag chain's underside may be its lower run on its tray
+# a sweep's clash of two parts its `fix` is not for (`RigidSweep.fix_for`: a train's own advice is for its members)
+PLAIN_TOUCH = "move one clear of the other there, or reshape one, so they stay apart over the whole sweep"
 
 
 def _rolled_chains(decl: RigidSweep) -> list:
@@ -2681,7 +2683,10 @@ def _sweep_with_bands(node: Built, decl: RigidSweep, bands: _Bands) -> CheckResu
         hint = _tray_hint(node, decl, bad)
         if not hint:
             hint = _sweep_rides_hint(node, decl, bad) + _as_built_hint(node, decl, bad)
-        return _result(node, decl, FAIL, f"at {bad.label}, {bad.a} and {bad.b} touch or overlap: {decl.fix}{hint}"
+        fix = decl.fix
+        if decl.fix_for and not all(any(_within(p, m) for m in decl.fix_for) for p in (bad.a, bad.b)):
+            fix = PLAIN_TOUCH  # the orrery probe: a handle on a flange was told to place the train's members
+        return _result(node, decl, FAIL, f"at {bad.label}, {bad.a} and {bad.b} touch or overlap: {fix}{hint}"
                        f"{said}",
                        bad.distance * mm, expected, code=decl.code or None, location=bad.location)
     span = f"{len(decl.steps)} steps, {decl.steps[0][0]} to {decl.steps[-1][0]}"

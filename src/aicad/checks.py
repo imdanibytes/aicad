@@ -620,6 +620,9 @@ class RigidSweep(Declaration):
     grid: object = field(default=None, compare=False)
     named: tuple = ()  # A1 final fixes: the parts the user named, resolved with the export rule before the sweep
     allow: tuple = ()  # R1: (cutter, part, depth mm) pairs: the cutter may enter the part so deep along its tip
+    # the parts whose clash `fix` is for (a train's members: its "place every member at train.poses"), empty for all;
+    # a clash of any other pair (an also= pair, a carried part) gets a plain touching-parts fix (probe FINDINGS 15)
+    fix_for: tuple = ()
 
     def default_name(self) -> str:
         return "sweep"

@@ -642,3 +642,44 @@ def test_a_touch_the_faces_distance_found_is_not_read_again(monkeypatch):
     check = next(c for c in build(FarStop()).checks if c.name.startswith("turns("))
     assert check.status == "fail" and check.code == "gear-interference", check.message
     assert not second
+
+
+class Block(Part):
+    def build(self):
+        from aicad import Box
+
+        self.body = Box(4 * mm, 4 * mm, 4 * mm)
+
+
+class Handled(Spur):
+    """The spur pair, a handle carried on gear a, and a still flange the handle runs into (the orrery probe's handle
+    touching a flange)."""
+
+    def build(self):
+        super().build()
+        self.handle = Block().at(0 * mm, 0 * mm, 7 * mm)
+        self.flange = Block().at(0 * mm, 2 * mm, 9 * mm)
+
+    def checks(self):
+        train = mech.Train([(SPUR, self.a, self.b)], carried=[(self.handle, self.a)])
+        yield mech.turns(self, train, also=[(self.handle, self.flange)], name="turns")
+
+
+def test_a_handle_touching_a_still_part_is_not_told_to_place_the_train():
+    """The orrery probe: a handle touching a flange failed with "the train binds as it turns: place every member at
+    train.poses(input)[member]", advice for a train member, not a handle. Neither is a member here: a plain message."""
+    [c] = [c for c in build(Handled()).checks if c.name == "turns"]
+    assert c.status == "fail" and "handle and " in c.message and "flange touch or overlap" in c.message, c.message
+    assert "binds" not in c.message and "train.poses" not in c.message, c.message
+    assert "move one clear of the other" in c.message[:200], c.message
+
+
+def test_two_members_touching_still_get_the_trains_advice():
+    """The train's own pair, misphased: the binding advice is for them."""
+
+    class Misphased(Spur):
+        def checks(self):
+            yield mech.turns(self, mech.Train([(SPUR, self.a, self.b)]), name="turns")
+
+    [c] = [c for c in build(Misphased(misphase=6 * deg)).checks if c.name == "turns"]
+    assert c.status == "fail" and "the train binds as it turns" in c.message, c.message

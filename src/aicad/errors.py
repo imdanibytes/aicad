@@ -11,6 +11,10 @@ from contextvars import ContextVar
 
 _PACKAGE = os.path.dirname(os.path.abspath(__file__)) + os.sep
 
+# The end of every refusal that touches the addressing page's rules (`aicad.help_pages`). Here, not on the page: a
+# refusal can be a check's cached message, so the cache keys this module's bytes, and not the help pages' (`aicad.cache`).
+ADDRESSING = " (aicad help addressing)"
+
 # `(frame, source)` while a Part class of the aicad package records (a kit's ready-made part, `mech.SpurGear`,
 # `wood.ButtHinge`; `core.part.Part.record`): its `record()` frame and the user's line that constructed it. A part
 # records after the user's `build()` has returned, so below that frame the stack holds only aicad's caller (the CLI,

@@ -55,17 +55,19 @@ mates are re-applied on every build, which is cheap. Entries are
   so a part with a `Holes(HoleSpec)` keys them (under `profile`: its
   `print_direction` the part's effective one, L1, with the project's as
   `project_print_direction`) and no other part does; a child's reads are in its own key;
-- `versions`: aicad's version and a digest of the source bytes of the whole
-  aicad package (engine and catalog), build123d's and OCP's versions, and
-  the entry format;
+- `versions`: aicad's version and a digest of the source bytes of the aicad
+  package files that can change a result (the engine, the checks and the
+  catalog: every file but `UNKEYED`'s, the skills, guides, help text and
+  front ends), build123d's and OCP's versions, and the entry format;
 - `children`: `[name, key]` of each child part, sorted by name.
 
 A part has no key (`None`, never cached, nor is any ancestor of it) when
 its class has no source file (defined by `exec`, or at a REPL), when its
 module was replaced by a later load, when a source file changed on disk
 since it was executed, when a source module may import dynamically (it
-imports `importlib` or `runpy`, or uses `exec`, `eval`, `__import__` or
-`import_module`, aliased or not), when its inputs changed in
+imports `importlib`, `runpy`, `pkgutil`, `pydoc` or `zipimport`, each of
+which can load a module named by a string, or uses `exec`, `eval`,
+`__import__` or `import_module`, aliased or not), when its inputs changed in
 place after it was recorded (`Part.inputs_changed()`), or when an import that looks like a project module
 (its first name is a file or directory under the root or next to the
 importer) cannot be resolved.
@@ -133,14 +135,41 @@ def _version(dist: str) -> str:
         return "unknown"
 
 
+# The aicad package's files whose bytes are not keyed (a name ending in "/" is a directory): none of their code runs
+# while a cached value is computed (a part's recording and body, a cut, the lints, checks and card rules, the keys and
+# the entry format), and none changes state that code reads, so editing one changes no cached result and every key
+# stays warm. The skills and guides a reply points to are matched after the cache, on every build
+# (`_build._with_guides`); the help pages and the MCP prompts are text; the command line, the MCP server, the reply
+# text, `aicad compare`'s options and sheet and the developer trace only pick a build's inputs, each of which the
+# key holds, or shape its reply. A skill's `example/` is a project a build runs, so it stays keyed (`_Scan` keys no
+# file inside the package). Anything not named here is keyed: a new module is, until it is shown to change no result
+# (`tests/test_cache_unkeyed.py` runs builds and fails on any of these running inside one).
+UNKEYED = ("skills/", "guides/", "_dirs.py",
+           "help_pages.py", "layout_help.py", "reference.py", "prompts.py",
+           "hole/help.py", "thread/help.py", "kits/mech/help.py", "parts/help.py", "structure/help.py",
+           "cli.py", "mcp_server.py", "replies.py", "compare.py", "trace.py")
+
+
+def _keyed(rel: str) -> bool:
+    """Whether the package file at `rel` (POSIX, relative to the package)
+    is in the source digest: not in `UNKEYED`, unless it is in a skill's
+    `example/`."""
+    parts = rel.split("/")
+    if len(parts) > 2 and parts[0] == "skills" and parts[2] == "example":
+        return True
+    return not any(rel.startswith(name) if name.endswith("/") else rel == name for name in UNKEYED)
+
+
 def _package_sources(base: str | os.PathLike = _PACKAGE) -> list[tuple[str, bytes]]:
-    """`(relative path, bytes)` of every file of the aicad package. Not
-    `__pycache__`, and nothing under a name starting with `.`: a skill
-    example built in place writes its `.aicad/cache` inside the package, and
-    keyed, each entry it wrote would change every key in every project."""
+    """`(relative path, bytes)` of every keyed file of the aicad package
+    (`_keyed`). Not `__pycache__`, and nothing under a name starting with
+    `.`: a skill example built in place writes its `.aicad/cache` inside the
+    package, and keyed, each entry it wrote would change every key in every
+    project."""
     base = Path(base)
     files = [p for p in base.rglob("*") if p.is_file()
-             and not any(part == "__pycache__" or part.startswith(".") for part in p.relative_to(base).parts)]
+             and not any(part == "__pycache__" or part.startswith(".") for part in p.relative_to(base).parts)
+             and _keyed(p.relative_to(base).as_posix())]
     return sorted((p.relative_to(base).as_posix(), p.read_bytes()) for p in files)
 
 
@@ -176,17 +205,20 @@ def _display(file: Path, root: Path) -> str:
     return file.relative_to(root).as_posix() if _within(file, root) else file.as_posix()
 
 
-# Modules whose import alone makes a module's dependencies unknowable, and
-# names that load code no static `import` names. Matched on any use, not
-# only a direct call, so an alias (`from importlib import import_module as
-# im`, `load = __import__`) cannot slip past.
-_DYNAMIC_MODULES = frozenset({"importlib", "runpy"})
+# Modules whose import alone makes a module's dependencies unknowable (each
+# can load a module named by a string: `importlib.import_module`,
+# `runpy.run_module`, `pkgutil.resolve_name`, `pydoc.locate`,
+# `zipimport.zipimporter(...).exec_module`), and names that load code no
+# static `import` names. Matched on any use, not only a direct call, so an
+# alias (`from importlib import import_module as im`, `load = __import__`)
+# cannot slip past.
+_DYNAMIC_MODULES = frozenset({"importlib", "pkgutil", "pydoc", "runpy", "zipimport"})
 _DYNAMIC_NAMES = frozenset({"__import__", "exec", "eval", "import_module"})
 
 
 def _is_dynamic_import(node: ast.AST) -> str | None:
-    """What makes `node` a dynamic import, or None: an import of
-    `importlib`/`runpy` (or a submodule, or a name from one), or any use of
+    """What makes `node` a dynamic import, or None: an import of one of
+    `_DYNAMIC_MODULES` (or a submodule, or a name from one), or any use of
     `__import__`, `exec`, `eval` or `import_module`, whether as a name
     (`exec(...)`, `load = __import__`) or an attribute (`builtins.exec`,
     `il.import_module`)."""

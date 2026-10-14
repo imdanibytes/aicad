@@ -20,8 +20,7 @@ from aicad.core.placement import Placement, _offset, axis_frame, pattern_targets
 from aicad.core.units import Angle, Length, Quantity, deg, mm, require, to_mm, value_text
 from aicad.core.xyz import PATTERN, PartPoint, PointError
 from aicad.diagnostics import ADVISORY, ALLOWABLE, SCOPABLE, STOPPING, WARNING, Diagnostic
-from aicad.errors import _PACKAGE, UnknownRoleError, caller_source, kit_recording
-from aicad.help_pages import ADDRESSING
+from aicad.errors import _PACKAGE, ADDRESSING, UnknownRoleError, caller_source, kit_recording
 from aicad.profile import active_profile, recording_reads
 
 if TYPE_CHECKING:

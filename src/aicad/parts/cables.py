@@ -148,6 +148,16 @@ class Cable(Part):
     process = "none"
     solved_by_owner = True  # the kernel builds its body after its assembly's placements (`kernel.cables.cable_step`)
 
+    def cache_mates(self) -> tuple:
+        """The other cables whose declarations its solved body and its rules read, wherever each is declared
+        (`parts.cable_checks.alongside`): through a catalogue clip it passes (the bundle), riding a chain it rides (the
+        layout) and joined to it at a junction (`end_sense`: how it arrives; the currents). Its body keeps the empty
+        part's cache key (`kernel.cables.cable_step`), so the check cache names these in its identity, by path
+        (`aicad.check_cache`)."""
+        from aicad.parts.cable_checks import alongside
+
+        return alongside(self)
+
     def __init__(self, spec, *, ends, via=(), slack=0.05, loop=0 * mm, length=None, current=None, span=None):
         from aicad.parts.frame import DragChain
 

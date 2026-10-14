@@ -198,8 +198,8 @@ def test_a_root_cables_spec_through_a_sub_assemblys_clips_never_replays_stale(tm
     checks = {c.name: c for c in result.checks}
     assert "R54" in checks["cables_ok(sp): turn"].message, checks["cables_ok(sp): turn"].message
     assert "cut 510mm" in checks["cables_ok(sp): length"].message, checks["cables_ok(sp): length"].message
-    why = _uncached(result)
-    assert why.get("top.sub: cables_ok(sp): length") == "it names a part outside the checking part's tree", why
+    why = _uncached(result)  # fix batch B2: the sub's clips name z in their identity, so its whole tree is uncached
+    assert why.get("top.sub: cables_ok(sp): length") == "a part in its tree names a part above it", why
     edit(spec="CF10_4X05C")  # and back
 
 
@@ -243,3 +243,215 @@ def test_a_cables_rules_name_every_cable_they_read():
     assert [c.name for c in alongside(rig.z)] == ["lead"] and [c.name for c in alongside(rig.side)] == []
     rules = [d for d in cables_ok(shared, by=[]) if type(d).__name__ == "CableRule" and d.cable is shared.sp]
     assert rules and all(d.alongside == (shared.z,) for d in rules)
+
+
+# --- the whole class: every check over a sub-assembly that reads a cable an outer one shapes (fix batch B2: I1) ------
+# A cable's body is solved, not stored (`kernel.cables.cable_step` keeps the empty part's key), so the cache sees it
+# only through what solves it: its own declaration, and the cables sharing its clips, its chains and its junctions.
+# Each rig below has a sub-assembly whose cable an outer cable shapes, and a check of the sub's over that cable.
+
+ONE_CLIP = NESTED.replace("""class Sub(Assembly):
+    def build(self):
+        self.base = Base()
+""", """class Blk(Part):
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(20 * mm, 40 * mm, 10 * mm)
+
+
+class Sub(Assembly):
+    def build(self):
+        self.base = Base()
+        self.blk = Blk().at(0 * mm, 0 * mm, 16 * mm)
+""").replace("""        yield from cables_ok(self, by=[], down={down})
+""", """        yield from cables_ok(self, by=[], down={down})
+        yield no_interference(self.sp, self.blk)
+""").replace("from aicad import Assembly, Box, Datum, Part, mm, xyz",
+             "from aicad import Assembly, Box, Datum, Part, mm, no_interference, xyz")
+assert ONE_CLIP.count("no_interference") == 2 and "class Blk" in ONE_CLIP
+# the root's z passes the sub's b only: the sub's clip a is passed by sp alone, but hold(a) reads sp's span to b
+Z_B = '        self.z = Cable("{spec}", ends=(self.sub.j2, self.sub.t2), via=[self.sub.b])'
+
+
+def _sequence(tmp_path, template, z, state, edits):
+    """`template` (with `{z}`, and `{down}` when it has one) built from `state`, then each of `edits` in turn, with one
+    cache: every cached result equals a fresh build's. Returns each edit's cached build (a build back at an earlier
+    state replays that state's whole verdicts, with no check cache stats)."""
+    root, cache = tmp_path / "rig", BuildCache(None)
+
+    def write():
+        (root / "parts").mkdir(parents=True, exist_ok=True)
+        line = z.format(**state) if state.get("z", True) else "        pass"
+        (root / "parts" / "run.py").write_text(template.replace("{z}", line).replace("{down}", state.get(
+            "down", '"-z"')).replace("{{", "{").replace("}}", "}"))
+        (root / "project.toml").write_text('[project]\nprocess = "cnc"\n')
+
+    write()
+    build_file("parts/run.py", root=root, cache=cache)
+    out = []
+    for changes in edits:
+        state.update(changes)
+        write()
+        result, fresh = build_file("parts/run.py", root=root, cache=cache), build_file("parts/run.py", root=root)
+        assert not [d for d in fresh.diagnostics if d.level == "error"], [d.message for d in fresh.diagnostics]
+        assert _results(result) == _results(fresh), [
+            (a[0], a[2], b[2]) for a, b in zip(_results(result), _results(fresh)) if a != b]
+        out.append(result)
+    return out
+
+
+def test_a_clip_rule_beside_an_outer_cables_clip_never_replays_stale(tmp_path):
+    """fix-B-rereview I1: z (the root's) passes only the sub's b, so a's rules list sp alone, but hold(a) solves sp's
+    spans either side of a, and the span to b ends at b's bundle's height, which z's od sets: its load moves with z's
+    spec. The sub's whole tree is measured every build, saying why."""
+    first, _ = _sequence(tmp_path, ONE_CLIP, Z_B, {"spec": "CF10_4X05C"},
+                         [{"spec": "CF10_4G15C"}, {"spec": "CF10_4X05C"}])
+    why = _uncached(first)
+    assert why.get("top.sub: cables_ok(a): hold") == "a part in its tree names a part above it", why
+
+
+def test_a_check_over_a_cable_an_outer_cable_lifts_never_replays_stale(tmp_path):
+    """fix-B-rereview I1: the block sits over sp's span a to b; z's od lifts sp in b, so no_interference(sp, blk)
+    passes with the thin cable and fails (4.48mm³) with the thick one, and a cached build says the same."""
+    [last] = _sequence(tmp_path, ONE_CLIP, Z_B, {"spec": "CF10_4X05C"}, [{"spec": "CF10_4G15C"}])
+    check = {c.name: c for c in last.checks}["no_interference(sp, blk)"]
+    assert not check.passed and "overlap" in check.message, check.message
+    assert _uncached(last).get("top.sub: no_interference(sp, blk)") == "a part in its tree names a part above it"
+
+
+CHAINED = """\
+from aicad import Assembly, Box, Datum, Part, mm, no_interference
+from aicad.kits import mech
+from aicad.parts import Cable, DragChain, cables_ok, frame_data as fd
+from tests.mech.test_w1_chain_rules import Base, Carriage
+
+SPEC = fd.drag_chain("IGUS_08_30_R48")
+
+
+class Blk(Part):
+    process = "none"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(10 * mm, 6 * mm, 10 * mm).at(40 * mm, 0 * mm, 5 * mm)  # on the chain's middle, low
+
+
+class Sub(Assembly):
+    def build(self):
+        self.base = Base()
+        self.chain = DragChain(spec=SPEC, stroke=300 * mm, position=0 * mm, separator=0 * mm, tray=self.base)
+        self.carriage = Carriage().at(0 * mm, 0 * mm, 2 * SPEC.r + SPEC.outer_h / 2 - 160 * mm)
+        self.slide = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=0 * mm,
+                                chains=[self.chain])
+        self.c0 = Cable("CF10_4G15C", ends=(self.carriage.j0, self.base.t0), via=[self.chain])
+        self.blk = Blk()
+        self.port("chain", self.chain)
+        self.port("j1", self.carriage.j1)
+        self.port("t1", self.base.t1)
+
+    def checks(self):
+        yield no_interference(self.c0, self.blk)
+
+
+class Top(Assembly):
+    def build(self):
+        self.sub = Sub()
+        assert self.sub.base  # the sub is recorded here, with or without z: its state never tells them apart
+{z}
+
+
+__main_part__ = Top
+"""
+
+
+def test_a_check_over_a_cable_an_outer_chain_mate_moves_never_replays_stale(tmp_path):
+    """fix-B-rereview m1: the root's z rides the sub's chain, whose layout lays c0's slot: c0 alone runs on the chain's
+    middle; beside z it moves over. A block on the middle is met only when c0 rides alone."""
+    z = '        self.z = Cable("CF10_4X05C", ends=(self.sub.j1, self.sub.t1), via=[self.sub.chain])'
+    joined, *_ = _sequence(tmp_path, CHAINED, z, {"z": False}, [{"z": True}, {"z": False}, {"z": True}])
+    check = {c.name: c for c in joined.checks}["no_interference(c0, blk)"]
+    assert check.passed, check.message
+    assert _uncached(joined).get("top.sub: no_interference(c0, blk)") == "a part in its tree names a part above it"
+
+
+JOINED = """\
+from aicad import Assembly, Box, Datum, Part, mm, no_interference
+from aicad.parts import FERRULE_15, JST_XH, Cable
+
+
+class Base(Part):
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(400 * mm, 400 * mm, 10 * mm).at(0 * mm, 0 * mm, -10 * mm)
+        self.t_frame = Datum.frame(at=(-150 * mm, 0 * mm, 30 * mm), normal="+x")
+        self.port("t", self.t_frame, hardware=FERRULE_15)
+        self.j_frame = Datum.frame(at=(0 * mm, 0 * mm, 30 * mm), normal="+y")
+        self.port("j", self.j_frame, hardware=JST_XH)
+        self.u_frame = Datum.frame(at=(0 * mm, 150 * mm, 30 * mm), normal="-y")
+        self.port("u", self.u_frame, hardware=FERRULE_15)
+
+
+class Blk(Part):
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(10 * mm, 10 * mm, 10 * mm).at(0 * mm, 30 * mm, 25 * mm)  # in front of j, on its +y side
+
+
+class Sub(Assembly):
+    def build(self):
+        self.base = Base()
+        self.blk = Blk()
+        self.lead = Cable("CF10_4G15C", ends=(self.base.t, self.base.j))
+        self.port("j", self.base.j)
+        self.port("u", self.base.u)
+
+    def checks(self):
+        yield no_interference(self.lead, self.blk)
+
+
+class Top(Assembly):
+    def build(self):
+        self.sub = Sub()
+        assert self.sub.base  # the sub is recorded here, with or without z: its state never tells them apart
+{z}
+
+
+__main_part__ = Top
+"""
+
+
+def test_a_check_over_a_cable_an_outer_junction_mate_turns_never_replays_stale(tmp_path):
+    """A junction mate: the sub's lead ends at its j, where the root's z may start; then lead arrives along j's n (the
+    run goes on through it), else along -n, as at any end (`parts.cables.end_sense`). Alone it comes into j from its
+    +y side, through the block; joined, from its -y side."""
+    z = '        self.z = Cable("CF10_4G15C", ends=(self.sub.j, self.sub.u))'
+    joined, *_ = _sequence(tmp_path, JOINED, z, {"z": False}, [{"z": True}, {"z": False}, {"z": True}])
+    check = {c.name: c for c in joined.checks}["no_interference(lead, blk)"]
+    assert check.passed, check.message
+    assert _uncached(joined).get("top.sub: no_interference(lead, blk)") == "a part in its tree names a part above it"
+
+
+CLIPS_ONLY = ONE_CLIP.replace(
+    '        self.sp = Cable("CF10_4G15C", ends=(self.base.j1, self.base.t1), via=[self.a, self.b])\n', "").replace(
+    """        yield from cables_ok(self, by=[], down={down})
+        yield no_interference(self.sp, self.blk)
+""", """        yield no_interference(self.base, self.blk)
+        yield no_interference(self.b, self.blk)
+""")
+assert "self.sp" not in CLIPS_ONLY and "cables_ok(self" not in CLIPS_ONLY
+
+
+def test_a_sub_assembly_with_no_cable_of_its_own_stays_keyed_beside_an_outer_cable(tmp_path):
+    """The router's x: its clips and its chain carry the root's cables, and its own checks read no cable body (its
+    tree holds none), so they stay keyed and replay when only the root's cable changes."""
+    first, _ = _sequence(tmp_path, CLIPS_ONLY, Z_B, {"spec": "CF10_4X05C"},
+                         [{"spec": "CF10_4G15C"}, {"spec": "CF10_4X05C"}])
+    stats = first.check_cache
+    assert not [k for k, _ in stats["uncached"] if k.startswith("top.sub:")], stats["uncached"]
+    assert {"top.sub: no_interference(base, blk)", "top.sub: no_interference(b, blk)"} <= set(stats["hits"]), stats

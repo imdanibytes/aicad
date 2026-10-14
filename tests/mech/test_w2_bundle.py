@@ -14,6 +14,7 @@ import math
 import pytest
 
 from aicad import Assembly, Box, Datum, Part, build, mm, xyz
+from aicad.kits import mech
 from aicad.kernel.cables import cable_shape, solve_cable
 from aicad.kernel.faces import volume
 from aicad.parts import FERRULE_05, FERRULE_15, JST_XH, Cable, Clip, cables_ok, clip_rules as clr
@@ -156,3 +157,103 @@ def test_a_slot_named_by_two_cables_is_refused_naming_both(monkeypatch):
     with pytest.raises(PartError, match=r"2 cables named z ride .*\(m\.left\.z, m\.right\.z\): give the one you "
                                         r"mean a name of its own"):
         slot.resolved()
+
+
+class Upright3(Upright):
+    def build(self):
+        super().build()
+        self.j3_frame = Datum.frame(at=(195 * mm, -45 * mm, 150 * mm), normal="-x")
+        self.port("j3", self.j3_frame, hardware=JST_XH)
+
+
+class Base3(Base):
+    def build(self):
+        super().build()
+        self.t3_frame = Datum.frame(at=(-220 * mm, -90 * mm, 3.5 * mm), normal="+x")
+        self.port("t3", self.t3_frame, hardware=FERRULE_05)
+
+
+class Joining(Assembly):
+    """A third cable joins at b only (Task 7's Y pattern): b carries all three, a only the first two."""
+
+    def build(self):
+        self.base = Base3()
+        self.upright = Upright3()
+        self.a = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=60 * mm, y=0 * mm), along="x", fix="screw")
+        self.b = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=-60 * mm, y=0 * mm), along="x", fix="screw")
+        self.sp = Cable("CF10_4G15C", ends=(self.upright.j1, self.base.t1), via=[self.a, self.b])
+        self.z = Cable("CF10_4X05C", ends=(self.upright.j2, self.base.t2), via=[self.a, self.b])
+        self.y = Cable("CF10_4X05C", ends=(self.upright.j3, self.base.t3), via=[self.b])
+
+
+def test_a_span_is_shared_by_the_cables_through_both_its_clips():
+    """Decision 18 (Task 5 review I2): the span between a {sp, z} and b {sp, z, y} is shared by the intersection, sp and
+    z: laid at R53 (5·9 + 16/2) and swept 8mm round, their bundle's 16mm, not b's three-cable 16.9mm, nor each its own."""
+    result = build(Joining())
+    assert not [d for d in result.diagnostics if d.level == "error"], [d.message for d in result.diagnostics]
+    root = result.built.part
+    sp, z = (solve_cable(result.built, c) for c in (root.sp, root.z))
+    assert sp.free[1].radius == pytest.approx(53.0) and sp.free[1].rho == pytest.approx(D / 2)
+    assert z.free[1].radius == pytest.approx(53.0) and z.free[1].rho == pytest.approx(D / 2)
+    assert clr.bundle_d([9.0, 7.0, 7.0]) > D + 0.5  # b's own bundle, which the span is not
+
+
+class Carriage(Part):
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(120 * mm, 120 * mm, 10 * mm)
+        for name, y in (("j1", 15), ("j2", -15)):
+            setattr(self, f"{name}_frame", Datum.frame(at=(60 * mm, y * mm, (10 + AXIS) * mm), normal="-x"))
+            self.port(name, getattr(self, f"{name}_frame"), hardware=JST_XH)
+
+
+class MovingShared(Assembly):
+    """The two cables from a carriage sliding 40mm either way, 100mm over the base, through a on its top (`clip_x`
+    along it) and b on the base: their span between a and b moves (k_moving), shared."""
+
+    clip_x = -50.0
+
+    def build(self):
+        self.base = Base()
+        self.carriage = Carriage().at(150 * mm, 0 * mm, 100 * mm)
+        self.slide = mech.Slide(self.carriage, along="+x", range=(-40 * mm, 40 * mm))
+        self.a = Clip("HT_MB4A", on=self.carriage, face="+z", at=xyz(x=self.clip_x * mm, y=0 * mm), along="x",
+                      fix="screw")
+        self.b = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=-60 * mm, y=0 * mm), along="x", fix="screw")
+        self.sp = Cable("CF10_4G15C", ends=(self.carriage.j1, self.base.t1), via=[self.a, self.b])
+        self.z = Cable("CF10_4X05C", ends=(self.carriage.j2, self.base.t2), via=[self.a, self.b])
+
+    def checks(self):
+        yield from cables_ok(self, by=[self.slide])
+
+
+def test_a_moving_shared_span_is_cleared_and_lives_as_its_bundle(monkeypatch):
+    """Task 5 review I3: a span whose ends move apart is read against its stops' parts at its sampled poses as the
+    bundle, D/2 round (less the contact), as it is as built. Task 4 review m6: its life's k is at the bundle's inner
+    surface, (R - D/2)/d: 5·d for the spindle's (R53, at its rated k_moving), 6.43·d for Z's, never (R - d/2)/d."""
+    from aicad.kernel import cable_checks as kc
+    from aicad.parts import cable_rules as cr
+
+    read = []
+    real = kc._piece_box
+    monkeypatch.setattr(kc, "_piece_box", lambda piece, rho: read.append(rho) or real(piece, rho))
+    result = build(MovingShared())
+    assert not [d for d in result.diagnostics if d.level == "error"], [d.message for d in result.diagnostics]
+    rules = {c.name: c for c in result.checks}
+    for name in ("sp", "z"):
+        clear = rules[f"cables_ok({name}): clear"]
+        assert clear.passed and "span 1, whose ends move apart, also against its stops' parts at" in clear.message, \
+            clear.message
+    assert read and all(rho == pytest.approx(D / 2 - cr.CONTACT.value) for rho in read), sorted(set(read))
+    assert "CF10_4G15C bends at 5·d on its span 1 (a.cable to b.cable)" in rules["cables_ok(sp): life"].message
+    assert "CF10_4X05C bends at 6.43·d on its span 1 (a.cable to b.cable)" in rules["cables_ok(z): life"].message
+
+
+def test_a_shared_spans_clear_failure_names_the_bundles_half():
+    """Task 5 review m2: a shared span read as its bundle names D/2 as its bundle's, not as d/2: with a 30mm further
+    in on the carriage the span's arc leaves its top through its edge."""
+    result = build(type("In", (MovingShared,), {"clip_x": -20.0})())
+    clear = {c.name: c for c in result.checks}["cables_ok(sp): clear"]
+    assert not clear.passed and "put the stop's port its bundle's D/2 (8mm) off it" in clear.message, clear.message

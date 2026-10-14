@@ -721,12 +721,13 @@ def _flexing(node, decl, f: Facts, fr, s, sat, units) -> tuple:
     poses
     (`_clear_grid`), each such part where its stop's motions put it, the span less its first and last d/2 where a
     stop sits on that part: `(met, poses, whole)`, met `(unit, at, pose, transform, span)` at the first that reaches
-    more than `CONTACT` into one (None: none), the poses read and whether they are its whole grid."""
+    more than `CONTACT` into one (None: none), the poses read and whether they are its whole grid. A span its clips'
+    cables share is read as their bundle, D/2 round (W2 spec §5, `Free.rho`), as `_clear` reads it as built."""
     from aicad.kernel.measure import _EPS, _box_gap, _unit
     from aicad.parts.cable_path import spans
 
     cable = decl.cable
-    r = cable.spec.od.value / 2
+    r = fr.rho if fr.rho is not None else cable.spec.od.value / 2
     moves = f.moves[fr.index]
     seated = [(u, [id(u.part) in x for x in sat]) for u, _ in _obstacles(node) if any(id(u.part) in x for x in sat)]
     if not seated:
@@ -781,7 +782,6 @@ def _clear(node, decl, f: Facts):
     from aicad.kernel.measure import _EPS, _box_gap, _common, _unit, _volume
 
     cable = decl.cable
-    r = cable.spec.od.value / 2
     units: dict = {}
     obstacles = _obstacles(node)
     own_chains = {id(c) for c in (*cable.chains, *cable.clips)}  # W2: nor its clips (their fit is cables_ok's)
@@ -851,8 +851,9 @@ def _clear(node, decl, f: Facts):
             whose = (f", the part {' and '.join(stops)} {'sit' if len(stops) > 1 else 'sits'} on, away from "
                      f"{'those stops' if len(stops) > 1 else 'that stop'} (turns leaves a span's own stops' parts "
                      f"out of its sweep)")
+            half = "d/2" if r <= cable.spec.od.value / 2 + 1e-9 else "its bundle's D/2"  # W2: a shared span
             fix = (f"add a clip (a port in via=) to route round it, or, where it lies along that face, put the stop's "
-                   f"port d/2 ({_mm(r)}) off it")
+                   f"port {half} ({_mm(r)}) off it")
         else:
             whose = " (as built: they never move apart, so turns never sweeps them together)"
             move = _nearest_stop(fr, centre)  # fix batch 4 (the after-probe's smaller frictions)
@@ -1399,9 +1400,11 @@ def _life(node, decl, f: Facts):
     if not spec.flex_rated or not spec.life:
         return PASS, f"{spec.name}: no guaranteed life (not chain-rated, or none published)", None, ()
     ks = [(c.spec.r.value / spec.od.value, f"in {rel(node, c)} (R{c.spec.r.value:g})") for c in cable.chains]
-    # W2: a free span's k is its radius less half its cable (k·d + d/2, `cable_rules.free_radius`)
-    ks += [((fr.radius - spec.od.value / 2) / spec.od.value, f"on {_span_text(fr)}") for fr in f.solved.free
-           if fr.moving]
+    # W2: a free span's k is at its inner surface, its radius less half its cable (k·d + d/2,
+    # `cable_rules.free_radius`), or less half its bundle's D on a span its clips' cables share (k·d + D/2: the cable
+    # may lie on the bundle's inside; `Free.rho`)
+    ks += [((fr.radius - (fr.rho if fr.rho is not None else spec.od.value / 2)) / spec.od.value,
+            f"on {_span_text(fr)}") for fr in f.solved.free if fr.moving]
     k, where = min(ks)
     n = cr.life(spec.life, k)
     if n is None:

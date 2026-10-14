@@ -21,7 +21,8 @@ from pathlib import Path
 ENV = "AICAD_TRACE"
 FORMAT = 1
 RECORD_KEYS = ("trace", "time", "surface", "command", "target", "root", "overrides", "ok", "exit", "error",
-               "diagnostics", "checks", "skills", "source_hash", "duration_ms")
+               "partial", "diagnostics", "checks", "skills", "source_hash", "duration_ms")
+PARTIAL_EXIT = 3  # `aicad.cli`'s: a partial build or test (--only, --skip) that passed what ran
 # what is traced: the commands (and MCP tools) that build, catalog lookups, skill reads and card reads (M2e: the
 # target is the card's name, `""` for the index)
 TRACED = frozenset({"build", "inspect", "measure", "query", "render", "export", "compare", "catalog", "test",
@@ -67,6 +68,14 @@ def _results(command: str, result: dict | None, out: dict | None) -> list[dict]:
     return [result] if isinstance(result, dict) else []
 
 
+def _partial(command: str, result: dict | None, out: dict | None) -> dict | None:
+    """A partial build's or test's `"partial"` (`--only`, `--skip`: `{"only", "skip", "run", "of", "passed"}`), else
+    None."""
+    reply = out if command == "test" else result
+    partial = reply.get("partial") if isinstance(reply, dict) else None
+    return partial if isinstance(partial, dict) else None
+
+
 def facts(command: str, result: dict | None, out: dict | None) -> dict:
     """`{"diagnostics", "checks", "skills", "error"}` of a reply, as the record holds them. `checks` is
     `{"passed", "failed", "codes"}`: each check as `"<path>: <name>"`, and `codes` mapping each check that
@@ -106,7 +115,7 @@ def exit_code(command: str, result: dict | None, out: dict | None) -> int:
     out = out or {}
     error = out.get("error")
     if command == "test":
-        return 0 if out.get("ok") else 1
+        return 0 if out.get("ok") else PARTIAL_EXIT if (out.get("partial") or {}).get("passed") else 1
     if command == "compare":
         return 0 if error is None else (2 if error.get("code") == "bad-request" else 1)
     if command == "card":  # a name no card has is bad usage, as `aicad card` exits
@@ -115,7 +124,7 @@ def exit_code(command: str, result: dict | None, out: dict | None) -> int:
         return 1 if error else 0
     built = bool(result and result.get("ok"))
     if command == "build":
-        return 0 if built else 1
+        return 0 if built else PARTIAL_EXIT if ((result or {}).get("partial") or {}).get("passed") else 1
     failed = error is not None or any("error" in item for item in out.get("results", ()))
     return 1 if failed or not built else 0
 
@@ -150,6 +159,7 @@ class Call:
             "surface": self.surface, "command": self.command, "target": self.target,
             "root": str(Path(self.root).resolve()) if self.root is not None else None,
             "overrides": self.overrides, "ok": ok, "exit": exit_code, "error": found["error"],
+            "partial": _partial(self.command, self.result, self.out),
             "diagnostics": found["diagnostics"], "checks": found["checks"], "skills": found["skills"],
             "source_hash": source_hash(self.root),
             "duration_ms": round((time.monotonic() - self._started) * 1000),

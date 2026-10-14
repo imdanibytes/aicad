@@ -27,12 +27,14 @@ several `Moved`s into one; `Swept` (G2b) is several sweeps checked as one (`mech
 the build adds as a warning) and an engineering check carries its record (`CheckResult.inputs`, `Input`s).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+import re
 from contextvars import ContextVar
 from dataclasses import dataclass, field, fields, is_dataclass
 
 from aicad.core.graph import ModelError, Ref
 from aicad.core.part import Part, PartPattern, Port
 from aicad.core.units import Quantity, mm, record_text, require, value_text
+from aicad.diagnostics import filter_text, partial_text
 from aicad.errors import AicadError, _plain, caller_source
 
 PASS = "pass"
@@ -128,6 +130,99 @@ class Input:
 
     def to_dict(self) -> dict:
         return {"name": self.name, "value": _plain(self.value), "provenance": self.provenance, "source": self.source}
+
+
+# --- choosing checks by name: aicad build --only, --skip --------------------------------------------------------------
+
+_LEADING = re.compile(r"[^\s(:]+")
+
+
+def name_prefix(name: str) -> str:
+    """The word a check's name starts with, as a refused `--only` lists them: `reach` of `reach(tray.screws)`,
+    `holes` of `holes: under seat`, `nema_motor` of the card rule `nema_motor NEMA 23: ...`, `fits` of
+    `check("fits the bed", ...)`."""
+    m = _LEADING.match(name)
+    return m.group() if m else name
+
+
+@dataclass(frozen=True)
+class CheckFilter:
+    """Which checks a build runs, by name (`aicad build --only cables_ok,turns --skip reach`): a check or card rule
+    runs when its name starts with one of `only` (any name, when `only` is empty) and with none of `skip`, as
+    written, case and all. With `refuse_unknown`, a prefix that starts no name of the model's checks refuses them
+    all (`unknown-check`, `refusal`): `aicad test` turns it off for each part file and refuses a prefix that starts
+    no name in any of them."""
+
+    only: tuple[str, ...] = ()
+    skip: tuple[str, ...] = ()
+    refuse_unknown: bool = True
+
+    @classmethod
+    def of(cls, only=None, skip=None, *, refuse_unknown: bool = True) -> "CheckFilter | None":
+        """The filter of `build(only=, skip=)`, each a comma-separated string or a list of prefixes; None when both
+        are empty (every check runs). An empty prefix, or one that is not a string, is `bad-check-args`."""
+        chosen = {}
+        for flag, given in (("only", only), ("skip", skip)):
+            items = ([] if not given else given.split(",") if isinstance(given, str) else
+                     list(given) if isinstance(given, (list, tuple)) else [given])
+            if not all(isinstance(p, str) and p.strip() for p in items):
+                raise AicadError(f"{flag}= takes check-name prefixes, a comma-separated string or a list of "
+                                 f"non-empty strings, e.g. {flag}=\"cables_ok,turns\"; got {value_text(given)}",
+                                 code="bad-check-args")
+            chosen[flag] = tuple(dict.fromkeys(p.strip() for p in items))
+        if not chosen["only"] and not chosen["skip"]:
+            return None
+        return cls(chosen["only"], chosen["skip"], refuse_unknown)
+
+    def wants(self, name: str) -> bool:
+        return (not self.only or name.startswith(self.only)) and not name.startswith(self.skip)
+
+    def text(self) -> str:
+        """`--only cables_ok,turns --skip reach`."""
+        return filter_text(self.only, self.skip)
+
+    def unknown(self, names) -> list[str]:
+        """`--only x` for each prefix that starts none of `names`, in the order given."""
+        names = list(names)
+        return [f"--{flag} {p}" for flag, given in (("only", self.only), ("skip", self.skip)) for p in given
+                if not any(n.startswith(p) for n in names)]
+
+    def refusal(self, names, where: str) -> str | None:
+        """The `unknown-check` message when a prefix starts no name of `names` (the checks and card rules of
+        `where`), naming the prefixes they do start with; None when every prefix starts one."""
+        unknown = self.unknown(names)
+        if not unknown:
+            return None
+        said = f"{unknown[0]} matches" if len(unknown) == 1 else f"{', '.join(unknown[:-1])} and {unknown[-1]} match"
+        counts: dict[str, int] = {}
+        for n in names:
+            counts[name_prefix(n)] = counts.get(name_prefix(n), 0) + 1
+        if not counts:
+            return f"{said} no check of {where}: it has no checks or card rules; build without --only and --skip"
+        listed = ", ".join(f"{p} ({counts[p]})" for p in sorted(counts))
+        return (f"{said} no check of {where}, whose check names start with: {listed}; give one of those prefixes "
+                "(a build's --checks, MCP checks=\"all\", lists every check's full name)")
+
+
+@dataclass(frozen=True)
+class Partial:
+    """A filtered build's record (`BuildResult.partial`): its `filter`, the `run` checks that ran (card rules and a
+    failed `checks()` counted as checks) of the `of` its model has, and the `names` of all of them (for `aicad
+    test`'s refusal; not in the reply). A partial build is never ok: what did not run did not pass."""
+
+    filter: CheckFilter
+    run: int
+    of: int
+    names: tuple[str, ...] = field(default=(), repr=False, compare=False)
+
+    def text(self) -> str:
+        """`4 of 156 checks run (--only cables_ok)`, the counts line's."""
+        return partial_text(self.to_dict(False))
+
+    def to_dict(self, passed: bool) -> dict:
+        """`{"only", "skip", "run", "of", "passed"}`: `passed` whether what ran passed, with no error."""
+        return {"only": list(self.filter.only), "skip": list(self.filter.skip), "run": self.run, "of": self.of,
+                "passed": passed}
 
 
 # --- declarations ----------------------------------------------------------------------

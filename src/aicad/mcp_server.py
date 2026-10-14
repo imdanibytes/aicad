@@ -153,6 +153,7 @@ INTERNAL_CODE = WorkerError.code  # the worker could not serve the request: it w
 # checks, `needs-body`, `not-measurable`, `export-blocked`, a crash, timeout or cancel) is a normal result.
 REQUEST_ERRORS = frozenset({"bad-expression", "bad-query", "unknown-path", "bad-render-args", "bad-export-args",
                             "bad-target", BAD_REQUEST_CODE})
+UNKNOWN_CHECK = "unknown-check"  # a build's `only` or `skip` prefix that starts no check's name: the request's
 # Build errors that are the request's when they name one of its `overrides`.
 OVERRIDE_ERRORS = frozenset({"bad-override", "unknown-param", "unit-mismatch"})
 WRITE_FAILED = "export-failed"  # the request's when it names the directory (`out`)
@@ -208,6 +209,14 @@ RunChecks = Annotated[bool | None, Field(
     description="true runs the model's checks too, as build does, and adds the failures after the output; by default "
                 "they do not run (only the geometry and the lints: a cold build is mostly checks), and the structured "
                 "build block says \"checked\": false")]
+Only = Annotated[str | list[str] | None, Field(
+    description="run only the checks (and card rules) whose names start with one of these prefixes, e.g. "
+                "\"cables_ok,turns\" or [\"cables_ok\", \"turns\"]: a partial build, never ok (`build.ok` false, "
+                "`partial.passed` whether what ran passed), its counts line `4 of 156 checks run (--only cables_ok)`; "
+                "a prefix that starts no check's name is refused (unknown-check), listing the prefixes they start with")]
+Skip = Annotated[str | list[str] | None, Field(
+    description="do not run the checks (and card rules) whose names start with one of these prefixes, e.g. "
+                "\"reach\": partial, as `only`, which it narrows when both are given")]
 Skills = Annotated[bool, Field(
     description="false leaves the skills block (each skill's Check items) and the cards block out of the text; the "
                 "structured reply keeps \"skills\" and \"cards\" (test's text never has the blocks)")]
@@ -455,9 +464,13 @@ class AicadTools:
     # --- the tools ---------------------------------------------------------------------------------------
 
     async def build(self, file: File, overrides: Overrides = None, root: Root = None,
-                    debug: Debug = False, checks: Checks = "failed", skills: Skills = True) -> CallToolResult:
+                    debug: Debug = False, checks: Checks = "failed", skills: Skills = True, only: Only = None,
+                    skip: Skip = None) -> CallToolResult:
         """Build a part file and report its diagnostics and checks. Call it at checkpoints (a sub-assembly done, a
         batch of edits made, before exporting); inspect, measure and render without checks answer faster between them.
+        `only` and `skip` run some of the checks, by name prefix (only="cables_ok": the cable rules alone, in the time
+        the geometry and those checks take; skip="reach": all but the reach checks, about 31s of the router's 94s
+        cold build): a partial build, never ok, so build without them before calling the design done.
 
         Returns the short part tree (a line per part: path, params with values, port count), then the counts line
         (`ok — 18 checks passed, 1 warning` or `FAILED — 1 error (bad-override), ...`: the first error's code is on it),
@@ -469,9 +482,10 @@ class AicadTools:
         (`ok`, `diagnostics`, `checks`, `tree`, `cache`, `profile`: the project's default `process` and
         `material`, `skills`: `[{"name", "uri", "why", "checks": [{"id", "text"}]}]`, `cards`: the spec cards it
         follows, `[{"name", "specs", "why", "checks": [{"id", "text", "source"}]}]`, after the skills in the text,
-        each card's conventions to answer too, and `guides`, deprecated) plus the `build` counts. No images: use
-        `render`."""
-        params = {**self._params(file, overrides, root, debug), "checks": checks == "all"}
+        each card's conventions to answer too, and `guides`, deprecated; with `only` or `skip`, `partial`: `{"only",
+        "skip", "run", "of", "passed"}`) plus the `build` counts. No images: use `render`."""
+        params = {**self._params(file, overrides, root, debug, only=_prefix_list(only), skip=_prefix_list(skip)),
+                  "checks": checks == "all"}
         try:
             _validate("build", params)
         except WorkerError as err:
@@ -754,13 +768,23 @@ def _validate(action: str, params: dict) -> None:
     validate(action, ACTIONS[action], params)
 
 
+def _prefix_list(value: str | list[str] | None) -> list | None:
+    """`only`'s or `skip`'s prefixes as the build action takes them: a comma-separated string split, each
+    stripped (an empty one is left for `validate` to refuse)."""
+    if value is None:
+        return None
+    items = value.split(",") if isinstance(value, str) else value
+    return [p.strip() if isinstance(p, str) else p for p in items]
+
+
 def _request_error(code: str | None, result: dict, params: dict, *, out_given: bool = False) -> bool:
     """Whether the request itself was wrong (`isError`): the action's error
     `code` is a request error (`REQUEST_ERRORS`), or a write failure under
     the `out` it gave; or the build could not load the target
     (`bad-target` with no tree: raised by the part's own code, a tree was
     recorded and it is the model's failure), or refused one of its
-    `overrides` (`bad-override`, `unknown-param`, or `unit-mismatch` naming an override key)."""
+    `overrides` (`bad-override`, `unknown-param`, or `unit-mismatch` naming an override key), or its `only` or
+    `skip` (`unknown-check`)."""
     if code in REQUEST_ERRORS or (code == WRITE_FAILED and out_given):
         return True
     overrides = params.get("overrides") or {}
@@ -768,7 +792,8 @@ def _request_error(code: str | None, result: dict, params: dict, *, out_given: b
     for d in result["diagnostics"]:
         if d["level"] != ERROR:
             continue
-        if (d["code"] == "bad-target" and unloaded) or (d["code"] in OVERRIDE_ERRORS and d["path"] in overrides):
+        if (d["code"] == "bad-target" and unloaded) or (d["code"] in OVERRIDE_ERRORS and d["path"] in overrides) or (
+                d["code"] == UNKNOWN_CHECK):
             return True
     return False
 

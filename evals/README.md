@@ -267,7 +267,7 @@ One record is one line, compact JSON, with exactly these keys in this order, and
 ```json
 {"trace": 1, "time": "2026-10-03T14:02:11.482Z", "surface": "cli", "command": "build",
  "target": "parts/plate.py", "root": "/abs/plate", "overrides": {"width": "35mm"},
- "ok": true, "exit": 0, "error": null,
+ "ok": true, "exit": 0, "error": null, "partial": null,
  "diagnostics": [{"code": "thin-wall", "level": "warning", "path": "plate", "allowed": false}],
  "checks": {"passed": ["plate: width at least 30mm"], "failed": [], "codes": {}},
  "skills": ["designing-an-object", "designing-for-fdm"],
@@ -286,6 +286,7 @@ One record is one line, compact JSON, with exactly these keys in this order, and
 | `ok` | For a command that builds (`build`, `inspect`, `measure`, `query`, `render`, `export`): whether the build was ok. For the others: whether `exit` is 0. |
 | `exit` | The CLI's exit code. An MCP record carries the code the CLI gives for that reply, so one call reads the same on both surfaces; a crash is 1 on MCP and the crash's status on the CLI. |
 | `error` | The action's error code, or null. |
+| `partial` | For a `build` or `test` run with `--only` or `--skip` (MCP `only`, `skip`), its `"partial"`: `{"only", "skip", "run", "of", "passed"}` (`passed`: what ran passed). Its `ok` is false and, when what ran passed, its `exit` 3; the regressions measure reads `passed` as what ran's verdict and keeps the target's earlier state for the checks it left out. Null otherwise, and absent from a record made before it. |
 | `diagnostics` | Every diagnostic of the reply (for `test`, of every part file, plus the determinism findings): `code`, `level`, `path`, and `allowed` (an `allow()` covered it). |
 | `checks` | `passed` and `failed`, each check named `"<part path>: <check name>"`, and `codes`: each check that carries a code (a card rule's `follows-rule`, M2e Task 12; the error's code for a check that failed on one) mapped to it, `{}` with none. A record from before it has no `codes`; a reader takes it as `{}`. |
 | `skills` | The skills the build listed, in order, once each. |

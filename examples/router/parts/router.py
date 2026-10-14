@@ -5,7 +5,8 @@ Z's travel, cutter and spindle). The plates are machined 6061 (`process = "cnc"`
 Misumi 25mm slit couplers, NEMA 23 motors (StepperOnline 23HS22-2804S) on 48V drivers, a 52mm 500W DC spindle with
 its ERM11 collet and a Carbide 3D #201 (1/4in, three flutes), an MDF spoilboard, an igus series 08 drag chain on X,
 five Newport rated feet. W1: its seven cables, declared and cut to length: Z's motor and the spindle through X's chain,
-X's and Y's motors along the frame, all to the controller's board.
+X's and Y's motors along the frame, all to the controller's board. W2: held by seven catalogue clips with their mounts
+cut (six HT_MB4A screwed into tapped M3, one adhesive HT_MB3A), the chain cables sharing two of them as a bundle.
 
     aicad build parts/router.py                    about 45s cold, a second cached (aicad build lib/stage.py: one axis)
     aicad build parts/router.py -o x_pos=150mm -o y_pos=-150mm -o z_pos=-40mm      the axes moved (±150, ±150, ±40)
@@ -37,7 +38,7 @@ The axes as one class placed three times (chosen: one design, checked once in it
 exported) or three copies. (5) Z held when unpowered by a counterbalance (chosen: a 35N gas strut, bought, not
 modelled) or a braked motor (the PKP268D28M-L: its 2.26N·m stalled on a 1204 pushes 3.2kN into a BK10 rated 3.1kN,
 and drives warns stall-thrust). (6) The spindle's cable across Z: a free span from the spindle's top to a clip on a
-mast over it, then X's chain (chosen: the span only lengthens and shortens with Z, 79.8mm of slack at its shortest) or a
+mast over it, then X's chain (chosen: the span only lengthens and shortens with Z, 76.2mm of slack at its shortest) or a
 chain of its own (no room near Z for an R48 chain's 115mm bend: W1 Decision 29). (7) Each motor turned on its shaft
 (its square of screws allows any quarter turn) so its lead leaves toward its junction: Z's half round (toward the
 riser behind the chain's moving bracket), X's a quarter (toward the front, down the right upright's front face), Y's
@@ -46,17 +47,19 @@ half round (toward -x, behind its motor plate); as built each lead left away fro
 Pieces. Per axis (lib/stage.py): the bed (a floor and two ribs, the screw's trench between them), the moving plate with
 its nut's boss, the motor's plate. Y's plate is the table (340 x 340, an M6 grid) under the spoilboard; X's bed is the
 gantry's beam and its motor plate the right upright; Z's plate carries the spindle's cradle and two caps. The router's
-own: the base (585 x 534 x 12), the left upright, four foot brackets, the controller's printed tray and its board;
+own: the base (585 x 544 x 12), the left upright, four foot brackets, the controller's printed tray and its board;
 W1: the chain's riser (a 6061 L, 124g: a shelf under the chain's moving bracket on a leg down X's plate's back face,
-two M4, a pad for Z's junction) and the cable mast (6061, 235g: a post up the plate's back face, two M4, a shelf over
-Z's motor with the spindle cable's clip under it). Bought: 3 SFU1204 (cut 428, 410 and 198mm) and their nuts, 3 BK10
+two M4, a pad for Z's junction) and the cable mast (6061, 362g: a post up the plate's back face, two M4, a shelf over
+Z's motor with the spindle cable's clip under it, W2's: 40mm off the spindle's axis, so the cable turns its R49.5 up
+into the clip at every Z). Bought: 3 SFU1204 (cut 428, 410 and 198mm) and their nuts, 3 BK10
 and 3 BF10, 3 slit couplers 6.35 to 8mm, 3 23HS22-2804S, 6 MGN12 rails (2 x 500, 2 x 450, 2 x 240) and 12 MGN12H, the
 DC52 spindle and a #201, an igus 08.30.048 chain (18 links, 360mm) and its two mounting brackets (bought, not
 modelled: on the riser's shelf and the beam), 5 Newport M-SA2-FT-70, a 35N gas strut, M3 to M6 screws, M3 heat-set
-inserts. The cables (export's cut list, each cut plus its A-620 band, never short): the spindle's CF10_4G15C cut
-1580mm (+102), Z's CF10_4X05C 1280mm, X's CF9_4X05 1060mm and Y's 420mm (+51 each), the three motors' leads as they
-come (300mm; 172.8, 171.2 and 123.6mm used, the path and its housing's 10mm, the rest a coil to stow); to buy 1.68m of
-CF10_4G15C, 1.33m of CF10_4X05C and 1.58m of CF9_4X05, 6 JST_XH housings (a pair at each junction), 12 FERRULE_05
+inserts; W2: 6 HT_MB4A and 1 HT_MB3A cable tie mounts, 6 HT_T50R and 1 HT_T18R ties, 6 M3 screws for the mounts (the
+cut list's to-buy block). The cables (export's cut list, each cut plus its A-620 band, never short): the spindle's CF10_4G15C cut
+1630mm (+102), Z's CF10_4X05C 1260mm, X's CF9_4X05 1040mm and Y's 430mm (+51 each), the three motors' leads as they
+come (300mm; 172.8, 171.2 and 123.6mm used, the path and its housing's 10mm, the rest a coil to stow); to buy 1.73m of
+CF10_4G15C, 1.31m of CF10_4X05C and 1.57m of CF9_4X05, 6 JST_XH housings (a pair at each junction), 12 FERRULE_05
 and 4 FERRULE_15.
 
 Layout (mm; the base's top at z 0, the axes built mid-travel, the spindle's axis on x 0, y 0). The Y bed's floor on
@@ -64,18 +67,19 @@ the base, its travel along +y; the table's top at z 78, the spoilboard's at 90. 
 between the left upright (x -250 to -235) and the right (X's motor plate, 229.7 to 244.7), its rails' plane at y 134
 facing -y, their centre at z 272.5; Z's bed on X's plate, its travel along +z. The cutter's tip is at z 129, from 89
 (1mm into the spoilboard) to 169 over Z's travel; Z's bed ends at z 152.5, so work up to about 60mm thick passes
-under it. The machine is 596 x 580 x 570mm on its feet (Y's motor stands 46mm past the base at the back, the cable
-mast's shelf is its top) and 49.1kg. X's drag chain lies on the beam's top, its fixed end at mid-stroke, drawn whole
+under it. The machine is 596 x 590 x 585mm on its feet (Y's motor stands 46mm past the base at the back, the cable
+mast's shelf is its top) and 49.5kg. X's drag chain lies on the beam's top, its fixed end at mid-stroke, drawn whole
 (its lower run on the beam, its bend, its upper run back to its moving bracket on the riser, 33.5mm over X's plate).
-The cables (each clip a frame port its radius off the face it is tied to, n along it): Z's lead from its motor's side
-over to the junction on the riser's pad, 60mm behind the moving bracket, Z's cable straight on into the chain on its
-slot; the spindle's straight up from its top to the clip under the mast's shelf, back down into the chain. Both leave
-the fixed bracket along the beam's top, over its back edge, down the left upright's inner face behind the beam
-(clips at z 300, y 205 and 245), onto the base (clips at its foot) and along it to the board's back edge. Y's lead
-leaves its motor toward -x to a junction on the base behind the motor plate, its cable along the base's back edge
-and forward beside the chain cables to the board's back edge; X's lead leaves its motor toward the front to a
-junction on the right upright's front face, its cable down that face, along the base's right side and front edge,
-in front of Y's bed, and back up to the board's front edge. Every cable lies on the base where it runs along it.
+The cables (W2: each clip a catalogue clip, the cable at its axis: H + D/2 over its face, straight across it): Z's lead
+from its motor's side over to the junction on the riser's pad, 60mm behind the moving bracket, Z's cable straight on
+into the chain on its slot; the spindle's up from its top to its HT_MB4A under the mast's shelf, back down into the
+chain. Both leave the fixed bracket along the beam's top, over its back edge, down the left upright's inner face
+behind the beam into one HT_MB4A (`drop`, at z 300, y 225), onto the base into another (`foot`), as a 16mm bundle
+(Glenair) between them, and apart to the board's back edge. Y's lead leaves its motor toward -x to a junction on the
+base behind the motor plate, its cable along the base's back edge on an adhesive HT_MB3A and on into the chain cables'
+foot clip, then to the board's back edge; X's lead leaves its motor toward the front to a junction on the right
+upright's front face, its cable down that face onto HT_MB4As along the base's right side and front edge (the base 10mm
+wider at the front for them), in front of Y's bed, and back up to the board's front edge.
 
 The cutter and the floors. Z's cradle sits for the cutter chosen (`end_mill`, C3D_201 here): the cutter's stickout in
 the ERM11 less the #201's 45.5mm moves the cradle along Z's plate (lib/router_parts.py's `cradle_x`), so a #102
@@ -84,7 +88,7 @@ spoilboard at Z's low end as the #201 does. Y's and Z's beds bolt down with M5x1
 into the base's taps or X's plate's, and the same screw takes a 6mm T-nut in a 20-series slot (5.8mm of thread) if a
 copy stands its beds on extrusions.
 
-What it passes (250 checks; one warning, chain-separator, allowed). turns over the three axes, each pair along each
+What it passes (285 checks; one warning, chain-separator, allowed). turns over the three axes, each pair along each
 slide in turn, the cutter allowed 2mm into the spoilboard (closest: X's plate to its bed 2mm, Y's table over its
 motor 1.8mm; the cutter goes 1mm into the board), X's drag chain re-solved at every step, its lower run resting on the
 beam (its tray) and the riser holding its moving bracket (its mount: each proved clear of the chain's whole sweep
@@ -97,13 +101,16 @@ the thrust (a stalled 1.2N·m motor pushes 1.72kN into a BK10 rated 3.1kN, x1.8;
 the holding (Z's 34.9N weight, the strut's 35N within the guides' 2.4N friction of it: 32.5 to 37.2N holds it).
 screw_fits and reach on every bought part's screws (rails, carriages, nuts, BK10s, BF10s, motors, the couplers'
 clamp screws, the board) and the router's own (the riser's and the mast's M4 among them). The NEMA 23 card on each
-motor plate. feet_ok: 9.18 to 10.3kg on each of five feet, within their 8 to 12kg, three under the gantry at the back
+motor plate. feet_ok: 9.3 to 10.3kg on each of five feet, within their 8 to 12kg, three under the gantry at the back
 where the centre of mass is (64mm behind the middle): six would carry 6 to 10kg each, under the window. cables_ok over
-the three axes, twelve rules on each of the seven cables and six on the chain: every stop on its part (each clip
-its cable's radius off its face, the mast's 0.5mm more; each junction 2.75 to 5.15mm off its face; each terminal
-2mm off the board, jointed to its tray) and every still span clear of the still frame; the spindle's span over Z
-at k_moving (R49.5: k·d + d/2), 79.8mm of slack at its shortest (-o z_pos=40mm), its longest at -o z_pos=-40mm; every
-other span at k_fixed (R30.25 to R42), nothing moving its ends apart; each lead reaches (172.8, 171.2 and 123.6mm of its
+the three axes, twelve rules on each of the seven cables, six on the chain and W2's five on each of the seven clips:
+every stop on its part (each clip on its face by construction, the cable at its axis; each junction 2.75 to 5.15mm off
+its face; each terminal 2mm off the board, jointed to its tray) and every still span clear of the still frame; the
+spindle's span over Z at k_moving (R49.5: k·d + d/2), 76.2mm of slack at its shortest (-o z_pos=40mm), its longest at
+-o z_pos=-40mm; every other span at k_fixed (R30.25 to R42, the chain cables' shared span R53: 5·9 + 16/2), nothing
+moving its ends apart, the slack on the terminal and moving spans alone; each clip fits its bundle (16mm in the two
+the chain cables share, on HT_T50R ties), each MB4A tapped M3 6mm deep (2·d), the MB3A's few grams within the 63g
+3M's rule gives its 19mm base; each lead reaches (172.8, 171.2 and 123.6mm of its
 300mm); 2.8A
 through each junction's JST_XH (rated 3A), the spindle's 10.4A on unrated ferrules (not checked); the chain bends at
 R48 over the spindle cable's R45, | CF10_4G15C | sep | CF10_4X05C | across it, 23% full.
@@ -126,8 +133,9 @@ the carriages' and the supports' at the stroke's ends, the riser's and the mast'
 nut-traps (none: every screw goes into a tapped hole or a heat-set insert); load-path (feet_ok on rated feet; holds
 is R2's, with the tip's deflection); belt (none: ball screws); drive-sizing (drives on each axis at its stated cut
 and 48V, Z held by its 35N strut); pen-lift (none); cables (the motors' stock leads to JST_XH junctions by them, Z's
-on the chain's riser; the chain cables through X's chain on R48, their layout and separator its rules'; the clips on
-the left upright's inner face and on the base, each on the face it is tied to; cables_ok(self, by=[x, y, z])
+on the chain's riser; the chain cables through X's chain on R48, their layout and separator its rules'; catalogue
+clips, HT_MB4A screwed into tapped M3 and one adhesive HT_MB3A, the chain cables sharing two and Y's joining them at
+the base's foot clip; cables_ok(self, by=[x, y, z])
 passing; the cut list and harness exported).
 
 Not checked (R2): the tip's deflection under the cut (the cutter, the carriages, the screw and the frame in series);
@@ -137,7 +145,7 @@ has no hole for screw_fits).
 from aicad import *
 from aicad import hole
 from aicad.kits import mech
-from aicad.parts import C3D_201, JST_XH, Board, Cable, DragChain, EndMill, EndMillSpec, Foot, Spindle, cables_ok
+from aicad.parts import C3D_201, JST_XH, Board, Cable, Clip, DragChain, EndMill, EndMillSpec, Foot, Spindle, cables_ok
 
 from lib.router_parts import (BORE_Z, BRACKET_Y, CAP_X, CHAIN, CHAIN_SPEC, COLLET, CONTROLLER, RISER_TAPS_Y, SPOIL_T,
                               CableMast, ChainRiser, ClampCap, ControllerTray, FootBracket, Spoilboard, Table, Upright,
@@ -155,25 +163,14 @@ UP_R = 150 * mm + BK_SETBACK + MOTOR_FACE   # the right upright's outer face: X'
 CHAIN_Y = 60 * mm                  # the chain's lower run on the beam's top, its tray (X frame: the rib's face, y 60)
 CHAIN_Z = -26.5 * mm               # across the beam's 53mm top, in its middle
 BASE_X0, BASE_X1 = -295 * mm, 290 * mm
-BASE_Y0, BASE_Y1 = -262 * mm, 272 * mm
+BASE_Y0, BASE_Y1 = -272 * mm, 272 * mm  # W2: 10mm more at the front, for X's clips
 FEET = [(-270 * mm, -240 * mm), (266 * mm, -240 * mm), (-270 * mm, 250 * mm), (0 * mm, 250 * mm), (266 * mm, 250 * mm)]
 Y_MOUNTS = (120 * mm, 215 * mm)    # the Y bed's floor screws into the base, along the Y travel, ±60 across
 TRAY_AT = (-235 * mm, -100 * mm)
-# W1 Task 9b: the base's clips, where each chain cable comes off the left upright's inner face (UP_L + 15) onto the
-# base: the spindle's straight on toward its terminal, Z's moved 9.5mm in to lie beside it
 X_JOIN = (3.5 * mm, 150 * mm)  # X's junction on the right upright's front face: in from its outer edge, its height
 CF9_R = 2.75 * mm                  # a CF9_4X05's radius: its centre over the base where it lies on it
-FRONT_RUN = BASE_Y0 + 6 * mm       # X's cable along the base's front edge, between it and Y's bed's front end (y -250)
+FRONT_RUN = BASE_Y0 + 16 * mm      # X's cable along the base's front edge, between it and Y's bed's front end (y -250)
 BACK_RUN = BASE_Y1 - 5 * mm        # Y's along its back edge, behind Y's motor plate (y 262.2), under Y's motor (z 7.8)
-BASE_CLIPS = {"sp_low": ((UP_L + 15 * mm + 4.5 * mm, 150 * mm, 4.5 * mm), "-y"),
-              "z_low": ((UP_L + 28 * mm, 195 * mm, 3.5 * mm), "-y"),  # 9.5mm in, beside the spindle's
-              # W1 Step 7: X's extension down the right upright's front face, along the base's right side and its
-              # front edge (each turn at a clip R27.5 before it); Y's along its back edge and forward beside the
-              # chain cables
-              "x_drop": ((UP_R - X_JOIN[0], 60 * mm, CF9_R), "-y"),
-              "x_corner": ((UP_R - X_JOIN[0], FRONT_RUN + 27.5 * mm, CF9_R), "-y"),
-              "x_left": ((-180 * mm, FRONT_RUN, CF9_R), "-x"),
-              "y_back": ((-185 * mm, BACK_RUN, CF9_R), "-x"), "y_left": ((UP_L + 37 * mm, 200 * mm, CF9_R), "-y")}
 # W1 Step 7: the junction where Y's stock lead meets its extension, on the base (a JST_XH housing on it)
 BASE_JOINS = {"y_join": ((-130 * mm, BACK_RUN, CF9_R), "-x")}
 
@@ -319,6 +316,8 @@ class XStage(Stage):
         self.riser = ChainRiser(plate_v=CHAIN_Z - CARRIAGE_TOP, screw_w=RISER_TAPS_Y - CHAIN_Y - port_up)
         joint(self.chain.moving, self.riser.seat)
         self.mast = CableMast().at(self.pos, 0 * mm, 0 * mm)
+        # W2: the spindle cable's clip under the mast's shelf, straight over the spindle (screwed into the 8mm shelf)
+        self.sp_clip = Clip("HT_MB4A", on=self.mast, face="-y", at=xyz(x=-40 * mm, z=84 * mm), along="z", fix="screw")
 
     def extra_carried(self):
         return [self.z, self.riser, self.mast]
@@ -334,6 +333,7 @@ class XStage(Stage):
         self.port("chain", self.chain)
         self.port("riser", self.riser)
         self.port("mast", self.mast)
+        self.port("sp_clip", self.sp_clip)  # W2: the root's spindle cable passes it
         self.port("z_motor", self.z.motor)  # W1: its lead is a cable's end at the root (A1: exported level by level)
 
     def extra_checks(self):
@@ -357,7 +357,7 @@ class RightUpright(MotorPlate):
 
 
 class Base(Part):
-    """The base plate, 585 x 534 x 12 6061 (the biggest piece sent out): the Y bed's eight M5 taps, the foot brackets'
+    """The base plate, 585 x 544 x 12 6061 (the biggest piece sent out): the Y bed's eight M5 taps, the foot brackets'
     eight, the controller tray's four M4, and an M6 tap under each foot's stud."""
 
     process = "cnc"
@@ -381,11 +381,6 @@ class Base(Part):
                                ).through(self.top)
         self.under = Datum.frame(at=(0 * mm, 0 * mm, -12 * mm), normal="-z")
         self.foot_taps = Holes(hole.tapped(M6), 10 * mm, at=[xyz(x=x, y=y) for x, y in FEET]).through(self.under)
-        # W1 Task 9b: a clip for each cable where it comes off the left upright's inner face onto the base (its
-        # centre its radius over the base, n along the run toward the tray)
-        for name, (at, n) in BASE_CLIPS.items():
-            setattr(self, f"{name}_frame", Datum.frame(at=at, normal=n))
-            self.port(name, getattr(self, f"{name}_frame"))
         for name, (at, n) in BASE_JOINS.items():
             setattr(self, f"{name}_frame", Datum.frame(at=at, normal=n))
             self.port(name, getattr(self, f"{name}_frame"), hardware=JST_XH)
@@ -414,19 +409,33 @@ class Router(Assembly):
         # up to the mast's clip, through the chain (the DC52 draws about 10.4A: 500W in at 48V, derived); both off the
         # beam's top behind it, clipped down the left upright's inner face and on the base to the board's back edge
         self.z_lead = Cable("LEAD_23HS22", ends=(self.x.z_motor.lead, self.x.riser.z_join))
+        # W2: Z's and the spindle's cables share two HT_MB4A, down the left upright's inner face and on the base at
+        # its foot: a 16mm bundle (9 + 7mm, Glenair) on HT_T50R ties, their shared spans at R53
+        self.drop = Clip("HT_MB4A", on=self.left, face="+x", at=xyz(y=225 * mm, z=300 * mm), along="z", fix="screw")
+        self.foot = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=UP_L + 30 * mm, y=140 * mm), along="y",
+                         fix="screw")
         self.z_cable = Cable("CF10_4X05C", ends=(self.x.riser.z_join, self.tray.z_motor),
-                             via=[self.x.chain, self.left.z_top, self.base.z_low])
+                             via=[self.x.chain, self.drop, self.foot])
         self.sp_cable = Cable("CF10_4G15C", ends=(self.x.spindle.lead, self.tray.spindle), current=10.4 * A,
-                              via=[self.x.mast.clip, self.x.chain, self.left.sp_top, self.base.sp_low])
+                              via=[self.x.sp_clip, self.x.chain, self.drop, self.foot])
         # W1 Step 7: X's and Y's motors' stock leads to junctions by them, CF9_4X05 extensions on to the board: X's
         # from the right upright's front face along the base's right side and front edge to the board's front edge,
         # Y's along the base's back edge behind its motor plate and forward beside the chain cables
         self.x_lead = Cable("LEAD_23HS22", ends=(self.x.motor.lead, self.x.mplate.x_join))
+        # W2: X's extension on three HT_MB4A screwed to the base (its right side, its front corner, its front edge),
+        # Y's on an adhesive HT_MB3A along the back edge (its 36 g/m: a few grams a span, of the 63g 3M's rule gives a
+        # 19mm base), then into the chain cables' foot clip with them
+        self.x_drop = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=UP_R - X_JOIN[0], y=20 * mm), along="y",
+                           fix="screw")
+        self.x_corner = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=UP_R - X_JOIN[0], y=FRONT_RUN + 45 * mm),
+                             along="y", fix="screw")
+        self.x_left = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=-180 * mm, y=FRONT_RUN), along="x",
+                           fix="screw")
         self.x_cable = Cable("CF9_4X05", ends=(self.x.mplate.x_join, self.tray.x_motor),
-                             via=[self.base.x_drop, self.base.x_corner, self.base.x_left])
+                             via=[self.x_drop, self.x_corner, self.x_left])
         self.y_lead = Cable("LEAD_23HS22", ends=(self.y.motor.lead, self.base.y_join))
-        self.y_cable = Cable("CF9_4X05", ends=(self.base.y_join, self.tray.y_motor),
-                             via=[self.base.y_back, self.base.y_left])
+        self.y_back = Clip("HT_MB3A", on=self.base, face="+z", at=xyz(x=-175 * mm, y=BACK_RUN - 4.5 * mm), along="x")
+        self.y_cable = Cable("CF9_4X05", ends=(self.base.y_join, self.tray.y_motor), via=[self.y_back, self.foot])
         self.allow("chain-separator", reason="igus series 08's separators are unpublished; this chain's 12mm bound "
                    "holds any of them")
 

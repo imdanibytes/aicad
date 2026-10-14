@@ -432,16 +432,19 @@ def route(cable, enter: dict) -> tuple:
 
 
 def shared_bundle(here, there):
-    """`(D, cables)` when the span between two plan entries runs between two catalogue clips the same two or more
-    cables pass (W2 spec §5: they leave together, laid at the bundle's radius), else None."""
-    from aicad.parts.clips import clip_bundle, clip_cables
+    """`(D, cables)` when the span between two plan entries runs between two catalogue clips two or more cables pass
+    both of (W2 spec §5: they leave together, laid at their bundle's radius: the cables through both, so a cable
+    joining at one clip leaves the others' span theirs), else None."""
+    from aicad.parts.clip_rules import bundle_d
+    from aicad.parts.clips import clip_cables
 
     if here[0] != "held" or there[0] != "held":
         return None
-    a, b = clip_cables(here[4]), clip_cables(there[4])
-    if len(a) < 2 or {id(c) for c in a} != {id(c) for c in b}:
+    b = {id(c) for c in clip_cables(there[4])}
+    both = [c for c in clip_cables(here[4]) if id(c) in b]
+    if len(both) < 2:
         return None
-    return clip_bundle(here[4]), a
+    return bundle_d([c.spec.od.value for c in both]), both
 
 
 def held_ways(way, sign: int, width: float) -> tuple:

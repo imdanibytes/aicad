@@ -128,7 +128,11 @@ def _mount(node, holder, decl):
     process = process_of(clip.host, profile).value
     up = print_direction_of(clip.host, profile).value
     n_up = sum(a * b for a, b in zip(seat.n, up)) / (math.sqrt(sum(c * c for c in up)) or 1.0)
-    inputs = [Input("mount", plan.words, "derived", f"{s.family} on {process} ({clr.AICAD_MIDDLE.title})")]
+    # the cut list's to-buy block reads this record (W2 spec §9): the clip, its tie, its mount's screws and nuts
+    inputs = [Input("clip", clip.path, "declared", s.name), Input("row", s.name, *_row_source(s)),
+              Input("tie", "" if clip.tie is None else clip.tie.name, "declared" if clip.tie is None else "datasheet",
+                    "" if clip.tie is None else clip.tie.width.source.title),
+              Input("mount", plan.words, "derived", f"{s.family} on {process} ({clr.AICAD_MIDDLE.title})")]
     inputs += [Input(f"buy {item}", n, "derived", "its mount") for item, n in plan.buy]
     warn, lines = None, [f"{s.name} on {host}'s face: {plan.words}"]
     if s.family == "push":
@@ -201,6 +205,14 @@ def _mount(node, holder, decl):
         lines.append(f"its bridge's legs {plan.leg[0]:.3g}mm² each of the {plan.leg[1]:.3g}mm² 4 x its tie's loop "
                      f"needs ({clr.PRUSAMENT_PETG.title}, {'across layers' if abs(n_up) > 0.7 else 'in plane'})")
     return PASS, "; ".join(lines), warn, tuple(inputs)
+
+
+def _row_source(spec) -> tuple:
+    """`(provenance, source)` of a clip's row: a catalogue row's maker, or your own's text, labelled given."""
+    if CLIPS.get(spec.name) is spec:
+        return "datasheet", (spec.hole[1] if spec.hole else spec.footprint[0] if spec.footprint else spec.width).source.title \
+            if spec.family != "tie_slot" else "aicad's own printed tie slot"
+    return "typical", spec.source or "your own clip (no source given)"
 
 
 def _face_extent(seat) -> tuple:

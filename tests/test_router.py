@@ -134,8 +134,9 @@ def test_the_feet_carry_the_machine(router):
     [c] = _checks(router, "feet_ok")
     assert c.passed and c.warns is None, c.message
     # W1 Task 9: 49kg with its cables, the wider chain, the mast and the post (48.3 before). W1 Task 9b: 49.1kg with
-    # X's and Y's cables, the riser for the post and the mast down the plate's back face
-    assert c.message.startswith("49.1kg on 5 feet") and "within NEWPORT_M_SA2_FT_70's 8kg to 12kg per foot" in \
+    # X's and Y's cables, the riser for the post and the mast down the plate's back face. W2 Task 7: 49.5kg, the base
+    # 10mm wider at the front and the mast's shelf higher and longer for its clip
+    assert c.message.startswith("49.5kg on 5 feet") and "within NEWPORT_M_SA2_FT_70's 8kg to 12kg per foot" in \
         c.message, c.message
 
 
@@ -208,20 +209,20 @@ def test_its_cables_pass_cables_ok(router):
     rule passing; the chain's separator allowed, its bound 12mm."""
     rules = [c for c in router.checks if c.name.startswith("cables_ok(")]
     # W1 Task 9b (Step 7): X's and Y's motors' leads and extensions, 7 cables; W1 fix batch 3: twelve rules a cable
-    # (seated and clear joined)
-    assert len(rules) == 7 * 12 + 6 and all(c.passed for c in rules), [c.message for c in rules if not c.passed]
+    # (seated and clear joined); W2 Task 7: five rules on each of its seven catalogue clips
+    assert len(rules) == 7 * 12 + 6 + 7 * 5 and all(c.passed for c in rules), [c.message for c in rules if not c.passed]
     width = _cable(router, "x.chain", "width")
     assert width.warns == "chain-separator" and "passes for a separator up to 12mm" in width.message, width.message
     assert "| CF10_4G15C | sep | CF10_4X05C |" in _cable(router, "x.chain", "stack").message
 
 
 def test_the_spindle_span_rises_and_falls_with_z(router):
-    """Decision 29: straight up from the spindle's top to the mast's clip over it, at k_moving (5 x 9mm + 4.5: W2 spec
-    §6), its 79.8mm of Z's travel the slack line's (W2: the clip 2mm further from the chain)."""
+    """Decision 29: up from the spindle's top to the mast's clip over it, at k_moving (5 x 9mm + 4.5: W2 spec §6), its
+    76.2mm of Z's travel the slack line's (W2 Task 7: an HT_MB4A under the shelf, 40mm off the spindle's axis)."""
     turn = _cable(router, "sp_cable", "turn")
     assert "R49.5 (k_moving: its ends move apart)" in turn.message, turn.message
     slack = _cable(router, "sp_cable", "slack")
-    assert "its span 0 (x.z.spindle.lead to x.mast.clip): 79.8mm at its shortest (-o z_pos=40mm)" in slack.message, \
+    assert "its span 0 (x.z.spindle.lead to x.sp_clip.cable): 76.2mm at its shortest (-o z_pos=40mm)" in slack.message, \
         slack.message
 
 
@@ -300,6 +301,11 @@ def test_its_cut_list_exports(router, tmp_path):
     said = (f"to buy {buy['CF10_4G15C']}m of CF10_4G15C, {buy['CF10_4X05C']}m of CF10_4X05C and {buy['CF9_4X05']}m "
             f"of CF9_4X05")
     assert said in doc, said
+    # W2 Task 7 (spec §9): the clips by row, their ties and their mounts' screws in the to-buy block; each cable's
+    # clips from end a
+    assert (buy["HT_MB4A"], buy["HT_MB3A"], buy["HT_T50R"], buy["HT_T18R"], buy["M3"]) == ("6", "1", "6", "1", "6"), buy
+    marks = {r.split("\t")[0]: r.split("\t")[head.index("clips from end a")] for r in text.split("\n\n")[0].splitlines()[3:]}
+    assert re.fullmatch(r"x\.sp_clip [\d.]+mm; drop [\d.]+mm; foot [\d.]+mm", marks["router.sp_cable"]), marks
     needs = [re.search(r"([\d.]+)mm needed", c.message)[1] for n in ("z_lead", "x_lead", "y_lead")
              for c in _checks(router, f"cables_ok({n}): reaches")]
     said = f"come ({cuts['router.z_lead']:g}mm; {needs[0]}, {needs[1]} and {needs[2]}mm used"
@@ -353,12 +359,19 @@ def test_every_cable_starts_and_ends_on_material(router):
     bodies = {b.part.path: b for b in _leaves(top)}
     cables = [v for v in vars(top.part).values() if type(v).__name__ == "Cable"]
     assert len(cables) == 7, cables
+    from aicad.parts.clips import clip_bundle, is_clip
+
     for cable in cables:
         for stop in cable.stops:
             point = BRepBuilderAPI_MakeVertex(gp_Pnt(*stop_way(top, stop).point)).Vertex()
-            owner = port_origin(stop).owner.path
-            on = "router.board" if owner == "router.tray" else owner
+            owner = port_origin(stop).owner
+            on = "router.board" if owner.path == "router.tray" else owner.path
             gap = BRepExtrema_DistShapeShape(bodies[on].shape, point).Value()
+            if is_clip(owner):  # W2 Task 7: a catalogue clip, the cable resting on it at its axis, the clip on its host
+                assert gap == pytest.approx(clip_bundle(owner) / 2, abs=1e-6), (cable.path, str(stop), gap)
+                host = BRepExtrema_DistShapeShape(bodies[on].shape, bodies[owner.host.path].shape).Value()
+                assert host < 1e-6, (owner.path, owner.host.path, host)
+                continue
             assert gap <= 5.15 + 1e-6, (cable.path, str(stop), on, gap)
 
 

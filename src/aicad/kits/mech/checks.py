@@ -244,6 +244,16 @@ def _follow(motion, member):
     return Spin(motion.turn, motion.shift, carrier=motion.carrier if motion.carrier is not None else member)
 
 
+def _undrawn(part) -> bool:
+    """W2: a clip with no body (a printed tie slot: its slots are its host's cut, its tie listed, not drawn). Asked of
+    the class first, never as `getattr(part, "drawn", True)`: a part's `__getattr__` lists its whole roster and reads
+    the caller's source to refuse a missing name, and the sweep asks this of every unit at every step (+16s on the
+    router)."""
+    from aicad.parts.clips import Clip
+
+    return isinstance(part, Clip) and not part.drawn
+
+
 def _units(assembly) -> tuple:
     """What a sweep of `assembly` measures one by one (A1 spec §3): the leaf parts below it, a sub-assembly replaced
     by its own parts, recursively; `Tool`s left out. A direct child part is its own unit, as before."""
@@ -251,7 +261,7 @@ def _units(assembly) -> tuple:
 
     def walk(a):
         for c in a.children.values():
-            if c.kind == "tool":
+            if c.kind == "tool" or _undrawn(c):  # W2: a printed tie slot has no body
                 continue
             if c.kind == "assembly":
                 walk(c)
@@ -267,6 +277,8 @@ def _leaves(parts) -> tuple:
     `Slide(self.cover)` of a cover assembly moves the cover's parts, and a ride on one rides on its parts)."""
     out = []
     for p in parts:
+        if _undrawn(p):  # W2: a printed tie slot, carried with its host, has no body
+            continue
         out.extend(_units(p) if getattr(p, "kind", None) == "assembly" else (p,))
     return tuple(out)
 

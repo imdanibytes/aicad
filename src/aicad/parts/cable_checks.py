@@ -147,9 +147,12 @@ def sits_on(port, top, motions=None) -> tuple:
         def motions(p):
             return motions_of(p, top)[0]
 
+    from aicad.parts.clips import is_clip
+
     own = port_origin(port).owner
     moved = motions(own)
-    return (own, *(p for p in jointed(own) if motions(p) == moved))
+    host = (own.host,) if is_clip(own) else ()  # W2: a catalogue clip sits on its host (it moves with it)
+    return (own, *host, *(p for p in jointed(own) if motions(p) == moved))
 
 
 def span_stops(cable, enter) -> tuple:

@@ -222,6 +222,16 @@ def _is_clip_face(source, face) -> bool:
     return table is not None and any(is_clip(t) for t in table.get(FaceKey(face), ()))
 
 
+def _is_mount_roof(source, face) -> bool:
+    """Whether `face` is a clip's mount's (W2: `parts.clips.MountCut`, a printed tie slot's channel or a push mount's
+    pocket, each a short bridge by design), read from the body's face tags."""
+    from aicad.parts.clips import MountCut
+
+    table = getattr(source, "table", None)
+    return table is not None and any(isinstance(getattr(t, "feature", None), MountCut)
+                                     for t in table.get(FaceKey(face), ()))
+
+
 def _is_bridge_layer(source, a, b) -> bool:
     """Whether faces `a` and `b` bound a nut trap's sacrificial bridge (`kernel.holes.is_bridge_layer`, D1): one
     layer on purpose, drilled out after printing; read from the body's face tags."""
@@ -1174,6 +1184,8 @@ def _overhang(shape, part: Part, name, source, profile: Profile) -> list[Diagnos
                            plate=profile.layer_height.value):
         if _is_clip_face(source, found.face):
             continue  # M6a: a teardrop's clip is a short bridge (Decision 13)
+        if _is_mount_roof(source, found.face):
+            continue  # W2: a clip's mount's roof (a tie slot's channel, a push mount's pocket) is a short bridge
         measured = Quantity(found.angle, "angle")
         if found.width is None:
             what = f"(max {limit}; heuristic: ignores bridges/supports)"

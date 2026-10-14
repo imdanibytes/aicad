@@ -159,32 +159,27 @@ class ChainRiser(Part):
 
 class CableMast(Part):
     """W1: a 6061 post up X's plate's back face beside Z's motor (two M4 into the plate, their heads toward the
-    beam) and a shelf over the motor, the spindle cable's clip under the shelf straight over the spindle (its span
-    rises and falls with Z, a straight line: 79.8mm of slack; W2: 2mm further from the chain than W1 put it, so its span
-    on into the chain turns at R49.5, k·d + d/2). In X's frame, placed at the plate's place."""
+    beam) and a shelf over the motor, 112mm deep, the spindle cable's clip under it straight over the spindle (W2: an
+    HT_MB4A screwed into its underside, XStage's `sp_clip`; its span rises and falls with Z, a straight line). In X's
+    frame, placed at the plate's place."""
 
     process = "cnc"
     material = "aluminium_6061"
 
     def build(self):
-        self.post = Box(15 * mm, 165 * mm, 12 * mm).at(MAST_X, 175 * mm, 1 * mm)  # X's y 92.5 to 257.5
-        self.shelf = Box(75 * mm, 8 * mm, 98 * mm).at(22.5 * mm, 256.5 * mm, 1 * mm)
+        self.post = Box(15 * mm, 182.5 * mm, 12 * mm).at(MAST_X, 183.75 * mm, 1 * mm)  # X's y 92.5 to 275
+        # W2: 14.5mm higher and 40mm further along -x than W1's, its clip 40mm off the spindle's axis: the cable turns
+        # its R49.5 up from the spindle into the clip's 28mm straight and on to the chain at every Z
+        self.shelf = Box(115 * mm, 8 * mm, 112 * mm).at(2.5 * mm, 271 * mm, 1 * mm)
         self.back = Datum.frame(at=(0 * mm, 0 * mm, 1 * mm), normal="-z")
         self.screws = Holes(hole.clearance(M4), at=[xyz(x=MAST_X, y=y) for y in BACK_TAPS]).through(self.back)
-        self.clip_frame = Datum.frame(at=(0 * mm, 247.5 * mm, 91 * mm), normal="-z")
-        self.port("clip", self.clip_frame)
-
-
-UPRIGHT_CLIPS = {"sp_top": (4.5 * mm, 205 * mm), "z_top": (3.5 * mm, 245 * mm)}  # each cable's radius and its y on
-# the upright's inner face: behind the beam (its back face at y 187: X_Y + the stage's DEPTH), 40mm apart
 
 
 class Upright(Part):
     """The left gantry upright, a 15 x 160 plate as tall as the beam's top (stock 15mm plate, one setup and a flip):
     four M5 counterbored from its outside into the beam's end, four M5 taps on its outside for the two foot brackets.
-    Its outer face at x = `x`; the beam's axis `axis_z` over the base. W1 Task 9b: a clip for each chain cable on its
-    inner face behind the beam (`UPRIGHT_CLIPS`: the cable's centre its radius off the face, n down the face: the
-    cable comes off the beam's top and drops down the face to the base)."""
+    Its outer face at x = `x`; the beam's axis `axis_z` over the base. W2: the chain cables' clip on its inner face
+    behind the beam is the router's (`drop`, an HT_MB4A screwed into it)."""
 
     process = "cnc"
     material = "aluminium_6061"
@@ -202,10 +197,6 @@ class Upright(Part):
             setattr(self, f"bracket_taps_{tag}", Holes(hole.tapped(M5), 12 * mm,
                                                       at=[xyz(y=y + 12 * mm, z=24 * mm), xyz(y=y - 12 * mm, z=24 * mm)]
                                                       ).through(self.face))
-        for name, (r, y) in UPRIGHT_CLIPS.items():
-            setattr(self, f"{name}_frame", Datum.frame(at=(self.x + 15 * mm + r, y, self.height - 42.5 * mm),
-                                                       normal="-z"))
-            self.port(name, getattr(self, f"{name}_frame"))
 
 
 class FootBracket(Part):

@@ -1069,6 +1069,24 @@ def clamp_marks(node: Built, cable, f: Facts, terms: dict) -> list:
     return out
 
 
+def clip_marks(node: Built, cable, f: Facts, terms: dict) -> list:
+    """Each catalogue clip's middle's distance from end a along the cut cable (W2 spec §9, as `clamp_marks`): the free
+    spans at their worst with their slack (a terminal or moving span's), the chain sections and the clips' straights;
+    `[(clip, mm), ...]` in order."""
+    slack = 0.0 if given_length(cable) is not None else cable.slack
+    worst = {fr.index: _worst(fr, s) for fr, s in zip(f.solved.free, f.sampled)}
+    out, run = [], terms["ends"][0][1]
+    for part in f.solved.parts:
+        if hasattr(part, "clip"):
+            out.append((rel(node, part.clip), run + part.length / 2))
+            run += part.length
+        elif hasattr(part, "span"):
+            run += worst[part.index] * (1 + (slack if slacked(cable, part) else 0.0))
+        else:
+            run += part.length
+    return out
+
+
 def _have(cable) -> tuple:
     """`(mm, words)`: the length a stock lead or a cable given `length=` has to reach with, its tolerance off."""
     spec = cable.spec
@@ -1260,6 +1278,8 @@ def _length(node, decl, f: Facts):
               Input("band", Quantity(t["band"], "length"), "datasheet", cr.A620.title),
               Input("marks", "; ".join(f"{w} {_mm(at)}" for w, at in clamp_marks(node, cable, f, t)), "derived",
                     "each strain relief's distance from end a"),
+              Input("clip marks", "; ".join(f"{w} {_mm(at)}" for w, at in clip_marks(node, cable, f, t)), "derived",
+                    "each clip's middle from end a, where the installer ties it (W2 spec §9)"),
               Input("g_per_m", "" if spec.g_per_m is None else spec.g_per_m.value, _kind(spec.g_per_m),
                     "" if spec.g_per_m is None else _source(spec.g_per_m, spec.source)),
               Input("weight", "" if grams is None else Quantity(grams, "mass"), "derived",

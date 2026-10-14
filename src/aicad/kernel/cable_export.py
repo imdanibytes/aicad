@@ -34,7 +34,7 @@ COLUMNS = (("cable", "cable"), ("spec", "spec"), ("cores", "cores"), ("mm2", "mm
            ("slack", "slack"), ("chain mm", "chain"), ("in-chain band", "in_chain_band"), ("clamps mm", "clamps"),
            ("end a", "terminal a"), ("end a mm", "end a"), ("end b", "terminal b"), ("end b mm", "end b"),
            ("loop mm", "loop"), ("cut mm", "cut"), ("band mm", "band"), ("clamp marks from end a", "marks"),
-           ("g/m", "g_per_m"), ("weight g", "weight"))
+           ("clips from end a", "clip marks"), ("g/m", "g_per_m"), ("weight g", "weight"))
 # how a record's provenance reads on the cut list
 SAID = {"datasheet": "sourced", "typical": "typical", "declared": "parameter", "measured": "measured",
         "derived": "derived", "refused": "refused"}
@@ -67,6 +67,17 @@ def _records(result) -> tuple[dict, list]:
         elif "layout" in got and "chain" in got:
             chains.setdefault(got["chain"].value, got)
     return out, list(chains.values())
+
+
+def _clips(result) -> list:
+    """Each catalogue clip's mount record (W2 spec §9: its row, its tie, its screws, nuts and inserts), once each, the
+    root-most declaring part's."""
+    found = {}
+    for check in sorted(result.checks, key=lambda c: c.path.count(".")):
+        got = {i.name: i for i in check.inputs}
+        if "row" in got and "mount" in got and "clip" in got:
+            found.setdefault(got["clip"].value, got)
+    return list(found.values())
 
 
 def _refusals(result, records: dict) -> None:
@@ -110,8 +121,9 @@ def _warnings(result) -> list:
     return out
 
 
-def cut_list(root: str, records: dict, chains: list, warnings: list) -> str:
-    """The TSV: a header, a row per cable, the to-buy block and the chains block."""
+def cut_list(root: str, records: dict, chains: list, warnings: list, clips: list = ()) -> str:
+    """The TSV: a header, a row per cable, the to-buy block (W2: the clips by row, their ties, screws, nuts and
+    inserts) and the chains block."""
     lines = [f"# {root}: cut list: lengths from cables_ok's records; bands IPC/WHMA-A-620 (+, all -0)"]
     lines.append("# warnings: " + ("; ".join(warnings) if warnings else "none"))
     lines.append("\t".join(h for h, _ in COLUMNS))
@@ -149,6 +161,20 @@ def cut_list(root: str, records: dict, chains: list, warnings: list) -> str:
     lines += [f"{spec}\t{round(m, 2) + 0.0:g}\tm" for spec, m in sorted(metres.items())]
     lines += [f"{name}\t{n}\t{'ferrules' if name.startswith('FERRULE') else 'terminals'}"
               for name, n in sorted(terms.items())]
+    rows, ties, hardware = {}, {}, {}
+    for got in clips:  # W2 spec §9: clips by row, a tie per tie-based clip, the mounts' screws, nuts and inserts
+        row = got["row"].value
+        if row != "TIE_SLOT":
+            rows[row] = rows.get(row, 0) + 1
+        if got["tie"].value:
+            ties[got["tie"].value] = ties.get(got["tie"].value, 0) + 1
+        for name, item in got.items():
+            if name.startswith("buy "):
+                hardware[name[4:]] = hardware.get(name[4:], 0) + int(item.value)
+    lines += [f"{name}\t{n}\tclips" for name, n in sorted(rows.items())]
+    lines += [f"{name}\t{n}\tties" for name, n in sorted(ties.items())]
+    lines += [f"{name}\t{n}\t{'inserts' if 'HEATSET' in name else 'nuts' if 'nut' in name.lower() else 'screws'}"
+              for name, n in sorted(hardware.items())]
     if kept:
         lines.append("# not bought by the metre: " + "; ".join(kept))
     lines.append("# metres: each cut plus its A-620 band (a cut may come out that much long, never short); terminals "
@@ -252,7 +278,7 @@ def export_cables(result, part=None, out_dir=None, each: bool = False) -> dict:
     warnings = _warnings(result)
     folder = out / DIR
     files = []
-    for name, text in ((f"{root}.cuts.tsv", cut_list(root, records, chains, warnings)),
+    for name, text in ((f"{root}.cuts.tsv", cut_list(root, records, chains, warnings, _clips(result))),
                        (f"{root}.harness.yml", yaml_text(harness(root, records)) + "\n")):
         data = text.encode()
         _write(folder / name, data)

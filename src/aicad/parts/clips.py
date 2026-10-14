@@ -236,6 +236,12 @@ class Clip(Part):
             setattr(assembly, f"{name}_mount", MountCut(self._host, by=self))
 
     @property
+    def drawn(self) -> bool:
+        """Whether it has a body: every row but a printed tie slot (its slots are its host's; a tie is listed, not
+        drawn)."""
+        return self.spec.family != "tie_slot"
+
+    @property
     def material(self) -> str:
         return f"clip_{self.spec.name.lower()}"
 

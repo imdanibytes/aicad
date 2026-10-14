@@ -134,4 +134,6 @@ def test_its_cut_list_exports(result, tmp_path):
     assert said in doc, said
     # od with its provenance (the W1 fixes' export)
     assert "\nplotter.servo_cable\tCF9_3X014\t3\t0.14\t4 (sourced)\t" in text, text[:600]
+    # W2 Task 7: its two printed tie slots buy no clip, a tie each
+    assert buy["HT_T18R"] == "2" and "TIE_SLOT" not in buy, buy
     assert "# not bought by the metre: plotter.servo_lead" in text

@@ -21,7 +21,8 @@ class Spindle(Part):
     and else a parameter: measure yours (no maker of a 52, 65 or 80mm spindle or a Makita or DeWalt publishes it; a
     wrong one moves the tip and every Z check). Ports `clamp` (the band's lower edge on the axis, n +z: the mount's
     bore seats it), `nut` (the nut's face on the axis, n -z: `joint(self.spindle.nut, self.cutter.nut)` puts a cutter
-    in its collet), `top`. A cutter's shank sits inside its nose by design: no no_interference between them. Its
+    in its collet), `top`, `lead` (W1: where its cable leaves, its top on the axis, n +z, typical: a `Cable`'s end).
+    A cutter's shank sits inside its nose by design: no no_interference between them. Its
     material is an effective density (its spec's mass over its body; a `ToolSpec` of your own carries its own,
     `own_density`), so its body weighs its catalogue mass; the nose adds its own volume at that density (about 3% on
     a DC52 with a 45mm nose: the heavier figure, a Z axis's load)."""
@@ -85,9 +86,11 @@ class Spindle(Part):
         self.clamp_frame = Datum.frame(normal="+z")
         self.nut_frame = Datum.frame(at=(0 * mm, 0 * mm, -nose), normal="-z")
         self.top_frame = Datum.frame(at=(0 * mm, 0 * mm, _plain(s.body_l)), normal="+z")
+        self.lead_frame = Datum.frame(at=(0 * mm, 0 * mm, _plain(s.body_l)), normal="+z")  # W1 (typical)
         self.port("clamp", self.clamp_frame, hardware=s)
         self.port("nut", self.nut_frame)
         self.port("top", self.top_frame)
+        self.port("lead", self.lead_frame)
 
 
 class EndMill(Part):

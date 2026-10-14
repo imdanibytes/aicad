@@ -42,6 +42,7 @@ class Swing(Exported):
         if not lo - 1e-9 <= position <= hi + 1e-9:
             raise GearError(f"Swing at {position:g}deg lies outside its range {lo:g} to {hi:g}deg", source=source)
         self.part, self.about, self.at = part, about, position
+        self.at_value = at  # W1: the value given (a parameter's own), so a pose is named as its -o override
         self.carried = expand(carried, "Swing carried", source)
         self.rides = expand(rides, "Swing rides", source)
 

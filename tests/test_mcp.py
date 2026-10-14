@@ -537,7 +537,7 @@ def test_the_schemas_enumerate_formats_and_views_and_bound_sizes():
     views = ["iso", "front", "back", "left", "right", "top", "bottom",
              "along+x", "along-x", "along+y", "along-y", "along+z", "along-z",
              *(f"from{x}x{y}y{z}z" for x in "+-" for y in "+-" for z in "+-")]
-    assert prop("export", "format")["enum"] == ["stl", "3mf", "step"]
+    assert prop("export", "format")["enum"] == ["stl", "3mf", "step", "cables"]  # W1: the cut list and harness
     assert prop("query", "view")["enum"] == views
     assert prop("render", "views")["items"]["enum"] == views
     size = prop("render", "size")

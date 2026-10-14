@@ -686,6 +686,32 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Upstream:** candidate, once a raw repro shows the input changed by an abandoned merge (not yet written).
 - **Repro test:** `tests/occt/test_occt_046.py`: a new raw repro (Trigger said none reproduced): `MakeCylinder(3, 6)` fused with a D-section prism (r3 arc, flat at y = 1.5) on its top is valid; after `ShapeUpgrade_UnifySameDomain(union, True, True, True).Build()` the merge is invalid and the input union is invalid too, while a `BRepBuilderAPI_Copy` taken before stays valid. `UnifyFaces` is the trigger; a stem made by `MakePrism` of a circle does not reproduce.
 
+### OCCT-049: `BRepOffsetAPI_MakePipeShell` and `MakePipe` stop at a kink in the spine and return a valid, short solid
+
+- **Operation / API:** `BRepOffsetAPI_MakePipeShell(wire).Add(profile)` (its default transition) and `BRepOffsetAPI_MakePipe(wire, face)`, sweeping a circle along a wire whose edges meet at a joint that is not tangent (W1: a cable's path, its pieces lines and arcs).
+- **Class:** wrong geometry (silent): OCCT returns a valid solid (`BRepCheck_Analyzer` passes) and says nothing.
+- **Symptom:** the solid is the pipe along the edges before the first kink alone: 0.500 of πr²L for two 100mm lines at 90deg (r 3.5); 8% for the W1 feasibility's 9-edge cable path. `BRepBuilderAPI_RightCorner` sweeps the two lines whole (1.000, 7.3ms against 0.3ms), `RoundCorner` nearly (0.998, 2.1ms). The feasibility saw both corner modes throw `Standard_Failure` on its G1 path; on a line and a tangent arc they did not throw (W1 planning): not pinned.
+- **Trigger:** `tests/occt/test_occt_049.py`; a cable whose span can't turn is drawn as its chord, kinked at both ends: `tests/mech/test_w1_body.py::test_a_span_that_cant_turn_is_drawn_whole_along_its_chord`.
+- **Cause:** unknown (the sweep's trihedron law is not defined across a C0 vertex; not investigated).
+- **aicad's handling:** `kernel/cables.py` `cable_shape` never sweeps along more than one piece: one `MakePipe` per line or arc (each a single smooth edge), the pieces a compound, about 1.2ms a cable; each piece's volume is then checked against πr²·its length (within `VOLUME_TOL`, 1%), and a short one is `bad-cable` naming the cable ("report the layout"), never a silent stub.
+- **Status:** handled.
+- **Found:** the W1 feasibility study (2026-10-12), pinned in W1 planning (2026-10-13).
+- **Upstream:** candidate for upstream report (two lines and a circle are a minimal repro).
+- **Repro test:** `tests/occt/test_occt_049.py`: the shell and the pipe along the two lines are valid and 0.500 of πr²L; `RightCorner` sweeps it whole (the control).
+
+### OCCT-051: `BRepOffsetAPI_MakePipe` along a spine under about 3e-4mm returns an invalid solid, a third short under 1e-4mm
+
+- **Operation / API:** `BRepOffsetAPI_MakePipe(wire, face)`, a circle swept along one short smooth edge (a line or an arc; W1: a piece of a cable's path).
+- **Class:** wrong geometry (detected): `BRepCheck_Analyzer` rejects the solid; nothing else flags it, and its volume reads as a third.
+- **Symptom:** r 2.75: along a line of 1.1e-6 to 1e-5mm, or an arc of 2.75e-6 to 2.75e-5mm at R27.5, the pipe is invalid with 0.333 of πr²L; at 1e-4mm invalid with the whole volume; at 3e-4mm and over valid and whole. An arc of 4e-8rad at R27.5 throws in `GC_MakeArcOfCircle` first (W1 fixes probe, `tiny_pipe.py`, not kept). The edges are 10 to 100 times `Precision::Confusion()`.
+- **Trigger:** `tests/occt/test_occt_051.py`. In W1, acos noise on a straight span off the axes (ports 1ulp off parallel, read through `moved_span`'s rounding) solved to two arcs of 1.49e-8rad, 1.02e-6mm at R68.25, and the volume guard read their pipes 30% of πr²L: `bad-cable` "swept ... short (OCCT-049)" on a valid model, 20 of 72 turned placements at R68.25 (W1 Task 4 review I1); a real S of 1.4e-5mm arcs (a 1e-4mm offset over 200mm) the same.
+- **Cause:** unknown (not investigated).
+- **aicad's handling:** `parts/cable_path.py` `span` takes a turn under `STRAIGHT_TOL` (1e-7rad) as none, the line taking up its length; `kernel/cables.py` `drawn` leaves a piece under `DRAW_TOL` (1e-3mm) out of the body (`cable_shape`) and out of a sweep's pieces (`kernel/measure.py` `_Bands.placed`), a gap nothing resolves; the path, its length and the cut keep it. The per-piece volume guard (OCCT-049) stays for every piece drawn.
+- **Status:** handled.
+- **Found:** W1 Task 4 review (2026-10-13), pinned in the W1 review fixes.
+- **Upstream:** candidate for upstream report (one line and a circle).
+- **Repro test:** `tests/occt/test_occt_051.py`: the pipe along a 1e-5mm line and along a 2.75e-5mm arc is invalid and 0.333 of πr²L; along 1e-3mm valid and whole (the control). aicad's guard: `tests/mech/test_w1_body_fixes.py`.
+
 ## H. Curves
 
 ### OCCT-040: `GeomAPI_Interpolate::Load(..., Scale=True)` rescales unit end tangents unevenly
@@ -789,4 +815,6 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-046 | `UnifySameDomain` changes the union it merges in place (a D on a round end of its diameter) | wrong geometry (detected) | handled | `test_occt_046.py` |
 | OCCT-047 | `GC_MakeArcOfCircle` raises a bare `Standard_Failure` for an arc under `Precision::Confusion` (a belt's barely-touching wrap) | misleading error | handled | `test_occt_047.py` |
 | OCCT-048 | `BRepOffsetAPI_MakeOffset` is not done on a face whose hole is concentric with its outline (a round or square tube's slice) | wrong geometry (silent) | handled | `test_occt_048.py` |
+| OCCT-049 | `MakePipeShell` and `MakePipe` stop at a kink in the spine, returning a valid, short solid (a cable's path) | wrong geometry (silent) | handled | `test_occt_049.py` (aicad's guard: `tests/mech/test_w1_body.py`) |
 | OCCT-050 | `MakeFace(plane, wire, True)` segfaults on a small circle 1e200mm out (a DragChain of a 2e291mm stroke) | native crash | handled (avoided) | `test_occt_050.py` (aicad's guard: `tests/kernel/test_far_sketch.py`) |
+| OCCT-051 | `MakePipe` along a spine under about 3e-4mm returns an invalid solid, a third of πr²L under 1e-4mm (a straight cable's acos-noise arcs) | wrong geometry (detected) | handled | `test_occt_051.py` (aicad's guard: `tests/mech/test_w1_body_fixes.py`) |

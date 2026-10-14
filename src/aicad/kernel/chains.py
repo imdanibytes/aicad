@@ -75,19 +75,66 @@ def outside(chain, q: float) -> str | None:
 
 def chain_at(built: Built, q: float, store: dict) -> Built:
     """The chain of `built` (a `DragChain` unit as placed) built whole with its moving end at `q` (mm from
-    mid-stroke), placed where `built` is; its local body made once per place (`store`, a sweep's)."""
-    from aicad.parts.frame import DragChain
+    mid-stroke), placed where `built` is, as it is measured: its closed envelope (`parts.frame.ChainEnvelope`, R1's
+    solid; W1 review fix, soundness 3: the open channel it is drawn as let a part dip into it unmet); its local body
+    made once per place (`store`, a sweep's)."""
+    from aicad.parts.frame import ChainEnvelope
 
     chain = built.part
     half = chain.stroke.value / 2
     q = max(-half, min(half, q))  # a sweep's rounding at the stroke's end (`outside` refuses past it)
     key = (id(chain), round(q, 9))
     if key not in store:
-        part = DragChain(spec=chain.spec, stroke=chain.stroke, pitch=chain.pitch, position=q * mm)
+        part = ChainEnvelope(spec=chain.spec, stroke=chain.stroke, pitch=chain.pitch, position=q * mm)
         part.record()
         local = Built(chain, _own_body(part).body)
         store[key] = local if built.placement is None else local.moved(built.placement)
     return store[key]
+
+
+def envelope_of(built: Built, store: dict) -> Built:
+    """`built` as a check measures it: a `DragChain` unit its closed envelope where it is built (`chain_at` at its
+    `position`), any other unit itself."""
+    return chain_at(built, built.part.position.value, store) if is_chain(built.part) else built
+
+
+def bracket_boxes(chain, q0: float, q1: float, end: str) -> list[tuple[tuple, tuple]]:
+    """W1 Task 9b: the boxes `(low corner, high corner)`, in the chain's own frame, that hold its closed envelope
+    (`chain_at`) at every place of its moving end from `q0` to `q1` (mm from mid-stroke, q0 <= q1), as its `end`
+    bracket ("fixed" or "moving") sees it: from the fixed bracket the chain stands where it is; from the moving one
+    each place is moved back by its moving end's travel from where it is built (`chain.position`). Each run is one
+    box over every place it reaches (exact: a run's places are intervals that overlap as it rolls), the bend one box
+    from its nearest place to its farthest place's outside, the chain's full height and width (its ring's hole
+    filled: conservative). Every box stops `END_GAP` short of the bracket's port, as the chain does."""
+    from aicad.parts.frame import END_GAP
+
+    s = chain.spec
+    r, h, w, gap = s.r.value, s.outer_h.value, s.outer_w.value, END_GAP.value
+    b0, b1 = (chain.bend(q * mm).value for q in (q0, q1))  # the bend from the fixed end, b0 <= b1
+    if end == "moving":
+        at = chain.position.value
+        d0, d1 = b0 - q0 + at, b1 - q1 + at  # the bend, each place moved back to the moving end's built one: d1 <= d0
+        runs, bend = [(at - q1 + gap, d0, 0.0), (at + gap, d0, 2 * r)], (d1, d0 + r + h / 2)
+    else:
+        runs, bend = [(gap, b1, 0.0), (q0 + gap, b1, 2 * r)], (b0, b1 + r + h / 2)
+    out = [((x0, -w / 2, z0), (x1, w / 2, z0 + h)) for x0, x1, z0 in runs if x1 > x0]
+    return out + [((bend[0], -w / 2, 0.0), (bend[1], w / 2, 2 * r + h))]
+
+
+MOUNT_TOUCH = 1.0  # mm: a part this close to a bracket's box (`bracket_box`) as built holds that bracket (aicad's own)
+
+
+def bracket_box(chain, end: str) -> tuple[tuple, tuple]:
+    """W1 fix batch 5: the box `(low corner, high corner)`, in the chain's own frame as built, where its `end`
+    bracket ("fixed" or "moving") holds it: the chain's section from its bracket's port to its end `END_GAP` past
+    it, grown `MOUNT_TOUCH` all round. A part touching it that moves with the bracket is the chain's mount, as one
+    jointed to the port is (`DragChain.mounts`)."""
+    from aicad.parts.frame import END_GAP
+
+    s = chain.spec
+    r, h, w, gap, t = s.r.value, s.outer_h.value, s.outer_w.value, END_GAP.value, MOUNT_TOUCH
+    x, z = (chain.position.value, 2 * r) if end == "moving" else (0.0, 0.0)
+    return (x - t, -w / 2 - t, z - t), (x + gap + t, w / 2 + t, z + h + t)
 
 
 def extent_along(built: Built, qs, v, store: dict) -> tuple[float, float]:

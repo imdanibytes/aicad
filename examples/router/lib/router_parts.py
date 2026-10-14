@@ -4,9 +4,9 @@ from dataclasses import replace
 
 from aicad import *
 from aicad import hole
-from aicad.parts import C3D_201, MKS_DLC32, collet, stickout
+from aicad.parts import C3D_201, FERRULE_05, FERRULE_15, JST_XH, MKS_DLC32, collet, drag_chain, stickout
 
-from lib.stage import TOP, Plate
+from lib.stage import CARRIAGE_TOP, TOP, Plate
 
 GRID = [-125 * mm, -75 * mm, -25 * mm, 25 * mm, 75 * mm, 125 * mm]   # the table's M6 tapped grid, 50mm pitch
 FIX = 160 * mm                                                       # the spoilboard's four M5 screws, in its margin
@@ -99,7 +99,8 @@ class ClampCap(Part):
 
 
 class XPlate(Plate):
-    """The X plate: the moving plate, 245 tall, with four M5 taps for the Z bed's floor (±24 across, ±112 along)."""
+    """The X plate: the moving plate, 245 tall, with four M5 taps for the Z bed's floor (±24 across, ±112 along).
+    W1 Task 9b: in its back face, two M4 taps for the chain's riser and two for the cable mast."""
 
     def build(self):
         super().build()
@@ -107,12 +108,82 @@ class XPlate(Plate):
         self.z_taps = Holes(hole.tapped(M5), 9 * mm,
                             at=[xyz(x=sx * 24 * mm, y=sy * 112 * mm) for sx in (-1, 1) for sy in (-1, 1)]
                             ).through(self.plane)
+        self.back = Datum.frame(at=(0 * mm, 0 * mm, CARRIAGE_TOP), normal="-z")
+        self.riser_taps = Holes(hole.tapped(M4), 8 * mm, at=[xyz(x=x, y=RISER_TAPS_Y) for x in RISER_TAPS_X]
+                                ).through(self.back)
+        self.mast_taps = Holes(hole.tapped(M4), 10 * mm, at=[xyz(x=MAST_X, y=y) for y in BACK_TAPS]).through(self.back)
+
+
+CHAIN_SPEC = "IGUS_08_30_R48"  # X's chain: R48 for the spindle cable's 5 x 9mm, 30mm wide for both cables
+CHAIN = drag_chain(CHAIN_SPEC)
+SLOT_Z = 11 * mm            # the Z cable's slot across the chain from its middle (cables_ok(x.chain): stack's layout,
+                            # | CF10_4G15C | sep | CF10_4X05C |: it moves if the chain or its cables change)
+BACK_TAPS = (100 * mm, 115 * mm)   # X's plate's back-face taps for the mast, up X's y (its top edge at 122.5)
+RISER_TAPS_Y = 107.5 * mm   # and for the riser, 15mm under the top edge
+RISER_TAPS_X = (-52 * mm, -14 * mm)  # along X from the plate's centre (the riser's: its port at the plate's place)
+MAST_X = 52.5 * mm          # the mast's post along X from the plate's centre
+
+
+class ChainRiser(Part):
+    """W1 Task 9b: the 6061 riser under X's chain's moving bracket, jointed to it (`seat` on `chain.moving`: the
+    chain's mount, which turns proves clear of the chain's whole sweep once): a 6mm shelf under the bracket's 66mm,
+    from the plate's back face to the chain's far side, on a 6mm leg down the plate's back face with two M4 into it
+    (their heads on the leg's face toward the beam: the key comes in between the chain's runs), and a pad 60mm
+    behind the bracket with the junction for Z's motor cable on it (`z_join`, a JST_XH pair, n along the run: the
+    stock lead ends there, the chain cable goes on straight into the bracket on its slot). The igus bracket on the
+    shelf is bought, not modelled. In the chain's frame at its moving port: u along the runs, v across (+v toward
+    the beam's back), w up off the beam. `plate_v` is the plate's back face across, `screw_w` the screws' height
+    (XStage derives both from its layout)."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+    plate_v: Length = -39.5 * mm
+    screw_w: Length = -58.15 * mm
+
+    def build(self):
+        h, w = CHAIN.outer_h.value * mm, CHAIN.outer_w.value * mm
+        under = -h / 2  # the run's underside, the port at its section's middle
+        far = w / 2  # the chain's far side
+        self.shelf = Box(66 * mm, far - self.plate_v, 6 * mm).at(-33 * mm, (far + self.plate_v) / 2, under - 6 * mm)
+        leg_w = under - 6 * mm - (self.screw_w - 14 * mm)
+        self.leg = Box(66 * mm, 6 * mm, leg_w).at(-33 * mm, self.plate_v + 3 * mm, self.screw_w - 14 * mm)
+        self.pad = Box(12 * mm, 12 * mm, 4.5 * mm).at(-60 * mm, SLOT_Z, under)
+        self.seat_frame = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+x")
+        self.port("seat", self.seat_frame)
+        self.back = Datum.frame(at=(0 * mm, self.plate_v + 6 * mm, 0 * mm), normal="+y")
+        self.screws = Holes(hole.clearance(M4), at=[xyz(x=x, z=self.screw_w) for x in RISER_TAPS_X]
+                            ).through(self.back)
+        self.z_join_frame = Datum.frame(at=(-60 * mm, SLOT_Z, 0 * mm), normal="+x")
+        self.port("z_join", self.z_join_frame, hardware=JST_XH)
+
+
+class CableMast(Part):
+    """W1: a 6061 post up X's plate's back face beside Z's motor (two M4 into the plate, their heads toward the
+    beam) and a shelf over the motor, the spindle cable's clip under the shelf straight over the spindle (its span
+    rises and falls with Z, a straight line: 80mm of slack). In X's frame, placed at the plate's place."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.post = Box(15 * mm, 165 * mm, 12 * mm).at(MAST_X, 175 * mm, 1 * mm)  # X's y 92.5 to 257.5
+        self.shelf = Box(75 * mm, 8 * mm, 98 * mm).at(22.5 * mm, 256.5 * mm, 1 * mm)
+        self.back = Datum.frame(at=(0 * mm, 0 * mm, 1 * mm), normal="-z")
+        self.screws = Holes(hole.clearance(M4), at=[xyz(x=MAST_X, y=y) for y in BACK_TAPS]).through(self.back)
+        self.clip_frame = Datum.frame(at=(0 * mm, 247.5 * mm, 89 * mm), normal="-z")
+        self.port("clip", self.clip_frame)
+
+
+UPRIGHT_CLIPS = {"sp_top": (4.5 * mm, 205 * mm), "z_top": (3.5 * mm, 245 * mm)}  # each cable's radius and its y on
+# the upright's inner face: behind the beam (its back face at y 187: X_Y + the stage's DEPTH), 40mm apart
 
 
 class Upright(Part):
     """The left gantry upright, a 15 x 160 plate as tall as the beam's top (stock 15mm plate, one setup and a flip):
     four M5 counterbored from its outside into the beam's end, four M5 taps on its outside for the two foot brackets.
-    Its outer face at x = `x`; the beam's axis `axis_z` over the base."""
+    Its outer face at x = `x`; the beam's axis `axis_z` over the base. W1 Task 9b: a clip for each chain cable on its
+    inner face behind the beam (`UPRIGHT_CLIPS`: the cable's centre its radius off the face, n down the face: the
+    cable comes off the beam's top and drops down the face to the base)."""
 
     process = "cnc"
     material = "aluminium_6061"
@@ -130,6 +201,10 @@ class Upright(Part):
             setattr(self, f"bracket_taps_{tag}", Holes(hole.tapped(M5), 12 * mm,
                                                       at=[xyz(y=y + 12 * mm, z=24 * mm), xyz(y=y - 12 * mm, z=24 * mm)]
                                                       ).through(self.face))
+        for name, (r, y) in UPRIGHT_CLIPS.items():
+            setattr(self, f"{name}_frame", Datum.frame(at=(self.x + 15 * mm + r, y, self.height - 42.5 * mm),
+                                                       normal="-z"))
+            self.port(name, getattr(self, f"{name}_frame"))
 
 
 class FootBracket(Part):
@@ -169,3 +244,14 @@ class ControllerTray(Part):
                             at=[xyz(x=sx * 55 * mm, y=sy * 42 * mm) for sx in (-1, 1) for sy in (-1, 1)]
                             ).through(self.plate.top)
         self.port("standoffs", self.inserts)
+        # W1: the board's terminals (Decision 18: a board's connectors are no ports; its screw terminals are this
+        # example's, no drawing places them) for the chain cables, at its back edge (the tray's +x: its holes 82mm
+        # apart from 4mm in at its front, on a 100mm board, so 55mm from the tray's middle), 2mm off the edge and 2.4mm
+        # over the board, as the plotter's; each n back along its cable (the tray's +x, the world's +y)
+        pcb = 12 * mm + CONTROLLER.thickness.value * mm  # the tray's plate and standoffs, 6 + 6, then the board
+        for name, x, y, n, kind in (("z_motor", 57 * mm, -13 * mm, "+x", FERRULE_05),
+                                    ("spindle", 57 * mm, -5 * mm, "+x", FERRULE_15),
+                                    ("y_motor", 57 * mm, -22 * mm, "+x", FERRULE_05),  # W1 Step 7: Y's, beside them
+                                    ("x_motor", -47 * mm, -21 * mm, "-x", FERRULE_05)):  # X's, at the front edge
+            setattr(self, f"{name}_frame", Datum.frame(at=(x, y, pcb + 2.4 * mm), normal=n))
+            self.port(name, getattr(self, f"{name}_frame"), hardware=kind)

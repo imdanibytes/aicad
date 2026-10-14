@@ -1969,18 +1969,24 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
 
 def _belt_steps(part: Part, built: Built) -> None:
     """G2b: give each child `mech.Belt` its band, once every other child is placed (`kernel.belts.band_step`); a
-    belt in a Part that is not an Assembly is `bad-belt`."""
+    belt in a Part that is not an Assembly is `bad-belt`. W1: a `Cable` its body (`kernel.cables.cable_step`)."""
     belts = [c for c in part.children.values() if getattr(type(c), "solved_by_owner", False)]
     if not belts:
         return
     from aicad.kernel.belts import band_step
+    from aicad.kernel.cables import cable_step, is_cable
     from aicad.kits.mech.belt import BeltError
+    from aicad.parts.cables import CableError
 
     for belt in belts:
         if not isinstance(part, Assembly):
-            raise BeltError(f"{belt.path} belongs in an Assembly's build(), beside the parts it wraps",
-                            source=belt.source)
-        band_step(built, belt)
+            error = CableError if is_cable(belt) else BeltError
+            raise error(f"{belt.path} belongs in an Assembly's build(), beside the parts it "
+                        f"{'runs between' if is_cable(belt) else 'wraps'}", source=belt.source)
+        if is_cable(belt):
+            cable_step(built, belt)
+        else:
+            band_step(built, belt)
 
 
 def _cut_step(built: Built, cut: Cut, cache, stats: dict | None) -> None:

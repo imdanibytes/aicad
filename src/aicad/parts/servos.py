@@ -3,6 +3,7 @@
 import dataclasses
 import math
 
+from aicad.cards._core import Source, sourced
 from aicad.catalog import M2
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder, Holes
@@ -14,16 +15,20 @@ from aicad.parts.data import _plain
 from aicad.parts.drive_data import SG90, HornSpec, ServoSpec, horn, servo as servo_lookup
 from aicad.process import MATERIALS
 
+LEAD_UP = sourced(4 * mm, Source("a micro servo's lead exit", "the case's far end from the shaft, 4mm over its base",
+                                 "typical", note="assumed: no drawing places it (W1 spec §2: typical)"))
+
 
 class Servo(Part):
     """A micro servo (`Servo("SG90")`, `Servo("MG90S")`): origin on the output shaft's axis at the body's base, +z up
     to the shaft; the body along x (the shaft `shaft_from_end` from its −x end), the tabs across x at `tab_under`, the
     spline's boss up to `shaft_h`. Ports `tabs` (the two tab holes, M2, at the drawn Ø2.0 as an M2 bolt's own "close"
     hole, so `screw_fits` and `reach` take them), `shaft` (the spline's top on the axis, n +z:
-    `joint(self.servo.shaft, self.horn.hub)`), `base` (n −z). The tab's height spreads 15.9 to 17mm across makers
-    (`spec.tab_under.tolerance`): slot or clear the holes. Its material is an effective density, so the body weighs
-    the datasheet's mass: `servo` (the SG90's 9g) or `servo_mg90s` (its 13.4g), by `spec.name`; another spec reads
-    `servo` (give your own `material` for its mass)."""
+    `joint(self.servo.shaft, self.horn.hub)`), `base` (n −z), `lead` (W1: where its cable leaves, the case's far end
+    from the shaft `LEAD_UP` over its base, n +x, typical: a `Cable`'s end). The tab's height spreads 15.9 to 17mm
+    across makers (`spec.tab_under.tolerance`): slot or clear the holes. Its material is an effective density, so the
+    body weighs the datasheet's mass: `servo` (the SG90's 9g) or `servo_mg90s` (its 13.4g), by `spec.name`; another
+    spec reads `servo` (give your own `material` for its mass)."""
 
     process = "none"
     spec: ServoSpec = SG90
@@ -54,9 +59,12 @@ class Servo(Part):
         self.tab_holes = Holes(clearance(drawn, "close"), at=[xyz(x=xc - half, y=0 * mm), xyz(x=xc + half, y=0 * mm)]
                                ).through(self.tab_plane)
         self.shaft_frame = Datum.frame(at=(0 * mm, 0 * mm, _plain(s.shaft_h)), normal="+z")
+        # W1: where its lead leaves, the case's far end from the shaft, LEAD_UP over its base, n out (typical)
+        self.lead_frame = Datum.frame(at=(L - end, 0 * mm, _plain(LEAD_UP)), normal="+x")
         self.port("tabs", self.tab_holes, hardware=M2)
         self.port("shaft", self.shaft_frame, hardware=s)
         self.port("base", self.body.bottom)
+        self.port("lead", self.lead_frame)
 
 
 class ServoHorn(Part):

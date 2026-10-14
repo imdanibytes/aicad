@@ -242,6 +242,8 @@ class Stage(Assembly):
     def chains(self):
         return ()
 
+    motor_turn = 0 * deg  # W1: the motor turned about its shaft, its lead's exit with it
+
     def build(self):
         lay = self.layout()
         self.bed = self.make_bed(lay)
@@ -261,7 +263,7 @@ class Stage(Assembly):
         self.coupler = Coupler(6.35 * mm, 8 * mm, kind="slit")
         joint(self.screw.motor_tip, self.coupler.seat_b, turn=COUPLER_TURN)
         self.motor = Nema(23, model=self.model)
-        joint(self.coupler.seat_a, self.motor.shaft_tip)
+        joint(self.coupler.seat_a, self.motor.shaft_tip, turn=self.motor_turn)
         self.extras(lay)
         self.slide = mech.Slide(self.plate, along="+x", range=(-self.stroke / 2, self.stroke / 2), at=self.pos,
                                 carried=[self.carriages, self.nut, *self.extra_carried()],

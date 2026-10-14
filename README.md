@@ -130,6 +130,7 @@ Each is an aicad project built clean in CI; [The examples](docs/guide/examples.m
 - [Belts and drives](docs/guide/belts-and-drives.md): GT2 belts, sizing the motor, rod sag, a servo pen lift.
 - [Frame strength](docs/guide/frame-strength.md): `holds()`, a printed frame's loads as a frame of beams; `fdm.split`.
 - [Ball screws and a router](docs/guide/router.md): ball-screw axes, spindles, the cut force, the working area, feet.
+- [Cable runs](docs/guide/cables.md): a machine's cables through its drag chains, checked, cut to length and drawn as a harness.
 - [Skills](docs/guide/skills.md): the skills, the Check items a build lists, and reading them from the CLI and over MCP.
 - [The CLI](docs/guide/cli.md): every command and the options they share; the spec cards.
 - [Use with Claude Code](docs/guide/claude-code.md): the plugin, the MCP server, its tools, resources and prompts.

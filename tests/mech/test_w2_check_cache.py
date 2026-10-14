@@ -609,3 +609,54 @@ def test_a_clips_clear_reruns_when_a_neighbour_moves_into_it(tmp_path):
     assert not clear.passed and "runs into wall" in clear.message, clear.message
     assert any(m.endswith("cables_ok(sub.mid): clear") for m in _measured(into)), into.check_cache
     assert {c.name: c for c in out.checks}["cables_ok(sub.mid): clear"].passed
+
+
+PLACED = """\
+from aicad import Assembly, Box, Datum, Part, mm, xyz
+from aicad.parts import FERRULE_15, JST_XH, Cable, Clip, cables_ok
+
+AXIS = 4.7 + 4.5
+
+
+class Base(Part):
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(900 * mm, 200 * mm, 12 * mm).at(0 * mm, 0 * mm, -12 * mm)
+        self.j_frame = Datum.frame(at=(300 * mm, 0 * mm, AXIS * mm), normal="-x")
+        self.port("j", self.j_frame, hardware=JST_XH)
+        self.t_frame = Datum.frame(at=(-150 * mm, 0 * mm, AXIS * mm), normal="+x")
+        self.port("t", self.t_frame, hardware=FERRULE_15)
+
+
+class Sub(Assembly):
+    def build(self):
+        self.base = Base()
+        self.sp = Cable("CF10_4G15C", ends=(self.base.j, self.base.t))
+
+    def checks(self):
+        yield from cables_ok(self, by=[])
+
+
+class Top(Assembly):
+    def build(self):
+        self.s1 = Sub()
+{z}
+
+
+__main_part__ = Top
+"""
+SECOND = "        self.s2 = Sub().at(0 * mm, 400 * mm, 0 * mm)"
+
+
+def test_a_sub_assemblys_span_line_never_replays_a_class_count_stale(tmp_path):
+    """Fix E2's re-review Important 2 (probes/e2/cache_placed.py): Sub's own cables_ok proposes a clip in Sub's build();
+    the root placing a second Sub left Sub's subtree, its key, unchanged, and the span line replayed without the
+    "every Sub gets it" note a fresh build printed (it counted the class's instances up to the root). The line reads
+    only what is below its node: a cached build equals a fresh one as Subs come and go."""
+    added, removed = _sequence(tmp_path, PLACED, SECOND, {"z": False}, [{"z": True}, {"z": False}])
+    spans = [c for c in added.checks if c.name == "cables_ok(sp): span"]
+    assert len(spans) == 2 and all(not c.passed for c in spans), [c.message for c in spans]
+    assert all(c.message.startswith("fix: add a clip on base's +z face: self.sp_c1 = Clip(") for c in spans), \
+        [c.message for c in spans]

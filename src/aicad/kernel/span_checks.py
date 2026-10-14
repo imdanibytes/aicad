@@ -880,9 +880,9 @@ def _item(m, stop):
 
 def _fix_text(node, ask, view, k: int, o: Offer, names: list, warns=()) -> str:
     """One offered clip as lines to paste (W2 spec §8): the Clip line, in the host's assembly's build (exported where a
-    member is declared above it; a class placed more than once gets it in each: E's re-review m3), and its name in each
-    member's via after the stop it follows there; what it was checked for, and what its rules or the spans it makes
-    will warn (`warns`: the spans', E's re-review m1)."""
+    member is declared above it; a class placed more than once below the node gets it in each: E's re-review m3), and
+    its name in each member's via after the stop it follows there; what it was checked for, and what its rules or the
+    spans it makes will warn (`warns`: the spans', E's re-review m1)."""
     name = names[k]
     at = ", ".join(f"{a}={v:g}*mm" for a, v in zip("xyz", o.at) if v is not None)
     fix = f", fix=\"{o.fix}\"" if o.fix else ""
@@ -892,7 +892,7 @@ def _fix_text(node, ask, view, k: int, o: Offer, names: list, warns=()) -> str:
             f"{fix})")
     exported = any(o.holder is not m.owner for m in ask.members)
     where = f", in {type(o.holder).__name__}'s build()" if o.holder is not ask.cable.owner or exported else ""
-    placed = _placed(o.holder)
+    placed = _placed(node.part, o.holder)
     if placed > 1:
         where += f" (every {type(o.holder).__name__} gets it: the class is placed {placed} times)"
     if exported:
@@ -920,12 +920,11 @@ def _fix_text(node, ask, view, k: int, o: Offer, names: list, warns=()) -> str:
             f"clear of its neighbours{said}).")
 
 
-def _placed(part) -> int:
-    """How many parts of `part`'s class the model holds (`part` itself among them)."""
-    root = part
-    while root.owner is not None:
-        root = root.owner
-    count, todo = 0, [root]
+def _placed(top, part) -> int:
+    """How many parts of `part`'s class `top` (the checking node's part) holds, `part` itself among them: only what is
+    below the node, which its check cache key covers (a class placed again above it is out of the check's sight: fix
+    E2's re-review Important 2)."""
+    count, todo = 0, [top]
     while todo:
         p = todo.pop()
         count += type(p) is type(part)

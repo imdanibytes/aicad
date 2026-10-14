@@ -133,6 +133,33 @@ def test_build_text_starts_with_a_short_part_tree(enclosure, capsys):
     assert status.startswith("ok — ")
 
 
+def test_build_brief_is_the_counts_line_and_the_findings(enclosure, capsys):
+    """Probe FINDINGS quick fix 10: 44 of 149 builds filtered the part tree out with grep, and `cut -c1-300` cut off
+    fixes. `--brief` prints the counts line and the warnings in full, no part tree, info rows or skills blocks."""
+    code, out, _ = _run(capsys, "build", "parts/enclosure.py", "--brief")
+    assert code == 0
+    lines = out.splitlines()
+    assert lines[0] == "ok — 0 checks passed, 2 warnings, 1 info"
+    assert [line.split()[2] for line in lines[1:]] == ["warning", "warning"], out
+    assert "move the body into its own Part and make enclosure an Assembly (a Part with child parts is an error from M3)" in out
+    assert "unused-port" not in out and "skills:" not in out and "check designing" not in out
+    assert "enclosure.lid  thickness" not in out
+
+
+def test_build_brief_keeps_the_failures_and_the_exit_code(mixed, capsys):
+    code, out, _ = _run(capsys, "build", "parts/bad.py", "--brief")
+    assert code == 1
+    lines = out.splitlines()
+    assert lines[0].startswith("FAILED — ") and "[incomplete]" not in out
+    assert any("user-code-error" in line and "parts/bad.py:8" in line for line in lines), out
+
+
+def test_build_brief_json_is_unchanged(enclosure, capsys):
+    _, brief = _json(capsys, "build", "parts/enclosure.py", "--brief")
+    _, full = _json(capsys, "build", "parts/enclosure.py")
+    assert {**brief, "cache": None} == {**full, "cache": None}  # the second build is a cache hit
+
+
 def test_build_json_is_the_build_result(enclosure, capsys):
     code, reply = _json(capsys, "build", "parts/enclosure.py")
     assert code == 0

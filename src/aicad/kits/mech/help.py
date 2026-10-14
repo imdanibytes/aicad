@@ -224,6 +224,8 @@ _LINES = (
     "slides' positions, or in any_of([...])",
     "    mech.Follower(part, along=\"+z\", rides_on=swing), mech.lifts(servo, follower)   a part the swing lifts, and "
     "the servo's torque for it",
+    "    cables_ok(self, by=[slide, swing])   in by=, not at=: the motions that move the cables' ends, clips and "
+    "chains, each kept by build(); it samples the swing's turn (aicad help cables)",
     "    self.port(\"lift\", swing)   a sub-assembly exports it, as it does a Slide (aicad help addressing)",
     "  takes no Swing yet (each refuses one, naming what it takes):",
     "    mech.covers(tip, area, by=[...])   Slides only: a tip's reach over a swing's arc is not checked",

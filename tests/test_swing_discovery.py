@@ -6,12 +6,13 @@ from pathlib import Path
 
 import pytest
 
-from aicad import deg, mm, reach, s
+from aicad import Assembly, cables_ok, deg, mm, reach, s
 from aicad.errors import AicadError
 from aicad.help_pages import topic_text
 from aicad.kits import mech
-from aicad.parts import Idler, Nema, Pulley
+from aicad.parts import Cable, Idler, Nema, Pulley
 from tests.mech.test_swing import PenLift
+from tests.mech.test_w1_sweep_fixes import Arm, Block
 
 GUIDE = Path(__file__).parents[1] / "docs" / "guide" / "gears.md"
 
@@ -41,8 +42,8 @@ def _section(text: str) -> str:
 def test_help_gears_has_the_table():
     section = _section(topic_text("gears"))
     for words in ("mech.turns(self, swing)", "mech.turns(self, [swing, follower])", "at=swing.to(",
-                  "mech.lifts(servo, follower)", "takes no Swing yet", "covers(", "drives(", "tensioner=",
-                  "two joints"):
+                  "mech.lifts(servo, follower)", "cables_ok(self, by=[slide, swing])", "takes no Swing yet", "covers(",
+                  "drives(", "tensioner=", "two joints"):
         assert words in section, words
 
 
@@ -50,8 +51,8 @@ def test_the_guide_has_the_table():
     text = GUIDE.read_text(encoding="utf-8")
     rows = [line for line in text.splitlines() if line.startswith("| ")]
     table = "\n".join(rows)
-    for words in ("`mech.turns(self, swing)`", "at=swing.to(", "mech.covers(", "mech.drives(", "tensioner=",
-                  "two joints", "Not yet"):
+    for words in ("`mech.turns(self, swing)`", "at=swing.to(", "`cables_ok(self, by=[slide, swing])`", "mech.covers(",
+                  "mech.drives(", "tensioner=", "two joints", "Not yet"):
         assert words in table, words
 
 
@@ -60,6 +61,25 @@ def test_what_takes_a_swing_takes_one(rig):
     assert mech.turns(r, swing) and mech.turns(r, [swing, pen])
     assert reach(r.servo.tabs, at=swing.to(20 * deg))
     assert mech.lifts(r.servo, pen)
+
+
+class Cabled(Assembly):
+    """An arm on a swing with a cable from its tip to a still block (tests/mech/test_w1_sweep_fixes.py's parts)."""
+
+    def build(self):
+        self.base = Block().at(0 * mm, -150 * mm, 0 * mm)
+        self.arm = Arm().at(0 * mm, 0 * mm, 20 * mm)
+        self.swing = mech.Swing(self.arm, about=self.arm.pivot, range=(-60 * deg, 60 * deg), at=0 * deg)
+        self.cable = Cable("CF9_4X05", ends=(self.arm.tip, self.base.lead))
+
+
+def test_cables_ok_takes_a_swing_in_by_not_at():
+    r = Cabled().record()
+    assert cables_ok(r, by=[r.swing])
+    with pytest.raises(AicadError) as exc:
+        cables_ok(r, by=[r.swing.to(10 * deg)])
+    assert exc.value.message.startswith("cables_ok by= lists the motions that move the cables' ends (mech.Slide, "
+                                        "mech.Swing"), exc.value.message
 
 
 @pytest.mark.parametrize("call, words", [

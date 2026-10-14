@@ -194,9 +194,10 @@ Bought-in parts (motors, couplers, lead screws, rods, linear and ball bearings, 
 sourced sizes: aicad catalog lm8uu. How faces, patterns and points are named: aicad://reference/addressing.
 project.toml's keys (the printer, fits, materials), each with its default: aicad://reference/project; every
 reference page, a line each: aicad://reference.
+To find a name or a rule, call `find` (one search over every reference page, exported name, skill, guide and
+example) before grepping or reading aicad's Python.
 Start with the designing-an-object skill (aicad://skills/designing-an-object); a build's reply lists the skills that
-apply and their Check items: answer each. To find a name or a rule, call `find` (one search over every reference
-page, exported name, skill, guide and example) before grepping or reading aicad's Python. aicad://reference/frames explains u, v and n; aicad://reference/lints the
+apply and their Check items: answer each. aicad://reference/frames explains u, v and n; aicad://reference/lints the
 lints."""
 
 # --- parameter types (their descriptions reach the AI through the tool schema) --------------------------

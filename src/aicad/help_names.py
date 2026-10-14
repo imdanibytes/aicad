@@ -225,8 +225,7 @@ def _first_line(obj) -> str:
     doc = getattr(obj, "__doc__", None)
     if not isinstance(doc, str) or not doc.strip():
         return ""
-    first = inspect.cleandoc(doc).split("\n\n")[0].replace("\n", " ")
-    return first
+    return inspect.cleandoc(doc).split("\n\n")[0].replace("\n", " ")
 
 
 def _cut(line: str, width: int = MEMBER_WIDTH) -> str:
@@ -341,7 +340,8 @@ def name_text(name: str) -> str:
     found = resolve(name)
     if len(found) == 1:
         return "\n".join(page(*found[0]))
-    lines = [f"{name} names {len(found)} things: " + ", ".join(f"{shown} ({importing})" for shown, importing, _ in found)]
+    lines = [f"{name} names {len(found)} things: "
+             + ", ".join(f"{shown} ({importing})" for shown, importing, _ in found)]
     for item in found:
         lines += ["", *page(*item)]
     return "\n".join(lines)

@@ -54,9 +54,8 @@ def test_a_word_finds_its_name_page_first_then_every_kind_of_source(capsys):
     assert hits[0].group("label") == "help mech.Swing"
     labels = [m.group("label") for m in hits]
     assert any(label.startswith("help ") and label.split(" ")[1] in {n for n, _, _ in TOPICS} for label in labels)
-    assert any(label.startswith("skill building-mechanisms") for label in labels)
-    every = {h["source"].split("/")[0] for h in find(["Swing"], limit=None)["hits"]}
-    assert {"docs", "examples"} <= every, every
+    every = {h["source"].split("/")[0].split(" ")[0] for h in find(["Swing"], limit=None)["hits"]}
+    assert {"help", "skill", "docs", "examples"} <= every, every
 
 
 @pytest.mark.parametrize("words", [["Swing"], ["tensioner"], ["nut", "trap"], ["drag", "chain"], ["Source"]])

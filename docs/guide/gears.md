@@ -161,6 +161,7 @@ A `mech.Swing` is a part turned about an axis over a range, a servo's horn: `mec
 | `mech.turns(self, swing)`, `mech.turns(self, [swing, follower])` | Yes: its whole range, each `mech.Follower` solved at each sample (no `over=`, no `allow=`) |
 | `reach(..., at=swing.to(20*deg))` | Yes: a position inside its range, alone, in a list with slides' positions, or in `any_of([...])` |
 | `mech.Follower(part, along="+z", rides_on=swing)`, `mech.lifts(servo, follower)` | Yes: a part the swing lifts, and the servo's torque for it |
+| `cables_ok(self, by=[slide, swing])` | Yes: in `by=`, not `at=`, with the other motions that move the cables' ends, clips and chains, each kept by `build()`; it samples the swing's turn |
 | `self.port("lift", swing)` | Yes: a sub-assembly exports it, as it does a Slide |
 | `mech.covers(tip, area, by=[...])` | Not yet: Slides only, so a tip's reach over a swing's arc is not checked |
 | `mech.drives(motor, load, ...)` | Not yet: a Train or a Slide that a belt or a lead screw moves; no joint torque from a force at the tip, so write a `check()` of it |

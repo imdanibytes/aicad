@@ -11,6 +11,7 @@ import numpy as np
 
 from aicad.cards._core import Source
 from aicad.checks import FAIL, PASS, Input
+from aicad.core.directions import direction_name
 from aicad.core.part import port_origin
 from aicad.core.units import Quantity
 from aicad.errors import AicadError
@@ -331,6 +332,44 @@ def _no_length(node, decl, f: Facts) -> str | None:
     return "; ".join(spans) if spans else None
 
 
+U_TURN = 0.5  # cos 60deg: a cable that runs at an end within 60deg of back along its chord turns back there
+
+
+def _flipped_n(port) -> str:
+    normal = getattr(port_origin(port).ref, "normal", None)
+    return "its n reversed" if normal is None else f"n={direction_name(tuple(-c for c in normal))}"
+
+
+def _u_turns(node, decl, f: Facts) -> str:
+    """`"<sentence>; "` per end of the cable (a terminal or a junction) whose n sends it back the way it came as built
+    (the W2 baseline cable probe's stuck point 3), each naming the n to give; or "". It comes first in the failing
+    rule's message: a U-turn's only other sign is a turn or a length that fails."""
+    from aicad.parts.cables import end_sense
+
+    cable, spans = decl.cable, f.solved.free
+    name, out = rel(node, cable), []
+    for free, i, port in ((spans[0], 0, cable.ends[0]), (spans[-1], 1, cable.ends[1])) if spans else ():
+        stop = free.stop_a if i == 0 else free.stop_b
+        if stop[0] != "port" or stop[1] is not port:
+            continue
+        chord = np.subtract(free.way_b.point, free.way_a.point)
+        size = float(np.linalg.norm(chord))
+        run = (free.way_a if i == 0 else free.way_b).direction
+        if size < 1e-6 or float(np.dot(run, chord)) / size > -U_TURN:
+            continue
+        n = _flipped_n(port)
+        if i == 0:
+            out.append(f"{name} leaves {free.a} along its n, away from {free.b}, and turns back: point n toward "
+                       f"{free.b} ({n})")
+        elif end_sense(cable) > 0:
+            out.append(f"{name} arrives at {free.b} along its n, back toward {free.a}, and turns back: a junction's n "
+                       f"is the way the run goes on ({n})")
+        else:
+            out.append(f"{name} arrives at {free.b} from behind it and turns back: a terminal's n points out toward "
+                       f"its cable ({n})")
+    return "".join(s + "; " for s in out)
+
+
 def _turn(node, decl, f: Facts):
     cable, spec = decl.cable, decl.cable.spec
     for free, s in f.unsolved:
@@ -345,7 +384,7 @@ def _turn(node, decl, f: Facts):
             fix = (f"a turn this sharp needs {_mm(need)}: move {move} {_mm(need - have)} further from {other}, or "
                    f"turn its port toward it" if need is not None else
                    f"no distance along that line gives one: turn {move}'s port (its n) toward {other}")
-        message = (f"{_span_text(free)} can't turn at R{free.radius:g} "
+        message = (f"{_u_turns(node, decl, f)}{_span_text(free)} can't turn at R{free.radius:g} "
                    f"({'k_moving' if free.moving else 'k_fixed'} {k.value:g}·{spec.od.value:g}mm, {k.source.title}) "
                    f"+ D/2 {round(free.radius - k.value * spec.od.value, 6) + 0.0:g}mm ({cr.AICAD_INNER.title}) "
                    f"{where}: "
@@ -964,7 +1003,8 @@ def _reaches(node, decl, f: Facts):
         return PASS, f"{rel(node, cable)} is cut to length (its length line): no fixed length to reach", None, ()
     unsolved = _no_length(node, decl, f)
     if unsolved:  # never a chord: no need to compare
-        return FAIL, (f"{rel(node, cable)} has no path to measure where {unsolved}: a span that can't turn has no "
+        return FAIL, (_u_turns(node, decl, f)
+                      + f"{rel(node, cable)} has no path to measure where {unsolved}: a span that can't turn has no "
                       f"length (aicad never counts its chord), so its reach is not checked: the turn line's fix "
                       f"first"), None, ()
     ends = end_terms(cable)
@@ -980,7 +1020,8 @@ def _reaches(node, decl, f: Facts):
             near = next((port_origin(p).owner for p in cable.ends if is_exit(p)), port_origin(cable.ends[0]).owner)
             fix = f"a junction nearer {rel(node, near)} and an extension Cable from it"
         looped = f" and its {_mm(loop)} loop" if loop else ""
-        return FAIL, (f"{rel(node, cable)} is too short {where}: {_mm(need)} needed (its path at its worst, the "
+        return FAIL, (_u_turns(node, decl, f)
+                      + f"{rel(node, cable)} is too short {where}: {_mm(need)} needed (its path at its worst, the "
                       f"sampling bound in, its ends' {_mm(sum(e[1] for e in ends))}{looped}), {words}: {fix}"), None, ()
     return PASS, (f"{rel(node, cable)} reaches {where}: {_mm(need)} needed of {words}; {_mm(have - need)} over: a coil "
                   f"to stow"), None, ()
@@ -1034,7 +1075,8 @@ def _length(node, decl, f: Facts):
     cable, spec = decl.cable, decl.cable.spec
     unsolved = _no_length(node, decl, f)
     if unsolved:  # no record: the cut list is never written from a chord
-        return FAIL, (f"{rel(node, cable)}: no length where {unsolved}: a span that can't turn has no length (aicad "
+        return FAIL, (_u_turns(node, decl, f)
+                      + f"{rel(node, cable)}: no length where {unsolved}: a span that can't turn has no length (aicad "
                       f"never counts its chord), so no cut: the turn line's fix first"), None, ()
     t = length_terms(cable, f)
     worst, shortest = extreme_pose(decl, f), extreme_pose(decl, f, shortest=True)

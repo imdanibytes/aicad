@@ -35,7 +35,7 @@ from aicad.core.graph import ModelError, Ref
 from aicad.core.part import Part, PartPattern, Port
 from aicad.core.units import Quantity, mm, record_text, require, value_text
 from aicad.diagnostics import filter_text, partial_text
-from aicad.errors import AicadError, _plain, caller_source
+from aicad.errors import AicadError, _plain, _text, caller_source
 
 PASS = "pass"
 FAIL = "fail"
@@ -1165,7 +1165,12 @@ def check(name: str, ok: bool, measured=None, expected=None) -> Check:
     source = caller_source()
     if not isinstance(name, str) or not name:
         raise ModelError(f"check() needs a non-empty name, got {value_text(name)}", code="bad-check-args", source=source)
-    return Check(bool(ok), measured, expected, name=name, source=source)
+    # probe FINDINGS quick fix 15 (the SCARA put its numbers into check names): a pass reads what it measured, as a
+    # failure does, and --checks lists it
+    said = [f"{what} {_text(value)}" for what, value in (("measured", measured), ("expected", expected))
+            if value is not None]
+    return Check(bool(ok), measured, expected, name=name, source=source,
+                 note=f"passed: {', '.join(said)}" if said else None)
 
 
 # G2b: the evaluated tree's mass reader while `run_checks` runs (`aicad.kernel.mass.MassReader`), else None

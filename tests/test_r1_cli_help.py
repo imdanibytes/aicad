@@ -78,7 +78,7 @@ def test_a_target_relative_to_root_still_builds(enclosure, capsys):
 def test_a_target_in_neither_place_is_still_no_such_file(enclosure, capsys):
     code, out, _ = _run(capsys, "build", "parts/nope.py", "--root", "project/enclosure")
     assert code == 1
-    assert "parts/nope.py  error  bad-target  no such file" in out
+    assert "parts/nope.py  error  bad-target  no such file: paths are relative to --root project/enclosure" in out, out
 
 
 def test_the_root_relative_file_wins_when_both_exist(enclosure, tmp_path, capsys):

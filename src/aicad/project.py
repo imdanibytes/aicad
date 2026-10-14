@@ -342,8 +342,13 @@ def _pick(module, file: str, name: str | None) -> type[Part]:
 
 
 def _load(file: str, name: str | None, path: Path, root: Path) -> type[Part]:
-    if not path.is_file():
-        raise ProjectError("no such file", path=file)
+    if not path.is_file():  # probe FINDINGS quick fix 4: where it looked, so the next path is right
+        try:
+            shown = root.relative_to(Path.cwd()).as_posix() or "."
+        except ValueError:
+            shown = str(root)
+        raise ProjectError(f"no such file: paths are relative to --root {shown}, else to the working directory",
+                           path=file)
     return _pick(_import(path, root, file), file, name)
 
 

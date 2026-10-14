@@ -1,0 +1,33 @@
+kind	item	qty	notes	file
+made, printed (PETG)	anchor	1	toolhead cables' anchor on the back top beam, 50 x 24 x 8mm, 11g	exports/print/core_x_y.anchor.stl
+made, printed (PETG)	bedterm	1	bed cable's terminal on the back bottom beam, 30 x 50 x 8mm, 14g	exports/print/core_x_y.bedterm.stl
+made, printed (ASA)	mount_a, mount_b	2	XY motor mounts (A rise 15mm, B rise 25mm), 70 x 67.5 x 20 / 30mm, 58g	exports/print/core_x_y.mount_{a,b}.stl
+made, printed (ASA)	toolhead	1	toolhead carriage, hot end and belt clamps, 48 x 44 x 53.5mm, 49g	exports/print/core_x_y.toolhead.stl
+made, printed (ASA)	zbrk_l, zbrk_r, zbrk_b	3	Z motor brackets, 49 x 68 x 28mm, 20g	exports/print/core_x_y.zbrk_*.stl
+made, machined (6061)	front_l, front_r	2	front-corner idler stands, 70 x 63 x 6mm plate	exports/machine/core_x_y.front_{l,r}.step
+made, machined (6061)	end_l, end_r	2	gantry end blocks, 116 x 52|58 x 20mm	exports/machine/core_x_y.end_{l,r}.step
+made, machined (6061)	carrier	1	bed carrier, 6mm plate with three tongues, 370 x 398 x 52mm, 1.29kg	exports/machine/core_x_y.carrier.step
+made, turned (steel)	stud_fl_lo, stud_fl_hi, stud_fr_lo, stud_fr_hi	4	front idler posts: dia 13 shoulder 21.5mm, high ones necked dia 7 x 10mm, 5mm pin; 3 x M3 tapped	exports/machine/core_x_y.stud_*.step
+made, turned (steel)	axle_gl, axle_gr, axle_gr2	3	gantry idler axles: dia 12 x 6 foot, 5mm pin, 2 x M3 tapped	exports/machine/core_x_y.axle_*.step
+bought	HFS5-2020 extrusion	14	lengths mm: 373 x4, 430 x4, 396 x4, 390 x1, 280 x1 (the X beam)	
+bought	HBLFSN5 corner bracket	20	with 2 HNTT5-5 T-nuts each (40 of the 70 T-nuts)	
+bought	HNTT5-5 T-nut	70		
+bought	MGN12 rail	6	300mm x2 (Y), 270mm x1 (X), 310mm x3 (Z)	
+bought	MGN12H carriage	6		
+bought	NEMA 17, 40mm	5	2 XY, 3 Z	
+bought	GT2 20T pulley, 6mm belt	2	on the XY motors	
+bought	GT2 20T toothed idler, 5mm bore	6		
+bought	F695 flanged ball bearing	4	two smooth-idler stacks on the belts' backs	
+bought	GT2 belt, 6mm	2	cut 1328mm each (open belt, sold by the 100mm: 1.4m x2)	
+bought	Tr8x2 lead screw, 305mm	3		
+bought	T8 flange nut	3		
+bought	5 x 8mm shaft coupler	3		
+bought	hot end, V6-class, with heatsink fan	1	envelope: 62mm tip to top, 28mm shroud (assumed)	
+bought	4010 blower	1	part-cooling fan envelope (assumed)	
+bought	heated bed, 235 x 235mm	1	4mm aluminium plate + silicone heater, 6mm in all, 0.89kg (assumed)	
+bought	CF9_4X05 cable	0.4m	toolhead power, cut 400mm	
+bought	CF9_INI_4X034 cable	0.4m	toolhead signal, cut 400mm	
+bought	CF10_4G15C cable	0.4m	bed power, cut 400mm	
+bought	JST XH terminal	4		
+bought	ferrule 1.5mm2	8		
+bought	screws, by group (not by piece: one group is a pattern of screws)		M3x8 9 groups, M3x10 7, M3x12 5, M3x35 1, M5x8 2, M5x10 42, M5x12 7, M5x25 2, M5x35 2	

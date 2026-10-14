@@ -62,3 +62,34 @@ def test_every_seeded_row_names_its_sources_and_keeps_its_windows():
                 assert pair[0] is None or pair[0].value <= pair[1].value, (spec.name, what)
         if isinstance(spec, ClipSpec) and spec.seat == "bore":
             assert spec.axis_fixed > 0, spec.name
+
+
+FULL = {"hole": (6 * mm, 7 * mm), "panel": (1 * mm, 3 * mm), "footprint": (20 * mm, 20 * mm), "height": 25 * mm,
+        "tie_max": 4.8 * mm, "fixing": 4.3 * mm, "bundle": (None, 8 * mm), "opening": 8 * mm, "width": 12 * mm,
+        "edge": (1 * mm, 3 * mm), "slot": 6 * mm, "head": 18 * mm}
+
+
+@given(st.sampled_from(sorted(f for f in cd.FAMILIES if cd.FAMILIES[f][0])), st.data())
+def test_a_row_of_your_own_missing_what_its_family_needs_is_refused_naming_it(family, data):
+    """W2 fix (T2 I4): whichever field its family needs is left out, the row is refused at its line naming that field,
+    never taken with it None (a crash or a cable on the face later); with all of them it is taken, its drawing's
+    other sizes given (a push mount's envelope behind, an edge's height, a P-clip's strap and tab)."""
+    needs = cd.FAMILIES[family][0]
+    args = {k: FULL[k] for k in needs}
+    mine = ClipSpec(name="MINE", family=family, **args)
+    assert mine.width is not None or family not in ("push", "edge", "t_slot", "p_clip")
+    assert mine.height is not None or family in ("p_clip",)
+    left = data.draw(st.sampled_from(needs))
+    del args[left]
+    with pytest.raises(PartError, match=rf"ClipSpec MINE: a {family} clip needs {left}="):
+        ClipSpec(name="MINE", family=family, **args)
+
+
+@given(st.floats(-100, 200, allow_nan=False), st.floats(-100, 200, allow_nan=False))
+def test_a_temperature_window_is_taken_only_lowest_first(a, b):
+    args = dict(name="MINE", family="adhesive_base", footprint=(20 * mm, 20 * mm), height=4 * mm, tie_max=4 * mm)
+    if a <= b:
+        assert [t.value for t in ClipSpec(**args, temp=(a, b)).temp] == [a, b]
+    else:
+        with pytest.raises(PartError, match=r"temp is \(lowest, highest\) in °C"):
+            ClipSpec(**args, temp=(a, b))

@@ -21,7 +21,7 @@ from aicad.core.sketch import Sketch
 from aicad.core.units import Quantity, mm, value_text
 from aicad.core.xyz import PartPoint
 from aicad.errors import AicadError, caller_source
-from aicad.parts.clip_data import CLIPS, TIES, ClipSpec, TieSpec, clip
+from aicad.parts.clip_data import CLIPS, EDGE_JAWS, TIES, ClipSpec, TieSpec, clip
 
 
 class ClipError(AicadError):
@@ -208,14 +208,14 @@ class Clip(Part):
             self.head = Cylinder(s.footprint[0].value * mm / 2, h)
             self.stem = Cylinder(across * mm / 2, deep * mm).at(0 * mm, 0 * mm, -deep * mm)
         elif family == "p_clip":
-            w, strap = s.width.value * mm, (s.strap.value if s.strap is not None else 1.6) * mm
+            w, strap = s.width.value * mm, s.strap.value * mm  # every P-clip row has a strap (its own, else STRAP)
             r = s.opening.value * mm / 2
             self.tab = Box(w, s.footprint[1].value * mm, strap)
             self.ring = Cylinder(r + strap, w).at(-w / 2, 0 * mm, strap + r, axis="+x")
             self.bore_frame = Datum.frame(at=(w / 2, 0 * mm, strap + r), normal="+x")
             self.bore = Extrude(Sketch.circle(r).on(self.bore_frame), w, cut=True)
         elif family == "edge":
-            thick, deep = s.edge[1].value + 3.0, s.edge_height.value
+            thick, deep = s.edge[1].value + EDGE_JAWS.value, s.edge_height.value
             self.body = Box(s.width.value * mm, thick * mm, h + deep * mm).at(0 * mm, 0 * mm, -deep * mm)
         elif family == "t_slot":
             if s.seat == "bore":  # a clamp ring standing on the face

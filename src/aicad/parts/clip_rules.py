@@ -30,6 +30,14 @@ AICAD_LEG = Source("aicad's own tie-slot factor", "a printed tie slot's bridge h
                    "typical", note="assumed: no pull-out test of a printed tie slot is published (the research)")
 AICAD_BRIDGE = Source("aicad's own bridge floor", "a printed tie slot's bridge at least 2mm thick", "typical",
                       note="assumed: five 0.4mm perimeters; thicker where its legs need it")
+AICAD_FLOOR = Source("aicad's own floor under a tie slot", "1mm of the host left under a printed tie slot's channel",
+                     "typical", note="assumed: no printed tie slot's drawing was read; it keeps the channel from "
+                                     "breaking through the host's back face")
+AICAD_FACING = Source("aicad's own reading of how a face prints", "a face whose normal is within about 45deg of the "
+                      "print's Z (|cos| over 0.7) prints up or down: a hole in it runs along Z, a bridge on it is "
+                      "pulled across its layers; one whose normal points down within about 8deg (cos under -0.99) "
+                      "lies on the bed", "typical",
+                      note="assumed: aicad's own thresholds; no source read gives one")
 
 SHEET_MAX = Factor(3.0, AICAD_SHEET)  # mm: a CNC wall this thin or under is sheet
 NELCO_SLOT = Source("Nelco cable tie mounts, with aicad's allowance", "a moulded slot the tie plus 0.2mm wide and 0.3mm "
@@ -43,8 +51,11 @@ LEG_FACTOR = Factor(4.0, AICAD_LEG)
 ACROSS_LAYERS = Factor(18.0, PRUSAMENT_PETG)  # MPa: a bridge pulled along the print's Z
 IN_PLANE = Factor(47.0, PRUSAMENT_PETG)  # MPa: pulled in the layer plane
 BRIDGE_MIN = Factor(2.0, AICAD_BRIDGE)  # mm
+UNDER_CHANNEL = Factor(1.0, AICAD_FLOOR)  # mm under a tie slot's channel
+UPRIGHT = Factor(0.7, AICAD_FACING)  # |cos| of a face's normal to the print's Z over this: it prints up or down
+ON_BED = Factor(0.99, AICAD_FACING)  # cos under minus this: the face lies on the bed
+TAP_DEPTH = Factor(2.0, NORD_LOCK)  # x d: a tapped hole's thread where the wall gives it (aluminium's figure)
 SCREW_SIZES = ("M2", "M2_5", "M3", "M4", "M5", "M6", "M8")  # the catalogue's metric screws, smallest first
-FIR_TREES = ("HT_157_04130", "HT_156_00235")  # the push mounts that grip a hole's wall (a blind hole takes them)
 GLENAIR = Source("Glenair wire bundle diameter calculator", "N equal wires make d·f(N): f 2.0 for 2, 2.2 for 3, 2.4 for "
                  "4, 3.0 for 7, 4.0 for 10; mixed sizes the count-weighted mean diameter times f(N)", "maker",
                  url="https://www.glenair.com/circular-connector-backshells-and-accessories/"
@@ -173,7 +184,7 @@ def mount_plan(spec, fix: str | None, tie, process: str, wall: float, *, slot: f
         words = f"a {d:g}mm hole ({middle:g}, its window's middle{f', + {allowance:g}mm [fits] hole' if fdm else ''})"
         reach = hi.value + spec.behind[1].value  # its envelope behind the face: a pocket deeper is a blind hole
         if wall > reach + 1e-9:
-            if "fir tree" not in spec.name.lower() and spec.name not in FIR_TREES:
+            if not spec.grips_wall:
                 return Mount(refused=f"the wall under {spec.name} is {wall:g}mm, deeper than its {hi.value:g}mm panel "
                                      f"and the {spec.behind[1].value:g}mm behind it: it snaps behind a panel, so a "
                                      f"pocket from the back {wall - hi.value:g}mm deep, or a fir tree (HT_157_04130), "
@@ -198,10 +209,11 @@ def mount_plan(spec, fix: str | None, tie, process: str, wall: float, *, slot: f
         gap = bundle + sw  # the two slots' centres, across the cable: a bundle's width apart, edge to edge
         span = gap - st  # the bridge across, between the slots: held along its two sides by the host (its legs)
         bridge = max(BRIDGE_MIN.value, (need / span) if need is not None else 0.0)
-        room = wall - st - 1.0
+        room = wall - st - UNDER_CHANNEL.value
         if room < BRIDGE_MIN.value - 1e-9:
             return Mount(refused=f"the wall under the tie slot is {wall:g}mm: its {BRIDGE_MIN.value:g}mm bridge, "
-                                 f"{st:g}mm channel and 1mm under it need {BRIDGE_MIN.value + st + 1:g}mm: a boss "
+                                 f"{st:g}mm channel and {UNDER_CHANNEL.value:g}mm under it ({AICAD_FLOOR.title}) "
+                                 f"need {BRIDGE_MIN.value + st + UNDER_CHANNEL.value:g}mm: a boss "
                                  f"there, or an adhesive clip (HT_RB5)")
         bridge = min(bridge, room)
         y = gap / 2
@@ -256,7 +268,7 @@ def mount_plan(spec, fix: str | None, tie, process: str, wall: float, *, slot: f
                                                     f"({AICAD_SHEET.title})", buy=((name, 1), (f"{name} nut", 1)),
                          screw=name, engagement=None)
         drill = d - pitch
-        depth = min(2 * d, wall)
+        depth = min(TAP_DEPTH.value * d, wall)
         return Mount((Cyl(drill, 0.0, -depth),), f"tapped {name} (a {drill:g}mm drill, d - P), {depth:g}mm of thread",
                      buy=((name, 1),), screw=name, engagement=depth)
     return Mount((), "adhesive, no feature")  # an adhesive base or clip
@@ -389,3 +401,13 @@ def _tnuts() -> dict:
     from aicad.parts.frame_data import TNUTS
 
     return TNUTS
+
+
+def __getattr__(name: str):
+    """`FIR_TREES`: the catalogue's push mounts that grip a hole's wall (a blind hole takes them), read from their rows'
+    `grips_wall` (W2 fix: a fir tree is known by its data, not its name)."""
+    if name == "FIR_TREES":
+        from aicad.parts.clip_data import CLIPS
+
+        return tuple(n for n, c in CLIPS.items() if c.grips_wall)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

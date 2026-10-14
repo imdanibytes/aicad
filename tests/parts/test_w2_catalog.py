@@ -21,7 +21,8 @@ def test_the_push_mounts_windows(name, h0, h1, p0, p1):
     assert c.hole[1].source.kind in ("maker", "public") and not c.hole[1].typical
     assert c.behind[0].value == pytest.approx(h1 + 4) and c.behind[1].value == 15  # aicad's own, assumed
     assert c.behind[0].typical and c.behind[0].source.note.startswith("assumed:")
-    assert c.height.typical and c.seat == "rests"  # the head: aicad's own (no drawing read)
+    # the head: aicad's own where no drawing gives it; the PBM's sheet gives its own (W2 fix decision, T2 I3)
+    assert c.height.typical == (name != "HT_151_00229") and c.seat == "rests"
 
 
 def test_a_sheet_that_contradicts_itself_is_intersected():
@@ -129,3 +130,136 @@ def test_the_catalog_finds_them():
     assert {i.name for i in lookup("tie mount")} == set(CLIPS)
     values = clip("HT_MB4A").values()
     assert values["footprint_along"].value == 28 and values["height"].value == 4.7  # each window's half by name
+
+
+# --- the W2 fix batch A: the catalogue's values, sourced or labelled, and a row of your own -------------------------
+
+def test_a_p_clips_footprint_is_published_or_labelled():
+    """HT's D-clips publish their 25mm length (TDS 211-70001); Richco's N-4/N-6/N-8B publish no length across, so the
+    tab across is aicad's own, labelled assumed (never attributed to the distributor's page)."""
+    for name in ("HT_4D15", "HT_6D15", "HT_8D15"):
+        across = clip(name).footprint[1]
+        assert across.value == 25 and across.source is cd.HT_DCLIP and not across.typical
+    for name, opening in (("RICHCO_N4", 6.35), ("RICHCO_N6", 9.53), ("RICHCO_N8B", 12.70)):
+        across = clip(name).footprint[1]
+        assert across.value == pytest.approx(opening + 10) and across.typical
+        assert across.source is not cd.OLANDER and across.source.note.startswith("assumed:")
+
+
+def test_panduits_tie_width_is_labelled_typical():
+    """B2.18 says only "miniature to standard ties": the 4.8mm G is Panduit's standard tie from its ABM listings,
+    labelled assumed, not riding on B2.18."""
+    g = clip("PANDUIT_PBMS_H25").tie_max
+    assert g.value == 4.8 and g.typical and g.source is not cd.PANDUIT_B218 and g.source.note.startswith("assumed:")
+
+
+def test_the_push_button_takes_its_published_head():
+    """HT 151-00229's sheet gives the head, 6.6 W x 10.7 L x 10.2 H: aicad's assumed 6mm head does not replace it (the
+    cable's axis rides on the head's height: an assumed lower head puts the cable too low)."""
+    c = clip("HT_151_00229")
+    assert c.height.value == 10.2 and not c.height.typical and c.height.source.kind == "maker"
+    assert (c.footprint[0].value, c.footprint[1].value, c.width.value) == (6.6, 10.7, 6.6)  # the tie through its length
+    assert "10.2" in c.height.source.where and c.height.source.url.endswith("TDS_151-00229_com.pdf")
+    assert clip("HT_157_04130").height.typical  # the others' heads: no drawing read, aicad's own
+
+
+@pytest.mark.parametrize("family, given, missing", [
+    ("push", {"hole": (6.1 * mm, 6.9 * mm), "panel": (0.7 * mm, 3.5 * mm)}, "width"),
+    ("push", {"hole": (6.1 * mm, 6.9 * mm), "panel": (0.7 * mm, 3.5 * mm), "width": 12 * mm}, "height"),
+    ("edge", {"edge": (1 * mm, 3 * mm)}, "width"),
+    ("edge", {"edge": (1 * mm, 3 * mm), "width": 13 * mm}, "height"),
+    ("t_slot", {"slot": 6 * mm, "height": 14 * mm, "head": 18 * mm}, "width"),
+])
+def test_a_row_of_your_own_gives_what_its_drawing_and_axis_need(family, given, missing):
+    """W2 fix decision (T2 I4): a family whose drawing and cable axis read width and height refuses a row of your own
+    without them, at the ClipSpec line, naming the field (never an AttributeError in Clip, or a cable on the face)."""
+    with pytest.raises(PartError, match=rf"ClipSpec MINE: a {family} clip needs {missing}=") as err:
+        ClipSpec(name="MINE", family=family, source="my sheet", **given)
+    assert "test_w2_catalog.py" in (err.value.source or "")
+
+
+def test_a_row_of_your_own_gets_aicads_labelled_sizes_where_its_drawing_needs_more():
+    """What only aicad's typical sizes give a catalogue row (a push mount's envelope behind its panel, an edge clip's
+    edge height, a P-clip's strap and tab across) a row of your own gets the same, labelled assumed."""
+    push = ClipSpec(name="MINE", family="push", hole=(6 * mm, 7 * mm), panel=(1 * mm, 3 * mm), width=12 * mm,
+                    height=6 * mm, source="my sheet")
+    assert push.behind[0].value == pytest.approx(11) and push.behind[1].value == 15 and push.behind[0].typical
+    assert push.behind[0].source is cd.AICAD_BEHIND and push.footprint[0].value == 12  # its head: its width across
+    edge = ClipSpec(name="MINE", family="edge", edge=(1 * mm, 3 * mm), width=13 * mm, height=10 * mm)
+    assert edge.edge_height.value == 9.0 and edge.edge_height.source is cd.AICAD_EDGE
+    p = ClipSpec(name="MINE", family="p_clip", opening=8 * mm, fixing=4.3 * mm, width=10 * mm)
+    assert p.strap is cd.STRAP and p.footprint[1].value == pytest.approx(18) and p.footprint[1].typical
+
+
+@pytest.mark.parametrize("temp", [(90, -40), (float("nan"), 60), (True, 60), (-40, float("inf"))])
+def test_a_temperature_window_is_two_finite_numbers_lowest_first(temp):
+    with pytest.raises(PartError, match=r"ClipSpec MINE: temp is \(lowest, highest\) in °C"):
+        ClipSpec(name="MINE", family="adhesive_base", footprint=(20 * mm, 20 * mm), height=4 * mm, tie_max=4 * mm,
+                 temp=temp)
+
+
+def test_a_bore_holds_its_bundle_over_its_face():
+    """A one-piece clip's axis is its height less half its widest bundle (aicad's reading): a bundle wider than the
+    clip is high would sit below its own face, refused at the line."""
+    with pytest.raises(PartError, match=r"ClipSpec MINE: an adhesive_clip holds its bundle in its opening, under its "
+                                        r"top: its height \(4mm\) at least its largest bundle \(10mm\)"):
+        ClipSpec(name="MINE", family="adhesive_clip", footprint=(10 * mm, 10 * mm), height=4 * mm,
+                 bundle=(None, 10 * mm))
+
+
+def test_a_bores_axis_is_labelled_aicads_reading_on_its_line():
+    assert "aicad's reading" in clip("HT_RB5").extra()["seat"] and "aicad's reading" in clip("MISUMI_HFCC5").extra()[
+        "seat"] and "aicad's reading" in clip("RICHCO_N6").extra()["seat"]
+
+
+def test_the_edge_clips_keep_their_published_values():
+    """HT 151-01699: 9.5 wide, bundle 4.1-7.0, SS304 (its datasheet); 151-00982 SS304; the temperature windows of
+    156-01546, EC1640 and T50REC9SD; AICAD_EDGE's sizes say whose they are (EC1640's: the one row with both)."""
+    low = clip("HT_151_01699")
+    assert (low.width.value, low.bundle[0].value, low.bundle[1].value) == (9.5, 4.1, 7.0)
+    assert low.width.source is cd.HT_01699 and not low.width.typical and low.material == "ss304"
+    assert clip("HT_151_00982").material == "ss304"
+    assert [[t.value for t in clip(n).temp] for n in ("HT_156_01546", "HT_EC1640", "HT_T50REC9SD")] == \
+        [[-40, 105], [-40, 110], [-40, 105]]
+    assert clip("HT_EC1640").material == "pa66" and clip("HT_156_01546").material == "pa66"
+    assert "largest" not in cd.AICAD_EDGE.where and "EC1640" in cd.AICAD_EDGE.where
+
+
+def test_unverified_and_assumed_notes_show_on_the_catalogue_line():
+    """A value whose source is unverified or assumed says so where `aicad catalog` prints its source."""
+    from aicad.actions import catalog_item
+    from aicad.profile import active_profile as Profile
+
+    assert "unverified" in catalog_item(tie("HT_T18R"), Profile())["source"]
+    assert "assumed: no drawing of these heads" in catalog_item(clip("HT_157_04130"), Profile())["source"]
+    pbm = catalog_item(clip("HT_151_00229"), Profile())["source"]
+    assert "unverified" in pbm and "US page title" in pbm  # its G: the page's title, not its TDS
+
+
+def test_a_fir_tree_is_known_by_its_data_not_its_name():
+    """A push mount that grips its hole's wall (a fir tree: HT 157-00169 says it fits a blind hole) says so as data:
+    the catalogue's fir trees, and a row of your own with grips_wall=True, take a blind hole in a deep wall; a row
+    named "fir tree" without it is a mount that snaps behind a panel."""
+    from aicad.parts import clip_rules as clr
+
+    assert {n for n, c in CLIPS.items() if c.grips_wall} == {"HT_157_04130", "HT_156_00235"}
+    assert set(clr.FIR_TREES) == {"HT_157_04130", "HT_156_00235"}
+    args = {"family": "push", "hole": (6 * mm, 7 * mm), "panel": (1 * mm, 3 * mm), "width": 12 * mm, "height": 6 * mm}
+    tree = ClipSpec(name="MINE", grips_wall=True, **args)
+    assert "blind" in clr.mount_plan(tree, None, None, "cnc", 40.0).words
+    named = ClipSpec(name="MY FIR TREE", **args)
+    assert clr.mount_plan(named, None, None, "cnc", 40.0).refused is not None
+    assert tree.extra()["grips_wall"].startswith("grips its hole's wall")
+    with pytest.raises(PartError, match=r"ClipSpec MINE: grips_wall is for a push mount"):
+        ClipSpec(name="MINE", family="edge", edge=(1 * mm, 3 * mm), width=13 * mm, height=10 * mm, grips_wall=True)
+
+
+def test_the_mount_and_drawing_numbers_name_their_sources():
+    """T3 m4: the floor under a tie slot's channel, an edge clip's jaws, a face's print-direction threshold and the
+    tapped depth are each a Factor on a labelled source, not a bare literal."""
+    from aicad.parts import clip_rules as clr
+
+    for f in (clr.UNDER_CHANNEL, cd.EDGE_JAWS, clr.UPRIGHT, clr.ON_BED):
+        assert f.source.kind == "typical" and f.source.note.startswith("assumed:"), f
+    assert (clr.UNDER_CHANNEL.value, cd.EDGE_JAWS.value, clr.UPRIGHT.value, clr.ON_BED.value) == (1.0, 3.0, 0.7, 0.99)
+    assert clr.TAP_DEPTH.value == 2.0 and clr.TAP_DEPTH.source is clr.NORD_LOCK

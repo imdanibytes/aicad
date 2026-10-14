@@ -35,13 +35,28 @@ HT_00235 = _tds("156-00235", "T50RFT8GSD PA46 fir tree: hole 8.0-8.5, panel 1.5-
                 "-40 to +130 °C")
 HT_00229 = Source("HellermannTyton TDS 151-00229", "PBM push button: hole 6.25-6.55, panel 3.0 (also shown 3.2: the "
                   "lower, 3.0, both its minimum and maximum), 6.6 x 10.7 x 10.2, -40 to +85 °C", "maker",
-                  url="https://www.hellermanntyton.com/shared/assets/TDS_151-00229_com.pdf",
-                  note="its tie (up to 5.0mm, 0.2in) is from HT's US page title, not the TDS: unverified")
+                  url="https://www.hellermanntyton.com/shared/assets/TDS_151-00229_com.pdf")
+HT_00229_HEAD = Source("HellermannTyton TDS 151-00229", "PBM push button 6.6 W x 10.7 L x 10.2 H, read as its "
+                       "head: 6.6 along the cable, 10.7 across it (the tie threads its length, round the cable), "
+                       "the whole 10.2 over the panel", "maker",
+                       url="https://www.hellermanntyton.com/shared/assets/TDS_151-00229_com.pdf",
+                       note="assumed: the sheet does not say which way the cable runs or how much of the 10.2mm stands "
+                            "over the panel; all of it is taken, which seats the cable highest (never short)")
+HT_PBM_US = Source("HellermannTyton US, PBM (151-00229) page title", "0.25in hole, 0.12in max panel, 0.2in (5.0mm) max "
+                   "tie width", "maker", url="https://www.hellermanntyton.us/products/cable-tie-mounts/pbm/151-00229",
+                   note="unverified: the US page title only (its TDS gives no tie width)")
 PANDUIT_B218 = Source("Panduit catalogue B2.18 (a distributor's copy)", "PBMS-H25 push button: a 0.250in (6.4mm) hole, "
                       "panel up to 0.125in (3.2mm), no lower limit; miniature to standard ties", "public",
                       url="https://www.expresselectrical.co.uk/files//f722647b-3877-4af7-8ab8-aac700d723f1/"
                           "Panduit%20Push%20Button%20Cable%20Tie%20Mounts.pdf",
                       note="a distributor's copy of the maker's page: no hole tolerance, no lower panel limit")
+PANDUIT_TIE = Source("Panduit ABM100-A-C and ABM2S-A-D listings (Steiner Electric, Elliott Electric)", "Panduit's "
+                     "standard tie, 0.19in (4.8mm) wide, the widest those bases take", "typical",
+                     url="https://steinerelectric.com/Catalog/Wire-ConnectorsTermination-And-Management/"
+                         "Cable-TiesStraps-And-Accessories/Cable-Tie-Holders-And-Mountings/"
+                         "Panduit-ABM100-A-C-Cable-Tie-Mount4-WayAdhesive-Mount0-19-in-W-MaxNylonWhite-6054",
+                     note="assumed: B2.18 says only 'miniature to standard ties' for the PBMS-H25; 4.8mm is "
+                          "Panduit's standard tie from its ABM bases' listings, another part's")
 HT_MB = Source("HellermannTyton MB series catalogue page", "adhesive tie mounts: MB3A 19 x 19 x 3.8 G 4.1, MB4A 28 x "
                "28 x 4.7 G 5.4, MB5A 37.7 x 37.7 x 7.1 G 8.9; synthetic rubber on PE foam", "maker",
                url="https://www.hellermanntyton.com/shared/assets/PDP_PS_MB_Series__co_uk.pdf",
@@ -71,17 +86,19 @@ OLANDER = Source("Olander, Essentra (Richco) N-4, N-6, N-8B", "P-clamps: opening
                  note="a distributor's pages: Essentra's own blocked a read")
 HT_EDGE = Source("HellermannTyton edge clips", "the EdgeClip Mini works from a 6.0mm edge height, the two-part EC5 "
                  "from 9.0mm", "maker", url="https://www.hellermanntyton.co.uk/competences/cable-clips-for-edges")
-HT_00982 = Source("HellermannTyton 151-00982 datasheet", "edge 1.0-3.0, bundle 5.0-7.59, 13 wide", "maker",
+HT_00982 = Source("HellermannTyton 151-00982 datasheet", "edge 1.0-3.0, bundle 5.0-7.59, 13 wide, SS304", "maker",
                   url="https://res.cloudinary.com/iwh/image/upload/q_auto,g_center/assets/1/26/"
                       "HellermannTyton_151-00982_Datasheet_0526.pdf")
-HT_01699 = Source("HellermannTyton 151-01699 datasheet", "edge 1.5-2.0", "maker",
+HT_01699 = Source("HellermannTyton 151-01699 datasheet", "edge 1.5-2.0, bundle 4.1-7.0, 9.5 wide, SS304", "maker",
                   url="https://res.cloudinary.com/iwh/image/upload/q_auto,g_center/assets/1/26/"
                       "HellermannTyton_151-01699_Datasheet_0526.pdf")
-HT_01546 = Source("HellermannTyton 156-01546 datasheet", "two-piece, edge 0.5-2.5, its own 3.4mm tie", "maker",
+HT_01546 = Source("HellermannTyton 156-01546 datasheet", "two-piece, edge 0.5-2.5, its own 3.4mm tie (heat-stabilised "
+                  "PA66), -40 to +105 °C", "maker",
                   url="https://res.cloudinary.com/iwh/image/upload/q_auto,g_center/assets/1/26/"
                       "HellermannTyton_156-01546_Datasheet_0526.pdf")
-HT_00551 = _tds("156-00551", "T50REC9SD two-piece edge clip: edge 1.0-3.0, bundle 5-50, tie 4.6 wide, 225N, foot 14.0")
-HT_02866 = _tds("151-02866", "EC1640 edge clip: edge 1.6-4.0, 15 long, 13.3 high, -40 to +110 °C")
+HT_00551 = _tds("156-00551", "T50REC9SD two-piece edge clip: edge 1.0-3.0, bundle 5-50, tie 4.6 wide, 225N, foot "
+                "14.0, -40 to +105 °C")
+HT_02866 = _tds("151-02866", "EC1640 edge clip: edge 1.6-4.0, 15 long, 13.3 high, PA66HSW, -40 to +110 °C")
 MISUMI = Source("Misumi FA catalogue 2014, p.2-781", "HFCN (tie anchor) and HFCC (cable clamp) push-in clips for HFS5 "
                 "(slot 6) and HFS6 (slot 8): heads read from the drawing, HFCN5 18 across x 14, HFCN6 25 x 19; HFCC5 "
                 "12 / 18, HFCC6 16 / 25", "maker", url="https://vn.misumi-ec.com/pdf/fa/2014/p2_781.pdf",
@@ -104,11 +121,17 @@ AICAD_BEHIND = Source("aicad's own envelope behind the panel", "a cylinder the h
                       "long", "typical",
                       note="assumed: makers mostly publish no envelope behind the panel (spec §1)")
 AICAD_EDGE = Source("aicad's own edge-clip sizes", "where a row's height or width is unpublished: 13.3mm high and 15mm "
-                    "along the edge (EC1640's, the largest read), an edge height of 9.0mm (HT's larger published "
-                    "minimum)", "typical",
-                    note="assumed: the conservative of the published figures (spec §1: the conservative value)")
+                    "along the edge (EC1640's, the one seeded row that publishes both; HT's Edge-Clip25 is larger), "
+                    "its jaws 3mm thicker than the thickest edge it takes, an edge height of 9.0mm (HT's larger "
+                    "published minimum)", "typical",
+                    note="assumed: no drawing of these clips' bodies was read; measure yours and give a ClipSpec of "
+                         "your own")
 AICAD_STRAP = Source("aicad's own P-clip strap", "1.6mm, Richco's (the only strap published)", "typical",
                      note="assumed: HT publishes no strap for its D-clips")
+AICAD_TAB = Source("aicad's own P-clip tab", "a P-clip's tab across the cable: its opening plus 10mm (HT's D-clips: a "
+                   "15mm opening, 25mm long)", "typical",
+                   note="assumed: Richco's pages publish no length across; measure yours and give a ClipSpec of your "
+                        "own")
 AICAD_HFCC = Source("aicad's own HFCC height", "as its HFCN twin's (14mm, 19mm)", "typical",
                     note="assumed: the drawing gives no height for the clamp ring")
 AICAD_TIE_SLOT = Source("aicad's own printed tie slot", "two slots the tie's section plus Nelco's margin and aicad's "
@@ -117,17 +140,18 @@ AICAD_TIE_SLOT = Source("aicad's own printed tie slot", "two slots the tie's sec
 
 # --- the kinds ------------------------------------------------------------------------------------------------------
 
-# Each family's mount window (W2 spec §1, §3): the fields a row of your own must give, and how its cable sits on it:
+# Each family's mount window (W2 spec §1, §3): the fields a row of your own must give (its mount window, and what its
+# drawing and its cable's axis read: a width and a height where aicad has no default), and how its cable sits on it:
 # "rests" (a tie draws the cable onto its seat: the axis H + D/2 over the face) or "bore" (the clip holds it in its
 # opening, the axis fixed).
 FAMILIES = {
-    "push": (("hole", "panel"), "rests"),
+    "push": (("hole", "panel", "width", "height"), "rests"),
     "adhesive_base": (("footprint", "height", "tie_max"), "rests"),
     "screw_base": (("footprint", "height", "fixing"), "rests"),
     "adhesive_clip": (("footprint", "height", "bundle"), "bore"),
     "p_clip": (("opening", "fixing", "width"), "bore"),
-    "edge": (("edge",), "rests"),
-    "t_slot": (("slot", "height", "head"), "rests"),
+    "edge": (("edge", "width", "height"), "rests"),
+    "t_slot": (("slot", "height", "head", "width"), "rests"),
     "tie_slot": ((), "rests"),
 }
 _PAIRS = ("footprint", "bundle", "hole", "panel", "behind", "edge")  # (a, b) lengths; `values()` lists each half
@@ -165,6 +189,11 @@ class TieSpec(_BoughtIn):
         return _flat(self)
 
     @property
+    def source_text(self) -> str:
+        """Its values' sources, an unverified or assumed one's note with it."""
+        return _noted_sources(self)
+
+    @property
     def part(self) -> str:
         return f'Clip(..., tie="{self.name}")'
 
@@ -185,9 +214,13 @@ class ClipSpec(_BoughtIn):
     long); a base's or a P-clip's `fixing` hole and `screw` (the maker's, else aicad's clearance table picks one); a
     P-clip's `opening` and `strap`; an edge clip's `edge` window and `edge_height`; a T-slot clip's `slot` (the
     extrusion's slot width) and `head` (its head across); `loop` an integral tie's loop strength (N); `adhesive`, its
-    `adhesive_temp` window and the product's `temp` (°C, `Factor`s); `material`; `reopenable`; `source` your own's text.
-    Your own's plain values are labelled given; a field its family needs is refused at your line if left out, naming
-    it (`bad-part`); a field only one rule needs leaves that rule "not checked"."""
+    `adhesive_temp` window and the product's `temp` (°C, `Factor`s, lowest first); `material`; `reopenable`;
+    `grips_wall` a push mount whose barbs grip its hole's wall (a fir tree: a blind hole takes it); `source` your own's
+    text. Your own's plain values are labelled given; a field its family needs (its mount window, and a push, edge or
+    T-slot clip's width and height, which its drawing and its cable's axis read) is refused at your line if left out,
+    naming it (`bad-part`); what only aicad's typical sizes give a catalogue row (a push mount's envelope behind its
+    panel, an edge clip's edge height, a P-clip's strap and tab) is given yours the same way, labelled; a field only
+    one rule needs leaves that rule "not checked"."""
 
     kind: ClassVar[str] = "clip"
     aliases: ClassVar[tuple[str, ...]] = ("clip", "p-clip", "d-clip")
@@ -220,12 +253,14 @@ class ClipSpec(_BoughtIn):
     temp: tuple | None = None
     material: str = "nylon"
     reopenable: bool = False
+    grips_wall: bool = False
     source: str = field(default="", compare=False)
 
     @property
     def source_text(self) -> str:
-        """Its values' sources; a row with none (TIE_SLOT: sized from its tie) its own `source`."""
-        return super().source_text or self.source
+        """Its values' sources, an unverified or assumed one's note with it; a row with none (TIE_SLOT: sized from its
+        tie) its own `source`."""
+        return _noted_sources(self) or self.source
 
     def __post_init__(self):
         source = caller_source()
@@ -243,13 +278,18 @@ class ClipSpec(_BoughtIn):
             value = getattr(self, what)
             if value is None:
                 continue
-            ok = isinstance(value, (tuple, list)) and len(value) == 2 and all(
-                isinstance(getattr(v, "value", v), (int, float)) for v in value)
+            numbers = [getattr(v, "value", v) for v in value] if isinstance(value, (tuple, list)) else []
+            ok = len(numbers) == 2 and all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+                                           for v in numbers) and numbers[0] <= numbers[1]
             if not ok:
-                raise PartError(f"ClipSpec {self.name}: {what} is (lowest, highest) in °C, as numbers ({what}=(-40, "
-                                f"60)), got {value_text(value)}", source=source)
+                raise PartError(f"ClipSpec {self.name}: {what} is (lowest, highest) in °C, two finite numbers, the "
+                                f"lowest first ({what}=(-40, 60)), got {value_text(value)}", source=source)
             object.__setattr__(self, what, tuple(v if isinstance(v, Factor) else Factor(float(v), given)
                                                  for v in value))
+        if not isinstance(self.grips_wall, bool) or (self.grips_wall and self.family != "push"):
+            raise PartError(f"ClipSpec {self.name}: grips_wall is for a push mount whose barbs grip its hole's wall (a "
+                            f"fir tree: grips_wall=True), got {value_text(self.grips_wall)} on a {self.family} clip",
+                            source=source)
         for what in ("tie", "screw", "adhesive"):
             value = getattr(self, what)
             if value is not None and not isinstance(value, str):
@@ -262,6 +302,40 @@ class ClipSpec(_BoughtIn):
                                 f"its {_WORDS[what]}", source=source)
         if self.family in ("adhesive_base", "screw_base", "adhesive_clip") and self.width is None:
             object.__setattr__(self, "width", self.footprint[0])  # along the cable: its footprint's first side
+        self._defaults()
+        self._bore_over_face(source)
+
+    def _defaults(self) -> None:
+        """What a family's drawing reads that only aicad's typical sizes give a catalogue row (Decision 10), given a
+        row of your own the same way, labelled: a push mount's envelope behind its panel (and its head across, its
+        width), an edge clip's edge height, a P-clip's strap and its tab across."""
+        hole_max = self.hole[1].value if self.hole is not None else None
+        if self.family == "push":
+            if self.behind is None:
+                object.__setattr__(self, "behind", (sourced((hole_max + 4.0) * mm, AICAD_BEHIND),
+                                                    sourced(15.0 * mm, AICAD_BEHIND)))
+            if self.footprint is None:
+                object.__setattr__(self, "footprint", (self.width, self.width))  # its head: its width across
+        if self.family == "edge" and self.edge_height is None:
+            object.__setattr__(self, "edge_height", EDGE_HEIGHT)
+        if self.family == "p_clip":
+            if self.strap is None:
+                object.__setattr__(self, "strap", STRAP)
+            if self.footprint is None:
+                tab = sourced((self.opening.value + 10.0) * mm, AICAD_TAB)
+                object.__setattr__(self, "footprint", (self.width, tab))
+
+    def _bore_over_face(self, source) -> None:
+        """A clip that holds its bundle in its opening holds it under its top: a one-piece clip's height, a clamp
+        ring's head at least its largest bundle (else its axis, aicad's reading, sits the cable below its own face)."""
+        if self.seat != "bore" or self.bundle is None or self.family == "p_clip":
+            return
+        what, top = ("height", self.height) if self.family == "adhesive_clip" else ("head", self.head)
+        if top.value < self.bundle[1].value - 1e-9:
+            raise PartError(f"ClipSpec {self.name}: {article(self.family)} {self.family} holds its bundle in its "
+                            f"opening, under its top: its {what} ({top.value:g}mm) at least its largest bundle "
+                            f"({self.bundle[1].value:g}mm): {what}=, or bundle=(None, {top.value:g}*mm)",
+                            source=source)
 
     def values(self) -> dict:
         return _flat(self)
@@ -293,8 +367,10 @@ class ClipSpec(_BoughtIn):
         return self.height.value - self.bundle[1].value / 2
 
     def extra(self) -> dict:
+        why = {"p_clip": "its strap plus half its opening", "t_slot": "half its head, a ring standing on the face"}.get(
+            self.family, "its height less half its widest bundle")
         out = {"family": self.family, "seat": "the cable rests on it: axis height + D/2" if self.seat == "rests" else
-               f"held in its opening: axis {self.axis_fixed:g}mm over the face"}
+               f"held in its opening: axis {self.axis_fixed:g}mm over the face (aicad's reading: {why})"}
         for what in ("tie", "screw", "adhesive"):
             if getattr(self, what):
                 out[what] = getattr(self, what)
@@ -306,10 +382,47 @@ class ClipSpec(_BoughtIn):
             out["loop"] = f"{self.loop.value:g}N ({self.loop.source.title})"
         if self.reopenable:
             out["reopenable"] = True
+        if self.grips_wall:
+            out["grips_wall"] = "grips its hole's wall (a fir tree): a blind hole takes it (HellermannTyton 157-00169)"
         return out
 
 
 STRAP = sourced(1.6 * mm, AICAD_STRAP)  # a P-clip's strap where its row gives none
+EDGE_HEIGHT = sourced(9.0 * mm, AICAD_EDGE)  # an edge clip's edge height where its row gives none
+EDGE_JAWS = Factor(3.0, AICAD_EDGE)  # mm: an edge clip's body this much thicker than the thickest edge it takes
+_NOTED = ("unverified", "assumed")  # a source note that the catalogue line shows beside the source
+
+
+def article(word: str) -> str:
+    """"a" or "an" before `word` as it is read aloud: "an M3", "an HT_MB4A", "an adhesive base", "an 8mm hole", "an
+    11mm", "a 3.4mm clearance hole", "a MISUMI_HFCN6", "a T-slot clip"."""
+    import re
+
+    number = re.match(r"\d+", word)
+    if number:
+        n = number.group()
+        return "an" if n.startswith("8") or (len(n) in (2, 5) and n[:2] in ("11", "18")) else "a"
+    letters = re.match(r"[A-Za-z]+", word)
+    token = letters.group() if letters else ""
+    if token.isupper() and len(token) <= 3:  # an initialism, read letter by letter: "an HT", "an M3", "an FDM"
+        return "an" if token[0] in "AEFHILMNORSX" else "a"
+    return "an" if token[:1].lower() in "aeiou" else "a"
+
+
+def _noted_sources(spec) -> str:
+    """Its values' sources, once each, a typical one marked "(typical)", and an unverified or assumed one's note in
+    brackets beside it (W2 fix: "unverified" and "assumed" are visible on the catalogue line)."""
+    from aicad.parts.data import _source_text
+
+    own = getattr(spec, "source", "") or "your own (no source given)"
+    texts = []
+    for v in spec.values().values():
+        if not isinstance(v, Sourced):
+            texts.append(own)
+            continue
+        note = v.source.note or ""
+        texts.append(_source_text(v, said=False) + (f" [{note}]" if note.startswith(_NOTED) else ""))
+    return "; ".join(dict.fromkeys(texts))
 _EXAMPLES = {"hole": "hole=(6.1*mm, 6.9*mm)", "panel": "panel=(0.7*mm, 3.5*mm)",
              "footprint": "footprint=(28*mm, 28*mm)", "height": "height=4.7*mm", "tie_max": "tie_max=5.4*mm",
              "fixing": "fixing=4.2*mm", "behind": "behind=(10.9*mm, 15*mm)",
@@ -368,12 +481,14 @@ def _pair(spec, kind, what, given, source) -> None:
 
 def _loop(spec, kind, given, source) -> None:
     value = spec.loop
-    if value is None or isinstance(value, Factor):
+    if value is None:
         return
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not (math.isfinite(value) and value > 0):
+    number = value.value if isinstance(value, Factor) else value
+    if isinstance(number, bool) or not isinstance(number, (int, float)) or not (math.isfinite(number) and number > 0):
         raise PartError(f"{kind} {spec.name}: loop is its loop strength in N, a number over 0 (loop=225), got "
-                        f"{value_text(value)}", source=source)
-    object.__setattr__(spec, "loop", Factor(float(value), given))
+                        f"{value_text(number)}", source=source)
+    if not isinstance(value, Factor):
+        object.__setattr__(spec, "loop", Factor(float(value), given))
 
 
 def _flat(spec) -> dict:
@@ -411,18 +526,19 @@ TIES = {t.name: t for t in (
 )}
 
 
-def _push(name, hole, panel, src, *, bundle=None, tie_w=None, loop=None, temp=None, tie=None, material="nylon",
-          panel_src=None):
-    """A push mount: its head and the envelope behind its panel aicad's own where no drawing gives them."""
+def _push(name, hole, panel, src, *, bundle=None, tie_w=None, tie_src=None, loop=None, temp=None, tie=None,
+          material="nylon", panel_src=None, head=None, head_src=None, grips_wall=False):
+    """A push mount: its head (`head`, (along, across, height) from its drawing on `head_src`) and the envelope
+    behind its panel aicad's own where no drawing gives them."""
     lo, hi = hole
     across = hi + 6.0
-    return ClipSpec(name, "push", width=_q(across, AICAD_HEAD), height=_q(6.0, AICAD_HEAD),
-                    footprint=(_q(across, AICAD_HEAD), _q(across, AICAD_HEAD)),
-                    bundle=None if bundle is None else _w(*bundle, src), tie_max=_q(tie_w, src), tie=tie,
+    along, wide, high, hs = (*head, head_src) if head is not None else (across, across, 6.0, AICAD_HEAD)
+    return ClipSpec(name, "push", width=_q(along, hs), height=_q(high, hs), footprint=(_q(along, hs), _q(wide, hs)),
+                    bundle=None if bundle is None else _w(*bundle, src), tie_max=_q(tie_w, tie_src or src), tie=tie,
                     hole=_w(lo, hi, src), panel=_w(*panel, panel_src or src),
                     behind=(_q(hi + 4.0, AICAD_BEHIND), _q(15.0, AICAD_BEHIND)),
                     loop=None if loop is None else Factor(float(loop), src),
-                    temp=None if temp is None else _temp(*temp, src), material=material)
+                    temp=None if temp is None else _temp(*temp, src), material=material, grips_wall=grips_wall)
 
 
 def _base(name, family, w, l, h, src, *, g=None, fixing=None, screw=None, fix_src=None, adhesive=None,
@@ -439,19 +555,23 @@ def _clip(name, w, l, h, most, src):
                     temp=_temp(-40, 60, src), reopenable=True)
 
 
-def _pclip(name, opening, fixing, width, src, strap=None, temp=None, material="nylon"):
-    return ClipSpec(name, "p_clip", width=_q(width, src), footprint=(_q(width, src), _q(opening + 10, src)),
+def _pclip(name, opening, fixing, width, src, strap=None, temp=None, material="nylon", length=None):
+    """A P-clip: its tab across the cable its published `length`, else aicad's own (`AICAD_TAB`)."""
+    across = _q(length, src) if length is not None else _q(opening + 10, AICAD_TAB)
+    return ClipSpec(name, "p_clip", width=_q(width, src), footprint=(_q(width, src), across),
                     bundle=(None, _q(opening, src)), opening=_q(opening, src), fixing=_q(fixing, src),
                     strap=_q(strap, src) if strap is not None else STRAP,
                     temp=None if temp is None else _temp(*temp, src), material=material)
 
 
-def _edge(name, edge, src, *, bundle=None, width=None, height=None, tie_w=None, tie=None, loop=None):
+def _edge(name, edge, src, *, bundle=None, width=None, height=None, tie_w=None, tie=None, loop=None, temp=None,
+          material="nylon"):
     return ClipSpec(name, "edge", width=_q(width, src) if width else _q(15.0, AICAD_EDGE),
                     height=_q(height, src) if height else _q(13.3, AICAD_EDGE),
                     bundle=None if bundle is None else _w(*bundle, src), tie_max=_q(tie_w, src), tie=tie,
-                    edge=_w(*edge, src), edge_height=_q(9.0, AICAD_EDGE),
-                    loop=None if loop is None else Factor(float(loop), src))
+                    edge=_w(*edge, src), edge_height=EDGE_HEIGHT,
+                    loop=None if loop is None else Factor(float(loop), src),
+                    temp=None if temp is None else _temp(*temp, src), material=material)
 
 
 def _tslot(name, slot, head, h, src, *, bore=None, h_src=None):
@@ -461,12 +581,14 @@ def _tslot(name, slot, head, h, src, *, bore=None, h_src=None):
 
 
 CLIPS = {c.name: c for c in (
-    _push("HT_157_04130", (6.1, 6.9), (0.7, 3.5), HT_04130, bundle=(1.0, 35), tie_w=4.7, loop=150, temp=(-40, 105)),
+    _push("HT_157_04130", (6.1, 6.9), (0.7, 3.5), HT_04130, bundle=(1.0, 35), tie_w=4.7, loop=150, temp=(-40, 105),
+          grips_wall=True),
     _push("HT_150_15493", (5.7, 6.3), (1.0, 3.0), HT_15493, bundle=(7.0, 45), tie_w=4.6, loop=355, temp=(-40, 105)),
     _push("HT_156_00235", (8.0, 8.5), (1.5, 4.0), HT_00235, bundle=(1.0, 45), tie_w=4.6, loop=225, temp=(-40, 130),
-          material="pa46"),
-    _push("HT_151_00229", (6.25, 6.55), (3.0, 3.0), HT_00229, tie_w=5.0, temp=(-40, 85)),
-    _push("PANDUIT_PBMS_H25", (6.4, 6.4), (None, 3.2), PANDUIT_B218, tie_w=4.8),
+          material="pa46", grips_wall=True),
+    _push("HT_151_00229", (6.25, 6.55), (3.0, 3.0), HT_00229, tie_w=5.0, tie_src=HT_PBM_US, temp=(-40, 85),
+          head=(6.6, 10.7, 10.2), head_src=HT_00229_HEAD),
+    _push("PANDUIT_PBMS_H25", (6.4, 6.4), (None, 3.2), PANDUIT_B218, tie_w=4.8, tie_src=PANDUIT_TIE),
     _base("HT_MB3A", "adhesive_base", 19, 19, 3.8, HT_MB, g=4.1, fixing=3.1, fix_src=HT_MB3A_PAGE,
           adhesive="synthetic rubber", adhesive_temp=(-40, 60), temp=(-40, 60), ad_src=HT_MB3A_PAGE),
     _base("HT_MB4A", "adhesive_base", 28, 28, 4.7, HT_MB, g=5.4, fixing=4.0, fix_src=HT_MB4A3,
@@ -480,17 +602,17 @@ CLIPS = {c.name: c for c in (
     _base("HT_MB5", "screw_base", 38, 38, 8.0, HT_SCREW, fixing=4.7, screw="M4", temp=(-40, 85), material="pa66"),
     _clip("HT_RB5", 19, 19, 6, 5, HT_RB), _clip("HT_RB8", 25, 25, 11.5, 8, HT_RB),
     _clip("HT_RB14", 27.4, 33.2, 16, 14, HT_RB), _clip("HT_RB20", 27, 33, 25, 20, HT_RB),
-    _pclip("HT_4D15", 15, 4.0, 15, HT_DCLIP, temp=(-40, 90), material="pom"),
-    _pclip("HT_6D15", 15, 6.0, 15, HT_DCLIP, temp=(-40, 90), material="pom"),
-    _pclip("HT_8D15", 15, 8.0, 15, HT_DCLIP, temp=(-40, 90), material="pom"),
+    _pclip("HT_4D15", 15, 4.0, 15, HT_DCLIP, temp=(-40, 90), material="pom", length=25),
+    _pclip("HT_6D15", 15, 6.0, 15, HT_DCLIP, temp=(-40, 90), material="pom", length=25),
+    _pclip("HT_8D15", 15, 8.0, 15, HT_DCLIP, temp=(-40, 90), material="pom", length=25),
     _pclip("RICHCO_N4", 6.35, 5.18, 12.7, OLANDER, strap=1.6),
     _pclip("RICHCO_N6", 9.53, 4.37, 9.53, OLANDER, strap=1.6),
     _pclip("RICHCO_N8B", 12.70, 5.18, 12.7, OLANDER, strap=1.6),
-    _edge("HT_151_00982", (1.0, 3.0), HT_00982, bundle=(5.0, 7.59), width=13),
-    _edge("HT_151_01699", (1.5, 2.0), HT_01699),
-    _edge("HT_156_01546", (0.5, 2.5), HT_01546, tie_w=3.4),
-    _edge("HT_T50REC9SD", (1.0, 3.0), HT_00551, bundle=(5, 50), tie_w=4.6, loop=225, width=14),
-    _edge("HT_EC1640", (1.6, 4.0), HT_02866, width=15, height=13.3),
+    _edge("HT_151_00982", (1.0, 3.0), HT_00982, bundle=(5.0, 7.59), width=13, material="ss304"),
+    _edge("HT_151_01699", (1.5, 2.0), HT_01699, bundle=(4.1, 7.0), width=9.5, material="ss304"),
+    _edge("HT_156_01546", (0.5, 2.5), HT_01546, tie_w=3.4, temp=(-40, 105), material="pa66"),
+    _edge("HT_T50REC9SD", (1.0, 3.0), HT_00551, bundle=(5, 50), tie_w=4.6, loop=225, width=14, temp=(-40, 105)),
+    _edge("HT_EC1640", (1.6, 4.0), HT_02866, width=15, height=13.3, temp=(-40, 110), material="pa66"),
     _tslot("MISUMI_HFCN5", 6, 18, 14, MISUMI), _tslot("MISUMI_HFCN6", 8, 25, 19, MISUMI),
     _tslot("MISUMI_HFCC5", 6, 18, 14, MISUMI, bore=12, h_src=AICAD_HFCC),
     _tslot("MISUMI_HFCC6", 8, 25, 19, MISUMI, bore=16, h_src=AICAD_HFCC),

@@ -161,7 +161,7 @@ def plan_of_mount(built, clip):
     """`clip`'s `Mount` in its host as placed in `built` (`parts.clip_rules.mount_plan`): the host's process, its wall
     under the clip, a T-slot extrusion's slot, the printed-hole allowance, whether the face prints up, and the
     bundle's D (a tie slot's slots sit that far apart)."""
-    from aicad.parts.clip_rules import mount_plan
+    from aicad.parts.clip_rules import UPRIGHT, mount_plan
     from aicad.parts.frame import Extrusion
     from aicad.process import print_direction_of, process_of
     from aicad.profile import active_profile
@@ -178,8 +178,9 @@ def plan_of_mount(built, clip):
     slot = host.spec.slot.value if isinstance(host, Extrusion) else None
     from aicad.parts.clips import clip_bundle
 
+    across = abs(_dot(seat.n, up)) / norm > UPRIGHT.value
     plan = mount_plan(clip.spec, clip.fix, clip.tie, process, seat.wall, slot=slot,
-                      allowance=profile.hole_allowance.value, across_layers=abs(_dot(seat.n, up)) / norm > 0.7,
+                      allowance=profile.hole_allowance.value, across_layers=across,
                       bundle=clip_bundle(clip))
     store[id(clip)] = plan
     return plan

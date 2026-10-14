@@ -142,7 +142,7 @@ def _mount(node, holder, decl):
                    h0.value != h1.value else f"its {_mm(h1.value)} nominal hole ({h1.source.title})")
         floor = f"unpublished lower limit ({h1.source.title})" if lo is None else _mm(lo.value)
         lines.append(f"the web {_mm(plan.web)} within its {floor} to {_mm(hi.value)} panel; {margins}")
-        if process in ("fdm", "sls") and abs(n_up) < 0.7:
+        if process in ("fdm", "sls") and abs(n_up) < clr.UPRIGHT.value:
             warn = "clip-printed"
             lines.append("its hole runs across the print (a teardrop or a squashed ellipse, where barbs seat worse: "
                          "the research): turn the part so the face prints up or down, or allow('clip-printed', "
@@ -174,7 +174,7 @@ def _mount(node, holder, decl):
                           f"{host}'s face ({bad}): the tape 'will not flow to fill gaps' ({clr.THREE_M.title}): move "
                           f"it onto the face, or a smaller base"), None, tuple(inputs)
         lines.append("its footprint on the planar face")
-        if process in ("fdm", "sls") and n_up > -0.99:
+        if process in ("fdm", "sls") and n_up > -clr.ON_BED.value:
             warn = warn or "clip-face"
             lines.append(f"its face is not printed on the bed (an adhesive wants a flat, smooth face: "
                          f"{clr.THREE_M.title}): turn the part so it prints face down, or allow('clip-face', "
@@ -202,8 +202,9 @@ def _mount(node, holder, decl):
         warn = warn or plan.warn[0]
         lines.append(plan.warn[1] + f", or allow('{plan.warn[0]}', reason=...)")
     if plan.leg is not None and plan.leg[1] is not None:
+        layers = "across layers" if abs(n_up) > clr.UPRIGHT.value else "in plane"
         lines.append(f"its bridge's legs {plan.leg[0]:.3g}mm² each of the {plan.leg[1]:.3g}mm² 4 x its tie's loop "
-                     f"needs ({clr.PRUSAMENT_PETG.title}, {'across layers' if abs(n_up) > 0.7 else 'in plane'})")
+                     f"needs ({clr.PRUSAMENT_PETG.title}, {layers})")
     return PASS, "; ".join(lines), warn, tuple(inputs)
 
 

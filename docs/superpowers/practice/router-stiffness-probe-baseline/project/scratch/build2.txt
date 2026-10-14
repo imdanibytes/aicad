@@ -1,0 +1,2 @@
+ok — 318 checks passed, 3 info
+parts/router.py:516  router  warning  chain-separator  cables_ok(x.chain): width: | CF10_4G15C | sep | CF10_4X05C |: 18mm of slots and 1 separator in 30mm: passes for a separator up to 12mm; its thickness is unpublished: give DragChain(..., separator=), or allow('chain-separator', reason=...) [allowed: igus series 08's separators are unpublished; this chain's 12mm bound holds any of them]

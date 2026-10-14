@@ -1,0 +1,42 @@
+=== as received (C3D_201 45.5 stick, uprights 15, base 12), bolted joints
+  Cxx: 1.778 .. 1.904 um/N (max at x,y,z_pos=(-150, -150, 40), min at (0, 0, -40))
+  Cyy: 1.099 .. 1.279 um/N (max at x,y,z_pos=(0, -150, -40), min at (150, 150, -40))
+  Czz: 0.785 .. 0.853 um/N (max at x,y,z_pos=(-150, -150, -40), min at (0, 0, 40))
+  30N wood, whole force on one axis: dx 57.1  dy 38.4  dz 25.6 um (worst over area)
+  10N aluminium finishing, whole force on one axis: dx 19.0  dy 12.8  dz 8.5 um (worst over area)
+  wood slot (Ft 30N: 11.7 feed / 23.6 across / 9.0 axial): error across the cut: along X 31.8, along Y 46.7 um; depth (Z) 13.0 um
+=== as received, rigid joints
+  Cxx: 1.749 .. 1.870 um/N (max at x,y,z_pos=(-150, 150, 40), min at (0, 0, -40))
+  Cyy: 1.064 .. 1.258 um/N (max at x,y,z_pos=(0, -150, -40), min at (150, 150, -40))
+  Czz: 0.765 .. 0.821 um/N (max at x,y,z_pos=(-150, 150, -40), min at (0, 0, 40))
+  30N wood, whole force on one axis: dx 56.1  dy 37.7  dz 24.6 um (worst over area)
+  10N aluminium finishing, whole force on one axis: dx 18.7  dy 12.6  dz 8.2 um (worst over area)
+  wood slot (Ft 30N: 11.7 feed / 23.6 across / 9.0 axial): error across the cut: along X 31.2, along Y 45.8 um; depth (Z) 12.7 um
+=== R2 design, bolted joints
+  Cxx: 0.910 .. 0.960 um/N (max at x,y,z_pos=(-150, -150, 40), min at (0, 0, 0))
+  Cyy: 0.571 .. 0.779 um/N (max at x,y,z_pos=(0, -150, -40), min at (150, 150, 0))
+  Czz: 0.479 .. 0.551 um/N (max at x,y,z_pos=(0, -150, -40), min at (150, 0, 40))
+  30N wood, whole force on one axis: dx 28.8  dy 23.4  dz 16.5 um (worst over area)
+  10N aluminium finishing, whole force on one axis: dx 9.6  dy 7.8  dz 5.5 um (worst over area)
+  wood slot (Ft 30N: 11.7 feed / 23.6 across / 9.0 axial): error across the cut: along X 20.6, along Y 23.6 um; depth (Z) 7.9 um
+=== R2 design, rigid joints
+  Cxx: 0.879 .. 0.925 um/N (max at x,y,z_pos=(-150, 150, 40), min at (0, 0, 0))
+  Cyy: 0.545 .. 0.758 um/N (max at x,y,z_pos=(0, -150, -40), min at (150, 150, 0))
+  Czz: 0.445 .. 0.531 um/N (max at x,y,z_pos=(0, 150, -40), min at (150, 0, 40))
+  30N wood, whole force on one axis: dx 27.7  dy 22.7  dz 15.9 um (worst over area)
+  10N aluminium finishing, whole force on one axis: dx 9.2  dy 7.6  dz 5.3 um (worst over area)
+  wood slot (Ft 30N: 11.7 feed / 23.6 across / 9.0 axial): error across the cut: along X 20.0, along Y 22.7 um; depth (Z) 7.6 um
+=== R2 design, bolted, spindle shaft 20 N/um at the nut
+  Cxx: 1.020 .. 1.069 um/N (max at x,y,z_pos=(-150, -150, 40), min at (0, 0, 0))
+  Cyy: 0.621 .. 0.829 um/N (max at x,y,z_pos=(0, -150, -40), min at (150, 150, 0))
+  Czz: 0.479 .. 0.551 um/N (max at x,y,z_pos=(0, -150, -40), min at (150, 0, 40))
+  30N wood, whole force on one axis: dx 32.1  dy 24.9  dz 16.5 um (worst over area)
+  10N aluminium finishing, whole force on one axis: dx 10.7  dy 8.3  dz 5.5 um (worst over area)
+  wood slot (Ft 30N: 11.7 feed / 23.6 across / 9.0 axial): error across the cut: along X 21.8, along Y 26.2 um; depth (Z) 7.9 um
+=== R2 design, bolted, 87 N/um carriages (MGN15H-class) 
+  Cxx: 0.870 .. 0.923 um/N (max at x,y,z_pos=(-150, 150, 40), min at (0, 0, -40))
+  Cyy: 0.537 .. 0.748 um/N (max at x,y,z_pos=(0, -150, -40), min at (150, 150, 0))
+  Czz: 0.462 .. 0.533 um/N (max at x,y,z_pos=(0, 150, -40), min at (150, 0, 40))
+  30N wood, whole force on one axis: dx 27.7  dy 22.4  dz 16.0 um (worst over area)
+  10N aluminium finishing, whole force on one axis: dx 9.2  dy 7.5  dz 5.3 um (worst over area)
+  wood slot (Ft 30N: 11.7 feed / 23.6 across / 9.0 axial): error across the cut: along X 19.7, along Y 22.6 um; depth (Z) 7.6 um

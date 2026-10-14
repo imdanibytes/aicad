@@ -74,17 +74,35 @@ warning. The table's 5.3kg and X's 10.3kg move the centre of mass 63 x 33mm over
 feet under this base can keep within 8 to 12kg at every corner (estimated, placing them for it): the feet are placed
 for the machine built mid-travel, the first command, where each is within its window.
 
+The cables (the W2 after-probe's wiring; 12 cables, 5 catalogue clips, 367 checks pass in the three poses tried but the
+back corner's feet_ok and the table-over-tray reaches, as before): each NEMA 23 and the spindle and Z's limit switch run to
+a controller board and a spindle speed controller (two printed trays on the base under the table's left edge, behind the
+left upright: TRAY_AT, DRV_AT), the three leads by a junction on the motor's plate, a CF10_4X05C (igus chainflex, 4 x
+0.5mm2, shielded, 7mm, 5 x d) from there; X's chain is now an IGUS_08_30_R48 (the 9mm spindle cable bends at 5 x d = R45),
+its moving end carried by `Tower` (lib/cable_parts.py: three plates on X's plate, the Z motor's and the spindle's
+junctions, the chain cables start on its end face), its fixed end's cables run along the beam's top to a `Hanger` over
+the beam's back edge, a clip on it, a clip on the beam's back face and down to the trays. See `aicad export
+parts/router.py --format cables` (exports/cables/router.cuts.tsv). Limit switches (a micro switch with 3 wires: LIMIT_LEAD,
+assumed, 1m): X's on the left upright (the plate's left edge at the -x end), Y's on a post on the base with a dog under the
+table (the +y end), Z's on the Z bed's right side (the top end); each lever is modelled pressed, 0.5mm from its target at
+the stroke's end. Not modelled: the tower's, the hanger's, the post's, the dog's and the switches' fasteners.
+
 Not checked (R2): the tip's deflection under the cut (the cutter, the carriages, the screw and the frame in series);
 reach with a part removed (the carriage screws go in before the plates carry anything); the feet's M6 studs (a stud
 has no hole for screw_fits).
 """
+from dataclasses import replace
+
 from aicad import *
 from aicad import hole
 from aicad.kits import mech
-from aicad.parts import C3D_201, Board, DragChain, EndMill, EndMillSpec, Foot, Spindle
+from aicad.parts import (C3D_201, FERRULE_05, FERRULE_15, Board, BoardSpec, Cable, CableSpec, Clip, DragChain, EndMill,
+                         EndMillSpec, Foot, Spindle, cables_ok)
 
 from lib.router_parts import (BORE_Z, BRACKET_Y, CAP_X, COLLET, CONTROLLER, SPOIL_T, ClampCap, ControllerTray,
                               FootBracket, Spoilboard, Table, Upright, XPlate, ZPlate, cradle_x)
+from lib.cable_parts import (JST_XH3, MF4, XT60, Dog, DriverTray, ElecTray, Hanger, Post, Switch, Tower,
+                             tray_local)
 from lib.stage import BK_SETBACK, DEPTH, MOTOR_FACE, TOP, Bed, MotorPlate, Stage
 
 CUT = 30 * N                       # the cut each axis is driven against (stated: see the docstring)
@@ -101,7 +119,84 @@ BASE_X0, BASE_X1 = -295 * mm, 290 * mm
 BASE_Y0, BASE_Y1 = -262 * mm, 272 * mm
 FEET = [(-270 * mm, -240 * mm), (266 * mm, -240 * mm), (-270 * mm, 250 * mm), (0 * mm, 250 * mm), (266 * mm, 250 * mm)]
 Y_MOUNTS = (120 * mm, 215 * mm)    # the Y bed's floor screws into the base, along the Y travel, ±60 across
-TRAY_AT = (-235 * mm, -100 * mm)
+TRAY_AT = (-182 * mm, 212 * mm)   # the controller board's tray, on the base behind the left upright's front, under the table
+DRV_AT = (-192 * mm, 70 * mm)     # the spindle speed controller's tray, next to the board's, in front of it    # the controller's tray: on the base behind the left upright's front, under the table
+CHAIN_X = 0 * mm                  # the chain's fixed end (mid-stroke) over the plate's x: the tower stands behind its end
+
+
+SPINDLE_DRV = BoardSpec("SPINDLE_DRV", length=70 * mm, width=55 * mm, thickness=1.6 * mm, hole_d=3.2 * mm, parts_h=20 * mm,
+                        holes=((4 * mm, 4 * mm), (66 * mm, 4 * mm), (4 * mm, 51 * mm), (66 * mm, 51 * mm)), screw=M3,
+                        source="assumed: a 70 x 55mm DC spindle speed controller board, four M3 holes 62 x 47 apart "
+                               "(the brief gives only 'next to the board')")
+LIMIT_LEAD = CableSpec("LIMIT_LEAD", od=3 * mm, cores=3, flex_rated=False, stock=1000 * mm,
+                       source="assumed: a mechanical endstop module's 3-wire lead, 1m (check the listing)")
+
+
+class ZTower(Tower):
+    """The tower's ports (local: x from the chain's end, y and z from its axis): A on the -y face (the Z motor's lead
+    at z 465.7 and the spindle's cable at 485, both at the plate's x), B on the +x face (the chain cables' starts)."""
+
+    pa = (("a_zmotor", -CHAIN_X, 465.7 * mm - 438.15 * mm, MF4),
+          ("a_zlimit", 73.2 * mm - CHAIN_X, 400 * mm - 438.15 * mm, JST_XH3))
+    pu = (("a_spindle", -CHAIN_X, 30 * mm - 160.5 * mm, 496 * mm - 438.15 * mm, XT60),)
+    pb = (("b_zmotor", 11 * mm, 0 * mm, MF4), ("b_spindle", -10 * mm, 0 * mm, XT60), ("b_zlimit", 1 * mm, 0 * mm, JST_XH3))
+
+
+class Tray(ElecTray):
+    """The controller's tray at its new place, with the board's terminals as ports (world numbers through tray_local):
+    the motors' and Z's limit on the board's top (n +z, heading down), X's and Y's limits on its front edge (n -y, the
+    tray's -x)."""
+
+    terminals = (("z_motor", *tray_local(-200 * mm, 188 * mm, TRAY_AT), 35.6 * mm, "+z", FERRULE_05),
+                 ("x_motor", *tray_local(-200 * mm, 204 * mm, TRAY_AT), 35.6 * mm, "+z", FERRULE_05),
+                 ("y_motor", *tray_local(-142 * mm, 267 * mm, TRAY_AT), 30 * mm, "-y", FERRULE_05),
+                 ("z_limit", *tray_local(-200 * mm, 220 * mm, TRAY_AT), 35.6 * mm, "+z", JST_XH3),
+                 ("x_limit", *tray_local(-225.8 * mm, 158.5 * mm, TRAY_AT), 30 * mm, "-x", JST_XH3),
+                 ("y_limit", *tray_local(-148 * mm, 158.5 * mm, TRAY_AT), 30 * mm, "-x", JST_XH3))
+
+
+class DrvTray(DriverTray):
+    """The spindle controller's tray, its one terminal on the board's top."""
+
+    terminals = (("spindle", *tray_local(-200 * mm, 110 * mm, DRV_AT), 35.6 * mm, "+z", FERRULE_15),)
+
+
+class ZSwitch(Switch):
+    lead_n = "-z"          # the stage's -z: the world's +y
+
+
+class XSwitch(Switch):
+    lead_n = "-z"          # down the upright's inner face
+
+
+class YSwitch(Switch):
+    lead_n = "+y"          # toward the board
+
+
+class YMotorPlate(MotorPlate):
+    """Y's motor plate with the Y motor's junction on its back face: A where the motor's lead arrives (world x -75.2,
+    y 267, z 36; n +y), B where the extension cable starts (x -90, z 30; n -x). Stage axes: x_s = y, y_s = -x, z_s = z - 53."""
+
+    def build(self):
+        super().build()
+        self.a_frame = Datum.frame(at=(264.4 * mm, 79 * mm, -17 * mm), normal="+x")
+        self.port("a_ymotor", self.a_frame, hardware=MF4)
+        self.b_frame = Datum.frame(at=(267 * mm, 90 * mm, -23 * mm), normal="+y")
+        self.port("b_ymotor", self.b_frame, hardware=MF4)
+
+
+class XMotorPlate(MotorPlate):
+    """X's motor plate (the right upright) with a cable pass-through Ø14 at y 229, z 272.5 and the X motor's
+    junction on either side of it: A on the outside (x 249.7) where the lead arrives heading -x, B inside (x 224.7)
+    where the extension starts heading -x. Stage axes: y_s = z - 272.5, z_s = 134 - y."""
+
+    def build(self):
+        super().build()
+        self.pass_through = Holes(14 * mm, at=[xyz(y=0 * mm, z=-95 * mm)]).through(self.motor_face)
+        self.a_frame = Datum.frame(at=(246.5 * mm, 0 * mm, -95 * mm), normal="+x")
+        self.port("a_xmotor", self.a_frame, hardware=MF4)
+        self.b_frame = Datum.frame(at=(224.7 * mm, 0 * mm, -95 * mm), normal="-x")
+        self.port("b_xmotor", self.b_frame, hardware=MF4)
 
 
 class YStage(Stage):
@@ -115,6 +210,7 @@ class YStage(Stage):
     screw_len: Length = 428 * mm
     plate_len: Length = 340 * mm
     plate_width: Length = 340 * mm
+    lead_at = "+y"
     bk_at = 52.5 * mm       # the carriages, 150 apart, stop 2.5mm short of the motor plate, the rails 0.2mm short
     cut = CUT
 
@@ -127,17 +223,21 @@ class YStage(Stage):
         return Table(length=self.plate_len, width=self.plate_width, cs=self.cs, rail_y=self.rail_y, access=8 * mm)
 
     def make_motor_plate(self, lay):
-        return MotorPlate(x1=lay["x1"], t=self.mp_t, y_lo=-130 * mm, y_hi=130 * mm, z_lo=-DEPTH, z_hi=10 * mm,
+        return YMotorPlate(x1=lay["x1"], t=self.mp_t, y_lo=-130 * mm, y_hi=130 * mm, z_lo=-DEPTH, z_hi=10 * mm,
                           bolt_ya=40 * mm, bolt_yb=100 * mm, bolt_za=-46 * mm, bolt_zb=-46 * mm, slot_x=lay["x_set"])
 
     def extras(self, lay):
         self.spoil = Spoilboard().at(self.pos, 0 * mm, TOP)
+        # the limit switch's dog (stroke's +y end), on the table's underside at world x -144, 80mm toward -y of the
+        # table's middle; the stage's axes (x_s = y, y_s = -x, z_s = z - 53): turned so its 12 is along the world's x
+        self.dog = Dog().at(self.pos - 80 * mm, 144 * mm, -15 * mm, turn=-90 * deg)
 
     def extra_carried(self):
-        return [self.spoil]
+        return [self.spoil, self.dog]
 
     def extra_ports(self):
         self.port("spoil", self.spoil)
+        self.port("dog", self.dog)
 
     def extra_checks(self):
         yield screw_fits(M5_FLAT, 20 * mm, through=self.spoil.fix, into=self.plate.fix)
@@ -163,6 +263,7 @@ class ZStage(Stage):
     speed = 20 * mm / s
     cut = CUT
     counter = 35 * N
+    lead_at = "-x"
 
     def make_bed(self, lay):
         return Bed(x0=-self.rail_len / 2, x1=lay["x1"], rail_len=self.rail_len, rail_y=self.rail_y,
@@ -215,6 +316,7 @@ class XStage(Stage):
     plate_width: Length = 245 * mm
     z_pos: Length = 0 * mm
     end_mill: EndMillSpec = C3D_201
+    lead_at = "-x"
     mp_t = 15 * mm
     left_ext = 10 * mm
     cut = CUT
@@ -227,17 +329,36 @@ class XStage(Stage):
         return XPlate(length=self.plate_len, width=self.plate_width, cs=self.cs, rail_y=self.rail_y)
 
     def make_motor_plate(self, lay):
-        return MotorPlate(x1=lay["x1"], t=self.mp_t, y_lo=-X_Z, y_hi=70 * mm, z_lo=-126 * mm, z_hi=34 * mm,
+        return XMotorPlate(x1=lay["x1"], t=self.mp_t, y_lo=-X_Z, y_hi=70 * mm, z_lo=-126 * mm, z_hi=34 * mm,
                           tap_y=24 * mm - X_Z, tap_za=X_Y - BRACKET_Y[0], tap_zb=X_Y - BRACKET_Y[1],
                           slot_x=lay["x_set"])
 
     def extras(self, lay):
         self.z = ZStage(pos=self.z_pos, end_mill=self.end_mill).at(self.pos, 0 * mm, TOP + DEPTH, turn=90 * deg)
-        self.chain = DragChain("IGUS_08_20_R38", stroke=self.stroke, position=self.pos, tray=self.bed).at(
-            0 * mm, CHAIN_Y, CHAIN_Z, axis="+y")
+        self.chain = DragChain("IGUS_08_30_R48", stroke=self.stroke, position=self.pos, tray=self.bed).at(
+            CHAIN_X, CHAIN_Y, CHAIN_Z, axis="+y")
+        # the tower on the plate behind the chain's moving end: the junctions of Z's cables. Its A ports (the Z motor's
+        # lead and the spindle's cable arrive) at the lead's x (the plate's x, 0): -CHAIN_X from the chain's end
+        self.tower = ZTower()
+        joint(self.chain.moving, self.tower.seat)
+        # Z's limit switch (stroke top), on the Z bed's right side (world x 70 to 76.4, y 80 to 100, z 395 to 405, its
+        # lever down to z 386: the Z plate's top edge reaches 387.5 at the stroke's top): in the stage's axes
+        # (x, z - 272.5, 134 - y), carried with X; its lead leaves +y (stage -z)
+        self.zsw = ZSwitch(cx=self.pos + 73.2 * mm, cy=127.5 * mm, cz=44 * mm, sx=6.4 * mm, sy=10 * mm, sz=20 * mm,
+                          lx=self.pos + 73.2 * mm, ly=119 * mm, lz=44 * mm, tx=6.4 * mm, ty=7 * mm, tz=8 * mm,
+                          px=self.pos + 73.2 * mm, py=127.5 * mm, pz=33.5 * mm)
+        # the trunk's clips (the beam's top: stage +y; its back face: stage -z; stage y is the world's z over 272.5,
+        # stage z the world's 134 less y): along the beam's top from the chain's fixed end, then down its back face
+        # the hanger on the beam's top: its local z up the stage's +y, its y along the world's +y (the stage's -z): turn
+        # about x so local z is stage +y
+        self.hanger = Hanger().at(-140 * mm, 60 * mm, -9 * mm, axis="+y")
+        self.clip_top = Clip("HT_MB4A", on=self.hanger, face="+z", at=xyz(x=0 * mm, y=62 * mm), along="x", fix="screw")
+        self.clip_r1 = Clip("HT_MB4A", on=self.bed, face="-z", at=xyz(x=130 * mm, y=27.5 * mm), along="x", fix="screw")
+        self.clip_r2 = Clip("HT_MB4A", on=self.bed, face="-z", at=xyz(x=-40 * mm, y=27.5 * mm), along="x", fix="screw")
+        self.clip_back = Clip("HT_MB4A", on=self.bed, face="-z", at=xyz(x=-200 * mm, y=-42.5 * mm), along="y", fix="screw")
 
     def extra_carried(self):
-        return [self.z]
+        return [self.z, self.tower, self.zsw]
 
     def chains(self):
         return [self.chain]
@@ -248,6 +369,14 @@ class XStage(Stage):
         self.port("cutter", self.z.cutter)
         self.port("spindle", self.z.spindle)
         self.port("chain", self.chain)
+        self.port("tower", self.tower)
+        self.port("zsw", self.zsw)
+        self.port("z_motor", self.z.motor)
+        self.port("clip_top", self.clip_top)
+        self.port("hanger", self.hanger)
+        self.port("clip_back", self.clip_back)
+        self.port("clip_r1", self.clip_r1)
+        self.port("clip_r2", self.clip_r2)
 
     def extra_checks(self):
         yield screw_fits(M5, 12 * mm, through=self.z.bed.mount_taps, into=self.plate.z_taps)
@@ -277,6 +406,10 @@ class Base(Part):
         self.tray_taps = Holes(hole.tapped(M4), 8 * mm,
                                at=[xyz(x=tx + sx * 42 * mm, y=ty + sy * 55 * mm) for sx in (-1, 1) for sy in (-1, 1)]
                                ).through(self.top)
+        dx, dy = DRV_AT
+        self.drv_taps = Holes(hole.tapped(M4), 8 * mm,
+                              at=[xyz(x=dx + sx * 32 * mm, y=dy + sy * 40 * mm) for sx in (-1, 1) for sy in (-1, 1)]
+                              ).through(self.top)
         self.under = Datum.frame(at=(0 * mm, 0 * mm, -12 * mm), normal="-z")
         self.foot_taps = Holes(hole.tapped(M6), 10 * mm, at=[xyz(x=x, y=y) for x, y in FEET]).through(self.under)
 
@@ -297,13 +430,46 @@ class Router(Assembly):
         self.left = Upright(x=UP_L, axis_z=X_Z, height=X_Z + 70 * mm)
         self.brackets_l = FootBracket().at_each([Pose(UP_L, y, 0 * mm, 180 * deg) for y in BRACKET_Y])
         self.brackets_r = FootBracket().at_each([Pose(UP_R, y, 0 * mm) for y in BRACKET_Y])
-        self.tray = ControllerTray().at(*TRAY_AT, 0 * mm, turn=90 * deg)
+        self.tray = Tray().at(*TRAY_AT, 0 * mm, turn=90 * deg)
         self.board = Board(spec=CONTROLLER)
         joint(self.tray.standoffs, self.board.mounting, turn=0 * deg)
+        self.drv_tray = DrvTray().at(*DRV_AT, 0 * mm, turn=90 * deg)
+        self.driver = Board(spec=SPINDLE_DRV)
+        joint(self.drv_tray.standoffs, self.driver.mounting, turn=0 * deg)
+        # limit switches: X's on the left upright's inner face (the lever to the plate's edge at -225 at the stroke's
+        # -x end), Y's on a post on the base with a dog under the table, Z's on the Z bed (above)
+        self.xsw = XSwitch(cx=-231.8 * mm, cy=114 * mm, cz=273 * mm, sx=6.4 * mm, sy=20 * mm, sz=10 * mm,
+                           lx=-227.05 * mm, ly=114 * mm, lz=273 * mm, tx=3.1 * mm, ty=6 * mm, tz=4 * mm,
+                           px=-231.8 * mm, py=114 * mm, pz=267.5 * mm)
+        self.ypost = Post().at(-144 * mm, 94 * mm, 0 * mm)
+        self.ysw = YSwitch(cx=-144 * mm, cy=94 * mm, cz=49 * mm, sx=6.4 * mm, sy=20 * mm, sz=10 * mm,
+                           lx=-144 * mm, ly=81.25 * mm, lz=49 * mm, tx=6.4 * mm, ty=5.5 * mm, tz=4 * mm,
+                           px=-144 * mm, py=104.5 * mm, pz=49 * mm)
+        self.clip_xs1 = Clip("HT_MB4A", on=self.left, face="+x", at=xyz(y=114 * mm, z=200 * mm), along="z", fix="screw")
+        self.x_limit = Cable(LIMIT_LEAD, ends=(self.xsw.lead, self.tray.x_limit), via=[self.clip_xs1])
+        self.y_limit = Cable(LIMIT_LEAD, ends=(self.ysw.lead, self.tray.y_limit))
+        self.z_limit_lead = Cable(LIMIT_LEAD, ends=(self.x.zsw.lead, self.x.tower.a_zlimit))
+        self.z_limit = Cable("CF9_3X014", ends=(self.x.tower.b_zlimit, self.tray.z_limit),
+                             via=[self.x.chain, self.x.clip_top, self.x.clip_back])
+        self.allow("chain-separator", reason="igus publishes no thickness for series 08's separators; two of them and the "
+                                             "23mm of slots leave 3.5mm each in the 30mm (aicad's bound): stated, check "
+                                             "the maker's separator at purchase")
+        self.s_cable = Cable("CF10_4G15C", ends=(self.x.spindle.lead, self.x.tower.a_spindle))
+        self.s_chain = Cable("CF10_4G15C", ends=(self.x.tower.b_spindle, self.drv_tray.spindle), current=10.4 * A,
+                             via=[self.x.chain, self.x.clip_top, self.x.clip_back])
+        self.x_lead = Cable("LEAD_23HS22", ends=(self.x.motor.lead, self.x.mplate.a_xmotor))
+        self.x_cable = Cable("CF10_4X05C", ends=(self.x.mplate.b_xmotor, self.tray.x_motor), current=2.8 * A,
+                             via=[self.x.clip_r1, self.x.clip_r2, self.x.clip_back])
+        self.y_lead = Cable("LEAD_23HS22", ends=(self.y.motor.lead, self.y.mplate.a_ymotor))
+        self.y_cable = Cable("CF10_4X05C", ends=(self.y.mplate.b_ymotor, self.tray.y_motor), current=2.8 * A)
+        self.z_lead = Cable("LEAD_23HS22", ends=(self.x.z_motor.lead, self.x.tower.a_zmotor))
+        self.z_cable = Cable("CF10_4X05C", ends=(self.x.tower.b_zmotor, self.tray.z_motor), current=2.8 * A,
+                             via=[self.x.chain, self.x.clip_top, self.x.clip_back])
 
     def checks(self):
         x, y, z = self.x.travel, self.y.travel, self.x.ztravel
-        yield mech.turns(self, [x, y, z], allow=[(self.x.cutter, self.y.spoil, 2 * mm)])  # into the spoilboard
+        yield from cables_ok(self, by=[x, y, z])
+        yield mech.turns(self, [x, y, z], allow=[(self.x.cutter, self.y.spoil, 2 * mm)])  # into the spoilboard  # into the spoilboard
         # the area on the table, which Y moves along +y: its corners are read where the parts are built, so they go
         # with the table's own position (at any -o y_pos=) and the spindle's axis over x 0, y 0 at mid-travel
         area = (xyz(x=-150 * mm, y=self.y_pos - 150 * mm, z=SPOIL_TOP),
@@ -322,9 +488,13 @@ class Router(Assembly):
                 yield reach(bracket.across)
                 yield reach(bracket.down)
         yield screw_fits(M4, 8 * mm, through=self.tray.screws, into=self.base.tray_taps)
-        yield reach(self.tray.screws, tool=ball_key())
+        yield reach(self.tray.screws, tool=ball_key(), at=self.y.travel.to(-150 * mm))   # the table forward, off the tray
+        yield screw_fits(M4, 8 * mm, through=self.drv_tray.screws, into=self.base.drv_taps)
+        yield reach(self.drv_tray.screws, tool=ball_key(), at=self.y.travel.to(-150 * mm))
+        yield screw_fits(M3, 8 * mm, through=self.driver.mounting_holes, into=self.drv_tray.inserts)
+        yield reach(self.driver.mounting_holes, at=self.y.travel.to(-150 * mm))
         yield screw_fits(M3, 8 * mm, through=self.board.mounting_holes, into=self.tray.inserts)
-        yield reach(self.board.mounting_holes)
+        yield reach(self.board.mounting_holes, at=self.y.travel.to(-150 * mm))  # the table forward, off the board
         yield screw_fits(M5, 12 * mm, through=self.y.bed.mount_taps, into=self.base.y_taps)
         yield reach(self.y.bed.mount_taps, at=any_of([self.y.travel.to(-150 * mm), self.y.travel.to(150 * mm)]))
 

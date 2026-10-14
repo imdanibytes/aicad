@@ -1,0 +1,324 @@
+{
+  "metadata": {
+    "title": "router",
+    "notes": "lengths computed by aicad: each cable's cut length"
+  },
+  "connectors": {
+    "router.x.z.spindle.lead": {
+      "pincount": 2,
+      "notes": "2 pins, one per core used: no terminal given"
+    },
+    "router.x.tower.a_spindle": {
+      "pincount": 2,
+      "type": "XT60"
+    },
+    "router.x.tower.b_spindle": {
+      "pincount": 2,
+      "type": "XT60"
+    },
+    "router.drv_tray.spindle": {
+      "pincount": 2,
+      "type": "FERRULE_15",
+      "notes": "2 pins, one per core used: aicad's catalogue gives FERRULE_15 no pin count (a 3-pin one: hardware=replace(FERRULE_15, pins=3))"
+    },
+    "router.x.mplate.b_xmotor": {
+      "pincount": 4,
+      "type": "MICROFIT_4"
+    },
+    "router.tray.x_motor": {
+      "pincount": 4,
+      "type": "FERRULE_05",
+      "notes": "4 pins, one per core used: aicad's catalogue gives FERRULE_05 no pin count (a 3-pin one: hardware=replace(FERRULE_05, pins=3))"
+    },
+    "router.x.motor.lead": {
+      "pincount": 4,
+      "notes": "4 pins, one per core used: no terminal given"
+    },
+    "router.x.mplate.a_xmotor": {
+      "pincount": 4,
+      "type": "MICROFIT_4"
+    },
+    "router.xsw.lead": {
+      "pincount": 3,
+      "type": "JST_XH3"
+    },
+    "router.tray.x_limit": {
+      "pincount": 3,
+      "type": "JST_XH3"
+    },
+    "router.y.mplate.b_ymotor": {
+      "pincount": 4,
+      "type": "MICROFIT_4"
+    },
+    "router.tray.y_motor": {
+      "pincount": 4,
+      "type": "FERRULE_05",
+      "notes": "4 pins, one per core used: aicad's catalogue gives FERRULE_05 no pin count (a 3-pin one: hardware=replace(FERRULE_05, pins=3))"
+    },
+    "router.y.motor.lead": {
+      "pincount": 4,
+      "notes": "4 pins, one per core used: no terminal given"
+    },
+    "router.y.mplate.a_ymotor": {
+      "pincount": 4,
+      "type": "MICROFIT_4"
+    },
+    "router.ysw.lead": {
+      "pincount": 3,
+      "type": "JST_XH3"
+    },
+    "router.tray.y_limit": {
+      "pincount": 3,
+      "type": "JST_XH3"
+    },
+    "router.x.tower.b_zmotor": {
+      "pincount": 4,
+      "type": "MICROFIT_4"
+    },
+    "router.tray.z_motor": {
+      "pincount": 4,
+      "type": "FERRULE_05",
+      "notes": "4 pins, one per core used: aicad's catalogue gives FERRULE_05 no pin count (a 3-pin one: hardware=replace(FERRULE_05, pins=3))"
+    },
+    "router.x.z.motor.lead": {
+      "pincount": 4,
+      "notes": "4 pins, one per core used: no terminal given"
+    },
+    "router.x.tower.a_zmotor": {
+      "pincount": 4,
+      "type": "MICROFIT_4"
+    },
+    "router.x.tower.b_zlimit": {
+      "pincount": 3,
+      "type": "JST_XH3"
+    },
+    "router.tray.z_limit": {
+      "pincount": 3,
+      "type": "JST_XH3"
+    },
+    "router.x.zsw.lead": {
+      "pincount": 3,
+      "type": "JST_XH3"
+    },
+    "router.x.tower.a_zlimit": {
+      "pincount": 3,
+      "type": "JST_XH3"
+    }
+  },
+  "cables": {
+    "router.s_cable": {
+      "wirecount": 4,
+      "length": 0.19,
+      "type": "CF10_4G15C",
+      "shield": true,
+      "gauge": "1.5 mm2",
+      "notes": "cores 3, 4 cut back at both ends: router.x.tower.a_spindle takes 2 pins"
+    },
+    "router.s_chain": {
+      "wirecount": 4,
+      "length": 0.95,
+      "type": "CF10_4G15C",
+      "shield": true,
+      "gauge": "1.5 mm2",
+      "notes": "cores 3, 4 cut back at both ends: router.x.tower.b_spindle takes 2 pins"
+    },
+    "router.x_cable": {
+      "wirecount": 4,
+      "length": 0.72,
+      "type": "CF10_4X05C",
+      "shield": true,
+      "gauge": "0.5 mm2"
+    },
+    "router.x_lead": {
+      "wirecount": 4,
+      "length": 0.3,
+      "type": "LEAD_23HS22",
+      "shield": false
+    },
+    "router.x_limit": {
+      "wirecount": 3,
+      "length": 1.0,
+      "type": "LIMIT_LEAD",
+      "shield": false
+    },
+    "router.y_cable": {
+      "wirecount": 4,
+      "length": 0.08,
+      "type": "CF10_4X05C",
+      "shield": true,
+      "gauge": "0.5 mm2"
+    },
+    "router.y_lead": {
+      "wirecount": 4,
+      "length": 0.3,
+      "type": "LEAD_23HS22",
+      "shield": false
+    },
+    "router.y_limit": {
+      "wirecount": 3,
+      "length": 1.0,
+      "type": "LIMIT_LEAD",
+      "shield": false
+    },
+    "router.z_cable": {
+      "wirecount": 4,
+      "length": 0.92,
+      "type": "CF10_4X05C",
+      "shield": true,
+      "gauge": "0.5 mm2"
+    },
+    "router.z_lead": {
+      "wirecount": 4,
+      "length": 0.3,
+      "type": "LEAD_23HS22",
+      "shield": false
+    },
+    "router.z_limit": {
+      "wirecount": 3,
+      "length": 0.93,
+      "type": "CF9_3X014",
+      "shield": false,
+      "gauge": "0.14 mm2"
+    },
+    "router.z_limit_lead": {
+      "wirecount": 3,
+      "length": 1.0,
+      "type": "LIMIT_LEAD",
+      "shield": false
+    }
+  },
+  "connections": [
+    [
+      {
+        "router.x.z.spindle.lead": [1, 2]
+      },
+      {
+        "router.s_cable": [1, 2]
+      },
+      {
+        "router.x.tower.a_spindle": [1, 2]
+      }
+    ],
+    [
+      {
+        "router.x.tower.b_spindle": [1, 2]
+      },
+      {
+        "router.s_chain": [1, 2]
+      },
+      {
+        "router.drv_tray.spindle": [1, 2]
+      }
+    ],
+    [
+      {
+        "router.x.mplate.b_xmotor": [1, 2, 3, 4]
+      },
+      {
+        "router.x_cable": [1, 2, 3, 4]
+      },
+      {
+        "router.tray.x_motor": [1, 2, 3, 4]
+      }
+    ],
+    [
+      {
+        "router.x.motor.lead": [1, 2, 3, 4]
+      },
+      {
+        "router.x_lead": [1, 2, 3, 4]
+      },
+      {
+        "router.x.mplate.a_xmotor": [1, 2, 3, 4]
+      }
+    ],
+    [
+      {
+        "router.xsw.lead": [1, 2, 3]
+      },
+      {
+        "router.x_limit": [1, 2, 3]
+      },
+      {
+        "router.tray.x_limit": [1, 2, 3]
+      }
+    ],
+    [
+      {
+        "router.y.mplate.b_ymotor": [1, 2, 3, 4]
+      },
+      {
+        "router.y_cable": [1, 2, 3, 4]
+      },
+      {
+        "router.tray.y_motor": [1, 2, 3, 4]
+      }
+    ],
+    [
+      {
+        "router.y.motor.lead": [1, 2, 3, 4]
+      },
+      {
+        "router.y_lead": [1, 2, 3, 4]
+      },
+      {
+        "router.y.mplate.a_ymotor": [1, 2, 3, 4]
+      }
+    ],
+    [
+      {
+        "router.ysw.lead": [1, 2, 3]
+      },
+      {
+        "router.y_limit": [1, 2, 3]
+      },
+      {
+        "router.tray.y_limit": [1, 2, 3]
+      }
+    ],
+    [
+      {
+        "router.x.tower.b_zmotor": [1, 2, 3, 4]
+      },
+      {
+        "router.z_cable": [1, 2, 3, 4]
+      },
+      {
+        "router.tray.z_motor": [1, 2, 3, 4]
+      }
+    ],
+    [
+      {
+        "router.x.z.motor.lead": [1, 2, 3, 4]
+      },
+      {
+        "router.z_lead": [1, 2, 3, 4]
+      },
+      {
+        "router.x.tower.a_zmotor": [1, 2, 3, 4]
+      }
+    ],
+    [
+      {
+        "router.x.tower.b_zlimit": [1, 2, 3]
+      },
+      {
+        "router.z_limit": [1, 2, 3]
+      },
+      {
+        "router.tray.z_limit": [1, 2, 3]
+      }
+    ],
+    [
+      {
+        "router.x.zsw.lead": [1, 2, 3]
+      },
+      {
+        "router.z_limit_lead": [1, 2, 3]
+      },
+      {
+        "router.x.tower.a_zlimit": [1, 2, 3]
+      }
+    ]
+  ]
+}

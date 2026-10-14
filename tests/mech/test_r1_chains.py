@@ -10,6 +10,7 @@ from aicad.kernel.faces import bounds, volume
 from aicad.kits import mech
 from aicad.parts import DragChain, PartError, frame_data as fd
 from tests.mech.test_slide import Glide
+from tests.mech.test_w1_chain_mounts import Riser
 
 
 def test_igus_series_08():
@@ -792,3 +793,118 @@ def test_the_one_line_refusal_does_not_depend_on_the_lists_order(order):
     so a list whose other class was swept first (z's head into the post) failed on that collision instead."""
     [c] = [c for c in build(type("S", (Shared,), {"order": order})()).checks if c.name == "box"]
     assert c.code == "bad-check-args" and "slide along one line" in c.message, c.message
+
+
+# --- cable-probe b's stuck point 7: a chain laid end for end takes its slide's position as is (reverse=True) ---------
+
+
+@pytest.mark.parametrize("position", [-120, 0, 75, 150])
+def test_a_reversed_chain_is_the_plain_chain_at_the_negated_position(position):
+    """reverse=True reads position= along the chain's own -x: its body, its ports, its bend and its runs are the
+    plain chain's at -position, and `place` (its moving end along its own runs) says so."""
+    rev = DragChain("IGUS_08_20_R38", stroke=300 * mm, position=position * mm, reverse=True)
+    plain = DragChain("IGUS_08_20_R38", stroke=300 * mm, position=-position * mm)
+    assert rev.reverse is True and plain.reverse is False and rev.position.value == position
+    assert rev.place.value == pytest.approx(-position) and plain.place.value == pytest.approx(-position)
+    a, b = evaluate(rev), evaluate(plain)
+    assert bounds(a.shape) == pytest.approx(bounds(b.shape), abs=1e-9)
+    assert volume(a.shape) == pytest.approx(volume(b.shape), rel=1e-9)
+    for name in ("fixed", "moving"):
+        fa, fb = a.frame_of(rev.ports[name].ref), b.frame_of(plain.ports[name].ref)
+        assert tuple(fa.origin) == pytest.approx(tuple(fb.origin)) and tuple(fa.n) == pytest.approx(tuple(fb.n))
+    assert rev.bend(position * mm).value == pytest.approx(plain.bend(-position * mm).value)
+    assert [r.value for r in rev.runs(position * mm)] == pytest.approx([r.value for r in plain.runs(-position * mm)])
+
+
+def test_a_reversed_chain_and_a_plain_one_at_one_position_are_two_bodies():
+    """reverse is part of what the chain is built from (the build cache keys on it): two chains at one position=,
+    one reversed, are built apart, its moving end on its own -x."""
+
+    class Two(Assembly):
+        def build(self):
+            self.a = DragChain("IGUS_08_20_R38", stroke=300 * mm, position=100 * mm, reverse=True)
+            self.b = DragChain("IGUS_08_20_R38", stroke=300 * mm, position=100 * mm).at(0 * mm, 100 * mm, 0 * mm)
+
+    built = build(Two()).built
+    a, b = (bounds(built.children[k].shape) for k in ("a", "b"))
+    assert a[0] == pytest.approx(-100 + 0.01, abs=1e-6) and b[0] == pytest.approx(0.01, abs=1e-6), (a, b)
+
+
+@pytest.mark.parametrize("given", ["yes", 1, 0.0])
+def test_reverse_is_true_or_false(given):
+    with pytest.raises(PartError) as exc:
+        DragChain("IGUS_08_20_R38", stroke=300 * mm, reverse=given)
+    assert "reverse is True (a chain laid end for end, its runs along its slide's -x: position= is the slide's " \
+           "position as is) or False" in exc.value.message, exc.value.message
+    assert "test_r1_chains.py" in str(exc.value.source), exc.value.source
+
+
+class Flipped(Assembly):
+    """cable-probe b's X axis in small (stuck point 7): the chain laid end for end at x = 0 (turn=180deg: its runs
+    along the world's -x, its cables leaving its fixed end toward +x), its lower run on a beam (its tray), the
+    carriage built at `pos` on a slide along +x, and a riser carried with it under the moving bracket, placed by
+    .at() where the carriage is (a mount: it touches the bracket's end as built). `how` gives the chain its place:
+    "reverse" (position=self.pos, reverse=True), "negated" (position=-self.pos: the probe's workaround), "plain"
+    (position=self.pos: the probe's first build) or "unturned" (reverse=True on a chain not turned)."""
+
+    pos: Length = 150 * mm
+    how = "reverse"
+
+    def build(self):
+        place = {"reverse": {"position": self.pos, "reverse": True}, "negated": {"position": -self.pos},
+                 "plain": {"position": self.pos}, "unturned": {"position": self.pos, "reverse": True}}[self.how]
+        turn = 0 * deg if self.how == "unturned" else 180 * deg
+        self.beam = Beam()
+        self.chain = DragChain("IGUS_08_20_R38", stroke=300 * mm, tray=self.beam, **place).at(
+            0 * mm, 0 * mm, LIFT, turn=turn)
+        self.carriage = Plate().at(self.pos, 0 * mm, 200 * mm)
+        self.riser = Riser().at(self.pos, 0 * mm, 76 * mm, turn=turn)
+        self.slide = mech.Slide(self.carriage, along="+x", range=(-150 * mm, 150 * mm), at=self.pos,
+                                carried=[self.riser], chains=[self.chain])
+
+    def checks(self):
+        yield mech.turns(self, self.slide)
+
+
+def _flipped(how, pos):
+    return _turns(type("Flipped", (Flipped,), {"how": how})(pos=pos * mm))
+
+
+@pytest.mark.parametrize("pos", [-150, 0, 150])
+@pytest.mark.parametrize("how", ["reverse", "negated"])
+def test_a_chain_laid_end_for_end_takes_its_slides_position_with_reverse(how, pos):
+    """The probe's case: built at either end of the stroke (-o x_pos=150mm) or mid-stroke, the reversed chain's
+    moving end is where the carriage is, its riser holds the bracket, and the sweep passes, as position=-pos does."""
+    c = _flipped(how, pos)
+    assert c.passed, c.message
+    assert "riser holds chain's moving bracket, clear of the chain's whole sweep past it (measured once)" in \
+        c.message, c.message
+
+
+def test_a_chain_laid_end_for_end_without_reverse_names_it():
+    """The probe's first build at -o x_pos=150mm: position= along the chain's own +x, which the turn points along
+    the world's -x, built its moving end at -150, 300mm from the carriage; at the slide's other end it is 450mm from
+    mid-stroke. The failure leads with the fix, reverse=True or position=-150mm, then what it measured."""
+    c = _flipped("plain", 150)
+    assert not c.passed
+    fix = "flipped.chain's position= runs against its slide: DragChain(..., reverse=True) (a chain laid end for " \
+          "end, turn=180*deg, takes the slide's position as is) or position=-150mm"
+    assert fix in c.message and c.message.index(fix) + len(fix) <= 200, c.message
+    assert "its moving end is 450mm from mid-stroke, past its stroke's ±150mm; with position= negated, 150mm, " \
+           "within it" in c.message, c.message
+    assert _flipped("plain", 0).passed  # mid-stroke, the sign is moot: the probe's builds at pos 0 passed
+
+
+def test_reverse_on_a_chain_not_turned_names_dropping_it():
+    """The converse: reverse=True on a chain whose runs lie along its slide's travel names dropping it."""
+    c = _flipped("unturned", 150)
+    assert not c.passed
+    fix = "flipped.chain's reverse=True reads position= against its slide: drop reverse=True (it is for a chain " \
+          "laid end for end, turn=180*deg) or position=-150mm"
+    assert fix in c.message and c.message.index(fix) + len(fix) <= 200, c.message
+
+
+def test_a_short_chains_refusal_names_no_reverse():
+    """A chain too short for its slide (position 0: negating it changes nothing) keeps the stroke's fix alone."""
+    c = _turns(type("Short", (Run,), {})(stroke=200 * mm))
+    assert not c.passed and "reverse" not in c.message, c.message

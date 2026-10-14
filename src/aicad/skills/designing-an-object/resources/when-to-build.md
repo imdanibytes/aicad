@@ -11,7 +11,9 @@ edit.
 
 Wall time of `uv run aicad ...` in `examples/plotter` (56 parts, 145
 checks) and `examples/router` (68 parts, 156 checks), on an Apple M4 Max
-shared with other agents' builds (aicad at 4e9a5047, 2026-10-13). Cold:
+shared with other agents' builds (aicad at 4e9a5047, 2026-10-13; the
+router's `build` rows again on 2026-10-14, after `reach` was made faster,
+with W1's cables: 250 checks). Cold:
 an empty `.aicad/cache`. Cached: the same command again, nothing changed.
 
 | command | plotter: cold, cached | router: cold, cached |
@@ -19,15 +21,16 @@ an empty `.aicad/cache`. Cached: the same command again, nothing changed.
 | `inspect parts/X.py` | about 4s, 1s | about 6s, 1s |
 | `measure parts/X.py "..."` | about 4s, 1s | about 6s, 1s |
 | `render parts/X.py --no-checks` | about 5s, 2s | about 7s, 2s |
-| `build` of one axis alone | about 2s, 1s | about 12s, 1s |
-| `build parts/X.py`, the whole machine | about 47s, 1s | about 85s, 1s |
+| `build` of one axis alone | about 2s, 1s | about 6s, 1s |
+| `build parts/X.py`, the whole machine | about 47s, 1s | about 48s, 1s |
 | `build` of the machine after a one-line edit | about 4s to 45s | about 2s to 30s |
-| `build` of the axis alone after a one-line edit | about 3s | about 13s |
+| `build` of the axis alone after a one-line edit | about 3s | about 5s |
 
 Where the time goes: the plotter's cold build spends about 45s of its 49s
 in the checks (the strokes' sweeps, `holds`, `belt_ok`) and about 2s
-making the geometry; the router's spends about 83s of its 88s in the
-checks (`reach` alone about 57s) and about 4s on the geometry.
+making the geometry; the router's spends about 40s of its 45s in the
+checks (the slides' sweeps about 30s, `reach` about 8s) and about 4s on
+the geometry.
 
 The cache keeps each part's geometry and each check's result. A check
 reads the whole tree of the part whose `checks()` declares it: it runs
@@ -35,8 +38,9 @@ again when anything in that tree changed (a shape, a place, a hole, a
 slide's range) or its own declaration did, and is replayed otherwise. So
 an edit inside `checks()` runs only the checks it changed, and an edit to
 one part runs the checks of the assemblies that hold it. Measured on the
-same machine, busier (aicad at 559cce96, 2026-10-14: a cold
-build there took 77s for the plotter, 112s for the router):
+same machine, busier, before `reach` was made faster (aicad at 559cce96,
+2026-10-14: a cold build there took 77s for the plotter, 112s for the
+router):
 
 - changing one number in the plotter's own `checks()` (a `reach`'s pose)
   ran that one check and replayed 140: about 4s;
@@ -127,7 +131,7 @@ its screws, its fits), and builds alone while you design it: `aicad build
 lib/stage.py` (a module ending `__main_part__ = Stage`) or `aicad build
 lib/axis.py:PenAxis` (one class of a module). The plotter's pen axis
 builds in about 2s against about 47s for the plotter; the router's stage
-in about 12s against about 85s. Keep it in `lib/`, as the examples do:
+in about 6s against about 48s. Keep it in `lib/`, as the examples do:
 `aicad test` builds every file in `parts/`.
 
 A sub-assembly alone checks only itself: the machine's checks (the strokes

@@ -1,0 +1,114 @@
+"""R2 Task 8 (spec §9, §11.3): the router's tip before the move (the #201: X and Y straddle on the cutter), `holds` no
+longer vacuous along X (the gantry with its feet on the path: 13.6µm rigid, as the feasibility study read it), and the
+deliberately weak router (`examples/router/variants/weak_router.py`: one 4040 on single brackets, one X rail, one Z
+rail) failing even at its stiff end on the beam's torsion; the design moves each lower the band, the strong router's
+axial paths the last."""
+import shutil
+from pathlib import Path
+
+import pytest
+
+from aicad import build_file
+
+ROUTER = Path(__file__).parent.parent / "examples" / "router"
+IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
+
+VARIANTS = '''
+from aicad import *
+from aicad.kits import mech
+from aicad.parts import C3D_201, EndMillSpec
+from parts.router import Router
+
+
+class Before(Router):
+    """The router with the #201, 45.5mm out (before tip_ok's move)."""
+
+    end_mill: EndMillSpec = C3D_201
+
+
+class Gantry(Router):
+    """holds on the gantry with its feet on the path, the cut at the tip along X."""
+
+    def checks(self):
+        yield holds(self.x.bed, self.left, self.x.mplate, self.brackets_l, self.brackets_r, self.base,
+                    loads=Load(self.x.cutter.tip, (30 * N, 0 * N, 0 * N), kind="short"))
+'''
+
+
+@pytest.fixture(scope="module")
+def project(tmp_path_factory):
+    root = Path(shutil.copytree(ROUTER, tmp_path_factory.mktemp("w") / "router", ignore=IGNORE))
+    (root / "parts" / "variants.py").write_text(VARIANTS)
+    return root
+
+
+def _tip(result, name="tip_ok"):
+    [c] = [c for c in result.checks if c.name.startswith(name)]
+    return c
+
+
+def _stiff(c, label: str) -> float:
+    """A direction's stiff end (µm) from its head line."""
+    head = c.message[c.message.index(f"along {label} at "):]
+    return float(head.split(" N/µm (")[1].split("µm–")[0])
+
+
+@pytest.fixture(scope="module")
+def before(project):
+    return _tip(build_file("parts/variants.py:Before", root=project, only=["tip_ok wood"]), "tip_ok wood")
+
+
+@pytest.fixture(scope="module")
+def after(project):
+    return _tip(build_file("parts/router.py", root=project, only=["tip_ok wood"]), "tip_ok wood")
+
+
+@pytest.fixture(scope="module")
+def weak(project):
+    return _tip(build_file("variants/weak_router.py", root=project, only=["tip_ok"]))
+
+
+@pytest.fixture(scope="module")
+def two_z(project):
+    return _tip(build_file("variants/weak_router.py:TwoZRails", root=project, only=["tip_ok"]))
+
+
+def test_before_the_move_x_and_y_straddle_on_the_cutter(before):
+    """The hand budget's expectation (the feasibility study §4): the #201's band decides both."""
+    assert before.warns == "stiffness-straddles", before.message
+    assert before.message.startswith("tip_ok straddles: along x at ") and "straddles: along y at " in before.message
+    assert "x.z.cutter: carbide rod 45.5mm out of its nut" in before.message
+    y = before.message[before.message.index("along y at "):]
+    assert "decides: x.z.cutter (" in y, y
+
+
+def test_the_move_lowers_the_band(before, after):
+    for label in ("x", "y"):
+        assert _stiff(after, label) < _stiff(before, label)
+
+
+def test_holds_is_no_longer_vacuous_along_x(project):
+    """E1 read 0mm along X (6.3e-32mm): the gantry grounded at its spares where the cut entered. With its feet on the
+    path, guides and drives as springs, it reads the frame (the feasibility study §1.1: 13.6µm rigid)."""
+    c = _tip(build_file("parts/variants.py:Gantry", root=project, only=["holds"]), "holds")
+    assert c.passed and c.warns != "holds-vacuous", c.message
+    assert 0.010 < c.measured.value < 0.030, c.measured
+
+
+def test_the_weak_router_fails_even_at_its_stiff_end_on_the_beams_torsion(weak):
+    assert not weak.passed, weak.message
+    assert "along y even the stiff end moves " in weak.message and "the top term is x.bed: twin beams, or a closed " \
+        "section" in weak.message, weak.message
+    assert _stiff(weak, "y") > 400  # the research's 400-600µm of beam torsion alone
+    assert "x.bed: extrusion_hfs5_4040, It 0.10 to 0.15·I (typical)" in weak.message
+    brackets = [i for i in weak.inputs if i.name.startswith("along y: the brackets ")]
+    assert len(brackets) == 2 and all("(placeholder)" in i.value and "a friction pivot about its leg's screw" in i.value
+                                      for i in brackets), [i.name for i in weak.inputs]
+    assert "even the upper bound of its first mode is " in weak.message  # low-first-mode: under 30Hz
+
+
+def test_each_design_move_lowers_the_band(weak, two_z, after):
+    """Z on two rails first, then the strong router's axial paths (a closed U beam on two rails, plate uprights):
+    the stiff end along Y falls each time, and the last no longer fails."""
+    assert _stiff(weak, "y") > _stiff(two_z, "y") > _stiff(after, "y")
+    assert after.passed

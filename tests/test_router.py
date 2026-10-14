@@ -32,13 +32,17 @@ def _input(check, name):
     return i
 
 
+ALLOWED = ("chain-separator", "stiffness-straddles")
+
+
 def test_it_builds_clean(router):
     """W1 Task 9: its one warning, chain-separator, is allowed (series 08's separators are unpublished). W1 Task 9b
-    (its review's minor 6): that one, no other suppressed warning."""
+    (its review's minor 6): that one, no other suppressed warning. R2 Task 8: and the tip's straddles, with their reason
+    (X's band straddles on the feet and the plates' band; the aluminium point's play is the nut's)."""
     assert router.ok and not [d for d in router.diagnostics if d.level in ("error", "warning")
-                              and not (d.code == "chain-separator" and d.suppressed_reason)], \
+                              and not (d.code in ALLOWED and d.suppressed_reason)], \
         [d.message for d in router.diagnostics if d.level != "info"]
-    assert all(c.passed and c.warns in (None, "chain-separator") for c in router.checks), \
+    assert all(c.passed and c.warns in (None, *ALLOWED) for c in router.checks), \
         [c.message for c in router.checks if not c.passed or c.warns]
 
 
@@ -78,7 +82,7 @@ def test_each_axis_is_driven_at_its_stated_cut_and_z_is_held(router):
             assert _input(c, "supply").value == pytest.approx(48)
     [hold] = [c for c in drives if c.path == "router.x.z" and c.name.endswith(": holding")]
     assert hold.warns is None and hold.message.startswith(
-        "held when unpowered: the counterbalance's 35N is within the guides' 2.4N friction of plate's 34.9N weight"), \
+        "held when unpowered: the counterbalance's 35N is within the guides' 2.4N friction of plate's 34.8N weight"), \
         hold.message
     for c in drives:
         if c.name.endswith(": thrust"):  # a stalled 1.2N·m motor stays under the BK10's 3.1kN and the coupler's 2N·m
@@ -185,7 +189,7 @@ def test_the_documented_moved_pose_builds_and_covers_its_area(moved):
     [c] = _checks(moved, "covers")
     assert c.passed and "x.z.cutter.tip reaches all of" in c.message and "(300mm x 300mm)" in c.message, c.message
     assert "to spare 0mm on -x, 0mm on +x, 0mm on -y, 0mm on +y" in c.message, c.message
-    others = [c for c in moved.checks if (not c.passed or c.warns) and c.warns != "chain-separator"]  # W1: allowed
+    others = [c for c in moved.checks if (not c.passed or c.warns) and c.warns not in ALLOWED]  # W1, R2: allowed
     assert [(c.name, c.passed, c.warns) for c in others] == [("feet_ok", True, "foot-load")], \
         [c.message for c in others]
     # R1 batch 9: was 7.83kg; the beds' floor counterbores are deeper (7.5mm, so a stock M5x12 takes a T-nut). W1
@@ -219,11 +223,11 @@ def test_its_cables_pass_cables_ok(router):
 
 def test_the_spindle_span_rises_and_falls_with_z(router):
     """Decision 29: up from the spindle's top to the mast's clip over it, at k_moving (5 x 9mm + 4.5: W2 spec §6), its
-    76.2mm of Z's travel the slack line's (W2 Task 7: an HT_MB4A under the shelf, 40mm off the spindle's axis)."""
+    76.9mm of Z's travel the slack line's (W2 Task 7: an HT_MB4A under the shelf, 40mm off the spindle's axis)."""
     turn = _cable(router, "sp_cable", "turn")
     assert "R49.5 (k_moving: its ends move apart)" in turn.message, turn.message
     slack = _cable(router, "sp_cable", "slack")
-    assert "its span 0 (x.z.spindle.lead to x.sp_clip.cable): 76.2mm at its shortest (-o z_pos=40mm)" \
+    assert "its span 0 (x.z.spindle.lead to x.sp_clip.cable): 76.9mm at its shortest (-o z_pos=40mm)" \
         in slack.message, slack.message
 
 
@@ -427,3 +431,33 @@ def test_x_and_y_motors_leads_reach_their_junctions(router):
         assert "2.8A" in current and "JST_XH rated 3A" in current, current
         assert "R30.25 (k_fixed)" in _cable(router, cable, "turn").message  # W2 spec §6: k·d + d/2
     assert _cable(router, "sp_cable", "current").message.startswith("10.4A (sp_cable's current=)")
+
+
+# --- R2 Task 8: the tip -----------------------------------------------------------------------------------------------
+
+
+def _tip(router, name):
+    [c] = [c for c in router.checks if c.name == name]
+    return c
+
+
+def test_the_tip_straddles_along_x_on_the_feet_and_passes_along_y_and_z(router):
+    """R2 spec §9: at 30N against 0.1mm, after the shorter cutter tip_ok named (the Onsrud 63-620, 32.8mm out), X
+    straddles with the feet deciding it; Y and Z pass; the spindle's nose left unstated, its break-even shown."""
+    c = _tip(router, "tip_ok wood")
+    assert c.passed and c.warns == "stiffness-straddles", c.message
+    assert c.message.startswith("tip_ok straddles: along x at "), c.message
+    assert "decides: the Base–FootBracket joints (" in c.message
+    assert "passes even at the soft end: along y at " in c.message and "passes even at the soft end: along z at " \
+        in c.message
+    assert "x.z.cutter: carbide rod 32.8mm out of its nut" in c.message
+    assert "x.z.spindle's nose (the stiff end holds only if it is over " in c.message
+
+
+def test_at_the_aluminium_point_every_axis_straddles_and_the_play_is_the_nuts(router):
+    c = _tip(router, "tip_ok aluminium")
+    assert c.passed and c.warns == "stiffness-straddles", c.message
+    assert "along x play alone, 56µm, is over the 25µm allowed" in c.message
+    allowed = {d.code: d.suppressed_reason for d in router.diagnostics if d.suppressed_reason}
+    assert "a dial at the beam" in allowed["stiffness-straddles"]
+    assert "firmware's backlash compensation" in allowed["stiffness-straddles"]

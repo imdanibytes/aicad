@@ -74,6 +74,10 @@ def _kind(part) -> str:
         return "tool"
     if isinstance(part, (BallNut, BallScrew, EndSupport, Coupler, Nema)):
         return "drive"
+    from aicad.parts import Extrusion
+
+    if isinstance(part, Extrusion):  # its catalogue section, a member however it is bought
+        return "member"
     if isinstance(part, Spindle) or part.kind == "tool" or getattr(part, "process", None) == "none":
         return "block"
     return "member"
@@ -136,14 +140,25 @@ def _drives(node, g, kinds: dict) -> list[Drive]:
 
 
 def _holder_of(g, unit: str, kinds: dict) -> str | None:
-    """The part a carriage or a rail is screwed to (its plate, its bed)."""
+    """The part a carriage or a rail is screwed to (its plate, its bed); a rail on T-nuts, the extrusion they sit in
+    (spec §2: a rail on T-nuts, rigid within the band)."""
+    from aicad.parts import TNut
+
     near = [nb for nb in g.neighbours(unit) if kinds.get(nb) in ("member", "block") and g.link(unit, nb).screws]
-    return near[0] if len(near) == 1 else None
+    if len(near) == 1:
+        return near[0]
+    if near and all(isinstance(g.kids[nb].part, TNut) for nb in near):
+        held = {m for nb in near for m in g.neighbours(nb) if m != unit and kinds.get(m) == "member"
+                and g.link(nb, m).jointed is not None}
+        return next(iter(held)) if len(held) == 1 else None
+    return None
 
 
 def loop_graph(node, g) -> tuple[dict, dict, list, list]:
     """`(adjacency, kinds, drives, guides)`: the loop's graph over the parts that may be on it, each edge a link
     (spec §4 "What is a link"), a drive between its holders, a guide between a rail's holder and its carriage's."""
+    from aicad.kernel.connections import SLOT_HOLD
+
     kinds = {n: _kind(k.part) for n, k in g.kids.items()}
     drives = _drives(node, g, kinds)
     in_train = {u for d in drives for u in d.units}
@@ -162,8 +177,8 @@ def loop_graph(node, g) -> tuple[dict, dict, list, list]:
                     car, rail = (a, b) if kinds[a] == "carriage" else (b, a)
                     guides.append((car, rail))
                 continue
-            if link.screws or link.touch is not None or link.slides or (
-                    link.jointed is not None and _touching(node, a, b)):
+            if link.screws or link.touch is not None or link.slides or (link.jointed is not None and (
+                    link.jointed.how == SLOT_HOLD[0] or _touching(node, a, b))):  # a T-nut in its slot is held
                 adj[a].add(b)
                 adj[b].add(a)
     for d in drives:
@@ -572,6 +587,19 @@ def build_loop(node, decl, profile, declared=()) -> Loop:
                for s in j.screws]
         torque = torques.get(id(j.screws[0].through), decl.torque.value if decl.torque is not None else None)
         reading = None
+        corner = _bracket_corner(node, j, groups)
+        if corner is not None:  # a T-slot bracket's leg screwed to the other part: the joint table's row (spec §2)
+            bracket, count = corner
+            band = js.bracket(bracket.spec.leg.value, count, in_torsion=True)
+            model = f"{', '.join(_bracket_names(node, j, groups))}: {band.model}"
+            rows = tuple(map(tuple, _axes_of(node, j.a if j.a in _brackets(node, (j.a, j.b)) else j.b)))
+            key = f"the brackets {'–'.join(sorted((j.a, j.b)))}"
+            terms[key] = Term(key, band.kind, model, cls="bracket", uncertain=True,
+                              short=f"{key}: {count} {bracket.spec.name} ({js.series_of(bracket.spec.leg.value)}-series"
+                                    f" row, a placeholder; a single one a friction pivot in torsion)")
+            joint_springs.append(PoseSpring(ia, ib, rows, band, key, joint=True, extra={"joint": j, "reading": None,
+                                                                                        "bracket": True}))
+            continue
         if j.pattern == "spread" and j.edge is not None:
             reading = js.face_to_face(pts, j.edge, j.screws[0].screw.d.value, torque)
             band, model = reading.band, reading.model
@@ -599,7 +627,7 @@ def build_loop(node, decl, profile, declared=()) -> Loop:
             if b <= a or a not in {**members, **bodies} or b not in {**members, **bodies}:
                 continue
             link = g.link(a, b)
-            if link.jointed is not None and not (link.screws or link.touch or link.slides) and b in adj[a]:
+            if link.jointed is not None and not (link.screws or link.touch or link.slides) and b in adj.get(a, ()):
                 ia, ib = at(a, link.jointed.point), at(b, link.jointed.point)
                 frame.ties.append(Tie(ia, ib, tag=("jointed", (a, b))))
                 rigid.append(f"{a}–{b} (a joint(): rigid, named)")
@@ -704,6 +732,32 @@ def build_loop(node, decl, profile, declared=()) -> Loop:
                     Input("rigid", "; ".join(rigid) or "none", "measured"),
                     Input("omitted", "; ".join(f"{w}: {why}" for w, why in omitted) or "none", "measured")]
     return loop_
+
+
+def _brackets(node, units) -> list:
+    from aicad.parts import Bracket
+
+    return [u for u in units if isinstance(node.children[u].part, Bracket)]
+
+
+def _bracket_corner(node, j, groups) -> tuple | None:
+    """`(bracket part, count)` when screw group `j` is a T-slot bracket's leg screwed to a part that is not a T-nut
+    (the corner's other member): `count` the brackets joining the same two members there; else None."""
+    from aicad.parts import TNut
+
+    mine = _brackets(node, (j.a, j.b))
+    if not mine:
+        return None
+    other = j.b if mine[0] == j.a else j.a
+    if isinstance(node.children[other].part, TNut):
+        return None
+    same = [g for g in groups if other in (g.a, g.b) and _brackets(node, (g.a, g.b))
+            and not isinstance(node.children[g.b if g.a in _brackets(node, (g.a, g.b)) else g.a].part, TNut)]
+    return node.children[mine[0]].part, len(same)
+
+
+def _bracket_names(node, j, groups) -> list:
+    return [j.a if j.a in _brackets(node, (j.a, j.b)) else j.b]
 
 
 def _axes_of(node, u):

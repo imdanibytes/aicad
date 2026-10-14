@@ -14,6 +14,7 @@ uv run aicad export  parts/router.py --format cables                 # cables' c
 uv run aicad compare parts/enclosure.py --option "thick parts/enclosure.py -o enclosure.wall=3mm"
                                                         # options side by side: renders, numbers, differences
 uv run aicad catalog nut                                # hardware dimensions and hole sizes
+uv run aicad catalog                                    # the kinds, each with its count and a query to try
 uv run aicad card                                       # the spec cards (VESA, NEMA, ...); aicad card NAME shows one
 uv run aicad build   parts/router.py --only cables_ok   # only the checks named cables_ok...: partial, never a pass
 uv run aicad test    examples/enclosure                 # every parts/*.py; exits 1 on any failure
@@ -24,6 +25,8 @@ uv run aicad help    layout                             # Stack, xyz, what measu
 uv run aicad help    gears                              # the gear kit: spur, helical, worm, rack, trains
 uv run aicad help    threads                            # modelled threads: thread.metric, Thread, threads_mate
 uv run aicad help    project                            # every project.toml key: its default, what reads it
+uv run aicad help    mech.Swing                         # an exported name: its signature, docstring and fields
+uv run aicad help    --find nut trap                    # one search of every topic, name, guide, skill, example
 uv run aicad skill   designing-an-object                # a skill
 ```
 

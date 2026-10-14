@@ -138,7 +138,7 @@ Each is an aicad project built clean in CI; [The examples](docs/guide/examples.m
 
 ## The CLI and the MCP server
 
-`uv run aicad build parts/kit.py` builds a part file; `uv run aicad help` lists the reference topics (`aicad help <topic>` prints one) and `uv run aicad skill` the skills. Every command is in [The CLI](docs/guide/cli.md). For Claude Code, the repository is a plugin that brings the skills and the MCP server together: `claude plugin marketplace add /path/to/aicad`, then `claude plugin install aicad@aicad` ([Use with Claude Code](docs/guide/claude-code.md)).
+`uv run aicad build parts/kit.py` builds a part file; `uv run aicad help` lists the reference topics (`aicad help <topic>` prints one, `aicad help --find WORD` searches them all with the guides, skills and examples) and `uv run aicad skill` the skills. Every command is in [The CLI](docs/guide/cli.md). For Claude Code, the repository is a plugin that brings the skills and the MCP server together: `claude plugin marketplace add /path/to/aicad`, then `claude plugin install aicad@aicad` ([Use with Claude Code](docs/guide/claude-code.md)).
 
 ## License
 

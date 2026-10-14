@@ -48,6 +48,9 @@ _LINES = (
     "turns it by the crank,",
     "    so its pins go at GB.planet_poses(0*deg) in its own frame (planet_poses(self.crank) there turns them twice); "
     "each planet's bore is fit(pin_d, \"clearance\") (examples/gearbox)",
+    "  mech.planar_motion(p0, p1) -> (turn deg, du mm, dv mm): the rigid motion in the plane that takes Pose p0 to "
+    "Pose p1, a turn about the origin then a shift; turns of a planetary moves the sun and planets by it. It moves "
+    "nothing itself and solves no linkage: place parts at poses (GB.planet_poses(crank), m.pose_b(...))",
     "",
     "Conventions",
     "  turn 0: an external gear has a tooth on +u (+x as placed), a ring a tooth space; every turn is about +z, "
@@ -210,6 +213,27 @@ _LINES = (
     "stroke + the pinion's tip diameter + 2 pitches, in whole pitches",
     "  load-path (info): a FlangeNut whose flange looks down hangs its carriage from the nut's screws: put the "
     "flange under the carriage so the load bears on it",
+    "",
+    "Swings (G2b): what takes one (aicad help mech.Swing)",
+    "  swing = mech.Swing(self.horn, about=self.servo.shaft, range=(0*deg, 30*deg)): a part turned about a frame or "
+    "datum port of a child over a range (a servo's horn)",
+    "  takes a Swing:",
+    "    mech.turns(self, swing), mech.turns(self, [swing, follower])   its whole range, each mech.Follower solved at "
+    "each sample (no over=, no allow=)",
+    "    reach(..., at=swing.to(20*deg))   a position inside its range (one outside is refused): alone, in a list with "
+    "slides' positions, or in any_of([...])",
+    "    mech.Follower(part, along=\"+z\", rides_on=swing), mech.lifts(servo, follower)   a part the swing lifts, and "
+    "the servo's torque for it",
+    "    cables_ok(self, by=[slide, swing])   in by=, not at=: the motions that move the cables' ends, clips and "
+    "chains, each kept by build(); it samples the swing's turn (aicad help cables)",
+    "    self.port(\"lift\", swing)   a sub-assembly exports it, as it does a Slide (aicad help addressing)",
+    "  takes no Swing yet (each refuses one, naming what it takes):",
+    "    mech.covers(tip, area, by=[...])   Slides only: a tip's reach over a swing's arc is not checked",
+    "    mech.drives(motor, load, ...)   a Train or a Slide that a belt or a lead screw moves: no joint torque from a "
+    "force at the tip; write a check() of it",
+    "    mech.Belt(..., tensioner=)   the Slide that moves one of the belt's idlers",
+    "    turns over two joints   a second Swing, or a Swing with a Slide, in one turns is refused: sweep each swing "
+    "alone, the other placed by an Angle param (-o shoulder=30deg) and built at=it",
     "",
     "Refusals (bad-gear, at the line) and their fixes",
     "  undercut at an explicit shift: shift=\"auto\", or more teeth",
@@ -374,7 +398,8 @@ _BELT_LINES = (
     "under the pair's combined width, and a belt on either re-solved; the slides square to each other, or along one",
     "line (two carriages on one rail: swept along their relative travel). A Swing (a horn turned about a servo's",
     "shaft) and a Follower riding it: the follower rises against the built root's gravity, checked at the steps,",
-    "and a touch there is bisected back to where it begins.",
+    "and a touch there is bisected back to where it begins. What takes a Swing, and what takes none yet (a",
+    "tensioner, covers, drives): aicad help gears, \"Swings\".",
     "",
     "Sizing: mech.drives(motor, train, accel=, speed=) (Oriental's chain: the torque at speed against the MOONS-shape",
     "pull-out by rpm, labelled typical for a motor with no curve of its own; a lead screw's η from its lead angle and",

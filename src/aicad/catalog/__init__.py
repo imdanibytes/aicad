@@ -613,7 +613,8 @@ def lookup(query: str) -> list[object]:
     `countersunk`, `csk`, `10642`): `"m3"` stays the socket head. A shaft's own words are `d` for a D-shaft
     (`"d shaft"`), a panel part's its `also` (`"jack"`). A bought-in part (`aicad.parts`, D1) is found by its name or
     import name (a query word a substring of them), or by its kind and aliases as whole words (`"screw"` is a lead
-    screw, not a screwdriver; `"lm8uu bearing"`, `"mgn12 rail"`, `"hex key 2.5"`)."""
+    screw, not a screwdriver; `"lm8uu bearing"`, `"mgn12 rail"`, `"hex key 2.5"`), its kind also as the catalogue
+    prints it (`"drag_chain"`, `"drag_chain r48"`)."""
     words = [w.lstrip("#") for w in query.strip().lower().split()]
     q = " ".join(words)
     results = []
@@ -648,7 +649,9 @@ def lookup(query: str) -> list[object]:
                 return w in tokens
             if bought and len(w) == 1:  # "d shaft" is the D-shaft, not ROD8 (a "d" in its name) as a "linear shaft"
                 return w in tokens
-            return w in named or w in own or (bought and w in set(re.split(r"[^a-z0-9.]+", kind_words)))
+            # quick fix 8: a kind as the catalogue prints it, "drag_chain", as well as spaced
+            return w in named or w in own or (bought and (w == item.kind or w in set(re.split(r"[^a-z0-9.]+",
+                                                                                             kind_words))))
 
         whole = q in named and not (strict and any(short(w) for w in words))  # "2 wood screw" in "wood_12 wood .."
         if bought and re.search(rf"(?<![a-z0-9]){re.escape(q)}(?![a-z0-9])", kind_words):

@@ -117,8 +117,8 @@ More in `resources/sounds-like.md`.
 - `aicad compare A.py B.py`, or `--option "thick FILE -o wall=3mm"`: options
   side by side, with their numbers and differences (`-o` takes Length and
   Angle params only; a structural option is a second file).
-- `self.allow("code", reason="...", on=self.port_name)` covers one port only;
-  a genuine misfire only, never a fix.
+- `self.allow("code", reason="...", on=self.port_name)` covers one port only; a genuine misfire only, never a fix.
+- In zsh on macOS: quote globs (`--include='*.md'`), write `echo ----` (never `echo ====`), give each `-o` its own word, edit files with the Edit tool (not GNU `sed -i`), and run a long build in the background, not after `sleep` (`docs/guide/claude-code.md`, "The shell").
 
 ## Resources
 

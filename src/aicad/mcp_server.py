@@ -3,7 +3,9 @@
 Each worker action is an MCP tool: `build`, `test`, `inspect`, `measure`,
 `query`, `render`, `export`, `catalog` and `compare` (M2d Task 7: `options`,
 a list of `{"name", "file", "overrides"}`, two or more, plus `root`, `out`
-and `debug`). Their parameters mirror the CLI:
+and `debug`). `find` (`words`: a string or a list) is `aicad help --find`,
+the search over every reference page, exported name, skill, guide and
+example (`aicad.help_find`), run in this process: it is pure. Their parameters mirror the CLI:
 the building tools take `file`, `overrides`, `root` and `debug` plus the
 action's own. A relative `file` (or `out`) is relative to `root` when given,
 else to the server's working directory; the project root is found from
@@ -192,6 +194,8 @@ Bought-in parts (motors, couplers, lead screws, rods, linear and ball bearings, 
 sourced sizes: aicad catalog lm8uu. How faces, patterns and points are named: aicad://reference/addressing.
 project.toml's keys (the printer, fits, materials), each with its default: aicad://reference/project; every
 reference page, a line each: aicad://reference.
+To find a name or a rule, call `find` (one search over every reference page, exported name, skill, guide and
+example) before grepping or reading aicad's Python.
 Start with the designing-an-object skill (aicad://skills/designing-an-object); a build's reply lists the skills that
 apply and their Check items: answer each. aicad://reference/frames explains u, v and n; aicad://reference/lints the
 lints."""
@@ -669,16 +673,41 @@ class AicadTools:
         return await self._building("export", file, root, params, lambda output, _: export_text(output),
                                     out_arg=out)
 
-    async def catalog(self, query: Annotated[str, Field(description="e.g. M3, 608, heatset")],
+    async def catalog(self, query: Annotated[str | None, Field(
+            description="a size, a name or a kind, e.g. M3, 608, heatset, drag chain; null for the kinds, each with "
+                        "its count and a query to try")] = None,
                       root: Annotated[str | None, Field(description="the project whose profile sets the fits "
                                                                     "(default: the server's working directory)")]
                       = None) -> CallToolResult:
         """Hardware dimensions and hole sizes: bolts (with clearance holes per fit), nuts, heat-set inserts,
         bearings (with housing fits). Use it before sizing a hole or pocket.
 
-        Returns a line per item, then the spec cards the query names (`cards: vesa (aicad card vesa)`). Structured:
-        `{"query", "items": [...], "fits", "cards": [{"name", "title"}]}`, dimensions as `{"value", "unit"}`."""
+        Returns a line per item, then the spec cards the query names (`cards: vesa (aicad card vesa)`). A miss names
+        the nearest kinds and names, or a part aicad has none of yet and how to write your own. Structured:
+        `{"query", "items": [...], "fits", "cards": [{"name", "title"}]}`, dimensions as `{"value", "unit"}`; a miss
+        adds `"nearest": {"kinds", "names"}` and `"not_yet"`; no query, `"kinds": [{"kind", "count", "try",
+        "names"}]`."""
         return await self._plain("catalog", {"query": query, "root": root}, catalog_text)
+
+    async def find(self, words: Annotated[str | list[str], Field(
+            description="the words to look for, e.g. \"nut trap\" or [\"nut\", \"trap\"] (any case, part of a "
+                        "word too): the lines near all of them rank first")]) -> CallToolResult:
+        """Search everything aicad says about itself, in one call: every reference page (aicad://reference/*), every
+        exported class's and function's page (signature, docstring, fields), the skills and their resources,
+        docs/guide and the examples' docstrings. Use it before grepping or reading Python to find a name or a rule.
+
+        Returns `source:line` hits, best first, each with a snippet: `help gears:42` is line 42 of `aicad help gears`
+        (aicad://reference/gears), `help mech.Swing:3` line 3 of `aicad help mech.Swing`, `skill S:N` and `skill S
+        F:N` lines of aicad://skills/S and aicad://skills/S/resources/F, a path a file of the aicad repository. At
+        most 15 hits, 3 from a source, then the rest counted by source; none says so and lists the topics.
+        Structured: `{"words", "all_words", "hits": [{"source", "line", "text", "line_text"}], "total", "more"}`."""
+        from aicad.help_find import find, find_text
+
+        items = [w for chunk in ([words] if isinstance(words, str) else words) for w in str(chunk).split()]
+        if not items:
+            return self._refused("find takes a word at least: words=\"nut trap\" or [\"nut\", \"trap\"]")
+        result = await anyio.to_thread.run_sync(find, items)
+        return self._result([find_text(result)], result)
 
     async def test(self, dir: Annotated[str | None, Field(
             description="the project root (default: the server's working directory's project)")] = None,
@@ -807,7 +836,7 @@ def _request_error(code: str | None, result: dict, params: dict, *, out_given: b
     return False
 
 
-TOOLS = ("build", "test", "inspect", "measure", "query", "render", "export", "catalog", "compare")
+TOOLS = ("build", "test", "inspect", "measure", "query", "render", "export", "catalog", "compare", "find")
 FEATURES_URI = "aicad://reference/features"  # `aicad help features`, as a resource (spec §6)
 FRAMES_URI = "aicad://reference/frames"  # `aicad help frames`
 LINTS_URI = "aicad://reference/lints"  # `aicad help lints` (M2d)

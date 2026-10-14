@@ -14,12 +14,14 @@
     aicad compare FILE [FILE ...] [--option "NAME FILE [-o K=V ...]"]
                                               two or more options side by side: one sheet of
                                               renders, numbers, checks, lints and differences
-    aicad catalog QUERY                       hardware dimensions and hole sizes (and the cards it names)
+    aicad catalog [QUERY]                     hardware dimensions and hole sizes (and the cards it names); a
+                                              miss names the nearest kinds and names, or a part aicad has none
+                                              of yet; no query, the kinds with a query each (`aicad.catalog.kinds`)
     aicad card    [NAME]                      the spec cards' index, or a card: its specs, their helpers,
                                               values with sources, roles, rules and conventions (M2e)
     aicad test    [DIR] [--checks] [--no-skills] [--only PREFIX,...] [--skip PREFIX,...]
                                               every parts/*.py main part, a line each
-    aicad help    [TOPIC]                     the topics, a line each; or a topic's page (features, frames,
+    aicad help    [TOPIC | NAME]              the topics, a line each; or a topic's page (features, frames,
                                               lints, gears, belts, screws, cutting, holes, layout, threads,
                                               addressing, api, materials, fdm, structure, project): every
                                               feature and sketch
@@ -33,7 +35,13 @@
                                               drives: mech.Belt, belt_ok, hole.belt_clamp, drives, sag, lifts (G2b),
                                               ball-screw drives and a router's tip, cut, travel and feet (R1),
                                               printing (fdm.split) and frame strength (holds) (E1), every
-                                              project.toml key, its default and what reads it
+                                              project.toml key, its default and what reads it; or an exported
+                                              name's page (aicad help mech.Swing: its signature, docstring and,
+                                              for a dataclass, fields; `aicad.help_names`), a name nothing
+                                              exports a usage error naming the close names
+    aicad help    --find WORD [WORD ...]      every help topic, name page, guide, skill and example
+                                              docstring searched: source:line hits, best first
+                                              (`aicad.help_find`; the MCP tool `find`)
     aicad skill   [NAME [FILE] | NAME --example]
                                               the skills' index, a skill's SKILL.md, one of its
                                               resources (resources/decisions.md) or its example
@@ -174,6 +182,7 @@ from aicad.replies import section_error
 from aicad.supervise import ENV as TIMEOUT_ENV
 from aicad.supervise import DEFAULT_TIMEOUT, TimeoutSettingError, parse_timeout, resolve_timeout, supervised
 
+TOPIC_NAMES = tuple(name for name, _, _ in TOPICS)
 PARTIAL_EXIT = 3  # a partial build (--only, --skip) whose checks that ran passed: not a pass of the design
 MCP_MISSING = "aicad mcp serve needs the mcp extra: uv add 'aicad[mcp]' (or pip install 'aicad[mcp]')"
 
@@ -321,7 +330,7 @@ def _trace_call(args):
             files = list(args.files) + [o.file for o in args.option]
             target = files[0] if files else ""
         elif command == "catalog":
-            target = args.query
+            target = " ".join(args.query)
         elif command == "skill":
             target = trace.skill_target(args.name, args.file, args.example)
         elif command == "card":
@@ -473,7 +482,9 @@ def cmd_export(args) -> int:
 
 
 def cmd_catalog(args) -> int:
-    out = run(ACTIONS["catalog"], {"query": args.query, "root": args.root}, None)
+    """The items a query finds (its words joined: `aicad catalog limit switch` needs no quotes); with none, the kinds
+    (quick fix 8)."""
+    out = run(ACTIONS["catalog"], {"query": " ".join(args.query) or None, "root": args.root}, None)
     _attach(args, out=out)
     if args.json:
         _print_json(out)
@@ -566,10 +577,31 @@ def cmd_compare(args) -> int:
 
 
 def cmd_help(args) -> int:
-    """A topic's page, or with none the index of topics (`aicad.help_pages.TOPICS`)."""
+    """A topic's page, or with none the index of topics (`aicad.help_pages.TOPICS`); an exported name's page
+    (`aicad help mech.Swing`: `aicad.help_names`), a name nothing exports being bad usage (2), naming the close
+    names; `--find WORD ...` the search over every page (`aicad.help_find`), which with a topic is bad usage."""
     from aicad.help_pages import help_index_text, topic_text
 
-    print(topic_text(args.topic) if args.topic else help_index_text())
+    if args.find:
+        if args.topic:
+            print("aicad help: give a topic or --find, not both: aicad help --find WORD [WORD ...] searches every "
+                  "page, the topics among them", file=sys.stderr)
+            return 2
+        from aicad.help_find import find, find_text
+
+        print(find_text(find(args.find)))
+    elif not args.topic:
+        print(help_index_text())
+    elif args.topic in TOPIC_NAMES:
+        print(topic_text(args.topic))
+    else:
+        from aicad.help_names import UnknownNameError, name_text
+
+        try:
+            print(name_text(args.topic))
+        except UnknownNameError as err:
+            print(f"aicad help: {err}", file=sys.stderr)
+            return 2
     return 0
 
 
@@ -774,8 +806,10 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--root", help="the project root (default: the nearest directory holding project.toml)")
     cmd.add_argument("--debug", action="store_true", help="show the exception chain under each error")
 
-    cmd = add("catalog", cmd_catalog, "hardware dimensions and hole sizes, e.g. M3, 608", [output])
-    cmd.add_argument("query")
+    cmd = add("catalog", cmd_catalog, "hardware dimensions and hole sizes, e.g. M3, 608; with no query, the kinds, "
+              "each with its count and a query to try", [output])
+    cmd.add_argument("query", nargs="*", help="a size, a name or a kind (M3, 608, lm8uu, drag chain, drag_chain); "
+                     "several words are one query")
     cmd.add_argument("--root", help="the project whose profile sets the fits (default: the working directory)")
 
     cmd = add("card", cmd_card, "the spec cards (VESA, NEMA, ...): their index, or the card NAME with its specs, "
@@ -797,9 +831,15 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--skip", action="append", default=[], type=parse_prefixes, metavar="PREFIX,...", help=SKIP_HELP)
 
     cmd = add("help", cmd_help, "reference text: with no topic, the topics a line each; "
-              + "; ".join(f"'{name}' {summary}" for name, _, summary in TOPICS), [])
-    cmd.add_argument("topic", nargs="?", choices=[name for name, _, _ in TOPICS],
-                     help="a topic (aicad help alone lists them)")
+              + "; ".join(f"'{name}' {summary}" for name, _, summary in TOPICS)
+              + "; or an exported name (mech.Swing, BallBearingSpec, Source): its signature, docstring and fields",
+              [])
+    cmd.add_argument("topic", nargs="?", metavar="TOPIC|NAME",
+                     help="a topic (aicad help alone lists them: " + ", ".join(TOPIC_NAMES) + "), or an exported "
+                     "name, as a part file writes it: mech.Swing, BallBearingSpec, parts.NEMA17, hole.bore")
+    cmd.add_argument("--find", nargs="+", metavar="WORD", help="search every help topic, every exported name's page, "
+                     "docs/guide, the skills and their resources and the examples' docstrings: source:line hits, "
+                     "best first (the lines near all the words first)")
 
     cmd = add("skill", cmd_skill, "the skills: their index, a skill's SKILL.md, one of its resources, or its "
               "example project", [])
@@ -842,7 +882,7 @@ def _compare_override_hint(argv: list[str]) -> str | None:
 def _help_topic_hint(argv: list[str]) -> str | None:
     """For `aicad help building-mechanisms` (R1 batch 9): a skill's name is not a help topic, which argparse alone
     reports as a bare `invalid choice`. The usage error naming `aicad skill NAME`, or None."""
-    if len(argv) < 2 or argv[0] != "help" or argv[1].startswith("-") or argv[1] in {n for n, _, _ in TOPICS}:
+    if len(argv) < 2 or argv[0] != "help" or argv[1].startswith("-") or argv[1] in TOPIC_NAMES:
         return None
     from aicad.skills import load_skills
 

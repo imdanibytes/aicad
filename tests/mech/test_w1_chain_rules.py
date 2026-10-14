@@ -205,7 +205,7 @@ def test_a_span_that_cant_turn_is_named_with_the_room_it_needs():
     """Spec §4: the span, the pose and the room it needs, naming the end to move (a junction, not the bracket)."""
     result = build(Turned())
     turn = next(c for c in result.checks if c.name.endswith("c0): turn"))
-    assert not turn.passed and "its span 0 (carriage.u to chain.moving) can't turn at R45 (k_fixed 5·9mm" in \
+    assert not turn.passed and "its span 0 (carriage.u to chain.moving) can't turn at R49.5 (k_fixed 5·9mm" in \
         turn.message and "as built" in turn.message and "a turn this sharp needs" in turn.message and \
         "move carriage.u" in turn.message, turn.message
 
@@ -240,7 +240,7 @@ def test_a_span_that_cant_turn_at_a_sampled_pose_names_the_room_there(sided):
     ("102mm between them, ... needs 102mm: move 0mm" was the as-built gap): past some pose no distance along the line
     gives a span at R27.5, so the fix is to turn the port."""
     turn = sided["cside:turn"]
-    assert not turn.passed and "its span 0 (carriage.j0 to base.s) can't turn at R27.5 (k_moving" in turn.message and \
+    assert not turn.passed and "its span 0 (carriage.j0 to base.s) can't turn at R30.25 (k_moving" in turn.message and \
         "at -o pos=" in turn.message and "no distance along that line gives one: turn carriage.j0's port (its n) " \
         "toward base.s" in turn.message, turn.message
     assert "102mm between them" not in turn.message
@@ -270,7 +270,7 @@ def test_the_room_is_read_from_the_samplers_broken_poses_not_a_second_solve(monk
 def test_a_span_with_no_length_at_a_sampled_pose_has_no_cut(sided):
     """W1 fixes (soundness 4): the worst over the poses that solve is not the span's worst: no cut, no record."""
     length = sided["cside:length"]
-    assert not length.passed and "cside: no length where its span 0 (carriage.j0 to base.s) can't turn at R27.5 at " \
+    assert not length.passed and "cside: no length where its span 0 (carriage.j0 to base.s) can't turn at R30.25 at " \
         "-o pos=" in length.message and "the turn line's fix first" in length.message, length.message
     assert not length.inputs
     assert "cut to length" in sided["cside:reaches"].message  # no fixed length to reach: the length line fails
@@ -281,7 +281,7 @@ def test_a_span_across_the_slide_turns_at_k_moving_and_is_sampled():
     """Spec §4: a span whose ends the slide moves apart takes k_moving (5·d for CF9) and is checked at every pose."""
     rules, _ = _rules(cables=(), side="CF9_4X05")
     turn = rules["cside:turn"]
-    assert turn.passed and "R27.5 (k_moving: its ends move apart)" in turn.message, turn.message
+    assert turn.passed and "R30.25 (k_moving: its ends move apart)" in turn.message, turn.message
     assert rules["cside:rated"].passed and "CF9_4X05 is rated for a moving chain" in rules["cside:rated"].message
 
 
@@ -541,7 +541,7 @@ def test_a_span_a_swing_moves_is_sampled_in_degrees():
     5), and the length line says that step in degrees, not "1mm"."""
     result = build(ArmLift())
     rules = {c.name.removeprefix("cables_ok(").replace("): ", ":"): c for c in result.checks}
-    assert rules["c:turn"].passed and "R27.5 (k_moving: its ends move apart)" in rules["c:turn"].message
+    assert rules["c:turn"].passed and "R30.25 (k_moving: its ends move apart)" in rules["c:turn"].message
     length = rules["c:length"]
     assert length.passed and "deg, its " in length.message and "sampled at 1mm" not in length.message, length.message
 
@@ -581,7 +581,7 @@ def test_a_trains_carriage_is_sampled_through_its_slide(monkeypatch, keep):
     rules = [c for c in result.checks if c.name.startswith("cables_ok")]
     # W1 fix batch 3: twelve rules a cable (seated and clear joined)
     assert len(rules) == 12 and rules[1].name == "cables_ok(c): turn" and rules[1].passed, rules[1].message
-    assert "R27.5 (k_moving: its ends move apart)" in rules[1].message
+    assert "R30.25 (k_moving: its ends move apart)" in rules[1].message
 
 
 class NestedStage(Assembly):

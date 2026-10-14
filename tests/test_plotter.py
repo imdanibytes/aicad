@@ -83,9 +83,9 @@ def _cable(result, name, rule):
 
 def test_the_servo_cable_spans_x_at_k_moving(result):
     """Decision 36: from the junction on the pen carriage to the left end block, a free span the stroke moves apart:
-    CF9_3X014 at k_moving (5 x 4mm), rated for it, its slack over the stroke named."""
+    CF9_3X014 at k_moving (5 x 4mm + 2: W2 spec §6), rated for it, its slack over the stroke named."""
     turn = _cable(result, "servo_cable", "turn")
-    assert turn.passed and "R20 (k_moving: its ends move apart)" in turn.message, turn.message
+    assert turn.passed and "R22 (k_moving: its ends move apart)" in turn.message, turn.message
     assert "CF9_3X014 is rated for a moving chain" in _cable(result, "servo_cable", "rated").message
     assert "at its shortest (-o x_travel=" in _cable(result, "servo_cable", "slack").message
 

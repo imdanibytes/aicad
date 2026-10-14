@@ -160,7 +160,8 @@ class ChainRiser(Part):
 class CableMast(Part):
     """W1: a 6061 post up X's plate's back face beside Z's motor (two M4 into the plate, their heads toward the
     beam) and a shelf over the motor, the spindle cable's clip under the shelf straight over the spindle (its span
-    rises and falls with Z, a straight line: 80mm of slack). In X's frame, placed at the plate's place."""
+    rises and falls with Z, a straight line: 79.8mm of slack; W2: 2mm further from the chain than W1 put it, so its span
+    on into the chain turns at R49.5, k·d + d/2). In X's frame, placed at the plate's place."""
 
     process = "cnc"
     material = "aluminium_6061"
@@ -170,7 +171,7 @@ class CableMast(Part):
         self.shelf = Box(75 * mm, 8 * mm, 98 * mm).at(22.5 * mm, 256.5 * mm, 1 * mm)
         self.back = Datum.frame(at=(0 * mm, 0 * mm, 1 * mm), normal="-z")
         self.screws = Holes(hole.clearance(M4), at=[xyz(x=MAST_X, y=y) for y in BACK_TAPS]).through(self.back)
-        self.clip_frame = Datum.frame(at=(0 * mm, 247.5 * mm, 89 * mm), normal="-z")
+        self.clip_frame = Datum.frame(at=(0 * mm, 247.5 * mm, 91 * mm), normal="-z")
         self.port("clip", self.clip_frame)
 
 

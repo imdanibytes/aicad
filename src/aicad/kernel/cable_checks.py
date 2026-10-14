@@ -349,8 +349,9 @@ def _turn(node, decl, f: Facts):
                    f"turn its port toward it" if need is not None else
                    f"no distance along that line gives one: turn {move}'s port (its n) toward {other}")
         message = (f"{_span_text(free)} can't turn at R{free.radius:g} "
-                   f"({'k_moving' if free.moving else 'k_fixed'} {k.value:g}·{spec.od.value:g}mm, "
-                   f"{k.source.title}) {where}: {_mm(have)} between them, {fix}")
+                   f"({'k_moving' if free.moving else 'k_fixed'} {k.value:g}·{spec.od.value:g}mm, {k.source.title}) "
+                   f"+ D/2 {_mm(free.radius - k.value * spec.od.value)} ({cr.AICAD_INNER.title}) {where}: "
+                   f"{_mm(have)} between them, {fix}")
         if spec.stock is not None and k.source is KABELSCHLEPP_10D:  # a stock lead's 10·d is aicad's choice: a
             # warning; its length and reach fail (fix batch 4, m3: only where the k is aicad's, not your datasheet's)
             return PASS, (message + f" (its {k.value:g}·d is aicad's choice, so this is a warning, cable-turn; but a "
@@ -359,7 +360,8 @@ def _turn(node, decl, f: Facts):
         return FAIL, message, None, ()
     radii = sorted({(fr.radius, fr.moving) for fr in f.solved.free})
     words = ", ".join(f"R{r:g} ({'k_moving: its ends move apart' if m else 'k_fixed'})" for r, m in radii)
-    return PASS, f"every free span turns at its radius as built and at every sampled pose: {words}", None, ()
+    return PASS, (f"every free span turns at its radius as built and at every sampled pose: {words} (k·d + D/2: "
+                  f"{cr.AICAD_INNER.title}, as {cr.NEXANS_INNER.title} measures it)"), None, ()
 
 
 def _rated(node, decl, f: Facts):
@@ -957,6 +959,14 @@ def clamp_spans(cable, f: Facts) -> dict:
     return out
 
 
+def slacked(cable, fr) -> bool:
+    """Whether a free span takes the slack (W2 spec §6, FAA 11-146c and 11-118): a terminal span (one end a cable's
+    end: a terminal, a junction, a part's exit) or a moving span (its ends move apart); a still span between two
+    supports (clips, a chain's bracket, an external clamp) is cut taut."""
+    ends = {id(p) for p in cable.ends}
+    return fr.moving or any(s[0] == "port" and id(s[1]) in ends for s in (fr.stop_a, fr.stop_b))
+
+
 def length_terms(cable, f: Facts) -> dict:
     """The cut length's terms (W1 spec §7): `free` (the free spans at their worst, the bound in, less the clamps'),
     `slack`, `chain` (its sections), `clamps` (bracket to clamp), `ends` (`end_terms`), `loop`, `exact`, `cut` (up to
@@ -965,10 +975,13 @@ def length_terms(cable, f: Facts) -> dict:
     clamps = sum(_worst(fr, s) for fr, s in zip(f.solved.free, f.sampled) if fr.index in clamped)
     ends = end_terms(cable)
     clips = f.solved.held_length  # W2: straight through each catalogue clip, no slack
-    cut, exact = cr.cut(f.free - clamps, cable.slack, f.solved.chain_length, clamps, sum(e[1] for e in ends),
-                        cable.loop.value, clips)
-    return {"free": f.free - clamps, "slack": cable.slack, "chain": f.solved.chain_length, "clamps": clamps,
-            "clips": clips, "ends": ends, "loop": cable.loop.value, "exact": exact, "cut": cut, "band": cr.band(cut)}
+    taut = sum(_worst(fr, s) for fr, s in zip(f.solved.free, f.sampled)
+               if fr.index not in clamped and not slacked(cable, fr))  # W2 spec §6: still spans between supports
+    cut, exact = cr.cut(f.free - clamps - taut, cable.slack, f.solved.chain_length, clamps, sum(e[1] for e in ends),
+                        cable.loop.value, clips, taut)
+    return {"free": f.free - clamps, "slack": cable.slack, "taut": taut, "chain": f.solved.chain_length,
+            "clamps": clamps, "clips": clips, "ends": ends, "loop": cable.loop.value, "exact": exact, "cut": cut,
+            "band": cr.band(cut)}
 
 
 def extreme_pose(decl, f: Facts, shortest: bool = False) -> str | None:
@@ -1025,7 +1038,7 @@ def clamp_marks(node: Built, cable, f: Facts, terms: dict) -> list:
                 run += worst[part.index]
                 out += [] if first else [(where, run)]
             else:
-                run += worst[part.index] * (1 + slack)
+                run += worst[part.index] * (1 + (slack if slacked(cable, part) else 0.0))
             continue
         relief = dict(zip(("fixed", "moving"), part.chain.clamps))
         leave = "moving" if part.enter == "fixed" else "fixed"
@@ -1142,6 +1155,10 @@ def _length(node, decl, f: Facts):
     slack = "typical" if cable.slack == cr.SLACK.value else "given"
     given = given_length(cable)  # a length it comes in: never cut
     times = "" if given is not None else f"; ×{1 + cable.slack:g}, {slack}"
+    # W2 spec §6: where the slack stows, and the still spans cut taut
+    stow = "" if given is not None else (
+        f"; the slack on its terminal and moving spans{slack_places(node, cable, f) or ': none'}"
+        + (f"; {_mm(t['taut'])} taut between supports" if t["taut"] else ""))
     from aicad.parts import cable_path
 
     fine = max((s.fine for s in f.sampled if s is not None), default=0.0)  # fix batch 5: the step reached
@@ -1167,7 +1184,7 @@ def _length(node, decl, f: Facts):
         what = "its length=" if cable.length is not None else "a stock lead of"
         run = f.free + t["chain"] + t["clips"] + sum(e[1] for e in t["ends"]) + t["loop"]
         head = f"not cut ({what} {_mm(given.value)}: the reaches line compares): its run {_mm(run)}"
-    message = f"{rel(node, cable)}: {head}: free {_mm(t['free'])} {how}{chains}{clamps}{ends}{loop}"
+    message = f"{rel(node, cable)}: {head}: free {_mm(t['free'])} {how}{chains}{clamps}{ends}{loop}{stow}"
     has = t["cut"] if given is None else given.value  # what it weighs: its cut, or the length it comes in
     grams = None if spec.g_per_m is None else spec.g_per_m.value * has / 1000
     row = _row(spec)  # the catalogue row's source, or your own CableSpec's
@@ -1184,6 +1201,8 @@ def _length(node, decl, f: Facts):
                     f"{SWING_BOUND.value:g}mm a swing's step; {refined})"),
               Input("slack", "" if given is not None else t["slack"], "typical" if slack == "typical" else "declared",
                     cr.SLACK_TYPICAL.title if slack == "typical" else "Cable(..., slack=)"),
+              Input("taut", Quantity(t["taut"], "length"), "derived",
+                    f"the still spans between supports, cut taut ({cr.FAA_SLACK.title})"),
               Input("chain", Quantity(t["chain"], "length"), "derived",
                     ", ".join(f"{s.chain.path}: {s.chain.links} links" for s in f.solved.sections)),
               Input("in_chain_band", ", ".join(f"±{band:.1f}mm" for _, band in bands), "derived",
@@ -1224,6 +1243,25 @@ def _length(node, decl, f: Facts):
     return PASS, message, None, tuple(inputs)
 
 
+def slack_places(node, cable, f: Facts) -> str:
+    """Where the slack stows (W2 spec §6): `": 12mm at tray.x_motor, 9mm on span 0 (moving)"`, a terminal span's at its
+    cable end, a moving span's in it; the cut's rounding goes to the terminals too."""
+    from aicad.kernel.cables import label
+
+    ends = {id(p) for p in cable.ends}
+    out = []
+    for fr, s in zip(f.solved.free, f.sampled):
+        if not slacked(cable, fr):
+            continue
+        extra = cable.slack * _worst(fr, s)
+        if fr.moving:
+            out.append(f"{_mm(extra)} on {_span_text(fr)} (its ends move apart)")
+            continue
+        stop = next(st for st in (fr.stop_b, fr.stop_a) if st[0] == "port" and id(st[1]) in ends)
+        out.append(f"{_mm(extra)} at {label(node, stop[1])}")
+    return (": " + ", ".join(out)) if out else ""
+
+
 def _row(spec) -> tuple:
     """`(provenance, source)` of a cable's row: a catalogue row's maker (a stock lead's drawing, else its bend factor's
     source: the row's), or your own `CableSpec`'s `source=` text, labelled given (Decision 38)."""
@@ -1248,9 +1286,17 @@ def _slack(node, decl, f: Facts):
         lines.append(f"{_span_text(free)}: {_mm(excess)} at its shortest "
                      f"({pose_text(decl.motions, s.motions, s.shortest_at)})")
     taken = "; ".join(lines) + ": a loop or a clip takes it up (drawn taut)" if lines else ""
+    still = [fr for fr in f.solved.free if not slacked(decl.cable, fr) and fr.index not in broken]
+    given = given_length(decl.cable)
+    placed = "" if given is not None else (
+        f"slack {100 * decl.cable.slack:g}% on its terminal and moving spans"
+        f"{slack_places(node, decl.cable, f) or ': none'}"
+        + (f"; {len(still)} still span{'' if len(still) == 1 else 's'} between supports taut, "
+           f"{'its' if len(still) == 1 else 'each'} sag 0 of {cr.SAG_MAX.value:g}mm ({cr.FAA_SLACK.title})"
+           if still else ""))
     if not lines and not unmeasured:
-        return PASS, "no free span changes length with the listed motions", None, ()
-    return PASS, "; ".join(x for x in (taken, *unmeasured) if x), None, ()
+        taken = "no free span changes length with the listed motions"
+    return PASS, "; ".join(x for x in (placed, taken, *unmeasured) if x), None, ()
 
 
 def _current(node, decl, f: Facts):
@@ -1309,7 +1355,9 @@ def _life(node, decl, f: Facts):
     if not spec.flex_rated or not spec.life:
         return PASS, f"{spec.name}: no guaranteed life (not chain-rated, or none published)", None, ()
     ks = [(c.spec.r.value / spec.od.value, f"in {rel(node, c)} (R{c.spec.r.value:g})") for c in cable.chains]
-    ks += [(fr.radius / spec.od.value, f"on {_span_text(fr)}") for fr in f.solved.free if fr.moving]
+    # W2: a free span's k is its radius less half its cable (k·d + d/2, `cable_rules.free_radius`)
+    ks += [((fr.radius - spec.od.value / 2) / spec.od.value, f"on {_span_text(fr)}") for fr in f.solved.free
+           if fr.moving]
     k, where = min(ks)
     n = cr.life(spec.life, k)
     if n is None:

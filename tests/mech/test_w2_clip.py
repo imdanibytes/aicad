@@ -242,3 +242,35 @@ def test_the_tie_slot():
     assert section >= need - 1e-9 and plan.warn is None  # aicad sizes its bridge to pass
     assert clr.mount_plan(clip("TIE_SLOT"), None, TIES["HT_T50R"], "cnc", 10.0).refused.startswith("a TIE_SLOT is "
                                                                                                     "printed")
+
+
+class TwoClips(Rig):
+    """W2 Task 4: a second HT_MB4A on the base 80mm on along the run: the span between the two clips is still and
+    between supports."""
+
+    def build(self):
+        self.base = Base()
+        self.plate = Plate().at(0 * mm, 160 * mm, 0 * mm)
+        self.upright = Upright()
+        self.c1 = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=0 * mm, y=0 * mm), along="x", fix="screw")
+        self.c4 = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=-80 * mm, y=0 * mm), along="x", fix="screw")
+        self.cable = Cable("CF9_4X05", ends=(self.upright.j, self.base.t), via=[self.c1, self.c4])
+
+    def checks(self):
+        yield from cables_ok(self, by=[])
+
+
+def test_a_still_span_between_two_clips_is_cut_taut():
+    """W2 spec §6: the 52mm between the clips (their straights 28mm each) takes no slack; the terminal spans take the
+    5%, the slack line says where it stows and that the span between the clips sags 0 of FAA's 12.7mm."""
+    rules = {c.name: c for c in build(TwoClips()).checks}
+    assert all(c.passed for c in rules.values()), {k: c.message for k, c in rules.items() if not c.passed}
+    length = rules["cables_ok(cable): length"]
+    got = {i.name: i.value for i in length.inputs}
+    assert got["taut"].value == pytest.approx(52) and got["clips"].value == pytest.approx(56)
+    free = got["free"].value
+    assert got["cut"].value == 10 * math.ceil(((free - 52) * 1.05 + 52 + 56 + 10 + 11) / 10 - 1e-9)
+    slack = rules["cables_ok(cable): slack"].message
+    assert "slack 5% on its terminal and moving spans: " in slack and "at upright.j" in slack and "at base.t" in slack
+    assert "1 still span between supports taut, its sag 0 of 12.7mm (FAA AC 43.13-1B)" in slack, slack
+    assert "; 52mm taut between supports" in length.message, length.message

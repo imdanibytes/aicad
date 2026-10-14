@@ -216,12 +216,12 @@ def test_its_cables_pass_cables_ok(router):
 
 
 def test_the_spindle_span_rises_and_falls_with_z(router):
-    """Decision 29: straight up from the spindle's top to the mast's clip over it, at k_moving (5 x 9mm), its 80mm of
-    Z's travel the slack line's."""
+    """Decision 29: straight up from the spindle's top to the mast's clip over it, at k_moving (5 x 9mm + 4.5: W2 spec
+    §6), its 79.8mm of Z's travel the slack line's (W2: the clip 2mm further from the chain)."""
     turn = _cable(router, "sp_cable", "turn")
-    assert "R45 (k_moving: its ends move apart)" in turn.message, turn.message
+    assert "R49.5 (k_moving: its ends move apart)" in turn.message, turn.message
     slack = _cable(router, "sp_cable", "slack")
-    assert "its span 0 (x.z.spindle.lead to x.mast.clip): 80mm at its shortest (-o z_pos=40mm)" in slack.message, \
+    assert "its span 0 (x.z.spindle.lead to x.mast.clip): 79.8mm at its shortest (-o z_pos=40mm)" in slack.message, \
         slack.message
 
 
@@ -398,5 +398,5 @@ def test_x_and_y_motors_leads_reach_their_junctions(router):
             reaches.message, reaches.message
         current = _cable(router, cable, "current").message
         assert "2.8A" in current and "JST_XH rated 3A" in current, current
-        assert "R27.5 (k_fixed)" in _cable(router, cable, "turn").message
+        assert "R30.25 (k_fixed)" in _cable(router, cable, "turn").message  # W2 spec §6: k·d + d/2
     assert _cable(router, "sp_cable", "current").message.startswith("10.4A (sp_cable's current=)")

@@ -81,14 +81,15 @@ def bench():
 
 def test_a_cable_is_solved_once_its_assembly_is_placed(bench):
     """Spec §4: the junction's span into the moving bracket and the fixed bracket's to the clip are rigid (k_fixed,
-    5·7 = 35mm); the chain section is the chain's length, 320mm; the body is a circle of its od along it all."""
+    5·7 + 3.5 = 38.5mm: W2 spec §6, k·d + d/2); the chain section is the chain's length, 320mm; the body is a circle
+    of its od along it all."""
     from aicad.kernel.cables import solve_cable
 
     part, built = bench
     solved = solve_cable(built, part.cable)
     assert [(f.a, f.b, f.radius, f.moving) for f in solved.free] == [
-        ("carriage.join", "chain.moving", 35.0, False), ("chain.fixed", "base.clip", 35.0, False),
-        ("base.clip", "box.end", 35.0, False)]
+        ("carriage.join", "chain.moving", 38.5, False), ("chain.fixed", "base.clip", 38.5, False),
+        ("base.clip", "box.end", 38.5, False)]
     assert solved.chain_length == pytest.approx(320) and solved.sections[0].enter == "moving"
     assert solved.free[1].length == pytest.approx(100)  # out of the fixed bracket straight along -x to the clip
     body = built.children["cable"]

@@ -392,9 +392,15 @@ class Plan:
     signs: tuple
     enter: dict
     slot: dict
-    radii: tuple
+    radii: tuple  # W2: k·d + D/2 (`cable_rules.free_radius`)
     motions: tuple
     arrive: int = -1
+
+
+def free_radius(k: float, d: float, bundle: float | None = None) -> float:
+    from aicad.parts.cable_rules import free_radius as radius
+
+    return radius(k, d, bundle)
 
 
 def _turns(a, b, radius: float) -> float:
@@ -472,7 +478,7 @@ def plan_of(cable, ways: dict, brackets: dict, slots: dict | None = None) -> Pla
             continue  # inside the chain
         span_of[i] = len(radii)
         moved = seq[i][2] != seq[i + 1][2]
-        radii.append((spec.radius(moved), moved))
+        radii.append((free_radius((spec.k_moving if moved else spec.k_fixed).value, spec.od.value), moved))
         motions.append((seq[i][2], seq[i + 1][2]))
     signs = []
     for i, (kind, way, *rest) in enumerate(seq):
@@ -484,10 +490,14 @@ def plan_of(cable, ways: dict, brackets: dict, slots: dict | None = None) -> Pla
             before = held_ways(before, signs[-1], 2 * w0)[1]
         r_in, r_out = radii[span_of[i - 1]][0], radii[span_of[i]][0]
         width = rest[1] if kind == "held" else 0.0
+        # W2: the clip after it read either way it may be passed (the less turning), not as its n alone
+        nxt = seq[i + 1]
+        afters = ([held_ways(nxt[1], s, nxt[3] if nxt[0] == "held" else 0.0)[0] for s in (1, -1)]
+                  if nxt[0] in ("clip", "held") else [after])
 
         def turned(sign):
             entry, leave = held_ways(way, sign, width)
-            return _turns(before, entry, r_in) + _turns(leave, after, r_out)
+            return _turns(before, entry, r_in) + min(_turns(leave, a, r_out) for a in afters)
 
         signs.append(min((1, -1), key=turned))
     return Plan(tuple(signs), enter, dict(slots or {id(c): 0.0 for c in cable.chains}), tuple(radii), tuple(motions),

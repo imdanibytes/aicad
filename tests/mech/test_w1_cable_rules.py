@@ -98,30 +98,33 @@ def _inputs(check) -> dict:
 
 
 def _lead_need(motor_y: float) -> float:
-    """The lead's path, out along -y and into the junction along +x 100mm on: two arcs at 10·4mm turning 90deg in
-    all and the tangent between their centres (LSL), and the JST_XH's 10mm (its exit takes none)."""
-    return 40 * math.pi / 2 + math.hypot(100 - 40, motor_y - 40) + 10
+    """The lead's path, out along -y and into the junction along +x 100mm on: two arcs at 10·4mm + 2mm (W2 spec §6:
+    k·d + d/2) turning 90deg in all and the tangent between their centres (LSL), and the JST_XH's 10mm (its exit takes
+    none)."""
+    r = 42
+    return r * math.pi / 2 + math.hypot(100 - r, motor_y - r) + 10
 
 
 def test_a_stock_lead_reaches_its_junction_with_a_coil_to_stow(rules):
     """Spec §6: the lead's path and its terminal, of the 23HS22's 300mm (no tolerance published)."""
     reaches = rules["lead:reaches"]
-    need = _lead_need(100)  # 20π + 60√2 + 10 = 157.7mm
-    assert reaches.passed and f"lead reaches as built (no listed motion moves its ends apart): {need:.1f}mm " \
+    need = _lead_need(100)  # 21π + 58√2 + 10 = 158.0mm (W2: R42)
+    assert reaches.passed and f"lead reaches as built (no listed motion moves its ends apart): {round(need, 1):g}mm " \
         f"needed of LEAD_23HS22's 300mm (no tolerance published: none taken off" in reaches.message, reaches.message
-    assert f"{300 - need:.1f}mm over: a coil to stow" in reaches.message
+    assert f"{round(300 - need, 1):g}mm over: a coil to stow" in reaches.message
 
 
 def test_a_stock_lead_too_short_names_the_shortfall_and_the_fix():
     reaches = _rules(motor_y=300.0)["lead:reaches"]
-    need = _lead_need(300)  # 20π + 266.8 + 10 = 339.7mm
+    need = _lead_need(300)  # 21π + 264.4 + 10 = 340.4mm (W2: R42)
     assert not reaches.passed and "lead is too short as built" in reaches.message and \
         f"{need:.1f}mm needed" in reaches.message and \
         "a junction nearer motor and an extension Cable from it" in reaches.message, reaches.message
 
 
 class TurnAllowed(Rig):
-    """The lead leaves 10mm to the junction's side: no span turns at its 10·d (R40) as built; cable-turn allowed."""
+    """The lead leaves 10mm to the junction's side: no span turns at its 10·d + d/2 (R42) as built; cable-turn
+    allowed."""
 
     motor_y = 10.0
 
@@ -138,7 +141,7 @@ def test_a_span_that_cant_turn_counts_no_chord():
     rules = {c.name.removeprefix("cables_ok(").replace("): ", ":"): c for c in result.checks}
     turn = rules["lead:turn"]
     assert turn.passed and turn.warns == "cable-turn" and "as built: 100.5mm between them" in turn.message
-    span = "its span 0 (motor.lead to carriage.j) can't turn at R40 as built"
+    span = "its span 0 (motor.lead to carriage.j) can't turn at R42 as built"  # W2: k·d + d/2
     for rule in ("reaches", "length"):
         line = rules[f"lead:{rule}"]
         assert not line.passed and span in line.message and "aicad never counts its chord" in line.message and \
@@ -174,7 +177,7 @@ def test_a_stock_lead_is_not_cut(rules):
     """A stock lead comes in its length: its length line gives the run, not a cut (the reaches line compares)."""
     length = rules["lead:length"]
     assert length.message.startswith("lead: not cut (a stock lead of 300mm: the reaches line compares): its run "
-                                     "157.7mm: free 147.7mm (one length: no listed motion moves its ends apart) + "
+                                     "158mm: free 148mm (one length: no listed motion moves its ends apart) + "
                                      "motor's exit 0 (its lead starts there) + JST_XH 10"), length.message
     assert _inputs(length)["given"].value == 300
 
@@ -216,7 +219,7 @@ def test_a_cable_given_a_length_must_reach_with_it():
 def test_a_cable_too_short_at_one_pose_fails_at_that_pose():
     """Spec §10: the side cable's span is longest at a stroke's end: 250mm reaches as built, not at -o pos=-150mm."""
     reaches = _rules(side_length=250.0)["side:reaches"]
-    assert not reaches.passed and "side is too short at -o pos=-150mm: 258.8mm needed" in reaches.message, \
+    assert not reaches.passed and "side is too short at -o pos=-150mm: 261.2mm needed" in reaches.message, \
         reaches.message
 
 

@@ -383,6 +383,23 @@ def test_a_fits_failure_offers_a_row_whose_mount_passes_where_it_sits():
     assert rules["fits"].passed and rules["mount"].passed, (rules["fits"].message, rules["mount"].message)
 
 
+def test_the_next_fit_prefers_a_row_that_warns_nothing():
+    """The final review's Minor 4: the row a fits or tie failure names passes there, and one its rules warn nothing
+    for is preferred, as a span's proposal prefers one: for a 16mm bundle in an HT_MB4A on 4mm 6061 the screw bases'
+    first, HT_MB2's M3, is tapped short (short-engagement), so a row that warns nothing there is named instead."""
+    from types import SimpleNamespace
+
+    from aicad.kernel.clip_checks import _next_fit
+    from aicad.parts.clip_data import CLIPS
+
+    case = clr.Case(process="cnc", wall=4.0, bundle=16.0, material="aluminium_6061")
+    rows = clr.rows_for(case, not_=("HT_MB4",), prefer="screw_base", holding=True)
+    assert rows[0].name == "HT_MB2" and clr.warnings_of(rows[0], None, case) == ("short-engagement",)
+    named = _next_fit(case, SimpleNamespace(spec=CLIPS["HT_MB4"]))
+    row = CLIPS[named.split()[0]]
+    assert row in rows and clr.warnings_of(row, None, case) == (), named
+
+
 def test_an_offer_never_rests_on_an_unpublished_window():
     """Fix A's re-review m1: a rule says "not checked" of an unpublished window and passes, but an offer for that very
     quantity never rests on one: a bundle (60mm, or 9mm) is offered no HT_MB3A (its HT_T18R's range is unpublished),

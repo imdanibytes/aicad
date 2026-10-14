@@ -68,13 +68,14 @@ def _offer_case(node, holder, decl, **more):
 
 def _next_fit(case, clip) -> str:
     """The row to use for the bundle in `case` (W2 spec §7: the next row that fits), chosen by `clip_rules.rows_for`
-    for this clip's case (its mount on this host passing, no rule of its own failing or warning there, never this row):
-    one of the same family first, then the smallest whose own window holds it, then a tie base with the tie that
-    closes round it."""
+    for this clip's case (its mount on this host passing, no rule of its own failing there, never this row): one its
+    rules warn nothing for preferred (`clip_rules.warnings_of`, as a span's proposal prefers one: the final review's
+    Minor 4), then one of the same family, then the smallest whose own window holds it, then a tie base with the tie
+    that closes round it; a row that warns is offered only where every row that passes warns."""
     rows = clr.rows_for(case, not_=(clip.spec.name,), prefer=clip.spec.family, holding=True)
     if not rows:
         return clr.NONE_FITS
-    row = rows[0]
+    row = min(rows, key=lambda r: bool(clr.warnings_of(r, None, case)))  # the first that warns nothing, else the first
     if row.bundle is not None:
         return f"{row.name} ({_mm(row.bundle[1].value)})"
     tie = clr.default_tie(row)

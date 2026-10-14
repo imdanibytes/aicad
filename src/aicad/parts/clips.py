@@ -47,16 +47,10 @@ class ClipFrame:
 
     def __str__(self) -> str:
         c = self.clip
-        return f"{c.host.path}'s {direction_name(c.face)} face at {_at_text(c.at)}"
+        return f"{c.host.path}'s {direction_name(c.face)} face at {c.at}"
 
     def code(self) -> str:
         return f"<{self}>"
-
-
-def _at_text(at) -> str:
-    if isinstance(at, PartPoint):
-        return str(at)
-    return str(at)
 
 
 def _spec(spec, source) -> ClipSpec:

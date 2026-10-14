@@ -127,6 +127,28 @@ def test_a_stated_span_is_never_past_faas_610mm():
         Cable("CF10_4G15C", ends=(Base().j, Base().t), span=611 * mm)
 
 
+class Up(Run):
+    """The run with `down="+x"`: the span from the junction to the terminal runs along x, so it is vertical."""
+
+    def checks(self):
+        yield from cables_ok(self, by=[], down="+x")
+
+
+def test_a_vertical_still_span_fails_over_400mm():
+    """W2 spec §13.1 (the final review's Minor 2): a vertical still span of 9mm cable passes at 380mm, within the
+    IET's 400mm vertical, and fails at 420mm; the same 380mm read horizontal (the default down) fails over 250mm."""
+    def span(cls, run):
+        result = build(type("R", (cls,), {"run": run})())
+        return {c.name: c for c in result.checks}["cables_ok(sp): span"]
+
+    up = span(Up, 380.0)
+    assert up.passed and "380mm of 400mm (IET, vertical" in up.message and "vertical 90deg" in up.message, up.message
+    over = span(Up, 420.0)
+    assert not over.passed and "is 420mm, over 400mm (IET, vertical" in over.message, over.message
+    flat = span(Run, 380.0)
+    assert not flat.passed and "is 380mm, over 250mm (IET, horizontal" in flat.message, flat.message
+
+
 def test_a_first_clip_too_near_its_terminal_warns():
     """W2 spec §13: a clip 24mm from a terminal on a 9mm cable warns (NASA's 25mm); at 25mm it passes."""
     near = _rules(run=300.0, clip_at=24.0)["lead_in"]

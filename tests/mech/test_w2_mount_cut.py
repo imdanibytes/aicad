@@ -99,10 +99,10 @@ def test_a_machined_hosts_step_carries_its_cut(rig, tmp_path):
 
 
 def test_a_printed_hosts_stl_carries_its_cut(rig, tmp_path):
+    """The 6mm plate: the hole through its 3.5mm web, the pocket the 2.5mm under it (a mesh: within its chords)."""
     root, result = rig
     out = export(result, "stl", out_dir=tmp_path, each=True)
     [stl] = [f for f in out["files"] if f["part"] == "rig.pplate"]
-    """The 6mm plate: the hole through its 3.5mm web, the pocket the 2.5mm under it (a mesh: within its chords)."""
     whole, removed = 60 * 40 * 6, HOLE * 3.5 + POCKET * 2.5
     got = _stl_volume(Path(stl["path"]))
     assert got == pytest.approx(whole - removed, abs=0.05 * removed), (got, whole - removed)

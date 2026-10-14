@@ -1549,7 +1549,7 @@ class _Pieces(_Unit):
         self.built, self.shape = built, shape
         self.parts = parts
         self.keys = keys  # per piece, its points (start, end, an arc's middle) and the pipe's radius, as solved
-        self.spans = spans  # per piece, its free span's index (None: not known, `kernel.cable_checks._pipes`')
+        self.spans = spans  # per piece, its free span's index (None: not known, `kernel.cable_common._pipes`')
         self.faces = [fb for u in self.parts for fb in u.faces]
         self.solids = [s for u in self.parts for s in u.solids]
         self.points = [p for u in self.parts for p in u.points]

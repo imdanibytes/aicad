@@ -88,8 +88,6 @@ HT_DCLIP = Source("HellermannTyton TDS 211-70001, 211-70101, 211-70203", "4D15, 
 OLANDER = Source("Olander, Essentra (Richco) N-4, N-6, N-8B", "P-clamps: opening 6.35, 9.53, 12.70; hole 5.18, 4.37, "
                  "5.18; width 12.7, 9.53, 12.7; strap 1.6; nylon", "public", url="https://www.olander.com/items/N-4",
                  note="a distributor's pages: Essentra's own blocked a read")
-HT_EDGE = Source("HellermannTyton edge clips", "the EdgeClip Mini works from a 6.0mm edge height, the two-part EC5 "
-                 "from 9.0mm", "maker", url="https://www.hellermanntyton.co.uk/competences/cable-clips-for-edges")
 HT_00982 = Source("HellermannTyton 151-00982 datasheet", "edge 1.0-3.0, bundle 5.0-7.59, 13 wide, SS304", "maker",
                   url="https://res.cloudinary.com/iwh/image/upload/q_auto,g_center/assets/1/26/"
                       "HellermannTyton_151-00982_Datasheet_0526.pdf")
@@ -115,8 +113,6 @@ HT_T18R_RS = Source("RS listings of HellermannTyton T18R (a search summary)", "2
 NOPSCAD = Source("NopSCADlib zipties.scad", "a 2.5mm tie modelled 2.5 x 1.0mm", "public",
                  url="https://github.com/nophead/NopSCADlib/blob/master/vitamins/zipties.scad",
                  note="a modelling library's figure, not a maker's: the T18R's thickness")
-NELCO = Source("Nelco cable tie mounts", "a moulded mount's slot for a standard tie: 4.8 x 1.5mm (the tie plus 0.2mm "
-               "wide and 0.3mm high)", "maker", url="https://www.nelcoproducts.com/product/cable-tie-mounts-8-screw/")
 AICAD_HEAD = Source("aicad's own push-mount head", "a push mount's head above the panel: the hole's maximum plus 6mm "
                     "across, 6mm high, the cable resting on it", "typical",
                     note="assumed: no drawing of these heads was read (the research's gap); measure yours and give a "

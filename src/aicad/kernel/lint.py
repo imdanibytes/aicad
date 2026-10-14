@@ -234,18 +234,6 @@ def _mount_cut_of(source, face):
     return None
 
 
-def _is_mount_roof(source, face, direction) -> bool:
-    """Whether `face` is a clip's mount's roof that prints as a short bridge (W2: `parts.clips.MountCut`, a printed tie
-    slot's channel, read from the body's face tags) spanning at most `kernel.holes.CLIP_BRIDGE_MAX` across the print
-    (`direction`) at its narrowest (T7 m2: a push mount's back pocket roofs its whole 10.3 to 12.5mm, which the lint
-    reports, as any flat roof that wide)."""
-    from aicad.kernel.holes import CLIP_BRIDGE_MAX
-
-    if _mount_cut_of(source, face) is None:
-        return False
-    return _roof_span(face, _unit(direction)) <= CLIP_BRIDGE_MAX + 1e-9
-
-
 def _wide_roof_text(mount, span: float) -> str:
     """The `potential-overhang` text for a mount's roof wider than a short bridge (fix batch F, fix D re-review m7): the
     span, the clip, the fixes, and the one `allow` that silences it (the mount's, not the clip's)."""

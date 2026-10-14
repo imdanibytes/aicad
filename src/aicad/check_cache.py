@@ -9,7 +9,8 @@ only the checks whose key changed.
 **What a check reads.** A check declared in a part's `checks()` (the checking part, `N`) is measured on `N`'s
 evaluated subtree: the parts it names are `N`, a child, or a part exported up to one (`kernel.units.resolve`), and
 many checks read the whole subtree whatever they name (`turns` sweeps every unit, `holds` walks the connection
-graph, `reach` looks for every obstacle, `belt_ok`'s frame rule closes a loop through any part). The key does not
+graph, `reach` looks for every obstacle, `belt_ok`'s frame rule closes a loop through any part, `cables_ok`'s clip
+rule `clear` and its span proposals read every part and cable below `N`: W2 fix E2). The key does not
 try to tell them apart: every check is keyed on `N`'s whole subtree, by content, so a check re-runs when anything
 in that subtree changed, and replays when the edit was elsewhere (another sub-assembly, or only the declarations
 of other checks).

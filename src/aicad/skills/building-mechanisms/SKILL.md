@@ -109,4 +109,4 @@ More in `resources/sounds-like.md`.
   proposals.
 - `examples/router` (in aicad's repository): a desktop router, one ball-screw stage placed three times: 300 x 300
   x 80mm of travel on a moving table, Z counterbalanced, 49.5kg on five rated feet, seven cables cut to length
-  and held by nine catalogue clips, 309 checks.
+  and held by nine catalogue clips, 318 checks.

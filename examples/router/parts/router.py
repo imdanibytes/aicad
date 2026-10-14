@@ -83,9 +83,10 @@ chain's fixed end to the upright, over 250mm (IET, d ≤ 9mm) with no face under
 over its back edge), so the beam clip went on the beam's top and the drop 15mm lower (z 285 from 300: the span from the
 beam clip down to the drop must clear the beam, which it does not at 300 or at 270); and X's run along the base's
 front edge ran 424.5mm between its corner and left clips, for which span offered an HT_MB4A at x 46.2, pasted as
-offered (`x_cable_c1`). Y's lead leaves its motor toward -x to a junction on the
-base behind the motor plate, its cable along the base's back edge on an adhesive HT_MB3A and on into the chain cables'
-foot clip, then to the board's back edge; X's lead leaves its motor toward the front to a junction on the right
+offered (`x_cable_c1`; W2 fix E2: there it ran 1105mm³ into Y's bed, which no rule read then: it sits 8.6mm further
+out now, on a 40 x 9mm tab of the base's front edge, clear of the bed). Y's lead leaves its motor toward -x to a
+junction on the base behind the motor plate, its cable along the base's back edge on an adhesive HT_MB3A and on into
+the chain cables' foot clip, then to the board's back edge; X's lead leaves its motor toward the front to a junction on the right
 upright's front face, its cable down that face onto four HT_MB4A along the base's right side and front edge (the base
 10mm wider at the front for them), in front of Y's bed, and back up to the board's front edge.
 
@@ -96,7 +97,7 @@ spoilboard at Z's low end as the #201 does. Y's and Z's beds bolt down with M5x1
 into the base's taps or X's plate's, and the same screw takes a 6mm T-nut in a 20-series slot (5.8mm of thread) if a
 copy stands its beds on extrusions.
 
-What it passes (309 checks; one warning, chain-separator, allowed). turns over the three axes, each pair along each
+What it passes (318 checks; one warning, chain-separator, allowed). turns over the three axes, each pair along each
 slide in turn, the cutter allowed 2mm into the spoilboard (closest: X's plate to its bed 2mm, Y's table over its
 motor 1.8mm; the cutter goes 1mm into the board), X's drag chain re-solved at every step, its lower run resting on the
 beam (its tray) and the riser holding its moving bracket (its mount: each proved clear of the chain's whole sweep
@@ -111,7 +112,7 @@ screw_fits and reach on every bought part's screws (rails, carriages, nuts, BK10
 clamp screws, the board) and the router's own (the riser's and the mast's M4 among them). The NEMA 23 card on each
 motor plate. feet_ok: 9.3 to 10.3kg on each of five feet, within their 8 to 12kg, three under the gantry at the back
 where the centre of mass is (64mm behind the middle): six would carry 6 to 10kg each, under the window. cables_ok over
-the three axes, fourteen rules on each of the seven cables, six on the chain and five on each of the nine clips (W2):
+the three axes, fourteen rules on each of the seven cables, six on the chain and six on each of the nine clips (W2):
 every stop on its part (each clip on its face by construction, the cable at its axis; each junction 2.75 to 5.15mm off
 its face; each terminal 2mm off the board, jointed to its tray) and every still span clear of the still frame; the
 spindle's span over Z at k_moving (R49.5: k·d + d/2), 76.2mm of slack at its shortest (-o z_pos=40mm), its longest at
@@ -178,6 +179,8 @@ TRAY_AT = (-235 * mm, -100 * mm)
 X_JOIN = (3.5 * mm, 150 * mm)  # X's junction on the right upright's front face: in from its outer edge, its height
 CF9_R = 2.75 * mm                  # a CF9_4X05's radius: its centre over the base where it lies on it
 FRONT_RUN = BASE_Y0 + 16 * mm      # X's cable along the base's front edge, between it and Y's bed's front end (y -250)
+X_C1 = 46.2 * mm                   # W2 fix E2: X's run's middle clip, on a tab of the base ...
+TAB = (40 * mm, 9 * mm)            # ... 40 x 9mm out of its front edge
 BACK_RUN = BASE_Y1 - 5 * mm        # Y's along its back edge, behind Y's motor plate (y 262.2), under Y's motor (z 7.8)
 # W1 Step 7: the junction where Y's stock lead meets its extension, on the base (a JST_XH housing on it)
 BASE_JOINS = {"y_join": ((-130 * mm, BACK_RUN, CF9_R), "-x")}
@@ -384,6 +387,9 @@ class Base(Part):
     def build(self):
         self.plate = Box(BASE_X1 - BASE_X0, BASE_Y1 - BASE_Y0, 12 * mm).at(
             (BASE_X0 + BASE_X1) / 2, (BASE_Y0 + BASE_Y1) / 2, -12 * mm)
+        # W2 fix E2: a tab 9mm out of the front edge under x_cable_c1, whose 28mm footprint fits nowhere between the
+        # edge and Y's bed (y -250) on X's run
+        self.tab = Box(TAB[0], TAB[1], 12 * mm).at(X_C1, BASE_Y0 - TAB[1] / 2, -12 * mm)
         self.top = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
         self.y_taps = Holes(hole.tapped(M5), 10 * mm,
                             at=[xyz(x=sx * 60 * mm, y=sy * y) for y in Y_MOUNTS for sx in (-1, 1) for sy in (-1, 1)]
@@ -455,8 +461,11 @@ class Router(Assembly):
                              along="y", fix="screw")
         self.x_left = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=-180 * mm, y=FRONT_RUN), along="x",
                            fix="screw")
-        # W2 Task 8: span's proposal, pasted as offered (its span from x_corner to x_left 424.5mm, over 250mm)
-        self.x_cable_c1 = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=46.2 * mm, y=-255.6 * mm), along="x",
+        # W2 Task 8: span's proposal, pasted as offered (its span from x_corner to x_left 424.5mm, over 250mm), at y
+        # -255.6. W2 fix E2: there it ran 1105mm³ into Y's bed (no rule read a clip's neighbours then: its clear rule
+        # fails it now, and span offers none on the run: no row fits between the base's edge and the bed), so it sits
+        # 8.6mm further out, on the base's tab, 0.6mm clear of the bed, the run bending out to it
+        self.x_cable_c1 = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=X_C1, y=BASE_Y0 + 7.4 * mm), along="x",
                                fix="screw")
         self.x_cable = Cable("CF9_4X05", ends=(self.x.mplate.x_join, self.tray.x_motor),
                              via=[self.x_drop, self.x_corner, self.x_cable_c1, self.x_left])

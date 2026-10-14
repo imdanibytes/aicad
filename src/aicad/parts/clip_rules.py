@@ -400,9 +400,9 @@ class Case:
     T-slot extrusion's `slot` (else None), the printed-hole `allowance`, whether the face prints up (`across_layers`),
     the `bundle` through it (D mm, 0: none yet), the face's extent across the run (`edge`: an edge's thickness) and
     along it (`edge_along`: the edge's straight length), the host's service temperature (`temp` °C), the steady load
-    (`load` g), whether a vertical span hangs from it (`hangs`), the host's `material`, and `off_face` (the kernel's:
-    where a footprint `along` x `across` mm at the clip's seat leaves its planar face, or None); None where not
-    read."""
+    (`load` g), whether a vertical span hangs from it (`hangs`), the host's `material`, `off_face` (the kernel's:
+    where a footprint `along` x `across` mm at the clip's seat leaves its planar face, or None), and `up` (the cosine
+    of the face's normal to the print's up: a face on the bed is -1); None where not read."""
 
     process: str
     wall: float | None = math.inf
@@ -417,6 +417,7 @@ class Case:
     off_face: object = None
     hangs: bool = False
     material: str | None = None
+    up: float | None = None
 
 
 def default_tie(spec):
@@ -576,6 +577,48 @@ def passes(spec, case: Case, fix: str | None = None, *, bundle: str = "rule") ->
     return not adhesive_faults(spec, fix, case)
 
 
+WARNED_FIX = {"short-engagement": "a thicker wall", "clip-printed": "turn the part so the face prints up or down",
+              "clip-face": "turn the part so it prints face down", "clip-fit": "the next size",
+              "cable-bundle-ties": "tie it along its length"}  # what a warning a proposal names says to do
+
+
+def warnings_of(spec, fix: str | None, case: Case) -> tuple:
+    """The codes `cables_ok`'s rules warn for a clip of `spec` fixed by `fix` (a base's: else its family's default)
+    where it meets `case` and passes there (`passes`), in the rules' order (W2 fix E2, E's re-review m1: a proposal
+    prefers a row that warns nothing, else names what its row will warn): fits' clip-fit (the bundle near the top of
+    its window, or loose in a P-clip), and mount's clip-printed (a push mount's hole across the print, or the plan's
+    own: a tie slot's legs, an edge clip on a printed flange), short-engagement (a tapped screw under 2·d in
+    aluminium) and clip-face (an adhesive face printed off the bed, where `case.up` is read)."""
+    fix = fix if fix is not None and spec.family in FIXED else FIXED.get(spec.family)
+    tie = default_tie(spec)
+    out = []
+    window = spec.bundle if spec.bundle is not None else (tie.bundle if tie is not None else None)
+    if window is not None and case.bundle > 0:
+        verdict = fit_verdict(case.bundle, None if window[0] is None else window[0].value, window[1].value,
+                              spec.opening.value if spec.family == "p_clip" else None)
+        if verdict in ("near", "loose"):
+            out.append("clip-fit")
+    if case.wall is None:
+        return tuple(out)
+    plan = mount_plan(spec, fix, tie, case.process, case.wall, slot=case.slot, allowance=case.allowance,
+                      across_layers=case.across_layers, bundle=case.bundle, suggest=False, case=case)
+    printed = case.process in ("fdm", "sls")
+    if spec.family == "push" and printed and not case.across_layers:
+        out.append("clip-printed")
+    elif plan.screw is not None and plan.engagement is not None and "insert" not in plan.extra:
+        from aicad import catalog
+
+        if (case.material or "").startswith("aluminium") and \
+                plan.engagement < ENGAGE_ALU.value * getattr(catalog, plan.screw).d.value - 1e-9:
+            out.append("short-engagement")
+    if spec.family in STUCK and fix in ("adhesive", "both") and printed and case.up is not None and \
+            case.up > -ON_BED.value:
+        out.append("clip-face")
+    if plan.warn is not None and plan.warn[0] not in out:
+        out.append(plan.warn[0])
+    return tuple(out)
+
+
 def _size(spec) -> tuple:
     """A row's order among those offered: one holding its bundle in its own window first, the smallest that holds it;
     then by its footprint's area (the smallest base)."""
@@ -721,11 +764,22 @@ STEEP = Factor(45.0, AICAD_VERTICAL)  # deg
 AICAD_PROPOSAL = Source("aicad's own proposal geometry", "a proposed clip goes on a planar face square to the run "
                         "(its normal within about 3deg of square: |n.t| at most 0.05), the cable's axis no further from it "
                         "than the clip's own axis height plus 2mm; a face whose normal is within about 45deg of up "
-                        "(n.down under -0.7) is under the cable, and is preferred", "typical",
-                        note="W2 spec §8: the 2mm is aicad's own allowance; the angles are aicad's")
+                        "(n.down under -0.7) is under the cable, and is preferred; a clip that can't go at its even "
+                        "place is tried every 5mm either way, nearest first, up to a quarter of the spacing", "typical",
+                        note="W2 spec §8: the quarter of the spacing is the spec's; the 2mm, the 5mm step and the "
+                             "angles are aicad's own")
 REACH = Factor(2.0, AICAD_PROPOSAL)  # mm past the clip's axis height a proposal's face may lie from the cable's axis
 SQUARE = Factor(0.05, AICAD_PROPOSAL)  # |n·t| at most this: the face is square to the run
 UNDER = Factor(-0.7, AICAD_PROPOSAL)  # n·down under this: the face looks up, under the cable
+STEP = Factor(5.0, AICAD_PROPOSAL)  # mm: a proposed clip's places along its span this far apart (E re-review m7)
+AICAD_CLEAR = Source("aicad's own search for a clip's clear place", "a clip that runs into a neighbour is moved along "
+                     "and across its face, 1mm at a time to 50mm either way (then to 0.1mm), to the nearest place where "
+                     "its body clears every part but its host, every other clip and every cable it doesn't hold",
+                     "typical",
+                     note="W2 fix E2: the steps and the 50mm reach are aicad's own; a clear place is read by the clear "
+                          "rule's own reading")
+MOVE_STEP = Factor(1.0, AICAD_CLEAR)  # mm: the move search's step
+MOVE_REACH = Factor(50.0, AICAD_CLEAR)  # mm: the farthest the move search looks, each way
 
 
 def span_limit(d: float, vertical: bool, stated: float | None = None) -> tuple:

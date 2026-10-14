@@ -210,8 +210,8 @@ def test_its_cables_pass_cables_ok(router):
     rules = [c for c in router.checks if c.name.startswith("cables_ok(")]
     # W1 Task 9b (Step 7): X's and Y's motors' leads and extensions, 7 cables; W1 fix batch 3: twelve rules a cable
     # (seated and clear joined); W2 Task 7: five rules on each of its catalogue clips; W2 Task 8: fourteen a cable
-    # (span and lead_in joined), and nine clips (span's two proposals taken)
-    assert len(rules) == 7 * 14 + 6 + 9 * 5 and all(c.passed for c in rules), [c.message for c in rules if not c.passed]
+    # (span and lead_in joined), and nine clips (span's two proposals taken); W2 fix E2: six on each clip (clear)
+    assert len(rules) == 7 * 14 + 6 + 9 * 6 and all(c.passed for c in rules), [c.message for c in rules if not c.passed]
     width = _cable(router, "x.chain", "width")
     assert width.warns == "chain-separator" and "passes for a separator up to 12mm" in width.message, width.message
     assert "| CF10_4G15C | sep | CF10_4X05C |" in _cable(router, "x.chain", "stack").message

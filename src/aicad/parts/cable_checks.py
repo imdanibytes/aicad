@@ -15,7 +15,7 @@ from aicad.errors import caller_source
 RULES = ("bend", "turn", "seated", "clear", "rated", "reaches", "strain", "length", "slack", "current", "resistance",
          "life", "span", "lead_in")  # W2: span and lead_in
 CHAIN_RULES = ("slot", "width", "stack", "fill", "narrow", "mass")
-CLIP_RULES = ("fits", "tie", "mount", "adhesive", "hold")  # W2 spec §7: per clip
+CLIP_RULES = ("fits", "tie", "mount", "adhesive", "hold", "clear")  # W2 spec §7: per clip; clear: W2 fix E2
 
 
 @dataclass(frozen=True, eq=False)
@@ -362,8 +362,9 @@ def cables_ok(machine, *, by=(), down="-z") -> tuple:
 
     W2: each of `CLIP_RULES` for each catalogue clip below `machine` (a clip no cable passes too): `fits` (the bundle
     through it in its window), `tie` (its tie holding the bundle), `mount` (the clip on its host, by family and the
-    host's process), `adhesive` (a stuck-on base's temperature, surface, load and hang: warnings) and `hold` (the
-    steady load against its tie: info), each naming its source and a row or fix that passes. `down` is gravity in
+    host's process), `adhesive` (a stuck-on base's temperature, surface, load and hang: warnings), `hold` (the
+    steady load against its tie: info) and `clear` (its body clear of every part but its host, every other clip and
+    every cable it doesn't hold: W2 fix E2), each naming its source and a row or fix that passes. `down` is gravity in
     `machine`'s axes ("-z", or a vector): the span table's horizontal or vertical, and a span hanging from an adhesive
     clip."""
     from aicad.kits.mech.checks import motion_of, unexported

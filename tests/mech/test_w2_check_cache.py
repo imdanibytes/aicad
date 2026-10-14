@@ -550,3 +550,62 @@ def test_a_printed_hosts_tie_slots_follow_a_root_cables_bundle_in_a_cable_free_s
     assert len(set(messages)) == 3, messages  # each bundle puts the slots, and so the overlap, somewhere else
     same = edit(y=TIE_Y + "  # no-op")
     assert "top.sub: no_interference(base, blk)" in same.check_cache["hits"], same.check_cache
+
+
+# --- the clip rule clear reads its neighbours (W2 fix E2) -------------------------------------------------------------
+
+BESIDE = """\
+from aicad import Assembly, Box, Datum, Part, mm, xyz
+from aicad.parts import FERRULE_15, JST_XH, Cable, Clip, cables_ok
+
+
+class Base(Part):
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(500 * mm, 120 * mm, 12 * mm).at(0 * mm, 0 * mm, -12 * mm)
+        self.j_frame = Datum.frame(at=(195 * mm, 0 * mm, 9.2 * mm), normal="-x")
+        self.port("j", self.j_frame, hardware=JST_XH)
+        self.t_frame = Datum.frame(at=(-195 * mm, 0 * mm, 9.2 * mm), normal="+x")
+        self.port("t", self.t_frame, hardware=FERRULE_15)
+
+
+class Wall(Part):
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(60 * mm, 6 * mm, 30 * mm)
+
+
+class Sub(Assembly):
+    def build(self):
+        self.base = Base()
+        self.mid = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=0 * mm, y=0 * mm), along="x", fix="screw")
+        self.sp = Cable("CF10_4G15C", ends=(self.base.j, self.base.t), via=[self.mid])
+
+
+class Top(Assembly):
+    def build(self):
+        self.sub = Sub()
+{z}
+
+    def checks(self):
+        yield from cables_ok(self, by=[])
+
+
+__main_part__ = Top
+"""
+WALL = "        self.wall = Wall().at(0 * mm, {y} * mm, 0 * mm)"
+
+
+def test_a_clips_clear_reruns_when_a_neighbour_moves_into_it(tmp_path):
+    """The root's wall, beside the sub-assembly's clip, moves into it and back out: the root's cables_ok(sub.mid):
+    clear reads every unit below the root, so it is measured again each time (never a stale pass), and a cached build
+    equals a fresh one."""
+    into, out = _sequence(tmp_path, BESIDE, WALL, {"y": 30}, [{"y": 15}, {"y": 40}])
+    clear = {c.name: c for c in into.checks}["cables_ok(sub.mid): clear"]
+    assert not clear.passed and "runs into wall" in clear.message, clear.message
+    assert any(m.endswith("cables_ok(sub.mid): clear") for m in _measured(into)), into.check_cache
+    assert {c.name: c for c in out.checks}["cables_ok(sub.mid): clear"].passed

@@ -1,12 +1,15 @@
 """`cables_ok`'s clip rules measured (W2 spec §7): each catalogue clip's `fits` (the bundle through it against its
 window), `tie` (the tie within its G and holding the bundle), `mount` (the clip on its host by family: a push mount's
 web and hole, a screw's engagement, an adhesive footprint on a planar face, an edge in its window, a T-slot clip's
-series, a printed tie slot's legs), `adhesive` (an adhesive mount's temperature, surface, load and hang: warnings) and
-`hold` (the steady load against the tie: info). Geometry with maker thresholds; strength as advice. Each line names
+series, a printed tie slot's legs), `adhesive` (an adhesive mount's temperature, surface, load and hang: warnings),
+`hold` (the steady load against the tie: info), and `clear` (its body clear of every part but its host, every other
+clip and every cable it doesn't hold: W2 fix E2). Geometry with maker thresholds; strength as advice. Each line names
 its source and the fix.
 
 All lengths mm."""
 import math
+
+import numpy as np
 
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.part import port_origin
@@ -418,7 +421,97 @@ def _hold(node, holder, decl):
         (Input("load", Quantity(newtons, "force"), "derived", "g/m x half of each span either side"),)
 
 
-CLIP_RULES = {"fits": _fits, "tie": _tie, "mount": _mount, "adhesive": _adhesive, "hold": _hold}
+def _clear(node, holder, decl):
+    """W2 fix E2: the clip's body as built clear of every part but its host, every other clip and every cable it
+    doesn't hold (`kernel.clip_clear`, the reading a proposal is offered by); a FAIL names each it runs into and the
+    least move along or across its face that clears them all, as the `at=` to paste."""
+    from aicad.kernel import clip_clear as cc
+    from aicad.kernel.cable_checks import facts
+    from aicad.kernel.cable_common import _motions
+    from aicad.kernel.clips import seat_of
+
+    clip, s = decl.clip, decl.clip.spec
+    host = rel(node, clip.host)
+    if not clip.drawn:
+        return PASS, f"{s.name} is its host's own slots: no body of its own to clear", None, ()
+    shape = _below(node, clip).shape
+    near = cc.neighbours(node, _motions(node, clip), {id(clip), id(clip.host)}, {id(c) for c in decl.cables},
+                         lambda c: facts(node, c, decl.motions))
+    found = cc.hits(shape, near)
+    if not found:
+        return PASS, (f"{s.name}'s body clear of every part but its host {host}, every other clip and every cable it "
+                      f"doesn't hold (as built)"), None, ()
+    what = _and([f"{n.words} ({_volume_text(v)})" for n, v in found])
+    seat = seat_of(holder, clip)
+    host_built = holder.children[clip.host.name]
+    ways, local = [], []
+    for d in (seat.v, tuple(-c for c in seat.v), seat.u, tuple(-c for c in seat.u)):
+        o = np.asarray(host_built.to_world(seat.origin))
+        ways.append(tuple(np.asarray(host_built.to_world(tuple(a + b for a, b in zip(seat.origin, d)))) - o))
+        local.append(d)
+    moved = cc.clear_move(shape, near, ways, fits=_on_face(clip, seat, local))
+    if moved is None:
+        return FAIL, (f"{s.name}'s body runs into {what}: no place within {clr.MOVE_REACH.value:g}mm along or across "
+                      f"{host}'s face clears it ({clr.AICAD_CLEAR.title}): move it elsewhere on {host}, or move "
+                      f"{found[0][0].words.split(',')[0]}"), None, ()
+    mm_, k = moved
+    return FAIL, (f"{s.name}'s body runs into {what}: move it {_move_text(clip, local[k], mm_, host)} "
+                  f"({clr.AICAD_CLEAR.title})"), None, ()
+
+
+def _and(words) -> str:
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
+
+
+def _volume_text(v: float) -> str:
+    return f"{round(v, 1) + 0.0:g}mm³" if v >= 0.05 else "within its contact"
+
+
+def _on_face(clip, seat, local):
+    """`fits(k, mm)` for `clip_clear.clear_move`: whether the clip moved `mm` along `local[k]` (the host's axes) still
+    sits on its face, its footprint on it (an edge or a T-slot clip straddles its edge or slot: its seat alone)."""
+    from dataclasses import replace
+
+    from OCP.BRepClass import BRepClass_FaceClassifier
+    from OCP.TopAbs import TopAbs_OUT
+    from OCP.gp import gp_Pnt
+
+    from aicad.kernel.clips import footprint_off
+
+    s = clip.spec
+    straddles = s.family in ("edge", "t_slot")
+    size = s.footprint if s.footprint is not None else None
+
+    def fits(k, mm_) -> bool:
+        origin = tuple(o + mm_ * d for o, d in zip(seat.origin, local[k]))
+        if BRepClass_FaceClassifier(seat.face, gp_Pnt(*origin), 1e-6).State() == TopAbs_OUT:
+            return False
+        if straddles or size is None:
+            return True
+        return footprint_off(replace(seat, origin=origin), size[0].value, size[1].value) is None
+
+    return fits
+
+
+def _move_text(clip, d, mm_: float, host: str) -> str:
+    """"4mm along -y in base's axes (at=xyz(x=0*mm, y=-4*mm))": a move in the host's axes, with the `at=` it gives
+    where the clip's at is a point and the move runs along an axis."""
+    from aicad.core.xyz import PartPoint
+
+    k = next((i for i in range(3) if abs(abs(d[i]) - 1) < 1e-9), None)
+    way = (("+" if d[k] > 0 else "-") + "xyz"[k]) if k is not None else \
+        "(" + ", ".join(f"{round(float(c), 6) + 0.0:g}" for c in d) + ")"
+    text = f"{mm_:g}mm along {way} in {host}'s axes"
+    at = clip.at
+    if k is not None and isinstance(at, PartPoint):
+        coords = [at.x, at.y, at.z]
+        coords[k] = (coords[k] or 0.0) + mm_ * d[k]
+        given = ", ".join(f"{a}={round(v, 1) + 0.0:g}*mm" for a, v in zip("xyz", coords) if v is not None)
+        text += f" (at=xyz({given}))"
+    return text
+
+
+CLIP_RULES = {"fits": _fits, "tie": _tie, "mount": _mount, "adhesive": _adhesive, "hold": _hold, "clear": _clear}
 
 
 def measure_clip_rule(node: Built, decl):

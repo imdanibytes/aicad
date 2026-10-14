@@ -607,10 +607,13 @@ def _turned(model, frame, sol) -> list:
 
 
 def _free_part(model, mode) -> str:
-    """The path part that moves most in a free motion."""
+    """The path part that moves most in a free motion, its turning counted at half its length (R2: a screw spinning
+    about its own axis moves none of its nodes, and the part named was rounding's: the feasibility study's "x.rails[0]
+    is free to turn about z")."""
     best, found = -1.0, ""
     for name, m in model.members.items():
-        amp = max(float(np.linalg.norm(mode[k][:3])) for k in m.nodes.values())
+        amp = max(max(float(np.linalg.norm(mode[k][:3])), float(np.linalg.norm(mode[k][3:])) * m.length / 2)
+                  for k in m.nodes.values())
         if amp > best:
             best, found = amp, name
     return found

@@ -4,7 +4,11 @@ nodes; rigid arms, joints and contacts as constraints between nodes, eliminated 
 plotter's frame unsolvable at a residual of 3%); one-way contacts by a primal active set (E1 Fix A: the contacts
 engaged and released one at a time, each step stopped where a released contact closes again, until every engaged
 contact presses and every released one stands open); a free motion the loads drive is a mechanism (`Unsolved`, the
-motion they drive), one they do no work on is left where it is. Units N, mm, MPa (N/mm²), rad. Pure: numpy only."""
+motion they drive), one they do no work on is left where it is. R2 (spec §1): springs between nodes at one point
+(`Spring`: a carriage on its rail, a drive, a joint that bends), each element's strain energy (its share of the
+load's work), the free motions of a frame with springs classified once with every spring stiff (`REF_FORCE`,
+`REF_MOMENT`), and `Linear`, a frame with no one-way ties reduced once and solved for many springs' stiffnesses and
+loads (the tip check's bands and poses). Units N, mm, MPa (N/mm²), rad. Pure: numpy only."""
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -19,6 +23,17 @@ NO_LENGTH = 1e-9
 # a contact's force or a step's closing this small against the loads or the motion is rounding (patches tied at their
 # corners make redundant ties, whose least-squares forces carry the solver's noise)
 ROUNDING = 1e-6
+# R2 (spec §1): a free motion is driven when the load's work on it is over this share of the load itself (its size,
+# not the largest generalised force: with a load locked to the ground by ties alone, every generalised force is
+# rounding, and a relative test called a rod's unloaded spin driven: the feasibility study's locked-load repro)
+DRIVEN = 1e-6
+# R2: a spring's reference stiffness, the free motions of a frame with springs classified once with each spring's
+# non-zero dofs at least this stiff (design choices, about a thousand times a catalogue block's 63 N/µm and a
+# member's EI/L): a soft spring then never reads as a mechanism (the study: at 0.1 N/µm the router's loop showed 2-3
+# spurious free motions under the relative cut), and a free motion of the reference is one of every band
+REF_FORCE = 1e6  # N/mm (1000 N/µm)
+REF_MOMENT = 1e12  # N·mm/rad
+IDENTITY = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
 
 
 @dataclass
@@ -57,10 +72,34 @@ class Tie:
 
 
 @dataclass
+class Spring:
+    """R2 (spec §1): a stiffness between nodes `i` and `j` at one point (within `AT_ONE_POINT`, as a joint's tie):
+    `k` (6,) along `frame`'s rows (0, 1, 2: N/mm) and about them (3, 4, 5: N·mm/rad), 0 a free dof; assembled as
+    Tᵀ[k −k; −k k]T beside the members. Its deformation is j's motion relative to i's in its rows, and its force on j
+    −k times that. `tag` what it is (a carriage on its rail, a drive, a joint)."""
+
+    i: int
+    j: int
+    k: tuple
+    frame: tuple = IDENTITY
+    tag: object = None
+
+    def rows(self, n: int) -> np.ndarray:
+        """Its deformation as rows on the frame's 6n dofs: (6, 6n), δ = rows @ u."""
+        R = np.asarray(self.frame, float)
+        out = np.zeros((6, 6 * n))
+        for off in (0, 3):
+            out[off:off + 3, 6 * self.j + off:6 * self.j + off + 3] = R
+            out[off:off + 3, 6 * self.i + off:6 * self.i + off + 3] = -R
+        return out
+
+
+@dataclass
 class Frame:
     nodes: list = field(default_factory=list)  # (x, y, z) mm
     beams: list = field(default_factory=list)
     ties: list = field(default_factory=list)
+    springs: list = field(default_factory=list)  # R2: `Spring`s
 
     def node(self, p) -> int:
         self.nodes.append(tuple(float(c) for c in p))
@@ -115,6 +154,9 @@ class Solution:
     released: list  # one-way ties standing open
     converged: bool = True  # False: the passes ran out before the contacts settled (the state given is consistent:
     # its released ties carry nothing, but an engaged one may pull or a released one press back)
+    beam_energy: np.ndarray | None = None  # R2: per beam, its strain energy ½uₑᵀKₑuₑ (N·mm)
+    spring_forces: list = field(default_factory=list)  # R2: per spring (6,): its force and moment on j, in its rows
+    spring_energy: np.ndarray | None = None  # R2: per spring, ½δᵀkδ (N·mm)
 
 
 class Unsolved(Exception):
@@ -230,33 +272,155 @@ def _checked(frame: Frame) -> None:
         if t.one_way and tuple(t.held) != (0,):
             raise AicadError(f"a one-way tie holds only its normal, held=(0,), not {tuple(t.held)} ({t.tag}): hold "
                              f"the other dofs with a second tie")
+    for s in frame.springs:
+        gap = float(np.linalg.norm(np.subtract(frame.nodes[s.j], frame.nodes[s.i])))
+        if gap > AT_ONE_POINT:
+            raise AicadError(f"a spring between frame nodes {s.i} and {s.j} {gap:.3g}mm apart ({s.tag}): a spring "
+                             f"acts at one point; bring its nodes there with arms")
+        k = np.asarray(s.k, float)
+        if k.shape != (6,) or not np.all(np.isfinite(k)) or (k < 0).any():
+            raise AicadError(f"a spring's stiffness is six finite values, none negative, not {s.k} ({s.tag})")
 
 
-def _equilibrium(K, F, Z):
+def _equilibrium(K, F, Z, Kref=None):
     """The displacements on the constrained space `Z` (columns): `(u, None)`, or `(None, motion)` when a free motion
-    there is one the loads drive (the loads' projection on the free motions, mapped back: unit largest component)."""
+    there is one the loads drive (the loads' projection on the free motions, mapped back: unit largest component).
+    R2: a free motion is driven when the load's work on it is over `DRIVEN` of the load's own size (|F|), not of the
+    largest generalised force. `Kref` (a frame with springs): the stiffness with every spring at its reference, whose
+    free motions are classified once (each is free in K too: a spring only softens it) and K solved on their
+    complement by Cholesky, with no relative cut, so a soft spring is never read as a mechanism; where K is not
+    positive definite there (a spring at zero frees a motion the reference holds) the relative cut on K decides."""
     if Z.shape[1] == 0:  # every dof held: nothing moves
         return np.zeros(K.shape[0]), None
     Kr = Z.T @ K @ Z
     Fr = Z.T @ F
+    size = max(float(np.linalg.norm(F)), 1e-300)
+    if Kref is not None:
+        got = _referenced(Kr, Z.T @ Kref @ Z, Fr, size)
+        if got is not None:
+            x, motion = got
+            if motion is not None:
+                motion = Z @ motion
+                return None, motion / np.abs(motion).max()
+            return Z @ x, None
+    x, motion = _relative(Kr, Fr, size)
+    if motion is not None:
+        motion = Z @ motion
+        return None, motion / np.abs(motion).max()
+    return Z @ x, None
+
+
+def _relative(Kr, Fr, size):
+    """`(x, None)` or `(None, motion)` on a reduced stiffness by the relative cut (`SINGULAR` of its largest
+    Jacobi-scaled eigenvalue): E1's classification, with R2's absolute driven test. `Fr` one load (a vector)."""
     d = np.sqrt(np.maximum(np.abs(np.diag(Kr)), 1e-300))
     Ks = Kr / d[:, None] / d[None, :]
     w, V = np.linalg.eigh(Ks)
     top = max(float(w[-1]), 1e-300)
     live = w > SINGULAR * top
     g = V.T @ (Fr / d)
-    # a free motion the loads drive: a mechanism; one they do no work on (a rod free to slide sideways between two
-    # faces it bears on) is left where it is
-    if (~live).any() and np.abs(g[~live]).max() > 1e-6 * max(np.abs(g).max(), 1e-300):
+    Q = None
+    if (~live).any():
         Q, _ = np.linalg.qr(V[:, ~live] / d[:, None])  # the free motions, orthonormal in displacement (Z's columns are)
-        motion = Z @ (Q @ (Q.T @ Fr))
-        return None, motion / np.abs(motion).max()
+        # a free motion the loads drive: a mechanism; one they do no work on (a rod free to slide sideways between two
+        # faces it bears on) is left where it is
+        if float(np.linalg.norm(Q.T @ Fr)) > DRIVEN * size:
+            return None, Q @ (Q.T @ Fr)
     x = (V[:, live] @ (g[live] / w[live])) / d
-    if (~live).any():  # none of a free motion the loads do no work on (fuzz B8: a beam pinned at both ends kept an
+    if Q is not None:  # none of a free motion the loads do no work on (fuzz B8: a beam pinned at both ends kept an
         # arbitrary share of its free twist, orthogonal to it only in the scaled space, and its load point moved across)
-        Q, _ = np.linalg.qr(V[:, ~live] / d[:, None])
         x = x - Q @ (Q.T @ x)
-    return Z @ x, None
+    return x, None
+
+
+def _free_motions(K) -> np.ndarray:
+    """The free motions of a reduced stiffness by the relative cut, orthonormal columns (r, f)."""
+    d = np.sqrt(np.maximum(np.abs(np.diag(K)), 1e-300))
+    w, V = np.linalg.eigh(K / d[:, None] / d[None, :])
+    free = w <= SINGULAR * max(float(w[-1]), 1e-300)
+    if not free.any():
+        return np.zeros((K.shape[0], 0))
+    return np.linalg.qr(V[:, free] / d[:, None])[0]
+
+
+def _referenced(Kr, Kref, Fr, size):
+    """R2: `(x, None)`, `(None, motion)` (a free motion of the reference the load drives), or None when `Kr` is not
+    positive definite off the reference's free motions (`_equilibrium` then classifies on `Kr` itself). The
+    reference's free motions are held by a stiffness on them alone while solving, then taken out: the load does no
+    work on them, so the solution has none of them."""
+    Q = _free_motions(Kref)
+    if Q.shape[1] and float(np.linalg.norm(Q.T @ Fr)) > DRIVEN * size:
+        return None, Q @ (Q.T @ Fr)
+    held = Kr + max(float(np.abs(np.diag(Kr)).max()), 1.0) * (Q @ Q.T) if Q.shape[1] else Kr
+    try:
+        x = _spd_solve(held, Fr)
+    except np.linalg.LinAlgError:
+        return None
+    return (x - Q @ (Q.T @ x) if Q.shape[1] else x), None
+
+
+def _spd_solve(K, B):
+    """K⁻¹B for a symmetric positive definite `K`, by a Jacobi-scaled Cholesky and two triangular solves (numpy has
+    none: a row at a time, O(n²) a column); `np.linalg.LinAlgError` when K is not positive definite."""
+    d = np.sqrt(np.abs(np.diag(K)))
+    if (d <= 0).any():
+        raise np.linalg.LinAlgError("a zero diagonal")
+    L = np.linalg.cholesky(K / d[:, None] / d[None, :])
+    vector = np.ndim(B) == 1
+    X = (np.asarray(B, float).reshape(len(d), -1) / d[:, None]).copy()
+    n = len(d)
+    for i in range(n):
+        X[i] = (X[i] - L[i, :i] @ X[:i]) / L[i, i]
+    for i in range(n - 1, -1, -1):
+        X[i] = (X[i] - L[i + 1:, i] @ X[i + 1:]) / L[i, i]
+    X = X / d[:, None]
+    return X[:, 0] if vector else X
+
+
+def _members(frame: Frame):
+    """K of the members alone (6n x 6n) and each beam's `(T, kl, idx)`."""
+    n = len(frame.nodes)
+    K = np.zeros((6 * n, 6 * n))
+    kept = []
+    for b in frame.beams:
+        L, R = _axes(frame.nodes[b.i], frame.nodes[b.j], b.y)
+        kl = beam_local(b.E, b.G, b.A, b.Iy, b.Iz, b.J, b.Ay, b.Az, L)
+        T = np.kron(np.eye(4), R)
+        idx = np.r_[6 * b.i:6 * b.i + 6, 6 * b.j:6 * b.j + 6]
+        K[np.ix_(idx, idx)] += T.T @ kl @ T
+        kept.append((T, kl, idx))
+    return K, kept
+
+
+def _add_springs(K, springs, ks=None) -> np.ndarray:
+    """K with `springs` added, each at its own `k` or at `ks`'s (a list beside them)."""
+    out = K.copy()
+    for s, k in zip(springs, ks if ks is not None else [s.k for s in springs]):
+        R = np.asarray(s.frame, float)
+        T = np.kron(np.eye(2), R)
+        kg = T.T @ np.diag(np.asarray(k, float)) @ T  # (6, 6) in world axes
+        a, b = np.r_[6 * s.i:6 * s.i + 6], np.r_[6 * s.j:6 * s.j + 6]
+        out[np.ix_(a, a)] += kg
+        out[np.ix_(b, b)] += kg
+        out[np.ix_(a, b)] -= kg
+        out[np.ix_(b, a)] -= kg
+    return out
+
+
+def reference(k) -> np.ndarray:
+    """A spring's reference stiffness: each non-zero dof at least `REF_FORCE` (along) or `REF_MOMENT` (about)."""
+    k = np.asarray(k, float)
+    ref = np.r_[np.full(3, REF_FORCE), np.full(3, REF_MOMENT)]
+    return np.where(k > 0, np.maximum(k, ref), 0.0)
+
+
+def _spring_reading(u, s):
+    """A spring's deformation's force on j and its strain energy, from the displacements `u` (6n,)."""
+    R = np.asarray(s.frame, float)
+    i, j = 6 * s.i, 6 * s.j
+    d = np.r_[R @ (u[j:j + 3] - u[i:i + 3]), R @ (u[j + 3:j + 6] - u[i + 3:i + 6])]
+    k = np.asarray(s.k, float)
+    return -k * d, 0.5 * float(d @ (k * d))
 
 
 def solve(frame: Frame, fixed: dict, loads: dict, *, passes: int | None = None) -> Solution:
@@ -268,15 +432,10 @@ def solve(frame: Frame, fixed: dict, loads: dict, *, passes: int | None = None) 
     between them are the least-squares split (`lstsq`): any split balances, and this one is the even one."""
     _checked(frame)
     n = len(frame.nodes)
-    K = np.zeros((6 * n, 6 * n))
-    kept = []
-    for b in frame.beams:
-        L, R = _axes(frame.nodes[b.i], frame.nodes[b.j], b.y)
-        kl = beam_local(b.E, b.G, b.A, b.Iy, b.Iz, b.J, b.Ay, b.Az, L)
-        T = np.kron(np.eye(4), R)
-        idx = np.r_[6 * b.i:6 * b.i + 6, 6 * b.j:6 * b.j + 6]
-        K[np.ix_(idx, idx)] += T.T @ kl @ T
-        kept.append((T, kl, idx))
+    Km, kept = _members(frame)
+    K = _add_springs(Km, frame.springs) if frame.springs else Km
+    # R2: with springs, free motions are classified once with every spring stiff (`_equilibrium`)
+    Kref = _add_springs(Km, frame.springs, [reference(s.k) for s in frame.springs]) if frame.springs else None
     F = np.zeros(6 * n)
     for node, f in loads.items():
         F[6 * node:6 * node + 6] += f
@@ -333,7 +492,10 @@ def solve(frame: Frame, fixed: dict, loads: dict, *, passes: int | None = None) 
                 left = left - row * f[d]
         return out
 
-    u, motion = _equilibrium(K, F, space(engaged))
+    def balance(Z):  # R2: with springs, free motions classified on the reference (its own call without: E1's)
+        return _equilibrium(K, F, Z) if Kref is None else _equilibrium(K, F, Z, Kref)
+
+    u, motion = balance(space(engaged))
     if motion is not None:  # held by every contact it has and still free: a mechanism
         raise Unsolved(motion.reshape(n, 6))
     forces, converged = forces_of(u, engaged), False
@@ -347,7 +509,7 @@ def solve(frame: Frame, fixed: dict, loads: dict, *, passes: int | None = None) 
             break
         engaged.discard(worst)
         while True:  # move toward the new state's solution, engaging any released tie that closes on the way
-            target, motion = _equilibrium(K, F, space(engaged))
+            target, motion = balance(space(engaged))
             step = (target - u) if motion is None else motion
             size = max(float(np.abs(step).max()), 1e-300)
             alpha, closing = (1.0 if motion is None else np.inf), None
@@ -368,11 +530,112 @@ def solve(frame: Frame, fixed: dict, loads: dict, *, passes: int | None = None) 
             engaged.add(closing)
         forces = forces_of(u, engaged)
     if not converged:  # out of passes: report the state reached, solved as it stands (its released ties carry 0)
-        u, motion = _equilibrium(K, F, space(engaged))
+        u, motion = balance(space(engaged))
         if motion is not None:
             raise Unsolved(motion.reshape(n, 6))
         forces = forces_of(u, engaged)
     ends = [kl @ (T @ u[idx]) for T, kl, idx in kept]
     tie_forces = [forces.get(k, np.zeros(6)) for k in range(len(frame.ties))]
     reactions = {node: np.array([forces.get(("fixed", node), np.zeros(6))[d] for d in range(6)]) for node in fixed}
-    return Solution(u.reshape(n, 6), ends, tie_forces, reactions, sorted(set(one) - engaged), converged)
+    # R2: each element's strain energy, its share of the load's work (Clapeyron: the ties do none)
+    beam_energy = np.array([0.5 * float((T @ u[idx]) @ e) for (T, _, idx), e in zip(kept, ends)])
+    readings = [_spring_reading(u, s) for s in frame.springs]
+    return Solution(u.reshape(n, 6), ends, tie_forces, reactions, sorted(set(one) - engaged), converged,
+                    beam_energy, [f for f, _ in readings], np.array([e for _, e in readings]))
+
+
+@dataclass
+class LinearSolution:
+    """`Linear.solve`'s readings, one per load: `u` (n, 6) each; `beam_energy` and `spring_energy` (per load, per
+    element: N·mm); `spring_forces` (per load, per spring (6,): its force and moment on j in its rows); `work` (per
+    load: ½F·u, N·mm, which the energies sum to)."""
+
+    u: list
+    beam_energy: np.ndarray
+    spring_energy: np.ndarray
+    spring_forces: list
+    work: np.ndarray
+
+
+class Linear:
+    """R2 (spec §4 "Solves"): a frame with no one-way ties, reduced once and solved for many springs' stiffnesses and
+    many loads (the tip check's band ends, poses and directions). Its ties are eliminated once (the arms condensed by
+    `_condense`, the null space of the other rows taken on what is left), its members' reduced stiffness `A` kept, and
+    each spring's deformation rows on the reduced space `H`, so a solve is A + Hᵀ·diag(k)·H, one Cholesky and a
+    back-substitution per load. `place` re-places the springs (a pose moves the guides and drives) without reducing
+    again; `solve(..., ks=)` gives them other stiffnesses (a band's end). A free motion the loads drive raises
+    `Unsolved`; where the springs leave none (a well-formed loop), no eigenvalue problem is solved at all."""
+
+    def __init__(self, frame: Frame, fixed: dict):
+        _checked(frame)
+        one = [t.tag for t in frame.ties if t.one_way]
+        if one:
+            raise AicadError(f"a linear frame has no one-way ties ({one[0]}): bond the contact, or solve with "
+                             f"`solve`'s active set")
+        n = len(frame.nodes)
+        self.frame, self.n = frame, n
+        Km, self.kept = _members(frame)
+        P, slaves = _condense(frame, fixed, n)
+        armed = {k for k, _ in slaves}
+        rows = [row for k, t in enumerate(frame.ties) if k not in armed for row, _ in _rows(frame, t, n)]
+        for node, dofs in fixed.items():
+            for d in dofs:
+                row = np.zeros(6 * n)
+                row[6 * node + d] = 1.0
+                rows.append(row)
+        C = np.array(rows) @ P if rows else np.zeros((0, P.shape[1]))
+        self.Z = P @ _null(C, P.shape[1])
+        self.A = self.Z.T @ Km @ self.Z
+        self.place(frame.springs)
+
+    def place(self, springs) -> None:
+        """Re-place the springs (each between nodes at one point): their rows on the reduced space."""
+        for s in springs:
+            gap = float(np.linalg.norm(np.subtract(self.frame.nodes[s.j], self.frame.nodes[s.i])))
+            if gap > AT_ONE_POINT:
+                raise AicadError(f"a spring between frame nodes {s.i} and {s.j} {gap:.3g}mm apart ({s.tag}): a "
+                                 f"spring acts at one point; bring its nodes there with arms")
+        self.springs = list(springs)
+        r = self.Z.shape[1]
+        H = np.zeros((6 * len(self.springs), r))
+        for k, s in enumerate(self.springs):
+            R = np.asarray(s.frame, float)
+            for off in (0, 3):
+                zi = self.Z[6 * s.i + off:6 * s.i + off + 3]
+                zj = self.Z[6 * s.j + off:6 * s.j + off + 3]
+                H[6 * k + off:6 * k + off + 3] = R @ (zj - zi)
+        self.H = H
+
+    def solve(self, loads: list, ks: list | None = None) -> LinearSolution:
+        """Each load (node -> (6,)) solved with the springs at their own `k`, or at `ks` (a (6,) beside each)."""
+        n, r = self.n, self.Z.shape[1]
+        kvec = np.concatenate([np.asarray(k, float) for k in (ks if ks is not None else
+                                                             [s.k for s in self.springs])]) if self.springs else \
+            np.zeros(0)
+        Kr = self.A + (self.H.T * kvec) @ self.H if len(kvec) else self.A.copy()
+        F = np.zeros((6 * n, len(loads)))
+        for c, load in enumerate(loads):
+            for node, f in load.items():
+                F[6 * node:6 * node + 6, c] += f
+        Fr = self.Z.T @ F
+        try:
+            X = _spd_solve(Kr, Fr) if r else np.zeros((0, len(loads)))
+        except np.linalg.LinAlgError:  # free motions: driven, a mechanism; else none of them in the solution
+            Q = _free_motions(Kr)
+            for c in range(len(loads)):
+                if float(np.linalg.norm(Q.T @ Fr[:, c])) > DRIVEN * max(float(np.linalg.norm(F[:, c])), 1e-300):
+                    motion = self.Z @ (Q @ (Q.T @ Fr[:, c]))
+                    raise Unsolved((motion / np.abs(motion).max()).reshape(n, 6))
+            X = _spd_solve(Kr + max(float(np.abs(np.diag(Kr)).max()), 1.0) * (Q @ Q.T), Fr)
+            X = X - Q @ (Q.T @ X)
+        U = self.Z @ X
+        beams = np.zeros((len(loads), len(self.kept)))
+        for b, (T, kl, idx) in enumerate(self.kept):
+            local = T @ U[idx]  # (12, m)
+            beams[:, b] = 0.5 * np.einsum("im,im->m", local, kl @ local)
+        D = (self.H @ X).T.reshape(len(loads), len(self.springs), 6)  # each spring's deformation, per load
+        kk = kvec.reshape(len(self.springs), 6) if self.springs else np.zeros((0, 6))
+        springs = 0.5 * np.einsum("lsd,sd,lsd->ls", D, kk, D)
+        forces = [[-kk[s] * D[c, s] for s in range(len(self.springs))] for c in range(len(loads))]
+        work = 0.5 * np.einsum("im,im->m", F, U)
+        return LinearSolution([U[:, c].reshape(n, 6) for c in range(len(loads))], beams, springs, forces, work)

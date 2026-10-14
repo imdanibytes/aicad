@@ -7,7 +7,7 @@ the CLI's choices and its index (`aicad help` alone) are made from it, and the M
 (aicad://reference/<topic>) and the index (aicad://reference). Pure Python."""
 from importlib import import_module
 
-ADDRESSING = " (aicad help addressing)"  # the end of every refusal that touches the page's rules
+from aicad.errors import ADDRESSING  # noqa: F401 - the end of every refusal that touches the page's rules
 
 SNIPPETS = (
     'self.top_plane = Datum.frame(at=(0 * mm, 0 * mm, 10 * mm), normal="+z")',

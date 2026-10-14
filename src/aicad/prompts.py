@@ -22,7 +22,7 @@ _DESIGN = """Design {object} with aicad.
 
 Read the designing-an-object skill (aicad://skills/designing-an-object, or aicad skill designing-an-object) and follow it for {object}, step by step: intake, options, pieces, model, check, explain. Its resources and its example show how; aicad://reference/features and aicad://reference/frames give the language.
 
-Build after every edit. The build's reply ends with the skills that apply and their Check items: read each skill it lists and answer every item with evidence (a measure, a render, a check). Iterate until the build is ok, every check passes and every item holds. Then say where the design departs from a skill's convention, and why."""  # noqa: E501
+Build at checkpoints (a sub-assembly done, a batch of edits made, before exporting), not after every edit: between them, inspect, measure and render --no-checks answer in seconds (the skill's when-to-build resource). The build's reply ends with the skills that apply and their Check items: read each skill it lists and answer every item with evidence (a measure, a render, a check). Iterate until the build is ok, every check passes and every item holds. Then say where the design departs from a skill's convention, and why."""  # noqa: E501
 
 _REVIEW = """Review {file} against the Check items of the skills its build lists.
 

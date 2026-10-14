@@ -459,7 +459,8 @@ class AicadTools:
 
     async def build(self, file: File, overrides: Overrides = None, root: Root = None,
                     debug: Debug = False, checks: Checks = "failed", skills: Skills = True) -> CallToolResult:
-        """Build a part file and report its diagnostics and checks. Call it after every edit.
+        """Build a part file and report its diagnostics and checks. Call it at checkpoints (a sub-assembly done, a
+        batch of edits made, before exporting); inspect, measure and render without checks answer faster between them.
 
         Returns the short part tree (a line per part: path, params with values, port count), then the counts line
         (`ok — 18 checks passed, 1 warning` or `FAILED — 1 error (bad-override), ...`: the first error's code is on it),

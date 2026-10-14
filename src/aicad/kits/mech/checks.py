@@ -443,7 +443,7 @@ def _children(assembly, parts, what: str, source, whose: str | None = None, moti
     `call` (A1 final fixes) begins each refusal, `"turns slide: "` by default; reach's position gives "" (refused
     as the kernel refuses any part a check names, under the check's own name: `kernel.access.positions_named`)."""
     from aicad.core.part import build_name, export_name
-    from aicad.help_pages import ADDRESSING
+    from aicad.errors import ADDRESSING
 
     if not isinstance(assembly, Part):
         raise _bad(f"turns assembly: expected the assembly whose checks() this is (self), got "

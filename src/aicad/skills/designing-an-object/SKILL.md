@@ -75,18 +75,22 @@ names one; otherwise read it by name).
    port (`self.port("fixings", self.screws, hardware=M4)`) takes no `load=`:
    state the load on a face port at the same interface, the face the holes
    pass through (`self.port("wall", self.plate.side["back"], load="up")`).
-5. **Check.** Build after every edit. Add a `check()` for each rule aicad does
-   not measure, with the rule in its name (`"arm 2/3 to 3/4 of the shelf's
-   depth (typical)"`), computed from the model's own numbers; prefer a
-   `gap()` or `aicad measure` where aicad can measure it. A trivially true
-   `check("...", True)` proves nothing: bought-in hardware (hinges, a lid
-   stay, anchors, screws) is named in the docstring's bill of materials,
-   not checked. A fastener the catalog lacks (a bed bolt, an anchor) is
-   still modelled as its holes, as well as named: size them from a custom
-   `Bolt(..., clearances=...)` and `clearance()` of it, or `fit(d,
-   "clearance")`, so the joint has its holes. The build's reply ends with
-   the skills that apply and their Check items: answer every one, with evidence, or mark it not
-   applicable and say why (a skill listed for a bolt has a bearing item).
+5. **Check.** Build at checkpoints, not after every edit: a build runs every
+   check (about 47s for the plotter example, a `measure` about 4s), so settle
+   each edit with `measure` or `render`, build once a batch is done, and fix
+   every failure it lists before the next (`resources/when-to-build.md`).
+   Add a `check()` for each rule aicad does not measure, with the rule in its
+   name (`"arm 2/3 to 3/4 of the shelf's depth (typical)"`), computed from the
+   model's own numbers; prefer a `gap()` or `aicad measure` where aicad can
+   measure it. A trivially true `check("...", True)` proves nothing:
+   bought-in hardware (hinges, a lid stay, anchors, screws) is named in the
+   docstring's bill of materials, not checked. A fastener the catalog lacks
+   (a bed bolt, an anchor) is still modelled as its holes, as well as named:
+   size them from a custom `Bolt(..., clearances=...)` and `clearance()` of
+   it, or `fit(d, "clearance")`, so the joint has its holes. The build's
+   reply ends with the skills that apply and their Check items: answer every
+   one, with evidence, or mark it not applicable and say why (a skill listed
+   for a bolt has a bearing item).
 6. **Explain.** In your answer: what you built, the evidence for each Check
    item, and where you departed from a convention, and why.
 
@@ -106,6 +110,9 @@ More in `resources/sounds-like.md`.
 - `aicad inspect FILE` lists parts, processes, materials, ports and loads.
 - `aicad measure FILE "distance(a, b)"`, `"bbox(part)"`, `"mass(part)"`.
 - `aicad render FILE --views iso,front` and `--section xz:0`.
+- `inspect`, `measure` and `render` run no checks: seconds. `aicad build` runs
+  them all: build a sub-assembly alone (`aicad build lib/axis.py:Axis`), the
+  whole at checkpoints, a long build in the background (`resources/when-to-build.md`).
 - `aicad compare A.py B.py`, or `--option "thick FILE -o wall=3mm"`: options
   side by side, with their numbers and differences (`-o` takes Length and
   Angle params only; a structural option is a second file).
@@ -118,4 +125,5 @@ More in `resources/sounds-like.md`.
 - `resources/decisions.md`: the workflow's decision rules.
 - `resources/numbers.md`: the few numbers this skill uses, with sources.
 - `resources/sounds-like.md`: a user's words, and the convention they mean.
+- `resources/when-to-build.md`: which command answers which question, and when to build, with timings.
 - `example/`: a printed wall hook with intake, options and loads.

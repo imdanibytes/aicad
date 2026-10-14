@@ -21,7 +21,7 @@ from aicad.checks import FAIL, PASS
 from aicad.core.graph import EncapsulationError
 from aicad.core.part import Port
 from aicad.core.units import Quantity
-from aicad.help_pages import ADDRESSING
+from aicad.errors import ADDRESSING
 from aicad.kernel.evaluate import port_frame
 from aicad.kernel.faces import extent_along, volume_props
 from aicad.kernel.hole_checks import _holder, _world, hole_axes

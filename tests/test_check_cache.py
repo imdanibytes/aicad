@@ -128,7 +128,7 @@ def _results(result) -> list:
 
 def _ran(result) -> tuple[set, set]:
     """`(replayed, measured)`: the checks the build's check cache replayed and stored, by `"<part>: <label>"`."""
-    stats = result.cache["checks"]
+    stats = result.check_cache
     return set(stats["hits"]), set(stats["misses"])
 
 
@@ -167,14 +167,14 @@ def test_the_machine_has_every_check_keyed(machine):
     _, _, edit = machine
     result = edit(gap=1)  # the whole build's verdicts miss: each check is looked up on its own
     replayed, measured = _ran(result)
-    assert result.cache["checks"]["uncached"] == []
+    assert result.check_cache["uncached"] == []
     assert replayed | measured == EVERY
 
 
 def test_an_unchanged_build_replays_the_whole_verdicts(machine):
     root, cache, _ = machine
     result = _build(root, cache)
-    assert "checks" not in result.cache  # the whole build's verdicts hit: no check was looked up
+    assert result.check_cache is None  # the whole build's verdicts hit: no check was looked up
     assert result.ok
 
 
@@ -310,7 +310,7 @@ def test_a_check_during_which_user_code_ran_is_never_stored(machine, monkeypatch
     monkeypatch.setattr(measure, "_gap", lambda node, decl: real(node, decl))  # a function of this file: user code
     _write(root, {**START, "gap": 3})
     first = _build(root, cache)
-    assert ("machine: gap(x.car.top, base.top)", "user code ran while it measured") in first.cache["checks"]["uncached"]
+    assert ("machine: gap(x.car.top, base.top)", "user code ran while it measured") in first.check_cache["uncached"]
     _write(root, {**START, "gap": 3, "reach": 12})
     replayed, measured = _ran(_build(root, cache))
     assert "machine: gap(x.car.top, base.top)" not in replayed

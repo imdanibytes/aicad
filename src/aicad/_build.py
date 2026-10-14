@@ -67,9 +67,12 @@ class BuildResult:
     failed check; warnings and info never fail a build. `cache` is
     `{"hits": [part paths], "misses": [part paths]}` for a build given a
     cache (empty lists when it failed before evaluating anything, e.g. a
-    loading error; a part whose own body failed is a miss), else None; a
-    build that ran its checks one by one through the check cache adds
-    `"checks"` (`_verdicts`), which `to_dict()` leaves out.
+    loading error; a part whose own body failed is a miss), else None.
+    `check_cache` is, for a build that ran its checks one by one through the
+    check cache (`aicad.check_cache`: its whole verdicts missed), `{"hits",
+    "misses", "uncached"}`: the checks replayed, measured and stored, and
+    measured but not stored (with why), each `"<part>: <label>"`; else None.
+    `to_dict()` leaves it out.
     `root` is the project root (`build_file()` sets it): the text form shows
     sources relative to it, or to the working directory when it is None.
     `tree` is the recorded part tree (`aicad.tree.part_tree`), partial when
@@ -101,6 +104,7 @@ class BuildResult:
     skills: list[dict] | None = field(default=None, repr=False)
     cards: list[dict] | None = field(default=None, repr=False)
     checked: bool = True
+    check_cache: dict | None = field(default=None, repr=False)
 
     @property
     def ok(self) -> bool:
@@ -176,7 +180,7 @@ def build(
     its local body from it, and `BuildResult.cache` lists the hits and misses.
     A build whose every part hits replays its whole verdicts; any other
     replays each check whose own inputs are unchanged (`aicad.check_cache`)
-    and lists them in `BuildResult.cache["checks"]`.
+    and lists them in `BuildResult.check_cache`.
 
     With `debug`, each error diagnostic made from an exception carries
     `detail`: its formatted exception chain (the raw kernel exception
@@ -293,8 +297,10 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
     with span("build.tree"):
         tree = part_tree(part, profile, evaluated_placements(built), removed_volumes(built), meeting_records(built),
                          _load_angles(built))
+    check_stats = stats.pop("checks", None) if stats is not None else None
     return _with_guides(BuildResult(built, _apply_allows(part, diagnostics, report_unused=linted and checking),
-                                    checks, stats, tree=tree, profile=profile, checked=checking), part)
+                                    checks, stats, tree=tree, profile=profile, checked=checking,
+                                    check_cache=check_stats), part)
 
 
 def _verdicts(part: Part, built: Built, profile: Profile, debug: bool,
@@ -305,7 +311,7 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool,
     lints raised. With a `cache` that keys verdicts, each check whose own key
     it holds is replayed (`aicad.check_cache`), and `stats["checks"]` lists
     the replayed, measured and unkeyed checks (`{"hits", "misses",
-    "uncached"}`)."""
+    "uncached"}`), which `_build` moves to `BuildResult.check_cache`."""
     diagnostics: list[Diagnostic] = []
     checks: list[CheckResult] = []
     linted = True

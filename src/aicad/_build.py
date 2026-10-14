@@ -32,13 +32,14 @@ import ast
 import os
 import re
 import sysconfig
+import time
 import tokenize
 import traceback
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 
-from aicad.checks import CheckFilter, CheckResult, Partial
+from aicad.checks import CheckFilter, CheckResult, Partial, slowest_of
 from aicad.core.graph import ModelError, Ref
 from aicad.core.part import Part, Port, _overrides, _stage, allow_covers, same_target, source_of
 from aicad.diagnostics import (ALLOWABLE, ERROR, INFO, SCHEMA, WARNING, Diagnostic, display_source, format_result,
@@ -103,6 +104,14 @@ class BuildResult:
     cards: list[dict] | None = field(default=None, repr=False)
     checked: bool = True
     partial: Partial | None = None
+    # the build's wall time (s), which `build()` sets; None for a result made by hand
+    seconds: float | None = field(default=None, repr=False)
+
+    @property
+    def slowest(self) -> dict | None:
+        """A build over a minute: its slowest check groups and the `--skip` to iterate without them
+        (`aicad.checks.slowest_of`, probe FINDINGS quick fix 2), else None."""
+        return slowest_of(self.seconds, self.checks)
 
     @property
     def passed(self) -> bool:
@@ -155,6 +164,9 @@ class BuildResult:
             out["checked"] = False
         if self.partial is not None:
             out["partial"] = self.partial.to_dict(self.passed)
+        slowest = self.slowest
+        if slowest is not None:  # a build over a minute: `{"seconds", "groups", "hint"}`; any other leaves it out
+            out["slowest"] = slowest
         return out
 
     def __str__(self) -> str:
@@ -216,18 +228,22 @@ def build(
     not re-recorded in place: the build records a fresh copy of it
     (`_fresh_copy()`), so an older `BuildResult` keeps its feature graph
     and its references keep resolving."""
+    started = time.perf_counter()  # the result's `seconds`: a build over a minute names its slowest checks
     profile = profile if profile is not None else Profile()
     chosen = CheckFilter.of(only, skip, refuse_unknown=refuse_unknown) if checks else None
     with using(profile):
         if part._recorded and (overrides is not None or not part.recorded_under(profile)):
             part = _fresh_copy(part, overrides)
         if overrides is None:
-            return _build(part, profile, cache=cache, debug=debug, checking=checks, chosen=chosen)
-        token = _overrides.set(overrides)
-        try:
-            return _build(part, profile, overrides, cache=cache, debug=debug, checking=checks, chosen=chosen)
-        finally:
-            _overrides.reset(token)
+            result = _build(part, profile, cache=cache, debug=debug, checking=checks, chosen=chosen)
+        else:
+            token = _overrides.set(overrides)
+            try:
+                result = _build(part, profile, overrides, cache=cache, debug=debug, checking=checks, chosen=chosen)
+            finally:
+                _overrides.reset(token)
+    result.seconds = time.perf_counter() - started
+    return result
 
 
 def _fresh_copy(part: Part, overrides=None) -> Part:

@@ -204,6 +204,14 @@ def _inspect(result, params) -> dict:
         raise AicadError("nothing to inspect: the part file did not load; fix its errors first", code="needs-body")
     root_path = tree["path"]
     path = params["path"]
+    if isinstance(path, list):  # probe FINDINGS quick fix 13: several paths from one build, as measure takes
+        out = []
+        for one in path:
+            try:
+                out.append(_inspect(result, {**params, "path": one}))
+            except AicadError as err:  # one path's error is its own reply; the others still inspect
+                out.append({"path": one, "error": {"code": err.code, "message": err.message}})
+        return {"results": out}
     if path is None:
         return {"path": root_path, "kind": "part", "node": tree}
     index = _tree_index(tree)
@@ -821,7 +829,9 @@ ACTIONS: dict[str, Action] = {
     "build": Action(_build, {**BUILD_PARAMS, "checks": BOOL, "only": PREFIXES, "skip": PREFIXES}, needs_build=True),
     "test": Action(_test, {"dir": REQUIRED_STRING, "debug": BOOL, "determinism": BOOL, "checks": BOOL,
                            "only": PREFIXES, "skip": PREFIXES}, needs_build=False),
-    "inspect": Action(_inspect, {**BUILD_PARAMS, "path": STRING_OR_NULL, "checks": CHECKS}, needs_build=True),
+    "inspect": Action(_inspect, {**BUILD_PARAMS, "path": Param(
+        _optional(lambda v: _string(v) or (isinstance(v, list) and bool(v) and all(isinstance(p, str) for p in v))),
+        "must be a string, a non-empty list of strings or null"), "checks": CHECKS}, needs_build=True),
     "measure": Action(_measure, {**BUILD_PARAMS, "expr": Param(
         lambda v: _string(v) or (isinstance(v, list) and bool(v) and all(isinstance(e, str) for e in v)),
         "string", required=True), "checks": CHECKS}, needs_build=True),  # or a non-empty list of strings (M2d Task 8)

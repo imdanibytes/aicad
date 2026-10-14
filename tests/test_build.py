@@ -113,6 +113,22 @@ def test_passing_checks_are_ok_and_kept():
     assert format_result(result).splitlines()[0] == "ok — 1 check passed"
 
 
+def test_a_passing_checks_measured_and_expected_show_under_checks():
+    """Probe FINDINGS quick fix 15 (the SCARA): check(name, ok, detail)'s detail was not shown on a pass, so the agent put
+    its numbers into the check names. A pass reads them, as a failure does; --checks lists it."""
+    result = build(Passing())
+    assert result.checks[0].message == "passed: measured 5mm, expected >= 4mm"
+    assert "screw reach  passed: measured 5mm, expected >= 4mm" in format_result(result, passed=True)
+
+    class Detailed(Passing):
+        def checks(self):
+            yield check("pen reaches the sheet", True, "1617 of 1617 points")
+            yield check("bare", True)
+
+    by_name = {c.name: c.message for c in build(Detailed()).checks}
+    assert by_name == {"pen reaches the sheet": "passed: measured 1617 of 1617 points", "bare": "passed"}
+
+
 def test_warnings_do_not_fail_the_build():
     result = build(Plate())
     assert of(result.diagnostics, "thin-wall")

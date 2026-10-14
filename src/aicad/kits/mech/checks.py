@@ -663,7 +663,7 @@ def _train_turns(assembly, train, steps, over, also, name, source) -> RigidSweep
     engaged = tuple(_engaged(link.pair) for link in train.links)
     return RigidSweep(steps=tuple(run), pairs=pairs, slack=slack, slack_along=along, engaged=engaged,
                       code="gear-interference", fix=TRAIN_FIX, apart_code="gear-mesh-gap", apart_fix=TRAIN_APART,
-                      source=source, name=label_name, named=_named(extra))
+                      source=source, name=label_name, named=_named(extra), fix_for=train.members)
 
 
 def _train_chains(train) -> tuple:

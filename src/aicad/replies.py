@@ -339,6 +339,14 @@ def _args_lines(feature: dict) -> list[str]:
 
 
 def inspect_text(out: dict, root) -> list[str]:
+    if "results" in out:  # several paths (probe FINDINGS quick fix 13): each one's lines, an error as one line
+        lines = []
+        for item in out["results"]:
+            if "error" in item:
+                lines.append(f"{item['path']}: error: {item['error']['code']}: {item['error']['message']}")
+            else:
+                lines += inspect_text(item, root)
+        return lines
     kind, node = out["kind"], out["node"]
     if kind == "part":
         return _part_lines(node, root)
@@ -468,8 +476,9 @@ CUSTOM_WOOD_SCREW = [
 
 # D1: how to declare each kind of bought-in part the catalog lacks, shown under any item of that kind.
 CUSTOM_BY_KIND = {
-    "bearing": ['your own: Bearing(name="6000", bore=10*mm, od=26*mm, width=8*mm)  (a BallBearingSpec(...) of '
-                'aicad.parts adds its shoulders)'],
+    "bearing": ['your own: BallBearingSpec(name="6000", bore=10*mm, od=26*mm, width=8*mm, shaft_shoulder=12*mm, '
+                'housing_shoulder=24*mm, source="the maker\'s drawing")  (from aicad.parts; plain lengths read as '
+                'given; hole.bore(spec, shoulder=True) and BallBearing(spec=spec) take it)'],
     "motor": ['your own: Nema(spec=dataclasses.replace(parts.nema(17), length=38*mm, source="your motor\'s drawing"))'],
     "coupler": ['your own: Coupler(spec=CouplerSpec(name="MY_5X8", d1=5*mm, d2=8*mm, od=20*mm, length=26*mm, '
                 'set_from_end=5*mm, source="the maker\'s drawing"))'],

@@ -590,7 +590,7 @@ def test_a_fold_does_not_depend_on_the_frames_turn():
                 self.arm = Arm().at(0 * mm, 0 * mm, 0 * mm, spin * deg)
 
         [c] = build(Room(), SOLID).checks
-        return c.passed, c.message.startswith("folds")
+        return c.passed, c.message.startswith("fix: ") and c.message.split("; ", 1)[1].startswith("folds")
 
     assert verdict(0) == (False, True)
     assert verdict(45) == verdict(0)

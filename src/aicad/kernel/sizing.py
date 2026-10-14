@@ -1225,6 +1225,7 @@ def _supports(node: Built, rod) -> tuple[float, int] | None:
     """`(free length, bores)`: the free length of `rod` between the inner ends of the two outermost direct
     children's bores it passes through (its diameter's `hole.bore`, coaxial within 0.2mm and 0.25deg) and how many it
     passes through, or None with fewer than two."""
+    from aicad.core.features import Holes
     from aicad.kernel.hole_checks import _world, hole_axes
 
     bottom, top = port_frame(node, rod.bottom), port_frame(node, rod.top)
@@ -1237,7 +1238,7 @@ def _supports(node: Built, rod) -> tuple[float, int] | None:
         if child.part is rod or child.local_body is None:
             continue
         for holes in child.part.features:
-            spec = getattr(holes, "spec", None)
+            spec = holes.spec if isinstance(holes, Holes) else None  # a Thread's spec is a ThreadSpec, no bore
             if spec is None or spec.purpose != "bore" or abs(spec.bore_d.value - rod.spec.d.value) > 0.5:
                 continue
             for a in hole_axes(child, holes):

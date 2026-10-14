@@ -65,8 +65,11 @@ class Sourced(Quantity):
     typical: bool = field(default=False, compare=False, kw_only=True)
 
     def __post_init__(self):
-        if not isinstance(self.source, Source):
-            raise CardError(f"{self} has no Source: every card value names where it comes from", code="bad-card")
+        if not isinstance(self.source, Source):  # probe FINDINGS quick fix 9: the working form, not just the rule
+            title = self.source if isinstance(self.source, str) and self.source else "its datasheet"
+            raise CardError(f"{self} has no Source: give one, sourced({self.value:g}*{self.to_plain()['unit']}, "
+                            f"Source(\"{title}\", \"its table or page\", \"typical\")), its kind standard, maker, "
+                            f"public or typical: every card value names where it comes from", code="bad-card")
 
     def __eq__(self, other):
         # the generated __eq__ also demands the same class; a Sourced equals the plain quantity it carries

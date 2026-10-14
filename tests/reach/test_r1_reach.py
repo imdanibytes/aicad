@@ -42,7 +42,7 @@ def _reach(**attrs):
 @pytest.mark.parametrize("flip", [False, True])
 def test_a_part_with_a_slide_of_its_own_inside_a_moved_sub_assembly_moves_with_both(flip):
     c = _reach(flip=flip)
-    assert c.status == "fail" and c.code == "tool-blocked" and "by carrier.cover:" in c.message, c.message
+    assert c.status == "fail" and c.code == "tool-blocked" and "by carrier.cover; fix: " in c.message, c.message
     assert _reach(at_x=0, flip=flip).status == "pass" and _reach(at_y=0, flip=flip).status == "pass"
 
 

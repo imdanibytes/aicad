@@ -54,6 +54,7 @@ import functools
 import itertools
 import math
 import re
+import time
 from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -256,12 +257,14 @@ def _run_part_checks(node: Built, profile: Profile, on_error: OnError, declared:
 
 def _run_declared(node: Built, decl: Declaration, profile: Profile, on_error: OnError,
                   narrow: list | None = None, mates: dict | None = None, declared: list | None = None) -> CheckResult:
+    started = time.perf_counter()  # its `seconds`: a slow build names its slowest check groups (`slowest_of`)
     try:
         with span(f"check.{type(decl).__name__}"):
-            return _run_one(node, decl, profile, narrow or [], mates, declared or [])
+            result = _run_one(node, decl, profile, narrow or [], mates, declared or [])
     except (Exception, SystemExit) as err:
         message, source, code = _handled(on_error, err, node.part.path)
-        return CheckResult(decl.label, node.part.path, FAIL, message, source=source or decl.source, code=code)
+        result = CheckResult(decl.label, node.part.path, FAIL, message, source=source or decl.source, code=code)
+    return dataclasses.replace(result, seconds=time.perf_counter() - started)
 
 
 def _mate(node: Built, decl, mates: dict | None):
@@ -828,9 +831,34 @@ def _overlap(node: Built, x: Built, y: Built, sx, sy) -> tuple[float, tuple | No
         box = f"in {_box_text(node, shape)} (centre {_local_text(node, point)})"
     names_x, marks_x = _bounding(op, x, shape)
     names_y, marks_y = _bounding(op, y, shape)
-    where = (f" {box}, bounded by {_unit_name(node, x)}: {_faces_text(names_x)}; {_unit_name(node, y)}: "
+    centred = _centred_holes(op, x, shape) + _centred_holes(op, y, shape)
+    said = (f" ({', '.join(centred)} has no at=, so it sits at its face's centroid: place it with at=[(u, v)] or "
+            f"at=[xyz(...)])" if centred else "")  # the orrery probe: a D-bore mid-slot showed only as an overlap
+    where = (f"{said} {box}, bounded by {_unit_name(node, x)}: {_faces_text(names_x)}; {_unit_name(node, y)}: "
              f"{_faces_text(names_y)}")
     return v, point, where, tuple(marks_x + marks_y)
+
+
+def _centred_holes(op, unit: Built, result) -> list[str]:
+    """The paths of the user's `Holes` placed without `at=` (at their face's centroid) whose faces in `unit`'s placed
+    bodies bound the overlap `result` of `op`, once each; a ready-made part's (aicad's own: a T-nut's thread) are
+    centred by design."""
+    from aicad.core.features import Holes
+
+    def centred(feature) -> bool:
+        owner = getattr(feature, "_owner", None)
+        return (isinstance(feature, Holes) and not getattr(feature, "at_given", True)
+                and not type(owner).__module__.startswith("aicad."))
+
+    kept = ShapeMap()
+    TopExp.MapShapes_s(result, TopAbs_FACE, kept)
+    out = []
+    for _, body in _placed_bodies(unit):
+        for key, tags in body.table.faces.items():
+            holes = [t.feature for t in tags if centred(t.feature)]
+            if holes and (kept.Contains(key.face) or shapes_of(op.Modified(key.face))):
+                out += [h.path for h in holes if h.path not in out]
+    return out
 
 
 def _unit_name(node: Built, unit: Built) -> str:
@@ -3278,6 +3306,8 @@ def _tray_hint(node: Built, decl: RigidSweep, bad) -> str:
 
 
 TRAY_HINT = 1.0  # mm: a contact this close to a drag chain's underside may be its lower run on its tray
+# a sweep's clash of two parts its `fix` is not for (`RigidSweep.fix_for`: a train's own advice is for its members)
+PLAIN_TOUCH = "move one clear of the other there, or reshape one, so they stay apart over the whole sweep"
 
 
 def _rolled_chains(decl: RigidSweep) -> list:
@@ -3348,7 +3378,10 @@ def _sweep_with_bands(node: Built, decl: RigidSweep, bands: _Bands) -> CheckResu
         if not hint:
             hint = _sweep_rides_hint(node, decl, bad) + _as_built_hint(node, decl, bad)
         hint += _cable_hint(node, bad, _band_solved(bands, node, bad.label))
-        return _result(node, decl, FAIL, f"at {bad.label}, {bad.a} and {bad.b} touch or overlap: {decl.fix}{hint}"
+        fix = decl.fix
+        if decl.fix_for and not all(any(_within(p, m) for m in decl.fix_for) for p in (bad.a, bad.b)):
+            fix = PLAIN_TOUCH  # the orrery probe: a handle on a flange was told to place the train's members
+        return _result(node, decl, FAIL, f"at {bad.label}, {bad.a} and {bad.b} touch or overlap: {fix}{hint}"
                        f"{said}",
                        bad.distance * mm, expected, code=decl.code or None, location=bad.location)
     span = f"{len(decl.steps)} steps, {decl.steps[0][0]} to {decl.steps[-1][0]}"

@@ -205,6 +205,8 @@ class TNutSpec(_BoughtIn):
 
     kind: ClassVar[str] = "t-nut"
     aliases: ClassVar[tuple[str, ...]] = ("t-nut", "tnut", "t nut", "tee nut", "slot nut", "hntt")
+    # what its `slot` port (the port carrying this spec) joins, for a port-mismatch (`core.part._joins_text`)
+    joins: ClassVar[tuple[str, str]] = ("an extrusion's slot", "joint(self.beam.slot_y0, self.{port})")
 
     name: str
     slot: Quantity
@@ -257,6 +259,8 @@ class BracketSpec(_BoughtIn):
 
     kind: ClassVar[str] = "bracket"
     aliases: ClassVar[tuple[str, ...]] = ("bracket", "corner bracket", "angle bracket", "l bracket", "hblfs")
+    # what its `face_a` port (the port carrying this spec) joins, for a port-mismatch (`core.part._joins_text`)
+    joins: ClassVar[tuple[str, str]] = ("an extrusion's slot", "joint(self.beam.slot_y0, self.{port})")
 
     name: str
     slot: Quantity

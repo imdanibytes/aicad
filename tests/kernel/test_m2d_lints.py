@@ -453,7 +453,9 @@ def test_each_registered_lint_matches_its_implementation():
                                            "stall-thrust", "backdrives", "foot-load",
                                            # W1: cables_ok's warnings, not lints (spec §6; fix batch 2: unpinned)
                                            "cable-turn", "cable-unrated", "cable-clamp", "cable-current",
-                                           "chain-separator", "chain-fill", "chain-narrow"}
+                                           "chain-separator", "chain-fill", "chain-narrow",
+                                           # a passing holds that carries nothing (probe FINDINGS quick fix 11)
+                                           "holds-vacuous"}
 
 
 # --- fix round 1 (M2d Task 3 review) ---------------------------------------------------------------

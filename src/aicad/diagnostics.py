@@ -60,7 +60,10 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              # moving chain, a clamp past 30·d or the fixed end's removed, a terminal over its rating, separators
              # unpublished, a compartment over 60%, a narrow chain with a large radius
              "cable-turn", "cable-unrated", "cable-clamp", "cable-current", "chain-separator", "chain-fill",
-             "chain-narrow")
+             "chain-narrow",
+             # a passing holds that carries nothing: its worst member under 1e-6 of its allowable, or the agent's
+             # loads netting to zero with no supports= (probe FINDINGS quick fix 11)
+             "holds-vacuous")
 # The allowable codes whose diagnostics carry `flags` (what they flagged), so `allow(code, on=x)` can narrow
 # them to one feature, instance, face or port (M2d Task 3). The rest flag nothing narrower than their part
 # (`exceeds-build-volume` measures the whole body): `on=` is refused for them, and they are allowed whole.
@@ -367,7 +370,9 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
     default) reads `checks not run` in place of the checks passed. A partial build (`--only`, `--skip`: its
     `partial`) says so before its checks passed, `4 of 156 checks run (--only cables_ok)`, and its status is
     `partial`, never `ok`, when what ran passed (`partial — 4 of 156 checks run (--only cables_ok), 4 checks
-    passed`). Then one row per item: errors, failed checks (each followed, indented four spaces, by
+    passed`). A build over a minute (its `slowest`) then names its slowest check groups and the prefix to skip,
+    `slowest: turns 120s, cables_ok 25s: aicad build --skip turns to iterate`. Then one row per item: errors, failed
+    checks (each followed, indented four spaces, by
     `measured X; required Y` where its message does not already say them, and an engineering check's inputs, G2b),
     passing checks with `passed` only (`--checks`, MCP `checks="all"`; an engineering check's inputs under its row),
     warnings, then info. Columns are separated by two spaces and left-aligned; sources are shown relative to `root`
@@ -419,6 +424,9 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
     # a partial build (--only, --skip) is never ok: what did not run did not pass
     status = "ok" if result.ok else "partial" if partial is not None and not error_codes and not failed else "FAILED"
     lines = [f"{status} — " + ", ".join(c for c in counts if c)]
+    slowest = getattr(result, "slowest", None)  # a build over a minute (probe FINDINGS quick fix 2)
+    if slowest is not None:
+        lines.append(slowest["hint"])
     if rows:
         widths = [max(len(row[i]) for row, _ in rows) for i in range(len(rows[0][0]) - 1)]
         for row, detail in rows:

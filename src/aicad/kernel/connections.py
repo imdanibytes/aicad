@@ -220,13 +220,15 @@ def _span(rounds, mouth, d) -> tuple[float, float]:
 def _bores(kids: dict) -> list[_Bore]:
     """Every screw hole (clearance or one a screw takes) of each child in `kids` (name -> Built) and its
     descendants, as placed."""
+    from aicad.core.features import Holes
     from aicad.kernel.hole_checks import _world, hole_axes
 
     out = []
     for name, kid in kids.items():
         for leaf in _leaves(kid):
+            # a Holes made from a hole spec only: a modelled Thread has a spec too, a ThreadSpec, with no purpose
             holes = [h for h in leaf.part.features
-                     if getattr(h, "spec", None) is not None and h.spec.purpose in ("clearance", *TAKES)]
+                     if isinstance(h, Holes) and h.spec is not None and h.spec.purpose in ("clearance", *TAKES)]
             if not holes or leaf.body is None:
                 continue
             rounds = None

@@ -35,7 +35,7 @@ from aicad.core.graph import ModelError, Ref
 from aicad.core.part import Part, PartPattern, Port
 from aicad.core.units import Quantity, mm, record_text, require, value_text
 from aicad.diagnostics import filter_text, partial_text
-from aicad.errors import AicadError, _plain, caller_source
+from aicad.errors import AicadError, _plain, _text, caller_source
 
 PASS = "pass"
 FAIL = "fail"
@@ -74,6 +74,9 @@ class CheckResult:
     warns: str | None = None
     # G2b: an engineering check's record, its inputs (`Input`s) with their provenance and source
     inputs: tuple = ()
+    # the wall time it took to measure (s), None when not timed (a card rule, a replayed verdict); for a slow build's
+    # "slowest:" line (`slowest_text`); not part of the reply
+    seconds: float | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self):
         if self.status not in STATUSES:
@@ -202,6 +205,29 @@ class CheckFilter:
         listed = ", ".join(f"{p} ({counts[p]})" for p in sorted(counts))
         return (f"{said} no check of {where}, whose check names start with: {listed}; give one of those prefixes "
                 "(a build's --checks, MCP checks=\"all\", lists every check's full name)")
+
+
+SLOW_BUILD = 60.0  # s: a build longer than this names its slowest check groups (probe FINDINGS quick fix 2)
+
+
+def slowest_of(seconds: float | None, checks, shown: int = 3) -> dict | None:
+    """A slow build's record (`BuildResult.slowest`): `{"seconds", "groups": [{"prefix", "seconds"}], "hint"}`, the
+    check groups by name prefix (`name_prefix`) that took a second or more, slowest first, at most `shown`, and the
+    line the text form prints after its counts, `slowest: turns 120s, cables_ok 25s: aicad build --skip turns to
+    iterate`; None for a build of `SLOW_BUILD` seconds or less, or with no timed check of a second or more."""
+    if seconds is None or seconds <= SLOW_BUILD:
+        return None
+    groups: dict[str, float] = {}
+    for c in checks:
+        if getattr(c, "seconds", None) is not None:
+            prefix = name_prefix(c.name)
+            groups[prefix] = groups.get(prefix, 0.0) + c.seconds
+    top = sorted(((p, s) for p, s in groups.items() if s >= 1.0), key=lambda t: -t[1])[:shown]
+    if not top:
+        return None
+    hint = f"slowest: {', '.join(f'{p} {s:.0f}s' for p, s in top)}: aicad build --skip {top[0][0]} to iterate"
+    return {"seconds": round(seconds, 1), "groups": [{"prefix": p, "seconds": round(s, 1)} for p, s in top],
+            "hint": hint}
 
 
 @dataclass(frozen=True)
@@ -623,6 +649,9 @@ class RigidSweep(Declaration):
     # W1 fix batch 3: the belts and cables a slide of this sweep bends, named as re-solved in its pass (a cable it
     # carries whole, or one only in a pair with what it moves, is not); None: every one of `belts`
     bent: tuple | None = None
+    # the parts whose clash `fix` is for (a train's members: its "place every member at train.poses"), empty for all;
+    # a clash of any other pair (an also= pair, a carried part) gets a plain touching-parts fix (probe FINDINGS 15)
+    fix_for: tuple = ()
 
     def default_name(self) -> str:
         return "sweep"
@@ -1165,7 +1194,12 @@ def check(name: str, ok: bool, measured=None, expected=None) -> Check:
     source = caller_source()
     if not isinstance(name, str) or not name:
         raise ModelError(f"check() needs a non-empty name, got {value_text(name)}", code="bad-check-args", source=source)
-    return Check(bool(ok), measured, expected, name=name, source=source)
+    # probe FINDINGS quick fix 15 (the SCARA put its numbers into check names): a pass reads what it measured, as a
+    # failure does, and --checks lists it
+    said = [f"{what} {_text(value)}" for what, value in (("measured", measured), ("expected", expected))
+            if value is not None]
+    return Check(bool(ok), measured, expected, name=name, source=source,
+                 note=f"passed: {', '.join(said)}" if said else None)
 
 
 # G2b: the evaluated tree's mass reader while `run_checks` runs (`aicad.kernel.mass.MassReader`), else None

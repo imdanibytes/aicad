@@ -258,7 +258,8 @@ def _role(root: Part, feature: Feature, index: int | None, segment: Segment) -> 
             raise _NotThere(f"{owner}.{name}[...] takes {derived} face path{'s' if derived > 1 else ''}")
         return Ref(feature, name, sources[0] if derived == 1 else tuple(sources))
     if name in _absent(feature):
-        raise _NotThere(f"{owner} has no face {name!r}: a full (360deg) Revolve has no start or end")
+        raise _NotThere(f"{owner} has no face '{name}': a full (360deg) Revolve has no start or end; name a segment "
+                        f"with key= in the profile and use its side, {owner}.side[key]")
     if name not in _role_names(feature):
         raise _NotThere(f"{owner} has no face {name!r} (faces: {role_listing(feature)})")
     if bracket is None:

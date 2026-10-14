@@ -576,8 +576,9 @@ def _reach(node, decl, profile, only=None) -> _Reached:
     name = _name(hit.unit)
     if hit.unit is DESK:
         more = f" ({len(blocked) - 1} more blocked)" if len(blocked) > 1 else ""
-        message = (f"{head.label}'s {head.screw} is blocked{where} by {DESK}: {tool_text(tool, head.screw, decl.room)} "
-                   f"reaches below the plane the machine stands on{more}; fix: {DESK_FIX}")
+        # probe FINDINGS quick fix 4: what is blocked, the fix, then the detail (agents cut at 200 characters)
+        message = (f"{head.label}'s {head.screw} is blocked{where} by {DESK}{more}; fix: {DESK_FIX}; "
+                   f"{tool_text(tool, head.screw, decl.room)} reaches below the plane the machine stands on")
         return _Reached(_result(node, decl, FAIL, message, Quantity(hit.volume, "volume"), Quantity(0.0, "volume"),
                                 code="tool-blocked", location=hit.centre),
                         {h.label: _name(x.unit) for h, _, x in blocked}, heads, tilted)
@@ -588,11 +589,12 @@ def _reach(node, decl, profile, only=None) -> _Reached:
         # in the way where it stayed: a part left out of carried= (P2)
         hint = rides_hint(hit.unit, [u for k, u in _units_of(node).items() if k in moves], decl.at.label)
     sat = f" (its head on {head.seat})" if head.seat else ""
-    message = (f"{head.label}'s {head.screw}{sat} is blocked{where} by {name}: "
-               f"{tool_text(tool, head.screw, decl.room)}; the {p.what} ({p.d:g}mm across, {p.start:g} to "
-               f"{p.start + p.length:g}mm out from the head) overlaps {name} by {round(hit.volume, 3):g}mm³ at "
-               f"{_local_text(node, hit.centre)}, bounded by "
-               f"{_faces_text(hit.names)}{more}; fix: {_fix(node, head, tool, hit, bodies, decl.room, name)}{hint}")
+    # probe FINDINGS quick fix 4: what is blocked, the fix, then the detail (agents cut at 200 characters)
+    message = (f"{head.label}'s {head.screw}{sat} is blocked{where} by {name}{more}; fix: "
+               f"{_fix(node, head, tool, hit, bodies, decl.room, name)}{hint}; "
+               f"{tool_text(tool, head.screw, decl.room)}; the {p.what} ({p.d:g}mm across, {p.start:g} to {p.start + p.length:g}mm out from the head) overlaps "
+               f"{name} by {round(hit.volume, 3):g}mm³ at {_local_text(node, hit.centre)}, bounded by "
+               f"{_faces_text(hit.names)}")
     return _Reached(_result(node, decl, FAIL, message, Quantity(hit.volume, "volume"), Quantity(0.0, "volume"),
                             code="tool-blocked", location=hit.centre, marks=hit.marks),
                     {h.label: _name(x.unit) for h, _, x in blocked}, heads, tilted)

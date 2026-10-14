@@ -360,7 +360,7 @@ def partial_text(partial: dict) -> str:
     return f"{partial['run']} of {of} {'check' if of == 1 else 'checks'} run ({filter_text(partial['only'], partial['skip'])})"
 
 
-def format_result(result, root: str | os.PathLike | None = None, *, passed: bool = False) -> str:
+def format_result(result, root: str | os.PathLike | None = None, *, passed: bool = False, brief: bool = False) -> str:
     """The compact text form of a `BuildResult` (L1 spec §6). The first line counts:
     `ok — 18 checks passed, 1 warning, 1 info` or `FAILED — 1 error (bad-override), 18 checks passed, 1 failed,
     1 warning`: the errors' count names the first error's code (`3 errors (bad-override, +2)`: two more follow),
@@ -378,7 +378,8 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
     warnings, then info. Columns are separated by two spaces and left-aligned; sources are shown relative to `root`
     when under it (by default the result's own `root`, else the working directory). Newlines in a cell read ` ⏎ `;
     identical diagnostics share one row with a ` (×N)` suffix. A diagnostic's `detail` (debug builds) follows its
-    row, indented four spaces."""
+    row, indented four spaces. `brief` (`aicad build --brief`) leaves the info rows out; the counts line still counts
+    them."""
     if root is None:
         root = getattr(result, "root", None)
     diags = sort_diagnostics(result.diagnostics)
@@ -405,7 +406,7 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
     if passed:
         rows += [((display_source(c.source, root), c.path, "pass", c.name, c.message), _inputs_detail(c))
                  for c in passing]
-    rows += [(diag_row(d, n), d.detail) for d, n in merged.values() if d.level != ERROR]
+    rows += [(diag_row(d, n), d.detail) for d, n in merged.values() if d.level != ERROR and not (brief and d.level == INFO)]
     rows = [(tuple(_one_line(cell) for cell in row), detail) for row, detail in rows]
 
     unsuppressed = [d for d in diags if d.suppressed_reason is None]

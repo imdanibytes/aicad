@@ -43,7 +43,8 @@ def mm_text(x: float) -> str:
 @dataclass(frozen=True)
 class Segment:
     """One cross-section of a hole, from the surface down, at its nominal size: a `"circle"` of diameter `d`; a `"d"`, a
-    circle of `d` cut by a flat facing +v of the drilled face, `flat` from the far side (as `Sketch.d_shape`); a
+    circle of `d` cut by a flat facing +v of the drilled face (or `flat_toward`, `"+u"`, `"-u"`, `"+v"`, `"-v"` of the
+    face or `"+x"` to `"-z"` of the part), `flat` from the far side (as `Sketch.d_shape`); a
     `"cone"` from `d` (its mouth) to `d_end` over `length`, `angle` included; or a `"hex"`, a hexagon `d` across its
     flats (a nut's pocket, D1; the kernel turns it); or a `"rect"`, a belt clamp's slot `d` wide across the belt (G2b:
     its length the spec's `clamp_length`). `length` None runs to the hole's depth (the last segment only).
@@ -59,6 +60,7 @@ class Segment:
     d_end: Quantity | None = None
     angle: Quantity | None = None
     allowance: str = "hole"
+    flat_toward: str | None = None
     label: str = field(default="bore", compare=False)
     note: str = field(default="", compare=False)
 
@@ -98,6 +100,7 @@ class ResolvedSegment:
     flat: float | None = None
     d_end: float | None = None
     angle: float | None = None
+    flat_toward: str | None = None
 
 
 @dataclass(frozen=True)
@@ -199,7 +202,7 @@ class HoleSpec:
             r = ResolvedSegment(s.shape, s.d.value + add, None if s.length is None else s.length.value, s.role,
                                 None if s.flat is None else s.flat.value + add,
                                 None if s.d_end is None else s.d_end.value + add,
-                                None if s.angle is None else s.angle.value)
+                                None if s.angle is None else s.angle.value, s.flat_toward)
             segments.append(r)
             lines.append(_line(s, r, add, why))
         depth = self.depth
@@ -217,7 +220,7 @@ class HoleSpec:
         if teardrop:
             lines.append("  across a horizontal axis on FDM: cut as a teardrop (Holes(..., teardrop=False) keeps it "
                          "round)")
-        elif fdm and len(segments) == 1 and segments[0].shape == "d":
+        elif fdm and len(segments) == 1 and segments[0].shape == "d" and segments[0].flat_toward is None:
             lines.append("  across a horizontal axis on FDM: its flat turned toward the print direction, the round part "
                          "rising in a teardrop's sides to it (Holes(..., teardrop=False) keeps a plain D, flat on +v)")
         if self.purpose == "nut_trap":
@@ -310,6 +313,9 @@ def _line(s: Segment, r: ResolvedSegment, add: float, why: str) -> str:
     text = f"  {s.label}: {nominal}" + (f", + {why} {mm_text(add)} = {mm_text(r.d)}" if add else f" ({why})")
     if s.flat is not None:
         text += f"; across the flat {mm_text(s.flat.value)}" + (f" + {mm_text(add)} = {mm_text(r.flat)}" if add else "")
+        if s.flat_toward is not None:
+            text += f"; the flat faces {s.flat_toward}" + (" of the part" if s.flat_toward[1] in "xyz" else
+                                                           " of the drilled face")
     if s.shape == "hex":  # after-probe P3: the width a wall beside the pocket has to clear
         text += f" across flats, {mm_text(round(r.d * 2 / 3 ** 0.5, 2))} across corners"
     if s.shape == "cone":

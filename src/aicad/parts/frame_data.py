@@ -132,7 +132,7 @@ class ExtrusionSpec(_BoughtIn):
     def extra(self) -> dict:
         source = getattr(self.j, "source", None)
         return {"slot": f"{self.slot}", "tap": self.tap.name,
-                "J": f"{self.j} ({source.kind if source is not None else 'your own'})"}
+                "j": f"{self.j} ({source.kind if source is not None else 'your own'})"}
 
 
 def _profile(name, w, h, grid, slot, depth, kg, area, i_a, i_b, tap, source) -> ExtrusionSpec:

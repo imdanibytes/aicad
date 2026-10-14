@@ -67,6 +67,10 @@ _LINES = (
     "The build's text: the first line counts (ok — 18 checks passed, 1 warning); each failure follows in full, then "
     "the warnings; --checks (MCP checks=\"all\") lists the passing checks too; once you have read the skills, "
     "--no-skills (MCP skills=false) leaves their Check items out",
+    "aicad build FILE --brief prints only the counts line, the failures and the warnings, each in full (and the "
+    "slowest-checks line of a long build): no part tree, info rows or skills blocks; the exit code is unchanged. Use "
+    "it instead of grep, tail or cut -c on the output, which cut fixes off (no MCP option: the MCP text is already "
+    "the build's own)",
     "Some checks only: aicad build FILE --only cables_ok,turns (MCP only=\"cables_ok,turns\") runs the checks and "
     "card rules whose names start with a prefix given, --skip reach (MCP skip=) all but those; the geometry still "
     "builds whole. The build is partial, never ok: partial — 4 of 156 checks run (--only cables_ok), 4 checks passed "

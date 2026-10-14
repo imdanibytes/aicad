@@ -22,7 +22,7 @@ _LINES = (
     "kind=\"machine\" the tap drill + 0.1mm (on a machined part the same sizes: a tap drill or a thread-forming "
     "screw's hole, which explain() notes; hole.tapped records the thread)",
     "  hole.insert(insert)  a heat-set insert (M3_HEATSET): its hole, blind, its length + 1mm deep",
-    "  hole.bore(shaft, fit=\"snug\", shoulder=None)  a Shaft (D_SHAFT_6, with its flat: a D-bore; SHAFT_1_4), a "
+    "  hole.bore(shaft, fit=\"snug\", shoulder=None, flat=None)  a Shaft (D_SHAFT_6, with its flat: a D-bore; SHAFT_1_4), a "
     "Bearing's OD (aicad.parts' ball_bearing(\"608\") too), a linear bearing's (LM8UU, or a LinearBearing part) or a "
     "diameter (6*mm); fit press, snug or slide; a printed bearing seat is hole.bore(BEARING_608, fit=\"press\") "
     "(22.1mm), while fit() is the old helper for a machined seat or an explicit allowance (no_interference(allow=)); "
@@ -50,6 +50,11 @@ _LINES = (
     "wall); a port on it is a mech.Belt end (aicad help belts)",
     "  a flat (a Shaft's or a PanelPart's) is measured across the flats: from the flat to the far side of the hole, "
     "the D's height (PANEL_M8: 7.1mm, 7.3mm printed)",
+    "  a D's flat faces +v of the drilled face, and a face's v follows its sketch's turn (a sketch turned 180deg "
+    "flips the flat, with no message): flat=\"+y\" pins it, the part's own \"+x\" to \"-z\" (the part of that "
+    "direction lying in the face's plane: a turned sketch leaves it; one along the hole's axis is a bad-hole) or the "
+    "face's \"+u\", \"-u\", \"+v\", \"-v\" (as a nut trap's slot=): hole.bore(D_SHAFT_6, flat=\"+y\"); it "
+    "also stays put across a horizontal FDM axis, where an unaimed D turns its flat up the print",
     "  spec.explain() says how each number came about, with its sources (process=\"fdm\" unless given): "
     "print(hole.clearance(M3_FLAT, seat=\"countersink\").explain())",
     "  your own hardware: Bolt(..., head=\"flat\", head_angle=90*deg, pitch=0.5*mm), Insert(..., min_wall=1.6*mm), "

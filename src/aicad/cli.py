@@ -1,7 +1,7 @@
 """The `aicad` command line (spec §6): a thin, in-process front end over
 `aicad.actions`, the same actions the build worker serves.
 
-    aicad build   TARGET [--checks] [--no-skills] [--only PREFIX,...] [--skip PREFIX,...]
+    aicad build   TARGET [--checks] [--no-skills] [--brief] [--only PREFIX,...] [--skip PREFIX,...]
                                               the build: a short part tree, then the text form
     aicad inspect TARGET [PATH ...] [--checks] the part tree, or the node at each PATH (one build)
     aicad measure TARGET EXPR [EXPR ...] [--checks]
@@ -378,6 +378,9 @@ SKIP_HELP = ("do not run the checks (and card rules) whose names start with one 
 
 NO_SKILLS_HELP = ("leave the skills block (each skill's Check items) and the cards block out of the text; the JSON "
                   "keeps \"skills\" and \"cards\" (aicad test's text never has the blocks)")
+BRIEF_HELP = ("print only the counts line, the failures and the warnings, each in full (and the slowest-checks line of "
+              "a long build): no part tree, info rows or skills and cards blocks; the exit code and --json are "
+              "unchanged")
 NO_SKILLS_NOOP_HELP = "accepted on every command; this one prints no skills block, so it changes nothing"
 
 
@@ -390,6 +393,8 @@ def cmd_build(args) -> int:
     result, _, root, _ = built
     if args.json:
         _print_json(result.to_dict())
+    elif args.brief:  # the counts line, the failures and the warnings, each in full: no tree, info or skills blocks
+        print(format_result(result, root=root, passed=args.checks, brief=True))
     else:
         _print(short_tree(result.tree) if result.tree else [])
         print(format_result(result, root=root, passed=args.checks))
@@ -725,6 +730,7 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--checks", action="store_true", help="also list the passing checks (by default they are only "
                      "counted)")
     cmd.add_argument("--no-skills", action="store_true", help=NO_SKILLS_HELP)
+    cmd.add_argument("--brief", action="store_true", help=BRIEF_HELP)
     cmd.add_argument("--only", action="append", default=[], type=parse_prefixes, metavar="PREFIX,...", help=ONLY_HELP)
     cmd.add_argument("--skip", action="append", default=[], type=parse_prefixes, metavar="PREFIX,...", help=SKIP_HELP)
 

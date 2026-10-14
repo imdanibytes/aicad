@@ -74,6 +74,9 @@ class CheckResult:
     warns: str | None = None
     # G2b: an engineering check's record, its inputs (`Input`s) with their provenance and source
     inputs: tuple = ()
+    # the wall time it took to measure (s), None when not timed (a card rule, a replayed verdict); for a slow build's
+    # "slowest:" line (`slowest_text`); not part of the reply
+    seconds: float | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self):
         if self.status not in STATUSES:
@@ -202,6 +205,29 @@ class CheckFilter:
         listed = ", ".join(f"{p} ({counts[p]})" for p in sorted(counts))
         return (f"{said} no check of {where}, whose check names start with: {listed}; give one of those prefixes "
                 "(a build's --checks, MCP checks=\"all\", lists every check's full name)")
+
+
+SLOW_BUILD = 60.0  # s: a build longer than this names its slowest check groups (probe FINDINGS quick fix 2)
+
+
+def slowest_of(seconds: float | None, checks, shown: int = 3) -> dict | None:
+    """A slow build's record (`BuildResult.slowest`): `{"seconds", "groups": [{"prefix", "seconds"}], "hint"}`, the
+    check groups by name prefix (`name_prefix`) that took a second or more, slowest first, at most `shown`, and the
+    line the text form prints after its counts, `slowest: turns 120s, cables_ok 25s: aicad build --skip turns to
+    iterate`; None for a build of `SLOW_BUILD` seconds or less, or with no timed check of a second or more."""
+    if seconds is None or seconds <= SLOW_BUILD:
+        return None
+    groups: dict[str, float] = {}
+    for c in checks:
+        if getattr(c, "seconds", None) is not None:
+            prefix = name_prefix(c.name)
+            groups[prefix] = groups.get(prefix, 0.0) + c.seconds
+    top = sorted(((p, s) for p, s in groups.items() if s >= 1.0), key=lambda t: -t[1])[:shown]
+    if not top:
+        return None
+    hint = f"slowest: {', '.join(f'{p} {s:.0f}s' for p, s in top)}: aicad build --skip {top[0][0]} to iterate"
+    return {"seconds": round(seconds, 1), "groups": [{"prefix": p, "seconds": round(s, 1)} for p, s in top],
+            "hint": hint}
 
 
 @dataclass(frozen=True)

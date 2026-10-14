@@ -512,3 +512,49 @@ def test_the_mcp_build_flags_an_unknown_prefix_or_an_empty_one_as_the_requests(t
     assert result.is_error and result.structured_content["diagnostics"][0]["code"] == "unknown-check"
     result = _call(tools.build, file="parts/kit.py", skip="reach,")
     assert result.is_error and result.structured_content["error"]["code"] == "bad-request"
+
+
+# --- probe FINDINGS quick fix 2: a slow build names its slowest check groups and the prefix to skip -----------------------
+
+
+def _timed_result(seconds, timings):
+    from aicad._build import BuildResult
+    from aicad.checks import CheckResult
+
+    checks = [CheckResult(name, "m", "pass", "passed", seconds=s) for name, s in timings]
+    return BuildResult(None, [], checks, seconds=seconds)
+
+
+SLOW = [("turns(a, b)", 100.0), ("turns(c)", 20.4), ("cables_ok(x)", 25.2), ("reach(y)", 1.4), ("gap(p, q)", 0.2)]
+
+
+def test_a_build_over_a_minute_names_its_slowest_check_groups_and_the_prefix_to_skip():
+    """Five probes built their own way to run some checks; --only and --skip landed after them. A build over 60s says,
+    on the line after its counts, which groups took the time and the --skip that iterates without them."""
+    result = _timed_result(150.0, SLOW)
+    lines = format_result(result).splitlines()
+    assert lines[1] == "slowest: turns 120s, cables_ok 25s, reach 1s: aicad build --skip turns to iterate", lines
+    assert result.to_dict()["slowest"] == {
+        "seconds": 150.0, "groups": [{"prefix": "turns", "seconds": 120.4}, {"prefix": "cables_ok", "seconds": 25.2},
+                                     {"prefix": "reach", "seconds": 1.4}],
+        "hint": "slowest: turns 120s, cables_ok 25s, reach 1s: aicad build --skip turns to iterate"}
+
+
+def test_a_quick_build_says_nothing_of_its_timings():
+    result = _timed_result(59.0, SLOW)
+    assert "slowest" not in format_result(result) and "slowest" not in result.to_dict()
+
+
+class Timed(Part):
+    def build(self):
+        self.body = Box(5 * mm, 5 * mm, 5 * mm)
+
+    def checks(self):
+        yield check("fine", True)
+
+
+def test_a_build_times_itself_and_each_check():
+    result = build(Timed())
+    assert result.seconds is not None and result.seconds > 0
+    assert result.checks[0].seconds is not None and result.checks[0].seconds >= 0
+    assert "seconds" not in result.checks[0].to_dict()

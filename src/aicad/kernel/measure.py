@@ -54,6 +54,7 @@ import functools
 import itertools
 import math
 import re
+import time
 from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -249,12 +250,14 @@ def _run_part_checks(node: Built, profile: Profile, on_error: OnError, declared:
 
 def _run_declared(node: Built, decl: Declaration, profile: Profile, on_error: OnError,
                   narrow: list | None = None, mates: dict | None = None, declared: list | None = None) -> CheckResult:
+    started = time.perf_counter()  # its `seconds`: a slow build names its slowest check groups (`slowest_of`)
     try:
         with span(f"check.{type(decl).__name__}"):
-            return _run_one(node, decl, profile, narrow or [], mates, declared or [])
+            result = _run_one(node, decl, profile, narrow or [], mates, declared or [])
     except (Exception, SystemExit) as err:
         message, source, code = _handled(on_error, err, node.part.path)
-        return CheckResult(decl.label, node.part.path, FAIL, message, source=source or decl.source, code=code)
+        result = CheckResult(decl.label, node.part.path, FAIL, message, source=source or decl.source, code=code)
+    return dataclasses.replace(result, seconds=time.perf_counter() - started)
 
 
 def _mate(node: Built, decl, mates: dict | None):

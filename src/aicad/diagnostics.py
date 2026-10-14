@@ -361,7 +361,9 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
     default) reads `checks not run` in place of the checks passed. A partial build (`--only`, `--skip`: its
     `partial`) says so before its checks passed, `4 of 156 checks run (--only cables_ok)`, and its status is
     `partial`, never `ok`, when what ran passed (`partial — 4 of 156 checks run (--only cables_ok), 4 checks
-    passed`). Then one row per item: errors, failed checks (each followed, indented four spaces, by
+    passed`). A build over a minute (its `slowest`) then names its slowest check groups and the prefix to skip,
+    `slowest: turns 120s, cables_ok 25s: aicad build --skip turns to iterate`. Then one row per item: errors, failed
+    checks (each followed, indented four spaces, by
     `measured X; required Y` where its message does not already say them, and an engineering check's inputs, G2b),
     passing checks with `passed` only (`--checks`, MCP `checks="all"`; an engineering check's inputs under its row),
     warnings, then info. Columns are separated by two spaces and left-aligned; sources are shown relative to `root`
@@ -413,6 +415,9 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
     # a partial build (--only, --skip) is never ok: what did not run did not pass
     status = "ok" if result.ok else "partial" if partial is not None and not error_codes and not failed else "FAILED"
     lines = [f"{status} — " + ", ".join(c for c in counts if c)]
+    slowest = getattr(result, "slowest", None)  # a build over a minute (probe FINDINGS quick fix 2)
+    if slowest is not None:
+        lines.append(slowest["hint"])
     if rows:
         widths = [max(len(row[i]) for row, _ in rows) for i in range(len(rows[0][0]) - 1)]
         for row, detail in rows:

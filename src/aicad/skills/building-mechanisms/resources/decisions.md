@@ -373,3 +373,14 @@ unpowered unless a brake holds it, a counterbalance (`counter=`) or its guides' 
 holds it too, but its 2.26N·m stalled on a 1204 pushes 3.2kN into a BK10 rated 3.1kN and is over the coupler's
 2N·m: drives warns stall-thrust, and the fix is a driver current limit or the 1.2N·m motor with a brake. The machine sweeps its three axes with the cutter allowed into the spoilboard and
 checks the area: `aicad help cutting`. examples/router is a whole router built from this axis.
+
+Then the tip's stiffness: state the tolerance the work needs and the force the axes are driven against, and check
+the cutter's tip against the spoilboard over the three axes:
+
+        yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, within=0.1 * mm, by=[x, y, z])
+
+It reads each direction as a band and passes, fails, or straddles naming the terms that decide it, each with its
+fix and a test. Read the top term before buying stiffer rails: on the router it was the cutter's stickout (a
+shorter catalogue cutter, the Onsrud 63-620, cut its term to 0.375 of the #201's), then the feet's joints and the
+plates' band, which only a dial test settles; a one-beam gantry on single brackets fails on the beam's torsion,
+which twin beams or a closed section fix and stiffer rails do not (`aicad help stiffness`).

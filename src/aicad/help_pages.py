@@ -24,6 +24,9 @@ SNIPPETS = (
     "yield mech.turns(self, [self.x.travel, self.y.travel])",
 )
 
+# A build state as `help addressing` shows it (R2 spec §7): tests/reach/test_r2_help.py builds it on its bench
+STATES_EXAMPLE = 'yield reach(self.bracket.screw, without=[self.over, self.lid], out={self.lid: "+z"})'
+
 _LINES = (
     "aicad addressing: how faces, patterns, points and frames are named, and when each is refused",
     "",
@@ -90,6 +93,16 @@ _LINES = (
     "  (.at(..., turn=90 * deg)), checks as two flat copies would (examples/plotter).",
     "  aicad measure, inspect, render --part and export --part read a part's export as the part: bbox(x.tool),",
     "  x.tool.shank.top, x.posts[1]. A motion port has no body to measure: measure a part it moves.",
+    "",
+    "Build and service states: reach(..., without=[...]) takes the parts off in that order (a build step's \"fitted",
+    "  after these screws\", or a service's), each with its own screws reached once the earlier ones are off and its",
+    "  straight way out verified (its extent plus 5mm, along out= or the first clear of its screws' axes, its",
+    "  contacts' normals and the six axes); what is held to it by joint() alone comes off with it:",
+    "    " + STATES_EXAMPLE,
+    "  out={part: \"+z\"} declares a part's way out, in this assembly's axes; none clear fails no-straight-escape",
+    "  (it may still come out on a bent path: declare out=). A failing reach offers the state that passes, the",
+    "  parts in the way taken off first (reach(..., without=[self.over, self.lid]) clears it, verified: ...): paste",
+    "  it, or drive the screw before those parts go on.",
 )
 
 
@@ -325,6 +338,8 @@ TOPICS = (
      "print direction, splitting a part larger than the bed (fdm.split) and its seams, the across-layer rule"),
     ("structure", "aicad.structure:structure_text",
      "holds(): loads, supports, the frame model, its bounds and validity, allowables, joints and seams"),
+    ("stiffness", "aicad.structure.stiffness_help:stiffness_text",
+     "tip_ok: the tool tip's loop, its springs, the joint table, bands, break-evens, play and the accuracy evidence"),
     ("project", "aicad.help_pages:project_text",
      "every project.toml key: its default and the lint or check that reads it"),
 )

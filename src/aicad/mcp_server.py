@@ -76,7 +76,8 @@ help lints` (`aicad.lints`, M2d), `aicad://reference/gears` that of
 `aicad help layout` (`aicad.layout_help.layout_text`, L1), `aicad://reference/threads` that of
 `aicad help threads` (`aicad.thread.threads_text`, G2a), `aicad://reference/fdm` that of `aicad help fdm`
 (`aicad.kits.fdm.fdm_text`, E1) and `aicad://reference/structure` that of `aicad help structure`
-(`aicad.structure.structure_text`, E1); `aicad://reference/addressing`,
+(`aicad.structure.structure_text`, E1), `aicad://reference/stiffness` that of `aicad help stiffness`
+(`aicad.structure.stiffness_help.stiffness_text`, R2); `aicad://reference/addressing`,
 `/api` and `/materials` are those of `aicad help addressing`, `api` and `materials`
 (`aicad.help_pages`, D1), `aicad://reference/project` that of `aicad help project` and `aicad://reference` the
 index of `aicad help` alone (`aicad.help_pages.project_text`, `help_index_text`); all are `text/plain`, one per
@@ -140,6 +141,7 @@ from aicad.thread import threads_text
 from aicad.help_pages import addressing_text, api_text, help_index_text, materials_text, project_text
 from aicad.kits.fdm import fdm_text
 from aicad.structure import structure_text
+from aicad.structure.stiffness_help import stiffness_text
 from aicad.parts.help import cables_text, clips_text, cutting_text, screws_text
 from aicad.compare import sheet_text as compare_sheet_text
 from aicad.cards import CardError
@@ -192,7 +194,9 @@ hole.tapped, threads_mate.
 For a printed part larger than the bed, or one that bends across its layers, aicad://reference/fdm: fdm.split, its
 seams, the across-layer rule.
 For a frame that must hold its loads (a belt loop's towers and base, a bracket, a tab), aicad://reference/structure:
-holds(), Load, Support, the bounds, allowables and joints; type no force the model already has.
+holds(), Load, Support, the bounds, allowables and joints; type no force the model already has. For how stiff a
+machine's tool tip is (a router or a mill under its cut), aicad://reference/stiffness: mech.tip_ok with a stated
+tolerance and force, its band, the terms that decide it and their fixes.
 Bought-in parts (motors, couplers, lead screws, rods, linear and ball bearings, rails) are modelled in aicad.parts with
 sourced sizes: aicad catalog lm8uu. How faces, patterns and points are named: aicad://reference/addressing.
 project.toml's keys (the printer, fits, materials), each with its default: aicad://reference/project; every
@@ -857,6 +861,7 @@ CABLES_URI = "aicad://reference/cables"  # aicad help cables (W1)
 CLIPS_URI = "aicad://reference/clips"  # aicad help clips (W2)
 FDM_URI = "aicad://reference/fdm"  # aicad help fdm (E1)
 STRUCTURE_URI = "aicad://reference/structure"  # aicad help structure (E1)
+STIFFNESS_URI = "aicad://reference/stiffness"  # aicad help stiffness (R2)
 PROJECT_URI = "aicad://reference/project"  # aicad help project
 REFERENCE_URI = "aicad://reference"  # aicad help alone: the topics' index
 GUIDES_URI = "aicad://guides"  # `aicad guide`: the index (deprecated)
@@ -1021,6 +1026,10 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
                     description="frame strength: holds(), loads and supports, the frame model's bounds and validity, "
                                 "printed allowables, joints and seams (the text of aicad help structure)"
                     )(structure_text)
+    server.resource(STIFFNESS_URI, name="stiffness", mime_type="text/plain",
+                    description="the tool tip's stiffness: mech.tip_ok, its loop, springs, the joint table, bands, "
+                                "break-evens, play and the accuracy evidence (the text of aicad help stiffness)"
+                    )(stiffness_text)
     server.resource(PROJECT_URI, name="project", mime_type="text/plain",
                     description="every key project.toml takes: its default and the lint or check that reads it (the "
                                 "text of aicad help project)")(project_text)

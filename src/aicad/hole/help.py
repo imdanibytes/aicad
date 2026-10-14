@@ -18,6 +18,9 @@ _LINES = (
     "thread is modelled (the bore D1 + 2 x [fits] thread, the groove along a true helix, 90deg countersinks at the "
     "open ends; M5 and up); elsewhere the tap drill d - P (M3 2.5mm) and the thread (M3x0.5) as metadata, unless "
     "modelled=True",
+    "    thread_length= (R2): a blind tap's thread from its mouth, the drill going on deeper: Hubs' 0.5·D unthreaded "
+    "below it (hole.tapped(M3, thread_length=8*mm) in a hole 9.5mm deep); screw_fits engages the thread only, and a cnc "
+    "part's blind tap drilled less than 0.5·D past its thread warns cnc-tap-depth (aicad help lints)",
     "  hole.pilot(screw, kind)  a screw makes its own thread in a print: kind=\"forming\" 0.8·d (EJOT), "
     "kind=\"machine\" the tap drill + 0.1mm (on a machined part the same sizes: a tap drill or a thread-forming "
     "screw's hole, which explain() notes; hole.tapped records the thread)",

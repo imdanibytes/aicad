@@ -112,3 +112,11 @@ def test_each_design_move_lowers_the_band(weak, two_z, after):
     the stiff end along Y falls each time, and the last no longer fails."""
     assert _stiff(weak, "y") > _stiff(two_z, "y") > _stiff(after, "y")
     assert after.passed
+
+
+def test_the_help_pages_worked_example_is_these_builds(weak, two_z, after):
+    """`aicad help stiffness` works this example through (R2 Task 12): its figures are these, within 5%."""
+    from aicad.structure.stiffness_help import WORKED
+
+    for key, built in (("weak", weak), ("two_z", two_z), ("router", after)):
+        assert _stiff(built, "y") == pytest.approx(WORKED[key], rel=0.05), (key, _stiff(built, "y"))

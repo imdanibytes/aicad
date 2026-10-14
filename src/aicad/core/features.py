@@ -535,8 +535,9 @@ class Revolve(Feature):
         if name == "side":
             return SideRef(self, "side")
         if name in ("start", "end") and self.full:
-            raise UnknownRoleError(
-                f"{self.path} has no face '{name}': a full (360deg) Revolve has no start or end; "
+            raise UnknownRoleError(  # probe FINDINGS quick fix 4: the fix in the first 200 characters
+                f"{self.path} has no face '{name}': a full (360deg) Revolve has no start or end; name a segment with "
+                f"key= in the profile (.line_to((u, v), key=\"top\")) and use its side, {self.path}.side[\"top\"]; "
                 f"faces: {self._listing()}", source=caller_source(),
             )
         return super().__getattr__(name)

@@ -90,7 +90,8 @@ def test_a_piece_takes_one_face_path(post):
 
 def test_a_full_revolve_has_no_caps(knob):
     message = _unknown(knob, "knob.body.start")
-    assert "(knob.body has no face 'start': a full (360deg) Revolve has no start or end)" in message
+    assert ("(knob.body has no face 'start': a full (360deg) Revolve has no start or end; name a segment with key= in "
+            "the profile and use its side, knob.body.side[key])") in message, message
 
 
 def test_an_unkeyed_loft_has_no_keyed_side():

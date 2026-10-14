@@ -26,8 +26,8 @@ from aicad.kernel.units import rel
 @dataclass(eq=False)
 class Near:
     """Something a clip's body may meet: how a failure names it (`words`), its placed shape and box, and whether it is
-    a cable's pipe (met within its contact) or a solid (met by an overlap); a pipe's `cable`, a clip's `holds` (the
-    cables through it: ids), and the fix a proposal it blocks names (`fix`, None: the caller's own)."""
+    a cable's pipe (met within its contact) or a solid (met by an overlap); a pipe's `cable`, and a clip's `holds` (the
+    cables through it: ids)."""
 
     words: str
     shape: object
@@ -35,7 +35,6 @@ class Near:
     pipe: bool = False
     cable: object = None
     holds: frozenset = frozenset()
-    fix: str | None = None
 
 
 def _box(shape) -> Bnd_Box:
@@ -178,7 +177,9 @@ def _moved(shape, box, vector):
 def clear_move(shape, near: list, ways: list, fits=None) -> tuple | None:
     """`(mm, k)`: the least move along one of `ways` (directions in the node's frame, unit) that takes a body `shape`
     clear of everything in `near` (`clip_rules.MOVE_STEP` at a time up to `MOVE_REACH`, then halved to 0.1mm; `fits(k,
-    mm)`: whether the clip still sits on its face there), or None: no place within reach clears it."""
+    mm)`: whether the clip still sits on its face there, its cables' spans still good), plus `clip_rules.MOVE_MARGIN`
+    where that still clears and fits (W2 fix E3: the least move lands on the boundary), or None: no place within reach
+    clears it."""
     from aicad.parts import clip_rules as clr
 
     box = _box(shape)
@@ -205,5 +206,7 @@ def clear_move(shape, near: list, ways: list, fits=None) -> tuple | None:
                     else:
                         lo = mid
                 at = round(hi, 1)
-                return (at, k) if at > 0 and clear_at(k, at) else (math.ceil(hi * 10 - 1e-9) / 10, k)
+                at = at if at > 0 and clear_at(k, at) else math.ceil(hi * 10 - 1e-9) / 10
+                margin = round(at + clr.MOVE_MARGIN.value, 1)
+                return (margin, k) if clear_at(k, margin) else (at, k)
     return None

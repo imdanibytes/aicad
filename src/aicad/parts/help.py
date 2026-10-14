@@ -606,7 +606,9 @@ def _clips() -> tuple:
             "against the tie's loop strength, as advice; an anchor's grip is refused (no maker publishes one). clear: "
             "the clip's body clear of every part but its host, every other clip and every cable it doesn't hold (a "
             f"cable within its radius less {cr.CONTACT.value:g}mm, as the cable's own clear reads it); it fails naming "
-            "each it runs into and the least move along or across its face that clears them, as the at= to paste.",
+            "each it runs into and the least move that clears them, as the at= to paste: along the run first (the "
+            "cable stays straight), then across its face, never one that leaves its cables' spans unable to turn or "
+            f"over their limit, {clr.MOVE_MARGIN.value:g}mm past the boundary where that still clears.",
             more="    "),
         *_wrapped(
             f"span: each still span at most its IET row for its smallest member and its orientation ({rows}: d up to, "
@@ -619,10 +621,11 @@ def _clips() -> tuple:
             "Proposals: a span too long fails with the clips that fix it, each checked (its mount, the spans it makes "
             "within their limit and turnable, clear, and its body clear of every part, clip and cable beside it and of "
             "every clip and span the build offers before it, so pasting any of the printed fixes, or all of them, "
-            "never makes two collide) before it is offered, on a face of the assembly's own parts, an upward one "
-            "first, as lines to paste; its row is the nearest clip's when that passes where the new one goes, else "
-            "the smallest base that does, one its rules warn nothing for first (a row that warns says so in its "
-            "line). The worked run below with one cable (take out its Clip line and "
+            "never makes two collide as built; a part another motion moves is turns' to sweep, and a pasted clip in "
+            "its travel fails turns there: move the clip out of it) before it is offered, on a face of the "
+            "assembly's own parts, an upward one first, as lines to paste; its row is the nearest clip's when that "
+            "passes where the new one goes, else the smallest base that does, one its rules warn nothing for first "
+            "(a row that warns says so in its line). The worked run below with one cable (take out its Clip line and "
             "its motor Cable line, drop via=[self.mid] from the spindle's, and set AXIS = 4.7 + 9.0 / 2) fails span "
             "with a message that begins:", indent=""),
         *PROPOSAL,
@@ -688,13 +691,14 @@ def _clips() -> tuple:
             "what is in the way. For a part: route the cable further from it, or declare a clip by hand where one "
             "clears it (cables_ok's clear on that clip says how far to move it). For a cable lying beside it: share "
             "one clip for both by hand (one Clip on a face under them, sized for their bundle, then that one clip in "
-            "each one's via), or route them further apart. For a clip another span line offers: paste that line "
-            "first, then build again, and span offers round it.", indent="  - ", more="    "),
+            "each one's via), or route them further apart. For a clip or a span another span line offers: route the "
+            "cable further from it, or declare a clip by hand where one clears it.", indent="  - ", more="    "),
         *_wrapped(
             "\"a span it makes can't turn at R\", \"a span it makes is Nmm, still over Lmm\", \"its spans pass "
             "into P\", \"its spans would pass into X\": clips were found, but the spans they would make (checked "
-            "as cables_ok reads them once pasted) fail. Move the cable, or declare the clips by hand where the spans "
-            "between them turn, stay within their limit and keep clear.", indent="  - ", more="    "),
+            "as cables_ok reads them once pasted, at each place before it is taken, so a later place is tried "
+            "first) fail. Move the cable, or declare the clips by hand where the spans between them turn, stay "
+            "within their limit and keep clear.", indent="  - ", more="    "),
         *_wrapped(
             "\"share a clip by hand\" (a span two or more cables share, where no one clip can serve): one Clip on a "
             "face under it, sized for the bundle, declared where each of them can name it, then that one clip in each "

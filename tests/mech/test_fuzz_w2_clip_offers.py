@@ -21,7 +21,7 @@ from aicad.parts import CLIPS, FERRULE_15, JST_XH, Cable, Clip, TieSpec, cables_
 from aicad.parts.cable_checks import ClipRule
 from aicad.parts.clip_rules import FIXED
 
-from tests.mech.test_w2_spans import offered, paste_clips, paste_vias
+from tests.mech.test_w2_spans import _names_a_fix, offered, paste_clips, paste_vias
 
 CABLES = {"9": "CF10_4G15C", "7": "CF10_4X05C", "5.5": "CF9_4X05"}
 HOSTS = (("cnc", "aluminium_6061"), ("fdm", "petg"), ("fdm", "pla"))
@@ -198,7 +198,8 @@ def _span_bench(host, row: str, fix, ods, paste: str = ""):
 def test_every_offered_span_clip_passes_every_rule_when_pasted(row, fix_i, host, t, w, temp, ods):
     """A span over its limit between two clips its cables pass: its printed fix pasted as text builds, every member's
     span passes, the offered clips' rules (fits, tie, mount, adhesive) all pass, and no rule that passed before fails;
-    where nothing is offered, the line says why, and a shared span is never offered one clip per member."""
+    where nothing is offered, the line says why and names a fix (W2 fix E3), and a shared span is never offered one
+    clip per member."""
     spec = CLIPS[row]
     fixes = _fixes(spec)
     fix = fixes[fix_i % len(fixes)]
@@ -218,6 +219,7 @@ def test_every_offered_span_clip_passes_every_rule_when_pasted(row, fix_i, host,
     if not offered(message):
         event("no clip offered")
         assert message.startswith("No clip offered for its span") and ": " in message, message
+        assert _names_a_fix(message), message  # W2 fix E3: every "No clip offered" names a fix
         if len(ods) > 1 and "share" in message.split(" Its span")[0]:
             assert "share a clip by hand" in message, message
         return

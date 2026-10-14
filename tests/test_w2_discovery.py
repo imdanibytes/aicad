@@ -140,7 +140,7 @@ def test_the_page_says_each_reason_a_proposal_gives_none_and_a_stand_off_recipe_
                      "is an edge (a slot's lip, or a corner)", "whose clip", "via can't name",
                      "under it as a Clip line puts it", "no row mounts on", "no row's axis reaches the cable on",
                      "would run into", "can't turn at R", "still over", "its spans pass into", "its spans would pass into",
-                     "share a clip by hand", "paste that line first, then build again"):
+                     "share a clip by hand", "or declare a clip by hand where one clears it"):
         assert fragment in code, fragment
         assert fragment in page, fragment
     assert "A stand-off is a small block of your own: a Part placed under the span with .at()" in page
@@ -253,6 +253,21 @@ def test_the_page_says_what_a_clips_clear_reads_and_what_a_proposal_clears():
         f"hold (a cable within its radius less {cr.CONTACT.value:g}mm" in text
     assert "pasting any of the printed fixes, or all of them, never makes two collide" in text
     assert f"tried along its span (every {clr.STEP.value:g}mm, up to a quarter of the spacing), then withheld" in text
+
+
+def test_the_page_and_the_guide_say_a_proposal_is_clear_as_built_and_turns_sweeps_what_moves():
+    """W2 fix E3 (E2's re-review minor 2): a proposal is read against its neighbours as built; a part another motion
+    moves is turns' to sweep, so the page and the guide say so (they said "never makes two collide"), with the fix; and
+    the page says how clear's printed move is sought (minor 1)."""
+    text = _flat(clips_text())
+    assert "never makes two collide as built; a part another motion moves is turns' to sweep, and a pasted clip in " \
+        "its travel fails turns there: move the clip out of it" in text
+    assert "the least move that clears them, as the at= to paste: along the run first (the cable stays straight), " \
+        "then across its face, never one that leaves its cables' spans unable to turn or over their limit, " \
+        f"{clr.MOVE_MARGIN.value:g}mm past the boundary where that still clears." in text  # E2's re-review minor 1
+    guide = " ".join((GUIDE / "cables.md").read_text(encoding="utf-8").split())
+    assert "never collide as built; a part another motion moves is `turns`' to sweep, and a pasted clip in its " \
+        "travel fails `turns`: move the clip out of it" in guide
 
 
 @pytest.mark.parametrize("query, words", [

@@ -636,6 +636,16 @@ def _fixes(rules: dict) -> list:
     return out
 
 
+FIX_WORDS = (": route ", ", or route ", ": declare ", ": share ", ": pick ", ": put a clip", ": bring ", ", or give span=")
+
+
+def _names_a_fix(message: str) -> bool:
+    """Whether a span line that offers no clip says what to do (W2 fix E3: every "No clip offered" names a fix): one of
+    the fixes its reasons end with, before the span's own failure."""
+    reason = message.split(" Its span")[0]
+    return any(w in reason for w in FIX_WORDS)
+
+
 def _pasted_any_subset_is_clean(cls, **attrs) -> list:
     """Every non-empty subset of the span failures' fixes pasted as printed: it builds, and nothing fails but the span
     of a cable whose fix was left out; a failing span that offers nothing says why. Returns the fixes."""
@@ -645,6 +655,7 @@ def _pasted_any_subset_is_clean(cls, **attrs) -> list:
     for k, c in rules.items():
         if k.endswith(": span") and not c.passed and not offered(c.message):
             assert c.message.startswith("No clip offered for its span") and " along it: " in c.message, c.message
+            assert _names_a_fix(c.message), c.message  # W2 fix E3: and what to do about it
     fixes = _fixes(rules)
     for n in range(1, len(fixes) + 1):
         for subset in itertools.combinations(fixes, n):
@@ -697,7 +708,61 @@ def test_an_offer_never_runs_into_a_wall_beside_its_cable():
         assert "wall_" in span.message, span.message
 
 
-# --- fix E's re-review minors (W2 fix E2) ----------------------------------------------------------------------------
+class Mixed(Part):
+    """Fix E2's re-review Important 1 (probes/e2/dead_end.py): a 6mm 6061 plate; p a 7mm CF10_4X05C at z 8.2 and q a
+    5.5mm CF9_4X05 at z 7.45, `gap` mm apart (12: y -6 and +6), from a junction to a ferrule 400mm apart (`zs`, `t`:
+    other heights, another plate)."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+    gap: Length = 12 * mm
+    zs = (8.2, 7.45)
+    t = 6.0
+
+    def build(self):
+        self.body = Box(900 * mm, 200 * mm, self.t * mm).at(0 * mm, 0 * mm, -self.t * mm)
+        for name, y, z in (("p", -self.gap / 2, self.zs[0]), ("q", self.gap / 2, self.zs[1])):
+            setattr(self, f"{name}j_frame", Datum.frame(at=(200 * mm, y, z * mm), normal="-x"))
+            self.port(f"{name}j", getattr(self, f"{name}j_frame"), hardware=JST_XH)
+            setattr(self, f"{name}t_frame", Datum.frame(at=(-200 * mm, y, z * mm), normal="+x"))
+            self.port(f"{name}t", getattr(self, f"{name}t_frame"), hardware=FERRULE_15)
+
+
+class MixedRun(SideRun):
+    """`SideRun` on `Mixed`: p the 7mm cable, q the 5.5mm one (`two`: else p alone; `wall` as `SideRun`'s; `plate` and
+    `specs`: another plate, other cables)."""
+
+    plate = Mixed
+    specs = ("CF10_4X05C", "CF9_4X05")
+
+    def build(self):
+        self.base = self.plate(gap=self.gap * mm)
+        if self.wall:
+            self.wall_ = Wall().at(0 * mm, (-self.gap / 2 - 13) * mm, 0 * mm)
+        vias = {"p": [], "q": []}
+        paste_clips(self.paste, self)
+        paste_vias(self.paste, self, vias)
+        self.p = Cable(self.specs[0], ends=(self.base.pj, self.base.pt), via=vias["p"])
+        if self.two:
+            self.q = Cable(self.specs[1], ends=(self.base.qj, self.base.qt), via=vias["q"])
+
+
+def test_a_proposal_whose_spans_meet_an_earlier_offer_moves_on_and_pastes_clean():
+    """Fix E2's re-review Important 1: p is offered an HT_MB4A at x 0; q's HT_MB4A at x 25 overlapped it, so its HT_MB2
+    was taken there, whose spans bend q into p's clip: q's line was withheld ("paste that line first, then build again:
+    span offers round it") and, p's line pasted, said "its spans pass into p_c1" with no fix, though an HT_MB4A 30mm
+    along passes every rule. Each place's spans are read before it is taken: q's offer moves on, both lines (and either
+    alone) paste clean, and with p's pasted q's line still offers a clip that pastes clean."""
+    fixes = _pasted_any_subset_is_clean(MixedRun)
+    assert len(fixes) == 2, fixes
+    rules = _all(build(type("Pasted", (MixedRun,), {"paste": fixes[0]})()))
+    span = rules["cables_ok(q): span"]
+    assert not span.passed and offered(span.message) == 1, span.message
+    both = fixes[0] + " " + span.message.split(" Its span")[0]
+    assert not _failing(_all(build(type("Pasted", (MixedRun,), {"paste": both})()))), both
+
+
+# --- fix E's re-review minors (W2 fix E2)----------------------------------------------------------------------------
 
 def test_a_shared_spans_fix_says_to_paste_it_once():
     """m2: each member's line prints the one clip; pasted from each, its Clip line was a build error ('a_b_c1' is
@@ -853,3 +918,104 @@ def test_a_proposal_prefers_a_row_that_warns_nothing_and_names_what_a_row_warns(
     assert clr.warnings_of(CLIPS["HT_MB4A"], "screw", case) == ("short-engagement",)
     assert clr.warnings_of(CLIPS["HT_MB4A"], "screw", clr.Case("cnc", 12.0, bundle=9.0,
                                                                material="aluminium_6061")) == ()
+
+
+# --- fix E2's re-review minors (W2 fix E3) ----------------------------------------------------------------------------
+
+class Flat(Part):
+    """A 12mm 6061 plate, a CF9_4X05's terminals 400mm apart lying on it (axis 2.75mm) at y 0."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(900 * mm, 200 * mm, 12 * mm).at(0 * mm, 0 * mm, -12 * mm)
+        self.j_frame = Datum.frame(at=(200 * mm, 0 * mm, 2.75 * mm), normal="-x")
+        self.port("j", self.j_frame, hardware=JST_XH)
+        self.t_frame = Datum.frame(at=(-200 * mm, 0 * mm, 2.75 * mm), normal="+x")
+        self.port("t", self.t_frame, hardware=FERRULE_15)
+
+
+class FlatSub(Assembly):
+    def build(self):
+        self.base = Flat()
+        self.port("j", self.base.j)
+        self.port("t", self.base.t)
+
+
+def test_a_withheld_line_names_the_face_under_the_cable_not_the_first_host_tried():
+    """E2's re-review minor 4: the plate in a sub-assembly, the cable and a wall 6mm beside it at the root: the wall's
+    side face (the cable's own assembly's) was tried first, and the line said "its HT_MB4A on wall_ would run into
+    sub.base ...: route the cable further from sub.base", the plate under the cable. The reason given is the face under
+    the cable's (looking up)."""
+
+    class Bench(Assembly):
+        def build(self):
+            self.sub = FlatSub()
+            self.wall_ = Wall().at(0 * mm, -9 * mm, 0 * mm)
+            self.p = Cable("CF9_4X05", ends=(self.sub.j, self.sub.t))
+
+        def checks(self):
+            yield from cables_ok(self, by=[])
+
+    span = _all(build(Bench()))["cables_ok(p): span"]
+    assert not span.passed and offered(span.message) == 0, span.message
+    assert "on sub.base would run into wall_" in span.message and "route the cable further from wall_" in \
+        span.message, span.message
+    assert "on wall_" not in span.message, span.message
+
+
+def test_no_rows_axis_reaching_the_cable_names_a_fix():
+    """E2's re-review minor 6 (E's m7): the cable passes a printed pad's HT_RB20 (its axis 15mm up), then runs 336mm on
+    over a 6061 plate 15mm below it: the plate is within the nearest clip's reach, but no machined part's row reaches,
+    and the line says so with the fix."""
+
+    class Plate(Part):
+        process = "cnc"
+        material = "aluminium_6061"
+
+        def build(self):
+            self.body = Box(350 * mm, 100 * mm, 6 * mm).at(-75 * mm, 0 * mm, -6 * mm)
+            self.t_frame = Datum.frame(at=(-200 * mm, 0 * mm, 15 * mm), normal="+x")
+            self.port("t", self.t_frame, hardware=FERRULE_15)
+
+    class Pad(Part):
+        process = "fdm"
+        material = "petg"
+
+        def build(self):
+            self.body = Box(80 * mm, 40 * mm, 6 * mm).at(20 * mm, 0 * mm, -6 * mm)
+            self.post = Box(10 * mm, 40 * mm, 30 * mm).at(55 * mm, 0 * mm, 0 * mm)
+            self.j_frame = Datum.frame(at=(50 * mm, 0 * mm, 15 * mm), normal="-x")
+            self.port("j", self.j_frame, hardware=JST_XH)
+
+    class Bench(Assembly):
+        def build(self):
+            self.base = Plate()
+            self.pad = Pad().at(150 * mm, 0 * mm, 0 * mm)
+            self.a = Clip("HT_RB20", on=self.pad, face="+z", at=xyz(x=0 * mm, y=0 * mm), along="x")
+            self.p = Cable("CF9_4X05", ends=(self.pad.j, self.base.t), via=[self.a])
+
+        def checks(self):
+            yield from cables_ok(self, by=[])
+
+    span = _all(build(Bench()))["cables_ok(p): span"]
+    assert not span.passed and offered(span.message) == 0, span.message
+    assert "no row's axis reaches the cable on base there within 2mm: bring the span within a clip's reach (route it " \
+        "along a face, give it a stand-off, or move its ends down), or declare a clip on it yourself" in span.message, \
+        span.message
+
+
+def test_a_withheld_line_names_the_cable_beside_it_over_a_clip_at_its_nearest_place():
+    """W2 fix E3 (found by the E2 re-review's side-by-side sweep, run again): two 9mm cables 6mm apart on 6061, p lying
+    on the plate, q at an HT_MB4A's axis: p is offered a clip, q none ("share one clip for both by hand"). With p's
+    pasted, q's line named p's clip, met at the nearest place ("declare a clip by hand where one clears it"), though p
+    itself, along the run, blocks every place: the line names the cable beside it and the fix that works for that."""
+    plate = type("Close", (Mixed,), {"zs": (4.5, 9.2)})
+    attrs = {"plate": plate, "specs": ("CF10_4G15C", "CF10_4G15C"), "gap": 6.0}
+    fixes = _pasted_any_subset_is_clean(MixedRun, **attrs)
+    assert len(fixes) == 1 and "self.p_c1 = Clip(" in fixes[0], fixes
+    span = _all(build(type("Pasted", (MixedRun,), {**attrs, "paste": fixes[0]})()))["cables_ok(q): span"]
+    assert not span.passed and offered(span.message) == 0, span.message
+    assert "would run into p's span 0" in span.message and "share one clip for both by hand" in span.message, \
+        span.message

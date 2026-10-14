@@ -788,13 +788,18 @@ SQUARE = Factor(0.05, AICAD_PROPOSAL)  # |n·t| at most this: the face is square
 UNDER = Factor(-0.7, AICAD_PROPOSAL)  # n·down under this: the face looks up, under the cable
 STEP = Factor(5.0, AICAD_PROPOSAL)  # mm: a proposed clip's places along its span this far apart (E re-review m7)
 AICAD_CLEAR = Source("aicad's own search for a clip's clear place", "a clip that runs into a neighbour is moved along "
-                     "and across its face, 1mm at a time to 50mm either way (then to 0.1mm), to the nearest place where "
-                     "its body clears every part but its host, every other clip and every cable it doesn't hold",
+                     "its run, then across its face, 1mm at a time to 50mm either way (then to 0.1mm), to the nearest "
+                     "place where its body clears every part but its host, every other clip and every cable it doesn't "
+                     "hold, its own cables' spans still turning and within their limits, then 1mm further where that "
+                     "still clears",
                      "typical",
-                     note="W2 fix E2: the steps and the 50mm reach are aicad's own; a clear place is read by the clear "
-                          "rule's own reading")
+                     note="assumed: the steps, the 50mm reach and the 1mm margin are aicad's own (the margin: a "
+                          "clearance-hole fixing and a moulded clip's tolerance take up about that); a clear place is "
+                          "read by the clear rule's own reading (W2 fix E2; the run first, the spans kept and the "
+                          "margin: W2 fix E3)")
 MOVE_STEP = Factor(1.0, AICAD_CLEAR)  # mm: the move search's step
 MOVE_REACH = Factor(50.0, AICAD_CLEAR)  # mm: the farthest the move search looks, each way
+MOVE_MARGIN = Factor(1.0, AICAD_CLEAR)  # mm: past the least move, where that still clears (W2 fix E3)
 
 
 def span_limit(d: float, vertical: bool, stated: float | None = None) -> tuple:

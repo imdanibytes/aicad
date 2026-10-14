@@ -6,6 +6,8 @@ The rig: a 12mm 6061 plate, a 5.5mm CF9_4X05 (p) at y 0 through an HT_MB4A (28 x
 6mm wall standing on the plate beside the clip, a second cable (q) lying on the plate beside it, or a second clip."""
 import re
 
+import pytest
+
 from aicad import Assembly, Box, Datum, Part, build, mm, xyz
 from aicad.parts import FERRULE_15, JST_XH, Cable, Clip, cables_ok
 
@@ -36,11 +38,12 @@ class Wall(Part):
 
 
 class Hand(Assembly):
-    """`clip_at` the clip's (x, y); `wall_y` a wall's centre across (None: none); `q` a second cable at y 12, lying on
-    the plate, through no clip; `second` another HT_MB4A's (x, y) on the plate (None: none)."""
+    """`clip_at` the clip's (x, y); `wall_y` a wall's centre across (None: none), `wall_x` along; `q` a second cable at
+    y 12, lying on the plate, through no clip; `second` another HT_MB4A's (x, y) on the plate (None: none)."""
 
     clip_at = (0.0, 0.0)
     wall_y = None
+    wall_x = 0.0
     q = False
     second = None
     row = "HT_MB4A"
@@ -48,7 +51,7 @@ class Hand(Assembly):
     def build(self):
         self.base = Plate()
         if self.wall_y is not None:
-            self.wall = Wall().at(0 * mm, self.wall_y * mm, 0 * mm)
+            self.wall = Wall().at(self.wall_x * mm, self.wall_y * mm, 0 * mm)
         x, y = self.clip_at
         self.c = Clip(self.row, on=self.base, face="+z", at=xyz(x=x * mm, y=y * mm), along="x",
                       fix="screw" if self.row == "HT_MB4A" else None)
@@ -81,12 +84,13 @@ def test_a_clip_clear_of_its_neighbours_passes_saying_what_it_read():
 
 def test_a_clip_into_a_wall_fails_naming_it_and_how_far_to_move_it():
     """The wall's near face 4mm inside the clip's 14mm half-width: clear fails with the overlap and a move that clears
-    it; the clip placed at the printed at= passes clear (and every other rule)."""
+    it, 1mm past the boundary (W2 fix E3: `clip_rules.MOVE_MARGIN`); the clip placed at the printed at= passes clear
+    (and every other rule)."""
     checks = _checks(wall_y=13.0)
     clear = checks["cables_ok(c): clear"]
     assert not clear.passed, clear.message
     assert clear.message.startswith("HT_MB4A's body runs into wall (") and "mm³" in clear.message, clear.message
-    assert "move it 4mm along -y in base's axes (at=xyz(x=0*mm, y=-4*mm))" in clear.message, clear.message
+    assert "move it 5mm along -y in base's axes (at=xyz(x=0*mm, y=-5*mm))" in clear.message, clear.message
     x, y = (float(v) for v in AT.search(clear.message).groups())
     moved = _checks(wall_y=13.0, clip_at=(x, y))
     assert all(c.passed for c in moved.values()), {k: c.message for k, c in moved.items() if not c.passed}
@@ -130,3 +134,30 @@ def test_a_printed_tie_slot_has_no_body_to_clear():
     clear = {c.name: c for c in result.checks}["cables_ok(c): clear"]
     assert clear.passed and "TIE_SLOT is its host's own slots: no body of its own to clear" in clear.message, \
         clear.message
+
+
+@pytest.mark.parametrize("attrs, at", [
+    # it was moved 18mm across, p bent into an S it can't turn; along the run clears d with p straight
+    ({"clip_at": (150.0, -3.0), "second": (160.0, 7.0)}, True),
+    # it was moved 5.3mm across, 30mm from pj, where p can't turn; along the run the 100mm wall needs over 50mm
+    ({"clip_at": (170.0, -3.0), "row": "HT_MB2", "wall_y": 5.0, "wall_x": 170.0}, False),
+])
+def test_clears_printed_move_keeps_its_own_cables_spans(attrs, at):
+    """W2 fix E3 (E2's re-review minor 1, its clear sweep): the least move across the run, near the cable's terminal,
+    bent p into spans it can't turn: pasted, turn failed. The move is sought along the run first, and one leaving a span
+    of the clip's own cables unable to turn (or over a limit it kept) is never printed: pasted, clear passes and nothing
+    fails that passed before; where no move keeps them, the line says so and to move the clip further from its
+    cable's terminal."""
+    checks = _checks(**attrs)
+    clear = checks["cables_ok(c): clear"]
+    assert not clear.passed, clear.message
+    if not at:
+        assert AT.search(clear.message) is None and "with its cables' spans still turning and within their limits" in \
+            clear.message and "move it elsewhere on base (further from its cable's terminal, so the cable can turn to " \
+            "it), or move wall" in clear.message, clear.message
+        return
+    x, y = (float(v) for v in AT.search(clear.message).groups())
+    moved = _checks(**{**attrs, "clip_at": (x, y)})
+    worse = {k: c.message for k, c in moved.items() if not c.passed and (k not in checks or checks[k].passed or
+                                                                         k == "cables_ok(c): clear")}
+    assert not worse, (clear.message, worse)

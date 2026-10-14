@@ -429,7 +429,9 @@ def _hold(node, holder, decl):
 def _clear(node, holder, decl):
     """W2 fix E2: the clip's body as built clear of every part but its host, every other clip and every cable it
     doesn't hold (`kernel.clip_clear`, the reading a proposal is offered by); a FAIL names each it runs into and the
-    least move along or across its face that clears them all, as the `at=` to paste."""
+    least move that clears them all, as the `at=` to paste: along the run first (its cable stays straight), then
+    across its face, never one that leaves a span of its own cables unable to turn or over a limit it kept, and
+    `clip_rules.MOVE_MARGIN` past the boundary where that still clears (W2 fix E3, E2's re-review minor 1)."""
     from aicad.kernel import clip_clear as cc
     from aicad.kernel.cable_checks import facts
     from aicad.kernel.cable_common import _motions
@@ -454,11 +456,19 @@ def _clear(node, holder, decl):
         o = np.asarray(host_built.to_world(seat.origin))
         ways.append(tuple(np.asarray(host_built.to_world(tuple(a + b for a, b in zip(seat.origin, d)))) - o))
         local.append(d)
-    moved = cc.clear_move(shape, near, ways, fits=_on_face(clip, seat, local))
+    on_face, keeps = _on_face(clip, seat, local), _keeps_spans(node, clip, decl, ways)
+    moved = None
+    for group in ((2, 3), (0, 1)):  # along the run (seat.u) first, then across (seat.v)
+        found_move = cc.clear_move(shape, near, [ways[k] for k in group],
+                                   fits=lambda j, mm_, g=group: on_face(g[j], mm_) and keeps(g[j], mm_))
+        if found_move is not None:
+            moved = (found_move[0], group[found_move[1]])
+            break
     if moved is None:
         return FAIL, (f"{s.name}'s body runs into {what}: no place within {clr.MOVE_REACH.value:g}mm along or across "
-                      f"{host}'s face clears it ({clr.AICAD_CLEAR.title}): move it elsewhere on {host}, or move "
-                      f"{found[0][0].words.split(',')[0]}"), None, ()
+                      f"{host}'s face clears it with its cables' spans still turning and within their limits "
+                      f"({clr.AICAD_CLEAR.title}): move it elsewhere on {host} (further from its cable's terminal, so "
+                      f"the cable can turn to it), or move {found[0][0].words.split(',')[0]}"), None, ()
     mm_, k = moved
     return FAIL, (f"{s.name}'s body runs into {what}: move it {_move_text(clip, local[k], mm_, host)} "
                   f"({clr.AICAD_CLEAR.title})"), None, ()
@@ -470,6 +480,44 @@ def _and(words) -> str:
 
 def _volume_text(v: float) -> str:
     return f"{round(v, 1) + 0.0:g}mm³" if v >= 0.05 else "within its contact"
+
+
+def _keeps_spans(node, clip, decl, ways):
+    """`keeps(k, mm)` for `clip_clear.clear_move` (W2 fix E3, E2's re-review minor 1): whether the clip moved `mm` along
+    `ways[k]` (the node's frame) leaves every free span of its own cables that turns as built still turning, and one
+    within its limit (`span_checks._still`, as the span rule reads it) still within it, each solved again from the
+    moved clip's ways (`cable_path.span`)."""
+    from aicad.kernel.cable_checks import facts
+    from aicad.kernel.span_checks import _clip_of, _still
+    from aicad.parts.cable_path import Way, span
+
+    own = []
+    for cable in decl.cables:
+        f = facts(node, cable, decl.motions)
+        for fr, sampled in zip(f.solved.free, f.sampled):
+            ends = (_clip_of(fr.stop_a) is clip, _clip_of(fr.stop_b) is clip)
+            if not any(ends) or fr.span is None:
+                continue
+            limit = None
+            if not fr.moving:
+                length, *_, limit, _ = _still(cable, fr, sampled, decl.down)
+                if limit is not None and length > limit + 1e-9:
+                    limit = None  # over it already: the span rule's to say
+            own.append((fr, ends, limit))
+
+    def moved(way, v):
+        return Way(tuple(float(p) + float(c) for p, c in zip(way.point, v)), way.direction)
+
+    def keeps(k, mm_) -> bool:
+        v = np.asarray(ways[k]) * mm_
+        for fr, (at_a, at_b), limit in own:
+            found = span(moved(fr.way_a, v) if at_a else fr.way_a, moved(fr.way_b, v) if at_b else fr.way_b,
+                         fr.radius)
+            if found is None or (limit is not None and found.length > limit + 1e-9):
+                return False
+        return True
+
+    return keeps
 
 
 def _on_face(clip, seat, local):

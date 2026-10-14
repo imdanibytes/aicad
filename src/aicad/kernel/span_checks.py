@@ -8,8 +8,8 @@ via (T8 I1), or, where no one clip can be pasted, none (Decision 26: share one b
 `cables_ok` is made once for the node (`_plan`, every cable below it in tree order), its clip's body read against the
 model's parts, clips and cables and against every clip and span offered before it (`kernel.clip_clear`, the reading
 the clip rule `clear` makes once it is pasted), so pasting any of the printed fixes, or all of them, never makes two
-things collide: a clip that would is moved along its span (up to a quarter of the spacing), else withheld, saying
-why.
+things collide as built: a clip that would, or whose spans would, is moved along its span (up to a quarter of the
+spacing), else withheld, saying why and naming a fix (W2 fix E3). A part another motion moves is `turns`' to sweep.
 
 All lengths mm, in the checking node's frame."""
 import math
@@ -546,15 +546,19 @@ def _case(node, ask, host_built, seat, width: float):
                     up=float(np.dot(seat.n, up)) / norm)
 
 
-def _offer(node, ask, point, tangent, room: float) -> tuple:
-    """`(Offer, None)` for a clip under `point` on the run (`room` mm of straight either side), or `(None, why)`: on the
-    face its members can name (`_hosts`; one of the members' own assembly first, a face looking up, the nearest), the
+def _offer(node, ask, point, tangent, room: float, accept=None) -> tuple:
+    """`(Offer, None, False)` for a clip under `point` on the run (`room` mm of straight either side), or `(None, why,
+    beside)` (`beside`: what blocks it is a cable it doesn't hold, which lies along the run and so blocks every place:
+    W2 fix E3): on the face its members can name (`_hosts`; one of the members' own assembly first, a face looking up, the nearest), the
     first row (`_rows`) whose axis reaches the cable within `clip_rules.REACH`, whose width fits the straight, which
     passes there by the clip rules' own verdict (`clip_rules.passes`: its fixing, tie and window, its mount and
-    footprint on the face, the host's temperature, surface and the span it hangs: T8 I2, W2 fix D), and whose body
-    clears every part but its host, every clip, every cable but its members and everything offered before it
-    (`kernel.clip_clear`, the clear rule's reading: W2 fix E2); of those, the first its rules warn nothing for, else
-    the first, naming what it will warn (`clip_rules.warnings_of`, E's re-review m1)."""
+    footprint on the face, the host's temperature, surface and the span it hangs: T8 I2, W2 fix D), whose body clears
+    every part but its host, every clip, every cable but its members and everything offered before it
+    (`kernel.clip_clear`, the clear rule's reading: W2 fix E2), and which `accept(offer)` passes (None, else why not:
+    the spans it makes, read before the place is taken, W2 fix E3); of those, the first its rules warn nothing for,
+    else the first, naming what it will warn (`clip_rules.warnings_of`, E's re-review m1). Where none is offered, the
+    reason given is the face under the cable's (looking up) where one was tried, else the first host's (E2's re-review
+    m4)."""
     from aicad.parts.clip_data import CLIPS
 
     process_of_part = _process_of()
@@ -580,13 +584,15 @@ def _offer(node, ask, point, tangent, room: float) -> tuple:
                         [ask.cable.name])
             return None, (f"the face under it is on {rel(node, aside.part)}, whose clip {cant}'s via can't name (a "
                           f"clip is declared in its host's assembly, and a via names one there or a sub-assembly "
-                          f"down, exported)")
+                          f"down, exported): declare the clip in {type(holder).__name__}'s build() and export it "
+                          f"(self.port(\"<name>\", self.<name>)) up to {cant}'s assembly, or move "
+                          f"{rel(node, aside.part)} into it"), False
         if edges:  # E's re-review m5: over a slot's opening, its lips the nearest of the part
             return None, (f"the nearest of {rel(node, edges[0].part)} under it is an edge (a slot's lip, or a corner), "
                           f"no face straight under the cable within its clip's axis height and {clr.REACH.value:g}mm: "
-                          f"put a clip on it by hand (a T-slot clip on its slot), or route it over a face")
+                          f"put a clip on it by hand (a T-slot clip on its slot), or route it over a face"), False
         return None, (f"no face under it within its clip's axis height and {clr.REACH.value:g}mm: route it along a "
-                      f"face, or give it a stand-off")
+                      f"face, or give it a stand-off"), False
 
     def preferred(item):  # a part of its members' own assembly (no export), a face looking up (under it), the nearest
         (dist, _, n), u = item
@@ -595,14 +601,16 @@ def _offer(node, ask, point, tangent, room: float) -> tuple:
 
     whys = []
     for (dist, foot, n), u in sorted(hits, key=preferred):
+        under = float(np.dot(n, ask.down)) < clr.UNDER.value  # a face looking up, under the cable
         host_built = _below(node, u.part)
         placed = _seat(host_built, foot, n, tangent)
         if placed is None:
-            whys.append(f"no face of {rel(node, u.part)} under it as a Clip line puts it")
+            whys.append((under, f"no face of {rel(node, u.part)} under it as a Clip line puts it: declare a clip "
+                                f"yourself on a face it can name", False))
             continue
         seat, face, at, along, lu = placed
         process = process_of_part(u.part)
-        first, blocked, warned = None, None, None
+        first, blocked, warned, spanned = None, None, None, None
         for spec, fix in _rows(ask, process, _case(node, ask, host_built, seat, 0.0)):
             tie = clr.default_tie(spec)
             if spec.family == "tie_slot" and tie is None:
@@ -625,20 +633,28 @@ def _offer(node, ask, point, tangent, room: float) -> tuple:
             fix = fix if fix is not None and spec.family in clr.FIXED else clr.FIXED.get(spec.family)
             offer = Offer(spec.name, fix, u.part, u.part.owner, face, at, along, width, way, body,
                           clr.warnings_of(spec, fix, case))
+            why = accept(offer) if accept is not None else None
+            if why is not None:  # W2 fix E3: its spans fail here; the next row, then the next place
+                spanned = spanned or f"its {spec.name} on {rel(node, u.part)} makes spans that fail: {why}"
+                continue
             if not offer.warns:
-                return offer, None
+                return offer, None, False
             warned = warned or offer
         if warned is not None:
-            return warned, None
+            return warned, None, False
         if blocked is not None:
-            whys.append(_blocked_text(node, u.part, *blocked))
+            whys.append((under, _blocked_text(node, u.part, *blocked), blocked[1][0][0].pipe))
+        elif spanned is not None:
+            whys.append((under, spanned, False))
         elif first:
-            whys.append(f"no row mounts on {rel(node, u.part)} there ({first})")
+            whys.append((under, f"no row mounts on {rel(node, u.part)} there ({first}): pick another face, or declare "
+                                f"a row from aicad help clips' Choosing a row that passes there", False))
         else:  # E's re-review m7: the line names a fix
-            whys.append(f"no row's axis reaches the cable on {rel(node, u.part)} there within {clr.REACH.value:g}mm: "
-                        f"bring the span within a clip's reach (route it along a face, give it a stand-off, or move "
-                        f"its ends down), or declare a clip on it yourself")
-    return None, whys[0]
+            whys.append((under, f"no row's axis reaches the cable on {rel(node, u.part)} there within "
+                                f"{clr.REACH.value:g}mm: bring the span within a clip's reach (route it along a face, "
+                                f"give it a stand-off, or move its ends down), or declare a clip on it yourself",
+                         False))
+    return next(((None, why, beside) for up, why, beside in whys if up), (None, *whys[0][1:]))
 
 
 def _body_meets(node, ask, spec, world, wu, wn, host) -> tuple:
@@ -658,9 +674,7 @@ def _blocked_text(node, host, spec, found) -> str:
     """Why no row clears its neighbours where a proposal would put it: the first thing the first row's body meets, and
     the fix that works for it."""
     near, v = found[0]
-    if near.fix is not None:
-        fix = near.fix
-    elif near.pipe:
+    if near.pipe:
         fix = ("share one clip for both by hand (one Clip(...) on a face under them, sized for their bundle, then that "
                "one clip in each one's via), or route them further apart")
     else:
@@ -690,7 +704,8 @@ def _adjacent(m, a, b):
 
 def propose(node, decl, f, fr, limit: float, members, plan) -> str:
     """The fix for a still span over `limit` (W2 spec §8): ⌈L ÷ limit⌉ − 1 clips evenly along its straight (each moved
-    up to a quarter of the spacing to the nearest place one passes), each on the face under it, its row the nearest
+    up to a quarter of the spacing to the nearest place one passes, the spans it makes read at each place before it is
+    taken, so a place whose spans fail moves on: W2 fix E3), each on the face under it, its row the nearest
     clip's on that process, else the process's default, else the smallest base that holds it (`_rows`), each checked
     before it is offered (its row and mount by the clip rules' verdict, its body clear of its neighbours and of what
     `plan` offered before it, the spans it makes within the limit, turning and clear, as `cables_ok` reads them once
@@ -714,13 +729,20 @@ def propose(node, decl, f, fr, limit: float, members, plan) -> str:
         if not tried:
             why = f"no straight near {_mm(s_)} along it: route it straighter, or give span= with a reason"
             return _by_hand(fr, members, *_ends(view), why) if shared else f"No clip offered for {_span_text(fr)}: {why}."
-        first = None
+        first, beside = None, None
+        k, last = len(offers), len(offers) == len(places) - 1
+
+        def accept(o, k=k, last=last):  # W2 fix E3 (E2's re-review I1): the spans it makes, before its place is taken
+            return _check_offers(node, ask, view, fr, [*offers, o], limit, only=(k, k + 1) if last else (k,))[0]
+
         for point, tangent, room in tried:
-            offer, why = _offer(node, ask, point, tangent, room)
+            offer, why, by_cable = _offer(node, ask, point, tangent, room, accept)
             if offer is not None:
                 break
             first = first or why
-        if offer is None:
+            beside = beside or (why if by_cable else None)
+        if offer is None:  # W2 fix E3: a cable beside it blocks every place; else the nearest place's reason
+            first = beside or first
             if shared:
                 return _by_hand(fr, members, *_ends(view), f"at {_mm(s_)} along it: {first}")
             return f"No clip offered for {_span_text(fr)} at {_mm(s_)} along it: {first}."
@@ -742,19 +764,18 @@ def _offered(plan, ask, fr, offers, names, made) -> None:
     from aicad.parts import cable_rules as cr
 
     who = _and([m.name for m in ask.members])
-    fix = "paste that line first, then build again: span offers round it"
     holds = frozenset(id(m) for m in ask.members)
     for name, o in zip(names, offers):
         if o.body is not None:
             plan.offered.append(cc.Near(f"{name}, the clip {who}'s span line offers", o.body, cc._box(o.body),
-                                        holds=holds, fix=fix))
+                                        holds=holds))
     for m in ask.members:
         r = (fr.rho if fr.rho is not None else m.spec.od.value / 2) - cr.CONTACT.value
         for pieces in made:
             shape = cc.pipes(pieces, r)
             if shape is not None:
                 plan.offered.append(cc.Near(f"{m.name}'s span to {_and(names)} once {who}'s span line is pasted",
-                                            shape, cc._box(shape), pipe=True, cable=m, fix=fix))
+                                            shape, cc._box(shape), pipe=True, cable=m))
 
 
 def _ends(view) -> tuple:
@@ -773,11 +794,12 @@ def _and(words) -> str:
     return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
 
 
-def _check_offers(node, ask, view, fr, offers, limit) -> tuple:
+def _check_offers(node, ask, view, fr, offers, limit, only=None) -> tuple:
     """`(why, made, warns)`: why the offered clips fail once pasted (the spans they make over the limit or unable to
     turn, or not clear, as `cables_ok`'s clear reads each: its stops' own parts less their d/2, `span_meets`; or into
-    a clip offered before them, `ask.plan`: W2 fix E2), else None, the spans they make, and the warnings those spans
-    will carry (a bundle's piece over FAA's 305mm warns cable-bundle-ties: E's re-review m1)."""
+    a clip offered before them, `ask.plan`: W2 fix E2), each naming a fix, else None, the spans they make, and the
+    warnings those spans will carry (a bundle's piece over FAA's 305mm warns cable-bundle-ties: E's re-review m1).
+    `only`: the spans to read, by index from the span's first stop (a place being tried: W2 fix E3), else all."""
     from aicad.kernel.cables import held_ways
     from aicad.parts import cable_rules as cr
 
@@ -786,14 +808,18 @@ def _check_offers(node, ask, view, fr, offers, limit) -> tuple:
         entry, leave = held_ways(o.way, 1, o.width)
         ways += [entry, leave]
     ways.append(view.way_b)
-    made = []
-    for a, b in zip(ways[0::2], ways[1::2]):
-        found = span(a, b, fr.radius)
+    pairs = list(zip(ways[0::2], ways[1::2]))
+    index = range(len(pairs)) if only is None else [k for k in only if k < len(pairs)]
+    made = {}
+    for k in index:
+        found = span(*pairs[k], fr.radius)
         if found is None:
-            return f"a span it makes can't turn at R{fr.radius:g}: move it", None, ()
+            return (f"a span it makes can't turn at R{fr.radius:g}: route the cable straighter there, or declare its "
+                    f"clips by hand where the spans between them turn"), None, ()
         if found.length > limit + 1e-9:
-            return f"a span it makes is {_mm(found.length)}, still over {limit:g}mm", None, ()
-        made.append(found.pieces)
+            return (f"a span it makes is {_mm(found.length)}, still over {limit:g}mm: declare its clips by hand where "
+                    f"the spans between them stay within {limit:g}mm"), None, ()
+        made[k] = found.pieces
     stops = [{id(p) for p, _ in seats(node, view.stop_a[1])} if view.stop_a[0] == "port" else set()]
     stops += [{id(o.host)} for o in offers]  # a catalogue clip sits on its host (`parts.cable_checks.sits_on`)
     stops.append({id(p) for p, _ in seats(node, view.stop_b[1])} if view.stop_b[0] == "port" else set())
@@ -803,15 +829,19 @@ def _check_offers(node, ask, view, fr, offers, limit) -> tuple:
     for m in ask.members:
         r = fr.rho if fr.rho is not None else m.spec.od.value / 2
         skip = {id(c) for c in (*m.chains, *m.clips)}
-        for k, pieces in enumerate(made):
+        for k, pieces in made.items():
             met, _ = span_meets(node, m, pieces, r, (stops[k], stops[k + 1]), ask.motions, skip, units)
             if met is not None:
-                return f"its spans pass into {rel(node, met[0].part)}", None, ()
+                what = rel(node, met[0].part)
+                return (f"its spans pass into {what}: route the cable further from {what}, or declare a clip by hand "
+                        f"where its spans clear it (cables_ok's clear on the cable names what it meets)"), None, ()
             shape = cc.pipes(pieces, r - cr.CONTACT.value) if bodies else None
             if shape is not None:
                 found = cc.hits(shape, bodies)
                 if found:
-                    return f"its spans would pass into {found[0][0].words}: {found[0][0].fix}", None, ()
+                    return (f"its spans would pass into {found[0][0].words}: route the cable further from it, or "
+                            f"declare a clip by hand where its spans clear it"), None, ()
+    made = [made[k] for k in sorted(made)]
     warns = ()
     if len(ask.members) > 1 and any(sum(p.length for p in pieces) > clr.BUNDLE_TIES.value + 1e-9 for pieces in made):
         warns = ("cable-bundle-ties",)

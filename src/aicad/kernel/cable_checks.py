@@ -842,22 +842,26 @@ def length_terms(cable, f: Facts) -> dict:
 def lane_bound(cable, f: Facts) -> float:
     """mm: how much longer `cable` may run for lying off its bundles' axes (W2 spec §5): each cable is laid on the
     bundle's axis at a clip several cables share, and its real lane is up to (D - d)/2 off it, so each free span end
-    at such a clip adds that (W1's bound premise: a span changes length no faster than its ends move). Loose by
-    design: A-620 is plus-only."""
+    at such a clip adds that (W1's bound premise: a span changes length no faster than its ends move), and a span the
+    bundle shares adds (D - d)/2 per radian it turns (the outer lane round each arc: the final review's Important 1).
+    Loose by design: A-620 is plus-only."""
     return sum(span_lanes(cable, fr) for fr in f.solved.free)
 
 
 def span_lanes(cable, fr) -> float:
-    """mm: free span `fr`'s part of `lane_bound`: (D - d)/2 at each of its ends in a clip several cables share."""
+    """mm: free span `fr`'s part of `lane_bound` (`clip_rules.span_lane`): (D - d)/2 at each of its ends in a clip
+    several cables share, and, on a span its bundle shares (`fr.rho` its D/2), (D - d)/2 x its arcs' turn as solved."""
+    from aicad.parts.clip_rules import span_lane
     from aicad.parts.clips import clip_bundle, clip_cables, is_clip
 
     d = cable.spec.od.value
-    out = 0.0
+    ends = []
     for stop in (fr.stop_a, fr.stop_b):
         owner = port_origin(stop[1]).owner if stop[0] == "port" else None
         if owner is not None and is_clip(owner) and len(clip_cables(owner)) > 1:
-            out += max(clip_bundle(owner) - d, 0.0) / 2
-    return out
+            ends.append(clip_bundle(owner))
+    D = 2 * fr.rho if fr.rho is not None else d
+    return span_lane(d, ends, D, sum(fr.span.turns) if fr.span is not None else 0.0)
 
 
 def extreme_pose(decl, f: Facts, shortest: bool = False) -> str | None:
@@ -898,7 +902,8 @@ def marks(node: Built, cable, f: Facts, terms: dict) -> tuple[list, list]:
     T7 m3): end a's allowance, then each part in order: a free span at its worst with its slack (a terminal or moving
     span's; none on a still span between supports, a bracket-to-clamp span, or a cable that comes in its length: its
     excess is a coil to stow) and its lanes (`span_lanes`: (D - d)/2 at each of its ends in a clip it shares, the
-    lane it may lie in there, counted with the span so a clip after a shared span is marked past them), each chain
+    lane it may lie in there, and per radian of a shared span's turn, counted with the span so a clip after a shared
+    span is marked past them), each chain
     section its length, each catalogue clip's straight. A strain relief (Decision 25): a bracket's own clamp at the
     bracket, an external one at its port, none where a clamp is removed; a clip at its middle, where the installer
     ties it (W2 spec §9). A service loop is at end b."""
@@ -1058,7 +1063,7 @@ def _length(node, decl, f: Facts):
     clamps += (f" + clips {_mm(t['clips'])} (straight through {n_held} clip{'' if n_held == 1 else 's'})"
                if n_held else "")
     clamps += (f" + lanes {_mm(t['lanes'])} (its place in the bundles it shares a clip in, up to (D - d)/2 off "
-               f"their axes at each)" if t["lanes"] else "")
+               f"their axes at each, and per radian of a span they share)" if t["lanes"] else "")
     ends = "".join(f" + {_end_words(n, a, p)}" for n, a, p, _, _ in t["ends"])
     loop = f" + loop {_mm(t['loop'])} (given)" if t["loop"] else ""
     if given is None:
@@ -1098,7 +1103,8 @@ def _length(node, decl, f: Facts):
               Input("clips", Quantity(t["clips"], "length"), "derived",
                     "straight through each catalogue clip's width (W2 spec §4)"),
               Input("lanes", Quantity(t["lanes"], "length"), "derived",
-                    "(D - d)/2 at each span end at a clip it shares: its place in the bundle (W2 spec §5)"),
+                    "(D - d)/2 at each span end at a clip it shares, and per radian a span it shares turns: its place "
+                    "in the bundle (W2 spec §5)"),
               *(Input(f"end {'ab'[i]}", Quantity(a, "length"), p, f"{n}: {src}")
                 for i, (n, a, p, src, _) in enumerate(t["ends"])),
               *(Input(f"terminal {'ab'[i]}", "" if term is None else term.name, "declared", "")

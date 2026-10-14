@@ -110,6 +110,67 @@ def test_each_cut_carries_its_lane(shared):
         assert f"+ lanes {lane:g}mm (its place in the bundles it shares a clip in" in length.message, length.message
 
 
+class Block(Part):
+    """A 120mm-tall block: junctions on its top, terminals under its bottom, both at x = -100."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(300 * mm, 120 * mm, 120 * mm).at(0 * mm, 0 * mm, 0 * mm)
+        for name, y in (("j1", 15), ("j2", -15)):
+            setattr(self, f"{name}_frame", Datum.frame(at=(-100 * mm, y * mm, 125 * mm), normal="+x"))
+            self.port(name, getattr(self, f"{name}_frame"), hardware=JST_XH)
+        self.t1_frame = Datum.frame(at=(-100 * mm, 15 * mm, -5 * mm), normal="+x")
+        self.port("t1", self.t1_frame, hardware=FERRULE_15)
+        self.t2_frame = Datum.frame(at=(-100 * mm, -15 * mm, -5 * mm), normal="+x")
+        self.port("t2", self.t2_frame, hardware=FERRULE_05)
+
+
+class UTurn(Assembly):
+    """The final review's Important 1: the two cables share a on the block's top and b under it, the span between
+    them a U-turn round the block's +x end (π rad at R53)."""
+
+    def build(self):
+        self.block = Block()
+        self.a = Clip("HT_MB4A", on=self.block, face="+z", at=xyz(x=130 * mm, y=0 * mm), along="x", fix="screw")
+        self.b = Clip("HT_MB4A", on=self.block, face="-z", at=xyz(x=130 * mm, y=0 * mm), along="x", fix="screw")
+        self.sp = Cable("CF10_4G15C", ends=(self.block.j1, self.block.t1), via=[self.a, self.b])
+        self.z = Cable("CF10_4X05C", ends=(self.block.j2, self.block.t2), via=[self.a, self.b])
+
+    def checks(self):
+        yield from cables_ok(self, by=[])
+
+
+def test_a_shared_u_turn_carries_the_outer_lane():
+    """The final review's Important 1: on a shared span turning θ, a member on the bundle's outside runs the arcs at
+    R + (D - d)/2, (D - d)/2 per radian more than the axis. Z's 7mm cable in the 16mm bundle (δ 4.5mm) on the U-turn
+    (π at R53): its outer lane, solved at R57.5 with its ends 4.5mm out, is (π - 2)·4.5 = 5.14mm longer than the axis
+    plus the old 2δ, so the cut now carries δ at each of the four shared span ends and δ·π on the U-turn."""
+    from aicad.parts.cable_path import Way, span
+
+    result = build(UTurn())
+    assert not [d for d in result.diagnostics if d.level == "error"], [d.message for d in result.diagnostics]
+    root = result.built.part
+    z = solve_cable(result.built, root.z)
+    u = z.free[1]
+    assert u.radius == pytest.approx(53.0) and sum(u.span.turns) == pytest.approx(math.pi)
+    delta = (D - 7.0) / 2
+    out = [tuple(p + delta * (p - c) / math.dist(w.point, arc.centre) for p, c in zip(w.point, arc.centre))
+           for w, arc in ((u.way_a, u.pieces[0]), (u.way_b, u.pieces[-1]))]
+    outer = span(Way(out[0], u.way_a.direction), Way(out[1], u.way_b.direction), u.radius + delta)
+    assert outer.length - (u.length + 2 * delta) == pytest.approx((math.pi - 2) * delta, abs=0.01)  # 5.14mm
+    rules = {c.name: c for c in result.checks}
+    assert all(c.passed for c in rules.values()), {k: c.message for k, c in rules.items() if not c.passed}
+    for name, d in (("sp", 9.0), ("z", 7.0)):
+        lanes = {i.name: i.value for i in rules[f"cables_ok({name}): length"].inputs}["lanes"].value
+        assert lanes == pytest.approx((D - d) / 2 * (4 + math.pi)), name
+    from aicad.kernel.cable_checks import span_lanes
+
+    assert span_lanes(root.z, u) == pytest.approx(delta * (2 + math.pi))  # the U-turn's own share
+    assert u.length + span_lanes(root.z, u) >= outer.length  # never short: 9.0mm over its outer lane
+
+
 def test_a_chains_slots_are_read_and_placed_on():
     """W2 spec §6: the stack line gives each cable's slot, offset and where it leaves each bracket; a clip at
     chain.slot("z") lands in line with it on the base's top; a slot in via is refused, naming the fix."""

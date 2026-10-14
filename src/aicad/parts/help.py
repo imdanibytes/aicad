@@ -588,8 +588,9 @@ def _clips() -> tuple:
             f"bundle, D by Glenair (9 + 7 + 7mm make {clr.bundle_d([9, 7, 7]):.1f}mm, 9 + 7mm "
             f"{clr.bundle_d([9, 7]):.1f}mm), on one axis; a span they share turns at the bundle's radius (k·d + D/2: "
             f"R{cr.free_radius(5, 9, clr.bundle_d([9, 7])):g} for the 9mm cable at 5·d in the 16mm bundle) and is "
-            "swept at D/2, and each cable's cut carries its lane, up to (D - d)/2 off the axis at each shared clip, so "
-            "it is never short. A chain's slots are read, not guessed: the chain's stack line gives each cable's slot "
+            "swept at D/2, and each cable's cut carries its lane, up to (D - d)/2 off the axis at each shared clip "
+            "and (D - d)/2 more per radian a shared span turns (the outside of the bend), so it is never short. A "
+            "chain's slots are read, not guessed: the chain's stack line gives each cable's slot "
             "and where it leaves each bracket, and DragChain.slot(cable, end) is that place as a port, to set a clip "
             "in line with it "
             "(Clip(..., at=self.x.chain.slot(\"z_cable\"))); it is never a waypoint.", indent=""),

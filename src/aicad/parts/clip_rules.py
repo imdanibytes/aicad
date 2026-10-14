@@ -93,6 +93,16 @@ def bundle_d(ods) -> float:
     return max((_bundle_of(ods[:m]) for m in range(1, len(ods) + 1)), default=0.0)
 
 
+def span_lane(d: float, ends, D: float, turn: float) -> float:
+    """mm: how much longer a member of od `d` may run on a free span than the bundle's axis it is laid on (W2 spec §5,
+    never short; the final review's Important 1): (D_end - d)/2 at each end in a clip it shares (`ends`: those clips'
+    bundles' D; it may change lane there, at most that), plus (D - d)/2 per radian of the span's arcs (`turn`, rad;
+    `D` the bundle the span itself carries, `d` on a span of its own: nothing), the outer lane round each arc, at
+    R + (D - d)/2, whichever way it turns. 9 + 7mm (D 16) on a U-turn between two shared clips: 4.5·(2 + π) for the
+    7mm cable."""
+    return sum(max(e - d, 0.0) / 2 for e in ends) + max(D - d, 0.0) / 2 * turn
+
+
 @dataclass(frozen=True)
 class Cyl:
     """A cylinder in the clip's frame (its origin on the host's face, +z out of it): `d` across, from `top` down to

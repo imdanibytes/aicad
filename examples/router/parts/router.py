@@ -59,9 +59,9 @@ mounting brackets (bought, not modelled: on the riser's shelf and the beam), 5 N
 M3 to M6 screws, M3 heat-set inserts; W2: 8 HT_MB4A and 1 HT_MB3A cable tie mounts, 8 HT_T50R and 1 HT_T18R ties, 8 M3
 screws for the mounts, length to suit (each HT_MB4A's base + 3 to 6mm: tapped 6mm blind, and no maker gives the base
 at its hole; the cut list's to-buy block). The cables (export's cut list, each cut plus its A-620 band, never short):
-the spindle's CF10_4G15C cut 1620mm (+102), Z's CF10_4X05C 1260mm, X's CF9_4X05 1040mm and Y's 430mm (+51 each), the
+the spindle's CF10_4G15C cut 1630mm (+102), Z's CF10_4X05C 1280mm, X's CF9_4X05 1040mm and Y's 430mm (+51 each), the
 three motors' leads as they come (300mm; 172.8, 171.2 and 123.6mm used, the path and its housing's 10mm, the rest a
-coil to stow); to buy 1.72m of CF10_4G15C, 1.31m of CF10_4X05C and 1.57m of CF9_4X05, 6 JST_XH housings (a pair at
+coil to stow); to buy 1.73m of CF10_4G15C, 1.33m of CF10_4X05C and 1.57m of CF9_4X05, 6 JST_XH housings (a pair at
 each junction), 12 FERRULE_05 and 4 FERRULE_15.
 
 Layout (mm; the base's top at z 0, the axes built mid-travel, the spindle's axis on x 0, y 0). The Y bed's floor on
@@ -119,7 +119,8 @@ spindle's span over Z at k_moving (R49.5: k·d + d/2), 76.2mm of slack at its sh
 -o z_pos=-40mm; every other span at k_fixed (R30.25 to R42, the chain cables' shared spans R53: 5·9 + 16/2), nothing
 moving its ends apart, the slack on the terminal and moving spans alone; every still span within the IET's 250mm
 horizontal or 400mm vertical (d ≤ 9mm), each first clip at least 25mm from its terminal (NASA); each clip fits its
-bundle (16mm in the two the chain cables share, on HT_T50R ties), each MB4A tapped M3 6mm deep (2·d), the MB3A's few
+bundle (16mm in each of the three the chain cables share: 7 + 9mm in the beam clip and the drop, 7 + 9 + 5.5mm in the
+foot, where Y's joins them; on HT_T50R ties), each MB4A tapped M3 6mm deep (2·d), the MB3A's few
 grams within the 63g 3M's rule gives its 19mm base; each lead reaches (172.8, 171.2 and 123.6mm of its 300mm); 2.8A
 through each junction's JST_XH (rated 3A), the spindle's 10.4A on unrated ferrules (not checked); the chain bends at
 R48 over the spindle cable's R45, | CF10_4G15C | sep | CF10_4X05C | across it, 23% full.
@@ -143,8 +144,8 @@ nut-traps (none: every screw goes into a tapped hole or a heat-set insert); load
 is R2's, with the tip's deflection); belt (none: ball screws); drive-sizing (drives on each axis at its stated cut
 and 48V, Z held by its 35N strut); pen-lift (none); cables (the motors' stock leads to JST_XH junctions by them, Z's
 on the chain's riser; the chain cables through X's chain on R48, their layout and separator its rules'; catalogue
-clips, HT_MB4A screwed into tapped M3 and one adhesive HT_MB3A, the chain cables sharing two and Y's joining them at
-the base's foot clip; cables_ok(self, by=[x, y, z])
+clips, HT_MB4A screwed into tapped M3 and one adhesive HT_MB3A, the chain cables sharing three and Y's joining them
+at the base's foot clip; cables_ok(self, by=[x, y, z])
 passing; the cut list and harness exported).
 
 Not checked (R2): the tip's deflection under the cut (the cutter, the carriages, the screw and the frame in series);
@@ -434,10 +435,11 @@ class Router(Assembly):
         # beam's top behind it, clipped down the left upright's inner face and on the base to the board's back edge
         self.z_lead = Cable("LEAD_23HS22", ends=(self.x.z_motor.lead, self.x.riser.z_join))
         # W2: Z's and the spindle's cables share three HT_MB4A (X's beam_clip, these two): the drop down the left
-        # upright's inner face and the foot on the base: a 16mm bundle (9 + 7mm, Glenair) on HT_T50R ties, their shared
-        # spans at R53. The drop's z 285 and y 205 are what the span from the beam clip needs to clear the beam (x.bed):
-        # at z 300 or 270, or at y 185, it runs into it; y 225 builds clean too. The foot's UP_L + 30: 10mm nearer the
-        # upright (UP_L + 20) the span down from the drop runs into the upright; y 110 to 170 and UP_L + 60 build clean
+        # upright's inner face and the foot on the base: a 16mm bundle (9 + 7mm, Glenair; the foot's 9 + 7 + 5.5mm with
+        # Y's cable is 16mm too) on HT_T50R ties, their shared spans at R53. The drop's z 285 and y 205 are what the
+        # span from the beam clip needs to clear the beam (x.bed): at z 300 or 270, or at y 185, it runs into it; y 225
+        # builds clean too. The foot's UP_L + 30: 10mm nearer the upright (UP_L + 20) the span down from the drop runs
+        # into the upright; y 110 to 170 and UP_L + 60 build clean
         self.drop = Clip("HT_MB4A", on=self.left, face="+x", at=xyz(y=205 * mm, z=285 * mm), along="z", fix="screw")
         self.foot = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=UP_L + 30 * mm, y=140 * mm), along="y",
                          fix="screw")

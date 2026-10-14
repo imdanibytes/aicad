@@ -4,9 +4,11 @@
   member thickens.
 - The radius: laid at the stiffest member's k·d + D/2, every member turns at R ≥ k·d + d/2 wherever it lies in the
   bundle (up to (D - d)/2 off its axis, on the inside of the turn).
-- Never short: a member's lane is up to (D - d)/2 off the bundle's axis at each clip it shares; a span between two
-  such clips, laid on the axis, is never shorter than the member's own lane by more than its lane bound (D - d)/2 at
-  each end, while the span keeps its word (W1 Decision 33)."""
+- Never short: a member's lane is up to δ = (D - d)/2 off the bundle's axis; on a span two clips share, laid on the
+  axis at R, it lies on the bundle's outside of a turn at R + δ. Its real lane, solved there (its ends δ out from
+  each arc's centre, or shifted either way across: a member crossing the bundle), is never longer than the axis by
+  more than its lane bound δ·(2 + Σθ), Σθ the axis's arcs (`clip_rules.span_lane`; the final review's Important 1:
+  the old bound of 2δ was short by (π - 2)·δ on a U-turn), while the span keeps its word (W1 Decision 33)."""
 import math
 
 import pytest
@@ -51,14 +53,33 @@ def _word(found) -> tuple:
                  else -1 for p in found.pieces if isinstance(p, Arc) and p.angle > 1e-3)
 
 
-@given(coords, coords, angles, coords, coords, angles, st.floats(5, 50), st.floats(0, 10), st.floats(-1, 1),
-       st.floats(-1, 1))
-def test_a_members_lane_is_within_its_bound(ax, ay, aa, bx, by, ba, radius, lane, sa, sb):
-    """In a plane, each end of the axis span shifted across it by up to `lane` ((D - d)/2) either way."""
+def _out(way: Way, arc, lane: float) -> Way:
+    """`way`'s point moved `lane` out from `arc`'s centre (to the outside of the turn), its direction kept."""
+    v = (way.point[0] - arc.centre[0], way.point[1] - arc.centre[1])
+    n = math.hypot(*v)
+    return Way((way.point[0] + lane * v[0] / n, way.point[1] + lane * v[1] / n, 0.0), way.direction)
+
+
+@given(coords, coords, angles, coords, coords, angles, st.floats(5, 50), st.floats(2, 15), st.floats(0, 10),
+       st.booleans(), st.floats(-1, 1), st.floats(-1, 1))
+def test_a_members_lane_is_within_its_bound(ax, ay, aa, bx, by, ba, radius, d, lane, outside, sa, sb):
+    """In a plane, a member of `d` in a bundle of D = d + 2·lane, its lane solved at R + lane: its ends `lane` out
+    from the arcs they leave and meet (the outer lane round each turn), or each shifted across the axis by up to
+    `lane` either way (`sa`, `sb`: crossing the bundle), never longer than the axis by more than its cut carries
+    (`clip_rules.span_lane`, both ends in a clip the bundle shares)."""
+    from aicad.parts.cable_path import Arc
+
     ua, ub = (math.cos(aa), math.sin(aa)), (math.cos(ba), math.sin(ba))
     a, b = Way((ax, ay, 0.0), (*ua, 0.0)), Way((bx, by, 0.0), (*ub, 0.0))
+    axis = span(a, b, radius)
+    assume(axis is not None)
     a2 = Way((ax - sa * lane * ua[1], ay + sa * lane * ua[0], 0.0), a.direction)
     b2 = Way((bx - sb * lane * ub[1], by + sb * lane * ub[0], 0.0), b.direction)
-    axis, own = span(a, b, radius), span(a2, b2, radius)
-    assume(axis is not None and own is not None and _word(axis) == _word(own))
-    assert own.length <= axis.length + 2 * lane + 1e-6
+    arcs = [p for p in axis.pieces if isinstance(p, Arc)]
+    if outside and arcs:
+        a2 = _out(a, arcs[0], lane) if math.dist(arcs[0].start, a.point) < 1e-6 else a2
+        b2 = _out(b, arcs[-1], lane) if math.dist(arcs[-1].end, b.point) < 1e-6 else b2
+    own = span(a2, b2, radius + lane)
+    assume(own is not None and _word(axis) == _word(own))
+    D = d + 2 * lane
+    assert own.length <= axis.length + clr.span_lane(d, (D, D), D, sum(axis.turns)) + 1e-6

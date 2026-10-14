@@ -5,7 +5,11 @@ face (fixed by a fixing it takes), one to three cables through it, their far end
 span that hangs). Every fix a refusal, a failure or a warning names (a row, with the `fix=` printed beside it; the
 row's own `fix=` or `tie=`) is built as printed in the same place, and the rule that named it passes there (without
 the same warning, for a warning's fix), read by `cables_ok`'s own rules after a fresh build, never by the helper that
-chose it (`clip_rules.passes`)."""
+chose it (`clip_rules.passes`); another row passes every rule there, the row itself fixed or tied otherwise fails no
+rule it passed (fix D's re-review m1: a fit's offer never fails its mount).
+
+A span over its limit between two such clips (W2 fix E): its printed fix pasted as text, the spans and the offered
+clips' rules all pass, and nothing that passed fails."""
 import re
 
 from hypothesis import event, example, given
@@ -15,6 +19,8 @@ from aicad import Assembly, Box, Datum, Length, Part, build, mm, xyz
 from aicad.parts import CLIPS, FERRULE_15, JST_XH, Cable, Clip, TieSpec, cables_ok
 from aicad.parts.cable_checks import ClipRule
 from aicad.parts.clip_rules import FIXED
+
+from tests.mech.test_w2_spans import offered, paste_clips, paste_vias
 
 CABLES = {"9": "CF10_4G15C", "7": "CF10_4X05C", "5.5": "CF9_4X05"}
 HOSTS = (("cnc", "aluminium_6061"), ("fdm", "petg"), ("fdm", "pla"))
@@ -95,7 +101,7 @@ def _takes_a_tie(spec) -> bool:
        st.sampled_from([1.0, 2.0, 3.0, 3.5, 4.0, 6.0, 12.0, 25.0]), st.sampled_from([1.5, 2.0, 3.0, 20.0, 120.0]),
        st.sampled_from([None, 70.0]), st.sampled_from([20.0, -300.0]),
        st.lists(st.sampled_from(sorted(CABLES)), min_size=1, max_size=3))
-@example("RICHCO_N4", 0, False, HOSTS[0], 3.5, 120.0, None, 20.0, ["9"])  # fits: not RICHCO_N6, tapped 3.5mm there
+@example("RICHCO_N4", 0, False, HOSTS[0], 3.5, 120.0, None, 20.0, ["9"])  # fits: not RICHCO_N6 (M4 in 3.5mm)
 @example("TIE_SLOT", 0, False, HOSTS[0], 3.5, 120.0, None, 20.0, ["5.5"])  # refused: not HT_MB2, tapped 3.5mm
 @example("HT_6D15", 0, False, HOSTS[1], 4.0, 120.0, None, 20.0, ["5.5"])  # refused on FDM: not RICHCO_N4's insert
 @example("HT_MB3A", 1, False, HOSTS[0], 12.0, 120.0, None, 20.0, ["9", "9", "9"])  # load: a larger base, fix="both"
@@ -117,6 +123,7 @@ def test_every_offered_fix_passes_the_rule_that_offered_it(row, fix_i, small, ho
     else:
         said += [(name, r.warns if r.passed else None, r.message) for name, r in rules.items()
                  if name != "hold" and (not r.passed or r.warns is not None)]
+    failing = {name for name, r in rules.items() if not r.passed}
     for rule, code, message in said:
         found = offers(message, row, fix, tie)
         event(f"{rule or 'refused'}: {code or 'fails'}{'' if found else ', nothing to build'}")
@@ -127,3 +134,98 @@ def test_every_offered_fix_passes_the_rule_that_offered_it(row, fix_i, small, ho
             assert result.passed, (row, fix, message, other, result.message)
             if code is not None:
                 assert result.warns != code, (row, fix, message, other, result.message)
+            # fix D's re-review m1: another row passes every rule there (an offer for its fit never fails its mount);
+            # the row itself fixed or tied otherwise fails no rule it passed
+            worse = {name: r.message for name, r in got.items() if name != "hold" and not r.passed and (
+                other[0] != row or (not errors and name not in failing))}
+            assert not worse, (row, fix, rule, message, other, worse)
+
+
+# --- span proposals (W2 fix E: T8 I1, I2, m2; fix D's re-review Important 1) -----------------------------------------
+
+def _long_host(process: str, material: str, t: float, w: float, temp: float | None, axis: float):
+    """A 900mm host `w` wide and `t` thick, its terminals 5mm either side of y 0 at each end, `axis` over its top."""
+    attrs = {"process": process, "material": material}
+    if temp is not None:
+        attrs["service_temp"] = temp
+
+    def build_(self):
+        self.body = Box(900 * mm, w * mm, t * mm).at(0 * mm, 0 * mm, -t * mm)
+        for i, y in enumerate((-5, 0, 5)):
+            setattr(self, f"j{i}_frame", Datum.frame(at=(420 * mm, y * mm, axis * mm), normal="-x"))
+            self.port(f"j{i}", getattr(self, f"j{i}_frame"), hardware=JST_XH)
+            setattr(self, f"t{i}_frame", Datum.frame(at=(-420 * mm, y * mm, axis * mm), normal="+x"))
+            self.port(f"t{i}", getattr(self, f"t{i}_frame"), hardware=FERRULE_15)
+
+    attrs["build"] = build_
+    return type("LongHost", (Part,), attrs)
+
+
+def _span_bench(host, row: str, fix, ods, paste: str = ""):
+    """Two clips of `row` 600mm apart on the host's top, each cable through both (alternate ones the other way); the
+    span between them over IET's 250mm. `paste`: a span failure's fix pasted as printed. `(errors, {check: result})`."""
+    def build_(self):
+        self.base = host()
+        self.a = Clip(row, on=self.base, face="+z", at=xyz(x=300 * mm, y=0 * mm), along="x", fix=fix)
+        self.b = Clip(row, on=self.base, face="+z", at=xyz(x=-300 * mm, y=0 * mm), along="x", fix=fix)
+        vias = {f"cable{i}": [self.a, self.b] if i % 2 == 0 else [self.b, self.a] for i in range(len(ods))}
+        paste_clips(paste, self)
+        paste_vias(paste, self, vias)
+        for i, od in enumerate(ods):
+            j, t = getattr(self.base, f"j{i}"), getattr(self.base, f"t{i}")
+            setattr(self, f"cable{i}", Cable(CABLES[od], ends=(j, t) if i % 2 == 0 else (t, j),
+                                             via=vias[f"cable{i}"]))
+
+    def checks(self):
+        yield from cables_ok(self, by=[])
+
+    result = build(type("SpanBench", (Assembly,), {"build": build_, "checks": checks})())
+    errors = [d.message for d in result.diagnostics if d.level == "error"]
+    return errors, {c.name: c for c in result.checks}
+
+
+@given(st.sampled_from(sorted(CLIPS)), st.integers(0, 3), st.sampled_from(HOSTS),
+       st.sampled_from([2.0, 3.5, 4.0, 6.0, 12.0]), st.sampled_from([12.0, 15.0, 20.0, 120.0]),
+       st.sampled_from([None, 70.0]), st.lists(st.sampled_from(sorted(CABLES)), min_size=1, max_size=3))
+@example("RICHCO_N6", 0, HOSTS[0], 3.5, 120.0, None, ["7"])  # fix D's re-review: not RICHCO_N6's M4 in 3.5mm
+@example("HT_MB3A", 0, HOSTS[0], 12.0, 15.0, None, ["9"])  # T8 I2: not an MB3A's 19mm footprint on a 15mm face
+@example("HT_MB4A", 2, HOSTS[0], 12.0, 120.0, None, ["9", "9"])  # T8 I1: one clip for the bundle, in both vias
+@example("TIE_SLOT", 0, HOSTS[1], 6.0, 120.0, None, ["5.5", "7", "9"])  # a printed host: a tie slot for three
+def test_every_offered_span_clip_passes_every_rule_when_pasted(row, fix_i, host, t, w, temp, ods):
+    """A span over its limit between two clips its cables pass: its printed fix pasted as text builds, every member's
+    span passes, the offered clips' rules (fits, tie, mount, adhesive) all pass, and no rule that passed before fails;
+    where nothing is offered, the line says why, and a shared span is never offered one clip per member."""
+    spec = CLIPS[row]
+    fixes = _fixes(spec)
+    fix = fixes[fix_i % len(fixes)]
+    from aicad.parts import clip_rules as clr
+
+    D = clr.bundle_d([float(od) for od in ods])
+    Host = _long_host(*host, t, w, temp, clr.clip_axis(spec, D))
+    errors, before = _span_bench(Host, row, fix, ods)
+    if errors:
+        event("the clips refused")
+        return
+    spans = {name: r for name, r in before.items() if name.endswith(": span")}
+    message = spans["cables_ok(cable0): span"].message
+    if spans["cables_ok(cable0): span"].passed:
+        event("no span over its limit")
+        return
+    if not offered(message):
+        event("no clip offered")
+        assert message.startswith("No clip offered for its span") and ": " in message, message
+        if len(ods) > 1 and "share" in message.split(" Its span")[0]:
+            assert "share a clip by hand" in message, message
+        return
+    event(f"offered {'for a bundle' if len(ods) > 1 else 'for one cable'}")
+    if len(ods) > 1:  # one clip for the bundle: the same lines in every member's failure
+        texts = {r.message.split(" (checked:")[0] for name, r in spans.items()}
+        assert len(texts) == 1, texts
+    got_errors, after = _span_bench(Host, row, fix, ods, message)
+    assert not got_errors, (message, got_errors)
+    new = {name.split("(")[1].split(")")[0] for name in after if name not in before}
+    assert new, (message, sorted(after))
+    worse = {name: r.message for name, r in after.items() if not r.passed and (
+        name.endswith(": span") or any(f"cables_ok({n}): " in name for n in new) and not name.endswith(": hold")
+        or (name in before and before[name].passed))}
+    assert not worse, (message, worse)

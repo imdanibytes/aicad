@@ -1,0 +1,30 @@
+# router: cut list (aicad W1): lengths from cables_ok's records; bands IPC/WHMA-A-620 (+, all -0)
+# warnings: chain-separator at router (allowed: igus series 08's separators are unpublished; this chain's 12mm bound holds any of them): cables_ok(x.chain): width
+cable	spec	cores	mm2	od mm	free mm	worst pose	bound mm	shortest pose	slack	chain mm	in-chain band	clamps mm	end a	end a mm	end b	end b mm	loop mm	cut mm	band mm	clamp marks from end a	g/m	weight g
+router.sp_cable	CF10_4G15C	4	1.5	9 (sourced)	1032	-o z_pos=-40mm	0.5	-o z_pos=40mm	0.05 (typical)	360	±9.4mm	0		0 (none: its lead starts there)	FERRULE_15	15 (sourced)	0	1460	51	x.chain.moving 407.3mm; x.chain.fixed 767.3mm	144	210.2
+router.x_cable	CF9_4X05	4	0.5	5.5 (sourced)	1014.3	as built	0	as built	0.05 (typical)	0		0	JST_XH	10 (typical)	FERRULE_05	11 (sourced)	0	1090	51		36	39.2
+router.x_lead	LEAD_23HS22	4		4 (typical)	159.4	as built	0	as built		0		0		0 (none: its lead starts there)	JST_XH	10 (typical)	0	300 (stock: not cut)				
+router.xl_cable	CF9_3X014	3	0.14	4 (sourced)	400.7	as built	0	as built	0.05 (typical)	0		0	SOLDER_3	10 (typical)	JST_XH	10 (typical)	0	450	51		15	6.8
+router.y_cable	CF9_4X05	4	0.5	5.5 (sourced)	371.1	as built	0	as built	0.05 (typical)	0		0	JST_XH	10 (typical)	FERRULE_05	11 (sourced)	0	420	51		36	15.1
+router.y_lead	LEAD_23HS22	4		4 (typical)	113.4	as built	0	as built		0		0		0 (none: its lead starts there)	JST_XH	10 (typical)	0	300 (stock: not cut)				
+router.yl_cable	CF9_3X014	3	0.14	4 (sourced)	76.4	as built	0	as built	0.05 (typical)	0		0	SOLDER_3	10 (typical)	JST_XH	10 (typical)	0	110	25		15	1.6
+router.z_cable	CF10_4X05C	4	0.5	7 (sourced)	878.6	as built	0	as built	0.05 (typical)	360	±12.6mm	0	JST_XH	10 (typical)	FERRULE_05	11 (sourced)	0	1310	51	x.chain.moving 73mm; x.chain.fixed 433mm	68	89.1
+router.z_lead	LEAD_23HS22	4		4 (typical)	159	as built	0	as built		0		0		0 (none: its lead starts there)	JST_XH	10 (typical)	0	300 (stock: not cut)				
+router.zl_cable	CF9_3X014	3	0.14	4 (sourced)	989.5	as built	0	as built	0.05 (typical)	360	±17.3mm	0	SOLDER_3	10 (typical)	JST_XH	10 (typical)	0	1420	51	x.chain.moving 189.3mm; x.chain.fixed 549.3mm	15	21.3
+
+# to buy
+item	quantity	unit
+CF10_4G15C	1.51	m
+CF10_4X05C	1.36	m
+CF9_3X014	2.11	m
+CF9_4X05	1.61	m
+FERRULE_05	12	ferrules
+FERRULE_15	4	ferrules
+JST_XH	9	terminals
+SOLDER_3	3	terminals
+# not bought by the metre: router.x_lead (LEAD_23HS22, 300mm stock lead); router.y_lead (LEAD_23HS22, 300mm stock lead); router.z_lead (LEAD_23HS22, 300mm stock lead)
+# metres: each cut plus its A-620 band (a cut may come out that much long, never short); terminals one per cable end, their crimp contacts not listed; ferrules one on each conductor
+
+# chains
+chain	spec	layout	slots	separator	fill
+router.x.chain	IGUS_08_30_R48	| CF10_4G15C | sep | CF9_3X014 | sep | CF10_4X05C |	CF10_4G15C 10mm, CF9_3X014 5mm, CF10_4X05C 8mm	unpublished	25%

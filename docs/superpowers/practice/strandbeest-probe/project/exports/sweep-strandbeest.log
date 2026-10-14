@@ -1,0 +1,180 @@
+== crank 0
+strandbeest.mech.a_T2.hole_F.center = (-86.3202mm, -9mm, -183.514mm)  at (-86.3202, -9, -183.514)  (as its 1 face)
+distance(strandbeest.mech.a_T2, strandbeest.mech.floor) = 3.48613mm  at ((-86.3202, -6, -188.514), (-86.3202, -6, -192))  (nearest points on the edge between strandbeest.mech.a_T2.bar0.start (+2) and strandbeest.mech.a_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+strandbeest.mech.b_T2.hole_F.center = (-67.4595mm, 9mm, -147.034mm)  at (-67.4595, 9, -147.034)  (as its 1 face)
+distance(strandbeest.mech.b_T2, strandbeest.mech.floor) = 39.9658mm  at ((-67.4595, 12, -152.034), (-67.4595, 12, -192))  (nearest points on the edge between strandbeest.mech.b_T2.bar0.start (+2) and strandbeest.mech.b_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+== crank 10
+strandbeest.mech.a_T2.hole_F.center = (-78.3162mm, -9mm, -183.529mm)  at (-78.3162, -9, -183.529)  (as its 1 face)
+distance(strandbeest.mech.a_T2, strandbeest.mech.floor) = 3.47121mm  at ((-78.3162, -6, -188.529), (-78.3162, -6, -192))  (nearest points on the edge between strandbeest.mech.a_T2.bar0.start (+2) and strandbeest.mech.a_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+strandbeest.mech.b_T2.hole_F.center = (-79.9022mm, 9mm, -139.052mm)  at (-79.9022, 9, -139.052)  (as its 1 face)
+distance(strandbeest.mech.b_T2, strandbeest.mech.floor) = 47.9483mm  at ((-79.9022, 12, -144.052), (-79.9022, 12, -192))  (nearest points on the edge between strandbeest.mech.b_T2.bar0.start (+2) and strandbeest.mech.b_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+== crank 20
+strandbeest.mech.a_T2.hole_F.center = (-70.0633mm, -9mm, -183.588mm)  at (-70.0633, -9, -183.588)  (as its 1 face)
+distance(strandbeest.mech.a_T2, strandbeest.mech.floor) = 3.41198mm  at ((-70.0633, -6, -188.588), (-70.0633, -6, -192))  (nearest points on the edge between strandbeest.mech.a_T2.bar0.start (+2) and strandbeest.mech.a_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+strandbeest.mech.b_T2.hole_F.center = (-94.8395mm, 9mm, -142.355mm)  at (-94.8395, 9, -142.355)  (as its 1 face)
+distance(strandbeest.mech.b_T2, strandbeest.mech.floor) = 44.6446mm  at ((-94.8395, 12, -147.355), (-94.8395, 12, -192))  (nearest points on the edge between strandbeest.mech.b_T2.bar0.start (+2) and strandbeest.mech.b_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+== crank 30
+strandbeest.mech.a_T2.hole_F.center = (-61.6127mm, -9mm, -183.646mm)  at (-61.6127, -9, -183.646)  (as its 1 face)
+distance(strandbeest.mech.a_T2, strandbeest.mech.floor) = 3.35422mm  at ((-61.6127, -6, -188.646), (-61.6127, -6, -192))  (nearest points on the edge between strandbeest.mech.a_T2.bar0.start (+2) and strandbeest.mech.a_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+strandbeest.mech.b_T2.hole_F.center = (-110.823mm, 9mm, -151.338mm)  at (-110.823, 9, -151.338)  (as its 1 face)
+distance(strandbeest.mech.b_T2, strandbeest.mech.floor) = 35.6623mm  at ((-110.823, 12, -156.338), (-110.823, 12, -192))  (nearest points on the edge between strandbeest.mech.b_T2.bar0.start (+2) and strandbeest.mech.b_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+== crank 40
+strandbeest.mech.a_T2.hole_F.center = (-53.064mm, -9mm, -183.635mm)  at (-53.064, -9, -183.635)  (as its 1 face)
+distance(strandbeest.mech.a_T2, strandbeest.mech.floor) = 3.36495mm  at ((-53.064, -6, -188.635), (-53.064, -6, -192))  (nearest points on the edge between strandbeest.mech.a_T2.bar0.start (+2) and strandbeest.mech.a_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+strandbeest.mech.b_T2.hole_F.center = (-123.927mm, 9mm, -159.564mm)  at (-123.927, 9, -159.564)  (as its 1 face)
+distance(strandbeest.mech.b_T2, strandbeest.mech.floor) = 27.4356mm  at ((-123.927, 12, -164.564), (-123.927, 12, -192))  (nearest points on the edge between strandbeest.mech.b_T2.bar0.start (+2) and strandbeest.mech.b_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+== crank 50
+strandbeest.mech.a_T2.hole_F.center = (-44.5639mm, -9mm, -183.486mm)  at (-44.5639, -9, -183.486)  (as its 1 face)
+distance(strandbeest.mech.a_T2, strandbeest.mech.floor) = 3.51398mm  at ((-44.5639, -6, -188.486), (-44.5639, -6, -192))  (nearest points on the edge between strandbeest.mech.a_T2.bar0.start (+2) and strandbeest.mech.a_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+strandbeest.mech.b_T2.hole_F.center = (-133.423mm, 9mm, -165.946mm)  at (-133.423, 9, -165.946)  (as its 1 face)
+distance(strandbeest.mech.b_T2, strandbeest.mech.floor) = 21.0535mm  at ((-133.423, 12, -170.946), (-133.423, 12, -192))  (nearest points on the edge between strandbeest.mech.b_T2.bar0.start (+2) and strandbeest.mech.b_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+== crank 60
+strandbeest.mech.a_T2.hole_F.center = (-36.3006mm, -9mm, -183.143mm)  at (-36.3006, -9, -183.143)  (as its 1 face)
+distance(strandbeest.mech.a_T2, strandbeest.mech.floor) = 3.85735mm  at ((-36.3006, -6, -188.143), (-36.3006, -6, -192))  (nearest points on the edge between strandbeest.mech.a_T2.bar0.start (+2) and strandbeest.mech.a_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+strandbeest.mech.b_T2.hole_F.center = (-139.476mm, 9mm, -170.742mm)  at (-139.476, 9, -170.742)  (as its 1 face)
+distance(strandbeest.mech.b_T2, strandbeest.mech.floor) = 16.258mm  at ((-139.476, 12, -175.742), (-139.476, 12, -192))  (nearest points on the edge between strandbeest.mech.b_T2.bar0.start (+2) and strandbeest.mech.b_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+== crank 70
+strandbeest.mech.a_T2.hole_F.center = (-28.4991mm, -9mm, -182.573mm)  at (-28.4991, -9, -182.573)  (as its 1 face)
+distance(strandbeest.mech.a_T2, strandbeest.mech.floor) = 4.4265mm  at ((-28.4991, -6, -187.573), (-28.4991, -6, -192))  (nearest points on the edge between strandbeest.mech.a_T2.bar0.start (+2) and strandbeest.mech.a_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+strandbeest.mech.b_T2.hole_F.center = (-142.485mm, 9mm, -174.367mm)  at (-142.485, 9, -174.367)  (as its 1 face)
+distance(strandbeest.mech.b_T2, strandbeest.mech.floor) = 12.633mm  at ((-142.485, 12, -179.367), (-142.485, 12, -192))  (nearest points on the edge between strandbeest.mech.b_T2.bar0.start (+2) and strandbeest.mech.b_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+== crank 80
+strandbeest.mech.a_T2.hole_F.center = (-21.4228mm, -9mm, -181.777mm)  at (-21.4228, -9, -181.777)  (as its 1 face)
+distance(strandbeest.mech.a_T2, strandbeest.mech.floor) = 5.22342mm  at ((-21.4228, -6, -186.777), (-21.4228, -6, -192))  (nearest points on the edge between strandbeest.mech.a_T2.bar0.start (+2) and strandbeest.mech.a_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+strandbeest.mech.b_T2.hole_F.center = (-142.942mm, 9mm, -177.146mm)  at (-142.942, 9, -177.146)  (as its 1 face)
+distance(strandbeest.mech.b_T2, strandbeest.mech.floor) = 9.85388mm  at ((-142.942, 12, -182.146), (-142.942, 12, -192))  (nearest points on the edge between strandbeest.mech.b_T2.bar0.start (+2) and strandbeest.mech.b_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+== crank 90
+strandbeest.mech.a_T2.hole_F.center = (-15.3781mm, -9mm, -180.779mm)  at (-15.3781, -9, -180.779)  (as its 1 face)
+distance(strandbeest.mech.a_T2, strandbeest.mech.floor) = 6.2213mm  at ((-15.3781, -6, -185.779), (-15.3781, -6, -192))  (nearest points on the edge between strandbeest.mech.a_T2.bar0.start (+2) and strandbeest.mech.a_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+strandbeest.mech.b_T2.hole_F.center = (-141.341mm, 9mm, -179.286mm)  at (-141.341, 9, -179.286)  (as its 1 face)
+distance(strandbeest.mech.b_T2, strandbeest.mech.floor) = 7.71433mm  at ((-141.341, 12, -184.286), (-141.341, 12, -192))  (nearest points on the edge between strandbeest.mech.b_T2.bar0.start (+2) and strandbeest.mech.b_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+== crank 100
+strandbeest.mech.a_T2.hole_F.center = (-10.7237mm, -9mm, -179.628mm)  at (-10.7237, -9, -179.628)  (as its 1 face)
+distance(strandbeest.mech.a_T2, strandbeest.mech.floor) = 7.37192mm  at ((-10.7237, -6, -184.628), (-10.7237, -6, -192))  (nearest points on the edge between strandbeest.mech.a_T2.bar0.start (+2) and strandbeest.mech.a_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+strandbeest.mech.b_T2.hole_F.center = (-138.127mm, 9mm, -180.908mm)  at (-138.127, 9, -180.908)  (as its 1 face)
+distance(strandbeest.mech.b_T2, strandbeest.mech.floor) = 6.09196mm  at ((-138.127, 12, -185.908), (-138.127, 12, -192))  (nearest points on the edge between strandbeest.mech.b_T2.bar0.start (+2) and strandbeest.mech.b_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+== crank 110
+strandbeest.mech.a_T2.hole_F.center = (-7.88022mm, -9mm, -178.377mm)  at (-7.88022, -9, -178.377)  (as its 1 face)
+distance(strandbeest.mech.a_T2, strandbeest.mech.floor) = 8.6235mm  at ((-7.88022, -6, -183.377), (-7.88022, -6, -192))  (nearest points on the edge between strandbeest.mech.a_T2.bar0.start (+2) and strandbeest.mech.a_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+strandbeest.mech.b_T2.hole_F.center = (-133.679mm, 9mm, -182.091mm)  at (-133.679, 9, -182.091)  (as its 1 face)
+distance(strandbeest.mech.b_T2, strandbeest.mech.floor) = 4.90934mm  at ((-133.679, 12, -187.091), (-133.679, 12, -192))  (nearest points on the edge between strandbeest.mech.b_T2.bar0.start (+2) and strandbeest.mech.b_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+== crank 120
+strandbeest.mech.a_T2.hole_F.center = (-7.33684mm, -9mm, -177.044mm)  at (-7.33684, -9, -177.044)  (as its 1 face)
+distance(strandbeest.mech.a_T2, strandbeest.mech.floor) = 9.9561mm  at ((-7.33684, -6, -182.044), (-7.33684, -6, -192))  (nearest points on the edge between strandbeest.mech.a_T2.bar0.start (+2) and strandbeest.mech.a_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+strandbeest.mech.b_T2.hole_F.center = (-128.306mm, 9mm, -182.894mm)  at (-128.306, 9, -182.894)  (as its 1 face)
+distance(strandbeest.mech.b_T2, strandbeest.mech.floor) = 4.10579mm  at ((-128.306, 12, -187.894), (-128.306, 12, -192))  (nearest points on the edge between strandbeest.mech.b_T2.bar0.start (+2) and strandbeest.mech.b_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+== crank 130
+strandbeest.mech.a_T2.hole_F.center = (-9.64055mm, -9mm, -175.555mm)  at (-9.64055, -9, -175.555)  (as its 1 face)
+distance(strandbeest.mech.a_T2, strandbeest.mech.floor) = 11.4449mm  at ((-9.64055, -6, -180.555), (-9.64055, -6, -192))  (nearest points on the edge between strandbeest.mech.a_T2.bar0.start (+2) and strandbeest.mech.a_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+strandbeest.mech.b_T2.hole_F.center = (-122.25mm, 9mm, -183.379mm)  at (-122.25, 9, -183.379)  (as its 1 face)
+distance(strandbeest.mech.b_T2, strandbeest.mech.floor) = 3.6211mm  at ((-122.25, 12, -188.379), (-122.25, 12, -192))  (nearest points on the edge between strandbeest.mech.b_T2.bar0.start (+2) and strandbeest.mech.b_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+== crank 140
+strandbeest.mech.a_T2.hole_F.center = (-15.3366mm, -9mm, -173.64mm)  at (-15.3366, -9, -173.64)  (as its 1 face)
+distance(strandbeest.mech.a_T2, strandbeest.mech.floor) = 13.3604mm  at ((-15.3366, -6, -178.64), (-15.3366, -6, -192))  (nearest points on the edge between strandbeest.mech.a_T2.bar0.start (+2) and strandbeest.mech.a_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+strandbeest.mech.b_T2.hole_F.center = (-115.695mm, 9mm, -183.612mm)  at (-115.695, 9, -183.612)  (as its 1 face)
+distance(strandbeest.mech.b_T2, strandbeest.mech.floor) = 3.3882mm  at ((-115.695, 12, -188.612), (-115.695, 12, -192))  (nearest points on the edge between strandbeest.mech.b_T2.bar0.start (+2) and strandbeest.mech.b_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+== crank 150
+strandbeest.mech.a_T2.hole_F.center = (-24.7941mm, -9mm, -170.707mm)  at (-24.7941, -9, -170.707)  (as its 1 face)
+distance(strandbeest.mech.a_T2, strandbeest.mech.floor) = 16.2933mm  at ((-24.7941, -6, -175.707), (-24.7941, -6, -192))  (nearest points on the edge between strandbeest.mech.a_T2.bar0.start (+2) and strandbeest.mech.a_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+strandbeest.mech.b_T2.hole_F.center = (-108.769mm, 9mm, -183.668mm)  at (-108.769, 9, -183.668)  (as its 1 face)
+distance(strandbeest.mech.b_T2, strandbeest.mech.floor) = 3.33245mm  at ((-108.769, 12, -188.668), (-108.769, 12, -192))  (nearest points on the edge between strandbeest.mech.b_T2.bar0.start (+2) and strandbeest.mech.b_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+== crank 160
+strandbeest.mech.a_T2.hole_F.center = (-37.8162mm, -9mm, -165.783mm)  at (-37.8162, -9, -165.783)  (as its 1 face)
+distance(strandbeest.mech.a_T2, strandbeest.mech.floor) = 21.2172mm  at ((-37.8162, -6, -170.783), (-37.8162, -6, -192))  (nearest points on the edge between strandbeest.mech.a_T2.bar0.start (+2) and strandbeest.mech.a_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+strandbeest.mech.b_T2.hole_F.center = (-101.547mm, 9mm, -183.624mm)  at (-101.547, 9, -183.624)  (as its 1 face)
+distance(strandbeest.mech.b_T2, strandbeest.mech.floor) = 3.37587mm  at ((-101.547, 12, -188.624), (-101.547, 12, -192))  (nearest points on the edge between strandbeest.mech.b_T2.bar0.start (+2) and strandbeest.mech.b_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+== crank 170
+strandbeest.mech.a_T2.hole_F.center = (-53.0017mm, -9mm, -157.804mm)  at (-53.0017, -9, -157.804)  (as its 1 face)
+distance(strandbeest.mech.a_T2, strandbeest.mech.floor) = 29.1965mm  at ((-53.0017, -6, -162.804), (-53.0017, -6, -192))  (nearest points on the edge between strandbeest.mech.a_T2.bar0.start (+2) and strandbeest.mech.a_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+strandbeest.mech.b_T2.hole_F.center = (-94.0624mm, 9mm, -183.554mm)  at (-94.0624, 9, -183.554)  (as its 1 face)
+distance(strandbeest.mech.b_T2, strandbeest.mech.floor) = 3.44565mm  at ((-94.0624, 12, -188.554), (-94.0624, 12, -192))  (nearest points on the edge between strandbeest.mech.b_T2.bar0.start (+2) and strandbeest.mech.b_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+== crank 180
+strandbeest.mech.a_T2.hole_F.center = (-67.4595mm, -9mm, -147.034mm)  at (-67.4595, -9, -147.034)  (as its 1 face)
+distance(strandbeest.mech.a_T2, strandbeest.mech.floor) = 39.9658mm  at ((-67.4595, -6, -152.034), (-67.4595, -6, -192))  (nearest points on the edge between strandbeest.mech.a_T2.bar0.start (+2) and strandbeest.mech.a_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+strandbeest.mech.b_T2.hole_F.center = (-86.3202mm, 9mm, -183.514mm)  at (-86.3202, 9, -183.514)  (as its 1 face)
+distance(strandbeest.mech.b_T2, strandbeest.mech.floor) = 3.48613mm  at ((-86.3202, 12, -188.514), (-86.3202, 12, -192))  (nearest points on the edge between strandbeest.mech.b_T2.bar0.start (+2) and strandbeest.mech.b_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+== crank 190
+strandbeest.mech.a_T2.hole_F.center = (-79.9022mm, -9mm, -139.052mm)  at (-79.9022, -9, -139.052)  (as its 1 face)
+distance(strandbeest.mech.a_T2, strandbeest.mech.floor) = 47.9483mm  at ((-79.9022, -6, -144.052), (-79.9022, -6, -192))  (nearest points on the edge between strandbeest.mech.a_T2.bar0.start (+2) and strandbeest.mech.a_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+strandbeest.mech.b_T2.hole_F.center = (-78.3162mm, 9mm, -183.529mm)  at (-78.3162, 9, -183.529)  (as its 1 face)
+distance(strandbeest.mech.b_T2, strandbeest.mech.floor) = 3.47121mm  at ((-78.3162, 12, -188.529), (-78.3162, 12, -192))  (nearest points on the edge between strandbeest.mech.b_T2.bar0.start (+2) and strandbeest.mech.b_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+== crank 200
+strandbeest.mech.a_T2.hole_F.center = (-94.8395mm, -9mm, -142.355mm)  at (-94.8395, -9, -142.355)  (as its 1 face)
+distance(strandbeest.mech.a_T2, strandbeest.mech.floor) = 44.6446mm  at ((-94.8395, -6, -147.355), (-94.8395, -6, -192))  (nearest points on the edge between strandbeest.mech.a_T2.bar0.start (+2) and strandbeest.mech.a_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+strandbeest.mech.b_T2.hole_F.center = (-70.0633mm, 9mm, -183.588mm)  at (-70.0633, 9, -183.588)  (as its 1 face)
+distance(strandbeest.mech.b_T2, strandbeest.mech.floor) = 3.41198mm  at ((-70.0633, 12, -188.588), (-70.0633, 12, -192))  (nearest points on the edge between strandbeest.mech.b_T2.bar0.start (+2) and strandbeest.mech.b_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+== crank 210
+strandbeest.mech.a_T2.hole_F.center = (-110.823mm, -9mm, -151.338mm)  at (-110.823, -9, -151.338)  (as its 1 face)
+distance(strandbeest.mech.a_T2, strandbeest.mech.floor) = 35.6623mm  at ((-110.823, -6, -156.338), (-110.823, -6, -192))  (nearest points on the edge between strandbeest.mech.a_T2.bar0.start (+2) and strandbeest.mech.a_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+strandbeest.mech.b_T2.hole_F.center = (-61.6127mm, 9mm, -183.646mm)  at (-61.6127, 9, -183.646)  (as its 1 face)
+distance(strandbeest.mech.b_T2, strandbeest.mech.floor) = 3.35422mm  at ((-61.6127, 12, -188.646), (-61.6127, 12, -192))  (nearest points on the edge between strandbeest.mech.b_T2.bar0.start (+2) and strandbeest.mech.b_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+== crank 220
+strandbeest.mech.a_T2.hole_F.center = (-123.927mm, -9mm, -159.564mm)  at (-123.927, -9, -159.564)  (as its 1 face)
+distance(strandbeest.mech.a_T2, strandbeest.mech.floor) = 27.4356mm  at ((-123.927, -6, -164.564), (-123.927, -6, -192))  (nearest points on the edge between strandbeest.mech.a_T2.bar0.start (+2) and strandbeest.mech.a_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+strandbeest.mech.b_T2.hole_F.center = (-53.064mm, 9mm, -183.635mm)  at (-53.064, 9, -183.635)  (as its 1 face)
+distance(strandbeest.mech.b_T2, strandbeest.mech.floor) = 3.36495mm  at ((-53.064, 12, -188.635), (-53.064, 12, -192))  (nearest points on the edge between strandbeest.mech.b_T2.bar0.start (+2) and strandbeest.mech.b_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+== crank 230
+strandbeest.mech.a_T2.hole_F.center = (-133.423mm, -9mm, -165.946mm)  at (-133.423, -9, -165.946)  (as its 1 face)
+distance(strandbeest.mech.a_T2, strandbeest.mech.floor) = 21.0535mm  at ((-133.423, -6, -170.946), (-133.423, -6, -192))  (nearest points on the edge between strandbeest.mech.a_T2.bar0.start (+2) and strandbeest.mech.a_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+strandbeest.mech.b_T2.hole_F.center = (-44.5639mm, 9mm, -183.486mm)  at (-44.5639, 9, -183.486)  (as its 1 face)
+distance(strandbeest.mech.b_T2, strandbeest.mech.floor) = 3.51398mm  at ((-44.5639, 12, -188.486), (-44.5639, 12, -192))  (nearest points on the edge between strandbeest.mech.b_T2.bar0.start (+2) and strandbeest.mech.b_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+== crank 240
+strandbeest.mech.a_T2.hole_F.center = (-139.476mm, -9mm, -170.742mm)  at (-139.476, -9, -170.742)  (as its 1 face)
+distance(strandbeest.mech.a_T2, strandbeest.mech.floor) = 16.258mm  at ((-139.476, -6, -175.742), (-139.476, -6, -192))  (nearest points on the edge between strandbeest.mech.a_T2.bar0.start (+2) and strandbeest.mech.a_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+strandbeest.mech.b_T2.hole_F.center = (-36.3006mm, 9mm, -183.143mm)  at (-36.3006, 9, -183.143)  (as its 1 face)
+distance(strandbeest.mech.b_T2, strandbeest.mech.floor) = 3.85735mm  at ((-36.3006, 12, -188.143), (-36.3006, 12, -192))  (nearest points on the edge between strandbeest.mech.b_T2.bar0.start (+2) and strandbeest.mech.b_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+== crank 250
+strandbeest.mech.a_T2.hole_F.center = (-142.485mm, -9mm, -174.367mm)  at (-142.485, -9, -174.367)  (as its 1 face)
+distance(strandbeest.mech.a_T2, strandbeest.mech.floor) = 12.633mm  at ((-142.485, -6, -179.367), (-142.485, -6, -192))  (nearest points on the edge between strandbeest.mech.a_T2.bar0.start (+2) and strandbeest.mech.a_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+strandbeest.mech.b_T2.hole_F.center = (-28.4991mm, 9mm, -182.573mm)  at (-28.4991, 9, -182.573)  (as its 1 face)
+distance(strandbeest.mech.b_T2, strandbeest.mech.floor) = 4.4265mm  at ((-28.4991, 12, -187.573), (-28.4991, 12, -192))  (nearest points on the edge between strandbeest.mech.b_T2.bar0.start (+2) and strandbeest.mech.b_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+== crank 260
+strandbeest.mech.a_T2.hole_F.center = (-142.942mm, -9mm, -177.146mm)  at (-142.942, -9, -177.146)  (as its 1 face)
+distance(strandbeest.mech.a_T2, strandbeest.mech.floor) = 9.85388mm  at ((-142.942, -6, -182.146), (-142.942, -6, -192))  (nearest points on the edge between strandbeest.mech.a_T2.bar0.start (+2) and strandbeest.mech.a_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+strandbeest.mech.b_T2.hole_F.center = (-21.4228mm, 9mm, -181.777mm)  at (-21.4228, 9, -181.777)  (as its 1 face)
+distance(strandbeest.mech.b_T2, strandbeest.mech.floor) = 5.22342mm  at ((-21.4228, 12, -186.777), (-21.4228, 12, -192))  (nearest points on the edge between strandbeest.mech.b_T2.bar0.start (+2) and strandbeest.mech.b_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+== crank 270
+strandbeest.mech.a_T2.hole_F.center = (-141.341mm, -9mm, -179.286mm)  at (-141.341, -9, -179.286)  (as its 1 face)
+distance(strandbeest.mech.a_T2, strandbeest.mech.floor) = 7.71433mm  at ((-141.341, -6, -184.286), (-141.341, -6, -192))  (nearest points on the edge between strandbeest.mech.a_T2.bar0.start (+2) and strandbeest.mech.a_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+strandbeest.mech.b_T2.hole_F.center = (-15.3781mm, 9mm, -180.779mm)  at (-15.3781, 9, -180.779)  (as its 1 face)
+distance(strandbeest.mech.b_T2, strandbeest.mech.floor) = 6.2213mm  at ((-15.3781, 12, -185.779), (-15.3781, 12, -192))  (nearest points on the edge between strandbeest.mech.b_T2.bar0.start (+2) and strandbeest.mech.b_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+== crank 280
+strandbeest.mech.a_T2.hole_F.center = (-138.127mm, -9mm, -180.908mm)  at (-138.127, -9, -180.908)  (as its 1 face)
+distance(strandbeest.mech.a_T2, strandbeest.mech.floor) = 6.09196mm  at ((-138.127, -6, -185.908), (-138.127, -6, -192))  (nearest points on the edge between strandbeest.mech.a_T2.bar0.start (+2) and strandbeest.mech.a_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+strandbeest.mech.b_T2.hole_F.center = (-10.7237mm, 9mm, -179.628mm)  at (-10.7237, 9, -179.628)  (as its 1 face)
+distance(strandbeest.mech.b_T2, strandbeest.mech.floor) = 7.37192mm  at ((-10.7237, 12, -184.628), (-10.7237, 12, -192))  (nearest points on the edge between strandbeest.mech.b_T2.bar0.start (+2) and strandbeest.mech.b_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+== crank 290
+strandbeest.mech.a_T2.hole_F.center = (-133.679mm, -9mm, -182.091mm)  at (-133.679, -9, -182.091)  (as its 1 face)
+distance(strandbeest.mech.a_T2, strandbeest.mech.floor) = 4.90934mm  at ((-133.679, -6, -187.091), (-133.679, -6, -192))  (nearest points on the edge between strandbeest.mech.a_T2.bar0.start (+2) and strandbeest.mech.a_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+strandbeest.mech.b_T2.hole_F.center = (-7.88022mm, 9mm, -178.377mm)  at (-7.88022, 9, -178.377)  (as its 1 face)
+distance(strandbeest.mech.b_T2, strandbeest.mech.floor) = 8.6235mm  at ((-7.88022, 12, -183.377), (-7.88022, 12, -192))  (nearest points on the edge between strandbeest.mech.b_T2.bar0.start (+2) and strandbeest.mech.b_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+== crank 300
+strandbeest.mech.a_T2.hole_F.center = (-128.306mm, -9mm, -182.894mm)  at (-128.306, -9, -182.894)  (as its 1 face)
+distance(strandbeest.mech.a_T2, strandbeest.mech.floor) = 4.10579mm  at ((-128.306, -6, -187.894), (-128.306, -6, -192))  (nearest points on the edge between strandbeest.mech.a_T2.bar0.start (+2) and strandbeest.mech.a_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+strandbeest.mech.b_T2.hole_F.center = (-7.33684mm, 9mm, -177.044mm)  at (-7.33684, 9, -177.044)  (as its 1 face)
+distance(strandbeest.mech.b_T2, strandbeest.mech.floor) = 9.9561mm  at ((-7.33684, 12, -182.044), (-7.33684, 12, -192))  (nearest points on the edge between strandbeest.mech.b_T2.bar0.start (+2) and strandbeest.mech.b_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+== crank 310
+strandbeest.mech.a_T2.hole_F.center = (-122.25mm, -9mm, -183.379mm)  at (-122.25, -9, -183.379)  (as its 1 face)
+distance(strandbeest.mech.a_T2, strandbeest.mech.floor) = 3.6211mm  at ((-122.25, -6, -188.379), (-122.25, -6, -192))  (nearest points on the edge between strandbeest.mech.a_T2.bar0.start (+2) and strandbeest.mech.a_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+strandbeest.mech.b_T2.hole_F.center = (-9.64055mm, 9mm, -175.555mm)  at (-9.64055, 9, -175.555)  (as its 1 face)
+distance(strandbeest.mech.b_T2, strandbeest.mech.floor) = 11.4449mm  at ((-9.64055, 12, -180.555), (-9.64055, 12, -192))  (nearest points on the edge between strandbeest.mech.b_T2.bar0.start (+2) and strandbeest.mech.b_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+== crank 320
+strandbeest.mech.a_T2.hole_F.center = (-115.695mm, -9mm, -183.612mm)  at (-115.695, -9, -183.612)  (as its 1 face)
+distance(strandbeest.mech.a_T2, strandbeest.mech.floor) = 3.3882mm  at ((-115.695, -6, -188.612), (-115.695, -6, -192))  (nearest points on the edge between strandbeest.mech.a_T2.bar0.start (+2) and strandbeest.mech.a_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+strandbeest.mech.b_T2.hole_F.center = (-15.3366mm, 9mm, -173.64mm)  at (-15.3366, 9, -173.64)  (as its 1 face)
+distance(strandbeest.mech.b_T2, strandbeest.mech.floor) = 13.3604mm  at ((-15.3366, 12, -178.64), (-15.3366, 12, -192))  (nearest points on the edge between strandbeest.mech.b_T2.bar0.start (+2) and strandbeest.mech.b_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+== crank 330
+strandbeest.mech.a_T2.hole_F.center = (-108.769mm, -9mm, -183.668mm)  at (-108.769, -9, -183.668)  (as its 1 face)
+distance(strandbeest.mech.a_T2, strandbeest.mech.floor) = 3.33245mm  at ((-108.769, -6, -188.668), (-108.769, -6, -192))  (nearest points on the edge between strandbeest.mech.a_T2.bar0.start (+2) and strandbeest.mech.a_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+strandbeest.mech.b_T2.hole_F.center = (-24.7941mm, 9mm, -170.707mm)  at (-24.7941, 9, -170.707)  (as its 1 face)
+distance(strandbeest.mech.b_T2, strandbeest.mech.floor) = 16.2933mm  at ((-24.7941, 12, -175.707), (-24.7941, 12, -192))  (nearest points on the edge between strandbeest.mech.b_T2.bar0.start (+2) and strandbeest.mech.b_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+== crank 340
+strandbeest.mech.a_T2.hole_F.center = (-101.547mm, -9mm, -183.624mm)  at (-101.547, -9, -183.624)  (as its 1 face)
+distance(strandbeest.mech.a_T2, strandbeest.mech.floor) = 3.37587mm  at ((-101.547, -6, -188.624), (-101.547, -6, -192))  (nearest points on the edge between strandbeest.mech.a_T2.bar0.start (+2) and strandbeest.mech.a_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+strandbeest.mech.b_T2.hole_F.center = (-37.8162mm, 9mm, -165.783mm)  at (-37.8162, 9, -165.783)  (as its 1 face)
+distance(strandbeest.mech.b_T2, strandbeest.mech.floor) = 21.2172mm  at ((-37.8162, 12, -170.783), (-37.8162, 12, -192))  (nearest points on the edge between strandbeest.mech.b_T2.bar0.start (+2) and strandbeest.mech.b_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+== crank 350
+strandbeest.mech.a_T2.hole_F.center = (-94.0624mm, -9mm, -183.554mm)  at (-94.0624, -9, -183.554)  (as its 1 face)
+distance(strandbeest.mech.a_T2, strandbeest.mech.floor) = 3.44565mm  at ((-94.0624, -6, -188.554), (-94.0624, -6, -192))  (nearest points on the edge between strandbeest.mech.a_T2.bar0.start (+2) and strandbeest.mech.a_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)
+strandbeest.mech.b_T2.hole_F.center = (-53.0017mm, 9mm, -157.804mm)  at (-53.0017, 9, -157.804)  (as its 1 face)
+distance(strandbeest.mech.b_T2, strandbeest.mech.floor) = 29.1965mm  at ((-53.0017, 12, -162.804), (-53.0017, 12, -192))  (nearest points on the edge between strandbeest.mech.b_T2.bar0.start (+2) and strandbeest.mech.b_T2.bar1.side[-u] (+1), and on strandbeest.mech.floor.plate.end)

@@ -1,0 +1,16 @@
+# scara: cut list: lengths from cables_ok's records; bands IPC/WHMA-A-620 (+, all -0)
+# warnings: none
+cable	spec	cores	mm2	od mm	free mm	worst pose	bound mm	shortest pose	slack	chain mm	in-chain band	clamps mm	end a	end a mm	end b	end b mm	loop mm	cut mm	band mm	clamp marks from end a	g/m	weight g
+scara.cable_e	CF9_INI_4X034	4	0.34	5 (sourced)	81	-o q1=-3.473deg -o q1=-12deg	1	-o q1=-3.473deg -o q1=-12deg	0.05 (typical)	0		0	JST_XH	10 (typical)	BULKHEAD_XH	20 (typical)	0	120	25		31	3.7
+scara.lead_e	LEAD_17HS19_FIXED	4		4 (typical)	41.7	as built	0	as built		0		0		0 (none: its lead starts there)	JST_XH	10 (typical)	0	1000 (stock: not cut)				
+
+# to buy
+item	quantity	unit
+CF9_INI_4X034	0.14	m
+BULKHEAD_XH	1	terminals
+JST_XH	2	terminals
+# not bought by the metre: scara.lead_e (LEAD_17HS19_FIXED, 1000mm stock lead)
+# metres: each cut plus its A-620 band (a cut may come out that much long, never short); terminals one per cable end, their crimp contacts not listed; ferrules one on each conductor
+
+# chains
+chain	spec	layout	slots	separator	fill

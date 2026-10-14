@@ -121,11 +121,13 @@ def _faces(solved, belt) -> tuple:
             need = width + extra.value
             rule = (f"the belt + {extra.value:g}mm {'flanged' if w.spec.flanged else 'unflanged'}, {need:g}mm (Gates "
                     f"Table 23)")
-        else:
-            need, rule = width, f"the belt's width, {need:g}mm (an idler: aicad's rule)"
+        else:  # an idler, toothed or smooth, on either side of the belt (a CoreXY's back stacks)
+            need = width
+            rule = f"the belt's width, {need:g}mm (an idler: aicad's rule)"
         if w.spec.face < need - 1e-9:
-            return PASS, (f"{w.spec.label}'s face is {w.spec.face:g}mm, under {rule}: the belt rubs its flanges: a "
-                          f"wider face, or allow('belt-face', reason=...)"), "belt-face", w.spec.face * mm
+            rubs = "rubs its flanges" if w.spec.flanged else "overhangs its edge"
+            return PASS, (f"{w.spec.label}'s face is {w.spec.face:g}mm, under {rule}: the belt {rubs}: a wider face, "
+                          f"or allow('belt-face', reason=...)"), "belt-face", w.spec.face * mm
     sprockets = [w.spec.pd for w in belt.wraps if w.spec.teeth] or [w.spec.od for w in belt.wraps]
     small = min(sprockets)
     longest = max(sp.length for sp in solved.path.spans)

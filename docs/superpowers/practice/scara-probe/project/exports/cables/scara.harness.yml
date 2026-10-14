@@ -1,0 +1,60 @@
+{
+  "metadata": {
+    "title": "scara",
+    "notes": "lengths computed by aicad: each cable's cut length"
+  },
+  "connectors": {
+    "scara.link1.join": {
+      "pincount": 4,
+      "type": "JST_XH",
+      "notes": "4 pins, one per core used: aicad's catalogue gives JST_XH no pin count (a 3-pin one: hardware=replace(JST_XH, pins=3))"
+    },
+    "scara.housing_s.exit": {
+      "pincount": 4,
+      "type": "BULKHEAD_XH"
+    },
+    "scara.motor_e.lead": {
+      "pincount": 4,
+      "notes": "4 pins, one per core used: no terminal given"
+    }
+  },
+  "cables": {
+    "scara.cable_e": {
+      "wirecount": 4,
+      "length": 0.12,
+      "type": "CF9_INI_4X034",
+      "shield": false,
+      "gauge": "0.34 mm2"
+    },
+    "scara.lead_e": {
+      "wirecount": 4,
+      "length": 1.0,
+      "type": "LEAD_17HS19_FIXED",
+      "shield": false
+    }
+  },
+  "connections": [
+    [
+      {
+        "scara.link1.join": [1, 2, 3, 4]
+      },
+      {
+        "scara.cable_e": [1, 2, 3, 4]
+      },
+      {
+        "scara.housing_s.exit": [1, 2, 3, 4]
+      }
+    ],
+    [
+      {
+        "scara.motor_e.lead": [1, 2, 3, 4]
+      },
+      {
+        "scara.lead_e": [1, 2, 3, 4]
+      },
+      {
+        "scara.link1.join": [1, 2, 3, 4]
+      }
+    ]
+  ]
+}

@@ -151,14 +151,21 @@ passing; the cut list and harness exported).
 Not checked (R2): the tip's deflection under the cut (the cutter, the carriages, the screw and the frame in series);
 reach with a part removed (the carriage screws go in before the plates carry anything); the feet's M6 studs (a stud
 has no hole for screw_fits).
+
+R2 probe (the stiffness baseline, 2026-10-15): the tip's deflection along X, Y and Z over the working area, from scratch/model.py (a
+beam and spring model of the whole loop, my own: aicad has no tip-deflection check at this commit): the #201 left 1.9, 1.3 and
+0.85 um/N, 57 um at the stated 30N on X. Changed: a 50.8mm stub cutter (STUB_250_2F, wood; STUB_250_1F, aluminium; the
+cradle follows it, 12.7mm down the plate), 20mm uprights (was 15; the X BK10 and motor 5mm out for them, the X screw 415mm), a
+16mm base (was 12), R3 on the base tab's, the foot brackets' and the riser's vertical inside corners. Now 0.96, 0.78 and 0.55
+um/N at worst over the area (scratch/final.txt, exports/tip_deflection_results.txt). 54.6kg.
 """
 from aicad import *
 from aicad import hole
 from aicad.kits import mech
-from aicad.parts import C3D_201, JST_XH, Board, Cable, Clip, DragChain, EndMill, EndMillSpec, Foot, Spindle, cables_ok
+from aicad.parts import JST_XH, Board, Cable, Clip, DragChain, EndMill, EndMillSpec, Foot, Spindle, cables_ok
 
 from lib.router_parts import (BORE_Z, BRACKET_Y, CAP_X, CHAIN, CHAIN_SPEC, COLLET, CONTROLLER, RISER_TAPS_Y, SPOIL_T,
-                              CableMast, ChainRiser, ClampCap, ControllerTray, FootBracket, Spoilboard, Table, Upright,
+                              STUB_1F, STUB_2F, CableMast, ChainRiser, ClampCap, ControllerTray, FootBracket, Spoilboard, Table, Upright,
                               XPlate, ZPlate, cradle_x)
 from lib.stage import BK_SETBACK, CARRIAGE_TOP, DEPTH, MOTOR_FACE, TOP, Bed, MotorPlate, Stage
 
@@ -168,11 +175,14 @@ Y_Z = DEPTH                        # the Y bed's floor on the base's top
 X_Y = 134 * mm                     # the beam's front face (the X rails' plane) in y: the spindle's axis over y = 0
 X_Z = 272.5 * mm                   # the X rails' centre height: the tip 1mm into the spoilboard at Z's low end
 SPOIL_TOP = Y_Z + TOP + SPOIL_T    # 90mm: the spoilboard's top over the base's
-UP_L = -250 * mm                   # the left upright's outer face (15mm: its inner face the beam's end, at -235)
-UP_R = 150 * mm + BK_SETBACK + MOTOR_FACE   # the right upright's outer face: X's motor plate, the motor's face
+UP_T = 20 * mm                     # R2: both uprights' thickness (was 15: the gantry's sway along X goes with t cubed)
+X_BK_AT = BK_SETBACK + UP_T - 15 * mm  # R2: the X BK10 and motor 5mm out, so the thicker right upright keeps the beam's end
+UP_L = -235 * mm - UP_T            # the left upright's outer face (its inner face the beam's end, at -235)
+BASE_T = 16 * mm                   # R2: the base plate (was 12): the loop of every cut closes through it
+UP_R = 150 * mm + X_BK_AT + MOTOR_FACE   # the right upright's outer face: X's motor plate, the motor's face
 CHAIN_Y = 60 * mm                  # the chain's lower run on the beam's top, its tray (X frame: the rib's face, y 60)
 CHAIN_Z = -26.5 * mm               # across the beam's 53mm top, in its middle
-BASE_X0, BASE_X1 = -295 * mm, 290 * mm
+BASE_X0, BASE_X1 = -300 * mm, 295 * mm
 BASE_Y0, BASE_Y1 = -272 * mm, 272 * mm  # W2: 10mm more at the front, for X's clips
 FEET = [(-270 * mm, -240 * mm), (266 * mm, -240 * mm), (-270 * mm, 250 * mm), (0 * mm, 250 * mm), (266 * mm, 250 * mm)]
 Y_MOUNTS = (120 * mm, 215 * mm)    # the Y bed's floor screws into the base, along the Y travel, ±60 across
@@ -242,7 +252,7 @@ class ZStage(Stage):
     plate_len: Length = 150 * mm
     plate_width: Length = 165 * mm
     bk_at = 43 * mm         # at Z's low end the BK10's screws clear the spindle's top with a plain key (by 4.5mm)
-    end_mill: EndMillSpec = C3D_201   # the cutter: the cradle follows its stickout (lib/router_parts.cradle_x)
+    end_mill: EndMillSpec = STUB_2F   # the cutter: the cradle follows its stickout (lib/router_parts.cradle_x)
     accel = 500 * mm / s ** 2
     speed = 20 * mm / s
     cut = CUT
@@ -295,12 +305,14 @@ class XStage(Stage):
     cs: Length = 100 * mm
     rail_len: Length = 450 * mm
     rail_y: Length = 46 * mm
-    screw_len: Length = 410 * mm
+    screw_len: Length = 415 * mm      # R2: 5mm longer, the BK10 being 5mm out (the BF10 stays where it was)
     plate_len: Length = 150 * mm
     plate_width: Length = 245 * mm
     z_pos: Length = 0 * mm
-    end_mill: EndMillSpec = C3D_201
-    mp_t = 15 * mm
+    end_mill: EndMillSpec = STUB_2F
+    mp_t = UP_T
+    bk_at = X_BK_AT
+    bed_screw_len = 25 * mm  # the right upright's M5 into the beam's end: UP_T less the head's seat, 12mm of tap
     left_ext = 10 * mm
     cut = CUT
     motor_turn = -90 * deg  # W1 Step 7: its lead leaves toward the front, to the junction on the upright's front face
@@ -349,6 +361,19 @@ class XStage(Stage):
     def extra_ports(self):
         self.port("z", self.z)
         self.port("ztravel", self.z.travel)
+        self.port("z_plate", self.z.plate)   # R2 probe: the stiffness paths name them
+        self.port("z_bed", self.z.bed)
+        self.port("z_screw", self.z.screw)
+        self.port("z_nut", self.z.nut)
+        self.port("z_mplate", self.z.mplate)
+        self.port("z_carriages", self.z.carriages)
+        self.port("z_rails", self.z.rails)
+        self.port("z_cap_a", self.z.cap_a)
+        self.port("z_cap_b", self.z.cap_b)
+        self.port("z_coupler", self.z.coupler)
+        self.port("z_bk", self.z.bk)
+        self.port("z_bf", self.z.bf)
+        self.port("z_motor_part", self.z.motor)
         self.port("cutter", self.z.cutter)
         self.port("spindle", self.z.spindle)
         self.port("chain", self.chain)
@@ -386,11 +411,15 @@ class Base(Part):
     material = "aluminium_6061"
 
     def build(self):
-        self.plate = Box(BASE_X1 - BASE_X0, BASE_Y1 - BASE_Y0, 12 * mm).at(
-            (BASE_X0 + BASE_X1) / 2, (BASE_Y0 + BASE_Y1) / 2, -12 * mm)
+        self.plate = Box(BASE_X1 - BASE_X0, BASE_Y1 - BASE_Y0, BASE_T).at(
+            (BASE_X0 + BASE_X1) / 2, (BASE_Y0 + BASE_Y1) / 2, -BASE_T)
         # W2 fix E2: a tab 12mm out of the front edge under x_cable_c1, whose 28mm footprint fits nowhere between the
         # edge and Y's bed (y -250) on X's run
-        self.tab = Box(TAB[0], TAB[1], 12 * mm).at(X_C1, BASE_Y0 - TAB[1] / 2, -12 * mm)
+        self.tab = Box(TAB[0], TAB[1], BASE_T).at(X_C1, BASE_Y0 - TAB[1] / 2, -BASE_T)
+        # R2: the tab's two inside corners with the front edge are vertical inside corners a milling cutter cannot leave
+        # square: R3 (a 6mm end mill's radius; about 1.3 x 3 = 4mm would be the textbook, R3 is its radius)
+        self.tab_root = Fillet(3 * mm, edges_between=(self.plate.front, self.tab.left))
+        self.tab_root_r = Fillet(3 * mm, edges_between=(self.plate.front, self.tab.right))
         self.top = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
         self.y_taps = Holes(hole.tapped(M5), 10 * mm,
                             at=[xyz(x=sx * 60 * mm, y=sy * y) for y in Y_MOUNTS for sx in (-1, 1) for sy in (-1, 1)]
@@ -404,7 +433,7 @@ class Base(Part):
         self.tray_taps = Holes(hole.tapped(M4), 8 * mm,
                                at=[xyz(x=tx + sx * 42 * mm, y=ty + sy * 55 * mm) for sx in (-1, 1) for sy in (-1, 1)]
                                ).through(self.top)
-        self.under = Datum.frame(at=(0 * mm, 0 * mm, -12 * mm), normal="-z")
+        self.under = Datum.frame(at=(0 * mm, 0 * mm, -BASE_T), normal="-z")
         self.foot_taps = Holes(hole.tapped(M6), 10 * mm, at=[xyz(x=x, y=y) for x, y in FEET]).through(self.under)
         for name, (at, n) in BASE_JOINS.items():
             setattr(self, f"{name}_frame", Datum.frame(at=at, normal=n))
@@ -417,14 +446,14 @@ class Router(Assembly):
     z_pos: Length = 0 * mm
     x_pos: Length = 0 * mm
     y_pos: Length = 0 * mm
-    end_mill: EndMillSpec = C3D_201
+    end_mill: EndMillSpec = STUB_2F
 
     def build(self):
         self.base = Base()
-        self.feet = Foot("NEWPORT_M_SA2_FT_70").at_each([Pose(x, y, -12 * mm) for x, y in FEET])
+        self.feet = Foot("NEWPORT_M_SA2_FT_70").at_each([Pose(x, y, -BASE_T) for x, y in FEET])
         self.y = YStage(pos=self.y_pos).at(0 * mm, 0 * mm, Y_Z, turn=90 * deg)
         self.x = XStage(z_pos=self.z_pos, pos=self.x_pos, end_mill=self.end_mill).at(0 * mm, X_Y, X_Z, axis="-y")
-        self.left = Upright(x=UP_L, axis_z=X_Z, height=X_Z + 70 * mm)
+        self.left = Upright(x=UP_L, t=UP_T, axis_z=X_Z, height=X_Z + 70 * mm)
         self.brackets_l = FootBracket().at_each([Pose(UP_L, y, 0 * mm, 180 * deg) for y in BRACKET_Y])
         self.brackets_r = FootBracket().at_each([Pose(UP_R, y, 0 * mm) for y in BRACKET_Y])
         self.tray = ControllerTray().at(*TRAY_AT, 0 * mm, turn=90 * deg)
@@ -441,7 +470,7 @@ class Router(Assembly):
         # builds clean too. The foot's UP_L + 30: 10mm nearer the upright (UP_L + 20) the span down from the drop runs
         # into the upright; y 110 to 170 and UP_L + 60 build clean
         self.drop = Clip("HT_MB4A", on=self.left, face="+x", at=xyz(y=205 * mm, z=285 * mm), along="z", fix="screw")
-        self.foot = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=UP_L + 30 * mm, y=140 * mm), along="y",
+        self.foot = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=UP_L + UP_T + 15 * mm, y=140 * mm), along="y",
                          fix="screw")
         self.z_cable = Cable("CF10_4X05C", ends=(self.x.riser.z_join, self.tray.z_motor),
                              via=[self.x.chain, self.x.beam_clip, self.drop, self.foot])
@@ -492,7 +521,7 @@ class Router(Assembly):
         yield mech.covers(self.x.cutter.tip, area, by=[x, y, z], on=self.y.spoil)
         yield feet_ok(self)
         yield from cables_ok(self, by=[x, y, z])
-        yield screw_fits(M5, 20 * mm, through=self.left.bed_screws, into=self.x.bed.left_taps)
+        yield screw_fits(M5, 25 * mm, through=self.left.bed_screws, into=self.x.bed.left_taps)
         yield reach(self.left.bed_screws)
         for i, tag in enumerate("ab"):  # each foot bracket: two M5 across into its upright, two down into the base
             left, right = self.brackets_l[i], self.brackets_r[i]

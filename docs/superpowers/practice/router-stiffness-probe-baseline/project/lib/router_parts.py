@@ -4,7 +4,7 @@ from dataclasses import replace
 
 from aicad import *
 from aicad import hole
-from aicad.parts import C3D_201, FERRULE_05, FERRULE_15, JST_XH, MKS_DLC32, collet, drag_chain, stickout
+from aicad.parts import C3D_201, FERRULE_05, FERRULE_15, JST_XH, MKS_DLC32, EndMillSpec, collet, drag_chain, stickout
 
 from lib.stage import CARRIAGE_TOP, TOP, Plate
 
@@ -18,6 +18,14 @@ BORE_Z = TOP + CRADLE_H     # 56mm: the spindle's axis over the Z rails' plane
 CAP_X = 35 * mm             # the two clamp caps, ± this along the spindle from the cradle's centre
 COLLET = collet("ERM11")    # the DC52's collet
 DESIGN_STICKOUT = stickout(C3D_201, COLLET)   # 45.5mm: the #201 the layout's heights are set for (X_Z, the tip)
+# R2 (tip stiffness): the cutter is a 1/4in STUB, 50.8mm (2in) overall with 12.7mm of flute: 32.8mm out of the ERM11
+# against the #201's 45.5, its tip deflecting about 0.4 as much under the same force (scratch/model.py). Stub 1/4in
+# carbide mills of this size are catalogue items (e.g. Alfa Tools SCS61347: 1/4 x 1/4 x 1/2 LOC x 2in OAL, 2 flutes,
+# freertool.com); the geometry here is that, the part number the buyer's. 2 flutes for wood, 1 flute for aluminium.
+STUB_2F = EndMillSpec(name="STUB_250_2F", shank=6.35 * mm, d=6.35 * mm, flute_l=12.7 * mm, oal=50.8 * mm, flutes=2,
+                      source="Alfa Tools SCS61347 geometry (1/4 x 1/2in LOC x 2in OAL, 2 flute stub): freertool.com/products/scs61347")
+STUB_1F = EndMillSpec(name="STUB_250_1F", shank=6.35 * mm, d=6.35 * mm, flute_l=12.7 * mm, oal=50.8 * mm, flutes=1,
+                      source="assumed: the same stub with one flute, for aluminium (typical)")
 CLAMP_Y = 34 * mm           # each cap's two M5, ± this across the spindle
 BRACKET_Y = (125 * mm, 235 * mm)   # the foot brackets along y, on each upright
 
@@ -147,6 +155,7 @@ class ChainRiser(Part):
         self.shelf = Box(66 * mm, far - self.plate_v, 6 * mm).at(-33 * mm, (far + self.plate_v) / 2, under - 6 * mm)
         leg_w = under - 6 * mm - (self.screw_w - 14 * mm)
         self.leg = Box(66 * mm, 6 * mm, leg_w).at(-33 * mm, self.plate_v + 3 * mm, self.screw_w - 14 * mm)
+        self.corner = Fillet(3 * mm, edges_between=(self.shelf.bottom, self.leg.back))   # R2: R3 for the 6mm mill
         self.pad = Box(12 * mm, 12 * mm, 4.5 * mm).at(-60 * mm, SLOT_Z, under)
         self.seat_frame = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+x")
         self.port("seat", self.seat_frame)
@@ -177,19 +186,20 @@ class CableMast(Part):
 
 
 class Upright(Part):
-    """The left gantry upright, a 15 x 160 plate as tall as the beam's top (stock 15mm plate, one setup and a flip):
-    four M5 counterbored from its outside into the beam's end, four M5 taps on its outside for the two foot brackets.
-    Its outer face at x = `x`; the beam's axis `axis_z` over the base. W2: the chain cables' clip on its inner face
+    """The left gantry upright, a `t` x 160 plate (R2: 20 x 160, was 15) as tall as the beam's top (stock `t` plate, one
+    setup and a flip): four M5 counterbored from its outside into the beam's end, four M5 taps on its outside for the
+    two foot brackets. Its outer face at x = `x`; the beam's axis `axis_z` over the base. W2: the chain cables' clip on its inner face
     behind the beam is the router's (`drop`, an HT_MB4A screwed into it)."""
 
     process = "cnc"
     material = "aluminium_6061"
     x: Length = -250 * mm
+    t: Length = 15 * mm
     axis_z: Length = 272.5 * mm
     height: Length = 342.5 * mm
 
     def build(self):
-        self.body = Box(15 * mm, 160 * mm, self.height).at(self.x + 7.5 * mm, 180 * mm, 0 * mm)
+        self.body = Box(self.t, 160 * mm, self.height).at(self.x + self.t / 2, 180 * mm, 0 * mm)
         self.face = Datum.frame(at=(self.x, 0 * mm, 0 * mm), normal="-x")
         self.bed_screws = Holes(hole.clearance(M5, seat="counterbore"),
                                 at=[xyz(y=y, z=self.axis_z + dz) for y in (144 * mm, 164 * mm)
@@ -214,6 +224,9 @@ class FootBracket(Part):
                           at=[xyz(x=26 * mm, y=-12 * mm), xyz(x=26 * mm, y=12 * mm)]).through(self.foot.top)
         self.across = Holes(hole.clearance(M5, seat="counterbore"),
                             at=[xyz(y=-12 * mm, z=24 * mm), xyz(y=12 * mm, z=24 * mm)]).through(self.leg.right)
+        # R2: the L's inside corner is a vertical inside corner in the setup that cuts the profile (the 50mm stock
+        # standing on its edge in the vice): R3, a 6mm end mill's radius
+        self.corner = Fillet(3 * mm, edges_between=(self.foot.top, self.leg.right))
 
 
 CONTROLLER = replace(MKS_DLC32, name="CTRL_100x75", length=100 * mm, width=75 * mm,

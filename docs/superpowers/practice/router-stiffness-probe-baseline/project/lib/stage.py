@@ -82,6 +82,7 @@ class Bed(Part):
         self.ribs = Box(length, RIB_W, TRENCH_DEPTH).at_each(
             [Pose(cx, self.rail_y, -TRENCH_DEPTH), Pose(cx, -self.rail_y, -TRENCH_DEPTH)])
         self.rail_plane = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
+        self.port("rail_mid", self.rail_plane)   # R2 probe: where a cut's load is put on the bed
         xs = [h - self.rail_len / 2 for h in MGN12.holes(self.rail_len)]
         self.taps_a = Holes(hole.tapped(M3), 8 * mm, at=[xyz(x=x, y=self.rail_y) for x in xs]).through(self.rail_plane)
         self.taps_b = Holes(hole.tapped(M3), 8 * mm, at=[xyz(x=x, y=-self.rail_y) for x in xs]).through(self.rail_plane)
@@ -210,6 +211,7 @@ class Stage(Assembly):
     speed = 100 * mm / s
     cut = 30 * N                # the cutting force designed to (parts/router.py has cutting_force's working)
     counter = None              # a counterbalance's lift along the slide
+    bed_screw_len = 16 * mm     # the motor plate's M5 into the bed's end (R2: the X plate is thicker, its own)
 
     def layout(self):
         x_bk = self.stroke / 2 + self.bk_at
@@ -286,7 +288,7 @@ class Stage(Assembly):
         yield screw_fits(M6, 35 * mm, through=self.bk.holes, into=self.bed.bk_taps)        # Ø6.6 under Ø10.8 x 5
         yield screw_fits(M6, 35 * mm, through=self.bf.holes, into=self.bed.bf_taps)
         yield screw_fits(M4, 12 * mm, through=self.motor.screw_holes, into=self.mplate.motor_taps)  # Ø5.0: M4
-        yield screw_fits(M5, 16 * mm, through=self.mplate.bed_screws, into=self.bed.end_taps)
+        yield screw_fits(M5, self.bed_screw_len, through=self.mplate.bed_screws, into=self.bed.end_taps)
         ends = any_of([self.slide.to(p) for p in (-self.stroke / 2, 0 * mm, self.stroke / 2)])
         yield reach(self.rails[0].holes, at=ends)
         yield reach(self.rails[1].holes, at=ends)

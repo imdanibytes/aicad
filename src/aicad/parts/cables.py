@@ -6,9 +6,10 @@ circle of its od swept along the path. Pure Python.
                          via=[self.x.chain, self.left.clip_a])
 
 `ends` are two frame ports: the cable leaves each along its n (a junction, a port one cable ends at and another
-starts at, joins the two: the run goes on through it along its n). `via` lists, in order from `ends[0]`, the clips it
-is tied to (frame ports, n the way it runs through them: it passes along n or −n, whichever turns less as built) and
-the drag chains it rides (`aicad.parts.DragChain`: entered by the bracket nearer the stop before it)."""
+starts at, joins the two: the run goes on through it along its n, lead to chain; pointed back, the cable turns back
+there). `via` lists, in order from `ends[0]`, the clips it is tied to (frame ports, n the way it runs through them: it
+passes along n or −n, whichever turns less as built) and the drag chains it rides (`aicad.parts.DragChain`: entered by
+the bracket nearer the stop before it)."""
 import math
 from dataclasses import dataclass
 

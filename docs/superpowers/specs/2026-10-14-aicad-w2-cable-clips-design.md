@@ -1,6 +1,6 @@
 # W2: Cable clips and their mounts
 
-**Status:** draft 2026-10-14, for the user's review. The user proposed it on 2026-10-13, looking at W1's router render ("the wires look real good"): "we can route the wires using wire clips, i.e. the model adds wire clips and says the wires should go through these clips and also create some mounting for the clips like some plastic mushroom push pins thingys or adhesive to hold the wires or something else". They put it right after W1 and before R2. It feeds the router's finish line, F1's fab pack: real clips in the bill of materials and real mount features in the parts. It rests on:
+**Status:** approved 2026-10-14; the user answered its four open questions (below). The user proposed it on 2026-10-13, looking at W1's router render ("the wires look real good"): "we can route the wires using wire clips, i.e. the model adds wire clips and says the wires should go through these clips and also create some mounting for the clips like some plastic mushroom push pins thingys or adhesive to hold the wires or something else". They put it right after W1 and before R2. It feeds the router's finish line, F1's fab pack: real clips in the bill of materials and real mount features in the parts. It rests on:
 - **The research:** `docs/superpowers/research/reports/Cable clips and their mounts.md`, its notes (`clip_catalogue.md`, `mount_features.md`, `support_spacing.md`) and its Fact-check. Two checkers read about 275 claims and fixed 23. Where this spec uses a figure they could not open (the IET table, HT's T18R), it says so.
 - **W1** (`docs/superpowers/specs/2026-10-13-aicad-w1-cable-runs-design.md`, its plan's Decisions and its Outcome). Today a clip is a `Datum.frame` port. `seated` holds it at most d/2 + 1mm off its part (W1 Decision 42). Every free span gets 5% slack (`cable_rules.SLACK`). Arcs are laid at k·d on the cable's centre line.
 - **The probes:**
@@ -13,13 +13,13 @@
   - W1's chain layout lays every cable that rides a chain (`kernel/cable_checks.chain_layout`);
   - R2's draft offers a `reach` state only once it passes every check.
 
-## Open questions for the user
+## The user's answers (2026-10-14)
 
-Each has a recommendation, which the spec assumes until the user answers.
-1. **How far aicad goes toward placing clips** (§8). *Recommendation:* propose positions and rows, each checked, as lines to paste. Add placing on request (`Cable(..., clips=)`) later, if the after-probe still spends calls placing clips.
-2. **The bend radius on free spans** (§6). *Recommendation:* read the maker's radius to the cable's inner surface, R = k·d + D/2, as the research advises. It changes W1's routes by d/2 a turn. Chains keep igus's own rule, so no chain is lost.
-3. **The span limit for cables up to 9mm** (§7). *Recommendation:* fail at the IET table's 250mm horizontal (extrapolated from flat cable). `span=` states another limit, never past FAA's 610mm.
-4. **The after-probe's baseline** (§13). *Recommendation:* compare with probe b, not a fresh baseline on master (about $25 and 2 hours). Probe b ran before W1's last fix batches, so its build times aren't compared.
+The draft's four open questions, answered by the user on 2026-10-14:
+1. **How far aicad goes toward placing clips** (§8): **propose, don't place.** aicad proposes positions and rows, each checked, as lines to paste. Placing on request (`Cable(..., clips=)`) waits until an after-probe still spends calls placing clips.
+2. **The bend radius on free spans** (§6): **to the cable's inner surface,** R = k·d + D/2, as the research advises. It changes W1's routes by d/2 a turn. Chains keep igus's own rule.
+3. **The span limit for cables up to 9mm** (§7): **fail at the IET table's 250mm horizontal** (extrapolated from flat cable). `span=` states another limit, never past FAA's 610mm.
+4. **The after-probe's baseline** (§13): **a fresh baseline on master,** not probe b (the user's choice over the recommendation). It runs probe b's brief word for word on master `bab36a7b`, before W2 merges, from the same starting project (`examples/router` at `bc1ceddf^1`, no cables): `docs/superpowers/practice/cable-probe-baseline-w2/`. W2's after-probe gets the same brief and starting project, and its build times are compared too.
 
 ## Why
 
@@ -313,7 +313,7 @@ When a still span is too long, its `span` line proposes clips, as R2's draft has
 3. place on request: `Cable(..., clips="HT_MB4A")` fills the cable's too-long still spans with that row, mounts included;
 4. place unasked.
 
-W2 builds level 2 (open question 1):
+W2 builds level 2 (the user's answer 1):
 - a clip cuts a hole in a part the agent owns, so it should be a line the agent reads;
 - which face and which family to use are design choices;
 - proposals checked as R2's are can be trusted.
@@ -421,13 +421,13 @@ Across the two machines there is at least one of each: a screwed base tapped in 
    - The router stays within the budget.
    - Both cut lists list the clips, ties and screws.
 4. **Discovery:** `aicad help clips`, `aicad catalog clip` and `aicad catalog tie` cover it. Every refusal names its fix. A span's proposal can be pasted as printed.
-5. **The after-probe:** one fresh agent on the cable probe's brief (`docs/superpowers/practice/cable-probe/BRIEF.md`), unchanged, with `examples/router` off limits as for probe b. It:
+5. **The after-probe:** one fresh Sonnet agent on the W2 baseline's brief (`docs/superpowers/practice/cable-probe-baseline-w2/BRIEF.md`, probe b's task word for word), unchanged, from the same starting project, with `examples/router` and the earlier probes off limits. It:
    - uses catalogue clips, and models no clip as a part of its own;
    - leaves no still span over its limit, or states `span=` with a reason;
    - shares clips where cables run together;
    - learns the slot positions from aicad, not from errors;
-   - needs fewer calls than probe b's 97 (`evals/probe_runs.py`), with no clip, slot or span stuck point (limit switches aside);
-   - reports its tokens by kind and its API-equivalent cost, beside probe b's $25.
+   - needs fewer calls than the baseline (`evals/probe_runs.py`), with no clip, slot or span stuck point (limit switches aside), and its build times are set beside the baseline's;
+   - reports its tokens by kind and its API-equivalent cost, beside the baseline's (and probe b's $25).
 
 ## Decisions
 
@@ -442,7 +442,7 @@ Across the two machines there is at least one of each: a screwed base tapped in 
 - **k·d + D/2 on free spans; igus's own rule in chains.** It is the research's conservative reading, and it covers single cables and bundles in one formula. Applying it in chains too would take series 08 off the router for no gain: igus pairs its own chain and cable numbers.
 - **Bundles by Glenair, on one axis, with a lane bound.** Glenair publishes the method. Laying lanes inside a bundle would be geometry with no source. The bound keeps the cut never short, and sweeping at D keeps `clear` honest.
 - **The smallest member's span row.** The IET table rises with diameter, likely because a thicker cable is stiffer (the research's inference). A loose bundle is not one stiff cable.
-- **Propose, don't place,** pending open question 1 (§8).
+- **Propose, don't place** (§8; the user's answer 1).
 - **One check call.** W1's `cables_ok` gains the clip rules: a clip exists for its cables, and the span rules need their paths. A separate `clips_ok` could be forgotten.
 - **Slot ports are for reading and placing, not routing.** The chain section already ends at the slot. A waypoint there would repeat W1 Decision 39's bug at the moving end.
 - **Families neither machine uses stay, as data and fixtures, and split first.** Each is a table row and one mount branch, and agents building on extrusion and sheet need them. If the plan grows, they are the cheapest to defer.

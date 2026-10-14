@@ -451,3 +451,88 @@ def test_cables_ok_says_its_clip_rules_and_down():
     doc = " ".join(cables_ok.__doc__.split())
     assert all(rule in doc for rule in ("fits", "tie", "mount", "adhesive", "hold")), doc
     assert "down" in doc and "gravity" in doc and "each catalogue clip" in doc, doc
+
+
+# --- W2 fix batch D: the requirements T6 I3 found untested -----------------------------------------------------------
+
+def test_a_bundle_over_95_percent_of_its_window_warns_and_names_a_row_that_holds_it_well():
+    """T6 I3: three 9mm cables (2.2 x 9 = 19.8mm, Glenair) in HT_RB20's 20mm: 99%, clip-fit, naming the next row;
+    built, that row's fits rule passes without the warning."""
+    import re
+
+    near = _rules(row="HT_RB20", fix="adhesive", ods=("9", "9", "9"))["fits"]
+    assert near.passed and near.warns == "clip-fit" and "over 95% of it" in near.message, near.message
+    named = re.search(r"limit\): ([A-Z][A-Z0-9_]+)", near.message)
+    assert named and named[1] != "HT_RB20", near.message
+    fits = _rules(row=named[1], fix=None, ods=("9", "9", "9"))["fits"]
+    assert fits.passed and fits.warns is None, fits.message
+
+
+class Low(Plate):
+    """The junctions 300mm under the plate's top: the span from the clip to each falls about 60deg."""
+
+    def build(self):
+        self.body = Box(400 * mm, 120 * mm, self.t).at(0 * mm, 0 * mm, -self.t)
+        for i, y in enumerate((-10, 0, 10)):
+            setattr(self, f"t{i}_frame", Datum.frame(at=(-190 * mm, y * mm, 20 * mm), normal="+x"))
+            self.port(f"t{i}", getattr(self, f"t{i}_frame"), hardware=FERRULE_15)
+            setattr(self, f"j{i}_frame", Datum.frame(at=(190 * mm, y * mm, -300 * mm), normal="-x"))
+            self.port(f"j{i}", getattr(self, f"j{i}_frame"), hardware=JST_XH)
+
+
+class Down(Bench):
+    down = "-z"
+
+    def checks(self):
+        yield from cables_ok(self, by=[], down=self.down)
+
+
+def _down(**attrs) -> dict:
+    result = build(type("D", (Down,), attrs)())
+    assert not [d for d in result.diagnostics if d.level == "error"], [d.message for d in result.diagnostics]
+    return {c.name.removeprefix("cables_ok(c): "): c for c in result.checks if c.name.startswith("cables_ok(c):")}
+
+
+def test_a_span_hanging_from_an_adhesive_clip_warns():
+    """T6 I3 (W2 spec §7, FAA 11-146): a span falling steeper than 45deg from an adhesive clip warns clip-adhesive,
+    offering fix="both" or a screwed base (each built: no warning); a level one does not; down= says which way is
+    down (along x, the level spans are the ones that fall)."""
+    hang = _down(plate=Low, row="HT_MB3A", fix="adhesive")["adhesive"]
+    assert hang.warns == "clip-adhesive" and "falling 59deg, hangs from it" in hang.message and \
+        'fix="both"' in hang.message and "a screw base (" in hang.message, hang.message
+    both = _down(plate=Low, row="HT_MB3A", fix="both")["adhesive"]
+    assert both.warns is None and "its screw holds it" in both.message, both.message
+    assert _down(row="HT_MB3A", fix="adhesive")["adhesive"].warns is None  # level spans
+    sideways = _down(row="HT_MB3A", fix="adhesive", down="+x")["adhesive"]
+    assert sideways.warns == "clip-adhesive" and "hangs from it" in sideways.message, sideways.message
+
+
+def test_cables_ok_refuses_a_down_that_is_no_direction():
+    """T6 I3: down= that names no direction fails cables_ok at its call, bad-check-args, saying what it takes."""
+    [check] = build(type("D", (Down,), {"down": "sideways"})()).checks
+    assert not check.passed and check.code == "bad-check-args" and "cables_ok down is gravity in this assembly's " \
+        "axes (\"-z\", or a vector)" in check.message, check.message
+
+
+def test_a_tie_whose_range_misses_the_bundle_fails_naming_a_tie_that_holds_it():
+    """T6 I3, fix A's re-review m5 (`_tie`'s offer end to end): a tie of your own closing round 1 to 6mm on a 9mm
+    cable fails naming tie="HT_T50R" (its range 1.5 to 50mm, within HT_MB4A's 5.4mm G), never itself; with it, the
+    tie rule passes."""
+    from aicad.parts import TieSpec
+
+    small = TieSpec("SMALL_TIE", 2.4 * mm, 1.0 * mm, bundle=(1.0 * mm, 6.0 * mm), source="my sheet")
+
+    class Tied(Bench):
+        tie = small
+
+        def build(self):
+            self.base = self.plate()
+            self.c = Clip(self.row, on=self.base, face="+z", at=xyz(x=0 * mm, y=0 * mm), along="x", fix=self.fix,
+                          tie=self.tie)
+            self.cable0 = Cable(CABLES["9"], ends=(self.base.j0, self.base.t0), via=[self.c])
+
+    tie = {c.name: c for c in build(Tied()).checks}["cables_ok(c): tie"]
+    assert not tie.passed and "a 9mm bundle is beyond SMALL_TIE's 1mm to 6mm" in tie.message and \
+        tie.message.endswith(': tie="HT_T50R"'), tie.message
+    fixed = {c.name: c for c in build(type("T", (Tied,), {"tie": "HT_T50R"})()).checks}["cables_ok(c): tie"]
+    assert fixed.passed, fixed.message

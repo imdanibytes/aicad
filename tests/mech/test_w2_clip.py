@@ -574,3 +574,75 @@ def test_the_refusals_at_a_clip_line_choose_their_rows_by_the_helper(monkeypatch
         seen.clear()
         assert said in _refused(body)
         assert seen and all(c.wall is None for c in seen), seen
+
+
+# --- W2 fix batch D: T7 m2, I3 (the kernel fixes Task 7 made, each with its own test) ------------------------------
+
+def _overhangs(result, path: str) -> list:
+    return [d for d in result.diagnostics if d.code == "potential-overhang" and d.path == path]
+
+
+def test_a_mounts_short_roof_is_a_bridge_and_a_wide_one_is_reported():
+    """T7 m2 (Decision 12): the lint leaves out a clip mount's roof only up to a short bridge's 10mm (the fdm guide's
+    "about 10mm", `kernel.holes.CLIP_BRIDGE_MAX`): a printed tie slot's channel (2.9mm across) prints; a fir tree's
+    back pocket in a 12mm printed plate roofs 10.9mm, which is reported, naming the mount."""
+    class Slotted(Assembly):
+        def build(self):
+            self.plate = Plate(t=12 * mm)
+            self.c = Clip("TIE_SLOT", on=self.plate, face="+z", at=xyz(x=0 * mm, y=0 * mm), along="x")
+
+    result = build(Slotted())
+    assert not [d for d in result.diagnostics if d.level == "error"], result.diagnostics
+    assert _overhangs(result, "slotted.plate") == [], _overhangs(result, "slotted.plate")
+    result = build(type("P", (OnAPlate,), {"row": "HT_157_04130", "t": 12.0})())
+    [found] = _overhangs(result, "p.plate")
+    assert "c_mount" in found.message, found.message
+
+
+def test_shared_bundle_is_the_cables_through_both_clips():
+    """T7 I3, Decision 18: a span between two catalogue clips is shared by the cables through both (sp and z, 16mm,
+    when y joins at b only); one cable through both shares nothing; a span to a bare stop is no bundle's."""
+    from aicad.parts.cables import shared_bundle
+
+    from tests.mech.test_w2_bundle import Joining
+
+    rig = Joining()
+    rig.record()
+
+    def held(c):
+        return ("held", None, None, c.width, c)
+
+    D, both = shared_bundle(held(rig.a), held(rig.b))
+    assert {c.name for c in both} == {"sp", "z"} and D == pytest.approx(16.0)
+    assert shared_bundle(held(rig.a), ("port", None)) is None
+
+    class One(Assembly):
+        def build(self):
+            self.base, self.upright = Base(), Upright()
+            self.a = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=60 * mm, y=0 * mm), along="x", fix="screw")
+            self.b = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=-60 * mm, y=0 * mm), along="x", fix="screw")
+            self.cable = Cable("CF9_4X05", ends=(self.upright.j, self.base.t), via=[self.a, self.b])
+
+    one = One()
+    one.record()
+    assert shared_bundle(held(one.a), held(one.b)) is None
+
+
+def test_a_sweep_leaves_out_a_tie_slot_and_keeps_a_drawn_clip():
+    """T7 I3: `_units` and `_leaves` (a sweep's units) drop a printed tie slot (no body: its slots are its host's) and
+    keep a clip with one (HT_MB4A); `sits_on` counts a clip's host among the parts its cable stop sits on."""
+    from aicad.kits.mech.checks import _leaves, _units
+    from aicad.parts.cable_checks import sits_on
+
+    class Both(Assembly):
+        def build(self):
+            self.base = Base()
+            self.plate = Plate().at(0 * mm, 160 * mm, 0 * mm)
+            self.mb = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=0 * mm, y=0 * mm), along="x", fix="screw")
+            self.slot = Clip("TIE_SLOT", on=self.plate, face="+z", at=xyz(x=0 * mm, y=0 * mm), along="x")
+
+    rig = Both()
+    rig.record()
+    assert {p.name for p in _units(rig)} == {"base", "plate", "mb"}
+    assert [p.name for p in _leaves((rig.slot, rig.mb))] == ["mb"]
+    assert {p.name for p in sits_on(rig.mb.ports["cable"], rig)} >= {"mb", "base"}

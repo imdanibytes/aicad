@@ -309,8 +309,16 @@ def test_its_cut_list_exports(router, tmp_path):
         buy
     assert f"8 M3 screws for the mounts, length to suit (each HT_MB4A's base + 3 to 6mm" in doc
     marks = {r.split("\t")[0]: r.split("\t")[head.index("clips from end a")] for r in text.split("\n\n")[0].splitlines()[3:]}
-    assert re.fullmatch(r"x\.sp_clip [\d.]+mm; x\.beam_clip [\d.]+mm; drop [\d.]+mm; foot [\d.]+mm",
-                        marks["router.sp_cable"]), marks
+    # W2 fix D (T7 I3): each clip once, in order from end a, its mark rising and inside the cable's cut
+    for path, said in marks.items():
+        if not said:
+            continue
+        got = [m.rpartition(" ") for m in said.split("; ")]
+        at = [float(mm.removesuffix("mm")) for _, _, mm in got]
+        assert len({name for name, _, _ in got}) == len(got) and at == sorted(at) and 0 < at[0] and \
+            at[-1] < cuts[path], (path, said, cuts[path])
+    assert [m.rpartition(" ")[0] for m in marks["router.sp_cable"].split("; ")] == \
+        ["x.sp_clip", "x.beam_clip", "drop", "foot"], marks
     needs = [re.search(r"([\d.]+)mm needed", c.message)[1] for n in ("z_lead", "x_lead", "y_lead")
              for c in _checks(router, f"cables_ok({n}): reaches")]
     said = f"come ({cuts['router.z_lead']:g}mm; {needs[0]}, {needs[1]} and {needs[2]}mm used"

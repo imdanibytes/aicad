@@ -222,14 +222,31 @@ def _is_clip_face(source, face) -> bool:
     return table is not None and any(is_clip(t) for t in table.get(FaceKey(face), ()))
 
 
-def _is_mount_roof(source, face) -> bool:
-    """Whether `face` is a clip's mount's (W2: `parts.clips.MountCut`, a printed tie slot's channel or a push mount's
-    pocket, each a short bridge by design), read from the body's face tags."""
+def _is_mount_roof(source, face, direction) -> bool:
+    """Whether `face` is a clip's mount's roof that prints as a short bridge (W2: `parts.clips.MountCut`, a printed tie
+    slot's channel, read from the body's face tags) spanning at most `kernel.holes.CLIP_BRIDGE_MAX` across the print
+    (`direction`) at its narrowest (T7 m2: a push mount's back pocket roofs its whole 10.5 to 12.5mm, which the lint
+    reports, as any flat roof that wide)."""
+    from aicad.kernel.holes import CLIP_BRIDGE_MAX
     from aicad.parts.clips import MountCut
 
     table = getattr(source, "table", None)
-    return table is not None and any(isinstance(getattr(t, "feature", None), MountCut)
-                                     for t in table.get(FaceKey(face), ()))
+    if table is None or not any(isinstance(getattr(t, "feature", None), MountCut) for t in table.get(FaceKey(face), ())):
+        return False
+    return _roof_span(face, _unit(direction)) <= CLIP_BRIDGE_MAX + 1e-9
+
+
+def _roof_span(face, d) -> float:
+    """mm: a roof's narrowest width across the print plane (normal to `d`), the span a bridge crosses: its extent
+    along each direction in that plane, every 5deg, the least (a round pocket's diameter, a slot's width)."""
+    u, v = _basis(d)
+    best = math.inf
+    for k in range(36):
+        a = math.radians(5 * k)
+        w = tuple(math.cos(a) * x + math.sin(a) * y for x, y in zip(u, v))
+        lo, _, _, hi, _, _ = _tight_bounds(face, _to_local(d, w))
+        best = min(best, hi - lo)
+    return best
 
 
 def _is_bridge_layer(source, a, b) -> bool:
@@ -1184,8 +1201,8 @@ def _overhang(shape, part: Part, name, source, profile: Profile) -> list[Diagnos
                            plate=profile.layer_height.value):
         if _is_clip_face(source, found.face):
             continue  # M6a: a teardrop's clip is a short bridge (Decision 13)
-        if _is_mount_roof(source, found.face):
-            continue  # W2: a clip's mount's roof (a tie slot's channel, a push mount's pocket) is a short bridge
+        if _is_mount_roof(source, found.face, direction):
+            continue  # W2: a clip's mount's roof up to a short bridge's span (a tie slot's channel) prints
         measured = Quantity(found.angle, "angle")
         if found.width is None:
             what = f"(max {limit}; heuristic: ignores bridges/supports)"

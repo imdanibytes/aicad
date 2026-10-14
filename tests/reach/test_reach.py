@@ -56,6 +56,16 @@ def test_a_part_over_the_head_blocks_the_key_and_names_an_access_hole():
     assert "bounded by scene.lid.box." in check.message  # the face in the way (L1 Task 6 style: point and faces)
 
 
+def test_a_blocked_screws_fix_comes_first_then_the_detail():
+    """Probe FINDINGS quick fix 4: agents cut aicad's output at 200 to 300 characters, and reach put "fix: an access
+    hole ≥ Ø4mm ..." last. What is blocked, then the fix, then the tool's envelope and the overlap."""
+    check = scene(30)
+    message = check.message
+    assert message.index("fix: ") < message.index("the key (3.82mm across"), message
+    assert "fix: an access hole ≥ Ø4mm through lid" in message[:200], message
+    assert message.startswith("scene.plate.screws's M3 is blocked by lid; fix: "), message
+
+
 def test_a_part_over_the_hand_names_the_short_arm():
     check = scene(70)
     assert check.status == "fail" and "the hand" in check.message and "room=18*mm" in check.message, check.message

@@ -132,3 +132,36 @@ def test_abs_keeps_the_unit():
     assert abs(3 * mm - 5 * mm) == 2 * mm
     assert abs(-30 * deg) == 30 * deg
     assert abs(10.15 * mm - 10 * mm) <= 0.2 * mm
+
+
+# --- probe FINDINGS quick fix 4: the unit errors lead with the fix -------------------------------------------------------
+
+
+def test_to_with_a_unit_name_as_text_says_to_pass_the_unit():
+    """The probes: `UnitError: cannot express 45.9313mm in 'mm'` (2 calls): to() wants the unit mm, not the string."""
+    with pytest.raises(UnitError) as exc:
+        (45.9313 * mm).to("mm")
+    message = exc.value.message
+    assert message.startswith("to() takes a unit: pass mm, not the string \"mm\""), message
+    assert "(45.9313mm).to(mm) is 45.9313" in message, message
+    assert "'mm'" not in message, message
+
+
+def test_adding_a_plain_number_names_the_expression_and_the_unit_to_give():
+    """The CoreXY probe: `unit-mismatch: cannot add 0mm and 2.9085361479749637e-16`, naming no expression. An xyz
+    point's coordinates are plain numbers in mm, so `x * mm + p.x` added a number to a length."""
+    x, offset = 0, 2.9085361479749637e-16
+    with pytest.raises(UnitError) as exc:
+        x * mm + offset  # the line the message quotes
+    message = exc.value.message
+    assert message.startswith("cannot add 0mm and the plain number 2.90854e-16"), message
+    assert "x * mm + offset" in message[:200], message
+    assert "give it a unit (2.90854e-16 * mm)" in message[:200], message
+    assert exc.value.source is not None and exc.value.source.endswith(f"{__file__}:{exc.tb.tb_lineno}"), \
+        exc.value.source
+
+
+def test_adding_two_dimensions_names_them():
+    with pytest.raises(UnitError) as exc:
+        2 * mm + 3 * deg
+    assert "a length and an angle do not add" in exc.value.message, exc.value.message

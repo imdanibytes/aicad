@@ -136,7 +136,7 @@ class Quantity:
 
     def _same(self, other: object, op: str) -> "Quantity":
         if not isinstance(other, Quantity) or other.dim != self.dim:
-            raise UnitError(f"cannot {op} {self} and {value_text(other)}")
+            raise _mismatch(self, other, op)
         return other
 
     def __add__(self, other):
@@ -232,11 +232,51 @@ class Quantity:
     def to(self, unit: "Quantity") -> float:
         """This quantity as a number of `unit`s (G2b): `(55 * N * mm).to(N * m)` is 0.055; `unit` of the same
         dimension, else `unit-mismatch`."""
+        if isinstance(unit, str):  # the probes' `.to('mm')`: the unit, not its name
+            named = globals().get(unit)
+            value = (f": ({self}).to({unit}) is {number_text(self.to(named))}"
+                     if isinstance(named, Quantity) and _exps(named.dim) == _exps(self.dim) and named.value else "")
+            raise UnitError(f"to() takes a unit: pass {unit}, not the string \"{unit}\"{value}", source=caller_source())
         if not isinstance(unit, Quantity) or _exps(unit.dim) != _exps(self.dim):
             raise UnitError(f"cannot express {self} in {value_text(unit)}")
         if unit.value == 0:
             raise UnitError(f"cannot express {self} in {unit}", code="bad-arithmetic")
         return self.value * _scale(self.dim) / (unit.value * _scale(unit.dim))
+
+
+def _mismatch(q: Quantity, other: object, op: str) -> UnitError:
+    """`cannot add 0mm and the plain number 2.9e-16 in "x * mm + p.x": give it a unit (2.9e-16 * mm), ...`: the
+    operands, the user's line as written (probe FINDINGS quick fix 4: the CoreXY's message named no expression), and
+    what to give; its source that line."""
+    source = caller_source()
+    line = ""
+    if source is not None:
+        import linecache
+
+        file, _, number = source.rpartition(":")
+        text = linecache.getline(file, int(number)).strip() if number.isdigit() else ""
+        if text:
+            line = f" in \"{text if len(text) <= 80 else text[:77] + '...'}\""
+    unit = _symbol(q.dim, ascii_=True)
+    if _number(other):
+        shown = f"{other:g}"
+        return UnitError(f"cannot {op} {q} and the plain number {shown}{line}: give it a unit ({shown} * {unit}), or "
+                         f"take the {_dim_name(q.dim)}'s number in {unit} (.to({unit}))", source=source)
+    if isinstance(other, Quantity):
+        a, b = _dim_name(q.dim), _dim_name(other.dim)
+        return UnitError(f"cannot {op} {q} and {other}{line}: {_an(a)} {a} and {_an(b)} {b} do not {op}",
+                         source=source)
+    return UnitError(f"cannot {op} {q} and {_an(type(other).__name__)} {type(other).__name__}{line}: give "
+                     f"{_an(_dim_name(q.dim))} {_dim_name(q.dim)}, like 2 * {unit}", source=source)
+
+
+def _an(word: str) -> str:
+    return "an" if word[:1] in "aeiou" else "a"
+
+
+def _dim_name(dim: str) -> str:
+    """A dimension as a message names it: `length`, `angle`, or a compound by its units (`quantity in g·mm⁴/s²`)."""
+    return dim if dim in _DIMS else f"quantity in {_symbol(dim)}"
 
 
 def number_text(value: float) -> str:

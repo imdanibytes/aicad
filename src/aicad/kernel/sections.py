@@ -6,7 +6,11 @@ round it; else solid when convex or not thin, else thin open, ½∮t³/3 with th
 and the core under the walls by a 2D inward offset of the face (`BRepOffsetAPI_MakeOffset`, the walls' thickness;
 OCCT-048: it refuses a face whose hole is concentric, so a round's core is an exact annulus and a refused holed
 face's core its outline offset in less its holes offset out). Measured while planning: about 4ms a slice on the
-probe plotter's parts (97 slices, 0.38s; 0.42s with the core); an open wall's slice about 12ms."""
+probe plotter's parts (97 slices, 0.38s; 0.42s with the core); an open wall's slice about 12ms. R2: a holed region
+whose outline is well under its convex hull is slotted, read open, never Bredt's (spec §3); an offset whose loops
+are not the face's core (OCCT-053: silently wrong) is refused and read loop by loop; aicad never retries an offset on
+`face.Reversed()` (OCCT-054: it offsets a hole loop the wrong way), and reads "not done" and "done, no wires" past a
+face's inscribed radius alike, as an empty core (OCCT-055)."""
 import math
 from dataclasses import replace
 
@@ -253,7 +257,21 @@ def _core(face, t: float) -> list | None:
             outlines.append(f)
         area, c, S = props(f)
         out.append((area, c, S, -1.0 if inside else 1.0))
-    return out
+    return out if _plausible(face, t, out) else None
+
+
+def _plausible(face, t: float, loops: list) -> bool:
+    """R2 (OCCT-053): whether an inward offset's loops are the face's core: their net area within 0.2·t·P + 8t² of
+    the face's area less t·P (P every loop's perimeter: an offset by t removes about that). OCCT can report a
+    silently wrong single loop (a disc r20 with a 4 x 4 hole at (3, 2), t 0.5: one wire of 391.79mm² where the core is
+    about 1170): `_core` then read a section 2.29x too stiff; such a result is refused and `_loops_core` reads it."""
+    area = props(face)[0]
+    perimeter = sum(_length(w) for w in _wires(face))
+    expected = area - t * perimeter
+    net = sum(sign * a for a, _, _, sign in loops)
+    if expected <= 0:
+        return net <= 0.2 * t * perimeter + 8 * t * t
+    return abs(net - expected) <= 0.2 * t * perimeter + 8 * t * t
 
 
 def _rect_core(area: float, S, normal, centre, t: float) -> list:
@@ -268,6 +286,13 @@ def _rect_core(area: float, S, normal, centre, t: float) -> list:
     e1, e2 = np.asarray(e1), np.asarray(e2)
     S_core = (cb * ch ** 3 / 12) * np.outer(e1, e1) + (ch * cb ** 3 / 12) * np.outer(e2, e2)
     return [(cb * ch, np.asarray(centre), S_core, 1.0)]
+
+
+def _slotted(outer, normal) -> bool:
+    """R2: whether a holed region's outline is slotted: its own face fills less than `CONVEX` of its convex hull (a
+    tube's or a plate's outline fills it)."""
+    f = BRepBuilderAPI_MakeFace(outer, True).Face()
+    return not _convex(f, props(f)[0], normal)
 
 
 def _convex(face, area: float, normal) -> bool:
@@ -292,6 +317,12 @@ def region(face, normal, walls_t: float = 0.0, phi: float = 1.0) -> Section:
             ci is not None and float(np.linalg.norm(ci[1] - circle_out[1])) <= CONCENTRIC for ci in circles_in):
         d_in = circles_in[0][0] if circles_in else 0.0
         kind, j = "round", torsion("round", area, perimeter, i2, round_d=(circle_out[0], d_in))
+    elif inner and _slotted(outer, normal):
+        # R2 (spec §3): an outline well under its convex hull with a hole in it is a slotted section (a drawn T-slot
+        # profile's bore), no closed cell: held to its open wall's J, never Bredt's (a drawn 40 x 40 read closed at
+        # 7.61cm⁴, at least 2.56x its own J by a Prandtl solve and 4.0x item's 1.88: the feasibility study §2.3)
+        kind = "open"
+        j = torsion(kind, area, perimeter, i2, wall=_wall(outer, normal))
     elif inner:
         oa, oc, oS = props(BRepBuilderAPI_MakeFace(outer, True).Face())
         _, oi2, _, _ = principal(oS, normal)

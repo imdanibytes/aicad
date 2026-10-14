@@ -767,6 +767,46 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Found:** E1 Task 2 review (2026-10-11), fixed in E1 Fix A.
 - **Upstream:** candidate for upstream report (a two-circle annulus face is a minimal repro).
 - **Repro test:** `tests/occt/test_occt_048.py`: `MakeOffset(...).Perform(-t)`, t = 0.2, 0.5, 1, is not done on an r10 face with a concentric r8 hole (both joins) nor on a 20mm square with a concentric 18mm square hole (`GeomAbs_Intersection`); an eccentric hole, each loop alone, and the square ring with `GeomAbs_Arc` offset.
+- **Widened (R2 feasibility study, 2026-10-13):** with `GeomAbs_Intersection` it is not done on *any* face with an all-line hole, centred or not: a 4 x 4 hole at (12, 8) and a 16 x 10 at (8, 3) in a 40 x 30 rectangle, a triangular, hexagonal, L-shaped or 0.5mm-square hole, triangle and hexagon outlines with a square hole. A hole with an arc edge offsets; `GeomAbs_Arc` offsets all of these. It also depends on orientation (aicad-level): a FORWARD annulus floor is refused, a REVERSED counterbore floor offsets. aicad's handling is unchanged (`_loops_core`); R2's lints never offset (`docs/superpowers/research/research_notes/Router stiffness and machining rules/r2_feasibility/probes/pocket_width/repro_makeoffset_refusals.py`, cases D, G1–G3).
+
+### OCCT-053: `BRepOffsetAPI_MakeOffset` returns a silently wrong loop
+
+- **Operation / API:** `BRepOffsetAPI_MakeOffset(face, GeomAbs_Intersection).Perform(-t)` on a holed planar face (`kernel/sections.py` `_core`, a printed member's core under its walls).
+- **Class:** wrong geometry (silent).
+- **Symptom:** a disc r20 with a 4 x 4 square hole at (3, 2), t 0.5: done, ONE wire (an arc of the outline and five lines cutting across to the hole) of area 391.79mm², where the core is the r19.5 disc (1194.59) less the grown 5 x 5 hole (25): about 1169.6. A disc r20 with an r10 hole 5mm off centre past the pinch (t over 2.5): `GeomAbs_Arc` is done with no wires; `GeomAbs_Intersection` gives one loop whose area grows with t (376, 879, 959 at t 2.6, 4, 7) where the true crescents are 453.5, 255.9 and 12.6. Before the guard `_core` took case one's loop: `core = "offset"` and an effective area 2.29x too stiff.
+- **Trigger:** the R2 feasibility study's `pw/repro_makeoffset_refusals.py` (cases F, H) and `pwc/check_makeoffset.py`; the guard's test `tests/structure/test_r2_members.py::test_a_wrong_offset_loop_is_refused_and_the_core_read_loop_by_loop`.
+- **Cause:** unknown.
+- **aicad's handling:** `kernel/sections.py` `_plausible`: an offset's loops are taken only when their net area is within 0.2·t·P + 8t² of the face's area less t·P (P every loop's perimeter); otherwise `_core` returns None and `_loops_core` reads the core loop by loop (1169.59 for case one).
+- **Status:** handled.
+- **Found:** R2 feasibility study (2026-10-13), guarded in R2 Task 5.
+- **Upstream:** candidate for upstream report (a disc with one small square hole is a minimal repro).
+- **Repro test:** `tests/occt/test_occt_053.py`: case one's single wire of about 391.8mm² (truth about 1169.6).
+
+### OCCT-054: `BRepOffsetAPI_MakeOffset` on `face.Reversed()` offsets a hole loop the wrong way
+
+- **Operation / API:** `BRepOffsetAPI_MakeOffset(TopoDS.Face(face.Reversed()), join).Perform(-t)`.
+- **Class:** wrong geometry (silent).
+- **Symptom:** OCCT-048's r10/r8 annulus, reversed, gives loops r9.5 and r7.5 at t 0.5; the hole should grow to r8.5. A 20mm square with a concentric r8 hole is right as built (r8.5) and wrong reversed (r7.5), with both joins. So a "retry reversed" turns OCCT-048's refusal into silently wrong geometry.
+- **Trigger:** the R2 feasibility study's `pwc/repro_reversed_offset_wrong.py`.
+- **Cause:** unknown (the hole's orientation is not re-read on a reversed face).
+- **aicad's handling:** none needed: aicad never retries an offset on a reversed face (`kernel/sections.py`'s docstring says why); a refusal goes to `_loops_core`.
+- **Status:** handled (avoided).
+- **Found:** R2 feasibility study (2026-10-13).
+- **Upstream:** candidate for upstream report.
+- **Repro test:** `tests/occt/test_occt_054.py`: the square with an r8 hole, reversed, offsets its hole to r7.5.
+
+### OCCT-055: `BRepOffsetAPI_MakeOffset`'s collapse is ambiguous
+
+- **Operation / API:** `BRepOffsetAPI_MakeOffset(face, join).Perform(-t)` past a face's inscribed radius.
+- **Class:** misleading error.
+- **Symptom:** a single-edge disc r10 offset past its radius (t 10.5) is not done; a 30 x 16 rectangle past its inscribed radius 8 (t 8.001), or a disc of 2 to 4 arcs, is done with no wires. The same geometric fact (the walls fill the face) reads two ways.
+- **Trigger:** the R2 feasibility study's `pw/repro_makeoffset_refusals.py` (cases A, E) and `pw/probe_makeoffset_overshrink.py`.
+- **Cause:** unknown.
+- **aicad's handling:** `kernel/sections.py` `_core`: done with no wires is an empty core ([]); not done goes to `_loops_core`, whose outline offset is not done either, and then to `_rect_core`, which is empty when the walls fill it. Both readings end empty.
+- **Status:** handled.
+- **Found:** R2 feasibility study (2026-10-13).
+- **Upstream:** worth noting (the two answers should be one).
+- **Repro test:** `tests/occt/test_occt_055.py`: the disc past its radius not done, the rectangle past its inscribed radius done with no wires.
 
 ---
 
@@ -832,3 +872,6 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-050 | `MakeFace(plane, wire, True)` segfaults on a small circle 1e200mm out (a DragChain of a 2e291mm stroke) | native crash | handled (avoided) | `test_occt_050.py` (aicad's guard: `tests/kernel/test_far_sketch.py`) |
 | OCCT-051 | `MakePipe` along a spine under about 3e-4mm returns an invalid solid, a third of πr²L under 1e-4mm (a straight cable's acos-noise arcs) | wrong geometry (detected) | handled | `test_occt_051.py` (aicad's guard: `tests/mech/test_w1_body_fixes.py`) |
 | OCCT-052 | `DistShapeShape(...).InnerSolution()` is never set for a compound holding a solid against a vertex inside it (a seated clip 4mm inside its plate read 4mm off; documented by type: a compound is not a solid) | wrong geometry (silent) | handled | `test_occt_052.py` (aicad's guard: `tests/mech/test_fuzz_w1_seated.py`) |
+| OCCT-053 | `MakeOffset` returns a silently wrong loop (a disc with a small square hole: one wire of 392mm² for a core of about 1170) | wrong geometry (silent) | handled | `test_occt_053.py` (aicad's guard: `tests/structure/test_r2_members.py`) |
+| OCCT-054 | `MakeOffset` on `face.Reversed()` offsets a hole loop the wrong way | wrong geometry (silent) | handled (avoided) | `test_occt_054.py` |
+| OCCT-055 | `MakeOffset`'s collapse past the inscribed radius reads "not done" or "done, no wires" | misleading error | handled | `test_occt_055.py` |

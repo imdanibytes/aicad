@@ -902,12 +902,13 @@ def solve_loop(node, loop: Loop, decl) -> list[Reading]:
             loads.append({loop.tip: np.r_[f * d, 0, 0, 0], loop.work_nodes[k]: np.r_[-f * d, 0, 0, 0]})
         for end in (*ENDS, *BOUNDS):
             A, kept = member_ends[end]
-            try:
-                sol = loop.linear.solve(loads, [_k(s, end) for s in springs], A, kept)
-            except Unsolved as un:
-                out += [Reading(k, end, c, free=_free_words(loop, un.mode, springs)) for c in range(len(dirs))]
-                continue
+            # a load that drives a free motion marks its own direction free, the others solved (R2 fix batch A: one
+            # driven load marked all three)
+            sol = loop.linear.solve(loads, [_k(s, end) for s in springs], A, kept, keep=True)
             for c, (d, f) in enumerate(zip(dirs, forces)):
+                if sol.modes[c] is not None:
+                    out.append(Reading(k, end, c, free=_free_words(loop, sol.modes[c], springs)))
+                    continue
                 total = sol.beam_energy[c].sum() + sol.spring_energy[c].sum()
                 if min(sol.beam_energy[c].min(initial=0.0), sol.spring_energy[c].min(initial=0.0)) < -1e-6 * total:
                     # a near-mechanism: a free motion only rounding holds, its energies rounding's (spec §4: an
@@ -997,10 +998,18 @@ def measure_tip_ok(node, decl, profile, declared=()):
 
 
 def band_of(readings: list, direction: int, end: str) -> tuple[float, int] | None:
-    """The worst (largest) tip motion along `direction` at `end` over the poses, and the pose; None when every pose
-    is a mechanism there."""
-    got = [(r.delta, r.pose) for r in readings if r.direction == direction and r.end == end and not r.free]
-    return max(got) if got else None
+    """The worst (largest) tip motion along `direction` at `end` over the poses, and the pose; None when any pose is
+    a mechanism there (`free_at` names it): a mechanism pose is never dropped from the band (R2 fix batch A: a loop
+    free at some poses was judged on the others, and its soft end could pass)."""
+    got = [(r.delta, r.pose) for r in readings if r.direction == direction and r.end == end]
+    if not got or free_at(readings, direction, end) is not None:
+        return None
+    return max(got)
+
+
+def free_at(readings: list, direction: int, end: str) -> Reading | None:
+    """The first pose's reading along `direction` at `end` that is a mechanism, or None."""
+    return next((r for r in readings if r.direction == direction and r.end == end and r.free), None)
 
 
 def verdict(node, decl, loop: Loop, readings: list):
@@ -1015,8 +1024,9 @@ def verdict(node, decl, loop: Loop, readings: list):
         stiff, soft = band_of(readings, c, "stiff"), band_of(readings, c, "soft")
         centre = band_of(readings, c, "centre")
         if stiff is None:
-            free = next(r.free for r in readings if r.direction == c and r.end == "stiff" and r.free)
-            return _result(node, decl, FAIL, f"tip_ok along {label}: {free}", code="bad-load", inputs=inputs)
+            free = free_at(readings, c, "stiff")
+            return _result(node, decl, FAIL, f"tip_ok along {label} at {loop.poses[free.pose][0]}: {free.free}",
+                           code="bad-load", inputs=inputs)
         allowed = f / target
         k_hi = f / stiff[0] if stiff[0] > 0 else math.inf
         k_lo = f / soft[0] if soft is not None and soft[0] > 0 else 0.0

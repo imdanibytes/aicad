@@ -16,7 +16,7 @@ import math
 import numpy as np
 
 from aicad.checks import FAIL, PASS, Input
-from aicad.kernel.tip import BOUNDS, ENDS, band_of, solve_pose
+from aicad.kernel.tip import BOUNDS, ENDS, band_of, free_at, solve_pose
 from aicad.structure import springs as sp
 from aicad.structure import tip_data as td
 from aicad.structure.joint_springs import SLIP_MU
@@ -160,6 +160,12 @@ def _play(loop, node, decl, c: int) -> tuple[float, list]:
     return total, words
 
 
+def _free(loop, readings, c: int, end: str) -> str:
+    """A band end that is a mechanism at some pose: "a mechanism at <the pose>" (R2 fix batch A: never dropped)."""
+    got = free_at(readings, c, end)
+    return f"a mechanism at {loop.poses[got.pose][0]}" if got is not None else "a mechanism"
+
+
 def report(node, decl, loop, readings, profile):
     """The check's result (the module's docstring)."""
     from aicad.kernel.measure import _result
@@ -174,9 +180,10 @@ def report(node, decl, loop, readings, profile):
         allowed = f / target
         stiff, soft = band_of(readings, c, "stiff"), band_of(readings, c, "soft")
         centre = band_of(readings, c, "centre")
-        if stiff is None:
-            free = next(r.free for r in readings if r.direction == c and r.end == "stiff" and r.free)
-            return _result(node, decl, FAIL, f"tip_ok along {label}: {free}", code="bad-load", inputs=inputs)
+        if stiff is None:  # a mechanism at any pose's stiff end: the loop does not hold there (R2 fix batch A)
+            free = free_at(readings, c, "stiff")
+            return _result(node, decl, FAIL, f"tip_ok along {label} at {loop.poses[free.pose][0]}: {free.free}",
+                           code="bad-load", inputs=inputs)
         k = (soft or centre or stiff)[1]
         pose = loop.poses[k][0]
         springs = loop.springs[k]
@@ -193,9 +200,11 @@ def report(node, decl, loop, readings, profile):
         u = mid.u[c][loop.tip][:3] - mid.u[c][loop.work_nodes[k]][:3] if mid is not None else np.zeros(3)
         along = float(u @ _dir(node, decl, c))
         cross = float(np.linalg.norm(u - along * _dir(node, decl, c)))
+        soft_words = _um(d_soft) if d_soft < math.inf else _free(loop, readings, c, "soft")
         head = (f"{verdict}: along {label} at {pose}: {f / d_soft / 1000 if d_soft else 0:.2g}–"
-                f"{f / stiff[0] / 1000:.2g} N/µm ({_um(stiff[0])}–{_um(d_soft) if d_soft < math.inf else 'a mechanism'}"
-                f" at {f:.3g}N, centre {_um(centre[0]) if centre else '?'}) against {target / 1000:.2g} N/µm "
+                f"{f / stiff[0] / 1000:.2g} N/µm ({_um(stiff[0])}–{soft_words}"
+                f" at {f:.3g}N, centre {_um(centre[0]) if centre else _free(loop, readings, c, 'centre')}) against "
+                f"{target / 1000:.2g} N/µm "
                 f"({stated})")
         lines = [head]
         ranked = sorted(parts_mid.items(), key=lambda kv: -kv[1])
@@ -238,8 +247,8 @@ def report(node, decl, loop, readings, profile):
             fails.append(f"along {label} even the stiff end moves {_um(stiff[0])}, over {_um(allowed)}: the top term "
                          f"is {top}: {td.FIXES.get(loop.terms[top].cls if top in loop.terms else 'member')[0]}")
         rigid, pinned = band_of(readings, c, "rigid"), band_of(readings, c, "pinned")
-        bounds = (f"outer bounds {_k(f / pinned[0]) if pinned else 'a mechanism'} (pinned) to "
-                  f"{_k(f / rigid[0]) if rigid else 'a mechanism'} (rigid)")
+        bounds = (f"outer bounds {_k(f / pinned[0]) if pinned else _free(loop, readings, c, 'pinned')} (pinned) to "
+                  f"{_k(f / rigid[0]) if rigid else _free(loop, readings, c, 'rigid')} (rigid)")
         kinds: dict = {}
         for t in loop.terms.values():
             kinds[t.kind] = kinds.get(t.kind, 0) + 1

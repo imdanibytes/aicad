@@ -80,3 +80,18 @@ def test_a_terminal_pointed_away_names_the_u_turn_first():
 def test_ports_pointed_right_name_no_u_turn():
     rules = _rules()
     assert all("turns back" not in c.message for c in rules.values())
+
+
+def test_a_turn_fix_turns_a_port_the_way_the_cable_meets_it():
+    """`turn`'s fix names the way to turn the movable end's n: toward the other end where the cable leaves along it (any
+    ends[0]) or arrives against it (a terminal), away from it where the cable arrives along it (a junction it arrives
+    at: its n is the way the run goes on)."""
+    rules = _rules(carriage_kind=_carriage("-x"))
+    lead = rules["lead:turn"].message
+    assert ("move carriage.j 37.1mm further from motor.lead, or turn its port away from it, the way the run goes on "
+            "(a junction's n)") in lead, lead
+    assert "turn its port toward" not in lead, lead
+    z = rules["z:turn"].message
+    assert z.startswith(Z_BACK + "; ") and z.endswith("turn carriage.j's port (its n) toward chain.moving"), z
+    turn = _rules(base_kind=BackTerminal)["z:turn"].message
+    assert turn.endswith("no distance along that line gives one: turn base.t's port (its n) toward chain.fixed"), turn

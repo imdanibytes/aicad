@@ -23,6 +23,7 @@ uv run aicad help    gears                              # the gear kit: spur, he
 uv run aicad help    threads                            # modelled threads: thread.metric, Thread, threads_mate
 uv run aicad help    project                            # every project.toml key: its default, what reads it
 uv run aicad help    mech.Swing                         # an exported name: its signature, docstring and fields
+uv run aicad help    --find nut trap                    # one search of every topic, name, guide, skill, example
 uv run aicad skill   designing-an-object                # a skill
 ```
 

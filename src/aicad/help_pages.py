@@ -341,5 +341,7 @@ def help_index_text() -> str:
         "", *(f"  {name:<{width}}  {summary}" for name, _, summary in TOPICS), "",
         "aicad help <name>: an exported name's signature, docstring and fields (aicad help mech.Swing, aicad help",
         "  BallBearingSpec, aicad help parts.NEMA17).",
+        "aicad help --find WORD [WORD ...]: one search over every topic, name, guide, skill and example, best first",
+        "  (the MCP tool find).",
         "Commands of their own: aicad skill (how to design, step by step, with checklists), aicad card (the spec",
         "  cards: VESA, NEMA, ...), aicad catalog QUERY (hardware sizes and holes: aicad catalog M3)."])

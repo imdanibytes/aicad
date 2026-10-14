@@ -37,6 +37,9 @@
                                               name's page (aicad help mech.Swing: its signature, docstring and,
                                               for a dataclass, fields; `aicad.help_names`), a name nothing
                                               exports a usage error naming the close names
+    aicad help    --find WORD [WORD ...]      every help topic, name page, guide, skill and example
+                                              docstring searched: source:line hits, best first
+                                              (`aicad.help_find`; the MCP tool `find`)
     aicad skill   [NAME [FILE] | NAME --example]
                                               the skills' index, a skill's SKILL.md, one of its
                                               resources (resources/decisions.md) or its example
@@ -570,10 +573,18 @@ def cmd_compare(args) -> int:
 def cmd_help(args) -> int:
     """A topic's page, or with none the index of topics (`aicad.help_pages.TOPICS`); an exported name's page
     (`aicad help mech.Swing`: `aicad.help_names`), a name nothing exports being bad usage (2), naming the close
-    names."""
+    names; `--find WORD ...` the search over every page (`aicad.help_find`), which with a topic is bad usage."""
     from aicad.help_pages import help_index_text, topic_text
 
-    if not args.topic:
+    if args.find:
+        if args.topic:
+            print("aicad help: give a topic or --find, not both: aicad help --find WORD [WORD ...] searches every "
+                  "page, the topics among them", file=sys.stderr)
+            return 2
+        from aicad.help_find import find, find_text
+
+        print(find_text(find(args.find)))
+    elif not args.topic:
         print(help_index_text())
     elif args.topic in TOPIC_NAMES:
         print(topic_text(args.topic))
@@ -812,6 +823,9 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("topic", nargs="?", metavar="TOPIC|NAME",
                      help="a topic (aicad help alone lists them: " + ", ".join(TOPIC_NAMES) + "), or an exported "
                      "name, as a part file writes it: mech.Swing, BallBearingSpec, parts.NEMA17, hole.bore")
+    cmd.add_argument("--find", nargs="+", metavar="WORD", help="search every help topic, every exported name's page, "
+                     "docs/guide, the skills and their resources and the examples' docstrings: source:line hits, "
+                     "best first (the lines near all the words first)")
 
     cmd = add("skill", cmd_skill, "the skills: their index, a skill's SKILL.md, one of its resources, or its "
               "example project", [])

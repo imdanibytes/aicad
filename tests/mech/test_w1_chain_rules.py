@@ -743,6 +743,17 @@ def _readings(rules: dict, flip: bool = False) -> dict:
             for k, c in rules.items()}
 
 
+def _half_turned(text: str) -> str:
+    """`text`'s points `(x, y, z)` turned half round z: x and y negated."""
+    import re
+
+    def turned(m):
+        x, y, z = (float(v) for v in m.groups())
+        return f"({-x + 0.0:g}, {-y + 0.0:g}, {z:g})"
+
+    return re.sub(r"\((-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\)", turned, text)
+
+
 @pytest.mark.parametrize("pos", [150, -100])
 def test_cables_through_a_chain_laid_end_for_end_read_as_the_rig_turned(pos):
     """The turned rig at pos is the rig at -pos seen from the other side: with reverse=True every rule reads the
@@ -752,7 +763,12 @@ def test_cables_through_a_chain_laid_end_for_end_read_as_the_rig_turned(pos):
     turned, result = _turned(pos)
     assert not [d for d in result.diagnostics if d.level == "error"], [d.message for d in result.diagnostics]
     plain, _ = _rules(params={"pos": -pos * mm})
-    assert _readings(turned, flip=True) == _readings(plain)
+    readings, expected = _readings(turned, flip=True), _readings(plain)
+    # W2 Task 5: the stack line's slot places are points in the rig's axes, which the turned rig turns half round:
+    # each (x, y, z) read with x and y negated, the rest word for word
+    passed, stack = readings.pop("chain:stack")
+    assert (passed, _half_turned(stack)) == expected.pop("chain:stack")
+    assert readings == expected
     if pos == 150:
         assert "c0: cut 700mm" in turned["c0:length"].message and turned["c0:turn"].passed, \
             turned["c0:length"].message

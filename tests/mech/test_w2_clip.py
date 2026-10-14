@@ -230,6 +230,21 @@ def test_the_screw_mounts_by_process():
     assert clr.screw_for(clip("RICHCO_N6")) == "M4"  # 4.37mm takes an M4's 4.3mm close clearance
 
 
+def test_sheet_holds_too_few_turns_for_a_tap():
+    """W2 spec §13: M3 in 1 to 3mm sheet gets 2 to 6 turns and only 3mm reaches 1·d; M4 1.4 to 4.3. So a CNC wall of
+    3mm or under (sheet) takes a clearance hole and a nut behind, never a tap; past it the screw is tapped."""
+    from aicad.catalog import data as cat
+    from aicad.parts import clip
+
+    assert [t / cat.M3.pitch.value for t in (1, 3)] == [2, 6] and [t >= cat.M3.d.value for t in (1, 2, 3)] == \
+        [False, False, True]
+    assert [round(t / cat.M4.pitch.value, 1) for t in (1, 3)] == [1.4, 4.3]
+    assert clr.SHEET_MAX.value == 3.0
+    for wall in (1.0, 2.0, 3.0):
+        assert "a nut behind" in clr.mount_plan(clip("HT_MB4A"), "screw", None, "cnc", wall).words
+    assert clr.mount_plan(clip("HT_MB4A"), "screw", None, "cnc", 3.5).words.startswith("tapped M3")
+
+
 def test_the_tie_slot():
     """W2 spec §3, §13: slots 2.9 x 1.5 for a 2.5mm tie, 5.0 x 1.7 for the T50R; a leg needs 50mm² across layers and
     19.1mm² in plane at 4 x 225N."""

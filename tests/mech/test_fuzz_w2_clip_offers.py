@@ -112,6 +112,8 @@ def _takes_a_tie(spec) -> bool:
 @example("HT_EC1640", 0, False, HOSTS[0], 60.0, 1.0, None, 20.0, ["5.5"])  # edge outside: HT_156_01546
 @example("HT_MB4A", 2, True, HOSTS[0], 12.0, 120.0, None, 20.0, ["9"])  # tie: tie="HT_T50R"
 @example("MISUMI_HFCN5", 0, False, HOSTS[0], 12.0, 120.0, None, 20.0, ["5.5"])  # off an extrusion
+@example("TIE_SLOT", 0, True, HOSTS[1], 6.0, 20.0, None, 20.0, ["5.5", "9"])  # W2 fix E2: not tie="HT_T50R", whose
+# 5mm slots run off the 20mm face
 def test_every_offered_fix_passes_the_rule_that_offered_it(row, fix_i, small, host, t, w, temp, drop, ods):
     fixes = _fixes(CLIPS[row])
     fix = fixes[fix_i % len(fixes)]

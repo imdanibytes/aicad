@@ -132,9 +132,14 @@ def _tie(node, holder, decl):
             None, ()
     lo, hi = (None if t.bundle[0] is None else t.bundle[0].value), t.bundle[1].value
     if D > hi + 1e-9 or (lo is not None and D < lo - 1e-9):
-        ties = clr.ties_holding(D, None if g is None else g.value, not_=(t.name,))
-        fix = f'tie="{ties[0].name}"' if ties else \
-            f"a clip that holds it ({_next_fit(_offer_case(node, holder, decl), clip)})"
+        case = _offer_case(node, holder, decl)
+        # W2 fix E2: only a tie the row still mounts with there (a printed tie slot's slots are its tie's size: a
+        # wider tie's can run off the face), by the mount rule's own verdict
+        ties = [x for x in clr.ties_holding(D, None if g is None else g.value, not_=(t.name,))
+                if clr.mount_fault(clip.spec, clip.fix, clr.mount_plan(
+                    clip.spec, clip.fix, x, case.process, case.wall, slot=case.slot, allowance=case.allowance,
+                    across_layers=case.across_layers, bundle=case.bundle, suggest=False, case=case), case) is None]
+        fix = f'tie="{ties[0].name}"' if ties else f"a clip that holds it ({_next_fit(case, clip)})"
         return FAIL, (f"{width}; a {_mm(D)} bundle is beyond {t.name}'s {_mm(lo or 0)} to {_mm(hi)} "
                       f"({t.bundle[1].source.title}): {fix}"), None, ()
     return PASS, f"{width}; the {_mm(D)} bundle within its {_mm(lo or 0)} to {_mm(hi)}", None, ()

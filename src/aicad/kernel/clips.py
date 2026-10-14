@@ -157,31 +157,41 @@ def clip_frame(built, ref) -> Frame:
     return Frame((o.X(), o.Y(), o.Z()), *((d.X(), d.Y(), d.Z()) for d in axes))
 
 
-def plan_of_mount(built, clip):
-    """`clip`'s `Mount` in its host as placed in `built` (`parts.clip_rules.mount_plan`): the host's process, its wall
-    under the clip, a T-slot extrusion's slot, the printed-hole allowance, whether the face prints up, and the
-    bundle's D (a tie slot's slots sit that far apart)."""
-    from aicad.parts.clip_rules import UPRIGHT, mount_plan
+def case_of(built, clip, **more):
+    """What `clip` meets where it sits in `built` (`parts.clip_rules.Case`): its host's process, its wall under the
+    clip, a T-slot extrusion's slot, the printed-hole allowance, whether the face prints up, and the bundle's D; `more`
+    replaces or adds a field (an edge's thickness, a temperature, a load, another bundle)."""
+    from dataclasses import replace
+
+    from aicad.parts.clip_rules import UPRIGHT, Case
+    from aicad.parts.clips import clip_bundle
     from aicad.parts.frame import Extrusion
     from aicad.process import print_direction_of, process_of
     from aicad.profile import active_profile
 
-    store = built.__dict__.setdefault("_mounts", {})
-    if id(clip) in store:
-        return store[id(clip)]
     profile = active_profile()
     host = clip.host
     seat = seat_of(built, clip)
-    process = process_of(host, profile).value
     up = print_direction_of(host, profile).value
     norm = math.sqrt(sum(c * c for c in up)) or 1.0
-    slot = host.spec.slot.value if isinstance(host, Extrusion) else None
-    from aicad.parts.clips import clip_bundle
+    case = Case(process_of(host, profile).value, seat.wall,
+                host.spec.slot.value if isinstance(host, Extrusion) else None, profile.hole_allowance.value,
+                abs(_dot(seat.n, up)) / norm > UPRIGHT.value, clip_bundle(clip))
+    return replace(case, **more) if more else case
 
-    across = abs(_dot(seat.n, up)) / norm > UPRIGHT.value
-    plan = mount_plan(clip.spec, clip.fix, clip.tie, process, seat.wall, slot=slot,
-                      allowance=profile.hole_allowance.value, across_layers=across,
-                      bundle=clip_bundle(clip))
+
+def plan_of_mount(built, clip):
+    """`clip`'s `Mount` in its host as placed in `built` (`parts.clip_rules.mount_plan`) for what it meets there
+    (`case_of`: the host's process, its wall under the clip, a T-slot extrusion's slot, the printed-hole allowance,
+    whether the face prints up, and the bundle's D: a tie slot's slots sit that far apart)."""
+    from aicad.parts.clip_rules import mount_plan
+
+    store = built.__dict__.setdefault("_mounts", {})
+    if id(clip) in store:
+        return store[id(clip)]
+    c = case_of(built, clip)
+    plan = mount_plan(clip.spec, clip.fix, clip.tie, c.process, c.wall, slot=c.slot, allowance=c.allowance,
+                      across_layers=c.across_layers, bundle=c.bundle)
     store[id(clip)] = plan
     return plan
 

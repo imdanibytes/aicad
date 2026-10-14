@@ -46,3 +46,28 @@ def test_each_rows_screw_clears_its_hole():
         name = clr.screw_for(spec)
         if name is not None and spec.screw is None:
             assert CLEARANCE[name]["close"].value <= spec.fixing.value + 1e-9, spec.name
+
+
+@given(st.sampled_from(sorted(CLIPS)), st.sampled_from([None, "adhesive", "screw", "both"]),
+       st.sampled_from(["fdm", "cnc", "sls"]), st.floats(0.0, 40.0), st.sampled_from([None, 6.0, 8.0, 10.0]),
+       st.floats(0.0, 30.0))
+def test_a_refusals_rows_each_pass_its_case_and_never_the_refused_row(name, fix, process, wall, slot, bundle):
+    """W2 fix (T3 I3, T3 m1, T6 I2): every catalogue row a refused mount names (after its reason) passes that very case
+    (the process, wall, slot and bundle) with some fixing, and the refused row is never offered."""
+    import re
+
+    from aicad.parts import TIES
+
+    spec = CLIPS[name]
+    plan = clr.mount_plan(spec, fix, TIES["HT_T50R"] if spec.family == "tie_slot" else None, process, wall, slot=slot,
+                          allowance=0.2, bundle=bundle)
+    if plan.refused is None:
+        return
+    fixes = plan.refused.rpartition(": ")[2]
+    named = [n for n in CLIPS if re.search(rf"(?<![A-Z0-9_]){n}(?![A-Z0-9_])", fixes)]
+    assert name not in named, plan.refused
+    case = clr.Case(process=process, wall=wall, slot=slot, allowance=0.2, bundle=bundle)
+    for row in named:
+        fixes_ok = [clr.passes(CLIPS[row], case, fix=f) for f in (None, "adhesive", "screw", "both")]
+        assert any(fixes_ok), (row, plan.refused)
+    assert not re.search(r"\ban [0-79]|\ban (MISUMI|PANDUIT|RICHCO|TIE)", plan.refused), plan.refused

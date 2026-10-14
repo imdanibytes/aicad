@@ -214,3 +214,96 @@ def test_a_rows_provenance_in_the_mount_record():
     mine = ClipSpec(name="MINE", family="adhesive_base", footprint=(20 * mm, 20 * mm), height=4 * mm, tie_max=4 * mm,
                     source="my sheet")
     assert _row_source(mine) == ("typical", "my sheet")
+
+
+# --- W2 fix batch A: the rows a failure offers pass the case, never the failing row (T6 I2) --------------------------
+
+def _offered(message: str) -> list:
+    import re
+
+    from aicad.parts import CLIPS
+
+    return [n for n in CLIPS if re.search(rf"(?<![A-Z0-9_]){n}(?![A-Z0-9_])", message)]
+
+
+def test_an_adhesive_warnings_rows_hold_the_load_and_the_temperature():
+    """Three 9mm cables (about 86g) over an HT_MB3A's 63g: a larger base that holds it (HT_MB4A); MB5A at 70°C: an
+    adhesive whose window takes 70°C (HT_MB3APT_A), and, MB5A having no fixing hole, a screw base, never
+    fix="screw"."""
+    load = _rules(row="HT_MB3A", fix="adhesive", ods=("9", "9", "9"))["adhesive"]
+    assert load.warns == "clip-adhesive" and "a larger base (HT_MB4A)" in load.message, load.message
+    warm = _rules(plate=Warm, row="HT_MB5A", fix="adhesive")["adhesive"]
+    assert 'fix="screw"' not in warm.message and "HT_MB3APT_A" in warm.message and "a screw base (" in warm.message, \
+        warm.message
+    assert "HT_MB5A" not in _offered(warm.message.partition("°C (HellermannTyton UK, MB5A")[2].partition(";")[2])
+    assert 'fix="screw"' in _rules(plate=Warm, row="HT_MB3A", fix="adhesive")["adhesive"].message  # it has a hole
+
+
+class Sheetish(Plate):
+    t: Length = 3.5 * mm
+
+
+def test_a_short_screws_fix_works_for_its_row():
+    """HT_MB4's M4 tapped into 3.5mm of 6061 engages under 1·d: a screw base has no adhesive, so the fix is a thicker
+    wall or an adhesive base that passes, not fix="adhesive" (which Clip refuses on a screw base)."""
+    mount = _rules(plate=Sheetish, row="HT_MB4", fix=None)["mount"]
+    assert not mount.passed and 'fix="adhesive"' not in mount.message and "a thicker wall there" in mount.message
+    assert [n for n in _offered(mount.message.rpartition(": ")[2]) if n != "HT_MB4"], mount.message
+
+
+def test_an_adhesive_footprint_off_its_face_offers_a_base_that_fits_it():
+    mount = _rules(plate=Narrow, fix="adhesive")["mount"]
+    assert "a smaller base that fits the face (HT_MB3A)" in mount.message, mount.message
+
+
+def _fin(t: float):
+    class Fin(Plate):
+        def build(self):
+            self.body = Box(400 * mm, t * mm, 60 * mm).at(0 * mm, 0 * mm, -60 * mm)
+            super_ports(self)
+
+    return Fin
+
+
+def test_an_edge_outside_its_clips_window_offers_one_that_takes_it():
+    """HT_EC1640 (1.6 to 4mm) on a 0.8mm fin: HT_156_01546 (0.5 to 2.5mm) takes it; on a 5mm fin no catalogue edge clip
+    does: a ClipSpec of your own (never HT_EC1640 itself, whose window fails the same way)."""
+    thin = _rules(plate=_fin(0.8), row="HT_EC1640", fix=None)["mount"]
+    assert not thin.passed and "another edge clip (HT_156_01546: 0.5mm to 2.5mm)" in thin.message, thin.message
+    thick = _rules(plate=_fin(5.0), row="HT_EC1640", fix=None)["mount"]
+    assert not thick.passed and "HT_EC1640: 1.6 to 4mm" not in thick.message and "of your own" in thick.message, \
+        thick.message
+
+
+def test_a_t_slot_clip_off_an_extrusion_offers_what_the_host_takes():
+    mount = _rules(row="MISUMI_HFCN5", fix=None)["mount"]
+    offered = _offered(mount.message.rpartition(": ")[2])
+    assert not mount.passed and offered and not any(n.startswith("MISUMI") for n in offered), mount.message
+
+
+def test_the_ties_a_tie_failure_offers_hold_the_bundle():
+    """A tie whose range misses the bundle: another tie whose published range holds it and fits the G, never itself;
+    none: a row that holds it."""
+    assert [t.name for t in clr.ties_holding(9.0, 5.4)] == ["HT_T50R"]
+    assert clr.ties_holding(9.0, 5.4, not_=("HT_T50R",)) == [] and clr.ties_holding(60.0, None) == []
+    assert clr.ties_holding(9.0, 4.1) == []  # the T18R's range is unpublished: never offered as holding it
+
+
+def test_a_clip_with_its_own_tie_names_a_mount_that_takes_the_one_given():
+    """A fir tree comes with its tie: given a 4.9mm tie of your own, the push mount named takes 4.9mm (HT_151_00229's
+    5.0mm G), not Panduit's 4.8mm."""
+    from aicad.parts import TieSpec
+
+    wide = TieSpec("WIDE", 4.9 * mm, 1.2 * mm, source="my sheet")
+
+    def own(self):
+        self.plate = Printed()
+        self.c = Clip("HT_157_04130", on=self.plate, face="+z", at=xyz(x=0 * mm, y=0 * mm), along="x", tie=wide)
+
+    [error] = [d for d in build(type("R", (Assembly,), {"build": own})()).diagnostics if d.level == "error"]
+    named = _offered(error.message.rpartition("leave tie= out")[2])
+    from aicad.parts import CLIPS
+
+    assert named and "HT_157_04130" not in named and all(
+        CLIPS[n].family == "push" and CLIPS[n].loop is None and CLIPS[n].tie_max.value >= 4.9 for n in named), \
+        error.message

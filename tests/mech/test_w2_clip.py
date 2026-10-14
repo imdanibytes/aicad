@@ -221,7 +221,7 @@ def test_the_screw_mounts_by_process():
 
     mb4a = clip("HT_MB4A")
     sheet = clr.mount_plan(mb4a, "screw", None, "cnc", 2.0)
-    assert sheet.words.startswith("an 3.4mm clearance hole for an M3, a nut behind") and ("M3 nut", 1) in sheet.buy
+    assert sheet.words.startswith("a 3.4mm clearance hole for an M3, a nut behind") and ("M3 nut", 1) in sheet.buy
     tapped = clr.mount_plan(mb4a, "screw", None, "cnc", 4.0)
     assert tapped.words == "tapped M3 (a 2.5mm drill, d - P), 4mm of thread" and tapped.engagement == 4.0
     printed = clr.mount_plan(mb4a, "screw", None, "fdm", 10.0)
@@ -289,3 +289,69 @@ def test_a_still_span_between_two_clips_is_cut_taut():
     assert "slack 5% on its terminal and moving spans: " in slack and "at upright.j" in slack and "at base.t" in slack
     assert "1 still span between supports taut, its sag 0 of 12.7mm (FAA AC 43.13-1B)" in slack, slack
     assert "; 52mm taut between supports" in length.message, length.message
+
+
+def _fix_rows(refused: str) -> list:
+    """The catalogue rows a refusal offers (after its reason's last ": ")."""
+    import re
+
+    from aicad.parts import CLIPS
+
+    return [n for n in CLIPS if re.search(rf"(?<![A-Z0-9_]){n}(?![A-Z0-9_])", refused.rpartition(": ")[2])]
+
+
+def test_a_refusals_rows_pass_where_the_refused_one_does_not():
+    """W2 fix (T3 I3, T3 m1): the rows a refusal names are chosen from the catalogue by the case itself (the slot, the
+    wall, the process, the bundle): each passes it, the refused row is never one of them, and "a"/"an" read right."""
+    from aicad.parts import CLIPS
+
+    def passing(name, plan_args):
+        return any(clr.passes(CLIPS[name], clr.Case(**plan_args), fix=f) for f in (None, "adhesive", "screw"))
+
+    # an M3 base on a slot-8 extrusion: no catalogue T-nut takes an M3 there; HT_MB2 (the maker's M4) has none either,
+    # and the slot-6 HFCN5 does not fit: neither is offered
+    slot8 = clr.mount_plan(CLIPS["HT_MB4A"], "screw", None, "cnc", 10.0, slot=8.0, bundle=9.0)
+    assert slot8.refused.startswith("no catalogue T-nut takes an M3 in an 8mm slot"), slot8.refused
+    rows = _fix_rows(slot8.refused)
+    assert rows and "HT_MB2" not in rows and "MISUMI_HFCN5" not in rows and "HT_MB4A" not in rows, slot8.refused
+    assert all(passing(n, {"process": "cnc", "wall": 10.0, "slot": 8.0, "bundle": 9.0}) for n in rows), rows
+    assert "an 8mm slot" in slot8.refused
+    # a fir tree on a 0.5mm wall is never offered itself; a push mount on a slot is offered the slot's own T-slot clip
+    thin = clr.mount_plan(CLIPS["HT_157_04130"], None, None, "cnc", 0.5)
+    assert "HT_157_04130" not in _fix_rows(thin.refused) and "a thicker boss there" in thin.refused, thin.refused
+    for slot, right, wrong in ((6.0, "MISUMI_HFCN5", "MISUMI_HFCN6"), (8.0, "MISUMI_HFCN6", "MISUMI_HFCN5")):
+        refused = clr.mount_plan(CLIPS["HT_157_04130"], None, None, "cnc", 10.0, slot=slot).refused
+        assert wrong not in refused and "an MISUMI" not in refused and "HFCN6 (" not in refused, refused
+        assert all(CLIPS[n].family != "t_slot" or CLIPS[n].slot.value == slot for n in _fix_rows(refused))
+        edge = clr.mount_plan(CLIPS["HT_EC1640"], None, None, "cnc", 10.0, slot=slot).refused
+        assert wrong not in edge and any(CLIPS[n].family == "t_slot" for n in _fix_rows(edge)), edge
+
+
+def test_a_reads_right():
+    assert [clr.article(w) for w in ("M3", "HT_MB4A", "adhesive base", "8mm", "11mm", "18mm", "3.4mm", "MISUMI_HFCN6",
+                                     "T-slot clip", "TIE_SLOT", "edge", "180mm", "screw base")] == \
+        ["an", "an", "an", "an", "an", "an", "a", "a", "a", "a", "an", "a", "a"]
+
+
+def test_the_rows_a_case_takes():
+    """The helper every refusal uses: a heavy load no adhesive base holds is none (never the failing row); the rows
+    for a slot are its own; a bundle a row's window does not hold never passes."""
+    heavy = clr.Case(process="cnc", wall=10.0, load=300.0)
+    assert clr.rows_for(heavy, families=("adhesive_base",), fix="adhesive", not_=("HT_MB5A",)) == []
+    assert [c.name for c in clr.rows_for(clr.Case(process="cnc", wall=10.0, load=100.0), families=("adhesive_base",),
+                                         fix="adhesive", not_=("HT_MB3A",))][:1] == ["HT_MB4A"]
+    assert {c.slot.value for c in clr.rows_for(clr.Case(process="cnc", slot=8.0), families=("t_slot",))} == {8.0}
+    assert "HT_RB5" not in [c.name for c in clr.rows_for(clr.Case(process="cnc", bundle=9.0))]
+    assert clr.offer(heavy, ("a larger base", {"families": ("adhesive_base",), "fix": "adhesive"})).startswith(
+        "a ClipSpec of your own")
+
+
+def test_a_clip_with_no_hole_names_rows_with_one():
+    """A one-piece clip (no fixing hole in its family) given fix="screw": rows of any family with a hole, from the
+    catalogue."""
+    def rb5(self):
+        self.base = Base()
+        self.c = Clip("HT_RB5", on=self.base, face="+z", at=xyz(x=0 * mm, y=0 * mm), along="x", fix="screw")
+
+    assert 'Clip HT_RB5 has no fixing hole for fix="screw": fix="adhesive", or a row with one (HT_MB3A, HT_MB4A)' \
+        in _refused(rb5)

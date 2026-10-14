@@ -81,9 +81,17 @@ def _tie(value, spec: ClipSpec, source) -> TieSpec | None:
         return None
     if spec.loop is not None and spec.bundle is not None:  # its own tie, moulded on (a fir tree's T50S)
         if value is not None:
+            given = value if isinstance(value, TieSpec) else TIES.get(value.strip().upper()) \
+                if isinstance(value, str) else None
+            wide = given.width.value if given is not None else 0.0
+            takes = sorted((c for c in CLIPS.values() if c.family == spec.family and c.name != spec.name
+                            and c.seat == "rests" and not (c.loop is not None and c.bundle is not None)
+                            and (c.tie_max is None or c.tie_max.value >= wide - 1e-9)),
+                           key=lambda c: c.footprint[0].value * c.footprint[1].value)
+            other = f"a mount that takes {'it' if given is not None else 'one'} ({takes[0].name})" if takes else \
+                "a ClipSpec of your own that takes it"
             raise ClipError(f"Clip {spec.name} comes with its own tie ({spec.tie_max.value:g}mm, "
-                            f"{spec.loop.value:g}N): leave tie= out, or a mount that takes one (PANDUIT_PBMS_H25)",
-                            source=source)
+                            f"{spec.loop.value:g}N): leave tie= out, or {other}", source=source)
         return None
     if value is None:
         value = spec.tie
@@ -125,9 +133,10 @@ def _fix(value, spec: ClipSpec, source) -> str | None:
         raise ClipError(f"Clip {spec.name} is a {family} clip: its mount is its family's, so it takes no fix= (leave it "
                         f"out)", source=source)
     if value in ("screw", "both") and spec.fixing is None:
-        others = [c.name for c in CLIPS.values() if c.family == spec.family and c.fixing is not None]
+        takes = [c for c in CLIPS.values() if c.fixing is not None and (value == "screw" or c.adhesive is not None)]
+        others = [c.name for c in takes if c.family == spec.family] or [c.name for c in takes]  # its family's first
         raise ClipError(f"Clip {spec.name} has no fixing hole for fix=\"{value}\": fix=\"adhesive\", or a row with one "
-                        f"({', '.join(others[:2]) or 'HT_MB4A'})", source=source)
+                        f"({', '.join(others[:2])})", source=source)
     if value in ("adhesive", "both") and spec.adhesive is None:
         raise ClipError(f"Clip {spec.name} has no adhesive (a screw base): fix=\"screw\"", source=source)
     return value

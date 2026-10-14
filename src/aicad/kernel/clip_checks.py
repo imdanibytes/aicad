@@ -40,17 +40,28 @@ def _window(clip) -> tuple | None:
     return None
 
 
-def _next_fit(clip, D: float) -> str:
-    """The row to use for a `D` bundle (W2 spec §7: the next row that fits): one of the same family whose own window
-    holds it, else any holding it in its own window (a one-piece clip, a P-clip), else a tie base with a tie that
-    closes round it."""
-    own = [c for c in CLIPS.values() if c.bundle is not None and c.bundle[1].value >= D - 1e-9
-           and (c.bundle[0] is None or c.bundle[0].value <= D + 1e-9)]
-    own.sort(key=lambda c: (c.family != clip.spec.family, c.bundle[1].value))
-    if own:
-        return f"{own[0].name} ({_mm(own[0].bundle[1].value)})"
-    ties = [t for t in TIES.values() if t.bundle is not None and t.bundle[1].value >= D - 1e-9]
-    return f"HT_MB4A with {ties[0].name} ({_mm(ties[0].bundle[1].value)})" if ties else "a clip of your own"
+def _case(holder, clip, **more):
+    """What `clip` meets where it sits (`kernel.clips.case_of`), an edge clip's edge thickness with it."""
+    from aicad.kernel.clips import case_of, seat_of
+
+    if clip.spec.family == "edge" and "edge" not in more:
+        more["edge"] = _face_extent(seat_of(holder, clip))[0]
+    return case_of(holder, clip, **more)
+
+
+def _next_fit(holder, clip, D: float) -> str:
+    """The row to use for a `D` bundle (W2 spec §7: the next row that fits), chosen by `clip_rules.rows_for` for this
+    clip's case with that bundle (its mount on this host passing, never this row): one of the same family first, then
+    the smallest whose own window holds it, then a tie base with the tie that closes round it."""
+    rows = clr.rows_for(_case(holder, clip, bundle=D), not_=(clip.spec.name,), prefer=clip.spec.family)
+    if not rows:
+        return clr.NONE_FITS
+    row = rows[0]
+    if row.bundle is not None:
+        return f"{row.name} ({_mm(row.bundle[1].value)})"
+    tie = clr.default_tie(row)
+    return f"{row.name} with {tie.name} ({_mm(tie.bundle[1].value)})" if tie is not None and tie.bundle is not None \
+        else row.name
 
 
 def _fits(node, holder, decl):
@@ -70,11 +81,12 @@ def _fits(node, holder, decl):
     verdict = clr.fit_verdict(D, lo, hi, clip.spec.opening.value if clip.spec.family == "p_clip" else None)
     if verdict in ("over", "under"):
         side = f"overflows {where} {_mm(hi)}" if verdict == "over" else f"is under {where} {_mm(lo)} minimum"
-        return FAIL, f"{what} {side}: {_next_fit(clip, D)}", None, inputs
+        return FAIL, f"{what} {side}: {_next_fit(holder, clip, D)}", None, inputs
     message = f"{what} within {where} {'' if lo is None else _mm(lo) + ' to '}{_mm(hi)}"
     if verdict == "near":
+        bigger = _next_fit(holder, clip, D * 1.06)
         return PASS, (message + f", over {100 * clr.FIT_NEAR.value:g}% of it ({clr.AICAD_NEAR.title}: Glenair advises "
-                                f"the next size when a bundle almost exceeds the limit): {_next_fit(clip, D * 1.06)}, "
+                                f"the next size when a bundle almost exceeds the limit): {bigger}, "
                                 f"or allow('clip-fit', reason=...)"), "clip-fit", inputs
     if verdict == "loose":
         return PASS, (message + f", under {100 * clr.SNUG.value:g}% of its {_mm(clip.spec.opening.value)} opening "
@@ -107,9 +119,8 @@ def _tie(node, holder, decl):
             None, ()
     lo, hi = (None if t.bundle[0] is None else t.bundle[0].value), t.bundle[1].value
     if D > hi + 1e-9 or (lo is not None and D < lo - 1e-9):
-        wider = [x.name for x in TIES.values() if x.bundle is not None and x.bundle[1].value >= D
-                 and (g is None or x.width.value <= g.value + 1e-9)]
-        fix = wider[0] if wider else "a clip whose tie closes round it (HT_MB5A)"
+        ties = clr.ties_holding(D, None if g is None else g.value, not_=(t.name,))
+        fix = f'tie="{ties[0].name}"' if ties else f"a clip that holds it ({_next_fit(holder, clip, D)})"
         return FAIL, (f"{width}; a {_mm(D)} bundle is beyond {t.name}'s {_mm(lo or 0)} to {_mm(hi)} "
                       f"({t.bundle[1].source.title}): {fix}"), None, ()
     return PASS, f"{width}; the {_mm(D)} bundle within its {_mm(lo or 0)} to {_mm(hi)}", None, ()
@@ -155,8 +166,8 @@ def _mount(node, holder, decl):
             need = clr.ENGAGE_MIN.value * d
             if plan.engagement < need - 1e-9:
                 return FAIL, (f"{s.name}'s {plan.screw} engages {_mm(plan.engagement)} of {host}, under 1·d "
-                              f"({_mm(need)}, {clr.SCREW_FITS.title}): a thicker wall there, or fix=\"adhesive\""), \
-                    None, tuple(inputs)
+                              f"({_mm(need)}, {clr.SCREW_FITS.title}): " + _or_adhesive(holder, clip, "a thicker wall "
+                                                                                          "there")), None, tuple(inputs)
             alu = material_of(clip.host, profile, strict=False).value or ""
             insert = plan.extra.get("insert")
             if insert is None and alu.startswith("aluminium") and plan.engagement < clr.ENGAGE_ALU.value * d - 1e-9:
@@ -166,13 +177,19 @@ def _mount(node, holder, decl):
                              f"reason=...)")
             if insert is not None and plan.extra["insert_depth"] > seat.wall + 1e-9:
                 return FAIL, (f"{s.name}'s {insert.name} needs {_mm(plan.extra['insert_depth'])} of {host}, a "
-                              f"{_mm(seat.wall)} wall there: a boss, or fix=\"adhesive\""), None, tuple(inputs)
+                              f"{_mm(seat.wall)} wall there: " + _or_adhesive(holder, clip, "a boss")), None, \
+                    tuple(inputs)
     if s.family in ("adhesive_base", "adhesive_clip") and clip.fix in ("adhesive", "both"):
-        bad = _footprint_off(holder, clip, seat)
+        bad = _footprint_off(seat, s.footprint)
         if bad:
+            area = s.footprint[0].value * s.footprint[1].value
+            smaller = clr.offer(_case(holder, clip), ("a smaller base that fits the face", {
+                "families": (s.family,), "fix": clip.fix, "where": lambda c: c.footprint[0].value
+                * c.footprint[1].value < area - 1e-9 and _footprint_off(seat, c.footprint) is None}),
+                before=("move it onto the face",), not_=(s.name,))
             return FAIL, (f"{s.name}'s {_mm(s.footprint[0].value)} x {_mm(s.footprint[1].value)} footprint runs off "
-                          f"{host}'s face ({bad}): the tape 'will not flow to fill gaps' ({clr.THREE_M.title}): move "
-                          f"it onto the face, or a smaller base"), None, tuple(inputs)
+                          f"{host}'s face ({bad}): the tape 'will not flow to fill gaps' ({clr.THREE_M.title}): "
+                          f"{smaller}"), None, tuple(inputs)
         lines.append("its footprint on the planar face")
         if process in ("fdm", "sls") and n_up > -clr.ON_BED.value:
             warn = warn or "clip-face"
@@ -183,21 +200,30 @@ def _mount(node, holder, decl):
         thick, along = _face_extent(seat)
         lo, hi = s.edge
         if not (lo.value - 1e-9 <= thick <= hi.value + 1e-9):
+            rows = clr.rows_for(_case(holder, clip, edge=thick), families=("edge",), not_=(s.name,))
+            other = (f"another edge clip ({rows[0].name}: {_mm(rows[0].edge[0].value)} to "
+                     f"{_mm(rows[0].edge[1].value)})" if rows else
+                     f"no catalogue edge clip takes {clr.article(_mm(thick))} {_mm(thick)} edge, so a "
+                     f"ClipSpec(family=\"edge\", ...) of your own")
             return FAIL, (f"{host}'s edge is {_mm(thick)}, outside {s.name}'s {_mm(lo.value)} to {_mm(hi.value)} "
-                          f"({hi.source.title}): another edge clip (HT_EC1640: 1.6 to 4mm)"), None, tuple(inputs)
+                          f"({hi.source.title}): {other}"), None, tuple(inputs)
         if seat.wall < s.edge_height.value - 1e-9 or along < s.width.value - 1e-9:
+            other = clr.offer(_case(holder, clip), ("an adhesive clip on its face", {"families": ("adhesive_clip",)}),
+                              before=("a longer edge",))
             return FAIL, (f"{host}'s edge stands {_mm(seat.wall)} and runs {_mm(along)} straight, under {s.name}'s "
                           f"{_mm(s.edge_height.value)} height or its {_mm(s.width.value)} width "
-                          f"({s.edge_height.source.title}): a longer edge, or an adhesive clip"), None, tuple(inputs)
+                          f"({s.edge_height.source.title}): {other}"), None, tuple(inputs)
         lines.append(f"the edge {_mm(thick)} within {_mm(lo.value)} to {_mm(hi.value)}")
     if s.family == "t_slot":
         from aicad.parts.frame import Extrusion
 
         got = clip.host.spec.slot.value if isinstance(clip.host, Extrusion) else None
         if got is None or abs(got - s.slot.value) > 1e-9:
+            other = clr.offer(_case(holder, clip), (
+                "a T-slot clip for its slot", {"families": ("t_slot",), "where": lambda c: c.seat == s.seat}),
+                ("an adhesive base", {"families": ("adhesive_base",)}), not_=(s.name,))
             return FAIL, (f"{s.name} fits a {_mm(s.slot.value)} slot ({s.slot.source.title}); {host}'s is "
-                          f"{_mm(got) if got else 'none'}: {'MISUMI_HFCN6' if got == 8 else 'MISUMI_HFCN5'}"), None, \
-                tuple(inputs)
+                          f"{_mm(got) if got else 'none'}: {other}"), None, tuple(inputs)
     if plan.warn is not None:
         warn = warn or plan.warn[0]
         lines.append(plan.warn[1] + f", or allow('{plan.warn[0]}', reason=...)")
@@ -232,13 +258,23 @@ def _face_extent(seat) -> tuple:
     return (sum(abs(a) * b for a, b in zip(seat.v, size)), sum(abs(a) * b for a, b in zip(seat.u, size)))
 
 
-def _footprint_off(holder, clip, seat) -> str | None:
-    """Where an adhesive footprint's corners leave its planar face (in the host's own axes), or None: inside."""
+def _or_adhesive(holder, clip, first: str) -> str:
+    """`first`, or the adhesive fix that works for this row: its own `fix="adhesive"` where it has an adhesive, else an
+    adhesive base that passes its case (a screw base has none: `Clip` refuses fix="adhesive" on it)."""
+    if clip.spec.adhesive is not None:
+        return f'{first}, or fix="adhesive"'
+    return clr.offer(_case(holder, clip), ("an adhesive base", {"families": ("adhesive_base",)}), before=(first,),
+                     not_=(clip.spec.name,))
+
+
+def _footprint_off(seat, footprint) -> str | None:
+    """Where a `footprint` (along, across) at the seat leaves its planar face (in the host's own axes), or None:
+    inside."""
     from OCP.BRepClass import BRepClass_FaceClassifier
     from OCP.TopAbs import TopAbs_OUT
     from OCP.gp import gp_Pnt
 
-    a, b = clip.spec.footprint[0].value / 2, clip.spec.footprint[1].value / 2
+    a, b = footprint[0].value / 2, footprint[1].value / 2
     for su, sv in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
         p = tuple(o + su * a * u + sv * b * v for o, u, v in zip(seat.origin, seat.u, seat.v))
         if BRepClass_FaceClassifier(seat.face, gp_Pnt(*p), 1e-6).State() == TopAbs_OUT:
@@ -277,8 +313,13 @@ def _adhesive(node, holder, decl):
     if lo is None:
         lines.append(f"its adhesive's window is unpublished: {temp:g}°C not checked")
     elif not lo.value <= temp <= hi.value:
+        other = clr.offer(_case(holder, clip, temp=temp), (
+            f"{clr.article(s.family)} {s.family.replace('_', ' ')} whose adhesive takes {temp:g}°C",
+            {"families": (s.family,), "fix": "adhesive"}), *(() if s.fixing is not None else (
+                ("a screw base", {"families": ("screw_base",)}),)),
+            before=('fix="screw"',) if s.fixing is not None else (), not_=(s.name,))
         warns.append(f"{rel(node, clip.host)} at {temp:g}°C ({why}) is outside its adhesive's {lo.value:g} to "
-                     f"{hi.value:g}°C ({lo.source.title}): a screwed base (fix=\"screw\"), or HT_MB3APT_A (acrylate)")
+                     f"{hi.value:g}°C ({lo.source.title}): {other}")
     else:
         lines.append(f"{temp:g}°C ({why}) within its adhesive's {lo.value:g} to {hi.value:g}°C ({lo.source.title})")
     material = material_of(clip.host, profile, strict=False).value
@@ -291,9 +332,11 @@ def _adhesive(node, holder, decl):
     area = s.footprint[0].value * s.footprint[1].value
     cap = clr.adhesive_capacity(area)
     if grams > cap + 1e-9:
+        larger = clr.offer(_case(holder, clip, load=grams), (
+            "a larger base", {"families": (s.family,), "fix": "adhesive"}), not_=(s.name,))
         warns.append(f"its steady {grams:.3g}g is over the {cap:.3g}g its {area:g}mm² holds by 3M's rule "
-                     f"({clr.AREA_PER_KG.value:g}cm² per kg, {clr.THREE_M.title}: a proxy): a larger base "
-                     f"({'HT_MB4A' if area < 700 else 'HT_MB5A'}), or fix=\"both\"")
+                     f"({clr.AREA_PER_KG.value:g}cm² per kg, {clr.THREE_M.title}: a proxy): {larger}, or "
+                     f"fix=\"both\"")
     else:
         lines.append(f"its steady {grams:.3g}g within the {cap:.3g}g its {area:g}mm² holds ({clr.THREE_M.title}, a "
                      f"proxy)")

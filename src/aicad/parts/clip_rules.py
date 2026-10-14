@@ -6,6 +6,7 @@ import math
 from dataclasses import dataclass, field
 
 from aicad.cards._core import Source
+from aicad.parts.clip_data import article
 from aicad.parts.drive_data import Factor
 
 AICAD_MIDDLE = Source("aicad's own mount sizing", "a push mount's hole at its window's middle (a nominal where only "
@@ -153,14 +154,23 @@ def leg_need(loop: float, across_layers: bool) -> float:
 
 
 def mount_plan(spec, fix: str | None, tie, process: str, wall: float, *, slot: float | None = None,
-               allowance: float = 0.0, across_layers: bool = True, bundle: float = 0.0) -> Mount:
+               allowance: float = 0.0, across_layers: bool = True, bundle: float = 0.0, suggest: bool = True) -> Mount:
     """The feature a clip of `spec` (fixed by `fix`, with `tie`, a `TieSpec` or None) makes in a host of `process`
     ("fdm", "cnc", "sls", "none") whose wall under the clip is `wall` mm (along −n); `slot` the host's slot width when
     it is a T-slot extrusion (else None); `allowance` the printed-hole allowance (`[fits] hole`); `across_layers`
     whether the face prints up (a tie slot's bridge is pulled across its layers); `bundle` the bundle's D (a tie slot's
-    two slots sit that far apart). W2 spec §3's table, a row per family, a column per process."""
+    two slots sit that far apart). W2 spec §3's table, a row per family, a column per process. A refusal names the
+    catalogue rows that pass this very case (`offer`), never `spec` itself; `suggest=False` names none (`passes` asks
+    whether a row's plan is refused, not what to do instead)."""
     from aicad.catalog import data as cat
     from aicad import hole
+
+    case = Case(process, wall, slot, allowance, across_layers, bundle)
+
+    def say(*groups, before=()):
+        if not suggest:
+            return ", ".join(before) or "another row"
+        return offer(case, *groups, before=before, not_=(spec.name,))
 
     family = spec.family
     fdm = process in ("fdm", "sls")
@@ -170,13 +180,17 @@ def mount_plan(spec, fix: str | None, tie, process: str, wall: float, *, slot: f
     screwed = family in ("screw_base", "p_clip") or fix in ("screw", "both")
     if family == "push":
         if slot is not None:
-            return Mount(refused=f"{spec.name} is a push mount, and {where} takes none: an MISUMI_HFCN5 or HFCN6 "
-                                 f"(the extrusion's slot), or an adhesive base")
+            return Mount(refused=f"{spec.name} is a push mount, and {where} takes none: " + say(
+                ("a T-slot clip for its slot", {"families": ("t_slot",)}),
+                ("a clip screwed into a T-nut", {"families": SCREWED, "fix": "screw"}),
+                ("an adhesive base", {"families": ("adhesive_base",)})))
         lo, hi = spec.panel
         if lo is not None and wall < lo.value - 1e-9:
             return Mount(refused=f"the wall under {spec.name} is {wall:g}mm, under its {lo.value:g}mm panel minimum "
-                                 f"({lo.source.title}): a thicker boss there, a push mount with a lower window "
-                                 f"(HT_157_04130: 0.7mm), or an adhesive clip (HT_RB5)")
+                                 f"({lo.source.title}): " + say(
+                                     (f"a push mount whose window takes {wall:g}mm", {"families": ("push",)}),
+                                     ("an adhesive clip", {"families": ("adhesive_clip",)}),
+                                     before=("a thicker boss there",)))
         h0, h1 = spec.hole
         middle = h1.value if h0 is None else (h0.value + h1.value) / 2
         d = middle + (allowance if fdm else 0.0)
@@ -186,9 +200,10 @@ def mount_plan(spec, fix: str | None, tie, process: str, wall: float, *, slot: f
         if wall > reach + 1e-9:
             if not spec.grips_wall:
                 return Mount(refused=f"the wall under {spec.name} is {wall:g}mm, deeper than its {hi.value:g}mm panel "
-                                     f"and the {spec.behind[1].value:g}mm behind it: it snaps behind a panel, so a "
-                                     f"pocket from the back {wall - hi.value:g}mm deep, or a fir tree (HT_157_04130), "
-                                     f"which fits a blind hole ({HT_BLIND.title})")
+                                     f"and the {spec.behind[1].value:g}mm behind it; it snaps behind a panel, and a "
+                                     f"fir tree fits a blind hole ({HT_BLIND.title}): " + say(
+                                         ("a fir tree", {"families": ("push",), "where": lambda c: c.grips_wall}),
+                                         before=(f"a pocket from the back {wall - hi.value:g}mm deep",)))
             return Mount((Cyl(d, 0.0, -reach),), words + f", blind, {reach:g}mm deep (a fir tree fits a blind hole: "
                                                          f"{HT_BLIND.title})", web=hi.value, hole=d)
         shapes = [Cyl(d, 0.0, -wall)]
@@ -202,8 +217,9 @@ def mount_plan(spec, fix: str | None, tie, process: str, wall: float, *, slot: f
         return Mount(tuple(shapes), words, web=web, hole=d)
     if family == "tie_slot":
         if not fdm:
-            return Mount(refused=f"a TIE_SLOT is printed: {where} takes a bought clip (HT_MB4A screwed, "
-                                 f"fix=\"screw\")")
+            return Mount(refused=f"a TIE_SLOT is printed, and {where} is not: " + say(
+                ("a screwed base", {"families": ("screw_base", "adhesive_base"), "fix": "screw"}),
+                ("an adhesive base", {"families": ("adhesive_base",)})))
         sw, st = tie_slot(tie.width.value, tie.thickness.value)
         need = leg_need(tie.loop.value, across_layers) if tie.loop is not None else None
         gap = bundle + sw  # the two slots' centres, across the cable: a bundle's width apart, edge to edge
@@ -213,8 +229,9 @@ def mount_plan(spec, fix: str | None, tie, process: str, wall: float, *, slot: f
         if room < BRIDGE_MIN.value - 1e-9:
             return Mount(refused=f"the wall under the tie slot is {wall:g}mm: its {BRIDGE_MIN.value:g}mm bridge, "
                                  f"{st:g}mm channel and {UNDER_CHANNEL.value:g}mm under it ({AICAD_FLOOR.title}) "
-                                 f"need {BRIDGE_MIN.value + st + UNDER_CHANNEL.value:g}mm: a boss "
-                                 f"there, or an adhesive clip (HT_RB5)")
+                                 f"need {BRIDGE_MIN.value + st + UNDER_CHANNEL.value:g}mm: " + say(
+                                     ("an adhesive clip", {"families": ("adhesive_clip",)}),
+                                     ("an adhesive base", {"families": ("adhesive_base",)}), before=("a boss there",)))
         bridge = min(bridge, room)
         y = gap / 2
         shapes = (Block((0.0, -y, -(bridge + st) / 2), (sw, st, bridge + st)),
@@ -229,49 +246,192 @@ def mount_plan(spec, fix: str | None, tie, process: str, wall: float, *, slot: f
         return Mount(shapes, words, leg=(section, need), warn=warn, extra={"slot": (sw, st), "bridge": bridge})
     if family == "t_slot":
         if slot is None:
-            return Mount(refused=f"{spec.name} pushes into a T-slot extrusion's slot: {where} takes an adhesive base "
-                                 f"(HT_MB4A) or a screwed one")
+            return Mount(refused=f"{spec.name} pushes into a T-slot extrusion's slot: {where} takes " + say(
+                ("an adhesive base", {"families": ("adhesive_base",)}),
+                ("a screwed one", {"families": ("screw_base", "adhesive_base"), "fix": "screw"})))
         return Mount((), f"pushed into the {slot:g}mm slot, no feature")
     if family == "edge":
         if slot is not None:
-            return Mount(refused=f"{spec.name} grips a sheet's edge: {where} takes a T-slot clip (MISUMI_HFCN5)")
+            return Mount(refused=f"{spec.name} grips a sheet's edge: {where} takes " + say(
+                ("a T-slot clip for its slot", {"families": ("t_slot",)}),
+                ("a clip screwed into a T-nut", {"families": SCREWED, "fix": "screw"}),
+                ("an adhesive base", {"families": ("adhesive_base",)})))
         warn = ("clip-printed", "an edge clip on a printed flange: its retention is untested (the research)") \
             if fdm else None
         return Mount((), "on the edge, no feature", warn=warn)
     if screwed:
         name = screw_for(spec)
         if name is None:
-            return Mount(refused=f"{spec.name} has no fixing hole to screw through: fix=\"adhesive\", or a screw "
-                                 f"base (HT_MB4)")
+            return Mount(refused=f"{spec.name} has no fixing hole to screw through: " + say(
+                ("a screw base", {"families": ("screw_base",)}),
+                before=('fix="adhesive"',) if spec.adhesive is not None else ()))
         bolt = getattr(cat, name)
         d, pitch = bolt.d.value, bolt.pitch.value
         if slot is not None:
             nut = next((n for n, t in _tnuts().items() if t.slot.value == slot and t.screw.name == name), None)
             if nut is None:
-                return Mount(refused=f"no catalogue T-nut takes an {name} in a {slot:g}mm slot: a screw base whose "
-                                     f"hole takes M5 (HT_MB2's 5.0mm), or a T-slot clip (MISUMI_HFCN5)")
-            return Mount((), f"an {name} into a {nut} T-nut in the {slot:g}mm slot", buy=((name, 1), (nut, 1)),
+                return Mount(refused=f"no catalogue T-nut takes {article(name)} {name} in {article(f'{slot:g}')} "
+                                     f"{slot:g}mm slot: " + say(
+                                         (f"a clip whose screw {article(f'{slot:g}')} {slot:g}mm-slot T-nut "
+                                          f"takes", {"families": SCREWED, "fix": "screw"}),
+                                         ("a T-slot clip for its slot", {"families": ("t_slot",)}),
+                                         ("an adhesive base", {"families": ("adhesive_base",)}),
+                                         before=('fix="adhesive"',) if spec.adhesive is not None else ()))
+            return Mount((), f"{article(name)} {name} into a {nut} T-nut in the {slot:g}mm slot",
+                         buy=((name, 1), (nut, 1)),
                          screw=name, engagement=None)
         if fdm:
             insert = getattr(cat, f"{name}_HEATSET", None)
             if insert is None:
-                return Mount(refused=f"FDM refuses threads under M5 and aicad has no {name} heat-set insert: a "
-                                     f"screw base whose hole takes M3 or M4 (HT_MB4)")
+                return Mount(refused=f"FDM refuses threads under M5 and aicad has no {name} heat-set insert: " + say(
+                    ("a clip whose screw has one", {"families": SCREWED, "fix": "screw"}),
+                    before=('fix="adhesive"',) if spec.adhesive is not None else ()))
             r = hole.insert(insert).resolve(process).segments[0]
             depth = min(r.length, wall)
-            return Mount((Cyl(r.d, 0.0, -depth),), f"an {name} heat-set insert's {r.d:g}mm hole, {depth:g}mm deep",
+            return Mount((Cyl(r.d, 0.0, -depth),), f"{article(name)} {name} heat-set insert's {r.d:g}mm hole, "
+                                                   f"{depth:g}mm deep",
                          buy=((name, 1), (insert.name, 1)), screw=name, engagement=insert.depth.value,
                          extra={"insert": insert, "insert_depth": r.length})
         if sheet:
             clear = hole.clearance(bolt).resolve(process).segments[0].d
-            return Mount((Cyl(clear, 0.0, -wall),), f"an {clear:g}mm clearance hole for an {name}, a nut behind "
-                                                    f"({AICAD_SHEET.title})", buy=((name, 1), (f"{name} nut", 1)),
-                         screw=name, engagement=None)
+            return Mount((Cyl(clear, 0.0, -wall),), f"{article(f'{clear:g}')} {clear:g}mm clearance hole for "
+                                                    f"{article(name)} {name}, a nut behind ({AICAD_SHEET.title})",
+                         buy=((name, 1), (f"{name} nut", 1)), screw=name, engagement=None)
         drill = d - pitch
         depth = min(TAP_DEPTH.value * d, wall)
         return Mount((Cyl(drill, 0.0, -depth),), f"tapped {name} (a {drill:g}mm drill, d - P), {depth:g}mm of thread",
                      buy=((name, 1),), screw=name, engagement=depth)
     return Mount((), "adhesive, no feature")  # an adhesive base or clip
+
+
+# --- the rows a failure offers (W2 fix: one catalogue-driven helper) -------------------------------------------------
+
+SCREWED = ("screw_base", "adhesive_base", "p_clip")  # the families a screw can fix (a base's fixing hole, a P-clip's)
+FIXED = {"adhesive_base": "adhesive", "adhesive_clip": "adhesive", "screw_base": "screw", "p_clip": "screw"}
+NONE_FITS = "a ClipSpec of your own (no catalogue row takes it)"
+
+
+@dataclass(frozen=True)
+class Case:
+    """What a clip meets where it sits (W2 spec §3, §7), for choosing the rows a failure offers: the host's `process`,
+    its `wall` under the clip (mm), a T-slot extrusion's `slot` (else None), the printed-hole `allowance`, whether the
+    face prints up (`across_layers`), the `bundle` through it (D mm, 0: none yet), an edge's thickness (`edge`, None:
+    not on an edge), the host's service temperature (`temp` °C) and the steady load (`load` g), None where not read."""
+
+    process: str
+    wall: float = math.inf
+    slot: float | None = None
+    allowance: float = 0.0
+    across_layers: bool = True
+    bundle: float = 0.0
+    edge: float | None = None
+    temp: float | None = None
+    load: float | None = None
+
+
+def default_tie(spec):
+    """The tie a row takes when none is named (as `Clip` picks it): its own row's `tie`, else the widest catalogue tie
+    within its G; None for a clip that holds the cable itself or comes with its own tie, or when none fits."""
+    from aicad.parts.clip_data import TIES
+
+    if spec.seat == "bore" or (spec.loop is not None and spec.bundle is not None):
+        return None
+    if spec.tie is not None:
+        return TIES.get(spec.tie.strip().upper())
+    g = spec.tie_max.value if spec.tie_max is not None else math.inf
+    fits = sorted((t for t in TIES.values() if t.width.value <= g + 1e-9), key=lambda t: -t.width.value)
+    return fits[0] if fits else None
+
+
+def _window_holds(window, D: float, opening: float | None = None) -> bool:
+    if window is None:
+        return True  # unpublished: the rule says "not checked" and passes
+    lo, hi = window
+    return fit_verdict(D, None if lo is None else lo.value, hi.value, opening) not in ("over", "under")
+
+
+def passes(spec, case: Case, fix: str | None = None) -> bool:
+    """Whether a row of `spec` passes `case` (W2 spec §3, §7): fixed by `fix` (a base's or P-clip's: else its family's
+    default), with the tie `Clip` would give it, its mount not refused (`mount_plan`), a T-slot clip's slot the host's,
+    an edge clip's window holding the edge, the bundle within its window and its tie's, an adhesive's window holding
+    the host's temperature and its area holding the load (3M's rule)."""
+    family = spec.family
+    fix = fix if fix is not None and family in FIXED else FIXED.get(family)
+    if (fix in ("screw", "both") and spec.fixing is None) or (fix in ("adhesive", "both") and spec.adhesive is None):
+        return False
+    tie = default_tie(spec)
+    own_tie = spec.loop is not None and spec.bundle is not None
+    if spec.seat == "rests" and tie is None and not own_tie:
+        return False
+    if family == "t_slot" and (case.slot is None or abs(case.slot - spec.slot.value) > 1e-9):
+        return False
+    if family == "edge" and (case.edge is None or not spec.edge[0].value - 1e-9 <= case.edge <= spec.edge[1].value
+                             + 1e-9 or case.wall < spec.edge_height.value - 1e-9):
+        return False
+    plan = mount_plan(spec, fix, tie, case.process, case.wall, slot=case.slot, allowance=case.allowance,
+                      across_layers=case.across_layers, bundle=case.bundle, suggest=False)
+    if plan.refused is not None:
+        return False
+    if case.bundle > 0:
+        opening = spec.opening.value if family == "p_clip" else None
+        if not _window_holds(spec.bundle, case.bundle, opening) or (
+                tie is not None and not _window_holds(tie.bundle, case.bundle)):
+            return False
+    if fix in ("adhesive", "both"):
+        if case.temp is not None and spec.adhesive_temp is not None and not (
+                spec.adhesive_temp[0].value <= case.temp <= spec.adhesive_temp[1].value):
+            return False
+        if case.load is not None and adhesive_capacity(spec.footprint[0].value * spec.footprint[1].value) < case.load:
+            return False
+    return True
+
+
+def _size(spec) -> tuple:
+    """A row's order among those offered: one holding its bundle in its own window first, the smallest that holds it;
+    then by its footprint's area (the smallest base)."""
+    area = spec.footprint[0].value * spec.footprint[1].value if spec.footprint is not None else spec.width.value ** 2 \
+        if spec.width is not None else 0.0
+    return (spec.bundle is None, spec.bundle[1].value if spec.bundle is not None else area)
+
+
+def rows_for(case: Case, *, families=None, fix: str | None = None, not_=(), where=None, prefer: str | None = None):
+    """The catalogue rows that pass `case` (`passes`, fixed by `fix`), of `families` (None: any) and `where` (a
+    predicate), never those named in `not_` (the failing row): its own family (`prefer`) first, then the smallest."""
+    from aicad.parts.clip_data import CLIPS
+
+    rows = [c for c in CLIPS.values() if c.name not in not_ and (families is None or c.family in families)
+            and (where is None or where(c)) and passes(c, case, fix)]
+    return sorted(rows, key=lambda c: (prefer is not None and c.family != prefer, *_size(c)))
+
+
+def ties_holding(D: float, g: float | None, *, not_=()) -> list:
+    """The catalogue ties whose published bundle range holds a `D` bundle and whose width is within a G of `g` mm
+    (None: any), never those named in `not_`: narrowest first (a tie whose range is unpublished is never offered as
+    holding it)."""
+    from aicad.parts.clip_data import TIES
+
+    found = [t for t in TIES.values() if t.name not in not_ and t.bundle is not None and _window_holds(t.bundle, D)
+             and (g is None or t.width.value <= g + 1e-9)]
+    return sorted(found, key=lambda t: t.width.value)
+
+
+def row_text(spec, fix: str | None = None) -> str:
+    """A row as a fix names it: its name, and the `fix=` it needs where that is not its family's default."""
+    return spec.name + (f', fix="{fix}"' if fix is not None and FIXED.get(spec.family) != fix else "")
+
+
+def offer(case: Case, *groups, before=(), not_=(), none: str = NONE_FITS) -> str:
+    """What a failure offers (W2 fix: messages name a fix that works): `before` (fixes that are not rows: "a thicker
+    boss there"), then each group `(words, rows_for's keywords)` that has a row passing `case`, as "words (ROW)", joined
+    "a, b, or c"; `none` when nothing is left."""
+    parts = list(before)
+    for words, kw in groups:
+        rows = rows_for(case, not_=not_, **kw)
+        if rows:
+            parts.append(f"{words} ({row_text(rows[0], kw.get('fix'))})")
+    if not parts:
+        return none
+    return parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + ", or " + parts[-1]
 
 
 # --- the clip rules' thresholds (W2 spec §7) ------------------------------------------------------------------------

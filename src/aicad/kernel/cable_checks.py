@@ -996,15 +996,19 @@ def lane_bound(cable, f: Facts) -> float:
     bundle's axis at a clip several cables share, and its real lane is up to (D - d)/2 off it, so each free span end
     at such a clip adds that (W1's bound premise: a span changes length no faster than its ends move). Loose by
     design: A-620 is plus-only."""
+    return sum(span_lanes(cable, fr) for fr in f.solved.free)
+
+
+def span_lanes(cable, fr) -> float:
+    """mm: free span `fr`'s part of `lane_bound`: (D - d)/2 at each of its ends in a clip several cables share."""
     from aicad.parts.clips import clip_bundle, clip_cables, is_clip
 
     d = cable.spec.od.value
     out = 0.0
-    for fr in f.solved.free:
-        for stop in (fr.stop_a, fr.stop_b):
-            owner = port_origin(stop[1]).owner if stop[0] == "port" else None
-            if owner is not None and is_clip(owner) and len(clip_cables(owner)) > 1:
-                out += max(clip_bundle(owner) - d, 0.0) / 2
+    for stop in (fr.stop_a, fr.stop_b):
+        owner = port_origin(stop[1]).owner if stop[0] == "port" else None
+        if owner is not None and is_clip(owner) and len(clip_cables(owner)) > 1:
+            out += max(clip_bundle(owner) - d, 0.0) / 2
     return out
 
 
@@ -1041,54 +1045,41 @@ def given_length(cable):
     return cable.length if cable.length is not None else cable.spec.stock
 
 
-def clamp_marks(node: Built, cable, f: Facts, terms: dict) -> list:
-    """Each strain relief's distance from end a along the cut cable (Decision 25): `[(where, mm), ...]`, the free
-    spans at their worst with slack (a bracket-to-clamp span without; none on a cable that comes in its length: its
-    excess is a coil to stow), each chain section its length; a bracket's own clamp at the bracket, an external one at
-    its port, none where a clamp is removed. A service loop is at end b."""
+def marks(node: Built, cable, f: Facts, terms: dict) -> tuple[list, list]:
+    """`(clamp marks, clip marks)`, each `[(where, mm from end a), ...]` along the cut cable, from one walk (W2 fix,
+    T7 m3): end a's allowance, then each part in order: a free span at its worst with its slack (a terminal or moving
+    span's; none on a still span between supports, a bracket-to-clamp span, or a cable that comes in its length: its
+    excess is a coil to stow) and its lanes (`span_lanes`: (D - d)/2 at each of its ends in a clip it shares, the
+    lane it may lie in there, counted with the span so a clip after a shared span is marked past them), each chain
+    section its length, each catalogue clip's straight. A strain relief (Decision 25): a bracket's own clamp at the
+    bracket, an external one at its port, none where a clamp is removed; a clip at its middle, where the installer
+    ties it (W2 spec §9). A service loop is at end b."""
     slack = 0.0 if given_length(cable) is not None else cable.slack
     clamped = clamp_spans(cable, f)
     worst = {fr.index: _worst(fr, s) for fr, s in zip(f.solved.free, f.sampled)}
-    out, run = [], terms["ends"][0][1]
+    clamps, clips, run = [], [], terms["ends"][0][1]
     for part in f.solved.parts:
         if hasattr(part, "clip"):  # W2: straight through a catalogue clip
+            clips.append((rel(node, part.clip), run + part.length / 2))
             run += part.length
-            continue
-        if hasattr(part, "span"):  # a free span
+        elif hasattr(part, "span"):  # a free span
+            lanes = span_lanes(cable, part)
             if part.index in clamped:
                 first = part.stop_a[0] == "port"  # the clamp before its bracket
                 where = part.a if first else part.b
-                out += [(where, run)] if first else []
-                run += worst[part.index]
-                out += [] if first else [(where, run)]
+                clamps += [(where, run)] if first else []
+                run += worst[part.index] + lanes
+                clamps += [] if first else [(where, run)]
             else:
-                run += worst[part.index] * (1 + (slack if slacked(cable, part) else 0.0))
-            continue
-        relief = dict(zip(("fixed", "moving"), part.chain.clamps))
-        leave = "moving" if part.enter == "fixed" else "fixed"
-        for end, at in ((part.enter, run), (leave, run + part.length)):
-            if relief[end] == "bracket":
-                out.append((f"{rel(node, part.chain)}.{end}", at))
-        run += part.length
-    return out
-
-
-def clip_marks(node: Built, cable, f: Facts, terms: dict) -> list:
-    """Each catalogue clip's middle's distance from end a along the cut cable (W2 spec §9, as `clamp_marks`): the free
-    spans at their worst with their slack (a terminal or moving span's), the chain sections and the clips' straights;
-    `[(clip, mm), ...]` in order."""
-    slack = 0.0 if given_length(cable) is not None else cable.slack
-    worst = {fr.index: _worst(fr, s) for fr, s in zip(f.solved.free, f.sampled)}
-    out, run = [], terms["ends"][0][1]
-    for part in f.solved.parts:
-        if hasattr(part, "clip"):
-            out.append((rel(node, part.clip), run + part.length / 2))
+                run += worst[part.index] * (1 + (slack if slacked(cable, part) else 0.0)) + lanes
+        else:  # a chain section
+            relief = dict(zip(("fixed", "moving"), part.chain.clamps))
+            leave = "moving" if part.enter == "fixed" else "fixed"
+            for end, at in ((part.enter, run), (leave, run + part.length)):
+                if relief[end] == "bracket":
+                    clamps.append((f"{rel(node, part.chain)}.{end}", at))
             run += part.length
-        elif hasattr(part, "span"):
-            run += worst[part.index] * (1 + (slack if slacked(cable, part) else 0.0))
-        else:
-            run += part.length
-    return out
+    return clamps, clips
 
 
 def _have(cable) -> tuple:
@@ -1233,6 +1224,7 @@ def _length(node, decl, f: Facts):
     has = t["cut"] if given is None else given.value  # what it weighs: its cut, or the length it comes in
     grams = None if spec.g_per_m is None else spec.g_per_m.value * has / 1000
     row = _row(spec)  # the catalogue row's source, or your own CableSpec's
+    at_clamps, at_clips = marks(node, cable, f, t)
     inputs = [Input("cable", cable.path, "declared", cable.source or ""),
               Input("spec", spec.name, *row),
               Input("cores", spec.cores, *row),
@@ -1282,10 +1274,11 @@ def _length(node, decl, f: Facts):
                     "" if given is None else "Cable(..., length=)" if cable.length is not None
                     else _source(given, spec.source)),
               Input("band", Quantity(t["band"], "length"), "datasheet", cr.A620.title),
-              Input("marks", "; ".join(f"{w} {_mm(at)}" for w, at in clamp_marks(node, cable, f, t)), "derived",
+              Input("marks", "; ".join(f"{w} {_mm(at)}" for w, at in at_clamps), "derived",
                     "each strain relief's distance from end a"),
-              Input("clip marks", "; ".join(f"{w} {_mm(at)}" for w, at in clip_marks(node, cable, f, t)), "derived",
-                    "each clip's middle from end a, where the installer ties it (W2 spec §9)"),
+              Input("clip marks", "; ".join(f"{w} {_mm(at)}" for w, at in at_clips), "derived",
+                    "each clip's middle from end a, where the installer ties it (W2 spec §9), its lanes counted "
+                    "with the spans they end"),
               Input("g_per_m", "" if spec.g_per_m is None else spec.g_per_m.value, _kind(spec.g_per_m),
                     "" if spec.g_per_m is None else _source(spec.g_per_m, spec.source)),
               Input("weight", "" if grams is None else Quantity(grams, "mass"), "derived",

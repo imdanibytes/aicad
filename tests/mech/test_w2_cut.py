@@ -136,3 +136,41 @@ def test_a_shared_clips_lanes_are_a_column_and_add_up(shared):
         _number(rows["shared.z"]["lanes mm"]) == pytest.approx(18)
     for row in rows.values():
         _adds_up(row)
+
+
+# --- T7 m3: one walk for the clamp and clip marks, its lanes counted ---------------------------------------------------
+
+def _marks(text: str) -> list:
+    return [float(m.rpartition(" ")[2].removesuffix("mm")) for m in text.split("; ") if m]
+
+
+def test_a_clip_after_a_shared_span_is_marked_past_its_lanes(shared):
+    """T7 m3: the spindle's cable shares clips a and b with Z's (a 16mm bundle): each span end at them adds
+    (16 - 9)/2 = 3.5mm, the lane it may lie in, so a is marked 3.5mm on (span 0 ends there) and b 3.5 + 7mm on (span
+    1 ends there and starts at a), the taut span between them with no slack; the marks rise and stay inside the cut."""
+    from aicad.kernel.cables import solve_cable
+
+    root = shared.built.part
+    span0, held_a, span1, _, _ = solve_cable(shared.built, root.sp).parts
+    rules = _by_rule(shared)
+    got = {i.name: i.value for i in rules["sp:length"].inputs}
+    a = got["end a"].value + span0.length * 1.05 + 3.5 + held_a.length / 2
+    b = a + held_a.length / 2 + span1.length + 7.0 + held_a.length / 2
+    marks = _marks(got["clip marks"])
+    assert marks == pytest.approx([a, b], abs=0.05), got["clip marks"]
+    assert marks == sorted(marks) and marks[-1] < got["cut"].value - got["end b"].value
+
+
+def test_every_mark_rises_from_end_a_and_ends_inside_the_cut(shared, two_clips):
+    """T7 m3: one walk gives both lists, each rising from end a and inside the cut."""
+    from aicad.kernel import cable_checks as kc
+
+    for result in (shared, two_clips):
+        for check in result.checks:
+            if not check.name.endswith(": length") or not check.inputs:
+                continue
+            got = {i.name: i.value for i in check.inputs}
+            for name in ("marks", "clip marks"):
+                marks = _marks(got[name])
+                assert marks == sorted(marks) and all(0 < m < got["cut"].value for m in marks), (check.name, marks)
+    assert not hasattr(kc, "clip_marks") and not hasattr(kc, "clamp_marks")  # one walk: `marks`

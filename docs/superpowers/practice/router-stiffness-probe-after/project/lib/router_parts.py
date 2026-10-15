@@ -4,7 +4,7 @@ from dataclasses import replace
 
 from aicad import *
 from aicad import hole
-from aicad.parts import C3D_201, FERRULE_05, FERRULE_15, JST_XH, MKS_DLC32, collet, drag_chain, stickout
+from aicad.parts import C3D_201, EndMillSpec, FERRULE_05, FERRULE_15, JST_XH, MKS_DLC32, collet, drag_chain, stickout
 
 from lib.stage import CARRIAGE_TOP, TOP, Plate
 
@@ -17,6 +17,12 @@ CRADLE_L = 106 * mm         # along the spindle
 BORE_Z = TOP + CRADLE_H     # 56mm: the spindle's axis over the Z rails' plane
 CAP_X = 35 * mm             # the two clamp caps, ± this along the spindle from the cradle's centre
 COLLET = collet("ERM11")    # the DC52's collet
+# R2: the router's cutter. The baseline's #201 stands 45.5mm out of the nut, and its cutter term (52 to 76% of the tip's
+# compliance, tip_ok) decided every direction. A 1/4in two-flute stub, 2in overall (RTJ Tool's catalogue size, 1/2in
+# of flutes, uncoated carbide), stands 32.8mm out: x0.37 the #201's term. Not in aicad's catalogue: a spec of our own
+STUB = EndMillSpec(name="STUB_1_4_2F", shank=6.35 * mm, d=6.35 * mm, flute_l=12.7 * mm, oal=50.8 * mm, flutes=2,
+                   source="RTJ Tool, 1/4 dia 2 flute 1/2 LOC stub length uncoated carbide end mill, 2in overall "
+                          "(rtjtool.com, read 2026-10-15); the shank is 1/4in by the family")
 DESIGN_STICKOUT = stickout(C3D_201, COLLET)   # 45.5mm: the #201 the layout's heights are set for (X_Z, the tip)
 CLAMP_Y = 34 * mm           # each cap's two M5, ± this across the spindle
 BRACKET_Y = (125 * mm, 235 * mm)   # the foot brackets along y, on each upright
@@ -29,8 +35,8 @@ class Table(Plate):
     def build(self):
         super().build()
         self.plane = Datum.frame(at=(0 * mm, 0 * mm, TOP), normal="+z")
-        self.grid = Holes(hole.tapped(M6), 8 * mm, at=[xyz(x=x, y=y) for x in GRID for y in GRID]).through(self.plane)
-        self.fix = Holes(hole.tapped(M5), 10 * mm,
+        self.grid = Holes(hole.tapped(M6, thread_length=8 * mm), 11 * mm, at=[xyz(x=x, y=y) for x in GRID for y in GRID]).through(self.plane)
+        self.fix = Holes(hole.tapped(M5, thread_length=10 * mm), 12.5 * mm,
                          at=[xyz(x=sx * FIX, y=sy * FIX) for sx in (-1, 1) for sy in (-1, 1)]).through(self.plane)
 
 
@@ -78,7 +84,7 @@ class ZPlate(Plate):
         self.groove = Holes(hole.bore(52 * mm, fit="slide"), at=[xyz(y=0 * mm, z=BORE_Z)]).through(self.saddle_frame)
         self.cap_plane = Datum.frame(at=(0 * mm, 0 * mm, BORE_Z), normal="+z")
         for tag, sx in (("a", -1), ("b", 1)):
-            setattr(self, f"cap_taps_{tag}", Holes(hole.tapped(M5), 20 * mm,
+            setattr(self, f"cap_taps_{tag}", Holes(hole.tapped(M5, thread_length=20 * mm), 22.5 * mm,
                                                   at=[xyz(x=cx + sx * CAP_X, y=-CLAMP_Y),
                                                       xyz(x=cx + sx * CAP_X, y=CLAMP_Y)]).through(self.cap_plane))
         self.port("saddle", self.saddle_frame)
@@ -105,13 +111,13 @@ class XPlate(Plate):
     def build(self):
         super().build()
         self.plane = Datum.frame(at=(0 * mm, 0 * mm, TOP), normal="+z")
-        self.z_taps = Holes(hole.tapped(M5), 9 * mm,
+        self.z_taps = Holes(hole.tapped(M5, thread_length=9 * mm), 10.5 * mm,
                             at=[xyz(x=sx * 24 * mm, y=sy * 112 * mm) for sx in (-1, 1) for sy in (-1, 1)]
                             ).through(self.plane)
         self.back = Datum.frame(at=(0 * mm, 0 * mm, CARRIAGE_TOP), normal="-z")
-        self.riser_taps = Holes(hole.tapped(M4), 8 * mm, at=[xyz(x=x, y=RISER_TAPS_Y) for x in RISER_TAPS_X]
+        self.riser_taps = Holes(hole.tapped(M4, thread_length=8 * mm), 10 * mm, at=[xyz(x=x, y=RISER_TAPS_Y) for x in RISER_TAPS_X]
                                 ).through(self.back)
-        self.mast_taps = Holes(hole.tapped(M4), 10 * mm, at=[xyz(x=MAST_X, y=y) for y in BACK_TAPS]).through(self.back)
+        self.mast_taps = Holes(hole.tapped(M4, thread_length=10 * mm), 12 * mm, at=[xyz(x=MAST_X, y=y) for y in BACK_TAPS]).through(self.back)
 
 
 CHAIN_SPEC = "IGUS_08_30_R48"  # X's chain: R48 for the spindle cable's 5 x 9mm, 30mm wide for both cables
@@ -185,17 +191,18 @@ class Upright(Part):
     process = "cnc"
     material = "aluminium_6061"
     x: Length = -250 * mm
+    t: Length = 15 * mm
     axis_z: Length = 272.5 * mm
     height: Length = 342.5 * mm
 
     def build(self):
-        self.body = Box(15 * mm, 160 * mm, self.height).at(self.x + 7.5 * mm, 180 * mm, 0 * mm)
+        self.body = Box(self.t, 160 * mm, self.height).at(self.x + self.t / 2, 180 * mm, 0 * mm)
         self.face = Datum.frame(at=(self.x, 0 * mm, 0 * mm), normal="-x")
         self.bed_screws = Holes(hole.clearance(M5, seat="counterbore"),
                                 at=[xyz(y=y, z=self.axis_z + dz) for y in (144 * mm, 164 * mm)
                                     for dz in (-46 * mm, 46 * mm)]).through(self.face)
         for tag, y in zip("ab", BRACKET_Y):
-            setattr(self, f"bracket_taps_{tag}", Holes(hole.tapped(M5), 12 * mm,
+            setattr(self, f"bracket_taps_{tag}", Holes(hole.tapped(M5, thread_length=12 * mm), 14.5 * mm,
                                                       at=[xyz(y=y + 12 * mm, z=24 * mm), xyz(y=y - 12 * mm, z=24 * mm)]
                                                       ).through(self.face))
 

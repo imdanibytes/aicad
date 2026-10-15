@@ -21,7 +21,9 @@ from aicad import *
 from aicad import hole
 from aicad.cards import nema_motor
 from aicad.kits import mech
-from aicad.parts import MGN12, BallNut, BallScrew, Carriage, Coupler, EndSupport, Nema, Rail, screw_data
+from dataclasses import replace
+
+from aicad.parts import MGN12, SFU1204, BallNut, BallScrew, Carriage, Coupler, EndSupport, Nema, Rail, screw_data
 
 BK, BF, NUT = screw_data.BK10, screw_data.BF10, screw_data.NUT_1204
 
@@ -47,6 +49,14 @@ SCREW_TIP = 36.5 * mm       # the screw's motor tip past the BK10's centre (meas
 MOTOR_FACE = 59.7 * mm      # the motor's flange face past the BK10's centre (measured)
 SET_SCREW = 11.45 * mm      # the coupler's motor-side clamp screw short of the motor's face (measured): inside the
                             # motor plate's first millimetre, so the plate has a Ø8 channel down to it from its top
+# R2: a preloaded (double) nut on the SFU1204's thread: play alone, 56µm along each axis (the nut's 50, the guides' 3 + 3)
+# is over the 25µm the aluminium tolerance leaves, and a preloaded nut takes the 50 out (aicad help stiffness, Play).
+# Assumed, not catalogued: the nut's other figures and its envelope are the single nut's (a double nut is longer)
+from aicad.parts.data import Source, sourced
+
+SCREW = replace(SFU1204, play=sourced(0 * mm, Source("assumed: a preloaded (double) nut on the SFU1204's thread",
+                                                      "a double nut such as TBI's DFU takes the axial clearance out (preload); its other figures and envelope are the single nut's", "typical"),
+                                      typical=True))
 MOTOR = nema_motor.face(23)  # the NEMA 23's face: its 38.1mm pilot, its four holes on a 47.14mm square
 
 
@@ -83,23 +93,23 @@ class Bed(Part):
             [Pose(cx, self.rail_y, -TRENCH_DEPTH), Pose(cx, -self.rail_y, -TRENCH_DEPTH)])
         self.rail_plane = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
         xs = [h - self.rail_len / 2 for h in MGN12.holes(self.rail_len)]
-        self.taps_a = Holes(hole.tapped(M3), 8 * mm, at=[xyz(x=x, y=self.rail_y) for x in xs]).through(self.rail_plane)
-        self.taps_b = Holes(hole.tapped(M3), 8 * mm, at=[xyz(x=x, y=-self.rail_y) for x in xs]).through(self.rail_plane)
+        self.taps_a = Holes(hole.tapped(M3, thread_length=8 * mm), 9.5 * mm, at=[xyz(x=x, y=self.rail_y) for x in xs]).through(self.rail_plane)
+        self.taps_b = Holes(hole.tapped(M3, thread_length=8 * mm), 9.5 * mm, at=[xyz(x=x, y=-self.rail_y) for x in xs]).through(self.rail_plane)
         # the supports' M6 taps: the BK10's four (46 across, 13 along), the BF10's two (46 across): THK's P and C1
         self.floor_plane = Datum.frame(at=(0 * mm, 0 * mm, -TRENCH_DEPTH), normal="+z")
         across, along = BK.pitch / 2, BK.pitch_along / 2
-        self.bk_taps = Holes(hole.tapped(M6), 12 * mm, at=[xyz(x=self.bk_x + sx * along, y=sy * across)
+        self.bk_taps = Holes(hole.tapped(M6, thread_length=12 * mm), 15 * mm, at=[xyz(x=self.bk_x + sx * along, y=sy * across)
                                                             for sx in (-1, 1) for sy in (-1, 1)]
                              ).through(self.floor_plane)
-        self.bf_taps = Holes(hole.tapped(M6), 12 * mm, at=[xyz(x=self.bf_x, y=sy * BF.pitch / 2)
+        self.bf_taps = Holes(hole.tapped(M6, thread_length=12 * mm), 15 * mm, at=[xyz(x=self.bf_x, y=sy * BF.pitch / 2)
                                                             for sy in (-1, 1)]).through(self.floor_plane)
         self.end_plane = Datum.frame(at=(self.x1, 0 * mm, 0 * mm), normal="+x")
         pts = [xyz(y=sy * self.bolt_ya, z=self.bolt_za) for sy in (-1, 1)] + \
               [xyz(y=sy * self.bolt_yb, z=self.bolt_zb) for sy in (-1, 1)]
-        self.end_taps = Holes(hole.tapped(M5), 12 * mm, at=pts).through(self.end_plane)
+        self.end_taps = Holes(hole.tapped(M5, thread_length=12 * mm), 14.5 * mm, at=pts).through(self.end_plane)
         if self.with_left > 0 * mm:
             self.left_plane = Datum.frame(at=(self.x0, 0 * mm, 0 * mm), normal="-x")
-            self.left_taps = Holes(hole.tapped(M5), 12 * mm, at=pts).through(self.left_plane)
+            self.left_taps = Holes(hole.tapped(M5, thread_length=12 * mm), 14.5 * mm, at=pts).through(self.left_plane)
         xs_m = [x for x in (self.mount_x, self.mount_x2) if x > 0 * mm]
         if xs_m:
             self.mount_taps = Holes(hole.clearance(M5, seat="counterbore", recess=MOUNT_RECESS),
@@ -131,7 +141,7 @@ class Plate(Part):
             setattr(self, f"cscrews{i}", Holes(hole.clearance(M3, seat="counterbore"), at=pts).through(self.slab.top))
         self.flange_face = Datum.frame(at=(-BOSS_X / 2, 0 * mm, AXIS_Z), normal="-x")
         # the nut's six holes as its joint lays them: its flats' axis (u) across the travel, +y
-        self.flange_taps = Holes(hole.tapped(M4), 12 * mm, at=[xyz(y=u, z=AXIS_Z + v) for u, v in NUT.pattern()]
+        self.flange_taps = Holes(hole.tapped(M4, thread_length=12 * mm), 14 * mm, at=[xyz(y=u, z=AXIS_Z + v) for u, v in NUT.pattern()]
                                  ).through(self.flange_face)
         self.nut_bore = Holes(hole.bore(NUT_BORE, fit="slide"), at=[xyz(y=0 * mm, z=AXIS_Z)]).through(self.flange_face)
         self.port("flange_seat", self.flange_face)
@@ -175,10 +185,10 @@ class MotorPlate(Part):
               [xyz(y=sy * self.bolt_yb, z=self.bolt_zb) for sy in (-1, 1)]
         self.bed_screws = Holes(hole.clearance(M5, seat="counterbore"), at=pts).through(self.motor_face)
         if self.tap_y != 0 * mm:
-            self.bracket_taps_a = Holes(hole.tapped(M5), 12 * mm, at=[xyz(y=self.tap_y, z=self.tap_za - 12 * mm),
+            self.bracket_taps_a = Holes(hole.tapped(M5, thread_length=11 * mm), 13.5 * mm, at=[xyz(y=self.tap_y, z=self.tap_za - 12 * mm),
                                                                        xyz(y=self.tap_y, z=self.tap_za + 12 * mm)]
                                         ).through(self.motor_face)
-            self.bracket_taps_b = Holes(hole.tapped(M5), 12 * mm, at=[xyz(y=self.tap_y, z=self.tap_zb - 12 * mm),
+            self.bracket_taps_b = Holes(hole.tapped(M5, thread_length=11 * mm), 13.5 * mm, at=[xyz(y=self.tap_y, z=self.tap_zb - 12 * mm),
                                                                        xyz(y=self.tap_y, z=self.tap_zb + 12 * mm)]
                                         ).through(self.motor_face)
         if self.slot_x != 0 * mm:
@@ -254,7 +264,7 @@ class Stage(Assembly):
             [Pose(self.pos + sx * self.cs / 2, sy * self.rail_y, 0 * mm) for sy in (-1, 1) for sx in (-1, 1)])
         self.plate = self.make_plate().at(self.pos, 0 * mm, 0 * mm)
         self.bk = EndSupport("BK10").at(lay["x_bk"], 0 * mm, -TRENCH_DEPTH, turn=-90 * deg)
-        self.screw = BallScrew("SFU1204", self.screw_len)
+        self.screw = BallScrew(spec=SCREW, length=self.screw_len)
         joint(self.bk.shoulder, self.screw.shoulder)
         self.bf = EndSupport("BF10")
         joint(self.screw.float_shoulder, self.bf.shoulder)
@@ -286,7 +296,7 @@ class Stage(Assembly):
         yield screw_fits(M6, 35 * mm, through=self.bk.holes, into=self.bed.bk_taps)        # Ø6.6 under Ø10.8 x 5
         yield screw_fits(M6, 35 * mm, through=self.bf.holes, into=self.bed.bf_taps)
         yield screw_fits(M4, 12 * mm, through=self.motor.screw_holes, into=self.mplate.motor_taps)  # Ø5.0: M4
-        yield screw_fits(M5, 16 * mm, through=self.mplate.bed_screws, into=self.bed.end_taps)
+        yield screw_fits(M5, 16 * mm if self.mp_t <= 15 * mm else 20 * mm, through=self.mplate.bed_screws, into=self.bed.end_taps)
         ends = any_of([self.slide.to(p) for p in (-self.stroke / 2, 0 * mm, self.stroke / 2)])
         yield reach(self.rails[0].holes, at=ends)
         yield reach(self.rails[1].holes, at=ends)

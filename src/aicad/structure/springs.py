@@ -4,13 +4,16 @@ about them; 0 a free dof, `math.inf` rigid there), its `kind` (the weakest of wh
 words: the model with its numbers and sources, as a tip check's term prints it and `holds` names it.
 
 - A carriage on its rail (`guide`): along the rail free (the drive holds it); radial the catalogue's rigidity at its
-  preload class (Hiwin); lateral and reverse 0.7 x radial, band 0.5–1.0 (other makers: Hiwin publishes radial only);
-  one block's roll k·r² (r ≈ M0X/C0) and pitch and yaw k·L²/12 over its body to its block (derived, unverified).
+  preload class (Hiwin); lateral and reverse-radial 0.7 x radial, band 0.5–1.0 (other makers: Hiwin publishes radial
+  only). Its radial rows push and pull (a couple, a block's own roll and pitch), so the radial row, roll and pitch take
+  the mean of radial and reverse-radial, ½(1 + 0.5 to 1.0)·k (the research's k̄); one block's roll k̄·r² (r ≈ M0X/C0)
+  and pitch k̄·L²/12, yaw k_lat·L²/12, over its body to its block (derived, unverified).
 - A ball-screw drive along its slide (`drive`): THK's and Hiwin's series 1/K = 1/Ks + 1/Kn + 1/Kb + 1/Kc (+ the motor's
   holding stiffness, a parameter): the screw A·E/a at the nut's distance from the fixed support (fixed–fixed
-  A·E·L/(a·b)), the nut by Hiwin's M39 at the axial force (each maker's K at its own C: the soft end Hiwin's, the stiff
-  end the catalogue's at its smaller C), the fixed support's rigidity (THK), the coupler's torsional stiffness
-  reflected through the lead, k_θ·(2π/l)² (derived).
+  A·E·L/(a·b)), the nut by Hiwin's M39 at the axial force (each maker's K at its own C: the catalogue's K at the
+  rating that shares its source, TBI's 255 N/µm at TBI's 8.85kN on an SFU1204, and Hiwin's own K and C where aicad has
+  its row; the band runs from the softest reading to the stiffest), the fixed support's rigidity (THK), the coupler's
+  torsional stiffness reflected through the lead, k_θ·(2π/l)² (derived).
 
 Centres: a band stated with its own centre keeps it (the lateral 0.7); any other's centre is the middle of its
 compliance, 2/(1/stiff + 1/soft). Pure: never imports OCP or `aicad.kernel`."""
@@ -26,13 +29,22 @@ R2_RESEARCH = "docs/superpowers/research/reports/Router stiffness and machining 
 STIFFNESS_NOTE = ("docs/superpowers/research/research_notes/Router stiffness and machining rules/"
                   "carriage_and_screw_stiffness.md")
 OTHER_MAKERS = Source("NSK, Rexroth and Schneeberger linear-guide catalogues (R2 research)", "lateral and reverse-"
-                      "radial rigidity about 0.7 x radial, 0.5 to 1.0", "typical", url=STIFFNESS_NOTE,
+                      "radial rigidity about 0.7 x radial, 0.5 to 1.0; under a moment a block's rows push and pull, "
+                      "so its moment terms take the mean (k + k_rev)/2 (k̄ ≈ 0.85·k)", "typical", url=STIFFNESS_NOTE,
                       note="unverified: Hiwin publishes radial rigidity only")
 BLOCK_MOMENTS = Source("R2 research: carriage and screw stiffness", "one block's roll k·r², r ≈ M0X/C0; pitch and yaw "
                        "k·L²/12 over its body to its block (MGN12H 32.4 to 45.4mm)", "typical", url=STIFFNESS_NOTE,
                        note="derived, unverified: no maker publishes a single block's moment stiffness")
 THK_PRELOAD = Source("THK B0-13/14", "preload acts up to about 2.8 x P0; at zero clearance 4.5x softer than at "
                      "-30µm (2.45kN on an HSR)", "maker", url="https://tech.thk.com/en/products/pdf/en_b00_013.pdf")
+HIWIN_PRELOAD = Source("Hiwin linear guideways 2024 §3.1.6 Table 3.3; Hiwin MG 2023 Table 3.75", "HG: Z0 slight "
+                       "preload 0 to 0.02·C, ZA 0.05 to 0.07·C, ZB over 0.1·C; MGN: Z0 reduced play to very light "
+                       "preload (0 to 3µm), Z1 light preload 0 to 0.02·C", "maker",
+                       url="https://www.albeco.com.pl/pl/katalog/preview/hiwin-linear-guideways-accessories.pdf",
+                       note="the MG catalogue: https://damencnc.com/userdata/file/3455-3_HIWIN_MGN_and_MGW_Product_"
+                            "Catalog_2023.pdf; P0 the class's stated preload: 0.02·C for MGN Z1 and HG Z0 (as the "
+                            "spec reads Z1), ZA's lower end 0.05·C, ZB's floor 0.1·C; MGN Z0's P0 is about 0, its "
+                            "rigidity Z0's own (both as the R2 research reads them)")
 UNBRANDED = Source("R2 research: carriage and screw stiffness", "an unbranded MGN as Hiwin's Z0 with a ZF-like 4 to "
                    "10µm clearance", "typical", url=STIFFNESS_NOTE, note="unbranded: no measured data")
 THK_SERIES = Source("THK General Catalog A15-51 to 54", "eq. 37-39: 1/K = 1/KS + 1/KN + 1/KB + 1/KH; KS = A·E/(1000·L) "
@@ -52,9 +64,13 @@ KGF = 9.80665  # N
 HIWIN_NUTS = {"SFU1204": (18.6 * KGF * 1000, 570 * KGF), "SFU1605": (24.1 * KGF * 1000, 950 * KGF)}
 
 GUIDE_LATERAL = (0.5, 0.7, 1.0)  # the soft end, centre and stiff end of lateral / radial (OTHER_MAKERS)
+GUIDE_REVERSE = (0.5, 0.7, 1.0)  # the soft end, centre and stiff end of reverse-radial / radial (OTHER_MAKERS)
+PUSH_PULL = tuple((1 + r) / 2 for r in GUIDE_REVERSE)  # the mean of radial and reverse-radial: 0.75, 0.85, 1.0
 PRELOAD_HOLDS = 2.8  # x P0 (THK_PRELOAD)
-CLEARANCE_SOFTER = 4.5  # THK_PRELOAD
+CLEARANCE_SOFTER = 4.5  # THK_PRELOAD: zero clearance against -30µm
 LIGHT_PRELOAD = 0.02  # x C: Hiwin's light preload Z1 (0 to 0.02·C)
+# P0 as a share of C by series and class (HIWIN_PRELOAD); 0: no stated preload (MGN Z0), never exceeded
+PRELOAD_P0 = {"MGN": {"Z0": 0.0, "Z1": LIGHT_PRELOAD}, "HG": {"Z0": LIGHT_PRELOAD, "ZA": 0.05, "ZB": 0.10}}
 
 
 @dataclass(frozen=True)
@@ -118,15 +134,18 @@ def guide(spec, preload: str = "Z0") -> Band:
     body, block = spec.body.value, spec.length.value
     mid = (body + block) / 2
     lat = [g * k for g in GUIDE_LATERAL]  # soft, centre, stiff
-    # roll: the research's k·r² its centre and stiff end; its soft end the reverse rigidity at its band's 0.5 end,
-    # ½(k + k_rev)·r²
-    roll = (0.75 * k * r * r, k * r * r, k * r * r)
-    pitch = (k * body ** 2 / 12, k * mid ** 2 / 12, k * block ** 2 / 12)
+    # the radial rows push and pull (the research's k̄ = (k + k_rev)/2 for a couple): the radial row, roll and pitch
+    rad = [g * k for g in PUSH_PULL]
+    roll = tuple(kk * r * r for kk in rad)
+    pitch = (rad[0] * body ** 2 / 12, rad[1] * mid ** 2 / 12, rad[2] * block ** 2 / 12)
     yaw = (lat[0] * body ** 2 / 12, lat[1] * mid ** 2 / 12, lat[2] * block ** 2 / 12)
-    ends = [(0.0, k, lat[i], roll[i], yaw[i], pitch[i]) for i in range(3)]  # rows: along, radial, lateral
+    ends = [(0.0, rad[i], lat[i], roll[i], yaw[i], pitch[i]) for i in range(3)]  # rows: along, radial, lateral
     words = (f"{spec.name} {preload}: radial {_n_um(k)} (Hiwin), lateral {GUIDE_LATERAL[1]:g}x "
-             f"({GUIDE_LATERAL[0]:g} to {GUIDE_LATERAL[2]:g}, other makers: unverified), roll k·r² {_nm_rad(roll[1])} "
-             f"(r = M0X/C0 {r:.3g}mm), pitch and yaw k·L²/12 over {body:g} to {block:g}mm (derived)")
+             f"({GUIDE_LATERAL[0]:g} to {GUIDE_LATERAL[2]:g}) and reverse-radial {GUIDE_REVERSE[1]:g}x "
+             f"({GUIDE_REVERSE[0]:g} to {GUIDE_REVERSE[2]:g}) (other makers: unverified); the radial row, roll and "
+             f"pitch at the mean of radial and reverse-radial, {PUSH_PULL[1]:g}x ({PUSH_PULL[0]:g} to "
+             f"{PUSH_PULL[2]:g}); roll k̄·r² {_nm_rad(roll[1])} (r = M0X/C0 {r:.3g}mm), pitch and yaw k·L²/12 over "
+             f"{body:g} to {block:g}mm (derived)")
     if preload == "unbranded":
         words += "; unbranded: no measured data (Hiwin Z0's stiffness)"
     sources = (spec.rigidity[0][1].source, OTHER_MAKERS, BLOCK_MOMENTS) + ((UNBRANDED,) if preload == "unbranded"
@@ -134,42 +153,85 @@ def guide(spec, preload: str = "Z0") -> Band:
     return Band(ends[2], ends[1], ends[0], "unverified", words, sources)
 
 
+def _series(spec) -> str | None:
+    """`spec`'s family in `PRELOAD_P0` ("MGN" for MGN and MGW blocks, "HG"), from its rail, or None."""
+    rail = str(getattr(spec, "rail", "") or "")
+    return "MGN" if rail.startswith(("MGN", "MGW")) else "HG" if rail.startswith("HG") else None
+
+
+def preload_p0(spec, preload: str) -> tuple[float, str]:
+    """`(P0, words)`: a block of `spec`'s stated preload at class `preload` (N; 0 where none is stated: MGN Z0, an
+    unbranded block), by its series' classes (`HIWIN_PRELOAD`). A block of your own outside them: Z0 none, any other
+    class Hiwin's light preload 0.02·C, labelled assumed."""
+    c = spec.c.value
+    if preload == "unbranded":
+        return 0.0, "unbranded: no stated preload"
+    series = _series(spec)
+    share = PRELOAD_P0.get(series, {}).get(preload)
+    if share is not None:
+        return share * c, (f"{series} {preload}: P0 {share:g}·C, {share * c:.3g}N (Hiwin)" if share else
+                           f"{series} {preload}: no stated preload (Hiwin)")
+    if preload == "Z0":
+        return 0.0, "Z0: no stated preload (assumed: a block of your own, read as an MGN's Z0)"
+    return (LIGHT_PRELOAD * c, f"{preload}: P0 {LIGHT_PRELOAD:g}·C, {LIGHT_PRELOAD * c:.3g}N (assumed: a block of your "
+                               f"own, read at Hiwin's light preload)")
+
+
 def preload_exceeded(spec, preload: str, load: float) -> bool:
     """Whether a block of `spec` at a stated preload class carries `load` (N, its largest across the rail) past
-    THK's 2.8 x P0, P0 Hiwin's light preload 0.02·C (Z1): its soft end then takes the clearance curve. Never for Z0
-    ("reduced play to very light preload": P0 about 0, its rigidity already Z0's) or an unbranded block."""
-    if preload in ("Z0", "unbranded"):
-        return False
-    return load > PRELOAD_HOLDS * LIGHT_PRELOAD * spec.c.value
+    THK's 2.8 x P0 (`preload_p0`: P0 per series and class): one row then unloads and the block runs toward its
+    clearance curve (THK: 4.5x softer at zero clearance), which the band's soft end does not carry. Never where no
+    preload is stated (an MGN's Z0, "reduced play to very light preload", its rigidity already Z0's; an unbranded
+    block)."""
+    p0, _ = preload_p0(spec, preload)
+    return p0 > 0 and load > PRELOAD_HOLDS * p0
 
 
-def clearance_softened(band: Band) -> Band:
-    """A guide's band past its preload: its soft end 4.5x softer across the rail (THK_PRELOAD)."""
-    soft = tuple(k / CLEARANCE_SOFTER if i else k for i, k in enumerate(band.soft))
-    return Band(band.stiff, tuple(middle(a, b) if i else a for i, (a, b) in enumerate(zip(band.stiff, soft))), soft,
-                band.kind, band.model + f"; past THK's 2.8·P0: its soft end {CLEARANCE_SOFTER:g}x softer",
-                band.sources + (THK_PRELOAD,))
+def preload_fix(spec, preload: str) -> str:
+    """What to do for a block past 2.8·P0: a heavier class where its series has one, else a larger block or more."""
+    classes = [c for c, _ in getattr(spec, "rigidity", ())]
+    heavier = classes[classes.index(preload) + 1:] if preload in classes else []
+    words = f"a heavier preload class ({', '.join(heavier)}), " if heavier else ""
+    return f"{words}a larger block or more blocks, or the load nearer its rails"
+
+
+def preload_words(spec, preload: str) -> str:
+    """A `preload-exceeded` warning's tail: what the model doesn't carry, and its fix (`preload_fix`)."""
+    _, p0 = preload_p0(spec, preload)
+    return (f"past THK's {PRELOAD_HOLDS:g} x its preload ({p0}): one row unloads and it runs toward its clearance "
+            f"curve (THK: {CLEARANCE_SOFTER:g}x softer at zero clearance), which this reading's soft end does not "
+            f"carry: {preload_fix(spec, preload)}")
 
 
 def nut(screw, fa: float) -> tuple[float, float, str]:
     """`(stiff, soft, words)`: the ball nut's axial stiffness (N/mm) by Hiwin's M39 at the axial force `fa` (N, at
-    least 1): each maker's K at its own C, the soft end the softest (Hiwin's own K and C where aicad has its row), the
-    stiff end the catalogue's K at its smaller C."""
+    least 1), each maker's K at its own C: the catalogue's `nut_k` at the rating (`ca` or `ca_alt`) that shares its
+    source (TBI's 255 N/µm at TBI's 8.85kN on an SFU1204, never at another maker's C), and Hiwin's own K and C where
+    aicad has its row (`HIWIN_NUTS`); the band from the softest reading to the stiffest. A K that shares no rating's
+    source is read at the larger rating (the softer reading), labelled assumed."""
     fa = max(fa, 1.0)
 
     def m39(k, c):
         return 0.8 * k * (fa / (0.28 * c)) ** (1 / 3)
 
     k_cat = screw.nut_k.value
-    readings = [(m39(k_cat, screw.ca.value), f"{_n_um(k_cat)} at C {screw.ca.value / 1000:.3g}kN"),
-                (m39(k_cat, screw.ca_alt.value), f"{_n_um(k_cat)} at C {screw.ca_alt.value / 1000:.3g}kN")]
+    k_src = getattr(screw.nut_k, "source", None)
+    own = [q for q in (screw.ca, screw.ca_alt) if getattr(q, "source", None) == k_src]
+    if own:
+        c = own[0]
+        who = f" ({k_src.title.split(' ')[0]})" if k_src is not None else ""
+        readings = [(m39(k_cat, c.value), f"{_n_um(k_cat)} at C {c.value / 1000:.3g}kN{who}")]
+    else:
+        c = max(screw.ca.value, screw.ca_alt.value)
+        readings = [(m39(k_cat, c), f"{_n_um(k_cat)} at C {c / 1000:.3g}kN (assumed: its K's own C unknown, read at "
+                                    f"the larger rating, the softer reading)")]
     if screw.name in HIWIN_NUTS:
         kh, ch = HIWIN_NUTS[screw.name]
         readings.append((m39(kh, ch), f"Hiwin's {_n_um(kh)} at C {ch / 1000:.3g}kN"))
     stiff = max(readings, key=lambda r: r[0])
     soft = min(readings, key=lambda r: r[0])
-    return stiff[0], soft[0], (f"nut {_n_um(soft[0])} to {_n_um(stiff[0])} at {fa:.3g}N (Hiwin M39: {soft[1]} to "
-                                f"{stiff[1]})")
+    span = soft[1] if stiff is soft else f"{soft[1]} to {stiff[1]}"
+    return stiff[0], soft[0], f"nut {_n_um(soft[0])} to {_n_um(stiff[0])} at {fa:.3g}N (Hiwin M39: {span})"
 
 
 def screw_shaft(screw, a: float, length: float | None = None) -> float:

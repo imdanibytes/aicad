@@ -26,20 +26,25 @@ JAW_BLUE = SimpleNamespace(stiffness=SimpleNamespace(value=16.0))
 
 
 def test_an_mgn12hs_roll_is_k_r2():
-    """The research's estimate: 63 N/µm x (M0X/C0)², 2.66 x 10³ N·m/rad; 188µm at 50N 100mm off a single rail."""
+    """The research's estimate: 63 N/µm x (M0X/C0)², 2.66 x 10³ N·m/rad at the stiff end; 188µm at 50N 100mm off a
+    single rail. R2 fix B (T2 I2): its radial rows push and pull, so the radial row and roll take the mean of radial
+    and reverse-radial, ½(1 + 0.5 to 1.0) of Hiwin's k: 0.75 at the soft end, 0.85 the centre, 1.0 the stiff end."""
     band = sp.guide(MGN12H)
-    assert band.centre[3] == pytest.approx(63e3 * (38.2e3 / 5880) ** 2, rel=1e-9)
+    k_r2 = 63e3 * (38.2e3 / 5880) ** 2
+    assert (band.soft[3], band.centre[3], band.stiff[3]) == pytest.approx((0.75 * k_r2, 0.85 * k_r2, k_r2), rel=1e-9)
     assert band.stiff[3] / 1e6 == pytest.approx(2.66, abs=0.005)
     assert 50 * 100 / band.stiff[3] * 100 == pytest.approx(0.188, abs=0.001)
-    assert band.centre[1] == band.stiff[1] == band.soft[1] == 63e3  # radial: Hiwin's, one value
+    assert (band.soft[1], band.centre[1], band.stiff[1]) == pytest.approx((0.75 * 63e3, 0.85 * 63e3, 63e3))
     assert (band.soft[2], band.centre[2], band.stiff[2]) == pytest.approx((0.5 * 63e3, 0.7 * 63e3, 63e3))
     assert band.centre[0] == 0.0  # along the rail: free, the drive's
     assert band.kind == "unverified" and "other makers: unverified" in band.model
+    assert "reverse-radial 0.7x (0.5 to 1)" in band.model and "the mean of radial and reverse-radial" in band.model
 
 
-def _pitch(moments: bool) -> float:
+def _pitch(moments: bool, end: str = "centre") -> float:
     """2 x 2 MGN12H Z0 blocks 50mm apart along their rails, 92mm across, under a rigid plate, the tip 145mm out from
-    the blocks along z (normal to the plate), 50N along the rails: the tip's motion (mm)."""
+    the blocks along z (normal to the plate), 50N along the rails: the tip's motion (mm), each block at its band's
+    `end`."""
     f = Frame()
     plate = f.node((0, 0, 0))
     ground = f.node((0, 0, 0))
@@ -51,7 +56,7 @@ def _pitch(moments: bool) -> float:
         for y in (-46.0, 46.0):
             a, b = f.node((x, y, 0)), f.node((x, y, 0))
             f.ties += [Tie(ground, a, arm=True), Tie(plate, b, arm=True)]
-            k = list(band.centre)
+            k = list(band.at(end))
             if not moments:
                 k[3] = k[4] = k[5] = 0.0
             f.springs.append(Spring(a, b, tuple(k), rows))
@@ -62,18 +67,47 @@ def _pitch(moments: bool) -> float:
 
 
 def test_two_by_two_blocks_pitch_as_the_research_says():
-    """6.7µm on radial springs only; 5.2 to 5.9µm with each block's pitch spring (k·L²/12 over 32.4 to 45.4mm)."""
-    assert _pitch(False) * 1000 == pytest.approx(50 * 145 ** 2 / (4 * 63e3 * 25 ** 2) * 1000, rel=1e-6)
-    assert _pitch(False) * 1000 == pytest.approx(6.67, abs=0.01)
-    assert 5.2 < _pitch(True) * 1000 < 5.9
+    """The research (carriage_and_screw_stiffness.md §2): k̄ ≈ 0.85 x 63 ≈ 54 N/µm, 6.7µm at the 145mm tip with block
+    pitch included. R2 fix B (T2 I2): the band brackets it, 5.23µm (k, pitch over the block) to 7.81µm (0.75k, over
+    the body), centre 6.53µm; on radial springs only the centre is 6.67µm / 0.85."""
+    assert _pitch(False) * 1000 == pytest.approx(50 * 145 ** 2 / (4 * 0.85 * 63e3 * 25 ** 2) * 1000, rel=1e-6)
+    assert _pitch(False, "stiff") * 1000 == pytest.approx(6.67, abs=0.01)
+    stiff, centre, soft = (_pitch(True, end) * 1000 for end in ("stiff", "centre", "soft"))
+    assert stiff == pytest.approx(5.23, abs=0.01) and centre == pytest.approx(6.53, abs=0.01)
+    assert soft == pytest.approx(7.81, abs=0.01)
+    assert stiff < 6.7 < soft  # the research's own centre inside the band
 
 
 def test_the_nut_by_hiwins_m39_each_makers_k_at_its_own_c():
+    """R2 fix B (T2 I1): TBI's K 255 N/µm at TBI's own C 8.85kN (not the Phidgets 5.8kN), Hiwin's 182 at its 570kgf:
+    39.05 to 46.84 N/µm at 30N, 31.0 to 37.2 at 15N, 46.3 to 55.5 at 50N."""
     stiff, soft, words = sp.nut(SFU1204, 30.0)
     assert soft / 1000 == pytest.approx(0.8 * 182.4 * (30 / (0.28 * 5590)) ** (1 / 3), rel=2e-3)  # Hiwin's 12-4B1
-    assert stiff / 1000 == pytest.approx(0.8 * 255 * (30 / (0.28 * 5800)) ** (1 / 3), rel=1e-9)  # TBI's at 5.8kN
-    assert soft / 1000 == pytest.approx(39.05, abs=0.01) and stiff / 1000 == pytest.approx(53.93, abs=0.01)
-    assert "Hiwin M39" in words
+    assert stiff / 1000 == pytest.approx(0.8 * 255 * (30 / (0.28 * 8850)) ** (1 / 3), rel=1e-9)  # TBI's at 8.85kN
+    assert soft / 1000 == pytest.approx(39.05, abs=0.01) and stiff / 1000 == pytest.approx(46.84, abs=0.01)
+    assert "Hiwin M39" in words and "255N/µm at C 8.85kN (TBI" in words and "5.8kN" not in words, words
+    for fa, lo, hi in ((15.0, 31.0, 37.2), (50.0, 46.3, 55.5)):
+        stiff, soft, _ = sp.nut(SFU1204, fa)
+        assert (soft / 1000, stiff / 1000) == pytest.approx((lo, hi), abs=0.05)
+
+
+def test_a_nuts_k_is_read_only_at_the_rating_that_shares_its_source():
+    """The SFU1605's `ca` is Hiwin's rolled 860kgf, its K TBI's 314 N/µm: K pairs with TBI's own 13.53kN; a spec of
+    your own whose K shares no rating's source takes the larger C (the softer reading), labelled assumed."""
+    from dataclasses import replace
+
+    from aicad.cards._core import Source, sourced
+    from aicad.core.units import Quantity
+    from aicad.parts.screw_data import SFU1605
+
+    stiff, _, words = sp.nut(SFU1605, 30.0)
+    assert stiff / 1000 == pytest.approx(max(0.8 * 314 * (30 / (0.28 * 13530)) ** (1 / 3),
+                                             0.8 * 236.3 * (30 / (0.28 * 950 * 9.80665)) ** (1 / 3)), rel=2e-3)
+    mine = Source("my nut's datasheet", "K 255N/µm", "maker")
+    own = replace(SFU1204, nut_k=sourced(Quantity(255e3, "stiffness"), mine))
+    stiff, soft, words = sp.nut(own, 30.0)
+    assert stiff / 1000 == pytest.approx(max(46.84, 39.05), abs=0.01)
+    assert "assumed: its K's own C unknown, read at the larger rating" in words, words
 
 
 def test_the_sfu1204_drive_sums_as_the_research_says():
@@ -113,8 +147,28 @@ def test_preload_exceeded_only_where_a_preload_is_stated():
     assert not sp.preload_exceeded(MGN12H, "unbranded", 1e4)
     assert not sp.preload_exceeded(MGN12H, "Z1", 2.8 * 0.02 * 3720 - 1)
     assert sp.preload_exceeded(MGN12H, "Z1", 2.8 * 0.02 * 3720 + 1)
-    softened = sp.clearance_softened(sp.guide(MGN12H, "Z1"))
-    assert softened.soft[1] == pytest.approx(81e3 / 4.5) and softened.stiff[1] == 81e3
+
+
+@pytest.mark.parametrize("cls, share", [("Z0", 0.02), ("ZA", 0.05), ("ZB", 0.10)])
+def test_preload_exceeded_per_hg_class(cls, share):
+    """R2 fix B (T2 I4): Hiwin's HG classes (2024 Table 3.3): Z0 a slight preload, 0 to 0.02·C (a stated one: its
+    2.8·P0 applies); ZA 0.05 to 0.07·C (its lower end); ZB over 0.1·C."""
+    from aicad.parts.data import HGH15CA
+
+    c = HGH15CA.c.value
+    assert not sp.preload_exceeded(HGH15CA, cls, 2.8 * share * c * (1 - 1e-6))
+    assert sp.preload_exceeded(HGH15CA, cls, 2.8 * share * c * (1 + 1e-6))
+    p0, words = sp.preload_p0(HGH15CA, cls)
+    assert p0 == pytest.approx(share * c) and "Hiwin" in words
+
+
+def test_a_preloads_fix_names_a_heavier_class_only_where_there_is_one():
+    from aicad.parts.data import HGH15CA
+
+    assert "a heavier preload class (ZA, ZB)" in sp.preload_fix(HGH15CA, "Z0")
+    assert "heavier preload class" not in sp.preload_fix(HGH15CA, "ZB")
+    assert "a larger block or more blocks" in sp.preload_fix(HGH15CA, "ZB")
+    assert "Z1" not in sp.preload_fix(MGN12H, "Z1").split("heavier")[-1]
 
 
 def test_a_carriage_takes_its_preload_class_or_unbranded():
@@ -124,6 +178,38 @@ def test_a_carriage_takes_its_preload_class_or_unbranded():
     with pytest.raises(Exception, match="one of Z0, Z1, unbranded"):
         Carriage("MGN12H", preload="ZA")
     assert "unbranded: no measured data" in sp.guide(MGN12H, "unbranded").model
+
+
+def test_a_carriages_preload_survives_patterns_and_copies():
+    """R2 fix B (T2 I3): `Carriage(preload=)` kept by `.at_each`, `_copy_of` and a fresh copy, and in its cache key."""
+    from aicad import Part, mm, xyz
+    from aicad._build import _fresh_copy
+    from aicad.core.part import _copy_of
+
+    class A(Part):
+        def build(self):
+            self.cs = Carriage("MGN12H", preload="Z1").at_each([xyz(x=0 * mm), xyz(x=50 * mm)])
+            self.us = Carriage("MGN12H", preload="unbranded").at_each([xyz(y=0 * mm), xyz(y=50 * mm)])
+
+    a = A()
+    a.record()
+    assert [c.preload for c in a.cs] == ["Z1", "Z1"] and [c.preload for c in a.us] == ["unbranded"] * 2
+    one = Carriage("MGN12H", preload="Z1")
+    assert _copy_of(one).preload == "Z1" and _fresh_copy(one).preload == "Z1"
+    assert one._inputs() != Carriage("MGN12H")._inputs()  # the build cache keys it
+    assert "unbranded: no measured data" in sp.guide(a.us[0].spec, a.us[0].preload).model
+
+
+def test_split_weighs_moments_at_a_tenth_of_the_holders_spread():
+    """R2 fix B (T2 I5): Σ|f|² + Σ|m|²/(L/10)², scale-free: 30N at 143.5mm across two holders L apart along y leaves
+    each 4305/52 = 82.8N·mm about x whether they are 100mm or 2mm apart."""
+    from aicad.kernel.loads import split
+
+    for spread in (100.0, 2.0):
+        at = [np.array([0.0, -spread / 2, 0.0]), np.array([0.0, spread / 2, 0.0])]
+        shares = split(np.array([0.0, 0.0, -143.5]), np.array([0.0, 30.0, 0.0]), np.zeros(3), at)
+        for _, m in shares:
+            assert m[0] == pytest.approx(4305 / 52, rel=1e-6), (spread, m)
 
 
 def test_carry_keeps_a_split_loads_moment():

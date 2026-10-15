@@ -190,7 +190,8 @@ class Carriage(Part):
             raise PartError(f"Carriage({self.spec.name}) preload is its preload class, one of "
                             f"{', '.join(classes + ['unbranded'])} (a clone with no maker's data: \"unbranded\"), "
                             f"got {value_text(preload)}", source=caller_source())
-        object.__setattr__(self, "preload", preload)
+        if preload != "Z0":  # external state, as Nema(holding=): a copy, a pattern and the build cache keep it
+            self.preload = preload
 
     def build(self):
         s = self.spec

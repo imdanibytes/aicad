@@ -688,7 +688,8 @@ def build_loop(node, decl, profile, declared=()) -> Loop:
             if key not in terms:
                 terms[key] = Term(key, "unverified", f"{key}: {len(blocks)} {spec.name}: {sp.guide(spec).model}",
                                   cls="guide", uncertain=True,
-                                  short=f"{key}: {len(blocks)} {spec.name} (Hiwin radial; lateral 0.7x, unverified)")
+                                  short=f"{key}: {len(blocks)} {spec.name} (Hiwin radial; lateral and reverse 0.7x, "
+                                        f"unverified)")
         for d, bk, nut, saxis in drive_at:
             a_mm = abs(float((nut + shift[(d.nut, k)] - (bk + shift[(d.a, k)])) @ saxis))
             pair = d.pair

@@ -1362,7 +1362,7 @@ def _rate_springs(solved: list, fails: list, warns: list, inputs: list) -> None:
     `preload-exceeded` past THK's 2.8·P0 where a preload is stated; each drive against its fixed support's
     permissible axial load (THK). One line a spring, at its worst reading."""
     from aicad.kernel.springs import drive_rating, guide_rating
-    from aicad.structure.springs import preload_exceeded
+    from aicad.structure.springs import preload_exceeded, preload_words
 
     worst: dict = {}
     for r in solved:
@@ -1379,10 +1379,8 @@ def _rate_springs(solved: list, fails: list, warns: list, inputs: list) -> None:
         if p.kind == "guide":
             across = float(abs(f[1]) + abs(f[2]))
             if preload_exceeded(p.spec, p.preload, across):
-                warns.append(("preload-exceeded", f"{p.what}: {across:.3g}N across its rail ({r.case.name}), past "
-                                                  f"THK's 2.8 x its {p.preload} preload: its stiffness falls to the "
-                                                  f"clearance curve (4.5x softer): a heavier preload class, or more "
-                                                  f"blocks"))
+                warns.append(("preload-exceeded", f"{p.what}: {across:.3g}N across its rail ({r.case.name}), "
+                                                  f"{preload_words(p.spec, p.preload)}"))
 
 
 def _more(a: float, b: float) -> bool:

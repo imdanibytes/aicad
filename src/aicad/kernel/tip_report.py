@@ -320,6 +320,5 @@ def _guides(sol, springs: list, node, c: int, label: str, warns: list) -> None:
         preload = getattr(part, "preload", "Z0")
         across = float(abs(force[1]) + abs(force[2]))
         if sp.preload_exceeded(part.spec, preload, across):
-            warns.append(("preload-exceeded", f"{s.extra['carriage']} ({label}): {across:.3g}N across its rail, past "
-                                              f"THK's 2.8 x its {preload} preload: its stiffness falls to the "
-                                              f"clearance curve (4.5x softer)"))
+            warns.append(("preload-exceeded", f"{s.extra['carriage']} ({label}): {across:.3g}N across its rail, "
+                                              f"{sp.preload_words(part.spec, preload)}"))

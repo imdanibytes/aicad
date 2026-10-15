@@ -276,21 +276,25 @@ def carry(graph, force: Force, path: set) -> list[Carried]:
 def split(point, force, moment, at: list) -> list:
     """R2 (spec §5): a load (`force`, `moment` at `point`) shared between holders entered at the points `at`, as the
     least wrench that keeps its resultant: each share `(f, m)`, Σf = force and Σ(m + (p − point) × f) = moment,
-    minimising Σ|f|² + Σ|m|²/(L/10)² (L the holders' spread: forces before moments, so a moment the holders' forces
-    can carry as a couple goes as forces, and only the part about the line through two holders stays a moment; at
-    L/1 the moments would be four times cheaper than the couple, design choice). Equal
+    minimising Σ|f|² + Σ|m|²/(L/10)² (L the holders' spread, so it is scale-free: a share's moment costs as much as
+    a force at a tenth of the spread, design choice. Forces before moments: a moment the holders' forces can carry as
+    a couple goes mostly as forces, and the part about the line through two holders stays a moment). Equal
     halves of the force with no moment (E1) dropped the lever of a tip load split between two rails' screws: 4.3N·m of
     the 30N cut's 143.5mm along Y."""
     n = len(at)
     pts = [np.asarray(p, float) for p in at]
-    spread = max((float(np.linalg.norm(a - b)) for a in pts for b in pts), default=0.0) or 1.0
+    # its weight's length, floored at a thousandth of the load's longest lever (and 1µm): holders at one point carry
+    # the moment as moments, well conditioned (fuzz: 6e-46mm apart weighed the moment columns under lstsq's cut-off
+    # and lost half the force)
+    lever = max(float(np.linalg.norm(p - point)) for p in pts)
+    spread = max(max((float(np.linalg.norm(a - b)) for a in pts for b in pts), default=0.0), 1e-3 * lever, 1e-3)
     A = np.zeros((6, 6 * n))
     for i, p in enumerate(pts):
         r = p - point
         A[:3, 6 * i:6 * i + 3] = np.eye(3)
         A[3:, 6 * i:6 * i + 3] = np.array([[0.0, -r[2], r[1]], [r[2], 0.0, -r[0]], [-r[1], r[0], 0.0]])
         A[3:, 6 * i + 3:6 * i + 6] = np.eye(3)
-    w = np.tile(np.r_[np.ones(3), np.full(3, 10.0 / spread)], n)  # x = W y: minimise |y|²
+    w = np.tile(np.r_[np.ones(3), np.full(3, spread / 10.0)], n)  # x = W y, minimise |y|²: |m|²/(L/10)²
     y = np.linalg.lstsq(A * w, np.r_[force, moment], rcond=None)[0]
     x = w * y
     return [(x[6 * i:6 * i + 3], x[6 * i + 3:6 * i + 6]) for i in range(n)]

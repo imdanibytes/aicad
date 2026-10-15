@@ -55,8 +55,11 @@ class Spindle(Part):
             if bore.value < 0:
                 raise PartError(f"Spindle(\"{self.spec.name}\", bore={bore}): bore= is how deep a shank may go on "
                                 f"past its collet, 0 or more", source=source)
-        object.__setattr__(self, "stiffness", stiffness)
-        object.__setattr__(self, "bore", bore)
+        # external state, as Nema(holding=): a fresh copy, a pattern and the build cache keep them
+        if stiffness is not None:
+            self.stiffness = stiffness
+        if bore is not None:
+            self.bore = bore
 
     @property
     def material(self) -> str:

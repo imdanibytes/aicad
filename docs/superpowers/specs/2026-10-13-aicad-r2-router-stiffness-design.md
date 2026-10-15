@@ -309,7 +309,7 @@ From the shared model, not a second implementation:
 | `cnc-thread` | the thread's size | info under M6 | none (Hubs to M1) | Hubs |
 | `cnc-undercut` | a face no setup direction reaches; a slot open at both ends reads as reachable along it, so a T-slot cutter must be named | — | error; allow it naming the special cutter | DFMXpress; Hubs |
 | `cnc-setups` | the fewest directions that reach every face (an exact set cover of at most 6) | info: more than 2 (a design choice, labelled) | none | Regli et al. |
-| `cnc-stock` | the bounding box + 3mm against the cast-plate grid (5, 6, 8, 10, 12, 15, 16, 18, 20, 25, 30mm) | info: "faced from 16mm", or "rolled plate", and the part's mass against its stock's | none | Hubs; Gleich C250 |
+| `cnc-stock` | the bounding box + 3mm against the cast-plate grid (5, 6, 8, 10, 12, 15, 16, 18, 20, 25, 30, 35, 40, 50, 60, 70, 80mm; fix F: the research lists C250 to 80mm) | info: "faced from 16mm", or "a block" past 80mm, and the part's mass against its stock's | none | Hubs; Gleich C250 |
 | `rail-datum` | a face a rail is screwed to | info: skim it flat to 0.05mm per 200mm (MGN Z0/ZF; half for Z1 or two rails on one face) | none | Hiwin (fact-check) |
 
 **Settings and engagement.**

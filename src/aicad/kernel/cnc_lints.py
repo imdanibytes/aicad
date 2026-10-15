@@ -208,8 +208,8 @@ def brep_findings(node, profile) -> list[Diagnostic]:
                          f"{rules.REGLI.title}; {rules.DFMXPRESS.title}); fix: open it to an axis, or allow("
                          f"'cnc-undercut', on=..., reason=\"a T-slot cutter\" or the special cutter that reaches it)",
                          source, faces, measured="no axis", expected="an axis reaches it",
-                         location=tuple(brep.samples(f.face)[0][0]) if brep.samples(f.face) else None))
-    cover = brep.setup_cover([brep.reached(body, f) for f in body.faces])
+                         location=_at(brep, f)))
+    cover = brep.setup_cover([brep.reached(body, f) for f in body.faces] + brep.required_setups(body))
     if len(cover) > rules.SETUPS.value:
         axes = ", ".join(brep.AXIS_NAMES[i] for i in cover)
         out.append(_diag("info", "cnc-setups", part,
@@ -220,39 +220,40 @@ def brep_findings(node, profile) -> list[Diagnostic]:
                          expected=f"<= {rules.SETUPS.value:g}"))
     # cnc-inside-corner
     found = []
-    for r, h, k, faces, point in brep.corners(body):
+    for r, h, k, faces, point, via in brep.corners(body):
         need = rules.corner_need(h, cutter)
         if r <= 1e-9:
             level = "error"
-        elif r < need - 1e-9:
+        elif r < need - 1e-6:
             level = rules.graded(True, False, shop)
         else:
             continue
-        found.append(("cnc-inside-corner", flags_of(faces), (r, h, k, faces, point, need, level)))
+        found.append(("cnc-inside-corner", flags_of(faces), (r, h, k, faces, point, need, level, via)))
     for group in _group(found):
-        r, h, k, faces, point, need, level = min((g[2] for g in group), key=lambda x: x[0])
+        r, h, k, faces, point, need, level, via = min((g[2] for g in group), key=lambda x: x[0])
         if any(g[2][6] == "error" for g in group):
             level = "error"
+        via = via or next((g[2][7] for g in group if g[2][7]), None)
         axis = brep.AXIS_NAMES[k]
         tool = f", 1.25 x the [cnc] cutter's {cutter / 2:g}mm radius ({rules.HUBS_COST.title})" if cutter else ""
         many = f" ({len(group)} corners)" if len(group) > 1 else ""
+        side = (f" (cut along {brep.AXIS_NAMES[via[0]]} as a floor's edge instead, along {brep.AXIS_NAMES[via[0]]} it "
+                f"needs {via[1]:.1f}mm of reach in a {via[2]:.2f}mm opening: {via[1] / via[2]:.1f} x, over "
+                f"{rules.HUBS.title}'s {rules.POCKET_DEPTH.value:g} x)") if via else ""
         what = (f"a sharp inside corner along {axis}, {h:.1f}mm deep{many}: no cutter leaves r = 0 (with no dog-bone "
-                f"or T-bone relief, {rules.HUBS_CORNERS.title})" if r <= 1e-9 else
+                f"or T-bone relief, {rules.HUBS_CORNERS.title}){side}" if r <= 1e-9 else
                 f"an inside corner r{r:g} along {axis}, {h:.1f}mm deep{many}: under {need:.2f}mm (a third of its "
                 f"depth, {rules.HUBS.title}{tool}){selfish}")
         out.append(_diag(level, "cnc-inside-corner", part,
                          f"{faces_text(faces)}: {what}; fix: round it to r ≥ {need:.2f}mm (a fillet, or a rounded "
-                         f"sketch corner), or relieve it with a dog-bone (a cutter-sized hole centred R/√2 along the "
-                         f"corner's bisector); or allow('cnc-inside-corner', on=..., reason=...)", source, faces,
+                         f"sketch corner), or, where the cavity is narrower than {2 * need:.2f}mm, round its end fully "
+                         f"(a slot's end, r half its width: Sketch.slot; the pocket-depth rule then grades it), or "
+                         f"relieve it with a dog-bone (a cutter-sized hole centred R/√2 along the corner's bisector); "
+                         f"or allow('cnc-inside-corner', on=..., reason=...)", source, faces,
                          measured=f"r {r:g}mm", expected=f"r >= {need:.2f}mm", location=tuple(point)))
     # cnc-pocket-depth
     seen, found = set(), []
-    for f, k, h0, top in brep.floors(body):
-        depth = top - h0
-        got = brep.pocket_width(body, f, k, h0, top, depth / rules.POCKET_DEPTH.value)
-        if got is None:
-            continue
-        width, how, level_at, cavity = got
+    for f, k, depth, width, how, cavity in brep.pockets(body):
         if cavity in seen:
             continue
         seen.add(cavity)
@@ -266,7 +267,7 @@ def brep_findings(node, profile) -> list[Diagnostic]:
                          f"{rules.POCKET_DEPTH.value:g} x{selfish}; fix: a shallower pocket, or wider where it is "
                          f"narrowest; or allow('cnc-pocket-depth', on=..., reason=...)", source, [f.face],
                          measured=f"{depth / width:.1f} x width", expected=f"<= {rules.POCKET_DEPTH.value:g} x width",
-                         location=tuple(brep.samples(f.face)[0][0]) if brep.samples(f.face) else None))
+                         location=_at(brep, f)))
     # cnc-thin-wall
     recommended, feasible = rules.WALLS[column]
     column_text = (f"{column}" + (f", {rules.PLASTIC_FOR_WOOD.note.removeprefix('assumed: ')}, assumed" if assumed
@@ -308,13 +309,19 @@ def brep_findings(node, profile) -> list[Diagnostic]:
         stock_mass = blank[0] * blank[1] * blank[2] * density / 1000 if density else None
         share = f"; the part {mass:.0f}g of its blank's {stock_mass:.0f}g ({100 * mass / stock_mass:.0f}%)" \
             if mass and stock_mass else ""
-        source_title = rules.GLEICH_C250.title if "cast" in how else rules.GLEICH_6082.title
+        source_title = rules.GLEICH_C250.title
         out.append(_diag("info", "cnc-stock", part,
                          f"{part.path}: {size[0]:g} x {size[1]:g} x {size[2]:g}mm, {how} {plate:g}mm ({source_title}),"
                          f" a {blank[0]:g} x {blank[1]:g} x {blank[2]:g}mm blank ({rules.STOCK_ALLOWANCE} over the "
                          f"part, {rules.HUBS_COST.title}){share}", source, [], measured=f"{size[0]:g}mm",
                          expected=f"{how} {plate:g}mm"))
     return out
+
+
+def _at(brep, f):
+    """A point on face record `f` (its first sample) for a diagnostic's location, or None."""
+    found = brep.samples(f.face)
+    return tuple(found[0][0]) if found else None
 
 
 def _count(k: int, n: int) -> str:

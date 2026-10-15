@@ -107,10 +107,9 @@ REGLI = Source("Regli, Gupta and Nau, Extracting alternative machining features 
                "feature is accessible from a direction when the tool's path along it leaves the part", "public",
                url="https://www.cs.umd.edu/~nau/papers/regli1994feature.pdf")
 GLEICH_C250 = Source("Gleich G.AL C250 cast aluminium plate", "EN AW-5083, both faces precision milled, ±0.10mm, in "
-                     "5, 6, 8, 10, 12, 15, 16, 18, 20, 25 and 30mm (and on to 80)", "maker",
-                     url="https://gleich.de/en/products/g-al-c250/")
-GLEICH_6082 = Source("Gleich EN AW-6082-T651 rolled plate", "20, 25, 30, 40, 60 and 80mm, rolled skin, EN 485-3",
-                     "maker", url="https://gleich.de/wp-content/uploads/2021/03/en_en_aw_6082.pdf")
+                     "5, 6, 8, 10, 12, 15, 16, 18, 20, 25, 30, 35, 40, 50, 60, 70 and 80mm", "maker",
+                     url="https://gleich.de/en/products/g-al-c250/",
+                     note="35 to 80mm from the research's search summary of Gleich's pages")
 HIWIN_MG = Source("HIWIN MG miniature guideways (MGN/MGW catalogue, 2023)", "mounting surface flatness 0.050mm per "
                   "200mm for MG12 ZF/Z0, at least halved for Z1 or two rails on one face (the research's fact-check)",
                   "maker", url="https://damencnc.com/userdata/file/3455-3_HIWIN_MGN_and_MGW_Product_Catalog_2023.pdf")
@@ -129,12 +128,18 @@ WALLS = {  # column -> (recommended, feasible), mm (Hubs)
     "plastic": (sourced(1.5 * mm, HUBS), sourced(1.0 * mm, HUBS)),
 }
 SETUPS = Factor(2.0, AICAD_SETUPS)  # an info past this many setups
-PLATE_GRID = tuple(sourced(t * mm, GLEICH_C250) for t in (5, 6, 8, 10, 12, 15, 16, 18, 20, 25, 30))
-ROLLED_GRID = tuple(sourced(t * mm, GLEICH_6082) for t in (40, 60, 80))
+PLATE_GRID = tuple(sourced(t * mm, GLEICH_C250)
+                   for t in (5, 6, 8, 10, 12, 15, 16, 18, 20, 25, 30, 35, 40, 50, 60, 70, 80))
 STOCK_ALLOWANCE = sourced(3 * mm, HUBS_COST)  # a blank at least this much larger than the part, every dimension
 RAIL_FLAT = sourced(0.05 * mm, HIWIN_MG)  # per RAIL_SPAN, Z0/ZF; half for Z1 or two rails on one face
 RAIL_SPAN = sourced(200 * mm, HIWIN_MG)
 ACUTE = 45.0  # deg, `AICAD_ACUTE`
+AICAD_HOLDER = Source("aicad's reading of a stepped cavity", "a step at least as wide as the smallest collet nut aicad "
+                      "knows (the DC52's ERM11 chuck, about Ø16mm) lets the holder in; a narrower one the tool reaches "
+                      "through, so it counts in the depth of the cavity below it", "typical",
+                      note="assumed: Hubs' 4 x is a cavity's depth over its width and names no holder; the Ø16 is "
+                           "the DC52 listing's chuck part (parts.tool_data.DC52_BODY), a larger holder enters less")
+HOLDER = sourced(16 * mm, AICAD_HOLDER)  # a step this wide or wider: the holder enters it
 
 
 def corner_need(depth: float, cutter: float | None) -> float:
@@ -148,8 +153,9 @@ def corner_need(depth: float, cutter: float | None) -> float:
 
 def stock_for(thickness: float) -> tuple[str, float]:
     """`(how, mm)`: the plate a part `thickness` thick is cut from: the cast plate itself when its thickness is on the
-    grid; else faced from the next grid size past it plus `STOCK_ALLOWANCE`; past the cast grid, rolled plate; past
-    that, a block."""
+    grid (Gleich's C250, 5 to 80mm); else faced from the next grid size past it plus `STOCK_ALLOWANCE`; past the grid,
+    a block. (Rolled 6082 plate, 20 to 80mm, is cheaper but rolled-skin: cast plate is the flat datum the research
+    recommends, so the lint names it.)"""
     for t in PLATE_GRID:
         if abs(t.value - thickness) <= 0.01:
             return "cast plate", t.value
@@ -157,7 +163,4 @@ def stock_for(thickness: float) -> tuple[str, float]:
     for t in PLATE_GRID:
         if t.value >= need - 1e-9:
             return "faced from cast plate", t.value
-    for t in ROLLED_GRID:
-        if t.value >= need - 1e-9:
-            return "faced from rolled plate", t.value
-    return "a block past Gleich's rolled plate (80mm), faced to", need
+    return "a block past Gleich's cast plate (80mm), faced to", need

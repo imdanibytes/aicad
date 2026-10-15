@@ -210,18 +210,25 @@ for _info in (  # R2 spec §6: the CNC lints from features (`aicad.kernel.cnc_li
     LintInfo(
         "cnc-inside-corner", "error", _CNC,
         "a concave edge along a setup axis between two faces parallel to it (sharp: an error, no cutter leaves r = 0 "
-        "and no dog-bone relieves it), or a concave cylinder along an axis (its radius under a third of its depth, "
-        "Hubs, or under 1.25 x the [cnc] cutter's radius: a warning); an edge one of whose faces is reached along "
-        "its own normal is a floor edge for another setup, not a corner; Holes faces never",
-        "round it (a fillet, a rounded sketch corner) or relieve it with a dog-bone; or allow('cnc-inside-corner', "
-        "on=..., reason=...)",
+        "and no dog-bone relieves it), or a concave cylinder along an axis spanning under half a turn (its radius "
+        "under a third of its height, Hubs, or under 1.25 x the [cnc] cutter's radius: a warning); a slot's end or a "
+        "bore (half a turn or more) is the pocket-depth rule's, never a corner; an edge one of whose faces is reached "
+        "along its own normal is a floor edge for that setup, not a corner, when the pocket there is within 4 x (the "
+        "part then needs that setup: cnc-setups counts it); Holes faces never",
+        "round it (a fillet, a rounded sketch corner), or where the cavity is too narrow for that radius round its end "
+        "fully (a slot's end, Sketch.slot), or relieve it with a dog-bone; or allow('cnc-inside-corner', on=..., "
+        "reason=...)",
     ),
     LintInfo(
         "cnc-pocket-depth", "warning", _CNC,
-        "a floor facing a setup axis below the part's top, reached along it: its depth over its pocket's narrowest "
-        "width, read halfway between the floor and the next level up, the least of the double-normal chords across "
-        "its walls, a concave cylinder's own diameter (a dog-bone, a slot's end) and the largest inscribed circle; "
-        "an open cavity with no two walls facing is a step, not a pocket; past 4 x (Hubs)",
+        "a floor facing a setup axis below the part's top, some of it reached along it: its depth over its pocket's "
+        "narrowest width, read halfway between the floor and the next level up, the least of the double-normal "
+        "chords across its walls, a concave cylinder's own diameter (a dog-bone, a slot's end) and the largest "
+        "inscribed circle; the depth to the cavity's rim (the top of its walls facing the floor, and on through a "
+        "step above narrower than a Ø16 holder centred over it: aicad's choice), never the part's top; a floor that "
+        "is also a wall along another axis reaching it (a side-open slot's blind end) is read along the better one; "
+        "an open cavity with no two walls facing is a step, not a pocket; a cut through the part is not read (from "
+        "both faces it halves the reach); past 4 x (Hubs)",
         "a shallower pocket, or wider where it is narrowest; or allow('cnc-pocket-depth', on=..., reason=...)",
     ),
     LintInfo(
@@ -239,13 +246,14 @@ for _info in (  # R2 spec §6: the CNC lints from features (`aicad.kernel.cnc_li
     ),
     LintInfo(
         "cnc-setups", "info", _CNC,
-        "the fewest setup axes that reach every reached face (an exact set cover of the six), past two (a design "
+        "the fewest setup axes that reach every reached face (an exact set cover of the six), and one of the axes "
+        "each floor edge read as another setup's needs (the blind end of a side-open slot), past two (a design "
         "choice)",
         "move or open a face to an axis already used",
     ),
     LintInfo(
         "cnc-stock", "info", _CNC,
-        "a metal part's box against Gleich C250's cast-plate grid (5 to 30mm; rolled plate past it) and Hubs' 3mm "
+        "a metal part's box against Gleich C250's cast-plate grid (5 to 80mm; a block past it) and Hubs' 3mm "
         "blank allowance, its mass against its blank's",
         "a thickness on the grid saves facing",
     ),

@@ -358,3 +358,169 @@ def test_a_face_a_rail_stands_on_is_a_datum_halved_for_two_rails_on_one_plane():
         d.message
     _, [d] = _found(type("One", (Slide,), {"ys": (20,)}), "rail-datum")
     assert "rails[0] stand on one of its planes: skim it flat to 0.05mm per 200mm" in d.message, d.message
+
+
+# --- Batch F (T11 I1-I3 and minors): depth to the cavity's rim, the better axis, slot ends and bores -------------------
+
+
+class LSlot(_Cnc):  # an L-bracket: base 80 x 40 x 10, upright 10 x 40 x 60 (x -40..-30); a 6 x 30 slot 3 deep
+    def build(self):
+        self.base = Box(80 * mm, 40 * mm, 10 * mm)
+        self.upright = Box(10 * mm, 40 * mm, 60 * mm).at(-35 * mm, 0 * mm, 10 * mm)
+        self.slot = Extrude(rect_at(30, 6, 15, 0).on(self.base.top), 3 * mm, cut=True)
+
+
+class LSlotAcross(_Cnc):  # the same bracket, a 6 wide slot 3 deep across y, 30mm from the upright
+    def build(self):
+        self.base = Box(80 * mm, 40 * mm, 10 * mm)
+        self.upright = Box(10 * mm, 40 * mm, 60 * mm).at(-35 * mm, 0 * mm, 10 * mm)
+        self.slot = Extrude(rect_at(6, 50, 3, 0).on(self.base.top), 3 * mm, cut=True)
+
+
+class Bossed(_Cnc):  # a plate with a 40-tall boss at one end, a 6 wide slot 4 deep at the other
+    def build(self):
+        self.plate = Box(80 * mm, 40 * mm, 10 * mm)
+        self.boss = Box(10 * mm, 10 * mm, 40 * mm).at(-30 * mm, 0 * mm, 10 * mm)
+        self.slot = Extrude(rect_at(20, 6, 25, 0).on(self.plate.top), 4 * mm, cut=True)
+
+
+class BesideUpright(_Cnc):  # a 6 wide slot 3 deep against the upright: its wall rises 60mm, the holder stays above it
+    def build(self):
+        self.base = Box(80 * mm, 40 * mm, 10 * mm)
+        self.upright = Box(10 * mm, 40 * mm, 60 * mm).at(-35 * mm, 0 * mm, 10 * mm)
+        self.slot = Extrude(rect_at(6, 20, -27, 0).on(self.base.top), 3 * mm, cut=True)
+
+
+class Stepped(_Cnc):  # a 3 wide slot 3 deep in the floor of a 10 wide pocket 10 deep: the tool reaches through both
+    def build(self):
+        self.plate = Box(60 * mm, 40 * mm, 15 * mm)
+        self.pocket = Extrude(Sketch.rect(30 * mm, 10 * mm).on(self.plate.top), 10 * mm, cut=True)
+        self.slot = Extrude(Sketch.rect(20 * mm, 3 * mm).on(self.pocket.end), 3 * mm, cut=True)
+
+
+class GrooveInWide(_Cnc):  # a 3 wide groove 2 deep in the floor of a 50 x 30 pocket 10 deep: a holder enters the pocket
+    def build(self):
+        self.plate = Box(60 * mm, 40 * mm, 15 * mm)
+        self.pocket = Extrude(Sketch.rect(50 * mm, 30 * mm).on(self.plate.top), 10 * mm, cut=True)
+        self.groove = Extrude(Sketch.rect(30 * mm, 3 * mm).on(self.pocket.end), 2 * mm, cut=True)
+
+
+@pytest.mark.parametrize("cls, depth", [(LSlot, 3.0), (LSlotAcross, 3.0), (Bossed, 4.0), (BesideUpright, 63.0),
+                                        (Stepped, 13.0), (GrooveInWide, 2.0), (NarrowDeep, 20.0)])
+def test_a_pockets_depth_runs_to_its_cavitys_rim_not_the_parts_top(cls, depth):
+    """T11 I1: the depth is from the floor to the top of the walls the cavity's section meets, and on up through a step
+    above narrower than a holder (16mm, an ERM11's nut); a wall that rises (the upright beside the slot) counts."""
+    body = _body(cls)
+    got = [g for g in (B.pocket_width(body, f, k, h, top) for f, k, h, top in B.floors(body)) if g is not None]
+    assert got and min(got)[4] == pytest.approx(depth, abs=1e-3), got  # the narrowest pocket's
+
+
+@pytest.mark.parametrize("cls", [LSlot, LSlotAcross, Bossed, GrooveInWide])
+def test_a_shallow_slot_on_a_tall_part_is_no_deep_pocket(cls):
+    assert _found(cls, "cnc-pocket-depth")[1] == []
+
+
+def test_a_slot_against_a_tall_wall_or_under_a_narrow_step_is_deep():
+    _, [d] = _found(BesideUpright, "cnc-pocket-depth")
+    assert "a pocket 63.0mm deep along +z and 6.00mm wide" in d.message, d.message
+    _, [d] = _found(Stepped, "cnc-pocket-depth")
+    assert "a pocket 13.0mm deep along +z and 3.00mm wide" in d.message, d.message
+
+
+class OpenEnd(_Cnc):  # a top slot 8 wide and 5 deep, open at +x only, 35 long in the part
+    def build(self):
+        self.plate = Box(60 * mm, 40 * mm, 15 * mm)
+        self.slot = Extrude(rect_at(40, 8, 15, 0).on(self.plate.top), 5 * mm, cut=True)
+
+
+class OpenEndShort(_Cnc):  # the same, 12 long in the part, and a pocket underneath: its blind end cut along +x
+    def build(self):
+        self.plate = Box(60 * mm, 40 * mm, 15 * mm)
+        self.slot = Extrude(rect_at(14, 8, 25, 0).on(self.plate.top), 5 * mm, cut=True)
+        self.under = Extrude(rounded_rect(20, 10, 2).on(self.plate.bottom), 4 * mm, cut=True)
+
+
+def test_a_side_open_slot_is_read_along_its_better_axis_and_its_blind_ends_corners_are_reported():
+    """T11 I2: the blind end is a wall of a 5 deep slot along +z, not the floor of a 35 deep pocket along +x; cut along
+    +x as a floor's edge its corners need 35mm of reach in its 8mm opening (4.4 x), so they stay sharp corners along +z."""
+    assert _found(OpenEnd, "cnc-pocket-depth")[1] == []
+    _, [d] = _found(OpenEnd, "cnc-inside-corner")
+    assert d.level == "error" and "a sharp inside corner along +z, 5.0mm deep (2 corners)" in d.message, d.message
+    assert "along +x it needs 35.0mm of reach in a 8.00mm opening: 4.4 x" in d.message, d.message
+
+
+def test_a_blind_end_cut_along_the_side_counts_that_setup():
+    """The feasibility study's verdict 6: a corner dropped as a floor edge for +x needs the +x setup (without it +z and
+    -z reach every face: the blind end is a wall along +z)."""
+    assert _found(OpenEndShort, "cnc-inside-corner")[1] == []
+    _, [d] = _found(OpenEndShort, "cnc-setups")
+    assert "machined in 3 setups (+z, -z, +x)" in d.message, d.message
+
+
+class AdjustSlot(_Cnc):  # an M5 adjustment slot through a 12mm plate: its ends r2.75, half a turn each
+    def build(self):
+        self.plate = Box(60 * mm, 40 * mm, 12 * mm)
+        self.slot = Extrude(Sketch.slot(20 * mm, 5.5 * mm).on(self.plate.top), 12 * mm, cut=True)
+
+
+class Bore(_Cnc):  # a Ø4 bore 20 deep cut by Extrude: 5 x its width
+    def build(self):
+        self.plate = Box(60 * mm, 40 * mm, 25 * mm)
+        self.bore = Extrude(Sketch.circle(2 * mm).on(self.plate.top), 20 * mm, cut=True)
+
+
+def test_slot_ends_and_bores_are_not_corners_the_depth_rule_owns_them():
+    """T11 I3: a concave cylinder of half a turn or more is a slot's end or a bore, never rounded wider than its width:
+    one cause, one message."""
+    assert _found(AdjustSlot, "cnc-inside-corner")[1] == []
+    result = build(Bore(), CNC)
+    found = [d for d in result.diagnostics if d.code in ("cnc-inside-corner", "cnc-pocket-depth")]
+    assert [d.code for d in found] == ["cnc-pocket-depth"], [d.message for d in found]
+    assert "a pocket 20.0mm deep along +z and 4.00mm wide (its own diameter" in found[0].message
+
+
+class Fillet2(_Cnc):  # r2 corners in a 6 deep pocket: exactly Hubs' depth/3
+    def build(self):
+        self.plate = Box(60 * mm, 40 * mm, 15 * mm)
+        self.pocket = Extrude(rounded_rect(30, 16, 2).on(self.plate.top), 6 * mm, cut=True)
+
+
+def test_a_corner_exactly_at_a_third_of_its_depth_passes():
+    """T11 m2: the depth is the cylinder's own height, not its box's (which the tolerance enlarges)."""
+    assert _found(Fillet2, "cnc-inside-corner")[1] == []
+
+
+class Notch(_Cnc):  # a closed 2.5 x 10 slot 8 deep with sharp corners: r ≥ 8/3 cannot fit in it
+    def build(self):
+        self.plate = Box(60 * mm, 40 * mm, 15 * mm)
+        self.notch = Extrude(rect_at(2.5, 10, 0, 0).on(self.plate.top), 8 * mm, cut=True)
+
+
+def test_a_sharp_corner_too_narrow_to_round_names_a_full_round_end():
+    """A fix that works: where the cavity is narrower than twice the radius asked, round the end fully (a slot)."""
+    _, [d] = _found(Notch, "cnc-inside-corner")
+    assert "round it to r ≥ 2.67mm" in d.message and "narrower than 5.33mm" in d.message, d.message
+    assert "Sketch.slot" in d.message, d.message
+
+
+def test_stock_past_30mm_is_cast_plate_on_gleichs_grid():
+    """T11 m4: Gleich's C250 runs 35, 40, 50, 60, 70 and 80mm (the research)."""
+    from aicad import cnc_rules
+
+    assert cnc_rules.stock_for(32.0) == ("faced from cast plate", 35.0)
+    assert cnc_rules.stock_for(40.0) == ("cast plate", 40.0)
+    assert cnc_rules.stock_for(78.0) == ("a block past Gleich's cast plate (80mm), faced to", 81.0)
+
+
+class UnderLip(_Cnc):  # a 20 x 10 opening over a 30 x 10 floor 12 deep: the floor half under a lip, half open
+    def build(self):
+        self.plate = Box(60 * mm, 40 * mm, 20 * mm)
+        self.mouth = Extrude(rect_at(20, 4, -5, 0).on(self.plate.top), 8 * mm, cut=True)
+        self.level = Datum.offset(self.origin, 12 * mm)
+        self.cave = Extrude(rect_at(30, 4, 0, 0).on(self.level), 8 * mm, cut=True)
+
+
+def test_a_floor_partly_under_a_lip_is_still_a_floor():
+    """T11 m5: a floor is one some of whose samples (of 5 x 5) leave along its axis, as the study read it."""
+    body = _body(UnderLip)
+    assert any(k == 0 and abs(h - 4.0) < 1e-3 for _, k, h, _ in B.floors(body)), B.floors(body)

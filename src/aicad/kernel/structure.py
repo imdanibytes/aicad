@@ -11,12 +11,13 @@ import numpy as np
 
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.units import Quantity, mm, record_text
+from aicad.errors import AicadError
 from aicad.kernel.connections import graph
 from aicad.kernel.frame_model import BOUNDS, build_model
 from aicad.kernel.loads import (balanced, belt_forces, belt_name, carry, default_supports, drive_forces,
                                 holder_at, neighbour_supports, units_of, user_force, weight_forces)
 from aicad.structure import data as d
-from aicad.structure.frame import Undecided, Unsolved, _axes, solve
+from aicad.structure.frame import IllConditioned, Undecided, Unsolved, _axes, solve
 
 
 @dataclass(eq=False)
@@ -893,8 +894,53 @@ def measure_holds(node, decl, profile, declared=(), reader=None):
                                       if all(h.point.tolist() != x.point.tolist() for x in held)]
     model, p = _path_model(node, g, path, links, info, [c for case in cases for c in case.carried], held, profile,
                            spare)
-    readings = [_readings(model, case, bound, p, profile, decl) for case in cases for bound in BOUNDS]
+    try:
+        readings = [_readings(model, case, bound, p, profile, decl) for case in cases for bound in BOUNDS]
+    except IllConditioned as err:  # R2 fix H1 (the after-probe's stuck point #8): a drive beside the path, off it
+        off = _drives_off(node, g, path)
+        if not off:
+            raise
+        raise _said(err, off) from None
     return verdict(node, decl, model, p, readings, profile)
+
+
+def _drives_off(node, g, path: list) -> str:
+    """"; <the drive> beside the path has parts off it: add <them> to the path" for each ball-screw pair whose nut or
+    fixed support stands on the path or is joined to a part of it, naming its nut, screw and fixed support not on the
+    path; "" for none (R2 fix H1, the after-probe's stuck point #8: its Y path, plate, carriages, rails, bed and base,
+    was `ill-conditioned`, its softest motions bending the rails and the base, though the drive's spring stood
+    between the bed and the plate; with the nut, the screw and the BK10 on the path it held, and the agent found them
+    by trial)."""
+    from aicad.kernel.springs import pairs_under
+    from aicad.parts import EndSupport
+
+    on = set(path)
+    out = []
+    for pair in pairs_under(node.part):
+        if pair._nut_part is None or pair._screw_part is None:
+            continue
+        nut, screw = units_of(node, pair._nut_part), units_of(node, pair._screw_part)
+        fixed = [u for sup in pair.supports if isinstance(sup, EndSupport) and sup.spec.style == "fixed"
+                 for u in units_of(node, sup)]
+        if len(nut) != 1 or len(screw) != 1 or not fixed:
+            continue
+        if not any(u in on or any(nb in on for nb in g.neighbours(u)) for u in (*nut, *fixed)):
+            continue  # a drive elsewhere in the model
+        missing = [u for u in dict.fromkeys((*nut, *screw, *fixed)) if u not in on]
+        if not missing:
+            continue
+        listed = missing[0] if len(missing) == 1 else f"{', '.join(missing[:-1])} and {missing[-1]}"
+        out.append(f"{screw[0]}'s drive beside the path ({pair.screw.name}: {nut[0]} to {fixed[0]}) has parts off it: "
+                   f"add {listed} to the path (holds(..., {', '.join(missing)})), so the drive is read through them")
+    return "".join(f"; {o}" for o in out)
+
+
+def _said(err, more: str):
+    """`err` (an `IllConditioned`, an `Undecided` among them) with `more` after its message, its numbers kept."""
+    new = type(err).__new__(type(err))
+    new.__dict__.update(err.__dict__)
+    AicadError.__init__(new, err.message + more, source=err.source)
+    return new
 
 
 def _along_layers(b, direction, profile) -> bool:

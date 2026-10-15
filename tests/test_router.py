@@ -564,14 +564,17 @@ def test_the_tip_holds_the_loop_at_its_design_point_and_the_cutter_at_its_cuts_p
     every = cutting_force("hardwood", C3D_201, fz=0.04 * mm, ap=2.5 * mm, ae=6.35 * mm, runout=0.015 * mm)
     assert every.peak.value == pytest.approx(27.3, abs=0.05)
     wood, aluminium = _tip(router, "tip_ok wood"), _tip(router, "tip_ok aluminium")
-    assert " at 30N, centre " in wood.message.split("\n")[0], wood.message
-    assert "  load: the loop at the 30N stated (the cut's mean 8.69N" in wood.message
-    assert "the cutter across the tool at the cut's peak, 30.5N with its radial share (1.12x the tangential 27.3N: " \
+    # R2 fix H1 (the after-probe's stuck point #2): the head names the cutter's peak, and the load line leads with it
+    assert " at 30N, the cutter at its cut's 30.5N peak, centre " in wood.message.split("\n")[0], wood.message
+    assert "; the loop at the 30N stated (the cut's mean 8.69N" in wood.message
+    assert "  load: the cutter across the tool at the cut's peak, 30.5N with its radial share (1.12x the tangential " \
+           "27.3N: " \
            "Krc/Ktc 0.5, the slot's mean forces, 6061's ratio applied to this cut: in wood the radial force can turn " \
            "negative for a sharp tool), x1.02 (1 flute;" in wood.message, wood.message
-    assert " at 15N, centre " in aluminium.message.split("\n")[0], aluminium.message
-    assert "  load: the loop at the 15N stated (the cut's mean 5.58N" in aluminium.message
-    assert "the cutter across the tool at the cut's peak, 17.5N with its radial share (1.12x the tangential 15.7N" \
+    assert " at 15N, the cutter at its cut's 17.5N peak, centre " in aluminium.message.split("\n")[0], aluminium.message
+    assert "; the loop at the 15N stated (the cut's mean 5.58N" in aluminium.message
+    assert "  load: the cutter across the tool at the cut's peak, 17.5N with its radial share (1.12x the tangential " \
+           "15.7N" \
            in aluminium.message and "), x1.17 (" in aluminium.message, aluminium.message
     assert "6061's ratio applied" not in aluminium.message  # fix-D-rereview m5: the ratio is aluminium's own there
     for c in (wood, aluminium):  # the DC52's listed runout, not the research's assumed 30µm
@@ -604,7 +607,9 @@ def _heads(c) -> dict:
     out = {}
     verdicts = "fails even at the stiff end|straddles|passes even at the soft end"
     for block in re.split(rf"\n(?=(?:{verdicts}): along )", c.message.removeprefix("tip_ok ")):
-        m = re.match(rf"({verdicts}): along (\w) at .*?\((\S+)µm–(.+?)(?:µm)? at [\d.]+N, centre ", block)
+        # R2 fix H1 (the after-probe's stuck point #2): the head names the cutter's peak where it is read above the load
+        m = re.match(rf"({verdicts}): along (\w) at .*?\((\S+)µm–(.+?)(?:µm)? at [\d.]+N(?:, the cutter at its cut's "
+                     rf"[\d.]+N peak)?, centre ", block)
         if m is None:
             continue
         mode = re.search(r"first mode along \w ≤ (\S+)Hz", block)[1]
@@ -646,6 +651,23 @@ def test_the_docstrings_tip_numbers_are_the_builds(router):
         assert all(n in load for n in numbers), (numbers, load)
     play = re.search(r"play alone, (\d+)µm", aluminium.message)[1]
     assert f"play alone, {play}µm along each (the nut's 50, the guides' Z0 3 + 3)" in doc
+
+
+def test_the_cutters_fix_is_read_from_the_cutter_it_carries(router):
+    """R2 fix H1 (the final review's I3): the decides: lines (wood X, aluminium Y) offered "a shorter catalogue cutter
+    (the shortest 1/4in one, ONSRUD_63_620 ...)", which the router carries, and a higher feed and a lower-runout
+    collet, which raise or leave its one flute's peak. Now: the catalogue has no shorter 1/4in cutter, a larger
+    diameter, and on one flute neither feed nor collet."""
+    fix = ("x.z.cutter: a shorter stickout: no catalogue cutter of its Ø6.35 stands out less than the ONSRUD_63_620 "
+           "(32.8mm), so a stub of your own (EndMillSpec(..., oal=)), or a larger diameter (one flute: a higher feed "
+           "only raises its peak, and the runout leaves it); test: a dial at the tip")
+    for name, label in (("tip_ok wood", "x"), ("tip_ok aluminium", "x"), ("tip_ok aluminium", "y")):
+        blocks = re.split(r"\n(?=(?:straddles|passes even at the soft end|fails even at the stiff end): along )",
+                          _tip(router, name).message)
+        [block] = [b for b in blocks if f": along {label} at " in b.split("\n")[0]]
+        [decides] = [line for line in block.split("\n") if line.startswith("  decides: ")]
+        assert fix in decides or fix.replace("x.z.cutter: ", "", 1) in decides, (name, label, decides)
+        assert "a feed a tooth of at least" not in decides and "ONSRUD_63_620, stands" not in decides
 
 
 def test_the_examples_guide_counts_its_allowed_warnings(router):

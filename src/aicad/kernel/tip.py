@@ -31,8 +31,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from aicad.checks import FAIL, PASS, Input
-from aicad.core.units import Quantity, record_text
+from aicad.checks import FAIL, Input
 from aicad.structure import joint_springs as js
 from aicad.structure import member_bands as mb
 from aicad.structure import springs as sp
@@ -56,10 +55,6 @@ def along_words(label: str) -> str:
     """A load's direction in words: "along x", or a vector load's own "along it" (fix-D-rereview m5: "along along
     it")."""
     return label if label.startswith("along ") else f"along {label}"
-
-
-def _mm(x: float) -> str:
-    return record_text(Quantity(x, "length"))
 
 
 # --- the loop --------------------------------------------------------------------------------------------------------
@@ -201,9 +196,9 @@ def loop_graph(node, g) -> tuple[dict, dict, list, list]:
 
 def _belted(node, loop: set, slides=(), moving=()) -> tuple | None:
     """`(belt, unit)`: an open belt clamped to a part one of the check's `slides` carries (it drives that slide), or,
-    with no slides named, to a part on the loop that `moving` says can slide (a carriage, the plate a carriage holds,
-    a sliding joint's bore); else None. A belt clamped to the frame of a screw-driven loop drives none of its slides
-    (fix-D-rereview m6: any belt clamped to any part on the loop refused it)."""
+    with no slides named, to a part on the loop that `moving` says moves along an undriven slide (`_undriven`); else
+    None. A belt clamped to the frame of a screw-driven loop drives none of its slides (fix-D-rereview m6: any belt
+    clamped to any part on the loop refused it)."""
     from aicad.kernel.covers import _carried
     from aicad.kernel.loads import units_of
     from aicad.kits.mech.belt import Belt
@@ -216,6 +211,23 @@ def _belted(node, loop: set, slides=(), moving=()) -> tuple | None:
                             unit in loop and unit in moving):
                         return name, unit
     return None
+
+
+def _undriven(adj: dict, loop: set, guides: list, link) -> set:
+    """The loop's parts that move against one another along a slide no drive spans (`_belted`'s `moving` when the
+    check names no slide): every part of the loop when the loop, its sliding joints' and guides' edges taken out
+    (`link(a, b).slides` with no screws; each carriage on its rail) and its drives' kept, falls apart; else none. R2
+    fix H1 (the final review's I1): taken by role, so a carriage pulled by a belt is found wherever the belt is clamped
+    (the plotter's LM8UU pressed into a printed carriage: it was named carriages on rails, their plates and the
+    bearing's side, so its carriage was not, and the check failed "a mechanism: carriage moves freely" with no word of
+    the belt; a fixed belt clamped to the frame, its motor riding the carriage, alike); a screw-driven loop, its
+    drives spanning its slides, holds together, so a belt clamped to its frame drives none of them (fix-D-rereview
+    m6)."""
+    cut = {frozenset(p) for p in guides} | {frozenset((a, b)) for a in loop for b in adj[a] if a < b and b in loop
+                                             and link(a, b).slides and not link(a, b).screws}
+    held = {a: {b for b in adj[a] if b in loop and frozenset((a, b)) not in cut} for a in loop}
+    start = next(iter(sorted(loop)), None)
+    return set() if start is None or _reached(held, start) | {start} == set(loop) else set(loop)
 
 
 def blocks_between(adj: dict, s: str, t: str) -> set:
@@ -613,11 +625,8 @@ def _shape(node, decl, profile) -> Loop:
     work_u = _unit(node, decl.work)
     loop = blocks_between(adj, tip_u, work_u)
     slides = [*decl.slides, *(s for _, pose in (decl.poses or ()) for s, _ in pose)]
-    moving = set()  # with no slides named: the loop's parts that can slide (`_belted`)
-    if not slides:
-        moving = {x for c, r in guides if c in loop and r in loop for x in (c, _holder_of(g, c, kinds))}
-        moving |= {_rider(node, t)[0] for a in loop for b in adj[a] if a < b and b in loop
-                   for t in g.link(a, b).slides}
+    # with no slides named: the loop's parts that can slide, by role (`_undriven`, R2 fix H1, the final review's I1)
+    moving = set() if slides else _undriven(adj, loop, guides, g.link)
     belted = _belted(node, loop, slides, moving)
     if belted is not None:  # spec §4 "Errors": refused for now, naming §10 (R2 fix D, T6 I5)
         raise LoopError(f"tip_ok: {belted[1]} is driven by the belt {belted[0]}: a belt's stiffness along its slide "
@@ -850,9 +859,7 @@ def _shape(node, decl, profile) -> Loop:
     side = at(holder, tip_point)
     tip = frame.node(tip_point) if is_tool else side
     tool_springs = []
-    if not is_tool:
-        pass
-    elif nut_point is not None:
+    if is_tool and nut_point is not None:
         ns, nn = at(holder, nut_point), frame.node(nut_point)
         band = sp.nose(spindle.stiffness.value)
         rows = _frame_of(axis)
@@ -860,7 +867,7 @@ def _shape(node, decl, profile) -> Loop:
         tool_springs.append(PoseSpring(ns, nn, rows, band, f"{holder}'s nose"))
         side = frame.node(tip_point)
         frame.ties.append(Tie(nn, side, arm=True, tag=("arm", "nose")))
-    else:
+    elif is_tool:
         omitted.append((f"{holder}'s nose", "no stiffness given: Spindle(..., stiffness=)"))
     if is_tool:  # read at its cut's peak, the check's own (`_bind`)
         cutter = sp.cutter(tool.spec, float(tool.stickout.value))
@@ -961,10 +968,12 @@ def _peaked(band, peak: tuple) -> tuple:
 
 
 def _load_words(decl, is_tool: bool) -> str:
-    """The load line (R2 fix B2): what the loop and the cutter are each held at."""
+    """The load line (R2 fix B2): what the cutter and the loop are each held at, the cutter's peak first (R2 fix H1);
+    with no cutter on the loop, the loop's alone."""
     if is_tool:
         return decl.peak_text
-    return decl.peak_text.split("; ")[0] + "; no cutter in the loop to carry the cut's peak (the tip is no tool's)"
+    held = next((part for part in decl.peak_text.split("; ") if part.startswith("the loop")), decl.peak_text)
+    return held + "; no cutter in the loop to carry the cut's peak (the tip is no tool's)"
 
 
 def _brackets(node, units) -> list:
@@ -1389,44 +1398,3 @@ def band_of(readings: list, direction: int, end: str) -> tuple[float, int] | Non
 def free_at(readings: list, direction: int, end: str) -> Reading | None:
     """The first pose's reading along `direction` at `end` that is a mechanism, or None."""
     return next((r for r in readings if r.direction == direction and r.end == end and r.free), None)
-
-
-def verdict(node, decl, loop: Loop, readings: list):
-    """The three-way verdict per direction (spec §4): fails even at the stiff end, passes even at the soft end, or
-    straddles (passes with `stiffness-straddles`)."""
-    from aicad.kernel.measure import _result
-
-    target = decl.target  # N/mm
-    lines, fails, straddles, inputs = [], [], [], list(loop.inputs)
-    worst_ratio = 0.0
-    for c, (label, _, f) in enumerate(decl.loads):
-        stiff, soft = band_of(readings, c, "stiff"), band_of(readings, c, "soft")
-        centre = band_of(readings, c, "centre")
-        if stiff is None:
-            free = free_at(readings, c, "stiff")
-            return _result(node, decl, FAIL, f"tip_ok {along_words(label)} at {loop.poses[free.pose][0]}: {free.free}",
-                           code="bad-load", inputs=inputs)
-        allowed = f / target
-        k_hi = f / stiff[0] if stiff[0] > 0 else math.inf
-        k_lo = f / soft[0] if soft is not None and soft[0] > 0 else 0.0
-        pose = loop.poses[(soft or stiff)[1]][0]
-        words = (f"{along_words(label)} at {pose}: {k_lo / 1000:.3g}–{k_hi / 1000:.3g} N/µm ({_um(stiff[0])}–"
-                 f"{_um(soft[0]) if soft is not None else 'a mechanism'} at {f:.3g}N) against {target / 1000:.3g} "
-                 f"N/µm")
-        inputs.append(Input(along_words(label), words, "derived"))
-        worst_ratio = max(worst_ratio, (soft[0] if soft is not None else math.inf) / allowed)
-        if stiff[0] > allowed:
-            fails.append(f"fails even at the stiff end: {words}")
-        elif soft is None or soft[0] > allowed:
-            straddles.append(f"straddles: {words}")
-        else:
-            lines.append(f"passes even at the soft end: {words}")
-        if centre is not None:
-            inputs.append(Input(f"{along_words(label)} centre", _um(centre[0]), "derived"))
-    head = f"tip_ok over {len(loop.poses)} poses, {len(loop.terms)} terms"
-    if fails:
-        return _result(node, decl, FAIL, f"tip_ok {'; '.join(fails)} ({head})", inputs=inputs)
-    if straddles:
-        return _result(node, decl, PASS, f"tip_ok {'; '.join(straddles + lines)} ({head})",
-                       warns="stiffness-straddles", inputs=inputs)
-    return _result(node, decl, PASS, f"tip_ok {'; '.join(lines)} ({head})", inputs=inputs)

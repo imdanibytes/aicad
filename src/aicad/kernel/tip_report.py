@@ -104,7 +104,26 @@ def _search(terms: list, at, allowed: float, k: int, poses: int) -> tuple:
     return best, worst(best) if best else math.inf, False
 
 
-def _decides(settle: tuple, allowed: float, loop) -> str:
+def _fix(node, decl, loop, key) -> tuple[str, str]:
+    """`(fix, test)` for a term: its kind's (`tip_data.FIXES`), a cutter's read from the cutter fitted and its cut
+    (`tip_data.cutter_fix`, R2 fix H1, the final review's I3)."""
+    cls = loop.terms[key].cls if key in loop.terms else "member"
+    fix, test = td.FIXES.get(cls, td.FIXES["member"])
+    part = node.children[key].part if cls == "cutter" and key in node.children else None
+    if part is None or getattr(part, "spec", None) is None or not hasattr(part, "collet"):
+        return fix, test
+    from aicad.parts.tool_data import END_MILLS, stickout
+
+    spec, out = part.spec, float(part.stickout.value)
+    shorter = sorted(((e.name, float(stickout(e, part.collet).value)) for e in END_MILLS.values()
+                      if abs(e.d.value - spec.d.value) < 1e-6 and part.collet.holds(e.shank) and e.name != spec.name),
+                     key=lambda c: c[1])
+    shorter = [c for c in shorter if c[1] < out - 1e-6]
+    return td.cutter_fix(spec.name, spec.d.value, out, spec.flutes, shorter, getattr(decl, "teeth", None),
+                         getattr(decl, "runout", None)), test
+
+
+def _decides(settle: tuple, allowed: float, loop, node=None, decl=None) -> str:
     """A straddle's line: the set that settles it (`_settles`) with each term's fix and test, or that none of up to
     three does and the test that would (the loop itself). Each term's own swing is its band in the ranking."""
     group, soft, settled = settle
@@ -113,8 +132,8 @@ def _decides(settle: tuple, allowed: float, loop) -> str:
                 f"under a known load (it says where in its band the machine sits)")
 
     def fix(key):
-        cls = loop.terms[key].cls if key in loop.terms else "member"
-        return td.FIXES.get(cls, td.FIXES["member"])
+        return _fix(node, decl, loop, key) if node is not None else \
+            td.FIXES.get(loop.terms[key].cls if key in loop.terms else "member", td.FIXES["member"])
 
     names = " and ".join(group) if len(group) < 3 else f"{group[0]}, {group[1]} and {group[2]}"
     each = "; ".join(f"{key}: {fix(key)[0]}; test: {fix(key)[1]}" for key in group)
@@ -140,6 +159,17 @@ def _dir(node, decl, c: int) -> np.ndarray:
     from aicad.kernel.evaluate import placed_direction
 
     return np.asarray(placed_direction(node, decl.loads[c][1]), float)
+
+
+def _peak_words(node, decl, loop, c: int, f: float) -> str:
+    """", the cutter at its cut's <N> peak" in a direction's head where the cutter is read above the load (R2 fix H1,
+    the after-probe's stuck point #2: a light cut's peak, 20 to 26x its mean, decided aluminium and the head showed
+    only the loop's 0.352N): its factor across the tool, or along it for a load along the tool; else ""."""
+    if not loop.is_tool or not getattr(decl, "peak", ()):
+        return ""
+    along, across = decl.peak
+    factor = along if abs(float(_dir(node, decl, c) @ np.asarray(loop.axis, float))) >= 0.5 else across
+    return f", the cutter at its cut's {factor * f:.3g}N peak" if factor > 1 else ""
 
 
 def _first_mode(node, decl, loop, sol, c: int, f: float, profile, k: int) -> float | None:
@@ -270,7 +300,8 @@ def report(node, decl, loop, readings, profile):
         soft_words = _um(d_soft) if d_soft < math.inf else _free(loop, readings, c, "soft")
         head = (f"{verdict}: {way} at {pose}: {f / d_soft / 1000 if d_soft else 0:.2g}–"
                 f"{f / stiff[0] / 1000:.2g} N/µm ({_um(stiff[0])}–{soft_words}"
-                f" at {f:.3g}N, centre {_um(centre[0]) if centre else _free(loop, readings, c, 'centre')}) against "
+                f" at {f:.3g}N{_peak_words(node, decl, loop, c, f)}, centre "
+                f"{_um(centre[0]) if centre else _free(loop, readings, c, 'centre')}) against "
                 f"{target / 1000:.2g} N/µm "
                 f"({stated})")
         lines = [head]
@@ -307,11 +338,11 @@ def report(node, decl, loop, readings, profile):
                                           f"compensation acts only on commanded reversals, never where the cut's "
                                           f"force reverses on the nut) or allow more"))
         if verdict == "straddles":  # the set that settles it (T7 I6)
-            lines.append(_decides(_settles(node, decl, loop, c, allowed, k, memo), allowed, loop))
+            lines.append(_decides(_settles(node, decl, loop, c, allowed, k, memo), allowed, loop, node, decl))
             warns.append(("stiffness-straddles", f"{way} the band straddles {_um(allowed)}"))
         elif verdict.startswith("fails"):
             top = ranked[0][0] if ranked else "the loop"
-            fix = td.FIXES.get(loop.terms[top].cls if top in loop.terms else "member", td.FIXES["member"])[0]
+            fix = _fix(node, decl, loop, top)[0]
             fails.append(f"{way} even the stiff end moves {_um(stiff[0])}, over {_um(allowed)}: the top term "
                          f"is {top}: {fix}")
         rigid, pinned = band_of(readings, c, "rigid"), band_of(readings, c, "pinned")

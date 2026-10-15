@@ -41,7 +41,9 @@ class TipOk(Declaration):
     term's factors (along the tool, across it), each at least 1: its spring divided by them, so it deflects with the
     cut's peak while the loop carries the load (() when no cut is given), and `peak_text` their words; `teeth_text`
     the cut's effective teeth with the runout that decided them and where it comes from ("assumed:" where the
-    research's 30µm is), and its provenance, for the record (fix-B2-rereview m7)."""
+    research's 30µm is), and its provenance, for the record (fix-B2-rereview m7); `teeth` the cut's effective teeth
+    and `runout` its runout (mm), which the cutter's fix reads (R2 fix H1, the final review's I3: a higher feed or a
+    lower-runout collet is offered only where it lowers the peak), None with no cut."""
 
     tip: object = None
     work: object = None
@@ -55,6 +57,8 @@ class TipOk(Declaration):
     peak: tuple = ()
     peak_text: str = ""
     teeth_text: tuple = ()  # (words, provenance): the cut's effective teeth and the runout that decided them
+    teeth: int | None = None  # the cut's effective teeth (1: one effective tooth), None with no cut
+    runout: float | None = None  # mm: the runout that decided them
 
     def default_name(self) -> str:
         return f"tip_ok({short_name(self.tip.owner)}.{self.tip.name}, {short_name(self.work)})"
@@ -136,10 +140,10 @@ def _peak(loads: tuple, text: str, load, cut, source) -> tuple[tuple, str, tuple
         # in-plane mean (r, the feed and across means' resultant), along it at its axial peak over the axial mean
         r = loads[0][2]
         across, along = rad * peak / r, peak / ft
-        return loads, text, (max(1.0, along), max(1.0, across)), (
-            f"the loop at the cut's mean forces (a frame whose modes sit under tooth passing responds to the mean); "
+        return loads, text, (max(1.0, along), max(1.0, across)), (  # the cutter's peak first (R2 fix H1, stuck point #2)
             f"the cutter at its peak ({teeth}): across the tool {share}, x{across:.3g} the loop's {_n(r)}; along it "
-            f"its {_n(AXIAL.value * peak)} axial peak, x{along:.3g} its mean")
+            f"its {_n(AXIAL.value * peak)} axial peak, x{along:.3g} its mean; "
+            f"the loop at the cut's mean forces (a frame whose modes sit under tooth passing responds to the mean)")
     f = max(force for _, _, force in loads)
     loop_f = max(f, ft)
     if loop_f > f:  # the cut's mean is over the stated load: the frame sees the mean
@@ -158,7 +162,8 @@ def _peak(loads: tuple, text: str, load, cut, source) -> tuple[tuple, str, tuple
     axial = f"{_n(AXIAL.value * peak)} axial peak ({AXIAL.value:g} x, {AXIAL.source.title})"
     cutter += (f", along it at its {axial}, x{along:.3g}" if along > 1 else
                f", along it at the load (its {axial} is under it)")
-    return loads, text, (max(1.0, along), max(1.0, across)), f"{held}; {cutter}"
+    # the cutter's peak first: the after-probe's stuck point #2 found it hidden at the end of a long line (R2 fix H1)
+    return loads, text, (max(1.0, along), max(1.0, across)), f"{cutter}; {held}"
 
 
 def _teeth(cut) -> tuple:
@@ -244,5 +249,6 @@ def tip_ok(tip, work, *, load, within=None, k=None, by=(), at=None, torque=None,
         torque = require(torque, "torque", "tip_ok torque (every face-to-face joint's: torque=0.5*N*m)", source)
         if not torque.value > 0:
             raise _bad(f"tip_ok torque is the torque the screws are tightened to, over 0, got {torque}", source)
-    return TipOk(tip, work, loads, within, k, slides, poses, torque, text, peak, peak_text, teeth, name=name,
-                 source=source)
+    the_cut = (load if isinstance(load, Cut) else cut) if peak else None
+    return TipOk(tip, work, loads, within, k, slides, poses, torque, text, peak, peak_text, teeth,
+                 getattr(the_cut, "teeth", None), getattr(the_cut, "runout", None), name=name, source=source)

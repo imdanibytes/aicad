@@ -32,12 +32,14 @@ GUIDE_PLAY = {"Z0": 0.003, "unbranded": 0.010, "ZF": 0.010}  # mm: the class's l
 
 # (fix, test) by what a term is
 FIXES = {
-    # R2 fix G2: x0.35 at the stiff end, x0.375 at the soft (`springs.cutter` at 32.8 against 45.5mm out, both under 4
-    # flutes: 7.63 against 21.8µm and 56.9 against 152µm at 30N)
-    "cutter": ("a shorter stickout: a shorter catalogue cutter (the shortest 1/4in one, ONSRUD_63_620, stands 32.8mm out "
-               "of an ER11, x0.35 to x0.375 the #201's term at the same force), or a larger diameter; at its cut's "
-               "peak, a feed of at least twice the runout (every flute cutting: a lower peak) or a lower-runout collet "
-               "(cutting_force(..., runout=))",
+    # the general words (`aicad help stiffness`); a check's own line reads the cutter fitted and its cut (`cutter_fix`,
+    # R2 fix H1, the final review's I3: this line offered the router the cutter it carries, and a feed and a collet
+    # that raise or leave a one-flute cutter's peak)
+    "cutter": ("a shorter stickout (a shorter catalogue cutter of its diameter where there is one, else a stub of your "
+               "own, EndMillSpec(...)), or a larger diameter; at its cut's peak, on two flutes or more cutting on one "
+               "effective tooth, a feed a tooth of at least twice the runout or a lower-runout collet (every flute "
+               "cutting: a lower peak; cutting_force(..., runout=)); on one flute a higher feed only raises the peak "
+               "and the runout leaves it",
                "a dial at the tip"),
     "nose": ("a stiffer spindle", "a dial at the nut under a known side load"),
     "bounded": ("stiffen it: a gusset, a brace, or a face-to-face joint the model reads", "a dial across the joint"),
@@ -50,3 +52,31 @@ FIXES = {
     "bracket": ("a second bracket, a joining plate, or a brace", "a dial at the corner"),
     "member": ("a deeper section", "a dial on the part"),
 }
+
+
+def cutter_fix(name: str, d: float, out: float, flutes: int, shorter: list, teeth: int | None,
+               runout: float | None) -> str:
+    """A cutter term's fix read from the cutter fitted (R2 fix H1, the final review's I3): `name`, its diameter `d`
+    and stickout `out` (mm), its `flutes`; `shorter` the catalogue cutters of its diameter its collet holds that
+    stand out less, `(name, stickout mm)`, shortest first; `teeth` its cut's effective teeth and `runout` (mm), None
+    with no cut. Only what lowers the term: a shorter cutter where the catalogue has one (else a stub of your own), a
+    larger diameter, and at the cut's peak a feed or a collet only on two flutes or more cutting on one effective
+    tooth (on one flute a higher feed raises the peak and the runout leaves it; with every flute cutting a higher
+    feed only raises it)."""
+    if shorter:
+        best, at = shorter[0]
+        words = f"a shorter stickout: a shorter catalogue cutter of its Ø{d:g} ({best}, {at:.3g}mm out of its collet " \
+                f"against the {name}'s {out:.3g})"
+    else:
+        words = (f"a shorter stickout: no catalogue cutter of its Ø{d:g} stands out less than the {name} ({out:.3g}mm), "
+                 f"so a stub of your own (EndMillSpec(..., oal=))")
+    words += ", or a larger diameter"
+    if teeth is None or runout is None:
+        return words
+    if flutes == 1:
+        return words + " (one flute: a higher feed only raises its peak, and the runout leaves it)"
+    if teeth == 1:
+        return (words + f"; at its cut's peak, a feed a tooth of at least {2 * runout:g}mm (twice its {runout:g}mm "
+                f"runout: every flute cutting, a lower peak) or a collet of less runout, under half the feed a tooth "
+                f"(cutting_force(..., runout=))")
+    return words + " (every flute cuts already: a higher feed only raises its peak)"

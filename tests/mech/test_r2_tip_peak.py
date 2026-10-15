@@ -104,14 +104,17 @@ def test_the_cutter_alone_follows_the_peak_and_the_frame_the_load(peaks):
 
 
 def test_the_load_line_says_what_the_loop_and_the_cutter_are_held_at(peaks):
+    """R2 fix H1 (the after-probe's stuck point #2): the cutter's peak first, then the loop's load (it was last, at the
+    end of a long line, and the head showed only the loop's force)."""
     message = peaks["peak"].message
-    line = "  load: the loop at the 30N stated (the cut's mean 26.1N: a frame whose modes sit under tooth passing " \
-           "responds to the mean); the cutter across the tool at the cut's peak, 91.6N with its radial share (1.12x " \
+    line = "  load: the cutter across the tool at the cut's peak, 91.6N with its radial share (1.12x " \
            "the tangential 81.9N: Krc/Ktc 0.5, the slot's mean forces, 6061's ratio applied to this cut: in wood the " \
            "radial force can turn negative for a sharp tool), x3.05 (one effective tooth; its own mode far " \
            "above tooth passing), along it at the load (its 24.6N axial peak (0.3 x, the slot's mean forces) is " \
-           "under it)"
+           "under it); the loop at the 30N stated (the cut's mean 26.1N: a frame whose modes sit under tooth passing " \
+           "responds to the mean)"
     assert line in message, message
+    assert "at 30N, the cutter at its cut's 91.6N peak, centre " in message, message  # the head says it too
     assert "read at the cut's peak, x3.05 across the tool" in message
     assert "  load: " not in peaks["design"].message
 

@@ -4,7 +4,7 @@ plates, a typical It's band, a drawn T-slot section held to its open wall's J (n
 offset loop refused and read loop by loop (OCCT-053)."""
 import numpy as np
 import pytest
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut
 from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon,
                                 BRepBuilderAPI_MakeWire)
 from OCP.TopAbs import TopAbs_FACE
@@ -35,6 +35,25 @@ def test_which_members_are_plates():
     assert mb.plate(width=20.0, depth=20.0, length=300.0) is None  # a bar
 
 
+def test_a_plate_read_across_its_short_span_is_bounded_by_the_ritz_short_side_factor():
+    """R2 fix C, T5 I2 (spec §3: "a plate the slicer can only read along its short span is refused the band and
+    held bounded"): corner supports give 1.01x an E·I member along an a x 2a plate's long side but 16x along its
+    short side (the feasibility study's Ritz). A member running across the short span, once that factor passes the
+    band's x2 (width/length about 1.056), is "bounded": its soft end the Ritz's corner factor at its aspect, never
+    the x2 that does not hold there. The router's X plate (245 wide, read 150 long) is one."""
+    assert mb.short_side(1.0) == pytest.approx(1.783, abs=1e-3) and mb.short_side(2.0) == pytest.approx(16.16)
+    assert mb.short_side(1.5) == pytest.approx(5.579) and mb.short_side(6.0) == pytest.approx(620.9 * 1.2 ** 4)
+    across = mb.plate(width=245.0, depth=12.0, length=150.0)
+    assert across.kind == "bounded" and "across its short span" in across.model
+    f = mb.short_side(245 / 150)
+    assert 5.579 < f < 9.726  # between the Ritz's 1.5 and 1.75
+    assert across.strong == pytest.approx((0.284, f)) and across.weak == pytest.approx((0.284, 1.5 * f))
+    # the long way, square, or just past square (the factor still under x2): the plate band as before
+    for w, length in ((200.0, 300.0), (340.0, 340.0), (205.0, 200.0)):
+        band = mb.plate(width=w, depth=12.0, length=length)
+        assert band.kind == "derived" and band.strong == (0.284, 2.0) and band.weak == (0.284, 3.0), (w, length)
+
+
 def test_a_typical_it_is_a_band_of_ten_to_fifteen_percent_of_i():
     spec = EXTRUSIONS["HFS5-4040"]
     i_min = min(spec.ix.value, spec.iy.value)
@@ -42,6 +61,18 @@ def test_a_typical_it_is_a_band_of_ten_to_fifteen_percent_of_i():
     assert band.torsion == pytest.approx((0.1 / 0.15, 1.0))  # the J carried is 0.1·I: its stiff end 0.15·I
     assert band.kind == "typical" and "no warping credit" in band.model
     assert mb.torsion(18800.0, 139600.0, typical=False).torsion == (1.0, 1.0)
+    # R2 fix C, T5 m6: an I of zero is no section to band: the member's own J, not a ZeroDivisionError
+    assert mb.torsion(18800.0, 0.0, typical=True).torsion == (1.0, 1.0)
+
+
+def test_the_plate_ratio_is_e1s_one_constant():
+    """T5 m1: `member_bands.PLATE_RATIO` is `structure.data.PLATE_RATIO`, not a copy that can drift."""
+    from aicad.structure import data
+
+    assert mb.PLATE_RATIO is data.PLATE_RATIO or mb.PLATE_RATIO == data.PLATE_RATIO
+    import inspect
+
+    assert "PLATE_RATIO = " not in inspect.getsource(mb)
 
 
 def _rect(x0, x1, y0, y1):
@@ -77,6 +108,9 @@ def test_a_drawn_t_slot_section_is_held_to_its_open_walls_j():
     assert bored.kind == plain.kind == "open"
     assert bored.j == pytest.approx(plain.j) and bored.j / 1e4 < 3.3  # the outline's open wall: 3.27cm⁴
     assert bored.j < 76080 / 2.3
+    # R2 fix C, T5 m5: and not collapsed: spec §3 compares it with item's 1.88cm⁴; the open wall reads 1.74x it, a
+    # stated choice (the outline's wall, not a Prandtl solve), so between item's figure and Bredt's
+    assert bored.j / 1e4 > 2.5 and bored.j / 18800 == pytest.approx(1.74, abs=0.02)
 
 
 def test_a_tube_is_still_a_closed_cell():
@@ -107,6 +141,59 @@ def test_a_wrong_offset_loop_is_refused_and_the_core_read_loop_by_loop():
     core = 1169.5906
     assert sec.area_eff == pytest.approx((sec.area - core) + 0.5 * core, rel=1e-4)
 
+
+
+@pytest.mark.parametrize("t, occt", [(2.6, 376.3), (3.0, 282.9)])
+def test_occt_053s_second_case_is_refused_past_the_pinch(t, occt):
+    """R2 fix C, T5 I1: a disc r20 with an r10 hole 5mm off centre, past its pinch (t over 2.5): OCCT's one loop
+    (376.3, 282.9mm² net) was accepted under the old 0.2·t·P + 8t² band, 17% and 27% under the true crescent. The
+    band on a holed face is now the face less t·P plus its corners' exact t² term, within 0.03·t·P + t²: refused,
+    read loop by loop."""
+    from aicad.kernel.sections import _core, _loops_core, _offset_area
+
+    made = BRepBuilderAPI_MakeFace(gp_Pln(), _disc(20))
+    made.Add(_disc(10, 5, 0, hole=True))
+    face = made.Face()
+    assert _core(face, t) is None
+    truth = sum(s * a for a, _, _, s in _loops_core(face, t))
+    expected, band = np.pi * (400 - 100) - t * 2 * np.pi * 30, 0.03 * t * 2 * np.pi * 30 + t * t
+    assert abs(occt - expected) > band  # OCCT's loop is outside it
+    assert _offset_area(face, t) == pytest.approx(np.pi * (400 - 100) - t * 2 * np.pi * 30)  # the corner terms cancel
+    sec = region(face, Z, walls_t=t, phi=0.5)
+    assert sec.core == "loops"
+
+
+def test_the_offset_area_carries_each_corners_exact_t_squared_term():
+    """A t-offset's area: A − t·P + t²·Σtan(φ/2) over its corners (φ each turn, + where the material is convex)
+    plus half each curved edge's turning: a 40mm square (4t²), a disc (πt²), a square hole (−4t²), exact."""
+    from aicad.kernel.sections import _offset_area
+
+    assert _offset_area(_rect(-20, 20, -20, 20), 3.0) == pytest.approx(34.0 ** 2)
+    disc = BRepBuilderAPI_MakeFace(_disc(20), True).Face()
+    assert _offset_area(disc, 3.0) == pytest.approx(np.pi * 17 ** 2)
+    hole = BRepBuilderAPI_MakePolygon()
+    for x, y in ((-2, -2), (-2, 2), (2, 2), (2, -2)):
+        hole.Add(gp_Pnt(x, y, 0))
+    hole.Close()
+    made = BRepBuilderAPI_MakeFace(gp_Pln(), _disc(20))
+    made.Add(hole.Wire())
+    assert _offset_area(made.Face(), 1.0) == pytest.approx(np.pi * 19 ** 2 - 6 ** 2)
+
+
+def test_a_slices_hole_loop_grows_in_the_loops_core():
+    """R2 fix C (found with T5 I1's tighter guard, which sends more holed faces loop by loop): a 20mm square tube
+    with an Ø18 bore, sliced, at walls 1.2: `MakeFace` laid the bore's loop on the slice's own plane, so the loop ran
+    backwards round its face and growing it by 1.2 shrank it to Ø15.6, a core of 118.6mm² where the four corners
+    left are 21.5. `_loop_offset` checks each loop's offset by its area and lays it again turned over."""
+    from aicad.kernel.faces import faces_of
+    from aicad.kernel.sections import _loops_core
+    from tests.structure.test_slicing import Tube, _shape
+
+    plane = BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(0, 0, 25), gp_Dir(0, 0, 1)), -1e3, 1e3, -1e3, 1e3).Face()
+    [face] = faces_of(BRepAlgoAPI_Common(_shape(Tube()), plane).Shape())
+    segment = 10.2 ** 2 * np.arccos(8.8 / 10.2) - 8.8 * np.sqrt(10.2 ** 2 - 8.8 ** 2)  # the grown bore past a side
+    corners = 17.6 ** 2 - (np.pi * 10.2 ** 2 - 4 * segment)
+    assert sum(s * a for a, _, _, s in _loops_core(face, 1.2)) == pytest.approx(corners, rel=1e-4)  # 21.5
 
 
 def test_an_item_40x40_twists_230um_held_at_both_ends():

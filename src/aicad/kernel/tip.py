@@ -559,7 +559,9 @@ def build_loop(node, decl, profile, declared=()) -> Loop:
                             f"{u}: {data.name}, sliced" + (f"; {band.model}" if band is not None else ""),
                             list(range(first, len(frame.beams))), band, cls, band is not None)
             terms[u].short = (f"{u}: {data.name}" + ("" if band is None else
-                                                     f", a plate banded x{mb.STIFF:g} to x{mb.OUT_OF_PLANE_SOFT:g}"
+                                                     f", a plate banded x{band.weak[0]:g} to x{band.weak[1]:.3g}"
+                                                     + (" (read across its short span: bounded)"
+                                                        if band.kind == "bounded" else "")
                                                      if cls == "plate" else ", It 0.10 to 0.15·I"))
         elif role[u] == "block":
             p = attach[u][0] if attach[u] else np.asarray(node.children[u].to_world((0.0, 0.0, 0.0)), float)

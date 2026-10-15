@@ -44,8 +44,8 @@ axes (the machining STEP is in the part's own axes).
   better axis (T11 I2): skipped when that axis machines it within the rule (its adjacent floor there passes, or it
   runs through along that axis no further than the rule times its width: final review I2, a 3mm channel through
   60mm is read along its floor's own axis); where several axes fail, the message names each, the least first. A
-  round-bottomed cavity (a concave cylinder of half a turn or more, square to a setup axis that reaches it) has its
-  lowest line for a floor (`round_floors`). A cut through the part (no floor) is not depth-checked, a
+  round-bottomed cavity (a concave cylinder square to a setup axis that reaches it, holding its lowest line along it:
+  a full round or a shallow arc) has that line for a floor (`round_floors`), and is read as a floor's fillet is. A cut through the part (no floor) is not depth-checked, a
   limitation (F2 m3): from both faces its reach halves, which can still be past the rule (a 3mm slot through 40mm is
   6.7 x from each face); a sharp-cornered one gets the corner rule, a round-ended one nothing.
 - **Walls** (`_walls`, `cnc-thin-wall`): the double-normal chords through material between every pair of faces whose
@@ -552,6 +552,15 @@ def _fillet_floor(body: Body, f: _Face, k: int) -> tuple | None:
     past it, where `pockets` reports that floor along k2, the depth rule's message is the one; else it stays a
     corner."""
     options, reported = set(), False
+    for k2 in range(len(AXES)):  # itself a round bottom's floor (a shallow arc groove: its lowest line)
+        entry = _round_floor_at(body, f, k2)
+        if entry is None:
+            continue
+        got = pocket_width(body, f, k2, *entry, ratio=POCKET_RATIO)
+        if got is None:
+            options.add(k2)
+        elif not _better_axis(body, f, k2, got[0]):
+            reported = True
     for e in _edges_of(f.face):
         for g in _adjacent(body.edge_faces, e):
             if g is f or g.kind != "plane" or g.hole:
@@ -1084,27 +1093,35 @@ def _better_axis(body: Body, f: _Face, k: int, width: float) -> bool:
     return False
 
 
+def _round_floor_at(body: Body, f: _Face, k: int) -> tuple[float, float] | None:
+    """`(height, top)` when concave cylinder `f` (not a `Holes`', along a setup axis square to axis k) is reached along
+    k and holds its own lowest line along k, below the part's top: a round bottom's floor (`round_floors`), else
+    None."""
+    if f.kind != "cyl" or not f.concave or f.hole:
+        return None
+    a = _along(f.axis)
+    if a is None or a // 2 == k // 2 or k not in reached(body, f):
+        return None
+    dd = np.array(AXES[k])
+    h = float(f.centre @ dd) - f.r
+    top = _extent(body, dd)[1]
+    if abs(_exact(f, dd)[0] - h) > 1e-4 or h >= top - 1e-3:
+        return None
+    return h, top
+
+
 def round_floors(body: Body) -> list:
     """`[(face record, axis index, height, top)]`, as `floors` gives them, for a cavity whose bottom is round (final
-    review I2: a full-round-bottomed channel has no planar floor, and read nothing): a concave cylinder, not made by
-    `Holes`, along a setup axis, half a turn or more over its whole surface (`_turn`), reached along an axis k square
-    to its own whose lowest line along k lies on it, below the part's top: its height that line's."""
+    review I2: a full-round-bottomed channel has no planar floor, and read nothing; a shallow arc read as a corner
+    along the channel, "round it to r ≥ 20mm"): a concave cylinder, not made by `Holes`, along a setup axis, reached
+    along an axis k square to its own whose lowest line along k lies on it, below the part's top: its height that
+    line's (`_round_floor_at`). A floor's fillet is one too, reading its floor's cavity."""
     out = []
     for f in body.faces:
-        if f.kind != "cyl" or not f.concave or f.hole:
-            continue
-        a = _along(f.axis)
-        if a is None or _turn(body, f) < math.pi - 1e-6:
-            continue
-        for k in reached(body, f):
-            if k // 2 == a // 2:
-                continue
-            dd = np.array(AXES[k])
-            h = float(f.centre @ dd) - f.r
-            top = _extent(body, dd)[1]
-            if abs(_exact(f, dd)[0] - h) > 1e-4 or h >= top - 1e-3:
-                continue
-            out.append((f, k, h, top))
+        for k in range(len(AXES)):
+            entry = _round_floor_at(body, f, k)
+            if entry is not None:
+                out.append((f, k, *entry))
     return out
 
 

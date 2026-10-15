@@ -723,6 +723,12 @@ class FullRound(_Cnc):  # 3 wide, a full round bottom (r1.5, its lowest line at 
         self.c = Extrude(u_at(3, 25, -3.5).on(self.b.right), 60 * mm, cut=True)
 
 
+class ShallowArc(_Cnc):  # a 5 wide groove 2 deep through along x, its bottom an r2.5 arc under half a turn (the fuzz's)
+    def build(self):
+        self.b = Box(60 * mm, 40 * mm, 30 * mm)
+        self.c = Extrude(u_at(5, 20, 15.5).on(self.b.right), 60 * mm, cut=True)
+
+
 class ShortThrough(_Cnc):  # a 3 wide slot 20 deep through a 10mm lug along x: cut along x it is 3.3 x, within 4 x
     def build(self):
         self.b = Box(10 * mm, 40 * mm, 30 * mm)
@@ -744,11 +750,12 @@ def test_a_deep_channel_through_the_part_reads_its_depth_along_its_floors_axis(c
     assert d.level == "error", d.message
 
 
-@pytest.mark.parametrize("cls", [DeepFilletChannel, FilletGroove, FullRound])
+@pytest.mark.parametrize("cls", [DeepFilletChannel, FilletGroove, FullRound, ShallowArc])
 def test_a_through_channels_floor_fillets_are_its_floors_edges_never_an_impossible_corner(cls):
     """Final review I2: each r1 floor fillet read as a corner along x, 60mm (100mm) deep, "round it to r ≥ 20mm" (33.33)
     in a 3mm (10mm) channel; under shop "self" an error no design meets. A fillet beside a floor reached along its own
-    axis is that floor's edge: its setup counts, and the depth rule grades the floor."""
+    axis is that floor's edge: its setup counts, and the depth rule grades the floor. A shallow arc (under half a
+    turn, the fuzz's w 5, h 2) is a round bottom's floor, never a corner "r ≥ 20mm"."""
     for profile in (CNC, SELF):
         _, found = _found(cls, "cnc-inside-corner", profile)
         assert found == [], [d.message for d in found]

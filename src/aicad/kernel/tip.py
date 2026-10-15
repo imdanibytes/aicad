@@ -589,6 +589,14 @@ def _bind(shape: Loop, node, decl, declared) -> Loop:
                                inputs=shape.inputs[:2] + load + shape.inputs[2:])
 
 
+def _holder(tip_u: str, adj: dict, loop, role: dict) -> str | None:
+    """What holds the tool `tip_u` on the loop: of its neighbours there, a block (the spindle it is jointed to) before
+    a member, then by name (final review m11: `next` over a set followed string hashing, so a cutter linking two parts
+    could be held by either, run to run); None when nothing on the loop holds it."""
+    found = [nb for nb in adj[tip_u] if nb in loop and role.get(nb) in ("block", "member")]
+    return min(found, key=lambda nb: (role[nb] != "block", nb), default=None)
+
+
 def _shape(node, decl, profile) -> Loop:
     """A loop's geometry (`build_loop`): every band that reads the check's load, peak or torques left to `_bind`
     (None, its term's place kept, so the terms rank in the same order)."""
@@ -718,8 +726,7 @@ def _shape(node, decl, profile) -> Loop:
     # the tool: the spindle (the block the cutter is jointed to) at the tip and the nut; a tip on any other part (a
     # pen's, a plate's port) is that part's own point
     is_tool = role[tip_u] == "tool"
-    holder = (next((nb for nb in adj[tip_u] if nb in loop and role.get(nb) in ("block", "member")), None) if is_tool
-              else tip_u)
+    holder = _holder(tip_u, adj, loop, role) if is_tool else tip_u
     if holder is None:
         raise LoopError(f"tip_ok: {tip_u} is held by nothing on the loop: joint it into its spindle")
     spindle = node.children[holder].part

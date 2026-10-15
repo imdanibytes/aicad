@@ -116,3 +116,15 @@ def test_a_bounded_joint_whose_own_member_has_no_beams_takes_the_loops_softest_m
     joint.a = "bar"  # its own member scales every row: read over it
     own = tip._bounded(joint, members, SimpleNamespace(nodes=nodes))
     assert all(0 < k < float("inf") for k in own.soft[3:]) and "the loop's softest" not in own.model, own.model
+
+
+def test_the_tools_holder_is_chosen_the_same_every_run():
+    """Final review m11 (R2 fix H2): the holder was `next(...)` over a set, so a cutter linking two parts was held by
+    whichever string hashing put first. A block (the spindle) before a member, then by name, whatever the order."""
+    role = {"cutter": "tool", "spindle": "block", "arm": "member", "cap": "block", "off": "block"}
+    loop = {"cutter", "spindle", "arm", "cap"}
+    for order in (["arm", "spindle", "cap", "off"], ["off", "cap", "arm", "spindle"], ["spindle", "off", "arm", "cap"]):
+        adj = {"cutter": dict.fromkeys(order)}  # an ordered stand-in for the set
+        assert tip._holder("cutter", adj, loop, role) == "cap"
+    assert tip._holder("cutter", {"cutter": {"arm", "off"}}, loop, role) == "arm"
+    assert tip._holder("cutter", {"cutter": {"off"}}, loop, role) is None

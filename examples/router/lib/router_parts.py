@@ -32,6 +32,9 @@ class Table(Plate):
         self.grid = Holes(*tap(M6, 8 * mm), at=[xyz(x=x, y=y) for x in GRID for y in GRID]).through(self.plane)
         self.fix = Holes(*tap(M5, 10 * mm),
                          at=[xyz(x=sx * FIX, y=sy * FIX) for sx in (-1, 1) for sy in (-1, 1)]).through(self.plane)
+        self.allow("short-engagement", on=self.fix, reason="the spoilboard's four M5x20 countersunk engage 8.2mm "
+                   "(1.64·d) in this 12mm table, the most a stock length gives: an M5x25 would come 1.2mm out of its "
+                   "underside")
 
 
 class Spoilboard(Part):
@@ -106,11 +109,15 @@ class XPlate(Plate):
     def build(self):
         super().build()
         self.plane = Datum.frame(at=(0 * mm, 0 * mm, TOP), normal="+z")
-        self.z_taps = Holes(*tap(M5, 7 * mm),  # R2: 2.5mm left under the drill (cnc-thin-wall); Z's M5x12 engage 5.5
-                            at=[xyz(x=sx * 24 * mm, y=sy * 112 * mm) for sx in (-1, 1) for sy in (-1, 1)]
-                            ).through(self.plane)
+        # R2 fix F: tapped through the 12mm plate (was a 7mm thread over a 2.5mm skin): Z's M5x16 engage 9.5mm
+        self.z_taps = Holes(hole.tapped(M5), at=[xyz(x=sx * 24 * mm, y=sy * 112 * mm) for sx in (-1, 1)
+                                                 for sy in (-1, 1)]).through(self.plane)
+        self.allow("short-engagement", on=self.z_taps, reason="Z's bed's four M5x16 engage 9.5mm (1.9·d) in this "
+                   "12mm plate, the most a stock length gives under its 6.5mm of floor: an M5x20 would come 1.5mm out "
+                   "of the plate's back face")
         self.back = Datum.frame(at=(0 * mm, 0 * mm, CARRIAGE_TOP), normal="-z")
-        self.riser_taps = Holes(*tap(M4, 8 * mm), at=[xyz(x=x, y=RISER_TAPS_Y) for x in RISER_TAPS_X]
+        # R2 fix F: tapped through, so the riser's M4x16 engage 10mm, 2·d
+        self.riser_taps = Holes(hole.tapped(M4), at=[xyz(x=x, y=RISER_TAPS_Y) for x in RISER_TAPS_X]
                                 ).through(self.back)
         self.mast_taps = Holes(*tap(M4, 10 * mm), at=[xyz(x=MAST_X, y=y) for y in BACK_TAPS]).through(self.back)
 
@@ -196,7 +203,7 @@ class Upright(Part):
                                 at=[xyz(y=y, z=self.axis_z + dz) for y in (144 * mm, 164 * mm)
                                     for dz in (-46 * mm, 46 * mm)]).through(self.face)
         for tag, y in zip("ab", BRACKET_Y):
-            setattr(self, f"bracket_taps_{tag}", Holes(*tap(M5, 10 * mm),  # R2: 2.5mm under the drill
+            setattr(self, f"bracket_taps_{tag}", Holes(hole.tapped(M5),  # R2 fix F: through, the M5x16 engage 2·d
                                                       at=[xyz(y=y + 12 * mm, z=24 * mm), xyz(y=y - 12 * mm, z=24 * mm)]
                                                       ).through(self.face))
 

@@ -1907,7 +1907,8 @@ def allow_covers(on: object, flag: object) -> bool:
         cut_into = getattr(getattr(flag, "feature", None), "target", None) if isinstance(flag, Tag) else None
         owner = (cut_into if isinstance(cut_into, Part)  # L1: a cut's face is its target's
                  else flag.owner if isinstance(flag, Port) else flag.feature.owner
-                 if isinstance(flag, (FeatureInstance, Tag)) else flag if isinstance(flag, Part) else None)
+                 if isinstance(flag, (FeatureInstance, Tag)) else flag if isinstance(flag, Part)
+                 else flag.owner if isinstance(flag, Feature) else None)  # R2: a screw_fits' into= holes
         while owner is not None and owner is not on:
             owner = owner._owner
         return owner is on

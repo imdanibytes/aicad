@@ -112,6 +112,10 @@ class PillowBlock(Part):
         mid = (inner + outer) / 2
         self.notches = Extrude(Sketch.rect(outer - inner, self.notch).on(self.seat.end).at_each(
             [(-mid, 0 * mm), (mid, 0 * mm)]), None, cut=True)
+        # R2 (fix F): R2's cnc-inside-corner reads the notches' square outer corners, which no cutter leaves; drawn
+        # as slots their round inner ends break the back face's chamfer, so they stay square in the model
+        self.allow("cnc-inside-corner", on=self.notches, reason="the notches' outer corners come out at the 2.5mm "
+                   "cutter's r1.25, not square as modelled: a drift needs only the gap")
         self.base_top = Datum.frame(at=(0 * mm, 0 * mm, t), normal="+z")  # n +z, u +x, v +y
         self.slots = Extrude(Sketch.slot(length=self.slot_len, width=clearance(self.screw), along="u")
                              .on(self.base_top).at_each([(-self.slot_at, 0 * mm), (self.slot_at, 0 * mm)]),

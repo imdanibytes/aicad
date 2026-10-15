@@ -385,3 +385,62 @@ def test_a_short_engagement_names_a_length_that_fits_every_pair():
     assert _engaging_fix(M5, 6.0, 6.0, 10.0, 12.0) == "an M5x16 engages 10.0mm"
     assert _engaging_fix(M5, 6.0, 8.0, 10.0, 12.0) == ("an M5x20 in a deeper tap engages 12.0mm to 14.0mm "
                                                        "(hole.tapped(M5, thread_length=14*mm))")
+
+
+class TwoTaps(Part):
+    """A 6061 block with two M3 taps 8mm deep, `taps` and `more`, under a 6mm plate's clearance holes."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+    allowed = False
+
+    def build(self):
+        self.body = Box(40 * mm, 40 * mm, 20 * mm)
+        self.taps = Holes(*_tap8(), at=[(-10 * mm, 0 * mm), (10 * mm, 0 * mm)]).through(self.body.top)
+        self.more = Holes(*_tap8(), at=[(0 * mm, 12 * mm)]).through(self.body.top)
+        if self.allowed:
+            self.allow("short-engagement", on=self.taps, reason="the cover's screws: it is lifted off by hand")
+
+
+def _tap8():
+    return hole.tapped(M3, thread_length=8 * mm), 9.5 * mm
+
+
+class Lid(Part):
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(40 * mm, 40 * mm, 6 * mm).at(0 * mm, 0 * mm, 20 * mm)
+        self.screws = Holes(hole.clearance(M3), at=[(-10 * mm, 0 * mm), (10 * mm, 0 * mm)]).through(self.body.top)
+        self.screw = Holes(hole.clearance(M3), at=[(0 * mm, 12 * mm)]).through(self.body.top)
+
+
+class Covered(Assembly):
+    allowed = False
+    on_child = False
+
+    def build(self):
+        self.block = type("T", (TwoTaps,), {"allowed": self.allowed})()
+        self.lid = Lid()
+        if self.on_child:
+            self.allow("short-engagement", on=self.block, reason="the block's screws hold a cover")
+
+    def checks(self):
+        yield screw_fits(M3, 10 * mm, through=self.lid.screws, into=self.block.taps)
+        yield screw_fits(M3, 10 * mm, through=self.lid.screw, into=self.block.more)
+
+
+def _short(result):
+    return [(d.message.split(":")[0], d.suppressed_reason) for d in result.diagnostics if d.code == "short-engagement"]
+
+
+def test_short_engagement_is_allowed_on_the_tapped_holes_it_names():
+    """T10 I1: `allow("short-engagement", on=the tapped Holes)` covers the screws into those holes only (the warning
+    flags its into= holes), so an allow never covers a joint it does not name."""
+    assert _short(build(Covered(), CNC)) == [("screw_fits(M3x10)", None), ("screw_fits(M3x10)", None)]
+    got = _short(build(type("C", (Covered,), {"allowed": True})(), CNC))
+    assert sorted(got, key=str) == sorted([("screw_fits(M3x10)", "the cover's screws: it is lifted off by hand"),
+                                           ("screw_fits(M3x10)", None)], key=str), got
+    got = _short(build(type("C", (Covered,), {"on_child": True})(), CNC))
+    assert [r for _, r in got] == ["the block's screws hold a cover"] * 2, got

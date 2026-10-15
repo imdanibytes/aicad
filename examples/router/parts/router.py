@@ -103,12 +103,13 @@ The cutter and the floors. Z's cradle sits for the cutter chosen (`end_mill`, ON
 stickout in the ERM11 less the #201's 45.5mm moves the cradle along Z's plate (lib/router_parts.py's `cradle_x`: the
 Onsrud's 32.8mm brings it 12.7mm down the plate), so a #102
 (Router(end_mill=C3D_102): 20.1mm out, the cradle 25.4mm down the plate, 3.4mm past its end) ends 1mm into the
-spoilboard at Z's low end as the #201 does. Y's and Z's beds bolt down with M5x12 under a 7.5mm counterbore: 5.5mm
-into the base's taps or X's plate's, and the same screw takes a 6mm T-nut in a 20-series slot (5.8mm of thread) if a
-copy stands its beds on extrusions.
+spoilboard at Z's low end as the #201 does. Y's and Z's beds bolt down with M5x16 under a 7.5mm counterbore: 9.5mm
+into the base's or X's plate's taps, tapped through; an M5x12 takes a 6mm T-nut in a 20-series slot (5.8mm of thread)
+if a copy stands its beds on extrusions.
 
 What it passes (332 checks; its warnings allowed, each saying why: chain-separator, tip_ok's two
-stiffness-straddles and short-engagement). turns over the three axes, each pair along each slide in turn, the cutter allowed 2mm into the spoilboard (closest: X's plate to its bed 2mm, Y's table over its
+stiffness-straddles, and short-engagement on the four joints no stock length brings to 2·d, each allowed on its own
+taps). turns over the three axes, each pair along each slide in turn, the cutter allowed 2mm into the spoilboard (closest: X's plate to its bed 2mm, Y's table over its
 motor 1.8mm; the cutter goes 1mm into the board), X's drag chain re-solved at every step, its lower run resting on the
 beam (its tray) and the riser holding its moving bracket (its mount: each proved clear of the chain's whole sweep
 once), the cables re-solved with it, the spindle's (which X and Z both move) proved apart over their whole box,
@@ -137,7 +138,7 @@ R48 over the spindle cable's R45, | CF10_4G15C | sep | CF10_4X05C | across it, 2
 
 The axes moved (the second command: X and Y at a corner of their travel, Z 40mm down). The working area goes with the
 table (its corners are read where the parts are built: y offset by y_pos), and every check passes as above but one:
-feet_ok reads the built pose, and there feet[2] carries 7.95kg (the back left), under its 8kg: a foot-load
+feet_ok reads the built pose, and there feet[2] carries 7.94kg (the back left), under its 8kg: a foot-load
 warning. The table's 5.3kg and X's 10.8kg move the centre of mass 65 x 33mm over the travel, more than five of these
 feet under this base can keep within 8 to 12kg at every corner (estimated, placing them for it): the feet are placed
 for the machine built mid-travel, the first command, where each is within its window.
@@ -180,12 +181,17 @@ in X's axes, 145mm), Z's under its two caps and the spindle (each cap's two M5, 
 lifted out of its cradle along +z with the cutter in its collet). Only the caps stand over Z's screws (each group's
 failing reach offered without=[self.cap_a] alone), but they and the spindle go on after the screws in the build.
 
-Machinability (R2, the CNC lints, every machined part). Every tapped hole is drilled 0.5·D past its thread (Hubs, the
-cnc-tap-depth lint: lib/stage.py's `tap`), through where the plate is thinner than that, and no drill leaves less than
-2.5mm under it (X's plate's Z taps a 7mm thread, the uprights' bracket taps 10mm: at 9 and 12 the relief left 0.5mm,
-which cnc-thin-wall warned); the BK10's and BF10's M6 run an M6x40 12.5mm into a 13mm thread, 2·d (Nord-Lock's full
-strength in aluminium), where the thrust runs; the plates' other screws engage 1.1·d at the least, under 2·d, and
-short-engagement is allowed, saying why. The back right foot stands at y 253, not 250: its M6 tap from below and the
+Machinability (R2, the CNC lints, every machined part). Every blind tapped hole is drilled 0.5·D past its thread
+(Hubs, the cnc-tap-depth lint: lib/stage.py's `tap`), through where the plate is thinner than that, and no drill
+leaves less than 2.5mm under it (at 0.5mm cnc-thin-wall warned). Every screw into tapped 6061 engages 2·d (Nord-Lock's
+full strength in aluminium, the short-engagement warning; R2 fix F, the lint's own fix, one stock length longer): the
+BK10's and BF10's M6x40 12.5mm into a 13mm thread; the spindle caps' M5x40 (were x35, in the tip's load path) 14.2mm
+of a 20mm thread; the motors' M4x16 (were x12) and the motor plates' M5x20 (were x16, the beds' end taps 14mm deep);
+the foot brackets' M5x16 across (were x10) into the uprights, X's riser's M4x16 (were x12) and the tray's M4x10 (were
+x8), each into a tap run through its plate. Four joints stay under 2·d, each allowed on its own taps with why: Y's and
+Z's beds' M5x16 (were x12: 5.5mm, 1.1·d, under a 7mm thread) engage 9.5mm, 1.9·d, in the base and X's plate, tapped
+through; the foot brackets' M5x12 down engage 9.2mm, 1.84·d, in the base; the spoilboard's M5x20 8.2mm, 1.64·d, in
+the table: each 12mm plate, a longer stock screw would come out of its underside. The back right foot stands at y 253, not 250: its M6 tap from below and the
 right bracket's M5 from above left 0.076mm between them at their threads' major diameters (cnc-thin-wall, an error
 under Hubs' 0.5mm). What stays as infos: the taps under M6 (Hubs recommends M6); X's motor plate's two 27.4deg knife
 edges, where the coupler's set-screw channel breaks out of the bed side by 0.45mm (cnc-acute-edge: the channel sits
@@ -205,7 +211,7 @@ from aicad.parts import (C3D_201, JST_XH, ONSRUD_63_620, Board, Cable, Clip, Dra
 from lib.router_parts import (BORE_Z, BRACKET_Y, CAP_X, CHAIN, CHAIN_SPEC, COLLET, CONTROLLER, RISER_TAPS_Y, SPOIL_T,
                               CableMast, ChainRiser, ClampCap, ControllerTray, FootBracket, Spoilboard, Table, Upright,
                               XPlate, ZPlate, cradle_x)
-from lib.stage import BK_SETBACK, CARRIAGE_TOP, DEPTH, MOTOR_FACE, SHORT_ENGAGEMENT, TOP, Bed, MotorPlate, Stage, tap
+from lib.stage import BK_SETBACK, CARRIAGE_TOP, DEPTH, MOTOR_FACE, TOP, Bed, MotorPlate, Stage, tap
 
 CUT = 30 * N                       # the cut each axis is driven against (stated: see the docstring)
 FEED = 0.12 * mm                   # the cut's feed a turn: the #201's three flutes at 0.04mm (the docstring's cut)
@@ -331,8 +337,9 @@ class ZStage(Stage):
         return [self.cap_a, self.cap_b, self.spindle], None, None
 
     def extra_checks(self):
-        yield screw_fits(M5, 35 * mm, through=self.cap_a.screws, into=self.plate.cap_taps_a)
-        yield screw_fits(M5, 35 * mm, through=self.cap_b.screws, into=self.plate.cap_taps_b)
+        # R2 fix F: in the tip's load path, M5x40 (was x35), 14.2mm engaged, 2·d
+        yield screw_fits(M5, 40 * mm, through=self.cap_a.screws, into=self.plate.cap_taps_a)
+        yield screw_fits(M5, 40 * mm, through=self.cap_b.screws, into=self.plate.cap_taps_b)
         yield reach(self.cap_a.screws)
         yield reach(self.cap_b.screws)
 
@@ -415,9 +422,9 @@ class XStage(Stage):
         self.port("z_motor", self.z.motor)  # W1: its lead is a cable's end at the root (A1: exported level by level)
 
     def extra_checks(self):
-        yield screw_fits(M5, 12 * mm, through=self.z.bed.mount_taps, into=self.plate.z_taps)
+        yield screw_fits(M5, 16 * mm, through=self.z.bed.mount_taps, into=self.plate.z_taps)
         yield reach(self.z.bed.mount_taps, at=any_of([self.z.travel.to(-40 * mm), self.z.travel.to(40 * mm)]))
-        yield screw_fits(M4, 12 * mm, through=self.riser.screws, into=self.plate.riser_taps)  # W1 Task 9b
+        yield screw_fits(M4, 16 * mm, through=self.riser.screws, into=self.plate.riser_taps)  # W1 Task 9b
         yield reach(self.riser.screws)
         yield screw_fits(M4, 20 * mm, through=self.mast.screws, into=self.plate.mast_taps)
         yield reach(self.mast.screws)
@@ -448,16 +455,24 @@ class Base(Part):
         # edge and Y's bed (y -250) on X's run
         self.tab = Box(TAB[0], TAB[1], 12 * mm).at(X_C1, BASE_Y0 - TAB[1] / 2, -12 * mm)
         self.top = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
-        self.y_taps = Holes(*tap(M5, 10 * mm),
+        # R2 fix F: tapped through the 12mm plate (its whole thickness), so Y's bed's M5x16 engage 9.5mm
+        self.y_taps = Holes(hole.tapped(M5),
                             at=[xyz(x=sx * 60 * mm, y=sy * y) for y in Y_MOUNTS for sx in (-1, 1) for sy in (-1, 1)]
                             ).through(self.top)
+        self.allow("short-engagement", on=self.y_taps, reason="Y's bed's eight M5x16 engage 9.5mm (1.9·d) in this "
+                   "12mm base, the most a stock length gives under the bed's 6.5mm of floor: an M5x20 would come 1.5mm "
+                   "out of its underside")
         for tag, x in (("r", UP_R + 26 * mm), ("l", UP_L - 26 * mm)):
             for i, y in enumerate(BRACKET_Y):
                 setattr(self, f"bracket_taps_{tag}{i}", Holes(*tap(M5, 10 * mm),
                                                              at=[xyz(x=x, y=y - 12 * mm), xyz(x=x, y=y + 12 * mm)]
                                                              ).through(self.top))
+                self.allow("short-engagement", on=getattr(self, f"bracket_taps_{tag}{i}"),
+                           reason="a foot bracket's two M5x12 engage 9.2mm (1.84·d) in this 12mm base under its 8mm "
+                                  "foot, the most a stock length gives: an M5x16 would come 1.2mm out of its underside")
         tx, ty = TRAY_AT
-        self.tray_taps = Holes(*tap(M4, 8 * mm),
+        # R2 fix F: tapped through, so the tray's M4x10 engage 8.2mm, 2·d
+        self.tray_taps = Holes(hole.tapped(M4),
                                at=[xyz(x=tx + sx * 42 * mm, y=ty + sy * 55 * mm) for sx in (-1, 1) for sy in (-1, 1)]
                                ).through(self.top)
         self.under = Datum.frame(at=(0 * mm, 0 * mm, -12 * mm), normal="-z")
@@ -553,7 +568,6 @@ class Router(Assembly):
                    "point's play is the nut's 50µm, which the firmware's backlash compensation takes out")
         self.allow("chain-separator", reason="igus series 08's separators are unpublished; this chain's 12mm bound "
                    "holds any of them")
-        self.allow("short-engagement", reason=SHORT_ENGAGEMENT)
 
     def checks(self):
         x, y, z = self.x.travel, self.y.travel, self.x.ztravel
@@ -576,18 +590,18 @@ class Router(Assembly):
         yield reach(self.left.bed_screws)
         for i, tag in enumerate("ab"):  # each foot bracket: two M5 across into its upright, two down into the base
             left, right = self.brackets_l[i], self.brackets_r[i]
-            yield screw_fits(M5, 10 * mm, through=left.across, into=getattr(self.left, f"bracket_taps_{tag}"))
-            yield screw_fits(M5, 10 * mm, through=right.across, into=getattr(self.x.mplate, f"bracket_taps_{tag}"))
+            yield screw_fits(M5, 16 * mm, through=left.across, into=getattr(self.left, f"bracket_taps_{tag}"))
+            yield screw_fits(M5, 16 * mm, through=right.across, into=getattr(self.x.mplate, f"bracket_taps_{tag}"))
             yield screw_fits(M5, 12 * mm, through=left.down, into=getattr(self.base, f"bracket_taps_l{i}"))
             yield screw_fits(M5, 12 * mm, through=right.down, into=getattr(self.base, f"bracket_taps_r{i}"))
             for bracket in (left, right):
                 yield reach(bracket.across)
                 yield reach(bracket.down)
-        yield screw_fits(M4, 8 * mm, through=self.tray.screws, into=self.base.tray_taps)
+        yield screw_fits(M4, 10 * mm, through=self.tray.screws, into=self.base.tray_taps)
         yield reach(self.tray.screws, tool=ball_key())
         yield screw_fits(M3, 8 * mm, through=self.board.mounting_holes, into=self.tray.inserts)
         yield reach(self.board.mounting_holes)
-        yield screw_fits(M5, 12 * mm, through=self.y.bed.mount_taps, into=self.base.y_taps)
+        yield screw_fits(M5, 16 * mm, through=self.y.bed.mount_taps, into=self.base.y_taps)
         yield reach(self.y.bed.mount_taps, at=any_of([self.y.travel.to(-150 * mm), self.y.travel.to(150 * mm)]))
 
 

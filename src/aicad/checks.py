@@ -72,6 +72,9 @@ class CheckResult:
     local_location: tuple | None = field(default=None, repr=False, compare=False)
     # G2b: a passing check that warns: the allowable code of the warning the build adds for it (`_build._verdicts`)
     warns: str | None = None
+    # R2 (T10 I1): what that warning flags, so allow(code, on=) narrows it (a screw_fits' into= holes); set from the
+    # declaration after the check runs or replays (`kernel.measure`), never cached; not part of the reply
+    flags: frozenset = field(default=frozenset(), repr=False, compare=False)
     # G2b: an engineering check's record, its inputs (`Input`s) with their provenance and source
     inputs: tuple = ()
     # the wall time it took to measure (s), None when not timed (a card rule, a replayed verdict); for a slow build's
@@ -736,6 +739,13 @@ class ScrewFits(Declaration):
         from aicad.hole.checks import size_name
 
         return f"screw_fits({size_name(self.screw)}x{self.length.value:g})"
+
+    def warn_flags(self) -> frozenset:
+        """What its warning (`short-engagement`) flags: the into= holes, so `allow("short-engagement",
+        on=self.taps, ...)` in the part that owns them (or `on=` that part, from its assembly) covers these screws
+        only (R2, T10 I1)."""
+        into = self.into if isinstance(self.into, (list, tuple)) else [self.into]
+        return frozenset(h for h in into if h is not None)
 
 
 @dataclass(frozen=True, eq=False)

@@ -423,8 +423,9 @@ def _check_store(cache, profile: Profile):
 def _check_warnings(checks: list[CheckResult]) -> list[Diagnostic]:
     """G2b: a warning diagnostic for each passing check that warns (`CheckResult.warns`, an allowable code: a
     belt's rule that protects quiet running, a close inertia ratio), so `allow(code, reason=...)` takes it and the
-    summary counts it; its path, source and message the check's."""
-    return [Diagnostic(WARNING, c.warns, c.path, f"{c.name}: {c.message}", source=c.source)
+    summary counts it; its path, source and message the check's, its flags the check's (`CheckResult.flags`: a
+    screw_fits' into= holes, so `allow("short-engagement", on=...)` narrows it, R2)."""
+    return [Diagnostic(WARNING, c.warns, c.path, f"{c.name}: {c.message}", source=c.source, flags=c.flags)
             for c in checks if c.warns is not None and c.passed]
 
 

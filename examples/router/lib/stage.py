@@ -49,11 +49,9 @@ SET_SCREW = 11.45 * mm      # the coupler's motor-side clamp screw short of the 
                             # motor plate's first millimetre, so the plate has a Ø8 channel down to it from its top
 MOTOR = nema_motor.face(23)  # the NEMA 23's face: its 38.1mm pilot, its four holes on a 47.14mm square
 SUPPORT_THREAD = 13 * mm     # R2: the BK10's and BF10's M6 thread in the floor: an M6x40 engages 12.5mm, over 2·d
-# R2: screw_fits into tapped 6061 warns under 2·d (Nord-Lock's full-strength figure in aluminium)
-SHORT_ENGAGEMENT = ("the plates' screws locate and clamp, their loads a few N (R2's joint checks price them); each "
-                    "engages at least 1.1·d, over aicad's 1·d (Nord-Lock's steel figure); Nord-Lock's 2·d, full "
-                    "strength in aluminium, is kept where the thrust runs: the BK10's and BF10's M6 (an M6x40 in a "
-                    "13mm thread)")
+# R2: screw_fits into tapped 6061 warns under 2·d (Nord-Lock's full-strength figure in aluminium): every stage screw
+# engages 2·d (fix F: the motors' M4x16, the motor plates' M5x20 into a 14mm thread)
+END_THREAD = 14 * mm         # the bed's end taps: the motor plate's M5x20 engages 2·d (10.2mm on X, 13.2 on Y and Z)
 
 
 def tap(screw, thread):
@@ -109,7 +107,7 @@ class Bed(Part):
         self.end_plane = Datum.frame(at=(self.x1, 0 * mm, 0 * mm), normal="+x")
         pts = [xyz(y=sy * self.bolt_ya, z=self.bolt_za) for sy in (-1, 1)] + \
               [xyz(y=sy * self.bolt_yb, z=self.bolt_zb) for sy in (-1, 1)]
-        self.end_taps = Holes(*tap(M5, 12 * mm), at=pts).through(self.end_plane)
+        self.end_taps = Holes(*tap(M5, END_THREAD), at=pts).through(self.end_plane)
         if self.with_left > 0 * mm:
             self.left_plane = Datum.frame(at=(self.x0, 0 * mm, 0 * mm), normal="-x")
             self.left_taps = Holes(*tap(M5, 12 * mm), at=pts).through(self.left_plane)
@@ -188,12 +186,12 @@ class MotorPlate(Part):
               [xyz(y=sy * self.bolt_yb, z=self.bolt_zb) for sy in (-1, 1)]
         self.bed_screws = Holes(hole.clearance(M5, seat="counterbore"), at=pts).through(self.motor_face)
         if self.tap_y != 0 * mm:
-            # R2: a 10mm thread, its drill 12.5 deep, 2.5mm under it in the 15mm plate (cnc-thin-wall)
-            self.bracket_taps_a = Holes(*tap(M5, 10 * mm), at=[xyz(y=self.tap_y, z=self.tap_za - 12 * mm),
-                                                                       xyz(y=self.tap_y, z=self.tap_za + 12 * mm)]
+            # R2 fix F: tapped through the plate, so the brackets' M5x16 engage 13.2mm, 2·d
+            self.bracket_taps_a = Holes(hole.tapped(M5), at=[xyz(y=self.tap_y, z=self.tap_za - 12 * mm),
+                                                             xyz(y=self.tap_y, z=self.tap_za + 12 * mm)]
                                         ).through(self.motor_face)
-            self.bracket_taps_b = Holes(*tap(M5, 10 * mm), at=[xyz(y=self.tap_y, z=self.tap_zb - 12 * mm),
-                                                                       xyz(y=self.tap_y, z=self.tap_zb + 12 * mm)]
+            self.bracket_taps_b = Holes(hole.tapped(M5), at=[xyz(y=self.tap_y, z=self.tap_zb - 12 * mm),
+                                                             xyz(y=self.tap_y, z=self.tap_zb + 12 * mm)]
                                         ).through(self.motor_face)
         if self.slot_x != 0 * mm:
             self.top_plane = Datum.frame(at=(0 * mm, 0 * mm, self.z_hi), normal="+z")
@@ -265,7 +263,6 @@ class Stage(Assembly):
     motor_turn = 0 * deg  # W1: the motor turned about its shaft, its lead's exit with it
 
     def build(self):
-        self.allow("short-engagement", reason=SHORT_ENGAGEMENT)
         lay = self.layout()
         self.bed = self.make_bed(lay)
         self.mplate = self.make_motor_plate(lay)
@@ -309,8 +306,8 @@ class Stage(Assembly):
         yield screw_fits(M4, 20 * mm, through=self.nut.holes, into=self.plate.flange_taps)  # the nut's six
         yield screw_fits(M6, 40 * mm, through=self.bk.holes, into=self.bed.bk_taps)        # Ø6.6 under Ø10.8 x 5
         yield screw_fits(M6, 40 * mm, through=self.bf.holes, into=self.bed.bf_taps)
-        yield screw_fits(M4, 12 * mm, through=self.motor.screw_holes, into=self.mplate.motor_taps)  # Ø5.0: M4
-        yield screw_fits(M5, 16 * mm, through=self.mplate.bed_screws, into=self.bed.end_taps)
+        yield screw_fits(M4, 16 * mm, through=self.motor.screw_holes, into=self.mplate.motor_taps)  # Ø5.0: M4
+        yield screw_fits(M5, 20 * mm, through=self.mplate.bed_screws, into=self.bed.end_taps)
         ends = any_of([self.slide.to(p) for p in (-self.stroke / 2, 0 * mm, self.stroke / 2)])
         yield reach(self.rails[0].holes, at=ends)
         yield reach(self.rails[1].holes, at=ends)

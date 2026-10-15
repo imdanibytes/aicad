@@ -883,7 +883,8 @@ def test_79_84_87_the_lints_help_says_where_allow_goes_what_obstructs_and_which_
 
     text = " ".join(lints_text().split())
     assert "in the build() of the part that owns what it names" in text
-    assert "sls, cnc and none parts get only the lints for every process" in text
+    # R2 Task 10 gave cnc parts their own lints (R2 spec §6): sls and none parts alone get only the shared ones
+    assert "cnc parts the CNC lints" in text and "sls and none parts get only the lints for every process" in text
     assert "min_wall(t) in checks()" in text
     assert "another part standing on the face (a rail at a loaded shelf's edge, the jars on it) is never an " \
            "obstruction" in text

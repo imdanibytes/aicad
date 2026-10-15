@@ -91,7 +91,9 @@ SCOPABLE = ("thin-wall", "potential-overhang", "unused-port", "port-obstructed",
             "load-across-layers", "opening-too-small", "load-unsupported", "load-unstated", "internal-void",
             # R2: the CNC lints, by the feature (and its faces) each flags
             "cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-inside-corner", "cnc-pocket-depth",
-            "cnc-thin-wall", "cnc-undercut", "cnc-acute-edge")
+            "cnc-thin-wall", "cnc-undercut", "cnc-acute-edge",
+            # R2 (T10 I1): screw_fits' warning, by the into= holes it flags
+            "short-engagement")
 # R2 spec §6: the lints whose findings may be errors, which fail the build like a failed check until
 # `allow(code, on=, reason=)` silences them, naming why (every other error stops the build and cannot be allowed)
 ALLOWABLE_ERRORS = frozenset({"cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-inside-corner",

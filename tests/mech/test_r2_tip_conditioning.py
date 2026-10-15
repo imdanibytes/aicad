@@ -37,7 +37,7 @@ def weak_margins(tmp_path_factory):
     """Every reference the weak router's `tip_ok` classifies: (free count, the free run's top, the next mode), each
     over the largest; and every drive test on free motions: work over its limit."""
     refs, drives = [], []
-    real_free, real_drives = fr._free_motions, fr._Free.drives
+    real_free, real_verdict = fr._free_motions, fr._Free.verdict
 
     def free_motions(K):
         d = np.sqrt(np.maximum(np.abs(np.diag(K)), 1e-300))
@@ -48,15 +48,15 @@ def weak_margins(tmp_path_factory):
         refs.append((b, max(float(rel[b - 1]), fr.ROUNDED) if b else 0.0, float(rel[b])))
         return got
 
-    def drives_(self, Fr, size):
+    def verdict(self, Fr, size):  # R2 fix A3: (work over DRIVEN, work over the load's own drive limit)
         if self.Q.shape[1]:
-            limit = max(fr.DRIVEN, fr.FREE_LEAK * self.reach) * size
-            drives.append(float(np.linalg.norm(self.Q.T @ Fr)) / limit)
-        return real_drives(self, Fr, size)
+            work = self.work(Fr)
+            drives.append((work / (fr.DRIVEN * size), work / (max(fr.DRIVEN, fr.FREE_LEAK * self.bound(Fr)) * size)))
+        return real_verdict(self, Fr, size)
 
     mp = pytest.MonkeyPatch()
     mp.setattr(fr, "_free_motions", free_motions)
-    mp.setattr(fr._Free, "drives", drives_)
+    mp.setattr(fr._Free, "verdict", verdict)
     try:
         root = Path(shutil.copytree(ROUTER, tmp_path_factory.mktemp("w") / "router", ignore=IGNORE))
         c = _tip(build_file("variants/weak_router.py", root=root, only=["tip_ok"]))
@@ -76,7 +76,11 @@ def test_the_weak_routers_real_modes_stand_well_over_the_cut_and_its_free_ones_w
 
 
 def test_the_weak_routers_loads_are_far_from_the_drive_limit_either_way(weak_margins):
-    """Measured: an undriven load's work on a free motion at most 0.0017 of its limit, a driven one's at least 2200x
-    it: rounding never makes a mechanism, nor hides one."""
+    """Measured (R2 fix A3, each load against its own reach): an undriven load's work on a free motion at most 0.044 of
+    `DRIVEN`, a driven one's at least 12700x its limit (`FREE_LEAK` times its own reach, or `DRIVEN`): rounding never
+    makes a mechanism, nor hides one, and no load sits where aicad can't tell."""
     _, _, drives = weak_margins
-    assert len(drives) and drives[drives <= 1].max() <= 0.05 and drives[drives > 1].min() >= 100
+    under = drives[drives[:, 0] <= 1]
+    over = drives[drives[:, 0] > 1]
+    assert len(under) and len(over)
+    assert under[:, 0].max() <= 0.05 and over[:, 1].min() >= 100

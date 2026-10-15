@@ -153,20 +153,28 @@ def bounded(words: str, held: tuple, turn: tuple, member: str) -> Band:
     EN 1993-1-8's nominally pinned limit S·L/(E·I) = 0.5 over `member` (the member it joins), `turn` that member's
     own rotational stiffness about the joint's rows (n, u, v; `member_turn`), labelled typical; its centre the middle
     of its compliance. Never rigid at its soft end, never pinned inside the band (R2 fix C, T4 I3): pinned only in the
-    outer pinned bound, where it may be a mechanism; a straddle it decides says "stiffen it or test it"."""
+    outer pinned bound, where it may be a mechanism; a straddle it decides says "stiffen it or test it". Where no
+    member can scale it (no member on the loop, a `turn` of 0; a member with no beams, `member_turn`'s inf) it is
+    pinned at its soft end, E1's pinned bound, the soft side, and says why (R2 fix C2). EN 1993-1-8 classifies bending
+    only: one screw frees every way, so one row is the member's torsion (G·J/L), and that reading is aicad's
+    extension, said so."""
     inf = math.inf
     stiff = (inf,) * 6
-    soft = tuple(inf if d in held else PINNED_LIMIT.value * turn[d - 3] for d in range(6))
-    centre = tuple(middle(inf, k) for k in soft)
     freed = [d for d in range(3, 6) if d not in held]
+    unscaled = [d for d in freed if not 0 < turn[d - 3] < inf]
+    soft = tuple(inf if d in held else 0.0 if d in unscaled else PINNED_LIMIT.value * turn[d - 3] for d in range(6))
+    centre = tuple(middle(inf, k) for k in soft)
     at = ", ".join(f"{soft[d] / 1e6:.3g}" for d in freed)
     if not freed:
         limit = "rigid (E1 holds it every way even pinned)"
-    elif not all(0 < soft[d] < inf for d in freed):  # no member to take the limit over (a loop of blocks)
-        limit = f"rigid to pinned: {member} to take EN 1993-1-8's nominally pinned limit over"
+    elif unscaled:
+        why = ("no member on the loop" if all(turn[d - 3] <= 0 for d in unscaled) else f"{member} has no beams")
+        limit = f"rigid to pinned: {why} to take EN 1993-1-8's limit over, so pinned at its soft end (E1's bound)"
     else:
+        torsion = (" (EN 1993-1-8 classifies bending only: one screw frees the member's own torsion too, G·J/L, and "
+                   "the limit there is aicad's extension)") if len(freed) == 3 else ""
         limit = (f"rigid to EN 1993-1-8's nominally pinned limit, S·L/(E·I) = {PINNED_LIMIT.value:g} over {member} "
-                 f"({at} kN·m/rad, typical)")
+                 f"({at} kN·m/rad, typical){torsion}")
     return Band(stiff, centre, soft, "bounded", f"{words} (bounded, not modelled: {limit}; pinned only in the outer "
                                                 f"bound)", (EC3_PINNED,) if freed else ())
 

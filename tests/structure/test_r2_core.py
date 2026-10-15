@@ -1,0 +1,240 @@
+"""R2 fix C2 (fix-C-rereview I1, I2): the core under a printed part's walls never comes from a wrong OpenCascade offset.
+
+A holed face is read loop by loop first (`_loops_core`: its outline offset in, less each hole offset out); the
+whole-face offset (`_core`) is the fallback, and it takes OCCT's loops only when they are the face's core: no two
+loops within twice the walls of each other on the face (a pinch, where every wrong offset seen lives), each loop's
+face valid (OCCT-053), no two offset loops touching or crossing (OCCT-057's crossing loops), never "done, no wires"
+on a holed face (OCCT-058), and their net area within `EXACT` of the exact offset area. Each case below is
+checked against an independent truth: the analytic eroded outline less the analytic grown holes, by booleans."""
+import math
+import subprocess
+import sys
+
+import numpy as np
+import pytest
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
+from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon,
+                                BRepBuilderAPI_MakeWire)
+from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
+from OCP.GC import GC_MakeArcOfCircle
+from OCP.GeomAbs import GeomAbs_Intersection
+from OCP.TopoDS import TopoDS
+from OCP.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Pln, gp_Pnt
+
+from aicad.errors import AicadError
+from aicad.kernel import sections
+from aicad.kernel.sections import _core, _loops_apart, _loops_core, _pinched, _plausible, props, region
+
+Z = np.array([0.0, 0.0, 1.0])
+
+
+def circle(r, cx=0.0, cy=0.0, hole=False):
+    edge = BRepBuilderAPI_MakeEdge(gp_Circ(gp_Ax2(gp_Pnt(cx, cy, 0), gp_Dir(0, 0, -1 if hole else 1)), r)).Edge()
+    return BRepBuilderAPI_MakeWire(edge).Wire()
+
+
+def slot(cx, cy, length, r, hole=False):
+    """An obround along x: its arcs' centres at cx ± length/2."""
+    a, b = cx - length / 2, cx + length / 2
+    p = [gp_Pnt(a, cy - r, 0), gp_Pnt(b, cy - r, 0), gp_Pnt(b + r, cy, 0), gp_Pnt(b, cy + r, 0), gp_Pnt(a, cy + r, 0),
+         gp_Pnt(a - r, cy, 0)]
+    w = BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(p[0], p[1]).Edge(),
+                                BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(p[1], p[2], p[3]).Value()).Edge(),
+                                BRepBuilderAPI_MakeEdge(p[3], p[4]).Edge(),
+                                BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(p[4], p[5], p[0]).Value()).Edge()).Wire()
+    return TopoDS.Wire(w.Reversed()) if hole else w
+
+
+def polygon(pts, hole=False):
+    p = BRepBuilderAPI_MakePolygon()
+    for x, y in (pts[::-1] if hole else pts):
+        p.Add(gp_Pnt(x, y, 0))
+    p.Close()
+    return p.Wire()
+
+
+def square(cx, cy, h, turn, hole=False):
+    """A square of half-side `h` about (cx, cy), turned `turn` rad."""
+    pts = [(cx + h * math.sqrt(2) * math.cos(turn + k * math.pi / 2),
+            cy + h * math.sqrt(2) * math.sin(turn + k * math.pi / 2)) for k in range(4)]
+    return polygon(pts, hole)
+
+
+def face(outer, holes):
+    made = BRepBuilderAPI_MakeFace(gp_Pln(), outer)
+    for h in holes:
+        made.Add(h)
+    return made.Face()
+
+
+def truth(eroded, grown) -> float:
+    """The true core: the eroded outline less each grown hole (booleans on analytic loops)."""
+    s = BRepBuilderAPI_MakeFace(gp_Pln(), eroded, True).Face()
+    for g in grown:
+        s = BRepAlgoAPI_Cut(s, BRepBuilderAPI_MakeFace(gp_Pln(), g, True).Face()).Shape()
+    return props(s)[0]
+
+
+def net(loops) -> float:
+    return sum(s * a for a, _, _, s in loops)
+
+
+def core_of(sec) -> float:
+    """A region's core area, read back from its effective area at φ 0.5."""
+    return (sec.area - sec.area_eff) / 0.5
+
+
+# OCCT-057 (a): a disc r20, an obround slot (12 long, r5.1) at (-0.5, -5.2), walls 3.5: OCCT's ONE valid loop of
+# 438.75mm² where the core is 418.69 (+4.8%, too stiff)
+CASE_A = (lambda: face(circle(20), [slot(-0.5, -5.2, 12, 5.1, hole=True)]), 3.5,
+          lambda: truth(circle(16.5), [slot(-0.5, -5.2, 12, 8.6)]))
+# OCCT-057 (b): a disc r20, holes r5 at (0, -13.5) and r2 at (13.5, 2.5), walls 2: three valid loops, the big hole's
+# grown loop poking out of the outline's (131.8 of its 153.9mm² inside), net 813.67 where the core is 835.84 (-2.7%)
+CASE_B = (lambda: face(circle(20), [circle(5, 0, -13.5, hole=True), circle(2, 13.5, 2.5, hole=True)]), 2.0,
+          lambda: truth(circle(18), [circle(7, 0, -13.5), circle(4, 13.5, 2.5)]))
+# OCCT-058 (c): a disc r20, a square hole of half-side 7 at (6, 0) turned 1.5rad, walls 5.7: done, no wires (read
+# as "the walls fill it"), where 183.10mm² of core remain
+CASE_C = (lambda: face(circle(20), [square(6, 0, 7, 1.5, hole=True)]), 5.7,
+          lambda: truth(circle(14.3), [square(6, 0, 12.7, 1.5)]))
+
+
+@pytest.mark.parametrize("case", [CASE_A, CASE_B, CASE_C], ids=["a-one-valid-wrong-loop", "b-crossing-loops",
+                                                                 "c-done-no-wires"])
+def test_a_wrong_whole_face_offset_is_refused_and_the_core_read_loop_by_loop(case):
+    """fix-C-rereview I1: `_core` took each of these (a +4.8%, b -2.7%, c -100%); it refuses them now, and the region
+    reads the true core loop by loop."""
+    make, t, true = case
+    f, expected = make(), true()
+    assert _core(f, t) is None
+    sec = region(f, Z, walls_t=t, phi=0.5)
+    assert sec.core == "loops"
+    assert core_of(sec) == pytest.approx(expected, rel=1e-4)
+
+
+def test_occts_raw_loops_are_what_the_guard_refuses():
+    """The same three, read from OCCT's own result: (a) one valid loop off the exact offset area, so `_plausible`
+    refuses it (the old 0.03·t·P + t² band took it); (b) loops crossing each other, so `_loops_apart` refuses them,
+    though their net is the exact offset area; (c) no wires; and every face pinches at its walls."""
+    for make, t, _ in (CASE_A, CASE_B, CASE_C):
+        assert _pinched(make(), t)
+    f, t, _ = CASE_A
+    a = f()
+    made = BRepOffsetAPI_MakeOffset(a, GeomAbs_Intersection)
+    made.Perform(-t)
+    [wire] = sections._wires(made.Shape())
+    loop = props(BRepBuilderAPI_MakeFace(wire, True).Face())
+    assert loop[0] == pytest.approx(438.75, abs=0.05)
+    assert not _plausible(a, t, [(*loop, 1.0)])
+    f, t, _ = CASE_B
+    b = f()
+    made = BRepOffsetAPI_MakeOffset(b, GeomAbs_Intersection)
+    made.Perform(-t)
+    wires = sections._wires(made.Shape())
+    assert len(wires) == 3 and not _loops_apart(wires)
+    areas = sorted((props(BRepBuilderAPI_MakeFace(w, True).Face())[0] for w in wires), reverse=True)
+    assert areas[0] - areas[1] - areas[2] == pytest.approx(sections._offset_area(b, t), abs=1e-3)  # the formula's
+    f, t, _ = CASE_C
+    made = BRepOffsetAPI_MakeOffset(f(), GeomAbs_Intersection)
+    made.Perform(-t)
+    assert made.IsDone() and not sections._wires(made.Shape())
+
+
+def test_a_true_offset_with_no_pinch_is_taken_whole():
+    """A 60 x 30 plate with an r5 hole off centre, walls 1.2: no pinch; OCCT's two loops are apart, valid and their
+    net is the exact offset area, so `_core` takes them: the same core the loops give."""
+    f = face(polygon([(-30, -15), (30, -15), (30, 15), (-30, 15)]), [circle(5, 4, 2, hole=True)])
+    assert not _pinched(f, 1.2)
+    exact = (1800 - math.pi * 25) - 1.2 * (180 + 10 * math.pi) + (4 - math.pi) * 1.2 ** 2
+    core = _core(f, 1.2)
+    assert core is not None and net(core) == pytest.approx(exact, rel=1e-6)
+    assert net(_loops_core(f, 1.2)) == pytest.approx(exact, rel=1e-6)
+    assert _pinched(f, 4.0)  # the hole's wall to the outline's top is 8mm: walls of 4 meet
+
+
+def test_a_holed_faces_core_agrees_with_the_exact_offset_area_to_its_numerics():
+    """The whole-face offset is taken only with no pinch, where the exact offset area (A − t·P + t²·C) is exact: so
+    its loops must agree with it within `EXACT` of the face's area (1e-3), not batch C's 0.03·t·P + t² (7.3mm² on
+    this plate, which took a loop 4mm² off)."""
+    f = face(polygon([(-30, -15), (30, -15), (30, 15), (-30, 15)]), [circle(5, 4, 2, hole=True)])
+    loops = _loops_core(f, 1.0)
+    assert _plausible(f, 1.0, loops)
+    area, c, S, sign = loops[0]
+    assert not _plausible(f, 1.0, [(area + 4.0, c, S, sign)] + loops[1:])
+    assert sections.EXACT * props(f)[0] < 4.0 < 0.03 * 1.0 * (180 + 10 * math.pi) + 1.0
+
+
+def test_a_holed_face_is_read_loop_by_loop_first():
+    """The loops are the trusted reading (no wrong one in the re-review's 3,000 trials nor C2's 11,399 faces) and the
+    faster (0.5 to 1.4ms against 1.0 to 2.4ms): a holed face reads "loops"; a hole-free face still "offset"."""
+    holed = face(polygon([(-30, -15), (30, -15), (30, 15), (-30, 15)]), [circle(5, 4, 2, hole=True)])
+    assert region(holed, Z, walls_t=1.2, phi=0.5).core == "loops"
+    plain = face(polygon([(-30, -15), (30, -15), (30, 15), (-30, 15)]), [])
+    assert region(plain, Z, walls_t=1.2, phi=0.5).core == "offset"
+
+
+CRASH = """
+import sys
+sys.path.insert(0, {root!r})
+from aicad.worker import quiet_fatal_signals
+quiet_fatal_signals()
+import numpy as np
+from tests.structure.test_r2_core import circle, face, slot
+from aicad.kernel.sections import region
+f = face(circle(20), [slot(4, 12, 12, 1, hole=True), circle(5, 10, -5, hole=True)])
+print("calling region", flush=True)
+sec = region(f, np.array((0.0, 0.0, 1.0)), walls_t=1.0, phi=0.5)
+print("read", sec.core, flush=True)
+"""
+
+
+def test_the_face_whose_whole_offset_segfaults_is_read_loop_by_loop():
+    """OCCT-059: `MakeOffset(GeomAbs_Intersection).Perform` dies with SIGSEGV on this valid disc (a slot and a round
+    hole, nowhere near a pinch, at any wall). Read loop by loop first, the region never asks OCCT for it (in a
+    subprocess: were it asked, pytest would die)."""
+    from pathlib import Path
+
+    root = str(Path(__file__).parents[2])
+    proc = subprocess.run([sys.executable, "-c", CRASH.format(root=root)], capture_output=True, text=True,
+                          timeout=120, cwd=root)
+    assert proc.returncode == 0, (proc.returncode, proc.stdout[-500:], proc.stderr[-1500:])
+    assert proc.stdout.strip().splitlines()[-1] == "read loops"
+
+
+DUMBBELL = [(-20, -8), (-6, -8), (-6, -1), (6, -1), (6, -8), (20, -8), (20, 8), (6, 8), (6, 1), (-6, 1), (-6, 8),
+            (-20, 8)]  # OCCT-036's: two 14 x 16 lobes joined by a 2mm neck
+
+
+def test_an_outline_occt_will_not_mitre_takes_its_round_cornered_offset():
+    """OCCT-036: the dumbbell's mitred offset is never done, so with a hole in a lobe its core fell to the equivalent
+    rectangle's (meaningless for a holed face). Its loop alone takes `GeomAbs_Arc`'s offset, OCCT-036's own handling:
+    the eight convex corners stay mitred (+t² each), the four reflex corners at the neck round (−π/4·t² each)."""
+    f = face(polygon(DUMBBELL), [circle(3, -13, 0, hole=True)])
+    t = 0.4
+    exact = (472 - math.pi * 9) - t * (140 + 6 * math.pi) + t * t * (8 - math.pi - math.pi)
+    sec = region(f, Z, walls_t=t, phi=0.5)
+    assert sec.core == "loops"
+    assert core_of(sec) == pytest.approx(exact, rel=1e-6)
+
+
+def test_walls_past_a_round_outlines_radius_leave_no_core():
+    """A disc r20 with an off-centre hole under walls of 21: OCCT offsets the outline with neither join (OCCT-055);
+    the walls fill it, exactly, so the core is empty (the effective section the whole face), not a refusal."""
+    f = face(circle(20), [circle(4, 5, 0, hole=True)])
+    assert _loops_core(f, 21.0) == []
+    sec = region(f, Z, walls_t=21.0, phi=0.5)
+    assert sec.area_eff == pytest.approx(sec.area)
+
+
+def test_a_holed_face_no_reading_can_take_is_refused_naming_the_part_and_the_fix(monkeypatch):
+    """With neither the loops nor the whole face read, a holed face's core was its equivalent rectangle's, which
+    means nothing for a hollow section (OCCT-048's entry): refused, `feature-failed`, naming the part, the section
+    and what to do."""
+    f = face(polygon([(-30, -15), (30, -15), (30, 15), (-30, 15)]), [circle(5, 4, 2, hole=True)])
+    monkeypatch.setattr(sections, "_loops_core", lambda face, t: None)
+    monkeypatch.setattr(sections, "_core", lambda face, t: None)
+    with pytest.raises(AicadError) as err:
+        region(f, Z, walls_t=1.2, phi=0.5, name="frame.bracket")
+    assert err.value.code == "feature-failed" and err.value.path == "frame.bracket"
+    message = err.value.message
+    assert "1.2mm walls" in message and "OCCT-036" in message
+    assert "infill = 100" in message and "neck" in message

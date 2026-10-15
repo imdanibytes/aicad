@@ -225,7 +225,7 @@ def build_member(frame: Frame, b: Built, e: float, attach, *, walls_t: float = 0
         sec = catalog(b.part)
         raw = [(s, w, [catalog_region(b, sec, axis, s)]) for s, w in stations(b.shape, axis, n)]
     else:
-        raw = [(s, w, slice_regions(b.shape, axis, s, walls_t, phi)) for s, w in stations(b.shape, axis, n)]
+        raw = [(s, w, slice_regions(b.shape, axis, s, walls_t, phi, m.name)) for s, w in stations(b.shape, axis, n)]
     m.slices = len(raw)
     m.groups = _group(raw, axis)
     links: dict = {}

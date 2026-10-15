@@ -116,6 +116,32 @@ def test_an_unclassified_joint_is_bounded_rigid_to_ec3s_nominally_pinned_limit()
     assert all(k == math.inf for k in spread.soft)
 
 
+
+def test_a_bounded_joint_no_member_can_scale_is_pinned_at_its_soft_end_and_says_why():
+    """R2 fix C2 (fix-C-rereview minor 1): with no member on the loop (a turn of 0) the soft end read pinned, under
+    words naming the member as if it had one; with a member of no beams (`member_turn`'s inf) it read rigid at its
+    soft end. Both are explicit now: pinned at the soft end (E1's pinned bound, the soft side), each saying why."""
+    none = js.bounded("2 M5 in a row", (0, 1, 2, 3, 5), (0.0, 0.0, 0.0), "no member")
+    assert none.soft[4] == 0.0 and none.centre[4] == 0.0 and all(k == math.inf for k in none.stiff)
+    assert "no member on the loop to take EN 1993-1-8's limit over" in none.model
+    assert "pinned at its soft end" in none.model
+    empty = js.bounded("2 M5 in a row", (0, 1, 2, 3, 5), (math.inf,) * 3, "x.bed")
+    assert empty.soft[4] == 0.0 and all(k == math.inf for k in empty.stiff)
+    assert "x.bed has no beams to take EN 1993-1-8's limit over" in empty.model
+    assert "pinned at its soft end" in empty.model
+    assert all(empty.soft[d] == math.inf for d in (0, 1, 2, 3, 5))  # held even when pinned
+
+
+def test_ec3s_limit_about_a_members_own_axis_is_labelled_aicads_reading():
+    """R2 fix C2 (fix-C-rereview minor 3): EN 1993-1-8 classifies a joint in bending only. One screw frees every way,
+    so one row is the member's torsion, G·J/L about its own axis: that row's limit is aicad's extension, and says so;
+    a row of screws free about its line stays EC3's bending reading."""
+    turn = (3e6, 9.07e6, 5e6)
+    one = js.bounded("cap: 1 M5", (0, 1, 2), turn, "cap")
+    assert "EN 1993-1-8 classifies bending only" in one.model and "aicad's extension" in one.model
+    row = js.bounded("left.feet: 2 M5 a leg", (0, 1, 2, 3, 5), turn, "base")
+    assert "classifies bending only" not in row.model
+
 def test_a_members_turn_about_a_joints_rows_is_its_beams_in_series():
     """E·I/L about a row square to the member, G·J/L about its own axis, and a row between them by its direction
     cosines' compliance: what EC3's S·L/(E·I) is taken over."""

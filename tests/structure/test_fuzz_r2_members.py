@@ -158,3 +158,74 @@ def test_a_plate_across_its_short_span_only_softens_as_it_widens(length, r1, r2)
         return
     assert a.strong[1] <= b.strong[1] * (1 + 1e-12) and a.weak[1] <= b.weak[1] * (1 + 1e-12)
     assert b.strong[1] >= mb.SOFT_IN_PLANE and b.weak[1] >= mb.OUT_OF_PLANE_SOFT
+
+
+def _pinch_face(outline, holes, t):
+    """R2 fix C2: a disc r20 or a 60 x 30 plate with `holes` ((kind, r, cx, cy, turn): a circle r, a square of half-side
+    r turned, an obround 12 long of radius r along x), and the true core under `t` of walls: the eroded outline less
+    each grown hole, by booleans on analytic loops (independent of every offset)."""
+    from tests.structure.test_r2_core import circle, face, polygon, slot, square, truth
+
+    def loop(h, grow=0.0, hole=False):
+        kind, r, cx, cy, turn = h
+        return (circle(r + grow, cx, cy, hole) if kind == "circle" else
+                square(cx, cy, r + grow, turn, hole) if kind == "square" else slot(cx, cy, 12, r + grow, hole))
+
+    def rect(inset):
+        return polygon([(-30 + inset, -15 + inset), (30 - inset, -15 + inset), (30 - inset, 15 - inset),
+                        (-30 + inset, 15 - inset)])
+
+    outer, eroded = (circle(20), circle(20 - t)) if outline == "disc" else (rect(0.0), rect(t))
+    return face(outer, [loop(h, hole=True) for h in holes]), truth(eroded, [loop(h, grow=t) for h in holes])
+
+
+def _reach(kind, r):
+    return r * math.sqrt(2) if kind == "square" else r + 6 if kind == "slot" else r
+
+
+@st.composite
+def _pinches(draw):
+    """The re-review's realistic walls (`corefuzz2.py`): t 0.4 to 2.4, one or two holes placed a wall of 0.2 to 2.2t
+    from the outline, so most pinch."""
+    outline, t = draw(st.sampled_from(["disc", "rect"])), draw(st.floats(0.4, 2.4))
+    holes = []
+    for _ in range(draw(st.integers(1, 2))):
+        kind, r = draw(st.sampled_from(["circle", "square", "slot"])), draw(st.floats(1.0, 6.0))
+        wall, turn = draw(st.floats(0.2, 2.2 * t)), draw(st.floats(0.0, math.pi / 2))
+        reach = _reach(kind, r)
+        if outline == "disc":
+            th, d = draw(st.floats(0.0, 2 * math.pi)), 20 - wall - reach
+            assume(d >= 0)
+            cx, cy = d * math.cos(th), d * math.sin(th)
+        else:
+            assume(30 - reach - 1 > -30 + reach + 1)
+            cx = draw(st.floats(-30 + reach + 1, 30 - reach - 1))
+            cy = 15 - wall - (r if kind != "circle" else reach)
+            turn = 0.0 if kind == "square" else turn
+        holes.append((kind, r, cx, cy, turn))
+    assume(all(math.hypot(a[2] - b[2], a[3] - b[3]) > _reach(a[0], a[1]) + _reach(b[0], b[1]) + 0.3
+               for i, a in enumerate(holes) for b in holes[i + 1:]))
+    return outline, tuple(holes), t
+
+
+@example(("disc", (("slot", 5.1, -0.5, -5.2, 0.0),), 3.5))  # OCCT-057 (a): one valid loop, +4.8%
+@example(("disc", (("circle", 5.0, 0.0, -13.5, 0.0), ("circle", 2.0, 13.5, 2.5, 0.0)), 2.0))  # (b): crossing, -2.7%
+@example(("disc", (("square", 7.0, 6.0, 0.0, 1.5),), 5.7))  # OCCT-058 (c): done, no wires, -100%
+@example(("disc", (("slot", 5.022, 7.221, 3.235, 0.861), ("circle", 5.947, -3.147, -12.841, 0.796)), 1.745))  # -7.2%
+@example(("disc", (("slot", 1.0, 4.0, 12.0, 0.0), ("circle", 5.0, 10.0, -5.0, 0.0)), 1.0))  # OCCT-059's face
+@given(_pinches())
+def test_a_holed_faces_core_is_the_true_core_at_any_pinch(drawn):
+    """R2 fix C2 (fix-C-rereview I1): against an independent truth, a holed region's core is right however its holes
+    pinch (`corefuzz2.py` found 16 of 581 whole offsets `_core` accepted wrong, all soft, to -7.2%); and `_core`
+    alone refuses or is right (one hole: OCCT-059 crashes on a two-hole face, so it is only asked of one)."""
+    outline, holes, t = drawn
+    from OCP.BRepCheck import BRepCheck_Analyzer
+
+    face, true = _pinch_face(outline, holes, t)
+    assume(BRepCheck_Analyzer(face).IsValid())
+    tol = max(0.005 * true, 0.05)
+    sec = region(face, np.array([0.0, 0.0, 1.0]), walls_t=t, phi=0.5)
+    assert abs((sec.area - sec.area_eff) / 0.5 - true) <= tol, (sec.core, (sec.area - sec.area_eff) / 0.5, true)
+    if len(holes) == 1:
+        core = _core(face, t)
+        assert core is None or abs(_net(core) - true) <= tol, (_net(core), true)

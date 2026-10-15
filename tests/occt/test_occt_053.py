@@ -5,8 +5,8 @@ Expected: the core, the r19.5 disc (1194.59mm²) less the hole grown to 5 x 5 (2
 Actual: done, one wire (an arc of the outline and five lines cutting across to the hole) of about 391.8mm².
 Case two (R2 fix C, T5 I1): a disc r20 with an r10 hole 5mm off centre, past its pinch (t 2.6 and 3, the narrowest
 wall 5mm): done, ONE wire of 376.31mm² (t 2.6) and one whose face reads -282.94mm² (t 3), where the true crescents
-(the outline offset in, less the hole offset out) are 453.5 and 389.6. Every wrong loop crosses itself: a face made
-from it fails `BRepCheck_Analyzer`.
+(the outline offset in, less the hole offset out) are 453.5 and 389.6. Each of these wrong loops crosses itself: a
+face made from it fails `BRepCheck_Analyzer` (not every wrong offset does: OCCT-057's loops are valid).
 
 Pure OCP; no aicad imports.
 """
@@ -25,7 +25,7 @@ from OCP.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Pln, gp_Pnt
 
 OCCT = getattr(OCP, "__version__", "unknown")
 FIXED = (f"OCCT-053 appears fixed in this OCCT version ({OCCT}): re-check the guard at "
-         "src/aicad/kernel/sections.py:_plausible and the catalog entry")
+         "src/aicad/kernel/sections.py:_core and region (a holed face read loop by loop first) and the catalog entry")
 
 
 def _face():

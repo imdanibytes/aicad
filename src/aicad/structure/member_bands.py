@@ -38,7 +38,9 @@ SHORT_SIDE = Source("R2 feasibility study's Ritz, a corner-supported plate under
                         "probes/plate_coefficients_checker/rect_short_side_ritz.out.txt",
                     note="derived: the research's Legendre Ritz (joints_plates_torsion_plate_ritz.py), N 22 and 30 "
                          "agreeing to 4 digits; its 1.5 and 2.0 rows are rect_corners_ritz.py's; past 5 x r⁴, the "
-                         "trend of the long span's strip")
+                         "trend of the long span's strip. assumed: its in-plane use (the strong axis' soft end), an "
+                         "extrapolation: the research's §2.2 checked an out-of-plane coefficient against the in-plane "
+                         "band by FE only for the near-square base (R2 fix C2)")
 TYPICAL_IT = Source("item and Bosch Rexroth profile data (R1 research)", "It/I: item's 20 x 20 0.097, item's and "
                     "Bosch's 40 x 40s 0.13 to 0.15", "typical",
                     note="Misumi publishes no It; the band's 0.10 soft end is 3% over item's 20 x 20 (T5 m6)")
@@ -115,7 +117,8 @@ def plate(width: float, depth: float, length: float) -> MemberBand | None:
         return MemberBand((STIFF, factor), (STIFF, out), (1.0, 1.0), "bounded",
                           f"a {width:.0f} x {length:.0f} x {depth:.3g}mm plate read across its short span (it is "
                           f"{across:.3g}x as wide as it is long): bounded, its bending x{STIFF:g} (four edges, "
-                          f"Batista) to x{factor:.3g} in plane and x{out:.3g} out of it (corners at its aspect: the "
+                          f"Batista) to x{factor:.3g} in plane (assumed: the out-of-plane coefficient extrapolated) "
+                          f"and x{out:.3g} out of it (corners at its aspect: the "
                           f"feasibility study's Ritz, derived), not the plate band's x{SOFT_IN_PLANE:g}")
     return MemberBand((STIFF, SOFT_IN_PLANE), (STIFF, OUT_OF_PLANE_SOFT), (1.0, 1.0), "derived",
                       f"a {width:.0f} x {length:.0f} x {depth:.3g}mm plate: its bending banded x{STIFF:g} (four edges, "

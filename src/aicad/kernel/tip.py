@@ -657,9 +657,10 @@ def build_loop(node, decl, profile, declared=()) -> Loop:
     if is_tool:
         cutter = sp.cutter(tool.spec, float(tool.stickout.value))
         out_mm = float(tool.stickout.value)
-        terms[tip_u] = Term(tip_u, cutter.kind, f"{tip_u}: {cutter.model}", cls="cutter", uncertain=True,
-                            short=f"{tip_u}: {sp.cutter_short(tool.spec, out_mm)}")
-        tool_springs.append(PoseSpring(side, tip, _frame_of(axis), cutter, tip_u))
+        peaked, at_peak = _peaked(cutter, getattr(decl, "peak", ()))
+        terms[tip_u] = Term(tip_u, cutter.kind, f"{tip_u}: {cutter.model}{at_peak}", cls="cutter", uncertain=True,
+                            short=f"{tip_u}: {sp.cutter_short(tool.spec, out_mm)}{at_peak}")
+        tool_springs.append(PoseSpring(side, tip, _frame_of(axis), peaked, tip_u, extra={"own": cutter}))
     work_nodes = [at(work_u, tip_point + shift[(tip_u, k)] - shift[(work_u, k)]) for k in range(len(poses))]
     # per pose: guides, drives, and where the moved nodes stand
     per_pose, places = [], []
@@ -729,9 +730,32 @@ def build_loop(node, decl, profile, declared=()) -> Loop:
     loop_.inputs = [Input("loop", ", ".join(units), "measured", "the parts on some connection path between the tip "
                           "and the work"),
                     Input("poses", "; ".join(label for label, _ in poses), "declared"),
+                    *([Input("load", _load_words(decl, is_tool), "declared")] if getattr(decl, "peak_text", "")
+                      else []),
                     Input("rigid", "; ".join(rigid) or "none", "measured"),
                     Input("omitted", "; ".join(f"{w}: {why}" for w, why in omitted) or "none", "measured")]
     return loop_
+
+
+def _peaked(band, peak: tuple) -> tuple:
+    """`(band, words)`: the cutter's band read at its cut's peak (R2 fix B2), its spring divided by `peak` (along the
+    tool, across it; rows: along, across, across, then its rotations, which a force at its tip leaves unloaded): its
+    part of the tip's motion times the factors, exact for the series spring at the tip. Unchanged with no factors."""
+    if not peak or all(f == 1.0 for f in peak):
+        return band, ""
+    along, across = peak
+    scale = (along, across, across, 1.0, 1.0, 1.0)
+    ends = [tuple(k / f for k, f in zip(band.at(end), scale)) for end in ("stiff", "centre", "soft")]
+    words = f"; read at the cut's peak, x{across:.3g} across the tool" + (f", x{along:.3g} along it" if along > 1
+                                                                         else "")
+    return sp.Band(*ends, band.kind, band.model + words, band.sources), words
+
+
+def _load_words(decl, is_tool: bool) -> str:
+    """The load line (R2 fix B2): what the loop and the cutter are each held at."""
+    if is_tool:
+        return decl.peak_text
+    return decl.peak_text.split("; ")[0] + "; no cutter in the loop to carry the cut's peak (the tip is no tool's)"
 
 
 def _brackets(node, units) -> list:
@@ -859,10 +883,11 @@ def _scaled(beam: Beam, band, end: str) -> Beam:
     return Beam(beam.i, beam.j, beam.E, beam.G, beam.A, iy, iz, beam.J / ft, beam.Ay, beam.Az, beam.y, beam.tag)
 
 
-def _k(spring: PoseSpring, end: str) -> tuple:
+def _k(spring: PoseSpring, end: str, own: bool = False) -> tuple:
     """A pose's spring's stiffness at a band's `end`, or an outer bound's ("rigid": a joint rigid, any other spring
     at its stiff end; "pinned": a joint pinned as E1 pins it, any other at its soft end); a joint's translations are
-    `RIGID` (held, its shear read from its spring)."""
+    `RIGID` (held, its shear read from its spring). `own`: the cutter at its own stiffness, not at its cut's peak (a
+    mode's)."""
     if spring.joint:
         if end == "rigid":
             k = RIGID
@@ -872,7 +897,51 @@ def _k(spring: PoseSpring, end: str) -> tuple:
         else:
             k = _finite(spring.band.at(end))
         return tuple(RIGID[:3]) + tuple(k[3:])
-    return _finite(spring.band.at({"rigid": "stiff", "pinned": "soft"}.get(end, end)))
+    band = spring.extra.get("own", spring.band) if own else spring.band
+    return _finite(band.at({"rigid": "stiff", "pinned": "soft"}.get(end, end)))
+
+
+def _lifted(springs: list, sol, c: int, ends: list) -> list:
+    """R2 fix B2 (fix-B-rereview m3): the guide springs, by index, whose group carries its radial load one way on every
+    block under load `c` (`ends[i]` each spring's band end). Its blocks pull off their rails together for one of the
+    load's two signs, which a linear check does not tell apart, so their radial rows read reverse-radial's own band
+    (`GUIDE_REVERSE`, 0.5 to 1.0·k), not the push-pull mean (`PUSH_PULL`) the blocks of a couple share. None at a
+    stiff end (both 1.0·k)."""
+    if sol.modes and sol.modes[c] is not None:
+        return []
+    groups: dict = {}
+    for i, s in enumerate(springs):
+        if "carriage" in s.extra and {"rigid": "stiff", "pinned": "soft"}.get(ends[i], ends[i]) != "stiff":
+            groups.setdefault(s.term, []).append(i)
+    out = []
+    for idx in groups.values():
+        f = [float(sol.spring_forces[c][i][1]) for i in idx]
+        top = max(abs(x) for x in f)
+        if top > 0 and len({x > 0 for x in f if abs(x) > 1e-6 * top}) == 1:
+            out.extend(idx)
+    return out
+
+
+def _reverse(k: tuple, end: str) -> tuple:
+    """A guide's stiffness `k` at band end `end` with its radial row at reverse-radial's own end (`_lifted`)."""
+    i = ("soft", "centre", "stiff").index({"rigid": "stiff", "pinned": "soft"}.get(end, end))
+    return k[:1] + (k[1] * sp.GUIDE_REVERSE[i] / sp.PUSH_PULL[i],) + tuple(k[2:])
+
+
+def _lift_off(linear, loads: list, ks: list, A, kept, springs: list, sol, ends: list, keep: bool):
+    """`sol` with each load whose guide groups lift off (`_lifted`) solved again, those blocks' radial rows at
+    reverse-radial's own end."""
+    for c in range(len(loads)):
+        lifted = _lifted(springs, sol, c, ends)
+        if not lifted:
+            continue
+        ks2 = [(_reverse(k, ends[i]) if i in lifted else k) for i, k in enumerate(ks)]
+        one = linear.solve([loads[c]], ks2, A, kept, keep=keep)
+        sol.u[c], sol.spring_forces[c] = one.u[0], one.spring_forces[0]
+        sol.beam_energy[c], sol.spring_energy[c], sol.work[c] = one.beam_energy[0], one.spring_energy[0], one.work[0]
+        if sol.modes:
+            sol.modes[c] = one.modes[0] if one.modes else None
+    return sol
 
 
 def solve_loop(node, loop: Loop, decl) -> list[Reading]:
@@ -904,7 +973,9 @@ def solve_loop(node, loop: Loop, decl) -> list[Reading]:
             A, kept = member_ends[end]
             # a load that drives a free motion marks its own direction free, the others solved (R2 fix batch A: one
             # driven load marked all three)
-            sol = loop.linear.solve(loads, [_k(s, end) for s in springs], A, kept, keep=True)
+            ks = [_k(s, end) for s in springs]
+            sol = loop.linear.solve(loads, ks, A, kept, keep=True)
+            sol = _lift_off(loop.linear, loads, ks, A, kept, springs, sol, [end] * len(springs), True)
             for c, (d, f) in enumerate(zip(dirs, forces)):
                 if sol.modes[c] is not None:
                     out.append(Reading(k, end, c, free=_free_words(loop, sol.modes[c], springs)))
@@ -930,10 +1001,10 @@ def solve_loop(node, loop: Loop, decl) -> list[Reading]:
 
 
 def solve_pose(node, loop: Loop, decl, k: int, end_of=lambda term: "centre", outer: str | None = None,
-               spring_end=None):
+               spring_end=None, own: bool = False):
     """The loads at pose `k` with each term at the band end `end_of(term key)` (an outer bound for every term when
     `outer`; `spring_end(spring)` a spring's own, a bounded joint's "rigid" or "pinned"): the `LinearSolution`, or None
-    when a mechanism."""
+    when a mechanism. `own`: the cutter at its own stiffness, not its cut's peak (the first mode's shape)."""
     from aicad.kernel.evaluate import placed_direction
 
     dirs = [np.asarray(placed_direction(node, d), float) for _, d, _ in decl.loads]
@@ -951,9 +1022,10 @@ def solve_pose(node, loop: Loop, decl, k: int, end_of=lambda term: "centre", out
     loop.linear.place([Spring(s.i, s.j, (0.0,) * 6, s.rows, tag=s.term) for s in springs], at=loop.at[k])
     loads = [{loop.tip: np.r_[f * d, 0, 0, 0], loop.work_nodes[k]: np.r_[-f * d, 0, 0, 0]}
              for d, (_, _, f) in zip(dirs, decl.loads)]
-    ks = [_k(s, outer or (spring_end(s) if spring_end is not None else end_of(s.term))) for s in springs]
+    ends = [outer or (spring_end(s) if spring_end is not None else end_of(s.term)) for s in springs]
+    ks = [_k(s, e, own) for s, e in zip(springs, ends)]
     try:
-        return loop.linear.solve(loads, ks, A, kept)
+        return _lift_off(loop.linear, loads, ks, A, kept, springs, loop.linear.solve(loads, ks, A, kept), ends, False)
     except Unsolved:
         return None
 

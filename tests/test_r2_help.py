@@ -52,7 +52,9 @@ def test_the_stiffness_page_covers_its_parts(words):
 
 def test_the_page_states_its_signature_and_the_research_targets():
     text = _flat(stiffness_text())
-    assert "mech.tip_ok(tip, work, *, load, within=None, k=None, by=(), at=None, torque=None, name=None)" in text
+    # R2 fix B2: tip_ok's cut= (the cutter at the cut's peak, the loop at the load)
+    assert "mech.tip_ok(tip, work, *, load, within=None, k=None, by=(), at=None, torque=None, cut=None, " \
+        "name=None)" in text
     assert TIP_EXAMPLE in stiffness_text()
     assert "wood ±0.1mm at 25N is 0.25 N/µm" in text and "aluminium ±0.025mm at 15N is 0.6 N/µm" in text
     assert max(len(line) for line in stiffness_text().splitlines()) <= 116

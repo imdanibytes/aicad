@@ -31,10 +31,13 @@ The cut. cutting_force("hardwood", EndMill("C3D_201"), fz=0.04*mm, ap=2.5*mm, ae
 slot 2.5mm deep in maple at 0.04mm a tooth (kc 273N/mm² by unit power, ±40%); the Onsrud's one flute at the same feed
 rate (0.12mm a turn, `FEED`) takes three times the chip (fz 0.12mm), the same 26N mean. The design point is 30N, the
 research's 25 to 30N for wood roughing with a 1/4in cutter (aicad help cutting). Every axis is driven against all of
-it, drives(..., force=30*N): along the slide, the conservative reading. A cut's peak is not its mean: the #201's three
-flutes peak at 27N, under the design point, but one flute cuts alone and peaks at π times its mean, 82N
-(cutting_force(...).peak), and a cutter deflects with its peak (its own mode far above tooth passing). So the wood
-tip_ok holds the tip against the larger of the two (`tip_cut`): 82N with the Onsrud.
+it, drives(..., force=30*N): along the slide, the conservative reading. A cut's peak is not its mean: one flute cuts
+alone and peaks at π times its mean, 82N (cutting_force(...).peak), and so do the #201's three at 0.04mm, under twice
+the 30µm of runout the R1 research gives (one effective tooth, Rubeo and Schmitz). A cutter deflects with its peak
+(its own mode far above tooth passing), a frame with the mean (its modes under it: the R1 research). So each tip_ok
+holds the loop at its design point and reads the cutter at its cut's peak (tip_ok(..., cut=tip_cut(...))): wood at
+30N, the cutter at 82N; the aluminium point at 15N, the cutter at a 6061 slot's 36N peak, 0.5mm deep at the same feed
+(the R1 research's aluminium slot depth; 12.7N mean with the Onsrud).
 
 Options. (1) Kinematics: a moving table (chosen: one central Y screw, no racking, the gantry never moves, Z's cables the
 only moving ones; its price the footprint) or a moving gantry (two Y screws or a cross-shaft, a lighter Y). (2) Guides:
@@ -464,11 +467,13 @@ class Base(Part):
             self.port(name, getattr(self, f"{name}_frame"), hardware=JST_XH)
 
 
-def tip_cut(end_mill: EndMillSpec):
-    """The force the wood tip_ok holds the tip against: the design point `CUT`, or the cutter's own peak in the
-    docstring's slot at the router's `FEED` where that is more (one flute peaks at π x its mean: R2 fix B, T8 I2)."""
-    cut = cutting_force("hardwood", end_mill, fz=FEED / end_mill.flutes, ap=2.5 * mm, ae=end_mill.d)
-    return cut.peak if cut.peak.value > CUT.value else CUT
+def tip_cut(end_mill: EndMillSpec, material: str = "hardwood", feed=FEED):
+    """The cut whose peak a tip_ok reads the cutter at (R2 fix B2): the docstring's full-width slot at `feed` a turn
+    (the router's `FEED`), 2.5mm deep in wood, 0.5mm in 6061 (the R1 research's aluminium slot); its peak on one
+    effective tooth where fz is under twice the runout. The loop stays at the design point: a frame whose modes sit
+    under tooth passing responds to the mean, the cutter (its own mode far above) to the peak."""
+    ap = 0.5 * mm if material == "aluminium_6061" else 2.5 * mm
+    return cutting_force(material, end_mill, fz=feed / end_mill.flutes, ap=ap, ae=end_mill.d)
 
 
 class Router(Assembly):
@@ -559,13 +564,13 @@ class Router(Assembly):
                 xyz(x=150 * mm, y=self.y_pos + 150 * mm, z=SPOIL_TOP))
         yield mech.covers(self.x.cutter.tip, area, by=[x, y, z], on=self.y.spoil)
         yield feet_ok(self)
-        # R2: the tip's stiffness against the spoilboard over the 9 poses, at the cut each axis is driven against (or
-        # the cutter's peak at the router's feed, where that is more) and a wood tolerance, then at the research's
-        # aluminium point (0.025mm at 15N): the docstring's "The tip"
-        yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=tip_cut(self.end_mill), within=0.1 * mm,
+        # R2: the tip's stiffness against the spoilboard over the 9 poses, the loop at the cut each axis is driven
+        # against and a wood tolerance, then at the research's aluminium point (0.025mm at 15N); the cutter at each
+        # cut's peak at the router's feed (R2 fix B2): the docstring's "The cut" and "The tip"
+        yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=CUT, cut=tip_cut(self.end_mill), within=0.1 * mm,
                           by=[x, y, z], name="tip_ok wood")
-        yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=15 * N, within=0.025 * mm, by=[x, y, z],
-                          name="tip_ok aluminium")
+        yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=15 * N, cut=tip_cut(self.end_mill, "aluminium_6061"),
+                          within=0.025 * mm, by=[x, y, z], name="tip_ok aluminium")
         yield from cables_ok(self, by=[x, y, z])
         yield screw_fits(M5, 20 * mm, through=self.left.bed_screws, into=self.x.bed.left_taps)
         yield reach(self.left.bed_screws)

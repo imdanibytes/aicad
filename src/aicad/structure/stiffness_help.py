@@ -6,8 +6,9 @@ the play, the first mode, the cheapest missing measurement (a bracket coupon) an
 
 TIP_EXAMPLE = ("yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, within=0.1 * mm, by=[x, y, z], "
                "name=\"wood\")")
-# The worked example's stiff ends along Y (µm at 30N), as tests/test_r2_weak_router.py builds them
-WORKED = {"weak": 880, "two_z": 870, "router": 82.5}  # µm along Y, the stiff end (router: at its 81.9N peak)
+# The worked example's stiff ends along Y (µm at 30N), as tests/test_r2_weak_router.py builds them; the router's
+# with its cutter read at the cut's 81.9N peak (R2 fix B2)
+WORKED = {"weak": 880, "two_z": 870, "router": 43.6}
 COUPON_ARM = 200.0  # mm: the bracket coupon's arm
 COUPON_LOAD = 9.81  # N: 1kg on it
 WIDTH = 116
@@ -37,10 +38,14 @@ def stiffness_text() -> str:
         "at each pose, not FEA. Each term's stiffness is a band (a stiff end, a centre, a soft end), never one number,",
         "each with its kind and its source.",
         "",
-        "mech.tip_ok(tip, work, *, load, within=None, k=None, by=(), at=None, torque=None, name=None)",
+        "mech.tip_ok(tip, work, *, load, within=None, k=None, by=(), at=None, torque=None, cut=None, name=None)",
         "  tip: a tool's tip port (self.x.cutter.tip); work: the part the work is held on (self.y.spoil).",
         "  load: the cut (cutting_force's Cut: its in-plane resultant along x and y, its axial along z; a force",
         "  30*N along x, y and z in turn; or a Load). State the force you design to (aicad help cutting).",
+        "  cut: the Cut beside a force (cut=cutting_force(...)): the loop stays at the force, or at the cut's mean where",
+        "  that is more (a frame whose modes sit under tooth passing responds to the mean); the cutter is read at the",
+        "  cut's peak (.peak: one effective tooth when fz is under twice the runout; its own mode far above). A Cut as",
+        "  load= holds the loop at its means and the cutter at its peak over its mean. The report's load: line says so.",
         "  within= the deflection allowed at that load, or k= the stiffness wanted; one, never both. With neither it",
         f"  is refused, naming the research's derived cases: {TARGETS[0]}; {TARGETS[1]}.",
         "  by: the slides that move the tip (each at its two ends and its middle; a vertical slide at its lowest);",
@@ -132,9 +137,9 @@ def stiffness_text() -> str:
         "  twin beams, or a closed section), the single brackets each a friction pivot in it.",
         f"  Z on two rails (TwoZRails): about {WORKED['two_z']}µm, still the beam. The router itself, a closed U beam",
         "  on two rails between plate uprights (the research's \"replace rotations with axial paths\"): about",
-        f"  {WORKED['router']:g}µm along Y at its one-flute cutter's 81.9N peak (cutting_force(...).peak), a straddle",
-        f"  of 0.1mm; about {WORKED['router'] * 30 / 81.9:.0f}µm at 30N, where the weak router reads its",
-        f"  {WORKED['weak']}µm.",
+        f"  {WORKED['router']:g}µm along Y at 30N, its one-flute cutter read at the cut's 81.9N peak (tip_ok(...,",
+        f"  cut=cutting_force(...)): the frame responds to the mean, the cutter to the peak), a straddle of 0.1mm,",
+        f"  where the weak router reads its {WORKED['weak']}µm.",
     ]))
 
 

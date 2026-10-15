@@ -207,6 +207,9 @@ def report(node, decl, loop, readings, profile):
                 f"{target / 1000:.2g} N/µm "
                 f"({stated})")
         lines = [head]
+        load_line = next((i.value for i in loop.inputs if i.name == "load"), None)
+        if load_line:  # R2 fix B2: the loop at the load or the cut's mean, the cutter at its peak
+            lines.append(f"  load: {load_line}")
         ranked = sorted(parts_mid.items(), key=lambda kv: -kv[1])
         total = sum(v for _, v in ranked) or 1.0
         for i, (key, v) in enumerate(ranked):
@@ -259,7 +262,8 @@ def report(node, decl, loop, readings, profile):
         lines.append(f"  reference: {td.CLASSES}")
         if mid is not None:
             loop.poses_slides = list(decl.slides)
-            hz = _first_mode(node, decl, loop, mid, c, f, profile, k)
+            shape = solve_pose(node, loop, decl, k, own=True) if getattr(decl, "peak", ()) else mid
+            hz = _first_mode(node, decl, loop, shape, c, f, profile, k) if shape is not None else None
             if hz is not None:
                 lines.append(f"  first mode along {label} ≤ {hz:.3g}Hz (Rayleigh, an upper bound)")
                 if hz < td.FIRST_MODE_FLAG:

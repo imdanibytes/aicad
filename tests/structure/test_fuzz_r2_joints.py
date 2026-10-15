@@ -1,6 +1,7 @@
 """R2 Task 4's properties: a face-to-face joint's edge reading is never softer than its centroid's (the parallel-axis
 theorem), its band is ordered, its decompression moment grows with the torque and its closure break-even inverts it;
-every bracket band is ordered and two brackets are never softer than one."""
+every bracket band is ordered and two brackets are never softer than one (every dof, every end); the closure sums
+its rows (biaxial bending opens a corner first) and a torqued joint's opening is its inverse."""
 import math
 
 from hypothesis import assume, given
@@ -37,5 +38,24 @@ def test_bracket_bands_are_ordered_and_two_are_stiffer_than_one(size, torsion):
     for band in (one, two):
         for k in range(6):
             assert band.soft[k] <= band.centre[k] <= band.stiff[k]
-    for k in (4, 5):
-        assert two.soft[k] >= one.soft[k] and two.stiff[k] >= one.stiff[k]
+    for k in range(6):  # T4 I1: every dof, at every end (a second bracket halved the torsion centre)
+        for end in ("stiff", "centre", "soft"):
+            assert two.at(end)[k] >= one.at(end)[k]
+    plain = js.bracket(size, 1)
+    for end in ("stiff", "centre", "soft"):  # the friction pivot flag never stiffens a joint
+        assert one.at(end)[3] <= plain.at(end)[3]
+
+
+@given(st.floats(-5e4, 5e4), st.floats(-5e4, 5e4), st.floats(5.0, 60.0), st.floats(5.0, 60.0),
+       st.floats(0.2, 10.0))
+def test_closure_sums_the_rows_and_inverts_the_opening(m_u, m_v, bu, bv, torque):
+    """T4 I2: the closure at (M_u, M_v) is the sum of the uniaxial closures (the corner opens first), and a torqued
+    joint's `opening` at those moments is closure/F_p."""
+    pts = [(-bu / 3, -bv / 3), (bu / 3, -bv / 3), (bu / 3, bv / 3), (-bu / 3, bv / 3)]
+    edge = (-bu / 2, bu / 2, -bv / 2, bv / 2)
+    joint = js.face_to_face(pts, edge, 5.0)
+    assert math.isclose(joint.closure(m_u, m_v), joint.closure(m_u, 0.0) + joint.closure(0.0, m_v), rel_tol=1e-12,
+                        abs_tol=1e-12)
+    tight = js.face_to_face(pts, edge, 5.0, torque)
+    assert math.isclose(tight.opening(m_u, m_v), tight.closure(m_u, m_v) / tight.preload, rel_tol=1e-9,
+                        abs_tol=1e-12)

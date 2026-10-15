@@ -69,9 +69,19 @@ class FaceToFace:
     model: str
 
     def closure(self, moment_u: float, moment_v: float) -> float:
-        """The preload a screw needs (N) to keep the joint closed under these moments: 6M/(n·b) about each row."""
-        return max(6 * abs(moment_u) / (self.n * self.width[1]) if self.width[1] > 0 else 0.0,
-                   6 * abs(moment_v) / (self.n * self.width[0]) if self.width[0] > 0 else 0.0)
+        """The preload a screw needs (N) to keep the joint closed under these moments: 6M/(n·b) for each row, summed
+        at the corner (Navier: a uniformly preloaded b_u x b_v contact opens first at a corner, n·F_p = 6|M_u|/b_v +
+        6|M_v|/b_u; R2 fix C, T4 I2: the larger row alone understated it by up to 2x)."""
+        return (6 * abs(moment_u) / (self.n * self.width[1]) if self.width[1] > 0 else 0.0) + \
+            (6 * abs(moment_v) / (self.n * self.width[0]) if self.width[0] > 0 else 0.0)
+
+    def opening(self, moment_u: float, moment_v: float) -> float | None:
+        """A torqued joint's decompression interaction under these moments, |M_u|/M_dec,u + |M_v|/M_dec,v (over 1:
+        a corner opens, `decompresses`), the same corner sum as `closure` (closure / F_p); None with no preload."""
+        if self.m_dec is None:
+            return None
+        return sum(abs(m) / dec if dec > 0 else (math.inf if m else 0.0)
+                   for m, dec in zip((moment_u, moment_v), self.m_dec))
 
 
 def _edge_sum(coords: list, lo: float, hi: float) -> float:
@@ -127,16 +137,17 @@ def series_of(size: float) -> int:
 
 def bracket(size: float, count: int = 1, *, in_torsion: bool = False) -> Band:
     """A T-slot corner's rotational band (N·mm/rad) from `count` brackets of a `size` leg (mm, its series), in plane
-    (dof 4: about the corner's axis) and out of plane (dof 5: 0.25x, a placeholder); `in_torsion` the member's
-    torsion through a single bracket, a friction pivot about its leg's screw: no basis with no torque, so its soft end
-    is pinned there (dof 3)."""
+    (dof 4: about the corner's axis), out of plane (dof 5) and in the member's torsion (dof 3): both the out-of-plane
+    placeholder, 0.25x in plane, pinned to 1x (spec §2's row; the research: torsion at a bracket has no data, use the
+    out-of-plane value). `in_torsion` names a single bracket in its member's torsion as a friction pivot about its
+    leg's screw, no basis with no torque (its words only: its soft end is pinned there as every bracket's is)."""
     series = series_of(size)
     c, lo, hi, kind = BRACKET_ROWS[series]
     if count >= 2:
         c, lo, hi = c * TWO_BRACKETS[0], lo * TWO_BRACKETS[1], hi * TWO_BRACKETS[2]
     inf = math.inf
     out_c, out_lo, out_hi = (OUT_OF_PLANE[0] * c, OUT_OF_PLANE[1] * lo, OUT_OF_PLANE[2] * hi)
-    twist = (hi, c, 0.0) if (in_torsion and count == 1) else (out_hi, out_c, out_lo)
+    twist = (out_hi, out_c, out_lo)  # the member's torsion: the out-of-plane placeholder (spec §2's row, research)
     stiff = (inf, inf, inf, twist[0], hi, out_hi)
     centre = (inf, inf, inf, twist[1], c, out_c)
     soft = (inf, inf, inf, twist[2], lo, out_lo)
@@ -144,7 +155,8 @@ def bracket(size: float, count: int = 1, *, in_torsion: bool = False) -> Band:
              f"({lo / 1e6:.3g} to {hi / 1e6:.3g}; Güler & Karagülle's 45-series scaled by size³, derived), out of plane "
              f"0.25x (placeholder)")
     if in_torsion and count == 1:
-        words += "; in its member's torsion a friction pivot about its leg's screw: pinned at the soft end"
+        words += ("; in its member's torsion a friction pivot about its leg's screw: 0.25x in plane (placeholder), "
+                  "pinned at the soft end")
     return Band(stiff, centre, soft, "placeholder" if count == 1 else kind, words, (GULER, JOINT_TABLE))
 
 

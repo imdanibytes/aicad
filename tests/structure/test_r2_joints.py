@@ -57,6 +57,35 @@ def test_two_brackets_and_the_45_series_and_a_single_bracket_in_torsion():
     assert pivot.soft[3] == 0.0 and "friction pivot" in pivot.model
 
 
+def test_a_bracket_in_its_members_torsion_takes_the_out_of_plane_placeholder():
+    """T4 I1 (spec §2's row "out of plane, or in the member's torsion: 0.25 x in-plane, pinned to 1 x"; the research:
+    "use the out-of-plane value as a placeholder"): flagging the friction pivot never stiffens the joint, and a
+    second bracket never halves its twist (it read 0.7e6 for one, 0.35e6 for two)."""
+    one, plain, two = js.bracket(20.0, in_torsion=True), js.bracket(20.0), js.bracket(20.0, 2, in_torsion=True)
+    assert (one.stiff[3], one.centre[3], one.soft[3]) == pytest.approx((1.8e6, 0.25 * 0.7e6, 0.0))
+    assert (one.stiff[3], one.centre[3], one.soft[3]) == (plain.stiff[3], plain.centre[3], plain.soft[3])
+    assert (two.stiff[3], two.centre[3], two.soft[3]) == pytest.approx((4.5e6, 0.25 * 1.4e6, 0.0))
+    assert two.centre[3] >= one.centre[3]
+
+
+def test_closure_sums_the_two_rows_at_the_corner_and_opening_is_their_interaction():
+    """T4 I2 (Navier: a b_u x b_v contact opens first at a corner, n·F_p = 6|M_u|/b_v + 6|M_v|/b_u): the preload to
+    stay closed under two equal moments is the sum of the uniaxial ones, never their max; `opening` is a torqued
+    joint's M_u/M_dec,u + M_v/M_dec,v (over 1: it decompresses), what `decompresses` reads."""
+    loose = js.face_to_face([(-20.0, -10.0), (20.0, -10.0), (20.0, 10.0), (-20.0, 10.0)], (-30.0, 30.0, -15.0, 15.0),
+                            5.0)
+    m = 12.5e3
+    assert loose.closure(m, m) == pytest.approx(6 * m / (4 * 30.0) + 6 * m / (4 * 60.0))
+    assert loose.closure(m, m) == pytest.approx(loose.closure(m, 0.0) + loose.closure(0.0, m))
+    assert loose.opening(m, m) is None  # no preload: its closure break-even says what it needs
+    tight = js.face_to_face([(-20.0, -10.0), (20.0, -10.0), (20.0, 10.0), (-20.0, 10.0)], (-30.0, 30.0, -15.0, 15.0),
+                            5.0, torque_nm=1.0)
+    mu, mv = 0.6 * tight.m_dec[0], 0.6 * tight.m_dec[1]  # each row 60% of its own M_dec: together 1.2, open
+    assert tight.opening(mu, mv) == pytest.approx(1.2)
+    assert tight.opening(mu, 0.0) == pytest.approx(0.6) and tight.opening(-mu, -mv) == pytest.approx(1.2)
+    assert tight.closure(mu, mv) == pytest.approx(1.2 * tight.preload)  # the preload that just closes it
+
+
 def test_a_joining_plate_and_a_brace():
     """The research's brace: two T-nut connections at 30kN/mm each in series (k_b 15kN/mm) at a 100mm: 75 kN·m/rad,
     about 10x a 45-series bracket."""

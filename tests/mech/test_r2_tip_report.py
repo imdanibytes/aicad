@@ -231,4 +231,34 @@ def test_a_straddle_no_set_settles_names_the_test_of_the_loop_itself(tips):
     """At the aluminium point X's soft end stays over 25µm with any three terms at their stiff ends: the report says
     so and names the test that would settle it, a dial at the tip."""
     x = _block(tips["aluminium"].message, "x")
-    assert "  decides: no set settles it (" in x and "test the loop itself, a dial at the tip under a known load" in x, x
+    assert "  decides: no set of up to three settles it (" in x and "test the loop itself, a dial at the tip under a known load" in x, x
+
+
+def test_the_four_checks_share_one_geometry_each_joint_at_its_own_torque(tips):
+    """R2 fix D2 (m7): wood, aluminium, torqued and loose read one loop's geometry (its frame, its reduction, its
+    reductions by band end), each with its own bands: a face-to-face joint closed to zero preload where no torque is
+    stated, at 0.5 or 0.05N·m where the check states it; the drive at each check's force."""
+    loops = {name: LOOPS[name][1] for name in ("wood", "aluminium", "torqued", "loose")}
+    first = loops["wood"]
+    assert all(lp.frame is first.frame and lp.linear is first.linear and lp.reduced is first.reduced
+               for lp in loops.values())
+    joints = [k for k in first.terms if k.startswith("the joint ")]
+    assert joints, list(first.terms)
+    for name, words in (("wood", "closed to zero preload"), ("torqued", "at 0.5N·m"), ("loose", "at 0.05N·m")):
+        assert all(words in loops[name].terms[k].short for k in joints), (name, [loops[name].terms[k].short
+                                                                                 for k in joints])
+    drive = [k for k in first.terms if k.endswith("'s drive")]
+    springs = {name: {s.term: s for s in lp.springs[0]} for name, lp in loops.items()}
+    assert drive and all(springs["wood"][k].band.at("soft") != springs["aluminium"][k].band.at("soft") for k in drive)
+
+
+def test_a_sliced_member_with_no_band_says_it_reads_as_a_beam(tips):
+    """fix-D-rereview m1: the spindle's mount is sliced, its boss and cradle over half its length, and its median
+    slice is under `PLATE_RATIO` times as wide as deep, so no plate band: its term says so, never a bare "derived"
+    as if certain."""
+    terms = LOOPS["wood"][1].terms
+    model = terms["x.z.plate"].model
+    assert terms["x.z.plate"].band is None and terms["x.z.plate"].kind == "derived"
+    assert re.search(r"x\.z\.plate: aluminium_6061, sliced; read as a beam, no plate band: its median slice "
+                     r"[\d.]+ x [\d.]+mm under 5x as wide as deep", model), model
+    assert all("read as a beam" not in t.model for t in terms.values() if t.band is not None)

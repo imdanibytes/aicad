@@ -1,0 +1,93 @@
+"""R2 fix D2 (fix-D-rereview m4, m5, m6): a refusal inside the report's extra solves (the deciding set's mixed
+configurations, the first mode's cutter at its own stiffness) never aborts a check whose verdict is decided; a vector
+load's words read "along it", never "along along it"; the belt check refuses a loop a belt drives, never a
+screw-driven loop with a belt clamped to its frame."""
+import shutil
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from aicad import build_file
+from aicad.kernel import tip, tip_report
+from aicad.kits.mech.belt import Belt
+from aicad.structure.frame import Undecided
+from tests.mech.test_r2_tip_shared import IGNORE, ROUTER, SHARED
+
+
+@pytest.fixture(scope="module")
+def root(tmp_path_factory):
+    out = Path(shutil.copytree(ROUTER, tmp_path_factory.mktemp("m") / "router", ignore=IGNORE))
+    (out / "parts" / "shared.py").write_text(SHARED.format(within=0.1))
+    return out
+
+
+def _undecided():
+    return Undecided("the tip's 30N", "x.z moves", ["bed"], 2e-6, 1e-6, [0])
+
+
+def test_a_refusal_in_the_reports_extra_solves_never_aborts_a_decided_check(root, monkeypatch):
+    """The Z stage's tip_a straddles along y and z, decided by the cutter: with every mixed configuration (some terms
+    stiff, the rest soft) and the cutter's own-stiffness solve refused, the check still straddles, its bands as before,
+    and its deciding line and first mode say they can't tell."""
+    def tip_a():
+        [c] = [c for c in build_file("parts/shared.py", root=root, only=["tip_a"]).checks if c.name == "tip_a"]
+        return c
+
+    before = tip_a()
+    assert before.warns == "stiffness-straddles" and "  decides: cutter (" in before.message, before.message
+    real = tip_report.solve_pose
+
+    def refusing(node, loop, decl, k, end_of=lambda term: "centre", outer=None, spring_end=None, own=False):
+        ends = {end_of(key) for key in loop.terms}
+        if own or ends == {"stiff", "soft"}:
+            raise _undecided()
+        return real(node, loop, decl, k, end_of, outer, spring_end, own)
+
+    monkeypatch.setattr(tip_report, "solve_pose", refusing)
+    after = tip_a()
+    assert after.status == before.status and after.warns == "stiffness-straddles", after.message
+    heads = [[line for line in c.message.splitlines() if " N/µm (" in line] for c in (before, after)]
+    assert heads[0] == heads[1], heads
+    assert "  decides: can't tell which terms settle it (can't tell whether the tip's 30N drives a free motion" \
+        in after.message, after.message
+    assert "test the loop itself, a dial at the tip" in after.message
+    assert "  first mode along y: can't tell (" in after.message and "first mode along y ≤" not in after.message
+
+
+def test_a_vector_loads_words_read_along_it_once():
+    assert tip.along_words("along it") == "along it" and tip.along_words("x") == "along x"
+
+
+class _Belt(Belt):
+    """A belt by its clamped ends alone (`_belted` reads nothing else)."""
+
+    def __init__(self, ends):
+        object.__setattr__(self, "_clamped", ends)
+
+    @property
+    def ends(self):
+        return self._clamped
+
+
+def test_a_belt_drives_the_loop_only_where_it_pulls_a_part_that_slides(monkeypatch):
+    """m6: a screw-driven loop (its slide named) with an open belt clamped to its bed, which no slide of the check
+    carries, is read; clamped to the plate the slide carries, refused; with no slide named, a belt on a part of the
+    loop that can slide (a carriage, the plate it holds) is refused, on the bed not."""
+    from aicad.kernel import covers, loads
+
+    bed, plate, slide = object(), object(), object()
+    owners = {"bed": bed, "plate": plate}
+
+    def node(clamped):
+        belt = SimpleNamespace(part=_Belt([SimpleNamespace(owner=owners[clamped])]))
+        return SimpleNamespace(children={"belt": belt, "bed": SimpleNamespace(part=bed),
+                                         "plate": SimpleNamespace(part=plate)}, part=object())
+
+    monkeypatch.setattr(loads, "units_of", lambda n, part: [k for k, v in owners.items() if v is part])
+    monkeypatch.setattr(covers, "_carried", lambda part, s, top: part is plate and s is slide)
+    loop = {"bed", "plate"}
+    assert tip._belted(node("bed"), loop, [slide]) is None  # the m6 false refusal: a belt on the frame
+    assert tip._belted(node("plate"), loop, [slide]) == ("belt", "plate")
+    assert tip._belted(node("plate"), loop, (), moving={"plate"}) == ("belt", "plate")
+    assert tip._belted(node("bed"), loop, (), moving={"plate"}) is None

@@ -112,7 +112,8 @@ def test_a_load_aicad_cant_tell_drives_a_free_motion_is_refused_in_the_tips_term
     assert ": along x at as built: can't tell whether the tip's 30N along x drives a free motion (ill-conditioned): " \
            "plate slides along its rails; " in c.message, c.message
     assert "declare its drive (mech.BallScrewPair" in c.message and "frame node" not in c.message
-    assert "over aicad's 1e-06 for a drive" in c.message and "or square it to x" in c.message
+    assert "over aicad's 1e-06 for a drive" in c.message  # m5: what is squared to what, said
+    assert "; if that motion is meant to run free, load the tip square to it instead of along x" in c.message
 
 
 def test_a_capped_refusal_never_says_to_square_the_load(tmp_path, monkeypatch):
@@ -126,7 +127,8 @@ def test_a_capped_refusal_never_says_to_square_the_load(tmp_path, monkeypatch):
     c = _tip(build_file("parts/tipfixes.py:Undriven", root=root, only=["tip_ok"]))
     assert c.status == "fail" and c.code == "ill-conditioned", c.message
     assert "can't tell whether the tip's 30N along " in c.message and "under aicad's 1e-06 for a drive" in c.message
-    assert "square it" not in c.message and "frame node" not in c.message, c.message
+    assert "square it" not in c.message and "square to it" not in c.message and "frame node" not in c.message, \
+        c.message
 
 
 def _rod_axis(built_at: float, name: str = "carriage"):

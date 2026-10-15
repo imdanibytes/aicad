@@ -546,11 +546,13 @@ def test_the_tip_holds_the_loop_at_its_design_point_and_the_cutter_at_its_cuts_p
     assert " at 30N, centre " in wood.message.split("\n")[0], wood.message
     assert "  load: the loop at the 30N stated (the cut's mean 26.1N" in wood.message
     assert "the cutter across the tool at the cut's peak, 91.6N with its radial share (1.12x the tangential 81.9N: " \
-           "Krc/Ktc 0.5, the slot's mean forces), x3.05" in wood.message, wood.message
+           "Krc/Ktc 0.5, the slot's mean forces, 6061's ratio applied to this cut: in wood the radial force can turn " \
+           "negative for a sharp tool), x3.05" in wood.message, wood.message
     assert " at 15N, centre " in aluminium.message.split("\n")[0], aluminium.message
     assert "  load: the loop at the 15N stated (the cut's mean 12.7N" in aluminium.message
     assert "the cutter across the tool at the cut's peak, 39.9N with its radial share (1.12x the tangential 35.7N" \
            in aluminium.message and "), x2.66 (" in aluminium.message, aluminium.message
+    assert "6061's ratio applied" not in aluminium.message  # fix-D-rereview m5: the ratio is aluminium's own there
 
 
 def test_at_the_aluminium_point_every_axis_straddles_and_the_play_is_the_nuts(router):

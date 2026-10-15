@@ -107,7 +107,8 @@ def test_the_load_line_says_what_the_loop_and_the_cutter_are_held_at(peaks):
     message = peaks["peak"].message
     line = "  load: the loop at the 30N stated (the cut's mean 26.1N: a frame whose modes sit under tooth passing " \
            "responds to the mean); the cutter across the tool at the cut's peak, 91.6N with its radial share (1.12x " \
-           "the tangential 81.9N: Krc/Ktc 0.5, the slot's mean forces), x3.05 (one effective tooth; its own mode far " \
+           "the tangential 81.9N: Krc/Ktc 0.5, the slot's mean forces, 6061's ratio applied to this cut: in wood the " \
+           "radial force can turn negative for a sharp tool), x3.05 (one effective tooth; its own mode far " \
            "above tooth passing), along it at the load (its 24.6N axial peak (0.3 x, the slot's mean forces) is " \
            "under it)"
     assert line in message, message

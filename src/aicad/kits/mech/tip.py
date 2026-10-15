@@ -129,7 +129,9 @@ def _peak(loads: tuple, text: str, load, cut, source) -> tuple[tuple, str, tuple
              f"{cut.teeth} flute{'' if cut.teeth == 1 else 's'}" if cut.teeth else "its flutes")
     rad = math.hypot(1.0, RADIAL.value)  # the tooth's resultant at its peak, with the radial share (fix-B2-rereview m1)
     share = (f"{_n(rad * peak)} with its radial share ({rad:.3g}x the tangential {_n(peak)}: Krc/Ktc "
-             f"{RADIAL.value:g}, {RADIAL.source.title})")
+             f"{RADIAL.value:g}, {RADIAL.source.title}" + ("" if cut.hm is not None else ", 6061's ratio applied to "
+                                                           "this cut: in wood the radial force can turn negative for "
+                                                           "a sharp tool") + ")")  # fix-D-rereview m5
     if load is cut:  # the loop at the cut's means; the cutter across the tool at its peak resultant over the loop's
         # in-plane mean (r, the feed and across means' resultant), along it at its axial peak over the axial mean
         r = loads[0][2]

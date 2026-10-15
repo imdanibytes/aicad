@@ -17,9 +17,10 @@ import math
 import numpy as np
 
 from aicad.checks import FAIL, PASS, Input
-from aicad.kernel.tip import _um, band_of, free_at, solve_pose, solved
+from aicad.kernel.tip import _um, along_words, band_of, free_at, solve_pose, solved
 from aicad.structure import springs as sp
 from aicad.structure import tip_data as td
+from aicad.structure.frame import Undecided
 from aicad.structure.joint_springs import SLIP_MU
 
 TOP = 5  # terms printed; the record carries all
@@ -60,19 +61,34 @@ def _settles(node, decl, loop, c: int, allowed: float, k: int, memo: dict) -> tu
     ends, hold direction `c` within `allowed` at every pose (T7 I6, the controller's decision: the fix that would
     settle a straddle, not the term that swings most). Every single term is tried, then pairs and threes of the
     `POOL` that lower the soft end most alone; with none, the three that do best (settled False). `memo` shares the
-    solves between directions (one solve reads all three)."""
-    from itertools import combinations
-
+    solves between directions (one solve reads all three). A mixed configuration aicad can't tell drives a free motion
+    or not (`Undecided`) gives `(None, the refusal, False)`: the verdict is decided already, so the check stands and
+    its deciding line says it can't tell (fix-D-rereview m4)."""
     terms = [t.key for t in loop.terms.values() if t.uncertain]
 
     def at(group, pose):
         key = (frozenset(group), pose)
         if key not in memo:
-            memo[key] = solve_pose(node, loop, decl, pose, lambda name: "stiff" if name in group else "soft")
+            try:
+                memo[key] = solve_pose(node, loop, decl, pose, lambda name: "stiff" if name in group else "soft")
+            except Undecided as err:
+                memo[key] = err
+        if isinstance(memo[key], Undecided):
+            raise memo[key]
         return _along(node, decl, loop, memo[key], c, pose)
 
+    try:
+        return _search(terms, at, allowed, k, len(loop.poses))
+    except Undecided as err:
+        return None, err, False
+
+
+def _search(terms: list, at, allowed: float, k: int, poses: int) -> tuple:
+    """`_settles`' search over `terms`, `at(group, pose)` the tip's motion with `group` at its stiff ends."""
+    from itertools import combinations
+
     def worst(group):
-        return max(at(group, p) for p in range(len(loop.poses)))
+        return max(at(group, p) for p in range(poses))
 
     alone = sorted(terms, key=lambda t: at((t,), k))
     tried: list = []
@@ -92,6 +108,9 @@ def _decides(settle: tuple, allowed: float, loop) -> str:
     """A straddle's line: the set that settles it (`_settles`) with each term's fix and test, or that none of up to
     three does and the test that would (the loop itself). Each term's own swing is its band in the ranking."""
     group, soft, settled = settle
+    if group is None:  # a mixed configuration's solve aicad can't tell (`_settles`; `soft` the refusal)
+        return (f"  decides: can't tell which terms settle it ({soft.message}); test the loop itself, a dial at the tip "
+                f"under a known load (it says where in its band the machine sits)")
 
     def fix(key):
         cls = loop.terms[key].cls if key in loop.terms else "member"
@@ -109,7 +128,8 @@ def _decides(settle: tuple, allowed: float, loop) -> str:
                 f"{_um(soft)}; {fewer}): {each}")
     else:
         still = _um(soft) if soft < math.inf else "a mechanism"
-        line = (f"  decides: no set settles it (no single term, nor a pair or three of the {POOL} that move it most): "
+        line = (f"  decides: no set of up to three settles it (no single term, nor a pair or three of the {POOL} that "
+                f"move it most): "
                 f"with {names or 'every term'} at their stiff ends the soft end is still {still}, over the "
                 f"{_um(allowed)} allowed; test the loop itself, a dial at the tip under a known load (it says where in "
                 f"its band the machine sits)" + (f"; {each}" if each else ""))
@@ -222,12 +242,13 @@ def report(node, decl, loop, readings, profile):
     beam_term = {b: t.key for t in loop.terms.values() for b in t.beams}
     memo: dict = {}  # the deciding sets' solves, by (terms at their stiff ends, pose): every direction reads each
     for c, (label, _, f) in enumerate(decl.loads):
+        way = along_words(label)
         allowed = f / target
         stiff, soft = band_of(readings, c, "stiff"), band_of(readings, c, "soft")
         centre = band_of(readings, c, "centre")
         if stiff is None:  # a mechanism at any pose's stiff end: the loop does not hold there (R2 fix batch A)
             free = free_at(readings, c, "stiff")
-            return _result(node, decl, FAIL, f"tip_ok along {label} at {loop.poses[free.pose][0]}: {free.free}",
+            return _result(node, decl, FAIL, f"tip_ok {way} at {loop.poses[free.pose][0]}: {free.free}",
                            code="bad-load", inputs=inputs)
         k = (soft or centre or stiff)[1]
         pose = loop.poses[k][0]
@@ -247,7 +268,7 @@ def report(node, decl, loop, readings, profile):
         along = float(u @ _dir(node, decl, c))
         cross = float(np.linalg.norm(u - along * _dir(node, decl, c)))
         soft_words = _um(d_soft) if d_soft < math.inf else _free(loop, readings, c, "soft")
-        head = (f"{verdict}: along {label} at {pose}: {f / d_soft / 1000 if d_soft else 0:.2g}–"
+        head = (f"{verdict}: {way} at {pose}: {f / d_soft / 1000 if d_soft else 0:.2g}–"
                 f"{f / stiff[0] / 1000:.2g} N/µm ({_um(stiff[0])}–{soft_words}"
                 f" at {f:.3g}N, centre {_um(centre[0]) if centre else _free(loop, readings, c, 'centre')}) against "
                 f"{target / 1000:.2g} N/µm "
@@ -263,7 +284,7 @@ def report(node, decl, loop, readings, profile):
             words = term.model if term is not None else key
             band = f"{_um(parts_lo.get(key, 0.0))}–{_um(parts_hi.get(key, 0.0))}"
             kind = term.kind if term is not None else "derived"
-            inputs.append(Input(f"along {label}: {key}", f"{band}, {v / total:.0%} ({kind}): {words}", "derived"))
+            inputs.append(Input(f"{way}: {key}", f"{band}, {v / total:.0%} ({kind}): {words}", "derived"))
             if i < TOP:
                 short = term.short if term is not None and term.short else words
                 lines.append(f"  {i + 1}. {short} ({kind})  {band}  {v / total:.0%}")
@@ -279,16 +300,16 @@ def report(node, decl, loop, readings, profile):
         if play_words:
             lines.append(f"  play, apart: {'; '.join(play_words)}")
         if play > allowed:
-            warns.append(("play-exceeds", f"along {label} play alone, {_um(play)}, is over the {_um(allowed)} "
+            warns.append(("play-exceeds", f"{way} play alone, {_um(play)}, is over the {_um(allowed)} "
                                           f"allowed: take it out (a preloaded nut, the firmware's backlash "
                                           f"compensation) or allow more"))
         if verdict == "straddles":  # the set that settles it (T7 I6)
             lines.append(_decides(_settles(node, decl, loop, c, allowed, k, memo), allowed, loop))
-            warns.append(("stiffness-straddles", f"along {label} the band straddles {_um(allowed)}"))
+            warns.append(("stiffness-straddles", f"{way} the band straddles {_um(allowed)}"))
         elif verdict.startswith("fails"):
             top = ranked[0][0] if ranked else "the loop"
             fix = td.FIXES.get(loop.terms[top].cls if top in loop.terms else "member", td.FIXES["member"])[0]
-            fails.append(f"along {label} even the stiff end moves {_um(stiff[0])}, over {_um(allowed)}: the top term "
+            fails.append(f"{way} even the stiff end moves {_um(stiff[0])}, over {_um(allowed)}: the top term "
                          f"is {top}: {fix}")
         rigid, pinned = band_of(readings, c, "rigid"), band_of(readings, c, "pinned")
         bounds = (f"outer bounds {_k(f / pinned[0]) if pinned else _free(loop, readings, c, 'pinned')} (pinned) to "
@@ -302,18 +323,22 @@ def report(node, decl, loop, readings, profile):
         lines.append(f"  {td.ACCURACY}")
         lines.append(f"  reference: {td.CLASSES}")
         if solved(mid, c):
-            shape = solve_pose(node, loop, decl, k, own=True) if getattr(decl, "peak", ()) else mid
+            try:  # the cutter at its own stiffness: a configuration the verdict did not solve (fix-D-rereview m4)
+                shape = solve_pose(node, loop, decl, k, own=True) if getattr(decl, "peak", ()) else mid
+            except Undecided as err:
+                shape = None
+                lines.append(f"  first mode {way}: can't tell ({err.message})")
             hz = _first_mode(node, decl, loop, shape, c, f, profile, k) if solved(shape, c) else None
             if hz is not None:
-                lines.append(f"  first mode along {label} ≤ {hz:.3g}Hz (Rayleigh, an upper bound)")
+                lines.append(f"  first mode {way} ≤ {hz:.3g}Hz (Rayleigh, an upper bound)")
                 if hz < td.FIRST_MODE_FLAG:
-                    warns.append(("low-first-mode", f"along {label} even the upper bound of its first mode is "
+                    warns.append(("low-first-mode", f"{way} even the upper bound of its first mode is "
                                                     f"{hz:.3g}Hz, under {td.FIRST_MODE_FLAG:g}Hz: stiffen the loop "
                                                     f"or lighten what moves"))
             _joints(mid, springs, c, label, warns, lines)
             _guides(mid, springs, node, c, label, warns)
         blocks.append("\n".join(lines))
-        inputs.append(Input(f"along {label}", head, "derived"))
+        inputs.append(Input(f"{way}", head, "derived"))
     message = "tip_ok " + "\n".join(blocks)
     code, said = _warned(warns, failed=bool(fails))
     if said:

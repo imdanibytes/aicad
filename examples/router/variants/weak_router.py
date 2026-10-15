@@ -1,5 +1,6 @@
 """R2 (spec §9): a deliberately weak router, `Router`'s machine with the stiffness taken out where hobby routers lose
-it, for `tip_ok` to fail and for its design moves to be tried one at a time. The gantry's beam is one Misumi
+it, for `tip_ok` to fail and for its design moves to be compared, whole designs against it (`TwoZRails`, the strong
+router), not one move at a time. The gantry's beam is one Misumi
 HFS5-4040 on a single HBLFSN5 bracket at each upright and nothing else (a single bracket in the beam's torsion: a
 friction pivot; R2 fix G1: its right end was screwed end-on to X's motor plate too, by two of MotorPlate's M5 lining
 up with the 4040's end taps: `WeakMotorPlate` has none); X runs on one MGN12 rail on the beam's front face (an

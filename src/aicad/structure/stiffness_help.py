@@ -13,24 +13,29 @@ TIP_EXAMPLE = ("yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, 
 # G1, the Onsrud's feed; the weak router's beam on its two single brackets alone, no end screws: was 880 and 870);
 # "router_soft" the router's soft end along Y (R2 fix G2: the page says the pass's whole band)
 WORKED = {"weak": 1120, "two_z": 1100, "router": 30.7, "router_soft": 88.9}
-# R2 fix G2 (T12 I2): runs of the router's wood report along X (examples/router, `aicad build parts/router.py`), each
-# quoted whole and in order; tests/test_r2_weak_router.py holds each to the built report (spaces collapsed)
+# R2 fix G2 (T12 I2): lines of the router's wood report along X (examples/router, `aicad build parts/router.py`), in
+# order, each a whole line but those ending in "…", cut there (final review m6: the head's centre and target, and
+# the cutter's fix, FIXES' printed in full below); tests/test_r2_weak_router.py holds each to a line of the built
+# report (spaces collapsed)
 SAMPLE = (
     "tip_ok straddles: along x at x.plate -150mm, y.plate 150mm, x.z.plate -40mm: 0.16–0.87 N/µm (34.7µm–186µm at "
-    "30N, centre 112µm) against 0.3 N/µm (0.1mm at 30N, stated)",
+    "30N, …",
     "1. x.z.cutter: carbide rod 32.8mm out of its nut, stepped to whole at Ø3.81 (Mitsubishi 0.8·D; 1 flute: 0.6·D, "
     "assumed); read at the cut's peak, x1.02 across the tool (typical) 7.76µm–57.8µm 29%",
     "2. left: aluminium_6061, a plate banded x0.284 to x3 (derived) 3.08µm–34.9µm 18%",
     "omitted: y.spoil: the work: rigid, not priced; x.z.spindle's nose (the stiff end holds only if it is over 0.46 "
-    "N/µm: Spindle(..., stiffness=))",
-    "play, apart: x.screw's nut ≤ 50µm (THK General Catalog A15-19, Table 13)",
+    "N/µm: Spindle(..., stiffness=)); x.screw's motor's holding stiffness (the stiff end holds only if it is over "
+    "0.186N·m/rad: Nema(..., holding=))",
+    "play, apart: x.screw's nut ≤ 50µm (THK General Catalog A15-19, Table 13); y.plate on y.bed's rails ≤ 3µm (Hiwin "
+    "Z0's clearance); x.z.plate on x.z.bed's rails ≤ 3µm (Hiwin Z0's clearance)",
     "decides: left and x.z.cutter together (at their stiff ends they settle the straddle, the soft end then 78.7µm; "
     "no one of them alone does): left: a thicker plate, or supports along its edges; test: a dial on the plate under "
-    "a known load",
+    "a known load; …",
     "terms: 13 derived, 1 typical, 8 unverified, 9 bounded, 2 omitted; outer bounds a mechanism at x.plate -150mm, "
     "y.plate -150mm, x.z.plate -40mm (pinned) to 0.87 N/µm (rigid)",
     "first mode along x ≤ 37.7Hz (Rayleigh, an upper bound)",
-    "stays closed: the joint left–x.bed (4 M5) with ≥ 53N a screw",
+    "stays closed: the joint left–x.bed (4 M5) with ≥ 53N a screw; the joint x.mplate–x.bed (4 M5) with ≥ 43.2N a "
+    "screw; the joint x.z.bed–x.plate (4 M5) with ≥ 35N a screw; ...: screw_fits(..., torque=)",
 )
 CROSS = "cross: 9.13µm across it at the centre (15%)"  # the same report, along y
 COUPON_ARM = 200.0  # mm: the bracket coupon's arm
@@ -102,12 +107,14 @@ def stiffness_text() -> str:
         "sliding joints.",
         "  A slide with nothing driving it, loaded along its rails, is a mechanism: at the stiff end the check fails",
         "  (bad-load, \"declare its drive\": a mech.BallScrewPair in the same model); at the soft end that end reads",
-        "  \"a mechanism at <pose>\" and the check never passes. A belt-driven slide is refused (bad-load): a belt's",
+        "  \"a mechanism at <pose>\" and the check never passes at its soft end: a straddle at best (warned,",
+        "  stiffness-straddles). A belt-driven slide is refused (bad-load): a belt's",
         "  spring is R3's (R2 spec §10); check its frame with holds(...) and its belt with mech.belt_ok.",
         "",
         "The springs",
-        "  Guides: each carriage on its rail, radial from Hiwin's rigidity at its preload class (Z0, Z1, ZF,",
-        f"  \"unbranded\"), lateral {lat:g}x and reverse-radial {GUIDE_REVERSE[1]:g}x ({lat_soft:g} to {lat_stiff:g}: "
+        "  Guides: each carriage on its rail, radial from Hiwin's rigidity at its preload class (Z0, Z1,",
+        f"  \"unbranded\"; ZF on a spec of your own, a clearance class: no preload), lateral {lat:g}x and reverse-radial "
+        f"{GUIDE_REVERSE[1]:g}x ({lat_soft:g} to {lat_stiff:g}: "
         "NSK, Rexroth, Schneeberger); the radial",
         f"  row, roll k̄·r² and pitch k̄·L²/12 at their mean k̄ = {PUSH_PULL[1]:g}x ({PUSH_PULL[0]:g} to "
         f"{PUSH_PULL[2]:g}: a block's rows push and pull),",
@@ -173,7 +180,8 @@ def stiffness_text() -> str:
         "  The head: the verdict, the pose, the band in N/µm and in µm at the load (stiff end–soft end, its centre)",
         "  and the target. The verdict, at each direction (x, y, z) over the poses: passes even at the soft end; fails",
         "  even at the stiff end (fails); else straddles (passes, warning stiffness-straddles). A soft end that is a",
-        "  mechanism at some pose reads \"a mechanism at <pose>\" and never passes.",
+        "  mechanism at some pose reads \"a mechanism at <pose>\" and never passes at its soft end: a straddle at",
+        "  best, warned.",
         "  1. to 5.: the terms ranked by their share of the tip's compliance (strain energy) at the centre, each with",
         "  its kind and its own µm band, stiff end to soft; the record carries every term. The kinds: "
         f"{', '.join(KINDS)}; every term in the record has its kind, its band and its source, and no stiffness is "

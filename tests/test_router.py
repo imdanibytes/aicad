@@ -646,3 +646,15 @@ def test_the_docstrings_tip_numbers_are_the_builds(router):
         assert all(n in load for n in numbers), (numbers, load)
     play = re.search(r"play alone, (\d+)µm", aluminium.message)[1]
     assert f"play alone, {play}µm along each (the nut's 50, the guides' Z0 3 + 3)" in doc
+
+
+def test_the_examples_guide_counts_its_allowed_warnings(router):
+    """Final review m5 (R2 fix H2): the examples guide said eight warnings allowed, five short-engagement; the build
+    allows ten (one chain-separator, two stiffness-straddles, seven short-engagement), `--brief` merging them into
+    eight rows. The guide's count is the build's."""
+    allowed = [d for d in router.diagnostics if d.level == "warning" and d.suppressed_reason]
+    counts = {code: sum(1 for d in allowed if d.code == code) for code in ALLOWED}
+    assert counts == {"chain-separator": 1, "stiffness-straddles": 2, "short-engagement": 7}, counts
+    guide = " ".join((ROUTER.parent.parent / "docs" / "guide" / "examples.md").read_text(encoding="utf-8").split())
+    assert (f"Its {len(router.checks)} checks pass, its ten warnings allowed" in guide and len(allowed) == 10
+            and "seven short-engagement on four joints" in guide), (len(router.checks), len(allowed))

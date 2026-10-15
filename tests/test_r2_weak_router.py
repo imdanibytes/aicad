@@ -186,17 +186,22 @@ def test_the_help_pages_worked_example_is_these_builds(weak, two_z, after):
 
 
 def test_the_help_pages_report_is_the_routers(after):
-    """R2 fix G2 (T12 I2): `aicad help stiffness` quotes the router's wood report: its runs along X (`SAMPLE`), each
-    whole and in order, its cross line along Y (`CROSS`), and the pass's soft end along Y (`WORKED["router_soft"]`)."""
+    """R2 fix G2 (T12 I2): `aicad help stiffness` quotes the router's wood report: its lines along X (`SAMPLE`), in
+    order, each a whole line of the report (final review m6: three were cut, though the page said whole) or, ending
+    in "…", the start of one; its cross line along Y (`CROSS`), and the pass's soft end along Y
+    (`WORKED["router_soft"]`)."""
     from aicad.structure.stiffness_help import CROSS, SAMPLE, WORKED
 
     flat = " ".join(after.message.split())
     x, y = flat[:flat.index("along y at ")], flat[flat.index("along y at "):flat.index("along z at ")]
+    lines = [" ".join(line.split()) for line in after.message[:after.message.index("along y at ")].splitlines()]
     at = 0
     for run in (" ".join(r.split()) for r in SAMPLE):
-        found = x.find(run, at)
-        assert found >= 0, run
-        at = found + len(run)
+        cut = run.endswith("…")
+        found = next((i for i in range(at, len(lines))
+                      if (lines[i].startswith(run[:-1].rstrip()) if cut else lines[i] == run)), None)
+        assert found is not None, run
+        at = found + 1
     assert CROSS in y, y
     soft = float(y.split(" N/µm (")[1].split("µm–")[1].split("µm")[0])
     assert soft == pytest.approx(WORKED["router_soft"], rel=0.05), soft
@@ -276,3 +281,12 @@ def test_the_routers_cutter_comparison_is_these_builds(before, after, fast, low_
             f"is the move that counts (Y {h['after']['y']['stiff']} to {h['after']['y']['soft']}µm, a pass)"]
     assert not [text for text in said if text not in weak_doc], [text for text in said if text not in weak_doc]
     assert all(w[axis]["soft"].startswith("a mechanism at ") for axis in "yz"), (w["y"], w["z"])
+
+
+def test_the_weak_routers_docstring_says_whole_designs_are_compared():
+    """Final review m19: its docstring said its design moves are "tried one at a time"; the test above swaps whole
+    designs (TwoZRails, the strong router), as its own later sentences and the help say."""
+    text = " ".join((Path(__file__).parent.parent / "examples" / "router" / "variants" / "weak_router.py")
+                    .read_text(encoding="utf-8").split('"""')[1].split())
+    assert "tried one at a time" not in text and "not one move at a time" in text, text[:300]
+    assert "compared, whole designs against it" in text

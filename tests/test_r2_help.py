@@ -239,3 +239,26 @@ def test_find_finds_the_page_first(words):
 def test_find_reaches_the_page(words):
     """T12 m6: "deflection" and "tolerance" reach the page (they went to help structure and help belts only)."""
     assert "help stiffness" in {hit["source"] for hit in find(words)["hits"]}, words
+
+
+# --- Batch H2 (final review m1, I2; after-probe stuck points 5 and 7) -------------------------------------------------
+
+
+def test_the_page_says_a_soft_end_mechanism_straddles_at_best():
+    """Final review m1: the check passes a soft end that is a mechanism as a straddle (warned), never "never passes"."""
+    text = _flat(stiffness_text())
+    assert text.count("never passes at its soft end: a straddle at best") == 2, text
+    assert "and the check never passes. " not in text and "and never passes. " not in text
+
+
+def test_help_addressing_says_holes_left_empty_are_no_fastening():
+    text = _flat(addressing_text())
+    assert "A part a target screw is driven into or clamps is never taken off" in text
+    assert "reach(..., empty=[self.spoil.clamp])" in text
+
+
+def test_help_lints_says_how_through_channels_fillets_and_setups_read():
+    text = _flat(topic_text("lints"))
+    assert "and so is a fillet beside such a floor (past 4 x the pocket-depth rule reads that floor instead)" in text
+    assert "a run through the part counts only within 4 x its width); a round bottom's lowest line is its floor" in text
+    assert "naming what needs each setup: the features whose faces (or floor edges) it alone of them reaches" in text

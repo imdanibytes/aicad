@@ -29,8 +29,9 @@ from OCP.TopoDS import TopoDS
 from OCP.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Pln, gp_Pnt
 
 OCCT = getattr(OCP, "__version__", "unknown")
-FIXED = (f"OCCT-056 appears fixed in this OCCT version ({OCCT}): re-check src/aicad/kernel/sections.py:_loop_offset "
-         "(it checks each loop's offset by its area and lays it again on the plane turned over) and the catalog entry")
+FIXED = (f"OCCT-056 appears fixed in this OCCT version ({OCCT}): re-check src/aicad/kernel/sections.py:_loops_core "
+         "(a round loop is offset exactly, `_disc`; any other taken only at its exact offset area, `_loop_offset`) "
+         "and the catalog entry")
 
 
 def _area(shape) -> float:

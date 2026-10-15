@@ -16,7 +16,7 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 from OCP.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Pln, gp_Pnt
 
-from aicad.kernel.sections import _core, _loops_core, _plausible, region
+from aicad.kernel.sections import _core, _loops_core, _plausible, props, region
 from aicad.structure import member_bands as mb
 
 
@@ -229,3 +229,103 @@ def test_a_holed_faces_core_is_the_true_core_at_any_pinch(drawn):
     if len(holes) == 1:
         core = _core(face, t)
         assert core is None or abs(_net(core) - true) <= tol, (_net(core), true)
+
+
+def _dumbbell(g, L, H, n):
+    """A dumbbell outline: lobes L x H, their inner sides 2g apart, joined by a neck n wide (OCCT-036's shape)."""
+    return [(-g - L, -H / 2), (-g, -H / 2), (-g, -n / 2), (g, -n / 2), (g, -H / 2), (g + L, -H / 2), (g + L, H / 2),
+            (g, H / 2), (g, n / 2), (-g, n / 2), (-g, H / 2), (-g - L, H / 2)]
+
+
+@st.composite
+def _necked_faces(draw):
+    """R2 fix C3 (fix-C2-rereview C1, I1): a dumbbell outline at any wall (0.2 to 6, half of them about its neck),
+    with up to two holes in its lobes, round (r 0.2 to 1, a tap drill or a pin hole, or 1 to 5) or a slot (r 0.2 to
+    3), clear of the neck's corners, read flat or sliced from a prism turned any way (the build's own path)."""
+    g, L, H = draw(st.floats(1.0, 12.0)), draw(st.floats(8.0, 20.0)), draw(st.floats(10.0, 24.0))
+    n = draw(st.floats(0.6, min(8.0, H - 2.0)))
+    t = draw(st.one_of(st.floats(0.2, 6.0), st.floats(0.35 * n, 0.65 * n)))
+    holes = []
+    for _ in range(draw(st.integers(0, 2))):
+        kind = draw(st.sampled_from(["circle", "tiny", "slot"]))
+        r = draw(st.floats(0.2, 1.0) if kind == "tiny" else st.floats(1.0, 5.0) if kind == "circle" else
+                 st.floats(0.2, 3.0))
+        length = draw(st.floats(0.5, 6.0)) if kind == "slot" else 0.0
+        side, fx, fy = draw(st.sampled_from([-1.0, 1.0])), draw(st.floats(0.0, 1.0)), draw(st.floats(-1.0, 1.0))
+        reach = r + length / 2
+        lo, hi = g + L - reach - 0.05, g + 2 * t + reach + 0.05  # inside the lobe, its grown loop clear of the neck's
+        assume(hi <= lo and H / 2 - reach - 0.05 > 0)  # four corners (the round-cornered offset's are exact there)
+        cx, cy = side * (hi + fx * (lo - hi)), fy * (H / 2 - r - 0.05)
+        holes.append(("tiny" if kind == "tiny" else kind, r, length, cx, cy))
+    assume(all(math.hypot(a[3] - b[3], a[4] - b[4]) > a[1] + a[2] / 2 + b[1] + b[2] / 2 + 0.05
+               for i, a in enumerate(holes) for b in holes[i + 1:]))
+    quaternion = st.tuples(*[st.floats(-1.0, 1.0)] * 4).filter(lambda q: sum(x * x for x in q) > 0.01)
+    turn = draw(st.one_of(st.none(), quaternion))
+    return g, L, H, n, tuple(holes), t, turn
+
+
+def _hole_loop(h, grow=0.0, hole=False):
+    from tests.structure.test_r2_core import circle, slot
+
+    kind, r, length, cx, cy = h
+    return circle(r + grow, cx, cy, hole) if kind != "slot" else slot(cx, cy, length, r + grow, hole)
+
+
+def _necked_truth(g, L, H, n, holes, t) -> list:
+    """The true cores, by booleans on analytic loops: the outline's mitred offset (past the neck, n ≤ 2t, its two
+    lobes each inset by t; short of it the dumbbell (g + t, L − 2t, H − 2t, n − 2t)) less each hole grown by t; and,
+    short of the neck, the same with its four reflex corners rounded ((4 − π)t² more: `GeomAbs_Arc`'s, which
+    `_loop_offset` takes where OCCT will not mitre, OCCT-036)."""
+    from tests.structure.test_r2_core import polygon
+
+    def rect(x0, x1):
+        return BRepBuilderAPI_MakeFace(polygon([(x0, -H / 2 + t), (x1, -H / 2 + t), (x1, H / 2 - t), (x0, H / 2 - t)]),
+                                       True).Face()
+
+    if L <= 2 * t or H <= 2 * t:
+        return [0.0]
+    if n <= 2 * t:
+        pieces = [rect(-g - L + t, -g - t), rect(g + t, g + L - t)]
+    else:
+        pieces = [BRepBuilderAPI_MakeFace(polygon(_dumbbell(g + t, L - 2 * t, H - 2 * t, n - 2 * t)), True).Face()]
+    area = 0.0
+    for piece in pieces:
+        for h in holes:
+            piece = BRepAlgoAPI_Cut(piece, BRepBuilderAPI_MakeFace(_hole_loop(h, t), True).Face()).Shape()
+        area += props(piece)[0]
+    return [area] if n <= 2 * t or (H - n) / 2 <= t else [area, area + (4 - math.pi) * t * t]
+
+
+@example((10.0, 15.0, 16.0, 2.0, (("circle", 3.0, 0.0, -17.5, 0.0),), 1.6, None))  # I1: −19.8% at t 2 (OCCT-061)
+@example((6.0, 14.0, 16.0, 2.0, (("tiny", 1.0, 0.0, -13.0, 0.0),), 1.2, (0.3, -0.5, 0.7, 0.2)))  # C1: r1, turned
+@example((6.0, 14.0, 16.0, 4.0, (("tiny", 0.5, 0.0, 15.0, 2.0), ("slot", 0.4, 3.0, -16.0, -3.0)), 0.4, None))
+@given(_necked_faces())
+def test_a_necked_or_small_bored_faces_core_is_the_true_core(drawn):
+    """R2 fix C3: against an independent truth, a dumbbell's core is right however its walls meet its neck (I1: the
+    loops took OCCT's self-crossing loop past it, OCCT-061, −37% to +39% at walls ≤ 2.4), and a small round hole never
+    crashes the read (C1: every round hole of r ≤ 1 laid turned over segfaulted, OCCT-060), flat or sliced."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+    from OCP.BRepCheck import BRepCheck_Analyzer
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism
+    from OCP.gp import gp_Quaternion, gp_Trsf, gp_Vec
+
+    from aicad.kernel.sections import slice_regions
+    from tests.structure.test_r2_core import face, polygon
+
+    g, L, H, n, holes, t, turn = drawn
+    f = face(polygon(_dumbbell(g, L, H, n)), [_hole_loop(h, hole=True) for h in holes])
+    assume(BRepCheck_Analyzer(f).IsValid())
+    if turn is None:
+        secs = [region(f, np.array([0.0, 0.0, 1.0]), walls_t=t, phi=0.5)]
+    else:
+        q = gp_Quaternion(*turn)
+        q.Normalize()
+        trsf = gp_Trsf()
+        trsf.SetRotation(q)
+        prism = BRepBuilderAPI_Transform(BRepPrimAPI_MakePrism(f, gp_Vec(0, 0, 10)).Shape(), trsf, True).Shape()
+        axis = gp_Dir(0, 0, 1).Transformed(trsf)
+        secs = slice_regions(prism, (axis.X(), axis.Y(), axis.Z()), 5.0, t, 0.5)
+    core = sum((s.area - s.area_eff) / 0.5 for s in secs)
+    truths = _necked_truth(g, L, H, n, holes, t)
+    assert any(abs(core - true) <= max(0.005 * true, 0.05) for true in truths), (
+        [s.core for s in secs], core, truths)

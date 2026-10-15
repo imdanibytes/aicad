@@ -164,8 +164,10 @@ def test_a_holed_faces_core_agrees_with_the_exact_offset_area_to_its_numerics():
 
 
 def test_a_holed_face_is_read_loop_by_loop_first():
-    """The loops are the trusted reading (no wrong one in the re-review's 3,000 trials nor C2's 11,399 faces) and the
-    faster (0.5 to 1.4ms against 1.0 to 2.4ms): a holed face reads "loops"; a hole-free face still "offset"."""
+    """The loops are the first reading (R2 fix C2: faster, 0.5 to 1.4ms against 1.0 to 2.4ms, and never the
+    whole-face offset OCCT-059 crashes on; R2 fix C3: not "never wrong", as C2 said: past an outline's neck OCCT's
+    loop offsets were, OCCT-061, so a loop is offset only short of its necks): a holed face reads "loops"; a
+    hole-free face still "offset"."""
     holed = face(polygon([(-30, -15), (30, -15), (30, 15), (-30, 15)]), [circle(5, 4, 2, hole=True)])
     assert region(holed, Z, walls_t=1.2, phi=0.5).core == "loops"
     plain = face(polygon([(-30, -15), (30, -15), (30, 15), (-30, 15)]), [])
@@ -227,14 +229,225 @@ def test_walls_past_a_round_outlines_radius_leave_no_core():
 
 def test_a_holed_face_no_reading_can_take_is_refused_naming_the_part_and_the_fix(monkeypatch):
     """With neither the loops nor the whole face read, a holed face's core was its equivalent rectangle's, which
-    means nothing for a hollow section (OCCT-048's entry): refused, `feature-failed`, naming the part, the section
-    and what to do."""
+    means nothing for a hollow section (OCCT-048's entry): refused, `feature-failed`, naming the part, its line, the
+    section and a fix that works: the profile's infill at its most, 1 (R2 fix C3, fix-C2-rereview I2: `infill = 100`
+    is refused by the profile, which takes over 0 and at most 1)."""
     f = face(polygon([(-30, -15), (30, -15), (30, 15), (-30, 15)]), [circle(5, 4, 2, hole=True)])
     monkeypatch.setattr(sections, "_loops_core", lambda face, t: None)
     monkeypatch.setattr(sections, "_core", lambda face, t: None)
+    monkeypatch.setattr(sections, "_eroded", lambda face, t: None)
     with pytest.raises(AicadError) as err:
-        region(f, Z, walls_t=1.2, phi=0.5, name="frame.bracket")
+        region(f, Z, walls_t=1.2, phi=0.5, name="frame.bracket", source="parts/frame.py:12")
     assert err.value.code == "feature-failed" and err.value.path == "frame.bracket"
+    assert err.value.source == "parts/frame.py:12"
     message = err.value.message
     assert "1.2mm walls" in message and "OCCT-036" in message
-    assert "infill = 100" in message and "neck" in message
+    assert message.endswith("[fdm] infill = 1") and "infill = 100" not in message
+
+
+def test_the_refusals_fix_is_one_the_profile_takes_and_reads_the_section_solid():
+    """fix-C2-rereview I2: the fix the refusal names works: the profile takes `infill = 1` (it refused 100), its core
+    is as stiff as its walls (φ 1), and a region at φ 1 reads no core at all, so the refusal cannot recur."""
+    from aicad.profile import _bad_infill
+    from aicad.structure.data import core_stiffness
+
+    assert _bad_infill(1) is None and _bad_infill(100) is not None
+    assert core_stiffness(1).value == 1.0
+    f = face(polygon([(-30, -15), (30, -15), (30, 15), (-30, 15)]), [circle(5, 4, 2, hole=True)])
+    sec = region(f, Z, walls_t=1.2, phi=core_stiffness(1).value)
+    assert sec.core == "" and sec.area_eff == pytest.approx(sec.area)
+
+
+# --- R2 fix C3 (fix-C2-rereview C1, I1) --------------------------------------------------------------------------
+
+BAR = """
+import sys
+sys.path.insert(0, {root!r})
+from aicad.worker import quiet_fatal_signals
+quiet_fatal_signals()
+from aicad import Box, Holes, Part, build, mm
+from aicad.kernel.sections import slice_regions
+for d, side in {cases!r}:
+    class Bar(Part):
+        process = "fdm"
+        material = "petg"
+
+        def build(self):
+            self.body = Box(20 * mm, 20 * mm, 50 * mm)
+            self.bore = Holes(d * mm).through(getattr(self.body, side))
+    built = build(Bar())
+    assert built.ok, built
+    print("slicing", d, side, flush=True)
+    [s] = slice_regions(built.built.shape, (0, 0, 1), 25.0, 1.2, 0.563, "bar")
+    print("read", d, side, s.core, repr(s.area), repr(s.area_eff), flush=True)
+"""
+
+
+def test_a_printed_bar_with_a_small_bore_builds_and_reads_its_core():
+    """fix-C2-rereview C1: a printed 20 x 20 x 50 bar with a Ø2 hole drilled through from its top, sliced as a member
+    is (walls 1.2, φ 0.563, `kernel/members.py`'s call), died with SIGSEGV: the bore's loop, laid reversed (OCCT-056),
+    was laid again on its plane turned over, where OpenCascade segfaults on any circle of r ≤ 1 (OCCT-060). A round
+    loop is now offset exactly (`_disc`), never by OpenCascade: every bore from Ø0.6 to Ø2, from either end, reads
+    the exact core, the 17.6mm square less the bore grown by the walls (in a subprocess: were it to crash, pytest
+    would not die)."""
+    from pathlib import Path
+
+    root = str(Path(__file__).parents[2])
+    cases = [(2.0, "top"), (2.0, "bottom"), (1.5, "top"), (1.0, "top"), (0.6, "bottom")]
+    proc = subprocess.run([sys.executable, "-c", BAR.format(root=root, cases=cases)], capture_output=True, text=True,
+                          timeout=300, cwd=root)
+    assert proc.returncode == 0, (proc.returncode, proc.stdout[-800:], proc.stderr[-1500:])
+    reads = [line.split() for line in proc.stdout.splitlines() if line.startswith("read ")]
+    assert len(reads) == len(cases)
+    for (d, side), (_, d_, side_, how, area, area_eff) in zip(cases, reads):
+        core = 17.6 ** 2 - math.pi * (d / 2 + 1.2) ** 2
+        assert (float(d_), side_, how) == (d, side, "loops")
+        assert float(area) == pytest.approx(400 - math.pi * d * d / 4, rel=1e-6)
+        assert float(area_eff) == pytest.approx(float(area) - (1 - 0.563) * core, rel=1e-6)
+
+
+def test_a_round_loop_is_offset_exactly_never_by_opencascade(monkeypatch):
+    """C1's fix: a disc's outline and every round hole are offset analytically (a circle grown or shrunk by t is the
+    circle r ± t), so `_offset` never sees one (OCCT-056, OCCT-060); an r0.5 hole in a plate, an r1 one, a disc with
+    a square hole and a disc with an r0.3 hole each read their exact core."""
+    seen = []
+    real = sections._offset
+
+    def spy(f, t, join=sections.GeomAbs_Intersection):
+        seen.append([sections._circle(w) for w in sections._wires(f)])
+        return real(f, t, join)
+
+    monkeypatch.setattr(sections, "_offset", spy)
+    plate = polygon([(-30, -15), (30, -15), (30, 15), (-30, 15)])
+    t = 1.2
+    for f, exact in ((face(plate, [circle(0.5, 4, 2, hole=True)]), 57.6 * 27.6 - math.pi * 1.7 ** 2),
+                     (face(polygon([(-30, -15), (30, -15), (30, 15), (-30, 15)]), [circle(1.0, -20, 9, hole=True)]),
+                      57.6 * 27.6 - math.pi * 2.2 ** 2),
+                     (face(circle(20), [square(3, 2, 2, 0.0, hole=True)]), math.pi * 18.8 ** 2 - 6.4 ** 2),
+                     (face(circle(20), [circle(0.3, 5, 5, hole=True)]), math.pi * (18.8 ** 2 - 1.5 ** 2))):
+        sec = region(f, Z, walls_t=t, phi=0.5)
+        assert sec.core == "loops" and core_of(sec) == pytest.approx(exact, rel=1e-6)
+    assert seen and all(c is None for loops in seen for c in loops)  # the plates' and the square's loops only
+
+
+def _dumbbell_truth(t: float, holes=((3.0, -13.0, 0.0),)) -> float:
+    """DUMBBELL past its neck (t ≥ 1): its two 14 x 16 lobes each shrunk to (14 − 2t) x (16 − 2t) (the mitred
+    offset's corners at the neck fall outside them), less each round hole (r, cx, cy) grown to r + t inside a lobe."""
+    return 2 * (14 - 2 * t) * (16 - 2 * t) - sum(math.pi * (r + t) ** 2 for r, _, _ in holes)
+
+
+@pytest.mark.parametrize("t", [1.2, 1.6, 1.9])
+def test_a_necked_outline_is_read_by_its_erosion_past_the_neck(t):
+    """fix-C2-rereview I1: past the dumbbell's 2mm neck, `_loop_offset` laid its outline turned over, where OCCT's
+    mitred offset is done with ONE self-crossing loop (OCCT-061), and took it: −19.8% at t 2 with an r3 hole. A loop
+    is now offset only short of its necks (`_necked`), so the loops refuse it and the face is eroded by booleans
+    (`_eroded`): the two lobes less the grown hole, exact."""
+    f = face(polygon(DUMBBELL), [circle(3, -13, 0, hole=True)])
+    assert _loops_core(f, t) is None
+    sec = region(f, Z, walls_t=t, phi=0.5)
+    assert sec.core == "erosion"
+    assert core_of(sec) == pytest.approx(_dumbbell_truth(t), rel=1e-6)
+
+
+def test_a_hole_free_dumbbell_is_eroded_never_read_as_its_rectangle():
+    """fix-C2-rereview Minor 4: a hole-free face OCCT will not offset (OCCT-036's dumbbell) fell to its equivalent
+    rectangle's core (+2% to +11% stiff at walls 0.2 to 0.9 in the re-review's sweep, far more past them); it is
+    eroded now: past its neck, the two lobes exactly; short of it, the mitred dumbbell (lobes and neck inset by t, its
+    four reflex corners mitred)."""
+    f = face(polygon(DUMBBELL), [])
+    sec = region(f, Z, walls_t=1.6, phi=0.5)
+    assert sec.core == "erosion" and core_of(sec) == pytest.approx(2 * 10.8 * 12.8, rel=1e-6)
+    sec = region(f, Z, walls_t=0.4, phi=0.5)
+    inset = 2 * 13.2 * 15.2 + (12 + 0.8) * (2 - 0.8)  # the lobes inset by t; the neck 1.2 wide, 0.4 into each lobe
+    assert sec.core == "erosion" and core_of(sec) == pytest.approx(inset, rel=1e-6)
+
+
+def test_a_loop_necks_where_its_offset_eats_a_gap_narrower_than_twice_the_walls():
+    """`_necked`: DUMBBELL's 2mm neck at walls of 1 and over (not 0.9); a 1mm-wide slot hole grown by 1.2 never (the
+    gap between its sides is the hole, not material); a C-shaped hole whose arms close to 1mm across material, grown
+    by 0.6; a rounded plate whose r0.5 corners collapse under walls of 1.2 shrinking (not growing)."""
+    from aicad.kernel.sections import _necked
+
+    db = polygon(DUMBBELL)
+    assert not _necked(db, 0.9, False, Z) and _necked(db, 1.05, False, Z) and _necked(db, 1.6, False, Z)
+    assert not _necked(slot(0, 0, 10, 0.5, hole=True), 1.2, True, Z)
+    c_hole = polygon([(0, 0), (10, 0), (10, 2), (2, 2), (2, 8), (10, 8), (10, 10), (0, 10)], hole=True)
+    assert not _necked(c_hole, 0.6, True, Z)  # the material in its mouth is 6mm across
+    tongue = polygon([(0, 0), (10, 0), (10, 4.5), (2, 4.5), (2, 5.5), (10, 5.5), (10, 10), (0, 10)], hole=True)
+    assert _necked(tongue, 0.6, True, Z)  # the material in its mouth is 1mm across: grown by 0.6 it is eaten
+    plate = _rounded(30, 20, 0.5)
+    assert _necked(plate, 1.2, False, Z) and not _necked(plate, 1.2, True, Z) and not _necked(plate, 0.4, False, Z)
+
+
+def _rounded(w, h, r):
+    """A w x h rectangle about the origin with corners rounded to `r`."""
+    x, y = w / 2, h / 2
+    k = r * (1 - 1 / math.sqrt(2))
+    p = [(-x + r, -y), (x - r, -y), (x - k, -y + k), (x, -y + r), (x, y - r), (x - k, y - k), (x - r, y), (-x + r, y),
+         (-x + k, y - k), (-x, y - r), (-x, -y + r), (-x + k, -y + k)]
+    g = [gp_Pnt(a, b, 0) for a, b in p]
+    made = BRepBuilderAPI_MakeWire()
+    for k in range(0, 12, 3):
+        made.Add(BRepBuilderAPI_MakeEdge(g[k], g[k + 1]).Edge())
+        made.Add(BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(g[k + 1], g[k + 2], g[(k + 3) % 12]).Value()).Edge())
+    return made.Wire()
+
+
+def test_a_core_that_comes_within_the_walls_or_loses_a_piece_is_refused():
+    """`_core_ok`, the check every reading's pieces pass: the face itself (a cutter dropped: its hole's loop inside
+    the pieces) and the eroded dumbbell less one lobe (a piece dropped: under the least core the walls can leave,
+    A − t·P − t²·Σ, 237.76 here) are refused; the true pieces pass."""
+    from aicad.kernel.sections import _core_ok, _least_core
+
+    f = face(polygon(DUMBBELL), [circle(3, -13, 0, hole=True)])
+    t = 1.6
+    assert _least_core(face(polygon(DUMBBELL), []), t) == pytest.approx(472 - t * 140 - 4 * t * t)
+    pieces = sections.faces_of(BRepAlgoAPI_Cut(BRepBuilderAPI_MakeFace(polygon([(-18.4, -6.4), (-7.6, -6.4),
+                                                                                   (-7.6, 6.4), (-18.4, 6.4)]),
+                                                                          True).Face(),
+                                               BRepBuilderAPI_MakeFace(circle(4.6, -13, 0), True).Face()).Shape())
+    pieces.append(BRepBuilderAPI_MakeFace(polygon([(7.6, -6.4), (18.4, -6.4), (18.4, 6.4), (7.6, 6.4)]), True).Face())
+    assert _core_ok(f, t, pieces)
+    assert not _core_ok(f, t, [f])
+    assert not _core_ok(f, t, pieces[:-1])
+
+
+def test_a_members_refusal_is_at_its_parts_line(monkeypatch):
+    """fix-C2-rereview I2 (and Minor 3): the refusal had no source line; a member's slices now carry its part's
+    (`source_of`, the line `kernel/members.py` passes), so a printed member no reading takes is refused there."""
+    from aicad import Box, Holes, Part, build, mm
+    from aicad.core.part import source_of
+    from aicad.kernel.members import build_member
+    from aicad.structure.frame import Frame
+
+    class Plate(Part):
+        process = "fdm"
+
+        def build(self):
+            self.body = Box(60 * mm, 30 * mm, 40 * mm)
+            self.bore = Holes(10 * mm).through(self.body.top)
+
+    built = build(Plate()).built
+    for name in ("_loops_core", "_core", "_eroded"):
+        monkeypatch.setattr(sections, name, lambda face, t: None)
+    with pytest.raises(AicadError) as err:
+        build_member(Frame(), built, 1500.0, [(0, 0, 0), (0, 0, 40)], walls_t=1.2, phi=0.563)
+    assert err.value.code == "feature-failed" and err.value.source == source_of(built.part)
+    assert err.value.source.startswith(__file__)
+
+
+def test_an_ellipses_core_is_eroded_on_arcs_and_never_refused_where_its_walls_fill_it():
+    """`_eroded` on a curve neither a line nor an arc (an ellipse 12 x 5 with an r1.5 hole at (4, 0)): the curve as
+    64 three-point arcs (`_arcs`), 23.561mm² at walls of 3 (shapely's buffer of the same ellipse: 23.561; its 64
+    chords read 23.465, and 512 took 27s); at walls of 5.2 to 6, past its half-width, the one boolean with every
+    cutter left a piece where they overlap, which `_core_ok` refuses, so the next boolean reads it: empty."""
+    from OCP.gp import gp_Elips
+
+    ellipse = BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(gp_Elips(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), 12,
+                                                                       5)).Edge()).Wire()
+    f = face(ellipse, [circle(1.5, 4, 0, hole=True)])
+    sec = region(f, Z, walls_t=3.0, phi=0.5)
+    assert sec.core == "erosion" and core_of(sec) == pytest.approx(23.561, abs=2e-3)
+    for t in (5.2, 5.5, 6.0):
+        sec = region(f, Z, walls_t=t, phi=0.5)
+        assert sec.core == "erosion" and sec.area_eff == pytest.approx(sec.area)

@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from OCP.gp import gp_Vec
 
+from aicad.core.part import source_of
 from aicad.kernel.evaluate import Built
 from aicad.kernel.sections import slice_regions, stations
 from aicad.kernel.units import uname
@@ -225,7 +226,8 @@ def build_member(frame: Frame, b: Built, e: float, attach, *, walls_t: float = 0
         sec = catalog(b.part)
         raw = [(s, w, [catalog_region(b, sec, axis, s)]) for s, w in stations(b.shape, axis, n)]
     else:
-        raw = [(s, w, slice_regions(b.shape, axis, s, walls_t, phi, m.name)) for s, w in stations(b.shape, axis, n)]
+        raw = [(s, w, slice_regions(b.shape, axis, s, walls_t, phi, m.name, source_of(b.part)))
+               for s, w in stations(b.shape, axis, n)]
     m.slices = len(raw)
     m.groups = _group(raw, axis)
     links: dict = {}

@@ -147,22 +147,31 @@ def member_turn(beams: list, nodes: list, rows) -> tuple:
     return tuple(out)
 
 
-def bounded(words: str, held: tuple, turn: tuple, member: str) -> Band:
+def bounded(words: str, held: tuple, turn: tuple, member: str, loop: dict | None = None) -> Band:
     """An unclassified joint, "bounded, not modelled": rigid at its stiff end; at its soft end, about each row E1's
     pinned bound frees (a row of screws free about its line, one screw every way: `held` is what it still holds),
     EN 1993-1-8's nominally pinned limit S·L/(E·I) = 0.5 over `member` (the member it joins), `turn` that member's
     own rotational stiffness about the joint's rows (n, u, v; `member_turn`), labelled typical; its centre the middle
     of its compliance. Never rigid at its soft end, never pinned inside the band (R2 fix C, T4 I3): pinned only in the
-    outer pinned bound, where it may be a mechanism; a straddle it decides says "stiffen it or test it". Where no
-    member can scale it (no member on the loop, a `turn` of 0; a member with no beams, `member_turn`'s inf) it is
-    pinned at its soft end, E1's pinned bound, the soft side, and says why (R2 fix C2). EN 1993-1-8 classifies bending
-    only: one screw frees every way, so one row is the member's torsion (G·J/L), and that reading is aicad's
-    extension, said so."""
+    outer pinned bound, where it may be a mechanism; a straddle it decides says "stiffen it or test it". Where `turn`
+    cannot scale a freed row (no member joined, a `turn` of 0; a member with no beams, `member_turn`'s inf), the
+    softest of the `loop`'s members (each name's `member_turn`) that can scales it, said so, as R2 fix C took the
+    loop's softest member for a joint between two blocks (R2 fix C3); only where none on the loop can is it pinned at
+    its soft end, E1's pinned bound, the soft side, and says why (R2 fix C2). EN 1993-1-8 classifies bending only: one
+    screw frees every way, so one row is the member's torsion (G·J/L), and that reading is aicad's extension, said
+    so."""
     inf = math.inf
     stiff = (inf,) * 6
     freed = [d for d in range(3, 6) if d not in held]
-    unscaled = [d for d in freed if not 0 < turn[d - 3] < inf]
-    soft = tuple(inf if d in held else 0.0 if d in unscaled else PINNED_LIMIT.value * turn[d - 3] for d in range(6))
+    over, why = {}, "no member joined" if all(k <= 0 for k in turn) else f"{member} has no beams"
+    for d in freed:
+        if not 0 < turn[d - 3] < inf:
+            able = [(k[d - 3], x) for x, k in (loop or {}).items() if 0 < k[d - 3] < inf]
+            if able:
+                over[d] = min(able)
+    unscaled = [d for d in freed if not 0 < turn[d - 3] < inf and d not in over]
+    soft = tuple(inf if d in held else 0.0 if d in unscaled else PINNED_LIMIT.value * (
+        over[d][0] if d in over else turn[d - 3]) for d in range(6))
     centre = tuple(middle(inf, k) for k in soft)
     at = ", ".join(f"{soft[d] / 1e6:.3g}" for d in freed)
     if not freed:
@@ -173,7 +182,10 @@ def bounded(words: str, held: tuple, turn: tuple, member: str) -> Band:
     else:
         torsion = (" (EN 1993-1-8 classifies bending only: one screw frees the member's own torsion too, G·J/L, and "
                    "the limit there is aicad's extension)") if len(freed) == 3 else ""
-        limit = (f"rigid to EN 1993-1-8's nominally pinned limit, S·L/(E·I) = {PINNED_LIMIT.value:g} over {member} "
+        names = sorted({x for _, x in over.values()})
+        who = (f"{', '.join(names)}, the loop's softest member{'s' if len(names) > 1 else ''} ({why})" if over else
+               member)
+        limit = (f"rigid to EN 1993-1-8's nominally pinned limit, S·L/(E·I) = {PINNED_LIMIT.value:g} over {who} "
                  f"({at} kN·m/rad, typical){torsion}")
     return Band(stiff, centre, soft, "bounded", f"{words} (bounded, not modelled: {limit}; pinned only in the outer "
                                                 f"bound)", (EC3_PINNED,) if freed else ())

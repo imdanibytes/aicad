@@ -21,8 +21,8 @@ import pytest
 pytestmark = pytest.mark.crash
 
 ENTRY = "OCCT-059"
-GUARD = ("src/aicad/kernel/sections.py:region (a holed face is read loop by loop, `_loops_core`; the whole-face "
-         "offset only when a loop alone will not offset)")
+GUARD = ("src/aicad/kernel/sections.py:region (a holed face is read loop by loop, `_loops_core`, else eroded, "
+         "`_eroded`; never offset whole)")
 
 # On macOS route fatal signals straight to _exit(signum): the child exits with the signal's number instead of opening
 # a crash report dialog.

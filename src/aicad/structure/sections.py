@@ -185,7 +185,8 @@ class Section:
     boundary as points (p, q) along e1 and e2 from the centre (`edge`); `holes`, the loops inside it (a hole through
     the member: Kt); `S` and `S_eff` (∫ r rᵀ dA, 3x3); `core`, how the walls-and-infill core was found ("" none
     asked; "offset" OCCT's 2D offset; "loops" its outline offset in less its holes offset out (OCCT-048); "annulus"
-    a round's, exact; "rectangle" the equivalent rectangle's, when OCCT could offset nothing); `cite`, a catalog
+    a round's, exact; "erosion" the face less each wall's strip, by booleans, where neither offset is taken (R2 fix
+    C3: never the equivalent rectangle's, as "rectangle" was)); `cite`, a catalog
     section's sources as text (R1: the section's, its J's)."""
 
     area: float

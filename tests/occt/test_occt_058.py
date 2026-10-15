@@ -13,6 +13,7 @@ import OCP
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
 from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon,
                                 BRepBuilderAPI_MakeWire)
+from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.BRepGProp import BRepGProp
 from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
 from OCP.GeomAbs import GeomAbs_Intersection
@@ -44,6 +45,7 @@ def _disc(r):
 def test_occt_058_done_with_no_wires_while_a_crescent_remains():
     made = BRepBuilderAPI_MakeFace(gp_Pln(), _disc(20))
     made.Add(_square(7, hole=True))
+    assert BRepCheck_Analyzer(made.Face()).IsValid()  # a valid input: the lost crescent is OCCT's
     core = BRepAlgoAPI_Cut(BRepBuilderAPI_MakeFace(gp_Pln(), _disc(14.3), True).Face(),
                            BRepBuilderAPI_MakeFace(gp_Pln(), _square(12.7), True).Face()).Shape()
     g = GProp_GProps()

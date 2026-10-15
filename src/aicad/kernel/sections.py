@@ -3,37 +3,43 @@ regions as `aicad.structure.sections.Section`s: a planar face from `BRepAlgoAPI_
 plane face, its area, centroid and second moments by `BRepGProp.SurfaceProperties` (exact for the face), its class
 from its loops (a circle round a concentric circle, or none: round; holes: closed, Bredt with the wall's ∮ds/t read
 round it; else solid when convex or not thin, else thin open, ½∮t³/3 with the wall's inscribed circle read round it),
-and the core under the walls by a 2D inward offset of the face (`BRepOffsetAPI_MakeOffset`, the walls' thickness;
-OCCT-048: it refuses a face whose hole is concentric, so a round's core is an exact annulus and a refused holed
-face's core its outline offset in less its holes offset out). Measured while planning: about 4ms a slice on the
-probe plotter's parts (97 slices, 0.38s; 0.42s with the core); an open wall's slice about 12ms. R2: a holed region
-whose outline is well under its convex hull is slotted, read open, never Bredt's (spec §3); a holed face's core is
-read loop by loop first (R2 fix C2: the whole face's offset can be silently wrong, OCCT-053, OCCT-057, OCCT-058, or
-crash, OCCT-059; the loops are right and faster), the whole-face offset only its fallback, taken only when its loops
-are the face's core; aicad never retries an offset on `face.Reversed()` (OCCT-054: it offsets a hole loop the wrong
-way), grows a hole loop OCCT lays reversed (OCCT-056) by checking each loop's offset by its area, and reads "not
-done" and "done, no wires" past a hole-free face's inscribed radius alike, as an empty core (OCCT-055)."""
+and the core under the walls: the face less what a mitred inward offset by the walls' thickness takes. Measured while
+planning: about 4ms a slice on the probe plotter's parts (97 slices, 0.38s; 0.42s with the core); an open wall's
+slice about 12ms. R2: a holed region whose outline is well under its convex hull is slotted, read open, never
+Bredt's (spec §3). The core (R2 fixes C, C2, C3): a round's is an exact annulus (OCCT-048 refuses its offset); a
+holed face's is read loop by loop (`_loops_core`: its outline offset in less each hole offset out; a round loop
+offset exactly, never by OpenCascade, OCCT-056 and OCCT-060; any other loop by OCCT only short of its necks and taken
+only at its exact offset area, OCCT-036 and OCCT-061), never offset whole (OCCT-059 segfaults on one; OCCT-053,
+OCCT-057, OCCT-058 offset some wrong); a hole-free face's is its whole offset (`_core`), taken only short of a neck
+and at its exact offset area, "done, no wires" past its inscribed radius an empty core (OCCT-055); and a face either
+reading refuses is eroded by booleans (`_eroded`: the face less each edge's strip and each reflex corner's mitre, no
+offset at all), every reading's pieces checked (`_core_ok`), never an equivalent rectangle's. aicad never retries an
+offset on `face.Reversed()` (OCCT-054) nor on a loop laid turned over (OCCT-060, OCCT-061)."""
 import math
 from dataclasses import replace
 
 import numpy as np
-from OCP.BRep import BRep_Tool
+from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut
 from OCP.BRepBndLib import BRepBndLib
-from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_Transform
+from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon,
+                                BRepBuilderAPI_MakeWire, BRepBuilderAPI_Transform)
 from OCP.BRepCheck import BRepCheck_Analyzer
-from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+from OCP.BRepClass import BRepClass_FaceClassifier
+from OCP.BRepExtrema import BRepExtrema_DistShapeShape, BRepExtrema_IsVertex
 from OCP.BRepGProp import BRepGProp
 from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
 from OCP.BRepTools import BRepTools, BRepTools_WireExplorer
 from OCP.Bnd import Bnd_Box
+from OCP.GC import GC_MakeArcOfCircle
+from OCP.collections import List_TopoDS_Shape
 from OCP.GeomAbs import GeomAbs_Arc, GeomAbs_Circle, GeomAbs_Intersection, GeomAbs_Line, GeomAbs_Plane
 from OCP.GProp import GProp_GProps
-from OCP.TopAbs import TopAbs_REVERSED, TopAbs_WIRE
-from OCP.TopExp import TopExp_Explorer
-from OCP.TopoDS import TopoDS
-from OCP.gp import gp_Ax3, gp_Dir, gp_Pln, gp_Pnt, gp_Trsf, gp_Vec
+from OCP.TopAbs import TopAbs_IN, TopAbs_REVERSED, TopAbs_WIRE
+from OCP.TopExp import TopExp, TopExp_Explorer
+from OCP.TopoDS import TopoDS, TopoDS_Compound
+from OCP.gp import gp_Ax2, gp_Ax3, gp_Circ, gp_Dir, gp_Pln, gp_Pnt, gp_Trsf, gp_Vec
 
 from aicad.errors import AicadError
 from aicad.kernel.faces import edges_of, faces_of, vertices_of
@@ -194,65 +200,353 @@ def _faces_of_wires(shape) -> list:
     return out
 
 
-def _loop_offset(wire, t: float, grow: bool):
-    """One loop of a face as its own face, offset `t` out (`grow`, a hole) or in (an outline), checked by its area:
-    or None. `MakeFace(wire)` can lay a slice's hole loop on its parent's plane, normal and all: a valid FORWARD face
-    holding its wire REVERSED, whose single circle `Perform(t)` shrinks (OCCT-056: OpenCascade's, as `MakeFace(gp_Pln,
-    wire, True)` gives the same; a 20mm square tube's Ø18 bore grew to Ø15.6 at t 1.2, R2 fix C); such a face is laid
-    again on the plane turned over. Where OCCT will not mitre the loop either way (OCCT-036: a dumbbell's neck), its
-    round-cornered offset (`GeomAbs_Arc`, OCCT-036's own handling elsewhere: reflex corners rounded, −π/4·t² each
-    against the mitre's −t²) is taken (R2 fix C2)."""
+def _normal(face) -> np.ndarray:
+    """A planar face's unit normal (its plane's axis, turned for a REVERSED face)."""
+    ax = BRepAdaptor_Surface(face).Plane().Axis().Direction()
+    return np.array((ax.X(), ax.Y(), ax.Z())) * (-1.0 if face.Orientation() == TopAbs_REVERSED else 1.0)
+
+
+def _runs(wire) -> list:
+    """Each edge of `wire` in the order it runs: `(edge, curve, u0, u1)`, travelling from u0 to u1."""
+    out = []
+    walk = BRepTools_WireExplorer(wire)
+    while walk.More():
+        e = walk.Current()
+        c = BRepAdaptor_Curve(e)
+        u0, u1 = c.FirstParameter(), c.LastParameter()
+        out.append((e, c, *((u1, u0) if e.Orientation() == TopAbs_REVERSED else (u0, u1))))
+        walk.Next()
+    return out
+
+
+def _along(c, u0: float, u1: float, k: int) -> list:
+    """`k + 1` points along an edge's curve from u0 to u1, each with its unit tangent in the direction of travel."""
+    p, v = gp_Pnt(), gp_Vec()
+    sign = 1.0 if u1 >= u0 else -1.0
+    out = []
+    for u in np.linspace(u0, u1, k + 1):
+        c.D1(float(u), p, v)
+        d = np.array((v.X(), v.Y(), v.Z())) * sign
+        out.append((np.array((p.X(), p.Y(), p.Z())), d / (np.linalg.norm(d) or 1.0)))
+    return out
+
+
+def _turning(wire, normal) -> tuple[float, list]:
+    """R2 fix C3: one loop as it runs, read about `normal`: `(sense, pieces)`, `sense` +1 when the loop runs
+    counter-clockwise round its own region about `normal` (its whole turning +2π), else −1, and each piece
+    `(edge, curve, u0, u1, turning, least radius, turn at its end)`: a curved edge's turning along it (0 for a line),
+    the tightest radius it bends at (a line's inf), and the corner's turn φ from it to the next piece; each angle
+    signed with `sense` so that + bends round the loop's own region, whichever way the wire runs or its face lies."""
+    a, b = _basis(normal)  # a x b = normal: an angle read in (a, b) turns about normal
+    flat = np.c_[a, b]
+    pieces = []
+    for e, c, u0, u1 in _runs(wire):
+        kind = c.GetType()
+        samples = _along(c, u0, u1, 1 if kind == GeomAbs_Line else TURN_SAMPLES)
+        p, d = np.array([q for q, _ in samples]) @ flat, np.array([v for _, v in samples]) @ flat
+        steps = np.arctan2(d[:-1, 0] * d[1:, 1] - d[:-1, 1] * d[1:, 0], np.sum(d[:-1] * d[1:], axis=1))
+        if kind == GeomAbs_Line:
+            radius = math.inf
+        elif kind == GeomAbs_Circle:
+            radius = c.Circle().Radius()
+        else:  # each step's chord over its turn
+            chords = np.linalg.norm(np.diff(p, axis=0), axis=1)
+            bent = np.abs(steps) > 1e-12
+            radius = float(np.min(chords[bent] / np.abs(steps[bent]))) if bent.any() else math.inf
+        pieces.append((e, c, u0, u1, float(np.sum(steps)), radius, d[0], d[-1]))
+    corners = [math.atan2(p[7][0] * q[6][1] - p[7][1] * q[6][0], float(p[7] @ q[6])) for p, q in
+               zip(pieces, pieces[1:] + pieces[:1])]
+    sense = 1.0 if sum(p[4] for p in pieces) + sum(corners) >= 0 else -1.0
+    return sense, [(e, c, u0, u1, sense * along, radius, sense * corner)
+                   for (e, c, u0, u1, along, radius, _, _), corner in zip(pieces, corners)]
+
+
+def _loop_area(wire, normal, t: float, join=GeomAbs_Intersection, pieces=None) -> float:
+    """R2 fix C3: the exact area of one loop's region offset in by `t` (out when negative) with the corner `join`,
+    while no feature of it collapses (`_necked`): A − t·P + t²·C, C each corner's tan(φ/2) (φ/2 where `GeomAbs_Arc`
+    rounds it: a reflex corner offset in, a convex one out) plus half each curved edge's turning; `_offset_area`'s,
+    read from the loop alone, whichever way it runs or its face lies (OCCT-056); `pieces` its `_turning`, if read."""
+    pieces = pieces if pieces is not None else _turning(wire, normal)[1]
+    c = sum(along / 2 + (corner / 2 if join == GeomAbs_Arc and corner * t < 0 else math.tan(corner / 2))
+            for _, _, _, _, along, _, corner in pieces)
+    return props(BRepBuilderAPI_MakeFace(wire, True).Face())[0] - t * _length(wire) + c * t * t
+
+
+def _necked(wire, t: float, grow: bool, normal, pieces=None) -> bool:
+    """R2 fix C3 (fix-C2-rereview I1): whether offsetting one loop by `t` (out when `grow`) passes a neck, where its
+    exact area (`_loop_area`) no longer holds and OpenCascade has offset loops wrong (OCCT-061): a curved edge bending
+    round the material the offset eats tighter than `t` (a fillet that collapses), or two edges not next to each
+    other within 2t across that material (a dumbbell's neck, a U's arm), unless the nearest point of either is a
+    corner convex in the material (or smooth: a fillet's ends), which no wall's offset reaches from inside. `pieces`
+    its `_turning`, if read."""
+    pieces = pieces if pieces is not None else _turning(wire, normal)[1]
+    side = -1.0 if grow else 1.0
+    if any(side * along > 0 and radius <= t for _, _, _, _, along, radius, _ in pieces):
+        return True
+    edges = [p[0] for p in pieces]
+    if len(edges) < 4:
+        return False
+    convex = [TopExp.LastVertex_s(e, True) for e, *_, corner in pieces if side * corner >= -1e-9]
+    boxes = []
+    for e in edges:
+        box = Bnd_Box()
+        BRepBndLib.Add_s(e, box)
+        box.Enlarge(t)
+        boxes.append(box)
+    face = None
+    for i in range(len(edges)):
+        for j in range(i + 2, len(edges) - (1 if i == 0 else 0)):
+            if boxes[i].IsOut(boxes[j]):
+                continue
+            d = BRepExtrema_DistShapeShape(edges[i], edges[j])
+            if not d.IsDone():
+                return True
+            if d.Value() > 2 * t:
+                continue
+            for k in range(1, d.NbSolution() + 1):
+                if any(d.SupportTypeShape1(k) == BRepExtrema_IsVertex and d.SupportOnShape1(k).IsSame(v) or
+                       d.SupportTypeShape2(k) == BRepExtrema_IsVertex and d.SupportOnShape2(k).IsSame(v)
+                       for v in convex):
+                    continue
+                a, b = d.PointOnShape1(k), d.PointOnShape2(k)
+                face = face or BRepBuilderAPI_MakeFace(wire, True).Face()
+                mid = gp_Pnt((a.X() + b.X()) / 2, (a.Y() + b.Y()) / 2, (a.Z() + b.Z()) / 2)
+                inside = BRepClass_FaceClassifier(face, mid, 1e-7).State() == TopAbs_IN
+                if inside != grow:  # the gap is material the offset eats: inside an outline, outside a hole
+                    return True
+    return False
+
+
+def _disc(centre, radius: float, normal):
+    """The region of a circle of `radius` about `centre`, square to `normal`, as a face: a round loop offset exactly,
+    never by OpenCascade (OCCT-056, OCCT-060)."""
+    circle = gp_Circ(gp_Ax2(gp_Pnt(*map(float, centre)), gp_Dir(*map(float, normal))), radius)
+    return BRepBuilderAPI_MakeFace(BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(circle).Edge()).Wire(), True).Face()
+
+
+def _loop_offset(wire, t: float, grow: bool, normal) -> list | None:
+    """One loop of a face (never a circle: `_disc`) as its own face offset `t` out (`grow`, a hole) or in (an
+    outline), as faces; or None. Never past a neck (`_necked`), and taken only as ONE loop whose face is valid and
+    whose area is the exact offset area for its join (`_loop_area`, within `EXACT`): the mitred offset first, then
+    the round-cornered one (OCCT-036: some outlines never mitre). R2 fix C3: a face OCCT offsets the wrong way
+    (OCCT-056) fails the area and goes to `_eroded`; the loop is never laid again turned over, where OpenCascade
+    segfaults on a small circle (OCCT-060) and offsets a necked outline into one self-crossing loop (OCCT-061)."""
+    _, pieces = _turning(wire, normal)
+    if _necked(wire, t, grow, normal, pieces):
+        return None
     face = BRepBuilderAPI_MakeFace(wire, True).Face()
     area = props(face)[0]
-    surface = BRepAdaptor_Surface(face)
-    tries = [face]
-    if surface.GetType() == GeomAbs_Plane:
-        plane = surface.Plane()
-        turned = gp_Pln(plane.Location(), plane.Axis().Direction().Reversed())
-        made = BRepBuilderAPI_MakeFace(turned, wire, True)
-        if made.IsDone():
-            tries.append(made.Face())
+    inward = -t if grow else t
     for join in (GeomAbs_Intersection, GeomAbs_Arc):
-        for f in tries:
-            out = _offset(f, t if grow else -t, join)
-            if out is None:
-                continue
-            after = sum(props(x)[0] for x in _faces_of_wires(out))
-            if (after > area) if grow else (after < area):
-                return out
+        out = _offset(face, -inward, join)
+        if out is None or len(_wires(out)) != 1:
+            continue
+        loops = _faces_of_wires(out)
+        if len(loops) != 1 or not BRepCheck_Analyzer(loops[0]).IsValid():
+            continue
+        expected = _loop_area(wire, normal, inward, join, pieces)
+        if abs(props(loops[0])[0] - expected) <= EXACT * max(area, expected):
+            return loops
     return None
 
 
+def _cut(pieces: list, cutters: list) -> list:
+    """`pieces` (faces) less every one of `cutters`, as faces."""
+    left = []
+    for piece in pieces:
+        for cutter in cutters:
+            piece = BRepAlgoAPI_Cut(piece, cutter).Shape()
+        left += faces_of(piece)
+    return left
+
+
 def _loops_core(face, t: float) -> list | None:
-    """A holed face's core (its first reading, R2 fix C2; OCCT-048 refuses some whole, OCCT-053, OCCT-057 and OCCT-058
-    offset some wrong, OCCT-059 crashes on one): its outline offset in by `t`, less each hole offset out by `t`
-    (`_loop_offset`), as `(area, centre, S, +1)` per piece left; [] when the walls fill it (a round outline past its
-    radius, which OCCT offsets with neither join: OCCT-055); None when even a loop alone will not offset."""
+    """A holed face's core (its first reading): its outline offset in by `t`, less each hole offset out by `t`, as
+    `(area, centre, S, +1)` per piece left; [] when the walls fill it; None when a loop will not offset (a neck, or
+    OCCT's offset is not the exact one: `_loop_offset`) or the pieces fail `_core_ok`. R2 fix C3: a round loop (a
+    disc's outline, a drilled hole) is offset exactly (`_disc`), never by OpenCascade (fix-C2-rereview C1: OCCT-060
+    segfaulted on every round hole of r ≤ 1mm laid turned over, a printed bar's Ø2 bore)."""
+    normal = _normal(face)
     outer = BRepTools.OuterWire_s(face)
-    shrunk = _loop_offset(outer, t, grow=False)
-    if shrunk is None:
-        round_ = _circle(outer)
-        return [] if round_ is not None and t >= round_[0] / 2 else None
-    pieces = _faces_of_wires(shrunk)
+    round_ = _circle(outer)
+    if round_ is not None:
+        pieces = [] if t >= round_[0] / 2 else [_disc(round_[1], round_[0] / 2 - t, normal)]
+    else:
+        pieces = _loop_offset(outer, t, False, normal)
+        if pieces is None:
+            return None
     for w in _wires(face):
         if w.IsSame(outer):
             continue
-        grown = _loop_offset(w, t, grow=True)
-        if grown is None:
+        hole = _circle(w)
+        cutters = [_disc(hole[1], hole[0] / 2 + t, normal)] if hole is not None else _loop_offset(w, t, True, normal)
+        if cutters is None:
             return None
-        cutters = _faces_of_wires(grown)
-        left = []
-        for piece in pieces:
-            for cutter in cutters:
-                piece = BRepAlgoAPI_Cut(piece, cutter).Shape()
-            left += faces_of(piece)
-        pieces = left
+        pieces = _cut(pieces, cutters)
+    pieces = [f for f in pieces if props(f)[0] > 1e-9]
+    return [(*props(f), 1.0) for f in pieces] if _core_ok(face, t, pieces) else None
+
+
+def _sector(circle, u0: float, u1: float, t: float, plane) -> list:
+    """An arc of `circle` from u0 to u1 swept `t` either side along its radius, as faces: an annular sector, a sector
+    from the centre where the arc is tighter than `t`, a whole circle's as two halves."""
+    lo, hi = min(u0, u1), max(u0, u1)
+    if hi - lo >= 2 * math.pi - 1e-9:
+        return _sector(circle, lo, lo + math.pi, t, plane) + _sector(circle, lo + math.pi, lo + 2 * math.pi, t, plane)
+    ax, rho = circle.Position(), circle.Radius()
+    o, x, y = (np.array((d.X(), d.Y(), d.Z())) for d in (circle.Location(), ax.XDirection(), ax.YDirection()))
+
+    def at(r, u):
+        return gp_Pnt(*(o + r * (math.cos(u) * x + math.sin(u) * y)))
+
+    wire = BRepBuilderAPI_MakeWire()
+    wire.Add(BRepBuilderAPI_MakeEdge(gp_Circ(ax, rho + t), lo, hi).Edge())
+    if rho > t:
+        wire.Add(BRepBuilderAPI_MakeEdge(at(rho + t, hi), at(rho - t, hi)).Edge())
+        wire.Add(BRepBuilderAPI_MakeEdge(gp_Circ(ax, rho - t), lo, hi).Edge())
+        wire.Add(BRepBuilderAPI_MakeEdge(at(rho - t, lo), at(rho + t, lo)).Edge())
+    else:
+        wire.Add(BRepBuilderAPI_MakeEdge(at(rho + t, hi), gp_Pnt(*o)).Edge())
+        wire.Add(BRepBuilderAPI_MakeEdge(gp_Pnt(*o), at(rho + t, lo)).Edge())
+    return [BRepBuilderAPI_MakeFace(plane, wire.Wire(), True).Face()]
+
+
+def _polygon(points, plane):
+    made = BRepBuilderAPI_MakePolygon()
+    for p in points:
+        made.Add(gp_Pnt(*map(float, p)))
+    made.Close()
+    return BRepBuilderAPI_MakeFace(plane, made.Wire(), True).Face()
+
+
+def _arcs(c, u0: float, u1: float) -> list:
+    """An edge's curve from u0 to u1 as lines and arcs, each `(curve, u0, u1)`: a line or an arc as itself, any other
+    curve (an ellipse, a spline) as `CURVE_STEPS` arcs each through its ends and its middle (straight where those
+    are in line): the curve within O(h⁴), where its chords stray O(h²) and many more pieces slow the boolean (512
+    chords of an ellipse took 27s, 64 arcs 0.1s, R2 fix C3)."""
+    if c.GetType() in (GeomAbs_Line, GeomAbs_Circle):
+        return [(c, u0, u1)]
     out = []
-    for f in pieces:
-        area, c, S = props(f)
-        if area > 1e-9:
-            out.append((area, c, S, 1.0))
+    us = np.linspace(u0, u1, 2 * CURVE_STEPS + 1)
+    for a, m, b in zip(us[0:-1:2], us[1::2], us[2::2]):
+        p, q, r = (c.Value(float(u)) for u in (a, m, b))
+        arc = GC_MakeArcOfCircle(p, q, r)
+        bent = arc.IsDone() and arc.Value().BasisCurve().Radius() < 1e4 * p.Distance(r)  # else as good as straight
+        edge = BRepBuilderAPI_MakeEdge(arc.Value()).Edge() if bent else BRepBuilderAPI_MakeEdge(p, r).Edge()
+        piece = BRepAdaptor_Curve(edge)
+        out.append((piece, piece.FirstParameter(), piece.LastParameter()))
     return out
+
+
+def _cutters(face, t: float) -> list:
+    """R2 fix C3: what `t` of walls take from a face, as faces on its plane: each edge swept `t` either side (a line's
+    rectangle, an arc's annular sector, any other curve as arcs, `_arcs`) and, at each corner
+    reflex in the material, the mitre's kite (the corner, its two edges' normals at t, and where those offsets meet).
+    Their union with the face is exactly what a mitred offset takes (aicad's convention)."""
+    surface = BRepAdaptor_Surface(face).Plane()
+    plane = gp_Pln(surface.Location(), surface.Axis().Direction())
+    n = _normal(face)
+    outer = BRepTools.OuterWire_s(face)
+    out = []
+    for w in _wires(face):
+        sense, pieces = _turning(w, n)
+        side = sense * (1.0 if w.IsSame(outer) else -1.0)  # +1: the material lies left of the wire as it runs
+        ends = []  # each piece's (first point, first tangent, last tangent), as the wire runs
+        for _, c, u0, u1, _, _, _ in pieces:
+            for c, u0, u1 in _arcs(c, u0, u1):
+                (p, d0), (q, d1) = _along(c, u0, u1, 1)
+                if c.GetType() == GeomAbs_Circle:
+                    out += _sector(c.Circle(), u0, u1, t, plane)
+                elif np.linalg.norm(q - p) >= 1e-9:
+                    m = np.cross(n, d0) * t
+                    out.append(_polygon([p - m, q - m, q + m, p + m], plane))
+                else:
+                    continue
+                ends.append((p, d0, d1))
+        for k, (_, _, last) in enumerate(ends):
+            v, first, _ = ends[(k + 1) % len(ends)]
+            if side * math.atan2(float(np.cross(last, first) @ n), float(last @ first)) < -1e-9:
+                m1, m2 = side * np.cross(n, last), side * np.cross(n, first)  # into the material
+                out.append(_polygon([v, v + t * m1, v + t * (m1 + m2) / (1 + float(m1 @ m2)), v + t * m2], plane))
+    return out
+
+
+def _eroded(face, t: float) -> list | None:
+    """R2 fix C3: the core under `t` of walls as the face less `_cutters` (booleans, no offset: exact past a neck or a
+    pinch, where OpenCascade's offsets go wrong or crash, OCCT-053, OCCT-057 to OCCT-061), as `(area, centre, S, +1)`
+    per piece; None when no boolean's pieces pass `_core_ok`. One cut with every cutter a tool first; where its pieces
+    fail the check (an ellipse 12 x 5 with a hole, walls of 5.2 to 6: a piece left where many cutters overlap), the
+    same with a `FUZZY` value, then one cutter at a time (each read it right)."""
+    try:
+        cutters = _cutters(face, t)
+    except Exception:  # builtin-ok: a cutter OCCT will not build (Standard_Failure); refused by the caller
+        return None
+    for fuzzy in (0.0, FUZZY, None):
+        try:
+            if fuzzy is None:
+                pieces = _cut([face], cutters)
+            else:
+                op = BRepAlgoAPI_Cut()
+                op.SetArguments(_shapes([face]))
+                op.SetTools(_shapes(cutters))
+                if fuzzy:
+                    op.SetFuzzyValue(fuzzy)
+                op.Build()
+                if not op.IsDone():
+                    continue
+                pieces = faces_of(op.Shape())
+        except Exception:  # builtin-ok: a boolean OCCT will not do (Standard_Failure); the next way, else refused
+            continue
+        pieces = [f for f in pieces if props(f)[0] > 1e-9]
+        if _core_ok(face, t, pieces):
+            return [(*props(f), 1.0) for f in pieces]
+    return None
+
+
+def _shapes(shapes):
+    out = List_TopoDS_Shape()
+    for x in shapes:
+        out.Append(x)
+    return out
+
+
+def _least_core(face, t: float) -> float:
+    """The least core `t` of walls can leave a face, as though no two walls overlapped: its area less t·P (each
+    wall's strip), t²·tan(|φ|/2) for each corner reflex in the material (its mitre) and t²·|turning|/2 for each edge
+    curving round the walls (its widening)."""
+    n = _normal(face)
+    outer = BRepTools.OuterWire_s(face)
+    extra = 0.0
+    for w in _wires(face):
+        _, pieces = _turning(w, n)
+        side = 1.0 if w.IsSame(outer) else -1.0  # the material lies inside an outline, outside a hole
+        for _, _, _, _, along, _, corner in pieces:
+            extra += (math.tan(abs(corner) / 2) if side * corner < 0 else 0.0) + (
+                abs(along) / 2 if side * along < 0 else 0.0)
+    return props(face)[0] - t * sum(_length(w) for w in _wires(face)) - t * t * extra
+
+
+def _core_ok(face, t: float, pieces: list) -> bool:
+    """R2 fix C3: whether `pieces` (faces) can be the face's core under `t` of walls: each valid; nothing in them
+    nearer than `t` to any of the face's loops (a cutter or a hole's grown loop dropped leaves a hole's loop inside
+    them, or a wall uncut); and their area between `_least_core` and the face's own (a piece dropped)."""
+    if not all(BRepCheck_Analyzer(f).IsValid() for f in pieces):
+        return False
+    whole, area = props(face)[0], sum(props(f)[0] for f in pieces)
+    if area > whole + EXACT * whole or area < _least_core(face, t) - EXACT * whole:
+        return False
+    if not pieces:
+        return True
+    compound = TopoDS_Compound()
+    builder = BRep_Builder()
+    builder.MakeCompound(compound)
+    for f in pieces:
+        builder.Add(compound, f)
+    for w in _wires(face):
+        d = BRepExtrema_DistShapeShape(compound, w)
+        if not d.IsDone() or d.Value() < t * (1 - NEAR) - 1e-7:
+            return False
+    return True
 
 
 def _annulus_core(d_out: float, d_in: float, centre, normal, t: float) -> list:
@@ -291,13 +585,13 @@ def _core(face, t: float) -> list | None:
     hole-free face; None when OCCT could not offset it, or its offset may not be the core: a holed face pinched at `t`
     (`_pinched`), a loop whose face is invalid (OCCT-053's cross themselves), a holed face's offset with no wires
     (OCCT-058: done, no wires, with a crescent left), two loops touching or crossing (`_loops_apart`, OCCT-057's
-    second case), or loops whose area `_plausible` refuses (OCCT-057's first: one valid loop 4.8% too big). A holed
-    face's fallback only (`region` reads it loop by loop first): OCCT-059 crashes on one valid holed face."""
-    from OCP.BRepClass import BRepClass_FaceClassifier
-    from OCP.TopAbs import TopAbs_IN
-
+    second case), or loops whose area `_plausible` refuses (OCCT-057's first: one valid loop 4.8% too big); R2 fix C3:
+    a hole-free face whose outline necks at `t` (`_necked`). `region` asks it of a hole-free face only: OCCT-059
+    crashes on one valid holed face."""
     holed = len(_wires(face)) > 1
     if holed and _pinched(face, t):
+        return None
+    if not holed and _necked(BRepTools.OuterWire_s(face), t, False, _normal(face)):
         return None
     try:
         made = BRepOffsetAPI_MakeOffset(face, GeomAbs_Intersection)
@@ -311,7 +605,7 @@ def _core(face, t: float) -> list | None:
                 if not BRepCheck_Analyzer(f.Face()).IsValid():  # OCCT-053: its wrong loops cross themselves
                     return None
                 loops.append((f.Face(), wire))
-    except Exception:  # builtin-ok: OCCT refuses some offsets; the caller falls back to the equivalent rectangle
+    except Exception:  # builtin-ok: OCCT refuses some offsets; the caller erodes the face (`_eroded`)
         return None
     if holed and not loops:  # OCCT-058: "done, no wires" on a holed face can leave material
         return None
@@ -335,8 +629,10 @@ EXACT = 1e-3  # x the face's area: how far a holed face's offset loops may stray
 # so this absorbs numerics, and anything else (an edge or a neck collapsing) is read loop by loop (R2 fix C2, aicad's
 # tolerance; batch C's 0.03·t·P + t² took OCCT-057's single loop 4.8% too big)
 APART = 1e-6  # mm: two loops nearer than this touch (OCCT's confusion is 1e-7)
-LOOSE = (0.2, 8.0)  # x t·P, x t²: a hole-free face's band about A − t·P (Task 5's): OCCT-053 needs a hole, and a
-# hole-free face refused falls to its equivalent rectangle, so its overlapping walls keep the wider band
+NEAR = 1e-3  # x t: how much nearer than t to a face's loop a core may come (`_core_ok`; a curve's arcs in `_cutters`
+# stray from it far less at `CURVE_STEPS`; aicad's tolerance)
+FUZZY = 1e-6  # mm: the fuzzy value `_eroded`'s second boolean takes (OCCT's confusion is 1e-7; aicad's choice)
+CURVE_STEPS = 64  # arcs a curved edge other than a line or an arc takes in `_cutters` (an ellipse's, a spline's)
 
 
 def _offset_area(face, t: float) -> float:
@@ -380,32 +676,15 @@ def _plausible(face, t: float, loops: list) -> bool:
     exact t² term; P every loop's perimeter), exact while nothing collapses. OCCT can report a silently wrong single
     loop (a disc r20 with a 4 x 4 hole at (3, 2), t 0.5: one wire of 391.79mm² where the core is about 1170; an r10
     hole 5mm off centre past its pinch, t 2.6 and 3: 376 and 283 where the crescents are 453.5 and 389.6; a slot past
-    its pinch, one valid loop of 438.75 for 418.69): such a result is refused and `_loops_core` reads it (a true core
-    whose features collapse is refused too, and read loop by loop: the same core). A hole-free face keeps Task 5's
-    band, `LOOSE` about A − t·P. (R2 fix C2: batch C's 0.03·t·P + t² took OCCT-057's single loop.)"""
-    perimeter = sum(_length(w) for w in _wires(face))
+    its pinch, one valid loop of 438.75 for 418.69): such a result is refused (a true core whose features collapse is
+    refused too, and read another way: the same core). (R2 fix C2: batch C's 0.03·t·P + t² took OCCT-057's single
+    loop. R2 fix C3: a hole-free face the same, its necks refused before (`_necked`); it kept Task 5's 0.2·t·P + 8t²
+    about A − t·P while a refusal fell to its equivalent rectangle.)"""
     net = sum(sign * a for a, _, _, sign in loops)
-    if len(_wires(face)) > 1:
-        expected, band = _offset_area(face, t), EXACT * props(face)[0]
-    else:
-        expected, band = props(face)[0] - t * perimeter, LOOSE[0] * t * perimeter + LOOSE[1] * t * t
+    expected, band = _offset_area(face, t), EXACT * props(face)[0]
     if expected <= 0:
         return net <= band
     return abs(net - expected) <= band
-
-
-def _rect_core(area: float, S, normal, centre, t: float) -> list:
-    """The equivalent rectangle's core (its area and smaller I give b x h; the core (b − 2t) x (h − 2t) on the same
-    axes), when OCCT's offset fails: [] when the walls fill it."""
-    i1, i2, e1, e2 = principal(S, normal)
-    h = math.sqrt(12 * i2 / area)  # its thickness along e1 (the smaller I, about e2, is ∫(r·e1)²)
-    b = area / h  # its width along e2
-    cb, ch = b - 2 * t, h - 2 * t
-    if cb <= 0 or ch <= 0:
-        return []
-    e1, e2 = np.asarray(e1), np.asarray(e2)
-    S_core = (cb * ch ** 3 / 12) * np.outer(e1, e1) + (ch * cb ** 3 / 12) * np.outer(e2, e2)
-    return [(cb * ch, np.asarray(centre), S_core, 1.0)]
 
 
 def _slotted(outer, normal) -> bool:
@@ -422,9 +701,10 @@ def _convex(face, area: float, normal) -> bool:
     return area >= CONVEX * hull_area(np.c_[pts @ a, pts @ b])
 
 
-def region(face, normal, walls_t: float = 0.0, phi: float = 1.0, name: str = "") -> Section:
+def region(face, normal, walls_t: float = 0.0, phi: float = 1.0, name: str = "", source: str | None = None) -> Section:
     """One region of a slice as a `Section`: its integrals, its class and J, its effective section under `walls_t` of
-    walls and a core of stiffness share `phi` (`name` the part it is a slice of, for a refusal)."""
+    walls and a core of stiffness share `phi` (`name` the part it is a slice of and `source` its line, for a
+    refusal)."""
     area, c, S = props(face)
     wires = _wires(face)
     outer = BRepTools.OuterWire_s(face)
@@ -468,39 +748,37 @@ def region(face, normal, walls_t: float = 0.0, phi: float = 1.0, name: str = "")
         if kind == "round":
             core, how = _annulus_core(circle_out[0], circles_in[0][0] if circles_in else 0.0, circle_out[1], normal,
                                       walls_t), "annulus"
-        elif inner:  # R2 fix C2: loop by loop first (OCCT-053, OCCT-057 to OCCT-059), the whole face its fallback
-            core, how = _loops_core(face, walls_t), "loops"
+        else:  # R2 fix C3: a holed face loop by loop (never offset whole: OCCT-059), a hole-free one whole; else eroded
+            core, how = (_loops_core(face, walls_t), "loops") if inner else (_core(face, walls_t), "offset")
             if core is None:
-                core, how = _core(face, walls_t), "offset"
-            if core is None:  # an equivalent rectangle's core means nothing for a holed section (OCCT-048)
-                raise _unread(name, walls_t, c, normal)
-        else:
-            core, how = _core(face, walls_t), "offset"
-            if core is None:
-                core, how = _rect_core(area, S, normal, c, walls_t), "rectangle"
+                core, how = _eroded(face, walls_t), "erosion"
+            if core is None:  # never an equivalent rectangle's: it means nothing but for a rectangle (OCCT-048)
+                raise _unread(name, source, walls_t, c, normal)
         area_eff, S_eff = effective(S, area, core, phi, c)
     sec = make(area, c, normal, S, kind, j, area_eff, S_eff, _boundary(face), len(inner),
                [p for w in inner for p in _boundary(w)])
     return replace(sec, core=how) if how else sec
 
 
-def _unread(name: str, walls_t: float, centre, normal) -> AicadError:
-    """R2 fix C2: a holed section whose core under its walls no reading takes (neither its loops alone nor the whole
-    face offset), refused rather than read as its equivalent rectangle's."""
+def _unread(name: str, source: str | None, walls_t: float, centre, normal) -> AicadError:
+    """R2 fix C2, C3: a section whose core under its walls no reading takes (neither its loops' offsets nor the face's
+    erosion passes its checks), refused rather than read as its equivalent rectangle's; the fix is the profile's
+    infill at its most, 1 (`profile._bad_infill`: over 0 and at most 1), which reads the section solid, no core."""
     at = ", ".join(f"{v:.3g}" for v in np.asarray(centre, float))
     along = ", ".join(f"{v:.3g}" for v in np.asarray(normal, float))
     return AicadError(f"the core under its {walls_t:.3g}mm walls cannot be read at its section through ({at}) square "
-                      f"to ({along}): OpenCascade offsets neither the whole face nor each of its loops alone "
-                      f"(OCCT-036, OCCT-048, OCCT-059 in docs/superpowers/occt-issues.md), and an equivalent "
-                      f"rectangle's core means nothing for a holed section; read it solid with the profile's [fdm] "
-                      f"infill = 100, or reshape that section so no outline or hole has a neck narrower than twice "
-                      f"the walls ({2 * walls_t:.3g}mm)", path=name or None, code="feature-failed")
+                      f"to ({along}): neither OpenCascade's offset of each of its loops nor aicad's erosion of the "
+                      f"face (by booleans) passes its checks (OCCT-036, OCCT-048, OCCT-059 to OCCT-061 in "
+                      f"docs/superpowers/occt-issues.md), and an equivalent rectangle's core means nothing for this "
+                      f"section; read it solid with the profile's [fdm] infill = 1", path=name or None,
+                      source=source, code="feature-failed")
 
 
-def slice_regions(shape, axis, s: float, walls_t: float = 0.0, phi: float = 1.0, name: str = "") -> list[Section]:
+def slice_regions(shape, axis, s: float, walls_t: float = 0.0, phi: float = 1.0, name: str = "",
+                  source: str | None = None) -> list[Section]:
     """The regions of `shape` (placed, world) on the plane `s` along the unit `axis`, each a `Section` (`name` the
-    part's, for a refusal)."""
+    part's and `source` its line, for a refusal)."""
     a = np.asarray(axis, float)
     plane = BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(*(s * a)), gp_Dir(*a)), -BIG, BIG, -BIG, BIG).Face()
     common = BRepAlgoAPI_Common(shape, plane)
-    return [region(f, a, walls_t, phi, name) for f in faces_of(common.Shape())]
+    return [region(f, a, walls_t, phi, name, source) for f in faces_of(common.Shape())]

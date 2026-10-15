@@ -54,7 +54,6 @@ def test_a_plate_read_across_its_short_span_is_bounded_by_the_ritz_short_side_fa
         assert band.kind == "derived" and band.strong == (0.284, 2.0) and band.weak == (0.284, 3.0), (w, length)
 
 
-
 def test_a_short_span_plates_in_plane_end_is_labelled_an_assumed_extrapolation():
     """R2 fix C2 (fix-C-rereview minor 2): the short-span soft end in plane (x7.58 on the router's X plate) applies a
     corner-supported plate's out-of-plane Ritz coefficient to its strong axis; the research checked that mapping by
@@ -62,6 +61,7 @@ def test_a_short_span_plates_in_plane_end_is_labelled_an_assumed_extrapolation()
     assert "assumed: its in-plane use" in mb.SHORT_SIDE.note
     band = mb.plate(245, 10, 150)
     assert band.kind == "bounded" and "in plane (assumed: the out-of-plane coefficient extrapolated)" in band.model
+
 
 def test_a_typical_it_is_a_band_of_ten_to_fifteen_percent_of_i():
     spec = EXTRUSIONS["HFS5-4040"]
@@ -194,7 +194,8 @@ def test_a_slices_hole_loop_grows_in_the_loops_core():
     with an Ø18 bore, sliced, at walls 1.2: `MakeFace` laid the bore's loop on the slice's own plane, a valid FORWARD
     face holding the loop REVERSED, and OCCT's offset ignored that, so growing it by 1.2 shrank it to Ø15.6, a core of
     118.6mm² where the four corners left are 21.5 (OCCT-056: OpenCascade's, not aicad's misuse, as R2 fix C first
-    said). `_loop_offset` checks each loop's offset by its area and lays it again turned over."""
+    said). R2 fix C3: a round loop is grown exactly (`_disc`), never by OpenCascade (it segfaults on small circles laid
+    turned over, OCCT-060, C2's retry for this case)."""
     from aicad.kernel.faces import faces_of
     from aicad.kernel.sections import _loops_core
     from tests.structure.test_slicing import Tube, _shape

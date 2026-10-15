@@ -116,7 +116,6 @@ def test_an_unclassified_joint_is_bounded_rigid_to_ec3s_nominally_pinned_limit()
     assert all(k == math.inf for k in spread.soft)
 
 
-
 def test_a_bounded_joint_no_member_can_scale_is_pinned_at_its_soft_end_and_says_why():
     """R2 fix C2 (fix-C-rereview minor 1): with no member on the loop (a turn of 0) the soft end read pinned, under
     words naming the member as if it had one; with a member of no beams (`member_turn`'s inf) it read rigid at its
@@ -141,6 +140,7 @@ def test_ec3s_limit_about_a_members_own_axis_is_labelled_aicads_reading():
     assert "EN 1993-1-8 classifies bending only" in one.model and "aicad's extension" in one.model
     row = js.bounded("left.feet: 2 M5 a leg", (0, 1, 2, 3, 5), turn, "base")
     assert "classifies bending only" not in row.model
+
 
 def test_a_members_turn_about_a_joints_rows_is_its_beams_in_series():
     """E·I/L about a row square to the member, G·J/L about its own axis, and a row between them by its direction
@@ -218,3 +218,21 @@ def test_holds_says_a_spread_patterns_stiffness_is_tip_oks_and_names_the_paths_o
     assert c.passed, c.message
     assert "1 spread screw pattern rigid in both bounds for strength (their stiffness is in tip_ok)" in c.message
     assert "the short loads: the path's own give " in c.message, c.message
+
+
+def test_a_bounded_joint_its_member_cannot_scale_takes_the_loops_softest_member():
+    """R2 fix C3 (fix-C2-rereview Minor 5): a joined member with no beams (`member_turn`'s inf) or none joined (a turn
+    of 0) was pinned at the soft end, inside the band, against the T4 I3 decision ("never pinned inside the band");
+    given the loop's members (`loop`, each its `member_turn`), its soft end is EC3's limit over the softest of them
+    that can scale each freed row, as R2 fix C's two blocks took (never pinned, said so); a loop none of whose members
+    can still reads E1's pinned bound, and says why."""
+    loop = {"x.bed": (3e6, 9.07e6, 5e6), "y.rail": (2e6, 4e6, math.inf), "z.plate": (math.inf,) * 3}
+    band = js.bounded("2 M5 in a row", (0, 1, 2, 3, 5), (math.inf,) * 3, "x.bed2", loop=loop)
+    assert band.soft[4] == pytest.approx(0.5 * 4e6) and 0 < band.soft[4] < math.inf
+    assert all(band.soft[d] == math.inf for d in (0, 1, 2, 3, 5))
+    assert "over y.rail, the loop's softest member (x.bed2 has no beams)" in band.model and "typical" in band.model
+    one = js.bounded("cap: 1 M5", (0, 1, 2), (0.0, 0.0, 0.0), "no member", loop=loop)
+    assert one.soft[3:] == pytest.approx((0.5 * 2e6, 0.5 * 4e6, 0.5 * 5e6))
+    assert "over x.bed, y.rail, the loop's softest members (no member joined)" in one.model  # each row its own
+    none = js.bounded("2 M5 in a row", (0, 1, 2, 3, 5), (math.inf,) * 3, "x.bed2", loop={"z.plate": (math.inf,) * 3})
+    assert none.soft[4] == 0.0 and "pinned at its soft end" in none.model

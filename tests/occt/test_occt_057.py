@@ -80,7 +80,9 @@ def _truth(eroded, grown) -> float:
 
 
 def test_occt_057_one_valid_loop_too_big_past_a_slots_pinch():
-    loops = _loops(_face(_circle(20), [_slot(-0.5, -5.2, 12, 5.1, hole=True)]), 3.5)
+    face = _face(_circle(20), [_slot(-0.5, -5.2, 12, 5.1, hole=True)])
+    assert BRepCheck_Analyzer(face).IsValid()  # a valid input: the wrong loop is OCCT's
+    loops = _loops(face, 3.5)
     truth = _truth(_circle(16.5), [_slot(-0.5, -5.2, 12, 8.6)])
     assert abs(truth - 418.69) < 0.05
     assert len(loops) == 1 and abs(_area(loops[0]) - 438.75) < 0.05, FIXED + f": {[_area(f) for f in loops]}"
@@ -88,7 +90,9 @@ def test_occt_057_one_valid_loop_too_big_past_a_slots_pinch():
 
 
 def test_occt_057_valid_loops_crossing_each_other_past_a_holes_pinch():
-    loops = _loops(_face(_circle(20), [_circle(5, 0, -13.5, hole=True), _circle(2, 13.5, 2.5, hole=True)]), 2.0)
+    face = _face(_circle(20), [_circle(5, 0, -13.5, hole=True), _circle(2, 13.5, 2.5, hole=True)])
+    assert BRepCheck_Analyzer(face).IsValid()  # a valid input: the crossing loops are OCCT's
+    loops = _loops(face, 2.0)
     truth = _truth(_circle(18), [_circle(7, 0, -13.5), _circle(4, 13.5, 2.5)])
     assert abs(truth - 835.84) < 0.05
     areas = [_area(f) for f in loops]

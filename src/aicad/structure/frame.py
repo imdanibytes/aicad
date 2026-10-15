@@ -653,7 +653,10 @@ def _free_motions(K) -> _Free:
     `_Ambiguous`. They are refined by two steps of inverse iteration shifted to the free run's top, so both solvers
     land on the same motions (an eigenvector of the run carries rounding/(each soft mode) of the soft modes, which no
     refinement takes below that: each load's reach, `_Free.bound`, R2 fix A3)."""
-    d = np.sqrt(np.maximum(np.abs(np.diag(K)), 1e-300))
+    d2 = np.abs(np.diag(K)).copy()
+    d2[d2 <= 0] = max(float(d2.max()), 1.0)  # a dof nothing holds at the largest, as `_hold` takes it (R2 fix D2: at
+    # 1e-150 its free motion's `spread` read 1e-150, or 1e300 mixed with another, and an undriven load was refused)
+    d = np.sqrt(d2)
     Ks = K / d[:, None] / d[None, :]
     w, V = np.linalg.eigh(Ks)
     top = max(float(w[-1]), 1e-300)

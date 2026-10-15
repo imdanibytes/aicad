@@ -75,6 +75,17 @@ def test_free_motions_are_the_modes_under_the_cut_below_a_clear_gap():
     assert _free_motions(_scaled([0.0, 0.0, 1e-9 * 1e-5] + [1e-9] + rest)).Q.shape[1] == 3
 
 
+def test_a_dof_nothing_holds_is_scaled_at_the_largest_not_at_zero():
+    """R2 fix D2 (fix-D-rereview I1's renamed carriage): a reduced dof with an exact zero diagonal (an undriven
+    carriage's slide along its rods, its own column of the reduced space) was scaled by 1e-150, so the free motions'
+    `spread` read 1e-150 here (a reach of rounding of nothing) or, mixed with another free motion, 1e300 (the
+    carriage's load along z refused `capped`). As `_hold` takes it: at the largest diagonal."""
+    K = np.zeros((6, 6))
+    K[1:, 1:] = np.diag([1.0, 2.0, 3.0, 4.0, 5.0])
+    free = _free_motions(K)
+    assert free.Q.shape[1] == 1 and 0.1 < free.spread < 10, free.spread
+
+
 def test_with_no_clear_gap_under_the_cut_the_free_motions_are_refused_ill_conditioned():
     """Modes under the cut spread a decade apart from the zeros up: none separated from the next by `FREE_GAP`, so
     aicad can't tell a free motion from a soft one, and says so rather than guess."""

@@ -444,6 +444,30 @@ def _torques(declared) -> dict:
     return out
 
 
+def _rider(node, t) -> tuple[str, str]:
+    """`(held, placed)`: a sliding joint's side whose contact rides with it, held at its built point, and the side
+    re-placed at each pose (fix-D-rereview I1: by role, never by name: the side whose name sorted first was held, so a
+    carriage named after its rods loaded each rod at its built station). The held side is the linear bearing's, else
+    the part that is not a `Rod`, else the one shorter along the joint's axis (the bore's, not the rod's)."""
+    from aicad.kernel.faces import bounds
+    from aicad.parts import Rod
+
+    if t.bearing in (t.a, t.b):
+        return (t.a, t.b) if t.bearing == t.a else (t.b, t.a)
+    rods = [isinstance(node.children[x].part, Rod) for x in (t.a, t.b)]
+    if rods[0] != rods[1]:
+        return (t.b, t.a) if rods[0] else (t.a, t.b)
+    axis = np.asarray(t.axis, float)
+
+    def length(x):  # its extent along the axis, over its bounding box's corners
+        lo = bounds(node.children[x].shape)
+        ends = [float(np.dot((cx, cy, cz), axis)) for cx in (lo[0], lo[3]) for cy in (lo[1], lo[4])
+                for cz in (lo[2], lo[5])]
+        return max(ends) - min(ends)
+
+    return (t.a, t.b) if length(t.a) <= length(t.b) else (t.b, t.a)
+
+
 def build_loop(node, decl, profile, declared=()) -> Loop:
     """The tip check's model (the module's docstring)."""
     from aicad.core.part import port_origin
@@ -530,11 +554,12 @@ def build_loop(node, decl, profile, declared=()) -> Loop:
             if link.touch is not None:
                 add(link.touch.a, link.touch.point)
                 add(link.touch.b, link.touch.point)
-            for t in link.slides:  # a sliding joint: its `a` side where it is built, its `b` side at every pose's
-                add(t.a, t.point)
+            for t in link.slides:  # a sliding joint: its riding side where it is built, the other at every pose's
+                held, placed = _rider(node, t)
+                add(held, t.point)
                 for k in range(len(poses)):
-                    add(t.b, np.asarray(t.point, float) + shift[(t.a, k)] - shift[(t.b, k)])
-                slid.append(t)
+                    add(placed, np.asarray(t.point, float) + shift[(held, k)] - shift[(placed, k)])
+                slid.append((t, held, placed))
             if link.jointed is not None and not (link.screws or link.touch or link.slides):
                 add(a, link.jointed.point)
                 add(b, link.jointed.point)
@@ -724,8 +749,9 @@ def build_loop(node, decl, profile, declared=()) -> Loop:
                       ())
     for k, (_, pose) in enumerate(poses):
         springs = list(joint_springs) + list(tool_springs)
-        for t in slid:
-            ia, ib = at(t.a, t.point), at(t.b, np.asarray(t.point, float) + shift[(t.a, k)] - shift[(t.b, k)])
+        for t, held, placed in slid:
+            ia = at(held, t.point)
+            ib = at(placed, np.asarray(t.point, float) + shift[(held, k)] - shift[(placed, k)])
             springs.append(PoseSpring(ia, ib, _frame_of(t.axis), sliding, f"{t.a}–{t.b} sliding",
                                       extra={"slide": t}))
         for (hc, hr), blocks in groups_of.items():

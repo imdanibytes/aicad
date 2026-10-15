@@ -129,9 +129,9 @@ def test_a_capped_refusal_never_says_to_square_the_load(tmp_path, monkeypatch):
     assert "square it" not in c.message and "frame node" not in c.message, c.message
 
 
-def _rod_axis(built_at: float):
+def _rod_axis(built_at: float, name: str = "carriage"):
     """A1's carriage in slide bores on two 8mm steel rods between end blocks on a base (`test_a1_sliding.Axis`), built
-    at `built_at` along the rods, read at -60 and 0mm with 30N down on its top."""
+    at `built_at` along the rods, read at -60 and 0mm with 30N down on its top; the carriage's attribute `name`."""
     from aicad import Assembly, Datum, N, Pose, mm
     from aicad.kits import mech
     from aicad.parts import Rod
@@ -150,22 +150,25 @@ def _rod_axis(built_at: float):
             self.right = Floating().at(105 * mm, 0 * mm, 0 * mm)
             self.rods = Rod(8 * mm, length=226 * mm).at(0 * mm, 0 * mm, 0 * mm, axis="+x").at_each(
                 [Pose(-113 * mm, y, 25 * mm) for y in (-15 * mm, 15 * mm)])
-            self.carriage = PenCarriage().at(built_at * mm, 0 * mm, 0 * mm)
-            self.slide = mech.Slide(self.carriage, along="+x", range=(-60 * mm, 60 * mm), at=built_at * mm,
+            setattr(self, name, PenCarriage().at(built_at * mm, 0 * mm, 0 * mm))
+            self.slide = mech.Slide(getattr(self, name), along="+x", range=(-60 * mm, 60 * mm), at=built_at * mm,
                                     rides=[self.rods])
 
         def checks(self):
-            yield mech.tip_ok(self.carriage.pen, self.base, load=(0 * N, 0 * N, -30 * N), within=1 * mm,
+            yield mech.tip_ok(getattr(self, name).pen, self.base, load=(0 * N, 0 * N, -30 * N), within=1 * mm,
                               at=[self.slide.to(-60 * mm), self.slide.to(0 * mm)])
 
     return RodAxis
 
 
-def test_a_sliding_joint_is_re_placed_at_each_pose(monkeypatch):
+@pytest.mark.parametrize("name", ["carriage", "zcar"])
+def test_a_sliding_joint_is_re_placed_at_each_pose(monkeypatch, name):
     """T6 I4 (the review's I3): the carriage's bores ride the rods wherever it stands, so its load enters each rod
     there: 60mm toward an end block the rods bend less than at mid-span, and the carriage built at either place reads
     the same at both (tied once where it was built, every pose read the rods at the built station). The rods are
-    members now (steel, sliced), not bought blocks."""
+    members now (steel, sliced), not bought blocks. By role, never by name (fix-D-rereview I1): the bore's side holds
+    its point, whatever sorts first; a carriage named `zcar` (after "rods[0]") read 82.4µm at -60mm built at 0, and
+    118.9µm at 0 built at -60, with the rod held where it was built."""
     from aicad import build
     from aicad.profile import Profile
 
@@ -173,13 +176,14 @@ def test_a_sliding_joint_is_re_placed_at_each_pose(monkeypatch):
     real = tip.solve_loop
     monkeypatch.setattr(tip, "solve_loop", lambda node, loop, decl: got.append(real(node, loop, decl)) or got[-1])
     for at in (0.0, -60.0):
-        [c] = [c for c in build(_rod_axis(at)(), Profile(process="fdm", material="petg")).checks
+        [c] = [c for c in build(_rod_axis(at, name)(), Profile(process="fdm", material="petg")).checks
                if c.name.startswith("tip_ok")]
         assert c.status == "pass" or c.warns, c.message
         assert "rods[0]: steel" in str([i.value for i in c.inputs]), [i.value for i in c.inputs][:4]
     mid, moved = ({r.pose: r.delta for r in readings if r.end == "centre"} for readings in got)
     assert mid[0] < 0.9 * mid[1], mid  # pose 0 at -60mm, pose 1 at mid-span
     assert moved == pytest.approx(mid, rel=1e-3), (mid, moved)
+    assert mid == pytest.approx({0: 0.0272, 1: 0.0591}, rel=5e-3), mid  # the re-review's 27.2 and 59.1µm
 
 
 def test_a_belt_driven_slide_on_the_loop_is_refused_naming_r3(tmp_path):

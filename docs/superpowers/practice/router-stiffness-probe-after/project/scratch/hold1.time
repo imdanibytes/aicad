@@ -1,0 +1,1 @@
+uv run aicad build scratch/hold1.py --only hold_y --checks --no-skills  1500   21.17s user 0.23s system 121% cpu 17.573 total

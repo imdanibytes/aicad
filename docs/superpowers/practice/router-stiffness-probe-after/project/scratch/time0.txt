@@ -1,0 +1,1 @@
+uv run aicad build parts/router.py --timeout 900 > scratch/build0.txt 2>&1  2.95s user 0.10s system 99% cpu 3.059 total

@@ -59,3 +59,18 @@ def test_closure_sums_the_rows_and_inverts_the_opening(m_u, m_v, bu, bv, torque)
     tight = js.face_to_face(pts, edge, 5.0, torque)
     assert math.isclose(tight.opening(m_u, m_v), tight.closure(m_u, m_v) / tight.preload, rel_tol=1e-9,
                         abs_tol=1e-12)
+
+
+@given(st.lists(st.floats(1e3, 1e10), min_size=3, max_size=3), st.sampled_from(["single", "line", "spread"]))
+def test_a_bounded_joints_band_lies_between_rigid_and_pinned_and_is_never_pinned_inside(turn, pattern):
+    """T4 I3: a bounded joint's soft end is finite and positive on every dof (never pinned inside the band), rigid
+    where E1's pinned bound holds it, half the member's own turn where pinning frees it; ordered stiff ≥ centre ≥
+    soft."""
+    held = {"single": (0, 1, 2), "line": (0, 1, 2, 3, 5), "spread": (0, 1, 2, 3, 4, 5)}[pattern]
+    band = js.bounded("a group", held, tuple(turn), "a member")
+    for d in range(6):
+        assert band.stiff[d] == math.inf and 0 < band.soft[d] <= band.centre[d] <= band.stiff[d]
+        if d in held:
+            assert band.soft[d] == math.inf
+        else:
+            assert math.isclose(band.soft[d], 0.5 * turn[d - 3], rel_tol=1e-12)

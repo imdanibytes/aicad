@@ -324,6 +324,7 @@ class Term:
     cls: str = "member"  # what it is, for its fix and test (`structure.tip_data.FIXES`)
     uncertain: bool = False  # its band has width (or it is bounded): a straddle may turn on it
     extra_names: list = field(default_factory=list)  # a grouped term's joints
+    extra_softs: list = field(default_factory=list)  # a bounded term's soft ends (N·mm/rad, EC3's pinned limit)
     short: str = ""  # its line in the ranking (the record keeps `model`)
 
 
@@ -603,8 +604,8 @@ def build_loop(node, decl, profile, declared=()) -> Loop:
         if j.pattern == "spread" and j.edge is not None:
             reading = js.face_to_face(pts, j.edge, j.screws[0].screw.d.value, torque)
             band, model = reading.band, reading.model
-        else:
-            band = js.bounded(f"{len(j.screws)} {j.screws[0].screw.name} in a {j.pattern}")
+        else:  # its soft end EC3's nominally pinned limit over the member it joins (R2 fix C, T4 I3)
+            band = _bounded(j, members, frame)
             model = band.model
         bounded = band.kind == "bounded"
         if bounded:  # one term for every bounded joint between parts of the same two classes (a machine's feet)
@@ -612,10 +613,18 @@ def build_loop(node, decl, profile, declared=()) -> Loop:
             key = bounded_keys.setdefault(pair, f"the {pair[0]}–{pair[1]} joints")
             had = terms.get(key)
             names = (had.extra_names if had is not None else []) + [j.name]
-            terms[key] = Term(key, band.kind, f"{key}: {', '.join(names)} (bounded, not modelled: rigid to "
-                                              f"pinned)", cls="bounded", uncertain=True)
+            softs = (had.extra_softs if had is not None else []) + [k for k in band.soft[3:] if 0 < k < math.inf]
+            figures = (f" ({min(softs) / 1e6:.3g}" + (f" to {max(softs) / 1e6:.3g}" if max(softs) > min(softs) *
+                                                      1.005 else "") + " kN·m/rad)") if softs else ""
+            terms[key] = Term(key, band.kind, f"{key}: {', '.join(names)} (bounded, not modelled: rigid to EN "
+                                              f"1993-1-8's nominally pinned limit, S·L/(E·I) = "
+                                              f"{js.PINNED_LIMIT.value:g} over the member each joins{figures}, "
+                                              f"typical; pinned only in the outer bound)", cls="bounded",
+                              uncertain=True)
             terms[key].extra_names = names
-            terms[key].short = f"{key}: {len(names)} {j.screws[0].screw.name} groups (bounded, not modelled)"
+            terms[key].extra_softs = softs
+            terms[key].short = (f"{key}: {len(names)} {j.screws[0].screw.name} groups (bounded: rigid to EC3's "
+                                f"nominally pinned 0.5·E·I/L)")
         else:
             key = f"the joint {j.name}"
             terms[key] = Term(key, band.kind, model, cls="joint", uncertain=band.stiff != band.soft)
@@ -817,6 +826,21 @@ def _owners(frame, members, bodies) -> dict:
                 out[t.j] = out[t.i]
                 changed = True
     return out
+
+
+def _bounded(j, members: dict, frame) -> object:
+    """An unclassified joint's band (`joint_springs.bounded`): its soft end EC3's nominally pinned limit over the
+    member it joins, about the rows E1's pinned bound frees; where it joins two members, the softer about those rows
+    (the soft side); where it joins none (two blocks), the loop's softest member, said so."""
+    freed = [d - 3 for d in range(3, 6) if d not in j.held("pinned")] or [0, 1, 2]
+    joined = [x for x in (j.a, j.b) if x in members]
+    turns = {x: js.member_turn([b.beam for b in members[x].beams], frame.nodes, j.frame) for x in joined or members}
+    words = f"{len(j.screws)} {j.screws[0].screw.name} in a {j.pattern}"
+    if not turns:  # no member on the loop: nothing to scale it by; E1's pinned bound alone is its soft side
+        return js.bounded(words, j.held("pinned"), (0.0, 0.0, 0.0), "no member")
+    over = min(turns, key=lambda x: min(turns[x][d] for d in freed))
+    return js.bounded(words, j.held("pinned"), turns[over],
+                      over if joined else f"{over}, the loop's softest member (neither part it joins is one)")
 
 
 def _member_band(m, b) -> object:

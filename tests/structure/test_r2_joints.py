@@ -2,7 +2,8 @@
 decompression moment (four M5 at 5kN across 60mm: about 200N·m), above it Σk·z² about its compression edge (not its
 centroid), with a closure break-even when no torque is stated and a slip capacity μ·n·F_p when one is; the T-slot
 rows (a 2020 bracket under 12.5N·m turns about 18mrad, 4.5mm at 250mm; two 2x; a single one in its member's torsion
-pinned at its soft end; a joining plate, a brace); an unclassified joint bounded rigid to pinned; `screw_fits(torque=)`
+pinned at its soft end; a joining plate, a brace); an unclassified joint bounded rigid to EC3's nominally pinned
+limit (0.5·E·I/L of the member it joins), pinned only in the outer bound; `screw_fits(torque=)`
 and its preload in the record; holds says a spread pattern's stiffness is tip_ok's, and "the path's own give"."""
 import math
 
@@ -94,11 +95,44 @@ def test_a_joining_plate_and_a_brace():
     assert js.joining_plate([15.0, 15.0]) == pytest.approx(20e3 * 450)
 
 
-def test_an_unclassified_joint_is_bounded_rigid_within_its_band():
-    """Pinned only in the outer bound (E1's: a row free about its line), where it may be a mechanism."""
-    band = js.bounded("left.feet: 2 M5 a leg")
-    assert band.kind == "bounded" and "bounded, not modelled: rigid to pinned" in band.model
-    assert all(k == math.inf for end in (band.stiff, band.centre, band.soft) for k in end)
+def test_an_unclassified_joint_is_bounded_rigid_to_ec3s_nominally_pinned_limit():
+    """R2 fix C, T4 I3 (the controller's decision): a bounded joint's soft end is finite, EN 1993-1-8's nominally
+    pinned limit S·L/(E·I) = 0.5 over the member it joins, labelled typical; rigid at its stiff end; pinned only in
+    the outer bound (E1's: a row free about its line), where it may be a mechanism. The dofs E1 holds even pinned
+    stay rigid, so the band stays inside its outer bounds. (It read rigid at every end, so a pass "even at the soft
+    end" could rest on a joint only pinning would fail.)"""
+    turn = (3e6, 9.07e6, 5e6)  # the member's own rotational stiffness about the joint's rows (N·mm/rad)
+    band = js.bounded("left.feet: 2 M5 a leg", (0, 1, 2, 3, 5), turn, "base")  # a row: free about its line (dof 4)
+    assert band.kind == "bounded"
+    assert all(k == math.inf for k in band.stiff)
+    assert band.soft[4] == pytest.approx(0.5 * 9.07e6) and band.centre[4] == pytest.approx(2 * 0.5 * 9.07e6)
+    assert all(band.soft[d] == band.centre[d] == math.inf for d in (0, 1, 2, 3, 5))  # held even when pinned
+    assert "S·L/(E·I) = 0.5" in band.model and "over base" in band.model and "typical" in band.model
+    assert "pinned only in the outer bound" in band.model
+    assert any(src.kind == "typical" and "1993-1-8" in src.title for src in band.sources)
+    one = js.bounded("cap: 1 M5", (0, 1, 2), turn, "cap")  # one screw: free every way when pinned
+    assert one.soft[3:] == pytest.approx(tuple(0.5 * k for k in turn)) and all(k > 0 for k in one.soft)
+    spread = js.bounded("a spread", (0, 1, 2, 3, 4, 5), turn, "base")
+    assert all(k == math.inf for k in spread.soft)
+
+
+def test_a_members_turn_about_a_joints_rows_is_its_beams_in_series():
+    """E·I/L about a row square to the member, G·J/L about its own axis, and a row between them by its direction
+    cosines' compliance: what EC3's S·L/(E·I) is taken over."""
+    from aicad.structure.frame import Beam
+
+    nodes = [(0.0, 0.0, 0.0), (200.0, 0.0, 0.0), (500.0, 0.0, 0.0)]
+    e, g, iy, iz, j = 69000.0, 26000.0, 7e4, 3e4, 2e4
+    beams = [Beam(0, 1, e, g, 100.0, iy, iz, j, 0.0, 0.0, (0.0, 1.0, 0.0)),
+             Beam(1, 2, e, g, 100.0, iy, iz, j, 0.0, 0.0, (0.0, 1.0, 0.0))]
+    rows = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+    about_x, about_y, about_z = js.member_turn(beams, nodes, rows)
+    assert about_x == pytest.approx(g * j / 500) and about_y == pytest.approx(e * iy / 500)
+    assert about_z == pytest.approx(e * iz / 500)
+    c = math.sqrt(0.5)
+    [diag] = js.member_turn(beams, nodes, ((c, c, 0.0),))
+    assert 1 / diag == pytest.approx(0.5 * 500 / (g * j) + 0.5 * 500 / (e * iy))
+    assert js.member_turn([], nodes, rows) == (math.inf,) * 3
 
 
 class Plate(Part):

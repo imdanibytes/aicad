@@ -13,9 +13,10 @@ remain only as outer bounds.
   a placeholder), and a single bracket in a member's torsion turns about its own leg's screw, a friction pivot: with
   no torque its row has no basis (`pivot`); end taps rigid below M_dec then a band; a joining plate Σk_s·r² a leg; a
   diagonal brace k_b·a²/2; a rail on T-nuts bounded.
-- **Unclassified** (a stubby part's group, the router's machined foot angles): rigid to pinned, "bounded, not
-  modelled". The EC3 component method with the aluminium lip coefficient is calibrated on T-stubs, and no test
-  anchors a machined angle: it is not used.
+- **Unclassified** (a stubby part's group, the router's machined foot angles): "bounded, not modelled", rigid at
+  its stiff end and at its soft end EN 1993-1-8's nominally pinned limit, S·L/(E·I) = 0.5 over the member it joins
+  (typical), about the rows E1's pinned bound frees; pinned only in the outer bound. The EC3 component method with
+  the aluminium lip coefficient is calibrated on T-stubs, and no test anchors a machined angle: it is not used.
 
 Units N, mm, N·mm/rad. Pure."""
 import math
@@ -38,6 +39,13 @@ GULER = Source("Güler & Karagülle, LAJSS 13 (2016) 1499-1514, Table 8 (R2 rese
                note="one test; the other series scaled by size³ (derived)")
 JOINT_TABLE = Source("R2 research: joint rotational stiffness, the joint table", "rows for brackets, end taps, "
                      "joining plates and braces", "typical", url=NOTE, note="derived and unverified rows, as labelled")
+EC3_PINNED = Source("EN 1993-1-8 §5.2.2.5, joint classification by stiffness (R2 research, via IDEA StatiCa)",
+                    "a joint is nominally pinned when S·L/(E·I) ≤ 0.5 of the member it connects (rigid at ≥ 8 braced, "
+                    "25 unbraced)", "typical",
+                    url="https://www.ideastatica.com/support-center/support-center-knowledge-base/joint-classification-en",
+                    note="taken as an unclassified joint's soft end (R2 fix C, the controller's decision): the "
+                         "softest a joint can be and still not be read as pinned; no test anchors such a joint")
+PINNED_LIMIT = Factor(0.5, EC3_PINNED)  # S·L/(E·I) at EC3's nominally pinned boundary
 SLIP_MU = Factor(0.2, Source("R2 research: joint rotational stiffness", "μ ≈ 0.2 in its worked slip example",
                              "typical", url=NOTE, note="placeholder: no sourced friction coefficient for bare or "
                                                        "anodised 6061 faying faces; `slips` warns until one is fetched"))
@@ -121,13 +129,46 @@ def face_to_face(points: list, edge: tuple, d: float, torque_nm: float | None = 
                       words)
 
 
-def bounded(words: str) -> Band:
-    """An unclassified joint, "bounded, not modelled": rigid within the band (no data puts it anywhere between), and
-    pinned (as E1 pins it: a row of screws free about its line, one screw every way) only in the outer pinned bound,
-    where it may be a mechanism; a straddle it decides says "stiffen it or test it"."""
+def member_turn(beams: list, nodes: list, rows) -> tuple:
+    """A member's own rotational stiffness about each of `rows` (unit vectors; N·mm/rad): its `beams` (`frame.Beam`s
+    on `nodes`) in series, each one's compliance about a row r its l/(G·J)·(r·x)² + l/(E·Iy)·(r·y)² + l/(E·Iz)·(r·z)²
+    in its own axes (E·I/L square to a uniform member, G·J/L about its axis); `math.inf` with no beams. A member of
+    several chains sums them all, which reads it softer (the soft side)."""
+    from aicad.structure.frame import _axes
+
+    out = []
+    for r in rows:
+        c = 0.0
+        for b in beams:
+            length, axes = _axes(nodes[b.i], nodes[b.j], b.y)
+            x, y, z = (sum(a * q for a, q in zip(ax, r)) for ax in axes)
+            c += length * (x * x / (b.G * b.J) + y * y / (b.E * b.Iy) + z * z / (b.E * b.Iz))
+        out.append(math.inf if c <= 0 else 1.0 / c)
+    return tuple(out)
+
+
+def bounded(words: str, held: tuple, turn: tuple, member: str) -> Band:
+    """An unclassified joint, "bounded, not modelled": rigid at its stiff end; at its soft end, about each row E1's
+    pinned bound frees (a row of screws free about its line, one screw every way: `held` is what it still holds),
+    EN 1993-1-8's nominally pinned limit S·L/(E·I) = 0.5 over `member` (the member it joins), `turn` that member's
+    own rotational stiffness about the joint's rows (n, u, v; `member_turn`), labelled typical; its centre the middle
+    of its compliance. Never rigid at its soft end, never pinned inside the band (R2 fix C, T4 I3): pinned only in the
+    outer pinned bound, where it may be a mechanism; a straddle it decides says "stiffen it or test it"."""
     inf = math.inf
     stiff = (inf,) * 6
-    return Band(stiff, stiff, stiff, "bounded", f"{words} (bounded, not modelled: rigid to pinned)", ())
+    soft = tuple(inf if d in held else PINNED_LIMIT.value * turn[d - 3] for d in range(6))
+    centre = tuple(middle(inf, k) for k in soft)
+    freed = [d for d in range(3, 6) if d not in held]
+    at = ", ".join(f"{soft[d] / 1e6:.3g}" for d in freed)
+    if not freed:
+        limit = "rigid (E1 holds it every way even pinned)"
+    elif not all(0 < soft[d] < inf for d in freed):  # no member to take the limit over (a loop of blocks)
+        limit = f"rigid to pinned: {member} to take EN 1993-1-8's nominally pinned limit over"
+    else:
+        limit = (f"rigid to EN 1993-1-8's nominally pinned limit, S·L/(E·I) = {PINNED_LIMIT.value:g} over {member} "
+                 f"({at} kN·m/rad, typical)")
+    return Band(stiff, centre, soft, "bounded", f"{words} (bounded, not modelled: {limit}; pinned only in the outer "
+                                                f"bound)", (EC3_PINNED,) if freed else ())
 
 
 def series_of(size: float) -> int:

@@ -34,7 +34,9 @@ from aicad.core.units import Quantity, record_text
 from aicad.structure import joint_springs as js
 from aicad.structure import member_bands as mb
 from aicad.structure import springs as sp
-from aicad.structure.frame import REF_FORCE, REF_MOMENT, Beam, Frame, Linear, Spring, Tie, Unsolved
+from aicad.errors import AicadError, caller_source
+from aicad.structure import frame as fr
+from aicad.structure.frame import REF_FORCE, REF_MOMENT, Beam, Frame, IllConditioned, Linear, Spring, Tie, Undecided
 
 ENDS = ("stiff", "centre", "soft")
 BOUNDS = ("rigid", "pinned")
@@ -294,7 +296,9 @@ def _moves(node, units: list, decl) -> tuple[dict, dict]:
     for _, pose in (decl.poses or ()):
         for s, _ in pose:
             vectors.setdefault(id(s), _slide_vector(node, s))
-    slides = list(decl.slides) + [s for _, pose in (decl.poses or ()) for s, _ in pose if s not in decl.slides]
+    slides = list({id(s): s for s in [*decl.slides, *(s for _, pose in (decl.poses or ()) for s, _ in pose)]}.values())
+    # each slide once: a slide in several `at=` poses was counted once a pose, so a part it carries moved that many
+    # times its shift (R2 fix D: a stage read at two poses put its nut 2x its travel from where it stood)
     carried = {u: [s for s in slides if _carried(node.children[u].part, s, node.part)] for u in units}
     return carried, vectors
 
@@ -367,8 +371,8 @@ class Loop:
     inputs: list = field(default_factory=list)  # the record's lines about the loop itself
     drive_axes: dict = field(default_factory=dict)  # a drive's screw -> its axis
     guide_rows: dict = field(default_factory=dict)  # a guide group's term -> (its preload class, its rows)
-    poses_slides: list = field(default_factory=list)
     reduced: dict = field(default_factory=dict)  # the members' reductions by their terms' ends (`solve_pose`)
+    owner: dict = field(default_factory=dict)  # a frame node -> the unit it belongs to (`_owners`)
     tip_unit: str = ""
     tip_holder: str = ""
     tip_point: np.ndarray | None = None
@@ -735,6 +739,7 @@ def build_loop(node, decl, profile, declared=()) -> Loop:
             part = node.children[s_.extra["carriage"]].part
             loop_.guide_rows[s_.term] = (getattr(part, "preload", "Z0"), s_.rows)
     loop_.tip_unit, loop_.tip_holder, loop_.tip_point = tip_u, holder, tip_point
+    loop_.owner = owner
     for k in range(len(poses)):  # the tip's node and its tool-end nodes move with the tip's part
         for n in (tip, side) + ((nn,) if nut_point is not None else ()):
             loop_.at[k][n] = tuple(np.asarray(frame.nodes[n]) + shift[(tip_u, k)])
@@ -955,15 +960,15 @@ def _reverse(k: tuple, end: str) -> tuple:
     return k[:1] + (k[1] * sp.GUIDE_REVERSE[i] / sp.PUSH_PULL[i],) + tuple(k[2:])
 
 
-def _lift_off(linear, loads: list, ks: list, A, kept, springs: list, sol, ends: list, keep: bool):
-    """`sol` with each load whose guide groups lift off (`_lifted`) solved again, those blocks' radial rows at
-    reverse-radial's own end."""
+def _lift_off(run, loads: list, ks: list, springs: list, sol, ends: list):
+    """`sol` with each load whose guide groups lift off (`_lifted`) solved again (`run(loads, ks, which)`), those blocks'
+    radial rows at reverse-radial's own end."""
     for c in range(len(loads)):
         lifted = _lifted(springs, sol, c, ends)
         if not lifted:
             continue
         ks2 = [(_reverse(k, ends[i]) if i in lifted else k) for i, k in enumerate(ks)]
-        one = linear.solve([loads[c]], ks2, A, kept, keep=keep)
+        one = run([loads[c]], ks2, [c])
         sol.u[c], sol.spring_forces[c] = one.u[0], one.spring_forces[0]
         sol.beam_energy[c], sol.spring_energy[c], sol.work[c] = one.beam_energy[0], one.spring_energy[0], one.work[0]
         if sol.modes:
@@ -1001,16 +1006,13 @@ def solve_loop(node, loop: Loop, decl) -> list[Reading]:
             # a load that drives a free motion marks its own direction free, the others solved (R2 fix batch A: one
             # driven load marked all three)
             ks = [_k(s, end) for s in springs]
-            sol = loop.linear.solve(loads, ks, A, kept, keep=True)
-            sol = _lift_off(loop.linear, loads, ks, A, kept, springs, sol, [end] * len(springs), True)
+            run = _runner(loop, decl, k, springs, A, kept)
+            sol = _lift_off(run, loads, ks, springs, run(loads, ks, range(len(loads))), [end] * len(springs))
             for c, (d, f) in enumerate(zip(dirs, forces)):
                 if sol.modes[c] is not None:
                     out.append(Reading(k, end, c, free=_free_words(loop, sol.modes[c], springs)))
                     continue
-                total = sol.beam_energy[c].sum() + sol.spring_energy[c].sum()
-                if min(sol.beam_energy[c].min(initial=0.0), sol.spring_energy[c].min(initial=0.0)) < -1e-6 * total:
-                    # a near-mechanism: a free motion only rounding holds, its energies rounding's (spec §4: an
-                    # outer bound's pinned joints letting the loop move)
+                if _rounding(sol, c):
                     out.append(Reading(k, end, c, free="a mechanism: only rounding holds it"))
                     continue
                 u = sol.u[c][loop.tip][:3] - sol.u[c][loop.work_nodes[k]][:3]
@@ -1027,11 +1029,26 @@ def solve_loop(node, loop: Loop, decl) -> list[Reading]:
     return out
 
 
+def _rounding(sol, c: int) -> bool:
+    """Whether load `c`'s energies are rounding's: a near-mechanism, a free motion only rounding holds (spec §4: an
+    outer bound's pinned joints letting the loop move), some element's energy under -1e-6 of their sum."""
+    total = sol.beam_energy[c].sum() + sol.spring_energy[c].sum()
+    return bool(min(sol.beam_energy[c].min(initial=0.0), sol.spring_energy[c].min(initial=0.0)) < -1e-6 * total)
+
+
+def solved(sol, c: int) -> bool:
+    """Whether `solve_pose`'s solution reads direction `c`: solved, its load driving no free motion (each direction
+    on its own: R2 fix D, one direction's mechanism blanked the others' terms and first mode) and not a
+    near-mechanism (`_rounding`, as `solve_loop` reads it)."""
+    return sol is not None and not (sol.modes and sol.modes[c] is not None) and not _rounding(sol, c)
+
+
 def solve_pose(node, loop: Loop, decl, k: int, end_of=lambda term: "centre", outer: str | None = None,
                spring_end=None, own: bool = False):
     """The loads at pose `k` with each term at the band end `end_of(term key)` (an outer bound for every term when
-    `outer`; `spring_end(spring)` a spring's own, a bounded joint's "rigid" or "pinned"): the `LinearSolution`, or None
-    when a mechanism. `own`: the cutter at its own stiffness, not its cut's peak (the first mode's shape)."""
+    `outer`; `spring_end(spring)` a spring's own, a bounded joint's "rigid" or "pinned"): the `LinearSolution`, each
+    load that drives a free motion marked in its `modes` (`solved` says which directions read). `own`: the cutter at
+    its own stiffness, not its cut's peak (the first mode's shape)."""
     from aicad.kernel.evaluate import placed_direction
 
     dirs = [np.asarray(placed_direction(node, d), float) for _, d, _ in decl.loads]
@@ -1051,15 +1068,57 @@ def solve_pose(node, loop: Loop, decl, k: int, end_of=lambda term: "centre", out
              for d, (_, _, f) in zip(dirs, decl.loads)]
     ends = [outer or (spring_end(s) if spring_end is not None else end_of(s.term)) for s in springs]
     ks = [_k(s, e, own) for s, e in zip(springs, ends)]
-    try:
-        return _lift_off(loop.linear, loads, ks, A, kept, springs, loop.linear.solve(loads, ks, A, kept), ends, False)
-    except Unsolved:
-        return None
+    run = _runner(loop, decl, k, springs, A, kept)
+    return _lift_off(run, loads, ks, springs, run(loads, ks, range(len(loads))), ends)
 
 
-def _free_words(loop: Loop, mode, springs=()) -> str:
-    """A mechanism's words: a guided part sliding along its rails with nothing driving it (spec §4 "Errors"), else
-    the term that moves most in it."""
+def _runner(loop: Loop, decl, k: int, springs: list, A, kept):
+    """`run(loads, ks, which)`: `Linear.solve` at pose `k`, each load that drives a free motion marked (`keep`), and a
+    load aicad can't tell drives one or not (`Undecided`) refused in the tip's terms (`_undecided`: `which` the
+    loads' directions)."""
+    def run(loads, ks, which):
+        try:
+            return loop.linear.solve(loads, ks, A, kept, keep=True)
+        except Undecided as err:
+            raise _undecided(loop, decl, k, springs, loads, ks, list(which), err) from None
+
+    return run
+
+
+class TipUndecided(IllConditioned):
+    """`Undecided` in the tip's terms (fix-A3-rereview I2): the load as the tip's direction, the motion by the parts
+    that move; coded `ill-conditioned` as its family."""
+
+    def __init__(self, message: str, members: list):
+        AicadError.__init__(self, message, source=caller_source())
+        self.members, self.low = list(members), None
+
+
+def _undecided(loop: Loop, decl, k: int, springs: list, loads: list, ks: list, which: list, err) -> TipUndecided:
+    """The refusal for `err` at pose `k`: which direction's load, the free motion it would drive (`_motion`: the
+    parts that move, never a frame node), the work and the reach, and the fixes that work."""
+    c = which[err.loads[0]] if err.loads and err.loads[0] < len(which) else which[0]
+    label, _, f = decl.loads[c]
+    lin, n = loop.linear, len(loop.frame.nodes)
+    F = np.zeros(6 * n)
+    for node, v in loads[err.loads[0] if err.loads else 0].items():
+        F[6 * node:6 * node + 6] += v
+    Q = lin.free_motions(ks)
+    motion = lin.Z @ (Q @ (Q.T @ (lin.Z.T @ F)))
+    what, fix = _motion(loop, (motion / max(float(np.abs(motion).max()), 1e-300)).reshape(n, 6), springs)
+    named = ", ".join(err.members[:3])
+    return TipUndecided(
+        f"along {label} at {loop.poses[k][0]}: can't tell whether the tip's {f:.3g}N along {label} drives a free "
+        f"motion (ill-conditioned): {what}; the load works {err.work:.1e} of itself along it, over aicad's "
+        f"{fr.DRIVEN:g} for a drive, but rounding could put up to {fr.FREE_LEAK * err.bound:.1e} there ({fr.FREE_LEAK:g}x "
+        f"its reach{', as it bends ' + named if named else ''}): {fix or 'hold it (a drive, a joint, a support)'} if it "
+        f"is meant to be still, or square it to {label} if it is meant to run across it"
+        + (f"; or give the slenderest of {named} a stiffer section or a shorter span" if named else ""), err.members)
+
+
+def _motion(loop: Loop, mode, springs=()) -> tuple[str, str | None]:
+    """`(what moves, its fix or None)` in a free motion: a guided part sliding along its rails (its drive to
+    declare), else the term that moves most in it."""
     for s in springs:
         if "carriage" not in s.extra:
             continue
@@ -1067,8 +1126,8 @@ def _free_words(loop: Loop, mode, springs=()) -> str:
         size = float(np.linalg.norm(rel))
         if size > 0.5 * float(np.abs(mode[:, :3]).max()) and abs(float(rel @ np.asarray(s.rows[0]))) > 0.99 * size:
             plate = s.term.split(" on ")[0]
-            return (f"{plate} slides along its rails with nothing holding it: declare its drive "
-                    f"(mech.BallScrewPair with its nut screwed to {plate} and its fixed support to the rails' part)")
+            return (f"{plate} slides along its rails", f"declare its drive (mech.BallScrewPair with its nut screwed "
+                                                       f"to {plate} and its fixed support to the rails' part)")
     peak, what = 0.0, "the loop"
     for term in loop.terms.values():
         for b in term.beams:
@@ -1076,7 +1135,14 @@ def _free_words(loop: Loop, mode, springs=()) -> str:
             amp = max(float(np.linalg.norm(mode[beam.i][:3])), float(np.linalg.norm(mode[beam.j][:3])))
             if amp > peak:
                 peak, what = amp, term.key
-    return f"a mechanism: {what} moves freely"
+    return f"{what} moves", None
+
+
+def _free_words(loop: Loop, mode, springs=()) -> str:
+    """A mechanism's words: a guided part sliding along its rails with nothing driving it (spec §4 "Errors"), else
+    the term that moves most in it (`_motion`)."""
+    what, fix = _motion(loop, mode, springs)
+    return f"{what} with nothing holding it: {fix}" if fix else f"a mechanism: {what} freely"
 
 
 # --- the check --------------------------------------------------------------------------------------------------------

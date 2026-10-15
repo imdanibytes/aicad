@@ -16,16 +16,14 @@ import math
 import numpy as np
 
 from aicad.checks import FAIL, PASS, Input
-from aicad.kernel.tip import BOUNDS, ENDS, band_of, free_at, solve_pose
+from aicad.kernel.tip import _um, band_of, free_at, solve_pose, solved
 from aicad.structure import springs as sp
 from aicad.structure import tip_data as td
 from aicad.structure.joint_springs import SLIP_MU
 
 TOP = 5  # terms printed; the record carries all
-
-
-def _um(x: float) -> str:
-    return f"{x * 1000:.3g}µm"
+# the warnings' order: the straddle first, the code a check warns with the first of them (`_warned`)
+ORDER = ("stiffness-straddles", "decompresses", "slips", "preload-exceeded", "play-exceeds", "low-first-mode")
 
 
 def _k(n_mm: float) -> str:
@@ -62,7 +60,7 @@ def _deciding(node, decl, loop, k: int, c: int, f: float, allowed: float) -> lis
                 sol = solve_pose(node, loop, decl, k, spring_end=lambda s: end if s.term == term.key else "centre")
             else:
                 sol = solve_pose(node, loop, decl, k, lambda key: end_of(key, end))
-            if sol is None:
+            if not solved(sol, c):
                 return math.inf
             d = sol.u[c][loop.tip][:3] - sol.u[c][loop.work_nodes[k]][:3]
             return float(d @ _dir(node, decl, c))
@@ -82,14 +80,20 @@ def _dir(node, decl, c: int) -> np.ndarray:
 
 
 def _first_mode(node, decl, loop, sol, c: int, f: float, profile, k: int) -> float | None:
-    """Rayleigh's quotient on the static shape under the moving parts' masses (each lumped at the frame node nearest
-    its centre at the pose): ω² = F·u / Σm·u², an upper bound (Hz)."""
+    """Rayleigh's quotient on the static shape under the moving parts' masses: each part a slide carries (`by=`'s or
+    `at=`'s) at its centre where it stands at pose `k`, moving as the nearest frame node of its own (any node for a
+    part off the loop) carried rigidly to it, u + θ × r, the nodes as they stand there (R2 fix D, T7 I3: lumped on
+    the node nearest where it was built, the Z stage's parts sat 72 to 200mm from their nodes and Z read 25% high):
+    ω² = F·u / Σm·u², an upper bound (Hz)."""
     from aicad.kernel.mass import mass_and_centre
+    from aicad.kernel.tip import _moves, _shift
 
-    moving = [u for u in node.children if any(_carries(node, s, u) for s in loop.poses_slides)] \
-        if getattr(loop, "poses_slides", None) else []
+    names = list(node.children)
+    carried, vectors = _moves(node, names, decl)
+    moving = [name for name in names if carried[name]]
     if not moving:
         return None
+    pose = loop.poses[k][1]
     nodes = np.array([loop.at[k].get(n, loop.frame.nodes[n]) for n in range(len(loop.frame.nodes))], float)
     u = sol.u[c]
     num = f * float((u[loop.tip][:3] - u[loop.work_nodes[k]][:3]) @ _dir(node, decl, c))
@@ -98,17 +102,14 @@ def _first_mode(node, decl, loop, sol, c: int, f: float, profile, k: int) -> flo
         grams, centre = mass_and_centre([node.children[name]], profile)
         if centre is None or grams <= 0:
             continue
-        n = int(np.argmin(np.linalg.norm(nodes - np.asarray(centre, float), axis=1)))
-        den += grams / 1000 * float(u[n][:3] @ u[n][:3])
+        where = np.asarray(centre, float) + _shift(name, pose, carried, vectors)
+        own = [n for n, unit in loop.owner.items() if unit == name] or range(len(nodes))
+        n = min(own, key=lambda i: float(np.linalg.norm(nodes[i] - where)))
+        v = u[n][:3] + np.cross(u[n][3:], where - nodes[n])
+        den += grams / 1000 * float(v @ v)
     if den <= 0 or num <= 0:
         return None
     return math.sqrt(1000 * num / den) / (2 * math.pi)
-
-
-def _carries(node, slide, unit) -> bool:
-    from aicad.kernel.covers import _carried
-
-    return _carried(node.children[unit].part, slide, node.part)
 
 
 def _breakeven(loop, node, decl, c: int, f: float, margin: float, holds: str) -> list:
@@ -187,17 +188,18 @@ def report(node, decl, loop, readings, profile):
         k = (soft or centre or stiff)[1]
         pose = loop.poses[k][0]
         springs = loop.springs[k]
+        # each direction on its own: another's mechanism at this pose and end never blanks this one's (R2 fix D)
         mid = solve_pose(node, loop, decl, k)
         lo_sol = solve_pose(node, loop, decl, k, lambda key: "stiff")
         hi_sol = solve_pose(node, loop, decl, k, lambda key: "soft")
-        parts_mid = _contributions(mid, c, f, beam_term, springs) if mid is not None else {}
-        parts_lo = _contributions(lo_sol, c, f, beam_term, springs) if lo_sol is not None else {}
-        parts_hi = _contributions(hi_sol, c, f, beam_term, springs) if hi_sol is not None else {}
+        parts_mid = _contributions(mid, c, f, beam_term, springs) if solved(mid, c) else {}
+        parts_lo = _contributions(lo_sol, c, f, beam_term, springs) if solved(lo_sol, c) else {}
+        parts_hi = _contributions(hi_sol, c, f, beam_term, springs) if solved(hi_sol, c) else {}
         d_soft = soft[0] if soft is not None else math.inf
         verdict = ("fails even at the stiff end" if stiff[0] > allowed else
                    "passes even at the soft end" if d_soft <= allowed else "straddles")
         verdicts.append(verdict)
-        u = mid.u[c][loop.tip][:3] - mid.u[c][loop.work_nodes[k]][:3] if mid is not None else np.zeros(3)
+        u = mid.u[c][loop.tip][:3] - mid.u[c][loop.work_nodes[k]][:3] if solved(mid, c) else np.zeros(3)
         along = float(u @ _dir(node, decl, c))
         cross = float(np.linalg.norm(u - along * _dir(node, decl, c)))
         soft_words = _um(d_soft) if d_soft < math.inf else _free(loop, readings, c, "soft")
@@ -247,8 +249,9 @@ def report(node, decl, loop, readings, profile):
             warns.append(("stiffness-straddles", f"along {label} the band straddles {_um(allowed)}"))
         elif verdict.startswith("fails"):
             top = ranked[0][0] if ranked else "the loop"
+            fix = td.FIXES.get(loop.terms[top].cls if top in loop.terms else "member", td.FIXES["member"])[0]
             fails.append(f"along {label} even the stiff end moves {_um(stiff[0])}, over {_um(allowed)}: the top term "
-                         f"is {top}: {td.FIXES.get(loop.terms[top].cls if top in loop.terms else 'member')[0]}")
+                         f"is {top}: {fix}")
         rigid, pinned = band_of(readings, c, "rigid"), band_of(readings, c, "pinned")
         bounds = (f"outer bounds {_k(f / pinned[0]) if pinned else _free(loop, readings, c, 'pinned')} (pinned) to "
                   f"{_k(f / rigid[0]) if rigid else _free(loop, readings, c, 'rigid')} (rigid)")
@@ -260,10 +263,9 @@ def report(node, decl, loop, readings, profile):
         lines.append(f"  terms: {counted}; {bounds}")
         lines.append(f"  {td.ACCURACY}")
         lines.append(f"  reference: {td.CLASSES}")
-        if mid is not None:
-            loop.poses_slides = list(decl.slides)
+        if solved(mid, c):
             shape = solve_pose(node, loop, decl, k, own=True) if getattr(decl, "peak", ()) else mid
-            hz = _first_mode(node, decl, loop, shape, c, f, profile, k) if shape is not None else None
+            hz = _first_mode(node, decl, loop, shape, c, f, profile, k) if solved(shape, c) else None
             if hz is not None:
                 lines.append(f"  first mode along {label} ≤ {hz:.3g}Hz (Rayleigh, an upper bound)")
                 if hz < td.FIRST_MODE_FLAG:
@@ -275,16 +277,30 @@ def report(node, decl, loop, readings, profile):
         blocks.append("\n".join(lines))
         inputs.append(Input(f"along {label}", head, "derived"))
     message = "tip_ok " + "\n".join(blocks)
-    said = [text for code, text in warns if code != "stiffness-straddles"]
+    code, said = _warned(warns, failed=bool(fails))
     if said:
-        message += "\n" + "\n".join(f"  {text}" for text in dict.fromkeys(said))
+        message += "\n" + "\n".join(f"  {text}" for text in said)
     if fails:
         return _result(node, decl, FAIL, "tip_ok " + "; ".join(fails) + "\n" + message[7:], inputs=inputs)
-    order = ("stiffness-straddles", "decompresses", "slips", "preload-exceeded", "play-exceeds", "low-first-mode")
-    codes = sorted(dict.fromkeys(code for code, _ in warns), key=order.index)
-    if codes:
-        return _result(node, decl, PASS, message, warns=codes[0], inputs=inputs)
-    return _result(node, decl, PASS, message, inputs=inputs)
+    return _result(node, decl, PASS, message, warns=code, inputs=inputs)
+
+
+def _warned(warns: list, failed: bool = False) -> tuple:
+    """`(code, lines)`: the code the check warns with (the first in `ORDER`) and every warning's line but the
+    straddle's (its head says it), each one under another code marked "(also <code>: allow('<first>', ...) covers it
+    with this check)", so none is covered unsaid (T7 I5, W2's `clip_checks._warned`: a check warns with one code, and
+    an allow written for the straddle would cover a later `decompresses` silently); on a failed check, which no allow
+    covers, each marked with its own code."""
+    codes = sorted(dict.fromkeys(code for code, _ in warns), key=ORDER.index)
+    first = None if failed or not codes else codes[0]
+    lines = []
+    for code, text in warns:
+        if code == "stiffness-straddles":
+            continue
+        line = (text if code == first else f"{text} ({code})" if failed else
+                f"{text} (also {code}: allow('{first}', ...) covers it with this check)")
+        lines.append(line)
+    return first, list(dict.fromkeys(lines))
 
 
 def _joints(sol, springs: list, c: int, label: str, warns: list, lines: list) -> None:
@@ -298,13 +314,18 @@ def _joints(sol, springs: list, c: int, label: str, warns: list, lines: list) ->
         m_u, m_v = abs(float(force[4])), abs(float(force[5]))
         shear = float(np.hypot(force[1], force[2]))
         if reading.m_dec is not None:
-            if m_u > reading.m_dec[0] or m_v > reading.m_dec[1]:
-                warns.append(("decompresses", f"{s.term} ({label}): {max(m_u, m_v) / 1000:.3g}N·m over its "
-                                              f"decompression moment {min(reading.m_dec) / 1000:.3g}N·m: a higher "
-                                              f"torque, more screws, or a wider contact"))
+            opening = reading.opening(m_u, m_v)  # a corner opens past 1 (R2 fix C, T7 I4: each axis alone let a
+            # joint pass at up to twice the combined moment)
+            if opening > 1:
+                warns.append(("decompresses", f"{s.term} ({label}, at the worst pose for the tip): "
+                                              f"M_u/M_dec,u + M_v/M_dec,v = {opening:.3g}, over 1 ({m_u / 1000:.3g} "
+                                              f"and {m_v / 1000:.3g}N·m against {reading.m_dec[0] / 1000:.3g} and "
+                                              f"{reading.m_dec[1] / 1000:.3g}N·m): a higher torque, more screws, or a "
+                                              f"wider contact"))
             if shear > reading.slip:
-                warns.append(("slips", f"{s.term} ({label}): {shear:.3g}N across it over μ·n·F_p {reading.slip:.3g}N "
-                                       f"(μ {SLIP_MU.value:g}, a placeholder): a higher torque, more screws, or a pin"))
+                warns.append(("slips", f"{s.term} ({label}, at the worst pose for the tip): {shear:.3g}N across it "
+                                       f"over μ·n·F_p {reading.slip:.3g}N (μ {SLIP_MU.value:g}, a placeholder): a "
+                                       f"higher torque, more screws, or a pin"))
         else:
             need = reading.closure(m_u, m_v)
             if need > 1e-6:
@@ -324,5 +345,5 @@ def _guides(sol, springs: list, node, c: int, label: str, warns: list) -> None:
         preload = getattr(part, "preload", "Z0")
         across = float(abs(force[1]) + abs(force[2]))
         if sp.preload_exceeded(part.spec, preload, across):
-            warns.append(("preload-exceeded", f"{s.extra['carriage']} ({label}): {across:.3g}N across its rail, "
-                                              f"{sp.preload_words(part.spec, preload)}"))
+            warns.append(("preload-exceeded", f"{s.extra['carriage']} ({label}, at the worst pose for the tip): "
+                                              f"{across:.3g}N across its rail, {sp.preload_words(part.spec, preload)}"))

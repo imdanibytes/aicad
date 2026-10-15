@@ -3,7 +3,10 @@ the band with its centre against the stated target, the terms ranked by share (t
 record with its kind and its band, the omitted terms with their break-evens (never a number for the spindle's nose),
 play apart, the deciding terms with their fixes and tests, the kinds counted with the outer bounds, the accuracy line
 printed beside the band, the first mode; the aluminium point's play over its allowance; a torque stated closes the
-face-to-face joints; a spindle's stated nose stiffness is a term, not an omission."""
+face-to-face joints; a spindle's stated nose stiffness is a term, not an omission. R2 fix D (T7 I4, I5): a torque
+too low for the router's joints fires `decompresses` (their interaction, M_u/M_dec,u + M_v/M_dec,v) and `slips` from
+tip_ok, each secondary warning naming its code and the allow that covers it."""
+import re
 import shutil
 from pathlib import Path
 
@@ -32,6 +35,8 @@ class TipRouter(Router):
                           name="aluminium")
         yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, k=0.3 * N / um, by=[x, y, z],
                           torque=0.5 * N * m, name="torqued")
+        yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, within=0.1 * mm, by=[x, y, z],
+                          torque=0.05 * N * m, name="loose")
 
 
 class StiffZ(ZStage):
@@ -67,7 +72,7 @@ def project(tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def tips(project):
-    result = build_file("parts/tips.py", root=project, only=["wood", "aluminium", "torqued"])
+    result = build_file("parts/tips.py", root=project, only=["wood", "aluminium", "torqued", "loose"])
     return {c.name: c for c in result.checks}
 
 
@@ -141,3 +146,33 @@ def test_a_stated_nose_stiffness_is_a_term(project):
     assert "spindle's nose" not in c.message.split("omitted:")[-1].split("\n")[0], c.message
     assert any("spindle's nose" in i.name and "(given)" in i.value for i in c.inputs), \
         [i.name for i in c.inputs]
+
+
+def test_a_torque_too_low_decompresses_and_slips_from_tip_ok(tips):
+    """At 0.05N·m a screw's preload is a tenth of 0.5N·m's: the joints' moments at the worst pose open a corner (their
+    interaction over 1, with both moments and both decompression moments said) and their shear passes μ·n·F_p."""
+    c = tips["loose"]
+    assert c.passed and c.warns == "stiffness-straddles", c.message
+    got = re.findall(r"\(([xyz]), at the worst pose for the tip\): M_u/M_dec,u \+ M_v/M_dec,v = ([\d.]+), over 1 "
+                     r"\(([\d.e+-]+) and ([\d.e+-]+)N·m against ([\d.e+-]+) and ([\d.e+-]+)N·m\)", c.message)
+    assert got, c.message
+    for _, opening, m_u, m_v, dec_u, dec_v in got:
+        assert float(opening) > 1
+        assert float(opening) == pytest.approx(float(m_u) / float(dec_u) + float(m_v) / float(dec_v), rel=0.02)
+    assert re.search(r"N across it over μ·n·F_p [\d.]+N \(μ 0.2, a placeholder\)", c.message), c.message
+    assert "M_u/M_dec,u" not in tips["torqued"].message  # at 0.5N·m they stay closed
+
+
+def test_each_secondary_warning_names_its_code_and_the_allow_that_covers_it(tips):
+    """T7 I5: the check warns with the straddle's code; every other warning's line says its own code and that the
+    straddle's allow covers it, so an allow written for the cutter never covers a joint's opening unsaid."""
+    loose, aluminium = tips["loose"].message, tips["aluminium"].message
+    for line in loose.splitlines():
+        if "M_u/M_dec,u" in line and "over 1" in line:
+            assert line.endswith("(also decompresses: allow('stiffness-straddles', ...) covers it with this check)"), \
+                line
+        if "over μ·n·F_p" in line:
+            assert line.endswith("(also slips: allow('stiffness-straddles', ...) covers it with this check)"), line
+    play = [line for line in aluminium.splitlines() if "play alone" in line]
+    assert play and all(line.endswith("(also play-exceeds: allow('stiffness-straddles', ...) covers it with this "
+                                      "check)") for line in play), play

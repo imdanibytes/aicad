@@ -48,11 +48,14 @@ def weak_margins(tmp_path_factory):
         refs.append((b, max(float(rel[b - 1]), fr.ROUNDED) if b else 0.0, float(rel[b])))
         return got
 
-    def verdict(self, Fr, size):  # R2 fix A3: (work over DRIVEN, work over the load's own drive limit)
+    def verdict(self, Fr, size, at=None):  # R2 fix A3: (work over DRIVEN, work over the load's own drive limit);
+        # R2 fix A4: per unit of the free motion at the loaded nodes (`_Free.scale`), (work over DRIVEN so, the reach
+        # over REACH_CAP)
         if self.Q.shape[1]:
-            work = self.work(Fr)
-            drives.append((work / (fr.DRIVEN * size), work / (max(fr.DRIVEN, fr.FREE_LEAK * self.bound(Fr)) * size)))
-        return real_verdict(self, Fr, size)
+            work, bound, s = self.work(Fr), self.bound(Fr), self.scale(Fr, size, at)
+            drives.append((work / (fr.DRIVEN * size), work / (max(fr.DRIVEN, fr.FREE_LEAK * bound) * size),
+                           work / (fr.DRIVEN * s * size), bound / (fr.REACH_CAP * size)))
+        return real_verdict(self, Fr, size, at)
 
     mp = pytest.MonkeyPatch()
     mp.setattr(fr, "_free_motions", free_motions)
@@ -78,9 +81,15 @@ def test_the_weak_routers_real_modes_stand_well_over_the_cut_and_its_free_ones_w
 def test_the_weak_routers_loads_are_far_from_the_drive_limit_either_way(weak_margins):
     """Measured (R2 fix A3, each load against its own reach): an undriven load's work on a free motion at most 0.044 of
     `DRIVEN`, a driven one's at least 12700x its limit (`FREE_LEAK` times its own reach, or `DRIVEN`): rounding never
-    makes a mechanism, nor hides one, and no load sits where aicad can't tell."""
+    makes a mechanism, nor hides one, and no load sits where aicad can't tell. R2 fix A4, re-measured at 30ff991c
+    (batch D's per-direction solves and plates): per unit of the free motion at the tip, an undriven load's work at
+    most 0.0018 of `DRIVEN` (0.0008 on the whole motion), its reach at most 4.4e-7 (0.044 of `REACH_CAP`); a driven
+    one at least 18800x its limit."""
     _, _, drives = weak_margins
     under = drives[drives[:, 0] <= 1]
     over = drives[drives[:, 0] > 1]
     assert len(under) and len(over)
     assert under[:, 0].max() <= 0.05 and over[:, 1].min() >= 100
+    # R2 fix A4: per unit of the free motion at the tip, the undriven loads still under 0.05 of DRIVEN, and their
+    # reach under half REACH_CAP (none refused as capped)
+    assert under[:, 2].max() <= 0.05 and under[:, 3].max() <= 0.5

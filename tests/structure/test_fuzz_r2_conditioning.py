@@ -10,7 +10,7 @@ import numpy as np
 from hypothesis import example, given
 from hypothesis import strategies as st
 
-from aicad.structure.frame import DRIVEN, FREE_LEAK, IllConditioned, Linear, Undecided, Unsolved, solve
+from aicad.structure.frame import DRIVEN, FREE_LEAK, REACH_CAP, IllConditioned, Linear, Undecided, Unsolved, solve
 from tests.structure.test_fuzz_r2_linear import _chain, _rot, frames, slender, tip_loads
 
 def outcomes_linear(f, fixed, loads, ks=None, A=None, kept=None, modes=False):
@@ -51,8 +51,13 @@ def outcomes_solve(f, fixed, loads):
 
 
 def _undecided(e):
-    """An `Undecided` refusal is the rule's: its work over `DRIVEN` and within `FREE_LEAK` times its reach."""
-    assert isinstance(e, Undecided) and DRIVEN < e.work <= FREE_LEAK * e.bound, e
+    """An `Undecided` refusal is the rule's: its work over `DRIVEN` and within `FREE_LEAK` times its reach, or (R2 fix
+    A4, fix-A3-rereview I1) its work under `DRIVEN` and its reach over `REACH_CAP` (`capped`)."""
+    assert isinstance(e, Undecided), e
+    if e.capped:
+        assert e.work <= DRIVEN and e.reach > REACH_CAP, e
+    else:
+        assert DRIVEN < e.work <= FREE_LEAK * e.bound, e
 
 
 def assert_agree(got, want, rel=1e-5):

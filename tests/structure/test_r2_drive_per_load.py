@@ -83,7 +83,8 @@ def test_an_undriven_load_rounding_puts_over_driven_is_refused_never_called_undr
     work, but rounding puts 2e-6 and 3.9e-6 of loads 1 and 2 on it in `Linear`, over `DRIVEN` and well inside their
     reach (1.2e-3): refused, each read alone too, the batch-mates' verdicts kept. Measured; A2 called both undriven by
     the frame-wide reach. `solve`'s own rounding puts 3.3e-6 of load 2 there (refused) and 6.6e-7 of load 1 (under
-    `DRIVEN`: undriven), as the rule says; never a mechanism."""
+    `DRIVEN`: undriven at 9d6d5c4d; R2 fix A4, its reach 100x over `REACH_CAP`: refused, capped), as the rule says;
+    never a mechanism."""
     turn = (5.859079748638109, 2.5781963064388562, 1.3522793502612653)
     f, fixed, tip, R = slender(_rot(*turn), (1804.6705280613473, 6.512323307646627),
                                (20.409114452176368, 132.47411976686396), (3,), 2)
@@ -100,8 +101,8 @@ def test_an_undriven_load_rounding_puts_over_driven_is_refused_never_called_undr
 
 
 def test_the_drive_constants_are_aicads_and_the_frame_wide_reach_is_gone():
-    """`FREE_LEAK` multiplies the load's own reach (aicad's 10: measured, rounding's actual leak at most 0.23 of the
-    reach over 1200 loads on turned slender chains); `SOFT_KEEP` the modes the reach is summed over exactly (the rest
-    bounded by the softest of them)."""
+    """`FREE_LEAK` multiplies the load's own reach (aicad's 10: measured, rounding's actual leak at most 0.76 of the
+    reach over 13,800 loads on turned slender chains, fix-A3-rereview); `SOFT_KEEP` the modes the reach is summed over
+    exactly (the rest bounded by the softest of them)."""
     assert fr.FREE_LEAK == 10.0 and fr.SOFT_KEEP == 1e-4 and fr.DRIVEN == 1e-6
     assert "reach" not in fr._Free.__dataclass_fields__  # A2's frame-wide reach

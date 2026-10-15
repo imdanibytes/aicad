@@ -128,3 +128,25 @@ def test_the_help_pages_worked_example_is_these_builds(weak, two_z, after):
 
     for key, built in (("weak", weak), ("two_z", two_z), ("router", after)):
         assert _stiff(built, "y") == pytest.approx(WORKED[key], rel=0.05), (key, _stiff(built, "y"))
+
+
+def test_the_weak_routers_screws_carry_no_allow_of_the_routers(project):
+    """R2 fix F2 (fix-F-rereview I3): the router's short-engagement allows sit in its own builds (Router, XStage,
+    YStage), never on a shared part's taps, so none covers a variant's screw with a reason false for it, and none is
+    left unused in it. The weak router's M5x12 into X's plate (1.1·d), which XPlate's allow silenced as "Z's bed's four
+    M5x16 engage 9.5mm", now warns, as its other screws kept from before fix F do; it reuses YStage whole, the
+    spoilboard's M5x20 and their allow with it; it drives nothing into the base, so the base carries no allow."""
+    from aicad.core.part import allow_covers
+
+    result = build_file("variants/weak_router.py", root=project, only=["screw_fits"])
+    short = [d for d in result.diagnostics if d.code == "short-engagement"]
+    allowed = [(d.path, d.message.split(":")[0]) for d in short if d.suppressed_reason]
+    assert allowed == [("weak_router.y", "screw_fits(M5x20)")], allowed
+    [z_bed] = [d for d in short if d.path == "weak_router.x" and d.message.startswith("screw_fits(M5x12): M5x12 "
+                                                                                      "engages 5.5mm")]
+    assert z_bed.level == "warning" and z_bed.suppressed_reason is None, z_bed
+    root = result.built.part
+    allows = [(part, a) for part in (root, root.base, root.x, root.x.plate, root.y, root.y.plate)
+              for a in part.scoped_allows if a.code == "short-engagement"]
+    assert [(part.path, a.on.path) for part, a in allows] == [("weak_router.y", "weak_router.y.plate")], allows
+    assert all(any(all(allow_covers(a.on, f) for f in d.flags) for d in short) for _, a in allows)  # none unused

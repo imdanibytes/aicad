@@ -108,8 +108,8 @@ into the base's or X's plate's taps, tapped through; an M5x12 takes a 6mm T-nut 
 if a copy stands its beds on extrusions.
 
 What it passes (332 checks; its warnings allowed, each saying why: chain-separator, tip_ok's two
-stiffness-straddles, and short-engagement on the four joints no stock length brings to 2·d, each allowed on its own
-taps). turns over the three axes, each pair along each slide in turn, the cutter allowed 2mm into the spoilboard (closest: X's plate to its bed 2mm, Y's table over its
+stiffness-straddles, and short-engagement on the four joints no stock length brings to 2·d, each allowed in the
+build that drives its screws, on the plate they go into). turns over the three axes, each pair along each slide in turn, the cutter allowed 2mm into the spoilboard (closest: X's plate to its bed 2mm, Y's table over its
 motor 1.8mm; the cutter goes 1mm into the board), X's drag chain re-solved at every step, its lower run resting on the
 beam (its tray) and the riser holding its moving bracket (its mount: each proved clear of the chain's whole sweep
 once), the cables re-solved with it, the spindle's (which X and Z both move) proved apart over their whole box,
@@ -188,10 +188,12 @@ full strength in aluminium, the short-engagement warning; R2 fix F, the lint's o
 BK10's and BF10's M6x40 12.5mm into a 13mm thread; the spindle caps' M5x40 (were x35, in the tip's load path) 14.2mm
 of a 20mm thread; the motors' M4x16 (were x12) and the motor plates' M5x20 (were x16, the beds' end taps 14mm deep);
 the foot brackets' M5x16 across (were x10) into the uprights, X's riser's M4x16 (were x12) and the tray's M4x10 (were
-x8), each into a tap run through its plate. Four joints stay under 2·d, each allowed on its own taps with why: Y's and
+x8), each into a tap run through its plate. Four joints stay under 2·d, each allowed with why, in the build that
+drives its screws (Router on the base, XStage and YStage on their plates; never in a part's class, which a variant
+reuses with other screws: R2 fix F2): Y's and
 Z's beds' M5x16 (were x12: 5.5mm, 1.1·d, under a 7mm thread) engage 9.5mm, 1.9·d, in the base and X's plate, tapped
 through; the foot brackets' M5x12 down engage 9.2mm, 1.84·d, in the base; the spoilboard's M5x20 8.2mm, 1.64·d, in
-the table: each 12mm plate, a longer stock screw would come out of its underside. The back right foot stands at y 253, not 250: its M6 tap from below and the
+the table: each 12mm plate, a longer stock screw would come out of its underside, where a knock burrs its thread. The back right foot stands at y 253, not 250: its M6 tap from below and the
 right bracket's M5 from above left 0.076mm between them at their threads' major diameters (cnc-thin-wall, an error
 under Hubs' 0.5mm). What stays as infos: the taps under M6 (Hubs recommends M6); X's motor plate's two 27.4deg knife
 edges, where the coupler's set-screw channel breaks out of the bed side by 0.45mm (cnc-acute-edge: the channel sits
@@ -229,6 +231,8 @@ BASE_Y0, BASE_Y1 = -272 * mm, 272 * mm  # W2: 10mm more at the front, for X's cl
 FEET = [(-270 * mm, -240 * mm), (266 * mm, -240 * mm), (-270 * mm, 250 * mm), (0 * mm, 250 * mm), (266 * mm, 253 * mm)]
 Y_MOUNTS = (120 * mm, 215 * mm)    # the Y bed's floor screws into the base, along the Y travel, ±60 across
 TRAY_AT = (-235 * mm, -100 * mm)
+# R2 fix F2 (fix-F-rereview m5): why a screw standing out of a through tap matters, in each short-engagement allow
+BURR = "standing out unguarded, a knock burrs its thread, which then has to come back out through the tap"
 X_JOIN = (3.5 * mm, 150 * mm)  # X's junction on the right upright's front face: in from its outer edge, its height
 CF9_R = 2.75 * mm                  # a CF9_4X05's radius: its centre over the base where it lies on it
 FRONT_RUN = BASE_Y0 + 16 * mm      # X's cable along the base's front edge, between it and Y's bed's front end (y -250)
@@ -268,6 +272,11 @@ class YStage(Stage):
 
     def extras(self, lay):
         self.spoil = Spoilboard().at(self.pos, 0 * mm, TOP)
+        # R2 fix F2: allowed here, where the screws are driven (extra_checks), on this stage's own table: an allow in
+        # Table's class would cover any screw a variant drives into its taps, with this reason
+        self.allow("short-engagement", on=self.plate, reason="the spoilboard's four M5x20 countersunk engage 8.2mm "
+                   "(1.64·d) in the 12mm table, the most a stock length gives: an M5x25 would come 1.2mm out of its "
+                   f"underside, {BURR}")
 
     def extra_carried(self):
         return [self.spoil]
@@ -379,6 +388,11 @@ class XStage(Stage):
 
     def extras(self, lay):
         self.z = ZStage(pos=self.z_pos, end_mill=self.end_mill).at(self.pos, 0 * mm, TOP + DEPTH, turn=90 * deg)
+        # R2 fix F2: allowed here, where Z's bed is screwed down (extra_checks), on this stage's own plate, not in
+        # XPlate's class, which variants reuse with their own screws
+        self.allow("short-engagement", on=self.plate, reason="Z's bed's four M5x16 engage 9.5mm (1.9·d) in the 12mm "
+                   "plate, the most a stock length gives under the bed's 6.5mm of floor: an M5x20 would come 1.5mm out "
+                   f"of the plate's back face (one of them 6mm short of the chain's riser), {BURR}")
         self.chain = DragChain(CHAIN_SPEC, stroke=self.stroke, position=self.pos, tray=self.bed).at(
             0 * mm, CHAIN_Y, CHAIN_Z, axis="+y")
         # W1 Task 9b: the riser under the chain's moving bracket, its mount (jointed to it), on the plate's back face;
@@ -459,17 +473,12 @@ class Base(Part):
         self.y_taps = Holes(hole.tapped(M5),
                             at=[xyz(x=sx * 60 * mm, y=sy * y) for y in Y_MOUNTS for sx in (-1, 1) for sy in (-1, 1)]
                             ).through(self.top)
-        self.allow("short-engagement", on=self.y_taps, reason="Y's bed's eight M5x16 engage 9.5mm (1.9·d) in this "
-                   "12mm base, the most a stock length gives under the bed's 6.5mm of floor: an M5x20 would come 1.5mm "
-                   "out of its underside")
+        # (R2 fix F2: the screws into the base are short-engagement allowed in Router, which drives them)
         for tag, x in (("r", UP_R + 26 * mm), ("l", UP_L - 26 * mm)):
             for i, y in enumerate(BRACKET_Y):
                 setattr(self, f"bracket_taps_{tag}{i}", Holes(*tap(M5, 10 * mm),
                                                              at=[xyz(x=x, y=y - 12 * mm), xyz(x=x, y=y + 12 * mm)]
                                                              ).through(self.top))
-                self.allow("short-engagement", on=getattr(self, f"bracket_taps_{tag}{i}"),
-                           reason="a foot bracket's two M5x12 engage 9.2mm (1.84·d) in this 12mm base under its 8mm "
-                                  "foot, the most a stock length gives: an M5x16 would come 1.2mm out of its underside")
         tx, ty = TRAY_AT
         # R2 fix F: tapped through, so the tray's M4x10 engage 8.2mm, 2·d
         self.tray_taps = Holes(hole.tapped(M4),
@@ -502,6 +511,13 @@ class Router(Assembly):
 
     def build(self):
         self.base = Base()
+        # R2 fix F2: the two joints into the base under 2·d, allowed here, where checks() drives them, on the base as a
+        # whole (an allow from an assembly names a direct child; the tray's M4x10 into it pass at 8.2mm, 2.05·d): never
+        # in Base's class, which a variant reuses with its own screws, or none
+        self.allow("short-engagement", on=self.base, reason="Y's bed's eight M5x16 engage 9.5mm (1.9·d) under its "
+                   "6.5mm of floor, and each foot bracket's two M5x12 engage 9.2mm (1.84·d) under its 8mm foot, in the "
+                   "12mm base, the most a stock length gives: an M5x20 or an M5x16 would come 1.5mm or 1.2mm out of "
+                   f"its underside, {BURR}")
         self.feet = Foot("NEWPORT_M_SA2_FT_70").at_each([Pose(x, y, -12 * mm) for x, y in FEET])
         self.y = YStage(pos=self.y_pos).at(0 * mm, 0 * mm, Y_Z, turn=90 * deg)
         self.x = XStage(z_pos=self.z_pos, pos=self.x_pos, end_mill=self.end_mill).at(0 * mm, X_Y, X_Z, axis="-y")

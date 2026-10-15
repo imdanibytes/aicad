@@ -197,6 +197,8 @@ class WeakX(OneRail, XStage):
         self.port("spindle", self.z.spindle)
 
     def extra_checks(self):
+        # the feasibility study's M5x12: 5.5mm in X's plate (1.1·d), so it warns short-engagement, as the screws this
+        # variant keeps from before R2 fix F do (OneRail's); the router's M5x16 and their allow are XStage's (fix F2)
         yield screw_fits(M5, 12 * mm, through=self.z.bed.mount_taps, into=self.plate.z_taps)
 
     def rail_checks(self):

@@ -32,9 +32,7 @@ class Table(Plate):
         self.grid = Holes(*tap(M6, 8 * mm), at=[xyz(x=x, y=y) for x in GRID for y in GRID]).through(self.plane)
         self.fix = Holes(*tap(M5, 10 * mm),
                          at=[xyz(x=sx * FIX, y=sy * FIX) for sx in (-1, 1) for sy in (-1, 1)]).through(self.plane)
-        self.allow("short-engagement", on=self.fix, reason="the spoilboard's four M5x20 countersunk engage 8.2mm "
-                   "(1.64·d) in this 12mm table, the most a stock length gives: an M5x25 would come 1.2mm out of its "
-                   "underside")
+        # R2 fix F2: the spoilboard's screws are short-engagement allowed in YStage, which drives them, not here
 
 
 class Spoilboard(Part):
@@ -109,12 +107,10 @@ class XPlate(Plate):
     def build(self):
         super().build()
         self.plane = Datum.frame(at=(0 * mm, 0 * mm, TOP), normal="+z")
-        # R2 fix F: tapped through the 12mm plate (was a 7mm thread over a 2.5mm skin): Z's M5x16 engage 9.5mm
+        # R2 fix F: tapped through the 12mm plate (was a 7mm thread over a 2.5mm skin): Z's M5x16 engage 9.5mm, its
+        # short-engagement allowed in XStage, which drives them (R2 fix F2: a variant reusing this plate drives its own)
         self.z_taps = Holes(hole.tapped(M5), at=[xyz(x=sx * 24 * mm, y=sy * 112 * mm) for sx in (-1, 1)
                                                  for sy in (-1, 1)]).through(self.plane)
-        self.allow("short-engagement", on=self.z_taps, reason="Z's bed's four M5x16 engage 9.5mm (1.9·d) in this "
-                   "12mm plate, the most a stock length gives under its 6.5mm of floor: an M5x20 would come 1.5mm out "
-                   "of the plate's back face")
         self.back = Datum.frame(at=(0 * mm, 0 * mm, CARRIAGE_TOP), normal="-z")
         # R2 fix F: tapped through, so the riser's M4x16 engage 10mm, 2·d
         self.riser_taps = Holes(hole.tapped(M4), at=[xyz(x=x, y=RISER_TAPS_Y) for x in RISER_TAPS_X]

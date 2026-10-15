@@ -151,18 +151,30 @@ def test_its_machined_parts_pass_the_cnc_lints(router):
 def test_every_screw_engages_2d_but_four_joints_each_allowed_on_its_own_taps(router):
     """R2 fix F (T10 I1): no blanket short-engagement allow. The lint's own fix, one stock length longer, wherever it
     fits: the spindle caps' M5x40 (in the tip's load path), the motors' M4x16, the motor plates' M5x20, the brackets'
-    M5x16 across, the riser's M4x16, the tray's M4x10. Four joints in 12mm plates stay under 2·d, each allowed on its
-    taps (`allow("short-engagement", on=...)`) saying what it engages and why no longer screw fits."""
+    M5x16 across, the riser's M4x16, the tray's M4x10. Four joints in 12mm plates stay under 2·d, each allowed saying
+    what it engages and why no longer screw fits. R2 fix F2 (I3): each allow sits in the build that drives its screws,
+    on its own child (`allow("short-engagement", on=self.base)` in Router, `on=self.plate` in XStage and YStage),
+    never in the plate's class (XPlate, Table, Base), which a variant reuses with other screws."""
     caps = [c for c in router.checks if c.path == "router.x.z" and c.name == "screw_fits(M5x40)"]
     assert len(caps) == 2 and all(c.passed and c.warns is None and c.message.startswith(
         "M5x40 engages 14.2mm in the 20mm thread of the 22.5mm tapped hole") for c in caps), [c.message for c in caps]
     short = [d for d in router.diagnostics if d.code == "short-engagement"]
-    reasons = sorted({(d.path, d.message.split(":")[0], d.suppressed_reason.split(" engage")[0]) for d in short})
-    assert reasons == [("router", "screw_fits(M5x12)", "a foot bracket's two M5x12"),
-                       ("router", "screw_fits(M5x16)", "Y's bed's eight M5x16"),
-                       ("router.x", "screw_fits(M5x16)", "Z's bed's four M5x16"),
-                       ("router.y", "screw_fits(M5x20)", "the spoilboard's four M5x20 countersunk")], reasons
-    assert len(short) == 7  # the four brackets' pairs down into the base, each its own taps and allow
+    reasons = {(d.path, d.message.split(":")[0]): d.suppressed_reason for d in short}
+    assert sorted(reasons) == [("router", "screw_fits(M5x12)"), ("router", "screw_fits(M5x16)"),
+                               ("router.x", "screw_fits(M5x16)"), ("router.y", "screw_fits(M5x20)")], reasons
+    own = {("router", "screw_fits(M5x12)"): "each foot bracket's two M5x12 engage 9.2mm (1.84·d)",
+           ("router", "screw_fits(M5x16)"): "Y's bed's eight M5x16 engage 9.5mm (1.9·d)",
+           ("router.x", "screw_fits(M5x16)"): "Z's bed's four M5x16 engage 9.5mm (1.9·d)",
+           ("router.y", "screw_fits(M5x20)"): "the spoilboard's four M5x20 countersunk engage 8.2mm (1.64·d)"}
+    assert all(text in reasons[key] for key, text in own.items()), reasons
+    assert len(short) == 7  # the four brackets' pairs down into the base, each its own screw_fits
+    root = router.built.part
+    assert [(a.code, a.on) for a in root.scoped_allows if a.code == "short-engagement"] == [
+        ("short-engagement", root.base)]
+    assert [a.on for a in root.x.scoped_allows if a.code == "short-engagement"] == [root.x.plate]
+    assert [a.on for a in root.y.scoped_allows if a.code == "short-engagement"] == [root.y.plate]
+    assert not [a for part in (root.base, root.x.plate, root.y.plate) for a in part.scoped_allows
+                if a.code == "short-engagement"]
 
 
 def test_the_motor_plates_follow_the_nema_23_card(router):

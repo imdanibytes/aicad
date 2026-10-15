@@ -490,8 +490,8 @@ for t, flipped in {cases!r}:
 def test_a_small_ellipse_hole_is_eroded_never_cut_by_its_grown_offset():
     """I6 (OCCT-062): a rectangle less a one-edge ellipse of semi-major 0.49, walls 2.5 to 2.7 (more than the
     ellipse's size): `_loop_offset` grew the hole with `MakeOffset` (a valid face) and `BRepAlgoAPI_Cut` with it
-    segfaulted (t 2.6) or never returned (2.6327, 2.7). A loop with an edge other than a line or a circle now goes to
-    the erosion (booleans on arcs, no offset): every wall reads the true core, the rectangle shrunk by t less the
+    segfaulted (t 2.6) or never returned (2.6327, 2.7). A one-edge loop that is no circle now goes to the
+    erosion (booleans on arcs, no offset): every wall reads the true core, the rectangle shrunk by t less the
     ellipse grown by t, the hole made either way (its wire reversed, or its curve about -z; in a subprocess: were it
     to crash or hang, pytest would not)."""
     from pathlib import Path
@@ -531,10 +531,58 @@ def test_loop_offset_offsets_a_one_edge_circle_exactly_itself(monkeypatch):
 
 
 def test_loop_offset_sends_an_ellipse_to_the_erosion(monkeypatch):
-    """I6: a loop with an edge other than a line or a circle is never offset (OCCT-062): None, so the face erodes."""
+    """I6: a one-edge loop that is no circle is never offset (OCCT-062): None, so the face erodes."""
     def never(*args):
         raise AssertionError("an ellipse offset by OpenCascade")
 
     monkeypatch.setattr(sections, "_offset", never)
     for hole, flipped in ((True, False), (True, True), (False, False)):
         assert sections._loop_offset(ellipse(0.5, 0.4, hole=hole, flipped=flipped), 2.6, hole, Z) is None
+
+
+def halved_ellipse(a, b, cx=0.0, cy=0.0, turn=0.0):
+    """The ellipse as two edges (each half), clockwise: a curved loop of more than one edge, so offset, not eroded."""
+    from OCP.gp import gp_Elips
+
+    ax = gp_Ax2(gp_Pnt(cx, cy, 0), gp_Dir(0, 0, 1), gp_Dir(math.cos(turn), math.sin(turn), 0))
+    e = gp_Elips(ax, a, b)
+    w = BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(e, 0.0, math.pi).Edge(),
+                                BRepBuilderAPI_MakeEdge(e, math.pi, 2 * math.pi).Edge()).Wire()
+    return TopoDS.Wire(w.Reversed())
+
+
+HALVED = ELLIPSE_CRASH.replace("[ellipse(*ELLIPSE, hole=True, flipped=flipped)]", "[halved_ellipse(*ELLIPSE)]").replace(
+    "ellipse, face, polygon", "ellipse, face, halved_ellipse, polygon")
+
+
+def test_a_curved_loops_offset_is_cut_nurbs_converted():
+    """I6 (OCCT-062): a curved hole of two edges (the same ellipse in halves) is still read loop by loop, its grown
+    loop NURBS-converted before the cut (OCCT-062's cut takes the converted face); sending every curved loop to the
+    erosion refused a modelled thread's slices that the loops read (tests/structure/test_holds.py's Threaded). Walls
+    2.5 to 2.7, in a subprocess: the true core, read "loops"."""
+    from pathlib import Path
+
+    root = str(Path(__file__).parents[2])
+    cases = [(t, False) for t in (0.3, 2.5, 2.6, 2.7)]
+    proc = subprocess.run([sys.executable, "-c", HALVED.format(root=root, cases=cases)], capture_output=True,
+                          text=True, timeout=240, cwd=root)
+    assert proc.returncode == 0, (proc.returncode, proc.stdout[-800:], proc.stderr[-1500:])
+    reads = [line.split() for line in proc.stdout.splitlines() if line.startswith("read ")]
+    assert len(reads) == len(cases), proc.stdout[-800:]
+    a, b, cx, cy, turn = ELLIPSE
+    for (t, _), (_, _, _, how, area, area_eff) in zip(cases, reads):
+        inner = polygon([(-RECT_X + t, -RECT_Y + t), (RECT_X - t, -RECT_Y + t), (RECT_X - t, RECT_Y - t),
+                         (-RECT_X + t, RECT_Y - t)])
+        true = truth(inner, [grown_ellipse(a, b, cx, cy, turn, t)])
+        assert how in ("loops", "erosion"), (t, how)
+        assert (float(area) - float(area_eff)) / 0.5 == pytest.approx(true, rel=1e-4), (t, how, true)
+    assert reads[0][3] == "loops"  # walls short of anything collapsing: offset, NURBS-converted
+
+
+def test_a_curved_loops_offset_is_nurbs_converted():
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+
+    [f] = sections._loop_offset(halved_ellipse(2.0, 1.0), 0.3, True, Z)
+    assert {str(BRepAdaptor_Curve(e).GetType()).rsplit(".", 1)[-1] for e in sections.edges_of(f)} == \
+        {"GeomAbs_BSplineCurve"}
+    assert props(f)[0] == pytest.approx(math.pi * 2 + 0.3 * 9.688448220547675 + math.pi * 0.09, rel=1e-4)

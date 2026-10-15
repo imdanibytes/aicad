@@ -9,14 +9,14 @@ wall's slice about 12ms. R2: a holed region whose outline is well under its conv
 Bredt's (spec §3). The core (R2 fixes C, C2, C3): a round's is an exact annulus (OCCT-048 refuses its offset); a
 holed face's is read loop by loop (`_loops_core`: its outline offset in less each hole offset out; a round loop
 offset exactly, never by OpenCascade, OCCT-056 and OCCT-060, which segfaults on any inward offset of a one-edge
-circle of r ≤ 1; a loop with an edge other than a line or a circle never, OCCT-062; any other loop by OCCT only
-short of its necks and taken only at its exact offset area, OCCT-036 and OCCT-061), never offset whole (OCCT-059
-segfaults on one; OCCT-053, OCCT-057, OCCT-058 offset some wrong); a hole-free face's is its whole offset (`_core`),
-taken only short of a neck and at its exact offset area, "done, no wires" past its inscribed radius an empty core
-(OCCT-055); and a face either reading refuses is eroded by booleans (`_eroded`: the face less each edge's strip and
-each reflex corner's mitre, no offset at all), every reading's pieces checked (`_core_ok`), never an equivalent
-rectangle's. aicad never retries an offset on `face.Reversed()` (OCCT-054) nor on a loop laid turned over (OCCT-061;
-a circle's there, OCCT-060's inward offset in another guise)."""
+circle of r ≤ 1; any other one-edge loop (an ellipse) never, OCCT-062, and a curved loop's offset NURBS-converted
+before it is cut; any other loop by OCCT only short of its necks and taken only at its exact offset area, OCCT-036
+and OCCT-061), never offset whole (OCCT-059 segfaults on one; OCCT-053, OCCT-057, OCCT-058 offset some wrong); a
+hole-free face's is its whole offset (`_core`), taken only short of a neck and at its exact offset area, "done, no
+wires" past its inscribed radius an empty core (OCCT-055); and a face either reading refuses is eroded by booleans
+(`_eroded`: the face less each edge's strip and each reflex corner's mitre, no offset at all), every reading's
+pieces checked (`_core_ok`), never an equivalent rectangle's. aicad never retries an offset on `face.Reversed()`
+(OCCT-054) nor on a loop laid turned over (OCCT-061; a circle's there, OCCT-060's inward offset in another guise)."""
 import math
 from dataclasses import replace
 
@@ -26,7 +26,7 @@ from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon,
-                                BRepBuilderAPI_MakeWire, BRepBuilderAPI_Transform)
+                                BRepBuilderAPI_MakeWire, BRepBuilderAPI_NurbsConvert, BRepBuilderAPI_Transform)
 from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.BRepClass import BRepClass_FaceClassifier
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape, BRepExtrema_IsVertex
@@ -329,9 +329,11 @@ def _disc(centre, radius: float, normal):
 def _loop_offset(wire, t: float, grow: bool, normal) -> list | None:
     """One loop of a face as its own face offset `t` out (`grow`, a hole) or in (an outline), as faces; or None. A
     one-edge circle exactly (`_disc`: R2 fix H1, the final review's m23, its own guard: OpenCascade segfaults on any
-    inward offset of one of r ≤ 1, OCCT-060); a loop with an edge other than a line or a circle (an ellipse, a
-    spline) never (R2 fix H1, I6: a grown one-edge ellipse's offset is valid, then `BRepAlgoAPI_Cut` with it segfaults
-    or never returns, OCCT-062), None, so the face is eroded (`_eroded`). Never past a neck (`_necked`), and taken
+    inward offset of one of r ≤ 1, OCCT-060); any other one-edge loop (an ellipse) never (R2 fix H1, I6: a grown
+    one-edge ellipse's offset is valid, then `BRepAlgoAPI_Cut` with it segfaults or never returns, OCCT-062), None, so
+    the face is eroded (`_eroded`); a loop with a curve other than a line or an arc (a spline, a sliced thread's) taken
+    NURBS-converted (which OCCT-062's cut takes; the erosion refused a modelled thread's slices the loops read). Never
+    past a neck (`_necked`), and taken
     only as ONE loop whose face is valid and whose area is the exact offset area for its join (`_loop_area`, within
     `EXACT`): the mitred offset first, then the round-cornered one (OCCT-036: some outlines never mitre). R2 fix C3: a
     face OCCT offsets the wrong way (OCCT-056) fails the area and goes to `_eroded`; the loop is never laid again
@@ -340,8 +342,10 @@ def _loop_offset(wire, t: float, grow: bool, normal) -> list | None:
     if round_ is not None:
         r = round_[0] / 2 + (t if grow else -t)
         return [_disc(round_[1], r, normal)] if r > 0 else []
-    if any(BRepAdaptor_Curve(e).GetType() not in (GeomAbs_Line, GeomAbs_Circle) for e in edges_of(wire)):
+    edges = edges_of(wire)
+    if len(edges) == 1:  # one edge and no circle (an ellipse): never offset (OCCT-062), the face eroded
         return None
+    curved = any(BRepAdaptor_Curve(e).GetType() not in (GeomAbs_Line, GeomAbs_Circle) for e in edges)
     _, pieces = _turning(wire, normal)
     if _necked(wire, t, grow, normal, pieces):
         return None
@@ -357,7 +361,9 @@ def _loop_offset(wire, t: float, grow: bool, normal) -> list | None:
             continue
         expected = _loop_area(wire, normal, inward, join, pieces)
         if abs(props(loops[0])[0] - expected) <= EXACT * max(area, expected):
-            return loops
+            # an offset curve (of a spline, a thread's helix sliced) as B-splines before any boolean takes it: OCCT-062's
+            # grown ellipse, NURBS-converted, cut where the offset curve itself segfaulted or hung
+            return [TopoDS.Face(BRepBuilderAPI_NurbsConvert(loops[0], True).Shape())] if curved else loops
     return None
 
 
@@ -374,11 +380,11 @@ def _cut(pieces: list, cutters: list) -> list:
 def _loops_core(face, t: float) -> list | None:
     """A holed face's core (its first reading): its outline offset in by `t`, less each hole offset out by `t`, as
     `(area, centre, S, +1)` per piece left; [] when the walls fill it; None when a loop will not offset (a neck, or
-    OCCT's offset is not the exact one, or a loop with an edge other than a line or a circle: `_loop_offset`) or the
+    OCCT's offset is not the exact one, or a one-edge loop that is no circle: `_loop_offset`) or the
     pieces fail `_core_ok`. R2 fix C3: a round loop (a disc's outline, a drilled hole) is offset exactly (`_disc`),
     never by OpenCascade (fix-C2-rereview C1: OCCT-060 segfaulted on every round hole of r ≤ 1mm laid turned over, a
-    printed bar's Ø2 bore); R2 fix H1: `_loop_offset` guards it itself, and sends an ellipse's loop to the erosion
-    (OCCT-062)."""
+    printed bar's Ø2 bore); R2 fix H1: `_loop_offset` guards it itself, sends a one-edge ellipse's loop to the
+    erosion and NURBS-converts a curved loop's offset before the cut (OCCT-062)."""
     normal = _normal(face)
     outer = BRepTools.OuterWire_s(face)
     pieces = _loop_offset(outer, t, False, normal)
@@ -446,11 +452,13 @@ def _arcs(c, u0: float, u1: float) -> list:
     return out
 
 
-def _cutters(face, t: float) -> list:
+def _cutters(face, t: float, joins: bool = False) -> list:
     """R2 fix C3: what `t` of walls take from a face, as faces on its plane: each edge swept `t` either side (a line's
     rectangle, an arc's annular sector, any other curve as arcs, `_arcs`) and, at each corner
-    reflex in the material, the mitre's kite (the corner, its two edges' normals at t, and where those offsets meet).
-    Their union with the face is exactly what a mitred offset takes (aicad's convention)."""
+    reflex in the material, the mitre's kite (the corner, its two edges' normals at t, and where those offsets meet),
+    and with `joins` a disc of t at each join of a curve's arcs (R2 fix H1: `_eroded`'s second pass; on a modelled
+    thread's many curves they made the boolean run for minutes). Their union with the face is exactly what a mitred
+    offset takes (aicad's convention)."""
     surface = BRepAdaptor_Surface(face).Plane()
     plane = gp_Pln(surface.Location(), surface.Axis().Direction())
     n = _normal(face)
@@ -461,8 +469,13 @@ def _cutters(face, t: float) -> list:
         side = sense * (1.0 if w.IsSame(outer) else -1.0)  # +1: the material lies left of the wire as it runs
         ends = []  # each piece's (first point, first tangent, last tangent), as the wire runs
         for _, c, u0, u1, _, _, _ in pieces:
-            for c, u0, u1 in _arcs(c, u0, u1):
+            arcs = _arcs(c, u0, u1)
+            for k, (c, u0, u1) in enumerate(arcs):
                 (p, d0), (q, d1) = _along(c, u0, u1, 1)
+                if k and joins:  # R2 fix H1: a disc of t at each join of a curve's arcs, inside what t of walls take
+                    # (every point within t of the loop): the arcs' tangents jump a little there, and a sliced ellipse's
+                    # B-spline left slivers between their strips (a 0.22 x 0.11 hole at walls 1 read two of 0.042mm²)
+                    out.append(_disc(p, t, n))
                 if c.GetType() == GeomAbs_Circle:
                     out += _sector(c.Circle(), u0, u1, t, plane)
                 elif np.linalg.norm(q - p) >= 1e-9:
@@ -484,10 +497,25 @@ def _eroded(face, t: float) -> list | None:
     pinch, where OpenCascade's offsets go wrong or crash, OCCT-053, OCCT-057 to OCCT-061), as `(area, centre, S, +1)`
     per piece; None when no boolean's pieces pass `_core_ok`. One cut with every cutter a tool first; where its pieces
     fail the check (an ellipse 12 x 5 with a hole, walls of 5.2 to 6: a piece left where many cutters overlap), the
-    same with a `FUZZY` value, then one cutter at a time (each read it right)."""
+    same with a `FUZZY` value, then one cutter at a time (each read it right); where none passes, all again with a
+    disc of t at each join of a curve's arcs (R2 fix H1: a sliced ellipse's B-spline left slivers between its arcs'
+    strips; only then, and for at most `JOIN_CURVES` curves: on a modelled thread's many the discs slow the boolean to
+    minutes)."""
+    for joins in (False, True):
+        got = _erode(face, t, joins)
+        if got is not None:
+            return got
+    return None
+
+
+def _erode(face, t: float, joins: bool) -> list | None:
+    """`_eroded`'s three booleans with `_cutters(face, t, joins)`, or None."""
     try:
-        cutters = _cutters(face, t)
+        cutters = _cutters(face, t, joins)
     except Exception:  # builtin-ok: a cutter OCCT will not build (Standard_Failure); refused by the caller
+        return None
+    curves = sum(BRepAdaptor_Curve(e).GetType() not in (GeomAbs_Line, GeomAbs_Circle) for e in edges_of(face))
+    if joins and not 0 < curves <= JOIN_CURVES:  # no curve, nothing new; many, minutes of booleans: refused
         return None
     for fuzzy in (0.0, FUZZY, None):
         try:
@@ -624,6 +652,8 @@ NEAR = 1e-3  # x t: how much nearer than t to a face's loop a core may come (`_c
 # stray from it far less at `CURVE_STEPS`; aicad's tolerance)
 FUZZY = 1e-6  # mm: the fuzzy value `_eroded`'s second boolean takes (OCCT's confusion is 1e-7; aicad's choice)
 CURVE_STEPS = 64  # arcs a curved edge other than a line or an arc takes in `_cutters` (an ellipse's, a spline's)
+JOIN_CURVES = 2  # curved edges at most for `_eroded`'s second pass, a disc at each join of their arcs (aicad's choice:
+# a sliced ellipse is one; a modelled thread's slice, 9 or 10, ran its boolean for minutes)
 
 
 def _offset_area(face, t: float) -> float:

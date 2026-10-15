@@ -282,7 +282,9 @@ def report(node, decl, loop, readings, profile):
         for i, (key, v) in enumerate(ranked):
             term = loop.terms.get(key)
             words = term.model if term is not None else key
-            band = f"{_um(parts_lo.get(key, 0.0))}–{_um(parts_hi.get(key, 0.0))}"
+            # R2 fix G1: at a soft end that is a mechanism no term has a share to read (it read 0µm for every term)
+            band = (f"{_um(parts_lo.get(key, 0.0))}–"
+                    f"{_um(parts_hi.get(key, 0.0)) if solved(hi_sol, c) else 'a mechanism'}")
             kind = term.kind if term is not None else "derived"
             inputs.append(Input(f"{way}: {key}", f"{band}, {v / total:.0%} ({kind}): {words}", "derived"))
             if i < TOP:

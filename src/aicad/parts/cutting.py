@@ -200,7 +200,7 @@ def cutting_force(material, cutter, *, fz, ap, ae, spindle=None, rpm=None, kc=No
     elif head_run is not None:
         run = head_run.value
         listed = getattr(head_run, "source", None)
-        run_words = f"the {head.name}'s runout {run:g}mm ({listed.title if listed is not None else 'its listing'})"
+        run_words = f"{head.name}'s runout {run:g}mm ({listed.title if listed is not None else 'its listing'})"
     else:
         run = RUNOUT_TYPICAL
         run_words = f"runout {run:g}mm ({RUNOUT.note.split(', where')[0]})"

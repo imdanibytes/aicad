@@ -154,7 +154,7 @@ class Plate(Part):
 class MotorPlate(Part):
     """The motor's plate on the bed's end, following the NEMA 23 card: its pilot's hole round the shaft and the coupler,
     the motor's four M4 tapped through (its screws from behind its flange), four M5 clearance holes (counterbored from
-    the motor's side) into the bed's end."""
+    the motor's side) into the bed's end (`end_screws`; False: none, a bed held to the plate some other way)."""
 
     process = "cnc"
     material = "aluminium_6061"
@@ -173,6 +173,7 @@ class MotorPlate(Part):
     tap_zb: Length = 0 * mm
     slot_x: Length = 0 * mm      # != 0: a Ø8 channel from the top edge down to the bore at this x (the coupler's
                                  # motor-side clamp screw: its key comes down it)
+    end_screws = True            # the four M5 into the bed's end taps (R2 fix G1: the weak router's beam has none)
 
     def build(self):
         self.body = Box(self.t, self.y_hi - self.y_lo, self.z_hi - self.z_lo).at(
@@ -184,7 +185,8 @@ class MotorPlate(Part):
         self.follows(MOTOR, pilot=self.pilot, holes=self.motor_taps)
         pts = [xyz(y=sy * self.bolt_ya, z=self.bolt_za) for sy in (-1, 1)] + \
               [xyz(y=sy * self.bolt_yb, z=self.bolt_zb) for sy in (-1, 1)]
-        self.bed_screws = Holes(hole.clearance(M5, seat="counterbore"), at=pts).through(self.motor_face)
+        if self.end_screws:
+            self.bed_screws = Holes(hole.clearance(M5, seat="counterbore"), at=pts).through(self.motor_face)
         if self.tap_y != 0 * mm:
             # R2 fix F: tapped through the plate, so the brackets' M5x16 engage 13.2mm, 2·d
             self.bracket_taps_a = Holes(hole.tapped(M5), at=[xyz(y=self.tap_y, z=self.tap_za - 12 * mm),

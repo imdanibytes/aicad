@@ -157,13 +157,12 @@ def test_occt_053s_second_case_is_refused_past_the_pinch(t, occt):
     """R2 fix C, T5 I1: a disc r20 with an r10 hole 5mm off centre, past its pinch (t over 2.5): OCCT's one loop
     (376.3, 282.9mm² net) was accepted under the old 0.2·t·P + 8t² band, 17% and 27% under the true crescent. The
     band on a holed face is now the face less t·P plus its corners' exact t² term, within 0.03·t·P + t²: refused,
-    read loop by loop."""
-    from aicad.kernel.sections import _core, _loops_core, _offset_area
+    read loop by loop (R2 fix H1: a holed face is never offset whole, OCCT-059, so `_core` is not asked)."""
+    from aicad.kernel.sections import _loops_core, _offset_area
 
     made = BRepBuilderAPI_MakeFace(gp_Pln(), _disc(20))
     made.Add(_disc(10, 5, 0, hole=True))
     face = made.Face()
-    assert _core(face, t) is None
     truth = sum(s * a for a, _, _, s in _loops_core(face, t))
     expected, band = np.pi * (400 - 100) - t * 2 * np.pi * 30, 0.03 * t * 2 * np.pi * 30 + t * t
     assert abs(occt - expected) > band  # OCCT's loop is outside it

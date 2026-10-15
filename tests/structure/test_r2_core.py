@@ -1,11 +1,12 @@
 """R2 fix C2 (fix-C-rereview I1, I2): the core under a printed part's walls never comes from a wrong OpenCascade offset.
 
-A holed face is read loop by loop first (`_loops_core`: its outline offset in, less each hole offset out); the
-whole-face offset (`_core`) is the fallback, and it takes OCCT's loops only when they are the face's core: no two
-loops within twice the walls of each other on the face (a pinch, where every wrong offset seen lives), each loop's
-face valid (OCCT-053), no two offset loops touching or crossing (OCCT-057's crossing loops), never "done, no wires"
-on a holed face (OCCT-058), and their net area within `EXACT` of the exact offset area. Each case below is
-checked against an independent truth: the analytic eroded outline less the analytic grown holes, by booleans."""
+A holed face is read loop by loop (`_loops_core`: its outline offset in, less each hole offset out), else eroded
+by booleans (`_eroded`, R2 fix C3); never by the whole-face offset (`_core`), which C2 kept as the fallback with
+guards against OCCT's wrong loops (a pinch, an invalid loop face, crossing loops, "done, no wires"; OCCT-053,
+OCCT-057, OCCT-058) and which since R2 fix H1 (the final review's m12/m24) refuses to be asked of a holed face (its
+holed-face guards were unreachable from `region` since C3, and asking it walked OCCT-059's crash in pytest's own
+process). Each case below is checked against an independent truth: the analytic eroded outline less the analytic
+grown holes, by booleans."""
 import math
 import subprocess
 import sys
@@ -23,7 +24,7 @@ from OCP.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Pln, gp_Pnt
 
 from aicad.errors import AicadError
 from aicad.kernel import sections
-from aicad.kernel.sections import _core, _loops_apart, _loops_core, _pinched, _plausible, props, region
+from aicad.kernel.sections import _core, _loops_apart, _loops_core, _plausible, props, region
 
 Z = np.array([0.0, 0.0, 1.0])
 
@@ -101,11 +102,12 @@ CASE_C = (lambda: face(circle(20), [square(6, 0, 7, 1.5, hole=True)]), 5.7,
 @pytest.mark.parametrize("case", [CASE_A, CASE_B, CASE_C], ids=["a-one-valid-wrong-loop", "b-crossing-loops",
                                                                  "c-done-no-wires"])
 def test_a_wrong_whole_face_offset_is_refused_and_the_core_read_loop_by_loop(case):
-    """fix-C-rereview I1: `_core` took each of these (a +4.8%, b -2.7%, c -100%); it refuses them now, and the region
-    reads the true core loop by loop."""
+    """fix-C-rereview I1: `_core` took each of these (a +4.8%, b -2.7%, c -100%); the region reads the true core loop
+    by loop (R2 fix H1: `_core` is no longer asked of a holed face, OCCT-059)."""
     make, t, true = case
     f, expected = make(), true()
-    assert _core(f, t) is None
+    with pytest.raises(ValueError, match="hole-free"):
+        _core(f, t)
     sec = region(f, Z, walls_t=t, phi=0.5)
     assert sec.core == "loops"
     assert core_of(sec) == pytest.approx(expected, rel=1e-4)
@@ -114,9 +116,7 @@ def test_a_wrong_whole_face_offset_is_refused_and_the_core_read_loop_by_loop(cas
 def test_occts_raw_loops_are_what_the_guard_refuses():
     """The same three, read from OCCT's own result: (a) one valid loop off the exact offset area, so `_plausible`
     refuses it (the old 0.03·t·P + t² band took it); (b) loops crossing each other, so `_loops_apart` refuses them,
-    though their net is the exact offset area; (c) no wires; and every face pinches at its walls."""
-    for make, t, _ in (CASE_A, CASE_B, CASE_C):
-        assert _pinched(make(), t)
+    though their net is the exact offset area; (c) no wires."""
     f, t, _ = CASE_A
     a = f()
     made = BRepOffsetAPI_MakeOffset(a, GeomAbs_Intersection)
@@ -137,18 +137,6 @@ def test_occts_raw_loops_are_what_the_guard_refuses():
     made = BRepOffsetAPI_MakeOffset(f(), GeomAbs_Intersection)
     made.Perform(-t)
     assert made.IsDone() and not sections._wires(made.Shape())
-
-
-def test_a_true_offset_with_no_pinch_is_taken_whole():
-    """A 60 x 30 plate with an r5 hole off centre, walls 1.2: no pinch; OCCT's two loops are apart, valid and their
-    net is the exact offset area, so `_core` takes them: the same core the loops give."""
-    f = face(polygon([(-30, -15), (30, -15), (30, 15), (-30, 15)]), [circle(5, 4, 2, hole=True)])
-    assert not _pinched(f, 1.2)
-    exact = (1800 - math.pi * 25) - 1.2 * (180 + 10 * math.pi) + (4 - math.pi) * 1.2 ** 2
-    core = _core(f, 1.2)
-    assert core is not None and net(core) == pytest.approx(exact, rel=1e-6)
-    assert net(_loops_core(f, 1.2)) == pytest.approx(exact, rel=1e-6)
-    assert _pinched(f, 4.0)  # the hole's wall to the outline's top is 8mm: walls of 4 meet
 
 
 def test_a_holed_faces_core_agrees_with_the_exact_offset_area_to_its_numerics():
@@ -451,3 +439,102 @@ def test_an_ellipses_core_is_eroded_on_arcs_and_never_refused_where_its_walls_fi
     for t in (5.2, 5.5, 6.0):
         sec = region(f, Z, walls_t=t, phi=0.5)
         assert sec.core == "erosion" and sec.area_eff == pytest.approx(sec.area)
+
+
+# --- R2 fix H1 (the final review's I6, m23) ------------------------------------------------------------------------
+
+def ellipse(a, b, cx=0.0, cy=0.0, turn=0.0, hole=False, flipped=False):
+    """A one-edge ellipse of semi-axes a ≥ b about (cx, cy), its major axis turned `turn` rad; clockwise as a hole,
+    either sense of its making: its anticlockwise wire reversed (OCCT-062's), or `flipped`, its curve laid about -z."""
+    from OCP.gp import gp_Elips
+
+    down = hole and flipped
+    ax = gp_Ax2(gp_Pnt(cx, cy, 0), gp_Dir(0, 0, -1 if down else 1), gp_Dir(math.cos(turn), math.sin(turn), 0))
+    w = BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(gp_Elips(ax, a, b)).Edge()).Wire()
+    return TopoDS.Wire(w.Reversed()) if hole and not down else w
+
+
+def grown_ellipse(a, b, cx, cy, turn, t, n=2000):
+    """The ellipse grown by t (its offset curve, convex), as a polygon of `n` points: the truth's grown hole."""
+    th = np.linspace(0.0, 2 * math.pi, n, endpoint=False)
+    x, y = a * np.cos(th), b * np.sin(th)
+    nx, ny = b * np.cos(th), a * np.sin(th)
+    k = np.hypot(nx, ny)
+    x, y = x + t * nx / k, y + t * ny / k
+    c, s = math.cos(turn), math.sin(turn)
+    return polygon([(cx + c * u - s * v, cy + s * u + c * v) for u, v in zip(x, y)])
+
+
+# the C3 deep-dive's face (`c3rev-13273/rev/min364.py`): a rectangle less a small one-edge ellipse
+RECT_X, RECT_Y = 9.825816551900282, 7.818908221146451
+ELLIPSE = (0.4943541779997582, 0.4404524112915817, 1.7504858144947306, -2.264521343736785,
+           math.atan2(0.9905879273591666, -0.13687789511192316))
+
+ELLIPSE_CRASH = """
+import sys
+sys.path.insert(0, {root!r})
+from aicad.worker import quiet_fatal_signals
+quiet_fatal_signals()
+import numpy as np
+from tests.structure.test_r2_core import ELLIPSE, RECT_X, RECT_Y, ellipse, face, polygon
+from aicad.kernel.sections import region
+for t, flipped in {cases!r}:
+    X, Y = RECT_X, RECT_Y
+    f = face(polygon([(-X, -Y), (X, -Y), (X, Y), (-X, Y)]), [ellipse(*ELLIPSE, hole=True, flipped=flipped)])
+    print("calling region", t, flipped, flush=True)
+    sec = region(f, np.array((0.0, 0.0, 1.0)), walls_t=t, phi=0.5)
+    print("read", t, flipped, sec.core, repr(sec.area), repr(sec.area_eff), flush=True)
+"""
+
+
+def test_a_small_ellipse_hole_is_eroded_never_cut_by_its_grown_offset():
+    """I6 (OCCT-062): a rectangle less a one-edge ellipse of semi-major 0.49, walls 2.5 to 2.7 (more than the
+    ellipse's size): `_loop_offset` grew the hole with `MakeOffset` (a valid face) and `BRepAlgoAPI_Cut` with it
+    segfaulted (t 2.6) or never returned (2.6327, 2.7). A loop with an edge other than a line or a circle now goes to
+    the erosion (booleans on arcs, no offset): every wall reads the true core, the rectangle shrunk by t less the
+    ellipse grown by t, the hole made either way (its wire reversed, or its curve about -z; in a subprocess: were it
+    to crash or hang, pytest would not)."""
+    from pathlib import Path
+
+    root = str(Path(__file__).parents[2])
+    cases = [(t, flipped) for t in (2.5, 2.6, 2.6327, 2.7) for flipped in (False, True)]
+    proc = subprocess.run([sys.executable, "-c", ELLIPSE_CRASH.format(root=root, cases=cases)], capture_output=True,
+                          text=True, timeout=240, cwd=root)
+    assert proc.returncode == 0, (proc.returncode, proc.stdout[-800:], proc.stderr[-1500:])
+    reads = [line.split() for line in proc.stdout.splitlines() if line.startswith("read ")]
+    assert len(reads) == len(cases), proc.stdout[-800:]
+    a, b, cx, cy, turn = ELLIPSE
+    for (t, _), (_, _, _, how, area, area_eff) in zip(cases, reads):
+        inner = polygon([(-RECT_X + t, -RECT_Y + t), (RECT_X - t, -RECT_Y + t), (RECT_X - t, RECT_Y - t),
+                         (-RECT_X + t, RECT_Y - t)])
+        true = truth(inner, [grown_ellipse(a, b, cx, cy, turn, t)])
+        assert how == "erosion", (t, how)
+        assert (float(area) - float(area_eff)) / 0.5 == pytest.approx(true, rel=1e-4), (t, true)
+
+
+def test_loop_offset_offsets_a_one_edge_circle_exactly_itself(monkeypatch):
+    """m23: `_loop_offset` sends a one-edge circle to `_disc` itself (only its caller did): OpenCascade segfaults on
+    ANY inward offset of a one-edge circle of r ≤ 1, on its own plane too (OCCT-060), so no caller may hand one to
+    `MakeOffset`. Grown, shrunk, and shrunk away, never offset by OpenCascade."""
+    def never(*args):
+        raise AssertionError("a circle offset by OpenCascade")
+
+    monkeypatch.setattr(sections, "_offset", never)
+    for r, t, grow, expected in ((1.0, 0.3, False, math.pi * 0.49), (0.5, 0.1, True, math.pi * 0.36),
+                                 (1.0, 1.0, False, None), (0.5, 0.7, False, None)):
+        got = sections._loop_offset(circle(r), t, grow, Z)
+        if expected is None:
+            assert got == []
+        else:
+            [f] = got
+            assert props(f)[0] == pytest.approx(expected, rel=1e-9)
+
+
+def test_loop_offset_sends_an_ellipse_to_the_erosion(monkeypatch):
+    """I6: a loop with an edge other than a line or a circle is never offset (OCCT-062): None, so the face erodes."""
+    def never(*args):
+        raise AssertionError("an ellipse offset by OpenCascade")
+
+    monkeypatch.setattr(sections, "_offset", never)
+    for hole, flipped in ((True, False), (True, True), (False, False)):
+        assert sections._loop_offset(ellipse(0.5, 0.4, hole=hole, flipped=flipped), 2.6, hole, Z) is None

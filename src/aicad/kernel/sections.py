@@ -2,19 +2,21 @@
 regions as `aicad.structure.sections.Section`s: a planar face from `BRepAlgoAPI_Common` of the body with a large
 plane face, its area, centroid and second moments by `BRepGProp.SurfaceProperties` (exact for the face), its class
 from its loops (a circle round a concentric circle, or none: round; holes: closed, Bredt with the wall's ∮ds/t read
-round it; else solid when convex or not thin, else thin open, ½∮t³/3 with the wall's inscribed circle read round it),
-and the core under the walls: the face less what a mitred inward offset by the walls' thickness takes. Measured while
-planning: about 4ms a slice on the probe plotter's parts (97 slices, 0.38s; 0.42s with the core); an open wall's
-slice about 12ms. R2: a holed region whose outline is well under its convex hull is slotted, read open, never
+round it; else solid when convex or not thin, else thin open, ½∮t³/3 with the wall's inscribed circle read round
+it), and the core under the walls: the face less what a mitred inward offset by the walls' thickness takes. Measured
+while planning: about 4ms a slice on the probe plotter's parts (97 slices, 0.38s; 0.42s with the core); an open
+wall's slice about 12ms. R2: a holed region whose outline is well under its convex hull is slotted, read open, never
 Bredt's (spec §3). The core (R2 fixes C, C2, C3): a round's is an exact annulus (OCCT-048 refuses its offset); a
 holed face's is read loop by loop (`_loops_core`: its outline offset in less each hole offset out; a round loop
-offset exactly, never by OpenCascade, OCCT-056 and OCCT-060; any other loop by OCCT only short of its necks and taken
-only at its exact offset area, OCCT-036 and OCCT-061), never offset whole (OCCT-059 segfaults on one; OCCT-053,
-OCCT-057, OCCT-058 offset some wrong); a hole-free face's is its whole offset (`_core`), taken only short of a neck
-and at its exact offset area, "done, no wires" past its inscribed radius an empty core (OCCT-055); and a face either
-reading refuses is eroded by booleans (`_eroded`: the face less each edge's strip and each reflex corner's mitre, no
-offset at all), every reading's pieces checked (`_core_ok`), never an equivalent rectangle's. aicad never retries an
-offset on `face.Reversed()` (OCCT-054) nor on a loop laid turned over (OCCT-060, OCCT-061)."""
+offset exactly, never by OpenCascade, OCCT-056 and OCCT-060, which segfaults on any inward offset of a one-edge
+circle of r ≤ 1; a loop with an edge other than a line or a circle never, OCCT-062; any other loop by OCCT only
+short of its necks and taken only at its exact offset area, OCCT-036 and OCCT-061), never offset whole (OCCT-059
+segfaults on one; OCCT-053, OCCT-057, OCCT-058 offset some wrong); a hole-free face's is its whole offset (`_core`),
+taken only short of a neck and at its exact offset area, "done, no wires" past its inscribed radius an empty core
+(OCCT-055); and a face either reading refuses is eroded by booleans (`_eroded`: the face less each edge's strip and
+each reflex corner's mitre, no offset at all), every reading's pieces checked (`_core_ok`), never an equivalent
+rectangle's. aicad never retries an offset on `face.Reversed()` (OCCT-054) nor on a loop laid turned over (OCCT-061;
+a circle's there, OCCT-060's inward offset in another guise)."""
 import math
 from dataclasses import replace
 
@@ -325,12 +327,21 @@ def _disc(centre, radius: float, normal):
 
 
 def _loop_offset(wire, t: float, grow: bool, normal) -> list | None:
-    """One loop of a face (never a circle: `_disc`) as its own face offset `t` out (`grow`, a hole) or in (an
-    outline), as faces; or None. Never past a neck (`_necked`), and taken only as ONE loop whose face is valid and
-    whose area is the exact offset area for its join (`_loop_area`, within `EXACT`): the mitred offset first, then
-    the round-cornered one (OCCT-036: some outlines never mitre). R2 fix C3: a face OCCT offsets the wrong way
-    (OCCT-056) fails the area and goes to `_eroded`; the loop is never laid again turned over, where OpenCascade
-    segfaults on a small circle (OCCT-060) and offsets a necked outline into one self-crossing loop (OCCT-061)."""
+    """One loop of a face as its own face offset `t` out (`grow`, a hole) or in (an outline), as faces; or None. A
+    one-edge circle exactly (`_disc`: R2 fix H1, the final review's m23, its own guard: OpenCascade segfaults on any
+    inward offset of one of r ≤ 1, OCCT-060); a loop with an edge other than a line or a circle (an ellipse, a
+    spline) never (R2 fix H1, I6: a grown one-edge ellipse's offset is valid, then `BRepAlgoAPI_Cut` with it segfaults
+    or never returns, OCCT-062), None, so the face is eroded (`_eroded`). Never past a neck (`_necked`), and taken
+    only as ONE loop whose face is valid and whose area is the exact offset area for its join (`_loop_area`, within
+    `EXACT`): the mitred offset first, then the round-cornered one (OCCT-036: some outlines never mitre). R2 fix C3: a
+    face OCCT offsets the wrong way (OCCT-056) fails the area and goes to `_eroded`; the loop is never laid again
+    turned over, where OpenCascade offsets a necked outline into one self-crossing loop (OCCT-061)."""
+    round_ = _circle(wire)
+    if round_ is not None:
+        r = round_[0] / 2 + (t if grow else -t)
+        return [_disc(round_[1], r, normal)] if r > 0 else []
+    if any(BRepAdaptor_Curve(e).GetType() not in (GeomAbs_Line, GeomAbs_Circle) for e in edges_of(wire)):
+        return None
     _, pieces = _turning(wire, normal)
     if _necked(wire, t, grow, normal, pieces):
         return None
@@ -363,23 +374,20 @@ def _cut(pieces: list, cutters: list) -> list:
 def _loops_core(face, t: float) -> list | None:
     """A holed face's core (its first reading): its outline offset in by `t`, less each hole offset out by `t`, as
     `(area, centre, S, +1)` per piece left; [] when the walls fill it; None when a loop will not offset (a neck, or
-    OCCT's offset is not the exact one: `_loop_offset`) or the pieces fail `_core_ok`. R2 fix C3: a round loop (a
-    disc's outline, a drilled hole) is offset exactly (`_disc`), never by OpenCascade (fix-C2-rereview C1: OCCT-060
-    segfaulted on every round hole of r ≤ 1mm laid turned over, a printed bar's Ø2 bore)."""
+    OCCT's offset is not the exact one, or a loop with an edge other than a line or a circle: `_loop_offset`) or the
+    pieces fail `_core_ok`. R2 fix C3: a round loop (a disc's outline, a drilled hole) is offset exactly (`_disc`),
+    never by OpenCascade (fix-C2-rereview C1: OCCT-060 segfaulted on every round hole of r ≤ 1mm laid turned over, a
+    printed bar's Ø2 bore); R2 fix H1: `_loop_offset` guards it itself, and sends an ellipse's loop to the erosion
+    (OCCT-062)."""
     normal = _normal(face)
     outer = BRepTools.OuterWire_s(face)
-    round_ = _circle(outer)
-    if round_ is not None:
-        pieces = [] if t >= round_[0] / 2 else [_disc(round_[1], round_[0] / 2 - t, normal)]
-    else:
-        pieces = _loop_offset(outer, t, False, normal)
-        if pieces is None:
-            return None
+    pieces = _loop_offset(outer, t, False, normal)
+    if pieces is None:
+        return None
     for w in _wires(face):
         if w.IsSame(outer):
             continue
-        hole = _circle(w)
-        cutters = [_disc(hole[1], hole[0] / 2 + t, normal)] if hole is not None else _loop_offset(w, t, True, normal)
+        cutters = _loop_offset(w, t, True, normal)
         if cutters is None:
             return None
         pieces = _cut(pieces, cutters)
@@ -560,14 +568,6 @@ def _annulus_core(d_out: float, d_in: float, centre, normal, t: float) -> list:
     return [(math.pi / 4 * (big ** 2 - small ** 2), np.asarray(centre, float), S, 1.0)]
 
 
-def _pinched(face, t: float) -> bool:
-    """R2 fix C2: whether any two of a face's loops come within 2·`t` of each other (a hole's walls meet its
-    outline's or another hole's): past such a pinch the mitred offset formula no longer holds, and every wrong whole
-    offset seen lies there (OCCT-053's second case, OCCT-057, OCCT-058)."""
-    wires = _wires(face)
-    return not _loops_apart(wires, 2 * t)
-
-
 def _loops_apart(wires, gap: float = 0.0) -> bool:
     """Whether every two of `wires` lie more than `gap` apart (`BRepExtrema_DistShapeShape`; at 0, that no two touch
     or cross: OCCT-057's grown hole poking out of its outline's loop)."""
@@ -580,18 +580,18 @@ def _loops_apart(wires, gap: float = 0.0) -> bool:
 
 
 def _core(face, t: float) -> list | None:
-    """The core under `t` of walls: the face offset inward, as `(area, centre, S, sign)` loops, each loop's sign +1 for
-    an outline and -1 for a hole inside one (a loop with a point inside a larger outline); [] when the walls fill a
-    hole-free face; None when OCCT could not offset it, or its offset may not be the core: a holed face pinched at `t`
-    (`_pinched`), a loop whose face is invalid (OCCT-053's cross themselves), a holed face's offset with no wires
-    (OCCT-058: done, no wires, with a crescent left), two loops touching or crossing (`_loops_apart`, OCCT-057's
-    second case), or loops whose area `_plausible` refuses (OCCT-057's first: one valid loop 4.8% too big); R2 fix C3:
-    a hole-free face whose outline necks at `t` (`_necked`). `region` asks it of a hole-free face only: OCCT-059
-    crashes on one valid holed face."""
-    holed = len(_wires(face)) > 1
-    if holed and _pinched(face, t):
-        return None
-    if not holed and _necked(BRepTools.OuterWire_s(face), t, False, _normal(face)):
+    """The core under `t` of walls of a hole-free face: the face offset inward, as `(area, centre, S, +1)` loops; []
+    when the walls fill it; None when OCCT could not offset it, or its offset may not be the core: an outline that
+    necks at `t` (`_necked`, R2 fix C3), a loop whose face is invalid (OCCT-053's cross themselves), two loops
+    touching or crossing (`_loops_apart`, OCCT-057), loops whose area `_plausible` refuses, or pieces `_core_ok`
+    refuses (R2 fix H1, the final review's m25: every reading is checked). A holed face is never offset whole
+    (OCCT-059 segfaults on one valid holed face): `region` reads it loop by loop (`_loops_core`), and `_core` refuses
+    to be asked (R2 fix H1, m12/m24: its holed-face guards, `_pinched` and "done, no wires", were unreachable since
+    C3, and tests calling it on holed faces walked OCCT-059's path in pytest's own process)."""
+    if len(_wires(face)) > 1:
+        raise ValueError("_core reads a hole-free face: a holed face is read loop by loop (_loops_core), "
+                         "OCCT-059")  # builtin-ok: a caller's bug, never a user's
+    if _necked(BRepTools.OuterWire_s(face), t, False, _normal(face)):
         return None
     try:
         made = BRepOffsetAPI_MakeOffset(face, GeomAbs_Intersection)
@@ -607,27 +607,18 @@ def _core(face, t: float) -> list | None:
                 loops.append((f.Face(), wire))
     except Exception:  # builtin-ok: OCCT refuses some offsets; the caller erodes the face (`_eroded`)
         return None
-    if holed and not loops:  # OCCT-058: "done, no wires" on a holed face can leave material
-        return None
     if not _loops_apart([w for _, w in loops]):  # OCCT-057: loops that touch or cross are not one face's
         return None
-    loops.sort(key=lambda fw: -props(fw[0])[0])
-    out, outlines = [], []
-    for f, wire in loops:
-        point = BRep_Tool.Pnt_s(vertices_of(wire)[0])
-        inside = any(BRepClass_FaceClassifier(o, point, 1e-6).State() == TopAbs_IN for o in outlines)
-        if not inside:
-            outlines.append(f)
-        area, c, S = props(f)
-        out.append((area, c, S, -1.0 if inside else 1.0))
-    return out if _plausible(face, t, out) else None
+    out = [(*props(f), 1.0) for f, _ in loops]
+    return out if _plausible(face, t, out) and _core_ok(face, t, [f for f, _ in loops]) else None
 
 
 TURN_SAMPLES = 16  # tangents read along each edge for its turning (each step well under π on any slice's edge)
-EXACT = 1e-3  # x the face's area: how far a holed face's offset loops may stray from `_offset_area`, which is exact
-# while nothing collapses (to 1e-3mm² against booleans, the C re-review); only faces with no pinch are offset whole,
-# so this absorbs numerics, and anything else (an edge or a neck collapsing) is read loop by loop (R2 fix C2, aicad's
-# tolerance; batch C's 0.03·t·P + t² took OCCT-057's single loop 4.8% too big)
+EXACT = 1e-3  # x the face's area: how far a reading's area may stray from the exact one (`_offset_area`, `_loop_area`),
+# exact while nothing collapses (to 1e-3mm² against booleans, the C re-review); only hole-free faces short of a neck are
+# offset whole and only loops short of theirs, so this absorbs numerics, and anything else (an edge or a neck
+# collapsing) is eroded (R2 fixes C2, C3, aicad's tolerance; batch C's 0.03·t·P + t² took OCCT-057's single loop 4.8%
+# too big)
 APART = 1e-6  # mm: two loops nearer than this touch (OCCT's confusion is 1e-7)
 NEAR = 1e-3  # x t: how much nearer than t to a face's loop a core may come (`_core_ok`; a curve's arcs in `_cutters`
 # stray from it far less at `CURVE_STEPS`; aicad's tolerance)
@@ -671,15 +662,14 @@ def _offset_area(face, t: float) -> float:
 
 
 def _plausible(face, t: float, loops: list) -> bool:
-    """R2 (OCCT-053, OCCT-057): whether an inward offset's loops are the face's core by their area. A holed face's:
-    their net area within `EXACT` of the face's area from `_offset_area` (the face's area less t·P plus its corners'
-    exact t² term; P every loop's perimeter), exact while nothing collapses. OCCT can report a silently wrong single
-    loop (a disc r20 with a 4 x 4 hole at (3, 2), t 0.5: one wire of 391.79mm² where the core is about 1170; an r10
-    hole 5mm off centre past its pinch, t 2.6 and 3: 376 and 283 where the crescents are 453.5 and 389.6; a slot past
-    its pinch, one valid loop of 438.75 for 418.69): such a result is refused (a true core whose features collapse is
-    refused too, and read another way: the same core). (R2 fix C2: batch C's 0.03·t·P + t² took OCCT-057's single
-    loop. R2 fix C3: a hole-free face the same, its necks refused before (`_necked`); it kept Task 5's 0.2·t·P + 8t²
-    about A − t·P while a refusal fell to its equivalent rectangle.)"""
+    """R2 (OCCT-053, OCCT-057): whether an inward offset's loops `(area, centre, S, sign)` are the face's core by their
+    area: their net area within `EXACT` of the face's area from `_offset_area` (the face's area less t·P plus its
+    corners' exact t² term; P every loop's perimeter), exact while nothing collapses. OCCT can report a silently wrong
+    loop (on holed faces, which since R2 fix C3 are never offset whole: a disc r20 with a 4 x 4 hole at (3, 2), t 0.5,
+    one wire of 391.79mm² where the core is about 1170; an r10 hole 5mm off centre past its pinch; a slot past its
+    pinch, one valid loop of 438.75 for 418.69): such a result is refused. `_core` asks it of a hole-free face, its
+    necks refused before (`_necked`, C3). (R2 fix C2: batch C's 0.03·t·P + t² took OCCT-057's single loop; C3: a
+    hole-free face kept Task 5's 0.2·t·P + 8t² about A − t·P while a refusal fell to its equivalent rectangle.)"""
     net = sum(sign * a for a, _, _, sign in loops)
     expected, band = _offset_area(face, t), EXACT * props(face)[0]
     if expected <= 0:

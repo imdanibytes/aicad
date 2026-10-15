@@ -1,8 +1,9 @@
 """R2 Task 5's properties: a correct inward offset is always plausible (`_plausible` keeps OCCT's good results: a
 rectangle with a round hole anywhere inside it, any wall up to a quarter of its narrowest gap), a wrong one never is
-(R2 fix C, T5 I1: an eccentric round hole past its pinch, a small square hole anywhere: `_core` is None or within 2%
-of the loops' core), a slotted outline never reads closed, and every member band's constants are ordered against
-the member (stiff ≤ 1 ≤ soft)."""
+read (R2 fix C, T5 I1: an eccentric round hole past its pinch, a small square hole anywhere: the region's core is the
+exact one; R2 fix H1: held through `region`, the live path, since `_core` is no longer asked of a holed face), a
+slotted outline never reads closed, and every member band's constants are ordered against the member (stiff ≤ 1 ≤
+soft)."""
 import math
 
 import numpy as np
@@ -16,7 +17,7 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 from OCP.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Pln, gp_Pnt
 
-from aicad.kernel.sections import _core, _loops_core, _plausible, props, region
+from aicad.kernel.sections import _loops_core, _plausible, props, region
 from aicad.structure import member_bands as mb
 
 
@@ -36,11 +37,7 @@ def test_a_true_core_is_plausible(w, h, r, fx, fy, share):
     made = BRepBuilderAPI_MakeFace(gp_Pln(), p.Wire())
     made.Add(hole)
     face = made.Face()
-    core = _core(face, t)
     loops = _loops_core(face, t)
-    if loops is not None:
-        truth = sum(s * a for a, _, _, s in loops)
-        assert core is None or abs(sum(s * a for a, _, _, s in core) - truth) < 0.02 * max(truth, 1.0)
     # a correct offset is never refused by the guard: the loops' own core is plausible, and it is exact
     if loops is not None:
         assert _plausible(face, t, loops)
@@ -67,9 +64,10 @@ def _disc_wire(r, cx=0.0, cy=0.0, hole=False):
 @given(st.floats(10, 40), st.floats(0.2, 0.6), st.floats(0.05, 0.35), st.floats(0.5, 0.95))
 def test_a_wrong_offset_past_an_eccentric_holes_pinch_is_refused(big, hole, off, past):
     """T5 I1: a disc with a round hole off its centre, offset past the pinch (t between half the narrowest gap and
-    the gap): `_core` is None (read loop by loop) or within 2% of the loops' core; never OCCT's wrong loop (each one
-    crosses itself; some read near A − t·P, so only the loop's validity refuses them: 112.98 and 104.98 for the
-    exact erosion's 115.31 and 109.61)."""
+    the gap): the region's core is the true crescent, the disc r − t less the hole grown by t, never OCCT's wrong
+    loop (each one crosses itself; some read near A − t·P, so only the loop's validity refuses them: 112.98 and 104.98
+    for the exact erosion's 115.31 and 109.61). R2 fix H1: held through `region` (it held `_core`, which is no longer
+    asked of a holed face, OCCT-059) against the exact crescent (it held the loops' own core)."""
     r, e = hole * big, off * big
     gap = big - r - e
     assume(gap > 1.0)
@@ -77,17 +75,31 @@ def test_a_wrong_offset_past_an_eccentric_holes_pinch_is_refused(big, hole, off,
     made = BRepBuilderAPI_MakeFace(gp_Pln(), _disc_wire(big))
     made.Add(_disc_wire(r, e, 0.0, hole=True))
     face = made.Face()
-    core, loops = _core(face, t), _loops_core(face, t)
-    assume(loops is not None)
-    truth = _net(loops)
-    assert core is None or abs(_net(core) - truth) <= 0.02 * max(truth, 1.0), (_net(core), truth)
+    truth = math.pi * (big - t) ** 2 - _lens(big - t, r + t, e)
+    sec = region(face, np.array([0.0, 0.0, 1.0]), walls_t=t, phi=0.5)
+    core = (sec.area - sec.area_eff) / 0.5
+    assert abs(core - truth) <= max(0.005 * truth, 0.05), (sec.core, core, truth)
+
+
+def _lens(R, rho, e):
+    """The area two circles of radii R and rho, centres e apart, share."""
+    if e + rho <= R:
+        return math.pi * rho * rho
+    if e + R <= rho:
+        return math.pi * R * R
+    if e >= R + rho:
+        return 0.0
+    a = R * R * math.acos(max(-1.0, min(1.0, (e * e + R * R - rho * rho) / (2 * e * R))))
+    b = rho * rho * math.acos(max(-1.0, min(1.0, (e * e + rho * rho - R * R) / (2 * e * rho))))
+    return a + b - 0.5 * math.sqrt(max(0.0, (-e + R + rho) * (e + R - rho) * (e - R + rho) * (e + R + rho)))
 
 
 @example(20.0, 4.0, 3.0, 2.0, 0.5)  # OCCT-053's first case: one wire of 391.79mm² for a core of 1169.59
 @given(st.floats(10, 40), st.floats(1, 8), st.floats(-0.5, 0.5), st.floats(-0.5, 0.5), st.floats(0.1, 2.0))
 def test_a_disc_with_a_small_square_hole_never_takes_a_wrong_loop(big, side, fx, fy, t):
-    """T5 I1: OCCT-053's first family, a disc with an all-line square hole anywhere inside it: `_core` is None or
-    within 2% of the loops' core."""
+    """T5 I1: OCCT-053's first family, a disc with an all-line square hole anywhere inside it: the region's core is
+    the exact one, the disc r − t less the square grown by t (mitred: side + 2t). R2 fix H1: held through `region`
+    against that (it held `_core`, no longer asked of a holed face, against the loops' own core)."""
     cx, cy = fx * big, fy * big
     assume(math.hypot(abs(cx) + side / 2, abs(cy) + side / 2) < big - 2 * t - 0.5)
     sq = BRepBuilderAPI_MakePolygon()
@@ -98,10 +110,10 @@ def test_a_disc_with_a_small_square_hole_never_takes_a_wrong_loop(big, side, fx,
     made = BRepBuilderAPI_MakeFace(gp_Pln(), _disc_wire(big))
     made.Add(sq.Wire())
     face = made.Face()
-    core, loops = _core(face, t), _loops_core(face, t)
-    assume(loops is not None)
-    truth = _net(loops)
-    assert core is None or abs(_net(core) - truth) <= 0.02 * max(truth, 1.0), (_net(core), truth)
+    truth = math.pi * (big - t) ** 2 - (side + 2 * t) ** 2
+    sec = region(face, np.array([0.0, 0.0, 1.0]), walls_t=t, phi=0.5)
+    core = (sec.area - sec.area_eff) / 0.5
+    assert abs(core - truth) <= max(0.005 * truth, 0.05), (sec.core, core, truth)
 
 
 def _rect(x0, x1, y0, y1):
@@ -216,8 +228,8 @@ def _pinches(draw):
 @given(_pinches())
 def test_a_holed_faces_core_is_the_true_core_at_any_pinch(drawn):
     """R2 fix C2 (fix-C-rereview I1): against an independent truth, a holed region's core is right however its holes
-    pinch (`corefuzz2.py` found 16 of 581 whole offsets `_core` accepted wrong, all soft, to -7.2%); and `_core`
-    alone refuses or is right (one hole: OCCT-059 crashes on a two-hole face, so it is only asked of one)."""
+    pinch (`corefuzz2.py` found 16 of 581 whole offsets `_core` accepted wrong, all soft, to -7.2%). (R2 fix H1: `_core`
+    alone is no longer asked of a holed face, OCCT-059.)"""
     outline, holes, t = drawn
     from OCP.BRepCheck import BRepCheck_Analyzer
 
@@ -226,9 +238,6 @@ def test_a_holed_faces_core_is_the_true_core_at_any_pinch(drawn):
     tol = max(0.005 * true, 0.05)
     sec = region(face, np.array([0.0, 0.0, 1.0]), walls_t=t, phi=0.5)
     assert abs((sec.area - sec.area_eff) / 0.5 - true) <= tol, (sec.core, (sec.area - sec.area_eff) / 0.5, true)
-    if len(holes) == 1:
-        core = _core(face, t)
-        assert core is None or abs(_net(core) - true) <= tol, (_net(core), true)
 
 
 def _dumbbell(g, L, H, n):
@@ -247,8 +256,8 @@ def _necked_faces(draw):
     t = draw(st.one_of(st.floats(0.2, 6.0), st.floats(0.35 * n, 0.65 * n)))
     holes = []
     for _ in range(draw(st.integers(0, 2))):
-        kind = draw(st.sampled_from(["circle", "tiny", "slot"]))
-        r = draw(st.floats(0.2, 1.0) if kind == "tiny" else st.floats(1.0, 5.0) if kind == "circle" else
+        kind = draw(st.sampled_from(["circle", "tiny", "slot", "ellipse"]))
+        r = draw(st.floats(0.2, 1.0) if kind in ("tiny", "ellipse") else st.floats(1.0, 5.0) if kind == "circle" else
                  st.floats(0.2, 3.0))
         length = draw(st.floats(0.5, 6.0)) if kind == "slot" else 0.0
         side, fx, fy = draw(st.sampled_from([-1.0, 1.0])), draw(st.floats(0.0, 1.0)), draw(st.floats(-1.0, 1.0))
@@ -256,7 +265,10 @@ def _necked_faces(draw):
         lo, hi = g + L - reach - 0.05, g + 2 * t + reach + 0.05  # inside the lobe, its grown loop clear of the neck's
         assume(hi <= lo and H / 2 - reach - 0.05 > 0)  # four corners (the round-cornered offset's are exact there)
         cx, cy = side * (hi + fx * (lo - hi)), fy * (H / 2 - r - 0.05)
-        holes.append(("tiny" if kind == "tiny" else kind, r, length, cx, cy))
+        # R2 fix H1 (I6, OCCT-062): a one-edge ellipse, semi-axes r ≥ b, turned, made either way (`ellipse`)
+        more = ((draw(st.floats(0.3, 1.0)) * r, draw(st.floats(0.0, math.pi)), draw(st.booleans()))
+                if kind == "ellipse" else ())
+        holes.append(("tiny" if kind == "tiny" else kind, r, length, cx, cy, *more))
     assume(all(math.hypot(a[3] - b[3], a[4] - b[4]) > a[1] + a[2] / 2 + b[1] + b[2] / 2 + 0.05
                for i, a in enumerate(holes) for b in holes[i + 1:]))
     quaternion = st.tuples(*[st.floats(-1.0, 1.0)] * 4).filter(lambda q: sum(x * x for x in q) > 0.01)
@@ -265,9 +277,12 @@ def _necked_faces(draw):
 
 
 def _hole_loop(h, grow=0.0, hole=False):
-    from tests.structure.test_r2_core import circle, slot
+    from tests.structure.test_r2_core import circle, ellipse, grown_ellipse, slot
 
-    kind, r, length, cx, cy = h
+    kind, r, length, cx, cy, *more = h
+    if kind == "ellipse":  # R2 fix H1: made either way (`more[2]`: flipped); grown, its offset curve, a polygon
+        b, turn, flip = more
+        return grown_ellipse(r, b, cx, cy, turn, grow) if grow else ellipse(r, b, cx, cy, turn, hole, flip)
     return circle(r + grow, cx, cy, hole) if kind != "slot" else slot(cx, cy, length, r + grow, hole)
 
 
@@ -299,11 +314,16 @@ def _necked_truth(g, L, H, n, holes, t) -> list:
 @example((10.0, 15.0, 16.0, 2.0, (("circle", 3.0, 0.0, -17.5, 0.0),), 1.6, None))  # I1: −19.8% at t 2 (OCCT-061)
 @example((6.0, 14.0, 16.0, 2.0, (("tiny", 1.0, 0.0, -13.0, 0.0),), 1.2, (0.3, -0.5, 0.7, 0.2)))  # C1: r1, turned
 @example((6.0, 14.0, 16.0, 4.0, (("tiny", 0.5, 0.0, 15.0, 2.0), ("slot", 0.4, 3.0, -16.0, -3.0)), 0.4, None))
+@example((6.0, 14.0, 16.0, 4.0, (("ellipse", 0.4943541779997582, 0.0, 14.0, 0.0, 0.4404524112915817, 1.708, False),),
+          2.6, None))  # I6: OCCT-062's ellipse, walls 2.6
+@example((6.0, 14.0, 16.0, 4.0, (("ellipse", 0.9, 0.0, -13.0, 2.0, 0.5, 0.3, True),), 1.5, None))
 @given(_necked_faces())
 def test_a_necked_or_small_bored_faces_core_is_the_true_core(drawn):
     """R2 fix C3: against an independent truth, a dumbbell's core is right however its walls meet its neck (I1: the
     loops took OCCT's self-crossing loop past it, OCCT-061, −37% to +39% at walls ≤ 2.4), and a small round hole never
-    crashes the read (C1: every round hole of r ≤ 1 laid turned over segfaulted, OCCT-060), flat or sliced."""
+    crashes the read (C1: every round hole of r ≤ 1 laid turned over segfaulted, OCCT-060), flat or sliced. R2 fix H1
+    (the final review's I6): nor a small one-edge ellipse hole, made either way, walls past its size (its grown offset
+    cut from the outline's segfaulted or hung, OCCT-062): read by the erosion."""
     from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
     from OCP.BRepCheck import BRepCheck_Analyzer
     from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism

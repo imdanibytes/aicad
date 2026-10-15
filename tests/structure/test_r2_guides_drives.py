@@ -149,10 +149,11 @@ def test_preload_exceeded_only_where_a_preload_is_stated():
     assert sp.preload_exceeded(MGN12H, "Z1", 2.8 * 0.02 * 3720 + 1)
 
 
-@pytest.mark.parametrize("cls, share", [("Z0", 0.02), ("ZA", 0.05), ("ZB", 0.10)])
+@pytest.mark.parametrize("cls, share", [("Z0", 0.02), ("ZA", 0.07), ("ZB", 0.10)])
 def test_preload_exceeded_per_hg_class(cls, share):
     """R2 fix B (T2 I4): Hiwin's HG classes (2024 Table 3.3): Z0 a slight preload, 0 to 0.02·C (a stated one: its
-    2.8·P0 applies); ZA 0.05 to 0.07·C (its lower end); ZB over 0.1·C."""
+    2.8·P0 applies); ZA 0.05 to 0.07·C; ZB over 0.1·C. R2 fix B2 (fix-B-rereview m1): every range read at its top, as
+    the spec reads Z1's 0 to 0.02·C (ZA 0.07·C, was its lower end 0.05), ZB at its floor, the one figure it gives."""
     from aicad.parts.data import HGH15CA
 
     c = HGH15CA.c.value

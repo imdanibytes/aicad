@@ -6,7 +6,9 @@ words: the model with its numbers and sources, as a tip check's term prints it a
 - A carriage on its rail (`guide`): along the rail free (the drive holds it); radial the catalogue's rigidity at its
   preload class (Hiwin); lateral and reverse-radial 0.7 x radial, band 0.5–1.0 (other makers: Hiwin publishes radial
   only). Its radial rows push and pull (a couple, a block's own roll and pitch), so the radial row, roll and pitch take
-  the mean of radial and reverse-radial, ½(1 + 0.5 to 1.0)·k (the research's k̄); one block's roll k̄·r² (r ≈ M0X/C0)
+  the mean of radial and reverse-radial, ½(1 + 0.5 to 1.0)·k (the research's k̄), except where a group's every block
+  is pushed one way, which pulls them all off for one of the load's signs: `tip_ok` reads those radial rows at
+  reverse-radial's own 0.5 to 1.0·k (R2 fix B2; `holds` keeps the mean); one block's roll k̄·r² (r ≈ M0X/C0)
   and pitch k̄·L²/12, yaw k_lat·L²/12, over its body to its block (derived, unverified).
 - A ball-screw drive along its slide (`drive`): THK's and Hiwin's series 1/K = 1/Ks + 1/Kn + 1/Kb + 1/Kc (+ the motor's
   holding stiffness, a parameter): the screw A·E/a at the nut's distance from the fixed support (fixed–fixed
@@ -42,9 +44,11 @@ HIWIN_PRELOAD = Source("Hiwin linear guideways 2024 §3.1.6 Table 3.3; Hiwin MG 
                        "preload (0 to 3µm), Z1 light preload 0 to 0.02·C", "maker",
                        url="https://www.albeco.com.pl/pl/katalog/preview/hiwin-linear-guideways-accessories.pdf",
                        note="the MG catalogue: https://damencnc.com/userdata/file/3455-3_HIWIN_MGN_and_MGW_Product_"
-                            "Catalog_2023.pdf; P0 the class's stated preload: 0.02·C for MGN Z1 and HG Z0 (as the "
-                            "spec reads Z1), ZA's lower end 0.05·C, ZB's floor 0.1·C; MGN Z0's P0 is about 0, its "
-                            "rigidity Z0's own (both as the R2 research reads them)")
+                            "Catalog_2023.pdf; P0 each class's range read at its top, as the spec reads Z1: 0.02·C "
+                            "for MGN Z1 and HG Z0, 0.07·C for ZA, and ZB at 0.1·C, the one figure its 'over 0.1·C' "
+                            "gives (a block at its class's lower end lets go sooner: the warning is the latest it "
+                            "may come); MGN Z0's P0 is about 0, its rigidity Z0's own (both as the R2 research reads "
+                            "them)")
 UNBRANDED = Source("R2 research: carriage and screw stiffness", "an unbranded MGN as Hiwin's Z0 with a ZF-like 4 to "
                    "10µm clearance", "typical", url=STIFFNESS_NOTE, note="unbranded: no measured data")
 THK_SERIES = Source("THK General Catalog A15-51 to 54", "eq. 37-39: 1/K = 1/KS + 1/KN + 1/KB + 1/KH; KS = A·E/(1000·L) "
@@ -70,7 +74,8 @@ PRELOAD_HOLDS = 2.8  # x P0 (THK_PRELOAD)
 CLEARANCE_SOFTER = 4.5  # THK_PRELOAD: zero clearance against -30µm
 LIGHT_PRELOAD = 0.02  # x C: Hiwin's light preload Z1 (0 to 0.02·C)
 # P0 as a share of C by series and class (HIWIN_PRELOAD); 0: no stated preload (MGN Z0), never exceeded
-PRELOAD_P0 = {"MGN": {"Z0": 0.0, "Z1": LIGHT_PRELOAD}, "HG": {"Z0": LIGHT_PRELOAD, "ZA": 0.05, "ZB": 0.10}}
+# R2 fix B2 (fix-B-rereview m1): every range at its top, ZB at the floor it alone gives
+PRELOAD_P0 = {"MGN": {"Z0": 0.0, "Z1": LIGHT_PRELOAD}, "HG": {"Z0": LIGHT_PRELOAD, "ZA": 0.07, "ZB": 0.10}}
 
 
 @dataclass(frozen=True)
@@ -144,8 +149,9 @@ def guide(spec, preload: str = "Z0") -> Band:
              f"({GUIDE_LATERAL[0]:g} to {GUIDE_LATERAL[2]:g}) and reverse-radial {GUIDE_REVERSE[1]:g}x "
              f"({GUIDE_REVERSE[0]:g} to {GUIDE_REVERSE[2]:g}) (other makers: unverified); the radial row, roll and "
              f"pitch at the mean of radial and reverse-radial, {PUSH_PULL[1]:g}x ({PUSH_PULL[0]:g} to "
-             f"{PUSH_PULL[2]:g}); roll k̄·r² {_nm_rad(roll[1])} (r = M0X/C0 {r:.3g}mm), pitch and yaw k·L²/12 over "
-             f"{body:g} to {block:g}mm (derived)")
+             f"{PUSH_PULL[2]:g}), a group pulled off its rails on every block at reverse-radial's own (tip_ok); "
+             f"roll k̄·r² {_nm_rad(roll[1])} (r = M0X/C0 {r:.3g}mm), pitch and yaw k·L²/12 over {body:g} to "
+             f"{block:g}mm (derived)")
     if preload == "unbranded":
         words += "; unbranded: no measured data (Hiwin Z0's stiffness)"
     sources = (spec.rigidity[0][1].source, OTHER_MAKERS, BLOCK_MOMENTS) + ((UNBRANDED,) if preload == "unbranded"
@@ -341,7 +347,9 @@ def cutter(spec, stickout: float, e: float = 600000.0) -> Band:
     words = (f"carbide rod {stickout:.3g}mm out of its nut, stepped (flutes {fluted:.3g}mm at Ø{FLUTE_STIFF * d:.2f}"
              f"{f', shank {stickout - fluted:.3g}mm at Ø{shank:.2f}' if stickout > fluted else ''}) to whole at "
              f"Ø{soft_d:.2f} ({rule}; derived); test: a dial at the tip")
-    return Band(stiff, centre, soft, "derived", words, (MMC_STEPPED,) + ((FEW_FLUTES,) if few else ()))
+    # R2 fix B2 (fix-B-rereview m2): under 4 flutes the soft end rests on FEW_FLUTES' assumed 0.6·D: as weak as it
+    kind = weakest("derived", FEW_FLUTES.kind) if few else "derived"
+    return Band(stiff, centre, soft, kind, words, (MMC_STEPPED,) + ((FEW_FLUTES,) if few else ()))
 
 
 def cutter_short(spec, stickout: float) -> str:

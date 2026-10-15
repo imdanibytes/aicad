@@ -71,6 +71,25 @@ def test_a_cuts_peak_is_at_least_its_mean_and_at_most_every_flute_at_once(name, 
         assert cut.peak.value == pytest.approx(math.pi * cut.ft.value, rel=1e-4)
 
 
+@given(st.sampled_from(sorted(td.END_MILLS)), st.floats(0.005, 0.2), st.floats(0.05, 1.0), st.floats(0.05, 1.0),
+       st.sampled_from(["hardwood", "mdf", "aluminium_6061"]), st.floats(0.0, 0.1))
+def test_one_effective_tooth_under_twice_the_runout_never_lowers_the_peak_nor_moves_the_mean(name, fz, depth, width,
+                                                                                            material, runout):
+    """R2 fix B2: the research's rule, one effective tooth when fz is under twice the runout; the whole z·fz on that
+    tooth never peaks under the flutes sharing it, and the mean (at the nominal chip) does not move."""
+    from aicad.parts.cutting import cutting_force
+
+    spec = td.END_MILLS[name]
+    ap, ae = depth * spec.flute_l.value, width * spec.d.value
+    cut = cutting_force(material, spec, fz=fz * mm, ap=ap * mm, ae=ae * mm, runout=runout * mm)
+    every = cutting_force(material, spec, fz=fz * mm, ap=ap * mm, ae=ae * mm, runout=0 * mm)
+    assert cut.teeth == (1 if fz < 2 * runout else spec.flutes) and every.teeth == spec.flutes
+    assert cut.peak.value >= every.peak.value * (1 - 1e-9)
+    assert cut.ft.value == pytest.approx(every.ft.value, rel=1e-12)
+    if cut.teeth == 1 and spec.flutes > 1:
+        assert "one effective tooth" in cut.text, cut.text
+
+
 @given(st.sampled_from(["Z0", "Z1", "unbranded"]), st.floats(0.1, 50.0), st.floats(0.0, 30.0))
 def test_stated_part_params_survive_a_copy(preload, k, bore):
     """T2 I3 and T3 I1: a carriage's preload and a spindle's stiffness and bore kept by `_copy_of`."""

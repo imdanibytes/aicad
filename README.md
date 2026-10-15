@@ -96,7 +96,7 @@ class Kit(Assembly):  # three parts side by side
 __main_part__ = Kit
 ```
 
-A milled, a printed and an oak panel, side by side: each part is linted for its own process, so the same 0.6mm sheet is too thin only where it is printed ([Processes and materials](docs/guide/materials.md) has the build). [An assembly](docs/guide/assemblies.md) places children with joints and checks the gaps between them, and builds machines of sub-assemblies.
+A milled, a printed and an oak panel, side by side: each part is linted for its own process, so the same 0.6mm sheet is too thin where it is printed and where it is milled, not as oak veneer ([Processes and materials](docs/guide/materials.md) has the build). [An assembly](docs/guide/assemblies.md) places children with joints and checks the gaps between them, and builds machines of sub-assemblies.
 
 ## The examples
 

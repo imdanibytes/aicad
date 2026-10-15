@@ -39,7 +39,7 @@ class Kit(Assembly):  # three parts side by side
 __main_part__ = Kit
 ```
 
-With `[project] process = "none"` and `material = "oak"`, the same 0.6mm sheet is too thin only where it is printed, and the build's skills follow from what it uses: `designing-an-object` for every build, `designing-for-fdm` for the printed panel and `machining-parts` for the milled one; `making-joints` would follow from two oak parts with no process, but one oak veneer among a metal and a printed panel has nothing to join in wood:
+With `[project] process = "none"` and `material = "oak"`, the same 0.6mm sheet is too thin where it is printed (`thin-wall`, FDM's 0.8mm) and where it is milled (`cnc-thin-wall`, Hubs' 0.8mm in metal), but not as oak veneer; the milled panel also gets its stock (`cnc-stock`, an info row); and the build's skills follow from what it uses: `designing-an-object` for every build, `designing-for-fdm` for the printed panel and `machining-parts` for the milled one; `making-joints` would follow from two oak parts with no process, but one oak veneer among a metal and a printed panel has nothing to join in wood:
 
 ```
 $ aicad build parts/kit.py
@@ -47,8 +47,10 @@ kit  0 ports
   kit.metal  0 ports
   kit.printed  0 ports
   kit.veneer  0 ports
-ok — 0 checks passed, 1 warning
-parts/kit.py:6  kit.printed  warning  thin-wall  wall between kit.printed.sheet.top and kit.printed.sheet.bottom is 0.6mm thick (min 0.8mm; heuristic: opposite flat faces)
+ok — 0 checks passed, 2 warnings, 1 info
+parts/kit.py:6  kit.metal    warning  cnc-thin-wall  kit.metal.sheet.bottom and kit.metal.sheet.top: a 0.600mm wall, under Hubs (Protolabs Network), CNC machining design guide's 0.8mm recommended (0.5mm feasible) in metal; fix: move them apart, or thicken what is between; or allow('cnc-thin-wall', on=..., reason=...)
+parts/kit.py:6  kit.printed  warning  thin-wall      wall between kit.printed.sheet.top and kit.printed.sheet.bottom is 0.6mm thick (min 0.8mm; heuristic: opposite flat faces)
+parts/kit.py:9  kit.metal    info     cnc-stock      kit.metal: 0.6 x 60 x 80mm, faced from cast plate 5mm (Gleich G.AL C250 cast aluminium plate), a 5 x 63 x 83mm blank (3mm over the part, Hubs, reducing CNC machining costs: 13 design tips); the part 8g of its blank's 71g (11%)
 skills: designing-an-object, designing-for-fdm, machining-parts (aicad skill NAME, aicad://skills/NAME)
 check designing-an-object (every build):
   [ ] intake: The part file's docstring records the purpose, what it holds or carries, how plain or fancy, and the known constraints (sizes, process, material, tools, fixings), each marked given or assumed.

@@ -380,12 +380,13 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
         return diagnostics, checks, linted, None
     chose: dict[str, list[str]] = {}  # "names": every check's and card rule's name, once `select` has chosen
 
-    def select(declared: list[str]):
+    def select(declared: list[str], functions: list = ()):
         every = [*declared, *rule_names(built)]
-        refused = chosen.refusal(every, part.path) if chosen.refuse_unknown else None
+        made = [*functions, *[None] * (len(every) - len(functions))]  # R2 fix H1: each check's function (rules none)
+        refused = chosen.refusal(every, part.path, made) if chosen.refuse_unknown else None
         if refused is not None:
             raise ModelError(refused, path=part.path, code="unknown-check")
-        chose["names"] = every
+        chose["names"], chose["functions"] = every, made
         return chosen.wants
 
     store = _check_store(cache, profile)
@@ -406,8 +407,9 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
     diagnostics += _check_warnings(checks)
     if chosen is None:
         return diagnostics, checks, linted, None
-    skipped = sum(not chosen.wants(n) for n in chose["names"])
-    return diagnostics, checks, linted, Partial(chosen, len(checks), len(checks) + skipped, tuple(chose["names"]))
+    skipped = sum(not chosen.wants(n, f) for n, f in zip(chose["names"], chose["functions"]))
+    return diagnostics, checks, linted, Partial(chosen, len(checks), len(checks) + skipped, tuple(chose["names"]),
+                                                tuple(chose["functions"]))
 
 
 def _check_store(cache, profile: Profile):

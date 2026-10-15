@@ -806,7 +806,8 @@ def run_tests(directory: str | os.PathLike, *, cache=None, debug: bool = False, 
     if chosen is None:
         return out
     if partials and all(p is not None for p in partials):  # every file's checks named: a prefix none has is refused
-        refused = chosen.refusal([n for p in partials for n in p.names], "the part files in parts/")
+        refused = chosen.refusal([n for p in partials for n in p.names], "the part files in parts/",
+                                 [f for p in partials for f in p.functions])
         if refused is not None:
             raise AicadError(refused, code="unknown-check")
     run = sum(p.run for p in partials if p is not None)

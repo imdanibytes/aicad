@@ -154,10 +154,11 @@ def name_prefix(name: str) -> str:
 @dataclass(frozen=True)
 class CheckFilter:
     """Which checks a build runs, by name (`aicad build --only cables_ok,turns --skip reach`): a check or card rule
-    runs when its name starts with one of `only` (any name, when `only` is empty) and with none of `skip`, as
-    written, case and all. With `refuse_unknown`, a prefix that starts no name of the model's checks refuses them
-    all (`unknown-check`, `refusal`): `aicad test` turns it off for each part file and refuses a prefix that starts
-    no name in any of them."""
+    runs when its name, or the function that declared it (R2 fix H1: `tip_ok(..., name="wood")` by `--only tip_ok`,
+    `Declaration.function`), starts with one of `only` (any, when `only` is empty) and neither starts with any of
+    `skip`, as written, case and all. With `refuse_unknown`, a prefix that starts no name nor function of the model's
+    checks refuses them all (`unknown-check`, `refusal`): `aicad test` turns it off for each part file and refuses a
+    prefix that starts none in any of them."""
 
     only: tuple[str, ...] = ()
     skip: tuple[str, ...] = ()
@@ -180,23 +181,29 @@ class CheckFilter:
             return None
         return cls(chosen["only"], chosen["skip"], refuse_unknown)
 
-    def wants(self, name: str) -> bool:
-        return (not self.only or name.startswith(self.only)) and not name.startswith(self.skip)
+    def wants(self, name: str, function: str | None = None) -> bool:
+        """Whether a check of `name`, declared by `function` (None: by its name alone), runs."""
+        said = (name,) if not function else (name, function)
+        return (not self.only or any(n.startswith(self.only) for n in said)) and \
+            not any(n.startswith(self.skip) for n in said)
 
     def text(self) -> str:
         """`--only cables_ok,turns --skip reach`."""
         return filter_text(self.only, self.skip)
 
-    def unknown(self, names) -> list[str]:
-        """`--only x` for each prefix that starts none of `names`, in the order given."""
-        names = list(names)
+    def unknown(self, names, functions=()) -> list[str]:
+        """`--only x` for each prefix that starts none of `names` nor of `functions` (their checks' functions), in the
+        order given."""
+        said = [*names, *(f for f in functions if f)]
         return [f"--{flag} {p}" for flag, given in (("only", self.only), ("skip", self.skip)) for p in given
-                if not any(n.startswith(p) for n in names)]
+                if not any(n.startswith(p) for n in said)]
 
-    def refusal(self, names, where: str) -> str | None:
+    def refusal(self, names, where: str, functions=()) -> str | None:
         """The `unknown-check` message when a prefix starts no name of `names` (the checks and card rules of
-        `where`), naming the prefixes they do start with; None when every prefix starts one."""
-        unknown = self.unknown(names)
+        `where`) nor function of `functions` (the functions that declared them), naming the prefixes the names start
+        with and the functions they don't; None when every prefix starts one."""
+        names = list(names)
+        unknown = self.unknown(names, functions)
         if not unknown:
             return None
         said = f"{unknown[0]} matches" if len(unknown) == 1 else f"{', '.join(unknown[:-1])} and {unknown[-1]} match"
@@ -206,8 +213,10 @@ class CheckFilter:
         if not counts:
             return f"{said} no check of {where}: it has no checks or card rules; build without --only and --skip"
         listed = ", ".join(f"{p} ({counts[p]})" for p in sorted(counts))
-        return (f"{said} no check of {where}, whose check names start with: {listed}; give one of those prefixes "
-                "(a build's --checks, MCP checks=\"all\", lists every check's full name)")
+        own = sorted({f for f in functions if f and f not in counts})  # the functions the prefixes don't say
+        others = f", or the function a check is declared with: {', '.join(own)}" if own else ""
+        return (f"{said} no check of {where}, whose check names start with: {listed}; give one of those prefixes"
+                f"{others} (a build's --checks, MCP checks=\"all\", lists every check's full name)")
 
 
 SLOW_BUILD = 60.0  # s: a build longer than this names its slowest check groups (probe FINDINGS quick fix 2)
@@ -243,6 +252,7 @@ class Partial:
     run: int
     of: int
     names: tuple[str, ...] = field(default=(), repr=False, compare=False)
+    functions: tuple = field(default=(), repr=False, compare=False)  # each name's check function, or None (R2 fix H1)
 
     def text(self) -> str:
         """`4 of 156 checks run (--only cables_ok)`, the counts line's."""
@@ -264,6 +274,9 @@ class Declaration:
 
     name: str | None = field(default=None, kw_only=True)
     source: str | None = field(default=None, kw_only=True)
+    # R2 fix H1 (the after-probe's stuck point #12): the check function that declared it (`@declares`: "tip_ok"), which
+    # `--only`/`--skip` match beside its name; None for a generic `check()` and a declaration made without one
+    function: str | None = field(default=None, kw_only=True, compare=False, repr=False)
 
     @property
     def label(self) -> str:
@@ -320,17 +333,23 @@ def declares(fn=None, *, many: bool = False):
     if fn is None:
         return lambda f: declares(f, many=many)
 
+    def tagged(made):  # R2 fix H1: each declaration knows the function that declared it (the outermost wins)
+        for d in (made if isinstance(made, tuple) else (made,)):
+            if isinstance(d, Declaration) and not isinstance(d, Check):  # a check()'s name is all of it
+                object.__setattr__(d, "function", fn.__name__)
+        return made
+
     @functools.wraps(fn)
     def declare(*args, **kwargs):
         try:
             made = fn(*args, **kwargs)
-            return tuple(made) if many and inspect.isgenerator(made) else made
+            return tagged(tuple(made) if many and inspect.isgenerator(made) else made)
         except AicadError as err:
             if _CHECKING.get() is None or not getattr(err, "code", None):
                 raise
             name = kwargs.get("name")
             refused = Refused(error=err, what=fn.__qualname__, name=name if isinstance(name, str) else None,
-                              source=err.source)
+                              source=err.source, function=fn.__name__)
             return (refused,) if many else refused
 
     declare.__declares__ = True
@@ -756,7 +775,8 @@ class Reach(Declaration):
     `AnyOf` (E1: each screw reachable in one of its positions at least); `without` the children left out of the
     tool's way (E1: a cover off; never a target's own holder), in the order they come off (R2: each one's own
     screws reached and its straight way out verified, `kernel.states`); `out` the directions declared for some of
-    them; `cables` whether the cables are in the tool's way (False: fitted last and pushed aside, left out).
+    them; `empty` the Holes no screw is in at that step (a spoilboard's clamp grid: never a part's fastening screws);
+    `cables` whether the cables are in the tool's way (False: fitted last and pushed aside, left out).
     Measured on the placed assembly (`kernel.access`)."""
 
     targets: tuple = ()
@@ -767,6 +787,7 @@ class Reach(Declaration):
     desk: bool = True  # A1: the plane under the feet is solid (False: a screw driven at the bench)
     cables: bool = False  # the cables in the tool's way (False: they go in last, left out)
     out: tuple = ()  # R2: ((part, unit vector in the checking assembly's axes), ...): how a part left out comes off
+    empty: tuple = ()  # R2 H2: Holes no screw is in at this step (a clamp grid): never a part's fastening screws
 
     def default_name(self) -> str:
         names = ", ".join(_feature_name(t) if not isinstance(t, Port) else f"{short_name(t.owner)}.{t.name}"

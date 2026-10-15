@@ -224,13 +224,14 @@ RunChecks = Annotated[bool | None, Field(
                 "they do not run (only the geometry and the lints: a cold build is mostly checks), and the structured "
                 "build block says \"checked\": false")]
 Only = Annotated[str | list[str] | None, Field(
-    description="run only the checks (and card rules) whose names start with one of these prefixes, e.g. "
-                "\"cables_ok,turns\" or [\"cables_ok\", \"turns\"]: a partial build, never ok (`build.ok` false, "
-                "`partial.passed` whether what ran passed), its counts line `4 of 156 checks run (--only cables_ok)`; "
-                "a prefix that starts no check's name is refused (unknown-check), listing the prefixes they start with")]
+    description="run only the checks (and card rules) whose names, or the functions that declared them (\"tip_ok\" "
+                "keeps tip_ok(..., name=\"wood\")), start with one of these prefixes, e.g. \"cables_ok,turns\" or "
+                "[\"cables_ok\", \"turns\"]: a partial build, never ok (`build.ok` false, `partial.passed` whether what "
+                "ran passed), its counts line `4 of 156 checks run (--only cables_ok)`; a prefix that starts no check's "
+                "name nor function is refused (unknown-check), listing the prefixes they start with")]
 Skip = Annotated[str | list[str] | None, Field(
-    description="do not run the checks (and card rules) whose names start with one of these prefixes, e.g. "
-                "\"reach\": partial, as `only`, which it narrows when both are given")]
+    description="do not run the checks (and card rules) whose names, or the functions that declared them, start "
+                "with one of these prefixes, e.g. \"reach\": partial, as `only`, which it narrows when both are given")]
 Skills = Annotated[bool, Field(
     description="false leaves the skills block (each skill's Check items) and the cards block out of the text; the "
                 "structured reply keeps \"skills\" and \"cards\" (test's text never has the blocks)")]

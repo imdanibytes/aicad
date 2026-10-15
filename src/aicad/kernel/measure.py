@@ -118,13 +118,15 @@ def aicad_errors_only(err: Exception) -> tuple[str, str | None, str | None] | No
 
 
 def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_only,
-               select: Callable[[list[str]], Callable[[str], bool]] | None = None, store=None) -> list[CheckResult]:
+               select: Callable[[list[str], list], Callable[..., bool]] | None = None, store=None) -> list[CheckResult]:
     """Every part's `checks()`, parent before children, in tree order. The
     checks of one run share their measured units (`_unit`).
 
     `select` (a build's `--only`/`--skip`, `aicad._build._verdicts`): every
     part's `checks()` declares first, then `select` is called once with the
-    names of all the declared checks, in order, and returns which names run;
+    names of all the declared checks, in order, and their functions (R2 fix
+    H1: `Declaration.function`, None for none), and returns which run (by name
+    and function);
     the others are not measured. It may raise to refuse them all (none runs).
     A failed `checks()` is reported whatever it keeps.
 
@@ -155,7 +157,9 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
                 results += _run_part(node, profile, on_error, store=store)
         else:
             declared = [(node, *_declared(node, on_error)) for node in _walk(built)]
-            wants = select([label for _, _, labels in declared for label in labels])
+            # R2 fix H1: each check's function beside its name (`--only tip_ok` keeps `tip_ok(..., name="wood")`)
+            wants = select([label for _, _, labels in declared for label in labels],
+                           [d.function for _, (found, _), _ in declared for d in found])
             for node, found, _ in declared:
                 _stage("checks", node.part)
                 results += _run_part(node, profile, on_error, found, wants, store)
@@ -256,7 +260,7 @@ def _run_part_checks(node: Built, profile: Profile, on_error: OnError, declared:
     mates = {d: None for d in declared if isinstance(d, ThreadsMate)}  # each measured once, a failing pair's hint
     # what is not run is still declared: a min_wall's narrower ones, holds' joints and belt_ok's moves read them all
     results = [_flagged(decl, _run_cached(node, decl, profile, on_error, narrow, mates, declared, store))
-               for decl in declared if wants is None or wants(decl.label)]
+               for decl in declared if wants is None or wants(decl.label, decl.function)]
     if error is not None:
         message, source, code = error
         results.append(CheckResult("checks", part.path, FAIL, message, source=source or part._source, code=code))

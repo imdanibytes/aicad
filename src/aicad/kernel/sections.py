@@ -326,7 +326,38 @@ def _disc(centre, radius: float, normal):
     return BRepBuilderAPI_MakeFace(BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(circle).Edge()).Wire(), True).Face()
 
 
+def _rounding(pieces, t: float) -> float:
+    """R2 fix H3: how much more core a loop's round-cornered offset by `t` (in; out when negative) leaves than its
+    mitred one, while neither collapses: t²·Σ |tan(φ/2) − φ/2| over the corners `GeomAbs_Arc` rounds (φ·t < 0: a
+    reflex corner offset in, a convex one out); `pieces` its `_turning`. OCCT-036's fallback strays from aicad's mitred
+    convention by exactly this."""
+    return t * t * sum(abs(math.tan(corner / 2) - corner / 2) for *_, corner in pieces if corner * t < 0)
+
+
+def _eaten(pieces, t: float, join) -> bool:
+    """R2 fix H3: whether an edge of a loop's offset by `t` (in; out when negative) with the corner `join` collapses
+    (comes out no longer than `NEAR`·|t|), past which its exact area (`_loop_area`) no longer holds: each edge's offset
+    length is its own less t·(its turning) less t·tan(φ/2) at each end whose corner φ is mitred (nothing at a corner
+    `GeomAbs_Arc` rounds: φ·t < 0). A dumbbell whose lobes' inner sides are t long, (H − n)/2 = t, keeps them under
+    the mitre (+t at the neck's reflex corner, −t at the lobe's convex one) while the round corners eat them, and the
+    round-cornered offset read +7.3% over the mitred core there and past it (the fuzz profile's draw)."""
+    def end(corner):
+        return 0.0 if join == GeomAbs_Arc and corner * t < 0 else math.tan(corner / 2)
+
+    for k, (e, _, _, _, along, _, corner) in enumerate(pieces):
+        if _length(e) - t * along - t * (end(pieces[k - 1][6]) + end(corner)) <= NEAR * abs(t):
+            return True
+    return False
+
+
 def _loop_offset(wire, t: float, grow: bool, normal) -> list | None:
+    """One loop of a face as its own face offset `t` out (`grow`, a hole) or in (an outline), as faces; or None: the
+    faces of `_loop_offset_rounding`."""
+    taken = _loop_offset_rounding(wire, t, grow, normal)
+    return None if taken is None else taken[0]
+
+
+def _loop_offset_rounding(wire, t: float, grow: bool, normal) -> tuple[list, float] | None:
     """One loop of a face as its own face offset `t` out (`grow`, a hole) or in (an outline), as faces; or None. A
     one-edge circle exactly (`_disc`: R2 fix H1, the final review's m23, its own guard: OpenCascade segfaults on any
     inward offset of one of r ≤ 1, OCCT-060); any other one-edge loop (an ellipse) never (R2 fix H1, I6: a grown
@@ -337,11 +368,13 @@ def _loop_offset(wire, t: float, grow: bool, normal) -> list | None:
     only as ONE loop whose face is valid and whose area is the exact offset area for its join (`_loop_area`, within
     `EXACT`): the mitred offset first, then the round-cornered one (OCCT-036: some outlines never mitre). R2 fix C3: a
     face OCCT offsets the wrong way (OCCT-056) fails the area and goes to `_eroded`; the loop is never laid again
-    turned over, where OpenCascade offsets a necked outline into one self-crossing loop (OCCT-061)."""
+    turned over, where OpenCascade offsets a necked outline into one self-crossing loop (OCCT-061). R2 fix H3: with
+    the faces, how much more core they leave than the mitred offset would (`_rounding`: 0 but for the round-cornered
+    one), and the round-cornered offset never where one of its edges collapses (`_eaten`)."""
     round_ = _circle(wire)
     if round_ is not None:
         r = round_[0] / 2 + (t if grow else -t)
-        return [_disc(round_[1], r, normal)] if r > 0 else []
+        return ([_disc(round_[1], r, normal)] if r > 0 else []), 0.0
     edges = edges_of(wire)
     if len(edges) == 1:  # one edge and no circle (an ellipse): never offset (OCCT-062), the face eroded
         return None
@@ -353,6 +386,8 @@ def _loop_offset(wire, t: float, grow: bool, normal) -> list | None:
     area = props(face)[0]
     inward = -t if grow else t
     for join in (GeomAbs_Intersection, GeomAbs_Arc):
+        if join == GeomAbs_Arc and _eaten(pieces, inward, join):  # its exact area no longer holds (R2 fix H3)
+            continue
         out = _offset(face, -inward, join)
         if out is None or len(_wires(out)) != 1:
             continue
@@ -363,7 +398,8 @@ def _loop_offset(wire, t: float, grow: bool, normal) -> list | None:
         if abs(props(loops[0])[0] - expected) <= EXACT * max(area, expected):
             # an offset curve (of a spline, a thread's helix sliced) as B-splines before any boolean takes it: OCCT-062's
             # grown ellipse, NURBS-converted, cut where the offset curve itself segfaulted or hung
-            return [TopoDS.Face(BRepBuilderAPI_NurbsConvert(loops[0], True).Shape())] if curved else loops
+            taken = [TopoDS.Face(BRepBuilderAPI_NurbsConvert(loops[0], True).Shape())] if curved else loops
+            return taken, (_rounding(pieces, inward) if join == GeomAbs_Arc else 0.0)
     return None
 
 
@@ -384,20 +420,25 @@ def _loops_core(face, t: float) -> list | None:
     pieces fail `_core_ok`. R2 fix C3: a round loop (a disc's outline, a drilled hole) is offset exactly (`_disc`),
     never by OpenCascade (fix-C2-rereview C1: OCCT-060 segfaulted on every round hole of r ≤ 1mm laid turned over, a
     printed bar's Ø2 bore); R2 fix H1: `_loop_offset` guards it itself, sends a one-edge ellipse's loop to the
-    erosion and NURBS-converts a curved loop's offset before the cut (OCCT-062)."""
+    erosion and NURBS-converts a curved loop's offset before the cut (OCCT-062). R2 fix H3: None too where the
+    round-cornered offsets taken (OCCT-036's fallback) leave more than `ROUNDED` of the core over the mitred
+    convention's (`_rounding`): the erosion reads it mitred."""
     normal = _normal(face)
     outer = BRepTools.OuterWire_s(face)
-    pieces = _loop_offset(outer, t, False, normal)
-    if pieces is None:
+    taken = _loop_offset_rounding(outer, t, False, normal)
+    if taken is None:
         return None
+    pieces, rounded = taken
     for w in _wires(face):
         if w.IsSame(outer):
             continue
-        cutters = _loop_offset(w, t, True, normal)
-        if cutters is None:
+        taken = _loop_offset_rounding(w, t, True, normal)
+        if taken is None:
             return None
-        pieces = _cut(pieces, cutters)
+        pieces, rounded = _cut(pieces, taken[0]), rounded + taken[1]
     pieces = [f for f in pieces if props(f)[0] > 1e-9]
+    if rounded > ROUNDED * sum(props(f)[0] for f in pieces):  # the round corners stray from the mitred core: eroded
+        return None
     return [(*props(f), 1.0) for f in pieces] if _core_ok(face, t, pieces) else None
 
 
@@ -650,6 +691,9 @@ EXACT = 1e-3  # x the face's area: how far a reading's area may stray from the e
 APART = 1e-6  # mm: two loops nearer than this touch (OCCT's confusion is 1e-7)
 NEAR = 1e-3  # x t: how much nearer than t to a face's loop a core may come (`_core_ok`; a curve's arcs in `_cutters`
 # stray from it far less at `CURVE_STEPS`; aicad's tolerance)
+ROUNDED = 1e-2  # x the core: how much more core the round-cornered offsets `_loops_core` takes (OCCT-036's fallback)
+# may leave than aicad's mitred convention (`_rounding`) before the face is eroded instead (R2 fix H3, aicad's
+# tolerance: C3 recorded the two conventions at most 0.8% apart on its dumbbells, the fuzz profile's draw 7.3%)
 FUZZY = 1e-6  # mm: the fuzzy value `_eroded`'s second boolean takes (OCCT's confusion is 1e-7; aicad's choice)
 CURVE_STEPS = 64  # arcs a curved edge other than a line or an arc takes in `_cutters` (an ellipse's, a spline's)
 JOIN_CURVES = 2  # curved edges at most for `_eroded`'s second pass, a disc at each join of their arcs (aicad's choice:

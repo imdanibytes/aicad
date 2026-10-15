@@ -206,6 +206,86 @@ def test_an_outline_occt_will_not_mitre_takes_its_round_cornered_offset():
     assert core_of(sec) == pytest.approx(exact, rel=1e-6)
 
 
+SMALL_DB = (1.0, 9.0, 10.0, 6.0)  # g, L, H, n: the fuzz profile's dumbbell, its lobes' inner sides (H − n)/2 = 2 long
+SMALL_HOLE = ("circle", 1.0, 0.0, -6.05, 0.0)  # and its r1 hole
+
+
+def _db_truths(db, hole, t):
+    from tests.structure.test_fuzz_r2_members import _necked_truth
+
+    return _necked_truth(*db, (hole,), t)  # [mitred] at and past (H − n)/2 = t; [mitred, round-cornered] short of it
+
+
+@pytest.mark.parametrize("t", [2.0 * (1 - 1e-9), 2.0, 2.0 * (1 + 1e-9), 2.01, 2.1, 1.99, 1.9])
+def test_a_round_cornered_offset_far_from_the_mitred_core_is_never_taken(t):
+    """R2 fix H3 (fix-H1-report concern 1): OCCT will not mitre this dumbbell (OCCT-036) and its round-cornered offset
+    was taken at walls of 2, where its lobes' inner sides are 2 long: +7.3% over the mitred core (50.48 against
+    47.05), and +7.8% at 2.1. Its round corners eat those sides from t = 2 on, where the mitre keeps them
+    (`_eaten`), and short of it they leave 6% to 7% more core than the mitre (`_rounding`, over `ROUNDED`): the face
+    is eroded, mitred, at and around the boundary."""
+    from tests.structure.test_fuzz_r2_members import _dumbbell, _hole_loop
+
+    f = face(polygon(_dumbbell(*SMALL_DB)), [_hole_loop(SMALL_HOLE, hole=True)])
+    sec = region(f, Z, walls_t=t, phi=0.5)
+    assert sec.core == "erosion"
+    assert core_of(sec) == pytest.approx(_db_truths(SMALL_DB, SMALL_HOLE, t)[0], rel=1e-6)
+
+
+def test_a_round_cornered_offset_near_the_mitred_core_is_still_taken():
+    """R2 fix H3: the same dumbbell at walls of 1 keeps its round-cornered offset (0.74% over the mitred core, under
+    `ROUNDED`), the round-cornered truth exactly."""
+    from tests.structure.test_fuzz_r2_members import _dumbbell, _hole_loop
+
+    f = face(polygon(_dumbbell(*SMALL_DB)), [_hole_loop(SMALL_HOLE, hole=True)])
+    sec = region(f, Z, walls_t=1.0, phi=0.5)
+    mitred, rounded = _db_truths(SMALL_DB, SMALL_HOLE, 1.0)
+    assert sec.core == "loops" and core_of(sec) == pytest.approx(rounded, rel=1e-6)
+    assert (rounded - mitred) / mitred == pytest.approx(0.0074, abs=1e-4)
+
+
+def test_an_edge_the_round_corners_eat_and_the_mitre_keeps_is_found():
+    """R2 fix H3: `_eaten` and `_rounding` on the dumbbell's outline: under round corners the lobes' inner sides
+    (2 long, a convex corner at one end and the neck's reflex one at the other) are eaten from walls of 2 on (to
+    rounding), never under the mitre (+t at the reflex end, −t at the convex end); the four reflex corners leave
+    (4 − π)t² more core rounded than mitred."""
+    from OCP.GeomAbs import GeomAbs_Arc
+
+    from aicad.kernel.sections import _eaten, _rounding, _turning
+    from tests.structure.test_fuzz_r2_members import _dumbbell
+
+    _, pieces = _turning(polygon(_dumbbell(*SMALL_DB)), Z)
+    for t in (2.0 * (1 - 1e-9), 2.0, 2.0 * (1 + 1e-9), 2.1, 4.0):
+        assert _eaten(pieces, t, GeomAbs_Arc) and not _eaten(pieces, t, GeomAbs_Intersection)
+    for t in (0.5, 1.0, 1.99):
+        assert not _eaten(pieces, t, GeomAbs_Arc) and not _eaten(pieces, t, GeomAbs_Intersection)
+    for t in (0.5, 2.0):
+        assert _rounding(pieces, t) == pytest.approx((4 - math.pi) * t * t, rel=1e-9)
+    assert _rounding(pieces, -1.0) == pytest.approx(
+        8 * (1 - math.pi / 4), rel=1e-9)  # grown, the eight convex corners round instead
+    # a square hole grown by 1: its four convex corners round, none of its sides is eaten
+    _, sq = _turning(polygon([(0, 0), (4, 0), (4, 4), (0, 4)], hole=True), Z)
+    assert not _eaten(sq, -1.0, GeomAbs_Arc) and _rounding(sq, -1.0) == pytest.approx(4 - math.pi, rel=1e-9)
+
+
+@pytest.mark.parametrize("t, how", [(2.0, "erosion"), (2.1, "erosion"), (1.9, "loops")])
+def test_a_big_dumbbells_round_cornered_offset_is_refused_where_it_eats_an_edge(monkeypatch, t, how):
+    """R2 fix H3: a big dumbbell (lobes 30 x 34, inner sides 2 long) whose mitred offset OCCT is made to refuse
+    (OCCT-036's case): its round corners leave only 0.2% more core than the mitre, under `ROUNDED`, but from walls of
+    2 they eat the lobes' inner sides, where `_loop_area`'s exact area no longer holds and the mitre keeps them: eroded,
+    mitred; short of it the round-cornered offset is taken, its truth exactly."""
+    from tests.structure.test_fuzz_r2_members import _dumbbell, _hole_loop
+
+    real = sections._offset
+    monkeypatch.setattr(sections, "_offset", lambda f, d, join=GeomAbs_Intersection: (
+        None if join == GeomAbs_Intersection else real(f, d, join)))
+    db, hole = (1.0, 30.0, 34.0, 30.0), ("circle", 1.0, 0.0, -16.0, 0.0)
+    f = face(polygon(_dumbbell(*db)), [_hole_loop(hole, hole=True)])
+    sec = region(f, Z, walls_t=t, phi=0.5)
+    truths = _db_truths(db, hole, t)
+    assert sec.core == how
+    assert core_of(sec) == pytest.approx(truths[0] if how == "erosion" else truths[1], rel=1e-6)
+
+
 def test_walls_past_a_round_outlines_radius_leave_no_core():
     """A disc r20 with an off-centre hole under walls of 21: OCCT offsets the outline with neither join (OCCT-055);
     the walls fill it, exactly, so the core is empty (the effective section the whole face), not a refusal."""

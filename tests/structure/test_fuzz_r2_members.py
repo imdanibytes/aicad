@@ -321,6 +321,7 @@ def _necked_truth(g, L, H, n, holes, t) -> list:
           2.6, None))  # I6: OCCT-062's ellipse, walls 2.6
 @example((6.0, 14.0, 16.0, 4.0, (("ellipse", 0.9, 0.0, -13.0, 2.0, 0.5, 0.3, True),), 1.5, None))
 @example((1.0, 8.0, 10.0, 1.0, (("circle", 1.0, 0.0, -4.05, 0.0),), 1.0, (0.0, 1.0, 0.0, 0.0)))  # OCCT-063's draw, rounded
+@example((1.0, 9.0, 10.0, 6.0, (("circle", 1.0, 0.0, -6.05, 0.0),), 2.0, None))  # H3: (H − n)/2 = t, rounded +7.3%
 @given(_necked_faces())
 def test_a_necked_or_small_bored_faces_core_is_the_true_core(drawn):
     """R2 fix C3: against an independent truth, a dumbbell's core is right however its walls meet its neck (I1: the

@@ -6,7 +6,7 @@
 - Proposals are sound: on the bench of `test_r2_states` with a random box hung over it, whatever state a failing
   reach offers, declared as offered, passes (the research's onion skin is sound only because each offer is
   re-verified)."""
-from hypothesis import assume, given, settings
+from hypothesis import assume, event, given, settings
 from hypothesis import strategies as st
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
 from OCP.gp import gp_Pnt
@@ -89,3 +89,71 @@ def test_every_offered_state_passes_when_declared(size, place, shelf):
     B.shelf = shelf
     [d] = [d for d in build(B()).checks if d.name.startswith("reach")]
     assert d.passed, (names, d.message)
+
+
+# --- Batch E (review T9 I1, I3): every printed state passes when pasted, the desk included ----------------------------
+
+ROUND = 12 if settings.default.max_examples <= 25 else settings.default.max_examples
+
+
+@settings(deadline=None, max_examples=ROUND)
+@given(st.tuples(st.integers(4, 80), st.integers(4, 40), st.integers(1, 2)),
+       st.tuples(st.integers(-50, 10), st.integers(-20, 0), st.integers(-11, -10)), st.booleans())
+def test_every_offered_state_on_feet_passes_when_pasted(size, place, desk):
+    """A stand on feet, its screws driven up from under its base (the desk under the feet in their way unless
+    desk=False), a random tray hung under the base above the desk (often under a screw): whatever state a failing
+    reach offers passes pasted, with the same desk= (the review's repro: the tray off, the desk still blocks)."""
+    from tests.reach.test_a1_desk import PETG, Stand
+    from tests.reach.test_r2_states_fixes import _one, offered, paste
+
+    junk = type("J", (Junk,), {"size": size, "place": place})
+
+    class A(Stand):
+        def build(self):
+            super().build()
+            self.junk = junk()
+
+        def checks(self):
+            yield reach(self.base.up, desk=desk)
+
+    c = _one(A(), PETG)
+    args = offered(c.message)
+    event(f"desk={desk}: " + ("passed" if c.passed else "no offer" if args is None else "offered"))
+    if c.passed or args is None:
+        return
+    d = paste(A, lambda s: s.base.up, args, PETG, desk=desk)
+    assert d.passed, (args, c.message, d.message)
+
+
+@settings(deadline=None, max_examples=ROUND)
+@given(st.tuples(st.integers(4, 80), st.integers(4, 50), st.integers(2, 10)),
+       st.tuples(st.integers(-40, 40), st.integers(-25, 25), st.integers(24, 60)),
+       st.sampled_from([None, "+z", "-z", "+x", "-x", "+y"]), st.booleans())
+def test_every_printed_fix_of_a_state_passes_when_pasted(size, place, way, cage):
+    """The bench's lid taken off (caged or not, its way declared or not), a random box over it: whatever state a
+    failure prints as its fix (no straight way out, a blocked fastening screw) or offers passes pasted; its out= as
+    printed, else as declared (the "...")."""
+    from tests.reach.test_r2_states_fixes import _one, offered, paste
+
+    junk = type("J", (Junk,), {"size": size, "place": place})
+
+    class A(Bench):
+        knob = False
+
+        def build(self):
+            super().build()
+            self.junk = junk()
+
+        def checks(self):
+            yield reach(self.bracket.screw, without=[self.lid], out=None if way is None else {self.lid: way})
+
+    A.cage = cage
+    c = _one(A())
+    args = offered(c.message)
+    event(f"{c.code}: " + ("passed" if c.passed else "no offer" if args is None else "offered"))
+    if c.passed or args is None:
+        return
+    if way is not None and ", out=" not in args:
+        args += f', out={{self.lid: "{way}"}}'
+    d = paste(A, lambda s: s.bracket.screw, args)
+    assert d.passed, (args, c.message, d.message)

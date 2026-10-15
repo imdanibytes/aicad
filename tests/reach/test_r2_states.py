@@ -155,7 +155,10 @@ def test_a_caged_lid_has_no_straight_way_out():
     c = _reach(lambda a: reach(a.bracket.screw, without=[a.lid]), cage=True, knob=False)
     assert not c.passed and c.code == "no-straight-escape", c.message
     assert c.message.startswith("lid has no straight way out: it comes off +z past walls"), c.message
-    assert "it may still come out on a bent path: declare out={self.lid: \"+z\"}" in c.message, c.message
+    # Batch E (review T9 I3): the fix is a state that passes (the cage off first), never a declared out= (a straight
+    # direction, swept like any other: "+z" was the first tried)
+    assert "fix: reach(..., without=[self.walls, self.lid]) clears it, verified: walls (" in c.message, c.message
+    assert "bent path" not in c.message and "declare out=" not in c.message, c.message
     for way in ("+z", "-z", "+x", "-x", "+y", "-y"):
         assert f"{way} past " in c.message, (way, c.message)
 
@@ -186,8 +189,13 @@ def test_the_offer_takes_the_shelf_off_before_the_lid():
 
 
 def test_no_offer_when_no_state_passes():
+    """Batch E (review T9 I2, I3): the caged lid's state does pass with the cage off first (pasted in
+    `test_r2_states_fixes`), so it is offered; with no state that passes (a hood of the base's own round the lid, the
+    base holding the target's tap) nothing is: `test_r2_states_fixes`'s
+    `test_no_offer_when_the_lid_is_hooded_by_the_base`."""
     c = _reach(lambda a: reach(a.bracket.screw), cage=True, knob=False)
-    assert not c.passed and "without=[" not in c.message, c.message
+    assert not c.passed and "; or reach(..., without=[self.walls, self.lid]) clears it, verified: walls (" in \
+        c.message, c.message
 
 
 def test_refusals():

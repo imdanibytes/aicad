@@ -487,14 +487,15 @@ def measure_reach(node, decl, profile):
     from aicad.access import AnyOf
     from aicad.kernel import states
 
-    said, left = "", None
+    said, left, off = "", None, None
     if decl.without:  # R2: the state verified first, in order (`kernel.states`)
         verdict = states.verify(node, decl, profile)
         if not verdict.ok:
             return verdict.result
-        said, left = states.words(node, verdict.offs), verdict.left | _cables(node, decl)
-    def offer():  # R2: the parts in the way taken off, verified (only a failure's words ask for it)
-        return states.propose(node, decl, profile)
+        said, left, off = states.words(node, verdict.offs), verdict.left | _cables(node, decl), verdict.left
+
+    def offer():  # R2: the parts in the way taken off, verified (only a failure's words ask for it), from the state
+        return states.propose(node, decl, profile, off)  # as verified: its companions off too (review T9 minor)
 
     result = (_any_of(node, decl, profile, left, offer) if isinstance(decl.at, AnyOf) else
               _reach(node, decl, profile, left=left, offer=offer).result)

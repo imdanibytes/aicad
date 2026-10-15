@@ -565,6 +565,22 @@ def _thread(built: Built) -> float | None:
     return thread_of(built.part) if callable(thread_of) else None
 
 
+def _wall(built: Built, a: HoleAxis, profile, cache: dict) -> float | None:
+    """R2 fix G1: how thick `built`'s part is along its hole `a` from the hole's mouth, as modelled (`_through_depth`:
+    the thinnest material run beside the bore), the most thread a tap there holds; None where no material is read.
+    `cache` keeps each part's rays and each hole's reading for one check, and lists the axes read (`axes`)."""
+    key = (id(built), id(a.holes), a.index, a.number)
+    if key not in cache:
+        rays = cache.setdefault(("rays", id(built)), Rays(built.local_body.shape))
+        resolved = a.holes.spec.resolve(process_of(built.part, profile).value, profile)
+        outline = _outline(a, a.holes, resolved, print_direction_of(built.part, profile).value)
+        depth = _through_depth(rays, a, outline)
+        cache[key] = depth if depth > 0 else None
+        if cache[key] is not None:
+            cache.setdefault("axes", []).append(a)
+    return cache[key]
+
+
 def _grip(to: float, bear: float) -> float:
     """The screw length a stack takes (Decision 16): from the head's bearing face, `bear` below the through hole's
     mouth (`bearing_depth`: a counterbore's floor below it, a flat head's top on or below it, a flat head on a plain
@@ -631,11 +647,15 @@ def _screw_fits(node: Built, decl, profile) -> Outcome:
                  f"the {hi:g}mm {kind} hole" if hi is not None else f"the {kind} hole")
     # R1 batch 8 (carry-over 14): a part whose thread is shorter than its tapped hole (a T-nut: its height, the hole
     # on to the slot's floor) says so; a screw engages only its thread, its tip in the rest
-    worst, widest, grips = None, 0.0, []
+    # R2 fix G1: a tap run through its part holds at most the part's own thickness along it (`_wall`): a longer
+    # screw engages that much and its tip stands out of the far face; read as a thread, the plate's
+    worst, widest, grips, walls = None, 0.0, [], {}
     for t_hole, i_hole in _paired(t_holes, i_holes):
         (_, _, ta), (ip, _, ia) = t_hole, i_hole
         i_built = ia.built  # batch 9: each pair's own into part
         thread = _thread(i_built)
+        if thread is None and kind == "tapped" and tl is None and into.depth is None:
+            thread = _wall(i_built, ia, profile, walls)
         aligned = _aligned(node, decl, t_built, t_hole, i_hole, either_way=False)
         if isinstance(aligned, Outcome):
             return aligned
@@ -650,23 +670,35 @@ def _screw_fits(node: Built, decl, profile) -> Outcome:
         margin = min(min(engaged, thread if thread is not None else engaged) - lo,
                      (hi - engaged) if hi is not None else math.inf)
         if worst is None or margin < worst[0]:
-            worst = (margin, engaged, ip, f"{ta.name(through)} into {ia.name(into)}", i_built, thread)
-    margin, engaged, where, pair, i_built, thread = worst
-    measured = round(engaged, 6) * mm
+            worst = (margin, engaged, ip, f"{ta.name(through)} into {ia.name(into)}", i_built, thread, ia)
+    margin, engaged, where, pair, i_built, thread, ia = worst
+    plate = id(ia) in {id(a) for a in walls.get("axes", ())}  # the thread is the part's thickness (R2 fix G1)
+    measured = round(min(engaged, thread) if plate else engaged, 6) * mm
     if margin >= -FIT_TOL:
         threaded = min(engaged, thread) if thread is not None else engaged
-        said = (f"{size}x{length:g} engages {threaded:.1f}mm of its {thread:g}mm thread, its tip "
-                f"{engaged - thread:.1f}mm past it in {hole_text}" if thread is not None and engaged > thread + FIT_TOL
-                else f"{size}x{length:g} engages {engaged:.1f}mm in {hole_text}")
+        if plate and engaged > thread + FIT_TOL:
+            said = (f"{size}x{length:g} engages {threaded:.1f}mm, all of {hole_text} ({i_built.part.path} is "
+                    f"{thread:.3g}mm thick along it), its tip {engaged - thread:.1f}mm out of its far face")
+        elif thread is not None and engaged > thread + FIT_TOL:
+            said = (f"{size}x{length:g} engages {threaded:.1f}mm of its {thread:g}mm thread, its tip "
+                    f"{engaged - thread:.1f}mm past it in {hole_text}")
+        else:
+            said = f"{size}x{length:g} engages {engaged:.1f}mm in {hole_text}"
         floor = "; its tip at the hole's floor, no room past it" if hi is not None and hi - engaged <= FIT_TOL else ""
         short = _short_in_aluminium(decl, profile, i_built, kind, threaded, min(g for g, _ in grips),
-                                    max(g for g, _ in grips), hi)
+                                    max(g for g, _ in grips), hi, lambda: thread if plate else
+                                    _wall(i_built, ia, profile, walls))
         return _rated(decl, profile, Outcome(PASS, f"{said} (needs {lo:g}mm{_no_margin(threaded - lo)}{floor}), "
                                                   f"coaxial within {widest:.2f}mm{short or ''}",
                                              measured, expected, where, warns="short-engagement" if short else None),
                       t_built, i_built, len(grips), min(g for g, _ in grips), threaded)
     uneven = max(grips)[0] - min(grips)[0] > FIT_TOL
     worst_pair = f" (worst: {pair})" if uneven else ""
+    if plate and thread < lo - FIT_TOL:  # R2 fix G1: a plate thinner than the least engagement
+        return Outcome(FAIL, f"{size}x{length:g} engages at most {min(engaged, thread):.1f}mm: {i_built.part.path} is "
+                             f"{thread:.3g}mm thick along {hole_text}, under the {lo:g}mm of thread {size} needs "
+                             f"({why}){worst_pair}; no screw length fixes that: a thicker part or a boss round the hole, "
+                             "or a nut behind it", measured, expected, where)
     if thread is not None and thread < lo - FIT_TOL:  # batch 9: no length fixes a thread under the least engagement
         bottoms = (f", and it bottoms out, running {engaged:.1f}mm into {hole_text}"
                    if hi is not None and engaged > hi + FIT_TOL else "")
@@ -674,7 +706,7 @@ def _screw_fits(node: Built, decl, profile) -> Outcome:
                              f"thread is {thread:g}mm, shorter than the {lo:g}mm of thread {size} needs ({why})"
                              f"{bottoms}{worst_pair}; no screw length fixes that: a taller nut (at least {lo:g}mm of "
                              "thread), or a smaller screw in a nut tapped for it", measured, expected, where)
-    fits = _fitting(decl.screw, size, min(grips), max(grips), lo, hi, hole_text, kind, thread)
+    fits = _fitting(decl.screw, size, min(grips), max(grips), lo, hi, hole_text, kind, thread, plate)
     if engaged < lo - FIT_TOL:
         message = f"{size}x{length:g} engages only {engaged:.1f}mm < {lo:g}mm ({why}){fits}{worst_pair}"
     else:
@@ -684,11 +716,12 @@ def _screw_fits(node: Built, decl, profile) -> Outcome:
 
 
 def _short_in_aluminium(decl, profile, i_built: Built, kind: str, threaded: float, low: float, high: float,
-                        hi: float | None) -> str | None:
+                        hi: float | None, wall_of=lambda: None) -> str | None:
     """R2 spec §6: the words of a passing fit into a tapped hole of an aluminium part that engages less than 2·d
     (Nord-Lock's figure for full strength in aluminium, W2's `ENGAGE_ALU`), with the fix (`_engaging_fix`, over the
-    pairs' grips `low` to `high`); None otherwise. A warning only: IFI's 1.3·d failure line for 8.8 into light alloys
-    is a search summary, unfetched (the spec)."""
+    pairs' grips `low` to `high`, within the part's thickness along the hole, `wall_of()`, read only here); None
+    otherwise. A warning only: IFI's 1.3·d failure line for 8.8 into light alloys is a search summary, unfetched (the
+    spec)."""
     from aicad.parts.clip_rules import ENGAGE_ALU
     from aicad.process import material_of
 
@@ -698,28 +731,48 @@ def _short_in_aluminium(decl, profile, i_built: Built, kind: str, threaded: floa
     need = ENGAGE_ALU.value * d
     if threaded >= need - FIT_TOL:
         return None
-    fix = _engaging_fix(decl.screw, low, high, need, hi) or f"{need:g}mm of thread and a screw that engages it"
+    fix = _engaging_fix(decl.screw, low, high, need, hi, wall_of()) or f"{need:g}mm of thread and a screw that " \
+                                                                        f"engages it"
     return (f"; short-engagement: {threaded:.1f}mm engaged is under 2·d ({need:g}mm) in aluminium "
             f"({ENGAGE_ALU.source}): {fix}, or allow('short-engagement', reason=...)")
 
 
-def _engaging_fix(screw, low: float, high: float, need: float, hi: float | None) -> str | None:
+def _engaging_fix(screw, low: float, high: float, need: float, hi: float | None, wall: float | None = None) -> \
+        str | None:
     """The shortest stock screw that engages `need` past the deepest grip `high` and stays within the hole's `hi` past
     the shallowest `low` (T10 m5: every pair, as `_fitting` reads them), else one in a tap deepened to what it
-    engages; None when no stock length does."""
+    engages; None when no stock length does. R2 fix G1: `wall` the part's thickness along the hole: a through tap
+    (`hi` None) engages at most that, a longer screw's tip standing out of the far face; a deeper tap is offered only
+    where the part holds its thread, else the tap run through it; under `need`, no length does."""
     size = size_name(screw)
+    if wall is not None and wall < need - 1e-6:
+        return (f"no screw engages {need:g}mm in a part {wall:.3g}mm thick along the hole: a thicker part or a boss "
+                f"round it, or a nut behind it")
     room = None if hi is None else hi - (high - low)
     longer = fitting_length(screw, high, need, room)
 
-    def reach(length):
-        return f"{length - high:.1f}mm" if high - low <= 1e-6 else f"{length - high:.1f}mm to {length - low:.1f}mm"
+    def reach(length, cap=None):
+        least, most = length - high, length - low
+        if cap is not None:
+            least, most = min(least, cap), min(most, cap)
+        return f"{least:.1f}mm" if most - least <= 1e-6 else f"{least:.1f}mm to {most:.1f}mm"
+
+    def out(length):
+        stands = length - low - wall
+        return f", its tip {stands:.1f}mm out of the far face" if stands > FIT_TOL else ""
 
     if longer is not None:
+        if hi is None and wall is not None:
+            return f"an {size}x{longer:g} engages {reach(longer, wall)}{out(longer)}"
         return f"an {size}x{longer:g} engages {reach(longer)}"
     deeper = fitting_length(screw, high, need, None)
     if deeper is not None:
-        return (f"an {size}x{deeper:g} in a deeper tap engages {reach(deeper)} (hole.tapped({size}, "
-                f"thread_length={math.ceil(deeper - low - 1e-9):g}*mm))")
+        thread = math.ceil(deeper - low - 1e-9)
+        if wall is None or thread <= wall + 1e-6:
+            return (f"an {size}x{deeper:g} in a deeper tap engages {reach(deeper)} (hole.tapped({size}, "
+                    f"thread_length={thread:g}*mm))")
+        return (f"an {size}x{deeper:g} in a tap run through the part ({wall:.3g}mm) engages {reach(deeper, wall)}"
+                f"{out(deeper)} (hole.tapped({size}) through)")
     return None
 
 
@@ -975,12 +1028,13 @@ def _across(d: tuple) -> tuple[tuple, tuple]:
 
 
 def _fitting(screw, size: str, shallowest: tuple, deepest: tuple, lo: float, hi: float | None, hole_text: str,
-             kind: str, thread: float | None = None) -> str:
+             kind: str, thread: float | None = None, plate: bool = False) -> str:
     """What a failure suggests: the shortest stock length that engages `lo` to `hi` past every pair's grip (the
     pairs' grips span `shallowest` to `deepest`, each `(grip, into hole's name)`), else, for a metric screw, the
     nearest stock lengths either side and what each lacks or exceeds, else the range of lengths that would, else
     why no one length does. `thread` a part's own thread shorter than its hole (a T-nut's, batch 9): the engagement
-    said is at most it, the tip past it, as the passing message says it."""
+    said is at most it, the tip past it, as the passing message says it; with `plate` (R2 fix G1) it is the part's
+    thickness along a through tap, the tip out of its far face."""
     (low, low_hole), (high, _) = shallowest, deepest
     room = None if hi is None else hi - (high - low)
     if room is not None and room < lo - 1e-9:
@@ -992,8 +1046,11 @@ def _fitting(screw, size: str, shallowest: tuple, deepest: tuple, lo: float, hi:
         if thread is not None and most > thread + 1e-6:
             past = most - thread
             reach = (f"{min(least, thread):.1f}mm" if high - low <= 1e-6 else
-                     f"{min(least, thread):.1f}mm to {thread:.1f}mm") + (
-                f" of its {thread:g}mm thread, its tip {'' if high - low <= 1e-6 else 'up to '}{past:.1f}mm past it")
+                     f"{min(least, thread):.1f}mm to {thread:.1f}mm")
+            up = '' if high - low <= 1e-6 else 'up to '
+            if plate:
+                return f"; {size}x{best:g} engages {reach} in {hole_text}, its tip {up}{past:.1f}mm out of its far face"
+            reach += f" of its {thread:g}mm thread, its tip {up}{past:.1f}mm past it"
         else:
             reach = f"{least:.1f}mm" if high - low <= 1e-6 else f"{least:.1f}mm to {most:.1f}mm"
         return f"; {size}x{best:g} engages {reach} in {hole_text}"

@@ -35,5 +35,7 @@ def test_the_feet_are_bounded_rigid_to_ec3s_nominally_pinned_limit(wood):
             i.value and " kN·m/rad), typical; pinned only in the outer bound" in i.value, i.value
     [z] = [i for i in feet if i.name.startswith("along z")]
     stiff, soft = _ends(z.value)
-    assert soft > 100 * stiff and soft > 1.0, z.value  # a finite soft end that moves the tip, not rigid
+    # a finite soft end that moves the tip, not rigid; its stiff end rigid. R2 fix D: with the feet's brackets sliced
+    # (no longer blocks) the rigid end's share reads 0.115µm, not 0.0122, against 6.07µm soft (53x): was 100x
+    assert soft > 1.0 and stiff < 0.2 and soft > 30 * stiff, z.value
     assert "outer bounds a mechanism at " in wood.message  # pinned stays the outer bound

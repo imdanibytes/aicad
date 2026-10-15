@@ -112,6 +112,21 @@ def test_a_load_aicad_cant_tell_drives_a_free_motion_is_refused_in_the_tips_term
     assert ": along x at as built: can't tell whether the tip's 30N along x drives a free motion (ill-conditioned): " \
            "plate slides along its rails; " in c.message, c.message
     assert "declare its drive (mech.BallScrewPair" in c.message and "frame node" not in c.message
+    assert "over aicad's 1e-06 for a drive" in c.message and "or square it to x" in c.message
+
+
+def test_a_capped_refusal_never_says_to_square_the_load(tmp_path, monkeypatch):
+    """A4's capped refusal (the load works under `DRIVEN` on the free motion but its reach of rounding is over
+    `REACH_CAP`): `tip_ok` says why in A4's words and never offers squaring a load that already does no work on it."""
+    from aicad.structure import frame
+
+    root = Path(shutil.copytree(ROUTER, tmp_path / "router", ignore=IGNORE))  # its own: no cached verdict replayed
+    (root / "parts" / "tipfixes.py").write_text(FIXES)
+    monkeypatch.setattr(frame, "REACH_CAP", 1e-300)
+    c = _tip(build_file("parts/tipfixes.py:Undriven", root=root, only=["tip_ok"]))
+    assert c.status == "fail" and c.code == "ill-conditioned", c.message
+    assert "can't tell whether the tip's 30N along " in c.message and "under aicad's 1e-06 for a drive" in c.message
+    assert "square it" not in c.message and "frame node" not in c.message, c.message
 
 
 def _rod_axis(built_at: float):

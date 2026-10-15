@@ -36,7 +36,7 @@ from aicad.structure import member_bands as mb
 from aicad.structure import springs as sp
 from aicad.errors import AicadError, caller_source
 from aicad.structure import frame as fr
-from aicad.structure.frame import REF_FORCE, REF_MOMENT, Beam, Frame, IllConditioned, Linear, Spring, Tie, Undecided
+from aicad.structure.frame import REF_FORCE, REF_MOMENT, Beam, Frame, Linear, Spring, Tie, Undecided
 
 ENDS = ("stiff", "centre", "soft")
 BOUNDS = ("rigid", "pinned")
@@ -1127,35 +1127,40 @@ def _runner(loop: Loop, decl, k: int, springs: list, A, kept):
     return run
 
 
-class TipUndecided(IllConditioned):
-    """`Undecided` in the tip's terms (fix-A3-rereview I2): the load as the tip's direction, the motion by the parts
-    that move; coded `ill-conditioned` as its family."""
-
-    def __init__(self, message: str, members: list):
-        AicadError.__init__(self, message, source=caller_source())
-        self.members, self.low = list(members), None
-
-
-def _undecided(loop: Loop, decl, k: int, springs: list, loads: list, ks: list, which: list, err) -> TipUndecided:
-    """The refusal for `err` at pose `k`: which direction's load, the free motion it would drive (`_motion`: the
-    parts that move, never a frame node), the work and the reach, and the fixes that work."""
-    c = which[err.loads[0]] if err.loads and err.loads[0] < len(which) else which[0]
+def _undecided(loop: Loop, decl, k: int, springs: list, loads: list, ks: list, which: list, err) -> Undecided:
+    """The refusal for `err` at pose `k`, reworded (fix-A3-rereview I2; A4's `Undecided.reason`): which direction's
+    load, the free motion it would drive (`_motion`: the parts that move, never a frame node), why aicad can't tell
+    (`err.reason`: over `DRIVEN` but within rounding's reach, or under it with the reach over its cap), and the fixes
+    that work (squaring the load only where it is over `DRIVEN`: a capped load's work is already under it)."""
+    i = err.loads[0] if err.loads else 0
+    c = which[i] if i < len(which) else which[0]
     label, _, f = decl.loads[c]
-    lin, n = loop.linear, len(loop.frame.nodes)
-    F = np.zeros(6 * n)
-    for node, v in loads[err.loads[0] if err.loads else 0].items():
-        F[6 * node:6 * node + 6] += v
-    Q = lin.free_motions(ks)
-    motion = lin.Z @ (Q @ (Q.T @ (lin.Z.T @ F)))
-    what, fix = _motion(loop, (motion / max(float(np.abs(motion).max()), 1e-300)).reshape(n, 6), springs)
+    mode = getattr(err, "motion", None)
+    if mode is None:  # the free motion the load works on, from the reference's
+        lin, n = loop.linear, len(loop.frame.nodes)
+        F = np.zeros(6 * n)
+        for node, v in loads[i].items():
+            F[6 * node:6 * node + 6] += v
+        Q = lin.free_motions(ks)
+        motion = lin.Z @ (Q @ (Q.T @ (lin.Z.T @ F)))
+        mode = (motion / max(float(np.abs(motion).max()), 1e-300)).reshape(n, 6)
+    what, fix = _motion(loop, np.asarray(mode, float), springs)
     named = ", ".join(err.members[:3])
-    return TipUndecided(
-        f"along {label} at {loop.poses[k][0]}: can't tell whether the tip's {f:.3g}N along {label} drives a free "
-        f"motion (ill-conditioned): {what}; the load works {err.work:.1e} of itself along it, over aicad's "
-        f"{fr.DRIVEN:g} for a drive, but rounding could put up to {fr.FREE_LEAK * err.bound:.1e} there ({fr.FREE_LEAK:g}x "
-        f"its reach{', as it bends ' + named if named else ''}): {fix or 'hold it (a drive, a joint, a support)'} if it "
-        f"is meant to be still, or square it to {label} if it is meant to run across it"
-        + (f"; or give the slenderest of {named} a stiffer section or a shorter span" if named else ""), err.members)
+    capped = bool(getattr(err, "capped", False))
+    reason = getattr(err, "reason", None) or (f"the load works {err.work:.1e} of itself on it, over aicad's "
+                                              f"{fr.DRIVEN:g} for a drive, but rounding could put up to "
+                                              f"{fr.FREE_LEAK * err.bound:.1e} there")
+    message = (f"along {label} at {loop.poses[k][0]}: can't tell whether the tip's {f:.3g}N along {label} drives a "
+               f"free motion (ill-conditioned): {what}; {reason}: {fix or 'hold it (a drive, a joint, a support)'} if "
+               f"it is meant to be still" + ("" if capped else f", or square it to {label} if it is meant to run "
+                                                                f"across it")
+               + (f"; or give the slenderest of {named} a stiffer section or a shorter span" if named else ""))
+    if hasattr(err, "reworded"):
+        return err.reworded(message)
+    out = Undecided.__new__(Undecided)
+    out.__dict__.update(err.__dict__)
+    AicadError.__init__(out, message, source=caller_source())
+    return out
 
 
 def _motion(loop: Loop, mode, springs=()) -> tuple[str, str | None]:

@@ -43,6 +43,7 @@ BOUNDS = ("rigid", "pinned")
 TOUCH = 0.05  # mm: a `joint()`'s parts this near are touching (a collet's cutter in its spindle's nose overlaps)
 STUBBY = 2.0  # a part shorter than this times its section's depth is a block, rigid (E1's STUBBY)
 RIGID = (REF_FORCE, REF_FORCE, REF_FORCE, REF_MOMENT, REF_MOMENT, REF_MOMENT)  # a band's "rigid" as a spring
+SLID = (0.0, REF_FORCE, REF_FORCE, 0.0, REF_MOMENT, REF_MOMENT)  # a sliding joint: free along and about its rod
 
 
 def _um(x: float) -> str:
@@ -76,9 +77,10 @@ def _kind(part) -> str:
         return "tool"
     if isinstance(part, (BallNut, BallScrew, EndSupport, Coupler, Nema)):
         return "drive"
-    from aicad.parts import Extrusion
+    from aicad.parts import Extrusion, Rod
 
-    if isinstance(part, Extrusion):  # its catalogue section, a member however it is bought
+    if isinstance(part, (Extrusion, Rod)):  # its catalogue section, a member however it is bought (a guide rod is a
+        # span its sliding joints load where the carriage stands: R2 fix D)
         return "member"
     if isinstance(part, Spindle) or part.kind == "tool" or getattr(part, "process", None) == "none":
         return "block"
@@ -187,6 +189,22 @@ def loop_graph(node, g) -> tuple[dict, dict, list, list]:
         adj[d.a].add(d.b)
         adj[d.b].add(d.a)
     return adj, kinds, drives, guides
+
+
+def _belted(node, loop: set, slides=()) -> tuple | None:
+    """`(belt, unit)`: an open belt clamped to a part on the loop or to a part one of the check's `slides` carries
+    (it drives that slide), else None."""
+    from aicad.kernel.covers import _carried
+    from aicad.kernel.loads import units_of
+    from aicad.kits.mech.belt import Belt
+
+    for name, child in sorted(node.children.items()):
+        if isinstance(child.part, Belt) and child.part.ends:
+            for port in child.part.ends:
+                for unit in units_of(node, port.owner):
+                    if unit in loop or any(_carried(node.children[unit].part, s, node.part) for s in slides):
+                        return name, unit
+    return None
 
 
 def blocks_between(adj: dict, s: str, t: str) -> set:
@@ -392,13 +410,18 @@ def _finite(k) -> tuple:
 
 
 def _stubby(b) -> bool:
-    """Whether a placed child is a block, neither a beam nor a plate: its longest extent under `STUBBY` times its
-    shortest (a cap, a boss; a plate's shortest is its thickness)."""
-    from aicad.kernel.faces import bounds
+    """Whether a placed child is a block, neither a beam nor a plate: its longest extent under `STUBBY` times its mean
+    slab, its volume over the area of its two largest extents, in its own axes (a boss, a nut's block). A plate with a
+    boss or a cradle is its plate on average, never its bounding box (R2 fix D, T6 I2: the spindle's mount, 93 x 150 x
+    165mm round a 12mm plate, was taken rigid by its box; every plate-like member is banded, Decision 5); a turned
+    part reads as built."""
+    from aicad.kernel.faces import bounds, volume
 
-    lo = bounds(b.shape)
+    shape = b.local_body.shape if getattr(b, "local_body", None) is not None else b.shape
+    lo = bounds(shape)
     dims = sorted((lo[3] - lo[0], lo[4] - lo[1], lo[5] - lo[2]))
-    return dims[2] < STUBBY * dims[0]
+    face = dims[1] * dims[2]
+    return face > 0 and dims[2] < STUBBY * volume(shape) / face
 
 
 def _unit(node, part) -> str:
@@ -435,6 +458,13 @@ def build_loop(node, decl, profile, declared=()) -> Loop:
     tip_u = _unit(node, port_origin(decl.tip).owner)
     work_u = _unit(node, decl.work)
     loop = blocks_between(adj, tip_u, work_u)
+    slides = [*decl.slides, *(s for _, pose in (decl.poses or ()) for s, _ in pose)]
+    belted = _belted(node, loop, slides)
+    if belted is not None:  # spec §4 "Errors": refused for now, naming §10 (R2 fix D, T6 I5)
+        raise LoopError(f"tip_ok: {belted[1]} is driven by the belt {belted[0]}: a belt's stiffness along its slide "
+                        f"is R3's (R2 spec §10: a belt-driven slide's spring from G2b's belt EA), so tip_ok can't "
+                        f"read this loop yet: drive the slide with a ball screw (mech.BallScrewPair), or check its "
+                        f"frame with holds(...) and its belt with mech.belt_ok", "bad-load")
     if not loop:
         reached = _reached(adj, tip_u)
         raise LoopError(f"tip_ok: no loop joins {tip_u} to {work_u}: from the tip it reaches "
@@ -483,7 +513,7 @@ def build_loop(node, decl, profile, declared=()) -> Loop:
         attach[u].append(np.asarray(p, float))
 
     # screw groups between modelled parts
-    groups = []
+    groups, slid = [], []
     for a in units:
         for b in units:
             if b <= a or role[a] not in ("member", "block") or role[b] not in ("member", "block"):
@@ -497,9 +527,14 @@ def build_loop(node, decl, profile, declared=()) -> Loop:
                 groups.append(j)
                 add(j.a, j.point)
                 add(j.b, j.point)
-            for item in ([link.touch] if link.touch is not None else []) + list(link.slides):
-                add(item.a, item.point)
-                add(item.b, item.point)
+            if link.touch is not None:
+                add(link.touch.a, link.touch.point)
+                add(link.touch.b, link.touch.point)
+            for t in link.slides:  # a sliding joint: its `a` side where it is built, its `b` side at every pose's
+                add(t.a, t.point)
+                for k in range(len(poses)):
+                    add(t.b, np.asarray(t.point, float) + shift[(t.a, k)] - shift[(t.b, k)])
+                slid.append(t)
             if link.jointed is not None and not (link.screws or link.touch or link.slides):
                 add(a, link.jointed.point)
                 add(b, link.jointed.point)
@@ -650,9 +685,10 @@ def build_loop(node, decl, profile, declared=()) -> Loop:
                 t = link.touch
                 frame.ties.append(Tie(at(t.a, t.point), at(t.b, t.point), tag=("touch", t)))
                 rigid.append(f"{t.a}–{t.b} (a clamp or press fit: rigid, its grip not rated)")
-            for t in link.slides:
-                frame.ties.append(Tie(at(t.a, t.point), at(t.b, t.point), _frame_of(t.axis), (1, 2, 4, 5),
-                                      tag=("slide", t)))
+            if link.slides:  # re-placed at each pose (R2 fix D, T6 I4: tied once, at the built pose, every pose
+                # loaded the rod at the built station)
+                rigid.append(f"{a}–{b} ({len(link.slides)} sliding joint{'s' if len(link.slides) > 1 else ''}: rigid "
+                             f"across its rod, free along and about it, where it stands at each pose)")
     # the tool end: the spindle's side at the tip (through its nose's spring when stated) and the tip's node
     side = at(holder, tip_point)
     tip = frame.node(tip_point) if is_tool else side
@@ -684,8 +720,14 @@ def build_loop(node, decl, profile, declared=()) -> Loop:
     groups_of: dict = {}
     for c, r, hc, hr, point in guide_at:
         groups_of.setdefault((hc, hr), []).append((c, r, point))
+    sliding = sp.Band(SLID, SLID, SLID, "derived", "a sliding joint: rigid across its rod, free along and about it",
+                      ())
     for k, (_, pose) in enumerate(poses):
         springs = list(joint_springs) + list(tool_springs)
+        for t in slid:
+            ia, ib = at(t.a, t.point), at(t.b, np.asarray(t.point, float) + shift[(t.a, k)] - shift[(t.b, k)])
+            springs.append(PoseSpring(ia, ib, _frame_of(t.axis), sliding, f"{t.a}–{t.b} sliding",
+                                      extra={"slide": t}))
         for (hc, hr), blocks in groups_of.items():
             key = f"{hc} on {hr}'s rails"
             spec = node.children[blocks[0][0]].part.spec

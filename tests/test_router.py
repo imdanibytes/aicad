@@ -486,17 +486,24 @@ def _tip(router, name):
     return c
 
 
-def test_the_tip_straddles_along_x_and_y_on_the_cutter_and_passes_along_z(router):
-    """R2 spec §9, re-measured in R2 fix B2 (fix-B-rereview I1; Batch G words the verdict): the loop at the 30N design
-    point, the Onsrud read at its 81.9N peak, against 0.1mm: X (42.3 to 256µm) and Y (43.6 to 185µm) straddle, the
-    cutter deciding each; Z passes (20.2 to 76.3µm). The spindle's nose is left unstated, its break-even shown. (Was
-    `test_the_tip_straddles_on_every_axis_at_the_onsruds_peak`: the whole loop at 81.9N put Y and Z over.)"""
+def test_the_tip_straddles_on_every_axis_the_cutter_settling_y_and_the_base_z(router):
+    """R2 spec §9, re-measured in R2 fix D (Batch G words the verdict): the loop at the 30N design point, the Onsrud
+    read at its peak's 91.6N resultant, against 0.1mm: X (50.2 to 302µm), Y (46.2 to 205µm) and Z (23.7 to 101µm)
+    straddle. Y's cutter at its stiff end settles Y alone; X takes the cutter and the left upright together; Z the
+    base. The spindle's nose is left unstated, its break-even shown. (Was
+    `test_the_tip_straddles_along_x_and_y_on_the_cutter_and_passes_along_z`: Z passed, 20.2 to 76.3µm, with the feet's
+    brackets and the spindle's mount taken rigid by their bounding boxes (T6 I2), and "decides" named each term's
+    swing alone, not the set that settles it (T7 I6); before that `..._on_every_axis_at_the_onsruds_peak`.)"""
     c = _tip(router, "tip_ok wood")
     assert c.passed and c.warns == "stiffness-straddles", c.message
     assert c.message.startswith("tip_ok straddles: along x at "), c.message
-    assert "straddles: along y at " in c.message and "passes even at the soft end: along z at " in c.message
+    assert "straddles: along y at " in c.message and "straddles: along z at " in c.message
     x = c.message[:c.message.index("straddles: along y at ")]
-    assert "decides: x.z.cutter (" in x, x
+    y = c.message[c.message.index("straddles: along y at "):c.message.index("straddles: along z at ")]
+    z = c.message[c.message.index("straddles: along z at "):]
+    assert "  decides: x.z.cutter and left together (" in x, x
+    assert "  decides: x.z.cutter (at its stiff end it settles the straddle alone" in y, y
+    assert "  decides: base (at its stiff end it settles the straddle alone" in z, z
     assert "x.z.cutter: carbide rod 32.8mm out of its nut" in c.message
     assert "x.z.spindle's nose (the stiff end holds only if it is over " in c.message
 
@@ -505,9 +512,10 @@ def test_the_tip_holds_the_loop_at_its_design_point_and_the_cutter_at_its_cuts_p
     """R2 fix B2: the frame responds to the cut's mean (its modes under tooth passing), the cutter to its peak (its
     own far above). At the router's feed (0.12mm a turn) the Onsrud's one flute and the #201's three on one effective
     tooth (0.04mm under twice the research's 30µm of runout) each mean 26.1N and peak at 81.9N (27.3N with every
-    flute cutting, runout=0). The wood tip_ok holds the loop at 30N and the cutter at 81.9N, x2.73; the aluminium
-    point the loop at 15N, the cutter at a 6061 slot's 35.7N peak, x2.38 (0.5mm deep, 12.7N mean). (Was
-    `test_the_wood_tip_is_held_at_the_onsruds_peak_at_the_routers_feed`: the whole loop at 81.9N.)"""
+    flute cutting, runout=0). The wood tip_ok holds the loop at 30N and the cutter at the peak's resultant with the
+    radial share, 91.6N, x3.05 (R2 fix D, fix-B2-rereview m1: was the tangential 81.9N, x2.73); the aluminium point
+    the loop at 15N, the cutter at a 6061 slot's 39.9N (35.7N tangential), x2.66 (was x2.38) (0.5mm deep, 12.7N mean).
+    (Was `test_the_wood_tip_is_held_at_the_onsruds_peak_at_the_routers_feed`: the whole loop at 81.9N.)"""
     from aicad import mm
     from aicad.parts import C3D_201, ONSRUD_63_620, cutting_force
 
@@ -520,10 +528,12 @@ def test_the_tip_holds_the_loop_at_its_design_point_and_the_cutter_at_its_cuts_p
     wood, aluminium = _tip(router, "tip_ok wood"), _tip(router, "tip_ok aluminium")
     assert " at 30N, centre " in wood.message.split("\n")[0], wood.message
     assert "  load: the loop at the 30N stated (the cut's mean 26.1N" in wood.message
-    assert "the cutter across the tool at the cut's 81.9N peak, x2.73" in wood.message, wood.message
+    assert "the cutter across the tool at the cut's peak, 91.6N with its radial share (1.12x the tangential 81.9N: " \
+           "Krc/Ktc 0.5, the slot's mean forces), x3.05" in wood.message, wood.message
     assert " at 15N, centre " in aluminium.message.split("\n")[0], aluminium.message
     assert "  load: the loop at the 15N stated (the cut's mean 12.7N" in aluminium.message
-    assert "the cutter across the tool at the cut's 35.7N peak, x2.38" in aluminium.message, aluminium.message
+    assert "the cutter across the tool at the cut's peak, 39.9N with its radial share (1.12x the tangential 35.7N" \
+           in aluminium.message and "), x2.66 (" in aluminium.message, aluminium.message
 
 
 def test_at_the_aluminium_point_every_axis_straddles_and_the_play_is_the_nuts(router):

@@ -7,8 +7,8 @@ the play, the first mode, the cheapest missing measurement (a bracket coupon) an
 TIP_EXAMPLE = ("yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, within=0.1 * mm, by=[x, y, z], "
                "name=\"wood\")")
 # The worked example's stiff ends along Y (µm at 30N), as tests/test_r2_weak_router.py builds them; the router's
-# with its cutter read at the cut's 81.9N peak (R2 fix B2)
-WORKED = {"weak": 880, "two_z": 870, "router": 43.6}
+# with its cutter read at the cut's peak, 91.6N with its radial share (R2 fix B2; fix D: 1.12x the tangential 81.9N)
+WORKED = {"weak": 880, "two_z": 870, "router": 46.2}
 COUPON_ARM = 200.0  # mm: the bracket coupon's arm
 COUPON_LOAD = 9.81  # N: 1kg on it
 WIDTH = 116
@@ -137,7 +137,7 @@ def stiffness_text() -> str:
         "  twin beams, or a closed section), the single brackets each a friction pivot in it.",
         f"  Z on two rails (TwoZRails): about {WORKED['two_z']}µm, still the beam. The router itself, a closed U beam",
         "  on two rails between plate uprights (the research's \"replace rotations with axial paths\"): about",
-        f"  {WORKED['router']:g}µm along Y at 30N, its one-flute cutter read at the cut's 81.9N peak (tip_ok(...,",
+        f"  {WORKED['router']:g}µm along Y at 30N, its one-flute cutter read at the cut's 91.6N peak (tip_ok(...,",
         f"  cut=cutting_force(...)): the frame responds to the mean, the cutter to the peak), a straddle of 0.1mm,",
         f"  where the weak router reads its {WORKED['weak']}µm.",
     ]))

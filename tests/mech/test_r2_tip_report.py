@@ -232,4 +232,3 @@ def test_a_straddle_no_set_settles_names_the_test_of_the_loop_itself(tips):
     so and names the test that would settle it, a dial at the tip."""
     x = _block(tips["aluminium"].message, "x")
     assert "  decides: no set settles it (" in x and "test the loop itself, a dial at the tip under a known load" in x, x
-    assert "  swings: x.z.cutter " in x

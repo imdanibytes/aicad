@@ -6,7 +6,7 @@ accuracy line, printed, not multiplied in; the first mode by Rayleigh's quotient
 "fails even at the stiff end" fails; "passes even at the soft end" passes; "straddles" passes with
 `stiffness-straddles`, naming the smallest set of terms whose stiff ends settle it (the rest at their soft ends, at
 every pose), each with its fix and its test, or that no set of up to three does and the test that would (a dial at the
-tip); then the largest swings (each uncertain term alone across its band, the rest at their centres).
+tip). Each term's own swing is its band in the ranking (all the others at the same end).
 
 Warnings: `stiffness-straddles`, `play-exceeds` (play alone over the allowance), `low-first-mode` (even the upper
 bound under 30Hz), `decompresses` (a torqued face-to-face joint's moment over its decompression moment), `slips` (its
@@ -42,25 +42,6 @@ def _contributions(sol, c: int, f: float, beam_term: dict, springs: list) -> dic
     for s, e in zip(springs, sol.spring_energy[c]):
         out[s.term] = out.get(s.term, 0.0) + 2 * float(e) / f
     return out
-
-
-def _deciding(node, decl, loop, k: int, c: int) -> list:
-    """`[(swing mm or inf, term)]`: each uncertain term alone across its band, stiff to soft (a bounded joint rigid to
-    EC3's nominally pinned limit: pinned is the outer bound only, the controller's T4 I3), the others at their
-    centres, at pose `k`: its swing in the tip's motion along `c`; largest first."""
-    out = []
-    for term in loop.terms.values():
-        if not term.uncertain:
-            continue
-
-        def at(end, t=term):
-            return _along(node, decl, loop, solve_pose(node, loop, decl, k, lambda key: end if key == t.key else
-                                                       "centre"), c, k)
-
-        swing = at("soft") - at("stiff")
-        if swing > 1e-9:
-            out.append((swing, term))
-    return sorted(out, key=lambda t: -t[0])
 
 
 def _along(node, decl, loop, sol, c: int, k: int) -> float:
@@ -107,9 +88,9 @@ def _settles(node, decl, loop, c: int, allowed: float, k: int, memo: dict) -> tu
     return best, worst(best) if best else math.inf, False
 
 
-def _decides(settle: tuple, swings: list, allowed: float, loop) -> list:
-    """A straddle's lines: the set that settles it (`_settles`) with each term's fix and test, or that none of up to
-    three does and the test that would (the loop itself); then the largest swings (spec §4's deciding terms)."""
+def _decides(settle: tuple, allowed: float, loop) -> str:
+    """A straddle's line: the set that settles it (`_settles`) with each term's fix and test, or that none of up to
+    three does and the test that would (the loop itself). Each term's own swing is its band in the ranking."""
     group, soft, settled = settle
 
     def fix(key):
@@ -132,9 +113,7 @@ def _decides(settle: tuple, swings: list, allowed: float, loop) -> list:
                 f"with {names or 'every term'} at their stiff ends the soft end is still {still}, over the "
                 f"{_um(allowed)} allowed; test the loop itself, a dial at the tip under a known load (it says where in "
                 f"its band the machine sits)" + (f"; {each}" if each else ""))
-    top = [f"{t.key} {_um(s) if s < math.inf else 'to a mechanism'}" for s, t in swings[:3]]
-    return [line] + ([f"  swings: {', '.join(top)} (each alone across its band, the rest at their centres)"] if top
-                     else [])
+    return line
 
 
 def _dir(node, decl, c: int) -> np.ndarray:
@@ -303,9 +282,8 @@ def report(node, decl, loop, readings, profile):
             warns.append(("play-exceeds", f"along {label} play alone, {_um(play)}, is over the {_um(allowed)} "
                                           f"allowed: take it out (a preloaded nut, the firmware's backlash "
                                           f"compensation) or allow more"))
-        if verdict == "straddles":  # the set that settles it (T7 I6), then each term's swing
-            lines += _decides(_settles(node, decl, loop, c, allowed, k, memo), _deciding(node, decl, loop, k, c),
-                              allowed, loop)
+        if verdict == "straddles":  # the set that settles it (T7 I6)
+            lines.append(_decides(_settles(node, decl, loop, c, allowed, k, memo), allowed, loop))
             warns.append(("stiffness-straddles", f"along {label} the band straddles {_um(allowed)}"))
         elif verdict.startswith("fails"):
             top = ranked[0][0] if ranked else "the loop"

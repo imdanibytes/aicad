@@ -112,3 +112,73 @@ def test_a_load_aicad_cant_tell_drives_a_free_motion_is_refused_in_the_tips_term
     assert ": along x at as built: can't tell whether the tip's 30N along x drives a free motion (ill-conditioned): " \
            "plate slides along its rails; " in c.message, c.message
     assert "declare its drive (mech.BallScrewPair" in c.message and "frame node" not in c.message
+
+
+def _rod_axis(built_at: float):
+    """A1's carriage in slide bores on two 8mm steel rods between end blocks on a base (`test_a1_sliding.Axis`), built
+    at `built_at` along the rods, read at -60 and 0mm with 30N down on its top."""
+    from aicad import Assembly, Datum, N, Pose, mm
+    from aicad.kits import mech
+    from aicad.parts import Rod
+    from tests.structure.test_a1_sliding import Base, End, Floating, SlidCarriage
+
+    class PenCarriage(SlidCarriage):  # a pen's frame port on its top
+        def build(self):
+            super().build()
+            self.pen_at = Datum.frame(at=(0 * mm, 0 * mm, 50 * mm), normal="+z")
+            self.port("pen", self.pen_at)
+
+    class RodAxis(Assembly):
+        def build(self):
+            self.base = Base()
+            self.left = End().at(-105 * mm, 0 * mm, 0 * mm)
+            self.right = Floating().at(105 * mm, 0 * mm, 0 * mm)
+            self.rods = Rod(8 * mm, length=226 * mm).at(0 * mm, 0 * mm, 0 * mm, axis="+x").at_each(
+                [Pose(-113 * mm, y, 25 * mm) for y in (-15 * mm, 15 * mm)])
+            self.carriage = PenCarriage().at(built_at * mm, 0 * mm, 0 * mm)
+            self.slide = mech.Slide(self.carriage, along="+x", range=(-60 * mm, 60 * mm), at=built_at * mm,
+                                    rides=[self.rods])
+
+        def checks(self):
+            yield mech.tip_ok(self.carriage.pen, self.base, load=(0 * N, 0 * N, -30 * N), within=1 * mm,
+                              at=[self.slide.to(-60 * mm), self.slide.to(0 * mm)])
+
+    return RodAxis
+
+
+def test_a_sliding_joint_is_re_placed_at_each_pose(monkeypatch):
+    """T6 I4 (the review's I3): the carriage's bores ride the rods wherever it stands, so its load enters each rod
+    there: 60mm toward an end block the rods bend less than at mid-span, and the carriage built at either place reads
+    the same at both (tied once where it was built, every pose read the rods at the built station). The rods are
+    members now (steel, sliced), not bought blocks."""
+    from aicad import build
+    from aicad.profile import Profile
+
+    got = []
+    real = tip.solve_loop
+    monkeypatch.setattr(tip, "solve_loop", lambda node, loop, decl: got.append(real(node, loop, decl)) or got[-1])
+    for at in (0.0, -60.0):
+        [c] = [c for c in build(_rod_axis(at)(), Profile(process="fdm", material="petg")).checks
+               if c.name.startswith("tip_ok")]
+        assert c.status == "pass" or c.warns, c.message
+        assert "rods[0]: steel" in str([i.value for i in c.inputs]), [i.value for i in c.inputs][:4]
+    mid, moved = ({r.pose: r.delta for r in readings if r.end == "centre"} for readings in got)
+    assert mid[0] < 0.9 * mid[1], mid  # pose 0 at -60mm, pose 1 at mid-span
+    assert moved == pytest.approx(mid, rel=1e-3), (mid, moved)
+
+
+def test_a_belt_driven_slide_on_the_loop_is_refused_naming_r3(tmp_path):
+    """T6 I5 (spec §4 "Errors"): the plotter axis's carriage, on LM8UU on its rods and clamped to its GT2 belt: tip_ok
+    refuses it naming §10 and a check that works today, never "declare its drive (mech.BallScrewPair ...)" as if it
+    had none."""
+    source = Path(__file__).parents[2] / "examples" / "plotter_axis"
+    root = Path(shutil.copytree(source, tmp_path / "axis", ignore=IGNORE))
+    (root / "parts" / "tipaxis.py").write_text(
+        "from aicad import *\nfrom aicad.kits import mech\nfrom parts.axis import PlotterAxis\n\n\n"
+        "class TipAxis(PlotterAxis):\n    def checks(self):\n"
+        "        yield mech.tip_ok(self.servo.shaft, self.base, load=10 * N, within=0.5 * mm, by=[self.slide()])"
+        "\n\n\n__main_part__ = TipAxis\n")
+    c = _tip(build_file("parts/tipaxis.py", root=root, only=["tip_ok"]))
+    assert c.status == "fail" and c.code == "bad-load", c.message
+    assert "tip_ok: carriage is driven by the belt belt: " in c.message and "R2 spec §10" in c.message, c.message
+    assert "holds(...)" in c.message and "declare its drive" not in c.message

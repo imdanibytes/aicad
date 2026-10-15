@@ -30,8 +30,8 @@ GUIDE_PLAY = {"Z0": 0.003, "unbranded": 0.010, "ZF": 0.010}  # mm: the class's l
 # (fix, test) by what a term is
 FIXES = {
     "cutter": ("a shorter stickout: a shorter catalogue cutter (ONSRUD_63_620 stands 32.8mm out of an ER11, x0.375 the "
-               "term at the same force), or a larger diameter; read it at its cut's peak, tip_ok(..., "
-               "cut=cutting_force(...)): one effective tooth under twice the runout, π x its mean in a slot",
+               "term at the same force), or a larger diameter; at its cut's peak, a feed of at least twice the runout "
+               "(every flute cutting: a lower peak) or a lower-runout collet (cutting_force(..., runout=))",
                "a dial at the tip"),
     "nose": ("a stiffer spindle", "a dial at the nut under a known side load"),
     "bounded": ("stiffen it: a gusset, a brace, or a face-to-face joint the model reads", "a dial across the joint"),

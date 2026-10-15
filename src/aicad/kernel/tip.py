@@ -743,6 +743,7 @@ def build_loop(node, decl, profile, declared=()) -> Loop:
                     Input("poses", "; ".join(label for label, _ in poses), "declared"),
                     *([Input("load", _load_words(decl, is_tool), "declared")] if getattr(decl, "peak_text", "")
                       else []),
+                    *([Input("the cut's teeth", *decl.teeth_text)] if getattr(decl, "teeth_text", ()) else []),
                     Input("rigid", "; ".join(rigid) or "none", "measured"),
                     Input("omitted", "; ".join(f"{w}: {why}" for w, why in omitted) or "none", "measured")]
     return loop_

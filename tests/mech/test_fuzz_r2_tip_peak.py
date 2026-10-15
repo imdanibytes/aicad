@@ -1,7 +1,9 @@
 """R2 fix B2's properties: tip_ok's loop is never loaded under the stated force nor under the cut's mean, the cutter's
 factors are never under 1 and read the peak over that load; the cutter's band at its peak is its own spring divided
 by the factors across and along the tool, its rotations untouched; a guide group lifts off for a load exactly when it
-does for the opposite load, and never with its blocks pushed both ways."""
+does for the opposite load, and never with its blocks pushed both ways. Fix-B2-rereview: across the tool the cutter
+reads the peak's resultant with the radial share (m1), over the loop's own in-plane force for a Cut load (I1)."""
+import math
 from types import SimpleNamespace
 
 import numpy as np
@@ -12,7 +14,7 @@ from hypothesis import strategies as st
 from aicad import N, mm
 from aicad.kernel import tip
 from aicad.parts import END_MILLS, EndMill
-from aicad.parts.cutting import AXIAL, cutting_force
+from aicad.parts.cutting import AXIAL, RADIAL, cutting_force
 from aicad.structure import springs as sp
 
 
@@ -39,11 +41,17 @@ def test_the_loop_carries_the_larger_of_the_load_and_the_mean_and_the_cutter_the
     held = max(load, cut.ft.value)
     assert [f for _, _, f in decl.loads] == pytest.approx([held] * 3, rel=1e-12)
     along, across = decl.peak
-    assert across == pytest.approx(max(1.0, cut.peak.value / held), rel=1e-12)
+    rad = math.hypot(1.0, RADIAL.value)
+    assert across == pytest.approx(max(1.0, rad * cut.peak.value / held), rel=1e-12)
     assert along == pytest.approx(max(1.0, AXIAL.value * cut.peak.value / held), rel=1e-12)
     assert along <= across and "the loop at the " in decl.peak_text
     means = mech.tip_ok(tool.tip, tool, load=cut, within=0.1 * mm)
-    assert means.peak == pytest.approx((cut.peak.value / cut.ft.value,) * 2, rel=1e-12)
+    r = means.loads[0][2]  # the loop's in-plane mean: the feed and across means' resultant
+    assert r == pytest.approx(math.hypot(cut.feed.value, cut.across.value), rel=1e-12)
+    assert means.peak == pytest.approx((max(1.0, cut.peak.value / cut.ft.value), max(1.0, rad * cut.peak.value / r)),
+                                       rel=1e-12)
+    if across > 1 and means.peak[1] > 1:  # the cutter's own force across the tool either way: its peak resultant
+        assert means.peak[1] * r == pytest.approx(across * held, rel=1e-12)
 
 
 @given(st.sampled_from(sorted(END_MILLS)), st.floats(0.05, 0.95), st.floats(1.0, 10.0), st.floats(1.001, 10.0))

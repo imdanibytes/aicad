@@ -59,6 +59,8 @@ coords = st.floats(-300, 300)
 # R2 fix B: two holders 6e-46mm apart (the fuzz profile's, once split weighed moments at L/10)
 @example(point=(0.0, 0.0, 0.0), force=(0.0, 0.0, 1.0), entries=[(0.0, 1.0, 0.0), (0.0, 1.0, 5.925439028409488e-45)])
 @example(point=(0.0, 0.0, 0.0), force=(0.0, 0.0, 2.0), entries=[(0.0, 270.5, 0.0), (0.0, 270.5, 5.925439028409488e-45)])
+# R2 fix D: a couple across holders 0.0625mm apart, 1128N a share of an 11N force (the fuzz profile's 1.1e-9)
+@example(point=(0.0, 7.0, 77.0), force=(0.0, 0.0, 11.0), entries=[(55.0, 0.0, 0.0), (55.0, 0.0625, 0.0)])
 def test_carry_keeps_a_loads_force_and_moment(point, force, entries):
     from aicad.kernel.loads import Force, carry
 
@@ -72,9 +74,14 @@ def test_carry_keeps_a_loads_force_and_moment(point, force, entries):
                         link=lambda x, y: links[frozenset((x, y))], __dict__={})
     f = Force("tool", np.array(point, float), np.array(force, float), np.zeros(3), "short", "c", "c")
     got = carry(g, f, set(names))
-    assert np.allclose(sum(c.force for c in got), f.force, atol=1e-9)
+    # the sums cancel shares that may be far larger than the load (a couple across holders 0.0625mm apart carries
+    # 1128N each of an 11N force), so their rounding scales with the shares, not the load: 1e-12 of the shares' own
+    # sizes (about 4500 x the double's eps) over the old floors (R2 fix D: the fuzz profile's 1.1e-9 on such a couple)
+    forces = sum(float(np.linalg.norm(c.force)) for c in got)
+    moments = sum(float(np.linalg.norm(c.moment)) + float(np.linalg.norm(np.cross(c.point, c.force))) for c in got)
+    assert np.allclose(sum(c.force for c in got), f.force, atol=1e-9 + 1e-12 * forces)
     assert np.allclose(sum(c.moment + np.cross(c.point, c.force) for c in got), np.cross(f.point, f.force),
-                       atol=1e-6)
+                       atol=1e-6 + 1e-12 * moments)
 
 
 # --- R2 fix B -------------------------------------------------------------------------------------------------------

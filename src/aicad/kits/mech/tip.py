@@ -12,6 +12,7 @@ is read at the peak (its spring divided by peak/load, exact for the series sprin
 "Router drive parts and tool tip" report, R2 fix B2).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+import math
 from dataclasses import dataclass
 
 from aicad.checks import Declaration, check_part, declares, short_name
@@ -38,7 +39,9 @@ class TipOk(Declaration):
     vertical one at its lowest only), or `poses` ((label, ((slide, position mm), ...)), ...) given by `at=`, and
     `torque` the tightening torque of every face-to-face joint no `screw_fits(torque=)` names; `peak` the cutter's
     term's factors (along the tool, across it), each at least 1: its spring divided by them, so it deflects with the
-    cut's peak while the loop carries the load (() when no cut is given), and `peak_text` their words."""
+    cut's peak while the loop carries the load (() when no cut is given), and `peak_text` their words; `teeth_text`
+    the cut's effective teeth with the runout that decided them and where it comes from ("assumed:" where the
+    research's 30µm is), and its provenance, for the record (fix-B2-rereview m7)."""
 
     tip: object = None
     work: object = None
@@ -51,6 +54,7 @@ class TipOk(Declaration):
     load_text: str = ""
     peak: tuple = ()
     peak_text: str = ""
+    teeth_text: tuple = ()  # (words, provenance): the cut's effective teeth and the runout that decided them
 
     def default_name(self) -> str:
         return f"tip_ok({short_name(self.tip.owner)}.{self.tip.name}, {short_name(self.work)})"
@@ -107,7 +111,7 @@ def _peak(loads: tuple, text: str, load, cut, source) -> tuple[tuple, str, tuple
     """`(loads, words, peak factors (along the tool, across it), their words)`: the loop at the load, or at the cut's
     mean where that is more; the cutter at the cut's peak (R2 fix B2: the frame responds to the mean, the cutter to
     the peak). A `Cut` load carries its own peak; `cut=` gives it beside a force or a vector."""
-    from aicad.parts.cutting import AXIAL, Cut
+    from aicad.parts.cutting import AXIAL, RADIAL, Cut
 
     if cut is not None and not isinstance(cut, Cut):
         raise _bad(f"tip_ok cut is a Cut from cutting_force, the cut whose peak the cutter deflects with "
@@ -123,11 +127,17 @@ def _peak(loads: tuple, text: str, load, cut, source) -> tuple[tuple, str, tuple
     ft, peak = cut.ft.value, cut.peak.value
     teeth = ("one effective tooth" if cut.teeth == 1 and "one effective tooth" in cut.text else
              f"{cut.teeth} flute{'' if cut.teeth == 1 else 's'}" if cut.teeth else "its flutes")
-    if load is cut:  # the loop at the cut's means, the cutter at its peak over its mean: the same split
-        ratio = peak / ft
-        return loads, text, (max(1.0, ratio), max(1.0, ratio)), (
+    rad = math.hypot(1.0, RADIAL.value)  # the tooth's resultant at its peak, with the radial share (fix-B2-rereview m1)
+    share = (f"{_n(rad * peak)} with its radial share ({rad:.3g}x the tangential {_n(peak)}: Krc/Ktc "
+             f"{RADIAL.value:g}, {RADIAL.source.title})")
+    if load is cut:  # the loop at the cut's means; the cutter across the tool at its peak resultant over the loop's
+        # in-plane mean (r, the feed and across means' resultant), along it at its axial peak over the axial mean
+        r = loads[0][2]
+        across, along = rad * peak / r, peak / ft
+        return loads, text, (max(1.0, along), max(1.0, across)), (
             f"the loop at the cut's mean forces (a frame whose modes sit under tooth passing responds to the mean); "
-            f"the cutter at its {_n(peak)} peak, x{ratio:.3g} its mean ({teeth})")
+            f"the cutter at its peak ({teeth}): across the tool {share}, x{across:.3g} the loop's {_n(r)}; along it "
+            f"its {_n(AXIAL.value * peak)} axial peak, x{along:.3g} its mean")
     f = max(force for _, _, force in loads)
     loop_f = max(f, ft)
     if loop_f > f:  # the cut's mean is over the stated load: the frame sees the mean
@@ -137,16 +147,33 @@ def _peak(loads: tuple, text: str, load, cut, source) -> tuple[tuple, str, tuple
     else:
         held = (f"the loop at the {_n(f)} stated (the cut's mean {_n(ft)}: a frame "
                 f"whose modes sit under tooth passing responds to the mean)")
-    across, along = peak / loop_f, AXIAL.value * peak / loop_f
+    across, along = rad * peak / loop_f, AXIAL.value * peak / loop_f
     if across > 1:
-        cutter = (f"the cutter across the tool at the cut's {_n(peak)} peak, x{across:.3g} ({teeth}; its own mode far "
+        cutter = (f"the cutter across the tool at the cut's peak, {share}, x{across:.3g} ({teeth}; its own mode far "
                   f"above tooth passing)")
     else:
-        cutter = f"the cutter across the tool at the load too (the cut's {_n(peak)} peak is under it)"
+        cutter = f"the cutter across the tool at the load too (the cut's peak, {share}, is under it)"
     axial = f"{_n(AXIAL.value * peak)} axial peak ({AXIAL.value:g} x, {AXIAL.source.title})"
     cutter += (f", along it at its {axial}, x{along:.3g}" if along > 1 else
                f", along it at the load (its {axial} is under it)")
     return loads, text, (max(1.0, along), max(1.0, across)), f"{held}; {cutter}"
+
+
+def _teeth(cut) -> tuple:
+    """`(words, provenance)`: a cut's effective teeth as its own text gives them, with the runout that decided them and
+    its source (the spindle's listing, stated, or the research's 30µm, "assumed:"); () without a peak."""
+    from aicad.parts.cutting import RUNOUT
+
+    if cut is None or cut.peak is None:
+        return ()
+    text, lead = cut.text, ", derived; "
+    start = text.find(lead)
+    end = text.find("; with the radial share", start)
+    words = text[start + len(lead):end] if 0 <= start < end else f"{cut.teeth} effective teeth"
+    if cut.runout is not None and "runout" not in words:
+        words += f" (runout {cut.runout:g}mm)"
+    provenance = "typical" if "assumed" in words else "declared" if "(stated)" in words else "datasheet"
+    return (f"{words}; {RUNOUT.title}: {RUNOUT.url}" if "runout" in words else words), provenance
 
 
 def _poses(at, source) -> tuple:
@@ -188,6 +215,9 @@ def tip_ok(tip, work, *, load, within=None, k=None, by=(), at=None, torque=None,
     work = check_part(export_target(work), "tip_ok work (the part the work is held on: self.y.spoil)", source)
     loads, text = _loads(load, source)
     loads, text, peak, peak_text = _peak(loads, text, load, cut, source)
+    from aicad.parts.cutting import Cut
+
+    teeth = _teeth(load if isinstance(load, Cut) else cut) if peak else ()
     if (within is None) == (k is None):
         raise _bad(f"tip_ok needs one target, within= (the deflection allowed at the load) or k= (a stiffness), not "
                    f"{'both' if within is not None else 'neither'}: the research's derived cases: {TARGETS[0]}; "
@@ -212,5 +242,5 @@ def tip_ok(tip, work, *, load, within=None, k=None, by=(), at=None, torque=None,
         torque = require(torque, "torque", "tip_ok torque (every face-to-face joint's: torque=0.5*N*m)", source)
         if not torque.value > 0:
             raise _bad(f"tip_ok torque is the torque the screws are tightened to, over 0, got {torque}", source)
-    return TipOk(tip, work, loads, within, k, slides, poses, torque, text, peak, peak_text, name=name,
+    return TipOk(tip, work, loads, within, k, slides, poses, torque, text, peak, peak_text, teeth, name=name,
                  source=source)

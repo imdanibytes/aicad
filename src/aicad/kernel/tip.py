@@ -658,8 +658,7 @@ def build_loop(node, decl, profile, declared=()) -> Loop:
         cutter = sp.cutter(tool.spec, float(tool.stickout.value))
         out_mm = float(tool.stickout.value)
         terms[tip_u] = Term(tip_u, cutter.kind, f"{tip_u}: {cutter.model}", cls="cutter", uncertain=True,
-                            short=f"{tip_u}: carbide rod {out_mm:.3g}mm out of its nut, stepped to whole at "
-                                  f"Ø{sp.WHOLE_SOFT * tool.spec.d.value:.2f} (Mitsubishi 0.7 to 0.8·D)")
+                            short=f"{tip_u}: {sp.cutter_short(tool.spec, out_mm)}")
         tool_springs.append(PoseSpring(side, tip, _frame_of(axis), cutter, tip_u))
     work_nodes = [at(work_u, tip_point + shift[(tip_u, k)] - shift[(work_u, k)]) for k in range(len(poses))]
     # per pose: guides, drives, and where the moved nodes stand

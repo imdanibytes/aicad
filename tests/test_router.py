@@ -486,17 +486,32 @@ def _tip(router, name):
     return c
 
 
-def test_the_tip_straddles_along_x_on_the_feet_and_passes_along_y_and_z(router):
-    """R2 spec §9: at 30N against 0.1mm, after the shorter cutter tip_ok named (the Onsrud 63-620, 32.8mm out), X
-    straddles with the feet deciding it; Y and Z pass; the spindle's nose left unstated, its break-even shown."""
+def test_the_tip_straddles_on_every_axis_at_the_onsruds_peak(router):
+    """R2 spec §9, re-measured in R2 fix B (T8 I2 and T3 I2; Batch G words the verdict): at the Onsrud's 81.9N peak
+    against 0.1mm, X straddles (79 to 372µm), the cutter, the feet and the base deciding it together; Y (83 to 235µm)
+    and Z (55 to 162µm) straddle too, where at the 30N mean they passed; the spindle's nose left unstated, its
+    break-even shown."""
     c = _tip(router, "tip_ok wood")
     assert c.passed and c.warns == "stiffness-straddles", c.message
     assert c.message.startswith("tip_ok straddles: along x at "), c.message
-    assert "decides: the Base–FootBracket joints (" in c.message
-    assert "passes even at the soft end: along y at " in c.message and "passes even at the soft end: along z at " \
-        in c.message
+    assert "the combination decides: x.z.cutter (" in c.message and "; the Base–FootBracket joints (" in c.message
+    assert "straddles: along y at " in c.message and "straddles: along z at " in c.message
     assert "x.z.cutter: carbide rod 32.8mm out of its nut" in c.message
     assert "x.z.spindle's nose (the stiff end holds only if it is over " in c.message
+
+
+def test_the_wood_tip_is_held_at_the_onsruds_peak_at_the_routers_feed(router):
+    """R2 fix B (T8 I2): the Onsrud's one flute at the #201's feed rate (0.12mm a turn) means the same 26N but peaks
+    at π x it, 81.9N, and the cutter deflects with the peak: tip_ok holds the tip against it, not the 30N design
+    point; the #201's three flutes peak at 27.3N, under it."""
+    from aicad import mm
+    from aicad.parts import C3D_201, ONSRUD_63_620, cutting_force
+
+    for cutter, fz, peak in ((ONSRUD_63_620, 0.12, 81.9), (C3D_201, 0.04, 27.3)):
+        cut = cutting_force("hardwood", cutter, fz=fz * mm, ap=2.5 * mm, ae=6.35 * mm)
+        assert cut.peak.value == pytest.approx(peak, abs=0.05) and cut.ft.value == pytest.approx(26.1, abs=0.05)
+    c = _tip(router, "tip_ok wood")
+    assert " at 81.9N, centre " in c.message and " at 30N" not in c.message.split("\n")[0], c.message
 
 
 def test_at_the_aluminium_point_every_axis_straddles_and_the_play_is_the_nuts(router):

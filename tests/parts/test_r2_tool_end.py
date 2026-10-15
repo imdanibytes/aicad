@@ -16,13 +16,30 @@ def _um(k: float, force: float = 30.0) -> float:
 
 
 def test_the_201_45mm_out_bands_from_a_stepped_rod_to_the_whole_stickout():
-    """The feasibility study's 21.8 (stepped: flutes 19.05mm at 0.8·D, shank 26.45mm at 6.35) to 81.9µm (whole at
-    0.7·D) at 30N."""
+    """The feasibility study's 21.8 (stepped: flutes 19.05mm at 0.8·D, shank 26.45mm at 6.35) at 30N. R2 fix B (T3 I2):
+    the #201 has 3 flutes, under Mitsubishi's 4: its soft end is the whole stickout at the study's 0.6·D (assumed),
+    81.9µm x (0.7/0.6)⁴ = 151.8µm, and its words say so."""
     band = sp.cutter(td.C3D_201, 45.5)
     assert _um(band.stiff[1]) == pytest.approx(21.75, abs=0.01)
-    assert _um(band.soft[1]) == pytest.approx(81.93, abs=0.01)
+    assert _um(band.soft[1]) == pytest.approx(81.93 * (0.7 / 0.6) ** 4, abs=0.02)
     assert band.stiff[1] == band.stiff[2] and band.soft[1] == band.soft[2]  # both ways across the tool
     assert band.kind == "derived" and "test: a dial at the tip" in band.model and "4-flute" in band.model
+    assert "3 flutes" in band.model and "assumed:" in band.model, band.model
+    assert any(s.note.startswith("assumed:") for s in band.sources if s.note)
+
+
+def test_a_cutter_of_4_flutes_or_more_keeps_mitsubishis_0_7d():
+    four = td.EndMillSpec("FOUR", 6.35 * mm, 6.35 * mm, 19.05 * mm, 63.5 * mm, 4)
+    band = sp.cutter(four, 45.5)
+    assert _um(band.soft[1]) == pytest.approx(81.93, abs=0.01)
+    assert "assumed:" not in band.model and "flutes" in band.model
+
+
+def test_the_onsruds_one_flute_soft_end_is_the_studys_56_9um():
+    """r2_feasibility.md §2.5: at an illustrative 0.6·D for a 1-flute gullet the Onsrud's whole stickout is 56.9µm."""
+    band = sp.cutter(td.ONSRUD_63_620, 32.8)
+    assert _um(band.soft[1]) == pytest.approx(56.9, abs=0.05)
+    assert "1 flute" in band.model, band.model
 
 
 def test_a_6mm_cutter_35mm_out_deflects_46_to_78um_at_50n_on_the_whole_stickout_rule():
@@ -83,6 +100,43 @@ def test_a_spindles_nose_stiffness_and_bore_are_stated_or_absent():
     assert sp.nose(None) is None
     band = sp.nose(2000.0)
     assert band.stiff[1] == band.soft[1] == 2000.0 and band.kind == "given"
+
+
+def test_a_spindles_stiffness_and_bore_survive_copies_and_patterns():
+    """R2 fix B (T3 I1): kept as `Nema(holding=)` keeps its own: a fresh copy, `_copy_of`, `.at_each`, the cache key."""
+    from aicad import Part, xyz
+    from aicad._build import _fresh_copy
+    from aicad.core.part import _copy_of
+
+    s = Spindle("DC52_500W", nose=45 * mm, stiffness=2 * N / um, bore=5 * mm)
+    for copy in (_fresh_copy(s), _copy_of(s)):
+        assert copy.stiffness.value == pytest.approx(2000.0) and copy.bore.value == pytest.approx(5.0)
+
+    class Two(Part):
+        def build(self):
+            self.heads = Spindle("DC52_500W", nose=45 * mm, stiffness=2 * N / um, bore=5 * mm).at_each(
+                [xyz(x=0 * mm), xyz(x=100 * mm)])
+
+    two = Two()
+    two.record()
+    assert [h.stiffness.value for h in two.heads] == pytest.approx([2000.0, 2000.0])
+    assert [h.bore.value for h in two.heads] == pytest.approx([5.0, 5.0])
+    assert s._inputs() != Spindle("DC52_500W", nose=45 * mm)._inputs()  # the build cache keys them
+
+
+def test_a_cuts_peak_is_its_largest_instant_force():
+    """R2 fix B (T8 I2): the mean (Sandvik) spreads a tooth's kc·ap·fz·sinφ over the turn. In a full slot three
+    flutes at 0.04mm peak at kc·ap·fz = 27.3N (mean 26.1N); one flute at the same feed rate (fz 0.12mm) also means
+    26.1N but peaks at 81.9N, π times its mean."""
+    from aicad.parts.cutting import cutting_force
+
+    three = cutting_force("hardwood", td.C3D_201, fz=0.04 * mm, ap=2.5 * mm, ae=6.35 * mm)
+    one = cutting_force("hardwood", td.ONSRUD_63_620, fz=0.12 * mm, ap=2.5 * mm, ae=6.35 * mm)
+    assert three.ft.value == pytest.approx(one.ft.value, rel=1e-9) == pytest.approx(26.07, abs=0.01)
+    assert three.peak.value == pytest.approx(273 * 2.5 * 0.04, rel=1e-4)
+    assert one.peak.value == pytest.approx(273 * 2.5 * 0.12, rel=1e-4)
+    assert one.peak.value / one.ft.value == pytest.approx(3.14159, rel=1e-4)
+    assert "peak 81.9N" in one.text and "1 flute" in one.text, one.text
 
 
 def test_a_motors_holding_stiffness_is_stated_or_absent():

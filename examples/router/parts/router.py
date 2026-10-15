@@ -29,9 +29,12 @@ and series 08 publishes no separator: its 12mm bound holds any, so the chain-sep
 
 The cut. cutting_force("hardwood", EndMill("C3D_201"), fz=0.04*mm, ap=2.5*mm, ae=6.35*mm) estimates 26N: a full-width
 slot 2.5mm deep in maple at 0.04mm a tooth (kc 273N/mm² by unit power, ±40%); the Onsrud's one flute at the same feed
-rate takes three times the chip (fz 0.12mm), the same 26N. The design point is 30N, the research's
-25 to 30N for wood roughing with a 1/4in cutter (aicad help cutting). Every axis is driven against all of it,
-drives(..., force=30*N): along the slide, the conservative reading.
+rate (0.12mm a turn, `FEED`) takes three times the chip (fz 0.12mm), the same 26N mean. The design point is 30N, the
+research's 25 to 30N for wood roughing with a 1/4in cutter (aicad help cutting). Every axis is driven against all of
+it, drives(..., force=30*N): along the slide, the conservative reading. A cut's peak is not its mean: the #201's three
+flutes peak at 27N, under the design point, but one flute cuts alone and peaks at π times its mean, 82N
+(cutting_force(...).peak), and a cutter deflects with its peak (its own mode far above tooth passing). So the wood
+tip_ok holds the tip against the larger of the two (`tip_cut`): 82N with the Onsrud.
 
 Options. (1) Kinematics: a moving table (chosen: one central Y screw, no racking, the gantry never moves, Z's cables the
 only moving ones; its price the footprint) or a moving gantry (two Y screws or a cross-shaft, a lighter Y). (2) Guides:
@@ -194,7 +197,7 @@ from aicad import *
 from aicad import hole
 from aicad.kits import mech
 from aicad.parts import (C3D_201, JST_XH, ONSRUD_63_620, Board, Cable, Clip, DragChain, EndMill, EndMillSpec, Foot,
-                         Spindle, cables_ok)
+                         Spindle, cables_ok, cutting_force)
 
 from lib.router_parts import (BORE_Z, BRACKET_Y, CAP_X, CHAIN, CHAIN_SPEC, COLLET, CONTROLLER, RISER_TAPS_Y, SPOIL_T,
                               CableMast, ChainRiser, ClampCap, ControllerTray, FootBracket, Spoilboard, Table, Upright,
@@ -202,6 +205,7 @@ from lib.router_parts import (BORE_Z, BRACKET_Y, CAP_X, CHAIN, CHAIN_SPEC, COLLE
 from lib.stage import BK_SETBACK, CARRIAGE_TOP, DEPTH, MOTOR_FACE, SHORT_ENGAGEMENT, TOP, Bed, MotorPlate, Stage, tap
 
 CUT = 30 * N                       # the cut each axis is driven against (stated: see the docstring)
+FEED = 0.12 * mm                   # the cut's feed a turn: the #201's three flutes at 0.04mm (the docstring's cut)
 NOSE = 45 * mm                     # the DC52's clamp band's lower edge to its collet nut's face (measure yours)
 Y_Z = DEPTH                        # the Y bed's floor on the base's top
 X_Y = 134 * mm                     # the beam's front face (the X rails' plane) in y: the spindle's axis over y = 0
@@ -460,6 +464,13 @@ class Base(Part):
             self.port(name, getattr(self, f"{name}_frame"), hardware=JST_XH)
 
 
+def tip_cut(end_mill: EndMillSpec):
+    """The force the wood tip_ok holds the tip against: the design point `CUT`, or the cutter's own peak in the
+    docstring's slot at the router's `FEED` where that is more (one flute peaks at π x its mean: R2 fix B, T8 I2)."""
+    cut = cutting_force("hardwood", end_mill, fz=FEED / end_mill.flutes, ap=2.5 * mm, ae=end_mill.d)
+    return cut.peak if cut.peak.value > CUT.value else CUT
+
+
 class Router(Assembly):
     """The machine; `z_pos`, `x_pos`, `y_pos` pose the axes; `end_mill` is the cutter (Z's cradle follows it): R2,
     the Onsrud 63-620, 32.8mm out, the move tip_ok names (the #201's 45.5mm, `Router(end_mill=C3D_201)`, before it)."""
@@ -548,10 +559,11 @@ class Router(Assembly):
                 xyz(x=150 * mm, y=self.y_pos + 150 * mm, z=SPOIL_TOP))
         yield mech.covers(self.x.cutter.tip, area, by=[x, y, z], on=self.y.spoil)
         yield feet_ok(self)
-        # R2: the tip's stiffness against the spoilboard over the 9 poses, at the cut each axis is driven against and
-        # a wood tolerance, then at the research's aluminium point (0.025mm at 15N): the docstring's "The tip"
-        yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=CUT, within=0.1 * mm, by=[x, y, z],
-                          name="tip_ok wood")
+        # R2: the tip's stiffness against the spoilboard over the 9 poses, at the cut each axis is driven against (or
+        # the cutter's peak at the router's feed, where that is more) and a wood tolerance, then at the research's
+        # aluminium point (0.025mm at 15N): the docstring's "The tip"
+        yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=tip_cut(self.end_mill), within=0.1 * mm,
+                          by=[x, y, z], name="tip_ok wood")
         yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=15 * N, within=0.025 * mm, by=[x, y, z],
                           name="tip_ok aluminium")
         yield from cables_ok(self, by=[x, y, z])

@@ -82,9 +82,13 @@ def test_before_the_move_x_and_y_straddle_on_the_cutter(before):
     assert "decides: x.z.cutter (" in y, y
 
 
-def test_the_move_lowers_the_band(before, after):
+def test_the_shorter_cutter_no_longer_lowers_the_band_at_the_routers_feed(before, after):
+    """R2 fix B (T8 I2): the Onsrud's one flute at the #201's feed rate peaks at 81.9N, and tip_ok holds the tip
+    against it; the #201's three flutes peak under the 30N design point. At the router's feed the move raises the
+    stiff ends (X 43 to 79µm, Y 44 to 83µm): the cutter's own term is about the same (21.8 against 20.8µm), the frame's
+    scales with the force. (Was `test_the_move_lowers_the_band`, at 30N for both; Batch G words the verdict.)"""
     for label in ("x", "y"):
-        assert _stiff(after, label) < _stiff(before, label)
+        assert _stiff(after, label) > _stiff(before, label)
 
 
 def test_holds_is_no_longer_vacuous_along_x(project):

@@ -2,7 +2,9 @@
 tangential force a cut puts on the cutter, F̄t = kc·ap·ae·fz·z/(π·D) (Sandvik's net power over the cutting speed:
 it does not depend on the spindle's speed), with kc by Kienzle (aluminium: kc1.1·hm^-mc at the mean chip thickness)
 or by unit power (wood, MDF, plastics: Shapeoko's K-factors as N/mm²), and its components averaged over a slot
-(along the feed (π/4)·0.5·F̄t, across it (π/4)·F̄t, axial 0.3·F̄t). It prints the coefficient's source and spread;
+(along the feed (π/4)·0.5·F̄t, across it (π/4)·F̄t, axial 0.3·F̄t), and its peak: the largest instant tangential
+force, Σ kc·ap·h over the flutes engaged, h = fz·sinφ (derived from the same mechanistic model: one flute in a slot
+peaks at π x its mean, three at about its mean). It prints the coefficient's source and spread;
 there is no default force: the agent states the force it designs to (`aicad help cutting`).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
@@ -36,6 +38,14 @@ SHAPEOKO_MDF = Source(SHAPEOKO_K.title, SHAPEOKO_K.where, "typical", url=SHAPEOK
                       note=SHAPEOKO_K.note + "; for MDF the one orthogonal-cutting study (Teng et al. 2014) implies "
                            "800 to 1600N/mm², ten times this, but at a tenth of a router's cutting speed and with "
                            "ambiguous force labels (the R1 research keeps 91)")
+PEAK = Source("the mechanistic milling model (Rubeo and Schmitz 2016, the R1 research's)", "a tooth's tangential "
+              "force kc·ap·h, h = fz·sinφ over its engagement; the mean F̄t is its average over the turn",
+              "typical", url="https://mtrc.utk.edu/wp-content/uploads/sites/45/2019/09/"
+                             "mechanistic_force_model_comparison.pdf",
+              note="derived: the largest instant sum over the flutes engaged (Kienzle's kc at each instant's h for a "
+                   "metal); a cutter's own mode is far above tooth passing, so the cutter deflects with the peak, "
+                   "while a frame whose modes sit under tooth passing (hobby gantries 22 to 67Hz, teeth 200Hz to "
+                   "1.5kHz: the R1 research) sees roughly the mean")
 PLASTICS_ASSUMED = Source("a plastic's specific cutting force", "PMMA and PC with the hardwoods at 273N/mm², HDPE "
                           "150N/mm²", "typical",
                           note="assumed: no sourced coefficient for PMMA, PC or HDPE (R1 research)")
@@ -84,7 +94,8 @@ class Cut:
     """A cut's mean forces (R1): `ft` the mean tangential force, `feed`, `across` and `axial` its slot averages (by
     the slot's ratios when ae < D: then their split is not exact, `ft` is); `kc` the coefficient used (N/mm²), `hm`
     the mean chip thickness (mm, Kienzle's) or None; `cap` the spindle's power at the cutter over the cutting speed
-    (F̄t at most that), or None; `text` the working, sources and spread."""
+    (F̄t at most that), or None; `text` the working, sources and spread; `peak` the largest instant tangential force
+    (`PEAK`: one flute in a slot π x `ft`)."""
 
     ft: Quantity
     feed: Quantity
@@ -94,9 +105,28 @@ class Cut:
     hm: float | None
     cap: Quantity | None
     text: str
+    peak: Quantity | None = None
 
     def __str__(self) -> str:
         return self.text
+
+
+def _peak(z: int, phi_e: float, tooth) -> float:
+    """The largest instant sum of `tooth(φ)` over `z` flutes evenly spaced, each cutting over 0 ≤ φ ≤ `phi_e` (up
+    milling; down milling's φ over its own span reads alike): sampled over one tooth's pitch, with the instants a
+    flute leaves the cut."""
+    pitch = 2 * math.pi / z
+    steps = 3600
+    thetas = [pitch * i / steps for i in range(steps + 1)] + [(phi_e - pitch * j) % pitch for j in range(z)]
+    best = 0.0
+    for t in thetas:
+        total = 0.0
+        for j in range(z):
+            phi = (t + pitch * j) % (2 * math.pi)
+            if phi <= phi_e + 1e-12:
+                total += tooth(min(phi, phi_e))
+        best = max(best, total)
+    return best
 
 
 def cutting_force(material, cutter, *, fz, ap, ae, spindle=None, rpm=None, kc=None) -> Cut:
@@ -169,14 +199,20 @@ def cutting_force(material, cutter, *, fz, ap, ae, spindle=None, rpm=None, kc=No
     else:
         k, how, band = mat.kc, f"{mat.kc:.0f}N/mm² by unit power ({mat.source.title})", mat.band
     ft = k * ap_ * ae_ * fz_ * z / (math.pi * D)
+    if kc is None and mat.kc11 is not None:  # Kienzle at each instant's chip: kc1.1·h^(1-mc)·ap
+        peak = _peak(z, phi, lambda p: mat.kc11 * max(fz_ * math.sin(p), 0.0) ** (1 - mat.mc) * ap_)
+    else:
+        peak = _peak(z, phi, lambda p: k * ap_ * fz_ * math.sin(p))
     feed, across, axial = math.pi / 4 * RADIAL.value * ft, math.pi / 4 * ft, AXIAL.value * ft
     f = lambda x: force_text(Quantity(x, "force"))  # noqa: E731
     slot = ae_ >= D - 1e-9
     split = ("slot means" if slot else f"by the slot's ratios (published for a slot: at ae {ae_:g}mm, under D "
                                        f"{D:g}mm, the split is not exact; F̄t is)")
     text = (f"F̄t {f(ft)} (kc·ap·ae·fz·z/(π·D), {SANDVIK.title}): kc {k:.0f}N/mm², {how}; ap {ap_:g} x ae {ae_:g}mm, "
-            f"fz {fz_:g}mm, {z} flutes on Ø{D:g}; {split}: along the feed {f(feed)}, across {f(across)}, "
-            f"axial {f(axial)} ({SLOT_AVERAGE.title})")
+            f"fz {fz_:g}mm, {z} flute{'' if z == 1 else 's'} on Ø{D:g}; {split}: along the feed {f(feed)}, across "
+            f"{f(across)}, axial {f(axial)} ({SLOT_AVERAGE.title}); peak {f(peak)}, {peak / ft:.2g} x F̄t (the "
+            f"largest instant Σ kc·ap·fz·sinφ over the flutes cutting, derived: the cutter deflects with it, a frame "
+            f"whose modes sit under tooth passing with roughly the mean)")
     if band is not None:
         text += f"; spread ±{band:.0%} ({mat.source.note or mat.source.where})"
         if mat.kc11 is not None and not KIENZLE_HM[0] <= hm <= KIENZLE_HM[1]:
@@ -197,4 +233,4 @@ def cutting_force(material, cutter, *, fz, ap, ae, spindle=None, rpm=None, kc=No
                  (": this cut asks more, the spindle stalls: a lighter cut" if ft > cap_n else ""))
     text += f"; design points 10, 25 to 30 and 50N ({DESIGN_POINTS.title}): state the force you design to"
     return Cut(Quantity(ft, "force"), Quantity(feed, "force"), Quantity(across, "force"), Quantity(axial, "force"),
-               k, hm if kc is None and mat.kc11 is not None else None, cap, text)
+               k, hm if kc is None and mat.kc11 is not None else None, cap, text, Quantity(peak, "force"))

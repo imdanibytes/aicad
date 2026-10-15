@@ -7,7 +7,7 @@ the play, the first mode, the cheapest missing measurement (a bracket coupon) an
 TIP_EXAMPLE = ("yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, within=0.1 * mm, by=[x, y, z], "
                "name=\"wood\")")
 # The worked example's stiff ends along Y (µm at 30N), as tests/test_r2_weak_router.py builds them
-WORKED = {"weak": 880, "two_z": 870, "router": 30}
+WORKED = {"weak": 880, "two_z": 870, "router": 82.5}  # µm along Y, the stiff end (router: at its 81.9N peak)
 COUPON_ARM = 200.0  # mm: the bracket coupon's arm
 COUPON_LOAD = 9.81  # N: 1kg on it
 WIDTH = 116
@@ -65,7 +65,8 @@ def stiffness_text() -> str:
         "  support's bearings, the coupler's twist reflected through the lead; in series between the nut's holder and",
         "  the fixed support's.",
         "  The cutter: a stepped carbide rod at its stiff end (flutes at 0.8·D, then the shank), the whole stickout",
-        "  at 0.7·D at its soft (E 600GPa). A cutter past its collet's least insertion (ER: two thirds of its",
+        "  at 0.7·D at its soft (E 600GPa; Mitsubishi's 4-flute figure: under 4 flutes, 0.6·D, assumed, the",
+        "  feasibility study's 1-flute case). A cutter past its collet's least insertion (ER: two thirds of its",
         "  length) is refused; past the nut into the spindle's bore it needs Spindle(..., bore=).",
         "  The spindle's nose: Spindle(..., stiffness=) when measured. No maker publishes it: left out, the check",
         "  prints its break-even instead (the stiffness above which the stiff end still holds).",
@@ -131,7 +132,9 @@ def stiffness_text() -> str:
         "  twin beams, or a closed section), the single brackets each a friction pivot in it.",
         f"  Z on two rails (TwoZRails): about {WORKED['two_z']}µm, still the beam. The router itself, a closed U beam",
         "  on two rails between plate uprights (the research's \"replace rotations with axial paths\"): about",
-        f"  {WORKED['router']}µm, passing 0.1mm at 30N along Y.",
+        f"  {WORKED['router']:g}µm along Y at its one-flute cutter's 81.9N peak (cutting_force(...).peak), a straddle",
+        f"  of 0.1mm; about {WORKED['router'] * 30 / 81.9:.0f}µm at 30N, where the weak router reads its",
+        f"  {WORKED['weak']}µm.",
     ]))
 
 

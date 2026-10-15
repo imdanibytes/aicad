@@ -90,8 +90,9 @@ def test_the_band_its_centre_and_its_target_with_its_inputs(tips):
 def test_the_terms_ranked_the_cutter_first_each_with_its_kind_and_band(tips):
     c = tips["wood"]
     x = _block(c.message, "x")
-    assert "  1. x.z.cutter: carbide rod 45.5mm out of its nut, stepped to whole at Ø4.44" in x, x
-    assert "21.8µm–81.9µm" in x
+    # R2 fix B (T3 I2): the #201's 3 flutes take the soft end at 0.6·D (assumed), Ø3.81 and 152µm, not 0.7·D's 81.9
+    assert "  1. x.z.cutter: carbide rod 45.5mm out of its nut, stepped to whole at Ø3.81" in x, x
+    assert "21.8µm–152µm" in x
     terms = [i for i in c.inputs if i.name.startswith("along x: ")]
     assert len(terms) >= 10
     for i in terms:  # every term in the record: its band and its kind (no stiffness without its band)

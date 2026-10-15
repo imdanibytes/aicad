@@ -36,3 +36,48 @@ def test_an_er_collet_takes_two_thirds_of_it_to_all_of_it(name, share):
     assert td.stickout(spec, holder, insert * mm).value == pytest.approx(spec.oal.value - insert)
     with pytest.raises(PartError, match="least insertion"):
         EndMill(spec.name, collet=name, insert=(lo - 0.5) * mm).record()
+
+
+# --- R2 fix B -------------------------------------------------------------------------------------------------------
+
+
+@given(st.floats(1.0, 12.0), st.integers(1, 6), st.floats(0.1, 0.9))
+def test_a_cutters_soft_end_follows_its_flute_count(d, flutes, share):
+    """T3 I2: under 4 flutes the whole stickout at 0.6·D (assumed, named), 4 or more at Mitsubishi's 0.7·D."""
+    spec = td.EndMillSpec("MINE", d * mm, d * mm, 3 * d * mm, 10 * d * mm, flutes)
+    out = share * spec.oal.value
+    band = sp.cutter(spec, out)
+    core = 0.6 if flutes < 4 else 0.7
+    whole = 3 * 600000.0 * math.pi * (core * d) ** 4 / 64 / out ** 3
+    assert band.soft[1] == pytest.approx(whole, rel=1e-9)
+    assert (f"{flutes} flute" in band.model) and (("assumed:" in band.model) == (flutes < 4))
+    assert band.soft[1] <= band.centre[1] <= band.stiff[1]
+
+
+@given(st.sampled_from(sorted(td.END_MILLS)), st.floats(0.005, 0.2), st.floats(0.05, 1.0), st.floats(0.05, 1.0),
+       st.sampled_from(["hardwood", "mdf", "aluminium_6061"]))
+def test_a_cuts_peak_is_at_least_its_mean_and_at_most_every_flute_at_once(name, fz, depth, width, material):
+    """T8 I2: the largest instant force is never under the mean and never over every flute at its thickest chip; one
+    flute in a full slot of a flat kc peaks at π x its mean."""
+    from aicad.parts.cutting import CUT_MATERIALS, cutting_force
+
+    spec = td.END_MILLS[name]
+    ap, ae = depth * spec.flute_l.value, width * spec.d.value
+    cut = cutting_force(material, spec, fz=fz * mm, ap=ap * mm, ae=ae * mm)
+    mat = CUT_MATERIALS[material]
+    top = (mat.kc11 * fz ** (1 - mat.mc) if mat.kc11 is not None else mat.kc * fz) * ap * spec.flutes
+    assert cut.ft.value * (1 - 1e-3) <= cut.peak.value <= top * (1 + 1e-9)
+    if spec.flutes == 1 and width == 1.0 and mat.kc11 is None:
+        assert cut.peak.value == pytest.approx(math.pi * cut.ft.value, rel=1e-4)
+
+
+@given(st.sampled_from(["Z0", "Z1", "unbranded"]), st.floats(0.1, 50.0), st.floats(0.0, 30.0))
+def test_stated_part_params_survive_a_copy(preload, k, bore):
+    """T2 I3 and T3 I1: a carriage's preload and a spindle's stiffness and bore kept by `_copy_of`."""
+    from aicad import N, um
+    from aicad.core.part import _copy_of
+    from aicad.parts import Carriage, Spindle
+
+    assert _copy_of(Carriage("MGN12H", preload=preload)).preload == preload
+    s = _copy_of(Spindle("DC52_500W", nose=45 * mm, stiffness=k * N / um, bore=bore * mm))
+    assert s.stiffness.value == pytest.approx(k * 1000) and s.bore.value == pytest.approx(bore)

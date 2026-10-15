@@ -5,9 +5,11 @@ findings made once (`findings`).
 
 **From features** (exact: aicad drilled every hole from its spec), per `Holes` feature, its worst hole named and the
 count of its holes that fail:
-- `cnc-hole-depth`: a drilled hole's depth below its seat over its bore's diameter, read on the body: a blind hole's
-  floor down its axis, a through hole's material beside its bore (`_drilled`). Within 4 x nothing; 4 to 10 x an info
-  (Hubs' "typical"); past 10 x a warning; past 40 x an error (`cnc_rules.hole_depth_level`);
+- `cnc-hole-depth`: a drilled hole's depth below its seat over its nominal diameter (a tapped hole's thread's, not its
+  tap drill's), read on the body: a blind hole's floor down its axis, a through hole's material beside its bore
+  (`_drilled`; a through hole with none beside it is an info, "not read"). Within 4 x nothing; 4 to 10 x an info
+  (Hubs' "typical", aicad's choice, labelled in the message: `cnc_rules.AICAD_HOLE_DEPTH`); past 10 x a warning; past
+  40 x an error (`cnc_rules.hole_depth_level`);
 - `cnc-small-hole`: a bore under 2.5mm (a tapped hole's tap drill), a warning (no feasible line published);
 - `cnc-tap-depth`: a blind tapped hole whose drill runs less than 0.5·D past its thread (`hole.tapped(...,
   thread_length=)`; without it the thread runs the whole depth: "drilled to its thread's end"), a warning;
@@ -52,7 +54,8 @@ def _drilled(rays, a, r: float, seat: float) -> tuple[float, bool, float] | None
     """`(depth below the seat, blind, depth from the mouth)` of one hole (`a`, a `HoleAxis`, local): down its axis the
     first face a ray meets is a blind hole's floor when it lies within the material beside the bore (a ray `SIDE` out
     from the wall, from just under the seat); else the hole goes through that material, as deep as the side ray's
-    run. None when no side ray starts in the material (a hole at an edge, or in a slot)."""
+    run. With no side ray in the material (a hole at an edge, or in a thin web), a blind hole is read by its floor down
+    its axis; None for a through one there (no material to measure it by: `feature_findings` says so)."""
     run = None
     for k in range(4):
         angle = k * math.pi / 2
@@ -60,10 +63,10 @@ def _drilled(rays, a, r: float, seat: float) -> tuple[float, bool, float] | None
         run = rays.run(start, a.direction)
         if run is not None:
             break
-    if run is None:
-        return None
     axis = rays.params(a.at(1e-3), a.direction)
     floor = axis[0] + 1e-3 if axis else None
+    if run is None:  # T10 m3: no material beside the bore: a blind hole's floor down its axis still reads it
+        return (floor - seat, True, floor) if floor is not None and floor > seat + 1e-3 else None
     if floor is not None and floor <= seat + 1e-3 + run + 0.01:
         return floor - seat, True, floor
     return run + 1e-3, False, seat + 1e-3 + run
@@ -92,30 +95,48 @@ def feature_findings(node, profile) -> list[Diagnostic]:
         d = 2 * h.r if spec is None else spec.bore_d.value
         seat = 0.0 if spec is None else spec.seat_length.value
         faces = _feature_faces(table, h)
-        read = []
+        read, unread = [], 0
         for a in hole_axes(node, h):
             got = _drilled(rays, a, d / 2, seat)
             if got is not None:
                 read.append((a, *got))
+            else:
+                unread += 1
         name = f"self.{h.name}"
         n = len(read)
-        # cnc-hole-depth: the worst ratio
+        # cnc-hole-depth: the worst ratio, over the nominal diameter (Hubs; a tapped hole's thread's, T10 m4)
+        nominal, at = d, f"Ø{d:g}mm"
+        if spec is not None and spec.purpose == "tapped":
+            nominal = spec.item.d.value if hasattr(spec.item, "d") else spec.item.major_d.value
+            at = f"{size_name(spec.item)} (its nominal {nominal:g}mm; a Ø{d:g}mm tap drill)"
         if read:
             a, depth, blind, _ = max(read, key=lambda r: r[1])
-            ratio = depth / d
+            ratio = depth / nominal
             level = rules.hole_depth_level(ratio, shop)
             if level is not None:
-                worse = sum(1 for r in read if rules.hole_depth_level(r[1] / d, shop) is not None)
+                worse = sum(1 for r in read if rules.hole_depth_level(r[1] / nominal, shop) is not None)
                 how = "blind" if blind else "through"
+                choice = (f"; an info from {rules.HOLE_DEPTH.value:g} to {rules.HOLE_DEPTH_TYPICAL.value:g} x is "
+                          f"aicad's choice (a jobber drill goes {rules.HOLE_DEPTH_TYPICAL.value:g} x D routinely; "
+                          f"{rules.HOLE_DEPTH.value:g} x is the end mill's figure), where the research warns past "
+                          f"{rules.HOLE_DEPTH.value:g} x" if level == "info" else "")
                 out.append(_diag(level, "cnc-hole-depth", part,
-                                 f"{h.path}: {_count(worse, n)} drilled {depth:.1f}mm deep ({how}) at Ø{d:g}mm, "
+                                 f"{h.path}: {_count(worse, n)} drilled {depth:.1f}mm deep ({how}) at {at}, "
                                  f"{ratio:.1f} x its diameter ({rules.HUBS.title}: {rules.HOLE_DEPTH.value:g} x "
                                  f"recommended, {rules.HOLE_DEPTH_TYPICAL.value:g} x typical, "
                                  f"{rules.HOLE_DEPTH_MAX.value:g} x feasible){selfish}; fix: a shallower hole, a "
                                  f"larger diameter, or drill it from both faces; or allow('cnc-hole-depth', "
-                                 f"on={name}, reason=...)", source, faces,
+                                 f"on={name}, reason=...){choice}", source, faces,
                                  measured=f"{ratio:.1f} x D", expected=f"<= {rules.HOLE_DEPTH.value:g} x D",
                                  location=a.point))
+        if unread:  # T10 m3: said, never skipped silently
+            out.append(_diag("info", "cnc-hole-depth", part,
+                             f"{h.path}: {unread} of its {n + unread} holes not read: a through hole with no material "
+                             f"beside its bore ({SIDE:g}mm out from its wall: at an edge, or in a thin web), so its "
+                             f"depth over its diameter is unmeasured; check it by hand against {rules.HUBS.title}'s "
+                             f"{rules.HOLE_DEPTH.value:g} x recommended, or allow('cnc-hole-depth', on={name}, "
+                             f"reason=...)", source, faces, measured="not read",
+                             expected=f"<= {rules.HOLE_DEPTH.value:g} x D"))
         # cnc-small-hole
         if d < rules.SMALL_HOLE.value - 1e-9:
             level = rules.graded(True, False, shop)

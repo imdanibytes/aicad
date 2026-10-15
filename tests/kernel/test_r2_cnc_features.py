@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from aicad import M3, M6, Assembly, Box, Holes, Part, build, hole, mm, screw_fits
+from aicad import M3, M5, M6, Assembly, Box, Holes, Part, build, hole, mm, screw_fits
 from aicad.errors import AicadError
 from aicad.profile import Profile, ProfileError, load_profile
 
@@ -221,7 +221,7 @@ def _fit(**attrs):
 
 
 def test_a_screw_short_of_2d_in_tapped_aluminium_warns_naming_the_length_that_engages_it():
-    c = _fit(length=8)  # 2mm engaged past the 6mm plate: over 1·d? no: under it fails; 10 engages 4mm
+    c = _fit(length=8)  # 2mm engaged past the 6mm plate, under 1·d (3mm): it fails; an M3x10 engages 4mm
     assert not c.passed
     c = _fit(length=10)
     assert c.passed and c.warns == "short-engagement", c.message
@@ -240,3 +240,148 @@ def test_a_screw_engages_the_thread_not_the_drill():
     assert not c.passed and "deeper than the 8mm thread of the 9.5mm tapped hole: it bottoms out" in c.message, \
         c.message
     assert _fit(length=14, depth=9.5, thread=8.0).passed  # 8mm engaged, at the thread's end
+
+
+# --- Batch F (T10 I2, minors) ------------------------------------------------------------------------------------------
+
+
+def _helical_span(shape) -> tuple[float, float]:
+    """The z range of a body's helical faces (a modelled thread's flanks: neither plane, cylinder nor cone)."""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane
+
+    from aicad.kernel.faces import bounds, faces_of
+
+    zs = [bounds(f)[2::3] for f in faces_of(shape)
+          if BRepAdaptor_Surface(f).GetType() not in (GeomAbs_Plane, GeomAbs_Cylinder, GeomAbs_Cone)]
+    return min(z for z, _ in zs), max(z for _, z in zs)
+
+
+@pytest.mark.parametrize("process, modelled", [("fdm", None), ("cnc", True)])
+def test_a_modelled_thread_runs_its_thread_length_not_the_whole_hole(process, modelled):
+    """T10 I2: `hole.tapped(thread_length=)` is the thread the body has, as screw_fits and cnc-tap-depth read it."""
+    from aicad.kernel.evaluate import evaluate
+
+    def span(thread):
+        class Tap(Part):
+            def build(self):
+                self.process = process
+                self.body = Box(30 * mm, 30 * mm, 20 * mm)
+                spec = hole.tapped(M6, modelled) if thread is None else hole.tapped(M6, modelled, thread_length=thread)
+                self.tap = Holes(spec, 14 * mm).through(self.body.top)
+
+        Tap.process = process
+        return _helical_span(evaluate(Tap()).local_body.shape)
+
+    lo, hi = span(8 * mm)
+    assert hi == pytest.approx(20, abs=0.6) and lo == pytest.approx(12, abs=0.6), (lo, hi)
+    assert span(None)[0] < 8, span(None)  # without it the thread runs the 14mm hole
+
+
+def test_a_through_holes_thread_length_is_checked_against_the_hole():
+    """T10 m1: as with depth=, a through tap's thread_length longer than the material it goes through is refused."""
+    class Through(Part):
+        process = "cnc"
+        material = "aluminium_6061"
+
+        def build(self):
+            self.body = Box(20 * mm, 20 * mm, 20 * mm)
+            self.taps = Holes(hole.tapped(M3, thread_length=30 * mm)).through(self.body.top)
+
+    result = build(Through(), CNC)
+    [d] = [d for d in result.diagnostics if d.level == "error"]
+    assert not result.ok and d.code == "bad-hole" and d.message.startswith(
+        "hole.tapped(M3, thread_length=30*mm)'s thread (30mm) is longer than the hole (20.5mm through"), d.message
+
+    class Fits(Through):
+        def build(self):
+            self.body = Box(20 * mm, 20 * mm, 20 * mm)
+            self.taps = Holes(hole.tapped(M3, thread_length=12 * mm)).through(self.body.top)
+
+    assert build(Fits(), CNC).ok
+
+
+def test_the_info_tier_is_labelled_aicads_choice():
+    """T10's hole-depth gradient (controller decision): 4 to 10 x is an info, not the research's warning, because a
+    jobber drill goes 10 x D routinely and 4 x is the end mill's figure; the message and the help say so."""
+    from aicad.lints import lints_text
+
+    _, [d] = _lints(_bar(h=25)(), "cnc-hole-depth")
+    assert d.level == "info" and ("an info from 4 to 10 x is aicad's choice (a jobber drill goes 10 x D routinely; 4 x "
+                                  "is the end mill's figure), where the research warns past 4 x") in d.message, d.message
+    _, [d] = _lints(_bar(h=55)(), "cnc-hole-depth")
+    assert "aicad's choice" not in d.message, d.message
+    assert "aicad's choice" in " ".join(lints_text().split()).split("cnc-hole-depth")[1].split("cnc-small-hole")[0]
+
+
+class DeepTaps(Part):
+    """An M5 tap through a 25mm bar: 5 x its nominal 5mm (6 x its Ø4.2 tap drill)."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(30 * mm, 30 * mm, 25 * mm)
+        self.taps = Holes(hole.tapped(M5)).through(self.body.top)
+
+
+def test_a_tapped_holes_depth_is_over_its_nominal_diameter():
+    """T10 m4: Hubs' ratio is over the nominal diameter; the tap drill's would overstate it 1.2 x."""
+    _, [d] = _lints(DeepTaps(), "cnc-hole-depth")
+    assert d.measured == "5.0 x D" and "drilled 25.0mm deep (through) at M5 (its nominal 5mm; a Ø4.2mm tap drill), " \
+        "5.0 x its diameter" in d.message, d.message
+
+
+class EdgeHole(Part):
+    """A Ø5 blind hole 30 deep in a 4.6mm square post: its bore breaks out of all four sides, no side ray in material."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(4.6 * mm, 4.6 * mm, 40 * mm)
+        self.hole = Holes(5 * mm, 30 * mm, at=[(0 * mm, 0 * mm)]).through(self.body.top)
+
+
+def test_a_hole_with_no_material_beside_its_bore_is_read_down_its_axis():
+    """T10 m3: no side ray starts in material, so the blind hole is read by its floor down its axis, not skipped."""
+    _, [d] = _lints(EdgeHole(), "cnc-hole-depth")
+    assert d.level == "info" and "drilled 30.0mm deep (blind) at Ø5mm, 6.0 x its diameter" in d.message, d.message
+
+
+def test_allow_still_refuses_an_error_that_stops_the_build():
+    """T10 m6: only the CNC lints' errors can be allowed; an error that stops the build cannot."""
+    class Stop(Part):
+        def build(self):
+            self.body = Box(10 * mm, 10 * mm, 10 * mm)
+            self.allow("bad-hole", reason="it is fine")
+
+    with pytest.raises(AicadError) as e:
+        Stop().record()
+    assert e.value.code == "cannot-allow" and "it is an error that stops the build" in e.value.message
+
+
+def test_one_shop_rule_for_the_profile_and_a_part():
+    """T10 m2: `[cnc] shop` and a part's `shop` are checked by `cnc_rules.shop_problem`, one wording."""
+    from aicad import cnc_rules
+
+    expected = cnc_rules.shop_problem("home")
+    assert expected.startswith("shop is \"send-out\"") and expected.endswith("got 'home'")
+    result = build(_bar(shop="home")(), CNC)
+    [d] = [d for d in result.diagnostics if d.code == "bad-profile"]
+    assert d.message.endswith(expected), d.message
+    with pytest.raises(ProfileError) as e:
+        Profile(process="cnc", material="aluminium_6061", cnc_shop="home")
+    assert expected in str(e.value), str(e.value)
+
+
+def test_a_short_engagement_names_a_length_that_fits_every_pair():
+    """T10 m5: grips of 6 and 9mm into a 10mm thread: an M5x16 engages 7 to 10mm (2·d at the deeper grip, 10mm at the
+    shallower one, at the thread's end); no longer screw fits both, so a deeper tap is named."""
+    from aicad import M5
+    from aicad.kernel.hole_checks import _engaging_fix
+
+    assert _engaging_fix(M5, 6.0, 9.0, 10.0, 10.0) is None or "M5x16" not in _engaging_fix(M5, 6.0, 9.0, 10.0, 10.0)
+    assert _engaging_fix(M5, 6.0, 6.0, 10.0, 12.0) == "an M5x16 engages 10.0mm"
+    assert _engaging_fix(M5, 6.0, 8.0, 10.0, 12.0) == ("an M5x20 in a deeper tap engages 12.0mm to 14.0mm "
+                                                       "(hole.tapped(M5, thread_length=14*mm))")

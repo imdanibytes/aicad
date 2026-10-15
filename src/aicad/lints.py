@@ -181,10 +181,12 @@ _CNC = ("cnc",)
 for _info in (  # R2 spec §6: the CNC lints from features (`aicad.kernel.cnc_lints`, `aicad.cnc_rules`)
     LintInfo(
         "cnc-hole-depth", "error", _CNC,
-        "a drilled hole's depth below its seat over its bore's diameter, per Holes feature (its worst hole): a blind "
-        "hole's floor down its axis, a through hole's material beside its bore; 4 to 10 x an info (Hubs' typical), "
-        "past 10 x a warning, past 40 x an error (Hubs' feasible); [cnc] shop = \"self\" (or a part's shop = "
-        "\"self\") errs past 4 x, Hubs' recommended",
+        "a drilled hole's depth below its seat over its nominal diameter (a tapped hole's thread's, not its tap "
+        "drill's), per Holes feature (its worst hole): a blind hole's floor down its axis, a through hole's material "
+        "beside its bore (one with none beside it is said as not read); 4 to 10 x an info (Hubs' typical; aicad's "
+        "choice where the research warns past 4 x: a jobber drill goes 10 x D routinely, 4 x is the end mill's "
+        "figure), past 10 x a warning, past 40 x an error (Hubs' feasible); [cnc] shop = \"self\" (or a part's shop "
+        "= \"self\") errs past 4 x, Hubs' recommended",
         "a shallower hole, a larger diameter, or drill it from both faces; or allow('cnc-hole-depth', on=self.holes, "
         "reason=...) (an error fails the build until allowed)",
     ),

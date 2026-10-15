@@ -172,6 +172,12 @@ def spec_holes(target: TaggedShape, frame, feature, profile, notes: list | None 
                 length, note = _through_length(target, f, centre, resolved.segments, everything, feature, rays)
                 if note is not None:
                     said.setdefault(*note)
+                thread = getattr(feature.spec, "thread_length", None)  # R2: within the hole, as with depth=
+                if thread is not None and thread.value > length + 1e-6:
+                    raise HoleError(f"{feature.spec}'s thread ({thread}) is longer than the hole ({length:.3g}mm "
+                                    f"through the material it starts in, its exit margin included): give a thread_length within it, or none "
+                                    f"(a through tap's thread runs the whole hole)", path=feature.path,
+                                    source=feature._source)
             segments = fitted if blind else _fitted(list(resolved.segments), length, feature)
             axes.append((f, i, centre, feature.depth if blind else length, blind))
             if feature.spec.purpose == "belt_clamp":  # G2b: blind, its spec's depth

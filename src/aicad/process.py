@@ -346,10 +346,11 @@ def shop_of(part, profile) -> Resolved:
     value, where = _declared(part, "shop")
     if where is None:
         return Resolved(profile.cnc_shop, "project")
-    if not isinstance(value, str) or value not in ("send-out", "self"):
-        raise AicadError(f"shop is \"send-out\" (a job shop: Hubs' feasible column is the CNC lints' error line) or "
-                         f"\"self\" (the machine cuts it: the recommended column is), got {_shown(value)}",
-                         path=where.path, source=_setter_source(where, "shop"), code="bad-profile")
+    from aicad.cnc_rules import shop_problem
+
+    problem = shop_problem(value)
+    if problem is not None:
+        raise AicadError(problem, path=where.path, source=_setter_source(where, "shop"), code="bad-profile")
     return Resolved(value, _origin(part, where))
 
 

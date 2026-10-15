@@ -306,11 +306,9 @@ def _bad_safety(safety: object) -> str | None:
 
 
 def _bad_shop(shop: object) -> str | None:
-    if isinstance(shop, str) and shop in ("send-out", "self"):
-        return None
-    shown = repr(shop) if isinstance(shop, str) else f"(expected a string, got {type(shop).__name__})"
-    return (f"shop is \"send-out\" (a job shop: Hubs' feasible column is the CNC lints' error line) or \"self\" "
-            f"(the machine cuts its own parts: the recommended column is), got {shown}")
+    from aicad.cnc_rules import shop_problem
+
+    return shop_problem(shop)
 
 
 def _bad_cutter(cutter: object) -> str | None:

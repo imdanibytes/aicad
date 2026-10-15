@@ -659,7 +659,8 @@ def _screw_fits(node: Built, decl, profile) -> Outcome:
                 f"{engaged - thread:.1f}mm past it in {hole_text}" if thread is not None and engaged > thread + FIT_TOL
                 else f"{size}x{length:g} engages {engaged:.1f}mm in {hole_text}")
         floor = "; its tip at the hole's floor, no room past it" if hi is not None and hi - engaged <= FIT_TOL else ""
-        short = _short_in_aluminium(decl, profile, i_built, kind, threaded, max(g for g, _ in grips), hi)
+        short = _short_in_aluminium(decl, profile, i_built, kind, threaded, min(g for g, _ in grips),
+                                    max(g for g, _ in grips), hi)
         return _rated(decl, profile, Outcome(PASS, f"{said} (needs {lo:g}mm{_no_margin(threaded - lo)}{floor}), "
                                                   f"coaxial within {widest:.2f}mm{short or ''}",
                                              measured, expected, where, warns="short-engagement" if short else None),
@@ -682,12 +683,12 @@ def _screw_fits(node: Built, decl, profile) -> Outcome:
     return Outcome(FAIL, message, measured, expected, where)
 
 
-def _short_in_aluminium(decl, profile, i_built: Built, kind: str, threaded: float, grip: float,
+def _short_in_aluminium(decl, profile, i_built: Built, kind: str, threaded: float, low: float, high: float,
                         hi: float | None) -> str | None:
     """R2 spec §6: the words of a passing fit into a tapped hole of an aluminium part that engages less than 2·d
-    (Nord-Lock's figure for full strength in aluminium, W2's `ENGAGE_ALU`), with the fix: the shortest stock screw
-    that engages 2·d, or a deeper tap; None otherwise. A warning only: IFI's 1.3·d failure line for 8.8 into light
-    alloys is a search summary, unfetched (the spec)."""
+    (Nord-Lock's figure for full strength in aluminium, W2's `ENGAGE_ALU`), with the fix (`_engaging_fix`, over the
+    pairs' grips `low` to `high`); None otherwise. A warning only: IFI's 1.3·d failure line for 8.8 into light alloys
+    is a search summary, unfetched (the spec)."""
     from aicad.parts.clip_rules import ENGAGE_ALU
     from aicad.process import material_of
 
@@ -697,18 +698,29 @@ def _short_in_aluminium(decl, profile, i_built: Built, kind: str, threaded: floa
     need = ENGAGE_ALU.value * d
     if threaded >= need - FIT_TOL:
         return None
-    size = size_name(decl.screw)
-    longer = fitting_length(decl.screw, grip, need, hi)
-    deeper = fitting_length(decl.screw, grip, need, None)  # with the tap deepened to whatever it engages
-    if longer is not None:
-        fix = f"an {size}x{longer:g} engages {longer - grip:.1f}mm"
-    elif deeper is not None:
-        fix = (f"an {size}x{deeper:g} in a deeper tap engages {deeper - grip:.1f}mm (hole.tapped({size}, "
-               f"thread_length={math.ceil(deeper - grip):g}*mm))")
-    else:
-        fix = f"{need:g}mm of thread and a screw that engages it"
+    fix = _engaging_fix(decl.screw, low, high, need, hi) or f"{need:g}mm of thread and a screw that engages it"
     return (f"; short-engagement: {threaded:.1f}mm engaged is under 2·d ({need:g}mm) in aluminium "
             f"({ENGAGE_ALU.source}): {fix}, or allow('short-engagement', reason=...)")
+
+
+def _engaging_fix(screw, low: float, high: float, need: float, hi: float | None) -> str | None:
+    """The shortest stock screw that engages `need` past the deepest grip `high` and stays within the hole's `hi` past
+    the shallowest `low` (T10 m5: every pair, as `_fitting` reads them), else one in a tap deepened to what it
+    engages; None when no stock length does."""
+    size = size_name(screw)
+    room = None if hi is None else hi - (high - low)
+    longer = fitting_length(screw, high, need, room)
+
+    def reach(length):
+        return f"{length - high:.1f}mm" if high - low <= 1e-6 else f"{length - high:.1f}mm to {length - low:.1f}mm"
+
+    if longer is not None:
+        return f"an {size}x{longer:g} engages {reach(longer)}"
+    deeper = fitting_length(screw, high, need, None)
+    if deeper is not None:
+        return (f"an {size}x{deeper:g} in a deeper tap engages {reach(deeper)} (hole.tapped({size}, "
+                f"thread_length={math.ceil(deeper - low - 1e-9):g}*mm))")
+    return None
 
 
 GOVERNS_FIX = {  # what a screw_fits(load=) failure suggests, by what governs it

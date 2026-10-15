@@ -9,7 +9,6 @@ Wood and MDF read the plastics column (labelled assumed: the research gives meta
 Pure Python: never imports OCP or `aicad.kernel`. The kernel reads the geometry (`aicad.kernel.cnc_lints`)."""
 from aicad.cards._core import Source, sourced
 from aicad.core.units import mm
-from aicad.errors import AicadError
 from aicad.structure.data import Factor
 
 HUBS = Source("Hubs (Protolabs Network), CNC machining design guide",
@@ -28,6 +27,11 @@ SELF_SHOP = Source("aicad's R2 research (Router stiffness and machining rules)",
                    "measured), so when it machines its own parts the recommended column is its limit", "typical",
                    note="a design choice on the research's advice: [cnc] shop = \"self\" (or a part's shop = \"self\") "
                         "makes the recommended line the error line")
+AICAD_HOLE_DEPTH = Source("aicad's grading of Hubs' hole depths", "4 to 10 x D an info, past 10 x a warning, past 40 x "
+                          "an error", "typical",
+                          note="a design choice (R2, the controller's decision on T10): a jobber drill goes 10 x D "
+                               "routinely and 4 x is the end mill's figure, so 4 to 10 x (Hubs' typical) is an info, "
+                               "where the research's lint sketch warns past 4 x; the self shop errs past 4 x")
 PLASTIC_FOR_WOOD = Source("aicad's reading of Hubs for wood and MDF", "the plastics column", "typical",
                           note="assumed: the research gives metal and plastic only")
 
@@ -43,23 +47,14 @@ METALS = ("aluminium", "steel", "stainless", "brass")
 WOODS = ("pine", "oak", "plywood", "mdf", "hdf", "hardboard")
 
 
-class CncError(AicadError):
-    """A `[cnc]` setting or a part's `shop` that is not one aicad knows (`bad-profile`)."""
-
-    code = "bad-profile"
-
-
-def shop_text(value) -> str:
-    return repr(value) if isinstance(value, str) else f"(expected a string, got {type(value).__name__})"
-
-
-def check_shop(value, where: str, source: str | None = None, path: str | None = None) -> str:
-    """`value` as a shop ("send-out" or "self"), else `bad-profile` naming `where`."""
-    if not isinstance(value, str) or value not in SHOPS:
-        raise CncError(f"{where} is \"send-out\" (a job shop: Hubs' feasible column is the error line) or \"self\" "
-                       f"(the machine cuts it: the recommended column is), got {shop_text(value)}", source=source,
-                       path=path)
-    return value
+def shop_problem(value) -> str | None:
+    """What is wrong with `value` as a shop ("send-out" or "self"), or None: the one wording `[cnc] shop` and a part's
+    `shop` are refused in (`bad-profile`, by `aicad.profile` and `aicad.process.shop_of`)."""
+    if isinstance(value, str) and value in SHOPS:
+        return None
+    shown = repr(value) if isinstance(value, str) else f"(expected a string, got {type(value).__name__})"
+    return (f"shop is \"send-out\" (a job shop: Hubs' feasible column is the CNC lints' error line) or \"self\" (the "
+            f"machine cuts its own parts: the recommended column is), got {shown}")
 
 
 def material_column(material: str | None) -> tuple[str, bool]:
@@ -79,9 +74,10 @@ def graded(fails_recommended: bool, fails_feasible: bool, shop: str) -> str | No
 
 
 def hole_depth_level(ratio: float, shop: str) -> str | None:
-    """A drilled hole's depth over its diameter (Hubs): within 4 x nothing; 4 to 10 x an info (its "typical"); past
-    10 x a warning; past 40 x an error. A shop of "self" errs past 4 x (Decision: the spec's "warns > 4 x (info past
-    10 x)" read as a gradient, the recommended 4 x the self shop's limit)."""
+    """A drilled hole's depth over its nominal diameter (Hubs): within 4 x nothing; 4 to 10 x an info (its "typical");
+    past 10 x a warning; past 40 x an error. A shop of "self" errs past 4 x. The info tier is aicad's grading, not a
+    published line (`AICAD_HOLE_DEPTH`: Hubs publishes the three columns; the research's lint sketch warns past 4 x,
+    but a jobber drill goes 10 x D routinely and 4 x is the end mill's figure)."""
     if ratio > HOLE_DEPTH_MAX.value + 1e-9 or (shop == "self" and ratio > HOLE_DEPTH.value + 1e-9):
         return "error"
     if ratio > HOLE_DEPTH_TYPICAL.value + 1e-9:

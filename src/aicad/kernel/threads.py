@@ -120,19 +120,25 @@ def tapped_threads(result: TaggedShape, feature, form: ThreadForm, holes: list) 
     `(face frame, index, centre, length, blind)`, the hole along -n from `centre`, `length` its bore tool's
     reach. The groove runs over the material along the hole's axis (within `length`) less 0.01mm at each end,
     cut under the analytic guard (`bad-thread` when that is under two pitches: the thread does not fit its
-    stock); then a countersink at the mouth and, through, at the far side."""
+    stock); then a countersink at the mouth and, through, at the far side. R2: `hole.tapped(thread_length=)` stops
+    the thread that far from the mouth (the material's start along the axis), as `screw_fits` and `cnc-tap-depth`
+    read it; the far side then has no thread to countersink."""
     pitch = form.spec.pitch.value
+    thread = getattr(feature.spec, "thread_length", None)
     for f, index, centre, length, blind in holes:
         n = tuple(-c for c in f.n)
         frame = Frame(tuple(centre), f.u, helix._cross(n, f.u), n)
         found = helix.axial_range(result, frame, form.root_r - FOOT, form.crest_r, span=(0.0, length))
         lo, hi = (0.0, 0.0) if found is None else (max(found[0], 0.0), found[1])
+        short = thread is not None and hi > lo + thread.value + 1e-9
+        if short:
+            hi = lo + thread.value
         if hi - lo < 2 * pitch - 1e-9:
             raise ThreadError(f"{form.spec.label} needs at least two pitches ({2 * pitch:g}mm) of material along "
                               f"its hole; the hole has {hi - lo:.3g}mm", path=feature.path, source=feature._source)
         result = _sweep(result, feature, frame, form, lo + helix.MARGIN, hi - helix.MARGIN, cut=True, flank="wall",
                         ends="wall", index=index)
         result = _countersink(result, feature, frame, form, lo, 1.0, index)
-        if not blind and hi < length - 1e-6:
+        if not blind and not short and hi < length - 1e-6:
             result = _countersink(result, feature, frame, form, hi, -1.0, index)
     return result

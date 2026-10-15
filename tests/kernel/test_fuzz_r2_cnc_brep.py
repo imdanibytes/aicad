@@ -8,7 +8,12 @@ its checker's two-island family, committed as properties):
 - (F2 I1) a slot of any width and depth across a plan-L's low leg, any distance from the tall leg rising from below
   it: its depth is its own wherever a Ø16 holder fits over its floor, else to the tall leg's top;
 - (F2 I2) a bore of any radius split along its length by a slit of any width: never a corner, its turn the whole
-  surface's, 2π less the slit's angle."""
+  surface's, 2π less the slit's angle;
+- (final review I2) a channel of any width and depth through the part, its floor sharp, filleted (any radius under
+  half its width) or fully round: never a rounded corner, and a pocket reading, its own depth and width, exactly
+  when it is past 4 x;
+- (after-probe stuck point 5) a block pocketed on any of its six faces: every setup `cnc-setups` counts has faces only
+  it reaches of them, and past two setups those are its pockets' own."""
 import math
 
 from hypothesis import assume, given, settings
@@ -131,3 +136,58 @@ def test_a_bore_split_along_its_length_is_never_a_corner(r, share, way):
     truth = 2 * math.pi - 2 * math.asin(s / (2 * r))
     assert bore and all(abs(B._turn(body, f) - truth) < 1e-6 for f in bore), [B._turn(body, f) for f in bore]
     assert not [c for c in B.corners(body) if c[0] > 0], B.corners(body)
+
+
+@settings(deadline=None)
+@given(st.floats(2, 10), st.floats(2, 24), st.sampled_from(["sharp", "fillet", "round"]), st.floats(0.2, 0.8))
+def test_a_channel_through_the_part_reads_its_own_depth_never_a_rounded_corner(w, h, bottom, share):
+    assume(abs(h / w - B.POCKET_RATIO) > 0.02)
+    low, high = 15 - h, 20  # face coordinates on the +x face: its centre at z 15, the channel's floor at z 30 - h
+    r = w / 2
+
+    def sketch():
+        if bottom == "round":
+            return (Sketch.path(start=(-r * mm, high * mm)).line_to((-r * mm, (low + r) * mm))
+                    .arc_to((r * mm, (low + r) * mm), centre=(0 * mm, (low + r) * mm)).line_to((r * mm, high * mm))
+                    .close())
+        path = Sketch.path(start=(-r * mm, low * mm)).line_to((r * mm, low * mm))
+        if bottom == "fillet":
+            path = path.fillet(share * r * mm)
+        path = path.line_to((r * mm, high * mm)).line_to((-r * mm, high * mm))
+        return path.close(fillet=share * r * mm) if bottom == "fillet" else path.close()
+
+    class Channel(_Cnc):
+        def build(self):
+            self.b = Box(60 * mm, 40 * mm, 30 * mm)
+            self.c = Extrude(sketch().on(self.b.right), 60 * mm, cut=True)
+
+    body = B.read(evaluate(Channel()))
+    assert not [c for c in B.corners(body) if c[0] > 0], B.corners(body)
+    got = [(depth, width) for _, k, depth, width, _, _ in B.pockets(body) if k == 0]
+    if h / w > B.POCKET_RATIO:
+        assert got and abs(got[0][0] - h) < 1e-3 and abs(got[0][1] - w) < 1e-3, (got, h, w)
+    else:
+        assert got == [], got
+
+
+@settings(deadline=None)
+@given(st.sets(st.sampled_from(["top", "bottom", "left", "right", "front", "back"]), min_size=1))
+def test_every_setup_counted_is_needed_by_faces_only_it_reaches(sides):
+    class Pocketed(_Cnc):
+        def build(self):
+            self.b = Box(60 * mm, 50 * mm, 40 * mm)
+            for side in sorted(sides):
+                setattr(self, f"p_{side}", Extrude(Sketch.rect(12 * mm, 8 * mm).on(getattr(self.b, side)), 4 * mm,
+                                                   cut=True))
+
+    node = evaluate(Pocketed())
+    body = B.read(node)
+    cover = B.setup_cover([B.reached(body, f) for f in body.faces] + B.required_setups(body))
+    needs = B.forced(body, cover)
+    assert set(needs) == set(cover), (cover, needs)
+    from aicad.kernel.lint import _face_names
+
+    names = _face_names(node)
+    if len(cover) > 2:  # where the lint speaks: the block's own faces are each reached by two of its setups or more
+        pockets = {names(f).split(".")[1] for faces in needs.values() for f in faces}
+        assert pockets <= {f"p_{side}" for side in sides}, pockets

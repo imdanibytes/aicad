@@ -98,7 +98,8 @@ More in `resources/sounds-like.md`.
 
 - The CNC lints read the model (`aicad help lints`): inside corners, pocket depth, hole depth, small holes, a blind
   tap's depth past its thread (`hole.tapped(M3, thread_length=8*mm)` in a hole drilled 0.5·D deeper), threads under
-  M6, thin walls, undercuts, setups, stock and knife edges, and a rail's datum face. An error lint fails the build
+  M6, thin walls, undercuts, setups (naming the features each setup alone reaches: move or open those to an axis
+  already used), stock and knife edges, and a rail's datum face. An error lint fails the build
   until fixed or allowed with its reason (`self.allow("cnc-inside-corner", on=..., reason=...)`); `[cnc] shop =
   "self"` (or a part's `shop = "self"`) holds the part to Hubs' recommended lines, and `[cnc] cutter` sets the
   corner radius read. Not linted: edge breaks, fits and tolerances, standard drill sizes, sheet goods, the tool

@@ -216,7 +216,8 @@ for _info in (  # R2 spec §6: the CNC lints from features (`aicad.kernel.cnc_li
         "under a third of its height, Hubs, or under 1.25 x the [cnc] cutter's radius: a warning); a slot's end or a "
         "bore (half a turn or more) is the pocket-depth rule's, never a corner; an edge one of whose faces is reached "
         "along its own normal is a floor edge for that setup, not a corner, when the pocket there is within 4 x (the "
-        "part then needs that setup: cnc-setups counts it); Holes faces never",
+        "part then needs that setup: cnc-setups counts it), and so is a fillet beside such a floor (past 4 x the "
+        "pocket-depth rule reads that floor instead); Holes faces never",
         "round it (a fillet, a rounded sketch corner), or where the cavity is too narrow for that radius round its end "
         "fully (a slot's end, Sketch.slot), or relieve it with a dog-bone; or allow('cnc-inside-corner', on=..., "
         "reason=...)",
@@ -229,7 +230,8 @@ for _info in (  # R2 spec §6: the CNC lints from features (`aicad.kernel.cnc_li
         "inscribed circle; the depth to the cavity's rim (the top of its own walls, those the floor reaches through its "
         "concave edges, and on through a step above narrower than a Ø16 holder centred over it, to what stops the "
         "holder: aicad's choice), never the part's top; a floor that is also a wall along another axis reaching it "
-        "(a side-open slot's blind end) is read along the better one, each failing axis named; an open cavity with "
+        "(a side-open slot's blind end) is read along the better one, each failing axis named (a run through the part "
+        "counts only within 4 x its width); a round bottom's lowest line is its floor; an open cavity with "
         "no two walls facing is a step, not a pocket; a cut through the part is not read (a limitation: from both "
         "faces its reach halves, which can still be past 4 x); past 4 x (Hubs)",
         "a shallower pocket, or wider where it is narrowest; or allow('cnc-pocket-depth', on=..., reason=...)",
@@ -251,7 +253,7 @@ for _info in (  # R2 spec §6: the CNC lints from features (`aicad.kernel.cnc_li
         "cnc-setups", "info", _CNC,
         "the fewest setup axes that reach every reached face (an exact set cover of the six), and one of the axes "
         "each floor edge read as another setup's needs (the blind end of a side-open slot), past two (a design "
-        "choice)",
+        "choice), naming what needs each setup: the features whose faces (or floor edges) it alone of them reaches",
         "move or open a face to an axis already used",
     ),
     LintInfo(

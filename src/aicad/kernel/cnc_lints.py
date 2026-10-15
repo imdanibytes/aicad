@@ -233,11 +233,16 @@ def brep_findings(node, profile) -> list[Diagnostic]:
     cover = brep.setup_cover([brep.reached(body, f) for f in body.faces] + brep.required_setups(body))
     if len(cover) > rules.SETUPS.value:
         axes = ", ".join(brep.AXIS_NAMES[i] for i in cover)
+        needs = brep.forced(body, cover)
+        # after-probe stuck point 5: what needs each setup, the faces only it reaches (their features' names)
+        said = "; ".join(f"{brep.AXIS_NAMES[i]} {_listed(needs[i], names, part.path)}" for i in cover
+                         if needs.get(i))
+        why = f"; what needs each, reached by it alone of them: {said}" if said else ""
         out.append(_diag("info", "cnc-setups", part,
                          f"{part.path}: machined in {len(cover)} setups ({axes}), the fewest whose axes reach every "
-                         f"face ({rules.REGLI.title}); more than {rules.SETUPS.value:g} ({rules.AICAD_SETUPS.title}): "
-                         f"each setup is a fixturing and a datum to hold; a face moved or opened to an axis already "
-                         f"used saves one", source, [], measured=f"{len(cover)} setups",
+                         f"face ({rules.REGLI.title}){why}; more than {rules.SETUPS.value:g} "
+                         f"({rules.AICAD_SETUPS.title}): each setup is a fixturing and a datum to hold; a face moved or "
+                         f"opened to an axis already used saves one", source, [], measured=f"{len(cover)} setups",
                          expected=f"<= {rules.SETUPS.value:g}"))
     # cnc-inside-corner
     found = []
@@ -352,6 +357,18 @@ def _at(brep, f):
     """A point on face record `f` (its first sample) for a diagnostic's location, or None."""
     found = brep.samples(f.face)
     return tuple(found[0][0]) if found else None
+
+
+def _listed(faces, names, path: str, most: int = 3) -> str:
+    """The faces by feature (the part's own path off the front): a feature's one face by its name, several as
+    `pocket (5 faces)`; the first `most` features and how many more."""
+    groups: dict = {}
+    for f in faces:
+        name = names(f).removeprefix(path + ".")
+        groups.setdefault(name.split(".", 1)[0], {})[name] = None
+    found = [next(iter(v)) if len(v) == 1 else f"{k} ({len(v)} faces)" for k, v in groups.items()]
+    more = f" and {len(found) - most} more" if len(found) > most else ""
+    return ", ".join(found[:most]) + more
 
 
 def _count(k: int, n: int) -> str:

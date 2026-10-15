@@ -18,7 +18,10 @@ axes (the machining STEP is in the part's own axes).
   setup, not a corner, when the pocket over that face along it is within the depth rule (the study's filter: it drops
   an open notch's back corners, which the notch's open side's setup cuts); the corner then needs one of those setups,
   which `cnc-setups` counts (`required_setups`; the study's verdict 6). Past the depth rule along it, the corner stays
-  a sharp corner, its message naming that reach. `Holes` faces are never corners: holes come from their specs.
+  a sharp corner, its message naming that reach. A fillet beside such a floor is that floor's edge too
+  (`_fillet_floor`, final review I2: a deep channel's r1 floor fillets read as corners along the channel, "round it
+  to r ≥ 20mm" in a 3mm channel): within the depth rule its setup is needed; past it, where the pocket rule reports
+  the floor, that is the one message. `Holes` faces are never corners: holes come from their specs.
 - **Pockets** (`pockets`, `cnc-pocket-depth`, a warning past 4 x): a floor is a planar face facing a setup axis,
   below the part's top along it, some of whose samples (of 5 x 5) leave along it (a floor partly under a lip is one),
   not made by `Holes`. Its cavity is read in the section halfway between the floor and the next level facing the axis
@@ -39,7 +42,10 @@ axes (the machining STEP is in the part's own axes).
   only its own, and one 2mm from a wall as deep as the wall's top, not a taller tower further off. A floor that is
   also a wall reached along a setup axis it lies along (the blind end of a slot open at its side) is read along the
   better axis (T11 I2): skipped when that axis machines it within the rule (its adjacent floor there passes, or it
-  runs through along that axis); where several axes fail, the message names each, the least first. A cut through the part (no floor) is not depth-checked, a
+  runs through along that axis no further than the rule times its width: final review I2, a 3mm channel through
+  60mm is read along its floor's own axis); where several axes fail, the message names each, the least first. A
+  round-bottomed cavity (a concave cylinder of half a turn or more, square to a setup axis that reaches it) has its
+  lowest line for a floor (`round_floors`). A cut through the part (no floor) is not depth-checked, a
   limitation (F2 m3): from both faces its reach halves, which can still be past the rule (a 3mm slot through 40mm is
   6.7 x from each face); a sharp-cornered one gets the corner rule, a round-ended one nothing.
 - **Walls** (`_walls`, `cnc-thin-wall`): the double-normal chords through material between every pair of faces whose
@@ -476,7 +482,7 @@ def corners(body: Body) -> list:
     floor edges need are `required_setups`."""
     if "_corners" in body.__dict__:
         return body.__dict__["_corners"]
-    out, required = [], []
+    out, required, by = [], [], []
     for f in body.faces:
         if f.kind == "cyl" and f.concave and not f.hole:
             k = _along(f.axis)
@@ -484,6 +490,12 @@ def corners(body: Body) -> list:
                 continue  # a floor's fillet along another axis: the tool along this one never meets it
             if _turn(body, f) >= math.pi - 1e-6:
                 continue  # a slot's end or a bore (half a turn or more, over its whole surface): the depth rule's
+            beside = _fillet_floor(body, f, k)  # final review I2: a floor's fillet is that floor's edge
+            if beside is not None:
+                if beside:
+                    required.append(beside)
+                    by.append((f.face,))
+                continue
             _, _, v0, v1 = BRepTools.UVBounds_s(f.face)  # a cylinder's v runs along its axis, in mm: its own height
             out.append((f.r, abs(v1 - v0), k, (f.face,), f.centre, None))
     for edge in body.edges:
@@ -522,17 +534,68 @@ def corners(body: Body) -> list:
                 via = (k2, *deep)
         if options:
             required.append(tuple(sorted(options)))
+            by.append(tuple(faces))
             continue
         out.append((0.0, abs(u1 - u0), k, tuple(faces), mid, via))
     body.__dict__["_corners"] = out
     body.__dict__["_required"] = required
+    body.__dict__["_required_by"] = by
     return out
+
+
+def _fillet_floor(body: Body, f: _Face, k: int) -> tuple | None:
+    """For a concave cylinder `f` along axis k (a fillet), the setups that cut it as a floor's edge, or () when the
+    depth rule reads that floor instead, or None (it is a corner): a plane beside it (across an edge) that is a floor
+    along an axis k2 square to k is cut along k2 with the fillet as its edge (a ball or bull-nose end), as a sharp
+    floor edge is (final review I2: a deep channel's r1 floor fillets read as corners along the channel, 60mm deep,
+    "round it to r ≥ 20mm" in a 3mm channel). Within the depth rule along k2, that setup is needed (`required_setups`);
+    past it, where `pockets` reports that floor along k2, the depth rule's message is the one; else it stays a
+    corner."""
+    options, reported = set(), False
+    for e in _edges_of(f.face):
+        for g in _adjacent(body.edge_faces, e):
+            if g is f or g.kind != "plane" or g.hole:
+                continue
+            k2 = _axis_of(g.n)
+            if k2 is None or k2 // 2 == k // 2 or _floor_at(body, g, k2) is None:
+                continue
+            deep = _too_deep(body, g, k2)
+            if deep is None:
+                options.add(k2)
+            elif not _better_axis(body, g, k2, deep[1]):
+                reported = True
+    if options:
+        return tuple(sorted(options))
+    return () if reported else None
 
 
 def required_setups(body: Body) -> list:
     """Each floor edge `corners` dropped, as the axes that cut it (one of them must be a setup)."""
     corners(body)
     return body.__dict__["_required"]
+
+
+def required_faces(body: Body) -> list:
+    """The faces of each floor edge `required_setups` lists, in its order (`cnc-setups` names what forces a setup)."""
+    corners(body)
+    return body.__dict__["_required_by"]
+
+
+def forced(body: Body, cover) -> dict:
+    """`{axis index: [face, ...]}`: for each axis of `cover` (a setup cover), the faces only it reaches among the
+    cover's axes, and the floor edges only it cuts (after-probe stuck point 5: `cnc-setups` named its axes, not what
+    needs each, so a base's -y could not be traced to a face). Every axis of a least cover has one at least."""
+    chosen = set(cover)
+    out: dict = {}
+    for f in body.faces:
+        got = set(reached(body, f)) & chosen
+        if len(got) == 1:
+            out.setdefault(next(iter(got)), []).append(f.face)
+    for options, faces in zip(required_setups(body), required_faces(body)):
+        got = set(options) & chosen
+        if len(got) == 1:
+            out.setdefault(next(iter(got)), []).extend(faces)
+    return out
 
 
 def _too_deep(body: Body, rec: _Face, k: int) -> tuple[float, float] | None:
@@ -989,27 +1052,60 @@ def pockets(body: Body) -> list:
     (the blind end of a slot open at its side) is skipped when that axis machines it within the ratio (its adjacent
     floor there passes, or it runs through along that axis)."""
     out = []
-    for f, k, h0, top in floors(body):
+    for f, k, h0, top in floors(body) + round_floors(body):
         got = pocket_width(body, f, k, h0, top, ratio=POCKET_RATIO)
-        if got is None or _better_axis(body, f, k):
+        if got is None or _better_axis(body, f, k, got[0]):
             continue
         width, how, _, cavity, depth = got
         out.append((f, k, depth, width, how, cavity))
     return out
 
 
-def _better_axis(body: Body, f: _Face, k: int) -> bool:
-    """Whether floor `f` along axis k is machined within the ratio as a wall along another axis that reaches it."""
+def _better_axis(body: Body, f: _Face, k: int, width: float) -> bool:
+    """Whether floor `f` along axis k (its pocket `width` wide) is machined within the ratio as a wall along another
+    axis that reaches it: its adjacent floor along that axis passes, or, with none (it runs through along it), its run
+    along it is within the ratio times `width` (final review I2: a 3mm channel running 60mm through the part is never
+    cut along its run within 4 x; a 3mm slot through a 10mm lug is)."""
     for k2 in reached(body, f):
         if k2 // 2 == k // 2:
             continue
-        beside = []
+        beside = []  # across its concave edges: a blind end's wall, never an outside face past a convex edge
         for e in _edges_of(f.face):
-            beside += [g for g in _adjacent(body.edge_faces, e) if g is not f and g not in beside]
+            beside += [g for g in _adjacent(body.edge_faces, e) if g is not f and g not in beside
+                       and _inside_edge(body, e, f, g)]
         floors2 = [g for g in beside if _floor_at(body, g, k2) is not None]
-        if not floors2 or any(_too_deep(body, g, k2) is None for g in floors2):
+        if floors2:
+            if any(_too_deep(body, g, k2) is None for g in floors2):
+                return True
+            continue
+        lo, hi = _exact(f, np.array(AXES[k2]))
+        if hi - lo <= POCKET_RATIO * width + 1e-6:
             return True
     return False
+
+
+def round_floors(body: Body) -> list:
+    """`[(face record, axis index, height, top)]`, as `floors` gives them, for a cavity whose bottom is round (final
+    review I2: a full-round-bottomed channel has no planar floor, and read nothing): a concave cylinder, not made by
+    `Holes`, along a setup axis, half a turn or more over its whole surface (`_turn`), reached along an axis k square
+    to its own whose lowest line along k lies on it, below the part's top: its height that line's."""
+    out = []
+    for f in body.faces:
+        if f.kind != "cyl" or not f.concave or f.hole:
+            continue
+        a = _along(f.axis)
+        if a is None or _turn(body, f) < math.pi - 1e-6:
+            continue
+        for k in reached(body, f):
+            if k // 2 == a // 2:
+                continue
+            dd = np.array(AXES[k])
+            h = float(f.centre @ dd) - f.r
+            top = _extent(body, dd)[1]
+            if abs(_exact(f, dd)[0] - h) > 1e-4 or h >= top - 1e-3:
+                continue
+            out.append((f, k, h, top))
+    return out
 
 
 def _edges_of(face) -> list:

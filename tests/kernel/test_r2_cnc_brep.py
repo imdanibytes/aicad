@@ -311,8 +311,10 @@ def test_setups_past_two_are_an_info():
     _, [d] = _found(ThreeSides, "cnc-setups")
     assert d.level == "info" and d.message == (
         "three_sides: machined in 3 setups (+z, -z, +x), the fewest whose axes reach every face (Regli, Gupta and "
-        "Nau, Extracting alternative machining features (1994)); more than 2 (aicad's design choice on setups): each "
-        "setup is a fixturing and a datum to hold; a face moved or opened to an axis already used saves one")
+        "Nau, Extracting alternative machining features (1994)); what needs each, reached by it alone of them: +z "
+        "top_pocket (5 faces); -z bottom_pocket (5 faces); +x side_pocket (5 faces); more than 2 (aicad's design "
+        "choice on setups): each setup is a fixturing and a datum to hold; a face moved or opened to an axis already "
+        "used saves one")
     assert _found(Sharp, "cnc-setups")[1] == []
 
 
@@ -455,6 +457,7 @@ def test_a_blind_end_cut_along_the_side_counts_that_setup():
     assert _found(OpenEndShort, "cnc-inside-corner")[1] == []
     _, [d] = _found(OpenEndShort, "cnc-setups")
     assert "machined in 3 setups (+z, -z, +x)" in d.message, d.message
+    assert "+x slot (3 faces)" in d.message, d.message  # H2 (stuck point 5): the blind end's floor edges need +x
 
 
 class AdjustSlot(_Cnc):  # an M5 adjustment slot through a 12mm plate: its ends r2.75, half a turn each
@@ -595,10 +598,13 @@ def test_a_shallow_slot_beside_a_leg_rising_from_below_is_no_pocket_and_no_corne
 
 
 def test_a_slot_by_a_leg_no_holder_passes_is_deep_to_that_leg_only():
-    """The open slot runs through along y, so its +z reach is named by its floor edges' corner error (T11 I2), the
-    closed one by the depth rule: each to the top of what stops the holder."""
+    """The open slot runs through along y, so its +z reach is named by its floor edges' corner error (T11 I2) and,
+    its 20mm run past 4 x its 3mm width (final review I2), by the depth rule as the closed one is: each to the top of
+    what stops the holder."""
     _, [d] = _found(PlanLNearLeg, "cnc-inside-corner")
     assert "along +z it needs 53.0mm of reach in a 3.00mm opening: 17.7 x" in d.message, d.message
+    _, [d] = _found(PlanLNearLeg, "cnc-pocket-depth")
+    assert "a pocket 53.0mm deep along +z and 3.00mm wide" in d.message, d.message
     _, [d] = _found(NearWallFarTower, "cnc-pocket-depth")
     assert "a pocket 33.0mm deep along +z and 3.00mm wide" in d.message, d.message
 
@@ -673,3 +679,87 @@ def test_a_cut_through_the_part_is_said_to_be_unread_not_halved():
     text = LINTS["cnc-pocket-depth"].measures
     assert "halves the reach" not in text and "not read" in text, text
     assert "halves the reach" not in B.__doc__ and "not depth-checked" in B.__doc__
+
+
+# --- Batch H2 (final review I2): a channel through the part, its floor filleted or fully round ----------------------
+
+
+def rounded_at(w, h, r, x0, y0):
+    """A w x h rectangle centred at (x0, y0), each corner rounded to r (face coordinates)."""
+    x, y = w / 2, h / 2
+    return (Sketch.path(start=((x0 - x) * mm, (y0 - y) * mm)).line_to(((x0 + x) * mm, (y0 - y) * mm)).fillet(r * mm)
+            .line_to(((x0 + x) * mm, (y0 + y) * mm)).fillet(r * mm).line_to(((x0 - x) * mm, (y0 + y) * mm))
+            .fillet(r * mm).close(fillet=r * mm))
+
+
+def u_at(w, top, centre):
+    """A U of width w: its round bottom's centre at v = centre, its sides up past `top` (face coordinates)."""
+    r = w / 2
+    return (Sketch.path(start=(-r * mm, top * mm)).line_to((-r * mm, centre * mm))
+            .arc_to((r * mm, centre * mm), centre=(0 * mm, centre * mm)).line_to((r * mm, top * mm)).close())
+
+
+class DeepFilletChannel(_Cnc):  # 3 wide, 20 deep (z 10..30), r1 floor fillets, through the part along x (60)
+    def build(self):
+        self.b = Box(60 * mm, 40 * mm, 30 * mm)
+        self.c = Extrude(rounded_at(3, 40, 1, 0, 15).on(self.b.right), 60 * mm, cut=True)
+
+
+class SharpThroughChannel(_Cnc):  # the same channel with sharp floor corners
+    def build(self):
+        self.b = Box(60 * mm, 40 * mm, 30 * mm)
+        self.c = Extrude(rect_at(80, 3, 0, 0).on(self.b.top), 20 * mm, cut=True)
+
+
+class FilletGroove(_Cnc):  # 10 wide, 5 deep, r1 floor fillets, through along x (100): 0.5 x, clean as its sharp twin
+    def build(self):
+        self.b = Box(100 * mm, 40 * mm, 15 * mm)
+        self.c = Extrude(rounded_at(10, 20, 1, 0, 12.5).on(self.b.right), 100 * mm, cut=True)
+
+
+class FullRound(_Cnc):  # 3 wide, a full round bottom (r1.5, its lowest line at z 10), 20 deep, through along x
+    def build(self):
+        self.b = Box(60 * mm, 40 * mm, 30 * mm)
+        self.c = Extrude(u_at(3, 25, -3.5).on(self.b.right), 60 * mm, cut=True)
+
+
+class ShortThrough(_Cnc):  # a 3 wide slot 20 deep through a 10mm lug along x: cut along x it is 3.3 x, within 4 x
+    def build(self):
+        self.b = Box(10 * mm, 40 * mm, 30 * mm)
+        self.c = Extrude(rect_at(20, 3, 0, 0).on(self.b.top), 20 * mm, cut=True)
+
+
+SELF = Profile(process="cnc", material="aluminium_6061", cnc_shop="self")
+
+
+@pytest.mark.parametrize("cls", [DeepFilletChannel, FullRound, SharpThroughChannel])
+def test_a_deep_channel_through_the_part_reads_its_depth_along_its_floors_axis(cls):
+    """Final review I2: a through run along x never machines a 3 x 20 channel within 4 x (60mm of reach in a 3mm
+    opening), so the floor is read along its own axis: 20mm in 3mm, 6.7 x. The full round bottom has no planar floor;
+    its lowest line is one."""
+    _, [d] = _found(cls, "cnc-pocket-depth")
+    assert d.level == "warning" and ": a pocket 20.0mm deep along +z and 3.00mm wide" in d.message, d.message
+    assert "6.7 x its width" in d.message, d.message
+    _, [d] = _found(cls, "cnc-pocket-depth", SELF)
+    assert d.level == "error", d.message
+
+
+@pytest.mark.parametrize("cls", [DeepFilletChannel, FilletGroove, FullRound])
+def test_a_through_channels_floor_fillets_are_its_floors_edges_never_an_impossible_corner(cls):
+    """Final review I2: each r1 floor fillet read as a corner along x, 60mm (100mm) deep, "round it to r ≥ 20mm" (33.33)
+    in a 3mm (10mm) channel; under shop "self" an error no design meets. A fillet beside a floor reached along its own
+    axis is that floor's edge: its setup counts, and the depth rule grades the floor."""
+    for profile in (CNC, SELF):
+        _, found = _found(cls, "cnc-inside-corner", profile)
+        assert found == [], [d.message for d in found]
+
+
+def test_a_filleted_groove_reads_as_its_sharp_twin_does():
+    assert _found(FilletGroove, "cnc-pocket-depth")[1] == []
+    body = _body(FilletGroove)
+    assert (0,) in B.required_setups(body), B.required_setups(body)  # the floor's edges need the +z setup
+
+
+def test_a_short_through_slot_is_cut_along_its_run_within_the_rule():
+    """The through run along x counts only where it is within 4 x the pocket's width (10mm in 3mm here)."""
+    assert _found(ShortThrough, "cnc-pocket-depth")[1] == []

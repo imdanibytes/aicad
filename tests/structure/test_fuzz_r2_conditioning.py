@@ -3,21 +3,37 @@ stubby block between long thin rods with every spring at the tip check's `RIGID`
 bound's pinned joint, an undriven slide), where the unscaled hold drove a sound frame's scaled pivot to 1e-13 and
 `Linear` raised a raw `LinAlgError` (49 of 600 such chains of 1000 x 8mm rods, 239 of 600 of 2000 x 6mm); on sound
 slender frames both read what a dense solve reads; and a load's verdict is its own, never its batch-mates'. Both raise
-`Unsolved`, both refuse `ill-conditioned`, or both solve alike: never a raw numpy exception."""
+`Unsolved`, both refuse `ill-conditioned`, or both solve alike: never a raw numpy exception. R2 fix A3: a load whose
+drive is within its own reach of rounding is refused (`Undecided`), per load; the solvers' rounding differs, so where
+one refuses such a load the other may read it undriven, never a mechanism (`assert_agree`)."""
 import numpy as np
-from hypothesis import given
+from hypothesis import example, given
 from hypothesis import strategies as st
 
-from aicad.structure.frame import IllConditioned, Linear, Unsolved, solve
-from tests.structure.test_fuzz_r2_linear import _rot, frames, slender, tip_loads
+from aicad.structure.frame import DRIVEN, FREE_LEAK, IllConditioned, Linear, Undecided, Unsolved, solve
+from tests.structure.test_fuzz_r2_linear import _chain, _rot, frames, slender, tip_loads
 
-def outcomes_linear(f, fixed, loads, ks=None):
-    """Per load: "mechanism", "refused" or its displacements, from one `keep=True` batch."""
+def outcomes_linear(f, fixed, loads, ks=None, A=None, kept=None, modes=False):
+    """Per load: "mechanism" (with `modes`, its mode), "refused" (the frame: `IllConditioned`), its own `Undecided`
+    (R2 fix A3: a batch names its undecided loads, each then read alone for its own, the rest in a batch without
+    them) or its displacements, from one `keep=True` batch."""
     try:
-        got = Linear(f, fixed).solve(loads, ks=ks, keep=True)
+        got = Linear(f, fixed).solve(loads, ks=ks, A=A, kept=kept, keep=True)
+    except Undecided as err:
+        out = [None] * len(loads)
+        for c in err.loads:
+            try:
+                Linear(f, fixed).solve([loads[c]], ks=ks, A=A, kept=kept, keep=True)
+            except Undecided as own:
+                out[c] = own
+        rest = [c for c in range(len(loads)) if c not in err.loads]
+        for c, o in zip(rest, outcomes_linear(f, fixed, [loads[c] for c in rest], ks, A, kept, modes) if rest else []):
+            out[c] = o
+        assert all(o is not None for o in out), out  # an undecided load is undecided alone too
+        return out
     except IllConditioned:
         return ["refused"] * len(loads)
-    return ["mechanism" if m is not None else u for m, u in zip(got.modes, got.u)]
+    return [(("mechanism", m) if modes else "mechanism") if m is not None else u for m, u in zip(got.modes, got.u)]
 
 
 def outcomes_solve(f, fixed, loads):
@@ -27,13 +43,29 @@ def outcomes_solve(f, fixed, loads):
             out.append(solve(f, fixed, load).u)
         except Unsolved:
             out.append("mechanism")
+        except Undecided as err:
+            out.append(err)
         except IllConditioned:
             out.append("refused")
     return out
 
 
+def _undecided(e):
+    """An `Undecided` refusal is the rule's: its work over `DRIVEN` and within `FREE_LEAK` times its reach."""
+    assert isinstance(e, Undecided) and DRIVEN < e.work <= FREE_LEAK * e.bound, e
+
+
 def assert_agree(got, want, rel=1e-5):
+    """Per load the same verdict and readings; R2 fix A3: a load one solver refuses as `Undecided` the other refuses
+    too or reads undriven (its rounding put the work under `DRIVEN`), never a mechanism nor a frame refusal."""
     for g, w in zip(got, want):
+        if isinstance(g, Undecided) or isinstance(w, Undecided):
+            for e in (g, w):
+                if isinstance(e, Undecided):
+                    _undecided(e)
+                else:
+                    assert isinstance(e, np.ndarray), (g, w)
+            continue
         assert isinstance(g, str) == isinstance(w, str), (g, w)
         if isinstance(w, str):
             assert g == w, (g, w)
@@ -98,14 +130,38 @@ def test_sound_slender_frames_read_what_a_dense_solve_reads(turn, rod, block, so
     assert_agree(outcomes_solve(f, fixed, loads), want, rel=SLENDER)
 
 
-@given(frames(), st.floats(0.05, 1.0))
-def test_a_loads_verdict_is_its_own_not_its_batch_mates(frame, by):
+# fix-A2-rereview m-a: a frame whose band end (its second beam dropped: a member band zeroing it) is not positive
+# definite off the reference's free motions, so a live batch-mate sends the batch to the relative cut's fallback; its
+# load drives the root joint's free z. At 7f2512eb the fallback reclassified the driven load on the band end too, and
+# its mode moved from the whole chain sliding (alone) to its tip alone floating (in the batch)
+M2 = (_chain((0.0, 0.0, 0.0), [((), (1e6, 1e6, 0.0, 1e10, 1e10, 1e10)), ((), (1e6,) * 3 + (1e10,) * 3)], 2,
+             [0, 0, 30.0, 0, 0, 0]), 1.0, 1)
+
+
+def assert_alone_as_in_batch(alone, batch):
+    """m2: a load's outcome alone is its outcome in a batch: the same verdict, the same readings, and when a
+    mechanism the same mode (the free motion it drives)."""
+    for g, w in zip(alone, batch):
+        if isinstance(g, tuple) or isinstance(w, tuple):
+            assert isinstance(g, tuple) and isinstance(w, tuple), (g, w)
+            assert np.allclose(g[1], w[1], rtol=1e-9, atol=1e-9), (g[1], w[1])
+        else:
+            assert_agree([g], [w], rel=1e-9)
+
+
+@given(frames(), st.floats(0.05, 1.0), st.one_of(st.none(), st.integers(0, 2)))
+@example(*M2)
+def test_a_loads_verdict_is_its_own_not_its_batch_mates(frame, by, zero):
     """m2: a load solved alone and in a batch with others (one that drives a free motion, if the frame has one) reads
-    the same: the batch never reclassifies it."""
+    the same, its mode too: the batch never reclassifies it, at the springs' own band end or at one with a member
+    zeroed (`zero`: that beam dropped from `A`), where a live batch-mate's held solve falls back to the relative cut."""
     f, fixed, load = frame
     ks = [tuple(np.asarray(s.k) * by) for s in f.springs]
+    A = kept = None
+    if zero is not None and zero < len(f.beams):
+        A, kept = Linear(f, fixed).members([b for i, b in enumerate(f.beams) if i != zero])
     (node, v), = load.items()
     others = [{node: np.r_[0, 0, 30.0, 0, 0, 0]}, {node: np.r_[30.0, 0, 0, 0, 0, 0]}, {node: np.r_[0, 0, 0, 0, 0, 3e3]}]
-    alone = outcomes_linear(f, fixed, [load], ks)
-    batch = outcomes_linear(f, fixed, [load] + others, ks)
-    assert_agree(alone, batch[:1], rel=1e-9)
+    alone = outcomes_linear(f, fixed, [load], ks, A, kept, modes=True)
+    batch = outcomes_linear(f, fixed, [load] + others, ks, A, kept, modes=True)
+    assert_alone_as_in_batch(alone, batch[:1])

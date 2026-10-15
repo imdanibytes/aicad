@@ -11,7 +11,7 @@ import pytest
 from aicad.errors import AicadError
 from aicad.structure.frame import (FREE_CUT, FREE_GAP, REF_FORCE, Beam, Frame, IllConditioned, Linear, Tie, Unsolved,
                                    _Ambiguous, _free_motions, reference, solve)
-from tests.structure.test_fuzz_r2_conditioning import assert_agree, outcomes_linear, outcomes_solve
+from tests.structure.test_fuzz_r2_conditioning import M2, assert_agree, outcomes_linear, outcomes_solve
 from tests.structure.test_fuzz_r2_linear import R_I1, slender, tip_loads
 from tests.structure.test_fuzz_r2_springs import KAPPA, E, G, _frame, _section
 
@@ -106,17 +106,30 @@ def test_an_ill_conditioned_frame_is_refused_coded_naming_its_softest_members_in
         assert "stiffer section" in err.message  # a fix
 
 
-def test_one_load_driven_in_a_batch_whose_held_solve_fails_keeps_its_verdict():
-    """m2: a batch's held Cholesky failing used to reclassify every load of it on the relative cut, the driven ones
-    too; a load's verdict now rests on itself alone (each load alone against the batch)."""
-    f, fixed, nodes = _frame([(62.6e9, 64.7e3), (3e9, 2e4)], 0.7)
-    c, s = np.cos(0.7), np.sin(0.7)
-    loads = [{nodes[-1]: np.array([0, 0, 30.0, 0, 0, 0])}, {nodes[-1]: np.array([30.0 * c, 30.0 * s, 0, 0, 0, 0])}]
-    ks = [(0.0,) * 6, f.springs[1].k]
-    batch = outcomes_linear(f, fixed, loads, ks)
-    for i, load in enumerate(loads):
-        assert_agree(outcomes_linear(f, fixed, [load], ks), batch[i:i + 1], rel=1e-9)
-    assert batch[0] == "mechanism" and not isinstance(batch[1], str)
+def test_one_load_driven_in_a_batch_whose_held_solve_fails_keeps_its_verdict(monkeypatch):
+    """m2 (fix-A2-rereview m-a: the old test never reached the fallback): a chain whose band end drops its second
+    beam (a member band zeroing it), so the tip floats there and the held Cholesky fails; the tip load along z drives
+    the root joint's free z on the reference. Alone it is marked with the reference's mode (the whole chain sliding);
+    in a batch with a live load (along the chain at the middle node) the batch falls back to the relative cut, which at
+    7f2512eb reclassified the driven load too: its mode the tip alone floating. Now its verdict and mode are its own,
+    and the live load is read by the fallback."""
+    (f, fixed, load), _, zero = M2
+    lin = Linear(f, fixed)
+    A, kept = lin.members([b for i, b in enumerate(f.beams) if i != zero])
+    (tip, _), = load.items()
+    middle = f.beams[0].j
+    live = {middle: np.array([30.0, 0, 0, 0, 0, 0])}
+    alone = lin.solve([load], A=A, kept=kept, keep=True)
+    calls = []
+    real = getattr(Linear, "_relatives", None)  # (none at 7f2512eb, where this test fails on the mode)
+    monkeypatch.setattr(Linear, "_relatives", lambda self, *a: calls.append(a[-1]) or real(self, *a), raising=False)
+    batch = lin.solve([load, live], A=A, kept=kept, keep=True)
+    assert alone.modes[0] is not None and batch.modes[0] is not None
+    assert np.allclose(alone.modes[0], batch.modes[0], rtol=1e-9, atol=1e-9), (alone.modes[0], batch.modes[0])
+    whole = np.abs(alone.modes[0][:, 2])
+    assert whole[middle] == pytest.approx(whole[tip])  # the whole chain slides, not the tip alone
+    assert batch.modes[1] is None and np.isfinite(batch.u[1]).all()
+    assert calls == [[1]]  # the fallback, for the live load alone
 
 
 def test_a_linear_with_no_springs_classifies_as_solve_does():

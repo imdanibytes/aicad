@@ -48,13 +48,24 @@ REF_MOMENT = 1e12  # N·mm/rad
 FREE_CUT = 1e-13
 FREE_GAP = 1e3
 ROUNDED = float(np.finfo(float).eps)
-# R2 fix A2 (fix-A-rereview I2): rounding fixes a free motion only to about ROUNDED/(the next mode's scaled eigenvalue)
-# of the soft modes (an eigenvector's backward error over the gap; no refinement takes it lower), and a load's work on
-# it carries that share of the load (measured: a slender chain's load across its free slide read 7.7e-7 of itself
-# there, against a reach of 1.6e-5; I2's 3.48e-5 at the old reference); a load is driven only when its work is over
-# DRIVEN and over FREE_LEAK times that reach (aicad's choice: the router's reach is 7e-6, so a load drives its free
-# motions only past 7e-5 of itself, a slide turned 0.004deg from square to it)
+# R2 fix A3 (fix-A2-rereview C1, the controller's decision): rounding fixes a free motion only to about
+# ε/(each soft mode's scaled eigenvalue) of that mode (an eigenvector's backward error over its gap; no refinement takes
+# it lower), so a load's work on a computed free motion carries about ε·Σ|v_jᵀF_s|/λ_j of rounding, summed over the
+# reference's modes above the free run: that load's own reach (`_Free.bound`: ε times its scaled response, the
+# spread of the free motions' metric taken in). A load is undriven while its work is under DRIVEN of itself; driven
+# when over DRIVEN and over FREE_LEAK times its reach; between the two aicad can't tell and refuses (`Undecided`). A2
+# took the reach frame-wide (ε over the next mode), so one unloaded slender member anywhere raised every load's limit,
+# up to 1e-2, and a driven slide read a finite deflection. FREE_LEAK is aicad's choice: measured, rounding's actual
+# leak is at most 0.23 of the reach over 1200 loads on 300 turned slender chains (rods 300 to 2000 x 6 to 15mm), so
+# 10 stands 43x over it; the two solvers' rounding differs, so a load whose reach crosses DRIVEN and which does no work
+# may be refused by one and read undriven by the other (4 of 600 such chains), never driven by one and undriven by the
+# other; the router's undriven loads leak at most 3.2e-9 of themselves (under DRIVEN), its closest driven load works
+# 1.18e-3 of itself, 9200x over its reach (920x over its limit; 26x over A2's), the weak router's 1.3e5x. The reach sums
+# the modes under SOFT_KEEP of the largest exactly and bounds the rest by the softest of them (aicad's: it keeps the
+# cached modes to the soft ones, under 80 of the router's 834 dofs; measured, on both routers the reach so bounded is
+# the exact sum over every mode to 3 digits)
 FREE_LEAK = 10.0
+SOFT_KEEP = 1e-4
 IDENTITY = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
 
 
@@ -219,11 +230,11 @@ class _Ambiguous(Exception):
         self.motions, self.low, self.high = motions, low, high
 
 
-def _ill(err: _Ambiguous, beams: list, kept: list) -> IllConditioned:
-    """The refusal for `err` (its motions on the frame's 6n dofs): the members those motions bend, by their share of
-    each motion's strain energy, summed (a beam's `tag`, its first item when a tuple: a member's name)."""
+def _bent(motions, beams: list, kept: list) -> list:
+    """The members `motions` (columns on the frame's 6n dofs) bend, by their share of each motion's strain energy,
+    summed, largest first (a beam's `tag`, its first item when a tuple: a member's name)."""
     shares = np.zeros(len(kept))
-    for u in np.asarray(err.motions).T:
+    for u in np.asarray(motions).T:
         e = np.array([0.5 * float((T @ u[idx]) @ (kl @ (T @ u[idx]))) for T, kl, idx in kept])
         if e.sum() > 0:
             shares += e / e.sum()
@@ -232,11 +243,90 @@ def _ill(err: _Ambiguous, beams: list, kept: list) -> IllConditioned:
         if shares[b] <= 0:
             break
         tag = beams[b].tag
-        name = str(tag[0] if isinstance(tag, tuple) and tag else tag) if tag is not None else \
-            f"the member between frame nodes {beams[b].i} and {beams[b].j}"
+        name = _name(tag) if tag is not None else f"the member between frame nodes {beams[b].i} and {beams[b].j}"
         if name not in names:
             names.append(name)
-    return IllConditioned(names, err.low, err.high)
+    return names
+
+
+def _name(tag) -> str:
+    return str(tag[0] if isinstance(tag, tuple) and tag else tag)
+
+
+def _ill(err: _Ambiguous, beams: list, kept: list) -> IllConditioned:
+    """The refusal for `err` (its motions on the frame's 6n dofs), naming the members its motions bend."""
+    return IllConditioned(_bent(err.motions, beams, kept), err.low, err.high)
+
+
+class _Undecided(Exception):
+    """R2 fix A3: a load whose work on a free motion is over `DRIVEN` but within its reach of rounding: `motion` the
+    free motion it would drive and `response` its soft response (on the space it was given; mapped by its caller),
+    `work` and `bound` over the load's size."""
+
+    def __init__(self, motion, response, work, bound):
+        super().__init__("undecided")
+        self.motion, self.response, self.work, self.bound = motion, response, work, bound
+
+
+class Undecided(IllConditioned):
+    """R2 fix A3 (fix-A2-rereview C1, the controller's decision): a load whose work on a free motion is over `DRIVEN`
+    of itself but within `FREE_LEAK` times its own reach of rounding, so aicad can't tell whether it drives the
+    motion (a mechanism) or not: refused, coded `ill-conditioned` as its family, naming the load, the free motion and
+    the members the load bends. `loads` the batch's loads so refused (indices; `[0]` from `solve`)."""
+
+    def __init__(self, load: str, motion: str, members: list, work: float, bound: float, loads: list):
+        named = ", ".join(members[:3]) if members else "its members"
+        AicadError.__init__(
+            self, f"can't tell whether {load} drives a free motion (ill-conditioned): {motion}; the load works "
+                  f"{work:.1e} of itself on it, over aicad's {DRIVEN:g} for a drive, but rounding could put up to "
+                  f"{FREE_LEAK * bound:.1e} there from this load ({FREE_LEAK:g}x its reach, as it bends {named}): "
+                  f"square the load to it or hold the motion (a drive, a joint, a support) if it is meant to be "
+                  f"still, or give the slenderest of {named} a stiffer section or a shorter span",
+            source=caller_source())
+        self.members, self.low = list(members), None
+        self.work, self.bound, self.loads = work, bound, list(loads)
+
+
+_DOFS = ("slides along its x", "slides along its y", "slides along its z", "turns about its x", "turns about its y",
+         "turns about its z")
+
+
+def _load_words(load: dict) -> str:
+    """A load (node -> (6,)) in words: each node's force (N) and moment (N·m), with its direction."""
+    parts = []
+    for node, v in load.items():
+        v = np.asarray(v, float)
+        for vec, unit, scale, verb in ((v[:3], "N", 1.0, "along"), (v[3:], "N·m", 1e-3, "about")):
+            size = float(np.linalg.norm(vec))
+            if size > 0:
+                axis = ", ".join(f"{c:.3f}" for c in vec / size)
+                parts.append(f"{size * scale:.3g}{unit} at frame node {node} {verb} ({axis})")
+    return "the load (" + " and ".join(parts or ["nothing"]) + ")"
+
+
+def _motion_words(motion, springs: list, ks: list, n: int) -> str:
+    """A free motion (6n,) in words: the springs whose free dofs (zero in `ks`) it moves, largest first; else the
+    frame nodes that move most."""
+    u = np.asarray(motion, float)
+    top = max(float(np.abs(u).max()), 1e-300)
+    moved = []
+    for s, k in zip(springs, ks):
+        d = s.rows(n) @ u
+        for dof in range(6):
+            if float(np.asarray(k, float)[dof]) == 0.0 and abs(d[dof]) > 1e-3 * top:
+                name = _name(s.tag) if s.tag is not None else f"the spring between frame nodes {s.i} and {s.j}"
+                moved.append((-abs(d[dof]), f"{name} {_DOFS[dof]}"))
+    if moved:
+        return "the free motion where " + ", ".join(w for _, w in sorted(moved)[:3])
+    nodes = np.argsort(-np.abs(u.reshape(n, 6)).max(axis=1), kind="stable")[:3]
+    return "the free motion that moves frame nodes " + ", ".join(str(int(a)) for a in nodes)
+
+
+def _undecided(err: _Undecided, load: dict, springs: list, ks: list, beams: list, kept: list, n: int,
+               loads: list) -> Undecided:
+    """The refusal for `err` (its motion and response on the frame's 6n dofs)."""
+    return Undecided(_load_words(load), _motion_words(err.motion, springs, ks, n),
+                     _bent(np.asarray(err.response)[:, None], beams, kept), err.work, err.bound, loads)
 
 
 def _skew(r):
@@ -383,6 +473,8 @@ def _equilibrium(K, F, Z, Kref=None):
             got = _referenced(Kr, Z.T @ Kref @ Z, Fr, size)
         except _Ambiguous as err:  # its motions on the frame's dofs, for `solve` to name
             raise _Ambiguous(Z @ err.motions, err.low, err.high) from None
+        except _Undecided as err:  # its motion and response on the frame's dofs, for `solve` to name
+            raise _Undecided(Z @ err.motion, Z @ err.response, err.work, err.bound) from None
         if got is not None:
             x, motion = got
             if motion is not None:
@@ -432,17 +524,48 @@ def _relative_one(eigen, Fr, size):
 
 @dataclass
 class _Free:
-    """A reference's free motions: `Q` orthonormal columns (r, f) in displacement; `reach` rounding's reach on them,
-    ROUNDED over the next mode's scaled eigenvalue (0 with none)."""
+    """A reference's free motions: `Q` orthonormal columns (r, f) in displacement; for each load's reach of rounding
+    on them (`bound`, R2 fix A3), the reference's Jacobi scale `d` (r,), its soft modes above the free run (`soft`,
+    scaled eigenvectors (r, m), under `SOFT_KEEP` of the largest) and their eigenvalues over the largest (`rel`), the
+    softest of the rest over the largest (`tail`), and `spread`, the largest stretch of the scaled metric's free
+    motions into displacement (1/σ_min of their QR factor)."""
 
     Q: np.ndarray
-    reach: float
+    d: np.ndarray | None = None
+    soft: np.ndarray | None = None
+    rel: np.ndarray | None = None
+    tail: float = np.inf
+    spread: float = 0.0
 
-    def drives(self, Fr, size) -> bool:
-        """Whether a load (`Fr`, of size |F| `size`) drives them: its work on them over `DRIVEN` and `FREE_LEAK`
-        times rounding's reach, of its size."""
-        limit = max(DRIVEN, FREE_LEAK * self.reach) * size
-        return bool(self.Q.shape[1]) and float(np.linalg.norm(self.Q.T @ Fr)) > limit
+    def work(self, Fr) -> float:
+        """A load's work on the free motions (`Fr` on the reduced space): |QᵀF|."""
+        return float(np.linalg.norm(self.Q.T @ Fr)) if self.Q.shape[1] else 0.0
+
+    def bound(self, Fr) -> float:
+        """The work rounding can put on the free motions from this load: ε·spread·|y|, y = Σ_j v_j (v_jᵀF_s)/λ_j over
+        the modes above the free run (F_s = F/d; the modes past `SOFT_KEEP` bounded by the softest of them)."""
+        if not self.Q.shape[1]:
+            return 0.0
+        Fs = np.asarray(Fr, float) / self.d
+        y2 = float(np.sum(((self.soft.T @ Fs) / self.rel) ** 2)) if self.soft.shape[1] else 0.0
+        if np.isfinite(self.tail):
+            y2 += (float(np.linalg.norm(Fs)) / self.tail) ** 2
+        return ROUNDED * self.spread * float(np.sqrt(y2))
+
+    def response(self, Fr) -> np.ndarray:
+        """The load's response in the soft modes (on the reduced space, unscaled): what it bends, for a refusal."""
+        if self.soft is None or not self.soft.shape[1]:
+            return np.zeros_like(np.asarray(Fr, float))
+        return (self.soft @ ((self.soft.T @ (np.asarray(Fr, float) / self.d)) / self.rel)) / self.d
+
+    def verdict(self, Fr, size) -> str:
+        """A load's (`Fr`, of size |F| `size`): "undriven" while its work on the free motions is under `DRIVEN` of
+        its size; "driven" over that and over `FREE_LEAK` times its own reach (`bound`); else "undecided": rounding
+        could have put that work there, and aicad can't tell (R2 fix A3: never called undriven)."""
+        work = self.work(Fr)
+        if work <= DRIVEN * size:
+            return "undriven"
+        return "driven" if work > FREE_LEAK * self.bound(Fr) else "undecided"
 
 
 def _free_motions(K) -> _Free:
@@ -450,8 +573,8 @@ def _free_motions(K) -> _Free:
     its Jacobi-scaled eigenvalues over the largest, the free ones are the lowest run under `FREE_CUT` that a clear gap
     (`FREE_GAP`, each floored at `ROUNDED`) separates from the next mode up; with modes under the cut and no such gap,
     `_Ambiguous`. They are refined by two steps of inverse iteration shifted to the free run's top, so both solvers
-    land on the same motions (an eigenvector of the run carries rounding/(the next mode) of the soft modes, which no
-    refinement takes below that: `_Free.reach`)."""
+    land on the same motions (an eigenvector of the run carries rounding/(each soft mode) of the soft modes, which no
+    refinement takes below that: each load's reach, `_Free.bound`, R2 fix A3)."""
     d = np.sqrt(np.maximum(np.abs(np.diag(K)), 1e-300))
     Ks = K / d[:, None] / d[None, :]
     w, V = np.linalg.eigh(Ks)
@@ -459,7 +582,7 @@ def _free_motions(K) -> _Free:
     rel = w / top
     under = int((rel < FREE_CUT).sum())
     if not under:
-        return _Free(np.zeros((K.shape[0], 0)), 0.0)
+        return _Free(np.zeros((K.shape[0], 0)))
     floor = np.maximum(rel, ROUNDED)
     above = np.r_[floor[1:], np.inf]
     clear = [b for b in range(1, under + 1) if above[b - 1] >= FREE_GAP * floor[b - 1]]
@@ -476,7 +599,11 @@ def _free_motions(K) -> _Free:
             free = got
     except np.linalg.LinAlgError:  # an exactly singular shift: the eigenvectors stand
         pass
-    return _Free(np.linalg.qr(free / d[:, None])[0], ROUNDED / float(above[b - 1]))
+    Q, R = np.linalg.qr(free / d[:, None])
+    sigma = np.linalg.svd(R, compute_uv=False)
+    keep = int((rel[b:] < SOFT_KEEP).sum())
+    return _Free(Q, d, V[:, b:b + keep].copy(), floor[b:b + keep].copy(),
+                 float(floor[b + keep]) if b + keep < len(rel) else np.inf, 1.0 / max(float(sigma.min()), 1e-300))
 
 
 def _hold(K, Q):
@@ -497,10 +624,14 @@ def _referenced(Kr, Kref, Fr, size):
     """R2: `(x, None)`, `(None, motion)` (a free motion of the reference the load drives), or None when `Kr` is not
     positive definite off the reference's free motions (`_equilibrium` then classifies on `Kr` itself). The
     reference's free motions are held by a stiffness on them alone while solving (`_hold`), then taken out: the load
-    does no work on them, so the solution has none of them. `_Ambiguous` from the reference's classification."""
+    does no work on them, so the solution has none of them. `_Ambiguous` from the reference's classification;
+    `_Undecided` where the load's work on its free motions is within its reach of rounding (`_Free.verdict`)."""
     free = _free_motions(Kref)
     Q = free.Q
-    if free.drives(Fr, size):
+    verdict = free.verdict(Fr, size)
+    if verdict == "undecided":  # R2 fix A3: rounding could carry this work: refused, never called undriven
+        raise _Undecided(Q @ (Q.T @ Fr), free.response(Fr), free.work(Fr) / size, free.bound(Fr) / size)
+    if verdict == "driven":
         return None, Q @ (Q.T @ Fr)
     try:
         x = _spd_solve(_hold(Kr, Q), Fr)
@@ -702,6 +833,9 @@ def solve(frame: Frame, fixed: dict, loads: dict, *, passes: int | None = None) 
             return _equilibrium(K, F, Z, Kref)
         except _Ambiguous as err:  # R2 fix A2: no clear gap on the reference: refused, naming what it bends
             raise _ill(err, frame.beams, kept) from None
+        except _Undecided as err:  # R2 fix A3: a drive within the load's reach of rounding: refused, never guessed
+            raise _undecided(err, loads, frame.springs, [s.k for s in frame.springs], frame.beams, kept, n,
+                             [0]) from None
 
     u, motion = balance(space(engaged))
     if motion is not None:  # held by every contact it has and still free: a mechanism
@@ -783,10 +917,11 @@ class Linear:
     free motion a load drives is a mechanism (`Unsolved`, or with `keep=True` that load's `modes` entry, the others
     solved); where the band end's own stiffness is not positive definite off the reference's free motions (a member
     band zeroing a stiffness), the relative cut on it decides each load not driven, as `_equilibrium` does, so a
-    load's verdict is its own, never its batch's. Without springs, no reference: the relative cut, as `solve`. A
-    Cholesky that did not throw is never taken as proof (`_spd_solve`'s pivot test). Out of `tip_ok`'s range (springs
-    near zero, 1e-12 of typical, or far over `RIGID`, 1e15) the two solvers may differ on a verdict: both are then
-    reading rounding."""
+    load's verdict is its own, never its batch's. A load whose work on a free motion is within its own reach of
+    rounding (R2 fix A3: `_Free.verdict`) is refused (`Undecided`), naming it. Without springs, no reference: the
+    relative cut, as `solve`. A Cholesky that did not throw is never taken as proof (`_spd_solve`'s pivot test). Out
+    of `tip_ok`'s range (springs near zero, 1e-12 of typical, or far over `RIGID`, 1e15) the two solvers may differ on
+    a verdict: both are then reading rounding."""
 
     def __init__(self, frame: Frame, fixed: dict):
         _checked(frame)
@@ -880,7 +1015,8 @@ class Linear:
         """Each load (node -> (6,)) solved with the springs at their own `k`, or at `ks` (a (6,) beside each), and the
         members' reduced stiffness `A` (`members()`: a band's end; its `kept` the beams' own, for their energies). A
         load that drives a free motion raises `Unsolved`, or with `keep` is marked in `modes` (its readings NaN) and
-        the rest solved; a reference with no clear gap raises `IllConditioned`."""
+        the rest solved; a reference with no clear gap raises `IllConditioned`, and a load whose drive is within its
+        reach of rounding raises `Undecided` (R2 fix A3), keep or not, naming the first such load (`loads` all)."""
         n, r = self.n, self.Z.shape[1]
         kvec = self._kvec(ks)
         base = self.A if A is None else A
@@ -899,8 +1035,16 @@ class Linear:
             else:
                 free = self._classified(ks)
                 Q = free.Q
+                verdicts = [free.verdict(Fr[:, c], sizes[c]) for c in range(len(loads))]
+                undecided = [c for c, v in enumerate(verdicts) if v == "undecided"]
+                if undecided:  # R2 fix A3: refused, naming the first, whatever its batch-mates read
+                    c = undecided[0]
+                    err = _Undecided(self.Z @ (Q @ (Q.T @ Fr[:, c])), self.Z @ free.response(Fr[:, c]),
+                                     free.work(Fr[:, c]) / sizes[c], free.bound(Fr[:, c]) / sizes[c])
+                    raise _undecided(err, loads[c], self.springs, list(kvec.reshape(-1, 6)), self.frame.beams,
+                                     self.kept, n, undecided)
                 for c in range(len(loads)):
-                    if free.drives(Fr[:, c], sizes[c]):
+                    if verdicts[c] == "driven":
                         self._mark(Q @ (Q.T @ Fr[:, c]), modes, c, keep)
                 live = [c for c in range(len(loads)) if modes[c] is None]
                 if live:

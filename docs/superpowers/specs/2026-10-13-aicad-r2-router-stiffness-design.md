@@ -109,7 +109,7 @@ That is the check the agent needs: it names what to change (the stickout, then t
 - **One loop, derived, not named.** The agent names the tip and the work. aicad finds the structural loop between them (ISO 230-1's term) in the connection graph, reading through sub-assemblies as `belt_ok`'s frame rule already does. No internals need exporting.
 - **One solver.** E1's frame model gains a spring element. `holds` and the tip check share it, so they can't disagree.
 - **Joints are springs with bands.** Rigid and pinned stay, but only as outer sanity bounds. Play is a dead band, reported apart from compliance, in ISO's vocabulary.
-- **Every number says what it is:** sourced, derived, unverified, typical, placeholder, given (the agent's), bounded (rigid to pinned, not modelled) or omitted. Each result counts them.
+- **Every number says what it is:** sourced, derived, unverified, typical, placeholder, given (the agent's), bounded (not modelled: rigid at its stiff end, EN 1993-1-8's nominally pinned limit at its soft end, pinned only in the outer bound; R2 fix C) or omitted. Each result counts them.
 - **Two thresholds per lint.** Below "recommended" warns; below "feasible" errors. Where a source gives only one column, the lint has only that line.
 - **Verify, don't search.** aicad checks the build and service states the agent declares. It proposes a state only from blockers `reach` already names, and only after the proposal passes the same checks.
 
@@ -127,12 +127,12 @@ The frame solver (`structure/frame.py`) solves Timoshenko members and constraint
 - **One block's moments:** k_pitch ≈ k·L_b²/12, band from the 32.4mm body to the 45.4mm block (the fact-check); k_roll ≈ k·r², r ≈ M0X/C0. Derived, unverified.
 - **Several blocks on one plate need no formula of their own:** the solver sums them (K = Σ Tᵀ·k·T), so unequal spacing and a single rail come out of one model.
 - **Along the rail:** free. The drive holds it.
-- **Preload range:** each block's load is computed. Where a preload is stated (Z1: 0–0.02·C), beyond 2.8·P0 (THK) it warns `preload-exceeded` and its soft end takes the clearance curve (THK's 4.5× softer at zero clearance). Not for Z0: it is "reduced play to very light preload", P0 ≈ 0, and Hiwin's 63 N/µm is already Z0's stiffness (×4.5 would turn X's 4.50µm into 20.3µm). The router's blocks carry at most 37N each.
+- **Preload range:** each block's load is computed. Where a preload is stated, beyond 2.8·P0 (THK) it warns `preload-exceeded`. P0 is read by series and class, each Hiwin range at its top (R2 fix B, T2 I4): MGN Z1 and HG Z0 0.02·C, HG ZA 0.07·C, ZB 0.1·C; a block of your own in another class 0.02·C, assumed. As built its soft end does not take the clearance curve (THK's 4.5× softer at zero clearance): the warning says the band does not carry it (R2 fix B removed `clearance_softened` rather than wire it; a departure for the Outcome). Not for Z0: it is "reduced play to very light preload", P0 ≈ 0, and Hiwin's 63 N/µm is already Z0's stiffness (×4.5 would turn X's 4.50µm into 20.3µm). The router's blocks carry at most 37N each.
 - **Unbranded blocks** (`preload="unbranded"`): Hiwin Z0 stiffness with ZF's 4–10µm clearance, labelled "unbranded: no measured data".
 
 **The drive: a ball-screw pair along its slide.** A `mech.BallScrewPair` that drives a `Slide` becomes an axial spring between the nut's part and the fixed support's part, by THK's and Hiwin's series 1/K = 1/Ks + 1/Kn + 1/Kb + 1/Kc:
 - **Ks** at the pose: A·E/(1000·a) on the root diameter, a the fixed bearing to the nut, so softest at the far end. Fixed–fixed has its own form.
-- **Kn** by Hiwin's M39 for a nut with play, 0.8·K·(Fa/0.28C)^(1/3), at the cut's own axial force, as R1's research defaults table chose. The research's 46–100 N/µm over 50–500N rests on Hiwin 12-4B1's K 182 N/µm; the catalogue's TBI 255 N/µm is 1.40× it and has no stated basis. So the soft end takes K 182 and the stiff end the catalogue's 255: 33.4–53.9 N/µm at 30N, 26.5–42.8 at 15N (the feasibility study, §1.2). The term is about 2µm either way.
+- **Kn** by Hiwin's M39 for a nut with play, 0.8·K·(Fa/0.28C)^(1/3), at the cut's own axial force, as R1's research defaults table chose. The research's 46–100 N/µm over 50–500N rests on Hiwin 12-4B1's K 182 N/µm; the catalogue's TBI 255 N/µm is 1.40× it and has no stated basis. So the soft end takes K 182 and the stiff end the catalogue's 255: 33.4–53.9 N/µm at 30N, 26.5–42.8 at 15N (the feasibility study, §1.2). As built each maker's K is read at its own C (R2 fix B, T2 I1: Hiwin's 182 at its 5.59kN, TBI's 255 at its 8.85kN): 39.05–46.84 N/µm at 30N. The term is about 2µm either way.
 - **Kb:** the support's rigidity (BK10 65 N/µm, THK, sourced).
 - **Kc:** the coupler's torsional stiffness reflected through the lead, k_θ·(2π/l)² (derived). The router's 25mm slit (380 N·m/rad) gives 938 N/µm on its 4mm lead; Misumi's blue jaw (16 N·m/rad) gives 39, as soft as the screw.
 - **Kh, the nut's bracket,** appears in no catalogue: the nut's part is on the loop, so the frame supplies it.
@@ -140,7 +140,7 @@ The frame solver (`structure/frame.py`) solves Timoshenko members and constraint
 - **Play:** the nut's (0.05mm on a rolled 1204, R1's data) is a dead band along the axis.
 
 **The tool end.**
-- **The cutter** (R1's `EndMill`): a carbide rod from the collet nut's face to the tip, E 600GPa (Mitsubishi Materials; carbide 530–700GPa), banded by how much of it is fluted. The stiff end is a stepped rod: the exposed shank at its own diameter, the flutes at 0.8·D (derived). The soft end is the whole stickout at 0.7·D (MMC as R1 read it). Both are labelled, MMC's figure is noted as a 4-flute end mill's, and the test that settles it is named: a dial at the tip. On the #201 45.5mm out at 30N that is 21.8–81.9µm.
+- **The cutter** (R1's `EndMill`): a carbide rod from the collet nut's face to the tip, E 600GPa (Mitsubishi Materials; carbide 530–700GPa), banded by how much of it is fluted. The stiff end is a stepped rod: the exposed shank at its own diameter, the flutes at 0.8·D (derived). The soft end is the whole stickout at 0.7·D (MMC as R1 read it). Both are labelled, MMC's figure is noted as a 4-flute end mill's, and the test that settles it is named: a dial at the tip. On the #201 45.5mm out at 30N that is 21.8–81.9µm. As built (R2 fix B, the controller's decision on T3 I2) the band follows the flute count: under 4 flutes the soft end takes the feasibility study's 0.6·D, labelled assumed, so the #201's three flutes read 21.8–152µm and the Onsrud 63-620's one 7.63–56.9µm, at 30N.
 - **How deep a cutter sits.** An ER collet gets `insert_min`, ⅔ of the collet's length (12mm for an ER11: REGO-FIX, "never … less than 2/3 of the collet bore length"). `EndMill(insert=)` past the collet's length asks for the spindle's bore (`Spindle(..., bore=)`) or refuses, naming it; the refusal says "inside the collet or the spindle's bore". The #201 already stands at its least sourced stickout (the full 18mm collet), so a shorter stickout means a shorter catalogue cutter.
 - **The spindle's nose, collet included:** `Spindle(..., stiffness=<N/µm>)` (given), a radial spring at the nose. When absent the spindle is rigid from its clamp band to its nose and the term is omitted with its break-even: "passes if the spindle's nose is over 0.8 N/µm: `Spindle(..., stiffness=)`". The NTN 7005's 222.8 N/µm is a bearing, not a spindle: printed as context, never used. A spindle on the loop is no longer refused.
 - **The clamp** (cradle and caps) is a `joint()` and stays rigid, named. A grip or slip rating needs a friction figure the research lacks (§10).
@@ -171,12 +171,12 @@ Each screw group E1 recognises gets a rotational stiffness band. Rigid and pinne
 | end tap, 40/45-series M8 | rigid below M_dec, then 10 | 3–30 | unverified |
 | joining plate, ≥ 2 T-nuts a leg | Σk_s·r² per leg, k_s 20kN/mm | k_s 10–35, valid below slip | unverified at M5 |
 | diagonal brace at a | k_b·a²/2 | its end connections in series | derived |
-| a rail on T-nuts | rigid (its stiff end) | rigid to pinned | bounded, not modelled |
+| a rail on T-nuts | rigid (its stiff end) | rigid to pinned | bounded, not modelled (as built: the rail goes into the extrusion its T-nuts sit in, rigid, as a rail into its bed; its band not priced, a carry-over) |
 
 - **A bracket's row is its own series** (its screw and size), not its profile's.
-- **A single bracket in a member's torsion turns about its own leg's screw,** a friction pivot. With no torque stated its row has no basis: the pinned bound prints "a mechanism" and the verdict is a straddle, not a number (the weak router: 332µm at 1.8 kN·m/rad, 853 at 0.7).
+- **A single bracket in a member's torsion turns about its own leg's screw,** a friction pivot. With no torque stated its row has no basis: the pinned bound prints "a mechanism" and the verdict is a straddle, not a number. As built (R2 fix C, G1) its torsion takes the out-of-plane placeholder, 0.25× in plane at the centre, 1× at the stiff end, pinned at the soft; the weak router, its beam on its two single brackets alone, reads along Y 1.12e3µm at the stiff end (it fails there), a mechanism at the soft end and 6.16e3µm at the centre.
 - **A single bracket in the tool's moment path is named** whatever the verdict (`single-bracket`, a warning). Where the band straddles, the message asks for a brace, a joining plate or a second bracket, each a row the model can price.
-- **A screw group E1 can't classify** keeps E1's rigid and pinned as its band, labelled "bounded, not modelled". Examples are a stubby part's group, or an angle whose other leg is no beam: the router's machined foot angles. The research's EC3 component method with the aluminium lip coefficient (0.25, band −60/+30%) is calibrated on T-stubs, and no test anchors a machined angle, so it is not used; a derived 3.6–12.2 kN·m/rad says the router's feet sit near pinned, and a straddle on these joints honestly says "stiffen it or test it".
+- **A screw group E1 can't classify** is labelled "bounded, not modelled": rigid at its stiff end, and at its soft end EN 1993-1-8's nominally pinned limit, S·L/(E·I) = 0.5 over the member it joins (typical), never rigid at its soft end and never pinned inside the band; E1's pinned stays the outer bound only (R2 fix C, the controller's decision on T4 I3 and T7 I1; about a member's own torsion the limit is aicad's extension, EC3 classifying bending only). Examples are a stubby part's group, or an angle whose other leg is no beam: the router's machined foot angles. The research's EC3 component method with the aluminium lip coefficient (0.25, band −60/+30%) is calibrated on T-stubs, and no test anchors a machined angle, so it is not used; a derived 3.6–12.2 kN·m/rad says the router's feet sit near pinned, and a straddle on these joints honestly says "stiffen it or test it".
 
 ## 3. Members the beam can't read
 
@@ -209,6 +209,17 @@ Each screw group E1 recognises gets a rotational stiffness band. Rigid and pinne
 cut = cutting_force("hardwood", self.x.cutter, fz=0.04*mm, ap=2.5*mm, ae=6.35*mm)   # R1: prints its spread
 yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=CUT, within=0.1*mm, by=[self.x.travel, self.y.travel, self.x.ztravel])
 ```
+
+As built (R2 fix B2, G1), the signature is `tip_ok(tip, work, *, load, within=None, k=None, by=(), at=None, torque=None, cut=None, name=None)`. `cut=` takes a `Cut` beside a force: the loop is held at the force (or at the cut's mean where that is more: a frame whose modes sit under tooth passing responds to the mean) and the cutter alone is read at the cut's peak, on one effective tooth when fz is under twice the runout. The runout is `cutting_force(..., runout=)`, else the spindle's listed one (`spindle=`: the DC52's 0.05mm), else R1's 30µm, assumed. The router's two checks (its `tip_cut`):
+
+```python
+wood = cutting_force("hardwood", self.end_mill, fz=self.fz, ap=2.5*mm, ae=self.end_mill.d, spindle=self.x.spindle)
+aluminium = cutting_force("aluminium_6061", self.end_mill, fz=self.fz, ap=0.5*mm, ae=self.end_mill.d, spindle=self.x.spindle)
+yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=CUT, cut=wood, within=0.1*mm, by=[x, y, z], name="tip_ok wood")
+yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=15*N, cut=aluminium, within=0.025*mm, by=[x, y, z], name="tip_ok aluminium")
+```
+
+The aluminium point takes the same peak rule as wood (the controller's decision after Batch B): a 6061 full-width slot 0.5mm deep (the R1 research's) at the router's feed, 0.04mm a tooth on the Onsrud 63-620.
 
 Named like `belt_ok` and `feet_ok`: one check, a verdict and its reasons.
 
@@ -250,9 +261,9 @@ Named like `belt_ok` and `feet_ok`: one check, a verdict and its reasons.
 - **the first mode,** one more solve: Rayleigh's quotient on the static shape under the moving parts' masses (their `mass`). It is an upper bound, so `low-first-mode` warns only when even it is under 30Hz (the research's flag). Dunkerley's lower bound and chatter wait (§10).
 
 **The verdict:**
-- **"fails even at the stiff end"** fails the check. It names the top term and what halving it gives.
+- **"fails even at the stiff end"** fails the check. It names the top term and its fix (as built: "the top term is <term>: <fix>").
 - **"passes even at the soft end"** passes. It still names the omissions with their break-evens in the same line.
-- **"straddles"** passes with `stiffness-straddles`, as E1's `fixity-decides` does. It names the **deciding terms**: each uncertain term is moved alone across its band, and the ones whose swing crosses the target are listed, ranked by swing, the top few printed. When no single term crosses it, the line says "the combination decides" and lists the largest swings (the usual wood case under the banded cutter). Each comes with its fix (a priced design move: a shorter stickout, a second bracket, a brace, twin beams, a closed section, a second rail, fixed–fixed screw supports) and its test (the measurement that would settle it).
+- **"straddles"** passes with `stiffness-straddles`, as E1's `fixity-decides` does. It names the **deciding terms**: each uncertain term is moved alone across its band, and the ones whose swing crosses the target are listed, ranked by swing, the top few printed. When no single term crosses it, the line says "the combination decides" and lists the largest swings (the usual wood case under the banded cutter). As built (R2 fix D, the controller's decision on T7 I6) `decides:` names instead the smallest set of terms whose stiff ends, the rest at their soft ends, settle the verdict at every pose: each term alone, then pairs and threes of the six that lower the soft end most; with none, "no set of up to three settles it" and the test of the loop itself (a dial at the tip). Each comes with its fix (a priced design move: a shorter stickout, a second bracket, a brace, twin beams, a closed section, a second rail, fixed–fixed screw supports) and its test (the measurement that would settle it).
 
 ```
 tip_ok straddles: along x at x 0, y 0, z -40: 0.21–0.92 N/µm (33–140µm at 30N) against 0.30 (0.1mm at 30N, stated)
@@ -269,12 +280,13 @@ tip_ok straddles: along x at x 0, y 0, z -40: 0.21–0.92 N/µm (33–140µm at 
   first mode along x ≤ …Hz (Rayleigh, an upper bound)
 ```
 
-(Illustrative: from the hand budget, not pinned.)
+(Illustrative: from the hand budget, not pinned. The router's real report at R2 fix G2 is quoted in `aicad help stiffness`, `stiffness_help.SAMPLE`, which `tests/test_r2_weak_router.py` holds to the build.)
 
 **Errors,** at the line:
 - `bad-check-args`: no target; a tip that isn't a tip port; a `work` the tip's motions don't move relative to.
 - `bad-load`: a loop that doesn't close, naming where the graph stops. Examples are a carriage on no rail, or a slide with no drive: "x is held along its rails by nothing: declare its drive (`mech.BallScrewPair`)".
 - A belt-driven slide on the loop is refused for now, naming §10.
+- `ill-conditioned` (R2 fix A2, A3, A4): aicad can't tell a free motion from a soft one, so it refuses rather than guess. One code, three cases: the frame's softest motions under 1e-13 of its stiffest with no 1000× gap; a load whose work on a free motion is over 1e-6 of itself but within 10× its own reach of rounding (per load); a load under 1e-6 whose reach of rounding is over the cap of 1e-5 (capped: `Undecided`). Each names the motion and the members it bends, and the fix (hold the motion, square the load where it is meant to run free, or a stiffer section). Met inside a straddle's search for its deciding set, it never aborts a check whose verdict is decided: `decides:` says it can't tell.
 
 ## 5. What `holds` gains
 
@@ -371,8 +383,8 @@ yield reach(self.y.plate.cscrews0, without=[self.y.spoil], at=self.y.travel.to(1
 
 **`examples/router`:**
 - **`tip_ok`** at its stated 30N against a stated wood tolerance (0.1mm), over the 9 poses. Expected from the hand budget under the banded cutter: X straddles on the cutter and the feet; Y straddles on the cutter (the spindle's break-even 0.59–0.79 N/µm); Z passes. The example takes the move the check names and says why in its docstring, keeping the before and after.
-  - The #201 cannot sit deeper on sourced data: it already stands at the full 18mm collet, and past it the shank enters the DC52's bore, whose depth no drawing gives. So the stickout move is a shorter catalogue cutter, the LMT Onsrud 63-620 (1/4in, 3/8in flute, 2in long, single-flute upcut: Penn Tool, labelled typical, its `cutting_force` restated for one flute), standing 32.8mm out (×0.375 the term), or `insert=` with a measured bore.
-- **A second `tip_ok`** at the research's aluminium point (0.025mm at 15N), after the stickout fix. It shows the feet deciding under every cutter reading, and the example either stiffens them (a gusset, or a face-to-face foot the model reads) or states "test it", saying why. `play-exceeds` fires there (60–70µm of play against 25); the docstring says the firmware takes the nut's play out.
+  - The #201 cannot sit deeper on sourced data: it already stands at the full 18mm collet, and past it the shank enters the DC52's bore, whose depth no drawing gives. So the stickout move is a shorter catalogue cutter, the LMT Onsrud 63-620 (1/4in, 3/8in flute, 2in long, single-flute upcut: Penn Tool, labelled typical, its `cutting_force` restated for one flute), standing 32.8mm out (×0.375 the term; as built ×0.35 at the stiff end, ×0.375 at the soft, both under 4 flutes), or `insert=` with a measured bore.
+- **A second `tip_ok`** at the research's aluminium point (0.025mm at 15N), after the stickout fix. It shows the feet deciding under every cutter reading, and the example either stiffens them (a gusset, or a face-to-face foot the model reads) or states "test it", saying why. `play-exceeds` fires there (60–70µm of play against 25); the docstring says the firmware takes the nut's play out. As built (R2 fix G1, the controller's decision on T8 I3) the play is 56µm (the nut's 50, the guides' Z0 3 + 3), and the allow's reason says a preloaded (double-nut) SFU1204 takes it out: firmware backlash compensation acts on commanded reversals only, never where the cut reverses its force on the nut.
 - **`holds`** no longer vacuous along X.
 - **The CNC lints** on every machined part, each fixed or allowed with a reason. The known ones are the BK10's M6 at 1.25×D (deeper taps or longer screws), the blind M3 rail taps drilled to their thread's end, the base's 0.076mm walls beside its M5 and M6 taps, and X's motor plate's two 27.4° knife edges.
 - **Every carriage screw** reached in a verified state: the 16 M3 under each moving plate, Y's under the spoilboard, X's under the Z stage (`without=[self.x.z]`), Z's under the caps and spindle.
@@ -384,6 +396,8 @@ yield reach(self.y.plate.cscrews0, without=[self.y.spoil], at=self.y.travel.to(1
 - Z runs on one MGN12 rail.
 
 It builds with today's aicad (the feasibility study: 155 checks, 76.8s cold, 192 code lines, 90 of them copies of `Stage` and `Router` that a rail-offsets parameter on `lib/stage.py` and a beam-joint method on `Router` bring to about 90). It **fails even at the stiff end**: at 30N along Y, Z mid, the beam's torsion alone is 400–600µm (J 0.10–0.15 of its 8.89cm⁴, G 26GPa); the single brackets in the beam's torsion add 332µm at 1.8 kN·m/rad and 853 at 0.7 (a friction pivot: §2); X's single rail rolls 200µm; Z's rolls 15–17µm. A test then applies the research's design moves one at a time, each moving the verdict: a joining plate or a second bracket at each corner, then twin beams 100mm apart (restoring X's second rail, one on each), then two Z rails. That is the "replace rotations with axial paths" story the research ends on.
+
+As built (R2 fix G1; the figures are fix-G1-report's, at 30N along Y against 0.1mm, the router's wood cut): the weak router is `examples/router/variants/weak_router.py`, its beam on its two single brackets alone (its inherited end screws removed, T8 I1). It fails even at its stiff end, 1.12e3µm, the brackets x.br_r–x.mplate its top term (left–x.br_l, the Bracket–TNut joints, x.bed and the rails after); at its soft end both pivots are pinned and the beam rolls on them, a mechanism. `TwoZRails` reads 1.1e3µm, still the brackets; the router passes, 30.7 to 88.9µm. The test swaps whole designs (the weak router, Z on two rails, the router), not each move in turn (Decision 7's carry-over). The router itself (the Onsrud 63-620 at 0.04mm a tooth, its cutter read at the cut's peak on the DC52's listed 0.05mm runout): wood X straddles 34.7–186µm (the left upright's plate band and the cutter settle it together), Y passes, Z straddles 23.7–101µm (the base's plate band settles it, 1µm over on a band edge); every aluminium axis straddles. Against the R2 baseline probe's own model (X 57, Y 38, Z 26µm at 30N) all three lie inside the wood bands.
 
 **Help and skills:**
 - **`aicad help stiffness`** (MCP `aicad://reference/stiffness`):

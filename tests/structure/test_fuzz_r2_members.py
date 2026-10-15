@@ -271,7 +271,10 @@ def _necked_faces(draw):
         holes.append(("tiny" if kind == "tiny" else kind, r, length, cx, cy, *more))
     assume(all(math.hypot(a[3] - b[3], a[4] - b[4]) > a[1] + a[2] / 2 + b[1] + b[2] / 2 + 0.05
                for i, a in enumerate(holes) for b in holes[i + 1:]))
-    quaternion = st.tuples(*[st.floats(-1.0, 1.0)] * 4).filter(lambda q: sum(x * x for x in q) > 0.01)
+    # each component rounded to 1e-9 (R2 fix H1): a rotation with ~1e-215 entries makes OpenCascade's section lose its
+    # hole (OCCT-063, unreached by any build), which this property is not about
+    quaternion = st.tuples(*[st.floats(-1.0, 1.0).map(lambda x: round(x, 9))] * 4).filter(
+        lambda q: sum(x * x for x in q) > 0.01)
     turn = draw(st.one_of(st.none(), quaternion))
     return g, L, H, n, tuple(holes), t, turn
 
@@ -317,6 +320,7 @@ def _necked_truth(g, L, H, n, holes, t) -> list:
 @example((6.0, 14.0, 16.0, 4.0, (("ellipse", 0.4943541779997582, 0.0, 14.0, 0.0, 0.4404524112915817, 1.708, False),),
           2.6, None))  # I6: OCCT-062's ellipse, walls 2.6
 @example((6.0, 14.0, 16.0, 4.0, (("ellipse", 0.9, 0.0, -13.0, 2.0, 0.5, 0.3, True),), 1.5, None))
+@example((1.0, 8.0, 10.0, 1.0, (("circle", 1.0, 0.0, -4.05, 0.0),), 1.0, (0.0, 1.0, 0.0, 0.0)))  # OCCT-063's draw, rounded
 @given(_necked_faces())
 def test_a_necked_or_small_bored_faces_core_is_the_true_core(drawn):
     """R2 fix C3: against an independent truth, a dumbbell's core is right however its walls meet its neck (I1: the

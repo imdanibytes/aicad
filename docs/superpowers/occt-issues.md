@@ -764,6 +764,19 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Upstream:** not a defect by the letter of the documentation (a compound is not a solid); at most a documentation note that a compound's solids are not read.
 - **Repro test:** `tests/occt/test_occt_052.py`: the box alone, placed, and in a compsolid read the vertex inside (0, the control); in a compound (alone, placed, with another solid) it reads outside, 4.0, either argument order; a 2mm cube inside it reads 3.0 against the compound. Its failure names `_gap` and `_touched_end` to re-check. aicad's guard: `tests/mech/test_fuzz_w1_seated.py`.
 
+### OCCT-063: `BRepAlgoAPI_Common` of a solid turned by a rotation with ~1e-215 entries and a plane loses the section's hole
+
+- **Operation / API:** `BRepAlgoAPI_Common(solid, plane face)` on a solid placed by `BRepBuilderAPI_Transform(shape, trsf, True)`, `trsf.SetRotation(gp_Quaternion(0, 1, ε, ε))` normalised (a half turn about y, its other components ε of 1e-300 to 1e-200), as `kernel/sections.py` `slice_regions` slices a member.
+- **Class:** wrong geometry (silent).
+- **Symptom:** the section of a 20 x 10 x 10 box with a Ø2 hole through it, cut at mid-height, is one face with one wire, 200mm², the hole lost; with ε 0, 1e-100 or 1e-20 it has its two wires and 196.8584mm². The moved solid itself is valid, 7 faces and its 1968.584mm³ either way.
+- **Trigger:** found by R2 fix H1's fuzz-profile run of `tests/structure/test_fuzz_r2_members.py::test_a_necked_or_small_bored_faces_core_is_the_true_core`: a dumbbell with an r1 hole, prism turned by the drawn quaternion (0, 1, 2.0244e-215, 2.0244e-215), sliced: the section read no hole and its core 96.0 where the true core is 83.43. The same at 33cb621a (before H1), so not H1's; Hypothesis had not drawn it before.
+- **Cause:** unknown (denormal-scale entries in the rotation; the boolean's classification of the hole's cylinder against the plane goes wrong).
+- **aicad's handling:** none: no build is known to make such a rotation (aicad's placements turn by angles, whose sines are 0 or far above 1e-200). The fuzz property draws its quaternion components rounded to 1e-9 (R2 fix H1), so it tests sections, not this. Open.
+- **Status:** open (unreached).
+- **Found:** R2 fix H1 (2026-10-15).
+- **Upstream:** candidate for upstream report (a box with a hole and one rotation, pure OCP).
+- **Repro test:** `tests/occt/test_occt_063.py`: at ε 2.0244e-215 and 1e-300 the section has one wire and 200mm²; at ε 0 and 1e-100 two wires and 196.8584mm².
+
 ## H. Curves
 
 ### OCCT-040: `GeomAPI_Interpolate::Load(..., Scale=True)` rescales unit end tangents unevenly
@@ -973,3 +986,4 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-060 | `MakeOffset(...).Perform` segfaults on any inward offset of a one-edge circle of r ≤ 1, on its own plane or turned over (a printed bar's Ø2 bore) | native crash | handled (avoided) | `test_occt_060.py` (aicad's guard: `tests/structure/test_r2_core.py`) |
 | OCCT-061 | `MakeOffset(Intersection)` past a dumbbell's neck, on its plane turned over, is done with one self-crossing loop (−9% to −18%) | wrong geometry (detected) | handled (avoided) | `test_occt_061.py` (aicad's guard: `tests/structure/test_r2_core.py`) |
 | OCCT-062 | `BRepAlgoAPI_Cut` segfaults or hangs cutting a small grown one-edge ellipse (`MakeOffset`'s offset curve) from a rectangle | native crash | handled (avoided) | `test_occt_062.py` (aicad's guard: `tests/structure/test_r2_core.py`) |
+| OCCT-063 | `BRepAlgoAPI_Common` of a solid turned by a rotation with ~1e-215 entries and a plane loses the section's hole (200mm² for 196.86) | wrong geometry (silent) | open (unreached) | `test_occt_063.py` |

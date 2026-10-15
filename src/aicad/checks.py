@@ -746,7 +746,8 @@ class Reach(Declaration):
     `AnyOf` (E1: each screw reachable in one of its positions at least); `without` the children left out of the
     tool's way (E1: a cover off; never a target's own holder), in the order they come off (R2: each one's own
     screws reached and its straight way out verified, `kernel.states`); `out` the directions declared for some of
-    them; `cables` whether the cables are in the tool's way (False: fitted last and pushed aside, left out). Measured on the placed assembly (`kernel.access`)."""
+    them; `cables` whether the cables are in the tool's way (False: fitted last and pushed aside, left out).
+    Measured on the placed assembly (`kernel.access`)."""
 
     targets: tuple = ()
     tool: object = None

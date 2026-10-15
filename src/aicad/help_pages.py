@@ -100,9 +100,10 @@ _LINES = (
     "  contacts' normals and the six axes); what is held to it by joint() alone comes off with it:",
     "    " + STATES_EXAMPLE,
     "  out={part: \"+z\"} declares a part's way out, in this assembly's axes; none clear fails no-straight-escape",
-    "  (it may still come out on a bent path: declare out=). A failing reach offers the state that passes, the",
-    "  parts in the way taken off first (reach(..., without=[self.over, self.lid]) clears it, verified: ...): paste",
-    "  it, or drive the screw before those parts go on.",
+    "  (its fix a state that passes, what is in the way off first, verified, or else the part to change). A",
+    "  failing reach offers the state that passes, the parts in the way taken off first (reach(...,",
+    "  without=[self.over, self.lid]) clears it, verified: ...): paste it, or drive the screw before those parts go",
+    "  on. A part a target screw is driven into is never taken off (the screw would hold nothing).",
 )
 
 

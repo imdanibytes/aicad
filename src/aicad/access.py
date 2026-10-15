@@ -15,7 +15,7 @@ tilt that far (a ball-end key, Wera's 25deg).
     yield reach(self.plate.motor_screws, at=slide.to(0 * mm))    # with the carriage lowered (mech.Slide)
     yield reach([self.coupler.set_a, self.coupler.set_b])        # a port's screw, along its frame
     yield reach(self.tray.board_screws, without=[self.cover])    # with the cover off (E1), verified (R2)
-    yield reach(self.plate.cscrews0, without=[self.cap_a, self.spindle], out={self.spindle: "+z"})  # in order (R2)
+    yield reach(self.bracket.screw, without=[self.over, self.lid], out={self.lid: "+x"})  # off in order (R2)
     yield reach(self.bed.screws, at=any_of([y.to(-145 * mm), y.to(145 * mm)]))  # each in one position at least
 
 Pure Python: never imports OCP or `aicad.kernel`."""
@@ -265,8 +265,10 @@ def reach(holes, tool=None, room=None, *, at=None, without=None, out=None, desk=
     what remains) are reached with the earlier ones off, and it sweeps straight out, its own extent plus 5mm, along
     `out={part: "+z"}` (a direction in this assembly's axes) or the first clear of its screws' axes, its contacts'
     normals and the six axes; the parts held to it only by joint() come off with it. No straight way out fails
-    `no-straight-escape` (it may still come out on a bent path: declare `out=`). A failure in the full assembly
-    offers the parts in the way taken off first, once that state passes. A machine standing on feet (`aicad.parts.Foot` below this assembly) stands on a
+    `no-straight-escape`, its fix a state that passes (what is in its way taken off first, verified), else which part
+    to change. Never the part a target screw is driven into (the screw would hold nothing). A failure in the full
+    assembly offers the parts in the way taken off first, once that state passes (the desk included). A machine
+    standing on feet (`aicad.parts.Foot` below this assembly) stands on a
     desk (A1): a tool reaching below the plane under its lowest foot (the feet taken to point down: the plane is
     level) is blocked by it ("drive it from above, or at the bench before the machine stands"); `desk=False` leaves
     it out, for a screw driven at the bench, and the check says so. Cables (`aicad.parts.Cable`, a drag chain's

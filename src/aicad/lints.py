@@ -226,11 +226,12 @@ for _info in (  # R2 spec §6: the CNC lints from features (`aicad.kernel.cnc_li
         "a floor facing a setup axis below the part's top, some of it reached along it: its depth over its pocket's "
         "narrowest width, read halfway between the floor and the next level up, the least of the double-normal "
         "chords across its walls, a concave cylinder's own diameter (a dog-bone, a slot's end) and the largest "
-        "inscribed circle; the depth to the cavity's rim (the top of its walls facing the floor, and on through a "
-        "step above narrower than a Ø16 holder centred over it: aicad's choice), never the part's top; a floor that "
-        "is also a wall along another axis reaching it (a side-open slot's blind end) is read along the better one; "
-        "an open cavity with no two walls facing is a step, not a pocket; a cut through the part is not read (from "
-        "both faces it halves the reach); past 4 x (Hubs)",
+        "inscribed circle; the depth to the cavity's rim (the top of its own walls, those the floor reaches through its "
+        "concave edges, and on through a step above narrower than a Ø16 holder centred over it, to what stops the "
+        "holder: aicad's choice), never the part's top; a floor that is also a wall along another axis reaching it "
+        "(a side-open slot's blind end) is read along the better one, each failing axis named; an open cavity with "
+        "no two walls facing is a step, not a pocket; a cut through the part is not read (a limitation: from both "
+        "faces its reach halves, which can still be past 4 x); past 4 x (Hubs)",
         "a shallower pocket, or wider where it is narrowest; or allow('cnc-pocket-depth', on=..., reason=...)",
     ),
     LintInfo(

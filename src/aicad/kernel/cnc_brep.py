@@ -12,6 +12,8 @@ axes (the machining STEP is in the part's own axes).
   fillet) gives its radius (a warning under max(h/3, 1.25·r_tool) with `[cnc] cutter=`, else under h/3, h its own
   height along the axis). One of half a turn or more is a slot's end or a bore, never a corner: its radius is half
   the cavity's width, so the depth rule grades it (T11 I3: an M5 adjustment slot cannot be rounded wider than it is).
+  The turn is the whole cylindrical surface's (`_turn`: every concave face on its axis line and radius over the same
+  height), so a bore a slit or a keyway interrupts (a split collar, a keyed hub) is a bore (F2 I2).
   A concave edge one of whose faces, near it, is reached along its own normal (an axis) is a floor edge for that
   setup, not a corner, when the pocket over that face along it is within the depth rule (the study's filter: it drops
   an open notch's back corners, which the notch's open side's setup cuts); the corner then needs one of those setups,
@@ -27,14 +29,19 @@ axes (the machining STEP is in the part's own axes).
   and the diameter of the largest circle inscribed in the cavity within the part's box (`_inscribed`: a pocket with no
   facing walls, a triangle or a taper, has a width; and where the double normal reads a length, the inscribed circle
   is the smaller). `Holes` faces are never walls or chord ends. Its depth runs from the floor to the cavity's rim
-  (`_rim`, T11 I1): the top of the section's walls that face the floor (a wall rising beside the cavity, an upright,
-  counts: the holder stays above it), then on up through each step above that a holder (`cnc_rules.HOLDER`, Ø16,
-  aicad's choice) centred over the floor does not fit in: a stepped pocket's narrow slot is as deep as the tool
-  reaches through the steps, a groove in a wide pocket's floor only its own depth, and a slot on a part with something
-  tall elsewhere (a bracket's upright, a boss) only its own. A floor that is also a wall reached along a setup axis it
-  lies along (the blind end of a slot open at its side) is read along the better axis (T11 I2): skipped when that axis
-  machines it within the rule (its adjacent floor there passes, or it runs through along that axis). A cut through
-  the part (no floor) is never depth-checked: machined from both faces, it halves the reach.
+  (`_rim`, T11 I1): the top of the cavity's own walls, those of the section's that the floor reaches through concave
+  or smooth edges (`_own_walls`; a wall rising beside the cavity, an upright the slot is cut against, counts: the
+  holder stays above it; a leg of a plan-L, U or T outline rising from below the slot's level faces the floor across
+  the outside air but bounds no part of the slot, F2 I1), then on up through each step above that a holder
+  (`cnc_rules.HOLDER`, Ø16, aicad's choice) centred over the floor does not fit in, to the top of the walls that stop
+  it (`_blocked_to`): a stepped pocket's narrow slot is as deep as the tool reaches through the steps, a groove in a
+  wide pocket's floor only its own depth, a slot on a part with something tall elsewhere (a bracket's upright, a boss)
+  only its own, and one 2mm from a wall as deep as the wall's top, not a taller tower further off. A floor that is
+  also a wall reached along a setup axis it lies along (the blind end of a slot open at its side) is read along the
+  better axis (T11 I2): skipped when that axis machines it within the rule (its adjacent floor there passes, or it
+  runs through along that axis); where several axes fail, the message names each, the least first. A cut through the part (no floor) is not depth-checked, a
+  limitation (F2 m3): from both faces its reach halves, which can still be past the rule (a 3mm slot through 40mm is
+  6.7 x from each face); a sharp-cornered one gets the corner rule, a round-ended one nothing.
 - **Walls** (`_walls`, `cnc-thin-wall`): the double-normal chords through material between every pair of faces whose
   boxes lie within the warn line (faces sharing an edge or a vertex skipped), each end in its normal cone; a tapped
   hole's wall grown to its thread's major diameter (the study's checker: the router base's taps leave 0.076mm), over
@@ -431,6 +438,37 @@ def _span(f: _Face) -> float:
     return abs(u1 - u0)
 
 
+def _heights(f: _Face, axis) -> tuple[float, float]:
+    """A cylinder face's run along `axis` (its own axis, either way): its v-range, which is in mm along the axis from
+    its location."""
+    _, _, v0, v1 = BRepTools.UVBounds_s(f.face)
+    base, sign = float(f.centre @ axis), (1.0 if float(f.axis @ axis) > 0 else -1.0)
+    a, b = base + sign * v0, base + sign * v1
+    return min(a, b), max(a, b)
+
+
+def _turn(body: Body, f: _Face) -> float:
+    """A concave cylinder's angle round its axis over its whole surface (rad): the spans of every concave cylinder face
+    on its axis line and radius whose run along it overlaps its own (F2 I2: a bore a slit or a keyway interrupts along
+    its length, or one OCCT splits at its seam, is one surface, and half a turn of it is a bore, never a corner). Made
+    once per face."""
+    turns = body.__dict__.setdefault("_turns", {})
+    if f.index not in turns:
+        lo, hi = _heights(f, f.axis)
+        total = 0.0
+        for g in body.faces:
+            if g.kind != "cyl" or not g.concave or abs(g.r - f.r) > 1e-5 or abs(float(g.axis @ f.axis)) < COS:
+                continue
+            q = g.centre - f.centre
+            if float(np.linalg.norm(q - float(q @ f.axis) * f.axis)) > 1e-5:
+                continue  # another axis line
+            glo, ghi = _heights(g, f.axis)
+            if min(hi, ghi) - max(lo, glo) > 1e-6:
+                total += _span(g)
+        turns[f.index] = total
+    return turns[f.index]
+
+
 def corners(body: Body) -> list:
     """`[(r, h, axis, faces, point, via)]`: each inside corner along a setup axis (see the module's docstring), r 0 for a
     sharp one, h its depth along the axis; `via` None, or for a sharp corner that one face's own axis would cut as a
@@ -444,8 +482,8 @@ def corners(body: Body) -> list:
             k = _along(f.axis)
             if k is None or not {k, k + 1} & set(reached(body, f)):
                 continue  # a floor's fillet along another axis: the tool along this one never meets it
-            if _span(f) >= math.pi - 1e-6:
-                continue  # a slot's end or a bore (half a turn or more): its width, the depth rule's
+            if _turn(body, f) >= math.pi - 1e-6:
+                continue  # a slot's end or a bore (half a turn or more, over its whole surface): the depth rule's
             _, _, v0, v1 = BRepTools.UVBounds_s(f.face)  # a cylinder's v runs along its axis, in mm: its own height
             out.append((f.r, abs(v1 - v0), k, (f.face,), f.centre, None))
     for edge in body.edges:
@@ -532,13 +570,25 @@ def floors(body: Body) -> list:
     return out
 
 
+def _exact(f: _Face, dd) -> tuple[float, float]:
+    """`(lowest, highest)` of face `f` along the axis direction `dd`, from its exact box (`AddOptimal`, no tolerance
+    added: F2 m2, a pocket exactly 4 x its width read 4 x and 1e-7), made once per face."""
+    box = getattr(f, "exact", None)
+    if box is None:
+        box = Bnd_Box()
+        BRepBndLib.AddOptimal_s(f.face, box, False, False)
+        f.exact = box
+    h = [float(c @ dd) for c in _box_corners(_v(box.CornerMin()), _v(box.CornerMax()))]
+    return min(h), max(h)
+
+
 def _floor_at(body: Body, f: _Face, k: int) -> tuple[float, float] | None:
     """`(height, top)` when plane `f` is a floor along axis k (see `floors`), else None."""
     dd = np.array(AXES[k])
     if f.kind != "plane" or f.hole or float(f.n @ dd) < COS:
         return None
     top = _extent(body, dd)[1]
-    h = float(_v(f.box.CornerMin()) @ dd) if dd.sum() > 0 else float(_v(f.box.CornerMax()) @ dd)
+    h = _exact(f, dd)[0]
     if h >= top - 1e-3:
         return None
     if k not in reached(body, f) and not any(body.leaves(p, dd, n) for p, n in samples(f.face, 5)):
@@ -551,7 +601,7 @@ def _levels(body: Body, k: int) -> list:
     hs = set()
     for f in body.faces:
         if f.kind == "plane" and float(f.n @ dd) > COS:
-            hs.add(round(float(_v(f.box.CornerMin()) @ dd) if dd.sum() > 0 else float(_v(f.box.CornerMax()) @ dd), 6))
+            hs.add(round(_exact(f, dd)[0], 6))
     return sorted(hs)
 
 
@@ -645,10 +695,14 @@ def _segments(air, walls, frame) -> list:
     """The air face's boundary on the walls as 2D pieces in the frame (u, v): `("line", a, b)` and `("arc", c, x, y,
     r, u0, u1)` (a circle's centre, its own x and y axes in the plane, radius and parameter range), each on a wall face
     (a `Holes` face's or the frame's are not obstacles to an inscribed circle)."""
+    return [piece for _, piece in _pieces(air, walls, frame)]
+
+
+def _pieces(air, walls, frame) -> list:
+    """`_segments`' pieces as `(wall, piece)`, each with the wall it lies on."""
     u, v, _ = frame
     out = []
     explorer = TopExp_Explorer(air, TopAbs_EDGE)
-    keys = [w.face for w in walls]
     while explorer.More():
         edge = TopoDS.Edge(explorer.Current())
         explorer.Next()
@@ -656,18 +710,19 @@ def _segments(air, walls, frame) -> list:
         u0, u1 = c.FirstParameter(), c.LastParameter()
         mid = _v(c.Value((u0 + u1) / 2))
         vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*mid)).Vertex()
-        if not any(_touches(vertex, face) for face in keys):
+        wall = next((w for w in walls if _touches(vertex, w.face)), None)
+        if wall is None:
             continue
         two = lambda p: np.array((float(p @ u), float(p @ v)))  # noqa: E731
         if c.GetType() == GeomAbs_Line:
-            out.append(("line", two(_v(c.Value(u0))), two(_v(c.Value(u1)))))
+            out.append((wall, ("line", two(_v(c.Value(u0))), two(_v(c.Value(u1))))))
         elif c.GetType() == GeomAbs_Circle:
             circ = c.Circle()
-            out.append(("arc", two(_v(circ.Location())), two(_v(circ.XAxis().Direction())),
-                        two(_v(circ.YAxis().Direction())), circ.Radius(), u0, u1))
+            out.append((wall, ("arc", two(_v(circ.Location())), two(_v(circ.XAxis().Direction())),
+                               two(_v(circ.YAxis().Direction())), circ.Radius(), u0, u1)))
         else:  # any other curve: a fine polyline (a chord lies inside a convex arc: the distance errs short)
             pts = [two(_v(c.Value(u0 + (u1 - u0) * i / 64))) for i in range(65)]
-            out += [("line", a, b) for a, b in zip(pts, pts[1:])]
+            out += [(wall, ("line", a, b)) for a, b in zip(pts, pts[1:])]
     return out
 
 
@@ -756,8 +811,8 @@ def _inscribed(body: Body, air, walls, frame) -> float | None:
 
 
 def _top_of(walls, dd) -> float:
-    """The highest point of the faces `walls` along `dd`."""
-    return max(max(float(c @ dd) for c in _box_corners(_v(w.box.CornerMin()), _v(w.box.CornerMax()))) for w in walls)
+    """The highest point of the faces `walls` along `dd` (their exact boxes)."""
+    return max(_exact(w, dd)[1] for w in walls)
 
 
 def _width(body: Body, air, frame, walls, is_open, band, limit: float):
@@ -767,7 +822,7 @@ def _width(body: Body, air, frame, walls, is_open, band, limit: float):
     best, how = limit, None
     for i, fa in enumerate(walls):
         if fa.kind == "cyl" and fa.concave and abs(float(fa.axis @ dd)) > COS:
-            if _span(fa) >= math.pi - 1e-6 and 2 * fa.r < best:
+            if _turn(body, fa) >= math.pi - 1e-6 and 2 * fa.r < best:
                 best, how = 2 * fa.r, "its own diameter (a dog-bone or a slot's end)"
         for fb in walls[i + 1:]:
             gap = fa.box.Distance(fb.box)
@@ -788,7 +843,8 @@ def _width(body: Body, air, frame, walls, is_open, band, limit: float):
 def _toward(walls, points) -> list:
     """The faces of `walls` that face some of `points` (a floor's samples): a plane with one of them in front of it, a
     concave cylinder, a convex one with one of them outside its radius, any other face. An open cavity's section
-    reaches round the part's outside: its outer faces, facing away, are not the cavity's walls."""
+    reaches round the part's outside: its outer faces, facing away, are not the cavity's walls. (`_rim`'s fallback,
+    where the floor reaches none of the section's walls through its own edges.)"""
     out = []
     for w in walls:
         if w.kind == "plane":
@@ -803,14 +859,56 @@ def _toward(walls, points) -> list:
     return out
 
 
-def _rim(body: Body, f: _Face, k: int, walls, top: float) -> float:
-    """The height along axis k of the rim of the cavity over floor `f` whose section meets `walls`: the top of those
-    of them that face the floor (`_toward`), then on up through each step above that a holder cannot enter over the
-    floor (`_holder_enters`: the tool reaches through it); never past the part's top."""
+def _inside_edge(body: Body, edge, a: _Face, b: _Face) -> bool:
+    """Whether the edge between faces `a` and `b` is concave or smooth (a cavity's own corner, or a fillet's tangent
+    line), at its middle: never a convex one, an outside corner past which the part's outside begins."""
+    if BRep_Tool.Degenerated_s(TopoDS.Edge(edge)):
+        return False
+    curve = BRepAdaptor_Curve(TopoDS.Edge(edge))
+    mid = _v(curve.Value((curve.FirstParameter() + curve.LastParameter()) / 2))
+    n1, n2 = normal_at(a.face, mid, a), normal_at(b.face, mid, b)
+    if n1 is None or n2 is None:
+        return False
+    if float(n1 @ n2) > math.cos(math.radians(1.0)):
+        return True
+    return (body.inside(mid + 0.01 * n1 - 0.01 * n2) == TopAbs_IN
+            and body.inside(mid + 0.01 * n2 - 0.01 * n1) == TopAbs_IN)
+
+
+def _own_walls(body: Body, f: _Face, walls, dd, level: float) -> list:
+    """The walls (of `walls`, a section's at `level` along `dd`) that bound floor `f`'s own cavity: those the floor
+    reaches through concave or smooth edges (`_inside_edge`), face to face, by way of the walls and of faces wholly
+    below the section (a fillet or a chamfer at the floor, the floor's other faces). F2 I1: an open slot's section is
+    the part's outside air, so a leg rising from below the slot's level faces its floor; but the floor reaches it only
+    past the slot's outside corners, so it never sets the slot's depth."""
+    ids = {w.index for w in walls}
+    seen, queue, own = {f.index}, [f], []
+    while queue:
+        c = queue.pop()
+        for e in _edges_of(c.face):
+            for g in _adjacent(body.edge_faces, e):
+                if g.index in seen or g.hole:
+                    continue
+                if g.index not in ids and _exact(g, dd)[1] > level + 1e-6:
+                    continue
+                if not _inside_edge(body, e, c, g):
+                    continue
+                seen.add(g.index)
+                queue.append(g)
+                if g.index in ids:
+                    own.append(g)
+    return own
+
+
+def _rim(body: Body, f: _Face, k: int, walls, top: float, level: float) -> float:
+    """The height along axis k of the rim of the cavity over floor `f` whose section at `level` meets `walls`: the top
+    of the cavity's own walls (`_own_walls`; where the floor reaches none, those facing it, `_toward`), then on up
+    through each step above that a holder cannot enter over the floor, to the top of what stops it there
+    (`_blocked_to`: the tool reaches through it); never past the part's top."""
     dd = np.array(AXES[k])
     points = [p for p, _ in samples(f.face, 5)]
-    walls = _toward(walls, points) or walls
-    rim = min(top, _top_of(walls, dd))
+    own = _own_walls(body, f, walls, dd, level) or _toward(walls, points) or walls
+    rim = min(top, _top_of(own, dd))
     p = _probe(f)
     while p is not None and rim < top - 1e-3:
         level = (rim + min([x for x in _levels(body, k) if x > rim + 1e-4] + [top])) / 2
@@ -819,24 +917,35 @@ def _rim(body: Body, f: _Face, k: int, walls, top: float) -> float:
             break
         air, frame = got
         walls, _ = _walls_of(body, air, dd)
-        if not walls or _holder_enters(air, walls, frame, points):
+        higher = _blocked_to(air, walls, frame, points, dd)
+        if higher is None or higher <= rim + 1e-6:
             break
-        higher = min(top, _top_of(_toward(walls, points) or walls, dd))
-        if higher <= rim + 1e-6:
-            break
-        rim = higher
+        rim = min(top, higher)
     return rim
 
 
-def _holder_enters(air, walls, frame, points) -> bool:
-    """Whether a holder (`cnc_rules.HOLDER` across) centred over one of the floor's `points` fits in the section `air`:
-    the point at least half of it from every wall there."""
+def _blocked_to(air, walls, frame, points, dd) -> float | None:
+    """Where a holder (`cnc_rules.HOLDER` across) centred over the floor's `points` gets into the section `air`: None
+    when it fits over one of them (at least half of it from every wall there), else the lowest, over the points, of
+    the top of the walls within half of it of each (F2 I1: a wall that stops it, never one elsewhere in the section,
+    such as a tower 50mm off)."""
     u, v, _ = frame
-    pieces = _segments(air, walls, frame)
+    pieces = _pieces(air, walls, frame)
     if not pieces or not points:
-        return True
+        return None
     two = np.array([(float(p @ u), float(p @ v)) for p in points])
-    return float(_distance(two, pieces).max()) >= HOLDER / 2 - 1e-9
+    near = {}
+    for wall, piece in pieces:
+        d = _distance(two, [piece])
+        near[wall.index] = (wall, np.minimum(near[wall.index][1], d) if wall.index in near else d)
+    best = None
+    for i in range(len(two)):
+        stops = [w for w, d in near.values() if d[i] < HOLDER / 2 - 1e-9]
+        if not stops:
+            return None  # the holder fits over this point
+        top = max(_exact(w, dd)[1] for w in stops)
+        best = top if best is None else min(best, top)
+    return best
 
 
 def pocket_width(body: Body, f: _Face, k: int, h0: float, top: float, limit: float = math.inf,
@@ -864,8 +973,8 @@ def pocket_width(body: Body, f: _Face, k: int, h0: float, top: float, limit: flo
                 limit = min(limit, (top - h0) / ratio)
             width = _width(body, air, frame, walls, is_open, band, limit)
             if width is not None:
-                depth = _rim(body, f, k, walls, top) - h0
-                if ratio is None or width[0] < depth / ratio - 1e-9:
+                depth = _rim(body, f, k, walls, top, level) - h0
+                if ratio is None or width[0] < depth / ratio - 1e-6:  # F2 m2: exactly 4 x passes
                     props = GProp_GProps()
                     BRepGProp.SurfaceProperties_s(air, props)
                     got = (*width, level, (k, round(level, 4), round(props.Mass(), 2)), depth)

@@ -280,11 +280,20 @@ def brep_findings(node, profile) -> list[Diagnostic]:
         seen.add(cavity)
         found.append(("cnc-pocket-depth", flags_of([f.face]), (depth, width, how, k, f)))
     for group in _group(found):
-        depth, width, how, k, f = max((g[2] for g in group), key=lambda x: x[0] / x[1])
+        # F2 m1: the worst reading along each axis, the least of them first (the setup a machinist would use), the
+        # others named after it
+        worst = {}
+        for g in group:
+            r = g[2]
+            if r[3] not in worst or r[0] / r[1] > worst[r[3]][0] / worst[r[3]][1]:
+                worst[r[3]] = r
+        depth, width, how, k, f = min(worst.values(), key=lambda x: x[0] / x[1])
+        others = "".join(f"; along {brep.AXIS_NAMES[o[3]]} it is {o[0]:.1f}mm deep and {o[1]:.2f}mm wide: "
+                         f"{o[0] / o[1]:.1f} x" for o in sorted(worst.values(), key=lambda x: x[0] / x[1])[1:])
         level = rules.graded(True, False, shop)
         out.append(_diag(level, "cnc-pocket-depth", part,
                          f"{names(f.face)}: a pocket {depth:.1f}mm deep along {brep.AXIS_NAMES[k]} and {width:.2f}mm "
-                         f"wide ({how}): {depth / width:.1f} x its width, over {rules.HUBS.title}'s "
+                         f"wide ({how}): {depth / width:.1f} x its width{others}, over {rules.HUBS.title}'s "
                          f"{rules.POCKET_DEPTH.value:g} x{selfish}; fix: a shallower pocket, or wider where it is "
                          f"narrowest; or allow('cnc-pocket-depth', on=..., reason=...)", source, [f.face],
                          measured=f"{depth / width:.1f} x width", expected=f"<= {rules.POCKET_DEPTH.value:g} x width",

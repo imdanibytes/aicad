@@ -524,3 +524,152 @@ def test_a_floor_partly_under_a_lip_is_still_a_floor():
     """T11 m5: a floor is one some of whose samples (of 5 x 5) leave along its axis, as the study read it."""
     body = _body(UnderLip)
     assert any(k == 0 and abs(h - 4.0) < 1e-3 for _, k, h, _ in B.floors(body)), B.floors(body)
+
+
+# --- Batch F2 (fix-F-rereview I1, I2, m1-m3): a cavity's own walls, a bore's whole surface, both axes, the boundary --
+
+
+def _legs(part, length=80):  # plan-L: leg A along x (y 0..20, 10 tall), leg B along y at x 0..20, 60 tall from z 0
+    part.a = Box(length * mm, 20 * mm, 10 * mm).at(length / 2 * mm, 10 * mm, 0 * mm)
+    part.b = Box(20 * mm, 80 * mm, 60 * mm).at(10 * mm, 40 * mm, 0 * mm)
+
+
+class PlanL(_Cnc):  # a 6 wide slot 3 deep across leg A, open at both ends, 30mm from leg B's inner face (x 20)
+    def build(self):
+        _legs(self)
+        self.slot = Extrude(rect_at(6, 40, 13, 0).on(self.a.top), 3 * mm, cut=True)
+
+
+class PlanLOneEnd(_Cnc):  # the same slot open only toward +y, into the L's inside: its blind end faces +y
+    def build(self):
+        _legs(self)
+        self.slot = Extrude(rect_at(6, 20, 13, 6).on(self.a.top), 3 * mm, cut=True)
+
+
+class PlanU(_Cnc):  # a leg at each end of a 100 long A, the slot between them, 17mm from each
+    def build(self):
+        _legs(self, 100)
+        self.c = Box(20 * mm, 80 * mm, 60 * mm).at(90 * mm, 40 * mm, 0 * mm)
+        self.slot = Extrude(rect_at(6, 40, 0, 0).on(self.a.top), 3 * mm, cut=True)
+
+
+class PlanLNearLeg(_Cnc):  # a 3 wide slot 2mm from leg B's inner face: no Ø16 holder passes the leg, it reads to B's top
+    def build(self):
+        _legs(self)
+        self.slot = Extrude(rect_at(3, 40, -16.5, 0).on(self.a.top), 3 * mm, cut=True)
+
+
+class NearWallFarTower(_Cnc):  # a 3 wide slot 2mm from a 30 tall wall; a 60 tall tower 50mm away doesn't bound it
+    def build(self):
+        self.base = Box(80 * mm, 40 * mm, 10 * mm)
+        self.wall = Box(10 * mm, 40 * mm, 30 * mm).at(-35 * mm, 0 * mm, 10 * mm)
+        self.tower = Box(10 * mm, 10 * mm, 60 * mm).at(30 * mm, 0 * mm, 10 * mm)
+        self.slot = Extrude(rect_at(3, 20, -26.5, 0).on(self.base.top), 3 * mm, cut=True)
+
+
+def _depth_along(cls, axis: str) -> float:
+    """The depth of the narrowest pocket read along `axis` ("+z")."""
+    body = _body(cls)
+    got = [g for g in (B.pocket_width(body, f, k, h, top) for f, k, h, top in B.floors(body)
+                       if B.AXIS_NAMES[k] == axis) if g is not None]
+    return min(got, key=lambda g: g[0])[4]
+
+
+@pytest.mark.parametrize("cls, axis, depth", [(PlanL, "+z", 3.0), (PlanLOneEnd, "+z", 3.0), (PlanLOneEnd, "+y", 14.0),
+                                              (PlanU, "+z", 3.0), (PlanLNearLeg, "+z", 53.0),
+                                              (NearWallFarTower, "+z", 33.0)])
+def test_a_cavitys_depth_comes_from_its_own_walls_never_one_that_does_not_enclose_it(cls, axis, depth):
+    """F2 I1: a re-entrant leg rising from below the slot's level (a plan-L, U or T) faced the floor but bounds the
+    outside, not the slot: its top read the slot as 53mm deep (74 along +y, open toward it). The rim starts at the
+    walls the floor reaches through its own concave edges, then climbs only past what stops a holder over it: a leg
+    2mm away (no Ø16 holder passes it), not a tower 50mm off."""
+    assert _depth_along(cls, axis) == pytest.approx(depth, abs=1e-3)
+
+
+@pytest.mark.parametrize("cls", [PlanL, PlanLOneEnd, PlanU])
+def test_a_shallow_slot_beside_a_leg_rising_from_below_is_no_pocket_and_no_corner(cls):
+    """F2 I1: at 9e19095e a false 53mm pocket warning, at 41460fa8 a false sharp-corner error that failed the build."""
+    result = build(cls(), CNC)
+    found = [d for d in result.diagnostics if d.code in ("cnc-pocket-depth", "cnc-inside-corner")]
+    assert found == [] and result.ok, [d.message for d in found]
+
+
+def test_a_slot_by_a_leg_no_holder_passes_is_deep_to_that_leg_only():
+    """The open slot runs through along y, so its +z reach is named by its floor edges' corner error (T11 I2), the
+    closed one by the depth rule: each to the top of what stops the holder."""
+    _, [d] = _found(PlanLNearLeg, "cnc-inside-corner")
+    assert "along +z it needs 53.0mm of reach in a 3.00mm opening: 17.7 x" in d.message, d.message
+    _, [d] = _found(NearWallFarTower, "cnc-pocket-depth")
+    assert "a pocket 33.0mm deep along +z and 3.00mm wide" in d.message, d.message
+
+
+class Collar(_Cnc):  # a split collar: a Ø10 bore through 20, a 1mm slit from it to the +y edge
+    def build(self):
+        self.p = Box(40 * mm, 40 * mm, 20 * mm)
+        self.bore = Extrude(Sketch.circle(5 * mm).on(self.p.top), 20 * mm, cut=True)
+        self.slit = Extrude(rect_at(1, 20, 0, 10).on(self.p.top), 20 * mm, cut=True)
+
+
+class KeyedBore(_Cnc):  # a Ø10 bore through 20 with a 3 wide keyway 1.5 deep along it
+    def build(self):
+        self.p = Box(40 * mm, 40 * mm, 20 * mm)
+        self.bore = Extrude(Sketch.circle(5 * mm).on(self.p.top), 20 * mm, cut=True)
+        self.key = Extrude(rect_at(3, 3, 0, 5).on(self.p.top), 20 * mm, cut=True)
+
+
+@pytest.mark.parametrize("cls", [Collar, KeyedBore])
+def test_a_bore_interrupted_along_its_length_is_never_a_corner(cls):
+    """F2 I2: the slit or the keyway splits the bore into faces of 4.61 and 1.47 rad (4.41 and 1.27); the small one
+    read as a fillet r5 under 6.67mm, a fix that cannot be met. The half-turn test takes the whole cylindrical surface:
+    every concave face on one axis and radius, over the same height."""
+    body = _body(cls)
+    bore = [f for f in body.faces if f.kind == "cyl" and f.concave]
+    assert len(bore) == 2 and min(B._span(f) for f in bore) < math.pi, [B._span(f) for f in bore]
+    assert all(B._turn(body, f) == pytest.approx(sum(B._span(g) for g in bore)) for f in bore)
+    assert not [c for c in B.corners(body) if c[0] > 0], B.corners(body)
+    result = build(cls(), CNC)
+    assert not [d for d in result.diagnostics if d.code == "cnc-inside-corner" and ".bore." in d.message]
+
+
+def test_a_keyways_own_square_corners_are_still_sharp():
+    _, [d] = _found(KeyedBore, "cnc-inside-corner")
+    assert d.level == "error" and "keyed_bore.key." in d.message and "a sharp inside corner along +z" in d.message
+
+
+class SideOpenDeepLong(_Cnc):  # a 4 wide slot 20 deep, open at +x, 30 long in the part: deep along +z and along +x
+    def build(self):
+        self.b = Box(60 * mm, 40 * mm, 30 * mm)
+        self.slot = Extrude(rect_at(34, 4, 17, 0).on(self.b.top), 20 * mm, cut=True)
+
+
+def test_a_pocket_failing_along_two_axes_names_both_the_better_first():
+    """F2 m1: along +z 20mm deep in 4mm (5.0 x), along +x 30mm (7.5 x): the setup a machinist would use first, and the
+    other named, not the worse alone."""
+    _, [d] = _found(SideOpenDeepLong, "cnc-pocket-depth")
+    assert ": a pocket 20.0mm deep along +z and 4.00mm wide (across its walls (a double normal)): 5.0 x its width" \
+        in d.message, d.message
+    assert "along +x it is 30.0mm deep and 4.00mm wide: 7.5 x" in d.message, d.message
+    assert d.measured == "5.0 x width"
+
+
+class Exact4(_Cnc):  # a closed round-ended slot 6 wide and 24 deep: exactly Hubs' 4 x
+    def build(self):
+        self.p = Box(60 * mm, 40 * mm, 30 * mm)
+        self.s = Extrude(Sketch.slot(30 * mm, 6 * mm).on(self.p.top), 24 * mm, cut=True)
+
+
+def test_a_pocket_exactly_four_times_its_width_passes():
+    """F2 m2 (T11 m2's class, for depth): the rim from the walls' exact tops, not their tolerance-enlarged boxes."""
+    assert _found(Exact4, "cnc-pocket-depth")[1] == []
+    assert _found(type("E", (Exact4,), {"shop": "self"}), "cnc-pocket-depth")[1] == []
+    assert _depth_along(Exact4, "+z") == pytest.approx(24.0, abs=1e-9)
+
+
+def test_a_cut_through_the_part_is_said_to_be_unread_not_halved():
+    """F2 m3: "from both faces it halves the reach" doesn't hold where half is still over 4 x (a 3mm slot through
+    40mm is 6.7 x from each face): said as a limitation."""
+    from aicad.lints import LINTS
+
+    text = LINTS["cnc-pocket-depth"].measures
+    assert "halves the reach" not in text and "not read" in text, text
+    assert "halves the reach" not in B.__doc__ and "not depth-checked" in B.__doc__

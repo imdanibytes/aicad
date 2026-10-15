@@ -24,7 +24,8 @@ SNIPPETS = (
     "yield mech.turns(self, [self.x.travel, self.y.travel])",
 )
 
-# A build state as `help addressing` shows it (R2 spec §7): tests/reach/test_r2_help.py builds it on its bench
+# A build state as `help addressing` shows it (R2 spec §7): tests/test_r2_help.py builds it on the bench of
+# tests/reach/test_r2_states.py
 STATES_EXAMPLE = 'yield reach(self.bracket.screw, without=[self.over, self.lid], out={self.lid: "+z"})'
 
 _LINES = (
@@ -103,7 +104,9 @@ _LINES = (
     "  (its fix a state that passes, what is in the way off first, verified, or else the part to change). A",
     "  failing reach offers the state that passes, the parts in the way taken off first (reach(...,",
     "  without=[self.over, self.lid]) clears it, verified: ...): paste it, or drive the screw before those parts go",
-    "  on. A part a target screw is driven into is never taken off (the screw would hold nothing).",
+    "  on. A part a target screw is driven into is never taken off (the screw would hold nothing). No state is",
+    "  offered while the desk under the feet alone blocks a target (taking parts off can't clear it): drive it",
+    "  from above, or at the bench (reach(..., desk=False)).",
 )
 
 

@@ -303,8 +303,9 @@ def report(node, decl, loop, readings, profile):
             lines.append(f"  play, apart: {'; '.join(play_words)}")
         if play > allowed:
             warns.append(("play-exceeds", f"{way} play alone, {_um(play)}, is over the {_um(allowed)} "
-                                          f"allowed: take it out (a preloaded nut, the firmware's backlash "
-                                          f"compensation) or allow more"))
+                                          f"allowed: take it out (a preloaded or double nut; firmware backlash "
+                                          f"compensation acts only on commanded reversals, never where the cut's "
+                                          f"force reverses on the nut) or allow more"))
         if verdict == "straddles":  # the set that settles it (T7 I6)
             lines.append(_decides(_settles(node, decl, loop, c, allowed, k, memo), allowed, loop))
             warns.append(("stiffness-straddles", f"{way} the band straddles {_um(allowed)}"))

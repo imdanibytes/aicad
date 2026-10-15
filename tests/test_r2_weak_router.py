@@ -185,6 +185,34 @@ def test_the_help_pages_worked_example_is_these_builds(weak, two_z, after):
         assert _stiff(built, "y") == pytest.approx(WORKED[key], rel=0.05), (key, _stiff(built, "y"))
 
 
+def test_the_help_pages_report_is_the_routers(after):
+    """R2 fix G2 (T12 I2): `aicad help stiffness` quotes the router's wood report: its runs along X (`SAMPLE`), each
+    whole and in order, its cross line along Y (`CROSS`), and the pass's soft end along Y (`WORKED["router_soft"]`)."""
+    from aicad.structure.stiffness_help import CROSS, SAMPLE, WORKED
+
+    flat = " ".join(after.message.split())
+    x, y = flat[:flat.index("along y at ")], flat[flat.index("along y at "):flat.index("along z at ")]
+    at = 0
+    for run in (" ".join(r.split()) for r in SAMPLE):
+        found = x.find(run, at)
+        assert found >= 0, run
+        at = found + len(run)
+    assert CROSS in y, y
+    soft = float(y.split(" N/µm (")[1].split("µm–")[1].split("µm")[0])
+    assert soft == pytest.approx(WORKED["router_soft"], rel=0.05), soft
+    assert y.startswith("along y at ") and "passes even at the soft end: along y at " in flat
+
+
+def test_the_help_pages_weak_router_story_is_these_builds(weak, two_z):
+    """R2 fix G2: `aicad help stiffness`'s worked example: Z on two rails still fails on the brackets, and the weak
+    router's first modes are at most 7 to 12Hz (it warns low-first-mode), as the page says."""
+    import re
+
+    assert "the top term is the brackets x.br_r–x.mplate" in two_z.message, two_z.message
+    modes = [float(v) for v in re.findall(r"first mode along [xyz] ≤ ([\d.]+)Hz", weak.message)]
+    assert len(modes) == 3 and all(6.5 < hz < 12.5 for hz in modes), modes
+
+
 def test_the_weak_routers_screws_carry_no_allow_of_the_routers(project):
     """R2 fix F2 (fix-F-rereview I3): the router's short-engagement allows sit in its own builds (Router, XStage,
     YStage), never on a shared part's taps, so none covers a variant's screw with a reason false for it, and none is

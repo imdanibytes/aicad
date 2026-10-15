@@ -91,3 +91,28 @@ def test_a_belt_drives_the_loop_only_where_it_pulls_a_part_that_slides(monkeypat
     assert tip._belted(node("plate"), loop, [slide]) == ("belt", "plate")
     assert tip._belted(node("plate"), loop, (), moving={"plate"}) == ("belt", "plate")
     assert tip._belted(node("bed"), loop, (), moving={"plate"}) is None
+
+
+def test_a_bounded_joint_whose_own_member_has_no_beams_takes_the_loops_softest_member():
+    """fix-C3-report concern 1 (T4 I3: never pinned inside the band): a one-screw joint between a member with no beams
+    and a block reads EC3's soft end over the loop's softest member that can scale it, never pinned at its soft end;
+    where the joined member scales it, its own reading stands."""
+    from aicad.structure.frame import Beam
+
+    nodes = [(0.0, 0.0, 0.0), (100.0, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, 200.0, 0.0)]
+
+    def member(*beams):
+        return SimpleNamespace(beams=[SimpleNamespace(beam=b) for b in beams])
+
+    bar = Beam(0, 1, 70000.0, 26000.0, 100.0, 833.0, 833.0, 1400.0, 80.0, 80.0, (0.0, 1.0, 0.0))
+    long_ = Beam(2, 3, 70000.0, 26000.0, 100.0, 833.0, 833.0, 1400.0, 80.0, 80.0, (1.0, 0.0, 0.0))
+    members = {"empty": member(), "bar": member(bar), "long": member(long_)}
+    joint = SimpleNamespace(a="empty", b="block", pattern="single", frame=((1.0, 0.0, 0.0), (0.0, 1.0, 0.0),
+                                                                          (0.0, 0.0, 1.0)),
+                            screws=[SimpleNamespace(screw=SimpleNamespace(name="M5"))], held=lambda bound: (0, 1, 2))
+    band = tip._bounded(joint, members, SimpleNamespace(nodes=nodes))
+    assert all(0 < k < float("inf") for k in band.soft[3:]), band.soft
+    assert "the loop's softest member" in band.model and "pinned at its soft end" not in band.model, band.model
+    joint.a = "bar"  # its own member scales every row: read over it
+    own = tip._bounded(joint, members, SimpleNamespace(nodes=nodes))
+    assert all(0 < k < float("inf") for k in own.soft[3:]) and "the loop's softest" not in own.model, own.model

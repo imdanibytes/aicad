@@ -1024,16 +1024,24 @@ def _owners(frame, members, bodies) -> dict:
 def _bounded(j, members: dict, frame) -> object:
     """An unclassified joint's band (`joint_springs.bounded`): its soft end EC3's nominally pinned limit over the
     member it joins, about the rows E1's pinned bound frees; where it joins two members, the softer about those rows
-    (the soft side); where it joins none (two blocks), the loop's softest member, said so."""
+    (the soft side); where it joins none (two blocks), the loop's softest member, said so; where the member it joins
+    cannot scale a freed row (it has no beams), the loop's softest member that can (`joint_springs.bounded`'s `loop`:
+    fix-C3-report concern 1, T4 I3's never pinned inside the band)."""
     freed = [d - 3 for d in range(3, 6) if d not in j.held("pinned")] or [0, 1, 2]
     joined = [x for x in (j.a, j.b) if x in members]
-    turns = {x: js.member_turn([b.beam for b in members[x].beams], frame.nodes, j.frame) for x in joined or members}
+
+    def turn(x):
+        return js.member_turn([b.beam for b in members[x].beams], frame.nodes, j.frame)
+
+    turns = {x: turn(x) for x in joined or members}
     words = f"{len(j.screws)} {j.screws[0].screw.name} in a {j.pattern}"
     if not turns:  # no member on the loop: nothing to scale it by; E1's pinned bound alone is its soft side
-        return js.bounded(words, j.held("pinned"), (0.0, 0.0, 0.0), "no member")
+        return js.bounded(words, j.held("pinned"), (0.0, 0.0, 0.0), "no member", loop={})
     over = min(turns, key=lambda x: min(turns[x][d] for d in freed))
+    loop = turns if not joined else (  # every member's turn, read only where the joined one cannot scale a row
+        {x: turn(x) for x in members} if any(not 0 < turns[over][d] < math.inf for d in freed) else {})
     return js.bounded(words, j.held("pinned"), turns[over],
-                      over if joined else f"{over}, the loop's softest member (neither part it joins is one)")
+                      over if joined else f"{over}, the loop's softest member (neither part it joins is one)", loop=loop)
 
 
 def _member_band(m, b) -> tuple:

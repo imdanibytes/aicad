@@ -124,7 +124,10 @@ def test_every_carriage_screw_is_reached_in_its_build_state(router):
     for c in reaches:
         assert c.name.endswith(states[c.path]) and c.message.startswith("4 screws reachable"), (c.name, c.message)
     said = {c.path: c.message.split("; verified: ", 1)[1] for c in reaches}
-    assert said["router.y"].startswith("spoil off first (its 36 M6, 4 M5 reached; along +z 17mm, clear)"), said
+    # R2 H2 (the after-probe's stuck point 7): the clamp grid's 36 M6 holes are left empty (reach(empty=)), never
+    # the spoilboard's fastening screws: its four M5 are
+    assert said["router.y"].startswith("spoil off first (its 4 M5 reached, 36 holes left empty (empty=); along +z "
+                                       "17mm, clear)"), said
     assert said["router.x"].startswith("z off first (its 4 M5 reached; along +z 145mm, clear)"), said
     assert said["router.x.z"].startswith("cap_a off first (its 2 M5 reached; along +z 36mm, clear); then cap_b off ("
                                          "its 2 M5 reached; along +z 36mm, clear); then spindle off (no screw holds "

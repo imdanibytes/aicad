@@ -113,7 +113,8 @@ upright's front face, its cable down that face onto four HT_MB4A along the base'
 
 The cutter and the floors. Z's cradle sits for the cutter chosen (`end_mill`, ONSRUD_63_620 here): the cutter's
 stickout in the ERM11 less the #201's 45.5mm moves the cradle along Z's plate (lib/router_parts.py's `cradle_x`: the
-Onsrud's 32.8mm brings it 12.7mm down the plate), so a #102
+Onsrud's 32.8mm brings it 12.7mm down the plate; ZStage(insert=) grips the shank deeper, EndMill(insert=), and the
+cradle follows that too), so a #102
 (Router(end_mill=C3D_102): 20.1mm out, the cradle 25.4mm down the plate, 3.4mm past its end) ends 1mm into the
 spoilboard at Z's low end as the #201 does. Y's and Z's beds bolt down with M5x16 under a 7.5mm counterbore: 9.5mm
 into the base's or X's plate's taps, tapped through; an M5x12 takes a 6mm T-nut in a 20-series slot (5.8mm of thread)
@@ -188,8 +189,9 @@ left unstated, so its break-even shows (X's stiff end holds while it is over 0.4
 
 Build states (R2). The carriage screws go in before the plates carry anything: each stage reaches its 16 M3 under its
 moving plate with what the plate carries taken off first, in order (lib/stage.py's payload, reach(without=), each
-part's own screws reached and its straight way out verified): Y's under the spoilboard (its M5 and the clamp grid's
-M6 reached, it lifts off along +z), X's under the Z stage (its four M5 into X's plate reached, it comes off along +z
+part's own screws reached and its straight way out verified): Y's under the spoilboard (its four M5 reached; the
+clamp grid's 36 M6 holes are left empty, reach(empty=), since clamps go in only to hold work; it lifts off along
++z), X's under the Z stage (its four M5 into X's plate reached, it comes off along +z
 in X's axes, 145mm), Z's under its two caps and the spindle (each cap's two M5, then the spindle, no screw holding it,
 lifted out of its cradle along +z with the cutter in its collet). Only the caps stand over Z's screws (each group's
 failing reach offered without=[self.cap_a] alone), but they and the spindle go on after the screws in the build.
@@ -300,6 +302,9 @@ class YStage(Stage):
     def payload(self):  # R2: the table's carriage screws go in before the spoilboard
         return [self.spoil], None, None
 
+    def payload_empty(self):  # R2 H2: the clamp grid's holes hold work clamps, never the spoilboard
+        return [self.spoil.clamp]
+
     def extra_checks(self):
         yield screw_fits(M5_FLAT, 20 * mm, through=self.spoil.fix, into=self.plate.fix)
         yield reach(self.spoil.fix)
@@ -321,6 +326,7 @@ class ZStage(Stage):
     plate_width: Length = 165 * mm
     bk_at = 43 * mm         # at Z's low end the BK10's screws clear the spindle's top with a plain key (by 4.5mm)
     end_mill: EndMillSpec = C3D_201   # the cutter: the cradle follows its stickout (lib/router_parts.cradle_x)
+    insert: Length = 0 * mm           # how deep its shank sits in the collet (EndMill(insert=)); 0: as deep as it holds
     accel = 500 * mm / s ** 2
     speed = 20 * mm / s
     cut = CUT
@@ -333,7 +339,7 @@ class ZStage(Stage):
 
     def make_plate(self):
         return ZPlate(length=self.plate_len, width=self.plate_width, cs=self.cs, rail_y=self.rail_y, access=8 * mm,
-                      cradle_x=cradle_x(self.end_mill))
+                      cradle_x=cradle_x(self.end_mill, self.insert))
 
     def make_motor_plate(self, lay):
         return MotorPlate(x1=lay["x1"], t=self.mp_t, y_lo=-60 * mm, y_hi=60 * mm, z_lo=-DEPTH, z_hi=16 * mm,
@@ -342,9 +348,9 @@ class ZStage(Stage):
     def extras(self, lay):
         self.spindle = Spindle("DC52_500W", nose=NOSE)
         joint(self.plate.saddle, self.spindle.clamp)
-        self.cutter = EndMill(spec=self.end_mill, collet=COLLET)
+        self.cutter = EndMill(spec=self.end_mill, collet=COLLET, insert=self.insert)
         joint(self.spindle.nut, self.cutter.nut)
-        cx = self.pos + cradle_x(self.end_mill)
+        cx = self.pos + cradle_x(self.cutter)
         self.cap_a = ClampCap().at(cx - CAP_X, 0 * mm, BORE_Z)
         self.cap_b = ClampCap().at(cx + CAP_X, 0 * mm, BORE_Z)
 
@@ -382,6 +388,7 @@ class XStage(Stage):
     plate_width: Length = 245 * mm
     z_pos: Length = 0 * mm
     end_mill: EndMillSpec = C3D_201
+    insert: Length = 0 * mm  # the cutter's grip in the collet (ZStage(insert=)); 0: as deep as it holds
     mp_t = 15 * mm
     left_ext = 10 * mm
     cut = CUT
@@ -400,7 +407,7 @@ class XStage(Stage):
                             slot_x=lay["x_set"])
 
     def extras(self, lay):
-        self.z = ZStage(pos=self.z_pos, end_mill=self.end_mill).at(self.pos, 0 * mm, TOP + DEPTH, turn=90 * deg)
+        self.z = ZStage(pos=self.z_pos, end_mill=self.end_mill, insert=self.insert).at(self.pos, 0 * mm, TOP + DEPTH, turn=90 * deg)
         # R2 fix F2: allowed here, where Z's bed is screwed down (extra_checks), on this stage's own plate, not in
         # XPlate's class, which variants reuse with their own screws
         self.allow("short-engagement", on=self.plate, reason="Z's bed's four M5x16 engage 9.5mm (1.9·d) in the 12mm "
@@ -523,6 +530,7 @@ class Router(Assembly):
     x_pos: Length = 0 * mm
     y_pos: Length = 0 * mm
     end_mill: EndMillSpec = ONSRUD_63_620
+    insert: Length = 0 * mm  # the cutter's grip in the collet (EndMill(insert=)): Z's cradle follows it too
     fz: Length = FZ
 
     def build(self):
@@ -536,7 +544,7 @@ class Router(Assembly):
                    f"its underside, {BURR}")
         self.feet = Foot("NEWPORT_M_SA2_FT_70").at_each([Pose(x, y, -12 * mm) for x, y in FEET])
         self.y = YStage(pos=self.y_pos).at(0 * mm, 0 * mm, Y_Z, turn=90 * deg)
-        self.x = XStage(z_pos=self.z_pos, pos=self.x_pos, end_mill=self.end_mill).at(0 * mm, X_Y, X_Z, axis="-y")
+        self.x = XStage(z_pos=self.z_pos, pos=self.x_pos, end_mill=self.end_mill, insert=self.insert).at(0 * mm, X_Y, X_Z, axis="-y")
         self.left = Upright(x=UP_L, axis_z=X_Z, height=X_Z + 70 * mm)
         self.brackets_l = FootBracket().at_each([Pose(UP_L, y, 0 * mm, 180 * deg) for y in BRACKET_Y])
         self.brackets_r = FootBracket().at_each([Pose(UP_R, y, 0 * mm) for y in BRACKET_Y])

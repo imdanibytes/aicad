@@ -5,13 +5,16 @@
   contact is where the gap closes (the step after it, `STEP`). Random boxes, axes and travels.
 - Proposals are sound: on the bench of `test_r2_states` with a random box hung over it, whatever state a failing
   reach offers, declared as offered, passes (the research's onion skin is sound only because each offer is
-  re-verified)."""
+  re-verified);
+- (R2 H2, after-probe stuck point 7) holes left empty are never fastening: with a random box hung over the board of
+  `test_r2_states_fixes`, its clamp grid left empty (`empty=`), a passing state counts its two M3 and the two empty
+  holes, and a failing one never names a clamp hole as the board's own screw."""
 from hypothesis import assume, event, given, settings
 from hypothesis import strategies as st
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
 from OCP.gp import gp_Pnt
 
-from aicad import Box, Part, build, mm, reach
+from aicad import Assembly, Box, Part, build, mm, reach
 from aicad.kernel import states
 from tests.reach.test_r2_states import Bench
 
@@ -157,3 +160,28 @@ def test_every_printed_fix_of_a_state_passes_when_pasted(size, place, way, cage)
         args += f', out={{self.lid: "{way}"}}'
     d = paste(A, lambda s: s.bracket.screw, args)
     assert d.passed, (args, c.message, d.message)
+
+
+@settings(deadline=None, max_examples=ROUND)
+@given(st.tuples(st.integers(4, 60), st.integers(4, 30), st.integers(1, 6)),
+       st.tuples(st.integers(-40, 40), st.integers(-20, 20), st.integers(27, 60)))
+def test_holes_left_empty_are_never_a_parts_fastening(size, place):
+    from tests.reach.test_r2_states_fixes import Board, Bracket, GridBase
+
+    junk = type("J", (Junk,), {"size": size, "place": place})
+
+    class A(Assembly):
+        def build(self):
+            self.base = GridBase()
+            self.bracket = Bracket()
+            self.board = Board()
+            self.junk = junk()
+
+        def checks(self):
+            yield reach(self.bracket.screw, without=[self.board], empty=[self.board.clamp])
+
+    [c] = [c for c in build(A()).checks if c.name.startswith("reach")]
+    event("passed" if c.passed else c.code or "failed")
+    assert "board.clamp hole" not in c.message.split("; fix:")[0], c.message
+    if c.passed:
+        assert "board off first (its 2 M3 reached, 2 holes left empty (empty=);" in c.message, c.message

@@ -104,9 +104,11 @@ _LINES = (
     "  (its fix a state that passes, what is in the way off first, verified, or else the part to change). A",
     "  failing reach offers the state that passes, the parts in the way taken off first (reach(...,",
     "  without=[self.over, self.lid]) clears it, verified: ...): paste it, or drive the screw before those parts go",
-    "  on. A part a target screw is driven into is never taken off (the screw would hold nothing). No state is",
-    "  offered while the desk under the feet alone blocks a target (taking parts off can't clear it): drive it",
-    "  from above, or at the bench (reach(..., desk=False)).",
+    "  on. A part a target screw is driven into or clamps is never taken off (the screw would hold nothing). No",
+    "  state is offered while the desk under the feet alone blocks a target (taking parts off can't clear it):",
+    "  drive it from above, or at the bench (reach(..., desk=False)). Every clearance hole over a screw-taking hole",
+    "  reads as a screw; holes no screw is in at that step (a spoilboard's clamp grid, spare holes) are never a",
+    "  part's fastening screws with reach(..., empty=[self.spoil.clamp]).",
 )
 
 

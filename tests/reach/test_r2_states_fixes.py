@@ -11,7 +11,7 @@ none and what to change.
   round a bent path (it is a straight direction, swept like any other).
 - Minors: a fastening screw's fix names a part that holds no target; a proposal starts from the verified state (its
   companions off); a part already off with an earlier one says so; `out=` on a placed, turned sub-assembly."""
-from aicad import M3, Assembly, Box, Holes, Part, build, deg, hole, mm, reach, xyz
+from aicad import M3, Assembly, Box, Datum, Holes, Part, Pose, build, deg, hole, mm, reach, xyz
 from tests.reach.test_a1_desk import PETG, Stand
 from tests.reach.test_r2_states import Base, Bench, Bracket, Lid
 
@@ -278,3 +278,114 @@ def test_out_on_a_placed_turned_sub_assembly_is_read_in_its_own_axes():
 
     [c] = [c for c in build(Machine()).checks if c.name.startswith("reach") and c.path == "machine.bench"]
     assert c.passed and "along +x 75mm, declared" in c.message, c.message
+
+
+# --- Batch H2 (final review m9, m10; after-probe stuck point 7) ------------------------------------------------------
+
+
+class Spacer(Part):
+    """20 x 20 x 4 on the base's middle (z 0 to 4), an M3 clearance hole: the bracket's screw clamps it."""
+
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, 4 * mm)
+        self.hole = Holes(hole.clearance(M3), at=[xyz(x=0 * mm, y=0 * mm)]).through(self.body.top)
+
+
+class Stacked(Assembly):
+    """The bench's base and lid, the bracket on a spacer: its screw through both into the base's tap."""
+
+    def build(self):
+        self.base = Base()
+        self.spacer = Spacer()
+        self.bracket = Bracket().at(0 * mm, 0 * mm, 4 * mm)
+        self.lid = Lid()
+
+
+def test_a_ply_a_target_screw_clamps_cannot_be_taken_off():
+    """Final review m9: the verified state could take off the spacer the bracket's screw clamps, leaving the bracket
+    over a gap."""
+    c = _one(type("A", (Stacked,), {"checks": lambda self: [reach(self.bracket.screw,
+                                                                  without=[self.lid, self.spacer])]})())
+    assert not c.passed and c.code == "bad-check-args", c.message
+    assert "takes off spacer, which bracket.screw clamps: the screw would hold nothing" in c.message, c.message
+    assert "leave spacer in" in c.message, c.message
+
+
+def test_an_offered_state_says_what_it_does_not_check():
+    """Final review m10: the offer is a verified state; its text carries the limits the verified text does."""
+    A = type("A", (Bench,), {"shelf": True, "checks": lambda self: [reach(self.bracket.screw)]})
+    c = _one(A())
+    assert not c.passed and offered(c.message) is not None, c.message
+    assert "off first; checked: straight lines only, rigid parts, no flexing covers, what remains not checked as " \
+           "held" in c.message, c.message
+
+
+class GridBase(Part):
+    """The bench's base with wider posts (10 x 20 at x ±30, tops at z 20): an M3 tap 8 deep down each for a board's
+    screw at y -5 and one 6 deep at y +5, the clamp grid; the bracket's tap at the plate's middle."""
+
+    def build(self):
+        self.plate = Box(120 * mm, 60 * mm, 10 * mm).at(0 * mm, 0 * mm, -10 * mm)
+        self.posts = Box(10 * mm, 20 * mm, 20 * mm).at_each([Pose(-30 * mm, 0 * mm, 0 * mm),
+                                                              Pose(30 * mm, 0 * mm, 0 * mm)])
+        self.deck = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
+        self.post_top = Datum.frame(at=(0 * mm, 0 * mm, 20 * mm), normal="+z")
+        self.post_taps = Holes(hole.tapped(M3), 8 * mm, at=[xyz(x=x * mm, y=-5 * mm) for x in (-30, 30)]
+                               ).through(self.post_top)
+        self.grid = Holes(hole.tapped(M3), 6 * mm, at=[xyz(x=x * mm, y=5 * mm) for x in (-30, 30)]
+                          ).through(self.post_top)
+        self.tap = Holes(hole.tapped(M3), 8 * mm, at=[xyz(x=0 * mm, y=0 * mm)]).through(self.deck)
+
+
+class Board(Part):
+    """A 70 x 30 x 3 board on the posts (z 20 to 23): its two M3 screws at y -5, and two clearance holes at y +5 over
+    the grid's taps for work clamps (no screw in them as built)."""
+
+    def build(self):
+        self.plate = Box(70 * mm, 30 * mm, 3 * mm).at(0 * mm, 0 * mm, 20 * mm)
+        self.fix = Holes(hole.clearance(M3), at=[xyz(x=x * mm, y=-5 * mm) for x in (-30, 30)]).through(self.plate.top)
+        self.clamp = Holes(hole.clearance(M3), at=[xyz(x=x * mm, y=5 * mm) for x in (-30, 30)]).through(self.plate.top)
+
+
+class Guard(Part):
+    """A 70 x 6 x 3 bar at z 35, y 3 to 9: over the board's clamp holes, clear of its screws and the bracket's."""
+
+    def build(self):
+        self.bar = Box(70 * mm, 6 * mm, 3 * mm).at(0 * mm, 6 * mm, 35 * mm)
+
+
+class Clamped(Assembly):
+    def build(self):
+        self.base = GridBase()
+        self.bracket = Bracket()
+        self.board = Board()
+        self.guard = Guard()
+
+
+def test_holes_left_empty_are_not_a_parts_fastening_screws():
+    """After-probe stuck point 7: a spoilboard's clamp holes over the table's grid read as its own screws (36 M6), so
+    the gantry had to come off first. `empty=` names holes no screw is in at that step: never fastening, said so."""
+    base = type("A", (Clamped,), {"checks": lambda self: [reach(self.bracket.screw, without=[self.board])]})
+    c = _one(base())
+    assert not c.passed and "its own screw a.board.clamp hole 0 at xyz(x=-30mm, y=5mm) is blocked by guard" \
+        in c.message, c.message
+    assert "or, where no screw is in board.clamp at this step (a clamp grid, spare holes), say so: reach(..., " \
+           "empty=[self.board.clamp])" in c.message, c.message  # the failure names the way to say so
+    d = _one(type("B", (Clamped,), {"checks": lambda self: [
+        reach(self.bracket.screw, without=[self.board], empty=[self.board.clamp])]})())
+    assert d.passed and "board off first (its 2 M3 reached, 2 holes left empty (empty=); along" in d.message, d.message
+
+
+def test_empty_takes_holes_and_never_a_targets():
+    import pytest
+
+    from aicad.core.graph import ModelError
+
+    a = Clamped()
+    a.record()
+    with pytest.raises(ModelError, match="reach empty= takes the Holes no screw is in") as e:
+        reach(a.bracket.screw, without=[a.board], empty=[a.board])
+    assert e.value.code == "bad-check-args"
+    with pytest.raises(ModelError, match="reach empty= names bracket.screw, a hole it reaches"):
+        reach(a.bracket.screw, without=[a.board], empty=a.bracket.screw)
+    assert reach(a.bracket.screw, without=[a.board], empty=a.board.clamp).empty == (a.board.clamp,)

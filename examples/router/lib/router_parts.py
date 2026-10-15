@@ -4,7 +4,7 @@ from dataclasses import replace
 
 from aicad import *
 from aicad import hole
-from aicad.parts import C3D_201, FERRULE_05, FERRULE_15, JST_XH, MKS_DLC32, collet, drag_chain, stickout
+from aicad.parts import C3D_201, FERRULE_05, FERRULE_15, JST_XH, MKS_DLC32, EndMill, collet, drag_chain, stickout
 
 from lib.stage import CARRIAGE_TOP, TOP, Plate, tap
 
@@ -53,12 +53,17 @@ class Spoilboard(Part):
                                          for sy in (-1, 1)]).through(self.board.top)
 
 
-def cradle_x(cutter) -> Length:
-    """Where the spindle's cradle sits along Z's plate (its centre, + up the plate) for `cutter` (an EndMillSpec) in
-    the ERM11: its stickout less the #201's, so the tip ends where the layout puts a #201's (1mm into the spoilboard
-    at Z's low end) whichever cutter is chosen. A #102 (20.1mm out) brings it 25.4mm down the plate (its lower end
-    3.4mm past the plate's), a C3D_211 (57mm) 11.5mm up. R1 batch 9: the three after-probes each moved it by hand."""
-    return stickout(cutter, COLLET) - DESIGN_STICKOUT
+def cradle_x(cutter, insert=None) -> Length:
+    """Where the spindle's cradle sits along Z's plate (its centre, + up the plate) for `cutter` in the ERM11: an
+    EndMillSpec, held as deep as the collet holds it or `insert` deep (EndMill(insert=): how deep its shank sits), or
+    an EndMill (its own spec, collet and insert); its stickout less the #201's, so the tip ends where the layout puts
+    a #201's (1mm into the spoilboard at Z's low end) whichever cutter is chosen. A #102 (20.1mm out) brings it 25.4mm
+    down the plate (its lower end 3.4mm past the plate's), a C3D_211 (57mm) 11.5mm up. R1 batch 9: the three
+    after-probes each moved it by hand; R2 H2 (the R2 after-probe's stuck point 3): a deeper grip moved nothing."""
+    if isinstance(cutter, EndMill):
+        return cutter.stickout - DESIGN_STICKOUT
+    held = None if insert is None or insert.value == 0 else insert
+    return stickout(cutter, COLLET, held) - DESIGN_STICKOUT
 
 
 class ZPlate(Plate):

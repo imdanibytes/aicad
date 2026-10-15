@@ -262,6 +262,11 @@ class Stage(Assembly):
         out), `out` the ways declared for some of them, `at` the position the state is checked at. None here."""
         return [], None, None
 
+    def payload_empty(self):
+        """R2 H2: the Holes on what the plate carries that no screw is in when it goes on (a spoilboard's clamp grid:
+        reach(empty=), never a part's fastening screws). None here."""
+        return []
+
     motor_turn = 0 * deg  # W1: the motor turned about its shaft, its lead's exit with it
 
     def build(self):
@@ -304,7 +309,7 @@ class Stage(Assembly):
         for i in range(4):
             yield screw_fits(M3, 12 * mm, through=getattr(self.plate, f"cscrews{i}"), into=self.carriages[i].taps)
             # R2: the 16 M3 under the plate are driven before what it carries goes on (its build state, verified)
-            yield reach(getattr(self.plate, f"cscrews{i}"), without=off, out=out, at=at)
+            yield reach(getattr(self.plate, f"cscrews{i}"), without=off, out=out, at=at, empty=self.payload_empty())
         yield screw_fits(M4, 20 * mm, through=self.nut.holes, into=self.plate.flange_taps)  # the nut's six
         yield screw_fits(M6, 40 * mm, through=self.bk.holes, into=self.bed.bk_taps)        # Ø6.6 under Ø10.8 x 5
         yield screw_fits(M6, 40 * mm, through=self.bf.holes, into=self.bed.bf_taps)

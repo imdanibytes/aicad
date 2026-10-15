@@ -223,6 +223,7 @@ class Off:
     travel: float
     note: str = ""  # instead of a sweep: "already off (...)" (a companion of an earlier part), "off (no body ...)"
     unplaced: int = 0  # its fastening screws whose clearance hole's axis was not found: not reached, said so
+    empty: int = 0  # the screw places joining it to what remains that `empty=` leaves empty: not fastening
 
 
 @dataclass(frozen=True)
@@ -293,16 +294,26 @@ def _target_screws(g, decl) -> list:
 
 
 def _needed(node, decl, g=None) -> dict:
-    """The units a state may not take off, by key: the part each target screw is driven into (its `Screw.b`), to the
-    target's path (review T9 I2: with it off the screw holds nothing)."""
+    """The units a state may not take off, by key: the part each target screw is driven into (its `Screw.b`) and the
+    plies it clamps between (`Screw.clamped`, final review m9: with one off the part it holds sits over a gap), each
+    to the words of why (`bracket.screw is driven into`, `bracket.screw clamps`; review T9 I2: with it off the screw
+    holds nothing)."""
     from aicad.kernel.connections import graph
 
     g = graph(view(node)) if g is None else g
     out = {}
     for s in _target_screws(g, decl):
         hit = s.through if s.through.path in {getattr(t, "path", None) for t in decl.targets} else s.into
-        out.setdefault(s.b, _short(node, hit.path))
+        out.setdefault(s.b, f"{_short(node, hit.path)} is driven into")
+        for ply, _ in s.clamped:
+            out.setdefault(ply, f"{_short(node, hit.path)} clamps")
     return out
+
+
+def _empty(s, decl) -> bool:
+    """Whether screw `s`'s holes are ones `decl.empty` leaves empty (stuck point 7: a spoilboard's clamp grid)."""
+    paths = {h.path for h in getattr(decl, "empty", ())}
+    return s.through.path in paths or s.into.path in paths
 
 
 def _short(node, path: str) -> str:
@@ -334,6 +345,7 @@ def _screw_heads(node, flat, screws):
         return [_Head(label, group, _move(point, moves.get(key)), _turn(out, moves.get(key)), screw, unit)
                 for label, group, point, out, screw, unit, key in placed]
 
+    heads.paths = {p[0]: p[1] for p in placed}  # each head's label to its clearance Holes' path
     return heads, len(placed)
 
 
@@ -455,10 +467,12 @@ def verify(node, decl, profile, order=None, out=None, fixes: bool = True) -> Ver
         gone = movers | comps
         for key in sorted(k for k in gone if k in needed):
             via = "" if key == name else f" (and with it {key})"
-            raise ModelError(f"reach without= takes off {name}{via}, which {needed[key]} is driven into: the screw "
+            raise ModelError(f"reach without= takes off {name}{via}, which {needed[key]}: the screw "
                              f"would hold nothing; leave {name} in (take off only the parts in the tool's way)",
                              path=node.part.path, code="bad-check-args", source=decl.source)
         screws = _holding(g, gone, left, skip)
+        emptied = [s for s in screws if _empty(s, decl)]  # stuck point 7: holes no screw is in at this step
+        screws = [s for s in screws if not _empty(s, decl)]
         unplaced = 0
         # its own screws, with the earlier parts off and it in place: each in one position at least
         if screws:
@@ -495,6 +509,10 @@ def verify(node, decl, profile, order=None, out=None, fixes: bool = True) -> Ver
                         fix = (f"{fix}; {found}" if found else f"none found: no state taking parts off first clears "
                                f"it (to {DEPTH} rounds); move {by} clear of the screw, or drive the screw before {by} "
                                f"goes on")
+                holes = heads.paths.get(label)
+                if holes is not None:  # after-probe stuck point 7: a clamp grid's holes are no fastening
+                    fix += (f"; or, where no screw is in {_short(node, holes)} at this step (a clamp grid, spare "
+                            f"holes), say so: reach(..., empty=[self.{_short(node, holes)}])")
                 message = (f"{name} cannot come off{where}: its own screw {label} is blocked by {by}{more}; "
                            f"fix: {fix}; "
                            f"the parts taken off before it: {', '.join(o.name for o in offs) or 'none'}")
@@ -550,10 +568,12 @@ def verify(node, decl, profile, order=None, out=None, fixes: bool = True) -> Ver
                 change = f" (move or cut {', '.join(past_names)})" if past_names else ""
                 found = (f"none found: no state taking parts off first clears it (to {DEPTH} rounds); open a "
                          f"straight way out for {name}{change}")
-            message = f"{name} has {told} out: it comes off " + "; ".join(said) + f"; fix: {found}; checked: {LIMITS}"
+            limits = "" if found.endswith(f"checked: {LIMITS}") else f"; checked: {LIMITS}"  # an offer says it
+            message = f"{name} has {told} out: it comes off " + "; ".join(said) + f"; fix: {found}{limits}"
             return fail(i, message, "no-straight-escape", keys)
         d, length = clear
-        offs.append(Off(name, tuple(screws), tuple(sorted(comps)), d, way is not None, length, note, unplaced))
+        offs.append(Off(name, tuple(screws), tuple(sorted(comps)), d, way is not None, length, note, unplaced,
+                        len(emptied)))
         left = left | gone
     return Verdict(tuple(offs), left=left)
 
@@ -598,6 +618,8 @@ def words(node, offs, brief: bool = False) -> str:
             sizes[size_name(s.screw)] = sizes.get(size_name(s.screw), 0) + 1
         held = ", ".join(f"{n} {k}" for k, n in sizes.items())
         screws = f"its {held} reached" if held else "no screw holds it"
+        if o.empty:
+            screws += f", {o.empty} hole{'s' if o.empty > 1 else ''} left empty (empty=)"
         if o.unplaced:  # review T9 minor: a screw not placed as a head was not reached; never counted as one
             screws = (f"its {held}: {len(o.screws) - o.unplaced} reached, {o.unplaced} unchecked (its clearance "
                       f"hole's axis not found)")
@@ -745,7 +767,8 @@ def _offer_text(node, decl, trial, verdict) -> str:
     if trial.desk != decl.desk:
         extra += f", desk={trial.desk}"
     said = words(node, verdict.offs, brief=True)
-    return f"reach(..., without=[{names}]{extra}) clears it, verified: {said} off first"
+    # final review m10: an offer is a verified state; it says what that does not check, as the verified text does
+    return f"reach(..., without=[{names}]{extra}) clears it, verified: {said} off first; checked: {LIMITS}"
 
 
 def propose(node, decl, profile, left=None) -> str | None:

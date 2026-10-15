@@ -241,7 +241,7 @@ def any_of(positions) -> AnyOf:
 
 
 @declares
-def reach(holes, tool=None, room=None, *, at=None, without=None, out=None, desk=True, cables=False,
+def reach(holes, tool=None, room=None, *, at=None, without=None, out=None, empty=None, desk=True, cables=False,
           name: str | None = None):
     """Each screw of `holes` can be driven (D1 spec §3): `holes` a `hole.clearance` Holes of a direct child (each of
     its holes; a part pattern instance's too), a direct child's frame port whose `hardware` is a screw (a coupler's
@@ -266,7 +266,9 @@ def reach(holes, tool=None, room=None, *, at=None, without=None, out=None, desk=
     `out={part: "+z"}` (a direction in this assembly's axes) or the first clear of its screws' axes, its contacts'
     normals and the six axes; the parts held to it only by joint() come off with it. No straight way out fails
     `no-straight-escape`, its fix a state that passes (what is in its way taken off first, verified), else which part
-    to change. Never the part a target screw is driven into (the screw would hold nothing). A failure in the full
+    to change. Never the part a target screw is driven into or clamps (the screw would hold nothing). `empty=` the
+    Holes no screw is in at that step (a spoilboard's clamp grid over the table's taps, spare holes; a Holes or a
+    list): their screw places are never a part's fastening screws, and the record counts them. A failure in the full
     assembly offers the parts in the way taken off first, once that state passes (the desk included). A machine
     standing on feet (`aicad.parts.Foot` below this assembly) stands on a
     desk (A1): a tool reaching below the plane under its lowest foot (the feet taken to point down: the plane is
@@ -324,7 +326,24 @@ def reach(holes, tool=None, room=None, *, at=None, without=None, out=None, desk=
                    f"are driven), got {value_text(cables)}", source)
     left = _without(without, targets, source)
     return Reach(tuple(targets), tool, _room(room, source), at, left, bool(desk), cables, _out(out, left, source),
-                 name=name, source=source)
+                 _empty(empty, targets, source), name=name, source=source)
+
+
+def _empty(empty, targets, source) -> tuple:
+    """`reach(empty=)`'s Holes (R2 H2, after-probe stuck point 7): a Holes or a list of them, none a target's."""
+    from aicad.core.features import Holes
+
+    if empty is None:
+        return ()
+    items = list(empty) if isinstance(empty, (list, tuple)) else [empty]
+    for h in items:
+        if not isinstance(h, Holes):
+            raise _bad(f"reach empty= takes the Holes no screw is in at this step (a clamp grid: "
+                       f"empty=[self.spoil.clamp]), or a list of them, got {value_text(h)}", source)
+        if any(h is t for t in targets):
+            raise _bad(f"reach empty= names {h.path.split('.', 1)[-1]}, a hole it reaches: empty= is for holes no "
+                       f"screw is in (leave its own out of it)", source)
+    return tuple(items)
 
 
 def _out(out, left: tuple, source) -> tuple:

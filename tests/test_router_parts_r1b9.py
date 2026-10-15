@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from aicad import build_file
+from aicad import build_file, mm
 from aicad.kernel.faces import bounds
 
 ROUTER = Path(__file__).parent.parent / "examples" / "router"
@@ -30,6 +30,11 @@ class Z201(Assembly):
 class Z102(Assembly):
     def build(self):
         self.z = ZStage(end_mill=C3D_102).at(0 * mm, 0 * mm, 0 * mm, axis="-y", turn=90 * deg)
+
+
+class Z201Short(Assembly):  # R2 H2: the #201 gripped 15mm deep (EndMill(insert=)), 48.5mm out
+    def build(self):
+        self.z = ZStage(end_mill=C3D_201, insert=15 * mm).at(0 * mm, 0 * mm, 0 * mm, axis="-y", turn=90 * deg)
 
 
 class OnTNuts(Assembly):
@@ -77,3 +82,26 @@ def test_the_beds_floor_takes_a_stock_m5_into_a_t_nut(project):
     assert all(c.passed for c in result.checks), [c.message for c in result.checks]  # the floor under each seat too
     [c] = [c for c in result.checks if c.name == "screw_fits(M5x12)"]
     assert c.message.startswith("M5x12 engages 5.5mm in the 6mm tapped hole (needs 5mm)"), c.message
+
+
+def test_the_cradle_follows_the_cutters_grip_in_the_collet(project):
+    """R2 H2 (the R2 after-probe's stuck point 3): `cradle_x` read the cutter's spec alone, so EndMill(insert=) moved
+    the tip and not the cradle. Gripped 15mm deep, not the ERM11's 18 (45.5 to 48.5mm out), the cradle goes 3mm up
+    the plate and the tip ends where the #201's does."""
+    from aicad.parts import C3D_201
+
+    tall = build_file("parts/probes.py:Z201", root=project, checks=False)
+    short = build_file("parts/probes.py:Z201Short", root=project, checks=False)
+    assert tall.ok and short.ok, [d.message for d in (*tall.diagnostics, *short.diagnostics) if d.level == "error"]
+    assert _tip(short) == pytest.approx(_tip(tall), abs=1e-6)
+    plate, cutter = short.built.part.z.plate, short.built.part.z.cutter
+    assert cutter.stickout.value == pytest.approx(48.5, abs=1e-9) and cutter.insert.value == 15
+    assert plate.cradle_x.value == pytest.approx(3.0, abs=1e-9)
+    import sys
+
+    sys.path.insert(0, str(project))
+    try:
+        from lib.router_parts import cradle_x
+    finally:
+        sys.path.remove(str(project))
+    assert cradle_x(C3D_201, 15 * mm).value == pytest.approx(3.0) and cradle_x(cutter).value == pytest.approx(3.0)

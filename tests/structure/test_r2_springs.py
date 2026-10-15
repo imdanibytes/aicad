@@ -122,7 +122,10 @@ def test_a_springs_nodes_are_one_point_and_its_stiffness_six_values_none_negativ
 
 
 def test_the_reference_stiffens_only_a_springs_non_zero_dofs():
-    assert list(reference((63e3, 0, 0.5, 2e6, 0, 1e13))) == [REF_FORCE, 0.0, REF_FORCE, 1e12, 0.0, 1e13]
+    """R2 fix A2 (the controller's I3 decision): each non-zero dof at the frame's own stiffness where the spring acts
+    (`scale`), whatever its own (was: at least REF_FORCE or REF_MOMENT)."""
+    scale = (REF_FORCE, REF_FORCE, REF_FORCE, 1e12, 1e12, 1e12)
+    assert list(reference((63e3, 0, 0.5, 2e6, 0, 1e13), scale)) == [REF_FORCE, 0.0, REF_FORCE, 1e12, 0.0, 1e12]
 
 
 def _locked(offset, theta, live: bool):

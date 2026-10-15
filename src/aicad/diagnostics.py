@@ -171,6 +171,9 @@ STOPPING = frozenset({
     "bad-load",
     # E1: a holds frame that is a mechanism under its loads, its joints rigid (a singular frame)
     "structure-unsolved",
+    # R2 fix A2 (aicad.structure.frame): a frame with springs whose softest modes leave no clear gap to tell a free
+    # motion from a soft one (holds, tip_ok)
+    "ill-conditioned",
     # a thread refused at its line (G2a, aicad.thread): an unknown designation, a size below the FDM floor, a profile
     # that does not fit its stock
     "bad-thread",

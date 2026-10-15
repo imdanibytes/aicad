@@ -6,15 +6,16 @@ engaged and released one at a time, each step stopped where a released contact c
 contact presses and every released one stands open); a free motion the loads drive is a mechanism (`Unsolved`, the
 motion they drive), one they do no work on is left where it is. R2 (spec §1): springs between nodes at one point
 (`Spring`: a carriage on its rail, a drive, a joint that bends), each element's strain energy (its share of the
-load's work), the free motions of a frame with springs classified once with every spring stiff (`REF_FORCE`,
-`REF_MOMENT`), and `Linear`, a frame with no one-way ties reduced once and solved for many springs' stiffnesses and
-loads (the tip check's bands and poses). Units N, mm, MPa (N/mm²), rad. Pure: numpy only."""
+load's work), the free motions of a frame with springs classified once on a reference (every spring as stiff as the
+frame where it acts) by a spectral gap, refused `ill-conditioned` where there is none, and `Linear`, a frame with no
+one-way ties reduced once and solved for many springs' stiffnesses and loads (the tip check's bands and poses). Units
+N, mm, MPa (N/mm²), rad. Pure: numpy only."""
 import hashlib
 from dataclasses import dataclass, field
 
 import numpy as np
 
-from aicad.errors import AicadError
+from aicad.errors import AicadError, caller_source
 
 SINGULAR = 1e-12  # a scaled eigenvalue under this: the frame moves freely (a mechanism)
 # numeric tolerances (design choice: not engineering data): a tie's two nodes this near are one point (mm); a beam
@@ -30,14 +31,30 @@ ROUNDING = 1e-6
 # |F| sums N and N·mm, so a load carrying a large moment (1e6 N·mm) could hide a translational mechanism it drives
 # under 1 N (none at today's loads: the tip check's are forces alone)
 DRIVEN = 1e-6
-# R2: a spring's reference stiffness, the free motions of a frame with springs classified once with each spring's
-# non-zero dofs at least this stiff (design choices: a 1 m length scale, REF_MOMENT/REF_FORCE = 1000² mm², and stiffer
-# than any catalogue term: about 16 times a block's 63 N/µm, 1e5 to 1e6 times a 2020 or 4040 member's EI/L and 2.5e6
-# times a bracket's 4e5 N·mm/rad): a soft spring then never reads as a mechanism (the study: at 0.1 N/µm the router's
-# loop showed 2-3 spurious free motions under the relative cut; a 1e2 N/mm or 4e5 N·mm/rad spring sits 4 to 7 decades
-# above the cut), and a free motion of the reference is one of every band (a spring only softens a motion it holds)
+# R2: stiffer than any catalogue term (design choices: a 1 m length scale, REF_MOMENT/REF_FORCE = 1000² mm², about 16
+# times a block's 63 N/µm, 1e5 to 1e6 times a 2020 or 4040 member's EI/L and 2.5e6 times a bracket's 4e5 N·mm/rad): the
+# tip check's "rigid" as a spring (`tip.RIGID`), and the reference stiffness of a spring between nodes no member reaches
 REF_FORCE = 1e6  # N/mm (1000 N/µm)
 REF_MOMENT = 1e12  # N·mm/rad
+# R2 fix A2 (the controller's decision on fix-A-rereview I3): a frame with springs has its free motions classified once,
+# on a reference with each spring's non-zero dofs as stiff as the frame's members where it acts (`reference`, so the
+# reference is dimensionless: a fixed 1e6 N/mm beside a 1000mm 8mm rod's 3600 N/mm spread the scaled spectrum, and the
+# weak router's softest real mode sat 1.57x over the old cut); a mode is free when its Jacobi-scaled eigenvalue is
+# under FREE_CUT of the largest AND a clear gap of FREE_GAP separates it from the next mode up; modes under the cut
+# with no such gap are refused `ill-conditioned` rather than guessed (aicad's choices: measured, every free motion of
+# the router's and the weak router's references reads at rounding, under 2.2e-16, and their softest real modes 3.2e-11
+# and 4.1e-11, so the cut stands about 450x over rounding and 300x under them, and their gaps are 1.5e5 and 3.8e5;
+# ROUNDED, double precision's epsilon, floors an eigenvalue for the gap)
+FREE_CUT = 1e-13
+FREE_GAP = 1e3
+ROUNDED = float(np.finfo(float).eps)
+# R2 fix A2 (fix-A-rereview I2): rounding fixes a free motion only to about ROUNDED/(the next mode's scaled eigenvalue)
+# of the soft modes (an eigenvector's backward error over the gap; no refinement takes it lower), and a load's work on
+# it carries that share of the load (measured: a slender chain's load across its free slide read 7.7e-7 of itself
+# there, against a reach of 1.6e-5; I2's 3.48e-5 at the old reference); a load is driven only when its work is over
+# DRIVEN and over FREE_LEAK times that reach (aicad's choice: the router's reach is 7e-6, so a load drives its free
+# motions only past 7e-5 of itself, a slide turned 0.004deg from square to it)
+FREE_LEAK = 10.0
 IDENTITY = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
 
 
@@ -171,6 +188,55 @@ class Unsolved(Exception):
     def __init__(self, mode):
         super().__init__("the frame is a mechanism")
         self.mode = mode
+
+
+class IllConditioned(AicadError):
+    """R2 fix A2: a frame whose reference has modes under `FREE_CUT` with no clear gap (`FREE_GAP`) between them, so
+    a free motion can't be told from a soft one (`ill-conditioned`, naming the members those modes bend and a fix):
+    refused rather than guessed. `members` the names, softest first; `low` the softest mode's scaled eigenvalue over
+    the largest."""
+
+    code = "ill-conditioned"
+
+    def __init__(self, members: list, low: float, high: float):
+        named = ", ".join(members[:3]) if members else "its members"
+        at = (lambda v: "rounding" if v <= ROUNDED else f"{v:.1e}")
+        span = at(high) if at(low) == at(high) else f"{at(low)} to {at(high)}"
+        super().__init__(f"can't tell a free motion from a soft one (ill-conditioned): the frame's softest motions sit "
+                         f"at {span} of its stiffest, under aicad's cut of {FREE_CUT:g}, with no gap of {FREE_GAP:g}x "
+                         f"to set the free ones apart; they bend {named}: give the slenderest a stiffer section or a "
+                         f"shorter span, or hold the motion they allow (a joint, a drive, a support)",
+                         source=caller_source())
+        self.members, self.low = list(members), low
+
+
+class _Ambiguous(Exception):
+    """`_free_motions` found modes under the cut with no clear gap: `motions` (columns, on the space it was given;
+    mapped by its caller), `low` and `high` their scaled eigenvalues over the largest."""
+
+    def __init__(self, motions, low, high):
+        super().__init__("no clear gap")
+        self.motions, self.low, self.high = motions, low, high
+
+
+def _ill(err: _Ambiguous, beams: list, kept: list) -> IllConditioned:
+    """The refusal for `err` (its motions on the frame's 6n dofs): the members those motions bend, by their share of
+    each motion's strain energy, summed (a beam's `tag`, its first item when a tuple: a member's name)."""
+    shares = np.zeros(len(kept))
+    for u in np.asarray(err.motions).T:
+        e = np.array([0.5 * float((T @ u[idx]) @ (kl @ (T @ u[idx]))) for T, kl, idx in kept])
+        if e.sum() > 0:
+            shares += e / e.sum()
+    names: list = []
+    for b in np.argsort(-shares, kind="stable"):
+        if shares[b] <= 0:
+            break
+        tag = beams[b].tag
+        name = str(tag[0] if isinstance(tag, tuple) and tag else tag) if tag is not None else \
+            f"the member between frame nodes {beams[b].i} and {beams[b].j}"
+        if name not in names:
+            names.append(name)
+    return IllConditioned(names, err.low, err.high)
 
 
 def _skew(r):
@@ -313,7 +379,10 @@ def _equilibrium(K, F, Z, Kref=None):
     Fr = Z.T @ F
     size = max(float(np.linalg.norm(F)), 1e-300)
     if Kref is not None:
-        got = _referenced(Kr, Z.T @ Kref @ Z, Fr, size)
+        try:
+            got = _referenced(Kr, Z.T @ Kref @ Z, Fr, size)
+        except _Ambiguous as err:  # its motions on the frame's dofs, for `solve` to name
+            raise _Ambiguous(Z @ err.motions, err.low, err.high) from None
         if got is not None:
             x, motion = got
             if motion is not None:
@@ -330,9 +399,20 @@ def _equilibrium(K, F, Z, Kref=None):
 def _relative(Kr, Fr, size):
     """`(x, None)` or `(None, motion)` on a reduced stiffness by the relative cut (`SINGULAR` of its largest
     Jacobi-scaled eigenvalue): E1's classification, with R2's absolute driven test. `Fr` one load (a vector)."""
+    return _relative_one(_relative_eigen(Kr), Fr, size)
+
+
+def _relative_eigen(Kr):
+    """`_relative`'s eigenvalue problem, once for any number of loads: `(d, w, V)`."""
     d = np.sqrt(np.maximum(np.abs(np.diag(Kr)), 1e-300))
     Ks = Kr / d[:, None] / d[None, :]
     w, V = np.linalg.eigh(Ks)
+    return d, w, V
+
+
+def _relative_one(eigen, Fr, size):
+    """`_relative` for one load on its eigenvalue problem."""
+    d, w, V = eigen
     top = max(float(w[-1]), 1e-300)
     live = w > SINGULAR * top
     g = V.T @ (Fr / d)
@@ -350,27 +430,80 @@ def _relative(Kr, Fr, size):
     return x, None
 
 
-def _free_motions(K) -> np.ndarray:
-    """The free motions of a reduced stiffness by the relative cut, orthonormal columns (r, f)."""
+@dataclass
+class _Free:
+    """A reference's free motions: `Q` orthonormal columns (r, f) in displacement; `reach` rounding's reach on them,
+    ROUNDED over the next mode's scaled eigenvalue (0 with none)."""
+
+    Q: np.ndarray
+    reach: float
+
+    def drives(self, Fr, size) -> bool:
+        """Whether a load (`Fr`, of size |F| `size`) drives them: its work on them over `DRIVEN` and `FREE_LEAK`
+        times rounding's reach, of its size."""
+        limit = max(DRIVEN, FREE_LEAK * self.reach) * size
+        return bool(self.Q.shape[1]) and float(np.linalg.norm(self.Q.T @ Fr)) > limit
+
+
+def _free_motions(K) -> _Free:
+    """R2 fix A2: the free motions of a reference (a reduced stiffness with every spring stiff) by a spectral gap: of
+    its Jacobi-scaled eigenvalues over the largest, the free ones are the lowest run under `FREE_CUT` that a clear gap
+    (`FREE_GAP`, each floored at `ROUNDED`) separates from the next mode up; with modes under the cut and no such gap,
+    `_Ambiguous`. They are refined by two steps of inverse iteration shifted to the free run's top, so both solvers
+    land on the same motions (an eigenvector of the run carries rounding/(the next mode) of the soft modes, which no
+    refinement takes below that: `_Free.reach`)."""
     d = np.sqrt(np.maximum(np.abs(np.diag(K)), 1e-300))
-    w, V = np.linalg.eigh(K / d[:, None] / d[None, :])
-    free = w <= SINGULAR * max(float(w[-1]), 1e-300)
-    if not free.any():
-        return np.zeros((K.shape[0], 0))
-    return np.linalg.qr(V[:, free] / d[:, None])[0]
+    Ks = K / d[:, None] / d[None, :]
+    w, V = np.linalg.eigh(Ks)
+    top = max(float(w[-1]), 1e-300)
+    rel = w / top
+    under = int((rel < FREE_CUT).sum())
+    if not under:
+        return _Free(np.zeros((K.shape[0], 0)), 0.0)
+    floor = np.maximum(rel, ROUNDED)
+    above = np.r_[floor[1:], np.inf]
+    clear = [b for b in range(1, under + 1) if above[b - 1] >= FREE_GAP * floor[b - 1]]
+    if not clear:
+        raise _Ambiguous(V[:, :under] / d[:, None], float(max(rel[0], 0.0)), float(rel[under - 1]))
+    b = clear[-1]
+    free = V[:, :b]
+    shifted = Ks + floor[b - 1] * top * np.eye(len(d))
+    try:
+        for _ in range(2):
+            got = np.linalg.qr(np.linalg.solve(shifted, free))[0]
+            if not np.all(np.isfinite(got)):
+                break
+            free = got
+    except np.linalg.LinAlgError:  # an exactly singular shift: the eigenvectors stand
+        pass
+    return _Free(np.linalg.qr(free / d[:, None])[0], ROUNDED / float(above[b - 1]))
+
+
+def _hold(K, Q):
+    """K with its free motions `Q` (orthonormal columns) held by a unit stiffness in K's Jacobi-scaled metric, for
+    a Cholesky: K + (D Qs)(D Qs)ᵀ, Qs orthonormal spanning D Q, D = sqrt(diag K) (a zero diagonal at the largest's:
+    a dof nothing holds, all free). fix-A-rereview I1: an unscaled hold, max(diag K)·QQᵀ, drove a sound slender
+    frame's scaled pivot to 1e-13, under the pivot floor, and `Linear` raised a raw `LinAlgError`."""
+    if not Q.shape[1]:
+        return K
+    d2 = np.abs(np.diag(K)).copy()
+    d2[d2 <= 0] = max(float(d2.max()), 1.0)
+    d = np.sqrt(d2)
+    DQ = d[:, None] * np.linalg.qr(d[:, None] * Q)[0]
+    return K + DQ @ DQ.T
 
 
 def _referenced(Kr, Kref, Fr, size):
     """R2: `(x, None)`, `(None, motion)` (a free motion of the reference the load drives), or None when `Kr` is not
     positive definite off the reference's free motions (`_equilibrium` then classifies on `Kr` itself). The
-    reference's free motions are held by a stiffness on them alone while solving, then taken out: the load does no
-    work on them, so the solution has none of them."""
-    Q = _free_motions(Kref)
-    if Q.shape[1] and float(np.linalg.norm(Q.T @ Fr)) > DRIVEN * size:
+    reference's free motions are held by a stiffness on them alone while solving (`_hold`), then taken out: the load
+    does no work on them, so the solution has none of them. `_Ambiguous` from the reference's classification."""
+    free = _free_motions(Kref)
+    Q = free.Q
+    if free.drives(Fr, size):
         return None, Q @ (Q.T @ Fr)
-    held = Kr + max(float(np.abs(np.diag(Kr)).max()), 1.0) * (Q @ Q.T) if Q.shape[1] else Kr
     try:
-        x = _spd_solve(held, Fr)
+        x = _spd_solve(_hold(Kr, Q), Fr)
     except np.linalg.LinAlgError:
         return None
     return (x - Q @ (Q.T @ x) if Q.shape[1] else x), None
@@ -429,11 +562,55 @@ def _add_springs(K, springs, ks=None) -> np.ndarray:
     return out
 
 
-def reference(k) -> np.ndarray:
-    """A spring's reference stiffness: each non-zero dof at least `REF_FORCE` (along) or `REF_MOMENT` (about)."""
-    k = np.asarray(k, float)
-    ref = np.r_[np.full(3, REF_FORCE), np.full(3, REF_MOMENT)]
-    return np.where(k > 0, np.maximum(k, ref), 0.0)
+def reference(k, scale) -> np.ndarray:
+    """A spring's reference stiffness (R2 fix A2): each non-zero dof at `scale` (6,), the frame's own stiffness where
+    the spring acts (`_reference_scales`), whatever its own: the reference's free motions are the same for any
+    positive stiffness, and one as stiff as the frame keeps its scaled spectrum compact."""
+    return np.where(np.asarray(k, float) > 0, np.asarray(scale, float), 0.0)
+
+
+def _node_stiffness(frame: Frame, kept: list, P, slaves) -> np.ndarray:
+    """(n, 2): per frame node, the members' stiffness where it stands: the mean of the translational and of the
+    rotational diagonal of the condensed members' stiffness (Pᵀ·Km·P, arms condensed) at the kept node it moves with
+    (itself, or the root of its arms). Summed beam by beam, so no dense product."""
+    n = len(frame.nodes)
+    master = {j: frame.ties[k].i for k, j in slaves}
+
+    def root(a):
+        while a in master:
+            a = master[a]
+        return a
+
+    roots = [root(a) for a in range(n)]
+    col = {a: c for c, a in enumerate(a for a in range(n) if a not in master)}
+    arm = [P[6 * a:6 * a + 6, 6 * col[roots[a]]:6 * col[roots[a]] + 6] for a in range(n)]
+    blocks = np.zeros((n, 6, 6))
+    for T, kl, idx in kept:
+        kg = T.T @ kl @ T
+        ends = ((0, int(idx[0]) // 6), (6, int(idx[6]) // 6))
+        for p, a in ends:
+            for q, b in ends:
+                if roots[a] == roots[b]:
+                    blocks[roots[a]] += arm[a].T @ kg[p:p + 6, q:q + 6] @ arm[b]
+    out = np.zeros((n, 2))
+    for a in range(n):
+        r = roots[a]
+        out[a] = (np.trace(blocks[r, :3, :3]) / 3, np.trace(blocks[r, 3:, 3:]) / 3)
+    return out
+
+
+def _reference_scales(springs, stiffness) -> list:
+    """Each spring's reference scale (6,): along its rows the larger of its two nodes' translational member
+    stiffness (`_node_stiffness`), about them the larger rotational one; where no member reaches either node, the
+    stiffest node's of the frame, else `REF_FORCE`/`REF_MOMENT` (a frame of springs alone)."""
+    top = stiffness.max(axis=0) if len(stiffness) else np.zeros(2)
+    out = []
+    for s in springs:
+        t, r = np.maximum(stiffness[s.i], stiffness[s.j])
+        t = t if t > 0 else (top[0] if top[0] > 0 else REF_FORCE)
+        r = r if r > 0 else (top[1] if top[1] > 0 else REF_MOMENT)
+        out.append(np.r_[np.full(3, t), np.full(3, r)])
+    return out
 
 
 def _spring_reading(u, s):
@@ -456,8 +633,13 @@ def solve(frame: Frame, fixed: dict, loads: dict, *, passes: int | None = None) 
     n = len(frame.nodes)
     Km, kept = _members(frame)
     K = _add_springs(Km, frame.springs) if frame.springs else Km
-    # R2: with springs, free motions are classified once with every spring stiff (`_equilibrium`)
-    Kref = _add_springs(Km, frame.springs, [reference(s.k) for s in frame.springs]) if frame.springs else None
+    P, slaves = _condense(frame, fixed, n)
+    # R2: with springs, free motions are classified once with every spring stiff (`_equilibrium`): as stiff as the
+    # frame where it acts (R2 fix A2)
+    Kref = None
+    if frame.springs:
+        scales = _reference_scales(frame.springs, _node_stiffness(frame, kept, P, slaves))
+        Kref = _add_springs(Km, frame.springs, [reference(s.k, c) for s, c in zip(frame.springs, scales)])
     F = np.zeros(6 * n)
     for node, f in loads.items():
         F[6 * node:6 * node + 6] += f
@@ -490,7 +672,6 @@ def solve(frame: Frame, fixed: dict, loads: dict, *, passes: int | None = None) 
 
     # the arms condensed out (E1 Fix B: the probe's least squares over every row took most of its time): the other
     # rows' forces from the kept nodes' equilibrium, then each arm, leaves first, takes what is left at its slave node
-    P, slaves = _condense(frame, fixed, n)
     armed = {k for k, _ in slaves}
     rest = [(row, who) for row, who in zip(base, owner) if who[0] not in armed]
     rest_P = np.array([row for row, _ in rest]) @ P if rest else np.zeros((0, P.shape[1]))
@@ -515,7 +696,12 @@ def solve(frame: Frame, fixed: dict, loads: dict, *, passes: int | None = None) 
         return out
 
     def balance(Z):  # R2: with springs, free motions classified on the reference (its own call without: E1's)
-        return _equilibrium(K, F, Z) if Kref is None else _equilibrium(K, F, Z, Kref)
+        if Kref is None:
+            return _equilibrium(K, F, Z)
+        try:
+            return _equilibrium(K, F, Z, Kref)
+        except _Ambiguous as err:  # R2 fix A2: no clear gap on the reference: refused, naming what it bends
+            raise _ill(err, frame.beams, kept) from None
 
     u, motion = balance(space(engaged))
     if motion is not None:  # held by every contact it has and still free: a mechanism
@@ -589,15 +775,18 @@ class Linear:
     back-substitution per load. `place` re-places the springs (a pose moves the guides and drives) without reducing
     again; `solve(..., ks=)` gives them other stiffnesses (a band's end).
 
-    Free motions are classified as `solve` classifies them (spec §1): once on the reference (the frame's own members,
-    every spring's non-zero dofs at `reference()`: its eigenvalues), cached per reference and placement, so the band
-    ends that share a zero pattern share it and a pose placed again finds its own; each band end is then solved on
-    their complement by one Cholesky, the free motions held by a stiffness on them alone and taken out. A free
-    motion a load drives is a mechanism (`Unsolved`, or with `keep=True` that load's `modes` entry, the others
+    Free motions are classified as `solve` classifies them (spec §1), by the same rule: once on the reference (the
+    frame's own members, every spring's non-zero dofs at `reference()`, as stiff as the frame where it acts) by its
+    spectral gap (`_free_motions`; `IllConditioned` where there is none), cached per placement and zero pattern, so
+    the band ends that share a zero pattern share it and a pose placed again finds its own; each band end is then
+    solved on their complement by one Cholesky, the free motions held in the scaled metric (`_hold`) and taken out. A
+    free motion a load drives is a mechanism (`Unsolved`, or with `keep=True` that load's `modes` entry, the others
     solved); where the band end's own stiffness is not positive definite off the reference's free motions (a member
-    band zeroing a stiffness), the relative cut on it decides, as `_equilibrium` does. A Cholesky that did not throw
-    is never taken as proof (`_spd_solve`'s pivot test), and the reference's eigenvalues are always solved: a
-    Cholesky gate on it was falsified (see `free_motions`)."""
+    band zeroing a stiffness), the relative cut on it decides each load not driven, as `_equilibrium` does, so a
+    load's verdict is its own, never its batch's. Without springs, no reference: the relative cut, as `solve`. A
+    Cholesky that did not throw is never taken as proof (`_spd_solve`'s pivot test). Out of `tip_ok`'s range (springs
+    near zero, 1e-12 of typical, or far over `RIGID`, 1e15) the two solvers may differ on a verdict: both are then
+    reading rounding."""
 
     def __init__(self, frame: Frame, fixed: dict):
         _checked(frame)
@@ -609,6 +798,7 @@ class Linear:
         self.frame, self.n = frame, n
         Km, self.kept = _members(frame)
         P, slaves = _condense(frame, fixed, n)
+        self._stiffness = _node_stiffness(frame, self.kept, P, slaves)
         armed = {k for k, _ in slaves}
         rows = [row for k, t in enumerate(frame.ties) if k not in armed for row, _ in _rows(frame, t, n)]
         for node, dofs in fixed.items():
@@ -634,6 +824,7 @@ class Linear:
         for s in springs:
             _at_one_point(s, where(s.i), where(s.j))
         self.springs = list(springs)
+        self._scales = _reference_scales(self.springs, self._stiffness)
         r = self.Z.shape[1]
         H = np.zeros((6 * len(self.springs), r))
         for k, s in enumerate(self.springs):
@@ -651,17 +842,29 @@ class Linear:
 
     def free_motions(self, ks: list | None = None) -> np.ndarray:
         """The free motions of the reference for the springs at `ks` (default their own): orthonormal columns on the
-        reduced space (r, f), each a free motion of every band end with the same zero pattern."""
+        reduced space (r, f), each a free motion of every band end with the same zero pattern; `IllConditioned`
+        where the reference has no clear gap."""
+        return self._classified(ks).Q
+
+    def _classified(self, ks) -> _Free:
+        """The reference's `_Free` for the springs at `ks`, cached per placement and reference."""
         kvec = self._kvec(ks)
-        ref = np.where(kvec > 0, np.maximum(kvec, np.tile([REF_FORCE] * 3 + [REF_MOMENT] * 3, len(self.springs))),
-                       0.0)
+        ref = np.concatenate([reference(k, c) for k, c in zip(kvec.reshape(-1, 6), self._scales)]) \
+            if self.springs else np.zeros(0)
         key = (self._placed, ref.tobytes())
         if key not in self._free:
             # its eigenvalues always: a Cholesky gate (skip them where every pivot is over 1e-9; the router's sound
             # references read 1.3e-5, its free ones 2e-13) was falsified by the fuzz profile, rounding lifting a
             # zero spring's pivot over it (the pivot is ~rounding/v_m², v_m the free motion's last component)
-            self._free[key] = _free_motions(self.A + (self.H.T * ref) @ self.H)
-        return self._free[key]
+            try:
+                self._free[key] = _free_motions(self.A + (self.H.T * ref) @ self.H)
+            except _Ambiguous as err:
+                self._free[key] = _ill(_Ambiguous(self.Z @ err.motions, err.low, err.high), self.frame.beams,
+                                       self.kept)
+        got = self._free[key]
+        if isinstance(got, IllConditioned):
+            raise got
+        return got
 
     def _kvec(self, ks) -> np.ndarray:
         if ks is None:
@@ -677,7 +880,7 @@ class Linear:
         """Each load (node -> (6,)) solved with the springs at their own `k`, or at `ks` (a (6,) beside each), and the
         members' reduced stiffness `A` (`members()`: a band's end; its `kept` the beams' own, for their energies). A
         load that drives a free motion raises `Unsolved`, or with `keep` is marked in `modes` (its readings NaN) and
-        the rest solved."""
+        the rest solved; a reference with no clear gap raises `IllConditioned`."""
         n, r = self.n, self.Z.shape[1]
         kvec = self._kvec(ks)
         base = self.A if A is None else A
@@ -687,15 +890,26 @@ class Linear:
             for node, f in load.items():
                 F[6 * node:6 * node + 6, c] += f
         Fr = self.Z.T @ F
+        sizes = [max(float(np.linalg.norm(F[:, c])), 1e-300) for c in range(len(loads))]
         modes: list = [None] * len(loads)
         X = np.zeros((r, len(loads)))
         if r:
-            Q = self.free_motions(ks) if len(kvec) else _free_motions(base)
-            try:
-                X = self._held(Kr, Q, Fr, modes, F, keep)
-            except np.linalg.LinAlgError:  # not positive definite off the reference's free motions: the relative cut
-                modes = [None] * len(loads)
-                X = self._held(Kr, _free_motions(Kr), Fr, modes, F, keep)
+            if not len(kvec):  # no springs, no reference: the relative cut, load by load, as `solve`
+                X = self._relatives(Kr, Fr, sizes, modes, keep, range(len(loads)))
+            else:
+                free = self._classified(ks)
+                Q = free.Q
+                for c in range(len(loads)):
+                    if free.drives(Fr[:, c], sizes[c]):
+                        self._mark(Q @ (Q.T @ Fr[:, c]), modes, c, keep)
+                live = [c for c in range(len(loads)) if modes[c] is None]
+                if live:
+                    try:
+                        got = _spd_solve(_hold(Kr, Q), Fr[:, live])
+                        X[:, live] = got - Q @ (Q.T @ got) if Q.shape[1] else got
+                    except np.linalg.LinAlgError:  # not positive definite off the reference's free motions: the
+                        # relative cut on the band end decides each load the reference's motions don't
+                        X = X + self._relatives(Kr, Fr, sizes, modes, keep, live)
         driven = np.array([m is not None for m in modes], bool)
         U = self.Z @ X
         U[:, driven] = np.nan
@@ -712,24 +926,23 @@ class Linear:
         work = 0.5 * np.einsum("im,im->m", F, U)
         return LinearSolution([U[:, c].reshape(n, 6) for c in range(len(loads))], beams, springs, forces, work, modes)
 
-    def _held(self, Kr, Q, Fr, modes, F, keep) -> np.ndarray:
-        """The loads solved on the complement of the free motions `Q` (held by a stiffness on them alone, then taken
-        out: a load that does no work on them moves none of them); a load that drives one: `Unsolved`, or marked in
-        `modes` with `keep` (its column solved as zero)."""
-        n = self.n
-        if Q.shape[1]:
-            for c in range(Fr.shape[1]):
-                if float(np.linalg.norm(Q.T @ Fr[:, c])) > DRIVEN * max(float(np.linalg.norm(F[:, c])), 1e-300):
-                    motion = self.Z @ (Q @ (Q.T @ Fr[:, c]))
-                    mode = (motion / np.abs(motion).max()).reshape(n, 6)
-                    if not keep:
-                        raise Unsolved(mode)
-                    modes[c] = mode
-        live = np.array([m is None for m in modes], bool)
+    def _mark(self, motion, modes, c, keep) -> None:
+        """Load `c` drives `motion` (on the reduced space): `Unsolved`, or marked in `modes` with `keep`."""
+        full = self.Z @ motion
+        mode = (full / np.abs(full).max()).reshape(self.n, 6)
+        if not keep:
+            raise Unsolved(mode)
+        modes[c] = mode
+
+    def _relatives(self, Kr, Fr, sizes, modes, keep, which) -> np.ndarray:
+        """The loads `which` by `_relative` on `Kr` (its eigenvalue problem once): their columns solved, a driven one
+        marked (`_mark`)."""
         X = np.zeros_like(Fr)
-        if not live.any():
-            return X
-        held = Kr + max(float(np.abs(np.diag(Kr)).max()), 1.0) * (Q @ Q.T) if Q.shape[1] else Kr
-        got = _spd_solve(held, Fr[:, live])
-        X[:, live] = got - Q @ (Q.T @ got) if Q.shape[1] else got
+        eigen = _relative_eigen(Kr)
+        for c in which:
+            x, motion = _relative_one(eigen, Fr[:, c], sizes[c])
+            if motion is not None:
+                self._mark(motion, modes, c, keep)
+            else:
+                X[:, c] = x
         return X

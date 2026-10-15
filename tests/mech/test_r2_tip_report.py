@@ -70,9 +70,22 @@ def project(tmp_path_factory):
     return root
 
 
+LOOPS: dict = {}  # each check's (node, loop, decl), as the report read them (R2 fix D: the deciding set re-solved)
+
+
 @pytest.fixture(scope="module")
 def tips(project):
-    result = build_file("parts/tips.py", root=project, only=["wood", "aluminium", "torqued", "loose"])
+    from aicad.kernel import tip_report
+
+    real = tip_report.report
+
+    def report(node, decl, loop, readings, profile):
+        LOOPS[decl.name] = (node, loop, decl)
+        return real(node, decl, loop, readings, profile)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(tip_report, "report", report)
+        result = build_file("parts/tips.py", root=project, only=["wood", "aluminium", "torqued", "loose"])
     return {c.name: c for c in result.checks}
 
 
@@ -117,7 +130,8 @@ def test_an_omitted_nose_gives_a_break_even_never_a_number(tips):
 def test_play_is_apart_and_the_deciding_terms_name_a_fix_and_a_test(tips):
     x = _block(tips["wood"].message, "x")
     assert "play, apart: x.screw's nut ≤ 50µm (THK General Catalog A15-19, Table 13)" in x, x
-    assert "decides: x.z.cutter (" in x and "test: a dial at the tip" in x, x
+    # R2 fix D (T7 I6): the set that settles it, the cutter first (was "decides: x.z.cutter (", its swing alone)
+    assert "  decides: x.z.cutter" in x and "test: a dial at the tip" in x, x
 
 
 def test_the_kinds_the_outer_bounds_the_accuracy_line_and_the_first_mode(tips):
@@ -176,3 +190,46 @@ def test_each_secondary_warning_names_its_code_and_the_allow_that_covers_it(tips
     play = [line for line in aluminium.splitlines() if "play alone" in line]
     assert play and all(line.endswith("(also play-exceeds: allow('stiffness-straddles', ...) covers it with this "
                                       "check)") for line in play), play
+
+
+def test_the_deciding_set_settles_the_straddle_and_no_smaller_part_of_it_does(tips):
+    """T7 I6 (the controller's decision): the terms named are a fix that settles it. Re-solved here: with them at
+    their stiff ends and every other term at its soft end the tip stays within the allowance at every pose; with any
+    one of them left soft it does not (on the #201 before the fix, the cutter alone, the top swing named, left X at
+    101µm, a straddle still)."""
+    from itertools import combinations
+
+    from aicad.kernel import tip
+    from aicad.kernel.tip_report import _along
+
+    checked = []
+    for name in ("wood", "aluminium"):
+        c, (node, loop, decl) = tips[name], LOOPS[name]
+        for d, (label, _, f) in enumerate(decl.loads):
+            block = _block(c.message, label)
+            line = next((ln for ln in block.splitlines() if ln.startswith("  decides: ")), None)
+            if line is None or line.startswith("  decides: no set"):
+                continue
+            named = line[len("  decides: "):].split(" (")[0].removesuffix(" together")
+            group = named.replace(", ", " and ").split(" and ")
+            assert all(t in loop.terms for t in group), (named, list(loop.terms))
+            allowed = f / decl.target
+
+            def worst(g):
+                return max(_along(node, decl, loop, tip.solve_pose(node, loop, decl, k, lambda key: "stiff" if key in g
+                                                                   else "soft"), d, k)
+                           for k in range(len(loop.poses)))
+
+            assert worst(group) <= allowed * (1 + 1e-9), (name, label, group)
+            for smaller in combinations(group, len(group) - 1):
+                assert worst(smaller) > allowed, (name, label, smaller)
+            checked.append(group)
+    assert len(checked) >= 3 and any(len(g) >= 2 for g in checked), checked
+
+
+def test_a_straddle_no_set_settles_names_the_test_of_the_loop_itself(tips):
+    """At the aluminium point X's soft end stays over 25µm with any three terms at their stiff ends: the report says
+    so and names the test that would settle it, a dial at the tip."""
+    x = _block(tips["aluminium"].message, "x")
+    assert "  decides: no set settles it (" in x and "test the loop itself, a dial at the tip under a known load" in x, x
+    assert "  swings: x.z.cutter " in x

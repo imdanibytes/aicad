@@ -76,6 +76,9 @@ LIGHT_PRELOAD = 0.02  # x C: Hiwin's light preload Z1 (0 to 0.02·C)
 # P0 as a share of C by series and class (HIWIN_PRELOAD); 0: no stated preload (MGN Z0), never exceeded
 # R2 fix B2 (fix-B-rereview m1): every range at its top, ZB at the floor it alone gives
 PRELOAD_P0 = {"MGN": {"Z0": 0.0, "Z1": LIGHT_PRELOAD}, "HG": {"Z0": LIGHT_PRELOAD, "ZA": 0.07, "ZB": 0.10}}
+# R2 fix H1 (the final review's m4): clearance classes, no preload, so never `preload-exceeded`: Hiwin's MGN ZF, 4 to 10µm of
+# clearance (Hiwin MG 2023 Table 3.75, `tip_data.HIWIN_PLAY`); no catalogue carriage takes one, a block of your own may
+CLEARANCE = ("ZF",)
 
 
 @dataclass(frozen=True)
@@ -167,11 +170,13 @@ def _series(spec) -> str | None:
 
 def preload_p0(spec, preload: str) -> tuple[float, str]:
     """`(P0, words)`: a block of `spec`'s stated preload at class `preload` (N; 0 where none is stated: MGN Z0, an
-    unbranded block), by its series' classes (`HIWIN_PRELOAD`). A block of your own outside them: Z0 none, any other
-    class Hiwin's light preload 0.02·C, labelled assumed."""
+    unbranded block, a clearance class, `CLEARANCE`: MGN ZF), by its series' classes (`HIWIN_PRELOAD`). A block of your
+    own outside them: Z0 none, any other class Hiwin's light preload 0.02·C, labelled assumed."""
     c = spec.c.value
     if preload == "unbranded":
         return 0.0, "unbranded: no stated preload"
+    if preload in CLEARANCE:
+        return 0.0, f"{preload}: a clearance class, no preload (Hiwin MG 2023 Table 3.75: MGN ZF 4 to 10µm of clearance)"
     series = _series(spec)
     share = PRELOAD_P0.get(series, {}).get(preload)
     if share is not None:

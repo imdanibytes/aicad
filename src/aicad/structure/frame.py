@@ -542,9 +542,19 @@ def _relative(Kr, Fr, size):
     return _relative_one(_relative_eigen(Kr), Fr, size)
 
 
+def _jacobi(K) -> np.ndarray:
+    """The Jacobi scale `d` = sqrt|diag K| that `_relative_eigen`, `_free_motions` and `_hold` share (R2 fix H1, the
+    final review's I4: three copies disagreed): a zero diagonal, a dof nothing holds, at the largest's (1 when nothing
+    is held at all), never floored at 1e-300, whose 1/1e-150 blew a zero row degenerate with other free motions up
+    (|Kx - F|/|F| to 2.3e123) or read a false mechanism."""
+    d2 = np.abs(np.diag(K)).astype(float)
+    d2[d2 <= 0] = max(float(d2.max()), 1.0) if len(d2) else 1.0
+    return np.sqrt(d2)
+
+
 def _relative_eigen(Kr):
     """`_relative`'s eigenvalue problem, once for any number of loads: `(d, w, V)`."""
-    d = np.sqrt(np.maximum(np.abs(np.diag(Kr)), 1e-300))
+    d = _jacobi(Kr)
     Ks = Kr / d[:, None] / d[None, :]
     w, V = np.linalg.eigh(Ks)
     return d, w, V
@@ -653,10 +663,8 @@ def _free_motions(K) -> _Free:
     `_Ambiguous`. They are refined by two steps of inverse iteration shifted to the free run's top, so both solvers
     land on the same motions (an eigenvector of the run carries rounding/(each soft mode) of the soft modes, which no
     refinement takes below that: each load's reach, `_Free.bound`, R2 fix A3)."""
-    d2 = np.abs(np.diag(K)).copy()
-    d2[d2 <= 0] = max(float(d2.max()), 1.0)  # a dof nothing holds at the largest, as `_hold` takes it (R2 fix D2: at
-    # 1e-150 its free motion's `spread` read 1e-150, or 1e300 mixed with another, and an undriven load was refused)
-    d = np.sqrt(d2)
+    d = _jacobi(K)  # a dof nothing holds at the largest (R2 fix D2: at 1e-150 its free motion's `spread` read 1e-150,
+    # or 1e300 mixed with another, and an undriven load was refused)
     Ks = K / d[:, None] / d[None, :]
     w, V = np.linalg.eigh(Ks)
     top = max(float(w[-1]), 1e-300)
@@ -694,9 +702,7 @@ def _hold(K, Q):
     frame's scaled pivot to 1e-13, under the pivot floor, and `Linear` raised a raw `LinAlgError`."""
     if not Q.shape[1]:
         return K
-    d2 = np.abs(np.diag(K)).copy()
-    d2[d2 <= 0] = max(float(d2.max()), 1.0)
-    d = np.sqrt(d2)
+    d = _jacobi(K)
     DQ = d[:, None] * np.linalg.qr(d[:, None] * Q)[0]
     return K + DQ @ DQ.T
 

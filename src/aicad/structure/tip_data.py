@@ -23,7 +23,10 @@ HIWIN_PLAY = Source("Hiwin MGN/MGW catalogue H-MG22, Table 3.75", "MGN ZF 4-10µ
 ACCURACY = ("uncalibrated: lumped models like this have been 11% to 2x off measured (Røsjordet & Hovland); one hobby "
             "check came in 1.9x too stiff (LiamN); joints carry up to 65-70% of a machine tool's compliance (Laspas), "
             "so their bands carry most of it")
-CLASSES = "2 N/µm long-overhang machines, 30 stiff machine tools (Majda et al.); hobby routers measured 0.03 to 2.5"
+# R2 fix H1 (the final review's m7): the hobby range is the R2 research's own survey ("every hobby router measured so
+# far sits at 0.03-2.5 N/µm", REPORT), not Majda et al.'s, who give the two classes
+CLASSES = ("2 N/µm long-overhang machines, 30 stiff machine tools (Majda et al.); hobby routers measured so far 0.03 "
+           "to 2.5 (the R2 research's own survey)")
 FIRST_MODE_FLAG = 30.0  # Hz: the research's flag (spec §4)
 GUIDE_PLAY = {"Z0": 0.003, "unbranded": 0.010, "ZF": 0.010}  # mm: the class's largest clearance (HIWIN_PLAY)
 

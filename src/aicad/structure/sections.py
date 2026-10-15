@@ -48,7 +48,9 @@ def walls(starts, ends) -> tuple[np.ndarray, np.ndarray]:
         n = ns[i:i + 128, None, :]
         a, b = (d0 * n).sum(axis=2), (es[None, :, :] * n).sum(axis=2)
         c, g = (d0 * d0).sum(axis=2), (d0 * es[None, :, :]).sum(axis=2)
-        root = np.sqrt((a - b * g) ** 2 + b * b * (c - g * g))  # the discriminant, never negative (c ≥ g²)
+        # the discriminant: c ≥ g² in exact arithmetic (Cauchy-Schwarz, e a unit vector), but rounding can take c − g²
+        # a hair under 0 (R2 fix H1, the final review's m13: a RuntimeWarning and a NaN, masked below), so clamped
+        root = np.sqrt(np.maximum((a - b * g) ** 2 + b * b * (c - g * g), 0.0))
         q = -(a + np.where(a < 0, -root, root))
         with np.errstate(divide="ignore", invalid="ignore"):
             candidates = [np.zeros_like(a), np.broadcast_to(ds, a.shape), q / b, (2 * g * a - b * c) / q]

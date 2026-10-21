@@ -506,3 +506,199 @@ As built (R2 fix G1; the figures are fix-G1-report's, at 30N along Y against 0.1
 - **A linear tip check, factored once per pose** (2026-10-14, after the feasibility study). Independent solves of the draft's 270 cases cost 32–54 minutes on the router; with guides and drives as springs and screwed patches closed below decompression (checked after), each pose is one factorisation, and its signs, directions and bands are back-substitutions and Choleskys. Contacts that would open under one sign are not links.
 - **Bought blocks rigid on the tip's loop.** A carriage, a nut or a support has no published give of its own beyond its catalogue spring, and slicing it adds hundreds of short beams that spread the solver's spectrum. Its spring carries its stiffness; its body is a rigid body.
 - **The cutter as a band from a stepped rod to the whole stickout** (2026-10-14). Mitsubishi's 0.7–0.8·D doesn't say over what length, and illustrates a 4-flute end mill; the two readings differ by 2–4×, the largest single term on the router. A band with its test (a dial at the tip) is honest; picking one reading is not.
+
+## Outcome
+
+R2 was built from master `e220b97b`. Master moved once during R2, to `ead51021`, by merging the baseline probe's docs. The branch is 63 commits and one merge (`git log master..r2`), 222 files, +25,203/−452. Plan Tasks 1 to 12 built the milestone, one reviewed commit each. Sixteen fix batches (A to G2) followed, then Batch H (H1, H2 and H3) from the final review and the after-probe. Task 13 is this close.
+- **Twelve task reviews** (`.superpowers/sdd/task-N-review.md`): two Critical, both the same flaw in the fast solver (Tasks 1 and 6: `Linear` read "Cholesky didn't throw" as "positive definite", so a free motion a load drives came back as a finite deflection), and a run of Important. The Importants shared causes:
+  - the mechanism test: it misread real frames in both directions, and went through four passes (batches A to A4);
+  - an unchecked OpenCascade offset in the section cores, which went through three passes (C to C3);
+  - the force that loads the loop: the cut's peak was put through the whole frame (B2);
+  - the cutter's remedies, which named what the router already had (H1).
+- **Sixteen fix batches, A to G2** (the plan in `.superpowers/sdd/r2-fix-batches.md`; each report is `fix-*-report.md`, each re-review `fix-*-rereview.md`). Re-reviews found more in A, A2, A3, B, B2, C, C2, D and F, and approved E. A4, C3, D2, F2, G1 and G2 had no re-review of their own: the final review read them in full.
+- **The final whole-branch review** (`e220b97b..e66229a4`, `.superpowers/sdd/final-review.md`): no Critical, six Important, "Ready after fixes". The six: a belt refusal that regressed for a `tip_ok` with no `by=`/`at=` (I1); a deep through channel with filleted floor corners getting an impossible fix (I2); `FIXES["cutter"]` offering the cutter already fitted and two remedies that make a one-flute cutter worse (I3); three Jacobi scalings that disagreed on a zero diagonal (I4); the spec's baseline cross-check comparing different cutters (I5); and an ellipse hole that crashes or hangs OpenCascade's boolean (I6). All six and the 14 must-fix minors went into Batch H (H1 the code, H2 the CNC lints, states, router and docs, in parallel), then H3.
+- **The after-probe** (below) added 7 stuck points to fix before merge. All were in H1 or H2.
+- **The fuzz profile** found three more after the final review: a shallow arc floor read as a corner (`a153c16e`), two slivers left by an ellipse's erosion (H1), and OCCT-063 (pre-existing, unreached). H3 (`25469d27`) fixed a dumbbell whose neck half-gap equals the wall thickness, which took the round-cornered offset and read 7.3% too stiff.
+- **The full suite and the budget** (below).
+
+The ledger is `.superpowers/sdd/`: the briefs, reports, re-reviews and reviewers' probes (`probes/`). The plan's Measured and Decisions record the planning (`docs/superpowers/plans/2026-10-14-aicad-r2-router-stiffness.md`). Bisectability: `41460fa8` alone doesn't build (it takes in D2's `_LOOPS` lines before D2's commit) and `50e4aaf5` alone fails three pins. The branch head builds.
+
+**What shipped** (§1 to 9), with the changes review made:
+- **Springs in the frame (§1):**
+  - Guides and drives are springs with bands, and `holds` runs through carriages and ball screws. Blocks and drives are rated, a load split between holders keeps its moment, and a spare is never grounded at a load's own entry (`load-not-carried`).
+  - The nut is read at its own maker's C: 39.05 to 46.84 N/µm at 30N (Decision 1 restated: the plan's 53.93 became 46.84). Reverse-radial and lateral rows are banded 0.5 to 1.0. `Carriage(preload=)` and `Spindle(stiffness=, bore=)` survive copies and patterns. `preload-exceeded` is read by series and class, each Hiwin range at its top (ZA 0.07·C); an MGN ZF is a clearance class with no preload.
+  - **The mechanism test is the root of the milestone's solver work.** Free motions are classified on a reference scaled to the frame, by a spectral gap (a factor of about 1e3, aicad's), the same in `solve` and `Linear`. A load drives a free motion when its work passes `DRIVEN`, judged per load and per unit of the motion. Between that and its own rounding it is refused. An undriven load whose own reach passes `REACH_CAP` (1e-5, aicad's) is refused, never read as finite. With no clear gap the frame is refused as `ill-conditioned` (three cases under one code), naming the motion in the user's terms and the members it bends. Every refusal in the tip's terms says what to hold or square.
+- **Joints that bend (§2):**
+  - A face-to-face joint pivots about its compression edge, with a decompression moment and a slip limit (`decompresses`, `slips`).
+  - A bounded joint gets EN 1993-1-8's nominally pinned limit as its soft end, S·L/(E·I) = 0.5 over the member it joins (typical), rigid at the stiff end and pinned only in the outer bound. Its torsion is labelled aicad's extension.
+  - A single bracket in a member's torsion is a friction pivot: a mechanism when pinned, so a straddle. T-slot rows, `screw_fits(torque=)` and spread patterns are in.
+- **Members (§3):**
+  - A plate band: ×0.284 to ×2 in plane and ×3 out, and a plate read across its short span on the Ritz corner factor. Orientation is a labelled soft end, not a refusal (a departure from §3, below).
+  - Drawn T-slots are held to their open wall's J. A typical It band.
+  - **Exact section cores.** A round loop is offset exactly (`_disc`). Any other loop is offset only short of its necks, and accepted only as one valid loop at its exact area. A face neither reading takes is eroded by booleans. Every reading passes `_core_ok`, and a face no reading takes is refused with the fix `[fdm] infill = 1`. OpenCascade's offset is never called on a path known to crash.
+- **`tip_ok(tip, work, ...)` (§4):**
+  - **The report:** the band and its centre against the stated target, every term ranked with a kind and a source, omissions with break-evens (the spindle's nose, motor holding), play apart, outer bounds, the accuracy line and the first mode (`low-first-mode`).
+  - **The three-way verdict:** a band that fails even at its stiff end fails; one that passes even at its soft end passes; one that straddles passes with `stiffness-straddles`. The warning names the smallest set of up to three terms whose stiff ends settle the verdict, each with its fix and its test, or says no set does and names the test of the loop itself (a dial at the tip). A pose that is a mechanism at a band end makes that end unsolved, so it can't pass; it is a straddle at best.
+  - **Cut force with runout:** `tip_ok(cut=)` takes a `Cut`. The loop is held at the stated force, or at the cut's mean where that is more. Only the cutter follows the cut's peak (with the radial share, ×1.118). One effective tooth when the feed per tooth is under twice the runout, from the `Cut`, else the spindle's listing, else 30µm (assumed). The head and the load line say which force each read.
+  - **Per-pose checks and sharing:** 9 poses, factored once each. The wood and aluminium checks of one run share one loop's geometry, keyed on exactly what it reads. Bands bind per check.
+  - **Bounded and refused:** a belt-driven slide is refused naming §10, by role and not by name. Every plate-like member is sliced and banded, so the spindle's mount and the foot brackets are no longer taken rigid.
+- **`holds` (§5):** no longer 0mm along X. It names what it carried and what the path gives. A load whose drive is off the path is `load-not-carried`. An `ill-conditioned` on a drive path names the drive parts missing from it.
+- **CNC lints (§6):** on a part with `process = "cnc"`, from features and from the B-rep:
+  - features: `cnc-hole-depth`, `cnc-small-hole`, `cnc-tap-depth`, `cnc-thread`;
+  - B-rep: `cnc-inside-corner`, `cnc-pocket-depth` (to the cavity's own rim, by double normals), `cnc-thin-wall`, `cnc-undercut`, `cnc-setups` (names the features that force each setup), `cnc-stock`, `cnc-acute-edge` and `rail-datum`.
+  - `[cnc] shop` and `cutter`, and an error level that fails the build until allowed. `short-engagement` for screws into tapped aluminium, scoped by the `into=` holes it flags, and `screw_fits` into a through tap capped at the plate's thickness.
+- **Build states for `reach` (§7):** `without=` ordered and verified, `out=`, `no-straight-escape` (its fix is a verified state or says none exists), proposals that pass when pasted, and **`empty=`** (new, below). A verified state never takes off a part a target screw is driven into, or a ply it clamps. An offer says what it does not check.
+- **Showcase and help (§9):** `examples/router` and `examples/router/variants/weak_router.py` (below); `aicad help stiffness` (`aicad://reference/stiffness`) quotes a real report, held to the build by a test. `help structure`, `lints`, `addressing`, `cutting` and the skills (`building-mechanisms`, `machining-parts`) follow. `--only` and `--skip` also match a check's function name (`--only tip_ok`).
+
+**The router's tip, as built** (30N along each axis against 0.1mm in wood, 15N against 0.025mm in 6061; the Onsrud 63-620 at 0.04mm a tooth on the DC52's listed 0.05mm runout; every figure is the build's, pinned by `test_the_docstrings_tip_numbers_are_the_builds`):
+
+| | X | Y | Z |
+|---|---|---|---|
+| Wood, 30N | 34.7 to 186µm, straddles | 30.7 to 88.9µm, passes | 23.7 to 101µm, straddles |
+| 6061, 15N | 18 to 97.3µm, straddles | 16 to 48.8µm, straddles | 11.9 to 50.8µm, straddles |
+| What settles it | the left upright's plate band and the cutter's, together at their stiff ends (78.7µm; neither alone) | wood: nothing to settle. Aluminium: the cutter | wood: the base at its stiff end (45.1µm). Aluminium: the base |
+
+- **Z's wood straddle is 1µm over, on a band edge.** The foot brackets (50 × 40 × 8mm angles) are read as plates with an assumed in-plane ×3.11, and their joints at EC3's limit (typical). It is a straddle, not a pass, and the docstring says so.
+- **Play alone is 56µm along each axis** (the nut's 50, the guides' Z0 3 + 3), over the aluminium point's 25µm. A preloaded double nut takes it out. Firmware backlash compensation acts only on commanded reversals, never where the cut reverses its force on the nut. The straddle allow's reason says this, and not the earlier wrong remedy (T8 I3).
+- The spindle's nose is left unstated, so its break-even shows: X's stiff end holds while the nose is over 0.46 N/µm. The first mode's upper bound is 37.7Hz along X, 84.9 along Y and 32.2 along Z.
+- **The cutter, chosen from `tip_ok`'s own output:** the Onsrud (32.8mm out, one flute) at 0.04mm a tooth beats the #201 (45.5mm out) on every axis. Its peak is 27.3N there (30.5N with the radial share), and 81.9N at 0.12mm a tooth, where it would be worse than the #201 at 30N: feed is a router setting (`Router.fz`), so the docstring states it. The choice depends on the spindle's runout: below 20µm the #201 ties it.
+- **Against the hand budget (§Why):** the cutter is first (29% on X). But X is settled by the left upright's plate band with the cutter, not the feet; Y passes where the budget expected a straddle on the cutter; and Z straddles where the budget expected a pass (the base and the sliced foot brackets).
+- **The baseline probe's own model** (X 57, Y 38, Z 26µm at 30N, the #201 as received) restated like for like (final review I5; the spec's first claim compared different cutters). The #201 with its cutter at its cut's 27.3N peak, ×1.02, gives X 48.9 to 282, Y 45.1 to 185, Z 23.6 to 101µm. X and Z lie inside. Y's 38 is under the stiff end, 45.1, because the baseline took every plate but the base as rigid, where R2's stiff end still prices them at ×0.284. Its cutter alone (21.7µm) equals R2's stiff-end cutter (21.8µm).
+- **The weak router** (`examples/router/variants/weak_router.py`): its beam on its two single brackets alone (its inherited end screws removed, T8 I1). It fails even at its stiff end, 1.12e3µm, the brackets `x.br_r`–`x.mplate` its top term; at the soft end both pivots are pinned and the beam rolls on them, a mechanism. `TwoZRails` reads 1.1e3µm, still the brackets. The router passes Y. The test swaps whole designs (the weak router, Z on two rails, the router), not each move in turn (Decision 7's carry-over).
+- **The rest of the router:** 332 checks (W2's 318), ten warnings allowed in eight rows with their reasons. The 21 `short-engagement` warnings went to 7 on four joints no stock length brings to 2·d, each allowed in the build that drives its screws; the spindle caps took M5x40. Every carriage screw is reached in its build state. Y's table leaves its 36 clamp holes `empty=`. The 0.076mm wall between two tapped holes in the base is resolved (the router's docstring says how). R2's CNC lints found it on the starting project, a real defect.
+
+**The after-probe** (`docs/superpowers/practice/router-stiffness-probe-after/`, its `COMPARISON.md`). Two fresh Sonnet agents, the same brief and the same starting project (`examples/router` at `d5d9dd7f`), each in its own worktree. The baseline ran on master `e220b97b`, before R2 (`router-stiffness-probe-baseline/`, on master). The after-probe ran on `r2` at `e66229a4`: every task and fix batch, before Batch H. From `evals/probe_runs.py`:
+
+| | baseline (master) | after (R2) |
+|---|---|---|
+| tool calls | 84 | 111 (+32%) |
+| wall time | 32m 04s | 39m 56s |
+| builds, tests, renders, exports | 7m 08s (22% of wall) | 16m 21s (41%) |
+| lookups (missed) | 39 (2) | 35 (1) |
+| failed builds | 11 | 7 |
+| final checks passing | 318 | 327, with 27 `short-engagement` warnings (the baseline has them too) |
+| stuck points | 9 | 12 |
+| cold `aicad test` (controller) | 59s | 136s at load about 2 |
+| tokens: input, cache writes, cache reads, output | 164; 328,722; 17,608,248; 25,157 | 218; 340,031; 24,916,463; 10,250 |
+| cost, API-equivalent (Sonnet-class list prices) | $6.89 | $8.90 |
+
+- **It took more calls and more time, and did more with them.** The baseline wrote its own 400-line beam-and-spring model and judged machinability by eye. The after-probe ran `tip_ok` on four load cases, changed the design five times (each on the term `tip_ok` named: a 2-flute stub cutter 32.8mm out, a 20mm base on six feet, a 25mm left upright, a 17mm right upright, preloaded nuts), cleared every CNC error, and verified its build order with three ordered `reach(..., without=[...])` checks taken from aicad's own suggested orders.
+- **Builds are a bigger share of wall time** because `tip_ok` is real work: about 12s a check, and 9 poses at 4 band ends in each.
+- **Cost:** both costs are floors (the analyser undercounts output tokens). The after-probe cost 29% more. For scale, R1's after-probes (a different brief) took 57 to 68 calls.
+- **The baseline's tip figures fall inside `tip_ok`'s bands** for the same starting machine (X 48 to 280, Y 45 to 183, Z 24 to 101µm). The after-probe's final design reads, wood roughing at 30N: X 27 to 127µm (straddles), Y 27 to 84, Z 20 to 53; wood finishing at 20N: X 18 to 87, Y 18 to 56, Z 13 to 35 (all pass).
+- **Contamination:** `aicad help --find` showed snippet lines from `examples/router` (a preloaded double nut, cutter choice). The agent says it opened nothing there. The same condition as W2's probe.
+
+**Plan Task 13's scoring, and §11's success criteria:**
+1. **Units and properties:** met, each pinned (`.superpowers/sdd/final-review.md`'s criteria table gives the test per row). The carriage, drive, lever, cutter, torsion, bracket, joint and plate figures reproduce the research. The solver's shares sum, and interior samples lie inside the ends.
+2. **Honesty:** met. Every term has a kind and a source. A missing spindle stiffness gives a break-even, never a number. A straddle names its deciding terms with a fix and a test. `holds` is no longer vacuous along X.
+3. **Real models:**
+   - The router builds clean with `tip_ok` on all three axes at 9 poses, with the differences from the hand budget above.
+   - `holds` on one `Stage` is no longer a mechanism in any direction, and runs along the rails through the drive into the BK10, rated.
+   - The CNC lints pass on every machined part with no unexplained allow. The allows are scoped to the whole child (a departure, below).
+   - 48 carriage screws are reached in their build states, and the plotter's `without=` works.
+   - The weak router fails at its stiff end and its design moves lower the band.
+   - **Speed:** met on the means, inside the plan's 30s budget; the worst pairing was +32.3s on a loaded machine. See the budget.
+4. **Discovery:** met. `help stiffness`, `lints` and `addressing` cover their parts, every refusal names what to add, and the newcomer can act on a straddle from `aicad help stiffness` alone.
+5. **The after-probe:** mostly met. Each criterion in plan Task 13's list:
+   - `tip_ok` with a stated tolerance and a force from `cutting_force`, no stiffness typed by hand: met (four checks).
+   - The tip reported as a band with its top terms and omissions as aicad printed them: met.
+   - A design or tolerance change where the verdict straddled, saying which: met (five changes; X still straddles at 30N roughing, so it promises a 0.3mm roughing allowance, and ±0.025mm in aluminium only for skim passes).
+   - CNC lints clean or allowed with a reason: met.
+   - Every screw reached, the build order stated: met (the five-step order is stated in full).
+   - **"No more tool calls than the R1 after-probe, with fewer stuck points": not met.** The after-probe took 111 calls and had 12 stuck points; the baseline took 84 and had 9; R1's after-probes took 57 to 68 on a different brief. The after-probe asked more of aicad (a tip check, CNC lints, ordered states), so more calls went on design, and its extra stuck points were mostly R2's own and were fixed in Batch H.
+
+**Stuck points of the after-probe** (12), and what became of each:
+
+| # | Stuck point | Fate |
+|---|---|---|
+| 1 | One worst pose per direction, with no per-pose table or corner figures | carry-over: a per-pose table under `--checks` |
+| 2 | A light cut's peak (20 to 26× its mean) decides aluminium, but the verdict line hid it | **fixed (H1):** the head names the cutter's peak and the load line leads with it |
+| 3 | `cradle_x` ignores `EndMill(insert=)` | **fixed (H2):** the cradle follows the cutter's grip |
+| 4 | `play=0*mm` on a replaced `BallScrewSpec` crashed ("'Quantity' object has no attribute 'source'") | **fixed (H1):** a coded `bad-card` naming `sourced(...)` |
+| 5 | `cnc-setups` names axes but not the faces that force them | **fixed (H2):** it names the features each setup alone reaches |
+| 6 | No bulk way to set tap depths | carry-over |
+| 7 | A spoilboard's 36 clamp holes counted as its fastening screws; no written build-order list | clamp holes **fixed (H2):** `reach(empty=)`. The build-order list goes to F1 |
+| 8 | `holds` needs a hand-listed path; `ill-conditioned` until the nut, screw and BK10 were added; no numbers on a pass | message **fixed (H1):** it names the drive parts missing from the path. The rest is a carry-over |
+| 9 | Feet placed by hand as the mass grew | carry-over |
+| 10 | Spindle nose and motor holding unpublished | data gap |
+| 11 | Output volume: about 60 `cnc-*` info lines; the agent didn't find `--brief` | carry-over: discoverability (as in W2's probe) |
+| 12 | `--only tip_ok` was `unknown-check`, because checks are named by `name=` | **fixed (H1):** `--only` and `--skip` also match the function name |
+
+**OpenCascade:** OCCT-053 to OCCT-063 are catalogued (`docs/superpowers/occt-issues.md`), each with a pure-OCP repro test (`tests/occt/test_occt_0NN.py`) asserting today's bug. OCCT-048's entry is widened to any all-line hole. The next free ID is OCCT-064.
+- **053:** `MakeOffset` returns a silently wrong loop (a disc with a small square hole).
+- **054:** `MakeOffset` on `face.Reversed()` offsets a hole loop the wrong way.
+- **055:** `MakeOffset`'s collapse past the inscribed radius reads "not done" or "done, no wires".
+- **056:** `MakeOffset` ignores a reversed single-circle wire in a forward face, and `Perform(+t)` shrinks it.
+- **057:** valid wrong loops past a pinch (one loop 4.8% too big; loops crossing each other).
+- **058:** done with no wires past a pinch while material remains.
+- **059:** a segfault on a valid disc with a slot and a round hole.
+- **060:** a segfault on any inward offset of a one-edge circle of r ≤ 1 (a printed bar's Ø2 bore).
+- **061:** a self-crossing loop past a dumbbell's neck, on its plane turned over.
+- **062:** `BRepAlgoAPI_Cut` segfaults or hangs cutting a small grown one-edge ellipse. Found by the final review.
+- **063:** `BRepAlgoAPI_Common` of a solid turned by a rotation with about 1e-215 entries loses the section's hole. Found by the fuzz profile; pre-existing and unreached, status open.
+
+**Departures from the spec**, each with its reason:
+1. **`clearance_softened` removed (§1).** The spec's soft end takes the preload's clearance curve. It was never applied. It was removed rather than wired, and the warning says the soft end doesn't carry the curve (THK: 4.5× softer at zero clearance). The router never triggers it: its blocks are MGN12H Z0, exempt.
+2. **The hole-depth info tier (§6).** The research's lint sketch warns past 4×. Built: 4 to 10× is an info, past 10× a warning, past 40× an error (Hubs' feasible). The reason: a jobber drill goes 10× D routinely, and 4× is the end mill's figure. The tier is labelled "aicad's choice" in the message, the help and the spec. `[cnc] shop = "self"` errs past 4×.
+3. **`short-engagement` allows are scoped to the whole child (§9; F2).** The controller's decision was that an allow sits on the router's own instances or its own build, never on a shared part's taps. Under `allow(on=)` today the narrowest scope is a part, so an allow on the base or a plate covers every screw into it, not only the named taps. A new short screw into the base would be silenced with the base's reason. `test_router`'s 7-row pin is the guard. Feature- or joint-scoped allows are a carry-over.
+4. **`reach(empty=[holes])` is new API near the close (§7; H2, the after-probe's stuck point 7).** The geometry gives no signal that separates a clamp grid (a clearance hole over a tap) from a fastening. The declarations that would (a `screw_fits` on the pair) live in sub-assemblies' `checks()`, not readable at the checking node and not keyed by the check cache. So it is a declaration field, cached by value, refused for a non-`Holes` or a target.
+5. **The mechanism test classifies on a reference scaled to the frame, not a kinematic one (§1).** The cure for the root cause is a "kinematic" reference, every member at a well-conditioned stiffness of the same null space, which would put each load's reach at rounding. That would empty the grey band between a load's rounding and the drive limit, the reach cap, and the refusal of 1.2mm wires. It changes A2's decision, so A3 left it as a direction fork for the controller. The final review ruled it a carry-over, and the whole-motion guarantee stands (m2, below).
+6. **The lift-off rule is in `tip_ok` only, not `holds` (B2 m3).** A pure lift-off of every block in a guide group reads reverse-radial's own 0.5 to 1.0 in `tip_ok`. `holds` keeps the push-pull mean, and the band's words say so. Only the pinned bound would move.
+7. **A straddle's allow also covers a later soft-end mechanism on that check (final review m1).** `allow("stiffness-straddles", ...)` written for an honest band covers a pose that is later a mechanism at the soft end, since the check passes both as a straddle. A distinct code is a carry-over. The help says "never passes at its soft end: a straddle at best, warned" (the earlier "never passes" contradicted the code).
+8. **A fresh baseline on master, like for like (§11.5; the plan's Task 13).** §11.5 names no baseline. The plan chose a fresh one: no existing probe fits (R1's after-probes designed a router from scratch, before cables, clips, the cache and `--only`; W2's baseline is about cables). A baseline on master with the same brief and the same starting project costs one run and makes every comparison number mean what it says.
+9. **The frame takes the mean cut force, only the cutter the peak (B2; amends the T8 I2 decision).** The first decision stated the Onsrud's force as its peak and loaded the loop with it. The B-rereview showed the frame responds to the mean: tooth-passing (about 200Hz for one flute at 12,000rpm) lies above the frame's first modes (about 34 to 48Hz), and only the cutter, whose own mode is far higher, follows the peak. The research (`Router drive parts and tool tip.md:61`) and the batch's own `PEAK` note already said so. The peak put through the loop had made Z's straddle an artifact. The runout rule for effective teeth applies to every cutter alike.
+10. **Plate orientation is a labelled Ritz soft end, not a refusal (§3; T5 I2).** A member running the short way is bounded by the Ritz corner factor at its aspect, labelled, where §3 said "bounded or refused".
+11. **The `holds` readings that moved.** The ones that moved went toward the exact answer: up to 0.7% on slender spring chains (47 of 1,800 readings, A's re-review). On the 158 spring solves in the test files none moved over 1e-9. The two solvers agree to `SLENDER`, 1e-3 of the largest reading (worst measured 5.2e-4). The router's undriven loads sit 810× under `DRIVEN`, and its driven loads are at least 1.15e4× over their own limit (A4).
+
+**Testing practice:**
+- **Fuzz:** 20 `test_fuzz_r2_*` files under `ci` and `fuzz`, one per area. The fuzz profile found bugs before merge: the shallow arc floor (`a153c16e`); the ellipse's erosion slivers (H1); OCCT-063; a residual in `split` at 1.1e-9 against a 1e-9 tolerance; and a zero-diagonal degeneracy (I4: 40 degenerate zero-row PSD matrices read a false mechanism on the old code).
+- **Properties that fail on the old code:** the re-reviews each asked for tests that discriminate, and a property that agrees with `solve` on random frames failed on A's first fix. `test_the_docstrings_tip_numbers_are_the_builds` reads the docstring's figures from the build; the help's sample report is held to the router's real one line by line.
+- **OCCT:** a repro per entry (053 to 063), 059 and 060 in a subprocess with the `crash` marker, 062 with the hang killed after 15s. No test calls `_core` on a holed face in pytest's own process.
+- **The check cache:** `tip_ok` is keyed by value (the `Cut`'s effect is frozen into `loads`, `peak` and the teeth text at declare time, so runout and the spindle's listing are keyed), and a torque or runout change re-runs it. Its siblings and `reach`'s states are keyed or listed with a reason. The cache tests discriminate.
+- **Nothing weakened:** every edit to a pre-existing test file was read in the final review. One historical practice project was edited to pass (`docs/superpowers/practice/m2d/rerun/pillow_block/parts/pillow_block.py`, an accurate `cnc-inside-corner` allow).
+- **The full suite** on `r2` at the close: SUITE_COUNT.
+
+**The budget** (the plan's: at most 30s over master's cold build, measured back to back; the spec's 60s was replaced when the plan's prototype measured).
+- **Router cold build, r2 against master at the close:** BUILD_TIME.
+- **Along the way:** after Batch D the router's two `tip_ok` checks took 32.3s (from 24.4s), and sharing their loop (D2) set the cold build at 81.9s against master's 59.2s (+22.7s). G1 measured +15.9s. The final review measured, twice each back to back, master 61.7s and 58.5s, r2 90.8s and 78.1s: +24.4s on the means, and +32.3s for the worst pairing on a loaded machine (load 3.4 to 6.3).
+- **The cause:** each `tip_ok` solves 9 poses at 4 band ends, about 12s a check. The after-probe's cold `aicad test` took 136s at load about 2, against 59s.
+- **The cache:** `tip_ok` replays from the check cache on an unchanged rebuild (`test_r2_tip_cache.py`, `test_r2_tip_shared.py`).
+
+**Carry-overs:**
+- **Next:** F1, the fab pack (BOM, STEP and STL, hole tables, cut list, build order), the router's finish line. It reads W2's to-buy block, and now takes the build order's list (stuck point 7), which nothing writes out today.
+- **R3** (§10): the Ritz plate superelement, the warping-function section solve, Dunkerley's bound, validation against measured machines, calibration (`measured=`), the bracket coupon.
+- **The kinematic reference** (A3 concern 2, final review): the root cure for the mechanism test. It removes the grey band, the cap and the false mechanisms A2 left on 1.8 to 2m × 2 to 2.6mm rods.
+- **The solver and `holds`:**
+  - **`REACH_CAP` bounds the whole-motion reach, not the per-node reach** (final review m2). Rod–block–rod chains can read finite at 460mm with a true drive per unit, only on frames reading hundreds of mm. The whole-motion guarantee holds; testing bound over size × share is free on the router (1400× under) and leaves the weak router at least 2.3× under.
+  - The fallbacks bypass the verdict (m3); reached only when a band end's Kr isn't positive definite off the reference's free motions, which no finite table reaches today.
+  - One `Undecided` load refuses the whole `Linear` batch, so the whole `tip_ok` (one help line to add).
+  - The largest σ dilutes a second free motion (A4); `_reference_scales` and `_node_stiffness` have no unit tests (A2).
+  - `-o` can't set `Carriage(preload=)` or `Spindle(stiffness=, bore=)` (B).
+  - T2: the pitch/yaw centre rule; `holds` reads the nut at the case's load (twin screws 1.26× stiff); the spare-grounding post-check is partial; no property for `guide_of`/`drives_on`.
+- **Joints, members and sections:**
+  - T4's minors (two brackets' kind; `series_of` silent on the nearest row; band words "10 to 25"; `cite()` drops "unverified"/"placeholder" — **first in line**, a source-honesty edge).
+  - `_slotted` has no wall test (a bored gear's J reads 35% low, the soft side); `_bounded`'s torsion words lack "aicad's extension" (C2).
+  - `_bored` fills the whole pie sector of a concave cylinder, so a thin curved shell reads rigid, the unconservative way (m14); `_rider` ranks "not a Rod" above "shorter" (m15).
+  - `_bracket_corner` counts a bracket to two beams as two (T8 m6); a pinned term's share at a solved soft end reads about 0.
+  - **Perf:** erosion p95 296ms, max 959ms (m27, C3), 2.5× the loop path; `_cutters` makes `MakeEdge` raise on a sliver arc or a curve under about 6e-6mm (an `_eroded` refusal); `cnc_brep._pieces` runs a `BRepExtrema` per pair with no box prefilter (m21).
+- **`tip_ok` and the report:**
+  - A per-pose table under `--checks` (stuck point 1).
+  - The nut is read at the largest load, not the axial force along a Z screw (m18, predates D2).
+  - `_teeth` mislabels provenance (the default runout reads "datasheet") and parses `cut.text` (m16): put the words and provenance on `Cut` as fields. The head says "stated" on a load raised to the mean (B2rr m5).
+  - A shared loop can carry user code past the check cache's watch: a body-only user edit can replay stale, as `_GRAPHS` does (m17).
+  - `help structure`'s literals (2.8×, 4.5×, the P0 classes, 1e-13, 1000×, 1e-6, 10×, 1e-5) are typed by hand, not tied to the constants (m20).
+  - T6 m3 and m4 are user-visible and first in line: an ambiguous drive dropped and then "declare its drive", and a head whose stiff value is from another pose than its label.
+  - Break-evens ignore projection, and `GUIDE_PLAY` reads an unknown class as 0 silently (T7 m2, m4).
+  - **Data and sources:** `C3D_ER11_8` has no `insert_min`, so `EndMill(insert=5*mm)` in it is accepted (m8); a stickout ≤ 0 guard, E/ν "assumed:" in the band words, `REGO-FIX`'s url and kind (T3).
+- **Machine data:** the spindle's nose stiffness and motor holding (published nowhere; the break-even shows instead); a sourced friction for 6061 faying faces (`slips` is a warning until one is fetched).
+- **Build states:**
+  - The support of what remains is unchecked, including a host standing on or jointed to a removed part. `LIMITS` and the offer text say so; the support model is a carry-over.
+  - The `Off.unplaced` and "unmeasured in every position" paths have no test; when only the desk blocks, the plain message doesn't mention `desk=False`; 12 verifications for 3 states.
+  - Nothing writes a build-order list out (F1).
+- **CNC lints:**
+  - **Allow scope:** feature- or joint-scoped allows (departure 3).
+  - Documented limits: through cuts (from both faces its reach halves, which can still be past 4×), drafted walls, and a tapped wall over its relief. Through pilots in plastic are uncapped (G1 concern 5). `screw_fits` into a tap with a depth past its plate and no `thread_length` can read up to 0.5mm more engagement than the plate holds (m22).
+  - A bulk way to set tap depths (stuck point 6). About 60 `cnc-*` info lines of output: `--brief` exists and the agent didn't find it (stuck point 11; name `--brief` in the probe brief and in a failure's first line).
+- **The router and the machine:** the feet were placed by hand as the mass grew (stuck point 9; a placement suggestion). The catalogue has no preloaded or double nut (the baseline's stuck point 4: no DFU1204), which the aluminium point's play needs.
+- **Docs:** the `when-to-build` timings (`src/aicad/skills/designing-an-object/resources/when-to-build.md`) need a fresh row at the router's 332 checks (H2's cold build: 77.2s). `aicad help --find` shows `examples/router` snippets to a probe agent.
+- **Every remaining minor** is in the final review's triage tables (`.superpowers/sdd/final-review.md`) and the batch reports' Concerns (`.superpowers/sdd/fix-*-report.md`).

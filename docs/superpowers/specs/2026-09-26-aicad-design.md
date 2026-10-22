@@ -1720,7 +1720,7 @@ Three fresh agents designed routers from catalog parts with a stated cut, in 57 
 
 **Milestone R1 carry-overs:** see the spec's "Outcome". In short:
 - W1, cable runs (next);
-- R2, the tip's stiffness, joints and plates, CNC lints, and service reach (done 2026-10-15: "Milestone R2: done", below);
+- R2, the tip's stiffness, joints and plates, CNC lints, and service reach (done 2026-10-23: "Milestone R2: done", below);
 - two-motor gantry axes;
 - spindle clamp grip and work clearance.
 
@@ -1753,7 +1753,7 @@ Three fresh agents designed routers from catalog parts with a stated cut, in 57 
 `examples/router` is held by nine catalogue clips (318 checks; its new `clear` rule caught one of them 1105mm³ into Y's bed) and `examples/plotter` by two printed tie slots (221 checks). The router's cold build grew 13.4s, within the 15s budget. A fresh agent wired the router with five catalogue clips and twelve cables, 367 checks passing, in 74 calls against 92 for a fresh baseline on master that made about 35 clip ports by hand (`docs/superpowers/practice/cable-probe-after-w2/COMPARISON.md`).
 
 **Milestone W2 carry-overs:** see the spec's "Outcome". In short:
-- R2, router stiffness (done 2026-10-15: "Milestone R2: done", below); then F1, the fab pack, the router's finish line;
+- R2, router stiffness (done 2026-10-23: "Milestone R2: done", below); then F1, the fab pack, the router's finish line;
 - for F1, a clip base's thickness at its fixing hole (`ClipSpec(base=)`), so its screws get stock lengths, and reach for a clip's screws;
 - a moving shared span's worst-pose turn in its lane bound;
 - proposals that name the lint warnings a pasted mount raises, and build-time refusals that read the host's temperature and load;
@@ -1762,7 +1762,7 @@ Three fresh agents designed routers from catalog parts with a stated cut, in 57 
 - per-run caching of `clips_on` and `clip_lift` (perf later).
 - *(lower priority, user 2026-10-14)* a tidier Z-cable support on `examples/router`: the cable mast (a post and a 115 x 112mm shelf over Z's motor, holding the spindle cable's clip 40mm off its axis) reads like a lamp post; a builder would use a short vertical drag chain on Z, or a sprung cable loop clamped to the Z carriage. It needs a cable that can change direction off a clip on a solid face (a Z chain, or a sprung support as a `via`).
 
-**Milestone R2: done** (2026-10-15, branch `r2`; spec `docs/superpowers/specs/2026-10-13-aicad-r2-router-stiffness-design.md`, its "Outcome"). aicad now says where a router's tip stiffness comes from, checks its parts as a mill would cut them, and checks how it goes together:
+**Milestone R2: done** (2026-10-23, branch `r2`; spec `docs/superpowers/specs/2026-10-13-aicad-r2-router-stiffness-design.md`, its "Outcome"). aicad now says where a router's tip stiffness comes from, checks its parts as a mill would cut them, and checks how it goes together:
 - **Springs in the frame:** guides and drives are springs with bands, so `holds` runs through carriages and ball screws and rates them. The mechanism test finds free motions by a spectral gap and never reads a driven one as finite; where it can't tell, it refuses (`ill-conditioned`) and says what to hold or square.
 - **Joints and members that bend:** a face-to-face joint pivots about its compression edge (`decompresses`, `slips`), a bounded joint's soft end is EN 1993-1-8's limit, plates and drawn T-slots are labelled bands, and a section's core is exact or refused, never from an OpenCascade offset known to be wrong (OCCT-053 to 063 are catalogued, each with a repro test).
 - **`tip_ok(tip, work)`:** the loop between the tool tip and the work, at 9 poses. It reports a band and its centre against a stated target, every term ranked with its kind and source, the omitted ones with break-evens and the play apart. Its verdict is three-way: a straddle passes with `stiffness-straddles`, naming the smallest set of terms that settle it, each with its fix and its test. The cut's mean loads the loop and its peak loads the cutter, on the spindle's runout.

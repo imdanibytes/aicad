@@ -1492,7 +1492,9 @@ class Part(Node):
         descendants, e.g. `self.allow("potential-overhang", reason="printed
         on its side")`. Matching diagnostics keep their level but carry the
         reason and do not fail the build. A reason is required. Only the
-        lints (`ALLOWABLE`) can be allowed: errors that stop the build cannot.
+        lints (`ALLOWABLE`) can be allowed: errors that stop the build cannot,
+        but a CNC lint's error can (R2: `ALLOWABLE_ERRORS`; it fails the build
+        until allowed).
         An allow that suppresses nothing in a build is reported there as an
         info `unused-allow` at this line.
 
@@ -1905,7 +1907,8 @@ def allow_covers(on: object, flag: object) -> bool:
         cut_into = getattr(getattr(flag, "feature", None), "target", None) if isinstance(flag, Tag) else None
         owner = (cut_into if isinstance(cut_into, Part)  # L1: a cut's face is its target's
                  else flag.owner if isinstance(flag, Port) else flag.feature.owner
-                 if isinstance(flag, (FeatureInstance, Tag)) else flag if isinstance(flag, Part) else None)
+                 if isinstance(flag, (FeatureInstance, Tag)) else flag if isinstance(flag, Part)
+                 else flag.owner if isinstance(flag, Feature) else None)  # R2: a screw_fits' into= holes
         while owner is not None and owner is not on:
             owner = owner._owner
         return owner is on

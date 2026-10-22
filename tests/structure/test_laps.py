@@ -99,7 +99,7 @@ def test_the_rigid_bounds_plies_act_as_one_section(seam):
     E, I = 1500.0, 58 * 10 ** 3 / 12
     solid = F * 176 ** 3 / (3 * E * I)
     assert c.measured.value == pytest.approx(solid, rel=0.25)
-    assert "moves its loads" in c.message
+    assert "the path's own give" in c.message
 
 
 def test_a_rigid_laps_moment_pries_its_screws(seam):

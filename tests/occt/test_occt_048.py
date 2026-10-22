@@ -3,7 +3,10 @@
 What: a planar annulus face in the XY plane, outer circle radius 10, hole a radius-8 circle on the same centre
 (`BRepBuilderAPI_MakeFace(plane, outer)` + `Add(reversed hole)`; the face passes BRepCheck), offset inward:
 `BRepOffsetAPI_MakeOffset(face, join).Perform(-t)` for t = 0.2, 0.5 and 1.0, with `GeomAbs_Intersection` and
-`GeomAbs_Arc`. Also a 20 x 20 square with a concentric 18 x 18 square hole, `GeomAbs_Intersection`.
+`GeomAbs_Arc`. Also a 20 x 20 square with a concentric 18 x 18 square hole, `GeomAbs_Intersection`. Widened (R2
+feasibility study; R2 fix C, T5 m3): with `GeomAbs_Intersection` an all-line outline with an all-line hole, centred
+or not (a 40 x 30 rectangle with a 4 x 4 hole at (12, 8)), is not done either; `GeomAbs_Arc` offsets it. (A disc
+with an all-line hole is done, with OCCT-053's wrong loop.)
 Expected: the offset regions (an annulus between radii 10 - t and 8 + t; a square ring).
 Actual: `IsDone()` is False every time. The same face with its radius-3 hole moved 5 off centre offsets, and
 each loop alone (a disc, the square) offsets; the square ring does offset with `GeomAbs_Arc`.
@@ -73,3 +76,27 @@ def test_a_face_with_a_concentric_hole_is_not_offset():
             assert not _offsets(annulus, join, t), FIXED + f" (the annulus offsets by {t} with GeomAbs_{name})"
         assert not _offsets(square_ring, GeomAbs_Intersection, t), \
             FIXED + f" (the square ring offsets by {t} with GeomAbs_Intersection)"
+
+
+def _rect_with_hole(cx, cy, side):
+    outer = BRepBuilderAPI_MakePolygon()
+    for x, y in ((-20, -15), (20, -15), (20, 15), (-20, 15)):
+        outer.Add(gp_Pnt(x, y, 0))
+    outer.Close()
+    h = side / 2
+    hole = BRepBuilderAPI_MakePolygon()
+    for x, y in ((cx - h, cy - h), (cx - h, cy + h), (cx + h, cy + h), (cx + h, cy - h)):  # clockwise: a hole
+        hole.Add(gp_Pnt(x, y, 0))
+    hole.Close()
+    return _face(outer.Wire(), hole.Wire())
+
+
+def test_an_all_line_face_with_an_all_line_hole_is_not_offset_with_intersection_joins():
+    """The widening: centred or off centre, a square hole in a rectangle is refused with GeomAbs_Intersection and
+    offset with GeomAbs_Arc."""
+    for cx, cy in ((0.0, 0.0), (12.0, 8.0)):
+        face = _rect_with_hole(cx, cy, 4.0)
+        for t in DEPTHS:
+            assert _offsets(face, GeomAbs_Arc, t)
+            assert not _offsets(face, GeomAbs_Intersection, t), \
+                FIXED + f" (a rectangle with a 4 x 4 hole at ({cx:g}, {cy:g}) offsets by {t}, GeomAbs_Intersection)"

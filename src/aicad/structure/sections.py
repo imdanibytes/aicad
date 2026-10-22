@@ -48,7 +48,9 @@ def walls(starts, ends) -> tuple[np.ndarray, np.ndarray]:
         n = ns[i:i + 128, None, :]
         a, b = (d0 * n).sum(axis=2), (es[None, :, :] * n).sum(axis=2)
         c, g = (d0 * d0).sum(axis=2), (d0 * es[None, :, :]).sum(axis=2)
-        root = np.sqrt((a - b * g) ** 2 + b * b * (c - g * g))  # the discriminant, never negative (c ≥ g²)
+        # the discriminant: c ≥ g² in exact arithmetic (Cauchy-Schwarz, e a unit vector), but rounding can take c − g²
+        # a hair under 0 (R2 fix H1, the final review's m13: a RuntimeWarning and a NaN, masked below), so clamped
+        root = np.sqrt(np.maximum((a - b * g) ** 2 + b * b * (c - g * g), 0.0))
         q = -(a + np.where(a < 0, -root, root))
         with np.errstate(divide="ignore", invalid="ignore"):
             candidates = [np.zeros_like(a), np.broadcast_to(ds, a.shape), q / b, (2 * g * a - b * c) / q]
@@ -185,7 +187,8 @@ class Section:
     boundary as points (p, q) along e1 and e2 from the centre (`edge`); `holes`, the loops inside it (a hole through
     the member: Kt); `S` and `S_eff` (∫ r rᵀ dA, 3x3); `core`, how the walls-and-infill core was found ("" none
     asked; "offset" OCCT's 2D offset; "loops" its outline offset in less its holes offset out (OCCT-048); "annulus"
-    a round's, exact; "rectangle" the equivalent rectangle's, when OCCT could offset nothing); `cite`, a catalog
+    a round's, exact; "erosion" the face less each wall's strip, by booleans, where neither offset is taken (R2 fix
+    C3: never the equivalent rectangle's, as "rectangle" was)); `cite`, a catalog
     section's sources as text (R1: the section's, its J's)."""
 
     area: float

@@ -66,6 +66,7 @@ from aicad.core.part import FlagSets, Part, Port, _made_at, kit_class, relative_
 from aicad.core.units import Bound, Quantity, deg, mm
 from aicad.diagnostics import INFO, INFO_NOTES, WARNING, Diagnostic
 from aicad.errors import AicadError
+from aicad.kernel import cnc_lints as _cnc
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import FaceKey, area, centroid, faces_of, is_planar, plane_normal, solids_of, volume_props
 from aicad.kernel.ops import _done, _kernel_errors, _noise
@@ -104,10 +105,49 @@ def lint(built: Built, profile: Profile) -> list[Diagnostic]:
     for name, tree_lint, *args in (("port", _port_lints, profile), ("unsupported-loads", _unsupported_loads),
                                    ("unstated-loads", _unstated_loads), ("openings", _openings, profile),
                                    ("internal-voids", _internal_voids), ("unused-ports", _unused_ports),
-                                   ("evaluation-notes", _evaluation_notes), ("load-path", _nut_flange_loads)):
+                                   ("evaluation-notes", _evaluation_notes), ("load-path", _nut_flange_loads),
+                                   ("rail-datum", _rail_datums, profile)):
         with span(f"lint.{name}"):
             diags += tree_lint(built, *args)
     return diags
+
+
+def _rail_datums(built: Built, profile: Profile) -> list[Diagnostic]:
+    """R2 `rail-datum` (info): in each assembly, each cnc child's planes an `aicad.parts.Rail` child stands on, flush
+    (`kernel.connections.contacts`): skim them flat to Hiwin's 0.05mm per 200mm, halved where two rails stand on one
+    plane. At the part's line, its world point the contact's centre."""
+    from aicad import cnc_rules as rules
+    from aicad.kernel.connections import contacts
+    from aicad.parts.linear import Rail
+
+    out = []
+    for node in _walk(built):
+        rails = [(k, c) for k, c in node.children.items() if isinstance(c.part, Rail) and c.solids()]
+        if not rails:
+            continue
+        for kid in node.children.values():
+            if kid.local_body is None or isinstance(kid.part, Rail) or kid.part.kind == "tool":
+                continue
+            if process_of(kid.part, profile).value != "cnc":
+                continue
+            planes: dict = {}
+            for name, rail in rails:
+                for c in contacts(rail, kid):
+                    key = (tuple(round(x, 6) + 0.0 for x in c.normal), round(_dot(c.normal, c.centre), 4))
+                    planes.setdefault(key, []).append((name, c))
+            for found in planes.values():
+                names = sorted({name for name, _ in found})
+                two = len(names) > 1
+                flat = rules.RAIL_FLAT.value / (2 if two else 1)
+                why = "two rails on one plane: halved" if two else "Z0/ZF preload; halve it for Z1"
+                out.append(Diagnostic(
+                    INFO, "rail-datum", kid.part.path,
+                    f"{kid.part.path}: {' and '.join(names)} stand on one of its planes: skim it flat to {flat:g}mm "
+                    f"per {rules.RAIL_SPAN.value:g}mm ({rules.HIWIN_MG.title}: {why}), a datum face on the drawing, "
+                    f"skimmed after roughing",
+                    source=kid.part._source, measured="rail face", expected=f"flat to {flat:g}mm per 200mm",
+                    location=found[0][1].centre))
+    return out
 
 
 def _evaluation_notes(built: Built) -> list[Diagnostic]:
@@ -211,6 +251,7 @@ def _face_sources(built: Built):
 
     source.flags = flags
     source.table = table  # the local body's face tags (`_is_clip_face`)
+    source.node = built  # R2: the placed part, for the CNC lints that read its features (`kernel.cnc_lints`)
     return source
 
 
@@ -1275,6 +1316,8 @@ BODY_LINTS = {
     "thin-wall": _thin_wall,
     "potential-overhang": _overhang,
     "exceeds-build-volume": lambda shape, part, _names, _sources, profile: _build_volume(shape, part, profile),
+    # R2: the CNC lints (`kernel.cnc_lints`), each the part's findings of its code, made once per part
+    **{code: _cnc.feature_lint(code) for code in (*_cnc.FEATURE_CODES, *_cnc.BREP_CODES)},
 }
 
 
@@ -1302,7 +1345,7 @@ IMPLEMENTED: dict[str, tuple[str, ...] | None] = {
     **{code: tuple(kind for kind, p in PROCESSES.items() if code in p.lints) for code in BODY_LINTS},
     "unused-port": None, "port-obstructed": None, "load-on-brace": None, "load-across-layers": ("fdm",),
     "opening-too-small": None, "load-unsupported": None, "load-unstated": None, "internal-void": None,
-    "load-path": None,
+    "load-path": None, "rail-datum": ("cnc",),
 }
 
 

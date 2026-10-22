@@ -11,7 +11,7 @@ the report's defaults table (retrieved 2026-10-12).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from typing import ClassVar
 
 from aicad.cards._core import Source, sourced
@@ -112,7 +112,9 @@ class BallScrewSpec(_BoughtIn):
     `pitch_d` (the balls' circle, Dm) and `root` (dr); its `nut` (a `BallNutSpec` name) and the support units its
     ends are machined for (`fixed`, `floating`); its nut's ratings `ca` and `c0a` (the lower published value for an
     unbranded nut, the other `ca_alt`, `c0a_alt`) and stiffness `nut_k`; `play` (the rolled nut's axial clearance,
-    THK's and TBI's maximum) and `lead_error` (C7, per 300mm); `shaft_mass` per metre."""
+    THK's and TBI's maximum) and `lead_error` (C7, per 300mm); `shaft_mass` per metre. Each value names its source:
+    a `Sourced` value (`replace(SFU1204, play=sourced(0*mm, Source("your nut's listing", "its page", "typical")))`),
+    or plain with the spec's own `source="..."` (a spec of your own); a plain value with no source is `bad-card`."""
 
     kind: ClassVar[str] = "ball_screw"
     aliases: ClassVar[tuple[str, ...]] = ("ball screw", "ballscrew", "sfu", "rolled ball screw")
@@ -141,6 +143,34 @@ class BallScrewSpec(_BoughtIn):
     # FLOATING_ENDS (`fixed`, `floating` then just name them); a FixedEnd as `floating_end` makes it fixed-fixed
     fixed_end: "FixedEnd | None" = None
     floating_end: "FloatingEnd | FixedEnd | None" = None
+
+    def __post_init__(self):
+        """R2 fix H1 (the after-probe's stuck point #4): every value names where it comes from, as R2's checks read it
+        (the tip's play line, `drives`' accuracy line). A plain value is refused at your line naming `sourced(...)`
+        when the spec has no `source` (a catalogue spec with one value replaced: `play=0*mm` failed in the kernel,
+        "'Quantity' object has no attribute 'source'"); with `source=` (a spec of your own) it takes that source,
+        labelled typical (Decision 38, as `CableSpec`'s own values). `journal` is a setting (`ball_screw(journal=)`)."""
+        import dataclasses
+
+        from aicad.cards._core import CardError, Sourced
+
+        given = None
+        for f in fields(self):
+            value = getattr(self, f.name)
+            if f.name == "journal" or not isinstance(value, Quantity) or isinstance(value, Sourced):
+                continue
+            if not (isinstance(self.source, str) and self.source):
+                unit = value.to_plain()["unit"]
+                raise CardError(f"BallScrewSpec {self.name}: {f.name} {value} has no source: give it one, "
+                                f"{f.name}=sourced({value.value:g}*{unit}, Source(\"your nut's listing\", \"its table "
+                                f"or page\", \"typical\")) (from aicad.parts.data import Source, sourced), its kind "
+                                f"standard, maker, public or typical, or give the spec source=\"...\" for every value "
+                                f"of your own: R2's checks print each value's source", code="bad-card",
+                                source=caller_source(frozenset({dataclasses.__file__})))  # replace()'s line
+            if given is None:
+                given = Source(self.source, "given with BallScrewSpec(...)", "typical",
+                               note="given with BallScrewSpec(...)")
+            object.__setattr__(self, f.name, sourced(value, given))
 
     @property
     def part(self) -> str:

@@ -98,7 +98,7 @@ def test_members_joined_only_by_t_nuts_off_the_path_fail_naming_the_fix():
     assert not c.passed and c.code == "bad-load", c.message
     assert "bed–left and bed–right share no joint on the path" in c.message, c.message
     assert "T-slot joints (a T-nut in its slot, a bracket) are read only on the path" in c.message, c.message
-    assert "R2's joint_ok" in c.message and FIX in c.message, c.message
+    assert "a bracket's stiffness is tip_ok's" in c.message and FIX in c.message, c.message  # R2: no joint_ok
 
 
 def test_members_apart_fail_the_same_way_naming_the_parts_between():

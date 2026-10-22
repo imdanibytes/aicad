@@ -365,16 +365,19 @@ def _out_dir(args, root: Path) -> Path:
 CHECKS_HELP = ("run the model's checks too, as build does, and print the failures after the output (by default "
                "they do not run: only the geometry and the lints, and a cold build is mostly checks)")
 
-ONLY_HELP = ("run only the checks (and card rules) whose names start with one of these prefixes, comma-separated "
-             "or repeated (--only cables_ok,turns); the build is partial: its counts line says N of M checks run, it "
-             "is never ok, and it exits 3 when what ran passed. A prefix that starts no check's name is refused "
-             "(unknown-check), listing the prefixes the names start with")
-TEST_ONLY_HELP = ("build each part file running only the checks (and card rules) whose names start with one of these "
-                  "prefixes, comma-separated or repeated (--only cables_ok,turns): each build is partial, and so is the "
-                  "test, never ok (exit 3 when what ran passed). A prefix that starts no check's name in any part file "
-                  "is refused (unknown-check), listing the prefixes the names start with")
-SKIP_HELP = ("do not run the checks (and card rules) whose names start with one of these prefixes, comma-separated or "
-             "repeated (--skip reach); partial, as --only, which it narrows when both are given")
+ONLY_HELP = ("run only the checks (and card rules) whose names, or the functions that declared them (--only tip_ok "
+             "keeps tip_ok(..., name=\"wood\")), start with one of these prefixes, comma-separated or repeated "
+             "(--only cables_ok,turns); the build is partial: its counts line says N of M checks run, it is never ok, "
+             "and it exits 3 when what ran passed. A prefix that starts no check's name nor function is refused "
+             "(unknown-check), listing the prefixes the names start with and the functions")
+TEST_ONLY_HELP = ("build each part file running only the checks (and card rules) whose names, or the functions that "
+                  "declared them (--only tip_ok), start with one of these prefixes, comma-separated or repeated "
+                  "(--only cables_ok,turns): each build is partial, and so is the test, never ok (exit 3 when what "
+                  "ran passed). A prefix that starts no check's name nor function in any part file is refused "
+                  "(unknown-check), listing the prefixes the names start with and the functions")
+SKIP_HELP = ("do not run the checks (and card rules) whose names, or the functions that declared them (--skip tip_ok), "
+             "start with one of these prefixes, comma-separated or repeated (--skip reach); partial, as --only, which "
+             "it narrows when both are given")
 
 NO_SKILLS_HELP = ("leave the skills block (each skill's Check items) and the cards block out of the text; the JSON "
                   "keeps \"skills\" and \"cards\" (aicad test's text never has the blocks)")

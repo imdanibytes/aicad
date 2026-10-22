@@ -1,0 +1,12 @@
+a x 1.0a on its corners: x1.783 (N 22), x1.783 (N 30) an E·I member spanning its short side
+a x 1.05a on its corners: x1.976 (N 22), x1.976 (N 30) an E·I member spanning its short side
+a x 1.1a on its corners: x2.201 (N 22), x2.201 (N 30) an E·I member spanning its short side
+a x 1.2a on its corners: x2.761 (N 22), x2.761 (N 30) an E·I member spanning its short side
+a x 1.3a on its corners: x3.49 (N 22), x3.49 (N 30) an E·I member spanning its short side
+a x 1.5a on its corners: x5.579 (N 22), x5.579 (N 30) an E·I member spanning its short side
+a x 1.75a on its corners: x9.726 (N 22), x9.726 (N 30) an E·I member spanning its short side
+a x 2.0a on its corners: x16.16 (N 22), x16.16 (N 30) an E·I member spanning its short side
+a x 2.5a on its corners: x38.76 (N 22), x38.76 (N 30) an E·I member spanning its short side
+a x 3.0a on its corners: x80.15 (N 22), x80.15 (N 30) an E·I member spanning its short side
+a x 4.0a on its corners: x253.7 (N 22), x253.7 (N 30) an E·I member spanning its short side
+a x 5.0a on its corners: x620.9 (N 22), x620.9 (N 30) an E·I member spanning its short side

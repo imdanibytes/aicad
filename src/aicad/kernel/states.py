@@ -1,0 +1,782 @@
+"""Build and service states for `reach` (R2 spec §7): `reach(..., without=[...], out={...})` reads the parts it leaves
+out as taken off in that order (a build step: "fitted after these screws", read backwards; a service: "the bed's
+screws, with the spoilboard off") and verifies each, the earlier ones already off:
+
+- **its own fastening screws are reached**: the screws joining its units to what remains, from the connection graph
+  of the units below the checking node (`kernel.connections`, read flat: `kernel.units.view`), each with its own
+  tool (`access.tool_for`), held straight, at the check's position (each in one of `any_of`'s at least), as
+  `reach` reaches any screw (`kernel.access._reach`). Screws reachable in the full assembly need nothing more
+  (Whitney's subset rule: removing parts only unblocks a tool), so this is the research's recursive "removable
+  itself" rule with the order the agent gives;
+- **it sweeps straight out**: along `out=` (in the checking assembly's axes), else along its fastening screws' axes
+  (away from what each holds it to), its contact faces' normals and the six axes in turn, the first clear one named.
+  It travels its own extent along that direction plus `CLEAR` (5mm, a design choice) clear of what remains
+  (`_travel`); a blocker is named as an edge of the directional blocking graph ("lid comes off along +z only past
+  shelf");
+- **parts held to it only by `joint()`** (jointed to one of its units and touching nothing else that remains: the
+  cutter in the spindle's collet) come off with it, named, as do the clips on it. Cables are left out of the sweep
+  (fitted last, and flexible).
+
+No straight way out fails `no-straight-escape`. Its fix is a state that passes, verified: what is in the part's way
+taken off before it (as declared), else its declared way dropped (its own may be clear), else at the bench
+(desk=False); or, when none does, that none does and which part to change to open a straight way out (`out=` is a
+straight direction, swept like any other, so it is never offered for a bent path: review T9 I3). A blocked fastening
+screw's fix is verified the same way. The record states the limits: straight lines only, rigid parts, no flexing
+covers, what remains not checked as held. A part a target screw is driven into is never taken off (`bad-check-args`:
+the screw would hold nothing), and a target screw is never counted as a part's own fastening screw (review T9 I2).
+
+**The sweep** (`_travel`) is exact where nothing touches. A moving body can first enter an obstacle only where one of
+its faces whose outward normal has a part along the motion meets one of the obstacle's whose outward normal has a part
+against it (`_facing`: a plane by its normal, a cylinder or an extrusion along the motion never), so the distance
+between those two sets is how far it moves before anything can meet (conservative advancement,
+`BRepExtrema_DistShapeShape`). Where they touch (a part sliding along a face), it steps `STEP` and cuts
+(`BRepAlgoAPI_Common`): an overlap growing past `access.BLOCK` blocks. A collision shallower than `STEP` along the
+motion between two bodies both thinner than `STEP` there could be missed (the record says so). A body overlapping an
+obstacle as placed is judged by the growth of that overlap (an interference is `no_interference`'s to fail).
+
+**Proposals** (`propose`): when `reach` fails, the parts in the tool's way (by unit, taken off as the shallowest part
+the agent can name that does not hold a target: a direct child, or a part exported up to one) are taken off, and
+whatever then blocks a removal is taken off before it, in onion-skin order to a depth of 3 rounds; the state is
+offered only when every check above passes it and the targets are then reached as `reach` reaches them, the desk
+under the feet included (none is offered while the desk alone blocks a target, or no position is measured: review T9
+I1), so the greedy search stays sound (the research's onion skin). Every state printed pastes as printed: `...` is
+the check's other arguments, and `out=` or `desk=` is printed where the state changes it.
+
+**Cache.** Everything read is below the checking node (its units, their graph, the desk under its own feet) or in the
+declaration, so a `reach` with `without=` is keyed on the node's subtree like any `reach` (`aicad.check_cache`)."""
+import math
+from dataclasses import dataclass, replace
+
+from OCP.BRepAdaptor import BRepAdaptor_Surface
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+from OCP.BRepBndLib import BRepBndLib
+from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+from OCP.Bnd import Bnd_Box
+from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_SurfaceOfExtrusion
+from OCP.TopLoc import TopLoc_Location
+from OCP.gp import gp_Trsf, gp_Vec
+
+from aicad.checks import FAIL
+from aicad.core.graph import ModelError
+from aicad.core.units import Quantity
+from aicad.kernel.access import (BLOCK, DESK, _Head, _bodies, _cables, _desk, _direction_text, _feet, _move, _name,
+                                 _reach, _turn, scene, unit_key)
+from aicad.kernel.faces import faces_of, plane_normal, volume_props
+from aicad.kernel.measure import _BandBroken, _child, _leaf_keys, _result
+from aicad.kernel.units import rel, units as _units_of, view
+
+CLEAR = 5.0  # mm: a part taken off travels its own extent plus this (R2 spec §7, a design choice)
+STEP = 0.5  # mm: where a moving body's faces touch an obstacle's, the sweep steps this far and cuts
+TOUCH = 1e-6  # mm: faces this close touch
+STEPS = 2000  # the most steps a sweep takes along touching faces before it calls the way unproved
+DEPTH = 3  # rounds of a proposal (R2 spec §7)
+# the six axes in the order tried (the checking node's axes): lifted off first, set down last (a design choice)
+SIX = ((0.0, 0.0, 1.0), (1.0, 0.0, 0.0), (-1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, -1.0, 0.0), (0.0, 0.0, -1.0))
+# what a verified state does not check (review T9 I2: a part left holding nothing is not caught in general; the
+# part a target screw is driven into is refused, `_needed`)
+LIMITS = "straight lines only, rigid parts, no flexing covers, what remains not checked as held"
+
+
+def _dot(a, b) -> float:
+    return sum(x * y for x, y in zip(a, b))
+
+
+def _shift(d, t: float) -> gp_Trsf:
+    trsf = gp_Trsf()
+    trsf.SetTranslation(gp_Vec(*(c * t for c in d)))
+    return trsf
+
+
+def _box(shape) -> Bnd_Box:
+    box = Bnd_Box()
+    BRepBndLib.Add_s(shape, box, False)
+    return box
+
+
+@dataclass
+class _Body:
+    """A unit as a sweep reads it, at the check's position: its `key` (`rel`), the placed unit (`unit`, to name it, or
+    `access.DESK`), its `shape` in the world where it stands and its `box`."""
+
+    key: str | None
+    unit: object
+    shape: object
+    box: Bnd_Box
+
+    def __post_init__(self):
+        self._faces: dict = {}
+
+    def facing(self, d, sign: int) -> list:
+        """`_facing(self.shape, d, sign)`, made once per direction."""
+        k = (tuple(round(c, 9) for c in d), sign)
+        if k not in self._faces:
+            self._faces[k] = _facing(self.shape, d, sign)
+        return self._faces[k]
+
+
+def _facing(shape, d, sign: int) -> list:
+    """The faces of `shape` (with their boxes) whose outward normal has a part along `sign`·`d` somewhere: a plane by
+    its normal, a cylinder or a surface of extrusion along `d` never (every normal square to it), any other surface
+    always (conservative: more faces can only shorten a step)."""
+    out = []
+    for face in faces_of(shape):
+        surface = BRepAdaptor_Surface(face)
+        kind = surface.GetType()
+        if kind == GeomAbs_Plane:
+            if sign * _dot(plane_normal(face), d) <= 1e-9:
+                continue
+        elif kind == GeomAbs_Cylinder:
+            a = surface.Cylinder().Axis().Direction()
+            if abs(_dot((a.X(), a.Y(), a.Z()), d)) >= 1 - 1e-9:
+                continue
+        elif kind == GeomAbs_SurfaceOfExtrusion:
+            a = surface.Direction()
+            if abs(_dot((a.X(), a.Y(), a.Z()), d)) >= 1 - 1e-9:
+                continue
+        out.append((face, _box(face)))
+    return out
+
+
+def _compound(shapes):
+    from OCP.BRep import BRep_Builder
+    from OCP.TopoDS import TopoDS_Compound
+
+    out, builder = TopoDS_Compound(), BRep_Builder()
+    builder.MakeCompound(out)
+    for s in shapes:
+        builder.Add(out, s)
+    return out
+
+
+def _gap(front: list, back: list, d, t: float) -> float:
+    """The distance between the faces `front` moved `t` along `d` and the faces `back` (each `(face, box)`), the
+    pairs whose boxes are further apart than the nearest boxes' distance plus the largest box left out first."""
+    trsf = _shift(d, t)
+    moved = [(f, b.Transformed(trsf)) for f, b in front]
+    lows = sorted((bx.Distance(by), i, j) for i, (_, bx) in enumerate(moved) for j, (_, by) in enumerate(back))
+    if not lows:
+        return math.inf
+    near = lows[0][0]
+    # every pair within the nearest pair's box distance plus a margin: the true nearest pair is among them unless a
+    # face is far larger than its neighbours, and the distance below is then measured again without the cut-off
+    cut = near + 10.0
+    xs = {i for low, i, _ in lows if low <= cut}
+    ys = {j for low, _, j in lows if low <= cut}
+    loc = TopLoc_Location(trsf)
+    a = _compound(front[i][0].Moved(loc) for i in sorted(xs))
+    b = _compound(back[j][0] for j in sorted(ys))
+    dist = BRepExtrema_DistShapeShape(a, b)
+    if not dist.IsDone():
+        return 0.0  # unmeasured: step and cut instead
+    value = dist.Value()
+    if value > cut:  # a pair left out may be nearer: measure them all
+        dist = BRepExtrema_DistShapeShape(_compound(f.Moved(loc) for f, _ in front), _compound(f for f, _ in back))
+        value = dist.Value() if dist.IsDone() else 0.0
+    return value
+
+
+def _overlap(a, b) -> float:
+    op = BRepAlgoAPI_Common(a, b)
+    if not op.IsDone():
+        return math.inf  # a cut that fails proves nothing clear
+    return volume_props(op.Shape()).Mass()
+
+
+def _travel(mover: _Body, other: _Body, d, length: float) -> float | None:
+    """How far along `d` (a world unit vector) `mover` goes before it overlaps `other` by more than `BLOCK` more than
+    it did as placed, or None when it travels `length` clear (see the module's docstring)."""
+    swept = Bnd_Box()
+    swept.Add(mover.box)
+    swept.Add(mover.box.Transformed(_shift(d, length)))
+    if swept.IsOut(other.box):
+        return None
+    front, back = mover.facing(d, 1), other.facing(d, -1)
+    if not front or not back:
+        return None
+    start = None  # the overlap as placed, read only where faces touch
+    t, steps = 0.0, 0
+    while t < length:
+        gap = _gap(front, back, d, t)
+        if gap > TOUCH:
+            t += gap
+            continue
+        if start is None:
+            start = _overlap(mover.shape, other.shape)
+        t = min(t + STEP, length)
+        steps += 1
+        if _overlap(mover.shape.Moved(TopLoc_Location(_shift(d, t))), other.shape) > start + BLOCK or steps > STEPS:
+            return t
+    return None
+
+
+@dataclass(frozen=True)
+class Off:
+    """One part taken off, as verified: its `name` (its path from the checking node), the `screws` holding it
+    (`kernel.connections.Screw`), the `companions` that came off with it (their names), the world `direction` it came
+    off along and whether it was `declared` (`out=`), its `travel` (mm)."""
+
+    name: str
+    screws: tuple
+    companions: tuple
+    direction: tuple | None
+    declared: bool
+    travel: float
+    note: str = ""  # instead of a sweep: "already off (...)" (a companion of an earlier part), "off (no body ...)"
+    unplaced: int = 0  # its fastening screws whose clearance hole's axis was not found: not reached, said so
+    empty: int = 0  # the screw places joining it to what remains that `empty=` leaves empty: not fastening
+
+
+@dataclass(frozen=True)
+class Verdict:
+    """`verify`'s outcome: `offs` the parts taken off, verified, in order; on failure the check's `result`, the
+    `index` of the part whose removal failed, and the `blockers`' unit keys; `left` every unit off, companions too."""
+
+    offs: tuple
+    result: object = None
+    index: int | None = None
+    blockers: tuple = ()
+    left: frozenset = frozenset()  # the units' keys off once every part is (their companions too)
+
+    @property
+    def ok(self) -> bool:
+        return self.result is None
+
+
+def _positions(decl) -> list:
+    from aicad.access import AnyOf
+
+    at = decl.at
+    return [None] if at is None else list(at.moveds) if isinstance(at, AnyOf) else [at]
+
+
+def _keys(node, part, decl) -> frozenset:
+    """The units' keys `part` (named in `without=`) stands for (`access._left_out`'s, for one part)."""
+    unit = _child(node, part, decl)
+    if hasattr(part, "instances"):
+        return frozenset(unit.children)
+    return frozenset(_leaf_keys(node, part, decl))
+
+
+def _companions(node, g, movers: frozenset, left: frozenset) -> frozenset:
+    """The units that come off with `movers`: each jointed to one of them and linked to nothing else that remains
+    (`g`, the flat graph), to a fixed point; and the clips on any of them."""
+    from aicad.parts.clips import is_clip
+
+    found = set()
+    while True:
+        gone = movers | found
+        remaining = [k for k in g.kids if k not in gone and k not in left]
+        more = {c for c in remaining if any(g.joined(c, m) for m in gone)
+                and not any(g.link(c, r) for r in remaining if r != c)}
+        if not more:
+            break
+        found |= more
+    gone = movers | found
+    for key, unit in _units_of(node).items():
+        if is_clip(unit.part) and key not in left and rel(node, unit.part.host) in gone:
+            found.add(key)
+    return frozenset(found)
+
+
+def _holding(g, movers: frozenset, left: frozenset, skip=frozenset()) -> list:
+    """The graph's screws with one end in `movers` and the other in what remains (neither left out), but those whose
+    ids are in `skip` (the targets': never a part's own fastening screws, review T9 I2)."""
+    return [s for s in g.all_screws if (s.a in movers) != (s.b in movers)
+            and s.a not in left and s.b not in left and id(s) not in skip]
+
+
+def _target_screws(g, decl) -> list:
+    """The graph's screws that `decl`'s targets drive: through a target's clearance hole, or into a target's hole."""
+    ids = {id(t) for t in decl.targets}
+    paths = {t.path for t in decl.targets if isinstance(getattr(t, "path", None), str)}
+    return [s for s in g.all_screws if id(s.through) in ids or id(s.into) in ids
+            or s.through.path in paths or s.into.path in paths]
+
+
+def _needed(node, decl, g=None) -> dict:
+    """The units a state may not take off, by key: the part each target screw is driven into (its `Screw.b`) and the
+    plies it clamps between (`Screw.clamped`, final review m9: with one off the part it holds sits over a gap), each
+    to the words of why (`bracket.screw is driven into`, `bracket.screw clamps`; review T9 I2: with it off the screw
+    holds nothing)."""
+    from aicad.kernel.connections import graph
+
+    g = graph(view(node)) if g is None else g
+    out = {}
+    for s in _target_screws(g, decl):
+        hit = s.through if s.through.path in {getattr(t, "path", None) for t in decl.targets} else s.into
+        out.setdefault(s.b, f"{_short(node, hit.path)} is driven into")
+        for ply, _ in s.clamped:
+            out.setdefault(ply, f"{_short(node, hit.path)} clamps")
+    return out
+
+
+def _empty(s, decl) -> bool:
+    """Whether screw `s`'s holes are ones `decl.empty` leaves empty (stuck point 7: a spoilboard's clamp grid)."""
+    paths = {h.path for h in getattr(decl, "empty", ())}
+    return s.through.path in paths or s.into.path in paths
+
+
+def _short(node, path: str) -> str:
+    """A feature's path from the checking node (`bracket.screw`)."""
+    root = node.part.path
+    return path[len(root) + 1:] if path.startswith(root + ".") else path
+
+
+def _screw_heads(node, flat, screws):
+    """`(moves, left) -> [_Head]`: the head of each of `screws` (`kernel.connections.Screw`), on its clearance hole's
+    mouth (`access.head_top`), its axis out of the part it is driven into, where `moves` puts its part."""
+    from aicad.access import head_top
+    from aicad.kernel.hole_checks import _off_axis, _world, hole_axes
+
+    placed = []
+    for s in screws:
+        unit = flat.children[s.a]
+        for a in hole_axes(unit, s.through):
+            mouth, into, _ = _world(unit, a)
+            if _dot(into, s.axis) > 0.999 and _off_axis(s.point, s.axis, mouth) < 0.2:
+                spec = s.through.spec
+                out = tuple(-c for c in into)
+                top = head_top(spec, s.screw) if spec.purpose == "clearance" else 0.0
+                point = tuple(m + top * o for m, o in zip(mouth, out))
+                placed.append((a.name(s.through), s.through.path, point, out, s.screw, unit, s.a))
+                break
+
+    def heads(moves, left):
+        return [_Head(label, group, _move(point, moves.get(key)), _turn(out, moves.get(key)), screw, unit)
+                for label, group, point, out, screw, unit, key in placed]
+
+    heads.paths = {p[0]: p[1] for p in placed}  # each head's label to its clearance Holes' path
+    return heads, len(placed)
+
+
+def _scene_bodies(node, decl, at, left: frozenset) -> tuple[dict, list]:
+    """`(moves, bodies)` at `at`: every unit's `_Body` but those in `left` and the cables, and the desk."""
+    moves, bands = scene(node, decl, at)
+    out = []
+    for unit, shape, box, trsf in _bodies(node, moves, bands, left | _cables(node, replace(decl, cables=False))):
+        placed = shape if trsf is None else shape.Moved(TopLoc_Location(trsf))
+        out.append(_Body(unit_key(node, unit), unit, placed, box if trsf is None else box.Transformed(trsf)))
+    if decl.desk:
+        for unit, shape, box, _ in _desk(node, _feet(node)):
+            out.append(_Body(None, unit, shape, box))
+    return moves, out
+
+
+def _candidates(node, g, movers: frozenset, remaining: list, screws: list, declared) -> list:
+    """The directions a part is tried along, in turn (world unit vectors, each once): `declared` alone, else away from
+    what each fastening screw holds it to, away from each contact's other face, then the six axes of the checking
+    node."""
+    if declared is not None:
+        return [declared]
+    found = []
+
+    def add(v):
+        n = math.sqrt(_dot(v, v))
+        v = tuple(c / n for c in v)
+        if not any(_dot(v, w) > 1 - 1e-9 for w in found):
+            found.append(v)
+
+    for s in screws:
+        add(tuple(-c for c in s.axis) if s.a in movers else s.axis)
+    for m in sorted(movers):
+        if m not in g.kids:
+            continue
+        for r in remaining:
+            if g.boxes[m].IsOut(g.boxes[r]):
+                continue
+            for c in g.link(m, r).contacts:
+                add(tuple(-x for x in c.normal) if c.a == m else c.normal)
+    place = node.placement
+    for v in SIX:
+        add(_turn(v, place))
+    return found
+
+
+def _sweep(movers: list, others: list, d, length: float):
+    """The first obstacle `movers` (`_Body`s) meet going `length` along `d`, `(where, mover, obstacle)`, or None."""
+    first = None
+    for m in movers:
+        for o in others:
+            hit = _travel(m, o, d, length)
+            if hit is not None and (first is None or hit < first[0]):
+                first = (hit, m, o)
+    return first
+
+
+def _extent(movers: list, d) -> float:
+    lo, hi = math.inf, -math.inf
+    for m in movers:
+        a, b = m.box.CornerMin(), m.box.CornerMax()
+        for x in (a.X(), b.X()):
+            for y in (a.Y(), b.Y()):
+                for z in (a.Z(), b.Z()):
+                    p = _dot((x, y, z), d)
+                    lo, hi = min(lo, p), max(hi, p)
+    return hi - lo
+
+
+def _names(keys) -> str:
+    return ", ".join(sorted(keys))
+
+
+def _local_way(node, d) -> str:
+    place = node.placement
+    return _direction_text(_turn(d, None if place is None else place.Inverted()))
+
+
+def verify(node, decl, profile, order=None, out=None, fixes: bool = True) -> Verdict:
+    """The state `order` (the parts taken off, in order; None: `decl.without`) verified at `decl.at` (each of
+    `any_of`'s positions), `out` the declared directions (`[(part, vector in node's axes)]`; None: `decl.out`). A part
+    a target screw is driven into is refused (`bad-check-args`, `_needed`). `fixes`: a failure's fix is searched and
+    verified (`_settle`: the parts in the way taken off first, a declared way dropped), else only named (a search's
+    own trials)."""
+    from aicad.kernel.connections import graph
+
+    order = list(decl.without) if order is None else list(order)
+    outs = list(decl.out if out is None else out)
+    declared = {id(p): v for p, v in outs}
+    flat = view(node)
+    g = graph(flat)
+    positions = _positions(decl)
+    needed = _needed(node, decl, g)
+    skip = frozenset(id(s) for s in _target_screws(g, decl))
+    where = "" if decl.at is None else f" at {decl.at.label}"
+    left: frozenset = frozenset()
+    offs = []
+
+    def fail(i, message, code, keys=()):
+        return Verdict(tuple(offs), _result(node, decl, FAIL, message, Quantity(0.0, "volume"),
+                                            Quantity(0.0, "volume"), code=code), i, tuple(keys))
+
+    def search(keys, i, trial_decl=None, trial_outs=None):
+        """The whole state that passes with the parts for `keys` taken off before the `i`th (None: as it is), or
+        None; only when `fixes`."""
+        if not fixes:
+            return None
+        found = _settle(node, decl if trial_decl is None else trial_decl, profile, order,
+                        outs if trial_outs is None else trial_outs, keys, i)
+        return None if found is None else _offer_text(node, decl, *found)
+
+    for i, part in enumerate(order):
+        name = rel(node, part) if not hasattr(part, "instances") else part.name
+        movers = _keys(node, part, decl)
+        if movers and movers <= left:  # it came off with an earlier part (a companion): nothing more to do
+            offs.append(Off(name, (), (), None, False, 0.0, note="already off (it came off with an earlier part)"))
+            continue
+        comps = _companions(node, g, movers, left)
+        gone = movers | comps
+        for key in sorted(k for k in gone if k in needed):
+            via = "" if key == name else f" (and with it {key})"
+            raise ModelError(f"reach without= takes off {name}{via}, which {needed[key]}: the screw "
+                             f"would hold nothing; leave {name} in (take off only the parts in the tool's way)",
+                             path=node.part.path, code="bad-check-args", source=decl.source)
+        screws = _holding(g, gone, left, skip)
+        emptied = [s for s in screws if _empty(s, decl)]  # stuck point 7: holes no screw is in at this step
+        screws = [s for s in screws if not _empty(s, decl)]
+        unplaced = 0
+        # its own screws, with the earlier parts off and it in place: each in one position at least
+        if screws:
+            heads, count = _screw_heads(node, flat, screws)
+            unplaced = len(screws) - count
+            blocked, broke = None, None
+            for at in positions:
+                one = _reach(node, replace(decl, at=at, tool=None, room=None), profile, brief=True,
+                             left=left | _cables(node, decl), heads=heads)
+                if one.blocked is None:  # a belt cannot run there: it measures nothing
+                    broke = broke or one.result
+                    continue
+                blocked = dict(one.keys) if blocked is None else {k: v for k, v in blocked.items() if k in one.keys}
+                if not blocked:
+                    break
+            if blocked is None and broke is not None:  # unmeasured in every position
+                return fail(i, f"{name} cannot come off{where}: its own screws could not be measured in any position "
+                               f"({broke.message})", broke.code)
+            if blocked:
+                label, key = next(iter(blocked.items()))
+                more = f" ({len(blocked) - 1} more)" if len(blocked) > 1 else ""
+                by = "the desk under the feet" if key is None else key
+                if key is None:
+                    fix = "drive it from above, or at the bench (desk=False)"
+                elif key in gone:  # its own unit over it: another position, or the screw driven before that unit
+                    fix = (f"{key} comes off with it: check the state where {key} stands clear (at=any_of([...]) of "
+                           f"its positions), or drive the screw before {key} goes on")
+                    key = None
+                else:
+                    fix = (f"take {by} off before it (without=[..., {_paste(node, key, decl)}, "
+                           f"{_paste_part(node, part)}])")
+                    if fixes:
+                        found = search([key], i)
+                        fix = (f"{fix}; {found}" if found else f"none found: no state taking parts off first clears "
+                               f"it (to {DEPTH} rounds); move {by} clear of the screw, or drive the screw before {by} "
+                               f"goes on")
+                holes = heads.paths.get(label)
+                if holes is not None:  # after-probe stuck point 7: a clamp grid's holes are no fastening
+                    fix += (f"; or, where no screw is in {_short(node, holes)} at this step (a clamp grid, spare "
+                            f"holes), say so: reach(..., empty=[self.{_short(node, holes)}])")
+                message = (f"{name} cannot come off{where}: its own screw {label} is blocked by {by}{more}; "
+                           f"fix: {fix}; "
+                           f"the parts taken off before it: {', '.join(o.name for o in offs) or 'none'}")
+                return fail(i, message, "tool-blocked", () if key is None else (key,))
+        # its straight way out, at the first position it clears in
+        way = declared.get(id(part))
+        tried = []
+        clear, note, broke = None, "", None
+        for at in positions:
+            try:
+                moves, bodies = _scene_bodies(node, decl, at, left)
+            except _BandBroken as err:
+                broke = broke or err
+                continue
+            mine = [b for b in bodies if b.key in gone]
+            others = [b for b in bodies if b.key not in gone]
+            if not mine:  # nothing of it has a body: nothing to sweep
+                clear, note = (None, 0.0), "off (no body to sweep)"
+                break
+            remaining = [k for k in g.kids if k not in gone and k not in left]
+            world = None if way is None else _turn(way, node.placement)
+            for d in _candidates(node, g, gone, remaining, screws, world):
+                length = _extent(mine, d) + CLEAR
+                hit = _sweep(mine, others, d, length)
+                if hit is None:
+                    clear = (d, length)
+                    break
+                tried.append((d, hit))
+            if clear is not None:
+                break
+        if clear is None and not tried and broke is not None:
+            return fail(i, f"{name}'s way out could not be measured in any position ({broke.message})", broke.code)
+        if clear is None:
+            seen, said, keys, past_names, desk = set(), [], [], [], False
+            for d, (where_, m, o) in tried:
+                text = _local_way(node, d)
+                if text in seen:
+                    continue
+                seen.add(text)
+                past = "the desk under the feet" if o.unit is DESK else _name(o.unit)
+                said.append(f"{text} past {past} after {where_:.1f}mm")
+                desk = desk or o.unit is DESK
+                if o.key is not None and o.key not in keys:
+                    keys.append(o.key)
+                    past_names.append(past)
+            told = "the way declared" if way is not None else "no straight way"
+            found = search(keys, i)  # what is in its way taken off first, as declared
+            if found is None and way is not None:  # its own way may be clear: the declaration dropped
+                found = search(None, None, trial_outs=[(p, v) for p, v in outs if p is not part])
+            if found is None and desk and decl.desk:
+                found = search(keys or None, i, trial_decl=replace(decl, desk=False))
+            if found is None:
+                change = f" (move or cut {', '.join(past_names)})" if past_names else ""
+                found = (f"none found: no state taking parts off first clears it (to {DEPTH} rounds); open a "
+                         f"straight way out for {name}{change}")
+            limits = "" if found.endswith(f"checked: {LIMITS}") else f"; checked: {LIMITS}"  # an offer says it
+            message = f"{name} has {told} out: it comes off " + "; ".join(said) + f"; fix: {found}{limits}"
+            return fail(i, message, "no-straight-escape", keys)
+        d, length = clear
+        offs.append(Off(name, tuple(screws), tuple(sorted(comps)), d, way is not None, length, note, unplaced,
+                        len(emptied)))
+        left = left | gone
+    return Verdict(tuple(offs), left=left)
+
+
+def _paste_part(node, part) -> str:
+    """How the checking node's build() names `part` (`self.lid`, `self.x.z`)."""
+    from aicad.core.part import one_level
+
+    if part.owner is node.part:
+        return f"self.{part.name}"
+    return one_level(node.part, part) or f"self.{rel(node, part)}"
+
+
+def _paste(node, key, decl) -> str:
+    """How a fix names the part to take off for the unit `key`: the shallowest that holds no target of `decl`
+    (`_removable`, as a proposal takes it: review T9 minor)."""
+    part = _removable(node, key, decl)
+    return f"self.{key}" if part is None else _paste_part(node, part)
+
+
+def _way_text(v) -> str:
+    """A declared direction as `out=` takes it: `"+z"`, or `(x, y, z)`."""
+    for k in range(3):
+        if abs(abs(v[k]) - 1.0) < 1e-9:
+            return f"\"{'+' if v[k] > 0 else '-'}{'xyz'[k]}\""
+    return "(" + ", ".join(f"{round(c, 6) + 0.0:g}" for c in v) + ")"
+
+
+def words(node, offs, brief: bool = False) -> str:
+    """A pass's words for its verified state: each part, its screws, its way out and what came with it; `brief`: as a
+    proposal names it, `lid (its 2 M3 reached; along +z)` each."""
+    from aicad.hole.checks import size_name
+
+    out = []
+    for i, o in enumerate(offs):
+        first = " first" if i == 0 else ""
+        if o.note:
+            out.append(f"{o.name} ({o.note})" if brief else f"{o.name} {o.note}")
+            continue
+        sizes = {}
+        for s in o.screws:
+            sizes[size_name(s.screw)] = sizes.get(size_name(s.screw), 0) + 1
+        held = ", ".join(f"{n} {k}" for k, n in sizes.items())
+        screws = f"its {held} reached" if held else "no screw holds it"
+        if o.empty:
+            screws += f", {o.empty} hole{'s' if o.empty > 1 else ''} left empty (empty=)"
+        if o.unplaced:  # review T9 minor: a screw not placed as a head was not reached; never counted as one
+            screws = (f"its {held}: {len(o.screws) - o.unplaced} reached, {o.unplaced} unchecked (its clearance "
+                      f"hole's axis not found)")
+        how = "declared" if o.declared else "clear"
+        came = f", {', '.join(o.companions)} with it (joint() alone)" if o.companions else ""
+        if brief:
+            out.append(f"{o.name} ({screws}; along {_local_way(node, o.direction)}{came})")
+            continue
+        out.append(f"{o.name} off{first} ({screws}; along {_local_way(node, o.direction)} {o.travel:.0f}mm, {how}"
+                   f"{came})")
+    if brief:
+        return ", then ".join(out)
+    return "; verified: " + "; then ".join(out) + f" ({LIMITS})"
+
+
+def _holds_target(part, decl) -> bool:
+    from aicad.core.part import Port, port_origin
+
+    for t in decl.targets:
+        owner = port_origin(t).owner if isinstance(t, Port) else getattr(t, "owner", None)
+        p = owner
+        while p is not None:
+            if p is part:
+                return True
+            p = p.owner
+    return False
+
+
+def _removable(node, key, decl) -> object | None:
+    """The part a proposal takes off for the unit `key` in the way: of it and its owners below the checking node, the
+    shallowest that holds no target (`decl`; () none), nor a unit a target screw is driven into (`_needed`), and that
+    the node can name (a direct child, or exported up to one); None when there is none."""
+    from aicad.core.part import export_gap
+
+    found = _units_of(node).get(key)
+    if found is None:
+        return None
+    needed = [_units_of(node).get(k) for k in _needed(node, decl)] if decl else []
+    chain, p = [], found.part
+    while p is not None and p is not node.part:
+        chain.append(p)
+        p = p.owner
+    for cand in reversed(chain):
+        if decl and _holds_target(cand, decl):
+            continue
+        if any(u is not None and _within(u.part, cand) for u in needed):
+            continue
+        pattern = getattr(cand, "_pattern", None)
+        if cand.owner is node.part or (not export_gap(node.part, cand) and pattern is None):
+            return cand
+    return None
+
+
+def _within(part, owner) -> bool:
+    """`part` is `owner` or below it."""
+    while part is not None:
+        if part is owner:
+            return True
+        part = part.owner
+    return False
+
+
+def blockers(node, decl, profile, left=None) -> list | None:
+    """The units' keys in the way of the targets' screws (each blocked in every position it is measured in), `left`
+    the units off (None: `without=`'s): [] when every target is reached (as `measure_reach` reaches them), None when
+    one cannot be by taking parts off (the desk alone in its way, or no position measured: review T9 I1)."""
+    found: dict = {}
+    common, measured = None, False
+    left = None if left is None else left | _cables(node, decl)
+    for at in _positions(decl):
+        one = _reach(node, replace(decl, at=at), profile, brief=True, left=left)
+        if one.blocked is None:  # a belt cannot run there: it clears nothing
+            continue
+        measured = True
+        common = set(one.keys) if common is None else common & set(one.keys)
+        for label, key in one.keys.items():
+            found.setdefault(label, []).append(key)
+    if not measured:
+        return None
+    keys = []
+    for label in sorted(common):
+        named = [k for k in found[label] if k is not None]
+        if not named:  # the desk in its way wherever it is blocked: nothing to take off
+            return None
+        keys.extend(named)
+    return list(dict.fromkeys(keys))
+
+
+def _settle(node, decl, profile, order, outs, keys, at):
+    """The state that passes, `(declaration, verdict)`, or None: `order` (the parts off) with the parts for `keys`
+    (None: none) taken off before its `at`th (None: last), then whatever blocks a removal taken off before it and
+    whatever is still in the targets' way after, `DEPTH` rounds; `outs` the declared ways (each kept while its part
+    is off). Offered only once `verify` and the targets pass (`blockers` []), so the greedy search stays sound."""
+    order = list(order)
+
+    def take(keys, at) -> bool:
+        added = False
+        for key in keys:
+            part = _removable(node, key, decl)
+            if part is None:
+                continue
+            now = next((j for j, p in enumerate(order) if p is part), None)
+            if now is not None:
+                if at is None or now < at:
+                    continue
+                order.pop(now)  # listed after the part it must come off before: moved before it
+            if at is None:
+                order.append(part)
+            else:
+                order.insert(at, part)
+                at += 1
+            added = True
+        return added
+
+    if keys is not None and not take(keys, at):
+        return None
+    for _ in range(DEPTH):
+        trial = replace(decl, without=tuple(order), out=tuple((p, v) for p, v in outs if any(p is q for q in order)))
+        try:
+            verdict = verify(node, trial, profile, fixes=False)
+        except ModelError as err:  # a state that takes off what a target screw needs: never offered
+            if err.code == "bad-check-args":
+                return None
+            raise
+        if verdict.ok:
+            still = blockers(node, trial, profile, verdict.left)
+            if still == []:
+                return trial, verdict
+            if not still or not take(still, None):
+                return None
+            continue
+        if not verdict.blockers or not take(verdict.blockers, verdict.index):
+            return None
+    return None
+
+
+def _offer_text(node, decl, trial, verdict) -> str:
+    """`reach(..., without=[...]) clears it, verified: ... off first`, pasteable: the `...` is `decl`'s other
+    arguments; `out=` and `desk=` printed where `trial` changes them."""
+    names = ", ".join(_paste_part(node, p) for p in trial.without)
+    extra = ""
+    if tuple(trial.out) != tuple(decl.out):
+        extra += ", out=" + ("{" + ", ".join(f"{_paste_part(node, p)}: {_way_text(v)}" for p, v in trial.out) + "}"
+                             if trial.out else "None")
+    if trial.desk != decl.desk:
+        extra += f", desk={trial.desk}"
+    said = words(node, verdict.offs, brief=True)
+    # final review m10: an offer is a verified state; it says what that does not check, as the verified text does
+    return f"reach(..., without=[{names}]{extra}) clears it, verified: {said} off first; checked: {LIMITS}"
+
+
+def propose(node, decl, profile, left=None) -> str | None:
+    """The state to offer for a failing `reach` (see the module's docstring), `left` the units off in its verified
+    state (its companions too; None: `without=`'s): `"reach(..., without=[...]) clears it, verified: ..."`, or None
+    when none passes within `DEPTH` rounds, or the targets cannot be cleared by taking parts off (the desk)."""
+    keys = blockers(node, decl, profile, left)
+    if not keys:
+        return None
+    found = _settle(node, decl, profile, decl.without, decl.out, keys, None)
+    return None if found is None else _offer_text(node, decl, *found)

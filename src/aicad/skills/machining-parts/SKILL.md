@@ -17,8 +17,8 @@ and comes out as drawn.
 - [ ] stock: The docstring names the stock the part is cut from (a plate's or a bar's thickness, a round bar's diameter), and a check() keeps the part's sizes within it.
 - [ ] setups: Every feature is reached from as few sides as possible (one or two setups, named in the docstring, each with the faces it is clamped by and the datum face it is measured from); nothing needs a cutter under an overhang (an undercut) unless a special cutter is named.
 - [ ] inside-corners: Every vertical inside corner of a pocket, slot or step is rounded, about 1.3 times the cutter's radius and at least a third of the cavity's depth (typical), in a check(); where a square part must seat, dog-bone reliefs instead, or the mating part's corners stated as at least as round. Not applicable to a turned part.
-- [ ] pocket-depth: Each pocket's depth is at most 4 times its narrowest width, and each blind or drilled hole's depth at most 4 times its diameter (10 times only where it must be, and said so), typical, each in a check(). Not applicable to a turned part with no pocket or deep hole.
-- [ ] walls: Walls are at least 0.8mm in metal and 1.5mm in plastic (typical): min_wall(t) in checks() (min_wall() alone reads [fdm]).
+- [ ] pocket-depth: Each pocket's depth is at most 4 times its narrowest width, and each blind or drilled hole's depth at most 4 times its diameter (10 times only where it must be, and said so), typical: the cnc-pocket-depth and cnc-hole-depth lints read them; any allowed says why. Not applicable to a turned part with no pocket or deep hole.
+- [ ] walls: Walls are at least 0.8mm in metal and 1.5mm in plastic (typical): the cnc-thin-wall lint reads them; min_wall(t) in checks() for a stated minimum (min_wall() alone reads [fdm]).
 - [ ] holes: Holes are standard drill sizes (ISO 273 clearances from hole.clearance(), tap drills from hole.tapped(), as in resources/numbers.md, otherwise whole or half millimetres, typical); a tapped hole is its tap drill (the screw's diameter less its pitch, for ISO coarse threads) with about 1.5 to 2 times the diameter of thread in aluminium (more adds little), and the thread is named on the port's hardware= and in the docstring (hole.tapped keeps a machined thread cosmetic).
 - [ ] heads: A screw head that must sit flush or below is hole.clearance(screw, seat="counterbore") (DIN 974-1: M3 6, M4 8, M5 10, M6 11mm, from the standard) or seat="countersink" with a flat head (ISO 10642, 90deg), with about 3mm or more of material left under it.
 - [ ] tolerances: Only fits carry a tolerance tighter than the shop's default (about ±0.1mm, typical): a bearing bore (M7/N7 for a pressed outer ring, H7 only for a slide-in seat), a dowel hole (H7), a locating face; each is stated in a check() or the docstring with its fit, the project's [fits] press and close set to the machined fits, and nothing else is.
@@ -96,7 +96,14 @@ More in `resources/sounds-like.md`.
 
 ## Known limits
 
-- No CNC lints yet (M10a: tool reach, corner radii, pocket depth): each rule above is a `check()`.
+- The CNC lints read the model (`aicad help lints`): inside corners, pocket depth, hole depth, small holes, a blind
+  tap's depth past its thread (`hole.tapped(M3, thread_length=8*mm)` in a hole drilled 0.5·D deeper), threads under
+  M6, thin walls, undercuts, setups (naming the features each setup alone reaches: move or open those to an axis
+  already used), stock and knife edges, and a rail's datum face. An error lint fails the build
+  until fixed or allowed with its reason (`self.allow("cnc-inside-corner", on=..., reason=...)`); `[cnc] shop =
+  "self"` (or a part's `shop = "self"`) holds the part to Hubs' recommended lines, and `[cnc] cutter` sets the
+  corner radius read. Not linted: edge breaks, fits and tolerances, standard drill sizes, sheet goods, the tool
+  holder's reach: those stay `check()`s or the docstring.
 - A machined thread is cosmetic unless `hole.tapped(..., modelled=True)`; no tolerances, no dog-bone feature: name the thread, state the fit, draw the reliefs as `Holes`.
 
 ## Resources

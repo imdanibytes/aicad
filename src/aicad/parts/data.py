@@ -1035,8 +1035,8 @@ class CarriageSpec(_BoughtIn):
         return out
 
     def stiffness(self, preload: str = "Z0") -> Quantity:
-        """Its radial rigidity at preload class `preload` (HIWIN publishes radial only: lateral and reverse-radial
-        taken equal, unverified)."""
+        """Its radial rigidity at preload class `preload` (HIWIN publishes radial only: lateral and reverse-radial are
+        other makers' 0.7 x radial, band 0.5 to 1.0, unverified, as `aicad.structure.springs.guide` reads them)."""
         found = dict(self.rigidity).get(preload) if isinstance(preload, str) else None
         if found is None and not self.rigidity:
             raise PartError(f"Carriage({self.name}) has no rigidity: give its radial rigidity by preload class from "

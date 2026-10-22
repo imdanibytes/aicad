@@ -16,11 +16,12 @@ import math
 import re
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from aicad import M3, Assembly, Box, Holes, Part, build, deg, gap, hole, mm, no_interference, reach, xyz
 from aicad.core.placement import axis_frame
+from aicad.kernel.states import LIMITS
 from aicad.kits import mech
 
 def _budget(n: int) -> int:
@@ -324,6 +325,12 @@ def _same(n, f):
     elif f.location is not None and n.status == "fail" and n.name in ("ni", "ni2"):
         assert all(math.isclose(a, b, abs_tol=1e-6) for a, b in zip(n.location, f.location)), \
             (key, n.location, f.location)
+    # R2: a failing reach's verified without= offer names only parts the checking node can name (states._removable),
+    # and A1's encapsulation refuses an unexported one: the nested rig may lack the flat twin's offer, or name a whole
+    # sub-assembly (self.y) where the flat one names its rail (self.y_rail), but never offers where the flat one doesn't
+    assert len(_OFFER.findall(nested)) <= len(_OFFER.findall(flat)), (key, n.message, f.message)
+    if n.name in ("reach", "reach2"):
+        nested, flat = _OFFER.sub("", nested, count=1), _OFFER.sub("", flat, count=1)
     assert nested == flat, (key, n.message, f.message)
 
 
@@ -331,6 +338,10 @@ def _same(n, f):
 _CLOSEST_AT = re.compile(r"(closest [\w.]+ and [\w.]+, [\d.]+mm) at (?:[\w.]+ at -?[\d.]+mm(?:, )?)+")
 # "; nearest points (-9.5, 2.5, 9)mm on rig.x_car.block.top and (-9.5, 2.5, 6)mm on rig.ob.body.top"
 _NEAREST = re.compile(r"; nearest points .*$")
+# "; or reach(..., without=[self.x_rail, self.ob]) clears it, verified: x_rail (...), then ob (...) off first; checked:
+# straight lines only, ...": a failing reach's verified state (kernel/states.py's _offer_text, after access's "; or ")
+_OFFER = re.compile(r"; or reach\(\.\.\., without=\[[\w., ]*\](?:, out=(?:None|\{[^{}]*\}))?"
+                    r"(?:, desk=(?:True|False))?\) clears it, verified: .+? off first; checked: " + re.escape(LIMITS))
 
 
 def _errors(result) -> list:
@@ -350,6 +361,17 @@ def _twins(m):
 
 @settings(max_examples=_budget(20))
 @given(machines)
+@example({"x": {"levels": [{"t": (0, 0, 0), "turn": 0, "axis": None}], "plates": [None, None, None],
+               "names": [("car", "travel")] * 3, "tool": None, "rail": 30, "car": 6, "along": "-z", "range": 10,
+               "at": 0.0},
+          "y": None, "ob": ((4, 4, 4), (0, 0, 0)), "gap": 0, "reach_at": (1.0, 0.0)})  # R2 close: x_rail unexported
+@example({"x": {"levels": [{"t": (0, 0, 0), "turn": 0, "axis": None}], "plates": [None, None, None],
+               "names": [("car", "travel")] * 3, "tool": None, "rail": 30, "car": 6, "along": "+x", "range": 10,
+               "at": 0.0},
+          "y": {"levels": [{"t": (0, 0, 0), "turn": 45, "axis": "+x"}], "plates": [None, None, None],
+               "names": [("car", "travel")] * 3, "tool": None, "rail": 30, "car": 6, "along": "+x", "range": 10,
+               "at": 0.0},
+          "ob": ((4, 4, 4), (0, 0, 0)), "gap": 0, "reach_at": (0.0, 0.0)})  # R2 close: offers self.y, not self.y_rail
 def test_a_nested_machine_checks_as_its_flat_twin(m):
     nested, flat = _twins(m)
     n, f = _by_name(nested), _by_name(flat)

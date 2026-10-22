@@ -118,13 +118,15 @@ def aicad_errors_only(err: Exception) -> tuple[str, str | None, str | None] | No
 
 
 def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_only,
-               select: Callable[[list[str]], Callable[[str], bool]] | None = None, store=None) -> list[CheckResult]:
+               select: Callable[[list[str], list], Callable[..., bool]] | None = None, store=None) -> list[CheckResult]:
     """Every part's `checks()`, parent before children, in tree order. The
     checks of one run share their measured units (`_unit`).
 
     `select` (a build's `--only`/`--skip`, `aicad._build._verdicts`): every
     part's `checks()` declares first, then `select` is called once with the
-    names of all the declared checks, in order, and returns which names run;
+    names of all the declared checks, in order, and their functions (R2 fix
+    H1: `Declaration.function`, None for none), and returns which run (by name
+    and function);
     the others are not measured. It may raise to refuse them all (none runs).
     A failed `checks()` is reported whatever it keeps.
 
@@ -138,6 +140,7 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
     from aicad.kernel.units import _VIEWS  # A1: one flat view per checking node per run
     from aicad.kernel.cables import _PLANS  # W1: each cable's plan read once per run
     from aicad.kernel.cable_checks import _FACTS  # W1: each cable solved and sampled once per run
+    from aicad.kernel.tip import _LOOPS  # R2 fix D2: a tip loop's geometry once per run for the checks that read it
 
     results: list[CheckResult] = []
     token = _UNITS.set({})
@@ -145,6 +148,7 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
     views_token = _VIEWS.set({})
     plans_token = _PLANS.set({})
     facts_token = _FACTS.set({})
+    loops_token = _LOOPS.set({})
     mass_token = _MASS.set(MassReader(built, profile))  # G2b: mass() and part.mass inside checks()
     try:
         if select is None:
@@ -153,7 +157,9 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
                 results += _run_part(node, profile, on_error, store=store)
         else:
             declared = [(node, *_declared(node, on_error)) for node in _walk(built)]
-            wants = select([label for _, _, labels in declared for label in labels])
+            # R2 fix H1: each check's function beside its name (`--only tip_ok` keeps `tip_ok(..., name="wood")`)
+            wants = select([label for _, _, labels in declared for label in labels],
+                           [d.function for _, (found, _), _ in declared for d in found])
             for node, found, _ in declared:
                 _stage("checks", node.part)
                 results += _run_part(node, profile, on_error, found, wants, store)
@@ -164,6 +170,7 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
         _VIEWS.reset(views_token)
         _PLANS.reset(plans_token)
         _FACTS.reset(facts_token)
+        _LOOPS.reset(loops_token)
     return results
 
 
@@ -252,12 +259,22 @@ def _run_part_checks(node: Built, profile: Profile, on_error: OnError, declared:
     narrow = [d for d in declared if isinstance(d, MinWall) and d.on is not None]
     mates = {d: None for d in declared if isinstance(d, ThreadsMate)}  # each measured once, a failing pair's hint
     # what is not run is still declared: a min_wall's narrower ones, holds' joints and belt_ok's moves read them all
-    results = [_run_cached(node, decl, profile, on_error, narrow, mates, declared, store) for decl in declared
-               if wants is None or wants(decl.label)]
+    results = [_flagged(decl, _run_cached(node, decl, profile, on_error, narrow, mates, declared, store))
+               for decl in declared if wants is None or wants(decl.label, decl.function)]
     if error is not None:
         message, source, code = error
         results.append(CheckResult("checks", part.path, FAIL, message, source=source or part._source, code=code))
     return results
+
+
+def _flagged(decl: Declaration, result: CheckResult) -> CheckResult:
+    """`result` with what its warning flags (`CheckResult.flags`, from `decl.warn_flags()`: a screw_fits' into=
+    holes), so `allow(code, on=)` narrows it; set here, after a run or a replay, since the check cache stores none."""
+    if result.warns is None or not hasattr(decl, "warn_flags"):
+        return result
+    from dataclasses import replace
+
+    return replace(result, flags=decl.warn_flags())
 
 
 def _run_cached(node: Built, decl: Declaration, profile: Profile, on_error: OnError, narrow: list,
@@ -441,6 +458,15 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             for s in decl.supports:
                 _child(node, s.target.owner if isinstance(s.target, Port) else s.target, decl)
             return measure_holds(view(node), decl, profile, declared or [], _MASS.get() or MassReader(node, profile))
+        if type(decl).__name__ == "TipOk":  # R2: the tool tip's stiffness against the work
+            from aicad.kernel.tip import measure_tip_ok
+            from aicad.kernel.units import view
+
+            _child(node, decl.tip.owner, decl)
+            _child(node, decl.work, decl)
+            for slide in decl.slides:
+                _exported(node, slide, decl)
+            return measure_tip_ok(view(node), decl, profile, declared or [])
         if type(decl).__name__ == "FeetOk":  # R1: the machine's weight over its rated feet
             from aicad.kernel.feet import measure_feet
 

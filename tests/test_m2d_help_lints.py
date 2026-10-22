@@ -10,7 +10,12 @@ from aicad.lints import LINTS, lints_text
 # proof loop), internal-void (the final review) and the mech kit's load-path (D1 Task 7)
 EIGHT = ("thin-wall", "potential-overhang", "exceeds-build-volume", "unused-port", "port-obstructed",
          "load-on-brace", "load-across-layers", "opening-too-small", "load-unsupported", "load-unstated",
-         "internal-void", "load-path")
+         "internal-void", "load-path",
+         # R2 Task 10: the CNC lints from features
+         "cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread",
+         # R2 Task 11: from the B-rep, and the rail datum
+         "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut", "cnc-setups", "cnc-stock",
+         "cnc-acute-edge", "rail-datum")
 
 
 def test_aicad_help_lints_prints_the_registry(capsys):

@@ -6,7 +6,7 @@ import math
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder
 from aicad.core.part import Part
-from aicad.core.units import Length, Quantity, mm
+from aicad.core.units import Length, Quantity, mm, require
 from aicad.errors import caller_source
 from aicad.parts.data import PartError, _plain, check_size
 from aicad.parts.tool_data import (C3D_201, ER11, DC52_500W, EQUIVALENT_D, ColletSpec, EndMillSpec, ToolSpec,
@@ -22,7 +22,10 @@ class Spindle(Part):
     wrong one moves the tip and every Z check). Ports `clamp` (the band's lower edge on the axis, n +z: the mount's
     bore seats it), `nut` (the nut's face on the axis, n -z: `joint(self.spindle.nut, self.cutter.nut)` puts a cutter
     in its collet), `top`, `lead` (W1: where its cable leaves, its top on the axis, n +z, typical: a `Cable`'s end).
-    A cutter's shank sits inside its nose by design: no no_interference between them. Its
+    A cutter's shank sits inside its nose by design: no no_interference between them. R2: `stiffness=` its nose's
+    radial stiffness, collet included (`stiffness=2*N/um`: no maker publishes one, so `tip_ok` names its break-even
+    when it is absent), `bore=` how deep a shank may go past its collet into its shaft (a cutter set deeper is refused
+    without it). Its
     material is an effective density (its spec's mass over its body; a `ToolSpec` of your own carries its own,
     `own_density`), so its body weighs its catalogue mass; the nose adds its own volume at that density (about 3% on
     a DC52 with a 45mm nose: the heavier figure, a Z axis's load)."""
@@ -31,11 +34,32 @@ class Spindle(Part):
     spec: ToolSpec = DC52_500W
     nose: Length = 0 * mm  # 0: the spec's (a parameter where the spec has none)
     nose_d: Length = 0 * mm  # 0: the spec's
+    stiffness = None  # R2: its nose's radial stiffness, collet included (given; no maker publishes one)
+    bore = None  # R2: how deep a shank may go on past its collet, into its shaft (given; no maker draws it)
 
-    def __init__(self, name=None, **params):
+    def __init__(self, name=None, *, stiffness=None, bore=None, **params):
         if name is not None:
             params["spec"] = spindle(name)
         super().__init__(**params)
+        source = caller_source()
+        if stiffness is not None:
+            stiffness = require(stiffness, "stiffness", f"Spindle(\"{self.spec.name}\") stiffness= (its nose's radial "
+                                f"stiffness, collet included: stiffness=2*N/um)", source)
+            if not stiffness.value > 0:
+                raise PartError(f"Spindle(\"{self.spec.name}\", stiffness={stiffness}): stiffness= is over 0: its "
+                                f"nose's radial stiffness as you measured it (a dial at the nut under a known side "
+                                f"load)", source=source)
+        if bore is not None:
+            bore = require(bore, "length", f"Spindle(\"{self.spec.name}\") bore= (how deep a shank may go past its "
+                           f"collet: bore=10*mm)", source)
+            if bore.value < 0:
+                raise PartError(f"Spindle(\"{self.spec.name}\", bore={bore}): bore= is how deep a shank may go on "
+                                f"past its collet, 0 or more", source=source)
+        # external state, as Nema(holding=): a fresh copy, a pattern and the build cache keep them
+        if stiffness is not None:
+            self.stiffness = stiffness
+        if bore is not None:
+            self.bore = bore
 
     @property
     def material(self) -> str:
@@ -52,10 +76,12 @@ class Spindle(Part):
     def _joint_rule(self, name: str, other, source) -> None:
         """Batch 8 (M1): the head's nut decides the collet. A cutter jointed to its `nut` sits in a collet this head
         takes (`tool_data.seats`: a spindle's ER collet for its own nut, a router's own), or the joint is refused,
-        naming the collets it takes and the cutters they hold."""
+        naming the collets it takes and the cutters they hold. R2: a cutter set past its collet's length needs the
+        spindle's `bore=`, deep enough."""
         cutter = other.owner
         if name == "nut" and other.name == "nut" and isinstance(cutter, EndMill):
-            refusal = seat_refusal(self.spec, cutter.spec, cutter.collet)
+            insert = cutter.insert if cutter.insert.value > 0 else None
+            refusal = seat_refusal(self.spec, cutter.spec, cutter.collet, insert, self.bore)
             if refusal is not None:
                 raise PartError(refusal, source=source)
 

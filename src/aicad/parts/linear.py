@@ -4,10 +4,12 @@ from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder, Extrude, Holes
 from aicad.core.part import Part
 from aicad.core.sketch import Sketch
-from aicad.core.units import Length, mm
+from aicad.core.units import Length, mm, value_text
 from aicad.core.xyz import xyz
+from aicad.errors import caller_source
 from aicad.hole import tapped
-from aicad.parts.data import (BearingBlockSpec, CarriageSpec, LinearBearingSpec, RailSpec, RodSpec, ShaftSupportSpec,
+from aicad.parts.data import (BearingBlockSpec, CarriageSpec, LinearBearingSpec, PartError, RailSpec, RodSpec,
+                              ShaftSupportSpec,
                               _bare_cbore, _maker_holes, _plain, _screw_hardware, bearing_block, carriage,
                               linear_bearing, rail, rod, shaft_support)
 
@@ -171,16 +173,25 @@ class Carriage(Part):
     the block centred on x = 0, y = 0, its underside `clearance` over the base, a channel the rail's width and height
     cut from it (the rail touches it), its top at `height`. Ports `rail` (a frame on the channel's ceiling, where the
     rail's top meets it, n −z: `joint(self.rail.top, self.block.rail)` seats it on the rail's middle, along it), `top`
-    (n +z), `screws` (the four taps in its top)."""
+    (n +z), `screws` (the four taps in its top). R2: `preload=` its preload class ("Z0", Hiwin's default; "Z1"), or
+    "unbranded" (a clone: Hiwin Z0's stiffness, no measured data), for its guide spring in `holds` and `tip_ok`."""
 
     process = "none"
     material = "steel"
     spec: CarriageSpec = carriage("MGN12C")
+    preload = "Z0"  # R2: its preload class (the spec's `rigidity`), or "unbranded"
 
-    def __init__(self, name=None, **params):
+    def __init__(self, name=None, *, preload="Z0", **params):
         if name is not None:
             params["spec"] = carriage(name)
         super().__init__(**params)
+        classes = [c for c, _ in self.spec.rigidity]
+        if preload != "unbranded" and (not isinstance(preload, str) or (classes and preload not in classes)):
+            raise PartError(f"Carriage({self.spec.name}) preload is its preload class, one of "
+                            f"{', '.join(classes + ['unbranded'])} (a clone with no maker's data: \"unbranded\"), "
+                            f"got {value_text(preload)}", source=caller_source())
+        if preload != "Z0":  # external state, as Nema(holding=): a copy, a pattern and the build cache keep it
+            self.preload = preload
 
     def build(self):
         s = self.spec

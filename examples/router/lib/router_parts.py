@@ -4,9 +4,9 @@ from dataclasses import replace
 
 from aicad import *
 from aicad import hole
-from aicad.parts import C3D_201, FERRULE_05, FERRULE_15, JST_XH, MKS_DLC32, collet, drag_chain, stickout
+from aicad.parts import C3D_201, FERRULE_05, FERRULE_15, JST_XH, MKS_DLC32, EndMill, collet, drag_chain, stickout
 
-from lib.stage import CARRIAGE_TOP, TOP, Plate
+from lib.stage import CARRIAGE_TOP, TOP, Plate, tap
 
 GRID = [-125 * mm, -75 * mm, -25 * mm, 25 * mm, 75 * mm, 125 * mm]   # the table's M6 tapped grid, 50mm pitch
 FIX = 160 * mm                                                       # the spoilboard's four M5 screws, in its margin
@@ -29,9 +29,10 @@ class Table(Plate):
     def build(self):
         super().build()
         self.plane = Datum.frame(at=(0 * mm, 0 * mm, TOP), normal="+z")
-        self.grid = Holes(hole.tapped(M6), 8 * mm, at=[xyz(x=x, y=y) for x in GRID for y in GRID]).through(self.plane)
-        self.fix = Holes(hole.tapped(M5), 10 * mm,
+        self.grid = Holes(*tap(M6, 8 * mm), at=[xyz(x=x, y=y) for x in GRID for y in GRID]).through(self.plane)
+        self.fix = Holes(*tap(M5, 10 * mm),
                          at=[xyz(x=sx * FIX, y=sy * FIX) for sx in (-1, 1) for sy in (-1, 1)]).through(self.plane)
+        # R2 fix F2: the spoilboard's screws are short-engagement allowed in YStage, which drives them, not here
 
 
 class Spoilboard(Part):
@@ -41,6 +42,7 @@ class Spoilboard(Part):
 
     process = "cnc"
     material = "mdf"
+    shop = "self"  # R2: cut on the machine as its first job: the CNC lints' recommended line is its error line
 
     def build(self):
         self.board = Box(TABLE, TABLE, SPOIL_T)
@@ -51,12 +53,17 @@ class Spoilboard(Part):
                                          for sy in (-1, 1)]).through(self.board.top)
 
 
-def cradle_x(cutter) -> Length:
-    """Where the spindle's cradle sits along Z's plate (its centre, + up the plate) for `cutter` (an EndMillSpec) in
-    the ERM11: its stickout less the #201's, so the tip ends where the layout puts a #201's (1mm into the spoilboard
-    at Z's low end) whichever cutter is chosen. A #102 (20.1mm out) brings it 25.4mm down the plate (its lower end
-    3.4mm past the plate's), a C3D_211 (57mm) 11.5mm up. R1 batch 9: the three after-probes each moved it by hand."""
-    return stickout(cutter, COLLET) - DESIGN_STICKOUT
+def cradle_x(cutter, insert=None) -> Length:
+    """Where the spindle's cradle sits along Z's plate (its centre, + up the plate) for `cutter` in the ERM11: an
+    EndMillSpec, held as deep as the collet holds it or `insert` deep (EndMill(insert=): how deep its shank sits), or
+    an EndMill (its own spec, collet and insert); its stickout less the #201's, so the tip ends where the layout puts
+    a #201's (1mm into the spoilboard at Z's low end) whichever cutter is chosen. A #102 (20.1mm out) brings it 25.4mm
+    down the plate (its lower end 3.4mm past the plate's), a C3D_211 (57mm) 11.5mm up. R1 batch 9: the three
+    after-probes each moved it by hand; R2 H2 (the R2 after-probe's stuck point 3): a deeper grip moved nothing."""
+    if isinstance(cutter, EndMill):
+        return cutter.stickout - DESIGN_STICKOUT
+    held = None if insert is None or insert.value == 0 else insert
+    return stickout(cutter, COLLET, held) - DESIGN_STICKOUT
 
 
 class ZPlate(Plate):
@@ -78,7 +85,7 @@ class ZPlate(Plate):
         self.groove = Holes(hole.bore(52 * mm, fit="slide"), at=[xyz(y=0 * mm, z=BORE_Z)]).through(self.saddle_frame)
         self.cap_plane = Datum.frame(at=(0 * mm, 0 * mm, BORE_Z), normal="+z")
         for tag, sx in (("a", -1), ("b", 1)):
-            setattr(self, f"cap_taps_{tag}", Holes(hole.tapped(M5), 20 * mm,
+            setattr(self, f"cap_taps_{tag}", Holes(*tap(M5, 20 * mm),
                                                   at=[xyz(x=cx + sx * CAP_X, y=-CLAMP_Y),
                                                       xyz(x=cx + sx * CAP_X, y=CLAMP_Y)]).through(self.cap_plane))
         self.port("saddle", self.saddle_frame)
@@ -105,13 +112,15 @@ class XPlate(Plate):
     def build(self):
         super().build()
         self.plane = Datum.frame(at=(0 * mm, 0 * mm, TOP), normal="+z")
-        self.z_taps = Holes(hole.tapped(M5), 9 * mm,
-                            at=[xyz(x=sx * 24 * mm, y=sy * 112 * mm) for sx in (-1, 1) for sy in (-1, 1)]
-                            ).through(self.plane)
+        # R2 fix F: tapped through the 12mm plate (was a 7mm thread over a 2.5mm skin): Z's M5x16 engage 9.5mm, its
+        # short-engagement allowed in XStage, which drives them (R2 fix F2: a variant reusing this plate drives its own)
+        self.z_taps = Holes(hole.tapped(M5), at=[xyz(x=sx * 24 * mm, y=sy * 112 * mm) for sx in (-1, 1)
+                                                 for sy in (-1, 1)]).through(self.plane)
         self.back = Datum.frame(at=(0 * mm, 0 * mm, CARRIAGE_TOP), normal="-z")
-        self.riser_taps = Holes(hole.tapped(M4), 8 * mm, at=[xyz(x=x, y=RISER_TAPS_Y) for x in RISER_TAPS_X]
+        # R2 fix F: tapped through, so the riser's M4x16 engage 10mm, 2·d
+        self.riser_taps = Holes(hole.tapped(M4), at=[xyz(x=x, y=RISER_TAPS_Y) for x in RISER_TAPS_X]
                                 ).through(self.back)
-        self.mast_taps = Holes(hole.tapped(M4), 10 * mm, at=[xyz(x=MAST_X, y=y) for y in BACK_TAPS]).through(self.back)
+        self.mast_taps = Holes(*tap(M4, 10 * mm), at=[xyz(x=MAST_X, y=y) for y in BACK_TAPS]).through(self.back)
 
 
 CHAIN_SPEC = "IGUS_08_30_R48"  # X's chain: R48 for the spindle cable's 5 x 9mm, 30mm wide for both cables
@@ -195,7 +204,7 @@ class Upright(Part):
                                 at=[xyz(y=y, z=self.axis_z + dz) for y in (144 * mm, 164 * mm)
                                     for dz in (-46 * mm, 46 * mm)]).through(self.face)
         for tag, y in zip("ab", BRACKET_Y):
-            setattr(self, f"bracket_taps_{tag}", Holes(hole.tapped(M5), 12 * mm,
+            setattr(self, f"bracket_taps_{tag}", Holes(hole.tapped(M5),  # R2 fix F: through, the M5x16 engage 2·d
                                                       at=[xyz(y=y + 12 * mm, z=24 * mm), xyz(y=y - 12 * mm, z=24 * mm)]
                                                       ).through(self.face))
 

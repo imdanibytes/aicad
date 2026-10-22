@@ -28,6 +28,14 @@ REGO_FIX = Source("REGO-FIX ER System catalogue (COL1125)", "clamping ranges, Hi
 KENNAMETAL = Source("Kennametal ER collets (DIN 6499)", "overall length: ER11 18, ER16 27.5, ER20 31.5mm", "typical",
                     url="https://kennametal.com/hu/en/products/p.er-standard-collets-metric.1025778.html",
                     note="a search snippet: the page is rendered by script")
+REGO_FIX_INSERT = Source("REGO-FIX ER System catalogue (COL1125)", "p. 3: insert the collet's full length where "
+                         "possible, never less than 2/3 of the collet bore length", "maker",
+                         url="https://www.productivity.com/wp-content/uploads/2020/04/"
+                             "Rego-Fix-_ER_System-3-25-20-Interactive.pdf",
+                         note="R2: an ER collet's least insertion, 2/3 of its length (the feasibility study read p. 3)")
+ONSRUD = Source("LMT Onsrud 63-620 (Penn Tool listing 74053539)", "1/4in shank and cut, 3/8in cutting length, 2in "
+                "overall, one flute, upcut", "typical", url="https://www.penntoolco.com/74053539",
+                note="a distributor's listing of the maker's catalogue row")
 C3D_COLLET = Source("Carbide 3D ER-11 collet and nut", "an 8mm ER11 collet", "typical",
                     url="https://shop.carbide3d.com/products/er-11-collet-and-nut",
                     note="REGO-FIX's ER11 range ends at 7.0mm: a DIN ER11 refuses an 8mm shank")
@@ -158,9 +166,10 @@ class ColletSpec(_BoughtIn):
 
 def _er(name, lo, hi, nut_d, nut_l, length, nut_src=REGO_FIX) -> ColletSpec:
     """An ER collet and its nut; its runout DIN 6499's Form B class for its largest bore (0.015mm to 10mm, then
-    0.020mm)."""
+    0.020mm); R2: its least insertion 2/3 of its length (REGO-FIX)."""
     return ColletSpec(name, sourced(lo * mm, REGO_FIX), sourced(hi * mm, REGO_FIX), sourced(nut_d * mm, nut_src),
                       sourced(nut_l * mm, nut_src), sourced(length * mm, KENNAMETAL),
+                      insert_min=sourced(round(length * 2 / 3, 6) * mm, REGO_FIX_INSERT),
                       runout=sourced((0.015 if hi <= 10 else 0.020) * mm, DIN_RUNOUT))
 
 
@@ -243,7 +252,9 @@ C3D_205E = _c3d("C3D_205E", 0.25, 0.25, 1.0, 2.5, 2)
 C3D_251 = _c3d("C3D_251", 0.25, 0.25, 0.75, 2.5, 2)
 C3D_278Z = _c3d("C3D_278Z", 0.25, 0.25, 0.75, 2.5, 1)
 C3D_211 = EndMillSpec("C3D_211", *(sourced(v * mm, C3D_CUTTERS) for v in (8, 8, 26, 75)), 2)
-END_MILLS = {e.name: e for e in (C3D_102, C3D_274Z, C3D_201, C3D_205E, C3D_251, C3D_278Z, C3D_211)}
+# R2: a shorter 1/4in cutter, 32.8mm out of an ER11 (the #201 stands 45.5mm out): one flute, upcut
+ONSRUD_63_620 = EndMillSpec("ONSRUD_63_620", *(sourced(v * inch, ONSRUD) for v in (0.25, 0.25, 0.375, 2.0)), 1)
+END_MILLS = {e.name: e for e in (C3D_102, C3D_274Z, C3D_201, C3D_205E, C3D_251, C3D_278Z, C3D_211, ONSRUD_63_620)}
 
 
 def end_mill(name: str = "C3D_201") -> EndMillSpec:
@@ -282,11 +293,20 @@ def _takers(shank: Quantity, fits=None) -> list[tuple[str, list[str]]]:
     return [(h.name, [c.name for c in fits if seats(h, c) and c.holds(shank)]) for h in SPINDLES.values()]
 
 
-def seat_refusal(head: "ToolSpec", cutter: EndMillSpec, holder: ColletSpec) -> str | None:
+def seat_refusal(head: "ToolSpec", cutter: EndMillSpec, holder: ColletSpec, insert=None, bore=None) -> str | None:
     """Why `cutter` in `holder` does not fit `head` (`joint(spindle.nut, cutter.nut)`), naming the fix; None when it
     fits. The fix: the collets the head takes that hold this shank; else the cutters its collet holds, the heads
-    whose nut takes a collet that holds it, and a collet of your own."""
+    whose nut takes a collet that holds it, and a collet of your own. R2: a cutter set deeper than its collet
+    (`insert`) goes on into the spindle's bore, which must be stated (`bore`, `Spindle(..., bore=)`) and deep enough:
+    no maker draws one."""
     if seats(head, holder):
+        if insert is not None and holder.length is not None and insert.value > holder.length.value + 1e-9:
+            past = insert.value - holder.length.value
+            if bore is None or bore.value + 1e-9 < past:
+                had = f"its stated bore={bore}" if bore is not None else "no bore= stated: no maker draws it"
+                return (f"the {cutter.name} set {insert} deep goes {Quantity(past, 'length')} past the {holder.name}'s "
+                        f"{holder.length}, into the {head.name}'s bore ({had}): measure the bore and give it, "
+                        f"Spindle(\"{head.name}\", ..., bore=<its depth>), or insert= up to {holder.length}")
         return None
     own = COLLETS[head.collet]
     took = [c for c in COLLETS.values() if seats(head, c)]
@@ -356,8 +376,8 @@ def stickout(cutter: EndMillSpec, holder: ColletSpec, insert: Quantity | None = 
         if insert.value > shank_l + 1e-9:
             raise PartError(f"EndMill(\"{cutter.name}\", insert={insert}): insert= is more than its "
                             f"{Quantity(shank_l, 'length')} of shank (its {cutter.oal} overall less {cutter.flute_l} "
-                            f"of flutes): the flutes would sit inside the collet; give insert= up to that, or leave "
-                            f"it off", source=caller_source())
+                            f"of flutes): the flutes would sit inside the collet or the spindle's bore; give insert= "
+                            f"up to that, or leave it off", source=caller_source())
         least = holder.insert_min
         if least is not None and insert.value < least.value - 1e-9:
             fix = (f"give insert= at least that (insert={least.value:g}*mm), or leave it off for that least"

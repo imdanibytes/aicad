@@ -240,7 +240,14 @@ def test_the_scopable_codes_are_the_lints_that_flag():
     assert set(SCOPABLE) <= set(ALLOWABLE)
     assert set(SCOPABLE) == {"thin-wall", "potential-overhang", "unused-port", "port-obstructed", "load-on-brace",
                              "load-across-layers", "opening-too-small", "load-unsupported",
-                             "load-unstated", "internal-void"}
+                             "load-unstated", "internal-void",
+                             # R2 Task 10: the CNC lints flag their feature's faces
+                             "cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread",
+                             # R2 Task 11: the B-rep ones too, but setups, stock and rail datums (the whole part)
+                             "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut",
+                             "cnc-acute-edge",
+                             # R2 fix F (T10 I1): screw_fits' short-engagement flags its into= holes
+                             "short-engagement"}
 
 
 def test_an_allow_on_a_ports_own_face_covers_port_obstructed():

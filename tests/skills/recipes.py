@@ -1,7 +1,8 @@
 """The D1 recipes (spec §6), each as the skills' resources write it, built by tests/skills/test_d1_recipes.py; the G2b
 recipes after them (G2b spec §6), built by tests/skills/test_g2b_recipes.py; the E1 recipe (E1 spec §7), built by
 tests/skills/test_e1_recipes.py; the A1 recipe (A1 spec §7), built by tests/skills/test_a1_recipes.py; the R1 recipe
-last (R1 spec §5), built by tests/skills/test_r1_recipes.py."""
+(R1 spec §5), built by tests/skills/test_r1_recipes.py; the R2 recipe last (a router's tool tip), a project file on
+examples/router, built in a copy of it by tests/skills/test_r2_recipes.py."""
 from aicad import (M3, Assembly, Box, Cylinder, Datum, Extrude, Holes, Length, N, Part, Pose, Sketch, Stack, check,
                    deg, hole, holds, joint, min_wall, mm, reach, s, screw_fits, xyz)
 from aicad.cards import nema_motor
@@ -425,3 +426,27 @@ class BallScrewAxis(Assembly):
         yield mech.drives(self.motor, slide, via=pair, accel=1000 * mm / s ** 2, speed=100 * mm / s, supply=48,
                           force=30 * N)
         yield mech.turns(self, slide)
+
+
+# The R2 recipe: building-mechanisms' "A router's tool tip", the router's tip checked over its three axes at the design
+# force, then with the cutter read at its cut's peak. It needs the router (examples/router's parts.router), so it is a
+# project file, written into a copy of the example and built there (the router's own allow covers its straddles).
+ROUTER_TIP = '''
+from aicad import *
+from aicad.kits import mech
+from aicad.parts import cutting_force
+from parts.router import Router
+
+
+class RouterTip(Router):
+    """The router, its checks only the tool tip's (x, y, z its three mech.Slides)."""
+
+    def checks(self):
+        x, y, z = self.x.travel, self.y.travel, self.x.ztravel
+        yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, within=0.1 * mm, by=[x, y, z])
+        cut = cutting_force("hardwood", self.x.cutter, fz=0.04 * mm, ap=2.5 * mm, ae=6.35 * mm, spindle=self.x.spindle)
+        yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, cut=cut, within=0.1 * mm, by=[x, y, z])
+
+
+__main_part__ = RouterTip
+'''

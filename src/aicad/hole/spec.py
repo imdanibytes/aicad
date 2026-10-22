@@ -155,6 +155,8 @@ class HoleSpec:
     clamp_length: Quantity | None = None
     along: str | None = None
     teeth_on: str | None = None
+    # R2: a tapped hole's thread length from its mouth (`hole.tapped(..., thread_length=)`), None: the hole's whole depth
+    thread_length: Quantity | None = None
 
     def __str__(self) -> str:
         return self.call or f"hole.{self.purpose}({self.item})"

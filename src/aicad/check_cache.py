@@ -9,7 +9,8 @@ only the checks whose key changed.
 **What a check reads.** A check declared in a part's `checks()` (the checking part, `N`) is measured on `N`'s
 evaluated subtree: the parts it names are `N`, a child, or a part exported up to one (`kernel.units.resolve`), and
 many checks read the whole subtree whatever they name (`turns` sweeps every unit, `holds` walks the connection
-graph, `reach` looks for every obstacle, `belt_ok`'s frame rule closes a loop through any part, `cables_ok`'s clip
+graph, `reach` looks for every obstacle (R2: and verifies its `without=` state against every unit's screws and
+sweep), `belt_ok`'s frame rule closes a loop through any part, `cables_ok`'s clip
 rule `clear` and its span proposals read every part and cable below `N`: W2 fix E2). The key does not
 try to tell them apart: every check is keyed on `N`'s whole subtree, by content, so a check re-runs when anything
 in that subtree changed, and replays when the edit was elsewhere (another sub-assembly, or only the declarations
@@ -27,7 +28,8 @@ of other checks).
   reads);
 - the declaration, by value (`_canon`), and the declarations of the same `checks()` it reads (`_siblings`): a
   narrowed `min_wall` the other narrowed ones, `no_interference` the `threads_mate`s (its phase hint), `holds` the
-  `drives`, `belt_ok`'s frame rule the `holds` and the `drives`.
+  `drives`, `belt_ok`'s frame rule the `holds` and the `drives`, `tip_ok` the `screw_fits(torque=)` (its joints'
+  preload).
 
 **A node's identity** (`_Identities.node`) is what the part is, not the source it came from: its classes (aicad's
 by name; a user's by name with every attribute, data by value and a method by where its code is), its recorded
@@ -84,7 +86,8 @@ cut's digest is in the host's identity here, so a changed bundle changes the hos
 
 A check that read project files (`read_project_file`) lists them in its entry, which replays only while each reads
 the same (`verdicts._unchanged`), as the whole build's verdicts do. The lints run again whenever the whole build's
-verdicts miss (a tenth of a second on the plotter).
+verdicts miss (a tenth of a second on the plotter; about 2s on the router, R2's CNC lints read every machined
+body's B-rep).
 
 Assumed, as the whole build's verdicts assume: a check is a function of its inputs (`Part.checks()`' contract: no
 clock, environment or file opened directly), aicad's evaluation is deterministic (the build cache's bodies are), and
@@ -624,6 +627,8 @@ def _siblings(decl: Declaration, declared: list) -> list:
         return [d for d in declared if type(d).__name__ == "Drives"]
     if name == "BeltRule":
         return [d for d in declared if type(d).__name__ in ("Holds", "Drives")]
+    if name == "TipOk":  # R2: the joints' torques stated beside it (`kernel.tip._torques`)
+        return [d for d in declared if type(d).__name__ == "ScrewFits" and getattr(d, "torque", None) is not None]
     return []
 
 

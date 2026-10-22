@@ -185,6 +185,7 @@ from aicad.kits.mech.belt import Belt, BeltError, Idler
 from aicad.kits.mech.belt_checks import belt_ok
 from aicad.kits.mech.checks import meshes, turns
 from aicad.kits.mech.covers import covers
+from aicad.kits.mech.tip import tip_ok
 from aicad.kits.mech.help import belts_text, gears_text
 from aicad.kits.mech.mesh import Mesh, planar_motion
 from aicad.kits.mech.parts import Rack, RackPiece, RingGear, SpurGear, Worm, WormWheel
@@ -202,4 +203,4 @@ __all__ = ["BallScrewPair", "Belt", "BeltError", "Follower", "GearError", "GearS
            "MODULES", "Mesh", "Options", "Planetary", "Rack", "RackPiece", "RackSpec", "Rejected", "RingGear", "Slide",
            "SpurGear", "Swing", "Train", "Worm", "WormPair", "WormSpec", "WormWheel", "belt_checks", "belt_ok",
            "belts_text", "check_of", "covers", "drives", "flank_start", "gear_sketch", "gears_text", "inv",
-           "inv_inverse", "lifts", "meshes", "planar_motion", "ring_sketch", "sag", "turns"]
+           "inv_inverse", "lifts", "meshes", "planar_motion", "ring_sketch", "sag", "tip_ok", "turns"]

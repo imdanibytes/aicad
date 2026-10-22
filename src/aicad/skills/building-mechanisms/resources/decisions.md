@@ -373,3 +373,27 @@ unpowered unless a brake holds it, a counterbalance (`counter=`) or its guides' 
 holds it too, but its 2.26N·m stalled on a 1204 pushes 3.2kN into a BK10 rated 3.1kN and is over the coupler's
 2N·m: drives warns stall-thrust, and the fix is a driver current limit or the 1.2N·m motor with a brake. The machine sweeps its three axes with the cutter allowed into the spoilboard and
 checks the area: `aicad help cutting`. examples/router is a whole router built from this axis.
+
+## A router's tool tip
+
+How far the tip gives under the cut: state the tolerance the work needs and the force the axes are driven against,
+and check the cutter's tip against the spoilboard over the three axes (x, y, z its three `mech.Slide`s):
+
+        yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, within=0.1 * mm, by=[x, y, z])
+
+To read the cutter at its cut's peak while the loop stays at the design force (a frame whose modes sit under tooth
+passing responds to the mean), pass the cut beside the force; its runout decides the effective teeth:
+
+        cut = cutting_force("hardwood", self.x.cutter, fz=0.04 * mm, ap=2.5 * mm, ae=6.35 * mm, spindle=self.x.spindle)
+        yield mech.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, cut=cut, within=0.1 * mm, by=[x, y, z])
+
+It reads each direction as a band and passes, fails, or straddles naming the smallest set of terms whose stiff
+ends settle it (`decides:`), each with its fix and a test. A fail names its top term; a straddle follows
+`decides:`, which may pair the top term with another or leave it out. Read the top term before buying stiffer
+rails: on the router the cutter's stickout was first, so it took a shorter catalogue cutter (the Onsrud 63-620,
+32.8mm out: x0.35 to x0.375 the #201's term at the same force) at 0.04mm a tooth (on the DC52's listed 0.05mm of
+runout the #201 at that feed cuts on one tooth, its peak three times the Onsrud's). Along Y it now passes; X is
+settled only by the left upright's plate band and the cutter together, Z by the base's plate band, which a dial
+settles, and the guides never decide. A one-beam gantry on single brackets fails on the brackets, each a friction
+pivot in the beam's torsion, which a second bracket, a joining plate or a brace fix and stiffer rails do not
+(`aicad help stiffness`).

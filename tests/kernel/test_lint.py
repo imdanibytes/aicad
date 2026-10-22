@@ -461,17 +461,22 @@ def test_every_fdm_lint_fires_under_fdm():
 
 @pytest.mark.parametrize("kind", ["none", "sls", "cnc"])
 def test_no_fdm_lint_fires_under_another_process(kind):
-    assert lint(evaluate(Gantry()), Profile(process=kind)) == []
+    # R2 Task 11: a cnc part gets the CNC lints (the 0.5mm fin is a cnc-thin-wall), never the FDM ones
+    assert [d for d in lint(evaluate(Gantry()), Profile(process=kind)) if not d.code.startswith("cnc-")] == []
+
+
+def _fdm(diags):  # R2 Task 11: the cnc part's own CNC lints aside
+    return [d for d in diags if not d.code.startswith("cnc-")]
 
 
 def test_each_part_is_linted_with_its_own_process():
-    diags = lint(evaluate(MixedRig()), Profile())  # project default: none
+    diags = _fdm(lint(evaluate(MixedRig()), Profile()))  # project default: none
     assert {d.path for d in diags} == {"mixed_rig.printed"}
     assert {d.code for d in diags} == FDM_LINTS
 
 
 def test_a_project_default_reaches_the_parts_that_set_none():
-    diags = lint(evaluate(MixedRig()), fdm())
+    diags = _fdm(lint(evaluate(MixedRig()), fdm()))
     assert {d.path for d in diags} == {"mixed_rig.printed", "mixed_rig.plain"}  # not the cnc one
 
 

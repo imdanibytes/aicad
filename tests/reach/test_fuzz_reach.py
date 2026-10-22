@@ -112,7 +112,8 @@ def _slow() -> ExitStack:
     reach_, first = access._reach, access._first_hit
     stack = ExitStack()
     stack.enter_context(mock.patch.object(
-        access, "_reach", lambda node, decl, profile, only=None, brief=False: reach_(node, decl, profile, only)))
+        access, "_reach",
+        lambda node, decl, profile, only=None, brief=False, **kw: reach_(node, decl, profile, only, **kw)))
     stack.enter_context(mock.patch.object(
         access, "_first_hit", lambda point, axis, pieces, bodies, named=True: first(point, axis, pieces, bodies)))
     stack.enter_context(mock.patch.object(

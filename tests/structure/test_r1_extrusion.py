@@ -46,7 +46,7 @@ def test_the_cantilever_bends_as_its_catalog_section_says(post):
     adds under 1%)."""
     [c] = post.checks
     expected = 10 * 300 ** 3 / (3 * 69000 * 7420)
-    moved = float(c.message.split("moves its loads ")[1].split("mm")[0])
+    moved = float(c.message.split("the path's own give ")[1].split("mm")[0])
     assert moved == pytest.approx(expected, rel=0.01), c.message
 
 
@@ -87,7 +87,7 @@ def test_a_profile_of_your_own_names_its_makers_j_and_section():
     assert "J 1.88e+04mm⁴ (item Profile 8 40x40 (0.0.026.03), maker: A 9.16cm²" in record, record
     assert "0.1 of its smaller I" not in record and "typical" not in record.split("J 1.88e+04")[1].split(";")[0]
     assert "the maker's catalogue section: item Profile 8 40x40 (0.0.026.03), maker" in record, record
-    moved = float(c.message.split("moves its loads ")[1].split("mm")[0])
+    moved = float(c.message.split("the path's own give ")[1].split("mm")[0])
     assert moved == pytest.approx(10 * 300 ** 3 / (3 * 69000 * 139600), rel=0.025), c.message  # shear adds 1.6%
 
 
@@ -126,7 +126,7 @@ def test_a_2040_bends_about_the_axis_its_placement_gives(attrs, i):
     """T5 minor: the catalog section's axes follow the part's placement: F·L³/(3EI) with the I its turn puts across
     the load (shear adds under 2%)."""
     [c] = build(type("T", (Turned,), attrs)()).checks
-    moved = float(c.message.split("moves its loads ")[1].split("mm")[0])
+    moved = float(c.message.split("the path's own give ")[1].split("mm")[0])
     assert moved == pytest.approx(10 * 300 ** 3 / (3 * 69000 * i), rel=0.025), c.message
 
 

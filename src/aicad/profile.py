@@ -9,7 +9,11 @@ FDM printer's settings, the fit allowances and the materials.
   overhang, max round top, print direction, build volume, walls (a count, 3),
   infill (0 to 1, 0.4) and safety (a factor, or { short, sustained }; E1)). `[printer]` is
   its old name, still read; both at once is `bad-profile`.
-- `[sls]`, `[cnc]`: those processes' settings; they have no keys yet.
+- `[sls]`: its settings; it has no keys yet.
+- `[cnc]` (R2): `shop = "send-out"` (the default: a job shop, Hubs' feasible column the CNC lints' error line) or
+  `"self"` (the machine cuts its own parts: the recommended column is), a part's own `shop` overriding it
+  (`aicad.process.shop_of`); `cutter = "6mm"`, the cutter's diameter the inside-corner lint holds a corner's radius
+  to (1.25 x its radius, Hubs' worked example), else unset.
 - `[fits]`: the catalog's fit allowances, shared by every process, and
   `gear_backlash`, each gear's tooth thinning at the pitch circle (summed
   per mesh; default 0.1mm, 0.05mm for `cnc`: `gear_backlash_for()`, G1) and
@@ -106,6 +110,9 @@ class Profile:
     infill: float = 0.4
     safety: tuple | None = None
     density: Quantity = Quantity(1.24, "density")  # g/cm³, `[material] density`; PLA
+    # R2: `[cnc] shop` ("send-out" or "self") and `[cnc] cutter` (the cutter's diameter, or None), the CNC lints'
+    cnc_shop: str = "send-out"
+    cnc_cutter: Quantity | None = None
     process: str = "none"  # `[project] process`, one of `PROCESSES`
     material: str | None = None  # `[project] material`
     materials: dict = field(default_factory=dict)  # `[materials.<name>] density`
@@ -136,6 +143,9 @@ class Profile:
                              ("safety", _bad_safety(get("safety")))):
             if problem is not None:
                 raise ProfileError(problem, path=f"fdm.{key}")
+        for key, problem in (("shop", _bad_shop(get("cnc_shop"))), ("cutter", _bad_cutter(get("cnc_cutter")))):
+            if problem is not None:
+                raise ProfileError(problem, path=f"cnc.{key}")
 
     def __getattribute__(self, name):
         # Note which field was read, for the build cache (`recording_reads`).
@@ -197,7 +207,8 @@ _LENGTH_FIELDS = {"nozzle", "layer_height", "min_wall", "max_round_top"}
 _ANGLE_FIELDS = {"max_overhang"}
 _KNOWN_PRINTER_KEYS = {f.name for f in fields(Profile)} - {"fits", "gear_backlash", "hole_allowance",
                                                             "thread_clearance", "nut_allowance", "density", "process",
-                                                            "material", "materials"}
+                                                            "material", "materials", "cnc_shop", "cnc_cutter"}
+_CNC_KEYS = ("shop", "cutter")
 _PROJECT_KEYS = ("process", "material")
 _SECTIONS = ("project", "fdm", "printer", "sls", "cnc", "fits", "materials", "material")
 _MATERIAL_KEYS = ("density",)
@@ -292,6 +303,18 @@ def _bad_safety(safety: object) -> str | None:
         return None
     return (f"safety is a factor of 1 or more for both kinds of load (safety = 3), or one each (safety = {{ short = "
             f"2.5, sustained = 4 }}), got {safety!r}")
+
+
+def _bad_shop(shop: object) -> str | None:
+    from aicad.cnc_rules import shop_problem
+
+    return shop_problem(shop)
+
+
+def _bad_cutter(cutter: object) -> str | None:
+    if cutter is None or (isinstance(cutter, Quantity) and cutter.dim == "length" and cutter.value > 0):
+        return None
+    return "cutter is the cutter's diameter, a length > 0, like \"6mm\""
 
 
 def _unknown_process(kind: object) -> str:
@@ -458,9 +481,22 @@ def load_profile(path: Path | None) -> Profile:
     if problem is not None:
         raise _bad(filename, f"{fdm_section}.layer_height", problem)
 
-    for section in ("sls", "cnc"):
-        for key in data.get(section, {}):
-            raise _bad(filename, f"{section}.{key}", f"unknown key ([{section}] has no settings yet)")
+    for key in data.get("sls", {}):
+        raise _bad(filename, f"sls.{key}", "unknown key ([sls] has no settings yet)")
+    for key, raw in data.get("cnc", {}).items():  # R2
+        if key not in _CNC_KEYS:
+            raise _bad(filename, f"cnc.{key}", f"unknown key (keys: {', '.join(_CNC_KEYS)})")
+        if key == "shop":
+            problem = _bad_shop(raw)
+            if problem is not None:
+                raise _bad(filename, "cnc.shop", problem)
+            kwargs["cnc_shop"] = raw
+        else:
+            value = _parse_quantity(raw, "length", filename, "cnc.cutter")
+            problem = _bad_cutter(value)
+            if problem is not None:
+                raise _bad(filename, "cnc.cutter", problem)
+            kwargs["cnc_cutter"] = value
 
     fits_raw = data.get("fits", {})
     if fits_raw:

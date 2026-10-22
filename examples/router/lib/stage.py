@@ -48,6 +48,17 @@ MOTOR_FACE = 59.7 * mm      # the motor's flange face past the BK10's centre (me
 SET_SCREW = 11.45 * mm      # the coupler's motor-side clamp screw short of the motor's face (measured): inside the
                             # motor plate's first millimetre, so the plate has a Ø8 channel down to it from its top
 MOTOR = nema_motor.face(23)  # the NEMA 23's face: its 38.1mm pilot, its four holes on a 47.14mm square
+SUPPORT_THREAD = 13 * mm     # R2: the BK10's and BF10's M6 thread in the floor: an M6x40 engages 12.5mm, over 2·d
+# R2: screw_fits into tapped 6061 warns under 2·d (Nord-Lock's full-strength figure in aluminium): every stage screw
+# engages 2·d (fix F: the motors' M4x16, the motor plates' M5x20 into a 14mm thread)
+END_THREAD = 14 * mm         # the bed's end taps: the motor plate's M5x20 engages 2·d (10.2mm on X, 13.2 on Y and Z)
+
+
+def tap(screw, thread):
+    """R2 (the cnc-tap-depth lint): `(spec, depth)` for `Holes(*tap(M3, 8 * mm), at=...)`: a tapped hole whose drill
+    runs 0.5·D past its `thread` (Hubs' relief below a blind tap; through, where the wall is thinner than that), the
+    thread the screw engages."""
+    return hole.tapped(screw, thread_length=thread), thread + screw.d * 0.5
 
 
 class Bed(Part):
@@ -83,23 +94,23 @@ class Bed(Part):
             [Pose(cx, self.rail_y, -TRENCH_DEPTH), Pose(cx, -self.rail_y, -TRENCH_DEPTH)])
         self.rail_plane = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
         xs = [h - self.rail_len / 2 for h in MGN12.holes(self.rail_len)]
-        self.taps_a = Holes(hole.tapped(M3), 8 * mm, at=[xyz(x=x, y=self.rail_y) for x in xs]).through(self.rail_plane)
-        self.taps_b = Holes(hole.tapped(M3), 8 * mm, at=[xyz(x=x, y=-self.rail_y) for x in xs]).through(self.rail_plane)
+        self.taps_a = Holes(*tap(M3, 8 * mm), at=[xyz(x=x, y=self.rail_y) for x in xs]).through(self.rail_plane)
+        self.taps_b = Holes(*tap(M3, 8 * mm), at=[xyz(x=x, y=-self.rail_y) for x in xs]).through(self.rail_plane)
         # the supports' M6 taps: the BK10's four (46 across, 13 along), the BF10's two (46 across): THK's P and C1
         self.floor_plane = Datum.frame(at=(0 * mm, 0 * mm, -TRENCH_DEPTH), normal="+z")
         across, along = BK.pitch / 2, BK.pitch_along / 2
-        self.bk_taps = Holes(hole.tapped(M6), 12 * mm, at=[xyz(x=self.bk_x + sx * along, y=sy * across)
+        self.bk_taps = Holes(*tap(M6, SUPPORT_THREAD), at=[xyz(x=self.bk_x + sx * along, y=sy * across)
                                                             for sx in (-1, 1) for sy in (-1, 1)]
                              ).through(self.floor_plane)
-        self.bf_taps = Holes(hole.tapped(M6), 12 * mm, at=[xyz(x=self.bf_x, y=sy * BF.pitch / 2)
+        self.bf_taps = Holes(*tap(M6, SUPPORT_THREAD), at=[xyz(x=self.bf_x, y=sy * BF.pitch / 2)
                                                             for sy in (-1, 1)]).through(self.floor_plane)
         self.end_plane = Datum.frame(at=(self.x1, 0 * mm, 0 * mm), normal="+x")
         pts = [xyz(y=sy * self.bolt_ya, z=self.bolt_za) for sy in (-1, 1)] + \
               [xyz(y=sy * self.bolt_yb, z=self.bolt_zb) for sy in (-1, 1)]
-        self.end_taps = Holes(hole.tapped(M5), 12 * mm, at=pts).through(self.end_plane)
+        self.end_taps = Holes(*tap(M5, END_THREAD), at=pts).through(self.end_plane)
         if self.with_left > 0 * mm:
             self.left_plane = Datum.frame(at=(self.x0, 0 * mm, 0 * mm), normal="-x")
-            self.left_taps = Holes(hole.tapped(M5), 12 * mm, at=pts).through(self.left_plane)
+            self.left_taps = Holes(*tap(M5, 12 * mm), at=pts).through(self.left_plane)
         xs_m = [x for x in (self.mount_x, self.mount_x2) if x > 0 * mm]
         if xs_m:
             self.mount_taps = Holes(hole.clearance(M5, seat="counterbore", recess=MOUNT_RECESS),
@@ -131,7 +142,7 @@ class Plate(Part):
             setattr(self, f"cscrews{i}", Holes(hole.clearance(M3, seat="counterbore"), at=pts).through(self.slab.top))
         self.flange_face = Datum.frame(at=(-BOSS_X / 2, 0 * mm, AXIS_Z), normal="-x")
         # the nut's six holes as its joint lays them: its flats' axis (u) across the travel, +y
-        self.flange_taps = Holes(hole.tapped(M4), 12 * mm, at=[xyz(y=u, z=AXIS_Z + v) for u, v in NUT.pattern()]
+        self.flange_taps = Holes(*tap(M4, 12 * mm), at=[xyz(y=u, z=AXIS_Z + v) for u, v in NUT.pattern()]
                                  ).through(self.flange_face)
         self.nut_bore = Holes(hole.bore(NUT_BORE, fit="slide"), at=[xyz(y=0 * mm, z=AXIS_Z)]).through(self.flange_face)
         self.port("flange_seat", self.flange_face)
@@ -143,7 +154,7 @@ class Plate(Part):
 class MotorPlate(Part):
     """The motor's plate on the bed's end, following the NEMA 23 card: its pilot's hole round the shaft and the coupler,
     the motor's four M4 tapped through (its screws from behind its flange), four M5 clearance holes (counterbored from
-    the motor's side) into the bed's end."""
+    the motor's side) into the bed's end (`end_screws`; False: none, a bed held to the plate some other way)."""
 
     process = "cnc"
     material = "aluminium_6061"
@@ -162,6 +173,7 @@ class MotorPlate(Part):
     tap_zb: Length = 0 * mm
     slot_x: Length = 0 * mm      # != 0: a Ø8 channel from the top edge down to the bore at this x (the coupler's
                                  # motor-side clamp screw: its key comes down it)
+    end_screws = True            # the four M5 into the bed's end taps (R2 fix G1: the weak router's beam has none)
 
     def build(self):
         self.body = Box(self.t, self.y_hi - self.y_lo, self.z_hi - self.z_lo).at(
@@ -173,13 +185,15 @@ class MotorPlate(Part):
         self.follows(MOTOR, pilot=self.pilot, holes=self.motor_taps)
         pts = [xyz(y=sy * self.bolt_ya, z=self.bolt_za) for sy in (-1, 1)] + \
               [xyz(y=sy * self.bolt_yb, z=self.bolt_zb) for sy in (-1, 1)]
-        self.bed_screws = Holes(hole.clearance(M5, seat="counterbore"), at=pts).through(self.motor_face)
+        if self.end_screws:
+            self.bed_screws = Holes(hole.clearance(M5, seat="counterbore"), at=pts).through(self.motor_face)
         if self.tap_y != 0 * mm:
-            self.bracket_taps_a = Holes(hole.tapped(M5), 12 * mm, at=[xyz(y=self.tap_y, z=self.tap_za - 12 * mm),
-                                                                       xyz(y=self.tap_y, z=self.tap_za + 12 * mm)]
+            # R2 fix F: tapped through the plate, so the brackets' M5x16 engage 13.2mm, 2·d
+            self.bracket_taps_a = Holes(hole.tapped(M5), at=[xyz(y=self.tap_y, z=self.tap_za - 12 * mm),
+                                                             xyz(y=self.tap_y, z=self.tap_za + 12 * mm)]
                                         ).through(self.motor_face)
-            self.bracket_taps_b = Holes(hole.tapped(M5), 12 * mm, at=[xyz(y=self.tap_y, z=self.tap_zb - 12 * mm),
-                                                                       xyz(y=self.tap_y, z=self.tap_zb + 12 * mm)]
+            self.bracket_taps_b = Holes(hole.tapped(M5), at=[xyz(y=self.tap_y, z=self.tap_zb - 12 * mm),
+                                                             xyz(y=self.tap_y, z=self.tap_zb + 12 * mm)]
                                         ).through(self.motor_face)
         if self.slot_x != 0 * mm:
             self.top_plane = Datum.frame(at=(0 * mm, 0 * mm, self.z_hi), normal="+z")
@@ -242,6 +256,17 @@ class Stage(Assembly):
     def chains(self):
         return ()
 
+    def payload(self):
+        """R2: `(parts, out, at)`: what the moving plate carries over its carriage screws, taken off in this order
+        before the screws are driven (reach(without=), verified: each part's own screws reached, its straight way
+        out), `out` the ways declared for some of them, `at` the position the state is checked at. None here."""
+        return [], None, None
+
+    def payload_empty(self):
+        """R2 H2: the Holes on what the plate carries that no screw is in when it goes on (a spoilboard's clamp grid:
+        reach(empty=), never a part's fastening screws). None here."""
+        return []
+
     motor_turn = 0 * deg  # W1: the motor turned about its shaft, its lead's exit with it
 
     def build(self):
@@ -280,13 +305,16 @@ class Stage(Assembly):
         yield mech.turns(self, self.slide)
         for rail, taps in ((self.rails[0], self.bed.taps_a), (self.rails[1], self.bed.taps_b)):
             yield screw_fits(M3, 10 * mm, through=rail.holes, into=taps)     # HIWIN's Ø3.5, by engagement
+        off, out, at = self.payload()
         for i in range(4):
             yield screw_fits(M3, 12 * mm, through=getattr(self.plate, f"cscrews{i}"), into=self.carriages[i].taps)
+            # R2: the 16 M3 under the plate are driven before what it carries goes on (its build state, verified)
+            yield reach(getattr(self.plate, f"cscrews{i}"), without=off, out=out, at=at, empty=self.payload_empty())
         yield screw_fits(M4, 20 * mm, through=self.nut.holes, into=self.plate.flange_taps)  # the nut's six
-        yield screw_fits(M6, 35 * mm, through=self.bk.holes, into=self.bed.bk_taps)        # Ø6.6 under Ø10.8 x 5
-        yield screw_fits(M6, 35 * mm, through=self.bf.holes, into=self.bed.bf_taps)
-        yield screw_fits(M4, 12 * mm, through=self.motor.screw_holes, into=self.mplate.motor_taps)  # Ø5.0: M4
-        yield screw_fits(M5, 16 * mm, through=self.mplate.bed_screws, into=self.bed.end_taps)
+        yield screw_fits(M6, 40 * mm, through=self.bk.holes, into=self.bed.bk_taps)        # Ø6.6 under Ø10.8 x 5
+        yield screw_fits(M6, 40 * mm, through=self.bf.holes, into=self.bed.bf_taps)
+        yield screw_fits(M4, 16 * mm, through=self.motor.screw_holes, into=self.mplate.motor_taps)  # Ø5.0: M4
+        yield screw_fits(M5, 20 * mm, through=self.mplate.bed_screws, into=self.bed.end_taps)
         ends = any_of([self.slide.to(p) for p in (-self.stroke / 2, 0 * mm, self.stroke / 2)])
         yield reach(self.rails[0].holes, at=ends)
         yield reach(self.rails[1].holes, at=ends)

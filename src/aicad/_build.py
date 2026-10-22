@@ -42,8 +42,8 @@ from pathlib import Path
 from aicad.checks import CheckFilter, CheckResult, Partial, slowest_of
 from aicad.core.graph import ModelError, Ref
 from aicad.core.part import Part, Port, _overrides, _stage, allow_covers, same_target, source_of
-from aicad.diagnostics import (ALLOWABLE, ERROR, INFO, SCHEMA, WARNING, Diagnostic, display_source, format_result,
-                               sort_diagnostics)
+from aicad.diagnostics import (ALLOWABLE, ALLOWABLE_ERRORS, ERROR, INFO, SCHEMA, WARNING, Diagnostic, display_source,
+                               format_result, sort_diagnostics)
 from aicad.errors import _PACKAGE, AicadError
 from aicad import skills as _skills
 from aicad import verdicts
@@ -380,12 +380,13 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
         return diagnostics, checks, linted, None
     chose: dict[str, list[str]] = {}  # "names": every check's and card rule's name, once `select` has chosen
 
-    def select(declared: list[str]):
+    def select(declared: list[str], functions: list = ()):
         every = [*declared, *rule_names(built)]
-        refused = chosen.refusal(every, part.path) if chosen.refuse_unknown else None
+        made = [*functions, *[None] * (len(every) - len(functions))]  # R2 fix H1: each check's function (rules none)
+        refused = chosen.refusal(every, part.path, made) if chosen.refuse_unknown else None
         if refused is not None:
             raise ModelError(refused, path=part.path, code="unknown-check")
-        chose["names"] = every
+        chose["names"], chose["functions"] = every, made
         return chosen.wants
 
     store = _check_store(cache, profile)
@@ -406,8 +407,9 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
     diagnostics += _check_warnings(checks)
     if chosen is None:
         return diagnostics, checks, linted, None
-    skipped = sum(not chosen.wants(n) for n in chose["names"])
-    return diagnostics, checks, linted, Partial(chosen, len(checks), len(checks) + skipped, tuple(chose["names"]))
+    skipped = sum(not chosen.wants(n, f) for n, f in zip(chose["names"], chose["functions"]))
+    return diagnostics, checks, linted, Partial(chosen, len(checks), len(checks) + skipped, tuple(chose["names"]),
+                                                tuple(chose["functions"]))
 
 
 def _check_store(cache, profile: Profile):
@@ -423,8 +425,9 @@ def _check_store(cache, profile: Profile):
 def _check_warnings(checks: list[CheckResult]) -> list[Diagnostic]:
     """G2b: a warning diagnostic for each passing check that warns (`CheckResult.warns`, an allowable code: a
     belt's rule that protects quiet running, a close inertia ratio), so `allow(code, reason=...)` takes it and the
-    summary counts it; its path, source and message the check's."""
-    return [Diagnostic(WARNING, c.warns, c.path, f"{c.name}: {c.message}", source=c.source)
+    summary counts it; its path, source and message the check's, its flags the check's (`CheckResult.flags`: a
+    screw_fits' into= holes, so `allow("short-engagement", on=...)` narrows it, R2)."""
+    return [Diagnostic(WARNING, c.warns, c.path, f"{c.name}: {c.message}", source=c.source, flags=c.flags)
             for c in checks if c.warns is not None and c.passed]
 
 
@@ -1113,7 +1116,7 @@ def _apply_allows(root: Part, diagnostics: list[Diagnostic], *, report_unused: b
     used_scoped: set[int] = set()
 
     def reason_for(d: Diagnostic) -> str | None:
-        if d.level == ERROR or d.code not in ALLOWABLE:
+        if d.code not in ALLOWABLE or (d.level == ERROR and d.code not in ALLOWABLE_ERRORS):  # R2: a CNC lint's error
             return None
         if d.flags:
             for i, (_, a) in enumerate(scoped):

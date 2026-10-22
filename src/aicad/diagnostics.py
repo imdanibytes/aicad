@@ -69,12 +69,35 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              "cable-unfixed", "cable-lead-in", "cable-bundle-ties",
              # a passing holds that carries nothing: its worst member under 1e-6 of its allowable, or the agent's
              # loads netting to zero with no supports= (probe FINDINGS quick fix 11)
-             "holds-vacuous")
+             "holds-vacuous",
+             # R2: a passing holds whose case's load reaches no ground on the path (its only holds are where the load
+             # comes in), a block past its stated preload
+             "load-not-carried", "preload-exceeded",
+             # R2: a passing tip_ok whose band straddles its target (the deciding terms named with their fixes), whose
+             # play alone is over its allowance, whose first mode's upper bound is under 30Hz, a torqued face-to-face
+             # joint past its decompression moment or its slip capacity (μ a placeholder: a warning until sourced)
+             "stiffness-straddles", "play-exceeds", "low-first-mode", "decompresses", "slips",
+             # R2: the CNC lints from features (`kernel.cnc_lints`): a hole's depth, a small hole, a blind tap's relief,
+             # a thread under M6
+             "cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread",
+             # R2: the CNC lints from the B-rep (`kernel.cnc_brep`): corners, pockets, walls, undercuts, setups, stock,
+             # knife edges; and the face a rail is screwed to
+             "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut", "cnc-setups", "cnc-stock",
+             "cnc-acute-edge", "rail-datum")
 # The allowable codes whose diagnostics carry `flags` (what they flagged), so `allow(code, on=x)` can narrow
 # them to one feature, instance, face or port (M2d Task 3). The rest flag nothing narrower than their part
 # (`exceeds-build-volume` measures the whole body): `on=` is refused for them, and they are allowed whole.
 SCOPABLE = ("thin-wall", "potential-overhang", "unused-port", "port-obstructed", "load-on-brace",
-            "load-across-layers", "opening-too-small", "load-unsupported", "load-unstated", "internal-void")
+            "load-across-layers", "opening-too-small", "load-unsupported", "load-unstated", "internal-void",
+            # R2: the CNC lints, by the feature (and its faces) each flags
+            "cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-inside-corner", "cnc-pocket-depth",
+            "cnc-thin-wall", "cnc-undercut", "cnc-acute-edge",
+            # R2 (T10 I1): screw_fits' warning, by the into= holes it flags
+            "short-engagement")
+# R2 spec §6: the lints whose findings may be errors, which fail the build like a failed check until
+# `allow(code, on=, reason=)` silences them, naming why (every other error stops the build and cannot be allowed)
+ALLOWABLE_ERRORS = frozenset({"cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-inside-corner",
+                              "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut"})
 # Known error codes that stop the build (spec §4.2 plus the ones aicad adds),
 # named when `allow()` refuses one.
 STOPPING = frozenset({
@@ -150,6 +173,9 @@ STOPPING = frozenset({
     "bad-load",
     # E1: a holds frame that is a mechanism under its loads, its joints rigid (a singular frame)
     "structure-unsolved",
+    # R2 fix A2 (aicad.structure.frame): a frame with springs whose softest modes leave no clear gap to tell a free
+    # motion from a soft one (holds, tip_ok)
+    "ill-conditioned",
     # a thread refused at its line (G2a, aicad.thread): an unknown designation, a size below the FDM floor, a profile
     # that does not fit its stock
     "bad-thread",
@@ -168,6 +194,8 @@ STOPPING = frozenset({
     # an xyz that cannot be placed on its face (L1, aicad.core.xyz): an in-plane coordinate left out, off the plane,
     # or a pattern of faces
     "bad-point",
+    # a reach check's state whose part has no straight way out (R2, aicad.access: without=, out=)
+    "no-straight-escape",
 })
 # Info diagnostics that advise and never stop the build, and that `allow()`
 # refuses: `unused-allow` (an allow that suppressed nothing in its scope

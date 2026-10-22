@@ -425,7 +425,12 @@ def test_each_registered_lint_matches_its_implementation():
     assert set(LINTS) == set(IMPLEMENTED)
     assert {"port-obstructed", "load-on-brace", "load-across-layers", "opening-too-small", "thin-wall",
             "potential-overhang", "exceeds-build-volume", "unused-port", "load-unsupported",
-            "load-unstated", "internal-void", "load-path"} == set(LINTS)  # load-path: the mech kit's (D1 Task 7)
+            "load-unstated", "internal-void", "load-path",  # load-path: the mech kit's (D1 Task 7)
+            # R2 Task 10: the CNC lints from features
+            "cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread",
+            # R2 Task 11: from the B-rep, and the rail datum
+            "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut", "cnc-setups", "cnc-stock",
+            "cnc-acute-edge", "rail-datum"} == set(LINTS)
     for code, info in LINTS.items():
         assert info.code == code
         body = tuple(kind for kind, process in PROCESSES.items() if code in process.lints)
@@ -459,7 +464,9 @@ def test_each_registered_lint_matches_its_implementation():
                                            "short-engagement", "cable-moving-span", "cable-unfixed", "cable-lead-in",
                                            "cable-bundle-ties",
                                            # a passing holds that carries nothing (probe FINDINGS quick fix 11)
-                                           "holds-vacuous"}
+                                           "holds-vacuous", "load-not-carried", "preload-exceeded",
+                                           "stiffness-straddles", "play-exceeds", "low-first-mode", "decompresses",
+                                           "slips"}
 
 
 # --- fix round 1 (M2d Task 3 review) ---------------------------------------------------------------

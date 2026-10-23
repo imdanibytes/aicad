@@ -525,7 +525,10 @@ def plan_order(node, decl, profile, declared=None) -> tuple:
     if found.broken is not None:
         i, part, previous, r = found.broken
         after = f" after {previous}" if previous is not None else " first"
-        fix = (f"fix: list {part} later in order= (it goes on after what blocks it), or leave it out of order= "
+        # what blocks a part taken off must come off before it: it goes on after the part, so the part is listed
+        # before it
+        before = f"before {', '.join(r.blockers)}" if r.blockers else "earlier"
+        fix = (f"fix: list {part} {before} in order= (it goes on before what blocks it), or leave it out of order= "
                f"(build_order(self, order=[...]))")
         return plan, ("build-order-broken", f"{decl.label}: step {i + 1}, {part}{after}: {r.why}; {fix}")
     if found.stuck is not None:

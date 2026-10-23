@@ -58,6 +58,22 @@ def test_an_order_the_plan_cannot_keep_is_broken_at_its_first_step():
     assert c.message.startswith("build_order: step 2, bracket after lid: ") and "lid" in c.message, c.message
 
 
+def test_the_broken_orders_fix_names_its_blocker_and_works():
+    """The part that cannot go on after its blocker goes on before it: the fix says so, and that order passes."""
+    class Bad(Bench):
+        def checks(self):
+            yield build_order(self, order=[self.lid, self.bracket])
+
+    class Fixed(Bench):
+        def checks(self):
+            yield build_order(self, order=[self.bracket, self.lid])
+
+    _, c = _order(Bad)
+    assert "fix: list bracket before lid in order=" in c.message, c.message
+    _, c = _order(Fixed)
+    assert c.passed, c.message
+
+
 def test_an_order_with_a_part_over_the_screws_of_one_after_it_is_broken_naming_the_blocker():
     """Deviation from the plan's test: there `order=[self.lid, self.over]` (the shelf on after the lid) is a build
     order that works (the lid's screws are driven before the shelf goes on), so it passes. The shelf on before the lid
@@ -259,3 +275,75 @@ def test_the_check_cache_keeps_it_for_the_next_run_of_an_unchanged_subtree(tmp_p
 
     c = build(Noted(), only=["build_order"], cache=cache)
     assert "another note" in c.checks[0].message, c.checks[0].message
+
+
+# The check cache's key, each input proved: a part's screws (in its subtree), a step note and a reach declaration it
+# reads (both only in checks(), whose method is keyed by where its code is: a module global they read changes neither
+# the part's key nor the method's, so only the check key's own material sees them).
+KNOBS = {"note": "snug, then a quarter turn", "empty": False}
+
+
+class Unscrewed(Lid):
+    """The lid, or (`screwed = False`) the lid with no screw holes: nothing screws it down."""
+
+    screwed = True
+
+    def build(self):
+        if self.screwed:
+            return super().build()
+        self.plate = Box(70 * mm, 30 * mm, 3 * mm).at(0 * mm, 0 * mm, 20 * mm)
+
+
+class Keyed(Assembly):
+    def build(self):
+        self.base = Base()
+        self.bracket = Bracket()
+        self.lid = Unscrewed()
+
+    def checks(self):
+        from aicad import reach
+
+        yield build_order(self)
+        yield step_note(self.lid, KNOBS["note"])
+        yield reach(self.bracket.screw, empty=[self.base.post_taps] if KNOBS["empty"] else None)
+
+
+def _replayed(tmp_path, change):
+    """`--only build_order` on Keyed twice through one cache with `change()` between: the second run's build_order
+    check (hit or missed) and its message."""
+    from aicad.cache import BuildCache
+    cache = BuildCache(tmp_path)
+
+    def run():  # one line makes each: the line that made a part is in its key
+        return build(Keyed(), only=["build_order"], cache=cache)
+
+    a = run()
+    assert a.check_cache["misses"] == ["keyed: build_order"], a.check_cache
+    change()
+    b = run()
+    [c] = [c for c in b.checks if c.name == "build_order"]
+    return b.check_cache, a.checks[0].message, c.message
+
+
+def test_the_check_cache_re_measures_it_when_a_parts_screws_change(tmp_path, monkeypatch):
+    stats, before, after = _replayed(tmp_path, lambda: monkeypatch.setattr(Unscrewed, "screwed", False))
+    assert stats["misses"] == ["keyed: build_order"], stats
+    assert "lid: its 2 M3" in before and "lid: no screw holds it" in after, after
+
+
+def test_the_check_cache_re_measures_it_when_a_step_note_changes(tmp_path, monkeypatch):
+    stats, before, after = _replayed(tmp_path, lambda: monkeypatch.setitem(KNOBS, "note", "torque them to 1 Nm"))
+    assert stats["misses"] == ["keyed: build_order"], stats
+    assert "note: snug, then a quarter turn" in before and "note: torque them to 1 Nm" in after, after
+
+
+def test_the_check_cache_re_measures_it_when_a_reach_declaration_it_reads_changes(tmp_path, monkeypatch):
+    """`reach(empty=)` leaves the post taps empty: the lid's screws into them are no step's fastening screws."""
+    stats, before, after = _replayed(tmp_path, lambda: monkeypatch.setitem(KNOBS, "empty", True))
+    assert stats["misses"] == ["keyed: build_order"], stats
+    assert "lid: its 2 M3" in before and "lid: no screw holds it" in after, after
+
+
+def test_the_check_cache_replays_it_when_nothing_it_reads_changes(tmp_path):
+    stats, before, after = _replayed(tmp_path, lambda: None)
+    assert stats["hits"] == ["keyed: build_order"] and before == after, stats

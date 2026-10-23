@@ -19,9 +19,10 @@ from typing import ClassVar
 
 from aicad.cards._core import Source, Sourced, sourced
 from aicad.catalog import M2_5, M3, M4, M5, M6, M8, Bolt
-from aicad.core.units import N, Hz, Quantity, deg, g, kg, m, mm, require, rpm, s, value_text
+from aicad.core.power import Power
+from aicad.core.units import N, Hz, Quantity, V, deg, g, kg, m, mm, require, rpm, s, value_text
 from aicad.errors import caller_source
-from aicad.parts.data import _BoughtIn, _refuse
+from aicad.parts.data import PartError, _BoughtIn, _refuse
 
 CM2 = (10 * mm) ** 2  # an inertia's g·cm²
 
@@ -761,11 +762,54 @@ def foot(name: str = "SJ5003") -> FootSpec:
 # --- boards -----------------------------------------------------------------------------------------------------------
 
 
+_FACINGS = ("+z", "+x", "-x", "+y", "-y")
+
+
+@dataclass(frozen=True)
+class BoardPort:
+    """A board's electrical port (W3 Decision 21): `name` (the port's, `board.ports["x_limit"]`), `at` its connector's
+    centre (x, y) from the board's lower-left corner, as `holes` are, `facing` the way a cable leaves it ("+z": a
+    header plugged from above; "-x", "+x", "-y", "+y": an edge connector, its port on that edge), `socket` the
+    catalogue `Socket`'s name (`aicad catalog socket`; None: no catalogue socket matches it, the source says what it
+    is), `power` its `Power`, `source` the `Source` its place and its figures come from. Checked at your line."""
+
+    name: str
+    at: tuple
+    facing: str
+    socket: str | None
+    power: Power | None
+    source: Source
+
+    def __post_init__(self):
+        src = caller_source()
+        if not (isinstance(self.name, str) and self.name.isidentifier() and not self.name.startswith("_")):
+            raise PartError(f"BoardPort name is the port's name, a Python identifier (name=\"x_limit\"), got "
+                            f"{value_text(self.name)}", source=src)
+        at = self.at
+        if not (isinstance(at, tuple) and len(at) == 2 and all(isinstance(v, Quantity) and v.dim == "length"
+                                                               and math.isfinite(v.value) for v in at)):
+            raise PartError(f"BoardPort {self.name}: at is its connector's centre (x, y) from the board's lower-left "
+                            f"corner, two lengths (at=(86.3*mm, 56.6*mm)), got {value_text(at)}", source=src)
+        if self.facing not in _FACINGS:
+            raise PartError(f"BoardPort {self.name}: facing is the way its cable leaves, one of "
+                            f"{', '.join(_FACINGS)} (facing=\"+z\" for a header plugged from above), got "
+                            f"{value_text(self.facing)}", source=src)
+        if self.socket is not None and not isinstance(self.socket, str):
+            raise PartError(f"BoardPort {self.name}: socket is a catalogue Socket's name (socket=\"JST_XH_HEADER\": "
+                            f"aicad catalog socket), or None; got {value_text(self.socket)}", source=src)
+        if self.power is not None and not isinstance(self.power, Power):
+            raise PartError(f"BoardPort {self.name}: power is its aicad Power (Power.signal(\"in\", volts=3.3*V)), "
+                            f"or None; got {value_text(self.power)}", source=src)
+        if not isinstance(self.source, Source):
+            raise PartError(f"BoardPort {self.name}: source is the Source of its place and figures "
+                            f"(aicad.cards.Source), got {value_text(self.source)}", source=src)
+
+
 @dataclass(frozen=True, repr=False)
 class BoardSpec(_BoughtIn):
     """A controller board: `length` (x) x `width` (y) x `thickness`, `holes` (x, y) from its lower-left corner, each
     `hole_d` for its `screw` (R1; None on a board of your own that names none), and a components envelope `parts_h`
-    above it."""
+    above it. W3: `ports`, its electrical ports (`BoardPort`s), where its maker publishes them (the MKS DLC32's)."""
 
     kind: ClassVar[str] = "board"
     aliases: ClassVar[tuple[str, ...]] = ("board", "pcb", "controller", "controller board", "circuit board")
@@ -780,13 +824,27 @@ class BoardSpec(_BoughtIn):
     own_words: tuple = field(default=(), compare=False)
     screw: Bolt | None = None  # R1: the screw its holes take (None: a spec of your own that names none)
     source: str = field(default="", compare=False)
+    ports: tuple = field(default=(), compare=False)  # W3: its BoardPorts
+
+    def __post_init__(self):
+        if not (isinstance(self.ports, tuple) and all(isinstance(p, BoardPort) for p in self.ports)):
+            raise PartError(f"BoardSpec {self.name}: ports is a tuple of BoardPort(...), got {value_text(self.ports)}",
+                            source=caller_source())
+        names = [p.name for p in self.ports]
+        twice = sorted({n for n in names if names.count(n) > 1} | ({"mounting", "top", "bottom"} & set(names)))
+        if twice:
+            raise PartError(f"BoardSpec {self.name}: port {twice[0]} is named twice (a Board has mounting, top and "
+                            f"bottom of its own): rename it", source=caller_source())
 
     @property
     def words(self) -> tuple[str, ...]:
         return self.own_words
 
     def extra(self) -> dict:
-        return {} if self.screw is None else {"screw": self.screw.name}
+        out = {} if self.screw is None else {"screw": self.screw.name}
+        if self.ports:
+            out["ports"] = ", ".join(p.name for p in self.ports)
+        return out
 
     @property
     def part(self) -> str:
@@ -816,9 +874,78 @@ SKR_MINI_E3_V3 = BoardSpec("skr_mini_e3_v3", *_s((103.75, 70.25), BTT), sourced(
                            sourced(3.2 * mm, BOARD_HOLE), sourced(15 * mm, BOARD_PARTS),
                            holes=_holes(((23.39, 67.03), (85.55, 67.23), (5.53, 32.05), (37.34, 29.41),
                                          (101.22, 2.56)), BTT), own_words=("skr", "btt", "bigtreetech"), screw=M3)
+
+# --- W3 Task 4: the MKS DLC32's electrical ports ------------------------------------------------------------------
+
+_MKS_DIR = ("https://raw.githubusercontent.com/makerbase-mks/MKS-DLC32/main/MKS-DLC32-main/hardware/"
+            "MKS%20DLC32%20V2.1_003/MKS%20DLC32%20V2.1_003%20")
+MKS_PIN = Source("MKS DLC32 V2.1_003 pin sheet (KiCad PCB plot, rev V2.1_002, 2021-11-20)", "the connectors' places and "
+                 "pins: power DC12V/24V (J1); limit headers X-, Y-, Z-, Probe (J9 to J12), each 5V/GND/IO; SPINDLE "
+                 "(J7) IO32 and 12/24V; S-TTL-V (J18) IO32, GND, 12/24V; E S D G (enable, step, dir, ground) under "
+                 "each driver socket", "maker", url=_MKS_DIR + "PIN.pdf",
+                 note="retrieved 2026-10-23 (GitHub raw); positions read off the drawing to scale (rendered at 600dpi, "
+                      "each pad's centroid: 23.61px/mm; the corner holes read (3.94, 66.03) and (85.98, 66.03) "
+                      "against the drawing's (4, 66), (86, 66)), to about 0.1mm; pitch 2.54 on the headers, 5.0 on J7")
+MKS_SCH = Source("MKS DLC32 V2.1_003 schematic (sheets POWER, ENDSTOP, MOSFET, ESP32)", "J1 a DC-007B barrel jack "
+                 "through fuse F1 to the +12V rail; J9 to J12 3-pin (+5V, GND, signal), each signal through a series "
+                 "resistor to a node pulled up to +3V3 with a capacitor to GND; J7 'EG301-5.0-2P', pin 2 the +12V rail, "
+                 "pin 1 switched to GND by MOSFET Q1 from LC-0 (IO32 shifted to 5V by an SN74LVC1T45): a PWM output, "
+                 "no 0-10V; J18 pin 3 LC-0 itself (5V PWM); the step and dir signals from a shift register (U3) at "
+                 "+5V; J6 and J13 'XH2.54-2P'", "maker", url=_MKS_DIR + "SCH.pdf",
+                 note="retrieved 2026-10-23 (GitHub raw), rendered and read by eye; resistor and capacitor values not "
+                      "legible; the limit headers' family is not printed")
+MKS_README = Source("makerbase MKS-DLC32 README", "input 'DC 12V or 24V'", "maker",
+                    url="https://github.com/makerbase-mks/MKS-DLC32",
+                    note="the research's read (power.md section 7); the board's own draw is not published")
+MKS_HEADER = Source(MKS_SCH.title, "J6 and J13 are XH2.54-2P; the limit headers' and J18's family is not printed",
+                    "typical", url=MKS_SCH.url,
+                    note="assumed: J9 to J12 and J18 are the board's XH2.54 family (shrouded, 2.54 pitch, as J6 and J13), "
+                         "taken as JST_XH_HEADER (2.5mm): an XH2.54 clone takes a JST XH housing")
+MKS_J7 = Source(MKS_SCH.title, "J7 EG301-5.0-2P: a 5.0mm 2-pole PCB screw block", "typical", url=MKS_SCH.url,
+                note="assumed: EG301 is KF301's form at the same 5.0mm pitch, so KF301_508's figures stand for it (its "
+                     "own rating not read); the wire entry toward the board's near (-x) edge, as the silkscreen draws "
+                     "the block at that edge")
+MKS_JACK = Source(MKS_SCH.title, "J1 DC-007B barrel jack, its mouth at the board's lower edge (-y)", "maker",
+                  url=MKS_SCH.url, note="no catalogue socket: a DC-007B takes a 5.5mm barrel plug")
+_LIMIT_IN = dict(volts=3.3 * V, supply=5 * V, form="logic")
+
+
+def _mks_ports() -> tuple:
+    lim = "a limit input: 5V on the header, the signal pulled up to 3.3V (MKS DLC32 schematic, ENDSTOP)"
+    step = "an external driver's enable, step and dir at 5V logic (MKS DLC32 schematic, U3 at +5V)"
+    return (
+        BoardPort("dc_in", (20.16 * mm, 4.4 * mm), "-y", None,
+                  Power.into((12 * V, 24 * V), source="MKS DLC32 README: DC 12V or 24V; its draw is not published"),
+                  MKS_JACK),
+        BoardPort("x_limit", (86.34 * mm, 56.58 * mm), "+z", "JST_XH_HEADER", Power.signal("in", source=lim, **_LIMIT_IN),
+                  MKS_HEADER),
+        BoardPort("y_limit", (79.98 * mm, 56.58 * mm), "+z", "JST_XH_HEADER", Power.signal("in", source=lim, **_LIMIT_IN),
+                  MKS_HEADER),
+        BoardPort("z_limit", (73.59 * mm, 56.58 * mm), "+z", "JST_XH_HEADER", Power.signal("in", source=lim, **_LIMIT_IN),
+                  MKS_HEADER),
+        BoardPort("probe", (67.24 * mm, 56.58 * mm), "+z", "JST_XH_HEADER",
+                  Power.signal("in", source="the probe input: as a limit input, with clamp diodes (ENDSTOP)",
+                               **_LIMIT_IN), MKS_HEADER),
+        BoardPort("spindle", (6.08 * mm, 33.88 * mm), "-x", "KF301_508",
+                  Power.signal("out", form="pwm", source="J7: the +12V rail (the board's 12 or 24V input) switched "
+                               "low-side by MOSFET Q1 from IO32: PWM only, no 0-10V (MKS DLC32 schematic, MOSFET)"),
+                  MKS_J7),
+        BoardPort("spindle_ttl", (76.28 * mm, 64.89 * mm), "+z", "JST_XH_HEADER",
+                  Power.signal("out", form="pwm", volts=5 * V,
+                               source="J18 pin 3: IO32's PWM shifted to 5V (MKS DLC32 schematic, MOSFET)"),
+                  MKS_HEADER),
+        BoardPort("x_step", (16.14 * mm, 39.51 * mm), "+z", None,
+                  Power.signal("out", form="logic", volts=5 * V, source=step), MKS_PIN),
+        BoardPort("y_step", (32.24 * mm, 39.51 * mm), "+z", None,
+                  Power.signal("out", form="logic", volts=5 * V, source=step), MKS_PIN),
+        BoardPort("z_step", (48.33 * mm, 39.51 * mm), "+z", None,
+                  Power.signal("out", form="logic", volts=5 * V, source=step), MKS_PIN),
+    )
+
+
 MKS_DLC32 = BoardSpec("mks_dlc32", *_s((90, 70), MKS), sourced(1.6 * mm, PCB), sourced(3.2 * mm, BOARD_HOLE),
                       sourced(20 * mm, MKS_HEIGHT), holes=_holes(((4, 4), (86, 4), (4, 66), (86, 66)), MKS_HOLES),
-                      own_words=("mks", "dlc32", "grbl"), screw=M3)
+                      own_words=("mks", "dlc32", "grbl"), screw=M3, ports=_mks_ports())
 BOARDS = {b.name: b for b in (ARDUINO_UNO, EIBOTBOARD, SKR_MINI_E3_V3, MKS_DLC32)}
 
 
@@ -1096,7 +1223,7 @@ PULLEY_ITEMS = (PULLEY_20T, PULLEY_16T, PULLEY_20T_9, PULLEY_16T_9)
 ITEMS = [*PULLEY_ITEMS, *IDLERS, GT2_6, GT2_9, SG90, MG90S, *HORNS.values(), *FEET.values(), *BOARDS.values()]
 
 __all__ = [
-    "ARDUINO_UNO", "BACK_IDLER_OD", "BOARDS", "BUMPONS", "BeltSpec", "BoardSpec", "CLAMP_DEFAULT", "CLAMP_TEETH",
+    "ARDUINO_UNO", "BACK_IDLER_OD", "BOARDS", "BoardPort", "BUMPONS", "BeltSpec", "BoardSpec", "CLAMP_DEFAULT", "CLAMP_TEETH",
     "CLAMP_TEETH_MIN", "E_STEEL", "EIBOTBOARD", "ETA", "FACE_FLANGED", "FACE_UNFLANGED", "FEET", "FLANGE_H_MIN",
     "Factor", "FootSpec", "G", "GATES_2MR", "GT2_6", "GT2_9", "HOBBY_LOOPS", "HORNS", "HornSpec", "IDLERS",
     "IDLER_16T", "IDLER_16T_9", "IDLER_16_SMOOTH", "IDLER_20T", "IDLER_20T_9", "IDLER_20_SMOOTH", "INERTIA_CLOSE",

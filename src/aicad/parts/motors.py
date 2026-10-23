@@ -5,8 +5,9 @@ import math
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder, Extrude, Holes
 from aicad.core.part import Part
+from aicad.core.power import Power
 from aicad.core.sketch import Sketch
-from aicad.core.units import deg, mm, require, value_text
+from aicad.core.units import A, deg, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.hole import tapped
 from aicad.parts.data import (CouplerSpec, NemaSpec, PartError, _maker_holes, _plain, _screw_hardware, coupler, nema,
@@ -43,7 +44,8 @@ class Nema(Part):
     "-y" unless given; cable-probe b, stuck point 6): the motor turned on its shaft a quarter or half turn, as its
     square of screws lets you mount it, so its connector keep-out and `lead` port leave that side and the shaft's
     D-flat turns with them (it faces away from the lead); its face, screws and body read the same. It saves turning
-    the motor's placement to bring the junction where the route wants it.
+    the motor's placement to bring the junction where the route wants it. W3: its `lead` carries
+    `power=Power.into(None, amps=<its winding current>)` where its spec gives one (its driver sets the volts).
     R1: a NEMA 23 `model` (`Nema(23, model="23HS22-2804S")`, `Nema(23, model="PKP268D28M-L")`: `aicad catalog
     nema23`) brings its length, shaft, holding torque, rotor inertia and Novanta's pull-out curves by supply (read by
     `drives(..., supply=)`), a braked model its `spec.brake`; `brake=` a power-off brake's static torque from your
@@ -125,7 +127,17 @@ class Nema(Part):
         self.port("shaft", self.shaft_frame)
         self.port("shaft_tip", self.tip_frame)
         self.port("screws", self.screw_holes, **_screw_hardware(s.screw))
-        self.port("lead", self.lead_frame)
+        self.port("lead", self.lead_frame, power=_lead_power(s))
+
+
+def _lead_power(s) -> Power | None:
+    """W3: a motor's lead draws its winding current at the volts its driver sets (`Power.into(None, amps=)`); None
+    for a motor whose spec gives no winding current (no figure, no power)."""
+    current = getattr(s.torque, "current", None)
+    if current is None:
+        return None
+    src = getattr(s.torque, "source", None)
+    return Power.into(None, amps=current * A, source=f"its winding current{f' ({src.title})' if src else ''}")
 
 
 class Coupler(Part):

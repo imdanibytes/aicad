@@ -1,0 +1,516 @@
+"""The electrical parts (W3 spec §3, plan Decisions 19 and 20): `LimitSwitch` (an assembly of its `SwitchCase` and,
+for a lever or a plunger, its `SwitchActuator`: the actuator's swept envelope, supplied with the case), and the
+`PowerSupply`, `StepperDriver` and `SpeedController` boxes. Each is a bought part (`process = "none"`) whose ports
+carry the hardware and the `power=` the electrical checks read: facts sit on ports, nothing reads a part's class.
+
+Every dimension is its row's (`aicad.parts.elec_data`) or the maker PDFs' read in research_notes/Electrical
+parts/datasheets.md, named with its `Source` below; a dimension no source gives is labelled "assumed:" with its
+basis in its `Source`'s note (a switch's case height, a terminal's place on a face, a box's mass).
+
+Pure Python: never imports OCP or `aicad.kernel`."""
+from dataclasses import dataclass
+
+from aicad.cards._core import Source
+from aicad.catalog import M2, M3, M4
+from aicad.core.datums import Datum
+from aicad.core.features import Box, Cylinder, Holes
+from aicad.core.part import Assembly, Part
+from aicad.core.power import Power
+from aicad.core.units import A, Quantity, V, mm, value_text
+from aicad.core.xyz import xyz
+from aicad.errors import caller_source
+from aicad.hole import tapped
+from aicad.parts.data import PartError, _maker_holes
+from aicad.parts.elec_data import (D2F_MOUNT, D2HW_MOUNT, DM556_OUTLINE, MW_LRS50_CURVE, MW_LRS50_HOLES,
+                                   MW_LRS350_CURVE, MW_LRS350_HOLES, MW_LRS600_CURVE, MW_LRS600_HOLES, MW_RSP500_CURVE,
+                                   MW_RSP500_HOLES, MW_SE600_CURVE, MW_SE600_HOLES, OMRON_SS, OMRON_V, SWITCHES,
+                                   ControllerSpec, DriverSpec, SupplySpec, SwitchSpec, controller, driver, socket,
+                                   supply, switch)
+
+_SCREWS = {"M2": M2, "M3": M3, "M4": M4}
+
+
+def _screw(text: str):
+    """The catalogue screw a row's `fixing` or thread names first ("M2.3, 0.23 to 0.26 N·m" names none: the catalogue
+    has no M2.3, so its holes are bare)."""
+    word = (text or "").replace(",", " ").split()
+    return _SCREWS.get(word[0]) if word else None
+
+
+# --- a switch's case and actuator -------------------------------------------------------------------------------------
+
+def _least_travel(prefix: str) -> float:
+    return min(s.op - s.ot for s in SWITCHES.values() if s.name.startswith(prefix) and s.op is not None)
+
+
+SS_CASE = Source(OMRON_SS.title, "body 19.8 x 6.4; the text gives no height and no hole-to-top distance", "typical",
+                 url=OMRON_SS.url,
+                 note=f"assumed: the case's top at the family's least total-travel position (SS-5GL's op - ot = "
+                      f"{_least_travel('SS-'):g} over the holes' axis), so no SS actuator enters its case; its bottom "
+                      f"one hole diameter (2.35) below the axis. Read the drawing before trusting a case height")
+V_CASE = Source(OMRON_V.title, "body 27.8 x 10.3 x 15.9 (drawing callouts); no hole-to-top distance", "typical",
+                url=OMRON_V.url,
+                note=f"assumed: the case's top at the family's least total-travel position (V-153-1C25's op - ot = "
+                     f"{_least_travel('V-'):g} over the holes' axis), its 15.9 height below it")
+D2HW_CASE = Source(D2HW_MOUNT.title, "posts 3 below the body top, 8 apart; the -C's ear 18.5 overall with an M3 hole "
+                   "13 from its post", "maker", url=D2HW_MOUNT.url,
+                   note="assumed: the -C's post and ear hole on the holes' axis, 3 below the top, the 18.5 centred on "
+                        "them, both drawn as M3 holes (the post locates in a 3mm hole; one M3 screw holds it)")
+OWN_CASE = Source("your SwitchSpec", "no hole-to-top distance", "typical",
+                  note="assumed: the case's top at its own total-travel position (op - ot)")
+# (name prefix, the case's top over the holes' axis (mm), its length where the row's body is not the case's, Source)
+CASE_TOPS = (("D2HW", 3.0, 18.5, D2HW_CASE), ("D2F", 5.0, None, D2F_MOUNT),
+             ("SS-", _least_travel("SS-"), None, SS_CASE), ("V-", _least_travel("V-"), None, V_CASE))
+# a family's hole tolerance where its nominal hole equals its screw's diameter: drawn at the tolerance's top
+HOLE_PLUS = (("D2F", 0.12),)  # D2F_MOUNT: 2 x 2mm (+0.12/0) through holes for M2: an M2 passes the 2.12
+SLOT_DEPTH = Source("a slot sensor's slot depth", "half its body's height", "typical",
+                    note="assumed: no slot depth or beam height in the row; the beam at the slot's middle depth")
+SENSOR_PARTS = "abs"  # assumed: a switch's or sensor's case and lever as one plastic (their mass is grams)
+THREAD_D = {"M8": 8.0, "M12": 12.0, "M18": 18.0, "M30": 30.0}
+
+
+@dataclass(frozen=True)
+class SwitchGeometry:
+    """Where a switch's solids lie, in mm in its own frame (`switch_geometry`): `case` and `travel` as (x0, x1, y0,
+    y1, z0, z1) boxes (`travel` None for a sensor), `holes` the two holes' x along the axis z = 0 (empty for a
+    sensor), `hole_d`, `tip` the actuator port's origin, `contacts` the contacts' frame origin, `case_source` the
+    `Source` of the case's height."""
+
+    case: tuple
+    travel: tuple | None
+    holes: tuple
+    hole_d: float | None
+    tip: tuple
+    contacts: tuple
+    case_source: Source
+
+
+def _need(spec: SwitchSpec, names: tuple, source) -> None:
+    lacking = [n for n in names if getattr(spec, n) is None]
+    if lacking:
+        what = {"body": "body=(length, width, height) (None where not published)", "hole_d": "hole_d=2.35",
+                "hole_pitch": "hole_pitch=9.5", "length": "length=60 (its body's length behind its face, mm)",
+                "fp": "fp=13.6 (or pt=)"}
+        raise PartError(f"LimitSwitch(\"{spec.name}\"): its row has no {', '.join(lacking)}, which its part needs "
+                        f"(the maker's drawing was not read): give {what.get(lacking[0], lacking[0] + '=')} from its "
+                        f"drawing, LimitSwitch(spec=dataclasses.replace(switch(\"{spec.name}\"), ...))",
+                        source=source)
+
+
+def switch_geometry(spec: SwitchSpec, source=None) -> SwitchGeometry:
+    """A switch's solids from its row (Decisions 18, 19, 22), pure. A lever or plunger: its holes' axes along y at
+    z = 0, `hole_pitch` apart about x = 0; its case `body` long (x) and wide (y, from the mounting face y = 0 into
+    +y), its top `CASE_TOPS`' height over the axis (the maker's for D2F and D2HW; assumed for SS and V and your own);
+    its actuator's envelope from its total travel (op - ot) to its free position (fp) along +z, over the case's
+    length for a lever, a square of its width for a plunger (assumed: the rows give no lever width), the contact at
+    its middle. An inductive sensor: a cylinder of its thread's diameter, `length` behind its face at z = 0. A slot
+    sensor: its `body` with a slot `gap` wide across its middle, half its height deep (assumed)."""
+    if spec.family in ("lever", "plunger"):
+        _need(spec, ("body", "hole_d", "hole_pitch", "fp"), source)
+        length, width, height = spec.body
+        if length is None or width is None:
+            raise PartError(f"LimitSwitch(\"{spec.name}\"): body= gives no length and width: body=(19.8, 6.4, None)",
+                            source=source)
+        ttp = spec.op - spec.ot
+        top, over, src = next(((t, o, s) for p, t, o, s in CASE_TOPS if spec.name.startswith(p)),
+                              (ttp, None, OWN_CASE))
+        if top > ttp + 1e-9:
+            raise PartError(f"LimitSwitch(\"{spec.name}\"): its total travel (op - ot = {ttp:g}) is below its case's "
+                            f"top ({top:g} over the holes): check op= and ot= against its drawing", source=source)
+        length = over or length
+        hole_d = spec.hole_d + next((t for p, t in HOLE_PLUS if spec.name.startswith(p)), 0.0)
+        r, half = hole_d / 2, spec.hole_pitch / 2
+        if top <= r:
+            raise PartError(f"LimitSwitch(\"{spec.name}\"): its case's top ({top:g}mm over its holes' axis: its total "
+                            f"travel, op - ot) leaves no case over its {hole_d:g}mm holes: positions are mm from the "
+                            f"holes' axis along the stroke; check op= and ot= against its drawing", source=source)
+        if half + r >= length / 2:
+            raise PartError(f"LimitSwitch(\"{spec.name}\"): its holes ({spec.hole_pitch:g} apart, {spec.hole_d:g}mm) "
+                            f"break out of its {length:g}mm case: check body= and hole_pitch=", source=source)
+        bottom = top - height if height is not None else -hole_d
+        if bottom > -r:  # its holes stay inside its case (assumed: one hole's diameter below their axis)
+            bottom = -hole_d
+        case = (-length / 2, length / 2, 0.0, width, bottom, top)
+        reach = length / 2 if spec.family == "lever" else width / 2
+        travel = (-reach, reach, 0.0, width, ttp, spec.fp)
+        return SwitchGeometry(case, travel, (-half, half), hole_d, (0.0, width / 2, spec.fp),
+                              (0.0, width / 2, bottom), src)
+    if spec.family == "inductive":
+        _need(spec, ("length",), source)
+        d = THREAD_D.get(spec.thread)
+        if d is None:
+            raise PartError(f"LimitSwitch(\"{spec.name}\"): thread= is its body's thread, one of "
+                            f"{', '.join(THREAD_D)} (thread=\"M12\"), got {value_text(spec.thread)}", source=source)
+        case = (-d / 2, d / 2, -d / 2, d / 2, -spec.length, 0.0)
+        return SwitchGeometry(case, None, (), None, (0.0, 0.0, 0.0), (0.0, 0.0, -spec.length), OWN_CASE)
+    _need(spec, ("body",), source)
+    length, width, height = spec.body
+    if None in spec.body:
+        raise PartError(f"LimitSwitch(\"{spec.name}\"): its body= needs all three sizes, (length, width, height): "
+                        f"body=(24.5, 6.3, 10.8)", source=source)
+    if spec.gap >= length:
+        raise PartError(f"LimitSwitch(\"{spec.name}\"): its gap ({spec.gap:g}) is no narrower than its body "
+                        f"({length:g}): check gap= and body=", source=source)
+    case = (-length / 2, length / 2, -width / 2, width / 2, 0.0, height)
+    return SwitchGeometry(case, None, (), None, (0.0, 0.0, height * 3 / 4), (0.0, 0.0, 0.0), SLOT_DEPTH)
+
+
+def _box(b: tuple) -> Box:
+    x0, x1, y0, y1, z0, z1 = b
+    return Box((x1 - x0) * mm, (y1 - y0) * mm, (z1 - z0) * mm).at((x0 + x1) / 2 * mm, (y0 + y1) / 2 * mm, z0 * mm)
+
+
+def _contact_power(s: SwitchSpec) -> Power:
+    """The contacts' signal: a switch's DC rating at its first (lowest-volts) DC row, or none where its maker gives
+    none (its `dc_note`); a sensor's supply window, residual volts and output rating."""
+    where = s.origin.title if s.origin is not None else (s.source or "your SwitchSpec")
+    if s.form == "contact":
+        rating = None if not s.dc else (s.dc[0][1] * A, s.dc[0][0] * V)
+        why = "" if s.dc else f"; no DC rating: {s.dc_note or 'none given'}"
+        return Power.signal("out", form="contact", rating=rating, source=f"{where}{why}")
+    supply_v = None if s.supply is None else (s.supply[0] * V, s.supply[1] * V)
+    rating = None if s.max_amps is None or s.supply is None else (s.max_amps * A, s.supply[1] * V)
+    return Power.signal("out", form=s.form, supply=supply_v, rating=rating,
+                        residual=None if s.residual is None else s.residual * V, source=where)
+
+
+class SwitchCase(Part):
+    """A limit switch's or sensor's case (the BOM row; `LimitSwitch` makes it). A lever or plunger switch: origin on
+    its mounting face (y = 0, the case in +y) on the holes' axis midway between them, +z along the stroke out of the
+    switch; its holes through it along y (`mount`, the row's screw as hardware: M2 for D2F, M3 for V and D2HW, bare
+    for SS's M2.3, which the catalogue lacks); `contacts` on its terminal end (-z), no catalogue socket (its quick-
+    connect, PCB pins or sealed leads: wire to them). An inductive sensor: its face at the origin, its body behind
+    (-z), `actuator` the face's frame (+z), `mount` the face too (its two nuts clamp it in a hole of its thread),
+    `contacts` its cable's end. A slot sensor: on its base (z = 0), its slot across x at the middle, `actuator` the
+    beam's frame across the slot (+x), `mount` its base (PCB pins: no holes in its row)."""
+
+    process = "none"
+    material = SENSOR_PARTS
+    spec: SwitchSpec = switch("D2HW_LONG_HINGE")
+
+    def build(self):
+        s = self.spec
+        g = switch_geometry(s, caller_source())
+        if s.family == "inductive":
+            x0, x1, _, _, z0, z1 = g.case
+            self.body = Cylinder((x1 - x0) / 2 * mm, (z1 - z0) * mm).at(0 * mm, 0 * mm, z0 * mm)
+            self.face_frame = Datum.frame(normal="+z")
+            self.mount_frame = Datum.frame(normal="-z")
+            self.port("mount", self.mount_frame)
+            self.port("actuator", self.face_frame)
+        elif s.family == "slot":
+            x0, x1, y0, y1, z0, z1 = g.case
+            depth = (z1 - z0) / 2
+            arm = ((x1 - x0) - s.gap) / 2
+            self.body = _box((x0, x1, y0, y1, z0, z1 - depth))
+            self.arm_a = _box((x0, x0 + arm, y0, y1, z1 - depth, z1))
+            self.arm_b = _box((x1 - arm, x1, y0, y1, z1 - depth, z1))
+            self.beam_frame = Datum.frame(at=tuple(v * mm for v in g.tip), normal="+x")
+            self.port("mount", self.body.bottom)
+            self.port("actuator", self.beam_frame)
+        else:
+            self.body = _box(g.case)
+            screw = _screw(s.fixing)
+            self.holes = Holes(_maker_holes(screw, g.hole_d * mm), at=[xyz(x=x * mm, z=0 * mm) for x in g.holes]
+                               ).through(self.body.front)
+            self.port("mount", self.holes, **({} if screw is None else {"hardware": screw}))
+        self.contacts_frame = Datum.frame(at=tuple(v * mm for v in g.contacts), normal="-z")
+        self.port("contacts", self.contacts_frame, power=_contact_power(s))
+
+
+class SwitchActuator(Part):
+    """A lever's or plunger's swept envelope, from its total travel (op - ot) to its free position (fp), as one box
+    (Decision 19): what a striker may press without a collision once `trips` names the switch. It comes with its case
+    (`supplied_with`: the BOM's "comes with"). Port `tip`: the contact at its free position, +z along the stroke."""
+
+    process = "none"
+    material = SENSOR_PARTS
+    supplied_with = "SwitchCase"
+    spec: SwitchSpec = switch("D2HW_LONG_HINGE")
+
+    def build(self):
+        g = switch_geometry(self.spec, caller_source())
+        self.body = _box(g.travel)
+        self.tip_frame = Datum.frame(at=tuple(v * mm for v in g.tip), normal="+z")
+        self.port("tip", self.tip_frame)
+
+
+class LimitSwitch(Assembly):
+    """A limit switch or homing sensor (`LimitSwitch("D2HW_ROLLER")`, `LimitSwitch("LJ12A3-4-Z/BX", wiring="no")`;
+    `aicad catalog limit switch`): `case` (a `SwitchCase`, the BOM row) and, for a lever or plunger, `travel` (a
+    `SwitchActuator`, its actuator's swept envelope from total travel to free position, which comes with the case).
+    Positions are Omron's, from the mounting holes' axis along the stroke: origin on the mounting face (y = 0) on
+    the holes' axis, +z the stroke out of the switch, the holes along y. Ports: `mount` (the case's holes, its screw
+    as hardware: `joint(self.bracket.seat, self.x_switch.mount)`, `reach`), `actuator` (the contact at its free
+    position, +z along its stroke: the frame `trips` reads; an inductive sensor's face, a slot sensor's beam),
+    `contacts` (its terminals, `power=Power.signal("out", ...)` with its DC rating or its sensor's supply window).
+    `wiring` is "nc" (normally closed, grbl's advice: a broken wire reads as a trip) or "no"; a sensor whose output is
+    NO only takes `wiring="no"`. `adjusted=True`: it sits on a slotted mount, set at assembly (`trips` takes no mount
+    tolerance; the fab pack notes the setting). A row with no drawn outline (EE-SX670's body, E2E-X4MD1's length) is
+    refused naming the field to give."""
+
+    spec: SwitchSpec = switch("D2HW_LONG_HINGE")
+    wiring = "nc"
+    adjusted = False
+
+    def __init__(self, name=None, *, wiring=None, adjusted=None, **params):
+        source = caller_source()
+        if name is not None:
+            params["spec"] = switch(name)
+        super().__init__(**params)
+        if wiring is not None:
+            if wiring not in ("nc", "no"):
+                raise PartError(f"LimitSwitch wiring= is \"nc\" (normally closed: a broken wire reads as a trip) or "
+                                f"\"no\", got {value_text(wiring)}", source=source)
+            self.wiring = wiring  # external state, as Nema(lead_at=): the build cache keys on it
+        if adjusted is not None:
+            if not isinstance(adjusted, bool):
+                raise PartError(f"LimitSwitch adjusted= is True (a slotted mount, set at assembly) or False, got "
+                                f"{value_text(adjusted)}", source=source)
+            self.adjusted = adjusted
+        if self.spec.contact == "NO" and self.wiring == "nc":
+            raise PartError(f"LimitSwitch(\"{self.spec.name}\"): its output is normally open only: give "
+                            f"wiring=\"no\" (electrics_ok warns limit-no), or a switch with an NC contact (SPDT: "
+                            f"D2HW_ROLLER, SS-5GL)", source=source)
+
+    def build(self):
+        s = self.spec
+        self.case = SwitchCase(spec=s)
+        self.port("mount", self.case.mount)
+        self.port("contacts", self.case.contacts)
+        if s.family in ("lever", "plunger"):
+            self.travel = SwitchActuator(spec=s, designation=f"{s.name} actuator")
+            self.port("actuator", self.travel.tip)
+        else:
+            self.port("actuator", self.case.actuator)
+
+
+# --- supplies, drivers and speed controllers --------------------------------------------------------------------------
+
+BOX_TERMINALS = Source("a device's terminal positions", "on its terminal face, at mid-height", "typical",
+                       note="assumed: no drawing read places a terminal on its face; the strip's positions at its "
+                            "drawn pitch, centred across the face")
+BOX_MASS = Source("a device with no mass in its row", "pcb_assembly's effective density", "typical",
+                  note="assumed: the row publishes no mass; the box weighs as a populated board's envelope does "
+                       "(about a third of a Mean Well's real weight: weigh yours)")
+# a Mean Well series' base holes as (x from the terminal end, y from the -y long edge) and the face they are in,
+# from datasheets.md (each its `Source`); SE-600's are in its -y side (z from its base), none in its base
+SUPPLY_HOLES = {
+    "LRS-350": ("bottom", ((32.5, 32.5), (32.5, 82.5), (182.5, 32.5), (182.5, 82.5)), MW_LRS350_HOLES),
+    "LRS-600": ("bottom", ((33.5, 37.5), (33.5, 87.5), (183.5, 37.5), (183.5, 87.5)), MW_LRS600_HOLES),
+    "RSP-500": ("bottom", ((39.3, 19.0), (39.3, 108.0), (199.0, 19.0), (199.0, 108.0), (88.0, 69.0)), MW_RSP500_HOLES),
+    "LRS-50": ("bottom", ((20.5, 40.5), (75.5, 40.5)), MW_LRS50_HOLES),
+    "SE-600": ("front", ((11.0, 30.0), (11.0, 50.0), (231.0, 30.0), (231.0, 50.0)), MW_SE600_HOLES),
+}
+# a series' AC input window (VAC): the low end its low-line curve's first point (each curve's Source), the high end
+# 264, read on the LRS-350's curve only (assumed for the others: the family's); the SE-600's is switch-selected (90 to
+# 132 or 180 to 264): the window spans both. The AC input is never checked (mains, spec §9)
+SUPPLY_AC = {"LRS-350": ((90, 264), MW_LRS350_CURVE, "read"), "LRS-600": ((90, 264), MW_LRS600_CURVE, "assumed"),
+             "RSP-500": ((85, 264), MW_RSP500_CURVE, "assumed"), "LRS-50": ((85, 264), MW_LRS50_CURVE, "assumed"),
+             "SE-600": ((90, 264), MW_SE600_CURVE, "assumed; switch-selected 90 to 132 or 180 to 264")}
+STRIP_PITCH = 9.5  # mm: the Mean Well strips' drawn pitch (datasheets.md)
+# the strip's positions: (count, the AC input's, the DC output's), from datasheets.md's terminal lines
+SUPPLY_STRIPS = {"LRS-50": (5, (1, 2, 3), (4, 5))}
+
+
+def _series(name: str) -> str:
+    return name.rsplit("-", 1)[0]
+
+
+def _box_material(part, mass) -> str:
+    return f"elec_{part.spec.name.lower().replace('-', '_')}" if mass else "pcb_assembly"
+
+
+def _box_density(part, name: str, mass) -> Quantity | None:
+    """The effective density of a device whose row gives its mass (g): its mass over its outline box."""
+    if not mass or name != _box_material(part, mass):
+        return None
+    sx, sy, sz = part.spec.size
+    return Quantity(mass / (sx * sy * sz / 1000), "density")
+
+
+def _sized(part, what: str, example: str):
+    s = part.spec
+    if s.size is None:
+        raise PartError(f"{type(part).__name__}(\"{s.name}\"): its row has no size=, which its part needs: give "
+                        f"{example} (length, width, height, mm) from its drawing", source=caller_source())
+    return tuple(v * mm for v in s.size)
+
+
+class PowerSupply(Part):
+    """A mains supply (`PowerSupply("LRS-350-48")`; `aicad catalog psu`): its outline box, origin at its base's centre,
+    its terminal strip's end at -x. Ports: `mount` (its tapped holes as the maker draws them, their thread as
+    hardware: the LRS-350's 4 x M4 L = 3 in its base, so `screw_fits` holds a screw to 3mm of thread; the SE-600's in
+    its -y side), `dc_out` (`Power.out(volts, amps, peak=)`, the strip `MW_BARRIER` as hardware: rated at the port,
+    Decision 14), `ac_in` (`Power.into((90*V, 264*V), ac=True)`: mains, never checked). The terminals sit on the
+    -x end at mid-height (assumed), the SE-600's output at its +x end. Every Mean Well row's strip is `MW_BARRIER`
+    (the LRS-350's nine positions; the LRS-50 has five, the RSP-500 and SE-600 a 3 and a 6: not separate rows yet).
+    It weighs as a board's envelope (`BOX_MASS`, assumed: the rows give no mass)."""
+
+    process = "none"
+    spec: SupplySpec = supply("LRS-350-48")
+
+    def __init__(self, name=None, **params):
+        if name is not None:
+            params["spec"] = supply(name)
+        super().__init__(**params)
+
+    @property
+    def material(self) -> str:
+        return _box_material(self, None)
+
+    def build(self):
+        s = self.spec
+        L, W, H = _sized(self, "size", "size=(215, 115, 30)")
+        self.body = Box(L, W, H)
+        holes = SUPPLY_HOLES.get(_series(s.name))
+        thread = None if s.base_thread is None else _SCREWS.get(s.base_thread[1])
+        depth = None if s.base_thread is None else s.base_thread[2]
+        if holes is not None and thread is not None:
+            face, points, _ = holes
+            if face == "bottom":
+                at = [xyz(x=(x - L.value / 2) * mm, y=(y - W.value / 2) * mm) for x, y in points]
+                self.mount_holes = Holes(tapped(thread), depth * mm, at=at).through(self.body.bottom)
+            else:
+                at = [xyz(x=(x - L.value / 2) * mm, z=z * mm) for x, z in points]
+                self.mount_holes = Holes(tapped(thread), depth * mm, at=at).through(self.body.front)
+            self.port("mount", self.mount_holes, hardware=thread)
+        elif s.holes is not None and thread is not None:  # a supply of your own: its spacing, centred (assumed)
+            a, b = s.holes
+            at = [xyz(x=u * a / 2 * mm, y=v * b / 2 * mm) for u in (-1, 1) for v in (-1, 1)]
+            self.mount_holes = Holes(tapped(thread), (depth or 3) * mm, at=at).through(self.body.bottom)
+            self.port("mount", self.mount_holes, hardware=thread)
+        else:
+            self.port("mount", self.body.bottom)
+        count, ac_pos, dc_pos = SUPPLY_STRIPS.get(_series(s.name), (9, (1, 2, 3), (4, 5, 6, 7, 8, 9)))
+
+        def across(positions) -> Quantity:
+            return (sum(positions) / len(positions) - (count + 1) / 2) * STRIP_PITCH * mm
+
+        out_end = 1 if _series(s.name) == "SE-600" else -1  # its output block at the far end
+        self.ac_frame = Datum.frame(at=(-L / 2, across(ac_pos), H / 2), normal="-x")
+        self.dc_frame = Datum.frame(at=(out_end * L / 2, across(dc_pos), H / 2), normal="+x" if out_end > 0 else "-x")
+        peak = None if s.peak is None else s.amps * s.peak[0] / 100 * A
+        where = s.origin.title if s.origin is not None else (s.source or "your SupplySpec")
+        window, _, high = SUPPLY_AC.get(_series(s.name), ((90, 264), None, "assumed: the Mean Well family's"))
+        barrier = socket("MW_BARRIER")
+        self.port("dc_out", self.dc_frame, hardware=barrier,
+                  power=Power.out(s.volts * V, s.amps * A, peak=peak, source=f"{where}: rated at its output port"))
+        self.port("ac_in", self.ac_frame, hardware=barrier,
+                  power=Power.into((window[0] * V, window[1] * V), ac=True,
+                                   source=f"{where}: its AC input window, the low end its low-line curve's first "
+                                          f"point, the 264V top {high}"))
+
+
+# the three catalogue drivers' base holes (x from one end, y from one long edge), DM556_OUTLINE's Figure 1: 112 apart
+# lengthwise (centred on the 118: assumed), rows 25.3 and 47.8 from one long edge (the drawing's)
+DRIVER_HOLES = (((3.0, 25.3), (3.0, 47.8), (115.0, 25.3), (115.0, 47.8)), DM556_OUTLINE)
+DRIVER_P2 = 5.08  # mm: BLOCK_508_DEVICE's pitch (assumed by W3 Task 2)
+
+
+class StepperDriver(Part):
+    """A stepper driver (`StepperDriver("DM556")`; `aicad catalog stepper driver`): its outline box, origin at its base's
+    centre. Ports: `mount` (its four Ø3.5 base holes, 112 apart and 22.5 across, as Figure 1 draws them, through the
+    box for M3 from above: the ears' thickness is not drawn, so the box's height stands for it; the recommended side
+    slots are not modelled), `dc_in` (`Power.into(volts, feeds=("motor",), share=0.67)`: Gecko's ceiling of the motor's
+    current), `motor` (`Power.out(None, <its peak current>, set_by="motor")`: the motor's own current, within its
+    range), both on its P2 block (`BLOCK_508_DEVICE`), and `control` (`Power.signal("in", form="logic")`: P1). The blocks
+    sit on its -y long side at mid-height, P2 toward +x, P1 toward -x (assumed). Its material weighs its row's mass;
+    a row with none weighs as a board's envelope (assumed)."""
+
+    process = "none"
+    spec: DriverSpec = driver("DM556")
+
+    def __init__(self, name=None, **params):
+        if name is not None:
+            params["spec"] = driver(name)
+        super().__init__(**params)
+
+    @property
+    def material(self) -> str:
+        return _box_material(self, self.spec.mass)
+
+    def own_density(self, name: str):
+        return _box_density(self, name, self.spec.mass)
+
+    def build(self):
+        s = self.spec
+        L, W, H = _sized(self, "size", "size=(118, 75.5, 34)")
+        self.body = Box(L, W, H)
+        if s.holes is not None:
+            if s.holes == (112, 22.5):  # the catalogue's drawing (DM556, DM556T, DM542T)
+                pts = [((x - L.value / 2), (y - W.value / 2)) for x, y in DRIVER_HOLES[0]]
+            else:  # your own: its spacing, centred (assumed)
+                pts = [(u * s.holes[0] / 2, v * s.holes[1] / 2) for u in (-1, 1) for v in (-1, 1)]
+            self.mount_holes = Holes(_maker_holes(M3, 3.5 * mm), at=[xyz(x=x * mm, y=y * mm) for x, y in pts]
+                                     ).through(self.body.top)
+            self.port("mount", self.mount_holes, face=self.body.bottom, hardware=M3)
+        else:
+            self.port("mount", self.body.bottom)
+        p2 = [L.value / 2 - 30 + i * DRIVER_P2 for i in range(6)]  # +Vdc, GND, A+, A-, B+, B-
+        self.dc_frame = Datum.frame(at=((p2[0] + p2[1]) / 2 * mm, -W / 2, H / 2), normal="-y")
+        self.motor_frame = Datum.frame(at=(sum(p2[2:]) / 4 * mm, -W / 2, H / 2), normal="-y")
+        self.control_frame = Datum.frame(at=(-L / 4, -W / 2, H / 2), normal="-y")
+        where = s.origin.title if s.origin is not None else (s.source or "your DriverSpec")
+        block = socket(s.socket)
+        self.port("dc_in", self.dc_frame, hardware=block,
+                  power=Power.into((s.volts[0] * V, s.volts[1] * V), feeds=("motor",), share=s.share,
+                                   source=f"{where}; share {s.share:g}: Gecko's ceiling of the motor's current"))
+        self.port("motor", self.motor_frame, hardware=block,
+                  power=Power.out(None, s.amps[1] * A, set_by="motor",
+                                  source=f"{where}: {s.amps[0]:g} to {s.amps[1]:g}A peak, set by its switches"))
+        self.port("control", self.control_frame,
+                  power=Power.signal("in", form="logic", source=f"{where}: P1, PUL/DIR/ENA (opto inputs)"))
+
+
+class SpeedController(Part):
+    """A spindle's speed controller (`SpeedController("KIT_GOVERNOR_500W")`; `aicad catalog governor`): its outline box
+    (the kit governor's is assumed: GOVERNOR_SIZE), origin at its base's centre. Ports on its -x end at mid-height
+    (assumed): `ac_in` (`Power.into(window, ac=True)`, a mains-in governor) or `dc_in` (`Power.into(window,
+    feeds=("spindle",), share=1.0)`: assumed, a PWM board draws at most its load's current), `spindle` (`Power.out(
+    <its top volts>, amps)`), and `control` (`Power.signal("in", form="analog", volts=10*V)`: 0 to 10V) where it takes
+    an external input (a knob-only board has none). `mount`: its base (no holes are published). No catalogue socket
+    is named for its terminals. Its material weighs its row's mass, else a board's envelope (assumed)."""
+
+    process = "none"
+    spec: ControllerSpec = controller("KIT_GOVERNOR_500W")
+
+    def __init__(self, name=None, **params):
+        if name is not None:
+            params["spec"] = controller(name)
+        super().__init__(**params)
+
+    @property
+    def material(self) -> str:
+        return _box_material(self, self.spec.mass)
+
+    def own_density(self, name: str):
+        return _box_density(self, name, self.spec.mass)
+
+    def build(self):
+        s = self.spec
+        L, W, H = _sized(self, "size", "size=(145, 91, 41)")
+        self.body = Box(L, W, H)
+        self.port("mount", self.body.bottom)
+        where = s.origin.title if s.origin is not None else (s.source or "your ControllerSpec")
+        window = (s.volts_in[0] * V, s.volts_in[1] * V)
+        self.in_frame = Datum.frame(at=(-L / 2, -W / 4, H / 2), normal="-x")
+        self.spindle_frame = Datum.frame(at=(-L / 2, 0 * mm, H / 2), normal="-x")
+        if s.ac_in:
+            self.port("ac_in", self.in_frame, power=Power.into(window, ac=True, source=f"{where}: mains in"))
+        else:
+            self.port("dc_in", self.in_frame,
+                      power=Power.into(window, feeds=("spindle",), share=1.0,
+                                       source=f"{where}; share 1.0 assumed: a PWM board draws at most its load's "
+                                              f"current"))
+        self.port("spindle", self.spindle_frame,
+                  power=Power.out(s.volts_out[1] * V, s.amps * A,
+                                  source=f"{where}: {s.volts_out[0]:g} to {s.volts_out[1]:g}V, {s.amps:g}A"))
+        if "0-10V" in s.control:
+            self.control_frame = Datum.frame(at=(-L / 2, W / 4, H / 2), normal="-x")
+            self.port("control", self.control_frame,
+                      power=Power.signal("in", form="analog", volts=10 * V, source=f"{where}: {s.control}"))
+
+
+__all__ = ["CASE_TOPS", "LimitSwitch", "PowerSupply", "SpeedController", "StepperDriver", "SwitchActuator",
+           "SwitchCase", "SwitchGeometry", "switch_geometry"]

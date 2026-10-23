@@ -6,6 +6,7 @@ import math
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder
 from aicad.core.part import Part
+from aicad.core.power import Power
 from aicad.core.units import Length, Quantity, mm, require
 from aicad.errors import caller_source
 from aicad.parts.data import PartError, _plain, check_size
@@ -21,7 +22,8 @@ class Spindle(Part):
     and else a parameter: measure yours (no maker of a 52, 65 or 80mm spindle or a Makita or DeWalt publishes it; a
     wrong one moves the tip and every Z check). Ports `clamp` (the band's lower edge on the axis, n +z: the mount's
     bore seats it), `nut` (the nut's face on the axis, n -z: `joint(self.spindle.nut, self.cutter.nut)` puts a cutter
-    in its collet), `top`, `lead` (W1: where its cable leaves, its top on the axis, n +z, typical: a `Cable`'s end).
+    in its collet), `top`, `lead` (W1: where its cable leaves, its top on the axis, n +z, typical: a `Cable`'s end;
+    W3: `power=Power.into(volts, watts=power_in)` where its spec gives `volts`).
     A cutter's shank sits inside its nose by design: no no_interference between them. R2: `stiffness=` its nose's
     radial stiffness, collet included (`stiffness=2*N/um`: no maker publishes one, so `tip_ok` names its break-even
     when it is absent), `bore=` how deep a shank may go past its collet into its shaft (a cutter set deeper is refused
@@ -116,7 +118,10 @@ class Spindle(Part):
         self.port("clamp", self.clamp_frame, hardware=s)
         self.port("nut", self.nut_frame)
         self.port("top", self.top_frame)
-        self.port("lead", self.lead_frame)
+        # W3: its winding's volts and rated power where its spec gives the volts (a spec without draws nothing)
+        power = None if s.volts is None else Power.into(
+            _plain(s.volts), watts=_plain(s.power_in), source=f"{s.name}: {s.volts.value:g}V, {s.power_in.value:g}W")
+        self.port("lead", self.lead_frame, power=power)
 
 
 class EndMill(Part):

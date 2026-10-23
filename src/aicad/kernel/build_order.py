@@ -6,8 +6,11 @@ children go on, planned by greedy disassembly read backwards and verified.
   way out: R2 §7, Whitney's subset rule), so a part that passed is not tested again until it is picked (memo), and
   its step is run again at the pick only when what is off changed since it passed (a pick that fails then is dropped,
   never trusted: the monotonicity guard); a part that failed is tested again only once one of the parts its failure
-  named is off (lazy: the directional blocking graph). Before the plan says nothing comes off, every part still on is
-  tested again, so a lazy skip never makes a stuck verdict.
+  named is off (lazy: the directional blocking graph). Each round tests the parts in tie-break order and takes the
+  first that comes off, which is the least of those that would: the parts after it are not tested that round (a
+  support that comes off early would be swept for nothing: the router's rails slid 500mm along their bed in the first
+  round and came off last). Before the plan says nothing comes off, every part still on is tested again, so a lazy
+  skip never makes a stuck verdict.
 - **The step** (`try_off`) is `kernel.states.verify`'s loop body for one child with the parts already off given: its
   own fastening screws reached (each with its own tool, at one of the positions at least), a straight way out (F1:
   a part riding a guide only along it, swept until clear of the guide's end), the units held to it by `joint()`
@@ -74,12 +77,15 @@ class Greedy:
 
 
 def plan_greedy(kids, step, tie, order=(), keys=None, start=frozenset(), memo: bool = True,
-                lazy: bool = True) -> Greedy:
+                lazy: bool = True, before=None) -> Greedy:
     """Greedy disassembly of `kids` (names): `step(kid, left) -> Try` takes `kid` off with `left` (keys) off already;
     `tie(kid, remaining) -> sortable` the tie-break among those that come off (the least first; `remaining` the
     children still on); `order` children in the order they go on (the latest-listed still on comes off first);
-    `keys` each child's own keys (default: its name); `start` the keys off before any (cables). See the module's
-    docstring for memo, lazy and the monotonicity guard."""
+    `keys` each child's own keys (default: its name); `start` the keys off before any (cables); `before` `{kid:
+    kids}` tested ahead of it each time it is (a rider's host: its step may free the rider). Each round tests the
+    children in tie-break order and takes the first that comes off: the least of those that do, the rest not
+    stepped. See the module's docstring for memo, lazy and the monotonicity guard."""
+    before = before or {}
     keys = {k: frozenset([k]) for k in kids} if keys is None else {k: frozenset(keys[k]) for k in kids}
     cand = sorted(kids)
     listed = [k for k in order if k in keys]
@@ -117,10 +123,28 @@ def plan_greedy(kids, step, tie, order=(), keys=None, start=frozenset(), memo: b
         remaining = frozenset(cand)
         nxt = next((k for k in reversed(listed) if k in remaining), None)
         allowed = [k for k in cand if k not in listed or k == nxt]
-        ok_now = [k for k in allowed if test(k).ok]
-        if not ok_now:  # before saying none comes off: every one on run again with what is off now (lazy is a guess)
-            ok_now = [k for k in allowed if test(k, force=True).ok]
-        if not ok_now:
+
+        def scan(force: bool):
+            """The first in tie-break order that comes off, each tested in turn (those after it not at all: the pick
+            is the least that comes off), `before`'s parts tested ahead of it; scanned again while a step's side
+            effect (a rider freed) changes the order."""
+            while True:
+                ranked = sorted(allowed, key=lambda k: (k != nxt, tie(k, remaining), k))
+                found = None
+                for k in ranked:
+                    for h in before.get(k, ()):
+                        if h in remaining and h in allowed:
+                            test(h, force)
+                    if test(k, force).ok:
+                        found = k
+                        break
+                if sorted(allowed, key=lambda k: (k != nxt, tie(k, remaining), k)) == ranked:
+                    return found
+
+        pick = scan(False)
+        if pick is None:  # before saying none comes off: every one on run again with what is off now (lazy is a guess)
+            pick = scan(True)
+        if pick is None:
             others = [k for k in cand if k not in allowed and test(k, force=True).ok]
             if others and nxt is not None:
                 i = listed.index(nxt)
@@ -128,7 +152,6 @@ def plan_greedy(kids, step, tie, order=(), keys=None, start=frozenset(), memo: b
             else:
                 out.stuck = {k: failed.get(k) or test(k, force=True) for k in cand}
             return out
-        pick = min(ok_now, key=lambda k: (k != nxt, tie(k, remaining), k))
         when, r = passed[pick]
         if when != left:  # what is off changed since it passed: its step as taken now (its companions now)
             out.reruns += 1
@@ -517,7 +540,7 @@ def plan_order(node, decl, profile, declared=None) -> tuple:
 
     start = ctx.cables | frozenset(u for k in last for u in S._keys(node, kids[k].part, ctx.decl))
     riders = _riders(node, ctx.g, keys, start)
-    found = plan_greedy(sorted(cand), step, tie, order, keys, start)
+    found = plan_greedy(sorted(cand), step, tie, order, keys, start, before={k: (h,) for k, h in riders.items()})
     seconds = time.perf_counter() - started
     for i, (k, r, comps) in enumerate(found.off):  # the riders that came with it (joint() alone)
         found.off[i] = (k, r, sorted({*comps, *(j for j in riders if j not in freed and keys[j] <= r.gone)}))

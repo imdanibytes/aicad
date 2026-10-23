@@ -117,6 +117,34 @@ def test_order_is_kept_or_broken_where_it_breaks(rel, data):
         assert not _keepable(kids, blocks, order), (order, blocks)  # broken only where no disassembly keeps it
 
 
+@settings(deadline=None)
+@given(relations())
+def test_the_plan_is_the_plain_greedy_ones(rel):
+    """Memo, lazy and the scan in tie order change only how often the step runs, never the plan: it is the greedy
+    one that runs every step each round and takes the least by the tie-break."""
+    kids, blocks, vols, supports = rel
+    found, _ = _run(kids, blocks, vols, supports)
+    off, plain = set(), []
+    while len(off) < len(kids):
+        free = [k for k in kids if k not in off and blocks[k] <= off]
+        if not free:
+            break
+        pick = min(free, key=lambda k: (k in supports, vols[k], k))  # `_run`'s tie-break
+        plain.append(pick)
+        off.add(pick)
+    assert [k for k, _, _ in found.off] == plain, (found.off, plain)
+
+
+def test_a_part_the_tie_break_puts_later_is_not_stepped_while_an_earlier_one_comes_off():
+    """Three free parts: each is stepped once, when it is the next off (the support last), never before: a step that
+    passes but is not taken is a sweep wasted (the router's rails slid 500mm along their bed in the first round, and
+    came off last)."""
+    kids, blocks = ["a", "b", "s"], {"a": frozenset(), "b": frozenset(), "s": frozenset()}
+    found, log = _run(kids, blocks, {"a": 1, "b": 2, "s": 1}, {"s"})
+    assert [k for k, _, _ in found.off] == ["a", "b", "s"]
+    assert [k for k, _ in log] == ["a", "b", "s"] and found.calls == 3, log
+
+
 def _keepable(kids, blocks, order) -> bool:
     """Whether some disassembly takes every part off with `order`'s parts latest-listed first (a search of every
     set of parts off)."""

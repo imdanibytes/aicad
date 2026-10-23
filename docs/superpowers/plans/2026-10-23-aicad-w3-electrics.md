@@ -1287,3 +1287,9 @@ Found while planning; not in W3:
   - **the base's room:** the bay must fit the base's footprint without a fifth foot; if it cannot, the bay moves before the base grows, and the 49.5kg and feet pins move with the reason;
   - **the LRS-350's M4 L=3 holes** may trip `short-engagement` on the bay's screws: the maker's thread, allowed with its reason;
   - **Z's switch cable through X's chain** moves X's chain-fill pins.
+
+## Controller's notes after Task 3 (2026-10-23)
+
+- **The cloud environment's network policy denies the maker hosts** (meanwell.com, leadshine.com, omc-stepperonline.com, mouser, farnell, reichelt: CONNECT 403), and WebFetch returns a PDF's text only, so no drawing or curve can be read by eye here. Values that need one stay unread and labelled; nothing is made up to fill them.
+- **An unread derating curve is a link `electrics_ok` can't rate.** `SupplySpec.derate` keeps Task 3's behaviour (1.0 up to the maker's working-range maximum, labelled "derating not read"), and Task 7's `rated` rule counts each such supply as one unrated link, listed with what is missing. So `rated="all"` fails while a curve is unread: the router states `rated="all"` only if its supplies' curves are read; otherwise it states the default and the Outcome lists the gap.
+- **A driver with no published outline** (DM556, DM556T, DM542T) is built by Task 4 from an envelope labelled assumed (the bay needs a body to place and screw down), its holes likewise, each on a Source of kind `assumed` naming that the maker's drawing was unreachable. The BOM and `GAPS.md` carry it.

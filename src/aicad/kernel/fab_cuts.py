@@ -6,7 +6,8 @@ row for each crimp contact the catalogue names.
   maker's `end_min` to `end_max` (`fab-rail-end` outside them);
 - ball screws: each end's journal by THK's shape (`BallScrewSpec.ends()`) and the `EndSupport` that touches it;
 - extrusions: each end's taps from `Extrusion.ends`, and any other `Holes` feature as an access hole;
-- drag chains: their links; any other part with a `length`: its length. The stock length a part is cut from is in no
+- drag chains: their links; belts: their length to buy (`fab_bom.belt_length`); any other part with a `length`: its
+  length. The stock length a part is cut from is in no
   spec yet: each row says "gap: see GAPS.md" and has a `Gap` of its own.
 
 `ids` maps a BOM designation ("MGN12 rail 500mm") to its C id (`fab_bom.bom_rows`' stock rows). A value the catalogue
@@ -17,7 +18,7 @@ from aicad.core.units import Quantity
 from aicad.diagnostics import WARNING, Diagnostic
 from aicad.fab.gaps import Gap
 from aicad.fab.tables import CutRow
-from aicad.kernel.fab_bom import _designation, _leaves, _words
+from aicad.kernel.fab_bom import _designation, _leaves, _words, belt_length
 
 ROUND = 3  # mm: end distances and lengths to a thousandth
 
@@ -197,6 +198,7 @@ def cut_rows(result, ids, profile) -> tuple[list[CutRow], list[Diagnostic], list
     from aicad.kernel.cable_export import _records
     from aicad.parts.ballscrews import BallScrew
     from aicad.parts.frame import DragChain, Extrusion
+    from aicad.kits.mech.belt import Belt
     from aicad.parts.linear import Rail
     from aicad.process import machined, process_of
 
@@ -207,19 +209,28 @@ def cut_rows(result, ids, profile) -> tuple[list[CutRow], list[Diagnostic], list
         if process_of(part, profile).value != "none" or machined(part, profile) or is_cable(part):
             continue
         length = getattr(part, "length", None)
+        belt = belt_length(node, parent)
+        if belt is not None:
+            desig = f"{_designation(part)} {_words(type(part).__name__)} {belt:g}mm{' loop' if part.closed else ''}"
+            groups.setdefault(desig, []).append((node, parent, belt))
+            continue
         if not isinstance(length, Quantity):
             continue
         desig = f"{_designation(part)} {_words(type(part).__name__)} {length.value:g}mm"
-        groups.setdefault(desig, []).append((node, parent))
+        groups.setdefault(desig, []).append((node, parent, length.value))
     rows, diags, gaps, access, cache = [], [], [], [], {}
     for desig, members in groups.items():
-        node, parent = members[0]
-        part, length = node.part, node.part.length
+        node, parent, length = members[0]
+        part = node.part
         count = f"x {len(members)}" if len(members) > 1 else ""
         a = b = ""
         stock = None
-        shown = _g(length.value)
-        if isinstance(part, Rail):
+        shown = _g(length)
+        if isinstance(part, Belt):  # F1 Task 11: an open belt clamped at both ends, a closed one a loop
+            a = b = "" if part.closed else "clamped: its engagement in the length"
+            if part.closed:
+                stock = "a closed loop of its pitch length"
+        elif isinstance(part, Rail):
             a, b = _rail(node, desig, count, gaps, diags)
         elif isinstance(part, BallScrew):
             a, b = _screw(node, parent, cache)
@@ -227,7 +238,7 @@ def cut_rows(result, ids, profile) -> tuple[list[CutRow], list[Diagnostic], list
             a, b = _extrusion(node, gaps)
             access += _access(node, desig, ids, count)
         elif isinstance(part, DragChain):
-            shown = f"{part.links} links ({_g(length.value)}mm)"
+            shown = f"{part.links} links ({_g(length)}mm)"
             stock = "links of its spec"
         if stock is None:  # no spec gives the stock length a part is cut from: a gap, never a silent blank
             stock = "gap: see GAPS.md"

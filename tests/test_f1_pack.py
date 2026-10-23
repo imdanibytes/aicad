@@ -314,6 +314,19 @@ def test_a_clip_screws_length_to_suit_is_a_gaps_line_with_its_fix(tmp_path):
     assert "reach and build_order do not see clip screws yet" in gaps, gaps
 
 
+def test_a_clip_screws_gap_names_the_clips_spec(tmp_path):
+    """F1 Task 11 (the router's pack against the plan's test): the gap said "its clip's base thickness" and never
+    which clip, so a reader could not tell which `ClipSpec(base=)` fills it."""
+    from tests.test_f1_screws import Clipped
+
+    result = build(Clipped(), deferred=True)
+    out = export(result, "fab", out_dir=tmp_path)
+    assert "error" not in out, out
+    gaps = (tmp_path / "fab" / "GAPS.md").read_text()
+    assert "(HT_MB4A): length to suit, HT_MB4A's base thickness at its hole is unpublished" in gaps, gaps
+    assert "ClipSpec(base=<its thickness at the hole>) on HT_MB4A" in gaps, gaps
+
+
 def test_every_gap_a_writer_returns_reaches_gaps_md(pack):
     from aicad.kernel.fab_bom import bom_build
     from aicad.kernel.fab_cuts import cut_rows
@@ -422,3 +435,27 @@ def test_the_readme_claims_a_cable_cut_list_only_when_there_is_one(pack, tmp_pat
     monkeypatch.setattr("aicad.kernel.fab_cuts.cables_tsv", lambda *a, **k: "")
     export(result, "fab", out_dir=tmp_path)
     assert "no cables in this model" in (tmp_path / "fab" / "README.md").read_text()
+
+
+def test_a_model_with_no_machined_part_says_it_has_no_hole_tables(tmp_path):
+    """F1 Task 11 (the plotter's pack): the README listed `holes/` and its tables where no part is machined and no
+    `holes/` is written; it now says there are none."""
+
+    class Printed(Part):
+        process = "fdm"
+        material = "petg"
+
+        def build(self):
+            self.body = Box(20 * mm, 20 * mm, 5 * mm)
+
+    class Kit(Assembly):
+        def build(self):
+            self.a = Printed()
+            self.b = Printed().at(0 * mm, 0 * mm, 5 * mm)
+
+    result = build(Kit(), deferred=True)
+    out = export(result, "fab", out_dir=tmp_path)
+    assert "error" not in out, out
+    readme = (tmp_path / "fab" / "README.md").read_text()
+    assert not (tmp_path / "fab" / "holes").exists()
+    assert "`holes/`" not in readme.split("no hole tables")[0] and "no machined part in this model" in readme, readme

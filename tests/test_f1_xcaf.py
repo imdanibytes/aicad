@@ -198,3 +198,32 @@ def _leaf_nodes(b):
 def _err(a, b) -> float:
     from aicad.kernel.xcaf import trsf_err
     return trsf_err(a, b)
+
+
+def test_two_cables_of_one_spec_on_different_routes_are_two_products(tmp_path):
+    """F1 Task 11 (the router's and the plotter's packs): with a build cache, a cable's (or a belt's) key is its
+    declaration's, the same for two cables of one spec, so `_same_body` called them alike and the assembly STEP drew
+    Y's cable with X's body (both 23840.8mm³ read back). Each is now its own product, read back at its own volume."""
+    from aicad.cache import BuildCache
+    from aicad.kernel.export import _same_body, volume_props
+    from aicad.parts import Cable
+    from tests.mech.test_w1_body import Stub
+
+    back = type("Back", (Stub,), {"n": "-x"})
+
+    class Two(Assembly):
+        def build(self):
+            self.a, self.b = Stub(), back().at(100 * mm, 0 * mm, 0 * mm)
+            self.c, self.d = Stub().at(0 * mm, 50 * mm, 0 * mm), back().at(250 * mm, 50 * mm, 0 * mm)
+            self.one = Cable("CF9_4X05", ends=(self.a.end, self.b.end))
+            self.two = Cable("CF9_4X05", ends=(self.c.end, self.d.end))
+
+    r = build(Two(), checks=False, cache=BuildCache.for_root(tmp_path))
+    one, two = r.built.children["one"], r.built.children["two"]
+    assert one.key is not None and one.key == two.key  # the declaration's key, the same for both
+    assert not _same_body(one, two)
+    stats = write_xcaf(r.built, {"two.one": "C01 CF9_4X05 cable", "two.two": "C01 CF9_4X05 cable"},
+                       tmp_path / "two.step", r.profile)
+    assert ("C01 CF9_4X05 cable", 2) not in stats.shared, stats
+    vols = {n: round(volume_props(c.local_body.shape).Mass(), 1) for n, c in (("one", one), ("two", two))}
+    assert vols["one"] != vols["two"], vols

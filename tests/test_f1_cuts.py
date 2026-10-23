@@ -92,3 +92,23 @@ def test_a_contact_needs_its_source_and_a_source_needs_its_contact():
     with pytest.raises(PartError, match="contact="):
         dataclasses.replace(JST_XH, contact_source=src)
     assert dataclasses.replace(JST_XH, contact="X-1", contact_source=src).contact == "X-1"
+
+
+def test_a_belt_is_bought_by_its_length_in_the_bom_and_the_cut_list():
+    """F1 Task 11 (the plotter's pack): a belt was a bought row, `GT2_6` x 2 with no length, and no cut row; and the
+    assembly STEP drew every belt of one name with the first one's band. An open belt is stock by its length to cut
+    (belt_ok's: its path and both clamps' engagement), a closed loop by its pitch length, each a cut-list row."""
+    from aicad.kernel.fab_bom import bom_build
+    from tests.mech.test_belt import Axis, Loop
+
+    for model, desig, ends, stock in ((Axis(), "GT2_6 belt 634mm", "clamped: its engagement in the length",
+                                       "gap: see GAPS.md"),
+                                      (Loop(), "GT2_6 belt 240mm loop", "", "a closed loop of its pitch length")):
+        r = build(model, checks=False)
+        bom = bom_build(r, r.profile)
+        [row] = [x for x in bom.rows if x.designation.startswith("GT2_6")]
+        assert (row.kind, row.designation, row.qty) == ("stock", desig, 1), row
+        rows, _, gaps = cut_rows(r, {desig: row.id}, r.profile)
+        [cut] = [x for x in rows if x.designation == desig]
+        assert (cut.id, cut.end_a, cut.end_b, cut.stock) == (row.id, ends, ends, stock), cut
+        assert bool([g for g in gaps if desig in g.what]) == (stock == "gap: see GAPS.md"), gaps

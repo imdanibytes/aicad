@@ -982,6 +982,18 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Upstream:** no (OCP's binding, not OCCT's C++).
 - **Repro test:** `tests/occt/test_occt_068.py`: `hasattr(OCP.TDF, "TDF_LabelSequence")` is False; `GetColor` by a coloured product's label raises `TypeError`, by its shape reads (0.2, 0.4, 0.6).
 
+### OCCT-069: OCP 8.0.1's `Bnd_Box.Get()` cannot return: `Bnd_Box::Limits` is not bound
+
+- **Operation / API:** OCP's binding of `Bnd_Box::Get()`, which in OCCT 8 returns a `Bnd_Box::Limits` struct.
+- **Class:** misleading error (`TypeError`).
+- **Symptom:** `box.Get()` raises `TypeError: Unable to convert function return value to a Python type! The signature was (self: OCP.OCP.Bnd.Bnd_Box) -> Bnd_Box::Limits` on any box, here a 1 x 2 x 3 `BRepPrimAPI_MakeBox` read by `BRepBndLib.AddOptimal_s`. `CornerMin()` and `CornerMax()` read the same limits.
+- **Trigger:** F1 Task 11: `tests/test_f1_router.py` reading a shop-frame part's extent from its STEP.
+- **aicad's handling:** none needed: every box read under `src/aicad` already uses `CornerMin()` and `CornerMax()` (`kernel/states.py`, `kernel/lint.py`, `kernel/access.py`), and so does the test.
+- **Status:** handled (avoided).
+- **Found:** F1 Task 11 (2026-10-23).
+- **Upstream:** no (OCP's binding, not OCCT's C++).
+- **Repro test:** `tests/occt/test_occt_069.py`: `Get()` raises the `TypeError` naming `Bnd_Box::Limits`; `CornerMin()`, `CornerMax()` read (0, 0, 0) to (1, 2, 3).
+
 ---
 
 ## Quirks that are handled and not defects
@@ -1062,3 +1074,4 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-066 | `STEPCAFControl_Writer` writes the colour block in a pointer order that differs between processes | nondeterminism | handled | `test_occt_066.py` (aicad's guard: `tests/test_f1_xcaf.py`, `tests/test_fuzz_f1_xcaf.py`) |
 | OCCT-067 | A compound product's colour reads back on its solids, not the compound (aicad-level: aicad read the compound) | wrong result (silent) | handled (aicad-level) | `test_occt_067.py` (aicad's guard: `kernel/xcaf.py` `_colour_leaves`) |
 | OCCT-068 | OCP 8.0.1 binds `ColorTool.GetColor` for a shape only; no `TDF_LabelSequence` in `OCP.TDF` | misleading error | handled | `test_occt_068.py` |
+| OCCT-069 | OCP 8.0.1's `Bnd_Box.Get()` cannot return (`Bnd_Box::Limits` unbound) | misleading error | handled (avoided) | `test_occt_069.py` |

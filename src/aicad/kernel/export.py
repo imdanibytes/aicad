@@ -292,8 +292,12 @@ def _same_body(a, b) -> bool:
     overlap, as modelled, is the whole of either (instances cut alike by
     their own Cuts). In doubt (the overlap fails), not alike: the instance
     gets its own file. Volume and box alone are not enough: a notch on +x
-    and one on -x match both."""
-    if a.key is not None and a.key == b.key:
+    and one on -x match both. A part whose body its assembly solves after
+    placing it (a cable, a belt: `solved_by_owner`) is compared by its body
+    alone: its cache key is its declaration's, the same for two cables of
+    one spec on different routes (F1 Task 11: the pack's assembly STEP drew
+    Y's cable with X's body)."""
+    if a.key is not None and a.key == b.key and not getattr(type(a.part), "solved_by_owner", False):
         return True
     sa, sb = a.local_body.shape, b.local_body.shape
     va, vb = volume_props(sa).Mass(), volume_props(sb).Mass()

@@ -5,7 +5,7 @@
 - bought parts: one row per designation (the spec's name, or its model), and the `buy` records' rows; a part that
   comes with another (`supplied_with`: a ball nut on its screw) names it in `comes_with`;
 - fasteners: `fab_screws`' rows, a zero row where a kind is absent, what a bought part brings as `comes_with` rows;
-- stock by length: rails, ball screws, chains and extrusions by their length; cables by the metre (or by their given
+- stock by length: rails, ball screws, chains and extrusions by their length, belts by theirs; cables by the metre (or by their given
   length) from `cables_ok`'s records, a gap where the build ran no checks.
 
 Kernel: it reads the evaluated build (`aicad.fab.bom` is the pure side)."""
@@ -15,7 +15,7 @@ from dataclasses import dataclass, field, replace
 from aicad.core.units import Quantity
 from aicad.fab.bom import Row, ids
 from aicad.fab.gaps import Gap
-from aicad.kernel.fab_screws import WASHERS, _short, clip_screws, fasteners, screw_rows, supplied_rows
+from aicad.kernel.fab_screws import WASHERS, _clips, _short, clip_screws, fasteners, screw_rows, supplied_rows
 
 NO_SOURCE = "your own (no source given)"
 NO_SPEC = "no spec: the part's own model"
@@ -144,6 +144,19 @@ def _cable_records(result) -> dict:
         return {}
 
 
+def belt_length(node, parent) -> float | None:
+    """A `mech.Belt`'s length to buy (mm), solved in its assembly (`parent`) as placed: an open belt's cut (its path
+    and both clamps' engagement, in whole teeth: `Solved.purchase`, belt_ok's), a closed loop's pitch length; None for
+    any other part. F1 Task 11: a belt is bought by its length, so it is a stock row and a cut-list row."""
+    from aicad.kits.mech.belt import Belt
+
+    if not isinstance(node.part, Belt) or parent is None:
+        return None
+    from aicad.kernel.belts import solve_belt
+
+    return round(solve_belt(parent, node.part).purchase, 1)
+
+
 def _bought(root, leaves, result, profile):
     """`(bought rows, stock rows, host of each, where each bought part is)`: the drawn bought parts grouped by
     designation, a part with a `length` (rail, ball screw, chain, extrusion) as stock by that length, cables by the
@@ -193,7 +206,15 @@ def _bought(root, leaves, result, profile):
             continue
         length = getattr(part, "length", None)
         base = _designation(part)
-        if isinstance(length, Quantity):
+        belt = belt_length(node, parent)
+        if belt is not None:  # a belt by its length: an open one cut from a reel, a closed loop as one
+            loop = node.part.closed
+            name = f"{base} {_words(type(part).__name__)} {belt:g}mm{' loop' if loop else ''}"
+            key = ("stock", name)
+            entry = stock.setdefault(key, {"name": name, "unit": "each", "qty": 0, "labels": [], "part": part,
+                                           "note": "" if loop else "open: its path and both clamps' engagement",
+                                           "stock": "a closed loop" if loop else "cut to length"})
+        elif isinstance(length, Quantity):
             name = f"{base} {_words(type(part).__name__)} {length.value:g}mm"
             key = ("stock", name)
             entry = stock.setdefault(key, {"name": name, "unit": "each", "qty": 0, "labels": [], "part": part,
@@ -262,12 +283,15 @@ def _fastener_rows(root, profile):
     row for the screws and the washers a model lacks; `screws` and `clips` the `ScrewRow`s they came from."""
     screws, gaps = screw_rows(root, profile)
     clips = clip_screws(root)
+    specs = {clip.path: clip.spec.name for clip, _ in _clips(root)}  # F1 Task 11: the gap names the clip's spec
     for c in clips:
         if c.length is None:
-            gaps.append(Gap(_short(root, c.path_a), f"{c.screw.name} screw of {_short(root, c.path_a)}: length to "
-                                                   f"suit, its clip's base thickness is unpublished; reach and "
-                                                   f"build_order do not see clip screws yet, so it is reached by hand",
-                            "ClipSpec(base=<its thickness at the hole>) gives it a stock length by rule C"))
+            spec = specs.get(c.path_a, "its clip")
+            gaps.append(Gap(_short(root, c.path_a), f"{c.screw.name} screw of {_short(root, c.path_a)} ({spec}): "
+                                                   f"length to suit, {spec}'s base thickness at its hole is "
+                                                   f"unpublished; reach and build_order do not see clip screws yet, "
+                                                   f"so it is reached by hand",
+                            f"ClipSpec(base=<its thickness at the hole>) on {spec} gives it a stock length by rule C"))
     found = fasteners(screws, clips, supplied_rows(root))
     rows, comes = [], []
     if not any(f.head is not None for f in found):

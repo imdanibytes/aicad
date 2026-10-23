@@ -238,7 +238,7 @@ def _joined_screw_ids(bom, made, screw_ids: dict) -> dict:
     return out
 
 
-def _readme(root_path: str, head: dict, has_cables: bool) -> str:
+def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True) -> str:
     cables = ("cables: `cuts.tsv` and `cuts.md` carry W1's cable cut list with BOM ids; the harness is `aicad export "
               "FILE --format cables`" if has_cables else
               "no cables in this model: no cable block in cuts")
@@ -252,8 +252,9 @@ def _readme(root_path: str, head: dict, has_cables: bool) -> str:
                         "printed one, named by BOM id"),
              (f"{root_path}.step", "the whole machine as an XCAF assembly STEP: products named by BOM id, an instance "
                                    "per placement, colour by process"),
-             ("holes/", "one hole table (CSV) per machined part, named like its file"),
-             ("holes.md", "the hole tables for people, a section per part"),
+             *([("holes/", "one hole table (CSV) per machined part, named like its file"),
+                ("holes.md", "the hole tables for people, a section per part")] if has_holes else
+               [("holes.md", "no machined part in this model: no hole tables, and no `holes/`")]),
              ("cuts.tsv", "what is bought by length and how each end is machined, the cables' cut list after it"),
              ("cuts.md", "the same for people"),
              ("build-order.md", "the numbered, verified build order")]
@@ -341,7 +342,7 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         _write(tmp / "bom.json", bom_json(bom.rows, head).encode())
         _write(tmp / "GAPS.md", gaps_md(gaps, allowed).encode())
         has_cables = bool(cable_text.strip())
-        _write(tmp / "README.md", _readme(root_path, head, has_cables).encode())
+        _write(tmp / "README.md", _readme(root_path, head, has_cables, bool(sections)).encode())
         aside = None
         if final.exists():  # the old pack is renamed aside, not deleted, until the new one is in place
             aside = final.with_name(f".fab-old-{os.getpid()}-{time.monotonic_ns()}")

@@ -1,0 +1,100 @@
+sectionproperties import: 0.61s
+
+rect 40x10 (Roark): area 400.00mm² (OCCT 400.00); today solid J 1.123e+04mm⁴; FE J 1.123e+04 (today/FE 1.000); C_w 3.429e+05mm⁶; shear centre off the centroid (-4.04e-06, 4.2e-05)mm
+   mesh         8mm²      73 el  J 11257.8  (+0.2114%)  0.053s (mesh 0.001s)
+   mesh         4mm²     156 el  J 11236.7  (+0.0230%)  0.110s (mesh 0.001s)
+   mesh         2mm²     325 el  J 11234.1  (+0.0000%)  0.267s (mesh 0.002s)
+   within 1% of the finest at mesh 8mm² (73 el, 0.053s)
+   Vlasov factor (both ends warping-restrained) at L 200/300/500/700mm: 0.820 (kL 22.2), 0.880 (kL 33.3), 0.928 (kL 55.6), 0.949 (kL 77.8)
+
+square 20x20 (Roark): area 400.00mm² (OCCT 400.00); today solid J 2.253e+04mm⁴; FE J 2.249e+04 (today/FE 1.002); C_w 8604mm⁶; shear centre off the centroid (7.79e-06, -7.65e-06)mm
+   mesh         8mm²      77 el  J 22508.7  (+0.0655%)  0.045s (mesh 0.001s)
+   mesh         4mm²     160 el  J 22497.3  (+0.0146%)  0.083s (mesh 0.001s)
+   mesh         2mm²     325 el  J 22494  (+0.0000%)  0.186s (mesh 0.001s)
+   within 1% of the finest at mesh 8mm² (77 el, 0.045s)
+   Vlasov factor (both ends warping-restrained) at L 200/300/500/700mm: 0.980 (kL 199), 0.987 (kL 298), 0.992 (kL 496), 0.994 (kL 695)
+
+round tube 20/16: area 113.06mm² (OCCT 113.10); today round J 9274mm⁴; FE J 9264 (today/FE 1.001); C_w 6.203e-22mm⁶; shear centre off the centroid (2.61e-15, -4.77e-14)mm
+   mesh     2.261mm²     439 el  J 9264  (+0.0000%)  0.309s (mesh 0.002s)
+   mesh     1.131mm²     439 el  J 9264  (+0.0000%)  0.185s (mesh 0.002s)
+   mesh    0.5653mm²     457 el  J 9264  (+0.0000%)  0.242s (mesh 0.003s)
+   within 1% of the finest at mesh 2.261mm² (439 el, 0.309s)
+
+square 20 round an 18 bore: area 145.72mm² (OCCT 145.53); today closed J 1.107e+04mm⁴; FE J 1.105e+04 (today/FE 1.002); C_w 1.958e+04mm⁶; shear centre off the centroid (6.84e-07, 9.48e-06)mm
+   mesh     2.914mm²     407 el  J 11050.7  (+0.0089%)  0.257s (mesh 0.001s)
+   mesh     1.457mm²     415 el  J 11050.2  (+0.0039%)  0.236s (mesh 0.002s)
+   mesh    0.7286mm²     470 el  J 11049.8  (+0.0000%)  0.154s (mesh 0.002s)
+   within 1% of the finest at mesh 2.914mm² (407 el, 0.257s)
+   Vlasov factor (both ends warping-restrained) at L 200/300/500/700mm: 0.957 (kL 92.2), 0.971 (kL 138), 0.983 (kL 231), 0.988 (kL 323)
+
+square tube 20x20x1.5: area 111.00mm² (OCCT 111.00); today closed J 9716mm⁴; FE J 9890 (today/FE 0.982); C_w 770.2mm⁶; shear centre off the centroid (-3.35e-05, 0.000447)mm
+   mesh      2.22mm²      64 el  J 9923.88  (+0.3387%)  0.023s (mesh 0.000s)
+   mesh      1.11mm²     128 el  J 9911.17  (+0.2101%)  0.043s (mesh 0.001s)
+   mesh     0.555mm²     286 el  J 9898.24  (+0.0795%)  0.169s (mesh 0.001s)
+   mesh    0.2775mm²     651 el  J 9890.38  (+0.0000%)  0.651s (mesh 0.002s)
+   within 1% of the finest at mesh 2.22mm² (64 el, 0.023s)
+   Vlasov factor (both ends warping-restrained) at L 200/300/500/700mm: 0.991 (kL 440), 0.994 (kL 660), 0.996 (kL 1.1e+03), 0.997 (kL 1.54e+03)
+
+angle 40x40x3: area 231.00mm² (OCCT 231.00); today open J 672.1mm⁴; FE J 682.5 (today/FE 0.985); C_w 8.469e+04mm⁶; shear centre off the centroid (-9.54, 9.54)mm
+   mesh      4.62mm²      64 el  J 687.825  (+0.7783%)  0.034s (mesh 0.001s)
+   mesh      2.31mm²     144 el  J 685.594  (+0.4515%)  0.075s (mesh 0.001s)
+   mesh     1.155mm²     322 el  J 683.051  (+0.0789%)  0.190s (mesh 0.001s)
+   mesh    0.5775mm²     631 el  J 682.513  (+0.0000%)  0.471s (mesh 0.002s)
+   within 1% of the finest at mesh 4.62mm² (64 el, 0.034s)
+   Vlasov factor (both ends warping-restrained) at L 200/300/500/700mm: 0.640 (kL 11), 0.758 (kL 16.5), 0.855 (kL 27.6), 0.896 (kL 38.6)
+
+channel 50x25x3: area 282.00mm² (OCCT 282.00); today open J 818.4mm⁴; FE J 841.4 (today/FE 0.973); C_w 6.391e+06mm⁶; shear centre off the centroid (-4.36e-05, 14.5)mm
+   mesh      5.64mm²      64 el  J 852.504  (+1.3208%)  0.026s (mesh 0.000s)
+   mesh      2.82mm²     136 el  J 847.619  (+0.7402%)  0.054s (mesh 0.001s)
+   mesh      1.41mm²     289 el  J 843.2  (+0.2150%)  0.189s (mesh 0.001s)
+   mesh     0.705mm²     628 el  J 842.039  (+0.0770%)  0.357s (mesh 0.002s)
+   mesh    0.3525mm²    1252 el  J 841.391  (+0.0000%)  1.421s (mesh 0.004s)
+   within 1% of the finest at mesh 2.82mm² (136 el, 0.054s)
+   Vlasov factor (both ends warping-restrained) at L 200/300/500/700mm: 0.039 (kL 1.41), 0.084 (kL 2.11), 0.197 (kL 3.52), 0.316 (kL 4.93)
+
+tee 40x40x4: area 304.00mm² (OCCT 304.00); today open J 1526mm⁴; FE J 1617 (today/FE 0.943); C_w 1.217e+05mm⁶; shear centre off the centroid (9.15, 0.000189)mm
+   mesh      6.08mm²      71 el  J 1641.23  (+1.4765%)  0.030s (mesh 0.000s)
+   mesh      3.04mm²     140 el  J 1625.76  (+0.5199%)  0.062s (mesh 0.001s)
+   mesh      1.52mm²     327 el  J 1621.14  (+0.2340%)  0.187s (mesh 0.001s)
+   mesh      0.76mm²     655 el  J 1618.37  (+0.0627%)  0.394s (mesh 0.002s)
+   mesh      0.38mm²    1286 el  J 1617.35  (+0.0000%)  0.778s (mesh 0.004s)
+   within 1% of the finest at mesh 3.04mm² (140 el, 0.062s)
+   Vlasov factor (both ends warping-restrained) at L 200/300/500/700mm: 0.718 (kL 14.2), 0.812 (kL 21.2), 0.887 (kL 35.4), 0.919 (kL 49.5)
+
+slit tube 20/16, 1mm slit: area 111.06mm² (OCCT 111.10); today open J 145.4mm⁴; FE J 144.9 (today/FE 1.004); C_w 8.32e+05mm⁶; shear centre off the centroid (-17.6, -0.000254)mm
+   mesh     2.221mm²     429 el  J 144.865  (+0.0017%)  0.198s (mesh 0.002s)
+   mesh     1.111mm²     429 el  J 144.865  (+0.0017%)  0.162s (mesh 0.002s)
+   mesh    0.5553mm²     451 el  J 144.863  (+0.0000%)  0.216s (mesh 0.002s)
+   within 1% of the finest at mesh 2.221mm² (429 el, 0.198s)
+   Vlasov factor (both ends warping-restrained) at L 200/300/500/700mm: 0.051 (kL 1.62), 0.107 (kL 2.43), 0.243 (kL 4.05), 0.373 (kL 5.67)
+
+router X bed U 120x53 (plain station): area 3864.00mm² (OCCT 3864.00); today open J 6.134e+05mm⁴; FE J 6.063e+05 (today/FE 1.012); C_w 1.787e+09mm⁶; shear centre off the centroid (-30, -0.00238)mm
+   mesh     77.28mm²      76 el  J 612341  (+0.9964%)  0.041s (mesh 0.001s)
+   mesh     38.64mm²     153 el  J 608819  (+0.4154%)  0.080s (mesh 0.001s)
+   mesh     19.32mm²     322 el  J 607450  (+0.1897%)  0.196s (mesh 0.001s)
+   mesh      9.66mm²     628 el  J 606611  (+0.0514%)  0.389s (mesh 0.003s)
+   mesh      4.83mm²    1303 el  J 606300  (+0.0000%)  0.616s (mesh 0.003s)
+   within 1% of the finest at mesh 77.28mm² (76 el, 0.041s)
+   Vlasov factor (both ends warping-restrained) at L 200/300/500/700mm: 0.094 (kL 2.26), 0.186 (kL 3.39), 0.372 (kL 5.65), 0.514 (kL 7.91)
+
+drawn T-slot 40x40, no bore: area 1064.00mm² (OCCT 1064.00); today open J 3.271e+04mm⁴; FE J 2.973e+04 (today/FE 1.100); C_w 6.722e+06mm⁶; shear centre off the centroid (0.000177, -0.000607)mm
+   mesh     21.28mm²      96 el  J 30369.9  (+2.1370%)  0.037s (mesh 0.001s)
+   mesh     10.64mm²     152 el  J 30225.4  (+1.6512%)  0.057s (mesh 0.001s)
+   mesh      5.32mm²     357 el  J 29959.1  (+0.7555%)  0.135s (mesh 0.001s)
+   mesh      2.66mm²     613 el  J 29828.8  (+0.3173%)  0.342s (mesh 0.002s)
+   mesh      1.33mm²    1266 el  J 29783.3  (+0.1642%)  0.802s (mesh 0.005s)
+   mesh     0.665mm²    2541 el  J 29749.6  (+0.0510%)  1.973s (mesh 0.008s)
+   mesh    0.3325mm²    5041 el  J 29734.5  (+0.0000%)  4.704s (mesh 0.016s)
+   within 1% of the finest at mesh 5.32mm² (357 el, 0.135s)
+   Vlasov factor (both ends warping-restrained) at L 200/300/500/700mm: 0.526 (kL 8.17), 0.675 (kL 12.2), 0.804 (kL 20.4), 0.860 (kL 28.6)
+
+drawn T-slot 40x40, Ø8 bore: area 1013.82mm² (OCCT 1013.73); today open J 3.271e+04mm⁴; FE J 2.933e+04 (today/FE 1.115); C_w 6.722e+06mm⁶; shear centre off the centroid (3.27e-05, 8.01e-05)mm
+   mesh     20.28mm²     434 el  J 29917.1  (+2.0065%)  0.233s (mesh 0.002s)
+   mesh     10.14mm²     496 el  J 29743.7  (+1.4154%)  0.195s (mesh 0.002s)
+   mesh     5.069mm²     633 el  J 29548.2  (+0.7488%)  0.298s (mesh 0.002s)
+   mesh     2.535mm²     866 el  J 29419.6  (+0.3103%)  0.420s (mesh 0.003s)
+   mesh     1.267mm²    1441 el  J 29378.4  (+0.1699%)  0.697s (mesh 0.006s)
+   mesh    0.6336mm²    2673 el  J 29344.2  (+0.0531%)  1.387s (mesh 0.010s)
+   mesh    0.3168mm²    5132 el  J 29328.6  (+0.0000%)  2.857s (mesh 0.014s)
+   within 1% of the finest at mesh 5.069mm² (633 el, 0.298s)
+   Vlasov factor (both ends warping-restrained) at L 200/300/500/700mm: 0.524 (kL 8.11), 0.673 (kL 12.2), 0.803 (kL 20.3), 0.859 (kL 28.4)

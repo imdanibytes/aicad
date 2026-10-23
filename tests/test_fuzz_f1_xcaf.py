@@ -83,3 +83,17 @@ def test_renumber_nauo_numbers_from_one_in_file_order(ids):
     got = renumber_nauo(text)
     assert [int(x) for x in __import__("re").findall(r"OCCURRENCE\('(\d+)'", got)] == list(range(1, len(ids) + 1))
     assert renumber_nauo(got) == got
+
+
+@given(step_files(), st.text(st.sampled_from("abz._[]019 "), min_size=1, max_size=60), st.data())
+def test_where_the_writer_breaks_a_quoted_string_does_not_matter(f, name, data):
+    """The writer also breaks lines inside a long string (an instance's path), and a line break there is no part of
+    the string (ISO 10303-21), so the id's digits moving it must not change the text either."""
+    geo, colours, _ = f
+    nauo = (len(geo) + 3 * (len(colours) // 3) + 1, f"NEXT_ASSEMBLY_USAGE_OCCURRENCE('1','{name}','',#1,#1,$)")
+    text = _file([*geo, nauo, *colours])
+    start = text.index(f"'{name}'") + 1
+    cut = start + data.draw(st.integers(0, len(name)))
+    wrapped = text[:cut] + data.draw(st.sampled_from(["\n", "\r\n"])) + text[cut:]
+    assert canonical_tail(wrapped) == canonical_tail(text)
+    assert f"'{name}'" in canonical_tail(wrapped)

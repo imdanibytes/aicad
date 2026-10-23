@@ -10,8 +10,9 @@ bytes from any process. Pure text work on a written ISO 10303-21 file; `kernel/x
   by their hash, refs out of it by number), each root's entities depth-first. A whole-file sort is not enough:
   identical entities (two equal PRESENTATION_STYLE_ASSIGNMENTs) would keep a tie order that depends on the process.
 
-Each entity's text is unwrapped (every whitespace character outside a quoted string removed, so where the writer broke
-its lines does not matter); quoted strings, with their ';', '#' and spaces, are kept whole."""
+Each entity's text is unwrapped (every whitespace character outside a quoted string removed, and every line break
+inside one, so where the writer broke its lines does not matter): one entity per line. Quoted strings, with their
+';', '#' and spaces, are kept whole."""
 import hashlib
 import re
 
@@ -31,14 +32,16 @@ def renumber_nauo(text: str) -> str:
 
 
 def _unwrapped(text: str) -> str:
-    """`text` with every whitespace character outside a quoted string removed. Whitespace is not significant in
-    ISO 10303-21 outside strings, and the writer wraps its lines at a column, so a NAUO id one digit longer moves
-    every later break in its entity (measured on the router: `#3510 ,$` against `#3510, $`)."""
+    """`text` with every whitespace character outside a quoted string removed, and every line break inside one.
+    Whitespace is not significant in ISO 10303-21 outside strings, nor is a line break inside a string (a newline in
+    a string's value is written `\\N\\`), and the writer wraps its lines at a column, so a NAUO id one digit longer
+    moves every later break in its entity (measured on the router: `#3510 ,$` against `#3510, $`), inside a long
+    instance name too."""
     out, quoted = [], False
     for c in text:
         if c == "'":
             quoted = not quoted  # '' inside a string toggles twice
-        elif not quoted and c.isspace():
+        elif c in "\r\n" or (not quoted and c.isspace()):
             continue
         out.append(c)
     return "".join(out)

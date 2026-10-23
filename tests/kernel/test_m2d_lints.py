@@ -459,6 +459,8 @@ def test_each_registered_lint_matches_its_implementation():
                                            # W1: cables_ok's warnings, not lints (spec §6; fix batch 2: unpinned)
                                            "cable-turn", "cable-unrated", "cable-clamp", "cable-current",
                                            "chain-separator", "chain-fill", "chain-narrow",
+                                           # W3: electrics_ok's warnings, not lints (Task 7)
+                                           "limit-no", "driver-current",
                                            # W2: cables_ok's clip and span warnings, not lints (spec §7)
                                            "clip-fit", "clip-face", "clip-adhesive", "clip-printed",
                                            "short-engagement", "cable-moving-span", "cable-unfixed", "cable-lead-in",

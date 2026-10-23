@@ -61,6 +61,9 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              # unpublished, a compartment over 60%, a narrow chain with a large radius
              "cable-turn", "cable-unrated", "cable-clamp", "cable-current", "chain-separator", "chain-fill",
              "chain-narrow",
+             # W3: electrics_ok's warnings: a limit switch wired normally open (grbl's wiring wiki), a motor over its
+             # driver's current range
+             "limit-no", "driver-current",
              # W2: cables_ok's clip warnings: a bundle near its clip's limit (or loose in a P-clip), an adhesive face
              # not printed on the bed, an adhesive mount past its temperature, surface, load or hanging a vertical run,
              # a printed mount's untested retention, a screw short of 2·d in aluminium; a span's warnings: a moving

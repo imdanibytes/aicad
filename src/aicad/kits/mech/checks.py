@@ -390,15 +390,32 @@ def _stroke(assembly, translating, rest, at, n: int, span: float, extra, rides, 
     movers = (*translating, *(m for pair in rest for m in pair))
     belts = _moving_belts(assembly, (*movers, *held))
     still = tuple(c for c in _still(assembly, translating, rides) if c not in belts)
-    pairs = tuple(rest) + tuple((m, s) for m in translating for s in still) + tuple(extra)
+    swept, pressed = _set_apart(tuple((m, s) for m in translating for s in still))
+    pairs = tuple(rest) + swept + tuple(extra)
     pairs += _belt_pairs(assembly, belts, rides)
-    if not pairs:
+    if not pairs and not pressed:
         raise _bad("turns: nothing still to sweep the moving parts against (every other part rides or moves)",
                    source)
     return RigidSweep(steps=tuple(at(t) for t in ts), pairs=pairs, between=at, ts=ts, stroke=span, slack=slack,
                       slack_along=tuple(along), engaged=tuple(engaged), fix=STROKE_FIX,
                       apart_code="gear-mesh-gap" if any(e is not None for e in engaged) else "",
-                      apart_fix=TRAIN_APART, source=source, name=name, belts=belts, named=_named(extra))
+                      apart_fix=TRAIN_APART, source=source, name=name, belts=belts, named=_named(extra),
+                      pressed=pressed)
+
+
+def _is_actuator(part) -> bool:
+    """A limit switch's actuator (W3: `aicad.parts.SwitchActuator`), whose pairs `turns` sets apart."""
+    from aicad.parts.elec import SwitchActuator
+
+    return isinstance(part, SwitchActuator)
+
+
+def _set_apart(pairs) -> tuple:
+    """`(pairs, pressed)` (W3 Decision 24): the pairs with a switch's actuator on one side set apart as `pressed`,
+    the order of each kept (the moving unit first). The kernel passes a pressed pair as pressed by design only when a
+    `mech.trips` in the same checks() names its switch; the case is never set apart."""
+    kept = tuple(p for p in pairs if not any(_is_actuator(x) for x in p))
+    return kept, tuple(p for p in pairs if any(_is_actuator(x) for x in p))
 
 
 def motion_of(value, what: str, source):
@@ -1040,7 +1057,7 @@ def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
             got.append((a, b))
     sweeps, what = [], []
     for rel, riding in sorted(classes, key=lambda key: (sorted(key[0]), sorted(key[1]))):
-        pairs = tuple(classes[(rel, riding)])
+        pairs, pressed = _set_apart(tuple(classes[(rel, riding)]))  # W3: a switch's actuator's pairs, set apart
         belts_here = tuple(b for b in belts if any(b in p for p in pairs))
         if len(rel) > 1:
             ks = sorted(rel)
@@ -1050,7 +1067,7 @@ def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
                          others=tuple(slides[k] for k in range(len(slides)) if k not in rel),
                          skip=tuple(i for i, k in enumerate(ks) if k in riding))
             sweeps.append(RigidSweep(steps=(), pairs=pairs, grid=grid, fix=STROKE_FIX, source=source,
-                                     belts=belts_here, name=name, allow=allow))
+                                     belts=belts_here, name=name, allow=allow, pressed=pressed))
             words = "over the rectangle" if len(slides) == 2 else \
                 f"over {_listed([_slide_name(slides[k]) for k in ks])}"
             if riding:
@@ -1064,7 +1081,8 @@ def _grid_turns(assembly, slides, steps, also, name, source, allow=()) -> Swept:
         # W1 fix batch 3 (Task 9 review minor 5): the pass names as re-solved only the cables this slide bends
         bent = tuple(b for b in belts_here if not _is_cable(b) or k in deform[b][1])
         sweeps.append(RigidSweep(steps=tuple(at(t) for t in ts), pairs=pairs, between=at, ts=ts, stroke=span,
-                                 fix=STROKE_FIX, source=source, belts=belts_here, name=name, allow=allow, bent=bent))
+                                 fix=STROKE_FIX, source=source, belts=belts_here, name=name, allow=allow, bent=bent,
+                                 pressed=pressed))
         what.append(f"along {_slide_name(slides[k])}")
     if not sweeps:
         raise _bad("turns: nothing to sweep: no two children move apart with these slides", source)

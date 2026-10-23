@@ -638,6 +638,10 @@ def _siblings(decl: Declaration, declared: list) -> list:
         return [d for d in declared if type(d).__name__ == "ScrewFits" and getattr(d, "torque", None) is not None]
     if name == "BuildOrder":  # F1: the reach declarations its default at= and empty= read (`kernel.build_order`)
         return [d for d in declared if isinstance(d, Reach)]
+    if name in ("RigidSweep", "Swept"):  # W3: turns' pressed pairs pass only where a trips names their switch
+        return [d for d in declared if type(d).__name__ == "Trips"]
+    if name == "Trips":  # W3: its speed and accel from the drives on its slide (`kernel.trips.speeds`)
+        return [d for d in declared if type(d).__name__ == "Drives"]
     return []
 
 

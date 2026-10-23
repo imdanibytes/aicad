@@ -499,6 +499,12 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             from aicad.kernel.access import measure_reach
 
             return measure_reach(node, decl, profile)
+        if isinstance(decl, (RigidSweep, Swept)) and (getattr(decl, "pressed", ()) or any(
+                w.pressed for w in getattr(decl, "sweeps", ()))):  # W3: a switch's actuator's pairs (Decision 24)
+            from aicad.kernel.trips import sweep_pressed
+
+            return sweep_pressed(node, decl, declared or [],
+                                 lambda d: _run_one(node, d, profile, narrow, mates, declared))
         if isinstance(decl, RigidSweep):
             return _allow_note(_rigid_sweep(node, decl), decl.allow)
         if isinstance(decl, Swept):  # G2b: two slides, each pair along its own relative motion
@@ -575,6 +581,10 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             from aicad.kernel.build_order import measure_build_order
 
             return measure_build_order(node, decl, profile, declared)
+        if type(decl).__name__ == "Trips":  # W3: a limit switch at its slide's end
+            from aicad.kernel.trips import measure_trips
+
+            return measure_trips(node, decl, declared or [], profile)
         if type(decl).__name__ == "FeetOk":  # R1: the machine's weight over its rated feet
             from aicad.kernel.feet import measure_feet
 

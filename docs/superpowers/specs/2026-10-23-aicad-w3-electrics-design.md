@@ -227,7 +227,7 @@ The baseline (Sonnet, on master `2e53f0f`) placed a supply, a speed controller a
 | 12 | A part must be one connected solid: the lever overlapped its case | §3.1: the switch draws its actuator as its own named solid |
 | 13 | `cnc-small-hole` on the M2 switch taps needed an allow | §8: the router's switch mounts; a lint fix is out of scope |
 
-Its own design choices agree with the research: it chose a roller lever and a dog, not a head-on lever, and widened the base for the bay (needing a fifth foot). It ran 113 tool calls in 49m31s for $10.68 API-equivalent (`metrics.md`). It is a partial run: its full build had not finished when it handed back, so its partial builds (374 checks) are its last result.
+Its own design choices agree with the research: it chose a roller lever and a dog, not a head-on lever, and widened the base for the bay (needing a fifth foot). It ran 132 tool calls in 1h29m for $11.82 API-equivalent (`metrics.md`; the wall time includes two of its builds the controller killed by mistake). Its last full build passed 457 checks, with every electrical figure assumed or its own.
 
 ## Decisions
 

@@ -4,38 +4,39 @@ Measured by `evals/probe_runs.py` from 1 Claude Code transcript. Each tool call 
 
 ## w3-baseline
 
-`agent-a77154c4f7ddc7b4c.jsonl`: claude-sonnet-5-5, 469 records.
+`agent-a77154c4f7ddc7b4c.jsonl`: claude-sonnet-5-5, 540 records.
 
 | Measure | Value |
 |---|---|
-| **Tool calls** | 113 |
-| aicad build | 22 · 11m 05s |
-| aicad render | 3 · 59.8s |
+| **Tool calls** | 132 |
+| aicad build | 26 · 19m 40s |
+| aicad render | 4 · 1m 27s |
 | aicad measure | 15 · 2m 29s |
 | aicad catalog | 6 · 24.0s |
 | aicad help | 17 · 46.4s |
-| read project | 22 · 29.4s |
+| read project | 26 · 36.7s |
 | read other | 2 · 1.8s |
 | edit project | 7 · 18.4s |
 | edit other | 1 · 1.7s |
-| grep/glob | 2 · 3.6s |
+| grep/glob | 6 · 15.6s |
 | python+aicad | 5 · 9.2s |
-| wait | 7 · 2m 26s |
-| other | 4 · 7.3s |
+| wait | 10 · 2m 52s |
+| other | 7 · 12.5s |
 | **Lookups** | 54, 0 missed |
 | lookup: help | 35, 0 missed |
 | lookup: catalog | 17, 0 missed |
 | lookup: read | 2, 0 missed |
 | **Re-search chains** | 3: 2.7 calls on average, the longest 4; 0 ended in a miss |
-| **Failures** | 0 tool errors, 17 failed builds |
-| aicad diagnostics | `not-measurable` (error) in 7, `invalid-solid` (error) in 5, `bad-cable` (error) in 1, `bad-point` (error) in 1, `cnc-thin-wall` (error) in 1, `unknown-param` (error) in 1, `cnc-small-hole` (warning) in 4, `chain-separator` (warning) in 2, `foot-load` (warning) in 1, `cnc-acute-edge` (info) in 1, `cnc-hole-depth` (info) in 1, `cnc-setups` (info) in 1, `cnc-stock` (info) in 1, `cnc-thread` (info) in 1, `rail-datum` (info) in 1 |
-| **Wall time** | 49m 31s |
-| in build/test/render/export | 12m 05s (24% of wall) |
-| in all aicad calls | 15m 44s |
-| in tool calls; the model the rest | 19m 18s; 30m 14s |
-| waiting on background jobs | 2m 26s; 2 aicad calls ran in the background, untimed |
-| **Tokens** | 232 input, 427,096 cache writes, 20,684,409 cache reads, 191,280 output (111 messages) |
-| **Cost, API-equivalent** | $10.68: input $0.00, cache writes $1.60, cache reads $6.21, output $2.87 |
+| **Failures** | 0 tool errors, 20 failed builds |
+| aicad diagnostics | `not-measurable` (error) in 7, `invalid-solid` (error) in 5, `cnc-thin-wall` (error) in 3, `bad-cable` (error) in 1, `bad-point` (error) in 1, `no-effect` (error) in 1, `unknown-param` (error) in 1, `cnc-small-hole` (warning) in 5, `chain-separator` (warning) in 3, `foot-load` (warning) in 1, `short-engagement` (warning) in 1, `stiffness-straddles` (warning) in 1, `cnc-acute-edge` (info) in 1, `cnc-hole-depth` (info) in 1, `cnc-setups` (info) in 1, `cnc-stock` (info) in 1, `cnc-thread` (info) in 1, `rail-datum` (info) in 1 |
+| **Wall time** | 1h 29m |
+| in build/test/render/export | 21m 07s (24% of wall) |
+| in all aicad calls | 24m 46s |
+| in tool calls; the model the rest | 29m 11s; 1h 00m |
+| waiting on background jobs | 2m 52s; 2 aicad calls ran in the background, untimed |
+| **Tokens** | 284 input, 566,793 cache writes, 22,311,833 cache reads, 200,029 output (132 messages) |
+| cache writes after a gap over 5 min | 129,142 tokens in 2 messages, $0.48: the prompt cache had expired during a long call, so the whole context was written again |
+| **Cost, API-equivalent** | $11.82: input $0.00, cache writes $2.13, cache reads $6.69, output $3.00 |
 
 Re-search chains:
 

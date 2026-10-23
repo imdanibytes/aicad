@@ -296,7 +296,7 @@ class YStage(Stage):
     motor_turn = 180 * deg  # W1 Step 7: its lead leaves toward -x, to the junction behind its motor plate
     home = -1               # electrical probe: homes at -y (the front), its switch on the left rib (world -x)
     sw_side = 1
-    dog_x = 100 * mm
+    dog_x = 50 * mm
 
     def dog_without(self):
         return [self.bed, self.rails[1], self.motor, self.mplate]

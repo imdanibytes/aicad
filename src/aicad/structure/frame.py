@@ -17,6 +17,7 @@ import hashlib
 from dataclasses import dataclass, field
 
 import numpy as np
+from threadpoolctl import ThreadpoolController
 
 from aicad.errors import AicadError, caller_source
 
@@ -92,6 +93,13 @@ KIN_SCALE = 1.0
 # are refused
 TOO_SOFT = 1e13
 IDENTITY = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+# R3 (spec §1 "In the frame", the plan's Task 2): a `Super`'s K has exactly six free motions, its Jacobi-scaled
+# eigenvalues under SUPER_NULL of its largest (`plates.NULL_CUT`, the plate study's; a beam's 12x12 reads its six at
+# 1e-16 and its softest held motion at 0.1, a 1000 x 0.5mm hair's too: Jacobi scaling takes out its units and
+# slenderness), and those six are its nodes' rigid motions, |K·R|/|K| under SUPER_RIGID (R orthonormal; spec §1, as
+# `plates.RIGID_TOL`: a beam's reads 1e-14, a plate's 1e-18)
+SUPER_NULL = 1e-10
+SUPER_RIGID = 1e-12
 
 
 @dataclass
@@ -153,11 +161,97 @@ class Spring:
 
 
 @dataclass
+class Super:
+    """R3 (spec §1 "In the frame"): a multi-node element, a symmetric positive semidefinite stiffness `K` (6n x 6n,
+    world axes, N/mm and N·mm/rad) over the frame nodes `nodes` (n of them, distinct; K's dofs node by node, u v w θx
+    θy θz each), its null space exactly the six rigid motions of its nodes. Task 3's plate condensed to its patches'
+    nodes (`plates.PlateModel.K`, over `PlateModel.nodes` in order) is one, taken as it is. It takes part in assembly,
+    the kinematic reference, `Linear`'s factorisation (its K given per band end, `Linear.solve(..., supers=)`), the
+    strain-energy shares (`Solution.super_energy`) and what a load bends (named by `tag`) as a beam does. Checked on
+    construction (`_super_K`: its size, finite, symmetric, positive semidefinite, six free motions), and against its
+    nodes' places when a solver takes the frame (`_checked`: the six are their rigid motions)."""
+
+    nodes: tuple
+    K: np.ndarray
+    tag: object = None
+
+    def __post_init__(self):
+        self.nodes = tuple(int(i) for i in self.nodes)
+        if len(set(self.nodes)) != len(self.nodes):
+            raise AicadError(f"a superelement ({_named(self.tag)}) is over distinct nodes, one block of six dofs each: "
+                             f"one node is named twice; join coincident nodes with a Tie instead")
+        self.K = _super_K(self.K, len(self.nodes), self.tag)
+
+
+def _named(tag) -> str:
+    return _name(tag) if tag is not None else "untagged"
+
+
+def _super_K(K, n: int, tag) -> np.ndarray:
+    """A superelement's stiffness over `n` nodes (its own, or a band end's for it), checked and made exactly symmetric:
+    (6n, 6n), finite, symmetric to 1e-10 of its largest entry, positive semidefinite and with exactly six free motions
+    (its Jacobi-scaled eigenvalues, none under -`SUPER_NULL` of the largest, six under it); else refused."""
+    got = np.array(K, float)
+    what = f"a superelement's stiffness ({_named(tag)})"
+    if got.shape != (6 * n, 6 * n):
+        raise AicadError(f"{what} is {6 * n} x {6 * n} over its {n} nodes, six dofs each, not "
+                         f"{' x '.join(map(str, got.shape))}")
+    if not np.all(np.isfinite(got)):
+        raise AicadError(f"{what} has entries that are not finite")
+    top = float(np.abs(got).max())
+    if float(np.abs(got - got.T).max()) > 1e-10 * top:
+        raise AicadError(f"{what} is not symmetric: a stiffness is (its work is ½uᵀKu)")
+    got = (got + got.T) / 2
+    d = np.sqrt(np.maximum(np.abs(np.diag(got)), 1e-300 * max(top, 1e-300)))
+    with _one_thread():
+        w = np.linalg.eigvalsh(got / d[:, None] / d[None, :])
+    if not top > 0 or w[0] < -SUPER_NULL * w[-1]:
+        raise AicadError(f"{what} is not positive semidefinite (its least scaled eigenvalue {w[0] / max(w[-1], 1e-300):.1e}"
+                         f" of its largest): an element's energy is never negative")
+    free = int((w < SUPER_NULL * w[-1]).sum())
+    if free != 6:
+        raise AicadError(f"{what} has {free} free motions, not the six rigid motions of its nodes: "
+                         + ("it holds a rigid motion, which an element never does" if free < 6 else
+                            "it leaves a deformation free (a node it does not hold, or a mechanism in it)"))
+    return got
+
+
+_POOL: ThreadpoolController | None = None
+
+
+def _one_thread():
+    """R3 (the plan's Task 2): a context in which BLAS runs on one thread, for the dense work in `Super`'s checks and
+    `Linear` (threaded OpenBLAS ran the plate study's 975-square Cholesky 60x slower on a shared 4-core box). One
+    controller, made on first use, its limit set per call (threadpoolctl's `threadpool_limits` re-reads the loaded
+    libraries each time: 0.48ms a call, against 0.004ms here)."""
+    global _POOL
+    if _POOL is None:
+        _POOL = ThreadpoolController()
+    return _POOL.limit(limits=1)
+
+
+def _digest(K) -> bytes:
+    """A stiffness's bytes, hashed: what a checked K is remembered by."""
+    return hashlib.blake2b(np.ascontiguousarray(K, float).tobytes(), digest_size=16).digest()
+
+
+def _single(method):
+    """`method` run under `_one_thread`."""
+    def run(*args, **kwargs):
+        with _one_thread():
+            return method(*args, **kwargs)
+
+    run.__name__, run.__doc__, run.__qualname__ = method.__name__, method.__doc__, method.__qualname__
+    return run
+
+
+@dataclass
 class Frame:
     nodes: list = field(default_factory=list)  # (x, y, z) mm
     beams: list = field(default_factory=list)
     ties: list = field(default_factory=list)
     springs: list = field(default_factory=list)  # R2: `Spring`s
+    supers: list = field(default_factory=list)  # R3: `Super`s
 
     def node(self, p) -> int:
         self.nodes.append(tuple(float(c) for c in p))
@@ -215,6 +309,7 @@ class Solution:
     beam_energy: np.ndarray | None = None  # R2: per beam, its strain energy ½uₑᵀKₑuₑ (N·mm)
     spring_forces: list = field(default_factory=list)  # R2: per spring (6,): its force and moment on j, in its rows
     spring_energy: np.ndarray | None = None  # R2: per spring, ½δᵀkδ (N·mm)
+    super_energy: np.ndarray | None = None  # R3: per `Super`, ½uₑᵀKₑuₑ (N·mm)
 
 
 class Unsolved(Exception):
@@ -295,23 +390,30 @@ class _TooSoft(Exception):
         self.condition, self.response, self.why = condition, response, why
 
 
-def _bent(motions, beams: list, kept: list) -> list:
+def _bent(motions, beams: list, kept: list, supers: list = ()) -> list:
     """The members `motions` (columns on the frame's 6n dofs) bend, by their share of each motion's strain energy on
-    the members' true stiffness (`kept`), summed, largest first (a beam's `tag`, its first item when a tuple: a
-    member's name; a beam None is left unnamed)."""
-    shares = np.zeros(len(kept))
+    the members' true stiffness (`kept`, and R3 the `Super`s' `(super, K, idx)`), summed, largest first (a beam's or a
+    `Super`'s `tag`, its first item when a tuple: a member's name; a beam None is left unnamed)."""
+    supers = list(supers)
+    shares = np.zeros(len(kept) + len(supers))
     for u in np.asarray(motions).T:
-        e = np.array([0.5 * float((T @ u[idx]) @ (kl @ (T @ u[idx]))) for T, kl, idx in kept])
+        e = np.array([0.5 * float((T @ u[idx]) @ (kl @ (T @ u[idx]))) for T, kl, idx in kept]
+                     + [0.5 * float(u[idx] @ (K @ u[idx])) for _, K, idx in supers])
         if np.isfinite(e).all() and e.sum() > 0:
             shares += e / e.sum()
     names: list = []
     for b in np.argsort(-shares, kind="stable"):
         if shares[b] <= 0:
             break
-        if beams[b] is None:
+        if b >= len(kept):
+            sup = supers[b - len(kept)][0]
+            name = _name(sup.tag) if sup.tag is not None else \
+                f"the superelement over frame nodes {', '.join(map(str, sup.nodes))}"
+        elif beams[b] is None:
             continue
-        tag = beams[b].tag
-        name = _name(tag) if tag is not None else f"the member between frame nodes {beams[b].i} and {beams[b].j}"
+        else:
+            tag = beams[b].tag
+            name = _name(tag) if tag is not None else f"the member between frame nodes {beams[b].i} and {beams[b].j}"
         if name not in names:
             names.append(name)
     return names
@@ -321,15 +423,16 @@ def _name(tag) -> str:
     return str(tag[0] if isinstance(tag, tuple) and tag else tag)
 
 
-def _ill(err: _Ambiguous, beams: list, kept: list) -> IllConditioned:
+def _ill(err: _Ambiguous, beams: list, kept: list, supers: list = ()) -> IllConditioned:
     """The "no-gap" refusal for `err` (its motions on the frame's 6n dofs), naming the members its motions bend."""
-    return IllConditioned(_bent(err.motions, beams, kept), err.low, err.high)
+    return IllConditioned(_bent(err.motions, beams, kept, supers), err.low, err.high)
 
 
-def _too_soft(err: _TooSoft, beams: list, kept: list) -> IllConditioned:
+def _too_soft(err: _TooSoft, beams: list, kept: list, supers: list = ()) -> IllConditioned:
     """The "too-soft" refusal for `err` (its response on the frame's 6n dofs), naming the members the load bends
     most on the true stiffness."""
-    return IllConditioned(_bent(err.response, beams, kept), reason="too-soft", condition=err.condition, why=err.why)
+    return IllConditioned(_bent(err.response, beams, kept, supers), reason="too-soft", condition=err.condition,
+                          why=err.why)
 
 
 def _skew(r):
@@ -439,6 +542,28 @@ def _checked(frame: Frame) -> None:
     for s in frame.springs:
         _at_one_point(s, frame.nodes[s.i], frame.nodes[s.j])
         _stiffness(s.k, s.tag)
+    for e in frame.supers:
+        _rigid_null(e, e.K, frame.nodes)
+
+
+def _super_idx(e) -> np.ndarray:
+    """A `Super`'s dofs on the frame's 6n, node by node."""
+    return (6 * np.asarray(e.nodes)[:, None] + np.arange(6)).ravel()
+
+
+def _rigid_null(e, K, nodes) -> None:
+    """Refuse a `Super` whose K (its own, or a band end's) holds its nodes' rigid motions (at their places in
+    `nodes`): |K·R|/|K| (R orthonormal) over `SUPER_RIGID`. Its six free motions are then exactly those (`_super_K`
+    counted six)."""
+    if max(e.nodes) >= len(nodes) or min(e.nodes) < 0:
+        raise AicadError(f"a superelement ({_named(e.tag)}) is over nodes the frame does not have")
+    with _one_thread():
+        R, _ = np.linalg.qr(_rigid([nodes[i] for i in e.nodes]))
+        residual = float(np.linalg.norm(K @ R) / np.linalg.norm(K))
+    if not residual < SUPER_RIGID:
+        raise AicadError(f"a superelement's stiffness ({_named(e.tag)}) resists its nodes' rigid motions "
+                         f"(|K·rigid|/|K| {residual:.1e}, over aicad's {tens(SUPER_RIGID)}): its K is over other "
+                         f"points than its nodes, or its nodes are given in another order than its K's")
 
 
 def _at_one_point(s, pi, pj) -> None:
@@ -884,6 +1009,12 @@ def _kinematic_beams(frame: Frame, ell: float) -> list:
     return [(W, np.r_[6 * b.i:6 * b.i + 6, 6 * b.j:6 * b.j + 6]) for W, b in zip(out, frame.beams)]
 
 
+def _kinematic_supers(frame: Frame, ell: float) -> list:
+    """R3 (spec §1, §6): each `Super`'s `(W, idx)` on the kinematic reference, as a beam's: s·D·P·D over its nodes, P
+    off their rigid motions (its null space, asserted), whatever its K, so a band end's K never moves the reference."""
+    return [(_kinematic_rows([frame.nodes[i] for i in e.nodes], ell), _super_idx(e)) for e in frame.supers]
+
+
 def kinematic(frame: Frame, ell: float | None = None) -> np.ndarray:
     """R3 (spec §6): the members' stiffness on the kinematic reference (6n x 6n): each beam at s·D·P·D
     (`_kinematic_rows`), rotations scaled by one global length `ell` (default the frame's, `_length_scale`). Its
@@ -893,7 +1024,7 @@ def kinematic(frame: Frame, ell: float | None = None) -> np.ndarray:
     ell = _length_scale(frame) if ell is None else ell
     n = len(frame.nodes)
     K = np.zeros((6 * n, 6 * n))
-    for W, idx in _kinematic_beams(frame, ell):
+    for W, idx in _kinematic_beams(frame, ell) + _kinematic_supers(frame, ell):
         K[np.ix_(idx, idx)] += W.T @ W
     return K
 
@@ -921,6 +1052,9 @@ def solve(frame: Frame, fixed: dict, loads: dict, *, passes: int | None = None) 
     n = len(frame.nodes)
     Km, kept = _members(frame)
     K = _add_springs(Km, frame.springs) if frame.springs else Km
+    supers = [(e, e.K, _super_idx(e)) for e in frame.supers]  # R3: each `Super` assembled as a beam is
+    for _, Ke, idx in supers:
+        K[np.ix_(idx, idx)] += Ke
     P, slaves = _condense(frame, fixed, n)
     # R2: with springs, free motions are classified once on a reference (`_equilibrium`); R3: the kinematic one, every
     # member and every spring's non-zero dofs at one stiffness of their own null space (`kinematic`), springs or none
@@ -988,9 +1122,9 @@ def solve(frame: Frame, fixed: dict, loads: dict, *, passes: int | None = None) 
         try:
             return _equilibrium(K, F, Z, Kref)
         except _Ambiguous as err:  # R2 fix A2: no clear gap on the reference
-            raise _ill(err, frame.beams, kept) from None
+            raise _ill(err, frame.beams, kept, supers) from None
         except _TooSoft as err:  # R3: the true stiffness too soft to read under the load
-            raise _too_soft(err, frame.beams, kept) from None
+            raise _too_soft(err, frame.beams, kept, supers) from None
 
     u, motion = balance(space(engaged))
     if motion is not None:  # held by every contact it has and still free: a mechanism
@@ -1037,8 +1171,9 @@ def solve(frame: Frame, fixed: dict, loads: dict, *, passes: int | None = None) 
     # R2: each element's strain energy, its share of the load's work (Clapeyron: the ties do none)
     beam_energy = np.array([0.5 * float((T @ u[idx]) @ e) for (T, _, idx), e in zip(kept, ends)])
     readings = [_spring_reading(u, s) for s in frame.springs]
+    super_energy = np.array([0.5 * float(u[idx] @ (Ke @ u[idx])) for _, Ke, idx in supers])
     return Solution(u.reshape(n, 6), ends, tie_forces, reactions, sorted(set(one) - engaged), converged,
-                    beam_energy, [f for f, _ in readings], np.array([e for _, e in readings]))
+                    beam_energy, [f for f, _ in readings], np.array([e for _, e in readings]), super_energy)
 
 
 @dataclass
@@ -1046,7 +1181,7 @@ class LinearSolution:
     """`Linear.solve`'s readings, one per load: `u` (n, 6) each; `beam_energy` and `spring_energy` (per load, per
     element: N·mm); `spring_forces` (per load, per spring (6,): its force and moment on j in its rows); `work` (per
     load: ½F·u, N·mm, which the energies sum to); `modes` (per load: None, or with `keep=True` the free motion a load
-    drives, (n, 6) as `Unsolved.mode`, its readings NaN)."""
+    drives, (n, 6) as `Unsolved.mode`, its readings NaN); R3 `super_energy` (per load, per `Super`: N·mm)."""
 
     u: list
     beam_energy: np.ndarray
@@ -1054,6 +1189,7 @@ class LinearSolution:
     spring_forces: list
     work: np.ndarray
     modes: list = field(default_factory=list)
+    super_energy: np.ndarray | None = None
 
 
 class Linear:
@@ -1076,7 +1212,17 @@ class Linear:
     (a member band zeroing a beam): then the relative cut on it decides each load not driven, as E1's did, so a load's
     verdict is its own, never its batch's. Springs or none (R3 review), the same reference, as `solve`. A Cholesky that
     did not throw is never taken as proof (`_read`'s pivot test). Out of `tip_ok`'s range (springs near zero, 1e-12 of
-    typical, or far over `RIGID`, 1e15) the two solvers may differ on a verdict: both are then reading rounding."""
+    typical, or far over `RIGID`, 1e15) the two solvers may differ on a verdict: both are then reading rounding.
+
+    R3 (spec §1, the plan's Task 2): a `Super` is reduced once onto the dofs its nodes reach (`Z`'s rows there, its
+    non-zero columns: a few dozen of the reduced space's), so a band end's K for it (`solve(..., supers=)`, the stiff
+    and soft couplings) is a small block added to the reduced stiffness, as a spring's band end is: the same one
+    Cholesky a solve, and no new classification (the kinematic reference holds a `Super` by its nodes' places alone).
+    `solve` and `free_motions` run on one BLAS thread (`_one_thread`), the reduction (`__init__`, `members`: a few
+    large products) on BLAS's own. Measured on the router's two `tip_ok` checks (R3 Task 2, 4 cores): two builds at
+    once took 530s each with `solve` threaded (its per-row triangular solves fighting over the cores: 482s of it) and
+    78s with it on one thread; `members` read 4.1s threaded and 12.4s on one thread alone, 9.0s and 11.9s two at once,
+    so it keeps BLAS's threads. One build alone pays for the guard on `solve` (17.7s threaded, 29s on one thread)."""
 
     def __init__(self, frame: Frame, fixed: dict):
         _checked(frame)
@@ -1098,10 +1244,50 @@ class Linear:
         C = np.array(rows) @ P if rows else np.zeros((0, P.shape[1]))
         self.Z = P @ _null(C, P.shape[1])
         self.A = self.Z.T @ Km @ self.Z
+        # R3: each `Super` on the dofs its nodes reach: its rows of Z and the columns non-zero there
+        self.supers = list(frame.supers)
+        self._reach = []
+        for e in self.supers:
+            Ze = self.Z[_super_idx(e)]
+            cols = np.flatnonzero(np.abs(Ze).max(axis=0) > 0) if Ze.size else np.zeros(0, int)
+            self._reach.append((cols, Ze[:, cols]))
+        self.S = self._supered([e.K for e in self.supers])
+        self._fit = {(e.nodes, _digest(e.K)) for e in self.supers}  # the Ks checked against their nodes (by their bytes: an id
+        # is reused once its array is freed, and a band end's K is often a temporary)
         # R3: the members on the kinematic reference, reduced as A is: Σ (W·Z_e)ᵀ(W·Z_e), never the dense 6n x 6n
         self.ell = _length_scale(frame)
-        self.A_kin = self._kinematic(_kinematic_beams(frame, self.ell))
+        self._super_rows = _kinematic_supers(frame, self.ell)
+        self.A_kin = self._kinematic(_kinematic_beams(frame, self.ell) + self._super_rows)
         self.place(frame.springs)
+
+    def _supered(self, Ks) -> np.ndarray:
+        """The `Super`s at `Ks` (one K each) on the reduced space: Σ Z_eᵀ·K·Z_e, each on its own block."""
+        r = self.Z.shape[1]
+        out = np.zeros((r, r))
+        for (cols, Zc), K in zip(self._reach, Ks):
+            out[np.ix_(cols, cols)] += Zc.T @ K @ Zc
+        return out
+
+    def _super_Ks(self, supers) -> list:
+        """The `Super`s' Ks at a band end (`supers`, one each; default their own), each checked as a `Super`'s is
+        (`_super_K`, `_rigid_null`) the first time it is seen."""
+        if supers is None:
+            return [e.K for e in self.supers]
+        if len(supers) != len(self.supers):
+            raise AicadError(f"a band end's superelement stiffnesses are one K a superelement: {len(supers)} given "
+                             f"for {len(self.supers)}")
+        out = []
+        for e, K in zip(self.supers, supers):
+            K = np.asarray(K, float)
+            key = _digest(K) if K.shape == (6 * len(e.nodes),) * 2 else None
+            if key is None or (e.nodes, key) not in self._fit:
+                checked = _super_K(K, len(e.nodes), e.tag)
+                _rigid_null(e, checked, self.frame.nodes)
+                if np.array_equal(checked, K):
+                    self._fit.add((e.nodes, key))
+                K = checked
+            out.append(K)
+        return out
 
     def _kinematic(self, rows: list) -> np.ndarray:
         """The reduced kinematic stiffness of elements `rows` (`(W, idx)` each): GᵀG, G their W·Z stacked."""
@@ -1139,6 +1325,7 @@ class Linear:
         if not hasattr(self, "_free"):
             self._free: dict = {}
 
+    @_single
     def free_motions(self, ks: list | None = None) -> np.ndarray:
         """The free motions of the reference for the springs at `ks` (default their own): orthonormal columns on the
         reduced space (r, f), each a free motion of every band end with the same zero pattern; `IllConditioned`
@@ -1167,7 +1354,7 @@ class Linear:
                 self._free[key] = _free_motions(self._reference(ks))
             except _Ambiguous as err:
                 self._free[key] = _ill(_Ambiguous(self.Z @ err.motions, err.low, err.high), self.frame.beams,
-                                       self.kept)
+                                       self.kept, self._named(None))
         got = self._free[key]
         if isinstance(got, IllConditioned):
             raise got
@@ -1182,16 +1369,26 @@ class Linear:
         return np.concatenate([_stiffness(k, s.tag) for k, s in zip(ks, self.springs)]) if self.springs else \
             np.zeros(0)
 
+    def _named(self, Ks) -> list:
+        """The `Super`s with their Ks (default their own) and dofs, for `_bent`."""
+        return [(e, K, _super_idx(e)) for e, K in zip(self.supers, Ks if Ks is not None else
+                                                      [e.K for e in self.supers])]
+
+    @_single
     def solve(self, loads: list, ks: list | None = None, A: np.ndarray | None = None,
-              kept: list | None = None, keep: bool = False) -> LinearSolution:
-        """Each load (node -> (6,)) solved with the springs at their own `k`, or at `ks` (a (6,) beside each), and the
-        members' reduced stiffness `A` (`members()`: a band's end; its `kept` the beams' own, for their energies). A
-        load that drives a free motion raises `Unsolved`, or with `keep` is marked in `modes` (its readings NaN) and
-        the rest solved; a reference with no clear gap, or a band end too soft to read, raises `IllConditioned`."""
+              kept: list | None = None, keep: bool = False, supers: list | None = None) -> LinearSolution:
+        """Each load (node -> (6,)) solved with the springs at their own `k`, or at `ks` (a (6,) beside each), the
+        members' reduced stiffness `A` (`members()`: a band's end; its `kept` the beams' own, for their energies), and
+        R3 the `Super`s at their own K or at `supers` (one K each, over its nodes: a band end's coupling). A load that
+        drives a free motion raises `Unsolved`, or with `keep` is marked in `modes` (its readings NaN) and the rest
+        solved; a reference with no clear gap, or a band end too soft to read, raises `IllConditioned`."""
         n, r = self.n, self.Z.shape[1]
         kvec = self._kvec(ks)
+        Ks = self._super_Ks(supers)
         base = self.A if A is None else A
         Kr = base + (self.H.T * kvec) @ self.H if len(kvec) else base.copy()
+        if self.supers:
+            Kr = Kr + (self.S if supers is None else self._supered(Ks))
         F = np.zeros((6 * n, len(loads)))
         for c, load in enumerate(loads):
             for node, f in load.items():
@@ -1215,7 +1412,7 @@ class Linear:
                 except _TooSoft as err:
                     if not self._freer(ks, A, kept, Q.shape[1]):
                         raise _too_soft(_TooSoft(err.condition, self.Z @ err.response, err.why), self._beams(kept),
-                                        kept) from None
+                                        kept, self._named(Ks)) from None
                     # the band end frees a motion the reference holds (a member band zeroing a beam): the
                     # relative cut on it decides each load the reference's motions don't
                     X = X + self._relatives(Kr, Fr, sizes, modes, keep, live)
@@ -1232,7 +1429,11 @@ class Linear:
         springs = 0.5 * np.einsum("lsd,sd,lsd->ls", D, kk, D)
         forces = [[-kk[s] * D[c, s] for s in range(len(self.springs))] for c in range(len(loads))]
         work = 0.5 * np.einsum("im,im->m", F, U)
-        return LinearSolution([U[:, c].reshape(n, 6) for c in range(len(loads))], beams, springs, forces, work, modes)
+        sup = np.zeros((len(loads), len(self.supers)))
+        for e, (_, K, idx) in enumerate(self._named(Ks)):
+            sup[:, e] = 0.5 * np.einsum("im,im->m", U[idx], K @ U[idx])
+        return LinearSolution([U[:, c].reshape(n, 6) for c in range(len(loads))], beams, springs, forces, work, modes,
+                              sup)
 
     def _beams(self, kept) -> list:
         """The frame's beams beside `kept` (a band end's members, `(T, kl, idx)` each), for `_bent` to name: the
@@ -1257,7 +1458,7 @@ class Linear:
             pts = (self.frame.nodes[int(idx[0]) // 6], self.frame.nodes[int(idx[6]) // 6])
             rows.append((_kinematic_rows(pts, self.ell, T.T @ kl @ T), idx))
         try:
-            return _free_motions(self._reference(ks, self._kinematic(rows))).Q.shape[1] > free
+            return _free_motions(self._reference(ks, self._kinematic(rows + self._super_rows))).Q.shape[1] > free
         except _Ambiguous:
             return True
 

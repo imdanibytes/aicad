@@ -145,6 +145,10 @@ def export(result, fmt: str, *, part=None, out_dir=None, profile: Profile | None
             from aicad.kernel.cable_export import export_cables
 
             return export_cables(result, part=part, out_dir=out_dir, each=each)
+        if isinstance(fmt, str) and fmt.lower() == "fab":  # F1: the fab pack, from the checked build
+            from aicad.kernel.fab_export import export_fab
+
+            return export_fab(result, out_dir=out_dir, profile=profile, part=part, each=each)
         out = (_export_each if each else _export)(result, fmt, part, out_dir, profile)
     except AicadError as err:
         if err.code in INTERNAL:  # an aicad bug, not the user's mistake
@@ -161,7 +165,7 @@ def _prepared(result, fmt, part, out_dir, profile):
     share: an unknown format, a build with errors or no geometry, a Tool."""
     name = fmt.lower() if isinstance(fmt, str) else fmt
     if name not in FORMATS:
-        raise AicadError(f"unknown export format {value_text(fmt)}; use one of {', '.join(FORMATS)}, or cables",
+        raise AicadError(f"unknown export format {value_text(fmt)}; use one of {', '.join(FORMATS)}, cables, or fab",
                          code=BAD_ARGS_CODE)
     blocked(result)
     node = result.built if part is None else part_node(result.built, part)

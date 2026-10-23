@@ -6,7 +6,8 @@ row for each crimp contact the catalogue names.
   maker's `end_min` to `end_max` (`fab-rail-end` outside them);
 - ball screws: each end's journal by THK's shape (`BallScrewSpec.ends()`) and the `EndSupport` that touches it;
 - extrusions: each end's taps from `Extrusion.ends`, and any other `Holes` feature as an access hole;
-- drag chains: their links; any other part with a `length`: its length.
+- drag chains: their links; any other part with a `length`: its length. The stock length a part is cut from is in no
+  spec yet: each row says "gap: see GAPS.md" and has a `Gap` of its own.
 
 `ids` maps a BOM designation ("MGN12 rail 500mm") to its C id (`fab_bom.bom_rows`' stock rows). A value the catalogue
 does not give (a crimp contact's part number, a spec's maker bounds) is a `Gap`, never a typed-in number."""
@@ -184,8 +185,8 @@ def _contacts(result, records) -> tuple[list, list]:
         else:
             gaps.append(Gap(name, f"{name}: its crimp contact's part number is not in aicad's catalogue "
                                   f"({used[name]} housing{'s' if used[name] != 1 else ''} used)",
-                            f"Terminal(..., contact=\"<part number>\", contact_source=Source(...)) from the "
-                            f"housing's maker, or read it from its catalogue page"))
+                            "Terminal(..., contact=\"<part number>\", contact_source=Source(...)) from the "
+                            "housing's maker, or read it from its catalogue page"))
     return rows, gaps
 
 
@@ -197,13 +198,13 @@ def cut_rows(result, ids, profile) -> tuple[list[CutRow], list[Diagnostic], list
     from aicad.parts.ballscrews import BallScrew
     from aicad.parts.frame import DragChain, Extrusion
     from aicad.parts.linear import Rail
-    from aicad.process import process_of
+    from aicad.process import machined, process_of
 
     root = result.built
     groups: dict = {}
     for node, parent in _leaves(root):
         part = node.part
-        if process_of(part, profile).value != "none" or is_cable(part):
+        if process_of(part, profile).value != "none" or machined(part, profile) or is_cable(part):
             continue
         length = getattr(part, "length", None)
         if not isinstance(length, Quantity):
@@ -216,7 +217,7 @@ def cut_rows(result, ids, profile) -> tuple[list[CutRow], list[Diagnostic], list
         part, length = node.part, node.part.length
         count = f"x {len(members)}" if len(members) > 1 else ""
         a = b = ""
-        stock = "not in the spec"
+        stock = None
         shown = _g(length.value)
         if isinstance(part, Rail):
             a, b = _rail(node, desig, count, gaps, diags)
@@ -228,6 +229,11 @@ def cut_rows(result, ids, profile) -> tuple[list[CutRow], list[Diagnostic], list
         elif isinstance(part, DragChain):
             shown = f"{part.links} links ({_g(length.value)}mm)"
             stock = "links of its spec"
+        if stock is None:  # no spec gives the stock length a part is cut from: a gap, never a silent blank
+            stock = "gap: see GAPS.md"
+            gaps.append(Gap(node.part.path, f"{desig}: the stock length it is cut from is not in its spec",
+                            "order it from a stated stock length and say so with buy(...)'s why=, or give the spec "
+                            "a stock length from its catalogue"))
         rows.append(CutRow(ids.get(desig, ""), "bought", desig, shown, a, b, stock, count))
     try:
         records = _records(result)[0]

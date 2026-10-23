@@ -10,7 +10,7 @@
 
 Kernel: it reads the evaluated build (`aicad.fab.bom` is the pure side)."""
 import re
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 
 from aicad.core.units import Quantity
 from aicad.fab.bom import Row, ids
@@ -98,16 +98,15 @@ def _blank(node, frame, process: str, material: str) -> str:
 
 
 def _made(root, leaves, profile):
-    """The made rows: `(rows, the extension each file takes, each group's nodes)`, grouped by `_same_body`."""
+    """The made rows: `(rows, the extension each file takes, each group's part paths)`, grouped by `_same_body`."""
     from aicad.kernel.export import _same_body
     from aicad.kernel.shop_frame import shop_frame
-    from aicad.process import material_of, process_of, shop_of
+    from aicad.process import machined, material_of, process_of
 
     groups: list = []
     for node, _ in leaves:
         process = process_of(node.part, profile).value
-        self_shop = shop_of(node.part, profile).value == "self"
-        if process not in ("cnc", "fdm") and not self_shop:
+        if not (machined(node.part, profile) or process == "fdm"):  # the profile's [cnc] shop makes none machined
             continue
         material = material_of(node.part, profile).value
         own = bool(node.part.own_row)
@@ -117,12 +116,11 @@ def _made(root, leaves, profile):
                 g["nodes"].append(node)
                 break
         else:
-            groups.append({"process": process, "material": material, "own": own, "nodes": [node],
-                           "self": self_shop})
-    rows, exts = [], []
+            groups.append({"process": process, "material": material, "own": own, "nodes": [node]})
+    rows, exts, members = [], [], []
     for g in groups:
         first = g["nodes"][0]
-        printed = g["process"] == "fdm" and not g["self"]
+        printed = g["process"] == "fdm"
         frame = None if printed else shop_frame(first, profile)
         label = _short(root, first.part.path)
         material = _material(str(g["material"] or ""))
@@ -132,7 +130,8 @@ def _made(root, leaves, profile):
                         None if frame is None else {"rotation": [list(r) for r in frame.rotation],
                                                     "shift": list(frame.shift)}))
         exts.append((label, "stl" if printed else "step"))
-    return rows, exts
+        members.append([n.part.path for n in g["nodes"]])
+    return rows, exts, members
 
 
 def _cable_records(result) -> dict:
@@ -150,7 +149,7 @@ def _bought(root, leaves, result, profile):
     designation, a part with a `length` (rail, ball screw, chain, extrusion) as stock by that length, cables by the
     metre; `hosts[key]` the keys of the rows a row comes with; `at[path]` a part's row key; and the gaps."""
     from aicad.kernel.cables import is_cable
-    from aicad.process import process_of
+    from aicad.process import machined, process_of
 
     bought: dict = {}
     stock: dict = {}
@@ -161,7 +160,7 @@ def _bought(root, leaves, result, profile):
     nodes: dict = {}
     for node, parent in leaves:
         part = node.part
-        if process_of(part, profile).value != "none":
+        if process_of(part, profile).value != "none" or machined(part, profile):
             continue
         label = _label(root, node)
         if is_cable(part):
@@ -259,14 +258,15 @@ def _buys(root, profile) -> list:
 
 
 def _fastener_rows(root, profile):
-    """`(rows, the part path each comes with, gaps)`: `fab_screws`' fasteners as BOM rows, with a zero row for the
-    screws and the washers a model lacks."""
+    """`(rows, the part path each comes with, gaps, screws, clips)`: `fab_screws`' fasteners as BOM rows, with a zero
+    row for the screws and the washers a model lacks; `screws` and `clips` the `ScrewRow`s they came from."""
     screws, gaps = screw_rows(root, profile)
     clips = clip_screws(root)
     for c in clips:
         if c.length is None:
             gaps.append(Gap(_short(root, c.path_a), f"{c.screw.name} screw of {_short(root, c.path_a)}: length to "
-                                                   f"suit, its clip's base thickness is unpublished",
+                                                   f"suit, its clip's base thickness is unpublished; reach and "
+                                                   f"build_order do not see clip screws yet, so it is reached by hand",
                             "ClipSpec(base=<its thickness at the hole>) gives it a stock length by rule C"))
     found = fasteners(screws, clips, supplied_rows(root))
     rows, comes = [], []
@@ -282,17 +282,34 @@ def _fastener_rows(root, profile):
         rows.append(Row("", "fastener", f.designation, f.qty, "each", "", "", "", "", ", ".join(f.joints), f.source,
                         f.note))
         comes.append(f.comes_with)
-    return rows, comes, gaps
+    return rows, comes, gaps, screws, clips
 
 
-def bom_rows(result, profile) -> tuple[list[Row], list[Gap]]:
-    """The BOM of `result`'s build: its rows with ids (made, bought, fasteners, stock by length) and the gaps (a value
-    the pack could not fill). Reads the build; changes nothing."""
+@dataclass(frozen=True)
+class Bom:
+    """What `bom_build` read: `rows` (with ids), `gaps`, `row_of` (a part's path to its row, for every part with one:
+    made, bought and stock; one map for every writer, so a file name, a hole table, a cut row and a build step all use
+    the same id), `members` (a made row's id to the paths of the instances it covers, the first the one its file is
+    written from), `screws` and `clips` (`fab_screws`' rows the fasteners came from) and `fastener_ids` (a fastener
+    designation to its F id)."""
+
+    rows: list
+    gaps: list
+    row_of: dict = field(default_factory=dict)
+    members: dict = field(default_factory=dict)
+    screws: list = field(default_factory=list)
+    clips: list = field(default_factory=list)
+    fastener_ids: dict = field(default_factory=dict)
+
+
+def bom_build(result, profile) -> Bom:
+    """The BOM of `result`'s build and the maps the pack's other writers share (`Bom`). Reads the build; changes
+    nothing."""
     root = result.built
     leaves = list(_leaves(root))
-    made, exts = _made(root, leaves, profile)
+    made, exts, member_paths = _made(root, leaves, profile)
     drawn, stock, hosts, at, gaps = _bought(root, leaves, result, profile)
-    fast, comes, fgaps = _fastener_rows(root, profile)
+    fast, comes, fgaps, screws, clips = _fastener_rows(root, profile)
     buys = _buys(root, profile)
     rows = [*made, *drawn, *buys, *fast, *stock]
     first_fastener = len(made) + len(drawn) + len(buys)
@@ -325,4 +342,20 @@ def bom_rows(result, profile) -> tuple[list[Row], list[Gap]]:
                     out[twin] = replace(o, qty=o.qty + r.qty, used_on=_joined([*o.used_on.split(", "), r.used_on]))
                     continue
         out.append(r)
-    return ids(out), [*gaps, *fgaps]  # fasteners merged above are renumbered; comes_with names B and C ids, unchanged
+    final = ids(out)  # fasteners merged above are renumbered; comes_with names B and C ids, unchanged
+    keyed = {(r.kind, r.designation): r for r in final if r.kind in ("bought", "stock") and r.source != "declared"}
+    row_of, members = {}, {}
+    for row, paths in zip(final, member_paths):  # the made rows come first, in the groups' order
+        members[row.id] = list(paths)
+        row_of.update(dict.fromkeys(paths, row))
+    for path, key in at.items():
+        row_of[path] = keyed[key]
+    fastener_ids = {r.designation: r.id for r in final if r.kind == "fastener"}
+    return Bom(final, [*gaps, *fgaps], row_of, members, screws, clips, fastener_ids)
+
+
+def bom_rows(result, profile) -> tuple[list[Row], list[Gap]]:
+    """The BOM of `result`'s build: its rows with ids (made, bought, fasteners, stock by length) and the gaps (a value
+    the pack could not fill). Reads the build; changes nothing."""
+    bom = bom_build(result, profile)
+    return bom.rows, bom.gaps

@@ -330,13 +330,14 @@ def _unlisted(node, frame, axes) -> list[Diagnostic]:
 # --- the whole pack ---------------------------------------------------------------------------------------------
 
 
-def pack_hole_rows(root, profile, screw_ids, frames=None) -> tuple[dict, list[Diagnostic]]:
-    """`({part path: rows}, findings)` for every machined part below `root` (a `cnc` part, or one with `shop =
-    "self"`, as `shop_frame.write_parts` picks them), in tree order. `frames` maps a part path to its `ShopFrame`
-    (`shop_frame.shop_frame`; made here where absent)."""
+def pack_hole_rows(root, profile, screw_ids, frames=None, only=None) -> tuple[dict, list[Diagnostic]]:
+    """`({part path: rows}, findings)` for every machined part below `root` (`process.machined`, as
+    `shop_frame.write_parts` picks them), in tree order. `frames` maps a part path to its `ShopFrame`
+    (`shop_frame.shop_frame`; made here where absent). `only` (a set of part paths) leaves out the rest: the pack
+    reads one table per BOM row, from its first instance."""
     from aicad.kernel.export import _with_bodies
     from aicad.kernel.shop_frame import shop_frame
-    from aicad.process import process_of, shop_of
+    from aicad.process import machined
 
     parents = {}
 
@@ -349,8 +350,7 @@ def pack_hole_rows(root, profile, screw_ids, frames=None) -> tuple[dict, list[Di
     tables, found = {}, []
     for node in _with_bodies(root):
         path = node.part.path
-        if path in tables or not (process_of(node.part, profile).value == "cnc"
-                                  or shop_of(node.part, profile).value == "self"):
+        if path in tables or (only is not None and path not in only) or not machined(node.part, profile):
             continue
         frame = (frames or {}).get(path) or shop_frame(node, profile)
         tables[path], diags = hole_rows(node, frame, profile, screw_ids, assembly=parents.get(path))

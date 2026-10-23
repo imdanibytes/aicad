@@ -1,0 +1,326 @@
+"""F1 Task 10 (spec §6): export --format fab writes the whole pack from a checked build, refuses what it must with
+the fix, and every file is reproducible and indexed. Also the review leftovers: the profile's `[cnc] shop = "self"`
+makes no printed part machined, one path -> BOM row map serves every writer, alike parts share one file and one hole
+table, a cut row with no stock length and a clip screw's "length to suit" are GAPS lines."""
+import json
+import re
+import shutil
+from pathlib import Path
+
+import pytest
+
+from aicad import Assembly, Box, Holes, Part, Pose, M5, build, build_order, hole, mm, xyz
+from aicad.kernel.export import export
+from aicad.project import build_file
+
+KIT = Path(__file__).parent / "fixtures" / "f1_kit"  # a project: project.toml, parts/kit.py (a small machine)
+FILES = ["README.md", "GAPS.md", "bom.csv", "bom.md", "bom.json", "kit.step", "holes.md", "cuts.tsv", "cuts.md",
+         "build-order.md"]
+
+
+def _kit(tmp, toml: str = ""):
+    root = Path(shutil.copytree(KIT, tmp / "kit"))
+    if toml:
+        (root / "project.toml").write_text((root / "project.toml").read_text() + toml)
+    return root
+
+
+@pytest.fixture(scope="module")
+def pack(tmp_path_factory):
+    root = _kit(tmp_path_factory.mktemp("k"))
+    result = build_file("parts/kit.py", root=root, deferred=True)
+    assert result.ok, [c.message for c in result.checks if not c.passed]
+    reply = export(result, "fab", out_dir=root / "out")
+    assert "error" not in reply, reply
+    return root / "out" / "fab", reply, result
+
+
+def test_every_file_is_written_and_indexed(pack):
+    out, reply, _ = pack
+    for name in FILES:
+        assert (out / name).is_file(), name
+    readme = (out / "README.md").read_text()
+    for name in FILES[1:] + ["parts/", "holes/"]:
+        assert f"`{name}`" in readme, name
+    assert "no cables in this model: no cable block in cuts" in readme
+    assert "checks passed" in readme and "aicad " in readme
+    assert reply["format"] == "fab" and reply["dir"] == str(out)
+    assert {Path(f["path"]).relative_to(out).as_posix() for f in reply["files"]} >= {*FILES, "parts/P01-plate.step"}
+
+
+def test_the_bom_has_every_kind_and_every_row_a_source(pack):
+    out, _, _ = pack
+    rows = json.loads((out / "bom.json").read_text())["rows"]
+    assert {r["kind"] for r in rows} == {"made", "bought", "fastener", "stock"}
+    assert all(r["source"] for r in rows), [r for r in rows if not r["source"]]
+
+
+def test_every_part_file_named_by_its_bom_id(pack):
+    out, _, _ = pack
+    rows = json.loads((out / "bom.json").read_text())["rows"]
+    for r in rows:
+        if r["kind"] == "made":
+            assert (out / r["file"]).is_file(), r
+            assert r["file"].startswith(f"parts/{r['id']}-"), r
+
+
+def test_the_build_order_is_numbered_and_every_step_verified(pack):
+    out, _, _ = pack
+    text = (out / "build-order.md").read_text()
+    steps = [x for x in text.splitlines() if x[:3].strip().rstrip(".").isdigit()]
+    assert len(steps) == 5 and all(x.rstrip().endswith("verified") for x in steps), text
+    assert [x.split(".")[0] for x in steps] == ["1", "2", "3", "4", "5"]
+    assert "the inserts first" in text  # the fixture's step_note
+    assert "P02 bracket" in text and "screws 2 x F" in text, text  # a step names its part's and its screws' BOM ids
+
+
+def test_gaps_lists_every_gap_and_every_allowed_warning_with_its_reason(pack):
+    out, reply, result = pack
+    gaps = (out / "GAPS.md").read_text()
+    allowed = [d for d in result.diagnostics if d.suppressed_reason]
+    assert allowed, "the fixture allows a warning"
+    for d in allowed:
+        assert d.code in gaps and d.suppressed_reason in gaps, d.code
+    assert reply["gaps"], reply
+    for g in reply["gaps"]:
+        assert g["what"] in gaps and g["fill"] in gaps
+
+
+def test_a_second_export_writes_identical_bytes(pack, tmp_path):
+    out, _, result = pack
+    export(result, "fab", out_dir=tmp_path)
+    mine = sorted(p.relative_to(out) for p in out.rglob("*") if p.is_file())
+    assert mine == sorted(p.relative_to(tmp_path / "fab") for p in (tmp_path / "fab").rglob("*") if p.is_file())
+    for rel in mine:
+        assert (tmp_path / "fab" / rel).read_bytes() == (out / rel).read_bytes(), rel
+
+
+def test_a_failed_export_leaves_the_old_pack_and_no_temporary_directory(pack, tmp_path, monkeypatch):
+    _, _, result = pack
+    export(result, "fab", out_dir=tmp_path)
+    before = (tmp_path / "fab" / "bom.csv").read_bytes()
+
+    def boom(*a, **k):
+        raise RuntimeError("the writer died")
+
+    monkeypatch.setattr("aicad.kernel.xcaf.write_xcaf", boom)
+    with pytest.raises(RuntimeError):
+        export(result, "fab", out_dir=tmp_path)
+    assert (tmp_path / "fab" / "bom.csv").read_bytes() == before
+    assert [p.name for p in tmp_path.iterdir()] == ["fab"]
+
+
+@pytest.mark.parametrize("kw, words", [({"part": "plate"}, "--part"), ({"each": True}, "--each")])
+def test_the_pack_refuses_part_and_each_with_the_fix(pack, kw, words, tmp_path):
+    _, _, result = pack
+    out = export(result, "fab", out_dir=tmp_path, **kw)
+    assert out["error"]["code"] == "bad-export-args", out
+    assert words in out["error"]["message"] and "aicad export FILE --format fab" in out["error"]["message"]
+    assert not (tmp_path / "fab").exists()
+
+
+def test_the_pack_refuses_a_build_without_checks(tmp_path):
+    root = _kit(tmp_path)
+    result = build_file("parts/kit.py", root=root, checks=False)
+    out = export(result, "fab", out_dir=tmp_path / "o")
+    assert out["error"]["code"] == "bad-export-args" and "--no-checks" in out["error"]["message"], out
+
+
+def test_the_pack_refuses_a_build_that_skipped_the_build_order(tmp_path):
+    root = _kit(tmp_path)
+    result = build_file("parts/kit.py", root=root)
+    out = export(result, "fab", out_dir=tmp_path / "o")
+    assert out["error"]["code"] == "bad-export-args" and "deferred=True" in out["error"]["message"], out
+
+
+def test_the_pack_refuses_a_failing_build_naming_the_first_failure(tmp_path):
+    root = _kit(tmp_path)
+    kit = root / "parts" / "kit.py"
+    kit.write_text(kit.read_text().replace("M5, 16 * mm", "M5, 4 * mm"))
+    result = build_file("parts/kit.py", root=root, deferred=True)
+    assert not result.ok
+    out = export(result, "fab", out_dir=tmp_path / "o")
+    assert out["error"]["code"] == "export-blocked" and "screw_fits" in out["error"]["message"], out
+    assert not (tmp_path / "o" / "fab").exists()
+
+
+def test_a_failing_build_order_blocks_with_its_own_message(tmp_path):
+    from tests.test_f1_build_order import Bench
+
+    class Bad(Bench):
+        def checks(self):
+            yield build_order(self, order=[self.lid, self.bracket])
+
+    result = build(Bad(), deferred=True)
+    [broken] = [c for c in result.checks if not c.passed]
+    out = export(result, "fab", out_dir=tmp_path)
+    assert out["error"]["code"] == "export-blocked", out
+    assert broken.message in out["error"]["message"] and "step 2, bracket after lid" in out["error"]["message"], out
+    assert not (tmp_path / "fab").exists()
+
+
+def test_the_cli_writes_it(pack, tmp_path, capsys):
+    from aicad.cli import main
+    root = pack[0].parent.parent
+    assert main(["export", str(root / "parts" / "kit.py"), "--format", "fab", "--out", str(tmp_path)]) == 0
+    assert (tmp_path / "fab" / "bom.csv").is_file()
+    assert "fab/: " in capsys.readouterr().out
+
+
+def test_mcp_and_actions_take_the_format():
+    import typing
+
+    from aicad import actions, mcp_server
+    assert "fab" in typing.get_args(mcp_server._ExportFormat)
+    assert "fab" in (actions.__doc__ or "")
+    assert actions.runs_deferred("export", {"format": "FAB"}) and not actions.runs_deferred("export",
+                                                                                           {"format": "step"})
+    assert not actions.runs_deferred("build", {"format": "fab"})
+
+
+# --- the review leftovers ------------------------------------------------------------------------------------
+
+
+def test_the_profile_shop_self_does_not_machine_a_printed_part(tmp_path):
+    """`[cnc] shop = "self"` reads "self" for every part: the printed bracket still gets its STL and 3MF and no hole
+    table or STEP, the cnc plate and cap their STEP and tables."""
+    root = _kit(tmp_path, '\n[cnc]\nshop = "self"\n')
+    result = build_file("parts/kit.py", root=root, deferred=True)
+    assert result.ok, [c.message for c in result.checks if not c.passed]
+    out = export(result, "fab", out_dir=root / "out")
+    assert "error" not in out, out
+    pack = root / "out" / "fab"
+    assert sorted(p.name for p in (pack / "parts").iterdir()) == ["P01-plate.step", "P02-bracket.3mf",
+                                                                    "P02-bracket.stl", "P03-cap.step"]
+    assert sorted(p.name for p in (pack / "holes").iterdir()) == ["P01-plate.csv", "P03-cap.csv"]
+    assert "P02" not in (pack / "holes.md").read_text()
+
+
+def test_machined_is_the_process_or_a_non_printed_parts_own_shop_self():
+    from aicad.process import machined
+    from aicad.profile import Profile
+
+    class Body(Part):
+        def build(self):
+            self.body = Box(10 * mm, 10 * mm, 10 * mm)
+
+    class Cnc(Body):
+        process = "cnc"
+
+    class Printed(Body):
+        process = "fdm"
+        shop = "self"  # a printed part is never machined
+
+    class Spoil(Body):
+        process = "none"
+        shop = "self"
+
+    class Plain(Body):
+        process = "none"
+
+    profile = Profile(cnc_shop="self")
+    assert [machined(c(), profile) for c in (Cnc, Printed, Spoil, Plain)] == [True, False, True, False]
+
+
+class Foot(Part):
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(30 * mm, 20 * mm, 8 * mm)
+        self.holes = Holes(hole.clearance(M5), at=[xyz(x=0 * mm, y=0 * mm)]).through(self.body.top)
+
+
+class Slab(Part):
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(120 * mm, 40 * mm, 6 * mm).at(0 * mm, 0 * mm, -6 * mm)
+
+
+class Table(Assembly):
+    def build(self):
+        self.base = Slab()
+        self.feet = Foot().at_each([Pose(x * mm, y * mm, 0 * mm) for x in (-40, 40) for y in (-25, 25)])
+        self.cap_a = Foot().at(0 * mm, 70 * mm, 0 * mm)
+        self.cap_b = Foot().at(0 * mm, -70 * mm, 0 * mm)
+
+    def checks(self):
+        yield build_order(self)
+
+
+@pytest.fixture(scope="module")
+def table(tmp_path_factory):
+    result = build(Table(), deferred=True)
+    assert result.ok, [c.message for c in result.checks if not c.passed]
+    out = tmp_path_factory.mktemp("t")
+    reply = export(result, "fab", out_dir=out)
+    assert "error" not in reply, reply
+    return out / "fab", result
+
+
+def test_alike_parts_share_one_file_and_one_hole_table_that_names_them(table):
+    out, _ = table
+    rows = json.loads((out / "bom.json").read_text())["rows"]
+    [foot] = [r for r in rows if r["kind"] == "made" and r["designation"].startswith("feet")]
+    assert foot["qty"] == 6 and foot["used_on"].count("cap_") == 2, foot  # four feet and the two caps are one body
+    assert len([p for p in (out / "parts").iterdir() if foot["id"] in p.name]) == 1
+    tables = [p.name for p in (out / "holes").iterdir() if foot["id"] in p.name]
+    assert len(tables) == 1, tables
+    md = (out / "holes.md").read_text()
+    assert md.count("## " + foot["id"]) == 1
+    heading = next(x for x in md.splitlines() if x.startswith("## " + foot["id"]))
+    assert "one table for 6 alike parts" in heading and "cap_a" in heading and "cap_b" in heading, heading
+
+
+def test_one_map_names_a_part_in_every_file(table):
+    """The STEP's products, the build steps, the file names and the hole tables use the BOM's ids."""
+    from aicad.kernel.xcaf import read_back
+
+    out, result = table
+    rows = json.loads((out / "bom.json").read_text())["rows"]
+    ids = {r["id"]: r for r in rows}
+    tree = read_back(out / "table.step")
+    products = {n.product for n in tree.walk() if not n.assembly and n is not tree}
+    assert products == {f"{r['id']} {r['designation']}" for r in rows if r["kind"] == "made"}, products
+    steps = (out / "build-order.md").read_text()
+    for r in rows:
+        if r["kind"] == "made":
+            assert (out / r["file"]).is_file()
+            if (out / "holes" / (Path(r["file"]).stem + ".csv")).exists():
+                assert r["id"] in (out / "holes.md").read_text()
+    named = [re.match(r"\d+\. (\S+)", x).group(1) for x in steps.splitlines() if re.match(r"\d+\. ", x)]
+    assert named and all(n in ids for n in named), named
+
+
+def test_a_cut_row_with_no_stock_length_is_a_gaps_line(pack):
+    out, _, _ = pack
+    cuts, gaps = (out / "cuts.md").read_text(), (out / "GAPS.md").read_text()
+    assert "not in the spec" not in cuts and "not in the spec" not in (out / "cuts.tsv").read_text()
+    assert "gap: see GAPS.md" in cuts
+    assert "MGN12 rail 200mm: the stock length it is cut from is not in its spec" in gaps
+
+
+def test_a_clip_screws_length_to_suit_is_a_gaps_line_with_its_fix(tmp_path):
+    from tests.test_f1_screws import Clipped
+
+    result = build(Clipped(), deferred=True)
+    assert result.ok, [c.message for c in result.checks if not c.passed]
+    out = export(result, "fab", out_dir=tmp_path)
+    assert "error" not in out, out
+    gaps = (tmp_path / "fab" / "GAPS.md").read_text()
+    assert "length to suit" in gaps and "ClipSpec(base=" in gaps, gaps
+    assert "reach and build_order do not see clip screws yet" in gaps, gaps
+
+
+def test_every_gap_a_writer_returns_reaches_gaps_md(pack):
+    from aicad.kernel.fab_bom import bom_build
+    from aicad.kernel.fab_cuts import cut_rows
+
+    out, _, result = pack
+    gaps = (out / "GAPS.md").read_text()
+    made = list(bom_build(result, result.profile).gaps) + list(cut_rows(result, {}, result.profile)[2])
+    assert made, "the kit has a gap"
+    for g in made:
+        assert g.what in gaps and g.fill in gaps, g

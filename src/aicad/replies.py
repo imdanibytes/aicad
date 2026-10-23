@@ -744,8 +744,23 @@ def legend_text(legend: list[str]) -> list[str]:
     return lines
 
 
+def _fab_text(out: dict) -> list[str]:
+    """`--format fab`'s reply (F1): the pack's directory and counts on one line, its files, then each gap."""
+    c = out["counts"]
+    steps = c["steps"]
+    lines = [f"fab/: {len(out['files'])} files (bom: {c['made']} made, {c['bought']} bought, {c['fastener']} "
+             f"fasteners, {c['stock']} by length; holes: {c['holes']} on {_count(c['plates'], 'plate')}; build order: "
+             f"{_count(steps, 'step')} verified; {_count(len(out['gaps']), 'gap')}) in {out['dir']}"]
+    lines += [f"  gap: {g['where']}: {g['what']}" for g in out["gaps"][:10]]
+    if len(out["gaps"]) > 10:
+        lines.append(f"  (+{len(out['gaps']) - 10} more in GAPS.md)")
+    return lines
+
+
 def export_text(out: dict) -> list[str]:
-    if out.get("each"):  # M6a: a line per part, with its count and triangles
+    if out.get("format") == "fab":  # F1
+        lines = _fab_text(out)
+    elif out.get("each"):  # M6a: a line per part, with its count and triangles
         lines = [f"wrote {f['path']}  {f['bytes']} bytes  {f['part']}" + (f" ×{f['count']}" if f["count"] > 1 else "")
                  + (f"  {f['triangles']} triangles" if "triangles" in f else "")
                  + ("  machined (cnc): its STEP, as modelled in its own axes" if f.get("process") == "cnc" else "")

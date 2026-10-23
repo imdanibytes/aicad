@@ -10,7 +10,7 @@
                                               the matching faces
     aicad render  TARGET [--views iso,top] [--checks]
                                               PNGs written to <root>/out/
-    aicad export  TARGET --format stl|3mf|step|cables [--no-checks]
+    aicad export  TARGET --format stl|3mf|step|cables|fab [--no-checks]
     aicad compare FILE [FILE ...] [--option "NAME FILE [-o K=V ...]"]
                                               two or more options side by side: one sheet of
                                               renders, numbers, checks, lints and differences
@@ -87,7 +87,8 @@ checks. Without them the JSON's `build` block says `"checked": false` and
 a failed build's counts line `checks not run`. `build`, `test` and
 `compare` always run them; `export` does unless `--no-checks` (W1: a
 geometry format's file does not need them), and `--format cables` (the cut
-list and harness, read from `cables_ok`'s records) refuses `--no-checks`.
+list and harness, read from `cables_ok`'s records) and `--format fab` (F1: the
+fab pack, which also runs the deferred `build_order`) refuse `--no-checks`.
 
 `--only PREFIX,...` and `--skip PREFIX,...` (on `build` and `test`;
 comma-separated or repeated) run only the checks and card rules whose
@@ -171,7 +172,7 @@ import sys
 from pathlib import Path
 
 from aicad import trace
-from aicad.actions import ACTIONS, run, runs_checks, validate
+from aicad.actions import ACTIONS, run, runs_checks, runs_deferred, validate
 from aicad.client import WorkerError
 from aicad.help_pages import TOPICS
 from aicad.replies import (build_summary, card_index_text, card_text, cards_lines, catalog_text, compare_files,
@@ -292,7 +293,8 @@ def _build(args, name: str, **extra):
         print(f"aicad {name}: {err}", file=sys.stderr)
         return 2
     result = build_file(target, overrides=params["overrides"], root=root, cache=_cache(root), debug=args.debug,
-                        checks=runs_checks(name, params), only=params.get("only"), skip=params.get("skip"))
+                        checks=runs_checks(name, params), only=params.get("only"), skip=params.get("skip"),
+                        deferred=runs_deferred(name, params))
     out = run(action, result, params)
     if getattr(args, "trace", None) is not None:  # `to_dict()` only when traced
         try:
@@ -786,14 +788,16 @@ def parser() -> argparse.ArgumentParser:
                      "print_direction up, on z = 0), as <part>-print-<view>.png; a machined (cnc) part has none")
     cmd.add_argument("--checks", action=argparse.BooleanOptionalAction, help=CHECKS_HELP)
 
-    cmd = add("export", cmd_export, "write STL, 3MF or STEP to <root>/out, or the cables' cut list and harness",
-              [builds, limit, writes])
-    cmd.add_argument("--format", required=True, choices=("stl", "3mf", "step", "cables"),
+    cmd = add("export", cmd_export, "write STL, 3MF or STEP to <root>/out, the cables' cut list and harness, or the "
+              "fab pack", [builds, limit, writes])
+    cmd.add_argument("--format", required=True, choices=("stl", "3mf", "step", "cables", "fab"),
                      help="cables: <out>/cables/<root>.cuts.tsv and <root>.harness.yml (WireViz), from "
-                     "cables_ok's records; wireviz runs on the harness when it is on PATH")
+                     "cables_ok's records; wireviz runs on the harness when it is on PATH. fab: <out>/fab/, the BOM, "
+                     "one file per made part in its shop frame, the assembly STEP, hole tables, cut list and "
+                     "verified build order, with README.md and GAPS.md (aicad help fab)")
     cmd.add_argument("--checks", action=argparse.BooleanOptionalAction,
                      help="run the model's checks (the default): --no-checks skips them for stl, 3mf or step (a "
-                     "large model's checks are most of its build); --format cables refuses it")
+                     "large model's checks are most of its build); --format cables and fab refuse it")
     cmd.add_argument("--part", help="export this part's subtree only: its path, full or relative to the root part")
     cmd.add_argument("--each", action="store_true", help="one file per part with a body, each in its print pose "
                      "(print_direction up, its lowest point on z = 0, centred), under <out>/print/; a machined part "

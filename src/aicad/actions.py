@@ -26,7 +26,7 @@ flat)`:
 | `measure` | `expr` (a string, or a list of them: M2d Task 8), `checks?` | `aicad.kernel.measure_expr.measure`: `{"expr", "value", "location"?}`; for a list, `{"results": [...]}` |
 | `query` | `selector`, `render?`, `view?`, `size?`, `checks?` | `aicad.kernel.query.query`, `png` base64 |
 | `render` | `part?` (full, or relative to the root), `views?`, `size?`, `highlight?` (paths, full or relative to the root), `labels?`, `section?`, `checks?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}` |
-| `export` | `format` (`stl`, `3mf`, `step`, or W1's `cables`), `part?`, `out_dir?`, `each?`, `checks?` (W1: false skips them for a geometry format) | `aicad.kernel.export.export`: `{"format", "files", ...}` |
+| `export` | `format` (`stl`, `3mf`, `step`, W1's `cables`, or F1's `fab`), `part?`, `out_dir?`, `each?`, `checks?` (W1: false skips them for a geometry format) | `aicad.kernel.export.export`: `{"format", "files", ...}` |
 | `catalog` | `query?`, `root?` | `{"query", "items": [...], "fits", "cards": [{"name", "title"}]}`; a miss adds `"nearest": {"kinds", "names"}` and `"not_yet"`; no query, `{"query": null, "kinds": [{"kind", "count", "try", "names"}], ...}` |
 | `card` | `name?` | `{"cards": [{"name", "title", "keywords", "summary"}]}` (and `"broken": [{"name", "error"}]` when a card module does not import), or `{"card": ...}` (`aicad.cards.card_data`) |
 | `test` | `dir`, `debug?`, `determinism?`, `checks?` (L1), `only?`, `skip?` | `run_tests()` |
@@ -41,7 +41,9 @@ build, and a pose given by override fails checks by design. `render` with
 unless `checks` is false. `export` runs them unless `checks` is false (W1:
 a STEP of the router waited six minutes on them): it reports the failed
 checks of what it writes; `format="cables"` reads `cables_ok`'s records, so
-it refuses `checks=false`.
+it refuses `checks=false`, and `format="fab"` (F1) reads the checked build and
+runs the deferred `build_order` too (`runs_deferred`), so it refuses `checks=false`,
+`part` and `each`.
 
 `run_tests(dir)` is the directory runner behind `aicad test`: it builds the
 main part of every `parts/*.py` under `dir` (the project root), skips
@@ -155,6 +157,12 @@ def runs_checks(name: str, params: dict) -> bool:
     if params.get("checks") is not None:
         return params["checks"]
     return name == "render" and params.get("highlight") == ["diagnostics"]
+
+
+def runs_deferred(name: str, params: dict) -> bool:
+    """Whether the build behind action `name` runs the deferred checks (`build_order`, F1): the fab pack's export
+    does, which is the one place a plain `aicad build` does not."""
+    return name == "export" and str(params.get("format", "")).lower() == "fab"
 
 
 class Action(NamedTuple):
@@ -407,6 +415,10 @@ def _export(result, params) -> dict:
         from aicad.kernel.cable_export import NO_CHECKS  # (export_cables refuses an unchecked result in the same words)
 
         return {"format": "cables", "error": {"code": "bad-export-args", "message": NO_CHECKS}}
+    if str(params["format"]).lower() == "fab" and params.get("checks") is False:  # F1: the same, in the pack's words
+        from aicad.kernel.fab_export import NO_CHECKS
+
+        return {"format": "fab", "error": {"code": "bad-export-args", "message": NO_CHECKS}}
     out = export(result, params["format"], part=params["part"], out_dir=params["out_dir"], each=params["each"])
     error = out.get("error") if isinstance(out, dict) else None
     if error and error.get("code") == "unknown-path" and params["part"] is not None and result.built is not None:

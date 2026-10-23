@@ -116,6 +116,8 @@ def addressing_text() -> str:
     return "\n".join(_LINES)
 
 
+FAB_AREA = "the fab pack (aicad export --format fab: aicad help fab)"
+
 # The areas `aicad help api` groups aicad's own names by: module -> area.
 _AREAS = {
     "aicad.core.features": "features", "aicad.core.sketch": "features", "aicad.core.datums": "features",
@@ -127,6 +129,7 @@ _AREAS = {
     "aicad.core.units": "units", "aicad._build": "building", "aicad.project": "building",
     "aicad.kernel.evaluate": "building", "aicad.diagnostics": "building",
     "aicad.structure": "structure (aicad.structure: loads, supports, holds)",
+    "aicad.fab.declare": FAB_AREA,
 }
 _SUBPACKAGES = ("aicad.parts", "aicad.hole", "aicad.thread", "aicad.kits.mech", "aicad.kits.fdm", "aicad.cards")
 
@@ -164,13 +167,22 @@ def _area_notes() -> dict[str, tuple[str, ...]]:
     from inspect import signature
 
     from aicad.access import any_of
+    from aicad.fab.declare import build_order, buy, step_note
 
     any_of_signature = signature(any_of).replace(return_annotation=signature(any_of).empty)
+
+    def fab(f):
+        return f"{f.__name__}{signature(f).replace(return_annotation=signature(f).empty)}"
+
     return {"checks (aicad.checks, aicad.access)": (
         f"  any_of{any_of_signature}: reach's at=, each screw reachable in one of the positions at least; "
         "positions a list",
         "    of two or more, each a slide.to(...) or a list of them together (not checks, not several arguments):",
-        "    " + ANY_OF_EXAMPLE)}
+        "    " + ANY_OF_EXAMPLE),
+        FAB_AREA: (f"  {fab(buy)}: a BOM row for what the model draws no body for; {fab(step_note)}: a note on one "
+                   "build step;",
+                   f"    {fab(build_order)}: the verified order the children go on; all three go in checks() and are",
+                   "    records or deferred, not checks that fail a plain build (aicad help fab)")}
 
 
 # Names exported twice, meaning different things (D1 Task 8: the tool for reach() versus the part's data).
@@ -331,6 +343,7 @@ TOPICS = (
      "cable runs: Cable, junctions, clamps, cables_ok, the cut list and the WireViz harness"),
     ("clips", "aicad.parts.help:clips_text",
      "cable clips and their mounts: Clip, the families, the mount by process, bundles, spans and proposals"),
+    ("fab", "aicad.fab.help:fab_text", "the fab pack: BOM, shop files, hole tables, cut list, build order, gaps"),
     ("holes", "aicad.hole:holes_text", "the hole vocabulary: specs, the process rule, checks and refusals"),
     ("layout", "aicad.layout_help:layout_text",
      "Stack, xyz, what measures and checks take, and a part's print direction"),

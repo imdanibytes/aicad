@@ -123,11 +123,11 @@ def _short(root, path: str) -> str:
 
 
 def write_parts(root, ids, out: Path, profile) -> list:
-    """Each cnc or `shop = "self"` part's local body turned by its frame to `<id>-<short path>.step` (`_step` under
+    """Each machined part's (`process.machined`: cnc, or a non-printed part's own `shop = "self"`) local body turned by its frame to `<id>-<short path>.step` (`_step` under
     `_quiet` and `_step_settings`, named `<id> <designation>`); each fdm part's `.stl` and `.3mf` (`_stl`, `_3mf`,
     print pose as `--each`). The short path is the path below the root (`y.bed`). Tree order."""
     from aicad.kernel.export import _3mf, _stl, _step, _with_bodies, _write, print_pose
-    from aicad.process import print_direction_of, process_of, shop_of
+    from aicad.process import machined, print_direction_of, process_of
 
     out = Path(out)
     written, seen = [], set()
@@ -138,7 +138,7 @@ def write_parts(root, ids, out: Path, profile) -> list:
         seen.add(path)
         ident, short = ids[path], _short(root, path)
         process = process_of(node.part, profile).value
-        if process == "cnc" or shop_of(node.part, profile).value == "self":
+        if machined(node.part, profile):
             frame = shop_frame(node, profile)
             moved = BRepBuilderAPI_Transform(node.local_body.shape, frame.trsf(), True).Shape()
             name = f"{ident} {getattr(node.part, 'designation', None) or short}"

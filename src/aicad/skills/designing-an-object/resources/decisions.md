@@ -43,7 +43,7 @@ pass both files to `compare`. An option that cannot build stays out of
 |---|---|
 | a size the user gave | `aicad measure` of it on the built model |
 | a rule aicad does not measure | a `check()` with the rule and its source in its name, computed from the model (never `check("...", True)`) |
-| bought-in hardware (hinges, a stay, anchors) | named with its size and count in the docstring's bill of materials |
+| bought-in hardware (hinges, a stay, anchors) | a `buy(...)` row with its size, count and `why`, in `checks()` |
 | an orientation (which way up, which side out) | a render, and a port's `load=` the lints read |
 | two parts fit | `no_interference`, `gap`, `fits` |
 | a lint is wrong here | the measured reason, in `allow(..., on=port, reason=...)` |
@@ -51,17 +51,19 @@ pass both files to `compare`. An option that cannot build stays out of
 ## Bought-in hardware
 
 Hinges, lid stays, wall anchors, screws and cleats bought by the metre are
-named, not checked. List each in a **bill of materials** in the part
-file's docstring: what, its size or rating, and how many
-(`- 2 x 50mm brass butt hinges, mortised`; `- 1 x soft-close lid stay, for
-a 3 to 5kg lid`; `- 4 x 5 x 50mm wood screws into studs`). A
-`check("a lid stay is fitted", True)` is always true: it proves nothing,
-and reads as evidence it is not. A `check()` computes its result from the
-model's numbers (a hinge's distance from the end, a mortise's depth
-against the leaf's thickness).
+named, not checked. Declare each with `buy(designation, qty, why=...)` in
+`checks()`: what, its size or rating, and how many
+(`yield buy("50mm brass butt hinge", 2, why="the lid, mortised")`;
+`yield buy("soft-close lid stay", 1, why="for a 3 to 5kg lid")`;
+`yield buy("5 x 50mm wood screws", 4, why="into studs")`). It adds a row
+to the bill of materials `aicad export FILE --format fab` writes, its source
+`declared`, and is no check. A `check("a lid stay is fitted", True)` is
+always true: it proves nothing, and reads as evidence it is not. A `check()`
+computes its result from the model's numbers (a hinge's distance from the
+end, a mortise's depth against the leaf's thickness).
 
 A fastener the catalog lacks (a bed bolt, an anchor) is still modelled as
-its holes: the bill of materials names it, and the parts carry the holes it
+its holes: a `buy` row names it, and the parts carry the holes it
 needs, sized from a custom `Bolt(..., clearances=...)` and `clearance()` of
 it, or `fit(d, "clearance")` (`fitting-parts`). Leaving the holes out
 because the screw is only "named" leaves the joint with nothing to screw.

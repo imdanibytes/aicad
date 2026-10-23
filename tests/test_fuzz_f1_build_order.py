@@ -132,3 +132,127 @@ def _keepable(kids, blocks, order) -> bool:
         return any(go(off | {k}) for k in kids if k not in off and blocks[k] <= off and (k not in order or k == nxt))
 
     return go(frozenset())
+
+
+# --- the sweep: its first obstacle, every pair advanced together (the cost of a failing step) -------------------------
+
+AXES = ((1.0, 0.0, 0.0), (-1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, -1.0, 0.0), (0.0, 0.0, 1.0), (0.0, 0.0, -1.0))
+small = st.tuples(st.tuples(st.integers(-12, 12), st.integers(-12, 12), st.integers(-12, 12)),
+                  st.tuples(st.integers(2, 10), st.integers(2, 10), st.integers(2, 10)), st.booleans())
+
+
+def _bodies(boxes, tag):
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+    from OCP.gp import gp_Pnt
+
+    from aicad.kernel import states
+
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
+    from OCP.gp import gp_Ax2, gp_Dir
+
+    out = []
+    for i, (corner, size, *drilled) in enumerate(boxes):
+        shape = BRepPrimAPI_MakeBox(gp_Pnt(*map(float, corner)), *map(float, size)).Shape()
+        if drilled and drilled[0]:  # a hole down its middle: walls a sweep across them steps past where they touch
+            axis = gp_Ax2(gp_Pnt(corner[0] + size[0] / 2, corner[1] + size[1] / 2, corner[2] - 1.0), gp_Dir(0, 0, 1))
+            hole = BRepPrimAPI_MakeCylinder(axis, min(size[0], size[1]) / 4, size[2] + 2.0).Shape()
+            shape = BRepAlgoAPI_Cut(shape, hole).Shape()
+        out.append(states._Body(f"{tag}{i}", None, shape, states._box(shape)))
+    return out
+
+
+def _whole(mover, other, d, length):
+    """`states._travel` as it was before its walk could stop and go on (d829bdf): every pair walked to its end."""
+    from OCP.Bnd import Bnd_Box
+    from OCP.TopLoc import TopLoc_Location
+
+    from aicad.kernel import states
+
+    swept = Bnd_Box()
+    swept.Add(mover.box)
+    swept.Add(mover.box.Transformed(states._shift(d, length)))
+    if swept.IsOut(other.box):
+        return None
+    front, back = mover.facing(d, 1), other.facing(d, -1)
+    if not front or not back:
+        return None
+    start, t, steps = None, 0.0, 0
+    while t < length:
+        gap = states._gap(front, back, d, t)
+        if gap > states.TOUCH:
+            t += gap
+            continue
+        if start is None:
+            start = states._overlap(mover.shape, other.shape)
+        t = min(t + states.STEP, length)
+        steps += 1
+        if states._overlap(mover.shape.Moved(TopLoc_Location(states._shift(d, t))), other.shape) > \
+                start + states.BLOCK or steps > states.STEPS:
+            return t
+    return None
+
+
+def _first(movers, others, d, length):
+    """The sweep's answer as each pair's whole travel gives it: the least, the earliest pair on a tie."""
+    from aicad.kernel import states
+
+    first = None
+    for m in movers:
+        for o in others:
+            hit = _whole(m, o, d, length)
+            assert hit == states._travel(m, o, d, length)
+            if hit is not None and (first is None or hit < first[0]):
+                first = (hit, m.key, o.key)
+    return first
+
+
+@settings(deadline=None, max_examples=40 if settings.default.max_examples <= 25 else settings.default.max_examples)
+@given(st.lists(small, min_size=1, max_size=2), st.lists(small, min_size=1, max_size=4), st.sampled_from(AXES),
+       st.integers(1, 30))
+def test_the_sweeps_first_obstacle_is_each_pairs_least_travel(movers, others, d, length):
+    """Integer boxes, some drilled, touch often (a face on a face, a hole's wall on another's), so the stepped sweep is
+    exercised as much as the gap's."""
+    from aicad.kernel import states
+
+    ms, os_ = _bodies(movers, "m"), _bodies(others, "o")
+    hit = states._sweep(ms, os_, d, float(length))
+    want = _first(ms, os_, d, float(length))
+    assert (None if hit is None else (hit[0], hit[1].key, hit[2].key)) == want
+
+
+def _drilled(corner, size, xs, r=2.0):
+    """A box with holes of radius `r` down through it at each x of `xs` (y 0): their walls are faces a sweep along x
+    steps past where they touch another's (a rail's holes over its bed's taps)."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
+    from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
+
+    from aicad.kernel import states
+
+    shape = BRepPrimAPI_MakeBox(gp_Pnt(*map(float, corner)), *map(float, size)).Shape()
+    for x in xs:
+        hole = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(float(x), 0.0, corner[2] - 1.0), gp_Dir(0.0, 0.0, 1.0)), r,
+                                        size[2] + 2.0).Shape()
+        shape = BRepAlgoAPI_Cut(shape, hole).Shape()
+    return states._Body(f"{corner}", None, shape, states._box(shape))
+
+
+def test_a_near_obstacle_ends_the_sweep_of_a_far_sliding_pair(monkeypatch):
+    """A drilled block sliding along a drilled 200mm floor (its holes over the floor's, their walls touching: the sweep
+    steps and cuts), a wall 1mm ahead: the floor's pair is stepped only as far as the wall, not to its own end (the
+    cost of a failing step was every pair swept to its end)."""
+    from aicad.kernel import states
+
+    cuts = []
+    overlap = states._overlap
+    monkeypatch.setattr(states, "_overlap", lambda a, b: cuts.append(1) or overlap(a, b))
+    floor = _drilled((0, -10, -5), (200, 20, 5), range(10, 200, 10))
+    block = _drilled((5, -5, 0), (10, 10, 5), [10])
+    [wall] = _bodies([((16, -10, 0), (5, 20, 10))], "o")
+    alone = states._sweep([block], [floor], (1.0, 0.0, 0.0), 180.0)
+    assert alone is None and len(cuts) > 40, (alone, len(cuts))  # the floor's pair alone: stepped all along
+    cuts.clear()
+    hit = states._sweep([block], [floor, wall], (1.0, 0.0, 0.0), 180.0)
+    assert hit is not None and hit[2] is wall and 1.0 <= hit[0] <= 1.0 + states.STEP + 1e-6, hit
+    assert len(cuts) < 20, len(cuts)

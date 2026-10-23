@@ -193,28 +193,58 @@ def _overlap(a, b) -> float:
 def _travel(mover: _Body, other: _Body, d, length: float) -> float | None:
     """How far along `d` (a world unit vector) `mover` goes before it overlaps `other` by more than `BLOCK` more than
     it did as placed, or None when it travels `length` clear (see the module's docstring)."""
-    swept = Bnd_Box()
-    swept.Add(mover.box)
-    swept.Add(mover.box.Transformed(_shift(d, length)))
-    if swept.IsOut(other.box):
-        return None
-    front, back = mover.facing(d, 1), other.facing(d, -1)
-    if not front or not back:
-        return None
-    start = None  # the overlap as placed, read only where faces touch
-    t, steps = 0.0, 0
-    while t < length:
-        gap = _gap(front, back, d, t)
-        if gap > TOUCH:
-            t += gap
-            continue
-        if start is None:
-            start = _overlap(mover.shape, other.shape)
-        t = min(t + STEP, length)
-        steps += 1
-        if _overlap(mover.shape.Moved(TopLoc_Location(_shift(d, t))), other.shape) > start + BLOCK or steps > STEPS:
-            return t
-    return None
+    return _Travel(mover, other, d, length).run()
+
+
+_PAUSED = object()  # `_Travel.run`'s answer when it stopped past `beyond`, its next step not yet taken
+
+
+class _Travel:
+    """`_travel` as a walk that can stop and go on: `run(beyond)` takes the same steps `_travel` takes, in the same
+    order, from where it stopped, and stops (`_PAUSED`) once its next step would start past `beyond`; so whatever
+    it meets later is past `beyond`. `run()` goes to the end: `_travel`'s answer."""
+
+    def __init__(self, mover: _Body, other: _Body, d, length: float):
+        self.mover, self.other, self.d, self.length = mover, other, d, length
+        self.t, self.steps, self.start, self.pending = 0.0, 0, None, False
+        self.done, self.result = False, None
+        swept = Bnd_Box()
+        swept.Add(mover.box)
+        swept.Add(mover.box.Transformed(_shift(d, length)))
+        self.front = self.back = None
+        if swept.IsOut(other.box):
+            self.done = True
+            return
+        self.front, self.back = mover.facing(d, 1), other.facing(d, -1)
+        if not self.front or not self.back:
+            self.done = True
+
+    def run(self, beyond: float = math.inf):
+        if self.done:
+            return self.result
+        while True:
+            if self.pending:  # a step taken to `t`, its cut not yet made
+                if self.t > beyond:
+                    return _PAUSED
+                self.pending = False
+                moved = self.mover.shape.Moved(TopLoc_Location(_shift(self.d, self.t)))
+                if _overlap(moved, self.other.shape) > self.start + BLOCK or self.steps > STEPS:
+                    self.done, self.result = True, self.t
+                    return self.t
+            if not self.t < self.length:
+                self.done = True
+                return None
+            if self.t > beyond:
+                return _PAUSED
+            gap = _gap(self.front, self.back, self.d, self.t)
+            if gap > TOUCH:
+                self.t += gap
+                continue
+            if self.start is None:  # the overlap as placed, read only where faces touch
+                self.start = _overlap(self.mover.shape, self.other.shape)
+            self.t = min(self.t + STEP, self.length)
+            self.steps += 1
+            self.pending = True
 
 
 @dataclass(frozen=True)
@@ -517,14 +547,26 @@ def _candidates(node, g, movers: frozenset, remaining: list, screws: list, decla
 
 
 def _sweep(movers: list, others: list, d, length: float):
-    """The first obstacle `movers` (`_Body`s) meet going `length` along `d`, `(where, mover, obstacle)`, or None."""
-    first = None
-    for m in movers:
-        for o in others:
-            hit = _travel(m, o, d, length)
-            if hit is not None and (first is None or hit < first[0]):
+    """The first obstacle `movers` (`_Body`s) meet going `length` along `d`, `(where, mover, obstacle)`, or None: the
+    least of each pair's `_travel`, the first pair (movers, then others, in order) on a tie. Every pair is walked
+    together, as far as `reach` (1mm, then 4 times as far each round): the first round in which any pair meets its
+    obstacle holds the answer, as every other pair has met nothing short of `reach`. So a pair sliding along faces it
+    touches (a rail on its bed, stepped and cut) is walked only as far as the nearest obstacle, not to its end."""
+    walks = [(m, o, _Travel(m, o, d, length)) for m in movers for o in others]
+    reach = 1.0
+    while walks:
+        first, going = None, []
+        for m, o, w in walks:
+            hit = w.run(reach)
+            if hit is _PAUSED:
+                going.append((m, o, w))
+            elif hit is not None and (first is None or hit < first[0]):
                 first = (hit, m, o)
-    return first
+        if first is not None:
+            return first
+        walks = going
+        reach *= 4.0
+    return None
 
 
 def _extent(movers: list, d) -> float:

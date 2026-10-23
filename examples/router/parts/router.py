@@ -13,7 +13,7 @@ no still span over its 250mm (two placed by span's proposals: the docstring's La
     aicad build parts/router.py                    77s cold, 3s cached (measured at R2 fix G1; lib/stage.py: one axis)
     aicad build parts/router.py -o x_pos=150mm -o y_pos=-150mm -o z_pos=-40mm      the axes moved (±150, ±150, ±40)
     aicad export parts/router.py --format cables   the cut list and the harness (out/cables/router.cuts.tsv)
-    aicad export parts/router.py --format fab      the fab pack (out/fab/: below), 1.5x a cold build
+    aicad export parts/router.py --format fab      the fab pack (out/fab/: below), about 1.4x a cold build
 
 Intake. Given (R1 spec §5, after the router probe): 300 x 300 x 80mm of travel, a moving table, 6061 plates, MGN12H,
 SFU1204 on BK10/BF10, NEMA 23 at 48V, a 52mm ER spindle with a catalogue cutter, a spoilboard, a drag chain on X,

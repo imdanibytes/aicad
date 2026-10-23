@@ -81,3 +81,63 @@ def holes_md(sections, tolerance: str = TOLERANCE) -> str:
         lines += ["| " + " | ".join(_cell(c) for c in _cells(row)) + " |" for row in rows]
         lines.append("")
     return "\n".join(lines)
+
+
+# --- the cut list (F1 spec §4, Task 7) ---------------------------------------------------------------------------
+
+CUT_COLUMNS = ("id", "block", "designation", "length", "end a", "end b", "stock", "note")
+CUT_BLOCKS = (("bought", "Bought by length"), ("extrusions", "Extrusions"), ("cables", "Cables: crimp contacts"))
+
+
+@dataclass(frozen=True)
+class CutRow:
+    """One row of the cut list. `id` the BOM's C id (empty where the row has none: a contact, an access hole),
+    `block` ("bought", "extrusions" or "cables"), `designation` as the BOM gives it, `length` the cut length as text
+    (mm, or links for a drag chain), `end_a` and `end_b` each end's machining (a rail's E and its bounds, a ball
+    screw's journal, an extrusion's taps or "none"), `stock` what it is cut from, `note` the count ("x 2") and any
+    access holes."""
+
+    id: str
+    block: str
+    designation: str
+    length: str
+    end_a: str
+    end_b: str
+    stock: str
+    note: str
+
+
+def _cut_cells(row: CutRow) -> list:
+    return [row.id, row.block, row.designation, row.length, row.end_a, row.end_b, row.stock, row.note]
+
+
+def cuts_tsv(rows, cables_tsv: str) -> str:
+    """`rows` as tab-separated lines under `CUT_COLUMNS`, then W1's cables cut list (`cables_tsv`, as it wrote it) after
+    a blank line."""
+    out = io.StringIO()
+    writer = csv.writer(out, delimiter="\t", lineterminator="\n")
+    writer.writerow(CUT_COLUMNS)
+    for row in rows:
+        writer.writerow(_cut_cells(row))
+    text = out.getvalue()
+    if cables_tsv:
+        text += "\n" + cables_tsv
+    return text
+
+
+def cuts_md(rows, cables_tsv: str) -> str:
+    """The cut list for people: a table per block of `rows`, then the cables' cut list as W1 wrote it, in a code
+    block (it is a tab-separated table with its notes)."""
+    lines = ["# Cut list", ""]
+    for block, title in CUT_BLOCKS:
+        mine = [r for r in rows if r.block == block]
+        if not mine:
+            continue
+        lines += [f"## {title}", "", "| " + " | ".join(CUT_COLUMNS[:1] + CUT_COLUMNS[2:]) + " |",
+                  "|" + "--|" * (len(CUT_COLUMNS) - 1)]
+        lines += ["| " + " | ".join(_cell(c) for c in (_cut_cells(r)[:1] + _cut_cells(r)[2:])) + " |" for r in mine]
+        lines.append("")
+    if cables_tsv:
+        lines += ["## Cables", "", "W1's cut list, as `aicad export --format cables` writes it, with the BOM ids "
+                  "added.", "", "```", cables_tsv.rstrip("\n"), "```", ""]
+    return "\n".join(lines)

@@ -1,0 +1,94 @@
+"""F1 Task 7 (spec §4): the cut list's rails (E at each end against HIWIN's bounds), ball screws (journals by THK's
+shape), extrusions (end taps per end, ends=), and the cables with ids and contacts."""
+import dataclasses
+
+import pytest
+
+from aicad import Assembly, Pose, build, mm
+from aicad.kernel.fab_cuts import cut_rows
+from aicad.parts import Extrusion, Rail
+from aicad.parts.data import PartError, rail
+
+
+class Frame(Assembly):
+    def build(self):
+        self.rails = Rail("MGN12", 500 * mm).at_each([Pose(0 * mm, y * mm, 0 * mm) for y in (-50, 50)])
+        self.beam = Extrusion("HFS5-2040", length=400 * mm, ends=("tap", None)).at(0 * mm, 0 * mm, 50 * mm)
+
+
+@pytest.fixture(scope="module")
+def frame():
+    r = build(Frame(), checks=False)
+    assert r.ok
+    return r
+
+
+def test_a_rails_end_distances_are_its_holes(frame):
+    rows, diags, _ = cut_rows(frame, {}, frame.profile)
+    [r] = [r for r in rows if r.designation == "MGN12 rail 500mm"]
+    xs = [x.value for x in rail("MGN12").holes(500 * mm)]
+    assert r.end_a == f"E {xs[0]:g}mm (HIWIN 5 to 20)" and r.end_b == f"E {500 - xs[-1]:g}mm (HIWIN 5 to 20)"
+    assert r.note == "x 2" and not diags
+
+
+def test_an_extrusions_ends_say_which_is_tapped(frame):
+    rows, _, _ = cut_rows(frame, {}, frame.profile)
+    [b] = [r for r in rows if r.designation.startswith("HFS5-2040")]
+    assert b.end_a.startswith("M5 tap x 2") and b.end_b == "none", b
+
+
+def test_ends_is_validated_naming_the_fix():
+    with pytest.raises(PartError) as err:
+        Extrusion("HFS5-2040", length=100 * mm, ends=("tapped", None))
+    assert 'ends=("tap", None)' in str(err.value)
+
+
+def test_an_untapped_end_has_no_feature():
+    r = build(Frame(), checks=False)
+    beam = r.built.children["beam"].part
+    assert hasattr(beam, "end_a") and not hasattr(beam, "end_b")
+
+
+def test_a_rail_outside_its_end_bounds_warns():
+    odd = dataclasses.replace(rail("MGN12"), name="ODD12", end_max=6 * mm)
+
+    class One(Assembly):
+        def build(self):
+            self.r = Rail(spec=odd, length=500 * mm)  # centred holes: E = 12.5mm, over the 6mm bound
+
+    r = build(One(), checks=False)
+    _, [d], _ = cut_rows(r, {}, r.profile)
+    assert d.code == "fab-rail-end" and "ODD12" in d.message and "end_max" not in d.message, d.message
+    assert "a rail length of" in d.message  # the fix: the length that centres E within the bounds
+
+
+def test_a_terminal_without_a_contact_is_a_gap():
+    from aicad.parts.cable_data import JST_XH
+    assert JST_XH.contact is None  # the research gives none: no invented part number
+
+
+def test_a_ball_screws_journals_follow_thks_shape_and_a_lone_screw_mates_nothing():
+    from aicad.parts import BallScrew
+
+    class Lone(Assembly):
+        def build(self):
+            self.screw = BallScrew("SFU1204", length=400 * mm)
+
+    r = build(Lone(), checks=False)
+    rows, _, _ = cut_rows(r, {"SFU1204 ball screw 400mm": "C09"}, r.profile)
+    [s] = rows
+    assert s.id == "C09" and s.length == "400"
+    assert s.end_a == "BF10: K, Ø8 h7 x 10, snap-ring groove Ø7.6 x 0.9 at 7.9; no BF10 touches it in the model"
+    assert s.end_b == "BK10: J, Ø10 h7 x 39, M10x1 x 16, Ø8 h7 x 15; no BK10 touches it in the model"
+
+
+def test_a_contact_needs_its_source_and_a_source_needs_its_contact():
+    from aicad.cards import Source
+    from aicad.parts.cable_data import JST_XH
+
+    src = Source("a test catalogue", "its page", "typical")
+    with pytest.raises(PartError, match="contact_source"):
+        dataclasses.replace(JST_XH, contact="X-1")
+    with pytest.raises(PartError, match="contact="):
+        dataclasses.replace(JST_XH, contact_source=src)
+    assert dataclasses.replace(JST_XH, contact="X-1", contact_source=src).contact == "X-1"

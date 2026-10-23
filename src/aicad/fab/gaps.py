@@ -2,6 +2,14 @@
 it is, what is missing and what would fill it."""
 from dataclasses import dataclass
 
+from aicad.errors import AicadError
+
+
+class GapNoFill(AicadError, ValueError):
+    """A `Gap` with an empty `fill`: a gap that names no fix is a blank cell by another name. Also a `ValueError`."""
+
+    code = "gap-no-fill"
+
 
 @dataclass(frozen=True)
 class Gap:
@@ -35,7 +43,7 @@ def gaps_md(gaps, allowed, root: str | None = None) -> str:
     an identical gap is listed once, and allowed warnings of one code and reason on one line, their paths together."""
     for g in gaps:
         if not str(g.fill).strip():
-            raise ValueError(f"the gap at {g.where} ({g.what}) names no fill; fix: give Gap(fill=...) what would fill "
+            raise GapNoFill(f"the gap at {g.where} ({g.what}) names no fill; fix: give Gap(fill=...) what would fill "
                              f"it (a deeper tap, screw_fits(...), a Source)")
     found = sorted({(_from_root(g.where, root), g.what, g.fill) for g in gaps})
     allows: dict = {}

@@ -130,3 +130,38 @@ def test_a_nut_leaves_along_its_screw_until_clear_of_its_end():
     top = S._span([b for b in S._scene_bodies(r.built, Reach(targets=(), desk=False, name="t"), None,
                                               frozenset())[1] if b.key == "nut"], (0.0, 0.0, 1.0))[1]
     assert off.travel == pytest.approx(top + S.CLEAR), off
+
+
+class Socket(Part):
+    """40 x 30 x 30 from x 0 to 40, a blind Ø8.4 slide bore 20 deep into it from its +x face, on the rod's line."""
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        from aicad import Holes
+        self.body = Box(40 * mm, 30 * mm, 30 * mm).at(20 * mm, 0 * mm, -15 * mm)
+        self.bore = Holes(8.4 * mm, 20 * mm).through(self.body.right)
+
+
+class Socketed(Assembly):
+    """A Ø8 rod from x 20 to 80 in the socket's blind bore (its floor at x 20), a wall at x 90 past its free end."""
+
+    def build(self):
+        from aicad.parts import Rod
+        self.socket = Socket()
+        self.rod = Rod(8 * mm, length=60 * mm).at(20 * mm, 0 * mm, 0 * mm, axis="+x")
+        self.wall = type("W", (Upright,), {"x": 95.0})()
+
+
+def test_a_slide_bores_part_stays_an_obstacle_along_its_line():
+    """Review: a slide joins any coaxial bore, a blind one too, so a guide that is not a catalogue rail, screw or rod
+    (or its block on one) still stands in the way along its line: the rod is not pushed out through the bore's
+    floor."""
+    from aicad.kernel import states as S
+    r = build(Socketed(), checks=False)
+    g = S.graph(S.view(r.built))
+    [gd] = S.guides(r.built, g, frozenset({"rod"}), frozenset())
+    assert gd.kind == "rod" and gd.guide == "socket", gd
+    v, msg = _verdict(Socketed, ["rod"])
+    assert not v.ok, msg
+    assert "+x past wall" in msg and "-x past socket" in msg, msg

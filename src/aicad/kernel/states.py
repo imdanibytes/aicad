@@ -15,8 +15,9 @@ screws, with the spoilboard off") and verifies each, the earlier ones already of
   shelf"). F1 (spec §5, the guided way out): a part riding a guide still in place (`guides`: a Carriage on its Rail,
   a BallNut on its BallScrew, either way round, or a `Link.slides` pair) is tried along the guide's axis only, both
   ways, the shorter slide first, swept until its box is past the guide's along it plus `CLEAR` (`_clear_length`),
-  the guide no obstacle along its own line ("car off ... along +x 128mm, clear of rail"). Belts are left out of
-  every sweep, as cables are;
+  the guide no obstacle along its own line ("car off ... along +x 128mm, clear of rail") where it is the same all
+  along it (a rail, a screw, a rod, or the carriage, nut or bearing on one); a part a slide bore joins it to stays
+  an obstacle (the bore may be blind). Belts are left out of every sweep, as cables are;
 - **parts held to it only by `joint()`** (jointed to one of its units and touching nothing else that remains: the
   cutter in the spindle's collet) come off with it, named, as do the clips on it. Cables are left out of the sweep
   (fitted last, and flexible).
@@ -295,6 +296,7 @@ class Guide:
     guide: str
     axis: tuple
     kind: str
+    through: bool = True  # review: no obstacle along its line (a catalogue pair, or a rail, screw or rod), else one
 
 
 def _guide_kind(a, b) -> str | None:
@@ -336,9 +338,18 @@ def guides(node, g, movers: frozenset, left: frozenset) -> list:
                 out.append(Guide(m, r, axis, kind))
                 continue
             for slid in g.link(m, r).slides:
-                out.append(Guide(m, r, tuple(slid.axis), "rod"))
+                out.append(Guide(m, r, tuple(slid.axis), "rod", _through(a.part, b.part)))
                 break
     return out
+
+
+def _through(mover, guide) -> bool:
+    """Whether `guide` is the same all along a slide's line where `mover` runs (so no obstacle along it): a `Rod`,
+    or a `LinearBearing` on its rod. Any other part a slide joins (a slide bore, a pilot boss's hole) may be blind or
+    stand across the line past its bore, so it stays an obstacle (its clearance over `TOUCH`: nothing touches)."""
+    from aicad.parts import LinearBearing, Rod
+
+    return isinstance(guide, Rod) or (isinstance(guide, LinearBearing) and isinstance(mover, Rod))
 
 
 def supports(node, g, keys: frozenset) -> frozenset:
@@ -646,7 +657,8 @@ def verify(node, decl, profile, order=None, out=None, fixes: bool = True) -> Ver
                 along = {gd.guide for gd in ride if abs(_dot(gd.axis, d)) >= PARALLEL}
                 rails = [b for b in others if b.key in along]
                 length = _clear_length(mine, rails, d) if rails else _extent(mine, d) + CLEAR
-                plans.append((d, length, [b for b in others if b.key not in along], _names(along)))
+                free = {gd.guide for gd in ride if abs(_dot(gd.axis, d)) >= PARALLEL and gd.through}  # a bore stays
+                plans.append((d, length, [b for b in others if b.key not in free], _names(along)))
             if ride and world is None:  # the nearer clear end first: the shorter slide
                 plans.sort(key=lambda p: p[1])
             for d, length, past, along in plans:

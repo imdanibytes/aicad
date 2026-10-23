@@ -298,8 +298,9 @@ def test_a_redundant_contact_released_is_not_engaged_again_on_rounding(monkeypat
     real = fr._equilibrium
     calls = []
 
-    def rounded(K, F, Z):  # each solve's rounding a little different: 1e-13mm more each time, closing every corner
-        u, motion = real(K, F, Z)
+    def rounded(K, F, Z, *ref):  # each solve's rounding a little different: 1e-13mm more each time, closing every
+        # corner (R3 review: `ref` the kinematic reference, which every frame now takes)
+        u, motion = real(K, F, Z, *ref)
         calls.append(1)
         return (None if u is None else u + 1e-13 * len(calls) * closing), motion
 

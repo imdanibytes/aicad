@@ -45,8 +45,8 @@ from OCP.gp import gp_Ax2, gp_Ax3, gp_Circ, gp_Dir, gp_Pln, gp_Pnt, gp_Trsf, gp_
 
 from aicad.errors import AicadError
 from aicad.kernel.faces import edges_of, faces_of, vertices_of
-from aicad.structure.sections import (CONVEX, THIN, Section, _basis, effective, hull_area, make, principal, torsion,
-                                     wall_circuit, walls)
+from aicad.structure.sections import (CONVEX, THIN, Section, _basis, effective, hull, hull_area, make, principal,
+                                     torsion, wall_circuit, walls)
 
 # numeric tolerances (design choice: sampling and geometry tolerances, not sourced engineering data)
 MERGE = 0.05  # mm: breakpoints closer than this are one
@@ -765,10 +765,36 @@ def _convex(face, area: float, normal) -> bool:
     return area >= CONVEX * hull_area(np.c_[pts @ a, pts @ b])
 
 
+RECTANGLE = 1e-6  # x its area: a line-edged, hole-free region within this of its least bounding rectangle is one
+
+
+def _rectangle(face, area: float, normal) -> bool:
+    """R3 (spec §2): whether a region is a plain rectangle, Roark's exact case: no hole, every edge a line, and its
+    area its least bounding rectangle's (rotating calipers over its hull's edges): a turned one is, a trapezoid (four
+    vertices too) not."""
+    if len(_wires(face)) != 1 or any(BRepAdaptor_Curve(e).GetType() != GeomAbs_Line for e in edges_of(face)):
+        return False
+    a, b = _basis(normal)
+    pts = np.array(_boundary(face))
+    h = np.asarray(hull(np.c_[pts @ a, pts @ b]), float)
+    if len(h) < 4:
+        return False
+    least = math.inf
+    for i in range(len(h)):
+        e = h[(i + 1) % len(h)] - h[i]
+        u = e / np.linalg.norm(e)
+        along, across = h @ u, h @ np.array((-u[1], u[0]))
+        least = min(least, float((along.max() - along.min()) * (across.max() - across.min())))
+    return abs(least - area) <= RECTANGLE * area
+
+
 def region(face, normal, walls_t: float = 0.0, phi: float = 1.0, name: str = "", source: str | None = None) -> Section:
     """One region of a slice as a `Section`: its integrals, its class and J, its effective section under `walls_t` of
     walls and a core of stiffness share `phi` (`name` the part it is a slice of and `source` its line, for a
-    refusal)."""
+    refusal). R3 (spec §2): J is the warping solve's (`aicad.kernel.warping`, with its C_w and shear centre) on every
+    region but a plain rectangle (`_rectangle`: Roark's, exact enough), a circle or an annulus (πd⁴/32, exact); the
+    class still names its `kind`, which its other readings take (the core, the plate bands). Where the solve raises,
+    J is the class rule's and `j_source` says so and why (R3 plan Decision 7)."""
     area, c, S = props(face)
     wires = _wires(face)
     outer = BRepTools.OuterWire_s(face)
@@ -780,33 +806,42 @@ def region(face, normal, walls_t: float = 0.0, phi: float = 1.0, name: str = "",
     if circle_out is not None and len(inner) <= 1 and all(
             ci is not None and float(np.linalg.norm(ci[1] - circle_out[1])) <= CONCENTRIC for ci in circles_in):
         d_in = circles_in[0][0] if circles_in else 0.0
-        kind, j = "round", torsion("round", area, perimeter, i2, round_d=(circle_out[0], d_in))
+        kind = "round"
+        rule_j = lambda: torsion("round", area, perimeter, i2, round_d=(circle_out[0], d_in))  # noqa: E731
+        rule = "πd⁴/32 (a circle or an annulus: exact)"
     elif inner and _slotted(outer, normal):
         # R2 (spec §3): an outline well under its convex hull with a hole in it is a slotted section (a drawn T-slot
-        # profile's bore), no closed cell: held to its open wall's J, never Bredt's (a drawn 40 x 40 read closed at
-        # 7.61cm⁴, at least 2.56x its own J by a Prandtl solve and 4.0x item's 1.88: the feasibility study §2.3)
+        # profile's bore), no closed cell: open, never Bredt's (a drawn 40 x 40 read closed at 7.61cm⁴, at least
+        # 2.56x its own J by a Prandtl solve and 4.0x item's 1.88: the feasibility study §2.3). R3: its J is the
+        # solve's (2.93cm⁴ bored); R2's hold to its open wall (3.27, 10 to 11.5% over it) is only the fallback's
         kind = "open"
-        j = torsion(kind, area, perimeter, i2, wall=_wall(outer, normal))
+        rule_j = lambda: torsion("open", area, perimeter, i2, wall=_wall(outer, normal))  # noqa: E731
+        rule = "the open wall's ½∮t³/3"
     elif inner:
-        oa, oc, oS = props(BRepBuilderAPI_MakeFace(outer, True).Face())
-        _, oi2, _, _ = principal(oS, normal)
-        median = (perimeter + sum(_length(w) for w in inner)) / 2
-        polar = 0.0  # what the holes take from the outline's solid J: each hole's own J (its circle's, else its
-        # equivalent rectangle's: a square tube's square hole) and its area moved to the outline's centroid
-        for w, ci in zip(inner, circles_in):
-            ha, hc, hS = props(BRepBuilderAPI_MakeFace(w, True).Face())
-            _, hi2, _, _ = principal(hS, normal)
-            own = torsion("round", ha, 0.0, hi2, round_d=(ci[0], 0.0)) if ci is not None else torsion(
-                "solid", ha, 0.0, hi2)
-            polar += own + ha * float(np.sum((hc - oc) ** 2))
         kind = "closed"
-        j = torsion(kind, area, perimeter, i2, outer=(oa, oi2), enclosed=(2 * oa - area) / 2, median=median,
-                    circuit=_circuit(wires), hole_polar=polar,
-                    outer_j=None if circle_out is None else torsion("round", oa, perimeter, oi2,
-                                                                    round_d=(circle_out[0], 0.0)))
+
+        def rule_j():
+            oa, oc, oS = props(BRepBuilderAPI_MakeFace(outer, True).Face())
+            _, oi2, _, _ = principal(oS, normal)
+            median = (perimeter + sum(_length(w) for w in inner)) / 2
+            polar = 0.0  # what the holes take from the outline's solid J: each hole's own J (its circle's, else its
+            # equivalent rectangle's: a square tube's square hole) and its area moved to the outline's centroid
+            for w, ci in zip(inner, circles_in):
+                ha, hc, hS = props(BRepBuilderAPI_MakeFace(w, True).Face())
+                _, hi2, _, _ = principal(hS, normal)
+                own = torsion("round", ha, 0.0, hi2, round_d=(ci[0], 0.0)) if ci is not None else torsion(
+                    "solid", ha, 0.0, hi2)
+                polar += own + ha * float(np.sum((hc - oc) ** 2))
+            return torsion("closed", area, perimeter, i2, outer=(oa, oi2), enclosed=(2 * oa - area) / 2,
+                           median=median, circuit=_circuit(wires), hole_polar=polar,
+                           outer_j=None if circle_out is None else torsion("round", oa, perimeter, oi2,
+                                                                           round_d=(circle_out[0], 0.0)))
+        rule = "the closed cell's Bredt (at most its outline's solid J)"
     else:
         kind = "open" if perimeter ** 2 / area > THIN and not _convex(face, area, normal) else "solid"
-        j = torsion(kind, area, perimeter, i2, wall=_wall(outer, normal) if kind == "open" else None)
+        rule_j = lambda: torsion(kind, area, perimeter, i2,  # noqa: E731
+                                 wall=_wall(outer, normal) if kind == "open" else None)
+        rule = "the open wall's ½∮t³/3" if kind == "open" else "Roark's equivalent rectangle"
     area_eff, S_eff, how = area, S, ""
     if phi < 1.0 and walls_t > 0:
         if kind == "round":
@@ -819,9 +854,27 @@ def region(face, normal, walls_t: float = 0.0, phi: float = 1.0, name: str = "",
             if core is None:  # never an equivalent rectangle's: it means nothing but for a rectangle (OCCT-048)
                 raise _unread(name, source, walls_t, c, normal)
         area_eff, S_eff = effective(S, area, core, phi, c)
+    # the class rule's J is read only where it is used (an exact case, or the fallback): an open wall's read round its
+    # loop (`_wall`) cost the router's tip loop about 6s that the solve would discard
+    cw = shear_centre = None
+    if kind == "round":
+        j, j_source = rule_j(), rule
+    elif kind == "solid" and _rectangle(face, area, normal):
+        j, j_source = rule_j(), "Roark's rectangle (a plain rectangle: exact enough)"
+    else:
+        from aicad.kernel.warping import solve_section
+
+        try:
+            solved = solve_section(face, normal, area)
+        except Exception as e:  # noqa: BLE001: Decision 7, any failure of the conversion or the solver falls back
+            why = " ".join(f"{type(e).__name__}: {e}".split())
+            j, j_source = rule_j(), f"the class rule, {rule} (the solve failed: {why[:160]})"
+        else:
+            j, cw, j_source = solved.j, solved.cw, solved.source
+            shear_centre = tuple(float(v) for v in c + np.asarray(solved.shear_centre))
     sec = make(area, c, normal, S, kind, j, area_eff, S_eff, _boundary(face), len(inner),
                [p for w in inner for p in _boundary(w)])
-    return replace(sec, core=how) if how else sec
+    return replace(sec, core=how, j_source=j_source, cw=cw, shear_centre=shear_centre)
 
 
 def _unread(name: str, source: str | None, walls_t: float, centre, normal) -> AicadError:

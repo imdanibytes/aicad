@@ -97,13 +97,18 @@ def test_with_no_clear_gap_under_the_cut_the_free_motions_are_refused_ill_condit
 
 
 def _ambiguous():
-    """A frame whose softest real modes sit under the cut with no clear gap to a free motion: a hair (a 0.5mm square
-    rod, 1m) on a block, its last joint free about the bar (a free motion at 2.3e-16 of the stiffest), its two bending
-    modes 2.6e-15 and 2.8e-15, the next 1.1e-12 (393x: no clear gap anywhere under the cut). Measured."""
+    """A frame R2's reference couldn't classify: a hair (a 0.5mm square rod, 1m) on a block, its last joint free about
+    the bar (a free motion at 2.3e-16 of the stiffest), its two bending modes 2.6e-15 and 2.8e-15, the next 1.1e-12
+    (393x: no clear gap anywhere under the cut). Measured. R3: the kinematic reference sets the free motion apart (a
+    gap of 4e13), and the true stiffness off it is conditioned at 6.9e13."""
     return slender(np.eye(3), rod=(1000.0, 0.5), block=(20.0, 100.0), free=(3,), at=2)
 
 
 def test_an_ill_conditioned_frame_is_refused_coded_naming_its_softest_members_in_both_solvers():
+    """R3 restated (spec §6, the study's C3 item 1; R2 refused it "no gap" on its reference): the kinematic reference
+    classifies the hair, and its true stiffness is too soft to read (its condition past aicad's 1e13: the study's
+    finite 2.27e8mm across were rounding), so both solvers refuse it `IllConditioned` "too-soft", naming the rod from
+    the load's own response, with the fix."""
     f, fixed, tip, R = _ambiguous()
     loads = tip_loads(R, tip)
     with pytest.raises(IllConditioned) as lin:
@@ -112,7 +117,8 @@ def test_an_ill_conditioned_frame_is_refused_coded_naming_its_softest_members_in
         solve(f, fixed, loads[1])
     for err in (lin.value, sol.value):
         assert isinstance(err, AicadError) and err.code == "ill-conditioned"
-        assert "can't tell a free motion from a soft one" in err.message
+        assert err.reason == "too-soft"  # R3: too soft to read (was no gap on R2's reference)
+        assert "too soft to read" in err.message
         assert "rod" in err.message  # the softest member, by its tag
         assert "stiffer section" in err.message  # a fix
 

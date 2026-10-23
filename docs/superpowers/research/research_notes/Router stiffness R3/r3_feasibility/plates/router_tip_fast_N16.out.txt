@@ -1,0 +1,68 @@
+router built (only 'tip_ok wood'): 59.5s; its loop 18.70s
+plate-banded terms: ['base', 'brackets_l[0]', 'brackets_l[1]', 'brackets_r[0]', 'brackets_r[1]', 'left', 'x.mplate', 'x.plate', 'y.plate']
+  base: derived strong (0.284, 2.0) weak (0.284, 3.0); box 585 x 556 x 12mm; 12 beams
+  brackets_l[0]: bounded strong (0.284, 3.111456821631931) weak (0.284, 4.667185232447896); box 40 x 50 x 45mm; 11 beams
+  brackets_l[1]: bounded strong (0.284, 3.111456821631919) weak (0.284, 4.667185232447879); box 40 x 50 x 45mm; 11 beams
+  brackets_r[0]: bounded strong (0.284, 3.111456821631925) weak (0.284, 4.6671852324478875); box 40 x 50 x 45mm; 11 beams
+  brackets_r[1]: bounded strong (0.284, 3.111456821631925) weak (0.284, 4.6671852324478875); box 40 x 50 x 45mm; 11 beams
+  left: derived strong (0.284, 2.0) weak (0.284, 3.0); box 15 x 160 x 343mm; 12 beams
+  x.mplate: derived strong (0.284, 2.0) weak (0.284, 3.0); box 15 x 160 x 343mm; 12 beams
+  x.plate: bounded strong (0.284, 7.584052001801714) weak (0.284, 11.37607800270257); box 150 x 62 x 245mm; 12 beams
+  y.plate: derived strong (0.284, 2.0) weak (0.284, 3.0); box 340 x 340 x 62mm; 12 beams
+
+µm along each axis at 30N, stiff/centre/soft [rigid..pinned]; solve_loop 2.53s
+  R2 (plate bands)                             X 34.7/111.6/186.0 [34.7..mech]   Y 30.7/60.0/88.9 [30.7..88.4]   Z 23.7/64.8/101.4 [23.7..mech]
+    the frame's reference at pose 0, scaled spectrum's low end: [1.29e-10 6.21e-09 3.43e-08 4.22e-08 5.36e-08 9.56e-08 7.46e-07 2.25e-06
+ 3.05e-06 4.43e-06]; mechanisms read: ['a mechanism: x.mplate moves freely']
+    X centre shares: x.z.cutter 29%, left 18%, x.mplate 16%, base 7%, x.bed 7%, x.plate 6%
+    Y centre shares: x.z.cutter 55%, x.bed 11%, x.plate 9%, base 8%, x.plate on x.bed's rails 4%, y.plate 4%
+    Z centre shares: base 49%, y.plate 11%, the Base–FootBracket joints 6%, y.bed 6%, x.bed 4%, brackets_l[0] 4%
+  flat plates SE rigid N16: REFUSED
+    shape 23.60s (R2's 18.70s), solve_loop 0.00s (R2's 2.53s)
+    base: 5 nodes, 459 coefs, B rank 192/192; geom 0.28s (3248 tris, 966 up, 33371 gauss, t 6.0-12.0mm, area 318369mm²), assemble 2.52s, condense 0.02s; null 12 (low [-5.7e-11 -7.4e-17 -5.1e-17 -3.1e-17  1.0e-17  2.3e-17  5.1e-17  9.4e-13]), |K·rigid|/|K| 8.4e-16
+    left: 3 nodes, 459 coefs, B rank 96/96; geom 0.05s (1396 tris, 434 up, 15712 gauss, t 9.8-15.0mm, area 54651mm²), assemble 0.44s, condense 0.01s; null 6 (low [-1.7e-16 -8.3e-17 -3.9e-17  7.0e-18  4.2e-17  1.6e-16  4.1e-02  5.0e-02]), |K·rigid|/|K| 3.9e-16
+    x.mplate: 3 nodes, 459 coefs, B rank 96/96; geom 0.06s (1936 tris, 631 up, 17354 gauss, t 0.0-15.0mm, area 53613mm²), assemble 0.43s, condense 0.01s; null 6 (low [-1.8e-16 -6.5e-17  3.3e-18  1.8e-17  7.6e-17  1.7e-16  4.0e-02  5.0e-02]), |K·rigid|/|K| 5.3e-16
+    x.plate: 6 nodes, 459 coefs, B rank 96/96; geom 0.13s (5016 tris, 864 up, 24615 gauss, t 8.8-62.0mm, area 37505mm²), assemble 0.57s, condense 0.01s; null 6 (low [-1.3e-16 -6.7e-17  3.2e-18  4.2e-17  8.5e-17  1.2e-16  5.6e-03  7.6e-03]), |K·rigid|/|K| 1.6e-16
+    y.plate: 6 nodes, 459 coefs, B rank 204/204; geom 0.21s (8760 tris, 864 up, 28018 gauss, t 1.0-62.0mm, area 116194mm²), assemble 1.45s, condense 0.02s; null 6 (low [-1.9e-16 -1.4e-16 -3.0e-17  3.7e-17  5.2e-17  8.8e-17  2.0e-04  1.7e-03]), |K·rigid|/|K| 5.7e-17
+    the frame: IllConditioned("can't tell a free motion from a soft one (ill-conditioned): the frame's softest motions sit at rounding to 5.9e-14 of its stiffest, under aicad's cut of 1e-13, with no gap of 1000x to set the free ones apart; they bend y.bed, x.bed, brackets_l[0]: give the slenderest a stiffer sectio | me/claude/aicad/src/aicad/structure/frame.py", line 1163, in solve /     free = self._classified(ks) /   File "/home/claude/aicad/src/aicad/structure/frame.py", line 1128, in _classified /     raise got / aicad.structure.frame.IllConditioned: can't tell a free motion from a soft one (ill-conditioned): the frame's softest motions sit at rounding to 5.9e-14 of its stiffest, under aicad's cut of 1e-13, with no gap of 1000x to set the free ones apart; they bend y.bed, x.bed, brackets_l[0]: give the slenderest a stiffer section or a shorter span, or hold the motion they allow (a joint, a drive, a support) / 
+    reference's scaled spectrum, low end: [-5.98e-12  3.46e-17  5.61e-17  2.44e-16  1.21e-15  3.38e-15  8.62e-15
+  1.59e-14  2.78e-14  5.99e-14  1.28e-13  2.13e-13  2.49e-13  2.82e-13]
+  flat plates SE rigid N20                     X 46.5/83.5/115.3 [46.5..mech]   Y 29.4/56.4/82.9 [29.4..82.3]   Z 29.5/42.8/47.9 [29.5..mech]
+    shape 29.91s (R2's 18.70s), solve_loop 5.92s (R2's 2.53s)
+    base: 5 nodes, 693 coefs, B rank 192/192; geom 0.12s (3248 tris, 966 up, 43561 gauss, t 6.0-12.0mm, area 318369mm²), assemble 4.33s, condense 0.03s; null 6 (low [-2.2e-17  1.4e-18  8.4e-18  2.2e-17  3.7e-17  1.2e-16  1.7e-07  5.2e-07]), |K·rigid|/|K| 6.8e-16
+      base node 135 at [-276.0, 125.0, 0.0]: 14 points (joint brackets_l[0]–base (2 M5); 12 on the outline, the rest in their holes), off the mid-plane -6.0mm, 0mm in plane from its patch's centre
+      base node 137 at [-276.0, 235.0, 0.0]: 14 points (joint brackets_l[1]–base (2 M5); 11 on the outline, the rest in their holes), off the mid-plane -6.0mm, 0mm in plane from its patch's centre
+      base node 139 at [270.7, 125.0, 0.0]: 14 points (joint brackets_r[0]–base (2 M5); 12 on the outline, the rest in their holes), off the mid-plane -6.0mm, 0mm in plane from its patch's centre
+      base node 141 at [270.7, 235.0, 0.0]: 14 points (joint brackets_r[1]–base (2 M5); 12 on the outline, the rest in their holes), off the mid-plane -6.0mm, 0mm in plane from its patch's centre
+      base node 143 at [0.0, 0.0, 0.0]: 8 points (joint y.bed–base (8 M5); 0 on the outline, the rest in their holes), off the mid-plane -6.0mm, 0mm in plane from its patch's centre
+    left: 3 nodes, 693 coefs, B rank 96/96; geom 0.06s (1396 tris, 434 up, 20537 gauss, t 9.8-15.0mm, area 54651mm²), assemble 1.37s, condense 0.01s; null 6 (low [-1.3e-16 -9.1e-17 -3.5e-17  1.4e-17  3.1e-17  7.6e-17  4.8e-02  6.0e-02]), |K·rigid|/|K| 5.5e-16
+      left node 145 at [-250.0, 125.0, 24.0]: 14 points (joint brackets_l[0]–left (2 M5); 12 on the outline, the rest in their holes), off the mid-plane -7.5mm, 0mm in plane from its patch's centre
+      left node 147 at [-250.0, 235.0, 24.0]: 14 points (joint brackets_l[1]–left (2 M5); 12 on the outline, the rest in their holes), off the mid-plane -7.5mm, 0mm in plane from its patch's centre
+      left node 152 at [-235.0, 154.0, 272.5]: 4 points (joint left–x.bed (4 M5); 0 on the outline, the rest in their holes), off the mid-plane +7.5mm, 0mm in plane from its patch's centre
+    x.mplate: 3 nodes, 693 coefs, B rank 96/96; geom 0.06s (1936 tris, 631 up, 22091 gauss, t 0.0-15.0mm, area 53613mm²), assemble 0.98s, condense 0.03s; null 6 (low [-2.9e-16 -1.6e-16 -9.0e-17 -7.5e-17 -5.2e-17  1.8e-17  4.9e-02  6.0e-02]), |K·rigid|/|K| 4.9e-16
+      x.mplate node 149 at [244.7, 125.0, 24.0]: 14 points (joint brackets_r[0]–x.mplate (2 M5); 12 on the outline, the rest in their holes), off the mid-plane -7.5mm, 0mm in plane from its patch's centre
+      x.mplate node 151 at [244.7, 235.0, 24.0]: 14 points (joint brackets_r[1]–x.mplate (2 M5); 12 on the outline, the rest in their holes), off the mid-plane -7.5mm, 0mm in plane from its patch's centre
+      x.mplate node 154 at [229.7, 154.0, 272.5]: 4 points (joint x.mplate–x.bed (4 M5); 0 on the outline, the rest in their holes), off the mid-plane +7.5mm, 0mm in plane from its patch's centre
+    x.plate: 6 nodes, 693 coefs, B rank 96/96; geom 0.18s (5016 tris, 864 up, 29483 gauss, t 8.8-62.0mm, area 37505mm²), assemble 2.15s, condense 0.02s; null 6 (low [-1.1e-16 -6.9e-17 -4.2e-18  8.1e-17  1.1e-16  1.9e-16  9.4e-03  1.3e-02]), |K·rigid|/|K| 1.5e-16
+      x.plate node 157 at [0.0, 109.0, 272.5]: 4 points (joint x.z.bed–x.plate (4 M5); 0 on the outline, the rest in their holes), off the mid-plane +6.0mm, 0mm in plane from its patch's centre
+      x.plate node 196 at [-50.0, 126.0, 226.5]: 4 points (x.carriages[0]'s screws; 0 on the outline, the rest in their holes), off the mid-plane -11.0mm, 0mm in plane from its patch's centre
+      x.plate node 198 at [50.0, 126.0, 226.5]: 4 points (x.carriages[1]'s screws; 0 on the outline, the rest in their holes), off the mid-plane -11.0mm, 0mm in plane from its patch's centre
+      x.plate node 200 at [-50.0, 126.0, 318.5]: 4 points (x.carriages[2]'s screws; 0 on the outline, the rest in their holes), off the mid-plane -11.0mm, 0mm in plane from its patch's centre
+      x.plate node 202 at [50.0, 126.0, 318.5]: 4 points (x.carriages[3]'s screws; 0 on the outline, the rest in their holes), off the mid-plane -11.0mm, 0mm in plane from its patch's centre
+      x.plate node 212 at [335.0, 151.0, 272.5]: 12 points (the drive x.screw: x.nut's screws; 12 on the outline, the rest in their holes), off the mid-plane -36.0mm, 350mm in plane from its patch's centre
+      x.plate node 276: rides on node 212 (the same 12 points: the drive x.screw: x.nut's screws)
+      x.plate node 337: rides on node 212 (the same 12 points: the drive x.screw: x.nut's screws)
+    y.plate: 6 nodes, 693 coefs, B rank 204/204; geom 0.25s (8760 tris, 864 up, 38215 gauss, t 1.0-62.0mm, area 116185mm²), assemble 2.05s, condense 0.03s; null 6 (low [-1.4e-16 -7.5e-17 -5.3e-17  7.7e-18  3.2e-17  2.1e-16  2.1e-03  4.5e-03]), |K·rigid|/|K| 1.4e-16
+      y.plate node 166 at [0.0, 0.0, 78.0]: 40 points (joint y.spoil–y.plate (40 M6); 36 on the outline, the rest in their holes), off the mid-plane +6.0mm, 0mm in plane from its patch's centre
+      y.plate node 188 at [110.0, -75.0, 61.0]: 4 points (y.carriages[0]'s screws; 0 on the outline, the rest in their holes), off the mid-plane -11.0mm, 0mm in plane from its patch's centre
+      y.plate node 190 at [110.0, 75.0, 61.0]: 4 points (y.carriages[1]'s screws; 0 on the outline, the rest in their holes), off the mid-plane -11.0mm, 0mm in plane from its patch's centre
+      y.plate node 192 at [-110.0, -75.0, 61.0]: 4 points (y.carriages[2]'s screws; 0 on the outline, the rest in their holes), off the mid-plane -11.0mm, 0mm in plane from its patch's centre
+      y.plate node 194 at [-110.0, 75.0, 61.0]: 4 points (y.carriages[3]'s screws; 0 on the outline, the rest in their holes), off the mid-plane -11.0mm, 0mm in plane from its patch's centre
+      y.plate node 216 at [0.0, 352.5, 36.0]: 12 points (the drive y.screw: y.nut's screws; 12 on the outline, the rest in their holes), off the mid-plane -36.0mm, 368mm in plane from its patch's centre
+      y.plate node 237: rides on node 216 (the same 12 points: the drive y.screw: y.nut's screws)
+      y.plate node 258: rides on node 216 (the same 12 points: the drive y.screw: y.nut's screws)
+    the frame's reference at pose 0 (every spring stiff), scaled spectrum's low end: [1.39e-12 2.99e-12 2.87e-11 1.50e-10 4.88e-10 1.02e-09 1.74e-09 3.52e-09
+ 7.39e-09 1.53e-08]; mechanisms read: ['a mechanism: brackets_l[1] moves freely', 'a mechanism: brackets_r[1] moves freely']
+    X centre shares: x.z.cutter 39%, left 12%, x.mplate 12%, x.plate 6%, x.bed 6%, x.plate on x.bed's rails 5%
+    Y centre shares: x.z.cutter 58%, x.bed 12%, x.plate 10%, base 5%, x.plate on x.bed's rails 5%, y.screw's drive 3%
+    Z centre shares: base 47%, x.bed 7%, y.bed 7%, the Base–FootBracket joints 6%, brackets_l[0] 4%, x.plate 4%

@@ -2,14 +2,16 @@
 230-1's terms: the direct compliance as a band with its centre, the cross compliance, the target with its inputs
 beside the reference classes; the terms ranked by their share of the work at the centre (the top five printed, every
 one in the record); what is omitted, each with its break-even; play, apart; the kinds counted; the outer bounds; the
-accuracy line, printed, not multiplied in; the first mode by Rayleigh's quotient (an upper bound). The verdict:
+accuracy line, printed, not multiplied in (R3 spec §5: a direction a dial calibrated, `tip_ok(measured=)`, reads its
+joints on the fit's interval and the calibration's line in its place, `kernel.tip_calibrate`); the first mode as a
+band (R3 spec §3: the lumped model's own between Dunkerley's and Rayleigh's bounds, `structure.modes`). The verdict:
 "fails even at the stiff end" fails; "passes even at the soft end" passes; "straddles" passes with
 `stiffness-straddles`, naming the smallest set of terms whose stiff ends settle it (the rest at their soft ends, at
 every pose), each with its fix and its test, or that no set of up to three does and the test that would (a dial at the
 tip). Each term's own swing is its band in the ranking (all the others at the same end).
 
-Warnings: `stiffness-straddles`, `play-exceeds` (play alone over the allowance), `low-first-mode` (even the upper
-bound under 30Hz), `decompresses` (a torqued face-to-face joint's moment over its decompression moment), `slips` (its
+Warnings: `stiffness-straddles`, `play-exceeds` (play alone over the allowance), `low-first-mode` (the lumped
+mode under 30Hz), `decompresses` (a torqued face-to-face joint's moment over its decompression moment), `slips` (its
 shear over μ·n·F_p, μ a placeholder), `preload-exceeded` (a block past 2.8·P0 of a stated preload). Working units N,
 mm, N·mm."""
 import math
@@ -20,7 +22,7 @@ from aicad.checks import FAIL, PASS, Input
 from aicad.kernel.tip import _um, along_words, band_of, free_at, solve_pose, solved
 from aicad.structure import springs as sp
 from aicad.structure import tip_data as td
-from aicad.structure.frame import Undecided
+from aicad.structure.frame import IllConditioned
 from aicad.structure.joint_springs import SLIP_MU
 
 TOP = 5  # terms printed; the record carries all
@@ -33,8 +35,9 @@ def _k(n_mm: float) -> str:
     return f"{n_mm / 1000:.2g} N/µm"
 
 
-def _contributions(sol, c: int, f: float, beam_term: dict, springs: list) -> dict:
-    """Each term's part of the tip's motion along direction `c` (mm): 2E/F, its strain energy's share of the work."""
+def _contributions(sol, c: int, f: float, beam_term: dict, springs: list, plates=()) -> dict:
+    """Each term's part of the tip's motion along direction `c` (mm): 2E/F, its strain energy's share of the work
+    (R3: each plate superelement's, `plates` its terms' keys in `frame.supers`' order, `Loop.plates`)."""
     out: dict = {}
     for b, e in enumerate(sol.beam_energy[c]):
         key = beam_term.get(b)
@@ -42,6 +45,8 @@ def _contributions(sol, c: int, f: float, beam_term: dict, springs: list) -> dic
             out[key] = out.get(key, 0.0) + 2 * float(e) / f
     for s, e in zip(springs, sol.spring_energy[c]):
         out[s.term] = out.get(s.term, 0.0) + 2 * float(e) / f
+    for key, e in zip(plates, sol.super_energy[c] if len(plates) else ()):
+        out[key] = out.get(key, 0.0) + 2 * float(e) / f
     return out
 
 
@@ -61,9 +66,9 @@ def _settles(node, decl, loop, c: int, allowed: float, k: int, memo: dict) -> tu
     ends, hold direction `c` within `allowed` at every pose (T7 I6, the controller's decision: the fix that would
     settle a straddle, not the term that swings most). Every single term is tried, then pairs and threes of the
     `POOL` that lower the soft end most alone; with none, the three that do best (settled False). `memo` shares the
-    solves between directions (one solve reads all three). A mixed configuration aicad can't tell drives a free motion
-    or not (`Undecided`) gives `(None, the refusal, False)`: the verdict is decided already, so the check stands and
-    its deciding line says it can't tell (fix-D-rereview m4)."""
+    solves between directions (one solve reads all three). A mixed configuration aicad refuses (`IllConditioned`; R2's
+    `Undecided`, retired in R3, was one) gives `(None, the refusal, False)`: the verdict is decided already, so the
+    check stands and its deciding line says it can't tell (fix-D-rereview m4)."""
     terms = [t.key for t in loop.terms.values() if t.uncertain]
 
     def at(group, pose):
@@ -71,15 +76,15 @@ def _settles(node, decl, loop, c: int, allowed: float, k: int, memo: dict) -> tu
         if key not in memo:
             try:
                 memo[key] = solve_pose(node, loop, decl, pose, lambda name: "stiff" if name in group else "soft")
-            except Undecided as err:
+            except IllConditioned as err:
                 memo[key] = err
-        if isinstance(memo[key], Undecided):
+        if isinstance(memo[key], IllConditioned):
             raise memo[key]
         return _along(node, decl, loop, memo[key], c, pose)
 
     try:
         return _search(terms, at, allowed, k, len(loop.poses))
-    except Undecided as err:
+    except IllConditioned as err:
         return None, err, False
 
 
@@ -172,37 +177,172 @@ def _peak_words(node, decl, loop, c: int, f: float) -> str:
     return f", the cutter at its cut's {factor * f:.3g}N peak" if factor > 1 else ""
 
 
-def _first_mode(node, decl, loop, sol, c: int, f: float, profile, k: int) -> float | None:
-    """Rayleigh's quotient on the static shape under the moving parts' masses: each part a slide carries (`by=`'s or
-    `at=`'s) at its centre where it stands at pose `k`, moving as the nearest frame node of its own (any node for a
-    part off the loop) carried rigidly to it, u + θ × r, the nodes as they stand there (R2 fix D, T7 I3: lumped on
-    the node nearest where it was built, the Z stage's parts sat 72 to 200mm from their nodes and Z read 25% high):
-    ω² = F·u / Σm·u², an upper bound (Hz)."""
-    from aicad.kernel.mass import mass_and_centre
+def _mass_points(node, decl, loop, profile, k: int) -> list:
+    """The first mode's masses at pose `k` (spec §3): every part on the loop but the work, and every part a slide
+    carries off it (a dangling drag chain, a motor: R2's), each a `modes.MassPoint` at its centre where it stands at
+    the pose with its own rotary inertia (the kernel's mass properties), carried rigidly from its own frame nodes: all
+    of them, an RBE3-style mean (a plate superelement's attach nodes, a sliced member's along its length), so no one
+    node's rotation swings it on a long arm (R3 Task 4: a plate's mass at its nearest attach node read X's Rayleigh
+    38.3 to 56.9Hz). A part with no node of its own rides the nearest node of any (R2's). The mean is a deviation
+    from the spec's "nearest node of its own", kept as the conservative reading: on the router it reads the mode lower
+    than the nearest node does (R3 Task 7's probe: X 20.1 against 21.3Hz with the machine hung from its work)."""
+    from aicad.kernel.mass import mass_inertia
     from aicad.kernel.tip import _moves, _shift
+    from aicad.structure.modes import MassPoint
 
     names = list(node.children)
     carried, vectors = _moves(node, names, decl)
-    moving = [name for name in names if carried[name]]
-    if not moving:
-        return None
+    on = set(loop.units) - {loop.work_unit}
+    parts = [name for name in names if name in on or (carried[name] and name != loop.work_unit)]
     pose = loop.poses[k][1]
     nodes = np.array([loop.at[k].get(n, loop.frame.nodes[n]) for n in range(len(loop.frame.nodes))], float)
-    u = sol.u[c]
-    num = f * float((u[loop.tip][:3] - u[loop.work_nodes[k]][:3]) @ _dir(node, decl, c))
-    den = 0.0
-    for name in moving:
-        grams, centre = mass_and_centre([node.children[name]], profile)
-        if centre is None or grams <= 0:
+    own: dict = {}
+    for n, unit in loop.owner.items():
+        own.setdefault(unit, []).append(n)
+    out = []
+    for name in parts:
+        if name not in loop.masses:
+            grams, centre, inertia = mass_inertia([node.children[name]], profile)
+            loop.masses[name] = (grams / 1000, centre, None if inertia is None else np.asarray(inertia) / 1000)
+        kg, centre, inertia = loop.masses[name]
+        if centre is None or kg <= 0:
             continue
         where = np.asarray(centre, float) + _shift(name, pose, carried, vectors)
-        own = [n for n, unit in loop.owner.items() if unit == name] or range(len(nodes))
-        n = min(own, key=lambda i: float(np.linalg.norm(nodes[i] - where)))
-        v = u[n][:3] + np.cross(u[n][3:], where - nodes[n])
-        den += grams / 1000 * float(v @ v)
-    if den <= 0 or num <= 0:
+        held = sorted(own.get(name, ())) or \
+            [min(range(len(nodes)), key=lambda i: float(np.linalg.norm(nodes[i] - where)))]
+        out.append(MassPoint(name, kg, tuple(where), tuple(map(tuple, inertia)), tuple(held),
+                             tuple(tuple(nodes[n]) for n in held)))
+    return out
+
+
+def _carried(masses: list, U: np.ndarray) -> np.ndarray:
+    """The mass points' six motions (6m, L) under `L` solutions `U` (L, n, 6): `modes.carry`'s T·u, node by node."""
+    from aicad.structure.modes import _rigid
+
+    out = np.zeros((6 * len(masses), U.shape[0]))
+    for i, mp in enumerate(masses):
+        w = 1.0 / len(mp.nodes)
+        for n, place in zip(mp.nodes, mp.places):
+            out[6 * i:6 * i + 6] += w * (_rigid(np.subtract(mp.centre, place)) @ U[:, n, :].T)
+    return out
+
+
+def _unit_loads(masses: list) -> list:
+    """A unit load at each mass point's six dofs, on its nodes: Tᵀ·e (a force f at arm r from a node: f and r × f)."""
+    from aicad.structure.modes import _rigid
+
+    loads = []
+    for mp in masses:
+        w = 1.0 / len(mp.nodes)
+        for d in range(6):
+            load: dict = {}
+            for n, place in zip(mp.nodes, mp.places):
+                load[n] = load.get(n, np.zeros(6)) + w * _rigid(np.subtract(mp.centre, place))[d]
+            loads.append(load)
+    return loads
+
+
+def _ground(node, decl, loop, k: int) -> tuple[list, str]:
+    """`(nodes, words)`: where the bench holds the machine for its first mode (R3 Task 7 review). Each standing
+    `aicad.parts.Foot` (on the lowest plane, `feet_ok`'s: `kernel.feet.STAND_TOL`) is followed through the connection
+    graph, across parts off the loop that no slide carries, to the stationary loop parts it carries (the root: the
+    router's base); each is held at its own frame node nearest the foot's top. None with no foot (the machine then
+    hangs from the work alone, and the words say so). The static loop never reads this: it is the mode's alone."""
+    from aicad.kernel.access import _feet
+    from aicad.kernel.connections import graph
+    from aicad.kernel.faces import bounds
+    from aicad.kernel.feet import STAND_TOL
+    from aicad.kernel.tip import _moves, _unit
+
+    every = _feet(node)
+    if not every:
+        return [], "the work alone (no aicad.parts.Foot under the machine)"
+    z0 = min(bounds(f.shape)[2] for f in every)
+    feet = [f for f in every if bounds(f.shape)[2] <= z0 + STAND_TOL]
+    names = list(node.children)
+    carried, _ = _moves(node, names, decl)
+    on = set(loop.units)
+    g = graph(node)
+    own: dict = {}
+    for n, unit in loop.owner.items():
+        own.setdefault(unit, []).append(n)
+    fixed = set(loop.fixed)
+    nodes = np.array([loop.at[k].get(n, loop.frame.nodes[n]) for n in range(len(loop.frame.nodes))], float)
+    held, roots = set(), set()
+    for f in feet:
+        x0, y0, _, x1, y1, z1 = bounds(f.shape)
+        top = np.array([(x0 + x1) / 2, (y0 + y1) / 2, z1])
+        start = _unit(node, f.part)
+        seen, queue, reached = {start}, [start], set()
+        while queue:
+            a = queue.pop()
+            for b in names:
+                if b in seen or carried.get(b) or not g.link(a, b):
+                    continue
+                seen.add(b)
+                if b in on:
+                    reached.add(b)
+                else:
+                    queue.append(b)
+        for root in reached:
+            mine = [n for n in own.get(root, ()) if n not in fixed]
+            if mine:
+                held.add(min(mine, key=lambda i: float(np.linalg.norm(nodes[i] - top))))
+                roots.add(root)
+    if not held:
+        return [], "the work alone (its feet carry no stationary part of the loop)"
+    return sorted(held), (f"the work, and {', '.join(sorted(roots))} at {len(held)} node{'s' if len(held) > 1 else ''} "
+                          f"by its {len(feet)} feet")
+
+
+def _first_mode(node, decl, loop, c: int, f: float, profile, k: int, memo: dict):
+    """The first mode at pose `k` as a band (spec §3, `modes.band`): the lumped model's own, Dunkerley's lower bound
+    and Rayleigh's quotient on direction `c`'s static shape, all on one stiffness (`tip.mode_solve`) and one mass
+    model (`_mass_points`), so their order holds by construction; `memo` shares a pose's unit-load solve between the
+    directions. The machine is held where the bench holds it (`_ground`: the work, and the root at its feet), by
+    unit loads at the held nodes' dofs in the same solve and the Schur complement (`modes.held`): no second reduction.
+    `(kind, what)`: ("band", `Modes`); ("zero", words) where a unit load drives a free motion (a mass on a part
+    nothing holds that way: a mode at 0Hz); ("unknown", why) where the mode's own solve can't read direction `c` or
+    its bounds come out of order; None with no mass. `IllConditioned` where aicad can't read the solve."""
+    from aicad.kernel.tip import _free_words, mode_solve
+    from aicad.structure import modes
+
+    if k not in memo:
+        masses = _mass_points(node, decl, loop, profile, k)
+        if not masses:
+            memo[k] = None
+        else:
+            dirs = [_dir(node, decl, cc) for cc in range(len(decl.loads))]
+            shapes = [{loop.tip: np.r_[ff * d, 0, 0, 0], loop.work_nodes[k]: np.r_[-ff * d, 0, 0, 0]}
+                      for d, (_, _, ff) in zip(dirs, decl.loads)]
+            ground, words = _ground(node, decl, loop, k)
+            holds = [{n: np.eye(6)[d]} for n in ground for d in range(6)]
+            sol = mode_solve(node, loop, decl, k, shapes + _unit_loads(masses) + holds)
+            memo[k] = (masses, sol, len(shapes), ground, words)
+    if memo[k] is None:
         return None
-    return math.sqrt(1000 * num / den) / (2 * math.pi)
+    masses, sol, first, ground, words = memo[k]
+    last = first + 6 * len(masses)
+    free = next((m for m in sol.modes[first:last] if m is not None), None) if sol.modes else None
+    if free is not None:
+        return "zero", _free_words(loop, free, loop.springs[k])
+    free = next((m for m in sol.modes[last:] if m is not None), None) if sol.modes else None
+    if free is not None:  # a held node free on the loop: the hold would fix a mechanism the mode can't then read
+        return "unknown", f"a node its feet hold is free on the loop ({_free_words(loop, free, loop.springs[k])})"
+    if not solved(sol, c):
+        why = _free_words(loop, sol.modes[c], loop.springs[k]) if sol.modes and sol.modes[c] is not None else \
+            "a near-mechanism: only rounding holds its shape"
+        return "unknown", f"its shape on the mode's stiffness (every term at its centre) is {why}"
+    U = np.stack(sol.u)  # (L, n, 6)
+    Q = _carried(masses, U)  # the masses' motions under every load
+    H = U[:, ground, :].reshape(len(sol.u), -1).T  # the held dofs' motions under every load
+    u = sol.u[c]
+    work = f * float((u[loop.tip][:3] - u[loop.work_nodes[k]][:3]) @ _dir(node, decl, c))
+    F, work, q = modes.held(Q[:, first:last], Q[:, last:], H[:, last:], work, Q[:, c], H[:, c])
+    try:
+        return "band", modes.band(F, modes.mass_matrix(masses), work, q)
+    except ArithmeticError as err:
+        return "unknown", str(err)
 
 
 def _breakeven(loop, node, decl, c: int, f: float, margin: float, holds: str) -> list:
@@ -260,8 +400,10 @@ def _free(loop, readings, c: int, end: str) -> str:
     return f"a mechanism at {loop.poses[got.pose][0]}" if got is not None else "a mechanism"
 
 
-def report(node, decl, loop, readings, profile):
-    """The check's result (the module's docstring)."""
+def report(node, decl, loop, readings, profile, calibrated=None):
+    """The check's result (the module's docstring). R3 (spec §5): `calibrated` a direction's `(loop, Fit)` where a
+    dial calibrated it (`kernel.tip_calibrate`): that direction reads that loop (its joints on the fit's interval) and
+    its calibration's line in the accuracy line's place; `readings` hold each direction's own."""
     from aicad.kernel.measure import _result
 
     target = decl.target
@@ -269,9 +411,18 @@ def report(node, decl, loop, readings, profile):
               f"{decl.k.value / 1000:.3g} N/µm, stated")
     blocks, warns, fails, inputs = [], [], [], list(loop.inputs)
     verdicts = []
-    beam_term = {b: t.key for t in loop.terms.values() for b in t.beams}
-    memo: dict = {}  # the deciding sets' solves, by (terms at their stiff ends, pose): every direction reads each
+    base, calibrated = loop, calibrated or {}
+    zero: list = []  # a 0Hz mode's words (a mass on a part nothing holds), each direction's: one warning says them
+    low: list = []  # the lumped first modes under the flag, at each direction's worst pose: one warning says them
+    # by loop (R3: a calibrated direction reads its own): the first mode's unit-load solve by pose (the directions at
+    # one worst pose share it), and the deciding sets' solves, by (terms at their stiff ends, pose)
+    modes_memos: dict = {}
+    memos: dict = {}
     for c, (label, _, f) in enumerate(decl.loads):
+        loop, fit = calibrated.get(c, (base, None))
+        modes_memo, memo = modes_memos.setdefault(id(loop), {}), memos.setdefault(id(loop), {})
+        beam_term = {b: t.key for t in loop.terms.values() for b in t.beams}
+        plates = [key for key, _ in loop.plates]
         way = along_words(label)
         allowed = f / target
         stiff, soft = band_of(readings, c, "stiff"), band_of(readings, c, "soft")
@@ -287,9 +438,9 @@ def report(node, decl, loop, readings, profile):
         mid = solve_pose(node, loop, decl, k)
         lo_sol = solve_pose(node, loop, decl, k, lambda key: "stiff")
         hi_sol = solve_pose(node, loop, decl, k, lambda key: "soft")
-        parts_mid = _contributions(mid, c, f, beam_term, springs) if solved(mid, c) else {}
-        parts_lo = _contributions(lo_sol, c, f, beam_term, springs) if solved(lo_sol, c) else {}
-        parts_hi = _contributions(hi_sol, c, f, beam_term, springs) if solved(hi_sol, c) else {}
+        parts_mid = _contributions(mid, c, f, beam_term, springs, plates) if solved(mid, c) else {}
+        parts_lo = _contributions(lo_sol, c, f, beam_term, springs, plates) if solved(lo_sol, c) else {}
+        parts_hi = _contributions(hi_sol, c, f, beam_term, springs, plates) if solved(hi_sol, c) else {}
         d_soft = soft[0] if soft is not None else math.inf
         verdict = ("fails even at the stiff end" if stiff[0] > allowed else
                    "passes even at the soft end" if d_soft <= allowed else "straddles")
@@ -343,8 +494,10 @@ def report(node, decl, loop, readings, profile):
         elif verdict.startswith("fails"):
             top = ranked[0][0] if ranked else "the loop"
             fix = _fix(node, decl, loop, top)[0]
+            held = [key for key, pm in loop.plates if pm.rigid and parts_lo.get(key, 0.0) > 0]
             fails.append(f"{way} even the stiff end moves {_um(stiff[0])}, over {_um(allowed)}: the top term "
-                         f"is {top}: {fix}")
+                         f"is {top}: {fix}" + ("; its stiff end takes its plates rigid at their screw centres (a "
+                                               "clamped washer may be stiffer)" if held else ""))
         rigid, pinned = band_of(readings, c, "rigid"), band_of(readings, c, "pinned")
         bounds = (f"outer bounds {_k(f / pinned[0]) if pinned else _free(loop, readings, c, 'pinned')} (pinned) to "
                   f"{_k(f / rigid[0]) if rigid else _free(loop, readings, c, 'rigid')} (rigid)")
@@ -354,25 +507,48 @@ def report(node, decl, loop, readings, profile):
         kinds["omitted"] = len(loop.omitted)
         counted = ", ".join(f"{n} {kind}" for kind in sp.KINDS for n in [kinds.get(kind, 0)] if n)
         lines.append(f"  terms: {counted}; {bounds}")
-        lines.append(f"  {td.ACCURACY}")
+        lines.append(f"  {td.ACCURACY}" if fit is None else f"  {fit.line(loop, decl)}")
+        if fit is not None:
+            hi = "unbounded" if fit.hi == math.inf else f"{fit.hi:.6g}"
+            inputs.append(Input(f"{way}: calibration", f"joints ×{fit.s:.6g} ({fit.lo:.6g} to {hi}), the shares' "
+                                f"first-order estimate ×{fit.estimate:.6g}, {fit.solves} solves", "derived",
+                                "the joint terms' stiffness factor fitted to the dial (tip_ok measured=)"))
         lines.append(f"  reference: {td.CLASSES}")
         if solved(mid, c):
-            try:  # the cutter at its own stiffness: a configuration the verdict did not solve (fix-D-rereview m4)
-                shape = solve_pose(node, loop, decl, k, own=True) if getattr(decl, "peak", ()) else mid
-            except Undecided as err:
-                shape = None
+            try:  # the first mode's own stiffness: a configuration the verdict did not solve (fix-D-rereview m4)
+                got = _first_mode(node, decl, loop, c, f, profile, k, modes_memo)
+            except IllConditioned as err:
+                got = None
                 lines.append(f"  first mode {way}: can't tell ({err.message})")
-            hz = _first_mode(node, decl, loop, shape, c, f, profile, k) if solved(shape, c) else None
-            if hz is not None:
-                lines.append(f"  first mode {way} ≤ {hz:.3g}Hz (Rayleigh, an upper bound)")
-                if hz < td.FIRST_MODE_FLAG:
-                    warns.append(("low-first-mode", f"{way} even the upper bound of its first mode is "
-                                                    f"{hz:.3g}Hz, under {td.FIRST_MODE_FLAG:g}Hz: stiffen the loop "
-                                                    f"or lighten what moves"))
+            if got is not None and got[0] == "zero":
+                lines.append(f"  first mode 0Hz: a mass on a part nothing holds that way ({got[1]})")
+                zero.append(got[1])
+            elif got is not None and got[0] == "unknown":
+                lines.append(f"  first mode {way}: can't tell ({got[1]})")
+            elif got is not None:
+                band = got[1]
+                lines.append(f"  first mode {band.lumped:.3g}Hz (lumped; Dunkerley {band.dunkerley:.3g} ≤ f ≤ "
+                             f"Rayleigh {band.rayleigh:.3g})")
+                if band.lumped < td.FIRST_MODE_FLAG:
+                    low.append(band.lumped)
             _joints(mid, springs, c, label, warns, lines)
             _guides(mid, springs, node, c, label, warns)
         blocks.append("\n".join(lines))
         inputs.append(Input(f"{way}", head, "derived"))
+    grounds = [m[4] for memo_ in modes_memos.values() for m in memo_.values() if m is not None]
+    if grounds:  # the record says where the first mode's machine is held (R3 Task 7 review: the bench's root)
+        inputs.append(Input("first mode's ground", grounds[0], "derived",
+                            "where the bench holds the machine: its standing feet followed to the loop's stationary "
+                            "parts, each held at its node nearest a foot"))
+    if zero:
+        warns.append(("low-first-mode", f"the first mode is 0Hz: a mass on a part nothing holds that way "
+                                        f"({'; '.join(dict.fromkeys(zero))}): hold it, or take it off the loop"))
+    elif low:
+        hz = (f"{min(low):.3g}Hz" if f"{min(low):.3g}" == f"{max(low):.3g}" else
+              f"{min(low):.3g} to {max(low):.3g}Hz")
+        warns.append(("low-first-mode", f"the first mode is {hz} (lumped, at each direction's worst pose), under "
+                                        f"{td.FIRST_MODE_FLAG:g}Hz: stiffen the loop or lighten what moves; the model "
+                                        f"leaves out {td.MODE_OMITS}, each of which lowers it"))
     message = "tip_ok " + "\n".join(blocks)
     code, said = _warned(warns, failed=bool(fails))
     if said:

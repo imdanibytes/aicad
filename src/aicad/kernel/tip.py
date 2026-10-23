@@ -14,7 +14,10 @@ among its stations; a bought block (a carriage, a nut, a support, a coupler, a m
 (shorter than twice its section's depth) and the work are rigid bodies, one node with arms to where they join; a
 rail goes into the part it is screwed to and a carriage into its plate, so a guide spring joins those two; the cutter
 is a spring at its tip and the spindle's nose (when stated) a spring at its nut; a screw group is a joint whose
-rotations are a spring with its band (`structure.joint_springs`), its translations tied.
+rotations are a spring with its band (`structure.joint_springs`), its translations tied. R3 (spec §1): a member R2
+would band as a plate that passes the plate gate is a Ritz superelement instead (`kernel.plates`), not sliced: one
+`frame.Super` over its attach points, its band its patches' two couplings (`plate_ks`); one that fails keeps R2's
+band, saying why.
 
 **Poses.** Each pose moves the parts its slides carry; the members and every tie between two parts that move together
 are the same at every pose, so the frame is reduced once (`structure.frame.Linear`), and each pose re-places only its
@@ -35,9 +38,7 @@ from aicad.checks import FAIL, Input
 from aicad.structure import joint_springs as js
 from aicad.structure import member_bands as mb
 from aicad.structure import springs as sp
-from aicad.errors import AicadError, caller_source
-from aicad.structure import frame as fr
-from aicad.structure.frame import REF_FORCE, REF_MOMENT, Beam, Frame, Linear, Spring, Tie, Undecided
+from aicad.structure.frame import REF_FORCE, REF_MOMENT, Beam, Frame, Linear, Spring, Tie
 
 ENDS = ("stiff", "centre", "soft")
 BOUNDS = ("rigid", "pinned")
@@ -45,6 +46,7 @@ TOUCH = 0.05  # mm: a `joint()`'s parts this near are touching (a collet's cutte
 STUBBY = 2.0  # a part shorter than this times its section's depth is a block, rigid (E1's STUBBY)
 RIGID = (REF_FORCE, REF_FORCE, REF_FORCE, REF_MOMENT, REF_MOMENT, REF_MOMENT)  # a band's "rigid" as a spring
 SLID = (0.0, REF_FORCE, REF_FORCE, 0.0, REF_MOMENT, REF_MOMENT)  # a sliding joint: free along and about its rod
+SPREAD = 0.01  # R3: a plate's two couplings differing by over this (`PlateMember.spread`) make its term uncertain
 
 
 def _um(x: float) -> str:
@@ -371,6 +373,7 @@ class Term:
     extra_names: list = field(default_factory=list)  # a grouped term's joints
     extra_softs: list = field(default_factory=list)  # a bounded term's soft ends (N·mm/rad, EC3's pinned limit)
     short: str = ""  # its line in the ranking (the record keeps `model`)
+    plate: object = None  # R3: a plate superelement's `kernel.plates.PlateMember` (its band its couplings' Ks)
 
 
 @dataclass
@@ -418,6 +421,9 @@ class Loop:
     tip_holder: str = ""
     tip_point: np.ndarray | None = None
     is_tool: bool = False  # the tip is a cutter's (its load line names the cut's peak)
+    plates: list = field(default_factory=list)  # R3: (term key, `PlateMember`) in `frame.supers`' order
+    work_unit: str = ""
+    masses: dict = field(default_factory=dict)  # R3: a part's (kg, centre as built, inertia kg·mm²), the first mode's
 
 
 class LoopError(Exception):
@@ -676,9 +682,14 @@ def _shape(node, decl, profile) -> Loop:
                 raise LoopError(f"tip_ok: {x} on the loop is screwed to no part on it: screw it down")
 
     attach: dict = {u: [] for u in units}
+    sources: dict = {u: [] for u in units}  # R3: what attaches at each point (a plate's patch, `kernel.plates`)
+    from aicad.kernel.plates import Source
 
-    def add(u, p):
+    point = Source("point")
+
+    def add(u, p, src=point):
         attach[u].append(np.asarray(p, float))
+        sources[u].append((np.asarray(p, float), src))
 
     # screw groups between modelled parts
     groups, slid = [], []
@@ -693,29 +704,34 @@ def _shape(node, decl, profile) -> Loop:
                 j = _joint(a, b, ss, contact)
                 j.edge = _edge(j)
                 groups.append(j)
-                add(j.a, j.point)
-                add(j.b, j.point)
+                src = Source("joint", tuple(j.screws), f"the joint {j.name}")
+                add(j.a, j.point, src)
+                add(j.b, j.point, src)
             if link.touch is not None:
-                add(link.touch.a, link.touch.point)
-                add(link.touch.b, link.touch.point)
+                src = Source("point", (), "a press fit")
+                add(link.touch.a, link.touch.point, src)
+                add(link.touch.b, link.touch.point, src)
             for t in link.slides:  # a sliding joint: its riding side where it is built, the other at every pose's
                 held, placed = _rider(node, t)
-                add(held, t.point)
+                src = Source("point", (), "a sliding joint")
+                add(held, t.point, src)
                 for k in range(len(poses)):
-                    add(placed, np.asarray(t.point, float) + shift[(held, k)] - shift[(placed, k)])
+                    add(placed, np.asarray(t.point, float) + shift[(held, k)] - shift[(placed, k)], src)
                 slid.append((t, held, placed))
             if link.jointed is not None and not (link.screws or link.touch or link.slides):
-                add(a, link.jointed.point)
-                add(b, link.jointed.point)
+                src = Source("point", (), "a joint()")
+                add(a, link.jointed.point, src)
+                add(b, link.jointed.point, src)
     # guides: the plate side at the block's contact, the bed side at every pose's
     guide_at = []
     for c, r in guides:
         link = g.link(c, r)
         point = np.asarray(max(link.contacts, key=lambda x: x.area).centre, float)
         hc, hr = _holder_of(g, c, kinds), _holder_of(g, r, kinds)
-        add(hc, point)
+        add(hc, point, Source("screws", tuple(g.link(c, hc).screws), f"{c}'s screws"))
         for k in range(len(poses)):
-            add(hr, point + shift[(c, k)] - shift[(r, k)])
+            add(hr, point + shift[(c, k)] - shift[(r, k)], Source("rail", tuple(g.link(r, hr).screws),
+                                                                  f"{r}'s screws"))
         guide_at.append((c, r, hc, hr, point))
     # drives: the fixed support's part at its centre on the screw's axis; the nut's part there at every pose
     drive_at = []
@@ -728,9 +744,11 @@ def _shape(node, decl, profile) -> Loop:
         on_axis = lambda p: origin + saxis * float((np.asarray(p, float) - origin) @ saxis)  # noqa: E731
         bk = on_axis(node.children[d.fixed[0]].to_world((0.0, 0.0, 0.0)))
         nut = on_axis(node.children[d.nut].to_world((0.0, 0.0, 0.0)))
-        add(d.a, bk)
+        add(d.a, bk, Source("screws", tuple(s for f in d.fixed for s in g.link(f, d.a).screws),
+                            f"{d.screw}'s fixed support's screws"))
         for k in range(len(poses)):
-            add(d.b, bk + shift[(d.a, k)] - shift[(d.b, k)])
+            add(d.b, bk + shift[(d.a, k)] - shift[(d.b, k)], Source("screws", tuple(g.link(d.nut, d.b).screws),
+                                                                    f"{d.nut}'s screws"))
         drive_at.append((d, bk, nut, saxis))
     # the tool: the spindle (the block the cutter is jointed to) at the tip and the nut; a tip on any other part (a
     # pen's, a plate's port) is that part's own point
@@ -740,15 +758,24 @@ def _shape(node, decl, profile) -> Loop:
         raise LoopError(f"tip_ok: {tip_u} is held by nothing on the loop: joint it into its spindle")
     spindle = node.children[holder].part
     tool = node.children[tip_u].part
-    add(holder, tip_point)
+    from aicad.parts import Spindle
+
+    # R3 after-probe: a dial at the collet (tip=<head>.nut) reads the nose too: it stands between the spindle's body
+    # and the nut, a spring there when stated, else omitted with its break-even (as a cutter's tip)
+    at_nut = not is_tool and isinstance(spindle, Spindle) and port_origin(decl.tip).name == "nut"
+    add(holder, tip_point, Source("point", (), "the tip"))
     nut_point = None
     if is_tool and getattr(spindle, "stiffness", None) is not None:
         nut_point = tip_point + axis * float(tool.stickout.value)
-        add(holder, nut_point)
+        add(holder, nut_point, Source("point", (), "the spindle's nut"))
     # the work: the tip's point at every pose
     for k in range(len(poses)):
-        add(work_u, tip_point + shift[(tip_u, k)] - shift[(work_u, k)])
+        add(work_u, tip_point + shift[(tip_u, k)] - shift[(work_u, k)], Source("point", (), "the load point"))
 
+    joints_of: dict = {}  # R3: each part's screw groups, `(point, pattern)`: where its warping is held (`_warping`)
+    for j in groups:
+        for x in (j.a, j.b):
+            joints_of.setdefault(x, []).append((np.asarray(j.point, float), j.pattern))
     frame = Frame()
     members, bodies, terms = {}, {}, {}
     for u in units:
@@ -757,20 +784,34 @@ def _shape(node, decl, profile) -> Loop:
             name, data = mechanical_of(b.part, profile)
             walls_t, phi = section_reduction(b.part, profile, data)
             axis_u = member_axis(b, attach[u])
+            e_u = member_modulus(data, b.part, profile, axis_u, b)
+            pm, refused = _plate(b, data, (walls_t, phi), axis_u, e_u, sources[u], u)
+            if pm is not None:  # R3: a plate superelement, not sliced (spec §1)
+                pm.place(frame)
+                members[u] = pm
+                loose = pm.spread > SPREAD
+                terms[u] = Term(u, "derived", f"{u}: {data.name}, a plate superelement ({pm.words()})", [], None,
+                                "plate", loose, plate=pm,
+                                short=f"{u}: {data.name}, a plate (Ritz, its patches "
+                                      + ("rigid at their screw centres to mean)" if pm.rigid else "mean)"))
+                continue
             first = len(frame.beams)
-            members[u] = build_member(frame, b, member_modulus(data, b.part, profile, axis_u, b), attach[u],
+            members[u] = build_member(frame, b, e_u, attach[u],
                                       walls_t=walls_t, phi=phi, axis=axis_u, g=getattr(data, "g", None) and data.g.value)
-            band, beam = _member_band(members[u], b)
+            band, beam = _member_band(members[u], b, joints_of.get(u, ()), sources[u])
             cls = "member" if band is None else ("torsion" if band.torsion != (1.0, 1.0) else "plate")
             terms[u] = Term(u, "derived" if band is None else band.kind,
-                            f"{u}: {data.name}, sliced" + (f"; {band.model}" if band is not None else
-                                                          f"; {beam}" if beam else ""),
+                            f"{u}: {data.name}, sliced" + (f"; {band.model}" if band is not None else "")
+                            + (f"; not a superelement ({refused})" if refused and cls == "plate" else "")
+                            + (f"; {beam}" if beam else "")
+                            + (f"; {members[u].torsion}" if members[u].torsion else ""),
                             list(range(first, len(frame.beams))), band, cls, band is not None)
             terms[u].short = (f"{u}: {data.name}" + ("" if band is None else
                                                      f", a plate banded x{band.weak[0]:g} to x{band.weak[1]:.3g}"
                                                      + (" (read across its short span: bounded)"
                                                         if band.kind == "bounded" else "")
-                                                     if cls == "plate" else ", It 0.10 to 0.15·I"))
+                                                     + (" (not a superelement)" if refused else "")
+                                                     if cls == "plate" else f", {band.short}"))
         elif role[u] == "block":
             p = attach[u][0] if attach[u] else np.asarray(node.children[u].to_world((0.0, 0.0, 0.0)), float)
             bodies[u] = frame.node(p)
@@ -795,18 +836,42 @@ def _shape(node, decl, profile) -> Loop:
         u, v = np.asarray(j.frame[1]), np.asarray(j.frame[2])
         pts = [(float((np.asarray(s.point) - j.point) @ u), float((np.asarray(s.point) - j.point) @ v))
                for s in j.screws]
-        corner = _bracket_corner(node, j, groups)
+        corner = _bracket_corner(node, j, groups, g, kinds)
+        if corner is not None and corner[1] == 0:  # R3 Task 9: a T-nut corner's other leg (its row is on the first)
+            frame.ties.append(Tie(ia, ib, tag=("bracket", (j.a, j.b))))
+            rigid.append(f"{j.a}–{j.b} (a bracket's leg in a T-nut: the corner's row is on its other leg)")
+            continue
         if corner is not None:  # a T-slot bracket's leg screwed to the other part: the joint table's row (spec §2)
-            bracket, count = corner
-            band = js.bracket(bracket.spec.leg.value, count, in_torsion=True)
-            model = f"{', '.join(_bracket_names(node, j, groups))}: {band.model}"
+            bracket, count, peers = corner
+            series = getattr(bracket.spec, "series", None)  # R3 Task 9: a bracket that states its series
+            # R3 Task 8: each of the corner's brackets' `Bracket(stiffness=)` (N·m/rad), in place of its share of the row
+            given = tuple(None if (k := getattr(node.children[p].part, "stiffness", None)) is None else k.value * 1000
+                          for p in peers)
+            band = js.bracket(bracket.spec.leg.value, count, in_torsion=True, series=series, given=given)
+            if count > 1:  # R3 Task 9: the row is the corner's, its brackets in parallel: each carries its share.
+                # `js.bracket` has a row for two (TWO_BRACKETS) and none past it: three or more read the two's row,
+                # each 1/count of it, so a third bracket adds nothing to the corner (no data credits it)
+                band = sp.Band(*(tuple(k / count for k in ks) for ks in (band.stiff, band.centre, band.soft)),
+                            band.kind, band.model, band.sources)
+            model = f"{', '.join(peers)}: {band.model}"
             rows = tuple(map(tuple, _axes_of(node, j.a if j.a in _brackets(node, (j.a, j.b)) else j.b)))
-            key = f"the brackets {'–'.join(sorted((j.a, j.b)))}"
+            key = (f"the brackets {'–'.join(sorted((j.a, j.b)))}" if count == 1
+                   else f"the brackets {', '.join(peers)}")  # one term for the corner's brackets
+            stated = sum(k is not None for k in given)
+            row = f"{js.series_of(bracket.spec.leg.value, series)}-series row, a placeholder"
             terms[key] = Term(key, band.kind, model, cls="bracket", uncertain=True,
-                              short=f"{key}: {count} {bracket.spec.name} ({js.series_of(bracket.spec.leg.value)}-series"
-                                    f" row, a placeholder; a single one a friction pivot in torsion)")
-            joint_springs.append(PoseSpring(ia, ib, rows, band, key, joint=True, extra={"joint": j, "reading": None,
-                                                                                        "bracket": True}))
+                              short=f"{key}: {count} {bracket.spec.name} "
+                                    + ("(given in plane, Bracket(stiffness=); out of plane 0.25x it, a placeholder"
+                                       if stated == count else
+                                       f"({stated} given in plane, Bracket(stiffness=), the rest the {row}"
+                                       if stated else f"({row}")
+                                    + "; a single one a friction pivot in torsion)")
+            # R3 Task 8: each spring's given share in plane (its corner's given brackets' sum over its springs), which
+            # calibration keeps; its out of plane and torsion are placeholders (`js.OUT_OF_PLANE`), given or not
+            fixed = (0.0,) * 4 + (sum(k for k in given if k is not None) / max(count, 1), 0.0)
+            joint_springs.append(PoseSpring(ia, ib, rows, band, key, joint=True,
+                                            extra={"joint": j, "reading": None, "bracket": True, "fixed": fixed,
+                                                   "placeholder": (3, 5)}))
             continue
         if j.pattern == "spread" and j.edge is not None:  # its band by its torque, the check's own (`_bind`)
             key = f"the joint {j.name}"
@@ -857,8 +922,14 @@ def _shape(node, decl, profile) -> Loop:
                              f"across its rod, free along and about it, where it stands at each pose)")
     # the tool end: the spindle's side at the tip (through its nose's spring when stated) and the tip's node
     side = at(holder, tip_point)
-    tip = frame.node(tip_point) if is_tool else side
+    tip = frame.node(tip_point) if is_tool or (at_nut and spindle.stiffness is not None) else side
     tool_springs = []
+    if at_nut and spindle.stiffness is not None:  # the nose between the body and the collet's nut, the tip
+        band = sp.nose(spindle.stiffness.value)
+        terms[f"{holder}'s nose"] = Term(f"{holder}'s nose", "given", band.model, cls="nose", short=band.model)
+        tool_springs.append(PoseSpring(side, tip, _frame_of(axis), band, f"{holder}'s nose"))
+    elif at_nut:
+        omitted.append((f"{holder}'s nose", "no stiffness given: Spindle(..., stiffness=)"))
     if is_tool and nut_point is not None:
         ns, nn = at(holder, nut_point), frame.node(nut_point)
         band = sp.nose(spindle.stiffness.value)
@@ -941,7 +1012,10 @@ def _shape(node, decl, profile) -> Loop:
             part = node.children[s_.extra["carriage"]].part
             loop_.guide_rows[s_.term] = (getattr(part, "preload", "Z0"), s_.rows)
     loop_.tip_unit, loop_.tip_holder, loop_.tip_point, loop_.is_tool = tip_u, holder, tip_point, is_tool
+    loop_.plates = sorted(((t.key, t.plate) for t in terms.values() if t is not None and t.plate is not None),
+                          key=lambda kv: kv[1].index)
     loop_.owner = owner
+    loop_.work_unit = work_u
     for k in range(len(poses)):  # the tip's node and its tool-end nodes move with the tip's part
         for n in (tip, side) + ((nn,) if nut_point is not None else ()):
             loop_.at[k][n] = tuple(np.asarray(frame.nodes[n]) + shift[(tip_u, k)])
@@ -951,6 +1025,53 @@ def _shape(node, decl, profile) -> Loop:
                     Input("rigid", "; ".join(rigid) or "none", "measured"),
                     Input("omitted", "; ".join(f"{w}: {why}" for w, why in omitted) or "none", "measured")]
     return loop_
+
+
+def _plate(b, data, reduction: tuple, axis, e: float, sources: list, u: str) -> tuple:
+    """R3 (spec §1): `(PlateMember, "")` for a member `member_bands.plate` would band that passes the gate and
+    condenses; else `(None, why)`, `why` what keeps it from being a superelement (the gate's words, a printed part's,
+    the condensation's refusal, a box read as a beam: `_shape` says it only where R2's slices band it as a plate
+    all the same), "" for a catalogue section. Whether it would be banded is read from its box (`_box_reads_plate`;
+    on the router's members the two readings agree, tests/mech/test_r3_tip_plates.py). A
+    `structure.plates.PlateInvariant` is a bug, never a fallback: it propagates."""
+    from aicad.kernel.plates import faces, plate_member
+    from aicad.structure.data import NU, Printed
+    from aicad.structure.plates import PlateError
+
+    if getattr(type(b.part), "catalog_section", None) is not None:
+        return None, ""
+    try:
+        n, t, _, _ = faces(b)
+    except PlateError as err:
+        return None, str(err)
+    plate, box = _box_reads_plate(b, n, t, axis)
+    if not plate:  # only said where R2's slices band it as a plate all the same (`_shape`): the two readings differ
+        return None, f"its box ({box}) reads as a beam where its slices read a plate"
+    if isinstance(data, Printed) or reduction != (0.0, 1.0):
+        return None, "a printed part: its walls over a core are no uniform plate"
+    try:
+        return plate_member(b, sources, e, NU.value, u), ""
+    except PlateError as err:
+        return None, str(err)
+
+
+def _box_reads_plate(b, n, t: float, axis) -> tuple:
+    """`(plate, words)`: whether `member_bands.plate` bands a part of `b`'s box, its extent along `axis` its length
+    and its other two its section's, the one along the plate's normal `n` its thickness `t` (a boss stands proud of
+    it; R2's median slice is the plate); `words` the box's."""
+    from aicad.kernel.faces import extent_along
+    from aicad.kernel.members import own_axes
+
+    o = np.asarray(b.to_world((0.0, 0.0, 0.0)), float)
+    dims = []
+    for a in own_axes(b):
+        lo, hi = extent_along(b.shape, tuple(o), tuple(a))
+        dims.append([a, hi - lo])
+    min(dims, key=lambda d: -abs(float(d[0] @ n)))[1] = t
+    along = max(dims, key=lambda d: abs(float(d[0] @ axis)))
+    rest = [d[1] for d in dims if d is not along]
+    return (mb.plate(max(rest), min(rest), along[1]) is not None,
+            f"{max(rest):.3g} x {min(rest):.3g}mm, {along[1]:.3g}mm long")
 
 
 def _peaked(band, peak: tuple) -> tuple:
@@ -982,24 +1103,88 @@ def _brackets(node, units) -> list:
     return [u for u in units if isinstance(node.children[u].part, Bracket)]
 
 
-def _bracket_corner(node, j, groups) -> tuple | None:
-    """`(bracket part, count)` when screw group `j` is a T-slot bracket's leg screwed to a part that is not a T-nut
-    (the corner's other member): `count` the brackets joining the same two members there; else None."""
+def _bracket_corner(node, j, groups, g=None, kinds=None) -> tuple | None:
+    """`(bracket part, count, peers)` when screw group `j` is a T-slot bracket's leg screwed to a part that is not a
+    T-nut (the corner's other member): `count` the brackets joining the same two members there, `peers` their names,
+    sorted; else None.
+
+    R3 Task 9: a bracket whose two legs are both screwed into T-nuts (two extrusions' slots: HTMCNC's every corner) is
+    a corner too, read through each T-nut's extrusion (`_nut_holder`, given the graph `g`): the joint table's row goes
+    on one leg, the one whose extrusion's name sorts last (`count` and `peers` the brackets joining the same two
+    extrusions so), and the other leg is `(bracket part, 0, None)`, tied rigid. Was None for each leg: both read as
+    bounded joints, rigid to EC3's nominally pinned limit. With `count` over one the row (`js.bracket`'s) is the whole
+    corner's, so the caller splits it over its brackets. A corner's brackets join the same two members (a screwed
+    leg's bracket: the same part on its other leg too, `_far`) within `CORNER_SPAN` of each other: two joints between
+    the same two members apart (a beam's two ends on one post) are two corners."""
     from aicad.parts import TNut
 
     mine = _brackets(node, (j.a, j.b))
-    if not mine:
+    if len(mine) != 1:
         return None
     other = j.b if mine[0] == j.a else j.a
     if isinstance(node.children[other].part, TNut):
+        if g is None:
+            return None
+        legs = _nut_legs(node, groups, mine[0], g, kinds)
+        if legs is None:
+            return None
+        here = legs[other]
+        there = next(h for n, h in legs.items() if n != other)
+        if here < there:
+            return node.children[mine[0]].part, 0, None
+        pair = {here, there}
+        peers = sorted(br for br in dict.fromkeys(b for gg in groups for b in _brackets(node, (gg.a, gg.b)))
+                       if (got := _nut_legs(node, groups, br, g, kinds)) is not None and set(got.values()) == pair
+                       and _near(node, br, mine[0]))
+        return node.children[mine[0]].part, len(peers), peers
+    far = _far(node, groups, mine[0], other, g, kinds)
+    same = [gg for gg in groups if other in (gg.a, gg.b) and (bs := _brackets(node, (gg.a, gg.b)))
+            and not isinstance(node.children[gg.b if gg.a in bs else gg.a].part, TNut)
+            and _far(node, groups, bs[0], other, g, kinds) == far and _near(node, bs[0], mine[0])]
+    peers = sorted({b for gg in same for b in _brackets(node, (gg.a, gg.b))})
+    return node.children[mine[0]].part, len(same), peers
+
+
+CORNER_SPAN = 100.0  # mm: brackets of one corner lie within it of each other (HTMCNC's pairs 20 apart)
+
+
+def _near(node, a: str, b: str) -> bool:
+    """Whether two brackets' origins lie within `CORNER_SPAN`: of one corner."""
+    pa, pb = (np.asarray(node.children[x].to_world((0.0, 0.0, 0.0)), float) for x in (a, b))
+    return float(np.linalg.norm(pa - pb)) <= CORNER_SPAN
+
+
+def _far(node, groups, bracket: str, near: str, g, kinds) -> str | None:
+    """The member a bracket's other leg holds (the leg not screwed to `near`): the part it is screwed to, or a T-nut's
+    extrusion (`_nut_holder`, given the graph `g`); None when it has no one such."""
+    from aicad.parts import TNut
+
+    rest = [n for n in (gg.b if gg.a == bracket else gg.a for gg in groups if bracket in (gg.a, gg.b)) if n != near]
+    if len(rest) != 1:
         return None
-    same = [g for g in groups if other in (g.a, g.b) and _brackets(node, (g.a, g.b))
-            and not isinstance(node.children[g.b if g.a in _brackets(node, (g.a, g.b)) else g.a].part, TNut)]
-    return node.children[mine[0]].part, len(same)
+    if isinstance(node.children[rest[0]].part, TNut):
+        return _nut_holder(g, rest[0], kinds) if g is not None else None
+    return rest[0]
 
 
-def _bracket_names(node, j, groups) -> list:
-    return [j.a if j.a in _brackets(node, (j.a, j.b)) else j.b]
+def _nut_holder(g, nut: str, kinds: dict) -> str | None:
+    """The extrusion a T-nut sits in: its one member neighbour held by a `joint()` (a T-nut in its slot)."""
+    held = [m for m in g.neighbours(nut) if kinds.get(m) == "member" and g.link(nut, m).jointed is not None]
+    return held[0] if len(held) == 1 else None
+
+
+def _nut_legs(node, groups, bracket: str, g, kinds) -> dict | None:
+    """`{T-nut: its extrusion}` for a bracket's two legs when both are screwed into T-nuts in two different
+    extrusions, else None."""
+    from aicad.parts import TNut
+
+    legs = [gg.b if gg.a == bracket else gg.a for gg in groups if bracket in (gg.a, gg.b)]
+    if len(legs) != 2 or not all(isinstance(node.children[n].part, TNut) for n in legs):
+        return None
+    held = {n: _nut_holder(g, n, kinds) for n in legs}
+    if None in held.values() or len(set(held.values())) != 2:
+        return None
+    return held
 
 
 def _axes_of(node, u):
@@ -1042,11 +1227,16 @@ def _bounded(j, members: dict, frame) -> object:
     member it joins, about the rows E1's pinned bound frees; where it joins two members, the softer about those rows
     (the soft side); where it joins none (two blocks), the loop's softest member, said so; where the member it joins
     cannot scale a freed row (it has no beams), the loop's softest member that can (`joint_springs.bounded`'s `loop`:
-    fix-C3-report concern 1, T4 I3's never pinned inside the band)."""
+    fix-C3-report concern 1, T4 I3's never pinned inside the band). R3: a plate superelement's turn is its condensed
+    soft K's at the joint's node, its other nodes held (`PlateMember.turn`)."""
+    from aicad.kernel.plates import PlateMember
+
     freed = [d - 3 for d in range(3, 6) if d not in j.held("pinned")] or [0, 1, 2]
     joined = [x for x in (j.a, j.b) if x in members]
 
     def turn(x):
+        if isinstance(members[x], PlateMember):  # R3: a superelement, its condensed K's turn at the joint
+            return members[x].turn(j.point, j.frame)
         return js.member_turn([b.beam for b in members[x].beams], frame.nodes, j.frame)
 
     turns = {x: turn(x) for x in joined or members}
@@ -1060,20 +1250,79 @@ def _bounded(j, members: dict, frame) -> object:
                       over if joined else f"{over}, the loop's softest member (neither part it joins is one)", loop=loop)
 
 
-def _member_band(m, b) -> tuple:
+def _warping(m, j: float, cw: float, depth: float, joints, attach):
+    """R3 (spec §2): a member's warping band (`member_bands.warping_band`), or None: where it is open and thin-walled
+    (`member_bands.thin_walled`) and both its ends are joined to the loop by a spread pattern (a screw group within its
+    section's depth of the end face: one further in leaves the end free to warp).
+
+    The torque's entry (the spec's "where the loop's torque enters", `attach` the member's `(point, Source)` pairs,
+    `kernel.plates.Source`): the attach points between those end zones where the tip's load comes into the member,
+    read from what attaches there: a carriage or its rail at each pose, a drive's support or nut, a sliding joint, the
+    tip, the load point; never a screw group to another part, which is where the load passes on (a member with no such
+    point reads its interior screw groups instead). Which of them carries the tip's moment at a pose is not read: that
+    is the solve's, and the band is fixed before it, per member, not per pose. Mid-span where one of them lies in the
+    middle half of the span, else at an end. For a member held at both ends the mid-span factor is the least credit a
+    single interior entry gets (the end form's kL/2 reads nearer 1), so at an off-centre pose it under-credits the
+    warping: the stiff end stays on the soft side of Vlasov's own reading there."""
+    if not mb.thin_walled(j, cw, depth):
+        return None
+    lo, hi = m.start, m.start + m.length
+    along = lambda p: float(np.asarray(p, float) @ m.axis)  # noqa: E731
+    ends = [along(p) for p, pattern in joints if pattern == "spread"]
+    if not (any(h <= lo + depth for h in ends) and any(h >= hi - depth for h in ends)):
+        return None
+    pairs = [(p, getattr(s, "kind", "point")) for p, s in attach]
+    entries = [p for p, kind in pairs if kind != "joint"] or [p for p, _ in pairs]
+    inside = [along(p) for p in entries if lo + depth < along(p) < hi - depth]
+    mid = any(lo + m.length / 4 <= h <= hi - m.length / 4 for h in inside)
+    return mb.warping_band(j, cw, m.e, m.g, m.length, "mid-span" if mid else "end")
+
+
+def _sliced_torsion(m) -> tuple:
+    """`(j, cw, depth, offset, open_)`: a sliced member's J and C_w over its single-region stations whose region the
+    warping solve read (each as the beams integrate a stiffness, L over Σ w/x: the safe side for C_w), their median
+    depth (largest extent), their shear centre's median offset from their centroid (mm), and whether the class rule
+    reads most of them "open"; zeros where the solve read under half its length (an exact rule's rectangles, a
+    composite's pieces: no C_w to integrate)."""
+    rows = [(g.w, g.section) for groups in m.groups if len(groups) == 1 for g in groups]
+    solved = [(w, s) for w, s in rows if s.cw is not None and s.cw > 0 and s.j > 0 and s.shear_centre is not None]
+    span = sum(groups[0].w for groups in m.groups if groups)
+    length = sum(w for w, _ in solved)
+    if not solved or length < span / 2:
+        return 0.0, 0.0, 0.0, 0.0, False
+    j = length / sum(w / s.j for w, s in solved)
+    cw = length / sum(w / s.cw for w, s in solved)
+    depth = float(np.median([max(s.extent(np.asarray(s.e1)), s.extent(np.asarray(s.e2))) for _, s in solved]))
+    offset = float(np.median([np.linalg.norm(np.subtract(s.shear_centre, s.centre)) for _, s in solved]))
+    return j, cw, depth, offset, sum(w for w, s in solved if s.kind == "open") >= length / 2
+
+
+SHEAR_CENTRE = 0.10  # x its depth: an open section's shear centre this far off its centroid is named (spec §2)
+
+
+def _member_band(m, b, joints=(), attach=()) -> tuple:
     """`(band, why)`: a member's band, a plate's bending (`member_bands.plate`: any plate-like member, an upright on two
-    feet as much as a table on four blocks: point supports, which the band covers), or a typical extrusion's torsion,
+    feet as much as a table on four blocks: point supports, which the band covers), or a catalogue extrusion's
+    torsion (R3: Misumi's solved It banded, `member_bands.torsion`), with R3's warping band on an open thin-walled
+    member joined at both ends (`_warping`: `joints` its screw groups' `(point, pattern)`, `attach` its attach points'
+    `(point, Source)`),
     else None; `why` a sliced member with no band reads as a beam, by its median slice (fix-D-rereview m1: the
-    spindle's mount, its boss and cradle over half its length, read "derived" as if certain), else ""."""
+    spindle's mount, its boss and cradle over half its length, read "derived" as if certain), and an open section's
+    shear centre off its centroid (spec §2: named, not modelled), else ""."""
     catalog = getattr(type(b.part), "catalog_section", None)
     if catalog is not None:
         sec = catalog(b.part)
-        typical = getattr(getattr(b.part.spec, "j", None), "source", None)
-        from aicad.parts.frame_data import TORSION_TYPICAL
+        spec = b.part.spec
+        source = getattr(getattr(spec, "j", None), "source", None)
+        from aicad.parts.frame_data import TORSION_SOLVED, TORSION_SOLVED_CELLS, TORSION_TYPICAL
 
-        if typical is TORSION_TYPICAL:
-            return mb.torsion(sec["j"], min(sec["ix"], sec["iy"]), typical=True), ""
-        return None, ""
+        i_min = min(sec["ix"], sec["iy"])
+        band = (mb.torsion(sec["j"], i_min, typical=True) if source is TORSION_TYPICAL else
+                mb.torsion(sec["j"], i_min, solved="single") if source is TORSION_SOLVED else
+                mb.torsion(sec["j"], i_min, solved="cells") if source is TORSION_SOLVED_CELLS else None)
+        cw = getattr(spec, "cw", None)
+        warp = _warping(m, sec["j"], cw, max(sec["w"], sec["h"]), joints, attach) if cw else None
+        return (band if warp is None else mb.with_warping(band, warp)), ""
     widths, depths = [], []
     for groups in m.groups:
         for grp in groups:
@@ -1090,7 +1339,13 @@ def _member_band(m, b) -> tuple:
     slice_ = f"its median slice {width:.3g} x {depth:.3g}mm"
     why = (f"{slice_} under {mb.PLATE_RATIO:g}x as wide as deep" if width < mb.PLATE_RATIO * depth else
            f"{m.length:.3g}mm long, {mb.BEAM_ASPECT:g}x or more {slice_}'s width")
-    return None, f"read as a beam, no plate band: {why}"
+    j, cw, d, offset, open_ = _sliced_torsion(m)
+    centre = (f"; its shear centre {offset:.3g}mm off its centroid: a transverse load's twist is not modelled"
+              if (open_ or mb.thin_walled(j, cw, d)) and offset > SHEAR_CENTRE * d else "")
+    warp = _warping(m, j, cw, d, joints, attach)
+    if warp is not None:
+        return warp, centre.removeprefix("; ")
+    return None, f"read as a beam, no plate band: {why}{centre}"
 
 
 def _reached(adj: dict, s: str) -> set:
@@ -1188,9 +1443,32 @@ def _lift_off(run, loads: list, ks: list, springs: list, sol, ends: list):
         one = run([loads[c]], ks2, [c])
         sol.u[c], sol.spring_forces[c] = one.u[0], one.spring_forces[0]
         sol.beam_energy[c], sol.spring_energy[c], sol.work[c] = one.beam_energy[0], one.spring_energy[0], one.work[0]
+        if sol.super_energy is not None and len(sol.super_energy):
+            sol.super_energy[c] = one.super_energy[0]
         if sol.modes:
             sol.modes[c] = one.modes[0] if one.modes else None
     return sol
+
+
+def plate_ks(loop: Loop, end_of) -> list | None:
+    """R3: each plate superelement's K (`frame.supers`' order) at the band end `end_of(its term's key)` (an outer
+    bound's: "rigid" its stiff coupling, "pinned" its soft), for `Linear.solve(..., supers=)`; None with none."""
+    return [pm.k(end_of(key)) for key, pm in loop.plates] if loop.plates else None
+
+
+def term_energy(loop: Loop, sol, c: int, springs: list) -> dict:
+    """Each term's strain energy under load `c` (N·mm): its beams', its springs' and R3 its superelement's."""
+    beam_term = {b: t.key for t in loop.terms.values() for b in t.beams}
+    energy: dict = {}
+    for b, e in enumerate(sol.beam_energy[c]):
+        key = beam_term.get(b)
+        if key is not None:
+            energy[key] = energy.get(key, 0.0) + float(e)
+    for s, e in zip(springs, sol.spring_energy[c]):
+        energy[s.term] = energy.get(s.term, 0.0) + float(e)
+    for (key, _), e in zip(loop.plates, sol.super_energy[c] if loop.plates else ()):
+        energy[key] = energy.get(key, 0.0) + float(e)
+    return energy
 
 
 def solve_loop(node, loop: Loop, decl) -> list[Reading]:
@@ -1210,7 +1488,6 @@ def solve_loop(node, loop: Loop, decl) -> list[Reading]:
                     beams[b] = _scaled(beams[b], loop.terms[key].band, e)
             loop.reduced[ends] = loop.linear.members(beams)
         member_ends[end] = loop.reduced[ends]
-    beam_term = {b: t.key for t in loop.terms.values() for b in t.beams}
     out = []
     for k in range(len(loop.poses)):
         springs = loop.springs[k]
@@ -1223,7 +1500,7 @@ def solve_loop(node, loop: Loop, decl) -> list[Reading]:
             # a load that drives a free motion marks its own direction free, the others solved (R2 fix batch A: one
             # driven load marked all three)
             ks = [_k(s, end) for s in springs]
-            run = _runner(loop, decl, k, springs, A, kept)
+            run = _runner(loop, decl, k, springs, A, kept, plate_ks(loop, lambda key: end))
             sol = _lift_off(run, loads, ks, springs, run(loads, ks, range(len(loads))), [end] * len(springs))
             for c, (d, f) in enumerate(zip(dirs, forces)):
                 if sol.modes[c] is not None:
@@ -1235,22 +1512,17 @@ def solve_loop(node, loop: Loop, decl) -> list[Reading]:
                 u = sol.u[c][loop.tip][:3] - sol.u[c][loop.work_nodes[k]][:3]
                 along = float(u @ d)
                 across = float(np.linalg.norm(u - along * d))
-                energy: dict = {}
-                for b, e in enumerate(sol.beam_energy[c]):
-                    key = beam_term.get(b)
-                    if key is not None:
-                        energy[key] = energy.get(key, 0.0) + float(e)
-                for s, e in zip(springs, sol.spring_energy[c]):
-                    energy[s.term] = energy.get(s.term, 0.0) + float(e)
-                out.append(Reading(k, end, c, along, across, energy))
+                out.append(Reading(k, end, c, along, across, term_energy(loop, sol, c, springs)))
     return out
 
 
 def _rounding(sol, c: int) -> bool:
     """Whether load `c`'s energies are rounding's: a near-mechanism, a free motion only rounding holds (spec §4: an
     outer bound's pinned joints letting the loop move), some element's energy under -1e-6 of their sum."""
-    total = sol.beam_energy[c].sum() + sol.spring_energy[c].sum()
-    return bool(min(sol.beam_energy[c].min(initial=0.0), sol.spring_energy[c].min(initial=0.0)) < -1e-6 * total)
+    sup = sol.super_energy[c] if sol.super_energy is not None and len(sol.super_energy) else np.zeros(0)
+    total = sol.beam_energy[c].sum() + sol.spring_energy[c].sum() + sup.sum()
+    return bool(min(sol.beam_energy[c].min(initial=0.0), sol.spring_energy[c].min(initial=0.0),
+                    sup.min(initial=0.0)) < -1e-6 * total)
 
 
 def solved(sol, c: int) -> bool:
@@ -1285,58 +1557,37 @@ def solve_pose(node, loop: Loop, decl, k: int, end_of=lambda term: "centre", out
              for d, (_, _, f) in zip(dirs, decl.loads)]
     ends = [outer or (spring_end(s) if spring_end is not None else end_of(s.term)) for s in springs]
     ks = [_k(s, e, own) for s, e in zip(springs, ends)]
-    run = _runner(loop, decl, k, springs, A, kept)
+    run = _runner(loop, decl, k, springs, A, kept, plate_ks(loop, lambda key: outer or end_of(key)))
     return _lift_off(run, loads, ks, springs, run(loads, ks, range(len(loads))), ends)
 
 
-def _runner(loop: Loop, decl, k: int, springs: list, A, kept):
-    """`run(loads, ks, which)`: `Linear.solve` at pose `k`, each load that drives a free motion marked (`keep`), and a
-    load aicad can't tell drives one or not (`Undecided`) refused in the tip's terms (`_undecided`: `which` the
-    loads' directions)."""
+def mode_solve(node, loop: Loop, decl, k: int, loads: list):
+    """R3 (spec §3): `loads` at pose `k` on the first mode's stiffness, the one its three figures share: every term at
+    its band's centre, the cutter at its own stiffness (not its cut's peak), no lift-off (a mode swings both ways,
+    and a unit load's sign is arbitrary). One `Linear.solve`: one factorisation, a back-substitution a load."""
+    ends = tuple((term.key, "centre") for term in loop.terms.values() if term.band is not None)
+    if ends not in loop.reduced:
+        beams = list(loop.frame.beams)
+        for key, end in ends:
+            for b in loop.terms[key].beams:
+                beams[b] = _scaled(beams[b], loop.terms[key].band, end)
+        loop.reduced[ends] = loop.linear.members(beams)
+    A, kept = loop.reduced[ends]
+    springs = loop.springs[k]
+    loop.linear.place([Spring(s.i, s.j, (0.0,) * 6, s.rows, tag=s.term) for s in springs], at=loop.at[k])
+    ks = [_k(s, "centre", own=True) for s in springs]
+    return _runner(loop, decl, k, springs, A, kept, plate_ks(loop, lambda key: "centre"))(loads, ks, range(len(loads)))
+
+
+def _runner(loop: Loop, decl, k: int, springs: list, A, kept, supers=None):
+    """`run(loads, ks, which)`: `Linear.solve` at pose `k`, each load that drives a free motion marked (`keep`). R3:
+    no load sits where aicad can't tell whether it drives one (the kinematic reference), so R2's `Undecided`
+    rewording is gone; a loop too soft to read is refused `ill-conditioned` by the solver, in its own words. R3: the
+    plate superelements at `supers` (`plate_ks`: the band end's coupling)."""
     def run(loads, ks, which):
-        try:
-            return loop.linear.solve(loads, ks, A, kept, keep=True)
-        except Undecided as err:
-            raise _undecided(loop, decl, k, springs, loads, ks, list(which), err) from None
+        return loop.linear.solve(loads, ks, A, kept, keep=True, supers=supers)
 
     return run
-
-
-def _undecided(loop: Loop, decl, k: int, springs: list, loads: list, ks: list, which: list, err) -> Undecided:
-    """The refusal for `err` at pose `k`, reworded (fix-A3-rereview I2; A4's `Undecided.reason`): which direction's
-    load, the free motion it would drive (`_motion`: the parts that move, never a frame node), why aicad can't tell
-    (`err.reason`: over `DRIVEN` but within rounding's reach, or under it with the reach over its cap), and the fixes
-    that work (squaring the load only where it is over `DRIVEN`: a capped load's work is already under it)."""
-    i = err.loads[0] if err.loads else 0
-    c = which[i] if i < len(which) else which[0]
-    label, _, f = decl.loads[c]
-    mode = getattr(err, "motion", None)
-    if mode is None:  # the free motion the load works on, from the reference's
-        lin, n = loop.linear, len(loop.frame.nodes)
-        F = np.zeros(6 * n)
-        for node, v in loads[i].items():
-            F[6 * node:6 * node + 6] += v
-        Q = lin.free_motions(ks)
-        motion = lin.Z @ (Q @ (Q.T @ (lin.Z.T @ F)))
-        mode = (motion / max(float(np.abs(motion).max()), 1e-300)).reshape(n, 6)
-    what, fix = _motion(loop, np.asarray(mode, float), springs)
-    named = ", ".join(err.members[:3])
-    capped = bool(getattr(err, "capped", False))
-    reason = getattr(err, "reason", None) or (f"the load works {err.work:.1e} of itself on it, over aicad's "
-                                              f"{fr.DRIVEN:g} for a drive, but rounding could put up to "
-                                              f"{fr.FREE_LEAK * err.bound:.1e} there")
-    way = along_words(label)
-    message = (f"{way} at {loop.poses[k][0]}: can't tell whether the tip's {f:.3g}N {way} drives a free motion "
-               f"(ill-conditioned): {what}; {reason}: {fix or 'hold it (a drive, a joint, a support)'} if it is meant to "
-               f"be still" + ("" if capped else f"; if that motion is meant to run free, load the tip square to it "
-                                                f"instead of {way}")
-               + (f"; or give the slenderest of {named} a stiffer section or a shorter span" if named else ""))
-    if hasattr(err, "reworded"):
-        return err.reworded(message)
-    out = Undecided.__new__(Undecided)
-    out.__dict__.update(err.__dict__)
-    AicadError.__init__(out, message, source=caller_source())
-    return out
 
 
 def _motion(loop: Loop, mode, springs=()) -> tuple[str, str | None]:
@@ -1353,9 +1604,11 @@ def _motion(loop: Loop, mode, springs=()) -> tuple[str, str | None]:
                                                        f"to {plate} and its fixed support to the rails' part)")
     peak, what = 0.0, "the loop"
     for term in loop.terms.values():
-        for b in term.beams:
-            beam = loop.frame.beams[b]
-            amp = max(float(np.linalg.norm(mode[beam.i][:3])), float(np.linalg.norm(mode[beam.j][:3])))
+        ends = [n for b in term.beams for n in (loop.frame.beams[b].i, loop.frame.beams[b].j)]
+        if term.plate is not None:  # R3: a superelement's nodes
+            ends += list(term.plate.super.nodes)
+        for n in ends:
+            amp = float(np.linalg.norm(mode[n][:3]))
             if amp > peak:
                 peak, what = amp, term.key
     return f"{what} moves", None
@@ -1372,17 +1625,39 @@ def _free_words(loop: Loop, mode, springs=()) -> str:
 
 
 def measure_tip_ok(node, decl, profile, declared=()):
-    """`decl` (a `TipOk`) on `node`'s placed children: the loop, its solves and the verdict (Task 7 words it)."""
+    """`decl` (a `TipOk`) on `node`'s placed children: the loop, its solves and the verdict (Task 7 words it). R3
+    (spec §5): each `measured=` dial's fit (`kernel.tip_calibrate`), its direction solved and read on its own loop, the
+    joints on the fit's interval; a dial it can't take fails the check with its code."""
     from aicad.kernel.measure import _result
 
     try:
         loop = build_loop(node, decl, profile, declared)
     except LoopError as err:
         return _result(node, decl, FAIL, err.message, code=err.code)
-    readings = solve_loop(node, loop, decl)
+    calibrated = {}
+    if getattr(decl, "measured", ()):  # R3 (spec §5): each dial's fit, its direction read on its own loop
+        from aicad.kernel import tip_calibrate as tc
+
+        for dial in decl.measured:
+            try:
+                got = tc.fit(node, loop, decl, dial)
+            except tc.CalibrationError as err:
+                return _result(node, decl, FAIL, err.message, code=err.code, inputs=loop.inputs)
+            calibrated[got.direction] = (tc.calibrated(loop, got), got)
+    if not calibrated:
+        readings = solve_loop(node, loop, decl)
+    else:  # each direction solved once: the uncalibrated on the loop, a calibrated one on its own (read back as c)
+        rest = [c for c in range(len(decl.loads)) if c not in calibrated]
+        runs = [(loop, rest)] if rest else []
+        runs += [(own, [c]) for c, (own, _) in calibrated.items()]
+        readings = []
+        for on, which in runs:
+            for r in solve_loop(node, on, dataclasses.replace(decl, loads=tuple(decl.loads[c] for c in which))):
+                r.direction = which[r.direction]
+                readings.append(r)
     from aicad.kernel.tip_report import report
 
-    return report(node, decl, loop, readings, profile)
+    return report(node, decl, loop, readings, profile, calibrated=calibrated)
 
 
 def band_of(readings: list, direction: int, end: str) -> tuple[float, int] | None:

@@ -1,0 +1,10 @@
+router built 61.2s; plates swapped: ['base', 'left', 'x.mplate', 'x.plate', 'y.plate']
+  R2: shape 17.95s, solve_loop 10.73s; X soft 186.0µm
+  SE mean N16, unsliced: shape 19.20s (the superelements 6.43s of it), solve_loop 5.53s; X 50.1-118.5µm
+  SE mean N20, unsliced: shape 26.41s (the superelements 13.78s of it), solve_loop 5.69s; X 50.4-118.8µm
+  R2: shape 17.88s, solve_loop 10.37s; X soft 186.0µm
+  SE mean N16, unsliced: shape 20.82s (the superelements 6.28s of it), solve_loop 5.78s; X 50.1-118.5µm
+  SE mean N20, unsliced: shape 28.19s (the superelements 13.37s of it), solve_loop 6.31s; X 50.4-118.8µm
+  R2: shape 20.57s, solve_loop 11.59s; X soft 186.0µm
+  SE mean N16, unsliced: shape 22.23s (the superelements 7.06s of it), solve_loop 6.77s; X 50.1-118.5µm
+  SE mean N20, unsliced: shape 29.37s (the superelements 14.11s of it), solve_loop 6.45s; X 50.4-118.8µm

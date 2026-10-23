@@ -96,10 +96,15 @@ def two_z(project):
     return _tip(build_file("variants/weak_router.py:TwoZRails", root=project, only=["tip_ok"]))
 
 
-def test_before_the_move_x_and_y_straddle_on_the_cutter(before):
-    """The hand budget's expectation (the feasibility study §4): the #201's band decides both."""
-    assert before.warns == "stiffness-straddles", before.message
-    assert before.message.startswith("tip_ok straddles: along x at ") and "straddles: along y at " in before.message
+def test_before_the_move_x_fails_and_y_straddles_on_the_cutter(before):
+    """The hand budget's expectation (the feasibility study §4): the #201's band decides both. R3 Task 4 (the router's
+    plates superelements, their stiff ends where they are screwed, not R2's x0.284 plate band): X's stiff end reads
+    103µm, over the 0.1mm, so X fails on the cutter even at its stiff end; Y still straddles, the cutter deciding it.
+    (Was `test_before_the_move_x_and_y_straddle_on_the_cutter`: X 88.4 to 591µm, a straddle.)"""
+    assert not before.passed, before.message
+    assert "along x even the stiff end moves 103µm, over 100µm: the top term is x.z.cutter" in before.message, \
+        before.message
+    assert "fails even at the stiff end: along x at " in before.message and "straddles: along y at " in before.message
     assert "x.z.cutter: carbide rod 45.5mm out of its nut" in before.message
     y = before.message[before.message.index("along y at "):]
     assert "decides: x.z.cutter (" in y, y
@@ -135,11 +140,13 @@ def test_the_weak_router_fails_even_at_its_stiff_end_on_its_single_brackets(weak
     assert "the top term is the brackets x.br_r–x.mplate: a second bracket, a joining plate, or a brace" in \
         weak.message, weak.message
     assert _stiff(weak, "y") > 400  # the research's 400-600µm of beam torsion alone
-    assert "x.bed: extrusion_hfs5_4040, It 0.10 to 0.15·I (typical)" in weak.message
+    # R3 Task 6: the 4040's It is its traced outline's solve, banded to 0.1·I (was "It 0.10 to 0.15·I (typical)")
+    assert "x.bed: extrusion_hfs5_4040, It solved to 0.1·I (typical)" in weak.message
     brackets = [i for i in weak.inputs if i.name.startswith("along y: the brackets ")]
     assert len(brackets) == 2 and all("(placeholder)" in i.value and "a friction pivot about its leg's screw" in i.value
                                       for i in brackets), [i.name for i in weak.inputs]
-    assert "even the upper bound of its first mode is " in weak.message  # low-first-mode: under 30Hz
+    # low-first-mode: R3 Task 7, the lumped mode under 30Hz (was "even the upper bound of its first mode is ")
+    assert "the first mode is 6.28 to 6.98Hz (lumped, at each direction's worst pose), under 30Hz" in weak.message
     assert "x3.05" not in weak.message and "x1.02 (1 flute;" in weak.message  # the router's wood check, its cut
 
 
@@ -195,6 +202,7 @@ def test_the_help_pages_report_is_the_routers(after):
     flat = " ".join(after.message.split())
     x, y = flat[:flat.index("along y at ")], flat[flat.index("along y at "):flat.index("along z at ")]
     lines = [" ".join(line.split()) for line in after.message[:after.message.index("along y at ")].splitlines()]
+    assert "cross:" not in y  # R3 Task 4: under 10% on the router; `CROSS` is the weak router's (below)
     at = 0
     for run in (" ".join(r.split()) for r in SAMPLE):
         cut = run.endswith("…")
@@ -202,7 +210,6 @@ def test_the_help_pages_report_is_the_routers(after):
                       if (lines[i].startswith(run[:-1].rstrip()) if cut else lines[i] == run)), None)
         assert found is not None, run
         at = found + 1
-    assert CROSS in y, y
     soft = float(y.split(" N/µm (")[1].split("µm–")[1].split("µm")[0])
     assert soft == pytest.approx(WORKED["router_soft"], rel=0.05), soft
     assert y.startswith("along y at ") and "passes even at the soft end: along y at " in flat
@@ -210,12 +217,19 @@ def test_the_help_pages_report_is_the_routers(after):
 
 def test_the_help_pages_weak_router_story_is_these_builds(weak, two_z):
     """R2 fix G2: `aicad help stiffness`'s worked example: Z on two rails still fails on the brackets, and the weak
-    router's first modes are at most 7 to 12Hz (it warns low-first-mode), as the page says."""
+    router's first modes are about 6 to 7Hz, lumped (it warns low-first-mode), as the page says (R3 Task 7: was "at
+    most 7 to 12Hz", Rayleigh's). R3 Task 4: its cross line
+    (`CROSS`) is the weak router's along Y (the router's are each under 10%)."""
     import re
 
+    from aicad.structure.stiffness_help import CROSS
+
+    flat = " ".join(weak.message.split())
+    assert CROSS in flat[flat.index("along y at "):flat.index("along z at ")], flat
+
     assert "the top term is the brackets x.br_r–x.mplate" in two_z.message, two_z.message
-    modes = [float(v) for v in re.findall(r"first mode along [xyz] ≤ ([\d.]+)Hz", weak.message)]
-    assert len(modes) == 3 and all(6.5 < hz < 12.5 for hz in modes), modes
+    modes = [float(v) for v in re.findall(r"first mode ([\d.]+)Hz \(lumped; ", weak.message)]
+    assert len(modes) == 3 and all(6 < hz < 7.5 for hz in modes), modes  # R3 Task 7: 6.28 to 6.98 (was 7.8 to 12)
 
 
 def test_the_weak_routers_screws_carry_no_allow_of_the_routers(project):
@@ -275,8 +289,13 @@ def test_the_routers_cutter_comparison_is_these_builds(before, after, fast, low_
     source = (ROUTER / "variants" / "weak_router.py").read_text(encoding="utf-8")
     weak_doc = _flat(ast.get_docstring(ast.parse(source)))
     w, t = _heads(weak), _heads(two_z)
-    said = [f"X {w['x']['stiff']}µm (its first mode at most {w['x']['mode']}Hz), Y {w['y']['stiff']}µm "
-            f"({w['y']['mode']}Hz), Z {w['z']['stiff']}µm ({w['z']['mode']}Hz)",
+    def mode(axis, its=""):  # R3 Task 7: the lumped mode between its bounds (was "its first mode at most 12Hz")
+        m = w[axis]
+        return (f"{its}{m['mode']}Hz, Dunkerley {m['dunkerley']} to Rayleigh {m['rayleigh']}" if its else
+                f"{m['mode']}Hz, {m['dunkerley']} to {m['rayleigh']}")
+
+    said = [f"X {w['x']['stiff']}µm ({mode('x', 'its first mode ')}), Y {w['y']['stiff']}µm "
+            f"({mode('y')}), Z {w['z']['stiff']}µm ({mode('z')})",
             f"lowers the band a little (X {t['x']['stiff']}µm, Y {t['y']['stiff']}µm)",
             f"is the move that counts (Y {h['after']['y']['stiff']} to {h['after']['y']['soft']}µm, a pass)"]
     assert not [text for text in said if text not in weak_doc], [text for text in said if text not in weak_doc]

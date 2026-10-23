@@ -28,6 +28,13 @@ ACCURACY = ("uncalibrated: lumped models like this have been 11% to 2x off measu
 CLASSES = ("2 N/µm long-overhang machines, 30 stiff machine tools (Majda et al.); hobby routers measured so far 0.03 "
            "to 2.5 (the R2 research's own survey)")
 FIRST_MODE_FLAG = 30.0  # Hz: the research's flag (spec §4)
+# R3 spec §5: `tip_ok(measured=)`'s joint factor outside this is "the model misses a term" (calibration-out-of-range;
+# the research puts 60 to 70% of a machine's compliance in its joints, so a dial scales them, and only them)
+CALIBRATION = (0.3, 3.0)
+# R3 spec §3: what the first mode's model leaves out, each of which would lower it (`low-first-mode`'s words)
+MODE_OMITS = ("the compliances the report omits, its feet's own give (it is held rigid at its feet: compliant feet add "
+              "a whole-machine bounce this does not read), the work's ride on its own stage (the work held rigid) and "
+              "each part's give between its nodes (its mass carried rigidly from them)")
 GUIDE_PLAY = {"Z0": 0.003, "unbranded": 0.010, "ZF": 0.010}  # mm: the class's largest clearance (HIWIN_PLAY)
 
 # (fix, test) by what a term is
@@ -45,7 +52,11 @@ FIXES = {
     "bounded": ("stiffen it: a gusset, a brace, or a face-to-face joint the model reads", "a dial across the joint"),
     "joint": ("state its torque, screw_fits(..., torque=): closed below decompression it is rigid",
               "a dial across the joint"),
-    "plate": ("a thicker plate, or supports along its edges", "a dial on the plate under a known load"),
+    # R3 (spec §1, plan Task 4): a plate superelement's band is how its patches grip, so its fixes are its own
+    # thickness, more screws (a group of three or more off one line grips it at its screws), or its patches nearer
+    # the load (the span between them is what bends); a part that falls back to R2's band takes the same
+    "plate": ("a thicker plate, held at more screws (three or more off one line grip it at their screws), or screwed "
+              "nearer the load", "a dial on the plate under a known load"),
     "torsion": ("twin beams, or a closed section", "a dial at the tool under a known side load"),
     "guide": ("a stiffer preload class, a second rail, or blocks farther apart", "a dial at the carriage"),
     "drive": ("fixed–fixed supports, or a stiffer coupler", "a dial at the plate along the screw"),

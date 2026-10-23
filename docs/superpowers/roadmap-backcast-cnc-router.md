@@ -1424,7 +1424,7 @@ The maintainer asked for holes that can be cut and threaded to any common standa
 
 The maintainer approved running milestones in parallel, each in its own cloud thread on its own branch. The serial order above came mostly from one machine running one full suite at a time; each cloud thread has its own container, so that limit is gone. Merges to `master` stay one at a time.
 
-**Now:** F1 (the fab pack) is done and merged (2026-10-23). R3 (the router's second stiffness pass, with R2's kinematic reference for the mechanism test folded in) runs on; it is the second branch to merge.
+**Now:** F1 (the fab pack) is done and merged (2026-10-23). R3 (the router's second stiffness pass, with R2's kinematic reference for the mechanism test folded in) merged second, the same day; its close-out comes from its own thread.
 
 **Now open, since F1 has merged, because they feed or extend its outputs:** electrical parts (limit switches, terminals, gauge, a speed controller), two-motor gantry axes, structured (XCAF) STEP (M6c), and hole callouts and BOM tables in drawings (M9b, M9c). **On its own, with nothing else open:** M3a's removal of the deprecated spellings, a sweep across the codebase. **Off the router path, any time:** G2c bevels and the M11a FEA spike.
 

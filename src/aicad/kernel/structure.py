@@ -17,7 +17,7 @@ from aicad.kernel.frame_model import BOUNDS, build_model
 from aicad.kernel.loads import (balanced, belt_forces, belt_name, carry, default_supports, drive_forces,
                                 holder_at, neighbour_supports, units_of, user_force, weight_forces)
 from aicad.structure import data as d
-from aicad.structure.frame import IllConditioned, Undecided, Unsolved, _axes, solve
+from aicad.structure.frame import IllConditioned, Unsolved, _axes, solve
 
 
 @dataclass(eq=False)
@@ -320,8 +320,6 @@ def _readings(model, case: Case, bound: str, path: Path, profile, decl) -> Readi
         try:
             sol = solve(frame, fixed, loads)
             break
-        except Undecided as err:  # R2 fix A4 (fix-A3-rereview I2): in the user's terms, never a frame node
-            raise err.reworded(_undecided_text(model, case, bound, err)) from None
         except Unsolved as un:
             part = _free_part(model, un.mode)
             more = [sp for sp in model.spares if sp[0].holder == part and sp not in extra] if not case.balance else []
@@ -648,44 +646,6 @@ def _guided(model, mode) -> str:
     return f"{', '.join(dict.fromkeys(p.b for p in moving))} slide along {axis} on their rails"
 
 
-def _undecided_text(model, case: Case, bound: str, err) -> str:
-    """R2 fix A4 (fix-A3-rereview I2): a load aicad can't tell drives a free motion (`structure.frame.Undecided`), in
-    `holds`' terms: the case and its `Load`s, the parts that move (the carriages sliding on their rails, else the part
-    that moves most and how), why (`err.reason`: the work, the reach, the members it bends) and the fixes."""
-    loads = list(dict.fromkeys(c.of.what for c in case.carried))
-    which = (", ".join(loads[:3]) + (f" and {len(loads) - 3} more" if len(loads) > 3 else "")) or "its load"
-    verb = "drive" if len(loads) > 1 else "drives"
-    mode = err.motion
-    slides = _guided(model, mode) if mode is not None else ""
-    if slides:
-        what = slides
-        fix = ("hold it along its rails (a ball-screw pair's nut and its fixed support on the path, each a path "
-               "part or screwed to one, or supports=)")
-    elif mode is not None:
-        what = _moves(model, mode)
-        fix = "hold it that way (a joint, a drive or a support on the path)"
-    else:
-        what, fix = "a free motion of the path", "hold it (a joint, a drive or a support on the path)"
-    named = ", ".join(err.members[:3])
-    pinned = " with its joints pinned (the outer bound)" if bound == "pinned" else ""
-    return (f"under {case.name}{pinned} can't tell whether {which} {verb} a free motion (ill-conditioned): {what}; "
-            f"{err.reason}: {fix} if it is meant to be still"
-            + ("" if err.capped else ", or square the load to it if it is meant to run free")
-            + (f"; or give the slenderest of {named} a stiffer section or a shorter span" if named else ""))
-
-
-def _moves(model, mode) -> str:
-    """The part that moves most in a free motion and how, in words ("x.plate moves along x", "turns about z")."""
-    part = _free_part(model, mode)
-    m = model.members[part]
-    keys = list(m.nodes.values())
-    v = max((mode[k][:3] for k in keys), key=np.linalg.norm)
-    w = np.mean([mode[k][3:] for k in keys], axis=0)
-    if float(np.linalg.norm(w)) * m.length > 0.5 * float(np.linalg.norm(v)):
-        return f"{part} turns about {'xyz'[int(np.argmax(np.abs(w)))]}"
-    return f"{part} moves along {'xyz'[int(np.argmax(np.abs(v)))]}"
-
-
 def _free_part(model, mode) -> str:
     """The path part that moves most in a free motion, its turning counted at half its length (R2: a screw spinning
     about its own axis moves none of its nodes, and the part named was rounding's: the feasibility study's "x.rails[0]
@@ -936,7 +896,7 @@ def _drives_off(node, g, path: list) -> str:
 
 
 def _said(err, more: str):
-    """`err` (an `IllConditioned`, an `Undecided` among them) with `more` after its message, its numbers kept."""
+    """`err` (an `IllConditioned`, either form) with `more` after its message, its numbers kept."""
     new = type(err).__new__(type(err))
     new.__dict__.update(err.__dict__)
     AicadError.__init__(new, err.message + more, source=err.source)

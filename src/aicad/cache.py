@@ -186,6 +186,9 @@ def _versions() -> dict[str, object]:
         "aicad_source": digest.hexdigest(),
         "build123d": _version("build123d"),
         "OCP": getattr(OCP, "__version__", "unknown"),
+        # R3 Task 5: the kernel's section solve (`kernel.warping`) reads J by it, so a cached holds or tip_ok result
+        # re-runs when it changes (its own store keys its solves by the same version)
+        "sectionproperties": _version("sectionproperties"),
         "format": FORMAT,
     }
 

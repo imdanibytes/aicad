@@ -32,6 +32,9 @@ of other checks).
   preload), F1's `build_order` the `reach`es (its default `at=` and `empty=`) and the `step_note` records it
   prints (`_records`). A deferred check (`build_order`) is stored when the pack or `--only` runs it, and replayed by
   the next such run of an unchanged subtree.
+  R3: `tip_ok`'s `measured=` dials are fields of its declaration, each by value (its reading, force,
+  resolution and pose), and a `Bracket(stiffness=)` is its part's state, by value in its identity: either changed
+  re-measures the check (`tests/mech/test_r3_measured.py`, `tests/parts/test_r3_bracket_stiffness.py`).
 
 **A node's identity** (`_Identities.node`) is what the part is, not the source it came from: its classes (aicad's
 by name; a user's by name with every attribute, data by value and a method by where its code is), its recorded

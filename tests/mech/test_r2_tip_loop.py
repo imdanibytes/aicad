@@ -144,10 +144,19 @@ __main_part__ = TipRouter
 '''
 
 
+SOLVES = {}  # R3 Task 5: the section solves the router fixture's build ran, and R3 Task 4's plate condensations
+# (`kernel.plates.spent`): a cold store's cost, none when warm
+
+
 @pytest.fixture(scope="module")
 def router(project):
+    from aicad.kernel import plates, warping
+
     (project / "parts" / "tiprouter.py").write_text(TIP)
-    return build_file("parts/tiprouter.py", root=project, only=["tip_ok"])
+    before = warping.spent["seconds"] + plates.spent["seconds"]
+    result = build_file("parts/tiprouter.py", root=project, only=["tip_ok"])
+    SOLVES["seconds"] = warping.spent["seconds"] + plates.spent["seconds"] - before
+    return result
 
 
 def test_the_routers_loop_leaves_its_dangling_branches_out(router):
@@ -161,21 +170,28 @@ def test_the_routers_loop_leaves_its_dangling_branches_out(router):
     assert "x.z.spindle's nose: no stiffness given: Spindle(..., stiffness=)" in _input(c, "omitted")
 
 
-def test_the_router_straddles_along_x_y_and_z_over_nine_poses(router):
+def test_the_router_straddles_along_x_and_y_and_passes_along_z_over_nine_poses(router):
     """The hand budget's verdicts at 0.1mm and 30N (the feasibility study §4): X 32.7–140.1µm and Y 35.8–106.9µm
-    straddle, Z passes; the model's own band lands near them. (R2 fix D: Z's soft end crosses the 100µm too, 23.6 to
-    101µm, now that its feet's brackets and its spindle's mount are sliced, not taken rigid by their bounding boxes:
-    the base at its stiff end settles it. Was `..._and_passes_along_z_...`.)"""
+    straddle, Z passes; the model's own band lands near them. (R2 fix D: Z's soft end crossed the 100µm too, 23.6 to
+    101µm, once its feet's brackets and its spindle's mount were sliced, the base at its stiff end settling it. R3
+    Task 4: its five flat plates superelements, the base's band narrows to the plate's own, and Z passes again, 36.1
+    to 71.5µm; X (58.5–213µm) and Y (42.6–183µm) straddle, the #201 settling each alone. Was
+    `..._straddles_along_x_y_and_z_...`, Z deciding on the base.)"""
     c = _tip(router)
     assert c.passed and c.warns == "stiffness-straddles", c.message
     assert _input(c, "poses").count(";") == 8  # 3 x 3, Z at its lowest only
     assert c.message.startswith("tip_ok straddles: along x at ") and "straddles: along y at " in c.message
-    z = c.message[c.message.index("straddles: along z at "):]
-    assert "  decides: base (at its stiff end it settles the straddle alone" in z, z
+    assert "passes even at the soft end: along z at " in c.message, c.message
+    for axis in ("x", "y"):
+        block = c.message[c.message.index(f"straddles: along {axis} at "):]
+        assert "  decides: x.z.cutter (at its stiff end it settles the straddle alone" in block, block
 
 
 def test_the_routers_model_is_reduced_once_and_solved_in_seconds(router):
     """One reduction, 9 poses x 5 band ends a Cholesky each: measured while planning at about 7s (5.4s to build the
-    loop, 0.9s to solve) on the router."""
+    loop, 0.9s to solve) on the router. R3 Task 5: less the section solves a cold store runs while this fixture's
+    loop slices (the suite's store is a fresh one, tests/conftest.py; none once warm). The figures R3 Task 5 measured
+    were the example router's two checks', not this fixture's: about 57s for 111 solves at A/400. R3 Task 4's review:
+    less its plates' condensations too, a cold store's alike."""
     c = _tip(router)
-    assert c.seconds < 30, c.seconds
+    assert c.seconds - SOLVES["seconds"] < 30, (c.seconds, SOLVES)

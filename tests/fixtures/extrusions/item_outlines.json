@@ -1,0 +1,1651 @@
+{
+ "format": {
+  "units": "mm (lengths), mm2, mm4, mm6",
+  "axes": "the profile's own centred axes: origin at the bounding-box centre (the centroid, by symmetry), x along the first named side (w), y along the second (h)",
+  "outline": "outer: one closed loop; holes: closed loops (bores and closed voids). Each loop is an ordered list of segments, each {line: [[x0,y0],[x1,y1]]} or {arc: {c: [cx,cy], r, a0, a1 (degrees, atan2 of the start and end points about c), dir: ccw|cw}}. Loops are given in full (not a quarter): extracted from the exact B-rep the parameters build, so they need no mirroring",
+  "published": "maker values; It null where the maker publishes none",
+  "checks": "sectionproperties FE (warping-function) on the traced loops, two meshes (max triangle area 0.4 and 0.1 mm2); J is St Venant, Cw the warping constant about the shear centre",
+  "copied_from": "docs/superpowers/research/research_notes/Router stiffness R3/extrusion_outlines.json (retrieved 2026-10-23; R3 plan Task 6)"
+ },
+ "profiles": [
+  {
+   "name": "item Profile 5 20x20",
+   "maker": "item Industrietechnik",
+   "role": "fixture",
+   "published": {
+    "A_mm2": 180,
+    "Ix_mm4": 7200,
+    "Iy_mm4": 7200,
+    "It_mm4": 700,
+    "sources": [
+     {
+      "url": "https://www.item24.com/de-ch/profil-5-20x20-natur-61145",
+      "quote": "Fläche: A = 1.8 cm2 ... Ix = 0.72 cm4 ... Iy = 0.72 cm4 ... Flächenträgheitsmoment Torsion: It = 0.07 cm4",
+      "part": "0.0.611.45"
+     }
+    ],
+    "note": "It is given to one significant figure: 0.07 cm4 means 650 to 750 mm4"
+   },
+   "drawing": {
+    "maker_drawing": "https://cdn.item24.com/product-assets/GRA_PMA_PRF_37003-x_%23SALL_%23AINO_%23V2.svg (could not be fetched)",
+    "outline_from": "https://github.com/FreeCAD/FreeCAD-library/tree/f5ca01cdcaa2f69b9295a6382719c2d90628780c/Mechanical%20Parts/Profiles%20EN/Item_Compatible_Profiles (Profile_20x20_I_Type_Slot5.stp, CC-BY 3.0, third-party model of an item-compatible 'I-type slot 5' 20x20)",
+    "groove_standard": "https://www.klefinghaus.de/datasheet/DOK_DATA_profil-tech-daten_SEN_AIN_V5.pdf"
+   },
+   "symmetry": "D4 (mirror x, mirror y, mirror x=y); full loops given",
+   "dimensions": [
+    {
+     "dim": "outer width",
+     "value_mm": 20,
+     "status": "stated (item: 20x20)"
+    },
+    {
+     "dim": "groove opening a",
+     "value_mm": 5.0,
+     "status": "stated (item groove table R20: a 5.0 +0.3); model 5.0"
+    },
+    {
+     "dim": "lip thickness d",
+     "value_mm": 1.8,
+     "status": "stated (item groove table R20: d 1.8 ±0.1); model 1.8"
+    },
+    {
+     "dim": "groove inner width b",
+     "value_mm": 11.73,
+     "status": "inferred: from the model; item states b 11.5 +0.3, so the model is 0.23 wider"
+    },
+    {
+     "dim": "groove depth c",
+     "value_mm": 6.35,
+     "status": "stated (item groove table R20: c 6.35 ±0.15); model 6.35"
+    },
+    {
+     "dim": "bore",
+     "value_mm": 4.3,
+     "status": "stated (item core-bore table: Ø4.3 for M5); model Ø4.3"
+    },
+    {
+     "dim": "outer corner radius",
+     "value_mm": 2.0,
+     "status": "inferred: from the model"
+    },
+    {
+     "dim": "web, groove floor notch (0.2 V), R0.75 groove-end and R0.5 lip-edge radii",
+     "value_mm": null,
+     "status": "inferred: from the model"
+    }
+   ],
+   "parameters": null,
+   "checks": {
+    "A_mm2": 181.7,
+    "Ix_mm4": 7475,
+    "Iy_mm4": 7475,
+    "J_mm4": 663,
+    "Cw_mm6": 94070.0,
+    "J_coarse_mesh_mm4": 663,
+    "mesh_max_area_mm2": [
+     0.4,
+     0.1
+    ],
+    "A_err_pct": 0.95,
+    "Ix_err_pct": 3.82,
+    "Iy_err_pct": 3.82,
+    "J_err_pct": -5.3
+   },
+   "outline": {
+    "outer": [
+     {
+      "line": [
+       [
+        -2.3772,
+        3.65
+       ],
+       [
+        -0.1772,
+        3.65
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        -0.1772,
+        3.65
+       ],
+       [
+        0.0,
+        3.45
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        -0.0,
+        3.45
+       ],
+       [
+        0.1772,
+        3.65
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        0.1772,
+        3.65
+       ],
+       [
+        2.3772,
+        3.65
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        2.3772,
+        3.65
+       ],
+       [
+        5.6469,
+        6.9197
+       ]
+      ]
+     },
+     {
+      "arc": {
+       "c": [
+        5.1165,
+        7.45
+       ],
+       "r": 0.75,
+       "a0": -45.0,
+       "a1": 90.0,
+       "dir": "ccw"
+      }
+     },
+     {
+      "line": [
+       [
+        5.1165,
+        8.2
+       ],
+       [
+        2.5,
+        8.2
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        2.5,
+        8.2
+       ],
+       [
+        2.5,
+        9.5
+       ]
+      ]
+     },
+     {
+      "arc": {
+       "c": [
+        3.0,
+        9.5
+       ],
+       "r": 0.5,
+       "a0": 180.0,
+       "a1": 90.0,
+       "dir": "cw"
+      }
+     },
+     {
+      "line": [
+       [
+        3.0,
+        10.0
+       ],
+       [
+        8.0,
+        10.0
+       ]
+      ]
+     },
+     {
+      "arc": {
+       "c": [
+        8.0,
+        8.0
+       ],
+       "r": 2.0,
+       "a0": 90.0,
+       "a1": 0.0,
+       "dir": "cw"
+      }
+     },
+     {
+      "line": [
+       [
+        10.0,
+        8.0
+       ],
+       [
+        10.0,
+        3.0
+       ]
+      ]
+     },
+     {
+      "arc": {
+       "c": [
+        9.5,
+        3.0
+       ],
+       "r": 0.5,
+       "a0": -0.0,
+       "a1": -90.0,
+       "dir": "cw"
+      }
+     },
+     {
+      "line": [
+       [
+        9.5,
+        2.5
+       ],
+       [
+        8.2,
+        2.5
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        8.2,
+        2.5
+       ],
+       [
+        8.2,
+        5.1165
+       ]
+      ]
+     },
+     {
+      "arc": {
+       "c": [
+        7.45,
+        5.1165
+       ],
+       "r": 0.75,
+       "a0": 0.0,
+       "a1": 135.0,
+       "dir": "ccw"
+      }
+     },
+     {
+      "line": [
+       [
+        6.9197,
+        5.6469
+       ],
+       [
+        3.65,
+        2.3772
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        3.65,
+        2.3772
+       ],
+       [
+        3.65,
+        0.1772
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        3.65,
+        0.1772
+       ],
+       [
+        3.45,
+        -0.0
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        3.45,
+        0.0
+       ],
+       [
+        3.65,
+        -0.1772
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        3.65,
+        -0.1772
+       ],
+       [
+        3.65,
+        -2.3772
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        3.65,
+        -2.3772
+       ],
+       [
+        6.9197,
+        -5.6469
+       ]
+      ]
+     },
+     {
+      "arc": {
+       "c": [
+        7.45,
+        -5.1165
+       ],
+       "r": 0.75,
+       "a0": -135.0,
+       "a1": 0.0,
+       "dir": "ccw"
+      }
+     },
+     {
+      "line": [
+       [
+        8.2,
+        -5.1165
+       ],
+       [
+        8.2,
+        -2.5
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        8.2,
+        -2.5
+       ],
+       [
+        9.5,
+        -2.5
+       ]
+      ]
+     },
+     {
+      "arc": {
+       "c": [
+        9.5,
+        -3.0
+       ],
+       "r": 0.5,
+       "a0": 90.0,
+       "a1": 0.0,
+       "dir": "cw"
+      }
+     },
+     {
+      "line": [
+       [
+        10.0,
+        -3.0
+       ],
+       [
+        10.0,
+        -8.0
+       ]
+      ]
+     },
+     {
+      "arc": {
+       "c": [
+        8.0,
+        -8.0
+       ],
+       "r": 2.0,
+       "a0": -0.0,
+       "a1": -90.0,
+       "dir": "cw"
+      }
+     },
+     {
+      "line": [
+       [
+        8.0,
+        -10.0
+       ],
+       [
+        3.0,
+        -10.0
+       ]
+      ]
+     },
+     {
+      "arc": {
+       "c": [
+        3.0,
+        -9.5
+       ],
+       "r": 0.5,
+       "a0": -90.0,
+       "a1": 180.0,
+       "dir": "cw"
+      }
+     },
+     {
+      "line": [
+       [
+        2.5,
+        -9.5
+       ],
+       [
+        2.5,
+        -8.2
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        2.5,
+        -8.2
+       ],
+       [
+        5.1165,
+        -8.2
+       ]
+      ]
+     },
+     {
+      "arc": {
+       "c": [
+        5.1165,
+        -7.45
+       ],
+       "r": 0.75,
+       "a0": -90.0,
+       "a1": 45.0,
+       "dir": "ccw"
+      }
+     },
+     {
+      "line": [
+       [
+        5.6469,
+        -6.9197
+       ],
+       [
+        2.3772,
+        -3.65
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        2.3772,
+        -3.65
+       ],
+       [
+        0.1772,
+        -3.65
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        0.1772,
+        -3.65
+       ],
+       [
+        -0.0,
+        -3.45
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        0.0,
+        -3.45
+       ],
+       [
+        -0.1772,
+        -3.65
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        -0.1772,
+        -3.65
+       ],
+       [
+        -2.3772,
+        -3.65
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        -2.3772,
+        -3.65
+       ],
+       [
+        -5.6469,
+        -6.9197
+       ]
+      ]
+     },
+     {
+      "arc": {
+       "c": [
+        -5.1165,
+        -7.45
+       ],
+       "r": 0.75,
+       "a0": 135.0,
+       "a1": -90.0,
+       "dir": "ccw"
+      }
+     },
+     {
+      "line": [
+       [
+        -5.1165,
+        -8.2
+       ],
+       [
+        -2.5,
+        -8.2
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        -2.5,
+        -8.2
+       ],
+       [
+        -2.5,
+        -9.5
+       ]
+      ]
+     },
+     {
+      "arc": {
+       "c": [
+        -3.0,
+        -9.5
+       ],
+       "r": 0.5,
+       "a0": -0.0,
+       "a1": -90.0,
+       "dir": "cw"
+      }
+     },
+     {
+      "line": [
+       [
+        -3.0,
+        -10.0
+       ],
+       [
+        -8.0,
+        -10.0
+       ]
+      ]
+     },
+     {
+      "arc": {
+       "c": [
+        -8.0,
+        -8.0
+       ],
+       "r": 2.0,
+       "a0": -90.0,
+       "a1": 180.0,
+       "dir": "cw"
+      }
+     },
+     {
+      "line": [
+       [
+        -10.0,
+        -8.0
+       ],
+       [
+        -10.0,
+        -3.0
+       ]
+      ]
+     },
+     {
+      "arc": {
+       "c": [
+        -9.5,
+        -3.0
+       ],
+       "r": 0.5,
+       "a0": 180.0,
+       "a1": 90.0,
+       "dir": "cw"
+      }
+     },
+     {
+      "line": [
+       [
+        -9.5,
+        -2.5
+       ],
+       [
+        -8.2,
+        -2.5
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        -8.2,
+        -2.5
+       ],
+       [
+        -8.2,
+        -5.1165
+       ]
+      ]
+     },
+     {
+      "arc": {
+       "c": [
+        -7.45,
+        -5.1165
+       ],
+       "r": 0.75,
+       "a0": 180.0,
+       "a1": -45.0,
+       "dir": "ccw"
+      }
+     },
+     {
+      "line": [
+       [
+        -6.9197,
+        -5.6469
+       ],
+       [
+        -3.65,
+        -2.3772
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        -3.65,
+        -2.3772
+       ],
+       [
+        -3.65,
+        -0.1772
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        -3.65,
+        -0.1772
+       ],
+       [
+        -3.45,
+        0.0
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        -3.45,
+        -0.0
+       ],
+       [
+        -3.65,
+        0.1772
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        -3.65,
+        0.1772
+       ],
+       [
+        -3.65,
+        2.3772
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        -3.65,
+        2.3772
+       ],
+       [
+        -6.9197,
+        5.6469
+       ]
+      ]
+     },
+     {
+      "arc": {
+       "c": [
+        -7.45,
+        5.1165
+       ],
+       "r": 0.75,
+       "a0": 45.0,
+       "a1": -180.0,
+       "dir": "ccw"
+      }
+     },
+     {
+      "line": [
+       [
+        -8.2,
+        5.1165
+       ],
+       [
+        -8.2,
+        2.5
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        -8.2,
+        2.5
+       ],
+       [
+        -9.5,
+        2.5
+       ]
+      ]
+     },
+     {
+      "arc": {
+       "c": [
+        -9.5,
+        3.0
+       ],
+       "r": 0.5,
+       "a0": -90.0,
+       "a1": 180.0,
+       "dir": "cw"
+      }
+     },
+     {
+      "line": [
+       [
+        -10.0,
+        3.0
+       ],
+       [
+        -10.0,
+        8.0
+       ]
+      ]
+     },
+     {
+      "arc": {
+       "c": [
+        -8.0,
+        8.0
+       ],
+       "r": 2.0,
+       "a0": 180.0,
+       "a1": 90.0,
+       "dir": "cw"
+      }
+     },
+     {
+      "line": [
+       [
+        -8.0,
+        10.0
+       ],
+       [
+        -3.0,
+        10.0
+       ]
+      ]
+     },
+     {
+      "arc": {
+       "c": [
+        -3.0,
+        9.5
+       ],
+       "r": 0.5,
+       "a0": 90.0,
+       "a1": 0.0,
+       "dir": "cw"
+      }
+     },
+     {
+      "line": [
+       [
+        -2.5,
+        9.5
+       ],
+       [
+        -2.5,
+        8.2
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        -2.5,
+        8.2
+       ],
+       [
+        -5.1165,
+        8.2
+       ]
+      ]
+     },
+     {
+      "arc": {
+       "c": [
+        -5.1165,
+        7.45
+       ],
+       "r": 0.75,
+       "a0": 90.0,
+       "a1": -135.0,
+       "dir": "ccw"
+      }
+     },
+     {
+      "line": [
+       [
+        -5.6469,
+        6.9197
+       ],
+       [
+        -2.3772,
+        3.65
+       ]
+      ]
+     }
+    ],
+    "holes": [
+     [
+      {
+       "arc": {
+        "c": [
+         0.0,
+         0.0
+        ],
+        "r": 2.15,
+        "a0": 0.0,
+        "a1": 90.0,
+        "dir": "ccw"
+       }
+      },
+      {
+       "arc": {
+        "c": [
+         -0.0,
+         0.0
+        ],
+        "r": 2.15,
+        "a0": 90.0,
+        "a1": -180.0,
+        "dir": "ccw"
+       }
+      },
+      {
+       "arc": {
+        "c": [
+         -0.0,
+         0.0
+        ],
+        "r": 2.15,
+        "a0": 180.0,
+        "a1": -90.0,
+        "dir": "ccw"
+       }
+      },
+      {
+       "arc": {
+        "c": [
+         0.0,
+         0.0
+        ],
+        "r": 2.15,
+        "a0": -90.0,
+        "a1": 0.0,
+        "dir": "ccw"
+       }
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "name": "item Profile 8 40x40",
+   "maker": "item Industrietechnik",
+   "role": "fixture (family fit, not an independent trace)",
+   "published": {
+    "A_mm2": 916,
+    "Ix_mm4": 139600,
+    "Iy_mm4": 139600,
+    "It_mm4": 18800,
+    "sources": [
+     {
+      "url": "https://www.item24.com/en-gb/directlink/pro/2603",
+      "quote": "A = 9.16 cm2 ... Ix = 13.96 cm4 ... Iy = 13.96 cm4 ... Moment of Inertia, torsional: It = 1.88 cm4",
+      "part": "0.0.026.03"
+     }
+    ]
+   },
+   "drawing": {
+    "maker_drawing": "https://cdn.item24.com/product-assets/GRA_PMA_PRF_02603-x_%23SALL_%23AINO_%23V1.svg (could not be fetched)",
+    "groove_standard": "https://www.klefinghaus.de/datasheet/DOK_DATA_profil-tech-daten_SEN_AIN_V5.pdf"
+   },
+   "symmetry": "D4; full loops given",
+   "dimensions": [
+    {
+     "dim": "outer width",
+     "value_mm": 40,
+     "status": "stated"
+    },
+    {
+     "dim": "groove opening a",
+     "value_mm": 8.0,
+     "status": "stated (item groove table R40: a 8.0 +0.4)"
+    },
+    {
+     "dim": "lip thickness d",
+     "value_mm": 4.5,
+     "status": "stated (R40: d 4.5 +0.3)"
+    },
+    {
+     "dim": "groove inner width b",
+     "value_mm": 20.0,
+     "status": "stated (R40: b 20.0 +0.4)"
+    },
+    {
+     "dim": "groove depth c",
+     "value_mm": 12.25,
+     "status": "stated (R40: c 12.25 +0.3), so the core is 2 x (20 - 12.25) = 15.5 square"
+    },
+    {
+     "dim": "bore",
+     "value_mm": 6.8,
+     "status": "inferred: item's core-bore table gives Ø6.8 for M8; that this profile's bore is M8 is assumed"
+    },
+    {
+     "dim": "web thickness (45°)",
+     "value_mm": null,
+     "status": "inferred: fitted to A = 916 (see fit)"
+    },
+    {
+     "dim": "topology",
+     "value_mm": null,
+     "status": "inferred: the Misumi-family shape (flat lips, square cavity side, 45° webs, solid corners, no corner holes); item's real lips are sloped and its corner may differ"
+    },
+    {
+     "dim": "outer corner radius",
+     "value_mm": 2.0,
+     "status": "inferred: guess"
+    }
+   ],
+   "parameters": null,
+   "checks": {
+    "A_mm2": 916.1,
+    "Ix_mm4": 144641,
+    "Iy_mm4": 144641,
+    "J_mm4": 17499,
+    "Cw_mm6": 7886000.0,
+    "J_coarse_mesh_mm4": 17516,
+    "mesh_max_area_mm2": [
+     0.4,
+     0.1
+    ],
+    "A_err_pct": 0.02,
+    "Ix_err_pct": 3.61,
+    "Iy_err_pct": 3.61,
+    "J_err_pct": -6.9
+   },
+   "outline": {
+    "outer": [
+     {
+      "line": [
+       [
+        -20.0,
+        -4.0
+       ],
+       [
+        -20.0,
+        -18.0
+       ]
+      ]
+     },
+     {
+      "arc": {
+       "c": [
+        -18.0,
+        -18.0
+       ],
+       "r": 2.0,
+       "a0": 180.0,
+       "a1": -90.0,
+       "dir": "ccw"
+      }
+     },
+     {
+      "line": [
+       [
+        -18.0,
+        -20.0
+       ],
+       [
+        -4.0,
+        -20.0
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        -4.0,
+        -20.0
+       ],
+       [
+        -4.0,
+        -15.5
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        -4.0,
+        -15.5
+       ],
+       [
+        -10.0,
+        -15.5
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        -10.0,
+        -15.5
+       ],
+       [
+        -10.0,
+        -13.2244
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        -10.0,
+        -13.2244
+       ],
+       [
+        -4.5256,
+        -7.75
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        -4.5256,
+        -7.75
+       ],
+       [
+        4.5256,
+        -7.75
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        4.5256,
+        -7.75
+       ],
+       [
+        10.0,
+        -13.2244
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        10.0,
+        -13.2244
+       ],
+       [
+        10.0,
+        -15.5
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        10.0,
+        -15.5
+       ],
+       [
+        4.0,
+        -15.5
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        4.0,
+        -15.5
+       ],
+       [
+        4.0,
+        -20.0
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        4.0,
+        -20.0
+       ],
+       [
+        18.0,
+        -20.0
+       ]
+      ]
+     },
+     {
+      "arc": {
+       "c": [
+        18.0,
+        -18.0
+       ],
+       "r": 2.0,
+       "a0": -90.0,
+       "a1": -0.0,
+       "dir": "ccw"
+      }
+     },
+     {
+      "line": [
+       [
+        20.0,
+        -18.0
+       ],
+       [
+        20.0,
+        -4.0
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        20.0,
+        -4.0
+       ],
+       [
+        15.5,
+        -4.0
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        15.5,
+        -4.0
+       ],
+       [
+        15.5,
+        -10.0
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        15.5,
+        -10.0
+       ],
+       [
+        13.2244,
+        -10.0
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        13.2244,
+        -10.0
+       ],
+       [
+        7.75,
+        -4.5256
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        7.75,
+        -4.5256
+       ],
+       [
+        7.75,
+        4.5256
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        7.75,
+        4.5256
+       ],
+       [
+        13.2244,
+        10.0
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        13.2244,
+        10.0
+       ],
+       [
+        15.5,
+        10.0
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        15.5,
+        10.0
+       ],
+       [
+        15.5,
+        4.0
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        15.5,
+        4.0
+       ],
+       [
+        20.0,
+        4.0
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        20.0,
+        4.0
+       ],
+       [
+        20.0,
+        18.0
+       ]
+      ]
+     },
+     {
+      "arc": {
+       "c": [
+        18.0,
+        18.0
+       ],
+       "r": 2.0,
+       "a0": 0.0,
+       "a1": 90.0,
+       "dir": "ccw"
+      }
+     },
+     {
+      "line": [
+       [
+        18.0,
+        20.0
+       ],
+       [
+        4.0,
+        20.0
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        4.0,
+        20.0
+       ],
+       [
+        4.0,
+        15.5
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        4.0,
+        15.5
+       ],
+       [
+        10.0,
+        15.5
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        10.0,
+        15.5
+       ],
+       [
+        10.0,
+        13.2244
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        10.0,
+        13.2244
+       ],
+       [
+        4.5256,
+        7.75
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        4.5256,
+        7.75
+       ],
+       [
+        -4.5256,
+        7.75
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        -4.5256,
+        7.75
+       ],
+       [
+        -10.0,
+        13.2244
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        -10.0,
+        13.2244
+       ],
+       [
+        -10.0,
+        15.5
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        -10.0,
+        15.5
+       ],
+       [
+        -4.0,
+        15.5
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        -4.0,
+        15.5
+       ],
+       [
+        -4.0,
+        20.0
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        -4.0,
+        20.0
+       ],
+       [
+        -18.0,
+        20.0
+       ]
+      ]
+     },
+     {
+      "arc": {
+       "c": [
+        -18.0,
+        18.0
+       ],
+       "r": 2.0,
+       "a0": 90.0,
+       "a1": 180.0,
+       "dir": "ccw"
+      }
+     },
+     {
+      "line": [
+       [
+        -20.0,
+        18.0
+       ],
+       [
+        -20.0,
+        4.0
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        -20.0,
+        4.0
+       ],
+       [
+        -15.5,
+        4.0
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        -15.5,
+        4.0
+       ],
+       [
+        -15.5,
+        10.0
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        -15.5,
+        10.0
+       ],
+       [
+        -13.2244,
+        10.0
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        -13.2244,
+        10.0
+       ],
+       [
+        -7.75,
+        4.5256
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        -7.75,
+        4.5256
+       ],
+       [
+        -7.75,
+        -4.5256
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        -7.75,
+        -4.5256
+       ],
+       [
+        -13.2244,
+        -10.0
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        -13.2244,
+        -10.0
+       ],
+       [
+        -15.5,
+        -10.0
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        -15.5,
+        -10.0
+       ],
+       [
+        -15.5,
+        -4.0
+       ]
+      ]
+     },
+     {
+      "line": [
+       [
+        -15.5,
+        -4.0
+       ],
+       [
+        -20.0,
+        -4.0
+       ]
+      ]
+     }
+    ],
+    "holes": [
+     [
+      {
+       "arc": {
+        "c": [
+         0.0,
+         0.0
+        ],
+        "r": 3.4,
+        "a0": 0.0,
+        "a1": 0.0,
+        "dir": "ccw"
+       }
+      }
+     ]
+    ]
+   }
+  }
+ ]
+}
